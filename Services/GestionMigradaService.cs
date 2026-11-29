@@ -441,6 +441,16 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
                     ALTER TABLE dbo.qvt_calendario_cirugias ADD cirujanos_adicionales_ids NVARCHAR(200) NULL;
                 IF COL_LENGTH('dbo.qvt_calendario_cirugias', 'cirujanos_adicionales_nombres') IS NULL
                     ALTER TABLE dbo.qvt_calendario_cirugias ADD cirujanos_adicionales_nombres NVARCHAR(500) NULL;
+                IF COL_LENGTH('dbo.qvt_calendario_cirugias', 'codayudante') IS NULL
+                    ALTER TABLE dbo.qvt_calendario_cirugias ADD codayudante INT NULL;
+                IF COL_LENGTH('dbo.qvt_calendario_cirugias', 'nomayudante') IS NULL
+                    ALTER TABLE dbo.qvt_calendario_cirugias ADD nomayudante NVARCHAR(150) NULL;
+                IF COL_LENGTH('dbo.qvt_calendario_cirugias', 'codcirculante') IS NULL
+                    ALTER TABLE dbo.qvt_calendario_cirugias ADD codcirculante INT NULL;
+                IF COL_LENGTH('dbo.qvt_calendario_cirugias', 'nomcirculante') IS NULL
+                    ALTER TABLE dbo.qvt_calendario_cirugias ADD nomcirculante NVARCHAR(150) NULL;
+                IF COL_LENGTH('dbo.qvt_calendario_cirugias', 'intermitentes') IS NULL
+                    ALTER TABLE dbo.qvt_calendario_cirugias ADD intermitentes NVARCHAR(250) NULL;
             END";
         await db.ExecuteAsync(ddl);
     }
@@ -547,6 +557,9 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         codanestesiologo IdAnestesiologo,RTRIM(ISNULL(nomanestesiologo,'')) Anestesiologo,
         RTRIM(ISNULL(cirujanos_adicionales_ids,'')) CirujanosAdicionalesIds,
         RTRIM(ISNULL(cirujanos_adicionales_nombres,'')) CirujanosAdicionalesNombres,
+        ISNULL(codayudante,0) IdAyudante,RTRIM(ISNULL(nomayudante,'')) Ayudante,
+        codcirculante IdCirculante,RTRIM(ISNULL(nomcirculante,'')) Circulante,
+        RTRIM(ISNULL(intermitentes,'')) Intermitentes,
         nhcl Nhcl,RTRIM(ISNULL(nompaciente,'')) Paciente,
         codprocedimiento IdProcedimiento,RTRIM(ISNULL(nomprocedimiento,'')) Procedimiento,fechacirugia Fecha,RTRIM(horainicio) HoraInicio,
         RTRIM(horafinalizacion) HoraFin,localidad IdLocalidad,estado Estado FROM qvt_calendario_cirugias c LEFT JOIN dbo.qvt_salas_quirofano s ON s.id=c.id_sala
@@ -561,7 +574,7 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         await VerificarColumnasAsync("qvt_calendario_cirugias", "sec", "codmed", "nhcl", "codprocedimiento", "idcliente", "fechacirugia", "horainicio", "horafinalizacion", "usering", "localidad", "nommedico", "nompaciente", "nomprocedimiento", "estado");
         await AsegurarColumnasAnestesiologoCirugiaAsync();
         await AsegurarSalasQuirofanoAsync();
-        if(x.IdMedico<=0||x.Nhcl<=0||x.IdProcedimiento<=0||x.IdLocalidad<=0||x.Fecha.Date<DateTime.Today||!HoraValida(x.HoraInicio,x.HoraFin))return false;
+        if(x.IdMedico<=0||x.IdAyudante<=0||x.IdAyudante==x.IdMedico||x.Nhcl<=0||x.IdProcedimiento<=0||x.IdLocalidad<=0||x.Fecha.Date<DateTime.Today||!HoraValida(x.HoraInicio,x.HoraFin))return false;
         if(x.Fecha.Date==DateTime.Today&&TimeSpan.TryParse(x.HoraInicio,out var horaInicioTs)&&horaInicioTs<DateTime.Now.TimeOfDay)return false;
         await using var connection = new SqlConnection(db.GetConnectionString());
         await connection.OpenAsync();
@@ -638,6 +651,16 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         if (idAnest.HasValue)
             nomAnest = await db.QueryFirstOrDefaultAsync<string>("SELECT RTRIM(ISNULL(user_nombre,'')) FROM vt_usuarios WHERE user_numero=@Id", new { Id = idAnest.Value });
 
+        string? nomAyudante = await db.QueryFirstOrDefaultAsync<string>("SELECT RTRIM(ISNULL(user_nombre,'')) FROM vt_usuarios WHERE user_numero=@Id", new { Id = x.IdAyudante });
+
+        int? idCirculante = x.IdCirculante is > 0 && x.IdCirculante != x.IdMedico && x.IdCirculante != x.IdAyudante ? x.IdCirculante : null;
+        string? nomCirculante = null;
+        if (idCirculante.HasValue)
+            nomCirculante = await db.QueryFirstOrDefaultAsync<string>("SELECT RTRIM(ISNULL(user_nombre,'')) FROM vt_usuarios WHERE user_numero=@Id", new { Id = idCirculante.Value });
+
+        string? intermitentes = string.IsNullOrWhiteSpace(x.Intermitentes) ? null : x.Intermitentes.Trim();
+        if (intermitentes is { Length: > 250 }) intermitentes = intermitentes[..250];
+
         string? cirujanosAdicIds = null;
         string? cirujanosAdicNombres = null;
         if (idsAdicionales.Count > 0)
@@ -702,8 +725,8 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
                 new { x.Nhcl, x.IdMedico, x.Fecha, x.IdLocalidad, x.HoraInicio, Usuario = idUsuario }, transaction);
         }
 
-        var sql=x.Id>0?@"UPDATE q SET id_orden=@IdOrden,id_sala=@IdSala,codmed=@IdMedico,codanestesiologo=@IdAnestesiologo,nomanestesiologo=@NomAnestesiologo,cirujanos_adicionales_ids=@CirujanosAdicIds,cirujanos_adicionales_nombres=@CirujanosAdicNombres,nhcl=@Nhcl,codprocedimiento=@IdProcedimiento,fechacirugia=@Fecha,horainicio=@HoraInicio,horafinalizacion=@HoraFin,localidad=@IdLocalidad,nommedico=u.user_nombre,nompaciente=p.mas_nombre,nomprocedimiento=RTRIM(ISNULL(pr.NOMBRE,'')),idcliente=p.mas_idcliente FROM qvt_calendario_cirugias q INNER JOIN vt_usuarios u ON u.user_numero=@IdMedico INNER JOIN vt_pacientes p ON p.mas_nhcl=@Nhcl INNER JOIN VeterinariaFacturacion.dbo.PRODUCTO pr ON pr.CODIGO=@IdProcedimiento WHERE q.sec=@Id":@"INSERT INTO qvt_calendario_cirugias(id_orden,id_sala,codmed,codanestesiologo,nomanestesiologo,cirujanos_adicionales_ids,cirujanos_adicionales_nombres,nhcl,codprocedimiento,idcliente,fechacirugia,horainicio,horafinalizacion,usering,localidad,nommedico,nompaciente,nomprocedimiento,estado) SELECT @IdOrden,@IdSala,@IdMedico,@IdAnestesiologo,@NomAnestesiologo,@CirujanosAdicIds,@CirujanosAdicNombres,@Nhcl,@IdProcedimiento,p.mas_idcliente,@Fecha,@HoraInicio,@HoraFin,@Usuario,@IdLocalidad,u.user_nombre,p.mas_nombre,RTRIM(ISNULL(pr.NOMBRE,'')),'A' FROM vt_pacientes p CROSS JOIN vt_usuarios u CROSS JOIN VeterinariaFacturacion.dbo.PRODUCTO pr WHERE p.mas_nhcl=@Nhcl AND u.user_numero=@IdMedico AND pr.CODIGO=@IdProcedimiento";
-        var ok=await connection.ExecuteAsync(sql,new{x.Id,x.IdSala,IdOrden=idOrdenVinculada,x.IdMedico,IdAnestesiologo=idAnest,NomAnestesiologo=nomAnest,CirujanosAdicIds=cirujanosAdicIds,CirujanosAdicNombres=cirujanosAdicNombres,x.Nhcl,x.IdProcedimiento,x.Fecha,x.HoraInicio,x.HoraFin,x.IdLocalidad,Usuario=idUsuario}, transaction)>0;
+        var sql=x.Id>0?@"UPDATE q SET id_orden=@IdOrden,id_sala=@IdSala,codmed=@IdMedico,codanestesiologo=@IdAnestesiologo,nomanestesiologo=@NomAnestesiologo,cirujanos_adicionales_ids=@CirujanosAdicIds,cirujanos_adicionales_nombres=@CirujanosAdicNombres,codayudante=@IdAyudante,nomayudante=@NomAyudante,codcirculante=@IdCirculante,nomcirculante=@NomCirculante,intermitentes=@Intermitentes,nhcl=@Nhcl,codprocedimiento=@IdProcedimiento,fechacirugia=@Fecha,horainicio=@HoraInicio,horafinalizacion=@HoraFin,localidad=@IdLocalidad,nommedico=u.user_nombre,nompaciente=p.mas_nombre,nomprocedimiento=RTRIM(ISNULL(pr.NOMBRE,'')),idcliente=p.mas_idcliente FROM qvt_calendario_cirugias q INNER JOIN vt_usuarios u ON u.user_numero=@IdMedico INNER JOIN vt_pacientes p ON p.mas_nhcl=@Nhcl INNER JOIN VeterinariaFacturacion.dbo.PRODUCTO pr ON pr.CODIGO=@IdProcedimiento WHERE q.sec=@Id":@"INSERT INTO qvt_calendario_cirugias(id_orden,id_sala,codmed,codanestesiologo,nomanestesiologo,cirujanos_adicionales_ids,cirujanos_adicionales_nombres,codayudante,nomayudante,codcirculante,nomcirculante,intermitentes,nhcl,codprocedimiento,idcliente,fechacirugia,horainicio,horafinalizacion,usering,localidad,nommedico,nompaciente,nomprocedimiento,estado) SELECT @IdOrden,@IdSala,@IdMedico,@IdAnestesiologo,@NomAnestesiologo,@CirujanosAdicIds,@CirujanosAdicNombres,@IdAyudante,@NomAyudante,@IdCirculante,@NomCirculante,@Intermitentes,@Nhcl,@IdProcedimiento,p.mas_idcliente,@Fecha,@HoraInicio,@HoraFin,@Usuario,@IdLocalidad,u.user_nombre,p.mas_nombre,RTRIM(ISNULL(pr.NOMBRE,'')),'A' FROM vt_pacientes p CROSS JOIN vt_usuarios u CROSS JOIN VeterinariaFacturacion.dbo.PRODUCTO pr WHERE p.mas_nhcl=@Nhcl AND u.user_numero=@IdMedico AND pr.CODIGO=@IdProcedimiento";
+        var ok=await connection.ExecuteAsync(sql,new{x.Id,x.IdSala,IdOrden=idOrdenVinculada,x.IdMedico,IdAnestesiologo=idAnest,NomAnestesiologo=nomAnest,CirujanosAdicIds=cirujanosAdicIds,CirujanosAdicNombres=cirujanosAdicNombres,x.IdAyudante,NomAyudante=nomAyudante,IdCirculante=idCirculante,NomCirculante=nomCirculante,Intermitentes=intermitentes,x.Nhcl,x.IdProcedimiento,x.Fecha,x.HoraInicio,x.HoraFin,x.IdLocalidad,Usuario=idUsuario}, transaction)>0;
         if(ok)
         {
             await connection.ExecuteAsync(@"

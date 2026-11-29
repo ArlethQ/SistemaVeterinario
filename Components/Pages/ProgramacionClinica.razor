@@ -81,7 +81,7 @@
             <div class="col-md-4">
                 <div class="d-flex justify-content-between align-items-center mb-1">
                     <label class="form-label fw-semibold small text-secondary mb-0">
-                        <i class="bi bi-person-badge me-1 text-primary"></i>Médico cirujano *
+                        <i class="bi bi-person-badge me-1 text-primary"></i>Cirujano *
                     </label>
                     <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold"
                             style="font-size: .75rem;"
@@ -91,12 +91,21 @@
                     </button>
                 </div>
                 <select class="form-select" value="@_cirugia.IdMedico" @onchange="OnMedicoCirugiaChangedAsync" disabled="@(_cirugia.IdLocalidad <= 0)">
-                    <option value="0">@(_cirugia.IdLocalidad <= 0 ? "Primero seleccione una sucursal" : (MedicosCirugiaSelector.Any() ? "Seleccione un médico..." : "Sin médicos asignados a esta sucursal"))</option>
+                    <option value="0">@(_cirugia.IdLocalidad <= 0 ? "Primero seleccione una sucursal" : (MedicosCirugiaSelector.Any() ? "Seleccione un cirujano..." : "Sin cirujanos asignados a esta sucursal"))</option>
                     @foreach(var x in MedicosCirugiaSelector)
                     {
                         var libres = ContarSlotsLibresMedico(x.Id);
                         <option value="@x.Id">@x.Descripcion @(libres > 0 ? $"({libres} libres)" : "(sin horas en esta fecha)")</option>
                     }
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label fw-semibold small text-secondary mb-1">
+                    <i class="bi bi-person-plus-fill me-1 text-primary"></i>Ayudante *
+                </label>
+                <select class="form-select @(_cirugia.IdMedico > 0 && _cirugia.IdAyudante <= 0 ? "border-warning" : "")" value="@_cirugia.IdAyudante" @onchange="OnAyudanteCirugiaChanged" disabled="@(_cirugia.IdLocalidad <= 0)">
+                    <option value="0">@(_cirugia.IdLocalidad <= 0 ? "Primero seleccione una sucursal" : "Seleccione ayudante...")</option>
+                    @foreach(var x in AyudantesDisponibles){<option value="@x.Id">@x.Descripcion</option>}
                 </select>
             </div>
             <div class="col-md-4">
@@ -107,6 +116,24 @@
                     <option value="">Sin asignar</option>
                     @foreach(var x in AnestesiologosDisponibles){<option value="@x.Id">@x.Descripcion</option>}
                 </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label fw-semibold small text-secondary mb-1">
+                    <i class="bi bi-person-check me-1 text-primary"></i>Circulante <span class="fw-normal text-muted">(opcional)</span>
+                </label>
+                <select class="form-select" @bind="_cirugia.IdCirculante" disabled="@(_cirugia.IdLocalidad <= 0)">
+                    <option value="">Sin asignar</option>
+                    @foreach(var x in CirculantesDisponibles){<option value="@x.Id">@x.Descripcion</option>}
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label fw-semibold small text-secondary mb-1">
+                    <i class="bi bi-people me-1 text-primary"></i>Intermitentes <span class="fw-normal text-muted">(opcional)</span>
+                </label>
+                <input type="text" class="form-control" list="listaPersonalCirugiaModal" maxlength="250" placeholder="Ej: personal rotativo o auxiliar..." @bind="_cirugia.Intermitentes" />
+                <datalist id="listaPersonalCirugiaModal">
+                    @foreach(var x in PersonalClinicoSucursal){<option value="@x.Descripcion" />}
+                </datalist>
             </div>
             @if (_cirugia.IdsCirujanosAdicionales.Count > 0)
             {
@@ -218,7 +245,7 @@
             </div>
             @SelectorSala
             <div class="col-md-3 d-flex align-items-end">
-                <SaveButton class="btn btn-primary w-100 fw-semibold py-2" OnClick="GuardarCirugia" Disabled="@(_cirugia.IdMedico <= 0 || _cirugia.IdLocalidad <= 0 || _slotsLibresCirugia.Count == 0 || string.IsNullOrWhiteSpace(_cirugia.HoraInicio) || string.IsNullOrWhiteSpace(_cirugia.HoraFin) || HayConflictoCirujanosAdicionales || SalaPendiente)">
+                <SaveButton class="btn btn-primary w-100 fw-semibold py-2" OnClick="GuardarCirugia" Disabled="@(_cirugia.IdMedico <= 0 || _cirugia.IdAyudante <= 0 || _cirugia.IdLocalidad <= 0 || _slotsLibresCirugia.Count == 0 || string.IsNullOrWhiteSpace(_cirugia.HoraInicio) || string.IsNullOrWhiteSpace(_cirugia.HoraFin) || HayConflictoCirujanosAdicionales || SalaPendiente)">
                     <i class="bi bi-check2-circle me-1"></i>Guardar cirugía
                 </SaveButton>
             </div>
@@ -273,7 +300,7 @@ var cirugiasVisiblesModal = _cirugias.Where(x =>
             <thead class="table-light">
                 <tr>
                     <th class="ps-4">Fecha</th>
-                    <th>Médico</th>
+                    <th>Cirujano / Equipo</th>
                     <th>Anestesiólogo</th>
                     <th>Paciente</th>
                     <th>Procedimiento</th>
@@ -302,6 +329,18 @@ var cirugiasVisiblesModal = _cirugias.Where(x =>
                                 {
                                     <small class="text-primary d-block">+ @x.CirujanosAdicionalesNombres</small>
                                 }
+                                @if (!string.IsNullOrWhiteSpace(x.Ayudante))
+                                {
+                                    <small class="text-secondary d-block"><strong>Ayudante:</strong> @x.Ayudante</small>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(x.Circulante))
+                                {
+                                    <small class="text-muted d-block">Circulante: @x.Circulante</small>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(x.Intermitentes))
+                                {
+                                    <small class="text-muted d-block">Intermitentes: @x.Intermitentes</small>
+                                }
                             </td>
                             <td>@(string.IsNullOrWhiteSpace(x.Anestesiologo) ? "-" : x.Anestesiologo)</td>
                             <td class="fw-semibold">@x.Paciente</td>
@@ -319,14 +358,17 @@ var cirugiasVisiblesModal = _cirugias.Where(x =>
 <div class="card mb-3"><div class="card-body row g-2">
 <div class="col-md-3">
     <div class="d-flex justify-content-between align-items-center">
-        <label>Médico</label>
+        <label>Cirujano *</label>
         <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" style="font-size:.75rem;" @onclick="AgregarCirujanoAdicional" disabled="@(!MedicosSoloCirugia.Any())">
             <i class="bi bi-plus-circle me-1"></i>Otro cirujano
         </button>
     </div>
-    <select class="form-select" value="@_cirugia.IdMedico" @onchange="OnMedicoCirugiaChangedAsync"><option value="0">@(MedicosCirugiaDisponibles.Any() ? "Seleccione" : "Sin médicos disponibles en esta fecha")</option>@foreach(var x in MedicosCirugiaDisponibles){<option value="@x.Id">@x.Descripcion</option>}</select>
+    <select class="form-select" value="@_cirugia.IdMedico" @onchange="OnMedicoCirugiaChangedAsync"><option value="0">@(MedicosCirugiaDisponibles.Any() ? "Seleccione cirujano..." : "Sin cirujanos disponibles en esta fecha")</option>@foreach(var x in MedicosCirugiaDisponibles){<option value="@x.Id">@x.Descripcion</option>}</select>
 </div>
+<div class="col-md-3"><label>Ayudante *</label><select class="form-select @(_cirugia.IdMedico > 0 && _cirugia.IdAyudante <= 0 ? "border-warning" : "")" value="@_cirugia.IdAyudante" @onchange="OnAyudanteCirugiaChanged"><option value="0">Seleccione ayudante...</option>@foreach(var x in AyudantesDisponibles){<option value="@x.Id">@x.Descripcion</option>}</select></div>
 <div class="col-md-3"><label>Anestesiólogo <small class="text-muted">(opcional)</small></label><select class="form-select" @bind="_cirugia.IdAnestesiologo"><option value="">Sin asignar</option>@foreach(var x in AnestesiologosDisponibles){<option value="@x.Id">@x.Descripcion</option>}</select></div>
+<div class="col-md-3"><label>Circulante <small class="text-muted">(opcional)</small></label><select class="form-select" @bind="_cirugia.IdCirculante"><option value="">Sin asignar</option>@foreach(var x in CirculantesDisponibles){<option value="@x.Id">@x.Descripcion</option>}</select></div>
+<div class="col-md-3"><label>Intermitentes <small class="text-muted">(opcional)</small></label><input type="text" class="form-control" list="listaPersonalCirugiaStd" maxlength="250" placeholder="Personal rotativo o auxiliar..." @bind="_cirugia.Intermitentes" /><datalist id="listaPersonalCirugiaStd">@foreach(var x in PersonalClinicoSucursal){<option value="@x.Descripcion" />}</datalist></div>
 @if (_cirugia.IdsCirujanosAdicionales.Count > 0)
 {
     <div class="col-12">
@@ -384,7 +426,7 @@ var cirugiasVisiblesModal = _cirugias.Where(x =>
 <div class="col-md-2"><label>Hora inicio (libre)</label><select class="form-select" value="@_cirugia.HoraInicio" @onchange="OnHoraInicioCirugiaChanged" disabled="@(_slotsLibresCirugia.Count == 0)">@if(_slotsLibresCirugia.Count == 0){<option value="">Sin horas libres</option>}else{<option value="">Seleccione</option>@foreach(var s in _slotsLibresCirugia){<option value="@s.Hora">@s.Hora</option>}}</select></div>
 <div class="col-md-2"><label>Hora fin / duración</label><select class="form-select" value="@_cirugia.HoraFin" @onchange="OnHoraFinCirugiaChanged" disabled="@(_horasFinDisponibles.Count == 0)">@if(_horasFinDisponibles.Count == 0){<option value="">--</option>}else{@foreach(var hf in _horasFinDisponibles){<option value="@hf.Hora">@hf.Etiqueta</option>}}</select></div>
 @SelectorSala
-<div class="col-md-2 align-self-end"><SaveButton class="btn btn-primary" OnClick="GuardarCirugia" Disabled="@(_slotsLibresCirugia.Count == 0 || string.IsNullOrWhiteSpace(_cirugia.HoraInicio) || string.IsNullOrWhiteSpace(_cirugia.HoraFin) || HayConflictoCirujanosAdicionales || SalaPendiente)">Guardar cirugía</SaveButton></div>
+<div class="col-md-2 align-self-end"><SaveButton class="btn btn-primary" OnClick="GuardarCirugia" Disabled="@(_cirugia.IdMedico <= 0 || _cirugia.IdAyudante <= 0 || _slotsLibresCirugia.Count == 0 || string.IsNullOrWhiteSpace(_cirugia.HoraInicio) || string.IsNullOrWhiteSpace(_cirugia.HoraFin) || HayConflictoCirujanosAdicionales || SalaPendiente)">Guardar cirugía</SaveButton></div>
 @if(_cirugia.IdMedico > 0 && _cirugia.IdLocalidad > 0 && !_cargandoSlotsCirugia){
     var citasDia = _slotsTodosCirugia.Count(s => s.CitaExistente != null);
     var bloqueosDia = _slotsTodosCirugia.Count(s => s.Bloqueado);
@@ -419,7 +461,7 @@ var cirugiasVisibles = _cirugias.Where(x =>
         }
     </div>
 }
-<table class="table"><thead><tr><th>Fecha</th><th>Médico</th><th>Anestesiólogo</th><th>Paciente</th><th>Procedimiento</th><th>Horario</th><th></th></tr></thead><tbody>
+<table class="table"><thead><tr><th>Fecha</th><th>Cirujano / Equipo</th><th>Anestesiólogo</th><th>Paciente</th><th>Procedimiento</th><th>Horario</th><th></th></tr></thead><tbody>
 @if (ModoModal && FiltrarPorMedicoEnModal && _cirugia.IdMedico <= 0)
 {
     <tr><td colspan="7" class="text-center text-muted small py-3">Seleccione un médico para ver sus cirugías pendientes.</td></tr>
@@ -430,7 +472,7 @@ else if (ModoModal && FiltrarPorMedicoEnModal && cirugiasVisibles.Count == 0)
 }
 else
 {
-    @foreach(var x in cirugiasVisibles){<tr><td>@x.Fecha.ToString("yyyy-MM-dd")</td><td><div>@x.Medico</div>@if(!string.IsNullOrWhiteSpace(x.CirujanosAdicionalesNombres)){<small class="text-primary d-block">+ @x.CirujanosAdicionalesNombres</small>}</td><td>@(string.IsNullOrWhiteSpace(x.Anestesiologo) ? "-" : x.Anestesiologo)</td><td>@x.Paciente</td><td>@x.Procedimiento</td><td>@x.HoraInicio - @x.HoraFin<small class="d-block text-muted">@x.Sala</small></td><td><button class="btn btn-sm btn-outline-danger" @onclick="()=>CancelarCirugia(x.Id)">Cancelar</button></td></tr>}
+    @foreach(var x in cirugiasVisibles){<tr><td>@x.Fecha.ToString("yyyy-MM-dd")</td><td><div>@x.Medico</div>@if(!string.IsNullOrWhiteSpace(x.CirujanosAdicionalesNombres)){<small class="text-primary d-block">+ @x.CirujanosAdicionalesNombres</small>}@if(!string.IsNullOrWhiteSpace(x.Ayudante)){<small class="text-secondary d-block"><strong>Ayudante:</strong> @x.Ayudante</small>}@if(!string.IsNullOrWhiteSpace(x.Circulante)){<small class="text-muted d-block">Circulante: @x.Circulante</small>}@if(!string.IsNullOrWhiteSpace(x.Intermitentes)){<small class="text-muted d-block">Intermitentes: @x.Intermitentes</small>}</td><td>@(string.IsNullOrWhiteSpace(x.Anestesiologo) ? "-" : x.Anestesiologo)</td><td>@x.Paciente</td><td>@x.Procedimiento</td><td>@x.HoraInicio - @x.HoraFin<small class="d-block text-muted">@x.Sala</small></td><td><button class="btn btn-sm btn-outline-danger" @onclick="()=>CancelarCirugia(x.Id)">Cancelar</button></td></tr>}
 }
 </tbody></table>
 }</div>}
@@ -483,6 +525,10 @@ bool _autorizado,_error,_mostrarPacientesSugeridos,_mostrarProcedimientosSugerid
 int LocalidadActivaCirugia => PermitirElegirSucursalEnModal ? _cirugia.IdLocalidad : (Session.Localidad > 0 ? Session.Localidad : _cirugia.IdLocalidad);
 IEnumerable<SelectorClinicoDto> MedicosSoloCirugia => _medicos.Where(m => !EsProfesionalEnfermero(m.Id)
     && (LocalidadActivaCirugia <= 0 || (_localidadesAsignadas.TryGetValue(m.Id, out var locs) && locs.Contains(LocalidadActivaCirugia))));
+IEnumerable<SelectorClinicoDto> PersonalClinicoSucursal => _medicos.Where(m =>
+    LocalidadActivaCirugia <= 0 || !_localidadesAsignadas.TryGetValue(m.Id, out var locs) || locs.Count == 0 || locs.Contains(LocalidadActivaCirugia));
+IEnumerable<SelectorClinicoDto> AyudantesDisponibles => PersonalClinicoSucursal.Where(m => m.Id != _cirugia.IdMedico);
+IEnumerable<SelectorClinicoDto> CirculantesDisponibles => PersonalClinicoSucursal.Where(m => m.Id != _cirugia.IdMedico && m.Id != _cirugia.IdAyudante);
 IEnumerable<SelectorClinicoDto> MedicosCirugiaSelector => MedicosSoloCirugia;
 IEnumerable<SelectorClinicoDto> MedicosCirugiaDisponibles => MedicosSoloCirugia.Where(m => TieneAlMenosUnSlotLibre(m.Id));
 IEnumerable<SelectorClinicoDto> AnestesiologosDisponibles => MedicosSoloCirugia.Where(m => m.Id != _cirugia.IdMedico && !_cirugia.IdsCirujanosAdicionales.Contains(m.Id) && EstaDisponibleEnRangoCirugia(m.Id, _cirugia.HoraInicio, _cirugia.HoraFin));
@@ -713,8 +759,22 @@ async Task CargarDisponibilidadMedicosCirugiaAsync()
     ValidarAnestesiologoDisponible();
 }
 
-async Task OnMedicoCirugiaChangedAsync(ChangeEventArgs e){_cirugia.IdMedico=int.TryParse(e.Value?.ToString(),out var id)?id:0;AsegurarLocalidadCirugia();LimpiarCirujanosAdicionalesInvalidos();await CargarSlotsDisponiblesCirugiaAsync();ValidarAnestesiologoDisponible();}
-async Task OnLocalidadCirugiaChangedAsync(ChangeEventArgs e){_cirugia.IdSala=null;_cirugia.IdLocalidad=int.TryParse(e.Value?.ToString(),out var id)?id:0;if((PermitirElegirSucursalEnModal || FiltrarPorMedicoEnModal) && _cirugia.IdMedico>0 && !MedicosSoloCirugia.Any(m=>m.Id==_cirugia.IdMedico))_cirugia.IdMedico=0;LimpiarCirujanosAdicionalesInvalidos();await CargarDisponibilidadMedicosCirugiaAsync();await CargarSlotsDisponiblesCirugiaAsync();}
+void ValidarEquipoQuirurgico()
+{
+    if (_cirugia.IdAyudante > 0 && (_cirugia.IdAyudante == _cirugia.IdMedico || !PersonalClinicoSucursal.Any(m => m.Id == _cirugia.IdAyudante)))
+        _cirugia.IdAyudante = 0;
+    if (_cirugia.IdCirculante is int idC && idC > 0 && (idC == _cirugia.IdMedico || idC == _cirugia.IdAyudante || !PersonalClinicoSucursal.Any(m => m.Id == idC)))
+        _cirugia.IdCirculante = null;
+}
+
+void OnAyudanteCirugiaChanged(ChangeEventArgs e)
+{
+    _cirugia.IdAyudante = int.TryParse(e.Value?.ToString(), out var id) ? id : 0;
+    ValidarEquipoQuirurgico();
+}
+
+async Task OnMedicoCirugiaChangedAsync(ChangeEventArgs e){_cirugia.IdMedico=int.TryParse(e.Value?.ToString(),out var id)?id:0;AsegurarLocalidadCirugia();LimpiarCirujanosAdicionalesInvalidos();ValidarEquipoQuirurgico();await CargarSlotsDisponiblesCirugiaAsync();ValidarAnestesiologoDisponible();}
+async Task OnLocalidadCirugiaChangedAsync(ChangeEventArgs e){_cirugia.IdSala=null;_cirugia.IdLocalidad=int.TryParse(e.Value?.ToString(),out var id)?id:0;if((PermitirElegirSucursalEnModal || FiltrarPorMedicoEnModal) && _cirugia.IdMedico>0 && !MedicosSoloCirugia.Any(m=>m.Id==_cirugia.IdMedico))_cirugia.IdMedico=0;LimpiarCirujanosAdicionalesInvalidos();ValidarEquipoQuirurgico();await CargarDisponibilidadMedicosCirugiaAsync();await CargarSlotsDisponiblesCirugiaAsync();}
 async Task OnFechaCirugiaChangedAsync(ChangeEventArgs e){if(DateTime.TryParse(e.Value?.ToString(),out var f))_cirugia.Fecha=f.Date;await CargarDisponibilidadMedicosCirugiaAsync();await CargarSlotsDisponiblesCirugiaAsync();}
 void OnHoraInicioCirugiaChanged(ChangeEventArgs e){_cirugia.HoraInicio=e.Value?.ToString()??"";RecalcularHorasFinDisponibles();ValidarAnestesiologoDisponible();}
 void OnHoraFinCirugiaChanged(ChangeEventArgs e){_cirugia.HoraFin=e.Value?.ToString()??"";ValidarAnestesiologoDisponible();}
@@ -811,6 +871,16 @@ async Task GuardarHorario(){try{if(_horario.IdMedico<=0){Mensaje(false,"Seleccio
 async Task BuscarPacientes()=>_pacientes=await Service.BuscarPacientesAsync(_filtroPaciente);async Task BuscarProcedimientos()=>_procedimientos=await Service.BuscarProcedimientosAsync(_filtroProcedimiento);async Task BuscarPacientesAutoAsync(){await BuscarPacientes();_mostrarPacientesSugeridos=!string.IsNullOrWhiteSpace(_filtroPaciente)&&_pacientes.Count>0;if(_pacientes.Count>0){_cirugia.Nhcl=_pacientes[0].Id;PreseleccionarProcedimientoOrdenSoap(_cirugia.Nhcl);}}async Task BuscarProcedimientosAutoAsync(){await BuscarProcedimientos();_mostrarProcedimientosSugeridos=!string.IsNullOrWhiteSpace(_filtroProcedimiento)&&_procedimientos.Count>0;if(_procedimientos.Count>0)_cirugia.IdProcedimiento=_procedimientos[0].Id;}void SeleccionarPacienteCirugia(SelectorClinicoDto x){_cirugia.Nhcl=x.Id;_filtroPaciente=x.Descripcion;_mostrarPacientesSugeridos=false;PreseleccionarProcedimientoOrdenSoap(x.Id);}void PreseleccionarProcedimientoOrdenSoap(int nhcl){var pend=_ordenesCirugiaPendientes.FirstOrDefault(o=>o.Nhcl==nhcl&&o.IdProducto>0);if(pend!=null){if(!_procedimientos.Any(p=>p.Id==pend.IdProducto))_procedimientos.Insert(0,new(){Id=pend.IdProducto,Descripcion=pend.DescripcionCirugia});_cirugia.IdProcedimiento=pend.IdProducto;_filtroProcedimiento=pend.DescripcionCirugia;}}async Task AplicarOrdenCirugiaPendiente(OrdenCirugiaItemDto ord){if(!_pacientes.Any(p=>p.Id==ord.Nhcl)){var buscados=await Service.BuscarPacientesAsync(ord.Nhcl.ToString());foreach(var b in buscados)if(!_pacientes.Any(p=>p.Id==b.Id))_pacientes.Insert(0,b);if(!_pacientes.Any(p=>p.Id==ord.Nhcl))_pacientes.Insert(0,new(){Id=ord.Nhcl,Descripcion=$"{ord.PacienteNombre} · NHCL {ord.Nhcl}"});}_cirugia.Nhcl=ord.Nhcl;_filtroPaciente=$"{ord.PacienteNombre} · NHCL {ord.Nhcl}";_mostrarPacientesSugeridos=false;if(ord.IdProducto>0){if(!_procedimientos.Any(p=>p.Id==ord.IdProducto))_procedimientos.Insert(0,new(){Id=ord.IdProducto,Descripcion=ord.DescripcionCirugia});_cirugia.IdProcedimiento=ord.IdProducto;_filtroProcedimiento=ord.DescripcionCirugia;}_mostrarProcedimientosSugeridos=false;}void SeleccionarProcedimientoCirugia(SelectorClinicoDto x){_cirugia.IdProcedimiento=x.Id;_filtroProcedimiento=x.Descripcion;_mostrarProcedimientosSugeridos=false;}async Task CerrarPacientesSugeridosAsync(){await Task.Delay(180);_mostrarPacientesSugeridos=false;}async Task CerrarProcedimientosSugeridosAsync(){await Task.Delay(180);_mostrarProcedimientosSugeridos=false;}async Task GuardarExcepcion(){if(_excepcion.IdMedico>0){var disp=LocalidadesExcepcionDisponibles.ToList();if(disp.Count==0){Mensaje(false,"El profesional no tiene ninguna sucursal asignada en Usuarios.");return;}if(_excepcion.IdLocalidad>0&&!disp.Any(l=>l.Id==_excepcion.IdLocalidad)){Mensaje(false,"Seleccione una sucursal asignada al profesional.");return;}}var ok=await Service.GuardarExcepcionAsync(_excepcion,Session.IdUser);Mensaje(ok,ok?"Bloqueo guardado.":"Datos inválidos o bloqueo superpuesto.");if(ok){_excepcion=new();await Cargar();}}async Task DesactivarExcepcion(int id){await Service.DesactivarExcepcionAsync(id,Session.IdUser);await Cargar();}
 async Task GuardarCirugia()
 {
+    if (_cirugia.IdMedico <= 0)
+    {
+        Mensaje(false, "Debe seleccionar un médico cirujano principal.");
+        return;
+    }
+    if (_cirugia.IdAyudante <= 0 || _cirugia.IdAyudante == _cirugia.IdMedico)
+    {
+        Mensaje(false, "Debe seleccionar un ayudante diferente al cirujano principal.");
+        return;
+    }
     if (ModoModal && IdOrden > 0) _cirugia.IdOrden = IdOrden;
     if (!SalasCirugia.Any()) _cirugia.IdSala = null;
 

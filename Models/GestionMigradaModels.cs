@@ -48,6 +48,11 @@ public sealed class CirugiaProgramadaDto
     public string CirujanosAdicionalesIds { get; set; } = "";
     public string CirujanosAdicionalesNombres { get; set; } = "";
     public List<int> IdsCirujanosAdicionales { get; set; } = [];
+    public int IdAyudante { get; set; }
+    public string Ayudante { get; set; } = "";
+    public int? IdCirculante { get; set; }
+    public string Circulante { get; set; } = "";
+    public string Intermitentes { get; set; } = "";
     public int Nhcl { get; set; }
     public string Paciente { get; set; } = "";
     public int IdProcedimiento { get; set; }
@@ -61,7 +66,7 @@ public sealed class CirugiaProgramadaDto
     public bool IncluyeMedico(int idMedico)
     {
         if (idMedico <= 0) return false;
-        if (IdMedico == idMedico || IdAnestesiologo == idMedico) return true;
+        if (IdMedico == idMedico || IdAnestesiologo == idMedico || IdAyudante == idMedico || IdCirculante == idMedico) return true;
         if (IdsCirujanosAdicionales.Contains(idMedico)) return true;
         if (string.IsNullOrWhiteSpace(CirujanosAdicionalesIds)) return false;
         foreach (var part in CirujanosAdicionalesIds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))

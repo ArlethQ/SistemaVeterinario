@@ -460,7 +460,7 @@ else if (_paciente != null)
                     <div class="table-responsive" style="overflow: visible;">
                         <table class="table table-sm table-bordered align-middle mb-0 small">
                             <thead class="table-light">
-                                <tr><th>Fármaco (stock)</th><th style="width:15%;">Dosis</th><th style="width:13%;">Cant.</th><th style="width:12%;">Ruta</th><th style="width:13%;">Hora</th><th style="width:15%;">Efecto</th><th style="width:60px;" class="no-print text-center">Inv.</th></tr>
+                                <tr><th>Fármaco (stock)</th><th style="width:13%;">Dosis</th><th style="width:18%;">Cant. / Medida</th><th style="width:11%;">Ruta</th><th style="width:11%;">Hora</th><th style="width:14%;">Efecto</th><th style="width:60px;" class="no-print text-center">Inv.</th></tr>
                             </thead>
                             <tbody>
                                 @for (int i = 0; i < _dto.Premedicacion.Count; i++)
@@ -499,7 +499,12 @@ else if (_paciente != null)
                                             }
                                         </td>
                                         <td><input type="text" class="form-control form-control-sm border-0" @bind="item.Dosis" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" /></td>
-                                        <td><input type="number" step="0.01" min="0" class="form-control form-control-sm border-0 text-center" disabled="@item.DescargadoInventario" @bind="item.CantidadDescarga" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" placeholder="@(string.IsNullOrWhiteSpace(item.UnidadMedida) ? "0" : item.UnidadMedida)" /></td>
+                                        <td>
+                                            <div class="input-group input-group-sm">
+                                                <input type="number" step="0.01" min="0" class="form-control form-control-sm border-0 text-center px-1" disabled="@item.DescargadoInventario" @bind="item.CantidadDescarga" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" placeholder="0" />
+                                                <span class="input-group-text px-1 border-0 bg-light text-secondary fw-semibold text-nowrap" style="font-size:0.7rem;" title="Unidad de medida">@(string.IsNullOrWhiteSpace(item.UnidadMedida) ? (string.IsNullOrWhiteSpace(item.IdProductoStock) ? "—" : "UND") : item.UnidadMedida)</span>
+                                            </div>
+                                        </td>
                                         <td><input type="text" class="form-control form-control-sm border-0" @bind="item.Ruta" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" placeholder="IM/IV" /></td>
                                         <td><input type="text" class="form-control form-control-sm border-0" @bind="item.Hora" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" placeholder="08:00" /></td>
                                         <td><input type="text" class="form-control form-control-sm border-0" @bind="item.Efecto" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" /></td>
@@ -537,7 +542,7 @@ else if (_paciente != null)
                     <div class="table-responsive mb-2" style="overflow: visible;">
                         <table class="table table-sm table-bordered align-middle mb-0 small">
                             <thead class="table-light">
-                                <tr><th>Fármaco (stock)</th><th style="width:17%;">Dosis</th><th style="width:14%;">Cant.</th><th style="width:14%;">Ruta</th><th style="width:14%;">Hora</th><th style="width:60px;" class="no-print text-center">Inv.</th></tr>
+                                <tr><th>Fármaco (stock)</th><th style="width:15%;">Dosis</th><th style="width:20%;">Cant. / Medida</th><th style="width:12%;">Ruta</th><th style="width:13%;">Hora</th><th style="width:60px;" class="no-print text-center">Inv.</th></tr>
                             </thead>
                             <tbody>
                                 @for (int i = 0; i < _dto.Induccion.Count; i++)
@@ -576,7 +581,12 @@ else if (_paciente != null)
                                             }
                                         </td>
                                         <td><input type="text" class="form-control form-control-sm border-0" @bind="item.Dosis" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" /></td>
-                                        <td><input type="number" step="0.01" min="0" class="form-control form-control-sm border-0 text-center" disabled="@item.DescargadoInventario" @bind="item.CantidadDescarga" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" placeholder="@(string.IsNullOrWhiteSpace(item.UnidadMedida) ? "0" : item.UnidadMedida)" /></td>
+                                        <td>
+                                            <div class="input-group input-group-sm">
+                                                <input type="number" step="0.01" min="0" class="form-control form-control-sm border-0 text-center px-1" disabled="@item.DescargadoInventario" @bind="item.CantidadDescarga" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" placeholder="0" />
+                                                <span class="input-group-text px-1 border-0 bg-light text-secondary fw-semibold text-nowrap" style="font-size:0.7rem;" title="Unidad de medida">@(string.IsNullOrWhiteSpace(item.UnidadMedida) ? (string.IsNullOrWhiteSpace(item.IdProductoStock) ? "—" : "UND") : item.UnidadMedida)</span>
+                                            </div>
+                                        </td>
                                         <td><input type="text" class="form-control form-control-sm border-0" @bind="item.Ruta" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" placeholder="IV" /></td>
                                         <td><input type="text" class="form-control form-control-sm border-0" @bind="item.Hora" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" placeholder="08:15" /></td>
                                         <td class="text-center no-print text-nowrap">
@@ -613,6 +623,57 @@ else if (_paciente != null)
                                 <button type="button" class="btn @(_dto.BalonInflado == "N" ? "btn-primary" : "btn-outline-secondary")" @onclick='() => SetBalonAsync("N")'>No</button>
                             </div>
                         </div>
+                    </div>
+
+                    <!-- Uso de Anestesia Inhalatoria (cobro sin descuento de inventario) -->
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 px-2 py-2 mt-2 rounded border @(_dto.UsaAnestesiaInhalatoria ? "bg-primary-subtle border-primary-subtle" : "bg-light") small">
+                        <div class="form-check form-switch mb-0 d-flex align-items-center gap-2">
+                            <input class="form-check-input mt-0" type="checkbox" role="switch" id="chkUsaAnestesiaInhalatoria"
+                                   checked="@_dto.UsaAnestesiaInhalatoria"
+                                   @onchange="OnToggleAnestesiaInhalatoriaAsync" />
+                            <label class="form-check-label fw-bold text-dark mb-0" for="chkUsaAnestesiaInhalatoria">
+                                ¿Se usó anestesia inhalatoria?
+                            </label>
+                        </div>
+
+                        @if (_dto.UsaAnestesiaInhalatoria)
+                        {
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                @if (_productosAnestesiaInhalatoria.Count > 1)
+                                {
+                                    <select class="form-select form-select-sm" style="width:auto; min-width:200px;"
+                                            value="@(_dto.CodigoProductoAnestesia ?? 0)"
+                                            @onchange="OnCambiarProductoAnestesiaAsync">
+                                        @foreach (var pa in _productosAnestesiaInhalatoria)
+                                        {
+                                            <option value="@pa.Codigo">@pa.Nombre — $@pa.PrecioUnitario.ToString("N2")</option>
+                                        }
+                                    </select>
+                                }
+                                else if (_productosAnestesiaInhalatoria.Count == 1)
+                                {
+                                    var pa = _productosAnestesiaInhalatoria[0];
+                                    <span class="fw-semibold text-primary">@pa.Nombre</span>
+                                }
+
+                                @if (_dto.CodigoProductoAnestesia is > 0)
+                                {
+                                    <span class="badge text-bg-primary">
+                                        <i class="bi bi-cash-coin me-1"></i>Se cobrará $@_dto.PrecioAnestesiaInhalatoria.ToString("N2")
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="text-warning-emphasis">
+                                        <i class="bi bi-exclamation-triangle me-1"></i>No hay productos de anestesia sin inventario configurados.
+                                    </span>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <span class="text-muted">Activa este check si se usó anestesia inhalatoria (habilita Isofluorano/O₂ en monitorización y cobro).</span>
+                        }
                     </div>
                 </div>
             </div>
@@ -673,61 +734,13 @@ else if (_paciente != null)
                     <button type="button" class="btn btn-light text-dark border fw-semibold" @onclick="AutollenarHorasAsync" title="Autollenar horas cada @_pasoMinutos min">⏱ Autollenar +@_pasoMinutos min</button>
                     <button type="button" class="btn btn-light text-dark border fw-semibold" @onclick="AumentarPasoMinutosAsync" disabled="@(_pasoMinutos >= 30)" title="Sumar 5 min (máximo 30 min)">+</button>
                 </div>
-                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="AgregarIntervaloAsync">+ Columna</button>
+                <div class="btn-group btn-group-sm" role="group" aria-label="Columnas de monitorización">
+                    <button type="button" class="btn btn-outline-danger" @onclick="QuitarIntervaloAsync" disabled="@(!PuedeQuitarUltimoIntervalo)" title="@(PuedeQuitarUltimoIntervalo ? "Quitar última columna vacía" : "Solo se puede quitar la última columna si está vacía")">− Columna</button>
+                    <button type="button" class="btn btn-outline-secondary" @onclick="AgregarIntervaloAsync" title="Agregar columna">+ Columna</button>
+                </div>
             </div>
         </div>
         <div class="card-body p-2">
-            <!-- Uso de Anestesia Inhalatoria (cobro sin descuento de inventario) -->
-            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-2 mb-2 rounded border @(_dto.UsaAnestesiaInhalatoria ? "bg-primary-subtle border-primary-subtle" : "bg-light") small">
-                <div class="form-check form-switch mb-0 d-flex align-items-center gap-2">
-                    <input class="form-check-input mt-0" type="checkbox" role="switch" id="chkUsaAnestesiaInhalatoria"
-                           checked="@_dto.UsaAnestesiaInhalatoria"
-                           @onchange="OnToggleAnestesiaInhalatoriaAsync" />
-                    <label class="form-check-label fw-bold text-dark mb-0" for="chkUsaAnestesiaInhalatoria">
-                        ¿Se usó anestesia inhalatoria?
-                    </label>
-                </div>
-
-                @if (_dto.UsaAnestesiaInhalatoria)
-                {
-                    <div class="d-flex flex-wrap align-items-center gap-2">
-                        @if (_productosAnestesiaInhalatoria.Count > 1)
-                        {
-                            <select class="form-select form-select-sm" style="width:auto; min-width:220px;"
-                                    value="@(_dto.CodigoProductoAnestesia ?? 0)"
-                                    @onchange="OnCambiarProductoAnestesiaAsync">
-                                @foreach (var pa in _productosAnestesiaInhalatoria)
-                                {
-                                    <option value="@pa.Codigo">@pa.Nombre — $@pa.PrecioUnitario.ToString("N2")</option>
-                                }
-                            </select>
-                        }
-                        else if (_productosAnestesiaInhalatoria.Count == 1)
-                        {
-                            var pa = _productosAnestesiaInhalatoria[0];
-                            <span class="fw-semibold text-primary">@pa.Nombre</span>
-                        }
-
-                        @if (_dto.CodigoProductoAnestesia is > 0)
-                        {
-                            <span class="badge text-bg-primary">
-                                <i class="bi bi-cash-coin me-1"></i>Se cobrará $@_dto.PrecioAnestesiaInhalatoria.ToString("N2")
-                            </span>
-                        }
-                        else
-                        {
-                            <span class="text-warning-emphasis">
-                                <i class="bi bi-exclamation-triangle me-1"></i>No hay productos de anestesia sin inventario configurados.
-                            </span>
-                        }
-                    </div>
-                }
-                else
-                {
-                    <span class="text-muted">Activa este check si se utilizó anestesia inhalatoria para incluirla automáticamente en el cobro.</span>
-                }
-            </div>
-
             <!-- Gráfico SVG simétrico (escala AVA equidistante) -->
             <div class="overflow-x-auto border rounded bg-white p-2 mb-2">
                 @{
@@ -743,7 +756,7 @@ else if (_paciente != null)
                     var colW = 72;
                     var svgW = leftPad + (cols * colW) + rightPad;
                 }
-                <svg viewBox="0 0 @svgW @svgH" style="width:100%; min-width:@(svgW)px; height:auto; display:block;">
+                <svg viewBox="0 0 @svgW @svgH" width="@svgW" height="@svgH" style="width:@(svgW)px; height:@(svgH)px; max-width:none; display:block;">
                     <!-- Fondo sutil de columnas agrupadas cada 3 -->
                     @for (int i = 0; i < cols; i++)
                     {
@@ -844,8 +857,11 @@ else if (_paciente != null)
                         <tr><td class="mon-sticky-col"><strong style="color:#0369a1;">–</strong> PAM (mmHg)</td>@for (int i = 0; i < _dto.Intervalos.Count; i++) { var idx = i; <td class="@((idx + 1) % 3 == 0 ? "bg-light" : "")"><input type="number" min="0" max="250" class="mon-grid-input" @bind="_dto.Intervalos[idx].Pam" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" /></td> }</tr>
                         <tr><td class="mon-sticky-col"><strong style="color:#16a34a;">˄</strong> PAD (mmHg)</td>@for (int i = 0; i < _dto.Intervalos.Count; i++) { var idx = i; <td class="@((idx + 1) % 3 == 0 ? "bg-light" : "")"><input type="number" min="0" max="250" class="mon-grid-input" @bind="_dto.Intervalos[idx].Pad" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" /></td> }</tr>
                         <tr><td class="mon-sticky-col"><strong style="color:#7c3aed;">◎</strong> Doppler (mmHg)</td>@for (int i = 0; i < _dto.Intervalos.Count; i++) { var idx = i; <td class="@((idx + 1) % 3 == 0 ? "bg-light" : "")"><input type="number" min="0" max="250" class="mon-grid-input" @bind="_dto.Intervalos[idx].Doppler" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" /></td> }</tr>
-                        <tr><td class="mon-sticky-col fw-semibold">Isofluorano / Sevofluorano %</td>@for (int i = 0; i < _dto.Intervalos.Count; i++) { var idx = i; <td class="@((idx + 1) % 3 == 0 ? "bg-light" : "")"><input type="text" class="mon-grid-input" @bind="_dto.Intervalos[idx].AgenteVolatilPct" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" /></td> }</tr>
-                        <tr><td class="mon-sticky-col fw-semibold">O₂ / aire (L/min)</td>@for (int i = 0; i < _dto.Intervalos.Count; i++) { var idx = i; <td class="@((idx + 1) % 3 == 0 ? "bg-light" : "")"><input type="text" class="mon-grid-input" @bind="_dto.Intervalos[idx].O2AireLmin" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" /></td> }</tr>
+                        @if (_dto.UsaAnestesiaInhalatoria)
+                        {
+                            <tr><td class="mon-sticky-col fw-semibold">Isofluorano / Sevofluorano %</td>@for (int i = 0; i < _dto.Intervalos.Count; i++) { var idx = i; <td class="@((idx + 1) % 3 == 0 ? "bg-light" : "")"><input type="text" class="mon-grid-input" @bind="_dto.Intervalos[idx].AgenteVolatilPct" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" /></td> }</tr>
+                            <tr><td class="mon-sticky-col fw-semibold">O₂ / aire (L/min)</td>@for (int i = 0; i < _dto.Intervalos.Count; i++) { var idx = i; <td class="@((idx + 1) % 3 == 0 ? "bg-light" : "")"><input type="text" class="mon-grid-input" @bind="_dto.Intervalos[idx].O2AireLmin" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" /></td> }</tr>
+                        }
                         <tr><td class="mon-sticky-col fw-semibold">% SpO₂</td>@for (int i = 0; i < _dto.Intervalos.Count; i++) { var idx = i; <td class="@((idx + 1) % 3 == 0 ? "bg-light" : "")"><input type="number" class="mon-grid-input" @bind="_dto.Intervalos[idx].Spo2" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" /></td> }</tr>
                         <tr><td class="mon-sticky-col fw-semibold"><strong style="color:#ea580c;">▲</strong> ETCO₂ (mmHg)</td>@for (int i = 0; i < _dto.Intervalos.Count; i++) { var idx = i; <td class="@((idx + 1) % 3 == 0 ? "bg-light" : "")"><input type="number" class="mon-grid-input" @bind="_dto.Intervalos[idx].Etco2" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" /></td> }</tr>
                         <tr><td class="mon-sticky-col fw-semibold">Temperatura (°C)</td>@for (int i = 0; i < _dto.Intervalos.Count; i++) { var idx = i; <td class="@((idx + 1) % 3 == 0 ? "bg-light" : "")"><input type="number" step="0.1" class="mon-grid-input" @bind="_dto.Intervalos[idx].Temperatura" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" /></td> }</tr>
@@ -1584,6 +1600,31 @@ else if (_paciente != null)
             nuevo.Hora = $"{sig.Hours:D2}:{sig.Minutes:D2}";
         }
         _dto.Intervalos.Add(nuevo);
+        await GuardarBorradorAutoAsync();
+    }
+
+    private static bool EsIntervaloVacio(IntervaloMonitorizacionAvaDto x) =>
+        !x.Fc.HasValue &&
+        !x.Fr.HasValue &&
+        !x.VentilacionMecanica.HasValue &&
+        !x.Pas.HasValue &&
+        !x.Pam.HasValue &&
+        !x.Pad.HasValue &&
+        !x.Doppler.HasValue &&
+        string.IsNullOrWhiteSpace(x.AgenteVolatilPct) &&
+        string.IsNullOrWhiteSpace(x.O2AireLmin) &&
+        !x.Spo2.HasValue &&
+        !x.Etco2.HasValue &&
+        !x.Temperatura.HasValue &&
+        !x.LubricacionOcular;
+
+    private bool PuedeQuitarUltimoIntervalo =>
+        _dto.Intervalos.Count > 1 && EsIntervaloVacio(_dto.Intervalos[^1]);
+
+    private async Task QuitarIntervaloAsync()
+    {
+        if (!PuedeQuitarUltimoIntervalo) return;
+        _dto.Intervalos.RemoveAt(_dto.Intervalos.Count - 1);
         await GuardarBorradorAutoAsync();
     }
 
