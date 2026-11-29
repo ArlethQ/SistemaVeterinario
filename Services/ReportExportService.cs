@@ -2198,7 +2198,7 @@ public class ReportExportService : IReportExportService
             // ====================================================================
             // 3. DIAGNÓSTICOS CLÍNICOS CODIFICADOS (CIE-10)
             // ====================================================================
-            AddSectionHeader(col, "3. DIAGNÓSTICOS CLÍNICOS CODIFICADOS (CIE-10)");
+            AddSectionHeader(col, "3. DIAGNÓSTICOS CLÍNICOS CODIFICADOS");
 
             if (diagnosticos != null && diagnosticos.Any())
             {
@@ -2215,7 +2215,7 @@ public class ReportExportService : IReportExportService
                     t.Header(h =>
                     {
                         h.Cell().Background(azulPrimario).Border(0.5f).BorderColor(azulPrimario).Padding(3).AlignCenter().Text("CÓDIGO").Bold().FontSize(6.9f).FontColor(Colors.White);
-                        h.Cell().Background(azulPrimario).Border(0.5f).BorderColor(azulPrimario).Padding(3).Text("DIAGNÓSTICO CIE-10").Bold().FontSize(6.9f).FontColor(Colors.White);
+                        h.Cell().Background(azulPrimario).Border(0.5f).BorderColor(azulPrimario).Padding(3).Text("DIAGNÓSTICO").Bold().FontSize(6.9f).FontColor(Colors.White);
                         h.Cell().Background(azulPrimario).Border(0.5f).BorderColor(azulPrimario).Padding(3).AlignCenter().Text("TIPO").Bold().FontSize(6.9f).FontColor(Colors.White);
                         h.Cell().Background(azulPrimario).Border(0.5f).BorderColor(azulPrimario).Padding(3).Text("OBSERVACIONES / HALLAZGOS").Bold().FontSize(6.9f).FontColor(Colors.White);
                     });
@@ -2233,7 +2233,7 @@ public class ReportExportService : IReportExportService
             }
             else
             {
-                col.Item().PaddingTop(2).Border(0.5f).BorderColor(grisBorde).Padding(3).Text("Sin diagnósticos CIE-10 codificados registrados en esta atención.").Italic().FontSize(7.2f).FontColor(Colors.Grey.Darken1);
+                col.Item().PaddingTop(2).Border(0.5f).BorderColor(grisBorde).Padding(3).Text("Sin diagnósticos codificados registrados en esta atención.").Italic().FontSize(7.2f).FontColor(Colors.Grey.Darken1);
             }
 
             // ====================================================================
@@ -2651,7 +2651,7 @@ public class ReportExportService : IReportExportService
                 {
                     if (diagnosticos.Any())
                     {
-                        col.Item().PaddingBottom(3).Text("DIAGNÓSTICOS CIE-10:").Bold().FontSize(8.5f).FontColor(colorAcentoHex);
+                        col.Item().PaddingBottom(3).Text("DIAGNÓSTICOS:").Bold().FontSize(8.5f).FontColor(colorAcentoHex);
                         col.Item().PaddingBottom(6).Border(0.5f).BorderColor(Colors.Grey.Lighten1).Padding(5).Column(c =>
                         {
                             foreach (var d in diagnosticos)
@@ -3713,7 +3713,7 @@ public class ReportExportService : IReportExportService
                             h.Cell().Background(Colors.Blue.Lighten4).Border(0.5f).BorderColor(Colors.Blue.Lighten2).Padding(2.5f).AlignCenter().Text("ORDEN").Bold().FontSize(7f).FontColor(Colors.Blue.Darken4);
                             h.Cell().Background(Colors.Blue.Lighten4).Border(0.5f).BorderColor(Colors.Blue.Lighten2).Padding(2.5f).Text("MÉDICO").Bold().FontSize(7f).FontColor(Colors.Blue.Darken4);
                             h.Cell().Background(Colors.Blue.Lighten4).Border(0.5f).BorderColor(Colors.Blue.Lighten2).Padding(2.5f).Text("MOTIVO DE CONSULTA").Bold().FontSize(7f).FontColor(Colors.Blue.Darken4);
-                            h.Cell().Background(Colors.Blue.Lighten4).Border(0.5f).BorderColor(Colors.Blue.Lighten2).Padding(2.5f).Text("DIAGNÓSTICOS CIE-10").Bold().FontSize(7f).FontColor(Colors.Blue.Darken4);
+                            h.Cell().Background(Colors.Blue.Lighten4).Border(0.5f).BorderColor(Colors.Blue.Lighten2).Padding(2.5f).Text("DIAGNÓSTICOS").Bold().FontSize(7f).FontColor(Colors.Blue.Darken4);
                             h.Cell().Background(Colors.Blue.Lighten4).Border(0.5f).BorderColor(Colors.Blue.Lighten2).Padding(2.5f).AlignCenter().Text("CONSTANTES").Bold().FontSize(7f).FontColor(Colors.Blue.Darken4);
                         });
 

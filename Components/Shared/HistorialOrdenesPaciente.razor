@@ -168,7 +168,7 @@
                         @if (!string.IsNullOrWhiteSpace(ord.Diagnosticos))
                         {
                             <div class="ho-order-diag">
-                                <i class="bi bi-clipboard2-pulse me-1"></i><strong>CIE-10:</strong> @ord.Diagnosticos
+                                <i class="bi bi-clipboard2-pulse me-1"></i><strong>Diagnósticos:</strong> @ord.Diagnosticos
                             </div>
                         }
 
@@ -444,7 +444,7 @@
                                         @if (_diagnosticos.Count > 0)
                                         {
                                             <div>
-                                                <div class="ho-mini-title">Diagnósticos CIE-10 (@_diagnosticos.Count)</div>
+                                                <div class="ho-mini-title">Diagnósticos (@_diagnosticos.Count)</div>
                                                 <div class="d-flex flex-wrap gap-2">
                                                     @foreach (var d in _diagnosticos)
                                                     {

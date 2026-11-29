@@ -943,14 +943,38 @@
                                         }
                                         else
                                         {
-                                            <input type="text"
-                                                   class="n-input-sm text-center fw-bold border-primary"
-                                                   style="background-color: #f3f4f6;"
-                                                   inputmode="decimal"
-                                                   disabled="@EsDetalleBloqueadoOrden(d)"
-                                                   value="@GetCantidadVisual(d)"
-                                                   @oninput="@((ChangeEventArgs e) => OnCantidadDetalleInput(d, e.Value?.ToString()))"
-                                                   @onblur="@(() => OnCantidadDetalleBlur(d))" />
+                                            var cantidadBloqueada = EsCantidadBloqueadaDetalle(d);
+                                            @if (cantidadBloqueada)
+                                            {
+                                                <input type="text"
+                                                       class="n-input-sm text-center fw-bold border-secondary-subtle text-muted"
+                                                       style="background-color: #f3f4f6;"
+                                                       inputmode="decimal"
+                                                       disabled
+                                                       title="Cantidad definida en la atención clínica (no editable)"
+                                                       value="@GetCantidadVisual(d)" />
+                                            }
+                                            else
+                                            {
+                                                <div class="input-group input-group-sm flex-nowrap">
+                                                    <button type="button"
+                                                            class="btn btn-outline-secondary px-1"
+                                                            title="Disminuir cantidad"
+                                                            disabled="@(d.Cantidad <= 1m)"
+                                                            @onclick="@(() => AjustarCantidadDetalle(d, -1m))">−</button>
+                                                    <input type="text"
+                                                           class="form-control text-center fw-bold text-primary bg-white px-1"
+                                                           style="min-width: 52px;"
+                                                           inputmode="decimal"
+                                                           value="@GetCantidadVisual(d)"
+                                                           @oninput="@((ChangeEventArgs e) => OnCantidadDetalleInput(d, e.Value?.ToString()))"
+                                                           @onblur="@(() => OnCantidadDetalleBlur(d))" />
+                                                    <button type="button"
+                                                            class="btn btn-outline-secondary px-1"
+                                                            title="Aumentar cantidad"
+                                                            @onclick="@(() => AjustarCantidadDetalle(d, 1m))">+</button>
+                                                </div>
+                                            }
                                             var etiquetaUnidad = ObtenerEtiquetaUnidadCantidadDetalle(d);
                                             @if (!string.IsNullOrWhiteSpace(etiquetaUnidad))
                                             {
@@ -4030,8 +4054,21 @@
         StateHasChanged();
     }
 
+    private void AjustarCantidadDetalle(DetalleFacturaDto d, decimal delta)
+    {
+        if (EsCantidadBloqueadaDetalle(d))
+            return;
+
+        var nueva = Math.Max(1m, decimal.Round(d.Cantidad + delta, 2, MidpointRounding.AwayFromZero));
+        OnCantidadDetalleInput(d, nueva.ToString("0.##", CultureInfo.InvariantCulture));
+        OnCantidadDetalleBlur(d);
+    }
+
     private void OnCantidadDetalleInput(DetalleFacturaDto d, string? v)
     {
+        if (EsCantidadBloqueadaDetalle(d))
+            return;
+
         valoresTemporalesCantidad[d] = v ?? "1";
 
         if (!TryParseDecimalFlexible(v, out var cant))
@@ -5865,6 +5902,10 @@
          string.Equals(org.Origen, "HOSPITALIZACION", StringComparison.OrdinalIgnoreCase) ||
          string.Equals(org.Origen, "QUIROFANO", StringComparison.OrdinalIgnoreCase) ||
          string.Equals(org.Origen, "ANESTESIA", StringComparison.OrdinalIgnoreCase));
+
+    private bool EsCantidadBloqueadaDetalle(DetalleFacturaDto detalle) =>
+        origenesDetalleOrden.TryGetValue(detalle, out var org) &&
+        !string.Equals(org.Origen, "FARMACIA", StringComparison.OrdinalIgnoreCase);
 
     private bool EsDetalleBloqueadoOrden(DetalleFacturaDto detalle) =>
         origenesDetalleOrden.TryGetValue(detalle, out var org) &&

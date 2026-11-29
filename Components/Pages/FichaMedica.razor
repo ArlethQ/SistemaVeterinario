@@ -189,7 +189,7 @@
             </li>
             <li class="nav-item">
                 <button class="nav-link @(TabActiva == 3 ? "active" : "")" @onclick="() => SeleccionarTabAsync(3)">
-                    <i class="bi bi-tags-fill me-1"></i>3. Diagnósticos CIE-10 (@Diagnosticos.Count) y Prescripción (@RecetaItems.Count)
+                    <i class="bi bi-tags-fill me-1"></i>3. Diagnósticos (@Diagnosticos.Count) y Prescripción (@RecetaItems.Count)
                 </button>
             </li>
             <li class="nav-item">
@@ -576,11 +576,11 @@
             <div class="col-lg-6">
                 <div class="card shadow-sm border-0 h-100">
                     <div class="card-header soap-section">
-                        <i class="bi bi-journal-code me-1"></i>Codificación Diagnóstica CIE-10
+                        <i class="bi bi-journal-code me-1"></i>Codificación Diagnóstica
                     </div>
                     <div class="card-body">
                         <div class="input-group input-group-sm mb-2">
-                            <input type="text" class="form-control" autocomplete="off" placeholder="Buscar código o patología CIE-10..." @bind="FiltroCie10" @bind:event="oninput" @bind:after="BuscarCie10AutoAsync" />
+                            <input type="text" class="form-control" autocomplete="off" placeholder="Buscar código o patología..." @bind="FiltroCie10" @bind:event="oninput" @bind:after="BuscarCie10AutoAsync" />
                         </div>
 
                         @if (ResultadosCie10.Any())
@@ -624,7 +624,7 @@
                                 <thead class="table-light">
                                     <tr>
                                         <th>Código</th>
-                                        <th>Diagnóstico CIE-10</th>
+                                        <th>Diagnóstico</th>
                                         <th>Tipo</th>
                                         <th>Observación</th>
                                         <th></th>
@@ -2003,7 +2003,7 @@
         if (string.IsNullOrWhiteSpace(Ficha.MedMotivo))
             faltantes.Add("Motivo principal de consulta");
         if (Diagnosticos.Count == 0)
-            faltantes.Add("al menos un diagnóstico CIE-10 (pestaña 3. Diagnósticos & Receta)");
+            faltantes.Add("al menos un diagnóstico (pestaña 3. Diagnósticos & Receta)");
         if (string.IsNullOrWhiteSpace(Ficha.MedTipoConsulta))
             faltantes.Add("Tipo de consulta");
 
@@ -2111,7 +2111,7 @@
             if (string.IsNullOrWhiteSpace(NuevoDiagnostico.CodigoDiag))
             {
                 EsError = true;
-                MensajeAlerta = "Por favor seleccione o ingrese un código de diagnóstico CIE-10.";
+                MensajeAlerta = "Por favor seleccione o ingrese un código de diagnóstico.";
                 return;
             }
 

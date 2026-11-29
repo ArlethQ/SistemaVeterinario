@@ -56,7 +56,7 @@
                 @if (_tab is "atenciones" or "diagnosticos")
                 {
                     <div class="col-md-8">
-                        <label class="form-label small fw-semibold">Diagnóstico CIE-10</label>
+                        <label class="form-label small fw-semibold">Diagnóstico</label>
                         <div class="input-group">
                             <input class="form-control" autocomplete="off" placeholder="Buscar por código o descripción" @bind="_filtroDiagnostico" @bind:event="oninput" @bind:after="BuscarDiagnosticosAutoAsync" @onkeydown="BuscarDiagnosticoConEnterAsync" />
                             @if (!string.IsNullOrWhiteSpace(_codigoDiagnostico)) { <button class="btn btn-outline-secondary" @onclick="LimpiarDiagnosticoAsync">Quitar filtro</button> }

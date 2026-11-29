@@ -27,7 +27,7 @@
                             @if (_seccion != "productos")
                             {
                                 <optgroup label="Diagnósticos">
-                                    <option value="diagnosticos">Diagnósticos CIE-10</option>
+                                    <option value="diagnosticos">Diagnósticos</option>
                                     <option value="grupos-diagnosticos">Grupos diagnósticos</option>
                                 </optgroup>
                             }
@@ -492,7 +492,7 @@
 
     private string TituloSeccion => _seccion switch
     {
-        "diagnosticos" => "Diagnósticos CIE-10",
+        "diagnosticos" => "Diagnósticos",
         "productos" => "Productos y servicios de la veterinaria",
         _ => "Diagnósticos y productos"
     };

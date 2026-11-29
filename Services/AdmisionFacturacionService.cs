@@ -1798,18 +1798,30 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     N'@Empresa int', @Empresa = @IdEmpresa;
 
             SELECT p.CODIGO AS Id, COALESCE(NULLIF(RTRIM(p.CODIGO_PRINCIPAL), ''), CAST(p.CODIGO AS varchar(30))) AS Codigo,
-                RTRIM(ISNULL(p.NOMBRE, '')) AS Descripcion, p.IDSUBTIPO AS IdSubgrupo,
-                RTRIM(ISNULL(s.DESCRIPCION, '')) AS Subgrupo, p.VALOR_UNITARIO AS Precio
+                RTRIM(ISNULL(p.NOMBRE, '')) AS Descripcion,
+                CASE
+                    WHEN ISNULL(p.IDSUBTIPO, 0) > 0 THEN p.IDSUBTIPO
+                    WHEN UPPER(LTRIM(RTRIM(t.DESCRIPCION))) LIKE '%VACUN%' THEN 900000 + t.IDTIPOPRODUCTO
+                    ELSE p.IDSUBTIPO
+                END AS IdSubgrupo,
+                CASE
+                    WHEN NULLIF(RTRIM(ISNULL(s.DESCRIPCION, '')), '') IS NOT NULL THEN RTRIM(s.DESCRIPCION)
+                    WHEN UPPER(LTRIM(RTRIM(t.DESCRIPCION))) LIKE '%VACUN%' THEN 'Vacunación'
+                    ELSE ''
+                END AS Subgrupo,
+                p.VALOR_UNITARIO AS Precio
             FROM VeterinariaFacturacion.dbo.PRODUCTO p
             JOIN VeterinariaFacturacion.dbo.PRODUCTOTIPO t ON t.IDTIPOPRODUCTO = p.TIPO_PRODUCTO
             LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTOSUBTIPO s ON s.IDSUBTIPO = p.IDSUBTIPO
             WHERE ((@IdEmpresa IS NULL AND p.IDUSUARIO = @IdUsuario) OR p.IDEMPRESA = @IdEmpresa
                 OR (p.IDEMPRESA IS NULL AND p.IDUSUARIO IN (SELECT IdUsuario FROM @Titulares))
                 OR (@IdEmpresa IS NULL AND @IdLocalidad > 0 AND p.IDEMPRESA IS NULL AND p.IDUSUARIO = 1000001
-                    AND UPPER(LTRIM(RTRIM(t.DESCRIPCION))) IN ('PROCEDIMIENTO', 'PROCEDIMIENTOS')))
+                    AND (UPPER(LTRIM(RTRIM(t.DESCRIPCION))) IN ('PROCEDIMIENTO', 'PROCEDIMIENTOS')
+                         OR UPPER(LTRIM(RTRIM(t.DESCRIPCION))) LIKE '%VACUN%')))
                 AND (p.IDEMPRESA IS NULL OR @IdEmpresa IS NULL OR p.IDEMPRESA = @IdEmpresa)
                 AND ISNULL(p.ESTADO, 1) = 1
-                AND UPPER(LTRIM(RTRIM(t.DESCRIPCION))) IN ('PROCEDIMIENTO', 'PROCEDIMIENTOS', 'SERVICIOS')
+                AND (UPPER(LTRIM(RTRIM(t.DESCRIPCION))) IN ('PROCEDIMIENTO', 'PROCEDIMIENTOS', 'SERVICIOS')
+                     OR UPPER(LTRIM(RTRIM(t.DESCRIPCION))) LIKE '%VACUN%')
                 AND UPPER(LTRIM(RTRIM(ISNULL(s.DESCRIPCION, '')))) NOT IN ('CONSULTA', 'CONSULTAS')
                 AND (@IdProducto IS NULL OR p.CODIGO = @IdProducto)
             ORDER BY Descripcion

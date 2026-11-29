@@ -109,7 +109,7 @@
                             <div class="card-header consulta-seccion-diagnosticos"><h6 class="mb-0 fw-bold text-primary">3. Diagnósticos *</h6></div>
                             <div class="card-body">
                                 <div class="input-group input-group-sm mb-2">
-                                    <input class="form-control" autocomplete="off" placeholder="Buscar CIE-10" @bind="filtroDiagnostico" @bind:event="oninput" @bind:after="BuscarDiagnosticosAutoAsync" @onkeydown="BuscarDiagnosticoConEnterAsync" />
+                                    <input class="form-control" autocomplete="off" placeholder="Buscar diagnóstico" @bind="filtroDiagnostico" @bind:event="oninput" @bind:after="BuscarDiagnosticosAutoAsync" @onkeydown="BuscarDiagnosticoConEnterAsync" />
                                 </div>
                                 @if (catalogoDiagnosticos.Count > 0)
                                 {
