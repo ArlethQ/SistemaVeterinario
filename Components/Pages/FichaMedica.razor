@@ -3039,10 +3039,19 @@
     private async Task EliminarOrdenCirugiaAsync(int sec)
     {
         if (!FichaEditable || Guardando) return;
-        int ordenTarget = Ficha.MedOrden > 0 ? Ficha.MedOrden : IdOrden;
-        int nhclTarget = Ficha.MedNhcl > 0 ? Ficha.MedNhcl : Nhcl;
-        await ConsultaService.EliminarOrdenCirugiaAsync(sec);
-        OrdenesCirugia = await ConsultaService.ObtenerOrdenesCirugiaAsync(ordenTarget, nhclTarget);
+        try
+        {
+            int ordenTarget = Ficha.MedOrden > 0 ? Ficha.MedOrden : IdOrden;
+            int nhclTarget = Ficha.MedNhcl > 0 ? Ficha.MedNhcl : Nhcl;
+            await ConsultaService.EliminarOrdenCirugiaAsync(sec);
+            OrdenesCirugia = await ConsultaService.ObtenerOrdenesCirugiaAsync(ordenTarget, nhclTarget);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error al eliminar orden de cirugía {Sec}.", sec);
+            EsError = true;
+            MensajeAlerta = $"No se pudo eliminar la orden de cirugía: {ex.Message}";
+        }
     }
 
     private async Task ImprimirOrdenCirugiaPdfAsync()
@@ -3054,9 +3063,18 @@
             MensajeAlerta = "Agregue al menos una operación antes de imprimir la orden de cirugía.";
             return;
         }
-        int ordenTarget = Ficha.MedOrden > 0 ? Ficha.MedOrden : IdOrden;
-        var pdfBytes = ReportService.GenerarOrdenCirugiaPdf(pac, OrdenesCirugia, Diagnosticos);
-        await DescargarPdfDocumentoAsync(pdfBytes, $"Orden_Cirugia_Orden_{ordenTarget}.pdf");
+        try
+        {
+            int ordenTarget = Ficha.MedOrden > 0 ? Ficha.MedOrden : IdOrden;
+            var pdfBytes = ReportService.GenerarOrdenCirugiaPdf(pac, OrdenesCirugia, Diagnosticos);
+            await DescargarPdfDocumentoAsync(pdfBytes, $"Orden_Cirugia_Orden_{ordenTarget}.pdf");
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error al generar PDF de orden de cirugía.");
+            EsError = true;
+            MensajeAlerta = $"No se pudo generar el PDF de la orden de cirugía: {ex.Message}";
+        }
     }
 
     private async Task ImprimirOrdenFisioterapiaPdfAsync()

@@ -2569,11 +2569,8 @@ public class ReportExportService : IReportExportService
                         {
                             c.Item().Text("HOSPITAL DE ESPECIALIDADES VETERINARIAS — e-ForVets")
                                 .Bold().FontSize(12).FontColor(colorAcentoHex);
-                            c.Item().PaddingTop(2).Row(b =>
-                            {
-                                b.AutoItem().Background(colorAcentoHex).PaddingHorizontal(6).PaddingVertical(2)
-                                    .Text($"{tituloDocumento} — {referencia}").Bold().FontSize(9).FontColor(Colors.White);
-                            });
+                            c.Item().PaddingTop(2).Background(colorAcentoHex).PaddingHorizontal(6).PaddingVertical(2)
+                                .Text($"{tituloDocumento} — {referencia}").Bold().FontSize(9).FontColor(Colors.White);
                             c.Item().PaddingTop(2).Text($"Fecha de Emisión: {fecha:yyyy-MM-dd HH:mm}").FontSize(7.8f).FontColor(Colors.Grey.Darken1);
                         });
 
@@ -3048,12 +3045,14 @@ public class ReportExportService : IReportExportService
         return GenerarDocumentoClinicoOrdenPdf(
             paciente,
             "ORDEN DE CIRUGÍA / PROCEDIMIENTO QUIRÚRGICO",
-            "Presente esta orden en recepción o caja para agendar la cita quirúrgica.",
+            null,
             "#6D28D9",
             diagnosticos,
             DateTime.Now,
             col =>
             {
+                col.Item().PaddingBottom(6).Background(Colors.DeepPurple.Lighten5).Border(0.5f).BorderColor(Colors.DeepPurple.Lighten3).Padding(5)
+                    .Text("Presente esta orden en recepción o caja para agendar la cita quirúrgica.").FontSize(8.2f).FontColor("#4C1D95");
                 col.Item().PaddingBottom(3).Text("PROCEDIMIENTOS QUIRÚRGICOS SOLICITADOS:").Bold().FontColor("#6D28D9");
                 col.Item().Table(t =>
                 {
