@@ -807,6 +807,86 @@
                                         </div>
                                     </div>
                                     </div>
+
+                                    @if (_ordenModal.RequiereCirugia)
+                                    {
+                                        <div class="col-12">
+                                            <div class="card border-0 shadow-sm">
+                                                <div class="card-header bg-white fw-bold text-primary py-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                                    <span><i class="bi bi-file-earmark-medical me-1"></i>Exámenes Prequirúrgicos (@_examenesPrequirurgicos.Count)</span>
+                                                    <span class="badge bg-info-subtle text-info-emphasis border fw-normal">PDF, JPG, PNG, WEBP, DOCX, XLSX (máx 15 MB)</span>
+                                                </div>
+                                                <div class="card-body small">
+                                                    @if (!string.IsNullOrWhiteSpace(_mensajeExamenPreq))
+                                                    {
+                                                        <div class="alert @(_errorExamenPreq ? "alert-danger" : "alert-success") py-1 px-2 small mb-2">
+                                                            @_mensajeExamenPreq
+                                                        </div>
+                                                    }
+                                                    <div class="row g-2 align-items-end bg-light p-2 rounded border mb-3">
+                                                        <div class="col-md-5">
+                                                            <label class="form-label small fw-semibold mb-1">Archivo de examen prequirúrgico</label>
+                                                            <InputFile @key="_inputExamenPreqKey" class="form-control form-control-sm" OnChange="OnExamenPreqSeleccionado" accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx" />
+                                                            @if (_archivoExamenPreq != null)
+                                                            {
+                                                                <small class="text-primary d-block mt-1 fw-semibold">@_archivoExamenPreq.Name (@FormatearTamanoArchivoPreq(_archivoExamenPreq.Size))</small>
+                                                            }
+                                                        </div>
+                                                        <div class="col-md-5">
+                                                            <label class="form-label small fw-semibold mb-1">Comentario opcional</label>
+                                                            <input type="text" class="form-control form-control-sm" placeholder="Ej: Biometría hemática, perfil renal, Rx tórax, ECG..." @bind="_comentarioExamenPreq" />
+                                                        </div>
+                                                        <div class="col-md-2">
+                                                            <button type="button" class="btn btn-sm btn-primary w-100 fw-semibold" disabled="@(_archivoExamenPreq == null || _subiendoExamenPreq)" @onclick="SubirExamenPrequirurgicoAsync">
+                                                                <i class="bi bi-cloud-arrow-up me-1"></i>@(_subiendoExamenPreq ? "Subiendo..." : "Subir")
+                                                            </button>
+                                                        </div>
+                                                    </div>
+
+                                                    @if (_examenesPrequirurgicos.Count == 0)
+                                                    {
+                                                        <div class="text-muted text-center py-2">No se han subido exámenes prequirúrgicos para esta operación todavía.</div>
+                                                    }
+                                                    else
+                                                    {
+                                                        <div class="table-responsive">
+                                                            <table class="table table-sm table-hover table-bordered align-middle mb-0">
+                                                                <thead class="table-light">
+                                                                    <tr>
+                                                                        <th>Examen / Comentario</th>
+                                                                        <th style="width:145px;">Fecha</th>
+                                                                        <th style="width:90px;">Tamaño</th>
+                                                                        <th class="text-center" style="width:185px;">Acciones</th>
+                                                                    </tr>
+                                                                </thead>
+                                                                <tbody>
+                                                                    @foreach (var ex in _examenesPrequirurgicos)
+                                                                    {
+                                                                        <tr>
+                                                                            <td>
+                                                                                <div class="fw-semibold text-dark text-break">@ex.Nombre</div>
+                                                                                @if (!string.IsNullOrWhiteSpace(ex.Comentario))
+                                                                                {
+                                                                                    <div class="text-muted small">@ex.Comentario</div>
+                                                                                }
+                                                                            </td>
+                                                                            <td>@ex.Fecha.ToString("dd/MM/yyyy HH:mm")</td>
+                                                                            <td><span class="badge bg-light text-dark border">@FormatearTamanoArchivoPreq(ex.TamanoBytes)</span></td>
+                                                                            <td class="text-center text-nowrap">
+                                                                                <a href="@ex.Url" target="_blank" rel="noopener" class="btn btn-xs btn-outline-primary py-0 px-2 me-1">Ver</a>
+                                                                                <a href="@ex.Url" download="@ex.Nombre" class="btn btn-xs btn-outline-secondary py-0 px-2 me-1">Descargar</a>
+                                                                                <button type="button" class="btn btn-xs btn-outline-danger py-0 px-2" @onclick="() => EliminarExamenPrequirurgico(ex.Nombre)">Quitar</button>
+                                                                            </td>
+                                                                        </tr>
+                                                                    }
+                                                                </tbody>
+                                                            </table>
+                                                        </div>
+                                                    }
+                                                </div>
+                                            </div>
+                                        </div>
+                                    }
                                     </div>
                                 </div>
                             </div>
@@ -1516,10 +1596,161 @@
             _resumenCirugias = (await tCir)
                 .Where(c => c.Estado == "A" && (c.IdOrden == idOrden || ((c.IdOrden is null or <= 0) && c.Nhcl == nhcl)))
                 .ToList();
+            CargarExamenesPrequirurgicos();
         }
         finally
         {
             _cargandoResumen = false;
+        }
+    }
+
+    private sealed record ArchivoExamenPrequirurgico(string Nombre, string Url, DateTime Fecha, long TamanoBytes, string? Comentario);
+    private List<ArchivoExamenPrequirurgico> _examenesPrequirurgicos = [];
+    private IBrowserFile? _archivoExamenPreq;
+    private string _comentarioExamenPreq = string.Empty;
+    private string? _mensajeExamenPreq;
+    private bool _errorExamenPreq;
+    private bool _subiendoExamenPreq;
+    private int _inputExamenPreqKey;
+
+    private string DirectorioRelativoPreq => _ordenModal is null ? "" : $"archivosPacientes/{_ordenModal.Nhcl}/prequirurgicos/{_ordenModal.OrdenAtencionId}";
+    private string DirectorioFisicoPreq => _ordenModal is null ? "" : Path.Combine(Env.WebRootPath, "archivosPacientes", _ordenModal.Nhcl.ToString(), "prequirurgicos", _ordenModal.OrdenAtencionId.ToString());
+    private string RutaMetaPreq => string.IsNullOrWhiteSpace(DirectorioFisicoPreq) ? "" : Path.Combine(DirectorioFisicoPreq, "_metadata_comentarios.json");
+
+    private static string FormatearTamanoArchivoPreq(long bytes)
+    {
+        if (bytes >= 1024 * 1024) return $"{(bytes / (1024.0 * 1024.0)):F1} MB";
+        if (bytes >= 1024) return $"{(bytes / 1024.0):F1} KB";
+        return $"{bytes} B";
+    }
+
+    private Dictionary<string, string> LeerComentariosPreq()
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(RutaMetaPreq) && File.Exists(RutaMetaPreq))
+                return System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(RutaMetaPreq)) ?? new();
+        }
+        catch { }
+        return new();
+    }
+
+    private void GuardarComentariosPreq(Dictionary<string, string> dict)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(DirectorioFisicoPreq)) return;
+            Directory.CreateDirectory(DirectorioFisicoPreq);
+            File.WriteAllText(RutaMetaPreq, System.Text.Json.JsonSerializer.Serialize(dict));
+        }
+        catch { }
+    }
+
+    private void CargarExamenesPrequirurgicos()
+    {
+        _examenesPrequirurgicos = [];
+        if (_ordenModal is null || string.IsNullOrWhiteSpace(DirectorioFisicoPreq)) return;
+        try
+        {
+            if (!Directory.Exists(DirectorioFisicoPreq)) return;
+            var comentarios = LeerComentariosPreq();
+            var di = new DirectoryInfo(DirectorioFisicoPreq);
+            _examenesPrequirurgicos = di.EnumerateFiles()
+                .Where(f => !f.Name.StartsWith("_metadata_"))
+                .Select(f => new ArchivoExamenPrequirurgico(
+                    f.Name,
+                    $"/{DirectorioRelativoPreq}/{Uri.EscapeDataString(f.Name)}",
+                    f.LastWriteTime,
+                    f.Length,
+                    comentarios.TryGetValue(f.Name, out var c) ? c : null))
+                .OrderByDescending(x => x.Fecha)
+                .ToList();
+        }
+        catch { _examenesPrequirurgicos = []; }
+    }
+
+    private void OnExamenPreqSeleccionado(InputFileChangeEventArgs e)
+    {
+        _archivoExamenPreq = e.File;
+        _mensajeExamenPreq = null;
+        _errorExamenPreq = false;
+    }
+
+    private async Task SubirExamenPrequirurgicoAsync()
+    {
+        if (_ordenModal is null || _archivoExamenPreq is null) return;
+        const long maxBytes = 15 * 1024 * 1024;
+        if (_archivoExamenPreq.Size > maxBytes)
+        {
+            _errorExamenPreq = true;
+            _mensajeExamenPreq = "El archivo supera el límite máximo permitido de 15 MB.";
+            return;
+        }
+        var ext = Path.GetExtension(_archivoExamenPreq.Name);
+        var permitidas = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".pdf", ".png", ".jpg", ".jpeg", ".webp", ".docx", ".xlsx" };
+        if (string.IsNullOrWhiteSpace(ext) || !permitidas.Contains(ext))
+        {
+            _errorExamenPreq = true;
+            _mensajeExamenPreq = $"Formato no permitido ('{ext}'). Use PDF, imagen (JPG/PNG/WEBP), DOCX o XLSX.";
+            return;
+        }
+
+        _subiendoExamenPreq = true;
+        try
+        {
+            Directory.CreateDirectory(DirectorioFisicoPreq);
+            var nombreArchivo = $"{DateTime.Now:yyyyMMddHHmmss}_{Path.GetFileNameWithoutExtension(_archivoExamenPreq.Name)}{ext}";
+            var rutaCompleta = Path.Combine(DirectorioFisicoPreq, nombreArchivo);
+
+            await using (var entrada = _archivoExamenPreq.OpenReadStream(maxBytes))
+            await using (var salida = File.Create(rutaCompleta))
+            {
+                await entrada.CopyToAsync(salida);
+                await salida.FlushAsync();
+            }
+
+            if (!string.IsNullOrWhiteSpace(_comentarioExamenPreq))
+            {
+                var dict = LeerComentariosPreq();
+                dict[nombreArchivo] = _comentarioExamenPreq.Trim();
+                GuardarComentariosPreq(dict);
+            }
+
+            _archivoExamenPreq = null;
+            _comentarioExamenPreq = string.Empty;
+            _inputExamenPreqKey++;
+            _errorExamenPreq = false;
+            _mensajeExamenPreq = $"Examen '{nombreArchivo}' subido correctamente.";
+            CargarExamenesPrequirurgicos();
+        }
+        catch (Exception ex)
+        {
+            _errorExamenPreq = true;
+            _mensajeExamenPreq = $"Error al subir examen: {ex.Message}";
+        }
+        finally
+        {
+            _subiendoExamenPreq = false;
+        }
+    }
+
+    private void EliminarExamenPrequirurgico(string nombre)
+    {
+        if (string.IsNullOrWhiteSpace(DirectorioFisicoPreq)) return;
+        try
+        {
+            var ruta = Path.Combine(DirectorioFisicoPreq, nombre);
+            if (File.Exists(ruta)) File.Delete(ruta);
+            var dict = LeerComentariosPreq();
+            if (dict.Remove(nombre)) GuardarComentariosPreq(dict);
+            _errorExamenPreq = false;
+            _mensajeExamenPreq = $"Examen '{nombre}' eliminado.";
+            CargarExamenesPrequirurgicos();
+        }
+        catch (Exception ex)
+        {
+            _errorExamenPreq = true;
+            _mensajeExamenPreq = $"No se pudo eliminar el examen: {ex.Message}";
         }
     }
 

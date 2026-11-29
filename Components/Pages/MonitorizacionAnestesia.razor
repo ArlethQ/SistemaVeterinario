@@ -680,33 +680,212 @@ else if (_paciente != null)
         </div>
     </div>
 
-    <!-- Antibióticos / AINEs / Bloqueo locoregional -->
+    <!-- Antibióticos / AINEs / Bloqueo locoregional (stock o texto libre) -->
     <div class="card anesthesia-panel mb-3">
         <div class="card-body py-2 small">
-            <div class="row g-2 align-items-center">
-                <div class="col-md-4">
+            <div class="row g-2 align-items-start">
+                <!-- Antibióticos -->
+                <div class="col-md-4 position-relative">
+                    @{
+                        var sugAtb = _sugExtraClave == "ATB" ? FiltrarStock(_dto.AntibioticoStock.Farmaco) : [];
+                    }
                     <div class="input-group input-group-sm">
                         <div class="input-group-text">
                             <input class="form-check-input mt-0 me-1" type="checkbox" id="chkAtb" @bind="_dto.UsaAntibioticos" @bind:after="GuardarBorradorAutoAsync" />
                             <label class="mb-0" for="chkAtb">Antibióticos</label>
                         </div>
-                        <input type="text" class="form-control" @bind="_dto.DetalleAntibioticos" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" placeholder="Fármaco, dosis, hora..." />
+                        <input type="text" class="form-control" autocomplete="off"
+                               disabled="@_dto.AntibioticoStock.DescargadoInventario"
+                               @bind="_dto.AntibioticoStock.Farmaco" @bind:event="oninput"
+                               @bind:after='() => OnExtraFarmacoInputAsync("ATB")'
+                               @onfocus='() => AbrirSugerenciasExtraAsync("ATB")'
+                               @onblur="CerrarSugerenciasExtraAsync"
+                               placeholder="Buscar en stock o escribir..." />
+                        @if (_dto.AntibioticoStock.DescargadoInventario)
+                        {
+                            <span class="input-group-text bg-success text-white px-2" title="Descargado del inventario"><i class="bi bi-check-lg"></i></span>
+                        }
+                        else if (!string.IsNullOrWhiteSpace(_dto.AntibioticoStock.IdProductoStock))
+                        {
+                            <button type="button" class="btn btn-outline-success px-2 no-print" disabled="@_descargandoStock"
+                                    title="Descargar del inventario (@_dto.AntibioticoStock.UnidadMedida)"
+                                    @onclick='() => DescargarExtraAsync("ATB")'><i class="bi bi-box-arrow-down"></i></button>
+                        }
                     </div>
+                    @if (_sugExtraClave == "ATB")
+                    {
+                        <div class="list-group position-absolute start-0 bg-white border rounded shadow-sm mt-1 w-100" style="z-index:1060; max-height:190px; overflow-y:auto;">
+                            @if (sugAtb.Count == 0)
+                            {
+                                <div class="list-group-item py-1 px-2 text-muted small">Sin stock para "@_dto.AntibioticoStock.Farmaco" (puedes escribirlo libre)</div>
+                            }
+                            else
+                            {
+                                @foreach (var prod in sugAtb)
+                                {
+                                    var p = prod;
+                                    <button type="button" class="list-group-item list-group-item-action py-1 px-2 small d-flex justify-content-between align-items-center gap-2 text-start"
+                                            @onmousedown='() => SeleccionarStockExtraAsync("ATB", p)'>
+                                        <span class="text-truncate">@p.DisplayName</span>
+                                        <span class="badge text-bg-success text-nowrap">@p.Available.ToString("N2") @p.BaseUnitOfMeasureCode</span>
+                                    </button>
+                                }
+                            }
+                        </div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_dto.AntibioticoStock.IdProductoStock) || !string.IsNullOrWhiteSpace(_dto.AntibioticoStock.Farmaco))
+                    {
+                        <div class="d-flex gap-1 mt-1">
+                            <input type="text" class="form-control form-control-sm" style="flex:1.2;"
+                                   @bind="_dto.AntibioticoStock.DosisHora" @bind:event="oninput"
+                                   @bind:after='() => SincronizarExtraTextoAsync("ATB")'
+                                   placeholder="Dosis / hora..." />
+                            @if (!string.IsNullOrWhiteSpace(_dto.AntibioticoStock.IdProductoStock))
+                            {
+                                <div class="input-group input-group-sm" style="flex:1;">
+                                    <input type="number" step="0.01" min="0" class="form-control text-center px-1"
+                                           disabled="@_dto.AntibioticoStock.DescargadoInventario"
+                                           @bind="_dto.AntibioticoStock.CantidadDescarga" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" placeholder="Cant." />
+                                    <span class="input-group-text px-1 bg-light text-secondary fw-semibold" style="font-size:0.7rem;">@(string.IsNullOrWhiteSpace(_dto.AntibioticoStock.UnidadMedida) ? "UND" : _dto.AntibioticoStock.UnidadMedida)</span>
+                                </div>
+                            }
+                        </div>
+                    }
                 </div>
-                <div class="col-md-4">
+
+                <!-- AINEs -->
+                <div class="col-md-4 position-relative">
+                    @{
+                        var sugAine = _sugExtraClave == "AINE" ? FiltrarStock(_dto.AineStock.Farmaco) : [];
+                    }
                     <div class="input-group input-group-sm">
                         <div class="input-group-text">
                             <input class="form-check-input mt-0 me-1" type="checkbox" id="chkAine" @bind="_dto.UsaAines" @bind:after="GuardarBorradorAutoAsync" />
                             <label class="mb-0" for="chkAine">AINEs</label>
                         </div>
-                        <input type="text" class="form-control" @bind="_dto.DetalleAines" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" placeholder="Fármaco, dosis, hora..." />
+                        <input type="text" class="form-control" autocomplete="off"
+                               disabled="@_dto.AineStock.DescargadoInventario"
+                               @bind="_dto.AineStock.Farmaco" @bind:event="oninput"
+                               @bind:after='() => OnExtraFarmacoInputAsync("AINE")'
+                               @onfocus='() => AbrirSugerenciasExtraAsync("AINE")'
+                               @onblur="CerrarSugerenciasExtraAsync"
+                               placeholder="Buscar en stock o escribir..." />
+                        @if (_dto.AineStock.DescargadoInventario)
+                        {
+                            <span class="input-group-text bg-success text-white px-2" title="Descargado del inventario"><i class="bi bi-check-lg"></i></span>
+                        }
+                        else if (!string.IsNullOrWhiteSpace(_dto.AineStock.IdProductoStock))
+                        {
+                            <button type="button" class="btn btn-outline-success px-2 no-print" disabled="@_descargandoStock"
+                                    title="Descargar del inventario (@_dto.AineStock.UnidadMedida)"
+                                    @onclick='() => DescargarExtraAsync("AINE")'><i class="bi bi-box-arrow-down"></i></button>
+                        }
                     </div>
+                    @if (_sugExtraClave == "AINE")
+                    {
+                        <div class="list-group position-absolute start-0 bg-white border rounded shadow-sm mt-1 w-100" style="z-index:1060; max-height:190px; overflow-y:auto;">
+                            @if (sugAine.Count == 0)
+                            {
+                                <div class="list-group-item py-1 px-2 text-muted small">Sin stock para "@_dto.AineStock.Farmaco" (puedes escribirlo libre)</div>
+                            }
+                            else
+                            {
+                                @foreach (var prod in sugAine)
+                                {
+                                    var p = prod;
+                                    <button type="button" class="list-group-item list-group-item-action py-1 px-2 small d-flex justify-content-between align-items-center gap-2 text-start"
+                                            @onmousedown='() => SeleccionarStockExtraAsync("AINE", p)'>
+                                        <span class="text-truncate">@p.DisplayName</span>
+                                        <span class="badge text-bg-success text-nowrap">@p.Available.ToString("N2") @p.BaseUnitOfMeasureCode</span>
+                                    </button>
+                                }
+                            }
+                        </div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_dto.AineStock.IdProductoStock) || !string.IsNullOrWhiteSpace(_dto.AineStock.Farmaco))
+                    {
+                        <div class="d-flex gap-1 mt-1">
+                            <input type="text" class="form-control form-control-sm" style="flex:1.2;"
+                                   @bind="_dto.AineStock.DosisHora" @bind:event="oninput"
+                                   @bind:after='() => SincronizarExtraTextoAsync("AINE")'
+                                   placeholder="Dosis / hora..." />
+                            @if (!string.IsNullOrWhiteSpace(_dto.AineStock.IdProductoStock))
+                            {
+                                <div class="input-group input-group-sm" style="flex:1;">
+                                    <input type="number" step="0.01" min="0" class="form-control text-center px-1"
+                                           disabled="@_dto.AineStock.DescargadoInventario"
+                                           @bind="_dto.AineStock.CantidadDescarga" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" placeholder="Cant." />
+                                    <span class="input-group-text px-1 bg-light text-secondary fw-semibold" style="font-size:0.7rem;">@(string.IsNullOrWhiteSpace(_dto.AineStock.UnidadMedida) ? "UND" : _dto.AineStock.UnidadMedida)</span>
+                                </div>
+                            }
+                        </div>
+                    }
                 </div>
-                <div class="col-md-4">
+
+                <!-- Bloqueo locoregional -->
+                <div class="col-md-4 position-relative">
+                    @{
+                        var sugBloq = _sugExtraClave == "BLOQ" ? FiltrarStock(_dto.BloqueoStock.Farmaco) : [];
+                    }
                     <div class="input-group input-group-sm">
                         <span class="input-group-text">Bloqueo locoregional</span>
-                        <input type="text" class="form-control" @bind="_dto.BloqueoLocoregional" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" placeholder="Tipo / fármaco / dosis..." />
+                        <input type="text" class="form-control" autocomplete="off"
+                               disabled="@_dto.BloqueoStock.DescargadoInventario"
+                               @bind="_dto.BloqueoStock.Farmaco" @bind:event="oninput"
+                               @bind:after='() => OnExtraFarmacoInputAsync("BLOQ")'
+                               @onfocus='() => AbrirSugerenciasExtraAsync("BLOQ")'
+                               @onblur="CerrarSugerenciasExtraAsync"
+                               placeholder="Buscar en stock o escribir..." />
+                        @if (_dto.BloqueoStock.DescargadoInventario)
+                        {
+                            <span class="input-group-text bg-success text-white px-2" title="Descargado del inventario"><i class="bi bi-check-lg"></i></span>
+                        }
+                        else if (!string.IsNullOrWhiteSpace(_dto.BloqueoStock.IdProductoStock))
+                        {
+                            <button type="button" class="btn btn-outline-success px-2 no-print" disabled="@_descargandoStock"
+                                    title="Descargar del inventario (@_dto.BloqueoStock.UnidadMedida)"
+                                    @onclick='() => DescargarExtraAsync("BLOQ")'><i class="bi bi-box-arrow-down"></i></button>
+                        }
                     </div>
+                    @if (_sugExtraClave == "BLOQ")
+                    {
+                        <div class="list-group position-absolute start-0 bg-white border rounded shadow-sm mt-1 w-100" style="z-index:1060; max-height:190px; overflow-y:auto;">
+                            @if (sugBloq.Count == 0)
+                            {
+                                <div class="list-group-item py-1 px-2 text-muted small">Sin stock para "@_dto.BloqueoStock.Farmaco" (puedes escribirlo libre)</div>
+                            }
+                            else
+                            {
+                                @foreach (var prod in sugBloq)
+                                {
+                                    var p = prod;
+                                    <button type="button" class="list-group-item list-group-item-action py-1 px-2 small d-flex justify-content-between align-items-center gap-2 text-start"
+                                            @onmousedown='() => SeleccionarStockExtraAsync("BLOQ", p)'>
+                                        <span class="text-truncate">@p.DisplayName</span>
+                                        <span class="badge text-bg-success text-nowrap">@p.Available.ToString("N2") @p.BaseUnitOfMeasureCode</span>
+                                    </button>
+                                }
+                            }
+                        </div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_dto.BloqueoStock.IdProductoStock) || !string.IsNullOrWhiteSpace(_dto.BloqueoStock.Farmaco))
+                    {
+                        <div class="d-flex gap-1 mt-1">
+                            <input type="text" class="form-control form-control-sm" style="flex:1.2;"
+                                   @bind="_dto.BloqueoStock.DosisHora" @bind:event="oninput"
+                                   @bind:after='() => SincronizarExtraTextoAsync("BLOQ")'
+                                   placeholder="Tipo / dosis..." />
+                            @if (!string.IsNullOrWhiteSpace(_dto.BloqueoStock.IdProductoStock))
+                            {
+                                <div class="input-group input-group-sm" style="flex:1;">
+                                    <input type="number" step="0.01" min="0" class="form-control text-center px-1"
+                                           disabled="@_dto.BloqueoStock.DescargadoInventario"
+                                           @bind="_dto.BloqueoStock.CantidadDescarga" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" placeholder="Cant." />
+                                    <span class="input-group-text px-1 bg-light text-secondary fw-semibold" style="font-size:0.7rem;">@(string.IsNullOrWhiteSpace(_dto.BloqueoStock.UnidadMedida) ? "UND" : _dto.BloqueoStock.UnidadMedida)</span>
+                                </div>
+                            }
+                        </div>
+                    }
                 </div>
             </div>
         </div>
@@ -1019,9 +1198,66 @@ else if (_paciente != null)
                         <label class="form-label fw-semibold mb-1">Observaciones postoperatorias</label>
                         <textarea class="form-control form-control-sm" rows="2" @bind="_dto.PostoperatorioNotas" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" placeholder="Extubación, dolor, recuperación..."></textarea>
                     </div>
-                    <div>
+                    <div class="position-relative">
+                        @{
+                            var sugAntag = _sugExtraClave == "ANTAG" ? FiltrarStock(_dto.AntagonistaStock.Farmaco) : [];
+                        }
                         <label class="form-label fw-semibold mb-1">Fármacos antagonistas</label>
-                        <input type="text" class="form-control form-control-sm" @bind="_dto.FarmacosAntagonistas" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" placeholder="Atipamezol, naloxona, flumazenilo..." />
+                        <div class="input-group input-group-sm">
+                            <input type="text" class="form-control" autocomplete="off"
+                                   disabled="@_dto.AntagonistaStock.DescargadoInventario"
+                                   @bind="_dto.AntagonistaStock.Farmaco" @bind:event="oninput"
+                                   @bind:after='() => OnExtraFarmacoInputAsync("ANTAG")'
+                                   @onfocus='() => AbrirSugerenciasExtraAsync("ANTAG")'
+                                   @onblur="CerrarSugerenciasExtraAsync"
+                                   placeholder="Atipamezol, naloxona... (stock o libre)" />
+                            @if (_dto.AntagonistaStock.DescargadoInventario)
+                            {
+                                <span class="input-group-text bg-success text-white px-2" title="Descargado del inventario"><i class="bi bi-check-lg"></i></span>
+                            }
+                            else if (!string.IsNullOrWhiteSpace(_dto.AntagonistaStock.IdProductoStock))
+                            {
+                                <button type="button" class="btn btn-outline-success px-2 no-print" disabled="@_descargandoStock"
+                                        title="Descargar del inventario (@_dto.AntagonistaStock.UnidadMedida)"
+                                        @onclick='() => DescargarExtraAsync("ANTAG")'><i class="bi bi-box-arrow-down"></i></button>
+                            }
+                        </div>
+                        @if (_sugExtraClave == "ANTAG")
+                        {
+                            <div class="list-group position-absolute start-0 bg-white border rounded shadow-sm mt-1 w-100" style="z-index:1060; max-height:190px; overflow-y:auto;">
+                                @if (sugAntag.Count == 0)
+                                {
+                                    <div class="list-group-item py-1 px-2 text-muted small">Sin stock para "@_dto.AntagonistaStock.Farmaco" (puedes escribirlo libre)</div>
+                                }
+                                else
+                                {
+                                    @foreach (var prod in sugAntag)
+                                    {
+                                        var p = prod;
+                                        <button type="button" class="list-group-item list-group-item-action py-1 px-2 small d-flex justify-content-between align-items-center gap-2 text-start"
+                                                @onmousedown='() => SeleccionarStockExtraAsync("ANTAG", p)'>
+                                            <span class="text-truncate">@p.DisplayName</span>
+                                            <span class="badge text-bg-success text-nowrap">@p.Available.ToString("N2") @p.BaseUnitOfMeasureCode</span>
+                                        </button>
+                                    }
+                                }
+                            </div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(_dto.AntagonistaStock.IdProductoStock))
+                        {
+                            <div class="d-flex gap-1 mt-1">
+                                <input type="text" class="form-control form-control-sm" style="flex:1.2;"
+                                       @bind="_dto.AntagonistaStock.DosisHora" @bind:event="oninput"
+                                       @bind:after='() => SincronizarExtraTextoAsync("ANTAG")'
+                                       placeholder="Dosis / hora..." />
+                                <div class="input-group input-group-sm" style="flex:1;">
+                                    <input type="number" step="0.01" min="0" class="form-control text-center px-1"
+                                           disabled="@_dto.AntagonistaStock.DescargadoInventario"
+                                           @bind="_dto.AntagonistaStock.CantidadDescarga" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" placeholder="Cant." />
+                                    <span class="input-group-text px-1 bg-light text-secondary fw-semibold" style="font-size:0.7rem;">@(string.IsNullOrWhiteSpace(_dto.AntagonistaStock.UnidadMedida) ? "UND" : _dto.AntagonistaStock.UnidadMedida)</span>
+                                </div>
+                            </div>
+                        }
                     </div>
                     <div>
                         <label class="form-label fw-semibold mb-1">Muestras de laboratorio</label>
@@ -1432,6 +1668,19 @@ else if (_paciente != null)
         if (string.IsNullOrWhiteSpace(loaded.VeterinarioResponsable) && !string.IsNullOrWhiteSpace(p.MedicoResponsable))
             loaded.VeterinarioResponsable = p.MedicoResponsable;
 
+        loaded.AntibioticoStock ??= new();
+        loaded.AineStock ??= new();
+        loaded.BloqueoStock ??= new();
+        loaded.AntagonistaStock ??= new();
+        if (string.IsNullOrWhiteSpace(loaded.AntibioticoStock.Farmaco) && !string.IsNullOrWhiteSpace(loaded.DetalleAntibioticos))
+            loaded.AntibioticoStock.Farmaco = loaded.DetalleAntibioticos;
+        if (string.IsNullOrWhiteSpace(loaded.AineStock.Farmaco) && !string.IsNullOrWhiteSpace(loaded.DetalleAines))
+            loaded.AineStock.Farmaco = loaded.DetalleAines;
+        if (string.IsNullOrWhiteSpace(loaded.BloqueoStock.Farmaco) && !string.IsNullOrWhiteSpace(loaded.BloqueoLocoregional))
+            loaded.BloqueoStock.Farmaco = loaded.BloqueoLocoregional;
+        if (string.IsNullOrWhiteSpace(loaded.AntagonistaStock.Farmaco) && !string.IsNullOrWhiteSpace(loaded.FarmacosAntagonistas))
+            loaded.AntagonistaStock.Farmaco = loaded.FarmacosAntagonistas;
+
         _dto = loaded;
         _jsonInicial = JsonSerializer.Serialize(_dto);
         _borradorRecuperado = false;
@@ -1789,6 +2038,110 @@ else if (_paciente != null)
         if (ok)
         {
             fl.DescargadoInventario = true;
+            await GuardarBorradorAutoAsync();
+        }
+    }
+
+    private string? _sugExtraClave;
+
+    private FarmacoExtraAnestesiaAvaDto ObtenerExtraDto(string clave) => clave switch
+    {
+        "ATB" => _dto.AntibioticoStock ??= new(),
+        "AINE" => _dto.AineStock ??= new(),
+        "BLOQ" => _dto.BloqueoStock ??= new(),
+        _ => _dto.AntagonistaStock ??= new()
+    };
+
+    private async Task AbrirSugerenciasExtraAsync(string clave)
+    {
+        await AsegurarCatalogoStockAsync();
+        _sugExtraClave = clave;
+    }
+
+    private async Task CerrarSugerenciasExtraAsync()
+    {
+        await Task.Delay(160);
+        _sugExtraClave = null;
+    }
+
+    private void SincronizarExtraTexto(string clave)
+    {
+        var it = ObtenerExtraDto(clave);
+        var texto = string.IsNullOrWhiteSpace(it.DosisHora)
+            ? it.Farmaco.Trim()
+            : $"{it.Farmaco.Trim()} — {it.DosisHora.Trim()}".Trim(' ', '—');
+        switch (clave)
+        {
+            case "ATB":
+                _dto.DetalleAntibioticos = texto;
+                if (!string.IsNullOrWhiteSpace(texto)) _dto.UsaAntibioticos = true;
+                break;
+            case "AINE":
+                _dto.DetalleAines = texto;
+                if (!string.IsNullOrWhiteSpace(texto)) _dto.UsaAines = true;
+                break;
+            case "BLOQ":
+                _dto.BloqueoLocoregional = texto;
+                break;
+            default:
+                _dto.FarmacosAntagonistas = texto;
+                break;
+        }
+    }
+
+    private async Task SincronizarExtraTextoAsync(string clave)
+    {
+        SincronizarExtraTexto(clave);
+        await GuardarBorradorAutoAsync();
+    }
+
+    private async Task OnExtraFarmacoInputAsync(string clave)
+    {
+        var it = ObtenerExtraDto(clave);
+        if (!it.DescargadoInventario)
+        {
+            it.IdProductoStock = string.Empty;
+            it.CodigoProd = string.Empty;
+            it.Bodega = string.Empty;
+            it.UnidadMedida = string.Empty;
+            it.PrecioUnitario = 0m;
+        }
+        SincronizarExtraTexto(clave);
+        await GuardarBorradorAutoAsync();
+    }
+
+    private async Task SeleccionarStockExtraAsync(string clave, FarmacoStockDto prod)
+    {
+        var it = ObtenerExtraDto(clave);
+        it.Farmaco = prod.DisplayName;
+        it.IdProductoStock = prod.Id;
+        it.CodigoProd = prod.Number;
+        it.Bodega = prod.Location;
+        it.UnidadMedida = prod.BaseUnitOfMeasureCode;
+        it.PrecioUnitario = prod.UnitPrice;
+        if (!it.CantidadDescarga.HasValue || it.CantidadDescarga <= 0) it.CantidadDescarga = 1m;
+        _sugExtraClave = null;
+        SincronizarExtraTexto(clave);
+        await GuardarBorradorAutoAsync();
+    }
+
+    private async Task DescargarExtraAsync(string clave)
+    {
+        var it = ObtenerExtraDto(clave);
+        var modulo = clave switch
+        {
+            "ATB" => "MonAnestesia-Antibiotico",
+            "AINE" => "MonAnestesia-AINE",
+            "BLOQ" => "MonAnestesia-Bloqueo",
+            _ => "MonAnestesia-Antagonista"
+        };
+        var ok = await DescargarDeInventarioAsync(
+            it.IdProductoStock, it.CodigoProd, it.Farmaco, it.Bodega, it.UnidadMedida, it.PrecioUnitario,
+            it.CantidadDescarga, "IV", DateTime.Now.ToString("HH:mm"), modulo, it.DosisHora);
+        if (ok)
+        {
+            it.DescargadoInventario = true;
+            SincronizarExtraTexto(clave);
             await GuardarBorradorAutoAsync();
         }
     }

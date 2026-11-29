@@ -528,9 +528,12 @@ public class MonitorizacionAnestesiaDto
     public string BalonInflado { get; set; } = string.Empty; // "Y" o "N"
     public bool UsaAntibioticos { get; set; }
     public string DetalleAntibioticos { get; set; } = string.Empty;
+    public FarmacoExtraAnestesiaAvaDto AntibioticoStock { get; set; } = new();
     public bool UsaAines { get; set; }
     public string DetalleAines { get; set; } = string.Empty;
+    public FarmacoExtraAnestesiaAvaDto AineStock { get; set; } = new();
     public string BloqueoLocoregional { get; set; } = string.Empty;
+    public FarmacoExtraAnestesiaAvaDto BloqueoStock { get; set; } = new();
 
     // Bloque 5: Monitorización Intraoperatoria
     public bool UsaAnestesiaInhalatoria { get; set; }
@@ -558,10 +561,24 @@ public class MonitorizacionAnestesiaDto
     public string PostPulso { get; set; } = string.Empty;
     public string PostResp { get; set; } = string.Empty;
     public string FarmacosAntagonistas { get; set; } = string.Empty;
+    public FarmacoExtraAnestesiaAvaDto AntagonistaStock { get; set; } = new();
     public string MuestrasLaboratorio { get; set; } = string.Empty;
 
     public static List<IntervaloMonitorizacionAvaDto> CrearIntervalosIniciales(int cantidad = 12) =>
         Enumerable.Range(0, cantidad).Select(_ => new IntervaloMonitorizacionAvaDto()).ToList();
+}
+
+public class FarmacoExtraAnestesiaAvaDto
+{
+    public string Farmaco { get; set; } = string.Empty;
+    public string DosisHora { get; set; } = string.Empty;
+    public string IdProductoStock { get; set; } = string.Empty;
+    public string CodigoProd { get; set; } = string.Empty;
+    public string Bodega { get; set; } = string.Empty;
+    public string UnidadMedida { get; set; } = string.Empty;
+    public decimal PrecioUnitario { get; set; }
+    public decimal? CantidadDescarga { get; set; }
+    public bool DescargadoInventario { get; set; }
 }
 
 public class ProductoAnestesiaInhalatoriaDto
