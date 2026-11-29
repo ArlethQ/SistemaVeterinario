@@ -485,225 +485,491 @@ window.hosvetEditor = {
             editor.appendChild(node);
         }
     },
-    initImageResizer: function(elementId) {
-        const editor = document.getElementById(elementId);
-        if (!editor) return;
+    _resizerInitialized: false,
+    _ensureResizerUi: function() {
+        if (this._resizerInitialized && document.getElementById("hosvet-img-resizer-overlay") && document.getElementById("hosvet-img-toolbar")) {
+            return;
+        }
+        this._resizerInitialized = true;
 
-        // Ensure overlay elements exist once in document.body
-        let resizerBox = document.getElementById("hosvet-img-resizer-overlay");
-        if (!resizerBox) {
-            resizerBox = document.createElement("div");
-            resizerBox.id = "hosvet-img-resizer-overlay";
-            resizerBox.style.cssText = "position:absolute; display:none; pointer-events:none; z-index:9999; border:2px dashed #0d6efd; box-sizing:border-box;";
+        // Limpiar restos previos si hubiera hot-reload
+        document.getElementById("hosvet-img-resizer-overlay")?.remove();
+        document.getElementById("hosvet-img-toolbar")?.remove();
 
-            // Corner handles: nw, ne, sw, se
-            const handles = ['nw', 'ne', 'sw', 'se'];
-            handles.forEach(function(pos) {
-                const h = document.createElement("div");
-                h.className = "hosvet-resize-handle";
-                h.dataset.pos = pos;
-                let cursor = (pos === 'nw' || pos === 'se') ? 'nwse-resize' : 'nesw-resize';
-                h.style.cssText = 'position:absolute; width:12px; height:12px; background:#0d6efd; border:2px solid #ffffff; border-radius:50%; box-shadow:0 0 4px rgba(0,0,0,0.4); pointer-events:auto; cursor:' + cursor + ';';
-                if (pos.includes('n')) h.style.top = "-6px";
-                if (pos.includes('s')) h.style.bottom = "-6px";
-                if (pos.includes('w')) h.style.left = "-6px";
-                if (pos.includes('e')) h.style.right = "-6px";
-                resizerBox.appendChild(h);
+        // 1. Marco de selección estilo Word (position:fixed + z-index sobre cualquier modal)
+        const resizerBox = document.createElement("div");
+        resizerBox.id = "hosvet-img-resizer-overlay";
+        resizerBox.style.cssText = "position:fixed; display:none; pointer-events:none; z-index:200000; border:2px solid #2563eb; box-sizing:border-box; box-shadow:0 0 0 1px rgba(255,255,255,0.85);";
+
+        // 8 tiradores estilo Word: esquinas (nw, ne, sw, se) y lados (n, s, e, w)
+        const handles = [
+            { pos: 'nw', cursor: 'nwse-resize', top: '-6px', left: '-6px' },
+            { pos: 'n',  cursor: 'ns-resize',   top: '-6px', left: 'calc(50% - 6px)' },
+            { pos: 'ne', cursor: 'nesw-resize', top: '-6px', right: '-6px' },
+            { pos: 'e',  cursor: 'ew-resize',   top: 'calc(50% - 6px)', right: '-6px' },
+            { pos: 'se', cursor: 'nwse-resize', bottom: '-6px', right: '-6px' },
+            { pos: 's',  cursor: 'ns-resize',   bottom: '-6px', left: 'calc(50% - 6px)' },
+            { pos: 'sw', cursor: 'nesw-resize', bottom: '-6px', left: '-6px' },
+            { pos: 'w',  cursor: 'ew-resize',   top: 'calc(50% - 6px)', left: '-6px' }
+        ];
+        handles.forEach(function(cfg) {
+            const h = document.createElement("div");
+            h.className = "hosvet-resize-handle";
+            h.dataset.pos = cfg.pos;
+            h.title = "Arrastra para cambiar tamaño (Shift para estirar libre)";
+            let css = 'position:absolute; width:12px; height:12px; background:#ffffff; border:2px solid #2563eb; border-radius:50%; box-shadow:0 1px 4px rgba(0,0,0,0.35); pointer-events:auto; cursor:' + cfg.cursor + ';';
+            if (cfg.top) css += 'top:' + cfg.top + ';';
+            if (cfg.bottom) css += 'bottom:' + cfg.bottom + ';';
+            if (cfg.left) css += 'left:' + cfg.left + ';';
+            if (cfg.right) css += 'right:' + cfg.right + ';';
+            h.style.cssText = css;
+            resizerBox.appendChild(h);
+        });
+
+        // Indicador flotante de dimensiones en vivo (px y %)
+        const sizeBadge = document.createElement("div");
+        sizeBadge.id = "hosvet-img-size-badge";
+        sizeBadge.style.cssText = "position:absolute; right:4px; bottom:4px; background:rgba(15,23,42,0.86); color:#fff; font-size:10px; font-weight:600; padding:2px 6px; border-radius:4px; pointer-events:none; white-space:nowrap;";
+        resizerBox.appendChild(sizeBadge);
+        document.body.appendChild(resizerBox);
+
+        // 2. Barra flotante estilo Word (independiente en document.body, siempre dentro del viewport y sobre modales)
+        const toolbar = document.createElement("div");
+        toolbar.id = "hosvet-img-toolbar";
+        toolbar.style.cssText = "position:fixed; display:none; flex-wrap:wrap; gap:4px; background:#0f172a; color:#f8fafc; padding:6px 8px; border-radius:8px; box-shadow:0 10px 28px rgba(15,23,42,0.45); border:1px solid rgba(148,163,184,0.3); pointer-events:auto; z-index:200001; align-items:center; max-width:min(96vw, 760px); font-family:system-ui,-apple-system,sans-serif; font-size:11px;";
+        toolbar.innerHTML = [
+            '<div style="display:flex; align-items:center; gap:3px;">',
+                '<span style="color:#94a3b8; font-size:10px; font-weight:700; letter-spacing:.03em; margin-right:2px;">AJUSTE:</span>',
+                '<button type="button" class="btn btn-dark btn-xs py-0 px-2 border border-secondary" data-act="inline" title="En línea con el texto" style="font-size:11px;">En línea</button>',
+                '<button type="button" class="btn btn-dark btn-xs py-0 px-2 border border-secondary" data-act="wrapLeft" title="Cuadrado a la izquierda (texto fluye a la derecha, como Word)" style="font-size:11px;">◧ Izq. texto</button>',
+                '<button type="button" class="btn btn-dark btn-xs py-0 px-2 border border-secondary" data-act="alignCenter" title="Centrar bloque" style="font-size:11px;">▣ Centro</button>',
+                '<button type="button" class="btn btn-dark btn-xs py-0 px-2 border border-secondary" data-act="wrapRight" title="Cuadrado a la derecha (texto fluye a la izquierda, como Word)" style="font-size:11px;">◨ Der. texto</button>',
+                '<button type="button" class="btn btn-dark btn-xs py-0 px-2 border border-secondary" data-act="alignLeft" title="Bloque a la izquierda (arriba y abajo)" style="font-size:11px;">⬅</button>',
+                '<button type="button" class="btn btn-dark btn-xs py-0 px-2 border border-secondary" data-act="alignRight" title="Bloque a la derecha (arriba y abajo)" style="font-size:11px;">➡</button>',
+            '</div>',
+            '<span style="border-right:1px solid #334155; height:20px; margin:0 2px;"></span>',
+            '<div style="display:flex; align-items:center; gap:3px;">',
+                '<span style="color:#94a3b8; font-size:10px; font-weight:700; letter-spacing:.03em; margin-right:2px;">TAMAÑO:</span>',
+                '<button type="button" class="btn btn-outline-light btn-xs py-0 px-1" data-act="p15" title="15% del ancho" style="font-size:10px;">15%</button>',
+                '<button type="button" class="btn btn-outline-light btn-xs py-0 px-1" data-act="p25" title="25% del ancho" style="font-size:10px;">25%</button>',
+                '<button type="button" class="btn btn-outline-light btn-xs py-0 px-1" data-act="p50" title="50% del ancho" style="font-size:10px;">50%</button>',
+                '<button type="button" class="btn btn-outline-light btn-xs py-0 px-1" data-act="p75" title="75% del ancho" style="font-size:10px;">75%</button>',
+                '<button type="button" class="btn btn-outline-light btn-xs py-0 px-1" data-act="p100" title="100% del ancho" style="font-size:10px;">100%</button>',
+                '<button type="button" class="btn btn-dark btn-xs py-0 px-1 border border-secondary" data-act="zoomOut" title="Reducir 10%" style="font-size:11px; font-weight:bold;">−</button>',
+                '<input type="number" id="hosvet-img-width-input" min="30" max="1600" step="10" title="Ancho exacto en píxeles" style="width:58px; height:22px; font-size:11px; text-align:center; background:#1e293b; color:#fff; border:1px solid #475569; border-radius:4px; padding:0 4px;" />',
+                '<span style="color:#94a3b8; font-size:10px;">px</span>',
+                '<button type="button" class="btn btn-dark btn-xs py-0 px-1 border border-secondary" data-act="zoomIn" title="Aumentar 10%" style="font-size:11px; font-weight:bold;">+</button>',
+                '<button type="button" class="btn btn-dark btn-xs py-0 px-1 border border-secondary" data-act="resetSize" title="Restablecer tamaño original" style="font-size:10px;">Orig.</button>',
+            '</div>',
+            '<span style="border-right:1px solid #334155; height:20px; margin:0 2px;"></span>',
+            '<div style="display:flex; align-items:center; gap:3px;">',
+                '<button type="button" class="btn btn-dark btn-xs py-0 px-2 border border-secondary" data-act="borderCycle" title="Cambiar estilo de borde / sombra" style="font-size:11px;">▢ Borde</button>',
+                '<button type="button" class="btn btn-dark btn-xs py-0 px-2 border border-secondary" data-act="rotate" title="Rotar 90°" style="font-size:11px;">↻</button>',
+                '<button type="button" class="btn btn-dark btn-xs py-0 px-1 border border-secondary" data-act="moveUp" title="Mover imagen antes del bloque anterior" style="font-size:11px;">↑</button>',
+                '<button type="button" class="btn btn-dark btn-xs py-0 px-1 border border-secondary" data-act="moveDown" title="Mover imagen después del bloque siguiente" style="font-size:11px;">↓</button>',
+                '<button type="button" class="btn btn-danger btn-xs py-0 px-2" data-act="remove" title="Eliminar imagen (Supr)" style="font-size:11px;">🗑</button>',
+            '</div>'
+        ].join('');
+        document.body.appendChild(toolbar);
+
+        const widthInput = toolbar.querySelector('#hosvet-img-width-input');
+        if (widthInput) {
+            widthInput.addEventListener('mousedown', function(e) { e.stopPropagation(); });
+            widthInput.addEventListener('change', function() {
+                const img = window.hosvetEditor.activeImg;
+                if (!img) return;
+                const val = parseInt(widthInput.value, 10);
+                if (!isNaN(val) && val >= 30) {
+                    const parentEd = img.closest('[contenteditable="true"]');
+                    const maxW = parentEd ? Math.max(200, parentEd.clientWidth - 20) : 1400;
+                    img.style.width = Math.min(maxW, val) + 'px';
+                    img.style.height = 'auto';
+                    img.style.maxHeight = 'none';
+                    window.hosvetEditor.updateResizerPosition();
+                    if (parentEd) parentEd.dispatchEvent(new Event('input', { bubbles: true }));
+                }
             });
+        }
 
-            // Floating Mini-Toolbar
-            const toolbar = document.createElement("div");
-            toolbar.id = "hosvet-img-toolbar";
-            toolbar.style.cssText = "position:absolute; top:-40px; left:50%; transform:translateX(-50%); display:flex; gap:3px; background:#212529; padding:4px 8px; border-radius:6px; box-shadow:0 4px 14px rgba(0,0,0,0.35); pointer-events:auto; z-index:10000; white-space:nowrap; align-items:center;";
-            toolbar.innerHTML = [
-                '<span style="color:#adb5bd; font-size:10px; font-weight:bold; margin-right:4px;">TAMAÑO:</span>',
-                '<button type="button" class="btn btn-outline-light btn-xs py-0 px-2" data-act="p25" title="Ajustar al 25% del ancho" style="font-size:11px;">25%</button>',
-                '<button type="button" class="btn btn-outline-light btn-xs py-0 px-2" data-act="p50" title="Ajustar al 50% del ancho" style="font-size:11px;">50%</button>',
-                '<button type="button" class="btn btn-outline-light btn-xs py-0 px-2" data-act="p75" title="Ajustar al 75% del ancho" style="font-size:11px;">75%</button>',
-                '<button type="button" class="btn btn-outline-light btn-xs py-0 px-2" data-act="p100" title="Ajustar al 100% del ancho" style="font-size:11px;">100%</button>',
-                '<span style="border-right:1px solid #495057; height:18px; margin:0 3px;"></span>',
-                '<button type="button" class="btn btn-dark btn-xs py-0 px-2 border border-secondary" data-act="zoomOut" title="Reducir 15%" style="font-size:12px; font-weight:bold;">➖</button>',
-                '<button type="button" class="btn btn-dark btn-xs py-0 px-2 border border-secondary" data-act="zoomIn" title="Aumentar 15%" style="font-size:12px; font-weight:bold;">➕</button>',
-                '<span style="border-right:1px solid #495057; height:18px; margin:0 3px;"></span>',
-                '<button type="button" class="btn btn-dark btn-xs py-0 px-2 border border-secondary" data-act="alignLeft" title="Alinear a la izquierda" style="font-size:11px;">⬅</button>',
-                '<button type="button" class="btn btn-dark btn-xs py-0 px-2 border border-secondary" data-act="alignCenter" title="Centrar imagen" style="font-size:11px;">⏺</button>',
-                '<button type="button" class="btn btn-dark btn-xs py-0 px-2 border border-secondary" data-act="alignRight" title="Alinear a la derecha" style="font-size:11px;">➡</button>',
-                '<span style="border-right:1px solid #495057; height:18px; margin:0 3px;"></span>',
-                '<button type="button" class="btn btn-danger btn-xs py-0 px-2" data-act="remove" title="Eliminar imagen" style="font-size:11px;">🗑</button>'
-            ].join('');
-            resizerBox.appendChild(toolbar);
-            document.body.appendChild(resizerBox);
+        // Acciones de la barra flotante
+        toolbar.addEventListener('click', function(e) {
+            const btn = e.target.closest('button[data-act]');
+            if (!btn || !window.hosvetEditor.activeImg) return;
+            e.preventDefault();
+            e.stopPropagation();
 
-            // Handle toolbar clicks
-            toolbar.addEventListener('click', function(e) {
-                const btn = e.target.closest('button[data-act]');
-                if (!btn || !window.hosvetEditor.activeImg) return;
+            const act = btn.dataset.act;
+            const img = window.hosvetEditor.activeImg;
+            const parentEd = img.closest('[contenteditable="true"]');
+            const maxW = parentEd ? Math.max(200, parentEd.clientWidth - 24) : 1000;
+            img.style.maxHeight = 'none';
+            img.style.maxWidth = '100%';
+
+            if (act === 'p15' || act === 'p25' || act === 'p50' || act === 'p75' || act === 'p100') {
+                img.style.width = act.substring(1) + '%';
+                img.style.height = 'auto';
+            } else if (act === 'zoomOut') {
+                const curW = img.offsetWidth || 150;
+                img.style.width = Math.max(36, Math.round(curW * 0.90)) + 'px';
+                img.style.height = 'auto';
+            } else if (act === 'zoomIn') {
+                const curW = img.offsetWidth || 150;
+                img.style.width = Math.min(maxW, Math.round(curW * 1.10)) + 'px';
+                img.style.height = 'auto';
+            } else if (act === 'resetSize') {
+                const natW = img.naturalWidth || 300;
+                img.style.width = Math.min(maxW, natW) + 'px';
+                img.style.height = 'auto';
+                img.style.transform = '';
+                delete img.dataset.rot;
+            } else if (act === 'inline') {
+                img.style.float = 'none';
+                img.style.clear = 'none';
+                img.style.display = 'inline-block';
+                img.style.verticalAlign = 'middle';
+                img.style.margin = '2px 6px';
+            } else if (act === 'wrapLeft') {
+                img.style.float = 'left';
+                img.style.clear = 'none';
+                img.style.display = 'inline-block';
+                img.style.margin = '4px 16px 8px 0';
+                if (!img.style.width || img.offsetWidth > maxW * 0.75) {
+                    img.style.width = '35%';
+                    img.style.height = 'auto';
+                }
+            } else if (act === 'wrapRight') {
+                img.style.float = 'right';
+                img.style.clear = 'none';
+                img.style.display = 'inline-block';
+                img.style.margin = '4px 0 8px 16px';
+                if (!img.style.width || img.offsetWidth > maxW * 0.75) {
+                    img.style.width = '35%';
+                    img.style.height = 'auto';
+                }
+            } else if (act === 'alignLeft') {
+                img.style.float = 'none';
+                img.style.clear = 'both';
+                img.style.display = 'block';
+                img.style.margin = '10px auto 10px 0';
+            } else if (act === 'alignCenter') {
+                img.style.float = 'none';
+                img.style.clear = 'both';
+                img.style.display = 'block';
+                img.style.margin = '10px auto';
+            } else if (act === 'alignRight') {
+                img.style.float = 'none';
+                img.style.clear = 'both';
+                img.style.display = 'block';
+                img.style.margin = '10px 0 10px auto';
+            } else if (act === 'borderCycle') {
+                const mode = ((parseInt(img.dataset.borderMode || '0', 10) || 0) + 1) % 4;
+                img.dataset.borderMode = String(mode);
+                if (mode === 0) {
+                    img.style.border = 'none';
+                    img.style.borderRadius = '4px';
+                    img.style.boxShadow = 'none';
+                    img.style.padding = '0';
+                } else if (mode === 1) {
+                    img.style.border = '1px solid #cbd5e1';
+                    img.style.borderRadius = '6px';
+                    img.style.boxShadow = 'none';
+                    img.style.padding = '3px';
+                    img.style.background = '#ffffff';
+                } else if (mode === 2) {
+                    img.style.border = '2px solid #2563eb';
+                    img.style.borderRadius = '10px';
+                    img.style.boxShadow = '0 6px 16px rgba(15,23,42,0.16)';
+                    img.style.padding = '4px';
+                    img.style.background = '#ffffff';
+                } else {
+                    img.style.border = 'none';
+                    img.style.borderRadius = '50%';
+                    img.style.boxShadow = '0 4px 12px rgba(15,23,42,0.18)';
+                    img.style.padding = '0';
+                }
+            } else if (act === 'rotate') {
+                const rot = ((parseInt(img.dataset.rot || '0', 10) || 0) + 90) % 360;
+                img.dataset.rot = String(rot);
+                img.style.transform = rot === 0 ? '' : ('rotate(' + rot + 'deg)');
+            } else if (act === 'moveUp' && parentEd) {
+                const container = (img.parentElement && img.parentElement !== parentEd && img.parentElement.childNodes.length === 1)
+                    ? img.parentElement : img;
+                const prev = container.previousElementSibling;
+                if (prev && parentEd.contains(prev)) {
+                    prev.parentNode.insertBefore(container, prev);
+                    img.scrollIntoView({ block: 'nearest' });
+                } else if (img.parentElement && img.parentElement !== parentEd && img.parentElement.previousElementSibling) {
+                    const targetBlock = img.parentElement.previousElementSibling;
+                    targetBlock.parentNode.insertBefore(img, targetBlock);
+                    img.scrollIntoView({ block: 'nearest' });
+                }
+            } else if (act === 'moveDown' && parentEd) {
+                const container = (img.parentElement && img.parentElement !== parentEd && img.parentElement.childNodes.length === 1)
+                    ? img.parentElement : img;
+                const next = container.nextElementSibling;
+                if (next && parentEd.contains(next)) {
+                    next.parentNode.insertBefore(container, next.nextSibling);
+                    img.scrollIntoView({ block: 'nearest' });
+                } else if (img.parentElement && img.parentElement !== parentEd && img.parentElement.nextElementSibling) {
+                    const targetBlock = img.parentElement.nextElementSibling;
+                    targetBlock.parentNode.insertBefore(img, targetBlock.nextSibling);
+                    img.scrollIntoView({ block: 'nearest' });
+                }
+            } else if (act === 'remove') {
+                img.remove();
+                window.hosvetEditor.hideResizer();
+                if (parentEd) parentEd.dispatchEvent(new Event('input', { bubbles: true }));
+                return;
+            }
+
+            window.hosvetEditor.updateResizerPosition();
+            if (parentEd) parentEd.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+
+        // Arrastre en los 8 tiradores (esquinas mantienen proporción salvo Shift; lados ajustan ancho/alto)
+        let isDragging = false;
+        let dragPos = '';
+        let startX = 0;
+        let startY = 0;
+        let startW = 0;
+        let startH = 0;
+        let aspect = 1;
+
+        resizerBox.querySelectorAll('.hosvet-resize-handle').forEach(function(h) {
+            h.addEventListener('mousedown', function(e) {
+                const img = window.hosvetEditor.activeImg;
+                if (!img) return;
                 e.preventDefault();
                 e.stopPropagation();
 
-                const act = btn.dataset.act;
-                const img = window.hosvetEditor.activeImg;
-                const parentEd = img.closest('[contenteditable="true"]');
-                img.style.maxHeight = 'none';
+                isDragging = true;
+                dragPos = h.dataset.pos;
+                startX = e.clientX;
+                startY = e.clientY;
+                startW = img.offsetWidth || 100;
+                startH = img.offsetHeight || 100;
+                aspect = startH > 0 ? (startW / startH) : 1;
 
-                if (act === 'p25') {
-                    img.style.width = '25%';
-                    img.style.height = 'auto';
-                } else if (act === 'p50') {
-                    img.style.width = '50%';
-                    img.style.height = 'auto';
-                } else if (act === 'p75') {
-                    img.style.width = '75%';
-                    img.style.height = 'auto';
-                } else if (act === 'p100') {
-                    img.style.width = '100%';
-                    img.style.height = 'auto';
-                } else if (act === 'zoomOut') {
-                    const curW = img.offsetWidth;
-                    const newW = Math.max(50, Math.round(curW * 0.85));
-                    img.style.width = newW + 'px';
-                    img.style.height = 'auto';
-                } else if (act === 'zoomIn') {
-                    const curW = img.offsetWidth;
-                    const maxW = parentEd ? (parentEd.clientWidth - 20) : 1000;
-                    const newW = Math.min(maxW, Math.round(curW * 1.15));
-                    img.style.width = newW + 'px';
-                    img.style.height = 'auto';
-                } else if (act === 'alignLeft') {
-                    img.style.display = 'block';
-                    img.style.margin = '10px auto 10px 0';
-                } else if (act === 'alignCenter') {
-                    img.style.display = 'block';
-                    img.style.margin = '10px auto';
-                } else if (act === 'alignRight') {
-                    img.style.display = 'block';
-                    img.style.margin = '10px 0 10px auto';
-                } else if (act === 'remove') {
+                function onDragMove(ev) {
+                    if (!isDragging || !window.hosvetEditor.activeImg) return;
+                    ev.preventDefault();
+
+                    const currentImg = window.hosvetEditor.activeImg;
+                    const parentEd = currentImg.closest('[contenteditable="true"]');
+                    const maxW = parentEd ? Math.max(200, parentEd.clientWidth - 20) : 1400;
+
+                    let dx = ev.clientX - startX;
+                    let dy = ev.clientY - startY;
+                    if (dragPos.includes('w')) dx = -dx;
+                    if (dragPos.includes('n')) dy = -dy;
+
+                    currentImg.style.maxHeight = 'none';
+                    currentImg.style.maxWidth = '100%';
+
+                    if (dragPos === 'e' || dragPos === 'w') {
+                        const newW = Math.max(36, Math.min(maxW, Math.round(startW + dx)));
+                        currentImg.style.width = newW + 'px';
+                        currentImg.style.height = ev.shiftKey ? (startH + 'px') : 'auto';
+                    } else if (dragPos === 'n' || dragPos === 's') {
+                        const newH = Math.max(36, Math.round(startH + dy));
+                        currentImg.style.height = newH + 'px';
+                        if (!ev.shiftKey) {
+                            const newW = Math.max(36, Math.min(maxW, Math.round(newH * aspect)));
+                            currentImg.style.width = newW + 'px';
+                        } else {
+                            currentImg.style.width = startW + 'px';
+                        }
+                    } else {
+                        // Esquinas: mantiene proporción por defecto (Shift permite estirar libre)
+                        const newW = Math.max(36, Math.min(maxW, Math.round(startW + dx)));
+                        currentImg.style.width = newW + 'px';
+                        if (ev.shiftKey) {
+                            const newH = Math.max(36, Math.round(startH + dy));
+                            currentImg.style.height = newH + 'px';
+                        } else {
+                            currentImg.style.height = 'auto';
+                        }
+                    }
+
+                    window.hosvetEditor.updateResizerPosition();
+                }
+
+                function onDragEnd() {
+                    if (!isDragging) return;
+                    isDragging = false;
+                    document.removeEventListener('mousemove', onDragMove);
+                    document.removeEventListener('mouseup', onDragEnd);
+                    if (window.hosvetEditor.activeImg) {
+                        window.hosvetEditor.updateResizerPosition();
+                        const parentEd = window.hosvetEditor.activeImg.closest('[contenteditable="true"]');
+                        if (parentEd) parentEd.dispatchEvent(new Event('input', { bubbles: true }));
+                    }
+                }
+
+                document.addEventListener('mousemove', onDragMove);
+                document.addEventListener('mouseup', onDragEnd);
+            });
+        });
+
+        // Delegación global: funciona en TODOS los editores contenteditable (página y modales)
+        document.addEventListener('click', function(e) {
+            if (resizerBox.contains(e.target) || toolbar.contains(e.target)) return;
+            const targetImg = e.target && e.target.tagName === 'IMG' ? e.target : null;
+            const editor = targetImg ? targetImg.closest('[contenteditable="true"]') : null;
+            if (targetImg && editor) {
+                targetImg.draggable = true;
+                window.hosvetEditor.selectImage(targetImg);
+            } else {
+                window.hosvetEditor.hideResizer();
+            }
+        });
+
+        // Ocultar al presionar Escape o borrar imagen con Supr/Backspace cuando está seleccionada
+        document.addEventListener('keydown', function(e) {
+            const img = window.hosvetEditor.activeImg;
+            if (!img) return;
+            if (document.activeElement && toolbar.contains(document.activeElement)) return;
+            if (e.key === 'Escape') {
+                window.hosvetEditor.hideResizer();
+            } else if (e.key === 'Delete' || e.key === 'Backspace') {
+                const sel = window.getSelection();
+                const isEditingText = sel && sel.anchorNode && sel.anchorNode.nodeType === Node.TEXT_NODE && sel.isCollapsed;
+                if (!isEditingText) {
+                    e.preventDefault();
+                    const parentEd = img.closest('[contenteditable="true"]');
                     img.remove();
                     window.hosvetEditor.hideResizer();
                     if (parentEd) parentEd.dispatchEvent(new Event('input', { bubbles: true }));
-                    return;
                 }
+            }
+        });
 
-                window.hosvetEditor.updateResizerPosition();
-                if (parentEd) parentEd.dispatchEvent(new Event('input', { bubbles: true }));
-            });
+        // Reubicar barra al redimensionar, hacer scroll o soltar una imagen arrastrada dentro del documento
+        document.addEventListener('dragend', function(e) {
+            if (e.target && e.target.tagName === 'IMG' && e.target.closest('[contenteditable="true"]')) {
+                setTimeout(function() {
+                    window.hosvetEditor.selectImage(e.target);
+                    const parentEd = e.target.closest('[contenteditable="true"]');
+                    if (parentEd) parentEd.dispatchEvent(new Event('input', { bubbles: true }));
+                }, 40);
+            }
+        }, true);
 
-            // Handle dragging corner handles
-            let isDragging = false;
-            let dragPos = '';
-            let startX = 0;
-            let startW = 0;
+        window.addEventListener('resize', function() { window.hosvetEditor.updateResizerPosition(); });
+        document.addEventListener('scroll', function() { window.hosvetEditor.updateResizerPosition(); }, true);
+    },
+    initImageResizer: function(elementId) {
+        this._ensureResizerUi();
+        const editor = document.getElementById(elementId);
+        if (!editor) return;
 
-            resizerBox.querySelectorAll('.hosvet-resize-handle').forEach(function(h) {
-                h.addEventListener('mousedown', function(e) {
-                    if (!window.hosvetEditor.activeImg) return;
-                    e.preventDefault();
-                    e.stopPropagation();
-
-                    isDragging = true;
-                    dragPos = h.dataset.pos;
-                    startX = e.clientX;
-                    startW = window.hosvetEditor.activeImg.offsetWidth;
-
-                    function onDragMove(ev) {
-                        if (!isDragging || !window.hosvetEditor.activeImg) return;
-                        ev.preventDefault();
-
-                        let deltaX = ev.clientX - startX;
-                        if (dragPos.includes('w')) {
-                            deltaX = -deltaX;
-                        }
-
-                        const currentImg = window.hosvetEditor.activeImg;
-                        const parentEd = currentImg.closest('[contenteditable="true"]');
-                        const maxW = parentEd ? (parentEd.clientWidth - 20) : 1200;
-                        let newW = Math.max(50, Math.min(maxW, startW + deltaX));
-
-                        currentImg.style.width = newW + 'px';
-                        currentImg.style.height = 'auto';
-                        currentImg.style.maxHeight = 'none';
-
-                        window.hosvetEditor.updateResizerPosition();
-                    }
-
-                    function onDragEnd() {
-                        if (!isDragging) return;
-                        isDragging = false;
-                        document.removeEventListener('mousemove', onDragMove);
-                        document.removeEventListener('mouseup', onDragEnd);
-                        if (window.hosvetEditor.activeImg) {
-                            window.hosvetEditor.updateResizerPosition();
-                            const parentEd = window.hosvetEditor.activeImg.closest('[contenteditable="true"]');
-                            if (parentEd) parentEd.dispatchEvent(new Event('input', { bubbles: true }));
-                        }
-                    }
-
-                    document.addEventListener('mousemove', onDragMove);
-                    document.addEventListener('mouseup', onDragEnd);
-                });
-            });
-
-            // Global click outside to dismiss
-            document.addEventListener('mousedown', function(e) {
-                if (resizerBox.contains(e.target)) return;
-                const ed = document.getElementById(elementId);
-                if (ed && ed.contains(e.target)) {
-                    if (e.target.tagName !== 'IMG') {
-                        window.hosvetEditor.hideResizer();
-                    }
-                } else {
-                    window.hosvetEditor.hideResizer();
-                }
-            });
-
-            // Window and scroll adjustments
-            window.addEventListener('resize', function() { window.hosvetEditor.updateResizerPosition(); });
-            document.addEventListener('scroll', function() { window.hosvetEditor.updateResizerPosition(); }, true);
-        }
-
-        // Setup image click listeners on editor
         if (!editor.__hasResizerListener) {
             editor.__hasResizerListener = true;
-            editor.addEventListener('click', function(e) {
-                if (e.target && e.target.tagName === 'IMG') {
-                    window.hosvetEditor.selectImage(e.target);
-                    e.stopPropagation();
-                } else {
-                    window.hosvetEditor.hideResizer();
-                }
-            });
-
             editor.addEventListener('scroll', function() { window.hosvetEditor.updateResizerPosition(); });
             editor.addEventListener('input', function() {
                 if (window.hosvetEditor.activeImg) window.hosvetEditor.updateResizerPosition();
             });
+            // Permitir pegar imágenes directamente desde el portapapeles (Ctrl+V) como en Word
+            editor.addEventListener('paste', function(e) {
+                const items = e.clipboardData && e.clipboardData.items;
+                if (!items) return;
+                for (let i = 0; i < items.length; i++) {
+                    if (items[i].type && items[i].type.indexOf('image/') === 0) {
+                        const file = items[i].getAsFile();
+                        if (!file) continue;
+                        e.preventDefault();
+                        const reader = new FileReader();
+                        reader.onload = function(ev) {
+                            if (ev.target && ev.target.result) {
+                                window.hosvetEditor.insertImage(elementId, ev.target.result);
+                            }
+                        };
+                        reader.readAsDataURL(file);
+                        break;
+                    }
+                }
+            });
         }
     },
     selectImage: function(img) {
+        this._ensureResizerUi();
         this.activeImg = img;
+        if (img) img.draggable = true;
         this.updateResizerPosition();
     },
     hideResizer: function() {
         const resizerBox = document.getElementById("hosvet-img-resizer-overlay");
+        const toolbar = document.getElementById("hosvet-img-toolbar");
         if (resizerBox) resizerBox.style.display = 'none';
+        if (toolbar) toolbar.style.display = 'none';
         this.activeImg = null;
     },
     updateResizerPosition: function() {
         const resizerBox = document.getElementById("hosvet-img-resizer-overlay");
-        if (!resizerBox) return;
+        const toolbar = document.getElementById("hosvet-img-toolbar");
+        if (!resizerBox || !toolbar) return;
         if (!this.activeImg || !this.activeImg.isConnected) {
             resizerBox.style.display = 'none';
+            toolbar.style.display = 'none';
             this.activeImg = null;
             return;
         }
 
         const rect = this.activeImg.getBoundingClientRect();
+        const parentEd = this.activeImg.closest('[contenteditable="true"]');
+        if (rect.width <= 0 || rect.height <= 0) {
+            resizerBox.style.display = 'none';
+            toolbar.style.display = 'none';
+            return;
+        }
+        if (parentEd) {
+            const edRect = parentEd.getBoundingClientRect();
+            const fueraDeEditor = rect.bottom < edRect.top || rect.top > edRect.bottom || rect.right < edRect.left || rect.left > edRect.right;
+            if (fueraDeEditor) {
+                resizerBox.style.display = 'none';
+                toolbar.style.display = 'none';
+                return;
+            }
+        }
+
+        // Posicionar marco (position: fixed usa coordenadas de viewport directamente)
         resizerBox.style.display = 'block';
-        resizerBox.style.top = (rect.top + window.scrollY) + 'px';
-        resizerBox.style.left = (rect.left + window.scrollX) + 'px';
+        resizerBox.style.top = rect.top + 'px';
+        resizerBox.style.left = rect.left + 'px';
         resizerBox.style.width = rect.width + 'px';
         resizerBox.style.height = rect.height + 'px';
+
+        // Actualizar indicador de tamaño y campo numérico
+        const edWidth = parentEd ? Math.max(1, parentEd.clientWidth - 20) : window.innerWidth;
+        const pct = Math.min(100, Math.max(1, Math.round((rect.width / edWidth) * 100)));
+        const badge = document.getElementById("hosvet-img-size-badge");
+        if (badge) {
+            badge.textContent = Math.round(rect.width) + ' × ' + Math.round(rect.height) + ' px · ' + pct + '%';
+        }
+        const widthInput = document.getElementById("hosvet-img-width-input");
+        if (widthInput && document.activeElement !== widthInput) {
+            widthInput.value = Math.round(rect.width);
+        }
+
+        // Posicionar barra flotante siempre visible dentro del viewport (arriba o abajo de la imagen)
+        toolbar.style.display = 'flex';
+        const tbRect = toolbar.getBoundingClientRect();
+        const tbW = tbRect.width || 560;
+        const tbH = tbRect.height || 38;
+        const pad = 8;
+
+        let tbTop = rect.top - tbH - 10;
+        if (tbTop < pad) {
+            tbTop = rect.bottom + 10;
+            if (tbTop + tbH > window.innerHeight - pad) {
+                tbTop = Math.max(pad, Math.min(window.innerHeight - tbH - pad, rect.top + 8));
+            }
+        }
+        let tbLeft = rect.left + (rect.width / 2) - (tbW / 2);
+        tbLeft = Math.max(pad, Math.min(window.innerWidth - tbW - pad, tbLeft));
+
+        toolbar.style.top = tbTop + 'px';
+        toolbar.style.left = tbLeft + 'px';
     },
     printDocument: function(title, html) {
         const printWindow = window.open('', '_blank', 'width=900,height=900');
@@ -732,10 +998,16 @@ window.hosvetEditor = {
             max-width: 100%;
             height: auto;
         }
+        p::after, div::after {
+            content: "";
+            display: table;
+            clear: none;
+        }
         table {
             width: 100%;
             border-collapse: collapse;
             margin: 12px 0;
+            clear: both;
         }
         table, th, td {
             border: 1px solid #adb5bd;
@@ -768,6 +1040,13 @@ window.hosvetEditor = {
         printWindow.document.close();
     }
 };
+
+// Auto-inicializar el editor de imágenes estilo Word para TODOS los editores de documentos del sistema
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function() { window.hosvetEditor._ensureResizerUi(); });
+} else {
+    window.hosvetEditor._ensureResizerUi();
+}
 
 window.hosvetColaClinica = (() => {
     const STORAGE_KEY = 'hosvet_cola_sonido_activo';

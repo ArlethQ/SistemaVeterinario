@@ -1646,7 +1646,12 @@ public class HospitalizacionService : IHospitalizacionService
                 RTRIM(ISNULL(u.user_nombre, '')) AS Medico,
                 CASE WHEN ISNULL(o.ordenAten_esProcedimiento, 0) = 1 THEN 'Procedimiento'
                      ELSE RTRIM(ISNULL(esp.es_descripcion, '')) END AS Especialidad,
-                ISNULL(o.ordenAten_fecha, GETDATE()) AS FechaOrden,
+                COALESCE(
+                    TRY_CAST(CONCAT(CONVERT(varchar(10), o.ordenAten_fecha, 23), ' ', NULLIF(LTRIM(RTRIM(CONVERT(varchar(20), o.ordenAten_hora))), '')) AS datetime),
+                    fm.med_fecha,
+                    o.ordenAten_fecha,
+                    GETDATE()
+                ) AS FechaOrden,
                 RTRIM(ISNULL(o.ordenAten_estado, 'A')) AS Estado,
                 RTRIM(ISNULL(o.ordenAten_etapa, 'Consulta')) AS Etapa,
                 ing.idJaula AS JaulaId,
@@ -1680,7 +1685,7 @@ public class HospitalizacionService : IHospitalizacionService
             LEFT JOIN vt_especialidades esp ON o.ordenAten_esp_numero = esp.es_id
             LEFT JOIN hvt_ingresoHospitalizacion ing ON ing.idOrden = o.ordenAten_id AND ing.estado = 'A'
             OUTER APPLY (
-                SELECT TOP (1) fmTop.sec, fmTop.med_requiereHospitalizacion, fmTop.med_pregunta
+                SELECT TOP (1) fmTop.sec, fmTop.med_requiereHospitalizacion, fmTop.med_pregunta, fmTop.med_fecha
                 FROM vt_fichamedica fmTop
                 WHERE fmTop.med_orden = o.ordenAten_id
                 ORDER BY fmTop.sec DESC

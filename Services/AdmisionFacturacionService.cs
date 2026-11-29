@@ -2746,7 +2746,11 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 RTRIM(ISNULL(p.mas_nombre, '')) AS MascotaNombre,
                 RTRIM(ISNULL(e.especie_descripcion, '')) AS Especie,
                 RTRIM(ISNULL(u.user_nombre, '')) AS MedicoTratante,
-                ISNULL(o.ordenAten_fecha, GETDATE()) AS FechaOrden,
+                COALESCE(
+                    TRY_CAST(CONCAT(CONVERT(varchar(10), o.ordenAten_fecha, 23), ' ', NULLIF(LTRIM(RTRIM(CONVERT(varchar(20), o.ordenAten_hora))), '')) AS datetime),
+                    o.ordenAten_fecha,
+                    GETDATE()
+                ) AS FechaOrden,
                 RTRIM(ISNULL(o.ordenAten_etapa, '')) AS EtapaActual,
                 {colFactura} AS FacturadoBc,
                 {colNumFac} AS NumeroFacturaBc

@@ -72,7 +72,11 @@ public class KardexService : IKardexService
                     CAST(ISNULL(o.ordenAten_esProcedimiento,0) AS BIT) AS EsProcedimiento,
                     o.ordenAten_idEnfermero AS IdEnfermero,
                     CASE WHEN ISNULL(o.ordenAten_esProcedimiento,0) = 1 THEN 'Procedimiento' ELSE RTRIM(ISNULL(esp.es_descripcion, '')) END AS Especialidad,
-                    ISNULL(o.ordenAten_fecha, GETDATE()) AS FechaOrden,
+                    COALESCE(
+                        TRY_CAST(CONCAT(CONVERT(varchar(10), o.ordenAten_fecha, 23), ' ', NULLIF(LTRIM(RTRIM(CONVERT(varchar(20), o.ordenAten_hora))), '')) AS datetime),
+                        o.ordenAten_fecha,
+                        GETDATE()
+                    ) AS FechaOrden,
                     RTRIM(ISNULL(o.ordenAten_estado, 'A')) AS Estado,
                     RTRIM(ISNULL(o.ordenAten_etapa, 'Consulta')) AS Etapa
                 FROM vt_ordenAtencion o
