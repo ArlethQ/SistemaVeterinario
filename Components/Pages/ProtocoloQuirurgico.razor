@@ -601,13 +601,23 @@ else if (paciente != null)
                 <span class="badge bg-info-subtle text-info border">Ruta: archivosPacientes/@Nhcl/ingreso</span>
             </div>
             <div class="card-body small">
-                <div class="row g-2 mb-3 protocolo-toolbar p-2 rounded align-items-center">
-                    <div class="col-md-7">
+                <div class="row g-2 mb-3 protocolo-toolbar p-2 rounded align-items-end">
+                    <div class="col-md-5">
                         <label class="form-label mb-1 fw-semibold">Subir nuevo archivo / foto quirúrgica (PDF, JPG, PNG, DOCX, XLSX máx 15MB):</label>
-                        <InputFile class="form-control form-control-sm" OnChange="SubirArchivoQuirurgicoAsync" accept=".pdf,.jpg,.jpeg,.png,.docx,.xlsx" />
+                        <InputFile class="form-control form-control-sm" OnChange="OnArchivoQuirurgicoSeleccionado" accept=".pdf,.jpg,.jpeg,.png,.docx,.xlsx" />
+                        @if (_archivoQuirurgicoSeleccionado != null)
+                        {
+                            <small class="text-primary d-block mt-1 fw-semibold">@_archivoQuirurgicoSeleccionado.Name (@FormatearTamano(_archivoQuirurgicoSeleccionado.Size))</small>
+                        }
                     </div>
-                    <div class="col-md-5 text-muted pt-3">
-                        <small>Los archivos subidos quedan asociados al expediente de ingreso quirúrgico del paciente.</small>
+                    <div class="col-md-5">
+                        <label class="form-label mb-1 fw-semibold">Comentario opcional del archivo:</label>
+                        <input type="text" class="form-control form-control-sm" placeholder="Ej: Foto intraoperatoria, hallazgo, radiografía..." @bind="_comentarioArchivoQuirurgico" />
+                    </div>
+                    <div class="col-md-2">
+                        <button type="button" class="btn btn-sm btn-primary w-100 fw-semibold" disabled="@(_archivoQuirurgicoSeleccionado == null || _subiendoArchivoQuirurgico)" @onclick="SubirArchivoQuirurgicoAsync">
+                            @(_subiendoArchivoQuirurgico ? "Subiendo..." : "Subir archivo")
+                        </button>
                     </div>
                 </div>
 
@@ -615,7 +625,7 @@ else if (paciente != null)
                     <table class="table protocolo-table table-hover table-bordered align-middle mb-0">
                         <thead>
                             <tr>
-                                <th>Nombre del Archivo</th>
+                                <th>Nombre y Comentario del Archivo</th>
                                 <th style="width: 170px;">Fecha y Hora</th>
                                 <th style="width: 110px;">Tamaño</th>
                                 <th class="text-center" style="width: 140px;">Acciones</th>
@@ -637,9 +647,13 @@ else if (paciente != null)
                                             <a href="@arc.Url" target="_blank" class="fw-semibold text-decoration-none">
                                                 📄 @arc.Nombre
                                             </a>
+                                            @if (!string.IsNullOrWhiteSpace(arc.Comentario))
+                                            {
+                                                <div class="small text-muted mt-1">@arc.Comentario</div>
+                                            }
                                         </td>
                                         <td>@arc.Fecha.ToString("yyyy-MM-dd HH:mm")</td>
-                                        <td>@arc.TamanoTexto</td>
+                                        <td><span class="badge bg-light text-dark border">@arc.TamanoTexto</span></td>
                                         <td class="text-center">
                                             <a href="@arc.Url" download="@arc.Nombre" class="btn btn-xs btn-outline-primary py-0 px-2 me-1">Descargar</a>
                                             <button class="btn btn-xs btn-outline-danger py-0 px-2" @onclick="() => EliminarArchivoQuirurgico(arc.Nombre)">Eliminar</button>
@@ -676,7 +690,10 @@ else if (paciente != null)
     private MiembroEquipoQuirurgicoDto nuevoMiembro = new() { RolFuncion = "Cirujano Principal" };
     private List<ArchivoQuirurgicoInfo> archivosQuirurgicos = new();
 
-    private sealed record ArchivoQuirurgicoInfo(string Nombre, string Url, DateTime Fecha, string TamanoTexto);
+    private sealed record ArchivoQuirurgicoInfo(string Nombre, string Url, DateTime Fecha, string TamanoTexto, string? Comentario);
+    private IBrowserFile? _archivoQuirurgicoSeleccionado;
+    private string _comentarioArchivoQuirurgico = string.Empty;
+    private bool _subiendoArchivoQuirurgico;
 
     private bool cargandoInicial = true;
     private bool guardando;
@@ -818,6 +835,29 @@ else if (paciente != null)
     private string DirectorioFisico => Path.Combine(Environment.WebRootPath, "archivosPacientes", Nhcl.ToString(), "ingreso");
     private string DirectorioRelativo => $"archivosPacientes/{Nhcl}/ingreso";
 
+    private string RutaMetadataComentarios => Path.Combine(DirectorioFisico, "_metadata_comentarios.json");
+
+    private Dictionary<string, string> ObtenerDiccionarioComentarios()
+    {
+        try
+        {
+            if (File.Exists(RutaMetadataComentarios))
+                return System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(RutaMetadataComentarios)) ?? new();
+        }
+        catch { }
+        return new();
+    }
+
+    private void GuardarDiccionarioComentarios(Dictionary<string, string> dict)
+    {
+        try
+        {
+            Directory.CreateDirectory(DirectorioFisico);
+            File.WriteAllText(RutaMetadataComentarios, System.Text.Json.JsonSerializer.Serialize(dict));
+        }
+        catch { }
+    }
+
     private void CargarArchivosQuirurgicos()
     {
         archivosQuirurgicos.Clear();
@@ -826,13 +866,16 @@ else if (paciente != null)
         try
         {
             Directory.CreateDirectory(DirectorioFisico);
+            var comentarios = ObtenerDiccionarioComentarios();
             var di = new DirectoryInfo(DirectorioFisico);
             archivosQuirurgicos = di.EnumerateFiles()
+                .Where(f => !f.Name.StartsWith("_metadata_"))
                 .Select(f => new ArchivoQuirurgicoInfo(
                     f.Name,
                     $"/{DirectorioRelativo}/{Uri.EscapeDataString(f.Name)}",
                     f.LastWriteTime,
-                    FormatearTamano(f.Length)))
+                    FormatearTamano(f.Length),
+                    comentarios.TryGetValue(f.Name, out var c) ? c : null))
                 .OrderByDescending(x => x.Fecha)
                 .ToList();
         }
@@ -849,9 +892,15 @@ else if (paciente != null)
         return $"{bytes} B";
     }
 
-    private async Task SubirArchivoQuirurgicoAsync(InputFileChangeEventArgs e)
+    private void OnArchivoQuirurgicoSeleccionado(InputFileChangeEventArgs e)
     {
-        var archivo = e.File;
+        _archivoQuirurgicoSeleccionado = e.File;
+        esError = false;
+    }
+
+    private async Task SubirArchivoQuirurgicoAsync()
+    {
+        var archivo = _archivoQuirurgicoSeleccionado;
         if (archivo == null) return;
 
         const long maxTamanoBytes = 15 * 1024 * 1024; // 15 MB
@@ -874,14 +923,28 @@ else if (paciente != null)
             return;
         }
 
+        _subiendoArchivoQuirurgico = true;
         try
         {
             Directory.CreateDirectory(DirectorioFisico);
             var safeName = $"{DateTime.Now:yyyyMMddHHmmss}_{Path.GetFileNameWithoutExtension(archivo.Name)}{ext}";
-            await using var entrada = archivo.OpenReadStream(maxTamanoBytes);
-            await using var salida = File.Create(Path.Combine(DirectorioFisico, safeName));
-            await entrada.CopyToAsync(salida);
+            var rutaCompleta = Path.Combine(DirectorioFisico, safeName);
+            await using (var entrada = archivo.OpenReadStream(maxTamanoBytes))
+            await using (var salida = File.Create(rutaCompleta))
+            {
+                await entrada.CopyToAsync(salida);
+                await salida.FlushAsync();
+            }
 
+            if (!string.IsNullOrWhiteSpace(_comentarioArchivoQuirurgico))
+            {
+                var dict = ObtenerDiccionarioComentarios();
+                dict[safeName] = _comentarioArchivoQuirurgico.Trim();
+                GuardarDiccionarioComentarios(dict);
+            }
+
+            _archivoQuirurgicoSeleccionado = null;
+            _comentarioArchivoQuirurgico = string.Empty;
             esError = false;
             mensajeAlerta = $"Archivo '{archivo.Name}' subido correctamente al expediente quirúrgico.";
             CargarArchivosQuirurgicos();
@@ -890,6 +953,10 @@ else if (paciente != null)
         {
             esError = true;
             mensajeAlerta = $"Error al subir el archivo: {ex.Message}";
+        }
+        finally
+        {
+            _subiendoArchivoQuirurgico = false;
         }
     }
 

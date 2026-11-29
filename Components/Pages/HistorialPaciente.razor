@@ -817,7 +817,14 @@
                                 <i class="bi bi-file-earmark-arrow-up me-1 text-primary"></i>Seleccionar archivo o foto:
                             </label>
                             <InputFile OnChange="OnArchivoSeleccionado" class="form-control form-control-sm" accept=".pdf,.png,.jpg,.jpeg,.webp,.xlsx,.docx" />
-                            <small class="text-muted d-block mt-1">Fotos (JPG, PNG, WEBP), PDF, DOCX o XLSX (máx 15MB).</small>
+                            @if (_archivoSeleccionado != null)
+                            {
+                                <small class="text-primary d-block mt-1 fw-semibold">@_archivoSeleccionado.Name (@FormatearTamano(_archivoSeleccionado.Size))</small>
+                            }
+                            else
+                            {
+                                <small class="text-muted d-block mt-1">Fotos (JPG, PNG, WEBP), PDF, DOCX o XLSX (máx 15MB).</small>
+                            }
                         </div>
                         <div class="col-md-5">
                             <label class="form-label small fw-semibold text-dark mb-1">
@@ -1314,9 +1321,12 @@
             var nombre = $"{DateTime.Now:yyyyMMddHHmmss}_{Path.GetFileNameWithoutExtension(_archivoSeleccionado.Name)}{ext}";
             var fullPath = Path.Combine(DirectorioFisico, nombre);
 
-            await using var entrada = _archivoSeleccionado.OpenReadStream(15 * 1024 * 1024);
-            await using var salida = File.Create(fullPath);
-            await entrada.CopyToAsync(salida);
+            await using (var entrada = _archivoSeleccionado.OpenReadStream(15 * 1024 * 1024))
+            await using (var salida = File.Create(fullPath))
+            {
+                await entrada.CopyToAsync(salida);
+                await salida.FlushAsync();
+            }
 
             if (!string.IsNullOrWhiteSpace(_nuevoArchivoComentario))
             {

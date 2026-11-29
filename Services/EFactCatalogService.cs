@@ -245,6 +245,38 @@ public sealed class EFactCatalogService(
 
         if (cambios)
             await db.SaveChangesAsync();
+
+        // Unificar productos que estaban en la categoría antigua "Vacunas" hacia Procedimientos -> subcategoría Vacunación
+        var subcatVacunacion = await db.Productosubtipos
+            .FirstOrDefaultAsync(s => s.Idtipoproducto == tipoProcedimientos.Idtipoproducto
+                && s.Idusuario >= 1_000_000
+                && (s.Descripcion == "Vacunación" || s.Descripcion == "Vacunacion"));
+        if (subcatVacunacion is not null)
+        {
+            var tiposVacunasLegacy = await db.Productotipos
+                .Where(t => t.Idusuario >= 1_000_000
+                    && t.Idtipoproducto != tipoProcedimientos.Idtipoproducto
+                    && t.Descripcion != null
+                    && (t.Descripcion.ToUpper().Contains("VACUN")))
+                .Select(t => t.Idtipoproducto)
+                .ToListAsync();
+
+            if (tiposVacunasLegacy.Count > 0)
+            {
+                var productosLegacy = await db.Productos
+                    .Where(p => p.TipoProducto.HasValue && tiposVacunasLegacy.Contains(p.TipoProducto.Value))
+                    .ToListAsync();
+                if (productosLegacy.Count > 0)
+                {
+                    foreach (var prod in productosLegacy)
+                    {
+                        prod.TipoProducto = tipoProcedimientos.Idtipoproducto;
+                        prod.Idsubtipo = subcatVacunacion.Idsubtipo;
+                    }
+                    await db.SaveChangesAsync();
+                }
+            }
+        }
     }
 
     public async Task<List<CatalogoOperativoDto>> ObtenerSubcategoriasAsync()

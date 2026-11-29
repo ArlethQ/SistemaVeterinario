@@ -558,7 +558,10 @@
             }
             else if (_urlAdjunto is not null && _archivoAdjunto is not null)
             {
-                <p class="small text-break mb-2">@_archivoAdjunto.Nombre</p>
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                    <p class="small text-break mb-0 fw-semibold">@_archivoAdjunto.Nombre</p>
+                    <span class="badge bg-light text-dark border">@FormatearTamanoBytes(_archivoAdjunto.Contenido.Length)</span>
+                </div>
                 @if (_mimeAdjunto == "application/pdf")
                 {
                     <iframe class="trans-vista-pdf" src="@_urlAdjunto" title="@_archivoAdjunto.Nombre"></iframe>
@@ -605,6 +608,13 @@
     ];
 
     private static string SvgNumero(double valor) => valor.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string FormatearTamanoBytes(long bytes)
+    {
+        if (bytes >= 1024 * 1024) return $"{(bytes / (1024.0 * 1024.0)):F1} MB";
+        if (bytes >= 1024) return $"{(bytes / 1024.0):F1} KB";
+        return $"{bytes} B";
+    }
 
     private ElementReference _dialogoAdjunto;
     private TransfusionDto? _fichaAdjunto;

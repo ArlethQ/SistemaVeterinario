@@ -909,10 +909,12 @@ public class ConsultaExternaService : IConsultaExternaService
                 UPPER(REPLACE(REPLACE(RTRIM(ISNULL(p.NOMBRE, '')), CHAR(13), ''), CHAR(10), '')) AS Descripcion
             FROM VeterinariaFacturacion.dbo.PRODUCTO p
             INNER JOIN VeterinariaFacturacion.dbo.PRODUCTOTIPO t ON t.IDTIPOPRODUCTO = p.TIPO_PRODUCTO
+            INNER JOIN VeterinariaFacturacion.dbo.PRODUCTOSUBTIPO s ON s.IDSUBTIPO = p.IDSUBTIPO
             WHERE ISNULL(p.ESTADO, 1) = 1
               AND ISNULL(t.ESTADO, 1) = 1
+              AND ISNULL(s.ESTADO, 'A') <> 'I'
               AND p.IDUSUARIO >= 1000000
-              AND UPPER(LTRIM(RTRIM(ISNULL(t.DESCRIPCION, '')))) LIKE '%VACUN%'
+              AND UPPER(LTRIM(RTRIM(ISNULL(s.DESCRIPCION, '')))) IN (N'VACUNACIÓN', N'VACUNACION', N'VACUNAS')
             ORDER BY Descripcion ASC";
         return (await _db.QueryAsync<CatalogoItemGenericoDto>(sql)).ToList();
     }
@@ -931,10 +933,7 @@ public class ConsultaExternaService : IConsultaExternaService
         }
         else
         {
-            filtroSql = @"(
-                UPPER(LTRIM(RTRIM(ISNULL(s.DESCRIPCION, '')))) IN (N'VACUNACIÓN', N'VACUNACION', N'VACUNAS')
-                OR UPPER(LTRIM(RTRIM(ISNULL(t.DESCRIPCION, '')))) IN (N'VACUNAS', N'VACUNACIÓN', N'VACUNACION')
-            )";
+            filtroSql = "UPPER(LTRIM(RTRIM(ISNULL(s.DESCRIPCION, '')))) IN (N'VACUNACIÓN', N'VACUNACION', N'VACUNAS')";
         }
 
         string sql = $@"
