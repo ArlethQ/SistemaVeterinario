@@ -1177,7 +1177,8 @@ namespace Simetric.Services
             List<FacturaCorreoDestinoDto>? correosFactura = null,
             string? requestId = null,
             int? idOrdenVeterinaria = null,
-            IReadOnlySet<Detallefactura>? detallesSinSalidaInventario = null)
+            IReadOnlySet<Detallefactura>? detallesSinSalidaInventario = null,
+            IReadOnlySet<Detallefactura>? detallesPorUnidadBase = null)
         {
             UltimoErrorGuardarFactura = null;
             var normalizedRequestId = string.IsNullOrWhiteSpace(requestId) ? null : requestId.Trim();
@@ -1490,7 +1491,8 @@ namespace Simetric.Services
                                     empresaSalida,
                                     sucursalSalida,
                                     detallesConSalida,
-                                    factura.Codfactura.ToString(CultureInfo.InvariantCulture));
+                                    factura.Codfactura.ToString(CultureInfo.InvariantCulture),
+                                    detallesPorUnidadBase);
                             }
                         }
 

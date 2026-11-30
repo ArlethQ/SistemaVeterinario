@@ -461,7 +461,8 @@ public sealed class EContaxInventarioService
         int idEmpresa,
         int idSucursal,
         IReadOnlyCollection<Detallefactura> detalles,
-        string? referencia)
+        string? referencia,
+        IReadOnlySet<Detallefactura>? detallesPorUnidadBase = null)
     {
         var codigos = detalles.Where(x => x.Codproducto > 0 && x.Cantproducto > 0)
             .Select(x => x.Codproducto).Distinct().ToList();
@@ -487,11 +488,14 @@ public sealed class EContaxInventarioService
             var existencia = existenciasSucursal.FirstOrDefault(x => x.CodigoProducto == grupo.Key)
                 ?? await ObtenerExistenciaAsync(context, producto.Idempresa ?? idEmpresa, idSucursal, grupo.Key);
             var factor = ObtenerFactorConversion(producto.FactorConversionInventario);
-            var cantidadBase = grupo.Sum(x => x.Cantproducto) * factor;
+            var cantidadBase = grupo.Sum(x => detallesPorUnidadBase?.Contains(x) == true ? x.Cantproducto : x.Cantproducto * factor);
             var lotesSalida = new List<LoteSalida>();
             var costo = await AplicarSalidaAsync(context, existencia, cantidadBase, metodo, lotesSalida);
             foreach (var detalle in grupo)
-                detalle.Costo = Math.Round(costo * factor, 2, MidpointRounding.AwayFromZero);
+            {
+                var factorCosto = detallesPorUnidadBase?.Contains(detalle) == true ? 1m : factor;
+                detalle.Costo = Math.Round(costo * factorCosto, 2, MidpointRounding.AwayFromZero);
+            }
             var movimiento = CrearMovimiento(
                 existencia, userId, metodo, "SALIDA", cantidadBase, "Venta de producto", "FACTURA", costo, referencia);
             context.EContaxInventarioMovimientos.Add(movimiento);

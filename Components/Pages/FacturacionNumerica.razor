@@ -964,6 +964,12 @@
                                             }
                                             else
                                             {
+                                                var tieneConversionManual = metadataUnidadDetalle.TryGetValue(d, out var metaManual)
+                                                    && metaManual.EsBien
+                                                    && metaManual.FactorConversion > 1m;
+                                                var porPaqueteManual = !tieneConversionManual
+                                                    || !ventaPorPaqueteDetalleManual.TryGetValue(d, out var modoPaq)
+                                                    || modoPaq;
                                                 <div class="input-group input-group-sm flex-nowrap">
                                                     <button type="button"
                                                             class="btn btn-outline-secondary px-1"
@@ -981,10 +987,37 @@
                                                             class="btn btn-outline-secondary px-1"
                                                             title="Aumentar cantidad"
                                                             @onclick="@(() => AjustarCantidadDetalle(d, 1m))">+</button>
+                                                    @if (tieneConversionManual)
+                                                    {
+                                                        <select class="form-select ps-2 pe-4"
+                                                                style="min-width: 92px; width: auto; font-size: .75rem;"
+                                                                value="@(porPaqueteManual ? "PAQ" : "UNI")"
+                                                                @onchange="@(e => CambiarModoVentaDetalleManual(d, e.Value?.ToString() == "PAQ"))">
+                                                            <option value="PAQ">Paquete</option>
+                                                            <option value="UNI">@metaManual.UnidadMedida</option>
+                                                        </select>
+                                                    }
                                                 </div>
+                                                @if (tieneConversionManual)
+                                                {
+                                                    @if (porPaqueteManual)
+                                                    {
+                                                        <small class="text-primary d-block fw-semibold mt-1" style="font-size:.7rem; line-height:1.15;">
+                                                            = @((d.Cantidad * metaManual.FactorConversion).ToString("0.##")) @metaManual.UnidadMedida
+                                                            <span class="text-muted fw-normal">(1 Paq = @metaManual.FactorConversion.ToString("G29") @metaManual.UnidadMedida)</span>
+                                                        </small>
+                                                    }
+                                                    else
+                                                    {
+                                                        <small class="text-muted d-block mt-1" style="font-size:.68rem; line-height:1.15;">
+                                                            1 Paq = @metaManual.FactorConversion.ToString("G29") @metaManual.UnidadMedida
+                                                        </small>
+                                                    }
+                                                }
                                             }
                                             var etiquetaUnidad = ObtenerEtiquetaUnidadCantidadDetalle(d);
-                                            @if (!string.IsNullOrWhiteSpace(etiquetaUnidad))
+                                            @if (!string.IsNullOrWhiteSpace(etiquetaUnidad) &&
+                                                 !(metadataUnidadDetalle.TryGetValue(d, out var metaEtiq) && metaEtiq.EsBien && metaEtiq.FactorConversion > 1m))
                                             {
                                                 <small class="d-block text-center fw-semibold mt-1 @(etiquetaUnidad.Contains("Paq", StringComparison.OrdinalIgnoreCase) ? "text-primary" : "text-muted")"
                                                        style="font-size:.7rem; line-height:1.1;">
@@ -2141,6 +2174,40 @@
     private bool recetaOrdenModificadaEnPanel;
     private string? mensajeRecetaOrdenFactura;
     private readonly Dictionary<DetalleFacturaDto, (bool EsBien, string UnidadMedida, decimal FactorConversion)> metadataUnidadDetalle = new();
+    private readonly Dictionary<DetalleFacturaDto, bool> ventaPorPaqueteDetalleManual = new();
+    private readonly Dictionary<DetalleFacturaDto, decimal> precioPaqueteDetalleManual = new();
+
+    private void CambiarModoVentaDetalleManual(DetalleFacturaDto d, bool porPaquete)
+    {
+        if (!metadataUnidadDetalle.TryGetValue(d, out var meta) || !meta.EsBien || meta.FactorConversion <= 1m)
+            return;
+
+        ventaPorPaqueteDetalleManual[d] = porPaquete;
+        var precioPaquete = precioPaqueteDetalleManual.TryGetValue(d, out var pPaq) && pPaq > 0m
+            ? pPaq
+            : d.Precio;
+        if (!precioPaqueteDetalleManual.ContainsKey(d))
+            precioPaqueteDetalleManual[d] = precioPaquete;
+
+        d.Precio = porPaquete
+            ? precioPaquete
+            : Math.Round(precioPaquete / meta.FactorConversion, 2, MidpointRounding.AwayFromZero);
+        valoresTemporalesPrecio[d] = d.Precio.ToString("0.##", CultureInfo.InvariantCulture);
+
+        if (d.PorcentajeDescuento > 0)
+        {
+            var bruto = d.Cantidad * d.Precio;
+            d.Descuento = Math.Round(bruto * (d.PorcentajeDescuento / 100m), 2);
+        }
+        else if (GetModoDescuentoDetalle(d) == ModoDescuento.Moneda && d.Descuento > 0)
+        {
+            d.Descuento = Math.Min(d.Descuento, GetSubtotalBrutoDetalle(d));
+            valoresTemporalesDescuentoMoneda[d] = d.Descuento.ToString("0.##", CultureInfo.InvariantCulture);
+        }
+
+        CalcularTotalesFactura();
+        StateHasChanged();
+    }
     private readonly Dictionary<int, (int Tarifa, string CodigoImpuestoSri, int TipoProducto, int? SubtipoProducto)> cacheFiscalFarmaciaOrden = new();
     private int SucursalFacturaId => Session.Localidad > 0 ? Session.Localidad : 1;
     private string NombreSucursalFactura => string.IsNullOrWhiteSpace(Session.LocalidadDescripcion) ? "Sucursal actual" : Session.LocalidadDescripcion;
@@ -3949,6 +4016,8 @@
             esBien,
             string.IsNullOrWhiteSpace(producto.UnidadMedida) ? "UNIDAD" : producto.UnidadMedida.Trim().ToUpperInvariant(),
             producto.FactorConversion > 0m ? producto.FactorConversion : 1m);
+        ventaPorPaqueteDetalleManual[detalle] = true;
+        precioPaqueteDetalleManual[detalle] = producto.PrecioUnitario;
     }
 
     private string GetCodigoVisualDetalle(DetalleFacturaDto d)
@@ -6879,6 +6948,14 @@
                 return false;
             }
 
+            bool EsDetalleManualEnUnidadBase(DetalleFacturaDto d) =>
+                !SinSalidaDirectaEnFactura(d) &&
+                metadataUnidadDetalle.TryGetValue(d, out var meta) &&
+                meta.EsBien &&
+                meta.FactorConversion > 1m &&
+                ventaPorPaqueteDetalleManual.TryGetValue(d, out var porPaquete) &&
+                !porPaquete;
+
             var exito = await FacturacionService.GuardarFacturaCompletaAsync(
                 currentUserId,
                 factura,
@@ -6886,7 +6963,8 @@
                 detallesParaGuardar,
                 correosFactura,
                 idOrdenVeterinaria: ordenFactura?.IdOrden,
-                detallesSinSalidaInventario: detallesParaGuardar.Where((_, index) => SinSalidaDirectaEnFactura(detallesFacturables[index])).ToHashSet());
+                detallesSinSalidaInventario: detallesParaGuardar.Where((_, index) => SinSalidaDirectaEnFactura(detallesFacturables[index])).ToHashSet(),
+                detallesPorUnidadBase: detallesParaGuardar.Where((_, index) => EsDetalleManualEnUnidadBase(detallesFacturables[index])).ToHashSet());
 
             if (!exito)
             {
@@ -6916,7 +6994,9 @@
                             var cantidadBase = itemReceta is not null
                                 ? itemReceta.CantidadAVender
                                 : (!origenesDetalleOrden.ContainsKey(d) && metadataUnidadDetalle.TryGetValue(d, out var meta) && meta.FactorConversion > 1m
-                                    ? Math.Round(d.Cantidad * meta.FactorConversion, 4)
+                                    ? (ventaPorPaqueteDetalleManual.TryGetValue(d, out var porPaq) && !porPaq
+                                        ? d.Cantidad
+                                        : Math.Round(d.Cantidad * meta.FactorConversion, 4))
                                     : d.Cantidad);
                             return (secOrigen, d.Codproducto, cantidadBase);
                         })
