@@ -52,6 +52,8 @@ public interface IConsultaExternaService
     Task<bool> AgregarMedicamentoRecetaAsync(RecetaMedicamentoItemDto item, int idUsuario, int idLocalidad);
     Task<List<RecetaMedicamentoItemDto>> ObtenerAplicadosConsultaOrdenAsync(int idOrden);
     Task<(bool Exito, string Mensaje)> AgregarAplicadoConsultaAsync(RecetaMedicamentoItemDto item, int idUsuario, int idLocalidad);
+    Task<(bool Exito, string Mensaje)> EliminarAplicadoConsultaAsync(int sec, int idOrden, int idUsuario, int idLocalidad);
+    Task<(bool Exito, string Mensaje, int Descargados)> ConfirmarAplicadosConsultaAsync(int idOrden, int idUsuario, int idLocalidad);
     Task<bool> EliminarMedicamentoRecetaAsync(int sec);
     Task<bool> GuardarIndicacionesGeneralesAsync(int idOrden, int nhcl, string indicaciones);
     Task<List<RecetaResumenListadoDto>> BuscarRecetasPorFechasAsync(DateTime desde, DateTime hasta, int? nhcl = null);
@@ -1821,7 +1823,8 @@ public class ConsultaExternaService : IConsultaExternaService
                 ISNULL(m.med_indicaciones, '') AS Indicaciones,
                 ISNULL(m.med_observaciones, '') AS Observaciones,
                 ISNULL(m.med_fecha, GETDATE()) AS Fecha,
-                'C' AS Tipo
+                'C' AS Tipo,
+                ISNULL(NULLIF(LTRIM(RTRIM(m.med_estado)), ''), 'Administrado') AS Estado
             FROM vt_medicinas m
             LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO p ON m.med_idProdu = p.CODIGO
             WHERE m.med_id_orden = @IdOrden
@@ -1934,6 +1937,249 @@ public class ConsultaExternaService : IConsultaExternaService
         {
             _logger.LogError(ex, "Error al registrar medicamento administrado en consulta Orden {IdOrden}", item.IdOrden);
             return (false, $"Error al registrar medicamento aplicado: {ex.Message}");
+        }
+    }
+
+    public async Task<(bool Exito, string Mensaje)> EliminarAplicadoConsultaAsync(int sec, int idOrden, int idUsuario, int idLocalidad)
+    {
+        if (sec <= 0 || idOrden <= 0)
+            return (false, "Registro inválido.");
+
+        int sedeId = idLocalidad > 0 ? idLocalidad : 1;
+        int userId = idUsuario > 0 ? idUsuario : 1;
+
+        const string sql = @"
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+
+            DECLARE @CodProd INT = 0, @Cant DECIMAL(18,4) = 0, @Estado VARCHAR(50) = '', @Utilizado BIT = 0;
+            SELECT TOP 1
+                @CodProd = ISNULL(med_idProdu, 0),
+                @Cant = CAST(ISNULL(med_cantidad, 0) AS DECIMAL(18,4)),
+                @Estado = ISNULL(LTRIM(RTRIM(med_estado)), ''),
+                @Utilizado = CAST(ISNULL(med_utilizado, 0) AS BIT)
+            FROM dbo.vt_medicinas WITH (UPDLOCK, HOLDLOCK)
+            WHERE sec = @Sec
+              AND med_id_orden = @IdOrden
+              AND LTRIM(RTRIM(ISNULL(med_tipo, ''))) = 'C';
+
+            IF @Cant <= 0
+            BEGIN
+                ROLLBACK TRANSACTION;
+                SELECT 0;
+                RETURN;
+            END
+
+            IF @Utilizado = 1 OR UPPER(@Estado) = 'DESCARGADO'
+            BEGIN
+                ROLLBACK TRANSACTION;
+                SELECT -2;
+                RETURN;
+            END
+
+            IF @CodProd > 0
+            BEGIN
+                DECLARE @IdEmpresa INT = NULL, @SucRes INT = @IdLocalidad, @StockAct DECIMAL(18,4) = 0, @StockRes DECIMAL(18,4) = 0, @CostoProm DECIMAL(18,4) = 0;
+                SELECT TOP 1
+                    @IdEmpresa = e.id_empresa,
+                    @SucRes = e.id_sucursal,
+                    @StockAct = e.stock_actual,
+                    @StockRes = ISNULL(e.stock_reservado, 0),
+                    @CostoProm = ISNULL(e.costo_promedio, 0)
+                FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
+                WHERE e.codigo_producto = @CodProd
+                  AND (e.id_sucursal = @IdLocalidad OR ISNULL(e.stock_reservado, 0) >= @Cant)
+                ORDER BY CASE WHEN e.id_sucursal = @IdLocalidad THEN 0 ELSE 1 END, ISNULL(e.stock_reservado, 0) DESC;
+
+                IF @IdEmpresa IS NOT NULL
+                BEGIN
+                    UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
+                    SET stock_reservado = CASE WHEN @StockRes <= @Cant THEN 0 ELSE @StockRes - @Cant END,
+                        fecha_actualizacion = SYSUTCDATETIME()
+                    WHERE codigo_producto = @CodProd
+                      AND id_sucursal = @SucRes
+                      AND id_empresa = @IdEmpresa;
+
+                    INSERT INTO dbo.ECONTAX_INVENTARIO_MOVIMIENTO (
+                        codigo_producto, id_empresa, id_sucursal, tipo_movimiento,
+                        cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
+                        metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
+                    ) VALUES (
+                        @CodProd, @IdEmpresa, @SucRes, 'RESERVA_LIBERADA',
+                        @Cant, @CostoProm, ROUND(@Cant * @CostoProm, 4), @StockAct, ROUND(@StockAct * @CostoProm, 4),
+                        'PROMEDIO', 'CONSULTA_APLICADA_RETIRO', 'ORDEN:' + CAST(@IdOrden AS VARCHAR(20)), @IdUsuario, SYSUTCDATETIME(),
+                        'Retiro de medicación administrada antes de guardar SOAP · Orden #' + CAST(@IdOrden AS VARCHAR(20))
+                    );
+                END
+            END
+
+            DELETE FROM dbo.vt_medicinas
+            WHERE sec = @Sec
+              AND med_id_orden = @IdOrden
+              AND LTRIM(RTRIM(ISNULL(med_tipo, ''))) = 'C';
+
+            COMMIT TRANSACTION;
+            SELECT 1;";
+
+        try
+        {
+            int res = await _db.ExecuteScalarAsync<int>(sql, new
+            {
+                Sec = sec,
+                IdOrden = idOrden,
+                IdUsuario = userId,
+                IdLocalidad = sedeId
+            });
+
+            if (res == -2)
+                return (false, "Este medicamento ya fue descargado al guardar el SOAP y no se puede eliminar.");
+
+            return res > 0
+                ? (true, "Medicamento retirado y stock reservado liberado.")
+                : (false, "No se encontró el registro para retirar.");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error al eliminar medicamento administrado Sec {Sec} Orden {IdOrden}", sec, idOrden);
+            return (false, $"Error al retirar medicamento: {ex.Message}");
+        }
+    }
+
+    public async Task<(bool Exito, string Mensaje, int Descargados)> ConfirmarAplicadosConsultaAsync(int idOrden, int idUsuario, int idLocalidad)
+    {
+        if (idOrden <= 0)
+            return (true, string.Empty, 0);
+
+        int sedeId = idLocalidad > 0 ? idLocalidad : 1;
+        int userId = idUsuario > 0 ? idUsuario : 1;
+
+        const string sql = @"
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+
+            DECLARE @Descargados INT = 0;
+            DECLARE @Sec INT, @CodProd INT, @Cant DECIMAL(18,4), @NhclRow INT;
+
+            DECLARE curApl CURSOR LOCAL FAST_FORWARD FOR
+                SELECT sec, ISNULL(med_idProdu, 0), CAST(ISNULL(med_cantidad, 0) AS DECIMAL(18,4)), ISNULL(med_nhcl, 0)
+                FROM dbo.vt_medicinas WITH (UPDLOCK, HOLDLOCK)
+                WHERE med_id_orden = @IdOrden
+                  AND LTRIM(RTRIM(ISNULL(med_tipo, ''))) = 'C'
+                  AND ISNULL(med_utilizado, 0) = 0
+                  AND UPPER(ISNULL(LTRIM(RTRIM(med_estado)), 'ADMINISTRADO')) <> 'DESCARGADO'
+                  AND CAST(ISNULL(med_cantidad, 0) AS DECIMAL(18,4)) > 0;
+
+            OPEN curApl;
+            FETCH NEXT FROM curApl INTO @Sec, @CodProd, @Cant, @NhclRow;
+            WHILE @@FETCH_STATUS = 0
+            BEGIN
+                DECLARE @ControlaInv BIT = 1;
+                IF @CodProd > 0
+                BEGIN
+                    SELECT TOP 1 @ControlaInv = CAST(ISNULL(INVENTARIO, 1) AS BIT)
+                    FROM dbo.PRODUCTO
+                    WHERE CODIGO = @CodProd;
+
+                    IF @ControlaInv = 1
+                    BEGIN
+                        DECLARE @IdEmpresa INT = NULL, @SucSalida INT = @IdLocalidad, @StockAct DECIMAL(18,4) = 0, @StockRes DECIMAL(18,4) = 0, @CostoProm DECIMAL(18,4) = 0;
+                        SELECT TOP 1
+                            @IdEmpresa = e.id_empresa,
+                            @SucSalida = e.id_sucursal,
+                            @StockAct = e.stock_actual,
+                            @StockRes = ISNULL(e.stock_reservado, 0),
+                            @CostoProm = ISNULL(e.costo_promedio, 0)
+                        FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
+                        WHERE e.codigo_producto = @CodProd
+                          AND (e.id_sucursal = @IdLocalidad OR ISNULL(e.stock_reservado, 0) >= @Cant)
+                        ORDER BY CASE WHEN e.id_sucursal = @IdLocalidad THEN 0 ELSE 1 END, ISNULL(e.stock_reservado, 0) DESC, e.stock_actual DESC;
+
+                        IF @IdEmpresa IS NOT NULL
+                        BEGIN
+                            DECLARE @NuevoStock DECIMAL(18,4) = CASE WHEN @StockAct <= @Cant THEN 0 ELSE @StockAct - @Cant END;
+                            DECLARE @NuevoRes DECIMAL(18,4) = CASE WHEN @StockRes <= @Cant THEN 0 ELSE @StockRes - @Cant END;
+
+                            UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
+                            SET stock_actual = @NuevoStock,
+                                stock_reservado = @NuevoRes,
+                                fecha_actualizacion = SYSUTCDATETIME()
+                            WHERE codigo_producto = @CodProd
+                              AND id_sucursal = @SucSalida
+                              AND id_empresa = @IdEmpresa;
+
+                            -- Descarga FIFO en lotes
+                            DECLARE @RestanteLote DECIMAL(18,4) = @Cant;
+                            DECLARE @IdLote BIGINT, @DispLote DECIMAL(18,4), @TomarLote DECIMAL(18,4);
+                            WHILE @RestanteLote > 0
+                            BEGIN
+                                SET @IdLote = NULL;
+                                SELECT TOP 1 @IdLote = l.id_lote, @DispLote = l.cantidad_disponible
+                                FROM dbo.ECONTAX_INVENTARIO_LOTE l WITH (UPDLOCK, HOLDLOCK)
+                                WHERE l.codigo_producto = @CodProd
+                                  AND l.id_sucursal = @SucSalida
+                                  AND l.id_empresa = @IdEmpresa
+                                  AND l.cantidad_disponible > 0
+                                ORDER BY ISNULL(l.fecha_vencimiento, '9999-12-31'), l.fecha_ingreso, l.id_lote;
+
+                                IF @IdLote IS NULL BREAK;
+
+                                SET @TomarLote = CASE WHEN @DispLote <= @RestanteLote THEN @DispLote ELSE @RestanteLote END;
+                                UPDATE dbo.ECONTAX_INVENTARIO_LOTE
+                                SET cantidad_disponible = cantidad_disponible - @TomarLote
+                                WHERE id_lote = @IdLote;
+
+                                SET @RestanteLote = @RestanteLote - @TomarLote;
+                            END
+
+                            INSERT INTO dbo.ECONTAX_INVENTARIO_MOVIMIENTO (
+                                codigo_producto, id_empresa, id_sucursal, tipo_movimiento,
+                                cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
+                                metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
+                            ) VALUES (
+                                @CodProd, @IdEmpresa, @SucSalida, 'SALIDA',
+                                @Cant, @CostoProm, ROUND(@Cant * @CostoProm, 4), @NuevoStock, ROUND(@NuevoStock * @CostoProm, 4),
+                                'PROMEDIO', 'CONSULTA_SOAP', 'ORDEN:' + CAST(@IdOrden AS VARCHAR(20)), @IdUsuario, SYSUTCDATETIME(),
+                                'Salida de inventario por medicación administrada al guardar SOAP · Orden #' + CAST(@IdOrden AS VARCHAR(20)) +
+                                ' NHCL #' + CAST(@NhclRow AS VARCHAR(20))
+                            );
+                        END
+                    END
+                END
+
+                UPDATE dbo.vt_medicinas
+                SET med_estado = 'Descargado',
+                    med_utilizado = 1,
+                    med_observaciones = CASE WHEN @ControlaInv = 1 THEN 'Administrado en consulta (descargado al guardar SOAP)' ELSE 'Administrado en consulta (sin control de inventario)' END
+                WHERE sec = @Sec;
+
+                SET @Descargados = @Descargados + 1;
+                FETCH NEXT FROM curApl INTO @Sec, @CodProd, @Cant, @NhclRow;
+            END
+            CLOSE curApl;
+            DEALLOCATE curApl;
+
+            COMMIT TRANSACTION;
+            SELECT @Descargados;";
+
+        try
+        {
+            int descargados = await _db.ExecuteScalarAsync<int>(sql, new
+            {
+                IdOrden = idOrden,
+                IdUsuario = userId,
+                IdLocalidad = sedeId
+            });
+
+            return (true,
+                descargados > 0
+                    ? $"Se descargaron {descargados} insumo(s)/medicamento(s) administrados como salida de inventario."
+                    : string.Empty,
+                descargados);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error al confirmar y descargar medicamentos administrados en SOAP Orden {IdOrden}", idOrden);
+            return (false, $"Error al descargar medicamentos administrados: {ex.Message}", 0);
         }
     }
 

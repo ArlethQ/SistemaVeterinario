@@ -805,7 +805,7 @@
                         <span><i class="bi bi-eyedropper me-1"></i>Medicación / Insumos Administrados en Consulta</span>
                         <div class="d-flex align-items-center gap-2">
                             <span class="badge bg-primary">@AplicadosConsultaItems.Count ítem(s)</span>
-                            <small class="text-muted fw-normal">Reserva el stock hasta generar la factura y va directo al cobro (no se puede borrar)</small>
+                            <small class="text-muted fw-normal">Se reserva mientras llenas el SOAP (puedes quitar si te equivocas); al guardar SOAP se descarga como salida de inventario y pasa ineditable a factura</small>
                         </div>
                     </div>
                     <div class="card-body">
@@ -900,15 +900,33 @@
                                     }
                                     @foreach (var ap in AplicadosConsultaItems)
                                     {
+                                        var yaDescargado = string.Equals(ap.Estado, "Descargado", StringComparison.OrdinalIgnoreCase);
                                         <tr>
                                             <td class="fw-semibold">@ap.Descripcionamento</td>
                                             <td class="text-center fw-bold">@ap.Cantidad.ToString("0.##")</td>
                                             <td>@ap.Indicaciones</td>
                                             <td class="text-muted">@ap.Fecha.ToString("dd/MM/yyyy HH:mm")</td>
-                                            <td class="text-end">
-                                                <span class="badge bg-light text-secondary border" title="Administrado en consulta (no se puede eliminar)">
-                                                    <i class="bi bi-lock-fill me-1"></i>En factura
-                                                </span>
+                                            <td class="text-end text-nowrap">
+                                                @if (yaDescargado)
+                                                {
+                                                    <span class="badge bg-success-subtle text-success border" title="Descargado de inventario al guardar SOAP (ineditable en factura)">
+                                                        <i class="bi bi-lock-fill me-1"></i>Descargado · En factura
+                                                    </span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="badge bg-warning-subtle text-dark border me-1" title="Reservado temporalmente hasta guardar SOAP">
+                                                        <i class="bi bi-box-seam me-1"></i>En reserva (al guardar SOAP descarga)
+                                                    </span>
+                                                    @if (!SoloLectura)
+                                                    {
+                                                        <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2"
+                                                                title="Quitar medicamento si fue ingresado por error"
+                                                                @onclick="() => EliminarAplicadoConsultaAsync(ap.Sec)">
+                                                            <i class="bi bi-trash"></i> Quitar
+                                                        </button>
+                                                    }
+                                                }
                                             </td>
                                         </tr>
                                     }
@@ -2047,8 +2065,15 @@
         int idUser = Session.IdUser;
         int ordenCerrada = Ficha.MedOrden;
         bool ok = await ConsultaService.GuardarFichaMedicaAsync(Ficha, idUser);
+        string msgDescarga = string.Empty;
         if (ok)
         {
+            var resDesc = await ConsultaService.ConfirmarAplicadosConsultaAsync(ordenCerrada, idUser, Session.Localidad);
+            if (!string.IsNullOrWhiteSpace(resDesc.Mensaje))
+                msgDescarga = $" {resDesc.Mensaje}";
+            AplicadosConsultaItems = await ConsultaService.ObtenerAplicadosConsultaOrdenAsync(ordenCerrada);
+            await RecargarStockAplicadoSedeAsync();
+
             KardexService.InvalidarCacheOrdenesActivas();
             if (Session.OrdenActiva == ordenCerrada)
                 Session.LimpiarOrdenActiva();
@@ -2076,7 +2101,7 @@
 
         EsError = !ok;
         MensajeAlerta = ok
-            ? $"Anamnesis de la orden #{ordenCerrada} guardada y cerrada exitosamente."
+            ? $"Anamnesis de la orden #{ordenCerrada} guardada y cerrada exitosamente.{msgDescarga}"
             : "Ocurrió un error al guardar la Ficha Médica.";
     }
 
@@ -2405,6 +2430,23 @@
         if (res.Exito)
         {
             LimpiarProductoAplicado();
+            AplicadosConsultaItems = await ConsultaService.ObtenerAplicadosConsultaOrdenAsync(ordenTarget);
+            await RecargarStockAplicadoSedeAsync();
+        }
+    }
+
+    private async Task EliminarAplicadoConsultaAsync(int sec)
+    {
+        if (SoloLectura || sec <= 0) return;
+        int ordenTarget = Ficha.MedOrden > 0 ? Ficha.MedOrden : IdOrden;
+        if (ordenTarget <= 0) return;
+
+        int idUser = Session.CurrentUser?.UserNumero ?? 1;
+        var res = await ConsultaService.EliminarAplicadoConsultaAsync(sec, ordenTarget, idUser, Session.Localidad);
+        EsError = !res.Exito;
+        MensajeAlerta = res.Mensaje;
+        if (res.Exito)
+        {
             AplicadosConsultaItems = await ConsultaService.ObtenerAplicadosConsultaOrdenAsync(ordenTarget);
             await RecargarStockAplicadoSedeAsync();
         }

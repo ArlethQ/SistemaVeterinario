@@ -195,6 +195,7 @@ public class RecetaMedicamentoItemDto
     public DateTime Fecha { get; set; } = DateTime.Today;
     public string Tipo { get; set; } = "M"; // 'M' = Receta, 'I' = Insumo
     public string Origen { get; set; } = string.Empty; // F = catálogo, O = otro medicamento
+    public string Estado { get; set; } = string.Empty;
 }
 
 public class OrdenCirugiaItemDto
