@@ -1985,6 +1985,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                    END AS InicioConsulta,
                    recepcion.FechaRecepcion,
                    ISNULL(recepcion.RecibidaPor, '') AS RecibidaPor,
+                   TRY_CAST(CONCAT(CONVERT(varchar(10), o.ordenAten_fecha, 23), ' ',
+                       NULLIF(RTRIM(o.ordenAten_hora), '')) AS datetime) AS FechaLlegada,
                    COALESCE(asignacion.Fecha, historica.Fecha,
                        DATEADD(second, DATEDIFF(second, CAST('00:00' AS time),
                            COALESCE(TRY_CONVERT(time, o.ordenAten_hora), CAST('00:00' AS time))),

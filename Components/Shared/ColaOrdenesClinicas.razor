@@ -34,89 +34,102 @@
         <div class="table-responsive">
             <table class="table table-sm table-hover align-middle mb-0">
                 <thead>
-                    <tr><th scope="col">Hora de asignación</th><th scope="col">Orden</th><th scope="col">Paciente</th>@if (Triaje) { <th scope="col">Especie</th><th scope="col">Especialidad</th> }<th scope="col">Asignado a</th>@if (UnificarConTriaje) { <th scope="col">Etapa</th> }<th scope="col">Estado</th><th scope="col">Recepción</th><th scope="col">Acción</th></tr>
+                    <tr><th scope="col">@(Triaje ? "Hora de asignación" : "Hora de llegada")</th><th scope="col">Orden</th><th scope="col">Paciente</th>@if (Triaje) { <th scope="col">Especie</th><th scope="col">Especialidad</th> }<th scope="col">Asignado a</th><th scope="col">Estado</th><th scope="col">Recepción</th><th scope="col">Acción</th></tr>
                 </thead>
-                @foreach (var grupo in _ordenes.GroupBy(Prioridad).OrderBy(g => g.Key))
+                @foreach (var (titulo, ordenes) in SeccionesCola())
                 {
-                    <tbody>
-                        <tr><th scope="rowgroup" colspan="@(7 + (Triaje ? 2 : 0) + (UnificarConTriaje ? 1 : 0))" class="@ClasePrioridad(grupo.Key)">@TextoPrioridad(grupo.Key) · @grupo.Count(EstaEnEspera) en espera</th></tr>
-                        @foreach (var orden in grupo)
-                        {
-                            <tr @key="orden.IdOrden" class="@(OrdenSeleccionada == orden.IdOrden ? "table-active" : null)">
-                                <td>
-                                    @if (orden.FechaAsignacion.Date < _dia)
-                                    {
-                                        <span class="d-block small text-muted">@orden.FechaAsignacion.ToString("dd/MM/yyyy")</span>
-                                    }
-                                    <span>@orden.FechaAsignacion.ToString("HH:mm:ss")</span>
-                                </td>
-                                <td>#@orden.IdOrden @orden.Turno</td>
-                                <td>@orden.Mascota <small class="text-muted">NHCL #@orden.Nhcl</small></td>
-                                @if (Triaje) { <td>@orden.Especie</td><td>@orden.Especialidad</td> }
-                                <td>@(EsTriaje(orden) && (!orden.TriajeMedico || orden.EsProcedimiento) ? (string.IsNullOrWhiteSpace(orden.Enfermero) ? "Disponible" : orden.Enfermero) : orden.Medico)</td>
-                                @if (UnificarConTriaje) { <td>@(EsTriaje(orden) ? "Triaje" : "Consulta")</td> }
-                                <td>
-                                    <div class="d-flex flex-column align-items-start gap-1">
-                                        <span>@(EstaEnEspera(orden) ? "En espera" : "En atención")</span>
-                                        <ContadorAtencion @key="(orden.IdOrden, orden.FechaAsignacion, FinEsperaUtc(orden))"
-                                                          Etiqueta="Espera"
-                                                          InicioUtc="AClinicaUtc(orden.FechaAsignacion)"
-                                                          FinUtc="FinEsperaUtc(orden)" />
-                                        @if (!EstaEnEspera(orden) && InicioAtencionUtc(orden) is DateTime inicioAtencion)
+                    @if (titulo is not null)
+                    {
+                        <tbody @key="titulo">
+                            <tr><th scope="rowgroup" colspan="7" class="table-primary fw-bold">@titulo <span class="badge text-bg-secondary">@ordenes.Count</span></th></tr>
+                            @if (ordenes.Count == 0)
+                            {
+                                <tr><td colspan="7" class="text-muted small">Sin órdenes en esta sección.</td></tr>
+                            }
+                        </tbody>
+                    }
+                    @foreach (var grupo in ordenes.GroupBy(Prioridad).OrderBy(g => g.Key))
+                    {
+                        <tbody>
+                            <tr><th scope="rowgroup" colspan="@(Triaje ? 9 : 7)" class="@ClasePrioridad(grupo.Key)">@TextoPrioridad(grupo.Key) · @grupo.Count(EstaEnEspera) en espera</th></tr>
+                            @foreach (var orden in grupo.OrderBy(FechaCola).ThenBy(o => o.IdOrden))
+                            {
+                                var fechaCola = FechaCola(orden);
+                                <tr @key="orden.IdOrden" class="@(OrdenSeleccionada == orden.IdOrden ? "table-active" : null)">
+                                    <td>
+                                        @if (fechaCola.Date < _dia)
                                         {
-                                            <ContadorAtencion @key="(orden.IdOrden, inicioAtencion, FinAtencionUtc(orden))"
-                                                              Etiqueta="@(Triaje ? "Triaje" : "Consulta")"
-                                                              InicioUtc="inicioAtencion"
-                                                              FinUtc="FinAtencionUtc(orden)" />
+                                            <span class="d-block small text-muted">@fechaCola.ToString("dd/MM/yyyy")</span>
                                         }
-                                    </div>
-                                </td>
-                                <td>
-                                    @if (orden.FechaRecepcion is DateTime recepcion)
-                                    {
-                                        <span>@orden.RecibidaPor <small class="text-muted">@recepcion.ToString("HH:mm:ss")</small></span>
-                                    }
-                                </td>
-                                <td>
-                                    @if (orden.PuedeAbrirCola)
-                                    {
-                                        <div class="d-flex flex-wrap align-items-center gap-1">
-                                            <button type="button"
-                                                    class="btn btn-sm btn-outline-primary"
-                                                    disabled="@_procesandoCola"
-                                                    @onclick="() => IntentarAbrirOrdenAsync(orden)">
-                                                @(TextoAccion(orden)) <span class="visually-hidden">orden #@orden.IdOrden</span>
-                                            </button>
-                                            @if (!Triaje && !EstaEnEspera(orden))
+                                        <span>@fechaCola.ToString("HH:mm:ss")</span>
+                                    </td>
+                                    <td>#@orden.IdOrden @orden.Turno</td>
+                                    <td>@orden.Mascota <small class="text-muted">NHCL #@orden.Nhcl</small></td>
+                                    @if (Triaje) { <td>@orden.Especie</td><td>@orden.Especialidad</td> }
+                                    <td>@(EsTriaje(orden) && (!orden.TriajeMedico || orden.EsProcedimiento) ? (string.IsNullOrWhiteSpace(orden.Enfermero) ? "Disponible" : orden.Enfermero) : orden.Medico)</td>
+                                    <td>
+                                        <div class="d-flex flex-column align-items-start gap-1">
+                                            <span>@(EstaEnEspera(orden) ? "En espera" : "En atención")</span>
+                                            <ContadorAtencion @key="(orden.IdOrden, orden.FechaAsignacion, FinEsperaUtc(orden))"
+                                                              Etiqueta="Espera"
+                                                              InicioUtc="AClinicaUtc(orden.FechaAsignacion)"
+                                                              FinUtc="FinEsperaUtc(orden)" />
+                                            @if (!EstaEnEspera(orden) && InicioAtencionUtc(orden) is DateTime inicioAtencion)
                                             {
-                                                <button type="button"
-                                                        class="btn btn-sm btn-outline-warning text-dark"
-                                                        title="Regresar esta orden a En espera"
-                                                        disabled="@_procesandoCola"
-                                                        @onclick="() => PasarOrdenAEsperaAsync(orden)">
-                                                    En espera
-                                                </button>
-                                            }
-                                            @if (!Triaje)
-                                            {
-                                                <button type="button"
-                                                        class="btn btn-sm btn-outline-danger"
-                                                        title="Anular esta orden de la cola"
-                                                        disabled="@_procesandoCola"
-                                                        @onclick="() => AnularOrdenColaAsync(orden)">
-                                                    Anular
-                                                </button>
+                                                <ContadorAtencion @key="(orden.IdOrden, inicioAtencion, FinAtencionUtc(orden))"
+                                                                  Etiqueta="@(EsTriaje(orden) ? "Triaje" : "Consulta")"
+                                                                  InicioUtc="inicioAtencion"
+                                                                  FinUtc="FinAtencionUtc(orden)" />
                                             }
                                         </div>
-                                    }
-                                    else
-                                    {
-                                        <span class="text-muted small">Atiende el responsable asignado</span>
-                                    }
-                                </td>
-                            </tr>
-                        }
-                    </tbody>
+                                    </td>
+                                    <td>
+                                        @if (orden.FechaRecepcion is DateTime recepcion)
+                                        {
+                                            <span>@orden.RecibidaPor <small class="text-muted">@recepcion.ToString("HH:mm:ss")</small></span>
+                                        }
+                                    </td>
+                                    <td>
+                                        @if (orden.PuedeAbrirCola)
+                                        {
+                                            <div class="d-flex flex-wrap align-items-center gap-1">
+                                                <button type="button"
+                                                        class="btn btn-sm btn-outline-primary"
+                                                        disabled="@_procesandoCola"
+                                                        @onclick="() => IntentarAbrirOrdenAsync(orden)">
+                                                    @(TextoAccion(orden)) <span class="visually-hidden">orden #@orden.IdOrden</span>
+                                                </button>
+                                                @if (!Triaje && orden.InicioConsulta is not null)
+                                                {
+                                                    <button type="button"
+                                                            class="btn btn-sm btn-outline-warning text-dark"
+                                                            title="Regresar esta orden a En espera"
+                                                            disabled="@_procesandoCola"
+                                                            @onclick="() => PasarOrdenAEsperaAsync(orden)">
+                                                        En espera
+                                                    </button>
+                                                }
+                                                @if (!Triaje)
+                                                {
+                                                    <button type="button"
+                                                            class="btn btn-sm btn-outline-danger"
+                                                            title="Anular esta orden de la cola"
+                                                            disabled="@_procesandoCola"
+                                                            @onclick="() => AnularOrdenColaAsync(orden)">
+                                                        Anular
+                                                    </button>
+                                                }
+                                            </div>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted small">Atiende el responsable asignado</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    }
                 }
             </table>
         </div>
@@ -170,7 +183,23 @@
     private readonly CancellationTokenSource _cancelacion = new();
     private readonly HashSet<(int Id, DateTime Asignacion)> _vistas = [];
     private List<OrdenAtencionResumenDto> _ordenes = [];
-    private bool EsTriaje(OrdenAtencionResumenDto orden) => Triaje || (UnificarConTriaje && orden.FinTriaje is null);
+    private bool EsTriaje(OrdenAtencionResumenDto orden) =>
+        Triaje || (UnificarConTriaje && orden.FinTriaje is null && orden.InicioConsulta is null);
+
+    private DateTime FechaCola(OrdenAtencionResumenDto orden) =>
+        Triaje ? orden.FechaAsignacion : orden.FechaLlegada ?? orden.FechaAsignacion;
+
+    private IEnumerable<(string? Titulo, List<OrdenAtencionResumenDto> Ordenes)> SeccionesCola()
+    {
+        if (!UnificarConTriaje)
+        {
+            yield return (null, _ordenes);
+            yield break;
+        }
+
+        yield return ("Consultas", _ordenes.Where(o => !EsTriaje(o)).ToList());
+        yield return ("Triajes", _ordenes.Where(EsTriaje).ToList());
+    }
     private DateTime _dia;
     private bool _cargada;
     private bool _sonidoActivo;
@@ -179,6 +208,7 @@
     private string TextoAccion(OrdenAtencionResumenDto orden)
     {
         if (Triaje) return orden.InicioTriaje is null ? "Iniciar triaje" : "Abrir";
+        if (EsTriaje(orden)) return "Abrir ficha";
         return orden.InicioConsulta is null ? "Iniciar consulta" : "Abrir";
     }
 
@@ -207,14 +237,14 @@
     };
 
     private bool EstaEnEspera(OrdenAtencionResumenDto orden) =>
-        Triaje ? orden.InicioTriaje is null : orden.InicioConsulta is null;
+        EsTriaje(orden) ? orden.InicioTriaje is null : orden.InicioConsulta is null;
 
     private static DateTime AClinicaUtc(DateTime fechaClinica) =>
         DateTime.SpecifyKind(fechaClinica.AddHours(5), DateTimeKind.Utc);
 
     private DateTime? FinEsperaUtc(OrdenAtencionResumenDto orden)
     {
-        var finLocal = Triaje ? orden.InicioTriaje : (orden.InicioConsulta ?? orden.FinConsulta);
+        var finLocal = EsTriaje(orden) ? orden.InicioTriaje : (orden.InicioConsulta ?? orden.FinConsulta);
         if (finLocal is not DateTime fin)
             return null;
         return AClinicaUtc(fin < orden.FechaAsignacion ? orden.FechaAsignacion : fin);
@@ -222,13 +252,13 @@
 
     private DateTime? InicioAtencionUtc(OrdenAtencionResumenDto orden)
     {
-        var inicioLocal = Triaje ? orden.InicioTriaje : orden.InicioConsulta;
+        var inicioLocal = EsTriaje(orden) ? orden.InicioTriaje : orden.InicioConsulta;
         return inicioLocal is DateTime inicio ? AClinicaUtc(inicio) : null;
     }
 
     private DateTime? FinAtencionUtc(OrdenAtencionResumenDto orden)
     {
-        var finLocal = Triaje ? orden.FinTriaje : orden.FinConsulta;
+        var finLocal = EsTriaje(orden) ? orden.FinTriaje : orden.FinConsulta;
         return finLocal is DateTime fin ? AClinicaUtc(fin) : null;
     }
 
@@ -242,7 +272,7 @@
     private int _idOrdenIntentada;
 
     public OrdenAtencionResumenDto? ObtenerConsultaAbierta(int excluirOrdenId = 0) =>
-        Triaje ? null : _ordenes.FirstOrDefault(o => o.IdOrden != excluirOrdenId && !EstaEnEspera(o));
+        Triaje ? null : _ordenes.FirstOrDefault(o => o.IdOrden != excluirOrdenId && o.InicioConsulta is not null);
 
     public void MostrarModalConsultaAbierta(OrdenAtencionResumenDto abierta, int idOrdenIntentada)
     {
@@ -269,7 +299,7 @@
 
     private void IntentarAbrirOrdenAsync(OrdenAtencionResumenDto orden)
     {
-        if (!Triaje && EstaEnEspera(orden) && ObtenerConsultaAbierta(orden.IdOrden) is { } abierta)
+        if (!Triaje && orden.InicioConsulta is null && ObtenerConsultaAbierta(orden.IdOrden) is { } abierta)
         {
             _ordenAbiertaBloqueo = abierta;
             _idOrdenIntentada = orden.IdOrden;

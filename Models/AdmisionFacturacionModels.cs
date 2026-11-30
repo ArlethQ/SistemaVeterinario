@@ -208,6 +208,7 @@ public class OrdenAtencionResumenDto
     public DateTime Fecha { get; set; }
     public string Hora { get; set; } = string.Empty;
     public DateTime FechaAsignacion { get; set; }
+    public DateTime? FechaLlegada { get; set; }
     public DateTime? FechaRecepcion { get; set; }
     public string RecibidaPor { get; set; } = string.Empty;
     public DateTime? InicioTriaje { get; set; }

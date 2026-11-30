@@ -120,7 +120,7 @@
     @if (!ModoModal)
     {
         <div class="soap-orders">
-            <ColaOrdenesClinicas @ref="_colaOrdenes" OrdenSeleccionada="@IdOrden" UnificarConTriaje="@(Session.TipoUser == 2)" OnColaModificada="RefrescarHistorialTrasCambioColaAsync" />
+            <ColaOrdenesClinicas @ref="_colaOrdenes" OrdenSeleccionada="@IdOrden" UnificarConTriaje="true" OnColaModificada="RefrescarHistorialTrasCambioColaAsync" />
         </div>
     }
 
