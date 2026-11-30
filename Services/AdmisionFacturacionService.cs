@@ -3595,11 +3595,18 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 SELECT 1 FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @IdOrden AND ISNULL(cierrehospi, 'N') = 'S'
             ) THEN 1 ELSE 0 END;
 
+            DECLARE @EsOrdenDeCirugiaReal BIT = CASE WHEN
+                EXISTS (SELECT 1 FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @IdOrden AND (ISNULL(ordenAten_tipoConsulta, 0) = 3 OR ISNULL(ordenAten_Despacho, 0) = 4))
+                OR (OBJECT_ID('dbo.qvt_calendario_cirugias', 'U') IS NOT NULL
+                    AND COL_LENGTH('dbo.qvt_calendario_cirugias', 'id_orden') IS NOT NULL
+                    AND EXISTS (SELECT 1 FROM dbo.qvt_calendario_cirugias WHERE id_orden = @IdOrden AND ISNULL(estado, 'A') = 'A'))
+            THEN 1 ELSE 0 END;
+
             SELECT CASE
                 WHEN @AltaRegistrada = 0 AND @RequiereHospitalizacion = 1 AND NOT EXISTS (
                     SELECT 1 FROM dbo.hvt_cabMonitoreo WHERE idOrden = @IdOrden AND cierre = 'S'
                 ) THEN 1
-                WHEN @AltaRegistrada = 0 AND @RequiereCirugia = 1 AND NOT EXISTS (
+                WHEN @AltaRegistrada = 0 AND @RequiereCirugia = 1 AND @EsOrdenDeCirugiaReal = 1 AND NOT EXISTS (
                     SELECT 1 FROM dbo.qvt_verificacion WHERE fichamedr = @IdOrden AND cerrado = 'S'
                 ) THEN 2
                 WHEN EXISTS (
