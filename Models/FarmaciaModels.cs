@@ -56,7 +56,10 @@ public class FarmaciaVentaLineaInputDto
     public decimal StockDisponible { get; set; }
     public string Iva { get; set; } = "IVA0";
     public string Indicaciones { get; set; } = string.Empty;
-    public decimal Subtotal => Math.Round(CantidadBase * PrecioUnitario, 2);
+    public decimal PrecioPorUnidadBase => FactorConversion > 1m
+        ? PrecioUnitario / FactorConversion
+        : PrecioUnitario;
+    public decimal Subtotal => Math.Round(CantidadBase * PrecioPorUnidadBase, 2);
 }
 
 public class FarmaciaVentaMostradorInputDto
@@ -192,5 +195,13 @@ public class FarmaciaRecetaSoapItemDto
         }
     }
 
-    public decimal SubtotalVenta => SeVende && CantidadAVender > 0 ? Math.Round(CantidadAVender * PrecioUnitario, 2) : 0m;
+    public decimal PrecioPorUnidadBase => FactorConversion > 1m
+        ? PrecioUnitario / FactorConversion
+        : PrecioUnitario;
+
+    public decimal PrecioFacturacionVisible => VenderPorPaquete && FactorConversion > 1m
+        ? PrecioUnitario
+        : Math.Round(PrecioPorUnidadBase, 2, MidpointRounding.AwayFromZero);
+
+    public decimal SubtotalVenta => SeVende && CantidadAVender > 0 ? Math.Round(CantidadAVender * PrecioPorUnidadBase, 2) : 0m;
 }

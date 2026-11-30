@@ -3512,7 +3512,10 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 COALESCE(NULLIF(RTRIM(pr.NOMBRE), ''), NULLIF(LTRIM(RTRIM(m.med_otroMedicamento)), ''), 'Medicamento aplicado en consulta') AS Descripcion,
                 COALESCE(NULLIF(LTRIM(RTRIM(CONVERT(nvarchar(250), m.med_indicaciones))), ''), 'Administrado en consulta') AS Detalle,
                 CAST(ISNULL(m.med_cantidad, 0) AS decimal(18,4)) AS Cantidad,
-                CAST(ISNULL(pr.VALOR_UNITARIO, 0) AS decimal(18,4)) AS PrecioUnitario,
+                CASE WHEN ISNULL(pr.FACTOR_CONVERSION_INVENTARIO, 1) > 1
+                     THEN CAST(ROUND(ISNULL(pr.VALOR_UNITARIO, 0) / pr.FACTOR_CONVERSION_INVENTARIO, 2) AS decimal(18,4))
+                     ELSE CAST(ISNULL(pr.VALOR_UNITARIO, 0) AS decimal(18,4))
+                END AS PrecioUnitario,
                 ISNULL(RTRIM(pr.CODIGOIMPUESTO), '2') AS CodigoImpuestoSri,
                 ISNULL(RTRIM(pr.PORCENTAJEIMPUESTO), '') AS PorcentajeImpuestoRaw,
                 pr.TIPO_PRODUCTO AS TipoProducto,

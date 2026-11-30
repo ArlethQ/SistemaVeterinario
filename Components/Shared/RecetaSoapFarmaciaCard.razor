@@ -209,7 +209,17 @@
                                         <small class="d-block text-muted">de @item.CantidadRecetada.ToString("0.##") recetado</small>
                                     }
                                 </td>
-                                <td class="text-end">$@item.PrecioUnitario.ToString("N2")</td>
+                                <td class="text-end">
+                                    @if (item.FactorConversion > 1m && !item.VenderPorPaquete)
+                                    {
+                                        <span>$@item.PrecioPorUnidadBase.ToString("0.00##")</span>
+                                        <small class="d-block text-muted" style="font-size:.66rem;">$@item.PrecioUnitario.ToString("N2") / paq.</small>
+                                    }
+                                    else
+                                    {
+                                        <span>$@item.PrecioUnitario.ToString("N2")</span>
+                                    }
+                                </td>
                                 <td class="text-end pe-3 fw-bold">$@item.SubtotalVenta.ToString("N2")</td>
                             </tr>
                         }

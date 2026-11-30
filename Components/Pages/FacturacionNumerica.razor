@@ -2930,7 +2930,7 @@
     private void OnCambioCantidadRecetaDesdeDetalle(DetalleFacturaDto d, FarmaciaRecetaSoapItemDto item)
     {
         item.SeVende = item.CantidadAVender > 0m;
-        d.Cantidad = item.CantidadAVender;
+        d.Cantidad = item.CantidadVisibleVenta;
         valoresTemporalesCantidad[d] = d.Cantidad.ToString("0.##", CultureInfo.InvariantCulture);
         if (d.PorcentajeDescuento > 0)
         {
@@ -2965,6 +2965,8 @@
             }
             item.CantidadAVender = nuevaCantBase;
         }
+        d.Precio = item.PrecioFacturacionVisible;
+        valoresTemporalesPrecio[d] = d.Precio.ToString("0.##", CultureInfo.InvariantCulture);
         OnCambioCantidadRecetaDesdeDetalle(d, item);
     }
 
@@ -3030,8 +3032,10 @@
 
             if (detalleExistente is not null)
             {
-                detalleExistente.Cantidad = item.CantidadAVender;
+                detalleExistente.Cantidad = item.CantidadVisibleVenta;
+                detalleExistente.Precio = item.PrecioFacturacionVisible;
                 valoresTemporalesCantidad[detalleExistente] = detalleExistente.Cantidad.ToString("0.##", CultureInfo.InvariantCulture);
+                valoresTemporalesPrecio[detalleExistente] = detalleExistente.Precio.ToString("0.##", CultureInfo.InvariantCulture);
                 if (detalleExistente.PorcentajeDescuento > 0)
                 {
                     var bruto = detalleExistente.Cantidad * detalleExistente.Precio;
@@ -3046,11 +3050,11 @@
                 {
                     Codproducto = item.CodigoProductoInt,
                     Codprincipal = string.IsNullOrWhiteSpace(item.CodigoPrincipal) ? null : item.CodigoPrincipal,
-                    Cantidad = item.CantidadAVender,
+                    Cantidad = item.CantidadVisibleVenta,
                     Descripcion = string.IsNullOrWhiteSpace(item.NombreProductoInventario) ? item.NombreRecetado : item.NombreProductoInventario,
                     Detalle = string.IsNullOrWhiteSpace(item.Indicaciones) ? null : item.Indicaciones,
                     PorcentajeDescuento = 0m,
-                    Precio = item.PrecioUnitario,
+                    Precio = item.PrecioFacturacionVisible,
                     Descuento = 0m,
                     Tarifa = fiscal.Tarifa,
                     TarifaPersonalizada = false,
@@ -3305,7 +3309,9 @@
                     Descripcion = item.Descripcion,
                     Detalle = string.IsNullOrWhiteSpace(item.Detalle) ? null : item.Detalle,
                     PorcentajeDescuento = 0m,
-                    Precio = item.PrecioUnitario,
+                    Precio = string.Equals(item.Origen, "FARMACIA", StringComparison.OrdinalIgnoreCase) && item.FactorConversion > 1m
+                        ? Math.Round(item.PrecioUnitario / item.FactorConversion, 2, MidpointRounding.AwayFromZero)
+                        : item.PrecioUnitario,
                     Descuento = 0m,
                     Tarifa = (int)Math.Max(0m, decimal.Round(item.TarifaIva, 0, MidpointRounding.AwayFromZero)),
                     TarifaPersonalizada = false,
@@ -6902,10 +6908,17 @@
                                     (!origenesDetalleOrden.TryGetValue(d, out var org) ||
                                      string.Equals(org.Origen, "FARMACIA", StringComparison.OrdinalIgnoreCase) ||
                                      string.Equals(org.Origen, "CONSULTA_INSUMO", StringComparison.OrdinalIgnoreCase)))
-                        .Select(d => (
-                            origenesDetalleOrden.TryGetValue(d, out var org) ? org.SecOrigen : 0,
-                            d.Codproducto,
-                            d.Cantidad))
+                        .Select(d =>
+                        {
+                            var secOrigen = origenesDetalleOrden.TryGetValue(d, out var org) ? org.SecOrigen : 0;
+                            var itemReceta = ObtenerItemRecetaDeDetalle(d);
+                            var cantidadBase = itemReceta is not null
+                                ? itemReceta.CantidadAVender
+                                : (!origenesDetalleOrden.ContainsKey(d) && metadataUnidadDetalle.TryGetValue(d, out var meta) && meta.FactorConversion > 1m
+                                    ? Math.Round(d.Cantidad * meta.FactorConversion, 4)
+                                    : d.Cantidad);
+                            return (secOrigen, d.Codproducto, cantidadBase);
+                        })
                         .ToList();
 
                     var numeroFacturaVisual = $"{serieVisual}-{factura.Numfactura}";

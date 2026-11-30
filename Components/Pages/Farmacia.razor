@@ -601,7 +601,7 @@
                                                 <td class="fw-semibold">@l.NombreProducto</td>
                                                 <td><span class="badge bg-light text-dark border">@l.Bodega</span></td>
                                                 <td class="text-center fw-bold">@l.CantidadBase.ToString("0.##") @l.UnidadMedida</td>
-                                                <td class="text-end">$@l.PrecioUnitario.ToString("N2")</td>
+                                                <td class="text-end">$@l.PrecioPorUnidadBase.ToString("0.00##")</td>
                                                 <td class="text-end fw-bold">$@l.Subtotal.ToString("N2")</td>
                                                 <td class="text-center">
                                                     <button type="button" class="btn btn-xs btn-outline-danger py-0 px-1" @onclick="() => _lineasVenta.Remove(l)">×</button>
