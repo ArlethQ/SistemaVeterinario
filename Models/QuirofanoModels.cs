@@ -663,6 +663,8 @@ public class CirugiaOperacionResumenDto
     public string HoraFin { get; set; } = string.Empty;
     public string Medico { get; set; } = string.Empty;
     public string Anestesiologo { get; set; } = string.Empty;
+    public int? IdSala { get; set; }
+    public string SalaNombre { get; set; } = string.Empty;
     public bool TieneMonAnestesia { get; set; }
     public bool TienePausa { get; set; }
     public bool TieneProtocolo { get; set; }

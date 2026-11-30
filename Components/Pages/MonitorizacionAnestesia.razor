@@ -1481,11 +1481,24 @@ else if (_paciente != null)
                             </div>
                             <div class="card-body small">
                                 <div class="row g-2">
-                                    <div class="col-md-5">
-                                        <label class="form-label mb-0 fw-semibold">Quirófano / Sala #</label>
-                                        <input type="number" class="form-control form-control-sm" @bind="_protDto.Sala" />
+                                    <div class="col-md-6">
+                                        <label class="form-label mb-0 fw-semibold">
+                                            Quirófano / Sala
+                                            @if (!string.IsNullOrWhiteSpace(_salaProgramadaTexto))
+                                            {
+                                                <span class="badge text-bg-light border text-primary fw-normal ms-1" style="font-size:10px;">Programación</span>
+                                            }
+                                        </label>
+                                        @if (!string.IsNullOrWhiteSpace(_salaProgramadaTexto))
+                                        {
+                                            <input type="text" class="form-control form-control-sm bg-light fw-semibold" value="@_salaProgramadaTexto" readonly />
+                                        }
+                                        else
+                                        {
+                                            <input type="number" class="form-control form-control-sm" @bind="_protDto.Sala" />
+                                        }
                                     </div>
-                                    <div class="col-md-7">
+                                    <div class="col-md-6">
                                         <label class="form-label mb-0 fw-semibold">Clasificación Herida</label>
                                         <select class="form-select form-select-sm" @bind="_protDto.CasoContaminado">
                                             <option value="Limpia">Limpia</option>
@@ -2039,6 +2052,9 @@ else if (_paciente != null)
         var cirProtActiva = _cirugiasOrden.FirstOrDefault(c => c.IdCirugia == _idCirugiaActiva);
         if (cirProtActiva != null && string.IsNullOrWhiteSpace(_protDto.Principal) && !string.IsNullOrWhiteSpace(cirProtActiva.Procedimiento))
             _protDto.Principal = cirProtActiva.Procedimiento;
+        _salaProgramadaTexto = cirProtActiva?.SalaNombre?.Trim() ?? string.Empty;
+        if (cirProtActiva?.IdSala is > 0)
+            _protDto.Sala = cirProtActiva.IdSala.Value;
         CalcularDuracionCirugiaProtocolo();
 
         // Autocompletar datos ya guardados del paciente y de la cirugía programada (si aplica)
@@ -3140,6 +3156,7 @@ else if (_paciente != null)
 
     // ===== PROTOCOLO OPERATORIO Y CHEQUEO QUIRÚRGICO (Integrado directo) =====
     private ProtocoloQuirurgicoCompletoDto _protDto = new();
+    private string _salaProgramadaTexto = string.Empty;
     private bool _guardandoProtocolo;
     private string _mensajeProtocolo = string.Empty;
     private bool _esErrorProtocolo;

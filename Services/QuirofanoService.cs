@@ -106,7 +106,22 @@ public class QuirofanoService : IQuirofanoService
             await AsegurarColumnaCirugiaAsync("qvt_RegistroAnestesia");
             await AsegurarColumnaCirugiaAsync("qvt_post_operatorio");
 
-            const string sql = @"
+            var tieneSalas = await _db.ExecuteScalarAsync<int>(
+                "SELECT CASE WHEN OBJECT_ID('dbo.qvt_salas_quirofano', 'U') IS NOT NULL AND COL_LENGTH('dbo.qvt_calendario_cirugias', 'id_sala') IS NOT NULL THEN 1 ELSE 0 END");
+
+            var colsSala = tieneSalas == 1
+                ? @"c.id_sala AS IdSala,
+                    CASE WHEN sq.id IS NOT NULL
+                         THEN RTRIM(ISNULL(sq.codigo, '')) + CASE WHEN NULLIF(RTRIM(ISNULL(vp.piso_nombre, '')), '') IS NOT NULL THEN ' (' + RTRIM(vp.piso_nombre) + ')' ELSE '' END
+                         ELSE '' END AS SalaNombre,"
+                : "CAST(NULL AS INT) AS IdSala, CAST('' AS NVARCHAR(150)) AS SalaNombre,";
+
+            var joinSala = tieneSalas == 1
+                ? @"LEFT JOIN dbo.qvt_salas_quirofano sq ON sq.id = c.id_sala
+                    LEFT JOIN dbo.vt_pisos vp ON vp.piso_id = sq.id_piso"
+                : string.Empty;
+
+            var sql = $@"
                 SELECT
                     c.sec AS IdCirugia,
                     c.id_orden AS IdOrden,
@@ -117,6 +132,7 @@ public class QuirofanoService : IQuirofanoService
                     RTRIM(ISNULL(c.horafinalizacion, '')) AS HoraFin,
                     RTRIM(ISNULL(c.nommedico, '')) AS Medico,
                     RTRIM(ISNULL(c.nomanestesiologo, '')) AS Anestesiologo,
+                    {colsSala}
                     CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.qvt_monitorizacion_anestesia m WHERE m.id_orden = @IdOrden AND ISNULL(m.id_cirugia, 0) = c.sec) THEN 1 ELSE 0 END AS BIT) AS TieneMonAnestesia,
                     CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.qvt_verificacion v WHERE v.fichamedr = @IdOrden AND ISNULL(v.id_cirugia, 0) = c.sec) THEN 1 ELSE 0 END AS BIT) AS TienePausa,
                     CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.qvt_Protocolo p WHERE p.idOrden = @IdOrden AND ISNULL(p.id_cirugia, 0) = c.sec) THEN 1 ELSE 0 END AS BIT) AS TieneProtocolo,
@@ -124,6 +140,7 @@ public class QuirofanoService : IQuirofanoService
                     CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.qvt_RegistroAnestesia a WHERE a.idOrden = @IdOrden AND ISNULL(a.id_cirugia, 0) = c.sec) THEN 1 ELSE 0 END AS BIT) AS TieneAnestesia,
                     CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.qvt_post_operatorio po WHERE po.idOrden = @IdOrden AND ISNULL(po.id_cirugia, 0) = c.sec) THEN 1 ELSE 0 END AS BIT) AS TieneRecuperacion
                 FROM dbo.qvt_calendario_cirugias c
+                {joinSala}
                 WHERE ISNULL(c.estado, 'A') = 'A'
                   AND (
                       (@IdOrden > 0 AND c.id_orden = @IdOrden)
