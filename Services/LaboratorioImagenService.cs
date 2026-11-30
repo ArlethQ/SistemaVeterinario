@@ -17,6 +17,12 @@ public interface ILaboratorioImagenService
     Task<bool> ActualizarOrdenesLaboratorioAsync(int idOrden, List<OrdenLaboratorioItemDto> items, int idUsuario);
     Task<bool> EliminarOrdenLaboratorioAsync(int sec);
 
+    // 2.1 Combos / Perfiles de Laboratorio (vt_lab_perfiles + vt_lab_perfil_detalle)
+    Task<List<PerfilLaboratorioDto>> ObtenerPerfilesLaboratorioAsync();
+    Task<(bool Ok, string Mensaje, int IdPerfil)> GuardarPerfilLaboratorioAsync(
+        int idPerfil, string nombre, string? descripcion, List<string> codigosPruebas, int idUsuario);
+    Task<bool> EliminarPerfilLaboratorioAsync(int idPerfil);
+
     // 3. Gestión de Órdenes de Imagenología RX / Ecografía (vt_rxOrdenes)
     Task<List<OrdenImagenItemDto>> ObtenerOrdenesImagenAsync(int idOrden, int nhcl);
     Task<bool> AgregarOrdenImagenAsync(OrdenImagenItemDto item);
@@ -829,6 +835,180 @@ public class LaboratorioImagenService : ILaboratorioImagenService
         };
 
         await _db.ExecuteAsync(sql, new { Id = idInforme });
+        return true;
+    }
+
+    // ============================================================================
+    // 2.1 COMBOS / PERFILES DE LABORATORIO
+    // ============================================================================
+    private async Task AsegurarTablasPerfilesLaboratorioAsync()
+    {
+        const string sql = @"
+            IF OBJECT_ID('dbo.vt_lab_perfiles', 'U') IS NULL
+            BEGIN
+                CREATE TABLE dbo.vt_lab_perfiles (
+                    id INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                    nombre NVARCHAR(150) NOT NULL,
+                    descripcion NVARCHAR(300) NULL,
+                    activo BIT NOT NULL CONSTRAINT DF_vt_lab_perfiles_activo DEFAULT (1),
+                    id_usuario INT NULL,
+                    fecha_creacion DATETIME NOT NULL CONSTRAINT DF_vt_lab_perfiles_fecha DEFAULT (GETDATE())
+                );
+            END
+            IF OBJECT_ID('dbo.vt_lab_perfil_detalle', 'U') IS NULL
+            BEGIN
+                CREATE TABLE dbo.vt_lab_perfil_detalle (
+                    id INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                    id_perfil INT NOT NULL,
+                    codigo_prod VARCHAR(30) NOT NULL
+                );
+                CREATE INDEX IX_vt_lab_perfil_detalle_perfil ON dbo.vt_lab_perfil_detalle (id_perfil);
+            END";
+        await _db.ExecuteAsync(sql);
+    }
+
+    private sealed class PerfilCabeceraRow
+    {
+        public int Id { get; set; }
+        public string Nombre { get; set; } = string.Empty;
+        public string Descripcion { get; set; } = string.Empty;
+    }
+
+    private sealed class PerfilDetalleRow
+    {
+        public int IdPerfil { get; set; }
+        public string CodigoProd { get; set; } = string.Empty;
+        public string IdEfact { get; set; } = string.Empty;
+        public string Descripcion { get; set; } = string.Empty;
+        public int GrupoId { get; set; }
+        public string GrupoIva { get; set; } = "IVA0";
+        public decimal PrecioUnitario { get; set; }
+    }
+
+    public async Task<List<PerfilLaboratorioDto>> ObtenerPerfilesLaboratorioAsync()
+    {
+        await AsegurarTablasPerfilesLaboratorioAsync();
+
+        var cabeceras = (await _db.QueryAsync<PerfilCabeceraRow>(@"
+            SELECT id AS Id, RTRIM(ISNULL(nombre, '')) AS Nombre, RTRIM(ISNULL(descripcion, '')) AS Descripcion
+            FROM dbo.vt_lab_perfiles
+            WHERE activo = 1
+            ORDER BY nombre ASC")).ToList();
+
+        if (cabeceras.Count == 0)
+            return new List<PerfilLaboratorioDto>();
+
+        var detalles = (await _db.QueryAsync<PerfilDetalleRow>(@"
+            SELECT
+                d.id_perfil AS IdPerfil,
+                CAST(p.CODIGO AS VARCHAR(30)) AS CodigoProd,
+                RTRIM(ISNULL(NULLIF(RTRIM(p.CODIGO_PRINCIPAL), ''), CAST(p.CODIGO AS VARCHAR(30)))) AS IdEfact,
+                RTRIM(ISNULL(p.NOMBRE, 'Prueba de Laboratorio')) AS Descripcion,
+                CAST(ISNULL(p.IDSUBTIPO, 0) AS INT) AS GrupoId,
+                CASE WHEN p.CODIGOIMPUESTO = '2' THEN 'IVA' ELSE 'IVA0' END AS GrupoIva,
+                CAST(ISNULL(p.VALOR_UNITARIO, 0.00) AS DECIMAL(18,2)) AS PrecioUnitario
+            FROM dbo.vt_lab_perfil_detalle d
+            INNER JOIN dbo.vt_lab_perfiles pf ON pf.id = d.id_perfil AND pf.activo = 1
+            INNER JOIN VeterinariaFacturacion.dbo.PRODUCTO p ON CAST(p.CODIGO AS VARCHAR(30)) = d.codigo_prod
+            WHERE ISNULL(p.ESTADO, 1) = 1
+            ORDER BY p.NOMBRE ASC")).ToList();
+
+        var porPerfil = detalles
+            .GroupBy(x => x.IdPerfil)
+            .ToDictionary(g => g.Key, g => g.Select(x => new PruebaCatalogoDto
+            {
+                CodigoProd = x.CodigoProd,
+                IdEfact = x.IdEfact,
+                Descripcion = x.Descripcion,
+                GrupoId = x.GrupoId,
+                Categoria = "LAB",
+                UnidadMedida = "UND",
+                GrupoIva = x.GrupoIva,
+                PrecioUnitario = x.PrecioUnitario
+            }).ToList());
+
+        return cabeceras.Select(c => new PerfilLaboratorioDto
+        {
+            Id = c.Id,
+            Nombre = c.Nombre,
+            Descripcion = c.Descripcion,
+            Pruebas = porPerfil.TryGetValue(c.Id, out var lista) ? lista : new List<PruebaCatalogoDto>()
+        }).ToList();
+    }
+
+    public async Task<(bool Ok, string Mensaje, int IdPerfil)> GuardarPerfilLaboratorioAsync(
+        int idPerfil, string nombre, string? descripcion, List<string> codigosPruebas, int idUsuario)
+    {
+        var nom = (nombre ?? string.Empty).Trim();
+        var desc = (descripcion ?? string.Empty).Trim();
+        var codigos = (codigosPruebas ?? new List<string>())
+            .Select(c => (c ?? string.Empty).Trim())
+            .Where(c => !string.IsNullOrWhiteSpace(c))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (string.IsNullOrWhiteSpace(nom))
+            return (false, "Ingrese un nombre para el combo de laboratorio.", 0);
+        if (codigos.Count == 0)
+            return (false, "Seleccione al menos una prueba de laboratorio para el combo.", 0);
+
+        try
+        {
+            await AsegurarTablasPerfilesLaboratorioAsync();
+
+            var duplicado = await _db.ExecuteScalarAsync<int>(@"
+                SELECT COUNT(1)
+                FROM dbo.vt_lab_perfiles
+                WHERE activo = 1 AND UPPER(LTRIM(RTRIM(nombre))) = UPPER(@Nombre) AND id <> @IdPerfil",
+                new { Nombre = nom, IdPerfil = idPerfil });
+
+            if (duplicado > 0)
+                return (false, $"Ya existe un combo activo con el nombre '{nom}'.", 0);
+
+            int idFinal = idPerfil;
+            if (idFinal <= 0)
+            {
+                idFinal = await _db.ExecuteScalarAsync<int>(@"
+                    INSERT INTO dbo.vt_lab_perfiles (nombre, descripcion, activo, id_usuario, fecha_creacion)
+                    OUTPUT INSERTED.id
+                    VALUES (@Nombre, NULLIF(@Descripcion, ''), 1, @IdUsuario, GETDATE())",
+                    new { Nombre = nom, Descripcion = desc, IdUsuario = idUsuario });
+            }
+            else
+            {
+                await _db.ExecuteAsync(@"
+                    UPDATE dbo.vt_lab_perfiles
+                    SET nombre = @Nombre, descripcion = NULLIF(@Descripcion, '')
+                    WHERE id = @Id",
+                    new { Id = idFinal, Nombre = nom, Descripcion = desc });
+
+                await _db.ExecuteAsync(
+                    "DELETE FROM dbo.vt_lab_perfil_detalle WHERE id_perfil = @IdPerfil",
+                    new { IdPerfil = idFinal });
+            }
+
+            foreach (var cod in codigos)
+            {
+                await _db.ExecuteAsync(
+                    "INSERT INTO dbo.vt_lab_perfil_detalle (id_perfil, codigo_prod) VALUES (@IdPerfil, @CodigoProd)",
+                    new { IdPerfil = idFinal, CodigoProd = cod });
+            }
+
+            await _db.RegistrarBitacoraAsync($"Combo de laboratorio '{nom}' guardado ({codigos.Count} pruebas)", idUsuario);
+            return (true, $"Combo '{nom}' guardado correctamente ({codigos.Count} exámenes).", idFinal);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error al guardar combo de laboratorio '{Nombre}'.", nom);
+            return (false, $"Error al guardar el combo: {ex.Message}", 0);
+        }
+    }
+
+    public async Task<bool> EliminarPerfilLaboratorioAsync(int idPerfil)
+    {
+        if (idPerfil <= 0) return false;
+        await AsegurarTablasPerfilesLaboratorioAsync();
+        await _db.ExecuteAsync("UPDATE dbo.vt_lab_perfiles SET activo = 0 WHERE id = @Id", new { Id = idPerfil });
         return true;
     }
 }

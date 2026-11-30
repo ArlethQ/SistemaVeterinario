@@ -103,66 +103,175 @@
     </section>
 
     <div class="row g-3">
-        <!-- Columna Izquierda: Selector de los 16 Grupos de Laboratorio y Catálogo -->
+        <!-- Columna Izquierda: Selector de los 16 Grupos de Laboratorio y Combos/Perfiles -->
         <div class="col-lg-4">
             <div class="diagnostic-orders-panel h-100">
                 <div class="diagnostic-orders-section">
-                    <h2><i class="bi bi-grid-3x3-gap-fill me-1"></i>Catálogo por Áreas de Laboratorio Clínico</h2>
-                    <span class="badge bg-primary">@CatalogoPruebas.Count pruebas</span>
+                    <h2>
+                        <i class="bi @(VistaCatalogo == "COMBOS" ? "bi-collection-fill" : "bi-grid-3x3-gap-fill") me-1"></i>
+                        @(VistaCatalogo == "COMBOS" ? "Combos / Perfiles de Laboratorio" : "Catálogo por Áreas de Laboratorio Clínico")
+                    </h2>
+                    <span class="badge bg-primary">
+                        @(VistaCatalogo == "COMBOS" ? $"{PerfilesLaboratorio.Count} combos" : $"{CatalogoPruebas.Count} pruebas")
+                    </span>
                 </div>
                 <div class="diagnostic-orders-body">
-                    <label class="form-label small fw-semibold mb-1" for="categoria-OrdenesLaboratorio">Categoría</label>
-                    <select id="categoria-OrdenesLaboratorio" class="form-select form-select-sm mb-2" @bind="GrupoSeleccionado" @bind:after="CambiarCategoriaAsync">
-                        <option value="">Seleccione una categoría</option>
-                        @foreach (var grupo in GruposLaboratorio)
-                        {
-                            <option value="@grupo.GrupoId">@grupo.NombreGrupo</option>
-                        }
-                    </select>
-
-                    <!-- Buscador por texto -->
-                    <div class="input-group input-group-sm mb-2">
-                        <span class="input-group-text bg-light"><i class="bi bi-search"></i></span>
-                        <input type="text" class="form-control" placeholder="Filtrar prueba por nombre o código..."
-                               @bind="FiltroTexto" @bind:event="oninput" @bind:after="CargarCatalogoAsync" />
+                    <!-- Selector de vista: Áreas individuales vs Combos/Perfiles -->
+                    <div class="btn-group btn-group-sm w-100 mb-2" role="group" aria-label="Modo de selección de laboratorio">
+                        <button type="button"
+                                class="btn @(VistaCatalogo == "AREAS" ? "btn-primary fw-semibold" : "btn-outline-primary")"
+                                @onclick='() => VistaCatalogo = "AREAS"'>
+                            <i class="bi bi-grid-3x3-gap me-1"></i>Por Áreas
+                        </button>
+                        <button type="button"
+                                class="btn @(VistaCatalogo == "COMBOS" ? "btn-primary fw-semibold" : "btn-outline-primary")"
+                                @onclick='() => VistaCatalogo = "COMBOS"'>
+                            <i class="bi bi-collection me-1"></i>Combos (@PerfilesLaboratorio.Count)
+                        </button>
                     </div>
 
-                    <div class="row g-2 mb-2">
-                        <div class="col-md-8">
-                            <input type="text" class="form-control form-control-sm" @bind="ObservacionMuestraDefault"
-                                   placeholder="Observación general / Tipo de muestra (ej: Sangre EDTA, Ayuno)..." />
-                        </div>
-                        <div class="col-md-4">
-                            <select class="form-select form-select-sm" @bind="PrioridadDefault">
-                                <option value="Rutina">Prioridad: Rutina</option>
-                                <option value="Emergente">🚨 Emergente</option>
-                            </select>
-                        </div>
-                    </div>
+                    @if (VistaCatalogo == "AREAS")
+                    {
+                        <label class="form-label small fw-semibold mb-1" for="categoria-OrdenesLaboratorio">Categoría</label>
+                        <select id="categoria-OrdenesLaboratorio" class="form-select form-select-sm mb-2" @bind="GrupoSeleccionado" @bind:after="CambiarCategoriaAsync">
+                            <option value="">Seleccione una categoría</option>
+                            @foreach (var grupo in GruposLaboratorio)
+                            {
+                                <option value="@grupo.GrupoId">@grupo.NombreGrupo</option>
+                            }
+                        </select>
 
-                    <!-- Lista de Selección Múltiple de Pruebas -->
-                    <div class="diagnostic-orders-catalog mb-2" style="max-height: 310px; overflow-y: auto;">
-                        @if (CatalogoPruebas.Count == 0)
-                        {
-                            <div class="text-center text-muted py-3 small">@(!GrupoSeleccionado.HasValue ? "Seleccione una categoría para ver sus pruebas." : "No se encontraron pruebas para esta categoría.")</div>
-                        }
-                        @foreach (var p in CatalogoPruebas)
-                        {
-                            <div class="form-check diagnostic-orders-item small">
-                                <div>
-                                    <input class="form-check-input me-2" type="checkbox" id="chk_@p.CodigoProd" @bind="p.Seleccionado" />
-                                    <label class="form-check-label fw-semibold" for="chk_@p.CodigoProd">
-                                        [@p.CodigoProd] @p.Descripcion
-                                    </label>
-                                </div>
-                                <span class="badge bg-white text-dark border">$@p.PrecioUnitario.ToString("N2")</span>
+                        <!-- Buscador por texto -->
+                        <div class="input-group input-group-sm mb-2">
+                            <span class="input-group-text bg-light"><i class="bi bi-search"></i></span>
+                            <input type="text" class="form-control" placeholder="Filtrar prueba por nombre o código..."
+                                   @bind="FiltroTexto" @bind:event="oninput" @bind:after="CargarCatalogoAsync" />
+                        </div>
+
+                        <div class="row g-2 mb-2">
+                            <div class="col-md-8">
+                                <input type="text" class="form-control form-control-sm" @bind="ObservacionMuestraDefault"
+                                       placeholder="Observación general / Tipo de muestra (ej: Sangre EDTA, Ayuno)..." />
                             </div>
-                        }
-                    </div>
+                            <div class="col-md-4">
+                                <select class="form-select form-select-sm" @bind="PrioridadDefault">
+                                    <option value="Rutina">Prioridad: Rutina</option>
+                                    <option value="Emergente">🚨 Emergente</option>
+                                </select>
+                            </div>
+                        </div>
 
-                    <button class="btn btn-sm btn-primary w-100" @onclick="AgregarPruebasSeleccionadasAsync" disabled="@(CargandoInicial || !CatalogoPruebas.Any(x => x.Seleccionado))">
-                        <i class="bi bi-plus-circle-fill me-1"></i>Agregar Pruebas Seleccionadas a la Orden (@CatalogoPruebas.Count(x => x.Seleccionado))
-                    </button>
+                        <!-- Lista de Selección Múltiple de Pruebas -->
+                        <div class="diagnostic-orders-catalog mb-2" style="max-height: 310px; overflow-y: auto;">
+                            @if (CatalogoPruebas.Count == 0)
+                            {
+                                <div class="text-center text-muted py-3 small">@(!GrupoSeleccionado.HasValue ? "Seleccione una categoría para ver sus pruebas." : "No se encontraron pruebas para esta categoría.")</div>
+                            }
+                            @foreach (var p in CatalogoPruebas)
+                            {
+                                <div class="form-check diagnostic-orders-item small">
+                                    <div>
+                                        <input class="form-check-input me-2" type="checkbox" id="chk_@p.CodigoProd" @bind="p.Seleccionado" />
+                                        <label class="form-check-label fw-semibold" for="chk_@p.CodigoProd">
+                                            [@p.CodigoProd] @p.Descripcion
+                                        </label>
+                                    </div>
+                                    <span class="badge bg-white text-dark border">$@p.PrecioUnitario.ToString("N2")</span>
+                                </div>
+                            }
+                        </div>
+
+                        <button class="btn btn-sm btn-primary w-100" @onclick="AgregarPruebasSeleccionadasAsync" disabled="@(CargandoInicial || !CatalogoPruebas.Any(x => x.Seleccionado))">
+                            <i class="bi bi-plus-circle-fill me-1"></i>Agregar Pruebas Seleccionadas a la Orden (@CatalogoPruebas.Count(x => x.Seleccionado))
+                        </button>
+                    }
+                    else
+                    {
+                        <!-- Vista de Combos / Perfiles -->
+                        <div class="d-flex gap-2 mb-2">
+                            <div class="input-group input-group-sm flex-grow-1">
+                                <span class="input-group-text bg-light"><i class="bi bi-search"></i></span>
+                                <input type="text" class="form-control" placeholder="Buscar combo o prueba..."
+                                       @bind="FiltroCombo" @bind:event="oninput" />
+                            </div>
+                            <button type="button" class="btn btn-sm btn-success text-nowrap fw-semibold" @onclick="AbrirModalNuevoComboAsync">
+                                <i class="bi bi-plus-lg me-1"></i>Nuevo combo
+                            </button>
+                        </div>
+
+                        <div class="row g-2 mb-2">
+                            <div class="col-md-8">
+                                <input type="text" class="form-control form-control-sm" @bind="ObservacionMuestraDefault"
+                                       placeholder="Observación / Tipo de muestra para el combo..." />
+                            </div>
+                            <div class="col-md-4">
+                                <select class="form-select form-select-sm" @bind="PrioridadDefault">
+                                    <option value="Rutina">Prioridad: Rutina</option>
+                                    <option value="Emergente">🚨 Emergente</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="d-flex flex-column gap-2" style="max-height: 360px; overflow-y: auto;">
+                            @if (!PerfilesFiltrados.Any())
+                            {
+                                <div class="text-center text-muted py-4 px-2 small border rounded bg-light-subtle">
+                                    <i class="bi bi-collection fs-4 d-block mb-1 text-secondary"></i>
+                                    @(PerfilesLaboratorio.Count == 0
+                                        ? "Aún no hay combos creados. Usa 'Nuevo combo' para agrupar exámenes de laboratorio."
+                                        : "No se encontraron combos con ese filtro.")
+                                </div>
+                            }
+                            else
+                            {
+                                @foreach (var perfil in PerfilesFiltrados)
+                                {
+                                    var pf = perfil;
+                                    <div class="border rounded p-2 bg-white shadow-sm">
+                                        <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                                            <div class="min-w-0">
+                                                <div class="fw-bold text-dark small text-truncate" title="@pf.Nombre">@pf.Nombre</div>
+                                                @if (!string.IsNullOrWhiteSpace(pf.Descripcion))
+                                                {
+                                                    <div class="text-muted" style="font-size: 0.72rem;">@pf.Descripcion</div>
+                                                }
+                                            </div>
+                                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle fw-bold text-nowrap">
+                                                $@pf.PrecioTotal.ToString("N2")
+                                            </span>
+                                        </div>
+
+                                        <div class="d-flex flex-wrap gap-1 mb-2">
+                                            @foreach (var pr in pf.Pruebas)
+                                            {
+                                                <span class="badge bg-light text-secondary border fw-normal" style="font-size: 0.68rem;">
+                                                    @pr.Descripcion ($@pr.PrecioUnitario.ToString("N2"))
+                                                </span>
+                                            }
+                                        </div>
+
+                                        <div class="d-flex justify-content-between align-items-center gap-1">
+                                            <button type="button" class="btn btn-sm btn-primary py-0 px-2 flex-grow-1 fw-semibold"
+                                                    disabled="@(CargandoInicial || _aplicandoCombo || pf.Pruebas.Count == 0)"
+                                                    @onclick="() => AgregarComboAOrdenAsync(pf)">
+                                                <i class="bi bi-plus-circle me-1"></i>Agregar (@pf.Pruebas.Count)
+                                            </button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2"
+                                                    title="Editar combo"
+                                                    @onclick="() => AbrirModalEditarComboAsync(pf)">
+                                                <i class="bi bi-pencil"></i>
+                                            </button>
+                                            <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2"
+                                                    title="Eliminar combo"
+                                                    @onclick="() => EliminarComboAsync(pf)">
+                                                <i class="bi bi-trash"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                }
+                            }
+                        </div>
+                    }
                 </div>
             </div>
         </div>
@@ -244,6 +353,139 @@
     </div>
 </div>
 
+@if (_mostrarModalCombo)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(15, 23, 42, 0.55); z-index: 1090;" role="dialog" aria-modal="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header bg-primary text-white py-2 px-3">
+                    <h6 class="modal-title fw-bold mb-0">
+                        <i class="bi bi-collection-fill me-2"></i>
+                        @(_comboEditId > 0 ? "Editar Combo de Laboratorio" : "Crear Nuevo Combo de Laboratorio")
+                    </h6>
+                    <button type="button" class="btn-close btn-close-white btn-sm" disabled="@_guardandoCombo" @onclick="CerrarModalCombo" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body p-3">
+                    @if (!string.IsNullOrEmpty(_errorModalCombo))
+                    {
+                        <div class="alert alert-danger py-2 small mb-2">
+                            <i class="bi bi-exclamation-triangle-fill me-1"></i>@_errorModalCombo
+                        </div>
+                    }
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold mb-1">Nombre del combo *</label>
+                            <input type="text" class="form-control form-control-sm" maxlength="150"
+                                   @bind="_comboNombre" placeholder="Ej: Perfil Preoperatorio, Perfil Renal..." />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold mb-1">Descripción <small class="text-muted fw-normal">(opcional)</small></label>
+                            <input type="text" class="form-control form-control-sm" maxlength="300"
+                                   @bind="_comboDescripcion" placeholder="Nota corta sobre cuándo usar este combo..." />
+                        </div>
+                    </div>
+
+                    <div class="row g-3">
+                        <!-- Izquierda: Selector de exámenes de laboratorio -->
+                        <div class="col-md-7">
+                            <div class="d-flex gap-2 mb-2">
+                                <select class="form-select form-select-sm" style="max-width: 185px;" @bind="_modalComboGrupoId">
+                                    <option value="0">Todas las áreas</option>
+                                    @foreach (var g in GruposLaboratorio)
+                                    {
+                                        <option value="@g.GrupoId">@g.NombreGrupo</option>
+                                    }
+                                </select>
+                                <div class="input-group input-group-sm flex-grow-1">
+                                    <span class="input-group-text bg-light"><i class="bi bi-search"></i></span>
+                                    <input type="text" class="form-control" placeholder="Buscar examen..."
+                                           @bind="_modalComboFiltro" @bind:event="oninput" />
+                                </div>
+                            </div>
+
+                            <div class="border rounded p-2" style="max-height: 290px; overflow-y: auto; background: #f8fafc;">
+                                @if (_cargandoCatalogoCombo)
+                                {
+                                    <div class="text-center text-muted py-4 small">
+                                        <span class="spinner-border spinner-border-sm me-1"></span>Cargando exámenes de laboratorio...
+                                    </div>
+                                }
+                                else if (!PruebasModalComboFiltradas.Any())
+                                {
+                                    <div class="text-center text-muted py-4 small">No se encontraron exámenes con ese filtro.</div>
+                                }
+                                else
+                                {
+                                    @foreach (var pr in PruebasModalComboFiltradas)
+                                    {
+                                        var p = pr;
+                                        var marcada = _comboCodigosSeleccionados.Contains(p.CodigoProd);
+                                        <label class="d-flex justify-content-between align-items-center gap-2 py-1 px-2 rounded mb-1 small @(marcada ? "bg-primary-subtle border border-primary-subtle" : "bg-white border")"
+                                               style="cursor: pointer;">
+                                            <span class="d-flex align-items-center gap-2 min-w-0">
+                                                <input type="checkbox" class="form-check-input m-0" checked="@marcada"
+                                                       @onchange="@(e => TogglePruebaCombo(p.CodigoProd, e.Value is bool b && b))" />
+                                                <span class="fw-semibold text-truncate">[@p.CodigoProd] @p.Descripcion</span>
+                                            </span>
+                                            <span class="badge bg-white text-dark border text-nowrap">$@p.PrecioUnitario.ToString("N2")</span>
+                                        </label>
+                                    }
+                                }
+                            </div>
+                        </div>
+
+                        <!-- Derecha: Resumen del combo y suma automática -->
+                        <div class="col-md-5 d-flex flex-column">
+                            <div class="border rounded p-2 bg-white flex-grow-1 d-flex flex-column">
+                                <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-2">
+                                    <span class="fw-bold small text-dark">Exámenes incluidos (@PruebasSeleccionadasModalCombo.Count)</span>
+                                    <span class="badge bg-success fs-6">$@PrecioTotalModalCombo.ToString("N2")</span>
+                                </div>
+                                <div class="flex-grow-1" style="max-height: 235px; overflow-y: auto;">
+                                    @if (!PruebasSeleccionadasModalCombo.Any())
+                                    {
+                                        <div class="text-muted text-center small py-4">
+                                            Marca los exámenes a la izquierda para armar el combo. El precio se sumará automáticamente.
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        @foreach (var sel in PruebasSeleccionadasModalCombo)
+                                        {
+                                            var s = sel;
+                                            <div class="d-flex justify-content-between align-items-center gap-1 py-1 border-bottom small">
+                                                <span class="text-truncate" title="@s.Descripcion">@s.Descripcion</span>
+                                                <span class="d-flex align-items-center gap-1 text-nowrap">
+                                                    <strong class="text-primary">$@s.PrecioUnitario.ToString("N2")</strong>
+                                                    <button type="button" class="btn btn-sm btn-link text-danger p-0 lh-1" title="Quitar"
+                                                            @onclick="() => TogglePruebaCombo(s.CodigoProd, false)">
+                                                        <i class="bi bi-x-circle-fill"></i>
+                                                    </button>
+                                                </span>
+                                            </div>
+                                        }
+                                    }
+                                </div>
+                                <div class="border-top pt-2 mt-2 d-flex justify-content-between align-items-center small">
+                                    <span class="text-muted">Precio total automático:</span>
+                                    <strong class="text-success fs-6">$@PrecioTotalModalCombo.ToString("N2")</strong>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer py-2 px-3 bg-light">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_guardandoCombo" @onclick="CerrarModalCombo">Cancelar</button>
+                    <button type="button" class="btn btn-sm btn-success fw-semibold" disabled="@(_guardandoCombo || _comboCodigosSeleccionados.Count == 0)" @onclick="GuardarComboAsync">
+                        <i class="bi bi-floppy-fill me-1"></i>@(_guardandoCombo ? "Guardando..." : "Guardar Combo")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
     [Parameter] public int IdOrden { get; set; }
     [Parameter] public int Nhcl { get; set; }
@@ -265,6 +507,45 @@
     private List<OrdenLaboratorioItemDto> OrdenesActuales { get; set; } = new();
     private List<DiagnosticoCie10Dto> DiagnosticosOrden { get; set; } = new();
 
+    // Combos / Perfiles de Laboratorio
+    private string VistaCatalogo { get; set; } = "AREAS"; // AREAS | COMBOS
+    private string FiltroCombo { get; set; } = string.Empty;
+    private List<PerfilLaboratorioDto> PerfilesLaboratorio { get; set; } = new();
+    private bool _aplicandoCombo;
+
+    // Modal Crear / Editar Combo
+    private bool _mostrarModalCombo;
+    private bool _cargandoCatalogoCombo;
+    private bool _guardandoCombo;
+    private int _comboEditId;
+    private string _comboNombre = string.Empty;
+    private string _comboDescripcion = string.Empty;
+    private int _modalComboGrupoId;
+    private string _modalComboFiltro = string.Empty;
+    private string? _errorModalCombo;
+    private List<PruebaCatalogoDto> _catalogoCompletoLab = new();
+    private HashSet<string> _comboCodigosSeleccionados = new(StringComparer.OrdinalIgnoreCase);
+
+    private IEnumerable<PerfilLaboratorioDto> PerfilesFiltrados =>
+        string.IsNullOrWhiteSpace(FiltroCombo)
+            ? PerfilesLaboratorio
+            : PerfilesLaboratorio.Where(p =>
+                p.Nombre.Contains(FiltroCombo.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                p.Descripcion.Contains(FiltroCombo.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                p.Pruebas.Any(pr => pr.Descripcion.Contains(FiltroCombo.Trim(), StringComparison.OrdinalIgnoreCase)));
+
+    private IEnumerable<PruebaCatalogoDto> PruebasModalComboFiltradas =>
+        _catalogoCompletoLab.Where(p =>
+            (_modalComboGrupoId == 0 || p.GrupoId == _modalComboGrupoId) &&
+            (string.IsNullOrWhiteSpace(_modalComboFiltro) ||
+             p.Descripcion.Contains(_modalComboFiltro.Trim(), StringComparison.OrdinalIgnoreCase) ||
+             p.CodigoProd.Contains(_modalComboFiltro.Trim(), StringComparison.OrdinalIgnoreCase)));
+
+    private List<PruebaCatalogoDto> PruebasSeleccionadasModalCombo =>
+        _catalogoCompletoLab.Where(p => _comboCodigosSeleccionados.Contains(p.CodigoProd)).ToList();
+
+    private decimal PrecioTotalModalCombo => PruebasSeleccionadasModalCombo.Sum(p => p.PrecioUnitario);
+
     protected override async Task OnParametersSetAsync()
     {
         CargandoInicial = true;
@@ -275,6 +556,7 @@
             GruposLaboratorio = await LabService.ObtenerSubcategoriasLaboratorioAsync();
         }
 
+        PerfilesLaboratorio = await LabService.ObtenerPerfilesLaboratorioAsync();
         OrdenesActivas = await KardexService.ObtenerOrdenesActivasAsync();
 
         if (IdOrden <= 0 && Session.OrdenActiva.HasValue && Session.OrdenActiva.Value > 0)
@@ -445,5 +727,172 @@
         }
         var pdfBytes = ReportService.GenerarOrdenLaboratorioPdf(pac, OrdenesActuales, DiagnosticosOrden);
         await JS.InvokeVoidAsync("descargarArchivoBase64", $"PedidoLaboratorio_Orden_{IdOrden}.pdf", "application/pdf", Convert.ToBase64String(pdfBytes));
+    }
+
+    // ===== COMBOS / PERFILES DE LABORATORIO =====
+    private async Task AsegurarCatalogoCompletoLabAsync()
+    {
+        if (_catalogoCompletoLab.Count > 0) return;
+        _cargandoCatalogoCombo = true;
+        try
+        {
+            _catalogoCompletoLab = await LabService.ObtenerCatalogoLaboratorioAsync(0, string.Empty, Session.Apostrofe);
+        }
+        finally
+        {
+            _cargandoCatalogoCombo = false;
+        }
+    }
+
+    private async Task AbrirModalNuevoComboAsync()
+    {
+        _comboEditId = 0;
+        _comboNombre = string.Empty;
+        _comboDescripcion = string.Empty;
+        _modalComboGrupoId = 0;
+        _modalComboFiltro = string.Empty;
+        _errorModalCombo = null;
+        _comboCodigosSeleccionados = new(StringComparer.OrdinalIgnoreCase);
+        _mostrarModalCombo = true;
+        await AsegurarCatalogoCompletoLabAsync();
+    }
+
+    private async Task AbrirModalEditarComboAsync(PerfilLaboratorioDto perfil)
+    {
+        _comboEditId = perfil.Id;
+        _comboNombre = perfil.Nombre;
+        _comboDescripcion = perfil.Descripcion;
+        _modalComboGrupoId = 0;
+        _modalComboFiltro = string.Empty;
+        _errorModalCombo = null;
+        _comboCodigosSeleccionados = new(perfil.Pruebas.Select(x => x.CodigoProd), StringComparer.OrdinalIgnoreCase);
+        _mostrarModalCombo = true;
+        await AsegurarCatalogoCompletoLabAsync();
+    }
+
+    private void CerrarModalCombo()
+    {
+        _mostrarModalCombo = false;
+        _errorModalCombo = null;
+    }
+
+    private void TogglePruebaCombo(string codigoProd, bool seleccionada)
+    {
+        if (seleccionada)
+            _comboCodigosSeleccionados.Add(codigoProd);
+        else
+            _comboCodigosSeleccionados.Remove(codigoProd);
+    }
+
+    private async Task GuardarComboAsync()
+    {
+        _errorModalCombo = null;
+        if (string.IsNullOrWhiteSpace(_comboNombre))
+        {
+            _errorModalCombo = "Ingrese un nombre para el combo.";
+            return;
+        }
+        if (_comboCodigosSeleccionados.Count == 0)
+        {
+            _errorModalCombo = "Seleccione al menos un examen de laboratorio.";
+            return;
+        }
+
+        _guardandoCombo = true;
+        try
+        {
+            var idUsuario = Session.CurrentUser?.IdUsuario ?? Session.CurrentUser?.UserNumero ?? 1;
+            var res = await LabService.GuardarPerfilLaboratorioAsync(
+                _comboEditId,
+                _comboNombre,
+                _comboDescripcion,
+                _comboCodigosSeleccionados.ToList(),
+                idUsuario);
+
+            if (!res.Ok)
+            {
+                _errorModalCombo = res.Mensaje;
+                return;
+            }
+
+            PerfilesLaboratorio = await LabService.ObtenerPerfilesLaboratorioAsync();
+            _mostrarModalCombo = false;
+            VistaCatalogo = "COMBOS";
+            EsError = false;
+            MensajeAlerta = res.Mensaje;
+        }
+        finally
+        {
+            _guardandoCombo = false;
+        }
+    }
+
+    private async Task EliminarComboAsync(PerfilLaboratorioDto perfil)
+    {
+        await LabService.EliminarPerfilLaboratorioAsync(perfil.Id);
+        PerfilesLaboratorio = await LabService.ObtenerPerfilesLaboratorioAsync();
+        EsError = false;
+        MensajeAlerta = $"Combo '{perfil.Nombre}' eliminado.";
+    }
+
+    private async Task AgregarComboAOrdenAsync(PerfilLaboratorioDto perfil)
+    {
+        if (IdOrden <= 0)
+        {
+            EsError = true;
+            MensajeAlerta = "Seleccione primero una Orden de Atención válida.";
+            return;
+        }
+        if (perfil.Pruebas.Count == 0) return;
+
+        _aplicandoCombo = true;
+        try
+        {
+            var existentes = new HashSet<string>(
+                OrdenesActuales.Select(x => (x.CodigoProd ?? string.Empty).Trim()),
+                StringComparer.OrdinalIgnoreCase);
+
+            int agregadas = 0;
+            int omitidas = 0;
+
+            foreach (var p in perfil.Pruebas)
+            {
+                if (existentes.Contains(p.CodigoProd.Trim()))
+                {
+                    omitidas++;
+                    continue;
+                }
+
+                await LabService.AgregarOrdenLaboratorioAsync(new OrdenLaboratorioItemDto
+                {
+                    IdOrden = IdOrden,
+                    Nhcl = Nhcl,
+                    CodigoProd = p.CodigoProd,
+                    DescripcionExamen = p.Descripcion,
+                    Observaciones = ObservacionMuestraDefault,
+                    Cantidad = 1,
+                    Prioridad = PrioridadDefault,
+                    Estado = "POR REALIZAR",
+                    Fecha = DateTime.Now,
+                    Iva = p.GrupoIva,
+                    IdEfact = p.IdEfact,
+                    Medida = p.UnidadMedida,
+                    Precio = p.PrecioUnitario
+                });
+                existentes.Add(p.CodigoProd.Trim());
+                agregadas++;
+            }
+
+            ObservacionMuestraDefault = string.Empty;
+            OrdenesActuales = await LabService.ObtenerOrdenesLaboratorioAsync(IdOrden, Nhcl);
+            EsError = false;
+            MensajeAlerta = omitidas > 0
+                ? $"Combo '{perfil.Nombre}': se agregaron {agregadas} examen(es) a la Orden #{IdOrden} ({omitidas} ya estaban en la orden)."
+                : $"Combo '{perfil.Nombre}': se agregaron los {agregadas} examen(es) a la Orden #{IdOrden}.";
+        }
+        finally
+        {
+            _aplicandoCombo = false;
+        }
     }
 }

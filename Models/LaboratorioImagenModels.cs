@@ -135,3 +135,15 @@ public class InformeDiagnosticoDto
     public int Localidad { get; set; } = 1;
     public string Estado { get; set; } = "A";
 }
+
+// ============================================================================
+// 6. COMBOS / PERFILES DE LABORATORIO (vt_lab_perfiles + vt_lab_perfil_detalle)
+// ============================================================================
+public class PerfilLaboratorioDto
+{
+    public int Id { get; set; }
+    public string Nombre { get; set; } = string.Empty;
+    public string Descripcion { get; set; } = string.Empty;
+    public List<PruebaCatalogoDto> Pruebas { get; set; } = new();
+    public decimal PrecioTotal => Pruebas.Sum(p => p.PrecioUnitario);
+}
