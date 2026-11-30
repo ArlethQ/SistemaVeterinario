@@ -6899,6 +6899,7 @@
             }
 
             facturaGuardada = true;
+            string? advertenciaLiquidacion = null;
             if (ordenFactura is { } ordenFacturada)
             {
                 try
@@ -6925,7 +6926,7 @@
                     var sedeLiquidacion = Session.Localidad > 0 ? Session.Localidad : 1;
                     var usuarioLiquidacion = Session.IdUser > 0 ? Session.IdUser : 1;
 
-                    await FarmaciaService.LiquidarRecetaPorFacturaAsync(
+                    var (exitoLiq, msgLiq) = await FarmaciaService.LiquidarRecetaPorFacturaAsync(
                         ordenFacturada.IdOrden,
                         itemsFarmaciaFacturados,
                         sedeLiquidacion,
@@ -6933,11 +6934,18 @@
                         Session.NombreUsuario,
                         numeroFacturaVisual);
 
+                    if (!exitoLiq)
+                    {
+                        LoggerOrdenFactura.LogWarning("No se pudo liquidar farmacia de la orden #{IdOrden}: {Mensaje}", ordenFacturada.IdOrden, msgLiq);
+                        advertenciaLiquidacion = $"No se descargó inventario de Farmacia: {msgLiq}";
+                    }
+
                     await AdmisionFacturacion.MarcarOrdenFacturadaAsync(ordenFacturada.IdOrden, numeroFacturaVisual);
                 }
                 catch (Exception exLiq)
                 {
                     LoggerOrdenFactura.LogWarning(exLiq, "La factura fue guardada, pero hubo una observación al liquidar farmacia/estado de la orden #{IdOrden}.", ordenFacturada.IdOrden);
+                    advertenciaLiquidacion = $"Hubo un error al descargar inventario de Farmacia: {exLiq.Message}";
                 }
             }
             var mensajeResultado = "";
@@ -6961,8 +6969,16 @@
                 }
 
                 await AlertService.CloseAsync();
-                mensajeRapidoEmision = $"Factura {serieVisual}-{factura.Numfactura} guardada localmente en modo pruebas (sin envío al SRI).";
-                mensajeRapidoEsError = false;
+                if (!string.IsNullOrWhiteSpace(advertenciaLiquidacion))
+                {
+                    mensajeRapidoEmision = $"Factura {serieVisual}-{factura.Numfactura} guardada, pero {advertenciaLiquidacion}";
+                    mensajeRapidoEsError = true;
+                }
+                else
+                {
+                    mensajeRapidoEmision = $"Factura {serieVisual}-{factura.Numfactura} guardada localmente en modo pruebas (sin envío al SRI).";
+                    mensajeRapidoEsError = false;
+                }
             }
             else
             {
