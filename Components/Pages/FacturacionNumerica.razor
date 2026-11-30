@@ -4011,7 +4011,9 @@
         detalle.TarifaPersonalizada = false;
         detalle.TarifaManual = null;
         modosDescuentoDetalle[detalle] = modoDescuento;
-        bool esBien = string.Equals(producto.TipoCompravena?.Trim(), "PRODUCTO", StringComparison.OrdinalIgnoreCase);
+        var tipoCv = producto.TipoCompravena?.Trim();
+        bool esBien = !string.Equals(tipoCv, "S", StringComparison.OrdinalIgnoreCase) &&
+                      !(tipoCv?.StartsWith("SERV", StringComparison.OrdinalIgnoreCase) ?? false);
         metadataUnidadDetalle[detalle] = (
             esBien,
             string.IsNullOrWhiteSpace(producto.UnidadMedida) ? "UNIDAD" : producto.UnidadMedida.Trim().ToUpperInvariant(),
