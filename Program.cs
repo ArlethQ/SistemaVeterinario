@@ -71,6 +71,7 @@ builder.Services.AddScoped<AuthenticationStateProvider>(sp =>
 builder.Services.AddScoped<IAuthService, HosvetKardex.Web.Services.AuthService>();
 builder.Services.AddScoped<IInventarioService, InventarioService>();
 builder.Services.AddScoped<IFarmaciaService, FarmaciaService>();
+builder.Services.AddHostedService<LiberacionReservasHospitalizacionWorker>();
 builder.Services.AddScoped<IKardexService, KardexService>();
 builder.Services.AddScoped<IHospitalizacionService, HospitalizacionService>();
 builder.Services.AddScoped<IFichasClinicasComplementariasService, FichasClinicasComplementariasService>();

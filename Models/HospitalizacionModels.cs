@@ -458,3 +458,17 @@ public sealed class IngresoHospitalizacionDto
     public int IdUsuario { get; set; }
     public string Estado { get; set; } = "A";
 }
+
+public sealed class AplicacionClinicaOrdenDto
+{
+    public string Origen { get; set; } = string.Empty; // MONITOREO, QUIROFANO, CONSULTA
+    public int IdRegistro { get; set; }
+    public string CodigoProducto { get; set; } = string.Empty;
+    public string NombreProducto { get; set; } = string.Empty;
+    public decimal Cantidad { get; set; }
+    public string UnidadMedida { get; set; } = "UNIDAD";
+    public string Via { get; set; } = string.Empty;
+    public string Indicaciones { get; set; } = string.Empty;
+    public string Responsable { get; set; } = string.Empty;
+    public DateTime FechaHora { get; set; }
+}

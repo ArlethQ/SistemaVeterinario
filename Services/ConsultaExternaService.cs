@@ -1463,6 +1463,10 @@ public class ConsultaExternaService : IConsultaExternaService
                 BEGIN TRANSACTION;
 
                 DECLARE @CodProdInt INT = CASE WHEN @CodigoNum > 0 THEN @CodigoNum ELSE NULL END;
+                DECLARE @CodPrincipal VARCHAR(50) = '';
+                DECLARE @Unidad VARCHAR(40) = 'UNIDAD';
+                DECLARE @PrecioUnit DECIMAL(18,4) = 0;
+                DECLARE @IvaStr VARCHAR(20) = 'IVA0';
                 IF @CodProdInt IS NULL OR @CodProdInt <= 0
                 BEGIN
                     SELECT TOP 1 @CodProdInt = p.CODIGO
@@ -1474,9 +1478,14 @@ public class ConsultaExternaService : IConsultaExternaService
                 DECLARE @ControlaInv BIT = 1;
                 IF @CodProdInt IS NOT NULL AND @CodProdInt > 0
                 BEGIN
-                    SELECT TOP 1 @ControlaInv = CAST(ISNULL(INVENTARIO, 1) AS BIT)
-                    FROM dbo.PRODUCTO
-                    WHERE CODIGO = @CodProdInt;
+                    SELECT TOP 1
+                        @ControlaInv = CAST(ISNULL(p.INVENTARIO, 1) AS BIT),
+                        @CodPrincipal = ISNULL(NULLIF(LTRIM(RTRIM(p.CODIGO_PRINCIPAL)), ''), CAST(p.CODIGO AS VARCHAR(50))),
+                        @Unidad = ISNULL(NULLIF(LTRIM(RTRIM(p.UNIDAD_MEDIDA)), ''), 'UNIDAD'),
+                        @PrecioUnit = ISNULL(p.VALOR_UNITARIO, 0),
+                        @IvaStr = CASE WHEN ISNULL(p.CODIGOIMPUESTO, '') = '2' THEN 'IVA' + ISNULL(p.PORCENTAJEIMPUESTO, '15') ELSE 'IVA0' END
+                    FROM dbo.PRODUCTO p
+                    WHERE p.CODIGO = @CodProdInt;
 
                     IF @ControlaInv = 1
                     BEGIN
@@ -1503,55 +1512,29 @@ public class ConsultaExternaService : IConsultaExternaService
                             RETURN;
                         END
 
-                        DECLARE @NuevoStock DECIMAL(18,4) = @StockActual - @Cantidad;
-
                         UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
-                        SET stock_actual = @NuevoStock,
+                        SET stock_reservado = @StockReservado + @Cantidad,
                             fecha_actualizacion = SYSUTCDATETIME()
                         WHERE codigo_producto = @CodProdInt
                           AND id_sucursal = @IdLocalidad
                           AND id_empresa = @IdEmpresa;
-
-                        -- Descarga FIFO en lotes
-                        DECLARE @RestanteLote DECIMAL(18,4) = @Cantidad;
-                        DECLARE @IdLote BIGINT, @DispLote DECIMAL(18,4), @TomarLote DECIMAL(18,4);
-                        WHILE @RestanteLote > 0
-                        BEGIN
-                            SET @IdLote = NULL;
-                            SELECT TOP 1 @IdLote = l.id_lote, @DispLote = l.cantidad_disponible
-                            FROM dbo.ECONTAX_INVENTARIO_LOTE l WITH (UPDLOCK, HOLDLOCK)
-                            WHERE l.codigo_producto = @CodProdInt
-                              AND l.id_sucursal = @IdLocalidad
-                              AND l.id_empresa = @IdEmpresa
-                              AND l.cantidad_disponible > 0
-                            ORDER BY ISNULL(l.fecha_vencimiento, '9999-12-31'), l.fecha_ingreso, l.id_lote;
-
-                            IF @IdLote IS NULL BREAK;
-
-                            SET @TomarLote = CASE WHEN @DispLote <= @RestanteLote THEN @DispLote ELSE @RestanteLote END;
-                            UPDATE dbo.ECONTAX_INVENTARIO_LOTE
-                            SET cantidad_disponible = cantidad_disponible - @TomarLote
-                            WHERE id_lote = @IdLote;
-
-                            SET @RestanteLote = @RestanteLote - @TomarLote;
-                        END
 
                         INSERT INTO dbo.ECONTAX_INVENTARIO_MOVIMIENTO (
                             codigo_producto, id_empresa, id_sucursal, tipo_movimiento,
                             cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
                             metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
                         ) VALUES (
-                            @CodProdInt, @IdEmpresa, @IdLocalidad, 'SALIDA',
-                            @Cantidad, @CostoPromedio, ROUND(@Cantidad * @CostoPromedio, 4), @NuevoStock, ROUND(@NuevoStock * @CostoPromedio, 4),
-                            'PROMEDIO', 'EVOLUCION_MEDICA', 'EVOLUCION:' + CAST(@IdEvolucion AS VARCHAR(20)), @IdUsuario, SYSUTCDATETIME(),
-                            'Descarga directa por EvoluciÃ³n MÃ©dica #' + CAST(@IdEvolucion AS VARCHAR(20)) +
+                            @CodProdInt, @IdEmpresa, @IdLocalidad, 'RESERVA',
+                            @Cantidad, @CostoPromedio, ROUND(@Cantidad * @CostoPromedio, 4), @StockActual, ROUND(@StockActual * @CostoPromedio, 4),
+                            'PROMEDIO', 'EVOLUCION_RESERVA', 'EVOLUCION:' + CAST(@IdEvolucion AS VARCHAR(20)), @IdUsuario, SYSUTCDATETIME(),
+                            'Reserva por Evolución Médica #' + CAST(@IdEvolucion AS VARCHAR(20)) +
                             ' Orden #' + CAST(@IdOrden AS VARCHAR(20)) + ' NHCL #' + CAST(@Nhcl AS VARCHAR(20)) +
-                            ' Â· Cantidad: ' + CAST(@Cantidad AS VARCHAR(20))
+                            ' · Cantidad: ' + CAST(@Cantidad AS VARCHAR(20))
                         );
                     END
                 END
 
-                -- Guardar snapshot en historial de la evoluciÃ³n (para botÃ³n Cargar de evoluciÃ³n anterior)
+                -- Guardar snapshot en historial de la evolución (para botón Cargar de evolución anterior)
                 INSERT INTO dbo.vt_evolucion_medicinas (
                     id_evolucion, id_orden, nhcl, cod_producto, descripcion,
                     cantidad, cantidad_letras, indicaciones, tipo
@@ -1562,19 +1545,23 @@ public class ConsultaExternaService : IConsultaExternaService
                     LEFT(ISNULL(@Indicaciones, ''), 500), 'M'
                 );
 
-                -- Registrar como aplicado en factura (med_tipo = 'C', med_estado = 'Descargado' para no descontar dos veces al facturar)
-                INSERT INTO dbo.vt_medicinas (
-                    med_nhcl, med_idProdu, med_indicaciones, med_cantidad, med_id_orden,
-                    med_otroMedicamento, med_estado, med_cantidad1, med_cantidadLetras,
-                    med_fecha, med_tipo, med_observaciones, med_utilizado
-                ) VALUES (
-                    @Nhcl, ISNULL(@CodProdInt, 0), LEFT(ISNULL(@Indicaciones, ''), 250), @Cantidad, @IdOrden,
-                    LEFT(@Descripcion, 250), 'Descargado', @Cantidad, LEFT(ISNULL(@CantidadLetras, ''), 120),
-                    GETDATE(), 'C',
-                    LEFT('EvoluciÃ³n MÃ©dica #' + CAST(@IdEvolucion AS VARCHAR(20)) +
-                         CASE WHEN @ControlaInv = 1 THEN ' (descargado directo de inventario)' ELSE ' (sin control de inventario)' END, 240),
-                    1
-                );
+                -- Registrar en tabla de reservados de hospitalización/evolución (grupo = 'PENDIENTE', sin descontar ni facturar hasta aplicar al animal)
+                IF @CodProdInt IS NOT NULL AND @CodProdInt > 0
+                BEGIN
+                    INSERT INTO dbo.hvt_cabMonitoreoMedBC (
+                        ordenId, nhcl, hora, fecha, codigoprod, precioprod, stockprod,
+                        indicacionesprod, cantprod, usuario, localidad, proddescripcion,
+                        via, origen, iniciales, funcion, funcionario, estado, modulo,
+                        tipo, med_bodega, med_medida, med_iva, med_iddinamics, grupo, observaciones
+                    ) VALUES (
+                        @IdOrden, @Nhcl, CONVERT(VARCHAR(5), GETDATE(), 108), CAST(GETDATE() AS DATE),
+                        @CodPrincipal, @PrecioUnit, 0,
+                        LEFT(ISNULL(@Indicaciones, ''), 250), @Cantidad, @IdUsuario, @IdLocalidad, LEFT(@Descripcion, 250),
+                        'PO', 'E', 'MED', 'Médico', 'Evolución Médica', 'A', 'Monitoreo',
+                        'M', '', @Unidad, @IvaStr, CAST(@CodProdInt AS VARCHAR(50)), 'PENDIENTE',
+                        LEFT('Reservado en Evolución Médica #' + CAST(@IdEvolucion AS VARCHAR(20)), 250)
+                    );
+                END
 
                 COMMIT TRANSACTION;
                 SELECT 1;";
@@ -1591,7 +1578,7 @@ public class ConsultaExternaService : IConsultaExternaService
                     Descripcion = med.Descripcionamento.Trim(),
                     med.Cantidad,
                     CantidadLetras = string.IsNullOrWhiteSpace(med.CantidadLetras) ? med.Cantidad.ToString("0.##") : med.CantidadLetras.Trim(),
-                    Indicaciones = string.IsNullOrWhiteSpace(med.Indicaciones) ? $"Confirmado en EvoluciÃ³n #{idEvolucion}" : med.Indicaciones.Trim(),
+                    Indicaciones = string.IsNullOrWhiteSpace(med.Indicaciones) ? $"Recetado en Evolución #{idEvolucion}" : med.Indicaciones.Trim(),
                     IdUsuario = userId,
                     IdLocalidad = sedeId
                 });
@@ -1605,13 +1592,13 @@ public class ConsultaExternaService : IConsultaExternaService
             if (sinStock.Count > 0)
             {
                 return (confirmados > 0,
-                    $"Se descargaron {confirmados} medicamento(s) a factura. Stock insuficiente para: {string.Join(", ", sinStock)}.",
+                    $"Se apartaron {confirmados} medicamento(s) en stock reservado. Stock insuficiente para: {string.Join(", ", sinStock)}.",
                     confirmados);
             }
 
             return (true,
                 confirmados > 0
-                    ? $"Se descargaron {confirmados} medicamento(s) del inventario y pasaron directamente a factura."
+                    ? $"Se apartaron {confirmados} medicamento(s) en stock reservado (se descontarán solo al aplicarlos al paciente)."
                     : "Reservas temporales de receta actualizadas.",
                 confirmados);
         }

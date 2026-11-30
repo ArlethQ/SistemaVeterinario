@@ -430,10 +430,6 @@
                             {
                                 <a class="btn btn-sm btn-outline-primary" href="/hospitalizacion/ficha-actualizada/@_ordenSeleccionada.OrdenAtencionId/@_ordenSeleccionada.Nhcl">Ir a Ficha 24h</a>
                             }
-                            @if (Permisos.Permite("/kardex/enfermeria"))
-                            {
-                                <a class="btn btn-sm btn-outline-primary" href="/kardex/enfermeria?orden=@_ordenSeleccionada.OrdenAtencionId&nhcl=@_ordenSeleccionada.Nhcl">Ir a Kardex</a>
-                            }
                             @if (Permisos.Permite("/kardex/signos"))
                             {
                                 <a class="btn btn-sm btn-outline-primary" href="/kardex/signos/@_ordenSeleccionada.OrdenAtencionId/@_ordenSeleccionada.Nhcl">Ir a Signos</a>
@@ -1420,7 +1416,6 @@
         ("soap", "bi-file-earmark-text", "Anamnesis", "/consulta/fichamedica", "ATENCIÓN CLÍNICA"),
         ("evoluciones", "bi-activity", "Evolución Médica", "/consulta/evoluciones", "ATENCIÓN CLÍNICA"),
         ("ficha24h", "bi-calendar2-check", "Ficha 24h", "/hospitalizacion/ficha-actualizada", "HOSPITALIZACIÓN"),
-        ("kardex", "bi-folder", "Kardex", "/kardex/enfermeria", "HOSPITALIZACIÓN"),
         ("signos", "bi-heart-pulse", "Signos", "/kardex/signos", "HOSPITALIZACIÓN"),
         ("monitoreo", "bi-display", "Monitoreo", "/hospitalizacion/monitoreo", "HOSPITALIZACIÓN"),
         ("diagnostico", "bi-eyedropper", "Laboratorio e Imagenología", "/diagnostico/laboratorio", "DIAGNÓSTICO"),
