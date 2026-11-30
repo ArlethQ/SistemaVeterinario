@@ -6811,6 +6811,8 @@
                 var ordenVigente = (await AdmisionFacturacion.BuscarOrdenesParaFacturaAsync("", ordenSeleccionada.IdOrden)).FirstOrDefault();
                 if (ordenVigente is null || ordenVigente.FacturadoBc == "S")
                 {
+                    mostrarPantallaCargaEmision = false;
+                    await InvokeAsync(StateHasChanged);
                     await AlertService.CloseAsync();
                     await AlertService.ShowErrorAsync("La orden seleccionada ya no está habilitada para facturación.");
                     return;
@@ -6821,6 +6823,8 @@
                 var pendiente = await AdmisionFacturacion.ValidarCierreParaFacturarAsync(ordenClinica);
                 if (pendiente is not null)
                 {
+                    mostrarPantallaCargaEmision = false;
+                    await InvokeAsync(StateHasChanged);
                     await AlertService.CloseAsync();
                     await AlertService.ShowErrorAsync(pendiente);
                     return;
@@ -6835,6 +6839,8 @@
                 if (!consumosVigentes.SetEquals(consumosCargados))
                 {
                     await CargarItemsOrdenEnFacturaAsync(ordenClinica);
+                    mostrarPantallaCargaEmision = false;
+                    await InvokeAsync(StateHasChanged);
                     await AlertService.CloseAsync();
                     await AlertService.ShowErrorAsync("Los consumos cambiaron. Revise los valores actualizados antes de emitir.");
                     return;
@@ -6853,6 +6859,8 @@
             if (!exito)
             {
                 var mensajeError = FacturacionService.UltimoErrorGuardarFactura ?? "No se pudo guardar la factura.";
+                mostrarPantallaCargaEmision = false;
+                await InvokeAsync(StateHasChanged);
                 await AlertService.CloseAsync();
                 await AlertService.ShowErrorAsync(mensajeError);
                 return;
