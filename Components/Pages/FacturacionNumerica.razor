@@ -1323,6 +1323,13 @@
                                 Cancelar / Limpiar
                             </button>
 
+                            @if (!string.IsNullOrWhiteSpace(MotivoBotonFacturaDeshabilitado))
+                            {
+                                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2 py-1 small">
+                                    <i class="bi bi-info-circle me-1"></i>@MotivoBotonFacturaDeshabilitado
+                                </span>
+                            }
+
                             <SaveButton Type="submit"
                                     class="@("n-btn-primary " + (mostrarPantallaCargaEmision ? "n-auto-loading" : null))"
                                     Disabled="@(!PuedeIntentarGuardarFactura || cargandoOrdenFactura || mostrarPantallaCargaEmision || facturaSecuenciaPendiente != null)">
@@ -2267,6 +2274,38 @@
               !string.IsNullOrWhiteSpace(cliente.Apellidos)) &&
         !ClienteSinRegistroPendienteDecision;
 
+    private string? MotivoBotonFacturaDeshabilitado
+    {
+        get
+        {
+            if (mostrarPantallaCargaEmision || cargandoOrdenFactura) return null;
+            if (isDemoMode) return "Modo demo: emisión bloqueada.";
+            if (sinCaja) return "Falta configurar una caja/serie activa.";
+            if (BloqueadoPorSaldoDocumentos) return MensajeBloqueoDocumentos;
+            if (facturaSecuenciaPendiente != null) return $"Secuencia pendiente: {facturaSecuenciaPendiente.NumeroCompleto}.";
+            if (factura.Codemisor is not > 0) return "Falta seleccionar un emisor.";
+            if (string.IsNullOrWhiteSpace(factura.Serie)) return "Falta la serie de factura.";
+            if (string.IsNullOrWhiteSpace(factura.Numfactura)) return "Falta el número secuencial de factura.";
+            if (string.IsNullOrWhiteSpace(formaPagoSeleccionada)) return "Selecciona una forma de pago.";
+            if (string.IsNullOrWhiteSpace(cliente.Numeroidentificacion)) return "Ingresa la identificación (cédula/RUC) del cliente.";
+            if (string.IsNullOrWhiteSpace(cliente.Tipoidentificacion)) return "Falta el tipo de identificación del cliente.";
+            if (cliente.TipoCliente is not > 0) return "Falta seleccionar el tipo de cliente.";
+            if (ClienteSinRegistroPendienteDecision) return "Cliente no registrado: haz clic en 'Continuar' o agrégalo al catálogo.";
+            if (EsEmpresaSeleccionada)
+            {
+                if (string.IsNullOrWhiteSpace(cliente.Nombrerazonsocial)) return "Falta la razón social de la empresa.";
+                if (!(ClienteIngresadoSinRegistro && continuarConClienteSinRegistro) && string.IsNullOrWhiteSpace(cliente.Nombrecomercial))
+                    return "Falta el nombre comercial de la empresa.";
+            }
+            else
+            {
+                if (string.IsNullOrWhiteSpace(cliente.Nombres)) return "Faltan los nombres del cliente.";
+                if (string.IsNullOrWhiteSpace(cliente.Apellidos)) return "Faltan los apellidos del cliente.";
+            }
+            return null;
+        }
+    }
+
     private List<TipoProductoLookup> modalTipos = new();
     private List<SubtipoProductoLookup> modalSubtipos = new();
     private List<ImpuestoLookup> modalImpuestos = new();
@@ -2679,7 +2718,9 @@
             productosFrecuentesTask);
 
         formasPagoLista = await formasPagoTask;
-        formaPagoSeleccionada = string.Empty;
+        formaPagoSeleccionada = formasPagoLista.FirstOrDefault(x => string.Equals(x.Codigo, "01", StringComparison.OrdinalIgnoreCase))?.Codigo
+            ?? formasPagoLista.FirstOrDefault()?.Codigo
+            ?? string.Empty;
 
         emisores = await emisoresTask;
         RestablecerEmisorSeleccionado();
