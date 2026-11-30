@@ -8,6 +8,7 @@
 @inject IConsultaExternaService ConsultaService
 @inject IInventarioService InventarioService
 @inject IFarmaciaService FarmaciaService
+@inject IReportExportService ReportService
 @inject IWebHostEnvironment Env
 @inject SessionStateService Session
 @inject NavigationManager Nav
@@ -1352,13 +1353,382 @@ else if (_paciente != null)
         <div class="card anesthesia-panel mb-3">
             <div class="card-header anesthesia-section py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <h6 class="mb-0 fw-bold text-primary"><i class="bi bi-scissors me-2"></i>7. Protocolo Operatorio y Chequeo Quirúrgico</h6>
+                <div class="d-flex flex-wrap gap-2 align-items-center no-print">
+                    <SaveButton class="btn btn-sm btn-success fw-semibold" OnClick="GuardarProtocoloAsync" Disabled="@_guardandoProtocolo">
+                        @(_guardandoProtocolo ? "Guardando..." : "Guardar Protocolo")
+                    </SaveButton>
+                    <button type="button" class="btn btn-sm btn-danger app-doc-action app-doc-pdf" @onclick="ExportarProtocoloPdfAsync">
+                        <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Exportar PDF
+                    </button>
+                </div>
             </div>
             <div class="card-body">
-                <ProtocoloQuirurgico IdOrden="@_paciente.OrdenAtencionId"
-                                     Nhcl="@_paciente.Nhcl"
-                                     IdCirugia="@_idCirugiaActiva"
-                                     ModoEmbebido="true"
-                                     OnCirugiaCambiada="CambiarCirugiaActivaAsync" />
+                @if (!string.IsNullOrEmpty(_mensajeProtocolo))
+                {
+                    <div class="alert @(_esErrorProtocolo ? "alert-danger" : "alert-success") alert-dismissible fade show py-2 small mb-3 no-print" role="alert">
+                        @_mensajeProtocolo
+                        <button type="button" class="btn-close py-2" @onclick="() => _mensajeProtocolo = string.Empty"></button>
+                    </div>
+                }
+
+                <div class="row g-3">
+                    <!-- Columna Izquierda: Descripción del Acto Quirúrgico (qvt_Protocolo) -->
+                    <div class="col-lg-7">
+                        <div class="card protocolo-panel mb-3">
+                            <div class="card-header protocolo-section fw-bold">
+                                1. Protocolo Operatorio
+                            </div>
+                            <div class="card-body small">
+                                <div class="row g-2">
+                                    <div class="col-md-4">
+                                        <label class="form-label mb-1 fw-semibold">Fecha Cirugía</label>
+                                        <input type="date" class="form-control form-control-sm" @bind="_protDto.Fecha" />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label mb-1 fw-semibold">Carácter de la Cirugía</label>
+                                        <select class="form-select form-select-sm" @bind="_protDto.TipoCirugia">
+                                            <option value="Electiva">Electiva / Programada</option>
+                                            <option value="Emergencia">Emergencia / Urgencia</option>
+                                            <option value="Paliativa">Paliativa / Diagnóstica</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label mb-1 fw-semibold">Sangrado Estimado (ml)</label>
+                                        <input type="number" class="form-control form-control-sm" @bind="_protDto.Sangrado" />
+                                    </div>
+
+                                    <!-- Horario y Duración de Cirugía -->
+                                    <div class="col-md-4">
+                                        <label class="form-label mb-1 fw-semibold">
+                                            <i class="bi bi-clock me-1 text-primary"></i>Hora Inicio Cirugía
+                                        </label>
+                                        <input type="time" class="form-control form-control-sm" value="@_protDto.HoraInicio" @onchange="OnHoraInicioProtChanged" />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label mb-1 fw-semibold">
+                                            <i class="bi bi-clock-fill me-1 text-primary"></i>Hora Fin Cirugía
+                                        </label>
+                                        <input type="time" class="form-control form-control-sm @(_errorHorarioCirugia ? "is-invalid" : "")" value="@_protDto.HoraFin" @onchange="OnHoraFinProtChanged" />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label mb-1 fw-semibold">
+                                            <i class="bi bi-hourglass-split me-1 text-primary"></i>Tiempo de Operación
+                                        </label>
+                                        <div class="d-flex align-items-center" style="min-height: 31px;">
+                                            @if (_errorHorarioCirugia)
+                                            {
+                                                <span class="badge bg-danger text-wrap text-start py-1">
+                                                    <i class="bi bi-exclamation-triangle-fill me-1"></i> Fin menor a inicio
+                                                </span>
+                                            }
+                                            else if (!string.IsNullOrWhiteSpace(_duracionCirugiaTexto))
+                                            {
+                                                <span class="badge bg-success-subtle text-success border border-success fw-bold px-2 py-1 fs-6">
+                                                    <i class="bi bi-stopwatch me-1"></i> @_duracionCirugiaTexto
+                                                </span>
+                                                @if (_protDto.DuracionMinutos > 0)
+                                                {
+                                                    <small class="text-muted ms-2">(@_protDto.DuracionMinutos min)</small>
+                                                }
+                                            }
+                                            else
+                                            {
+                                                <span class="text-muted small">
+                                                    <i class="bi bi-dash-circle me-1"></i> Sin registrar
+                                                </span>
+                                            }
+                                        </div>
+                                        @if (_errorHorarioCirugia)
+                                        {
+                                            <small class="text-danger d-block mt-1">La hora final no puede ser anterior a la de inicio.</small>
+                                        }
+                                    </div>
+
+                                    <div class="col-12">
+                                        <label class="form-label mb-1 fw-semibold">Operación / Procedimiento Quirúrgico Realizado</label>
+                                        <input type="text" class="form-control form-control-sm" @bind="_protDto.Principal" placeholder="Ej: Ovariohisterectomía / Laparotomía Exploratoria / Osteosíntesis..." />
+                                    </div>
+
+                                    <div class="col-12">
+                                        <label class="form-label mb-1 fw-semibold">Diéresis / Incisión y Abordaje</label>
+                                        <textarea class="form-control form-control-sm" rows="2" @bind="_protDto.Incision" placeholder="Tipo de incisión, plano anatómico abordado..."></textarea>
+                                    </div>
+
+                                    <div class="col-12">
+                                        <label class="form-label mb-1 fw-semibold">Hallazgos Intraoperatorios</label>
+                                        <textarea class="form-control form-control-sm" rows="2" @bind="_protDto.Hallazgos" placeholder="Descripción detallada de órganos y lesiones encontradas..."></textarea>
+                                    </div>
+
+                                    <div class="col-12">
+                                        <label class="form-label mb-1 fw-semibold">Descripción de la Técnica / Procedimiento Quirúrgico</label>
+                                        <textarea class="form-control form-control-sm" rows="4" @bind="_protDto.ProcedimientoQuir" placeholder="Detalle paso a paso del procedimiento ejecutado, ligaduras, implantes..."></textarea>
+                                    </div>
+
+                                    <div class="col-12">
+                                        <label class="form-label mb-1 fw-semibold">Síntesis / Cierre por Planos</label>
+                                        <textarea class="form-control form-control-sm" rows="2" @bind="_protDto.Sintesis" placeholder="Material de sutura y patrón empleado en fascia, subcutáneo y piel..."></textarea>
+                                    </div>
+
+                                    <div class="col-md-6">
+                                        <label class="form-label mb-1 fw-semibold">Complicaciones Intraoperatorias</label>
+                                        <input type="text" class="form-control form-control-sm" @bind="_protDto.Complicaciones" />
+                                    </div>
+                                    <div class="col-md-3">
+                                        <label class="form-label mb-1 fw-semibold">Envío Muestra Patología</label>
+                                        <select class="form-select form-select-sm" @bind="_protDto.Muestra">
+                                            <option value="NO">NO</option>
+                                            <option value="SI">SÍ (Histopatología)</option>
+                                            <option value="CULTIVO">SÍ (Cultivo)</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-3">
+                                        <label class="form-label mb-1 fw-semibold">Uso de Drenajes</label>
+                                        <select class="form-select form-select-sm" @bind="_protDto.Drenaje">
+                                            <option value="0">Sin Drenaje</option>
+                                            <option value="1">Penrose / Pasivo</option>
+                                            <option value="2">Activo / Cerrado</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Columna Derecha: Chequeo de Enfermería Quirúrgica y Conteo de Gasas (qvt_ingresocirugia) -->
+                    <div class="col-lg-5">
+                        <div class="card protocolo-panel mb-3">
+                            <div class="card-header protocolo-section fw-bold">
+                                2. Chequeo Quirúrgico y Conteo de Textiles
+                            </div>
+                            <div class="card-body small">
+                                <div class="row g-2">
+                                    <div class="col-md-4">
+                                        <label class="form-label mb-0 fw-semibold">Quirófano / Sala #</label>
+                                        <input type="number" class="form-control form-control-sm" @bind="_protDto.Sala" />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label mb-0 fw-semibold">Posición Quirúrgica</label>
+                                        <input type="text" class="form-control form-control-sm" @bind="_protDto.Posicion" />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label mb-0 fw-semibold">Clasificación Herida</label>
+                                        <select class="form-select form-select-sm" @bind="_protDto.CasoContaminado">
+                                            <option value="Limpia">Limpia</option>
+                                            <option value="Limpia-Contaminada">Limpia-Contaminada</option>
+                                            <option value="Contaminada">Contaminada</option>
+                                            <option value="Sucia / Infectada">Sucia / Infectada</option>
+                                        </select>
+                                    </div>
+
+                                    <div class="col-md-4 position-relative">
+                                        <label class="form-label mb-0 fw-semibold">Antisepsia / Lavado <small class="text-muted fw-normal">(stock)</small></label>
+                                        <input type="text" class="form-control form-control-sm" autocomplete="off"
+                                               disabled="@_descargadoAntisepsia"
+                                               @bind="_protDto.Lavado" @bind:event="oninput"
+                                               @onfocus="() => AbrirSugerenciasStockProtAsync(1)"
+                                               @onblur="CerrarSugerenciasStockProtAsync"
+                                               placeholder="Buscar en stock..." />
+                                        @if (_sugStockProtTipo == 1)
+                                        {
+                                            var sugs = FiltrarStock(_protDto.Lavado);
+                                            <div class="list-group position-absolute start-0 bg-white border rounded shadow-sm mt-1" style="z-index:1060; min-width:250px; max-height:190px; overflow-y:auto;">
+                                                @if (sugs.Count == 0)
+                                                {
+                                                    <div class="list-group-item py-1 px-2 text-muted small">Sin bienes en stock</div>
+                                                }
+                                                else
+                                                {
+                                                    @foreach (var prod in sugs)
+                                                    {
+                                                        var p = prod;
+                                                        <button type="button" class="list-group-item list-group-item-action py-1 px-2 small d-flex justify-content-between align-items-center gap-2 text-start"
+                                                                @onmousedown="() => SeleccionarStockAntisepsiaProt(p)">
+                                                            <span class="text-truncate">@p.DisplayName</span>
+                                                            <span class="badge text-bg-success text-nowrap">@p.Available.ToString("N2") @p.BaseUnitOfMeasureCode</span>
+                                                        </button>
+                                                    }
+                                                }
+                                            </div>
+                                        }
+                                        @if (_stockAntisepsia != null)
+                                        {
+                                            <div class="input-group input-group-sm mt-1">
+                                                <input type="number" step="0.01" min="0" max="@_stockAntisepsia.Available"
+                                                       class="form-control text-center @(_cantAntisepsia > _stockAntisepsia.Available ? "is-invalid" : "")"
+                                                       disabled="@_descargadoAntisepsia"
+                                                       value="@_cantAntisepsia" @onchange="OnCantAntisepsiaProtChanged" />
+                                                <span class="input-group-text bg-light text-secondary px-1" style="font-size:10px;">@_stockAntisepsia.BaseUnitOfMeasureCode</span>
+                                                @if (_descargadoAntisepsia)
+                                                {
+                                                    <span class="input-group-text bg-success text-white px-2" title="Descargado"><i class="bi bi-check-lg"></i></span>
+                                                }
+                                                else
+                                                {
+                                                    <button type="button" class="btn btn-outline-success px-2" disabled="@(_descargandoStock || _cantAntisepsia <= 0 || _cantAntisepsia > _stockAntisepsia.Available)"
+                                                            title="Descargar del inventario (máx. @_stockAntisepsia.Available.ToString("0.##") @_stockAntisepsia.BaseUnitOfMeasureCode)"
+                                                            @onclick="DescargarAntisepsiaProtAsync"><i class="bi bi-box-arrow-down"></i></button>
+                                                }
+                                            </div>
+                                            <div class="text-muted" style="font-size:10px;">Disponible: <strong>@_stockAntisepsia.Available.ToString("0.##") @_stockAntisepsia.BaseUnitOfMeasureCode</strong></div>
+                                        }
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label mb-0 fw-semibold">Unidad Electrocirugía</label>
+                                        <input type="text" class="form-control form-control-sm" @bind="_protDto.UnidadElectro" />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label mb-0 fw-semibold">Placa Retorno</label>
+                                        <input type="text" class="form-control form-control-sm" @bind="_protDto.LocalizacionPlaca" />
+                                    </div>
+
+                                    <div class="col-12 position-relative">
+                                        <label class="form-label mb-0 fw-semibold text-primary">Bien de Gasas <small class="text-muted fw-normal">(elija ítem con stock para limitar cantidades)</small></label>
+                                        <div class="input-group input-group-sm">
+                                            <input type="text" class="form-control" autocomplete="off"
+                                                   disabled="@_descargadoGasas"
+                                                   @bind="_filtroGasasStock" @bind:event="oninput"
+                                                   @onfocus="() => AbrirSugerenciasStockProtAsync(2)"
+                                                   @onblur="CerrarSugerenciasStockProtAsync"
+                                                   placeholder="Buscar gasas en stock..." />
+                                            @if (_stockGasas != null)
+                                            {
+                                                <span class="input-group-text bg-light text-secondary fw-semibold" style="font-size:11px;">
+                                                    Disp: @_stockGasas.Available.ToString("0.##") @_stockGasas.BaseUnitOfMeasureCode
+                                                </span>
+                                                @if (_descargadoGasas)
+                                                {
+                                                    <span class="input-group-text bg-success text-white px-2" title="Gasas descargadas del inventario"><i class="bi bi-check-lg me-1"></i>Descargado</span>
+                                                }
+                                                else
+                                                {
+                                                    <button type="button" class="btn btn-outline-success px-2"
+                                                            disabled="@(_descargandoStock || TotalGasasUsadasProt <= 0 || GasasExcedenStockProt)"
+                                                            title="Descargar total de gasas usadas (@TotalGasasUsadasProt @_stockGasas.BaseUnitOfMeasureCode)"
+                                                            @onclick="DescargarGasasProtAsync">
+                                                        <i class="bi bi-box-arrow-down me-1"></i>Descargar (@TotalGasasUsadasProt)
+                                                    </button>
+                                                }
+                                            }
+                                        </div>
+                                        @if (_sugStockProtTipo == 2)
+                                        {
+                                            var sugs = FiltrarStock(_filtroGasasStock);
+                                            <div class="list-group position-absolute start-0 end-0 bg-white border rounded shadow-sm mt-1" style="z-index:1060; max-height:190px; overflow-y:auto;">
+                                                @if (sugs.Count == 0)
+                                                {
+                                                    <div class="list-group-item py-1 px-2 text-muted small">Sin bienes en stock</div>
+                                                }
+                                                else
+                                                {
+                                                    @foreach (var prod in sugs)
+                                                    {
+                                                        var p = prod;
+                                                        <button type="button" class="list-group-item list-group-item-action py-1 px-2 small d-flex justify-content-between align-items-center gap-2 text-start"
+                                                                @onmousedown="() => SeleccionarStockGasasProt(p)">
+                                                            <span class="text-truncate">@p.DisplayName</span>
+                                                            <span class="badge text-bg-success text-nowrap">@p.Available.ToString("N2") @p.BaseUnitOfMeasureCode</span>
+                                                        </button>
+                                                    }
+                                                }
+                                            </div>
+                                        }
+                                        @if (GasasExcedenStockProt && _stockGasas != null)
+                                        {
+                                            <div class="text-danger fw-semibold mt-1" style="font-size:11px;">
+                                                El total de gasas (@TotalGasasUsadasProt) supera el stock disponible (@_stockGasas.Available.ToString("0.##") @_stockGasas.BaseUnitOfMeasureCode).
+                                            </div>
+                                        }
+                                    </div>
+
+                                    <div class="col-md-4">
+                                        <label class="form-label mb-0 fw-bold text-primary">Gasas Iniciales</label>
+                                        <input type="number" min="0" max="@(_stockGasas != null ? (int)Math.Floor(_stockGasas.Available) : 9999)"
+                                               class="form-control form-control-sm @(GasasExcedenStockProt ? "is-invalid" : "")"
+                                               disabled="@_descargadoGasas"
+                                               value="@_protDto.GasasIniciales" @onchange="OnGasasInicialesProtChanged" />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label mb-0 fw-bold text-primary">Gasas Adicionales</label>
+                                        <input type="number" min="0" max="@(_stockGasas != null ? Math.Max(0, (int)Math.Floor(_stockGasas.Available) - ParseEnteroProt(_protDto.GasasIniciales)) : 9999)"
+                                               class="form-control form-control-sm @(GasasExcedenStockProt ? "is-invalid" : "")"
+                                               disabled="@_descargadoGasas"
+                                               value="@_protDto.GasasAdicionales" @onchange="OnGasasAdicionalesProtChanged" />
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label mb-0 fw-bold text-success">Recuento Final</label>
+                                        <input type="text" class="form-control form-control-sm" @bind="_protDto.GasasRecuentoFinal" />
+                                    </div>
+
+                                    <div class="col-md-6 position-relative">
+                                        <label class="form-label mb-0 fw-semibold">Conteo Compresas / Cotonoides <small class="text-muted fw-normal">(stock opcional)</small></label>
+                                        <input type="text" class="form-control form-control-sm" @bind="_protDto.Compresas" placeholder="Ej: Completas" />
+                                        <div class="input-group input-group-sm mt-1">
+                                            <input type="text" class="form-control" autocomplete="off"
+                                                   disabled="@_descargadoCompresas"
+                                                   @bind="_filtroCompresasStock" @bind:event="oninput"
+                                                   @onfocus="() => AbrirSugerenciasStockProtAsync(3)"
+                                                   @onblur="CerrarSugerenciasStockProtAsync"
+                                                   placeholder="Elegir compresas en stock..." />
+                                            @if (_stockCompresas != null)
+                                            {
+                                                <input type="number" step="0.01" min="0" max="@_stockCompresas.Available"
+                                                       class="form-control text-center @(_cantCompresas > _stockCompresas.Available ? "is-invalid" : "")"
+                                                       style="max-width:65px;" disabled="@_descargadoCompresas"
+                                                       value="@_cantCompresas" @onchange="OnCantCompresasProtChanged" />
+                                                <span class="input-group-text bg-light text-secondary px-1" style="font-size:10px;">@_stockCompresas.BaseUnitOfMeasureCode</span>
+                                                @if (_descargadoCompresas)
+                                                {
+                                                    <span class="input-group-text bg-success text-white px-2" title="Descargado"><i class="bi bi-check-lg"></i></span>
+                                                }
+                                                else
+                                                {
+                                                    <button type="button" class="btn btn-outline-success px-2" disabled="@(_descargandoStock || _cantCompresas <= 0 || _cantCompresas > _stockCompresas.Available)"
+                                                            title="Descargar del inventario (máx. @_stockCompresas.Available.ToString("0.##") @_stockCompresas.BaseUnitOfMeasureCode)"
+                                                            @onclick="DescargarCompresasProtAsync"><i class="bi bi-box-arrow-down"></i></button>
+                                                }
+                                            }
+                                        </div>
+                                        @if (_sugStockProtTipo == 3)
+                                        {
+                                            var sugs = FiltrarStock(_filtroCompresasStock);
+                                            <div class="list-group position-absolute start-0 end-0 bg-white border rounded shadow-sm mt-1" style="z-index:1060; max-height:190px; overflow-y:auto;">
+                                                @if (sugs.Count == 0)
+                                                {
+                                                    <div class="list-group-item py-1 px-2 text-muted small">Sin bienes en stock</div>
+                                                }
+                                                else
+                                                {
+                                                    @foreach (var prod in sugs)
+                                                    {
+                                                        var p = prod;
+                                                        <button type="button" class="list-group-item list-group-item-action py-1 px-2 small d-flex justify-content-between align-items-center gap-2 text-start"
+                                                                @onmousedown="() => SeleccionarStockCompresasProt(p)">
+                                                            <span class="text-truncate">@p.DisplayName</span>
+                                                            <span class="badge text-bg-success text-nowrap">@p.Available.ToString("N2") @p.BaseUnitOfMeasureCode</span>
+                                                        </button>
+                                                    }
+                                                }
+                                            </div>
+                                        }
+                                        @if (_stockCompresas != null)
+                                        {
+                                            <div class="text-muted" style="font-size:10px;">Disponible: <strong>@_stockCompresas.Available.ToString("0.##") @_stockCompresas.BaseUnitOfMeasureCode</strong></div>
+                                        }
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label mb-0 fw-semibold">Paciente Transferido A</label>
+                                        <input type="text" class="form-control form-control-sm" @bind="_protDto.TransferidoA" />
+                                    </div>
+
+                                    <div class="col-12">
+                                        <label class="form-label mb-0 fw-semibold">Observaciones de Enfermería de Quirófano</label>
+                                        <textarea class="form-control form-control-sm" rows="3" @bind="_protDto.ObservacionesEnfermeria"></textarea>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
@@ -1679,6 +2049,22 @@ else if (_paciente != null)
         var loaded = await QuirofanoService.ObtenerMonitorizacionAnestesiaAsync(IdOrden, Nhcl, _idCirugiaActiva);
         _productosAnestesiaInhalatoria = await QuirofanoService.ObtenerProductosAnestesiaInhalatoriaAsync();
         SincronizarSeleccionAnestesiaInhalatoria(loaded);
+
+        _protDto = await QuirofanoService.ObtenerProtocoloQuirurgicoAsync(IdOrden, Nhcl, _idCirugiaActiva);
+        _mensajeProtocolo = string.Empty;
+        _esErrorProtocolo = false;
+        _stockAntisepsia = null;
+        _descargadoAntisepsia = false;
+        _stockGasas = null;
+        _filtroGasasStock = string.Empty;
+        _descargadoGasas = false;
+        _stockCompresas = null;
+        _filtroCompresasStock = string.Empty;
+        _descargadoCompresas = false;
+        var cirProtActiva = _cirugiasOrden.FirstOrDefault(c => c.IdCirugia == _idCirugiaActiva);
+        if (cirProtActiva != null && string.IsNullOrWhiteSpace(_protDto.Principal) && !string.IsNullOrWhiteSpace(cirProtActiva.Procedimiento))
+            _protDto.Principal = cirProtActiva.Procedimiento;
+        CalcularDuracionCirugiaProtocolo();
 
         // Autocompletar datos ya guardados del paciente y de la cirugía programada (si aplica)
         if (!loaded.FechaNacimiento.HasValue && p.FechaNacimiento.HasValue)
@@ -2776,4 +3162,278 @@ else if (_paciente != null)
     }
 
     private static string F(double v) => v.ToString("0.0", CultureInfo.InvariantCulture);
+
+    // ===== PROTOCOLO OPERATORIO Y CHEQUEO QUIRÚRGICO (Integrado directo) =====
+    private ProtocoloQuirurgicoCompletoDto _protDto = new();
+    private bool _guardandoProtocolo;
+    private string _mensajeProtocolo = string.Empty;
+    private bool _esErrorProtocolo;
+    private string _duracionCirugiaTexto = string.Empty;
+    private bool _errorHorarioCirugia;
+    private int _sugStockProtTipo; // 1=Antisepsia, 2=Gasas, 3=Compresas
+
+    private FarmacoStockDto? _stockAntisepsia;
+    private decimal _cantAntisepsia = 1m;
+    private bool _descargadoAntisepsia;
+
+    private FarmacoStockDto? _stockGasas;
+    private string _filtroGasasStock = string.Empty;
+    private bool _descargadoGasas;
+
+    private FarmacoStockDto? _stockCompresas;
+    private string _filtroCompresasStock = string.Empty;
+    private decimal _cantCompresas = 1m;
+    private bool _descargadoCompresas;
+
+    private static int ParseEnteroProt(string? val) => int.TryParse(val?.Trim(), out var n) && n > 0 ? n : 0;
+    private int TotalGasasUsadasProt => ParseEnteroProt(_protDto.GasasIniciales) + ParseEnteroProt(_protDto.GasasAdicionales);
+    private bool GasasExcedenStockProt => _stockGasas != null && TotalGasasUsadasProt > _stockGasas.Available;
+
+    private void OnHoraInicioProtChanged(ChangeEventArgs e)
+    {
+        _protDto.HoraInicio = e.Value?.ToString() ?? string.Empty;
+        CalcularDuracionCirugiaProtocolo();
+    }
+
+    private void OnHoraFinProtChanged(ChangeEventArgs e)
+    {
+        _protDto.HoraFin = e.Value?.ToString() ?? string.Empty;
+        CalcularDuracionCirugiaProtocolo();
+    }
+
+    private void CalcularDuracionCirugiaProtocolo()
+    {
+        _errorHorarioCirugia = false;
+        _duracionCirugiaTexto = string.Empty;
+        _protDto.DuracionMinutos = 0;
+
+        if (string.IsNullOrWhiteSpace(_protDto.HoraInicio) || string.IsNullOrWhiteSpace(_protDto.HoraFin))
+            return;
+
+        if (TimeSpan.TryParse(_protDto.HoraInicio, out var tIni) && TimeSpan.TryParse(_protDto.HoraFin, out var tFin))
+        {
+            if (tFin < tIni)
+            {
+                _errorHorarioCirugia = true;
+                _duracionCirugiaTexto = "Inválido (Fin anterior a Inicio)";
+                return;
+            }
+
+            var diff = tFin - tIni;
+            _protDto.DuracionMinutos = (int)diff.TotalMinutes;
+            _duracionCirugiaTexto = $"{diff.Hours}h {diff.Minutes}m";
+        }
+    }
+
+    private async Task GuardarProtocoloAsync()
+    {
+        if (_paciente == null) return;
+
+        CalcularDuracionCirugiaProtocolo();
+        if (_errorHorarioCirugia)
+        {
+            _esErrorProtocolo = true;
+            _mensajeProtocolo = "La hora de finalización no puede ser anterior a la hora de inicio de la cirugía.";
+            return;
+        }
+        if (GasasExcedenStockProt && _stockGasas != null)
+        {
+            _esErrorProtocolo = true;
+            _mensajeProtocolo = $"El total de gasas ({TotalGasasUsadasProt}) supera el stock disponible ({_stockGasas.Available:0.##} {_stockGasas.BaseUnitOfMeasureCode}).";
+            return;
+        }
+
+        _guardandoProtocolo = true;
+        _protDto.IdOrden = IdOrden;
+        _protDto.IdCirugia = _idCirugiaActiva;
+        _protDto.Nhcl = Nhcl;
+
+        var result = await QuirofanoService.GuardarProtocoloQuirurgicoAsync(
+            _protDto,
+            Session.CurrentUser?.IdUsuario ?? 1,
+            Session.CurrentUser?.NombreCompleto ?? "Cirujano");
+
+        _guardandoProtocolo = false;
+        _esErrorProtocolo = !result.Ok;
+        _mensajeProtocolo = result.Ok
+            ? "Protocolo Operatorio y Chequeo Quirúrgico guardados exitosamente."
+            : $"Error al guardar el Protocolo Quirúrgico: {result.Mensaje}";
+        if (result.Ok)
+            _cirugiasOrden = await QuirofanoService.ObtenerResumenCirugiasOrdenAsync(IdOrden, Nhcl);
+    }
+
+    private async Task ExportarProtocoloPdfAsync()
+    {
+        if (_paciente == null) return;
+        var bytes = ReportService.GenerarProtocoloQuirurgicoPdf(_paciente, _protDto);
+        await JS.InvokeVoidAsync("hosvetDownloadFile", $"ProtocoloQuirurgico_Orden_{IdOrden}.pdf", "application/pdf", Convert.ToBase64String(bytes));
+    }
+
+    private async Task AbrirSugerenciasStockProtAsync(int tipo)
+    {
+        await AsegurarCatalogoStockAsync();
+        _sugStockProtTipo = tipo;
+    }
+
+    private async Task CerrarSugerenciasStockProtAsync()
+    {
+        await Task.Delay(160);
+        _sugStockProtTipo = 0;
+    }
+
+    private void SeleccionarStockAntisepsiaProt(FarmacoStockDto prod)
+    {
+        _stockAntisepsia = prod;
+        _protDto.Lavado = prod.DisplayName;
+        _cantAntisepsia = Math.Min(1m, prod.DisponibleParaOrden);
+        _descargadoAntisepsia = false;
+        _sugStockProtTipo = 0;
+    }
+
+    private void SeleccionarStockGasasProt(FarmacoStockDto prod)
+    {
+        _stockGasas = prod;
+        _filtroGasasStock = prod.DisplayName;
+        _descargadoGasas = false;
+        _sugStockProtTipo = 0;
+        var maxDisp = (int)Math.Floor(prod.DisponibleParaOrden);
+        var ini = ParseEnteroProt(_protDto.GasasIniciales);
+        var adi = ParseEnteroProt(_protDto.GasasAdicionales);
+        if (ini + adi > maxDisp)
+        {
+            _protDto.GasasIniciales = Math.Min(ini, maxDisp).ToString();
+            _protDto.GasasAdicionales = Math.Max(0, Math.Min(adi, maxDisp - ParseEnteroProt(_protDto.GasasIniciales))).ToString();
+        }
+    }
+
+    private void SeleccionarStockCompresasProt(FarmacoStockDto prod)
+    {
+        _stockCompresas = prod;
+        _filtroCompresasStock = prod.DisplayName;
+        _cantCompresas = Math.Min(1m, prod.DisponibleParaOrden);
+        _descargadoCompresas = false;
+        _sugStockProtTipo = 0;
+    }
+
+    private void OnCantAntisepsiaProtChanged(ChangeEventArgs e)
+    {
+        var val = decimal.TryParse(e.Value?.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out var n) ? n : 0m;
+        if (val < 0m) val = 0m;
+        if (_stockAntisepsia != null && val > _stockAntisepsia.Available) val = _stockAntisepsia.Available;
+        _cantAntisepsia = val;
+    }
+
+    private void OnCantCompresasProtChanged(ChangeEventArgs e)
+    {
+        var val = decimal.TryParse(e.Value?.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out var n) ? n : 0m;
+        if (val < 0m) val = 0m;
+        if (_stockCompresas != null && val > _stockCompresas.Available) val = _stockCompresas.Available;
+        _cantCompresas = val;
+    }
+
+    private void OnGasasInicialesProtChanged(ChangeEventArgs e)
+    {
+        var val = int.TryParse(e.Value?.ToString(), out var n) && n >= 0 ? n : 0;
+        if (_stockGasas != null)
+        {
+            var maxIni = Math.Max(0, (int)Math.Floor(_stockGasas.Available) - ParseEnteroProt(_protDto.GasasAdicionales));
+            if (val > maxIni) val = maxIni;
+        }
+        _protDto.GasasIniciales = val.ToString();
+    }
+
+    private void OnGasasAdicionalesProtChanged(ChangeEventArgs e)
+    {
+        var val = int.TryParse(e.Value?.ToString(), out var n) && n >= 0 ? n : 0;
+        if (_stockGasas != null)
+        {
+            var maxAdi = Math.Max(0, (int)Math.Floor(_stockGasas.Available) - ParseEnteroProt(_protDto.GasasIniciales));
+            if (val > maxAdi) val = maxAdi;
+        }
+        _protDto.GasasAdicionales = val.ToString();
+    }
+
+    private async Task DescargarAntisepsiaProtAsync()
+    {
+        if (_stockAntisepsia == null) return;
+        if (await DescargarBienProtocoloAsync(_stockAntisepsia, _cantAntisepsia, "Protocolo-Antisepsia", "Antisepsia / Lavado quirúrgico"))
+            _descargadoAntisepsia = true;
+    }
+
+    private async Task DescargarGasasProtAsync()
+    {
+        if (_stockGasas == null) return;
+        if (await DescargarBienProtocoloAsync(_stockGasas, TotalGasasUsadasProt, "Protocolo-Gasas", $"Gasas quirúrgicas (Ini:{_protDto.GasasIniciales} Adic:{_protDto.GasasAdicionales})"))
+            _descargadoGasas = true;
+    }
+
+    private async Task DescargarCompresasProtAsync()
+    {
+        if (_stockCompresas == null) return;
+        if (await DescargarBienProtocoloAsync(_stockCompresas, _cantCompresas, "Protocolo-Compresas", $"Compresas / Cotonoides ({_protDto.Compresas})"))
+            _descargadoCompresas = true;
+    }
+
+    private async Task<bool> DescargarBienProtocoloAsync(FarmacoStockDto item, decimal cantidad, string modulo, string indicaciones)
+    {
+        if (_paciente == null || IdOrden <= 0 || Nhcl <= 0) return false;
+        if (cantidad <= 0m)
+        {
+            _esErrorProtocolo = true;
+            _mensajeProtocolo = "Ingrese una cantidad mayor a cero.";
+            return false;
+        }
+        _descargandoStock = true;
+        try
+        {
+            await AsegurarCatalogoStockAsync(forzar: true);
+            var actual = _catalogoStock.FirstOrDefault(x => x.Id == item.Id || x.Number == item.Number);
+            var dispOrden = actual?.DisponibleParaOrden ?? 0m;
+            if (actual == null || dispOrden < cantidad)
+            {
+                _esErrorProtocolo = true;
+                _mensajeProtocolo = $"Stock insuficiente para {item.DisplayName} (disponible para esta orden: {dispOrden:0.##} {item.BaseUnitOfMeasureCode}).";
+                return false;
+            }
+            var sede = Session.Localidad > 0 ? Session.Localidad : 1;
+            var idUsuario = Session.CurrentUser?.IdUsuario ?? 1;
+            var prodQui = new ProductoQuirofanoDto
+            {
+                OrdenId = IdOrden,
+                Nhcl = Nhcl,
+                CodigoProd = item.Number,
+                ProdDescripcion = item.DisplayName,
+                PrecioProd = item.UnitPrice,
+                StockProd = (int)Math.Ceiling(dispOrden),
+                CantProd = cantidad,
+                Via = "TOP",
+                Hora = DateTime.Now.ToString("HH:mm"),
+                IndicacionesProd = indicaciones,
+                Modulo = modulo,
+                MedBodega = actual.Location,
+                MedMedida = actual.BaseUnitOfMeasureCode,
+                Iniciales = Session.CurrentUser?.Iniciales ?? "QX",
+                Funcion = "Quirófano",
+                Funcionario = Session.CurrentUser?.NombreCompleto ?? "Quirófano"
+            };
+            var ok = await QuirofanoService.AgregarProductoQuirofanoAsync(prodQui, idUsuario, sede, "QUI");
+            if (!ok)
+            {
+                _esErrorProtocolo = true;
+                _mensajeProtocolo = $"No se pudo registrar {item.DisplayName} en quirófano.";
+                return false;
+            }
+            await AsegurarCatalogoStockAsync(forzar: true);
+            _esErrorProtocolo = false;
+            _mensajeProtocolo = $"{item.DisplayName} ({cantidad:0.##} {actual.BaseUnitOfMeasureCode}) aplicado y descargado del inventario.";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _esErrorProtocolo = true;
+            _mensajeProtocolo = $"Error al descargar del inventario: {ex.Message}";
+            return false;
+        }
+        finally { _descargandoStock = false; }
+    }
 }
