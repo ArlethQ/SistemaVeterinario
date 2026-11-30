@@ -647,14 +647,28 @@ else if (paciente != null)
                                             <a href="@arc.Url" target="_blank" class="fw-semibold text-decoration-none">
                                                 📄 @arc.Nombre
                                             </a>
-                                            @if (!string.IsNullOrWhiteSpace(arc.Comentario))
+                                            @if (_archivoEditandoComentario == arc.Nombre)
                                             {
-                                                <div class="small text-muted mt-1">@arc.Comentario</div>
+                                                <div class="input-group input-group-sm mt-1">
+                                                    <input type="text" class="form-control form-control-sm" placeholder="Escriba un comentario para este archivo..."
+                                                           @bind="_textoEditandoComentario" />
+                                                    <button type="button" class="btn btn-success btn-sm px-2" @onclick="GuardarComentarioArchivoQuirurgico">Guardar</button>
+                                                    <button type="button" class="btn btn-outline-secondary btn-sm px-2" @onclick="CancelarEditarComentarioArchivo">Cancelar</button>
+                                                </div>
+                                            }
+                                            else if (!string.IsNullOrWhiteSpace(arc.Comentario))
+                                            {
+                                                <div class="small text-secondary mt-1 p-1 px-2 bg-light rounded border-start border-3 border-primary">
+                                                    <i class="bi bi-chat-left-dots text-primary me-1"></i>@arc.Comentario
+                                                </div>
                                             }
                                         </td>
                                         <td>@arc.Fecha.ToString("yyyy-MM-dd HH:mm")</td>
                                         <td><span class="badge bg-light text-dark border">@arc.TamanoTexto</span></td>
-                                        <td class="text-center">
+                                        <td class="text-center text-nowrap">
+                                            <button type="button" class="btn btn-xs btn-outline-info text-dark py-0 px-2 me-1" title="@(string.IsNullOrWhiteSpace(arc.Comentario) ? "Agregar comentario" : "Editar comentario")" @onclick="() => IniciarEditarComentarioArchivo(arc.Nombre, arc.Comentario)">
+                                                <i class="bi bi-chat-left-text me-1"></i>@(string.IsNullOrWhiteSpace(arc.Comentario) ? "Comentar" : "Editar")
+                                            </button>
                                             <a href="@arc.Url" download="@arc.Nombre" class="btn btn-xs btn-outline-primary py-0 px-2 me-1">Descargar</a>
                                             <button class="btn btn-xs btn-outline-danger py-0 px-2" @onclick="() => EliminarArchivoQuirurgico(arc.Nombre)">Eliminar</button>
                                         </td>
@@ -958,6 +972,30 @@ else if (paciente != null)
         {
             _subiendoArchivoQuirurgico = false;
         }
+    }
+
+    private string? _archivoEditandoComentario;
+    private string _textoEditandoComentario = string.Empty;
+
+    private void IniciarEditarComentarioArchivo(string nombre, string? comentario)
+    {
+        _archivoEditandoComentario = nombre;
+        _textoEditandoComentario = comentario ?? string.Empty;
+    }
+
+    private void CancelarEditarComentarioArchivo()
+    {
+        _archivoEditandoComentario = null;
+        _textoEditandoComentario = string.Empty;
+    }
+
+    private void GuardarComentarioArchivoQuirurgico()
+    {
+        if (string.IsNullOrWhiteSpace(_archivoEditandoComentario)) return;
+        ArchivoComentarioHelper.GuardarComentario(DirectorioFisico, _archivoEditandoComentario, _textoEditandoComentario);
+        _archivoEditandoComentario = null;
+        _textoEditandoComentario = string.Empty;
+        CargarArchivosQuirurgicos();
     }
 
     private void EliminarArchivoQuirurgico(string nombre)

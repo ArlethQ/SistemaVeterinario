@@ -430,6 +430,8 @@ public sealed class OrdenHospitalizacionColaDto
     public string JaulaCodigo { get; set; } = string.Empty;
     public bool YaIngresado { get; set; }
     public bool TieneSoap { get; set; } = true;
+    public int UltimoOrdenSoapId { get; set; }
+    public bool TieneAlgunSoap => TieneSoap || UltimoOrdenSoapId > 0;
     public bool RequiereHospitalizacion { get; set; }
     public bool RequiereCirugia { get; set; }
 

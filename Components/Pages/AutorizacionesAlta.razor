@@ -388,7 +388,8 @@
                                         <td>
                                             @if (!string.IsNullOrEmpty(a.ArchivoUrl))
                                             {
-                                                <div class="d-flex align-items-center gap-1">
+                                                var comAuth = ArchivoComentarioHelper.ObtenerComentarioPorUrl(Environment.WebRootPath, a.ArchivoUrl);
+                                                <div class="d-flex align-items-center gap-1 flex-wrap">
                                                     <a href="@a.ArchivoUrl" target="_blank" class="btn btn-xs btn-outline-success py-1 px-2 d-inline-flex align-items-center text-truncate shadow-sm" style="max-width: 240px;" title="Ver o descargar archivo firmado (@a.ArchivoNombre)">
                                                         @if (a.ArchivoNombre?.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) == true)
                                                         {
@@ -404,6 +405,10 @@
                                                         }
                                                         <span class="text-truncate">@(string.IsNullOrEmpty(a.ArchivoNombre) ? "Ver Firmado" : a.ArchivoNombre)</span>
                                                     </a>
+                                                    <button type="button" class="btn btn-xs btn-outline-info text-dark py-1 px-2" title="@(string.IsNullOrWhiteSpace(comAuth) ? "Agregar comentario al archivo" : "Editar comentario")"
+                                                            @onclick="() => IniciarEditarComentarioAuth(a.ArchivoUrl!, comAuth)">
+                                                        <i class="bi bi-chat-left-text"></i>
+                                                    </button>
                                                     <label class="btn btn-xs btn-outline-secondary py-1 px-2 mb-0" style="cursor: pointer;" title="Reemplazar archivo firmado">
                                                         <i class="bi bi-arrow-repeat"></i>
                                                         <InputFile OnChange="@(e => SubirArchivoFirmadoAsync(e, a))" accept="image/*,application/pdf,.doc,.docx" style="display: none;" />
@@ -412,6 +417,20 @@
                                                         <i class="bi bi-trash3"></i>
                                                     </button>
                                                 </div>
+                                                @if (_urlEditandoComentarioAuth == a.ArchivoUrl)
+                                                {
+                                                    <div class="input-group input-group-sm mt-1">
+                                                        <input type="text" class="form-control form-control-sm" placeholder="Comentario del archivo..." @bind="_textoEditandoComentarioAuth" />
+                                                        <button type="button" class="btn btn-success btn-sm px-2" @onclick="GuardarComentarioAuth">Guardar</button>
+                                                        <button type="button" class="btn btn-outline-secondary btn-sm px-2" @onclick="() => _urlEditandoComentarioAuth = null">Cancelar</button>
+                                                    </div>
+                                                }
+                                                else if (!string.IsNullOrWhiteSpace(comAuth))
+                                                {
+                                                    <div class="small text-secondary mt-1 p-1 px-2 bg-light rounded border-start border-3 border-primary">
+                                                        <i class="bi bi-chat-left-dots text-primary me-1"></i>@comAuth
+                                                    </div>
+                                                }
                                             }
                                             else
                                             {
@@ -1033,6 +1052,23 @@
             MensajeAlerta = $"Error al subir archivo firmado: {ex.Message}";
             EsErrorAlerta = true;
         }
+    }
+
+    private string? _urlEditandoComentarioAuth;
+    private string _textoEditandoComentarioAuth = string.Empty;
+
+    private void IniciarEditarComentarioAuth(string archivoUrl, string? actual)
+    {
+        _urlEditandoComentarioAuth = archivoUrl;
+        _textoEditandoComentarioAuth = actual ?? string.Empty;
+    }
+
+    private void GuardarComentarioAuth()
+    {
+        if (string.IsNullOrWhiteSpace(_urlEditandoComentarioAuth)) return;
+        ArchivoComentarioHelper.GuardarComentarioPorUrl(Environment.WebRootPath, _urlEditandoComentarioAuth, _textoEditandoComentarioAuth);
+        _urlEditandoComentarioAuth = null;
+        _textoEditandoComentarioAuth = string.Empty;
     }
 
     private async Task EliminarArchivoFirmadoAsync(AutorizacionClinicaDto item)

@@ -390,11 +390,33 @@
 
                                         @if (!string.IsNullOrWhiteSpace(doc.Autorizacion?.ArchivoUrl))
                                         {
+                                            var comDocIng = ArchivoComentarioHelper.ObtenerComentarioPorUrl(Env.WebRootPath, doc.Autorizacion.ArchivoUrl);
                                             <a class="btn btn-sm btn-link text-decoration-none fw-semibold" href="@doc.Autorizacion.ArchivoUrl" target="_blank" rel="noopener">
                                                 <i class="bi bi-paperclip me-1"></i>Ver escaneo (@doc.Autorizacion.ArchivoNombre)
                                             </a>
+                                            <button type="button" class="btn btn-sm btn-outline-info text-dark py-0 px-2" @onclick="() => IniciarEditarComentarioArchivoModal(doc.Autorizacion.ArchivoUrl!, comDocIng)">
+                                                <i class="bi bi-chat-left-text me-1"></i>@(string.IsNullOrWhiteSpace(comDocIng) ? "Comentar" : "Editar comentario")
+                                            </button>
                                         }
                                     </div>
+                                    @if (!string.IsNullOrWhiteSpace(doc.Autorizacion?.ArchivoUrl))
+                                    {
+                                        var comDocIngShow = ArchivoComentarioHelper.ObtenerComentarioPorUrl(Env.WebRootPath, doc.Autorizacion.ArchivoUrl);
+                                        if (_claveEditandoComentarioModal == doc.Autorizacion.ArchivoUrl)
+                                        {
+                                            <div class="input-group input-group-sm mt-2">
+                                                <input type="text" class="form-control form-control-sm" placeholder="Comentario para este escaneo..." @bind="_textoEditandoComentarioModal" />
+                                                <button type="button" class="btn btn-success btn-sm px-2" @onclick="GuardarComentarioArchivoModal">Guardar</button>
+                                                <button type="button" class="btn btn-outline-secondary btn-sm px-2" @onclick="() => _claveEditandoComentarioModal = null">Cancelar</button>
+                                            </div>
+                                        }
+                                        else if (!string.IsNullOrWhiteSpace(comDocIngShow))
+                                        {
+                                            <div class="small text-secondary mt-2 p-1 px-2 bg-light rounded border-start border-3 border-primary">
+                                                <i class="bi bi-chat-left-dots text-primary me-1"></i>@comDocIngShow
+                                            </div>
+                                        }
+                                    }
                                 </div>
                             </div>
                         }
@@ -736,7 +758,7 @@
                                         <div class="card border-0 shadow-sm h-100">
                                             <div class="card-header bg-white fw-bold text-primary py-2 d-flex justify-content-between align-items-center">
                                                 <span><i class="bi bi-calendar2-check me-1"></i>Cirugía Programada</span>
-                                                @if (!EstaPestanaBloqueada("cirugia"))
+                                                @if (_ordenModal.RequiereHospitalizacion && !EstaPestanaBloqueada("cirugia"))
                                                 {
                                                     <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2" @onclick='() => CambiarPestanaModalAsync("cirugia")'>Ir a Programación</button>
                                                 }
@@ -777,25 +799,50 @@
                                                 <div class="d-flex flex-column gap-2">
                                                     @foreach (var auth in _resumenAutorizaciones)
                                                     {
-                                                        <div class="p-2 bg-light rounded border d-flex justify-content-between align-items-center flex-wrap gap-2">
-                                                            <div>
-                                                                <div class="fw-semibold text-dark">@auth.Documento</div>
-                                                                @if (!string.IsNullOrWhiteSpace(auth.ArchivoUrl))
-                                                                {
-                                                                    <span class="badge text-bg-success">Firmado / Escaneado</span>
-                                                                }
-                                                                else
-                                                                {
-                                                                    <span class="badge text-bg-info">Emitido sin escaneo</span>
-                                                                }
+                                                        var comAuthRes = !string.IsNullOrWhiteSpace(auth.ArchivoUrl)
+                                                            ? ArchivoComentarioHelper.ObtenerComentarioPorUrl(Env.WebRootPath, auth.ArchivoUrl)
+                                                            : null;
+                                                        <div class="p-2 bg-light rounded border d-flex flex-column gap-1">
+                                                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                                                <div>
+                                                                    <div class="fw-semibold text-dark">@auth.Documento</div>
+                                                                    @if (!string.IsNullOrWhiteSpace(auth.ArchivoUrl))
+                                                                    {
+                                                                        <span class="badge text-bg-success">Firmado / Escaneado</span>
+                                                                    }
+                                                                    else
+                                                                    {
+                                                                        <span class="badge text-bg-info">Emitido sin escaneo</span>
+                                                                    }
+                                                                </div>
+                                                                <div class="d-flex gap-1 flex-wrap">
+                                                                    @if (!string.IsNullOrWhiteSpace(auth.ArchivoUrl))
+                                                                    {
+                                                                        <a class="btn btn-xs btn-outline-success py-0 px-2" href="@auth.ArchivoUrl" target="_blank" rel="noopener">Ver escaneo</a>
+                                                                        <button type="button" class="btn btn-xs btn-outline-info text-dark py-0 px-2" title="Agregar o editar comentario" @onclick="() => IniciarEditarComentarioArchivoModal(auth.ArchivoUrl!, comAuthRes)">
+                                                                            <i class="bi bi-chat-left-text me-1"></i>@(string.IsNullOrWhiteSpace(comAuthRes) ? "Comentar" : "Editar")
+                                                                        </button>
+                                                                    }
+                                                                    <button type="button" class="btn btn-xs btn-outline-dark py-0 px-2 app-doc-action app-doc-print" @onclick="() => ImprimirResumenAutorizacionAsync(auth)"><i class="bi bi-printer" aria-hidden="true"></i> Imprimir</button>
+                                                                </div>
                                                             </div>
-                                                            <div class="d-flex gap-1">
-                                                                @if (!string.IsNullOrWhiteSpace(auth.ArchivoUrl))
+                                                            @if (!string.IsNullOrWhiteSpace(auth.ArchivoUrl))
+                                                            {
+                                                                if (_claveEditandoComentarioModal == auth.ArchivoUrl)
                                                                 {
-                                                                    <a class="btn btn-xs btn-outline-success py-0 px-2" href="@auth.ArchivoUrl" target="_blank" rel="noopener">Ver escaneo</a>
+                                                                    <div class="input-group input-group-sm mt-1">
+                                                                        <input type="text" class="form-control form-control-sm" placeholder="Comentario para este escaneo..." @bind="_textoEditandoComentarioModal" />
+                                                                        <button type="button" class="btn btn-success btn-sm px-2" @onclick="GuardarComentarioArchivoModal">Guardar</button>
+                                                                        <button type="button" class="btn btn-outline-secondary btn-sm px-2" @onclick="() => _claveEditandoComentarioModal = null">Cancelar</button>
+                                                                    </div>
                                                                 }
-                                                                <button type="button" class="btn btn-xs btn-outline-dark py-0 px-2 app-doc-action app-doc-print" @onclick="() => ImprimirResumenAutorizacionAsync(auth)"><i class="bi bi-printer" aria-hidden="true"></i> Imprimir</button>
-                                                            </div>
+                                                                else if (!string.IsNullOrWhiteSpace(comAuthRes))
+                                                                {
+                                                                    <div class="small text-secondary p-1 px-2 bg-white rounded border-start border-3 border-primary">
+                                                                        <i class="bi bi-chat-left-dots text-primary me-1"></i>@comAuthRes
+                                                                    </div>
+                                                                }
+                                                            }
                                                         </div>
                                                     }
                                                 </div>
@@ -865,14 +912,27 @@
                                                                         <tr>
                                                                             <td>
                                                                                 <div class="fw-semibold text-dark text-break">@ex.Nombre</div>
-                                                                                @if (!string.IsNullOrWhiteSpace(ex.Comentario))
+                                                                                @if (_nombreEditandoComentarioPreq == ex.Nombre)
                                                                                 {
-                                                                                    <div class="text-muted small">@ex.Comentario</div>
+                                                                                    <div class="input-group input-group-sm mt-1">
+                                                                                        <input type="text" class="form-control form-control-sm" placeholder="Escriba un comentario para este examen..." @bind="_textoEditandoComentarioPreq" />
+                                                                                        <button type="button" class="btn btn-success btn-sm px-2" @onclick="GuardarComentarioPreqEditado">Guardar</button>
+                                                                                        <button type="button" class="btn btn-outline-secondary btn-sm px-2" @onclick="() => _nombreEditandoComentarioPreq = null">Cancelar</button>
+                                                                                    </div>
+                                                                                }
+                                                                                else if (!string.IsNullOrWhiteSpace(ex.Comentario))
+                                                                                {
+                                                                                    <div class="small text-secondary mt-1 p-1 px-2 bg-light rounded border-start border-3 border-primary">
+                                                                                        <i class="bi bi-chat-left-dots text-primary me-1"></i>@ex.Comentario
+                                                                                    </div>
                                                                                 }
                                                                             </td>
                                                                             <td>@ex.Fecha.ToString("dd/MM/yyyy HH:mm")</td>
                                                                             <td><span class="badge bg-light text-dark border">@FormatearTamanoArchivoPreq(ex.TamanoBytes)</span></td>
                                                                             <td class="text-center text-nowrap">
+                                                                                <button type="button" class="btn btn-xs btn-outline-info text-dark py-0 px-2 me-1" title="@(string.IsNullOrWhiteSpace(ex.Comentario) ? "Agregar comentario" : "Editar comentario")" @onclick="() => IniciarEditarComentarioPreq(ex)">
+                                                                                    <i class="bi bi-chat-left-text me-1"></i>@(string.IsNullOrWhiteSpace(ex.Comentario) ? "Comentar" : "Editar")
+                                                                                </button>
                                                                                 <a href="@ex.Url" target="_blank" rel="noopener" class="btn btn-xs btn-outline-primary py-0 px-2 me-1">Ver</a>
                                                                                 <a href="@ex.Url" download="@ex.Nombre" class="btn btn-xs btn-outline-secondary py-0 px-2 me-1">Descargar</a>
                                                                                 <button type="button" class="btn btn-xs btn-outline-danger py-0 px-2" @onclick="() => EliminarExamenPrequirurgico(ex.Nombre)">Quitar</button>
@@ -894,11 +954,23 @@
                     }
                     break;
                 case "soap":
-                    <FichaMedica @key="(_ordenModal.OrdenAtencionId, _pestanaModuloActiva)"
-                                 IdOrden="@_ordenModal.OrdenAtencionId"
-                                 Nhcl="@_ordenModal.Nhcl"
-                                 ModoModal="true"
-                                 SoloLectura="true" />
+                    {
+                        var ordenSoapVer = _ordenModal.TieneSoap
+                            ? _ordenModal.OrdenAtencionId
+                            : (_ordenModal.UltimoOrdenSoapId > 0 ? _ordenModal.UltimoOrdenSoapId : _ordenModal.OrdenAtencionId);
+                        if (!_ordenModal.TieneSoap && _ordenModal.UltimoOrdenSoapId > 0)
+                        {
+                            <div class="alert alert-info py-2 px-3 mb-2 small d-flex align-items-center gap-2">
+                                <i class="bi bi-info-circle-fill"></i>
+                                <span>Mostrando la última Historia Clínica SOAP registrada del paciente (<strong>Orden #@ordenSoapVer</strong>).</span>
+                            </div>
+                        }
+                        <FichaMedica @key="(ordenSoapVer, _pestanaModuloActiva)"
+                                     IdOrden="@ordenSoapVer"
+                                     Nhcl="@_ordenModal.Nhcl"
+                                     ModoModal="true"
+                                     SoloLectura="true" />
+                    }
                     break;
                 case "kardex":
                     <KardexEnfermeria @key="(_ordenModal.OrdenAtencionId, _pestanaModuloActiva)"
@@ -1403,20 +1475,24 @@
             .Where(t => Permisos.Permite(t.Permiso) ||
                 (t.Id == "diagnostico" && Permisos.Permite("/diagnostico/imagenologia")))
             .Where(t => _ordenModal is null
+                || t.Id != "cirugia"
+                || _ordenModal.RequiereHospitalizacion)
+            .Where(t => _ordenModal is null
                 || _ordenModal.TieneSoap
                 || _ordenModal.RequiereHospitalizacion
                 || t.Id == "resumen"
+                || t.Id == "soap"
                 || PestanasCirugia.Contains(t.Id));
 
     private bool EstaPestanaBloqueada(string id) =>
-        (_ordenModal is not null && id == "soap" && !_ordenModal.TieneSoap)
+        (_ordenModal is not null && id == "soap" && !_ordenModal.TieneAlgunSoap)
         || (_ordenModal is not null && PestanasCirugia.Contains(id) && !_ordenModal.RequiereCirugia)
         || (_ordenModal is not null && PestanasHospitalizacion.Contains(id) && !_ordenModal.RequiereHospitalizacion);
 
     private string MotivoBloqueoPestana(string id)
     {
-        if (_ordenModal is not null && id == "soap" && !_ordenModal.TieneSoap)
-            return "Módulo bloqueado: esta orden ingresó por cita de cirugía y no tuvo Historia Clínica SOAP";
+        if (_ordenModal is not null && id == "soap" && !_ordenModal.TieneAlgunSoap)
+            return "Módulo bloqueado: este paciente aún no tiene ninguna Historia Clínica SOAP registrada";
         if (_ordenModal is not null && PestanasCirugia.Contains(id) && !_ordenModal.RequiereCirugia)
             return "Módulo bloqueado: active Requiere Cirugía";
         if (_ordenModal is not null && PestanasHospitalizacion.Contains(id) && !_ordenModal.RequiereHospitalizacion)
@@ -1667,6 +1743,40 @@
                 .ToList();
         }
         catch { _examenesPrequirurgicos = []; }
+    }
+
+    private string? _claveEditandoComentarioModal;
+    private string _textoEditandoComentarioModal = string.Empty;
+    private string? _nombreEditandoComentarioPreq;
+    private string _textoEditandoComentarioPreq = string.Empty;
+
+    private void IniciarEditarComentarioArchivoModal(string archivoUrl, string? actual)
+    {
+        _claveEditandoComentarioModal = archivoUrl;
+        _textoEditandoComentarioModal = actual ?? string.Empty;
+    }
+
+    private void GuardarComentarioArchivoModal()
+    {
+        if (string.IsNullOrWhiteSpace(_claveEditandoComentarioModal)) return;
+        ArchivoComentarioHelper.GuardarComentarioPorUrl(Env.WebRootPath, _claveEditandoComentarioModal, _textoEditandoComentarioModal);
+        _claveEditandoComentarioModal = null;
+        _textoEditandoComentarioModal = string.Empty;
+    }
+
+    private void IniciarEditarComentarioPreq(ArchivoExamenPrequirurgico ex)
+    {
+        _nombreEditandoComentarioPreq = ex.Nombre;
+        _textoEditandoComentarioPreq = ex.Comentario ?? string.Empty;
+    }
+
+    private void GuardarComentarioPreqEditado()
+    {
+        if (string.IsNullOrWhiteSpace(_nombreEditandoComentarioPreq)) return;
+        ArchivoComentarioHelper.GuardarComentario(DirectorioFisicoPreq, _nombreEditandoComentarioPreq, _textoEditandoComentarioPreq);
+        _nombreEditandoComentarioPreq = null;
+        _textoEditandoComentarioPreq = string.Empty;
+        CargarExamenesPrequirurgicos();
     }
 
     private void OnExamenPreqSeleccionado(InputFileChangeEventArgs e)

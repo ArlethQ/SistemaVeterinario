@@ -1777,6 +1777,7 @@ public class HospitalizacionService : IHospitalizacionService
                 ISNULL(ing.ubicacionJaula, '') AS JaulaCodigo,
                 CAST(CASE WHEN ing.id IS NOT NULL THEN 1 ELSE 0 END AS BIT) AS YaIngresado,
                 CAST(CASE WHEN fm.sec IS NOT NULL THEN 1 ELSE 0 END AS BIT) AS TieneSoap,
+                COALESCE(CASE WHEN fm.sec IS NOT NULL THEN o.ordenAten_id ELSE NULL END, fmUlt.med_orden, 0) AS UltimoOrdenSoapId,
                 CAST(COALESCE(
                     ing.reqHospitalizacionOverride,
                     CAST(ISNULL(fm.med_requiereHospitalizacion, 0) AS BIT),
@@ -1809,6 +1810,13 @@ public class HospitalizacionService : IHospitalizacionService
                 WHERE fmTop.med_orden = o.ordenAten_id
                 ORDER BY fmTop.sec DESC
             ) fm
+            OUTER APPLY (
+                SELECT TOP (1) fmPrev.med_orden
+                FROM vt_fichamedica fmPrev
+                WHERE fmPrev.med_nhcl = o.ordenAten_nhcl
+                  AND ISNULL(fmPrev.med_orden, 0) > 0
+                ORDER BY fmPrev.med_fecha DESC, fmPrev.sec DESC
+            ) fmUlt
             WHERE (
                 (fm.sec IS NOT NULL AND ISNULL(fm.med_requiereHospitalizacion, 0) = 1)
                 OR ing.id IS NOT NULL
