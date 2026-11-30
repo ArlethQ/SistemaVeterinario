@@ -1380,11 +1380,7 @@ else if (_paciente != null)
                             </div>
                             <div class="card-body small">
                                 <div class="row g-2">
-                                    <div class="col-md-4">
-                                        <label class="form-label mb-1 fw-semibold">Fecha Cirugía</label>
-                                        <input type="date" class="form-control form-control-sm" @bind="_protDto.Fecha" />
-                                    </div>
-                                    <div class="col-md-4">
+                                    <div class="col-md-6">
                                         <label class="form-label mb-1 fw-semibold">Carácter de la Cirugía</label>
                                         <select class="form-select form-select-sm" @bind="_protDto.TipoCirugia">
                                             <option value="Electiva">Electiva / Programada</option>
@@ -1392,9 +1388,13 @@ else if (_paciente != null)
                                             <option value="Paliativa">Paliativa / Diagnóstica</option>
                                         </select>
                                     </div>
-                                    <div class="col-md-4">
-                                        <label class="form-label mb-1 fw-semibold">Sangrado Estimado (ml)</label>
-                                        <input type="number" class="form-control form-control-sm" @bind="_protDto.Sangrado" />
+                                    <div class="col-md-6">
+                                        <label class="form-label mb-1 fw-semibold">Uso de Drenajes</label>
+                                        <select class="form-select form-select-sm" @bind="_protDto.Drenaje">
+                                            <option value="0">Sin Drenaje</option>
+                                            <option value="1">Penrose / Pasivo</option>
+                                            <option value="2">Activo / Cerrado</option>
+                                        </select>
                                     </div>
 
                                     <!-- Horario y Duración de Cirugía -->
@@ -1445,11 +1445,6 @@ else if (_paciente != null)
                                     </div>
 
                                     <div class="col-12">
-                                        <label class="form-label mb-1 fw-semibold">Operación / Procedimiento Quirúrgico Realizado</label>
-                                        <input type="text" class="form-control form-control-sm" @bind="_protDto.Principal" placeholder="Ej: Ovariohisterectomía / Laparotomía Exploratoria / Osteosíntesis..." />
-                                    </div>
-
-                                    <div class="col-12">
                                         <label class="form-label mb-1 fw-semibold">Diéresis / Incisión y Abordaje</label>
                                         <textarea class="form-control form-control-sm" rows="2" @bind="_protDto.Incision" placeholder="Tipo de incisión, plano anatómico abordado..."></textarea>
                                     </div>
@@ -1469,25 +1464,9 @@ else if (_paciente != null)
                                         <textarea class="form-control form-control-sm" rows="2" @bind="_protDto.Sintesis" placeholder="Material de sutura y patrón empleado en fascia, subcutáneo y piel..."></textarea>
                                     </div>
 
-                                    <div class="col-md-6">
+                                    <div class="col-12">
                                         <label class="form-label mb-1 fw-semibold">Complicaciones Intraoperatorias</label>
                                         <input type="text" class="form-control form-control-sm" @bind="_protDto.Complicaciones" />
-                                    </div>
-                                    <div class="col-md-3">
-                                        <label class="form-label mb-1 fw-semibold">Envío Muestra Patología</label>
-                                        <select class="form-select form-select-sm" @bind="_protDto.Muestra">
-                                            <option value="NO">NO</option>
-                                            <option value="SI">SÍ (Histopatología)</option>
-                                            <option value="CULTIVO">SÍ (Cultivo)</option>
-                                        </select>
-                                    </div>
-                                    <div class="col-md-3">
-                                        <label class="form-label mb-1 fw-semibold">Uso de Drenajes</label>
-                                        <select class="form-select form-select-sm" @bind="_protDto.Drenaje">
-                                            <option value="0">Sin Drenaje</option>
-                                            <option value="1">Penrose / Pasivo</option>
-                                            <option value="2">Activo / Cerrado</option>
-                                        </select>
                                     </div>
                                 </div>
                             </div>
@@ -1502,15 +1481,11 @@ else if (_paciente != null)
                             </div>
                             <div class="card-body small">
                                 <div class="row g-2">
-                                    <div class="col-md-4">
+                                    <div class="col-md-5">
                                         <label class="form-label mb-0 fw-semibold">Quirófano / Sala #</label>
                                         <input type="number" class="form-control form-control-sm" @bind="_protDto.Sala" />
                                     </div>
-                                    <div class="col-md-4">
-                                        <label class="form-label mb-0 fw-semibold">Posición Quirúrgica</label>
-                                        <input type="text" class="form-control form-control-sm" @bind="_protDto.Posicion" />
-                                    </div>
-                                    <div class="col-md-4">
+                                    <div class="col-md-7">
                                         <label class="form-label mb-0 fw-semibold">Clasificación Herida</label>
                                         <select class="form-select form-select-sm" @bind="_protDto.CasoContaminado">
                                             <option value="Limpia">Limpia</option>
@@ -3225,10 +3200,31 @@ else if (_paciente != null)
         }
     }
 
+    private void SincronizarProtocoloDesdeMonitorizacion()
+    {
+        if (_dto.FechaConsentimiento.HasValue)
+            _protDto.Fecha = _dto.FechaConsentimiento.Value.Date;
+
+        if (!string.IsNullOrWhiteSpace(_dto.Procedimiento))
+            _protDto.Principal = _dto.Procedimiento.Trim();
+
+        if (_dto.PerdidasSanguineasMl.HasValue)
+            _protDto.Sangrado = (int)Math.Round(_dto.PerdidasSanguineasMl.Value);
+
+        if (!string.IsNullOrWhiteSpace(_dto.PosicionPaciente))
+            _protDto.Posicion = _dto.PosicionPaciente.Trim();
+
+        var muestraTxt = (_dto.MuestrasLaboratorio ?? string.Empty).Trim();
+        _protDto.Muestra = string.IsNullOrWhiteSpace(muestraTxt)
+            ? "NO"
+            : (muestraTxt.Contains("cultivo", StringComparison.OrdinalIgnoreCase) ? "CULTIVO" : "SI");
+    }
+
     private async Task GuardarProtocoloAsync()
     {
         if (_paciente == null) return;
 
+        SincronizarProtocoloDesdeMonitorizacion();
         CalcularDuracionCirugiaProtocolo();
         if (_errorHorarioCirugia)
         {
@@ -3265,6 +3261,7 @@ else if (_paciente != null)
     private async Task ExportarProtocoloPdfAsync()
     {
         if (_paciente == null) return;
+        SincronizarProtocoloDesdeMonitorizacion();
         var bytes = ReportService.GenerarProtocoloQuirurgicoPdf(_paciente, _protDto);
         await JS.InvokeVoidAsync("hosvetDownloadFile", $"ProtocoloQuirurgico_Orden_{IdOrden}.pdf", "application/pdf", Convert.ToBase64String(bytes));
     }
