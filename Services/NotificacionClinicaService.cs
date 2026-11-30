@@ -251,7 +251,7 @@ public sealed class NotificacionClinicaService : INotificacionClinicaService
                     else
                     {
                         ruta = o.IdOrden > 0 && o.Nhcl > 0 ? $"/consulta/fichamedica/{o.IdOrden}/{o.Nhcl}" : "/consulta/fichamedica";
-                        textoAccion = "Ir al SOAP";
+                        textoAccion = "Ir a la anamnesis";
                     }
 
                     items.Add(new NotificacionClinicaItemDto

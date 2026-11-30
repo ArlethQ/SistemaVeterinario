@@ -1833,7 +1833,7 @@ public class FarmaciaService : IFarmaciaService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error al consultar recetas SOAP en cola de Farmacia");
+            _logger.LogError(ex, "Error al consultar recetas de anamnesis en cola de Farmacia");
             return [];
         }
     }
@@ -2018,7 +2018,7 @@ public class FarmaciaService : IFarmaciaService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error al actualizar reserva de receta SOAP Orden {IdOrden}", receta.IdOrden);
+            _logger.LogError(ex, "Error al actualizar reserva de receta de anamnesis Orden {IdOrden}", receta.IdOrden);
             return (false, $"No se pudo actualizar la reserva: {ex.Message}");
         }
     }
@@ -2384,11 +2384,11 @@ public class FarmaciaService : IFarmaciaService
             }
 
             _inventarioService.InvalidarCacheCatalogo();
-            return (true, $"Receta SOAP Orden #{receta.IdOrden} completada: {comprados} medicamento(s) descargados del Kardex, {omitidos} no comprados (reserva liberada).");
+            return (true, $"Receta de anamnesis de la orden #{receta.IdOrden} completada: {comprados} medicamento(s) descargados del Kardex, {omitidos} no comprados (reserva liberada).");
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error al liquidar receta SOAP Orden {IdOrden}", receta.IdOrden);
+            _logger.LogError(ex, "Error al liquidar receta de anamnesis Orden {IdOrden}", receta.IdOrden);
             return (false, $"Error al procesar la receta: {ex.Message}");
         }
     }

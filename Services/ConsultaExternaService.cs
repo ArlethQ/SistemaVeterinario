@@ -513,7 +513,7 @@ public class ConsultaExternaService : IConsultaExternaService
                         SELECT 1 FROM vt_usuarios
                         WHERE user_numero = @MedIdUser AND user_estado = 'A' AND user_tipouser_numero = 1
                     )
-                        THROW 50001, 'La ficha SOAP finalizada es de solo lectura.', 1;
+                        THROW 50001, 'La anamnesis finalizada es de solo lectura.', 1;
 
                     IF NOT EXISTS (
                         SELECT 1 FROM vt_fichamedica f WITH (UPDLOCK, HOLDLOCK)
@@ -584,7 +584,7 @@ public class ConsultaExternaService : IConsultaExternaService
                               )
                           )
                     )
-                        THROW 50001, 'La orden ya no permite editar la ficha SOAP (fuera de las 24 horas posteriores al cierre o no asignada al mÃ©dico).', 1;
+                        THROW 50001, 'La orden ya no permite editar la anamnesis (fuera de las 24 horas posteriores al cierre o no asignada al mÃ©dico).', 1;
                     """, new { dto.MedOrden, dto.MedNhcl, EsAdmin = _session.TipoUser == 1 ? 1 : 0, IdUsuarioSesion = _session.IdUser }));
             }
 
@@ -681,7 +681,7 @@ public class ConsultaExternaService : IConsultaExternaService
 
                 comandos.Add(("""
                     IF EXISTS (SELECT 1 FROM vt_fichamedica WHERE med_orden = @MedOrden AND med_nhcl = @MedNhcl)
-                        THROW 50001, 'La ficha SOAP cambiÃ³ durante el guardado. Intente nuevamente.', 1;
+                        THROW 50001, 'La anamnesis cambiÃ³ durante el guardado. Intente nuevamente.', 1;
                     """, dto));
                 comandos.Add((sqlInsert, dto));
             }
@@ -1377,7 +1377,7 @@ public class ConsultaExternaService : IConsultaExternaService
             .Where(m => m.Cantidad > 0 && !string.IsNullOrWhiteSpace(m.Descripcionamento))
             .ToList();
 
-        // 1. Liberar reservas temporales pendientes de la receta SOAP (med_tipo IN ('M','I')) para esta orden
+        // 1. Liberar reservas temporales pendientes de la receta de anamnesis (med_tipo IN ('M','I')) para esta orden
         const string sqlLiberarSoap = @"
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;

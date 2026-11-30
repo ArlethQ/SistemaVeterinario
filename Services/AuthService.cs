@@ -419,7 +419,7 @@ public class AuthService : IAuthService
                 (504, 'Hoja de anestesia', 5, 'quirofano/anestesia'),
                 (505, 'Protocolo quirúrgico', 5, 'quirofano/protocolo'),
                 (506, 'Sala de recuperación', 5, 'quirofano/recuperacion'),
-                (601, 'Historia clínica SOAP', 6, 'consulta/fichamedica'),
+                (601, 'Anamnesis', 6, 'consulta/fichamedica'),
                 (602, 'Apuntes a historias', 6, 'consulta/historial/apuntes'),
                 (604, 'Evolución médica', 4, 'consulta/evoluciones'),
                 (605, 'Recetario médico', 6, 'consulta/recetario'),
@@ -539,6 +539,7 @@ public class AuthService : IAuthService
             SET dest.descripcion = CASE WHEN NULLIF(LTRIM(RTRIM(dest.descripcion)), '') IS NULL
                                          OR dest.descripcion LIKE '%Ã%'
                                          OR dest.descripcion LIKE '%Â%'
+                                         OR (src.Url = 'consulta/fichamedica' AND LTRIM(RTRIM(dest.descripcion)) = N'Historia clínica SOAP')
                                     THEN src.Descripcion ELSE dest.descripcion END,
                 dest.secNuevoMenu = CASE WHEN ISNULL(dest.secNuevoMenu, 0) = 0 THEN src.Sec ELSE dest.secNuevoMenu END
             FROM vt_menuDinamico dest

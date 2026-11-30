@@ -193,7 +193,7 @@ public sealed class OrdenHistorialClinicoResumenDto
         (true, false, false, _, _, _, _) => "Cirugía ambulatoria",
         (true, false, true, _, _, _, _) => "Consulta + Cirugía",
         (false, true, _, _, _, _, _) => "Hospitalización",
-        (false, false, true, _, _, _, _) => "Consulta SOAP",
+        (false, false, true, _, _, _, _) => "Anamnesis",
         (false, false, false, true, true, _, _) => "Procedimiento con triaje",
         (false, false, false, true, false, _, _) => "Procedimiento",
         (false, false, false, false, true, _, _) => "Triaje / Atención directa",

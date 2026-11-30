@@ -100,7 +100,7 @@
         <button type="button"
                 class="btn @(_tabActiva == "recetas" ? "btn-primary fw-bold shadow-sm" : "btn-outline-secondary bg-white")"
                 @onclick='() => _tabActiva = "recetas"'>
-            <i class="ri-file-list-3-line me-1"></i>1. Recetas SOAP (Consulta Externa)
+            <i class="ri-file-list-3-line me-1"></i>1. Recetas de anamnesis (Consulta Externa)
             <span class="badge @(_tabActiva == "recetas" ? "bg-white text-primary" : "bg-warning text-dark") ms-1">@TotalRecetasSoapPendientes</span>
         </button>
         <button type="button"
@@ -133,7 +133,7 @@
             <div class="card-header bg-white py-3 px-3">
                 <div class="row g-2 align-items-end">
                     <div class="col-md-6">
-                        <label class="form-label small fw-bold mb-1">Buscar Receta emitida en SOAP (@NombreSucursalActiva):</label>
+                        <label class="form-label small fw-bold mb-1">Buscar Receta emitida en la anamnesis (@NombreSucursalActiva):</label>
                         <div class="input-group input-group-sm">
                             <span class="input-group-text bg-light"><i class="ri-search-line"></i></span>
                             <input type="text" class="form-control" placeholder="Orden, NHCL, paciente, propietario, médico o medicamento recetado..."
@@ -164,14 +164,14 @@
         @if (_cargando)
         {
             <div class="card shadow-sm border-0 p-4 text-center text-primary">
-                <div><div class="spinner-border spinner-border-sm me-2" role="status"></div>Cargando recetas SOAP de @NombreSucursalActiva...</div>
+                <div><div class="spinner-border spinner-border-sm me-2" role="status"></div>Cargando recetas de anamnesis de @NombreSucursalActiva...</div>
             </div>
         }
         else if (!RecetasSoapFiltradas.Any())
         {
             <div class="card shadow-sm border-0 p-5 text-center text-muted">
                 <i class="ri-file-list-3-line fs-2 d-block mb-1"></i>
-                No hay recetas SOAP para los filtros seleccionados en <strong>@NombreSucursalActiva</strong>.
+                No hay recetas de anamnesis para los filtros seleccionados en <strong>@NombreSucursalActiva</strong>.
             </div>
         }
         else
@@ -183,7 +183,7 @@
             <div class="card shadow-sm border-0 mb-3">
                 <div class="card-header bg-white py-2 px-3 d-flex justify-content-between align-items-center">
                     <h6 class="mb-0 fw-bold text-primary">
-                        <i class="ri-file-list-3-line me-1"></i>Órdenes con receta SOAP
+                        <i class="ri-file-list-3-line me-1"></i>Órdenes con receta de anamnesis
                         <span class="badge bg-primary-subtle text-primary border ms-1">@recetasLista.Count</span>
                     </h6>
                     <small class="text-muted">Selecciona una orden para revisar sus medicamentos y mandarla a Facturación</small>

@@ -255,7 +255,7 @@ else
                 @if (Permisos.Permite("consulta/fichamedica"))
                 {
                     <a href="/consulta/fichamedica/@_ficha.MedOrden/@_ficha.MedNhcl" class="btn btn-sm btn-outline-primary fw-semibold">
-                    <i class="bi bi-file-medical me-1"></i>Ver en SOAP
+                    <i class="bi bi-file-medical me-1"></i>Ver anamnesis
                 </a>
                 }
                 @if (!SoloLectura)
@@ -436,7 +436,7 @@ else
 
             _esError = !exito;
             _mensajeAlerta = exito
-                ? "Constantes de triaje guardadas exitosamente y sincronizadas con la Historia Clínica SOAP."
+                ? "Constantes de triaje guardadas exitosamente y sincronizadas con la anamnesis."
                 : "No fue posible guardar las constantes de triaje. Si está editando el historial, compruebe si ya se guardó la anamnesis.";
 
             if (exito)

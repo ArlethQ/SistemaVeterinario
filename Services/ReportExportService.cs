@@ -1890,7 +1890,7 @@ public class ReportExportService : IReportExportService
         {
             container.Page(page =>
             {
-                ComponerPaginaFichaMedica(page, paciente, ficha, diagnosticos, receta, qrBytes, "HISTORIA CLÍNICA VETERINARIA — EVALUACIÓN SOAP", extras);
+                ComponerPaginaFichaMedica(page, paciente, ficha, diagnosticos, receta, qrBytes, "HISTORIA CLÍNICA VETERINARIA — ANAMNESIS", extras);
             });
         }).GeneratePdf();
     }
@@ -1955,7 +1955,7 @@ public class ReportExportService : IReportExportService
                     c.Item().PaddingTop(3).Row(badgeRow =>
                     {
                         badgeRow.AutoItem().Background(azulPrimario).PaddingHorizontal(6).PaddingVertical(2)
-                            .Text(etiquetaDocumento ?? "HISTORIA CLÍNICA VETERINARIA — EVALUACIÓN SOAP")
+                            .Text(etiquetaDocumento ?? "HISTORIA CLÍNICA VETERINARIA — ANAMNESIS")
                             .Bold().FontSize(7.5f).FontColor(Colors.White);
 
                         var modalidad = string.IsNullOrWhiteSpace(ficha.MedTipoConsulta) ? "CONSULTA EXTERNA" : ficha.MedTipoConsulta.Trim().ToUpper();
@@ -2138,7 +2138,7 @@ public class ReportExportService : IReportExportService
             // ====================================================================
             // 2. ANAMNESIS Y EVALUACIÓN CLÍNICA SOAP
             // ====================================================================
-            AddSectionHeader(col, "2. ANAMNESIS Y EVALUACIÓN CLÍNICA ORIENTADA A PROBLEMAS (SOAP)");
+            AddSectionHeader(col, "2. ANAMNESIS Y EVALUACIÓN CLÍNICA ORIENTADA A PROBLEMAS");
 
             // Caja destacada de Motivo de Consulta
             col.Item().PaddingTop(2).Background(azulSuave).Border(0.6f).BorderColor(azulBorde).Padding(4).Row(r =>

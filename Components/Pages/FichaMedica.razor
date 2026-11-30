@@ -16,13 +16,13 @@
 
 <NavigationLock OnBeforeInternalNavigation="AntesDeNavegarAsync" ConfirmExternalNavigation="@(_versionCambios != _versionGuardada || Guardando)" />
 
-<PageTitle>e-ForVets - Historia Clínica SOAP y Ficha Médica</PageTitle>
+<PageTitle>e-ForVets - Anamnesis y Ficha Médica</PageTitle>
 
 <div class="soap-view">
     @if (!ModoModal)
     {
         <nav class="nav nav-tabs soap-tabs mb-3" aria-label="Vista de historia clínica">
-            <button type="button" class="nav-link @(!_verHistorial ? "active" : null)" aria-pressed="@(!_verHistorial)" @onclick="() => _verHistorial = false">Ficha SOAP</button>
+            <button type="button" class="nav-link @(!_verHistorial ? "active" : null)" aria-pressed="@(!_verHistorial)" @onclick="() => _verHistorial = false">Anamnesis</button>
             <button type="button" class="nav-link @(_verHistorial ? "active" : null)" aria-pressed="@_verHistorial" @onclick="VerHistorialAsync">Historial de órdenes</button>
         </nav>
     }
@@ -31,7 +31,7 @@
         <div class="soap-heading">
             <i class="bi bi-clipboard2-pulse-fill" aria-hidden="true"></i>
             <div>
-                <h1>Historia clínica SOAP</h1>
+                <h1>Anamnesis</h1>
                 <p>Examen físico, evaluación clínica, diagnósticos y antecedentes</p>
             </div>
         </div>
@@ -84,7 +84,7 @@
                 </div>
             }
             <SaveButton class="btn btn-sm btn-success" OnClick="GuardarFichaCompletaAsync" Disabled="@(Guardando || !FichaEditable)">
-                <i class="bi bi-floppy-fill me-1"></i>@(Guardando ? "Guardando..." : "Guardar Ficha SOAP")
+                <i class="bi bi-floppy-fill me-1"></i>@(Guardando ? "Guardando..." : "Guardar anamnesis")
             </SaveButton>
             <button class="btn btn-sm btn-outline-danger app-doc-action app-doc-pdf" disabled="@(!FichaCargada)" @onclick="ExportarPdfAsync">
                 <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>PDF Historia
@@ -136,7 +136,7 @@
     {
         <div class="d-flex align-items-center gap-2 text-primary py-3 px-2">
             <div class="spinner-border spinner-border-sm" role="status"></div>
-            <span class="fw-semibold small">Cargando historia clínica SOAP y antecedentes...</span>
+            <span class="fw-semibold small">Cargando la anamnesis y antecedentes...</span>
         </div>
     }
 
@@ -148,7 +148,7 @@
                 <i class="bi bi-clipboard2-pulse fs-1 d-block mb-2 text-primary opacity-75"></i>
                 <h5 class="text-dark">Ninguna orden clínica abierta</h5>
                 <p class="small mb-0">
-                    Selecciona una mascota por nombre o abre una orden en la <strong>Cola de órdenes del día</strong> para iniciar la atención SOAP.
+                    Selecciona una mascota por nombre o abre una orden en la <strong>Cola de órdenes del día</strong> para iniciar la consulta.
                 </p>
             </div>
         </div>
@@ -184,7 +184,7 @@
             </li>
             <li class="nav-item">
                 <button class="nav-link @(TabActiva == 2 ? "active" : "")" @onclick="() => SeleccionarTabAsync(2)">
-                    <i class="bi bi-journal-medical me-1"></i>2. Evaluación Clínica SOAP & Plan
+                    <i class="bi bi-journal-medical me-1"></i>2. Evaluación clínica y plan
                 </button>
             </li>
             <li class="nav-item">
@@ -203,18 +203,18 @@
     {
         <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
             <p class="small text-muted mb-0">
-                @(SoloVer ? "Ficha SOAP en modo de solo lectura."
+                @(SoloVer ? "Anamnesis en modo de solo lectura."
                     : Session.TipoUser != 1 && _ordenActualAsignadaA != Session.IdUser
-                    ? "Solo lectura: esta ficha SOAP está asignada a otro médico."
+                    ? "Solo lectura: esta anamnesis está asignada a otro médico."
                     : _ordenActualCerrada
-                        ? "Ficha SOAP bloqueada (solo editable por el médico asignado dentro de las primeras 24 horas posteriores al cierre o por un administrador)."
-                        : "Ficha SOAP de solo lectura (pendiente de inicio de atención).")
+                        ? "Anamnesis bloqueada (solo editable por el médico asignado dentro de las primeras 24 horas posteriores al cierre o por un administrador)."
+                        : "Anamnesis de solo lectura (pendiente de inicio de atención).")
             </p>
             @if (SoloVer && !SoloLectura && PuedeHabilitarEdicionOrdenActual)
             {
                 <button type="button" class="btn btn-sm btn-primary py-0 px-2"
                         @onclick='() => Nav.NavigateTo($"/consulta/fichamedica/{IdOrden}/{Nhcl}")'>
-                    <i class="bi bi-pencil-square me-1"></i>@(_estadoOrden == "A" ? "Iniciar y editar consulta" : "Editar ficha SOAP")
+                    <i class="bi bi-pencil-square me-1"></i>@(_estadoOrden == "A" ? "Iniciar y editar consulta" : "Editar anamnesis")
                 </button>
             }
         </div>
@@ -376,7 +376,7 @@
     {
         <div class="card shadow-sm border-0">
             <div class="card-header soap-section d-flex justify-content-between align-items-center">
-                <span><i class="bi bi-file-medical-fill me-1"></i>Metodología Clínica Orientada a Problemas (SOAP)</span>
+                <span><i class="bi bi-file-medical-fill me-1"></i>Evaluación clínica orientada a problemas</span>
                 <span class="badge bg-primary bg-opacity-10 text-primary">Pronóstico: @Ficha.MedPronostico</span>
             </div>
             <div class="card-body">
@@ -1374,7 +1374,7 @@
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "Error al buscar mascotas para el historial SOAP");
+            Logger.LogWarning(ex, "Error al buscar mascotas para el historial de anamnesis");
             if (version == _versionBusquedaMascota)
                 _errorBusquedaMascota = true;
         }
@@ -1607,10 +1607,10 @@
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "No se pudo cargar la ficha SOAP de la orden {Orden} para NHCL {Nhcl}", IdOrden, Nhcl);
+            Logger.LogError(ex, "No se pudo cargar la anamnesis de la orden {Orden} para NHCL {Nhcl}", IdOrden, Nhcl);
             Paciente = null;
             EsError = true;
-            MensajeAlerta = "No se pudo cargar la ficha SOAP. Recarga la página para intentarlo de nuevo.";
+            MensajeAlerta = "No se pudo cargar la anamnesis. Recarga la página para intentarlo de nuevo.";
         }
         finally
         {
@@ -1959,7 +1959,7 @@
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al guardar cambios de la ficha SOAP de la orden {Orden}", IdOrden);
+            Logger.LogError(ex, "Error al guardar cambios de la anamnesis de la orden {Orden}", IdOrden);
         }
         finally
         {
@@ -1972,7 +1972,7 @@
     }
 
     private const string ErrorGuardadoAutomatico =
-        "No se guardaron los cambios de la ficha SOAP. Revisa los valores ingresados e inténtalo nuevamente.";
+        "No se guardaron los cambios de la anamnesis. Revisa los valores ingresados e inténtalo nuevamente.";
 
     private async Task AntesDeNavegarAsync(Microsoft.AspNetCore.Components.Routing.LocationChangingContext contexto)
     {
@@ -2010,7 +2010,7 @@
         if (!_ordenActualCerrada && faltantes.Count > 0)
         {
             EsError = true;
-            MensajeAlerta = $"No se puede guardar la ficha SOAP. Complete los campos obligatorios: {string.Join(", ", faltantes)}.";
+            MensajeAlerta = $"No se puede guardar la anamnesis. Complete los campos obligatorios: {string.Join(", ", faltantes)}.";
             return;
         }
 
@@ -2076,7 +2076,7 @@
 
         EsError = !ok;
         MensajeAlerta = ok
-            ? $"Historia Clínica SOAP de la Orden #{ordenCerrada} guardada y cerrada exitosamente."
+            ? $"Anamnesis de la orden #{ordenCerrada} guardada y cerrada exitosamente."
             : "Ocurrió un error al guardar la Ficha Médica.";
     }
 

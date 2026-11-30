@@ -16,7 +16,7 @@
                 <span class="bandeja-hero-icon" aria-hidden="true"><i class="bi bi-hospital"></i></span>
                 <div>
                     <h1 class="h5 mb-1 fw-bold">Bandeja de Órdenes — Hospitalización 24h</h1>
-                    <small>Pacientes derivados desde SOAP para hospitalización. Inicia su ingreso, asigna ubicación e indicaciones.</small>
+                    <small>Pacientes derivados desde la anamnesis para hospitalización. Inicia su ingreso, asigna ubicación e indicaciones.</small>
                 </div>
             </div>
             <nav class="bandeja-nav d-flex flex-wrap gap-2" aria-label="Navegación de hospitalización">
@@ -62,7 +62,7 @@
             else if (!PendientesIngreso.Any())
             {
                 <div class="p-3 text-center text-muted small">
-                    No hay pacientes pendientes de ingreso desde SOAP en este momento.
+                    No hay pacientes pendientes de ingreso desde la anamnesis en este momento.
                 </div>
             }
             else
@@ -150,7 +150,7 @@
                 <h2 class="h6 mb-0 fw-bold text-success"><i class="bi bi-hospital-fill me-1"></i>Pacientes en Hospitalización / Cirugía</h2>
                 <span class="badge text-bg-success">@Hospitalizados.Count()</span>
             </div>
-            <small class="text-muted">Expediente integrado con pestañas bloqueadas según indicación de SOAP</small>
+            <small class="text-muted">Expediente integrado con pestañas bloqueadas según indicación de la anamnesis</small>
         </div>
 
         <div class="card-body p-0">
@@ -1417,7 +1417,7 @@
     private static readonly (string Id, string Icono, string Titulo, string Permiso, string Grupo)[] PestanasModulos =
     [
         ("resumen", "bi-house", "Resumen", "/kardex/ordenes", ""),
-        ("soap", "bi-file-earmark-text", "Historia Clínica SOAP", "/consulta/fichamedica", "ATENCIÓN CLÍNICA"),
+        ("soap", "bi-file-earmark-text", "Anamnesis", "/consulta/fichamedica", "ATENCIÓN CLÍNICA"),
         ("evoluciones", "bi-activity", "Evolución Médica", "/consulta/evoluciones", "ATENCIÓN CLÍNICA"),
         ("ficha24h", "bi-calendar2-check", "Ficha 24h", "/hospitalizacion/ficha", "HOSPITALIZACIÓN"),
         ("kardex", "bi-folder", "Kardex", "/kardex/enfermeria", "HOSPITALIZACIÓN"),
@@ -1491,8 +1491,8 @@
 
     private string MotivoBloqueoPestana(string id)
     {
-        if (_ordenModal is not null && id == "soap" && !_ordenModal.TieneAlgunSoap)
-            return "Módulo bloqueado: este paciente aún no tiene ninguna Historia Clínica SOAP registrada";
+        if (_ordenModal is not null && id == "soap" && !_ordenModal.TieneSoap)
+            return "Módulo bloqueado: esta orden ingresó por cita de cirugía y no tiene una anamnesis registrada";
         if (_ordenModal is not null && PestanasCirugia.Contains(id) && !_ordenModal.RequiereCirugia)
             return "Módulo bloqueado: active Requiere Cirugía";
         if (_ordenModal is not null && PestanasHospitalizacion.Contains(id) && !_ordenModal.RequiereHospitalizacion)

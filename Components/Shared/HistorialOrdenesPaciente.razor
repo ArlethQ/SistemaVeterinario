@@ -55,7 +55,7 @@
                 @if (_ordenes.Any(o => o.TieneSoap))
                 {
                     <button type="button" class="ho-pill @(_filtroModulo == "soap" ? "active" : "")" @onclick='() => _filtroModulo = "soap"'>
-                        <i class="bi bi-file-earmark-medical"></i> SOAP <span class="ho-pill-num">@_ordenes.Count(o => o.TieneSoap)</span>
+                        <i class="bi bi-file-earmark-medical"></i> Anamnesis <span class="ho-pill-num">@_ordenes.Count(o => o.TieneSoap)</span>
                     </button>
                 }
                 @if (_ordenes.Any(o => o.TieneTriaje))
@@ -175,7 +175,7 @@
                         <div class="ho-modules-row">
                             @if (ord.TieneSoap)
                             {
-                                <span class="ho-mod-badge tone-soap"><i class="bi bi-file-earmark-medical"></i> Historia SOAP</span>
+                                <span class="ho-mod-badge tone-soap"><i class="bi bi-file-earmark-medical"></i> Anamnesis</span>
                             }
                             @if (ord.TieneTriaje)
                             {
@@ -419,7 +419,7 @@
                                     <div class="ho-section-header">
                                         <div class="d-flex align-items-center gap-2">
                                             <span class="ho-icon-bubble tone-soap"><i class="bi bi-file-earmark-medical-fill"></i></span>
-                                            <span class="fw-bold text-dark small">Historia Clínica SOAP y Diagnósticos</span>
+                                            <span class="fw-bold text-dark small">Anamnesis y Diagnósticos</span>
                                         </div>
                                         <div class="d-flex flex-wrap align-items-center gap-2">
                                             @if (fm is not null && fm.Sec > 0 && fm.RequiereCirugia == "S")
@@ -3206,7 +3206,7 @@
         && string.IsNullOrWhiteSpace(fm.ObservacionesYRecomendaciones)
         && string.IsNullOrWhiteSpace(fm.MedApuntes);
 
-    // Si hay ficha médica y es hospitalización (o tiene datos de SOAP), siempre se muestra como Historia SOAP
+    // Si hay ficha médica y es hospitalización (o tiene datos de SOAP), siempre se muestra como Anamnesis
     private bool TieneSoapReal =>
         (_ordenActiva?.TieneSoap == true)
         || (_fichaMedica is not null && _fichaMedica.Sec > 0 && (!EsFichaSoloTriaje(_fichaMedica) || TieneDatosHospitalizacionCargados));
@@ -3228,7 +3228,7 @@
             if (fm.IndiceCondicionCorporal > 0) items.Add(new("Condición Corp.", fm.IndiceCondicionCorporal.ToString(), "/ 9"));
             if (!string.IsNullOrWhiteSpace(fm.Cp)) items.Add(new("Pulso / CP", fm.Cp, "", EsTexto: true));
             if (items.Count > 0)
-                return (TieneSoapReal ? "Consulta SOAP" : "Triaje de ingreso", items);
+                return (TieneSoapReal ? "Anamnesis" : "Triaje de ingreso", items);
         }
 
         // 2. Fallback: Monitorización de Anestesia AVA (examen preanestésico)
@@ -3385,7 +3385,7 @@
             (true, false, false, _, _, _) => "Cirugía ambulatoria",
             (true, false, true, _, _, _) => "Consulta + Cirugía",
             (false, true, _, _, _, _) => "Hospitalización",
-            (false, false, true, _, _, _) => "Consulta SOAP",
+            (false, false, true, _, _, _) => "Anamnesis",
             (false, false, false, true, true, _) => "Procedimiento con triaje",
             (false, false, false, true, false, _) => "Procedimiento",
             (false, false, false, false, true, _) => "Triaje / Atención directa",
@@ -3567,7 +3567,7 @@
     {
         "Cirugía + Hospitalización" or "Hospitalización" => "bi-hospital",
         "Cirugía ambulatoria" or "Consulta + Cirugía" => "bi-scissors",
-        "Consulta SOAP" => "bi-file-earmark-medical",
+        "Anamnesis" => "bi-file-earmark-medical",
         "Procedimiento con triaje" or "Procedimiento" => "bi-bandaid",
         "Triaje / Atención directa" => "bi-heart-pulse",
         "Vacunación" => "bi-shield-plus",
@@ -3581,7 +3581,7 @@
         "Cirugía + Hospitalización" => "mod-cir-hosp",
         "Cirugía ambulatoria" or "Consulta + Cirugía" => "mod-cir",
         "Hospitalización" => "mod-hosp",
-        "Consulta SOAP" => "mod-soap",
+        "Anamnesis" => "mod-soap",
         "Procedimiento con triaje" or "Procedimiento" => "mod-proc",
         "Triaje / Atención directa" => "mod-triaje",
         _ => "mod-default"

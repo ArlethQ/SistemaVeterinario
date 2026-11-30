@@ -20,17 +20,17 @@
                    checked="@_cargarDatosAnamnesis"
                    @onchange="OnToggleCargarAnamnesis" />
             <label class="form-check-label fw-bold text-dark mb-0" for="chkCargarAnamnesisEvol">
-                Cargar datos de la anamnesis (SOAP)
+                Cargar datos de la anamnesis
             </label>
         </div>
         <span class="text-muted">
             @if (_cargarDatosAnamnesis)
             {
-                <span>Mostrando prescripción, insumos y servicios cargados del SOAP. Si lo desactivas, se limpia esta vista sin borrar el SOAP.</span>
+                <span>Mostrando prescripción, insumos y servicios cargados de la anamnesis. Si lo desactivas, se limpia esta vista sin borrar la anamnesis.</span>
             }
             else
             {
-                <span>Vista limpia (sin datos de anamnesis). Actívalo nuevamente si deseas recuperar lo cargado en el SOAP.</span>
+                <span>Vista limpia (sin datos de anamnesis). Actívalo nuevamente si deseas recuperar lo cargado en la anamnesis.</span>
             }
         </span>
     </div>
@@ -186,7 +186,7 @@
                                         <td>
                                             @if (item.Origen == "ANAMNESIS")
                                             {
-                                                <span class="badge bg-info-subtle text-primary border">Anamnesis SOAP</span>
+                                                <span class="badge bg-info-subtle text-primary border">Anamnesis</span>
                                             }
                                             else if (item.Origen == "EVOLUCION_ANT")
                                             {
