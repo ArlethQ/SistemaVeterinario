@@ -224,7 +224,7 @@
 
                                 if (slot.Temperatura.HasValue && slot.Temperatura.Value > 0)
                                 {
-                                    double yt = 153 - ((double)(Math.Clamp(slot.Temperatura.Value, 35m, 41m) - 35m) / 6.0 * 128.0);
+                                    double yt = 153 - ((double)(Math.Clamp(slot.Temperatura.Value, 37m, 41m) - 37m) / 4.0 * 128.0);
                                     string ptT = $"{x.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)},{yt.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)}";
                                     puntosTemp.Add(ptT);
                                     <rect x="@((x - 3.5).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))"
