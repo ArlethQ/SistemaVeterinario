@@ -1465,15 +1465,33 @@ namespace Simetric.Services
 
                         await VincularProductosManualesAsync(context, catalogOwnerId.Value, detalles);
 
-                        if (factura.Idempresa is > 0 && factura.Idsucursal is > 0)
+                        var sucursalSalida = factura.Idsucursal is > 0 ? factura.Idsucursal.Value : (emisor.IdSucursal is > 0 ? emisor.IdSucursal.Value : 1);
+                        var empresaSalida = factura.Idempresa is > 0 ? factura.Idempresa.Value : (emisor.IdEmpresa is > 0 ? emisor.IdEmpresa.Value : 0);
+                        var detallesConSalida = detalles.Where(d => detallesSinSalidaInventario?.Contains(d) != true).ToList();
+                        if (sucursalSalida > 0 && detallesConSalida.Count > 0)
                         {
-                            await _eContaxInventarioService.PrepararSalidaVentaAsync(
-                                context,
-                                idUsuario,
-                                factura.Idempresa.Value,
-                                factura.Idsucursal.Value,
-                                detalles.Where(d => detallesSinSalidaInventario?.Contains(d) != true).ToList(),
-                                factura.Codfactura.ToString(CultureInfo.InvariantCulture));
+                            if (empresaSalida <= 0)
+                            {
+                                var codsSalida = detallesConSalida.Where(d => d.Codproducto > 0).Select(d => d.Codproducto).Distinct().ToList();
+                                empresaSalida = await context.EContaxInventarioExistencias
+                                    .AsNoTracking()
+                                    .Where(e => e.IdSucursal == sucursalSalida && codsSalida.Contains(e.CodigoProducto))
+                                    .Select(e => e.IdEmpresa)
+                                    .FirstOrDefaultAsync();
+                            }
+
+                            if (empresaSalida > 0)
+                            {
+                                factura.Idempresa ??= empresaSalida;
+                                factura.Idsucursal ??= sucursalSalida;
+                                await _eContaxInventarioService.PrepararSalidaVentaAsync(
+                                    context,
+                                    idUsuario,
+                                    empresaSalida,
+                                    sucursalSalida,
+                                    detallesConSalida,
+                                    factura.Codfactura.ToString(CultureInfo.InvariantCulture));
+                            }
                         }
 
                         decimal base12 = Math.Round(detalles.Where(d => d.Tarifa > 0).Sum(d => d.Valortproducto), 2);

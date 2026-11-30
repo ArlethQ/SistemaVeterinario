@@ -6758,6 +6758,7 @@
         factura.Ambiente = 2; // producción
         factura.Serie = serieVisual.Replace("-", "").Trim();
         factura.Idusuario = currentUserId;
+        factura.Idsucursal = SucursalFacturaId;
         factura.Coddocumento ??= 1;
         factura.Estado = true;
         factura.Autorizado = false;
@@ -6851,6 +6852,27 @@
                 }
             }
 
+            var codigosRecetaPendiente = recetaOrdenFactura?.Items
+                .Where(x => x.EstaEnCola && x.CodigoProductoInt > 0)
+                .Select(x => x.CodigoProductoInt)
+                .ToHashSet() ?? [];
+
+            bool SinSalidaDirectaEnFactura(DetalleFacturaDto d)
+            {
+                if (EsConsumoClinico(d)) return true;
+                if (origenesDetalleOrden.TryGetValue(d, out var org))
+                {
+                    if (string.Equals(org.Origen, "FARMACIA", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(org.Origen, "CONSULTA_INSUMO", StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+                else if (ordenFactura is not null && d.Codproducto > 0 && codigosRecetaPendiente.Contains(d.Codproducto))
+                {
+                    return true;
+                }
+                return false;
+            }
+
             var exito = await FacturacionService.GuardarFacturaCompletaAsync(
                 currentUserId,
                 factura,
@@ -6858,7 +6880,7 @@
                 detallesParaGuardar,
                 correosFactura,
                 idOrdenVeterinaria: ordenFactura?.IdOrden,
-                detallesSinSalidaInventario: detallesParaGuardar.Where((_, index) => EsConsumoClinico(detallesFacturables[index])).ToHashSet());
+                detallesSinSalidaInventario: detallesParaGuardar.Where((_, index) => SinSalidaDirectaEnFactura(detallesFacturables[index])).ToHashSet());
 
             if (!exito)
             {
@@ -6876,10 +6898,14 @@
                 try
                 {
                     var itemsFarmaciaFacturados = detallesFacturables
-                        .Where(d => origenesDetalleOrden.TryGetValue(d, out var org) &&
-                                    (string.Equals(org.Origen, "FARMACIA", StringComparison.OrdinalIgnoreCase) ||
+                        .Where(d => d.Codproducto > 0 && d.Cantidad > 0 &&
+                                    (!origenesDetalleOrden.TryGetValue(d, out var org) ||
+                                     string.Equals(org.Origen, "FARMACIA", StringComparison.OrdinalIgnoreCase) ||
                                      string.Equals(org.Origen, "CONSULTA_INSUMO", StringComparison.OrdinalIgnoreCase)))
-                        .Select(d => (origenesDetalleOrden[d].SecOrigen, d.Codproducto, d.Cantidad))
+                        .Select(d => (
+                            origenesDetalleOrden.TryGetValue(d, out var org) ? org.SecOrigen : 0,
+                            d.Codproducto,
+                            d.Cantidad))
                         .ToList();
 
                     var numeroFacturaVisual = $"{serieVisual}-{factura.Numfactura}";

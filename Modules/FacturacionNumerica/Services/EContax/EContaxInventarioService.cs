@@ -469,8 +469,11 @@ public sealed class EContaxInventarioService
             return;
 
         var productos = await context.Productos
-            .Where(x => x.Idempresa == idEmpresa && codigos.Contains(x.Codigo) && x.Estado == true)
+            .Where(x => codigos.Contains(x.Codigo) && x.Estado == true)
             .ToDictionaryAsync(x => x.Codigo);
+        var existenciasSucursal = await context.EContaxInventarioExistencias
+            .Where(x => x.IdSucursal == idSucursal && codigos.Contains(x.CodigoProducto))
+            .ToListAsync();
         var metodo = await ObtenerMetodoAsync(context, idEmpresa);
         var movimientosConLotes = new List<(EContaxInventarioMovimiento Movimiento, List<LoteSalida> Lotes)>();
         foreach (var grupo in detalles.Where(x => x.Codproducto > 0 && x.Cantproducto > 0).GroupBy(x => x.Codproducto).OrderBy(x => x.Key))
@@ -481,7 +484,8 @@ public sealed class EContaxInventarioService
                 producto.Inventario == false)
                 continue;
 
-            var existencia = await ObtenerExistenciaAsync(context, idEmpresa, idSucursal, grupo.Key);
+            var existencia = existenciasSucursal.FirstOrDefault(x => x.CodigoProducto == grupo.Key)
+                ?? await ObtenerExistenciaAsync(context, producto.Idempresa ?? idEmpresa, idSucursal, grupo.Key);
             var factor = ObtenerFactorConversion(producto.FactorConversionInventario);
             var cantidadBase = grupo.Sum(x => x.Cantproducto) * factor;
             var lotesSalida = new List<LoteSalida>();
