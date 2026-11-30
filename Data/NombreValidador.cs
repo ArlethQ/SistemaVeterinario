@@ -27,4 +27,24 @@ public static class NombreValidador
 
         return (true, null);
     }
+
+    public static (string? Apellidos, string? Nombres) SepararNombreCompleto(string? nombreCompleto)
+    {
+        var partes = (nombreCompleto ?? string.Empty)
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        if (partes.Length == 2)
+            return (partes[0], partes[1]);
+
+        if (partes.Length == 3)
+            return (string.Join(" ", partes.Take(2)), partes[2]);
+
+        if (partes.Length >= 4)
+            return (string.Join(" ", partes.Take(2)), string.Join(" ", partes.Skip(2)));
+
+        if (partes.Length == 1)
+            return (partes[0], null);
+
+        return (null, null);
+    }
 }

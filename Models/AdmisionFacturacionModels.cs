@@ -7,14 +7,13 @@ namespace HosvetKardex.Web.Models;
 // Reemplaza: vt_personales.aspx.vb (3,427 líneas)
 // =========================================================================
 
-public class ClienteDto
+public class ClienteDto : IValidatableObject
 {
     public int PaCodigo { get; set; }
 
     [Required(ErrorMessage = "Los nombres del propietario son obligatorios.")]
     public string PaNombres { get; set; } = string.Empty;
 
-    [Required(ErrorMessage = "Los apellidos del propietario son obligatorios.")]
     public string PaApellidos { get; set; } = string.Empty;
 
     [Required(ErrorMessage = "El número de Cédula/RUC/Pasaporte es obligatorio.")]
@@ -48,6 +47,12 @@ public class ClienteDto
     public string PaEstadoCivil { get; set; } = "1";
 
     public string NombreCompleto => $"{PaApellidos} {PaNombres}".Trim();
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (PaTipoPersona != "JURIDICA" && string.IsNullOrWhiteSpace(PaApellidos))
+            yield return new ValidationResult("Los apellidos del propietario son obligatorios.", new[] { nameof(PaApellidos) });
+    }
 }
 
 public class PacienteMascotaDto

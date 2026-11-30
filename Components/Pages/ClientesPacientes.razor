@@ -2,6 +2,7 @@
 @using HosvetKardex.Web.Models
 @using HosvetKardex.Web.Services
 @using HosvetKardex.Web.Data
+@using HosvetKardex.Web.Components.Events
 @inject IAdmisionFacturacionService AdmisionService
 @inject IAdministracionClinicaService AdminService
 @inject SessionStateService SessionState
@@ -10,6 +11,7 @@
 @inject SessionControlService SessionControl
 @inject ISqlDataService SqlData
 @inject IConsultaExternaService ConsultaService
+@inject Simetric.Services.CedulaLookupService CedulaLookup
 
 <PageTitle>e-ForVets — Clientes y Pacientes</PageTitle>
 
@@ -773,6 +775,10 @@
     private bool _esError;
     private string? _errorDocumento;
     private bool _esDocValido;
+    private bool _consultandoIdentificacion;
+    private string? _mensajeIdentificacion;
+    private bool _errorIdentificacion;
+    private bool EsPersonaJuridica => _clienteEditando.PaTipoPersona == "JURIDICA";
     private string? _errorApellidos;
     private string? _errorNombres;
     private string? _errorMovil;
@@ -994,6 +1000,7 @@
 
     private void CargarClienteEnFormulario(ClienteDto cli)
     {
+        _mensajeIdentificacion = null;
         _clienteSeleccionado = cli;
         string rawMovil = new string((cli.PaMovil ?? string.Empty).Where(char.IsDigit).ToArray());
         if (rawMovil.Length > 10) rawMovil = rawMovil[..10];
@@ -1037,6 +1044,7 @@
 
     private void NuevoCliente()
     {
+        _mensajeIdentificacion = null;
         _clienteSeleccionado = null;
         _clienteEditando = new ClienteDto { PaDocumento = "CEDULA" };
         _errorDocumento = null;
@@ -1087,6 +1095,7 @@
 
     private void OnCambiarTipoDocumento(ChangeEventArgs e)
     {
+        _mensajeIdentificacion = null;
         _clienteEditando.PaDocumento = e.Value?.ToString() ?? "CEDULA";
         if (_clienteEditando.PaDocumento == "PASAPORTE")
         {
@@ -1116,9 +1125,93 @@
             int max = ObtenerMaximoDocumento();
             if (raw.Length > max) raw = raw[..max];
         }
+        if (_clienteEditando.PaCedula != raw)
+            _mensajeIdentificacion = null;
         _clienteEditando.PaCedula = raw;
         ValidarDocumentoEnVivo(raw);
         await VerificarDuplicadoDocumentoAsync();
+    }
+
+    private async Task ConsultarIdentificacionAsync(ConsultaIdentificacionEventArgs evento)
+    {
+        if (_consultandoIdentificacion || !EsDocumentoNumerico ||
+            _editandoClienteId is null || SessionState.UsuarioActual is null)
+            return;
+
+        var identificacion = evento.Valor.Trim();
+        _errorIdentificacion = true;
+        if (identificacion.Length != ObtenerMaximoDocumento() || !identificacion.All(char.IsAsciiDigit))
+        {
+            _mensajeIdentificacion = "Ingresa una cédula de 10 dígitos o un RUC de 13 dígitos según el tipo de documento.";
+            return;
+        }
+
+        var cliente = _clienteEditando;
+        var tipoDocumento = cliente.PaDocumento;
+        bool SigueVigente() => _editandoClienteId is not null &&
+            ReferenceEquals(cliente, _clienteEditando) &&
+            cliente.PaDocumento == tipoDocumento && cliente.PaCedula == identificacion;
+
+        _consultandoIdentificacion = true;
+        _mensajeIdentificacion = null;
+        try
+        {
+            await OnCambiarDocumento(identificacion);
+            if (!SigueVigente() || !_esDocValido)
+                return;
+
+            var resultado = await CedulaLookup.ConsultarAsync(identificacion);
+            if (!SigueVigente())
+                return;
+
+            if (!resultado.Success || !resultado.Found)
+            {
+                _mensajeIdentificacion = resultado.Success
+                    ? "No se encontraron datos para esta identificación. Puedes completar el formulario manualmente."
+                    : "No se pudo consultar la identificación. Puedes completar el formulario manualmente.";
+                return;
+            }
+
+            var nombre = resultado.RazonSocial ?? resultado.NombreCompleto;
+            var esEmpresa = tipoDocumento == "RUC" &&
+                !(resultado.TipoContribuyente?.Contains("NATURAL", StringComparison.OrdinalIgnoreCase) ?? false) &&
+                ((resultado.TipoContribuyente?.Contains("SOCIEDAD", StringComparison.OrdinalIgnoreCase) ?? false) ||
+                 (resultado.TipoContribuyente?.Contains("JUR", StringComparison.OrdinalIgnoreCase) ?? false) ||
+                 identificacion[2] is '6' or '9');
+
+            cliente.PaTipoPersona = esEmpresa ? "JURIDICA" : "NATURAL";
+            if (esEmpresa && !string.IsNullOrWhiteSpace(nombre))
+            {
+                OnCambiarApellidos(string.Empty);
+                OnCambiarNombres(nombre.Trim());
+            }
+            else if (!esEmpresa)
+            {
+                var (apellidos, nombres) = NombreValidador.SepararNombreCompleto(nombre);
+                OnCambiarApellidos(apellidos ?? cliente.PaApellidos);
+                OnCambiarNombres(nombres ?? cliente.PaNombres);
+            }
+
+            var direccion = string.IsNullOrWhiteSpace(resultado.DireccionMatriz)
+                ? resultado.DireccionEstablecimiento
+                : resultado.DireccionMatriz;
+            if (!string.IsNullOrWhiteSpace(direccion))
+                cliente.PaDireccion = direccion.Trim();
+
+            _errorIdentificacion = false;
+            _mensajeIdentificacion = tipoDocumento == "RUC"
+                ? "RUC encontrado en el SRI. Revisa los datos antes de guardar."
+                : "Cédula encontrada. Revisa los datos antes de guardar.";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            if (SigueVigente())
+                _mensajeIdentificacion = "No se pudo consultar la identificación. Puedes completar el formulario manualmente.";
+        }
+        finally
+        {
+            _consultandoIdentificacion = false;
+        }
     }
 
     private async Task VerificarDuplicadoDocumentoAsync()
@@ -1218,7 +1311,7 @@
 
     private void ValidarNombresEnVivo(string val)
     {
-        if (string.IsNullOrEmpty(val))
+        if (EsPersonaJuridica || string.IsNullOrEmpty(val))
         {
             _errorNombres = null;
             return;
@@ -1288,6 +1381,8 @@
     }
     private async Task GuardarClienteAsync()
     {
+        if (_consultandoIdentificacion) return;
+
         var resVal = EcuadorDocumentoValidador.Validar(_clienteEditando.PaDocumento, _clienteEditando.PaCedula);
         if (!resVal.EsValido)
         {
@@ -1304,7 +1399,7 @@
         _clienteEditando.PaNombres = NombreValidador.Sanitizar(_clienteEditando.PaNombres);
 
         var valAp = NombreValidador.Validar(_clienteEditando.PaApellidos, "Los apellidos");
-        if (!valAp.EsValido)
+        if (!EsPersonaJuridica && !valAp.EsValido)
         {
             _esError = true;
             _errorApellidos = valAp.MensajeError;
@@ -1313,7 +1408,7 @@
         }
 
         var valNom = NombreValidador.Validar(_clienteEditando.PaNombres, "Los nombres");
-        if (!valNom.EsValido)
+        if (!EsPersonaJuridica && !valNom.EsValido)
         {
             _esError = true;
             _errorNombres = valNom.MensajeError;
@@ -1886,7 +1981,7 @@
                                 <div class="col-12 form-section-title">Datos personales</div>
                                 <div class="col-md-6">
                                     <label class="form-label small fw-bold">Tipo Documento SRI</label>
-                                    <select class="form-select form-select-sm" value="@_clienteEditando.PaDocumento" @onchange="OnCambiarTipoDocumento">
+                                    <select class="form-select form-select-sm" value="@_clienteEditando.PaDocumento" @onchange="OnCambiarTipoDocumento" disabled="@_consultandoIdentificacion">
                                         <option value="CEDULA">CÉDULA (máx. 10 dígitos)</option>
                                         <option value="RUC">RUC (máx. 13 dígitos)</option>
                                         <option value="PASAPORTE">PASAPORTE (6-15 caracteres)</option>
@@ -1898,17 +1993,31 @@
                                         <input type="text"
                                                class="form-control form-control-sm @(_errorDocumento != null ? (_esDocValido ? "is-valid border-success" : "is-invalid border-danger") : "")"
                                                @bind:get="_clienteEditando.PaCedula" @bind:set="OnCambiarDocumento"
+                                               readonly="@_consultandoIdentificacion"
+                                               data-consultar-identificacion="@(EsDocumentoNumerico ? "true" : null)"
+                                               data-consultar-ruc-automatico="@(_clienteEditando.PaDocumento == "RUC" ? "true" : null)"
+                                               @onconsultaridentificacion="ConsultarIdentificacionAsync"
                                                inputmode="@InputModeDocumento"
                                                data-doc-type="@_clienteEditando.PaDocumento"
                                                data-numeric="@EsDocumentoNumerico"
                                                maxlength="@ObtenerMaximoDocumento()"
                                                placeholder="@ObtenerPlaceholderDocumento()" />
+                                        @if (EsDocumentoNumerico)
+                                        {
+                                            <button type="button" class="btn btn-outline-primary" disabled="@_consultandoIdentificacion"
+                                                    @onclick="() => ConsultarIdentificacionAsync(new() { Valor = _clienteEditando.PaCedula })">
+                                                <i class="bi bi-search me-1"></i>@(_clienteEditando.PaDocumento == "RUC" ? "Consultar SRI" : "Consultar cédula")
+                                            </button>
+                                        }
                                         @if (_esDocValido)
                                         {
                                             <span class="input-group-text bg-success text-white py-0 px-2" title="Documento válido">
                                                 <i class="bi bi-check-circle-fill"></i>
                                             </span>
                                         }
+                                    </div>
+                                    <div role="status" class="small mt-1 @(_errorIdentificacion && !_consultandoIdentificacion ? "text-danger" : "text-muted")">
+                                        @(_consultandoIdentificacion ? "Consultando identificación..." : _mensajeIdentificacion)
                                     </div>
                                     @if (!string.IsNullOrEmpty(_errorDocumento))
                                     {
@@ -1918,7 +2027,7 @@
                                     }
                                 </div>
 
-                                <div class="col-md-6">
+                                <div class="col-md-6" hidden="@EsPersonaJuridica">
                                     <label class="form-label small fw-bold">Apellidos *</label>
                                     <input type="text"
                                            class="form-control form-control-sm @(_errorApellidos != null ? "is-invalid border-danger" : (!string.IsNullOrWhiteSpace(_clienteEditando.PaApellidos) ? "is-valid border-success" : ""))"
@@ -1933,11 +2042,11 @@
                                     }
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label small fw-bold">Nombres *</label>
+                                    <label class="form-label small fw-bold">@(EsPersonaJuridica ? "Razón social *" : "Nombres *")</label>
                                     <input type="text"
                                            class="form-control form-control-sm @(_errorNombres != null ? "is-invalid border-danger" : (!string.IsNullOrWhiteSpace(_clienteEditando.PaNombres) ? "is-valid border-success" : ""))"
                                            @bind:get="_clienteEditando.PaNombres" @bind:set="OnCambiarNombres"
-                                           placeholder="Ej: Juan Carlos, D'Angelo"
+                                           placeholder="@(EsPersonaJuridica ? "Razón social registrada" : "Ej: Juan Carlos")"
                                            @onblur="OnBlurNombres" />
                                     @if (!string.IsNullOrEmpty(_errorNombres))
                                     {
@@ -2026,7 +2135,7 @@
 
                             <div class="d-flex justify-content-end gap-2 mt-3">
                                 <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="CancelarEdicionCliente">Cancelar</button>
-                                <SaveButton Type="submit" class="btn btn-primary btn-sm">
+                                <SaveButton Type="submit" Disabled="@_consultandoIdentificacion" class="btn btn-primary btn-sm">
                                     @if (_flujoRegistroCompleto)
                                     {
                                         <span>Siguiente: Registrar Paciente</span><i class="bi bi-arrow-right-circle-fill ms-1"></i>
