@@ -201,6 +201,7 @@
                     </div>
                 }
                 <select class="form-select mt-2" @bind="_cirugia.Nhcl">
+                    <option value="0">Seleccione un paciente...</option>
                     @foreach(var x in _pacientes){<option value="@x.Id">@x.Descripcion</option>}
                 </select>
             </div>
@@ -217,6 +218,7 @@
                     </div>
                 }
                 <select class="form-select mt-2" @bind="_cirugia.IdProcedimiento">
+                    <option value="0">Seleccione un procedimiento...</option>
                     @foreach(var x in _procedimientos){<option value="@x.Id">@x.Descripcion</option>}
                 </select>
             </div>
@@ -418,9 +420,9 @@ var cirugiasVisiblesModal = _cirugias.Where(x =>
     </div>
 }
 @if(!ModoModal || MostrarSelectorPacienteEnModal){
-<div class="col-md-3 position-relative"><label>Paciente</label><input class="form-control" autocomplete="off" placeholder="Escriba para buscar paciente..." @bind="_filtroPaciente" @bind:event="oninput" @bind:after="BuscarPacientesAutoAsync" @onfocus="() => _mostrarPacientesSugeridos = !string.IsNullOrWhiteSpace(_filtroPaciente)" @onblur="CerrarPacientesSugeridosAsync" />@if(_mostrarPacientesSugeridos && _pacientes.Count > 0 && !string.IsNullOrWhiteSpace(_filtroPaciente)){<div class="list-group position-absolute bg-white border rounded shadow-sm mt-1 w-100" style="z-index:1050;max-height:200px;overflow-y:auto;">@foreach(var x in _pacientes){<button type="button" class="list-group-item list-group-item-action py-1 px-2 small text-start" @onmousedown="() => SeleccionarPacienteCirugia(x)">@x.Descripcion</button>}</div>}<select class="form-select mt-1" @bind="_cirugia.Nhcl">@foreach(var x in _pacientes){<option value="@x.Id">@x.Descripcion</option>}</select></div>
+<div class="col-md-3 position-relative"><label>Paciente</label><input class="form-control" autocomplete="off" placeholder="Escriba para buscar paciente..." @bind="_filtroPaciente" @bind:event="oninput" @bind:after="BuscarPacientesAutoAsync" @onfocus="() => _mostrarPacientesSugeridos = !string.IsNullOrWhiteSpace(_filtroPaciente)" @onblur="CerrarPacientesSugeridosAsync" />@if(_mostrarPacientesSugeridos && _pacientes.Count > 0 && !string.IsNullOrWhiteSpace(_filtroPaciente)){<div class="list-group position-absolute bg-white border rounded shadow-sm mt-1 w-100" style="z-index:1050;max-height:200px;overflow-y:auto;">@foreach(var x in _pacientes){<button type="button" class="list-group-item list-group-item-action py-1 px-2 small text-start" @onmousedown="() => SeleccionarPacienteCirugia(x)">@x.Descripcion</button>}</div>}<select class="form-select mt-1" @bind="_cirugia.Nhcl"><option value="0">Seleccione paciente...</option>@foreach(var x in _pacientes){<option value="@x.Id">@x.Descripcion</option>}</select></div>
 }
-<div class="col-md-3 position-relative"><label>Procedimiento</label><input class="form-control" autocomplete="off" placeholder="Escriba para buscar procedimiento..." @bind="_filtroProcedimiento" @bind:event="oninput" @bind:after="BuscarProcedimientosAutoAsync" @onfocus="() => _mostrarProcedimientosSugeridos = !string.IsNullOrWhiteSpace(_filtroProcedimiento)" @onblur="CerrarProcedimientosSugeridosAsync" />@if(_mostrarProcedimientosSugeridos && _procedimientos.Count > 0 && !string.IsNullOrWhiteSpace(_filtroProcedimiento)){<div class="list-group position-absolute bg-white border rounded shadow-sm mt-1 w-100" style="z-index:1050;max-height:200px;overflow-y:auto;">@foreach(var x in _procedimientos){<button type="button" class="list-group-item list-group-item-action py-1 px-2 small text-start" @onmousedown="() => SeleccionarProcedimientoCirugia(x)">@x.Descripcion</button>}</div>}<select class="form-select mt-1" @bind="_cirugia.IdProcedimiento">@foreach(var x in _procedimientos){<option value="@x.Id">@x.Descripcion</option>}</select></div>
+<div class="col-md-3 position-relative"><label>Procedimiento</label><input class="form-control" autocomplete="off" placeholder="Escriba para buscar procedimiento..." @bind="_filtroProcedimiento" @bind:event="oninput" @bind:after="BuscarProcedimientosAutoAsync" @onfocus="() => _mostrarProcedimientosSugeridos = !string.IsNullOrWhiteSpace(_filtroProcedimiento)" @onblur="CerrarProcedimientosSugeridosAsync" />@if(_mostrarProcedimientosSugeridos && _procedimientos.Count > 0 && !string.IsNullOrWhiteSpace(_filtroProcedimiento)){<div class="list-group position-absolute bg-white border rounded shadow-sm mt-1 w-100" style="z-index:1050;max-height:200px;overflow-y:auto;">@foreach(var x in _procedimientos){<button type="button" class="list-group-item list-group-item-action py-1 px-2 small text-start" @onmousedown="() => SeleccionarProcedimientoCirugia(x)">@x.Descripcion</button>}</div>}<select class="form-select mt-1" @bind="_cirugia.IdProcedimiento"><option value="0">Seleccione procedimiento...</option>@foreach(var x in _procedimientos){<option value="@x.Id">@x.Descripcion</option>}</select></div>
 <div class="col-md-2"><label>Localidad</label><select class="form-select" value="@_cirugia.IdLocalidad" @onchange="OnLocalidadCirugiaChangedAsync"><option value="0">Seleccione</option>@foreach(var x in LocalidadesCirugiaDisponibles){<option value="@x.Id">@x.Descripcion</option>}</select></div>
 <div class="col-md-2"><label>Fecha</label><input type="date" class="form-control" value="@_cirugia.Fecha.ToString("yyyy-MM-dd")" @onchange="OnFechaCirugiaChangedAsync" min="@DateTime.Today.ToString("yyyy-MM-dd")"/></div>
 <div class="col-md-2"><label>Hora inicio (libre)</label><select class="form-select" value="@_cirugia.HoraInicio" @onchange="OnHoraInicioCirugiaChanged" disabled="@(_slotsLibresCirugia.Count == 0)">@if(_slotsLibresCirugia.Count == 0){<option value="">Sin horas libres</option>}else{<option value="">Seleccione</option>@foreach(var s in _slotsLibresCirugia){<option value="@s.Hora">@s.Hora</option>}}</select></div>
@@ -872,6 +874,11 @@ async Task GuardarHorario(){try{if(_horario.IdMedico<=0){Mensaje(false,"Seleccio
 async Task BuscarPacientes()=>_pacientes=await Service.BuscarPacientesAsync(_filtroPaciente);async Task BuscarProcedimientos()=>_procedimientos=await Service.BuscarProcedimientosAsync(_filtroProcedimiento);async Task BuscarPacientesAutoAsync(){await BuscarPacientes();_mostrarPacientesSugeridos=!string.IsNullOrWhiteSpace(_filtroPaciente)&&_pacientes.Count>0;if(_pacientes.Count>0){_cirugia.Nhcl=_pacientes[0].Id;PreseleccionarProcedimientoOrdenSoap(_cirugia.Nhcl);}}async Task BuscarProcedimientosAutoAsync(){await BuscarProcedimientos();_mostrarProcedimientosSugeridos=!string.IsNullOrWhiteSpace(_filtroProcedimiento)&&_procedimientos.Count>0;if(_procedimientos.Count>0)_cirugia.IdProcedimiento=_procedimientos[0].Id;}void SeleccionarPacienteCirugia(SelectorClinicoDto x){_cirugia.Nhcl=x.Id;_filtroPaciente=x.Descripcion;_mostrarPacientesSugeridos=false;PreseleccionarProcedimientoOrdenSoap(x.Id);}void PreseleccionarProcedimientoOrdenSoap(int nhcl){var pend=_ordenesCirugiaPendientes.FirstOrDefault(o=>o.Nhcl==nhcl&&o.IdProducto>0);if(pend!=null){if(!_procedimientos.Any(p=>p.Id==pend.IdProducto))_procedimientos.Insert(0,new(){Id=pend.IdProducto,Descripcion=pend.DescripcionCirugia});_cirugia.IdProcedimiento=pend.IdProducto;_filtroProcedimiento=pend.DescripcionCirugia;}}async Task AplicarOrdenCirugiaPendiente(OrdenCirugiaItemDto ord){if(!_pacientes.Any(p=>p.Id==ord.Nhcl)){var buscados=await Service.BuscarPacientesAsync(ord.Nhcl.ToString());foreach(var b in buscados)if(!_pacientes.Any(p=>p.Id==b.Id))_pacientes.Insert(0,b);if(!_pacientes.Any(p=>p.Id==ord.Nhcl))_pacientes.Insert(0,new(){Id=ord.Nhcl,Descripcion=$"{ord.PacienteNombre} · NHCL {ord.Nhcl}"});}_cirugia.Nhcl=ord.Nhcl;_filtroPaciente=$"{ord.PacienteNombre} · NHCL {ord.Nhcl}";_mostrarPacientesSugeridos=false;if(ord.IdProducto>0){if(!_procedimientos.Any(p=>p.Id==ord.IdProducto))_procedimientos.Insert(0,new(){Id=ord.IdProducto,Descripcion=ord.DescripcionCirugia});_cirugia.IdProcedimiento=ord.IdProducto;_filtroProcedimiento=ord.DescripcionCirugia;}_mostrarProcedimientosSugeridos=false;}void SeleccionarProcedimientoCirugia(SelectorClinicoDto x){_cirugia.IdProcedimiento=x.Id;_filtroProcedimiento=x.Descripcion;_mostrarProcedimientosSugeridos=false;}async Task CerrarPacientesSugeridosAsync(){await Task.Delay(180);_mostrarPacientesSugeridos=false;}async Task CerrarProcedimientosSugeridosAsync(){await Task.Delay(180);_mostrarProcedimientosSugeridos=false;}async Task GuardarExcepcion(){if(_excepcion.IdMedico>0){var disp=LocalidadesExcepcionDisponibles.ToList();if(disp.Count==0){Mensaje(false,"El profesional no tiene ninguna sucursal asignada en Usuarios.");return;}if(_excepcion.IdLocalidad>0&&!disp.Any(l=>l.Id==_excepcion.IdLocalidad)){Mensaje(false,"Seleccione una sucursal asignada al profesional.");return;}}var ok=await Service.GuardarExcepcionAsync(_excepcion,Session.IdUser);Mensaje(ok,ok?"Bloqueo guardado.":"Datos inválidos o bloqueo superpuesto.");if(ok){_excepcion=new();await Cargar();}}async Task DesactivarExcepcion(int id){await Service.DesactivarExcepcionAsync(id,Session.IdUser);await Cargar();}
 async Task GuardarCirugia()
 {
+    if (_cirugia.IdLocalidad <= 0)
+    {
+        Mensaje(false, "Debe seleccionar una sucursal.");
+        return;
+    }
     if (_cirugia.IdMedico <= 0)
     {
         Mensaje(false, "Debe seleccionar un médico cirujano principal.");
@@ -880,6 +887,21 @@ async Task GuardarCirugia()
     if (_cirugia.IdAyudante <= 0 || _cirugia.IdAyudante == _cirugia.IdMedico)
     {
         Mensaje(false, "Debe seleccionar un ayudante diferente al cirujano principal.");
+        return;
+    }
+    if (_cirugia.Nhcl <= 0)
+    {
+        Mensaje(false, "Debe seleccionar un paciente.");
+        return;
+    }
+    if (_cirugia.IdProcedimiento <= 0)
+    {
+        Mensaje(false, "Debe seleccionar un procedimiento quirúrgico.");
+        return;
+    }
+    if (string.IsNullOrWhiteSpace(_cirugia.HoraInicio) || string.IsNullOrWhiteSpace(_cirugia.HoraFin))
+    {
+        Mensaje(false, "Debe seleccionar una hora de inicio y fin disponible.");
         return;
     }
     if (ModoModal && IdOrden > 0) _cirugia.IdOrden = IdOrden;
