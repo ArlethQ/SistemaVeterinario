@@ -274,21 +274,20 @@ public sealed class CedulaLookupService
     private static string TextoSeguro(string? valor)
         => string.IsNullOrWhiteSpace(valor) ? string.Empty : valor.Trim();
 
-    private static string NormalizarObligado(string? value)
+    private static string? NormalizarObligado(string? value)
     {
-        var normalizado = value?.Trim();
-        if (string.IsNullOrWhiteSpace(normalizado))
+        var normalizado = value?.Trim().ToUpperInvariant();
+        if (string.IsNullOrEmpty(normalizado))
+            return null;
+
+        if (normalizado is "N" or "NO" || normalizado.StartsWith("NO ", StringComparison.Ordinal))
             return "NO";
 
-        if (normalizado.Equals("S", StringComparison.OrdinalIgnoreCase) ||
-            normalizado.Equals("SI", StringComparison.OrdinalIgnoreCase) ||
-            normalizado.Equals("Si", StringComparison.OrdinalIgnoreCase) ||
-            normalizado.Contains("OBLIG", StringComparison.OrdinalIgnoreCase))
-        {
+        if (normalizado is "S" or "SI" or "SÍ" ||
+            normalizado.StartsWith("OBLIG", StringComparison.Ordinal))
             return "SI";
-        }
 
-        return "NO";
+        return null;
     }
 
     private sealed record CacheEntry(CedulaLookupResult Result, DateTimeOffset ExpiresAt);

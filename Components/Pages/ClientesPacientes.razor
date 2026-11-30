@@ -1021,7 +1021,8 @@
             PaDocumento = NormalizarTipoDocumento(cli.PaDocumento, cli.PaCedula),
             PaGrupoCliente = cli.PaGrupoCliente,
             PaTerminosPago = cli.PaTerminosPago,
-            PaTipoPersona = cli.PaTipoPersona,
+            PaTipoPersona = string.IsNullOrWhiteSpace(cli.PaTipoPersona) ? "NATURAL" : cli.PaTipoPersona,
+            PaObligadoContabilidad = cli.PaObligadoContabilidad,
             PaGenero = cli.PaGenero,
             PaFormaPago = cli.PaFormaPago,
             PaEstadoCivil = cli.PaEstadoCivil,
@@ -1180,6 +1181,15 @@
                  identificacion[2] is '6' or '9');
 
             cliente.PaTipoPersona = esEmpresa ? "JURIDICA" : "NATURAL";
+            if (tipoDocumento == "RUC")
+            {
+                cliente.PaObligadoContabilidad = resultado.ObligadoLlevarContabilidad?.Trim().ToUpperInvariant() switch
+                {
+                    "SI" or "SÍ" => true,
+                    "NO" => false,
+                    _ => cliente.PaObligadoContabilidad
+                };
+            }
             if (esEmpresa && !string.IsNullOrWhiteSpace(nombre))
             {
                 OnCambiarApellidos(string.Empty);
@@ -1979,6 +1989,13 @@
                             }
                             <div class="row g-2">
                                 <div class="col-12 form-section-title">Datos personales</div>
+                                <div class="col-12">
+                                    <label for="propietario-tipo-persona" class="form-label small fw-bold">Tipo de persona</label>
+                                    <select id="propietario-tipo-persona" class="form-select form-select-sm" @bind="_clienteEditando.PaTipoPersona" disabled="@_consultandoIdentificacion">
+                                        <option value="NATURAL">Natural</option>
+                                        <option value="JURIDICA">Jurídica</option>
+                                    </select>
+                                </div>
                                 <div class="col-md-6">
                                     <label class="form-label small fw-bold">Tipo Documento SRI</label>
                                     <select class="form-select form-select-sm" value="@_clienteEditando.PaDocumento" @onchange="OnCambiarTipoDocumento" disabled="@_consultandoIdentificacion">
@@ -2027,6 +2044,17 @@
                                     }
                                 </div>
 
+                                <div class="col-12">
+                                    <label for="propietario-obligado-contabilidad" class="form-label small fw-bold">Obligado a llevar contabilidad</label>
+                                    <select id="propietario-obligado-contabilidad" class="form-select form-select-sm"
+                                            disabled="@_consultandoIdentificacion"
+                                            value="@(_clienteEditando.PaObligadoContabilidad?.ToString() ?? string.Empty)"
+                                            @onchange="e => _clienteEditando.PaObligadoContabilidad = bool.TryParse(e.Value?.ToString(), out var obligado) ? obligado : null">
+                                        <option value="">Sin registrar</option>
+                                        <option value="True">Sí</option>
+                                        <option value="False">No</option>
+                                    </select>
+                                </div>
                                 <div class="col-md-6" hidden="@EsPersonaJuridica">
                                     <label class="form-label small fw-bold">Apellidos *</label>
                                     <input type="text"
@@ -2112,10 +2140,6 @@
                                             <i class="bi bi-exclamation-triangle-fill me-1"></i>@_errorEmail
                                         </div>
                                     }
-                                </div>
-                                <div class="col-md-6">
-                                    <label class="form-label small fw-bold">Tipo de persona</label>
-                                    <select class="form-select form-select-sm" @bind="_clienteEditando.PaTipoPersona"><option value="NATURAL">Natural</option><option value="JURIDICA">Jurídica</option></select>
                                 </div>
                                 <div class="col-md-3"><label class="form-label small fw-bold">Género</label><select class="form-select form-select-sm" @bind="_clienteEditando.PaGenero"><option value="1">Masculino</option><option value="2">Femenino</option><option value="3">No especificado</option></select></div>
                                 <div class="col-md-3"><label class="form-label small fw-bold">Estado civil</label><select class="form-select form-select-sm" @bind="_clienteEditando.PaEstadoCivil"><option value="1">Soltero/a</option><option value="2">Casado/a</option><option value="3">Divorciado/a</option><option value="4">Viudo/a</option><option value="5">Unión libre</option></select></div>

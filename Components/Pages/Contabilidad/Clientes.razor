@@ -554,13 +554,22 @@
                             <div class="row mb-2">
                                 <div class="col">
                                     <label class="form-label small fw-bold">Número Identificación *</label>
-                                     <input class="form-control form-control-sm"
-                                            @bind:get="model.Numeroidentificacion"
-                                            @bind:set="CambiarIdentificacion"
-                                            data-consultar-identificacion
-                                            data-consultar-ruc-automatico="@(EsModoProveedores ? "true" : "false")"
-                                            @onconsultaridentificacion="ConsultarIdentificacionAsync"
-                                            aria-label="@(EsModoProveedores ? "Número de identificación. El RUC terminado en 001 se consulta automáticamente; también puedes presionar Enter." : "Número de identificación. Presiona Enter para consultar.")" />
+                                     <div class="@(EsModoProveedores ? "input-group input-group-sm" : null)">
+                                         <input class="form-control form-control-sm"
+                                                @bind:get="model.Numeroidentificacion"
+                                                @bind:set="CambiarIdentificacion"
+                                                data-consultar-identificacion
+                                                data-consultar-ruc-automatico="@(EsModoProveedores ? "true" : "false")"
+                                                @onconsultaridentificacion="ConsultarIdentificacionAsync"
+                                                aria-label="@(EsModoProveedores ? "Número de identificación. El RUC terminado en 001 se consulta automáticamente; también puedes presionar Enter." : "Número de identificación. Presiona Enter para consultar.")" />
+                                         @if (EsModoProveedores && !EsIdentificacionAlfanumericaSeleccionada)
+                                         {
+                                             <button type="button" class="btn btn-outline-primary" disabled="@(consultandoCedula || guardandoCliente)"
+                                                     @onclick='() => ConsultarIdentificacionAsync(new() { Valor = model.Numeroidentificacion ?? string.Empty })'>
+                                                 <i class="bi bi-search me-1"></i>Consultar
+                                             </button>
+                                         }
+                                     </div>
                                      <ValidationMessage For="@(() => model.Numeroidentificacion)" class="text-danger small" />
                                      @if (consultandoCedula)
                                      {
@@ -965,13 +974,22 @@
                                             <div class="row mb-2">
                                                 <div class="col">
                                                     <label class="form-label small fw-bold">Número Identificación *</label>
-                                                     <input class="form-control form-control-sm"
-                                                            @bind:get="model.Numeroidentificacion"
-                                                            @bind:set="CambiarIdentificacion"
-                                                            data-consultar-identificacion
-                                            data-consultar-ruc-automatico="@(EsModoProveedores ? "true" : "false")"
-                                                            @onconsultaridentificacion="ConsultarIdentificacionAsync"
-                                                            aria-label="@(EsModoProveedores ? "Número de identificación. El RUC terminado en 001 se consulta automáticamente; también puedes presionar Enter." : "Número de identificación. Presiona Enter para consultar.")" />
+                                                     <div class="@(EsModoProveedores ? "input-group input-group-sm" : null)">
+                                                         <input class="form-control form-control-sm"
+                                                                @bind:get="model.Numeroidentificacion"
+                                                                @bind:set="CambiarIdentificacion"
+                                                                data-consultar-identificacion
+                                                                data-consultar-ruc-automatico="@(EsModoProveedores ? "true" : "false")"
+                                                                @onconsultaridentificacion="ConsultarIdentificacionAsync"
+                                                                aria-label="@(EsModoProveedores ? "Número de identificación. El RUC terminado en 001 se consulta automáticamente; también puedes presionar Enter." : "Número de identificación. Presiona Enter para consultar.")" />
+                                                         @if (EsModoProveedores && !EsIdentificacionAlfanumericaSeleccionada)
+                                                         {
+                                                             <button type="button" class="btn btn-outline-primary" disabled="@(consultandoCedula || guardandoCliente)"
+                                                                     @onclick='() => ConsultarIdentificacionAsync(new() { Valor = model.Numeroidentificacion ?? string.Empty })'>
+                                                                 <i class="bi bi-search me-1"></i>Consultar
+                                                             </button>
+                                                         }
+                                                     </div>
                                                      <ValidationMessage For="@(() => model.Numeroidentificacion)" class="text-danger small" />
                                                      @if (consultandoCedula)
                                                      {

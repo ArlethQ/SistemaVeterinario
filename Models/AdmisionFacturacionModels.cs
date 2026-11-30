@@ -42,6 +42,7 @@ public class ClienteDto : IValidatableObject
     public string PaGrupoCliente { get; set; } = "CL-LOC";
     public string PaTerminosPago { get; set; } = "CONTADO";
     public string PaTipoPersona { get; set; } = "NATURAL"; // NATURAL, JURIDICA
+    public bool? PaObligadoContabilidad { get; set; }
     public string PaGenero { get; set; } = "1";
     public string PaFormaPago { get; set; } = "EFECTIVO";
     public string PaEstadoCivil { get; set; } = "1";

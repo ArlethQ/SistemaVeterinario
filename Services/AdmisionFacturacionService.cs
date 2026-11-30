@@ -197,6 +197,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 {Optional("pa_grupocliente", "RTRIM(ISNULL(pa_grupocliente, ''))", "CAST('' AS VARCHAR(50))")} AS PaGrupoCliente,
                 {Optional("pa_terminospago", "RTRIM(ISNULL(pa_terminospago, ''))", "CAST('' AS VARCHAR(50))")} AS PaTerminosPago,
                 {Optional("pa_tipopersona", "RTRIM(ISNULL(pa_tipopersona, ''))", "CAST('' AS VARCHAR(50))")} AS PaTipoPersona,
+                {Optional("pa_obligadocontabilidad", "pa_obligadocontabilidad", "CAST(NULL AS BIT)")} AS PaObligadoContabilidad,
                 {Optional("pa_genero", "CONVERT(VARCHAR(10), ISNULL(pa_genero, 1))", "CAST('1' AS VARCHAR(10))")} AS PaGenero,
                 {Optional("pa_formapago", "RTRIM(ISNULL(pa_formapago, ''))", "CAST('' AS VARCHAR(50))")} AS PaFormaPago,
                 {Optional("pa_estadocivil", "CONVERT(VARCHAR(10), ISNULL(pa_estadocivil, 1))", "CAST('1' AS VARCHAR(10))")} AS PaEstadoCivil
@@ -295,12 +296,16 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             }
 
             var columns = await ObtenerColumnasTablaAsync("vt_clientes");
+            if (cliente.PaObligadoContabilidad.HasValue && !columns.Contains("pa_obligadocontabilidad"))
+                throw new InvalidOperationException("Falta actualizar la base veterinaria para guardar la obligación de llevar contabilidad.");
+
             var optionalValues = new (string Column, string Parameter)[]
             {
                 ("pa_emailfactura", "@PaEmailFactura"),
                 ("pa_grupocliente", "@PaGrupoCliente"),
                 ("pa_terminospago", "@PaTerminosPago"),
                 ("pa_tipopersona", "@PaTipoPersona"),
+                ("pa_obligadocontabilidad", "@PaObligadoContabilidad"),
                 ("pa_genero", "@PaGenero"),
                 ("pa_formapago", "@PaFormaPago"),
                 ("pa_estadocivil", "@PaEstadoCivil")
@@ -344,6 +349,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     PaGrupoCliente = cliente.PaGrupoCliente?.Trim() ?? string.Empty,
                     PaTerminosPago = cliente.PaTerminosPago?.Trim() ?? string.Empty,
                     PaTipoPersona = cliente.PaTipoPersona?.Trim() ?? string.Empty,
+                    cliente.PaObligadoContabilidad,
                     PaGenero = int.TryParse(cliente.PaGenero, out int genero) ? genero : 1,
                     PaFormaPago = cliente.PaFormaPago?.Trim() ?? string.Empty,
                     PaEstadoCivil = int.TryParse(cliente.PaEstadoCivil, out int estadoCivil) ? estadoCivil : 1,
@@ -383,6 +389,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     PaGrupoCliente = cliente.PaGrupoCliente?.Trim() ?? string.Empty,
                     PaTerminosPago = cliente.PaTerminosPago?.Trim() ?? string.Empty,
                     PaTipoPersona = cliente.PaTipoPersona?.Trim() ?? string.Empty,
+                    cliente.PaObligadoContabilidad,
                     PaGenero = int.TryParse(cliente.PaGenero, out int genero) ? genero : 1,
                     PaFormaPago = cliente.PaFormaPago?.Trim() ?? string.Empty,
                     PaEstadoCivil = int.TryParse(cliente.PaEstadoCivil, out int estadoCivil) ? estadoCivil : 1,
