@@ -605,11 +605,16 @@ namespace Simetric.Services
                 : siguiente;
         }
 
+        public bool SriEnvioHabilitado => _sriXmlProcessorService.EnvioHabilitado;
+
         public async Task<FacturaSecuenciaPendienteDto?> ObtenerFacturaPendienteSecuenciaAsync(
             int idUsuario,
             int? codEmisor,
             string? serieRaw)
         {
+            if (!SriEnvioHabilitado)
+                return null;
+
             if (idUsuario <= 0 || codEmisor is null or <= 0 || string.IsNullOrWhiteSpace(serieRaw))
                 return null;
 
@@ -1272,7 +1277,7 @@ namespace Simetric.Services
                             !string.IsNullOrWhiteSpace(emisor.PathCertificado) &&
                             !string.IsNullOrWhiteSpace(emisor.ClaveCertificado);
 
-                        if (!tieneFirmaConfigurada && !emisor.EsEmisorSistema)
+                        if (SriEnvioHabilitado && !tieneFirmaConfigurada && !emisor.EsEmisorSistema)
                         {
                             throw new Exception(EmisionControlService.MensajeFirmaRequerida);
                         }
@@ -1291,11 +1296,13 @@ namespace Simetric.Services
                         {
                             await AdquirirBloqueoSqlSecuenciaFacturaAsync(context, factura.Codemisor, factura.Serie);
 
-                            var facturaPendiente = await ObtenerFacturaPendienteSecuenciaAsync(
-                                context,
-                                idUsuario,
-                                factura.Codemisor,
-                                resolucionFactura.SerieRaw);
+                            var facturaPendiente = SriEnvioHabilitado
+                                ? await ObtenerFacturaPendienteSecuenciaAsync(
+                                    context,
+                                    idUsuario,
+                                    factura.Codemisor,
+                                    resolucionFactura.SerieRaw)
+                                : null;
                             if (facturaPendiente != null)
                             {
                                 throw new InvalidOperationException(
@@ -1847,6 +1854,17 @@ namespace Simetric.Services
 
         public async Task<mensajeSRI> ReintentarEnvioSriFacturaAsync(int codFactura, bool esReintentoAutomatico = false)
         {
+            if (!SriEnvioHabilitado)
+            {
+                return new mensajeSRI
+                {
+                    estado = "DESHABILITADO",
+                    estadoEnvio = "PRUEBA_LOCAL",
+                    mensaje = "Envío al SRI deshabilitado temporalmente (modo pruebas local).",
+                    xml = string.Empty
+                };
+            }
+
             await using var context = await _dbFactory.CreateDbContextAsync();
             var factura = await context.Facturas
                 .Include(f => f.CodemisorNavigation)

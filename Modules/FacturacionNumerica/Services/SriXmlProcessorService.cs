@@ -29,12 +29,25 @@ public sealed class SriXmlProcessorService
         _certificadoProtector = certificadoProtector;
     }
 
+    public bool EnvioHabilitado => _configuration.GetValue<bool>("Sri:EnvioHabilitado", false);
+
     public async Task<mensajeSRI> ProcessXmlAsync(
         string rutaXml,
         string? rutaCertificado,
         string? passwordFirma,
         CancellationToken cancellationToken = default)
     {
+        if (!EnvioHabilitado)
+        {
+            return new mensajeSRI
+            {
+                estado = "DESHABILITADO",
+                estadoEnvio = "PRUEBA_LOCAL",
+                mensaje = "Envío al SRI deshabilitado temporalmente (modo pruebas local).",
+                xml = string.Empty
+            };
+        }
+
         try
         {
             if (string.IsNullOrWhiteSpace(rutaXml) || !File.Exists(rutaXml))

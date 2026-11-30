@@ -79,19 +79,24 @@ public sealed class EmisionControlService
     private readonly AuditActorResolver _auditActorResolver;
     private readonly EmisorCertificadoValidator _emisorCertificadoValidator;
     private readonly IEmailService _emailService;
+    private readonly IConfiguration _configuration;
+
+    public bool SriEnvioHabilitado => _configuration.GetValue<bool>("Sri:EnvioHabilitado", false);
 
     public EmisionControlService(
         IDbContextFactory<AppDbContext> dbFactory,
         AuditService auditService,
         AuditActorResolver auditActorResolver,
         EmisorCertificadoValidator emisorCertificadoValidator,
-        IEmailService emailService)
+        IEmailService emailService,
+        IConfiguration configuration)
     {
         _dbFactory = dbFactory;
         _auditService = auditService;
         _auditActorResolver = auditActorResolver;
         _emisorCertificadoValidator = emisorCertificadoValidator;
         _emailService = emailService;
+        _configuration = configuration;
     }
 
     public event Action? Changed;
@@ -141,6 +146,11 @@ public sealed class EmisionControlService
         int? idUsuario,
         Emisor? emisorParaValidar)
     {
+        if (!SriEnvioHabilitado)
+        {
+            return;
+        }
+
         var estado = await ObtenerEstadoAsync(context, idUsuario);
 
         if (!estado.PuedeEmitir)
@@ -175,6 +185,11 @@ public sealed class EmisionControlService
 
     public async Task ConsumirDocumentoValidadoAsync(AppDbContext context, int? idUsuario)
     {
+        if (!SriEnvioHabilitado)
+        {
+            return;
+        }
+
         var usuarioInfo = await ObtenerUsuarioEmisionInfoAsync(context, idUsuario!.Value);
 
         if (ObtenerPlanIlimitado(usuarioInfo.HistorialComprasDocumentosJson).Activo)
@@ -277,6 +292,20 @@ public sealed class EmisionControlService
         var saldoDisponible = Math.Max(usuarioInfo.SaldoDocumentos ?? 0, 0);
         var planIlimitado = ObtenerPlanIlimitado(usuarioInfo.HistorialComprasDocumentosJson);
         var usaEmisorSistema = emisor?.EsEmisorSistema == true;
+
+        if (!SriEnvioHabilitado)
+        {
+            return new EmisionEstado
+            {
+                TieneEmisorActivo = tieneEmisor,
+                TieneFirmaElectronica = true,
+                PuedeEmitir = true,
+                EmisionPermitidaPorConfiguracion = true,
+                PlanIlimitadoActivo = true,
+                RequiereCompraDocumentos = false,
+                SaldoDocumentosDisponibles = saldoDisponible
+            };
+        }
 
         if (!tieneFirma)
         {

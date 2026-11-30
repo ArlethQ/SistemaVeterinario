@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -8,14 +9,17 @@ public sealed class FacturaSriReintentoDispatcherService : BackgroundService
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<FacturaSriReintentoDispatcherService> _logger;
+    private readonly IConfiguration _configuration;
     private static readonly TimeSpan Intervalo = TimeSpan.FromHours(8);
 
     public FacturaSriReintentoDispatcherService(
         IServiceScopeFactory scopeFactory,
-        ILogger<FacturaSriReintentoDispatcherService> logger)
+        ILogger<FacturaSriReintentoDispatcherService> logger,
+        IConfiguration configuration)
     {
         _scopeFactory = scopeFactory;
         _logger = logger;
+        _configuration = configuration;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -48,6 +52,11 @@ public sealed class FacturaSriReintentoDispatcherService : BackgroundService
 
     private async Task ProcesarAsync(CancellationToken stoppingToken)
     {
+        if (!_configuration.GetValue<bool>("Sri:EnvioHabilitado", false))
+        {
+            return;
+        }
+
         using var scope = _scopeFactory.CreateScope();
         var facturacionService = scope.ServiceProvider.GetRequiredService<FacturacionService>();
         var aliadoPortalService = scope.ServiceProvider.GetRequiredService<AliadoPortalService>();
