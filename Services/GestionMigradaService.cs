@@ -674,6 +674,23 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         }
 
         int? idOrdenVinculada = x.IdOrden is > 0 ? x.IdOrden : null;
+        if (x.Id <= 0 && idOrdenVinculada is > 0)
+        {
+            // Las cirugías ambulatorias (sin hospitalización) deben generar su propio número de orden
+            // para no mezclarse con la orden de consulta/anamnesis al momento de facturar.
+            var mantenerMismaOrden = await connection.ExecuteScalarAsync<int>(@"
+                SELECT CASE WHEN
+                    (OBJECT_ID('dbo.hvt_ingresoHospitalizacion', 'U') IS NOT NULL
+                     AND EXISTS (SELECT 1 FROM dbo.hvt_ingresoHospitalizacion WHERE idOrden = @IdOrden AND estado = 'A'))
+                    OR EXISTS (SELECT 1 FROM dbo.vt_fichamedica WHERE med_orden = @IdOrden AND ISNULL(med_requiereHospitalizacion, 0) = 1)
+                    OR (NOT EXISTS (SELECT 1 FROM dbo.vt_fichamedica WHERE med_orden = @IdOrden)
+                        AND EXISTS (SELECT 1 FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @IdOrden AND (ISNULL(ordenAten_tipoConsulta, 0) = 3 OR ISNULL(ordenAten_Despacho, 0) = 4)))
+                THEN 1 ELSE 0 END",
+                new { IdOrden = idOrdenVinculada.Value }, transaction);
+
+            if (mantenerMismaOrden == 0)
+                idOrdenVinculada = null;
+        }
         if (x.Id <= 0 && idOrdenVinculada is null)
         {
             idOrdenVinculada = await connection.QueryFirstOrDefaultAsync<int?>(@"
