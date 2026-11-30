@@ -4870,6 +4870,10 @@
             if (string.IsNullOrWhiteSpace(c.Apellidos)) c.Apellidos = "FINAL";
             if (string.IsNullOrWhiteSpace(c.Oblgconta)) c.Oblgconta = "NO";
         }
+        else if (EsEmpresaSeleccionada && string.IsNullOrWhiteSpace(c.Nombrecomercial) && !string.IsNullOrWhiteSpace(c.Nombrerazonsocial))
+        {
+            c.Nombrecomercial = c.Nombrerazonsocial.Trim();
+        }
         clienteDetectadoEnCatalogoFactura = true;
         continuarConClienteSinRegistro = esConsumidorFinal;
         textoBusqueda = string.Empty;
