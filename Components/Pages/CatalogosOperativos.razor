@@ -5,6 +5,7 @@
 @using ClosedXML.Excel
 @using Microsoft.AspNetCore.Components.Forms
 @implements IDisposable
+@inject Simetric.Services.EContax.EContaxCatalogService CatalogoContable
 @inject IGestionMigradaService Service
 @inject IEFactCatalogService EFactCatalog
 @inject SessionStateService Session
@@ -42,8 +43,15 @@
                         </select>
                     </div>
                     <div class="col-md-4">
-                        <label class="form-label small text-muted mb-1">Buscar por nombre o código</label>
-                        <input class="form-control form-control-sm" placeholder="Ej. nombre, código, categoría..." @bind="_filtro" @bind:event="oninput" @bind:after="ReiniciarPagina" />
+                        <label for="catalogo-filtro" class="form-label small mb-1 @(_tipo == "productos" ? "fw-semibold text-primary" : "text-muted")">Buscar por nombre o código</label>
+                        <div class="input-group @(_tipo == "productos" ? "" : "input-group-sm")">
+                            @if (_tipo == "productos")
+                            {
+                                <span class="input-group-text bg-primary text-white border-primary"><i class="bi bi-search" aria-hidden="true"></i></span>
+                            }
+                            <input id="catalogo-filtro" type="search" class="form-control @(_tipo == "productos" ? "border-primary" : "")"
+                                   placeholder="Ej. nombre, código, categoría..." @bind="_filtro" @bind:event="oninput" @bind:after="ReiniciarPagina" />
+                        </div>
                     </div>
                     <div class="col-md-2">
                         <label class="form-label small text-muted mb-1">Estado</label>
@@ -127,6 +135,10 @@
         @if (_tipo == "productos")
         {
             <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ActualizarProductosAsync"
+                        disabled="@(_cargando || _importandoExcel || _registrandoProductosFicha)">
+                    <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Actualizar catálogo
+                </button>
                 <label class="btn btn-sm btn-primary position-relative overflow-hidden @(_importandoExcel ? "disabled" : "")">
                     <i class="bi bi-upload me-1" aria-hidden="true"></i>Importar XLSX
                     <InputFile @key="_archivoExcelKey" class="position-absolute top-0 start-0 w-100 h-100 opacity-0"
@@ -134,6 +146,10 @@
                 </label>
                 <button type="button" class="btn btn-sm btn-outline-primary" @onclick="DescargarPlantillaExcelAsync">Descargar plantilla</button>
                 <button type="button" class="btn btn-sm btn-outline-primary app-doc-action app-doc-excel" @onclick="ExportarProductosExcelAsync" disabled="@_importandoExcel"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i> Exportar Excel</button>
+                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="RegistrarProductosFichaAsync"
+                        disabled="@(_registrandoProductosFicha || _importandoExcel || _cargando)">
+                    @(_registrandoProductosFicha ? "Registrando…" : "Registrar productos de Ficha 24 h")
+                </button>
             </div>
             @if (_importandoExcel)
             {
@@ -681,6 +697,66 @@
     {
         LimpiarFiltros();
         await Cargar();
+    }
+
+    private bool _registrandoProductosFicha;
+
+    private async Task ActualizarProductosAsync()
+    {
+        if (_cargando || _tipo != "productos") return;
+
+        _cargando = true;
+        _mensaje = "";
+        _error = false;
+        try
+        {
+            await Cargar();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "No se pudo actualizar el catálogo de productos.");
+            _mensaje = "No se pudo actualizar el catálogo de productos.";
+            _error = true;
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private async Task RegistrarProductosFichaAsync()
+    {
+        if (_registrandoProductosFicha || !_autorizado || !Session.IsAuthenticated || Session.TipoUser != 1)
+            return;
+
+        _registrandoProductosFicha = true;
+        _mensaje = "";
+        _error = false;
+        try
+        {
+            var creados = await CatalogoContable.RegistrarProductosFichaHospitalizacionAsync(Session.IdUser);
+            _filtro = "H24-";
+            _paginaActual = 1;
+            await Cargar();
+            _mensaje = creados > 0
+                ? $"Se registraron {creados} productos nuevos. Los siete productos de Ficha 24 h están vinculados a ambas sucursales."
+                : "Los siete productos de Ficha 24 h están vinculados a ambas sucursales.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            _error = true;
+            _mensaje = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error al registrar los productos de Ficha 24 h.");
+            _error = true;
+            _mensaje = "No se pudo registrar el catálogo de Ficha 24 h.";
+        }
+        finally
+        {
+            _registrandoProductosFicha = false;
+        }
     }
 
     protected override async Task OnInitializedAsync()

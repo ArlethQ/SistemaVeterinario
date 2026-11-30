@@ -23,7 +23,7 @@
                 <a class="btn btn-sm btn-outline-secondary" href="/dashboard"><i class="bi bi-house-door-fill me-1"></i>Panel Principal</a>
                 @if (Permisos.Permite("/hospitalizacion/ficha"))
                 {
-                    <a class="btn btn-sm btn-outline-primary" href="/hospitalizacion/ficha"><i class="bi bi-file-earmark-text me-1"></i>Ficha 24h</a>
+                    <a class="btn btn-sm btn-outline-primary" href="/hospitalizacion/ficha-actualizada"><i class="bi bi-file-earmark-text me-1"></i>Ficha 24h</a>
                 }
             </nav>
     </header>
@@ -428,7 +428,7 @@
                         {
                             @if (Permisos.Permite("/hospitalizacion/ficha"))
                             {
-                                <a class="btn btn-sm btn-outline-primary" href="/hospitalizacion/ficha/@_ordenSeleccionada.OrdenAtencionId/@_ordenSeleccionada.Nhcl">Ir a Ficha 24h</a>
+                                <a class="btn btn-sm btn-outline-primary" href="/hospitalizacion/ficha-actualizada/@_ordenSeleccionada.OrdenAtencionId/@_ordenSeleccionada.Nhcl">Ir a Ficha 24h</a>
                             }
                             @if (Permisos.Permite("/kardex/enfermeria"))
                             {
@@ -989,7 +989,7 @@
                     <FichaHospitalizacion @key="(_ordenModal.OrdenAtencionId, _pestanaModuloActiva)"
                                           IdOrden="@_ordenModal.OrdenAtencionId"
                                           Nhcl="@_ordenModal.Nhcl"
-                                          ModoModal="true" />
+                                          FormatoActualizado="true" ModoModal="true" />
                     break;
                 case "monitoreo":
                     <MonitoreoHospitalario @key="(_ordenModal.OrdenAtencionId, _pestanaModuloActiva)"
@@ -1419,7 +1419,7 @@
         ("resumen", "bi-house", "Resumen", "/kardex/ordenes", ""),
         ("soap", "bi-file-earmark-text", "Anamnesis", "/consulta/fichamedica", "ATENCIÓN CLÍNICA"),
         ("evoluciones", "bi-activity", "Evolución Médica", "/consulta/evoluciones", "ATENCIÓN CLÍNICA"),
-        ("ficha24h", "bi-calendar2-check", "Ficha 24h", "/hospitalizacion/ficha", "HOSPITALIZACIÓN"),
+        ("ficha24h", "bi-calendar2-check", "Ficha 24h", "/hospitalizacion/ficha-actualizada", "HOSPITALIZACIÓN"),
         ("kardex", "bi-folder", "Kardex", "/kardex/enfermeria", "HOSPITALIZACIÓN"),
         ("signos", "bi-heart-pulse", "Signos", "/kardex/signos", "HOSPITALIZACIÓN"),
         ("monitoreo", "bi-display", "Monitoreo", "/hospitalizacion/monitoreo", "HOSPITALIZACIÓN"),

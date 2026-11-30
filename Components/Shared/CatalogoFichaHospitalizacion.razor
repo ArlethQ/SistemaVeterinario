@@ -1,0 +1,100 @@
+@using HosvetKardex.Web.Models
+@using HosvetKardex.Web.Services
+@inject IInventarioService InventarioService
+@inject SessionStateService Session
+@inject ILogger<CatalogoFichaHospitalizacion> Logger
+
+<div class="card-body py-2 px-3 no-print bg-primary bg-opacity-10">
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+        <div class="input-group flex-grow-1 w-auto">
+            <span class="input-group-text bg-primary text-white border-primary fw-semibold">
+                <i class="bi bi-search me-2" aria-hidden="true"></i>Buscar
+            </span>
+            <input type="search" class="form-control border-primary" autocomplete="off"
+                   aria-label="@($"Buscar productos para {Seccion}")"
+                   placeholder="Buscar por nombre o código"
+                   disabled="@Deshabilitado"
+                   @bind="_busqueda" @bind:event="oninput" @bind:after="BuscarAsync" />
+        </div>
+        @if (_resultados.Count > 0)
+        {
+            <select class="form-select form-select-sm flex-grow-1 w-auto" aria-label="@($"Resultados para {Seccion}")"
+                    @bind="_seleccion" disabled="@(Deshabilitado || _buscando)">
+                @foreach (var producto in _resultados)
+                {
+                    <option value="@producto.Id">@producto.DisplayName (@producto.Number · Stock: @producto.Inventory.ToString("0.####") @producto.BaseUnitOfMeasureCode)</option>
+                }
+            </select>
+            <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(Deshabilitado || _buscando)"
+                    @onclick="AgregarAsync">
+                <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Agregar
+            </button>
+        }
+        @if (!Deshabilitado && ProductoSugerido is not null && Permisos.Permite("administracion/productos"))
+        {
+            <a class="btn btn-sm btn-outline-secondary" href="/administracion/productos" target="_blank" rel="noopener"
+               title="@($"Abrir el catálogo veterinario para registrar {ProductoSugerido}")">Ir a productos</a>
+        }
+    </div>
+    @if (_buscando || _mensaje is not null)
+    {
+        <div class="small text-muted mt-1" role="status">@(_buscando ? "Buscando en el catálogo…" : _mensaje)</div>
+    }
+</div>
+
+@code {
+    [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
+
+    [Parameter, EditorRequired] public string Seccion { get; set; } = "";
+    [Parameter, EditorRequired] public EventCallback<FarmacoStockDto> OnAgregar { get; set; }
+    [Parameter] public bool Deshabilitado { get; set; }
+    [Parameter] public string? ProductoSugerido { get; set; }
+
+    private string _busqueda = "";
+    private string _seleccion = "";
+    private string? _mensaje;
+    private bool _buscando;
+    private int _versionBusqueda;
+    private List<FarmacoStockDto> _resultados = [];
+
+    private async Task BuscarAsync()
+    {
+        var version = ++_versionBusqueda;
+        var termino = _busqueda.Trim();
+        _resultados = [];
+        _seleccion = "";
+        _mensaje = null;
+        _buscando = termino.Length > 0;
+        if (!_buscando) return;
+
+        try
+        {
+            await Task.Delay(220);
+            if (version != _versionBusqueda) return;
+            var resultados = await InventarioService.BuscarProductosFichaAsync(termino, Session.Localidad);
+            if (version != _versionBusqueda) return;
+            _resultados = resultados;
+            _seleccion = resultados.FirstOrDefault()?.Id ?? "";
+            if (resultados.Count == 0)
+                _mensaje = "No se encontraron productos en el catálogo de esta sucursal.";
+        }
+        catch (Exception ex)
+        {
+            if (version == _versionBusqueda)
+                _mensaje = "No se pudo consultar el catálogo. Intenta nuevamente.";
+            Logger.LogWarning(ex, "Error al consultar el catálogo de Ficha 24 h.");
+        }
+        finally
+        {
+            if (version == _versionBusqueda)
+                _buscando = false;
+        }
+    }
+
+    private async Task AgregarAsync()
+    {
+        if (Deshabilitado || _buscando) return;
+        if (_resultados.FirstOrDefault(p => p.Id == _seleccion) is { } producto)
+            await OnAgregar.InvokeAsync(producto);
+    }
+}

@@ -6,6 +6,7 @@ namespace HosvetKardex.Web.Services;
 public interface IInventarioService
 {
     Task<List<FarmacoStockDto>> BuscarMedicamentosConStockAsync(string filtro, int idLocalidad, string apostrofe = "HV", int idOrdenIncluyeReserva = 0);
+    Task<List<FarmacoStockDto>> BuscarProductosFichaAsync(string filtro, int idLocalidad);
     Task<decimal> ObtenerStockReservadoLocalAsync(string codigoProd, string bodega);
     Task<int> GuardarReservaStockAsync(string idProd, int idUser, decimal cantidad, int localidad, string bodega, int orden, int nhcl, int idReserva, string origenReserva = "QUI", int? idRegistroAne = null, int? hoja = null);
     Task<int> EliminarReservaStockAsync(string idProd, int orden, int idReserva, string origenReserva = "QUI");
@@ -146,6 +147,42 @@ public class InventarioService : IInventarioService
         }
 
         return resultados;
+    }
+
+    public async Task<List<FarmacoStockDto>> BuscarProductosFichaAsync(string filtro, int idLocalidad)
+    {
+        var termino = NormalizarTexto(filtro.Trim());
+        if (termino.Length == 0 || idLocalidad <= 0)
+            return [];
+
+        const string sql = @"
+            SELECT CAST(p.CODIGO AS varchar(50)) AS Id,
+                   COALESCE(NULLIF(LTRIM(RTRIM(p.CODIGO_PRINCIPAL)), ''), CAST(p.CODIGO AS varchar(50))) AS Number,
+                   ISNULL(p.NOMBRE, '') AS DisplayName,
+                   ISNULL(NULLIF(LTRIM(RTRIM(p.UNIDAD_MEDIDA)), ''), 'UNIDAD') AS BaseUnitOfMeasureCode,
+                   ISNULL(existencia.Stock, 0) AS Inventory
+            FROM dbo.PRODUCTO p
+            OUTER APPLY (
+                SELECT SUM(e.stock_actual) AS Stock
+                FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e
+                WHERE e.codigo_producto = p.CODIGO AND e.id_sucursal = @IdLocalidad
+            ) existencia
+            WHERE ISNULL(p.ESTADO, 1) = 1
+              AND ISNULL(p.INVENTARIO, 1) = 1
+              AND ISNULL(UPPER(p.TIPOCOMPRAVENA), 'B') NOT IN ('S', 'SERVICIO')
+              AND (existencia.Stock IS NOT NULL OR EXISTS (
+                  SELECT 1 FROM dbo.ECONTAX_PRODUCTO_SUCURSAL ps
+                  WHERE ps.codigo_producto = p.CODIGO AND ps.id_empresa = p.IDEMPRESA
+                    AND ps.id_sucursal = @IdLocalidad))
+            ORDER BY p.NOMBRE, p.CODIGO;";
+
+        var catalogo = await _sql.QueryAsync<FarmacoStockDto>(sql, new { IdLocalidad = idLocalidad });
+        return catalogo.Where(p =>
+                NormalizarTexto(p.DisplayName).Contains(termino) ||
+                NormalizarTexto(p.Number).Contains(termino) ||
+                NormalizarTexto(p.Id).Contains(termino))
+            .Take(80)
+            .ToList();
     }
 
     private static string NormalizarTexto(string texto)

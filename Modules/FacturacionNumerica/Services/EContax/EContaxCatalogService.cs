@@ -726,7 +726,109 @@ public sealed class EContaxCatalogService
         await using var context = await _dbFactory.CreateDbContextAsync();
         var userContext = await _tenantService.GetContextAsync(context, userId);
         var targetSucursalIds = await ResolverSucursalesProductoAsync(context, userContext, model.Idsucursales, model.Idsucursal);
+        return await CrearProductoAsync(context, userContext, targetSucursalIds, model);
+    }
 
+    public async Task<int> RegistrarProductosFichaHospitalizacionAsync(int userId)
+    {
+        await _seguridad.ExigirAccionAsync(userId, EContaxRoutes.Productos, EContaxAccion.Crear);
+        await using var strategyContext = await _dbFactory.CreateDbContextAsync();
+        var strategy = strategyContext.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            await using var context = await _dbFactory.CreateDbContextAsync();
+            await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            var usuario = await _tenantService.GetContextAsync(context, userId);
+            if (!usuario.EsJefeEmpresa)
+                throw new InvalidOperationException("El registro para ambas sucursales requiere acceso de administrador de empresa.");
+
+            var sucursales = await context.EContaxSucursales
+                .Where(s => s.IdEmpresa == usuario.IdEmpresa && s.Estado)
+                .OrderBy(s => s.IdSucursal)
+                .Select(s => s.IdSucursal)
+                .ToListAsync();
+            if (sucursales.Count != 2)
+                throw new InvalidOperationException("El registro de Ficha 24 h requiere dos sucursales activas en la veterinaria.");
+
+            (string Codigo, string Nombre, string Categoria, string Unidad)[] productosFicha =
+            [
+                ("H24-ALI-01", "Alimento húmedo de recuperación", "Alimentación hospitalaria", "UNIDAD"),
+                ("H24-INF-01", "Solución de dextrosa al 5%", "Infusiones", "UNIDAD"),
+                ("H24-FLU-01", "Solución Ringer lactato", "Fluidoterapia", "UNIDAD"),
+                ("H24-NUT-01", "Dieta veterinaria de recuperación", "Nutrición hospitalaria", "UNIDAD"),
+                ("H24-AGU-01", "Agua purificada", "Administración de agua", "UNIDAD"),
+                ("H24-SON-01", "Sonda de alimentación veterinaria", "Sondas", "UNIDAD"),
+                ("H24-VIA-01", "Catéter intravenoso periférico", "Acceso intravenoso", "UNIDAD")
+            ];
+
+            var catalogoEmpresa = context.Productos.Where(p => p.Idempresa == usuario.IdEmpresa);
+            var creados = 0;
+            foreach (var (codigo, nombre, categoria, unidad) in productosFicha)
+            {
+                var existentes = await catalogoEmpresa.Where(p => p.CodigoPrincipal == codigo).Take(2).ToListAsync();
+                if (existentes.Count > 1 || existentes.Any(p => p.Estado != true || p.Nombre != nombre))
+                    throw new InvalidOperationException($"Revisa el código {codigo}: existe un registro duplicado, inactivo o con otro nombre.");
+
+                var tipo = await context.Productotipos.FirstOrDefaultAsync(t =>
+                    t.Idempresa == usuario.IdEmpresa && t.Idusuario == usuario.IdUsuarioTitular &&
+                    t.Estado == true && t.Descripcion == categoria);
+                if (tipo is null)
+                {
+                    await _seguridad.ExigirAccionAsync(userId, EContaxRoutes.ConfiguracionCategorias, EContaxAccion.Crear);
+                    tipo = new Productotipo
+                    {
+                        Descripcion = categoria,
+                        Estado = true,
+                        Idempresa = usuario.IdEmpresa,
+                        Idusuario = usuario.IdUsuarioTitular
+                    };
+                    context.Productotipos.Add(tipo);
+                    await context.SaveChangesAsync();
+                }
+
+                if (existentes.SingleOrDefault() is { } existente)
+                {
+                    var vinculadas = await context.EContaxProductosSucursales
+                        .Where(v => v.CodigoProducto == existente.Codigo && v.IdEmpresa == usuario.IdEmpresa)
+                        .Select(v => v.IdSucursal)
+                        .ToListAsync();
+                    if (existente.TipoProducto != tipo.Idtipoproducto)
+                    {
+                        existente.TipoProducto = tipo.Idtipoproducto;
+                        existente.Idsubtipo = null;
+                    }
+                    context.EContaxProductosSucursales.AddRange(sucursales.Except(vinculadas).Select(id => new EContaxProductoSucursal
+                    {
+                        CodigoProducto = existente.Codigo,
+                        IdEmpresa = usuario.IdEmpresa,
+                        IdSucursal = id,
+                        FechaCreacion = DateTime.UtcNow
+                    }));
+                    await context.SaveChangesAsync();
+                    continue;
+                }
+
+                await CrearProductoAsync(context, usuario, sucursales, new EContaxProductoUpsertDto
+                {
+                    CodigoPrincipal = codigo,
+                    Nombre = nombre,
+                    TipoCompravena = "PRODUCTO",
+                    TipoProducto = tipo.Idtipoproducto,
+                    UnidadMedida = unidad,
+                    Inventario = true,
+                    Estado = true
+                });
+                creados++;
+            }
+
+            await transaction.CommitAsync();
+            return creados;
+        });
+    }
+
+    private async Task<int> CrearProductoAsync(AppDbContext context, EContaxUserContext userContext,
+        List<int> targetSucursalIds, EContaxProductoUpsertDto model)
+    {
         await ValidarProductoAsync(context, userContext, targetSucursalIds, model);
         NormalizarProducto(model);
 

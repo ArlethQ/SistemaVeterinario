@@ -232,57 +232,53 @@
                     @SeccionActualizada(seccion, datosCabecera)
                 }
             }
-            <!-- BUSCADOR RÁPIDO DE FÁRMACOS / INSUMOS PARA ASIGNAR A FILAS -->
-            <div class="card ficha-panel mb-3 no-print">
-                @if (FormatoActualizado)
-                {
-                    <div class="card-header ficha-section @ClasePlegada("catalogo")">
-                        <span>Catálogo de fármacos e insumos</span>
-                        @ControlSeccion("catalogo", "Catálogo de fármacos e insumos")
-                    </div>
-                }
-                <div class="card-body py-2 px-3">
-                    <div class="row g-2 align-items-center small">
-                        <div class="col-md-4">
-                            <div class="input-group input-group-sm">
-                                <span class="input-group-text fw-bold">🔎 Catálogo:</span>
-                                <input type="text" class="form-control" autocomplete="off" placeholder="Buscar por nombre o código..."
-                                       @bind="_busquedaBc" @bind:event="oninput" @bind:after="BuscarCatalogoAutoAsync" @onkeydown="BuscarCatalogoConEnterAsync" />
-                            </div>
-                        </div>
-                        @if (_buscandoCatalogo)
-                        {
-                            <div class="col-md-8 text-muted"><span class="spinner-border spinner-border-sm me-1"></span>Buscando en catálogo...</div>
-                        }
-                        else if (_resultadosBc.Count > 0)
-                        {
-                            <div class="col-md-8">
-                                <div class="d-flex gap-2 align-items-center">
-                                    <select class="form-select form-select-sm" @bind="_productoBcSeleccionadoId">
-                                        @foreach (var p in _resultadosBc)
-                                        {
-                                            <option value="@ProductoKey(p)">@p.DisplayName (Stock: @p.Inventory @p.BaseUnitOfMeasureCode | $@p.UnitPrice)</option>
-                                        }
-                                    </select>
-                                    <button class="btn btn-sm btn-outline-primary text-nowrap" @onclick="AsignarProductoABloque1">
-                                        ➕ A Medicación
-                                    </button>
-                                    <button class="btn btn-sm btn-outline-success text-nowrap" @onclick="AsignarProductoABloque2">
-                                        ➕ A Alimentación
-                                    </button>
-                                    <button class="btn btn-sm btn-outline-info text-dark text-nowrap" @onclick="AsignarProductoABloque3">
-                                        ➕ A Fluidoterapia
-                                    </button>
+            @if (!FormatoActualizado)
+            {
+                <div class="card ficha-panel mb-3 no-print">
+                    <div class="card-body py-2 px-3">
+                        <div class="row g-2 align-items-center small">
+                            <div class="col-md-4">
+                                <div class="input-group input-group-sm">
+                                    <span class="input-group-text fw-bold">🔎 Catálogo:</span>
+                                    <input type="text" class="form-control" autocomplete="off" placeholder="Buscar por nombre o código..."
+                                           @bind="_busquedaBc" @bind:event="oninput" @bind:after="BuscarCatalogoAutoAsync" @onkeydown="BuscarCatalogoConEnterAsync" />
                                 </div>
                             </div>
-                        }
-                        else if (_catalogoBuscado && !_buscandoCatalogo)
-                        {
-                            <div class="col-md-8 text-muted">No se encontraron productos para la búsqueda.</div>
-                        }
+                            @if (_buscandoCatalogo)
+                            {
+                                <div class="col-md-8 text-muted"><span class="spinner-border spinner-border-sm me-1"></span>Buscando en catálogo...</div>
+                            }
+                            else if (_resultadosBc.Count > 0)
+                            {
+                                <div class="col-md-8">
+                                    <div class="d-flex gap-2 align-items-center">
+                                        <select class="form-select form-select-sm" @bind="_productoBcSeleccionadoId">
+                                            @foreach (var p in _resultadosBc)
+                                            {
+                                                <option value="@ProductoKey(p)">@p.DisplayName (Stock: @p.Inventory @p.BaseUnitOfMeasureCode | $@p.UnitPrice)</option>
+                                            }
+                                        </select>
+                                        <button class="btn btn-sm btn-outline-primary text-nowrap" @onclick="AsignarProductoABloque1">
+                                            ➕ A Medicación
+                                        </button>
+                                        <button class="btn btn-sm btn-outline-success text-nowrap" @onclick="AsignarProductoABloque2">
+                                            ➕ A Alimentación
+                                        </button>
+                                        <button class="btn btn-sm btn-outline-info text-dark text-nowrap" @onclick="AsignarProductoABloque3">
+                                            ➕ A Fluidoterapia
+                                        </button>
+                                    </div>
+                                </div>
+                            }
+                            else if (_catalogoBuscado && !_buscandoCatalogo)
+                            {
+                                <div class="col-md-8 text-muted">No se encontraron productos para la búsqueda.</div>
+                            }
+                        </div>
                     </div>
                 </div>
-            </div>
+
+            }
 
             <!-- BLOQUE 1: MEDICACIÓN (12 FILAS X 24 HORAS: 07h..24h, 01h..06h) -->
             <div class="card ficha-panel mb-3">
@@ -290,6 +286,11 @@
                     <span class="fw-bold small">1. MEDICACIÓN — PRINCIPIO ACTIVO, DOSIS@(SufijoMatriz)</span>
                     @ControlSeccion("medicacion", "medicacion")
                 </div>
+                @if (FormatoActualizado)
+                {
+                    <CatalogoFichaHospitalizacion @key="_sheet" Seccion="Medicación"
+                                                 Deshabilitado="@(_sheet.Cerrada || _guardando)" OnAgregar="AsignarMedicacion" />
+                }
                 <div class="table-responsive">
                     <table class="table table-bordered table-sm align-middle mb-0 text-center" style="font-size: 0.74rem;">
                         <thead class="table-light">
@@ -365,6 +366,12 @@
                     <span class="fw-bold small">2. ALIMENTACIÓN — CÁLCULO CALÓRICO@(SufijoMatriz)</span>
                     @ControlSeccion("alimentacion", "alimentacion")
                 </div>
+                @if (FormatoActualizado)
+                {
+                    <CatalogoFichaHospitalizacion @key="_sheet" Seccion="Alimentación"
+                                                 ProductoSugerido="Alimento húmedo de recuperación"
+                                                 Deshabilitado="@(_sheet.Cerrada || _guardando)" OnAgregar="AsignarAlimentacion" />
+                }
                 <div class="table-responsive">
                     <table class="table table-bordered table-sm align-middle mb-0 text-center" style="font-size: 0.74rem;">
                         <thead class="table-light">
@@ -596,6 +603,12 @@
                 <span>@seccion.Titulo</span>
                 @ControlSeccion(seccion.Titulo, seccion.Titulo)
             </div>
+            @if (ProductoSugeridoPara(seccion) is { } productoSugerido)
+            {
+                <CatalogoFichaHospitalizacion @key="(_sheet, seccion.Titulo)" Seccion="@seccion.Titulo"
+                                             ProductoSugerido="@productoSugerido" Deshabilitado="@(_sheet.Cerrada || _guardando)"
+                                             OnAgregar="producto => AsignarProductoASeccion(seccion, detalle, producto)" />
+            }
             @if (seccion.Titulo == "Control ecográfico torácico")
             {
                 <p class="small text-muted px-3 my-2">
@@ -1091,8 +1104,12 @@
 
     private void AsignarProductoABloque1()
     {
-        var producto = ProductoSeleccionado();
-        if (producto is null) return;
+        if (ProductoSeleccionado() is { } producto) AsignarMedicacion(producto);
+    }
+
+    private void AsignarMedicacion(FarmacoStockDto producto)
+    {
+        if (_sheet.Cerrada || _guardando) return;
         var libre = _sheet.Bloque1Medicacion.FirstOrDefault(x => string.IsNullOrWhiteSpace(x.Medicacion));
         if (libre is not null) libre.Medicacion = producto.DisplayName;
         else MostrarError(null, "No existen filas libres en medicación");
@@ -1100,8 +1117,12 @@
 
     private void AsignarProductoABloque2()
     {
-        var producto = ProductoSeleccionado();
-        if (producto is null) return;
+        if (ProductoSeleccionado() is { } producto) AsignarAlimentacion(producto);
+    }
+
+    private void AsignarAlimentacion(FarmacoStockDto producto)
+    {
+        if (_sheet.Cerrada || _guardando) return;
         var libre = _sheet.Bloque2Alimentacion.FirstOrDefault(x => string.IsNullOrWhiteSpace(x.Alimentacion));
         if (libre is not null) libre.Alimentacion = producto.DisplayName;
         else MostrarError(null, "No existen filas libres en alimentación");
@@ -1110,25 +1131,36 @@
     private void AsignarProductoABloque3()
     {
         var producto = ProductoSeleccionado();
-        if (producto is null) return;
-        if (_sheet.DetalleActualizado is { } detalle)
-        {
-            var plan = DetalleFichaHospitalizacion.PlanFluidoterapia;
-            for (int fila = 0; fila < detalle.FilasDisponibles(plan); fila++)
-            {
-                var clave = plan.Clave(fila, 0);
-                if (!string.IsNullOrWhiteSpace(detalle.Obtener(clave))) continue;
-                detalle.Registrar(clave, producto.DisplayName);
-                return;
-            }
-
-            MostrarError(null, "No existen filas libres en el plan de fluidoterapia");
-            return;
-        }
+        if (producto is null || _sheet.Cerrada || _guardando) return;
 
         var libre = _sheet.Bloque3Fluidoterapia.FirstOrDefault(x => string.IsNullOrWhiteSpace(x.Fluidoterapia));
         if (libre is not null) libre.Fluidoterapia = producto.DisplayName;
         else MostrarError(null, "No existen filas libres en fluidoterapia");
+    }
+
+    private static string? ProductoSugeridoPara(SeccionFichaHospitalizacion seccion) => seccion.Campos[0] switch
+    {
+        "Infusión" => "Solución de dextrosa al 5%",
+        "Fluido" => "Solución Ringer lactato",
+        "Alimento" => "Dieta veterinaria de recuperación",
+        "Agua" => "Agua purificada",
+        "Sonda" => "Sonda de alimentación veterinaria",
+        "Vía" => "Catéter intravenoso periférico",
+        _ => null
+    };
+
+    private void AsignarProductoASeccion(SeccionFichaHospitalizacion seccion, DetalleFichaHospitalizacion detalle, FarmacoStockDto producto)
+    {
+        if (_sheet.Cerrada || _guardando || !ReferenceEquals(_sheet.DetalleActualizado, detalle)) return;
+        for (var fila = 0; fila < detalle.FilasDisponibles(seccion); fila++)
+        {
+            var clave = seccion.Clave(fila, 0);
+            if (!string.IsNullOrWhiteSpace(detalle.Obtener(clave))) continue;
+            detalle.Registrar(clave, producto.DisplayName);
+            return;
+        }
+
+        MostrarError(null, $"No hay filas libres en {seccion.Titulo}.");
     }
 
     private async Task AgregarNotaAsync(string tipo)
