@@ -854,101 +854,101 @@
                                         </div>
                                     </div>
                                     </div>
-
-                                    @if (_ordenModal.RequiereCirugia)
-                                    {
-                                        <div class="col-12">
-                                            <div class="card border-0 shadow-sm">
-                                                <div class="card-header bg-white fw-bold text-primary py-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
-                                                    <span><i class="bi bi-file-earmark-medical me-1"></i>Exámenes Prequirúrgicos (@_examenesPrequirurgicos.Count)</span>
-                                                    <span class="badge bg-info-subtle text-info-emphasis border fw-normal">PDF, JPG, PNG, WEBP, DOCX, XLSX (máx 15 MB)</span>
-                                                </div>
-                                                <div class="card-body small">
-                                                    @if (!string.IsNullOrWhiteSpace(_mensajeExamenPreq))
-                                                    {
-                                                        <div class="alert @(_errorExamenPreq ? "alert-danger" : "alert-success") py-1 px-2 small mb-2">
-                                                            @_mensajeExamenPreq
-                                                        </div>
-                                                    }
-                                                    <div class="row g-2 align-items-end bg-light p-2 rounded border mb-3">
-                                                        <div class="col-md-5">
-                                                            <label class="form-label small fw-semibold mb-1">Archivo de examen prequirúrgico</label>
-                                                            <InputFile @key="_inputExamenPreqKey" class="form-control form-control-sm" OnChange="OnExamenPreqSeleccionado" accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx" />
-                                                            @if (_archivoExamenPreq != null)
-                                                            {
-                                                                <small class="text-primary d-block mt-1 fw-semibold">@_archivoExamenPreq.Name (@FormatearTamanoArchivoPreq(_archivoExamenPreq.Size))</small>
-                                                            }
-                                                        </div>
-                                                        <div class="col-md-5">
-                                                            <label class="form-label small fw-semibold mb-1">Comentario opcional</label>
-                                                            <input type="text" class="form-control form-control-sm" placeholder="Ej: Biometría hemática, perfil renal, Rx tórax, ECG..." @bind="_comentarioExamenPreq" />
-                                                        </div>
-                                                        <div class="col-md-2">
-                                                            <button type="button" class="btn btn-sm btn-primary w-100 fw-semibold" disabled="@(_archivoExamenPreq == null || _subiendoExamenPreq)" @onclick="SubirExamenPrequirurgicoAsync">
-                                                                <i class="bi bi-cloud-arrow-up me-1"></i>@(_subiendoExamenPreq ? "Subiendo..." : "Subir")
-                                                            </button>
-                                                        </div>
-                                                    </div>
-
-                                                    @if (_examenesPrequirurgicos.Count == 0)
-                                                    {
-                                                        <div class="text-muted text-center py-2">No se han subido exámenes prequirúrgicos para esta operación todavía.</div>
-                                                    }
-                                                    else
-                                                    {
-                                                        <div class="table-responsive">
-                                                            <table class="table table-sm table-hover table-bordered align-middle mb-0">
-                                                                <thead class="table-light">
-                                                                    <tr>
-                                                                        <th>Examen / Comentario</th>
-                                                                        <th style="width:145px;">Fecha</th>
-                                                                        <th style="width:90px;">Tamaño</th>
-                                                                        <th class="text-center" style="width:185px;">Acciones</th>
-                                                                    </tr>
-                                                                </thead>
-                                                                <tbody>
-                                                                    @foreach (var ex in _examenesPrequirurgicos)
-                                                                    {
-                                                                        <tr>
-                                                                            <td>
-                                                                                <div class="fw-semibold text-dark text-break">@ex.Nombre</div>
-                                                                                @if (_nombreEditandoComentarioPreq == ex.Nombre)
-                                                                                {
-                                                                                    <div class="input-group input-group-sm mt-1">
-                                                                                        <input type="text" class="form-control form-control-sm" placeholder="Escriba un comentario para este examen..." @bind="_textoEditandoComentarioPreq" />
-                                                                                        <button type="button" class="btn btn-success btn-sm px-2" @onclick="GuardarComentarioPreqEditado">Guardar</button>
-                                                                                        <button type="button" class="btn btn-outline-secondary btn-sm px-2" @onclick="() => _nombreEditandoComentarioPreq = null">Cancelar</button>
-                                                                                    </div>
-                                                                                }
-                                                                                else if (!string.IsNullOrWhiteSpace(ex.Comentario))
-                                                                                {
-                                                                                    <div class="small text-secondary mt-1 p-1 px-2 bg-light rounded border-start border-3 border-primary">
-                                                                                        <i class="bi bi-chat-left-dots text-primary me-1"></i>@ex.Comentario
-                                                                                    </div>
-                                                                                }
-                                                                            </td>
-                                                                            <td>@ex.Fecha.ToString("dd/MM/yyyy HH:mm")</td>
-                                                                            <td><span class="badge bg-light text-dark border">@FormatearTamanoArchivoPreq(ex.TamanoBytes)</span></td>
-                                                                            <td class="text-center text-nowrap">
-                                                                                <button type="button" class="btn btn-xs btn-outline-info text-dark py-0 px-2 me-1" title="@(string.IsNullOrWhiteSpace(ex.Comentario) ? "Agregar comentario" : "Editar comentario")" @onclick="() => IniciarEditarComentarioPreq(ex)">
-                                                                                    <i class="bi bi-chat-left-text me-1"></i>@(string.IsNullOrWhiteSpace(ex.Comentario) ? "Comentar" : "Editar")
-                                                                                </button>
-                                                                                <a href="@ex.Url" target="_blank" rel="noopener" class="btn btn-xs btn-outline-primary py-0 px-2 me-1">Ver</a>
-                                                                                <a href="@ex.Url" download="@ex.Nombre" class="btn btn-xs btn-outline-secondary py-0 px-2 me-1">Descargar</a>
-                                                                                <button type="button" class="btn btn-xs btn-outline-danger py-0 px-2" @onclick="() => EliminarExamenPrequirurgico(ex.Nombre)">Quitar</button>
-                                                                            </td>
-                                                                        </tr>
-                                                                    }
-                                                                </tbody>
-                                                            </table>
-                                                        </div>
-                                                    }
-                                                </div>
-                                            </div>
-                                        </div>
-                                    }
                                     </div>
                                 </div>
+
+                                @if (_ordenModal.RequiereCirugia)
+                                {
+                                    <div class="col-12">
+                                        <div class="card border-0 shadow-sm">
+                                            <div class="card-header bg-white fw-bold text-primary py-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                                <span><i class="bi bi-file-earmark-medical me-1"></i>Exámenes Prequirúrgicos (@_examenesPrequirurgicos.Count)</span>
+                                                <span class="badge bg-info-subtle text-info-emphasis border fw-normal">PDF, JPG, PNG, WEBP, DOCX, XLSX (máx 15 MB)</span>
+                                            </div>
+                                            <div class="card-body small">
+                                                @if (!string.IsNullOrWhiteSpace(_mensajeExamenPreq))
+                                                {
+                                                    <div class="alert @(_errorExamenPreq ? "alert-danger" : "alert-success") py-1 px-2 small mb-2">
+                                                        @_mensajeExamenPreq
+                                                    </div>
+                                                }
+                                                <div class="row g-2 align-items-end bg-light p-2 rounded border mb-3">
+                                                    <div class="col-md-5">
+                                                        <label class="form-label small fw-semibold mb-1">Archivo de examen prequirúrgico</label>
+                                                        <InputFile @key="_inputExamenPreqKey" class="form-control form-control-sm" OnChange="OnExamenPreqSeleccionado" accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx" />
+                                                        @if (_archivoExamenPreq != null)
+                                                        {
+                                                            <small class="text-primary d-block mt-1 fw-semibold">@_archivoExamenPreq.Name (@FormatearTamanoArchivoPreq(_archivoExamenPreq.Size))</small>
+                                                        }
+                                                    </div>
+                                                    <div class="col-md-5">
+                                                        <label class="form-label small fw-semibold mb-1">Comentario opcional</label>
+                                                        <input type="text" class="form-control form-control-sm" placeholder="Ej: Biometría hemática, perfil renal, Rx tórax, ECG..." @bind="_comentarioExamenPreq" />
+                                                    </div>
+                                                    <div class="col-md-2">
+                                                        <button type="button" class="btn btn-sm btn-primary w-100 fw-semibold" disabled="@(_archivoExamenPreq == null || _subiendoExamenPreq)" @onclick="SubirExamenPrequirurgicoAsync">
+                                                            <i class="bi bi-cloud-arrow-up me-1"></i>@(_subiendoExamenPreq ? "Subiendo..." : "Subir")
+                                                        </button>
+                                                    </div>
+                                                </div>
+
+                                                @if (_examenesPrequirurgicos.Count == 0)
+                                                {
+                                                    <div class="text-muted text-center py-2">No se han subido exámenes prequirúrgicos para esta operación todavía.</div>
+                                                }
+                                                else
+                                                {
+                                                    <div class="table-responsive">
+                                                        <table class="table table-sm table-hover table-bordered align-middle mb-0">
+                                                            <thead class="table-light">
+                                                                <tr>
+                                                                    <th>Examen / Comentario</th>
+                                                                    <th style="width:145px;">Fecha</th>
+                                                                    <th style="width:90px;">Tamaño</th>
+                                                                    <th class="text-center" style="width:240px;">Acciones</th>
+                                                                </tr>
+                                                            </thead>
+                                                            <tbody>
+                                                                @foreach (var ex in _examenesPrequirurgicos)
+                                                                {
+                                                                    <tr>
+                                                                        <td>
+                                                                            <div class="fw-semibold text-dark text-break">@ex.Nombre</div>
+                                                                            @if (_nombreEditandoComentarioPreq == ex.Nombre)
+                                                                            {
+                                                                                <div class="input-group input-group-sm mt-1">
+                                                                                    <input type="text" class="form-control form-control-sm" placeholder="Escriba un comentario para este examen..." @bind="_textoEditandoComentarioPreq" />
+                                                                                    <button type="button" class="btn btn-success btn-sm px-2" @onclick="GuardarComentarioPreqEditado">Guardar</button>
+                                                                                    <button type="button" class="btn btn-outline-secondary btn-sm px-2" @onclick="() => _nombreEditandoComentarioPreq = null">Cancelar</button>
+                                                                                </div>
+                                                                            }
+                                                                            else if (!string.IsNullOrWhiteSpace(ex.Comentario))
+                                                                            {
+                                                                                <div class="small text-secondary mt-1 p-1 px-2 bg-light rounded border-start border-3 border-primary">
+                                                                                    <i class="bi bi-chat-left-dots text-primary me-1"></i>@ex.Comentario
+                                                                                </div>
+                                                                            }
+                                                                        </td>
+                                                                        <td>@ex.Fecha.ToString("dd/MM/yyyy HH:mm")</td>
+                                                                        <td><span class="badge bg-light text-dark border">@FormatearTamanoArchivoPreq(ex.TamanoBytes)</span></td>
+                                                                        <td class="text-center text-nowrap">
+                                                                            <button type="button" class="btn btn-xs btn-outline-info text-dark py-0 px-2 me-1" title="@(string.IsNullOrWhiteSpace(ex.Comentario) ? "Agregar comentario" : "Editar comentario")" @onclick="() => IniciarEditarComentarioPreq(ex)">
+                                                                                <i class="bi bi-chat-left-text me-1"></i>@(string.IsNullOrWhiteSpace(ex.Comentario) ? "Comentar" : "Editar")
+                                                                            </button>
+                                                                            <a href="@ex.Url" target="_blank" rel="noopener" class="btn btn-xs btn-outline-primary py-0 px-2 me-1">Ver</a>
+                                                                            <a href="@ex.Url" download="@ex.Nombre" class="btn btn-xs btn-outline-secondary py-0 px-2 me-1">Descargar</a>
+                                                                            <button type="button" class="btn btn-xs btn-outline-danger py-0 px-2" @onclick="() => EliminarExamenPrequirurgico(ex.Nombre)">Quitar</button>
+                                                                        </td>
+                                                                    </tr>
+                                                                }
+                                                            </tbody>
+                                                        </table>
+                                                    </div>
+                                                }
+                                            </div>
+                                        </div>
+                                    </div>
+                                }
                             </div>
                         </div>
                     }
