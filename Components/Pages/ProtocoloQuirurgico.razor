@@ -16,33 +16,45 @@
 }
 
 <div class="protocolo-view">
-<header class="protocolo-header mb-3">
-    <div class="protocolo-heading">
-        <i class="bi bi-scissors" aria-hidden="true"></i>
-        <div>
-            <h1>Protocolo quirúrgico</h1>
-            <p>Acto operatorio, equipo quirúrgico y chequeo de cirugía segura.</p>
+@if (!ModoEmbebido)
+{
+    <header class="protocolo-header mb-3">
+        <div class="protocolo-heading">
+            <i class="bi bi-scissors" aria-hidden="true"></i>
+            <div>
+                <h1>Protocolo quirúrgico</h1>
+                <p>Acto operatorio, equipo quirúrgico y chequeo de cirugía segura.</p>
+            </div>
         </div>
-    </div>
 
-    @if (paciente != null)
-    {
-        <div class="d-flex flex-wrap gap-2 align-items-center">
-            <SaveButton class="btn btn-sm btn-success fw-semibold" OnClick="GuardarProtocoloAsync" Disabled="@guardando">
-                @(guardando ? "Guardando..." : "Guardar Protocolo")
-            </SaveButton>
-            <button class="btn btn-sm btn-danger app-doc-action app-doc-pdf" @onclick="ExportarPdfAsync"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Exportar PDF</button>
-            @if (!ModoEmbebido && Permisos.Permite("quirofano/pausa-seguridad"))
-            {
-                <a class="btn btn-sm btn-outline-warning" href="/quirofano/pausa-seguridad/@IdOrden/@Nhcl">Pausa Seguridad</a>
-            }
-            @if (!ModoEmbebido && Permisos.Permite("quirofano/recuperacion"))
-            {
-                <a class="app-workflow-action app-workflow-recovery" href="/quirofano/recuperacion/@IdOrden/@Nhcl"><i class="bi bi-heart-pulse" aria-hidden="true"></i> Ir a Recuperación</a>
-            }
-        </div>
-    }
-</header>
+        @if (paciente != null)
+        {
+            <div class="d-flex flex-wrap gap-2 align-items-center">
+                <SaveButton class="btn btn-sm btn-success fw-semibold" OnClick="GuardarProtocoloAsync" Disabled="@guardando">
+                    @(guardando ? "Guardando..." : "Guardar Protocolo")
+                </SaveButton>
+                <button class="btn btn-sm btn-danger app-doc-action app-doc-pdf" @onclick="ExportarPdfAsync"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Exportar PDF</button>
+                @if (Permisos.Permite("quirofano/pausa-seguridad"))
+                {
+                    <a class="btn btn-sm btn-outline-warning" href="/quirofano/pausa-seguridad/@IdOrden/@Nhcl">Pausa Seguridad</a>
+                }
+                @if (Permisos.Permite("quirofano/recuperacion"))
+                {
+                    <a class="app-workflow-action app-workflow-recovery" href="/quirofano/recuperacion/@IdOrden/@Nhcl"><i class="bi bi-heart-pulse" aria-hidden="true"></i> Ir a Recuperación</a>
+                }
+            </div>
+        }
+    </header>
+}
+else if (paciente != null)
+{
+    <div class="d-flex flex-wrap justify-content-end gap-2 align-items-center mb-3">
+        <SaveButton class="btn btn-sm btn-success fw-semibold" OnClick="GuardarProtocoloAsync" Disabled="@guardando">
+            @(guardando ? "Guardando..." : "Guardar Protocolo")
+        </SaveButton>
+        <button class="btn btn-sm btn-danger app-doc-action app-doc-pdf" @onclick="ExportarPdfAsync"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Exportar PDF</button>
+    </div>
+}
 
 @if (!ModoEmbebido)
 {
@@ -105,26 +117,29 @@ else if (paciente != null)
         </section>
     }
 
-    <!-- Pestañas del Módulo Quirúrgico -->
-    <ul class="nav nav-tabs protocolo-tabs mb-3 fw-semibold">
-        <li class="nav-item">
-            <button class="nav-link @(tabActiva == 1 ? "active" : "")" @onclick="() => CambiarTab(1)">
-                1. Protocolo Operatorio y Chequeo Quirúrgico
-            </button>
-        </li>
-        <li class="nav-item">
-            <button class="nav-link @(tabActiva == 2 ? "active" : "")" @onclick="() => CambiarTab(2)">
-                2. Equipo Quirúrgico Interviniente (@protDto.Equipo.Count)
-            </button>
-        </li>
-        <li class="nav-item">
-            <button class="nav-link @(tabActiva == 3 ? "active" : "")" @onclick="() => CambiarTab(3)">
-                3. Archivos y Fotos de Cirugía (@archivosQuirurgicos.Count)
-            </button>
-        </li>
-    </ul>
+    @if (!ModoEmbebido)
+    {
+        <!-- Pestañas del Módulo Quirúrgico -->
+        <ul class="nav nav-tabs protocolo-tabs mb-3 fw-semibold">
+            <li class="nav-item">
+                <button class="nav-link @(tabActiva == 1 ? "active" : "")" @onclick="() => CambiarTab(1)">
+                    1. Protocolo Operatorio y Chequeo Quirúrgico
+                </button>
+            </li>
+            <li class="nav-item">
+                <button class="nav-link @(tabActiva == 2 ? "active" : "")" @onclick="() => CambiarTab(2)">
+                    2. Equipo Quirúrgico Interviniente (@protDto.Equipo.Count)
+                </button>
+            </li>
+            <li class="nav-item">
+                <button class="nav-link @(tabActiva == 3 ? "active" : "")" @onclick="() => CambiarTab(3)">
+                    3. Archivos y Fotos de Cirugía (@archivosQuirurgicos.Count)
+                </button>
+            </li>
+        </ul>
+    }
 
-    @if (tabActiva == 1)
+    @if (ModoEmbebido || tabActiva == 1)
     {
         <div class="row g-3">
             <!-- Columna Izquierda: Descripción del Acto Quirúrgico (qvt_Protocolo) -->
