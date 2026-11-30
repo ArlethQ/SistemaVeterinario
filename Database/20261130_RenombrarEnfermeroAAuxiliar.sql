@@ -19,4 +19,12 @@ UPDATE dbo.vt_usuarios
 SET user_nombre = 'Auxiliar'
 WHERE UPPER(LTRIM(RTRIM(ISNULL(user_nombre, '')))) = 'ENFERMERO';
 
+UPDATE dbo.vt_menuDinamico
+SET descripcion = 'Atención auxiliar'
+WHERE UPPER(LTRIM(RTRIM(ISNULL(descripcion, '')))) IN ('ENFERMERIA', 'ENFERMERÍA');
+
+UPDATE dbo.vt_menuDinamico
+SET descripcion = 'Kardex auxiliar'
+WHERE UPPER(LTRIM(RTRIM(ISNULL(descripcion, '')))) IN ('KARDEX ENFERMERIA', 'KARDEX ENFERMERÍA');
+
 COMMIT TRANSACTION;
