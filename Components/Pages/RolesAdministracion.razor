@@ -47,7 +47,7 @@
                                         Identificador #@rol.Id · @(rol.EsPredeterminado ? "Predeterminado" : "Eliminable")
                                         @(rol.Id == 1 ? " · Acceso total" : "")
                                         @(rol.Id == 2 ? " · Con especialidad médica" : "")
-                                        @(rol.Id == 11 || rol.Descripcion.Contains("Enfermer", StringComparison.OrdinalIgnoreCase) ? " · Rol clínico predeterminado" : "")
+                                        @(rol.Id == 11 || rol.Descripcion.Contains("Auxiliar", StringComparison.OrdinalIgnoreCase) || rol.Descripcion.Contains("Enfermer", StringComparison.OrdinalIgnoreCase) ? " · Rol clínico predeterminado" : "")
                                         @(rol.EsCajero ? " · Rol financiero predeterminado" : "")
                                     </small>
                                 </span>
@@ -108,7 +108,7 @@
                            @bind="_edit.Descripcion"
                            disabled="@_edit.EsPredeterminado"
                            readonly="@_edit.EsPredeterminado"
-                           placeholder="Ej. Recepción, Enfermería, Caja..." />
+                           placeholder="Ej. Recepción, Auxiliar, Caja..." />
                 </label>
 
                 @if (_edit.Id == 1)
@@ -123,10 +123,10 @@
                         El rol <strong>Médico</strong> es predeterminado del sistema (habilita la selección de especialidad médica en los usuarios): su nombre viene predefinido y no se puede eliminar, pero puedes configurar sus permisos por módulo predeterminados.
                     </div>
                 }
-                else if (_edit.Id == 11 || _edit.Descripcion.Contains("Enfermer", StringComparison.OrdinalIgnoreCase))
+                else if (_edit.Id == 11 || _edit.Descripcion.Contains("Auxiliar", StringComparison.OrdinalIgnoreCase) || _edit.Descripcion.Contains("Enfermer", StringComparison.OrdinalIgnoreCase))
                 {
                     <div class="role-info-note">
-                        El rol <strong>Enfermería</strong> es predeterminado del sistema (responsable de monitoreo hospitalario, fichas y apoyo quirúrgico): su nombre viene predefinido y no se puede eliminar, pero puedes configurar sus permisos por módulo predeterminados.
+                        El rol <strong>Auxiliar</strong> es predeterminado del sistema (responsable de monitoreo hospitalario, fichas y apoyo quirúrgico): su nombre viene predefinido y no se puede eliminar, pero puedes configurar sus permisos por módulo predeterminados.
                     </div>
                 }
                 else if (_edit.EsCajero)

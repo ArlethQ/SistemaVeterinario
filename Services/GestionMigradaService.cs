@@ -165,7 +165,7 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
             SELECT COUNT(1) FROM vt_usuarios u
             LEFT JOIN vt_tipos_usuarios t ON t.tipuser_numero=u.user_tipouser_numero
             WHERE u.user_numero=@IdMedico
-              AND (ISNULL(u.user_tipouser_numero,0)=11 OR UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%ENFERMER%')",
+              AND (ISNULL(u.user_tipouser_numero,0)=11 OR UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%AUXILIAR%' OR UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%ENFERMER%')",
             new { x.IdMedico }) > 0;
 
         if (esEnfermero)
@@ -777,14 +777,14 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
     public async Task<List<SelectorClinicoDto>> ObtenerMedicosAsync()=>(await db.QueryAsync<SelectorClinicoDto>(@"
         SELECT CONVERT(int,u.user_numero) Id,
                RTRIM(u.user_nombre) + CASE 
-                   WHEN UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%ENFERMER%' OR ISNULL(u.user_tipouser_numero,0)=11 
-                       THEN ' (Enfermería)' 
+                   WHEN UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%AUXILIAR%' OR UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%ENFERMER%' OR ISNULL(u.user_tipouser_numero,0)=11 
+                       THEN ' (Auxiliar)' 
                    ELSE ' (Médico)' 
                END Descripcion,
                CONVERT(int,ISNULL(u.user_esp_numero,0)) IdRelacionado,
                CASE 
-                   WHEN UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%ENFERMER%' OR ISNULL(u.user_tipouser_numero,0)=11 
-                       THEN 'Enfermero' 
+                   WHEN UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%AUXILIAR%' OR UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%ENFERMER%' OR ISNULL(u.user_tipouser_numero,0)=11 
+                       THEN 'Auxiliar' 
                    ELSE 'Medico' 
                END Rol
         FROM vt_usuarios u
@@ -792,6 +792,7 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         WHERE u.user_estado='A'
           AND (
               ISNULL(u.user_tipouser_numero,0) IN (2, 11)
+              OR UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%AUXILIAR%'
               OR UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%ENFERMER%'
               OR ISNULL(u.user_esp_numero,0)>0
               OR UPPER(LTRIM(RTRIM(ISNULL(u.user_tipomedico,'')))) IN ('P','L','E')

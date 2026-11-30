@@ -118,7 +118,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             AND ISNULL(o.ordenAten_triajeMedico, 0) = 1
             AND u.user_tipouser_numero = 2 AND o.ordenAten_idMedico = u.user_numero
          OR (ISNULL(o.ordenAten_esProcedimiento, 0) = 1 OR ISNULL(o.ordenAten_triajeMedico, 0) = 0)
-            AND (u.user_tipouser_numero = 1 OR UPPER(t.tipuser_descripcion) LIKE '%ENFERMER%')
+            AND (u.user_tipouser_numero IN (1, 11) OR UPPER(t.tipuser_descripcion) LIKE '%AUXILIAR%' OR UPPER(t.tipuser_descripcion) LIKE '%ENFERMER%')
             AND (ISNULL(o.ordenAten_idEnfermero, 0) = 0 OR o.ordenAten_idEnfermero = u.user_numero))
         """;
 
@@ -1144,7 +1144,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             FROM vt_usuarios u
             INNER JOIN vt_tipos_usuarios t ON t.tipuser_numero = u.user_tipouser_numero
             WHERE u.user_estado = 'A'
-              AND UPPER(t.tipuser_descripcion) LIKE '%ENFERMER%'
+              AND (t.tipuser_numero = 11 OR UPPER(t.tipuser_descripcion) LIKE '%AUXILIAR%' OR UPPER(t.tipuser_descripcion) LIKE '%ENFERMER%')
               AND EXISTS (
                   SELECT 1 FROM vt_usuarioLocalidades ul
                   WHERE ul.ul_idUsuario = u.user_numero
@@ -1215,7 +1215,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         if (orden.EsProcedimiento)
         {
             if (orden.IdEnfermero is > 0 && !await EnfermeroAtiendeEnLocalidadAsync(orden.IdEnfermero.Value, orden.IdLocalidad))
-                throw new InvalidOperationException("El enfermero seleccionado no pertenece a la sucursal conectada.");
+                throw new InvalidOperationException("El auxiliar seleccionado no pertenece a la sucursal conectada.");
 
             orden.IdMedico = 0;
             orden.TriajeMedico = false;
@@ -1901,7 +1901,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                   SELECT 1 FROM vt_usuarios u
                   JOIN vt_tipos_usuarios t ON t.tipuser_numero = u.user_tipouser_numero
                   WHERE u.user_numero = @UsuarioSesion AND u.user_estado = 'A'
-                      AND (t.tipuser_numero = 1 OR UPPER(t.tipuser_descripcion) LIKE '%ENFERMER%')
+                      AND (t.tipuser_numero IN (1, 11) OR UPPER(t.tipuser_descripcion) LIKE '%AUXILIAR%' OR UPPER(t.tipuser_descripcion) LIKE '%ENFERMER%')
               )
               AND (
                   (@DesdeHistorial = 0

@@ -97,7 +97,7 @@ public class ConsultaExternaService : IConsultaExternaService
             AND EXISTS (
                 SELECT 1 FROM vt_usuarios autor
                 JOIN vt_tipos_usuarios tipo ON tipo.tipuser_numero = autor.user_tipouser_numero
-                WHERE autor.user_numero = f.med_iduser AND UPPER(tipo.tipuser_descripcion) LIKE '%ENFERMER%'
+                WHERE autor.user_numero = f.med_iduser AND (tipo.tipuser_numero = 11 OR UPPER(tipo.tipuser_descripcion) LIKE '%AUXILIAR%' OR UPPER(tipo.tipuser_descripcion) LIKE '%ENFERMER%')
             )
         ))
         """;
@@ -525,7 +525,7 @@ public class ConsultaExternaService : IConsultaExternaService
                         SELECT 1 FROM vt_usuarios u
                         JOIN vt_tipos_usuarios t ON t.tipuser_numero = u.user_tipouser_numero
                         WHERE u.user_numero = @MedIdUser AND u.user_estado = 'A'
-                            AND (t.tipuser_numero = 1 OR UPPER(t.tipuser_descripcion) LIKE '%ENFERMER%')
+                            AND (t.tipuser_numero IN (1, 11) OR UPPER(t.tipuser_descripcion) LIKE '%AUXILIAR%' OR UPPER(t.tipuser_descripcion) LIKE '%ENFERMER%')
                     )
                         THROW 50001, 'El triaje ya no se puede editar.', 1;
                     """, dto));

@@ -149,7 +149,7 @@ public sealed class NotificacionClinicaService : INotificacionClinicaService
             var tipoUser = perfil?.TipoUser ?? _session.TipoUser;
 
             bool esMedico = tipoUser == 2 || rolDesc.Contains("MEDIC") || rolDesc.Contains("VETERIN");
-            bool esEnfermero = tipoUser == 11 || rolDesc.Contains("ENFERMER");
+            bool esEnfermero = tipoUser == 11 || rolDesc.Contains("AUXILIAR") || rolDesc.Contains("ENFERMER");
 
             estado.EsMedico = esMedico;
             estado.EsEnfermero = esEnfermero;

@@ -628,7 +628,7 @@ public class AuthService : IAuthService
                              ORDER BY CASE 
                                  WHEN tipuser_numero = 1 THEN 0 
                                  WHEN tipuser_numero = 2 THEN 1 
-                                 WHEN tipuser_numero = 11 OR UPPER(tipuser_descripcion) LIKE '%ENFERMER%' THEN 2 
+                                 WHEN tipuser_numero = 11 OR UPPER(tipuser_descripcion) LIKE '%AUXILIAR%' OR UPPER(tipuser_descripcion) LIKE '%ENFERMER%' THEN 2 
                                  WHEN UPPER(tipuser_descripcion) LIKE '%CAJER%' OR UPPER(RTRIM(tipuser_descripcion)) = 'CAJA' THEN 3 
                                  ELSE 4 
                              END, tipuser_numero, tipuser_descripcion";
@@ -785,7 +785,7 @@ public class AuthService : IAuthService
                         IF @RolId NOT IN (1, 2, 11) AND NOT EXISTS (
                             SELECT 1 FROM vt_tipos_usuarios 
                             WHERE tipuser_numero = @RolId 
-                              AND (UPPER(tipuser_descripcion) LIKE '%CAJER%' OR UPPER(RTRIM(tipuser_descripcion)) = 'CAJA' OR UPPER(tipuser_descripcion) LIKE '%ENFERMER%')
+                              AND (UPPER(tipuser_descripcion) LIKE '%CAJER%' OR UPPER(RTRIM(tipuser_descripcion)) = 'CAJA' OR UPPER(tipuser_descripcion) LIKE '%AUXILIAR%' OR UPPER(tipuser_descripcion) LIKE '%ENFERMER%')
                         )
                         BEGIN
                             UPDATE vt_tipos_usuarios
@@ -853,12 +853,13 @@ public class AuthService : IAuthService
             new { IdRol = idRol }) ?? $"#{idRol}";
 
         if (idRol is 1 or 2 or 11 or 12 ||
+            nombreRol.Contains("Auxiliar", StringComparison.OrdinalIgnoreCase) ||
             nombreRol.Contains("Enfermer", StringComparison.OrdinalIgnoreCase) ||
             nombreRol.Contains("Cajer", StringComparison.OrdinalIgnoreCase) ||
             nombreRol.Trim().Equals("Caja", StringComparison.OrdinalIgnoreCase) ||
             nombreRol.Contains("Recep", StringComparison.OrdinalIgnoreCase))
         {
-            return (false, "Los roles predeterminados (Administrador, Médico, Enfermería, Cajero y Recepcionista) no se pueden eliminar.");
+            return (false, "Los roles predeterminados (Administrador, Médico, Auxiliar, Cajero y Recepcionista) no se pueden eliminar.");
         }
 
         try
@@ -878,6 +879,7 @@ public class AuthService : IAuthService
                   AND tipuser_numero NOT IN (1, 2, 11)
                   AND UPPER(tipuser_descripcion) NOT LIKE '%CAJER%'
                   AND UPPER(RTRIM(tipuser_descripcion)) <> 'CAJA'
+                  AND UPPER(tipuser_descripcion) NOT LIKE '%AUXILIAR%'
                   AND UPPER(tipuser_descripcion) NOT LIKE '%ENFERMER%';",
                 new { IdRol = idRol });
 
@@ -927,7 +929,7 @@ public class AuthService : IAuthService
         var menus = rol > 1 ? await ObtenerMenuUsuarioAsync(usuario, rol) : [];
         bool esEnfermeria = rol > 0 && await _sql.ExecuteScalarAsync<int>(@"
             SELECT COUNT(*) FROM vt_tipos_usuarios
-            WHERE tipuser_numero = @Rol AND UPPER(tipuser_descripcion) LIKE '%ENFERMER%'", new { Rol = rol }) > 0;
+            WHERE tipuser_numero = @Rol AND (tipuser_numero = 11 OR UPPER(tipuser_descripcion) LIKE '%AUXILIAR%' OR UPPER(tipuser_descripcion) LIKE '%ENFERMER%')", new { Rol = rol }) > 0;
         var permisos = new PermisosNavegacion(rol, menus, esEnfermeria);
         _session.GuardarPermisosCache(usuario, permisos);
         if (!permisos.Permite(ruta))
@@ -1039,7 +1041,7 @@ public class AuthService : IAuthService
             "SELECT RTRIM(tipuser_descripcion) FROM vt_tipos_usuarios WHERE tipuser_numero=@RolId",
             new { RolId = rolActual }) ?? string.Empty;
 
-        bool esEnfermero = rolActual == 11 || rolActual == 3 || descRolActual.Contains("Enfermer", StringComparison.OrdinalIgnoreCase);
+        bool esEnfermero = rolActual == 11 || rolActual == 3 || descRolActual.Contains("Auxiliar", StringComparison.OrdinalIgnoreCase) || descRolActual.Contains("Enfermer", StringComparison.OrdinalIgnoreCase);
         if (esEnfermero && cambiaRol)
         {
             int monitoreosActivos = await _sql.ExecuteScalarAsync<int>(@"
@@ -1073,7 +1075,7 @@ public class AuthService : IAuthService
                 if (fichasActivas > 0) detalles.Add($"{fichasActivas} ficha(s) de hospitalización activa(s)");
                 if (cirugiasEquipo > 0) detalles.Add($"{cirugiasEquipo} procedimiento(s) quirúrgico(s) activo(s)");
 
-                return (false, $"No se puede cambiar el rol del personal de enfermería porque tiene {string.Join(" y ", detalles)} bajo su responsabilidad. Transfiera o finalice estas asignaciones antes de cambiar su rol.");
+                return (false, $"No se puede cambiar el rol del auxiliar porque tiene {string.Join(" y ", detalles)} bajo su responsabilidad. Transfiera o finalice estas asignaciones antes de cambiar su rol.");
             }
         }
 
@@ -1129,7 +1131,7 @@ public class AuthService : IAuthService
         if (!await EsAdministradorValidoAsync(adminId) || string.IsNullOrWhiteSpace(rol.Descripcion)) return false;
         if (rol.Id is 1 or 2 or 11 || rol.EsPredeterminado) return true;
         var sql = rol.Id > 0
-            ? "UPDATE vt_tipos_usuarios SET tipuser_descripcion = @Descripcion, tipuser_estado = 'A' WHERE tipuser_numero = @Id AND tipuser_numero NOT IN (1, 2, 11) AND UPPER(tipuser_descripcion) NOT LIKE '%CAJER%' AND UPPER(RTRIM(tipuser_descripcion)) <> 'CAJA' AND UPPER(tipuser_descripcion) NOT LIKE '%ENFERMER%'"
+            ? "UPDATE vt_tipos_usuarios SET tipuser_descripcion = @Descripcion, tipuser_estado = 'A' WHERE tipuser_numero = @Id AND tipuser_numero NOT IN (1, 2, 11) AND UPPER(tipuser_descripcion) NOT LIKE '%CAJER%' AND UPPER(RTRIM(tipuser_descripcion)) <> 'CAJA' AND UPPER(tipuser_descripcion) NOT LIKE '%AUXILIAR%' AND UPPER(tipuser_descripcion) NOT LIKE '%ENFERMER%'"
             : "INSERT INTO vt_tipos_usuarios (tipuser_descripcion, tipuser_estado) VALUES (@Descripcion, 'A')";
         var result = await _sql.ExecuteAsync(sql, new { rol.Id, Descripcion = rol.Descripcion.Trim() });
         if (result < 0) return false;
