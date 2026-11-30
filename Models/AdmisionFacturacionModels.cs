@@ -24,10 +24,8 @@ public class ClienteDto : IValidatableObject
     [Required(ErrorMessage = "El teléfono móvil es obligatorio.")]
     public string PaMovil { get; set; } = string.Empty;
 
-    [EmailAddress(ErrorMessage = "Formato de correo electrónico inválido.")]
     public string PaEmail { get; set; } = string.Empty;
 
-    [EmailAddress(ErrorMessage = "Formato de correo de facturación inválido.")]
     public string PaEmailFactura { get; set; } = string.Empty;
 
     [Required(ErrorMessage = "La dirección domiciliaria es obligatoria.")]
@@ -51,6 +49,13 @@ public class ClienteDto : IValidatableObject
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
+        var correoValidador = new EmailAddressAttribute();
+        if (!string.IsNullOrWhiteSpace(PaEmail) && !correoValidador.IsValid(PaEmail.Trim()))
+            yield return new ValidationResult("Formato de correo electrónico inválido.", new[] { nameof(PaEmail) });
+
+        if (!string.IsNullOrWhiteSpace(PaEmailFactura) && !correoValidador.IsValid(PaEmailFactura.Trim()))
+            yield return new ValidationResult("Formato de correo de facturación inválido.", new[] { nameof(PaEmailFactura) });
+
         if (PaTipoPersona != "JURIDICA" && string.IsNullOrWhiteSpace(PaApellidos))
             yield return new ValidationResult("Los apellidos del propietario son obligatorios.", new[] { nameof(PaApellidos) });
     }

@@ -1,6 +1,7 @@
 @page "/login"
 @layout Layout.PublicLayout
 @inject IAuthService AuthService
+@inject Microsoft.Extensions.Logging.ILogger<Login> Logger
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @implements IDisposable
@@ -16,31 +17,19 @@
                 </label>
                 <label>Contraseña<span class="field-control password-control"><i class="bi bi-lock field-icon" aria-hidden="true"></i><input type="@(_mostrarClave ? "text" : "password")" autocomplete="current-password" @bind="_password" placeholder="Ingresa tu contraseña" /><button class="password-toggle" type="button" aria-label="@(_mostrarClave ? "Ocultar contraseña" : "Mostrar contraseña")" aria-pressed="@_mostrarClave" @onclick="() => _mostrarClave = !_mostrarClave"><i class="@(_mostrarClave ? "bi bi-eye-slash" : "bi bi-eye")" aria-hidden="true"></i></button></span></label>
                 <div class="form-options"><span></span><a href="/olvide-contrasena">¿Olvidaste tu contraseña?</a></div>
-                <label>
-                    Veterinaria / Sucursal
-                    <span class="field-control"><i class="bi bi-shop field-icon" aria-hidden="true"></i><select @bind="_localidad" disabled="@(_buscandoLocalidades || _localidades.Count == 0)">
-                        @if (_buscandoLocalidades)
-                        {
-                            <option value="0">Buscando sucursales asignadas...</option>
-                        }
-                        else if (string.IsNullOrWhiteSpace(_username))
-                        {
-                            <option value="0">Ingresa tu usuario para ver sucursales</option>
-                        }
-                        else if (_localidades.Count == 0)
-                        {
-                            <option value="0">No hay sucursales asignadas para este usuario</option>
-                        }
-                        else
-                        {
+                @if (_localidades.Count > 1)
+                {
+                    <label>
+                        Veterinaria / Sucursal
+                        <span class="field-control"><i class="bi bi-shop field-icon" aria-hidden="true"></i><select @bind="_localidad" disabled="@_buscandoLocalidades">
                             @foreach (var localidad in _localidades)
                             {
                                 <option value="@localidad.Id">@localidad.Descripcion</option>
                             }
-                        }
-                    </select><i class="bi bi-chevron-down select-chevron" aria-hidden="true"></i></span>
-                </label>
-                <button type="submit" disabled="@(_cargando || _localidades.Count == 0 || _localidad <= 0)">@(_cargando ? "Validando credenciales..." : "Ingresar")</button>
+                        </select><i class="bi bi-chevron-down select-chevron" aria-hidden="true"></i></span>
+                    </label>
+                }
+                <button type="submit" disabled="@(_cargando || _buscandoLocalidades)">@(_cargando ? "Validando credenciales..." : "Ingresar")</button>
             </form>
             <p class="register-prompt"><i class="bi bi-shield-check" aria-hidden="true"></i>Las cuentas son administradas por personal autorizado.</p>
 </AuthPageShell>
@@ -121,11 +110,7 @@
     }
 
     private async Task IngresarAsync() {
-        if (_localidad <= 0 || _localidades.Count == 0)
-        {
-            _mensajeError = "Debes ingresar un usuario válido con al menos una sucursal asignada.";
-            return;
-        }
+        if (_buscandoLocalidades || _cargando) return;
 
         _mensajeError = null; _cargando = true;
         try
@@ -136,7 +121,12 @@
             catch (Exception ex) when (ex is JSException or JSDisconnectedException) { }
             Nav.NavigateTo(EsRutaLocalSegura(ReturnUrl) ? ReturnUrl! : "/dashboard");
         }
-        catch { _mensajeError = "No fue posible iniciar sesión. Inténtalo nuevamente más tarde."; }
+        catch (Exception ex)
+        {
+            var referencia = Guid.NewGuid().ToString("N")[..8];
+            Logger.LogError(ex, "Error en el inicio de sesión. Referencia {Referencia}", referencia);
+            _mensajeError = $"No fue posible iniciar sesión. Referencia {referencia}.";
+        }
         finally { _cargando = false; }
     }
 

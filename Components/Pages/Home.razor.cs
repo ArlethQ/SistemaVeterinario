@@ -1,3 +1,4 @@
+using Simetric.Services.EContax;
 using HosvetKardex.Web.Data;
 using HosvetKardex.Web.Models;
 using HosvetKardex.Web.Services;
@@ -16,6 +17,8 @@ public partial class Home : IDisposable
     [Inject] private INotificacionClinicaService NotificacionClinicaService { get; set; } = default!;
     [Inject] private NotificacionClinicaHub NotificacionHub { get; set; } = default!;
     [Inject] private Simetric.Services.EContax.EContaxInventarioService Inventario { get; set; } = default!;
+
+    [Inject] private EContaxSeguridadService SeguridadContable { get; set; } = default!;
 
     private static readonly System.Globalization.CultureInfo Ecuador = new("es-EC");
     private static readonly (string Nombre, string Color)[] Areas =
@@ -148,9 +151,12 @@ public partial class Home : IDisposable
                     FROM vt_ordenAtencion
                     WHERE ordenAten_fecha >= @Desde AND ordenAten_fecha < @Hasta
                         AND ISNULL(ordenAten_estado, 'A') <> 'I'
+                        AND ordenAten_idlocalidad IN (
+                """ + AlcanceEmpresaClinica.Localidades + """
+                        )
                 )
                 SELECT Fecha, Area, COUNT(*) AS Total FROM Atenciones GROUP BY Fecha, Area;
-                """, new { Desde = _hoy.AddDays(-29), Hasta = _hoy.AddDays(1) })).ToList();
+                """, new { Desde = _hoy.AddDays(-29), Hasta = _hoy.AddDays(1), UsuarioEmpresa = Session.IdUser })).ToList();
         }
         catch (Exception ex)
         {
@@ -165,6 +171,7 @@ public partial class Home : IDisposable
         if (!int.TryParse(estado.User.FindFirst("IdUsuario")?.Value, out var usuario)) return;
         try
         {
+            if (!await SeguridadContable.PuedeAccederRutaAsync(usuario, EContaxRoutes.Inventarios)) return;
             _inventario = await Inventario.GetDashboardAsync(usuario, null, null);
         }
         catch (Exception ex)

@@ -2157,6 +2157,12 @@
                                 </div>
                             </div>
 
+                            <ValidationSummary class="text-danger mb-2" />
+                            @if (_esError && !string.IsNullOrWhiteSpace(_mensajeAlerta))
+                            {
+                                <div class="alert alert-danger mt-3 mb-0" role="alert">@_mensajeAlerta</div>
+                            }
+
                             <div class="d-flex justify-content-end gap-2 mt-3">
                                 <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="CancelarEdicionCliente">Cancelar</button>
                                 <SaveButton Type="submit" Disabled="@_consultandoIdentificacion" class="btn btn-primary btn-sm">

@@ -270,11 +270,12 @@ public sealed class EContaxTenantService
                 localidades = await context.Database
                     .SqlQuery<LocalidadVeterinariaRow>($@"
                         SELECT CAST(loc_id AS INT) AS LocId,
+                               idSucursal AS IdSucursal,
                                CAST(RTRIM(ISNULL(loc_descripcion, '')) AS NVARCHAR(200)) AS Nombre,
                                CAST(RTRIM(ISNULL(loc_prefijo, '')) AS NVARCHAR(40)) AS Codigo,
                                CAST(RTRIM(ISNULL(loc_direccion, '')) AS NVARCHAR(300)) AS Direccion
                         FROM dbo.vt_localidades
-                        WHERE ISNULL(loc_estado, 'A') = 'A'
+                        WHERE idEmpresa = {empresaId} AND ISNULL(loc_estado, 'A') = 'A'
                           AND NULLIF(LTRIM(RTRIM(loc_descripcion)), '') IS NOT NULL
                         ORDER BY loc_id")
                     .ToListAsync();
@@ -288,7 +289,7 @@ public sealed class EContaxTenantService
                     return;
                 }
 
-                localidades = await LeerLocalidadesDesdeVeterinariaAsync(vetConn);
+                localidades = await LeerLocalidadesDesdeVeterinariaAsync(vetConn, empresaId);
             }
 
             if (localidades.Count == 0)
@@ -305,6 +306,7 @@ public sealed class EContaxTenantService
             foreach (var loc in localidades)
             {
                 var porNombre = sucursales.FirstOrDefault(s =>
+                    loc.IdSucursal.HasValue ? s.IdSucursal == loc.IdSucursal.Value :
                     string.Equals(s.Nombre?.Trim(), loc.Nombre, StringComparison.OrdinalIgnoreCase));
 
                 if (porNombre is not null)
@@ -325,9 +327,9 @@ public sealed class EContaxTenantService
                     continue;
                 }
 
-                int idSucursal = sucursales.Any(s => s.IdSucursal == loc.LocId)
+                int idSucursal = loc.IdSucursal ?? (sucursales.Any(s => s.IdSucursal == loc.LocId)
                     ? (sucursales.Max(s => (int?)s.IdSucursal) ?? 0) + 1
-                    : loc.LocId;
+                    : loc.LocId);
 
                 var nueva = new EContaxSucursal
                 {
@@ -364,7 +366,7 @@ public sealed class EContaxTenantService
                             await context.Database.ExecuteSqlInterpolatedAsync($@"
                                 UPDATE dbo.vt_localidades
                                 SET idEmpresa = {empresaId}, idSucursal = {suc.IdSucursal}
-                                WHERE loc_id = {loc.LocId} AND (idEmpresa IS NULL OR idSucursal IS NULL)");
+                                WHERE loc_id = {loc.LocId} AND idEmpresa = {empresaId} AND idSucursal IS NULL");
                         }
                     }
                 }
@@ -378,7 +380,7 @@ public sealed class EContaxTenantService
         }
     }
 
-    private static async Task<List<LocalidadVeterinariaRow>> LeerLocalidadesDesdeVeterinariaAsync(string connectionString)
+    private static async Task<List<LocalidadVeterinariaRow>> LeerLocalidadesDesdeVeterinariaAsync(string connectionString, int empresaId)
     {
         var resultado = new List<LocalidadVeterinariaRow>();
         await using var conn = new SqlConnection(connectionString);
@@ -389,11 +391,13 @@ public sealed class EContaxTenantService
             SELECT CAST(loc_id AS INT) AS LocId,
                    RTRIM(ISNULL(loc_descripcion, '')) AS Nombre,
                    RTRIM(ISNULL(loc_prefijo, '')) AS Codigo,
-                   RTRIM(ISNULL(loc_direccion, '')) AS Direccion
+                   RTRIM(ISNULL(loc_direccion, '')) AS Direccion,
+                   idSucursal AS IdSucursal
             FROM dbo.vt_localidades
-            WHERE ISNULL(loc_estado, 'A') = 'A'
+            WHERE idEmpresa = @Empresa AND ISNULL(loc_estado, 'A') = 'A'
               AND NULLIF(LTRIM(RTRIM(loc_descripcion)), '') IS NOT NULL
             ORDER BY loc_id";
+        cmd.Parameters.AddWithValue("@Empresa", empresaId);
         await using var reader = await cmd.ExecuteReaderAsync();
         while (await reader.ReadAsync())
         {
@@ -402,7 +406,8 @@ public sealed class EContaxTenantService
                 LocId = reader.IsDBNull(0) ? 0 : Convert.ToInt32(reader.GetValue(0)),
                 Nombre = reader.IsDBNull(1) ? string.Empty : reader.GetString(1).Trim(),
                 Codigo = reader.IsDBNull(2) ? string.Empty : reader.GetString(2).Trim(),
-                Direccion = reader.IsDBNull(3) ? string.Empty : reader.GetString(3).Trim()
+                Direccion = reader.IsDBNull(3) ? string.Empty : reader.GetString(3).Trim(),
+                IdSucursal = reader.IsDBNull(4) ? null : reader.GetInt32(4)
             });
         }
         return resultado;
@@ -411,6 +416,7 @@ public sealed class EContaxTenantService
     private sealed class LocalidadVeterinariaRow
     {
         public int LocId { get; set; }
+        public int? IdSucursal { get; set; }
         public string Nombre { get; set; } = string.Empty;
         public string Codigo { get; set; } = string.Empty;
         public string Direccion { get; set; } = string.Empty;

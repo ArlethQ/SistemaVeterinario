@@ -87,6 +87,7 @@ public sealed class PacienteResumenCrecimientoDto
 
 public sealed class LocalidadAdministrativaDto
 {
+    public int? IdEmpresa { get; set; }
     public int Id { get; set; }
     public string Localidad { get; set; } = string.Empty;
     public string Direccion { get; set; } = string.Empty;

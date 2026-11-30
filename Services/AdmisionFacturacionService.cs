@@ -109,7 +109,16 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
     private const string SucursalesAsignadas = @"SELECT ul_idLocalidad
         FROM vt_usuarioLocalidades
         WHERE ul_idUsuario = @UsuarioSesion AND ISNULL(ul_estado, 'A') = 'A'";
-    private const string AlcanceOrden = @"(@VeTodasSucursales = 1 OR (
+    private const string LocalidadesEmpresaSesion = """
+        SELECT destino.loc_id FROM vt_localidades destino
+        JOIN vt_usuarios usuario ON usuario.user_numero = @UsuarioSesion AND usuario.user_estado = 'A'
+        WHERE usuario.user_tipouser_numero = 1 AND LOWER(RTRIM(usuario.user_login)) = 'admin'
+           OR (usuario.idEmpresa = destino.idEmpresa AND EXISTS (
+               SELECT 1 FROM EMPRESA e WHERE e.idEmpresa = usuario.idEmpresa AND e.estado = 1))
+           OR (usuario.idEmpresa IS NULL AND destino.idEmpresa IS NULL)
+        """;
+    private const string AlcanceOrden = "o.ordenAten_idlocalidad IN (" + LocalidadesEmpresaSesion + @")
+        AND (@VeTodasSucursales = 1 OR (
         o.ordenAten_idlocalidad = @LocalidadSesion
         AND o.ordenAten_idlocalidad IN (" + SucursalesAsignadas + @")
         AND (@Rol <> 2 OR o.ordenAten_idMedico = @UsuarioSesion)))";
@@ -127,6 +136,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         WHERE actor.user_numero = @UsuarioSesion AND actor.user_estado = 'A'
           AND (@AgendaCompleta = 1 OR (vt_citas.ci_usuario = @UsuarioSesion
                AND (@MedicoDestino IS NULL OR @MedicoDestino = @UsuarioSesion))))
+        AND ISNULL(vt_citas.ci_localidad, 1) IN (" + LocalidadesEmpresaSesion + @")
         AND (@EsAdmin = 1 OR ISNULL(vt_citas.ci_localidad, 1) IN (" + SucursalesAsignadas + "))";
     private readonly ILogger<AdmisionFacturacionService> _logger;
     private readonly NotificacionClinicaHub? _notificacionHub;
@@ -156,6 +166,28 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
     // =========================================================================
     // 1. CLIENTES Y PACIENTES (vt_personales)
     // =========================================================================
+
+    private int UsuarioPadron => _session.IsAuthenticated
+        ? _session.IdUser
+        : throw new InvalidOperationException("Debe iniciar sesión para acceder al padrón clínico.");
+
+    private const string EmpresaPadron = """
+        (SELECT CASE WHEN LOWER(RTRIM(u.user_login)) = 'admin' AND u.user_tipouser_numero = 1
+                     THEN COALESCE(l.idEmpresa, u.idEmpresa) ELSE u.idEmpresa END
+         FROM dbo.vt_usuarios u
+         LEFT JOIN dbo.vt_localidades l ON l.loc_id = @LocalidadPadron
+         WHERE u.user_numero = @UsuarioPadron AND u.user_estado = 'A')
+        """;
+
+    private const string AlcancePadron = """
+        (idEmpresa =
+        """ + EmpresaPadron + """
+        OR (idEmpresa IS NULL AND EXISTS (
+            SELECT 1 FROM dbo.vt_usuarios u WHERE u.user_numero = @UsuarioPadron
+            AND u.user_estado = 'A' AND u.user_tipouser_numero = 1 AND LOWER(RTRIM(u.user_login)) = 'admin'
+            AND NOT EXISTS (SELECT 1 FROM dbo.vt_localidades l WHERE l.loc_id = @LocalidadPadron
+                AND l.idEmpresa IS NOT NULL AND (u.idEmpresa IS NULL OR l.idEmpresa <> u.idEmpresa)))))
+        """;
 
     public async Task<List<ClienteDto>> BuscarClientesAsync(string filtro)
     {
@@ -202,13 +234,13 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 {Optional("pa_formapago", "RTRIM(ISNULL(pa_formapago, ''))", "CAST('' AS VARCHAR(50))")} AS PaFormaPago,
                 {Optional("pa_estadocivil", "CONVERT(VARCHAR(10), ISNULL(pa_estadocivil, 1))", "CAST('1' AS VARCHAR(10))")} AS PaEstadoCivil
             FROM vt_clientes
-            WHERE pa_estado = 'A'
+            WHERE pa_estado = 'A' AND {AlcancePadron}
               AND (@Filtro = '' OR pa_apellidos LIKE '%' + @Filtro + '%' OR pa_nombres LIKE '%' + @Filtro + '%' OR pa_cedula LIKE '%' + @Filtro + '%')
             ORDER BY pa_apellidos, pa_nombres;";
 
         try
         {
-            var result = (await _db.QueryAsync<ClienteDto>(sql, new { Filtro = filtro?.Trim() ?? string.Empty })).ToList();
+            var result = (await _db.QueryAsync<ClienteDto>(sql, new { Filtro = filtro?.Trim() ?? string.Empty, UsuarioPadron, LocalidadPadron = _session.Localidad })).ToList();
             return result;
         }
         catch (Exception ex)
@@ -231,16 +263,16 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
         string sql = campo switch
         {
-            "DOCUMENTO" => "SELECT TOP 1 pa_codigo FROM vt_clientes WHERE RTRIM(pa_cedula) = @Valor AND pa_codigo <> @Codigo;",
-            "MOVIL" => "SELECT TOP 1 pa_codigo FROM vt_clientes WHERE LEFT(RTRIM(pa_movil), 10) = @Valor AND pa_codigo <> @Codigo;",
-            "EMAIL" => "SELECT TOP 1 pa_codigo FROM vt_clientes WHERE LOWER(RTRIM(pa_email)) = LOWER(@Valor) AND pa_codigo <> @Codigo;",
+            "DOCUMENTO" => "SELECT TOP 1 pa_codigo FROM vt_clientes WHERE RTRIM(pa_cedula) = @Valor AND pa_codigo <> @Codigo AND " + AlcancePadron + ";",
+            "MOVIL" => "SELECT TOP 1 pa_codigo FROM vt_clientes WHERE LEFT(RTRIM(pa_movil), 10) = @Valor AND pa_codigo <> @Codigo AND " + AlcancePadron + ";",
+            "EMAIL" => "SELECT TOP 1 pa_codigo FROM vt_clientes WHERE LOWER(RTRIM(pa_email)) = LOWER(@Valor) AND pa_codigo <> @Codigo AND " + AlcancePadron + ";",
             _ => string.Empty
         };
         if (sql.Length == 0) return 0;
 
         try
         {
-            return await _db.ExecuteScalarAsync<int>(sql, new { Valor = valor, Codigo = codigoExcluir });
+            return await _db.ExecuteScalarAsync<int>(sql, new { Valor = valor, Codigo = codigoExcluir, UsuarioPadron, LocalidadPadron = _session.Localidad });
         }
         catch (Exception ex)
         {
@@ -270,8 +302,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         {
             const string dupSql = @"
                 SELECT TOP 1 pa_codigo FROM vt_clientes
-                WHERE RTRIM(pa_cedula) = @Cedula AND pa_codigo <> @Codigo;";
-            int existente = await _db.ExecuteScalarAsync<int>(dupSql, new { Cedula = cliente.PaCedula?.Trim() ?? string.Empty, Codigo = cliente.PaCodigo });
+                WHERE RTRIM(pa_cedula) = @Cedula AND pa_codigo <> @Codigo AND " + AlcancePadron + ";";
+            int existente = await _db.ExecuteScalarAsync<int>(dupSql, new { Cedula = cliente.PaCedula?.Trim() ?? string.Empty, Codigo = cliente.PaCodigo, UsuarioPadron, LocalidadPadron = _session.Localidad });
             if (existente > 0)
                 throw new DocumentoDuplicadoException($"El documento {cliente.PaCedula} ya está registrado en el propietario #{existente}.", "DOCUMENTO");
 
@@ -279,8 +311,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             if (movilDup.Length > 0)
             {
                 int idMovil = await _db.ExecuteScalarAsync<int>(
-                    "SELECT TOP 1 pa_codigo FROM vt_clientes WHERE LEFT(RTRIM(pa_movil), 10) = @Movil AND pa_codigo <> @Codigo;",
-                    new { Movil = movilDup, Codigo = cliente.PaCodigo });
+                    "SELECT TOP 1 pa_codigo FROM vt_clientes WHERE LEFT(RTRIM(pa_movil), 10) = @Movil AND pa_codigo <> @Codigo AND " + AlcancePadron + ";",
+                    new { Movil = movilDup, Codigo = cliente.PaCodigo, UsuarioPadron, LocalidadPadron = _session.Localidad });
                 if (idMovil > 0)
                     throw new DocumentoDuplicadoException($"El celular {movilDup} ya está registrado en el propietario #{idMovil}.", "MOVIL");
             }
@@ -289,8 +321,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             if (emailDup.Length > 0)
             {
                 int idEmail = await _db.ExecuteScalarAsync<int>(
-                    "SELECT TOP 1 pa_codigo FROM vt_clientes WHERE LOWER(RTRIM(pa_email)) = LOWER(@Email) AND pa_codigo <> @Codigo;",
-                    new { Email = emailDup, Codigo = cliente.PaCodigo });
+                    "SELECT TOP 1 pa_codigo FROM vt_clientes WHERE LOWER(RTRIM(pa_email)) = LOWER(@Email) AND pa_codigo <> @Codigo AND " + AlcancePadron + ";",
+                    new { Email = emailDup, Codigo = cliente.PaCodigo, UsuarioPadron, LocalidadPadron = _session.Localidad });
                 if (idEmail > 0)
                     throw new DocumentoDuplicadoException($"El correo {emailDup} ya está registrado en el propietario #{idEmail}.", "EMAIL");
             }
@@ -317,20 +349,20 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 {
                     "pa_nombres", "pa_apellidos", "pa_cedula", "pa_telefono", "pa_movil",
                     "pa_email", "pa_direccion", "pa_observaciones", "pa_fechaingreso", "pa_fechaMod",
-                    "pa_estado", "pa_usuarioModifico", "pa_tipocli", "pa_documento", "pa_notas"
+                    "pa_estado", "pa_usuarioModifico", "pa_tipocli", "pa_documento", "pa_notas", "idEmpresa"
                 };
                 var insertValues = new List<string>
                 {
                     "@PaNombres", "@PaApellidos", "@PaCedula", "@PaTelefono", "@PaMovil",
                     "@PaEmail", "@PaDireccion", "@PaObservaciones", "GETDATE()", "GETDATE()",
-                    "'A'", "@IdUsuario", "@PaTipoCli", "@DocumentoCodigo", "@PaNotas"
+                    "'A'", "@IdUsuario", "@PaTipoCli", "@DocumentoCodigo", "@PaNotas", EmpresaPadron
                 };
                 foreach (var optional in optionalValues.Where(x => columns.Contains(x.Column)))
                 {
                     insertColumns.Add(optional.Column);
                     insertValues.Add(optional.Parameter);
                 }
-                string insertSql = $"INSERT INTO vt_clientes ({string.Join(",", insertColumns)}) VALUES ({string.Join(",", insertValues)}); SELECT CAST(SCOPE_IDENTITY() AS INT);";
+                string insertSql = $"IF {EmpresaPadron} IS NULL AND NOT EXISTS (SELECT 1 FROM dbo.vt_usuarios WHERE user_numero = @UsuarioPadron AND user_estado = 'A' AND user_tipouser_numero = 1 AND LOWER(RTRIM(user_login)) = 'admin') THROW 51005, 'El usuario no tiene una empresa asignada.', 1; INSERT INTO vt_clientes ({string.Join(",", insertColumns)}) VALUES ({string.Join(",", insertValues)}); SELECT CAST(SCOPE_IDENTITY() AS INT);";
 
                 int nuevoId = await _db.ExecuteScalarAsync<int>(insertSql, new
                 {
@@ -342,7 +374,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     cliente.PaEmail,
                     cliente.PaDireccion,
                     cliente.PaObservaciones,
-                    IdUsuario = idUsuario.ToString(),
+                    IdUsuario = UsuarioPadron.ToString(), UsuarioPadron, LocalidadPadron = _session.Localidad,
                     PaTipoCli = string.IsNullOrWhiteSpace(cliente.PaTipoCli) ? "1" : (cliente.PaTipoCli.Length > 3 ? cliente.PaTipoCli[..3] : cliente.PaTipoCli),
                     DocumentoCodigo = documentoCodigo,
                     PaNotas = string.IsNullOrWhiteSpace(cliente.PaNotas) ? "1" : (cliente.PaNotas.Length > 1 ? cliente.PaNotas[..1] : cliente.PaNotas),
@@ -368,7 +400,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     "pa_notas=@PaNotas", "pa_estado=@PaEstado"
                 };
                 updates.AddRange(optionalValues.Where(x => columns.Contains(x.Column)).Select(x => $"{x.Column}={x.Parameter}"));
-                string updateSql = $"UPDATE vt_clientes SET {string.Join(",", updates)} WHERE pa_codigo=@PaCodigo;";
+                string updateSql = $"UPDATE vt_clientes SET {string.Join(",", updates)} WHERE pa_codigo=@PaCodigo AND {AlcancePadron};";
 
                 int rows = await _db.ExecuteAsync(updateSql, new
                 {
@@ -382,7 +414,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     PaEmailFactura = cliente.PaEmailFactura?.Trim() ?? string.Empty,
                     cliente.PaDireccion,
                     cliente.PaObservaciones,
-                    IdUsuario = idUsuario.ToString(),
+                    IdUsuario = UsuarioPadron.ToString(), UsuarioPadron, LocalidadPadron = _session.Localidad,
                     PaTipoCli = string.IsNullOrWhiteSpace(cliente.PaTipoCli) ? "1" : (cliente.PaTipoCli.Length > 3 ? cliente.PaTipoCli[..3] : cliente.PaTipoCli),
                     DocumentoCodigo = documentoCodigo,
                     PaNotas = string.IsNullOrWhiteSpace(cliente.PaNotas) ? "1" : (cliente.PaNotas.Length > 1 ? cliente.PaNotas[..1] : cliente.PaNotas),
@@ -554,12 +586,12 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             LEFT JOIN vt_sexo s ON RTRIM(p.mas_sexo) = RTRIM(s.id)
             LEFT JOIN vt_especie e ON p.mas_especie = e.especie_id
             LEFT JOIN vt_razas r ON p.mas_raza = r.id_raza
-            WHERE p.mas_idcliente = @IdCliente AND p.mas_estado = 'A'
+            WHERE p.mas_idcliente = @IdCliente AND p.mas_estado = 'A' AND c.pa_codigo IN (SELECT pa_codigo FROM dbo.vt_clientes WHERE " + AlcancePadron + @")
             ORDER BY p.mas_nhcl DESC;";
 
         try
         {
-            var result = (await _db.QueryAsync<PacienteMascotaDto>(sql, new { IdCliente = idCliente })).ToList();
+            var result = (await _db.QueryAsync<PacienteMascotaDto>(sql, new { IdCliente = idCliente, UsuarioPadron, LocalidadPadron = _session.Localidad })).ToList();
             return result;
         }
         catch (Exception ex)
@@ -615,7 +647,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             LEFT JOIN vt_sexo s ON RTRIM(p.mas_sexo) = RTRIM(s.id)
             LEFT JOIN vt_especie e ON p.mas_especie = e.especie_id
             LEFT JOIN vt_razas r ON p.mas_raza = r.id_raza
-            WHERE p.mas_estado = 'A'
+            WHERE p.mas_estado = 'A' AND c.pa_codigo IN (SELECT pa_codigo FROM dbo.vt_clientes WHERE " + AlcancePadron + @")
               AND (@Origen = '' OR p.mas_origen = @Origen)
               AND (@Filtro = '' OR p.mas_nombre LIKE '%' + @Filtro + '%' OR c.pa_apellidos LIKE '%' + @Filtro + '%' OR c.pa_cedula LIKE '%' + @Filtro + '%' OR CAST(p.mas_nhcl AS VARCHAR) = @Filtro)
             ORDER BY p.mas_nhcl DESC;";
@@ -625,7 +657,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             var result = (await _db.QueryAsync<PacienteMascotaDto>(sql, new
             {
                 Filtro = filtro?.Trim() ?? string.Empty,
-                Origen = origen?.Trim() ?? string.Empty
+                Origen = origen?.Trim() ?? string.Empty, UsuarioPadron, LocalidadPadron = _session.Localidad
             })).ToList();
             return result;
         }
@@ -638,6 +670,11 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
     public async Task<int> GuardarMascotaAsync(PacienteMascotaDto mascota, int idUsuario)
     {
+        if (mascota.MasNhcl == 0 && await _db.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*) FROM dbo.vt_clientes WHERE pa_codigo = @IdCliente AND pa_estado = 'A' AND " + AlcancePadron,
+            new { IdCliente = mascota.MasIdCliente, UsuarioPadron, LocalidadPadron = _session.Localidad }) == 0)
+            throw new InvalidOperationException("El propietario no pertenece a la empresa de la sesión.");
+
         var tipoSangre = mascota.MasTipoSangre is { } valor && !string.IsNullOrWhiteSpace(valor)
             ? string.Join(" ", valor.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
             : null;
@@ -730,7 +767,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     mascota.MasMicrochip,
                     mascota.MasFechaNace,
                     mascota.MasObservacion,
-                    IdUsuario = idUsuario.ToString(),
+                    IdUsuario = UsuarioPadron.ToString(), UsuarioPadron, LocalidadPadron = _session.Localidad,
                     mascota.MasOrigen,
                     mascota.MasColorTriaje,
                     mascota.Fallecido,
@@ -789,7 +826,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                         tue_sectorbarrio = @TueSectorBarrio,
                         tue_provincia = @TueProvincia,
                         tue_ciudad = @TueCiudad
-                    WHERE mas_nhcl = @MasNhcl;
+                    WHERE mas_nhcl = @MasNhcl AND mas_idcliente IN (SELECT pa_codigo FROM dbo.vt_clientes WHERE " + AlcancePadron + @");
                     DECLARE @Guardado int = @@ROWCOUNT;
                     DECLARE @PacienteGuardado int = @MasNhcl;" + RegistrarTipoSangreSql;
 
@@ -807,7 +844,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     mascota.MasMicrochip,
                     mascota.MasFechaNace,
                     mascota.MasObservacion,
-                    IdUsuario = idUsuario.ToString(),
+                    IdUsuario = UsuarioPadron.ToString(), UsuarioPadron, LocalidadPadron = _session.Localidad,
                     mascota.MasOrigen,
                     mascota.MasColorTriaje,
                     mascota.Fallecido,
@@ -2195,6 +2232,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             SELECT loc_id AS Id, RTRIM(ISNULL(loc_descripcion, '')) AS Descripcion
             FROM vt_localidades
             WHERE ISNULL(loc_estado, 'A') = 'A'
+              AND loc_id IN ({LocalidadesEmpresaSesion})
               AND (@EsAdmin = 1 OR loc_id IN ({SucursalesAsignadas}))
             ORDER BY loc_descripcion", new { EsAdmin = EsRolSinRestriccionSucursal(_session.TipoUser), UsuarioSesion = _session.IdUser });
         return sucursales.ToList();
@@ -2270,6 +2308,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         return await _db.ExecuteScalarAsync<int>($@"
             SELECT COUNT(*) FROM vt_localidades
             WHERE loc_id = @IdLocalidad AND ISNULL(loc_estado, 'A') = 'A'
+              AND loc_id IN ({LocalidadesEmpresaSesion})
               AND (@EsAdmin = 1 OR loc_id IN ({SucursalesAsignadas}))",
             new { IdLocalidad = idLocalidad, EsAdmin = EsRolSinRestriccionSucursal(_session.TipoUser), UsuarioSesion = _session.IdUser }) > 0;
     }
@@ -2458,6 +2497,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             WHERE c.ci_fecha >= @Desde AND c.ci_fecha < DATEADD(day, 1, @Hasta)
               AND (@IdMedico = 0 OR c.ci_usuario = @IdMedico)
               AND (@IdLocalidad IS NULL OR ISNULL(c.ci_localidad, 1) = @IdLocalidad)
+              AND ISNULL(c.ci_localidad, 1) IN ({LocalidadesEmpresaSesion})
               AND (@EsAdmin = 1 OR ISNULL(c.ci_localidad, 1) IN ({SucursalesAsignadas}))
             ORDER BY c.ci_fecha, c.ci_hora;";
 

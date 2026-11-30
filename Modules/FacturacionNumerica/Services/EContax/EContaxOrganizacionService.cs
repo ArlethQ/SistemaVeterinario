@@ -191,6 +191,46 @@ WHERE [estado_menu] = 1;");
             .ToListAsync();
     }
 
+    public Task ActualizarDatosEmpresaAsync(int idEmpresa, string nombre, string? ruc) =>
+        GuardarCambiosEmpresaAsync(idEmpresa, nombre.Trim(), string.IsNullOrWhiteSpace(ruc) ? null : ruc.Trim(), null);
+
+    public Task CambiarEstadoEmpresaAsync(int idEmpresa, bool activa) =>
+        GuardarCambiosEmpresaAsync(idEmpresa, null, null, activa);
+
+    private async Task GuardarCambiosEmpresaAsync(int idEmpresa, string? nombre, string? ruc, bool? activa)
+    {
+        if (nombre is { Length: 0 })
+            throw new InvalidOperationException("El nombre de la empresa es obligatorio.");
+        if (nombre is { Length: > 200 })
+            throw new InvalidOperationException("El nombre de la empresa no puede superar los 200 caracteres.");
+
+        await using var strategyContext = await _dbFactory.CreateDbContextAsync();
+        await strategyContext.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var context = await _dbFactory.CreateDbContextAsync();
+            await using var transaction = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+            var empresa = await context.EContaxEmpresas.SingleOrDefaultAsync(x => x.IdEmpresa == idEmpresa)
+                ?? throw new InvalidOperationException("No se encontró la empresa.");
+
+            var nuevoRuc = nombre is null ? empresa.Ruc : ruc;
+            var estado = activa ?? empresa.Estado;
+            if (nombre is not null && nuevoRuc is not null && nuevoRuc != empresa.Ruc &&
+                (nuevoRuc.Length != 13 || !nuevoRuc.All(char.IsAsciiDigit)))
+                throw new InvalidOperationException("El RUC debe tener 13 dígitos.");
+
+            if (estado && (activa == true || nuevoRuc != empresa.Ruc) && nuevoRuc is not null &&
+                await context.EContaxEmpresas.AnyAsync(x => x.IdEmpresa != idEmpresa && x.Estado && x.Ruc == nuevoRuc))
+                throw new InvalidOperationException("Ya existe una empresa activa con ese RUC.");
+
+            empresa.Nombre = nombre ?? empresa.Nombre;
+            empresa.Ruc = nuevoRuc;
+            empresa.Estado = estado;
+            empresa.FechaActualizacion = DateTime.UtcNow;
+            await context.SaveChangesAsync();
+            await transaction.CommitAsync();
+        });
+    }
+
     public async Task<int> CrearEmpresaAsync(EContaxEmpresaCreateDto dto)
     {
         ArgumentNullException.ThrowIfNull(dto);
@@ -199,23 +239,26 @@ WHERE [estado_menu] = 1;");
 
         if (string.IsNullOrWhiteSpace(dto.Nombre))
             throw new InvalidOperationException("El nombre de la empresa es obligatorio.");
-        if (dto.IdTitular <= 0)
-            throw new InvalidOperationException("Debe seleccionar un usuario titular.");
+        if (dto.Nombre.Length > 200)
+            throw new InvalidOperationException("El nombre de la empresa no puede superar los 200 caracteres.");
 
         await using var strategyContext = await _dbFactory.CreateDbContextAsync();
         var strategy = strategyContext.Database.CreateExecutionStrategy();
         var empresaId = await strategy.ExecuteAsync(async () =>
         {
             await using var context = await _dbFactory.CreateDbContextAsync();
-            await using var transaction = await context.Database.BeginTransactionAsync();
+            await using var transaction = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
 
-            var titularExiste = await context.Usuarios.AnyAsync(x => x.IdUsuario == dto.IdTitular && x.Estado == true);
-            if (!titularExiste)
-                throw new InvalidOperationException("El usuario titular no existe o está inactivo.");
-            if (await context.EContaxEmpresas.AnyAsync(x => x.IdTitular == dto.IdTitular && x.Estado))
-                throw new InvalidOperationException("El usuario seleccionado ya es titular de una empresa.");
-            if (await context.EContaxUsuariosContexto.AnyAsync(x => x.IdUsuario == dto.IdTitular && x.Estado))
-                throw new InvalidOperationException("El usuario seleccionado ya pertenece a una empresa.");
+            if (dto.IdTitular > 0)
+            {
+                var titularExiste = await context.Usuarios.AnyAsync(x => x.IdUsuario == dto.IdTitular && x.Estado == true);
+                if (!titularExiste)
+                    throw new InvalidOperationException("El usuario titular no existe o está inactivo.");
+                if (await context.EContaxEmpresas.AnyAsync(x => x.IdTitular == dto.IdTitular && x.Estado))
+                    throw new InvalidOperationException("El usuario seleccionado ya es titular de una empresa.");
+                if (await context.EContaxUsuariosContexto.AnyAsync(x => x.IdUsuario == dto.IdTitular && x.Estado))
+                    throw new InvalidOperationException("El usuario seleccionado ya pertenece a una empresa.");
+            }
             if (!string.IsNullOrWhiteSpace(dto.Ruc) &&
                 await context.EContaxEmpresas.AnyAsync(x => x.Ruc == dto.Ruc && x.Estado))
                 throw new InvalidOperationException("Ya existe una empresa activa con ese RUC.");
@@ -224,7 +267,7 @@ WHERE [estado_menu] = 1;");
             context.EContaxEmpresas.Add(new EContaxEmpresa
             {
                 IdEmpresa = nuevoId,
-                IdTitular = dto.IdTitular,
+                IdTitular = dto.IdTitular > 0 ? dto.IdTitular : null,
                 Nombre = dto.Nombre,
                 Ruc = dto.Ruc,
                 Estado = true,
@@ -239,21 +282,27 @@ WHERE [estado_menu] = 1;");
                 Estado = true,
                 FechaCreacion = DateTime.UtcNow
             });
-            context.EContaxUsuariosContexto.Add(new EContaxUsuarioContexto
+            if (dto.IdTitular > 0)
             {
-                IdUsuario = dto.IdTitular,
-                IdEmpresa = nuevoId,
-                IdSucursal = 1,
-                Estado = true,
-                FechaCreacion = DateTime.UtcNow
-            });
+                context.EContaxUsuariosContexto.Add(new EContaxUsuarioContexto
+                {
+                    IdUsuario = dto.IdTitular,
+                    IdEmpresa = nuevoId,
+                    IdSucursal = 1,
+                    Estado = true,
+                    FechaCreacion = DateTime.UtcNow
+                });
+            }
 
             await context.SaveChangesAsync();
+            await context.Database.ExecuteSqlRawAsync(MatrizEmpresa.RegistrarLocalidadSql,
+                new Microsoft.Data.SqlClient.SqlParameter("@EmpresaMatriz", nuevoId));
             await transaction.CommitAsync();
             return nuevoId;
         });
 
-        await ProvisionarCuentaInicialAsync(dto.IdTitular);
+        if (dto.IdTitular > 0)
+            await ProvisionarCuentaInicialAsync(dto.IdTitular);
         return empresaId;
     }
 

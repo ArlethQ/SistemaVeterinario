@@ -89,6 +89,7 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         WHERE o.ordenAten_etapa = 'PROCESADO'
           AND c.pa_estado = 'A'
           AND f.med_fecha >= @Desde AND f.med_fecha < DATEADD(DAY, 1, @Hasta)
+          AND o.ordenAten_idlocalidad IN (" + AlcanceEmpresaClinica.Localidades + @")
           AND (@IdLocalidad IS NULL OR o.ordenAten_idlocalidad = @IdLocalidad)
           AND (@IdMedico IS NULL OR f.med_iduser = @IdMedico)
           AND (@IdEspecialidad IS NULL OR f.med_especialidad = @IdEspecialidad)
@@ -98,6 +99,7 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
             Desde = desde.Date,
             Hasta = hasta.Date,
             IdLocalidad = idLocalidad,
+            UsuarioEmpresa = session.IsAuthenticated ? session.IdUser : 0,
             IdMedico = idMedico,
             IdEspecialidad = idEspecialidad,
             CodigoDiagnostico = codigoDiagnostico?.Trim() ?? string.Empty
@@ -129,6 +131,7 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         INNER JOIN vt_cie10 ci ON d.dig_codigoDiag = ci.cie_codigo
         WHERE f.med_orden > 0
           AND f.med_fecha >= @Desde AND f.med_fecha < DATEADD(DAY, 1, @Hasta)
+          AND o.ordenAten_idlocalidad IN (" + AlcanceEmpresaClinica.Localidades + @")
           AND (@IdLocalidad IS NULL OR o.ordenAten_idlocalidad = @IdLocalidad)
           AND (@CodigoDiagnostico = '' OR d.dig_codigoDiag = @CodigoDiagnostico)
         ORDER BY f.med_orden", new
@@ -136,6 +139,7 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
             Desde = desde.Date,
             Hasta = hasta.Date,
             IdLocalidad = idLocalidad,
+            UsuarioEmpresa = session.IsAuthenticated ? session.IdUser : 0,
             CodigoDiagnostico = codigoDiagnostico?.Trim() ?? string.Empty
         })).ToList();
 
@@ -145,7 +149,9 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         RTRIM(ISNULL(q.procedimientoQuir,'')) Procedimiento,RTRIM(ISNULL(q.hallazgos,'')) Diagnostico
         FROM qvt_Protocolo q LEFT JOIN vt_pacientes p ON p.mas_nhcl=q.nhcl
         LEFT JOIN vt_clientes c ON c.pa_codigo=p.mas_idcliente
-        WHERE q.fecha>=@Desde AND q.fecha<DATEADD(day,1,@Hasta) ORDER BY q.fecha DESC",new{Desde=desde.Date,Hasta=hasta.Date})).ToList();
+        WHERE q.fecha>=@Desde AND q.fecha<DATEADD(day,1,@Hasta)
+          AND q.idOrden IN (" + AlcanceEmpresaClinica.Ordenes + @")
+        ORDER BY q.fecha DESC",new{Desde=desde.Date,Hasta=hasta.Date,UsuarioEmpresa=session.IsAuthenticated ? session.IdUser : 0})).ToList();
 
     public async Task<List<HorarioMedicoDto>> ObtenerHorariosAsync()
     {
@@ -824,7 +830,7 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
             WHERE ISNULL(ul.ul_estado, 'A') = 'A'
               AND ISNULL(l.loc_estado, 'A') = 'A'")).ToList();
     public async Task<List<SelectorClinicoDto>> ObtenerEspecialidadesSelectorAsync()=>(await db.QueryAsync<SelectorClinicoDto>("SELECT CONVERT(int,es_id) Id,RTRIM(es_descripcion) Descripcion FROM vt_especialidades ORDER BY es_descripcion")).ToList();
-    public async Task<List<SelectorClinicoDto>> BuscarPacientesAsync(string filtro)=>(await db.QueryAsync<SelectorClinicoDto>("SELECT TOP 100 mas_nhcl Id,RTRIM(mas_nombre)+' · NHCL '+CAST(mas_nhcl AS varchar(20)) Descripcion,mas_idcliente IdRelacionado FROM vt_pacientes WHERE mas_estado='A' AND (@Filtro='' OR mas_nombre LIKE '%'+@Filtro+'%' OR CAST(mas_nhcl AS varchar(20)) LIKE '%'+@Filtro+'%') ORDER BY mas_nombre",new{Filtro=filtro?.Trim()??""})).ToList();
+    public async Task<List<SelectorClinicoDto>> BuscarPacientesAsync(string filtro)=>(await db.QueryAsync<SelectorClinicoDto>("SELECT TOP 100 mas_nhcl Id,RTRIM(mas_nombre)+' · NHCL '+CAST(mas_nhcl AS varchar(20)) Descripcion,mas_idcliente IdRelacionado FROM vt_pacientes WHERE mas_estado='A' AND EXISTS (SELECT 1 FROM dbo.vt_clientes c JOIN dbo.vt_usuarios actor ON actor.idEmpresa=c.idEmpresa JOIN dbo.EMPRESA empresa ON empresa.idEmpresa=actor.idEmpresa AND empresa.estado=1 WHERE c.pa_codigo=vt_pacientes.mas_idcliente AND actor.user_numero=@UsuarioEmpresa AND actor.user_estado='A') AND (@Filtro='' OR mas_nombre LIKE '%'+@Filtro+'%' OR CAST(mas_nhcl AS varchar(20)) LIKE '%'+@Filtro+'%') ORDER BY mas_nombre",new{Filtro=filtro?.Trim()??"", UsuarioEmpresa=session.IsAuthenticated ? session.IdUser : 0})).ToList();
     public async Task<List<SelectorClinicoDto>> BuscarProcedimientosAsync(string filtro) =>
         (await db.QueryAsync<SelectorClinicoDto>(@"
             SELECT TOP 100

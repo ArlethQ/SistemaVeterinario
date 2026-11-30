@@ -343,8 +343,7 @@ public class LaboratorioImagenService : ILaboratorioImagenService
 
     public async Task<bool> EliminarOrdenLaboratorioAsync(int sec)
     {
-        await _db.ExecuteAsync("DELETE FROM vt_labOrdenes WHERE sec = @Sec", new { Sec = sec });
-        return true;
+        return _session.IsAuthenticated && await _db.ExecuteAsync("DELETE FROM vt_labOrdenes WHERE sec = @Sec AND labO_id_orden IN (" + AlcanceEmpresaClinica.Ordenes + ")", new { Sec = sec, UsuarioEmpresa = _session.IdUser }) > 0;
     }
 
     // ========================================================================
@@ -436,8 +435,7 @@ public class LaboratorioImagenService : ILaboratorioImagenService
 
     public async Task<bool> EliminarOrdenImagenAsync(int sec)
     {
-        await _db.ExecuteAsync("DELETE FROM vt_rxOrdenes WHERE sec = @Sec", new { Sec = sec });
-        return true;
+        return _session.IsAuthenticated && await _db.ExecuteAsync("DELETE FROM vt_rxOrdenes WHERE sec = @Sec AND rxO_id_orden IN (" + AlcanceEmpresaClinica.Ordenes + ")", new { Sec = sec, UsuarioEmpresa = _session.IdUser }) > 0;
     }
 
     // ========================================================================
@@ -453,7 +451,7 @@ public class LaboratorioImagenService : ILaboratorioImagenService
         int? idOrden = null)
     {
         var resultado = new List<BandejaTrabajoDiagnosticoDto>();
-        if (nhcl is <= 0 || idOrden is <= 0) return resultado;
+        if (!_session.IsAuthenticated || nhcl is <= 0 || idOrden is <= 0) return resultado;
 
         DateTime ini = desde.Date;
         DateTime fin = hasta.Date.AddDays(1).AddSeconds(-1);
@@ -487,11 +485,11 @@ public class LaboratorioImagenService : ILaboratorioImagenService
                 LEFT JOIN vt_especialidades e ON o.ordenAten_esp_numero = e.es_id
                 WHERE ((@IdOrden IS NULL AND l.labO_fecha >= @Desde AND l.labO_fecha <= @Hasta)
                        OR l.labO_id_orden = @IdOrden)
-                  AND (@Nhcl IS NULL OR l.labO_nhcl = @Nhcl)";
+                  AND (@Nhcl IS NULL OR l.labO_nhcl = @Nhcl) AND o.ordenAten_idlocalidad IN (" + AlcanceEmpresaClinica.Localidades + ")";
 
             try
             {
-                var labs = await _db.QueryAsync<BandejaTrabajoDiagnosticoDto>(sqlLab, new { Desde = ini, Hasta = fin, Nhcl = nhcl, IdOrden = idOrden });
+                var labs = await _db.QueryAsync<BandejaTrabajoDiagnosticoDto>(sqlLab, new { Desde = ini, Hasta = fin, Nhcl = nhcl, IdOrden = idOrden, UsuarioEmpresa = _session.IdUser });
                 resultado.AddRange(labs);
             }
             catch (Exception ex)
@@ -528,11 +526,11 @@ public class LaboratorioImagenService : ILaboratorioImagenService
                 LEFT JOIN vt_especialidades e ON o.ordenAten_esp_numero = e.es_id
                 WHERE ((@IdOrden IS NULL AND r.rxO_fecha >= @Desde AND r.rxO_fecha <= @Hasta)
                        OR r.rxO_id_orden = @IdOrden)
-                  AND (@Nhcl IS NULL OR r.rxO_nhcl = @Nhcl)";
+                  AND (@Nhcl IS NULL OR r.rxO_nhcl = @Nhcl) AND o.ordenAten_idlocalidad IN (" + AlcanceEmpresaClinica.Localidades + ")";
 
             try
             {
-                var rxs = await _db.QueryAsync<BandejaTrabajoDiagnosticoDto>(sqlRx, new { Desde = ini, Hasta = fin, Nhcl = nhcl, IdOrden = idOrden });
+                var rxs = await _db.QueryAsync<BandejaTrabajoDiagnosticoDto>(sqlRx, new { Desde = ini, Hasta = fin, Nhcl = nhcl, IdOrden = idOrden, UsuarioEmpresa = _session.IdUser });
                 resultado.AddRange(rxs);
             }
             catch (Exception ex)
@@ -637,7 +635,7 @@ public class LaboratorioImagenService : ILaboratorioImagenService
     {
         var lista = new List<InformeDiagnosticoDto>();
 
-        if (idOrden is <= 0) return lista;
+        if (!_session.IsAuthenticated || idOrden is <= 0) return lista;
         await InicializarOrdenInformesAsync();
 
         async Task CargarTablaAsync(string tipo, string tabla, string prefijo)
@@ -670,11 +668,19 @@ public class LaboratorioImagenService : ILaboratorioImagenService
                 LEFT JOIN vt_formatos f ON i.{prefijo}_idFormato = f.form_id
                 LEFT JOIN vt_usuarios u ON i.{prefijo}_idUser = u.user_numero
                 WHERE i.{prefijo}_nhcl = @Nhcl AND ISNULL(i.estado, 'A') = 'A' {filtroOrden}
+                  AND (i.blazor_id_orden IN ({AlcanceEmpresaClinica.Ordenes})
+                       OR (ISNULL(i.blazor_id_orden, 0) = 0 AND EXISTS (
+                           SELECT 1 FROM dbo.vt_pacientes paciente
+                           JOIN dbo.vt_clientes propietario ON propietario.pa_codigo = paciente.mas_idcliente
+                           JOIN dbo.vt_usuarios actor ON actor.idEmpresa = propietario.idEmpresa
+                           JOIN dbo.EMPRESA empresa ON empresa.idEmpresa = actor.idEmpresa AND empresa.estado = 1
+                           WHERE paciente.mas_nhcl = @Nhcl AND actor.user_numero = @UsuarioEmpresa AND actor.user_estado = 'A'
+                       )))
                 ORDER BY i.{prefijo}_fechaMod DESC";
 
             try
             {
-                var filas = await _db.QueryAsync<InformeDiagnosticoDto>(sql, new { Nhcl = nhcl, IdOrden = idOrden });
+                var filas = await _db.QueryAsync<InformeDiagnosticoDto>(sql, new { Nhcl = nhcl, IdOrden = idOrden, UsuarioEmpresa = _session.IdUser });
                 lista.AddRange(filas);
             }
             catch { }

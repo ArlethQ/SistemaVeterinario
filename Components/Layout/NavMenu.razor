@@ -586,7 +586,7 @@
                     <details>
                         <summary><MenuIcon Name="consultation" /><span>Configuración clínica</span><i>⌄</i></summary>
                         <div class="submenu">
-                            @if (TienePermiso("administracion/empresas"))
+                            @if (Session.EsAdministradorPlataforma && TienePermiso("administracion/empresas"))
                             {
                                 <NavLink href="administracion/empresas">Empresas</NavLink>
                             }

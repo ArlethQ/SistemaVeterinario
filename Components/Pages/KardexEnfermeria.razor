@@ -545,11 +545,6 @@ else
                     Orden = activas[0].OrdenAtencionId;
                     Nhcl = activas[0].Nhcl;
                 }
-                else
-                {
-                    Orden = 24001;
-                    Nhcl = 5001;
-                }
             }
         }
 
@@ -570,25 +565,42 @@ else
 
     private async Task CargarDatosPacienteYKardexAsync()
     {
-        var tHeader = KardexService.ObtenerCabeceraPacienteAsync(Orden, Nhcl);
-        var tReg = KardexService.ObtenerProductosUtilizadosAsync(Orden);
-        var tSab = KardexService.ConstruirSabanaKardex5DiasAsync(Orden, Nhcl);
-        var tRes = Orden > 0 ? FarmaciaService.ObtenerReservasActivasOrdenAsync(Orden, Session.Localidad) : Task.FromResult(new List<ReservaActivaOrdenDto>());
-        await Task.WhenAll(tHeader, tReg, tSab, tRes);
+        _paciente = new();
+        _registros = [];
+        _sabana = [];
+        _reservasOrden = [];
 
-        var header = await tHeader;
-        if (header != null && header.Nhcl > 0)
+        if (Orden <= 0 && Nhcl <= 0)
         {
-            Nhcl = header.Nhcl;
+            MostrarAlerta("No hay órdenes disponibles para enfermería.", false);
+            return;
         }
 
-        _paciente = header ?? new PacienteHeaderDto();
-        if (header is null || header.Nhcl <= 0)
-            MostrarAlerta("No se encontraron los datos reales del paciente para esta orden.", false);
+        var paciente = await KardexService.ObtenerCabeceraPacienteAsync(Orden, Nhcl);
+        if (paciente is null || paciente.Nhcl <= 0 || paciente.OrdenAtencionId <= 0)
+        {
+            MostrarAlerta("La orden no está disponible para la empresa de la sesión.", false);
+            return;
+        }
 
-        _registros = await tReg;
-        _sabana = await tSab;
-        _reservasOrden = await tRes;
+        Orden = paciente.OrdenAtencionId;
+        Nhcl = paciente.Nhcl;
+        try
+        {
+            var tReg = KardexService.ObtenerProductosUtilizadosAsync(Orden);
+            var tSab = KardexService.ConstruirSabanaKardex5DiasAsync(Orden, Nhcl);
+            var tRes = FarmaciaService.ObtenerReservasActivasOrdenAsync(Orden, Session.Localidad);
+            await Task.WhenAll(tReg, tSab, tRes);
+            _paciente = paciente;
+            _registros = await tReg;
+            _sabana = await tSab;
+            _reservasOrden = await tRes;
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            MostrarAlerta(ex.Message, false);
+            return;
+        }
 
         if (_formInput.FuncionarioId == 0 && _funcionarios.Count > 0)
         {
@@ -603,9 +615,9 @@ else
     private async Task CambiarTabAsync(int index)
     {
         _tabActiva = index;
-        if (index == 1)
+        if (index == 1 && _paciente.OrdenAtencionId > 0)
         {
-            _sabana = await KardexService.ConstruirSabanaKardex5DiasAsync(Orden, Nhcl);
+            await CargarDatosPacienteYKardexAsync();
         }
     }
 
@@ -717,8 +729,8 @@ else
 
     private async Task GuardarAdministracionAsync()
     {
-        int targetNhcl = _paciente.Nhcl > 0 ? _paciente.Nhcl : Nhcl;
-        if (targetNhcl <= 0 || string.IsNullOrWhiteSpace(_formInput.CodigoProd))
+        int targetNhcl = _paciente.Nhcl;
+        if (_paciente.OrdenAtencionId != Orden || targetNhcl <= 0 || string.IsNullOrWhiteSpace(_formInput.CodigoProd))
         {
             MostrarAlerta("Seleccione una orden y un producto reales antes de guardar.", false);
             return;
@@ -736,6 +748,10 @@ else
                 LimpiarFormulario();
                 await CargarDatosPacienteYKardexAsync();
             }
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            MostrarAlerta(ex.Message, false);
         }
         finally
         {
@@ -780,7 +796,7 @@ else
         {
             if (_sabana.Count == 0)
             {
-                _sabana = await KardexService.ConstruirSabanaKardex5DiasAsync(Orden, Nhcl);
+                await CargarDatosPacienteYKardexAsync();
             }
             var pdfBytes = ReportService.GenerarKardexPdf(_paciente, _sabana, _registros);
             var base64 = Convert.ToBase64String(pdfBytes);
@@ -809,7 +825,7 @@ else
         {
             if (_sabana.Count == 0)
             {
-                _sabana = await KardexService.ConstruirSabanaKardex5DiasAsync(Orden, Nhcl);
+                await CargarDatosPacienteYKardexAsync();
             }
             var xlsxBytes = ReportService.GenerarKardexExcel(_paciente, _sabana, _registros);
             var base64 = Convert.ToBase64String(xlsxBytes);

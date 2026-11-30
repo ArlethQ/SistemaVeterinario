@@ -34,6 +34,7 @@ public class SessionStateService
         DateTimeOffset.UtcNow - _lastActivityUtc.Value < SessionTimeout &&
         !_control.IsUserRevoked(IdUser, _sessionIssuedUtc);
     public bool EsAdministrador => TipoUser == 1 || (!string.IsNullOrWhiteSpace(LoginUser) && LoginUser.Equals("admin", StringComparison.OrdinalIgnoreCase));
+    public bool EsAdministradorPlataforma => IsAuthenticated && TipoUser == 1 && LoginUser.Equals("admin", StringComparison.OrdinalIgnoreCase);
     public bool PuedeVerTodasLasSucursales => TipoUser is 1 or 4 or 12 || (!string.IsNullOrWhiteSpace(LoginUser) && LoginUser.Equals("admin", StringComparison.OrdinalIgnoreCase));
     public int? OrdenActiva { get; private set; }
     public int? NhclActivo { get; private set; }
@@ -91,7 +92,7 @@ public class SessionStateService
 
     public async Task CambiarLocalidadAsync(int localidad, string localidadDesc)
     {
-        if (!IsAuthenticated || !EsAdministrador || localidad <= 0) return;
+        if (!IsAuthenticated || localidad <= 0) return;
 
         Localidad = localidad;
         if (!string.IsNullOrWhiteSpace(localidadDesc))
@@ -100,6 +101,10 @@ public class SessionStateService
         }
         LocalidadDescripcion = localidadDesc;
         Apostrofe = localidad == 2 ? "EQ" : "HV";
+        OrdenActiva = null;
+        NhclActivo = null;
+        PacienteActivo = null;
+        _permisosCache = null;
         await SaveAsync();
         NotifyStateChanged();
     }
@@ -259,6 +264,7 @@ public interface IAuthService
     Task<List<int>> ObtenerLocalidadesAsignadasAsync(int idUser);
     Task<List<int>> ObtenerEspecialidadesAsignadasAsync(int idUser);
     Task<(bool Exito, string Mensaje)> GuardarUsuarioAdministracionAsync(UsuarioAdministracionModel usuario, string? claveTemporal, int adminId);
+    Task<(bool Exito, string Mensaje)> CrearAdministradorEmpresaAsync(int empresaId, string nombre, string login, string correo, string claveTemporal);
     Task<(bool Exito, string Mensaje)> CambiarEstadoUsuarioAsync(int idUser, bool activo, int adminId);
     Task<(bool Exito, string Mensaje)> RestablecerClaveUsuarioAsync(int idUser, string nuevaClave, int adminId);
 }
@@ -322,22 +328,32 @@ public class AuthService : IAuthService
             return (false, "Los datos introducidos no son válidos.", null, false);
         }
 
+        if (localidad == 0 && user.UserTipoUserNumero == 1)
+        {
+            var empresaId = await _sql.QueryFirstOrDefaultAsync<int?>("""
+                SELECT u.idEmpresa FROM dbo.vt_usuarios u
+                JOIN dbo.EMPRESA e ON e.idEmpresa = u.idEmpresa AND e.estado = 1
+                WHERE u.user_numero = @Usuario AND u.user_estado = 'A'
+                  AND u.user_tipouser_numero = 1 AND LOWER(RTRIM(u.user_login)) <> 'admin'
+                """, new { Usuario = user.UserNumero });
+            if (empresaId is int empresaMatriz)
+            {
+                await _sql.ExecuteAsync(Simetric.Services.EContax.MatrizEmpresa.RegistrarLocalidadSql, new { EmpresaMatriz = empresaMatriz });
+                localidad = await _sql.QueryFirstOrDefaultAsync<int>("""
+                    SELECT TOP (1) loc_id FROM dbo.vt_localidades
+                    WHERE idEmpresa = @EmpresaMatriz AND idSucursal = 1 AND ISNULL(loc_estado, 'A') = 'A'
+                    ORDER BY loc_id
+                    """, new { EmpresaMatriz = empresaMatriz });
+            }
+        }
+
         const string localidadQuery = @"
             SELECT TOP (1) RTRIM(ISNULL(l.loc_descripcion, ''))
             FROM vt_localidades l
             INNER JOIN vt_usuarios u ON u.user_numero = @IdUsuario
             WHERE l.loc_id = @IdLocalidad
               AND ISNULL(l.loc_estado, 'A') = 'A'
-              AND (
-                    u.user_tipouser_numero IN (1, 4, 12)
-                    OR EXISTS (
-                        SELECT 1
-                        FROM vt_usuarioLocalidades ul
-                        WHERE ul.ul_idUsuario = u.user_numero
-                          AND ul.ul_idLocalidad = l.loc_id
-                          AND ISNULL(ul.ul_estado, 'A') = 'A'
-                    )
-              )";
+              AND " + AlcanceLocalidadUsuario + @"";
         var localidadDescripcion = await _sql.QueryFirstOrDefaultAsync<string>(
             localidadQuery,
             new { IdUsuario = user.UserNumero, IdLocalidad = localidad });
@@ -1197,6 +1213,39 @@ public class AuthService : IAuthService
         return (true, "Menú eliminado correctamente.");
     }
 
+    private const string AlcanceLocalidadUsuario = """
+        (
+            (u.user_tipouser_numero = 1 AND LOWER(RTRIM(u.user_login)) = 'admin')
+            OR (
+                (u.idEmpresa = l.idEmpresa AND EXISTS (
+                    SELECT 1 FROM EMPRESA e WHERE e.idEmpresa = u.idEmpresa AND e.estado = 1)
+                 OR (u.idEmpresa IS NULL AND l.idEmpresa IS NULL))
+                AND (u.user_tipouser_numero IN (1, 4, 12) OR EXISTS (
+                    SELECT 1 FROM vt_usuarioLocalidades ul
+                    WHERE ul.ul_idUsuario = u.user_numero AND ul.ul_idLocalidad = l.loc_id
+                      AND ISNULL(ul.ul_estado, 'A') = 'A'))
+            )
+        )
+        """;
+
+    private const string AlcanceUsuarioAdministrado = """
+        EXISTS (SELECT 1 FROM vt_usuarios actor
+            WHERE actor.user_numero = @Actor AND actor.user_estado = 'A' AND actor.user_tipouser_numero = 1
+              AND (LOWER(RTRIM(actor.user_login)) = 'admin'
+                OR (LOWER(RTRIM(u.user_login)) <> 'admin'
+                    AND ((u.idEmpresa = actor.idEmpresa AND EXISTS (
+                        SELECT 1 FROM EMPRESA e WHERE e.idEmpresa = actor.idEmpresa AND e.estado = 1))
+                      OR (u.idEmpresa IS NULL AND actor.idEmpresa IS NULL)))))
+        """;
+
+    private async Task<bool> PuedeAdministrarUsuarioAsync(int actor, int objetivo)
+    {
+        if (!_session.IsAuthenticated || _session.IdUser != actor) return false;
+        return await _sql.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*) FROM vt_usuarios u WHERE u.user_numero=@Objetivo AND " + AlcanceUsuarioAdministrado,
+            new { Actor = actor, Objetivo = objetivo == 0 ? actor : objetivo }) > 0;
+    }
+
     public async Task<List<UsuarioAdministracionModel>> ObtenerUsuariosAdministracionAsync()
     {
         if (!_session.IsAuthenticated || _session.TipoUser != 1) return [];
@@ -1212,8 +1261,9 @@ public class AuthService : IAuthService
                                     RTRIM(ISNULL(user_estado, 'A')) AS Estado
                              FROM vt_usuarios u
                              LEFT JOIN vt_especialidades e ON e.es_id=u.user_esp_numero
+                             WHERE " + AlcanceUsuarioAdministrado + @"
                              ORDER BY user_nombre";
-        try { return (await _sql.QueryAsync<UsuarioAdministracionModel>(sql)).ToList(); }
+        try { return (await _sql.QueryAsync<UsuarioAdministracionModel>(sql, new { Actor = _session.IdUser })).ToList(); }
         catch { return []; }
     }
 
@@ -1225,7 +1275,13 @@ public class AuthService : IAuthService
 
     public async Task<List<CatalogoItemGenericoDto>> ObtenerLocalidadesUsuarioAsync()
     {
-        try { return (await _sql.QueryAsync<CatalogoItemGenericoDto>("SELECT loc_id AS Id, RTRIM(loc_descripcion) AS Descripcion FROM vt_localidades WHERE loc_estado='A' ORDER BY loc_descripcion")).ToList(); }
+        if (!_session.IsAuthenticated) return [];
+        const string sql = """
+            SELECT l.loc_id AS Id, RTRIM(l.loc_descripcion) AS Descripcion
+            FROM vt_localidades l JOIN vt_usuarios u ON u.user_numero = @Actor
+            WHERE u.user_estado = 'A' AND ISNULL(l.loc_estado, 'A') = 'A' AND
+            """ + " " + AlcanceLocalidadUsuario + " ORDER BY l.loc_descripcion";
+        try { return (await _sql.QueryAsync<CatalogoItemGenericoDto>(sql, new { Actor = _session.IdUser })).ToList(); }
         catch { return []; }
     }
 
@@ -1243,16 +1299,7 @@ public class AuthService : IAuthService
             )
             WHERE u.user_estado = 'A'
               AND ISNULL(l.loc_estado, 'A') = 'A'
-              AND (
-                    u.user_tipouser_numero IN (1, 4, 12)
-                    OR EXISTS (
-                        SELECT 1
-                        FROM vt_usuarioLocalidades ul
-                        WHERE ul.ul_idUsuario = u.user_numero
-                          AND ul.ul_idLocalidad = l.loc_id
-                          AND ISNULL(ul.ul_estado, 'A') = 'A'
-                    )
-              )
+              AND " + AlcanceLocalidadUsuario + @"
             ORDER BY Descripcion";
         try
         {
@@ -1266,7 +1313,7 @@ public class AuthService : IAuthService
     }
 
     public async Task<List<int>> ObtenerLocalidadesAsignadasAsync(int idUser) =>
-        (await _sql.QueryAsync<int>("SELECT ul_idLocalidad FROM vt_usuarioLocalidades WHERE ul_idUsuario=@IdUser AND ISNULL(ul_estado,'A')='A'", new { IdUser=idUser })).ToList();
+        !await PuedeAdministrarUsuarioAsync(_session.IdUser, idUser) ? [] : (await _sql.QueryAsync<int>("SELECT ul_idLocalidad FROM vt_usuarioLocalidades WHERE ul_idUsuario=@IdUser AND ISNULL(ul_estado,'A')='A'", new { IdUser=idUser })).ToList();
 
     private async Task AsegurarTablaUsuarioEspecialidadesAsync()
     {
@@ -1308,14 +1355,37 @@ public class AuthService : IAuthService
     }
 
     public async Task<(bool Exito, string Mensaje)> GuardarUsuarioAdministracionAsync(UsuarioAdministracionModel usuario, string? claveTemporal, int adminId) => await SafeGuardarUsuarioAdministracionAsync(usuario, claveTemporal, adminId);
-    private async Task<(bool Exito, string Mensaje)> SafeGuardarUsuarioAdministracionAsync(UsuarioAdministracionModel usuario, string? claveTemporal, int adminId)
+
+    public Task<(bool Exito, string Mensaje)> CrearAdministradorEmpresaAsync(int empresaId, string nombre, string login, string correo, string claveTemporal)
     {
-        try { return await DoGuardarUsuarioAdministracionAsync(usuario, claveTemporal, adminId); }
+        if (!_session.EsAdministradorPlataforma || empresaId <= 0)
+            return Task.FromResult((false, "No autorizado."));
+
+        return SafeGuardarUsuarioAdministracionAsync(new UsuarioAdministracionModel
+        {
+            Nombre = nombre,
+            Login = login,
+            Email = correo,
+            RolId = 1
+        }, claveTemporal, _session.IdUser, empresaId);
+    }
+
+    private async Task<(bool Exito, string Mensaje)> SafeGuardarUsuarioAdministracionAsync(UsuarioAdministracionModel usuario, string? claveTemporal, int adminId, int? empresaAdministrada = null)
+    {
+        try { return await DoGuardarUsuarioAdministracionAsync(usuario, claveTemporal, adminId, empresaAdministrada); }
         catch (Exception ex) { return (false, $"Error al guardar el usuario: {ex.Message}"); }
     }
-    private async Task<(bool Exito, string Mensaje)> DoGuardarUsuarioAdministracionAsync(UsuarioAdministracionModel usuario, string? claveTemporal, int adminId)
+    private async Task<(bool Exito, string Mensaje)> DoGuardarUsuarioAdministracionAsync(UsuarioAdministracionModel usuario, string? claveTemporal, int adminId, int? empresaAdministrada)
     {
-        if (!await EsAdministradorValidoAsync(adminId)) return (false, "No autorizado.");
+        if (!await PuedeAdministrarUsuarioAsync(adminId, usuario.Id)) return (false, "No autorizado.");
+        if (empresaAdministrada is null && usuario.Id == 0 && usuario.RolId == 1)
+            return (false, "Para crear un administrador, abre Empresas y elige Crear administrador.");
+        if (empresaAdministrada.HasValue && string.Equals(usuario.Login?.Trim(), "admin", StringComparison.OrdinalIgnoreCase))
+            return (false, "El nombre admin está reservado para la plataforma.");
+        if (!_session.EsAdministradorPlataforma && usuario.RolId == 1 && usuario.Id != adminId)
+            return (false, "Solo el administrador de plataforma puede asignar este rol.");
+        if (!_session.EsAdministradorPlataforma && string.Equals(usuario.Login?.Trim(), "admin", StringComparison.OrdinalIgnoreCase))
+            return (false, "El nombre admin está reservado para la administración de la plataforma.");
         if (string.IsNullOrWhiteSpace(usuario.Nombre) || string.IsNullOrWhiteSpace(usuario.Login) || usuario.RolId <= 0) return (false, "Nombre, usuario y rol son obligatorios.");
         if (usuario.RolId == 2 && usuario.TipoMedico.Trim() is not ("P" or "L" or "E"))
             return (false, "Seleccione si el médico es interno o externo.");
@@ -1327,6 +1397,25 @@ public class AuthService : IAuthService
             var valRol = await ValidarCambioRolUsuarioAsync(usuario.Id, usuario.RolId, usuario.RolId == 2 ? usuario.EspecialidadesIds : null);
             if (!valRol.Puede) return (false, valRol.Motivo);
         }
+        var localidadesPermitidas = (await ObtenerLocalidadesUsuarioAsync()).Select(l => l.Id).ToHashSet();
+        if (usuario.LocalidadesIds.Any(id => !localidadesPermitidas.Contains(id)))
+            return (false, "Selecciona únicamente sucursales autorizadas.");
+        var empresas = usuario.LocalidadesIds.Count == 0
+            ? new List<int?>()
+            : (await _sql.QueryAsync<int?>(
+                "SELECT DISTINCT idEmpresa FROM vt_localidades WHERE loc_id IN @Ids",
+                new { Ids = usuario.LocalidadesIds.Distinct().ToArray() })).ToList();
+        if (empresas.Count > 1) return (false, "Las sucursales deben pertenecer a la misma empresa.");
+        var empresaUsuario = await _sql.ExecuteScalarAsync<int?>(
+            "SELECT idEmpresa FROM vt_usuarios WHERE user_numero=@Id", new { Id = usuario.Id > 0 ? usuario.Id : adminId });
+        if (usuario.Id > 0 && empresas.Count > 0 && empresaUsuario != empresas[0])
+            return (false, "Las sucursales deben pertenecer a la empresa del usuario.");
+        if (usuario.Id == 0 && _session.EsAdministradorPlataforma && empresas.Count == 1)
+            empresaUsuario = empresas[0];
+        if (empresaAdministrada.HasValue)
+            empresaUsuario = empresaAdministrada;
+        if (usuario.Id == 0 && !empresaAdministrada.HasValue && usuario.LocalidadesIds.Count == 0)
+            return (false, "Asigna al menos una sucursal al nuevo usuario.");
         var duplicado = await _sql.ExecuteScalarAsync<int>("SELECT COUNT(1) FROM vt_usuarios WHERE user_login = @Login AND user_numero <> @Id", new { Login = usuario.Login.Trim(), usuario.Id });
         if (duplicado > 0) return (false, "El nombre de usuario ya está registrado.");
         if (usuario.Id == _session.IdUser && usuario.RolId != 1) return (false, "No puedes quitarte tu propio rol de administrador.");
@@ -1339,38 +1428,55 @@ public class AuthService : IAuthService
                     user_email=@Email, user_celular=@Celular, user_convensional=@Convencional, user_cedula=@Cedula,
                     user_tipouser_numero=@RolId, user_esp_numero=@EspecialidadId, user_tipomedico=@TipoMedico,
                     user_observaciones=@Observaciones WHERE user_numero=@Id"
-            : @"INSERT INTO vt_usuarios (user_nombre,user_login,user_clave,user_iniciales,user_email,user_celular,user_convensional,user_cedula,user_tipouser_numero,user_esp_numero,user_tipomedico,user_observaciones,user_estado,user_fechacambio)
-                VALUES (@Nombre,@Login,@Clave,@Iniciales,@Email,@Celular,@Convencional,@Cedula,@RolId,@EspecialidadId,@TipoMedico,@Observaciones,'A',GETDATE())";
+            : @"INSERT INTO vt_usuarios (user_nombre,user_login,user_clave,user_iniciales,user_email,user_celular,user_convensional,user_cedula,user_tipouser_numero,user_esp_numero,user_tipomedico,user_observaciones,user_estado,user_fechacambio,idEmpresa)
+                VALUES (@Nombre,@Login,@Clave,@Iniciales,@Email,@Celular,@Convencional,@Cedula,@RolId,@EspecialidadId,@TipoMedico,@Observaciones,'A',GETDATE(),@EmpresaUsuario)";
         int espPrimaria = (usuario.RolId == 2 && usuario.EspecialidadesIds.Count > 0)
             ? usuario.EspecialidadesIds.First()
             : (usuario.RolId == 2 ? usuario.EspecialidadId : 0);
-        var args = new { usuario.Id, Nombre=usuario.Nombre.Trim(), Login=usuario.Login.Trim(), Iniciales=usuario.Iniciales.Trim(), Email=usuario.Email.Trim(), Celular=usuario.Celular.Trim(), Convencional=usuario.Convencional.Trim(), Cedula=usuario.Cedula.Trim(), usuario.RolId, EspecialidadId = espPrimaria, TipoMedico = usuario.RolId == 2 ? usuario.TipoMedico.Trim() : "N", Observaciones=usuario.Observaciones.Trim(), Clave=_sql.HashPasswordSha1(claveTemporal ?? string.Empty) };
-        var result = await _sql.ExecuteAsync(sql, args);
-        if (result < 0) return (false, "No se pudo guardar el usuario.");
-        var idUser = usuario.Id > 0 ? usuario.Id : await _sql.ExecuteScalarAsync<int>("SELECT user_numero FROM vt_usuarios WHERE user_login=@Login", new { Login=usuario.Login.Trim() });
-        if (usuario.Id == 0 || rolAnterior != usuario.RolId)
-        {
-            await AsegurarTablaRolesAccesosAsync();
-            await _sql.ExecuteAsync("DELETE FROM vt_accesos WHERE ac_idusuario=@IdUser", new { IdUser = idUser });
-            if (usuario.RolId != 1)
-            {
-                await _sql.ExecuteAsync("INSERT INTO vt_accesos (ac_idusuario, ac_modulo) SELECT @IdUser, CAST(ra_modulo AS VARCHAR(50)) FROM vt_roles_accesos WHERE ra_idrol=@RolId", new { IdUser = idUser, usuario.RolId });
-            }
-        }
-        await _sql.ExecuteAsync("DELETE FROM vt_usuarioLocalidades WHERE ul_idUsuario=@IdUser", new { IdUser=idUser });
-        foreach (var localidadId in usuario.LocalidadesIds.Distinct())
-            await _sql.ExecuteAsync("INSERT INTO vt_usuarioLocalidades (ul_idUsuario,ul_idLocalidad,ul_estado) VALUES (@IdUser,@LocalidadId,'A')", new { IdUser=idUser, LocalidadId=localidadId });
+        var args = new { usuario.Id, EmpresaUsuario = empresaUsuario, Nombre=usuario.Nombre.Trim(), Login=usuario.Login.Trim(), Iniciales=usuario.Iniciales.Trim(), Email=usuario.Email.Trim(), Celular=usuario.Celular.Trim(), Convencional=usuario.Convencional.Trim(), Cedula=usuario.Cedula.Trim(), usuario.RolId, EspecialidadId = espPrimaria, TipoMedico = usuario.RolId == 2 ? usuario.TipoMedico.Trim() : "N", Observaciones=usuario.Observaciones.Trim(), Clave=_sql.HashPasswordSha1(claveTemporal ?? string.Empty) };
+        await AsegurarTablaRolesAccesosAsync();
         await AsegurarTablaUsuarioEspecialidadesAsync();
-        await _sql.ExecuteAsync("DELETE FROM vt_usuarioEspecialidades WHERE ue_idUsuario=@IdUser", new { IdUser = idUser });
-        if (usuario.RolId == 2)
-        {
-            var esps = (usuario.EspecialidadesIds.Count > 0 ? usuario.EspecialidadesIds : (usuario.EspecialidadId > 0 ? new List<int> { usuario.EspecialidadId } : new List<int>()))
-                .Distinct().Where(id => id > 0);
-            foreach (var espId in esps)
-            {
-                await _sql.ExecuteAsync("INSERT INTO vt_usuarioEspecialidades (ue_idUsuario,ue_idEspecialidad,ue_estado) VALUES (@IdUser,@EspId,'A')", new { IdUser = idUser, EspId = espId });
-            }
-        }
+        var localidades = usuario.LocalidadesIds.Where(id => id > 0).Distinct().ToArray();
+        var especialidades = usuario.RolId == 2
+            ? (usuario.EspecialidadesIds.Count > 0 ? usuario.EspecialidadesIds : [espPrimaria])
+                .Where(id => id > 0).Distinct().ToArray()
+            : [];
+        var cambios = new Dapper.DynamicParameters(args);
+        cambios.Add("Localidades", localidades);
+        cambios.Add("Especialidades", especialidades);
+        cambios.Add("ActualizaRol", usuario.Id == 0 || rolAnterior != usuario.RolId);
+        const string asignaciones = """
+            IF @ActualizaRol = 1
+            BEGIN
+                DELETE FROM vt_accesos WHERE ac_idusuario=@UsuarioGuardado;
+                IF @RolId <> 1
+                    INSERT INTO vt_accesos (ac_idusuario, ac_modulo)
+                    SELECT @UsuarioGuardado, CAST(ra_modulo AS varchar(50))
+                    FROM vt_roles_accesos WHERE ra_idrol=@RolId;
+            END;
+
+            DELETE FROM vt_usuarioLocalidades WHERE ul_idUsuario=@UsuarioGuardado;
+            INSERT INTO vt_usuarioLocalidades (ul_idUsuario,ul_idLocalidad,ul_estado)
+            SELECT @UsuarioGuardado,l.loc_id,'A' FROM vt_localidades l
+            WHERE l.loc_id IN @Localidades
+              AND (l.idEmpresa=@EmpresaUsuario OR (l.idEmpresa IS NULL AND @EmpresaUsuario IS NULL));
+
+            DELETE FROM vt_usuarioEspecialidades WHERE ue_idUsuario=@UsuarioGuardado;
+            INSERT INTO vt_usuarioEspecialidades (ue_idUsuario,ue_idEspecialidad,ue_estado)
+            SELECT @UsuarioGuardado,e.es_id,'A' FROM vt_especialidades e WHERE e.es_id IN @Especialidades;
+            """;
+        var escritura = usuario.Id > 0
+            ? sql + "; IF @@ROWCOUNT=0 THROW 51012, 'No se pudo guardar el usuario.', 1; SET @UsuarioGuardado=@Id;"
+            : sql + "; SET @UsuarioGuardado=CONVERT(int,SCOPE_IDENTITY());";
+        if (empresaAdministrada.HasValue)
+            escritura = """
+                IF NOT EXISTS (SELECT 1 FROM dbo.EMPRESA WITH (UPDLOCK,HOLDLOCK) WHERE idEmpresa=@EmpresaUsuario AND estado=1)
+                    THROW 51013, 'La empresa debe estar activa para crear su administrador.', 1;
+                """ + "\n" + escritura;
+        await _sql.ExecuteAsync(
+            "SET XACT_ABORT ON; BEGIN TRY BEGIN TRAN; DECLARE @UsuarioGuardado int;" + escritura + "\n"
+            + asignaciones + "\nCOMMIT; END TRY BEGIN CATCH IF @@TRANCOUNT>0 ROLLBACK; THROW; END CATCH;",
+            cambios);
         await _sql.RegistrarBitacoraAsync($"{(usuario.Id > 0 ? "Actualiza" : "Crea")} usuario: {usuario.Login.Trim()}", adminId);
         return (true, "Usuario guardado correctamente.");
     }
@@ -1383,7 +1489,7 @@ public class AuthService : IAuthService
     }
     private async Task<(bool Exito, string Mensaje)> DoCambiarEstadoUsuarioAsync(int idUser, bool activo, int adminId)
     {
-        if (!await EsAdministradorValidoAsync(adminId)) return (false, "No autorizado.");
+        if (!await PuedeAdministrarUsuarioAsync(adminId, idUser)) return (false, "No autorizado.");
         if (idUser == _session.IdUser && !activo) return (false, "No puedes desactivar tu propia cuenta.");
         if (!activo)
         {
@@ -1407,7 +1513,7 @@ public class AuthService : IAuthService
     }
     private async Task<(bool Exito, string Mensaje)> DoRestablecerClaveUsuarioAsync(int idUser, string nuevaClave, int adminId)
     {
-        if (!await EsAdministradorValidoAsync(adminId)) return (false, "No autorizado.");
+        if (!await PuedeAdministrarUsuarioAsync(adminId, idUser)) return (false, "No autorizado.");
         if (string.IsNullOrWhiteSpace(nuevaClave) || nuevaClave.Length < 8) return (false, "La contraseña debe tener al menos 8 caracteres.");
         var result = await _sql.ExecuteAsync("UPDATE vt_usuarios SET user_clave=@Clave,user_fechacambio=GETDATE() WHERE user_numero=@IdUser", new { Clave=_sql.HashPasswordSha1(nuevaClave), IdUser=idUser });
         if (result < 0) return (false, "No se pudo restablecer la contraseña.");
@@ -1417,7 +1523,7 @@ public class AuthService : IAuthService
     }
 
     private async Task<bool> EsAdministradorValidoAsync(int adminId) =>
-        _session.IsAuthenticated && _session.IdUser == adminId && await ObtenerRolActivoAsync(adminId) == 1;
+        _session.EsAdministradorPlataforma && _session.IdUser == adminId && await ObtenerRolActivoAsync(adminId) == 1;
 
     private Task<int> ObtenerRolActivoAsync(int usuario) =>
         _sql.ExecuteScalarAsync<int>(
@@ -1427,7 +1533,11 @@ public class AuthService : IAuthService
     {
         var objetivoEsAdmin = await _sql.ExecuteScalarAsync<int>("SELECT COUNT(1) FROM vt_usuarios WHERE user_numero=@IdUser AND user_tipouser_numero=1 AND user_estado='A'", new { IdUser=idUser });
         if (objetivoEsAdmin == 0) return true;
-        var total = await _sql.ExecuteScalarAsync<int>("SELECT COUNT(1) FROM vt_usuarios WHERE user_tipouser_numero=1 AND user_estado='A'");
+        var total = await _sql.ExecuteScalarAsync<int>(@"SELECT COUNT(1) FROM vt_usuarios u
+             JOIN vt_usuarios objetivo ON objetivo.user_numero=@IdUser
+             WHERE u.user_tipouser_numero=1 AND u.user_estado='A'
+               AND (u.idEmpresa=objetivo.idEmpresa OR (u.idEmpresa IS NULL AND objetivo.idEmpresa IS NULL))",
+            new { IdUser = idUser });
         return total > 1;
     }
 }

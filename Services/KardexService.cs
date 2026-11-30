@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using HosvetKardex.Web.Data;
 using HosvetKardex.Web.Models;
 
@@ -29,15 +28,15 @@ public class KardexService : IKardexService
     private readonly ILogger<KardexService> _logger;
 
     // Caché en memoria para acelerar la navegación entre pestañas sin repetir consultas pesadas a SQL Server
-    private static List<OrdenActivaResumenDto>? _cacheOrdenesActivas;
-    private static DateTime _cacheOrdenesExpira = DateTime.MinValue;
     private static List<ViaAdministracionDto>? _cacheVias;
     private static List<FuncionarioDto>? _cacheFuncionarios;
     private static List<FuncionEnfermeriaDto>? _cacheFunciones;
-    private static readonly ConcurrentDictionary<string, (DateTime Expira, PacienteHeaderDto Dto)> _cacheCabeceras = new();
 
-    public KardexService(ISqlDataService sql, IInventarioService inventarioService, ILogger<KardexService> logger, IFarmaciaService? farmaciaService = null)
+    private readonly SessionStateService _session;
+
+    public KardexService(ISqlDataService sql, IInventarioService inventarioService, ILogger<KardexService> logger, SessionStateService session, IFarmaciaService? farmaciaService = null)
     {
+        _session = session;
         _sql = sql;
         _inventarioService = inventarioService;
         _logger = logger;
@@ -47,10 +46,7 @@ public class KardexService : IKardexService
     public async Task<List<OrdenActivaResumenDto>> ObtenerOrdenesActivasAsync(string? filtro = null, int top = 40)
     {
         bool sinFiltro = string.IsNullOrWhiteSpace(filtro);
-        if (sinFiltro && _cacheOrdenesActivas is not null && DateTime.UtcNow < _cacheOrdenesExpira && _cacheOrdenesActivas.Count > 0)
-        {
-            return _cacheOrdenesActivas;
-        }
+        if (!_session.IsAuthenticated) return [];
 
         try
         {
@@ -87,15 +83,15 @@ public class KardexService : IKardexService
                 LEFT JOIN vt_especie e ON p.mas_especie = e.especie_id
                 LEFT JOIN vt_usuarios u ON o.ordenAten_idMedico = u.user_numero
                 LEFT JOIN vt_especialidades esp ON o.ordenAten_esp_numero = esp.es_id
-                WHERE 1=1 {whereClause}
+                WHERE EXISTS (
+                    SELECT 1 FROM dbo.vt_localidades l
+                    JOIN dbo.vt_usuarios actor ON actor.user_numero = @Actor AND actor.user_estado = 'A'
+                    WHERE l.loc_id = o.ordenAten_idlocalidad AND l.idEmpresa = actor.idEmpresa
+                ) {whereClause}
                 ORDER BY o.ordenAten_id DESC";
 
-            var lista = (await _sql.QueryAsync<OrdenActivaResumenDto>(sql, new { Filtro = $"%{filtro?.Trim()}%" })).ToList();
-            if (sinFiltro)
-            {
-                _cacheOrdenesActivas = lista;
-                _cacheOrdenesExpira = DateTime.UtcNow.AddSeconds(90);
-            }
+            var lista = (await _sql.QueryAsync<OrdenActivaResumenDto>(sql, new { Filtro = $"%{filtro?.Trim()}%", Actor = _session.IdUser })).ToList();
+
             return lista;
         }
         catch (Exception ex)
@@ -107,8 +103,7 @@ public class KardexService : IKardexService
 
     public void InvalidarCacheOrdenesActivas()
     {
-        _cacheOrdenesActivas = null;
-        _cacheOrdenesExpira = DateTime.MinValue;
+
     }
 
     public async Task<PacienteHeaderDto?> ObtenerCabeceraPacienteAsync(int ordenId, int nhcl)
@@ -123,11 +118,7 @@ public class KardexService : IKardexService
             }
         }
 
-        string cacheKey = $"{ordenId}:{nhcl}";
-        if (_cacheCabeceras.TryGetValue(cacheKey, out var cached) && DateTime.UtcNow < cached.Expira)
-        {
-            return cached.Dto;
-        }
+        if (!_session.IsAuthenticated) return null;
 
         try
         {
@@ -168,18 +159,23 @@ public class KardexService : IKardexService
                 LEFT JOIN vt_razas r ON p.mas_raza = r.id_raza
                 LEFT JOIN vt_usuarios u ON o.ordenAten_idMedico = u.user_numero
                 LEFT JOIN vt_especialidades esp_m ON u.user_esp_numero = esp_m.es_id
-                WHERE (@OrdenId > 0 AND o.ordenAten_id = @OrdenId)
-                   OR (@OrdenId <= 0 AND @Nhcl > 0 AND p.mas_nhcl = @Nhcl)
+                WHERE ((@OrdenId > 0 AND o.ordenAten_id = @OrdenId)
+                   OR (@OrdenId <= 0 AND @Nhcl > 0 AND p.mas_nhcl = @Nhcl))
+                  AND EXISTS (
+                    SELECT 1 FROM dbo.vt_usuarios actor
+                    WHERE actor.user_numero = @Actor AND actor.user_estado = 'A'
+                      AND ((o.ordenAten_id IS NULL AND c.idEmpresa = actor.idEmpresa)
+                           OR EXISTS (SELECT 1 FROM dbo.vt_localidades l
+                               WHERE l.loc_id = o.ordenAten_idlocalidad AND l.idEmpresa = actor.idEmpresa))
+                  )
                 ORDER BY ISNULL(o.ordenAten_id, 0) DESC";
 
-            var header = await _sql.QueryFirstOrDefaultAsync<PacienteHeaderDto>(sql, new { OrdenId = ordenId, Nhcl = nhcl });
+            var header = await _sql.QueryFirstOrDefaultAsync<PacienteHeaderDto>(sql, new { OrdenId = ordenId, Nhcl = nhcl, Actor = _session.IdUser });
             if (header is not null)
             {
                 var (anios, meses) = _sql.CalcularEdad(header.FechaNacimiento);
                 header.EdadAnios = anios;
                 header.EdadMeses = meses;
-                _cacheCabeceras[cacheKey] = (DateTime.UtcNow.AddMinutes(3), header);
-                _cacheCabeceras[$"{header.OrdenAtencionId}:{header.Nhcl}"] = (DateTime.UtcNow.AddMinutes(3), header);
                 return header;
             }
         }
@@ -292,6 +288,7 @@ public class KardexService : IKardexService
 
     public async Task<List<ProductoUtilizadoDto>> ObtenerProductosUtilizadosAsync(int ordenId, string modulo = "EnCirugia")
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_sql, _session, ordenId);
         try
         {
             const string sql = @"
@@ -328,6 +325,7 @@ public class KardexService : IKardexService
     public async Task<(bool Exito, string Mensaje)> RegistrarAdministracionMedicamentoAsync(
         int ordenId, int nhcl, KardexRegistroInputModel input, int idUsuarioSesion, int idLocalidad, string modulo = "EnCirugia")
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_sql, _session, ordenId, nhcl);
         if (input.CantProd <= 0)
             return (false, "La cantidad debe ser mayor a 0.");
 
@@ -405,6 +403,7 @@ public class KardexService : IKardexService
 
     public async Task<(bool Exito, string Mensaje)> EliminarAdministracionMedicamentoAsync(int idRegistro, string codigoProd, int ordenId)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_sql, _session, ordenId);
         try
         {
             if (_farmaciaService is not null)

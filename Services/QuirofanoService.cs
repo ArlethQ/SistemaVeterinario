@@ -61,12 +61,16 @@ public class QuirofanoService : IQuirofanoService
     private readonly IFarmaciaService? _farmaciaService;
     private readonly ILogger<QuirofanoService> _logger;
 
+    private readonly SessionStateService _session;
+
     public QuirofanoService(
         ISqlDataService db,
         IInventarioService inventarioService,
         ILogger<QuirofanoService> logger,
+        SessionStateService session,
         IFarmaciaService? farmaciaService = null)
     {
+        _session = session;
         _db = db;
         _inventarioService = inventarioService;
         _farmaciaService = farmaciaService;
@@ -160,6 +164,7 @@ public class QuirofanoService : IQuirofanoService
     public async Task<bool> ActualizarProcedimientoCirugiaAsync(
         int idOrden, int idCirugia, int? idProcedimiento, string nuevoProcedimiento, int idUsuario)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
         var proc = (nuevoProcedimiento ?? string.Empty).Trim();
         if (idCirugia <= 0 || string.IsNullOrWhiteSpace(proc)) return false;
 
@@ -221,6 +226,7 @@ public class QuirofanoService : IQuirofanoService
     // ========================================================================
     public async Task<PreAnestesiaDto> ObtenerPreAnestesiaAsync(int idOrden, int nhcl, int idCirugia = 0)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
         await AsegurarColumnaCirugiaAsync("qvt_preanestesia");
         const string sql = @"
             SELECT TOP 1
@@ -277,6 +283,7 @@ public class QuirofanoService : IQuirofanoService
 
     public async Task<bool> GuardarPreAnestesiaAsync(PreAnestesiaDto dto, int idUsuario, string nombreUsuario)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, dto.Orden, dto.Nhcl);
         try
         {
             await AsegurarColumnaCirugiaAsync("qvt_preanestesia");
@@ -345,6 +352,7 @@ public class QuirofanoService : IQuirofanoService
 
     public async Task<List<ProductoQuirofanoDto>> ObtenerProductosQuirofanoAsync(int idOrden, string modulo)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
         const string sql = @"
             SELECT
                 id AS Id,
@@ -436,6 +444,7 @@ public class QuirofanoService : IQuirofanoService
 
     public async Task<bool> EliminarProductoQuirofanoAsync(int idProducto, string codigoProd, int idOrden, string origReserva = "QUI")
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
         try
         {
             if (_farmaciaService is not null)
@@ -457,6 +466,7 @@ public class QuirofanoService : IQuirofanoService
     // ========================================================================
     public async Task<HojaAnestesiaCompletaDto> ObtenerHojaAnestesiaAsync(int idOrden, int nhcl, int numFormulario = 1, int idCirugia = 0)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
         var hoja = new HojaAnestesiaCompletaDto
         {
             IdOrden = idOrden,
@@ -700,6 +710,7 @@ public class QuirofanoService : IQuirofanoService
 
     public async Task<bool> GuardarHojaAnestesiaAsync(HojaAnestesiaCompletaDto dto, int idUsuario, string nombreUsuario)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, dto.IdOrden, dto.Nhcl);
         if (!ValoresAnestesiaValidos(dto))
         {
             _logger.LogWarning("Se rechazó Hoja de Anestesia con valores negativos o duración inválida. Orden {OrdenId}", dto.IdOrden);
@@ -963,6 +974,7 @@ public class QuirofanoService : IQuirofanoService
     // ========================================================================
     public async Task<ProtocoloQuirurgicoCompletoDto> ObtenerProtocoloQuirurgicoAsync(int idOrden, int nhcl, int idCirugia = 0)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
         var dto = new ProtocoloQuirurgicoCompletoDto { IdOrden = idOrden, IdCirugia = idCirugia, Nhcl = nhcl };
 
         try
@@ -1076,6 +1088,7 @@ public class QuirofanoService : IQuirofanoService
 
     public async Task<(bool Ok, string? Mensaje)> GuardarProtocoloQuirurgicoAsync(ProtocoloQuirurgicoCompletoDto dto, int idUsuario, string nombreUsuario)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, dto.IdOrden, dto.Nhcl);
         try
         {
             await AsegurarColumnaCirugiaAsync("qvt_Protocolo");
@@ -1300,6 +1313,7 @@ public class QuirofanoService : IQuirofanoService
     // ========================================================================
     public async Task<List<RecuperacionSignoVitalDto>> ObtenerSignosRecuperacionAsync(int idOrden)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
         const string sql = @"
             SELECT
                 r.id AS Id,
@@ -1402,6 +1416,7 @@ public class QuirofanoService : IQuirofanoService
 
     public async Task<PostOperatorioChecklistDto> ObtenerPostOperatorioChecklistAsync(int idOrden, int nhcl, int idCirugia = 0)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
         await AsegurarColumnaCirugiaAsync("qvt_post_operatorio");
         const string sql = @"
             SELECT TOP 1
@@ -1437,6 +1452,7 @@ public class QuirofanoService : IQuirofanoService
 
     public async Task<bool> GuardarPostOperatorioChecklistAsync(PostOperatorioChecklistDto dto, int idUsuario, int idLocalidad)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, dto.IdOrden, dto.Nhcl);
         try
         {
             if (dto.IdOrden <= 0 || dto.Nhcl <= 0)
@@ -1506,6 +1522,7 @@ public class QuirofanoService : IQuirofanoService
 
     public async Task<List<LiquidoRecuperacionDto>> ObtenerLiquidosRecuperacionAsync(int idOrden, string tipo)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
         const string sql = @"
             SELECT
                 id AS Id,
@@ -1572,6 +1589,7 @@ public class QuirofanoService : IQuirofanoService
 
     public async Task<bool> EliminarLiquidoRecuperacionAsync(int id, string codigoProd, int idOrden, int nhcl)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
         var filasAfectadas = await _db.ExecuteAsync(
             "UPDATE qvt_ingliqadm SET estado = 'I' WHERE id = @Id AND idOrden = @IdOrden AND nhcl = @Nhcl",
             new { Id = id, IdOrden = idOrden, Nhcl = nhcl });
@@ -1587,6 +1605,7 @@ public class QuirofanoService : IQuirofanoService
 
     public async Task<List<ObservacionRecuperacionDto>> ObtenerObservacionesRecuperacionAsync(int idOrden)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
         const string sql = @"
             SELECT
                 o.id AS Id,
@@ -1615,6 +1634,7 @@ public class QuirofanoService : IQuirofanoService
 
     public async Task<bool> AgregarObservacionRecuperacionAsync(int idOrden, int nhcl, string observacion, int idUsuario, int idLocalidad)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
         if (idOrden <= 0 || nhcl <= 0 || string.IsNullOrWhiteSpace(observacion)) return false;
 
         const string sql = @"
@@ -1650,6 +1670,7 @@ public class QuirofanoService : IQuirofanoService
     // ========================================================================
     public async Task<PausaSeguridadDto> ObtenerPausaSeguridadAsync(int idOrden, int nhcl, int idCirugia = 0)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
         var dto = new PausaSeguridadDto { IdOrden = idOrden, IdCirugia = idCirugia, Nhcl = nhcl };
         try
         {
@@ -1700,6 +1721,7 @@ public class QuirofanoService : IQuirofanoService
 
     public async Task<(bool Ok, string? Mensaje)> GuardarPausaSeguridadAsync(PausaSeguridadDto dto, int idUsuario, int idLocalidad)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, dto.IdOrden, dto.Nhcl);
         try
         {
             await AsegurarColumnaCirugiaAsync("qvt_verificacion");
@@ -1831,6 +1853,7 @@ public class QuirofanoService : IQuirofanoService
     // ========================================================================
     public async Task<ChecklistPreoperatorioDto> ObtenerChecklistPreoperatorioAsync(int idOrden, int nhcl)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
         var dto = new ChecklistPreoperatorioDto { IdOrden = idOrden, Nhcl = nhcl };
         try
         {
@@ -1902,6 +1925,7 @@ public class QuirofanoService : IQuirofanoService
     public async Task<(bool Ok, string? Mensaje)> GuardarChecklistPreoperatorioAsync(
         ChecklistPreoperatorioDto dto, int idUsuario, int idCliente)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, dto.IdOrden, dto.Nhcl);
         if (dto.IdOrden <= 0 || dto.Nhcl <= 0)
             return (false, "Seleccione una orden y un paciente válidos.");
         if (string.IsNullOrWhiteSpace(dto.PreparadoPor))
@@ -2038,6 +2062,7 @@ public class QuirofanoService : IQuirofanoService
 
     public async Task<MonitorizacionAnestesiaDto> ObtenerMonitorizacionAnestesiaAsync(int idOrden, int nhcl, int idCirugia = 0)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
         var dto = new MonitorizacionAnestesiaDto { IdOrden = idOrden, IdCirugia = idCirugia, Nhcl = nhcl };
         if (idOrden <= 0) return dto;
 
@@ -2087,6 +2112,7 @@ public class QuirofanoService : IQuirofanoService
     public async Task<(bool Ok, string? Mensaje)> GuardarMonitorizacionAnestesiaAsync(
         MonitorizacionAnestesiaDto dto, int idUsuario, int idLocalidad)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, dto.IdOrden, dto.Nhcl);
         try
         {
             await AsegurarTablaMonitorizacionAnestesiaAsync();

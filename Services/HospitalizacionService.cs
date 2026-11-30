@@ -65,8 +65,11 @@ public class HospitalizacionService : IHospitalizacionService
     private static readonly ConcurrentDictionary<string, FormularioSignosEnfermeriaDto> _cacheSignosMemoria = new();
     private static readonly ConcurrentDictionary<int, SortedSet<int>> _hojasPorOrden = new();
 
-    public HospitalizacionService(ISqlDataService db, IInventarioService inventarioService, ILogger<HospitalizacionService>? logger = null, IFarmaciaService? farmaciaService = null)
+    private readonly SessionStateService _session;
+
+    public HospitalizacionService(ISqlDataService db, IInventarioService inventarioService, SessionStateService session, ILogger<HospitalizacionService>? logger = null, IFarmaciaService? farmaciaService = null)
     {
+        _session = session;
         _db = db;
         _inventarioService = inventarioService;
         _logger = logger;
@@ -150,20 +153,8 @@ public class HospitalizacionService : IHospitalizacionService
         return res;
     }
 
-    private async Task ValidarOrdenPacienteAsync(int idOrden, int nhcl)
-    {
-        if (idOrden <= 0 || nhcl <= 0)
-            throw new ArgumentException("La orden y el NHCL deben corresponder a un paciente registrado.");
-
-        int existe = await _db.ExecuteScalarAsync<int>(@"
-            SELECT COUNT(1)
-            FROM vt_ordenAtencion
-            WHERE ordenAten_id=@IdOrden AND ordenAten_nhcl=@Nhcl",
-            new { IdOrden = idOrden, Nhcl = nhcl });
-
-        if (existe == 0)
-            throw new InvalidOperationException("La orden y el NHCL indicados no existen o no corresponden al mismo paciente.");
-    }
+    private Task ValidarOrdenPacienteAsync(int idOrden, int nhcl) =>
+        AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
 
     // ========================================================================
     // 1. ENFERMERÍA SIGNOS VITALES Y BALANCE HÍDRICO
@@ -171,6 +162,7 @@ public class HospitalizacionService : IHospitalizacionService
 
     public async Task<FormularioSignosEnfermeriaDto> CargarSignosEnfermeriaAsync(int idOrdenAtencion, int nhcl, int numFormulario = 1)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrdenAtencion, nhcl);
         await ValidarOrdenPacienteAsync(idOrdenAtencion, nhcl);
         if (numFormulario <= 0) numFormulario = 1;
 
@@ -555,6 +547,7 @@ public class HospitalizacionService : IHospitalizacionService
 
     public async Task<FichaHospitalizacionSheetDto> CargarFichaHospitalizacionAsync(int idOrden, int nhcl, int hoja = 1, int idUsuario = 0, bool incluirDetalle = false)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
         await ValidarOrdenPacienteAsync(idOrden, nhcl);
         if (hoja <= 0) hoja = 1;
 
@@ -874,9 +867,10 @@ public class HospitalizacionService : IHospitalizacionService
 
     public async Task CerrarFichaHospitalizacionAsync(int idOrden)
     {
-        await _db.ExecuteAsync(
-            "UPDATE vt_ordenAtencion SET cierrehospi = 'S' WHERE ordenAten_id = @IdOrden",
-            new { IdOrden = idOrden });
+        if (!_session.IsAuthenticated || await _db.ExecuteAsync(
+            "UPDATE vt_ordenAtencion SET cierrehospi = 'S' WHERE ordenAten_id = @IdOrden AND ordenAten_id IN (" + AlcanceEmpresaClinica.Ordenes + ")",
+            new { IdOrden = idOrden, UsuarioEmpresa = _session.IdUser }) == 0)
+            throw new InvalidOperationException("La orden no está disponible para la empresa de la sesión.");
 
         if (_farmaciaService is not null)
         {
@@ -891,6 +885,7 @@ public class HospitalizacionService : IHospitalizacionService
 
     public async Task<MonitoreoHospitalarioSheetDto> CargarMonitoreoHospitalarioAsync(int idOrden, int nhcl, int hoja = 1, int idUsuario = 0)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
         await ValidarOrdenPacienteAsync(idOrden, nhcl);
         if (hoja <= 0) hoja = 1;
 
@@ -1132,6 +1127,7 @@ public class HospitalizacionService : IHospitalizacionService
 
     public async Task CerrarMonitoreoHospitalarioAsync(int idOrden)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
         var count = await _db.ExecuteScalarAsync<int>(
             "SELECT COUNT(*) FROM hvt_cabMonitoreo WHERE idOrden = @IdOrden",
             new { IdOrden = idOrden });
@@ -1600,6 +1596,7 @@ public class HospitalizacionService : IHospitalizacionService
 
     public async Task AgregarNotaImportanteAsync(int idOrden, int nhcl, string observacion, string tipo, int idUsuario, int idLocalidad)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
         if (string.IsNullOrWhiteSpace(observacion)) return;
 
         await _db.ExecuteAsync(@"
@@ -1624,6 +1621,7 @@ public class HospitalizacionService : IHospitalizacionService
 
     public async Task AgregarObservacionHoraAsync(int idOrden, int nhcl, string hora, string observacion, int responsable, int idLocalidad)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
         if (string.IsNullOrWhiteSpace(observacion)) return;
 
         await _db.ExecuteAsync(@"
@@ -1847,6 +1845,7 @@ public class HospitalizacionService : IHospitalizacionService
 
     public async Task<IngresoHospitalizacionDto> ObtenerIngresoHospitalizacionAsync(int idOrden, int nhcl)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
         await ValidarOrdenPacienteAsync(idOrden, nhcl);
         await AsegurarTablaIngresoHospitalizacionAsync();
 
@@ -1941,6 +1940,7 @@ public class HospitalizacionService : IHospitalizacionService
 
     public async Task<(bool TieneDatosCirugia, bool TieneDatosHospitalizacion)> VerificarDatosModulosOrdenAsync(int idOrden, int nhcl)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
         await AsegurarTablaIngresoHospitalizacionAsync();
         const string sql = @"
             SELECT
@@ -1983,6 +1983,7 @@ public class HospitalizacionService : IHospitalizacionService
 
     public async Task<(bool TienePreanestesia, bool TienePausaSeguridad)> ObtenerEstadoFlujoCirugiaAsync(int idOrden)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
         if (idOrden <= 0) return (false, false);
         const string sql = @"
             SELECT
@@ -1993,6 +1994,7 @@ public class HospitalizacionService : IHospitalizacionService
 
     public async Task<bool> ActualizarIndicacionesModalAsync(int idOrden, int nhcl, bool requiereCirugia, bool requiereHospitalizacion, int idUsuario)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
         if (idOrden <= 0 || nhcl <= 0) return false;
         await ValidarOrdenPacienteAsync(idOrden, nhcl);
         await AsegurarTablaIngresoHospitalizacionAsync();
@@ -2053,6 +2055,7 @@ public class HospitalizacionService : IHospitalizacionService
 
     public async Task<bool> OrdenRequiereCirugiaAsync(int idOrden)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
         if (idOrden <= 0) return false;
         await AsegurarTablaIngresoHospitalizacionAsync();
         var req = await _db.ExecuteScalarAsync<bool>(@"

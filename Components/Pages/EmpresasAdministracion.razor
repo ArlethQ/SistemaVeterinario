@@ -1,40 +1,185 @@
 @page "/administracion/empresas"
 @using HosvetKardex.Web.Components.Layout
-@using Microsoft.EntityFrameworkCore
-@using Simetric.Data
 @using Simetric.DTOs.EContax
 @using Simetric.Services.EContax
 @inject SessionStateService Session
+@inject IAuthService AuthService
 @inject NavigationManager Nav
 @inject EContaxOrganizacionService OrganizacionService
-@inject IDbContextFactory<AppDbContext> DbFactory
+@inject ISqlDataService SqlData
+@inject ILogger<EmpresasAdministracion> Logger
 
 <PageTitle>Empresas | e-ForVets</PageTitle>
 
 @if (_autorizado)
 {
     <div class="container-fluid py-3">
-        <div class="d-flex justify-content-between align-items-end my-3">
-            <div><small class="text-primary fw-bold">ADMINISTRACIÓN GLOBAL</small><h1 class="h2 mb-1">Empresas</h1><p class="text-muted mb-0">Cada empresa mantiene separados sus datos veterinarios, contables y de facturación.</p></div>
-            <button class="btn btn-primary" @onclick="Nueva">+ Nueva empresa</button>
+        <div class="d-flex justify-content-between align-items-end gap-2 my-3">
+            <div>
+                <small class="text-primary fw-bold">ADMINISTRACIÓN GLOBAL</small>
+                <h1 class="h2 mb-1">Empresas</h1>
+                <p class="text-muted mb-0">Administra los datos y el estado de cada empresa.</p>
+            </div>
+            <button type="button" class="btn btn-primary" @onclick="Nueva">+ Nueva empresa</button>
         </div>
-        @if (!string.IsNullOrWhiteSpace(_mensaje)) { <div class="alert @(_error ? "alert-danger" : "alert-success")">@_mensaje</div> }
-        @if (_cargando) { <div class="card card-body">Cargando empresas...</div> }
+        @if (!string.IsNullOrWhiteSpace(_mensaje))
+        {
+            <div class="alert @(_error ? "alert-danger" : "alert-success")" role="status">@_mensaje</div>
+        }
+        @if (_cargando)
+        {
+            <div class="card card-body">Cargando empresas...</div>
+        }
         else
         {
-            <div class="card table-responsive"><table class="table table-hover mb-0"><thead class="table-light"><tr><th>Empresa</th><th>RUC</th><th>Estado</th></tr></thead><tbody>
-                @foreach (var empresa in _empresas) { <tr><td><strong>@empresa.Nombre</strong><small class="d-block text-muted">ID @empresa.IdEmpresa</small></td><td>@(empresa.Ruc ?? "Sin registrar")</td><td><span class="badge @(empresa.Estado ? "text-bg-success" : "text-bg-secondary")">@(empresa.Estado ? "Activa" : "Inactiva")</span></td></tr> }
-            </tbody></table></div>
+            <div class="card table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead>
+                        <tr><th scope="col">Empresa</th><th scope="col">RUC</th><th scope="col">Estado</th><th scope="col" class="text-end">Acciones</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var empresa in _empresas)
+                        {
+                            <tr @key="empresa.IdEmpresa">
+                                <td><strong>@empresa.Nombre</strong><small class="d-block text-muted">ID @empresa.IdEmpresa</small></td>
+                                <td>@(empresa.Ruc ?? "Sin registrar")</td>
+                                <td><span class="badge @(empresa.Estado ? "text-bg-success" : "text-bg-secondary")">@(empresa.Estado ? "Activa" : "Inactiva")</span></td>
+                                <td>
+                                    <div class="d-flex justify-content-end gap-2">
+                                        @if (empresa.Estado)
+                                        {
+                                            <button type="button" class="btn btn-sm btn-outline-primary text-nowrap"
+                                                    @onclick="() => AbrirAdministrador(empresa)">Crear administrador</button>
+                                        }
+                                        <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => Editar(empresa)">Editar</button>
+                                        <button type="button" class="btn btn-sm @(empresa.Estado ? "btn-outline-danger" : "btn-outline-success")"
+                                                @onclick="() => ConfirmarEstado(empresa)">@(empresa.Estado ? "Eliminar" : "Reactivar")</button>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
         }
     </div>
 
     @if (_mostrarEditor)
     {
-        <div class="modal fade show d-block" style="background:rgba(0,0,0,.5)" tabindex="-1" @onclick="Cerrar">
-            <div class="modal-dialog modal-dialog-centered" @onclick:stopPropagation><div class="modal-content"><div class="modal-header"><div><small class="text-primary fw-bold">NUEVO TENANT</small><h2 class="h5 mb-0">Crear empresa</h2></div><button class="btn-close" @onclick="Cerrar"></button></div>
-                <div class="modal-body"><div class="mb-3"><label class="form-label">Nombre de la empresa *</label><input class="form-control" @bind="_modelo.Nombre" /></div><div class="mb-3"><label class="form-label">RUC</label><input class="form-control" maxlength="13" @bind="_modelo.Ruc" /></div><div class="mb-3"><label class="form-label">Usuario titular *</label><select class="form-select" @bind="_modelo.IdTitular"><option value="0">Seleccione</option>@foreach (var usuario in _titularesDisponibles) { <option value="@usuario.Id">@usuario.Nombre (@usuario.Email)</option> }</select><div class="form-text">Se creará automáticamente la sucursal Matriz y el titular recibirá control total de la empresa.</div></div></div>
-                <div class="modal-footer"><button class="btn btn-outline-secondary" @onclick="Cerrar">Cancelar</button><SaveButton class="btn btn-primary" Disabled="@_guardando" OnClick="Guardar">@(_guardando ? "Creando..." : "Crear empresa")</SaveButton></div>
-            </div></div>
+        <div class="modal fade show d-block" style="background:rgba(0,0,0,.5)" role="dialog" aria-modal="true" aria-labelledby="empresa-editor-titulo" @onclick="Cerrar">
+            <div class="modal-dialog modal-dialog-centered" @onclick:stopPropagation>
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h2 id="empresa-editor-titulo" class="h5 mb-0">@(_empresaEditada == 0 ? "Crear empresa" : "Editar empresa")</h2>
+                        <button type="button" class="btn-close" aria-label="Cerrar" @onclick="Cerrar"></button>
+                    </div>
+                    <div class="modal-body">
+                        @if (_mensajeModal is not null)
+                        {
+                            <div class="alert alert-danger" role="alert">@_mensajeModal</div>
+                        }
+                        <div class="mb-3">
+                            <label for="empresa-nombre" class="form-label">Nombre de la empresa *</label>
+                            <input id="empresa-nombre" class="form-control" maxlength="200" @bind="_modelo.Nombre" />
+                        </div>
+                        <div class="mb-3">
+                            <label for="empresa-ruc" class="form-label">RUC</label>
+                            <input id="empresa-ruc" class="form-control" maxlength="13" inputmode="numeric" @bind="_modelo.Ruc" />
+                        </div>
+                        @if (_empresaEditada == 0)
+                        {
+                            <p class="form-text mb-0">La empresa se crea con su sucursal matriz. El administrador veterinario se asigna en Seguridad → Usuarios.</p>
+                        }
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary" disabled="@_guardando" @onclick="Cerrar">Cancelar</button>
+                        <SaveButton class="btn btn-primary" Disabled="@_guardando" OnClick="Guardar">@(_empresaEditada == 0 ? "Crear empresa" : "Guardar cambios")</SaveButton>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (_empresaAdministrador is { } empresaAdmin)
+    {
+        <div class="modal fade show d-block" style="background:rgba(0,0,0,.5)" role="dialog" aria-modal="true"
+             aria-labelledby="empresa-admin-titulo" @onclick="Cerrar">
+            <div class="modal-dialog modal-dialog-centered" @onclick:stopPropagation>
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <div>
+                            <h2 id="empresa-admin-titulo" class="h5 mb-1">Crear administrador</h2>
+                            <p class="text-muted small mb-0">@empresaAdmin.Nombre</p>
+                        </div>
+                        <button type="button" class="btn-close" aria-label="Cerrar" @onclick="Cerrar"></button>
+                    </div>
+                    <div class="modal-body">
+                        @if (_mensajeModal is not null)
+                        {
+                            <div class="alert alert-danger" role="alert">@_mensajeModal</div>
+                        }
+                        <p class="small text-muted">La cuenta tendrá acceso a las sucursales activas de esta empresa. Si la Matriz es la única sucursal activa, entrará directamente en ella.</p>
+                        <div class="mb-3">
+                            <label for="empresa-admin-nombre" class="form-label">Nombre completo *</label>
+                            <input id="empresa-admin-nombre" class="form-control" @bind="_adminNombre" />
+                        </div>
+                        <div class="mb-3">
+                            <label for="empresa-admin-login" class="form-label">Usuario de acceso *</label>
+                            <input id="empresa-admin-login" class="form-control" autocomplete="off" @bind="_adminLogin" />
+                        </div>
+                        <div class="mb-3">
+                            <label for="empresa-admin-correo" class="form-label">Correo electrónico</label>
+                            <input id="empresa-admin-correo" class="form-control" type="email" @bind="_adminCorreo" />
+                        </div>
+                        <div>
+                            <label for="empresa-admin-clave" class="form-label">Contraseña temporal *</label>
+                            <input id="empresa-admin-clave" class="form-control" type="password" autocomplete="new-password"
+                                   minlength="8" @bind="_adminClave" />
+                            <div class="form-text">Mínimo 8 caracteres.</div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary" disabled="@_guardando" @onclick="Cerrar">Cancelar</button>
+                        <SaveButton class="btn btn-primary" Disabled="@_guardando" OnClick="GuardarAdministradorAsync">Crear administrador</SaveButton>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (_empresaCambioEstado is { } seleccionada)
+    {
+        <div class="modal fade show d-block" style="background:rgba(0,0,0,.5)" role="dialog" aria-modal="true" aria-labelledby="empresa-estado-titulo" @onclick="Cerrar">
+            <div class="modal-dialog modal-dialog-centered" @onclick:stopPropagation>
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h2 id="empresa-estado-titulo" class="h5 mb-0">@(seleccionada.Estado ? "Eliminar empresa" : "Reactivar empresa")</h2>
+                        <button type="button" class="btn-close" aria-label="Cerrar" @onclick="Cerrar"></button>
+                    </div>
+                    <div class="modal-body">
+                        @if (_mensajeModal is not null)
+                        {
+                            <div class="alert alert-danger" role="alert">@_mensajeModal</div>
+                        }
+                        <p class="mb-0">
+                            @if (seleccionada.Estado)
+                            {
+                                <span><strong>@seleccionada.Nombre</strong> quedará inactiva. Se conservarán sus datos y podrás reactivarla desde esta lista.</span>
+                            }
+                            else
+                            {
+                                <span><strong>@seleccionada.Nombre</strong> volverá a estar activa.</span>
+                            }
+                        </p>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary" disabled="@_guardando" @onclick="Cerrar">Cancelar</button>
+                        <SaveButton class="@(seleccionada.Estado ? "btn btn-danger" : "btn btn-success")" Disabled="@_guardando" OnClick="CambiarEstadoAsync">
+                            @(seleccionada.Estado ? "Desactivar empresa" : "Reactivar empresa")
+                        </SaveButton>
+                    </div>
+                </div>
+            </div>
         </div>
     }
 }
@@ -42,13 +187,17 @@
 @code {
     private bool _autorizado, _cargando = true, _guardando, _mostrarEditor, _error;
     private string _mensaje = string.Empty;
+    private string? _mensajeModal;
+    private int _empresaEditada;
+    private EContaxEmpresaDto? _empresaCambioEstado;
+    private EContaxEmpresaDto? _empresaAdministrador;
+    private string _adminNombre = "", _adminLogin = "", _adminCorreo = "", _adminClave = "";
     private EContaxEmpresaCreateDto _modelo = new();
     private List<EContaxEmpresaDto> _empresas = [];
-    private List<TitularItem> _titularesDisponibles = [];
 
     protected override async Task OnInitializedAsync()
     {
-        if (!Session.IsAuthenticated || Session.TipoUser != 1) { Nav.NavigateTo("/dashboard"); return; }
+        if (!Session.EsAdministradorPlataforma) { Nav.NavigateTo("/dashboard"); return; }
         _autorizado = true;
         await Cargar();
     }
@@ -56,24 +205,142 @@
     private async Task Cargar()
     {
         _cargando = true;
-        _empresas = await OrganizacionService.GetEmpresasAsync(true);
-        await using var db = await DbFactory.CreateDbContextAsync();
-        _titularesDisponibles = await db.Usuarios.AsNoTracking()
-            .Where(u => u.Estado == true && !db.EContaxUsuariosContexto.Any(c => c.IdUsuario == u.IdUsuario && c.Estado))
-            .OrderBy(u => u.Nombres).ThenBy(u => u.Apellidos)
-            .Select(u => new TitularItem(u.IdUsuario, (u.Nombres + " " + u.Apellidos).Trim(), u.Email ?? string.Empty))
-            .ToListAsync();
-        _cargando = false;
+        try
+        {
+            _empresas = await OrganizacionService.GetEmpresasAsync(true);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "No se pudo cargar la administración de empresas.");
+            _mensaje = "No se pudo cargar la lista de empresas.";
+            _error = true;
+        }
+        finally { _cargando = false; }
     }
 
-    private void Nueva() { _modelo = new(); _mensaje = string.Empty; _mostrarEditor = true; }
-    private void Cerrar() => _mostrarEditor = false;
-    private async Task Guardar()
+    private void Nueva()
     {
-        try { _guardando = true; var id = await OrganizacionService.CrearEmpresaAsync(_modelo); _mensaje = $"Empresa creada correctamente con ID {id}."; _error = false; _mostrarEditor = false; await Cargar(); }
-        catch (Exception ex) { _mensaje = ex.Message; _error = true; }
+        _modelo = new();
+        _empresaEditada = 0;
+        _mensajeModal = null;
+        _mostrarEditor = true;
+    }
+
+    private void Editar(EContaxEmpresaDto empresa)
+    {
+        _modelo = new() { Nombre = empresa.Nombre, Ruc = empresa.Ruc };
+        _empresaEditada = empresa.IdEmpresa;
+        _mensajeModal = null;
+        _mostrarEditor = true;
+    }
+
+    private void ConfirmarEstado(EContaxEmpresaDto empresa)
+    {
+        _mensajeModal = null;
+        _empresaCambioEstado = empresa;
+    }
+
+    private void Cerrar()
+    {
+        if (_guardando) return;
+        _mostrarEditor = false;
+        _empresaCambioEstado = null;
+        _empresaAdministrador = null;
+        _adminClave = "";
+    }
+
+    private void AbrirAdministrador(EContaxEmpresaDto empresa)
+    {
+        if (!Session.EsAdministradorPlataforma || !empresa.Estado) return;
+        _empresaAdministrador = empresa;
+        _adminNombre = _adminLogin = _adminCorreo = _adminClave = "";
+        _mensajeModal = null;
+    }
+
+    private async Task GuardarAdministradorAsync()
+    {
+        if (!Session.EsAdministradorPlataforma || _guardando || _empresaAdministrador is not { } empresa)
+            return;
+
+        _guardando = true;
+        _mensajeModal = null;
+        try
+        {
+            var resultado = await AuthService.CrearAdministradorEmpresaAsync(
+                empresa.IdEmpresa, _adminNombre, _adminLogin, _adminCorreo, _adminClave);
+            if (!resultado.Exito)
+            {
+                _mensajeModal = resultado.Mensaje;
+                return;
+            }
+
+            _adminClave = "";
+            _empresaAdministrador = null;
+            _error = false;
+            _mensaje = $"Administrador creado para {empresa.Nombre}.";
+        }
         finally { _guardando = false; }
     }
 
-    private sealed record TitularItem(int Id, string Nombre, string Email);
+    private async Task Guardar()
+    {
+        if (!Session.EsAdministradorPlataforma || _guardando) return;
+        _guardando = true;
+        _mensajeModal = null;
+        try
+        {
+            if (_empresaEditada == 0)
+            {
+                await OrganizacionService.CrearEmpresaAsync(_modelo);
+                _mensaje = "Empresa creada.";
+            }
+            else
+            {
+                await OrganizacionService.ActualizarDatosEmpresaAsync(_empresaEditada, _modelo.Nombre, _modelo.Ruc);
+                _mensaje = "Cambios guardados.";
+            }
+
+            _error = false;
+            _mostrarEditor = false;
+            await Cargar();
+        }
+        catch (InvalidOperationException ex) { _mensajeModal = ex.Message; }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "No se pudo guardar la empresa.");
+            _mensajeModal = "No se pudo guardar la empresa.";
+        }
+        finally { _guardando = false; }
+    }
+
+    private async Task CambiarEstadoAsync()
+    {
+        if (!Session.EsAdministradorPlataforma || _guardando || _empresaCambioEstado is not { } empresa) return;
+        _guardando = true;
+        _mensajeModal = null;
+        try
+        {
+            var usuarios = empresa.Estado
+                ? await SqlData.QueryAsync<int>(
+                    "SELECT user_numero FROM vt_usuarios WHERE idEmpresa=@Empresa AND LOWER(RTRIM(user_login)) <> 'admin'",
+                    new { Empresa = empresa.IdEmpresa })
+                : [];
+            await OrganizacionService.CambiarEstadoEmpresaAsync(empresa.IdEmpresa, !empresa.Estado);
+            foreach (var usuario in usuarios)
+                Session.RevokeUser(usuario);
+
+            _mensaje = empresa.Estado ? "Empresa desactivada." : "Empresa reactivada.";
+            _error = false;
+            _empresaCambioEstado = null;
+            await Cargar();
+        }
+        catch (InvalidOperationException ex) { _mensajeModal = ex.Message; }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "No se pudo cambiar el estado de la empresa.");
+            _mensajeModal = "No se pudo cambiar el estado de la empresa.";
+        }
+        finally { _guardando = false; }
+    }
+
 }

@@ -13,6 +13,7 @@ public interface IFacturacionIntegradaService
 
 public sealed class FacturacionIntegradaService(
     ISqlDataService db,
+    SessionStateService session,
     ILogger<FacturacionIntegradaService> logger) : IFacturacionIntegradaService
 {
     public async Task<EstadoFacturacionIntegradaDto> ObtenerEstadoAsync()
@@ -64,7 +65,7 @@ public sealed class FacturacionIntegradaService(
 
     public async Task<ResultadoSincronizacionClienteDto> SincronizarClienteAsync(int paCodigo, int idUsuario)
     {
-        if (paCodigo <= 0 || idUsuario <= 0)
+        if (!session.IsAuthenticated || paCodigo <= 0 || idUsuario <= 0)
             return new ResultadoSincronizacionClienteDto { Mensaje = "Propietario o usuario inválido." };
 
         const string sql = """
@@ -84,7 +85,9 @@ public sealed class FacturacionIntegradaService(
 
             SELECT @Identificacion = NULLIF(LTRIM(RTRIM(pa_cedula)), '')
             FROM dbo.vt_clientes WITH (UPDLOCK, HOLDLOCK)
-            WHERE pa_codigo = @PaCodigo;
+            WHERE pa_codigo = @PaCodigo
+              AND EXISTS (SELECT 1 FROM dbo.vt_usuarios actor JOIN dbo.EMPRESA e ON e.idEmpresa=actor.idEmpresa AND e.estado=1
+                  WHERE actor.user_numero=@Actor AND actor.user_estado='A' AND actor.idEmpresa=vt_clientes.idEmpresa);
 
             IF @@ROWCOUNT = 0
                 THROW 51021, 'No se encontró el propietario veterinario.', 1;
@@ -137,7 +140,9 @@ public sealed class FacturacionIntegradaService(
                     NULLIF(LTRIM(RTRIM(pa_observaciones)), ''),
                     1
                 FROM dbo.vt_clientes
-                WHERE pa_codigo = @PaCodigo;
+                WHERE pa_codigo = @PaCodigo
+              AND EXISTS (SELECT 1 FROM dbo.vt_usuarios actor JOIN dbo.EMPRESA e ON e.idEmpresa=actor.idEmpresa AND e.estado=1
+                  WHERE actor.user_numero=@Actor AND actor.user_estado='A' AND actor.idEmpresa=vt_clientes.idEmpresa);
 
                 SET @CodCliente = CONVERT(INT, SCOPE_IDENTITY());
             END
@@ -185,7 +190,7 @@ public sealed class FacturacionIntegradaService(
         try
         {
             return await db.QueryFirstOrDefaultAsync<ResultadoSincronizacionClienteDto>(
-                       sql, new { PaCodigo = paCodigo, IdUsuario = idUsuario })
+                       sql, new { PaCodigo = paCodigo, IdUsuario = idUsuario, Actor = session.IdUser })
                    ?? new ResultadoSincronizacionClienteDto { Mensaje = "No se confirmó la sincronización." };
         }
         catch (Exception ex)
@@ -204,17 +209,19 @@ public sealed class FacturacionIntegradaService(
         int limite = 20)
     {
         filtro = (filtro ?? string.Empty).Trim();
-        if (idUsuario <= 0 || filtro.Length < 2) return 0;
+        if (!session.IsAuthenticated || idUsuario <= 0 || filtro.Length < 2) return 0;
 
         var ids = (await db.QueryAsync<int>("""
             SELECT TOP (@Limite) pa_codigo
             FROM dbo.vt_clientes
             WHERE ISNULL(pa_estado,'A')='A'
+              AND EXISTS (SELECT 1 FROM dbo.vt_usuarios actor JOIN dbo.EMPRESA e ON e.idEmpresa=actor.idEmpresa AND e.estado=1
+                  WHERE actor.user_numero=@Actor AND actor.user_estado='A' AND actor.idEmpresa=vt_clientes.idEmpresa)
               AND (LTRIM(RTRIM(ISNULL(pa_cedula,''))) LIKE '%' + @Filtro + '%'
                    OR LTRIM(RTRIM(CONCAT(ISNULL(pa_nombres,''),' ',ISNULL(pa_apellidos,'')))) LIKE '%' + @Filtro + '%'
                    OR LTRIM(RTRIM(CONCAT(ISNULL(pa_apellidos,''),' ',ISNULL(pa_nombres,'')))) LIKE '%' + @Filtro + '%')
             ORDER BY pa_apellidos,pa_nombres,pa_codigo
-            """, new { Filtro = filtro, Limite = Math.Clamp(limite, 1, 50) })).ToList();
+            """, new { Filtro = filtro, Limite = Math.Clamp(limite, 1, 50), Actor = session.IdUser })).ToList();
 
         var sincronizados = 0;
         foreach (var id in ids)

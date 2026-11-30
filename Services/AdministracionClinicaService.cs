@@ -623,7 +623,8 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
 
     public async Task<List<LocalidadAdministrativaDto>> ObtenerLocalidadesAsync()
     {
-        const string sql = @"SELECT l.loc_id AS Id, RTRIM(l.loc_descripcion) AS Localidad,
+        if (!_session.IsAuthenticated || _session.TipoUser != 1) return [];
+        const string sql = @"SELECT l.loc_id AS Id, l.idEmpresa AS IdEmpresa, RTRIM(l.loc_descripcion) AS Localidad,
             RTRIM(ISNULL(l.loc_direccion,'')) AS Direccion, RTRIM(ISNULL(l.loc_telefono,'')) AS Telefono,
             RTRIM(ISNULL(l.loc_ruc,'')) AS Ruc, RTRIM(ISNULL(l.loc_administrador,'')) AS Administrador,
             l.loc_estado AS Estado, RTRIM(ISNULL(l.loc_nom_empresa,'')) AS Empresa,
@@ -631,8 +632,9 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
             ISNULL(l.idCiudad,0) AS IdCiudad, RTRIM(ISNULL(c.descripcion,'')) AS Ciudad,
             ISNULL(l.prov_id,0) AS IdProvincia, RTRIM(ISNULL(p.prov_descripcion,'')) AS Provincia
             FROM vt_localidades l LEFT JOIN vt_provincias p ON l.prov_id=p.prov_id
-            LEFT JOIN vt_ciudad c ON l.idCiudad=c.id_Ciudad ORDER BY l.loc_descripcion";
-        return (await _db.QueryAsync<LocalidadAdministrativaDto>(sql)).ToList();
+            LEFT JOIN vt_ciudad c ON l.idCiudad=c.id_Ciudad
+            WHERE " + AlcanceLocalidadAdministrada + " ORDER BY l.loc_descripcion";
+        return (await _db.QueryAsync<LocalidadAdministrativaDto>(sql, new { Actor = _session.IdUser })).ToList();
     }
 
     public async Task<List<CatalogoItemGenericoDto>> ObtenerProvinciasAsync() =>
@@ -641,19 +643,63 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
     public async Task<List<CatalogoItemGenericoDto>> ObtenerCiudadesAsync(int idProvincia) =>
         (await _db.QueryAsync<CatalogoItemGenericoDto>("SELECT id_Ciudad AS Id, RTRIM(descripcion) AS Descripcion FROM vt_ciudad WHERE id_provincia=@IdProvincia ORDER BY descripcion", new { IdProvincia = idProvincia })).ToList();
 
+    private const string AlcanceLocalidadAdministrada = """
+        EXISTS (SELECT 1 FROM vt_usuarios actor
+          WHERE actor.user_numero=@Actor AND actor.user_estado='A' AND actor.user_tipouser_numero=1
+            AND (LOWER(RTRIM(actor.user_login))='admin'
+              OR (actor.idEmpresa=l.idEmpresa AND EXISTS (SELECT 1 FROM EMPRESA e WHERE e.idEmpresa=actor.idEmpresa AND e.estado=1))
+              OR (actor.idEmpresa IS NULL AND l.idEmpresa IS NULL)))
+        """;
+
     public async Task<(bool Exito, string Mensaje)> GuardarLocalidadAsync(LocalidadAdministrativaDto x, int idUsuario)
     {
+        if (!_session.IsAuthenticated || _session.IdUser != idUsuario || _session.TipoUser != 1)
+            return (false, "No autorizado.");
+        if (x.Id > 0 && await _db.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*) FROM vt_localidades l WHERE l.loc_id=@Id AND " + AlcanceLocalidadAdministrada,
+            new { x.Id, Actor = idUsuario }) == 0)
+            return (false, "La sucursal no pertenece a tu empresa.");
         if (string.IsNullOrWhiteSpace(x.Localidad) || string.IsNullOrWhiteSpace(x.Direccion) || x.IdProvincia <= 0 || x.IdCiudad <= 0)
             return (false, "Localidad, dirección, provincia y ciudad son obligatorias.");
-        const string insertar = @"INSERT INTO vt_localidades (loc_descripcion,loc_direccion,loc_telefono,loc_ruc,loc_administrador,loc_estado,loc_nom_empresa,loc_prefijo,loc_region,idCiudad,prov_id) VALUES (@Localidad,@Direccion,@Telefono,@Ruc,@Administrador,@Estado,@Empresa,@Prefijo,@Region,@IdCiudad,@IdProvincia); SELECT CONVERT(INT, SCOPE_IDENTITY());";
-        const string actualizar = @"UPDATE vt_localidades SET loc_descripcion=@Localidad,loc_direccion=@Direccion,loc_telefono=@Telefono,loc_ruc=@Ruc,loc_administrador=@Administrador,loc_estado=@Estado,loc_nom_empresa=@Empresa,loc_prefijo=@Prefijo,loc_region=@Region,idCiudad=@IdCiudad,prov_id=@IdProvincia WHERE loc_id=@Id";
-        var esNueva = x.Id <= 0;
-        if (esNueva)
-            x.Id = await _db.ExecuteScalarAsync<int>(insertar, x);
-        else if (await _db.ExecuteAsync(actualizar, x) <= 0)
-            return (false, "No se pudo guardar la localidad.");
+        const string insertar = """
+            DECLARE @EmpresaDestino int, @Sucursal int, @NombreEmpresa nvarchar(250);
+            SELECT @EmpresaDestino = CASE WHEN LOWER(RTRIM(user_login))='admin' THEN @EmpresaSolicitada ELSE idEmpresa END
+            FROM dbo.vt_usuarios WHERE user_numero=@IdUsuario AND user_estado='A' AND user_tipouser_numero=1;
+            SELECT @NombreEmpresa=nombre FROM dbo.EMPRESA WHERE idEmpresa=@EmpresaDestino AND estado=1;
+            IF @NombreEmpresa IS NULL THROW 51010, 'Selecciona una empresa activa para la nueva sucursal.', 1;
 
-        if (x.Id <= 0) return (false, "No se pudo obtener el identificador de la veterinaria.");
+            SELECT TOP (1) @Sucursal=s.idSucursal FROM dbo.SUCURSAL s WITH (UPDLOCK,HOLDLOCK)
+            WHERE s.idEmpresa=@EmpresaDestino AND s.nombre='Matriz'
+              AND NOT EXISTS (SELECT 1 FROM dbo.vt_localidades l WHERE l.idEmpresa=s.idEmpresa AND l.idSucursal=s.idSucursal)
+            ORDER BY s.idSucursal;
+            IF @Sucursal IS NULL
+            BEGIN
+                SELECT @Sucursal=ISNULL(MAX(idSucursal),0)+1 FROM dbo.SUCURSAL WITH (UPDLOCK,HOLDLOCK)
+                WHERE idEmpresa=@EmpresaDestino;
+                INSERT dbo.SUCURSAL(idEmpresa,idSucursal,nombre,direccion,estado,fechaCreacion)
+                VALUES (@EmpresaDestino,@Sucursal,@Localidad,@Direccion,CASE WHEN @Estado='A' THEN 1 ELSE 0 END,SYSUTCDATETIME());
+            END
+            ELSE
+                UPDATE dbo.SUCURSAL SET nombre=@Localidad,direccion=@Direccion,estado=CASE WHEN @Estado='A' THEN 1 ELSE 0 END
+                WHERE idEmpresa=@EmpresaDestino AND idSucursal=@Sucursal;
+
+            INSERT dbo.vt_localidades (loc_descripcion,loc_direccion,loc_telefono,loc_ruc,loc_administrador,loc_estado,loc_nom_empresa,loc_prefijo,loc_region,idCiudad,prov_id,idEmpresa,idSucursal)
+            VALUES (@Localidad,@Direccion,@Telefono,@Ruc,@Administrador,@Estado,@NombreEmpresa,@Prefijo,@Region,@IdCiudad,@IdProvincia,@EmpresaDestino,@Sucursal);
+            SET @Id=CONVERT(int,SCOPE_IDENTITY());
+            """;
+        const string actualizar = """
+            UPDATE l SET loc_descripcion=@Localidad,loc_direccion=@Direccion,loc_telefono=@Telefono,
+                loc_ruc=@Ruc,loc_administrador=@Administrador,loc_estado=@Estado,loc_prefijo=@Prefijo,
+                loc_region=@Region,idCiudad=@IdCiudad,prov_id=@IdProvincia
+            FROM dbo.vt_localidades l WHERE l.loc_id=@Id AND
+            """ + " " + AlcanceLocalidadAdministrada + """
+            ;
+            IF @@ROWCOUNT=0 THROW 51011, 'No se pudo guardar la sucursal.', 1;
+            UPDATE s SET nombre=@Localidad,direccion=@Direccion,estado=CASE WHEN @Estado='A' THEN 1 ELSE 0 END
+            FROM dbo.SUCURSAL s JOIN dbo.vt_localidades l ON l.idEmpresa=s.idEmpresa AND l.idSucursal=s.idSucursal
+            WHERE l.loc_id=@Id;
+            """;
+        var esNueva = x.Id <= 0;
 
         // Cada localidad es un tenant fiscal independiente. El usuario técnico
         // nunca inicia sesión: Numerica lo usa para aislar productos, clientes,
@@ -708,16 +754,26 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
                     VALUES(@Id,@IdFiscal,CASE WHEN @Estado='A' THEN 1 ELSE 0 END);
             END;
             """;
-        await _db.ExecuteAsync(prepararTenant, new
+        var sql = "SET XACT_ABORT ON; BEGIN TRY BEGIN TRAN; DECLARE @Id int=@LocalidadId;\n"
+            + (esNueva ? insertar : actualizar) + "\n" + prepararTenant
+            + "\nCOMMIT; SELECT @Id; END TRY BEGIN CATCH IF @@TRANCOUNT>0 ROLLBACK; THROW; END CATCH;";
+        try
         {
-            x.Id,
-            IdUsuario = idUsuario,
-            EsNueva = esNueva,
-            x.Localidad,
-            x.Empresa,
-            x.Ruc,
-            x.Estado
-        });
+            x.Id = await _db.ExecuteScalarAsync<int>(sql, new
+            {
+                LocalidadId = x.Id,
+                EmpresaSolicitada = x.IdEmpresa,
+                Actor = idUsuario,
+                IdUsuario = idUsuario,
+                EsNueva = esNueva,
+                x.Localidad, x.Direccion, x.Telefono, x.Administrador, x.Prefijo, x.Region,
+                x.IdCiudad, x.IdProvincia, x.Empresa, x.Ruc, x.Estado
+            });
+        }
+        catch (Microsoft.Data.SqlClient.SqlException ex)
+        {
+            return (false, ex.Message);
+        }
         await _db.RegistrarBitacoraAsync($"{(esNueva ? "Creación" : "Actualización")} de localidad: {x.Localidad}", idUsuario);
         return (true, esNueva
             ? "Veterinaria creada y asignada a su administrador. Ya puede seleccionarla y configurar emisor, firma y caja."
@@ -726,13 +782,22 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
 
     public async Task<List<EspecialidadLocalidadDto>> ObtenerEspecialidadesLocalidadAsync()
     {
-        const string sql = @"SELECT r.id AS Id,r.esp_id AS IdEspecialidad,RTRIM(e.es_descripcion) AS Especialidad,r.id_localidad AS IdLocalidad,RTRIM(l.loc_descripcion) AS Localidad,r.estado AS Estado FROM vt_especialidad_localidad r INNER JOIN vt_especialidades e ON r.esp_id=e.es_id INNER JOIN vt_localidades l ON r.id_localidad=l.loc_id ORDER BY l.loc_descripcion,e.es_descripcion";
-        return (await _db.QueryAsync<EspecialidadLocalidadDto>(sql)).ToList();
+        if (!_session.IsAuthenticated || _session.TipoUser != 1) return [];
+        const string sql = @"SELECT r.id AS Id,r.esp_id AS IdEspecialidad,RTRIM(e.es_descripcion) AS Especialidad,r.id_localidad AS IdLocalidad,RTRIM(l.loc_descripcion) AS Localidad,r.estado AS Estado FROM vt_especialidad_localidad r INNER JOIN vt_especialidades e ON r.esp_id=e.es_id INNER JOIN vt_localidades l ON r.id_localidad=l.loc_id WHERE "
+            + AlcanceLocalidadAdministrada + " ORDER BY l.loc_descripcion,e.es_descripcion";
+        return (await _db.QueryAsync<EspecialidadLocalidadDto>(sql, new { Actor = _session.IdUser })).ToList();
     }
 
     public async Task<(bool Exito, string Mensaje)> GuardarEspecialidadLocalidadAsync(EspecialidadLocalidadDto x, int idUsuario)
     {
+        if (!_session.IsAuthenticated || _session.IdUser != idUsuario || _session.TipoUser != 1)
+            return (false, "No autorizado.");
         if (x.IdEspecialidad <= 0 || x.IdLocalidad <= 0) return (false, "Seleccione especialidad y localidad.");
+        var localidades = (await ObtenerLocalidadesAsync()).Select(l => l.Id).ToHashSet();
+        if (!localidades.Contains(x.IdLocalidad) || (x.Id > 0 &&
+            !localidades.Contains(await _db.ExecuteScalarAsync<int>(
+                "SELECT id_localidad FROM vt_especialidad_localidad WHERE id=@Id", new { x.Id }))))
+            return (false, "La asignación no pertenece a tu empresa.");
         int duplicados = await _db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM vt_especialidad_localidad WHERE esp_id=@IdEspecialidad AND id_localidad=@IdLocalidad AND id<>@Id", x);
         if (duplicados > 0) return (false, "La especialidad ya está asignada a esa localidad.");
         const string insertar = "INSERT INTO vt_especialidad_localidad (esp_id,id_localidad,estado) VALUES (@IdEspecialidad,@IdLocalidad,@Estado)";
@@ -758,6 +823,8 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
 
     public async Task<(bool Exito, string Mensaje)> GuardarEspecialidadAsync(EspecialidadAdministrativaDto especialidad, int idUsuario)
     {
+        if (!_session.EsAdministradorPlataforma || _session.IdUser != idUsuario)
+            return (false, "Solo el administrador de plataforma puede modificar especialidades compartidas.");
         if (string.IsNullOrWhiteSpace(especialidad.Descripcion))
             return (false, "El nombre de la especialidad es obligatorio.");
 
@@ -827,6 +894,8 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
 
     public async Task<(bool Exito, string Mensaje)> CambiarEstadoEspecialidadAsync(int idEspecialidad, string nuevoEstado, int idUsuario)
     {
+        if (!_session.EsAdministradorPlataforma || _session.IdUser != idUsuario)
+            return (false, "Solo el administrador de plataforma puede modificar especialidades compartidas.");
         if (idEspecialidad <= 0)
             return (false, "Identificador de especialidad no válido.");
 
