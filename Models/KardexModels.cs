@@ -119,6 +119,10 @@ public class FarmacoStockDto
     public string TaxGroupCode { get; set; } = string.Empty;
     public decimal Inventory { get; set; }
     public decimal Available { get; set; }
+    public decimal ReservadoEnOrden { get; set; }
+    public decimal DisponibleParaOrden => ReservadoEnOrden > 0m
+        ? Math.Min(Inventory > 0m ? Inventory : Available + ReservadoEnOrden, Available + ReservadoEnOrden)
+        : Available;
     public decimal UnitPrice { get; set; }
     public string BaseUnitOfMeasureCode { get; set; } = string.Empty;
     public decimal FactorConversion { get; set; } = 1m;

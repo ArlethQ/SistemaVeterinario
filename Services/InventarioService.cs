@@ -5,7 +5,7 @@ namespace HosvetKardex.Web.Services;
 
 public interface IInventarioService
 {
-    Task<List<FarmacoStockDto>> BuscarMedicamentosConStockAsync(string filtro, int idLocalidad, string apostrofe = "HV");
+    Task<List<FarmacoStockDto>> BuscarMedicamentosConStockAsync(string filtro, int idLocalidad, string apostrofe = "HV", int idOrdenIncluyeReserva = 0);
     Task<decimal> ObtenerStockReservadoLocalAsync(string codigoProd, string bodega);
     Task<int> GuardarReservaStockAsync(string idProd, int idUser, decimal cantidad, int localidad, string bodega, int orden, int nhcl, int idReserva, string origenReserva = "QUI", int? idRegistroAne = null, int? hoja = null);
     Task<int> EliminarReservaStockAsync(string idProd, int orden, int idReserva, string origenReserva = "QUI");
@@ -28,7 +28,7 @@ public class InventarioService : IInventarioService
         _eFactCatalog = eFactCatalog;
     }
 
-    public async Task<List<FarmacoStockDto>> BuscarMedicamentosConStockAsync(string filtro, int idLocalidad, string apostrofe = "HV")
+    public async Task<List<FarmacoStockDto>> BuscarMedicamentosConStockAsync(string filtro, int idLocalidad, string apostrofe = "HV", int idOrdenIncluyeReserva = 0)
     {
         var resultados = new List<FarmacoStockDto>();
         int sedeId = idLocalidad > 0 ? idLocalidad : 1;
@@ -37,6 +37,44 @@ public class InventarioService : IInventarioService
         try
         {
             const string sql = @"
+                DECLARE @EsHosp BIT = CASE
+                    WHEN @IdOrden > 0 AND (
+                        EXISTS (SELECT 1 FROM dbo.vt_fichamedica WHERE med_orden = @IdOrden AND ISNULL(med_requiereHospitalizacion, 0) = 1)
+                        OR EXISTS (SELECT 1 FROM dbo.hvt_ingresoHospitalizacion WHERE idOrden = @IdOrden AND ISNULL(estado, 'A') = 'A')
+                    ) THEN 1 ELSE 0 END;
+
+                ;WITH ReservasOrden AS (
+                    SELECT CodProd, SUM(Cant) AS Reservado
+                    FROM (
+                        SELECT
+                            COALESCE(NULLIF(TRY_CAST(m.med_iddinamics AS INT), 0), p2.CODIGO, 0) AS CodProd,
+                            CAST(ISNULL(m.cantprod, 0) AS DECIMAL(18,4)) AS Cant
+                        FROM dbo.hvt_cabMonitoreoMedBC m
+                        OUTER APPLY (
+                            SELECT TOP 1 p2.CODIGO FROM dbo.PRODUCTO p2
+                            WHERE p2.CODIGO_PRINCIPAL = m.codigoprod OR CAST(p2.CODIGO AS VARCHAR(50)) = m.codigoprod
+                        ) p2
+                        WHERE @IdOrden > 0
+                          AND m.ordenId = @IdOrden
+                          AND m.modulo = 'Monitoreo'
+                          AND ISNULL(m.estado, 'A') = 'A'
+                          AND ISNULL(m.grupo, 'PENDIENTE') = 'PENDIENTE'
+                          AND ISNULL(m.cantprod, 0) > 0
+                        UNION ALL
+                        SELECT
+                            ISNULL(vm.med_idProdu, 0) AS CodProd,
+                            CAST(ISNULL(vm.med_cantidad1, 0) AS DECIMAL(18,4)) AS Cant
+                        FROM dbo.vt_medicinas vm
+                        WHERE @IdOrden > 0
+                          AND @EsHosp = 1
+                          AND vm.med_id_orden = @IdOrden
+                          AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_tipo)), ''), 'M') IN ('M', 'I')
+                          AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_estado)), ''), 'Por Entregar') IN ('Por Entregar', 'Por Facturar')
+                          AND CAST(ISNULL(vm.med_cantidad1, 0) AS DECIMAL(18,4)) > 0
+                    ) r
+                    WHERE r.CodProd > 0
+                    GROUP BY r.CodProd
+                )
                 SELECT
                     CAST(p.CODIGO AS VARCHAR(50)) AS Id,
                     ISNULL(NULLIF(LTRIM(RTRIM(p.CODIGO_PRINCIPAL)), ''), CAST(p.CODIGO AS VARCHAR(50))) AS Number,
@@ -44,6 +82,7 @@ public class InventarioService : IInventarioService
                     CASE WHEN ISNULL(p.CODIGOIMPUESTO, '') = '2' THEN 'IVA' + ISNULL(p.PORCENTAJEIMPUESTO, '15') ELSE 'IVA0' END AS TaxGroupCode,
                     CAST(SUM(e.stock_actual) AS DECIMAL(18,4)) AS Inventory,
                     CAST(SUM(CASE WHEN e.stock_actual - ISNULL(e.stock_reservado, 0) > 0 THEN e.stock_actual - ISNULL(e.stock_reservado, 0) ELSE 0 END) AS DECIMAL(18,4)) AS Available,
+                    CAST(MAX(ISNULL(ro.Reservado, 0)) AS DECIMAL(18,4)) AS ReservadoEnOrden,
                     CAST(MAX(CASE WHEN ISNULL(p.VALOR_UNITARIO, 0) > 0 THEN p.VALOR_UNITARIO ELSE ISNULL(e.costo_promedio, 0) END) AS DECIMAL(18,4)) AS UnitPrice,
                     ISNULL(NULLIF(LTRIM(RTRIM(p.UNIDAD_MEDIDA)), ''), 'UNIDAD') AS BaseUnitOfMeasureCode,
                     CAST(CASE WHEN ISNULL(p.FACTOR_CONVERSION_INVENTARIO, 0) <= 0 THEN 1 ELSE p.FACTOR_CONVERSION_INVENTARIO END AS DECIMAL(18,4)) AS FactorConversion,
@@ -68,6 +107,7 @@ public class InventarioService : IInventarioService
                 FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e
                 INNER JOIN dbo.PRODUCTO p ON p.CODIGO = e.codigo_producto
                 LEFT JOIN dbo.ECONTAX_BODEGA b ON b.id_bodega = e.id_bodega
+                LEFT JOIN ReservasOrden ro ON ro.CodProd = p.CODIGO
                 WHERE e.id_sucursal = @IdLocalidad
                   AND ISNULL(p.ESTADO, 1) <> 0
                   AND ISNULL(p.INVENTARIO, 1) = 1
@@ -80,10 +120,13 @@ public class InventarioService : IInventarioService
                     p.PORCENTAJEIMPUESTO,
                     p.UNIDAD_MEDIDA,
                     p.FACTOR_CONVERSION_INVENTARIO
-                HAVING SUM(CASE WHEN e.stock_actual - ISNULL(e.stock_reservado, 0) > 0 THEN e.stock_actual - ISNULL(e.stock_reservado, 0) ELSE 0 END) > 0
+                HAVING (
+                    SUM(CASE WHEN e.stock_actual - ISNULL(e.stock_reservado, 0) > 0 THEN e.stock_actual - ISNULL(e.stock_reservado, 0) ELSE 0 END)
+                    + CASE WHEN SUM(e.stock_actual) > 0 THEN MAX(ISNULL(ro.Reservado, 0)) ELSE 0 END
+                ) > 0
                 ORDER BY p.NOMBRE";
 
-            var enStockSede = (await _sql.QueryAsync<FarmacoStockDto>(sql, new { IdLocalidad = sedeId })).ToList();
+            var enStockSede = (await _sql.QueryAsync<FarmacoStockDto>(sql, new { IdLocalidad = sedeId, IdOrden = idOrdenIncluyeReserva })).ToList();
             if (!string.IsNullOrWhiteSpace(terminoNorm))
             {
                 enStockSede = enStockSede
@@ -91,10 +134,11 @@ public class InventarioService : IInventarioService
                         NormalizarTexto(x.DisplayName).Contains(terminoNorm) ||
                         NormalizarTexto(x.Number).Contains(terminoNorm) ||
                         NormalizarTexto(x.Id).Contains(terminoNorm))
+                    .Take(80)
                     .ToList();
             }
 
-            resultados.AddRange(enStockSede.Take(60));
+            resultados.AddRange(enStockSede);
         }
         catch (Exception ex)
         {

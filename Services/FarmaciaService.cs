@@ -13,6 +13,9 @@ public interface IFarmaciaService
     Task<(bool Exito, string Mensaje)> CancelarItemColaAsync(string origenTabla, int idRegistro, int idLocalidad, int idUsuarioFarmacia, string nombreUsuarioFarmacia);
     Task<bool> ReservarStockDirectoAsync(string idProductoStr, string codigoProducto, decimal cantidad, int idLocalidad, int idOrden, int nhcl, int idUsuario, string modulo, string bodega);
     Task<bool> LiberarStockDirectoAsync(string codigoProducto, decimal cantidad, int idLocalidad, int idOrden, int idUsuario, string modulo);
+    Task<List<ReservaActivaOrdenDto>> ObtenerReservasActivasOrdenAsync(int idOrden, int idLocalidad);
+    Task<int> LiberarReservasSobrantesOrdenAsync(int idOrden, int idLocalidad, int idUsuario, string motivo);
+    Task<bool> RevertirSalidaClinicaDirectaAsync(string origenTabla, int idRegistro, int idOrden, int idLocalidad, int idUsuario, string motivo);
     Task<(bool Exito, string Mensaje)> RegistrarVentaMostradorAsync(FarmaciaVentaMostradorInputDto venta, int idLocalidad, int idUsuario, string nombreUsuario, string inicialesUsuario);
     Task<List<FarmaciaVentaHistorialDto>> ObtenerHistorialVentasAsync(int idLocalidad, string? filtro = null);
     Task<List<FarmaciaStockSedeItemDto>> ObtenerStockSedeDetalladoAsync(int idLocalidad, string? filtro = null, bool incluirSinInventario = false);
@@ -278,7 +281,55 @@ public class FarmaciaService : IFarmaciaService
               AND e.id_sucursal = @IdLocalidad
             ORDER BY e.stock_actual DESC;
 
-            IF @IdEmpresa IS NULL OR (@StockActual - CASE WHEN @Directo = 1 OR @OrigenTabla = 'QUI' THEN @StockReservado ELSE 0 END) < @SalidaCantidad
+            DECLARE @ReservadoOrden DECIMAL(18,4) = 0;
+            DECLARE @EsOrdenHospitalizada BIT = 0;
+
+            IF @Directo = 1 AND @SalidaOrdenId > 0
+            BEGIN
+                IF EXISTS (SELECT 1 FROM dbo.vt_fichamedica fm WHERE fm.med_orden = @SalidaOrdenId AND ISNULL(fm.med_requiereHospitalizacion, 0) = 1)
+                   OR EXISTS (SELECT 1 FROM dbo.hvt_ingresoHospitalizacion hi WHERE hi.idOrden = @SalidaOrdenId AND ISNULL(hi.estado, 'A') = 'A')
+                BEGIN
+                    SET @EsOrdenHospitalizada = 1;
+                END
+
+                SELECT @ReservadoOrden = @ReservadoOrden + ISNULL(SUM(CAST(ISNULL(m.cantprod, 0) AS DECIMAL(18,4))), 0)
+                FROM dbo.hvt_cabMonitoreoMedBC m WITH (UPDLOCK, HOLDLOCK)
+                WHERE m.ordenId = @SalidaOrdenId
+                  AND m.modulo = 'Monitoreo'
+                  AND ISNULL(m.estado, 'A') = 'A'
+                  AND ISNULL(m.grupo, '') = 'PENDIENTE'
+                  AND ISNULL(m.cantprod, 0) > 0
+                  AND (@OrigenTabla <> 'MON' OR m.id <> @IdRegistro)
+                  AND (TRY_CAST(m.med_iddinamics AS INT) = @CodProdInt
+                       OR RTRIM(ISNULL(m.codigoprod, '')) = @CodProdStr
+                       OR RTRIM(ISNULL(m.codigoprod, '')) = CAST(@CodProdInt AS VARCHAR(50)));
+
+                IF @EsOrdenHospitalizada = 1
+                BEGIN
+                    SELECT @ReservadoOrden = @ReservadoOrden + ISNULL(SUM(CAST(ISNULL(vm.med_cantidad1, 0) AS DECIMAL(18,4))), 0)
+                    FROM dbo.vt_medicinas vm WITH (UPDLOCK, HOLDLOCK)
+                    WHERE vm.med_id_orden = @SalidaOrdenId
+                      AND vm.med_idProdu = @CodProdInt
+                      AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_tipo)), ''), 'M') IN ('M', 'I')
+                      AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_estado)), ''), 'Por Entregar') IN ('Por Entregar', 'Por Facturar')
+                      AND ISNULL(vm.med_cantidad1, 0) > 0;
+                END
+            END
+
+            DECLARE @ConsumidoDeReserva DECIMAL(18,4) = CASE
+                WHEN @Directo = 1 THEN (CASE WHEN @ReservadoOrden >= @SalidaCantidad THEN @SalidaCantidad ELSE @ReservadoOrden END)
+                WHEN @OrigenTabla = 'QUI' THEN 0
+                ELSE @SalidaCantidad
+            END;
+            DECLARE @RequeridoLibre DECIMAL(18,4) = CASE
+                WHEN @Directo = 1 THEN (@SalidaCantidad - @ConsumidoDeReserva)
+                WHEN @OrigenTabla = 'QUI' THEN @SalidaCantidad
+                ELSE 0
+            END;
+
+            IF @IdEmpresa IS NULL
+               OR @StockActual < @SalidaCantidad
+               OR (@StockActual - @StockReservado) < @RequeridoLibre
             BEGIN
                 ROLLBACK TRANSACTION;
                 SELECT -4;
@@ -286,8 +337,91 @@ public class FarmaciaService : IFarmaciaService
             END
 
             DECLARE @NuevoStock DECIMAL(18,4) = @StockActual - @SalidaCantidad;
-            DECLARE @NuevoReservado DECIMAL(18,4) = CASE WHEN @Directo = 1 OR @OrigenTabla = 'QUI' THEN @StockReservado
-                WHEN @StockReservado < @SalidaCantidad THEN 0 ELSE @StockReservado - @SalidaCantidad END;
+            DECLARE @NuevoReservado DECIMAL(18,4) = CASE
+                WHEN @ConsumidoDeReserva <= 0 THEN @StockReservado
+                WHEN @StockReservado <= @ConsumidoDeReserva THEN 0
+                ELSE @StockReservado - @ConsumidoDeReserva
+            END;
+
+            -- Si era consumo directo (@Directo = 1) y había reserva de esta orden, descontar esa cantidad de la reserva pendiente de la orden
+            IF @Directo = 1 AND @ConsumidoDeReserva > 0
+            BEGIN
+                DECLARE @RestanteConsumirRes DECIMAL(18,4) = @ConsumidoDeReserva;
+                DECLARE @IdResRow INT, @CantResRow DECIMAL(18,4), @UsarRes DECIMAL(18,4);
+
+                DECLARE curResMon CURSOR LOCAL FAST_FORWARD FOR
+                    SELECT m.id, CAST(ISNULL(m.cantprod, 0) AS DECIMAL(18,4))
+                    FROM dbo.hvt_cabMonitoreoMedBC m
+                    WHERE m.ordenId = @SalidaOrdenId
+                      AND m.modulo = 'Monitoreo'
+                      AND ISNULL(m.estado, 'A') = 'A'
+                      AND ISNULL(m.grupo, '') = 'PENDIENTE'
+                      AND ISNULL(m.cantprod, 0) > 0
+                      AND (@OrigenTabla <> 'MON' OR m.id <> @IdRegistro)
+                      AND (TRY_CAST(m.med_iddinamics AS INT) = @CodProdInt
+                           OR RTRIM(ISNULL(m.codigoprod, '')) = @CodProdStr
+                           OR RTRIM(ISNULL(m.codigoprod, '')) = CAST(@CodProdInt AS VARCHAR(50)))
+                    ORDER BY m.id;
+
+                OPEN curResMon;
+                FETCH NEXT FROM curResMon INTO @IdResRow, @CantResRow;
+                WHILE @@FETCH_STATUS = 0 AND @RestanteConsumirRes > 0
+                BEGIN
+                    SET @UsarRes = CASE WHEN @CantResRow <= @RestanteConsumirRes THEN @CantResRow ELSE @RestanteConsumirRes END;
+                    IF (@CantResRow - @UsarRes) <= 0
+                    BEGIN
+                        UPDATE dbo.hvt_cabMonitoreoMedBC
+                        SET cantprod = 0, estado = 'C', grupo = 'CONSUMIDO'
+                        WHERE id = @IdResRow;
+                    END
+                    ELSE
+                    BEGIN
+                        UPDATE dbo.hvt_cabMonitoreoMedBC
+                        SET cantprod = CAST(ROUND(@CantResRow - @UsarRes, 2) AS INT)
+                        WHERE id = @IdResRow;
+                    END
+                    SET @RestanteConsumirRes = @RestanteConsumirRes - @UsarRes;
+                    FETCH NEXT FROM curResMon INTO @IdResRow, @CantResRow;
+                END
+                CLOSE curResMon;
+                DEALLOCATE curResMon;
+
+                IF @RestanteConsumirRes > 0 AND @EsOrdenHospitalizada = 1
+                BEGIN
+                    DECLARE curResSoap CURSOR LOCAL FAST_FORWARD FOR
+                        SELECT vm.sec, CAST(ISNULL(vm.med_cantidad1, 0) AS DECIMAL(18,4))
+                        FROM dbo.vt_medicinas vm
+                        WHERE vm.med_id_orden = @SalidaOrdenId
+                          AND vm.med_idProdu = @CodProdInt
+                          AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_tipo)), ''), 'M') IN ('M', 'I')
+                          AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_estado)), ''), 'Por Entregar') IN ('Por Entregar', 'Por Facturar')
+                          AND ISNULL(vm.med_cantidad1, 0) > 0
+                        ORDER BY vm.sec;
+
+                    OPEN curResSoap;
+                    FETCH NEXT FROM curResSoap INTO @IdResRow, @CantResRow;
+                    WHILE @@FETCH_STATUS = 0 AND @RestanteConsumirRes > 0
+                    BEGIN
+                        SET @UsarRes = CASE WHEN @CantResRow <= @RestanteConsumirRes THEN @CantResRow ELSE @RestanteConsumirRes END;
+                        IF (@CantResRow - @UsarRes) <= 0
+                        BEGIN
+                            UPDATE dbo.vt_medicinas
+                            SET med_cantidad1 = 0, med_estado = 'Aplicado en Hosp.'
+                            WHERE sec = @IdResRow;
+                        END
+                        ELSE
+                        BEGIN
+                            UPDATE dbo.vt_medicinas
+                            SET med_cantidad1 = @CantResRow - @UsarRes
+                            WHERE sec = @IdResRow;
+                        END
+                        SET @RestanteConsumirRes = @RestanteConsumirRes - @UsarRes;
+                        FETCH NEXT FROM curResSoap INTO @IdResRow, @CantResRow;
+                    END
+                    CLOSE curResSoap;
+                    DEALLOCATE curResSoap;
+                END
+            END
 
             -- Descargar físicamente stock_actual y liberar stock_reservado
             UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
@@ -763,6 +897,428 @@ public class FarmaciaService : IFarmaciaService
         }
         catch
         {
+            return false;
+        }
+    }
+
+    public async Task<List<ReservaActivaOrdenDto>> ObtenerReservasActivasOrdenAsync(int idOrden, int idLocalidad)
+    {
+        if (idOrden <= 0) return [];
+        int sedeId = idLocalidad > 0 ? idLocalidad : 1;
+
+        const string sql = @"
+            DECLARE @EsHosp BIT = 0;
+            IF EXISTS (SELECT 1 FROM dbo.vt_fichamedica fm WHERE fm.med_orden = @IdOrden AND ISNULL(fm.med_requiereHospitalizacion, 0) = 1)
+               OR EXISTS (SELECT 1 FROM dbo.hvt_ingresoHospitalizacion hi WHERE hi.idOrden = @IdOrden AND ISNULL(hi.estado, 'A') = 'A')
+            BEGIN
+                SET @EsHosp = 1;
+            END
+
+            SELECT
+                'MONITOREO' AS Origen,
+                m.id AS IdRegistro,
+                COALESCE(TRY_CAST(m.med_iddinamics AS INT), p.CODIGO, 0) AS CodigoProductoInt,
+                COALESCE(NULLIF(RTRIM(ISNULL(m.codigoprod, '')), ''), NULLIF(RTRIM(ISNULL(p.CODIGO_PRINCIPAL, '')), ''), CAST(ISNULL(p.CODIGO, 0) AS VARCHAR(50))) AS CodigoProducto,
+                ISNULL(m.proddescripcion, ISNULL(p.NOMBRE, '')) AS NombreProducto,
+                CAST(ISNULL(m.cantprod, 0) AS DECIMAL(18,4)) AS CantidadReservada,
+                COALESCE(NULLIF(RTRIM(ISNULL(m.med_medida, '')), ''), NULLIF(RTRIM(ISNULL(p.UNIDAD_MEDIDA, '')), ''), 'UNIDAD') AS UnidadMedida,
+                CAST(COALESCE(NULLIF(m.precioprod, 0), p.VALOR_UNITARIO, 0) AS DECIMAL(18,4)) AS PrecioUnitario,
+                ISNULL(m.med_bodega, '') AS Bodega,
+                ISNULL(NULLIF(RTRIM(ISNULL(m.via, '')), ''), 'IV') AS Via,
+                ISNULL(m.indicacionesprod, '') AS Indicaciones,
+                ISNULL(m.med_iva, ISNULL(p.PORCENTAJEIMPUESTO, '')) AS ImpuestoIva
+            FROM dbo.hvt_cabMonitoreoMedBC m
+            LEFT JOIN dbo.PRODUCTO p ON p.CODIGO = TRY_CAST(m.med_iddinamics AS INT)
+                OR (TRY_CAST(m.med_iddinamics AS INT) IS NULL AND (p.CODIGO_PRINCIPAL = m.codigoprod OR CAST(p.CODIGO AS VARCHAR(50)) = m.codigoprod))
+            WHERE m.ordenId = @IdOrden
+              AND m.modulo = 'Monitoreo'
+              AND ISNULL(m.estado, 'A') = 'A'
+              AND ISNULL(m.grupo, '') = 'PENDIENTE'
+              AND ISNULL(m.cantprod, 0) > 0
+
+            UNION ALL
+
+            SELECT
+                'RECETA_SOAP' AS Origen,
+                vm.sec AS IdRegistro,
+                ISNULL(vm.med_idProdu, 0) AS CodigoProductoInt,
+                COALESCE(NULLIF(RTRIM(ISNULL(p.CODIGO_PRINCIPAL, '')), ''), CAST(ISNULL(vm.med_idProdu, 0) AS VARCHAR(50))) AS CodigoProducto,
+                COALESCE(NULLIF(RTRIM(ISNULL(p.NOMBRE, '')), ''), ISNULL(vm.med_otroMedicamento, '')) AS NombreProducto,
+                CAST(ISNULL(vm.med_cantidad1, 0) AS DECIMAL(18,4)) AS CantidadReservada,
+                COALESCE(NULLIF(RTRIM(ISNULL(p.UNIDAD_MEDIDA, '')), ''), 'UNIDAD') AS UnidadMedida,
+                CAST(ISNULL(p.VALOR_UNITARIO, 0) AS DECIMAL(18,4)) AS PrecioUnitario,
+                '' AS Bodega,
+                'PO' AS Via,
+                ISNULL(vm.med_indicaciones, '') AS Indicaciones,
+                ISNULL(p.PORCENTAJEIMPUESTO, '') AS ImpuestoIva
+            FROM dbo.vt_medicinas vm
+            LEFT JOIN dbo.PRODUCTO p ON p.CODIGO = vm.med_idProdu
+            WHERE @EsHosp = 1
+              AND vm.med_id_orden = @IdOrden
+              AND ISNULL(vm.med_idProdu, 0) > 0
+              AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_tipo)), ''), 'M') IN ('M', 'I')
+              AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_estado)), ''), 'Por Entregar') IN ('Por Entregar', 'Por Facturar')
+              AND CAST(ISNULL(vm.med_cantidad1, 0) AS DECIMAL(18,4)) > 0
+            ORDER BY Origen, IdRegistro;";
+
+        try
+        {
+            return (await _db.QueryAsync<ReservaActivaOrdenDto>(sql, new { IdOrden = idOrden, IdLocalidad = sedeId })).ToList();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Error al consultar reservas activas de Orden {IdOrden}", idOrden);
+            return [];
+        }
+    }
+
+    public async Task<int> LiberarReservasSobrantesOrdenAsync(int idOrden, int idLocalidad, int idUsuario, string motivo)
+    {
+        if (idOrden <= 0) return 0;
+        int sedeId = idLocalidad > 0 ? idLocalidad : 1;
+        int userId = idUsuario > 0 ? idUsuario : 1;
+
+        const string sql = @"
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+
+            DECLARE @Liberadas INT = 0;
+            DECLARE @SucursalOrden INT = @IdLocalidad;
+            SELECT TOP 1 @SucursalOrden = ISNULL(NULLIF(ordenAten_idlocalidad, 0), @IdLocalidad)
+            FROM dbo.vt_ordenAtencion
+            WHERE ordenAten_id = @IdOrden;
+
+            DECLARE @EsHosp BIT = 0;
+            IF EXISTS (SELECT 1 FROM dbo.vt_fichamedica fm WHERE fm.med_orden = @IdOrden AND ISNULL(fm.med_requiereHospitalizacion, 0) = 1)
+               OR EXISTS (SELECT 1 FROM dbo.hvt_ingresoHospitalizacion hi WHERE hi.idOrden = @IdOrden AND ISNULL(hi.estado, 'A') = 'A')
+            BEGIN
+                SET @EsHosp = 1;
+            END
+
+            -- 1. Liberar reservas sobrantes en Monitoreo 24h (hvt_cabMonitoreoMedBC PENDIENTE)
+            DECLARE @IdRow INT, @CodProd INT, @CodStr VARCHAR(50), @CantRes DECIMAL(18,4), @LocRow INT;
+            DECLARE curMon CURSOR LOCAL FAST_FORWARD FOR
+                SELECT id, ISNULL(TRY_CAST(med_iddinamics AS INT), 0), ISNULL(RTRIM(codigoprod), ''), CAST(ISNULL(cantprod, 0) AS DECIMAL(18,4)), ISNULL(NULLIF(localidad, 0), @SucursalOrden)
+                FROM dbo.hvt_cabMonitoreoMedBC WITH (UPDLOCK, HOLDLOCK)
+                WHERE ordenId = @IdOrden AND modulo = 'Monitoreo' AND ISNULL(estado, 'A') = 'A' AND ISNULL(grupo, '') = 'PENDIENTE' AND ISNULL(cantprod, 0) > 0;
+
+            OPEN curMon;
+            FETCH NEXT FROM curMon INTO @IdRow, @CodProd, @CodStr, @CantRes, @LocRow;
+            WHILE @@FETCH_STATUS = 0
+            BEGIN
+                IF @CodProd <= 0
+                BEGIN
+                    SELECT TOP 1 @CodProd = p.CODIGO FROM dbo.PRODUCTO p
+                    WHERE p.CODIGO_PRINCIPAL = @CodStr OR CAST(p.CODIGO AS VARCHAR(50)) = @CodStr;
+                END
+
+                IF @CodProd > 0 AND @CantRes > 0
+                BEGIN
+                    DECLARE @IdEmpM INT = NULL, @StkActM DECIMAL(18,4) = 0, @StkResM DECIMAL(18,4) = 0, @CostoM DECIMAL(18,4) = 0;
+                    SELECT TOP 1 @IdEmpM = e.id_empresa, @StkActM = e.stock_actual, @StkResM = ISNULL(e.stock_reservado, 0), @CostoM = ISNULL(e.costo_promedio, 0)
+                    FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
+                    WHERE e.codigo_producto = @CodProd AND e.id_sucursal = @LocRow;
+
+                    IF @IdEmpM IS NOT NULL
+                    BEGIN
+                        UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
+                        SET stock_reservado = CASE WHEN @StkResM <= @CantRes THEN 0 ELSE @StkResM - @CantRes END,
+                            fecha_actualizacion = SYSUTCDATETIME()
+                        WHERE codigo_producto = @CodProd AND id_sucursal = @LocRow AND id_empresa = @IdEmpM;
+
+                        INSERT INTO dbo.ECONTAX_INVENTARIO_MOVIMIENTO (
+                            codigo_producto, id_empresa, id_sucursal, tipo_movimiento,
+                            cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
+                            metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
+                        ) VALUES (
+                            @CodProd, @IdEmpM, @LocRow, 'RESERVA_LIBERADA',
+                            @CantRes, @CostoM, ROUND(@CantRes * @CostoM, 4), @StkActM, ROUND(@StkActM * @CostoM, 4),
+                            'PROMEDIO', 'CIERRE_ORDEN', 'ORDEN:' + CAST(@IdOrden AS VARCHAR(20)), @IdUsuario, SYSUTCDATETIME(),
+                            @Motivo + ' · Orden #' + CAST(@IdOrden AS VARCHAR(20))
+                        );
+                    END
+                END
+
+                UPDATE dbo.hvt_cabMonitoreoMedBC
+                SET estado = 'C', grupo = 'LIBERADO_CIERRE', cantprod = 0, observaciones = LEFT(ISNULL(observaciones + ' · ', '') + @Motivo, 280)
+                WHERE id = @IdRow;
+
+                SET @Liberadas = @Liberadas + 1;
+                FETCH NEXT FROM curMon INTO @IdRow, @CodProd, @CodStr, @CantRes, @LocRow;
+            END
+            CLOSE curMon;
+            DEALLOCATE curMon;
+
+            -- 2. Liberar reservas sobrantes en Quirófano si hubiera alguna PENDIENTE sin despachar
+            DECLARE curQui CURSOR LOCAL FAST_FORWARD FOR
+                SELECT id, ISNULL(RTRIM(CONVERT(VARCHAR(50), codigoprod)), ''), CAST(ISNULL(cantprod, 0) AS DECIMAL(18,4)), ISNULL(NULLIF(localidad, 0), @SucursalOrden)
+                FROM dbo.qvt_productosUtilizados WITH (UPDLOCK, HOLDLOCK)
+                WHERE ordenId = @IdOrden AND ISNULL(estado, 'Vigente') IN ('Vigente', 'A')
+                  AND ISNULL(observaciones, '') NOT LIKE '%[[]FARMACIA:ENTREGADO]%' AND ISNULL(cantprod, 0) > 0;
+
+            OPEN curQui;
+            FETCH NEXT FROM curQui INTO @IdRow, @CodStr, @CantRes, @LocRow;
+            WHILE @@FETCH_STATUS = 0
+            BEGIN
+                SET @CodProd = 0;
+                SELECT TOP 1 @CodProd = p.CODIGO FROM dbo.PRODUCTO p
+                WHERE p.CODIGO_PRINCIPAL = @CodStr OR CAST(p.CODIGO AS VARCHAR(50)) = @CodStr;
+
+                IF @CodProd > 0 AND @CantRes > 0
+                BEGIN
+                    DECLARE @IdEmpQ INT = NULL, @StkActQ DECIMAL(18,4) = 0, @StkResQ DECIMAL(18,4) = 0, @CostoQ DECIMAL(18,4) = 0;
+                    SELECT TOP 1 @IdEmpQ = e.id_empresa, @StkActQ = e.stock_actual, @StkResQ = ISNULL(e.stock_reservado, 0), @CostoQ = ISNULL(e.costo_promedio, 0)
+                    FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
+                    WHERE e.codigo_producto = @CodProd AND e.id_sucursal = @LocRow;
+
+                    IF @IdEmpQ IS NOT NULL
+                    BEGIN
+                        UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
+                        SET stock_reservado = CASE WHEN @StkResQ <= @CantRes THEN 0 ELSE @StkResQ - @CantRes END,
+                            fecha_actualizacion = SYSUTCDATETIME()
+                        WHERE codigo_producto = @CodProd AND id_sucursal = @LocRow AND id_empresa = @IdEmpQ;
+
+                        INSERT INTO dbo.ECONTAX_INVENTARIO_MOVIMIENTO (
+                            codigo_producto, id_empresa, id_sucursal, tipo_movimiento,
+                            cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
+                            metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
+                        ) VALUES (
+                            @CodProd, @IdEmpQ, @LocRow, 'RESERVA_LIBERADA',
+                            @CantRes, @CostoQ, ROUND(@CantRes * @CostoQ, 4), @StkActQ, ROUND(@StkActQ * @CostoQ, 4),
+                            'PROMEDIO', 'CIERRE_ORDEN', 'ORDEN:' + CAST(@IdOrden AS VARCHAR(20)), @IdUsuario, SYSUTCDATETIME(),
+                            @Motivo + ' · Quirófano Orden #' + CAST(@IdOrden AS VARCHAR(20))
+                        );
+                    END
+                END
+
+                UPDATE dbo.qvt_productosUtilizados
+                SET estado = 'Cerrado', cantprod = 0, observaciones = LEFT(ISNULL(observaciones + ' · ', '') + @Motivo, 280)
+                WHERE id = @IdRow;
+
+                SET @Liberadas = @Liberadas + 1;
+                FETCH NEXT FROM curQui INTO @IdRow, @CodStr, @CantRes, @LocRow;
+            END
+            CLOSE curQui;
+            DEALLOCATE curQui;
+
+            -- 3. Si es orden hospitalizada, liberar también reservas sobrantes de la receta SOAP (vt_medicinas) que no se usaron
+            IF @EsHosp = 1
+            BEGIN
+                DECLARE curSoap CURSOR LOCAL FAST_FORWARD FOR
+                    SELECT sec, ISNULL(med_idProdu, 0), CAST(ISNULL(med_cantidad1, 0) AS DECIMAL(18,4))
+                    FROM dbo.vt_medicinas WITH (UPDLOCK, HOLDLOCK)
+                    WHERE med_id_orden = @IdOrden
+                      AND ISNULL(NULLIF(LTRIM(RTRIM(med_tipo)), ''), 'M') IN ('M', 'I')
+                      AND ISNULL(NULLIF(LTRIM(RTRIM(med_estado)), ''), 'Por Entregar') IN ('Por Entregar', 'Por Facturar')
+                      AND CAST(ISNULL(med_cantidad1, 0) AS DECIMAL(18,4)) > 0;
+
+                OPEN curSoap;
+                FETCH NEXT FROM curSoap INTO @IdRow, @CodProd, @CantRes;
+                WHILE @@FETCH_STATUS = 0
+                BEGIN
+                    IF @CodProd > 0 AND @CantRes > 0
+                    BEGIN
+                        DECLARE @IdEmpS INT = NULL, @SucS INT = @SucursalOrden, @StkActS DECIMAL(18,4) = 0, @StkResS DECIMAL(18,4) = 0, @CostoS DECIMAL(18,4) = 0;
+                        SELECT TOP 1 @IdEmpS = e.id_empresa, @SucS = e.id_sucursal, @StkActS = e.stock_actual, @StkResS = ISNULL(e.stock_reservado, 0), @CostoS = ISNULL(e.costo_promedio, 0)
+                        FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
+                        WHERE e.codigo_producto = @CodProd
+                          AND (e.id_sucursal = @SucursalOrden OR ISNULL(e.stock_reservado, 0) >= @CantRes)
+                        ORDER BY CASE WHEN e.id_sucursal = @SucursalOrden THEN 0 ELSE 1 END, ISNULL(e.stock_reservado, 0) DESC;
+
+                        IF @IdEmpS IS NOT NULL
+                        BEGIN
+                            UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
+                            SET stock_reservado = CASE WHEN @StkResS <= @CantRes THEN 0 ELSE @StkResS - @CantRes END,
+                                fecha_actualizacion = SYSUTCDATETIME()
+                            WHERE codigo_producto = @CodProd AND id_sucursal = @SucS AND id_empresa = @IdEmpS;
+
+                            INSERT INTO dbo.ECONTAX_INVENTARIO_MOVIMIENTO (
+                                codigo_producto, id_empresa, id_sucursal, tipo_movimiento,
+                                cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
+                                metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
+                            ) VALUES (
+                                @CodProd, @IdEmpS, @SucS, 'RESERVA_LIBERADA',
+                                @CantRes, @CostoS, ROUND(@CantRes * @CostoS, 4), @StkActS, ROUND(@StkActS * @CostoS, 4),
+                                'PROMEDIO', 'CIERRE_ORDEN', 'ORDEN:' + CAST(@IdOrden AS VARCHAR(20)), @IdUsuario, SYSUTCDATETIME(),
+                                @Motivo + ' · Receta Hosp. Orden #' + CAST(@IdOrden AS VARCHAR(20))
+                            );
+                        END
+                    END
+
+                    UPDATE dbo.vt_medicinas
+                    SET med_cantidad1 = 0, med_estado = 'Cerrado Hosp.', med_observaciones = LEFT(ISNULL(med_observaciones + ' · ', '') + @Motivo, 240)
+                    WHERE sec = @IdRow;
+
+                    SET @Liberadas = @Liberadas + 1;
+                    FETCH NEXT FROM curSoap INTO @IdRow, @CodProd, @CantRes;
+                END
+                CLOSE curSoap;
+                DEALLOCATE curSoap;
+            END
+
+            COMMIT TRANSACTION;
+            SELECT @Liberadas;";
+
+        try
+        {
+            var total = await _db.ExecuteScalarAsync<int>(sql, new
+            {
+                IdOrden = idOrden,
+                IdLocalidad = sedeId,
+                IdUsuario = userId,
+                Motivo = string.IsNullOrWhiteSpace(motivo) ? "Liberación automática de sobrante reservado al cerrar atención" : motivo
+            });
+            if (total > 0) _inventarioService.InvalidarCacheCatalogo();
+            return total;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error liberando reservas sobrantes de Orden {IdOrden}", idOrden);
+            return 0;
+        }
+    }
+
+    public async Task<bool> RevertirSalidaClinicaDirectaAsync(string origenTabla, int idRegistro, int idOrden, int idLocalidad, int idUsuario, string motivo)
+    {
+        if (idRegistro <= 0 || idOrden <= 0) return false;
+        var tabla = string.Equals(origenTabla, "MON", StringComparison.OrdinalIgnoreCase) ? "MON" : "QUI";
+        int sedeId = idLocalidad > 0 ? idLocalidad : 1;
+        int userId = idUsuario > 0 ? idUsuario : 1;
+
+        const string sql = @"
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+
+            IF EXISTS (
+                SELECT 1 FROM dbo.vt_ordenAtencion WITH (UPDLOCK, HOLDLOCK)
+                WHERE ordenAten_id = @IdOrden AND ISNULL(ordenaten_factura, 'N') = 'S' AND ISNULL(ordenaten_numfacBC, '') NOT LIKE 'PROF-%'
+            )
+            BEGIN
+                ROLLBACK TRANSACTION;
+                SELECT 0;
+                RETURN;
+            END
+
+            DECLARE @CodProdInt INT = 0, @CodProdStr VARCHAR(50) = '', @Cant DECIMAL(18,4) = 0, @Loc INT = @IdLocalidad, @YaEntregado BIT = 0;
+
+            IF @OrigenTabla = 'MON'
+            BEGIN
+                SELECT TOP 1
+                    @CodProdInt = ISNULL(TRY_CAST(med_iddinamics AS INT), 0),
+                    @CodProdStr = ISNULL(RTRIM(codigoprod), ''),
+                    @Cant = CAST(ISNULL(cantprod, 0) AS DECIMAL(18,4)),
+                    @Loc = ISNULL(NULLIF(localidad, 0), @IdLocalidad),
+                    @YaEntregado = CASE WHEN ISNULL(grupo, '') = 'ENTREGADO' THEN 1 ELSE 0 END
+                FROM dbo.hvt_cabMonitoreoMedBC WITH (UPDLOCK, HOLDLOCK)
+                WHERE id = @IdRegistro AND ordenId = @IdOrden;
+            END
+            ELSE
+            BEGIN
+                SELECT TOP 1
+                    @CodProdStr = ISNULL(RTRIM(CONVERT(VARCHAR(50), codigoprod)), ''),
+                    @Cant = CAST(ISNULL(cantprod, 0) AS DECIMAL(18,4)),
+                    @Loc = ISNULL(NULLIF(localidad, 0), @IdLocalidad),
+                    @YaEntregado = CASE WHEN ISNULL(observaciones, '') LIKE '%[[]FARMACIA:ENTREGADO]%' THEN 1 ELSE 0 END
+                FROM dbo.qvt_productosUtilizados WITH (UPDLOCK, HOLDLOCK)
+                WHERE id = @IdRegistro AND ordenId = @IdOrden;
+            END
+
+            IF @Cant <= 0
+            BEGIN
+                ROLLBACK TRANSACTION;
+                SELECT 0;
+                RETURN;
+            END
+
+            IF @CodProdInt <= 0
+            BEGIN
+                SELECT TOP 1 @CodProdInt = p.CODIGO FROM dbo.PRODUCTO p
+                WHERE p.CODIGO_PRINCIPAL = @CodProdStr OR CAST(p.CODIGO AS VARCHAR(50)) = @CodProdStr;
+            END
+
+            IF @CodProdInt > 0
+            BEGIN
+                DECLARE @IdEmp INT = NULL, @StkAct DECIMAL(18,4) = 0, @StkRes DECIMAL(18,4) = 0, @Costo DECIMAL(18,4) = 0;
+                SELECT TOP 1 @IdEmp = e.id_empresa, @StkAct = e.stock_actual, @StkRes = ISNULL(e.stock_reservado, 0), @Costo = ISNULL(e.costo_promedio, 0)
+                FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
+                WHERE e.codigo_producto = @CodProdInt AND e.id_sucursal = @Loc;
+
+                IF @IdEmp IS NOT NULL
+                BEGIN
+                    IF @YaEntregado = 1
+                    BEGIN
+                        DECLARE @NuevoStk DECIMAL(18,4) = @StkAct + @Cant;
+                        UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
+                        SET stock_actual = @NuevoStk, fecha_actualizacion = SYSUTCDATETIME()
+                        WHERE codigo_producto = @CodProdInt AND id_sucursal = @Loc AND id_empresa = @IdEmp;
+
+                        -- Devolver a los lotes originales registrados en vt_salidaClinicaLote
+                        UPDATE l
+                        SET l.cantidad_disponible = l.cantidad_disponible + (s.Cantidad - s.Devuelto - s.Merma)
+                        FROM dbo.ECONTAX_INVENTARIO_LOTE l
+                        INNER JOIN dbo.vt_salidaClinicaLote s ON s.IdLote = l.id_lote
+                        WHERE s.Origen = @OrigenTabla AND s.IdRegistro = @IdRegistro AND s.IdLote > 0 AND (s.Cantidad - s.Devuelto - s.Merma) > 0;
+
+                        DELETE FROM dbo.vt_salidaClinicaLote
+                        WHERE Origen = @OrigenTabla AND IdRegistro = @IdRegistro;
+
+                        INSERT INTO dbo.ECONTAX_INVENTARIO_MOVIMIENTO (
+                            codigo_producto, id_empresa, id_sucursal, tipo_movimiento,
+                            cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
+                            metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
+                        ) VALUES (
+                            @CodProdInt, @IdEmp, @Loc, 'ENTRADA',
+                            @Cant, @Costo, ROUND(@Cant * @Costo, 4), @NuevoStk, ROUND(@NuevoStk * @Costo, 4),
+                            'PROMEDIO', 'REVERSO_CLINICO', 'ORDEN:' + CAST(@IdOrden AS VARCHAR(20)), @IdUsuario, SYSUTCDATETIME(),
+                            @Motivo + ' · Orden #' + CAST(@IdOrden AS VARCHAR(20))
+                        );
+                    END
+                    ELSE
+                    BEGIN
+                        UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
+                        SET stock_reservado = CASE WHEN @StkRes <= @Cant THEN 0 ELSE @StkRes - @Cant END,
+                            fecha_actualizacion = SYSUTCDATETIME()
+                        WHERE codigo_producto = @CodProdInt AND id_sucursal = @Loc AND id_empresa = @IdEmp;
+
+                        INSERT INTO dbo.ECONTAX_INVENTARIO_MOVIMIENTO (
+                            codigo_producto, id_empresa, id_sucursal, tipo_movimiento,
+                            cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
+                            metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
+                        ) VALUES (
+                            @CodProdInt, @IdEmp, @Loc, 'RESERVA_LIBERADA',
+                            @Cant, @Costo, ROUND(@Cant * @Costo, 4), @StkAct, ROUND(@StkAct * @Costo, 4),
+                            'PROMEDIO', 'REVERSO_CLINICO', 'ORDEN:' + CAST(@IdOrden AS VARCHAR(20)), @IdUsuario, SYSUTCDATETIME(),
+                            @Motivo + ' · Orden #' + CAST(@IdOrden AS VARCHAR(20))
+                        );
+                    END
+                END
+            END
+
+            IF @OrigenTabla = 'MON'
+                DELETE FROM dbo.hvt_cabMonitoreoMedBC WHERE id = @IdRegistro AND ordenId = @IdOrden;
+            ELSE
+                DELETE FROM dbo.qvt_productosUtilizados WHERE id = @IdRegistro AND ordenId = @IdOrden;
+
+            COMMIT TRANSACTION;
+            SELECT 1;";
+
+        try
+        {
+            var ok = await _db.ExecuteScalarAsync<int>(sql, new
+            {
+                OrigenTabla = tabla,
+                IdRegistro = idRegistro,
+                IdOrden = idOrden,
+                IdLocalidad = sedeId,
+                IdUsuario = userId,
+                Motivo = string.IsNullOrWhiteSpace(motivo) ? "Anulación de registro clínico antes de facturar" : motivo
+            }) > 0;
+            if (ok) _inventarioService.InvalidarCacheCatalogo();
+            return ok;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error al revertir salida clínica {Origen} #{IdRegistro}", tabla, idRegistro);
             return false;
         }
     }

@@ -287,6 +287,7 @@ public class MonitoreoMedInputModel
     public string IdBC { get; set; } = string.Empty;
     public string Medida { get; set; } = string.Empty;
     public string Bodega { get; set; } = string.Empty;
+    public bool SoloReservar { get; set; }
 }
 
 public class MonitoreoMedicamentoDto
@@ -303,10 +304,29 @@ public class MonitoreoMedicamentoDto
     public string Codigo { get; set; } = string.Empty;
     public string Bodega { get; set; } = string.Empty;
     public string Medida { get; set; } = string.Empty;
+    public decimal PrecioUnitario { get; set; }
+    public string IdBC { get; set; } = string.Empty;
+    public string Iva { get; set; } = string.Empty;
     public string EstadoFarmacia { get; set; } = "PENDIENTE";
     public string DetalleFarmacia { get; set; } = string.Empty;
     public string? Iniciales { get; set; }
     public string? Funcion { get; set; }
+}
+
+public class ReservaActivaOrdenDto
+{
+    public string Origen { get; set; } = string.Empty; // "MONITOREO" o "RECETA_SOAP"
+    public int IdRegistro { get; set; }
+    public int CodigoProductoInt { get; set; }
+    public string CodigoProducto { get; set; } = string.Empty;
+    public string NombreProducto { get; set; } = string.Empty;
+    public decimal CantidadReservada { get; set; }
+    public string UnidadMedida { get; set; } = "UND";
+    public decimal PrecioUnitario { get; set; }
+    public string Bodega { get; set; } = string.Empty;
+    public string Via { get; set; } = "IV";
+    public string Indicaciones { get; set; } = string.Empty;
+    public string ImpuestoIva { get; set; } = string.Empty;
 }
 
 public class MonitoreoHospitalarioSheetDto

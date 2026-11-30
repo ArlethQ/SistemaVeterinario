@@ -58,15 +58,18 @@ public class QuirofanoService : IQuirofanoService
 {
     private readonly ISqlDataService _db;
     private readonly IInventarioService _inventarioService;
+    private readonly IFarmaciaService? _farmaciaService;
     private readonly ILogger<QuirofanoService> _logger;
 
     public QuirofanoService(
         ISqlDataService db,
         IInventarioService inventarioService,
-        ILogger<QuirofanoService> logger)
+        ILogger<QuirofanoService> logger,
+        IFarmaciaService? farmaciaService = null)
     {
         _db = db;
         _inventarioService = inventarioService;
+        _farmaciaService = farmaciaService;
         _logger = logger;
     }
 
@@ -418,6 +421,11 @@ public class QuirofanoService : IQuirofanoService
     {
         try
         {
+            if (_farmaciaService is not null)
+            {
+                return await _farmaciaService.RevertirSalidaClinicaDirectaAsync("QUI", idProducto, idOrden, 1, 1, "Retiro de insumo en quirófano");
+            }
+
             return await _db.ExecuteAsync("DELETE FROM qvt_productosUtilizados WHERE id = @Id AND ordenId = @OrdenId AND ISNULL(observaciones, '') NOT LIKE '%[[]FARMACIA:ENTREGADO]%'", new { Id = idProducto, OrdenId = idOrden }) > 0;
         }
         catch (Exception ex)
@@ -1753,6 +1761,34 @@ public class QuirofanoService : IQuirofanoService
                         @Rpta18, @Rpta19, @Rpta20, @Rpta21,
                         @IdUsuario, @IdLocalidad, @Cerrado
                     )", p);
+            }
+
+            if (_farmaciaService is not null && dto.IdOrden > 0)
+            {
+                var sigueHospitalizado = await _db.ExecuteScalarAsync<int>(@"
+                    SELECT CASE
+                        WHEN EXISTS (
+                            SELECT 1 FROM dbo.vt_fichamedica
+                            WHERE med_orden = @IdOrden AND ISNULL(med_requiereHospitalizacion, 0) = 1
+                        ) AND NOT EXISTS (
+                            SELECT 1 FROM dbo.hvt_cabMonitoreo
+                            WHERE idOrden = @IdOrden AND cierre = 'S'
+                        ) THEN 1
+                        WHEN EXISTS (
+                            SELECT 1 FROM dbo.hvt_ingresoHospitalizacion
+                            WHERE idOrden = @IdOrden AND ISNULL(estado, 'A') = 'A'
+                        ) THEN 1
+                        ELSE 0
+                    END", new { dto.IdOrden }) > 0;
+
+                if (!sigueHospitalizado)
+                {
+                    await _farmaciaService.LiberarReservasSobrantesOrdenAsync(
+                        dto.IdOrden,
+                        idLocalidad,
+                        idUsuario,
+                        "Liberación automática al cerrar verificación quirúrgica");
+                }
             }
 
             try

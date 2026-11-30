@@ -2,6 +2,7 @@
 @page "/kardex/enfermeria/{Orden:int}/{Nhcl:int}"
 @inject IKardexService KardexService
 @inject IInventarioService InventarioService
+@inject IFarmaciaService FarmaciaService
 @inject IReportExportService ReportService
 @inject SessionStateService Session
 @inject NavigationManager Nav
@@ -117,6 +118,28 @@
             }
         </div>
         <div class="kardex-body">
+            @if (_reservasOrden.Count > 0)
+            {
+                <div class="alert alert-warning py-2 px-3 mb-2 small">
+                    <div class="fw-bold mb-1">
+                        📦 Medicamentos apartados en reserva para esta orden (solo se descuenta y cobra lo que se administre al paciente):
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                        @foreach (var r in _reservasOrden)
+                        {
+                            <div class="d-inline-flex align-items-center gap-2 bg-white border rounded px-2 py-1 shadow-sm">
+                                <span class="fw-semibold">@r.NombreProducto</span>
+                                <span class="badge bg-warning-subtle text-dark border">Quedan @r.CantidadReservada.ToString("0.##") @r.UnidadMedida en reserva</span>
+                                <button type="button" class="btn btn-sm btn-success py-0 px-2 fw-semibold"
+                                        @onclick="() => SeleccionarDesdeReserva(r)">
+                                    💊 Usar para aplicar
+                                </button>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+
             <div class="kardex-search-row">
                 <div class="kardex-search">
                     <div class="input-group"><span class="input-group-text"><i class="bi bi-search" aria-hidden="true"></i></span>
@@ -125,7 +148,7 @@
                     </div>
                 </div>
                 <div class="kardex-stock-note">
-                    <i class="bi bi-info-circle" aria-hidden="true"></i> Consulta el inventario disponible en bodega descontando reservas activas.
+                    <i class="bi bi-info-circle" aria-hidden="true"></i> Al registrar la administración se descuenta solo la dosis aplicada (tomando primero de la reserva de esta orden).
                 </div>
             </div>
 
@@ -144,7 +167,7 @@
                                     <th>Acción</th>
                                     <th>Código</th>
                                     <th>Fármaco / Descripción</th>
-                                    <th class="text-end">Stock Disp.</th>
+                                    <th class="text-end">Disp. Orden</th>
                                     <th class="text-end">Precio</th>
                                     <th>Medida</th>
                                     <th>IVA</th>
@@ -156,7 +179,9 @@
                                 {
                                     <tr>
                                         <td class="text-center">
-                                            <button type="button" class="kardex-button kardex-compact kardex-select"                                                    disabled="@(prod.Inventory <= 0)"                                                    title="@(prod.Inventory <= 0 ? "Producto sin stock disponible" : "Seleccionar producto")"
+                                            <button type="button" class="kardex-button kardex-compact kardex-select"
+                                                    disabled="@(prod.DisponibleParaOrden <= 0)"
+                                                    title="@(prod.DisponibleParaOrden <= 0 ? "Producto sin stock disponible" : "Seleccionar producto")"
                                                     @onclick="() => SeleccionarProducto(prod)">
                                                 <i class="bi bi-check2" aria-hidden="true"></i> Seleccionar
                                             </button>
@@ -164,7 +189,11 @@
                                         <td class="fw-bold">@prod.Number</td>
                                         <td>@prod.DisplayName</td>
                                         <td class="text-end">
-                                            <span class="kardex-chip @(prod.Inventory <= 0 ? "kardex-no-stock" : "")">@prod.Inventory.ToString("N2")</span>
+                                            <span class="kardex-chip @(prod.DisponibleParaOrden <= 0 ? "kardex-no-stock" : "")">@prod.DisponibleParaOrden.ToString("N2")</span>
+                                            @if (prod.ReservadoEnOrden > 0)
+                                            {
+                                                <span class="badge bg-warning-subtle text-dark border ms-1">@prod.ReservadoEnOrden.ToString("0.##") en reserva</span>
+                                            }
                                         </td>
                                         <td class="text-end">@prod.UnitPrice.ToString("C2")</td>
                                         <td>@prod.BaseUnitOfMeasureCode</td>
@@ -452,6 +481,7 @@ else
     private List<ProductoUtilizadoDto> _registros = [];
     private List<KardexSabanaItemDto> _sabana = [];
     private List<FarmacoStockDto> _productosEncontrados = [];
+    private List<ReservaActivaOrdenDto> _reservasOrden = [];
 
     private KardexRegistroInputModel _formInput = new();
     private string _textoBusquedaProd = string.Empty;
@@ -543,7 +573,8 @@ else
         var tHeader = KardexService.ObtenerCabeceraPacienteAsync(Orden, Nhcl);
         var tReg = KardexService.ObtenerProductosUtilizadosAsync(Orden);
         var tSab = KardexService.ConstruirSabanaKardex5DiasAsync(Orden, Nhcl);
-        await Task.WhenAll(tHeader, tReg, tSab);
+        var tRes = Orden > 0 ? FarmaciaService.ObtenerReservasActivasOrdenAsync(Orden, Session.Localidad) : Task.FromResult(new List<ReservaActivaOrdenDto>());
+        await Task.WhenAll(tHeader, tReg, tSab, tRes);
 
         var header = await tHeader;
         if (header != null && header.Nhcl > 0)
@@ -551,10 +582,13 @@ else
             Nhcl = header.Nhcl;
         }
 
-        _paciente = header ?? new PacienteHeaderDto();        if (header is null || header.Nhcl <= 0)            MostrarAlerta("No se encontraron los datos reales del paciente para esta orden.", false);
+        _paciente = header ?? new PacienteHeaderDto();
+        if (header is null || header.Nhcl <= 0)
+            MostrarAlerta("No se encontraron los datos reales del paciente para esta orden.", false);
 
         _registros = await tReg;
         _sabana = await tSab;
+        _reservasOrden = await tRes;
 
         if (_formInput.FuncionarioId == 0 && _funcionarios.Count > 0)
         {
@@ -589,7 +623,7 @@ else
         try
         {
             _productosEncontrados = await InventarioService.BuscarMedicamentosConStockAsync(
-                _textoBusquedaProd.Trim(), Session.Localidad, Session.Apostrofe);
+                _textoBusquedaProd.Trim(), Session.Localidad, Session.Apostrofe, Orden);
             _mostrarModalProductos = _productosEncontrados.Count > 0;
         }
         finally
@@ -612,7 +646,7 @@ else
         try
         {
             _productosEncontrados = await InventarioService.BuscarMedicamentosConStockAsync(
-                _textoBusquedaProd.Trim(), Session.Localidad, Session.Apostrofe);
+                _textoBusquedaProd.Trim(), Session.Localidad, Session.Apostrofe, Orden);
             _mostrarModalProductos = _productosEncontrados.Count > 0;
             if (_mostrarModalProductos)
             {
@@ -642,12 +676,40 @@ else
         _alertaMensaje = null;
         _formInput.CodigoProd = prod.Number;
         _formInput.ProdDescripcion = prod.DisplayName;
-        _formInput.StockDisponible = prod.Inventory;
+        _formInput.StockDisponible = prod.DisponibleParaOrden;
         _formInput.PrecioProd = prod.UnitPrice;
         _formInput.Iva = prod.TaxGroupCode;
         _formInput.IdDinamics = prod.Id;
         _formInput.UnidadMedida = prod.BaseUnitOfMeasureCode;
         _formInput.Bodega = prod.Location;
+        _formInput.Tipo = "FARMACO";
+        _mostrarModalProductos = false;
+        _textoBusquedaProd = string.Empty;
+    }
+
+    private void SeleccionarDesdeReserva(ReservaActivaOrdenDto r)
+    {
+        _alertaMensaje = null;
+        _formInput.CodigoProd = r.CodigoProducto;
+        _formInput.ProdDescripcion = r.NombreProducto;
+        _formInput.StockDisponible = r.CantidadReservada;
+        _formInput.PrecioProd = r.PrecioUnitario;
+        _formInput.Iva = r.ImpuestoIva;
+        _formInput.IdDinamics = r.CodigoProductoInt > 0 ? r.CodigoProductoInt.ToString() : r.CodigoProducto;
+        _formInput.UnidadMedida = r.UnidadMedida;
+        _formInput.Bodega = r.Bodega;
+        _formInput.CantProd = Math.Min(1m, r.CantidadReservada);
+        if (!string.IsNullOrWhiteSpace(r.Via) && _vias.Any(v => v.Via.Equals(r.Via, StringComparison.OrdinalIgnoreCase)))
+        {
+            _formInput.Via = r.Via;
+        }
+        else if (string.IsNullOrWhiteSpace(_formInput.Via) && _vias.Count > 0)
+        {
+            _formInput.Via = _vias[0].Via;
+        }
+        _formInput.IndicacionesProd = !string.IsNullOrWhiteSpace(r.Indicaciones)
+            ? r.Indicaciones
+            : "Dosis administrada desde reserva de la orden";
         _formInput.Tipo = "FARMACO";
         _mostrarModalProductos = false;
         _textoBusquedaProd = string.Empty;

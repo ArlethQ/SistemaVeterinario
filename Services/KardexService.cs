@@ -25,6 +25,7 @@ public class KardexService : IKardexService
 {
     private readonly ISqlDataService _sql;
     private readonly IInventarioService _inventarioService;
+    private readonly IFarmaciaService? _farmaciaService;
     private readonly ILogger<KardexService> _logger;
 
     // Caché en memoria para acelerar la navegación entre pestañas sin repetir consultas pesadas a SQL Server
@@ -35,11 +36,12 @@ public class KardexService : IKardexService
     private static List<FuncionEnfermeriaDto>? _cacheFunciones;
     private static readonly ConcurrentDictionary<string, (DateTime Expira, PacienteHeaderDto Dto)> _cacheCabeceras = new();
 
-    public KardexService(ISqlDataService sql, IInventarioService inventarioService, ILogger<KardexService> logger)
+    public KardexService(ISqlDataService sql, IInventarioService inventarioService, ILogger<KardexService> logger, IFarmaciaService? farmaciaService = null)
     {
         _sql = sql;
         _inventarioService = inventarioService;
         _logger = logger;
+        _farmaciaService = farmaciaService;
     }
 
     public async Task<List<OrdenActivaResumenDto>> ObtenerOrdenesActivasAsync(string? filtro = null, int top = 40)
@@ -405,6 +407,16 @@ public class KardexService : IKardexService
     {
         try
         {
+            if (_farmaciaService is not null)
+            {
+                var okRev = await _farmaciaService.RevertirSalidaClinicaDirectaAsync(
+                    "QUI", idRegistro, ordenId, 1, 1, "Eliminación de registro en Kardex de Enfermería");
+                if (okRev)
+                {
+                    return (true, "Registro eliminado y unidades reintegradas al inventario.");
+                }
+            }
+
             const string deleteSql = "DELETE FROM qvt_productosUtilizados WHERE id = @Id AND ordenId = @OrdenId AND ISNULL(observaciones, '') NOT LIKE '%[[]FARMACIA:ENTREGADO]%'";
             int res = await _sql.ExecuteAsync(deleteSql, new { Id = idRegistro, OrdenId = ordenId });
             if (res > 0)
@@ -418,7 +430,7 @@ public class KardexService : IKardexService
             _logger.LogError(ex, "Error eliminando el registro de Kardex {IdRegistro}", idRegistro);
         }
 
-        return (false, "No se pudo eliminar el registro del Kardex en la base de datos.");
+        return (false, "No se pudo eliminar el registro del Kardex (verifique que la orden no esté facturada).");
     }
 
     public async Task<List<KardexSabanaItemDto>> ConstruirSabanaKardex5DiasAsync(

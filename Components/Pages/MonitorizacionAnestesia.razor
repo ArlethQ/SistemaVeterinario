@@ -1925,8 +1925,8 @@ else if (_paciente != null)
         if (!forzar && _catalogoStock.Count > 0 && _localidadStockCargada == sede) return;
         try
         {
-            var lista = await InventarioService.BuscarMedicamentosConStockAsync(string.Empty, sede, Session.Apostrofe);
-            _catalogoStock = lista.Where(x => x.Available > 0).OrderBy(x => x.DisplayName).ToList();
+            var lista = await InventarioService.BuscarMedicamentosConStockAsync(string.Empty, sede, Session.Apostrofe, IdOrden);
+            _catalogoStock = lista.Where(x => x.DisponibleParaOrden > 0).OrderBy(x => x.DisplayName).ToList();
             _localidadStockCargada = sede;
         }
         catch { }
@@ -2170,11 +2170,11 @@ else if (_paciente != null)
         {
             await AsegurarCatalogoStockAsync(forzar: true);
             var itemStock = _catalogoStock.FirstOrDefault(x => x.Id == idProductoStock || x.Number == codigoProd);
-            if (itemStock == null || itemStock.Available < cant)
+            var dispOrden = itemStock?.DisponibleParaOrden ?? 0m;
+            if (itemStock == null || dispOrden < cant)
             {
                 _esError = true;
-                var disp = itemStock?.Available ?? 0m;
-                _mensajeAlerta = $"Stock insuficiente para {nombreProd} (disponible: {disp:N2} {unidad}, solicitado: {cant:N2}).";
+                _mensajeAlerta = $"Stock insuficiente para {nombreProd} (disponible para esta orden: {dispOrden:N2} {unidad}, solicitado: {cant:N2}).";
                 return false;
             }
 
@@ -2187,7 +2187,7 @@ else if (_paciente != null)
                 CodigoProd = codigoProd,
                 ProdDescripcion = nombreProd,
                 PrecioProd = precio,
-                StockProd = (int)Math.Ceiling(itemStock.Available),
+                StockProd = (int)Math.Ceiling(dispOrden),
                 CantProd = cant,
                 Via = string.IsNullOrWhiteSpace(via) ? "IV" : via,
                 Hora = string.IsNullOrWhiteSpace(hora) ? DateTime.Now.ToString("HH:mm") : hora,
@@ -2208,20 +2208,9 @@ else if (_paciente != null)
                 return false;
             }
 
-            await FarmaciaService.ReservarStockDirectoAsync(
-                idProductoStock,
-                codigoProd,
-                cant,
-                sede,
-                IdOrden,
-                Nhcl,
-                idUsuario,
-                modulo,
-                prodQui.MedBodega);
-
             await AsegurarCatalogoStockAsync(forzar: true);
             _esError = false;
-            _mensajeAlerta = $"{nombreProd} ({cant:0.##} {prodQui.MedMedida}) descargado del inventario y registrado en Farmacia.";
+            _mensajeAlerta = $"{nombreProd} ({cant:0.##} {prodQui.MedMedida}) aplicado y descargado del inventario.";
             return true;
         }
         catch (Exception ex)

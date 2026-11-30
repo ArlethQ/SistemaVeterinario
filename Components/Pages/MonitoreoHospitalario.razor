@@ -4,6 +4,7 @@
 @inject IKardexService KardexService
 @inject IHospitalizacionService HospService
 @inject IInventarioService InventarioService
+@inject IFarmaciaService FarmaciaService
 @inject IReportExportService ReportService
 @inject SessionStateService Session
 @inject IJSRuntime JS
@@ -249,24 +250,55 @@
             <!-- 2. REGISTRO DE MEDICAMENTOS DE MONITOREO (hvt_cabMonitoreoMedBC) -->
             <div class="card monitoreo-panel mb-3">
                 <div class="card-header monitoreo-section">
-                    <span class="fw-bold">💊 2. SOLICITUD Y REGISTRO DE MEDICAMENTOS EN MONITOREO (COLA DE FARMACIA · @NombreSucursalActiva.ToUpperInvariant())</span>
+                    <span class="fw-bold">💊 2. RESERVA Y APLICACIÓN DE MEDICAMENTOS EN MONITOREO (@NombreSucursalActiva.ToUpperInvariant())</span>
                     <div class="d-flex align-items-center gap-2">
-                        <span class="badge bg-primary-subtle text-primary border">@_catalogoStockSede.Count producto(s) con stock disponible en @NombreSucursalActiva</span>
+                        <span class="badge bg-primary-subtle text-primary border">@_catalogoStockSede.Count producto(s) disponibles en @NombreSucursalActiva</span>
                         <a href="@($"/farmacia?ordenId={IdOrden}")" class="btn btn-xs btn-light py-0 px-2 fw-semibold no-print">
                             <i class="ri-medicine-bottle-line me-1"></i>Ver Cola de Farmacia
                         </a>
                     </div>
                 </div>
                 <div class="card-body p-2">
+                    @if (!_sheet.Cerrada && _reservasSoapOrden.Count > 0)
+                    {
+                        <div class="alert alert-warning py-2 px-3 mb-2 small no-print">
+                            <div class="fw-bold mb-1">
+                                📦 Medicamentos apartados desde Receta SOAP (en reserva — solo se descuenta y cobra lo que se aplique al paciente):
+                            </div>
+                            <div class="d-flex flex-wrap gap-2">
+                                @foreach (var r in _reservasSoapOrden)
+                                {
+                                    var keySoap = $"SOAP-{r.IdRegistro}";
+                                    var cantSoap = ObtenerDosisReserva(keySoap, r.CantidadReservada);
+                                    <div class="d-inline-flex align-items-center gap-1 bg-white border rounded px-2 py-1 shadow-sm">
+                                        <span class="fw-semibold">@r.NombreProducto</span>
+                                        <span class="badge bg-warning-subtle text-dark border">Quedan @r.CantidadReservada.ToString("0.##") @r.UnidadMedida</span>
+                                        <input type="number" min="1" max="@((int)Math.Ceiling(r.CantidadReservada))"
+                                               class="form-control form-control-sm text-center px-1 py-0"
+                                               style="width:58px;height:24px;"
+                                               value="@cantSoap"
+                                               @onchange="e => FijarDosisReserva(keySoap, e.Value, r.CantidadReservada)" />
+                                        <button type="button" class="btn btn-xs btn-success py-0 px-2 fw-semibold"
+                                                disabled="@_guardandoMedicamento"
+                                                title="Descontar esta dosis del inventario consumiendo de la reserva"
+                                                @onclick="() => AplicarDesdeReservaSoapAsync(r)">
+                                            💊 Aplicar
+                                        </button>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+
                     <div class="row g-2 align-items-start mb-2 no-print small">
-                        <div class="col-md-5 position-relative">
-                            <label class="form-label mb-1 fw-semibold">Buscar y seleccionar producto en stock (@NombreSucursalActiva):</label>
+                        <div class="col-md-4 position-relative">
+                            <label class="form-label mb-1 fw-semibold">Buscar y seleccionar producto (@NombreSucursalActiva):</label>
                             <div class="input-group input-group-sm">
                                 <input type="text"
                                        class="form-control"
-                                       style="max-width: 190px;"
+                                       style="max-width: 165px;"
                                        autocomplete="off"
-                                       placeholder="Filtrar nombre o código..."
+                                       placeholder="Nombre o código..."
                                        @bind="_busquedaFarmaco"
                                        @bind:event="oninput"
                                        @bind:after="BuscarFarmacosAutoAsync"
@@ -279,10 +311,10 @@
                                 <select class="form-select"
                                         value="@(_itemStockSeleccionado?.Id ?? string.Empty)"
                                         @onchange="SeleccionarFarmacoPorId">
-                                    <option value="">-- Seleccione producto en stock (@FarmacosEnStockFiltrados.Count()) --</option>
+                                    <option value="">-- Seleccione producto (@FarmacosEnStockFiltrados.Count()) --</option>
                                     @foreach (var p in FarmacosEnStockFiltrados)
                                     {
-                                        <option value="@p.Id">@p.DisplayName (@p.Number) · Stock: @p.Available.ToString("0.##") @UnidadDeItem(p) · @p.Location</option>
+                                        <option value="@p.Id">@p.DisplayName (@p.Number) · Libre: @p.Available.ToString("0.##")@(p.ReservadoEnOrden > 0 ? $" + Reserva: {p.ReservadoEnOrden:0.##}" : "") @UnidadDeItem(p)</option>
                                     }
                                 </select>
                             </div>
@@ -298,9 +330,17 @@
                                                 <strong>@p.DisplayName</strong> <small class="text-muted">(@p.Number)</small>
                                                 <div class="text-muted" style="font-size:.73rem;"><i class="ri-store-2-line me-1"></i>Bodega(s): <strong>@p.Location</strong></div>
                                             </div>
-                                            <span class="badge bg-success-subtle text-success border text-nowrap">
-                                                @p.Available.ToString("0.##") @UnidadDeItem(p)
-                                            </span>
+                                            <div class="text-end">
+                                                <span class="badge bg-success-subtle text-success border text-nowrap">
+                                                    Libre: @p.Available.ToString("0.##") @UnidadDeItem(p)
+                                                </span>
+                                                @if (p.ReservadoEnOrden > 0)
+                                                {
+                                                    <span class="badge bg-warning-subtle text-dark border text-nowrap ms-1">
+                                                        En reserva: @p.ReservadoEnOrden.ToString("0.##")
+                                                    </span>
+                                                }
+                                            </div>
                                         </button>
                                     }
                                 </div>
@@ -310,11 +350,17 @@
                             {
                                 <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
                                     <span class="badge bg-info-subtle text-dark border">
-                                        <i class="ri-store-2-line me-1"></i>Disponible en bodega(s): <strong>@_itemStockSeleccionado.Location</strong>
+                                        <i class="ri-store-2-line me-1"></i>Bodega(s): <strong>@_itemStockSeleccionado.Location</strong>
                                     </span>
                                     <span class="badge bg-success-subtle text-success border">
-                                        Stock en @NombreSucursalActiva: <strong>@FormatearResumenStock(_itemStockSeleccionado)</strong>
+                                        Libre: <strong>@FormatearResumenStock(_itemStockSeleccionado)</strong>
                                     </span>
+                                    @if (_itemStockSeleccionado.ReservadoEnOrden > 0)
+                                    {
+                                        <span class="badge bg-warning-subtle text-dark border">
+                                            Apartado en esta orden: <strong>@_itemStockSeleccionado.ReservadoEnOrden.ToString("0.##") @UnidadSeleccionada</strong>
+                                        </span>
+                                    }
                                     @if (_bodegasProductoSeleccionado.Count > 1)
                                     {
                                         <div class="d-inline-flex align-items-center gap-1">
@@ -382,15 +428,26 @@
                                 }
                             </select>
                         </div>
-                        <div class="col-md-1 pt-4">
-                            <SaveButton class="btn btn-sm btn-success w-100 fw-semibold" OnClick="AgregarMedicamentoMonitoreoAsync" Disabled="@(_sheet.Cerrada || _guardandoMedicamento)">
-                                ➕ Añadir
-                            </SaveButton>
+                        <div class="col-md-2 pt-4 d-flex gap-1">
+                            <button type="button"
+                                    class="btn btn-sm btn-warning fw-semibold flex-fill"
+                                    title="Apartar unidades en stock reservado sin descontarlas ni cobrarlas hasta que se apliquen"
+                                    disabled="@(_sheet.Cerrada || _guardandoMedicamento)"
+                                    @onclick="() => AgregarMedicamentoMonitoreoAsync(soloReservar: true)">
+                                📦 Apartar
+                            </button>
+                            <button type="button"
+                                    class="btn btn-sm btn-success fw-semibold flex-fill"
+                                    title="Administrar al paciente ahora y descontar del inventario (toma primero de lo reservado)"
+                                    disabled="@(_sheet.Cerrada || _guardandoMedicamento)"
+                                    @onclick="() => AgregarMedicamentoMonitoreoAsync(soloReservar: false)">
+                                💊 Aplicar
+                            </button>
                         </div>
                     </div>
 
                     <div class="table-responsive">
-                        <table class="table table-sm table-striped table-bordered small mb-0 text-center">
+                        <table class="table table-sm table-striped table-bordered small mb-0 text-center align-middle">
                             <thead class="table-light">
                                 <tr>
                                     <th>ID</th>
@@ -398,7 +455,7 @@
                                     <th class="text-start">Producto</th>
                                     <th>Bodega</th>
                                     <th>Cantidad</th>
-                                    <th>Estado Farmacia</th>
+                                    <th>Estado Inventario</th>
                                     <th class="text-start">Indicaciones</th>
                                     <th>Vía</th>
                                     <th>Fecha</th>
@@ -427,14 +484,14 @@
                                             <td>
                                                 @if (string.Equals(m.EstadoFarmacia, "ENTREGADO", StringComparison.OrdinalIgnoreCase))
                                                 {
-                                                    <span class="badge bg-success-subtle text-success border" title="@m.DetalleFarmacia">
-                                                        <i class="ri-checkbox-circle-line me-1"></i>Entregado
+                                                    <span class="badge bg-success-subtle text-success border" title="Aplicado al paciente y descontado del inventario">
+                                                        <i class="ri-checkbox-circle-line me-1"></i>Aplicado (descontado)
                                                     </span>
                                                 }
                                                 else
                                                 {
-                                                    <span class="badge bg-warning-subtle text-dark border" title="Reservado en cola, pendiente de retiro en Farmacia">
-                                                        <i class="ri-time-line me-1"></i>En cola (Reservado)
+                                                    <span class="badge bg-warning-subtle text-dark border" title="Apartado en stock reservado; lo que no se aplique se libera automáticamente al cerrar hospitalización">
+                                                        <i class="ri-time-line me-1"></i>En reserva (quedan @m.Cantidad)
                                                     </span>
                                                 }
                                             </td>
@@ -444,14 +501,32 @@
                                             <td>@m.Hora</td>
                                             <td>@m.Iniciales (@m.Funcion)</td>
                                             <td class="no-print">
-                                                @if (m.EstadoFarmacia == "ENTREGADO")
+                                                @if (string.Equals(m.EstadoFarmacia, "ENTREGADO", StringComparison.OrdinalIgnoreCase))
                                                 {
-                                                    <small class="text-muted">Devolución en Farmacia</small>
+                                                    @if (!_sheet.Cerrada)
+                                                    {
+                                                        <button type="button" class="btn btn-link btn-sm text-danger p-0" @onclick="() => EliminarMedicamentoAsync(m)" disabled="@_guardandoMedicamento" title="Revertir dosis aplicada (si aún no está facturada)">Retirar</button>
+                                                    }
                                                 }
                                                 else if (!_sheet.Cerrada)
                                                 {
-                                                    <button type="button" class="btn btn-link btn-sm" @onclick="() => EditarMedicamento(m)" disabled="@_guardandoMedicamento">Editar</button>
-                                                    <button type="button" class="btn btn-link btn-sm text-danger" @onclick="() => EliminarMedicamentoAsync(m)" disabled="@_guardandoMedicamento">Retirar</button>
+                                                    var keyFila = $"MON-{m.Id}";
+                                                    var cantAplicar = ObtenerDosisReserva(keyFila, m.Cantidad);
+                                                    <div class="d-inline-flex align-items-center gap-1 flex-wrap justify-content-center">
+                                                        <input type="number" min="1" max="@m.Cantidad"
+                                                               class="form-control form-control-sm text-center px-1 py-0"
+                                                               style="width:52px;height:24px;"
+                                                               value="@cantAplicar"
+                                                               @onchange="e => FijarDosisReserva(keyFila, e.Value, m.Cantidad)" />
+                                                        <button type="button" class="btn btn-xs btn-success py-0 px-2 fw-semibold"
+                                                                disabled="@_guardandoMedicamento"
+                                                                title="Aplicar dosis al paciente y descontar del stock reservado"
+                                                                @onclick="() => AplicarDosisDeFilaReservaAsync(m)">
+                                                            💊 Aplicar
+                                                        </button>
+                                                        <button type="button" class="btn btn-link btn-sm p-0 ms-1" @onclick="() => EditarMedicamento(m)" disabled="@_guardandoMedicamento">Editar</button>
+                                                        <button type="button" class="btn btn-link btn-sm text-danger p-0 ms-1" @onclick="() => EliminarMedicamentoAsync(m)" disabled="@_guardandoMedicamento">Liberar</button>
+                                                    </div>
                                                 }
                                             </td>
                                         </tr>
@@ -604,6 +679,8 @@
     private MonitoreoMedInputModel _nuevoMed = new();
     private MonitoreoMedicamentoDto? _medicamentoEditado;
     private bool _guardandoMedicamento;
+    private List<ReservaActivaOrdenDto> _reservasSoapOrden = [];
+    private readonly Dictionary<string, int> _dosisReserva = new(StringComparer.OrdinalIgnoreCase);
 
     private int SucursalActivaId => Session.Localidad > 0 ? Session.Localidad : (Session.CurrentUser?.IdLocalidad ?? 1);
     private string NombreSucursalActiva => string.IsNullOrWhiteSpace(Session.LocalidadDescripcion) ? "Sucursal actual" : Session.LocalidadDescripcion;
@@ -738,7 +815,8 @@
             _medicamentoEditado = null;
         var tPac = KardexService.ObtenerCabeceraPacienteAsync(idOrden, nhcl);
         var tSheet = HospService.CargarMonitoreoHospitalarioAsync(idOrden, nhcl, hoja, Session.IdUser);
-        await Task.WhenAll(tPac, tSheet);
+        var tRes = idOrden > 0 ? FarmaciaService.ObtenerReservasActivasOrdenAsync(idOrden, SucursalActivaId) : Task.FromResult(new List<ReservaActivaOrdenDto>());
+        await Task.WhenAll(tPac, tSheet, tRes);
 
         _paciente = await tPac;
         if (_paciente is not null)
@@ -746,6 +824,8 @@
             Nhcl = _paciente.Nhcl;
             Session.SeleccionarOrden(idOrden, Nhcl, _paciente.PacienteNombre);
             _sheet = await tSheet;
+            _reservasSoapOrden = (await tRes).Where(x => x.Origen == "RECETA_SOAP").ToList();
+            await CargarCatalogoStockSedeAsync();
         }
     }
 
@@ -792,8 +872,9 @@
         if (_paciente is null) return;
         await HospService.CerrarMonitoreoHospitalarioAsync(IdOrden);
         _sheet.Cerrada = true;
+        await CargarMonitoreoCompletoAsync(IdOrden, Nhcl, _sheet.Hoja);
         _esError = false;
-        _mensajeAlerta = "La ficha de Monitoreo Hospitalario ha sido cerrada.";
+        _mensajeAlerta = "La ficha de Monitoreo Hospitalario ha sido cerrada y el stock reservado no utilizado fue liberado automáticamente.";
     }
 
     private async Task CargarCatalogoStockSedeAsync()
@@ -804,7 +885,8 @@
             _catalogoStockSede = await InventarioService.BuscarMedicamentosConStockAsync(
                 string.Empty,
                 SucursalActivaId,
-                Session.Apostrofe);
+                Session.Apostrofe,
+                IdOrden);
             _farmacosBc = _catalogoStockSede;
 
             if (_itemStockSeleccionado is not null)
@@ -874,7 +956,7 @@
         _nuevoMed.NombreProducto = item.DisplayName;
         _nuevoMed.IdBC = item.Id;
         _nuevoMed.Iva = item.TaxGroupCode;
-        _nuevoMed.StockDisponible = item.Available;
+        _nuevoMed.StockDisponible = item.DisponibleParaOrden;
         _nuevoMed.PrecioUnitario = item.UnitPrice;
         _nuevoMed.Medida = UnidadDeItem(item);
         _nuevoMed.Bodega = _bodegasProductoSeleccionado.FirstOrDefault() ?? item.Location ?? string.Empty;
@@ -914,29 +996,104 @@
         }
     }
 
-    private async Task AgregarMedicamentoMonitoreoAsync()
+    private int ObtenerDosisReserva(string key, decimal maxReservado)
+    {
+        int maxInt = Math.Max(1, (int)Math.Floor(maxReservado));
+        if (_dosisReserva.TryGetValue(key, out int v) && v >= 1 && v <= maxInt)
+            return v;
+        return 1;
+    }
+
+    private void FijarDosisReserva(string key, object? raw, decimal maxReservado)
+    {
+        int maxInt = Math.Max(1, (int)Math.Floor(maxReservado));
+        if (int.TryParse(raw?.ToString(), out int v))
+            _dosisReserva[key] = Math.Clamp(v, 1, maxInt);
+    }
+
+    private async Task AplicarDosisDeFilaReservaAsync(MonitoreoMedicamentoDto fila)
+    {
+        if (_sheet.Cerrada || _guardandoMedicamento || _paciente is null) return;
+        int cant = ObtenerDosisReserva($"MON-{fila.Id}", fila.Cantidad);
+        var func = _funcionarios.FirstOrDefault(f => f.UserIniciales == _nuevoMed.Iniciales);
+        var req = new MonitoreoMedInputModel
+        {
+            OrdenId = IdOrden,
+            Nhcl = Nhcl,
+            CodigoProducto = fila.Codigo,
+            IdBC = !string.IsNullOrWhiteSpace(fila.IdBC) ? fila.IdBC : fila.Codigo,
+            NombreProducto = fila.Producto,
+            PrecioUnitario = fila.PrecioUnitario,
+            StockDisponible = fila.Cantidad,
+            Cantidad = cant,
+            Via = string.IsNullOrWhiteSpace(fila.Via) ? _nuevoMed.Via : fila.Via,
+            Indicaciones = string.IsNullOrWhiteSpace(fila.Indicaciones) ? "Dosis aplicada desde reserva" : fila.Indicaciones,
+            Iniciales = !string.IsNullOrWhiteSpace(_nuevoMed.Iniciales) ? _nuevoMed.Iniciales : (fila.Iniciales ?? "ENF"),
+            Funcionario = func?.UserNombre ?? fila.Funcion ?? "Enfermería",
+            Funcion = "Enfermera",
+            Bodega = fila.Bodega,
+            Medida = string.IsNullOrWhiteSpace(fila.Medida) ? "UNIDAD" : fila.Medida,
+            Iva = fila.Iva,
+            SoloReservar = false
+        };
+        await EjecutarRegistroMonitoreoAsync(req, limpiarFormulario: false);
+    }
+
+    private async Task AplicarDesdeReservaSoapAsync(ReservaActivaOrdenDto resSoap)
+    {
+        if (_sheet.Cerrada || _guardandoMedicamento || _paciente is null) return;
+        int cant = ObtenerDosisReserva($"SOAP-{resSoap.IdRegistro}", resSoap.CantidadReservada);
+        var func = _funcionarios.FirstOrDefault(f => f.UserIniciales == _nuevoMed.Iniciales);
+        var req = new MonitoreoMedInputModel
+        {
+            OrdenId = IdOrden,
+            Nhcl = Nhcl,
+            CodigoProducto = resSoap.CodigoProducto,
+            IdBC = resSoap.CodigoProductoInt > 0 ? resSoap.CodigoProductoInt.ToString() : resSoap.CodigoProducto,
+            NombreProducto = resSoap.NombreProducto,
+            PrecioUnitario = resSoap.PrecioUnitario,
+            StockDisponible = resSoap.CantidadReservada,
+            Cantidad = cant,
+            Via = !string.IsNullOrWhiteSpace(resSoap.Via) ? resSoap.Via : _nuevoMed.Via,
+            Indicaciones = !string.IsNullOrWhiteSpace(resSoap.Indicaciones) ? resSoap.Indicaciones : "Aplicado desde receta de hospitalización",
+            Iniciales = _nuevoMed.Iniciales,
+            Funcionario = func?.UserNombre ?? _nuevoMed.Iniciales,
+            Funcion = "Enfermera",
+            Bodega = resSoap.Bodega,
+            Medida = resSoap.UnidadMedida,
+            Iva = resSoap.ImpuestoIva,
+            SoloReservar = false
+        };
+        await EjecutarRegistroMonitoreoAsync(req, limpiarFormulario: false);
+    }
+
+    private async Task AgregarMedicamentoMonitoreoAsync(bool soloReservar = false)
     {
         if (_sheet.Cerrada || _guardandoMedicamento) return;
         if (_paciente is null || _itemStockSeleccionado is null || string.IsNullOrWhiteSpace(_nuevoMed.NombreProducto))
         {
             _esError = true;
-            _mensajeAlerta = $"Seleccione un paciente y un producto con stock en {NombreSucursalActiva}.";
+            _mensajeAlerta = $"Seleccione un paciente y un producto disponible en {NombreSucursalActiva}.";
             return;
         }
 
         var cantDescargo = CantidadBaseDescargo;
-        if (cantDescargo <= 0 || cantDescargo > _itemStockSeleccionado.Available)
+        var maxDisp = soloReservar ? _itemStockSeleccionado.Available : _itemStockSeleccionado.DisponibleParaOrden;
+        if (cantDescargo <= 0 || cantDescargo > maxDisp)
         {
             _esError = true;
             _mensajeAlerta = cantDescargo <= 0
                 ? "La cantidad debe ser mayor que cero."
-                : $"La cantidad solicitada ({cantDescargo} {UnidadSeleccionada}) supera el stock disponible en {NombreSucursalActiva} ({FormatearResumenStock(_itemStockSeleccionado)}).";
+                : soloReservar
+                    ? $"Solo hay {_itemStockSeleccionado.Available:0.##} {UnidadSeleccionada} libres para apartar (ya tiene {_itemStockSeleccionado.ReservadoEnOrden:0.##} en reserva en esta orden)."
+                    : $"La cantidad solicitada ({cantDescargo} {UnidadSeleccionada}) supera el disponible para esta orden ({maxDisp:0.##} {UnidadSeleccionada}).";
             return;
         }
 
         var cantOriginal = _nuevoMed.Cantidad;
         _nuevoMed.Cantidad = cantDescargo;
-        _nuevoMed.StockDisponible = _itemStockSeleccionado.Available;
+        _nuevoMed.StockDisponible = maxDisp;
+        _nuevoMed.SoloReservar = soloReservar;
         if (_ingresarPorPaquete && FactorSeleccionado > 1m)
         {
             var tagPaq = $"[{cantOriginal} paq. × {FactorSeleccionado:G29} {UnidadSeleccionada}]";
@@ -950,21 +1107,28 @@
         _nuevoMed.Nhcl = Nhcl;
         _nuevoMed.Funcionario = _funcionarios.FirstOrDefault(f => f.UserIniciales == _nuevoMed.Iniciales)?.UserNombre ?? _nuevoMed.Iniciales;
 
+        await EjecutarRegistroMonitoreoAsync(_nuevoMed, limpiarFormulario: true);
+    }
+
+    private async Task EjecutarRegistroMonitoreoAsync(MonitoreoMedInputModel modelo, bool limpiarFormulario)
+    {
         _guardandoMedicamento = true;
         try
         {
             var res = await HospService.RegistrarMedicamentoMonitoreoAsync(
-                _nuevoMed,
+                modelo,
                 Session.IdUser,
                 SucursalActivaId);
             _esError = !res.Exito;
             _mensajeAlerta = res.Mensaje;
             if (res.Exito)
             {
-                _nuevoMed.Indicaciones = string.Empty;
-                _nuevoMed.Cantidad = 1;
-                _ingresarPorPaquete = false;
-                await CargarCatalogoStockSedeAsync();
+                if (limpiarFormulario)
+                {
+                    _nuevoMed.Indicaciones = string.Empty;
+                    _nuevoMed.Cantidad = 1;
+                    _ingresarPorPaquete = false;
+                }
                 await CargarMonitoreoCompletoAsync(IdOrden, Nhcl, _sheet.Hoja);
             }
         }

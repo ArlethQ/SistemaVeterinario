@@ -638,7 +638,8 @@ else
         catalogoStockSede = await InventarioService.BuscarMedicamentosConStockAsync(
             string.Empty,
             SedeActivaId,
-            Session.Apostrofe);
+            Session.Apostrofe,
+            IdOrden);
         if (itemSeleccionadoStock is not null)
         {
             itemSeleccionadoStock = catalogoStockSede.FirstOrDefault(x => x.Id == itemSeleccionadoStock.Id);
@@ -667,9 +668,11 @@ else
     private static string FormatearResumenStock(FarmacoStockDto item)
     {
         var unidad = UnidadDeItem(item);
-        var baseTxt = $"{item.Available:0.##} {unidad}";
+        var disp = item.DisponibleParaOrden;
+        var resNota = item.ReservadoEnOrden > 0m ? $" ({item.ReservadoEnOrden:0.##} en reserva de orden)" : string.Empty;
+        var baseTxt = $"{disp:0.##} {unidad}{resNota}";
         return item.FactorConversion > 1m
-            ? $"{baseTxt} · {FormatearPaquetesStock(item.Available, item.FactorConversion, unidad)}"
+            ? $"{baseTxt} · {FormatearPaquetesStock(disp, item.FactorConversion, unidad)}"
             : baseTxt;
     }
 
@@ -740,7 +743,7 @@ else
         nuevoProd.CodigoProd = !string.IsNullOrWhiteSpace(item.Number) ? item.Number : item.Id;
         nuevoProd.ProdDescripcion = item.DisplayName;
         nuevoProd.PrecioProd = item.UnitPrice;
-        nuevoProd.StockProd = (int)Math.Ceiling(item.Available);
+        nuevoProd.StockProd = (int)Math.Ceiling(item.DisponibleParaOrden);
         nuevoProd.MedBodega = item.Location;
         nuevoProd.MedMedida = UnidadDeItem(item);
         nuevoProd.MedIva = item.TaxGroupCode;
@@ -759,13 +762,13 @@ else
         }
 
         var cantidadBase = CantidadBaseCalculada;
-        var disponibleBase = itemSeleccionadoStock.Available;
+        var disponibleBase = itemSeleccionadoStock.DisponibleParaOrden;
         if (cantidadBase <= 0 || (disponibleBase > 0 && cantidadBase > disponibleBase))
         {
             esError = true;
             mensajeAlerta = cantidadBase <= 0
                 ? "Ingrese una cantidad mayor que cero."
-                : $"La cantidad solicitada ({cantidadBase:0.##} {UnidadSeleccionada}) supera el stock disponible en {NombreSedeActiva} ({FormatearResumenStock(itemSeleccionadoStock)}).";
+                : $"La cantidad solicitada ({cantidadBase:0.##} {UnidadSeleccionada}) supera el stock disponible para esta orden en {NombreSedeActiva} ({FormatearResumenStock(itemSeleccionadoStock)}).";
             return;
         }
 
@@ -796,17 +799,6 @@ else
 
         if (ok)
         {
-            await FarmaciaService.ReservarStockDirectoAsync(
-                itemSeleccionadoStock.Id,
-                nuevoProd.CodigoProd,
-                cantidadBase,
-                SedeActivaId,
-                IdOrden,
-                Nhcl,
-                Session.CurrentUser?.IdUsuario ?? 1,
-                "PreAnestesia",
-                nuevoProd.MedBodega);
-
             itemSeleccionadoStock = null;
             ingresarPorPaquete = false;
             filtroProd = string.Empty;
@@ -814,7 +806,7 @@ else
             await CargarCatalogoStockSedeAsync();
             listaPremedicacion = await QuirofanoService.ObtenerProductosQuirofanoAsync(IdOrden, "PreAnestesia");
             esError = false;
-            mensajeAlerta = "Pre-medicación registrada y descargada del inventario.";
+            mensajeAlerta = "Pre-medicación aplicada y descargada del inventario.";
         }
         else
         {
@@ -825,13 +817,6 @@ else
 
     private async Task EliminarProductoAsync(ProductoQuirofanoDto p)
     {
-        await FarmaciaService.LiberarStockDirectoAsync(
-            p.CodigoProd,
-            p.CantProd,
-            SedeActivaId,
-            IdOrden,
-            Session.CurrentUser?.IdUsuario ?? 1,
-            "PreAnestesia");
         await QuirofanoService.EliminarProductoQuirofanoAsync(p.Id, p.CodigoProd, IdOrden, "PRE");
         await CargarCatalogoStockSedeAsync();
         listaPremedicacion = await QuirofanoService.ObtenerProductosQuirofanoAsync(IdOrden, "PreAnestesia");

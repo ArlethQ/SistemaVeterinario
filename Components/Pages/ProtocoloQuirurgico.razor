@@ -1151,8 +1151,8 @@ else if (paciente != null)
         if (!forzar && _catalogoStock.Count > 0 && _localidadStockCargada == sede) return;
         try
         {
-            var lista = await InventarioService.BuscarMedicamentosConStockAsync(string.Empty, sede, Session.Apostrofe);
-            _catalogoStock = lista.Where(x => x.Available > 0).OrderBy(x => x.DisplayName).ToList();
+            var lista = await InventarioService.BuscarMedicamentosConStockAsync(string.Empty, sede, Session.Apostrofe, IdOrden);
+            _catalogoStock = lista.Where(x => x.DisponibleParaOrden > 0).OrderBy(x => x.DisplayName).ToList();
             _localidadStockCargada = sede;
         }
         catch { }
@@ -1185,7 +1185,7 @@ else if (paciente != null)
     {
         _stockAntisepsia = prod;
         protDto.Lavado = prod.DisplayName;
-        _cantAntisepsia = Math.Min(1m, prod.Available);
+        _cantAntisepsia = Math.Min(1m, prod.DisponibleParaOrden);
         _descargadoAntisepsia = false;
         _sugStockTipo = 0;
     }
@@ -1196,7 +1196,7 @@ else if (paciente != null)
         _filtroGasasStock = prod.DisplayName;
         _descargadoGasas = false;
         _sugStockTipo = 0;
-        var maxDisp = (int)Math.Floor(prod.Available);
+        var maxDisp = (int)Math.Floor(prod.DisponibleParaOrden);
         var ini = ParseEntero(protDto.GasasIniciales);
         var adi = ParseEntero(protDto.GasasAdicionales);
         if (ini + adi > maxDisp)
@@ -1210,7 +1210,7 @@ else if (paciente != null)
     {
         _stockCompresas = prod;
         _filtroCompresasStock = prod.DisplayName;
-        _cantCompresas = Math.Min(1m, prod.Available);
+        _cantCompresas = Math.Min(1m, prod.DisponibleParaOrden);
         _descargadoCompresas = false;
         _sugStockTipo = 0;
     }
@@ -1288,10 +1288,11 @@ else if (paciente != null)
         {
             await AsegurarCatalogoStockAsync(forzar: true);
             var actual = _catalogoStock.FirstOrDefault(x => x.Id == item.Id || x.Number == item.Number);
-            if (actual == null || actual.Available < cantidad)
+            var dispOrden = actual?.DisponibleParaOrden ?? 0m;
+            if (actual == null || dispOrden < cantidad)
             {
                 esError = true;
-                mensajeAlerta = $"Stock insuficiente para {item.DisplayName} (disponible: {actual?.Available ?? 0m:0.##} {item.BaseUnitOfMeasureCode}).";
+                mensajeAlerta = $"Stock insuficiente para {item.DisplayName} (disponible para esta orden: {dispOrden:0.##} {item.BaseUnitOfMeasureCode}).";
                 return false;
             }
             var sede = Session.Localidad > 0 ? Session.Localidad : 1;
@@ -1303,7 +1304,7 @@ else if (paciente != null)
                 CodigoProd = item.Number,
                 ProdDescripcion = item.DisplayName,
                 PrecioProd = item.UnitPrice,
-                StockProd = (int)Math.Ceiling(actual.Available),
+                StockProd = (int)Math.Ceiling(dispOrden),
                 CantProd = cantidad,
                 Via = "TOP",
                 Hora = DateTime.Now.ToString("HH:mm"),
@@ -1322,11 +1323,9 @@ else if (paciente != null)
                 mensajeAlerta = $"No se pudo registrar {item.DisplayName} en quirófano.";
                 return false;
             }
-            await FarmaciaService.ReservarStockDirectoAsync(
-                item.Id, item.Number, cantidad, sede, IdOrden, Nhcl, idUsuario, modulo, actual.Location);
             await AsegurarCatalogoStockAsync(forzar: true);
             esError = false;
-            mensajeAlerta = $"{item.DisplayName} ({cantidad:0.##} {actual.BaseUnitOfMeasureCode}) descargado del inventario y registrado en Farmacia.";
+            mensajeAlerta = $"{item.DisplayName} ({cantidad:0.##} {actual.BaseUnitOfMeasureCode}) aplicado y descargado del inventario.";
             return true;
         }
         catch (Exception ex)

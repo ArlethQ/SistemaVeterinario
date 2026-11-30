@@ -56,6 +56,7 @@ public class HospitalizacionService : IHospitalizacionService
 {
     private readonly ISqlDataService _db;
     private readonly IInventarioService _inventarioService;
+    private readonly IFarmaciaService? _farmaciaService;
     private readonly ILogger<HospitalizacionService>? _logger;
 
     private static List<CondicionHospitalDto>? _cacheCondiciones;
@@ -64,11 +65,12 @@ public class HospitalizacionService : IHospitalizacionService
     private static readonly ConcurrentDictionary<string, FormularioSignosEnfermeriaDto> _cacheSignosMemoria = new();
     private static readonly ConcurrentDictionary<int, SortedSet<int>> _hojasPorOrden = new();
 
-    public HospitalizacionService(ISqlDataService db, IInventarioService inventarioService, ILogger<HospitalizacionService>? logger = null)
+    public HospitalizacionService(ISqlDataService db, IInventarioService inventarioService, ILogger<HospitalizacionService>? logger = null, IFarmaciaService? farmaciaService = null)
     {
         _db = db;
         _inventarioService = inventarioService;
         _logger = logger;
+        _farmaciaService = farmaciaService;
     }
 
     private static FormularioSignosEnfermeriaDto ClonarSignos(FormularioSignosEnfermeriaDto src)
@@ -875,6 +877,12 @@ public class HospitalizacionService : IHospitalizacionService
         await _db.ExecuteAsync(
             "UPDATE vt_ordenAtencion SET cierrehospi = 'S' WHERE ordenAten_id = @IdOrden",
             new { IdOrden = idOrden });
+
+        if (_farmaciaService is not null)
+        {
+            await _farmaciaService.LiberarReservasSobrantesOrdenAsync(
+                idOrden, 1, 1, "Liberación automática de reserva no utilizada al cerrar Ficha 24h");
+        }
     }
 
     // ========================================================================
@@ -941,12 +949,15 @@ public class HospitalizacionService : IHospitalizacionService
                        CONVERT(varchar(10), fecha, 120) AS Fecha, ISNULL(hora, '') AS Hora,
                        ISNULL(RTRIM(codigoprod), '') AS Codigo,
                        ISNULL(med_bodega, '') AS Bodega, ISNULL(med_medida, '') AS Medida,
+                       CAST(ISNULL(precioprod, 0) AS DECIMAL(18,4)) AS PrecioUnitario,
+                       ISNULL(med_iddinamics, '') AS IdBC, ISNULL(med_iva, '') AS Iva,
                        CASE WHEN ISNULL(grupo, '') = 'ENTREGADO' THEN 'ENTREGADO' ELSE 'PENDIENTE' END AS EstadoFarmacia,
                        ISNULL(observaciones, '') AS DetalleFarmacia,
                        iniciales AS Iniciales, funcion AS Funcion
                 FROM hvt_cabMonitoreoMedBC
                 WHERE ordenId = @IdOrden AND ISNULL(nhcl, 0) IN (0, @Nhcl) AND modulo = 'Monitoreo'
-                ORDER BY fecha, proddescripcion", new { IdOrden = idOrden, Nhcl = nhcl });
+                  AND ISNULL(estado, 'A') = 'A' AND ISNULL(cantprod, 0) > 0
+                ORDER BY fecha, id, proddescripcion", new { IdOrden = idOrden, Nhcl = nhcl });
 
             var tNotas = _db.QueryAsync<NotaImportanteDto>(@"
                 SELECT id AS Id, idOrden AS IdOrden, ISNULL(nhcl, 0) AS Nhcl, ISNULL(hora, '') AS Hora,
@@ -1137,6 +1148,12 @@ public class HospitalizacionService : IHospitalizacionService
                 "INSERT INTO hvt_cabMonitoreo (idOrden, fecha, estado, cierre) VALUES (@IdOrden, CAST(GETDATE() AS date), 'A', 'S')",
                 new { IdOrden = idOrden });
         }
+
+        if (_farmaciaService is not null)
+        {
+            await _farmaciaService.LiberarReservasSobrantesOrdenAsync(
+                idOrden, 1, 1, "Liberación automática de reserva no utilizada al cerrar Monitoreo 24h");
+        }
     }
 
     public async Task<(bool Exito, string Mensaje)> RegistrarMedicamentoMonitoreoAsync(
@@ -1148,6 +1165,119 @@ public class HospitalizacionService : IHospitalizacionService
             return (false, "La cantidad debe ser mayor que cero.");
 
         int sedeId = idLocalidad > 0 ? idLocalidad : 1;
+
+        var parametros = new
+        {
+            input.OrdenId,
+            input.Nhcl,
+            Hora = input.HoraAdministracion.ToString(@"hh\:mm"),
+            Fecha = input.FechaAdministracion.Date,
+            input.CodigoProducto,
+            Precio = input.PrecioUnitario,
+            Indicaciones = (input.Indicaciones ?? string.Empty).Trim().ToUpperInvariant(),
+            input.Cantidad,
+            Usuario = idUsuario,
+            Localidad = sedeId,
+            Producto = input.NombreProducto.Trim().ToUpperInvariant(),
+            input.Via,
+            input.Iniciales,
+            input.Funcion,
+            input.Funcionario,
+            input.Iva,
+            input.IdBC,
+            input.Medida,
+            input.Bodega
+        };
+
+        if (input.SoloReservar)
+        {
+            const string sqlReserva = @"
+                SET XACT_ABORT ON;
+                BEGIN TRANSACTION;
+
+                IF NOT EXISTS (SELECT 1 FROM vt_ordenAtencion WHERE ordenAten_id = @OrdenId AND ordenAten_nhcl = @Nhcl)
+                   OR EXISTS (SELECT 1 FROM hvt_cabMonitoreo WHERE idOrden = @OrdenId AND cierre = 'S')
+                BEGIN
+                    ROLLBACK TRANSACTION;
+                    SELECT -1;
+                    RETURN;
+                END
+
+                DECLARE @CodProdInt INT = TRY_CAST(@IdBC AS INT);
+                IF @CodProdInt IS NULL OR @CodProdInt <= 0
+                BEGIN
+                    SELECT TOP 1 @CodProdInt = p.CODIGO
+                    FROM dbo.PRODUCTO p
+                    WHERE p.CODIGO_PRINCIPAL = @CodigoProducto OR CAST(p.CODIGO AS VARCHAR(50)) = @CodigoProducto;
+                END
+
+                IF @CodProdInt IS NULL OR @CodProdInt <= 0
+                BEGIN
+                    ROLLBACK TRANSACTION;
+                    SELECT -3;
+                    RETURN;
+                END
+
+                DECLARE @IdEmpresa INT = NULL, @StockActual DECIMAL(18,4) = 0, @StockReservado DECIMAL(18,4) = 0, @CostoPromedio DECIMAL(18,4) = 0;
+                SELECT TOP 1
+                    @IdEmpresa = e.id_empresa,
+                    @StockActual = e.stock_actual,
+                    @StockReservado = ISNULL(e.stock_reservado, 0),
+                    @CostoPromedio = ISNULL(e.costo_promedio, 0)
+                FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
+                WHERE e.codigo_producto = @CodProdInt AND e.id_sucursal = @Localidad
+                ORDER BY e.stock_actual DESC;
+
+                IF @IdEmpresa IS NULL OR (@StockActual - @StockReservado) < @Cantidad
+                BEGIN
+                    ROLLBACK TRANSACTION;
+                    SELECT -4;
+                    RETURN;
+                END
+
+                UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
+                SET stock_reservado = @StockReservado + @Cantidad,
+                    fecha_actualizacion = SYSUTCDATETIME()
+                WHERE codigo_producto = @CodProdInt AND id_sucursal = @Localidad AND id_empresa = @IdEmpresa;
+
+                INSERT INTO dbo.hvt_cabMonitoreoMedBC (
+                    ordenId, nhcl, hora, fecha, codigoprod, precioprod, stockprod,
+                    indicacionesprod, cantprod, usuario, localidad, proddescripcion,
+                    via, origen, iniciales, funcion, funcionario, estado, grupo, modulo,
+                    med_iva, med_iddinamics, med_medida, med_bodega, observaciones
+                ) VALUES (
+                    @OrdenId, @Nhcl, @Hora, @Fecha, @CodigoProducto, @Precio, 0,
+                    @Indicaciones, @Cantidad, @Usuario, @Localidad, @Producto,
+                    @Via, 'K', @Iniciales, @Funcion, @Funcionario, 'A', 'PENDIENTE', 'Monitoreo',
+                    @Iva, @IdBC, @Medida, @Bodega, 'Apartado en reserva para hospitalización'
+                );
+
+                DECLARE @IdRes INT = CONVERT(INT, SCOPE_IDENTITY());
+
+                INSERT INTO dbo.ECONTAX_INVENTARIO_MOVIMIENTO (
+                    codigo_producto, id_empresa, id_sucursal, tipo_movimiento,
+                    cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
+                    metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
+                ) VALUES (
+                    @CodProdInt, @IdEmpresa, @Localidad, 'RESERVA',
+                    @Cantidad, @CostoPromedio, ROUND(@Cantidad * @CostoPromedio, 4), @StockActual, ROUND(@StockActual * @CostoPromedio, 4),
+                    'PROMEDIO', 'HOSP_RESERVA', 'ORDEN:' + CAST(@OrdenId AS VARCHAR(20)), @Usuario, SYSUTCDATETIME(),
+                    'Reserva para hospitalización · Orden #' + CAST(@OrdenId AS VARCHAR(20)) + ' NHCL #' + CAST(@Nhcl AS VARCHAR(20)) +
+                    CASE WHEN @Bodega <> '' THEN ' · Bodega: ' + @Bodega ELSE '' END
+                );
+
+                COMMIT TRANSACTION;
+                SELECT @IdRes;";
+
+            int idRes = await _db.ExecuteScalarAsync<int>(sqlReserva, parametros);
+            if (idRes == -4)
+                return (false, "Stock libre insuficiente en la sucursal actual para apartar esa cantidad.");
+            if (idRes <= 0)
+                return (false, "La orden no está disponible o el monitoreo está cerrado.");
+
+            _inventarioService.InvalidarCacheCatalogo();
+            return (true, $"{input.Cantidad} {input.Medida} reservada(s) para el paciente. Solo se descontará y cobrará lo que se aplique.");
+        }
 
         const string sql = @"
             IF NOT EXISTS (SELECT 1 FROM vt_ordenAtencion WHERE ordenAten_id = @OrdenId AND ordenAten_nhcl = @Nhcl)
@@ -1175,36 +1305,15 @@ public class HospitalizacionService : IHospitalizacionService
 
         int idInserted = await _db.ExecuteScalarAsync<int>(
             FarmaciaService.GuardarSalidaClinica(sql, "MON"),
-            new
-            {
-                input.OrdenId,
-                input.Nhcl,
-                Hora = input.HoraAdministracion.ToString(@"hh\:mm"),
-                Fecha = input.FechaAdministracion.Date,
-                input.CodigoProducto,
-                Precio = input.PrecioUnitario,
-                Indicaciones = input.Indicaciones.Trim().ToUpperInvariant(),
-                input.Cantidad,
-                Usuario = idUsuario,
-                Localidad = sedeId,
-                Producto = input.NombreProducto.Trim().ToUpperInvariant(),
-                input.Via,
-                input.Iniciales,
-                input.Funcion,
-                input.Funcionario,
-                input.Iva,
-                input.IdBC,
-                input.Medida,
-                input.Bodega
-            });
+            parametros);
 
         if (idInserted == -4)
-            return (false, "Stock disponible insuficiente en la sucursal actual (considerando unidades ya reservadas en cola de Farmacia).");
+            return (false, "Stock disponible insuficiente en la sucursal actual (considerando unidades reservadas de otras órdenes).");
         if (idInserted <= 0)
             return (false, "La orden no está disponible o el monitoreo está cerrado.");
 
         _inventarioService.InvalidarCacheCatalogo();
-        return (true, "Producto descargado del inventario y registrado en la cola de Farmacia.");
+        return (true, $"{input.Cantidad} {input.Medida} aplicada(s) al paciente y descontada(s) del inventario.");
     }
 
     public async Task<bool> ActualizarMedicamentoMonitoreoAsync(
@@ -1347,6 +1456,16 @@ public class HospitalizacionService : IHospitalizacionService
     public async Task<bool> EliminarMedicamentoMonitoreoAsync(int idRegistro, int idOrden, int nhcl)
     {
         await ValidarOrdenPacienteAsync(idOrden, nhcl);
+
+        var cerrada = await _db.ExecuteScalarAsync<int>(
+            "SELECT CASE WHEN EXISTS (SELECT 1 FROM hvt_cabMonitoreo WHERE idOrden = @IdOrden AND cierre = 'S') THEN 1 ELSE 0 END",
+            new { IdOrden = idOrden }) > 0;
+        if (cerrada) return false;
+
+        if (_farmaciaService is not null)
+        {
+            return await _farmaciaService.RevertirSalidaClinicaDirectaAsync("MON", idRegistro, idOrden, 1, 1, "Retiro en Monitoreo 24h");
+        }
 
         const string sql = @"
             SET XACT_ABORT ON;
