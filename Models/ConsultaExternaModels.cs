@@ -286,6 +286,15 @@ public class FormularioAltaMedicaDto
     public string NoPermitido { get; set; } = string.Empty;
     public string Dieta { get; set; } = string.Empty;
     public string Medicacion { get; set; } = string.Empty;
+
+    // Registro de fallecimiento / defunción (cuando el paciente falleció)
+    public bool Fallecio { get; set; }
+    public DateTime? FechaFallecimiento { get; set; }
+    public string TipoFallecimiento { get; set; } = "Muerte natural / Paro cardiorrespiratorio";
+    public string CausaFallecimiento { get; set; } = string.Empty;
+    public string CircunstanciasFallecimiento { get; set; } = string.Empty;
+    public string DisposicionCuerpo { get; set; } = "Entrega al tutor";
+    public string ObservacionesFallecimiento { get; set; } = string.Empty;
 }
 
 public class TriajeHistorialDto

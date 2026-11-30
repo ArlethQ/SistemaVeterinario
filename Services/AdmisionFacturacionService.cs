@@ -3591,11 +3591,15 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             return null;
 
         var pendiente = await _db.ExecuteScalarAsync<int>("""
+            DECLARE @AltaRegistrada BIT = CASE WHEN EXISTS (
+                SELECT 1 FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @IdOrden AND ISNULL(cierrehospi, 'N') = 'S'
+            ) THEN 1 ELSE 0 END;
+
             SELECT CASE
-                WHEN @RequiereHospitalizacion = 1 AND NOT EXISTS (
+                WHEN @AltaRegistrada = 0 AND @RequiereHospitalizacion = 1 AND NOT EXISTS (
                     SELECT 1 FROM dbo.hvt_cabMonitoreo WHERE idOrden = @IdOrden AND cierre = 'S'
                 ) THEN 1
-                WHEN @RequiereCirugia = 1 AND NOT EXISTS (
+                WHEN @AltaRegistrada = 0 AND @RequiereCirugia = 1 AND NOT EXISTS (
                     SELECT 1 FROM dbo.qvt_verificacion WHERE fichamedr = @IdOrden AND cerrado = 'S'
                 ) THEN 2
                 WHEN EXISTS (

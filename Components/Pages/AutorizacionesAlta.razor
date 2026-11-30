@@ -25,19 +25,22 @@
             </button>
         </div>
     </header>
-    <section class="card mb-3" aria-label="Buscar orden clínica">
-        <div class="card-header fw-bold">Buscar orden clínica</div>
-        <div class="card-body consulta-busqueda">
-            <select class="form-select form-select-sm" aria-label="Paciente u orden activa" value="@IdOrden" @onchange="SeleccionarOrdenActivaAsync">
-                <option value="0">-- Seleccionar paciente / orden --</option>
-                @foreach (var orden in OrdenesActivas)
-                {
-                    <option value="@orden.IdOrdenAtencion">#@orden.IdOrdenAtencion | @orden.Paciente (NHCL @orden.Nhcl)</option>
-                }
-            </select>
-            <BuscadorOrdenClinica @bind-Orden="IdOrdenInput" @bind-Nhcl="NhclInput" OnBuscar="CargarPorInputAsync" MostrarTextoBoton="false" />
-        </div>
-    </section>
+    @if (!ModoModal)
+    {
+        <section class="card mb-3" aria-label="Buscar orden clínica">
+            <div class="card-header fw-bold">Buscar orden clínica</div>
+            <div class="card-body consulta-busqueda">
+                <select class="form-select form-select-sm" aria-label="Paciente u orden activa" value="@IdOrden" @onchange="SeleccionarOrdenActivaAsync">
+                    <option value="0">-- Seleccionar paciente / orden --</option>
+                    @foreach (var orden in OrdenesActivas)
+                    {
+                        <option value="@orden.IdOrdenAtencion">#@orden.IdOrdenAtencion | @orden.Paciente (NHCL @orden.Nhcl)</option>
+                    }
+                </select>
+                <BuscadorOrdenClinica @bind-Orden="IdOrdenInput" @bind-Nhcl="NhclInput" OnBuscar="CargarPorInputAsync" MostrarTextoBoton="false" />
+            </div>
+        </section>
+    }
 
     @if (!string.IsNullOrEmpty(MensajeAlerta))
     {
@@ -289,45 +292,174 @@
         <!-- Columna Derecha: Plan de Alta Médica e Instrucciones en Domicilio (qvt_formulario_alta) -->
         <div class="col-lg-6">
             <div class="card shadow-sm border-0 h-100">
-                <div class="card-header bg-white fw-bold text-primary d-flex justify-content-between align-items-center">
-                    <span><i class="bi bi-house-heart-fill me-1"></i>2. Plan de Alta Hospitalaria y Cuidados en Casa</span>
+                <div class="card-header bg-white fw-bold @(AltaForm.Fallecio ? "text-danger" : "text-primary") d-flex justify-content-between align-items-center gap-2">
+                    <span>
+                        <i class="bi @(AltaForm.Fallecio ? "bi-heartbreak-fill" : "bi-house-heart-fill") me-1"></i>
+                        @(AltaForm.Fallecio ? "2. Registro de Fallecimiento / Defunción" : "2. Plan de Alta Hospitalaria y Cuidados en Casa")
+                    </span>
                     <SaveButton class="btn btn-sm btn-success" OnClick="GuardarFormularioAltaAsync">
-                        <i class="bi bi-floppy-fill me-1"></i>Guardar Plan de Alta
+                        <i class="bi bi-floppy-fill me-1"></i>@(AltaForm.Fallecio ? "Guardar Registro" : "Guardar Plan de Alta")
                     </SaveButton>
                 </div>
                 <div class="card-body">
-                    <div class="row g-2">
-                        <div class="col-12">
-                            <label class="form-label small fw-bold text-primary">1. Cuidados Generales en Domicilio (Herida, Collar Isabelino, Higiene)</label>
-                            <textarea class="form-control form-control-sm" rows="3" @bind="AltaForm.CuidadosGenerales"
-                                      placeholder="Mantener collar isabelino permanente, limpieza de herida quirúrgica, ambiente cálido y tranquilo..."></textarea>
+                    <!-- Interruptor de Fallecimiento -->
+                    <div class="d-flex justify-content-between align-items-center gap-2 rounded border px-3 py-2 mb-3 @(AltaForm.Fallecio ? "bg-danger-subtle border-danger-subtle" : "bg-light")">
+                        <div class="small">
+                            <strong class="@(AltaForm.Fallecio ? "text-danger" : "text-dark")">
+                                <i class="bi @(AltaForm.Fallecio ? "bi-exclamation-octagon-fill" : "bi-heart-pulse") me-1"></i>
+                                ¿El paciente falleció?
+                            </strong>
+                            <div class="text-muted" style="font-size: 0.76rem;">
+                                @(AltaForm.Fallecio
+                                    ? "Modo defunción activo: complete causa, circunstancias y disposición del cuerpo."
+                                    : "Desactivado: se registra plan de alta hospitalaria y cuidados en casa.")
+                            </div>
                         </div>
-                        <div class="col-md-6">
-                            <label class="form-label small fw-bold text-success">2. Actividades Permitidas</label>
-                            <textarea class="form-control form-control-sm" rows="3" @bind="AltaForm.Permitido"
-                                      placeholder="Caminatas cortas con correa para necesidades fisiológicas..."></textarea>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label small fw-bold text-danger">3. Actividades Restringidas / No Permitidas</label>
-                            <textarea class="form-control form-control-sm" rows="3" @bind="AltaForm.NoPermitido"
-                                      placeholder="No correr, no saltar, no subir escaleras, no bañar hasta retiro de puntos..."></textarea>
-                        </div>
-                        <div class="col-12">
-                            <label class="form-label small fw-bold text-primary">4. Manejo Nutricional y Dieta</label>
-                            <textarea class="form-control form-control-sm" rows="2" @bind="AltaForm.Dieta"
-                                      placeholder="Dieta blanda gastrointestinal fraccionada en 3-4 tomas diarias, agua fresca a libre disposición..."></textarea>
-                        </div>
-                        <div class="col-12">
-                            <label class="form-label small fw-bold text-primary">5. Esquema de Medicación y Próximo Control</label>
-                            <textarea class="form-control form-control-sm" rows="3" @bind="AltaForm.Medicacion"
-                                      placeholder="Resumen de analgésicos/antibióticos en casa y fecha de control o retiro de puntos..."></textarea>
+                        <div class="form-check form-switch m-0">
+                            <input class="form-check-input" type="checkbox" role="switch" id="swPacienteFallecio"
+                                   style="width: 2.6rem; height: 1.35rem; cursor: pointer;"
+                                   checked="@AltaForm.Fallecio"
+                                   @onchange="OnToggleFallecio" />
                         </div>
                     </div>
+
+                    @if (!AltaForm.Fallecio)
+                    {
+                        <div class="row g-2">
+                            <div class="col-12">
+                                <label class="form-label small fw-bold text-primary">1. Cuidados Generales en Domicilio (Herida, Collar Isabelino, Higiene)</label>
+                                <textarea class="form-control form-control-sm" rows="3" @bind="AltaForm.CuidadosGenerales"
+                                          placeholder="Mantener collar isabelino permanente, limpieza de herida quirúrgica, ambiente cálido y tranquilo..."></textarea>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold text-success">2. Actividades Permitidas</label>
+                                <textarea class="form-control form-control-sm" rows="3" @bind="AltaForm.Permitido"
+                                          placeholder="Caminatas cortas con correa para necesidades fisiológicas..."></textarea>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold text-danger">3. Actividades Restringidas / No Permitidas</label>
+                                <textarea class="form-control form-control-sm" rows="3" @bind="AltaForm.NoPermitido"
+                                          placeholder="No correr, no saltar, no subir escaleras, no bañar hasta retiro de puntos..."></textarea>
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label small fw-bold text-primary">4. Manejo Nutricional y Dieta</label>
+                                <textarea class="form-control form-control-sm" rows="2" @bind="AltaForm.Dieta"
+                                          placeholder="Dieta blanda gastrointestinal fraccionada en 3-4 tomas diarias, agua fresca a libre disposición..."></textarea>
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label small fw-bold text-primary">5. Esquema de Medicación y Próximo Control</label>
+                                <textarea class="form-control form-control-sm" rows="3" @bind="AltaForm.Medicacion"
+                                          placeholder="Resumen de analgésicos/antibióticos en casa y fecha de control o retiro de puntos..."></textarea>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="row g-2">
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold text-danger">1. Fecha y Hora de Fallecimiento</label>
+                                <input type="datetime-local" class="form-control form-control-sm"
+                                       value="@FechaFallecimientoInput"
+                                       @onchange="OnFechaFallecimientoChanged" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold text-danger">2. Tipo de Fallecimiento</label>
+                                <select class="form-select form-select-sm" @bind="AltaForm.TipoFallecimiento">
+                                    <option value="Muerte natural / Paro cardiorrespiratorio">Muerte natural / Paro cardiorrespiratorio</option>
+                                    <option value="Eutanasia humanitaria autorizada">Eutanasia humanitaria autorizada</option>
+                                    <option value="Fallecimiento intraoperatorio">Fallecimiento intraoperatorio</option>
+                                    <option value="Fallecimiento en hospitalización / UCI">Fallecimiento en hospitalización / UCI</option>
+                                    <option value="Ingresó sin signos vitales (DOA)">Ingresó sin signos vitales (DOA)</option>
+                                </select>
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label small fw-bold text-danger">3. Causa Probable / Diagnóstico de Defunción</label>
+                                <input type="text" class="form-control form-control-sm" maxlength="300"
+                                       @bind="AltaForm.CausaFallecimiento"
+                                       placeholder="Ej: Falla multiorgánica, shock séptico, paro cardiorrespiratorio..." />
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label small fw-bold text-dark">4. Circunstancias y Resumen Clínico del Fallecimiento</label>
+                                <textarea class="form-control form-control-sm" rows="3"
+                                          @bind="AltaForm.CircunstanciasFallecimiento"
+                                          placeholder="Detalle evolución final, maniobras de reanimación realizadas o protocolo aplicado..."></textarea>
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label small fw-bold text-dark">5. Disposición del Cuerpo</label>
+                                <select class="form-select form-select-sm" @bind="AltaForm.DisposicionCuerpo">
+                                    <option value="Entrega al tutor">Entrega al tutor</option>
+                                    <option value="Cremación individual">Cremación individual</option>
+                                    <option value="Cremación comunitaria">Cremación comunitaria</option>
+                                    <option value="Necropsia / Patología">Necropsia / Patología</option>
+                                    <option value="Pendiente de decisión del tutor">Pendiente de decisión del tutor</option>
+                                </select>
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label small fw-bold text-dark">6. Observaciones y Notificación al Tutor</label>
+                                <textarea class="form-control form-control-sm" rows="2"
+                                          @bind="AltaForm.ObservacionesFallecimiento"
+                                          placeholder="Persona notificada, hora de aviso, entrega de pertenencias o indicaciones especiales..."></textarea>
+                            </div>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <!-- Barra inferior: Dar de alta definitiva y enviar gastos a Facturación -->
+        <div class="col-12">
+            <div class="card shadow-sm border-0">
+                <div class="card-body py-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2 bg-light rounded">
+                    <div class="small text-muted">
+                        <i class="bi bi-receipt-cutoff text-primary me-1"></i>
+                        Al <strong>dar de alta</strong>, la orden <strong>#@IdOrden</strong> saldrá de la bandeja clínica y todos sus gastos quedarán disponibles en <strong>Facturación</strong>.
+                    </div>
+                    <button type="button"
+                            class="btn @(AltaForm.Fallecio ? "btn-danger" : "btn-primary") fw-semibold px-4"
+                            disabled="@(CargandoInicial || _procesandoAlta || IdOrden <= 0)"
+                            @onclick="() => _confirmarDarDeAlta = true">
+                        <i class="bi @(AltaForm.Fallecio ? "bi-heartbreak-fill" : "bi-box-arrow-right") me-2"></i>
+                        @(AltaForm.Fallecio ? "Registrar Defunción y Dar de Alta" : "Dar de Alta")
+                    </button>
                 </div>
             </div>
         </div>
 
     </div>
+
+    @if (_confirmarDarDeAlta)
+    {
+        <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(15, 23, 42, 0.55); z-index: 1090;" role="dialog" aria-modal="true">
+            <div class="modal-dialog modal-dialog-centered" style="max-width: 460px;">
+                <div class="modal-content border-0 shadow-lg">
+                    <div class="modal-header @(AltaForm.Fallecio ? "bg-danger text-white" : "bg-primary text-white") py-2 px-3">
+                        <h6 class="modal-title fw-bold mb-0">
+                            <i class="bi @(AltaForm.Fallecio ? "bi-heartbreak-fill" : "bi-box-arrow-right") me-2"></i>
+                            @(AltaForm.Fallecio ? "Confirmar Defunción y Alta" : "Confirmar Alta de la Orden")
+                        </h6>
+                        <button type="button" class="btn-close btn-close-white btn-sm" disabled="@_procesandoAlta" @onclick="() => _confirmarDarDeAlta = false" aria-label="Cerrar"></button>
+                    </div>
+                    <div class="modal-body small py-3 px-3">
+                        <p class="mb-2">
+                            ¿Deseas @(AltaForm.Fallecio ? "registrar el fallecimiento y dar de alta" : "dar de alta") al paciente
+                            <strong>@(Paciente?.PacienteNombre ?? $"NHCL #{Nhcl}")</strong> (Orden <strong>#@IdOrden</strong>)?
+                        </p>
+                        <ul class="mb-0 ps-3 text-muted">
+                            <li>Se guardará el @(AltaForm.Fallecio ? "registro de defunción" : "plan de alta hospitalaria").</li>
+                            <li>La orden saldrá de la bandeja clínica y se liberará la jaula (si estaba hospitalizado).</li>
+                            <li>Todos los gastos clínicos quedarán listos para cobro en <strong>Facturación</strong>.</li>
+                        </ul>
+                    </div>
+                    <div class="modal-footer py-2 px-3 bg-light">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_procesandoAlta" @onclick="() => _confirmarDarDeAlta = false">Cancelar</button>
+                        <button type="button" class="btn btn-sm @(AltaForm.Fallecio ? "btn-danger" : "btn-primary") fw-semibold" disabled="@_procesandoAlta" @onclick="ConfirmarDarDeAltaAsync">
+                            @(_procesandoAlta ? "Procesando alta..." : (AltaForm.Fallecio ? "Sí, registrar y dar de alta" : "Sí, dar de alta"))
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
 
     <div id="historial-consentimientos" hidden="@(!_verHistorial)">
         <div class="card shadow-sm border-0">
@@ -518,8 +650,28 @@
 
     [Parameter] public int IdOrden { get; set; }
     [Parameter] public int Nhcl { get; set; }
+    [Parameter] public bool ModoModal { get; set; }
+    [Parameter] public EventCallback<string> OnAltaCompletada { get; set; }
 
     private bool _verHistorial;
+    private bool _confirmarDarDeAlta;
+    private bool _procesandoAlta;
+
+    private string FechaFallecimientoInput =>
+        (AltaForm.FechaFallecimiento ?? DateTime.Now).ToString("yyyy-MM-ddTHH:mm");
+
+    private void OnToggleFallecio(ChangeEventArgs e)
+    {
+        AltaForm.Fallecio = e.Value is bool b && b;
+        if (AltaForm.Fallecio && !AltaForm.FechaFallecimiento.HasValue)
+            AltaForm.FechaFallecimiento = DateTime.Now;
+    }
+
+    private void OnFechaFallecimientoChanged(ChangeEventArgs e)
+    {
+        if (DateTime.TryParse(e.Value?.ToString(), out var dt))
+            AltaForm.FechaFallecimiento = dt;
+    }
     private int IdOrdenInput { get; set; }
     private int NhclInput { get; set; }
     private int FormatoSeleccionadoId { get; set; }
@@ -543,10 +695,17 @@
         await Task.Yield();
 
         var tPlantillas = ConsultaService.ObtenerPlantillasFormatosAsync();
-        var tOrdenes = KardexService.ObtenerOrdenesActivasAsync();
-        await Task.WhenAll(tPlantillas, tOrdenes);
-        Plantillas = await tPlantillas;
-        OrdenesActivas = await tOrdenes;
+        if (ModoModal)
+        {
+            Plantillas = await tPlantillas;
+        }
+        else
+        {
+            var tOrdenes = KardexService.ObtenerOrdenesActivasAsync();
+            await Task.WhenAll(tPlantillas, tOrdenes);
+            Plantillas = await tPlantillas;
+            OrdenesActivas = await tOrdenes;
+        }
 
         if (IdOrden <= 0 && Session.OrdenActiva.HasValue && Session.OrdenActiva.Value > 0)
         {
@@ -946,13 +1105,54 @@
             AltaForm.Nhcl = Nhcl;
             int idUser = Session.CurrentUser?.UserNumero ?? 1;
             await ConsultaService.GuardarFormularioAltaAsync(AltaForm, idUser);
-            MensajeAlerta = "Plan de Alta Hospitalaria guardado correctamente.";
+            MensajeAlerta = AltaForm.Fallecio
+                ? "Registro de fallecimiento guardado correctamente."
+                : "Plan de Alta Hospitalaria guardado correctamente.";
             EsErrorAlerta = false;
         }
         catch (Exception ex)
         {
             MensajeAlerta = $"Error al guardar el plan de alta: {ex.Message}";
             EsErrorAlerta = true;
+        }
+    }
+
+    private async Task ConfirmarDarDeAltaAsync()
+    {
+        if (IdOrden <= 0)
+        {
+            _confirmarDarDeAlta = false;
+            MensajeAlerta = "Debe seleccionar una orden clínica válida antes de dar de alta.";
+            EsErrorAlerta = true;
+            return;
+        }
+
+        _procesandoAlta = true;
+        try
+        {
+            AltaForm.IdOrden = IdOrden;
+            AltaForm.Nhcl = Nhcl;
+            int idUser = Session.CurrentUser?.IdUsuario ?? Session.CurrentUser?.UserNumero ?? 1;
+
+            var res = await ConsultaService.DarDeAltaOrdenAsync(AltaForm, idUser);
+            _confirmarDarDeAlta = false;
+            MensajeAlerta = res.Mensaje;
+            EsErrorAlerta = !res.Ok;
+
+            if (res.Ok && OnAltaCompletada.HasDelegate)
+            {
+                await OnAltaCompletada.InvokeAsync(res.Mensaje);
+            }
+        }
+        catch (Exception ex)
+        {
+            _confirmarDarDeAlta = false;
+            MensajeAlerta = $"Error al dar de alta la orden: {ex.Message}";
+            EsErrorAlerta = true;
+        }
+        finally
+        {
+            _procesandoAlta = false;
         }
     }
 

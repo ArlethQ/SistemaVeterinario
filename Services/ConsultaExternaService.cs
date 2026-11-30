@@ -78,6 +78,7 @@ public interface IConsultaExternaService
     Task<bool> ActualizarArchivoAutorizacionAsync(int autorizacionId, string? archivoUrl, string? archivoNombre);
     Task<FormularioAltaMedicaDto> ObtenerFormularioAltaAsync(int idOrden, int nhcl);
     Task<bool> GuardarFormularioAltaAsync(FormularioAltaMedicaDto dto, int idUsuario);
+    Task<(bool Ok, string Mensaje)> DarDeAltaOrdenAsync(FormularioAltaMedicaDto dto, int idUsuario);
 
     // 7. ImpresiÃ³n masiva de fichas mÃ©dicas por lotes (vt_imprimirfichas.aspx)
     Task<List<FichaMedicaResumenLoteDto>> ObtenerAtencionesParaImpresionLoteAsync(int nhcl);
@@ -2564,8 +2565,33 @@ public class ConsultaExternaService : IConsultaExternaService
         return filas > 0;
     }
 
+    private async Task AsegurarColumnasFallecimientoAltaAsync()
+    {
+        const string sql = @"
+            IF OBJECT_ID('dbo.qvt_formulario_alta', 'U') IS NOT NULL
+            BEGIN
+                IF COL_LENGTH('dbo.qvt_formulario_alta', 'fallecio') IS NULL
+                    ALTER TABLE dbo.qvt_formulario_alta ADD fallecio BIT NOT NULL CONSTRAINT DF_qvt_formulario_alta_fallecio DEFAULT (0);
+                IF COL_LENGTH('dbo.qvt_formulario_alta', 'fecha_fallecimiento') IS NULL
+                    ALTER TABLE dbo.qvt_formulario_alta ADD fecha_fallecimiento DATETIME NULL;
+                IF COL_LENGTH('dbo.qvt_formulario_alta', 'tipo_fallecimiento') IS NULL
+                    ALTER TABLE dbo.qvt_formulario_alta ADD tipo_fallecimiento NVARCHAR(120) NULL;
+                IF COL_LENGTH('dbo.qvt_formulario_alta', 'causa_fallecimiento') IS NULL
+                    ALTER TABLE dbo.qvt_formulario_alta ADD causa_fallecimiento NVARCHAR(300) NULL;
+                IF COL_LENGTH('dbo.qvt_formulario_alta', 'circunstancias_fallecimiento') IS NULL
+                    ALTER TABLE dbo.qvt_formulario_alta ADD circunstancias_fallecimiento NVARCHAR(MAX) NULL;
+                IF COL_LENGTH('dbo.qvt_formulario_alta', 'disposicion_cuerpo') IS NULL
+                    ALTER TABLE dbo.qvt_formulario_alta ADD disposicion_cuerpo NVARCHAR(150) NULL;
+                IF COL_LENGTH('dbo.qvt_formulario_alta', 'observaciones_fallecimiento') IS NULL
+                    ALTER TABLE dbo.qvt_formulario_alta ADD observaciones_fallecimiento NVARCHAR(MAX) NULL;
+            END";
+        await _db.ExecuteAsync(sql);
+    }
+
     public async Task<FormularioAltaMedicaDto> ObtenerFormularioAltaAsync(int idOrden, int nhcl)
     {
+        await AsegurarColumnasFallecimientoAltaAsync();
+
         const string sql = @"
             SELECT TOP 1
                 id AS Id,
@@ -2577,7 +2603,14 @@ public class ConsultaExternaService : IConsultaExternaService
                 ISNULL(permitido, '') AS Permitido,
                 ISNULL(nopermitido, '') AS NoPermitido,
                 ISNULL(dieta, '') AS Dieta,
-                ISNULL(medicacion, '') AS Medicacion
+                ISNULL(medicacion, '') AS Medicacion,
+                ISNULL(fallecio, 0) AS Fallecio,
+                fecha_fallecimiento AS FechaFallecimiento,
+                ISNULL(NULLIF(LTRIM(RTRIM(tipo_fallecimiento)), ''), 'Muerte natural / Paro cardiorrespiratorio') AS TipoFallecimiento,
+                ISNULL(causa_fallecimiento, '') AS CausaFallecimiento,
+                ISNULL(circunstancias_fallecimiento, '') AS CircunstanciasFallecimiento,
+                ISNULL(NULLIF(LTRIM(RTRIM(disposicion_cuerpo)), ''), 'Entrega al tutor') AS DisposicionCuerpo,
+                ISNULL(observaciones_fallecimiento, '') AS ObservacionesFallecimiento
             FROM qvt_formulario_alta
             WHERE idOrden = @IdOrden
             ORDER BY id DESC";
@@ -2588,6 +2621,7 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<bool> GuardarFormularioAltaAsync(FormularioAltaMedicaDto dto, int idUsuario)
     {
+        await AsegurarColumnasFallecimientoAltaAsync();
         dto.UserIng = idUsuario;
         var existeId = await _db.ExecuteScalarAsync<int?>(
             "SELECT TOP 1 id FROM qvt_formulario_alta WHERE idOrden = @IdOrden", new { dto.IdOrden });
@@ -2599,6 +2633,13 @@ public class ConsultaExternaService : IConsultaExternaService
                 UPDATE qvt_formulario_alta SET
                     cuidadosgenerales = @CuidadosGenerales, permitido = @Permitido,
                     nopermitido = @NoPermitido, dieta = @Dieta, medicacion = @Medicacion,
+                    fallecio = @Fallecio,
+                    fecha_fallecimiento = @FechaFallecimiento,
+                    tipo_fallecimiento = @TipoFallecimiento,
+                    causa_fallecimiento = @CausaFallecimiento,
+                    circunstancias_fallecimiento = @CircunstanciasFallecimiento,
+                    disposicion_cuerpo = @DisposicionCuerpo,
+                    observaciones_fallecimiento = @ObservacionesFallecimiento,
                     usering = @UserIng
                 WHERE id = @Id", dto);
         }
@@ -2606,12 +2647,72 @@ public class ConsultaExternaService : IConsultaExternaService
         {
             await _db.ExecuteAsync(@"
                 INSERT INTO qvt_formulario_alta (
-                    idOrden, nhcl, fecha_ing, usering, cuidadosgenerales, permitido, nopermitido, dieta, medicacion
+                    idOrden, nhcl, fecha_ing, usering, cuidadosgenerales, permitido, nopermitido, dieta, medicacion,
+                    fallecio, fecha_fallecimiento, tipo_fallecimiento, causa_fallecimiento,
+                    circunstancias_fallecimiento, disposicion_cuerpo, observaciones_fallecimiento
                 ) VALUES (
-                    @IdOrden, @Nhcl, GETDATE(), @UserIng, @CuidadosGenerales, @Permitido, @NoPermitido, @Dieta, @Medicacion
+                    @IdOrden, @Nhcl, GETDATE(), @UserIng, @CuidadosGenerales, @Permitido, @NoPermitido, @Dieta, @Medicacion,
+                    @Fallecio, @FechaFallecimiento, @TipoFallecimiento, @CausaFallecimiento,
+                    @CircunstanciasFallecimiento, @DisposicionCuerpo, @ObservacionesFallecimiento
                 )", dto);
         }
         return true;
+    }
+
+    public async Task<(bool Ok, string Mensaje)> DarDeAltaOrdenAsync(FormularioAltaMedicaDto dto, int idUsuario)
+    {
+        if (dto.IdOrden <= 0)
+            return (false, "Debe seleccionar una orden clínica válida antes de dar de alta.");
+
+        try
+        {
+            if (dto.Fallecio && !dto.FechaFallecimiento.HasValue)
+                dto.FechaFallecimiento = DateTime.Now;
+
+            await GuardarFormularioAltaAsync(dto, idUsuario);
+
+            var etapaAlta = dto.Fallecio ? "Fallecido / Alta" : "Alta Médica";
+
+            // 1. Marcar cierre hospitalario y estado listo para facturar en vt_ordenAtencion
+            await _db.ExecuteAsync(@"
+                UPDATE dbo.vt_ordenAtencion
+                SET cierrehospi = 'S',
+                    ordenAten_estado = CASE WHEN ISNULL(ordenAten_estado, 'A') IN ('A', 'E') THEN 'T' ELSE ordenAten_estado END,
+                    ordenAten_fechaProcesado = COALESCE(ordenAten_fechaProcesado, GETDATE()),
+                    ordenAten_etapa = @EtapaAlta
+                WHERE ordenAten_id = @IdOrden",
+                new { dto.IdOrden, EtapaAlta = etapaAlta });
+
+            // 2. Cerrar ingreso hospitalario activo (libera jaula automáticamente)
+            await _db.ExecuteAsync(@"
+                IF OBJECT_ID('dbo.hvt_ingresoHospitalizacion', 'U') IS NOT NULL
+                    UPDATE dbo.hvt_ingresoHospitalizacion
+                    SET estado = 'I'
+                    WHERE idOrden = @IdOrden AND estado = 'A';",
+                new { dto.IdOrden });
+
+            // 3. Cerrar monitoreo y verificación quirúrgica abiertos si existieran para esta orden
+            await _db.ExecuteAsync(@"
+                IF OBJECT_ID('dbo.hvt_cabMonitoreo', 'U') IS NOT NULL AND COL_LENGTH('dbo.hvt_cabMonitoreo', 'cierre') IS NOT NULL
+                    UPDATE dbo.hvt_cabMonitoreo SET cierre = 'S' WHERE idOrden = @IdOrden AND ISNULL(cierre, 'N') <> 'S';
+                IF OBJECT_ID('dbo.qvt_verificacion', 'U') IS NOT NULL AND COL_LENGTH('dbo.qvt_verificacion', 'cerrado') IS NOT NULL
+                    UPDATE dbo.qvt_verificacion SET cerrado = 'S' WHERE fichamedr = @IdOrden AND ISNULL(cerrado, 'N') <> 'S';",
+                new { dto.IdOrden });
+
+            var detalleBitacora = dto.Fallecio
+                ? $"Defunción y alta registrada Orden #{dto.IdOrden} (NHCL #{dto.Nhcl})"
+                : $"Alta médica registrada Orden #{dto.IdOrden} (NHCL #{dto.Nhcl})";
+            await _db.RegistrarBitacoraAsync(detalleBitacora, idUsuario);
+
+            var msg = dto.Fallecio
+                ? $"Registro de defunción y alta completados para la Orden #{dto.IdOrden}. Todos los gastos quedaron listos en Facturación."
+                : $"Paciente dado de alta correctamente (Orden #{dto.IdOrden}). Todos los gastos quedaron listos en Facturación.";
+            return (true, msg);
+        }
+        catch (Exception ex)
+        {
+            return (false, $"Error al dar de alta la orden: {ex.Message}");
+        }
     }
 
     // ========================================================================

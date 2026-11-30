@@ -1059,7 +1059,9 @@
                 case "consentimientos":
                     <AutorizacionesAlta @key="(_ordenModal.OrdenAtencionId, _pestanaModuloActiva)"
                                         IdOrden="@_ordenModal.OrdenAtencionId"
-                                        Nhcl="@_ordenModal.Nhcl" />
+                                        Nhcl="@_ordenModal.Nhcl"
+                                        ModoModal="true"
+                                        OnAltaCompletada="AlCompletarAltaDesdeModalAsync" />
                     break;
                 case "diagnostico":
                     <OrdenesDiagnostico @key="_ordenModal.OrdenAtencionId"
@@ -1991,6 +1993,16 @@
         _mensajeModal = null;
         _confirmarDesactivarCirugia = false;
         await CargarColaAsync();
+    }
+
+    private async Task AlCompletarAltaDesdeModalAsync(string mensajeAlta)
+    {
+        _ordenModal = null;
+        _mensajeModal = null;
+        _confirmarDesactivarCirugia = false;
+        await Task.WhenAll(CargarColaAsync(), CargarJaulasAsync());
+        _esError = false;
+        _mensajeAlerta = mensajeAlta;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
