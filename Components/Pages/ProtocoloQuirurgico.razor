@@ -10,7 +10,10 @@
 @inject SessionStateService Session
 @inject IJSRuntime JS
 
-<PageTitle>Protocolo Quirúrgico y Chequeo de Cirugía - e-ForVets</PageTitle>
+@if (!ModoEmbebido)
+{
+    <PageTitle>Protocolo Quirúrgico y Chequeo de Cirugía - e-ForVets</PageTitle>
+}
 
 <div class="protocolo-view">
 <header class="protocolo-header mb-3">
@@ -29,11 +32,11 @@
                 @(guardando ? "Guardando..." : "Guardar Protocolo")
             </SaveButton>
             <button class="btn btn-sm btn-danger app-doc-action app-doc-pdf" @onclick="ExportarPdfAsync"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Exportar PDF</button>
-            @if (Permisos.Permite("quirofano/pausa-seguridad"))
+            @if (!ModoEmbebido && Permisos.Permite("quirofano/pausa-seguridad"))
             {
                 <a class="btn btn-sm btn-outline-warning" href="/quirofano/pausa-seguridad/@IdOrden/@Nhcl">Pausa Seguridad</a>
             }
-            @if (Permisos.Permite("quirofano/recuperacion"))
+            @if (!ModoEmbebido && Permisos.Permite("quirofano/recuperacion"))
             {
                 <a class="app-workflow-action app-workflow-recovery" href="/quirofano/recuperacion/@IdOrden/@Nhcl"><i class="bi bi-heart-pulse" aria-hidden="true"></i> Ir a Recuperación</a>
             }
@@ -41,17 +44,20 @@
     }
 </header>
 
-<div class="protocolo-panel protocolo-search d-flex flex-wrap gap-2 align-items-center mb-3">
-    <select class="form-select form-select-sm protocolo-orden" aria-label="Orden activa" value="@IdOrden" @onchange="OnOrdenSelectChangedAsync">
-        <option value="0">-- Seleccionar Orden Activa --</option>
-        @foreach (var ord in ordenesActivas)
-        {
-            <option value="@ord.IdOrdenAtencion">#@ord.IdOrdenAtencion | NHCL:@ord.Nhcl - @ord.Paciente (@ord.Cliente)</option>
-        }
-    </select>
+@if (!ModoEmbebido)
+{
+    <div class="protocolo-panel protocolo-search d-flex flex-wrap gap-2 align-items-center mb-3">
+        <select class="form-select form-select-sm protocolo-orden" aria-label="Orden activa" value="@IdOrden" @onchange="OnOrdenSelectChangedAsync">
+            <option value="0">-- Seleccionar Orden Activa --</option>
+            @foreach (var ord in ordenesActivas)
+            {
+                <option value="@ord.IdOrdenAtencion">#@ord.IdOrdenAtencion | NHCL:@ord.Nhcl - @ord.Paciente (@ord.Cliente)</option>
+            }
+        </select>
 
-    <BuscadorOrdenClinica @bind-Orden="ordenInput" @bind-Nhcl="nhclInput" OnBuscar="CargarPorInputAsync" />
-</div>
+        <BuscadorOrdenClinica @bind-Orden="ordenInput" @bind-Nhcl="nhclInput" OnBuscar="CargarPorInputAsync" />
+    </div>
+}
 
 @if (!string.IsNullOrEmpty(mensajeAlerta))
 {
@@ -70,31 +76,34 @@
 }
 else if (paciente != null)
 {
-    <SelectorCirugiaOperacion Cirugias="_cirugiasOrden"
-                              IdCirugiaSeleccionada="_idCirugiaActiva"
-                              ModuloClave="protocolo"
-                              OnCirugiaCambiada="CambiarCirugiaActivaAsync" />
+    @if (!ModoEmbebido)
+    {
+        <SelectorCirugiaOperacion Cirugias="_cirugiasOrden"
+                                  IdCirugiaSeleccionada="_idCirugiaActiva"
+                                  ModuloClave="protocolo"
+                                  OnCirugiaCambiada="CambiarCirugiaActivaAsync" />
 
-    <!-- Cabecera Paciente -->
-    <section class="protocolo-panel protocolo-patient mb-3" aria-label="Datos de la orden y del paciente">
-        <div><i class="bi bi-clipboard" aria-hidden="true"></i><div>
-            <span>Orden / NHCL</span>
-            <strong>#@paciente.OrdenAtencionId / @paciente.Nhcl</strong>
-        </div></div>
-        <div><i class="bi bi-heart-pulse" aria-hidden="true"></i><div>
-            <span>Paciente</span>
-            <strong class="text-primary">@paciente.PacienteNombre</strong>
-            <small>@paciente.Especie · @paciente.Raza</small>
-        </div></div>
-        <div><i class="bi bi-gender-ambiguous" aria-hidden="true"></i><div>
-            <span>Edad / Sexo</span>
-            <strong>@paciente.EdadTexto / @paciente.Sexo</strong>
-        </div></div>
-        <div><i class="bi bi-person" aria-hidden="true"></i><div>
-            <span>Propietario</span>
-            <strong>@paciente.PropietarioNombre</strong>
-        </div></div>
-    </section>
+        <!-- Cabecera Paciente -->
+        <section class="protocolo-panel protocolo-patient mb-3" aria-label="Datos de la orden y del paciente">
+            <div><i class="bi bi-clipboard" aria-hidden="true"></i><div>
+                <span>Orden / NHCL</span>
+                <strong>#@paciente.OrdenAtencionId / @paciente.Nhcl</strong>
+            </div></div>
+            <div><i class="bi bi-heart-pulse" aria-hidden="true"></i><div>
+                <span>Paciente</span>
+                <strong class="text-primary">@paciente.PacienteNombre</strong>
+                <small>@paciente.Especie · @paciente.Raza</small>
+            </div></div>
+            <div><i class="bi bi-gender-ambiguous" aria-hidden="true"></i><div>
+                <span>Edad / Sexo</span>
+                <strong>@paciente.EdadTexto / @paciente.Sexo</strong>
+            </div></div>
+            <div><i class="bi bi-person" aria-hidden="true"></i><div>
+                <span>Propietario</span>
+                <strong>@paciente.PropietarioNombre</strong>
+            </div></div>
+        </section>
+    }
 
     <!-- Pestañas del Módulo Quirúrgico -->
     <ul class="nav nav-tabs protocolo-tabs mb-3 fw-semibold">
@@ -690,7 +699,10 @@ else if (paciente != null)
     [Parameter] public int IdOrden { get; set; }
     [Parameter] public int Nhcl { get; set; }
     [Parameter] public int IdCirugia { get; set; }
+    [Parameter] public bool ModoEmbebido { get; set; }
     [Parameter] public EventCallback<int> OnCirugiaCambiada { get; set; }
+
+    private (int IdOrden, int Nhcl, int IdCirugia) _ultimoContextoEmbebido;
 
     private int ordenInput;
     private int nhclInput;
@@ -740,6 +752,14 @@ else if (paciente != null)
 
     protected override async Task OnParametersSetAsync()
     {
+        if (ModoEmbebido)
+        {
+            var contextoActual = (IdOrden, Nhcl, IdCirugia);
+            if (paciente != null && contextoActual == _ultimoContextoEmbebido)
+                return;
+            _ultimoContextoEmbebido = contextoActual;
+        }
+
         cargandoInicial = true;
         await Task.Yield();
 

@@ -1347,6 +1347,20 @@ else if (_paciente != null)
                 </div>
             </div>
         </div>
+
+        <!-- 7. PROTOCOLO OPERATORIO Y CHEQUEO QUIRÚRGICO -->
+        <div class="card anesthesia-panel mb-3">
+            <div class="card-header anesthesia-section py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <h6 class="mb-0 fw-bold text-primary"><i class="bi bi-scissors me-2"></i>7. Protocolo Operatorio y Chequeo Quirúrgico</h6>
+            </div>
+            <div class="card-body">
+                <ProtocoloQuirurgico IdOrden="@_paciente.OrdenAtencionId"
+                                     Nhcl="@_paciente.Nhcl"
+                                     IdCirugia="@_idCirugiaActiva"
+                                     ModoEmbebido="true"
+                                     OnCirugiaCambiada="CambiarCirugiaActivaAsync" />
+            </div>
+        </div>
     </div>
 }
 
