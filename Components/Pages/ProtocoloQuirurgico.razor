@@ -29,11 +29,11 @@
                 @(guardando ? "Guardando..." : "Guardar Protocolo")
             </SaveButton>
             <button class="btn btn-sm btn-danger app-doc-action app-doc-pdf" @onclick="ExportarPdfAsync"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Exportar PDF</button>
-            @if (Permisos.Permite("quirofano/pausa-seguridad"))
+            @if (!ModoModal && Permisos.Permite("quirofano/pausa-seguridad"))
             {
                 <a class="btn btn-sm btn-outline-warning" href="/quirofano/pausa-seguridad/@IdOrden/@Nhcl">Pausa Seguridad</a>
             }
-            @if (Permisos.Permite("quirofano/recuperacion"))
+            @if (!ModoModal && Permisos.Permite("quirofano/recuperacion"))
             {
                 <a class="app-workflow-action app-workflow-recovery" href="/quirofano/recuperacion/@IdOrden/@Nhcl"><i class="bi bi-heart-pulse" aria-hidden="true"></i> Ir a Recuperación</a>
             }
@@ -41,17 +41,20 @@
     }
 </header>
 
-<div class="protocolo-panel protocolo-search d-flex flex-wrap gap-2 align-items-center mb-3">
-    <select class="form-select form-select-sm protocolo-orden" aria-label="Orden activa" value="@IdOrden" @onchange="OnOrdenSelectChangedAsync">
-        <option value="0">-- Seleccionar Orden Activa --</option>
-        @foreach (var ord in ordenesActivas)
-        {
-            <option value="@ord.IdOrdenAtencion">#@ord.IdOrdenAtencion | NHCL:@ord.Nhcl - @ord.Paciente (@ord.Cliente)</option>
-        }
-    </select>
+@if (!ModoModal)
+{
+    <div class="protocolo-panel protocolo-search d-flex flex-wrap gap-2 align-items-center mb-3">
+        <select class="form-select form-select-sm protocolo-orden" aria-label="Orden activa" value="@IdOrden" @onchange="OnOrdenSelectChangedAsync">
+            <option value="0">-- Seleccionar Orden Activa --</option>
+            @foreach (var ord in ordenesActivas)
+            {
+                <option value="@ord.IdOrdenAtencion">#@ord.IdOrdenAtencion | NHCL:@ord.Nhcl - @ord.Paciente (@ord.Cliente)</option>
+            }
+        </select>
 
-    <BuscadorOrdenClinica @bind-Orden="ordenInput" @bind-Nhcl="nhclInput" OnBuscar="CargarPorInputAsync" />
-</div>
+        <BuscadorOrdenClinica @bind-Orden="ordenInput" @bind-Nhcl="nhclInput" OnBuscar="CargarPorInputAsync" />
+    </div>
+}
 
 @if (!string.IsNullOrEmpty(mensajeAlerta))
 {
@@ -690,6 +693,7 @@ else if (paciente != null)
     [Parameter] public int IdOrden { get; set; }
     [Parameter] public int Nhcl { get; set; }
     [Parameter] public int IdCirugia { get; set; }
+    [Parameter] public bool ModoModal { get; set; }
     [Parameter] public EventCallback<int> OnCirugiaCambiada { get; set; }
 
     private int ordenInput;
@@ -743,7 +747,7 @@ else if (paciente != null)
         cargandoInicial = true;
         await Task.Yield();
 
-        var cargarOrdenesPrimero = IdOrden <= 0 && Session.OrdenActiva is not > 0;
+        var cargarOrdenesPrimero = !ModoModal && IdOrden <= 0 && Session.OrdenActiva is not > 0;
         var tareaProfesionales = KardexService.ObtenerProfesionalesQuirurgicosAsync();
         if (cargarOrdenesPrimero)
         {
@@ -754,12 +758,12 @@ else if (paciente != null)
 
         profesionales = await tareaProfesionales;
 
-        if (IdOrden <= 0 && Session.OrdenActiva.HasValue && Session.OrdenActiva.Value > 0)
+        if (!ModoModal && IdOrden <= 0 && Session.OrdenActiva.HasValue && Session.OrdenActiva.Value > 0)
         {
             IdOrden = Session.OrdenActiva.Value;
             Nhcl = Session.NhclActivo ?? 0;
         }
-        else if (IdOrden <= 0 && ordenesActivas.Count > 0)
+        else if (!ModoModal && IdOrden <= 0 && ordenesActivas.Count > 0)
         {
             IdOrden = ordenesActivas[0].IdOrdenAtencion;
             Nhcl = ordenesActivas[0].Nhcl;
@@ -772,7 +776,7 @@ else if (paciente != null)
         }
         cargandoInicial = false;
 
-        if (!cargarOrdenesPrimero)
+        if (!ModoModal && !cargarOrdenesPrimero)
         {
             StateHasChanged();
             ordenesActivas = await KardexService.ObtenerOrdenesActivasAsync();

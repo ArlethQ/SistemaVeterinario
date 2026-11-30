@@ -18,21 +18,24 @@
     </div>
 
     <div class="d-flex flex-wrap gap-2 align-items-center">
-        <!-- Selector Dropbox de Órdenes -->
-        <div class="d-flex align-items-center gap-1">
-            <label class="small fw-bold text-secondary text-nowrap mb-0">Órdenes:</label>
-            <select class="form-select form-select-sm" style="min-width: 280px; max-width: 360px;"
-                    value="@IdOrden" @onchange="OnOrdenSelectChangedAsync">
-                <option value="0">-- Seleccionar Orden Activa --</option>
-                @foreach (var ord in ordenesActivas)
-                {
-                    <option value="@ord.IdOrdenAtencion">#@ord.IdOrdenAtencion | NHCL:@ord.Nhcl - @ord.Paciente (@ord.Cliente)</option>
-                }
-            </select>
-        </div>
+        @if (!ModoModal)
+        {
+            <!-- Selector Dropbox de Órdenes -->
+            <div class="d-flex align-items-center gap-1">
+                <label class="small fw-bold text-secondary text-nowrap mb-0">Órdenes:</label>
+                <select class="form-select form-select-sm" style="min-width: 280px; max-width: 360px;"
+                        value="@IdOrden" @onchange="OnOrdenSelectChangedAsync">
+                    <option value="0">-- Seleccionar Orden Activa --</option>
+                    @foreach (var ord in ordenesActivas)
+                    {
+                        <option value="@ord.IdOrdenAtencion">#@ord.IdOrdenAtencion | NHCL:@ord.Nhcl - @ord.Paciente (@ord.Cliente)</option>
+                    }
+                </select>
+            </div>
 
-        <!-- Búsqueda Manual por Orden / NHCL con autocomplete -->
-        <BuscadorOrdenClinica @bind-Orden="ordenInput" @bind-Nhcl="nhclInput" OnBuscar="CargarPorInputAsync" />
+            <!-- Búsqueda Manual por Orden / NHCL con autocomplete -->
+            <BuscadorOrdenClinica @bind-Orden="ordenInput" @bind-Nhcl="nhclInput" OnBuscar="CargarPorInputAsync" />
+        }
 
         @if (paciente != null)
         {
@@ -52,7 +55,7 @@
             </SaveButton>
             <button class="btn btn-sm btn-danger app-doc-action app-doc-pdf" @onclick="ExportarPdfAsync"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> PDF</button>
             <button class="btn btn-sm btn-outline-success app-doc-action app-doc-excel" @onclick="ExportarExcelAsync"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i> Excel</button>
-            @if (Permisos.Permite("quirofano/recuperacion"))
+            @if (!ModoModal && Permisos.Permite("quirofano/recuperacion"))
             {
                 <a class="app-workflow-action app-workflow-recovery" href="/quirofano/recuperacion/@IdOrden/@Nhcl"><i class="bi bi-heart-pulse" aria-hidden="true"></i> Ir a Recuperación</a>
             }
@@ -575,6 +578,7 @@ else
     [Parameter] public int IdOrden { get; set; }
     [Parameter] public int Nhcl { get; set; }
     [Parameter] public int IdCirugia { get; set; }
+    [Parameter] public bool ModoModal { get; set; }
     [Parameter] public EventCallback<int> OnCirugiaCambiada { get; set; }
 
     private int ordenInput;
@@ -603,16 +607,19 @@ else
         cargandoInicial = true;
         await Task.Yield();
 
-        ordenesActivas = await KardexService.ObtenerOrdenesActivasAsync();
-        if (IdOrden <= 0 && Session.OrdenActiva.HasValue && Session.OrdenActiva.Value > 0)
+        if (!ModoModal)
         {
-            IdOrden = Session.OrdenActiva.Value;
-            Nhcl = Session.NhclActivo ?? 0;
-        }
-        else if (IdOrden <= 0 && ordenesActivas.Count > 0)
-        {
-            IdOrden = ordenesActivas[0].IdOrdenAtencion;
-            Nhcl = ordenesActivas[0].Nhcl;
+            ordenesActivas = await KardexService.ObtenerOrdenesActivasAsync();
+            if (IdOrden <= 0 && Session.OrdenActiva.HasValue && Session.OrdenActiva.Value > 0)
+            {
+                IdOrden = Session.OrdenActiva.Value;
+                Nhcl = Session.NhclActivo ?? 0;
+            }
+            else if (IdOrden <= 0 && ordenesActivas.Count > 0)
+            {
+                IdOrden = ordenesActivas[0].IdOrdenAtencion;
+                Nhcl = ordenesActivas[0].Nhcl;
+            }
         }
 
         if (IdOrden > 0 || Nhcl > 0)

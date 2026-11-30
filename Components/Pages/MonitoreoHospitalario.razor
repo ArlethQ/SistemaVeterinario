@@ -39,38 +39,41 @@
     <div class="card monitoreo-panel mb-3 no-print">
         <div class="card-body py-2 px-3">
             <div class="row g-2 align-items-center">
-                <div class="col-md-4 position-relative">
-                    <label class="form-label small fw-bold mb-1 text-primary">Buscar Paciente Hospitalizado (Pre-Monitoreo):</label>
-                    <div class="input-group input-group-sm">
-                        <input type="text" class="form-control" autocomplete="off" placeholder="Nombre mascota, propietario o NHCL..."
-                               @bind="_filtroOrden" @bind:event="oninput" @bind:after="BuscarOrdenesAutoAsync"
-                               @onfocus="() => _mostrarSugerenciasOrden = !string.IsNullOrWhiteSpace(_filtroOrden)"
-                               @onblur="CerrarSugerenciasOrdenConRetrasoAsync" />
+                @if (!ModoModal)
+                {
+                    <div class="col-md-4 position-relative">
+                        <label class="form-label small fw-bold mb-1 text-primary">Buscar Paciente Hospitalizado (Pre-Monitoreo):</label>
+                        <div class="input-group input-group-sm">
+                            <input type="text" class="form-control" autocomplete="off" placeholder="Nombre mascota, propietario o NHCL..."
+                                   @bind="_filtroOrden" @bind:event="oninput" @bind:after="BuscarOrdenesAutoAsync"
+                                   @onfocus="() => _mostrarSugerenciasOrden = !string.IsNullOrWhiteSpace(_filtroOrden)"
+                                   @onblur="CerrarSugerenciasOrdenConRetrasoAsync" />
+                        </div>
+                        @if (_mostrarSugerenciasOrden && _ordenesActivas.Count > 0 && !string.IsNullOrWhiteSpace(_filtroOrden))
+                        {
+                            <div class="list-group position-absolute bg-white border rounded shadow-sm mt-1 w-100" style="z-index: 1050; max-height: 220px; overflow-y: auto;">
+                                @foreach (var ord in _ordenesActivas)
+                                {
+                                    <button type="button" class="list-group-item list-group-item-action py-1 px-2 small text-start"
+                                            @onmousedown="() => SeleccionarOrdenSugeridaAsync(ord)">
+                                        <strong>#@ord.IdOrdenAtencion</strong> | NHCL:@ord.Nhcl — @ord.Paciente <small class="text-muted">(@ord.Cliente)</small>
+                                    </button>
+                                }
+                            </div>
+                        }
                     </div>
-                    @if (_mostrarSugerenciasOrden && _ordenesActivas.Count > 0 && !string.IsNullOrWhiteSpace(_filtroOrden))
-                    {
-                        <div class="list-group position-absolute bg-white border rounded shadow-sm mt-1 w-100" style="z-index: 1050; max-height: 220px; overflow-y: auto;">
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold mb-1">Seleccionar Orden:</label>
+                        <select class="form-select form-select-sm" value="@IdOrden" @onchange="OnOrdenChangedAsync">
+                            <option value="0">-- Seleccione Paciente --</option>
                             @foreach (var ord in _ordenesActivas)
                             {
-                                <button type="button" class="list-group-item list-group-item-action py-1 px-2 small text-start"
-                                        @onmousedown="() => SeleccionarOrdenSugeridaAsync(ord)">
-                                    <strong>#@ord.IdOrdenAtencion</strong> | NHCL:@ord.Nhcl — @ord.Paciente <small class="text-muted">(@ord.Cliente)</small>
-                                </button>
+                                <option value="@ord.IdOrdenAtencion">#@ord.IdOrdenAtencion | NHCL:@ord.Nhcl - @ord.Paciente (@ord.Cliente)</option>
                             }
-                        </div>
-                    }
-                </div>
-                <div class="col-md-3">
-                    <label class="form-label small fw-bold mb-1">Seleccionar Orden:</label>
-                    <select class="form-select form-select-sm" value="@IdOrden" @onchange="OnOrdenChangedAsync">
-                        <option value="0">-- Seleccione Paciente --</option>
-                        @foreach (var ord in _ordenesActivas)
-                        {
-                            <option value="@ord.IdOrdenAtencion">#@ord.IdOrdenAtencion | NHCL:@ord.Nhcl - @ord.Paciente (@ord.Cliente)</option>
-                        }
-                    </select>
-                </div>
-                <div class="col-md-5 text-end">
+                        </select>
+                    </div>
+                }
+                <div class="@(ModoModal ? "col-12 text-end" : "col-md-5 text-end")">
                     @if (_paciente is not null)
                     {
                         <div class="monitoreo-actions justify-content-end">
@@ -660,6 +663,7 @@
 @code {
     [Parameter] public int IdOrden { get; set; }
     [Parameter] public int Nhcl { get; set; }
+    [Parameter] public bool ModoModal { get; set; }
 
     private string _filtroOrden = string.Empty;
     private List<OrdenActivaResumenDto> _ordenesActivas = [];
@@ -748,7 +752,7 @@
         await Task.Yield();
         var tVias = KardexService.ObtenerViasAdministracionAsync();
         var tFunc = KardexService.ObtenerFuncionariosEnfermeriaAsync();
-        var tOrd = KardexService.ObtenerOrdenesActivasAsync();
+        var tOrd = ModoModal ? Task.FromResult<List<OrdenActivaResumenDto>>([]) : KardexService.ObtenerOrdenesActivasAsync();
         var tStock = CargarCatalogoStockSedeAsync();
         await Task.WhenAll(tVias, tFunc, tOrd, tStock);
 

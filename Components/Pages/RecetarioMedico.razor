@@ -19,24 +19,27 @@
             </div>
         </div>
         <div class="consulta-acciones">
-            <button class="btn btn-sm btn-danger app-doc-action app-doc-pdf" @onclick="ExportarRecetaPdfAsync" disabled="@(!ItemsReceta.Any())">
+            <button class="btn btn-sm btn-danger app-doc-action app-doc-pdf" @onclick="ExportarRecetaPdfAsync" disabled="@(!ItemsRecetaCombinados.Any())">
                 <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>Descargar receta PDF
             </button>
         </div>
     </header>
-    <section class="card mb-3" aria-label="Buscar orden clínica">
-        <div class="card-header fw-bold">Buscar orden clínica</div>
-        <div class="card-body consulta-busqueda">
-            <select class="form-select form-select-sm" aria-label="Paciente u orden activa" value="@IdOrden" @onchange="SeleccionarOrdenActivaAsync">
-                <option value="0">-- Seleccionar paciente / orden --</option>
-                @foreach (var orden in OrdenesActivas)
-                {
-                    <option value="@orden.IdOrdenAtencion">#@orden.IdOrdenAtencion | @orden.Paciente (NHCL @orden.Nhcl)</option>
-                }
-            </select>
-            <BuscadorOrdenClinica @bind-Orden="IdOrdenInput" @bind-Nhcl="NhclInput" OnBuscar="CargarPorInputAsync" MostrarTextoBoton="false" />
-        </div>
-    </section>
+    @if (!ModoModal)
+    {
+        <section class="card mb-3" aria-label="Buscar orden clínica">
+            <div class="card-header fw-bold">Buscar orden clínica</div>
+            <div class="card-body consulta-busqueda">
+                <select class="form-select form-select-sm" aria-label="Paciente u orden activa" value="@IdOrden" @onchange="SeleccionarOrdenActivaAsync">
+                    <option value="0">-- Seleccionar paciente / orden --</option>
+                    @foreach (var orden in OrdenesActivas)
+                    {
+                        <option value="@orden.IdOrdenAtencion">#@orden.IdOrdenAtencion | @orden.Paciente (NHCL @orden.Nhcl)</option>
+                    }
+                </select>
+                <BuscadorOrdenClinica @bind-Orden="IdOrdenInput" @bind-Nhcl="NhclInput" OnBuscar="CargarPorInputAsync" MostrarTextoBoton="false" />
+            </div>
+        </section>
+    }
 
     @if (!string.IsNullOrEmpty(MensajeAlerta))
     {
@@ -75,8 +78,10 @@
     }
 
     <div class="row g-3">
-        <!-- Columna Izquierda: Buscador Histórico de Recetas Emitidas -->
-        <div class="col-lg-4">
+        @if (!ModoModal)
+        {
+            <!-- Columna Izquierda: Buscador Histórico de Recetas Emitidas -->
+            <div class="col-lg-4">
             <div class="card shadow-sm border-0 h-100">
                 <div class="card-header consulta-registros fw-bold">
                     <i class="bi bi-search me-1"></i>Buscador de Recetas por Fechas
@@ -132,16 +137,17 @@
                 </div>
             </div>
         </div>
+        }
 
         <!-- Columna Derecha: Editor de Prescripción Farmacológica e Indicaciones -->
-        <div class="col-lg-8">
+        <div class="@(ModoModal ? "col-12" : "col-lg-8")">
             <div class="card shadow-sm border-0 mb-3">
                 <div class="card-header bg-white fw-bold text-primary d-flex justify-content-between align-items-center">
                     <span>
                         <i class="bi bi-capsule-pill me-1"></i>Prescripción Activa — Orden #@IdOrden
                     </span>
                     <div class="d-flex align-items-center gap-2">
-                        <span class="badge bg-success">@ItemsReceta.Count medicamento(s)</span>
+                        <span class="badge bg-success">@ItemsRecetaCombinados.Count medicamento(s)</span>
                         <a href="/farmacia" class="btn app-doc-action app-pharmacy-action">
                             <i class="ri-medicine-bottle-line me-1"></i>Ver en Farmacia
                         </a>
@@ -233,6 +239,12 @@
                         <div class="col-md-4">
                             <label class="form-label small fw-semibold">Medicamento / Principio Activo / Presentación *</label>
                             <BuscadorMedicamentos Value="@NuevoItem.Descripcionamento" ValueChanged="@(texto => { NuevoItem.Descripcionamento = texto; NuevoItem.CodigoProd = string.Empty; _productoSeleccionado = null; ActualizarCantidadLetras(); })" Productos="@_catalogoEFact" Selected="@(producto => { _productoSeleccionado = producto; NuevoItem.CodigoProd = producto.Id.ToString(); ActualizarCantidadLetras(); })" />
+                            @if (EsNuevoItemSoloReceta)
+                            {
+                                <small class="text-info-emphasis d-block mt-1" style="font-size:.72rem;">
+                                    <i class="bi bi-info-circle me-1"></i>No existe en catálogo: se mostrará <strong>solo en la receta</strong> (no se guarda en base de datos).
+                                </small>
+                            }
                             @foreach (var aviso in _advertencias.Where(aviso => aviso.EstaVigente(HoyClinica) && aviso.AplicaA(NuevoItem)))
                             {
                                 <p class="text-danger small mb-0" role="alert">No administrar. @aviso.Motivo</p>
@@ -301,15 +313,20 @@
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        @if (!ItemsReceta.Any())
+                                        @if (!ItemsRecetaCombinados.Any())
                                         {
                                             <tr><td colspan="4" class="text-center text-muted py-3">Agregue medicamentos a la receta.</td></tr>
                                         }
-                                        @foreach (var m in ItemsReceta)
+                                        @foreach (var m in ItemsRecetaCombinados)
                                         {
                                             <tr>
                                                 <td class="fw-bold">
                                                     @m.Descripcionamento
+                                                    @if (m.Sec < 0)
+                                                    {
+                                                        <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1"
+                                                              title="Producto externo: solo aparece en la receta impresa, no se guarda en base de datos ni en farmacia.">Solo receta</span>
+                                                    }
                                                     @if (_advertencias.Any(aviso => aviso.EstaVigente(HoyClinica) && aviso.AplicaA(m)))
                                                     {
                                                         <span class="badge bg-danger">No administrar</span>
@@ -335,7 +352,7 @@
                                     INDICACIONES POSOLÓGICAS Y CUIDADOS GENERALES
                                 </h6>
                                 <div class="small mb-2" style="max-height: 180px; overflow-y: auto;">
-                                    @foreach (var m in ItemsReceta)
+                                    @foreach (var m in ItemsRecetaCombinados)
                                     {
                                         <div class="mb-2 pb-1 border-bottom">
                                             <strong class="text-indigo">@m.Descripcionamento:</strong>
@@ -443,6 +460,7 @@
 
     [Parameter] public int IdOrden { get; set; }
     [Parameter] public int Nhcl { get; set; }
+    [Parameter] public bool ModoModal { get; set; }
 
     private int IdOrdenInput { get; set; }
     private int NhclInput { get; set; }
@@ -456,6 +474,18 @@
     private List<RecetaResumenListadoDto> ListadoRecetas { get; set; } = new();
     private List<OrdenActivaResumenDto> OrdenesActivas { get; set; } = new();
     private List<RecetaMedicamentoItemDto> ItemsReceta { get; set; } = new();
+    private List<RecetaMedicamentoItemDto> _itemsSoloReceta = new();
+    private int _nextSoloRecetaSec = -1;
+    private List<RecetaMedicamentoItemDto> ItemsRecetaCombinados =>
+        _itemsSoloReceta.Count == 0 ? ItemsReceta : ItemsReceta.Concat(_itemsSoloReceta).ToList();
+    private bool EsNuevoItemSoloReceta =>
+        !string.IsNullOrWhiteSpace(NuevoItem.Descripcionamento)
+        && string.IsNullOrWhiteSpace(NuevoItem.CodigoProd)
+        && _productoSeleccionado is null
+        && !_catalogoEFact.Any(p =>
+            string.Equals(p.Descripcion.Trim(), NuevoItem.Descripcionamento.Trim(), StringComparison.OrdinalIgnoreCase)
+            || string.Equals(p.Codigo, NuevoItem.Descripcionamento.Trim(), StringComparison.OrdinalIgnoreCase)
+            || p.Id.ToString() == NuevoItem.Descripcionamento.Trim());
     private List<DiagnosticoCie10Dto> DiagnosticosOrden { get; set; } = new();
     private string IndicacionesGenerales { get; set; } = string.Empty;
     private List<CatalogoOperativoDto> _catalogoEFact = new();
@@ -475,19 +505,22 @@
         CargandoInicial = true;
         await Task.Yield();
 
-        OrdenesActivas = await KardexService.ObtenerOrdenesActivasAsync();
+        if (!ModoModal)
+        {
+            OrdenesActivas = await KardexService.ObtenerOrdenesActivasAsync();
 
-        if (IdOrden <= 0 && Session.OrdenActiva.HasValue && Session.OrdenActiva.Value > 0)
-        {
-            IdOrden = Session.OrdenActiva.Value;
-            Nhcl = Session.NhclActivo ?? 0;
-        }
-        else if (IdOrden <= 0)
-        {
-            if (OrdenesActivas.Count > 0)
+            if (IdOrden <= 0 && Session.OrdenActiva.HasValue && Session.OrdenActiva.Value > 0)
             {
-                IdOrden = OrdenesActivas[0].IdOrdenAtencion;
-                Nhcl = OrdenesActivas[0].Nhcl;
+                IdOrden = Session.OrdenActiva.Value;
+                Nhcl = Session.NhclActivo ?? 0;
+            }
+            else if (IdOrden <= 0)
+            {
+                if (OrdenesActivas.Count > 0)
+                {
+                    IdOrden = OrdenesActivas[0].IdOrdenAtencion;
+                    Nhcl = OrdenesActivas[0].Nhcl;
+                }
             }
         }
 
@@ -497,7 +530,7 @@
             _catalogoEFact = prods.Where(p => p.Estado == "A" && !p.EsServicio).ToList();
         }
         catch { }
-        var tBuscar = BuscarRecetasEmitidasAsync();
+        var tBuscar = ModoModal ? Task.CompletedTask : BuscarRecetasEmitidasAsync();
         if (IdOrden > 0)
         {
             IdOrdenInput = IdOrden;
@@ -586,6 +619,8 @@
         await Task.WhenAll(tItems, tInd, tDiag, CargarAdvertenciasAsync(Paciente?.Nhcl ?? 0));
 
         ItemsReceta = await tItems;
+        _itemsSoloReceta = [];
+        _nextSoloRecetaSec = -1;
         IndicacionesGenerales = await tInd;
         DiagnosticosOrden = await tDiag;
     }
@@ -630,6 +665,32 @@
         NuevoItem.Cantidad = CantidadBaseCalculada;
         NuevoItem.IdOrden = IdOrden;
         NuevoItem.Nhcl = Nhcl;
+
+        // Si el producto no existe en el catálogo de la base de datos, se agrega solo en memoria para reflejarse en la receta (sin guardar en BD).
+        if (string.IsNullOrWhiteSpace(NuevoItem.CodigoProd))
+        {
+            _itemsSoloReceta.Add(new RecetaMedicamentoItemDto
+            {
+                Sec = _nextSoloRecetaSec--,
+                IdOrden = IdOrden,
+                Nhcl = Nhcl,
+                CodigoProd = string.Empty,
+                Descripcionamento = NuevoItem.Descripcionamento.Trim(),
+                Cantidad = NuevoItem.Cantidad,
+                CantidadLetras = NuevoItem.CantidadLetras?.Trim() ?? string.Empty,
+                Indicaciones = NuevoItem.Indicaciones.Trim(),
+                Tipo = "EXT",
+                Fecha = DateTime.Now
+            });
+            NuevoItem = new RecetaMedicamentoItemDto();
+            _productoSeleccionado = null;
+            _modoDespacho = "UNIDAD";
+            ActualizarCantidadLetras();
+            EsError = false;
+            MensajeAlerta = "Producto externo agregado solo a la receta (no se guarda en base de datos).";
+            return;
+        }
+
         int idUser = Session.CurrentUser?.UserNumero ?? 1;
         var ok = await ConsultaService.AgregarMedicamentoRecetaAsync(NuevoItem, idUser, Session.Localidad);
         if (!ok)
@@ -649,6 +710,11 @@
 
     private async Task EliminarItemRecetaAsync(int sec)
     {
+        if (sec < 0)
+        {
+            _itemsSoloReceta.RemoveAll(x => x.Sec == sec);
+            return;
+        }
         await ConsultaService.EliminarMedicamentoRecetaAsync(sec);
         ItemsReceta = await ConsultaService.ObtenerRecetaOrdenAsync(IdOrden);
     }
@@ -668,14 +734,15 @@
             MensajeAlerta = "No se pudo generar el PDF: faltan los datos reales del paciente.";
             return;
         }
+        var itemsPdf = ItemsRecetaCombinados;
         var indicacionesPdf = EsRecetaHistorica
             ? $"{AvisoRecetaHistorica}\n\n{IndicacionesGenerales}"
             : IndicacionesGenerales;
         var avisosVigentes = _advertencias
-            .Where(aviso => aviso.EstaVigente(HoyClinica) && ItemsReceta.Any(aviso.AplicaA))
+            .Where(aviso => aviso.EstaVigente(HoyClinica) && itemsPdf.Any(aviso.AplicaA))
             .Select(aviso => $"No administrar {aviso.Medicamento}. {aviso.Motivo}");
         indicacionesPdf = string.Join("\n\n", avisosVigentes.Append(indicacionesPdf).Where(texto => !string.IsNullOrWhiteSpace(texto)));
-        var pdfBytes = ReportService.GenerarRecetaMedicaPdf(pac, ItemsReceta, DiagnosticosOrden, indicacionesPdf);
+        var pdfBytes = ReportService.GenerarRecetaMedicaPdf(pac, itemsPdf, DiagnosticosOrden, indicacionesPdf);
         await JS.InvokeVoidAsync("descargarArchivoBase64", $"Receta_e-ForVets_Orden_{IdOrden}.pdf", "application/pdf", Convert.ToBase64String(pdfBytes));
     }
 }

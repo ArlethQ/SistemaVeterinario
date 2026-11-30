@@ -189,7 +189,7 @@
             </li>
             <li class="nav-item">
                 <button class="nav-link @(TabActiva == 3 ? "active" : "")" @onclick="() => SeleccionarTabAsync(3)">
-                    <i class="bi bi-tags-fill me-1"></i>3. Diagnósticos (@Diagnosticos.Count) y Prescripción (@RecetaItems.Count)
+                    <i class="bi bi-tags-fill me-1"></i>3. Diagnósticos (@Diagnosticos.Count) y Prescripción (@RecetaItemsCombinados.Count)
                 </button>
             </li>
             <li class="nav-item">
@@ -673,7 +673,7 @@
                             }
                         </span>
                         <div class="app-prescription-actions">
-                            <span class="badge bg-success">@RecetaItems.Count ítem(s)</span>
+                            <span class="badge bg-success">@RecetaItemsCombinados.Count ítem(s)</span>
                             <a href="/farmacia" class="btn app-doc-action app-pharmacy-action" title="Ver receta en Cola de Farmacia">
                                 <i class="ri-medicine-bottle-line me-1"></i>Cola Farmacia
                             </a>
@@ -697,7 +697,7 @@
                                            @bind:event="oninput"
                                            @bind:after="OnMedicamentoInputChanged"
                                            @onfocus="OnMedicamentoFocus"
-                                           placeholder="Buscar por nombre o código..." />
+                                           placeholder="Buscar en catálogo o escribir producto externo..." />
                                     @if (!string.IsNullOrWhiteSpace(NuevoMedicamento.Descripcionamento))
                                     {
                                         <button type="button" class="btn btn-outline-secondary" title="Limpiar" @onclick="LimpiarSeleccionMedicamento">
@@ -705,6 +705,12 @@
                                         </button>
                                     }
                                 </div>
+                                @if (EsNuevoMedicamentoSoloReceta)
+                                {
+                                    <small class="text-info-emphasis d-block mt-1" style="font-size:.72rem;">
+                                        <i class="bi bi-info-circle me-1"></i>No existe en catálogo: se mostrará <strong>solo en la receta</strong> (no se guarda en base de datos).
+                                    </small>
+                                }
                                 @if (_mostrarSugerenciasMed && _sugerenciasMedicamento.Any())
                                 {
                                     <div class="list-group position-absolute w-100 shadow-sm mt-1" style="z-index: 1050; max-height: 190px; overflow-y: auto;">
@@ -773,14 +779,25 @@
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    @if (!RecetaItems.Any())
+                                    @if (!RecetaItemsCombinados.Any())
                                     {
                                         <tr><td colspan="4" class="text-center text-muted py-3">Sin medicamentos en la receta actual.</td></tr>
                                     }
-                                    @foreach (var m in RecetaItems)
+                                    @foreach (var m in RecetaItemsCombinados)
                                     {
                                         <tr>
-                                            <td class="fw-semibold">@m.Descripcionamento <span class="badge bg-light text-dark border">@m.Tipo</span></td>
+                                            <td class="fw-semibold">
+                                                @m.Descripcionamento
+                                                @if (m.Sec < 0)
+                                                {
+                                                    <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle"
+                                                          title="Producto externo: solo aparece en la receta impresa, no se guarda en base de datos ni en farmacia.">Solo receta</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="badge bg-light text-dark border">@m.Tipo</span>
+                                                }
+                                            </td>
                                             <td class="text-center">@m.Cantidad.ToString("N0") (@m.CantidadLetras)</td>
                                             <td>@m.Indicaciones</td>
                                             <td class="text-end">
@@ -1446,6 +1463,18 @@
     private List<DiagnosticoCie10Dto> Diagnosticos { get; set; } = new();
     private List<CatalogoCie10ItemDto> ResultadosCie10 { get; set; } = new();
     private List<RecetaMedicamentoItemDto> RecetaItems { get; set; } = new();
+    private List<RecetaMedicamentoItemDto> _recetaSoloImpresion = new();
+    private int _nextSoloRecetaSec = -1;
+    private List<RecetaMedicamentoItemDto> RecetaItemsCombinados =>
+        _recetaSoloImpresion.Count == 0 ? RecetaItems : RecetaItems.Concat(_recetaSoloImpresion).ToList();
+    private bool EsNuevoMedicamentoSoloReceta =>
+        !string.IsNullOrWhiteSpace(NuevoMedicamento.Descripcionamento)
+        && string.IsNullOrWhiteSpace(NuevoMedicamento.CodigoProd)
+        && _productoRecetaSeleccionado is null
+        && !_catalogoMedicamentos.Any(p =>
+            string.Equals(p.Descripcion.Trim(), NuevoMedicamento.Descripcionamento.Trim(), StringComparison.OrdinalIgnoreCase)
+            || string.Equals(p.Codigo, NuevoMedicamento.Descripcionamento.Trim(), StringComparison.OrdinalIgnoreCase)
+            || p.Id.ToString() == NuevoMedicamento.Descripcionamento.Trim());
     private List<RecetaMedicamentoItemDto> AplicadosConsultaItems { get; set; } = new();
     private List<AntecedenteClinicoDto> Antecedentes { get; set; } = new();
     private List<VacunaPacienteDto> Vacunas { get; set; } = new();
@@ -1537,6 +1566,8 @@
         Ficha = new();
         Diagnosticos = [];
         RecetaItems = [];
+        _recetaSoloImpresion = [];
+        _nextSoloRecetaSec = -1;
         Antecedentes = [];
         Vacunas = [];
         _mensajeServicio = null;
@@ -2623,9 +2654,37 @@
             }
 
             NuevoMedicamento.Cantidad = CantidadBaseRecetaCalculada;
-            NuevoMedicamento.Tipo = "M";
             NuevoMedicamento.IdOrden = ordenTarget;
             NuevoMedicamento.Nhcl = nhclTarget;
+
+            // Si el producto no existe en el catálogo de la base de datos, se agrega solo en memoria para reflejarse en la receta (sin guardar en BD).
+            if (string.IsNullOrWhiteSpace(NuevoMedicamento.CodigoProd))
+            {
+                _recetaSoloImpresion.Add(new RecetaMedicamentoItemDto
+                {
+                    Sec = _nextSoloRecetaSec--,
+                    IdOrden = ordenTarget,
+                    Nhcl = nhclTarget,
+                    CodigoProd = string.Empty,
+                    Descripcionamento = NuevoMedicamento.Descripcionamento.Trim(),
+                    Cantidad = NuevoMedicamento.Cantidad,
+                    CantidadLetras = NuevoMedicamento.CantidadLetras?.Trim() ?? string.Empty,
+                    Indicaciones = NuevoMedicamento.Indicaciones.Trim(),
+                    Tipo = "EXT",
+                    Fecha = DateTime.Now
+                });
+
+                NuevoMedicamento = new RecetaMedicamentoItemDto();
+                _productoRecetaSeleccionado = null;
+                _modoDespachoReceta = "UNIDAD";
+                ActualizarCantidadLetras();
+                _mostrarSugerenciasMed = false;
+                EsError = false;
+                MensajeAlerta = "Producto externo agregado solo a la receta (no se guarda en base de datos).";
+                return;
+            }
+
+            NuevoMedicamento.Tipo = "M";
             int idUser = Session.CurrentUser?.UserNumero ?? 1;
             var ok = await ConsultaService.AgregarMedicamentoRecetaAsync(NuevoMedicamento, idUser, Session.Localidad);
             if (!ok)
@@ -2657,6 +2716,14 @@
 
         try
         {
+            if (sec < 0)
+            {
+                _recetaSoloImpresion.RemoveAll(x => x.Sec == sec);
+                EsError = false;
+                MensajeAlerta = null;
+                return;
+            }
+
             int ordenTarget = Ficha.MedOrden > 0 ? Ficha.MedOrden : IdOrden;
             await ConsultaService.EliminarMedicamentoRecetaAsync(sec);
             RecetaItems = await ConsultaService.ObtenerRecetaOrdenAsync(ordenTarget);
@@ -2955,14 +3022,15 @@
     private async Task ImprimirRecetaMedicaPdfAsync()
     {
         if (!ValidarPacienteParaPdf(out var pac)) return;
-        if (!RecetaItems.Any())
+        var itemsReceta = RecetaItemsCombinados;
+        if (!itemsReceta.Any())
         {
             EsError = true;
             MensajeAlerta = "Agregue al menos un medicamento antes de imprimir la receta médica.";
             return;
         }
         int ordenTarget = Ficha.MedOrden > 0 ? Ficha.MedOrden : IdOrden;
-        var pdfBytes = ReportService.GenerarRecetaMedicaPdf(pac, RecetaItems, Diagnosticos, Ficha.IndicacionesGeneralesReceta ?? "");
+        var pdfBytes = ReportService.GenerarRecetaMedicaPdf(pac, itemsReceta, Diagnosticos, Ficha.IndicacionesGeneralesReceta ?? "");
         await DescargarPdfDocumentoAsync(pdfBytes, $"Receta_Medica_Orden_{ordenTarget}.pdf");
     }
 
@@ -3168,7 +3236,7 @@
             ProcedimientosTriaje = procedimientos
         };
 
-        var pdfBytes = ReportService.GenerarFichaMedicaPdf(pac, Ficha, Diagnosticos, RecetaItems, extras);
+        var pdfBytes = ReportService.GenerarFichaMedicaPdf(pac, Ficha, Diagnosticos, RecetaItemsCombinados, extras);
         await DescargarPdfDocumentoAsync(pdfBytes, $"HistoriaClinica_Orden_{ordenTarget}.pdf");
     }
 }

@@ -24,29 +24,32 @@
     {
         <div class="d-flex flex-wrap gap-2 align-items-center">
             <button class="btn btn-sm btn-danger app-doc-action app-doc-pdf" @onclick="ExportarPdfAsync"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Exportar PDF</button>
-            @if (Permisos.Permite("hospitalizacion/ficha"))
+            @if (!ModoModal && Permisos.Permite("hospitalizacion/ficha"))
             {
                 <a class="btn btn-sm btn-outline-primary" href="/hospitalizacion/ficha/@IdOrden/@Nhcl">Pasar a Hospitalización 24h</a>
             }
-            @if (Permisos.Permite("kardex/enfermeria"))
+            @if (!ModoModal && Permisos.Permite("kardex/enfermeria"))
             {
-                <a class="btn btn-sm btn-outline-secondary" href="/kardex/enfermeria/@IdOrden/@Nhcl">Kardex Enfermería</a>
+                <a class="btn btn-sm btn-outline-secondary" href="/kardex/enfermeria/@IdOrden/@Nhcl">Kardex Auxiliar</a>
             }
         </div>
     }
 </header>
 
-<div class="recuperacion-panel recuperacion-search d-flex flex-wrap gap-2 align-items-center mb-3">
-    <select class="form-select form-select-sm recuperacion-orden" aria-label="Orden activa" value="@IdOrden" @onchange="OnOrdenSelectChangedAsync">
-        <option value="0">-- Seleccionar Orden Activa --</option>
-        @foreach (var ord in ordenesActivas)
-        {
-            <option value="@ord.IdOrdenAtencion">#@ord.IdOrdenAtencion | NHCL:@ord.Nhcl - @ord.Paciente (@ord.Cliente)</option>
-        }
-    </select>
+@if (!ModoModal)
+{
+    <div class="recuperacion-panel recuperacion-search d-flex flex-wrap gap-2 align-items-center mb-3">
+        <select class="form-select form-select-sm recuperacion-orden" aria-label="Orden activa" value="@IdOrden" @onchange="OnOrdenSelectChangedAsync">
+            <option value="0">-- Seleccionar Orden Activa --</option>
+            @foreach (var ord in ordenesActivas)
+            {
+                <option value="@ord.IdOrdenAtencion">#@ord.IdOrdenAtencion | NHCL:@ord.Nhcl - @ord.Paciente (@ord.Cliente)</option>
+            }
+        </select>
 
-    <BuscadorOrdenClinica @bind-Orden="ordenInput" @bind-Nhcl="nhclInput" OnBuscar="CargarPorInputAsync" />
-</div>
+        <BuscadorOrdenClinica @bind-Orden="ordenInput" @bind-Nhcl="nhclInput" OnBuscar="CargarPorInputAsync" />
+    </div>
+}
 
 @if (!string.IsNullOrEmpty(mensajeAlerta))
 {
@@ -505,6 +508,7 @@ else if (paciente != null)
     [Parameter] public int IdOrden { get; set; }
     [Parameter] public int Nhcl { get; set; }
     [Parameter] public int IdCirugia { get; set; }
+    [Parameter] public bool ModoModal { get; set; }
     [Parameter] public EventCallback<int> OnCirugiaCambiada { get; set; }
 
     private int ordenInput;
@@ -535,7 +539,7 @@ else if (paciente != null)
         cargandoInicial = true;
         await Task.Yield();
 
-        var cargarOrdenesPrimero = IdOrden <= 0;
+        var cargarOrdenesPrimero = !ModoModal && IdOrden <= 0;
         if (cargarOrdenesPrimero)
         {
             ordenesActivas = await KardexService.ObtenerOrdenesActivasAsync();
@@ -557,7 +561,7 @@ else if (paciente != null)
         }
         cargandoInicial = false;
 
-        if (!cargarOrdenesPrimero)
+        if (!ModoModal && !cargarOrdenesPrimero)
         {
             StateHasChanged();
             ordenesActivas = await KardexService.ObtenerOrdenesActivasAsync();
