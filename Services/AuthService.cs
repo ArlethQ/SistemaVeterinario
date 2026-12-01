@@ -259,7 +259,7 @@ public interface IAuthService
     Task<(bool Exito, string Mensaje)> EliminarMenuAsync(int menuId, int adminId);
     Task<List<UsuarioAdministracionModel>> ObtenerUsuariosAdministracionAsync();
     Task<List<CatalogoItemGenericoDto>> ObtenerEspecialidadesUsuarioAsync();
-    Task<List<CatalogoItemGenericoDto>> ObtenerLocalidadesUsuarioAsync(bool soloEmpresa = false);
+    Task<List<CatalogoItemGenericoDto>> ObtenerLocalidadesUsuarioAsync(bool soloEmpresa = false, int usuarioAdministradoId = 0);
     Task<List<CatalogoItemGenericoDto>> ObtenerLocalidadesPorUsuarioAsync(string username);
     Task<List<int>> ObtenerLocalidadesAsignadasAsync(int idUser);
     Task<List<int>> ObtenerEspecialidadesAsignadasAsync(int idUser);
@@ -1273,18 +1273,20 @@ public class AuthService : IAuthService
         catch { return []; }
     }
 
-    public async Task<List<CatalogoItemGenericoDto>> ObtenerLocalidadesUsuarioAsync(bool soloEmpresa = false)
+    public async Task<List<CatalogoItemGenericoDto>> ObtenerLocalidadesUsuarioAsync(bool soloEmpresa = false, int usuarioAdministradoId = 0)
     {
         if (!_session.IsAuthenticated) return [];
+        if (usuarioAdministradoId != 0 && !await PuedeAdministrarUsuarioAsync(_session.IdUser, usuarioAdministradoId)) return [];
         const string sql = """
             SELECT l.loc_id AS Id, RTRIM(l.loc_descripcion) AS Descripcion, COALESCE(NULLIF(RTRIM(e.nombre), ''), NULLIF(RTRIM(l.loc_nom_empresa), '')) AS NombreEmpresa
             FROM vt_localidades l JOIN vt_usuarios u ON u.user_numero = @Actor
             LEFT JOIN dbo.EMPRESA e ON e.idEmpresa = l.idEmpresa
-            WHERE (@SoloEmpresa = 0 OR l.idEmpresa = u.idEmpresa OR (l.idEmpresa IS NULL AND u.idEmpresa IS NULL))
+            JOIN vt_usuarios titular ON titular.user_numero = @Titular
+            WHERE (@SoloEmpresa = 0 OR l.idEmpresa = titular.idEmpresa OR (l.idEmpresa IS NULL AND titular.idEmpresa IS NULL))
                 AND (l.idEmpresa IS NULL OR e.estado = 1)
                 AND u.user_estado = 'A' AND ISNULL(l.loc_estado, 'A') = 'A' AND
             """ + " " + AlcanceLocalidadUsuario + " ORDER BY l.loc_descripcion";
-        try { return (await _sql.QueryAsync<CatalogoItemGenericoDto>(sql, new { Actor = _session.IdUser, SoloEmpresa = soloEmpresa })).ToList(); }
+        try { return (await _sql.QueryAsync<CatalogoItemGenericoDto>(sql, new { Actor = _session.IdUser, SoloEmpresa = soloEmpresa || usuarioAdministradoId != 0, Titular = usuarioAdministradoId == 0 ? _session.IdUser : usuarioAdministradoId })).ToList(); }
         catch { return []; }
     }
 
@@ -1400,7 +1402,7 @@ public class AuthService : IAuthService
             var valRol = await ValidarCambioRolUsuarioAsync(usuario.Id, usuario.RolId, usuario.RolId == 2 ? usuario.EspecialidadesIds : null);
             if (!valRol.Puede) return (false, valRol.Motivo);
         }
-        var localidadesPermitidas = (await ObtenerLocalidadesUsuarioAsync()).Select(l => l.Id).ToHashSet();
+        var localidadesPermitidas = (await ObtenerLocalidadesUsuarioAsync(soloEmpresa: true, usuarioAdministradoId: usuario.Id)).Select(l => l.Id).ToHashSet();
         if (usuario.LocalidadesIds.Any(id => !localidadesPermitidas.Contains(id)))
             return (false, "Selecciona únicamente sucursales autorizadas.");
         var empresas = usuario.LocalidadesIds.Count == 0
@@ -1516,13 +1518,13 @@ public class AuthService : IAuthService
     }
     private async Task<(bool Exito, string Mensaje)> DoRestablecerClaveUsuarioAsync(int idUser, string nuevaClave, int adminId)
     {
-        if (!await PuedeAdministrarUsuarioAsync(adminId, idUser)) return (false, "No autorizado.");
+        if (idUser <= 0 || !await PuedeAdministrarUsuarioAsync(adminId, idUser)) return (false, "No autorizado.");
         if (string.IsNullOrWhiteSpace(nuevaClave) || nuevaClave.Length < 8) return (false, "La contraseña debe tener al menos 8 caracteres.");
-        var result = await _sql.ExecuteAsync("UPDATE vt_usuarios SET user_clave=@Clave,user_fechacambio=GETDATE() WHERE user_numero=@IdUser", new { Clave=_sql.HashPasswordSha1(nuevaClave), IdUser=idUser });
-        if (result < 0) return (false, "No se pudo restablecer la contraseña.");
+        var result = await _sql.ExecuteAsync("UPDATE u SET user_clave=@Clave,user_fechacambio=GETDATE() FROM vt_usuarios u WHERE u.user_numero=@IdUser AND " + AlcanceUsuarioAdministrado, new { Clave = _sql.HashPasswordSha1(nuevaClave), IdUser = idUser, Actor = adminId });
+        if (result <= 0) return (false, "No se pudo actualizar la contraseña.");
         _session.RevokeUser(idUser);
         await _sql.RegistrarBitacoraAsync($"Restablece contraseña del usuario {idUser}", adminId);
-        return (true, "Contraseña restablecida correctamente.");
+        return (true, "Contraseña actualizada correctamente.");
     }
 
     private async Task<bool> EsAdministradorValidoAsync(int adminId) =>
