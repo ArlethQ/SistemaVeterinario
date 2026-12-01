@@ -970,36 +970,24 @@
                                                 var porPaqueteManual = !tieneConversionManual
                                                     || !ventaPorPaqueteDetalleManual.TryGetValue(d, out var modoPaq)
                                                     || modoPaq;
-                                                <div class="input-group input-group-sm flex-nowrap">
-                                                    <button type="button"
-                                                            class="btn btn-outline-secondary px-1"
-                                                            title="Disminuir cantidad"
-                                                            disabled="@(d.Cantidad <= 1m)"
-                                                            @onclick="@(() => AjustarCantidadDetalle(d, -1m))">−</button>
-                                                    <input type="text"
-                                                           class="form-control text-center fw-bold text-primary bg-white px-1"
-                                                           style="min-width: 52px;"
-                                                           inputmode="decimal"
-                                                           value="@GetCantidadVisual(d)"
-                                                           @oninput="@((ChangeEventArgs e) => OnCantidadDetalleInput(d, e.Value?.ToString()))"
-                                                           @onblur="@(() => OnCantidadDetalleBlur(d))" />
-                                                    <button type="button"
-                                                            class="btn btn-outline-secondary px-1"
-                                                            title="Aumentar cantidad"
-                                                            @onclick="@(() => AjustarCantidadDetalle(d, 1m))">+</button>
-                                                    @if (tieneConversionManual)
-                                                    {
+                                                @if (tieneConversionManual)
+                                                {
+                                                    <div class="input-group input-group-sm flex-nowrap">
+                                                        <input type="text"
+                                                               class="form-control text-center fw-bold text-primary px-1"
+                                                               style="min-width: 56px;"
+                                                               inputmode="decimal"
+                                                               value="@GetCantidadVisual(d)"
+                                                               @oninput="@((ChangeEventArgs e) => OnCantidadDetalleInput(d, e.Value?.ToString()))"
+                                                               @onblur="@(() => OnCantidadDetalleBlur(d))" />
                                                         <select class="form-select ps-2 pe-4"
-                                                                style="min-width: 92px; width: auto; font-size: .75rem;"
+                                                                style="min-width: 86px; width: auto; font-size: .75rem;"
                                                                 value="@(porPaqueteManual ? "PAQ" : "UNI")"
                                                                 @onchange="@(e => CambiarModoVentaDetalleManual(d, e.Value?.ToString() == "PAQ"))">
                                                             <option value="PAQ">Paquete</option>
                                                             <option value="UNI">@metaManual.UnidadMedida</option>
                                                         </select>
-                                                    }
-                                                </div>
-                                                @if (tieneConversionManual)
-                                                {
+                                                    </div>
                                                     @if (porPaqueteManual)
                                                     {
                                                         <small class="text-primary d-block fw-semibold mt-1" style="font-size:.7rem; line-height:1.15;">
@@ -1013,6 +1001,27 @@
                                                             1 Paq = @metaManual.FactorConversion.ToString("G29") @metaManual.UnidadMedida
                                                         </small>
                                                     }
+                                                }
+                                                else
+                                                {
+                                                    <div class="input-group input-group-sm flex-nowrap">
+                                                        <button type="button"
+                                                                class="btn btn-outline-secondary px-1"
+                                                                title="Disminuir cantidad"
+                                                                disabled="@(d.Cantidad <= 1m)"
+                                                                @onclick="@(() => AjustarCantidadDetalle(d, -1m))">−</button>
+                                                        <input type="text"
+                                                               class="form-control text-center fw-bold text-primary bg-white px-1"
+                                                               style="min-width: 52px;"
+                                                               inputmode="decimal"
+                                                               value="@GetCantidadVisual(d)"
+                                                               @oninput="@((ChangeEventArgs e) => OnCantidadDetalleInput(d, e.Value?.ToString()))"
+                                                               @onblur="@(() => OnCantidadDetalleBlur(d))" />
+                                                        <button type="button"
+                                                                class="btn btn-outline-secondary px-1"
+                                                                title="Aumentar cantidad"
+                                                                @onclick="@(() => AjustarCantidadDetalle(d, 1m))">+</button>
+                                                    </div>
                                                 }
                                             }
                                             var etiquetaUnidad = ObtenerEtiquetaUnidadCantidadDetalle(d);
