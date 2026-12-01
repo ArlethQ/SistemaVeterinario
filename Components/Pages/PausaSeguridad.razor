@@ -88,8 +88,15 @@
         <span class="fw-semibold small">Cargando verificación de pausa de seguridad quirúrgica...</span>
     </div>
 }
-else if (paciente != null)
+else
 {
+    var pacienteVista = paciente ?? new PacienteHeaderDto { PacienteNombre = "—", ClienteNombre = "—", ClienteCedula = "—", Especie = "—", Raza = "—", Sexo = "—", MedicoResponsable = "—" };
+    var sinOrden = paciente is null;
+    @if (sinOrden)
+    {
+        <div class="alert alert-info" role="status">Selecciona una orden para habilitar la edición.</div>
+    }
+    <fieldset class="border-0 p-0 m-0 w-100" disabled="@sinOrden" inert="@(sinOrden ? string.Empty : null)">
     <SelectorCirugiaOperacion Cirugias="_cirugiasOrden"
                               IdCirugiaSeleccionada="_idCirugiaActiva"
                               ModuloClave="pausa"
@@ -98,27 +105,27 @@ else if (paciente != null)
     <section class="pausa-panel pausa-patient" aria-label="Datos del paciente">
         <div>
             <i class="bi bi-clipboard" aria-hidden="true"></i>
-            <div><small>Orden / Historia (NHCL)</small><strong>#@paciente.OrdenAtencionId / @paciente.Nhcl</strong></div>
+            <div><small>Orden / Historia (NHCL)</small><strong>@(sinOrden ? "—" : $"#{pacienteVista.OrdenAtencionId} / {pacienteVista.Nhcl}")</strong></div>
         </div>
         <div>
             <i class="bi bi-heart-pulse" aria-hidden="true"></i>
             <div>
                 <small>Paciente / Especie</small>
-                <strong class="pausa-name">@paciente.PacienteNombre</strong>
-                <span class="pausa-chip">@paciente.Especie</span>
-                <small>@paciente.Raza</small>
+                <strong class="pausa-name">@pacienteVista.PacienteNombre</strong>
+                <span class="pausa-chip">@pacienteVista.Especie</span>
+                <small>@pacienteVista.Raza</small>
             </div>
         </div>
         <div>
             <i class="bi bi-gender-ambiguous" aria-hidden="true"></i>
             <div>
                 <small>Edad / Sexo</small>
-                <strong>@(paciente.FechaNacimiento.HasValue ? paciente.EdadTexto : "Sin registrar") / @paciente.Sexo</strong>
+                <strong>@(pacienteVista.FechaNacimiento.HasValue ? pacienteVista.EdadTexto : "Sin registrar") / @pacienteVista.Sexo</strong>
             </div>
         </div>
         <div>
             <i class="bi bi-person" aria-hidden="true"></i>
-            <div><small>Propietario</small><strong>@paciente.PropietarioNombre</strong></div>
+            <div><small>Propietario</small><strong>@pacienteVista.PropietarioNombre</strong></div>
         </div>
     </section>
 
@@ -355,6 +362,7 @@ else if (paciente != null)
             </div>
         </div>
     </div>
+    </fieldset>
 }
 
 </div>

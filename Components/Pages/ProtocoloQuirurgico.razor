@@ -71,8 +71,14 @@
         <span class="fw-semibold small">Cargando protocolo quirúrgico y equipo operatorio...</span>
     </div>
 }
-else if (paciente != null)
+else
 {
+    var pacienteVista = paciente ?? new PacienteHeaderDto { PacienteNombre = "—", ClienteNombre = "—", ClienteCedula = "—", Especie = "—", Raza = "—", Sexo = "—", MedicoResponsable = "—" };
+    var sinOrden = paciente is null;
+    @if (sinOrden)
+    {
+        <div class="alert alert-info" role="status">Selecciona una orden para habilitar la edición.</div>
+    }
     <SelectorCirugiaOperacion Cirugias="_cirugiasOrden"
                               IdCirugiaSeleccionada="_idCirugiaActiva"
                               ModuloClave="protocolo"
@@ -82,20 +88,20 @@ else if (paciente != null)
     <section class="protocolo-panel protocolo-patient mb-3" aria-label="Datos de la orden y del paciente">
         <div><i class="bi bi-clipboard" aria-hidden="true"></i><div>
             <span>Orden / NHCL</span>
-            <strong>#@paciente.OrdenAtencionId / @paciente.Nhcl</strong>
+            <strong>@(sinOrden ? "—" : $"#{pacienteVista.OrdenAtencionId} / {pacienteVista.Nhcl}")</strong>
         </div></div>
         <div><i class="bi bi-heart-pulse" aria-hidden="true"></i><div>
             <span>Paciente</span>
-            <strong class="text-primary">@paciente.PacienteNombre</strong>
-            <small>@paciente.Especie · @paciente.Raza</small>
+            <strong class="text-primary">@pacienteVista.PacienteNombre</strong>
+            <small>@pacienteVista.Especie · @pacienteVista.Raza</small>
         </div></div>
         <div><i class="bi bi-gender-ambiguous" aria-hidden="true"></i><div>
             <span>Edad / Sexo</span>
-            <strong>@paciente.EdadTexto / @paciente.Sexo</strong>
+            <strong>@(sinOrden ? "—" : $"{pacienteVista.EdadTexto} / {pacienteVista.Sexo}")</strong>
         </div></div>
         <div><i class="bi bi-person" aria-hidden="true"></i><div>
             <span>Propietario</span>
-            <strong>@paciente.PropietarioNombre</strong>
+            <strong>@pacienteVista.PropietarioNombre</strong>
         </div></div>
     </section>
 
@@ -118,6 +124,7 @@ else if (paciente != null)
         </li>
     </ul>
 
+    <fieldset class="border-0 p-0 m-0 w-100" disabled="@sinOrden" inert="@(sinOrden ? string.Empty : null)">
     @if (tabActiva == 1)
     {
         <div class="row g-3">
@@ -684,6 +691,7 @@ else if (paciente != null)
             </div>
         </div>
     }
+    </fieldset>
 }
 
 </div>

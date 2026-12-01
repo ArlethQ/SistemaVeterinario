@@ -52,15 +52,10 @@
         }
         else if (_paciente is null)
         {
-            <div class="card shadow-sm border-0 py-5 text-center text-muted" style="max-width: 760px; margin: 0 auto;">
-                <div class="card-body">
-                    <span class="fs-1 d-block mb-2 text-secondary">🐾</span>
-                    <h5>Ningún paciente seleccionado para triaje</h5>
-                    <p class="small text-muted mb-3">
-                        Selecciona una orden en la cola para cargar o ingresar sus constantes vitales.
-                    </p>
-                </div>
-            </div>
+            <div class="alert alert-info" role="status">Selecciona una orden para habilitar la edición del triaje.</div>
+            <fieldset class="border-0 p-0 m-0 w-100" disabled inert>
+                @RenderTarjetaTriaje()
+            </fieldset>
         }
         else
         {
@@ -105,15 +100,10 @@ else
         }
         else if (_paciente is null)
         {
-            <div class="card shadow-sm border-0 py-4 text-center text-muted">
-                <div class="card-body">
-                    <span class="fs-1 d-block mb-2 text-warning">🌡️</span>
-                    <h5>Selecciona una orden para ver o registrar el triaje</h5>
-                    <p class="small text-muted mb-0">
-                        Las constantes fisiológicas y el temperamento están enlazados a la orden de atención.
-                    </p>
-                </div>
-            </div>
+            <div class="alert alert-info" role="status">Selecciona una orden para habilitar la edición del triaje.</div>
+            <fieldset class="border-0 p-0 m-0 w-100" disabled inert>
+                @RenderTarjetaTriaje()
+            </fieldset>
         }
         else
         {

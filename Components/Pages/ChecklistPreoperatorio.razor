@@ -42,17 +42,24 @@
 {
     <LoadingState Message="Cargando checklist preoperatorio..." />
 }
-else if (paciente is not null)
+else
 {
+    var pacienteVista = paciente ?? new PacienteHeaderDto { PacienteNombre = "—", ClienteNombre = "—", ClienteCedula = "—", Especie = "—", Raza = "—", Sexo = "—", MedicoResponsable = "—" };
+    var sinOrden = paciente is null;
+    @if (sinOrden)
+    {
+        <div class="alert alert-info" role="status">Selecciona una orden para habilitar la edición.</div>
+    }
+    <fieldset class="border-0 p-0 m-0 w-100" disabled="@sinOrden" inert="@(sinOrden ? string.Empty : null)">
     <section id="checklist-preoperatorio-imprimir">
         <div class="card shadow-sm border-0 mb-3 bg-primary-subtle">
             <div class="card-body py-2 px-3">
                 <div class="row g-2 small">
-                    <div class="col-md-2"><span class="text-muted">Orden / NHCL</span><strong class="d-block text-primary">#@paciente.OrdenAtencionId / @paciente.Nhcl</strong></div>
-                    <div class="col-md-3"><span class="text-muted">Paciente</span><strong class="d-block">@paciente.PacienteNombre</strong><small>@paciente.Especie · @paciente.Raza</small></div>
-                    <div class="col-md-3"><span class="text-muted">Propietario</span><strong class="d-block">@paciente.PropietarioNombre</strong><small>@paciente.ClienteCedula</small></div>
-                    <div class="col-md-2"><span class="text-muted">Sexo / edad</span><strong class="d-block">@paciente.Sexo · @paciente.EdadTexto</strong></div>
-                    <div class="col-md-2"><span class="text-muted">Médico</span><strong class="d-block">@paciente.MedicoResponsable</strong></div>
+                    <div class="col-md-2"><span class="text-muted">Orden / NHCL</span><strong class="d-block text-primary">@(sinOrden ? "—" : $"#{pacienteVista.OrdenAtencionId} / {pacienteVista.Nhcl}")</strong></div>
+                    <div class="col-md-3"><span class="text-muted">Paciente</span><strong class="d-block">@pacienteVista.PacienteNombre</strong><small>@pacienteVista.Especie · @pacienteVista.Raza</small></div>
+                    <div class="col-md-3"><span class="text-muted">Propietario</span><strong class="d-block">@pacienteVista.PropietarioNombre</strong><small>@pacienteVista.ClienteCedula</small></div>
+                    <div class="col-md-2"><span class="text-muted">Sexo / edad</span><strong class="d-block">@pacienteVista.Sexo · @pacienteVista.EdadTexto</strong></div>
+                    <div class="col-md-2"><span class="text-muted">Médico</span><strong class="d-block">@pacienteVista.MedicoResponsable</strong></div>
                 </div>
             </div>
         </div>
@@ -117,6 +124,7 @@ else if (paciente is not null)
             </div>
         </fieldset>
     </section>
+    </fieldset>
 }
 
 </div>

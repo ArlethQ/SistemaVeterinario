@@ -77,8 +77,15 @@
         <span class="fw-semibold small">Cargando hoja de monitorización de anestesia...</span>
     </div>
 }
-else if (_paciente != null)
+else
 {
+    var pacienteVista = _paciente ?? new PacienteHeaderDto { PacienteNombre = "—", ClienteNombre = "—", ClienteCedula = "—", Especie = "—", Raza = "—", Sexo = "—", MedicoResponsable = "—" };
+    var sinOrden = _paciente is null;
+    @if (sinOrden)
+    {
+        <div class="alert alert-info" role="status">Selecciona una orden para habilitar la edición.</div>
+    }
+    <fieldset class="border-0 p-0 m-0 w-100" disabled="@sinOrden" inert="@(sinOrden ? string.Empty : null)">
     <SelectorCirugiaOperacion Cirugias="_cirugiasOrden"
                               IdCirugiaSeleccionada="_idCirugiaActiva"
                               ModuloClave="monanestesia"
@@ -89,28 +96,28 @@ else if (_paciente != null)
             <i class="bi bi-clipboard" aria-hidden="true"></i>
             <div>
                 <small>Orden / Historia (NHCL)</small>
-                <span class="anesthesia-id">Ord: <strong>@_paciente.OrdenAtencionId</strong></span>
-                <span class="anesthesia-id">NHCL: <strong>@_paciente.Nhcl</strong></span>
+                <span class="anesthesia-id">Ord: <strong>@(sinOrden ? "—" : pacienteVista.OrdenAtencionId.ToString())</strong></span>
+                <span class="anesthesia-id">NHCL: <strong>@(sinOrden ? "—" : pacienteVista.Nhcl.ToString())</strong></span>
             </div>
         </div>
         <div>
             <i class="bi bi-person" aria-hidden="true"></i>
-            <div><small>Propietario</small><strong>@_paciente.PropietarioNombre</strong></div>
+            <div><small>Propietario</small><strong>@pacienteVista.PropietarioNombre</strong></div>
         </div>
         <div>
             <i class="bi bi-heart-pulse" aria-hidden="true"></i>
             <div>
                 <small>Paciente / Especie</small>
-                <strong class="anesthesia-name">@_paciente.PacienteNombre</strong>
-                <span class="anesthesia-chip">@_paciente.Especie</span>
-                <small>@_paciente.Raza · Edad: @(_paciente.FechaNacimiento.HasValue ? _paciente.EdadTexto : "Sin registrar")</small>
+                <strong class="anesthesia-name">@pacienteVista.PacienteNombre</strong>
+                <span class="anesthesia-chip">@pacienteVista.Especie</span>
+                <small>@pacienteVista.Raza · Edad: @(pacienteVista.FechaNacimiento.HasValue ? pacienteVista.EdadTexto : "Sin registrar")</small>
             </div>
         </div>
         <div>
             <i class="bi bi-gender-ambiguous" aria-hidden="true"></i>
             <div>
                 <small>Sexo / Nacimiento</small>
-                <strong>@_paciente.Sexo</strong>
+                <strong>@pacienteVista.Sexo</strong>
                 <small>@(_dto.FechaNacimiento?.ToString("dd/MM/yyyy") ?? "Sin registro")</small>
             </div>
         </div>
@@ -1720,6 +1727,7 @@ else if (_paciente != null)
             </div>
         </div>
     </div>
+    </fieldset>
 }
 
 <style>

@@ -99,15 +99,23 @@
     {
         <LoadingState Message="Cargando apuntes de la historia clínica..." />
     }
-    else if (paciente is not null)
+    else
     {
+        @if (paciente is null)
+        {
+            <div class="alert alert-info" role="status">Selecciona una historia clínica para habilitar la edición.</div>
+        }
+        @if (paciente is not null)
+        {
         <ResumenPacienteClinico Nhcl="@paciente.Nhcl" EtiquetaHistoria="Historia (NHCL)"
                                Propietario="@paciente.Propietario" Paciente="@paciente.Paciente" Especie="@paciente.Especie">
             <DetallePropietario><small>@paciente.Celular</small></DetallePropietario>
             <DetallePaciente><small>@paciente.Raza · Edad: @paciente.EdadTexto</small></DetallePaciente>
             <Estado><strong>@paciente.Sexo</strong><small>@paciente.Tipo</small></Estado>
         </ResumenPacienteClinico>
+        }
 
+        <fieldset class="border-0 p-0 m-0 w-100" disabled="@(paciente is null)">
         <div class="row g-3">
             <div class="col-lg-5">
                 <div class="card shadow-sm border-0 h-100">
@@ -185,6 +193,7 @@
                 </div>
             </div>
         </div>
+        </fieldset>
     }
 </div>
 
