@@ -796,9 +796,7 @@
                 <span>
                     <i class="bi bi-paperclip me-1"></i>Archivos, Fotos y Documentos Adjuntos (@_archivos.Count)
                 </span>
-                <span class="badge bg-light text-muted border">
-                    Ruta: archivosPacientes/@Nhcl/ingreso
-                </span>
+
             </div>
             <div class="card-body">
                 @if (!string.IsNullOrWhiteSpace(_mensaje))
@@ -850,7 +848,7 @@
 
                 <!-- Tabla de Archivos y Fotos con opción de Quitar / Comentar -->
                 <div class="table-responsive">
-                    <table class="table table-hover table-bordered align-middle small mb-0">
+                    <table class="table table-hover align-middle mb-0 app-file-table">
                         <thead class="table-light text-secondary">
                             <tr>
                                 <th style="width: 60px;" class="text-center">Tipo</th>
@@ -920,18 +918,18 @@
                                             <span class="badge bg-light text-muted border">@FormatearTamano(arc.TamanoBytes)</span>
                                         </td>
                                         <td class="text-center">
-                                            <div class="btn-group btn-group-sm">
-                                                <a href="@arc.Url" target="_blank" class="btn btn-xs btn-outline-primary py-1 px-2" title="Abrir / Ver">
-                                                    <i class="bi bi-eye-fill me-1"></i>Ver
+                                            <div class="app-row-actions">
+                                                <a href="@arc.Url" target="_blank" class="btn app-row-action app-action-view" title="Abrir / Ver">
+                                                    <i class="bi bi-eye"></i>Ver
                                                 </a>
-                                                <a href="@arc.Url" download="@arc.Nombre" class="btn btn-xs btn-outline-secondary py-1 px-2" title="Descargar">
-                                                    <i class="bi bi-download"></i>
+                                                <a href="@arc.Url" download="@arc.Nombre" class="btn app-row-action app-action-download" title="Descargar">
+                                                    <i class="bi bi-download"></i>Descargar
                                                 </a>
-                                                <button class="btn btn-xs btn-outline-info py-1 px-2 text-dark" @onclick="() => AbrirEditarComentario(arc)" title="Editar texto o comentario">
-                                                    <i class="bi bi-pencil"></i>
+                                                <button class="btn app-row-action app-action-edit" @onclick="() => AbrirEditarComentario(arc)" title="Editar texto o comentario">
+                                                    <i class="bi bi-pencil"></i>Editar
                                                 </button>
-                                                <button class="btn btn-xs btn-outline-danger py-1 px-2" @onclick="() => ConfirmarEliminarArchivo(arc.Nombre)" title="Quitar / Eliminar archivo">
-                                                    <i class="bi bi-trash3-fill me-1"></i>Quitar
+                                                <button class="btn app-row-action app-action-delete" @onclick="() => ConfirmarEliminarArchivo(arc.Nombre)" title="Quitar / Eliminar archivo">
+                                                    <i class="bi bi-trash"></i>Eliminar
                                                 </button>
                                             </div>
                                         </td>
@@ -1277,7 +1275,7 @@
             var comentarios = ObtenerDiccionarioComentarios();
             var di = new DirectoryInfo(DirectorioFisico);
             _archivos = di.EnumerateFiles()
-                .Where(f => !f.Name.StartsWith("_metadata_"))
+                .Where(f => !f.Name.StartsWith("_metadata_", StringComparison.OrdinalIgnoreCase) && !f.Extension.Equals(".meta", StringComparison.OrdinalIgnoreCase))
                 .Select(x => new ArchivoPaciente(
                     x.Name,
                     $"/{DirectorioRelativo}/{Uri.EscapeDataString(x.Name)}",

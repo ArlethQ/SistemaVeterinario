@@ -874,3 +874,38 @@ body .quote-kpi::after {
     outline-offset: 2px;
 }
 .results-row-actions .results-action-upload:focus-visible { outline-color: #0e65a7; }
+
+/* Acciones de registro compartidas entre módulos y modales. */
+.app-row-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
+body :is(a, button).app-row-action:not([hidden]),
+body table td :is(a, button):not(.app-doc-action, [hidden]):has(> :is(.bi-eye, .bi-eye-fill, .bi-pencil, .bi-pencil-fill, .bi-pencil-square, .bi-download, .bi-trash, .bi-trash-fill, .bi-trash3, .bi-trash3-fill):only-of-type) {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: .35rem !important;
+    min-width: 36px;
+    min-height: 36px !important;
+    padding: .3rem .6rem !important;
+    border: 1px solid var(--fila-accion-borde, #afcce8) !important;
+    border-radius: 8px !important;
+    background: var(--fila-accion-fondo, #e9f4ff) !important;
+    color: var(--fila-accion-texto, #125583) !important;
+    box-shadow: none !important;
+    text-decoration: none !important;
+    white-space: nowrap;
+    font-size: .8rem !important;
+    font-weight: 650;
+    line-height: 1.2 !important;
+}
+body :is(a, button).app-row-action i,
+body table td :is(a, button):not(.app-doc-action):has(> :is(.bi-eye, .bi-eye-fill, .bi-pencil, .bi-pencil-fill, .bi-pencil-square, .bi-download, .bi-trash, .bi-trash-fill, .bi-trash3, .bi-trash3-fill):only-of-type) > i { color: inherit !important; }
+body :is(a, button).app-action-edit,
+body table td :is(a, button):has(> :is(.bi-pencil, .bi-pencil-fill, .bi-pencil-square):only-of-type) { --fila-accion-fondo: #fff5dd; --fila-accion-borde: #e8d19a; --fila-accion-texto: #704d08; }
+body :is(a, button).app-action-download,
+body table td :is(a, button):has(> .bi-download:only-of-type) { --fila-accion-fondo: #e5f5ed; --fila-accion-borde: #add6c2; --fila-accion-texto: #176045; }
+body :is(a, button).app-action-delete,
+body table td :is(a, button):has(> :is(.bi-trash, .bi-trash-fill, .bi-trash3, .bi-trash3-fill):only-of-type) { --fila-accion-fondo: #fcebed; --fila-accion-borde: #edb8bf; --fila-accion-texto: #a22535; }
+body .app-row-action:not(:disabled):hover,
+body table td :is(a, button):not(:disabled):has(> :is(.bi-eye, .bi-eye-fill, .bi-pencil, .bi-pencil-fill, .bi-pencil-square, .bi-download, .bi-trash, .bi-trash-fill, .bi-trash3, .bi-trash3-fill):only-of-type):hover { filter: brightness(.94); }
+.app-file-table :is(th, td) { padding: .75rem 1rem; border-inline: 0; }
+.app-file-table thead th { background: var(--app-table-header-bg); color: var(--app-table-header-text); white-space: nowrap; }

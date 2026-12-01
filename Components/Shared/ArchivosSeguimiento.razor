@@ -101,8 +101,8 @@
         else
         {
             <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0">
-                    <thead><tr><th>Archivo</th><th>Registro</th><th>Seguimiento</th><th>Observación</th><th>Acciones</th></tr></thead>
+                <table class="table table-hover align-middle mb-0 app-file-table">
+                    <thead><tr><th>Archivo</th><th>Registro</th><th>Seguimiento</th><th>Observación</th><th>Acciones</th><th scope="col">Comparar</th></tr></thead>
                     <tbody>
                         @foreach (var item in Visibles)
                         {
@@ -112,17 +112,19 @@
                                 <td>@(item.Seguimiento ?? "General")<br /><small>@item.Estado @item.Momento</small></td>
                                 <td class="text-break">@item.Observacion</td>
                                 <td>
-                                    <div class="seguimiento-acciones">
+                                    <div class="app-row-actions">
                                         @if (item.EsImagen || item.Mime == "application/pdf")
                                         {
-                                            <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_ocupado" @onclick="() => MostrarAsync([item])">Ver</button>
+                                            <button type="button" class="btn app-row-action app-action-view" disabled="@_ocupado" @onclick="() => MostrarAsync([item])"><i class="bi bi-eye" aria-hidden="true"></i>Ver</button>
                                         }
-                                        <button type="button" class="btn btn-sm btn-outline-success" disabled="@_ocupado" @onclick="() => DescargarAsync(item)">Descargar</button>
+                                        <button type="button" class="btn app-row-action app-action-download" disabled="@_ocupado" @onclick="() => DescargarAsync(item)"><i class="bi bi-download" aria-hidden="true"></i>Descargar</button>
+                                    </div>
+                                </td>
+                                <td>
                                         @if (item.EsImagen)
                                         {
                                             <label class="ms-1"><input type="checkbox" checked="@_comparacion.Contains(item.Id)" disabled="@(_ocupado || (_comparacion.Count == 2 && !_comparacion.Contains(item.Id)))" @onchange="() => Alternar(item.Id)" /> Comparar</label>
                                         }
-                                    </div>
                                 </td>
                             </tr>
                         }
@@ -137,25 +139,25 @@
 @if (_vista.Count > 0)
 {
     <div class="modal d-block bg-dark bg-opacity-50" role="dialog" aria-modal="true" aria-label="Vista de archivos clínicos" @onkeydown="CerrarConEscape">
-        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable seguimiento-dialog @(_vista.Count == 2 ? "seguimiento-dialog-doble" : null)">
             <div class="modal-content">
                 <div class="modal-header">
                     <h2 class="modal-title fs-5">@(_vista.Count == 2 ? "Comparación de fotos" : "Archivo clínico")</h2>
                     <button type="button" class="btn-close" aria-label="Cerrar" @onclick="() => _vista.Clear()"></button>
                 </div>
-                <div class="modal-body row g-3 m-0">
+                <div class="modal-body seguimiento-visor @(_vista.Count == 2 ? "seguimiento-visor-doble" : null)">
                     @foreach (var (item, url) in _vista)
                     {
-                        <figure class="@(_vista.Count == 2 ? "col-md-6" : "col-12")">
+                        <figure class="seguimiento-figura">
                             @if (item.EsImagen)
                             {
-                                <img src="@url" alt="@item.Nombre" class="img-fluid rounded" />
+                                <img src="@url" alt="@item.Nombre" class="seguimiento-imagen" />
                             }
                             else
                             {
                                 <iframe src="@url" title="@item.Nombre" class="w-100 border-0" style="height:65vh"></iframe>
                             }
-                            <figcaption class="mt-2">@Fecha(item.FechaUtc) · @item.Autor · @item.Estado<br />@item.Observacion</figcaption>
+                            <figcaption class="seguimiento-pie"><strong>@item.Nombre</strong><br />@Fecha(item.FechaUtc) · @item.Autor · @item.Estado<br />@item.Observacion</figcaption>
                         </figure>
                     }
                 </div>

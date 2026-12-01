@@ -42,3 +42,12 @@
 .seguimiento-acciones { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
 .seguimiento-vacio { display: flex; align-items: center; gap: .65rem; padding: 1.35rem 1rem; border-top: 1px solid var(--borde); color: #475569; }
 .seguimiento-vacio i { color: var(--acento); font-size: 1.15rem; }
+
+.seguimiento-dialog { max-width: min(46rem, calc(100vw - 2rem)); margin-inline: auto; }
+.seguimiento-dialog-doble { max-width: min(72rem, calc(100vw - 2rem)); }
+.seguimiento-visor { display: grid; gap: 1rem; background: #f5f8fc; }
+.seguimiento-visor-doble { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.seguimiento-figura { min-width: 0; margin: 0; }
+.seguimiento-imagen { display: block; max-width: 100%; max-height: 62vh; margin: 0 auto; object-fit: contain; border-radius: 8px; }
+.seguimiento-pie { margin-top: .75rem; padding: .65rem .85rem; border-radius: 8px; background: white; overflow-wrap: anywhere; }
+@media (max-width: 767px) { .seguimiento-visor-doble { grid-template-columns: minmax(0, 1fr); } }
