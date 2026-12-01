@@ -65,7 +65,7 @@ public sealed class FacturaCompraManualService
     private static async Task<int> GuardarManualAsync(
         AppDbContext context, int idUsuario, FacturaCompraManualVM modelo, string ruc, string clave, bool registrarProveedor)
     {
-        var proveedor = await context.Proveedores.AsNoTracking().FirstOrDefaultAsync(x => x.ruc == ruc);
+        var proveedor = await context.Proveedores.AsNoTracking().FirstOrDefaultAsync(x => x.IdEmpresa == (modelo.IdEmpresa > 0 ? modelo.IdEmpresa : null) && x.ruc == ruc);
         if (proveedor is not null && proveedor.estado != true)
             throw new InvalidOperationException("El proveedor está inactivo. Actívalo en el catálogo de proveedores.");
         if (proveedor is null && !registrarProveedor)
@@ -686,11 +686,12 @@ public sealed class FacturaCompraManualService
         FacturaCompraManualVM modelo,
         bool soloUsuario = false)
     {
-        var proveedorDb = await context.Proveedores.FirstOrDefaultAsync(x => x.ruc == ruc);
+        var proveedorDb = await context.Proveedores.FirstOrDefaultAsync(x => x.IdEmpresa == (modelo.IdEmpresa > 0 ? modelo.IdEmpresa : null) && x.ruc == ruc);
         if (proveedorDb == null)
         {
             context.Proveedores.Add(new Proveedor
             {
+                IdEmpresa = modelo.IdEmpresa > 0 ? modelo.IdEmpresa : null,
                 ruc = ruc,
                 nombre = modelo.Proveedor.Trim(),
                 nombreComercial = modelo.EsPersonaNatural == true ? null : string.IsNullOrWhiteSpace(modelo.NombreComercial) ? modelo.Proveedor.Trim() : modelo.NombreComercial.Trim(),

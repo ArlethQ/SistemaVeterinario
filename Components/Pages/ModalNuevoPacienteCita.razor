@@ -388,7 +388,7 @@ else if (_pasoActual == PasoModal.FormularioMascota)
                             <div class="flex-grow-1">
                                 <label class="form-label small fw-bold mb-1">Fotografía del paciente</label>
                                 <div class="spanish-file-picker">
-                                    <InputFile id="foto-paciente-cita" OnChange="SeleccionarFotoMascotaAsync" accept="image/jpeg,image/png,image/webp" class="visually-hidden" />
+                                    <InputFile id="foto-paciente-cita" OnChange="SeleccionarFotoMascotaAsync" disabled="@(_leyendoFotoMascota || _guardandoMascota)" accept="image/jpeg,image/png,image/webp" class="visually-hidden" />
                                     <label for="foto-paciente-cita">Seleccionar imagen</label>
                                     <span title="@_fotoMascotaNombre">@_fotoMascotaNombre</span>
                                 </div>
@@ -519,7 +519,7 @@ else if (_pasoActual == PasoModal.FormularioMascota)
                     <span class="small text-muted">Edad estimada: <strong>@_mascotaEditando.EdadCalculada</strong></span>
                     <div class="d-flex gap-2">
                         <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="Cancelar">Cancelar</button>
-                        <SaveButton Type="submit" class="btn btn-primary btn-sm" Disabled="@_guardandoMascota">
+                        <SaveButton Type="submit" class="btn btn-primary btn-sm" Disabled="@(_guardandoMascota || _leyendoFotoMascota)">
                             <i class="bi bi-save me-1"></i>@(_guardandoMascota ? "Guardando paciente..." : "Guardar Paciente")
                         </SaveButton>
                     </div>
@@ -572,7 +572,8 @@ else if (_pasoActual == PasoModal.FormularioMascota)
     private string _filtroDuenos = string.Empty;
     private string? _errorDueno;
     private bool _guardandoMascota;
-    private IBrowserFile? _fotoMascota;
+    private FotoPaciente? _fotoMascota;
+    private bool _leyendoFotoMascota;
     private string? _fotoMascotaPreview;
     private string _fotoMascotaNombre = "Ningún archivo seleccionado";
     private string? _errorFotoMascota;
@@ -1030,52 +1031,42 @@ else if (_pasoActual == PasoModal.FormularioMascota)
 
     private async Task SeleccionarFotoMascotaAsync(InputFileChangeEventArgs e)
     {
+        if (_leyendoFotoMascota || _guardandoMascota) return;
+
+        var paciente = _mascotaEditando;
+        _leyendoFotoMascota = true;
         _errorFotoMascota = null;
-        var file = e.File;
-        if (file is null) return;
-        if (file.Size > 5 * 1024 * 1024)
-        {
-            _errorFotoMascota = "El tamaño de la imagen no puede superar 5 MB.";
-            return;
-        }
-        string ext = Path.GetExtension(file.Name).ToLowerInvariant();
-        if (ext is not (".jpg" or ".jpeg" or ".png" or ".webp"))
-        {
-            _errorFotoMascota = "Formato no permitido. Utilice JPG, PNG o WEBP.";
-            return;
-        }
-        _fotoMascota = file;
-        _fotoMascotaNombre = file.Name;
+        _fotoMascota = null;
+        _fotoMascotaNombre = "Ningún archivo seleccionado";
+        _fotoMascotaPreview = null;
         try
         {
-            using var stream = file.OpenReadStream(5 * 1024 * 1024);
-            using var ms = new MemoryStream();
-            await stream.CopyToAsync(ms);
-            string base64 = Convert.ToBase64String(ms.ToArray());
-            _fotoMascotaPreview = $"data:{file.ContentType};base64,{base64}";
+            var foto = await FotoPaciente.LeerAsync(e.File);
+            if (!ReferenceEquals(paciente, _mascotaEditando)) return;
+            _fotoMascota = foto;
+            _fotoMascotaNombre = foto.Nombre;
+            _fotoMascotaPreview = foto.VistaPrevia;
         }
-        catch (Exception ex)
+        catch (InvalidDataException ex)
         {
-            _errorFotoMascota = $"Error al procesar vista previa: {ex.Message}";
+            if (ReferenceEquals(paciente, _mascotaEditando))
+                _errorFotoMascota = ex.Message;
+        }
+        catch (Exception ex) when (ex is IOException or Microsoft.JSInterop.JSException or OperationCanceledException)
+        {
+            if (ReferenceEquals(paciente, _mascotaEditando))
+                _errorFotoMascota = "No se pudo leer la imagen. Vuelve a seleccionarla.";
+        }
+        finally
+        {
+            _leyendoFotoMascota = false;
         }
     }
 
-    private async Task GuardarFotoMascotaAsync(int nhcl)
-    {
-        if (_fotoMascota is null || nhcl <= 0) return;
-        string extension = Path.GetExtension(_fotoMascota.Name).ToLowerInvariant();
-        if (extension is not (".jpg" or ".jpeg" or ".png" or ".webp")) extension = ".jpg";
-        string directorio = Path.Combine(Env.WebRootPath, "PacientesFotos");
-        Directory.CreateDirectory(directorio);
-        foreach (string anterior in Directory.EnumerateFiles(directorio, $"{nhcl}.*")) File.Delete(anterior);
-        await using var entrada = _fotoMascota.OpenReadStream(5 * 1024 * 1024);
-        await using var salida = File.Create(Path.Combine(directorio, $"{nhcl}{extension}"));
-        await entrada.CopyToAsync(salida);
-    }
 
     private async Task GuardarMascotaAsync()
     {
-        if (_guardandoMascota) return;
+        if (_guardandoMascota || _leyendoFotoMascota) return;
 
         if (_esConDueno && _mascotaEditando.MasIdCliente <= 0)
         {
@@ -1096,13 +1087,15 @@ else if (_pasoActual == PasoModal.FormularioMascota)
         _mensajeAlerta = null;
         _esError = false;
 
+        int nhclGuardado = 0;
         try
         {
             int idUser = SessionState.UsuarioActual?.IdUsuario ?? 1;
             int nhcl = await AdmisionService.GuardarMascotaAsync(_mascotaEditando, idUser);
-            _mascotaEditando.MasNhcl = nhcl;
+            _mascotaEditando.MasNhcl = nhclGuardado = nhcl;
 
-            await GuardarFotoMascotaAsync(nhcl);
+            if (_fotoMascota is { } foto)
+                await foto.GuardarAsync(Env.WebRootPath, nhcl);
 
             // Asociar datos del tutor en el DTO
             if (_esConDueno && _clienteSeleccionado != null)
@@ -1126,7 +1119,9 @@ else if (_pasoActual == PasoModal.FormularioMascota)
         catch (Exception ex)
         {
             _esError = true;
-            _mensajeAlerta = $"Error al registrar el paciente: {ex.Message}";
+            _mensajeAlerta = nhclGuardado > 0
+                ? $"El paciente NHCL #{nhclGuardado} se guardó, pero hubo un error al completar el formulario: {ex.Message}"
+                : $"Error al guardar el paciente: {ex.Message}";
         }
         finally
         {

@@ -67,7 +67,11 @@ public sealed class PagomediosRecargasController(
         await using var context = await dbFactory.CreateDbContextAsync();
         var usuario = await context.Usuarios.FirstOrDefaultAsync(x => x.IdUsuario == usuarioId);
         if (usuario?.estadoAsociado == true && usuario.idJefe is > 0)
-            usuario = await context.Usuarios.FirstOrDefaultAsync(x => x.IdUsuario == usuario.idJefe.Value);
+        {
+            var titular = await Simetric.Services.AlcanceCuentaVeterinaria.ValidarTitularAsync(context, usuarioId, usuario.idJefe.Value);
+            if (titular != usuarioId)
+                usuario = await context.Usuarios.FirstOrDefaultAsync(x => x.IdUsuario == titular);
+        }
 
         if (usuario is null) return Redirigir("pendiente", compraId, referencia, autorizacion, 0);
 

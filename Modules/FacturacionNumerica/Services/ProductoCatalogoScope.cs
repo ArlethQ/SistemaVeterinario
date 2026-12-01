@@ -14,7 +14,13 @@ public static class ProductoCatalogoScope
             .FirstOrDefaultAsync();
 
         if (usuario is null) return null;
-        if (!backOffice) return usuario.idJefe ?? usuario.IdUsuario;
+        if (!backOffice)
+        {
+            var titular = usuario.idJefe ?? usuario.IdUsuario;
+            var cuentas = await AlcanceCuentaVeterinaria.ObtenerUsuariosAsync(context, userId, titular);
+            return cuentas.Contains(titular) ? titular : userId;
+        }
+        if (userId >= 1_000_000) return null;
 
         if (usuario.IdTipoUsuario is not (BackOfficePermissionHelper.BackOfficeRoleId or BackOfficePermissionHelper.SuperAdministradorRoleId) &&
             !BackOfficePermissionHelper.PuedeGestionarCatalogo(usuario.Email))

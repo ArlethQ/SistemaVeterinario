@@ -82,11 +82,11 @@ public class LaboratorioImagenService : ILaboratorioImagenService
                 INNER JOIN VeterinariaFacturacion.dbo.PRODUCTOTIPO t ON t.IDTIPOPRODUCTO = s.IDTIPOPRODUCTO
                 WHERE ISNULL(s.ESTADO, 'A') = 'A'
                   AND ISNULL(t.ESTADO, 1) = 1
-                  AND s.IDUSUARIO >= 1000000
+                  AND s.IDUSUARIO IN @Titulares
                   AND UPPER(LTRIM(RTRIM(t.DESCRIPCION))) = 'LABORATORIO'
                 ORDER BY s.IDSUBTIPO ASC";
 
-            var filas = await _db.QueryAsync<GrupoLaboratorioCatalogoDto>(sql);
+            var filas = await _db.QueryAsync<GrupoLaboratorioCatalogoDto>(sql, new { Titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(_db, _session) });
             int idx = 1;
             foreach (var f in filas)
             {
@@ -124,11 +124,11 @@ public class LaboratorioImagenService : ILaboratorioImagenService
                 INNER JOIN VeterinariaFacturacion.dbo.PRODUCTOTIPO t ON t.IDTIPOPRODUCTO = s.IDTIPOPRODUCTO
                 WHERE ISNULL(s.ESTADO, 'A') = 'A'
                   AND ISNULL(t.ESTADO, 1) = 1
-                  AND s.IDUSUARIO >= 1000000
+                  AND s.IDUSUARIO IN @Titulares
                   AND UPPER(LTRIM(RTRIM(t.DESCRIPCION))) LIKE 'IMAGENOLOG%'
                 ORDER BY s.IDSUBTIPO ASC";
 
-            var filas = await _db.QueryAsync<GrupoLaboratorioCatalogoDto>(sql);
+            var filas = await _db.QueryAsync<GrupoLaboratorioCatalogoDto>(sql, new { Titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(_db, _session) });
             lista.AddRange(filas);
         }
         catch (Exception ex)
@@ -166,7 +166,7 @@ public class LaboratorioImagenService : ILaboratorioImagenService
                 INNER JOIN VeterinariaFacturacion.dbo.PRODUCTOTIPO t ON t.IDTIPOPRODUCTO = p.TIPO_PRODUCTO
                 LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTOSUBTIPO s ON s.IDSUBTIPO = p.IDSUBTIPO
                 WHERE ISNULL(p.ESTADO, 1) = 1
-                  AND p.IDUSUARIO >= 1000000
+                  AND p.IDUSUARIO IN @Titulares
                   AND UPPER(LTRIM(RTRIM(t.DESCRIPCION))) = 'LABORATORIO'
                   AND (@GrupoId = 0 OR CAST(ISNULL(p.IDSUBTIPO, 0) AS INT) = @GrupoId)
                   AND (@Filtro = '' OR p.NOMBRE LIKE '%' + @Filtro + '%' OR CAST(p.CODIGO AS VARCHAR(30)) LIKE '%' + @Filtro + '%' OR ISNULL(p.CODIGO_PRINCIPAL, '') LIKE '%' + @Filtro + '%')
@@ -174,6 +174,7 @@ public class LaboratorioImagenService : ILaboratorioImagenService
 
             var locales = await _db.QueryAsync<PruebaCatalogoDto>(sql, new
             {
+                Titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(_db, _session),
                 GrupoId = grupoId,
                 Filtro = filtroTexto?.Trim() ?? ""
             });
@@ -208,13 +209,14 @@ public class LaboratorioImagenService : ILaboratorioImagenService
                 INNER JOIN VeterinariaFacturacion.dbo.PRODUCTOTIPO t ON t.IDTIPOPRODUCTO = p.TIPO_PRODUCTO
                 LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTOSUBTIPO s ON s.IDSUBTIPO = p.IDSUBTIPO
                 WHERE ISNULL(p.ESTADO, 1) = 1
-                  AND p.IDUSUARIO >= 1000000
+                  AND p.IDUSUARIO IN @Titulares
                   AND UPPER(LTRIM(RTRIM(t.DESCRIPCION))) LIKE 'IMAGENOLOG%'
                   AND (@Filtro = '' OR p.NOMBRE LIKE '%' + @Filtro + '%' OR CAST(p.CODIGO AS VARCHAR(50)) LIKE '%' + @Filtro + '%' OR ISNULL(p.CODIGO_PRINCIPAL, '') LIKE '%' + @Filtro + '%')
                 ORDER BY p.NOMBRE ASC";
 
             var locales = await _db.QueryAsync<PruebaCatalogoDto>(sql, new
             {
+                Titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(_db, _session),
                 Filtro = filtroTexto?.Trim() ?? ""
             });
 

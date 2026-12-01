@@ -240,7 +240,7 @@ public class SessionStateService
 
 public interface IAuthService
 {
-    Task<(bool Exito, string Mensaje, UsuarioModel? Usuario, bool RequiereCambioClave)> LoginAsync(string username, string password, int localidad = 1);
+    Task<(bool Exito, string Mensaje, UsuarioModel? Usuario, IReadOnlyList<CatalogoItemGenericoDto>? Sucursales)> LoginAsync(string username, string password, int localidad = 1);
     Task<List<MenuItemModel>> ObtenerMenuUsuarioAsync(int idUser, int tipoUser);
     Task<List<RolUsuarioModel>> ObtenerRolesAsync();
     Task<List<UsuarioModel>> ObtenerUsuariosParaPermisosAsync();
@@ -283,17 +283,17 @@ public class AuthService : IAuthService
         _session = session;
     }
 
-    public async Task<(bool Exito, string Mensaje, UsuarioModel? Usuario, bool RequiereCambioClave)> LoginAsync(string username, string password, int localidad = 1)
+    public async Task<(bool Exito, string Mensaje, UsuarioModel? Usuario, IReadOnlyList<CatalogoItemGenericoDto>? Sucursales)> LoginAsync(string username, string password, int localidad = 1)
     {
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
-            return (false, "Los datos introducidos no son válidos.", null, false);
+            return (false, "Los datos introducidos no son válidos.", null, null);
 
         string loginKey = username.Trim().ToUpperInvariant();
         if (LoginAttempts.TryGetValue(loginKey, out var attempt) &&
             attempt.WindowStartedUtc.Add(LoginWindow) > DateTimeOffset.UtcNow &&
             attempt.Count >= MaxLoginAttempts)
         {
-            return (false, "No fue posible iniciar sesión. Inténtalo nuevamente más tarde.", null, false);
+            return (false, "No fue posible iniciar sesión. Inténtalo nuevamente más tarde.", null, null);
         }
 
         string claveHash = _sql.HashPasswordSha1(password);
@@ -325,8 +325,11 @@ public class AuthService : IAuthService
                     ? new LoginAttempt(1, DateTimeOffset.UtcNow)
                     : current with { Count = current.Count + 1 });
             await _sql.RegistrarBitacoraAsync($"Datos introducidos no válidos: {username}", 0);
-            return (false, "Los datos introducidos no son válidos.", null, false);
+            return (false, "Los datos introducidos no son válidos.", null, null);
         }
+
+        if (!user.UserLogin.Equals("admin", StringComparison.OrdinalIgnoreCase))
+            await VincularEmpresaPorAsignacionesAsync(user.UserNumero);
 
         if (localidad == 0 && user.UserTipoUserNumero == 1)
         {
@@ -348,21 +351,30 @@ public class AuthService : IAuthService
         }
 
         const string localidadQuery = @"
-            SELECT TOP (1) RTRIM(ISNULL(l.loc_descripcion, ''))
+            SELECT l.loc_id AS Id, RTRIM(ISNULL(l.loc_descripcion, '')) AS Descripcion
             FROM vt_localidades l
             INNER JOIN vt_usuarios u ON u.user_numero = @IdUsuario
-            WHERE l.loc_id = @IdLocalidad
+            WHERE u.user_estado = 'A'
               AND ISNULL(l.loc_estado, 'A') = 'A'
-              AND " + AlcanceLocalidadUsuario + @"";
-        var localidadDescripcion = await _sql.QueryFirstOrDefaultAsync<string>(
+              AND " + AlcanceLocalidadUsuario + @"
+            ORDER BY l.loc_id";
+        var localidadesAutorizadas = (await _sql.QueryAsync<CatalogoItemGenericoDto>(
             localidadQuery,
-            new { IdUsuario = user.UserNumero, IdLocalidad = localidad });
-        if (string.IsNullOrWhiteSpace(localidadDescripcion))
+            new { IdUsuario = user.UserNumero })).ToList();
+        if (localidad == 0 && localidadesAutorizadas.Count > 1)
+            return (false, "Selecciona una de tus sucursales para iniciar sesión.", null, localidadesAutorizadas);
+
+        var localidadAutorizada = localidad == 0
+            ? localidadesAutorizadas.SingleOrDefault()
+            : localidadesAutorizadas.FirstOrDefault(l => l.Id == localidad);
+        if (localidadAutorizada is null || string.IsNullOrWhiteSpace(localidadAutorizada.Descripcion))
         {
             await _sql.RegistrarBitacoraAsync(
                 $"Acceso rechazado a localidad {localidad}: {user.UserNombre}",
                 user.UserNumero);
-            return (false, "El usuario no tiene acceso a la veterinaria o sucursal seleccionada.", null, false);
+            return (false, localidad == 0
+                ? "Tu usuario no tiene una sucursal activa asignada en su empresa. Comunícate con tu administrador."
+                : "El usuario no tiene acceso a la veterinaria o sucursal seleccionada.", null, localidadesAutorizadas);
         }
 
         if (await _session.RestoreAsync() && _session.IsAuthenticated && _session.IdUser != user.UserNumero)
@@ -370,14 +382,14 @@ public class AuthService : IAuthService
             await _sql.RegistrarBitacoraAsync(
                 $"Inicio de sesión bloqueado en mismo navegador (sesión activa: {_session.NombreUsuario}): {user.UserNombre}",
                 user.UserNumero);
-            return (false, $"Ya existe una sesión activa en este navegador ({_session.NombreUsuario}). Cierra esa sesión antes de iniciar con otra cuenta.", null, false);
+            return (false, $"Ya existe una sesión activa en este navegador ({_session.NombreUsuario}). Cierra esa sesión antes de iniciar con otra cuenta.", null, null);
         }
 
         LoginAttempts.TryRemove(loginKey, out _);
         await _sql.RegistrarBitacoraAsync($"Ingresa al Sistema: {user.UserNombre}", user.UserNumero);
-        await _session.SetSessionAsync(user, localidad, localidadDescripcion);
+        await _session.SetSessionAsync(user, localidadAutorizada.Id, localidadAutorizada.Descripcion);
 
-        return (true, "Bienvenido", user, false);
+        return (true, "Bienvenido", user, null);
     }
 
     private sealed record LoginAttempt(int Count, DateTimeOffset WindowStartedUtc);
@@ -1251,6 +1263,30 @@ public class AuthService : IAuthService
                       OR (u.idEmpresa IS NULL AND actor.idEmpresa IS NULL)))))
         """;
 
+    // Recupera el vínculo de usuarios antiguos solamente cuando todas sus asignaciones
+    // vigentes identifican la misma empresa y la cuenta aún no tiene una.
+    private Task VincularEmpresaPorAsignacionesAsync(int usuario, int administrador = 0) =>
+        _sql.ExecuteAsync("""
+            UPDATE u SET idEmpresa = asignaciones.Empresa
+            FROM dbo.vt_usuarios u
+            CROSS APPLY (
+                SELECT MIN(l.idEmpresa) AS Empresa
+                FROM dbo.vt_usuarioLocalidades ul
+                LEFT JOIN dbo.vt_localidades l ON l.loc_id = ul.ul_idLocalidad
+                WHERE ul.ul_idUsuario = u.user_numero AND ISNULL(ul.ul_estado, 'A') = 'A'
+                HAVING COUNT(*) = COUNT(l.idEmpresa) AND MIN(l.idEmpresa) = MAX(l.idEmpresa)
+            ) asignaciones
+            JOIN dbo.EMPRESA e ON e.idEmpresa = asignaciones.Empresa AND e.estado = 1
+            WHERE u.idEmpresa IS NULL AND LOWER(RTRIM(u.user_login)) <> 'admin'
+              AND (@Usuario = 0 OR u.user_numero = @Usuario)
+              AND (@Administrador = 0 OR EXISTS (
+                  SELECT 1 FROM dbo.vt_usuarios actor
+                  WHERE actor.user_numero = @Administrador AND actor.user_estado = 'A'
+                    AND actor.user_tipouser_numero = 1
+                    AND (actor.idEmpresa = e.idEmpresa OR LOWER(RTRIM(actor.user_login)) = 'admin')
+              ));
+            """, new { Usuario = usuario, Administrador = administrador });
+
     private async Task<bool> PuedeAdministrarUsuarioAsync(int actor, int objetivo)
     {
         if (!_session.IsAuthenticated || _session.IdUser != actor) return false;
@@ -1262,6 +1298,7 @@ public class AuthService : IAuthService
     public async Task<List<UsuarioAdministracionModel>> ObtenerUsuariosAdministracionAsync()
     {
         if (!_session.IsAuthenticated || _session.TipoUser != 1) return [];
+        await VincularEmpresaPorAsignacionesAsync(0, _session.IdUser);
         const string sql = @"SELECT user_numero AS Id, RTRIM(ISNULL(user_nombre, '')) AS Nombre,
                                     RTRIM(ISNULL(user_login, '')) AS Login, RTRIM(ISNULL(user_iniciales, '')) AS Iniciales,
                                     RTRIM(ISNULL(user_email, '')) AS Email, RTRIM(ISNULL(user_celular, '')) AS Celular,
@@ -1295,11 +1332,16 @@ public class AuthService : IAuthService
             FROM vt_localidades l JOIN vt_usuarios u ON u.user_numero = @Actor
             LEFT JOIN dbo.EMPRESA e ON e.idEmpresa = l.idEmpresa
             JOIN vt_usuarios titular ON titular.user_numero = @Titular
-            WHERE (@SoloEmpresa = 0 OR l.idEmpresa = titular.idEmpresa OR (l.idEmpresa IS NULL AND titular.idEmpresa IS NULL))
+            LEFT JOIN vt_localidades actual ON actual.loc_id = @LocalidadActual
+            CROSS APPLY (SELECT CASE
+                WHEN @UsuarioAdministrado = 0 AND u.user_tipouser_numero = 1 AND LOWER(RTRIM(u.user_login)) = 'admin'
+                    THEN actual.idEmpresa
+                ELSE titular.idEmpresa END AS Empresa) alcance
+            WHERE (@SoloEmpresa = 0 OR l.idEmpresa = alcance.Empresa OR (l.idEmpresa IS NULL AND alcance.Empresa IS NULL))
                 AND (l.idEmpresa IS NULL OR e.estado = 1)
                 AND u.user_estado = 'A' AND ISNULL(l.loc_estado, 'A') = 'A' AND
             """ + " " + AlcanceLocalidadUsuario + " ORDER BY l.loc_descripcion";
-        try { return (await _sql.QueryAsync<CatalogoItemGenericoDto>(sql, new { Actor = _session.IdUser, SoloEmpresa = soloEmpresa || usuarioAdministradoId != 0, Titular = usuarioAdministradoId == 0 ? _session.IdUser : usuarioAdministradoId })).ToList(); }
+        try { return (await _sql.QueryAsync<CatalogoItemGenericoDto>(sql, new { Actor = _session.IdUser, SoloEmpresa = soloEmpresa || usuarioAdministradoId != 0, Titular = usuarioAdministradoId == 0 ? _session.IdUser : usuarioAdministradoId, UsuarioAdministrado = usuarioAdministradoId, LocalidadActual = _session.Localidad })).ToList(); }
         catch { return []; }
     }
 
@@ -1432,8 +1474,8 @@ public class AuthService : IAuthService
             empresaUsuario = empresas[0];
         if (empresaAdministrada.HasValue)
             empresaUsuario = empresaAdministrada;
-        if (usuario.Id == 0 && !empresaAdministrada.HasValue && usuario.LocalidadesIds.Count == 0)
-            return (false, "Asigna al menos una sucursal al nuevo usuario.");
+        if (!empresaAdministrada.HasValue && usuario.RolId is not (1 or 4 or 12) && usuario.LocalidadesIds.Count == 0)
+            return (false, "Asigna al menos una sucursal para que el usuario pueda iniciar sesión.");
         var duplicado = await _sql.ExecuteScalarAsync<int>("SELECT COUNT(1) FROM vt_usuarios WHERE user_login = @Login AND user_numero <> @Id", new { Login = usuario.Login.Trim(), usuario.Id });
         if (duplicado > 0) return (false, "El nombre de usuario ya está registrado.");
         if (usuario.Id == _session.IdUser && usuario.RolId != 1) return (false, "No puedes quitarte tu propio rol de administrador.");

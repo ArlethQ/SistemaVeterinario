@@ -166,7 +166,7 @@ public class LiquidacionCompraService
                 (x.Estado == null || x.Estado == true) &&
                 (!usuario.HasValue || x.Usuario == usuario.Value) &&
                 context.Proveedores.Any(p =>
-                    p.estado == true &&
+                    p.IdEmpresa == x.Idempresa && p.estado == true &&
                     (p.ruc ?? "") == (x.Numeroidentificacion ?? "")) &&
                 (
                     !tieneFiltro ||
@@ -179,7 +179,7 @@ public class LiquidacionCompraService
             {
                 CodCliente = x.Codcliente,
                 IdProveedor = context.Proveedores
-                    .Where(p => p.estado == true && (p.ruc ?? "") == (x.Numeroidentificacion ?? ""))
+                    .Where(p => p.IdEmpresa == x.Idempresa && p.estado == true && (p.ruc ?? "") == (x.Numeroidentificacion ?? ""))
                     .Select(p => (int?)p.idProveedor)
                     .FirstOrDefault(),
                 Identificacion = x.Numeroidentificacion ?? "",
@@ -208,7 +208,7 @@ public class LiquidacionCompraService
                 (!usuario.HasValue ||
                     context.Clientes.Any(c =>
                         (c.Estado == null || c.Estado == true) &&
-                        c.Usuario == usuario.Value &&
+                        c.Usuario == usuario.Value && c.Idempresa == x.IdEmpresa &&
                         (c.Numeroidentificacion ?? "") == (x.ruc ?? ""))) &&
                 (
                     !tieneFiltro ||
@@ -1865,7 +1865,7 @@ public class LiquidacionCompraService
 
         var cliente = await context.Clientes
             .AsNoTracking()
-            .FirstOrDefaultAsync(x => x.Numeroidentificacion == identificacion);
+            .FirstOrDefaultAsync(x => x.Idempresa == preview.IdEmpresa && x.Numeroidentificacion == identificacion);
 
         if (cliente != null)
         {
@@ -1899,7 +1899,7 @@ public class LiquidacionCompraService
 
         var proveedor = await context.Proveedores
             .AsNoTracking()
-            .FirstOrDefaultAsync(x => x.ruc == identificacion);
+            .FirstOrDefaultAsync(x => x.IdEmpresa == preview.IdEmpresa && x.ruc == identificacion);
 
         if (proveedor == null)
             return;
@@ -2313,13 +2313,13 @@ public class LiquidacionCompraService
         var identificacion = preview.IdentificacionProveedor.Trim();
 
         var proveedor = await context.Proveedores
-            .FirstOrDefaultAsync(x => x.ruc == identificacion);
+            .FirstOrDefaultAsync(x => x.IdEmpresa == preview.IdEmpresa && x.ruc == identificacion);
 
         if (proveedor == null)
         {
             proveedor = new Proveedor
             {
-                ruc = identificacion,
+                IdEmpresa = preview.IdEmpresa, ruc = identificacion,
                 nombre = preview.RazonSocialProveedor,
                 nombreComercial = string.IsNullOrWhiteSpace(preview.NombreComercialProveedor) ? preview.RazonSocialProveedor : preview.NombreComercialProveedor,
                 direccion = NormalizarTextoVacio(preview.DireccionProveedor),

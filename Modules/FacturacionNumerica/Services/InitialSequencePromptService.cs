@@ -1008,11 +1008,7 @@ WHERE NOT EXISTS (
         if (titularId <= 0)
             return new List<int>();
 
-        return await context.Usuarios
-            .AsNoTracking()
-            .Where(u => u.IdUsuario == titularId || (u.idJefe == titularId && u.estadoAsociado == true))
-            .Select(u => u.IdUsuario)
-            .ToListAsync();
+        return await AlcanceCuentaVeterinaria.ObtenerUsuariosAsync(context, idUsuario, titularId);
     }
 
     private static async Task<List<int>> GetUsuariosSincronizadosPorEmisorRucAsync(AppDbContext context, int idUsuario, int? emisorId = null)
@@ -1022,6 +1018,9 @@ WHERE NOT EXISTS (
         {
             usuarios.Add(idUsuario);
         }
+
+        if (idUsuario >= 1_000_000)
+            return usuarios;
 
         IQueryable<Emisor> query = context.Emisores
             .AsNoTracking()

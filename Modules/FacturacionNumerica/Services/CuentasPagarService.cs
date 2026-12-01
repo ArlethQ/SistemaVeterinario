@@ -245,18 +245,19 @@ public sealed class CuentasPagarService
                     ((cliente.Nombres ?? "") + " " + (cliente.Apellidos ?? "")).Trim())
             }).ToListAsync();
 
+        var empresasCompras = compras.Select(x => x.Compra.IdEmpresa ?? 0).Distinct().ToArray();
         var proveedores = await context.Proveedores.AsNoTracking()
-            .Where(x => x.estado != false && x.ruc != null)
+            .Where(x => empresasCompras.Contains(x.IdEmpresa ?? 0) && x.estado != false && x.ruc != null)
             .ToListAsync();
         var proveedoresPorIdentificacion = proveedores
             .Where(x => !string.IsNullOrWhiteSpace(x.ruc))
-            .GroupBy(x => NormalizarIdentificacion(x.ruc!), StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase);
+            .GroupBy(x => (x.IdEmpresa, Ruc: NormalizarIdentificacion(x.ruc!)))
+            .ToDictionary(x => x.Key, x => x.First());
 
         return compras.Select(x =>
         {
             var identificacion = NormalizarIdentificacion(x.Identificacion);
-            proveedoresPorIdentificacion.TryGetValue(identificacion, out var proveedor);
+            proveedoresPorIdentificacion.TryGetValue((x.Compra.IdEmpresa, identificacion), out var proveedor);
             return new CuentaPorPagarLookup
             {
                 Compra = x.Compra,

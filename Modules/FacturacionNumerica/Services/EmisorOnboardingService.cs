@@ -71,10 +71,11 @@ public sealed class EmisorOnboardingService
             .AsNoTracking()
             .FirstOrDefaultAsync(u => u.IdUsuario == userId.Value);
 
-        var usaEmisorCompartido = usuario?.estadoAsociado == true && usuario.idJefe is > 0;
-        var idUsuarioEmisor = usaEmisorCompartido
-            ? usuario!.idJefe!.Value
+        var titular = usuario?.estadoAsociado == true && usuario.idJefe is > 0
+            ? usuario.idJefe.Value
             : userId.Value;
+        var idUsuarioEmisor = await AlcanceCuentaVeterinaria.ValidarTitularAsync(context, userId.Value, titular);
+        var usaEmisorCompartido = idUsuarioEmisor != userId.Value;
 
         var tieneEmisorActivo = await context.Emisores
             .AsNoTracking()

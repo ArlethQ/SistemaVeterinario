@@ -562,14 +562,15 @@ public sealed class EmisionControlService
             ? identidad.idJefe.Value
             : identidad.IdUsuario;
 
+        idUsuarioTitular = await AlcanceCuentaVeterinaria.ValidarTitularAsync(context, idUsuario, idUsuarioTitular);
         var cuenta = await context.Usuarios
             .AsNoTracking()
             .Where(u => u.IdUsuario == idUsuarioTitular)
             .Select(u => new UsuarioEmisionInfo
             {
                 IdUsuario = identidad.IdUsuario,
-                EsAsociado = identidad.EsAsociado,
-                IdJefe = identidad.idJefe,
+                EsAsociado = idUsuarioTitular != identidad.IdUsuario,
+                IdJefe = idUsuarioTitular != identidad.IdUsuario ? idUsuarioTitular : null,
                 SaldoDocumentos = u.SaldoDocumentos,
                 FechaUltimaRecargaDocumentos = u.FechaUltimaRecargaDocumentos,
                 HistorialComprasDocumentosJson = u.HistorialComprasDocumentosJson,
@@ -585,8 +586,8 @@ public sealed class EmisionControlService
         return cuenta ?? new UsuarioEmisionInfo
         {
             IdUsuario = identidad.IdUsuario,
-            EsAsociado = identidad.EsAsociado,
-            IdJefe = identidad.idJefe
+            EsAsociado = idUsuarioTitular != identidad.IdUsuario,
+            IdJefe = idUsuarioTitular != identidad.IdUsuario ? idUsuarioTitular : null
         };
     }
 

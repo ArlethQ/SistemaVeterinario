@@ -473,8 +473,7 @@
             ?? auth.User.FindFirst("sub")?.Value
             ?? auth.User.FindFirst("idusuario")?.Value;
         if (int.TryParse(claim, out var uid) && uid > 0) return uid;
-        if (Session.Localidad > 0) return 1_000_000 + Session.Localidad;
-        return 1_000_001;
+        throw new UnauthorizedAccessException("Selecciona una sucursal autorizada para consultar el catálogo.");
     }
 
     private async Task OnMesChangedAsync(ChangeEventArgs e)

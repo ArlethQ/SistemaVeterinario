@@ -1099,12 +1099,13 @@ public class ComprasXmlService
             }
 
             var proveedorDb = await _context.Proveedores
-                .FirstOrDefaultAsync(p => p.ruc == preview.RucProveedor);
+                .FirstOrDefaultAsync(p => p.IdEmpresa == (preview.IdEmpresa ?? emisor.IdEmpresa) && p.ruc == preview.RucProveedor);
 
             if (proveedorDb == null && !string.IsNullOrWhiteSpace(preview.RucProveedor))
             {
                 var nuevoProveedor = new Proveedor
                 {
+                    IdEmpresa = preview.IdEmpresa ?? emisor.IdEmpresa,
                     ruc = preview.RucProveedor,
                     nombre = preview.RazonSocialProveedor,
                     nombreComercial = preview.RazonSocialProveedor,

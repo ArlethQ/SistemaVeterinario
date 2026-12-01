@@ -1141,6 +1141,7 @@
                 ? usuarioSesion.idJefe.Value
                 : usuarioId;
 
+            idUsuarioEmisor = await Simetric.Services.AlcanceCuentaVeterinaria.ValidarTitularAsync(context, usuarioId, idUsuarioEmisor);
             if (idUsuarioEmisor != usuarioSesion.IdUsuario)
             {
                 usuarioActual = await context.Usuarios

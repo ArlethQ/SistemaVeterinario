@@ -332,6 +332,7 @@ namespace Simetric.Services
             {
                 idUsuarioEmisor = (await GetFacturaUsuarioContextoAsync(context, idUsuario)).IdUsuarioTitularCuenta;
             }
+            idUsuarioEmisor = await AlcanceCuentaVeterinaria.ValidarTitularAsync(context, idUsuario, idUsuarioEmisor);
 
             return await context.Emisores
                 .AsNoTracking()
@@ -406,7 +407,8 @@ namespace Simetric.Services
                 return null;
 
             await using var context = await _dbFactory.CreateDbContextAsync();
-            var idUsuarioTitular = (await GetFacturaUsuarioContextoAsync(context, idUsuario)).IdUsuarioTitularCuenta;
+            var usuarioContexto = await GetFacturaUsuarioContextoAsync(context, idUsuario);
+            var idUsuarioTitular = await AlcanceCuentaVeterinaria.ValidarTitularAsync(context, idUsuario, usuarioContexto.IdUsuarioTitularCuenta);
             var identificacionNormalizada = identificacion.Trim().ToLowerInvariant();
 
             var query = context.Clientes
@@ -431,7 +433,8 @@ namespace Simetric.Services
             filtro = filtro.Trim().ToLowerInvariant();
 
             await using var context = await _dbFactory.CreateDbContextAsync();
-            var idUsuarioTitular = (await GetFacturaUsuarioContextoAsync(context, idUsuario)).IdUsuarioTitularCuenta;
+            var usuarioContexto = await GetFacturaUsuarioContextoAsync(context, idUsuario);
+            var idUsuarioTitular = await AlcanceCuentaVeterinaria.ValidarTitularAsync(context, idUsuario, usuarioContexto.IdUsuarioTitularCuenta);
 
             var query = context.Clientes
                 .AsNoTracking()
@@ -471,7 +474,8 @@ namespace Simetric.Services
                 return new List<string>();
 
             await using var context = await _dbFactory.CreateDbContextAsync();
-            var idUsuarioTitular = (await GetFacturaUsuarioContextoAsync(context, idUsuario)).IdUsuarioTitularCuenta;
+            var usuarioContexto = await GetFacturaUsuarioContextoAsync(context, idUsuario);
+            var idUsuarioTitular = await AlcanceCuentaVeterinaria.ValidarTitularAsync(context, idUsuario, usuarioContexto.IdUsuarioTitularCuenta);
 
             var clientesQuery = context.Clientes
                 .AsNoTracking()
@@ -1210,7 +1214,7 @@ namespace Simetric.Services
                         {
                             usuarioContexto = await GetFacturaUsuarioContextoAsync(context, idUsuario);
                         }
-                        var idUsuarioEmisor = usuarioContexto.IdUsuarioTitularCuenta;
+                        var idUsuarioEmisor = await AlcanceCuentaVeterinaria.ValidarTitularAsync(context, idUsuario, usuarioContexto.IdUsuarioTitularCuenta);
                         FacturaRequestIdempotency? requestIdempotency = null;
 
                         if (normalizedRequestId is not null)
@@ -2379,11 +2383,7 @@ namespace Simetric.Services
             var usuarioContexto = await GetFacturaUsuarioContextoAsync(context, idUsuario);
             var titularId = usuarioContexto.IdUsuarioTitularCuenta;
 
-            return await context.Usuarios
-                .AsNoTracking()
-                .Where(u => u.IdUsuario == titularId || (u.idJefe == titularId && u.estadoAsociado == true))
-                .Select(u => u.IdUsuario)
-                .ToListAsync();
+            return await AlcanceCuentaVeterinaria.ObtenerUsuariosAsync(context, idUsuario, titularId);
         }
 
         private FacturaUsuarioContexto GetFacturaUsuarioContextoDesdeSesion(int idUsuario)

@@ -113,7 +113,7 @@ public sealed class EContaxOrdenCompraService
         var proveedores = await context.Clientes
             .AsNoTracking()
             .Where(c => c.Idempresa == actor.IdEmpresa && c.Estado == true &&
-                context.Proveedores.Any(p => p.ruc == c.Numeroidentificacion && p.estado != false))
+                context.Proveedores.Any(p => p.IdEmpresa == c.Idempresa && p.ruc == c.Numeroidentificacion && p.estado != false))
             .Select(c => new
             {
                 c.Codcliente,
@@ -281,7 +281,7 @@ public sealed class EContaxOrdenCompraService
         var proveedor = await context.Clientes
             .AsNoTracking()
             .Where(c => c.Codcliente == idProveedor && c.Idempresa == actor.IdEmpresa && c.Estado == true &&
-                context.Proveedores.Any(p => p.ruc == c.Numeroidentificacion && p.estado != false))
+                context.Proveedores.Any(p => p.IdEmpresa == c.Idempresa && p.ruc == c.Numeroidentificacion && p.estado != false))
             .Select(c => new
             {
                 c.Nombrerazonsocial,

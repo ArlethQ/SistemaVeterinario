@@ -1848,9 +1848,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             JOIN VeterinariaFacturacion.dbo.PRODUCTOTIPO t ON t.IDTIPOPRODUCTO = p.TIPO_PRODUCTO
             LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTOSUBTIPO s ON s.IDSUBTIPO = p.IDSUBTIPO
             WHERE ((@IdEmpresa IS NULL AND p.IDUSUARIO = @IdUsuario) OR p.IDEMPRESA = @IdEmpresa
-                OR (p.IDEMPRESA IS NULL AND p.IDUSUARIO IN (SELECT IdUsuario FROM @Titulares))
-                OR (@IdEmpresa IS NULL AND @IdLocalidad > 0 AND p.IDEMPRESA IS NULL AND p.IDUSUARIO = 1000001
-                    AND UPPER(LTRIM(RTRIM(t.DESCRIPCION))) IN ('PROCEDIMIENTO', 'PROCEDIMIENTOS')))
+                OR (p.IDEMPRESA IS NULL AND p.IDUSUARIO IN (SELECT IdUsuario FROM @Titulares)))
                 AND (p.IDEMPRESA IS NULL OR @IdEmpresa IS NULL OR p.IDEMPRESA = @IdEmpresa)
                 AND ISNULL(p.ESTADO, 1) = 1
                 AND UPPER(LTRIM(RTRIM(t.DESCRIPCION))) IN ('PROCEDIMIENTO', 'PROCEDIMIENTOS', 'SERVICIOS')

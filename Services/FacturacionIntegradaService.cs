@@ -238,18 +238,20 @@ public sealed class FacturacionIntegradaService(
             SELECT DISTINCT LTRIM(RTRIM(p.ruc))
             FROM dbo.PROVEEDORES p
             WHERE ISNULL(p.estado, 1) = 1
+              AND EXISTS (SELECT 1 FROM dbo.vt_usuarios u JOIN dbo.EMPRESA e ON e.idEmpresa = u.idEmpresa AND e.estado = 1
+                  WHERE u.user_numero = @Actor AND u.user_estado = 'A' AND u.idEmpresa = p.idEmpresa)
               AND LTRIM(RTRIM(ISNULL(p.ruc, ''))) <> ''
               AND NOT EXISTS (
                   SELECT 1
                   FROM dbo.vt_clientes c
-                  WHERE ISNULL(c.pa_estado, 'A') = 'A'
+                  WHERE ISNULL(c.pa_estado, 'A') = 'A' AND c.idEmpresa = p.idEmpresa
                     AND LTRIM(RTRIM(ISNULL(c.pa_cedula, ''))) = LTRIM(RTRIM(p.ruc))
               );
             """;
 
         try
         {
-            var rucs = await db.QueryAsync<string>(sql);
+            var rucs = await db.QueryAsync<string>(sql, new { Actor = session.IdUser });
             return rucs
                 .Select(r => (r ?? string.Empty).Trim())
                 .Where(r => r.Length > 0)

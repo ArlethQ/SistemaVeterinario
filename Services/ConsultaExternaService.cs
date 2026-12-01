@@ -1,4 +1,4 @@
-﻿using HosvetKardex.Web.Data;
+using HosvetKardex.Web.Data;
 using HosvetKardex.Web.Models;
 
 namespace HosvetKardex.Web.Services;
@@ -336,7 +336,7 @@ public class ConsultaExternaService : IConsultaExternaService
             WHERE ISNULL(p.ESTADO, 1) = 1
               AND ISNULL(t.ESTADO, 1) = 1
               AND ISNULL(s.ESTADO, 'A') <> 'I'
-              AND p.IDUSUARIO = @IdUsuarioFact
+              AND p.IDUSUARIO = @IdUsuarioFact AND p.IDUSUARIO IN @Titulares
               AND UPPER(LTRIM(RTRIM(ISNULL(t.DESCRIPCION, '')))) LIKE 'SERVICIO%'
               AND UPPER(LTRIM(RTRIM(ISNULL(s.DESCRIPCION, '')))) LIKE 'CONSULTA%'
               AND NULLIF(LTRIM(RTRIM(ISNULL(p.NOMBRE, ''))), '') IS NOT NULL
@@ -350,7 +350,7 @@ public class ConsultaExternaService : IConsultaExternaService
             WHERE ISNULL(p.ESTADO, 1) = 1
               AND ISNULL(t.ESTADO, 1) = 1
               AND ISNULL(s.ESTADO, 'A') <> 'I'
-              AND p.IDUSUARIO >= 1000000
+              AND p.IDUSUARIO IN @Titulares
               AND UPPER(LTRIM(RTRIM(ISNULL(t.DESCRIPCION, '')))) LIKE 'SERVICIO%'
               AND UPPER(LTRIM(RTRIM(ISNULL(s.DESCRIPCION, '')))) LIKE 'CONSULTA%'
               AND NULLIF(LTRIM(RTRIM(ISNULL(p.NOMBRE, ''))), '') IS NOT NULL
@@ -360,11 +360,11 @@ public class ConsultaExternaService : IConsultaExternaService
         {
             if (idUsuarioFact > 0)
             {
-                var locales = (await _db.QueryAsync<string>(sqlPorSucursal, new { IdUsuarioFact = idUsuarioFact })).ToList();
+                var locales = (await _db.QueryAsync<string>(sqlPorSucursal, new { IdUsuarioFact = idUsuarioFact, Titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(_db, _session) })).ToList();
                 if (locales.Count > 0) return locales;
             }
 
-            return (await _db.QueryAsync<string>(sqlGeneral)).ToList();
+            return (await _db.QueryAsync<string>(sqlGeneral, new { Titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(_db, _session) })).ToList();
         }
         catch (Exception ex)
         {
@@ -916,10 +916,10 @@ public class ConsultaExternaService : IConsultaExternaService
             WHERE ISNULL(p.ESTADO, 1) = 1
               AND ISNULL(t.ESTADO, 1) = 1
               AND ISNULL(s.ESTADO, 'A') <> 'I'
-              AND p.IDUSUARIO >= 1000000
+              AND p.IDUSUARIO IN @Titulares
               AND UPPER(LTRIM(RTRIM(ISNULL(s.DESCRIPCION, '')))) IN (N'VACUNACIÓN', N'VACUNACION', N'VACUNAS')
             ORDER BY Descripcion ASC";
-        return (await _db.QueryAsync<CatalogoItemGenericoDto>(sql)).ToList();
+        return (await _db.QueryAsync<CatalogoItemGenericoDto>(sql, new { Titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(_db, _session) })).ToList();
     }
 
     public async Task<List<CatalogoItemGenericoDto>> ObtenerCatalogoVacunasPorTipoAsync(string tipoProcedimiento)
@@ -952,11 +952,11 @@ public class ConsultaExternaService : IConsultaExternaService
             WHERE ISNULL(p.ESTADO, 1) = 1
               AND ISNULL(t.ESTADO, 1) = 1
               AND ISNULL(s.ESTADO, 'A') <> 'I'
-              AND p.IDUSUARIO >= 1000000
+              AND p.IDUSUARIO IN @Titulares
               AND {filtroSql}
             ORDER BY p.NOMBRE;";
 
-        return (await _db.QueryAsync<CatalogoItemGenericoDto>(sql)).ToList();
+        return (await _db.QueryAsync<CatalogoItemGenericoDto>(sql, new { Titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(_db, _session) })).ToList();
     }
 
     public async Task<bool> AgregarVacunaAsync(VacunaPacienteDto dto, int idUsuario, int idCliente)
@@ -3274,7 +3274,7 @@ public class ConsultaExternaService : IConsultaExternaService
             FROM VeterinariaFacturacion.dbo.PRODUCTO p
             LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTOTIPO t ON t.IDTIPOPRODUCTO = p.TIPO_PRODUCTO
             WHERE ISNULL(p.ESTADO, 1) = 1
-              AND p.IDUSUARIO >= 1000000
+              AND p.IDUSUARIO IN @Titulares
               AND (UPPER(LTRIM(RTRIM(ISNULL(p.TIPOCOMPRAVENA, '')))) IN ('S', 'SERVICIO')
                    OR UPPER(LTRIM(RTRIM(ISNULL(t.DESCRIPCION, '')))) IN ('SERVICIOS', 'PROCEDIMIENTOS'))
               AND (@Filtro = '' OR p.NOMBRE LIKE '%' + @Filtro + '%' OR ISNULL(p.CODIGO_PRINCIPAL, '') LIKE '%' + @Filtro + '%' OR CAST(p.CODIGO AS VARCHAR(20)) LIKE '%' + @Filtro + '%')
@@ -3285,7 +3285,7 @@ public class ConsultaExternaService : IConsultaExternaService
                   OR UPPER(ISNULL(p.NOMBRE, '')) LIKE '%CIRUG%'
                   OR UPPER(ISNULL(p.NOMBRE, '')) LIKE '%OVARIO%' THEN 0 ELSE 1 END, p.NOMBRE;";
 
-        var lista = await _db.QueryAsync<OrdenCirugiaItemDto>(sql, new { Filtro = (filtro ?? string.Empty).Trim() });
+        var lista = await _db.QueryAsync<OrdenCirugiaItemDto>(sql, new { Filtro = (filtro ?? string.Empty).Trim(), Titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(_db, _session) });
         return lista.ToList();
     }
 

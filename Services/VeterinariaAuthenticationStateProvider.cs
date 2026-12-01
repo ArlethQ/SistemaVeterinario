@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using HosvetKardex.Web.Data;
 using Microsoft.AspNetCore.Components.Authorization;
 
 namespace HosvetKardex.Web.Services;
@@ -6,19 +7,22 @@ namespace HosvetKardex.Web.Services;
 public sealed class VeterinariaAuthenticationStateProvider : AuthenticationStateProvider, IDisposable
 {
     private readonly SessionStateService _session;
+    private readonly ISqlDataService _clinica;
 
-    public VeterinariaAuthenticationStateProvider(SessionStateService session)
+    public VeterinariaAuthenticationStateProvider(SessionStateService session, ISqlDataService clinica)
     {
         _session = session;
+        _clinica = clinica;
         _session.OnChange += OnSessionChanged;
     }
 
-    public override Task<AuthenticationState> GetAuthenticationStateAsync()
+    public override async Task<AuthenticationState> GetAuthenticationStateAsync()
     {
         // Numerica aísla sus documentos por IdUsuario. Cada localidad veterinaria
         // utiliza un usuario fiscal técnico propio y conserva aparte al usuario clínico.
         var idUsuarioFacturacion = 1_000_000 + _session.Localidad;
-        var identity = _session.IsAuthenticated
+        var titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(_clinica, _session);
+        var identity = titulares.Contains(idUsuarioFacturacion)
             ? new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.NameIdentifier, idUsuarioFacturacion.ToString()),
@@ -31,7 +35,7 @@ public sealed class VeterinariaAuthenticationStateProvider : AuthenticationState
             ], "Veterinaria")
             : new ClaimsIdentity();
 
-        return Task.FromResult(new AuthenticationState(new ClaimsPrincipal(identity)));
+        return new AuthenticationState(new ClaimsPrincipal(identity));
     }
 
     private void OnSessionChanged() =>

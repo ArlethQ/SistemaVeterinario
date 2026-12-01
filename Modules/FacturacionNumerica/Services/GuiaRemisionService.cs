@@ -84,11 +84,7 @@ namespace Simetric.Services
                 ? usuario.idJefe.Value
                 : usuario.IdUsuario;
 
-            var usuariosCuenta = await context.Usuarios
-                .AsNoTracking()
-                .Where(u => u.IdUsuario == titularId || (u.idJefe == titularId && u.estadoAsociado == true))
-                .Select(u => u.IdUsuario)
-                .ToListAsync();
+            var usuariosCuenta = await AlcanceCuentaVeterinaria.ObtenerUsuariosAsync(context, idUsuario, titularId);
 
             if (usuariosCuenta.Count == 0)
                 usuariosCuenta.Add(idUsuario);

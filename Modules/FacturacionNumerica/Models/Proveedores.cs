@@ -1,4 +1,4 @@
-﻿namespace Simetric.Models
+namespace Simetric.Models
 {
     using System;
     using System.ComponentModel.DataAnnotations;
@@ -9,6 +9,8 @@
     {
         [Key]
         public int idProveedor { get; set; }
+        [Column("idEmpresa")]
+        public int? IdEmpresa { get; set; }
 
         [StringLength(50)]
         public string? primerApellido { get; set; }

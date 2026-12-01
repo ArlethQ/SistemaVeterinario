@@ -13,7 +13,7 @@
             <form @onsubmit="IngresarAsync" @onsubmit:preventDefault>
                 <label>
                     Usuario o correo electrónico
-                    <span class="field-control"><i class="bi bi-person field-icon" aria-hidden="true"></i><input autocomplete="username" @bind="_username" @bind:event="oninput" @bind:after="OnUsuarioCambiadoAsync" placeholder="Ingresa tu usuario" /></span>
+                    <span class="field-control"><i class="bi bi-person field-icon" aria-hidden="true"></i><input autocomplete="username" readonly="@_cargando" @bind="_username" @bind:event="oninput" @bind:after="OnUsuarioCambiadoAsync" placeholder="Ingresa tu usuario" /></span>
                 </label>
                 <label>Contraseña<span class="field-control password-control"><i class="bi bi-lock field-icon" aria-hidden="true"></i><input type="@(_mostrarClave ? "text" : "password")" autocomplete="current-password" @bind="_password" placeholder="Ingresa tu contraseña" /><button class="password-toggle" type="button" aria-label="@(_mostrarClave ? "Ocultar contraseña" : "Mostrar contraseña")" aria-pressed="@_mostrarClave" @onclick="() => _mostrarClave = !_mostrarClave"><i class="@(_mostrarClave ? "bi bi-eye-slash" : "bi bi-eye")" aria-hidden="true"></i></button></span></label>
                 <div class="form-options"><span></span><a href="/olvide-contrasena">¿Olvidaste tu contraseña?</a></div>
@@ -21,7 +21,8 @@
                 {
                     <label>
                         Veterinaria / Sucursal
-                        <span class="field-control"><i class="bi bi-shop field-icon" aria-hidden="true"></i><select @bind="_localidad" disabled="@_buscandoLocalidades">
+                        <span class="field-control"><i class="bi bi-shop field-icon" aria-hidden="true"></i><select @bind="_localidad" disabled="@(_buscandoLocalidades || _cargando)">
+                            <option value="0" disabled>Selecciona tu sucursal</option>
                             @foreach (var localidad in _localidades)
                             {
                                 <option value="@localidad.Id">@localidad.Descripcion</option>
@@ -49,6 +50,7 @@
 
     private async Task OnUsuarioCambiadoAsync()
     {
+        _mensajeError = null;
         _ctsDebounce?.Cancel();
         _ctsDebounce = new CancellationTokenSource();
         var token = _ctsDebounce.Token;
@@ -76,7 +78,7 @@
                 }
                 else
                 {
-                    _localidad = _localidades.FirstOrDefault()?.Id ?? 0;
+                    _localidad = _localidades.Count == 1 ? _localidades[0].Id : 0;
                 }
             }
         }
@@ -115,8 +117,21 @@
         _mensajeError = null; _cargando = true;
         try
         {
-            var resultado = await AuthService.LoginAsync(_username, _password, _localidad);
-            if (!resultado.Exito) { _mensajeError = resultado.Mensaje; return; }
+            var usuario = _username;
+            var resultado = await AuthService.LoginAsync(usuario, _password, _localidad);
+            if (!resultado.Exito)
+            {
+                if (!string.Equals(usuario, _username, StringComparison.Ordinal))
+                    return;
+
+                if (resultado.Sucursales is { } sucursales)
+                {
+                    _localidades = sucursales.ToList();
+                    _localidad = _localidades.Count == 1 ? _localidades[0].Id : 0;
+                }
+                _mensajeError = resultado.Mensaje;
+                return;
+            }
             try { await JS.InvokeVoidAsync("hosvetSessionWatcher.marcarActiva"); }
             catch (Exception ex) when (ex is JSException or JSDisconnectedException) { }
             Nav.NavigateTo(EsRutaLocalSegura(ReturnUrl) ? ReturnUrl! : "/dashboard");

@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using HosvetKardex.Web.Data;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.EntityFrameworkCore;
@@ -18,23 +19,28 @@ public sealed class FacturacionPageAccessService
     private readonly EmisorOnboardingService _onboarding;
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
     private readonly NavigationManager _navigation;
+    private readonly ISqlDataService _clinica;
+    private readonly SessionStateService _session;
 
     public FacturacionPageAccessService(
         AuthenticationStateProvider authenticationStateProvider,
         EmisorOnboardingService onboarding,
         IDbContextFactory<AppDbContext> dbFactory,
-        NavigationManager navigation)
+        NavigationManager navigation, ISqlDataService clinica, SessionStateService session)
     {
         _authenticationStateProvider = authenticationStateProvider;
         _onboarding = onboarding;
         _dbFactory = dbFactory;
         _navigation = navigation;
+        _clinica = clinica;
+        _session = session;
     }
 
     public async Task<int> ResolveBillingUserIdAsync(int requestedUserId)
     {
-        if (requestedUserId <= 0)
-            return requestedUserId;
+        var titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(_clinica, _session);
+        if (!titulares.Contains(requestedUserId))
+            return 0;
 
         if (await _onboarding.RefreshRequirementAsync(requestedUserId) == InitialSetupStep.None)
             return requestedUserId;
@@ -42,11 +48,10 @@ public sealed class FacturacionPageAccessService
         await using var context = await _dbFactory.CreateDbContextAsync();
         var candidatos = await context.Caja
             .AsNoTracking()
-            .Where(c => c.IdUsuario.HasValue && c.IdUsuario.Value >= 1_000_000 && (c.Estado == true || c.Estado == null))
+            .Where(c => c.IdUsuario.HasValue && titulares.Contains(c.IdUsuario.Value) && (c.Estado == true || c.Estado == null))
             .Select(c => c.IdUsuario!.Value)
             .Distinct()
-            .OrderBy(id => id == 1_000_001 ? 0 : 1)
-            .ThenBy(id => id)
+            .OrderBy(id => id)
             .ToListAsync();
 
         foreach (var candidateId in candidatos)
@@ -73,6 +78,7 @@ public sealed class FacturacionPageAccessService
         }
 
         var effectiveBillingUserId = await ResolveBillingUserIdAsync(userId);
+        if (effectiveBillingUserId <= 0) return false;
         var requiredStep = await _onboarding.RefreshRequirementAsync(effectiveBillingUserId);
         if (requiredStep == InitialSetupStep.None)
             return true;

@@ -408,11 +408,7 @@ namespace Simetric.Services
                 ? usuario.idJefe.Value
                 : usuario.IdUsuario;
 
-            return await context.Usuarios
-                .AsNoTracking()
-                .Where(u => u.IdUsuario == titularId || (u.idJefe == titularId && u.estadoAsociado == true))
-                .Select(u => u.IdUsuario)
-                .ToListAsync();
+            return await AlcanceCuentaVeterinaria.ObtenerUsuariosAsync(context, idUsuario, titularId);
         }
     }
 

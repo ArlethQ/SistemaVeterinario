@@ -51,10 +51,16 @@ public sealed class EContaxTenantService
         if (usuario is null)
             throw new InvalidOperationException("Usuario no encontrado.");
 
+        var empresaVeterinaria = await ObtenerEmpresaVeterinariaAsync(context, userId);
+        if (empresaVeterinaria.HasValue && usuario.estadoAsociado == true && usuario.idJefe is > 0)
+            await ExigirTitularVeterinarioAsync(context, usuario.idJefe.Value, empresaVeterinaria.Value);
+
         var asignacion = await context.EContaxUsuariosContexto
             .FirstOrDefaultAsync(x => x.IdUsuario == userId);
         if (asignacion is not null)
         {
+            if (empresaVeterinaria.HasValue && asignacion.IdEmpresa != empresaVeterinaria.Value)
+                throw new InvalidOperationException("El contexto contable corresponde a otra empresa.");
             if (asignacion.Suspendido)
                 throw new InvalidOperationException("Tu acceso a esta empresa del módulo contable está suspendido.");
             if (!asignacion.Estado)
@@ -70,12 +76,16 @@ public sealed class EContaxTenantService
                 .FirstOrDefaultAsync();
             if (empresa.IdTitular is null && emisorActivo?.IdUsuario is > 0)
             {
+                if (empresaVeterinaria.HasValue)
+                    await ExigirTitularVeterinarioAsync(context, emisorActivo.IdUsuario.Value, empresaVeterinaria.Value);
                 empresa.IdTitular = emisorActivo.IdUsuario;
                 if (!await context.EContaxSucursales.AnyAsync(x => x.IdEmpresa == empresa.IdEmpresa))
                     context.EContaxSucursales.Add(new EContaxSucursal { IdEmpresa = empresa.IdEmpresa, IdSucursal = emisorActivo.IdSucursal ?? 1, Nombre = "Matriz", Codigo = "001" });
                 await context.SaveChangesAsync();
             }
             var titular = empresa.IdTitular ?? emisorActivo?.IdUsuario ?? 0;
+            if (empresaVeterinaria.HasValue)
+                await ExigirTitularVeterinarioAsync(context, titular, empresaVeterinaria.Value);
             if (titular <= 0)
                 throw new InvalidOperationException("La empresa no tiene un emisor activo con cuenta principal.");
             await SincronizarLocalidadesVeterinariaSiAplicaAsync(context, asignacion.IdEmpresa, _configuration);
@@ -116,7 +126,9 @@ public sealed class EContaxTenantService
                 .FirstOrDefaultAsync();
             if (emisor is not null)
             {
-                var empresaIdInicial = emisor.IdEmpresa ?? userId;
+                var empresaIdInicial = emisor.IdEmpresa ?? empresaVeterinaria ?? userId;
+                if (empresaVeterinaria.HasValue && empresaIdInicial != empresaVeterinaria.Value)
+                    throw new InvalidOperationException("El emisor corresponde a otra empresa.");
                 var sucursalIdInicial = emisor.IdSucursal ?? 1;
                 emisor.IdEmpresa ??= empresaIdInicial;
                 emisor.IdSucursal ??= sucursalIdInicial;
@@ -151,6 +163,8 @@ public sealed class EContaxTenantService
         var empresaId = contexto?.IdEmpresa ?? await ResolveEmpresaFallbackAsync(context, ownerId);
         var sucursalId = contexto?.IdSucursal ?? await ResolveSucursalFallbackAsync(context, userId, ownerId, empresaId);
 
+        if (empresaVeterinaria.HasValue && empresaId != empresaVeterinaria.Value)
+            throw new InvalidOperationException("El contexto contable corresponde a otra empresa.");
         if (empresaId <= 0)
             throw new InvalidOperationException("El usuario no tiene empresa asignada para e-ForVets.");
 
@@ -167,6 +181,25 @@ public sealed class EContaxTenantService
             sucursalId > 0 ? sucursalId : null,
             rol,
             esJefe);
+    }
+
+    private static async Task<int?> ObtenerEmpresaVeterinariaAsync(AppDbContext context, int userId)
+    {
+        if (userId < 1_000_000)
+            return null;
+
+        var localidad = userId - 1_000_000;
+        return await context.Database.SqlQuery<int?>($"""
+            SELECT CONVERT(int, idEmpresa) AS [Value]
+            FROM dbo.vt_localidades
+            WHERE loc_id = {localidad} AND ISNULL(loc_estado, 'A') = 'A'
+            """).SingleOrDefaultAsync();
+    }
+
+    private static async Task ExigirTitularVeterinarioAsync(AppDbContext context, int titular, int empresaId)
+    {
+        if (await ObtenerEmpresaVeterinariaAsync(context, titular) != empresaId)
+            throw new InvalidOperationException("La cuenta titular no pertenece a la empresa veterinaria.");
     }
 
     public async Task<List<EContaxSucursalDto>> GetSucursalesEmpresaAsync(int empresaId, bool includeInactive = false)

@@ -1,4 +1,4 @@
-﻿using System.Data;
+using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Simetric.Data;
 using Simetric.DTOs;
@@ -34,7 +34,7 @@ public sealed class EContaxCatalogService
         await EnsureConsumidorFinalEmpresaAsync(context, userContext);
 
         var query = todosProveedores
-            ? BuildProveedoresGlobalesQuery(context)
+            ? BuildProveedoresEmpresaQuery(context, userContext)
             : BuildClientesEmpresaQuery(context, userContext);
 
         if (!incluirInactivos)
@@ -87,7 +87,7 @@ public sealed class EContaxCatalogService
                 .ToList();
         }
 
-        await CompletarDatosProveedoresAsync(context, data);
+        await CompletarDatosProveedoresAsync(context, userContext.IdEmpresa, data);
         return data;
     }
 
@@ -109,7 +109,7 @@ public sealed class EContaxCatalogService
         var existeEnEmpresa = await query.AnyAsync();
         if (!existeEnEmpresa)
         {
-            query = BuildProveedoresGlobalesQuery(context)
+            query = BuildProveedoresEmpresaQuery(context, userContext)
                 .Where(c => c.Codcliente == codCliente);
         }
 
@@ -147,7 +147,7 @@ public sealed class EContaxCatalogService
             .FirstOrDefaultAsync();
 
         if (data is not null)
-            await CompletarDatosProveedoresAsync(context, new[] { data });
+            await CompletarDatosProveedoresAsync(context, userContext.IdEmpresa, new[] { data });
 
         return data;
     }
@@ -220,7 +220,7 @@ public sealed class EContaxCatalogService
 
             var cliente = await BuildClientesEmpresaQuery(context, userContext)
                 .FirstOrDefaultAsync(c => c.Codcliente == codCliente)
-                ?? await BuildProveedoresGlobalesQuery(context)
+                ?? await BuildProveedoresEmpresaQuery(context, userContext)
                     .FirstOrDefaultAsync(c => c.Codcliente == codCliente);
 
             if (cliente is null)
@@ -277,7 +277,7 @@ public sealed class EContaxCatalogService
         var userContext = await _tenantService.GetContextAsync(context, userId);
         var cliente = await BuildClientesEmpresaQuery(context, userContext)
             .FirstOrDefaultAsync(c => c.Codcliente == codCliente)
-            ?? await BuildProveedoresGlobalesQuery(context)
+            ?? await BuildProveedoresEmpresaQuery(context, userContext)
                 .FirstOrDefaultAsync(c => c.Codcliente == codCliente);
 
         if (cliente is null)
@@ -577,7 +577,7 @@ public sealed class EContaxCatalogService
         await using var context = await _dbFactory.CreateDbContextAsync();
         var userContext = await _tenantService.GetContextAsync(context, userId);
 
-        var proveedores = await BuildProveedoresGlobalesQuery(context)
+        var proveedores = await BuildProveedoresEmpresaQuery(context, userContext)
             .AsNoTracking()
             .Where(c => c.Estado == true)
             .Select(c => new
@@ -938,15 +938,15 @@ public sealed class EContaxCatalogService
             .ExcluirClientesExclusivosBackOffice()
             .Where(c => c.Idempresa == userContext.IdEmpresa);
 
-    private static IQueryable<Cliente> BuildProveedoresGlobalesQuery(AppDbContext context) =>
+    private static IQueryable<Cliente> BuildProveedoresEmpresaQuery(AppDbContext context, EContaxUserContext userContext) =>
         context.Clientes
             .ExcluirClientesExclusivosBackOffice()
-            .Where(c => c.Numeroidentificacion != null &&
-                        context.Proveedores.Any(p => p.ruc == c.Numeroidentificacion && p.estado != false));
+            .Where(c => c.Idempresa == userContext.IdEmpresa && c.Numeroidentificacion != null &&
+                        context.Proveedores.Any(p => p.IdEmpresa == c.Idempresa && p.ruc == c.Numeroidentificacion && p.estado != false));
 
     private static async Task CompletarDatosProveedoresAsync(
         AppDbContext context,
-        IEnumerable<EContaxClienteDto> clientes)
+        int idEmpresa, IEnumerable<EContaxClienteDto> clientes)
     {
         var lista = clientes.ToList();
         var identificaciones = lista
@@ -960,7 +960,7 @@ public sealed class EContaxCatalogService
 
         var proveedores = await context.Proveedores
             .AsNoTracking()
-            .Where(x => x.ruc != null && identificaciones.Contains(x.ruc) && x.estado != false)
+            .Where(x => x.IdEmpresa == idEmpresa && x.ruc != null && identificaciones.Contains(x.ruc) && x.estado != false)
             .ToListAsync();
 
         foreach (var cliente in lista)
@@ -1000,7 +1000,7 @@ public sealed class EContaxCatalogService
             return;
 
         var proveedor = await context.Proveedores
-            .FirstOrDefaultAsync(x => x.ruc == identificacion);
+            .FirstOrDefaultAsync(x => x.IdEmpresa == cliente.Idempresa && x.ruc == identificacion);
 
         if (dto.EsProveedor != true)
         {
@@ -1013,7 +1013,7 @@ public sealed class EContaxCatalogService
             return;
         }
 
-        proveedor ??= new Proveedor { ruc = identificacion };
+        proveedor ??= new Proveedor { IdEmpresa = cliente.Idempresa, ruc = identificacion };
         if (proveedor.idProveedor == 0)
             context.Proveedores.Add(proveedor);
 
@@ -1076,7 +1076,7 @@ public sealed class EContaxCatalogService
                     cliente.Apellidos,
                     cliente.Numeroidentificacion
                 })
-            .Where(x => context.Proveedores.Any(p => p.ruc == x.Numeroidentificacion && p.estado != false))
+            .Where(x => context.Proveedores.Any(p => p.IdEmpresa == idEmpresa && p.ruc == x.Numeroidentificacion && p.estado != false))
             .OrderByDescending(x => x.EsPrincipal)
             .ThenBy(x => x.Nombrerazonsocial ?? x.Apellidos ?? x.Nombres)
             .ToListAsync();
@@ -1114,7 +1114,7 @@ public sealed class EContaxCatalogService
             var proveedoresValidos = await context.Clientes
                 .AsNoTracking()
                 .Where(c => c.Idempresa == idEmpresa && c.Estado == true && ids.Contains(c.Codcliente) &&
-                    context.Proveedores.Any(p => p.ruc == c.Numeroidentificacion && p.estado != false))
+                    context.Proveedores.Any(p => p.IdEmpresa == c.Idempresa && p.ruc == c.Numeroidentificacion && p.estado != false))
                 .Select(c => c.Codcliente)
                 .ToListAsync();
 
@@ -1154,7 +1154,7 @@ public sealed class EContaxCatalogService
     private IQueryable<Producto> BuildProductosPermitidosQuery(AppDbContext context, EContaxUserContext userContext, int? sucursalId)
     {
         var query = context.Productos
-            .Where(p => p.Idempresa == userContext.IdEmpresa || (_incluirProductosSinEmpresa && p.Idempresa == null));
+            .Where(p => p.Idempresa == userContext.IdEmpresa || (_incluirProductosSinEmpresa && p.Idempresa == null && p.Idusuario == userContext.IdUsuarioTitular));
 
         if (userContext.EsJefeEmpresa)
         {
@@ -1375,7 +1375,7 @@ public sealed class EContaxCatalogService
             throw new InvalidOperationException("La identificacion debe tener entre 10 y 13 digitos numericos.");
 
         var duplicado = dto.EsProveedor == true
-            ? await BuildProveedoresGlobalesQuery(context)
+            ? await BuildProveedoresEmpresaQuery(context, userContext)
                 .AnyAsync(c =>
                     c.Codcliente != (codClienteActual ?? 0) &&
                     c.Numeroidentificacion == dto.Numeroidentificacion &&
@@ -1410,12 +1410,12 @@ public sealed class EContaxCatalogService
             var correoDuplicadoEnProveedores = await context.Proveedores
                 .AsNoTracking()
                 .AnyAsync(p =>
-                    p.estado != false &&
+                    p.IdEmpresa == userContext.IdEmpresa && p.estado != false &&
                     p.email != null &&
                     p.email.Trim().ToLower() == correoNormalizado &&
                     (p.ruc == null || p.ruc.Trim() != idActual));
 
-            var correoDuplicadoEnClientesProveedor = await BuildProveedoresGlobalesQuery(context)
+            var correoDuplicadoEnClientesProveedor = await BuildProveedoresEmpresaQuery(context, userContext)
                 .AsNoTracking()
                 .AnyAsync(c =>
                     c.Estado == true &&

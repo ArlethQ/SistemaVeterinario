@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Simetric.Data;
 using Simetric.DTOs;
 using Simetric.Models;
@@ -59,7 +59,7 @@ public class RetencionGeneradaService
             from c in compraJoin.DefaultIfEmpty()
 
             join p in db.Proveedores.AsNoTracking()
-                on r.IdCliente equals p.ruc into provJoin
+                on new { Ruc = r.IdCliente, r.IdEmpresa } equals new { Ruc = p.ruc, p.IdEmpresa } into provJoin
             from p in provJoin.DefaultIfEmpty()
 
             join ti in db.Identificacion.AsNoTracking()
@@ -381,9 +381,10 @@ public class RetencionGeneradaService
         Proveedor? proveedor = null;
         if (!string.IsNullOrWhiteSpace(cabecera.IdCliente))
         {
+            var empresaProveedor = cabecera.IdEmpresa ?? compra?.IdEmpresa;
             proveedor = await db.Proveedores
                 .AsNoTracking()
-                .FirstOrDefaultAsync(x => x.ruc == cabecera.IdCliente);
+                .FirstOrDefaultAsync(x => x.IdEmpresa == empresaProveedor && x.ruc == cabecera.IdCliente);
         }
 
         string tipoIdentificacionProveedor = "";

@@ -786,7 +786,8 @@
     private bool _esMovilValido;
     private string? _errorTelefono;
     private bool _esTelefonoValido;
-    private IBrowserFile? _fotoMascota;
+    private FotoPaciente? _fotoMascota;
+    private bool _leyendoFotoMascota;
     private string? _fotoMascotaPreview;
     private string? _errorFotoMascota;
     private static string MaxFechaNacimiento => DateTime.Today.ToString("yyyy-MM-dd");
@@ -1760,25 +1761,38 @@
 
     private async Task SeleccionarFotoMascotaAsync(InputFileChangeEventArgs e)
     {
-        var archivo = e.File;
+        if (_leyendoFotoMascota || _guardandoMascota) return;
+
+        var paciente = _mascotaEditando;
+        _leyendoFotoMascota = true;
         _errorFotoMascota = null;
-        if (!archivo.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+        _fotoMascota = null;
+        _fotoMascotaNombre = "Ningún archivo seleccionado";
+        _fotoMascotaPreview = ObtenerFotoPaciente(paciente.MasNhcl);
+        try
         {
-            _errorFotoMascota = "Seleccione una imagen JPG, PNG o WEBP.";
-            return;
+            var foto = await FotoPaciente.LeerAsync(e.File);
+            if (!ReferenceEquals(paciente, _mascotaEditando)) return;
+            _fotoMascota = foto;
+            _fotoMascotaNombre = foto.Nombre;
+            _fotoMascotaPreview = foto.VistaPrevia;
         }
-        if (archivo.Size > 5 * 1024 * 1024)
+        catch (InvalidDataException ex)
         {
-            _errorFotoMascota = "La imagen no puede superar 5 MB.";
-            return;
+            if (ReferenceEquals(paciente, _mascotaEditando))
+                _errorFotoMascota = ex.Message;
         }
-        _fotoMascota = archivo;
-        _fotoMascotaNombre = archivo.Name;
-        await using var stream = archivo.OpenReadStream(5 * 1024 * 1024);
-        using var memoria = new MemoryStream();
-        await stream.CopyToAsync(memoria);
-        _fotoMascotaPreview = $"data:{archivo.ContentType};base64,{Convert.ToBase64String(memoria.ToArray())}";
+        catch (Exception ex) when (ex is IOException or Microsoft.JSInterop.JSException or OperationCanceledException)
+        {
+            if (ReferenceEquals(paciente, _mascotaEditando))
+                _errorFotoMascota = "No se pudo leer la imagen. Vuelve a seleccionarla.";
+        }
+        finally
+        {
+            _leyendoFotoMascota = false;
+        }
     }
+
 
     private string ObtenerFotoPaciente(int nhcl)
     {
@@ -1787,19 +1801,6 @@
         if (!Directory.Exists(directorio)) return string.Empty;
         string? archivo = Directory.EnumerateFiles(directorio, $"{nhcl}.*").FirstOrDefault();
         return archivo is null ? string.Empty : SessionControl.FirmarFotoUrl(nhcl, File.GetLastWriteTimeUtc(archivo).Ticks);
-    }
-
-    private async Task GuardarFotoMascotaAsync(int nhcl)
-    {
-        if (_fotoMascota is null || nhcl <= 0) return;
-        string extension = Path.GetExtension(_fotoMascota.Name).ToLowerInvariant();
-        if (extension is not (".jpg" or ".jpeg" or ".png" or ".webp")) extension = ".jpg";
-        string directorio = Path.Combine(Env.WebRootPath, "PacientesFotos");
-        Directory.CreateDirectory(directorio);
-        foreach (string anterior in Directory.EnumerateFiles(directorio, $"{nhcl}.*")) File.Delete(anterior);
-        await using var entrada = _fotoMascota.OpenReadStream(5 * 1024 * 1024);
-        await using var salida = File.Create(Path.Combine(directorio, $"{nhcl}{extension}"));
-        await entrada.CopyToAsync(salida);
     }
 
     private async Task CambiarEspecieAsync(ChangeEventArgs e)
@@ -1849,8 +1850,9 @@
 
     private async Task GuardarMascotaAsync()
     {
-        if (_guardandoMascota) return;
+        if (_guardandoMascota || _leyendoFotoMascota) return;
         _guardandoMascota = true;
+        int nhclGuardado = 0;
         try
         {
             if (SessionState.UsuarioActual is null)
@@ -1951,8 +1953,9 @@
             _mascotaEditando.SexoDescripcion = _sexos.FirstOrDefault(s => s.Id == _mascotaEditando.MasSexo)?.Descripcion ?? "Macho";
 
             int nhcl = await AdmisionService.GuardarMascotaAsync(_mascotaEditando, idUser);
-            _mascotaEditando.MasNhcl = nhcl;
-            await GuardarFotoMascotaAsync(nhcl);
+            _mascotaEditando.MasNhcl = nhclGuardado = nhcl;
+            if (_fotoMascota is { } foto)
+                await foto.GuardarAsync(Env.WebRootPath, nhcl);
             await CargarPacientesClienteAsync(_mascotaEditando.MasIdCliente);
             _editandoMascotaNhcl = null;
             _esError = false;
@@ -1970,7 +1973,9 @@
         catch (Exception ex)
         {
             _esError = true;
-            _mensajeAlerta = $"Error al guardar paciente en base de datos: {ex.Message}";
+            _mensajeAlerta = nhclGuardado > 0
+                ? $"El paciente NHCL #{nhclGuardado} se guardó, pero hubo un error al completar el formulario: {ex.Message}"
+                : $"Error al guardar el paciente: {ex.Message}";
         }
         finally
         {
@@ -2201,7 +2206,7 @@
                                         <div class="flex-grow-1">
                                             <label class="form-label small fw-bold mb-1">Fotografía del paciente</label>
                                             <div class="spanish-file-picker">
-                                                <InputFile id="foto-paciente" OnChange="SeleccionarFotoMascotaAsync" accept="image/jpeg,image/png,image/webp" class="visually-hidden" />
+                                                <InputFile id="foto-paciente" OnChange="SeleccionarFotoMascotaAsync" disabled="@(_leyendoFotoMascota || _guardandoMascota)" accept="image/jpeg,image/png,image/webp" class="visually-hidden" />
                                                 <label for="foto-paciente">Seleccionar imagen</label>
                                                 <span title="@_fotoMascotaNombre">@_fotoMascotaNombre</span>
                                             </div>
@@ -2329,7 +2334,7 @@
                                 <span class="small text-muted">Edad estimada: <strong>@_mascotaEditando.EdadCalculada</strong></span>
                                 <div class="d-flex gap-2">
                                     <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="CancelarEdicionMascota">Cancelar</button>
-                                    <SaveButton Type="submit" class="btn btn-primary btn-sm" Disabled="@_guardandoMascota">
+                                    <SaveButton Type="submit" class="btn btn-primary btn-sm" Disabled="@(_guardandoMascota || _leyendoFotoMascota)">
                                         <i class="bi bi-save me-1"></i>@(_guardandoMascota ? "Guardando..." : "Guardar Paciente")
                                     </SaveButton>
                                 </div>
