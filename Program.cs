@@ -110,6 +110,7 @@ builder.Services.AddSingleton<AuditService>();
 builder.Services.AddSingleton<CurrentUserContext>();
 builder.Services.AddSingleton<AuditActorResolver>();
 builder.Services.AddScoped<ICajaSerieResolver, CajaSerieResolver>();
+builder.Services.Configure<SmtpOptions>(builder.Configuration.GetSection(SmtpOptions.SectionName));
 builder.Services.AddScoped<HosvetKardex.Web.Services.IEmailService, HosvetKardex.Web.Services.EmailService>();
 builder.Services.AddScoped<global::IEmailService, global::EmailService>();
 builder.Services.AddScoped<IFacturaPdfService, FacturaPdfService>();

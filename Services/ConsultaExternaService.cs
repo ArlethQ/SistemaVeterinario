@@ -2244,6 +2244,7 @@ public class ConsultaExternaService : IConsultaExternaService
                 RTRIM(ISNULL(h.motivo, '')) AS Motivo,
                 ISNULL(h.userid, 0) AS IdUsuario,
                 RTRIM(ISNULL(u.user_nombre, '')) AS Medico,
+                RTRIM(ISNULL(empresa.nombre, '')) AS EmpresaEmisora,
                 ISNULL(CAST(h.indicag_detalle AS VARCHAR(MAX)), '') AS IndicacionesGenerales,
                 ISNULL((SELECT MIN(m.med_fecha) FROM vt_medicinasexterno m WHERE m.med_id_ficha = h.idficha), GETDATE()) AS Fecha,
                 '' AS Serial
@@ -2251,6 +2252,7 @@ public class ConsultaExternaService : IConsultaExternaService
             LEFT JOIN vt_pacientes p ON h.nhcl = p.mas_nhcl
             LEFT JOIN vt_clientes c ON p.mas_idcliente = c.pa_codigo
             LEFT JOIN vt_usuarios u ON h.userid = u.user_numero
+            LEFT JOIN dbo.EMPRESA empresa ON empresa.idEmpresa = c.idEmpresa
             WHERE h.idficha = @IdFicha";
 
         return await _db.QueryFirstOrDefaultAsync<RecetaExternaCabeceraDto>(sql, new { IdFicha = idFicha });

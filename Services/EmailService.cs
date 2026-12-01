@@ -24,7 +24,8 @@ public interface IEmailService
         string destinatario,
         string asunto,
         string contenidoHtml,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        (string Nombre, byte[] Contenido)? pdf = null);
 }
 
 public sealed class EmailService(
@@ -37,7 +38,8 @@ public sealed class EmailService(
         string destinatario,
         string asunto,
         string contenidoHtml,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        (string Nombre, byte[] Contenido)? pdf = null)
     {
         ValidarConfiguracion();
 
@@ -45,7 +47,10 @@ public sealed class EmailService(
         mensaje.From.Add(new MailboxAddress(_options.NombreRemitente, _options.Usuario));
         mensaje.To.Add(MailboxAddress.Parse(destinatario));
         mensaje.Subject = asunto;
-        mensaje.Body = new BodyBuilder { HtmlBody = contenidoHtml }.ToMessageBody();
+        var cuerpo = new BodyBuilder { HtmlBody = contenidoHtml };
+        if (pdf is { } adjunto)
+            cuerpo.Attachments.Add(adjunto.Nombre, adjunto.Contenido, new ContentType("application", "pdf"));
+        mensaje.Body = cuerpo.ToMessageBody();
 
         using var cliente = new SmtpClient { Timeout = _options.TimeoutMs };
         try
@@ -57,7 +62,7 @@ public sealed class EmailService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "No se pudo enviar el correo SMTP a {Destinatario}.", destinatario);
+            logger.LogError(ex, "No se pudo enviar el correo por SMTP.");
             throw;
         }
         finally

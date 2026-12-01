@@ -49,6 +49,11 @@
             <SaveButton class="btn btn-sm btn-primary fw-semibold" OnClick="GuardarAsync" Disabled="@_guardando">
                 @(_guardando ? "Guardando..." : "Guardar Monitorización")
             </SaveButton>
+            @if (ConsumosPendientesMonitorizacion().Any())
+            {
+                <SaveButton class="btn btn-sm btn-outline-success fw-semibold" OnClick="GuardarYConfirmarMonitorizacionAsync"
+                            Disabled="@(_guardando || _descargandoStock)">Guardar y confirmar consumos</SaveButton>
+            }
             </div>
         }
     </div>
@@ -1364,6 +1369,11 @@ else
                     <SaveButton class="btn btn-sm btn-success fw-semibold" OnClick="GuardarProtocoloAsync" Disabled="@_guardandoProtocolo">
                         @(_guardandoProtocolo ? "Guardando..." : "Guardar Protocolo")
                     </SaveButton>
+            @if (HayConsumosProtocolo)
+            {
+                <SaveButton class="btn btn-sm btn-outline-success fw-semibold" OnClick="GuardarYConfirmarProtocoloAsync"
+                            Disabled="@(_guardandoProtocolo || _descargandoStock)">Guardar y confirmar consumos</SaveButton>
+            }
                     <button type="button" class="btn btn-sm btn-danger app-doc-action app-doc-pdf" @onclick="ExportarProtocoloPdfAsync">
                         <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Exportar PDF
                     </button>
@@ -2227,6 +2237,43 @@ else
         await GuardarBorradorAutoAsync();
     }
 
+    private static readonly string[] ClavesFarmacosExtra = ["ATB", "AINE", "BLOQ", "ANTAG"];
+
+    private IEnumerable<(Func<Task> Descargar, Func<bool> Confirmado)> ConsumosPendientesMonitorizacion()
+    {
+        foreach (var (item, indice) in _dto.Premedicacion.Select((item, indice) => (item, indice)))
+            if (!item.DescargadoInventario && item.IdProductoStock.Length > 0 && item.CantidadDescarga > 0)
+                yield return (() => DescargarPremedicacionAsync(indice), () => item.DescargadoInventario);
+        foreach (var (item, indice) in _dto.Induccion.Select((item, indice) => (item, indice)))
+            if (!item.DescargadoInventario && item.IdProductoStock.Length > 0 && item.CantidadDescarga > 0)
+                yield return (() => DescargarInduccionAsync(indice), () => item.DescargadoInventario);
+        foreach (var (item, indice) in _dto.Fluidos.Select((item, indice) => (item, indice)))
+            if (!item.DescargadoInventario && item.IdProductoStock.Length > 0 && item.CantidadDescarga > 0)
+                yield return (() => DescargarFluidoAsync(indice), () => item.DescargadoInventario);
+        foreach (var clave in ClavesFarmacosExtra)
+        {
+            var item = ObtenerExtraDto(clave);
+            if (!item.DescargadoInventario && item.IdProductoStock.Length > 0 && item.CantidadDescarga > 0)
+                yield return (() => DescargarExtraAsync(clave), () => item.DescargadoInventario);
+        }
+    }
+
+    private async Task GuardarYConfirmarMonitorizacionAsync()
+    {
+        if (_guardando || _descargandoStock) return;
+        _guardando = true;
+        try
+        {
+            foreach (var (descargar, confirmado) in ConsumosPendientesMonitorizacion().ToList())
+            {
+                await descargar();
+                if (!confirmado()) return;
+            }
+            await GuardarAsync();
+        }
+        finally { _guardando = false; }
+    }
+
     private async Task GuardarAsync()
     {
         if (_paciente == null) return;
@@ -2436,7 +2483,6 @@ else
             it.Bodega = prod.Location;
             it.UnidadMedida = prod.BaseUnitOfMeasureCode;
             it.PrecioUnitario = prod.UnitPrice;
-            if (!it.CantidadDescarga.HasValue || it.CantidadDescarga <= 0) it.CantidadDescarga = 1m;
             _sugPremedIdx = -1;
             await GuardarBorradorAutoAsync();
         }
@@ -2455,7 +2501,6 @@ else
             it.Bodega = prod.Location;
             it.UnidadMedida = prod.BaseUnitOfMeasureCode;
             it.PrecioUnitario = prod.UnitPrice;
-            if (!it.CantidadDescarga.HasValue || it.CantidadDescarga <= 0) it.CantidadDescarga = 1m;
             _sugInducIdx = -1;
             await GuardarBorradorAutoAsync();
         }
@@ -2474,7 +2519,6 @@ else
             fl.Bodega = prod.Location;
             fl.UnidadMedida = prod.BaseUnitOfMeasureCode;
             fl.PrecioUnitario = prod.UnitPrice;
-            if (!fl.CantidadDescarga.HasValue || fl.CantidadDescarga <= 0) fl.CantidadDescarga = 1m;
             _sugFluidoIdx = -1;
             await GuardarBorradorAutoAsync();
         }
@@ -2674,7 +2718,6 @@ else
         it.Bodega = prod.Location;
         it.UnidadMedida = prod.BaseUnitOfMeasureCode;
         it.PrecioUnitario = prod.UnitPrice;
-        if (!it.CantidadDescarga.HasValue || it.CantidadDescarga <= 0) it.CantidadDescarga = 1m;
         _sugExtraClave = null;
         SincronizarExtraTexto(clave);
         await GuardarBorradorAutoAsync();
@@ -3254,6 +3297,37 @@ else
             : (muestraTxt.Contains("cultivo", StringComparison.OrdinalIgnoreCase) ? "CULTIVO" : "SI");
     }
 
+    private bool HayConsumosProtocolo =>
+        (!_descargadoAntisepsia && _stockAntisepsia is not null && _cantAntisepsia > 0) ||
+        (!_descargadoGasas && _stockGasas is not null && TotalGasasUsadasProt > 0) ||
+        (!_descargadoCompresas && _stockCompresas is not null && _cantCompresas > 0);
+
+    private async Task GuardarYConfirmarProtocoloAsync()
+    {
+        if (_guardandoProtocolo || _descargandoStock) return;
+        _guardandoProtocolo = true;
+        try
+        {
+            if (!_descargadoAntisepsia && _stockAntisepsia is not null && _cantAntisepsia > 0)
+            {
+                await DescargarAntisepsiaProtAsync();
+                if (!_descargadoAntisepsia) return;
+            }
+            if (!_descargadoGasas && _stockGasas is not null && TotalGasasUsadasProt > 0)
+            {
+                await DescargarGasasProtAsync();
+                if (!_descargadoGasas) return;
+            }
+            if (!_descargadoCompresas && _stockCompresas is not null && _cantCompresas > 0)
+            {
+                await DescargarCompresasProtAsync();
+                if (!_descargadoCompresas) return;
+            }
+            await GuardarProtocoloAsync();
+        }
+        finally { _guardandoProtocolo = false; }
+    }
+
     private async Task GuardarProtocoloAsync()
     {
         if (_paciente == null) return;
@@ -3316,7 +3390,7 @@ else
     {
         _stockAntisepsia = prod;
         _protDto.Lavado = prod.DisplayName;
-        _cantAntisepsia = Math.Min(1m, prod.DisponibleParaOrden);
+        _cantAntisepsia = 0m;
         _descargadoAntisepsia = false;
         _sugStockProtTipo = 0;
     }
@@ -3341,7 +3415,7 @@ else
     {
         _stockCompresas = prod;
         _filtroCompresasStock = prod.DisplayName;
-        _cantCompresas = Math.Min(1m, prod.DisponibleParaOrden);
+        _cantCompresas = 0m;
         _descargadoCompresas = false;
         _sugStockProtTipo = 0;
     }

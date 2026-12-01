@@ -1,0 +1,113 @@
+@inject HosvetKardex.Web.Services.IEmailService Correo
+@inject ILogger<EnviarRecetaCorreo> Logger
+
+<button type="button" class="btn btn-sm btn-outline-primary" disabled="@(!Habilitado || _enviando)"
+        @onclick="Abrir">
+    <i class="bi bi-envelope" aria-hidden="true"></i> Enviar por correo
+</button>
+
+@if (_abierto && Habilitado)
+{
+    <div class="modal d-block" tabindex="-1" role="dialog" aria-modal="true"
+         aria-label="Enviar receta por correo" style="z-index: 1100; background: rgba(0,0,0,.45)">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header"><h2 class="modal-title fs-5">Enviar receta por correo</h2></div>
+                <div class="modal-body">
+                    <p class="mb-0">Receta de <strong>@Paciente</strong></p>
+                    @if (CorreoValido)
+                    {
+                        <p class="mb-0">Destinatario <strong>@Destinatario</strong></p>
+                    }
+                    else
+                    {
+                        <p class="text-danger mb-0">Registra un correo válido en la ficha del tutor para enviar la receta.</p>
+                    }
+                    @if (_mensaje is not null)
+                    {
+                        <div class="alert @(_enviado ? "alert-success" : "alert-danger") mt-3 mb-0" role="status">@_mensaje</div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" disabled="@_enviando"
+                            @onclick="() => _abierto = false">Cerrar</button>
+                    <button type="button" class="btn btn-primary" disabled="@(!CorreoValido || _enviando || _enviado)"
+                            @onclick="EnviarAsync">@(_enviando ? "Enviando…" : "Enviar PDF")</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public string? Destinatario { get; set; }
+    [Parameter] public string? Paciente { get; set; }
+    [Parameter] public string? Tutor { get; set; }
+    [Parameter] public string? Empresa { get; set; }
+    [Parameter] public string? Sucursal { get; set; }
+    [Parameter] public string? Telefono { get; set; }
+    [Parameter] public string? Referencia { get; set; }
+    [Parameter] public DateTime? Fecha { get; set; }
+    [Parameter] public bool Habilitado { get; set; }
+    [Parameter, EditorRequired] public string NombreArchivo { get; set; } = "";
+    [Parameter, EditorRequired] public Func<byte[]> GenerarPdf { get; set; } = default!;
+
+    private bool _abierto;
+    private bool _enviando;
+    private bool _enviado;
+    private string? _mensaje;
+    private bool CorreoValido => System.Net.Mail.MailAddress.TryCreate(Destinatario?.Trim(), out var direccion)
+        && string.Equals(direccion.Address, Destinatario?.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    private void Abrir()
+    {
+        _mensaje = null;
+        _enviado = false;
+        _abierto = true;
+    }
+
+    private async Task EnviarAsync()
+    {
+        if (!_abierto || !Habilitado || !CorreoValido || _enviando || _enviado)
+            return;
+
+        _enviando = true;
+        _mensaje = null;
+        try
+        {
+            var emisor = string.Join(" · ", new[] { Empresa, Sucursal }
+                .Where(valor => !string.IsNullOrWhiteSpace(valor)).Select(valor => valor!.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase));
+            var asunto = string.Join(" | ", new[]
+            {
+                string.IsNullOrWhiteSpace(Paciente) ? "Receta veterinaria" : $"Receta veterinaria de {Paciente.Trim()}",
+                emisor
+            }.Where(valor => valor.Length > 0));
+            var datos = string.Join(" · ", new[] { Referencia, Fecha?.ToString("dd/MM/yyyy") }
+                .Where(valor => !string.IsNullOrWhiteSpace(valor)));
+            var saludo = string.IsNullOrWhiteSpace(Tutor) ? "Hola" : $"Hola, {Tutor.Trim()}";
+            var firma = emisor.Length == 0 ? "Equipo veterinario" : emisor;
+            var contacto = string.IsNullOrWhiteSpace(Telefono) ? "" : $" al {Codificar(Telefono.Trim())}";
+            var contenido = $"<p>{Codificar(saludo)}:</p>"
+                + $"<p>Adjuntamos la receta veterinaria de <strong>{Codificar(Paciente)}</strong> en PDF.</p>"
+                + $"<p>{Codificar(datos)}</p>"
+                + "<p>En el documento encontrarás los medicamentos prescritos y las indicaciones del médico veterinario.</p>"
+                + $"<p>Si tienes dudas sobre la receta, comunícate con tu clínica veterinaria{contacto}.</p>"
+                + $"<p>Saludos,<br><strong>{Codificar(firma)}</strong></p>";
+            await Correo.EnviarAsync(Destinatario!.Trim(), asunto, contenido, pdf: (NombreArchivo, GenerarPdf()));
+            _enviado = true;
+            _mensaje = "Receta enviada por correo.";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Falló el envío del PDF de una receta.");
+            _mensaje = "No se pudo enviar la receta. Verifica la configuración del correo o vuelve a intentar.";
+        }
+        finally
+        {
+            _enviando = false;
+        }
+    }
+
+    private static string Codificar(string? texto) => System.Net.WebUtility.HtmlEncode(texto ?? string.Empty);
+}

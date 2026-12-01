@@ -133,6 +133,10 @@ public class KardexService : IKardexService
                         ELSE 'Cliente #' + CAST(ISNULL(o.ordenAten_idcliente, ISNULL(p.mas_idcliente, 0)) AS VARCHAR(20))
                     END AS ClienteNombre,
                     RTRIM(ISNULL(NULLIF(LTRIM(RTRIM(c.pa_movil)), ''), ISNULL(c.pa_telefono, ''))) AS ClienteTelefono,
+                    RTRIM(ISNULL(tutor.pa_email, '')) AS ClienteEmail,
+                    COALESCE(NULLIF(RTRIM(empresa.nombre), ''), NULLIF(RTRIM(sede.loc_nom_empresa), ''), '') AS EmpresaEmisora,
+                    RTRIM(ISNULL(sede.loc_descripcion, '')) AS SucursalEmisora,
+                    RTRIM(ISNULL(sede.loc_telefono, '')) AS TelefonoEmisor,
                     RTRIM(ISNULL(c.pa_cedula, '')) AS ClienteCedula,
                     ISNULL(c.pa_codigo, ISNULL(o.ordenAten_idcliente, 0)) AS ClienteCodigo,
                     CASE WHEN RTRIM(ISNULL(p.mas_sexo, '')) = 'H' THEN 'Hembra'
@@ -155,6 +159,10 @@ public class KardexService : IKardexService
                 FROM vt_pacientes p
                 LEFT JOIN vt_ordenAtencion o ON p.mas_nhcl = o.ordenAten_nhcl AND (@OrdenId <= 0 OR o.ordenAten_id = @OrdenId)
                 LEFT JOIN vt_clientes c ON p.mas_idcliente = c.pa_codigo OR o.ordenAten_idcliente = c.pa_codigo
+                LEFT JOIN vt_clientes tutor ON tutor.pa_codigo = p.mas_idcliente
+                    AND tutor.idEmpresa = (SELECT idEmpresa FROM dbo.vt_usuarios WHERE user_numero = @Actor)
+                LEFT JOIN dbo.vt_localidades sede ON sede.loc_id = o.ordenAten_idlocalidad
+                LEFT JOIN dbo.EMPRESA empresa ON empresa.idEmpresa = sede.idEmpresa
                 LEFT JOIN vt_especie e ON p.mas_especie = e.especie_id
                 LEFT JOIN vt_razas r ON p.mas_raza = r.id_raza
                 LEFT JOIN vt_usuarios u ON o.ordenAten_idMedico = u.user_numero

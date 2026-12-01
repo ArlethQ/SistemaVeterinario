@@ -17,10 +17,10 @@ public partial class HospitalizacionService
     private const string InsertarSalidaFicha = """
         INSERT INTO dbo.qvt_productosUtilizados (
             ordenId, nhcl, hora, fecha, codigoprod, precioprod, stockprod, indicacionesprod, cantprod,
-            usuario, localidad, proddescripcion, via, origen, iniciales, funcion, funcionario, estado, modulo, tipo
+            usuario, localidad, proddescripcion, via, origen, iniciales, funcion, funcionario, estado, modulo, tipo, med_medida
         ) VALUES (
             @OrdenId, @Nhcl, @Hora, @Fecha, @CodigoProd, @Precio, 0, @Indicaciones, @Cantidad,
-            @Usuario, @Localidad, @Descripcion, @Via, 'E', 'HOSP', 'Hospitalización', @Funcionario, 'Vigente', 'FichaHospital', 'M'
+            @Usuario, @Localidad, @Descripcion, @Via, 'E', 'HOSP', 'Hospitalización', @Funcionario, 'Vigente', 'FichaHospital', 'M', @Unidad
         );
         """;
 
@@ -97,7 +97,9 @@ public partial class HospitalizacionService
             var producto = await connection.QuerySingleOrDefaultAsync<ProductoFicha>("""
                 SELECT CAST(sede.loc_id AS int) AS Localidad,
                     ISNULL(p.NOMBRE, '') AS DisplayName, UPPER(LTRIM(ISNULL(RTRIM(p.UNIDAD_MEDIDA), ''))) AS Unidad,
-                    CAST(COALESCE(NULLIF(p.VALOR_UNITARIO, 0), e.costo_promedio, 0) AS decimal(18,4)) AS Precio
+                    CAST(CASE WHEN ISNULL(p.VALOR_UNITARIO, 0) > 0 THEN p.VALOR_UNITARIO /
+                        CASE WHEN p.FACTOR_CONVERSION_INVENTARIO > 1 THEN p.FACTOR_CONVERSION_INVENTARIO ELSE 1 END
+                        ELSE ISNULL(e.costo_promedio, 0) END AS decimal(18,4)) AS Precio
                 FROM dbo.vt_ordenAtencion o
                 JOIN dbo.vt_localidades sede ON sede.loc_id = o.ordenAten_idlocalidad
                 JOIN dbo.PRODUCTO p ON p.CODIGO = @Codigo
@@ -141,7 +143,7 @@ public partial class HospitalizacionService
                 {
                     OrdenId = sheet.IdOrden, sheet.Nhcl, producto.Localidad, Usuario = usuario,
                     CodigoProd = aplicacion.Codigo.ToString(CultureInfo.InvariantCulture),
-                    Descripcion = producto.DisplayName, producto.Precio, Cantidad = restante, aplicacion.Via,
+                    Descripcion = producto.DisplayName, producto.Precio, producto.Unidad, Cantidad = restante, aplicacion.Via,
                     Hora = $"{aplicacion.Hora % 24:00}:00",
                     Fecha = sheet.Fecha.Date.AddDays(aplicacion.Hora <= 6 || aplicacion.Hora == 24 ? 1 : 0),
                     Indicaciones = $"Ficha de hospitalización #{sheet.Hoja}, {clave}",

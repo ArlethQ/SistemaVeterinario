@@ -19,6 +19,12 @@
         <div class="consulta-acciones">
             <button class="btn btn-sm btn-outline-success" @onclick="NuevaRecetaAsync">Nueva receta</button>
             <button class="btn btn-sm btn-danger app-doc-action app-doc-pdf" disabled="@(cabecera.IdFicha <= 0 || medicamentos.Count == 0 || diagnosticos.Count == 0)" @onclick="DescargarPdfAsync"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Descargar PDF</button>
+            <EnviarRecetaCorreo @key="(cabecera.IdFicha, cabecera.Nhcl)" Paciente="@cabecera.Paciente"
+                                Destinatario="@(paciente?.Nhcl == cabecera.Nhcl && paciente.IdCliente == cabecera.IdCliente ? paciente.Email : null)"
+                                Tutor="@cabecera.Cliente" Empresa="@cabecera.EmpresaEmisora"
+                                Referencia="@($"Receta #{cabecera.IdFicha}")" Fecha="@cabecera.Fecha"
+                                Habilitado="@(!cargando && !guardando && cabecera.IdFicha > 0 && medicamentos.Count > 0 && diagnosticos.Count > 0)"
+                                NombreArchivo="@NombreRecetaPdf" GenerarPdf="GenerarRecetaPdf" />
         </div>
     </header>
 
@@ -146,11 +152,15 @@
                             <div class="card-header consulta-seccion-medicamentos"><h6 class="mb-0 fw-bold text-primary">4. Medicamentos *</h6></div>
                             <div class="card-body">
                                 <div class="row g-2 p-2 bg-light rounded border mb-3">
-                                    <div class="col-md-7"><label class="form-label small fw-semibold">Medicamento del catálogo u otro</label><BuscadorMedicamentos Value="@nuevoMedicamento.Descripcionamento" ValueChanged="@(texto => { nuevoMedicamento.Descripcionamento = texto; nuevoMedicamento.CodigoProd = string.Empty; })" Productos="@catalogoProductos" Selected="@(producto => nuevoMedicamento.CodigoProd = producto.Id.ToString())" /></div>
+                                    <div class="col-md-7">
+                                        <label class="form-label small fw-semibold">Medicamento del catálogo</label>
+                                        <BuscadorMedicamentos Value="@busquedaMedicamento" ValueChanged="CambiarBusquedaMedicamento"
+                                                              Productos="@catalogoProductos" Selected="SeleccionarMedicamento" />
+                                    </div>
                                     <div class="col-md-2"><label class="form-label small fw-semibold">Cantidad</label><input type="number" min="0.01" step="0.01" class="form-control form-control-sm" @bind="nuevoMedicamento.Cantidad" /></div>
                                     <div class="col-md-3"><label class="form-label small fw-semibold">Fecha</label><input type="date" class="form-control form-control-sm" @bind="nuevoMedicamento.Fecha" /></div>
                                     <div class="col-md-9"><label class="form-label small fw-semibold">Dosis, frecuencia y duración</label><textarea class="form-control form-control-sm" rows="2" maxlength="250" @bind="nuevoMedicamento.Indicaciones"></textarea></div>
-                                    <div class="col-md-3 d-flex align-items-end"><SaveButton class="btn btn-sm btn-success w-100" OnClick="AgregarMedicamentoAsync">Agregar</SaveButton></div>
+                                    <div class="col-md-3 d-flex align-items-end"><SaveButton class="btn btn-sm btn-success w-100" OnClick="AgregarMedicamentoAsync" Disabled="@(string.IsNullOrEmpty(nuevoMedicamento.CodigoProd))">Agregar</SaveButton></div>
                                 </div>
                                 <div class="table-responsive">
                                     <table class="table table-sm align-middle small mb-0">
@@ -202,6 +212,7 @@
     private bool cargando = true;
     private bool buscando;
     private bool guardando;
+    private string busquedaMedicamento = string.Empty;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -237,6 +248,7 @@
         paciente = null; diagnosticos = []; medicamentos = []; resultadosPacientes = [];
         nuevoDiagnostico = new() { TipoDiag = "Presuntivo" };
         nuevoMedicamento = new() { Cantidad = 1, Fecha = DateTime.Today };
+        busquedaMedicamento = string.Empty;
     }
 
     private Task NuevaRecetaAsync()
@@ -302,9 +314,12 @@
         var dTask = ConsultaService.ObtenerDiagnosticosRecetaExternaAsync(idFicha);
         var mTask = ConsultaService.ObtenerMedicamentosRecetaExternaAsync(idFicha);
         await Task.WhenAll(pTask, dTask, mTask);
-        paciente = (await pTask).FirstOrDefault(); diagnosticos = await dTask; medicamentos = await mTask;
+        paciente = (await pTask).FirstOrDefault(x => x.Nhcl == existente.Nhcl && x.IdCliente == existente.IdCliente);
+        diagnosticos = await dTask;
+        medicamentos = await mTask;
         foreach (var item in medicamentos) item.CantidadLetras = NumeroALetras((int)Math.Round(item.Cantidad));
         nuevoMedicamento = new() { Cantidad = 1, Fecha = cabecera.Fecha };
+        busquedaMedicamento = string.Empty;
     }
 
     private async Task BuscarDiagnosticosAutoAsync()
@@ -338,11 +353,28 @@
         if (await ConsultaService.EliminarDiagnosticoRecetaExternaAsync(sec)) diagnosticos = await ConsultaService.ObtenerDiagnosticosRecetaExternaAsync(cabecera.IdFicha);
     }
 
+    private void CambiarBusquedaMedicamento(string texto)
+    {
+        busquedaMedicamento = texto;
+        nuevoMedicamento.CodigoProd = string.Empty;
+        nuevoMedicamento.Descripcionamento = string.Empty;
+    }
+
+    private void SeleccionarMedicamento(CatalogoOperativoDto producto)
+    {
+        nuevoMedicamento.CodigoProd = producto.Id.ToString();
+        nuevoMedicamento.Descripcionamento = producto.Descripcion;
+    }
+
     private async Task AgregarMedicamentoAsync()
     {
-        var producto = catalogoProductos.FirstOrDefault(x => (string.Equals(x.Descripcion.Trim(), nuevoMedicamento.Descripcionamento.Trim(), StringComparison.OrdinalIgnoreCase) || string.Equals(x.Codigo, nuevoMedicamento.Descripcionamento.Trim(), StringComparison.OrdinalIgnoreCase) || x.Id.ToString() == nuevoMedicamento.Descripcionamento.Trim()));
-        if (producto is not null) nuevoMedicamento.Descripcionamento = producto.Descripcion;
-        nuevoMedicamento.CodigoProd = producto?.Id.ToString() ?? "0"; nuevoMedicamento.Nhcl = cabecera.Nhcl;
+        if (!int.TryParse(nuevoMedicamento.CodigoProd, out var idProducto) || idProducto <= 0)
+        {
+            esError = true;
+            mensaje = "Seleccione un medicamento del catálogo.";
+            return;
+        }
+        nuevoMedicamento.Nhcl = cabecera.Nhcl;
         var r = await ConsultaService.AgregarMedicamentoRecetaExternaAsync(cabecera.IdFicha, nuevoMedicamento, cabecera.Serial);
         esError = !r.Ok; mensaje = r.Ok ? "Medicamento agregado." : r.Mensaje ?? "No se pudo agregar.";
         if (r.Ok)
@@ -350,6 +382,7 @@
             medicamentos = await ConsultaService.ObtenerMedicamentosRecetaExternaAsync(cabecera.IdFicha);
             foreach (var item in medicamentos) item.CantidadLetras = NumeroALetras((int)Math.Round(item.Cantidad));
             nuevoMedicamento = new() { Cantidad = 1, Fecha = cabecera.Fecha };
+            busquedaMedicamento = string.Empty;
         }
     }
 
@@ -361,6 +394,13 @@
     private async Task DescargarPdfAsync()
     {
         if (diagnosticos.Count == 0 || medicamentos.Count == 0) { esError = true; mensaje = "La receta necesita al menos un diagnóstico y un medicamento."; return; }
+        await JS.InvokeVoidAsync("descargarArchivoBase64", NombreRecetaPdf, "application/pdf", Convert.ToBase64String(GenerarRecetaPdf()));
+    }
+
+    private string NombreRecetaPdf => $"Receta_Externa_{cabecera.IdFicha}_NHCL_{cabecera.Nhcl}.pdf";
+
+    private byte[] GenerarRecetaPdf()
+    {
         var p = paciente;
         var encabezado = new PacienteHeaderDto
         {
@@ -374,8 +414,7 @@
             var hoy = DateTime.Today; var anios = hoy.Year - nacimiento.Year; if (nacimiento.Date > hoy.AddYears(-anios)) anios--;
             encabezado.EdadAnios = Math.Max(0, anios); encabezado.EdadMeses = Math.Max(0, ((hoy.Year - nacimiento.Year) * 12 + hoy.Month - nacimiento.Month) % 12);
         }
-        var bytes = ReportService.GenerarRecetaMedicaPdf(encabezado, medicamentos, diagnosticos, cabecera.IndicacionesGenerales, $"RECETA EXTERNA #{cabecera.IdFicha}", cabecera.Fecha);
-        await JS.InvokeVoidAsync("descargarArchivoBase64", $"Receta_Externa_{cabecera.IdFicha}_NHCL_{cabecera.Nhcl}.pdf", "application/pdf", Convert.ToBase64String(bytes));
+        return ReportService.GenerarRecetaMedicaPdf(encabezado, medicamentos, diagnosticos, cabecera.IndicacionesGenerales, $"RECETA EXTERNA #{cabecera.IdFicha}", cabecera.Fecha);
     }
 
     private static string NumeroALetras(int numero) => numero switch

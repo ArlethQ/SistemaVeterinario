@@ -77,6 +77,10 @@ public class PacienteHeaderDto
     public string PacienteNombre { get; set; } = string.Empty;
     public string ClienteNombre { get; set; } = string.Empty;
     public string ClienteTelefono { get; set; } = string.Empty;
+    public string ClienteEmail { get; set; } = string.Empty;
+    public string EmpresaEmisora { get; set; } = string.Empty;
+    public string SucursalEmisora { get; set; } = string.Empty;
+    public string TelefonoEmisor { get; set; } = string.Empty;
     public string ClienteCedula { get; set; } = string.Empty;
     public int ClienteCodigo { get; set; }
     public string Sexo { get; set; } = string.Empty;

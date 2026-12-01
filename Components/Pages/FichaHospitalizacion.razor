@@ -109,16 +109,6 @@
         </div>
     </div>
 
-    @if (FormatoActualizado && Permisos.Permite("hospitalizacion/calculadora-infusiones"))
-    {
-        <details @key="(IdOrden, Nhcl)" class="card ficha-panel mb-3 no-print">
-            <summary class="card-header ficha-section ficha-calculadora">
-                <i class="bi bi-calculator me-1" aria-hidden="true"></i> Calculadora de infusiones
-            </summary>
-            <CalculadoraInfusiones IntegradaEnFicha="true" />
-        </details>
-    }
-
     @if (!string.IsNullOrEmpty(_mensajeAlerta))
     {
         <div class="alert @(_esError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2 small no-print">
@@ -300,6 +290,7 @@
                 {
                     <CatalogoFichaHospitalizacion @key="_sheet" Seccion="Medicación"
                                                  Deshabilitado="@(_sheet.Cerrada || _guardando)" OnAgregar="AsignarMedicacion" />
+                    <div class="small text-muted px-3 py-1 no-print">Marca X por cada dosis aplicada. Al guardar, la dosis se registra en inventario y prefacturación.</div>
                 }
                 <div class="table-responsive">
                     <table class="table table-bordered table-sm align-middle mb-0 text-center" style="font-size: 0.74rem;">
@@ -614,6 +605,24 @@
         </div>
         </fieldset>
     }
+    @if (_mostrarCalculadora && FormatoActualizado && Permisos.Permite("hospitalizacion/ficha"))
+    {
+        <div class="modal d-block ficha-modal-calculadora no-print" role="dialog" aria-modal="true"
+             aria-label="Calculadora de infusiones">
+            <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h2 class="modal-title fs-5">Calculadora de infusiones</h2>
+                        <button type="button" class="btn-close" aria-label="Cerrar"
+                                @onclick="() => _mostrarCalculadora = false"></button>
+                    </div>
+                    <div class="modal-body p-0">
+                        <CalculadoraInfusiones @key="(IdOrden, Nhcl)" IntegradaEnFicha="true" />
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
 </div>
 
 @code {
@@ -621,13 +630,27 @@
         @<section class="card ficha-panel mb-3">
             <div class="card-header ficha-section @ClasePlegada(seccion.Titulo)">
                 <span>@seccion.Titulo</span>
-                @ControlSeccion(seccion.Titulo, seccion.Titulo)
+                <div class="d-flex align-items-center gap-2">
+                    @if (seccion.Titulo == "Infusiones" && Permisos.Permite("hospitalizacion/ficha"))
+                    {
+                        <button type="button" class="btn btn-sm btn-light border no-print"
+                                title="Calculadora de infusiones" aria-label="Abrir calculadora de infusiones"
+                                @onclick="() => _mostrarCalculadora = true">
+                            <i class="bi bi-calculator" aria-hidden="true"></i>
+                        </button>
+                    }
+                    @ControlSeccion(seccion.Titulo, seccion.Titulo)
+                </div>
             </div>
             @if (ProductoSugeridoPara(seccion) is { } productoSugerido)
             {
                 <CatalogoFichaHospitalizacion @key="(_sheet, seccion.Titulo)" Seccion="@seccion.Titulo"
                                              ProductoSugerido="@productoSugerido" Deshabilitado="@(_sheet.Cerrada || _guardando)"
                                              OnAgregar="producto => AsignarProductoASeccion(seccion, detalle, producto)" />
+            }
+            @if (seccion.Campos[0] is "Infusión" or "Fluido")
+            {
+                <div class="small text-muted px-3 py-1 no-print">Ingresa los mL administrados en la casilla de cada hora.</div>
             }
             @if (seccion.Titulo == "Control ecográfico torácico")
             {
@@ -735,6 +758,7 @@
     [Parameter] public int Nhcl { get; set; }
     [Parameter] public bool ModoModal { get; set; }
     [Parameter] public bool FormatoActualizado { get; set; }
+    private bool _mostrarCalculadora;
 
     private readonly HashSet<string> _seccionesPlegadas = [];
 

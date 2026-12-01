@@ -2866,11 +2866,11 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             WHERE IdOrden = @IdOrden
             GROUP BY Origen, IdRegistro, CodigoProducto
         ),
-        ConsumosClinicos AS (
+        ConsumosRegistrados AS (
             SELECT m.id AS IdRegistro, m.ordenId AS IdOrden, 'HOSPITALIZACION' AS OrigenModulo,
                    ISNULL(d.CodigoProducto, TRY_CONVERT(int, m.med_iddinamics)) AS CodigoProducto, RTRIM(CONVERT(varchar(50), m.codigoprod)) AS CodigoItemBc,
                    ISNULL(m.proddescripcion, '') AS DescripcionItem, ISNULL(d.Cantidad, m.cantprod) AS Cantidad,
-                   ISNULL(m.precioprod, 0) AS PrecioUnitario, ISNULL(m.fecha, GETDATE()) AS FechaCargo, 'MON' AS OrigenRegistro
+                   ISNULL(m.precioprod, 0) AS PrecioUnitario, ISNULL(m.fecha, GETDATE()) AS FechaCargo, 'MON' AS OrigenRegistro, 0 AS Agrupar
             FROM dbo.hvt_cabMonitoreoMedBC m
             LEFT JOIN Salidas d ON d.Origen = 'MON' AND d.IdRegistro = m.id
             WHERE m.ordenId = @IdOrden AND m.modulo = 'Monitoreo' AND ISNULL(m.estado, 'A') = 'A'
@@ -2881,12 +2881,22 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                              (q.modulo = 'EnCirugia' AND @RequiereCirugia = 0 AND @RequiereHospitalizacion = 1)
                         THEN 'HOSPITALIZACION' ELSE 'QUIROFANO' END,
                    d.CodigoProducto, RTRIM(CONVERT(varchar(50), q.codigoprod)),
-                   ISNULL(q.proddescripcion, ''), ISNULL(d.Cantidad, q.cantprod), ISNULL(q.precioprod, 0), ISNULL(q.fecha, GETDATE()), 'QUI'
+                   ISNULL(q.proddescripcion, ''), ISNULL(d.Cantidad, q.cantprod), ISNULL(q.precioprod, 0), ISNULL(q.fecha, GETDATE()), 'QUI', CASE WHEN q.modulo = 'FichaHospital' THEN 1 ELSE 0 END
             FROM dbo.qvt_productosUtilizados q
             LEFT JOIN Salidas d ON d.Origen = 'QUI' AND d.IdRegistro = q.id
             WHERE q.ordenId = @IdOrden AND ISNULL(q.estado, 'Vigente') IN ('Vigente', 'A')
               AND (ISNULL(q.modulo, '') <> 'FichaHospital' OR d.Cantidad > 0)
               AND (d.IdRegistro IS NOT NULL OR ISNULL(q.observaciones, '') LIKE '%[[]FARMACIA:ENTREGADO]%' )
+        ),
+        ConsumosClinicos AS (
+            SELECT IdRegistro, IdOrden, OrigenModulo, CodigoProducto, CodigoItemBc, DescripcionItem,
+                   Cantidad, PrecioUnitario, FechaCargo, OrigenRegistro
+            FROM ConsumosRegistrados WHERE Agrupar = 0
+            UNION ALL
+            SELECT MIN(IdRegistro), IdOrden, OrigenModulo, CodigoProducto, CodigoItemBc, DescripcionItem,
+                   SUM(Cantidad), PrecioUnitario, MIN(FechaCargo), OrigenRegistro
+            FROM ConsumosRegistrados WHERE Agrupar = 1
+            GROUP BY IdOrden, OrigenModulo, CodigoProducto, CodigoItemBc, DescripcionItem, PrecioUnitario, OrigenRegistro
         )
         """;
 

@@ -1021,11 +1021,11 @@ public class FarmaciaService : IFarmaciaService
             UNION ALL
 
             SELECT
-                CASE WHEN q.modulo = 'EnfermeriaIng' THEN 'HOSPITALIZACION' ELSE 'QUIROFANO' END AS Origen,
+                CASE WHEN q.modulo IN ('EnfermeriaIng', 'FichaHospital') THEN 'HOSPITALIZACION' ELSE 'QUIROFANO' END AS Origen,
                 q.id AS IdRegistro,
                 ISNULL(RTRIM(CONVERT(VARCHAR(50), q.codigoprod)), '') AS CodigoProducto,
                 ISNULL(q.proddescripcion, '') AS NombreProducto,
-                CAST(ISNULL(q.cantprod, 0) AS DECIMAL(18,4)) AS Cantidad,
+                CAST(CASE WHEN q.modulo = 'FichaHospital' THEN ISNULL(salida.Cantidad, 0) ELSE ISNULL(q.cantprod, 0) END AS DECIMAL(18,4)) AS Cantidad,
                 ISNULL(NULLIF(RTRIM(ISNULL(q.med_medida, '')), ''), 'UNIDAD') AS UnidadMedida,
                 ISNULL(q.via, '') AS Via,
                 ISNULL(q.indicacionesprod, '') AS Indicaciones,
@@ -1035,7 +1035,10 @@ public class FarmaciaService : IFarmaciaService
                     CAST(ISNULL(q.fecha, GETDATE()) AS DATETIME)
                 ) AS FechaHora
             FROM dbo.qvt_productosUtilizados q
+            OUTER APPLY (SELECT SUM(d.Cantidad - d.Devuelto) AS Cantidad FROM dbo.vt_salidaClinicaLote d
+                         WHERE d.Origen = 'QUI' AND d.IdRegistro = q.id AND q.modulo = 'FichaHospital') salida
             WHERE q.ordenId = @IdOrden
+              AND (ISNULL(q.modulo, '') <> 'FichaHospital' OR salida.Cantidad > 0)
               AND ISNULL(q.estado, 'Vigente') IN ('Vigente', 'A')
               AND ISNULL(q.observaciones, '') LIKE '%[[]FARMACIA:ENTREGADO]%'
               AND ISNULL(q.cantprod, 0) > 0

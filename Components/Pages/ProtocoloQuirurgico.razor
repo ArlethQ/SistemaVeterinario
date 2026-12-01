@@ -28,6 +28,11 @@
             <SaveButton class="btn btn-sm btn-success fw-semibold" OnClick="GuardarProtocoloAsync" Disabled="@guardando">
                 @(guardando ? "Guardando..." : "Guardar Protocolo")
             </SaveButton>
+            @if (HayConsumosProtocolo)
+            {
+                <SaveButton class="btn btn-sm btn-outline-success fw-semibold" OnClick="GuardarYConfirmarAsync"
+                            Disabled="@(guardando || _descargandoStock)">Guardar y confirmar consumos</SaveButton>
+            }
             <button class="btn btn-sm btn-danger app-doc-action app-doc-pdf" @onclick="ExportarPdfAsync"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Exportar PDF</button>
             @if (!ModoModal && Permisos.Permite("quirofano/pausa-seguridad"))
             {
@@ -1082,6 +1087,37 @@ else
         await CargarDatosAsync(navegar: false);
     }
 
+    private bool HayConsumosProtocolo =>
+        (!_descargadoAntisepsia && _stockAntisepsia is not null && _cantAntisepsia > 0) ||
+        (!_descargadoGasas && _stockGasas is not null && TotalGasasUsadas > 0) ||
+        (!_descargadoCompresas && _stockCompresas is not null && _cantCompresas > 0);
+
+    private async Task GuardarYConfirmarAsync()
+    {
+        if (guardando || _descargandoStock) return;
+        guardando = true;
+        try
+        {
+            if (!_descargadoAntisepsia && _stockAntisepsia is not null && _cantAntisepsia > 0)
+            {
+                await DescargarAntisepsiaAsync();
+                if (!_descargadoAntisepsia) return;
+            }
+            if (!_descargadoGasas && _stockGasas is not null && TotalGasasUsadas > 0)
+            {
+                await DescargarGasasAsync();
+                if (!_descargadoGasas) return;
+            }
+            if (!_descargadoCompresas && _stockCompresas is not null && _cantCompresas > 0)
+            {
+                await DescargarCompresasAsync();
+                if (!_descargadoCompresas) return;
+            }
+            await GuardarProtocoloAsync();
+        }
+        finally { guardando = false; }
+    }
+
     private async Task GuardarProtocoloAsync()
     {
         if (paciente == null) return;
@@ -1241,7 +1277,7 @@ else
     {
         _stockAntisepsia = prod;
         protDto.Lavado = prod.DisplayName;
-        _cantAntisepsia = Math.Min(1m, prod.DisponibleParaOrden);
+        _cantAntisepsia = 0m;
         _descargadoAntisepsia = false;
         _sugStockTipo = 0;
     }
@@ -1266,7 +1302,7 @@ else
     {
         _stockCompresas = prod;
         _filtroCompresasStock = prod.DisplayName;
-        _cantCompresas = Math.Min(1m, prod.DisponibleParaOrden);
+        _cantCompresas = 0m;
         _descargadoCompresas = false;
         _sugStockTipo = 0;
     }
