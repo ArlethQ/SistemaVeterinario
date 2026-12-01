@@ -219,7 +219,7 @@
         <div class="col-12">
             <div class="card shadow-sm border-0">
                 <div class="card-header bg-white fw-bold text-primary d-flex flex-wrap justify-content-between align-items-center gap-2">
-                    <span><i class="bi bi-eyedropper me-1"></i>Medicación Aplicada al Paciente (Descarga directa a Kardex de Inventario)</span>
+                    <span><i class="bi bi-eyedropper me-1"></i>Medicación Aplicada al Paciente</span>
                     <div class="d-flex flex-wrap align-items-center gap-2">
                         @if (!string.IsNullOrWhiteSpace(EtiquetaVentanaEvolucion))
                         {
@@ -230,7 +230,7 @@
                             <span class="badge bg-warning text-dark">@_reservasOrden.Count en reserva</span>
                         }
                         <span class="badge bg-primary">@AplicacionesVentanaEvolucion.Count aplicado(s)</span>
-                        <small class="text-muted fw-normal">Toma primero de lo reservado; sobrantes vuelven al crear nueva evolución o a las 06:01 AM</small>
+                        <small class="text-muted fw-normal">Solo lectura · Sobrantes en reserva vuelven al crear nueva evolución o a las 06:01 AM</small>
                     </div>
                 </div>
                 <div class="card-body">
@@ -238,13 +238,11 @@
                     {
                         <div class="alert alert-warning py-2 px-3 mb-3 small">
                             <div class="fw-bold mb-2">
-                                📦 Medicamentos apartados en reserva para este paciente (haz clic en <strong>Aplicar al animal</strong> para descontar del inventario solo lo aplicado):
+                                📦 Medicamentos apartados en reserva para este paciente (se descuentan al aplicarlos en Ficha 24h / Hospitalización):
                             </div>
                             <div class="d-flex flex-column gap-2">
                                 @foreach (var r in _reservasOrden)
                                 {
-                                    var keyRes = $"{r.Origen}-{r.IdRegistro}";
-                                    var cantRes = ObtenerDosisReservaPanel(keyRes, r.CantidadReservada);
                                     var yaAplicado = TotalAplicadoDeProducto(r.CodigoProducto, r.NombreProducto);
                                     <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 bg-white border rounded px-2 py-2 shadow-sm">
                                         <div>
@@ -259,114 +257,11 @@
                                                 <div class="text-muted" style="font-size:.78rem;">@r.Indicaciones</div>
                                             }
                                         </div>
-                                        <div class="d-inline-flex align-items-center gap-1">
-                                            <input type="number" min="1" max="@((int)Math.Ceiling(r.CantidadReservada))"
-                                                   class="form-control form-control-sm text-center px-1"
-                                                   style="width:62px;"
-                                                   value="@cantRes"
-                                                   @onchange="e => FijarDosisReservaPanel(keyRes, e.Value, r.CantidadReservada)" />
-                                            <span class="small text-muted me-1">@r.UnidadMedida</span>
-                                            <button type="button" class="btn btn-sm btn-success fw-semibold py-1 px-2"
-                                                    disabled="@_aplicandoDosis"
-                                                    title="Aplicar dosis al paciente ahora (consume primero de la reserva y descarga directo en Kardex de inventario)"
-                                                    @onclick="() => AplicarDesdeReservaOrdenAsync(r)">
-                                                💊 Aplicar al animal
-                                            </button>
-                                        </div>
                                     </div>
                                 }
                             </div>
                         </div>
                     }
-
-                    <div class="row g-2 mb-3 p-2 bg-light rounded border align-items-end">
-                        <div class="col-md-4 position-relative">
-                            <label class="form-label small fw-semibold">Aplicar medicamento / insumo al animal (toma primero de lo reservado) *</label>
-                            <div class="input-group input-group-sm">
-                                <input type="text" class="form-control" autocomplete="off"
-                                       @bind="_filtroAplicado"
-                                       @bind:event="oninput"
-                                       @bind:after="OnAplicadoInputChanged"
-                                       @onfocus="OnAplicadoFocus"
-                                       placeholder="Buscar en stock o reserva de esta orden..." />
-                                @if (!string.IsNullOrWhiteSpace(_filtroAplicado))
-                                {
-                                    <button type="button" class="btn btn-outline-secondary" title="Limpiar" @onclick="LimpiarProductoAplicado">
-                                        <i class="bi bi-x"></i>
-                                    </button>
-                                }
-                            </div>
-                            @if (_mostrarSugerenciasAplicado && _sugerenciasAplicado.Any())
-                            {
-                                <div class="list-group position-absolute w-100 shadow-sm mt-1" style="z-index: 1050; max-height: 200px; overflow-y: auto;">
-                                    @foreach (var prod in _sugerenciasAplicado)
-                                    {
-                                        <button type="button" class="list-group-item list-group-item-action py-1 px-2 small d-flex justify-content-between align-items-center"
-                                                @onclick="() => SeleccionarProductoAplicado(prod)">
-                                            <span>
-                                                <strong>[@prod.Number]</strong> @prod.DisplayName
-                                                <small class="text-success ms-1">(Libre: @prod.Available.ToString("0.##") @prod.BaseUnitOfMeasureCode)</small>
-                                                @if (prod.ReservadoEnOrden > 0)
-                                                {
-                                                    <span class="badge bg-warning-subtle text-dark border ms-1">Reserva orden: @prod.ReservadoEnOrden.ToString("0.##")</span>
-                                                }
-                                            </span>
-                                            <span class="text-muted ms-2">$@prod.UnitPrice.ToString("F2")</span>
-                                        </button>
-                                    }
-                                </div>
-                            }
-                        </div>
-                        <div class="col-md-2">
-                            <label class="form-label small fw-semibold">Cant. y Medida</label>
-                            <div class="input-group input-group-sm">
-                                <input type="number" min="1" step="1" class="form-control text-center" style="max-width: 72px;" onkeydown="return event.key !== '-'"
-                                       @bind="_cantidadAplicado" />
-                                <select class="form-select" @bind="_modoAplicado">
-                                    <option value="UNIDAD">@UnidadProductoAplicado</option>
-                                    @if (FactorProductoAplicado > 1m)
-                                    {
-                                        <option value="PAQUETE">Paq. (×@FactorProductoAplicado.ToString("G29"))</option>
-                                    }
-                                </select>
-                            </div>
-                            @if (_modoAplicado == "PAQUETE" && FactorProductoAplicado > 1m)
-                            {
-                                <small class="text-primary d-block mt-1 fw-semibold" style="font-size:.72rem;">
-                                    = @CantidadBaseAplicadoCalculada.ToString("0.##") @UnidadProductoAplicado
-                                </small>
-                            }
-                        </div>
-                        <div class="col-md-2">
-                            <label class="form-label small fw-semibold">Vía</label>
-                            <select class="form-select form-select-sm" @bind="_viaAplicado">
-                                @if (_viasAdministracion.Count == 0)
-                                {
-                                    <option value="IV">IV</option>
-                                    <option value="IM">IM</option>
-                                    <option value="SC">SC</option>
-                                    <option value="PO">PO</option>
-                                }
-                                else
-                                {
-                                    @foreach (var v in _viasAdministracion)
-                                    {
-                                        <option value="@v.Via">@v.Via</option>
-                                    }
-                                }
-                            </select>
-                        </div>
-                        <div class="col-md-2">
-                            <label class="form-label small fw-semibold">Detalle / Dosis</label>
-                            <input type="text" class="form-control form-control-sm" @bind="_indicacionAplicado"
-                                   placeholder="Ej: 1 pastilla, 2 ml IV..." />
-                        </div>
-                        <div class="col-md-2 d-flex align-items-end">
-                            <SaveButton Type="button" class="btn btn-sm btn-primary w-100 fw-semibold" Disabled="@_aplicandoDosis" OnClick="AgregarAplicadoConsultaAsync">
-                                <i class="bi bi-check2-circle me-1"></i>Aplicar ahora
-                            </SaveButton>
-                        </div>
-                    </div>
 
                     <div class="table-responsive">
                         <table class="table table-sm table-striped align-middle small mb-0">
