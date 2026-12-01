@@ -2611,7 +2611,9 @@ public class FarmaciaService : IFarmaciaService
                 ) VALUES (
                     @IdOrden, @Nhcl, CONVERT(VARCHAR(5), GETDATE(), 108), CAST(GETDATE() AS date), @CodigoPrincipal, @PrecioUnitario, CAST(@NuevoStock AS INT),
                     @Indicaciones, @CantidadComprada, @IdUsuario, @IdLocalidad, @NombreProducto,
-                    'RECETA SOAP', 'F', @Iniciales, @EtiquetaOrigen, @Despachador, 'A', 'ENTREGADO', 'VentaFarmacia',
+                    'RECETA SOAP', 'F', @Iniciales,
+                    CASE WHEN @ReferenciaTipo = 'FACTURA_FARMACIA' THEN 'Factura' ELSE 'Farmacia' END,
+                    @Despachador, 'A', 'ENTREGADO', 'VentaFarmacia',
                     'IVA0', CAST(@CodProdFinal AS VARCHAR(50)), @UnidadMedida, @Bodega,
                     'Receta SOAP Orden #' + CAST(@IdOrden AS VARCHAR(20)) + ' · ' + @PacienteRef
                 );

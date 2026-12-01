@@ -1240,27 +1240,23 @@ public class AuthService : IAuthService
 
     private const string AlcanceLocalidadUsuario = """
         (
-            (u.user_tipouser_numero = 1 AND LOWER(RTRIM(u.user_login)) = 'admin')
-            OR (
-                (u.idEmpresa = l.idEmpresa AND EXISTS (
-                    SELECT 1 FROM EMPRESA e WHERE e.idEmpresa = u.idEmpresa AND e.estado = 1)
-                 OR (u.idEmpresa IS NULL AND l.idEmpresa IS NULL))
-                AND (u.user_tipouser_numero IN (1, 4, 12) OR EXISTS (
-                    SELECT 1 FROM vt_usuarioLocalidades ul
-                    WHERE ul.ul_idUsuario = u.user_numero AND ul.ul_idLocalidad = l.loc_id
-                      AND ISNULL(ul.ul_estado, 'A') = 'A'))
-            )
+            (u.idEmpresa = l.idEmpresa AND EXISTS (
+                SELECT 1 FROM EMPRESA e WHERE e.idEmpresa = u.idEmpresa AND e.estado = 1)
+             OR (u.idEmpresa IS NULL AND l.idEmpresa IS NULL))
+            AND (u.user_tipouser_numero IN (1, 4, 12) OR EXISTS (
+                SELECT 1 FROM vt_usuarioLocalidades ul
+                WHERE ul.ul_idUsuario = u.user_numero AND ul.ul_idLocalidad = l.loc_id
+                  AND ISNULL(ul.ul_estado, 'A') = 'A'))
         )
         """;
 
     private const string AlcanceUsuarioAdministrado = """
         EXISTS (SELECT 1 FROM vt_usuarios actor
             WHERE actor.user_numero = @Actor AND actor.user_estado = 'A' AND actor.user_tipouser_numero = 1
-              AND (LOWER(RTRIM(actor.user_login)) = 'admin'
-                OR (LOWER(RTRIM(u.user_login)) <> 'admin'
-                    AND ((u.idEmpresa = actor.idEmpresa AND EXISTS (
-                        SELECT 1 FROM EMPRESA e WHERE e.idEmpresa = actor.idEmpresa AND e.estado = 1))
-                      OR (u.idEmpresa IS NULL AND actor.idEmpresa IS NULL)))))
+              AND (LOWER(RTRIM(u.user_login)) <> 'admin' OR u.user_numero = actor.user_numero)
+              AND ((u.idEmpresa = actor.idEmpresa AND EXISTS (
+                    SELECT 1 FROM EMPRESA e WHERE e.idEmpresa = actor.idEmpresa AND e.estado = 1))
+                   OR (u.idEmpresa IS NULL AND actor.idEmpresa IS NULL)))
         """;
 
     // Recupera el vínculo de usuarios antiguos solamente cuando todas sus asignaciones
@@ -1283,7 +1279,7 @@ public class AuthService : IAuthService
                   SELECT 1 FROM dbo.vt_usuarios actor
                   WHERE actor.user_numero = @Administrador AND actor.user_estado = 'A'
                     AND actor.user_tipouser_numero = 1
-                    AND (actor.idEmpresa = e.idEmpresa OR LOWER(RTRIM(actor.user_login)) = 'admin')
+                    AND actor.idEmpresa = e.idEmpresa
               ));
             """, new { Usuario = usuario, Administrador = administrador });
 
@@ -1332,16 +1328,11 @@ public class AuthService : IAuthService
             FROM vt_localidades l JOIN vt_usuarios u ON u.user_numero = @Actor
             LEFT JOIN dbo.EMPRESA e ON e.idEmpresa = l.idEmpresa
             JOIN vt_usuarios titular ON titular.user_numero = @Titular
-            LEFT JOIN vt_localidades actual ON actual.loc_id = @LocalidadActual
-            CROSS APPLY (SELECT CASE
-                WHEN @UsuarioAdministrado = 0 AND u.user_tipouser_numero = 1 AND LOWER(RTRIM(u.user_login)) = 'admin'
-                    THEN actual.idEmpresa
-                ELSE titular.idEmpresa END AS Empresa) alcance
-            WHERE (@SoloEmpresa = 0 OR l.idEmpresa = alcance.Empresa OR (l.idEmpresa IS NULL AND alcance.Empresa IS NULL))
+            WHERE (@SoloEmpresa = 0 OR l.idEmpresa = titular.idEmpresa OR (l.idEmpresa IS NULL AND titular.idEmpresa IS NULL))
                 AND (l.idEmpresa IS NULL OR e.estado = 1)
                 AND u.user_estado = 'A' AND ISNULL(l.loc_estado, 'A') = 'A' AND
             """ + " " + AlcanceLocalidadUsuario + " ORDER BY l.loc_descripcion";
-        try { return (await _sql.QueryAsync<CatalogoItemGenericoDto>(sql, new { Actor = _session.IdUser, SoloEmpresa = soloEmpresa || usuarioAdministradoId != 0, Titular = usuarioAdministradoId == 0 ? _session.IdUser : usuarioAdministradoId, UsuarioAdministrado = usuarioAdministradoId, LocalidadActual = _session.Localidad })).ToList(); }
+        try { return (await _sql.QueryAsync<CatalogoItemGenericoDto>(sql, new { Actor = _session.IdUser, SoloEmpresa = soloEmpresa || usuarioAdministradoId != 0, Titular = usuarioAdministradoId == 0 ? _session.IdUser : usuarioAdministradoId })).ToList(); }
         catch { return []; }
     }
 
