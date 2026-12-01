@@ -1366,6 +1366,7 @@ else
                 Hora = DateTime.Now.ToString("HH:mm"),
                 IndicacionesProd = indicaciones,
                 Modulo = modulo,
+                ClaveConsumoFicha = $"Protocolo/{_idCirugiaActiva}/{modulo}",
                 MedBodega = actual.Location,
                 MedMedida = actual.BaseUnitOfMeasureCode,
                 Iniciales = Session.CurrentUser?.Iniciales ?? "QX",

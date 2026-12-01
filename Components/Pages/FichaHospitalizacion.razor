@@ -109,6 +109,16 @@
         </div>
     </div>
 
+    @if (FormatoActualizado && Permisos.Permite("hospitalizacion/calculadora-infusiones"))
+    {
+        <details @key="(IdOrden, Nhcl)" class="card ficha-panel mb-3 no-print">
+            <summary class="card-header ficha-section ficha-calculadora">
+                <i class="bi bi-calculator me-1" aria-hidden="true"></i> Calculadora de infusiones
+            </summary>
+            <CalculadoraInfusiones IntegradaEnFicha="true" />
+        </details>
+    }
+
     @if (!string.IsNullOrEmpty(_mensajeAlerta))
     {
         <div class="alert @(_esError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2 small no-print">
@@ -314,7 +324,12 @@
                                     <td class="fw-bold text-muted">@row.Fila</td>
                                     <td class="p-1">
                                         <input type="text" class="form-control form-control-sm px-1 py-0"
-                                               @bind="row.Medicacion" disabled="@_sheet.Cerrada" />
+                                               @bind="row.Medicacion" readonly="@(_sheet.DetalleActualizado?.ProductosCatalogo.ContainsKey("Medicacion/" + row.Fila) == true && !string.IsNullOrWhiteSpace(row.Medicacion))" disabled="@_sheet.Cerrada" />
+                                        @if (_sheet.DetalleActualizado?.ProductosCatalogo.ContainsKey("Medicacion/" + row.Fila) == true && !_sheet.Cerrada)
+                                        {
+                                            <button type="button" class="btn btn-link btn-sm p-0 no-print" disabled="@_guardando"
+                                                    @onclick='() => QuitarProductoFicha("Medicacion/" + row.Fila, () => row.Medicacion = "")'>Quitar</button>
+                                        }
                                     </td>
                                     <td class="p-1">
                                         <input type="number" min="0" step="0.01" class="form-control form-control-sm ficha-numero px-1 py-0 text-center"
@@ -395,7 +410,12 @@
                                     <td class="fw-bold text-muted">@row.Fila</td>
                                     <td class="p-1">
                                         <input type="text" class="form-control form-control-sm px-1 py-0"
-                                               @bind="row.Alimentacion" disabled="@_sheet.Cerrada" />
+                                               @bind="row.Alimentacion" readonly="@(_sheet.DetalleActualizado?.ProductosCatalogo.ContainsKey("Alimentacion/" + row.Fila) == true && !string.IsNullOrWhiteSpace(row.Alimentacion))" disabled="@_sheet.Cerrada" />
+                                        @if (_sheet.DetalleActualizado?.ProductosCatalogo.ContainsKey("Alimentacion/" + row.Fila) == true && !_sheet.Cerrada)
+                                        {
+                                            <button type="button" class="btn btn-link btn-sm p-0 no-print" disabled="@_guardando"
+                                                    @onclick='() => QuitarProductoFicha("Alimentacion/" + row.Fila, () => row.Alimentacion = "")'>Quitar</button>
+                                        }
                                     </td>
                                     <td class="p-1">
                                         <input type="number" min="0" step="0.1" class="form-control form-control-sm ficha-numero px-1 py-0 text-center"
@@ -690,7 +710,13 @@
                                                        inputmode="@(numerico ? "decimal" : null)" maxlength="200"
                                                        class="form-control form-control-sm @(numerico ? "ficha-numero" : "")"
                                                        disabled="@(_sheet.Cerrada || _guardando)" aria-label="@($"{etiqueta} · {encabezados[columna]}")"
+                                                       readonly="@(columna == 0 && detalle.ProductosCatalogo.ContainsKey(clave))"
                                                        @bind:get="detalle.Obtener(clave)" @bind:set="v => detalle.Registrar(clave, v)" />
+                                                @if (columna == 0 && detalle.ProductosCatalogo.ContainsKey(clave) && !_sheet.Cerrada)
+                                                {
+                                                    <button type="button" class="btn btn-link btn-sm p-0 no-print" disabled="@_guardando"
+                                                            @onclick="() => QuitarProductoFicha(clave, () => detalle.Registrar(clave, null))">Quitar</button>
+                                                }
                                             </td>
                                         }
                                     }
@@ -1111,7 +1137,11 @@
     {
         if (_sheet.Cerrada || _guardando) return;
         var libre = _sheet.Bloque1Medicacion.FirstOrDefault(x => string.IsNullOrWhiteSpace(x.Medicacion));
-        if (libre is not null) libre.Medicacion = producto.DisplayName;
+        if (libre is not null)
+        {
+            libre.Medicacion = producto.DisplayName;
+            _sheet.DetalleActualizado?.VincularProducto($"Medicacion/{libre.Fila}", producto);
+        }
         else MostrarError(null, "No existen filas libres en medicación");
     }
 
@@ -1124,7 +1154,11 @@
     {
         if (_sheet.Cerrada || _guardando) return;
         var libre = _sheet.Bloque2Alimentacion.FirstOrDefault(x => string.IsNullOrWhiteSpace(x.Alimentacion));
-        if (libre is not null) libre.Alimentacion = producto.DisplayName;
+        if (libre is not null)
+        {
+            libre.Alimentacion = producto.DisplayName;
+            _sheet.DetalleActualizado?.VincularProducto($"Alimentacion/{libre.Fila}", producto);
+        }
         else MostrarError(null, "No existen filas libres en alimentación");
     }
 
@@ -1157,10 +1191,18 @@
             var clave = seccion.Clave(fila, 0);
             if (!string.IsNullOrWhiteSpace(detalle.Obtener(clave))) continue;
             detalle.Registrar(clave, producto.DisplayName);
+            detalle.VincularProducto(clave, producto);
             return;
         }
 
         MostrarError(null, $"No hay filas libres en {seccion.Titulo}.");
+    }
+
+    private void QuitarProductoFicha(string clave, Action limpiar)
+    {
+        if (_guardando || _sheet.Cerrada) return;
+        _sheet.DetalleActualizado?.ProductosCatalogo.Remove(clave);
+        limpiar();
     }
 
     private async Task AgregarNotaAsync(string tipo)

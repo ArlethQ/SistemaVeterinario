@@ -89,6 +89,30 @@ public class SqlDataService : ISqlDataService
                     END;
                     IF COL_LENGTH('dbo.vt_salidaClinicaLote', 'Merma') IS NULL
                         ALTER TABLE dbo.vt_salidaClinicaLote ADD Merma decimal(18,4) NOT NULL DEFAULT 0;
+                    IF OBJECT_ID(N'dbo.hvt_ficha_hospitalizacion_detalle', N'U') IS NULL
+                    BEGIN
+                        CREATE TABLE dbo.hvt_ficha_hospitalizacion_detalle (
+                            idorden int NOT NULL, nhcl int NOT NULL, hoja int NOT NULL, datos nvarchar(max) NOT NULL,
+                            PRIMARY KEY (idorden, nhcl, hoja), CHECK (ISJSON(datos) = 1)
+                        );
+                    END;
+                    IF COL_LENGTH('dbo.qvt_productosUtilizados', 'claveConsumoFicha') IS NULL
+                        ALTER TABLE dbo.qvt_productosUtilizados ADD claveConsumoFicha varchar(100) NULL;
+                    IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.qvt_productosUtilizados')
+                                   AND name = 'UX_qvt_productosUtilizados_ConsumoFicha')
+                        EXEC(N'CREATE UNIQUE INDEX UX_qvt_productosUtilizados_ConsumoFicha
+                            ON dbo.qvt_productosUtilizados (ordenId, claveConsumoFicha) WHERE claveConsumoFicha IS NOT NULL');
+                    IF OBJECT_ID(N'dbo.hvt_ficha_consumo', N'U') IS NULL
+                    BEGIN
+                        CREATE TABLE dbo.hvt_ficha_consumo (
+                            IdOrden int NOT NULL, Nhcl int NOT NULL, Hoja int NOT NULL,
+                            Aplicacion nvarchar(140) NOT NULL, Origen char(3) NOT NULL, IdRegistro int NOT NULL,
+                            Cantidad decimal(18,4) NOT NULL CHECK (Cantidad > 0), SalidaPropia bit NOT NULL,
+                            PRIMARY KEY (IdOrden, Nhcl, Hoja, Aplicacion, Origen, IdRegistro)
+                        );
+                        CREATE INDEX IX_hvt_ficha_consumo_Salida
+                            ON dbo.hvt_ficha_consumo (Origen, IdRegistro) INCLUDE (Cantidad);
+                    END;
                     IF OBJECT_ID(N'dbo.vt_proformaCargosManuales', N'U') IS NULL
                     BEGIN
                         CREATE TABLE dbo.vt_proformaCargosManuales (

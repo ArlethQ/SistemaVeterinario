@@ -258,7 +258,10 @@ public class FarmaciaService : IFarmaciaService
             BEGIN
                 SELECT TOP 1 @CodProdInt = p.CODIGO
                 FROM dbo.PRODUCTO p
-                WHERE p.CODIGO_PRINCIPAL = @CodProdStr OR CAST(p.CODIGO AS VARCHAR(50)) = @CodProdStr;
+                WHERE p.CODIGO_PRINCIPAL = @CodProdStr OR CAST(p.CODIGO AS VARCHAR(50)) = @CodProdStr
+                ORDER BY CASE WHEN CAST(p.CODIGO AS VARCHAR(50)) = @CodProdStr AND EXISTS (
+                    SELECT 1 FROM dbo.qvt_productosUtilizados q WHERE @OrigenTabla = 'QUI' AND q.id = @IdRegistro
+                        AND q.modulo = 'FichaHospital') THEN 0 ELSE 1 END, p.CODIGO;
             END
 
             IF @CodProdInt <= 0
@@ -281,6 +284,7 @@ public class FarmaciaService : IFarmaciaService
             FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
             WHERE e.codigo_producto = @CodProdInt
               AND e.id_sucursal = @IdLocalidad
+              AND e.id_empresa = (SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id = @IdLocalidad)
             ORDER BY e.stock_actual DESC;
 
             DECLARE @ReservadoOrden DECIMAL(18,4) = 0;
@@ -464,7 +468,7 @@ public class FarmaciaService : IFarmaciaService
             IF @RestanteLote > 0
                 INSERT INTO dbo.vt_salidaClinicaLote
                     (Origen, IdRegistro, IdLote, IdOrden, IdLocalidad, IdEmpresa, CodigoProducto, Cantidad)
-                VALUES (@OrigenTabla, @IdRegistro, @IdLote, @SalidaOrdenId, @IdLocalidad, @IdEmpresa, @CodProdInt, @RestanteLote);
+                VALUES (@OrigenTabla, @IdRegistro, 0, @SalidaOrdenId, @IdLocalidad, @IdEmpresa, @CodProdInt, @RestanteLote);
 
             DECLARE @SelloEntrega VARCHAR(300) = 'Entregado por ' + @Despachador + ' (' + CONVERT(VARCHAR(16), GETDATE(), 120) + ')';
 
@@ -499,7 +503,7 @@ public class FarmaciaService : IFarmaciaService
             IF @Directo = 1 COMMIT TRANSACTION;
             SELECT CASE WHEN @Directo = 1 THEN @IdRegistro ELSE 1 END;";
 
-    internal static string GuardarSalidaClinica(string insercionSql, string origen) => $@"
+    internal static string GuardarSalidaClinica(string insercionSql, string origen, string antesDeInsertar = "") => $@"
         SET XACT_ABORT ON;
         BEGIN TRANSACTION;
         IF NOT EXISTS (
@@ -512,6 +516,7 @@ public class FarmaciaService : IFarmaciaService
             SELECT -1;
             RETURN;
         END;
+        {antesDeInsertar}
         {insercionSql}
         DECLARE @IdRegistro int = CONVERT(int, SCOPE_IDENTITY());
         DECLARE @OrigenTabla char(3) = '{origen}', @Directo bit = 1;
@@ -533,12 +538,7 @@ public class FarmaciaService : IFarmaciaService
             ORDER BY d.IdLote;
             """, new { Origen = origen, Registro = registro, Localidad = localidad })).ToList();
 
-    public async Task<bool> DevolverSalidaClinicaAsync(string origen, int registro, long lote, decimal cantidad, int localidad, int usuario, bool merma)
-    {
-        if (origen is not ("MON" or "QUI") || cantidad <= 0 || decimal.Round(cantidad, 4) != cantidad || usuario <= 0)
-            return false;
-
-        var actualizado = await _db.ExecuteScalarAsync<int>("""
+    internal const string DevolverSalidaClinicaSql = """
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;
 
@@ -551,6 +551,18 @@ public class FarmaciaService : IFarmaciaService
             IF @Orden IS NULL OR NOT EXISTS (
                 SELECT 1 FROM dbo.vt_ordenAtencion WITH (UPDLOCK, HOLDLOCK)
                 WHERE ordenAten_id = @Orden AND (ISNULL(ordenaten_factura, 'N') <> 'S' OR ordenaten_numfacBC LIKE 'PROF-%')
+            )
+            BEGIN
+                ROLLBACK TRANSACTION;
+                SELECT 0;
+                RETURN;
+            END;
+
+            IF @RevertirFicha = 0 AND (
+                ISNULL((SELECT SUM(Cantidad - Devuelto - Merma) FROM dbo.vt_salidaClinicaLote
+                        WHERE Origen = @Origen AND IdRegistro = @Registro), 0) - @Cantidad
+                < ISNULL((SELECT SUM(Cantidad) FROM dbo.hvt_ficha_consumo
+                          WHERE Origen = @Origen AND IdRegistro = @Registro), 0)
             )
             BEGIN
                 ROLLBACK TRANSACTION;
@@ -618,7 +630,14 @@ public class FarmaciaService : IFarmaciaService
 
             COMMIT TRANSACTION;
             SELECT 1;
-            """, new { Origen = origen, Registro = registro, Lote = lote, Cantidad = cantidad, Localidad = localidad, Usuario = usuario, Merma = merma });
+            """;
+
+    public async Task<bool> DevolverSalidaClinicaAsync(string origen, int registro, long lote, decimal cantidad, int localidad, int usuario, bool merma)
+    {
+        if (origen is not ("MON" or "QUI") || cantidad <= 0 || decimal.Round(cantidad, 4) != cantidad || usuario <= 0)
+            return false;
+
+        var actualizado = await _db.ExecuteScalarAsync<int>(DevolverSalidaClinicaSql, new { Origen = origen, Registro = registro, Lote = lote, Cantidad = cantidad, Localidad = localidad, Usuario = usuario, Merma = merma, RevertirFicha = false });
         if (actualizado == 1)
             _inventarioService.InvalidarCacheCatalogo();
         return actualizado == 1;

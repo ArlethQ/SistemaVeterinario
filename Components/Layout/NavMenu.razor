@@ -51,7 +51,7 @@
                 }
             }
 
-            @if (TieneAlguno(RutasAdmision) || (Session.TipoUser != 2 && TienePermiso("admision/triaje")))
+            @if (TieneAlguno(RutasAdmision) || (Session.TipoUser != 2 && TienePermiso("admision/triaje")) || TienePermiso("seguimiento/clinico"))
             {
                 <span class="menu-section-label">Gestión</span>
                 @if (TieneAlguno(RutasAdmision))
@@ -80,6 +80,10 @@
                         <summary><MenuIcon Name="kardex" /><span>Auxiliares</span><i>⌄</i></summary>
                         <div class="submenu"><NavLink href="admision/triaje">Triaje de ingreso</NavLink></div>
                     </details>
+                }
+                @if (TienePermiso("seguimiento/clinico"))
+                {
+                    <NavLink class="menu-link" href="seguimiento/clinico"><MenuIcon Name="consultation" /><span>Seguimiento clínico</span></NavLink>
                 }
             }
 
@@ -111,10 +115,6 @@
                             @if (TienePermiso("hospitalizacion/fichas-complementarias"))
                             {
                                 <NavLink href="hospitalizacion/fichas-complementarias">Transfusiones sanguíneas</NavLink>
-                            }
-                            @if (TienePermiso("hospitalizacion/calculadora-infusiones"))
-                            {
-                                <NavLink href="hospitalizacion/calculadora-infusiones">Calculadora de infusiones</NavLink>
                             }
                         </div>
                     </details>
@@ -177,10 +177,6 @@
                             @if (TienePermiso("consulta/autorizaciones"))
                             {
                                 <NavLink href="consulta/autorizaciones">Consentimientos y alta</NavLink>
-                            }
-                            @if (TienePermiso("seguimiento/clinico"))
-                            {
-                                <NavLink href="seguimiento/clinico">Seguimiento clínico</NavLink>
                             }
                             @if (TienePermiso("consulta/imprimir-fichas"))
                             {
@@ -701,8 +697,7 @@
         "consulta/evoluciones",
         "hospitalizacion/ficha",
         "hospitalizacion/monitoreo",
-        "hospitalizacion/fichas-complementarias",
-        "hospitalizacion/calculadora-infusiones"
+        "hospitalizacion/fichas-complementarias"
     ];
 
     private static readonly string[] RutasQuirofano =
@@ -722,7 +717,6 @@
         "consulta/recetario",
         "consulta/recetario/sin-orden",
         "consulta/autorizaciones",
-        "seguimiento/clinico",
         "consulta/imprimir-fichas"
     ];
 

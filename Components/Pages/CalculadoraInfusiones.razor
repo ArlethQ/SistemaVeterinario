@@ -1,8 +1,13 @@
 @page "/hospitalizacion/calculadora-infusiones"
 
-<PageTitle>Calculadora de infusiones — e-ForVets</PageTitle>
+@if (!IntegradaEnFicha)
+{
+    <PageTitle>Calculadora de infusiones - e-ForVets</PageTitle>
+}
 
 <div class="container-fluid py-3 infusion-page">
+    @if (!IntegradaEnFicha)
+    {
     <div class="infusion-titlebar shadow-sm mb-3">
         <div><div class="clinical-kicker">HOSPITALIZACIÓN 24 HORAS</div><h4 class="mb-1 fw-bold">💧 Calculadora de infusiones</h4><div class="small opacity-75">Preparación matemática con conversión explícita de unidades y doble verificación.</div></div>
         @if (Permisos.Permite("hospitalizacion/ficha"))
@@ -10,6 +15,7 @@
             <a href="/hospitalizacion/ficha" class="btn btn-sm btn-light fw-semibold">🏥 Volver a hospitalización</a>
         }
     </div>
+    }
     <div class="card border-0 shadow-sm mb-3 overflow-hidden">
         <div class="card-header infusion-section"><span class="section-index">1</span><span><strong>DATOS DE LA PRESCRIPCIÓN Y PREPARACIÓN</strong><small>Complete únicamente valores confirmados por el médico prescriptor.</small></span></div>
         <div class="card-body">
@@ -62,6 +68,7 @@
 </div>
 
 @code {
+    [Parameter] public bool IntegradaEnFicha { get; set; }
     [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
     private string Paciente="",Farmaco="",Diluyente="",Prescriptor="",UnidadDosis="mcg/kg/h",UnidadConcentracion="mcg/ml",Error="";
     private decimal PesoKg,VolumenFinalMl,VelocidadMlHora,Dosis,Concentracion; private bool VerificacionIndependiente; private CalculoResultado? Resultado;

@@ -397,20 +397,42 @@ public class QuirofanoService : IQuirofanoService
         if (prod.CantProd <= 0 || (prod.StockProd > 0 && prod.CantProd > prod.StockProd))
             return false;
 
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, prod.OrdenId, prod.Nhcl);
         try
         {
             const string sqlInsert = @"
                 INSERT INTO qvt_productosUtilizados (
                     ordenId, nhcl, hora, fecha, codigoprod, precioprod, stockprod, indicacionesprod,
                     cantprod, usuario, localidad, proddescripcion, via, origen, iniciales, funcion,
-                    funcionario, estado, modulo, tipo
+                    funcionario, estado, modulo, tipo, claveConsumoFicha
                 ) VALUES (
                     @OrdenId, @Nhcl, @Hora, @Fecha, @CodigoProd, @PrecioProd, @StockProd, @IndicacionesProd,
                     @CantProd, @Usuario, @Localidad, @ProdDescripcion, @Via, 'E', @Iniciales, @Funcion,
-                    @Funcionario, 'Vigente', @Modulo, 'M'
+                    @Funcionario, 'Vigente', @Modulo, 'M', @ClaveConsumoFicha
                 );";
 
-            int idCreado = await _db.ExecuteScalarAsync<int>(FarmaciaService.GuardarSalidaClinica(sqlInsert, "QUI"), new
+            const string verificarConsumo = """
+                IF @ClaveConsumoFicha IS NOT NULL
+                BEGIN
+                    DECLARE @ConsumoRegistrado int;
+                    SELECT @ConsumoRegistrado = id FROM dbo.qvt_productosUtilizados WITH (UPDLOCK, HOLDLOCK)
+                    WHERE ordenId = @OrdenId AND claveConsumoFicha = @ClaveConsumoFicha;
+                    IF @ConsumoRegistrado IS NOT NULL
+                    BEGIN
+                        DECLARE @ConsumoValido bit = CASE WHEN EXISTS (
+                            SELECT 1 FROM dbo.qvt_productosUtilizados q
+                            JOIN dbo.vt_salidaClinicaLote s ON s.Origen = 'QUI' AND s.IdRegistro = q.id
+                            WHERE q.id = @ConsumoRegistrado AND ISNULL(q.estado, 'Vigente') IN ('Vigente', 'A')
+                              AND RTRIM(q.codigoprod) = @CodigoProd AND q.cantprod = @CantProd
+                              AND s.Cantidad > s.Devuelto
+                        ) THEN 1 ELSE 0 END;
+                        COMMIT TRANSACTION;
+                        SELECT CASE WHEN @ConsumoValido = 1 THEN @ConsumoRegistrado ELSE -1 END;
+                        RETURN;
+                    END;
+                END;
+                """;
+            int idCreado = await _db.ExecuteScalarAsync<int>(FarmaciaService.GuardarSalidaClinica(sqlInsert, "QUI", verificarConsumo), new
             {
                 prod.OrdenId,
                 prod.Nhcl,
@@ -428,7 +450,8 @@ public class QuirofanoService : IQuirofanoService
                 Iniciales = string.IsNullOrWhiteSpace(prod.Iniciales) ? "AN" : prod.Iniciales,
                 Funcion = string.IsNullOrWhiteSpace(prod.Funcion) ? "Anestesiólogo" : prod.Funcion,
                 Funcionario = string.IsNullOrWhiteSpace(prod.Funcionario) ? "Anestesiólogo" : prod.Funcionario,
-                prod.Modulo
+                prod.Modulo,
+                prod.ClaveConsumoFicha
             });
 
             if (idCreado > 0)

@@ -70,6 +70,7 @@ public class PreAnestesiaDto
 
 public class ProductoQuirofanoDto
 {
+    public string? ClaveConsumoFicha { get; set; }
     public int Id { get; set; }
     public int OrdenId { get; set; }
     public int Nhcl { get; set; }
@@ -579,6 +580,7 @@ public class FarmacoExtraAnestesiaAvaDto
     public decimal PrecioUnitario { get; set; }
     public decimal? CantidadDescarga { get; set; }
     public bool DescargadoInventario { get; set; }
+    public Guid IdConsumoFicha { get; set; }
 }
 
 public class ProductoAnestesiaInhalatoriaDto
@@ -603,6 +605,7 @@ public class FarmacoPremedicacionAvaDto
     public decimal PrecioUnitario { get; set; }
     public decimal? CantidadDescarga { get; set; }
     public bool DescargadoInventario { get; set; }
+    public Guid IdConsumoFicha { get; set; }
 }
 
 public class FarmacoInduccionAvaDto
@@ -618,6 +621,7 @@ public class FarmacoInduccionAvaDto
     public decimal PrecioUnitario { get; set; }
     public decimal? CantidadDescarga { get; set; }
     public bool DescargadoInventario { get; set; }
+    public Guid IdConsumoFicha { get; set; }
 }
 
 public class FluidoAnestesiaAvaDto
@@ -631,6 +635,7 @@ public class FluidoAnestesiaAvaDto
     public decimal PrecioUnitario { get; set; }
     public decimal? CantidadDescarga { get; set; }
     public bool DescargadoInventario { get; set; }
+    public Guid IdConsumoFicha { get; set; }
 }
 
 public class IntervaloMonitorizacionAvaDto

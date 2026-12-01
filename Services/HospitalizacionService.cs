@@ -52,7 +52,7 @@ public interface IHospitalizacionService
     Task<bool> OrdenRequiereCirugiaAsync(int idOrden);
 }
 
-public class HospitalizacionService : IHospitalizacionService
+public partial class HospitalizacionService : IHospitalizacionService
 {
     private readonly ISqlDataService _db;
     private readonly IInventarioService _inventarioService;
@@ -739,6 +739,7 @@ public class HospitalizacionService : IHospitalizacionService
         ArgumentNullException.ThrowIfNull(sheet);
         if (sheet.IdOrden <= 0 || sheet.Nhcl <= 0 || sheet.Hoja <= 0)
             throw new ArgumentException("La orden, NHCL y hoja son obligatorios para guardar la ficha.");
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, sheet.IdOrden, sheet.Nhcl);
         await ValidarOrdenPacienteAsync(sheet.IdOrden, sheet.Nhcl);
         if (sheet.DiasHospitalizacion <= 0)
             throw new ArgumentException("El día de hospitalización debe ser mayor que cero.");
@@ -753,7 +754,7 @@ public class HospitalizacionService : IHospitalizacionService
         ValidarFilas(sheet.Bloque2Alimentacion, 5, "alimentación");
         ValidarFilas(sheet.Bloque3Fluidoterapia, 7, "fluidoterapia");
 
-        var sql = new StringBuilder("SET XACT_ABORT ON; BEGIN TRANSACTION;");
+        var sql = new StringBuilder();
         sql.Append("""
             IF EXISTS (SELECT 1 FROM vt_ordenAtencion WITH (UPDLOCK, HOLDLOCK)
                        WHERE ordenAten_id=@IdOrden AND cierrehospi='S')
@@ -789,9 +790,21 @@ public class HospitalizacionService : IHospitalizacionService
                 ("mlh", "MlH"), ("gotas", "Gotas")
             ]);
         }
-        if (sheet.DetalleActualizado is not null)
+        await using var connection = new SqlConnection(_db.GetConnectionString());
+        await connection.OpenAsync();
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
+        var revision = await SincronizarConsumosFichaAsync(connection, transaction, sheet, idUsuario);
+
+        if (sheet.DetalleActualizado is { } detalle)
         {
-            parametros.Add("DetalleFicha", JsonSerializer.Serialize(sheet.DetalleActualizado));
+            parametros.Add("DetalleFicha", JsonSerializer.Serialize(new DetalleFichaHospitalizacion
+            {
+                Valores = detalle.Valores,
+                ProductosCatalogo = detalle.ProductosCatalogo,
+                FluidoterapiaIntegrada = detalle.FluidoterapiaIntegrada,
+                FilasPlanFluidoterapia = detalle.FilasPlanFluidoterapia,
+                Revision = revision
+            }));
             sql.Append("""
                 UPDATE dbo.hvt_ficha_hospitalizacion_detalle WITH (UPDLOCK, HOLDLOCK)
                 SET datos=@DetalleFicha
@@ -802,11 +815,13 @@ public class HospitalizacionService : IHospitalizacionService
                 """);
         }
 
-        sql.Append("COMMIT TRANSACTION;");
-
-        await using var connection = new SqlConnection(_db.GetConnectionString());
-        await connection.OpenAsync();
-        await connection.ExecuteAsync(sql.ToString(), parametros, commandTimeout: 15);
+        await connection.ExecuteAsync(sql.ToString(), parametros, transaction, commandTimeout: 30);
+        await transaction.CommitAsync();
+        if (sheet.DetalleActualizado is { } detalleGuardado)
+        {
+            detalleGuardado.Revision = revision;
+            _inventarioService.InvalidarCacheCatalogo();
+        }
 
         await _db.RegistrarBitacoraAsync(
             $"Guardó Ficha Hospitalización Orden={sheet.IdOrden} Hoja={sheet.Hoja}",

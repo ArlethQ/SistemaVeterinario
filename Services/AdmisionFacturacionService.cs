@@ -2870,21 +2870,22 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             SELECT m.id AS IdRegistro, m.ordenId AS IdOrden, 'HOSPITALIZACION' AS OrigenModulo,
                    ISNULL(d.CodigoProducto, TRY_CONVERT(int, m.med_iddinamics)) AS CodigoProducto, RTRIM(CONVERT(varchar(50), m.codigoprod)) AS CodigoItemBc,
                    ISNULL(m.proddescripcion, '') AS DescripcionItem, ISNULL(d.Cantidad, m.cantprod) AS Cantidad,
-                   ISNULL(m.precioprod, 0) AS PrecioUnitario, ISNULL(m.fecha, GETDATE()) AS FechaCargo
+                   ISNULL(m.precioprod, 0) AS PrecioUnitario, ISNULL(m.fecha, GETDATE()) AS FechaCargo, 'MON' AS OrigenRegistro
             FROM dbo.hvt_cabMonitoreoMedBC m
             LEFT JOIN Salidas d ON d.Origen = 'MON' AND d.IdRegistro = m.id
             WHERE m.ordenId = @IdOrden AND m.modulo = 'Monitoreo' AND ISNULL(m.estado, 'A') = 'A'
               AND (d.IdRegistro IS NOT NULL OR m.grupo = 'ENTREGADO')
             UNION ALL
             SELECT q.id, q.ordenId,
-                   CASE WHEN q.modulo = 'EnfermeriaIng' OR
+                   CASE WHEN q.modulo IN ('EnfermeriaIng', 'FichaHospital') OR
                              (q.modulo = 'EnCirugia' AND @RequiereCirugia = 0 AND @RequiereHospitalizacion = 1)
                         THEN 'HOSPITALIZACION' ELSE 'QUIROFANO' END,
                    d.CodigoProducto, RTRIM(CONVERT(varchar(50), q.codigoprod)),
-                   ISNULL(q.proddescripcion, ''), ISNULL(d.Cantidad, q.cantprod), ISNULL(q.precioprod, 0), ISNULL(q.fecha, GETDATE())
+                   ISNULL(q.proddescripcion, ''), ISNULL(d.Cantidad, q.cantprod), ISNULL(q.precioprod, 0), ISNULL(q.fecha, GETDATE()), 'QUI'
             FROM dbo.qvt_productosUtilizados q
             LEFT JOIN Salidas d ON d.Origen = 'QUI' AND d.IdRegistro = q.id
             WHERE q.ordenId = @IdOrden AND ISNULL(q.estado, 'Vigente') IN ('Vigente', 'A')
+              AND (ISNULL(q.modulo, '') <> 'FichaHospital' OR d.Cantidad > 0)
               AND (d.IdRegistro IS NOT NULL OR ISNULL(q.observaciones, '') LIKE '%[[]FARMACIA:ENTREGADO]%' )
         )
         """;
@@ -3575,7 +3576,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         var proceso = (await ConsultarOrdenesCerradasAsync("", soloProcesos: true, idOrden: idOrden)).SingleOrDefault();
         IEnumerable<OrdenProductoQueryRow> clinicos = proceso is null ? [] : await _db.QueryAsync<OrdenProductoQueryRow>(ConsumosClinicosSql + """
 
-            SELECT CONCAT('CONSUMO_', c.OrigenModulo) AS Origen, c.IdRegistro AS SecOrigen,
+            SELECT CASE WHEN c.OrigenModulo = 'HOSPITALIZACION' AND c.OrigenRegistro = 'QUI' THEN 'CONSUMO_FICHA_HOSPITAL'
+                        ELSE CONCAT('CONSUMO_', c.OrigenModulo) END AS Origen, c.IdRegistro AS SecOrigen,
                    ISNULL(p.CODIGO, 0) AS CodProducto, c.CodigoItemBc AS CodPrincipal,
                    c.DescripcionItem AS Descripcion, c.Cantidad, c.PrecioUnitario,
                    ISNULL(p.CODIGOIMPUESTO, '2') AS CodigoImpuestoSri,

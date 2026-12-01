@@ -19,6 +19,14 @@ public sealed record SeccionFichaHospitalizacion(string Titulo, string[] Campos,
 public sealed class DetalleFichaHospitalizacion
 {
     public Dictionary<string, string> Valores { get; set; } = [];
+    public Dictionary<string, int> ProductosCatalogo { get; set; } = [];
+    public int Revision { get; set; }
+
+    public void VincularProducto(string clave, FarmacoStockDto producto)
+    {
+        if (int.TryParse(producto.Id, out var codigo) && codigo > 0)
+            ProductosCatalogo[clave] = codigo;
+    }
 
     public int FilasDisponibles(SeccionFichaHospitalizacion seccion) =>
         seccion == PlanFluidoterapia ? FilasPlanFluidoterapia : seccion.Filas;

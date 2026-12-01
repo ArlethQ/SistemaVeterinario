@@ -58,6 +58,7 @@
 }
 
 .ficha-section > span { color: inherit; }
+.ficha-calculadora { display: list-item; cursor: pointer; }
 .ficha-patient > div { min-width: 0; padding-inline: 12px; overflow-wrap: anywhere; }
 .ficha-patient .text-muted { margin-bottom: 3px; font-size: .72rem; }
 .ficha-panel .table-responsive { border-radius: 0 0 11px 11px; }

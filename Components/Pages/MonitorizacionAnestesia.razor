@@ -2484,8 +2484,10 @@ else
     {
         if (idx < 0 || idx >= _dto.Premedicacion.Count) return;
         var it = _dto.Premedicacion[idx];
+        if (it.IdConsumoFicha == Guid.Empty) it.IdConsumoFicha = Guid.NewGuid();
+        await GuardarBorradorAutoAsync();
         var ok = await DescargarDeInventarioAsync(
-            it.IdProductoStock, it.CodigoProd, it.Farmaco, it.Bodega, it.UnidadMedida, it.PrecioUnitario,
+            it.IdConsumoFicha, it.IdProductoStock, it.CodigoProd, it.Farmaco, it.Bodega, it.UnidadMedida, it.PrecioUnitario,
             it.CantidadDescarga, it.Ruta, it.Hora, "MonAnestesia-Premed", $"Dosis: {it.Dosis} · {it.Efecto}".Trim());
         if (ok)
         {
@@ -2498,8 +2500,10 @@ else
     {
         if (idx < 0 || idx >= _dto.Induccion.Count) return;
         var it = _dto.Induccion[idx];
+        if (it.IdConsumoFicha == Guid.Empty) it.IdConsumoFicha = Guid.NewGuid();
+        await GuardarBorradorAutoAsync();
         var ok = await DescargarDeInventarioAsync(
-            it.IdProductoStock, it.CodigoProd, it.Farmaco, it.Bodega, it.UnidadMedida, it.PrecioUnitario,
+            it.IdConsumoFicha, it.IdProductoStock, it.CodigoProd, it.Farmaco, it.Bodega, it.UnidadMedida, it.PrecioUnitario,
             it.CantidadDescarga, it.Ruta, it.Hora, "MonAnestesia-Induc", $"Dosis: {it.Dosis}".Trim());
         if (ok)
         {
@@ -2512,8 +2516,10 @@ else
     {
         if (idx < 0 || idx >= _dto.Fluidos.Count) return;
         var fl = _dto.Fluidos[idx];
+        if (fl.IdConsumoFicha == Guid.Empty) fl.IdConsumoFicha = Guid.NewGuid();
+        await GuardarBorradorAutoAsync();
         var ok = await DescargarDeInventarioAsync(
-            fl.IdProductoStock, fl.CodigoProd, fl.TipoFluido, fl.Bodega, fl.UnidadMedida, fl.PrecioUnitario,
+            fl.IdConsumoFicha, fl.IdProductoStock, fl.CodigoProd, fl.TipoFluido, fl.Bodega, fl.UnidadMedida, fl.PrecioUnitario,
             fl.CantidadDescarga, "IV", DateTime.Now.ToString("HH:mm"), "MonAnestesia-Fluidos",
             string.IsNullOrWhiteSpace(fl.VelocidadMlKgH) ? "Fluido intraoperatorio" : fl.VelocidadMlKgH.Trim());
         if (ok)
@@ -2684,8 +2690,10 @@ else
             "BLOQ" => "MonAnestesia-Bloqueo",
             _ => "MonAnestesia-Antagonista"
         };
+        if (it.IdConsumoFicha == Guid.Empty) it.IdConsumoFicha = Guid.NewGuid();
+        await GuardarBorradorAutoAsync();
         var ok = await DescargarDeInventarioAsync(
-            it.IdProductoStock, it.CodigoProd, it.Farmaco, it.Bodega, it.UnidadMedida, it.PrecioUnitario,
+            it.IdConsumoFicha, it.IdProductoStock, it.CodigoProd, it.Farmaco, it.Bodega, it.UnidadMedida, it.PrecioUnitario,
             it.CantidadDescarga, "IV", DateTime.Now.ToString("HH:mm"), modulo, it.DosisHora);
         if (ok)
         {
@@ -2696,7 +2704,7 @@ else
     }
 
     private async Task<bool> DescargarDeInventarioAsync(
-        string idProductoStock, string codigoProd, string nombreProd, string bodega, string unidad,
+        Guid idConsumoFicha, string idProductoStock, string codigoProd, string nombreProd, string bodega, string unidad,
         decimal precio, decimal? cantidad, string via, string hora, string modulo, string indicaciones)
     {
         if (_paciente == null || IdOrden <= 0 || Nhcl <= 0) return false;
@@ -2742,6 +2750,7 @@ else
                 Hora = string.IsNullOrWhiteSpace(hora) ? DateTime.Now.ToString("HH:mm") : hora,
                 IndicacionesProd = indicaciones,
                 Modulo = modulo,
+                ClaveConsumoFicha = $"Monitorizacion/{_idCirugiaActiva}/{idConsumoFicha:N}",
                 MedBodega = string.IsNullOrWhiteSpace(bodega) ? itemStock.Location : bodega,
                 MedMedida = string.IsNullOrWhiteSpace(unidad) ? itemStock.BaseUnitOfMeasureCode : unidad,
                 Iniciales = Session.CurrentUser?.Iniciales ?? "AN",
@@ -3432,6 +3441,7 @@ else
                 Hora = DateTime.Now.ToString("HH:mm"),
                 IndicacionesProd = indicaciones,
                 Modulo = modulo,
+                ClaveConsumoFicha = $"Protocolo/{_idCirugiaActiva}/{modulo}",
                 MedBodega = actual.Location,
                 MedMedida = actual.BaseUnitOfMeasureCode,
                 Iniciales = Session.CurrentUser?.Iniciales ?? "QX",
