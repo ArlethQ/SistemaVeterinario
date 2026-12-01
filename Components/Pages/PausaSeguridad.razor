@@ -44,13 +44,9 @@
                 </SaveButton>
                 @if (!ModoModal)
                 {
-                    @if (Permisos.Permite("quirofano/preanestesia/checklist"))
+                    @if (Permisos.Permite("quirofano/monitorizacion-anestesia"))
                     {
-                        <a class="app-workflow-action app-workflow-checklist" href="/quirofano/preanestesia/checklist/@IdOrden/@Nhcl"><i class="bi bi-clipboard-check" aria-hidden="true"></i> Checklist preoperatorio</a>
-                    }
-                    @if (Permisos.Permite("quirofano/anestesia"))
-                    {
-                        <a class="app-workflow-action app-workflow-anesthesia" href="/quirofano/anestesia/@IdOrden/@Nhcl"><i class="bi bi-activity" aria-hidden="true"></i> Hoja Anestesia</a>
+                        <a class="app-workflow-action app-workflow-anesthesia" href="/quirofano/monitorizacion-anestesia/@IdOrden/@Nhcl"><i class="bi bi-activity" aria-hidden="true"></i> Monitorización de Anestesia</a>
                     }
                     @if (Permisos.Permite("quirofano/protocolo"))
                     {

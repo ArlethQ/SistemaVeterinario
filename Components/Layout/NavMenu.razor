@@ -125,23 +125,11 @@
                     <details>
                         <summary><MenuIcon Name="surgery" /><span>Quirófano y anestesia</span><i>⌄</i></summary>
                         <div class="submenu">
-                            @if (TienePermiso("quirofano/preanestesia"))
-                            {
-                                <NavLink href="quirofano/preanestesia">Pre-anestesia</NavLink>
-                            }
-                            @if (TienePermiso("quirofano/preanestesia/checklist"))
-                            {
-                                <NavLink href="quirofano/preanestesia/checklist">Checklist preoperatorio</NavLink>
-                            }
                             @if (TienePermiso("quirofano/pausa-seguridad"))
                             {
                                 <NavLink href="quirofano/pausa-seguridad">Pausa de seguridad</NavLink>
                             }
-                            @if (TienePermiso("quirofano/anestesia"))
-                            {
-                                <NavLink href="quirofano/anestesia">Hoja de anestesia</NavLink>
-                            }
-                            @if (TienePermiso("quirofano/anestesia") || TienePermiso("quirofano/preanestesia"))
+                            @if (TienePermiso("quirofano/monitorizacion-anestesia"))
                             {
                                 <NavLink href="quirofano/monitorizacion-anestesia">Monitorización de anestesia</NavLink>
                             }
@@ -702,10 +690,8 @@
 
     private static readonly string[] RutasQuirofano =
     [
-        "quirofano/preanestesia",
-        "quirofano/preanestesia/checklist",
         "quirofano/pausa-seguridad",
-        "quirofano/anestesia",
+        "quirofano/monitorizacion-anestesia",
         "quirofano/protocolo",
         "quirofano/recuperacion"
     ];

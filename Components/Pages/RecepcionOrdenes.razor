@@ -621,7 +621,6 @@
         ("ESPERA_CONSULTA", "En espera de consulta", "waiting", "⌛", "bg-warning text-dark"),
         ("CONSULTA", "En consulta", "pending", "✚", "bg-primary"),
         ("QUIROFANO_PENDIENTE", "Para cirugía", "waiting", "🔪", "bg-danger-subtle text-danger border border-danger-subtle"),
-        ("PREANESTESIA", "Pre-anestesia", "attention", "💉", "bg-danger"),
         ("CIRUGIA", "En cirugía", "attention", "🩺", "bg-danger"),
         ("HOSP_PENDIENTE", "Para hospitalización", "waiting", "🏥", "bg-info-subtle text-info-emphasis border border-info-subtle"),
         ("HOSPITALIZACION", "En hospitalización 24h", "pending", "🛏️", "bg-info text-dark"),
@@ -636,7 +635,6 @@
         if (orden.Estado == "P" || orden.TieneAlta) return "PRE_ALTA";
         if (orden.TieneHospitalizacionActiva) return "HOSPITALIZACION";
         if (orden.TieneProtocoloQuirurgico) return "CIRUGIA";
-        if (orden.TienePreanestesia) return "PREANESTESIA";
         if (string.Equals(orden.Etapa, "Hospitalización", StringComparison.OrdinalIgnoreCase) || orden.TipoDespacho == 3)
             return "HOSP_PENDIENTE";
         if (string.Equals(orden.Etapa, "Quirófano", StringComparison.OrdinalIgnoreCase) || orden.TipoDespacho == 4)
@@ -705,7 +703,7 @@
                 NavManager.NavigateTo($"/hospitalizacion/ficha/{o.IdOrden}/{o.Nhcl}");
                 break;
             case "quir":
-                NavManager.NavigateTo($"/quirofano/preanestesia/{o.IdOrden}/{o.Nhcl}");
+                NavManager.NavigateTo($"/quirofano/monitorizacion-anestesia/{o.IdOrden}/{o.Nhcl}");
                 break;
             case "proforma":
                 NavManager.NavigateTo($"/facturacion/proformas?ordenId={o.IdOrden}");

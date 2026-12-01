@@ -1156,28 +1156,6 @@
                                         }
 
                                         <div class="ho-kv-grid">
-                                            @if (_checklistPreop is not null && _checklistPreop.Id > 0)
-                                            {
-                                                <div class="ho-kv-item">
-                                                    <span class="ho-kv-label">Recepción / Preoperatorio</span>
-                                                    <span class="ho-kv-val">
-                                                        @if (_checklistPreop.Pulso > 0) { <span>FC @_checklistPreop.Pulso · </span> }
-                                                        @if (_checklistPreop.Saturacion > 0) { <span>SpO2 @_checklistPreop.Saturacion% · </span> }
-                                                        @if (_checklistPreop.Peso > 0) { <span>@_checklistPreop.Peso.ToString("0.##") kg</span> }
-                                                        @if (!string.IsNullOrWhiteSpace(_checklistPreop.Alergias)) { <div class="small text-danger">Alergias: @_checklistPreop.Alergias</div> }
-                                                    </span>
-                                                </div>
-                                            }
-                                            @if (_preAnestesia is not null && _preAnestesia.IdPreAnestesico > 0)
-                                            {
-                                                <div class="ho-kv-item">
-                                                    <span class="ho-kv-label">Preanestesia</span>
-                                                    <span class="ho-kv-val">
-                                                        ASA @_preAnestesia.Riesgo · @(_preAnestesia.Ebueno == 1 ? "Estado bueno" : _preAnestesia.Edeprimido == 1 ? "Deprimido" : "Evaluado")
-                                                        @if (!string.IsNullOrWhiteSpace(_preAnestesia.InformacionEspecial)) { <div class="small text-muted">@_preAnestesia.InformacionEspecial</div> }
-                                                    </span>
-                                                </div>
-                                            }
                                             @if (_pausaSeguridad is not null && _pausaSeguridad.Id > 0)
                                             {
                                                 <div class="ho-kv-item">
@@ -2242,67 +2220,6 @@
                             </div>
                         }
 
-                        @if (_preAnestesia is not null && _preAnestesia.IdPreAnestesico > 0)
-                        {
-                            <div class="ho-section-card">
-                                <div class="ho-section-header">
-                                    <div class="d-flex align-items-center gap-2">
-                                        <span class="ho-icon-bubble tone-cir"><i class="bi bi-clipboard2-heart"></i></span>
-                                        <span class="fw-bold text-dark small">Evaluación Preanestésica</span>
-                                    </div>
-                                    <span class="ho-mini-chip chip-cir">ASA @_preAnestesia.Riesgo · @_preAnestesia.FechaIngreso.ToString("dd/MM/yyyy")</span>
-                                </div>
-                                <div class="ho-section-body">
-                                    <div class="ho-kv-grid">
-                                        <div class="ho-kv-item">
-                                            <span class="ho-kv-label">Estado general</span>
-                                            <span class="ho-kv-val">@(_preAnestesia.Ebueno == 1 ? "Bueno" : _preAnestesia.Edeprimido == 1 ? "Deprimido" : _preAnestesia.Einsuficiente == 1 ? "Insuficiente" : "No especificado")</span>
-                                        </div>
-                                        @if (!string.IsNullOrWhiteSpace(_preAnestesia.GrupoSanguineo))
-                                        {
-                                            <div class="ho-kv-item"><span class="ho-kv-label">Grupo sanguíneo</span><span class="ho-kv-val">@_preAnestesia.GrupoSanguineo</span></div>
-                                        }
-                                        @if (!string.IsNullOrWhiteSpace(_preAnestesia.SistemaRespiratorio))
-                                        {
-                                            <div class="ho-kv-item"><span class="ho-kv-label">Sistema respiratorio</span><span class="ho-kv-val">@_preAnestesia.SistemaRespiratorio</span></div>
-                                        }
-                                        @if (!string.IsNullOrWhiteSpace(_preAnestesia.SistemaCirculatorio))
-                                        {
-                                            <div class="ho-kv-item"><span class="ho-kv-label">Sistema circulatorio</span><span class="ho-kv-val">@_preAnestesia.SistemaCirculatorio</span></div>
-                                        }
-                                        @if (!string.IsNullOrWhiteSpace(_preAnestesia.SistemaNervioso))
-                                        {
-                                            <div class="ho-kv-item"><span class="ho-kv-label">Sistema nervioso</span><span class="ho-kv-val">@_preAnestesia.SistemaNervioso</span></div>
-                                        }
-                                        @if (!string.IsNullOrWhiteSpace(_preAnestesia.Hematologico))
-                                        {
-                                            <div class="ho-kv-item"><span class="ho-kv-label">Hematológico</span><span class="ho-kv-val">@_preAnestesia.Hematologico</span></div>
-                                        }
-                                        @if (!string.IsNullOrWhiteSpace(_preAnestesia.QuimicaSanguinea))
-                                        {
-                                            <div class="ho-kv-item"><span class="ho-kv-label">Química sanguínea</span><span class="ho-kv-val">@_preAnestesia.QuimicaSanguinea</span></div>
-                                        }
-                                        @if (!string.IsNullOrWhiteSpace(_preAnestesia.Uroanalisis))
-                                        {
-                                            <div class="ho-kv-item"><span class="ho-kv-label">Uroanálisis</span><span class="ho-kv-val">@_preAnestesia.Uroanalisis</span></div>
-                                        }
-                                        @if (!string.IsNullOrWhiteSpace(_preAnestesia.InformacionEspecial))
-                                        {
-                                            <div class="ho-kv-item ho-kv-wide"><span class="ho-kv-label">Información especial</span><span class="ho-kv-val ho-prose">@_preAnestesia.InformacionEspecial</span></div>
-                                        }
-                                        @if (!string.IsNullOrWhiteSpace(_preAnestesia.AnestesiasAnteriores))
-                                        {
-                                            <div class="ho-kv-item ho-kv-wide"><span class="ho-kv-label">Anestesias anteriores</span><span class="ho-kv-val">@_preAnestesia.AnestesiasAnteriores</span></div>
-                                        }
-                                        @if (!string.IsNullOrWhiteSpace(_preAnestesia.TerapiaAnterior))
-                                        {
-                                            <div class="ho-kv-item ho-kv-wide"><span class="ho-kv-label">Terapia anterior</span><span class="ho-kv-val">@_preAnestesia.TerapiaAnterior</span></div>
-                                        }
-                                    </div>
-                                </div>
-                            </div>
-                        }
-
                         @if (_pausaSeguridad is not null && _pausaSeguridad.Id > 0)
                         {
                             <div class="ho-section-card">
@@ -2472,47 +2389,6 @@
                                             }
                                         </div>
                                     }
-                                </div>
-                            </div>
-                        }
-
-                        @if (_hojaAnestesia is not null && _hojaAnestesia.IdRegistro > 0)
-                        {
-                            <div class="ho-section-card">
-                                <div class="ho-section-header">
-                                    <div class="d-flex align-items-center gap-2">
-                                        <span class="ho-icon-bubble tone-cir"><i class="bi bi-lungs"></i></span>
-                                        <span class="fw-bold text-dark small">Hoja de Anestesia Intraoperatoria</span>
-                                    </div>
-                                    <span class="ho-mini-chip chip-neutral">@_hojaAnestesia.Fecha.ToString("dd/MM/yyyy") @(_hojaAnestesia.HoraInicio) - @(_hojaAnestesia.HoraFin)</span>
-                                </div>
-                                <div class="ho-section-body">
-                                    <div class="ho-kv-grid">
-                                        @if (!string.IsNullOrWhiteSpace(_hojaAnestesia.Asa))
-                                        {
-                                            <div class="ho-kv-item"><span class="ho-kv-label">ASA</span><span class="ho-kv-val">@_hojaAnestesia.Asa</span></div>
-                                        }
-                                        <div class="ho-kv-item">
-                                            <span class="ho-kv-label">Duración anestesia / cirugía</span>
-                                            <span class="ho-kv-val">@($"{_hojaAnestesia.DuracionAnestesiaHoras}h {_hojaAnestesia.DuracionAnestesiaMinutos}m / {_hojaAnestesia.DuracionCirugiaHoras}h {_hojaAnestesia.DuracionCirugiaMin}m")</span>
-                                        </div>
-                                        <div class="ho-kv-item">
-                                            <span class="ho-kv-label">Balance intraoperatorio</span>
-                                            <span class="ho-kv-val">Ing: @_hojaAnestesia.TotalIngresos.ToString("0.##") ml · Egr: @_hojaAnestesia.TotalEgresos.ToString("0.##") ml · Neto: @_hojaAnestesia.BalanceTotal.ToString("+0.##;-0.##;0") ml</span>
-                                        </div>
-                                        @if (!string.IsNullOrWhiteSpace(_hojaAnestesia.Induccion))
-                                        {
-                                            <div class="ho-kv-item"><span class="ho-kv-label">Inducción</span><span class="ho-kv-val">@_hojaAnestesia.Induccion</span></div>
-                                        }
-                                        @if (!string.IsNullOrWhiteSpace(_hojaAnestesia.Mantenimiento))
-                                        {
-                                            <div class="ho-kv-item"><span class="ho-kv-label">Mantenimiento</span><span class="ho-kv-val">@_hojaAnestesia.Mantenimiento</span></div>
-                                        }
-                                        @if (!string.IsNullOrWhiteSpace(_hojaAnestesia.Comentarios))
-                                        {
-                                            <div class="ho-kv-item ho-kv-wide"><span class="ho-kv-label">Comentarios</span><span class="ho-kv-val ho-prose">@_hojaAnestesia.Comentarios</span></div>
-                                        }
-                                    </div>
                                 </div>
                             </div>
                         }
@@ -2831,11 +2707,8 @@
     private List<OrdenCirugiaItemDto> _ordenesCirugia = [];
     private List<CirugiaOperacionResumenDto> _cirugiasProgramadas = [];
     private int _idCirugiaActiva;
-    private ChecklistPreoperatorioDto? _checklistPreop;
-    private PreAnestesiaDto? _preAnestesia;
     private PausaSeguridadDto? _pausaSeguridad;
     private MonitorizacionAnestesiaDto? _monAnestesia;
-    private HojaAnestesiaCompletaDto? _hojaAnestesia;
     private ProtocoloQuirurgicoCompletoDto? _protocolo;
     private PostOperatorioChecklistDto? _postOperatorio;
     private List<RecuperacionSignoVitalDto> _signosRecuperacion = [];
@@ -2999,7 +2872,6 @@
             var tMonit = SafeNullableAsync(() => HospService.CargarMonitoreoHospitalarioAsync(idOrden, Nhcl, 1));
             var tOrdCir = SafeAsync(() => ConsultaService.ObtenerOrdenesCirugiaAsync(idOrden, Nhcl), new List<OrdenCirugiaItemDto>());
             var tCirProg = SafeAsync(() => QuirofanoService.ObtenerResumenCirugiasOrdenAsync(idOrden, Nhcl), new List<CirugiaOperacionResumenDto>());
-            var tPreop = SafeNullableAsync(() => QuirofanoService.ObtenerChecklistPreoperatorioAsync(idOrden, Nhcl));
             var tSignosRec = SafeAsync(() => QuirofanoService.ObtenerSignosRecuperacionAsync(idOrden), new List<RecuperacionSignoVitalDto>());
             var tLiqIng = SafeAsync(() => QuirofanoService.ObtenerLiquidosRecuperacionAsync(idOrden, "I"), new List<LiquidoRecuperacionDto>());
             var tLiqEgr = SafeAsync(() => QuirofanoService.ObtenerLiquidosRecuperacionAsync(idOrden, "E"), new List<LiquidoRecuperacionDto>());
@@ -3012,7 +2884,7 @@
                 tEvol, tReceta, tAplicados, tIndic,
                 tLab, tImg, tFisio, tProc, tInf,
                 tIngHosp, tKardex, tFichaHosp, tSignos, tMonit,
-                tOrdCir, tCirProg, tPreop, tSignosRec, tLiqIng, tLiqEgr, tObsRec,
+                tOrdCir, tCirProg, tSignosRec, tLiqIng, tLiqEgr, tObsRec,
                 tAuthAll, tAlta);
 
             _fichaMedica = await tFicha;
@@ -3035,7 +2907,6 @@
             _signosEnf = await tSignos;
             _monitoreoHosp = await tMonit;
             _ordenesCirugia = await tOrdCir;
-            _checklistPreop = await tPreop;
             _signosRecuperacion = await tSignosRec;
             _liquidosRecupIng = await tLiqIng;
             _liquidosRecupEgr = await tLiqEgr;
@@ -3072,19 +2943,15 @@
 
     private async Task CargarDatosQuirurgicosPorCirugiaAsync(int idOrden, int idCirugia)
     {
-        var tPre = SafeNullableAsync(() => QuirofanoService.ObtenerPreAnestesiaAsync(idOrden, Nhcl, idCirugia));
         var tPausa = SafeNullableAsync(() => QuirofanoService.ObtenerPausaSeguridadAsync(idOrden, Nhcl, idCirugia));
         var tMonA = SafeNullableAsync(() => QuirofanoService.ObtenerMonitorizacionAnestesiaAsync(idOrden, Nhcl, idCirugia));
-        var tHojaA = SafeNullableAsync(() => QuirofanoService.ObtenerHojaAnestesiaAsync(idOrden, Nhcl, 1, idCirugia));
         var tProt = SafeNullableAsync(() => QuirofanoService.ObtenerProtocoloQuirurgicoAsync(idOrden, Nhcl, idCirugia));
         var tPost = SafeNullableAsync(() => QuirofanoService.ObtenerPostOperatorioChecklistAsync(idOrden, Nhcl, idCirugia));
 
-        await Task.WhenAll(tPre, tPausa, tMonA, tHojaA, tProt, tPost);
+        await Task.WhenAll(tPausa, tMonA, tProt, tPost);
 
-        _preAnestesia = await tPre;
         _pausaSeguridad = await tPausa;
         _monAnestesia = await tMonA;
-        _hojaAnestesia = await tHojaA;
         _protocolo = await tProt;
         _postOperatorio = await tPost;
     }
@@ -3173,11 +3040,8 @@
         _ordenesCirugia = [];
         _cirugiasProgramadas = [];
         _idCirugiaActiva = 0;
-        _checklistPreop = null;
-        _preAnestesia = null;
         _pausaSeguridad = null;
         _monAnestesia = null;
-        _hojaAnestesia = null;
         _protocolo = null;
         _postOperatorio = null;
         _signosRecuperacion = [];
@@ -3247,20 +3111,7 @@
                 return ("Evaluación Preanestésica AVA", items);
         }
 
-        // 3. Fallback: Checklist Preoperatorio
-        if (_checklistPreop is not null && _checklistPreop.Id > 0)
-        {
-            var cp = _checklistPreop;
-            if (cp.Peso > 0) items.Add(new("Peso", cp.Peso.ToString("0.##"), "kg"));
-            if (cp.Pulso > 0) items.Add(new("Pulso / FC", cp.Pulso.ToString(), "lpm"));
-            if (cp.PresionSistolica > 0 || cp.PresionDiastolica > 0)
-                items.Add(new("Presión Art.", $"{cp.PresionSistolica}/{cp.PresionDiastolica}", "mmHg"));
-            if (cp.Saturacion > 0) items.Add(new("SpO2", cp.Saturacion.ToString(), "%"));
-            if (items.Count > 0)
-                return ("Recepción Preoperatoria", items);
-        }
-
-        // 4. Fallback: Signos Vitales de Enfermería
+        // 3. Fallback: Signos Vitales de Enfermería
         if (_signosEnf is not null)
         {
             var ultimo = _signosEnf.SignosVitales.Where(TieneValorSigno).OrderByDescending(x => x.Orden).FirstOrDefault();
@@ -3415,11 +3266,8 @@
     private bool TieneDatosCirugiaCargados =>
         _ordenesCirugia.Count > 0
         || _cirugiasProgramadas.Count > 0
-        || (_checklistPreop is not null && _checklistPreop.Id > 0)
-        || (_preAnestesia is not null && _preAnestesia.IdPreAnestesico > 0)
         || (_pausaSeguridad is not null && _pausaSeguridad.Id > 0)
         || (_monAnestesia is not null && _monAnestesia.Id > 0)
-        || (_hojaAnestesia is not null && _hojaAnestesia.IdRegistro > 0)
         || (_protocolo is not null && (_protocolo.IdProtocolo > 0 || _protocolo.Equipo.Count > 0))
         || RecuperacionTieneContenido;
 

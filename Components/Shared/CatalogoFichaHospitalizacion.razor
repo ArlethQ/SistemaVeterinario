@@ -22,7 +22,7 @@
                     @bind="_seleccion" disabled="@(Deshabilitado || _buscando)">
                 @foreach (var producto in _resultados)
                 {
-                    <option value="@producto.Id">@producto.DisplayName (@producto.Number · Stock: @producto.Inventory.ToString("0.####") @producto.BaseUnitOfMeasureCode)</option>
+                    <option value="@producto.Id">@producto.DisplayName (@producto.Number · Disponible: @producto.Inventory.ToString("0.####") @producto.BaseUnitOfMeasureCode@(producto.ReservadoEnOrden > 0 ? $" · {producto.ReservadoEnOrden:0.####} reserv." : ""))</option>
                 }
             </select>
             <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(Deshabilitado || _buscando)"
@@ -47,6 +47,7 @@
 
     [Parameter, EditorRequired] public string Seccion { get; set; } = "";
     [Parameter, EditorRequired] public EventCallback<FarmacoStockDto> OnAgregar { get; set; }
+    [Parameter] public int IdOrden { get; set; }
     [Parameter] public bool Deshabilitado { get; set; }
     [Parameter] public string? ProductoSugerido { get; set; }
 
@@ -71,7 +72,7 @@
         {
             await Task.Delay(220);
             if (version != _versionBusqueda) return;
-            var resultados = await InventarioService.BuscarProductosFichaAsync(termino, Session.Localidad);
+            var resultados = await InventarioService.BuscarProductosFichaAsync(termino, Session.Localidad, IdOrden);
             if (version != _versionBusqueda) return;
             _resultados = resultados;
             _seleccion = resultados.FirstOrDefault()?.Id ?? "";

@@ -17,10 +17,10 @@ public partial class HospitalizacionService
     private const string InsertarSalidaFicha = """
         INSERT INTO dbo.qvt_productosUtilizados (
             ordenId, nhcl, hora, fecha, codigoprod, precioprod, stockprod, indicacionesprod, cantprod,
-            usuario, localidad, proddescripcion, via, origen, iniciales, funcion, funcionario, estado, modulo, tipo, med_medida
+            usuario, localidad, proddescripcion, via, origen, iniciales, funcion, funcionario, estado, modulo, tipo
         ) VALUES (
             @OrdenId, @Nhcl, @Hora, @Fecha, @CodigoProd, @Precio, 0, @Indicaciones, @Cantidad,
-            @Usuario, @Localidad, @Descripcion, @Via, 'E', 'HOSP', 'Hospitalización', @Funcionario, 'Vigente', 'FichaHospital', 'M', @Unidad
+            @Usuario, @Localidad, @Descripcion, @Via, 'E', 'HOSP', 'Hospitalización', @Funcionario, 'Vigente', 'FichaHospital', 'M'
         );
         """;
 
@@ -94,22 +94,29 @@ public partial class HospitalizacionService
 
         foreach (var (clave, aplicacion) in nuevas.OrderBy(x => x.Value.Codigo))
         {
-            var producto = await connection.QuerySingleOrDefaultAsync<ProductoFicha>("""
-                SELECT CAST(sede.loc_id AS int) AS Localidad,
-                    ISNULL(p.NOMBRE, '') AS DisplayName, UPPER(LTRIM(ISNULL(RTRIM(p.UNIDAD_MEDIDA), ''))) AS Unidad,
+            var localidadSesion = _session.Localidad > 0 ? _session.Localidad : 1;
+            var producto = await connection.QueryFirstOrDefaultAsync<ProductoFicha>("""
+                SELECT TOP 1
+                    CAST(e.id_sucursal AS int) AS Localidad,
+                    ISNULL(p.NOMBRE, '') AS DisplayName,
+                    UPPER(LTRIM(ISNULL(RTRIM(p.UNIDAD_MEDIDA), ''))) AS Unidad,
                     CAST(CASE WHEN ISNULL(p.VALOR_UNITARIO, 0) > 0 THEN p.VALOR_UNITARIO /
                         CASE WHEN p.FACTOR_CONVERSION_INVENTARIO > 1 THEN p.FACTOR_CONVERSION_INVENTARIO ELSE 1 END
                         ELSE ISNULL(e.costo_promedio, 0) END AS decimal(18,4)) AS Precio
                 FROM dbo.vt_ordenAtencion o
-                JOIN dbo.vt_localidades sede ON sede.loc_id = o.ordenAten_idlocalidad
+                LEFT JOIN dbo.vt_localidades sede ON sede.loc_id = o.ordenAten_idlocalidad
                 JOIN dbo.PRODUCTO p ON p.CODIGO = @Codigo
                 JOIN dbo.ECONTAX_INVENTARIO_EXISTENCIA e ON e.codigo_producto = p.CODIGO
-                    AND e.id_empresa = sede.idEmpresa AND e.id_sucursal = sede.loc_id
-                WHERE o.ordenAten_id = @IdOrden;
-                """, new { sheet.IdOrden, aplicacion.Codigo }, transaction);
+                    AND e.id_sucursal IN (ISNULL(NULLIF(o.ordenAten_idlocalidad, 0), @LocalidadSesion), @LocalidadSesion)
+                WHERE o.ordenAten_id = @IdOrden
+                ORDER BY
+                    CASE WHEN e.id_sucursal = @LocalidadSesion THEN 0 ELSE 1 END,
+                    CASE WHEN sede.idEmpresa IS NOT NULL AND e.id_empresa = sede.idEmpresa THEN 0 ELSE 1 END,
+                    e.stock_actual DESC;
+                """, new { sheet.IdOrden, aplicacion.Codigo, LocalidadSesion = localidadSesion }, transaction);
             if (producto is null)
                 throw new InvalidOperationException("El producto seleccionado no tiene inventario en la sucursal de la orden.");
-            if (NormalizarUnidad(producto.Unidad) != aplicacion.Unidad)
+            if (!string.IsNullOrEmpty(aplicacion.Unidad) && NormalizarUnidad(producto.Unidad) != aplicacion.Unidad)
                 throw new InvalidOperationException($"La unidad de inventario de {producto.DisplayName} es {producto.Unidad}. Registre la cantidad en su unidad correspondiente.");
 
             var restante = aplicacion.Cantidad;
@@ -170,7 +177,7 @@ public partial class HospitalizacionService
         var detalle = sheet.DetalleActualizado!;
         var resultado = new Dictionary<string, AplicacionFicha>();
         foreach (var fila in sheet.Bloque1Medicacion)
-            AgregarHoras($"Medicacion/{fila.Fila}", fila.GetValorHora, fila.Ml, "ML", fila.Via?.ToString(CultureInfo.InvariantCulture));
+            AgregarHoras($"Medicacion/{fila.Fila}", fila.GetValorHora, fila.Ml, string.Empty, fila.Via?.ToString(CultureInfo.InvariantCulture));
         foreach (var fila in sheet.Bloque2Alimentacion)
             AgregarHoras($"Alimentacion/{fila.Fila}", fila.GetValorHora, CantidadFicha(fila.Gr), "G", null);
 
@@ -210,14 +217,14 @@ public partial class HospitalizacionService
         {
             if (!detalle.ProductosCatalogo.ContainsKey(clave)) return;
             foreach (int hora in Matriz24HorasBaseDto.HorasOrden)
-                if (string.Equals(valorHora(hora)?.Trim(), "X", StringComparison.OrdinalIgnoreCase))
+                if (!string.IsNullOrWhiteSpace(valorHora(hora)))
                     Agregar($"{clave}/{hora}", cantidad, unidad, hora, via, clave);
         }
 
         void Agregar(string clave, decimal? cantidad, string unidad, int hora, string? via, string? claveProducto = null)
         {
             if (!existentes.Contains(clave) && (cantidad is null or <= 0 || decimal.Round(cantidad.Value, 4) != cantidad.Value))
-                throw new InvalidOperationException($"Indique la cantidad aplicada en {unidad} antes de guardar ({clave}).");
+                throw new InvalidOperationException($"Indique la cantidad aplicada{(string.IsNullOrEmpty(unidad) ? "" : $" en {unidad}")} antes de guardar ({clave}).");
             resultado.Add(clave, new AplicacionFicha(detalle.ProductosCatalogo[claveProducto ?? clave], cantidad ?? 0,
                 unidad, hora, string.IsNullOrWhiteSpace(via) ? "-" : via));
         }

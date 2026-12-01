@@ -2092,10 +2092,11 @@ public class QuirofanoService : IQuirofanoService
         try
         {
             await AsegurarTablaMonitorizacionAnestesiaAsync();
-            var row = await _db.QueryFirstOrDefaultAsync<(int Id, string DatosJson)?>(
-                "SELECT TOP 1 id, datos_json FROM dbo.qvt_monitorizacion_anestesia WHERE id_orden = @IdOrden AND ISNULL(id_cirugia, 0) = @IdCirugia ORDER BY id DESC",
+            var row = await _db.QueryFirstOrDefaultAsync<(int Id, string DatosJson, DateTime? FechaActualizacion)?>(
+                "SELECT TOP 1 id, datos_json, fecha_actualizacion FROM dbo.qvt_monitorizacion_anestesia WHERE id_orden = @IdOrden AND ISNULL(id_cirugia, 0) = @IdCirugia ORDER BY id DESC",
                 new { IdOrden = idOrden, IdCirugia = idCirugia });
 
+            DateTime? fechaMonActualizacion = null;
             if (row.HasValue && !string.IsNullOrWhiteSpace(row.Value.DatosJson))
             {
                 var loaded = System.Text.Json.JsonSerializer.Deserialize<MonitorizacionAnestesiaDto>(row.Value.DatosJson);
@@ -2104,6 +2105,7 @@ public class QuirofanoService : IQuirofanoService
                     loaded.Id = row.Value.Id;
                     loaded.IdOrden = idOrden;
                     loaded.IdCirugia = idCirugia;
+                    fechaMonActualizacion = row.Value.FechaActualizacion;
                     if (nhcl > 0) loaded.Nhcl = nhcl;
                     if (loaded.Premedicacion.Count == 0) loaded.Premedicacion = [new(), new(), new()];
                     if (loaded.Induccion.Count == 0) loaded.Induccion = [new(), new()];
@@ -2113,15 +2115,35 @@ public class QuirofanoService : IQuirofanoService
                 }
             }
 
-            if (string.IsNullOrWhiteSpace(dto.AlergiasReacciones) && nhcl > 0)
+            if (nhcl > 0)
             {
-                var alergia = await _db.QueryFirstOrDefaultAsync<string>(@"
-                    SELECT TOP 1 RTRIM(ISNULL(antecedente_descripcion, ''))
+                // Herencia bidireccional desde Antecedentes (vt_antecedentes):
+                // prioriza el antecedente de Alergias más reciente; si el campo está vacío o el antecedente es más nuevo, lo hereda.
+                var antRow = await _db.QueryFirstOrDefaultAsync<(string Descripcion, DateTime Fecha)?>(@"
+                    SELECT TOP 1
+                        RTRIM(ISNULL(antecedente_descripcion, '')) AS Descripcion,
+                        ISNULL(antecedente_fecha, '1900-01-01') AS Fecha
                     FROM vt_antecedentes
-                    WHERE antecedente_nhcl = @Nhcl AND ISNULL(antecedente_estado, 'A') = 'A'
-                    ORDER BY antecedente_fecha DESC", new { Nhcl = nhcl });
-                if (!string.IsNullOrWhiteSpace(alergia))
-                    dto.AlergiasReacciones = alergia;
+                    WHERE antecedente_nhcl = @Nhcl
+                      AND ISNULL(antecedente_estado, 'A') = 'A'
+                      AND LTRIM(RTRIM(ISNULL(antecedente_descripcion, ''))) <> ''
+                    ORDER BY
+                        CASE WHEN UPPER(LTRIM(ISNULL(antecedente_descripcion, ''))) LIKE 'ALERG%' THEN 0 ELSE 1 END,
+                        antecedente_fecha DESC,
+                        antecedente_id DESC", new { Nhcl = nhcl });
+
+                if (antRow is { } ant && !string.IsNullOrWhiteSpace(ant.Descripcion))
+                {
+                    var textoLimpio = ant.Descripcion.StartsWith("Alergias:", StringComparison.OrdinalIgnoreCase)
+                        ? ant.Descripcion[9..].Trim()
+                        : ant.Descripcion.Trim();
+
+                    if (string.IsNullOrWhiteSpace(dto.AlergiasReacciones)
+                        || (fechaMonActualizacion.HasValue && ant.Fecha > fechaMonActualizacion.Value))
+                    {
+                        dto.AlergiasReacciones = textoLimpio;
+                    }
+                }
             }
         }
         catch (Exception ex)
@@ -2180,21 +2202,43 @@ public class QuirofanoService : IQuirofanoService
                     var idCliente = await _db.QueryFirstOrDefaultAsync<int>(
                         "SELECT TOP 1 ISNULL(mas_idcliente, 0) FROM vt_pacientes WHERE mas_nhcl = @Nhcl",
                         new { dto.Nhcl });
+                    var textoAlergia = dto.AlergiasReacciones.Trim();
+                    var descripcionAnt = textoAlergia.StartsWith("Alergias:", StringComparison.OrdinalIgnoreCase)
+                        ? textoAlergia
+                        : $"Alergias: {textoAlergia}";
+
+                    // Actualiza solo el antecedente de alergias más reciente (sin sobrescribir otros antecedentes del paciente) o inserta uno nuevo.
                     const string upsertAlergia = @"
-                        IF EXISTS (SELECT 1 FROM vt_antecedentes WHERE antecedente_nhcl=@Nhcl AND ISNULL(antecedente_estado,'A')='A')
-                            UPDATE vt_antecedentes SET antecedente_fecha=GETDATE(), antecedente_iduser=@IdUsuario,
-                                antecedente_cliente=@IdCliente, antecedente_descripcion=@Alergias
-                            WHERE antecedente_nhcl=@Nhcl AND ISNULL(antecedente_estado,'A')='A';
+                        DECLARE @AntId INT = NULL;
+                        SELECT TOP 1 @AntId = antecedente_id
+                        FROM vt_antecedentes
+                        WHERE antecedente_nhcl = @Nhcl
+                          AND ISNULL(antecedente_estado, 'A') = 'A'
+                          AND (UPPER(LTRIM(ISNULL(antecedente_descripcion, ''))) LIKE 'ALERG%'
+                               OR (ISNULL(@IdOrden, 0) > 0 AND antecedente_orden = @IdOrden))
+                        ORDER BY
+                            CASE WHEN UPPER(LTRIM(ISNULL(antecedente_descripcion, ''))) LIKE 'ALERG%' THEN 0 ELSE 1 END,
+                            antecedente_id DESC;
+
+                        IF @AntId IS NOT NULL
+                            UPDATE vt_antecedentes
+                            SET antecedente_fecha = GETDATE(),
+                                antecedente_iduser = @IdUsuario,
+                                antecedente_cliente = @IdCliente,
+                                antecedente_descripcion = @Alergias
+                            WHERE antecedente_id = @AntId;
                         ELSE
-                            INSERT INTO vt_antecedentes (antecedente_nhcl,antecedente_fecha,antecedente_iduser,
-                                antecedente_cliente,antecedente_estado,antecedente_descripcion)
-                            VALUES (@Nhcl,GETDATE(),@IdUsuario,@IdCliente,'A',@Alergias);";
+                            INSERT INTO vt_antecedentes
+                                (antecedente_nhcl, antecedente_fecha, antecedente_iduser, antecedente_cliente, antecedente_estado, antecedente_descripcion, antecedente_orden)
+                            VALUES
+                                (@Nhcl, GETDATE(), @IdUsuario, @IdCliente, 'A', @Alergias, @IdOrden);";
                     await _db.ExecuteAsync(upsertAlergia, new
                     {
                         dto.Nhcl,
+                        dto.IdOrden,
                         IdUsuario = idUsuario,
                         IdCliente = idCliente,
-                        Alergias = Truncate(dto.AlergiasReacciones.Trim(), 250)
+                        Alergias = Truncate(descripcionAnt, 250)
                     });
                 }
                 catch { }

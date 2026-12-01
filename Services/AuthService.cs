@@ -429,10 +429,8 @@ public class AuthService : IAuthService
                 (402, 'Monitoreo 24 horas', 4, 'hospitalizacion/monitoreo'),
                 (403, 'Transfusiones sanguíneas', 4, 'hospitalizacion/fichas-complementarias'),
                 (404, 'Calculadora de infusiones', 4, 'hospitalizacion/calculadora-infusiones'),
-                (501, 'Pre-anestesia', 5, 'quirofano/preanestesia'),
-                (502, 'Checklist preoperatorio', 5, 'quirofano/preanestesia/checklist'),
                 (503, 'Pausa de seguridad', 5, 'quirofano/pausa-seguridad'),
-                (504, 'Hoja de anestesia', 5, 'quirofano/anestesia'),
+                (504, 'Monitorización de anestesia', 5, 'quirofano/monitorizacion-anestesia'),
                 (505, 'Protocolo quirúrgico', 5, 'quirofano/protocolo'),
                 (506, 'Sala de recuperación', 5, 'quirofano/recuperacion'),
                 (601, 'Anamnesis', 6, 'consulta/fichamedica'),
@@ -550,6 +548,21 @@ public class AuthService : IAuthService
                 (1205, 'Bitácora de auditoría', 12, 'administracion/bitacora'),
                 (1401, 'Pisos y consultorios', 14, 'programacion/consultorios'),
                 (1402, 'Jaulas', 14, 'programacion/jaulas');
+
+            -- Migrar permiso heredado de Hoja de anestesia a Monitorización de anestesia y deshabilitar Pre-anestesia
+            UPDATE vt_menuDinamico
+            SET url = 'quirofano/monitorizacion-anestesia',
+                descripcion = N'Monitorización de anestesia',
+                habilitado = 1
+            WHERE LOWER(REPLACE(REPLACE(LTRIM(RTRIM(ISNULL(url, ''))), '~/', ''), '/', '')) = 'quirofanoanestesia'
+              AND NOT EXISTS (
+                  SELECT 1 FROM vt_menuDinamico m2
+                  WHERE LOWER(REPLACE(REPLACE(LTRIM(RTRIM(ISNULL(m2.url, ''))), '~/', ''), '/', '')) = 'quirofanomonitorizacion-anestesia'
+              );
+
+            UPDATE vt_menuDinamico
+            SET habilitado = 0
+            WHERE LOWER(REPLACE(REPLACE(LTRIM(RTRIM(ISNULL(url, ''))), '~/', ''), '/', '')) IN ('quirofanopreanestesia', 'quirofanopreanestesiachecklist', 'quirofanoanestesia');
 
             UPDATE dest
             SET dest.descripcion = CASE WHEN NULLIF(LTRIM(RTRIM(dest.descripcion)), '') IS NULL

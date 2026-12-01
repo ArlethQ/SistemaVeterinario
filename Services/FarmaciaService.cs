@@ -284,8 +284,9 @@ public class FarmaciaService : IFarmaciaService
             FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
             WHERE e.codigo_producto = @CodProdInt
               AND e.id_sucursal = @IdLocalidad
-              AND e.id_empresa = (SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id = @IdLocalidad)
-            ORDER BY e.stock_actual DESC;
+            ORDER BY
+                CASE WHEN e.id_empresa = (SELECT TOP 1 idEmpresa FROM dbo.vt_localidades WHERE loc_id = @IdLocalidad) THEN 0 ELSE 1 END,
+                e.stock_actual DESC;
 
             DECLARE @ReservadoOrden DECIMAL(18,4) = 0;
             DECLARE @EsOrdenHospitalizada BIT = 0;

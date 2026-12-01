@@ -6,7 +6,8 @@ namespace HosvetKardex.Web.Services;
 public interface IInventarioService
 {
     Task<List<FarmacoStockDto>> BuscarMedicamentosConStockAsync(string filtro, int idLocalidad, string apostrofe = "HV", int idOrdenIncluyeReserva = 0);
-    Task<List<FarmacoStockDto>> BuscarProductosFichaAsync(string filtro, int idLocalidad);
+    Task<List<FarmacoStockDto>> BuscarProductosFichaAsync(string filtro, int idLocalidad, int idOrden = 0);
+    Task<Dictionary<int, (decimal Disponible, decimal ReservadoEnOrden, string Unidad)>> ObtenerStockDisponibleProductosOrdenAsync(IEnumerable<int> codigos, int idLocalidad, int idOrden);
     Task<decimal> ObtenerStockReservadoLocalAsync(string codigoProd, string bodega);
     Task<int> GuardarReservaStockAsync(string idProd, int idUser, decimal cantidad, int localidad, string bodega, int orden, int nhcl, int idReserva, string origenReserva = "QUI", int? idRegistroAne = null, int? hoja = null);
     Task<int> EliminarReservaStockAsync(string idProd, int orden, int idReserva, string origenReserva = "QUI");
@@ -149,40 +150,143 @@ public class InventarioService : IInventarioService
         return resultados;
     }
 
-    public async Task<List<FarmacoStockDto>> BuscarProductosFichaAsync(string filtro, int idLocalidad)
+    public async Task<List<FarmacoStockDto>> BuscarProductosFichaAsync(string filtro, int idLocalidad, int idOrden = 0)
     {
         var termino = NormalizarTexto(filtro.Trim());
         if (termino.Length == 0 || idLocalidad <= 0)
             return [];
 
         const string sql = @"
+            ;WITH ReservasOrden AS (
+                SELECT CodProd, SUM(Cant) AS Reservado
+                FROM (
+                    SELECT
+                        COALESCE(NULLIF(TRY_CAST(m.med_iddinamics AS INT), 0), p2.CODIGO, 0) AS CodProd,
+                        CAST(ISNULL(m.cantprod, 0) AS DECIMAL(18,4)) AS Cant
+                    FROM dbo.hvt_cabMonitoreoMedBC m
+                    OUTER APPLY (
+                        SELECT TOP 1 p2.CODIGO FROM dbo.PRODUCTO p2
+                        WHERE p2.CODIGO_PRINCIPAL = m.codigoprod OR CAST(p2.CODIGO AS VARCHAR(50)) = m.codigoprod
+                    ) p2
+                    WHERE @IdOrden > 0
+                      AND m.ordenId = @IdOrden
+                      AND m.modulo = 'Monitoreo'
+                      AND ISNULL(m.estado, 'A') = 'A'
+                      AND ISNULL(m.grupo, 'PENDIENTE') = 'PENDIENTE'
+                      AND ISNULL(m.cantprod, 0) > 0
+                    UNION ALL
+                    SELECT
+                        ISNULL(vm.med_idProdu, 0) AS CodProd,
+                        CAST(ISNULL(vm.med_cantidad1, 0) AS DECIMAL(18,4)) AS Cant
+                    FROM dbo.vt_medicinas vm
+                    WHERE @IdOrden > 0
+                      AND vm.med_id_orden = @IdOrden
+                      AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_tipo)), ''), 'M') IN ('M', 'I')
+                      AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_estado)), ''), 'Por Entregar') IN ('Por Entregar', 'Por Facturar')
+                      AND CAST(ISNULL(vm.med_cantidad1, 0) AS DECIMAL(18,4)) > 0
+                ) r
+                WHERE r.CodProd > 0
+                GROUP BY r.CodProd
+            )
             SELECT CAST(p.CODIGO AS varchar(50)) AS Id,
                    COALESCE(NULLIF(LTRIM(RTRIM(p.CODIGO_PRINCIPAL)), ''), CAST(p.CODIGO AS varchar(50))) AS Number,
                    ISNULL(p.NOMBRE, '') AS DisplayName,
                    ISNULL(NULLIF(LTRIM(RTRIM(p.UNIDAD_MEDIDA)), ''), 'UNIDAD') AS BaseUnitOfMeasureCode,
-                   ISNULL(existencia.Stock, 0) AS Inventory
+                   CAST(CASE
+                       WHEN ISNULL(existencia.Libre, 0) + ISNULL(ro.Reservado, 0) > ISNULL(existencia.StockTotal, 0)
+                           THEN ISNULL(existencia.StockTotal, 0)
+                       ELSE ISNULL(existencia.Libre, 0) + ISNULL(ro.Reservado, 0)
+                   END AS decimal(18,4)) AS Inventory,
+                   CAST(ISNULL(existencia.Libre, 0) AS decimal(18,4)) AS Available,
+                   CAST(ISNULL(ro.Reservado, 0) AS decimal(18,4)) AS ReservadoEnOrden
             FROM dbo.PRODUCTO p
             OUTER APPLY (
-                SELECT SUM(e.stock_actual) AS Stock
+                SELECT SUM(e.stock_actual) AS StockTotal,
+                       SUM(CASE WHEN e.stock_actual - ISNULL(e.stock_reservado, 0) > 0
+                                THEN e.stock_actual - ISNULL(e.stock_reservado, 0) ELSE 0 END) AS Libre
                 FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e
                 WHERE e.codigo_producto = p.CODIGO AND e.id_sucursal = @IdLocalidad
             ) existencia
+            LEFT JOIN ReservasOrden ro ON ro.CodProd = p.CODIGO
             WHERE ISNULL(p.ESTADO, 1) = 1
               AND ISNULL(p.INVENTARIO, 1) = 1
               AND ISNULL(UPPER(p.TIPOCOMPRAVENA), 'B') NOT IN ('S', 'SERVICIO')
-              AND (existencia.Stock IS NOT NULL OR EXISTS (
+              AND (existencia.StockTotal IS NOT NULL OR EXISTS (
                   SELECT 1 FROM dbo.ECONTAX_PRODUCTO_SUCURSAL ps
                   WHERE ps.codigo_producto = p.CODIGO AND ps.id_empresa = p.IDEMPRESA
                     AND ps.id_sucursal = @IdLocalidad))
             ORDER BY p.NOMBRE, p.CODIGO;";
 
-        var catalogo = await _sql.QueryAsync<FarmacoStockDto>(sql, new { IdLocalidad = idLocalidad });
+        var catalogo = await _sql.QueryAsync<FarmacoStockDto>(sql, new { IdLocalidad = idLocalidad, IdOrden = idOrden });
         return catalogo.Where(p =>
                 NormalizarTexto(p.DisplayName).Contains(termino) ||
                 NormalizarTexto(p.Number).Contains(termino) ||
                 NormalizarTexto(p.Id).Contains(termino))
             .Take(80)
             .ToList();
+    }
+
+    public async Task<Dictionary<int, (decimal Disponible, decimal ReservadoEnOrden, string Unidad)>> ObtenerStockDisponibleProductosOrdenAsync(
+        IEnumerable<int> codigos, int idLocalidad, int idOrden)
+    {
+        var lista = codigos.Where(c => c > 0).Distinct().ToList();
+        if (lista.Count == 0 || idLocalidad <= 0)
+            return new();
+
+        const string sql = @"
+            ;WITH ReservasOrden AS (
+                SELECT CodProd, SUM(Cant) AS Reservado
+                FROM (
+                    SELECT
+                        COALESCE(NULLIF(TRY_CAST(m.med_iddinamics AS INT), 0), p2.CODIGO, 0) AS CodProd,
+                        CAST(ISNULL(m.cantprod, 0) AS DECIMAL(18,4)) AS Cant
+                    FROM dbo.hvt_cabMonitoreoMedBC m
+                    OUTER APPLY (
+                        SELECT TOP 1 p2.CODIGO FROM dbo.PRODUCTO p2
+                        WHERE p2.CODIGO_PRINCIPAL = m.codigoprod OR CAST(p2.CODIGO AS VARCHAR(50)) = m.codigoprod
+                    ) p2
+                    WHERE @IdOrden > 0
+                      AND m.ordenId = @IdOrden
+                      AND m.modulo = 'Monitoreo'
+                      AND ISNULL(m.estado, 'A') = 'A'
+                      AND ISNULL(m.grupo, 'PENDIENTE') = 'PENDIENTE'
+                      AND ISNULL(m.cantprod, 0) > 0
+                    UNION ALL
+                    SELECT
+                        ISNULL(vm.med_idProdu, 0) AS CodProd,
+                        CAST(ISNULL(vm.med_cantidad1, 0) AS DECIMAL(18,4)) AS Cant
+                    FROM dbo.vt_medicinas vm
+                    WHERE @IdOrden > 0
+                      AND vm.med_id_orden = @IdOrden
+                      AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_tipo)), ''), 'M') IN ('M', 'I')
+                      AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_estado)), ''), 'Por Entregar') IN ('Por Entregar', 'Por Facturar')
+                      AND CAST(ISNULL(vm.med_cantidad1, 0) AS DECIMAL(18,4)) > 0
+                ) r
+                WHERE r.CodProd > 0
+                GROUP BY r.CodProd
+            )
+            SELECT p.CODIGO AS Codigo,
+                   CAST(CASE
+                       WHEN ISNULL(existencia.Libre, 0) + ISNULL(ro.Reservado, 0) > ISNULL(existencia.StockTotal, 0)
+                           THEN ISNULL(existencia.StockTotal, 0)
+                       ELSE ISNULL(existencia.Libre, 0) + ISNULL(ro.Reservado, 0)
+                   END AS decimal(18,4)) AS Disponible,
+                   CAST(ISNULL(ro.Reservado, 0) AS decimal(18,4)) AS ReservadoEnOrden,
+                   ISNULL(NULLIF(LTRIM(RTRIM(p.UNIDAD_MEDIDA)), ''), 'UNIDAD') AS Unidad
+            FROM dbo.PRODUCTO p
+            OUTER APPLY (
+                SELECT SUM(e.stock_actual) AS StockTotal,
+                       SUM(CASE WHEN e.stock_actual - ISNULL(e.stock_reservado, 0) > 0
+                                THEN e.stock_actual - ISNULL(e.stock_reservado, 0) ELSE 0 END) AS Libre
+                FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e
+                WHERE e.codigo_producto = p.CODIGO AND e.id_sucursal = @IdLocalidad
+            ) existencia
+            LEFT JOIN ReservasOrden ro ON ro.CodProd = p.CODIGO
+            WHERE p.CODIGO IN @Codigos;";
+
+        var rows = await _sql.QueryAsync<(int Codigo, decimal Disponible, decimal ReservadoEnOrden, string Unidad)>(
+            sql, new { Codigos = lista, IdLocalidad = idLocalidad, IdOrden = idOrden });
+        return rows.ToDictionary(r => r.Codigo, r => (r.Disponible, r.ReservadoEnOrden, r.Unidad));
     }
 
     private static string NormalizarTexto(string texto)

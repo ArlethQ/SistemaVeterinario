@@ -288,9 +288,9 @@
                 </div>
                 @if (FormatoActualizado)
                 {
-                    <CatalogoFichaHospitalizacion @key="_sheet" Seccion="Medicación"
+                    <CatalogoFichaHospitalizacion @key="_sheet" Seccion="Medicación" IdOrden="@IdOrden"
                                                  Deshabilitado="@(_sheet.Cerrada || _guardando)" OnAgregar="AsignarMedicacion" />
-                    <div class="small text-muted px-3 py-1 no-print">Marca X por cada dosis aplicada. Al guardar, la dosis se registra en inventario y prefacturación.</div>
+                    <div class="small text-muted px-3 py-1 no-print">Escribe cualquier marca (ej. X) por cada dosis aplicada. Al guardar la hoja se descarga del inventario (primero lo reservado en Evolución) y pasa a prefacturación. Los medicamentos escritos manualmente no afectan inventario.</div>
                 }
                 <div class="table-responsive">
                     <table class="table table-bordered table-sm align-middle mb-0 text-center" style="font-size: 0.74rem;">
@@ -316,10 +316,18 @@
                                     <td class="p-1">
                                         <input type="text" class="form-control form-control-sm px-1 py-0"
                                                @bind="row.Medicacion" readonly="@(_sheet.DetalleActualizado?.ProductosCatalogo.ContainsKey("Medicacion/" + row.Fila) == true && !string.IsNullOrWhiteSpace(row.Medicacion))" disabled="@_sheet.Cerrada" />
-                                        @if (_sheet.DetalleActualizado?.ProductosCatalogo.ContainsKey("Medicacion/" + row.Fila) == true && !_sheet.Cerrada)
+                                        @if (_sheet.DetalleActualizado?.ProductosCatalogo.TryGetValue("Medicacion/" + row.Fila, out var codProdFila) == true && !_sheet.Cerrada)
                                         {
-                                            <button type="button" class="btn btn-link btn-sm p-0 no-print" disabled="@_guardando"
-                                                    @onclick='() => QuitarProductoFicha("Medicacion/" + row.Fila, () => row.Medicacion = "")'>Quitar</button>
+                                            <div class="d-flex justify-content-between align-items-center mt-1 px-1 no-print" style="font-size:0.68rem;">
+                                                @if (_stockDisponibleFicha.TryGetValue(codProdFila, out var infoStock))
+                                                {
+                                                    <span class="text-primary fw-semibold" title="Stock disponible para esta orden (sin contar reservas de otros pacientes)">
+                                                        Disp: @infoStock.Disponible.ToString("0.##") @infoStock.Unidad@(infoStock.ReservadoEnOrden > 0 ? $" ({infoStock.ReservadoEnOrden:0.##} res.)" : "")
+                                                    </span>
+                                                }
+                                                <button type="button" class="btn btn-link btn-sm p-0 text-danger" style="font-size:0.68rem;" disabled="@_guardando"
+                                                        @onclick='() => QuitarProductoFicha("Medicacion/" + row.Fila, () => row.Medicacion = "")'>Quitar</button>
+                                            </div>
                                         }
                                     </td>
                                     <td class="p-1">
@@ -327,8 +335,11 @@
                                                @bind="row.MgKg" disabled="@_sheet.Cerrada" />
                                     </td>
                                     <td class="p-1">
-                                        <input type="number" min="0" step="0.01" class="form-control form-control-sm ficha-numero px-1 py-0 text-center"
-                                               @bind="row.Ml" disabled="@_sheet.Cerrada" />
+                                        <input @key="@($"ml-{row.Fila}-{_versionValidacionStock}")"
+                                               type="number" min="0" step="0.01" class="form-control form-control-sm ficha-numero px-1 py-0 text-center"
+                                               value="@(row.Ml?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty)"
+                                               @onchange="e => OnMlMedicacionChanged(row, e)"
+                                               disabled="@_sheet.Cerrada" />
                                     </td>
                                     <td class="p-1">
                                         <select class="form-select form-select-sm px-1 py-0" @bind="row.Via" disabled="@(_sheet.Cerrada || _guardando)">
@@ -352,10 +363,11 @@
                                     {
                                         int hLocal = hr;
                                         <td class="p-0">
-                                            <input type="text" class="form-control form-control-sm border-0 px-0 py-1 text-center fw-bold"
+                                            <input @key="@($"hr-{row.Fila}-{hLocal}-{_versionValidacionStock}")"
+                                                   type="text" class="form-control form-control-sm border-0 px-0 py-1 text-center fw-bold"
                                                    style="font-size:0.72rem;"
                                                    value="@row.GetValorHora(hLocal)"
-                                                   @onchange="e => row.SetValorHora(hLocal, e.Value?.ToString())"
+                                                   @onchange="e => OnHoraMedicacionChanged(row, hLocal, e)"
                                                    disabled="@_sheet.Cerrada" />
                                         </td>
                                     }
@@ -374,7 +386,7 @@
                 </div>
                 @if (FormatoActualizado)
                 {
-                    <CatalogoFichaHospitalizacion @key="_sheet" Seccion="Alimentación"
+                    <CatalogoFichaHospitalizacion @key="_sheet" Seccion="Alimentación" IdOrden="@IdOrden"
                                                  ProductoSugerido="Alimento húmedo de recuperación"
                                                  Deshabilitado="@(_sheet.Cerrada || _guardando)" OnAgregar="AsignarAlimentacion" />
                 }
@@ -644,7 +656,7 @@
             </div>
             @if (ProductoSugeridoPara(seccion) is { } productoSugerido)
             {
-                <CatalogoFichaHospitalizacion @key="(_sheet, seccion.Titulo)" Seccion="@seccion.Titulo"
+                <CatalogoFichaHospitalizacion @key="(_sheet, seccion.Titulo)" Seccion="@seccion.Titulo" IdOrden="@IdOrden"
                                              ProductoSugerido="@productoSugerido" Deshabilitado="@(_sheet.Cerrada || _guardando)"
                                              OnAgregar="producto => AsignarProductoASeccion(seccion, detalle, producto)" />
             }
@@ -944,6 +956,8 @@
             Nhcl = paciente.Nhcl;
             Session.SeleccionarOrden(idOrden, Nhcl, _paciente.PacienteNombre);
             _sheet = await tSheet;
+            RegistrarAplicacionesGuardadasBloque1();
+            await CargarStockDisponibleFichaAsync();
             _jsonInicial = JsonSerializer.Serialize(_sheet);
             _pendienteRestaurarBorrador = true;
             _borradorRestaurado = false;
@@ -1004,6 +1018,7 @@
                 }
                 borrador.DetalleActualizado?.IntegrarFluidoterapia(borrador.Bloque3Fluidoterapia);
                 _sheet = borrador;
+                await CargarStockDisponibleFichaAsync();
                 _borradorRestaurado = true;
                 StateHasChanged();
             }
@@ -1038,6 +1053,8 @@
         try
         {
             await HospService.GuardarFichaHospitalizacionAsync(_sheet, Session.IdUser);
+            RegistrarAplicacionesGuardadasBloque1();
+            await CargarStockDisponibleFichaAsync();
             _jsonInicial = JsonSerializer.Serialize(_sheet);
             try { await JS.InvokeVoidAsync("hosvetDraft.remove", ClaveBorrador); } catch { }
             _borradorRestaurado = false;
@@ -1157,6 +1174,152 @@
         if (ProductoSeleccionado() is { } producto) AsignarMedicacion(producto);
     }
 
+    private Dictionary<int, (decimal Disponible, decimal ReservadoEnOrden, string Unidad)> _stockDisponibleFicha = new();
+    private Dictionary<string, decimal> _aplicacionesGuardadasBloque1 = new(StringComparer.OrdinalIgnoreCase);
+    private int _versionValidacionStock;
+
+    private void RegistrarAplicacionesGuardadasBloque1()
+    {
+        _aplicacionesGuardadasBloque1.Clear();
+        if (_sheet.DetalleActualizado is null) return;
+        foreach (var fila in _sheet.Bloque1Medicacion)
+        {
+            var clave = $"Medicacion/{fila.Fila}";
+            if (!_sheet.DetalleActualizado.ProductosCatalogo.ContainsKey(clave)) continue;
+            var ml = fila.Ml ?? 0m;
+            if (ml <= 0) continue;
+            foreach (var hr in Matriz24HorasBaseDto.HorasOrden)
+            {
+                if (!string.IsNullOrWhiteSpace(fila.GetValorHora(hr)))
+                    _aplicacionesGuardadasBloque1[$"{clave}/{hr}"] = ml;
+            }
+        }
+    }
+
+    private async Task CargarStockDisponibleFichaAsync()
+    {
+        _stockDisponibleFicha.Clear();
+        if (_sheet.DetalleActualizado is null || _sheet.DetalleActualizado.ProductosCatalogo.Count == 0) return;
+        try
+        {
+            var codigos = _sheet.DetalleActualizado.ProductosCatalogo.Values.Where(c => c > 0).Distinct().ToList();
+            if (codigos.Count == 0) return;
+            _stockDisponibleFicha = await InventarioService.ObtenerStockDisponibleProductosOrdenAsync(codigos, Session.Localidad, IdOrden);
+        }
+        catch { }
+    }
+
+    private decimal CalcularConsumoPendienteBloque1(int codProd)
+    {
+        if (_sheet.DetalleActualizado is null) return 0m;
+        decimal nuevoTotal = 0m;
+        decimal yaGuardado = 0m;
+
+        foreach (var fila in _sheet.Bloque1Medicacion)
+        {
+            var clave = $"Medicacion/{fila.Fila}";
+            if (!_sheet.DetalleActualizado.ProductosCatalogo.TryGetValue(clave, out var codFila) || codFila != codProd)
+                continue;
+
+            var mlFila = fila.Ml ?? 0m;
+            foreach (var hr in Matriz24HorasBaseDto.HorasOrden)
+            {
+                var claveHora = $"{clave}/{hr}";
+                var tieneMarca = !string.IsNullOrWhiteSpace(fila.GetValorHora(hr));
+                if (tieneMarca && mlFila > 0)
+                    nuevoTotal += mlFila;
+                if (_aplicacionesGuardadasBloque1.TryGetValue(claveHora, out var mlPrev))
+                    yaGuardado += mlPrev;
+            }
+        }
+
+        return nuevoTotal - yaGuardado;
+    }
+
+    private void OnMlMedicacionChanged(FichaBloque1MedicacionDto row, ChangeEventArgs e)
+    {
+        var texto = e.Value?.ToString()?.Replace(',', '.')?.Trim();
+        decimal? nuevoMl = string.IsNullOrWhiteSpace(texto)
+            ? null
+            : (decimal.TryParse(texto, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var parsed) && parsed >= 0 ? parsed : row.Ml);
+
+        var clave = $"Medicacion/{row.Fila}";
+        if (_sheet.DetalleActualizado?.ProductosCatalogo.TryGetValue(clave, out var codProd) == true
+            && _stockDisponibleFicha.TryGetValue(codProd, out var infoStock))
+        {
+            var anterior = row.Ml;
+            row.Ml = nuevoMl;
+
+            var netoNuevo = CalcularConsumoPendienteBloque1(codProd);
+            if ((nuevoMl ?? 0m) > infoStock.Disponible || netoNuevo > infoStock.Disponible)
+            {
+                row.Ml = anterior;
+                _versionValidacionStock++;
+                _esError = true;
+                _mensajeAlerta = $"No hay suficientes existencias de {row.Medicacion}. Disponible para esta orden: {infoStock.Disponible:0.##} {infoStock.Unidad}.";
+                return;
+            }
+        }
+        else
+        {
+            row.Ml = nuevoMl;
+        }
+
+        if (_esError && _mensajeAlerta?.Contains("existencias", StringComparison.OrdinalIgnoreCase) == true)
+            _mensajeAlerta = null;
+    }
+
+    private void OnHoraMedicacionChanged(FichaBloque1MedicacionDto row, int hora, ChangeEventArgs e)
+    {
+        var nuevoValor = e.Value?.ToString();
+        var anterior = row.GetValorHora(hora);
+
+        if (string.IsNullOrWhiteSpace(nuevoValor))
+        {
+            row.SetValorHora(hora, string.Empty);
+            if (_esError && _mensajeAlerta?.Contains("existencias", StringComparison.OrdinalIgnoreCase) == true)
+                _mensajeAlerta = null;
+            return;
+        }
+
+        var clave = $"Medicacion/{row.Fila}";
+        // Si es un medicamento escrito manualmente (no vinculado a catálogo), no se valida inventario.
+        if (_sheet.DetalleActualizado?.ProductosCatalogo.TryGetValue(clave, out var codProd) == true)
+        {
+            if (row.Ml is null or <= 0)
+            {
+                row.SetValorHora(hora, anterior);
+                _versionValidacionStock++;
+                _esError = true;
+                _mensajeAlerta = $"Ingrese primero la cantidad (ml / dosis) de {row.Medicacion} antes de marcar la aplicación.";
+                return;
+            }
+
+            row.SetValorHora(hora, nuevoValor);
+
+            if (_stockDisponibleFicha.TryGetValue(codProd, out var infoStock))
+            {
+                var netoNuevo = CalcularConsumoPendienteBloque1(codProd);
+                if (netoNuevo > infoStock.Disponible)
+                {
+                    row.SetValorHora(hora, anterior);
+                    _versionValidacionStock++;
+                    _esError = true;
+                    _mensajeAlerta = $"No hay suficientes existencias de {row.Medicacion}. Disponible para esta orden: {infoStock.Disponible:0.##} {infoStock.Unidad}, intentando usar: {netoNuevo:0.##} {infoStock.Unidad}.";
+                    return;
+                }
+            }
+        }
+        else
+        {
+            row.SetValorHora(hora, nuevoValor);
+        }
+
+        if (_esError && (_mensajeAlerta?.Contains("existencias", StringComparison.OrdinalIgnoreCase) == true
+            || _mensajeAlerta?.Contains("cantidad (ml / dosis)", StringComparison.OrdinalIgnoreCase) == true))
+            _mensajeAlerta = null;
+    }
+
     private void AsignarMedicacion(FarmacoStockDto producto)
     {
         if (_sheet.Cerrada || _guardando) return;
@@ -1165,6 +1328,8 @@
         {
             libre.Medicacion = producto.DisplayName;
             _sheet.DetalleActualizado?.VincularProducto($"Medicacion/{libre.Fila}", producto);
+            if (int.TryParse(producto.Id, out var codProd) && codProd > 0)
+                _stockDisponibleFicha[codProd] = (producto.Inventory, producto.ReservadoEnOrden, producto.BaseUnitOfMeasureCode);
         }
         else MostrarError(null, "No existen filas libres en medicación");
     }

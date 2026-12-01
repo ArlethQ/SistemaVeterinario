@@ -505,7 +505,7 @@
     }
 
     <!-- Módulo 4: Quirófano y Anestesiología -->
-    @if (PuedeAlguno("/quirofano/preanestesia", "/quirofano/anestesia", "/quirofano/protocolo", "/quirofano/recuperacion"))
+    @if (PuedeAlguno("/quirofano/monitorizacion-anestesia", "/quirofano/protocolo", "/quirofano/recuperacion"))
     {
         <div class="col-md-6 col-lg-4">
             <div class="card module-card h-100">
@@ -520,20 +520,11 @@
                 </div>
                 <div class="card-body p-3">
                     <ul class="list-unstyled mb-0 d-flex flex-column gap-2 small">
-                        @if (Puede("/quirofano/preanestesia"))
+                        @if (Puede("/quirofano/monitorizacion-anestesia"))
                         {
                             <li>
-                                <a href="/quirofano/preanestesia" class="module-link">
-                                    <span>Pre-Anestesia y Evaluación ASA</span>
-                                    <i class="bi bi-chevron-right" aria-hidden="true"></i>
-                                </a>
-                            </li>
-                        }
-                        @if (Puede("/quirofano/anestesia"))
-                        {
-                            <li>
-                                <a href="/quirofano/anestesia" class="module-link">
-                                    <span>Hoja de Anestesia Transoperatoria</span>
+                                <a href="/quirofano/monitorizacion-anestesia" class="module-link">
+                                    <span>Monitorización de Anestesia</span>
                                     <i class="bi bi-chevron-right" aria-hidden="true"></i>
                                 </a>
                             </li>

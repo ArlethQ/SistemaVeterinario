@@ -32,7 +32,7 @@ public partial class Home : IDisposable
         new("Agenda de Citas", "/admision/citas", "bi-calendar2-check"),
         new("Pacientes", "/admision/clientes-pacientes", "bi-people"),
         new("Hospitalización", "/hospitalizacion/ficha", "bi-hospital"),
-        new("Quirófano", "/quirofano/preanestesia", "bi-scissors"),
+        new("Quirófano", "/quirofano/monitorizacion-anestesia", "bi-scissors"),
         new("Kardex", "/kardex/enfermeria", "bi-stack"),
         new("Compras", "/contabilidad/compras", "bi-cart3"),
         new("Proveedores", "/contabilidad/proveedores", "bi-truck"),
@@ -193,8 +193,7 @@ public partial class Home : IDisposable
         ("Kardex", "kardex/enfermeria", "bi-journal-medical", "kardex"),
         ("Signos", "kardex/signos", "bi-activity", "signos"),
         ("Ficha 24h", "hospitalizacion/ficha", "bi-clipboard2-pulse", "ficha"),
-        ("Preanestesia", "quirofano/preanestesia", "bi-clipboard2-check", "preanestesia"),
-        ("Anestesia", "quirofano/anestesia", "bi-heart-pulse", "anestesia")
+        ("Monitorización Anestesia", "quirofano/monitorizacion-anestesia", "bi-heart-pulse", "monanestesia")
     ];
 
     private bool TieneAccesosDirectos => AccionesPorOrden.Any(a => Puede(a.Ruta));
@@ -315,8 +314,7 @@ public partial class Home : IDisposable
             "kardex" => $"/kardex/enfermeria?orden={ord}&nhcl={nhcl}",
             "signos" => $"/kardex/signos/{ord}/{nhcl}",
             "ficha" => $"/hospitalizacion/ficha/{ord}/{nhcl}",
-            "preanestesia" => $"/quirofano/preanestesia/{ord}/{nhcl}",
-            "anestesia" => $"/quirofano/anestesia/{ord}/{nhcl}",
+            "monanestesia" => $"/quirofano/monitorizacion-anestesia/{ord}/{nhcl}",
             _ => $"/kardex/enfermeria?orden={ord}&nhcl={nhcl}"
         };
 
