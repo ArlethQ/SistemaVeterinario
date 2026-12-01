@@ -153,7 +153,9 @@
                     }
                     @foreach (var ev in Evoluciones)
                     {
-                        <div class="evolucion-entry p-3 mb-3">
+                        var esOrdenActualEv = ev.IdOrden == IdOrden;
+                        var esActivaEv = esOrdenActualEv && ev.IdEvolucion == _idEvolucionSeleccionada;
+                        <div class="evolucion-entry p-3 mb-3 @(esActivaEv ? "border border-primary border-2 shadow-sm" : "")">
                             <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center border-bottom pb-2 mb-2">
                                 <div>
                                     <span class="badge bg-primary me-1">Evolución #@ev.IdEvolucion</span>
@@ -165,6 +167,14 @@
                                 </div>
                                 <div class="d-flex align-items-center gap-2">
                                     <span class="badge bg-info text-dark"><i class="bi bi-person-badge me-1"></i>@ev.NombreMedico</span>
+                                    @if (esOrdenActualEv)
+                                    {
+                                        <button class="btn btn-sm @(esActivaEv ? "btn-primary" : "btn-outline-primary") py-0 px-2"
+                                                @onclick="() => SeleccionarEvolucionVentana(ev.IdEvolucion)"
+                                                title="Ver medicación aplicada durante esta evolución">
+                                            <i class="bi bi-eyedropper me-1"></i>@(esActivaEv ? "Viendo" : "Ver medicación")
+                                        </button>
+                                    }
                                     <button class="btn btn-sm btn-outline-secondary py-0 px-2" @onclick="() => SeleccionarParaEditar(ev)" title="Editar">
                                         <i class="bi bi-pencil"></i>
                                     </button>
@@ -199,10 +209,16 @@
         </div>
     </div>
 
+    @{
+        var ventanaEv = ObtenerVentanaEvolucionActiva();
+    }
     <OrdenesClinicasSoapPanel @ref="_ordenesPanel"
                               IdOrden="@IdOrden"
                               Nhcl="@Nhcl"
                               Paciente="@Paciente"
+                              VentanaEvolucionDesde="@ventanaEv.Desde"
+                              VentanaEvolucionHasta="@ventanaEv.Hasta"
+                              EtiquetaVentanaEvolucion="@ventanaEv.Etiqueta"
                               OnOrdenesActualizadas="RecargarEvolucionesAsync" />
     </div>
     @if (_verArchivos)
@@ -229,6 +245,46 @@
     private PacienteHeaderDto? Paciente { get; set; }
     private List<EvolucionMedicaDto> Evoluciones { get; set; } = new();
     private EvolucionMedicaDto EvolucionForm { get; set; } = new();
+    private int _idEvolucionSeleccionada;
+
+    private static DateTime ObtenerFechaHoraEvolucion(EvolucionMedicaDto ev)
+    {
+        var fechaBase = ev.Fecha.Date;
+        if (!string.IsNullOrWhiteSpace(ev.Hora) && TimeSpan.TryParse(ev.Hora.Trim(), out var ts))
+            return fechaBase.Add(ts);
+        return fechaBase;
+    }
+
+    private (DateTime? Desde, DateTime? Hasta, string? Etiqueta) ObtenerVentanaEvolucionActiva()
+    {
+        var evolucionesOrden = Evoluciones
+            .Where(x => x.IdOrden == IdOrden)
+            .OrderBy(ObtenerFechaHoraEvolucion)
+            .ThenBy(x => x.IdEvolucion)
+            .ToList();
+
+        if (evolucionesOrden.Count == 0)
+            return (null, null, "Sin evolución registrada aún");
+
+        int idx = evolucionesOrden.FindIndex(x => x.IdEvolucion == _idEvolucionSeleccionada);
+        if (idx < 0)
+            idx = evolucionesOrden.Count - 1;
+
+        var evActual = evolucionesOrden[idx];
+        var desde = ObtenerFechaHoraEvolucion(evActual);
+        if (idx + 1 < evolucionesOrden.Count)
+        {
+            var hasta = ObtenerFechaHoraEvolucion(evolucionesOrden[idx + 1]);
+            return (desde, hasta, $"Evolución #{evActual.IdEvolucion} ({desde:dd/MM HH:mm} → {hasta:dd/MM HH:mm})");
+        }
+
+        return (desde, null, $"Evolución #{evActual.IdEvolucion} (actual desde {desde:dd/MM HH:mm})");
+    }
+
+    private void SeleccionarEvolucionVentana(int idEvolucion)
+    {
+        _idEvolucionSeleccionada = idEvolucion;
+    }
 
     protected override async Task OnParametersSetAsync()
     {
@@ -370,6 +426,20 @@
         if (Nhcl <= 0) return;
         int? filtroOrden = FiltrarSoloOrdenActual && IdOrden > 0 ? IdOrden : null;
         Evoluciones = await ConsultaService.ObtenerEvolucionesPacienteAsync(Nhcl, filtroOrden);
+
+        var evolucionesOrden = Evoluciones
+            .Where(x => x.IdOrden == IdOrden)
+            .OrderBy(ObtenerFechaHoraEvolucion)
+            .ThenBy(x => x.IdEvolucion)
+            .ToList();
+        if (evolucionesOrden.Count == 0)
+        {
+            _idEvolucionSeleccionada = 0;
+        }
+        else if (!evolucionesOrden.Any(x => x.IdEvolucion == _idEvolucionSeleccionada))
+        {
+            _idEvolucionSeleccionada = evolucionesOrden[^1].IdEvolucion;
+        }
     }
 
     private void LimpiarFormulario()
@@ -385,6 +455,9 @@
 
     private void SeleccionarParaEditar(EvolucionMedicaDto ev)
     {
+        if (ev.IdOrden == IdOrden)
+            _idEvolucionSeleccionada = ev.IdEvolucion;
+
         string hora = ev.Hora?.Trim() ?? "";
         if (hora.Length >= 5) hora = hora.Substring(0, 5);
 
@@ -421,14 +494,20 @@
             if (_ordenesPanel is not null)
             {
                 var medicinasConfirmar = _ordenesPanel.ObtenerMedicinasParaConfirmar();
-                if (medicinasConfirmar.Count > 0 || _ordenesPanel.HayReservasSoapPendientes)
+                bool debeLiberarPrevias = !eraEdicion;
+                if (debeLiberarPrevias || medicinasConfirmar.Count > 0 || _ordenesPanel.HayReservasSoapPendientes)
                 {
                     var resMed = await ConsultaService.ConfirmarMedicinasEvolucionAsync(
-                        idCreado, IdOrden, Nhcl, medicinasConfirmar, idUser, Session.Localidad);
-                    msgBase += $" {resMed.Mensaje}";
+                        idCreado, IdOrden, Nhcl, medicinasConfirmar, idUser, Session.Localidad,
+                        liberarReservasPrevias: debeLiberarPrevias);
+                    if (!string.IsNullOrWhiteSpace(resMed.Mensaje))
+                        msgBase += $" {resMed.Mensaje}";
                     await _ordenesPanel.RefrescarAsync();
                 }
             }
+
+            if (!eraEdicion)
+                _idEvolucionSeleccionada = idCreado;
 
             MensajeAlerta = msgBase;
         }

@@ -45,7 +45,7 @@ public interface IConsultaExternaService
     Task<List<RecetaMedicamentoItemDto>> ObtenerRecetaPendienteOrdenAsync(int idOrden);
     Task<List<RecetaMedicamentoItemDto>> ObtenerMedicinasUltimaEvolucionAsync(int nhcl, int idOrdenActual = 0);
     Task<(bool Exito, string Mensaje, int Confirmados)> ConfirmarMedicinasEvolucionAsync(
-        int idEvolucion, int idOrden, int nhcl, IReadOnlyCollection<RecetaMedicamentoItemDto> medicinas, int idUsuario, int idLocalidad);
+        int idEvolucion, int idOrden, int nhcl, IReadOnlyCollection<RecetaMedicamentoItemDto> medicinas, int idUsuario, int idLocalidad, bool liberarReservasPrevias = false);
     Task<List<AdvertenciaMedicamentoDto>> ObtenerAdvertenciasMedicamentoAsync(int nhcl);
     Task<bool> RegistrarAdvertenciaMedicamentoAsync(int nhcl, int orden, int sec, string motivo, DateTime inicio, DateTime? fin, int usuario);
     Task<string> ObtenerIndicacionesGeneralesAsync(int idOrden);
@@ -1367,7 +1367,8 @@ public class ConsultaExternaService : IConsultaExternaService
         int nhcl,
         IReadOnlyCollection<RecetaMedicamentoItemDto> medicinas,
         int idUsuario,
-        int idLocalidad)
+        int idLocalidad,
+        bool liberarReservasPrevias = false)
     {
         if (idEvolucion <= 0 || idOrden <= 0 || nhcl <= 0)
             return (false, "Datos invÃ¡lidos para confirmar medicinas de la evoluciÃ³n.", 0);
@@ -1446,6 +1447,84 @@ public class ConsultaExternaService : IConsultaExternaService
 
             DELETE FROM dbo.vt_evolucion_medicinas WHERE id_evolucion = @IdEvolucion;
 
+            -- 1b. Si se está creando una nueva evolución médica, liberar reservas sobrantes de evoluciones anteriores de esta orden
+            IF @LiberarReservasPrevias = 1
+            BEGIN
+                DECLARE @IdMon INT, @CodMon INT, @CodMonStr VARCHAR(50), @CantMon DECIMAL(18,4), @LocMon INT;
+                DECLARE curMonPrev CURSOR LOCAL FAST_FORWARD FOR
+                    SELECT
+                        m.id,
+                        ISNULL(TRY_CAST(m.med_iddinamics AS INT), 0),
+                        ISNULL(RTRIM(m.codigoprod), ''),
+                        CAST(ISNULL(m.cantprod, 0) AS DECIMAL(18,4)),
+                        ISNULL(NULLIF(m.localidad, 0), @IdLocalidad)
+                    FROM dbo.hvt_cabMonitoreoMedBC m WITH (UPDLOCK, HOLDLOCK)
+                    WHERE m.ordenId = @IdOrden
+                      AND m.modulo = 'Monitoreo'
+                      AND ISNULL(m.estado, 'A') = 'A'
+                      AND ISNULL(m.grupo, '') = 'PENDIENTE'
+                      AND ISNULL(m.cantprod, 0) > 0;
+
+                OPEN curMonPrev;
+                FETCH NEXT FROM curMonPrev INTO @IdMon, @CodMon, @CodMonStr, @CantMon, @LocMon;
+                WHILE @@FETCH_STATUS = 0
+                BEGIN
+                    IF @CodMon <= 0 AND @CodMonStr <> ''
+                    BEGIN
+                        SELECT TOP 1 @CodMon = p.CODIGO
+                        FROM dbo.PRODUCTO p
+                        WHERE p.CODIGO_PRINCIPAL = @CodMonStr OR CAST(p.CODIGO AS VARCHAR(50)) = @CodMonStr;
+                    END
+
+                    IF @CodMon > 0 AND @CantMon > 0
+                    BEGIN
+                        DECLARE @IdEmpMon INT = NULL, @SucMon INT = @LocMon, @StkActMon DECIMAL(18,4) = 0, @StkResMon DECIMAL(18,4) = 0, @CostoMon DECIMAL(18,4) = 0;
+                        SELECT TOP 1
+                            @IdEmpMon = e.id_empresa,
+                            @SucMon = e.id_sucursal,
+                            @StkActMon = e.stock_actual,
+                            @StkResMon = ISNULL(e.stock_reservado, 0),
+                            @CostoMon = ISNULL(e.costo_promedio, 0)
+                        FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
+                        WHERE e.codigo_producto = @CodMon
+                          AND (e.id_sucursal = @LocMon OR ISNULL(e.stock_reservado, 0) >= @CantMon)
+                        ORDER BY CASE WHEN e.id_sucursal = @LocMon THEN 0 ELSE 1 END, ISNULL(e.stock_reservado, 0) DESC;
+
+                        IF @IdEmpMon IS NOT NULL
+                        BEGIN
+                            UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
+                            SET stock_reservado = CASE WHEN @StkResMon - @CantMon < 0 THEN 0 ELSE @StkResMon - @CantMon END,
+                                fecha_actualizacion = SYSUTCDATETIME()
+                            WHERE codigo_producto = @CodMon
+                              AND id_sucursal = @SucMon
+                              AND id_empresa = @IdEmpMon;
+
+                            INSERT INTO dbo.ECONTAX_INVENTARIO_MOVIMIENTO (
+                                codigo_producto, id_empresa, id_sucursal, tipo_movimiento,
+                                cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
+                                metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
+                            ) VALUES (
+                                @CodMon, @IdEmpMon, @SucMon, 'RESERVA_LIBERADA',
+                                @CantMon, @CostoMon, ROUND(@CantMon * @CostoMon, 4), @StkActMon, ROUND(@StkActMon * @CostoMon, 4),
+                                'PROMEDIO', 'EVOLUCION_NUEVA', 'EVOLUCION:' + CAST(@IdEvolucion AS VARCHAR(20)), @IdUsuario, SYSUTCDATETIME(),
+                                'Liberación automática de reserva anterior al crear Evolución Médica #' + CAST(@IdEvolucion AS VARCHAR(20)) + ' Orden #' + CAST(@IdOrden AS VARCHAR(20))
+                            );
+                        END
+                    END
+
+                    UPDATE dbo.hvt_cabMonitoreoMedBC
+                    SET estado = 'C',
+                        grupo = 'LIBERADO_EVOL',
+                        cantprod = 0,
+                        observaciones = LEFT(ISNULL(observaciones + ' · ', '') + 'Liberado al crear Evolución #' + CAST(@IdEvolucion AS VARCHAR(20)), 250)
+                    WHERE id = @IdMon;
+
+                    FETCH NEXT FROM curMonPrev INTO @IdMon, @CodMon, @CodMonStr, @CantMon, @LocMon;
+                END
+                CLOSE curMonPrev;
+                DEALLOCATE curMonPrev;
+            END
+
             COMMIT TRANSACTION;";
 
         try
@@ -1455,7 +1534,8 @@ public class ConsultaExternaService : IConsultaExternaService
                 IdOrden = idOrden,
                 IdEvolucion = idEvolucion,
                 IdUsuario = userId,
-                IdLocalidad = sedeId
+                IdLocalidad = sedeId,
+                LiberarReservasPrevias = liberarReservasPrevias ? 1 : 0
             });
 
             int confirmados = 0;

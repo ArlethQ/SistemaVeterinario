@@ -220,13 +220,17 @@
             <div class="card shadow-sm border-0">
                 <div class="card-header bg-white fw-bold text-primary d-flex flex-wrap justify-content-between align-items-center gap-2">
                     <span><i class="bi bi-eyedropper me-1"></i>Medicación Aplicada al Paciente (Descarga directa a Kardex de Inventario)</span>
-                    <div class="d-flex align-items-center gap-2">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        @if (!string.IsNullOrWhiteSpace(EtiquetaVentanaEvolucion))
+                        {
+                            <span class="badge bg-info-subtle text-primary-emphasis border">@EtiquetaVentanaEvolucion</span>
+                        }
                         @if (_reservasOrden.Count > 0)
                         {
                             <span class="badge bg-warning text-dark">@_reservasOrden.Count en reserva</span>
                         }
-                        <span class="badge bg-primary">@_aplicacionesOrden.Count aplicado(s)</span>
-                        <small class="text-muted fw-normal">Toma primero de lo reservado; sobrantes en reserva vuelven a inventario a las 06:01 AM</small>
+                        <span class="badge bg-primary">@AplicacionesVentanaEvolucion.Count aplicado(s)</span>
+                        <small class="text-muted fw-normal">Toma primero de lo reservado; sobrantes vuelven al crear nueva evolución o a las 06:01 AM</small>
                     </div>
                 </div>
                 <div class="card-body">
@@ -378,11 +382,11 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                @if (!_aplicacionesOrden.Any())
+                                @if (!AplicacionesVentanaEvolucion.Any())
                                 {
-                                    <tr><td colspan="7" class="text-center text-muted py-3">Aún no se ha aplicado ningún medicamento al paciente en esta orden.</td></tr>
+                                    <tr><td colspan="7" class="text-center text-muted py-3">Aún no se ha aplicado ningún medicamento al paciente en esta evolución (hospitalización / recuperación).</td></tr>
                                 }
-                                @foreach (var ap in _aplicacionesOrden)
+                                @foreach (var ap in AplicacionesVentanaEvolucion)
                                 {
                                     <tr>
                                         <td class="fw-semibold">@ap.NombreProducto</td>
@@ -392,8 +396,8 @@
                                         <td>@ap.Responsable</td>
                                         <td class="text-muted text-nowrap">@ap.FechaHora.ToString("dd/MM/yyyy HH:mm")</td>
                                         <td class="text-end text-nowrap">
-                                            <span class="badge bg-success-subtle text-success border" title="Descontado del inventario y registrado en Kardex de inventario">
-                                                <i class="bi bi-check-circle-fill me-1"></i>@(ap.Origen == "QUIROFANO" ? "Quirófano" : ap.Origen == "CONSULTA" ? "Consulta" : "Aplicado")
+                                            <span class="badge bg-success-subtle text-success border" title="Medicación aplicada al paciente en hospitalización o recuperación">
+                                                <i class="bi bi-check-circle-fill me-1"></i>@(ap.Origen == "RECUPERACION" ? "Recuperación" : "Hospitalización")
                                             </span>
                                         </td>
                                     </tr>
@@ -691,7 +695,17 @@ else
     [Parameter] public int IdOrden { get; set; }
     [Parameter] public int Nhcl { get; set; }
     [Parameter] public PacienteHeaderDto? Paciente { get; set; }
+    [Parameter] public DateTime? VentanaEvolucionDesde { get; set; }
+    [Parameter] public DateTime? VentanaEvolucionHasta { get; set; }
+    [Parameter] public string? EtiquetaVentanaEvolucion { get; set; }
     [Parameter] public EventCallback OnOrdenesActualizadas { get; set; }
+
+    private List<AplicacionClinicaOrdenDto> AplicacionesVentanaEvolucion =>
+        _aplicacionesOrden
+            .Where(ap => ap.Origen is "MONITOREO" or "HOSPITALIZACION" or "RECUPERACION")
+            .Where(ap => !VentanaEvolucionDesde.HasValue || ap.FechaHora >= VentanaEvolucionDesde.Value)
+            .Where(ap => !VentanaEvolucionHasta.HasValue || ap.FechaHora < VentanaEvolucionHasta.Value)
+            .ToList();
 
     private sealed class MedicinaTrabajoRow
     {
@@ -1118,7 +1132,7 @@ else
     }
 
     private decimal TotalAplicadoDeProducto(string codigoProd, string nombreProd) =>
-        _aplicacionesOrden
+        AplicacionesVentanaEvolucion
             .Where(a => (!string.IsNullOrWhiteSpace(codigoProd) && string.Equals(a.CodigoProducto, codigoProd, StringComparison.OrdinalIgnoreCase))
                      || string.Equals(a.NombreProducto.Trim(), nombreProd.Trim(), StringComparison.OrdinalIgnoreCase))
             .Sum(a => a.Cantidad);

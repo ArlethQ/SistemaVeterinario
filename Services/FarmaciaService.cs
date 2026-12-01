@@ -1021,7 +1021,11 @@ public class FarmaciaService : IFarmaciaService
             UNION ALL
 
             SELECT
-                CASE WHEN q.modulo IN ('EnfermeriaIng', 'FichaHospital') THEN 'HOSPITALIZACION' ELSE 'QUIROFANO' END AS Origen,
+                CASE
+                    WHEN q.modulo IN ('EnfermeriaIng', 'FichaHospital') THEN 'HOSPITALIZACION'
+                    WHEN q.modulo IN ('Recuperacion', 'SalaRecuperacion', 'PostOperatorio') THEN 'RECUPERACION'
+                    ELSE 'QUIROFANO'
+                END AS Origen,
                 q.id AS IdRegistro,
                 ISNULL(RTRIM(CONVERT(VARCHAR(50), q.codigoprod)), '') AS CodigoProducto,
                 ISNULL(q.proddescripcion, '') AS NombreProducto,
@@ -1061,6 +1065,28 @@ public class FarmaciaService : IFarmaciaService
             WHERE vm.med_id_orden = @IdOrden
               AND LTRIM(RTRIM(ISNULL(vm.med_tipo, ''))) = 'C'
               AND ISNULL(vm.med_cantidad, 0) > 0
+
+            UNION ALL
+
+            SELECT
+                'RECUPERACION' AS Origen,
+                l.id AS IdRegistro,
+                '' AS CodigoProducto,
+                ISNULL(l.descripcion, '') AS NombreProducto,
+                CAST(1 AS DECIMAL(18,4)) AS Cantidad,
+                'ADM' AS UnidadMedida,
+                '' AS Via,
+                ISNULL(l.observaciones, '') AS Indicaciones,
+                'Recuperación' AS Responsable,
+                COALESCE(
+                    TRY_CAST(CONCAT(CONVERT(VARCHAR(10), l.fecha, 23), ' ', NULLIF(LTRIM(RTRIM(ISNULL(l.hora, ''))), '')) AS DATETIME),
+                    CAST(ISNULL(l.fecha, GETDATE()) AS DATETIME)
+                ) AS FechaHora
+            FROM dbo.qvt_ingliqadm l
+            WHERE l.idOrden = @IdOrden
+              AND ISNULL(l.estado, 'A') = 'A'
+              AND UPPER(LTRIM(RTRIM(ISNULL(l.tipo, '')))) = 'I'
+              AND LTRIM(RTRIM(ISNULL(l.descripcion, ''))) <> ''
 
             ORDER BY FechaHora DESC, IdRegistro DESC;";
 
