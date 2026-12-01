@@ -119,11 +119,17 @@ else
         </li>
         <li class="nav-item">
             <button class="nav-link @(tabActiva == 3 ? "active" : "")" @onclick="() => CambiarTab(3)">
-                3. Archivos y Fotos de Cirugía (@archivosQuirurgicos.Count)
+                3. Archivos y seguimiento
             </button>
         </li>
     </ul>
 
+    @if (tabActiva == 3)
+    {
+        <ArchivosSeguimiento Orden="@(sinOrden ? 0 : IdOrden)" Nhcl="@(paciente?.Nhcl ?? 0)"
+                            Cirugia="@(_idCirugiaActiva > 0 ? _idCirugiaActiva : (int?)null)"
+                            Origen="Cirugía" Editable="@(!sinOrden)" />
+    }
     <fieldset class="border-0 p-0 m-0 w-100" disabled="@sinOrden" inert="@(sinOrden ? string.Empty : null)">
     @if (tabActiva == 1)
     {

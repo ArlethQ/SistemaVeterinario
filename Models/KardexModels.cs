@@ -2,6 +2,16 @@ using System.ComponentModel.DataAnnotations;
 
 namespace HosvetKardex.Web.Models;
 
+internal static class RotulosPersonal
+{
+    internal static string Normalizar(string texto) => texto.Trim().ToUpperInvariant() switch
+    {
+        "ENFERMERO" or "ENFERMERA" or "ENFERMEROS" or "ENFERMERAS" or "ENFERMERO/A" or "ENFERMERA/O"
+            or "ENFERMERÍA" or "ENFERMERIA" or "AUXILIAR" or "ATENCIÓN AUXILIAR" => "Auxiliares",
+        _ => texto
+    };
+}
+
 public class UsuarioModel
 {
     public int UserNumero { get; set; }
@@ -20,7 +30,8 @@ public class MenuItemModel
 {
     public int Id { get; set; }
     public string SecNuevoMenu { get; set; } = string.Empty;
-    public string Descripcion { get; set; } = string.Empty;
+    private string _descripcion = string.Empty;
+    public string Descripcion { get => RotulosPersonal.Normalizar(_descripcion); set => _descripcion = value; }
     public string? PadreNuevoMenu { get; set; }
     public bool Habilitado { get; set; }
     public int OrdenMenu { get; set; }
@@ -32,7 +43,8 @@ public class MenuItemModel
 public class RolUsuarioModel
 {
     public int Id { get; set; }
-    public string Descripcion { get; set; } = string.Empty;
+    private string _descripcion = string.Empty;
+    public string Descripcion { get => RotulosPersonal.Normalizar(_descripcion); set => _descripcion = value; }
     public bool EsCajero => !string.IsNullOrWhiteSpace(Descripcion) && (Descripcion.Contains("Cajer", StringComparison.OrdinalIgnoreCase) || Descripcion.Trim().Equals("Caja", StringComparison.OrdinalIgnoreCase));
     public bool EsRecepcionista => Id == 12 || (!string.IsNullOrWhiteSpace(Descripcion) && Descripcion.Contains("Recep", StringComparison.OrdinalIgnoreCase));
     public bool EsPredeterminado => Id is 1 or 2 or 11 or 12 || EsCajero || EsRecepcionista || (!string.IsNullOrWhiteSpace(Descripcion) && (Descripcion.Trim().Contains("Auxiliar", StringComparison.OrdinalIgnoreCase) || Descripcion.Trim().Contains("Enfermer", StringComparison.OrdinalIgnoreCase)));

@@ -94,6 +94,11 @@
         </section>
     }
 
+    <nav class="nav nav-tabs mt-3 mb-3" aria-label="Vista de evolución médica">
+        <button type="button" class="nav-link @(!_verArchivos ? "active" : null)" aria-pressed="@(!_verArchivos)" @onclick="() => _verArchivos = false">Evolución médica</button>
+        <button type="button" class="nav-link @(_verArchivos ? "active" : null)" aria-pressed="@_verArchivos" @onclick="() => _verArchivos = true">Archivos y seguimiento</button>
+    </nav>
+    <div hidden="@_verArchivos">
     <div class="row g-3">
         <!-- Columna Izquierda: Registro de Nueva Evolución -->
         <div class="col-lg-5">
@@ -199,6 +204,11 @@
                               Nhcl="@Nhcl"
                               Paciente="@Paciente"
                               OnOrdenesActualizadas="RecargarEvolucionesAsync" />
+    </div>
+    @if (_verArchivos)
+    {
+        <ArchivosSeguimiento Orden="@(CargandoInicial || Paciente is null ? 0 : IdOrden)" Nhcl="@(Paciente?.Nhcl ?? 0)" Origen="Evolución médica" Editable="@(Paciente is not null)" Evoluciones="@Evoluciones.Where(x => x.IdOrden == IdOrden).ToList()" />
+    }
 </div>
 
 @code {
@@ -206,6 +216,7 @@
     [Parameter] public int Nhcl { get; set; }
     [Parameter] public bool ModoModal { get; set; }
 
+    private bool _verArchivos;
     private OrdenesClinicasSoapPanel? _ordenesPanel;
 
     private int IdOrdenInput { get; set; }

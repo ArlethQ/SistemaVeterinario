@@ -705,7 +705,7 @@
                                     </div>
                                 </div>
                     }
-                    else if (_pestanaResumenActiva is "resumen-clinico" or "crecimiento" or "apuntes" or "archivos")
+                    else if (_pestanaResumenActiva is "resumen-clinico" or "crecimiento" or "apuntes" or "archivos" or "seguimiento")
                     {
                         <HistorialPaciente @key="_mascotaResumen.MasNhcl"
                                            Nhcl="@_mascotaResumen.MasNhcl"
@@ -1570,6 +1570,7 @@
         ("crecimiento", "bi-graph-up-arrow", "Curva de Crecimiento", "HISTORIA CLÍNICA"),
         ("apuntes", "bi-journal-text", "Apuntes", "HISTORIA CLÍNICA"),
         ("archivos", "bi-paperclip", "Archivos Adjuntos", "HISTORIA CLÍNICA"),
+        ("seguimiento", "bi-images", "Archivos y seguimiento", "HISTORIA CLÍNICA"),
         ("expediente-fichas", "bi-file-earmark-pdf", "Expediente Seguros / Fichas", "EXPEDIENTE Y FICHAS")
     ];
 
@@ -1578,6 +1579,7 @@
         "crecimiento" => "crecimiento",
         "apuntes" => "apuntes",
         "archivos" => "archivos",
+        "seguimiento" => "seguimiento",
         _ => "resumen"
     };
 

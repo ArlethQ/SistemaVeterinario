@@ -61,6 +61,20 @@ public class SqlDataService : ISqlDataService
                     IF COL_LENGTH(N'dbo.vt_ordenAtencion', N'ordenaten_numfacBC') IS NULL
                         ALTER TABLE dbo.vt_ordenAtencion ADD ordenaten_numfacBC varchar(50) NULL;
 
+                    IF OBJECT_ID(N'dbo.vt_archivoSeguimientoClinico', N'U') IS NULL
+                    BEGIN
+                        CREATE TABLE dbo.vt_archivoSeguimientoClinico (
+                            Id int IDENTITY PRIMARY KEY, IdEmpresa int NOT NULL, Nhcl int NOT NULL,
+                            IdOrden int NOT NULL, IdCirugia int NULL, IdEvolucion int NULL, IdUsuario int NOT NULL,
+                            Origen nvarchar(24) NOT NULL, Seguimiento nvarchar(120) NULL,
+                            Estado nvarchar(20) NULL, Momento nvarchar(12) NULL,
+                            Observacion nvarchar(500) NOT NULL, Nombre nvarchar(255) NOT NULL,
+                            Mime varchar(80) NOT NULL, Contenido varbinary(max) NOT NULL,
+                            FechaUtc datetime2 NOT NULL DEFAULT SYSUTCDATETIME()
+                        );
+                        CREATE INDEX IX_archivoSeguimientoClinico_Historia
+                            ON dbo.vt_archivoSeguimientoClinico(IdEmpresa, Nhcl, FechaUtc DESC);
+                    END;
                     IF OBJECT_ID(N'dbo.vt_salidaClinicaLote', N'U') IS NULL
                     BEGIN
                         CREATE TABLE dbo.vt_salidaClinicaLote (

@@ -19,13 +19,14 @@
 <PageTitle>e-ForVets - Anamnesis y Ficha Médica</PageTitle>
 
 <div class="soap-view">
-    @if (!ModoModal)
-    {
-        <nav class="nav nav-tabs soap-tabs mb-3" aria-label="Vista de historia clínica">
-            <button type="button" class="nav-link @(!_verHistorial ? "active" : null)" aria-pressed="@(!_verHistorial)" @onclick="() => _verHistorial = false">Anamnesis</button>
+    <nav class="nav nav-tabs soap-tabs mb-3" aria-label="Vista de historia clínica">
+            <button type="button" class="nav-link @(!_verHistorial && !_verArchivos ? "active" : null)" aria-pressed="@(!_verHistorial && !_verArchivos)" @onclick="MostrarAnamnesis">Anamnesis</button>
+        @if (!ModoModal)
+        {
             <button type="button" class="nav-link @(_verHistorial ? "active" : null)" aria-pressed="@_verHistorial" @onclick="VerHistorialAsync">Historial de órdenes</button>
-        </nav>
-    }
+        }
+        <button type="button" class="nav-link @(_verArchivos ? "active" : null)" aria-pressed="@_verArchivos" @onclick="MostrarArchivos">Archivos y seguimiento</button>
+    </nav>
 
     <header class="soap-hero mb-3">
         <div class="soap-heading">
@@ -116,7 +117,7 @@
         </div>
     }
 
-    <div hidden="@_verHistorial">
+    <div hidden="@(_verHistorial || _verArchivos)">
     @if (!ModoModal)
     {
         <div class="soap-orders">
@@ -1369,6 +1370,11 @@
     </fieldset>
     }
     </div>
+    @if (_verArchivos && !CargandoInicial)
+    {
+        <ArchivosSeguimiento Orden="@(Paciente is null ? 0 : Ficha.MedOrden)" Nhcl="@(Paciente?.Nhcl ?? 0)"
+                            Origen="Anamnesis" Editable="@FichaEditable" />
+    }
 </div>
 
 @code {
@@ -1449,6 +1455,19 @@
     private DateTime? _finConsultaUtc;
     private string? _estadoOrden;
     private bool _verHistorial;
+    private bool _verArchivos;
+
+    private void MostrarAnamnesis()
+    {
+        _verHistorial = false;
+        _verArchivos = false;
+    }
+
+    private void MostrarArchivos()
+    {
+        _verHistorial = false;
+        _verArchivos = true;
+    }
     private int TabActiva { get; set; } = 1;
     private bool CargandoInicial { get; set; } = true;
     private bool Guardando { get; set; }
@@ -1700,6 +1719,7 @@
     {
         if (await GuardarCambiosSoapAsync())
         {
+            _verArchivos = false;
             _verHistorial = true;
             await RefrescarHistorialTrasCambioColaAsync();
         }

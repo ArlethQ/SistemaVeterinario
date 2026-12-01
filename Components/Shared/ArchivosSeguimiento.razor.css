@@ -1,0 +1,44 @@
+.seguimiento {
+    --acento: #334f80;
+    --fondo: #eaf0fa;
+    --borde: #cbd8ea;
+    margin-block: 1rem;
+}
+
+.seguimiento-anamnesis { --acento: #075c68; --fondo: #e6f3f4; --borde: #bcdadd; }
+.seguimiento-evolucion { --acento: #064369; --fondo: #eef6ff; --borde: #c5d9ee; }
+.seguimiento-cirugia { --acento: #07568c; --fondo: #e7f3fd; --borde: #a8c9e8; }
+.seguimiento-expediente { --acento: #334f80; --fondo: #eff3fa; --borde: #d1dced; }
+
+.seguimiento-contenido { display: grid; gap: 1rem; }
+.seguimiento-panel { min-width: 0; border: 1px solid var(--borde); border-radius: 12px; background: #fff; }
+.seguimiento-titulo {
+    display: flex;
+    gap: .6rem;
+    align-items: center;
+    padding: .7rem 1rem;
+    margin: 0;
+    border-radius: 11px 11px 0 0;
+    background: var(--acento);
+    color: #fff;
+    font-size: .95rem;
+    font-weight: 700;
+}
+
+.seguimiento-form { min-width: 0; border: 0; padding: 1rem; }
+.seguimiento label { font-size: .875rem; font-weight: 600; }
+.seguimiento label ::deep .form-control,
+.seguimiento label .form-control,
+.seguimiento label .form-select { margin-top: .3rem; border-color: var(--borde); }
+
+.seguimiento-agregar { display: block; margin: 1rem 0 0 auto; color: #fff; background: var(--acento); border-color: var(--acento); }
+.seguimiento-agregar:hover, .seguimiento-agregar:focus-visible { color: #fff; background: #183449; }
+.seguimiento-agregar:disabled, fieldset:disabled .seguimiento-agregar { color: var(--acento); background: var(--fondo); border-color: var(--borde); }
+.seguimiento-barra { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: .75rem; padding: .85rem 1rem; }
+.seguimiento-barra label { min-width: min(14rem, 100%); }
+.seguimiento table th { background: var(--fondo); color: var(--acento); white-space: nowrap; }
+.seguimiento table td, .seguimiento table th { padding: .75rem 1rem; border-inline: 0; }
+.seguimiento table small { color: #475569; }
+.seguimiento-acciones { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.seguimiento-vacio { display: flex; align-items: center; gap: .65rem; padding: 1.35rem 1rem; border-top: 1px solid var(--borde); color: #475569; }
+.seguimiento-vacio i { color: var(--acento); font-size: 1.15rem; }

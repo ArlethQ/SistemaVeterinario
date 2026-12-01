@@ -1,0 +1,343 @@
+@inject ArchivosSeguimientoService Archivos
+@inject IJSRuntime JS
+@inject ILogger<ArchivosSeguimiento> Logger
+
+<section class="seguimiento @Estilo">
+    <div class="seguimiento-contenido">
+        @if (!string.IsNullOrEmpty(_mensaje))
+        {
+            <div class="alert alert-secondary py-2" role="status">@_mensaje</div>
+        }
+        @if (!SoloHistorial && (Orden <= 0 || Nhcl <= 0))
+        {
+            <p class="small text-muted">Selecciona una orden para consultar el seguimiento y agregar archivos.</p>
+        }
+        @if (!SoloHistorial)
+        {
+        <section class="seguimiento-panel">
+        <h2 class="seguimiento-titulo"><i class="bi @IconoCarga" aria-hidden="true"></i>@TituloCarga</h2>
+        <fieldset disabled="@(!Editable || Orden <= 0 || Nhcl <= 0 || _ocupado || _cargando)" class="seguimiento-form">
+            <div class="row g-3">
+                @if (Evoluciones.Count > 0)
+                {
+                    <label class="col-md-4">Nota de evolución
+                        <select class="form-select" @bind="_evolucion">
+                            <option value="">Sin nota asociada</option>
+                            @foreach (var nota in Evoluciones)
+                            {
+                                <option value="@nota.IdEvolucion">#@nota.IdEvolucion · @nota.Fecha.ToString("dd/MM/yyyy") @nota.Hora</option>
+                            }
+                        </select>
+                    </label>
+                }
+                <label class="col-md-4">Archivo (máx. 8 MB)
+                    <InputFile @key="_selectorArchivo" class="form-control" OnChange="SeleccionarArchivo" accept=".jpg,.jpeg,.png,.webp,.pdf,.docx,.xlsx" />
+                </label>
+                <label class="col-md-4">Seguimiento
+                    <select class="form-select" @bind="_seguimiento">
+                        <option value="">Archivo general</option>
+                        <option value="__nuevo">Nuevo seguimiento</option>
+                        @foreach (var nombre in Seguimientos)
+                        {
+                            <option value="@nombre">@nombre</option>
+                        }
+                    </select>
+                </label>
+                @if (_seguimiento == "__nuevo")
+                {
+                    <label class="col-md-4">Nombre del seguimiento
+                        <input class="form-control" maxlength="120" @bind="_nuevo" placeholder="Ej. Herida en pata derecha" />
+                    </label>
+                }
+                @if (_seguimiento.Length > 0)
+                {
+                    <label class="col-md-4">Evolución observada
+                        <select class="form-select" @bind="_estado">
+                            <option value="">Sin calificar</option>
+                            <option>Mejora</option><option>Sin cambios</option><option>Empeora</option>
+                        </select>
+                    </label>
+                }
+                @if (Origen == "Cirugía")
+                {
+                    <label class="col-md-4">Momento de la cirugía
+                        <select class="form-select" @bind="_momento">
+                            <option value="">Seleccionar</option>
+                            <option>Antes</option><option>Durante</option><option>Después</option>
+                        </select>
+                    </label>
+                }
+                <label class="col-12">Observación
+                    <textarea class="form-control" rows="2" maxlength="500" @bind="_observacion"></textarea>
+                </label>
+            </div>
+            <button type="button" class="btn seguimiento-agregar" disabled="@(_archivo is null)" @onclick="GuardarAsync"><i class="bi bi-cloud-arrow-up me-2" aria-hidden="true"></i>Agregar archivo</button>
+        </fieldset>
+        </section>
+        }
+
+        <section class="seguimiento-panel">
+        <h2 class="seguimiento-titulo"><i class="bi bi-clock-history" aria-hidden="true"></i>Historial de archivos</h2>
+        <div class="seguimiento-barra">
+            <label>Filtrar por seguimiento
+                <select class="form-select" @bind="_filtro" @bind:after="LimpiarComparacion">
+                    <option value="">Todos los archivos</option>
+                    @foreach (var nombre in Seguimientos)
+                    {
+                        <option value="@nombre">@nombre</option>
+                    }
+                </select>
+            </label>
+            <button type="button" class="btn btn-outline-primary" disabled="@(_comparacion.Count != 2 || _ocupado)" @onclick="CompararAsync">Comparar 2 fotos</button>
+        </div>
+        @if (_cargando)
+        {
+            <p role="status">Cargando historial…</p>
+        }
+        else if (!Visibles.Any())
+        {
+            <div class="seguimiento-vacio"><i class="bi bi-folder2-open" aria-hidden="true"></i><span>No hay archivos en este historial.</span></div>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead><tr><th>Archivo</th><th>Registro</th><th>Seguimiento</th><th>Observación</th><th>Acciones</th></tr></thead>
+                    <tbody>
+                        @foreach (var item in Visibles)
+                        {
+                            <tr @key="item.Id">
+                                <td>@item.Nombre</td>
+                                <td>@Fecha(item.FechaUtc)<br /><small>@item.Autor · @item.Origen · Orden #@item.IdOrden @if (item.IdEvolucion is int nota) { <text>· Evolución #@nota</text> }</small></td>
+                                <td>@(item.Seguimiento ?? "General")<br /><small>@item.Estado @item.Momento</small></td>
+                                <td class="text-break">@item.Observacion</td>
+                                <td>
+                                    <div class="seguimiento-acciones">
+                                        @if (item.EsImagen || item.Mime == "application/pdf")
+                                        {
+                                            <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_ocupado" @onclick="() => MostrarAsync([item])">Ver</button>
+                                        }
+                                        <button type="button" class="btn btn-sm btn-outline-success" disabled="@_ocupado" @onclick="() => DescargarAsync(item)">Descargar</button>
+                                        @if (item.EsImagen)
+                                        {
+                                            <label class="ms-1"><input type="checkbox" checked="@_comparacion.Contains(item.Id)" disabled="@(_ocupado || (_comparacion.Count == 2 && !_comparacion.Contains(item.Id)))" @onchange="() => Alternar(item.Id)" /> Comparar</label>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        </section>
+    </div>
+</section>
+
+@if (_vista.Count > 0)
+{
+    <div class="modal d-block bg-dark bg-opacity-50" role="dialog" aria-modal="true" aria-label="Vista de archivos clínicos" @onkeydown="CerrarConEscape">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title fs-5">@(_vista.Count == 2 ? "Comparación de fotos" : "Archivo clínico")</h2>
+                    <button type="button" class="btn-close" aria-label="Cerrar" @onclick="() => _vista.Clear()"></button>
+                </div>
+                <div class="modal-body row g-3 m-0">
+                    @foreach (var (item, url) in _vista)
+                    {
+                        <figure class="@(_vista.Count == 2 ? "col-md-6" : "col-12")">
+                            @if (item.EsImagen)
+                            {
+                                <img src="@url" alt="@item.Nombre" class="img-fluid rounded" />
+                            }
+                            else
+                            {
+                                <iframe src="@url" title="@item.Nombre" class="w-100 border-0" style="height:65vh"></iframe>
+                            }
+                            <figcaption class="mt-2">@Fecha(item.FechaUtc) · @item.Autor · @item.Estado<br />@item.Observacion</figcaption>
+                        </figure>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int Orden { get; set; }
+    [Parameter] public int Nhcl { get; set; }
+    [Parameter] public int? Cirugia { get; set; }
+    [Parameter, EditorRequired] public string Origen { get; set; } = "";
+    [Parameter] public bool Editable { get; set; }
+    [Parameter] public bool SoloHistorial { get; set; }
+    [Parameter] public IReadOnlyList<EvolucionMedicaDto> Evoluciones { get; set; } = [];
+    private int? _evolucion;
+
+    private string Estilo => Origen switch
+    {
+        "Anamnesis" => "seguimiento-anamnesis",
+        "Evolución médica" => "seguimiento-evolucion",
+        "Cirugía" => "seguimiento-cirugia",
+        _ => "seguimiento-expediente"
+    };
+
+    private string TituloCarga => Origen switch
+    {
+        "Anamnesis" => "Evidencia de la consulta",
+        "Evolución médica" => "Evidencia de la evolución",
+        "Cirugía" => "Registro fotográfico y documentos de cirugía",
+        _ => "Adjuntar archivo"
+    };
+
+    private string IconoCarga => Origen switch
+    {
+        "Anamnesis" => "bi-clipboard2-pulse",
+        "Evolución médica" => "bi-journal-medical",
+        "Cirugía" => "bi-camera",
+        _ => "bi-paperclip"
+    };
+
+    private (int Orden, int Nhcl, int? Cirugia) _contexto;
+    private List<ArchivoSeguimiento> _items = [];
+    private readonly HashSet<int> _comparacion = [];
+    private List<(ArchivoSeguimiento Item, string Url)> _vista = [];
+    private IBrowserFile? _archivo;
+    private string _seguimiento = "", _nuevo = "", _estado = "", _momento = "", _observacion = "", _filtro = "", _mensaje = "";
+    private bool _ocupado, _cargando;
+    private int _selectorArchivo;
+
+    private IEnumerable<string> Seguimientos => _items.Select(x => x.Seguimiento).OfType<string>()
+        .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase);
+    private IEnumerable<ArchivoSeguimiento> Visibles => _items.Where(x => _filtro.Length == 0 ||
+        string.Equals(x.Seguimiento, _filtro, StringComparison.OrdinalIgnoreCase));
+    private static string Fecha(DateTime utc) => utc.AddHours(-5).ToString("dd/MM/yyyy HH:mm");
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var contexto = (Orden, Nhcl, Cirugia);
+        if (_contexto == contexto) return;
+        _contexto = contexto;
+        _items = [];
+        LimpiarComparacion();
+        _vista.Clear();
+        _filtro = _seguimiento = _nuevo = _estado = _momento = _observacion = _mensaje = "";
+        _archivo = null;
+        _evolucion = null;
+        _selectorArchivo++;
+        await CargarAsync();
+    }
+
+    private async Task CargarAsync()
+    {
+        var contexto = _contexto;
+        _cargando = true;
+        try
+        {
+            var items = contexto.Orden > 0 || SoloHistorial
+                ? await Archivos.ListarAsync(contexto.Orden, contexto.Nhcl)
+                : new List<ArchivoSeguimiento>();
+            if (_contexto == contexto) _items = items;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error consultando el historial de archivos clínicos");
+            if (_contexto == contexto) _mensaje = "No se pudo cargar el historial de archivos.";
+        }
+        finally { if (_contexto == contexto) _cargando = false; }
+    }
+
+    private void SeleccionarArchivo(InputFileChangeEventArgs e)
+    {
+        _archivo = e.File.Size <= ArchivosSeguimientoService.Limite ? e.File : null;
+        _mensaje = _archivo is null ? "El archivo supera el límite de 8 MB." : "";
+    }
+
+    private async Task GuardarAsync()
+    {
+        if (!Editable || _archivo is null || _ocupado || Orden <= 0 || Nhcl <= 0) return;
+        var contexto = _contexto;
+        var archivo = _archivo;
+        var seguimiento = _seguimiento == "__nuevo" ? _nuevo.Trim() : _seguimiento;
+        if (_seguimiento == "__nuevo" && (seguimiento.Length == 0 || seguimiento == "__nuevo"))
+        {
+            _mensaje = "Escribe un nombre válido para el seguimiento.";
+            return;
+        }
+        if (Origen == "Cirugía" && _momento.Length == 0)
+        {
+            _mensaje = "Selecciona el momento de la cirugía.";
+            return;
+        }
+        await OperarAsync(async () =>
+        {
+            await using var stream = archivo.OpenReadStream(ArchivosSeguimientoService.Limite);
+            using var buffer = new MemoryStream();
+            await stream.CopyToAsync(buffer);
+            if (_contexto != contexto || !Editable) return;
+            var ok = await Archivos.GuardarAsync(contexto.Orden, contexto.Nhcl, contexto.Cirugia, _evolucion, Origen,
+                string.IsNullOrEmpty(seguimiento) ? null : seguimiento,
+                seguimiento.Length == 0 || _estado.Length == 0 ? null : _estado,
+                Origen == "Cirugía" ? _momento : null, _observacion.Trim(), Path.GetFileName(archivo.Name), buffer.ToArray());
+            if (_contexto != contexto) return;
+            if (!ok)
+            {
+                _mensaje = "No se pudo guardar. Comprueba la orden y que el archivo sea JPG, PNG, WEBP, PDF, DOCX o XLSX.";
+                return;
+            }
+            _archivo = null;
+            _selectorArchivo++;
+            _seguimiento = seguimiento;
+            _observacion = _estado = _nuevo = "";
+            _mensaje = "Archivo agregado al historial.";
+            await CargarAsync();
+        });
+    }
+
+    private void LimpiarComparacion() => _comparacion.Clear();
+    private void Alternar(int id)
+    {
+        if (!_comparacion.Remove(id) && _comparacion.Count < 2) _comparacion.Add(id);
+    }
+    private Task CompararAsync() => MostrarAsync(Visibles.Where(x => _comparacion.Contains(x.Id)).Reverse().ToList());
+    private void CerrarConEscape(KeyboardEventArgs e) { if (e.Key == "Escape") _vista.Clear(); }
+
+    private Task MostrarAsync(IReadOnlyList<ArchivoSeguimiento> items) => OperarAsync(async () =>
+    {
+        var contexto = _contexto;
+        var vista = new List<(ArchivoSeguimiento, string)>();
+        foreach (var item in items)
+        {
+            var datos = await Archivos.LeerAsync(contexto.Orden, contexto.Nhcl, item.Id);
+            if (_contexto != contexto) return;
+            if (datos is null) { _mensaje = "El archivo no está disponible."; return; }
+            vista.Add((item, $"data:{item.Mime};base64,{Convert.ToBase64String(datos)}"));
+        }
+        _vista = vista;
+    });
+
+    private Task DescargarAsync(ArchivoSeguimiento item) => OperarAsync(async () =>
+    {
+        var contexto = _contexto;
+        var datos = await Archivos.LeerAsync(contexto.Orden, contexto.Nhcl, item.Id);
+        if (_contexto != contexto) return;
+        if (datos is null) { _mensaje = "El archivo no está disponible."; return; }
+        using var referencia = new DotNetStreamReference(new MemoryStream(datos));
+        await JS.InvokeVoidAsync("downloadFileFromStream", item.Nombre, referencia, item.Mime);
+    });
+
+    private async Task OperarAsync(Func<Task> operacion)
+    {
+        if (_ocupado) return;
+        var contexto = _contexto;
+        _ocupado = true;
+        _mensaje = "";
+        try { await operacion(); }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error procesando un archivo clínico");
+            if (_contexto == contexto) _mensaje = "No se pudo completar la operación con el archivo.";
+        }
+        finally { _ocupado = false; }
+    }
+}

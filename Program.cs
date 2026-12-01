@@ -73,6 +73,7 @@ builder.Services.AddScoped<IInventarioService, InventarioService>();
 builder.Services.AddScoped<IFarmaciaService, FarmaciaService>();
 builder.Services.AddHostedService<LiberacionReservasHospitalizacionWorker>();
 builder.Services.AddScoped<IKardexService, KardexService>();
+builder.Services.AddScoped<ArchivosSeguimientoService>();
 builder.Services.AddScoped<IHospitalizacionService, HospitalizacionService>();
 builder.Services.AddScoped<IFichasClinicasComplementariasService, FichasClinicasComplementariasService>();
 builder.Services.AddScoped<IQuirofanoService, QuirofanoService>();
