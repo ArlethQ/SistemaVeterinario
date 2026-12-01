@@ -259,7 +259,7 @@ public interface IAuthService
     Task<(bool Exito, string Mensaje)> EliminarMenuAsync(int menuId, int adminId);
     Task<List<UsuarioAdministracionModel>> ObtenerUsuariosAdministracionAsync();
     Task<List<CatalogoItemGenericoDto>> ObtenerEspecialidadesUsuarioAsync();
-    Task<List<CatalogoItemGenericoDto>> ObtenerLocalidadesUsuarioAsync();
+    Task<List<CatalogoItemGenericoDto>> ObtenerLocalidadesUsuarioAsync(bool soloEmpresa = false);
     Task<List<CatalogoItemGenericoDto>> ObtenerLocalidadesPorUsuarioAsync(string username);
     Task<List<int>> ObtenerLocalidadesAsignadasAsync(int idUser);
     Task<List<int>> ObtenerEspecialidadesAsignadasAsync(int idUser);
@@ -1273,15 +1273,18 @@ public class AuthService : IAuthService
         catch { return []; }
     }
 
-    public async Task<List<CatalogoItemGenericoDto>> ObtenerLocalidadesUsuarioAsync()
+    public async Task<List<CatalogoItemGenericoDto>> ObtenerLocalidadesUsuarioAsync(bool soloEmpresa = false)
     {
         if (!_session.IsAuthenticated) return [];
         const string sql = """
-            SELECT l.loc_id AS Id, RTRIM(l.loc_descripcion) AS Descripcion
+            SELECT l.loc_id AS Id, RTRIM(l.loc_descripcion) AS Descripcion, COALESCE(NULLIF(RTRIM(e.nombre), ''), NULLIF(RTRIM(l.loc_nom_empresa), '')) AS NombreEmpresa
             FROM vt_localidades l JOIN vt_usuarios u ON u.user_numero = @Actor
-            WHERE u.user_estado = 'A' AND ISNULL(l.loc_estado, 'A') = 'A' AND
+            LEFT JOIN dbo.EMPRESA e ON e.idEmpresa = l.idEmpresa
+            WHERE (@SoloEmpresa = 0 OR l.idEmpresa = u.idEmpresa OR (l.idEmpresa IS NULL AND u.idEmpresa IS NULL))
+                AND (l.idEmpresa IS NULL OR e.estado = 1)
+                AND u.user_estado = 'A' AND ISNULL(l.loc_estado, 'A') = 'A' AND
             """ + " " + AlcanceLocalidadUsuario + " ORDER BY l.loc_descripcion";
-        try { return (await _sql.QueryAsync<CatalogoItemGenericoDto>(sql, new { Actor = _session.IdUser })).ToList(); }
+        try { return (await _sql.QueryAsync<CatalogoItemGenericoDto>(sql, new { Actor = _session.IdUser, SoloEmpresa = soloEmpresa })).ToList(); }
         catch { return []; }
     }
 
