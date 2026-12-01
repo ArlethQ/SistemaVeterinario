@@ -1,4 +1,4 @@
-<div class="med-search" @onfocusout="Cerrar">
+<div class="med-search">
     <input type="text" class="form-control form-control-sm" autocomplete="off"
            @bind:get="Value" @bind:set="CambiarAsync" @bind:event="oninput" @onfocus="Abrir" @onkeydown="TeclaAsync"
            placeholder="Buscar por nombre o código..." aria-label="Buscar medicamento por nombre o código"
@@ -8,8 +8,8 @@
         <div id="@_listaId" class="med-search-results" role="listbox">
             @foreach (var producto in Coincidencias)
             {
-                <button type="button" class="med-search-option" role="option"
-                        @onpointerdown:preventDefault="true" @onclick="() => SeleccionarAsync(producto)">
+                <button @key="producto" type="button" class="med-search-option" role="option"
+                        @onclick="() => SeleccionarAsync(producto)">
                     <span class="med-search-name">@producto.Descripcion</span>
                     <span class="med-search-detail">Código: @(string.IsNullOrWhiteSpace(producto.Codigo) ? producto.Id.ToString() : producto.Codigo) · Interno: @producto.Id</span>
                 </button>
@@ -38,15 +38,12 @@
     private void Cerrar() => _abierto = false;
     private async Task CambiarAsync(string? value)
     {
-        Value = value ?? string.Empty;
         _abierto = true;
-        await ValueChanged.InvokeAsync(Value);
+        await ValueChanged.InvokeAsync(value ?? string.Empty);
     }
     private async Task SeleccionarAsync(CatalogoOperativoDto producto)
     {
-        Value = producto.Descripcion;
         _abierto = false;
-        await ValueChanged.InvokeAsync(Value);
         await Selected.InvokeAsync(producto);
     }
     private async Task TeclaAsync(KeyboardEventArgs args)

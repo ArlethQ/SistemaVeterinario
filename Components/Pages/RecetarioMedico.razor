@@ -633,6 +633,7 @@
 
     private void SeleccionarMedicamento(CatalogoOperativoDto producto)
     {
+        _busquedaMedicamento = producto.Descripcion;
         _productoSeleccionado = producto;
         NuevoItem.Descripcionamento = producto.Descripcion;
         NuevoItem.CodigoProd = producto.Id.ToString();
