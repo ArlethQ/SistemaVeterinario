@@ -97,6 +97,14 @@
                                         {
                                             <span class="badge bg-info-subtle text-info-emphasis border ms-1" style="font-size: 0.68rem;">Sin inventario</span>
                                         }
+                                        else if (!EsTipoServicio(product.TipoCompravena) && product.Inventario && product.StockDisponible.HasValue)
+                                        {
+                                            var reservaOrdenProd = ObtenerReservaOrdenProducto(product.Codproducto);
+                                            var stockDispTotal = product.StockDisponible.Value + reservaOrdenProd;
+                                            <span class="badge @(stockDispTotal > 0m ? "bg-success-subtle text-success" : "bg-danger-subtle text-danger") border ms-1" style="font-size: 0.68rem;">
+                                                Disp: @stockDispTotal.ToString("0.##") @(string.IsNullOrWhiteSpace(product.UnidadMedida) ? "UNIDAD" : product.UnidadMedida)@(reservaOrdenProd > 0m ? $" (incl. {reservaOrdenProd:0.##} res.)" : "")
+                                            </span>
+                                        }
                                     </strong>
                                     <small>@(string.IsNullOrWhiteSpace(product.Codprincipal) ? "Sin codigo" : product.Codprincipal)</small>
                                     <small>@(string.IsNullOrWhiteSpace(product.Categoria) ? "Catalogo" : product.Categoria) | IVA @product.TarifaIva.ToString("0.##")%</small>
@@ -326,6 +334,12 @@
     [Parameter] public string ContextLabel { get; set; } = "detalle";
     [Parameter] public string? CatalogTypeFilter { get; set; }
     [Parameter] public int? StockSucursalId { get; set; }
+    [Parameter] public IReadOnlyDictionary<int, decimal>? ReservasOrdenPorProducto { get; set; }
+
+    private decimal ObtenerReservaOrdenProducto(int codProducto) =>
+        codProducto > 0 && ReservasOrdenPorProducto is not null && ReservasOrdenPorProducto.TryGetValue(codProducto, out var res) && res > 0m
+            ? res
+            : 0m;
     [Parameter] public bool ShowCatalog { get; set; }
     [Parameter] public EventCallback<bool> ShowCatalogChanged { get; set; }
     [Parameter] public bool ShowCreate { get; set; }
@@ -511,7 +525,8 @@
         catalogLoading = true;
         try
         {
-            catalogProducts = await FacturacionService.BuscarProductosFiltroAsync(UserId, string.Empty, BackOffice, StockSucursalId, CatalogTypeFilter);
+            var codigosReserva = ReservasOrdenPorProducto?.Where(kv => kv.Key > 0 && kv.Value > 0m).Select(kv => kv.Key).ToList();
+            catalogProducts = await FacturacionService.BuscarProductosFiltroAsync(UserId, string.Empty, BackOffice, StockSucursalId, CatalogTypeFilter, codigosReserva);
         }
         finally
         {

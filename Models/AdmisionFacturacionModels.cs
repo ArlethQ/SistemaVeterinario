@@ -141,6 +141,11 @@ public class CatalogoItemGenericoDto
     public string Descripcion { get; set; } = string.Empty;
     public int? IdPadre { get; set; }
     public bool RequiereTriaje { get; set; }
+    public decimal StockDisponible { get; set; }
+    public string UnidadMedida { get; set; } = "UNIDAD";
+    public decimal FactorConversion { get; set; } = 1m;
+    public bool ControlaInventario { get; set; }
+    public bool TieneStockDisponible => !ControlaInventario || StockDisponible >= (FactorConversion > 1m ? FactorConversion : 1m);
 }
 
 // =========================================================================

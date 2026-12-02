@@ -22,8 +22,8 @@ public interface IConsultaExternaService
     Task<List<AntecedenteClinicoDto>> ObtenerAntecedentesPacienteAsync(int nhcl);
     Task<bool> AgregarAntecedenteAsync(AntecedenteClinicoDto dto, int idUsuario, int idCliente);
     Task<List<VacunaPacienteDto>> ObtenerVacunasPacienteAsync(int nhcl);
-    Task<List<CatalogoItemGenericoDto>> ObtenerCatalogoVacunasAsync();
-    Task<List<CatalogoItemGenericoDto>> ObtenerCatalogoVacunasPorTipoAsync(string tipoProcedimiento);
+    Task<List<CatalogoItemGenericoDto>> ObtenerCatalogoVacunasAsync(int? idLocalidad = null);
+    Task<List<CatalogoItemGenericoDto>> ObtenerCatalogoVacunasPorTipoAsync(string tipoProcedimiento, int? idLocalidad = null);
     Task<bool> AgregarVacunaAsync(VacunaPacienteDto dto, int idUsuario, int idCliente);
     Task<bool> EliminarVacunaAsync(int vacunaId, int idUsuario);
 
@@ -904,33 +904,21 @@ public class ConsultaExternaService : IConsultaExternaService
         return lista.ToList();
     }
 
-    public async Task<List<CatalogoItemGenericoDto>> ObtenerCatalogoVacunasAsync()
+    public async Task<List<CatalogoItemGenericoDto>> ObtenerCatalogoVacunasAsync(int? idLocalidad = null)
     {
-        const string sql = @"
-            SELECT
-                p.CODIGO AS Id,
-                UPPER(REPLACE(REPLACE(RTRIM(ISNULL(p.NOMBRE, '')), CHAR(13), ''), CHAR(10), '')) AS Descripcion
-            FROM VeterinariaFacturacion.dbo.PRODUCTO p
-            INNER JOIN VeterinariaFacturacion.dbo.PRODUCTOTIPO t ON t.IDTIPOPRODUCTO = p.TIPO_PRODUCTO
-            INNER JOIN VeterinariaFacturacion.dbo.PRODUCTOSUBTIPO s ON s.IDSUBTIPO = p.IDSUBTIPO
-            WHERE ISNULL(p.ESTADO, 1) = 1
-              AND ISNULL(t.ESTADO, 1) = 1
-              AND ISNULL(s.ESTADO, 'A') <> 'I'
-              AND p.IDUSUARIO IN @Titulares
-              AND UPPER(LTRIM(RTRIM(ISNULL(s.DESCRIPCION, '')))) IN (N'VACUNACIÓN', N'VACUNACION', N'VACUNAS')
-            ORDER BY Descripcion ASC";
-        return (await _db.QueryAsync<CatalogoItemGenericoDto>(sql, new { Titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(_db, _session) })).ToList();
+        return await ObtenerCatalogoVacunasPorTipoAsync("Vacunación", idLocalidad);
     }
 
-    public async Task<List<CatalogoItemGenericoDto>> ObtenerCatalogoVacunasPorTipoAsync(string tipoProcedimiento)
+    public async Task<List<CatalogoItemGenericoDto>> ObtenerCatalogoVacunasPorTipoAsync(string tipoProcedimiento, int? idLocalidad = null)
     {
+        int sedeId = idLocalidad is > 0 ? idLocalidad.Value : (_session.Localidad > 0 ? _session.Localidad : 1);
         var tipo = (tipoProcedimiento ?? string.Empty).Trim().ToUpperInvariant();
         string filtroSql;
         if (tipo.Contains("DESPARASIT"))
         {
             filtroSql = "UPPER(LTRIM(RTRIM(ISNULL(s.DESCRIPCION, '')))) IN (N'DESPARASITACIÓN', N'DESPARASITACION')";
         }
-        else if (tipo.Contains("ANTIPARASIT"))
+        else if (tipo.Contains("ANTIPARASIT") || tipo.Contains("EXTERNO"))
         {
             filtroSql = "UPPER(LTRIM(RTRIM(ISNULL(s.DESCRIPCION, '')))) = N'ANTIPARASITARIO EXTERNO'";
         }
@@ -945,22 +933,82 @@ public class ConsultaExternaService : IConsultaExternaService
                 CONCAT(
                     UPPER(REPLACE(REPLACE(RTRIM(ISNULL(p.NOMBRE, '')), CHAR(13), ''), CHAR(10), '')),
                     CASE WHEN ISNULL(p.VALOR_UNITARIO, 0) > 0 THEN CONCAT(' ($', FORMAT(p.VALOR_UNITARIO, 'N2'), ')') ELSE '' END
-                ) AS Descripcion
+                ) AS Descripcion,
+                CAST(ISNULL(inv.StockLibre, 0) AS DECIMAL(18,4)) AS StockDisponible,
+                ISNULL(NULLIF(LTRIM(RTRIM(p.UNIDAD_MEDIDA)), ''), 'UNIDAD') AS UnidadMedida,
+                CAST(CASE WHEN ISNULL(p.FACTOR_CONVERSION_INVENTARIO, 1) > 0 THEN ISNULL(p.FACTOR_CONVERSION_INVENTARIO, 1) ELSE 1 END AS DECIMAL(18,4)) AS FactorConversion,
+                CAST(CASE WHEN UPPER(LTRIM(RTRIM(ISNULL(p.TIPOCOMPRAVENA, 'B')))) IN ('S', 'SERVICIO') OR ISNULL(p.INVENTARIO, 1) = 0 THEN 0 ELSE 1 END AS BIT) AS ControlaInventario
             FROM VeterinariaFacturacion.dbo.PRODUCTO p WITH (NOLOCK)
             INNER JOIN VeterinariaFacturacion.dbo.PRODUCTOTIPO t WITH (NOLOCK) ON t.IDTIPOPRODUCTO = p.TIPO_PRODUCTO
             LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTOSUBTIPO s WITH (NOLOCK) ON s.IDSUBTIPO = p.IDSUBTIPO
+            OUTER APPLY (
+                SELECT SUM(CASE WHEN ISNULL(e.stock_actual, 0) - ISNULL(e.stock_reservado, 0) > 0
+                                THEN ISNULL(e.stock_actual, 0) - ISNULL(e.stock_reservado, 0)
+                                ELSE 0 END) AS StockLibre
+                FROM VeterinariaFacturacion.dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (NOLOCK)
+                WHERE e.codigo_producto = p.CODIGO AND e.id_sucursal = @IdLocalidad
+            ) inv
             WHERE ISNULL(p.ESTADO, 1) = 1
               AND ISNULL(t.ESTADO, 1) = 1
               AND ISNULL(s.ESTADO, 'A') <> 'I'
               AND p.IDUSUARIO IN @Titulares
               AND {filtroSql}
-            ORDER BY p.NOMBRE;";
+            ORDER BY
+                CASE WHEN UPPER(LTRIM(RTRIM(ISNULL(p.TIPOCOMPRAVENA, 'B')))) IN ('S', 'SERVICIO')
+                       OR ISNULL(p.INVENTARIO, 1) = 0
+                       OR ISNULL(inv.StockLibre, 0) >= CASE WHEN ISNULL(p.FACTOR_CONVERSION_INVENTARIO, 1) > 1 THEN ISNULL(p.FACTOR_CONVERSION_INVENTARIO, 1) ELSE 1 END
+                     THEN 0 ELSE 1 END,
+                p.NOMBRE;";
 
-        return (await _db.QueryAsync<CatalogoItemGenericoDto>(sql, new { Titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(_db, _session) })).ToList();
+        return (await _db.QueryAsync<CatalogoItemGenericoDto>(sql, new
+        {
+            Titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(_db, _session),
+            IdLocalidad = sedeId
+        })).ToList();
     }
 
     public async Task<bool> AgregarVacunaAsync(VacunaPacienteDto dto, int idUsuario, int idCliente)
     {
+        if (dto.IdProducto > 0)
+        {
+            int sedeId = _session.Localidad > 0 ? _session.Localidad : 1;
+            if (dto.Orden > 0)
+            {
+                var locOrden = await _db.ExecuteScalarAsync<int?>(
+                    "SELECT TOP 1 NULLIF(ordenAten_idlocalidad, 0) FROM dbo.vt_ordenAtencion WITH (NOLOCK) WHERE ordenAten_id = @Orden;",
+                    new { dto.Orden });
+                if (locOrden is > 0) sedeId = locOrden.Value;
+            }
+
+            var prodStock = await _db.QueryFirstOrDefaultAsync<(string Nombre, bool ControlaInv, decimal StockLibre, decimal Factor, string Unidad)>(@"
+                SELECT TOP 1
+                    RTRIM(ISNULL(p.NOMBRE, '')) AS Nombre,
+                    CAST(CASE WHEN UPPER(LTRIM(RTRIM(ISNULL(p.TIPOCOMPRAVENA, 'B')))) IN ('S', 'SERVICIO') OR ISNULL(p.INVENTARIO, 1) = 0 THEN 0 ELSE 1 END AS BIT) AS ControlaInv,
+                    CAST(ISNULL(inv.StockLibre, 0) AS DECIMAL(18,4)) AS StockLibre,
+                    CAST(CASE WHEN ISNULL(p.FACTOR_CONVERSION_INVENTARIO, 1) > 0 THEN ISNULL(p.FACTOR_CONVERSION_INVENTARIO, 1) ELSE 1 END AS DECIMAL(18,4)) AS Factor,
+                    ISNULL(NULLIF(LTRIM(RTRIM(p.UNIDAD_MEDIDA)), ''), 'UNIDAD') AS Unidad
+                FROM VeterinariaFacturacion.dbo.PRODUCTO p WITH (NOLOCK)
+                OUTER APPLY (
+                    SELECT SUM(CASE WHEN ISNULL(e.stock_actual, 0) - ISNULL(e.stock_reservado, 0) > 0
+                                    THEN ISNULL(e.stock_actual, 0) - ISNULL(e.stock_reservado, 0)
+                                    ELSE 0 END) AS StockLibre
+                    FROM VeterinariaFacturacion.dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (NOLOCK)
+                    WHERE e.codigo_producto = p.CODIGO AND e.id_sucursal = @IdLocalidad
+                ) inv
+                WHERE p.CODIGO = @IdProducto;",
+                new { dto.IdProducto, IdLocalidad = sedeId });
+
+            if (prodStock.ControlaInv)
+            {
+                var requerido = prodStock.Factor > 1m ? prodStock.Factor : 1m;
+                if (prodStock.StockLibre < requerido)
+                {
+                    throw new InvalidOperationException(
+                        $"No hay stock disponible de '{prodStock.Nombre}' en esta sucursal (disponible: {prodStock.StockLibre:0.##} {prodStock.Unidad}).");
+                }
+            }
+        }
+
         const string sql = @"
             INSERT INTO vt_vacunas (
                 vacuna_nhcl, vacuna_fecha, vacuna_revacunacion, vacuna_iduser,

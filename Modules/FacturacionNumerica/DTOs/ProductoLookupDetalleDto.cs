@@ -20,5 +20,6 @@
         public string? UnidadMedida { get; set; }
         public decimal FactorConversion { get; set; } = 1m;
         public bool Inventario { get; set; } = true;
+        public decimal? StockDisponible { get; set; }
     }
 }

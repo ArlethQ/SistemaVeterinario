@@ -1303,9 +1303,10 @@
                         <div class="row g-2 mb-3">
                             <div class="col-md-3">
                                 <label class="form-label small fw-semibold">Tipo</label>
-                                <select class="form-select form-select-sm" @bind="NuevaVacuna.Tipo">
+                                <select class="form-select form-select-sm" @bind="NuevaVacuna.Tipo" @bind:after="OnTipoVacunaChangedAsync">
                                     <option value="Vacunación">Vacunación</option>
                                     <option value="Desparasitación">Desparasitación</option>
+                                    <option value="Antiparasitario externo">Antiparasitario externo</option>
                                 </select>
                             </div>
                             <div class="col-md-4">
@@ -1314,7 +1315,11 @@
                                     <option value="0">Seleccione</option>
                                     @foreach (var producto in CatalogoVacunas)
                                     {
-                                        <option value="@producto.Id">@producto.Descripcion</option>
+                                        var sinStock = !producto.TieneStockDisponible;
+                                        var textoStock = producto.ControlaInventario
+                                            ? (sinStock ? $" — SIN STOCK (0 {producto.UnidadMedida})" : $" — Stock: {producto.StockDisponible:0.##} {producto.UnidadMedida}")
+                                            : string.Empty;
+                                        <option value="@producto.Id" disabled="@sinStock">@producto.Descripcion@textoStock</option>
                                     }
                                 </select>
                             </div>
@@ -1849,7 +1854,7 @@
         var tAplicados = ConsultaService.ObtenerAplicadosConsultaOrdenAsync(IdOrden);
         var tAnt = ConsultaService.ObtenerAntecedentesPacienteAsync(Nhcl);
         var tVac = ConsultaService.ObtenerVacunasPacienteAsync(Nhcl);
-        var tCatalogoVac = ConsultaService.ObtenerCatalogoVacunasAsync();
+        var tCatalogoVac = ConsultaService.ObtenerCatalogoVacunasPorTipoAsync(string.IsNullOrWhiteSpace(NuevaVacuna.Tipo) ? "Vacunación" : NuevaVacuna.Tipo, Session.Localidad);
         var tTiposConsulta = ConsultaService.ObtenerTiposConsultaCatalogoAsync(Session.Localidad);
         var tLab = LabImagenService.ObtenerOrdenesLaboratorioAsync(IdOrden, Nhcl);
         var tImg = LabImagenService.ObtenerOrdenesImagenAsync(IdOrden, Nhcl);
@@ -2254,6 +2259,13 @@
         MensajeAlerta = null;
     }
 
+    private async Task OnTipoVacunaChangedAsync()
+    {
+        var tipo = string.IsNullOrWhiteSpace(NuevaVacuna.Tipo) ? "Vacunación" : NuevaVacuna.Tipo;
+        CatalogoVacunas = await ConsultaService.ObtenerCatalogoVacunasPorTipoAsync(tipo, Session.Localidad);
+        NuevaVacuna.IdProducto = 0;
+    }
+
     private async Task AgregarVacunaAsync()
     {
         if (!FichaEditable || Guardando) return;
@@ -2262,6 +2274,14 @@
         {
             EsError = true;
             MensajeAlerta = "Seleccione la vacuna o producto aplicado.";
+            return;
+        }
+
+        var prodVac = CatalogoVacunas.FirstOrDefault(x => x.Id == NuevaVacuna.IdProducto);
+        if (prodVac is not null && !prodVac.TieneStockDisponible)
+        {
+            EsError = true;
+            MensajeAlerta = $"No hay stock disponible de '{prodVac.Descripcion}' en esta sucursal.";
             return;
         }
 
@@ -2279,11 +2299,21 @@
         NuevaVacuna.Nhcl = nhclTarget;
         NuevaVacuna.Orden = ordenTarget;
         int idUser = Session.CurrentUser?.UserNumero ?? 1;
-        await ConsultaService.AgregarVacunaAsync(NuevaVacuna, idUser, clienteTarget);
-        NuevaVacuna = new VacunaPacienteDto();
-        Vacunas = await ConsultaService.ObtenerVacunasPacienteAsync(nhclTarget);
-        EsError = false;
-        MensajeAlerta = null;
+        try
+        {
+            var tipoActual = string.IsNullOrWhiteSpace(NuevaVacuna.Tipo) ? "Vacunación" : NuevaVacuna.Tipo;
+            await ConsultaService.AgregarVacunaAsync(NuevaVacuna, idUser, clienteTarget);
+            NuevaVacuna = new VacunaPacienteDto { Tipo = tipoActual };
+            Vacunas = await ConsultaService.ObtenerVacunasPacienteAsync(nhclTarget);
+            CatalogoVacunas = await ConsultaService.ObtenerCatalogoVacunasPorTipoAsync(tipoActual, Session.Localidad);
+            EsError = false;
+            MensajeAlerta = null;
+        }
+        catch (Exception ex)
+        {
+            EsError = true;
+            MensajeAlerta = ex.Message;
+        }
     }
 
     private async Task EliminarVacunaAsync(int vacunaId)

@@ -17,6 +17,7 @@ public interface IFarmaciaService
     Task<List<AplicacionClinicaOrdenDto>> ObtenerAplicacionesOrdenAsync(int idOrden);
     Task<int> LiberarReservasSobrantesOrdenAsync(int idOrden, int idLocalidad, int idUsuario, string motivo);
     Task<int> LiberarReservasHospitalizacionDiariasAsync(DateTime corteLocal);
+    Task<int> LiberarReservasRecetasExpiradasAsync(int horasExpiracion = 6);
     Task<bool> RevertirSalidaClinicaDirectaAsync(string origenTabla, int idRegistro, int idOrden, int idLocalidad, int idUsuario, string motivo);
     Task<(bool Exito, string Mensaje)> RegistrarVentaMostradorAsync(FarmaciaVentaMostradorInputDto venta, int idLocalidad, int idUsuario, string nombreUsuario, string inicialesUsuario);
     Task<List<FarmaciaVentaHistorialDto>> ObtenerHistorialVentasAsync(int idLocalidad, string? filtro = null);
@@ -1263,6 +1264,127 @@ public class FarmaciaService : IFarmaciaService
         }
     }
 
+    public async Task<int> LiberarReservasRecetasExpiradasAsync(int horasExpiracion = 6)
+    {
+        if (horasExpiracion <= 0) horasExpiracion = 6;
+
+        const string sql = @"
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+
+            DECLARE @Liberadas INT = 0;
+            DECLARE @Sec INT, @IdOrdenRow INT, @CodProd INT, @CantRes DECIMAL(18,4), @LocRow INT, @ObsRow NVARCHAR(300);
+
+            DECLARE curRecetasExp CURSOR LOCAL FAST_FORWARD FOR
+                SELECT
+                    vm.sec,
+                    ISNULL(vm.med_id_orden, 0),
+                    ISNULL(vm.med_idProdu, 0),
+                    CAST(ISNULL(vm.med_cantidad1, 0) AS DECIMAL(18,4)),
+                    ISNULL(NULLIF(o.ordenAten_idlocalidad, 0), 1),
+                    ISNULL(vm.med_observaciones, '')
+                FROM dbo.vt_medicinas vm WITH (UPDLOCK, HOLDLOCK)
+                LEFT JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id = vm.med_id_orden
+                WHERE ISNULL(vm.med_idProdu, 0) > 0
+                  AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_tipo)), ''), 'M') IN ('M', 'I')
+                  AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_estado)), ''), 'Por Entregar') IN ('Por Entregar', 'Por Facturar')
+                  AND CAST(ISNULL(vm.med_cantidad1, 0) AS DECIMAL(18,4)) > 0
+                  AND (
+                      (vm.med_fecha IS NOT NULL
+                       AND (DATEPART(HOUR, vm.med_fecha) + DATEPART(MINUTE, vm.med_fecha) + DATEPART(SECOND, vm.med_fecha)) > 0
+                       AND vm.med_fecha <= DATEADD(HOUR, -@HorasExpiracion, GETDATE()))
+                      OR (
+                          (vm.med_fecha IS NULL
+                           OR (DATEPART(HOUR, vm.med_fecha) = 0 AND DATEPART(MINUTE, vm.med_fecha) = 0 AND DATEPART(SECOND, vm.med_fecha) = 0))
+                          AND COALESCE(
+                              (SELECT MAX(mov.fecha_movimiento)
+                               FROM dbo.ECONTAX_INVENTARIO_MOVIMIENTO mov WITH (NOLOCK)
+                               WHERE mov.codigo_producto = vm.med_idProdu
+                                 AND mov.tipo_movimiento = 'RESERVA'
+                                 AND mov.referencia = 'ORDEN:' + CAST(ISNULL(vm.med_id_orden, 0) AS VARCHAR(20))),
+                              CAST(ISNULL(vm.med_fecha, '1900-01-01') AS DATETIME)
+                          ) <= DATEADD(HOUR, -@HorasExpiracion, SYSUTCDATETIME())
+                      )
+                  );
+
+            OPEN curRecetasExp;
+            FETCH NEXT FROM curRecetasExp INTO @Sec, @IdOrdenRow, @CodProd, @CantRes, @LocRow, @ObsRow;
+            WHILE @@FETCH_STATUS = 0
+            BEGIN
+                DECLARE @ResPos INT = CHARINDEX('[RES:', @ObsRow);
+                IF @ResPos > 0
+                BEGIN
+                    DECLARE @ResFin INT = CHARINDEX(']', @ObsRow, @ResPos);
+                    IF @ResFin > @ResPos + 5
+                    BEGIN
+                        DECLARE @ResVal DECIMAL(18,4) = TRY_CAST(SUBSTRING(@ObsRow, @ResPos + 5, @ResFin - @ResPos - 5) AS DECIMAL(18,4));
+                        IF @ResVal IS NOT NULL AND @ResVal > 0
+                            SET @CantRes = @ResVal;
+                    END
+                END
+
+                IF @CodProd > 0 AND @CantRes > 0
+                BEGIN
+                    DECLARE @IdEmp INT = NULL, @SucRes INT = @LocRow, @StkAct DECIMAL(18,4) = 0, @StkRes DECIMAL(18,4) = 0, @Costo DECIMAL(18,4) = 0;
+                    SELECT TOP 1
+                        @IdEmp = e.id_empresa,
+                        @SucRes = e.id_sucursal,
+                        @StkAct = e.stock_actual,
+                        @StkRes = ISNULL(e.stock_reservado, 0),
+                        @Costo = ISNULL(e.costo_promedio, 0)
+                    FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
+                    WHERE e.codigo_producto = @CodProd
+                      AND (e.id_sucursal = @LocRow OR ISNULL(e.stock_reservado, 0) >= @CantRes)
+                    ORDER BY CASE WHEN e.id_sucursal = @LocRow THEN 0 ELSE 1 END, ISNULL(e.stock_reservado, 0) DESC;
+
+                    IF @IdEmp IS NOT NULL
+                    BEGIN
+                        UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
+                        SET stock_reservado = CASE WHEN @StkRes <= @CantRes THEN 0 ELSE @StkRes - @CantRes END,
+                            fecha_actualizacion = SYSUTCDATETIME()
+                        WHERE codigo_producto = @CodProd AND id_sucursal = @SucRes AND id_empresa = @IdEmp;
+
+                        INSERT INTO dbo.ECONTAX_INVENTARIO_MOVIMIENTO (
+                            codigo_producto, id_empresa, id_sucursal, tipo_movimiento,
+                            cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
+                            metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
+                        ) VALUES (
+                            @CodProd, @IdEmp, @SucRes, 'RESERVA_LIBERADA',
+                            @CantRes, @Costo, ROUND(@CantRes * @Costo, 4), @StkAct, ROUND(@StkAct * @Costo, 4),
+                            'PROMEDIO', 'EXPIRACION_RECETA_6H', 'ORDEN:' + CAST(@IdOrdenRow AS VARCHAR(20)), 1, SYSUTCDATETIME(),
+                            'Liberación automática por caducidad de receta (>' + CAST(@HorasExpiracion AS VARCHAR(10)) + 'h sin facturar) · Orden #' + CAST(@IdOrdenRow AS VARCHAR(20))
+                        );
+                    END
+                END
+
+                UPDATE dbo.vt_medicinas
+                SET med_cantidad1 = 0,
+                    med_estado = 'Reserva Expirada',
+                    med_observaciones = LEFT(ISNULL(med_observaciones + ' · ', '') + 'Reserva expirada automáticamente (>6h sin facturar)', 240)
+                WHERE sec = @Sec;
+
+                SET @Liberadas = @Liberadas + 1;
+                FETCH NEXT FROM curRecetasExp INTO @Sec, @IdOrdenRow, @CodProd, @CantRes, @LocRow, @ObsRow;
+            END
+            CLOSE curRecetasExp;
+            DEALLOCATE curRecetasExp;
+
+            COMMIT TRANSACTION;
+            SELECT @Liberadas;";
+
+        try
+        {
+            var total = await _db.ExecuteScalarAsync<int>(sql, new { HorasExpiracion = horasExpiracion });
+            if (total > 0) _inventarioService.InvalidarCacheCatalogo();
+            return total;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error en liberación automática de reservas de recetas expiradas (>{Horas}h)", horasExpiracion);
+            return 0;
+        }
+    }
+
     public async Task<int> LiberarReservasSobrantesOrdenAsync(int idOrden, int idLocalidad, int idUsuario, string motivo)
     {
         if (idOrden <= 0) return 0;
@@ -2431,21 +2553,33 @@ public class FarmaciaService : IFarmaciaService
         var cantidades = new Dictionary<int, decimal>();
         foreach (var item in pendientes)
         {
-            if (porSec.TryGetValue(item.Sec, out var cantSec))
+            if (porSec.TryGetValue(item.Sec, out var cantSec) && cantSec > 0)
             {
                 cantidades[item.Sec] = cantSec;
             }
             else if (item.CodigoProductoInt > 0 && manualesPorProducto.TryGetValue(item.CodigoProductoInt, out var cantManual) && cantManual > 0)
             {
-                var asignar = Math.Min(cantManual, Math.Max(item.CantidadRecetada, item.CantidadReservadaLinea));
+                bool hayOtraLineaMismoProducto = pendientes.Any(p =>
+                    p.Sec != item.Sec &&
+                    p.CodigoProductoInt == item.CodigoProductoInt &&
+                    !cantidades.ContainsKey(p.Sec) &&
+                    !porSec.ContainsKey(p.Sec));
+                var asignar = hayOtraLineaMismoProducto
+                    ? Math.Min(cantManual, Math.Max(item.CantidadRecetada, item.CantidadReservadaLinea))
+                    : cantManual;
                 cantidades[item.Sec] = asignar;
                 manualesPorProducto[item.CodigoProductoInt] = cantManual - asignar;
             }
-            else
-            {
-                cantidades[item.Sec] = 0m;
-            }
         }
+
+        // Mantener en reserva las líneas de receta omitidas/eliminadas en facturación (no liberar ni marcar 'No Comprado');
+        // si no se facturan, expirarán automáticamente a las 6 horas.
+        var pendientesALiquidar = pendientes
+            .Where(p => cantidades.TryGetValue(p.Sec, out var q) && q > 0)
+            .ToList();
+
+        if (pendientesALiquidar.Count == 0)
+            return (true, "Sin ítems de receta liquidados en esta factura; las reservas pendientes se mantienen vigentes.");
 
         string refDoc = string.IsNullOrWhiteSpace(numeroFactura)
             ? $"ORDEN:{idOrden}"
@@ -2453,7 +2587,7 @@ public class FarmaciaService : IFarmaciaService
 
         return await LiquidarLineasRecetaAsync(
             receta,
-            pendientes,
+            pendientesALiquidar,
             cantidades,
             sedeOrden,
             idUsuario,

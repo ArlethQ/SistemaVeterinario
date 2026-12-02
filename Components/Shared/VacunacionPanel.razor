@@ -24,7 +24,7 @@
                     {
                         <label class="small fw-semibold">
                             Tipo
-                            <select class="form-select mt-1" @bind="_nueva.Tipo">
+                            <select class="form-select mt-1" @bind="_nueva.Tipo" @bind:after="OnTipoChangedAsync">
                                 <option value="Vacunación">Vacunación</option>
                                 <option value="Desparasitación">Desparasitación</option>
                                 <option value="Antiparasitario externo">Antiparasitario externo</option>
@@ -37,7 +37,11 @@
                             <option value="0">Seleccione @EtiquetaProducto.ToLowerInvariant()...</option>
                             @foreach (var producto in _catalogo)
                             {
-                                <option value="@producto.Id">@producto.Descripcion</option>
+                                var sinStock = !producto.TieneStockDisponible;
+                                var textoStock = producto.ControlaInventario
+                                    ? (sinStock ? $" — SIN STOCK (0 {producto.UnidadMedida})" : $" — Stock: {producto.StockDisponible:0.##} {producto.UnidadMedida}")
+                                    : string.Empty;
+                                <option value="@producto.Id" disabled="@sinStock">@producto.Descripcion@textoStock</option>
                             }
                         </select>
                     </label>
@@ -169,7 +173,7 @@
         if (!string.Equals(_tipoCatalogoCargado, TipoEfectivo, StringComparison.OrdinalIgnoreCase))
         {
             _tipoCatalogoCargado = TipoEfectivo;
-            _catalogo = await ConsultaService.ObtenerCatalogoVacunasPorTipoAsync(TipoEfectivo);
+            _catalogo = await ConsultaService.ObtenerCatalogoVacunasPorTipoAsync(TipoEfectivo, Session.Localidad);
             _nueva.IdProducto = 0;
         }
 
@@ -206,11 +210,24 @@
         _nueva.FechaRevacunacion = DateTime.TryParse(e.Value?.ToString(), out var fecha) ? fecha.Date : null;
     }
 
+    private async Task OnTipoChangedAsync()
+    {
+        _tipoCatalogoCargado = TipoEfectivo;
+        _catalogo = await ConsultaService.ObtenerCatalogoVacunasPorTipoAsync(TipoEfectivo, Session.Localidad);
+        _nueva.IdProducto = 0;
+    }
+
     private async Task GuardarAsync()
     {
         _mensaje = null;
         if (Nhcl <= 0) { MostrarError("Seleccione un paciente."); return; }
         if (_nueva.IdProducto <= 0) { MostrarError("Seleccione la vacuna o producto aplicado."); return; }
+        var prodSel = _catalogo.FirstOrDefault(x => x.Id == _nueva.IdProducto);
+        if (prodSel is not null && !prodSel.TieneStockDisponible)
+        {
+            MostrarError($"No hay stock disponible de '{prodSel.Descripcion}' en esta sucursal.");
+            return;
+        }
         if (_nueva.Fecha.Date > DateTime.Today) { MostrarError("La fecha de aplicación no puede ser futura."); return; }
         if (_nueva.FechaRevacunacion.HasValue && _nueva.FechaRevacunacion.Value.Date < _nueva.Fecha.Date)
         {
@@ -229,6 +246,7 @@
 
             await ConsultaService.AgregarVacunaAsync(_nueva, Session.IdUser, clienteId);
             _vacunas = await ConsultaService.ObtenerVacunasPacienteAsync(Nhcl);
+            _catalogo = await ConsultaService.ObtenerCatalogoVacunasPorTipoAsync(TipoEfectivo, Session.Localidad);
             _nueva = CrearNuevaVacuna();
             _esError = false;
             _mensaje = "Registro guardado correctamente.";

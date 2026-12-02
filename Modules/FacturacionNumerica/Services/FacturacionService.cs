@@ -904,7 +904,8 @@ namespace Simetric.Services
             string filtro,
             bool backOffice = false,
             int? idSucursalStock = null,
-            string? tipoFiltro = null)
+            string? tipoFiltro = null,
+            IReadOnlyCollection<int>? codigosPermitidosPorReserva = null)
         {
             filtro = (filtro ?? string.Empty).Trim();
             var filtroLower = filtro.ToLowerInvariant();
@@ -946,14 +947,29 @@ namespace Simetric.Services
                      !p.Tipocompravena.Trim().ToUpper().StartsWith("SERV")));
             }
 
+            Dictionary<int, decimal>? stockLibrePorCodigo = null;
             if (idSucursalStock is int sedeId && sedeId > 0)
             {
-                var codigosConStock = await context.EContaxInventarioExistencias
+                stockLibrePorCodigo = await context.EContaxInventarioExistencias
                     .AsNoTracking()
-                    .Where(e => e.IdSucursal == sedeId && (e.StockActual - e.StockReservado) > 0m)
-                    .Select(e => e.CodigoProducto)
-                    .Distinct()
-                    .ToListAsync();
+                    .Where(e => e.IdSucursal == sedeId)
+                    .GroupBy(e => e.CodigoProducto)
+                    .Select(g => new
+                    {
+                        CodigoProducto = g.Key,
+                        StockLibre = g.Sum(x => (x.StockActual - x.StockReservado) > 0m ? (x.StockActual - x.StockReservado) : 0m)
+                    })
+                    .ToDictionaryAsync(x => x.CodigoProducto, x => x.StockLibre);
+
+                var codigosConStock = stockLibrePorCodigo
+                    .Where(kv => kv.Value > 0m)
+                    .Select(kv => kv.Key)
+                    .ToHashSet();
+                if (codigosPermitidosPorReserva is { Count: > 0 })
+                {
+                    foreach (var codRes in codigosPermitidosPorReserva)
+                        if (codRes > 0) codigosConStock.Add(codRes);
+                }
 
                 query = query.Where(p =>
                     (p.Tipocompravena != null &&
@@ -979,7 +995,15 @@ namespace Simetric.Services
                 ? await ordered.ToListAsync()
                 : await ordered.Take(15).ToListAsync();
 
-            return productos.Select(MapearAProductoDto).ToList();
+            var resultado = productos.Select(MapearAProductoDto).ToList();
+            if (stockLibrePorCodigo is not null)
+            {
+                foreach (var dto in resultado)
+                {
+                    dto.StockDisponible = stockLibrePorCodigo.TryGetValue(dto.Codproducto, out var stk) ? stk : 0m;
+                }
+            }
+            return resultado;
         }
 
         public async Task<ProductoLookupDetalleDto?> BuscarProductoParaDetalleAsync(int idUsuario, string codigoOTexto, bool backOffice = false)

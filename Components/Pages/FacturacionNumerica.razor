@@ -970,6 +970,7 @@
                                                 var porPaqueteManual = !tieneConversionManual
                                                     || !ventaPorPaqueteDetalleManual.TryGetValue(d, out var modoPaq)
                                                     || modoPaq;
+                                                var maxVisManual = ObtenerCantidadMaximaVisibleDetalleManual(d);
                                                 @if (tieneConversionManual)
                                                 {
                                                     <div class="input-group input-group-sm flex-nowrap">
@@ -1001,6 +1002,12 @@
                                                             1 Paq = @metaManual.FactorConversion.ToString("G29") @metaManual.UnidadMedida
                                                         </small>
                                                     }
+                                                    @if (maxVisManual.HasValue)
+                                                    {
+                                                        <small class="text-success d-block" style="font-size:.66rem; line-height:1.1;">
+                                                            Máx. disp: @maxVisManual.Value.ToString("0.##") @(porPaqueteManual ? "Paq." : metaManual.UnidadMedida)
+                                                        </small>
+                                                    }
                                                 }
                                                 else
                                                 {
@@ -1020,8 +1027,15 @@
                                                         <button type="button"
                                                                 class="btn btn-outline-secondary px-1"
                                                                 title="Aumentar cantidad"
+                                                                disabled="@(maxVisManual.HasValue && d.Cantidad >= maxVisManual.Value)"
                                                                 @onclick="@(() => AjustarCantidadDetalle(d, 1m))">+</button>
                                                     </div>
+                                                    @if (maxVisManual.HasValue)
+                                                    {
+                                                        <small class="text-success d-block text-center mt-1" style="font-size:.66rem; line-height:1.1;">
+                                                            Máx. disp: @maxVisManual.Value.ToString("0.##")
+                                                        </small>
+                                                    }
                                                 }
                                             }
                                             var etiquetaUnidad = ObtenerEtiquetaUnidadCantidadDetalle(d);
@@ -1464,6 +1478,7 @@
                      ContextLabel="detalle de factura"
                      CatalogTypeFilter="@filtroTipoCatalogoProductosFacturaComun"
                      StockSucursalId="@SucursalFacturaId"
+                     ReservasOrdenPorProducto="@ObtenerDiccionarioReservasOrden()"
                      ShowCatalog="@mostrarCatalogoProductosFacturaComun"
                      ShowCatalogChanged="SetCatalogoProductosFacturaComunVisibleAsync"
                      ShowCreate="@mostrarModalProductoFacturaComun"
@@ -2185,11 +2200,125 @@
     private readonly Dictionary<DetalleFacturaDto, (bool EsBien, string UnidadMedida, decimal FactorConversion)> metadataUnidadDetalle = new();
     private readonly Dictionary<DetalleFacturaDto, bool> ventaPorPaqueteDetalleManual = new();
     private readonly Dictionary<DetalleFacturaDto, decimal> precioPaqueteDetalleManual = new();
+    private readonly Dictionary<DetalleFacturaDto, (bool ControlaInventario, decimal StockLibreBase)> stockDetalleManual = new();
+
+    private decimal ObtenerReservaPendienteOrdenParaProducto(int codProducto)
+    {
+        if (codProducto <= 0 || recetaOrdenFactura is null)
+            return 0m;
+
+        return recetaOrdenFactura.Items
+            .Where(x => x.EstaEnCola && x.CodigoProductoInt == codProducto)
+            .Sum(x => x.ReservadoRealLinea > 0m ? x.ReservadoRealLinea : x.CantidadReservadaLinea);
+    }
+
+    private Dictionary<int, decimal> ObtenerDiccionarioReservasOrden()
+    {
+        if (recetaOrdenFactura is null)
+            return [];
+
+        return recetaOrdenFactura.Items
+            .Where(x => x.EstaEnCola && x.CodigoProductoInt > 0)
+            .GroupBy(x => x.CodigoProductoInt)
+            .ToDictionary(
+                g => g.Key,
+                g => g.Sum(x => x.ReservadoRealLinea > 0m ? x.ReservadoRealLinea : x.CantidadReservadaLinea));
+    }
+
+    private decimal ObtenerCantidadBaseDetalle(DetalleFacturaDto d)
+    {
+        var itemRec = ObtenerItemRecetaDeDetalle(d);
+        if (itemRec is not null)
+            return itemRec.CantidadAVender;
+
+        if (metadataUnidadDetalle.TryGetValue(d, out var meta) && meta.EsBien && meta.FactorConversion > 1m)
+        {
+            bool porPaquete = !ventaPorPaqueteDetalleManual.TryGetValue(d, out var p) || p;
+            return porPaquete ? Math.Round(d.Cantidad * meta.FactorConversion, 4) : d.Cantidad;
+        }
+        return d.Cantidad;
+    }
+
+    private decimal ObtenerCantidadBaseUsadaEnOtrasLineas(int codProducto, DetalleFacturaDto? excluir = null)
+    {
+        if (codProducto <= 0)
+            return 0m;
+
+        decimal suma = 0m;
+        foreach (var otro in detallesDto)
+        {
+            if (ReferenceEquals(otro, excluir) || otro.Codproducto != codProducto || otro.Cantidad <= 0m)
+                continue;
+            if (EsConsumoClinico(otro))
+                continue;
+            suma += ObtenerCantidadBaseDetalle(otro);
+        }
+        return suma;
+    }
+
+    private decimal? ObtenerStockMaximoDisponibleBaseParaManual(DetalleFacturaDto d)
+    {
+        if (d.Codproducto <= 0 || ObtenerItemRecetaDeDetalle(d) is not null || EsConsumoClinico(d))
+            return null;
+
+        if (!stockDetalleManual.TryGetValue(d, out var st) || !st.ControlaInventario)
+            return null;
+
+        var totalPermitido = st.StockLibreBase + ObtenerReservaPendienteOrdenParaProducto(d.Codproducto);
+        var usadoEnOtras = ObtenerCantidadBaseUsadaEnOtrasLineas(d.Codproducto, d);
+        return Math.Max(0m, totalPermitido - usadoEnOtras);
+    }
+
+    private decimal? ObtenerCantidadMaximaVisibleDetalleManual(DetalleFacturaDto d)
+    {
+        var maxBase = ObtenerStockMaximoDisponibleBaseParaManual(d);
+        if (!maxBase.HasValue)
+            return null;
+
+        if (metadataUnidadDetalle.TryGetValue(d, out var meta) && meta.EsBien && meta.FactorConversion > 1m)
+        {
+            bool porPaquete = !ventaPorPaqueteDetalleManual.TryGetValue(d, out var p) || p;
+            if (porPaquete)
+                return Math.Floor(maxBase.Value / meta.FactorConversion);
+        }
+
+        return maxBase.Value;
+    }
 
     private void CambiarModoVentaDetalleManual(DetalleFacturaDto d, bool porPaquete)
     {
         if (!metadataUnidadDetalle.TryGetValue(d, out var meta) || !meta.EsBien || meta.FactorConversion <= 1m)
             return;
+
+        if (porPaquete)
+        {
+            var maxBase = ObtenerStockMaximoDisponibleBaseParaManual(d);
+            if (maxBase.HasValue)
+            {
+                var maxPaquetes = Math.Floor(maxBase.Value / meta.FactorConversion);
+                if (maxPaquetes < 1m)
+                {
+                    msgDetalle = $"Stock disponible ({maxBase.Value:0.##} {meta.UnidadMedida}) insuficiente para 1 paquete ({meta.FactorConversion:G29} {meta.UnidadMedida}).";
+                    ventaPorPaqueteDetalleManual[d] = false;
+                    StateHasChanged();
+                    return;
+                }
+                if (d.Cantidad > maxPaquetes)
+                {
+                    d.Cantidad = maxPaquetes;
+                    valoresTemporalesCantidad[d] = d.Cantidad.ToString("0.##", CultureInfo.InvariantCulture);
+                }
+            }
+        }
+        else
+        {
+            var maxBase = ObtenerStockMaximoDisponibleBaseParaManual(d);
+            if (maxBase.HasValue && d.Cantidad > maxBase.Value)
+            {
+                d.Cantidad = Math.Max(0.01m, maxBase.Value);
+                valoresTemporalesCantidad[d] = d.Cantidad.ToString("0.##", CultureInfo.InvariantCulture);
+            }
+        }
 
         ventaPorPaqueteDetalleManual[d] = porPaquete;
         var precioPaquete = precioPaqueteDetalleManual.TryGetValue(d, out var pPaq) && pPaq > 0m
@@ -3493,6 +3622,9 @@
         recetaOrdenModificadaEnPanel = false;
         mensajeRecetaOrdenFactura = null;
         metadataUnidadDetalle.Clear();
+        ventaPorPaqueteDetalleManual.Clear();
+        precioPaqueteDetalleManual.Clear();
+        stockDetalleManual.Clear();
         cacheFiscalFarmaciaOrden.Clear();
         textoBusquedaOrdenFactura = "";
         mensajeOrdenFactura = null;
@@ -4023,12 +4155,33 @@
         var tipoCv = producto.TipoCompravena?.Trim();
         bool esBien = !string.Equals(tipoCv, "S", StringComparison.OrdinalIgnoreCase) &&
                       !(tipoCv?.StartsWith("SERV", StringComparison.OrdinalIgnoreCase) ?? false);
-        metadataUnidadDetalle[detalle] = (
-            esBien,
-            string.IsNullOrWhiteSpace(producto.UnidadMedida) ? "UNIDAD" : producto.UnidadMedida.Trim().ToUpperInvariant(),
-            producto.FactorConversion > 0m ? producto.FactorConversion : 1m);
+        var factor = producto.FactorConversion > 0m ? producto.FactorConversion : 1m;
+        var unidad = string.IsNullOrWhiteSpace(producto.UnidadMedida) ? "UNIDAD" : producto.UnidadMedida.Trim().ToUpperInvariant();
+        metadataUnidadDetalle[detalle] = (esBien, unidad, factor);
         ventaPorPaqueteDetalleManual[detalle] = true;
         precioPaqueteDetalleManual[detalle] = producto.PrecioUnitario;
+
+        bool controlaInv = esBien && producto.Inventario && producto.StockDisponible.HasValue;
+        stockDetalleManual[detalle] = (controlaInv, producto.StockDisponible ?? 0m);
+
+        if (controlaInv)
+        {
+            var maxBase = ObtenerStockMaximoDisponibleBaseParaManual(detalle) ?? 0m;
+            if (factor > 1m && maxBase < factor)
+            {
+                ventaPorPaqueteDetalleManual[detalle] = false;
+                detalle.Precio = Math.Round(producto.PrecioUnitario / factor, 2, MidpointRounding.AwayFromZero);
+                detalle.Cantidad = Math.Max(0.01m, Math.Min(detalle.Cantidad, maxBase));
+            }
+            else
+            {
+                var maxVis = factor > 1m ? Math.Floor(maxBase / factor) : maxBase;
+                if (maxVis > 0m && detalle.Cantidad > maxVis)
+                    detalle.Cantidad = maxVis;
+            }
+        }
+        valoresTemporalesCantidad[detalle] = detalle.Cantidad.ToString("0.##", CultureInfo.InvariantCulture);
+        valoresTemporalesPrecio[detalle] = detalle.Precio.ToString("0.##", CultureInfo.InvariantCulture);
     }
 
     private string GetCodigoVisualDetalle(DetalleFacturaDto d)
@@ -4195,6 +4348,9 @@
             return;
 
         var nueva = Math.Max(1m, decimal.Round(d.Cantidad + delta, 2, MidpointRounding.AwayFromZero));
+        var maxVis = ObtenerCantidadMaximaVisibleDetalleManual(d);
+        if (maxVis.HasValue && nueva > maxVis.Value)
+            nueva = Math.Max(1m, maxVis.Value);
         OnCantidadDetalleInput(d, nueva.ToString("0.##", CultureInfo.InvariantCulture));
         OnCantidadDetalleBlur(d);
     }
@@ -4209,7 +4365,16 @@
         if (!TryParseDecimalFlexible(v, out var cant))
             return;
 
-        d.Cantidad = Math.Max(0.01m, decimal.Round(cant, 2, MidpointRounding.AwayFromZero));
+        var cantNormalizada = Math.Max(0.01m, decimal.Round(cant, 2, MidpointRounding.AwayFromZero));
+        var maxVisManual = ObtenerCantidadMaximaVisibleDetalleManual(d);
+        if (maxVisManual.HasValue && cantNormalizada > maxVisManual.Value)
+        {
+            cantNormalizada = Math.Max(0.01m, maxVisManual.Value);
+            valoresTemporalesCantidad[d] = cantNormalizada.ToString("0.##", CultureInfo.InvariantCulture);
+            msgDetalle = $"Cantidad ajustada al máximo disponible en stock ({maxVisManual.Value:0.##}).";
+        }
+
+        d.Cantidad = cantNormalizada;
 
         if (origenesDetalleOrden.TryGetValue(d, out var orgFarmacia) &&
             string.Equals(orgFarmacia.Origen, "FARMACIA", StringComparison.OrdinalIgnoreCase))
@@ -5490,7 +5655,7 @@
 
         if (!productosFrecuentesCatalogo.Any())
         {
-            productosFrecuentesCatalogo = (await FacturacionService.BuscarProductosFiltroAsync(UsuarioProductos, string.Empty, EsContextoBackOffice))
+            productosFrecuentesCatalogo = (await FacturacionService.BuscarProductosFiltroAsync(UsuarioProductos, string.Empty, EsContextoBackOffice, SucursalFacturaId, codigosPermitidosPorReserva: ObtenerDiccionarioReservasOrden().Keys.ToList()))
                 .Take(60)
                 .ToList();
         }
@@ -5572,13 +5737,13 @@
 
         nuevoCodProducto = e.Value?.ToString() ?? "";
         productoLookup = null;
-        sugerenciasProductos = await FacturacionService.BuscarProductosFiltroAsync(UsuarioProductos, nuevoCodProducto, EsContextoBackOffice);
+        sugerenciasProductos = await FacturacionService.BuscarProductosFiltroAsync(UsuarioProductos, nuevoCodProducto, EsContextoBackOffice, SucursalFacturaId, codigosPermitidosPorReserva: ObtenerDiccionarioReservasOrden().Keys.ToList());
     }
 
     private async Task MostrarSugerenciasProductosAsync(FocusEventArgs _)
     {
         if (sinCaja) return;
-        sugerenciasProductos = await FacturacionService.BuscarProductosFiltroAsync(UsuarioProductos, nuevoCodProducto, EsContextoBackOffice);
+        sugerenciasProductos = await FacturacionService.BuscarProductosFiltroAsync(UsuarioProductos, nuevoCodProducto, EsContextoBackOffice, SucursalFacturaId, codigosPermitidosPorReserva: ObtenerDiccionarioReservasOrden().Keys.ToList());
     }
 
     private async Task CargarProductosFrecuentesClienteAsync()
@@ -5663,6 +5828,21 @@
     {
         if (sinCaja) return;
 
+        var tipoCv = producto.TipoCompravena?.Trim();
+        bool esBien = !string.Equals(tipoCv, "S", StringComparison.OrdinalIgnoreCase) &&
+                      !(tipoCv?.StartsWith("SERV", StringComparison.OrdinalIgnoreCase) ?? false);
+        if (esBien && producto.Inventario && producto.StockDisponible.HasValue)
+        {
+            var totalPermitido = producto.StockDisponible.Value + ObtenerReservaPendienteOrdenParaProducto(producto.Codproducto);
+            var usadoEnFactura = ObtenerCantidadBaseUsadaEnOtrasLineas(producto.Codproducto);
+            if (totalPermitido - usadoEnFactura <= 0m)
+            {
+                msgDetalle = $"No hay más stock disponible de '{producto.Descripcion}' en esta sucursal (disponible: {totalPermitido:0.##} {producto.UnidadMedida}).";
+                StateHasChanged();
+                return;
+            }
+        }
+
         var detalle = ObtenerFilaDisponibleParaProducto();
         CargarProductoEnDetalle(detalle, producto, cantidad, precio, descuentoValor, descuentoPorcentaje, modoDescuento, cargarDetalleAutomatico);
 
@@ -5714,7 +5894,7 @@
         nuevoCodProducto = filtro;
         productoLookup = null;
 
-        var resultados = await FacturacionService.BuscarProductosFiltroAsync(UsuarioProductos, filtro, EsContextoBackOffice, SucursalFacturaId);
+        var resultados = await FacturacionService.BuscarProductosFiltroAsync(UsuarioProductos, filtro, EsContextoBackOffice, SucursalFacturaId, codigosPermitidosPorReserva: ObtenerDiccionarioReservasOrden().Keys.ToList());
         if (revision != revisionBusquedaProductoDetalle || !ReferenceEquals(filaBusquedaProductoActiva, detalle))
             return;
 
@@ -5733,7 +5913,7 @@
         filaBusquedaProductoActiva = detalle;
         var filtro = (detalle.Descripcion ?? string.Empty).Trim();
         nuevoCodProducto = filtro;
-        var resultados = await FacturacionService.BuscarProductosFiltroAsync(UsuarioProductos, filtro, EsContextoBackOffice, SucursalFacturaId);
+        var resultados = await FacturacionService.BuscarProductosFiltroAsync(UsuarioProductos, filtro, EsContextoBackOffice, SucursalFacturaId, codigosPermitidosPorReserva: ObtenerDiccionarioReservasOrden().Keys.ToList());
         if (revision != revisionBusquedaProductoDetalle || !ReferenceEquals(filaBusquedaProductoActiva, detalle))
             return;
 
@@ -6062,19 +6242,8 @@
             if (EsDetalleBloqueadoOrden(detalle))
                 return;
 
-            if (origenesDetalleOrden.TryGetValue(detalle, out var org) &&
-                string.Equals(org.Origen, "FARMACIA", StringComparison.OrdinalIgnoreCase))
-            {
-                var itemRec = recetaOrdenFactura?.Items.FirstOrDefault(x => x.Sec == org.SecOrigen);
-                if (itemRec is not null)
-                {
-                    itemRec.SeVende = false;
-                    itemRec.CantidadAVender = 0m;
-                    recetaOrdenModificadaEnPanel = true;
-                    mensajeRecetaOrdenFactura = "Cambios reflejados en vivo en el detalle (pendientes de guardar en Farmacia).";
-                }
-            }
-
+            // Si se elimina un ítem que vino de recetas en facturación, NO liberar su reserva:
+            // permanece reservado para descargarse si se vuelve a agregar manualmente o hasta que caduque en 6 horas.
             detallesDto.RemoveAt(index);
             valoresTemporalesCantidad.Remove(detalle);
             valoresTemporalesPrecio.Remove(detalle);
@@ -6083,6 +6252,9 @@
             modosDescuentoDetalle.Remove(detalle);
             origenesDetalleOrden.Remove(detalle);
             metadataUnidadDetalle.Remove(detalle);
+            ventaPorPaqueteDetalleManual.Remove(detalle);
+            precioPaqueteDetalleManual.Remove(detalle);
+            stockDetalleManual.Remove(detalle);
             AsegurarFilaVaciaDetalle();
             CalcularTotalesFactura();
             StateHasChanged();
@@ -6764,6 +6936,17 @@
             var tarifa = GetTarifaEfectiva(d);
             if (tarifa < 0 || tarifa > 100)
                 return $"En la línea #{i + 1} la tarifa IVA es inválida.";
+
+            if (stockDetalleManual.TryGetValue(d, out var stVal) && stVal.ControlaInventario && d.Codproducto > 0)
+            {
+                var totalSolicitadoBase = ObtenerCantidadBaseDetalle(d) + ObtenerCantidadBaseUsadaEnOtrasLineas(d.Codproducto, d);
+                var totalDisponibleBase = stVal.StockLibreBase + ObtenerReservaPendienteOrdenParaProducto(d.Codproducto);
+                if (totalSolicitadoBase > totalDisponibleBase)
+                {
+                    var unidad = metadataUnidadDetalle.TryGetValue(d, out var mVal) ? mVal.UnidadMedida : "UNIDAD";
+                    return $"En la línea #{i + 1} ({d.Descripcion}) la cantidad supera el stock disponible ({totalDisponibleBase:0.##} {unidad}).";
+                }
+            }
         }
 
         return null;

@@ -58,21 +58,17 @@ public sealed class LiberacionReservasHospitalizacionWorker : BackgroundService
                 var hoy = DateOnly.FromDateTime(ahora);
                 var corteHoy = new DateTime(ahora.Year, ahora.Month, ahora.Day, 6, 1, 0);
 
+                // 1. Liberar reservas de recetas que superen 6 horas sin facturarse
+                await EjecutarLiberacionRecetas6hAsync();
+
+                // 2. Corte diario 06:01 AM para reservas de hospitalización
                 if (ahora >= corteHoy && _ultimaFechaEjecutada < hoy)
                 {
                     await EjecutarLiberacionAsync(corteHoy);
                     _ultimaFechaEjecutada = hoy;
                 }
 
-                // Calcular próxima ejecución a las 06:01:00 AM
-                var proximoCorte = ahora < corteHoy ? corteHoy : corteHoy.AddDays(1);
-                var espera = proximoCorte - ahora;
-                if (espera < TimeSpan.FromSeconds(5))
-                    espera = TimeSpan.FromSeconds(5);
-                if (espera > TimeSpan.FromHours(1))
-                    espera = TimeSpan.FromHours(1);
-
-                await Task.Delay(espera, stoppingToken);
+                await Task.Delay(TimeSpan.FromMinutes(5), stoppingToken);
             }
             catch (OperationCanceledException)
             {
@@ -80,10 +76,23 @@ public sealed class LiberacionReservasHospitalizacionWorker : BackgroundService
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error en el ciclo de liberación diaria 06:01 AM de reservas de hospitalización.");
+                _logger.LogError(ex, "Error en el ciclo automático de liberación de reservas.");
                 try { await Task.Delay(TimeSpan.FromMinutes(5), stoppingToken); }
                 catch (OperationCanceledException) { break; }
             }
+        }
+    }
+
+    private async Task EjecutarLiberacionRecetas6hAsync()
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var farmacia = scope.ServiceProvider.GetRequiredService<IFarmaciaService>();
+        int liberadas = await farmacia.LiberarReservasRecetasExpiradasAsync(6);
+        if (liberadas > 0)
+        {
+            _logger.LogInformation(
+                "Liberación automática (>6h sin facturar) completada: {Total} reserva(s) de recetas devueltas al inventario disponible.",
+                liberadas);
         }
     }
 
