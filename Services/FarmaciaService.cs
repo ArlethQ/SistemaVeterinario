@@ -1289,6 +1289,18 @@ public class FarmaciaService : IFarmaciaService
                   AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_tipo)), ''), 'M') IN ('M', 'I')
                   AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_estado)), ''), 'Por Entregar') IN ('Por Entregar', 'Por Facturar')
                   AND CAST(ISNULL(vm.med_cantidad1, 0) AS DECIMAL(18,4)) > 0
+                  -- Excluir hospitalización y evolución médica (esas solo se liberan a las 06:01 AM o al crear nueva evolución)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM dbo.vt_fichamedica fm
+                      WHERE fm.med_orden = vm.med_id_orden
+                        AND ISNULL(fm.med_requiereHospitalizacion, 0) = 1
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1 FROM dbo.hvt_ingresoHospitalizacion hi
+                      WHERE hi.idOrden = vm.med_id_orden
+                        AND ISNULL(hi.estado, 'A') = 'A'
+                  )
+                  AND ISNULL(vm.med_observaciones, '') NOT LIKE '%Evoluci%'
                   AND (
                       (vm.med_fecha IS NOT NULL
                        AND (DATEPART(HOUR, vm.med_fecha) + DATEPART(MINUTE, vm.med_fecha) + DATEPART(SECOND, vm.med_fecha)) > 0
@@ -1359,8 +1371,8 @@ public class FarmaciaService : IFarmaciaService
 
                 UPDATE dbo.vt_medicinas
                 SET med_cantidad1 = 0,
-                    med_estado = 'Reserva Expirada',
-                    med_observaciones = LEFT(ISNULL(med_observaciones + ' · ', '') + 'Reserva expirada automáticamente (>6h sin facturar)', 240)
+                    med_estado = 'Expirado 6h',
+                    med_observaciones = LEFT(ISNULL(med_observaciones + ' · ', '') + 'Reserva expirada (>6h sin facturar)', 240)
                 WHERE sec = @Sec;
 
                 SET @Liberadas = @Liberadas + 1;
