@@ -32,7 +32,7 @@ public static class AlcanceCuentaVeterinaria
             .Select(c => c.IdUsuario).ToListAsync();
     }
 
-    private static Task<List<int>> ObtenerTitularesAsync(AppDbContext context, int usuario)
+    internal static Task<List<int>> ObtenerTitularesAsync(AppDbContext context, int usuario)
     {
         var sede = usuario - BaseUsuario;
         return context.Database.SqlQuery<int>($"""
@@ -41,6 +41,8 @@ public static class AlcanceCuentaVeterinaria
             JOIN dbo.vt_localidades destino ON destino.idEmpresa = origen.idEmpresa
                 OR (origen.idEmpresa IS NULL AND destino.loc_id = origen.loc_id)
             WHERE origen.loc_id = {sede}
+              AND ISNULL(origen.loc_estado, 'A') = 'A'
+              AND ISNULL(destino.loc_estado, 'A') = 'A'
             """).ToListAsync();
     }
 }

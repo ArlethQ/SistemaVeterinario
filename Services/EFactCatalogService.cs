@@ -266,18 +266,22 @@ public sealed class EFactCatalogService(
         if (string.IsNullOrWhiteSpace(item.Descripcion)) return false;
         try
         {
+            var empresa = await clinica.QueryFirstOrDefaultAsync<int>(
+                AlcanceEmpresaClinica.Empresa, new { UsuarioEmpresa = session.IdUser });
+            if (empresa <= 0) return false;
             await using var db = await dbFactory.CreateDbContextAsync();
             var descripcion = item.Descripcion.Trim();
             Productotipo entity;
             if (item.Id > 0)
             {
                 entity = await db.Productotipos.FirstOrDefaultAsync(x =>
-                    x.Idtipoproducto == item.Id && titulares.Contains(x.Idusuario ?? 0))
+                    x.Idtipoproducto == item.Id && titulares.Contains(x.Idusuario ?? 0)
+                    && (x.Idempresa == null || x.Idempresa == empresa))
                     ?? throw new InvalidOperationException("La categoría no pertenece a esta veterinaria.");
             }
             else
             {
-                entity = new Productotipo { Idusuario = UsuarioFacturacion };
+                entity = new Productotipo { Idusuario = UsuarioFacturacion, Idempresa = empresa };
                 db.Productotipos.Add(entity);
             }
 
@@ -348,19 +352,23 @@ public sealed class EFactCatalogService(
         if (string.IsNullOrWhiteSpace(item.Descripcion) || item.Precio is null) return false;
         try
         {
+            var empresa = await clinica.QueryFirstOrDefaultAsync<int>(
+                AlcanceEmpresaClinica.Empresa, new { UsuarioEmpresa = session.IdUser });
+            if (empresa <= 0) return false;
             await using var db = await dbFactory.CreateDbContextAsync();
             Producto entity;
             bool esConsultaPredeterminada = false;
             if (item.Id > 0)
             {
                 entity = await db.Productos.FirstOrDefaultAsync(x =>
-                    x.Codigo == item.Id && titulares.Contains(x.Idusuario ?? 0))
+                    x.Codigo == item.Id && titulares.Contains(x.Idusuario ?? 0)
+                    && (x.Idempresa == null || x.Idempresa == empresa))
                     ?? throw new InvalidOperationException("El producto no pertenece a esta veterinaria.");
                 esConsultaPredeterminada = await EsEntidadConsultaPredeterminadaAsync(db, entity);
             }
             else
             {
-                entity = new Producto { Idusuario = UsuarioFacturacion };
+                entity = new Producto { Idusuario = UsuarioFacturacion, Idempresa = empresa };
                 db.Productos.Add(entity);
             }
 

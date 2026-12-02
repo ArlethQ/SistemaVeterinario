@@ -246,14 +246,15 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
             INNER JOIN vt_clientes c ON p.mas_idcliente=c.pa_codigo
             LEFT JOIN vt_especialidades e ON e.es_id=u.user_esp_numero
             WHERE ISNULL(v.vacuna_estado, 'A') = 'A'
+              AND c.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})
               AND {campoFecha} >= @Desde AND {campoFecha} < DATEADD(day,1,@Hasta)
             ORDER BY {campoFecha}";
-        return (await _db.QueryAsync<RecordatorioVacunaDto>(sql, new { Desde = desde.Date, Hasta = hasta.Date })).ToList();
+        return (await _db.QueryAsync<RecordatorioVacunaDto>(sql, new { Desde = desde.Date, Hasta = hasta.Date, UsuarioEmpresa = _session.IdUser })).ToList();
     }
 
     public async Task<List<AlertaClinicaDto>> ObtenerAlertasAsync(DateTime desde, DateTime hasta, string estado)
     {
-        const string sql = @"
+        const string sql = $@"
             SELECT f.med_orden AS Orden, f.med_nhcl AS Nhcl, f.med_fecha AS FechaEnvio,
                 RTRIM(ISNULL(u.user_nombre,'')) AS Medico,
                 RTRIM(c.pa_apellidos + ' ' + c.pa_nombres) AS Cliente,
@@ -271,14 +272,15 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
             LEFT JOIN vt_usuarios u ON u.user_numero=f.med_iduser
             LEFT JOIN vt_especialidades e ON e.es_id=f.med_especialidad
             WHERE f.med_pregunta='S' AND f.med_fecha>=@Desde AND f.med_fecha<DATEADD(day,1,@Hasta)
+                AND f.med_orden IN ({AlcanceEmpresaClinica.Ordenes})
                 AND (@Estado='' OR f.estadoparte=@Estado)
             ORDER BY f.med_fecha DESC";
-        return (await _db.QueryAsync<AlertaClinicaDto>(sql, new { Desde = desde.Date, Hasta = hasta.Date, Estado = estado })).ToList();
+        return (await _db.QueryAsync<AlertaClinicaDto>(sql, new { Desde = desde.Date, Hasta = hasta.Date, Estado = estado, UsuarioEmpresa = _session.IdUser })).ToList();
     }
 
     public async Task<List<PacienteFallecidoDto>> ObtenerFallecidosAsync(DateTime desde, DateTime hasta)
     {
-        const string sql = @"
+        const string sql = $@"
             SELECT p.fechafallecido AS Fecha, p.mas_nhcl AS Nhcl, RTRIM(p.mas_nombre) AS Paciente,
                 LTRIM(RTRIM(CONCAT(ISNULL(c.pa_apellidos,''), ' ', ISNULL(c.pa_nombres,'')))) AS Propietario,
                 RTRIM(ISNULL(m.motivo,'')) AS Motivo
@@ -286,9 +288,10 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
             LEFT JOIN vt_clientes c ON p.mas_idcliente=c.pa_codigo
             LEFT JOIN vt_motivomuerte m ON p.motivofallece=m.sec
             WHERE CONVERT(VARCHAR(10), ISNULL(p.fallecido, 0)) IN ('1','True','TRUE')
+                AND c.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})
                 AND p.fechafallecido>=@Desde AND p.fechafallecido<DATEADD(day,1,@Hasta)
             ORDER BY p.fechafallecido DESC";
-        return (await _db.QueryAsync<PacienteFallecidoDto>(sql, new { Desde = desde.Date, Hasta = hasta.Date })).ToList();
+        return (await _db.QueryAsync<PacienteFallecidoDto>(sql, new { Desde = desde.Date, Hasta = hasta.Date, UsuarioEmpresa = _session.IdUser })).ToList();
     }
 
     public async Task<List<HistorialPacienteItemDto>> ObtenerResumenHistorialAsync(int nhcl)
@@ -1013,9 +1016,14 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
     }
 
     public async Task<List<DespachoClinicoDto>> ObtenerDespachosAsync(DateTime desde,DateTime hasta,int tipo=0) =>
-        (await _db.QueryAsync<DespachoClinicoDto>(@"SELECT o.ordenAten_id AS IdOrden,o.ordenAten_nhcl AS Nhcl,RTRIM(p.mas_nombre) AS Paciente,RTRIM(c.pa_apellidos+' '+c.pa_nombres) AS Propietario,o.ordenAten_fecha AS Fecha,o.ordenAten_Despacho AS TipoDespacho,RTRIM(ISNULL(o.ordenAten_etapa,'')) AS Etapa FROM vt_ordenAtencion o INNER JOIN vt_pacientes p ON o.ordenAten_nhcl=p.mas_nhcl INNER JOIN vt_clientes c ON p.mas_idcliente=c.pa_codigo WHERE o.ordenAten_fecha>=@Desde AND o.ordenAten_fecha<DATEADD(day,1,@Hasta) AND o.ordenAten_Despacho IN(1,2) AND (@Tipo=0 OR o.ordenAten_Despacho=@Tipo) ORDER BY o.ordenAten_fecha DESC",new{Desde=desde.Date,Hasta=hasta.Date,Tipo=tipo})).ToList();
+        (await _db.QueryAsync<DespachoClinicoDto>($@"SELECT o.ordenAten_id AS IdOrden,o.ordenAten_nhcl AS Nhcl,RTRIM(p.mas_nombre) AS Paciente,RTRIM(c.pa_apellidos+' '+c.pa_nombres) AS Propietario,o.ordenAten_fecha AS Fecha,o.ordenAten_Despacho AS TipoDespacho,RTRIM(ISNULL(o.ordenAten_etapa,'')) AS Etapa FROM vt_ordenAtencion o INNER JOIN vt_pacientes p ON o.ordenAten_nhcl=p.mas_nhcl INNER JOIN vt_clientes c ON p.mas_idcliente=c.pa_codigo WHERE o.ordenAten_fecha>=@Desde AND o.ordenAten_fecha<DATEADD(day,1,@Hasta) AND o.ordenAten_Despacho IN(1,2) AND (@Tipo=0 OR o.ordenAten_Despacho=@Tipo) AND o.ordenAten_id IN ({AlcanceEmpresaClinica.Ordenes}) ORDER BY o.ordenAten_fecha DESC",new{Desde=desde.Date,Hasta=hasta.Date,Tipo=tipo,UsuarioEmpresa=_session.IdUser})).ToList();
 
-    public async Task<bool> MarcarDespachoProcesadoAsync(int idOrden) => await _db.ExecuteAsync("UPDATE vt_ordenAtencion SET ordenAten_etapa='Procesado',ordenAten_fechaProcesado=GETDATE() WHERE ordenAten_id=@IdOrden",new{IdOrden=idOrden})>0;
+    public async Task<bool> MarcarDespachoProcesadoAsync(int idOrden) =>
+        await _db.ExecuteAsync($"""
+            UPDATE dbo.vt_ordenAtencion
+            SET ordenAten_etapa = 'Procesado', ordenAten_fechaProcesado = GETDATE()
+            WHERE ordenAten_id = @IdOrden AND ordenAten_id IN ({AlcanceEmpresaClinica.Ordenes})
+            """, new { IdOrden = idOrden, UsuarioEmpresa = _session.IdUser }) > 0;
 
     public async Task<List<FisioterapiaOrdenDto>> ObtenerCatalogoFisioterapiaAsync() =>
         (await _db.QueryAsync<FisioterapiaOrdenDto>(@"

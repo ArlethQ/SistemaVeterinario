@@ -4,6 +4,13 @@ namespace HosvetKardex.Web.Services;
 
 internal static class AlcanceEmpresaClinica
 {
+    internal const string Empresa = """
+        SELECT actor.idEmpresa
+        FROM dbo.vt_usuarios actor
+        INNER JOIN dbo.EMPRESA empresa ON empresa.idEmpresa = actor.idEmpresa AND empresa.estado = 1
+        WHERE actor.user_numero = @UsuarioEmpresa AND actor.user_estado = 'A'
+        """;
+
     // @UsuarioEmpresa se obtiene de la sesión autenticada, nunca de la pantalla.
     internal const string Localidades = """
         SELECT sede.loc_id

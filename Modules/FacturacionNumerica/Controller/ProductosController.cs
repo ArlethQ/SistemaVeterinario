@@ -135,9 +135,12 @@ public class ProductosController : ControllerBase
         // âœ… Corregido: Buscar el dueÃ±o para traer las categorÃ­as correctas
         int? ownerId = await GetOwnerIdAsync(userId, backOffice);
         if (ownerId == null) return NotFound("Usuario no encontrado.");
+        var titularesCatalogo = !backOffice && userId >= 1_000_000
+            ? await AlcanceCuentaVeterinaria.ObtenerTitularesAsync(_db, userId)
+            : [ownerId.Value];
         var tipos = await _db.Productotipos
             .AsNoTracking()
-            .Where(x => (x.Idusuario == ownerId || (ownerId >= 1_000_000 && x.Idusuario >= 1_000_000)) && x.Estado == true)
+            .Where(x => x.Idusuario.HasValue && titularesCatalogo.Contains(x.Idusuario.Value) && x.Estado == true)
             .OrderBy(x => x.Descripcion)
             .Select(x => new
             {
@@ -149,7 +152,7 @@ public class ProductosController : ControllerBase
 
         var subtipos = await _db.Productosubtipos
             .AsNoTracking()
-            .Where(x => (x.Idusuario == ownerId || (ownerId >= 1_000_000 && x.Idusuario >= 1_000_000)) && x.Estado == "A")
+            .Where(x => x.Idusuario.HasValue && titularesCatalogo.Contains(x.Idusuario.Value) && x.Estado == "A")
             .OrderBy(x => x.Descripcion)
             .Select(x => new { x.Idsubtipo, x.Descripcion, x.Idtipoproducto })
             .ToListAsync();

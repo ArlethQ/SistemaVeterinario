@@ -112,8 +112,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
     private const string LocalidadesEmpresaSesion = """
         SELECT destino.loc_id FROM vt_localidades destino
         JOIN vt_usuarios usuario ON usuario.user_numero = @UsuarioSesion AND usuario.user_estado = 'A'
-        WHERE usuario.user_tipouser_numero = 1 AND LOWER(RTRIM(usuario.user_login)) = 'admin'
-           OR (usuario.idEmpresa = destino.idEmpresa AND EXISTS (
+        WHERE (usuario.idEmpresa = destino.idEmpresa AND EXISTS (
                SELECT 1 FROM EMPRESA e WHERE e.idEmpresa = usuario.idEmpresa AND e.estado = 1))
            OR (usuario.idEmpresa IS NULL AND destino.idEmpresa IS NULL)
         """;
