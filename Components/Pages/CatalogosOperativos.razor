@@ -853,9 +853,6 @@
     }
     private async Task Cargar()
     {
-        if (_tipo == "productos")
-            await EFactCatalog.ObtenerProductosTransfusionAsync();
-
         var tItems = Service.ObtenerCatalogoAsync(_tipo);
         var tGrupos = MuestraGrupo ? Service.ObtenerCatalogoAsync(TipoGrupo) : Task.FromResult(new List<CatalogoOperativoDto>());
         var tSubgrupos = _tipo == "productos" ? Service.ObtenerCatalogoAsync("subgrupos-productos") : Task.FromResult(new List<CatalogoOperativoDto>());

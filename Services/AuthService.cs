@@ -1496,7 +1496,7 @@ public class AuthService : IAuthService
         cambios.Add("Localidades", localidades);
         cambios.Add("Especialidades", especialidades);
         cambios.Add("ActualizaRol", usuario.Id == 0 || rolAnterior != usuario.RolId);
-        const string asignaciones = """
+        var asignaciones = """
             IF @ActualizaRol = 1
             BEGIN
                 DELETE FROM vt_accesos WHERE ac_idusuario=@UsuarioGuardado;
@@ -1520,10 +1520,21 @@ public class AuthService : IAuthService
             ? sql + "; IF @@ROWCOUNT=0 THROW 51012, 'No se pudo guardar el usuario.', 1; SET @UsuarioGuardado=@Id;"
             : sql + "; SET @UsuarioGuardado=CONVERT(int,SCOPE_IDENTITY());";
         if (empresaAdministrada.HasValue)
+        {
             escritura = """
                 IF NOT EXISTS (SELECT 1 FROM dbo.EMPRESA WITH (UPDLOCK,HOLDLOCK) WHERE idEmpresa=@EmpresaUsuario AND estado=1)
                     THROW 51013, 'La empresa debe estar activa para crear su administrador.', 1;
                 """ + "\n" + escritura;
+            escritura += "\nDECLARE @EmpresaMatriz int=@EmpresaUsuario;\n" + Simetric.Services.EContax.MatrizEmpresa.PrepararContabilidadSql
+                + "\n" + """
+                UPDATE dbo.vt_usuarios SET idUsuarioFacturacion=@TitularContable
+                WHERE user_numero=@UsuarioGuardado AND idEmpresa=@EmpresaUsuario;
+                """;
+            asignaciones += "\n" + """
+                INSERT INTO dbo.vt_usuarioLocalidades (ul_idUsuario,ul_idLocalidad,ul_estado)
+                VALUES (@UsuarioGuardado,@LocalidadMatriz,'A');
+                """;
+        }
         await _sql.ExecuteAsync(
             "SET XACT_ABORT ON; BEGIN TRY BEGIN TRAN; DECLARE @UsuarioGuardado int;" + escritura + "\n"
             + asignaciones + "\nCOMMIT; END TRY BEGIN CATCH IF @@TRANCOUNT>0 ROLLBACK; THROW; END CATCH;",

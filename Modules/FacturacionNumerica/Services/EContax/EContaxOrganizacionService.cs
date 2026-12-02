@@ -244,7 +244,7 @@ WHERE [estado_menu] = 1;");
 
         await using var strategyContext = await _dbFactory.CreateDbContextAsync();
         var strategy = strategyContext.Database.CreateExecutionStrategy();
-        var empresaId = await strategy.ExecuteAsync(async () =>
+        return await strategy.ExecuteAsync(async () =>
         {
             await using var context = await _dbFactory.CreateDbContextAsync();
             await using var transaction = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
@@ -295,15 +295,12 @@ WHERE [estado_menu] = 1;");
             }
 
             await context.SaveChangesAsync();
-            await context.Database.ExecuteSqlRawAsync(MatrizEmpresa.RegistrarLocalidadSql,
+            await context.Database.ExecuteSqlRawAsync(MatrizEmpresa.PrepararContabilidadSql,
                 new Microsoft.Data.SqlClient.SqlParameter("@EmpresaMatriz", nuevoId));
             await transaction.CommitAsync();
             return nuevoId;
         });
 
-        if (dto.IdTitular > 0)
-            await ProvisionarCuentaInicialAsync(dto.IdTitular);
-        return empresaId;
     }
 
     public async Task<List<EContaxSucursalDto>> GetSucursalesAsync(int? empresaId = null, bool includeInactive = false)
