@@ -22,8 +22,12 @@ public sealed class VeterinariaAuthenticationStateProvider : AuthenticationState
         // utiliza un usuario fiscal técnico propio y conserva aparte al usuario clínico.
         var idUsuarioFacturacion = 1_000_000 + _session.Localidad;
         var titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(_clinica, _session);
-        var identity = titulares.Contains(idUsuarioFacturacion)
-            ? new ClaimsIdentity(
+        if (!titulares.Contains(idUsuarioFacturacion))
+            return new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity()));
+
+        idUsuarioFacturacion = await AlcanceFacturacionVeterinaria.ObtenerTitularVinculadoAsync(_clinica, _session)
+            ?? idUsuarioFacturacion;
+        var identity = new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.NameIdentifier, idUsuarioFacturacion.ToString()),
                 new Claim("IdUsuario", idUsuarioFacturacion.ToString()),
@@ -32,8 +36,7 @@ public sealed class VeterinariaAuthenticationStateProvider : AuthenticationState
                 new Claim(ClaimTypes.Name, _session.NombreUsuario),
                 new Claim("Login", _session.LoginUser),
                 new Claim(ClaimTypes.Role, _session.TipoUser.ToString())
-            ], "Veterinaria")
-            : new ClaimsIdentity();
+            ], "Veterinaria");
 
         return new AuthenticationState(new ClaimsPrincipal(identity));
     }

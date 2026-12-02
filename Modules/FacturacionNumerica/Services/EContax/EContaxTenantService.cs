@@ -44,7 +44,8 @@ public sealed class EContaxTenantService
                 u.IdUsuario,
                 u.idJefe,
                 u.estadoAsociado,
-                u.NombreEmpresa
+                u.NombreEmpresa,
+                u.Email
             })
             .FirstOrDefaultAsync();
 
@@ -59,12 +60,18 @@ public sealed class EContaxTenantService
             .FirstOrDefaultAsync(x => x.IdUsuario == userId);
         if (asignacion is not null)
         {
-            if (empresaVeterinaria.HasValue && asignacion.IdEmpresa != empresaVeterinaria.Value)
-                throw new InvalidOperationException("El contexto contable corresponde a otra empresa.");
             if (asignacion.Suspendido)
                 throw new InvalidOperationException("Tu acceso a esta empresa del módulo contable está suspendido.");
             if (!asignacion.Estado)
                 throw new InvalidOperationException("La cuenta no está vinculada a una empresa del módulo contable.");
+            if (empresaVeterinaria.HasValue && asignacion.IdEmpresa != empresaVeterinaria.Value)
+            {
+                var localidadId = userId - 1_000_000;
+                if (!string.Equals(usuario.Email, $"facturacion-localidad-{localidadId}@local.invalid",
+                        StringComparison.OrdinalIgnoreCase) ||
+                    !await CorregirAsignacionLocalidadAsync(context, asignacion, localidadId, empresaVeterinaria.Value))
+                    throw new InvalidOperationException("El contexto contable corresponde a otra empresa.");
+            }
             var empresa = await context.EContaxEmpresas
                 .SingleAsync(x => x.IdEmpresa == asignacion.IdEmpresa);
             if (!empresa.Estado)
@@ -181,6 +188,31 @@ public sealed class EContaxTenantService
             sucursalId > 0 ? sucursalId : null,
             rol,
             esJefe);
+    }
+
+    private static async Task<bool> CorregirAsignacionLocalidadAsync(
+        AppDbContext context, EContaxUsuarioContexto asignacion, int localidadId, int empresaId)
+    {
+        // El titular registrado y la sucursal activa deben confirmar la empresa destino.
+        await context.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE a
+            SET a.id_empresa = e.idEmpresa, a.id_sucursal = s.idSucursal,
+                a.IdPerfil = NULL, a.EsAdminSucursal = 0,
+                a.MenusJson = NULL, a.AccionesJson = NULL, a.fecha_actualizacion = SYSUTCDATETIME()
+            FROM dbo.vt_localidades l
+            JOIN dbo.EMPRESA e ON e.idEmpresa = l.idEmpresa
+            JOIN dbo.SUCURSAL s ON s.idEmpresa = l.idEmpresa AND s.idSucursal = l.idSucursal
+            JOIN dbo.ECONTAX_USUARIO_CONTEXTO a ON a.id_usuario = e.IdTitular
+            WHERE l.loc_id = {localidadId} AND l.idEmpresa = {empresaId}
+              AND ISNULL(l.loc_estado, 'A') = 'A'
+              AND e.estado = 1 AND e.IdTitular = {asignacion.IdUsuario}
+              AND s.estado = 1 AND s.idSucursal > 0
+              AND a.id_empresa = {asignacion.IdEmpresa} AND a.estado = 1 AND a.Suspendido = 0
+            """);
+
+        await context.Entry(asignacion).ReloadAsync();
+        return context.Entry(asignacion).State != EntityState.Detached &&
+            asignacion.IdEmpresa == empresaId && asignacion.Estado && !asignacion.Suspendido;
     }
 
     private static async Task<int?> ObtenerEmpresaVeterinariaAsync(AppDbContext context, int userId)

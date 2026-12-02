@@ -39,6 +39,9 @@ public sealed class FacturacionPageAccessService
     public async Task<int> ResolveBillingUserIdAsync(int requestedUserId)
     {
         var titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(_clinica, _session);
+        var titularVinculado = await AlcanceFacturacionVeterinaria.ObtenerTitularVinculadoAsync(_clinica, _session);
+        if (titularVinculado.HasValue && titulares.Contains(AlcanceFacturacionVeterinaria.BaseUsuario + _session.Localidad))
+            titulares = [.. titulares, titularVinculado.Value];
         if (!titulares.Contains(requestedUserId))
             return 0;
 

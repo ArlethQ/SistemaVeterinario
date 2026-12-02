@@ -65,90 +65,19 @@ public sealed class EFactCatalogService(
     public async Task<List<string>> ObtenerProductosTransfusionAsync()
     {
         var titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(clinica, session);
-        return titulares.Contains(UsuarioFacturacion)
-            ? await PrepararProductosTransfusionAsync(UsuarioFacturacion)
-            : [];
-    }
+        if (!titulares.Contains(UsuarioFacturacion)) return [];
 
-    private async Task<List<string>> PrepararProductosTransfusionAsync(int usuario)
-    {
-        (string Codigo, string Nombre)[] productos =
-        [
-            ("TRANSF-01", "SANGRE ENTERA"),
-            ("TRANSF-02", "CONCENTRADO ERITROCITARIO"),
-            ("TRANSF-03", "PLASMA FRESCO CONGELADO"),
-            ("TRANSF-04", "PLASMA"),
-            ("TRANSF-05", "ALBÚMINA"),
-            ("TRANSF-06", "OTRO")
-        ];
-        var codigos = productos.Select(x => x.Codigo).ToArray();
-        var nombres = productos.Select(x => x.Nombre).ToArray();
-
-        await using var contexto = await dbFactory.CreateDbContextAsync();
-        return await contexto.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
-        {
-            await using var db = await dbFactory.CreateDbContextAsync();
-            await using var transaccion = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
-            var categoria = await db.Productotipos.FirstOrDefaultAsync(t =>
-                t.Idusuario == usuario && t.Descripcion == CategoriaTransfusiones);
-            if (categoria is null)
-            {
-                categoria = new Productotipo
-                {
-                    Idusuario = usuario,
-                    Descripcion = CategoriaTransfusiones,
-                    Perecible = true,
-                    Estado = true
-                };
-                db.Productotipos.Add(categoria);
-            }
-
-            var filas = await db.Productos.Where(p => p.Idusuario == usuario &&
-                ((p.CodigoPrincipal != null && codigos.Contains(p.CodigoPrincipal.Trim())) ||
-                 (p.Nombre != null && nombres.Contains(p.Nombre.Trim().ToUpper())))).ToListAsync();
-
-            var opciones = new List<string>();
-            foreach (var (codigo, nombre) in productos)
-            {
-                var producto = filas.FirstOrDefault(p =>
-                    string.Equals(p.CodigoPrincipal?.Trim(), codigo, StringComparison.OrdinalIgnoreCase))
-                    ?? filas.FirstOrDefault(p =>
-                        (nombre != "OTRO" || (categoria.Idtipoproducto > 0 && p.TipoProducto == categoria.Idtipoproducto)) &&
-                        string.Equals(p.Nombre?.Trim(), nombre, StringComparison.OrdinalIgnoreCase));
-
-                if (producto is null)
-                {
-                    producto = new Producto
-                    {
-                        Idusuario = usuario,
-                        CodigoPrincipal = codigo,
-                        Nombre = nombre,
-                        Tipocompravena = "B",
-                        UnidadMedida = "UNIDAD",
-                        FactorConversionInventario = 1m,
-                        Inventario = false,
-                        Estado = true
-                    };
-                    db.Productos.Add(producto);
-                }
-
-                if (producto.TipoProducto != categoria.Idtipoproducto)
-                {
-                    producto.TipoProductoNavigation = categoria;
-                    producto.Idsubtipo = null;
-                }
-
-                if (producto.Estado != false && producto.Nombre is { } descripcion &&
-                    descripcion.Trim().Length is > 0 and <= 60)
-                    opciones.Add(descripcion.Trim());
-            }
-
-            var nuevos = await db.SaveChangesAsync();
-            await transaccion.CommitAsync();
-            if (nuevos > 0)
-                InventarioService.InvalidarCache();
-            return opciones.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        });
+        await using var db = await dbFactory.CreateDbContextAsync();
+        return await db.Productos.AsNoTracking()
+            .Where(p => titulares.Contains(p.Idusuario ?? 0) && p.Estado != false &&
+                p.TipoProductoNavigation != null &&
+                titulares.Contains(p.TipoProductoNavigation.Idusuario ?? 0) &&
+                p.TipoProductoNavigation.Descripcion == CategoriaTransfusiones &&
+                p.Nombre != null && p.Nombre.Trim().Length > 0 && p.Nombre.Trim().Length <= 60)
+            .Select(p => p.Nombre!.Trim())
+            .Distinct()
+            .OrderBy(nombre => nombre)
+            .ToListAsync();
     }
 
     public async Task<List<CatalogoOperativoDto>> ObtenerCategoriasAsync()
