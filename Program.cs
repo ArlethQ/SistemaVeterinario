@@ -19,6 +19,34 @@ builder.Host.UseDefaultServiceProvider(options =>
 // Configuración local no versionada para credenciales y secretos de desarrollo.
 builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
 
+if (string.IsNullOrWhiteSpace(builder.Configuration["FirmaClinicaApi:ApiKey"]) &&
+    Uri.TryCreate(builder.Configuration["FirmaClinicaApi:Url"], UriKind.Absolute, out var urlFirmaConfigurada))
+{
+    var secretosFirma = new ConfigurationBuilder()
+        .SetBasePath(builder.Environment.ContentRootPath)
+        .AddJsonFile("App_Data/FirmasClinicas/api-local.json", optional: true)
+        .Build();
+    if (Uri.TryCreate(secretosFirma["Url"], UriKind.Absolute, out var urlFirmaSecreto) &&
+        urlFirmaConfigurada == urlFirmaSecreto)
+        builder.Configuration["FirmaClinicaApi:ApiKey"] = secretosFirma["ApiKey"];
+}
+
+if (builder.Environment.IsDevelopment() &&
+    string.IsNullOrWhiteSpace(builder.Configuration["FirmaClinicaApi:ApiKey"]) &&
+    Uri.TryCreate(builder.Configuration["FirmaClinicaApi:Url"], UriKind.Absolute, out var urlFirmaLocal) &&
+    urlFirmaLocal == new Uri("https://localhost:7165/"))
+{
+    var directorioApiFirma = Path.GetFullPath(Path.Combine(builder.Environment.ContentRootPath, "..", "API.Firma"));
+    if (Directory.Exists(directorioApiFirma))
+    {
+        var configuracionApiFirma = new ConfigurationBuilder()
+            .SetBasePath(directorioApiFirma)
+            .AddJsonFile("appsettings.Development.json", optional: true)
+            .Build();
+        builder.Configuration["FirmaClinicaApi:ApiKey"] = configuracionApiFirma["ApiSecurity:ApiKey"];
+    }
+}
+
 // La validacion de certificados pertenece al facturador migrado. Conservamos
 // el mismo endpoint de E-FACT y, durante el desarrollo con ambos repositorios,
 // reutilizamos su clave sin copiarla ni exponerla en este codigo fuente.

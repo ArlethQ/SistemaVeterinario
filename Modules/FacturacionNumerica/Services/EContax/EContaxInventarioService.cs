@@ -37,9 +37,9 @@ public sealed class EContaxInventarioService
 
     public async Task<EContaxInventarioDashboardDto> GetDashboardAsync(int userId, int? sucursalId, string? filtro)
     {
-        await _seguridad.ExigirAccionAsync(userId, EContaxRoutes.Inventarios, EContaxAccion.Ver);
         await using var context = await _dbFactory.CreateDbContextAsync();
         var userContext = await _tenant.GetContextAsync(context, userId);
+        await _seguridad.ExigirAccionAsync(userId, EContaxRoutes.Inventarios, EContaxAccion.Ver);
         var sucursales = await _tenant.GetSucursalesEmpresaAsync(context, userContext.IdEmpresa);
         var sucursalesConsulta = ResolverSucursalesConsulta(userContext, sucursales, sucursalId);
         var idsSucursal = sucursalesConsulta.Select(x => x.IdSucursal).ToList();

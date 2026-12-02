@@ -168,6 +168,14 @@
                 </div>
                 <div class="diagnostic-orders-body">
                     <div class="table-responsive diagnostic-orders-table-wrap">
+                        <div class="d-flex flex-wrap justify-content-end gap-2 my-2">
+                            @if (IdOrden > 0 && Paciente is { Nhcl: > 0 } pacienteFirma && !CargandoInicial && OrdenesActuales.Any())
+                            {
+                                <FirmaDocumentoClinico @key="IdOrden" Orden="IdOrden" Nhcl="pacienteFirma.Nhcl"
+                                    Tipo="TipoDocumentoFirma.OrdenImagen" Titulo="Firma de pedido de imagenología"
+                                    PrepararPdf="@(() => Task.FromResult(ReportService.GenerarOrdenImagenPdf(Paciente!, OrdenesActuales, DiagnosticosOrden)))" />
+                            }
+                        </div>
                         <table class="table table-hover align-middle mb-0 diagnostic-orders-table">
                             <thead class="table-light">
                                 <tr>

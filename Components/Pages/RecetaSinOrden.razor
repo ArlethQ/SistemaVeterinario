@@ -180,6 +180,15 @@
                                 {
                                     <a class="btn btn-sm btn-outline-secondary" href="/facturacion/proformas">Ir a proformas y facturación</a>
                                 }
+                                <div class="d-flex flex-wrap justify-content-end gap-2 my-2">
+                                    @if (!cargando && !guardando && cabecera.IdFicha > 0 && cabecera.Nhcl > 0 &&
+                                        cabecera.IdUsuario == Session.IdUser && medicamentos.Count > 0 && diagnosticos.Count > 0)
+                                    {
+                                        <FirmaDocumentoClinico @key="cabecera.IdFicha" Nhcl="cabecera.Nhcl" DocumentoId="cabecera.IdFicha"
+                                            Tipo="TipoDocumentoFirma.RecetaExterna" Titulo="Firma de la receta sin orden"
+                                            PrepararPdf="@(() => Task.FromResult(GenerarRecetaPdf()))" />
+                                    }
+                                </div>
                                 <button class="btn btn-sm btn-danger app-doc-action app-doc-pdf" disabled="@(medicamentos.Count == 0 || diagnosticos.Count == 0)" @onclick="DescargarPdfAsync"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Generar receta PDF</button>
                             </div>
                         </div>

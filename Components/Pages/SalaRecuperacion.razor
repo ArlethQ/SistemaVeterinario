@@ -236,6 +236,14 @@ else
                 <div class="card recuperacion-panel">
                     <div class="card-body p-0">
                         <div class="table-responsive">
+                            <div class="d-flex flex-wrap justify-content-end gap-2 my-2">
+                                @if (IdOrden > 0 && paciente is { Nhcl: > 0 } pacienteFirma)
+                                {
+                                    <FirmaDocumentoClinico @key="(IdOrden, _idCirugiaActiva)" Orden="IdOrden" Nhcl="pacienteFirma.Nhcl" DocumentoId="_idCirugiaActiva"
+                                        Tipo="TipoDocumentoFirma.Recuperacion" Titulo="Firma de registro de recuperación"
+                                        PrepararPdf="@(() => Task.FromResult(ReportService.GenerarRecuperacionPdf(paciente!, signosRecuperacion, postChecklist, liquidosIngresados, liquidosEliminados, observacionesRecuperacion)))" />
+                                }
+                            </div>
                             <table class="table recuperacion-table table-hover table-bordered align-middle mb-0 small">
                                 <thead class="text-center">
                                     <tr>

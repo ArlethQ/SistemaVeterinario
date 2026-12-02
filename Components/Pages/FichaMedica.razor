@@ -478,6 +478,12 @@
                                         </span>
                                         <small class="d-block text-muted">Al no requerir hospitalización, el paciente no entra a Bandeja de Órdenes: genera aquí la orden para agendar su cita quirúrgica (la receta pasará normal a factura).</small>
                                     </div>
+                                    @if (FichaCargada && Ficha.MedOrden > 0 && Paciente is { Nhcl: > 0 } pacienteOrden && OrdenesCirugia.Any())
+                                    {
+                                        <FirmaDocumentoClinico Orden="Ficha.MedOrden" Nhcl="pacienteOrden.Nhcl"
+                                            Tipo="TipoDocumentoFirma.OrdenCirugia" Titulo="Firma de la orden de cirugía"
+                                            PrepararPdf="@(() => Task.FromResult(ReportService.GenerarOrdenCirugiaPdf(pacienteOrden, OrdenesCirugia, Diagnosticos)))" />
+                                    }
                                     <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 app-doc-action app-doc-print"
                                             @onclick="ImprimirOrdenCirugiaPdfAsync">
                                         <i class="bi bi-printer" aria-hidden="true"></i>Imprimir Orden de Cirugía
@@ -1187,6 +1193,12 @@
                                             <i class="bi bi-heart-pulse me-1"></i>Orden de Fisioterapia
                                             <span class="badge bg-success ms-1">@OrdenesFisio.Count</span>
                                         </span>
+                                        @if (FichaCargada && Ficha.MedOrden > 0 && Paciente is { Nhcl: > 0 } pacienteOrden && OrdenesFisio.Any())
+                                        {
+                                            <FirmaDocumentoClinico Orden="Ficha.MedOrden" Nhcl="pacienteOrden.Nhcl"
+                                                Tipo="TipoDocumentoFirma.OrdenFisioterapia" Titulo="Firma de la orden de fisioterapia"
+                                                PrepararPdf="@(() => Task.FromResult(ReportService.GenerarOrdenFisioterapiaPdf(pacienteOrden, OrdenesFisio, Diagnosticos)))" />
+                                        }
                                         <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 app-doc-action app-doc-print"
                                                 @onclick="ImprimirOrdenFisioterapiaPdfAsync">
                                             <i class="bi bi-printer" aria-hidden="true"></i>Imprimir Orden de Fisioterapia
@@ -1374,6 +1386,14 @@
     }
     </fieldset>
     }
+    </div>
+    <div class="d-flex flex-wrap justify-content-end gap-2 my-2">
+        @if (FichaCargada && Ficha.MedOrden > 0 && Ficha.MedNhcl > 0)
+        {
+            <FirmaDocumentoClinico @key="Ficha.MedOrden" Orden="Ficha.MedOrden" Nhcl="Ficha.MedNhcl"
+                Tipo="TipoDocumentoFirma.FichaMedica" Titulo="Firma de la historia clínica"
+                PrepararPdf="GenerarFichaParaFirmaAsync" />
+        }
     </div>
     @if (_verArchivos && !CargandoInicial)
     {
@@ -3254,6 +3274,20 @@
     private async Task ExportarPdfAsync()
     {
         if (!ValidarPacienteParaPdf(out var pac)) return;
+        var orden = Ficha.MedOrden > 0 ? Ficha.MedOrden : IdOrden;
+        var pdf = await GenerarFichaPdfAsync(pac);
+        await DescargarPdfDocumentoAsync(pdf, $"HistoriaClinica_Orden_{orden}.pdf");
+    }
+
+    private Task<byte[]> GenerarFichaParaFirmaAsync()
+    {
+        if (!ValidarPacienteParaPdf(out var pac))
+            throw new InvalidOperationException("Selecciona una historia clínica antes de firmar.");
+        return GenerarFichaPdfAsync(pac);
+    }
+
+    private async Task<byte[]> GenerarFichaPdfAsync(PacienteHeaderDto pac)
+    {
         int ordenTarget = Ficha.MedOrden > 0 ? Ficha.MedOrden : IdOrden;
         int nhclTarget = Ficha.MedNhcl > 0 ? Ficha.MedNhcl : Nhcl;
 
@@ -3286,7 +3320,6 @@
             ProcedimientosTriaje = procedimientos
         };
 
-        var pdfBytes = ReportService.GenerarFichaMedicaPdf(pac, Ficha, Diagnosticos, RecetaItemsCombinados, extras);
-        await DescargarPdfDocumentoAsync(pdfBytes, $"HistoriaClinica_Orden_{ordenTarget}.pdf");
+        return ReportService.GenerarFichaMedicaPdf(pac, Ficha, Diagnosticos, RecetaItemsCombinados, extras);
     }
 }

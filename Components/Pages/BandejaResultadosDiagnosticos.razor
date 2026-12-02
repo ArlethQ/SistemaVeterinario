@@ -269,6 +269,12 @@
                                 <i class="bi bi-chat-left-text" aria-hidden="true"></i> @(string.IsNullOrWhiteSpace(comInf) ? "Comentar archivo" : "Editar comentario")
                             </button>
                         }
+                        @if (informe.IdInforme > 0 && informe.Nhcl > 0 && (_examenConsulta?.IdOrden ?? informe.IdOrden) > 0)
+                        {
+                            <FirmaDocumentoClinico @key="(informe.TipoInforme, informe.IdInforme)" Orden="@(_examenConsulta?.IdOrden ?? informe.IdOrden)"
+                                Nhcl="informe.Nhcl" Tipo="@TipoFirmaInforme(informe)" DocumentoId="informe.IdInforme"
+                                Titulo="Firma del informe diagnóstico" PrepararPdf="@(() => GenerarInformePdfAsync(informe, _examenConsulta))" />
+                        }
                         <button type="button" class="results-action results-action-pdf" @onclick="() => ExportarInformePdfAsync(informe, _examenConsulta)">
                             <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Descargar PDF
                         </button>
@@ -876,6 +882,22 @@
         }
         _informesConsulta.Remove(informe);
         if (_informeVisible == informe) _informeVisible = null;
+    }
+
+    private static TipoDocumentoFirma TipoFirmaInforme(InformeDiagnosticoDto informe) => informe.TipoInforme switch
+    {
+        "Imagen" => TipoDocumentoFirma.InformeImagen,
+        "Ecografia" => TipoDocumentoFirma.InformeEcografia,
+        _ => TipoDocumentoFirma.InformeDiagnostico
+    };
+
+    private async Task<byte[]> GenerarInformePdfAsync(InformeDiagnosticoDto informe, BandejaTrabajoDiagnosticoDto? examen)
+    {
+        var orden = examen?.IdOrden ?? informe.IdOrden;
+        var paciente = await KardexService.ObtenerEncabezadoPacienteAsync(orden, informe.Nhcl);
+        if (paciente is null || paciente.Nhcl != informe.Nhcl)
+            throw new InvalidOperationException("No se encontraron los datos del paciente del informe.");
+        return ReportService.GenerarInformeDiagnosticoPdf(paciente, informe);
     }
 
     private async Task ExportarInformePdfAsync(InformeDiagnosticoDto inf, BandejaTrabajoDiagnosticoDto? examen)

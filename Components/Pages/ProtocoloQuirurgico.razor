@@ -1,4 +1,4 @@
-﻿@page "/quirofano/protocolo"
+@page "/quirofano/protocolo"
 @page "/quirofano/protocolo/{IdOrden:int}/{Nhcl:int}"
 @inject IKardexService KardexService
 @inject IQuirofanoService QuirofanoService
@@ -343,6 +343,14 @@ else
             </div>
         </div>
     }
+    <div class="d-flex flex-wrap justify-content-end gap-2 my-2">
+        @if (IdOrden > 0 && paciente is { Nhcl: > 0 } pacienteFirma)
+        {
+            <FirmaDocumentoClinico @key="(IdOrden, _idCirugiaActiva)" Orden="IdOrden" Nhcl="pacienteFirma.Nhcl" DocumentoId="_idCirugiaActiva"
+                Tipo="TipoDocumentoFirma.ProtocoloQuirurgico" Titulo="Firma de protocolo quirúrgico"
+                PrepararPdf="@(() => Task.FromResult(ReportService.GenerarProtocoloQuirurgicoPdf(paciente!, protDto)))" />
+        }
+    </div>
     </fieldset>
 }
 

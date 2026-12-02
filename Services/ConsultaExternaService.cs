@@ -2903,7 +2903,8 @@ public class ConsultaExternaService : IConsultaExternaService
             ) VALUES (
                 @Nhcl, GETDATE(), @IdUser, @Cliente,
                 @DetalleHtml, @Orden, @Tipo, @Documento
-            )";
+            );
+            SELECT CAST(SCOPE_IDENTITY() AS INT);";
 
         string tipo = string.IsNullOrWhiteSpace(dto.Tipo) ? "HDEV" : dto.Tipo.Trim();
         if (tipo.Length > 50) tipo = tipo.Substring(0, 50);
@@ -2911,7 +2912,7 @@ public class ConsultaExternaService : IConsultaExternaService
         string doc = string.IsNullOrWhiteSpace(dto.Documento) ? "Consentimiento Informado" : dto.Documento.Trim();
         if (doc.Length > 150) doc = doc.Substring(0, 150);
 
-        await _db.ExecuteAsync(sql, new
+        dto.AutorizacionId = await _db.QueryFirstOrDefaultAsync<int>(sql, new
         {
             dto.Nhcl,
             dto.IdUser,
@@ -2921,7 +2922,7 @@ public class ConsultaExternaService : IConsultaExternaService
             Tipo = tipo,
             Documento = doc
         });
-        return true;
+        return dto.AutorizacionId > 0;
     }
 
     public async Task<bool> ActualizarDetalleAutorizacionAsync(int autorizacionId, string documento, string detalleHtml)

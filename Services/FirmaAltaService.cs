@@ -36,6 +36,12 @@ public sealed class FirmaAltaService(
         return File.Exists(RutaCertificado(empresa, usuario));
     }
 
+    public async Task ValidarOrdenParaFirmaAsync(int orden, int nhcl)
+    {
+        await IdentidadAsync();
+        await ExigirOrdenAsync(orden, nhcl);
+    }
+
     public async Task<EstadoCertificadoPersonal?> ConsultarCertificadoAsync()
     {
         var (empresa, usuario) = await IdentidadAsync();
@@ -56,27 +62,33 @@ public sealed class FirmaAltaService(
         finally { CryptographicOperations.ZeroMemory(contenido); }
     }
 
-    public async Task<AltaParaFirma> PrepararAsync(int orden, int nhcl, byte[] original)
-    {
-        var (empresa, _) = await IdentidadAsync();
-        await ExigirOrdenAsync(orden, nhcl);
-        var ruta = Path.Combine(Directorio, empresa.ToString(), "Altas", orden.ToString());
-        var ultima = UltimaVersion(ruta);
-        return ultima is null
-            ? new AltaParaFirma(original, null)
-            : new AltaParaFirma(await File.ReadAllBytesAsync(ultima), Path.GetFileName(ultima));
-    }
-
-    public async Task<byte[]> FirmarAsync(int orden, int nhcl, AltaParaFirma vista, int pagina, double x, double y, double ancho)
+    public async Task<AltaParaFirma> PrepararAsync(int orden, int nhcl, Func<Task<byte[]>> generarOriginal, TipoDocumentoFirma tipo = TipoDocumentoFirma.Alta, int documentoId = 0, bool nuevaRevision = false)
     {
         var (empresa, usuario) = await IdentidadAsync();
-        await ExigirOrdenAsync(orden, nhcl);
+        await ExigirDocumentoAsync(orden, nhcl, tipo, documentoId, empresa, usuario);
+        var ruta = RutaDocumento(empresa, orden, tipo, documentoId);
+        var ultima = UltimaVersion(ruta);
+        var pdf = ultima is null || nuevaRevision
+            ? await generarOriginal()
+            : await File.ReadAllBytesAsync(ultima);
+        if (await IdentidadAsync() != (empresa, usuario))
+            throw new InvalidOperationException("La sesión cambió durante la preparación del documento.");
+        return new AltaParaFirma(pdf, Path.GetFileName(ultima), nuevaRevision, empresa, usuario, orden, nhcl, tipo, documentoId);
+    }
+
+    public async Task<byte[]> FirmarAsync(int orden, int nhcl, AltaParaFirma vista, int pagina, double x, double y, double ancho, TipoDocumentoFirma tipo = TipoDocumentoFirma.Alta, int documentoId = 0)
+    {
+        var (empresa, usuario) = await IdentidadAsync();
+        await ExigirDocumentoAsync(orden, nhcl, tipo, documentoId, empresa, usuario);
+        if ((vista.Empresa, vista.Usuario, vista.Orden, vista.Nhcl, vista.Tipo, vista.DocumentoId) !=
+            (empresa, usuario, orden, nhcl, tipo, documentoId))
+            throw new InvalidOperationException("El documento o la sesión cambiaron. Vuelve a abrir la vista previa.");
         if (vista.Pdf.Length is 0 or > MaxPdf || pagina <= 0 ||
             !double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(ancho) ||
             x is < 0 or > 2000 || y is < 0 or > 2000 || ancho is < 40 or > 160)
             throw new InvalidOperationException("Revisa el tamaño del PDF y la posición de la firma.");
 
-        var ruta = Path.Combine(Directorio, empresa.ToString(), "Altas", orden.ToString());
+        var ruta = RutaDocumento(empresa, orden, tipo, documentoId);
         Directory.CreateDirectory(ruta);
         using var bloqueo = new FileStream(Path.Combine(ruta, ".firma.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
         var ultima = UltimaVersion(ruta);
@@ -93,14 +105,18 @@ public sealed class FirmaAltaService(
         {
             using var certificado = Abrir(datos.Archivo, datos.Clave);
             using var formulario = new MultipartFormDataContent();
-            AgregarPdf(formulario, vista.Pdf);
+            var usaOriginal = ultima is null || vista.NuevaRevision;
+            var fuente = usaOriginal ? vista.Pdf : await File.ReadAllBytesAsync(ultima!);
+            var firmasPrevias = usaOriginal && tipo != TipoDocumentoFirma.Consentimiento
+                ? 0 : (await ValidarPdfAsync(fuente)).CantidadFirmas;
+            AgregarPdf(formulario, fuente);
             formulario.Add(new ByteArrayContent(datos.Archivo), "certificado", "certificado.p12");
             formulario.Add(new StringContent(datos.Clave), "clave");
             formulario.Add(new StringContent(pagina.ToString(CultureInfo.InvariantCulture)), "pagina");
             formulario.Add(new StringContent(x.ToString(CultureInfo.InvariantCulture)), "xMm");
             formulario.Add(new StringContent(y.ToString(CultureInfo.InvariantCulture)), "yMm");
             formulario.Add(new StringContent(ancho.ToString(CultureInfo.InvariantCulture)), "anchoMm");
-            formulario.Add(new StringContent("Alta médica veterinaria"), "razon");
+            formulario.Add(new StringContent(tipo.ToString()), "razon");
             using var respuesta = await EnviarAsync("estampar", formulario);
             if (respuesta.Content.Headers.ContentType?.MediaType != "application/pdf")
                 throw new InvalidOperationException("API Firma no devolvió un PDF firmado.");
@@ -108,16 +124,14 @@ public sealed class FirmaAltaService(
             if (firmado.Length is 0 or > MaxPdf)
                 throw new InvalidOperationException("El PDF firmado excede el límite permitido.");
 
-            using var comprobacion = new MultipartFormDataContent();
-            AgregarPdf(comprobacion, firmado);
-            using var validacion = await EnviarAsync("validar-firma", comprobacion);
-            var resultado = await validacion.Content.ReadFromJsonAsync<ValidacionFirma>();
-            if (resultado is not { Valido: true, CantidadFirmas: > 0, DocumentoCompletoCubierto: true })
-                throw new InvalidOperationException("API Firma no pudo validar todas las firmas del PDF.");
+            var resultado = await ValidarPdfAsync(firmado);
+            if (!resultado.Valido || !resultado.DocumentoCompletoCubierto ||
+                resultado.CantidadFirmas <= firmasPrevias)
+                throw new InvalidOperationException("API Firma no pudo confirmar la firma nueva y conservar las firmas anteriores.");
 
             if (await IdentidadAsync() != (empresa, usuario))
                 throw new InvalidOperationException("La sesión cambió durante la firma.");
-            await ExigirOrdenAsync(orden, nhcl);
+            await ExigirDocumentoAsync(orden, nhcl, tipo, documentoId, empresa, usuario);
 
             var nombre = $"{DateTime.UtcNow.Ticks:D19}-{usuario}-{Guid.NewGuid():N}.pdf";
             await GuardarArchivoAsync(Path.Combine(ruta, nombre), firmado, reemplazar: false);
@@ -127,6 +141,33 @@ public sealed class FirmaAltaService(
         {
             CryptographicOperations.ZeroMemory(datos.Archivo);
         }
+    }
+
+    private async Task<ValidacionFirma> ValidarPdfAsync(byte[] pdf)
+    {
+        using var formulario = new MultipartFormDataContent();
+        AgregarPdf(formulario, pdf);
+        using var respuesta = await EnviarAsync("validar-firma", formulario);
+        return await respuesta.Content.ReadFromJsonAsync<ValidacionFirma>()
+            ?? throw new InvalidOperationException("API Firma no devolvió el resultado de la validación.");
+    }
+
+    private string RutaDocumento(int empresa, int orden, TipoDocumentoFirma tipo, int documentoId)
+    {
+        if (!Enum.IsDefined(tipo) || documentoId < 0 ||
+            (tipo is TipoDocumentoFirma.Consentimiento or TipoDocumentoFirma.ConsentimientoEditor or TipoDocumentoFirma.InformeDiagnostico or
+                TipoDocumentoFirma.InformeImagen or TipoDocumentoFirma.InformeEcografia or
+                TipoDocumentoFirma.RecetaExterna && documentoId == 0))
+            throw new InvalidOperationException("Selecciona un documento registrado para firmar.");
+
+        var raiz = Path.Combine(Directorio, empresa.ToString());
+        if (tipo == TipoDocumentoFirma.Alta)
+            return Path.Combine(raiz, "Altas", orden.ToString());
+        if (tipo == TipoDocumentoFirma.RecetaExterna)
+            return Path.Combine(raiz, "RecetasExternas", documentoId.ToString());
+
+        var carpetaTipo = tipo == TipoDocumentoFirma.ConsentimientoEditor ? TipoDocumentoFirma.Consentimiento : tipo;
+        return Path.Combine(raiz, "Documentos", orden.ToString(), carpetaTipo.ToString(), documentoId.ToString());
     }
 
     private async Task<(int Empresa, int Usuario)> IdentidadAsync()
@@ -146,6 +187,33 @@ public sealed class FirmaAltaService(
         if (empresa <= 0 || !session.IsAuthenticated || session.IdUser != usuario || session.Localidad != localidad)
             throw new InvalidOperationException("Tu sesión no tiene una empresa activa para firmar.");
         return (empresa, usuario);
+    }
+
+    private async Task ExigirDocumentoAsync(int orden, int nhcl, TipoDocumentoFirma tipo, int documentoId, int empresa, int usuario)
+    {
+        if (tipo == TipoDocumentoFirma.RecetaExterna)
+        {
+            var permitido = await db.QueryFirstOrDefaultAsync<int>("""
+                SELECT 1
+                FROM dbo.vt_cabecerareceta r
+                JOIN dbo.vt_pacientes p ON p.mas_nhcl = r.nhcl
+                JOIN dbo.vt_clientes c ON c.pa_codigo = p.mas_idcliente
+                WHERE r.idficha = @documentoId AND r.nhcl = @nhcl AND r.userid = @usuario
+                  AND c.idEmpresa = @empresa
+                """, new { documentoId, nhcl, usuario, empresa });
+            if (permitido != 1)
+                throw new InvalidOperationException("La receta debe estar registrada a tu nombre y en tu empresa.");
+            return;
+        }
+
+        await ExigirOrdenAsync(orden, nhcl);
+        if ((tipo is TipoDocumentoFirma.Consentimiento or TipoDocumentoFirma.ConsentimientoEditor) &&
+            await db.QueryFirstOrDefaultAsync<int>("""
+                SELECT 1 FROM dbo.vt_autorizaciones
+                WHERE autorizacion_id = @documentoId AND autorizacion_nhcl = @nhcl
+                  AND autorizacion_orden = @orden
+                """, new { documentoId, nhcl, orden }) != 1)
+            throw new InvalidOperationException("El consentimiento no pertenece a la orden seleccionada.");
     }
 
     private async Task ExigirOrdenAsync(int orden, int nhcl)
@@ -228,32 +296,60 @@ public sealed class FirmaAltaService(
     {
         var archivo = new ByteArrayContent(pdf);
         archivo.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
-        formulario.Add(archivo, "pdf", "alta.pdf");
+        formulario.Add(archivo, "pdf", "documento.pdf");
     }
 
     private async Task<HttpResponseMessage> EnviarAsync(string operacion, MultipartFormDataContent formulario)
     {
-        var claveApi = configuration["FirmaClinicaApi:ApiKey"];
-        if (!Uri.TryCreate(configuration["FirmaClinicaApi:Url"]?.TrimEnd('/') + "/", UriKind.Absolute, out var baseUri) ||
-            baseUri.Scheme != Uri.UriSchemeHttps || string.IsNullOrWhiteSpace(claveApi))
-            throw new InvalidOperationException("Configura la URL HTTPS y la clave de API Firma para documentos clínicos.");
+        var urlClinica = configuration["FirmaClinicaApi:Url"];
+        var claveClinica = configuration["FirmaClinicaApi:ApiKey"];
+        var usarConfigClinica = !string.IsNullOrWhiteSpace(urlClinica) || !string.IsNullOrWhiteSpace(claveClinica);
+        var url = usarConfigClinica ? urlClinica : configuration["FirmaStampApi:BaseUrl"];
+        var claveApi = usarConfigClinica ? claveClinica : configuration["FirmaStampApi:ApiKey"];
+        var nombreUrl = usarConfigClinica ? "FirmaClinicaApi:Url" : "FirmaStampApi:BaseUrl";
+        var nombreClave = usarConfigClinica ? "FirmaClinicaApi:ApiKey" : "FirmaStampApi:ApiKey";
 
-        using var solicitud = new HttpRequestMessage(HttpMethod.Post, new Uri(baseUri, "api/documentos/" + operacion));
-        solicitud.Headers.Add("X-API-Key", claveApi);
+        var permitirHttp = usarConfigClinica && configuration.GetValue<bool>("FirmaClinicaApi:PermitirHttp");
+        if (!Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var baseUri) ||
+            (baseUri.Scheme != Uri.UriSchemeHttps && !(permitirHttp && baseUri.Scheme == Uri.UriSchemeHttp)) ||
+            !string.IsNullOrEmpty(baseUri.UserInfo) ||
+            !string.IsNullOrEmpty(baseUri.Query) || !string.IsNullOrEmpty(baseUri.Fragment))
+            throw new InvalidOperationException($"Configura {nombreUrl} con la URL base autorizada de API.Firma publicada.");
+        if (string.IsNullOrWhiteSpace(claveApi))
+            throw new InvalidOperationException($"Configura {nombreClave} con la clave de esa instancia de API.Firma.");
+
+        var baseNormalizada = new Uri(baseUri.AbsoluteUri.TrimEnd('/') + "/");
+        using var solicitud = new HttpRequestMessage(HttpMethod.Post, new Uri(baseNormalizada, "api/documentos/" + operacion));
+        solicitud.Headers.Add("X-API-Key", claveApi.Trim());
         solicitud.Content = formulario;
         var respuesta = await http.SendAsync(solicitud);
         if (respuesta.IsSuccessStatusCode)
             return respuesta;
         var estado = (int)respuesta.StatusCode;
         respuesta.Dispose();
-        throw new InvalidOperationException($"API Firma rechazó la operación ({estado}). Revisa el certificado y la posición de la firma.");
+        throw new InvalidOperationException(estado switch
+        {
+            401 => "API.Firma rechazó la clave configurada para el servicio publicado.",
+            403 => "API.Firma no permite solicitudes desde este servidor.",
+            404 => "La URL de API.Firma no contiene la ruta de documentos solicitada.",
+            >= 300 and < 400 => "API.Firma redirigió la solicitud. Configura la URL HTTPS final del servicio.",
+            _ => $"API Firma rechazó la operación ({estado}). Revisa el certificado y la posición de la firma."
+        });
     }
 
     private sealed record CertificadoPersonal(byte[] Archivo, string Clave);
     private sealed record ValidacionFirma(bool Valido, int CantidadFirmas, bool DocumentoCompletoCubierto);
 }
 
-public sealed record AltaParaFirma(byte[] Pdf, string? Version);
+public enum TipoDocumentoFirma
+{
+    Alta, Consentimiento, Receta, ProtocoloQuirurgico, InformeDiagnostico, InformeImagen, InformeEcografia,
+    OrdenLaboratorio, OrdenImagen, OrdenCirugia, OrdenFisioterapia, FichaMedica,
+    EvolucionMedica, Recuperacion, Hospitalizacion, RecetaExterna, ConsentimientoEditor
+}
+
+public sealed record AltaParaFirma(byte[] Pdf, string? Version, bool NuevaRevision,
+    int Empresa, int Usuario, int Orden, int Nhcl, TipoDocumentoFirma Tipo, int DocumentoId);
 
 public sealed record EstadoCertificadoPersonal(string Titular, DateTime Desde, DateTime Hasta, bool TieneClavePrivada)
 {

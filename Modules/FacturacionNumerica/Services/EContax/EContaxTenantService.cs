@@ -193,7 +193,8 @@ public sealed class EContaxTenantService
     private static async Task<bool> CorregirAsignacionLocalidadAsync(
         AppDbContext context, EContaxUsuarioContexto asignacion, int localidadId, int empresaId)
     {
-        // El titular registrado y la sucursal activa deben confirmar la empresa destino.
+        // La localidad del usuario técnico determina su sucursal. El titular de la
+        // empresa destino también debe pertenecer a una localidad activa de esa empresa.
         await context.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE a
             SET a.id_empresa = e.idEmpresa, a.id_sucursal = s.idSucursal,
@@ -202,12 +203,18 @@ public sealed class EContaxTenantService
             FROM dbo.vt_localidades l
             JOIN dbo.EMPRESA e ON e.idEmpresa = l.idEmpresa
             JOIN dbo.SUCURSAL s ON s.idEmpresa = l.idEmpresa AND s.idSucursal = l.idSucursal
-            JOIN dbo.ECONTAX_USUARIO_CONTEXTO a ON a.id_usuario = e.IdTitular
+            JOIN dbo.vt_localidades lt ON lt.loc_id = e.IdTitular - 1000000 AND lt.idEmpresa = e.idEmpresa
+            JOIN dbo.ECONTAX_USUARIO_CONTEXTO a ON a.id_usuario = {asignacion.IdUsuario}
             WHERE l.loc_id = {localidadId} AND l.idEmpresa = {empresaId}
               AND ISNULL(l.loc_estado, 'A') = 'A'
-              AND e.estado = 1 AND e.IdTitular = {asignacion.IdUsuario}
+              AND ISNULL(lt.loc_estado, 'A') = 'A' AND e.estado = 1
               AND s.estado = 1 AND s.idSucursal > 0
               AND a.id_empresa = {asignacion.IdEmpresa} AND a.estado = 1 AND a.Suspendido = 0
+              AND NOT EXISTS (
+                  SELECT 1 FROM dbo.EMPRESA anterior
+                  WHERE anterior.idEmpresa = a.id_empresa AND anterior.estado = 1
+                    AND anterior.IdTitular = a.id_usuario AND e.IdTitular <> a.id_usuario
+              )
             """);
 
         await context.Entry(asignacion).ReloadAsync();

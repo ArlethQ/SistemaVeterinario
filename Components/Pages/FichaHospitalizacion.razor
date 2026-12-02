@@ -99,6 +99,14 @@
                             <SaveButton class="btn btn-primary fw-semibold" OnClick="GuardarFichaAsync" Disabled="@(_guardando || _sheet.Cerrada)">
                                 💾 @(_guardando ? "Guardando..." : "Guardar Hoja")
                             </SaveButton>
+                            <div class="d-flex flex-wrap justify-content-end gap-2 my-2">
+                                @if (IdOrden > 0 && _paciente is { Nhcl: > 0 } pacienteFirma)
+                                {
+                                    <FirmaDocumentoClinico @key="(IdOrden, _sheet.Hoja)" Orden="IdOrden" Nhcl="pacienteFirma.Nhcl" DocumentoId="_sheet.Hoja"
+                                        Tipo="TipoDocumentoFirma.Hospitalizacion" Titulo="Firma de ficha de hospitalización"
+                                        PrepararPdf="@(() => Task.FromResult(ReportService.GenerarFichaHospitalizacionPdf(_paciente!, _sheet, _vias, _ritmos)))" />
+                                }
+                            </div>
                             <button class="btn btn-outline-primary" @onclick="NuevaHojaAsync" disabled="@(_sheet.Cerrada || _guardando)">
                                 ➕ Nueva Hoja
                             </button>

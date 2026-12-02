@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
+    <UserSecretsId>HosvetKardex.Web-Desarrollo</UserSecretsId>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <CompressionEnabled>false</CompressionEnabled>
@@ -23,6 +24,8 @@
   <ItemGroup>
     <ProjectReference Include="Modules\FacturacionNumerica\Simetric.csproj"
                       AdditionalProperties="CompressionEnabled=false" />
+    <Content Update="App_Data\FirmasClinicas\api-local.json"
+             CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
   </ItemGroup>
 
   <Target Name="CrearDirectoriosDeFirmaPublicados" AfterTargets="Publish" Condition="'$(PublishDir)' != ''">

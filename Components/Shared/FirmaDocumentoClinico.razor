@@ -1,0 +1,215 @@
+@implements IAsyncDisposable
+@inject FirmaAltaService Firma
+@inject IJSRuntime JS
+@inject ILogger<FirmaDocumentoClinico> Logger
+
+@if (PrepararPdf is not null)
+{
+    <button type="button" class="btn btn-sm btn-primary" disabled="@_ocupado" @onclick="AbrirAsync">Firmar PDF</button>
+}
+@if (_mensaje is not null && !_mostrar)
+{
+    <span role="status">@_mensaje</span>
+}
+
+@if (_mostrar)
+{
+    <div class="modal d-block bg-dark bg-opacity-50" role="dialog" aria-modal="true" aria-label="@Titulo">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title fs-5">@Titulo</h2>
+                    <button type="button" class="btn-close" aria-label="Cerrar" disabled="@_ocupado" @onclick="CerrarAsync"></button>
+                </div>
+                <div class="modal-body">
+                    @if (_mensaje is not null)
+                    {
+                        <div class="alert alert-info" role="status">@_mensaje</div>
+                    }
+                    @if (UbicacionVisual)
+                    {
+                        <div @ref="_visor"></div>
+                    }
+                    else if (_url is not null)
+                    {
+                        <iframe title="@Titulo" src="@_url" class="w-100 border rounded" style="height: 55vh"></iframe>
+                    }
+                    @if (!_tieneCertificado)
+                    {
+                        <p class="my-3">Para firmar, registra tu certificado en <a href="/mi-perfil">Mi perfil</a>.</p>
+                    }
+                    @if (_tieneCertificado && _vista is not null && !UbicacionVisual)
+                    {
+                        <fieldset class="row g-2" disabled="@_ocupado">
+                            <legend class="fs-6">Posición del sello en el PDF</legend>
+                            <label class="col-sm-3">Página <input class="form-control" type="number" min="1" @bind="_pagina" /></label>
+                            <label class="col-sm-3">Desde la izquierda (mm) <input class="form-control" type="number" min="0" @bind="_x" /></label>
+                            <label class="col-sm-3">Desde arriba (mm) <input class="form-control" type="number" min="0" @bind="_y" /></label>
+                            <label class="col-sm-3">Ancho (mm) <input class="form-control" type="number" min="40" max="160" @bind="_ancho" /></label>
+                        </fieldset>
+                    }
+                </div>
+                <div class="modal-footer">
+                    @if (_vista is { Version: not null, NuevaRevision: false })
+                    {
+                        <button type="button" class="btn btn-outline-primary" disabled="@_ocupado" @onclick="DescargarAsync">Descargar PDF firmado</button>
+                        <button type="button" class="btn btn-outline-secondary" disabled="@_ocupado" @onclick="PrepararRevisionAsync">Preparar nueva revisión</button>
+                    }
+                    <button type="button" class="btn btn-primary" disabled="@(_ocupado || !_tieneCertificado || _vista is null)" @onclick="FirmarAsync">Confirmar firma</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public Func<Task<byte[]>>? PrepararPdf { get; set; }
+    [Parameter] public int Orden { get; set; }
+    [Parameter] public int Nhcl { get; set; }
+
+    [Parameter] public TipoDocumentoFirma Tipo { get; set; }
+    [Parameter] public int DocumentoId { get; set; }
+    [Parameter] public Func<Task<int>>? RegistrarDocumento { get; set; }
+    [Parameter] public bool UbicacionVisual { get; set; }
+    [Parameter] public string Titulo { get; set; } = "Firma del plan de alta";
+
+    private bool _mostrar, _ocupado, _tieneCertificado;
+    private int _pagina = 1;
+    private double _x = 15, _y = 230, _ancho = 50.3;
+    private string? _url, _mensaje;
+    private AltaParaFirma? _vista;
+    private ElementReference _visor;
+    private IJSObjectReference? _modulo;
+    private bool _dibujarVisor;
+
+    private async Task AbrirAsync()
+    {
+        await EjecutarAsync(async () =>
+        {
+            var documentoId = RegistrarDocumento is null ? DocumentoId : await RegistrarDocumento();
+            _vista = await Firma.PrepararAsync(Orden, Nhcl, PrepararPdf!, Tipo, documentoId);
+            _tieneCertificado = await Firma.TieneCertificadoAsync();
+            await MostrarPdfAsync();
+            _mostrar = true;
+        });
+    }
+
+    private Task PrepararRevisionAsync() => EjecutarAsync(async () =>
+    {
+        if (_vista is null) return;
+        _vista = await Firma.PrepararAsync(Orden, Nhcl, PrepararPdf!, Tipo, _vista.DocumentoId, nuevaRevision: true);
+        await MostrarPdfAsync();
+        _mensaje = "Al firmar esta revisión se conservará también el PDF firmado anterior.";
+    });
+
+    private Task FirmarAsync() => EjecutarAsync(async () =>
+    {
+        if (_vista is null) return;
+        if (UbicacionVisual)
+        {
+            var posicion = _modulo is null ? null : await _modulo.InvokeAsync<PosicionFirma?>("posicion", _visor);
+            if (posicion is null)
+                throw new InvalidOperationException("Haz clic sobre el PDF para ubicar tu firma.");
+            (_pagina, _x, _y) = (posicion.Pagina, posicion.X, posicion.Y);
+        }
+        var documentoId = _vista.DocumentoId;
+        var firmado = await Firma.FirmarAsync(Orden, Nhcl, _vista, _pagina, _x, _y, _ancho, Tipo, documentoId);
+        _vista = await Firma.PrepararAsync(Orden, Nhcl, () => Task.FromResult(firmado), Tipo, documentoId);
+        await MostrarPdfAsync();
+        _mensaje = "El PDF firmado quedó guardado.";
+    });
+
+    private async Task MostrarPdfAsync()
+    {
+        await LiberarPdfAsync();
+        using var stream = new DotNetStreamReference(new MemoryStream(_vista!.Pdf));
+        _url = await JS.InvokeAsync<string>("hosvetTransfusionAdjunto.url", stream, "application/pdf");
+        _dibujarVisor = UbicacionVisual;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_mostrar || !_dibujarVisor || _url is null) return;
+        _dibujarVisor = false;
+        try
+        {
+            _modulo ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/firma-clinica.js");
+            await _modulo.InvokeVoidAsync("mostrarPdf", _visor, _url, _ancho, _tieneCertificado);
+        }
+        catch (JSException ex)
+        {
+            Logger.LogWarning(ex, "No se pudo cargar la vista previa interactiva de firma.");
+            _mensaje = "No se pudo cargar la vista previa interactiva del PDF.";
+            StateHasChanged();
+        }
+    }
+
+    private sealed record PosicionFirma(int Pagina, double X, double Y);
+
+    private async Task DescargarAsync()
+    {
+        if (_vista is { Version: not null, NuevaRevision: false })
+            await JS.InvokeVoidAsync("descargarArchivoBase64", $"{Tipo}_{Orden}_{_vista.DocumentoId}_firmado.pdf", "application/pdf", Convert.ToBase64String(_vista.Pdf));
+    }
+
+    private async Task EjecutarAsync(Func<Task> accion)
+    {
+        if (_ocupado) return;
+        _ocupado = true;
+        _mensaje = null;
+        try { await accion(); }
+        catch (Microsoft.Data.SqlClient.SqlException ex)
+        {
+            Logger.LogError(ex, "No se pudo consultar el acceso al documento clínico durante la firma.");
+            _mensaje = "No se pudo consultar el documento para la firma. Intenta nuevamente.";
+        }
+        catch (InvalidOperationException ex) { _mensaje = ex.Message; }
+        catch (System.Security.Cryptography.CryptographicException) { _mensaje = "No se pudo abrir el certificado. Verifica la contraseña o vuelve a registrarlo."; }
+        catch (IOException) { _mensaje = "No se pudo leer o guardar el archivo. Si alguien más está firmando, intenta nuevamente."; }
+        catch (HttpRequestException ex)
+        {
+            Logger.LogWarning(ex, "Falló la conexión con API Firma ({TipoError}).", ex.HttpRequestError);
+            _mensaje = ex.HttpRequestError switch
+            {
+                HttpRequestError.SecureConnectionError => "No se pudo validar el certificado HTTPS del servidor de firma.",
+                HttpRequestError.ConnectionError => "API Firma no acepta conexiones en la dirección configurada. Verifica que el servicio esté iniciado.",
+                HttpRequestError.NameResolutionError => "No se pudo encontrar el servidor de firma en la red.",
+                _ => "No se pudo conectar con API Firma."
+            };
+        }
+        catch (JSException ex) { Logger.LogWarning(ex, "No se pudo preparar el PDF clínico."); _mensaje = "No se pudo preparar el PDF en el navegador."; }
+        catch (TaskCanceledException) { _mensaje = "API Firma superó el tiempo de espera."; }
+        catch (System.Text.Json.JsonException) { _mensaje = "API Firma devolvió una respuesta inesperada."; }
+        finally { _ocupado = false; }
+    }
+
+    private async Task CerrarAsync()
+    {
+        _mostrar = false;
+        _vista = null;
+        await LiberarPdfAsync();
+    }
+
+    private async Task LiberarPdfAsync()
+    {
+        if (_url is null) return;
+        try
+        {
+            if (UbicacionVisual && _modulo is not null)
+                await _modulo.InvokeVoidAsync("cerrarVisor", _visor);
+            await JS.InvokeVoidAsync("hosvetTransfusionAdjunto.liberar", _url);
+        }
+        catch (JSDisconnectedException) { }
+        _url = null;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await LiberarPdfAsync();
+        if (_modulo is not null)
+        {
+            try { await _modulo.DisposeAsync(); }
+            catch (JSDisconnectedException) { }
+        }
+    }
+}

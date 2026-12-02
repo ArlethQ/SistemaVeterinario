@@ -167,12 +167,19 @@ public partial class Home : IDisposable
 
     private async Task CargarAlertasInventarioAsync()
     {
+        _inventario = null;
+        var usuarioClinico = Session.IdUser;
+        var localidad = Session.Localidad;
         var estado = await AuthStateProvider.GetAuthenticationStateAsync();
-        if (!int.TryParse(estado.User.FindFirst("IdUsuario")?.Value, out var usuario)) return;
+        if (!int.TryParse(estado.User.FindFirst("IdUsuario")?.Value, out var usuario) ||
+            estado.User.FindFirst("VeterinariaUserId")?.Value != usuarioClinico.ToString() ||
+            estado.User.FindFirst("IdLocalidad")?.Value != localidad.ToString()) return;
         try
         {
             if (!await SeguridadContable.PuedeAccederRutaAsync(usuario, EContaxRoutes.Inventarios)) return;
-            _inventario = await Inventario.GetDashboardAsync(usuario, null, null);
+            var inventario = await Inventario.GetDashboardAsync(usuario, null, null);
+            if (Session.IsAuthenticated && Session.IdUser == usuarioClinico && Session.Localidad == localidad)
+                _inventario = inventario;
         }
         catch (Exception ex)
         {
@@ -323,9 +330,11 @@ public partial class Home : IDisposable
 
     private void OnSesionCambiada()
     {
-        if (!Session.IsAuthenticated) return;
         _ = InvokeAsync(async () =>
         {
+            _inventario = null;
+            if (!Session.IsAuthenticated) { StateHasChanged(); return; }
+            if (Puede("contabilidad/inventarios")) await CargarAlertasInventarioAsync();
             _notificacionesClinicas = await NotificacionClinicaService.ObtenerNotificacionesActivasAsync();
             StateHasChanged();
         });

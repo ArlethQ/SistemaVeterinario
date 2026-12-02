@@ -3,6 +3,7 @@
 @inject IConsultaExternaService ConsultaService
 @inject IKardexService KardexService
 @inject IReportExportService ReportService
+@inject FirmaAltaService FirmaClinica
 @inject SessionStateService Session
 @inject IJSRuntime JS
 @inject IWebHostEnvironment Environment
@@ -18,16 +19,6 @@
                 <h1>Consentimientos y alta</h1>
                 <p>Gestiona consentimientos, autorizaciones y planes de alta.</p>
             </div>
-        </div>
-        <div class="consulta-acciones">
-            @if (Paciente is { Nhcl: > 0 } pacienteFirma && IdOrden > 0 && !CargandoInicial)
-            {
-                <FirmaPlanAlta @key="IdOrden" Orden="IdOrden" Nhcl="pacienteFirma.Nhcl"
-                               PrepararPdf="@(() => ReportService.GenerarAltaMedicaPdf(pacienteFirma, AltaForm))" />
-            }
-            <button class="btn btn-sm btn-danger app-doc-action app-doc-pdf" @onclick="ExportarAltaPdfAsync">
-                <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>Descargar Plan de Alta PDF
-            </button>
         </div>
     </header>
     @if (!ModoModal)
@@ -157,6 +148,13 @@
                             <SaveButton class="btn btn-sm btn-primary fw-semibold" OnClick="GuardarAutorizacionAsync" title="Registra este documento en el historial legal del paciente">
                                 <i class="bi bi-floppy-fill me-1"></i>Guardar documento
                             </SaveButton>
+                            @if (IdOrden > 0 && Nhcl > 0 && Paciente?.Nhcl == Nhcl && !CargandoInicial)
+                            {
+                                <FirmaDocumentoClinico @key="(IdOrden, Nhcl)" Orden="IdOrden" Nhcl="Nhcl"
+                                    Tipo="TipoDocumentoFirma.ConsentimientoEditor" Titulo="Firma del consentimiento o autorización"
+                                    UbicacionVisual="true" RegistrarDocumento="PrepararConsentimientoEditorAsync"
+                                    PrepararPdf="@(() => Task.FromResult(_pdfConsentimientoEditor))" />
+                            }
                         </div>
                     </div>
 
@@ -407,6 +405,17 @@
                             </div>
                         </div>
                     }
+                    <div class="d-flex flex-wrap justify-content-end gap-2 mt-3">
+                        @if (Paciente is { Nhcl: > 0 } pacienteFirma && IdOrden > 0 && !CargandoInicial)
+                        {
+                            <FirmaDocumentoClinico @key="IdOrden" Orden="IdOrden" Nhcl="pacienteFirma.Nhcl"
+                                UbicacionVisual="true"
+                                PrepararPdf="@(() => Task.FromResult(ReportService.GenerarAltaMedicaPdf(pacienteFirma, AltaForm)))" />
+                        }
+                        <button class="btn btn-sm btn-danger app-doc-action app-doc-pdf" @onclick="ExportarAltaPdfAsync">
+                            <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>Descargar Plan de Alta PDF
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -582,6 +591,14 @@
                                                 <button class="btn btn-xs btn-outline-primary py-1 px-2" @onclick="() => CargarAutorizacionExistenteAsync(a)" title="Abrir el documento en la pestaña de edición">
                                                     <i class="bi bi-pencil-square me-1"></i>Ver en Editor
                                                 </button>
+                                                @if (a.Orden > 0 && a.AutorizacionId > 0)
+                                                {
+                                                    var adjuntoPdf = a.ArchivoUrl?.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) == true;
+                                                    <FirmaDocumentoClinico @key="a.AutorizacionId" Orden="a.Orden" Nhcl="a.Nhcl"
+                                                        Tipo="@(adjuntoPdf ? TipoDocumentoFirma.Consentimiento : TipoDocumentoFirma.ConsentimientoEditor)"
+                                                        DocumentoId="a.AutorizacionId" UbicacionVisual="true" Titulo="Firma del consentimiento"
+                                                        PrepararPdf="@(() => adjuntoPdf ? LeerConsentimientoPdfAsync(a) : GenerarConsentimientoPdfAsync(a.Documento, a.DetalleHtml))" />
+                                                }
                                                 <button class="btn btn-xs btn-outline-dark py-1 px-2 app-doc-action app-doc-print" @onclick="() => ImprimirDocumentoAsync(a)" title="Imprimir o guardar directamente en PDF">
                                                     <i class="bi bi-printer" aria-hidden="true"></i>Imprimir / PDF
                                                 </button>
@@ -931,6 +948,51 @@
         }
     }
 
+    private byte[] _pdfConsentimientoEditor = [];
+
+    private async Task<int> PrepararConsentimientoEditorAsync()
+    {
+        var orden = IdOrden;
+        var nhcl = Nhcl;
+        var usuario = Session.IdUser;
+        var titulo = NuevaAutorizacion.Documento.Trim();
+        var tipo = NuevaAutorizacion.Tipo;
+        var cliente = Paciente?.ClienteCodigo ?? 0;
+        var html = await JS.InvokeAsync<string>("hosvetEditor.getContent", "editorDocVisual");
+        if (orden <= 0 || nhcl <= 0 || usuario <= 0 || string.IsNullOrWhiteSpace(titulo) || string.IsNullOrWhiteSpace(html))
+            throw new InvalidOperationException("Selecciona una orden y completa el título y contenido del documento.");
+
+        _pdfConsentimientoEditor = await GenerarConsentimientoPdfAsync(titulo, html);
+        if (IdOrden != orden || Nhcl != nhcl || Session.IdUser != usuario)
+            throw new InvalidOperationException("La orden o la sesión cambiaron al preparar el documento.");
+        await FirmaClinica.ValidarOrdenParaFirmaAsync(orden, nhcl);
+
+        var existente = AutorizacionesEmitidas.FirstOrDefault(a => a.Orden == orden && a.Nhcl == nhcl &&
+            a.Documento == titulo && a.Tipo == tipo && a.DetalleHtml == html && string.IsNullOrEmpty(a.ArchivoUrl));
+        if (existente is not null)
+            return existente.AutorizacionId;
+
+        var documento = new AutorizacionClinicaDto
+        {
+            Orden = orden, Nhcl = nhcl, IdUser = usuario, Cliente = cliente,
+            Documento = titulo, Tipo = tipo, DetalleHtml = html
+        };
+        if (!await ConsultaService.GuardarAutorizacionAsync(documento))
+            throw new InvalidOperationException("No se pudo registrar el documento en el historial.");
+        AutorizacionesEmitidas = await ConsultaService.ObtenerAutorizacionesPacienteAsync(nhcl);
+        return documento.AutorizacionId;
+    }
+
+    private async Task<byte[]> GenerarConsentimientoPdfAsync(string titulo, string html)
+    {
+        await using var modulo = await JS.InvokeAsync<IJSObjectReference>("import", "./js/firma-clinica.js");
+        await using var pdf = await modulo.InvokeAsync<IJSStreamReference>("generarPdf", titulo, html);
+        await using var entrada = await pdf.OpenReadStreamAsync(10 * 1024 * 1024);
+        using var salida = new MemoryStream();
+        await entrada.CopyToAsync(salida);
+        return salida.ToArray();
+    }
+
     private async Task GuardarAutorizacionAsync()
     {
         try
@@ -1182,6 +1244,26 @@
             MensajeAlerta = $"Error al generar el PDF de alta: {ex.Message}";
             EsErrorAlerta = true;
         }
+    }
+
+    private async Task<byte[]> LeerConsentimientoPdfAsync(AutorizacionClinicaDto item)
+    {
+        var prefijo = $"/archivosPacientes/{item.Nhcl}/autorizaciones/";
+        var url = item.ArchivoUrl;
+        if (url is null || !url.StartsWith(prefijo, StringComparison.Ordinal))
+            throw new InvalidOperationException("Adjunta el consentimiento en PDF antes de firmarlo.");
+
+        var nombre = url[prefijo.Length..];
+        if (!nombre.StartsWith($"Firmado_{item.AutorizacionId}_", StringComparison.Ordinal) ||
+            nombre != Path.GetFileName(nombre) || nombre.Contains(':') ||
+            !nombre.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("El PDF no corresponde al consentimiento seleccionado.");
+
+        var ruta = Path.Combine(Environment.WebRootPath, "archivosPacientes", item.Nhcl.ToString(), "autorizaciones", nombre);
+        var archivo = new FileInfo(ruta);
+        if (!archivo.Exists || archivo.Length is 0 or > 10 * 1024 * 1024)
+            throw new InvalidOperationException("El PDF adjunto debe existir y pesar hasta 10 MB.");
+        return await File.ReadAllBytesAsync(ruta);
     }
 
     private async Task ImprimirDocumentoAsync(AutorizacionClinicaDto item)

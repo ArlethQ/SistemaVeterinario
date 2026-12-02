@@ -363,6 +363,14 @@
                                 <SaveButton class="btn btn-sm btn-outline-primary w-100" OnClick="GuardarIndicacionesGeneralesAsync">
                                     <i class="bi bi-floppy me-1"></i>Guardar Indicaciones Generales
                                 </SaveButton>
+                                <div class="d-flex flex-wrap justify-content-end gap-2 my-2">
+                                    @if (IdOrden > 0 && Paciente is { Nhcl: > 0 } pacienteFirma && _ordenRecetaCargada == IdOrden && ItemsReceta.Any())
+                                    {
+                                        <FirmaDocumentoClinico @key="IdOrden" Orden="IdOrden" Nhcl="pacienteFirma.Nhcl"
+                                            Tipo="TipoDocumentoFirma.Receta" Titulo="Firma de receta médica"
+                                            PrepararPdf="@(() => Task.FromResult(GenerarRecetaPdf()))" />
+                                    }
+                                </div>
                             </div>
                         </div>
                     </div>
