@@ -45,7 +45,8 @@ public sealed class FacturacionPageAccessService
         if (!titulares.Contains(requestedUserId))
             return 0;
 
-        if (await _onboarding.RefreshRequirementAsync(requestedUserId) == InitialSetupStep.None)
+        var pasoSolicitado = await _onboarding.RefreshRequirementAsync(requestedUserId);
+        if (pasoSolicitado == InitialSetupStep.None)
             return requestedUserId;
 
         await using var context = await _dbFactory.CreateDbContextAsync();
@@ -61,6 +62,24 @@ public sealed class FacturacionPageAccessService
         {
             if (await _onboarding.RefreshRequirementAsync(candidateId) == InitialSetupStep.None)
                 return candidateId;
+        }
+
+        if (pasoSolicitado == InitialSetupStep.Emisor)
+        {
+            // Permite consultar el emisor compartido aunque su punto de emisión aún esté pendiente.
+            var titularConEmisor = await context.Emisores
+                .AsNoTracking()
+                .Where(e => e.IdUsuario.HasValue && titulares.Contains(e.IdUsuario.Value)
+                    && e.Estado == true && !e.EsEmisorSistema)
+                .OrderBy(e => e.IdUsuario)
+                .Select(e => e.IdUsuario)
+                .FirstOrDefaultAsync();
+
+            if (titularConEmisor.HasValue)
+            {
+                await _onboarding.RefreshRequirementAsync(titularConEmisor.Value);
+                return titularConEmisor.Value;
+            }
         }
 
         // Mantener el estado de onboarding acorde al usuario actual si nadie está configurado aún

@@ -18,6 +18,7 @@
 @inject NavigationManager NavManager
 @inject EmisorOnboardingService EmisorOnboardingService
 @inject EmisionControlService EmisionControlService
+@inject FacturacionPageAccessService FacturacionPageAccess
 @inject SweetAlertService AlertService
 @attribute [AllowAnonymous]
 
@@ -1105,7 +1106,11 @@
         var authState = await AuthStateProvider.GetAuthenticationStateAsync();
         var user = authState.User;
         var idClaim = user.FindFirst("IdUsuario")?.Value;
-        return int.TryParse(idClaim, out var id) ? id : null;
+        if (!user.IsInRole("1") || !int.TryParse(idClaim, out var id))
+            return null;
+
+        var titular = await FacturacionPageAccess.ResolveBillingUserIdAsync(id);
+        return titular > 0 ? titular : null;
     }
 
     private static string? NormalizarCodigoEstablecimiento(string? numeroEstablecimiento)

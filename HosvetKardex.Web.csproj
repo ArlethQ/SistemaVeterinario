@@ -25,4 +25,8 @@
                       AdditionalProperties="CompressionEnabled=false" />
   </ItemGroup>
 
+  <Target Name="CrearDirectoriosDeFirmaPublicados" AfterTargets="Publish" Condition="'$(PublishDir)' != ''">
+    <MakeDir Directories="$(PublishDir)/App_Data/certs/path;$(PublishDir)/App_Data/FirmasClinicas" />
+  </Target>
+
 </Project>

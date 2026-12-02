@@ -1,4 +1,5 @@
 @using System.Reflection
+@using Microsoft.AspNetCore.Authorization
 @inject SessionStateService Session
 @inject IAuthService AuthService
 @inject NavigationManager Navigation
@@ -107,8 +108,19 @@ else
         _autenticado = autenticado;
         _permisos = permisos;
         _errorPermisos = errorPermisos;
-        _rutaVisible = esPublica || permisos.Permite(ruta) ? destino : null;
+        _rutaVisible = esPublica || (permisos.Permite(ruta) && CumpleRolesDePagina(destino.PageType))
+            ? destino
+            : null;
         _verificacionInicial = false;
+    }
+
+    // La sesión del navegador se restaura en el circuito interactivo.
+    private bool CumpleRolesDePagina(Type pageType)
+    {
+        var rol = Session.TipoUser.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return pageType.GetCustomAttributes<AuthorizeAttribute>(inherit: true)
+            .Where(atributo => !string.IsNullOrWhiteSpace(atributo.Roles))
+            .All(atributo => atributo.Roles!.Split(',', StringSplitOptions.TrimEntries).Contains(rol));
     }
 
     private string RutaDePermiso()
