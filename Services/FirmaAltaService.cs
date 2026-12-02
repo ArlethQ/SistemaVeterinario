@@ -36,6 +36,26 @@ public sealed class FirmaAltaService(
         return File.Exists(RutaCertificado(empresa, usuario));
     }
 
+    public async Task<EstadoCertificadoPersonal?> ConsultarCertificadoAsync()
+    {
+        var (empresa, usuario) = await IdentidadAsync();
+        var ruta = RutaCertificado(empresa, usuario);
+        if (!File.Exists(ruta)) return null;
+        var contenido = Protector(empresa, usuario).Unprotect(await File.ReadAllBytesAsync(ruta));
+        try
+        {
+            var datos = JsonSerializer.Deserialize<CertificadoPersonal>(contenido)
+                ?? throw new InvalidOperationException("Vuelve a registrar tu certificado personal.");
+            try
+            {
+                using var cert = Abrir(datos.Archivo, datos.Clave, exigirVigencia: false);
+                return new(cert.GetNameInfo(X509NameType.SimpleName, false), cert.NotBefore, cert.NotAfter, cert.HasPrivateKey);
+            }
+            finally { CryptographicOperations.ZeroMemory(datos.Archivo); }
+        }
+        finally { CryptographicOperations.ZeroMemory(contenido); }
+    }
+
     public async Task<AltaParaFirma> PrepararAsync(int orden, int nhcl, byte[] original)
     {
         var (empresa, _) = await IdentidadAsync();
@@ -150,7 +170,7 @@ public sealed class FirmaAltaService(
     private string RutaCertificado(int empresa, int usuario) =>
         Path.Combine(Directorio, empresa.ToString(), "Certificados", $"{usuario}.bin");
 
-    private static X509Certificate2 Abrir(byte[] archivo, string clave)
+    private static X509Certificate2 Abrir(byte[] archivo, string clave, bool exigirVigencia = true)
     {
         X509Certificate2 certificado;
         try
@@ -179,7 +199,7 @@ public sealed class FirmaAltaService(
             });
         }
 
-        if (certificado.HasPrivateKey && DateTime.Now >= certificado.NotBefore && DateTime.Now <= certificado.NotAfter)
+        if (!exigirVigencia || (certificado.HasPrivateKey && DateTime.Now >= certificado.NotBefore && DateTime.Now <= certificado.NotAfter))
             return certificado;
         certificado.Dispose();
         throw new InvalidOperationException("El certificado debe estar vigente y contener su clave privada.");
@@ -234,3 +254,10 @@ public sealed class FirmaAltaService(
 }
 
 public sealed record AltaParaFirma(byte[] Pdf, string? Version);
+
+public sealed record EstadoCertificadoPersonal(string Titular, DateTime Desde, DateTime Hasta, bool TieneClavePrivada)
+{
+    public string Vigencia => !TieneClavePrivada ? "Sin clave privada"
+        : DateTime.Now < Desde ? "Aún no vigente"
+        : DateTime.Now > Hasta ? "Vencido" : "Vigente";
+}

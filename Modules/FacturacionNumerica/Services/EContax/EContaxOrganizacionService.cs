@@ -632,7 +632,6 @@ WHERE [estado_menu] = 1;");
         EContaxSucursal sucursal)
     {
         var direccion = string.IsNullOrWhiteSpace(sucursal.Direccion) ? "Por configurar" : sucursal.Direccion.Trim();
-        var prefijo = string.IsNullOrWhiteSpace(sucursal.Codigo) ? sucursal.IdSucursal.ToString("000") : sucursal.Codigo.Trim();
 
         return context.Database.ExecuteSqlInterpolatedAsync($"""
             DECLARE @IdLocalidad INT;
@@ -643,6 +642,7 @@ WHERE [estado_menu] = 1;");
             SELECT TOP (1) @IdUsuarioVeterinaria = user_numero
             FROM dbo.vt_usuarios
             WHERE NULLIF(LTRIM(RTRIM(user_email)), '') IS NOT NULL
+              AND idEmpresa = {empresa.IdEmpresa} AND user_estado = 'A'
               AND UPPER(LTRIM(RTRIM(user_email))) = UPPER(LTRIM(RTRIM({titular.Email})));
 
             IF @IdUsuarioVeterinaria IS NOT NULL
@@ -662,7 +662,7 @@ WHERE [estado_menu] = 1;");
                          loc_estado,loc_nom_empresa,loc_prefijo,loc_region,idCiudad,prov_id,idEmpresa,idSucursal)
                     VALUES
                         ({sucursal.Nombre},{direccion},N'',{empresa.Ruc ?? string.Empty},{titular.NombreCompleto},
-                         'A',{empresa.Nombre},{prefijo},N'',@Ciudad,@Provincia,{empresa.IdEmpresa},{sucursal.IdSucursal});
+                         'A',{empresa.Nombre},NULL,N'',@Ciudad,@Provincia,{empresa.IdEmpresa},{sucursal.IdSucursal});
                     SET @IdLocalidad=CONVERT(INT,SCOPE_IDENTITY());
                 END
 

@@ -32,8 +32,8 @@
         <label><span>Desde</span><InputDate @bind-Value="filtro.FechaDesde" @bind-Value:after="CargarAsync" /></label>
         <label><span>Hasta</span><InputDate @bind-Value="filtro.FechaHasta" @bind-Value:after="CargarAsync" /></label>
         <label><span>Sucursal</span><select value="@SucursalSeleccionadaTexto" @onchange="CambiarSucursalAsync">
-            <option value="0">@(reporte.Sucursales.Count > 1 ? "Todas las sucursales" : reporte.Sucursales.FirstOrDefault()?.Nombre ?? "Sucursal actual")</option>
-            @foreach (var sucursal in reporte.Sucursales)
+            <option value="0">@(reporte.Sucursales.Count == 1 ? reporte.Sucursales[0].Nombre : "Todas las sucursales")</option>
+            @foreach (var sucursal in reporte.Sucursales.Where(_ => reporte.Sucursales.Count > 1))
             {
                 <option value="@sucursal.IdSucursal">@sucursal.Nombre</option>
             }

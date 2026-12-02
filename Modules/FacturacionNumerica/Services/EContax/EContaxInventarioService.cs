@@ -1367,8 +1367,9 @@ public sealed class EContaxInventarioService
             .Where(p => p.Estado != false &&
                         (p.Tipocompravena == null || (p.Tipocompravena.ToUpper() != "SERVICIO" && p.Tipocompravena.ToUpper() != "S")) &&
                         (p.Idempresa == userContext.IdEmpresa ||
-                         (p.Idempresa == null && p.Idusuario.HasValue && usuariosLocalidades.Contains(p.Idusuario.Value)) ||
-                         (p.Idempresa == null && p.Idusuario.HasValue && usuariosEmpresa.Contains(p.Idusuario.Value))));
+                         (p.Idempresa == null && p.Idusuario.HasValue &&
+                          (usuariosLocalidades.Contains(p.Idusuario.Value) ||
+                           (p.Idusuario < 1_000_000 && usuariosEmpresa.Contains(p.Idusuario.Value))))));
 
         if (!string.IsNullOrWhiteSpace(filtro))
         {
@@ -1467,8 +1468,9 @@ public sealed class EContaxInventarioService
                     p.Estado != false &&
                     (p.Tipocompravena == null || (p.Tipocompravena.ToUpper() != "SERVICIO" && p.Tipocompravena.ToUpper() != "S")) &&
                     (p.Idempresa == userContext.IdEmpresa ||
-                     (p.Idempresa == null && p.Idusuario.HasValue && usuariosLocalidades.Contains(p.Idusuario.Value)) ||
-                     (p.Idempresa == null && p.Idusuario.HasValue && usuariosEmpresa.Contains(p.Idusuario.Value))));
+                     (p.Idempresa == null && p.Idusuario.HasValue &&
+                          (usuariosLocalidades.Contains(p.Idusuario.Value) ||
+                           (p.Idusuario < 1_000_000 && usuariosEmpresa.Contains(p.Idusuario.Value))))));
 
                 if (producto is null)
                     throw new InvalidOperationException($"El producto #{item.CodigoProducto} no existe, está inactivo o es un servicio.");
@@ -1989,8 +1991,9 @@ public sealed class EContaxInventarioService
                         p.Estado != false &&
                         (p.Tipocompravena == null || (p.Tipocompravena.ToUpper() != "SERVICIO" && p.Tipocompravena.ToUpper() != "S")) &&
                         (p.Idempresa == userContext.IdEmpresa ||
-                         (p.Idempresa == null && p.Idusuario.HasValue && usuariosLocalidades.Contains(p.Idusuario.Value)) ||
-                         (p.Idempresa == null && p.Idusuario.HasValue && usuariosEmpresa.Contains(p.Idusuario.Value))));
+                         (p.Idempresa == null && p.Idusuario.HasValue &&
+                          (usuariosLocalidades.Contains(p.Idusuario.Value) ||
+                           (p.Idusuario < 1_000_000 && usuariosEmpresa.Contains(p.Idusuario.Value))))));
 
                     if (producto is null)
                         throw new InvalidOperationException($"El producto #{codigoProductoDestino} no existe, está inactivo o es un servicio.");

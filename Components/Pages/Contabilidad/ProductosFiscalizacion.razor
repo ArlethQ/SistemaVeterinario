@@ -536,10 +536,7 @@
             if (!_sucursalInicializada)
             {
                 _sucursalInicializada = true;
-                var matchLocalidad = sucursalesDb.FirstOrDefault(s => s.IdSucursal == Session.Localidad);
-                if (matchLocalidad != null)
-                    _idSucursalFiltro = matchLocalidad.IdSucursal;
-                else if (userContext.IdSucursal is int idSucCtx && idSucCtx > 0 && sucMap.ContainsKey(idSucCtx))
+                if (userContext.IdSucursal is int idSucCtx && idSucCtx > 0 && sucMap.ContainsKey(idSucCtx))
                     _idSucursalFiltro = idSucCtx;
             }
 
@@ -552,9 +549,18 @@
                 .GroupBy(b => b.IdBodega)
                 .ToDictionary(g => g.Key, g => g.First().Nombre);
 
+            var usuariosLocalidades = db.Database.SqlQuery<int>($@"
+                SELECT CONVERT(int, 1000000 + loc_id) AS [Value]
+                FROM dbo.vt_localidades
+                WHERE idEmpresa = {idEmpresa} AND ISNULL(loc_estado, 'A') = 'A'
+                ");
             var prods = await db.Productos
                 .AsNoTracking()
-                .Where(p => p.Estado != false && p.SujetoFiscalizacion)
+                .Where(p => p.Estado != false && p.SujetoFiscalizacion &&
+                    (p.Idempresa == idEmpresa || (p.Idempresa == null && p.Idusuario.HasValue &&
+                        (usuariosLocalidades.Contains(p.Idusuario.Value) ||
+                         (p.Idusuario < 1_000_000 && db.EContaxUsuariosContexto.Any(a =>
+                             a.IdEmpresa == idEmpresa && a.Estado && a.IdUsuario == p.Idusuario.Value))))))
                 .OrderBy(p => p.Nombre)
                 .Select(p => new ProductoFiscalizadoItem
                 {

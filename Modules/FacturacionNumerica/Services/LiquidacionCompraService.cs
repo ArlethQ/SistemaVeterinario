@@ -963,8 +963,13 @@ public class LiquidacionCompraService
 
         var codigosCompra = data.Select(x => x.Compra.CodFactura).ToList();
         var aliadoPorCompra = new Dictionary<int, (string? Nombres, string? Apellidos, string? NombreEmpresa, string? Identificacion)>();
-        try
-        {
+        if (await context.Database.SqlQuery<int>($"""
+            SELECT CASE WHEN OBJECT_ID(N'dbo.ALIADO_LIQUIDACION', N'U') IS NOT NULL
+                AND OBJECT_ID(N'dbo.ALIADO_PORTAL_USUARIO_ROL', N'U') IS NOT NULL
+                AND OBJECT_ID(N'dbo.ALIADO_PORTAL_ROL', N'U') IS NOT NULL
+                THEN 1 ELSE 0 END AS [Value]
+            """).SingleAsync() == 1)
+        {
             var aliadosPorCompra = await (
                 from liquidacion in context.AliadoLiquidaciones.AsNoTracking()
                 join aliado in context.Usuarios.AsNoTracking() on liquidacion.IdVendedor equals aliado.IdVendedor
@@ -985,10 +990,6 @@ public class LiquidacionCompraService
             aliadoPorCompra = aliadosPorCompra
                 .GroupBy(x => x.CodFactura)
                 .ToDictionary(x => x.Key, x => (x.First().Nombres, x.First().Apellidos, x.First().NombreEmpresa, x.First().Identificacion));
-        }
-        catch (Exception)
-        {
-            // El modulo comercial de aliados o la tabla ALIADO_LIQUIDACION no existe en esta instalacion
         }
 
         var comprasConRetencionDetalle = await context.ComprasRetValor

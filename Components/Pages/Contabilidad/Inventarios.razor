@@ -303,7 +303,7 @@
 
         usuarioId = nuevoUsuarioId;
         _ultimaLocalidadCargada = nuevaLocalidad;
-        SucursalSeleccionada = SucursalIdQuery > 0 ? SucursalIdQuery : nuevaLocalidad;
+        SucursalSeleccionada = SucursalIdQuery > 0 ? SucursalIdQuery : null;
 
         if (EsKardexRuta && ProductoId is > 0) await CargarKardexAsync(ProductoId.Value);
         else if (!EsKardexRuta) await CargarDashboardAsync();
@@ -324,7 +324,7 @@
         _ultimaLocalidadCargada = Session.Localidad > 0 ? Session.Localidad : 1;
         SucursalSeleccionada = SucursalIdQuery > 0
             ? SucursalIdQuery
-            : (Session.Localidad > 0 ? Session.Localidad : null);
+            : null;
         rutaCargada = ObtenerClaveRuta();
         if (EsKardexRuta && ProductoId is > 0) await CargarKardexAsync(ProductoId.Value);
         else if (EsKardexRuta) { error = "Seleccione un producto desde el catálogo para consultar su Kardex."; cargando = false; }
@@ -344,7 +344,7 @@
         rutaCargada = nuevaRuta;
         SucursalSeleccionada = SucursalIdQuery > 0
             ? SucursalIdQuery
-            : (Session.Localidad > 0 ? Session.Localidad : null);
+            : null;
         if (EsKardexRuta && ProductoId is > 0)
             await CargarKardexAsync(ProductoId.Value);
         else if (!EsKardexRuta)
@@ -364,7 +364,15 @@
             var url = $"api/e-contax/inventarios?userId={usuarioId}";
             if (SucursalSeleccionada.HasValue) url += $"&sucursalId={SucursalSeleccionada.Value}";
             if (!string.IsNullOrWhiteSpace(filtro)) url += $"&filtro={Uri.EscapeDataString(filtro.Trim())}";
-            dashboard = await Http.GetFromJsonAsync<EContaxInventarioDashboardDto>(url) ?? new();
+            using var response = await Http.GetAsync(url);
+            if (!response.IsSuccessStatusCode)
+            {
+                var detalle = await response.Content.ReadAsStringAsync();
+                throw new InvalidOperationException(string.IsNullOrWhiteSpace(detalle)
+                    ? $"No se pudo consultar Inventarios (HTTP {(int)response.StatusCode})."
+                    : detalle);
+            }
+            dashboard = await response.Content.ReadFromJsonAsync<EContaxInventarioDashboardDto>() ?? new();
             metodoSeleccionado = dashboard.MetodoValoracion;
             ultimaCargaExitosa = true;
         }
@@ -635,7 +643,7 @@
     private async Task LimpiarFiltros()
     {
         filtro = string.Empty; filtroAlerta = string.Empty; ordenInventario = "producto"; paginaInventario = 1; registrosInventarioPagina = 10;
-        SucursalSeleccionada = Session.Localidad > 0 ? Session.Localidad : (dashboard.PuedeConsultarTodasSucursales ? 0 : null);
+        SucursalSeleccionada = null;
         await CargarDashboardAsync();
     }
 }

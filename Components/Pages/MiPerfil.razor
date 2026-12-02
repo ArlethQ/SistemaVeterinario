@@ -13,6 +13,14 @@
         <div class="card-body p-4">
             <h2 id="titulo-firma" class="h5">Mi firma electrónica</h2>
             <p class="text-muted">@(_tieneCertificado ? "Certificado personal registrado." : "Registra tu certificado para firmar documentos clínicos.")</p>
+            @if (_certificado is { } certificado)
+            {
+                <dl>
+                    <dt>Titular</dt><dd>@certificado.Titular</dd>
+                    <dt>Vigencia del certificado</dt>
+                    <dd>@certificado.Vigencia · @certificado.Desde.ToString("dd/MM/yyyy") a @certificado.Hasta.ToString("dd/MM/yyyy")</dd>
+                </dl>
+            }
             @if (_mensaje is not null)
             {
                 <div class="alert @(_error ? "alert-danger" : "alert-success")" role="status">@_mensaje</div>
@@ -41,6 +49,7 @@
     private string _clave = "";
     private string? _mensaje;
     private IBrowserFile? _archivo;
+    private EstadoCertificadoPersonal? _certificado;
 
     protected override async Task OnInitializedAsync()
     {
@@ -48,10 +57,15 @@
         {
             _tieneCertificado = await Firma.TieneCertificadoAsync();
             _disponible = true;
+            _certificado = await Firma.ConsultarCertificadoAsync();
         }
         catch (InvalidOperationException ex)
         {
             MostrarError(ex.Message);
+        }
+        catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            MostrarError("No se pudo leer el certificado guardado. Puedes reemplazarlo.");
         }
     }
 
@@ -82,6 +96,7 @@
             await entrada.ReadExactlyAsync(bytes);
             await Firma.GuardarCertificadoAsync(bytes, _clave);
             _tieneCertificado = true;
+            _certificado = await Firma.ConsultarCertificadoAsync();
             _error = false;
             _mensaje = "Certificado guardado. Ya puedes usarlo para firmar el Plan de Alta.";
         }
