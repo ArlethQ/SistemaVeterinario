@@ -1,0 +1,115 @@
+@page "/mi-perfil"
+@inject SessionStateService Session
+@inject FirmaAltaService Firma
+
+<PageTitle>Mi perfil | e-ForVets</PageTitle>
+
+<section class="container-fluid py-3" style="max-width: 780px">
+    <header class="mb-4">
+        <h1>Mi perfil</h1>
+        <p class="text-muted mb-0">@Session.NombreUsuario</p>
+    </header>
+    <section class="card shadow-sm" aria-labelledby="titulo-firma">
+        <div class="card-body p-4">
+            <h2 id="titulo-firma" class="h5">Mi firma electrónica</h2>
+            <p class="text-muted">@(_tieneCertificado ? "Certificado personal registrado." : "Registra tu certificado para firmar documentos clínicos.")</p>
+            @if (_mensaje is not null)
+            {
+                <div class="alert @(_error ? "alert-danger" : "alert-success")" role="status">@_mensaje</div>
+            }
+            @if (_disponible)
+            {
+                <fieldset disabled="@_guardando">
+                    <label class="form-label d-block">Certificado .p12 o .pfx
+                        <InputFile class="form-control" accept=".p12,.pfx" OnChange="SeleccionarArchivo" @key="_selector" />
+                    </label>
+                    <label class="form-label d-block mb-3">Contraseña del certificado
+                        <input class="form-control" type="password" autocomplete="off" maxlength="1024" @bind="_clave" @bind:event="oninput" />
+                    </label>
+                    <button type="button" class="btn btn-primary" disabled="@(_archivo is null || _clave.Length == 0)" @onclick="GuardarAsync">
+                        @(_guardando ? "Guardando…" : _tieneCertificado ? "Reemplazar certificado" : "Guardar certificado")
+                    </button>
+                </fieldset>
+            }
+        </div>
+    </section>
+</section>
+
+@code {
+    private bool _disponible, _tieneCertificado, _guardando, _error;
+    private int _selector;
+    private string _clave = "";
+    private string? _mensaje;
+    private IBrowserFile? _archivo;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _tieneCertificado = await Firma.TieneCertificadoAsync();
+            _disponible = true;
+        }
+        catch (InvalidOperationException ex)
+        {
+            MostrarError(ex.Message);
+        }
+    }
+
+    private void SeleccionarArchivo(InputFileChangeEventArgs args)
+    {
+        _mensaje = null;
+        var archivo = args.File;
+        if (Path.GetExtension(archivo.Name).ToLowerInvariant() is not (".p12" or ".pfx") ||
+            archivo.Size is 0 or > FirmaAltaService.MaxCertificado)
+        {
+            _archivo = null;
+            MostrarError("Selecciona un certificado .p12 o .pfx de hasta 1 MB.");
+            return;
+        }
+
+        _archivo = archivo;
+    }
+
+    private async Task GuardarAsync()
+    {
+        if (_guardando || _archivo is null || _clave.Length == 0) return;
+        _guardando = true;
+        _mensaje = null;
+        var bytes = new byte[(int)_archivo.Size];
+        try
+        {
+            using var entrada = _archivo.OpenReadStream(FirmaAltaService.MaxCertificado);
+            await entrada.ReadExactlyAsync(bytes);
+            await Firma.GuardarCertificadoAsync(bytes, _clave);
+            _tieneCertificado = true;
+            _error = false;
+            _mensaje = "Certificado guardado. Ya puedes usarlo para firmar el Plan de Alta.";
+        }
+        catch (System.Security.Cryptography.CryptographicException)
+        {
+            MostrarError("El certificado se abrió, pero no se pudo cifrar para guardarlo en el servidor.");
+        }
+        catch (InvalidOperationException ex)
+        {
+            MostrarError(ex.Message);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MostrarError("No se pudo leer o guardar el certificado.");
+        }
+        finally
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(bytes);
+            _clave = "";
+            _archivo = null;
+            _selector++;
+            _guardando = false;
+        }
+    }
+
+    private void MostrarError(string mensaje)
+    {
+        _error = true;
+        _mensaje = mensaje;
+    }
+}

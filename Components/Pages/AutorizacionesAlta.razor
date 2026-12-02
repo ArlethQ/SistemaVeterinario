@@ -20,6 +20,11 @@
             </div>
         </div>
         <div class="consulta-acciones">
+            @if (Paciente is { Nhcl: > 0 } pacienteFirma && IdOrden > 0 && !CargandoInicial)
+            {
+                <FirmaPlanAlta @key="IdOrden" Orden="IdOrden" Nhcl="pacienteFirma.Nhcl"
+                               PrepararPdf="@(() => ReportService.GenerarAltaMedicaPdf(pacienteFirma, AltaForm))" />
+            }
             <button class="btn btn-sm btn-danger app-doc-action app-doc-pdf" @onclick="ExportarAltaPdfAsync">
                 <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>Descargar Plan de Alta PDF
             </button>

@@ -160,7 +160,10 @@
                 }
                 <details class="header-account">
                     <summary><span class="user-avatar">@Session.Iniciales</span><span class="user-copy"><strong>@Session.NombreUsuario</strong><small>@(Session.EsAdministrador ? "Administrador" : Session.LoginUser)</small></span><svg class="account-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg></summary>
-                    <div class="account-panel"><button type="button" class="logout-button" @onclick="CerrarSesion">Cerrar sesión</button></div>
+                    <div class="account-panel">
+                        <a class="logout-button mb-2 text-decoration-none" href="/mi-perfil">Mi perfil</a>
+                        <button type="button" class="logout-button" @onclick="CerrarSesion">Cerrar sesión</button>
+                    </div>
                 </details>
             </div>
         </header>

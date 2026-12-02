@@ -8,6 +8,7 @@ obj/
 ## Configuración local y secretos
 appsettings.Local.json
 appsettings.*.Local.json
+/App_Data/FirmasClinicas/
 
 ## Publicación y registros
 publish/

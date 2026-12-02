@@ -1238,7 +1238,7 @@ public class AuthService : IAuthService
         return (true, "Menú eliminado correctamente.");
     }
 
-    private const string AlcanceLocalidadUsuario = """
+    internal const string AlcanceLocalidadUsuario = """
         (
             (u.idEmpresa = l.idEmpresa AND EXISTS (
                 SELECT 1 FROM EMPRESA e WHERE e.idEmpresa = u.idEmpresa AND e.estado = 1)

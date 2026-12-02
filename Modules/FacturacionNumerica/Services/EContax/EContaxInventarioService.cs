@@ -26,6 +26,13 @@ public sealed class EContaxInventarioService
         _seguridad = seguridad;
     }
 
+    private static Task<List<int>> ObtenerUsuariosLocalidadesAsync(AppDbContext context, int empresaId) =>
+        context.Database.SqlQuery<int>($"""
+            SELECT CONVERT(int, 1000000 + loc_id) AS [Value]
+            FROM dbo.vt_localidades
+            WHERE idEmpresa = {empresaId} AND ISNULL(loc_estado, 'A') = 'A'
+            """).ToListAsync();
+
     public static IReadOnlyList<string> MetodosValoracion => Metodos;
 
     public async Task<EContaxInventarioDashboardDto> GetDashboardAsync(int userId, int? sucursalId, string? filtro)
@@ -1353,13 +1360,14 @@ public sealed class EContaxInventarioService
             .ToListAsync();
         if (!usuariosEmpresa.Contains(userId)) usuariosEmpresa.Add(userId);
         if (!usuariosEmpresa.Contains(userContext.IdUsuarioTitular)) usuariosEmpresa.Add(userContext.IdUsuarioTitular);
+        var usuariosLocalidades = await ObtenerUsuariosLocalidadesAsync(context, userContext.IdEmpresa);
 
         var query = context.Productos
             .AsNoTracking()
             .Where(p => p.Estado != false &&
                         (p.Tipocompravena == null || (p.Tipocompravena.ToUpper() != "SERVICIO" && p.Tipocompravena.ToUpper() != "S")) &&
                         (p.Idempresa == userContext.IdEmpresa ||
-                         p.Idusuario >= 1_000_000 ||
+                         (p.Idempresa == null && p.Idusuario.HasValue && usuariosLocalidades.Contains(p.Idusuario.Value)) ||
                          (p.Idempresa == null && p.Idusuario.HasValue && usuariosEmpresa.Contains(p.Idusuario.Value))));
 
         if (!string.IsNullOrWhiteSpace(filtro))
@@ -1441,6 +1449,7 @@ public sealed class EContaxInventarioService
                 .ToListAsync();
             if (!usuariosEmpresa.Contains(userId)) usuariosEmpresa.Add(userId);
             if (!usuariosEmpresa.Contains(userContext.IdUsuarioTitular)) usuariosEmpresa.Add(userContext.IdUsuarioTitular);
+            var usuariosLocalidades = await ObtenerUsuariosLocalidadesAsync(context, userContext.IdEmpresa);
 
             int procesados = 0;
             foreach (var item in items)
@@ -1458,7 +1467,7 @@ public sealed class EContaxInventarioService
                     p.Estado != false &&
                     (p.Tipocompravena == null || (p.Tipocompravena.ToUpper() != "SERVICIO" && p.Tipocompravena.ToUpper() != "S")) &&
                     (p.Idempresa == userContext.IdEmpresa ||
-                     p.Idusuario >= 1_000_000 ||
+                     (p.Idempresa == null && p.Idusuario.HasValue && usuariosLocalidades.Contains(p.Idusuario.Value)) ||
                      (p.Idempresa == null && p.Idusuario.HasValue && usuariosEmpresa.Contains(p.Idusuario.Value))));
 
                 if (producto is null)
@@ -1888,6 +1897,7 @@ public sealed class EContaxInventarioService
                 .ToListAsync();
             if (!usuariosEmpresa.Contains(userId)) usuariosEmpresa.Add(userId);
             if (!usuariosEmpresa.Contains(userContext.IdUsuarioTitular)) usuariosEmpresa.Add(userContext.IdUsuarioTitular);
+            var usuariosLocalidades = await ObtenerUsuariosLocalidadesAsync(context, userContext.IdEmpresa);
 
             var compra = await context.ComprasFacturas.FirstOrDefaultAsync(x =>
                 x.CodFactura == codFactura &&
@@ -1979,7 +1989,7 @@ public sealed class EContaxInventarioService
                         p.Estado != false &&
                         (p.Tipocompravena == null || (p.Tipocompravena.ToUpper() != "SERVICIO" && p.Tipocompravena.ToUpper() != "S")) &&
                         (p.Idempresa == userContext.IdEmpresa ||
-                         p.Idusuario >= 1_000_000 ||
+                         (p.Idempresa == null && p.Idusuario.HasValue && usuariosLocalidades.Contains(p.Idusuario.Value)) ||
                          (p.Idempresa == null && p.Idusuario.HasValue && usuariosEmpresa.Contains(p.Idusuario.Value))));
 
                     if (producto is null)
