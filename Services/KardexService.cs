@@ -6,6 +6,8 @@ namespace HosvetKardex.Web.Services;
 public interface IKardexService
 {
     Task<List<OrdenActivaResumenDto>> ObtenerOrdenesActivasAsync(string? filtro = null, int top = 40);
+    Task<List<OrdenActivaResumenDto>> ObtenerOrdenesHospitalizacionCirugiaAsync(string? filtro = null, int top = 60, string? modalidad = null);
+    Task<bool> OrdenEsSoloLecturaHospitalizacionAsync(int idOrden);
     void InvalidarCacheOrdenesActivas();
     Task<PacienteHeaderDto?> ObtenerCabeceraPacienteAsync(int ordenId, int nhcl);
     Task<PacienteHeaderDto?> ObtenerEncabezadoPacienteAsync(int ordenId, int nhcl) => ObtenerCabeceraPacienteAsync(ordenId, nhcl);
@@ -98,6 +100,151 @@ public class KardexService : IKardexService
         {
             _logger.LogError(ex, "Error consultando las órdenes activas en SQL Server.");
             throw;
+        }
+    }
+
+    public async Task<List<OrdenActivaResumenDto>> ObtenerOrdenesHospitalizacionCirugiaAsync(string? filtro = null, int top = 60, string? modalidad = null)
+    {
+        bool sinFiltro = string.IsNullOrWhiteSpace(filtro);
+        if (!_session.IsAuthenticated) return [];
+
+        try
+        {
+            string whereClause = sinFiltro
+                ? ""
+                : "AND (p.mas_nombre LIKE @Filtro OR c.pa_apellidos LIKE @Filtro OR c.pa_nombres LIKE @Filtro OR CAST(o.ordenAten_id AS VARCHAR(20)) LIKE @Filtro OR CAST(p.mas_nhcl AS VARCHAR(20)) LIKE @Filtro)";
+
+            string modalidadNorm = (modalidad ?? string.Empty).Trim().ToUpperInvariant();
+            string reqHospExpr = "CAST(COALESCE(ing.reqHospitalizacionOverride, CAST(ISNULL(fm.med_requiereHospitalizacion, 0) AS BIT), 0) AS BIT)";
+            string reqCirExpr = """
+                CAST(COALESCE(
+                    ing.reqCirugiaOverride,
+                    CASE WHEN fm.sec IS NOT NULL
+                         THEN CAST(CASE WHEN UPPER(RTRIM(ISNULL(fm.med_pregunta, 'N'))) = 'S' THEN 1 ELSE 0 END AS BIT)
+                         ELSE NULL END,
+                    CASE WHEN fm.sec IS NULL
+                              AND (ISNULL(o.ordenAten_tipoConsulta, 0) = 3
+                                   OR ISNULL(o.ordenAten_Despacho, 0) = 4
+                                   OR RTRIM(ISNULL(o.ordenAten_etapa, '')) = 'Quirófano'
+                                   OR (OBJECT_ID('dbo.qvt_calendario_cirugias', 'U') IS NOT NULL
+                                       AND COL_LENGTH('dbo.qvt_calendario_cirugias', 'id_orden') IS NOT NULL
+                                       AND EXISTS (SELECT 1 FROM dbo.qvt_calendario_cirugias q WHERE q.id_orden = o.ordenAten_id AND q.estado = 'A')))
+                         THEN 1 ELSE 0 END
+                ) AS BIT)
+                """;
+
+            string modalidadWhere = modalidadNorm switch
+            {
+                "HOSPITALIZACION" => $"AND {reqHospExpr} = 1",
+                "CIRUGIA" => $"AND {reqCirExpr} = 1",
+                _ => ""
+            };
+
+            string sql = $@"
+                SELECT TOP ({top})
+                    o.ordenAten_id AS OrdenAtencionId,
+                    p.mas_nhcl AS Nhcl,
+                    RTRIM(ISNULL(p.mas_nombre, '')) AS Paciente,
+                    RTRIM(ISNULL(c.pa_apellidos, '')) + ' ' + RTRIM(ISNULL(c.pa_nombres, '')) AS Cliente,
+                    RTRIM(ISNULL(e.especie_descripcion, 'No Definida')) AS Especie,
+                    CASE WHEN RTRIM(ISNULL(p.mas_sexo, '')) = 'H' THEN 'Hembra'
+                         WHEN RTRIM(ISNULL(p.mas_sexo, '')) = 'M' THEN 'Macho'
+                         ELSE RTRIM(ISNULL(p.mas_sexo, 'Indefinido')) END AS Sexo,
+                    RTRIM(ISNULL(u.user_nombre, '')) AS Medico,
+                    ISNULL(o.ordenAten_idMedico, 0) AS IdMedico,
+                    CAST(ISNULL(o.ordenAten_triajeMedico,0) AS BIT) AS TriajeMedico,
+                    CAST(ISNULL(o.ordenAten_esProcedimiento,0) AS BIT) AS EsProcedimiento,
+                    o.ordenAten_idEnfermero AS IdEnfermero,
+                    CASE WHEN ISNULL(o.ordenAten_esProcedimiento,0) = 1 THEN 'Procedimiento' ELSE RTRIM(ISNULL(esp.es_descripcion, '')) END AS Especialidad,
+                    COALESCE(
+                        TRY_CAST(CONCAT(CONVERT(varchar(10), o.ordenAten_fecha, 23), ' ', NULLIF(LTRIM(RTRIM(CONVERT(varchar(20), o.ordenAten_hora))), '')) AS datetime),
+                        o.ordenAten_fecha,
+                        GETDATE()
+                    ) AS FechaOrden,
+                    RTRIM(ISNULL(o.ordenAten_estado, 'A')) AS Estado,
+                    RTRIM(ISNULL(o.ordenAten_etapa, 'Consulta')) AS Etapa,
+                    CAST(CASE
+                        WHEN ing.id IS NOT NULL AND ing.estado = 'A'
+                         AND ISNULL(o.ordenAten_estado, 'A') <> 'I'
+                         AND ISNULL(o.cierrehospi, 'N') <> 'S'
+                         AND NOT (ISNULL(o.ordenaten_factura, 'N') = 'S' AND ISNULL(o.ordenaten_numfacBC, '') NOT LIKE 'PROF-%')
+                        THEN 1 ELSE 0 END AS BIT) AS EnHospitalizacionActiva,
+                    CAST(CASE
+                        WHEN ing.id IS NOT NULL AND ing.estado = 'A'
+                         AND ISNULL(o.ordenAten_estado, 'A') <> 'I'
+                         AND ISNULL(o.cierrehospi, 'N') <> 'S'
+                         AND NOT (ISNULL(o.ordenaten_factura, 'N') = 'S' AND ISNULL(o.ordenaten_numfacBC, '') NOT LIKE 'PROF-%')
+                        THEN 0 ELSE 1 END AS BIT) AS EsAltaOCerrada
+                FROM dbo.vt_ordenAtencion o
+                INNER JOIN dbo.vt_pacientes p ON o.ordenAten_nhcl = p.mas_nhcl
+                INNER JOIN dbo.vt_clientes c ON p.mas_idcliente = c.pa_codigo
+                LEFT JOIN dbo.vt_especie e ON p.mas_especie = e.especie_id
+                LEFT JOIN dbo.vt_usuarios u ON o.ordenAten_idMedico = u.user_numero
+                LEFT JOIN dbo.vt_especialidades esp ON o.ordenAten_esp_numero = esp.es_id
+                OUTER APPLY (
+                    SELECT TOP (1) i.id, i.estado, i.reqHospitalizacionOverride, i.reqCirugiaOverride
+                    FROM dbo.hvt_ingresoHospitalizacion i
+                    WHERE i.idOrden = o.ordenAten_id
+                    ORDER BY CASE WHEN i.estado = 'A' THEN 0 ELSE 1 END, i.id DESC
+                ) ing
+                OUTER APPLY (
+                    SELECT TOP (1) fmTop.sec, fmTop.med_requiereHospitalizacion, fmTop.med_pregunta
+                    FROM dbo.vt_fichamedica fmTop
+                    WHERE fmTop.med_orden = o.ordenAten_id
+                    ORDER BY fmTop.sec DESC
+                ) fm
+                WHERE EXISTS (
+                    SELECT 1 FROM dbo.vt_localidades l
+                    JOIN dbo.vt_usuarios actor ON actor.user_numero = @Actor AND actor.user_estado = 'A'
+                    WHERE l.loc_id = o.ordenAten_idlocalidad AND l.idEmpresa = actor.idEmpresa
+                )
+                  AND (@Localidad <= 0 OR o.ordenAten_idlocalidad = @Localidad)
+                  AND (ing.id IS NOT NULL OR ISNULL(o.cierrehospi, 'N') = 'S')
+                  {modalidadWhere}
+                  {whereClause}
+                ORDER BY
+                    CASE
+                        WHEN ing.id IS NOT NULL AND ing.estado = 'A'
+                         AND ISNULL(o.ordenAten_estado, 'A') <> 'I'
+                         AND ISNULL(o.cierrehospi, 'N') <> 'S'
+                         AND NOT (ISNULL(o.ordenaten_factura, 'N') = 'S' AND ISNULL(o.ordenaten_numfacBC, '') NOT LIKE 'PROF-%')
+                        THEN 0 ELSE 1 END,
+                    o.ordenAten_id DESC";
+
+            return (await _sql.QueryAsync<OrdenActivaResumenDto>(sql, new
+            {
+                Filtro = $"%{filtro?.Trim()}%",
+                Actor = _session.IdUser,
+                Localidad = _session.Localidad
+            })).ToList();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error consultando las órdenes de hospitalización y cirugía.");
+            throw;
+        }
+    }
+
+    public async Task<bool> OrdenEsSoloLecturaHospitalizacionAsync(int idOrden)
+    {
+        if (idOrden <= 0 || !_session.IsAuthenticated) return false;
+        try
+        {
+            const string sql = @"
+                SELECT CAST(CASE
+                    WHEN EXISTS (SELECT 1 FROM dbo.hvt_ingresoHospitalizacion ingA WHERE ingA.idOrden = o.ordenAten_id AND ingA.estado = 'A')
+                     AND ISNULL(o.ordenAten_estado, 'A') <> 'I'
+                     AND ISNULL(o.cierrehospi, 'N') <> 'S'
+                     AND NOT (ISNULL(o.ordenaten_factura, 'N') = 'S' AND ISNULL(o.ordenaten_numfacBC, '') NOT LIKE 'PROF-%')
+                    THEN 0 ELSE 1 END AS BIT)
+                FROM dbo.vt_ordenAtencion o
+                WHERE o.ordenAten_id = @IdOrden";
+
+            return await _sql.ExecuteScalarAsync<bool>(sql, new { IdOrden = idOrden });
+        }
+        catch
+        {
+            return false;
         }
     }
 

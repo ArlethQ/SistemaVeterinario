@@ -179,7 +179,7 @@ public partial class HospitalizacionService
         foreach (var fila in sheet.Bloque1Medicacion)
             AgregarHoras($"Medicacion/{fila.Fila}", fila.GetValorHora, fila.Ml, string.Empty, fila.Via?.ToString(CultureInfo.InvariantCulture));
         foreach (var fila in sheet.Bloque2Alimentacion)
-            AgregarHoras($"Alimentacion/{fila.Fila}", fila.GetValorHora, CantidadFicha(fila.Gr), "G", null);
+            AgregarHoras($"Alimentacion/{fila.Fila}", fila.GetValorHora, CantidadFicha(fila.Gr), string.Empty, null);
 
         foreach (var seccion in DetalleFichaHospitalizacion.Secciones.Where(s => s.Campos[0] is "Infusión" or "Fluido" or "Agua" or "Sonda" or "Vía"))
         {
@@ -192,20 +192,22 @@ public partial class HospitalizacionService
                     case "Sonda":
                     case "Vía":
                         if (detalle.Obtener(seccion.Clave(fila, 1)).Length > 0)
-                            Agregar(clave, 1, "UNIDAD", 0, null);
+                            Agregar(clave, 1, string.Empty, 0, null);
                         break;
                     case "Agua":
                         AgregarHoras(clave, hora => detalle.Obtener(seccion.Clave(fila, seccion.Campos.Length +
                             Array.IndexOf(Matriz24HorasBaseDto.HorasOrden, hora))),
-                            CantidadFicha(detalle.Obtener(seccion.Clave(fila, 1))), "ML", null);
+                            CantidadFicha(detalle.Obtener(seccion.Clave(fila, 1))), string.Empty, null);
                         break;
                     default:
+                        var colMlH = seccion.Campos[0] == "Infusión" ? 2 : 4;
+                        var mlH = CantidadFicha(detalle.Obtener(seccion.Clave(fila, colMlH)));
                         for (int columna = seccion.Campos.Length; columna < seccion.Encabezados.Length; columna++)
                         {
                             var hora = Matriz24HorasBaseDto.HorasOrden[columna - seccion.Campos.Length];
                             var valor = detalle.Obtener(seccion.Clave(fila, columna));
                             if (valor.Length > 0)
-                                Agregar($"{clave}/{hora}", CantidadFicha(valor), "ML", hora, null, clave);
+                                Agregar($"{clave}/{hora}", CantidadFicha(valor) ?? mlH, string.Empty, hora, null, clave);
                         }
                         break;
                 }
@@ -231,7 +233,7 @@ public partial class HospitalizacionService
     }
 
     private static decimal? CantidadFicha(string? valor) =>
-        decimal.TryParse(valor?.Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var cantidad)
+        decimal.TryParse(valor?.Trim().Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var cantidad)
             ? cantidad : null;
 
     private static string NormalizarUnidad(string unidad) => unidad switch

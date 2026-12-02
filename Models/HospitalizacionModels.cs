@@ -471,4 +471,5 @@ public sealed class AplicacionClinicaOrdenDto
     public string Indicaciones { get; set; } = string.Empty;
     public string Responsable { get; set; } = string.Empty;
     public DateTime FechaHora { get; set; }
+    public string? HoraAplicacion { get; set; }
 }

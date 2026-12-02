@@ -37,7 +37,15 @@
                             <small class="d-block text-muted text-truncate">Tutor: @item.Cliente @(!string.IsNullOrWhiteSpace(item.Medico) ? $"· Dr(a). {item.Medico}" : "")</small>
                         }
                     </div>
-                    <span class="badge bg-light text-dark border">@item.Especie</span>
+                    <div class="d-flex flex-column align-items-end gap-1">
+                        @if (SoloHospitalizacionCirugia)
+                        {
+                            <span class="badge @(item.EsAltaOCerrada ? "bg-secondary-subtle text-secondary border" : "bg-success-subtle text-success border") text-nowrap">
+                                @(item.EsAltaOCerrada ? "🔒 Alta / Solo lectura" : "🟢 En clínica")
+                            </span>
+                        }
+                        <span class="badge bg-light text-dark border">@item.Especie</span>
+                    </div>
                 </button>
             }
         </div>
@@ -52,6 +60,8 @@
     [Parameter] public EventCallback OnBuscar { get; set; }
     [Parameter] public bool MostrarTextoBoton { get; set; } = true;
     [Parameter] public string TextoBoton { get; set; } = "Buscar";
+    [Parameter] public bool SoloHospitalizacionCirugia { get; set; }
+    [Parameter] public string? ModalidadHospitalizacionCirugia { get; set; }
 
     private string _textoOrden = string.Empty;
     private string _textoNhcl = string.Empty;
@@ -127,12 +137,14 @@
 
         try
         {
-            var ordenes = await KardexService.ObtenerOrdenesActivasAsync(termino, 25);
+            var ordenes = SoloHospitalizacionCirugia
+                ? await KardexService.ObtenerOrdenesHospitalizacionCirugiaAsync(termino, 25, ModalidadHospitalizacionCirugia)
+                : await KardexService.ObtenerOrdenesActivasAsync(termino, 25);
             if (version != _versionBusqueda) return;
 
             var lista = ordenes.ToList();
 
-            if (!string.IsNullOrWhiteSpace(termino) && lista.Count < 10)
+            if (!SoloHospitalizacionCirugia && !string.IsNullOrWhiteSpace(termino) && lista.Count < 10)
             {
                 var mascotas = await AdmisionService.BuscarMascotasAsync(termino);
                 if (version != _versionBusqueda) return;

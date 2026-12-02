@@ -43,11 +43,11 @@
             <option value="0">-- Seleccionar Orden Activa --</option>
             @foreach (var ord in ordenesActivas)
             {
-                <option value="@ord.IdOrdenAtencion">#@ord.IdOrdenAtencion | NHCL:@ord.Nhcl - @ord.Paciente (@ord.Cliente)</option>
+                <option value="@ord.IdOrdenAtencion">@ord.IconoEstadoClinico #@ord.IdOrdenAtencion | NHCL:@ord.Nhcl - @ord.Paciente (@ord.Cliente) [@ord.EtiquetaEstadoClinico]</option>
             }
         </select>
 
-        <BuscadorOrdenClinica @bind-Orden="ordenInput" @bind-Nhcl="nhclInput" OnBuscar="CargarPorInputAsync" />
+        <BuscadorOrdenClinica @bind-Orden="ordenInput" @bind-Nhcl="nhclInput" SoloHospitalizacionCirugia="true" ModalidadHospitalizacionCirugia="CIRUGIA" OnBuscar="CargarPorInputAsync" />
     </div>
 }
 
@@ -119,7 +119,14 @@ else
         </li>
     </ul>
 
-    <fieldset class="border-0 p-0 m-0 w-100" disabled="@sinOrden" inert="@(sinOrden ? string.Empty : null)">
+    @if (!sinOrden && soloLectura)
+    {
+        <div class="alert alert-warning py-2 px-3 small fw-semibold d-flex align-items-center gap-2">
+            <i class="bi bi-lock-fill"></i>
+            <span>Este paciente ya recibió el alta o su atención está cerrada. Vista en <strong>solo lectura</strong> (no se permiten ediciones).</span>
+        </div>
+    }
+    <fieldset class="border-0 p-0 m-0 w-100" disabled="@(sinOrden || soloLectura)" inert="@(sinOrden ? string.Empty : null)">
     @if (tabActiva == 1)
     {
         <div class="row g-3">
@@ -539,6 +546,7 @@ else
     private string nuevaObservacion = string.Empty;
 
     private bool cargandoInicial = true;
+    private bool soloLectura;
     private string mensajeAlerta = string.Empty;
     private bool esError;
 
@@ -550,7 +558,7 @@ else
         var cargarOrdenesPrimero = !ModoModal && IdOrden <= 0;
         if (cargarOrdenesPrimero)
         {
-            ordenesActivas = await KardexService.ObtenerOrdenesActivasAsync();
+            ordenesActivas = await KardexService.ObtenerOrdenesHospitalizacionCirugiaAsync(modalidad: "CIRUGIA");
             var ordenInicial = Session.OrdenActiva.HasValue
                 ? ordenesActivas.FirstOrDefault(x => x.IdOrdenAtencion == Session.OrdenActiva.Value)
                 : ordenesActivas.FirstOrDefault();
@@ -572,7 +580,7 @@ else
         if (!ModoModal && !cargarOrdenesPrimero)
         {
             StateHasChanged();
-            ordenesActivas = await KardexService.ObtenerOrdenesActivasAsync();
+            ordenesActivas = await KardexService.ObtenerOrdenesHospitalizacionCirugiaAsync(modalidad: "CIRUGIA");
         }
     }
 
@@ -645,7 +653,11 @@ else
 
     private async Task CargarDatosAsync(bool navegar = true)
     {
-        var p = await KardexService.ObtenerCabeceraPacienteAsync(IdOrden, Nhcl);
+        var tPac = KardexService.ObtenerCabeceraPacienteAsync(IdOrden, Nhcl);
+        var tSolo = KardexService.OrdenEsSoloLecturaHospitalizacionAsync(IdOrden);
+        await Task.WhenAll(tPac, tSolo);
+        var p = await tPac;
+        soloLectura = await tSolo;
         if (p != null)
         {
             Nhcl = p.Nhcl;

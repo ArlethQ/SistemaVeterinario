@@ -48,9 +48,12 @@
                         <div class="list-group position-absolute bg-white border rounded shadow-sm mt-1 w-100" style="z-index: 1050; max-height: 220px; overflow-y: auto;">
                             @foreach (var o in _ordenes)
                             {
-                                <button type="button" class="list-group-item list-group-item-action py-1 px-2 small text-start"
+                                <button type="button" class="list-group-item list-group-item-action py-1 px-2 small text-start d-flex justify-content-between align-items-center gap-2"
                                         @onmousedown="() => SeleccionarOrdenSugeridaAsync(o)">
-                                    <strong>#@o.IdOrdenAtencion</strong> | NHCL @o.Nhcl — @o.Paciente <small class="text-muted">(@o.Cliente)</small>
+                                    <span><strong>#@o.IdOrdenAtencion</strong> | NHCL @o.Nhcl — @o.Paciente <small class="text-muted">(@o.Cliente)</small></span>
+                                    <span class="badge @(o.EsAltaOCerrada ? "bg-secondary-subtle text-secondary border" : "bg-success-subtle text-success border") text-nowrap">
+                                        @(o.EsAltaOCerrada ? "🔒 Alta / Solo lectura" : "🟢 En clínica")
+                                    </span>
                                 </button>
                             }
                         </div>
@@ -62,7 +65,7 @@
                         <option value="0">-- Seleccione --</option>
                         @foreach (var o in _ordenes)
                         {
-                            <option value="@o.IdOrdenAtencion">#@o.IdOrdenAtencion | NHCL @o.Nhcl — @o.Paciente (@o.Cliente)</option>
+                            <option value="@o.IdOrdenAtencion">@o.IconoEstadoClinico #@o.IdOrdenAtencion | NHCL @o.Nhcl — @o.Paciente (@o.Cliente) [@o.EtiquetaEstadoClinico]</option>
                         }
                     </select>
                 </div>
@@ -97,6 +100,13 @@
         <div class="alert @(_error ? "alert-danger" : "alert-success") py-2">@_mensaje</div>
     }
 
+    @if (_paciente is not null && _soloLectura)
+    {
+        <div class="alert alert-warning py-2 px-3 small fw-semibold no-print d-flex align-items-center gap-2">
+            <i class="bi bi-lock-fill"></i>
+            <span>Este paciente ya recibió el alta o su atención está cerrada. Vista en <strong>solo lectura</strong> (no se permiten ediciones).</span>
+        </div>
+    }
     <nav class="nav nav-tabs trans-pestanas" aria-label="Secciones de transfusiones">
         <button type="button" class="nav-link @(!_mostrarHistorial ? "active" : "")"
                 aria-pressed="@(!_mostrarHistorial ? "true" : "false")" aria-controls="panel-trans-ficha"
@@ -105,7 +115,7 @@
                 aria-pressed="@(_mostrarHistorial ? "true" : "false")" aria-controls="panel-trans-historial"
                 @onclick="() => _mostrarHistorial = true">Historial</button>
     </nav>
-    <fieldset disabled="@(_paciente is null || _guardandoCuadricula)">
+    <fieldset disabled="@(_paciente is null || _guardandoCuadricula || _soloLectura)">
         <div id="panel-trans-ficha" hidden="@_mostrarHistorial">
         <div class="alert alert-warning small"><strong>Seguridad:</strong> verifique identidad del paciente, unidad, vencimiento, consentimiento, tipificación y compatibilidad conforme al protocolo institucional antes de iniciar.</div>
         <div class="card border-0 shadow-sm clinical-card"><div class="card-header section-header section-transfusion"><i class="bi bi-clipboard2-pulse" aria-hidden="true"></i><span><strong>Ficha de monitoreo transfusional de hemoderivados</strong></span></div><div class="card-body hoja-transfusion"><div class="row g-2 trans-formulario">
@@ -863,7 +873,7 @@
     {
         try
         {
-            _ordenes = await KardexService.ObtenerOrdenesActivasAsync();
+            _ordenes = await KardexService.ObtenerOrdenesHospitalizacionCirugiaAsync(modalidad: "HOSPITALIZACION");
             if (IdOrden > 0)
                 await CargarAsync();
             _productos = (await Catalogo.ObtenerProductosTransfusionAsync())
@@ -875,10 +885,11 @@
         }
     }
     private bool _mostrarSugerencias;
+    private bool _soloLectura;
     private async Task BuscarAutoAsync(){ await BuscarAsync(); _mostrarSugerencias = !string.IsNullOrWhiteSpace(_filtro) && _ordenes.Count > 0; }
     private async Task SeleccionarOrdenSugeridaAsync(OrdenActivaResumenDto o){ _mostrarSugerencias = false; IdOrden = o.IdOrdenAtencion; Nhcl = o.Nhcl; await CargarAsync(); }
     private async Task CerrarSugerenciasConRetrasoAsync(){ await Task.Delay(180); _mostrarSugerencias = false; }
-    private async Task BuscarAsync()=>_ordenes=await KardexService.ObtenerOrdenesActivasAsync(_filtro.Trim());
+    private async Task BuscarAsync()=>_ordenes=await KardexService.ObtenerOrdenesHospitalizacionCirugiaAsync(_filtro.Trim(), modalidad: "HOSPITALIZACION");
     private string? _tipoSangre;
     private int _versionCargaPaciente;
 
@@ -910,6 +921,7 @@
         {
             var paciente = await KardexService.ObtenerCabeceraPacienteAsync(idOrden, nhcl);
             if (paciente is null || version != _versionCargaPaciente) return;
+            _soloLectura = await KardexService.OrdenEsSoloLecturaHospitalizacionAsync(idOrden);
 
             var tipoSangre = await AdmisionService.ObtenerTipoSangreMascotaAsync(idOrden, paciente.Nhcl);
             var transfusiones = await FichasService.ObtenerTransfusionesAsync(idOrden, paciente.Nhcl);

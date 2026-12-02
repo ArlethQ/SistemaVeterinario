@@ -244,6 +244,10 @@ public class OrdenActivaResumenDto
     public DateTime FechaOrden { get; set; }
     public string Estado { get; set; } = string.Empty;
     public string Etapa { get; set; } = string.Empty;
+    public bool EnHospitalizacionActiva { get; set; }
+    public bool EsAltaOCerrada { get; set; }
+    public string EtiquetaEstadoClinico => EsAltaOCerrada ? "Alta / Salió (solo lectura)" : "En clínica";
+    public string IconoEstadoClinico => EsAltaOCerrada ? "🔒" : "🟢";
 }
 
 public record stringCedulaDto(string Valor);

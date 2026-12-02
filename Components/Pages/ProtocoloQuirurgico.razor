@@ -25,10 +25,10 @@
     @if (paciente != null)
     {
         <div class="d-flex flex-wrap gap-2 align-items-center">
-            <SaveButton class="btn btn-sm btn-success fw-semibold" OnClick="GuardarProtocoloAsync" Disabled="@guardando">
+            <SaveButton class="btn btn-sm btn-success fw-semibold" OnClick="GuardarProtocoloAsync" Disabled="@(guardando || soloLectura)">
                 @(guardando ? "Guardando..." : "Guardar Protocolo")
             </SaveButton>
-            @if (HayConsumosProtocolo)
+            @if (HayConsumosProtocolo && !soloLectura)
             {
                 <SaveButton class="btn btn-sm btn-outline-success fw-semibold" OnClick="GuardarYConfirmarAsync"
                             Disabled="@(guardando || _descargandoStock)">Guardar y confirmar consumos</SaveButton>
@@ -53,11 +53,11 @@
             <option value="0">-- Seleccionar Orden Activa --</option>
             @foreach (var ord in ordenesActivas)
             {
-                <option value="@ord.IdOrdenAtencion">#@ord.IdOrdenAtencion | NHCL:@ord.Nhcl - @ord.Paciente (@ord.Cliente)</option>
+                <option value="@ord.IdOrdenAtencion">@ord.IconoEstadoClinico #@ord.IdOrdenAtencion | NHCL:@ord.Nhcl - @ord.Paciente (@ord.Cliente) [@ord.EtiquetaEstadoClinico]</option>
             }
         </select>
 
-        <BuscadorOrdenClinica @bind-Orden="ordenInput" @bind-Nhcl="nhclInput" OnBuscar="CargarPorInputAsync" />
+        <BuscadorOrdenClinica @bind-Orden="ordenInput" @bind-Nhcl="nhclInput" SoloHospitalizacionCirugia="true" ModalidadHospitalizacionCirugia="CIRUGIA" OnBuscar="CargarPorInputAsync" />
     </div>
 }
 
@@ -130,7 +130,14 @@ else
                             Cirugia="@(_idCirugiaActiva > 0 ? _idCirugiaActiva : (int?)null)"
                             Origen="Cirugía" Editable="@(!sinOrden)" />
     }
-    <fieldset class="border-0 p-0 m-0 w-100" disabled="@sinOrden" inert="@(sinOrden ? string.Empty : null)">
+    @if (!sinOrden && soloLectura)
+    {
+        <div class="alert alert-warning py-2 px-3 small fw-semibold d-flex align-items-center gap-2">
+            <i class="bi bi-lock-fill"></i>
+            <span>Este paciente ya recibió el alta o su atención está cerrada. Vista en <strong>solo lectura</strong> (no se permiten ediciones).</span>
+        </div>
+    }
+    <fieldset class="border-0 p-0 m-0 w-100" disabled="@(sinOrden || soloLectura)" inert="@(sinOrden ? string.Empty : null)">
     @if (tabActiva == 2)
     {
         <!-- Pestaña 2: Equipo Quirúrgico (qvt_team / vt_quirTeam) -->
@@ -368,6 +375,7 @@ else
 
     private bool cargandoInicial = true;
     private bool guardando;
+    private bool soloLectura;
     private string mensajeAlerta = string.Empty;
     private bool esError;
     private string duracionCirugiaTexto = string.Empty;
@@ -404,7 +412,7 @@ else
         var tareaProfesionales = KardexService.ObtenerProfesionalesQuirurgicosAsync();
         if (cargarOrdenesPrimero)
         {
-            var tareaOrdenes = KardexService.ObtenerOrdenesActivasAsync();
+            var tareaOrdenes = KardexService.ObtenerOrdenesHospitalizacionCirugiaAsync(modalidad: "CIRUGIA");
             await Task.WhenAll(tareaProfesionales, tareaOrdenes);
             ordenesActivas = await tareaOrdenes;
         }
@@ -432,7 +440,7 @@ else
         if (!ModoModal && !cargarOrdenesPrimero)
         {
             StateHasChanged();
-            ordenesActivas = await KardexService.ObtenerOrdenesActivasAsync();
+            ordenesActivas = await KardexService.ObtenerOrdenesHospitalizacionCirugiaAsync(modalidad: "CIRUGIA");
         }
     }
 
@@ -677,7 +685,11 @@ else
 
     private async Task CargarDatosAsync(bool navegar = true)
     {
-        var p = await KardexService.ObtenerCabeceraPacienteAsync(IdOrden, Nhcl);
+        var tPac = KardexService.ObtenerCabeceraPacienteAsync(IdOrden, Nhcl);
+        var tSolo = KardexService.OrdenEsSoloLecturaHospitalizacionAsync(IdOrden);
+        await Task.WhenAll(tPac, tSolo);
+        var p = await tPac;
+        soloLectura = await tSolo;
         if (p != null)
         {
             Nhcl = p.Nhcl;

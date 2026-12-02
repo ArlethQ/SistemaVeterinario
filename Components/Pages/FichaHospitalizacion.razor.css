@@ -209,3 +209,9 @@
     flex: 0 0 auto;
     margin-inline-start: auto;
 }
+
+.ficha-col-descarga {
+    color: #c2410c !important;
+    font-weight: 800 !important;
+    border-bottom: 2px solid #c2410c !important;
+}

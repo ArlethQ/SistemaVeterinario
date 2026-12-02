@@ -28,18 +28,18 @@
                     <option value="0">-- Seleccionar Orden Activa --</option>
                     @foreach (var ord in ordenesActivas)
                     {
-                        <option value="@ord.IdOrdenAtencion">#@ord.IdOrdenAtencion | NHCL:@ord.Nhcl - @ord.Paciente (@ord.Cliente)</option>
+                        <option value="@ord.IdOrdenAtencion">@ord.IconoEstadoClinico #@ord.IdOrdenAtencion | NHCL:@ord.Nhcl - @ord.Paciente (@ord.Cliente) [@ord.EtiquetaEstadoClinico]</option>
                     }
                 </select>
 
-                <BuscadorOrdenClinica @bind-Orden="ordenInput" @bind-Nhcl="nhclInput" OnBuscar="CargarPorInputAsync" />
+                <BuscadorOrdenClinica @bind-Orden="ordenInput" @bind-Nhcl="nhclInput" SoloHospitalizacionCirugia="true" ModalidadHospitalizacionCirugia="CIRUGIA" OnBuscar="CargarPorInputAsync" />
             </div>
         }
 
         @if (paciente != null)
         {
             <div class="pausa-actions" role="group" aria-label="Acciones de la pausa de seguridad">
-                <SaveButton class="app-workflow-action app-workflow-save" OnClick="GuardarPausaAsync" Disabled="@guardando">
+                <SaveButton class="app-workflow-action app-workflow-save" OnClick="GuardarPausaAsync" Disabled="@(guardando || soloLectura)">
                     <i class="bi bi-floppy" aria-hidden="true"></i> @(guardando ? "Guardando..." : "Guardar pausa")
                 </SaveButton>
                 @if (!ModoModal)
@@ -92,7 +92,14 @@ else
     {
         <div class="alert alert-info" role="status">Selecciona una orden para habilitar la edición.</div>
     }
-    <fieldset class="border-0 p-0 m-0 w-100" disabled="@sinOrden" inert="@(sinOrden ? string.Empty : null)">
+    @if (!sinOrden && soloLectura)
+    {
+        <div class="alert alert-warning py-2 px-3 small fw-semibold d-flex align-items-center gap-2">
+            <i class="bi bi-lock-fill"></i>
+            <span>Este paciente ya recibió el alta o su atención está cerrada. Vista en <strong>solo lectura</strong> (no se permiten ediciones).</span>
+        </div>
+    }
+    <fieldset class="border-0 p-0 m-0 w-100" disabled="@(sinOrden || soloLectura)" inert="@(sinOrden ? string.Empty : null)">
     <SelectorCirugiaOperacion Cirugias="_cirugiasOrden"
                               IdCirugiaSeleccionada="_idCirugiaActiva"
                               ModuloClave="pausa"
@@ -382,6 +389,7 @@ else
 
     private bool cargandoInicial = true;
     private bool guardando;
+    private bool soloLectura;
     private bool _borradorRecuperado;
     private bool _borradorPendienteRestaurar;
     private string _jsonInicial = string.Empty;
@@ -398,7 +406,7 @@ else
         var cargarOrdenesPrimero = !ModoModal && IdOrden <= 0 && Session.OrdenActiva is not > 0;
         if (cargarOrdenesPrimero)
         {
-            ordenesActivas = await KardexService.ObtenerOrdenesActivasAsync();
+            ordenesActivas = await KardexService.ObtenerOrdenesHospitalizacionCirugiaAsync(modalidad: "CIRUGIA");
         }
 
         if (IdOrden <= 0 && Session.OrdenActiva.HasValue && Session.OrdenActiva.Value > 0)
@@ -423,7 +431,7 @@ else
         if (!ModoModal && !cargarOrdenesPrimero)
         {
             StateHasChanged();
-            ordenesActivas = await KardexService.ObtenerOrdenesActivasAsync();
+            ordenesActivas = await KardexService.ObtenerOrdenesHospitalizacionCirugiaAsync(modalidad: "CIRUGIA");
         }
     }
 
@@ -498,7 +506,11 @@ else
 
     private async Task CargarDatosAsync(bool navegar = true)
     {
-        var p = await KardexService.ObtenerCabeceraPacienteAsync(IdOrden, Nhcl);
+        var tPac = KardexService.ObtenerCabeceraPacienteAsync(IdOrden, Nhcl);
+        var tSolo = KardexService.OrdenEsSoloLecturaHospitalizacionAsync(IdOrden);
+        await Task.WhenAll(tPac, tSolo);
+        var p = await tPac;
+        soloLectura = await tSolo;
         if (p != null)
         {
             Nhcl = p.Nhcl;

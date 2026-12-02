@@ -472,7 +472,7 @@ public class FarmaciaService : IFarmaciaService
                     (Origen, IdRegistro, IdLote, IdOrden, IdLocalidad, IdEmpresa, CodigoProducto, Cantidad)
                 VALUES (@OrigenTabla, @IdRegistro, 0, @SalidaOrdenId, @IdLocalidad, @IdEmpresa, @CodProdInt, @RestanteLote);
 
-            DECLARE @SelloEntrega VARCHAR(300) = 'Entregado por ' + @Despachador + ' (' + CONVERT(VARCHAR(16), GETDATE(), 120) + ')';
+            DECLARE @SelloEntrega VARCHAR(300) = 'Entregado por ' + @Despachador + ' (' + CONVERT(VARCHAR(16), DATEADD(HOUR, -5, SYSUTCDATETIME()), 120) + ')';
 
             -- Registrar movimiento de SALIDA oficial en el Kardex
             INSERT INTO dbo.ECONTAX_INVENTARIO_MOVIMIENTO (
@@ -1012,7 +1012,8 @@ public class FarmaciaService : IFarmaciaService
                 COALESCE(
                     TRY_CAST(CONCAT(CONVERT(VARCHAR(10), m.fecha, 23), ' ', NULLIF(LTRIM(RTRIM(ISNULL(m.hora, ''))), '')) AS DATETIME),
                     CAST(ISNULL(m.fecha, GETDATE()) AS DATETIME)
-                ) AS FechaHora
+                ) AS FechaHora,
+                CAST(NULL AS VARCHAR(20)) AS HoraAplicacion
             FROM dbo.hvt_cabMonitoreoMedBC m
             WHERE m.ordenId = @IdOrden
               AND m.modulo = 'Monitoreo'
@@ -1032,17 +1033,34 @@ public class FarmaciaService : IFarmaciaService
                 ISNULL(RTRIM(CONVERT(VARCHAR(50), q.codigoprod)), '') AS CodigoProducto,
                 ISNULL(q.proddescripcion, '') AS NombreProducto,
                 CAST(CASE WHEN q.modulo = 'FichaHospital' THEN ISNULL(salida.Cantidad, 0) ELSE ISNULL(q.cantprod, 0) END AS DECIMAL(18,4)) AS Cantidad,
-                ISNULL(NULLIF(RTRIM(ISNULL(q.med_medida, '')), ''), 'UNIDAD') AS UnidadMedida,
+                COALESCE(NULLIF(RTRIM(ISNULL(p.UNIDAD_MEDIDA, '')), ''), 'UNIDAD') AS UnidadMedida,
                 ISNULL(q.via, '') AS Via,
                 ISNULL(q.indicacionesprod, '') AS Indicaciones,
                 COALESCE(NULLIF(RTRIM(ISNULL(q.funcionario, '')), ''), NULLIF(RTRIM(ISNULL(q.iniciales, '')), ''), 'Quirófano') AS Responsable,
                 COALESCE(
+                    CASE WHEN q.modulo = 'FichaHospital' THEN mov.FechaEcuador ELSE NULL END,
+                    CASE WHEN q.modulo = 'FichaHospital' AND RTRIM(ISNULL(q.observaciones, '')) LIKE '%(____-__-__ __:__)'
+                         THEN TRY_CONVERT(DATETIME, LEFT(RIGHT(RTRIM(q.observaciones), 17), 16), 120)
+                         ELSE NULL END,
                     TRY_CAST(CONCAT(CONVERT(VARCHAR(10), q.fecha, 23), ' ', NULLIF(LTRIM(RTRIM(ISNULL(q.hora, ''))), '')) AS DATETIME),
                     CAST(ISNULL(q.fecha, GETDATE()) AS DATETIME)
-                ) AS FechaHora
+                ) AS FechaHora,
+                CASE WHEN q.modulo = 'FichaHospital' THEN NULLIF(LTRIM(RTRIM(ISNULL(q.hora, ''))), '') ELSE NULL END AS HoraAplicacion
             FROM dbo.qvt_productosUtilizados q
+            LEFT JOIN dbo.PRODUCTO p ON p.CODIGO = TRY_CAST(q.codigoprod AS INT)
             OUTER APPLY (SELECT SUM(d.Cantidad - d.Devuelto) AS Cantidad FROM dbo.vt_salidaClinicaLote d
                          WHERE d.Origen = 'QUI' AND d.IdRegistro = q.id AND q.modulo = 'FichaHospital') salida
+            OUTER APPLY (
+                SELECT TOP 1 DATEADD(HOUR, -5, im.fecha_movimiento) AS FechaEcuador
+                FROM dbo.ECONTAX_INVENTARIO_MOVIMIENTO im
+                WHERE q.modulo = 'FichaHospital'
+                  AND im.referencia_tipo = 'FARMACIA_DESPACHO'
+                  AND im.referencia = 'ORDEN:' + CAST(q.ordenId AS VARCHAR(20))
+                  AND im.codigo_producto = TRY_CAST(q.codigoprod AS INT)
+                  AND im.tipo_movimiento = 'SALIDA'
+                  AND im.observacion LIKE '%' + REPLACE(ISNULL(q.observaciones, ''), '[FARMACIA:ENTREGADO] ', '') + '%'
+                ORDER BY im.id_movimiento DESC
+            ) mov
             WHERE q.ordenId = @IdOrden
               AND (ISNULL(q.modulo, '') <> 'FichaHospital' OR salida.Cantidad > 0)
               AND ISNULL(q.estado, 'Vigente') IN ('Vigente', 'A')
@@ -1061,7 +1079,8 @@ public class FarmaciaService : IFarmaciaService
                 '' AS Via,
                 ISNULL(vm.med_indicaciones, '') AS Indicaciones,
                 'Consulta' AS Responsable,
-                ISNULL(vm.med_fecha, GETDATE()) AS FechaHora
+                ISNULL(vm.med_fecha, GETDATE()) AS FechaHora,
+                CAST(NULL AS VARCHAR(20)) AS HoraAplicacion
             FROM dbo.vt_medicinas vm
             LEFT JOIN dbo.PRODUCTO p ON p.CODIGO = vm.med_idProdu
             WHERE vm.med_id_orden = @IdOrden
@@ -1083,7 +1102,8 @@ public class FarmaciaService : IFarmaciaService
                 COALESCE(
                     TRY_CAST(CONCAT(CONVERT(VARCHAR(10), l.fecha, 23), ' ', NULLIF(LTRIM(RTRIM(ISNULL(l.hora, ''))), '')) AS DATETIME),
                     CAST(ISNULL(l.fecha, GETDATE()) AS DATETIME)
-                ) AS FechaHora
+                ) AS FechaHora,
+                CAST(NULL AS VARCHAR(20)) AS HoraAplicacion
             FROM dbo.qvt_ingliqadm l
             WHERE l.idOrden = @IdOrden
               AND ISNULL(l.estado, 'A') = 'A'

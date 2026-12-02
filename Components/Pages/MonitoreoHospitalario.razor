@@ -54,9 +54,12 @@
                             <div class="list-group position-absolute bg-white border rounded shadow-sm mt-1 w-100" style="z-index: 1050; max-height: 220px; overflow-y: auto;">
                                 @foreach (var ord in _ordenesActivas)
                                 {
-                                    <button type="button" class="list-group-item list-group-item-action py-1 px-2 small text-start"
+                                    <button type="button" class="list-group-item list-group-item-action py-1 px-2 small text-start d-flex justify-content-between align-items-center gap-2"
                                             @onmousedown="() => SeleccionarOrdenSugeridaAsync(ord)">
-                                        <strong>#@ord.IdOrdenAtencion</strong> | NHCL:@ord.Nhcl — @ord.Paciente <small class="text-muted">(@ord.Cliente)</small>
+                                        <span><strong>#@ord.IdOrdenAtencion</strong> | NHCL:@ord.Nhcl — @ord.Paciente <small class="text-muted">(@ord.Cliente)</small></span>
+                                        <span class="badge @(ord.EsAltaOCerrada ? "bg-secondary-subtle text-secondary border" : "bg-success-subtle text-success border") text-nowrap">
+                                            @(ord.EsAltaOCerrada ? "🔒 Alta / Solo lectura" : "🟢 En clínica")
+                                        </span>
                                     </button>
                                 }
                             </div>
@@ -68,7 +71,7 @@
                             <option value="0">-- Seleccione Paciente --</option>
                             @foreach (var ord in _ordenesActivas)
                             {
-                                <option value="@ord.IdOrdenAtencion">#@ord.IdOrdenAtencion | NHCL:@ord.Nhcl - @ord.Paciente (@ord.Cliente)</option>
+                                <option value="@ord.IdOrdenAtencion">@ord.IconoEstadoClinico #@ord.IdOrdenAtencion | NHCL:@ord.Nhcl - @ord.Paciente (@ord.Cliente) [@ord.EtiquetaEstadoClinico]</option>
                             }
                         </select>
                     </div>
@@ -116,7 +119,14 @@
                 Vista previa del monitoreo. Seleccione un paciente para habilitar el ingreso y guardado de información.
             </div>
         }
-        <fieldset disabled="@(_paciente is null)" class="m-0 p-0 border-0">
+        @if (_paciente is not null && _sheet.Cerrada)
+        {
+            <div class="alert alert-warning py-2 px-3 small fw-semibold no-print d-flex align-items-center gap-2">
+                <i class="bi bi-lock-fill"></i>
+                <span>Este paciente ya recibió el alta o su atención está cerrada. Vista en <strong>solo lectura</strong> (no se permiten ediciones).</span>
+            </div>
+        }
+        <fieldset disabled="@(_paciente is null || _sheet.Cerrada)" class="m-0 p-0 border-0">
         <div id="area-impresion-monitoreo">
             <!-- CABECERA DEL PACIENTE -->
             <div class="card monitoreo-panel mb-3">
@@ -752,7 +762,7 @@
         await Task.Yield();
         var tVias = KardexService.ObtenerViasAdministracionAsync();
         var tFunc = KardexService.ObtenerFuncionariosEnfermeriaAsync();
-        var tOrd = ModoModal ? Task.FromResult<List<OrdenActivaResumenDto>>([]) : KardexService.ObtenerOrdenesActivasAsync();
+        var tOrd = ModoModal ? Task.FromResult<List<OrdenActivaResumenDto>>([]) : KardexService.ObtenerOrdenesHospitalizacionCirugiaAsync(modalidad: "HOSPITALIZACION");
         var tStock = CargarCatalogoStockSedeAsync();
         await Task.WhenAll(tVias, tFunc, tOrd, tStock);
 
@@ -796,7 +806,7 @@
 
     private async Task BuscarOrdenesAsync()
     {
-        _ordenesActivas = await KardexService.ObtenerOrdenesActivasAsync(_filtroOrden);
+        _ordenesActivas = await KardexService.ObtenerOrdenesHospitalizacionCirugiaAsync(_filtroOrden, modalidad: "HOSPITALIZACION");
     }
 
     private async Task OnOrdenChangedAsync(ChangeEventArgs e)
@@ -820,7 +830,8 @@
         var tPac = KardexService.ObtenerCabeceraPacienteAsync(idOrden, nhcl);
         var tSheet = HospService.CargarMonitoreoHospitalarioAsync(idOrden, nhcl, hoja, Session.IdUser);
         var tRes = idOrden > 0 ? FarmaciaService.ObtenerReservasActivasOrdenAsync(idOrden, SucursalActivaId) : Task.FromResult(new List<ReservaActivaOrdenDto>());
-        await Task.WhenAll(tPac, tSheet, tRes);
+        var tSoloLectura = KardexService.OrdenEsSoloLecturaHospitalizacionAsync(idOrden);
+        await Task.WhenAll(tPac, tSheet, tRes, tSoloLectura);
 
         _paciente = await tPac;
         if (_paciente is not null)
@@ -828,6 +839,7 @@
             Nhcl = _paciente.Nhcl;
             Session.SeleccionarOrden(idOrden, Nhcl, _paciente.PacienteNombre);
             _sheet = await tSheet;
+            if (await tSoloLectura) _sheet.Cerrada = true;
             _reservasSoapOrden = (await tRes).Where(x => x.Origen == "RECETA_SOAP").ToList();
             await CargarCatalogoStockSedeAsync();
         }

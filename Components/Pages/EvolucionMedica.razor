@@ -35,13 +35,13 @@
                     <option value="0">-- Seleccionar Orden --</option>
                     @foreach (var ord in _ordenesActivas)
                     {
-                        <option value="@ord.IdOrdenAtencion">#@ord.IdOrdenAtencion | NHCL:@ord.Nhcl - @ord.Paciente (@ord.Cliente)</option>
+                        <option value="@ord.IdOrdenAtencion">@ord.IconoEstadoClinico #@ord.IdOrdenAtencion | NHCL:@ord.Nhcl - @ord.Paciente (@ord.Cliente) [@ord.EtiquetaEstadoClinico]</option>
                     }
                 </select>
             </div>
 
             <!-- Búsqueda Manual por Orden / NHCL con autocomplete -->
-            <BuscadorOrdenClinica @bind-Orden="IdOrdenInput" @bind-Nhcl="NhclInput" OnBuscar="CargarPorInputAsync" />
+            <BuscadorOrdenClinica @bind-Orden="IdOrdenInput" @bind-Nhcl="NhclInput" SoloHospitalizacionCirugia="true" OnBuscar="CargarPorInputAsync" />
 
             <div class="form-check form-switch ms-1">
                 <input class="form-check-input" type="checkbox" id="chkSoloOrden" @bind="FiltrarSoloOrdenActual" @bind:after="RecargarEvolucionesAsync" />
@@ -94,12 +94,20 @@
         </section>
     }
 
+    @if (Paciente is not null && _soloLectura)
+    {
+        <div class="alert alert-warning py-2 px-3 small fw-semibold d-flex align-items-center gap-2 mt-2">
+            <i class="bi bi-lock-fill"></i>
+            <span>Este paciente ya recibió el alta o su atención está cerrada. Vista en <strong>solo lectura</strong> (no se permiten ediciones).</span>
+        </div>
+    }
     <nav class="nav nav-tabs mt-3 mb-3" aria-label="Vista de evolución médica">
-        <button type="button" class="nav-link @(!_verArchivos ? "active" : null)" aria-pressed="@(!_verArchivos)" @onclick="() => _verArchivos = false">Evolución médica</button>
-        <button type="button" class="nav-link @(_verArchivos ? "active" : null)" aria-pressed="@_verArchivos" @onclick="() => _verArchivos = true">Archivos y seguimiento</button>
+        <button type="button" class="nav-link @(_tabActiva == "evolucion" ? "active" : null)" aria-pressed="@(_tabActiva == "evolucion")" @onclick='() => _tabActiva = "evolucion"'>Evolución médica</button>
+        <button type="button" class="nav-link @(_tabActiva == "ordenes" ? "active" : null)" aria-pressed="@(_tabActiva == "ordenes")" @onclick='() => _tabActiva = "ordenes"'>Órdenes</button>
+        <button type="button" class="nav-link @(_tabActiva == "archivos" ? "active" : null)" aria-pressed="@(_tabActiva == "archivos")" @onclick='() => _tabActiva = "archivos"'>Archivos y seguimiento</button>
     </nav>
-    <div hidden="@_verArchivos">
-    <div class="row g-3">
+    <div hidden="@(_tabActiva == "archivos")">
+    <div class="row g-3" hidden="@(_tabActiva != "evolucion")">
         <!-- Columna Izquierda: Registro de Nueva Evolución -->
         <div class="col-lg-5">
             <div class="card evolucion-panel h-100">
@@ -114,6 +122,7 @@
                     }
                 </div>
                 <div class="card-body">
+                    <fieldset disabled="@_soloLectura" class="m-0 p-0 border-0">
                     <div class="row g-2 mb-2">
                         <div class="col-6">
                             <label class="form-label small fw-semibold">Fecha de Evolución</label>
@@ -129,9 +138,10 @@
                                       placeholder="Describa el estado clínico actual del paciente, respuesta al tratamiento, constantes relevantes y ajustes terapéuticos..."></textarea>
                         </div>
                     </div>
-                    <SaveButton class="btn btn-sm btn-primary w-100" OnClick="GuardarEvolucionAsync">
+                    <SaveButton class="btn btn-sm btn-primary w-100" OnClick="GuardarEvolucionAsync" Disabled="@_soloLectura">
                         <i class="bi bi-floppy-fill me-1"></i>@(EvolucionForm.IdEvolucion > 0 ? "Actualizar Evolución" : "Registrar Nota de Evolución")
                     </SaveButton>
+                    </fieldset>
                 </div>
             </div>
         </div>
@@ -175,12 +185,15 @@
                                             <i class="bi bi-eyedropper me-1"></i>@(esActivaEv ? "Viendo" : "Ver medicación")
                                         </button>
                                     }
-                                    <button class="btn btn-sm btn-outline-secondary py-0 px-2" @onclick="() => SeleccionarParaEditar(ev)" title="Editar">
-                                        <i class="bi bi-pencil"></i>
-                                    </button>
-                                    <button class="btn btn-sm btn-outline-danger py-0 px-2" @onclick="() => EliminarEvolucionAsync(ev.IdEvolucion)" title="Anular">
-                                        <i class="bi bi-trash"></i>
-                                    </button>
+                                    @if (!_soloLectura)
+                                    {
+                                        <button class="btn btn-sm btn-outline-secondary py-0 px-2" @onclick="() => SeleccionarParaEditar(ev)" title="Editar">
+                                            <i class="bi bi-pencil"></i>
+                                        </button>
+                                        <button class="btn btn-sm btn-outline-danger py-0 px-2" @onclick="() => EliminarEvolucionAsync(ev.IdEvolucion)" title="Anular">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    }
                                 </div>
                             </div>
 
@@ -219,11 +232,14 @@
                               VentanaEvolucionDesde="@ventanaEv.Desde"
                               VentanaEvolucionHasta="@ventanaEv.Hasta"
                               EtiquetaVentanaEvolucion="@ventanaEv.Etiqueta"
+                              MostrarMedicacion="@(_tabActiva == "evolucion")"
+                              MostrarServicios="@(_tabActiva == "ordenes")"
+                              SoloLectura="@_soloLectura"
                               OnOrdenesActualizadas="RecargarEvolucionesAsync" />
     </div>
-    @if (_verArchivos)
+    @if (_tabActiva == "archivos")
     {
-        <ArchivosSeguimiento Orden="@(CargandoInicial || Paciente is null ? 0 : IdOrden)" Nhcl="@(Paciente?.Nhcl ?? 0)" Origen="Evolución médica" Editable="@(Paciente is not null)" Evoluciones="@Evoluciones.Where(x => x.IdOrden == IdOrden).ToList()" />
+        <ArchivosSeguimiento Orden="@(CargandoInicial || Paciente is null ? 0 : IdOrden)" Nhcl="@(Paciente?.Nhcl ?? 0)" Origen="Evolución médica" Editable="@(Paciente is not null && !_soloLectura)" Evoluciones="@Evoluciones.Where(x => x.IdOrden == IdOrden).ToList()" />
     }
 </div>
 
@@ -232,7 +248,8 @@
     [Parameter] public int Nhcl { get; set; }
     [Parameter] public bool ModoModal { get; set; }
 
-    private bool _verArchivos;
+    private string _tabActiva = "evolucion";
+    private bool _soloLectura;
     private OrdenesClinicasSoapPanel? _ordenesPanel;
 
     private int IdOrdenInput { get; set; }
@@ -293,7 +310,7 @@
 
         if (_ordenesActivas.Count == 0)
         {
-            _ordenesActivas = await KardexService.ObtenerOrdenesActivasAsync(top: 50);
+            _ordenesActivas = await KardexService.ObtenerOrdenesHospitalizacionCirugiaAsync(top: 60);
         }
 
         if (IdOrden <= 0 && Nhcl > 0)
@@ -408,7 +425,11 @@
         MensajeAlerta = null;
         if (IdOrden > 0)
         {
-            Paciente = await KardexService.ObtenerEncabezadoPacienteAsync(IdOrden, Nhcl);
+            var tPac = KardexService.ObtenerEncabezadoPacienteAsync(IdOrden, Nhcl);
+            var tSolo = KardexService.OrdenEsSoloLecturaHospitalizacionAsync(IdOrden);
+            await Task.WhenAll(tPac, tSolo);
+            Paciente = await tPac;
+            _soloLectura = await tSolo;
             if (Paciente != null && Nhcl <= 0)
             {
                 Nhcl = Paciente.Nhcl;
