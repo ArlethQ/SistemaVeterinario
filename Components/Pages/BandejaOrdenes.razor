@@ -31,8 +31,9 @@
     <ul class="bandeja-estados" aria-label="Resumen de órdenes">
         <li class="bandeja-estado pendientes"><i class="bi bi-clock" aria-hidden="true"></i><span>Pendientes <small>(cola de ingreso)</small></span><strong>@(PendientesIngreso.Count() - IngresosEnProceso)</strong></li>
         <li class="bandeja-estado proceso"><i class="bi bi-arrow-repeat" aria-hidden="true"></i><span>En proceso <small>(ingresando)</small></span><strong>@IngresosEnProceso</strong></li>
-        <li class="bandeja-estado hospital"><i class="bi bi-hospital" aria-hidden="true"></i><span>Hospitalizados</span><strong>@Hospitalizados.Count(x => x.RequiereHospitalizacion)</strong></li>
-        <li class="bandeja-estado cirugia"><i class="bi bi-scissors" aria-hidden="true"></i><span>Cirugía</span><strong>@Hospitalizados.Count(x => x.RequiereCirugia)</strong></li>
+        <li class="bandeja-estado hospital"><i class="bi bi-hospital" aria-hidden="true"></i><span>Hospitalizados <small>sin cirugía</small></span><strong>@Hospitalizados.Count(x => x.RequiereHospitalizacion && !x.RequiereCirugia)</strong></li>
+        <li class="bandeja-estado hosp-cirugia"><i class="bi bi-heart-pulse" aria-hidden="true"></i><span>Hospitalizados <small>con cirugía</small></span><strong>@Hospitalizados.Count(x => x.RequiereHospitalizacion && x.RequiereCirugia)</strong></li>
+        <li class="bandeja-estado cirugia"><i class="bi bi-scissors" aria-hidden="true"></i><span>Cirugía <small>sin hospitalización</small></span><strong>@Hospitalizados.Count(x => !x.RequiereHospitalizacion && x.RequiereCirugia)</strong></li>
     </ul>
 
     <section class="card bandeja-lista" aria-label="Cola de ingreso">

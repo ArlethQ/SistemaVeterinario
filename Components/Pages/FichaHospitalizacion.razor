@@ -292,19 +292,20 @@
                                                  Deshabilitado="@(_sheet.Cerrada || _guardando)" OnAgregar="AsignarMedicacion" />
                     <div class="small text-muted px-3 py-1 no-print">Escribe cualquier marca (ej. X) por cada dosis aplicada. Al guardar la hoja se descarga del inventario (primero lo reservado en Evolución) y pasa a prefacturación. Los medicamentos escritos manualmente no afectan inventario.</div>
                 }
+                @AlertaSeccion("medicacion")
                 <div class="table-responsive">
                     <table class="table table-bordered table-sm align-middle mb-0 text-center" style="font-size: 0.74rem;">
                         <thead class="table-light">
                             <tr>
                                 <th class="ficha-col-indice" style="width:28px;">#</th>
                                 <th class="ficha-col-nombre" style="min-width:170px;">Medicamento</th>
-                                <th class="ficha-col-numero" style="width:62px;">mg/kg</th>
-                                <th class="ficha-col-numero" style="width:58px;">ml</th>
+                                <th class="ficha-col-numero" style="min-width:68px;">mg/kg</th>
+                                <th class="ficha-col-numero" style="min-width:74px;">ml</th>
                                 <th style="min-width:85px;">Vía</th>
                                 <th style="min-width:90px;">Ritmo</th>
                                 @foreach (var hr in Matriz24HorasBaseDto.HorasOrden)
                                 {
-                                    <th class="ficha-col-hora @(hr >= 19 || hr <= 6 ? "ficha-col-noche bg-dark text-white" : "bg-info bg-opacity-25")" style="min-width:34px;">@hr</th>
+                                    <th class="ficha-col-hora @(hr >= 19 || hr <= 6 ? "ficha-col-noche bg-dark text-white" : "bg-info bg-opacity-25")" style="min-width:24px;">@hr</th>
                                 }
                             </tr>
                         </thead>
@@ -337,7 +338,7 @@
                                     <td class="p-1">
                                         <input @key="@($"ml-{row.Fila}-{_versionValidacionStock}")"
                                                type="number" min="0" step="0.01" class="form-control form-control-sm ficha-numero px-1 py-0 text-center"
-                                               value="@(row.Ml?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty)"
+                                               value="@(row.Ml?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty)"
                                                @onchange="e => OnMlMedicacionChanged(row, e)"
                                                disabled="@_sheet.Cerrada" />
                                     </td>
@@ -362,13 +363,15 @@
                                     @foreach (var hr in Matriz24HorasBaseDto.HorasOrden)
                                     {
                                         int hLocal = hr;
-                                        <td class="p-0">
+                                        var valHora = row.GetValorHora(hLocal);
+                                        var estaGuardada = _aplicacionesGuardadasBloque1.ContainsKey($"Medicacion/{row.Fila}/{hLocal}");
+                                        <td class="p-0 @(estaGuardada ? "bg-light" : "")">
                                             <input @key="@($"hr-{row.Fila}-{hLocal}-{_versionValidacionStock}")"
-                                                   type="text" class="form-control form-control-sm border-0 px-0 py-1 text-center fw-bold"
-                                                   style="font-size:0.72rem;"
-                                                   value="@row.GetValorHora(hLocal)"
+                                                   type="text" class="form-control form-control-sm border-0 px-0 py-1 text-center fw-bold ficha-hora-input @(estaGuardada ? "bg-light text-secondary" : "")"
+                                                   value="@valHora"
+                                                   title="@(estaGuardada ? $"{valHora} (ya descargado)" : valHora)"
                                                    @onchange="e => OnHoraMedicacionChanged(row, hLocal, e)"
-                                                   disabled="@_sheet.Cerrada" />
+                                                   disabled="@(_sheet.Cerrada || estaGuardada)" />
                                         </td>
                                     }
                                 </tr>
@@ -1176,7 +1179,29 @@
 
     private Dictionary<int, (decimal Disponible, decimal ReservadoEnOrden, string Unidad)> _stockDisponibleFicha = new();
     private Dictionary<string, decimal> _aplicacionesGuardadasBloque1 = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _alertasSeccion = new(StringComparer.OrdinalIgnoreCase);
     private int _versionValidacionStock;
+
+    private RenderFragment AlertaSeccion(string claveSeccion) => __builder =>
+    {
+        if (_alertasSeccion.TryGetValue(claveSeccion, out var msg) && !string.IsNullOrWhiteSpace(msg))
+        {
+            <div class="alert alert-danger alert-dismissible fade show py-2 px-3 mx-3 my-2 small d-flex align-items-center justify-content-between no-print" role="alert">
+                <span><i class="bi bi-exclamation-triangle-fill me-2"></i>@msg</span>
+                <button type="button" class="btn-close py-2" aria-label="Cerrar" @onclick="() => _alertasSeccion.Remove(claveSeccion)"></button>
+            </div>
+        }
+    };
+
+    private void MostrarAlertaSeccion(string claveSeccion, string mensaje)
+    {
+        _alertasSeccion[claveSeccion] = mensaje;
+    }
+
+    private void LimpiarAlertaSeccion(string claveSeccion)
+    {
+        _alertasSeccion.Remove(claveSeccion);
+    }
 
     private void RegistrarAplicacionesGuardadasBloque1()
     {
@@ -1212,8 +1237,7 @@
     private decimal CalcularConsumoPendienteBloque1(int codProd)
     {
         if (_sheet.DetalleActualizado is null) return 0m;
-        decimal nuevoTotal = 0m;
-        decimal yaGuardado = 0m;
+        decimal consumoNuevo = 0m;
 
         foreach (var fila in _sheet.Bloque1Medicacion)
         {
@@ -1222,18 +1246,18 @@
                 continue;
 
             var mlFila = fila.Ml ?? 0m;
+            if (mlFila <= 0) continue;
+
             foreach (var hr in Matriz24HorasBaseDto.HorasOrden)
             {
                 var claveHora = $"{clave}/{hr}";
                 var tieneMarca = !string.IsNullOrWhiteSpace(fila.GetValorHora(hr));
-                if (tieneMarca && mlFila > 0)
-                    nuevoTotal += mlFila;
-                if (_aplicacionesGuardadasBloque1.TryGetValue(claveHora, out var mlPrev))
-                    yaGuardado += mlPrev;
+                if (tieneMarca && !_aplicacionesGuardadasBloque1.ContainsKey(claveHora))
+                    consumoNuevo += mlFila;
             }
         }
 
-        return nuevoTotal - yaGuardado;
+        return consumoNuevo;
     }
 
     private void OnMlMedicacionChanged(FichaBloque1MedicacionDto row, ChangeEventArgs e)
@@ -1247,26 +1271,37 @@
         if (_sheet.DetalleActualizado?.ProductosCatalogo.TryGetValue(clave, out var codProd) == true
             && _stockDisponibleFicha.TryGetValue(codProd, out var infoStock))
         {
-            var anterior = row.Ml;
-            row.Ml = nuevoMl;
-
-            var netoNuevo = CalcularConsumoPendienteBloque1(codProd);
-            if ((nuevoMl ?? 0m) > infoStock.Disponible || netoNuevo > infoStock.Disponible)
+            if ((nuevoMl ?? 0m) > infoStock.Disponible)
             {
-                row.Ml = anterior;
+                row.Ml = Math.Round(infoStock.Disponible, 2);
                 _versionValidacionStock++;
-                _esError = true;
-                _mensajeAlerta = $"No hay suficientes existencias de {row.Medicacion}. Disponible para esta orden: {infoStock.Disponible:0.##} {infoStock.Unidad}.";
-                return;
+                MostrarAlertaSeccion("medicacion", $"No hay suficientes existencias de {row.Medicacion}. Disponible para esta orden: {infoStock.Disponible:0.##} {infoStock.Unidad}.");
             }
-        }
-        else
-        {
-            row.Ml = nuevoMl;
+            else
+            {
+                row.Ml = nuevoMl;
+                LimpiarAlertaSeccion("medicacion");
+            }
+
+            // Si ya había marcas nuevas en esta fila y ahora exceden el disponible, adaptar las marcas al nuevo ml
+            var netoNuevo = CalcularConsumoPendienteBloque1(codProd);
+            if (netoNuevo > infoStock.Disponible)
+            {
+                foreach (var hr in Matriz24HorasBaseDto.HorasOrden.Reverse())
+                {
+                    if (CalcularConsumoPendienteBloque1(codProd) <= infoStock.Disponible) break;
+                    var claveHora = $"{clave}/{hr}";
+                    if (!_aplicacionesGuardadasBloque1.ContainsKey(claveHora) && !string.IsNullOrWhiteSpace(row.GetValorHora(hr)))
+                        row.SetValorHora(hr, string.Empty);
+                }
+                _versionValidacionStock++;
+                MostrarAlertaSeccion("medicacion", $"Se ajustaron las dosis marcadas de {row.Medicacion} al máximo disponible ({infoStock.Disponible:0.##} {infoStock.Unidad}).");
+            }
+            return;
         }
 
-        if (_esError && _mensajeAlerta?.Contains("existencias", StringComparison.OrdinalIgnoreCase) == true)
-            _mensajeAlerta = null;
+        row.Ml = nuevoMl;
+        LimpiarAlertaSeccion("medicacion");
     }
 
     private void OnHoraMedicacionChanged(FichaBloque1MedicacionDto row, int hora, ChangeEventArgs e)
@@ -1277,8 +1312,7 @@
         if (string.IsNullOrWhiteSpace(nuevoValor))
         {
             row.SetValorHora(hora, string.Empty);
-            if (_esError && _mensajeAlerta?.Contains("existencias", StringComparison.OrdinalIgnoreCase) == true)
-                _mensajeAlerta = null;
+            LimpiarAlertaSeccion("medicacion");
             return;
         }
 
@@ -1290,8 +1324,7 @@
             {
                 row.SetValorHora(hora, anterior);
                 _versionValidacionStock++;
-                _esError = true;
-                _mensajeAlerta = $"Ingrese primero la cantidad (ml / dosis) de {row.Medicacion} antes de marcar la aplicación.";
+                MostrarAlertaSeccion("medicacion", $"Ingrese primero la cantidad (ml / dosis) de {row.Medicacion} antes de marcar la aplicación.");
                 return;
             }
 
@@ -1304,8 +1337,7 @@
                 {
                     row.SetValorHora(hora, anterior);
                     _versionValidacionStock++;
-                    _esError = true;
-                    _mensajeAlerta = $"No hay suficientes existencias de {row.Medicacion}. Disponible para esta orden: {infoStock.Disponible:0.##} {infoStock.Unidad}, intentando usar: {netoNuevo:0.##} {infoStock.Unidad}.";
+                    MostrarAlertaSeccion("medicacion", $"No hay suficientes existencias de {row.Medicacion}. Disponible para esta orden: {infoStock.Disponible:0.##} {infoStock.Unidad}, intentando usar: {netoNuevo:0.##} {infoStock.Unidad}.");
                     return;
                 }
             }
@@ -1315,9 +1347,7 @@
             row.SetValorHora(hora, nuevoValor);
         }
 
-        if (_esError && (_mensajeAlerta?.Contains("existencias", StringComparison.OrdinalIgnoreCase) == true
-            || _mensajeAlerta?.Contains("cantidad (ml / dosis)", StringComparison.OrdinalIgnoreCase) == true))
-            _mensajeAlerta = null;
+        LimpiarAlertaSeccion("medicacion");
     }
 
     private void AsignarMedicacion(FarmacoStockDto producto)

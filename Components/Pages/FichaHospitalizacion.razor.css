@@ -156,6 +156,15 @@
     box-shadow: none;
     text-align: center;
     white-space: nowrap !important;
+    min-width: 24px !important;
+    width: 24px;
+    padding-inline: 1px !important;
+}
+
+.ficha-ajustada .table-responsive input.ficha-hora-input {
+    min-width: 22px;
+    font-size: 0.7rem !important;
+    text-overflow: ellipsis;
 }
 
 .ficha-ajustada .table-responsive th.ficha-col-noche {
@@ -164,15 +173,26 @@
 }
 
 .ficha-ajustada .table-responsive table thead th.ficha-col-numero {
-    width: clamp(3rem, 5%, 5rem) !important;
+    width: 68px !important;
+    min-width: 68px !important;
     text-align: center;
 }
 
 .ficha-ajustada .table-responsive input.ficha-numero {
     display: block;
-    max-width: 5rem;
+    width: 100%;
+    min-width: 58px;
+    max-width: 5.5rem;
     margin-inline: auto;
     text-align: center;
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+
+.ficha-ajustada .table-responsive input.ficha-numero::-webkit-inner-spin-button,
+.ficha-ajustada .table-responsive input.ficha-numero::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
 }
 
 @media screen {

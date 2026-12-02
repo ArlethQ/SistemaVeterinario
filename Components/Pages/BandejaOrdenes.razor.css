@@ -67,7 +67,7 @@
 
 .bandeja-estados {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: .7rem;
     list-style: none;
     margin: 0;
@@ -130,6 +130,7 @@
 .pendientes { --estado-fondo: #fffbf3; --estado-color: #985400; --estado-cifra: #ffedc9; }
 .proceso { --estado-fondo: #f2f8ff; --estado-color: #095da3; --estado-cifra: #d9edff; }
 .hospital { --estado-fondo: #eff9f6; --estado-color: #08745d; --estado-cifra: #d0f2e8; }
+.hosp-cirugia { --estado-fondo: #fff4f6; --estado-color: #b4235a; --estado-cifra: #ffd9e6; }
 .cirugia { --estado-fondo: #f7f2ff; --estado-color: #6533aa; --estado-cifra: #ece1ff; }
 
 .bandeja-lista {

@@ -122,17 +122,33 @@
                         <div class="col-md-4">
                             <label class="form-label small fw-semibold">Cant. y Presentación</label>
                             <div class="input-group input-group-sm">
-                                <input type="number" min="1" step="1" class="form-control" style="max-width: 72px;" onkeydown="return event.key !== '-'"
-                                       @bind="_nuevoMedicamento.Cantidad" @bind:after="ActualizarCantidadLetras" />
-                                <select class="form-select" @bind="_modoDespachoReceta" @bind:after="ActualizarCantidadLetras">
+                                <input @key="@($"cant-rec-{_versionCantidadReceta}")"
+                                       type="number" min="1"
+                                       max="@(TieneControlStockReceta ? Math.Max(1, MaxCantidadInputReceta) : (int?)null)"
+                                       step="1" class="form-control" style="max-width: 72px;" onkeydown="return event.key !== '-'"
+                                       value="@((int)Math.Round(_nuevoMedicamento.Cantidad))"
+                                       @oninput="OnCantidadRecetaInput"
+                                       @onchange="OnCantidadRecetaInput" />
+                                <select class="form-select" value="@_modoDespachoReceta" @onchange="OnModoDespachoRecetaChanged">
                                     <option value="UNIDAD">@UnidadProductoReceta</option>
-                                    <option value="PAQUETE">@(FactorProductoReceta > 1m ? $"Paquete (×{FactorProductoReceta:G29} {UnidadProductoReceta})" : "Paquete")</option>
+                                    @if (FactorProductoReceta > 1m)
+                                    {
+                                        <option value="PAQUETE" disabled="@(TieneControlStockReceta && MaxPaquetesReceta <= 0)">
+                                            Paquete (×@FactorProductoReceta.ToString("G29") @UnidadProductoReceta)@(TieneControlStockReceta && MaxPaquetesReceta <= 0 ? " · sin stock" : "")
+                                        </option>
+                                    }
                                 </select>
                             </div>
                             @if (_modoDespachoReceta == "PAQUETE" && FactorProductoReceta > 1m)
                             {
                                 <small class="text-primary d-block mt-1 fw-semibold" style="font-size:.72rem;">
                                     = @CantidadBaseRecetaCalculada.ToString("0.##") @UnidadProductoReceta
+                                </small>
+                            }
+                            @if (TieneControlStockReceta)
+                            {
+                                <small class="@(StockDisponibleReceta <= 0 ? "text-danger" : "text-muted") d-block mt-1" style="font-size:.72rem;">
+                                    Disponible: <strong>@StockDisponibleReceta.ToString("0.##") @UnidadProductoReceta</strong>@(FactorProductoReceta > 1m ? $" (máx. {MaxPaquetesReceta} paq.)" : "")
                                 </small>
                             }
                         </div>
@@ -663,6 +679,39 @@ else
         ? Math.Round(_nuevoMedicamento.Cantidad * FactorProductoReceta, 4)
         : _nuevoMedicamento.Cantidad;
 
+    private int _versionCantidadReceta;
+    private FarmacoStockDto? StockProductoRecetaSeleccionado =>
+        _productoRecetaSeleccionado is null
+            ? null
+            : _stockAplicadoSede.FirstOrDefault(s =>
+                s.Id == _productoRecetaSeleccionado.Id.ToString()
+                || (!string.IsNullOrWhiteSpace(_productoRecetaSeleccionado.Codigo)
+                    && string.Equals(s.Number, _productoRecetaSeleccionado.Codigo, StringComparison.OrdinalIgnoreCase)));
+
+    private bool TieneControlStockReceta =>
+        _productoRecetaSeleccionado is not null && StockProductoRecetaSeleccionado is not null;
+
+    private decimal StockDisponibleReceta
+    {
+        get
+        {
+            var st = StockProductoRecetaSeleccionado;
+            if (st is null || _productoRecetaSeleccionado is null) return 0m;
+            var bruto = Math.Min(st.Inventory, st.Available + st.ReservadoEnOrden);
+            var codStr = _productoRecetaSeleccionado.Id.ToString();
+            var yaEnLista = _medicinasTrabajo
+                .Where(x => string.Equals(x.Item.CodigoProd, codStr, StringComparison.OrdinalIgnoreCase))
+                .Sum(x => x.Item.Cantidad);
+            return Math.Max(0m, bruto - yaEnLista);
+        }
+    }
+
+    private int MaxUnidadesReceta => (int)Math.Floor(StockDisponibleReceta);
+    private int MaxPaquetesReceta => FactorProductoReceta > 1m
+        ? (int)Math.Floor(StockDisponibleReceta / FactorProductoReceta)
+        : MaxUnidadesReceta;
+    private int MaxCantidadInputReceta => _modoDespachoReceta == "PAQUETE" ? MaxPaquetesReceta : MaxUnidadesReceta;
+
     private List<FarmacoStockDto> _stockAplicadoSede = [];
     private List<FarmacoStockDto> _sugerenciasAplicado = [];
     private bool _mostrarSugerenciasAplicado;
@@ -925,7 +974,111 @@ else
         _nuevoMedicamento.CodigoProd = prod.Id.ToString();
         _nuevoMedicamento.Descripcionamento = prod.Descripcion;
         _nuevoMedicamento.Precio = prod.Precio ?? 0m;
+        if (TieneControlStockReceta && _nuevoMedicamento.Cantidad > MaxUnidadesReceta && MaxUnidadesReceta > 0)
+        {
+            _nuevoMedicamento.Cantidad = MaxUnidadesReceta;
+            _versionCantidadReceta++;
+        }
+        else if (_nuevoMedicamento.Cantidad <= 0)
+        {
+            _nuevoMedicamento.Cantidad = 1;
+            _versionCantidadReceta++;
+        }
         _mostrarSugerenciasMed = false;
+        ActualizarCantidadLetras();
+    }
+
+    private void OnCantidadRecetaInput(ChangeEventArgs e)
+    {
+        var texto = e.Value?.ToString()?.Trim();
+        if (string.IsNullOrWhiteSpace(texto))
+        {
+            _nuevoMedicamento.Cantidad = 1;
+            ActualizarCantidadLetras();
+            return;
+        }
+
+        if (!int.TryParse(texto, out var val) || val < 1)
+            val = 1;
+
+        if (TieneControlStockReceta)
+        {
+            var maxPermitido = MaxCantidadInputReceta;
+            if (maxPermitido <= 0)
+            {
+                _nuevoMedicamento.Cantidad = 1;
+                _versionCantidadReceta++;
+                _esError = true;
+                _mensaje = $"No hay stock disponible de {_nuevoMedicamento.Descripcionamento} en esta sucursal.";
+                ActualizarCantidadLetras();
+                return;
+            }
+            if (val > maxPermitido)
+            {
+                val = maxPermitido;
+                _versionCantidadReceta++;
+                _esError = true;
+                _mensaje = _modoDespachoReceta == "PAQUETE"
+                    ? $"Solo hay {StockDisponibleReceta:0.##} {UnidadProductoReceta} disponibles (máximo {maxPermitido} paquete(s))."
+                    : $"Solo hay {StockDisponibleReceta:0.##} {UnidadProductoReceta} disponibles en esta sucursal.";
+            }
+            else if (_esError && _mensaje?.Contains("disponibles", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                _mensaje = null;
+            }
+        }
+
+        _nuevoMedicamento.Cantidad = val;
+        ActualizarCantidadLetras();
+    }
+
+    private void OnModoDespachoRecetaChanged(ChangeEventArgs e)
+    {
+        var nuevoModo = e.Value?.ToString() == "PAQUETE" ? "PAQUETE" : "UNIDAD";
+        if (nuevoModo == _modoDespachoReceta) return;
+
+        var cantActual = Math.Max(1m, _nuevoMedicamento.Cantidad);
+        var factor = FactorProductoReceta;
+
+        if (nuevoModo == "PAQUETE" && factor > 1m)
+        {
+            if (TieneControlStockReceta && MaxPaquetesReceta <= 0)
+            {
+                _modoDespachoReceta = "UNIDAD";
+                _versionCantidadReceta++;
+                _esError = true;
+                _mensaje = $"No alcanza para 1 paquete completo (requiere {factor:G29} {UnidadProductoReceta}, disponible: {StockDisponibleReceta:0.##} {UnidadProductoReceta}).";
+                ActualizarCantidadLetras();
+                return;
+            }
+
+            // Redondear hacia arriba al convertir unidades a paquetes (ej: 25 ml -> 5 paq., 28 ml -> 6 paq.)
+            var paquetes = (int)Math.Ceiling(cantActual / factor);
+            if (paquetes < 1) paquetes = 1;
+            if (TieneControlStockReceta && paquetes > MaxPaquetesReceta)
+            {
+                paquetes = MaxPaquetesReceta;
+                _esError = true;
+                _mensaje = $"Se ajustó al máximo disponible: {paquetes} paquete(s) ({paquetes * factor:0.##} {UnidadProductoReceta}).";
+            }
+            _modoDespachoReceta = "PAQUETE";
+            _nuevoMedicamento.Cantidad = paquetes;
+            _versionCantidadReceta++;
+        }
+        else if (nuevoModo == "UNIDAD")
+        {
+            var unidades = factor > 1m && _modoDespachoReceta == "PAQUETE"
+                ? (int)Math.Round(cantActual * factor)
+                : (int)Math.Round(cantActual);
+            if (unidades < 1) unidades = 1;
+            if (TieneControlStockReceta && MaxUnidadesReceta > 0 && unidades > MaxUnidadesReceta)
+                unidades = MaxUnidadesReceta;
+
+            _modoDespachoReceta = "UNIDAD";
+            _nuevoMedicamento.Cantidad = unidades;
+            _versionCantidadReceta++;
+        }
+
         ActualizarCantidadLetras();
     }
 
@@ -974,6 +1127,17 @@ else
                 _productoRecetaSeleccionado = exacto;
                 _nuevoMedicamento.CodigoProd = exacto.Id.ToString();
                 _nuevoMedicamento.Descripcionamento = exacto.Descripcion;
+            }
+        }
+
+        if (TieneControlStockReceta)
+        {
+            var cantBase = CantidadBaseRecetaCalculada;
+            if (StockDisponibleReceta <= 0 || cantBase > StockDisponibleReceta)
+            {
+                _esError = true;
+                _mensaje = $"Stock insuficiente de {_nuevoMedicamento.Descripcionamento}. Disponible: {StockDisponibleReceta:0.##} {UnidadProductoReceta}, intentando apartar: {cantBase:0.##} {UnidadProductoReceta}.";
+                return Task.CompletedTask;
             }
         }
 
