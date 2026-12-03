@@ -564,7 +564,7 @@ public class KardexService : IKardexService
             if (_farmaciaService is not null)
             {
                 var okRev = await _farmaciaService.RevertirSalidaClinicaDirectaAsync(
-                    "QUI", idRegistro, ordenId, 1, 1, "Eliminación de registro en Kardex de Enfermería");
+                    "QUI", idRegistro, ordenId, 0, _session.IdUser, "Eliminación de registro en Kardex de Enfermería");
                 if (okRev)
                 {
                     return (true, "Registro eliminado y unidades reintegradas al inventario.");

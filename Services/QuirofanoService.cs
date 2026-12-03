@@ -476,7 +476,7 @@ public class QuirofanoService : IQuirofanoService
         {
             if (_farmaciaService is not null)
             {
-                return await _farmaciaService.RevertirSalidaClinicaDirectaAsync("QUI", idProducto, idOrden, 1, 1, "Retiro de insumo en quirófano");
+                return await _farmaciaService.RevertirSalidaClinicaDirectaAsync("QUI", idProducto, idOrden, 0, _session.IdUser, "Retiro de insumo en quirófano");
             }
 
             return await _db.ExecuteAsync("DELETE FROM qvt_productosUtilizados WHERE id = @Id AND ordenId = @OrdenId AND ISNULL(observaciones, '') NOT LIKE '%[[]FARMACIA:ENTREGADO]%'", new { Id = idProducto, OrdenId = idOrden }) > 0;

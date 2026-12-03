@@ -900,7 +900,7 @@ public partial class HospitalizacionService : IHospitalizacionService
         if (_farmaciaService is not null)
         {
             await _farmaciaService.LiberarReservasSobrantesOrdenAsync(
-                idOrden, 1, 1, "Liberación automática de reserva no utilizada al cerrar Ficha 24h");
+                idOrden, 0, _session.IdUser, "Liberación automática de reserva no utilizada al cerrar Ficha 24h");
         }
     }
 
@@ -1173,7 +1173,7 @@ public partial class HospitalizacionService : IHospitalizacionService
         if (_farmaciaService is not null)
         {
             await _farmaciaService.LiberarReservasSobrantesOrdenAsync(
-                idOrden, 1, 1, "Liberación automática de reserva no utilizada al cerrar Monitoreo 24h");
+                idOrden, 0, _session.IdUser, "Liberación automática de reserva no utilizada al cerrar Monitoreo 24h");
         }
     }
 
@@ -1485,7 +1485,7 @@ public partial class HospitalizacionService : IHospitalizacionService
 
         if (_farmaciaService is not null)
         {
-            return await _farmaciaService.RevertirSalidaClinicaDirectaAsync("MON", idRegistro, idOrden, 1, 1, "Retiro en Monitoreo 24h");
+            return await _farmaciaService.RevertirSalidaClinicaDirectaAsync("MON", idRegistro, idOrden, 0, _session.IdUser, "Retiro en Monitoreo 24h");
         }
 
         const string sql = @"
