@@ -25,11 +25,28 @@
             {
                 <div class="alert @(_error ? "alert-danger" : "alert-success")" role="status">@_mensaje</div>
             }
+            <button type="button" class="btn btn-outline-secondary mb-3" disabled="@(_consultando || _guardando)" @onclick="ConsultarCertificadoAsync">
+                @(_consultando ? "Consultando…" : "Actualizar estado del certificado")
+            </button>
+            @if (_disponible && _tieneCertificado && !_confirmarQuitar)
+            {
+                <button type="button" class="btn btn-outline-danger mb-3" disabled="@(_consultando || _guardando)" @onclick="() => _confirmarQuitar = true">Quitar certificado</button>
+            }
+            @if (_confirmarQuitar)
+            {
+                <div class="alert alert-warning">
+                    <p>Se quitarán el certificado y la contraseña guardados para la firma clínica de tu cuenta en esta empresa.</p>
+                    <button type="button" class="btn btn-danger" disabled="@_guardando" @onclick="QuitarAsync">Confirmar retiro</button>
+                    <button type="button" class="btn btn-outline-secondary" disabled="@_guardando" @onclick="() => _confirmarQuitar = false">Cancelar</button>
+                </div>
+            }
             @if (_disponible)
             {
-                <fieldset disabled="@_guardando">
-                    <label class="form-label d-block">Certificado .p12 o .pfx
-                        <InputFile class="form-control" accept=".p12,.pfx" OnChange="SeleccionarArchivo" @key="_selector" />
+                <fieldset disabled="@(_guardando || _consultando || _confirmarQuitar)">
+                    <label class="perfil-certificado-carga position-relative d-block rounded border bg-light p-4 text-center mb-3">
+                        <span class="d-block fw-semibold">@(_archivo?.Name ?? "Arrastra el certificado aquí o elige un archivo")</span>
+                        <small class="text-muted">.p12 o .pfx · Hasta 1 MB</small>
+                        <InputFile class="position-absolute top-0 start-0 w-100 h-100 opacity-0" style="cursor: pointer" accept=".p12,.pfx" aria-label="Elegir certificado .p12 o .pfx" OnChange="SeleccionarArchivo" @key="_selector" />
                     </label>
                     <label class="form-label d-block mb-3">Contraseña del certificado
                         <input class="form-control" type="password" autocomplete="off" maxlength="1024" @bind="_clave" @bind:event="oninput" />
@@ -45,14 +62,22 @@
 
 @code {
     private bool _disponible, _tieneCertificado, _guardando, _error;
+    private bool _consultando, _confirmarQuitar;
     private int _selector;
     private string _clave = "";
     private string? _mensaje;
     private IBrowserFile? _archivo;
     private EstadoCertificadoPersonal? _certificado;
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => ConsultarCertificadoAsync();
+
+    private async Task ConsultarCertificadoAsync()
     {
+        if (_consultando || _guardando) return;
+        _consultando = true;
+        _confirmarQuitar = false;
+        _mensaje = null;
+        _certificado = null;
         try
         {
             _tieneCertificado = await Firma.TieneCertificadoAsync();
@@ -61,11 +86,21 @@
         }
         catch (InvalidOperationException ex)
         {
+            _disponible = false;
+            _tieneCertificado = false;
             MostrarError(ex.Message);
         }
         catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
             MostrarError("No se pudo leer el certificado guardado. Puedes reemplazarlo.");
+        }
+        catch (Microsoft.Data.SqlClient.SqlException)
+        {
+            MostrarError("No se pudo consultar el estado del certificado. Intenta nuevamente.");
+        }
+        finally
+        {
+            _consultando = false;
         }
     }
 
@@ -86,7 +121,7 @@
 
     private async Task GuardarAsync()
     {
-        if (_guardando || _archivo is null || _clave.Length == 0) return;
+        if (_guardando || _consultando || _confirmarQuitar || _archivo is null || _clave.Length == 0) return;
         _guardando = true;
         _mensaje = null;
         var bytes = new byte[(int)_archivo.Size];
@@ -98,7 +133,7 @@
             _tieneCertificado = true;
             _certificado = await Firma.ConsultarCertificadoAsync();
             _error = false;
-            _mensaje = "Certificado guardado. Ya puedes usarlo para firmar el Plan de Alta.";
+            _mensaje = "Certificado guardado. Ya puedes usarlo para firmar documentos clínicos.";
         }
         catch (System.Security.Cryptography.CryptographicException)
         {
@@ -118,6 +153,37 @@
             _clave = "";
             _archivo = null;
             _selector++;
+            _guardando = false;
+        }
+    }
+
+    private async Task QuitarAsync()
+    {
+        if (!_confirmarQuitar || _guardando || _consultando) return;
+        _guardando = true;
+        _mensaje = null;
+        try
+        {
+            await Firma.QuitarCertificadoAsync();
+            _tieneCertificado = false;
+            _certificado = null;
+            _clave = "";
+            _archivo = null;
+            _selector++;
+            _error = false;
+            _mensaje = "Certificado retirado de tu perfil.";
+        }
+        catch (InvalidOperationException ex)
+        {
+            MostrarError(ex.Message);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.SqlClient.SqlException)
+        {
+            MostrarError("No se pudo quitar el certificado. Intenta nuevamente.");
+        }
+        finally
+        {
+            _confirmarQuitar = false;
             _guardando = false;
         }
     }

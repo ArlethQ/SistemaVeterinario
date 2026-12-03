@@ -36,6 +36,12 @@ public sealed class FirmaAltaService(
         return File.Exists(RutaCertificado(empresa, usuario));
     }
 
+    public async Task QuitarCertificadoAsync()
+    {
+        var (empresa, usuario) = await IdentidadAsync();
+        File.Delete(RutaCertificado(empresa, usuario));
+    }
+
     public async Task ValidarOrdenParaFirmaAsync(int orden, int nhcl)
     {
         await IdentidadAsync();
