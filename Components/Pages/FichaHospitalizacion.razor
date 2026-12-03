@@ -998,7 +998,6 @@
     private string _nuevaObservacion = string.Empty;
     private bool _cargandoInicial = true;
     private bool _guardando;
-    private bool _buscandoOrdenes;
     private bool _buscandoCatalogo;
     private bool _catalogoBuscado;
     private bool _borradorRestaurado;
@@ -1054,14 +1053,12 @@
 
     private async Task BuscarOrdenesAutoAsync()
     {
-        _buscandoOrdenes = true;
         try
         {
             _ordenesActivas = await KardexService.ObtenerOrdenesHospitalizacionCirugiaAsync(_filtroOrden.Trim(), modalidad: "HOSPITALIZACION");
             _mostrarSugerenciasOrden = !string.IsNullOrWhiteSpace(_filtroOrden) && _ordenesActivas.Count > 0;
         }
         catch { }
-        finally { _buscandoOrdenes = false; }
     }
 
     private async Task SeleccionarOrdenSugeridaAsync(OrdenActivaResumenDto ord)
@@ -1079,7 +1076,6 @@
 
     private async Task BuscarOrdenesAsync()
     {
-        _buscandoOrdenes = true;
         try
         {
             _ordenesActivas = await KardexService.ObtenerOrdenesHospitalizacionCirugiaAsync(_filtroOrden.Trim(), modalidad: "HOSPITALIZACION");
@@ -1090,7 +1086,6 @@
             }
         }
         catch (Exception ex) { MostrarError(ex, "No se pudo buscar pacientes"); }
-        finally { _buscandoOrdenes = false; }
     }
 
     private async Task BuscarOrdenesConEnterAsync(KeyboardEventArgs e)

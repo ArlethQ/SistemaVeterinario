@@ -760,6 +760,21 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
                     SELECT l.loc_id,@IdFiscal,l.idEmpresa,l.idSucursal,CASE WHEN @Estado='A' THEN 1 ELSE 0 END
                     FROM dbo.vt_localidades l WHERE l.loc_id=@Id;
             END;
+
+            IF OBJECT_ID('dbo.ECONTAX_USUARIO_CONTEXTO','U') IS NOT NULL AND @Estado = 'A'
+            BEGIN
+                INSERT INTO dbo.ECONTAX_USUARIO_CONTEXTO (id_usuario, id_empresa, id_sucursal, estado)
+                SELECT @IdFiscal, l.idEmpresa, l.idSucursal, 1
+                FROM dbo.vt_localidades l
+                JOIN dbo.EMPRESA e ON e.idEmpresa = l.idEmpresa AND e.estado = 1
+                JOIN dbo.SUCURSAL s ON s.idEmpresa = l.idEmpresa AND s.idSucursal = l.idSucursal AND s.estado = 1
+                JOIN dbo.Usuarios u ON u.IdUsuario = @IdFiscal AND u.Estado = 1 AND u.CuentaBloqueada = 1
+                    AND u.Email = CONCAT('facturacion-localidad-', @Id, '@local.invalid')
+                WHERE l.loc_id = @Id
+                  AND NOT EXISTS (
+                      SELECT 1 FROM dbo.ECONTAX_USUARIO_CONTEXTO a WITH (UPDLOCK, HOLDLOCK)
+                      WHERE a.id_usuario = @IdFiscal);
+            END;
             """;
         var sql = "SET XACT_ABORT ON; BEGIN TRY BEGIN TRAN; DECLARE @Id int=@LocalidadId;\n"
             + (esNueva ? insertar : actualizar) + "\n" + prepararTenant

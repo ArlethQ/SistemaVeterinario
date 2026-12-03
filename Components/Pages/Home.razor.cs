@@ -176,8 +176,12 @@ public partial class Home : IDisposable
             estado.User.FindFirst("IdLocalidad")?.Value != localidad.ToString()) return;
         try
         {
+            var sede = await Sql.QueryFirstOrDefaultAsync<int?>(
+                "SELECT idSucursal FROM (" + InventarioService.SedeAutorizada + ") sede",
+                new { IdLocalidad = localidad, UsuarioEmpresa = usuarioClinico });
+            if (sede is not > 0) return;
             if (!await SeguridadContable.PuedeAccederRutaAsync(usuario, EContaxRoutes.Inventarios)) return;
-            var inventario = await Inventario.GetDashboardAsync(usuario, null, null);
+            var inventario = await Inventario.GetDashboardAsync(usuario, sede, null);
             if (Session.IsAuthenticated && Session.IdUser == usuarioClinico && Session.Localidad == localidad)
                 _inventario = inventario;
         }

@@ -26,28 +26,11 @@
                     {
                         <div class="alert alert-info" role="status">@_mensaje</div>
                     }
-                    @if (UbicacionVisual)
-                    {
-                        <div @ref="_visor"></div>
-                    }
-                    else if (_url is not null)
-                    {
-                        <iframe title="@Titulo" src="@_url" class="w-100 border rounded" style="height: 55vh"></iframe>
-                    }
+                    <div @ref="_visor" inert="@_ocupado"></div>
                     @if (!_tieneCertificado)
                     {
                         <p class="my-3">Si ya guardaste tu certificado en otra sesión, verifica su estado aquí. También puedes registrarlo en <a href="/mi-perfil">Mi perfil</a>.</p>
                         <button type="button" class="btn btn-outline-secondary" disabled="@_ocupado" @onclick="ConsultarCertificadoAsync">Verificar certificado guardado</button>
-                    }
-                    @if (_tieneCertificado && _vista is not null && !UbicacionVisual)
-                    {
-                        <fieldset class="row g-2" disabled="@_ocupado">
-                            <legend class="fs-6">Posición del sello en el PDF</legend>
-                            <label class="col-sm-3">Página <input class="form-control" type="number" min="1" @bind="_pagina" /></label>
-                            <label class="col-sm-3">Desde la izquierda (mm) <input class="form-control" type="number" min="0" @bind="_x" /></label>
-                            <label class="col-sm-3">Desde arriba (mm) <input class="form-control" type="number" min="0" @bind="_y" /></label>
-                            <label class="col-sm-3">Ancho (mm) <input class="form-control" type="number" min="40" max="160" @bind="_ancho" /></label>
-                        </fieldset>
                     }
                 </div>
                 <div class="modal-footer">
@@ -71,12 +54,10 @@
     [Parameter] public TipoDocumentoFirma Tipo { get; set; }
     [Parameter] public int DocumentoId { get; set; }
     [Parameter] public Func<Task<int>>? RegistrarDocumento { get; set; }
-    [Parameter] public bool UbicacionVisual { get; set; }
     [Parameter] public string Titulo { get; set; } = "Firma del plan de alta";
 
     private bool _mostrar, _ocupado, _tieneCertificado;
-    private int _pagina = 1;
-    private double _x = 15, _y = 230, _ancho = 50.3;
+    private const double AnchoFirma = 50.3;
     private string? _url, _mensaje;
     private AltaParaFirma? _vista;
     private ElementReference _visor;
@@ -106,23 +87,19 @@
     private Task ConsultarCertificadoAsync() => EjecutarAsync(async () =>
     {
         _tieneCertificado = await Firma.TieneCertificadoAsync();
-        _dibujarVisor = _tieneCertificado && UbicacionVisual;
+        _dibujarVisor = _tieneCertificado;
     });
 
     private Task FirmarAsync() => EjecutarAsync(async () =>
     {
         if (_vista is null) return;
+        var posicion = _modulo is null ? null : await _modulo.InvokeAsync<PosicionFirma?>("tomarPosicion", _visor);
         _tieneCertificado = await Firma.TieneCertificadoAsync();
         if (!_tieneCertificado) return;
-        if (UbicacionVisual)
-        {
-            var posicion = _modulo is null ? null : await _modulo.InvokeAsync<PosicionFirma?>("posicion", _visor);
-            if (posicion is null)
-                throw new InvalidOperationException("Haz clic sobre el PDF para ubicar tu firma.");
-            (_pagina, _x, _y) = (posicion.Pagina, posicion.X, posicion.Y);
-        }
+        if (posicion is null)
+            throw new InvalidOperationException("Haz clic sobre el PDF para ubicar tu firma.");
         var documentoId = _vista.DocumentoId;
-        var firmado = await Firma.FirmarAsync(Orden, Nhcl, _vista, _pagina, _x, _y, _ancho, Tipo, documentoId);
+        var firmado = await Firma.FirmarAsync(Orden, Nhcl, _vista, posicion.Pagina, posicion.X, posicion.Y, AnchoFirma, Tipo, documentoId);
         _vista = await Firma.PrepararAsync(Orden, Nhcl, () => Task.FromResult(firmado), Tipo, documentoId);
         await MostrarPdfAsync();
         _mensaje = "El PDF firmado quedó guardado.";
@@ -133,7 +110,7 @@
         await LiberarPdfAsync();
         using var stream = new DotNetStreamReference(new MemoryStream(_vista!.Pdf));
         _url = await JS.InvokeAsync<string>("hosvetTransfusionAdjunto.url", stream, "application/pdf");
-        _dibujarVisor = UbicacionVisual;
+        _dibujarVisor = true;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -143,7 +120,7 @@
         try
         {
             _modulo ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/firma-clinica.js");
-            await _modulo.InvokeVoidAsync("mostrarPdf", _visor, _url, _ancho, _tieneCertificado);
+            await _modulo.InvokeVoidAsync("mostrarPdf", _visor, _url, AnchoFirma, _tieneCertificado);
         }
         catch (JSException ex)
         {
@@ -204,7 +181,7 @@
         if (_url is null) return;
         try
         {
-            if (UbicacionVisual && _modulo is not null)
+            if (_modulo is not null)
                 await _modulo.InvokeVoidAsync("cerrarVisor", _visor);
             await JS.InvokeVoidAsync("hosvetTransfusionAdjunto.liberar", _url);
         }

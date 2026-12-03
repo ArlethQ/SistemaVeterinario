@@ -65,8 +65,13 @@ export async function generarPdf(titulo, html) {
     }).from(contenido).outputPdf("blob");
 }
 
-export function posicion(contenedor) {
-    return vistas.get(contenedor)?.seleccion ?? null;
+export function tomarPosicion(contenedor) {
+    const estado = vistas.get(contenedor);
+    if (!estado?.seleccion) return null;
+    const posicion = estado.seleccion;
+    estado.seleccion = null;
+    estado.limpiarMarca?.();
+    return posicion;
 }
 
 export async function cerrarVisor(contenedor) {
@@ -111,6 +116,7 @@ export async function mostrarPdf(contenedor, url, anchoSello, editable) {
     async function dibujar() {
         selector.disabled = true;
         estado.seleccion = null;
+        estado.limpiarMarca = null;
         mensaje.textContent = editable ? "Haz clic sobre la página donde quieres ubicar la firma." : "";
         try {
             const numero = Number(selector.value);
@@ -134,6 +140,10 @@ export async function mostrarPdf(contenedor, url, anchoSello, editable) {
             marca.style.cssText = "position:absolute; pointer-events:none; background:#e4efff; border:1px dashed #1450a0; color:#143e78; font-size:12px; padding:4px; white-space:nowrap; overflow:hidden";
             marca.hidden = true;
             hoja.append(marca);
+            estado.limpiarMarca = () => {
+                marca.hidden = true;
+                mensaje.textContent = "Haz clic sobre la página donde quieres ubicar la firma.";
+            };
             canvas.addEventListener("click", evento => {
                 const caja = canvas.getBoundingClientRect();
                 const anchoMm = tamano.width * 25.4 / 72;

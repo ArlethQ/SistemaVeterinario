@@ -4855,8 +4855,9 @@
         StateHasChanged();
     }
 
-    private async Task OnInputBusqueda(string nuevoTextoBusqueda)
+    private async Task OnInputBusqueda(string? nuevoTextoBusqueda)
     {
+        nuevoTextoBusqueda ??= string.Empty;
         var digitosBusqueda = new string(nuevoTextoBusqueda.Where(char.IsDigit).ToArray());
         var identificacionClienteActual = cliente.Numeroidentificacion?.Trim() ?? string.Empty;
         var buscaOtroCliente = string.IsNullOrWhiteSpace(identificacionClienteActual) ||

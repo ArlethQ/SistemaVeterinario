@@ -152,7 +152,7 @@
                             {
                                 <FirmaDocumentoClinico @key="(IdOrden, Nhcl)" Orden="IdOrden" Nhcl="Nhcl"
                                     Tipo="TipoDocumentoFirma.ConsentimientoEditor" Titulo="Firma del consentimiento o autorización"
-                                    UbicacionVisual="true" RegistrarDocumento="PrepararConsentimientoEditorAsync"
+                                    RegistrarDocumento="PrepararConsentimientoEditorAsync"
                                     PrepararPdf="@(() => Task.FromResult(_pdfConsentimientoEditor))" />
                             }
                         </div>
@@ -409,7 +409,6 @@
                         @if (Paciente is { Nhcl: > 0 } pacienteFirma && IdOrden > 0 && !CargandoInicial)
                         {
                             <FirmaDocumentoClinico @key="IdOrden" Orden="IdOrden" Nhcl="pacienteFirma.Nhcl"
-                                UbicacionVisual="true"
                                 PrepararPdf="@(() => Task.FromResult(ReportService.GenerarAltaMedicaPdf(pacienteFirma, AltaForm)))" />
                         }
                         <button class="btn btn-sm btn-danger app-doc-action app-doc-pdf" @onclick="ExportarAltaPdfAsync">
@@ -596,7 +595,7 @@
                                                     var adjuntoPdf = a.ArchivoUrl?.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) == true;
                                                     <FirmaDocumentoClinico @key="a.AutorizacionId" Orden="a.Orden" Nhcl="a.Nhcl"
                                                         Tipo="@(adjuntoPdf ? TipoDocumentoFirma.Consentimiento : TipoDocumentoFirma.ConsentimientoEditor)"
-                                                        DocumentoId="a.AutorizacionId" UbicacionVisual="true" Titulo="Firma del consentimiento"
+                                                        DocumentoId="a.AutorizacionId" Titulo="Firma del consentimiento"
                                                         PrepararPdf="@(() => adjuntoPdf ? LeerConsentimientoPdfAsync(a) : GenerarConsentimientoPdfAsync(a.Documento, a.DetalleHtml))" />
                                                 }
                                                 <button class="btn btn-xs btn-outline-dark py-1 px-2 app-doc-action app-doc-print" @onclick="() => ImprimirDocumentoAsync(a)" title="Imprimir o guardar directamente en PDF">

@@ -815,7 +815,6 @@
         }
     }
     private TutorialDefinition? _tutorialSeguridad;
-    private bool _mostrarTutorialSeguridad;
     private bool _tutorialSeguridadEvaluado;
     private bool _tutorialLanzadoDesdeCatalogo;
     private string? _firmaTutorialActual;
@@ -868,7 +867,6 @@
 
         _tutorialLanzadoDesdeCatalogo = lanzamientoForzado;
         await AsegurarContextoTutorialAsync();
-        _mostrarTutorialSeguridad = true;
         await InvokeAsync(StateHasChanged);
     }
 
@@ -952,7 +950,6 @@
 
     private async Task HandleTutorialSeguridadClosedAsync(TutorialCloseResult result)
     {
-        _mostrarTutorialSeguridad = false;
 
         await TutorialStateService.SaveCloseProgressAsync(
             result.TutorialId,

@@ -11,7 +11,8 @@ namespace HosvetKardex.Web.Services;
 
 public sealed class FirmaAltaService(
     SessionStateService session, ISqlDataService db,
-    IDataProtectionProvider protection, IWebHostEnvironment environment,
+    [FromKeyedServices("FirmaClinica")] IDataProtectionProvider protection,
+    IDataProtectionProvider proteccionAnterior, IWebHostEnvironment environment,
     IConfiguration configuration, HttpClient http)
 {
     public const int MaxCertificado = 1024 * 1024;
@@ -26,8 +27,16 @@ public sealed class FirmaAltaService(
 
         using var certificado = Abrir(archivo, clave);
         var datos = new CertificadoPersonal(archivo, clave);
-        var protegido = Protector(empresa, usuario).Protect(JsonSerializer.SerializeToUtf8Bytes(datos));
-        await GuardarArchivoAsync(RutaCertificado(empresa, usuario), protegido, reemplazar: true);
+        var contenido = JsonSerializer.SerializeToUtf8Bytes(datos);
+        try
+        {
+            var protegido = Protector(empresa, usuario).Protect(contenido);
+            await GuardarArchivoAsync(RutaCertificado(empresa, usuario), protegido, reemplazar: true);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(contenido);
+        }
     }
 
     public async Task<bool> TieneCertificadoAsync()
@@ -53,19 +62,13 @@ public sealed class FirmaAltaService(
         var (empresa, usuario) = await IdentidadAsync();
         var ruta = RutaCertificado(empresa, usuario);
         if (!File.Exists(ruta)) return null;
-        var contenido = Protector(empresa, usuario).Unprotect(await File.ReadAllBytesAsync(ruta));
+        var datos = await LeerCertificadoGuardadoAsync(ruta, empresa, usuario);
         try
         {
-            var datos = JsonSerializer.Deserialize<CertificadoPersonal>(contenido)
-                ?? throw new InvalidOperationException("Vuelve a registrar tu certificado personal.");
-            try
-            {
-                using var cert = Abrir(datos.Archivo, datos.Clave, exigirVigencia: false);
-                return new(cert.GetNameInfo(X509NameType.SimpleName, false), cert.NotBefore, cert.NotAfter, cert.HasPrivateKey);
-            }
-            finally { CryptographicOperations.ZeroMemory(datos.Archivo); }
+            using var cert = Abrir(datos.Archivo, datos.Clave, exigirVigencia: false);
+            return new(cert.GetNameInfo(X509NameType.SimpleName, false), cert.NotBefore, cert.NotAfter, cert.HasPrivateKey);
         }
-        finally { CryptographicOperations.ZeroMemory(contenido); }
+        finally { CryptographicOperations.ZeroMemory(datos.Archivo); }
     }
 
     public async Task<AltaParaFirma> PrepararAsync(int orden, int nhcl, Func<Task<byte[]>> generarOriginal, TipoDocumentoFirma tipo = TipoDocumentoFirma.Alta, int documentoId = 0, bool nuevaRevision = false)
@@ -104,9 +107,7 @@ public sealed class FirmaAltaService(
         var rutaCertificado = RutaCertificado(empresa, usuario);
         if (!File.Exists(rutaCertificado))
             throw new InvalidOperationException("Primero registra tu certificado personal.");
-        var protegido = await File.ReadAllBytesAsync(rutaCertificado);
-        var datos = JsonSerializer.Deserialize<CertificadoPersonal>(Protector(empresa, usuario).Unprotect(protegido))
-            ?? throw new InvalidOperationException("Vuelve a registrar tu certificado personal.");
+        var datos = await LeerCertificadoGuardadoAsync(rutaCertificado, empresa, usuario);
         try
         {
             using var certificado = Abrir(datos.Archivo, datos.Clave);
@@ -246,6 +247,44 @@ public sealed class FirmaAltaService(
     private IDataProtector Protector(int empresa, int usuario) =>
         protection.CreateProtector("FirmaClinica.Certificado.v1", empresa.ToString(), usuario.ToString());
 
+    private async Task<CertificadoPersonal> LeerCertificadoGuardadoAsync(string ruta, int empresa, int usuario)
+    {
+        var protegido = await File.ReadAllBytesAsync(ruta);
+        byte[] contenido;
+        try
+        {
+            contenido = DescifrarCertificado(protegido, empresa, usuario);
+        }
+        catch (CryptographicException ex)
+        {
+            throw new InvalidOperationException(
+                "Este servidor no pudo descifrar el certificado guardado. Vuelve a registrarlo desde Mi perfil en este sitio.", ex);
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<CertificadoPersonal>(contenido)
+                ?? throw new InvalidOperationException("Vuelve a registrar tu certificado personal.");
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(contenido);
+        }
+    }
+
+    private byte[] DescifrarCertificado(byte[] protegido, int empresa, int usuario)
+    {
+        try
+        {
+            return Protector(empresa, usuario).Unprotect(protegido);
+        }
+        catch (CryptographicException)
+        {
+            return proteccionAnterior.CreateProtector("FirmaClinica.Certificado.v1", empresa.ToString(), usuario.ToString())
+                .Unprotect(protegido);
+        }
+    }
+
     private string RutaCertificado(int empresa, int usuario) =>
         Path.Combine(Directorio, empresa.ToString(), "Certificados", $"{usuario}.bin");
 
@@ -259,7 +298,7 @@ public sealed class FirmaAltaService(
                 certificado = X509CertificateLoader.LoadPkcs12(archivo, clave, X509KeyStorageFlags.EphemeralKeySet);
             }
             catch (CryptographicException ex) when (OperatingSystem.IsWindows() &&
-                unchecked((uint)ex.HResult) is 0x80070002 or 0x80090016 or 0x80090017 or 0x80090014 or 0x80090029)
+                unchecked((uint)ex.HResult) is 0x80070002 or 0x80090005 or 0x80090016 or 0x80090017 or 0x80090014 or 0x80090029)
             {
                 certificado = X509CertificateLoader.LoadPkcs12(archivo, clave, X509KeyStorageFlags.MachineKeySet);
             }
@@ -273,6 +312,7 @@ public sealed class FirmaAltaService(
             throw new InvalidOperationException(unchecked((uint)ex.HResult) switch
             {
                 0x80070056 => "La contraseña no coincide con la del certificado seleccionado.",
+                0x80090005 => "El servidor no pudo importar el certificado (0x80090005). Verifica el archivo .p12 o .pfx original y su contraseña.",
                 0x80070005 or 0x80090010 => "El servidor no tiene permisos para abrir la clave privada del certificado.",
                 _ => $"No se pudo abrir el certificado .p12 o .pfx (código 0x{ex.HResult:X8})."
             });

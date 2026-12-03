@@ -3429,7 +3429,6 @@
     private int currentUserId;
     private bool isDemoMode;
     private TutorialDefinition? _tutorialAbonos;
-    private bool _mostrarTutorialAbonos;
     private bool _tutorialAbonosEvaluado;
     private bool _tutorialLanzadoDesdeCatalogo;
     private string? _firmaTutorialActual;
@@ -3864,7 +3863,6 @@
             return;
 
         _tutorialLanzadoDesdeCatalogo = lanzamientoForzado;
-        _mostrarTutorialAbonos = true;
         await InvokeAsync(StateHasChanged);
     }
 
@@ -4483,7 +4481,6 @@
 
     private async Task HandleTutorialAbonosClosedAsync(TutorialCloseResult result)
     {
-        _mostrarTutorialAbonos = false;
 
         await TutorialStateService.SaveCloseProgressAsync(
             result.TutorialId,

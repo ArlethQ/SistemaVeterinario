@@ -378,7 +378,7 @@
                                     <input type="text" maxlength="100" class="trans-celda-control"
                                            aria-label="@($"Estado de conciencia, {momento}")"
                                            @bind:get="ControlVisible(momento).EstadoConciencia"
-                                           @bind:set="valor => EditarControl(momento).EstadoConciencia = valor"
+                                           @bind:set="valor => EditarControl(momento).EstadoConciencia = valor ?? string.Empty"
                                            @bind:event="oninput" />
                                 </td>
                             }
@@ -469,7 +469,7 @@
                                     <input type="text" maxlength="100" class="trans-celda-control"
                                            aria-label="@($"Mucosas, {momento}")"
                                            @bind:get="ControlVisible(momento).Mucosas"
-                                           @bind:set="valor => EditarControl(momento).Mucosas = valor"
+                                           @bind:set="valor => EditarControl(momento).Mucosas = valor ?? string.Empty"
                                            @bind:event="oninput" />
                                 </td>
                             }
@@ -495,7 +495,7 @@
                                     <input type="text" maxlength="2000" class="trans-celda-control"
                                            aria-label="@($"Otros, {momento}")"
                                            @bind:get="ControlVisible(momento).Otros"
-                                           @bind:set="valor => EditarControl(momento).Otros = valor"
+                                           @bind:set="valor => EditarControl(momento).Otros = valor ?? string.Empty"
                                            @bind:event="oninput" />
                                 </td>
                             }
