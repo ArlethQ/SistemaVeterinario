@@ -141,6 +141,7 @@
                     <SaveButton class="btn btn-sm btn-primary w-100" OnClick="GuardarEvolucionAsync" Disabled="@_soloLectura">
                         <i class="bi bi-floppy-fill me-1"></i>@(EvolucionForm.IdEvolucion > 0 ? "Actualizar Evolución" : "Registrar Nota de Evolución")
                     </SaveButton>
+                    </fieldset>
                     <div class="d-flex flex-wrap justify-content-end gap-2 my-2">
                         @if (IdOrden > 0 && Paciente is { Nhcl: > 0 } pacienteFirma && Evoluciones.Any())
                         {
@@ -149,7 +150,6 @@
                                 PrepararPdf="@(() => Task.FromResult(ReportService.GenerarEvolucionesPdf(Paciente!, Evoluciones)))" />
                         }
                     </div>
-                    </fieldset>
                 </div>
             </div>
         </div>
