@@ -66,7 +66,7 @@
                         @if (_farmacoSeleccionado is { ManejaInventario: true })
                         {
                             <div class="small text-primary fw-semibold mt-1">
-                                Disp: @_farmacoSeleccionado.Inventory.ToString("0.##") @_farmacoSeleccionado.BaseUnitOfMeasureCode@(_farmacoSeleccionado.ReservadoEnOrden > 0 ? $" ({_farmacoSeleccionado.ReservadoEnOrden:0.##} res.)" : "")
+                                Disp: @_farmacoSeleccionado.DisponibleParaOrden.ToString("0.##") @_farmacoSeleccionado.BaseUnitOfMeasureCode@(_farmacoSeleccionado.ReservadoEnOrden > 0 ? $" ({_farmacoSeleccionado.ReservadoEnOrden:0.##} res.)" : "")
                             </div>
                         }
                         @if (_selectorActivo == "farmaco")
@@ -91,7 +91,7 @@
                         @if (_diluyenteSeleccionado is { ManejaInventario: true })
                         {
                             <div class="small text-primary fw-semibold mt-1">
-                                Disp: @_diluyenteSeleccionado.Inventory.ToString("0.##") @_diluyenteSeleccionado.BaseUnitOfMeasureCode@(_diluyenteSeleccionado.ReservadoEnOrden > 0 ? $" ({_diluyenteSeleccionado.ReservadoEnOrden:0.##} res.)" : "")
+                                Disp: @_diluyenteSeleccionado.DisponibleParaOrden.ToString("0.##") @_diluyenteSeleccionado.BaseUnitOfMeasureCode@(_diluyenteSeleccionado.ReservadoEnOrden > 0 ? $" ({_diluyenteSeleccionado.ReservadoEnOrden:0.##} res.)" : "")
                             </div>
                         }
                         @if (_selectorActivo == "diluyente")
@@ -198,7 +198,7 @@
                         @if (prod.ManejaInventario)
                         {
                             <span class="badge @(prod.ReservadoEnOrden > 0 ? "bg-warning-subtle text-dark border" : "bg-primary-subtle text-primary border") text-nowrap">
-                                Disp: @prod.Inventory.ToString("0.##") @prod.BaseUnitOfMeasureCode@(prod.ReservadoEnOrden > 0 ? $" ({prod.ReservadoEnOrden:0.##} res.)" : "")
+                                Disp: @prod.DisponibleParaOrden.ToString("0.##") @prod.BaseUnitOfMeasureCode@(prod.ReservadoEnOrden > 0 ? $" ({prod.ReservadoEnOrden:0.##} res.)" : "")
                             </span>
                         }
                         else
@@ -304,14 +304,14 @@
         int? codFarmaco = _farmacoSeleccionado is { ManejaInventario: true } && int.TryParse(_farmacoSeleccionado.Id, out var cf) && cf > 0 ? cf : null;
         int? codDiluyente = _diluyenteSeleccionado is { ManejaInventario: true } && int.TryParse(_diluyenteSeleccionado.Id, out var cd) && cd > 0 ? cd : null;
 
-        if (codFarmaco.HasValue && _farmacoSeleccionado is not null && Resultado.VolumenFarmacoMl > _farmacoSeleccionado.Inventory)
+        if (codFarmaco.HasValue && _farmacoSeleccionado is not null && Resultado.VolumenFarmacoMl > _farmacoSeleccionado.DisponibleParaOrden)
         {
-            Error = $"No hay suficientes existencias de {_farmacoSeleccionado.DisplayName}. Disponible: {_farmacoSeleccionado.Inventory:0.##} {_farmacoSeleccionado.BaseUnitOfMeasureCode}, requerido: {Resultado.VolumenFarmacoMl:0.####}.";
+            Error = $"No hay suficientes existencias de {_farmacoSeleccionado.DisplayName}. Disponible: {_farmacoSeleccionado.DisponibleParaOrden:0.##} {_farmacoSeleccionado.BaseUnitOfMeasureCode}, requerido: {Resultado.VolumenFarmacoMl:0.####}.";
             return;
         }
-        if (codDiluyente.HasValue && _diluyenteSeleccionado is not null && Resultado.VolumenDiluyenteMl > _diluyenteSeleccionado.Inventory)
+        if (codDiluyente.HasValue && _diluyenteSeleccionado is not null && Resultado.VolumenDiluyenteMl > _diluyenteSeleccionado.DisponibleParaOrden)
         {
-            Error = $"No hay suficientes existencias de {_diluyenteSeleccionado.DisplayName}. Disponible: {_diluyenteSeleccionado.Inventory:0.##} {_diluyenteSeleccionado.BaseUnitOfMeasureCode}, requerido: {Resultado.VolumenDiluyenteMl:0.####}.";
+            Error = $"No hay suficientes existencias de {_diluyenteSeleccionado.DisplayName}. Disponible: {_diluyenteSeleccionado.DisponibleParaOrden:0.##} {_diluyenteSeleccionado.BaseUnitOfMeasureCode}, requerido: {Resultado.VolumenDiluyenteMl:0.####}.";
             return;
         }
 

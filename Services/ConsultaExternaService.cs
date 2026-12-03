@@ -1414,6 +1414,22 @@ public class ConsultaExternaService : IConsultaExternaService
         return items.ToList();
     }
 
+    private const string ContextoInventarioOrden = """
+        DECLARE @EmpresaOrden INT, @SucursalInventario INT, @LocalidadOrden INT;
+        SELECT @EmpresaOrden = l.idEmpresa,
+               @SucursalInventario = s.idSucursal,
+               @LocalidadOrden = l.loc_id
+        FROM dbo.vt_ordenAtencion o
+        JOIN dbo.vt_localidades l ON l.loc_id = o.ordenAten_idlocalidad
+        JOIN dbo.SUCURSAL s ON s.idEmpresa = l.idEmpresa AND s.idSucursal = l.idSucursal AND s.estado = 1
+        JOIN dbo.vt_usuarios u ON u.user_numero = @IdUsuario AND u.user_estado = 'A'
+        WHERE o.ordenAten_id = @IdOrden AND ISNULL(l.loc_estado, 'A') = 'A' AND
+        """ + " " + AuthService.AlcanceLocalidadUsuario + """
+        ;
+        IF @SucursalInventario IS NULL
+            THROW 51020, 'La orden no tiene una sucursal de inventario autorizada para este usuario.', 1;
+        """;
+
     public async Task<(bool Exito, string Mensaje, int Confirmados)> ConfirmarMedicinasEvolucionAsync(
         int idEvolucion,
         int idOrden,
@@ -1423,13 +1439,11 @@ public class ConsultaExternaService : IConsultaExternaService
         int idLocalidad,
         bool liberarReservasPrevias = false)
     {
-        if (idEvolucion <= 0 || idOrden <= 0 || nhcl <= 0)
+        if (!_session.IsAuthenticated || _session.IdUser != idUsuario || idEvolucion <= 0 || idOrden <= 0 || nhcl <= 0)
             return (false, "Datos invÃ¡lidos para confirmar medicinas de la evoluciÃ³n.", 0);
 
         await AsegurarTablaEvolucionMedicinasAsync();
 
-        int sedeId = idLocalidad > 0 ? idLocalidad : 1;
-        int userId = idUsuario > 0 ? idUsuario : 1;
         var validas = (medicinas ?? [])
             .Where(m => m.Cantidad > 0 && !string.IsNullOrWhiteSpace(m.Descripcionamento))
             .ToList();
@@ -1437,7 +1451,7 @@ public class ConsultaExternaService : IConsultaExternaService
         // 1. Liberar reservas temporales pendientes de la receta de anamnesis (med_tipo IN ('M','I')) para esta orden
         const string sqlLiberarSoap = @"
             SET XACT_ABORT ON;
-            BEGIN TRANSACTION;
+            BEGIN TRANSACTION;" + ContextoInventarioOrden + @"
 
             DECLARE @Sec INT, @CodProd INT, @CantRes DECIMAL(18,4);
             DECLARE cur CURSOR LOCAL FAST_FORWARD FOR
@@ -1453,7 +1467,7 @@ public class ConsultaExternaService : IConsultaExternaService
             BEGIN
                 IF @CodProd > 0 AND @CantRes > 0
                 BEGIN
-                    DECLARE @IdEmpresa INT = NULL, @SucRes INT = @IdLocalidad, @StockAct DECIMAL(18,4) = 0, @StockRes DECIMAL(18,4) = 0, @CostoProm DECIMAL(18,4) = 0;
+                    DECLARE @IdEmpresa INT = NULL, @SucRes INT = @SucursalInventario, @StockAct DECIMAL(18,4) = 0, @StockRes DECIMAL(18,4) = 0, @CostoProm DECIMAL(18,4) = 0;
                     SELECT TOP 1
                         @IdEmpresa = e.id_empresa,
                         @SucRes = e.id_sucursal,
@@ -1462,8 +1476,7 @@ public class ConsultaExternaService : IConsultaExternaService
                         @CostoProm = ISNULL(e.costo_promedio, 0)
                     FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
                     WHERE e.codigo_producto = @CodProd
-                      AND (e.id_sucursal = @IdLocalidad OR ISNULL(e.stock_reservado, 0) >= @CantRes)
-                    ORDER BY CASE WHEN e.id_sucursal = @IdLocalidad THEN 0 ELSE 1 END, ISNULL(e.stock_reservado, 0) DESC;
+                      AND e.id_sucursal = @SucursalInventario AND e.id_empresa = @EmpresaOrden;
 
                     IF @IdEmpresa IS NOT NULL
                     BEGIN
@@ -1503,14 +1516,13 @@ public class ConsultaExternaService : IConsultaExternaService
             -- 1b. Si se está creando una nueva evolución médica, liberar reservas sobrantes de evoluciones anteriores de esta orden
             IF @LiberarReservasPrevias = 1
             BEGIN
-                DECLARE @IdMon INT, @CodMon INT, @CodMonStr VARCHAR(50), @CantMon DECIMAL(18,4), @LocMon INT;
+                DECLARE @IdMon INT, @CodMon INT, @CodMonStr VARCHAR(50), @CantMon DECIMAL(18,4);
                 DECLARE curMonPrev CURSOR LOCAL FAST_FORWARD FOR
                     SELECT
                         m.id,
                         ISNULL(TRY_CAST(m.med_iddinamics AS INT), 0),
                         ISNULL(RTRIM(m.codigoprod), ''),
-                        CAST(ISNULL(m.cantprod, 0) AS DECIMAL(18,4)),
-                        ISNULL(NULLIF(m.localidad, 0), @IdLocalidad)
+                        CAST(ISNULL(m.cantprod, 0) AS DECIMAL(18,4))
                     FROM dbo.hvt_cabMonitoreoMedBC m WITH (UPDLOCK, HOLDLOCK)
                     WHERE m.ordenId = @IdOrden
                       AND m.modulo = 'Monitoreo'
@@ -1519,7 +1531,7 @@ public class ConsultaExternaService : IConsultaExternaService
                       AND ISNULL(m.cantprod, 0) > 0;
 
                 OPEN curMonPrev;
-                FETCH NEXT FROM curMonPrev INTO @IdMon, @CodMon, @CodMonStr, @CantMon, @LocMon;
+                FETCH NEXT FROM curMonPrev INTO @IdMon, @CodMon, @CodMonStr, @CantMon;
                 WHILE @@FETCH_STATUS = 0
                 BEGIN
                     IF @CodMon <= 0 AND @CodMonStr <> ''
@@ -1531,7 +1543,7 @@ public class ConsultaExternaService : IConsultaExternaService
 
                     IF @CodMon > 0 AND @CantMon > 0
                     BEGIN
-                        DECLARE @IdEmpMon INT = NULL, @SucMon INT = @LocMon, @StkActMon DECIMAL(18,4) = 0, @StkResMon DECIMAL(18,4) = 0, @CostoMon DECIMAL(18,4) = 0;
+                        DECLARE @IdEmpMon INT = NULL, @SucMon INT = @SucursalInventario, @StkActMon DECIMAL(18,4) = 0, @StkResMon DECIMAL(18,4) = 0, @CostoMon DECIMAL(18,4) = 0;
                         SELECT TOP 1
                             @IdEmpMon = e.id_empresa,
                             @SucMon = e.id_sucursal,
@@ -1540,8 +1552,7 @@ public class ConsultaExternaService : IConsultaExternaService
                             @CostoMon = ISNULL(e.costo_promedio, 0)
                         FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
                         WHERE e.codigo_producto = @CodMon
-                          AND (e.id_sucursal = @LocMon OR ISNULL(e.stock_reservado, 0) >= @CantMon)
-                        ORDER BY CASE WHEN e.id_sucursal = @LocMon THEN 0 ELSE 1 END, ISNULL(e.stock_reservado, 0) DESC;
+                          AND e.id_sucursal = @SucursalInventario AND e.id_empresa = @EmpresaOrden;
 
                         IF @IdEmpMon IS NOT NULL
                         BEGIN
@@ -1572,7 +1583,7 @@ public class ConsultaExternaService : IConsultaExternaService
                         observaciones = LEFT(ISNULL(observaciones + ' · ', '') + 'Liberado al crear Evolución #' + CAST(@IdEvolucion AS VARCHAR(20)), 250)
                     WHERE id = @IdMon;
 
-                    FETCH NEXT FROM curMonPrev INTO @IdMon, @CodMon, @CodMonStr, @CantMon, @LocMon;
+                    FETCH NEXT FROM curMonPrev INTO @IdMon, @CodMon, @CodMonStr, @CantMon;
                 END
                 CLOSE curMonPrev;
                 DEALLOCATE curMonPrev;
@@ -1586,8 +1597,7 @@ public class ConsultaExternaService : IConsultaExternaService
             {
                 IdOrden = idOrden,
                 IdEvolucion = idEvolucion,
-                IdUsuario = userId,
-                IdLocalidad = sedeId,
+                IdUsuario = idUsuario,
                 LiberarReservasPrevias = liberarReservasPrevias ? 1 : 0
             });
 
@@ -1596,7 +1606,7 @@ public class ConsultaExternaService : IConsultaExternaService
 
             const string sqlConfirmarLinea = @"
                 SET XACT_ABORT ON;
-                BEGIN TRANSACTION;
+                BEGIN TRANSACTION;" + ContextoInventarioOrden + @"
 
                 DECLARE @CodProdInt INT = CASE WHEN @CodigoNum > 0 THEN @CodigoNum ELSE NULL END;
                 DECLARE @CodPrincipal VARCHAR(50) = '';
@@ -1637,7 +1647,7 @@ public class ConsultaExternaService : IConsultaExternaService
                             @CostoPromedio = ISNULL(e.costo_promedio, 0)
                         FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
                         WHERE e.codigo_producto = @CodProdInt
-                          AND e.id_sucursal = @IdLocalidad
+                          AND e.id_sucursal = @SucursalInventario AND e.id_empresa = @EmpresaOrden
                         ORDER BY e.stock_actual DESC;
 
                         DECLARE @Disponible DECIMAL(18,4) = CASE WHEN @StockActual - @StockReservado > 0 THEN @StockActual - @StockReservado ELSE 0 END;
@@ -1652,7 +1662,7 @@ public class ConsultaExternaService : IConsultaExternaService
                         SET stock_reservado = @StockReservado + @Cantidad,
                             fecha_actualizacion = SYSUTCDATETIME()
                         WHERE codigo_producto = @CodProdInt
-                          AND id_sucursal = @IdLocalidad
+                          AND id_sucursal = @SucursalInventario
                           AND id_empresa = @IdEmpresa;
 
                         INSERT INTO dbo.ECONTAX_INVENTARIO_MOVIMIENTO (
@@ -1660,7 +1670,7 @@ public class ConsultaExternaService : IConsultaExternaService
                             cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
                             metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
                         ) VALUES (
-                            @CodProdInt, @IdEmpresa, @IdLocalidad, 'RESERVA',
+                            @CodProdInt, @IdEmpresa, @SucursalInventario, 'RESERVA',
                             @Cantidad, @CostoPromedio, ROUND(@Cantidad * @CostoPromedio, 4), @StockActual, ROUND(@StockActual * @CostoPromedio, 4),
                             'PROMEDIO', 'EVOLUCION_RESERVA', 'EVOLUCION:' + CAST(@IdEvolucion AS VARCHAR(20)), @IdUsuario, SYSUTCDATETIME(),
                             'Reserva por Evolución Médica #' + CAST(@IdEvolucion AS VARCHAR(20)) +
@@ -1692,7 +1702,7 @@ public class ConsultaExternaService : IConsultaExternaService
                     ) VALUES (
                         @IdOrden, @Nhcl, CONVERT(VARCHAR(5), GETDATE(), 108), CAST(GETDATE() AS DATE),
                         @CodPrincipal, @PrecioUnit, 0,
-                        LEFT(ISNULL(@Indicaciones, ''), 250), @Cantidad, @IdUsuario, @IdLocalidad, LEFT(@Descripcion, 250),
+                        LEFT(ISNULL(@Indicaciones, ''), 250), @Cantidad, @IdUsuario, @LocalidadOrden, LEFT(@Descripcion, 250),
                         'PO', 'E', 'MED', 'Médico', 'Evolución Médica', 'A', 'Monitoreo',
                         'M', '', @Unidad, @IvaStr, CAST(@CodProdInt AS VARCHAR(50)), 'PENDIENTE',
                         LEFT('Reservado en Evolución Médica #' + CAST(@IdEvolucion AS VARCHAR(20)), 250)
@@ -1715,8 +1725,7 @@ public class ConsultaExternaService : IConsultaExternaService
                     med.Cantidad,
                     CantidadLetras = string.IsNullOrWhiteSpace(med.CantidadLetras) ? med.Cantidad.ToString("0.##") : med.CantidadLetras.Trim(),
                     Indicaciones = string.IsNullOrWhiteSpace(med.Indicaciones) ? $"Recetado en Evolución #{idEvolucion}" : med.Indicaciones.Trim(),
-                    IdUsuario = userId,
-                    IdLocalidad = sedeId
+                    IdUsuario = idUsuario
                 });
 
                 if (res == -1)
@@ -1755,16 +1764,15 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<bool> AgregarMedicamentoRecetaAsync(RecetaMedicamentoItemDto item, int idUsuario, int idLocalidad)
     {
-        if (item.IdOrden <= 0 || item.Nhcl <= 0 || item.Cantidad <= 0 ||
+        if (!_session.IsAuthenticated || _session.IdUser != idUsuario || item.IdOrden <= 0 || item.Nhcl <= 0 || item.Cantidad <= 0 ||
             string.IsNullOrWhiteSpace(item.Descripcionamento) || string.IsNullOrWhiteSpace(item.Indicaciones))
             return false;
 
-        int sedeId = idLocalidad > 0 ? idLocalidad : 1;
         int codInicial = int.TryParse(item.CodigoProd, out var cod) ? cod : 0;
 
         const string sql = @"
             SET XACT_ABORT ON;
-            BEGIN TRANSACTION;
+            BEGIN TRANSACTION;" + ContextoInventarioOrden + @"
 
             DECLARE @CodProdInt INT = CASE WHEN @CodigoNum > 0 THEN @CodigoNum ELSE NULL END;
             IF @CodProdInt IS NULL OR @CodProdInt <= 0
@@ -1802,7 +1810,7 @@ public class ConsultaExternaService : IConsultaExternaService
                         @CostoPromedio = ISNULL(e.costo_promedio, 0)
                     FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
                     WHERE e.codigo_producto = @CodProdInt
-                      AND e.id_sucursal = @IdLocalidad
+                      AND e.id_sucursal = @SucursalInventario AND e.id_empresa = @EmpresaOrden
                     ORDER BY e.stock_actual DESC;
 
                     DECLARE @Disponible DECIMAL(18,4) = CASE WHEN @StockActual - @StockReservado > 0 THEN @StockActual - @StockReservado ELSE 0 END;
@@ -1814,7 +1822,7 @@ public class ConsultaExternaService : IConsultaExternaService
                         SET stock_reservado = @StockReservado + @ReservadoLinea,
                             fecha_actualizacion = SYSUTCDATETIME()
                         WHERE codigo_producto = @CodProdInt
-                          AND id_sucursal = @IdLocalidad
+                          AND id_sucursal = @SucursalInventario
                           AND id_empresa = @IdEmpresa;
 
                         INSERT INTO dbo.ECONTAX_INVENTARIO_MOVIMIENTO (
@@ -1822,7 +1830,7 @@ public class ConsultaExternaService : IConsultaExternaService
                             cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
                             metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
                         ) VALUES (
-                            @CodProdInt, @IdEmpresa, @IdLocalidad, 'RESERVA',
+                            @CodProdInt, @IdEmpresa, @SucursalInventario, 'RESERVA',
                             @ReservadoLinea, @CostoPromedio, ROUND(@ReservadoLinea * @CostoPromedio, 4), @StockActual, ROUND(@StockActual * @CostoPromedio, 4),
                             'PROMEDIO', 'FARMACIA_RECETA_COLA', 'ORDEN:' + CAST(@IdOrden AS VARCHAR(20)), @IdUsuario, SYSUTCDATETIME(),
                             'Reserva temporal en cola por Receta SOAP Orden #' + CAST(@IdOrden AS VARCHAR(20)) +
@@ -1857,8 +1865,7 @@ public class ConsultaExternaService : IConsultaExternaService
             item.CantidadLetras,
             item.Tipo,
             item.Observaciones,
-            IdUsuario = idUsuario > 0 ? idUsuario : 1,
-            IdLocalidad = sedeId
+            IdUsuario = idUsuario
         });
 
         return filasAfectadas > 0;
@@ -1866,6 +1873,8 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<bool> EliminarMedicamentoRecetaAsync(int sec)
     {
+        if (!_session.IsAuthenticated || sec <= 0) return false;
+
         const string sql = @"
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;
@@ -1874,17 +1883,14 @@ public class ConsultaExternaService : IConsultaExternaService
             DECLARE @CantReservada DECIMAL(18,4) = 0;
             DECLARE @Estado VARCHAR(30) = '';
             DECLARE @IdOrden INT = 0;
-            DECLARE @IdLocalidad INT = 1;
 
             SELECT TOP 1
                 @CodProdInt = ISNULL(m.med_idProdu, 0),
                 @CantReservada = CAST(ISNULL(m.med_cantidad1, 0) AS DECIMAL(18,4)),
                 @Estado = ISNULL(m.med_estado, 'Por Entregar'),
-                @IdOrden = ISNULL(m.med_id_orden, 0),
-                @IdLocalidad = ISNULL(o.ordenAten_idlocalidad, 1)
+                @IdOrden = ISNULL(m.med_id_orden, 0)
             FROM dbo.vt_medicinas m WITH (UPDLOCK, HOLDLOCK)
-            LEFT JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id = m.med_id_orden
-            WHERE m.sec = @Sec;
+            WHERE m.sec = @Sec;" + ContextoInventarioOrden + @"
 
             IF @Estado = 'Por Entregar' AND @CodProdInt > 0 AND @CantReservada > 0
             BEGIN
@@ -1892,7 +1898,7 @@ public class ConsultaExternaService : IConsultaExternaService
                 DECLARE @StockActual DECIMAL(18,4) = 0;
                 DECLARE @StockReservado DECIMAL(18,4) = 0;
                 DECLARE @CostoPromedio DECIMAL(18,4) = 0;
-                DECLARE @SucursalReserva INT = @IdLocalidad;
+                DECLARE @SucursalReserva INT = @SucursalInventario;
 
                 SELECT TOP 1
                     @IdEmpresa = e.id_empresa,
@@ -1902,8 +1908,7 @@ public class ConsultaExternaService : IConsultaExternaService
                     @CostoPromedio = ISNULL(e.costo_promedio, 0)
                 FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
                 WHERE e.codigo_producto = @CodProdInt
-                  AND (e.id_sucursal = @IdLocalidad OR ISNULL(e.stock_reservado, 0) >= @CantReservada)
-                ORDER BY CASE WHEN e.id_sucursal = @IdLocalidad THEN 0 ELSE 1 END, ISNULL(e.stock_reservado, 0) DESC;
+                  AND e.id_sucursal = @SucursalInventario AND e.id_empresa = @EmpresaOrden;
 
                 IF @IdEmpresa IS NOT NULL
                 BEGIN
@@ -1921,7 +1926,7 @@ public class ConsultaExternaService : IConsultaExternaService
                     ) VALUES (
                         @CodProdInt, @IdEmpresa, @SucursalReserva, 'RESERVA_LIBERADA',
                         @CantReservada, @CostoPromedio, ROUND(@CantReservada * @CostoPromedio, 4), @StockActual, ROUND(@StockActual * @CostoPromedio, 4),
-                        'PROMEDIO', 'FARMACIA_RECETA_COLA', 'ORDEN:' + CAST(@IdOrden AS VARCHAR(20)), 1, SYSUTCDATETIME(),
+                        'PROMEDIO', 'FARMACIA_RECETA_COLA', 'ORDEN:' + CAST(@IdOrden AS VARCHAR(20)), @IdUsuario, SYSUTCDATETIME(),
                         'LiberaciÃ³n de reserva por eliminaciÃ³n en Receta SOAP Orden #' + CAST(@IdOrden AS VARCHAR(20))
                     );
                 END
@@ -1931,7 +1936,7 @@ public class ConsultaExternaService : IConsultaExternaService
 
             COMMIT TRANSACTION;";
 
-        await _db.ExecuteAsync(sql, new { Sec = sec });
+        await _db.ExecuteAsync(sql, new { Sec = sec, IdUsuario = _session.IdUser });
         return true;
     }
 
@@ -1970,16 +1975,14 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<(bool Exito, string Mensaje)> AgregarAplicadoConsultaAsync(RecetaMedicamentoItemDto item, int idUsuario, int idLocalidad)
     {
-        if (item.IdOrden <= 0 || item.Nhcl <= 0 || item.Cantidad <= 0 ||
+        if (!_session.IsAuthenticated || _session.IdUser != idUsuario || item.IdOrden <= 0 || item.Nhcl <= 0 || item.Cantidad <= 0 ||
             !int.TryParse(item.CodigoProd, out var codProdInt) || codProdInt <= 0)
             return (false, "Selecciona un medicamento o insumo vÃ¡lido en stock de la sucursal.");
 
-        int sedeId = idLocalidad > 0 ? idLocalidad : 1;
-        int userId = idUsuario > 0 ? idUsuario : 1;
 
         const string sql = @"
             SET XACT_ABORT ON;
-            BEGIN TRANSACTION;
+            BEGIN TRANSACTION;" + ContextoInventarioOrden + @"
 
             DECLARE @ControlaInv BIT = 1;
             SELECT TOP 1 @ControlaInv = CAST(ISNULL(INVENTARIO, 1) AS BIT)
@@ -2000,7 +2003,7 @@ public class ConsultaExternaService : IConsultaExternaService
                     @CostoPromedio = ISNULL(e.costo_promedio, 0)
                 FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
                 WHERE e.codigo_producto = @CodProdInt
-                  AND e.id_sucursal = @IdLocalidad
+                  AND e.id_sucursal = @SucursalInventario AND e.id_empresa = @EmpresaOrden
                 ORDER BY e.stock_actual DESC;
 
                 DECLARE @Disponible DECIMAL(18,4) = CASE WHEN @StockActual - @StockReservado > 0 THEN @StockActual - @StockReservado ELSE 0 END;
@@ -2015,7 +2018,7 @@ public class ConsultaExternaService : IConsultaExternaService
                 SET stock_reservado = @StockReservado + @Cantidad,
                     fecha_actualizacion = SYSUTCDATETIME()
                 WHERE codigo_producto = @CodProdInt
-                  AND id_sucursal = @IdLocalidad
+                  AND id_sucursal = @SucursalInventario
                   AND id_empresa = @IdEmpresa;
 
                 INSERT INTO dbo.ECONTAX_INVENTARIO_MOVIMIENTO (
@@ -2023,7 +2026,7 @@ public class ConsultaExternaService : IConsultaExternaService
                     cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
                     metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
                 ) VALUES (
-                    @CodProdInt, @IdEmpresa, @IdLocalidad, 'RESERVA',
+                    @CodProdInt, @IdEmpresa, @SucursalInventario, 'RESERVA',
                     @Cantidad, @CostoPromedio, ROUND(@Cantidad * @CostoPromedio, 4), @StockActual, ROUND(@StockActual * @CostoPromedio, 4),
                     'PROMEDIO', 'CONSULTA_APLICADA_COLA', 'ORDEN:' + CAST(@IdOrden AS VARCHAR(20)), @IdUsuario, SYSUTCDATETIME(),
                     'Reserva en consulta SOAP Orden #' + CAST(@IdOrden AS VARCHAR(20)) +
@@ -2055,8 +2058,7 @@ public class ConsultaExternaService : IConsultaExternaService
                 item.Descripcionamento,
                 Indicaciones = string.IsNullOrWhiteSpace(item.Indicaciones) ? "Aplicado en consulta" : item.Indicaciones.Trim(),
                 item.CantidadLetras,
-                IdUsuario = userId,
-                IdLocalidad = sedeId
+                IdUsuario = idUsuario
             });
 
             if (res == -1)
@@ -2075,15 +2077,13 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<(bool Exito, string Mensaje)> EliminarAplicadoConsultaAsync(int sec, int idOrden, int idUsuario, int idLocalidad)
     {
-        if (sec <= 0 || idOrden <= 0)
+        if (!_session.IsAuthenticated || _session.IdUser != idUsuario || sec <= 0 || idOrden <= 0)
             return (false, "Registro inválido.");
 
-        int sedeId = idLocalidad > 0 ? idLocalidad : 1;
-        int userId = idUsuario > 0 ? idUsuario : 1;
 
         const string sql = @"
             SET XACT_ABORT ON;
-            BEGIN TRANSACTION;
+            BEGIN TRANSACTION;" + ContextoInventarioOrden + @"
 
             DECLARE @CodProd INT = 0, @Cant DECIMAL(18,4) = 0, @Estado VARCHAR(50) = '', @Utilizado BIT = 0;
             SELECT TOP 1
@@ -2112,7 +2112,7 @@ public class ConsultaExternaService : IConsultaExternaService
 
             IF @CodProd > 0
             BEGIN
-                DECLARE @IdEmpresa INT = NULL, @SucRes INT = @IdLocalidad, @StockAct DECIMAL(18,4) = 0, @StockRes DECIMAL(18,4) = 0, @CostoProm DECIMAL(18,4) = 0;
+                DECLARE @IdEmpresa INT = NULL, @SucRes INT = @SucursalInventario, @StockAct DECIMAL(18,4) = 0, @StockRes DECIMAL(18,4) = 0, @CostoProm DECIMAL(18,4) = 0;
                 SELECT TOP 1
                     @IdEmpresa = e.id_empresa,
                     @SucRes = e.id_sucursal,
@@ -2121,8 +2121,7 @@ public class ConsultaExternaService : IConsultaExternaService
                     @CostoProm = ISNULL(e.costo_promedio, 0)
                 FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
                 WHERE e.codigo_producto = @CodProd
-                  AND (e.id_sucursal = @IdLocalidad OR ISNULL(e.stock_reservado, 0) >= @Cant)
-                ORDER BY CASE WHEN e.id_sucursal = @IdLocalidad THEN 0 ELSE 1 END, ISNULL(e.stock_reservado, 0) DESC;
+                  AND e.id_sucursal = @SucursalInventario AND e.id_empresa = @EmpresaOrden;
 
                 IF @IdEmpresa IS NOT NULL
                 BEGIN
@@ -2160,8 +2159,7 @@ public class ConsultaExternaService : IConsultaExternaService
             {
                 Sec = sec,
                 IdOrden = idOrden,
-                IdUsuario = userId,
-                IdLocalidad = sedeId
+                IdUsuario = idUsuario
             });
 
             if (res == -2)
@@ -2180,15 +2178,15 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<(bool Exito, string Mensaje, int Descargados)> ConfirmarAplicadosConsultaAsync(int idOrden, int idUsuario, int idLocalidad)
     {
+        if (!_session.IsAuthenticated || _session.IdUser != idUsuario)
+            return (false, "La sesión no está autorizada para descargar inventario.", 0);
         if (idOrden <= 0)
             return (true, string.Empty, 0);
 
-        int sedeId = idLocalidad > 0 ? idLocalidad : 1;
-        int userId = idUsuario > 0 ? idUsuario : 1;
 
         const string sql = @"
             SET XACT_ABORT ON;
-            BEGIN TRANSACTION;
+            BEGIN TRANSACTION;" + ContextoInventarioOrden + @"
 
             DECLARE @Descargados INT = 0;
             DECLARE @Sec INT, @CodProd INT, @Cant DECIMAL(18,4), @NhclRow INT;
@@ -2215,7 +2213,7 @@ public class ConsultaExternaService : IConsultaExternaService
 
                     IF @ControlaInv = 1
                     BEGIN
-                        DECLARE @IdEmpresa INT = NULL, @SucSalida INT = @IdLocalidad, @StockAct DECIMAL(18,4) = 0, @StockRes DECIMAL(18,4) = 0, @CostoProm DECIMAL(18,4) = 0;
+                        DECLARE @IdEmpresa INT = NULL, @SucSalida INT = @SucursalInventario, @StockAct DECIMAL(18,4) = 0, @StockRes DECIMAL(18,4) = 0, @CostoProm DECIMAL(18,4) = 0;
                         SELECT TOP 1
                             @IdEmpresa = e.id_empresa,
                             @SucSalida = e.id_sucursal,
@@ -2224,13 +2222,12 @@ public class ConsultaExternaService : IConsultaExternaService
                             @CostoProm = ISNULL(e.costo_promedio, 0)
                         FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
                         WHERE e.codigo_producto = @CodProd
-                          AND (e.id_sucursal = @IdLocalidad OR ISNULL(e.stock_reservado, 0) >= @Cant)
-                        ORDER BY CASE WHEN e.id_sucursal = @IdLocalidad THEN 0 ELSE 1 END, ISNULL(e.stock_reservado, 0) DESC, e.stock_actual DESC;
+                          AND e.id_sucursal = @SucursalInventario AND e.id_empresa = @EmpresaOrden;
 
-                        IF @IdEmpresa IS NOT NULL
+                        IF @IdEmpresa IS NOT NULL AND @StockAct >= @Cant AND @StockRes >= @Cant
                         BEGIN
-                            DECLARE @NuevoStock DECIMAL(18,4) = CASE WHEN @StockAct <= @Cant THEN 0 ELSE @StockAct - @Cant END;
-                            DECLARE @NuevoRes DECIMAL(18,4) = CASE WHEN @StockRes <= @Cant THEN 0 ELSE @StockRes - @Cant END;
+                            DECLARE @NuevoStock DECIMAL(18,4) = @StockAct - @Cant;
+                            DECLARE @NuevoRes DECIMAL(18,4) = @StockRes - @Cant;
 
                             UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
                             SET stock_actual = @NuevoStock,
@@ -2259,7 +2256,9 @@ public class ConsultaExternaService : IConsultaExternaService
                                 SET @TomarLote = CASE WHEN @DispLote <= @RestanteLote THEN @DispLote ELSE @RestanteLote END;
                                 UPDATE dbo.ECONTAX_INVENTARIO_LOTE
                                 SET cantidad_disponible = cantidad_disponible - @TomarLote
-                                WHERE id_lote = @IdLote;
+                                WHERE id_lote = @IdLote
+                                  AND id_empresa = @EmpresaOrden
+                                  AND id_sucursal = @SucursalInventario;
 
                                 SET @RestanteLote = @RestanteLote - @TomarLote;
                             END
@@ -2276,6 +2275,8 @@ public class ConsultaExternaService : IConsultaExternaService
                                 ' NHCL #' + CAST(@NhclRow AS VARCHAR(20))
                             );
                         END
+                        ELSE
+                            THROW 51021, 'La sucursal de la orden no tiene stock reservado suficiente para confirmar el medicamento aplicado.', 1;
                     END
                 END
 
@@ -2299,8 +2300,7 @@ public class ConsultaExternaService : IConsultaExternaService
             int descargados = await _db.ExecuteScalarAsync<int>(sql, new
             {
                 IdOrden = idOrden,
-                IdUsuario = userId,
-                IdLocalidad = sedeId
+                IdUsuario = idUsuario
             });
 
             return (true,

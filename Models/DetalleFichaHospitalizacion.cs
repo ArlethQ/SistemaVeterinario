@@ -33,7 +33,7 @@ public sealed class DetalleFichaHospitalizacion
 
     public void VincularProducto(string clave, FarmacoStockDto producto)
     {
-        if (int.TryParse(producto.Id, out var codigo) && codigo > 0)
+        if (producto.ManejaInventario && int.TryParse(producto.Id, out var codigo) && codigo > 0)
             ProductosCatalogo[clave] = codigo;
     }
 

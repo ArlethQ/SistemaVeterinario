@@ -21,13 +21,22 @@ public class InventarioService : IInventarioService
     private readonly IEFactCatalogService _eFactCatalog;
     private readonly SessionStateService _session;
 
-    internal const string SedeAutorizada = """
+    private const string LocalidadesUsuario = """
         SELECT l.loc_id, l.idEmpresa, l.idSucursal
         FROM dbo.vt_localidades l
         JOIN dbo.vt_usuarios u ON u.user_numero = @UsuarioEmpresa AND u.user_estado = 'A'
-        WHERE l.loc_id = @IdLocalidad AND l.idSucursal IS NOT NULL AND l.idEmpresa IS NOT NULL
+        WHERE l.idSucursal IS NOT NULL AND l.idEmpresa IS NOT NULL
           AND ISNULL(l.loc_estado, 'A') = 'A' AND
         """ + " " + AuthService.AlcanceLocalidadUsuario;
+
+    internal const string SedeAutorizada = LocalidadesUsuario + " AND l.loc_id = @IdLocalidad";
+
+    private const string SedeAutorizadaOrden = LocalidadesUsuario + """
+
+        AND l.loc_id = CASE WHEN @IdOrden > 0 THEN (
+            SELECT o.ordenAten_idlocalidad FROM dbo.vt_ordenAtencion o WHERE o.ordenAten_id = @IdOrden
+        ) ELSE @IdLocalidad END
+        """;
 
     internal const string CatalogoSede = """
         SELECT p.* FROM dbo.PRODUCTO p CROSS JOIN SedeAutorizada sede
@@ -51,7 +60,7 @@ public class InventarioService : IInventarioService
     public async Task<List<FarmacoStockDto>> BuscarMedicamentosConStockAsync(string filtro, int idLocalidad, string apostrofe = "HV", int idOrdenIncluyeReserva = 0)
     {
         var resultados = new List<FarmacoStockDto>();
-        if (!_session.IsAuthenticated || idLocalidad <= 0) return [];
+        if (!_session.IsAuthenticated || (idLocalidad <= 0 && idOrdenIncluyeReserva <= 0)) return [];
         int sedeId = idLocalidad;
         string terminoNorm = NormalizarTexto(filtro?.Trim() ?? string.Empty);
 
@@ -64,7 +73,7 @@ public class InventarioService : IInventarioService
                         OR EXISTS (SELECT 1 FROM dbo.hvt_ingresoHospitalizacion WHERE idOrden = @IdOrden AND ISNULL(estado, 'A') = 'A')
                     ) THEN 1 ELSE 0 END;
 
-                ;WITH SedeAutorizada AS ({SedeAutorizada}), CatalogoSede AS ({CatalogoSede}), ReservasOrden AS (
+                ;WITH SedeAutorizada AS ({SedeAutorizadaOrden}), CatalogoSede AS ({CatalogoSede}), ReservasOrden AS (
                     SELECT CodProd, SUM(Cant) AS Reservado
                     FROM (
                         SELECT
@@ -108,7 +117,6 @@ public class InventarioService : IInventarioService
                     ISNULL(NULLIF(LTRIM(RTRIM(p.UNIDAD_MEDIDA)), ''), 'UNIDAD') AS BaseUnitOfMeasureCode,
                     CAST(CASE WHEN ISNULL(p.FACTOR_CONVERSION_INVENTARIO, 0) <= 0 THEN 1 ELSE p.FACTOR_CONVERSION_INVENTARIO END AS DECIMAL(18,4)) AS FactorConversion,
                     COALESCE(
-                        NULLIF(MAX(CASE WHEN b.nombre IS NOT NULL THEN b.nombre + CASE WHEN ISNULL(b.codigo, '') <> '' THEN ' (' + b.codigo + ')' ELSE '' END ELSE '' END), ''),
                         (
                             SELECT TOP 1
                                 LTRIM(RTRIM(REPLACE(SUBSTRING(m.observacion, CHARINDEX('Bodega:', m.observacion) + 7, 120), ']', '')))
@@ -128,7 +136,6 @@ public class InventarioService : IInventarioService
                 FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e
                 INNER JOIN SedeAutorizada sede ON sede.idEmpresa = e.id_empresa AND sede.idSucursal = e.id_sucursal
                 INNER JOIN CatalogoSede p ON p.CODIGO = e.codigo_producto
-                LEFT JOIN dbo.ECONTAX_BODEGA b ON b.id_bodega = e.id_bodega AND b.id_empresa = sede.idEmpresa AND b.id_sucursal = sede.idSucursal
                 LEFT JOIN ReservasOrden ro ON ro.CodProd = p.CODIGO
                 WHERE ISNULL(p.ESTADO, 1) <> 0
                   AND ISNULL(p.INVENTARIO, 1) = 1
@@ -172,7 +179,7 @@ public class InventarioService : IInventarioService
     public async Task<List<FarmacoStockDto>> BuscarProductosFichaAsync(string filtro, int idLocalidad, int idOrden = 0)
     {
         var termino = NormalizarTexto((filtro ?? string.Empty).Trim());
-        if (!_session.IsAuthenticated || idLocalidad <= 0)
+        if (!_session.IsAuthenticated || (idLocalidad <= 0 && idOrden <= 0))
             return [];
 
         var enStock = await BuscarMedicamentosConStockAsync(filtro ?? string.Empty, idLocalidad, "HV", idOrden);
@@ -180,7 +187,7 @@ public class InventarioService : IInventarioService
             item.ManejaInventario = true;
 
         const string sqlSinInv = $@"
-            ;WITH SedeAutorizada AS ({SedeAutorizada}), CatalogoSede AS ({CatalogoSede})
+            ;WITH SedeAutorizada AS ({SedeAutorizadaOrden}), CatalogoSede AS ({CatalogoSede})
             SELECT DISTINCT
                    CAST(p.CODIGO AS varchar(50)) AS Id,
                    COALESCE(NULLIF(LTRIM(RTRIM(p.CODIGO_PRINCIPAL)), ''), CAST(p.CODIGO AS varchar(50))) AS Number,
@@ -196,7 +203,7 @@ public class InventarioService : IInventarioService
               AND ISNULL(UPPER(p.TIPOCOMPRAVENA), 'B') NOT IN ('S', 'SERVICIO')
             ORDER BY DisplayName, Id;";
 
-        var sinInv = (await _sql.QueryAsync<FarmacoStockDto>(sqlSinInv, new { IdLocalidad = idLocalidad, UsuarioEmpresa = _session.IdUser })).ToList();
+        var sinInv = (await _sql.QueryAsync<FarmacoStockDto>(sqlSinInv, new { IdLocalidad = idLocalidad, IdOrden = idOrden, UsuarioEmpresa = _session.IdUser })).ToList();
         if (termino.Length > 0)
         {
             sinInv = sinInv.Where(p =>
@@ -218,11 +225,11 @@ public class InventarioService : IInventarioService
         IEnumerable<int> codigos, int idLocalidad, int idOrden)
     {
         var lista = codigos.Where(c => c > 0).Distinct().ToList();
-        if (!_session.IsAuthenticated || lista.Count == 0 || idLocalidad <= 0)
+        if (!_session.IsAuthenticated || lista.Count == 0 || (idLocalidad <= 0 && idOrden <= 0))
             return new();
 
         const string sql = $@"
-            ;WITH SedeAutorizada AS ({SedeAutorizada}), CatalogoSede AS ({CatalogoSede}), ReservasOrden AS (
+            ;WITH SedeAutorizada AS ({SedeAutorizadaOrden}), CatalogoSede AS ({CatalogoSede}), ReservasOrden AS (
                 SELECT CodProd, SUM(Cant) AS Reservado
                 FROM (
                     SELECT
@@ -271,7 +278,7 @@ public class InventarioService : IInventarioService
                 WHERE e.codigo_producto = p.CODIGO AND e.id_sucursal = sede.idSucursal AND e.id_empresa = sede.idEmpresa
             ) existencia
             LEFT JOIN ReservasOrden ro ON ro.CodProd = p.CODIGO
-            WHERE p.CODIGO IN @Codigos;";
+            WHERE p.CODIGO IN @Codigos AND ISNULL(p.INVENTARIO, 1) = 1;";
 
         var rows = await _sql.QueryAsync<(int Codigo, decimal Disponible, decimal ReservadoEnOrden, string Unidad)>(
             sql, new { Codigos = lista, IdLocalidad = idLocalidad, IdOrden = idOrden, UsuarioEmpresa = _session.IdUser });

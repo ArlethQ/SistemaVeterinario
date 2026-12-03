@@ -22,7 +22,7 @@
                     @bind="_seleccion" disabled="@(Deshabilitado || _buscando)">
                 @foreach (var producto in _resultados)
                 {
-                    <option value="@producto.Id">@producto.DisplayName (@producto.Number · Disponible: @producto.Inventory.ToString("0.####") @producto.BaseUnitOfMeasureCode@(producto.ReservadoEnOrden > 0 ? $" · {producto.ReservadoEnOrden:0.####} reserv." : ""))</option>
+                    <option value="@producto.Id">@producto.DisplayName (@producto.Number · Disponible: @producto.DisponibleParaOrden.ToString("0.####") @producto.BaseUnitOfMeasureCode@(producto.ReservadoEnOrden > 0 ? $" · {producto.ReservadoEnOrden:0.####} reserv." : ""))</option>
                 }
             </select>
             <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(Deshabilitado || _buscando)"

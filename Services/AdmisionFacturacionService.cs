@@ -737,7 +737,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                         mas_microchip, fallecido, fechafallecido, motivofallece,
                         tue_clase, tue_otraclase, tue_peso, tue_cientifico, tue_categoria,
                         tue_otracategoria, tue_formaobtension, tue_otraobtension, tue_region,
-                        tue_sectorbarrio, tue_provincia, tue_ciudad
+                        tue_sectorbarrio, tue_provincia, tue_ciudad, idEmpresa
                     )
                     VALUES (
                         @MasIdCliente, @MasNombre, @MasSexo, @MasCastrado, @MasEspecie, NULLIF(@TipoSangre, ''),
@@ -746,7 +746,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                         @MasMicrochip, @Fallecido, @FechaFallecido, @MotivoFallece,
                         @TueClase, @TueOtraClase, @TuePeso, @TueCientifico, @TueCategoria,
                         @TueOtraCategoria, @TueFormaObtencion, @TueOtraObtencion, @TueRegion,
-                        @TueSectorBarrio, @TueProvincia, @TueCiudad
+                        @TueSectorBarrio, @TueProvincia, @TueCiudad, " + EmpresaPadron + @"
                     );
                     DECLARE @Guardado int = CAST(SCOPE_IDENTITY() AS int);
                     DECLARE @PacienteGuardado int = @Guardado;" + RegistrarTipoSangreSql;

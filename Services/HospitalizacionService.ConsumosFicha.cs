@@ -14,6 +14,24 @@ public partial class HospitalizacionService
     private sealed record LoteFicha(long IdLote, decimal Cantidad);
     private sealed record ProductoFicha(int Localidad, string DisplayName, string Unidad, decimal Precio);
 
+    private const string BuscarProductoOrdenFichaSql = """
+        SELECT CAST(sede.loc_id AS int) AS Localidad,
+               ISNULL(p.NOMBRE, '') AS DisplayName,
+               UPPER(LTRIM(ISNULL(RTRIM(p.UNIDAD_MEDIDA), ''))) AS Unidad,
+               CAST(CASE WHEN ISNULL(p.VALOR_UNITARIO, 0) > 0 THEN p.VALOR_UNITARIO /
+                   CASE WHEN p.FACTOR_CONVERSION_INVENTARIO > 1 THEN p.FACTOR_CONVERSION_INVENTARIO ELSE 1 END
+                   ELSE ISNULL(e.costo_promedio, 0) END AS decimal(18,4)) AS Precio
+        FROM dbo.vt_ordenAtencion o
+        JOIN dbo.vt_localidades sede ON sede.loc_id = o.ordenAten_idlocalidad AND ISNULL(sede.loc_estado, 'A') = 'A'
+        JOIN dbo.PRODUCTO p ON p.CODIGO = @Codigo AND (
+            p.IDEMPRESA = sede.idEmpresa OR (p.IDEMPRESA IS NULL AND p.IDUSUARIO IN (
+                SELECT 1000000 + loc_id FROM dbo.vt_localidades WHERE idEmpresa = sede.idEmpresa
+            )))
+        JOIN dbo.ECONTAX_INVENTARIO_EXISTENCIA e ON e.codigo_producto = p.CODIGO
+            AND e.id_empresa = sede.idEmpresa AND e.id_sucursal = sede.idSucursal
+        WHERE o.ordenAten_id = @IdOrden;
+        """;
+
     private const string InsertarSalidaFicha = """
         INSERT INTO dbo.qvt_productosUtilizados (
             ordenId, nhcl, hora, fecha, codigoprod, precioprod, stockprod, indicacionesprod, cantprod,
@@ -57,7 +75,21 @@ public partial class HospitalizacionService
                          WHERE Origen = c.Origen AND IdRegistro = c.IdRegistro) d
             WHERE c.IdOrden = @IdOrden AND c.Nhcl = @Nhcl AND c.Hoja = @Hoja;
             """, llave, transaction)).ToLookup(x => x.Aplicacion);
-        var aplicaciones = ObtenerAplicacionesFicha(sheet, salidas.Select(x => x.Key).ToHashSet());
+        var codigos = detalle.ProductosCatalogo.Values.Distinct().ToArray();
+        var sinInventario = codigos.Length == 0
+            ? new HashSet<int>()
+            : (await connection.QueryAsync<int>("""
+                SELECT p.CODIGO
+                FROM dbo.vt_ordenAtencion o
+                JOIN dbo.vt_localidades sede ON sede.loc_id = o.ordenAten_idlocalidad
+                JOIN dbo.PRODUCTO p ON (
+                    p.IDEMPRESA = sede.idEmpresa OR (p.IDEMPRESA IS NULL AND p.IDUSUARIO IN (
+                        SELECT 1000000 + loc_id FROM dbo.vt_localidades WHERE idEmpresa = sede.idEmpresa
+                    )))
+                WHERE o.ordenAten_id = @IdOrden AND p.CODIGO IN @Codigos
+                  AND p.INVENTARIO = 0;
+                """, new { sheet.IdOrden, Codigos = codigos }, transaction)).ToHashSet();
+        var aplicaciones = ObtenerAplicacionesFicha(sheet, salidas.Select(x => x.Key).ToHashSet(), sinInventario);
         if (salidas.Any(s => aplicaciones.TryGetValue(s.Key, out var aplicacion) && s.Any(d => d.Codigo != aplicacion.Codigo)))
             throw new InvalidOperationException("Retire las marcas del producto anterior y guarde antes de registrar otro producto en la misma fila.");
         var retiradas = salidas.Where(x => !aplicaciones.ContainsKey(x.Key)).SelectMany(x => x).ToList();
@@ -94,28 +126,10 @@ public partial class HospitalizacionService
 
         foreach (var (clave, aplicacion) in nuevas.OrderBy(x => x.Value.Codigo))
         {
-            var localidadSesion = _session.Localidad > 0 ? _session.Localidad : 1;
-            var producto = await connection.QueryFirstOrDefaultAsync<ProductoFicha>("""
-                SELECT TOP 1
-                    CAST(e.id_sucursal AS int) AS Localidad,
-                    ISNULL(p.NOMBRE, '') AS DisplayName,
-                    UPPER(LTRIM(ISNULL(RTRIM(p.UNIDAD_MEDIDA), ''))) AS Unidad,
-                    CAST(CASE WHEN ISNULL(p.VALOR_UNITARIO, 0) > 0 THEN p.VALOR_UNITARIO /
-                        CASE WHEN p.FACTOR_CONVERSION_INVENTARIO > 1 THEN p.FACTOR_CONVERSION_INVENTARIO ELSE 1 END
-                        ELSE ISNULL(e.costo_promedio, 0) END AS decimal(18,4)) AS Precio
-                FROM dbo.vt_ordenAtencion o
-                LEFT JOIN dbo.vt_localidades sede ON sede.loc_id = o.ordenAten_idlocalidad
-                JOIN dbo.PRODUCTO p ON p.CODIGO = @Codigo
-                JOIN dbo.ECONTAX_INVENTARIO_EXISTENCIA e ON e.codigo_producto = p.CODIGO
-                    AND e.id_sucursal IN (ISNULL(NULLIF(o.ordenAten_idlocalidad, 0), @LocalidadSesion), @LocalidadSesion)
-                WHERE o.ordenAten_id = @IdOrden
-                ORDER BY
-                    CASE WHEN e.id_sucursal = @LocalidadSesion THEN 0 ELSE 1 END,
-                    CASE WHEN sede.idEmpresa IS NOT NULL AND e.id_empresa = sede.idEmpresa THEN 0 ELSE 1 END,
-                    e.stock_actual DESC;
-                """, new { sheet.IdOrden, aplicacion.Codigo, LocalidadSesion = localidadSesion }, transaction);
+            var producto = await connection.QueryFirstOrDefaultAsync<ProductoFicha>(BuscarProductoOrdenFichaSql,
+                new { sheet.IdOrden, aplicacion.Codigo }, transaction);
             if (producto is null)
-                throw new InvalidOperationException("El producto seleccionado no tiene inventario en la sucursal de la orden.");
+                throw new InvalidOperationException($"El producto #{aplicacion.Codigo} de la fila {clave} no tiene existencias registradas en la sucursal de la orden.");
             if (!string.IsNullOrEmpty(aplicacion.Unidad) && NormalizarUnidad(producto.Unidad) != aplicacion.Unidad)
                 throw new InvalidOperationException($"La unidad de inventario de {producto.DisplayName} es {producto.Unidad}. Registre la cantidad en su unidad correspondiente.");
 
@@ -129,6 +143,7 @@ public partial class HospitalizacionService
                 OUTER APPLY (SELECT SUM(c.Cantidad) AS Cantidad FROM dbo.hvt_ficha_consumo c
                     WHERE c.Origen = d.Origen AND c.IdRegistro = d.IdRegistro) usado
                 WHERE d.IdOrden = @IdOrden AND d.IdLocalidad = @Localidad AND d.CodigoProducto = @Codigo
+                  AND d.IdEmpresa = (SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id = @Localidad)
                   AND ((m.grupo = 'ENTREGADO' AND ISNULL(m.estado, 'A') = 'A')
                     OR (q.modulo = 'EnfermeriaIng' AND ISNULL(q.estado, 'Vigente') IN ('Vigente','A')))
                 GROUP BY d.Origen, d.IdRegistro, usado.Cantidad
@@ -172,7 +187,7 @@ public partial class HospitalizacionService
     }
 
     private static Dictionary<string, AplicacionFicha> ObtenerAplicacionesFicha(
-        FichaHospitalizacionSheetDto sheet, HashSet<string> existentes)
+        FichaHospitalizacionSheetDto sheet, HashSet<string> existentes, HashSet<int> sinInventario)
     {
         var detalle = sheet.DetalleActualizado!;
         var resultado = new Dictionary<string, AplicacionFicha>();
@@ -226,9 +241,11 @@ public partial class HospitalizacionService
 
         void Agregar(string clave, decimal? cantidad, string unidad, int hora, string? via, string? claveProducto = null)
         {
+            var codigo = detalle.ProductosCatalogo[claveProducto ?? clave];
+            if (!existentes.Contains(clave) && sinInventario.Contains(codigo)) return;
             if (!existentes.Contains(clave) && (cantidad is null or <= 0 || decimal.Round(cantidad.Value, 4) != cantidad.Value))
                 throw new InvalidOperationException($"Indique la cantidad aplicada{(string.IsNullOrEmpty(unidad) ? "" : $" en {unidad}")} antes de guardar ({clave}).");
-            resultado.Add(clave, new AplicacionFicha(detalle.ProductosCatalogo[claveProducto ?? clave], cantidad ?? 0,
+            resultado.Add(clave, new AplicacionFicha(codigo, cantidad ?? 0,
                 unidad, hora, string.IsNullOrWhiteSpace(via) ? "-" : via));
         }
     }
@@ -256,6 +273,9 @@ public partial class HospitalizacionService
         if (idOrden <= 0 || nhcl <= 0)
             return (false, "No hay una orden activa seleccionada.");
 
+        if (!_session.IsAuthenticated || _session.IdUser != idUsuario)
+            return (false, "No se pudo verificar el usuario de la ficha.");
+
         var cs = _db.GetConnectionString();
         await using var connection = new SqlConnection(cs);
         await connection.OpenAsync();
@@ -263,6 +283,7 @@ public partial class HospitalizacionService
 
         try
         {
+            await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
             var estado = await connection.QuerySingleAsync<(bool Cerrada, bool Facturada)>("""
                 SELECT CAST(CASE WHEN cierrehospi = 'S' THEN 1 ELSE 0 END AS bit),
                        CAST(CASE WHEN ordenaten_factura = 'S' AND ISNULL(ordenaten_numfacBC, '') NOT LIKE 'PROF-%' THEN 1 ELSE 0 END AS bit)
@@ -291,8 +312,6 @@ public partial class HospitalizacionService
                     INNER JOIN UltimaFicha u ON u.sec = f.sec;
                     """, new { Peso = pesoRedondeado, IdOrden = idOrden }, transaction);
             }
-
-            var localidadSesion = _session.Localidad > 0 ? _session.Localidad : 1;
             var funcionario = _session.CurrentUser?.NombreCompleto ?? "Hospitalización";
             var ahora = DateTime.Now;
             var horaActual = ahora.ToString("HH:mm");
@@ -308,25 +327,8 @@ public partial class HospitalizacionService
             {
                 if (item.Cantidad <= 0) continue;
 
-                var producto = await connection.QueryFirstOrDefaultAsync<ProductoFicha>("""
-                    SELECT TOP 1
-                        CAST(e.id_sucursal AS int) AS Localidad,
-                        ISNULL(p.NOMBRE, '') AS DisplayName,
-                        UPPER(LTRIM(ISNULL(RTRIM(p.UNIDAD_MEDIDA), ''))) AS Unidad,
-                        CAST(CASE WHEN ISNULL(p.VALOR_UNITARIO, 0) > 0 THEN p.VALOR_UNITARIO /
-                            CASE WHEN p.FACTOR_CONVERSION_INVENTARIO > 1 THEN p.FACTOR_CONVERSION_INVENTARIO ELSE 1 END
-                            ELSE ISNULL(e.costo_promedio, 0) END AS decimal(18,4)) AS Precio
-                    FROM dbo.vt_ordenAtencion o
-                    LEFT JOIN dbo.vt_localidades sede ON sede.loc_id = o.ordenAten_idlocalidad
-                    JOIN dbo.PRODUCTO p ON p.CODIGO = @Codigo
-                    JOIN dbo.ECONTAX_INVENTARIO_EXISTENCIA e ON e.codigo_producto = p.CODIGO
-                        AND e.id_sucursal IN (ISNULL(NULLIF(o.ordenAten_idlocalidad, 0), @LocalidadSesion), @LocalidadSesion)
-                    WHERE o.ordenAten_id = @IdOrden
-                    ORDER BY
-                        CASE WHEN e.id_sucursal = @LocalidadSesion THEN 0 ELSE 1 END,
-                        CASE WHEN sede.idEmpresa IS NOT NULL AND e.id_empresa = sede.idEmpresa THEN 0 ELSE 1 END,
-                        e.stock_actual DESC;
-                    """, new { IdOrden = idOrden, item.Codigo, LocalidadSesion = localidadSesion }, transaction);
+                var producto = await connection.QueryFirstOrDefaultAsync<ProductoFicha>(BuscarProductoOrdenFichaSql,
+                    new { IdOrden = idOrden, item.Codigo }, transaction);
 
                 if (producto is null)
                     throw new InvalidOperationException($"El producto {item.Etiqueta} no tiene inventario en la sucursal de la orden.");
@@ -360,7 +362,8 @@ public partial class HospitalizacionService
         }
         catch (Exception ex)
         {
-            await transaction.RollbackAsync();
+            if (transaction.Connection is not null)
+                await transaction.RollbackAsync();
             return (false, ex.Message);
         }
     }

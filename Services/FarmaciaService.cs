@@ -225,10 +225,13 @@ public class FarmaciaService : IFarmaciaService
         }
     }
 
-    private const string DescargarClinicoSql = @"
+    private const string IniciarTransaccionClinica = @"
             SET XACT_ABORT ON;
-            BEGIN TRANSACTION;
+            DECLARE @TransaccionClinicaPropia bit = CASE WHEN @@TRANCOUNT = 0 THEN 1 ELSE 0 END;
+            IF @TransaccionClinicaPropia = 1 BEGIN TRANSACTION;
+            ";
 
+    private const string DescargarClinicoSql = @"
             DECLARE @CodProdInt INT = 0;
             DECLARE @CodProdStr VARCHAR(50) = '';
             DECLARE @NombreProd VARCHAR(250) = '';
@@ -272,14 +275,14 @@ public class FarmaciaService : IFarmaciaService
 
             IF @SalidaCantidad <= 0
             BEGIN
-                ROLLBACK TRANSACTION;
+                IF @TransaccionClinicaPropia = 1 ROLLBACK TRANSACTION;
                 SELECT -1;
                 RETURN;
             END
 
             IF @YaEntregado = 1
             BEGIN
-                ROLLBACK TRANSACTION;
+                IF @TransaccionClinicaPropia = 1 ROLLBACK TRANSACTION;
                 SELECT -2;
                 RETURN;
             END
@@ -296,7 +299,7 @@ public class FarmaciaService : IFarmaciaService
 
             IF @SucursalInventario IS NULL
             BEGIN
-                ROLLBACK TRANSACTION;
+                IF @TransaccionClinicaPropia = 1 ROLLBACK TRANSACTION;
                 SELECT -5;
                 RETURN;
             END
@@ -316,7 +319,7 @@ public class FarmaciaService : IFarmaciaService
 
             IF @CodProdInt <= 0
             BEGIN
-                ROLLBACK TRANSACTION;
+                IF @TransaccionClinicaPropia = 1 ROLLBACK TRANSACTION;
                 SELECT -3;
                 RETURN;
             END
@@ -387,7 +390,7 @@ public class FarmaciaService : IFarmaciaService
                OR @StockActual < @SalidaCantidad
                OR (@StockActual - @StockReservado) < @RequeridoLibre
             BEGIN
-                ROLLBACK TRANSACTION;
+                IF @TransaccionClinicaPropia = 1 ROLLBACK TRANSACTION;
                 SELECT -4;
                 RETURN;
             END
@@ -549,20 +552,18 @@ public class FarmaciaService : IFarmaciaService
                 WHERE id = @IdRegistro;
             END
 
-            COMMIT TRANSACTION;
-            IF @Directo = 1 COMMIT TRANSACTION;
+            IF @TransaccionClinicaPropia = 1 COMMIT TRANSACTION;
             SELECT CASE WHEN @Directo = 1 THEN @IdRegistro ELSE 1 END;";
 
     internal static string GuardarSalidaClinica(string insercionSql, string origen, string antesDeInsertar = "") => $@"
-        SET XACT_ABORT ON;
-        BEGIN TRANSACTION;
+        {IniciarTransaccionClinica}
         IF NOT EXISTS (
             SELECT 1 FROM dbo.vt_ordenAtencion WITH (UPDLOCK, HOLDLOCK)
             WHERE ordenAten_id = @OrdenId AND ordenAten_nhcl = @Nhcl
               AND (ISNULL(ordenaten_factura, 'N') <> 'S' OR ordenaten_numfacBC LIKE 'PROF-%')
         )
         BEGIN
-            ROLLBACK TRANSACTION;
+            IF @TransaccionClinicaPropia = 1 ROLLBACK TRANSACTION;
             SELECT -1;
             RETURN;
         END;
@@ -588,9 +589,8 @@ public class FarmaciaService : IFarmaciaService
             ORDER BY d.IdLote;
             """, new { Origen = origen, Registro = registro, Localidad = localidad })).ToList();
 
-    internal const string DevolverSalidaClinicaSql = """
-            SET XACT_ABORT ON;
-            BEGIN TRANSACTION;
+    internal const string DevolverSalidaClinicaSql = IniciarTransaccionClinica + """
+
 
             DECLARE @Orden int, @Empresa int, @Producto int, @Saldo decimal(18,4), @Costo decimal(18,4);
             DECLARE @SucursalInventario int;
@@ -613,7 +613,7 @@ public class FarmaciaService : IFarmaciaService
                   AND (ISNULL(ordenaten_factura, 'N') <> 'S' OR ordenaten_numfacBC LIKE 'PROF-%')
             )
             BEGIN
-                ROLLBACK TRANSACTION;
+                IF @TransaccionClinicaPropia = 1 ROLLBACK TRANSACTION;
                 SELECT 0;
                 RETURN;
             END;
@@ -625,7 +625,7 @@ public class FarmaciaService : IFarmaciaService
                           WHERE Origen = @Origen AND IdRegistro = @Registro), 0)
             )
             BEGIN
-                ROLLBACK TRANSACTION;
+                IF @TransaccionClinicaPropia = 1 ROLLBACK TRANSACTION;
                 SELECT 0;
                 RETURN;
             END;
@@ -638,7 +638,7 @@ public class FarmaciaService : IFarmaciaService
                 WHERE codigo_producto = @Producto AND id_empresa = @Empresa AND id_sucursal = @SucursalInventario;
                 IF @@ROWCOUNT <> 1
                 BEGIN
-                    ROLLBACK TRANSACTION;
+                    IF @TransaccionClinicaPropia = 1 ROLLBACK TRANSACTION;
                     SELECT 0;
                     RETURN;
                 END;
@@ -652,7 +652,7 @@ public class FarmaciaService : IFarmaciaService
                       AND cantidad_disponible + @Cantidad <= cantidad_original;
                     IF @@ROWCOUNT <> 1
                     BEGIN
-                        ROLLBACK TRANSACTION;
+                        IF @TransaccionClinicaPropia = 1 ROLLBACK TRANSACTION;
                         SELECT 0;
                         RETURN;
                     END;
@@ -666,7 +666,7 @@ public class FarmaciaService : IFarmaciaService
                 WHERE codigo_producto = @Producto AND id_empresa = @Empresa AND id_sucursal = @SucursalInventario;
                 IF @Saldo IS NULL
                 BEGIN
-                    ROLLBACK TRANSACTION;
+                    IF @TransaccionClinicaPropia = 1 ROLLBACK TRANSACTION;
                     SELECT 0;
                     RETURN;
                 END;
@@ -689,7 +689,7 @@ public class FarmaciaService : IFarmaciaService
                 CONCAT(CASE WHEN @Merma = 1 THEN 'Merma clínica ' ELSE 'Devolución clínica ' END, @Origen, ' #', @Registro, ', lote ', @Lote)
             );
 
-            COMMIT TRANSACTION;
+            IF @TransaccionClinicaPropia = 1 COMMIT TRANSACTION;
             SELECT 1;
             """;
 
@@ -719,7 +719,7 @@ public class FarmaciaService : IFarmaciaService
 
         try
         {
-            int code = await _db.ExecuteScalarAsync<int>(DescargarClinicoSql, new
+            int code = await _db.ExecuteScalarAsync<int>(IniciarTransaccionClinica + DescargarClinicoSql, new
             {
                 Directo = false,
                 OrigenTabla = tabla,

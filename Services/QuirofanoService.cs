@@ -430,7 +430,7 @@ public class QuirofanoService : IQuirofanoService
                               AND RTRIM(q.codigoprod) = @CodigoProd AND q.cantprod = @CantProd
                               AND s.Cantidad > s.Devuelto
                         ) THEN 1 ELSE 0 END;
-                        COMMIT TRANSACTION;
+                        IF @TransaccionClinicaPropia = 1 COMMIT TRANSACTION;
                         SELECT CASE WHEN @ConsumoValido = 1 THEN @ConsumoRegistrado ELSE -1 END;
                         RETURN;
                     END;

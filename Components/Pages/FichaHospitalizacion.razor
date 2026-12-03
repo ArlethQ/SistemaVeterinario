@@ -890,9 +890,10 @@
     private bool _mostrarCalculadora;
     private int _versionCalculadora;
 
-    private void AbrirCalculadoraInfusiones()
+    private async Task AbrirCalculadoraInfusiones()
     {
         if (_sheet.Cerrada || _paciente is null) return;
+        await CargarStockDisponibleFichaAsync();
         _versionCalculadora++;
         _mostrarCalculadora = true;
     }
@@ -1384,7 +1385,7 @@
                                 @if (prod.ManejaInventario)
                                 {
                                     <span class="badge @(prod.ReservadoEnOrden > 0 ? "bg-warning-subtle text-dark border" : "bg-primary-subtle text-primary border") text-nowrap">
-                                        Disp: @prod.Inventory.ToString("0.##") @prod.BaseUnitOfMeasureCode@(prod.ReservadoEnOrden > 0 ? $" ({prod.ReservadoEnOrden:0.##} res.)" : "")
+                                        Disp: @prod.DisponibleParaOrden.ToString("0.##") @prod.BaseUnitOfMeasureCode@(prod.ReservadoEnOrden > 0 ? $" ({prod.ReservadoEnOrden:0.##} res.)" : "")
                                     </span>
                                 }
                                 else
@@ -1437,8 +1438,8 @@
         if (permiteInventario && producto.ManejaInventario)
         {
             _sheet.DetalleActualizado?.VincularProducto(clave, producto);
-            if (int.TryParse(producto.Id, out var codProd) && codProd > 0)
-                _stockDisponibleFicha[codProd] = (producto.Inventory, producto.ReservadoEnOrden, producto.BaseUnitOfMeasureCode);
+            if (producto.ManejaInventario && int.TryParse(producto.Id, out var codProd) && codProd > 0)
+                _stockDisponibleFicha[codProd] = (producto.DisponibleParaOrden, producto.ReservadoEnOrden, producto.BaseUnitOfMeasureCode);
         }
         else
         {
@@ -1601,7 +1602,7 @@
         _stockDisponibleFicha.Clear();
         try
         {
-            if (FormatoActualizado && Session.Localidad > 0)
+            if (FormatoActualizado && IdOrden > 0)
                 _catalogoProductosFicha = await InventarioService.BuscarProductosFichaAsync(string.Empty, Session.Localidad, IdOrden);
 
             if (_sheet.DetalleActualizado is null || _sheet.DetalleActualizado.ProductosCatalogo.Count == 0) return;
@@ -2045,8 +2046,8 @@
         {
             libre.Medicacion = producto.DisplayName;
             _sheet.DetalleActualizado?.VincularProducto($"Medicacion/{libre.Fila}", producto);
-            if (int.TryParse(producto.Id, out var codProd) && codProd > 0)
-                _stockDisponibleFicha[codProd] = (producto.Inventory, producto.ReservadoEnOrden, producto.BaseUnitOfMeasureCode);
+            if (producto.ManejaInventario && int.TryParse(producto.Id, out var codProd) && codProd > 0)
+                _stockDisponibleFicha[codProd] = (producto.DisponibleParaOrden, producto.ReservadoEnOrden, producto.BaseUnitOfMeasureCode);
         }
         else MostrarError(null, "No existen filas libres en medicación");
     }
@@ -2064,8 +2065,8 @@
         {
             libre.Alimentacion = producto.DisplayName;
             _sheet.DetalleActualizado?.VincularProducto($"Alimentacion/{libre.Fila}", producto);
-            if (int.TryParse(producto.Id, out var codProd) && codProd > 0)
-                _stockDisponibleFicha[codProd] = (producto.Inventory, producto.ReservadoEnOrden, producto.BaseUnitOfMeasureCode);
+            if (producto.ManejaInventario && int.TryParse(producto.Id, out var codProd) && codProd > 0)
+                _stockDisponibleFicha[codProd] = (producto.DisponibleParaOrden, producto.ReservadoEnOrden, producto.BaseUnitOfMeasureCode);
         }
         else MostrarError(null, "No existen filas libres en alimentación");
     }
@@ -2099,9 +2100,10 @@
             var clave = seccion.Clave(fila, 0);
             if (!string.IsNullOrWhiteSpace(detalle.Obtener(clave))) continue;
             detalle.Registrar(clave, producto.DisplayName);
-            detalle.VincularProducto(clave, producto);
-            if (EsSeccionConInventario(seccion) && int.TryParse(producto.Id, out var codProd) && codProd > 0)
-                _stockDisponibleFicha[codProd] = (producto.Inventory, producto.ReservadoEnOrden, producto.BaseUnitOfMeasureCode);
+            if (EsSeccionConInventario(seccion))
+                detalle.VincularProducto(clave, producto);
+            if (EsSeccionConInventario(seccion) && producto.ManejaInventario && int.TryParse(producto.Id, out var codProd) && codProd > 0)
+                _stockDisponibleFicha[codProd] = (producto.DisponibleParaOrden, producto.ReservadoEnOrden, producto.BaseUnitOfMeasureCode);
             return;
         }
 
