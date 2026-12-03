@@ -131,9 +131,14 @@ public sealed class FirmaAltaService(
                 throw new InvalidOperationException("El PDF firmado excede el límite permitido.");
 
             var resultado = await ValidarPdfAsync(firmado);
-            if (!resultado.Valido || !resultado.DocumentoCompletoCubierto ||
-                resultado.CantidadFirmas <= firmasPrevias)
-                throw new InvalidOperationException("API Firma no pudo confirmar la firma nueva y conservar las firmas anteriores.");
+            if (resultado.CantidadFirmas <= firmasPrevias)
+                throw new InvalidOperationException(firmasPrevias == 0
+                    ? "API Firma no encontró una firma digital en el PDF devuelto."
+                    : $"API Firma esperaba al menos {firmasPrevias + 1} firmas en el PDF devuelto y encontró {resultado.CantidadFirmas}.");
+            if (!resultado.DocumentoCompletoCubierto)
+                throw new InvalidOperationException("La última firma no cubre todo el PDF. El documento no se guardó.");
+            if (!resultado.Valido)
+                throw new InvalidOperationException(MensajeValidacionFallida(resultado));
 
             if (await IdentidadAsync() != (empresa, usuario))
                 throw new InvalidOperationException("La sesión cambió durante la firma.");
@@ -344,7 +349,26 @@ public sealed class FirmaAltaService(
     }
 
     private sealed record CertificadoPersonal(byte[] Archivo, string Clave);
-    private sealed record ValidacionFirma(bool Valido, int CantidadFirmas, bool DocumentoCompletoCubierto);
+    private static string MensajeValidacionFallida(ValidacionFirma resultado)
+    {
+        var motivos = resultado.Errores?.Select(error => error.Codigo switch
+        {
+            "INTEGRIDAD_INVALIDA" => "la firma no coincide con el contenido del PDF",
+            "CERTIFICADO_NO_VIGENTE" => "el certificado no estaba vigente en la fecha verificada",
+            "CERTIFICADO_REVOCADO" => "la autoridad certificadora reportó el certificado como revocado",
+            "REVOCACION_NO_COMPROBADA" => "no se pudo consultar el estado de revocación del certificado",
+            "CADENA_NO_CONFIABLE" => "el servidor no pudo verificar la cadena de confianza del certificado",
+            "SELLO_TIEMPO_INVALIDO" => "el sello de tiempo no superó la validación",
+            _ => null
+        }).OfType<string>().Distinct().ToArray();
+
+        return motivos is { Length: > 0 }
+            ? $"API Firma rechazó la validación del PDF por los siguientes motivos: {string.Join("; ", motivos)}. El documento no se guardó."
+            : "API Firma devolvió el PDF, pero no confirmó la validez de sus firmas. El documento no se guardó.";
+    }
+
+    private sealed record ValidacionFirma(bool Valido, int CantidadFirmas, bool DocumentoCompletoCubierto, IReadOnlyList<ErrorValidacionFirma>? Errores);
+    private sealed record ErrorValidacionFirma(string? Codigo);
 }
 
 public enum TipoDocumentoFirma
