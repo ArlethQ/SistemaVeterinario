@@ -117,6 +117,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
            OR (usuario.idEmpresa IS NULL AND destino.idEmpresa IS NULL)
         """;
     private const string AlcanceOrden = "o.ordenAten_idlocalidad IN (" + LocalidadesEmpresaSesion + @")
+        AND (o.idEmpresa IS NULL OR EXISTS (SELECT 1 FROM dbo.vt_localidades sedeOrden
+            WHERE sedeOrden.loc_id = o.ordenAten_idlocalidad AND sedeOrden.idEmpresa = o.idEmpresa))
         AND (@VeTodasSucursales = 1 OR (
         o.ordenAten_idlocalidad = @LocalidadSesion
         AND o.ordenAten_idlocalidad IN (" + SucursalesAsignadas + @")
@@ -136,6 +138,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
           AND (@AgendaCompleta = 1 OR (vt_citas.ci_usuario = @UsuarioSesion
                AND (@MedicoDestino IS NULL OR @MedicoDestino = @UsuarioSesion))))
         AND ISNULL(vt_citas.ci_localidad, 1) IN (" + LocalidadesEmpresaSesion + @")
+        AND (vt_citas.idEmpresa IS NULL OR EXISTS (SELECT 1 FROM dbo.vt_localidades sedeCita
+            WHERE sedeCita.loc_id = ISNULL(vt_citas.ci_localidad, 1) AND sedeCita.idEmpresa = vt_citas.idEmpresa))
         AND (@EsAdmin = 1 OR ISNULL(vt_citas.ci_localidad, 1) IN (" + SucursalesAsignadas + "))";
     private readonly ILogger<AdmisionFacturacionService> _logger;
     private readonly NotificacionClinicaHub? _notificacionHub;
@@ -585,6 +589,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             LEFT JOIN vt_especie e ON p.mas_especie = e.especie_id
             LEFT JOIN vt_razas r ON p.mas_raza = r.id_raza
             WHERE p.mas_idcliente = @IdCliente AND p.mas_estado = 'A' AND c.pa_codigo IN (SELECT pa_codigo FROM dbo.vt_clientes WHERE " + AlcancePadron + @")
+              AND (p.idEmpresa IS NULL OR p.idEmpresa = " + EmpresaPadron + @")
             ORDER BY p.mas_nhcl DESC;";
 
         try
@@ -646,6 +651,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             LEFT JOIN vt_especie e ON p.mas_especie = e.especie_id
             LEFT JOIN vt_razas r ON p.mas_raza = r.id_raza
             WHERE p.mas_estado = 'A' AND c.pa_codigo IN (SELECT pa_codigo FROM dbo.vt_clientes WHERE " + AlcancePadron + @")
+              AND (p.idEmpresa IS NULL OR p.idEmpresa = " + EmpresaPadron + @")
               AND (@Origen = '' OR p.mas_origen = @Origen)
               AND (@Filtro = '' OR p.mas_nombre LIKE '%' + @Filtro + '%' OR c.pa_apellidos LIKE '%' + @Filtro + '%' OR c.pa_cedula LIKE '%' + @Filtro + '%' OR CAST(p.mas_nhcl AS VARCHAR) = @Filtro)
             ORDER BY p.mas_nhcl DESC;";
@@ -668,6 +674,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
     public async Task<int> GuardarMascotaAsync(PacienteMascotaDto mascota, int idUsuario)
     {
+        if (!_session.IsAuthenticated || _session.IdUser != idUsuario)
+            throw new UnauthorizedAccessException("El usuario no corresponde a la sesión clínica.");
         if (mascota.MasNhcl == 0 && await _db.ExecuteScalarAsync<int>(
             "SELECT COUNT(*) FROM dbo.vt_clientes WHERE pa_codigo = @IdCliente AND pa_estado = 'A' AND " + AlcancePadron,
             new { IdCliente = mascota.MasIdCliente, UsuarioPadron, LocalidadPadron = _session.Localidad }) == 0)
@@ -824,7 +832,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                         tue_sectorbarrio = @TueSectorBarrio,
                         tue_provincia = @TueProvincia,
                         tue_ciudad = @TueCiudad
-                    WHERE mas_nhcl = @MasNhcl AND mas_idcliente IN (SELECT pa_codigo FROM dbo.vt_clientes WHERE " + AlcancePadron + @");
+                    WHERE mas_nhcl = @MasNhcl AND mas_idcliente IN (SELECT pa_codigo FROM dbo.vt_clientes WHERE " + AlcancePadron + @")
+                      AND (idEmpresa IS NULL OR idEmpresa = " + EmpresaPadron + @");
                     DECLARE @Guardado int = @@ROWCOUNT;
                     DECLARE @PacienteGuardado int = @MasNhcl;" + RegistrarTipoSangreSql;
 
@@ -1052,6 +1061,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         return await _db.ExecuteScalarAsync<int>(@"
             SELECT COUNT(1)
             FROM vt_usuarios u
+            JOIN vt_localidades l ON l.loc_id = @IdLocalidad AND l.idEmpresa = u.idEmpresa
             WHERE u.user_numero = @IdMedico
               AND u.user_estado = 'A'
               AND (
@@ -1083,6 +1093,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         return await _db.ExecuteScalarAsync<int>(@"
             SELECT COUNT(1)
             FROM vt_usuarios u
+            JOIN vt_localidades l ON l.loc_id = @IdLocalidad AND l.idEmpresa = u.idEmpresa
             WHERE u.user_numero = @IdEnfermero
               AND u.user_estado = 'A'
               AND EXISTS (
@@ -1241,11 +1252,16 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
     public async Task<int> CrearOrdenAtencionAsync(NuevaOrdenAtencionDto orden, int idUsuario, string ipOrigen)
     {
+        if (!_session.IsAuthenticated || idUsuario != _session.IdUser ||
+            !await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(_db, _session, orden.Nhcl, orden.IdCliente))
+            throw new InvalidOperationException("El paciente y su cliente deben pertenecer a la empresa de la sesión.");
         if (_session.Localidad > 0)
         {
             orden.IdLocalidad = _session.Localidad;
         }
         if (orden.IdLocalidad <= 0) throw new InvalidOperationException("La localidad de la orden es obligatoria.");
+        if (!await PuedeUsarSucursalAgendaAsync(orden.IdLocalidad))
+            throw new InvalidOperationException("No tiene acceso a la sucursal de la orden.");
         if (orden.TipoDespacho is < 0 or > 4) throw new InvalidOperationException("El tipo de despacho seleccionado no es válido.");
         if (orden.EsProcedimiento)
         {
@@ -1293,7 +1309,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
         try
         {
-            const string insertSql = @"
+            const string insertSql = $@"
                 SET XACT_ABORT ON;
                 BEGIN TRANSACTION;
 
@@ -1307,7 +1323,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     SELECT @SiguienteNum = COUNT(1) + 1
                     FROM vt_ordenAtencion
                     WHERE CAST(ordenAten_fecha AS DATE) = CAST(@FechaOrden AS DATE)
-                      AND ISNULL(ordenAten_esProcedimiento, 0) = 1;
+                      AND ISNULL(ordenAten_esProcedimiento, 0) = 1
+                      AND ordenAten_idlocalidad IN ({LocalidadesEmpresaSesion});
 
                     SET @TurnoCodigo = @Prefijo + '-' + RIGHT('00' + CAST(@SiguienteNum AS VARCHAR(10)), CASE WHEN @SiguienteNum < 100 THEN 2 ELSE LEN(CAST(@SiguienteNum AS VARCHAR(10))) END);
                 END
@@ -1320,7 +1337,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     SELECT @SiguienteNum = COUNT(1) + 1
                     FROM vt_ordenAtencion
                     WHERE CAST(ordenAten_fecha AS DATE) = CAST(@FechaOrden AS DATE)
-                      AND ordenAten_esp_numero = @IdEspecialidad;
+                      AND ordenAten_esp_numero = @IdEspecialidad
+                      AND ordenAten_idlocalidad IN ({LocalidadesEmpresaSesion});
 
                     SET @TurnoCodigo = @Prefijo + '-' + RIGHT('00' + CAST(@SiguienteNum AS VARCHAR(10)), CASE WHEN @SiguienteNum < 100 THEN 2 ELSE LEN(CAST(@SiguienteNum AS VARCHAR(10))) END);
                 END
@@ -1343,7 +1361,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     ordenAten_hora, ordenAten_IdUsuario, ordenaten_IPOrigen, ordenAten_etapa,
                     ordenAten_Tipo, ordenAten_Despacho, ordenAten_turno, ordenAten_consultorio,
                     ordenAten_esProcedimiento, ordenAten_idEnfermero, ordenAten_triajeMedico,
-                    ordenAten_tipoConsulta
+                    ordenAten_tipoConsulta, idEmpresa
                 )
                 VALUES (
                     @NombrePropietario, @IdCliente, @Nhcl, @IdMedico,
@@ -1351,7 +1369,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     @HoraOrden, @IdUsuario, @IpOrigen, @Etapa,
                     @TipoOrigen, @TipoDespacho, @TurnoCodigo, @Consultorio,
                     @EsProcedimiento, @IdEnfermero, @TriajeMedico,
-                    @TipoConsulta
+                    @TipoConsulta, (SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id = @IdLocalidad)
                 );
                 DECLARE @NuevaOrden INT = CAST(SCOPE_IDENTITY() AS INT);
                 INSERT INTO vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname)
@@ -1383,6 +1401,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 DiaIngles = orden.FechaOrden.DayOfWeek.ToString(),
                 DiaEspanol = DiaSemanaEspanol(orden.FechaOrden.DayOfWeek),
                 IdUsuario = idUsuario,
+                UsuarioSesion = _session.IdUser,
                 IpOrigen = ipOrigen,
                 Etapa = etapaInicial,
                 orden.TipoOrigen,
@@ -2498,6 +2517,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
               AND (@IdMedico = 0 OR c.ci_usuario = @IdMedico)
               AND (@IdLocalidad IS NULL OR ISNULL(c.ci_localidad, 1) = @IdLocalidad)
               AND ISNULL(c.ci_localidad, 1) IN ({LocalidadesEmpresaSesion})
+              AND (c.idEmpresa IS NULL OR EXISTS (SELECT 1 FROM dbo.vt_localidades sedeCita
+                  WHERE sedeCita.loc_id = ISNULL(c.ci_localidad, 1) AND sedeCita.idEmpresa = c.idEmpresa))
               AND (@EsAdmin = 1 OR ISNULL(c.ci_localidad, 1) IN ({SucursalesAsignadas}))
             ORDER BY c.ci_fecha, c.ci_hora;";
 
@@ -2520,10 +2541,15 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
     public async Task<int> AgendarCitaAsync(CitaMedicaDto cita, int idUsuario)
     {
-        if (!_session.IsAuthenticated || (cita.CiUsuario != _session.IdUser && !await PuedeVerAgendaCompletaAsync()))
+        if (!_session.IsAuthenticated || idUsuario != _session.IdUser ||
+            (cita.CiUsuario != _session.IdUser && !await PuedeVerAgendaCompletaAsync()))
             throw new InvalidOperationException("No tiene permiso para agendar una cita para ese médico.");
         if (!await PuedeUsarSucursalAgendaAsync(cita.CiLocalidad))
             throw new InvalidOperationException("No tiene acceso a la sucursal seleccionada.");
+        if (cita.CiNhcl > 0 && !await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(_db, _session, cita.CiNhcl))
+            throw new InvalidOperationException("El paciente no pertenece a la empresa de la sesión.");
+        if (!await MedicoAtiendeEnLocalidadAsync(cita.CiUsuario, cita.CiLocalidad))
+            throw new InvalidOperationException("El médico no atiende en la sucursal seleccionada.");
 
         try
         {
@@ -2567,12 +2593,13 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 INSERT INTO vt_citas (
                     ci_nombre, ci_nombremas, ci_fecha, ci_hora, ci_estadocita,
                     ci_telefono, ci_observacion, ci_localidad, ci_usuario,
-                    ci_usuarioEjecuta, ci_nhcl, ci_estado, ci_tipoConsulta, ci_email, ci_tipo{colEspInsert}
+                    ci_usuarioEjecuta, ci_nhcl, ci_estado, ci_tipoConsulta, ci_email, ci_tipo, idEmpresa{colEspInsert}
                 )
                 VALUES (
                     @CiNombre, @CiNombreMas, @CiFecha, @CiHora, @CiEstadoCita,
                     @CiTelefono, @CiObservacion, @CiLocalidad, @CiUsuario,
-                    @IdUsuario, @CiNhcl, 'A', @CiTipoConsulta, @CiEmail, @CiTipo{valEspInsert}
+                    @IdUsuario, @CiNhcl, 'A', @CiTipoConsulta, @CiEmail, @CiTipo,
+                    (SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id = @CiLocalidad){valEspInsert}
                 );
                 SELECT CAST(SCOPE_IDENTITY() AS INT);";
 
@@ -2643,10 +2670,11 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
     public async Task<bool> ReagendarCitaAsync(int idCita, DateTime fecha, string hora, int idMedico, int idLocalidad, int idUsuario)
     {
-        if (!await PuedeUsarSucursalAgendaAsync(idLocalidad) ||
+        if (_session.IdUser != idUsuario || !await PuedeUsarSucursalAgendaAsync(idLocalidad) ||
             (idMedico != _session.IdUser && !await PuedeVerAgendaCompletaAsync()))
             return false;
         if (idCita <= 0 || idMedico <= 0 || idLocalidad <= 0 || !TimeSpan.TryParse(hora, out var horaNueva)) return false;
+        if (!await MedicoAtiendeEnLocalidadAsync(idMedico, idLocalidad)) return false;
         string horaNormalizada = $"{horaNueva.Hours:D2}:{horaNueva.Minutes:D2}";
         int cruces = await _db.ExecuteScalarAsync<int>(@"SELECT COUNT(1) FROM vt_citas
             WHERE ci_id<>@IdCita AND ci_usuario=@IdMedico AND ci_localidad=@IdLocalidad
@@ -2659,7 +2687,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         if (columnas.Contains("ci_usuarioPrincipal")) adicionales.Add("ci_usuarioPrincipal=@IdUsuario");
         string extra = "," + string.Join(',', adicionales);
         int rows = await _db.ExecuteAsync($@"UPDATE vt_citas SET ci_fecha=@Fecha,ci_hora=@Hora,ci_usuario=@IdMedico,
-            ci_localidad=@IdLocalidad,ci_estado='A'{extra} WHERE ci_id=@IdCita AND ISNULL(ci_estado,'A')='A'{PermisoEditarCita}",
+            ci_localidad=@IdLocalidad,idEmpresa=(SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id=@IdLocalidad),
+            ci_estado='A'{extra} WHERE ci_id=@IdCita AND ISNULL(ci_estado,'A')='A'{PermisoEditarCita}",
             new { IdCita = idCita, Fecha = fecha.Date, Hora = horaNormalizada, IdMedico = idMedico, IdLocalidad = idLocalidad, IdUsuario = idUsuario, MedicoDestino = idMedico, UsuarioSesion = _session.IdUser, AgendaCompleta = await PuedeVerAgendaCompletaAsync(), EsAdmin = EsRolSinRestriccionSucursal(_session.TipoUser) });
         if (rows <= 0) return false;
 

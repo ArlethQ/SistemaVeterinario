@@ -164,7 +164,7 @@ public sealed class NotificacionClinicaService : INotificacionClinicaService
             // 1. Órdenes asignadas de hoy (activas o en atención)
             try
             {
-                const string sqlOrdenes = """
+                const string sqlOrdenes = $"""
                     SELECT TOP 25
                         o.ordenAten_id AS IdOrden,
                         ISNULL(o.ordenAten_nhcl, 0) AS Nhcl,
@@ -188,6 +188,7 @@ public sealed class NotificacionClinicaService : INotificacionClinicaService
                     WHERE o.ordenAten_fecha >= DATEADD(day, -7, @Hoy)
                       AND o.ordenAten_fecha < DATEADD(day, 1, @Hoy)
                       AND (@Localidad <= 0 OR o.ordenAten_idlocalidad = @Localidad)
+                      AND o.ordenAten_id IN ({AlcanceEmpresaClinica.Ordenes})
                       AND ISNULL(o.ordenAten_estado, 'A') IN ('A', 'E')
                       AND (
                           (o.ordenAten_idMedico = @IdUser AND ISNULL(o.ordenAten_esProcedimiento, 0) = 0)
@@ -205,6 +206,7 @@ public sealed class NotificacionClinicaService : INotificacionClinicaService
                 {
                     Hoy = hoy,
                     IdUser = _session.IdUser,
+                    UsuarioEmpresa = _session.IdUser,
                     EsEnfermero = esEnfermero ? 1 : 0,
                     Localidad = _session.Localidad
                 });
@@ -284,7 +286,7 @@ public sealed class NotificacionClinicaService : INotificacionClinicaService
             // 2. Citas asignadas de hoy y próximas (no canceladas ni atendidas)
             try
             {
-                const string sqlCitas = """
+                const string sqlCitas = $"""
                     SELECT TOP 20
                         c.ci_id AS IdCita,
                         ISNULL(c.ci_nhcl, 0) AS Nhcl,
@@ -300,6 +302,8 @@ public sealed class NotificacionClinicaService : INotificacionClinicaService
                     FROM vt_citas c WITH (NOLOCK)
                     LEFT JOIN vt_localidades loc WITH (NOLOCK) ON c.ci_localidad = loc.loc_id
                     WHERE c.ci_usuario = @IdUser
+                      AND c.ci_localidad IN ({AlcanceEmpresaClinica.Localidades})
+                      AND (c.idEmpresa IS NULL OR c.idEmpresa = loc.idEmpresa)
                       AND CAST(c.ci_fecha AS DATE) >= @Hoy
                       AND ISNULL(c.ci_estado, 'A') = 'A'
                       AND ISNULL(c.ci_estadocita, 'N') NOT IN ('X', 'A', 'CANCELADA')
@@ -309,6 +313,7 @@ public sealed class NotificacionClinicaService : INotificacionClinicaService
                 var citas = await _db.QueryAsync<CitaNotifRow>(sqlCitas, new
                 {
                     IdUser = _session.IdUser,
+                    UsuarioEmpresa = _session.IdUser,
                     Hoy = hoy
                 });
 

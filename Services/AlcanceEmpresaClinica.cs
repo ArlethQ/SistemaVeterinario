@@ -13,16 +13,38 @@ internal static class AlcanceEmpresaClinica
 
     // @UsuarioEmpresa se obtiene de la sesión autenticada, nunca de la pantalla.
     internal const string Localidades = """
-        SELECT sede.loc_id
-        FROM dbo.vt_localidades sede
-        INNER JOIN dbo.vt_usuarios actor ON actor.idEmpresa = sede.idEmpresa
-        INNER JOIN dbo.EMPRESA empresa ON empresa.idEmpresa = sede.idEmpresa AND empresa.estado = 1
-        WHERE actor.user_numero = @UsuarioEmpresa AND actor.user_estado = 'A'
+        SELECT l.loc_id
+        FROM dbo.vt_localidades l
+        INNER JOIN dbo.vt_usuarios u ON u.idEmpresa = l.idEmpresa
+        WHERE u.user_numero = @UsuarioEmpresa AND u.user_estado = 'A'
+          AND ISNULL(l.loc_estado, 'A') = 'A' AND
+        """ + " " + AuthService.AlcanceLocalidadUsuario;
+
+    internal const string Pacientes = """
+        SELECT p.mas_nhcl
+        FROM dbo.vt_pacientes p
+        INNER JOIN dbo.vt_clientes c ON c.pa_codigo = p.mas_idcliente
+        INNER JOIN dbo.vt_usuarios actor ON actor.user_numero = @UsuarioEmpresa AND actor.user_estado = 'A'
+        INNER JOIN dbo.EMPRESA empresa ON empresa.idEmpresa = actor.idEmpresa AND empresa.estado = 1
+        WHERE (p.idEmpresa IS NULL OR p.idEmpresa = empresa.idEmpresa)
+          AND (c.idEmpresa = empresa.idEmpresa
+               OR (c.idEmpresa IS NULL AND actor.user_tipouser_numero = 1
+                   AND LOWER(RTRIM(actor.user_login)) = 'admin'))
         """;
+
+    internal static async Task<bool> PuedeConsultarPacienteAsync(
+        ISqlDataService db, SessionStateService sesion, int nhcl, int? idCliente = null)
+        => sesion.IsAuthenticated && nhcl > 0 &&
+            await db.ExecuteScalarAsync<int>(
+                "SELECT COUNT(*) FROM dbo.vt_pacientes WHERE mas_nhcl = @Nhcl AND mas_nhcl IN (" + Pacientes +
+                ") AND (@IdCliente IS NULL OR mas_idcliente = @IdCliente)",
+                new { Nhcl = nhcl, IdCliente = idCliente, UsuarioEmpresa = sesion.IdUser }) > 0;
 
     internal const string Ordenes = """
         SELECT orden.ordenAten_id
         FROM dbo.vt_ordenAtencion orden
+        INNER JOIN dbo.vt_localidades sedeOrden ON sedeOrden.loc_id = orden.ordenAten_idlocalidad
+            AND (orden.idEmpresa IS NULL OR orden.idEmpresa = sedeOrden.idEmpresa)
         WHERE orden.ordenAten_idlocalidad IN (
         """ + Localidades + ")";
 

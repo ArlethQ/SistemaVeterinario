@@ -1702,17 +1702,22 @@ public partial class HospitalizacionService : IHospitalizacionService
 
     private async Task SincronizarOrdenesCirugiasProgramadasSinOrdenAsync()
     {
-        await _db.ExecuteAsync(@"
+        if (!_session.IsAuthenticated) return;
+        await _db.ExecuteAsync($@"
+            SET XACT_ABORT ON;
             IF OBJECT_ID('dbo.qvt_calendario_cirugias', 'U') IS NOT NULL
                AND COL_LENGTH('dbo.qvt_calendario_cirugias', 'id_orden') IS NOT NULL
             BEGIN
+                BEGIN TRANSACTION;
                 DECLARE @Sec INT, @Nhcl INT, @CodMed INT, @Loc INT, @Fecha DATE, @Hora VARCHAR(20), @UserIng INT;
                 DECLARE cur_cir CURSOR LOCAL FAST_FORWARD FOR
-                    SELECT sec, nhcl, codmed, ISNULL(NULLIF(localidad, 0), 1), CAST(fechacirugia AS DATE), RTRIM(ISNULL(horainicio, '08:00')), ISNULL(NULLIF(usering, 0), 1)
-                    FROM dbo.qvt_calendario_cirugias
+                    SELECT sec, nhcl, codmed, localidad, CAST(fechacirugia AS DATE),
+                        RTRIM(ISNULL(horainicio, '08:00')), ISNULL(NULLIF(usering, 0), @UsuarioEmpresa)
+                    FROM dbo.qvt_calendario_cirugias WITH (UPDLOCK, HOLDLOCK)
                     WHERE ISNULL(estado, 'A') = 'A'
                       AND (id_orden IS NULL OR id_orden <= 0)
-                      AND nhcl > 0
+                      AND localidad IN ({AlcanceEmpresaClinica.Localidades})
+                      AND nhcl IN ({AlcanceEmpresaClinica.Pacientes})
                       AND CAST(fechacirugia AS DATE) >= CAST(GETDATE() AS DATE);
 
                 OPEN cur_cir;
@@ -1738,7 +1743,9 @@ public partial class HospitalizacionService : IHospitalizacionService
 
                     SELECT @SigNum = COUNT(1) + 1
                     FROM dbo.vt_ordenAtencion
-                    WHERE CAST(ordenAten_fecha AS DATE) = @Fecha AND ordenAten_esp_numero = @IdEsp;
+                    WHERE CAST(ordenAten_fecha AS DATE) = @Fecha AND ordenAten_esp_numero = @IdEsp
+                      AND ordenAten_idlocalidad IN (SELECT l.loc_id FROM dbo.vt_localidades l
+                          WHERE l.idEmpresa = (SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id = @Loc));
 
                     DECLARE @TurnoCodigo VARCHAR(20) = @Prefijo + '-' + RIGHT('00' + CAST(@SigNum AS VARCHAR(10)), CASE WHEN @SigNum < 100 THEN 2 ELSE LEN(CAST(@SigNum AS VARCHAR(10))) END);
 
@@ -1747,13 +1754,13 @@ public partial class HospitalizacionService : IHospitalizacionService
                         ordenAten_estado, ordenAten_fecha, ordenAten_esp_numero, ordenAten_idlocalidad,
                         ordenAten_hora, ordenAten_IdUsuario, ordenaten_IPOrigen, ordenAten_etapa,
                         ordenAten_Tipo, ordenAten_Despacho, ordenAten_turno,
-                        ordenAten_esProcedimiento, ordenAten_triajeMedico, ordenAten_tipoConsulta
+                        ordenAten_esProcedimiento, ordenAten_triajeMedico, ordenAten_tipoConsulta, idEmpresa
                     ) VALUES (
                         @NombreProp, @IdCliente, @Nhcl, @CodMed,
                         'A', @Fecha, @IdEsp, @Loc,
                         @Hora, @UserIng, 'AgendaCirugia', 'Quirófano',
                         @TipoOrigen, 4, @TurnoCodigo,
-                        0, 0, 3
+                        0, 0, 3, (SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id = @Loc)
                     );
 
                     DECLARE @NuevaOrd INT = CAST(SCOPE_IDENTITY() AS INT);
@@ -1763,7 +1770,8 @@ public partial class HospitalizacionService : IHospitalizacionService
                 END
                 CLOSE cur_cir;
                 DEALLOCATE cur_cir;
-            END");
+                COMMIT TRANSACTION;
+            END", new { UsuarioEmpresa = _session.IdUser });
     }
 
     public async Task<List<OrdenHospitalizacionColaDto>> ObtenerColaHospitalizacionAsync(string? filtro = null, int? idLocalidad = null)

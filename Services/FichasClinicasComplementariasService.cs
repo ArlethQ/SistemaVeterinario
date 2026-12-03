@@ -24,9 +24,11 @@ public interface IFichasClinicasComplementariasService
 public sealed class FichasClinicasComplementariasService : IFichasClinicasComplementariasService
 {
     private readonly ISqlDataService _db;
+    private readonly SessionStateService _session;
     private bool _inicializado;
 
-    public FichasClinicasComplementariasService(ISqlDataService db) => _db = db;
+    public FichasClinicasComplementariasService(ISqlDataService db, SessionStateService session)
+        => (_db, _session) = (db, session);
 
     public async Task InicializarAsync()
     {
@@ -134,18 +136,17 @@ IF COL_LENGTH(N'dbo.clin_transfusion', N'PruebaMenorContenido') IS NULL
         _inicializado = true;
     }
 
-    private async Task ValidarPacienteAsync(int idOrden, int nhcl)
+    private async Task ValidarOrdenAsync(int idOrden, int? nhcl = null, int? idUsuario = null)
     {
+        if (idUsuario.HasValue && idUsuario.Value != _session.IdUser)
+            throw new UnauthorizedAccessException("El usuario no corresponde a la sesión clínica.");
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
         await InicializarAsync();
-        var existe = await _db.ExecuteScalarAsync<int>(
-            "SELECT COUNT(1) FROM vt_ordenAtencion WHERE ordenAten_id=@IdOrden AND ordenAten_nhcl=@Nhcl",
-            new { IdOrden = idOrden, Nhcl = nhcl });
-        if (existe == 0) throw new InvalidOperationException("La orden no corresponde al paciente seleccionado.");
     }
 
     public async Task<List<PasoTurnoDto>> ObtenerPasosTurnoAsync(int idOrden, int nhcl)
     {
-        await ValidarPacienteAsync(idOrden, nhcl);
+        await ValidarOrdenAsync(idOrden, nhcl);
         return (await _db.QueryAsync<PasoTurnoDto>(@"SELECT id Id,id_orden IdOrden,nhcl Nhcl,fecha Fecha,turno Turno,
 subjetivo Subjetivo,objetivo Objetivo,analisis Analisis,plan_clinico [Plan],examenes_realizados ExamenesRealizados,
 pendientes Pendientes,alertas Alertas,entrega Entrega,recibe Recibe,id_usuario IdUsuario
@@ -154,7 +155,7 @@ FROM clin_paso_turno WHERE id_orden=@IdOrden AND nhcl=@Nhcl ORDER BY fecha DESC"
 
     public async Task GuardarPasoTurnoAsync(PasoTurnoDto d, int idUsuario)
     {
-        await ValidarPacienteAsync(d.IdOrden, d.Nhcl);
+        await ValidarOrdenAsync(d.IdOrden, d.Nhcl, idUsuario);
         if (string.IsNullOrWhiteSpace(d.Entrega) || string.IsNullOrWhiteSpace(d.Recibe))
             throw new InvalidOperationException("Registre quién entrega y quién recibe el turno.");
         if (d.Id == 0)
@@ -166,18 +167,21 @@ VALUES(@IdOrden,@Nhcl,@Fecha,@Turno,@Subjetivo,@Objetivo,@Analisis,@Plan,@Examen
         await _db.RegistrarBitacoraAsync($"Paso de turno guardado Orden #{d.IdOrden}", idUsuario);
     }
 
-    public async Task EliminarPasoTurnoAsync(int id, int idOrden) =>
-        _ = await _db.ExecuteAsync("DELETE FROM clin_paso_turno WHERE id=@Id AND id_orden=@IdOrden", new { Id=id, IdOrden=idOrden });
+    public async Task EliminarPasoTurnoAsync(int id, int idOrden)
+    {
+        await ValidarOrdenAsync(idOrden);
+        await _db.ExecuteAsync("DELETE FROM clin_paso_turno WHERE id=@Id AND id_orden=@IdOrden", new { Id=id, IdOrden=idOrden });
+    }
 
     public async Task<List<InterconsultaHospitalariaDto>> ObtenerInterconsultasAsync(int idOrden, int nhcl)
     {
-        await ValidarPacienteAsync(idOrden, nhcl);
+        await ValidarOrdenAsync(idOrden, nhcl);
         return (await _db.QueryAsync<InterconsultaHospitalariaDto>(@"SELECT id Id,id_orden IdOrden,nhcl Nhcl,fecha_solicitud FechaSolicitud,fecha_agendada FechaAgendada,tipo Tipo,detalle Detalle,equipo_laboratorio EquipoLaboratorio,especialista Especialista,medico_solicitante MedicoSolicitante,estado Estado,resultado_resumen ResultadoResumen,registrado_historia RegistradoHistoria,id_usuario IdUsuario FROM clin_interconsulta WHERE id_orden=@IdOrden AND nhcl=@Nhcl ORDER BY fecha_solicitud DESC", new { IdOrden=idOrden, Nhcl=nhcl })).ToList();
     }
 
     public async Task GuardarInterconsultaAsync(InterconsultaHospitalariaDto d, int idUsuario)
     {
-        await ValidarPacienteAsync(d.IdOrden, d.Nhcl);
+        await ValidarOrdenAsync(d.IdOrden, d.Nhcl, idUsuario);
         if (string.IsNullOrWhiteSpace(d.Detalle)) throw new InvalidOperationException("Ingrese el examen o interconsulta solicitada.");
         if (d.Id == 0)
             await _db.ExecuteAsync(@"INSERT INTO clin_interconsulta(id_orden,nhcl,fecha_solicitud,fecha_agendada,tipo,detalle,equipo_laboratorio,especialista,medico_solicitante,estado,resultado_resumen,registrado_historia,id_usuario) VALUES(@IdOrden,@Nhcl,@FechaSolicitud,@FechaAgendada,@Tipo,@Detalle,@EquipoLaboratorio,@Especialista,@MedicoSolicitante,@Estado,@ResultadoResumen,@RegistradoHistoria,@IdUsuario)", new { d.IdOrden,d.Nhcl,d.FechaSolicitud,d.FechaAgendada,d.Tipo,d.Detalle,d.EquipoLaboratorio,d.Especialista,d.MedicoSolicitante,d.Estado,d.ResultadoResumen,d.RegistradoHistoria,IdUsuario=idUsuario });
@@ -186,12 +190,15 @@ VALUES(@IdOrden,@Nhcl,@Fecha,@Turno,@Subjetivo,@Objetivo,@Analisis,@Plan,@Examen
         await _db.RegistrarBitacoraAsync($"Examen/interconsulta guardado Orden #{d.IdOrden}", idUsuario);
     }
 
-    public async Task EliminarInterconsultaAsync(int id, int idOrden) =>
-        _ = await _db.ExecuteAsync("DELETE FROM clin_interconsulta WHERE id=@Id AND id_orden=@IdOrden", new { Id=id, IdOrden=idOrden });
+    public async Task EliminarInterconsultaAsync(int id, int idOrden)
+    {
+        await ValidarOrdenAsync(idOrden);
+        await _db.ExecuteAsync("DELETE FROM clin_interconsulta WHERE id=@Id AND id_orden=@IdOrden", new { Id=id, IdOrden=idOrden });
+    }
 
     public async Task<List<TransfusionDto>> ObtenerTransfusionesAsync(int idOrden, int nhcl)
     {
-        await ValidarPacienteAsync(idOrden, nhcl);
+        await ValidarOrdenAsync(idOrden, nhcl);
         var lista = (await _db.QueryAsync<TransfusionDto>(@"SELECT id Id,id_orden IdOrden,nhcl Nhcl,fecha Fecha,producto Producto,identificador_unidad IdentificadorUnidad,fecha_vencimiento FechaVencimiento,grupo_receptor GrupoReceptor,grupo_donante GrupoDonante,tipificacion_verificada TipificacionVerificada,crossmatch_mayor CrossmatchMayor,crossmatch_menor CrossmatchMenor,consentimiento_confirmado ConsentimientoConfirmado,volumen_prescrito_ml VolumenPrescritoMl,volumen_administrado_ml VolumenAdministradoMl,velocidad_ml_hora VelocidadMlHora,hora_inicio HoraInicio,hora_fin HoraFin,diagnostico_indicacion DiagnosticoIndicacion,medico_responsable MedicoResponsable,doble_verificacion DobleVerificacion,estado Estado,observaciones Observaciones,id_usuario IdUsuario,conservacion Conservacion,crossmatching Crossmatching,numero_historial NumeroHistorial,vga_inicio VgaInicio,vga_final VgaFinal,proteinas_inicio ProteinasInicio,proteinas_final ProteinasFinal,albumina_inicio AlbuminaInicio,albumina_final AlbuminaFinal,ficha_donante FichaDonante,telefono_donante TelefonoDonante,fecha_recoleccion FechaRecoleccion,ml_recolectados MlRecolectados,vga_donante VgaDonante,pt_donante PtDonante,albumina_donante AlbuminaDonante,ConsentimientoNombre,TipificacionNombre,PruebaMayorNombre,PruebaMenorNombre FROM clin_transfusion WHERE id_orden=@IdOrden AND nhcl=@Nhcl ORDER BY fecha DESC", new { IdOrden=idOrden, Nhcl=nhcl })).ToList();
         foreach (var t in lista)
             t.Monitoreos = (await _db.QueryAsync<TransfusionMonitoreoDto>(@"SELECT id Id,id_transfusion IdTransfusion,fecha_hora FechaHora,momento Momento,temperatura Temperatura,frecuencia_cardiaca FrecuenciaCardiaca,frecuencia_respiratoria FrecuenciaRespiratoria,pas Pas,pad Pad,pam Pam,mucosas Mucosas,estado_conciencia EstadoConciencia,reacciones_adversas ReaccionesAdversas,accion_tomada AccionTomada,responsable Responsable,tllc Tllc,otros Otros FROM clin_transfusion_monitoreo WHERE id_transfusion=@Id ORDER BY fecha_hora", new { t.Id })).ToList();
@@ -200,7 +207,7 @@ VALUES(@IdOrden,@Nhcl,@Fecha,@Turno,@Subjetivo,@Objetivo,@Analisis,@Plan,@Examen
 
     public async Task<int> GuardarTransfusionAsync(TransfusionDto d, int idUsuario)
     {
-        await ValidarPacienteAsync(d.IdOrden, d.Nhcl);
+        await ValidarOrdenAsync(d.IdOrden, d.Nhcl, idUsuario);
         if (string.IsNullOrWhiteSpace(d.Producto) || string.IsNullOrWhiteSpace(d.IdentificadorUnidad))
             throw new InvalidOperationException("Producto e identificador de la unidad son obligatorios.");
         if ((!d.ConsentimientoConfirmado && string.IsNullOrEmpty(d.ConsentimientoNombre) && !d.AdjuntosPendientes.ContainsKey("Consentimiento")) ||
@@ -216,7 +223,7 @@ VALUES(@IdOrden,@Nhcl,@Fecha,@Turno,@Subjetivo,@Objetivo,@Analisis,@Plan,@Examen
 
     public async Task<AdjuntoTransfusionDto?> ObtenerAdjuntoTransfusionAsync(int id, int idOrden, string tipo)
     {
-        await InicializarAsync();
+        await ValidarOrdenAsync(idOrden);
         var columna = ColumnaAdjunto(tipo);
         return (await _db.QueryAsync<AdjuntoTransfusionDto>(
             $"SELECT {columna}Nombre Nombre, {columna}Contenido Contenido FROM clin_transfusion WHERE id=@Id AND id_orden=@IdOrden AND {columna}Contenido IS NOT NULL",
@@ -225,7 +232,7 @@ VALUES(@IdOrden,@Nhcl,@Fecha,@Turno,@Subjetivo,@Objetivo,@Analisis,@Plan,@Examen
 
     public async Task GuardarAdjuntoTransfusionAsync(int id, int idOrden, string tipo, AdjuntoTransfusionDto adjunto)
     {
-        await InicializarAsync();
+        await ValidarOrdenAsync(idOrden);
         var columna = ColumnaAdjunto(tipo);
         var filas = await _db.ExecuteAsync(
             $"UPDATE dbo.clin_transfusion SET {columna}Nombre=@Nombre, {columna}Contenido=@Contenido WHERE id=@Id AND id_orden=@IdOrden",
@@ -245,6 +252,7 @@ VALUES(@IdOrden,@Nhcl,@Fecha,@Turno,@Subjetivo,@Objetivo,@Analisis,@Plan,@Examen
 
     public async Task GuardarControlCuadriculaAsync(TransfusionMonitoreoDto d, int idOrden)
     {
+        await ValidarOrdenAsync(idOrden);
         if (d.Id == 0)
         {
             d.Id = await _db.ExecuteScalarAsync<int>(@"
@@ -278,12 +286,16 @@ WHERE m.id=@Id AND t.id=@IdTransfusion AND t.id_orden=@IdOrden", new
 
     public async Task AgregarMonitoreoAsync(TransfusionMonitoreoDto d, int idOrden, int idUsuario)
     {
+        await ValidarOrdenAsync(idOrden, idUsuario: idUsuario);
         var pertenece = await _db.ExecuteScalarAsync<int>("SELECT COUNT(1) FROM clin_transfusion WHERE id=@Id AND id_orden=@IdOrden", new { Id=d.IdTransfusion, IdOrden=idOrden });
         if (pertenece == 0) throw new InvalidOperationException("La transfusión no pertenece a la orden activa.");
         await _db.ExecuteAsync(@"INSERT INTO clin_transfusion_monitoreo(id_transfusion,fecha_hora,momento,temperatura,frecuencia_cardiaca,frecuencia_respiratoria,pas,pad,pam,mucosas,estado_conciencia,reacciones_adversas,accion_tomada,responsable,tllc,otros) VALUES(@IdTransfusion,@FechaHora,@Momento,@Temperatura,@FrecuenciaCardiaca,@FrecuenciaRespiratoria,@Pas,@Pad,@Pam,@Mucosas,@EstadoConciencia,@ReaccionesAdversas,@AccionTomada,@Responsable,@Tllc,@Otros)", d);
         await _db.RegistrarBitacoraAsync($"Monitoreo de transfusión #{d.IdTransfusion}", idUsuario);
     }
 
-    public async Task EliminarTransfusionAsync(int id, int idOrden) =>
-        _ = await _db.ExecuteAsync("DELETE FROM clin_transfusion WHERE id=@Id AND id_orden=@IdOrden", new { Id=id, IdOrden=idOrden });
+    public async Task EliminarTransfusionAsync(int id, int idOrden)
+    {
+        await ValidarOrdenAsync(idOrden);
+        await _db.ExecuteAsync("DELETE FROM clin_transfusion WHERE id=@Id AND id_orden=@IdOrden", new { Id=id, IdOrden=idOrden });
+    }
 }

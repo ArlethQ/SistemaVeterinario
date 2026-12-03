@@ -136,6 +136,8 @@ public class ConsultaExternaService : IConsultaExternaService
     public async Task<FichaMedicaCompletaDto> ObtenerFichaMedicaAsync(int idOrden, int nhcl, bool historica = false)
     {
         var dto = new FichaMedicaCompletaDto { MedOrden = idOrden, MedNhcl = nhcl };
+        if (idOrden <= 0) return dto;
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl > 0 ? nhcl : null);
 
         try
         {
@@ -192,7 +194,8 @@ public class ConsultaExternaService : IConsultaExternaService
                 FROM vt_fichamedica
                 LEFT JOIN vt_usuarios u ON u.user_numero = med_iduser
                 LEFT JOIN vt_especialidades e ON e.es_id = med_especialidad
-                WHERE med_orden = @IdOrden AND (@Historica = 0 OR med_nhcl = @Nhcl)
+                WHERE med_orden = @IdOrden AND (@Nhcl <= 0 OR med_nhcl = @Nhcl
+                    OR (@Historica = 0 AND ISNULL(med_nhcl, 0) = 0))
                 ORDER BY sec DESC";
 
             var existente = await _db.QueryFirstOrDefaultAsync<FichaMedicaCompletaDto>(sql, new { IdOrden = idOrden, Nhcl = nhcl, Historica = historica });
@@ -238,7 +241,7 @@ public class ConsultaExternaService : IConsultaExternaService
 
             if (!historica && nhcl > 0 && sinExamenFisico)
             {
-                const string sqlMismoDia = @"
+                const string sqlMismoDia = $@"
                     SELECT TOP 1
                         ISNULL(f.med_tipo, 'HDEV') AS MedTipo,
                         ISNULL(f.peso, 0) AS Peso,
@@ -263,6 +266,7 @@ public class ConsultaExternaService : IConsultaExternaService
                     FROM vt_fichamedica f
                     LEFT JOIN vt_ordenAtencion o ON o.ordenAten_id = f.med_orden
                     WHERE f.med_nhcl = @Nhcl
+                      AND f.med_orden IN ({AlcanceEmpresaClinica.Ordenes})
                       AND f.med_orden <> @IdOrden
                       AND (
                           CONVERT(date, f.med_fecha) = @Hoy
@@ -273,7 +277,7 @@ public class ConsultaExternaService : IConsultaExternaService
                       AND (ISNULL(f.peso, 0) > 0 OR ISNULL(f.temperamento, '') <> '' OR ISNULL(f.auscultacion, '') <> '' OR ISNULL(f.palpacionabdominal, '') <> '' OR ISNULL(f.med_apuntes, '') <> '')
                     ORDER BY f.sec DESC";
 
-                var previaMismoDia = await _db.QueryFirstOrDefaultAsync<dynamic>(sqlMismoDia, new { IdOrden = idOrden, Nhcl = nhcl, Hoy = DateTime.Today });
+                var previaMismoDia = await _db.QueryFirstOrDefaultAsync<dynamic>(sqlMismoDia, new { IdOrden = idOrden, Nhcl = nhcl, Hoy = DateTime.Today, UsuarioEmpresa = _session.IdUser });
                 if (previaMismoDia != null)
                 {
                     dto.Peso = Convert.ToDecimal(previaMismoDia.Peso ?? 0);
@@ -458,10 +462,11 @@ public class ConsultaExternaService : IConsultaExternaService
             {MarcaRegistroTriaje}
             LEFT JOIN vt_usuarios u ON u.user_numero = COALESCE(marca.Usuario, f.med_iduser)
             WHERE f.med_nhcl = @Nhcl AND f.med_orden > 0 AND {FiltroRegistroTriaje}
+                AND f.med_orden IN ({AlcanceEmpresaClinica.Ordenes})
                 AND f.sec = (SELECT MAX(actual.sec) FROM vt_fichamedica actual
                     WHERE actual.med_nhcl = f.med_nhcl AND actual.med_orden = f.med_orden)
             ORDER BY Fecha DESC, Orden DESC
-            """, new { Nhcl = nhcl, EsAdmin = _session.TipoUser == 1 })).ToList();
+            """, new { Nhcl = nhcl, EsAdmin = _session.TipoUser == 1, UsuarioEmpresa = _session.IdUser })).ToList();
     }
 
     public async Task<bool> GuardarFichaMedicaAsync(FichaMedicaCompletaDto dto, int idUsuario, bool triaje = false, bool editarTriaje = false, bool cerrarOrden = true)
@@ -470,6 +475,7 @@ public class ConsultaExternaService : IConsultaExternaService
         {
             if (!_session.IsAuthenticated || _session.IdUser != idUsuario)
                 return false;
+            await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, dto.MedOrden, dto.MedNhcl);
 
             dto.MedIdUser = idUsuario;
 
@@ -768,15 +774,17 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<bool> ActualizarArchivoAutorizacionAsync(int autorizacionId, string? archivoUrl, string? archivoNombre)
     {
+        if (!_session.IsAuthenticated) return false;
         try
         {
-            const string sql = @"
+            const string sql = $@"
                 UPDATE vt_autorizaciones
                 SET autorizacion_archivo_url = @ArchivoUrl,
                     autorizacion_archivo_nombre = @ArchivoNombre
-                WHERE autorizacion_id = @AutorizacionId";
-            await _db.ExecuteAsync(sql, new { AutorizacionId = autorizacionId, ArchivoUrl = archivoUrl, ArchivoNombre = archivoNombre });
-            return true;
+                WHERE autorizacion_id = @AutorizacionId AND autorizacion_nhcl IN ({AlcanceEmpresaClinica.Pacientes})
+                  AND (ISNULL(autorizacion_orden, 0) = 0 OR autorizacion_orden IN ({AlcanceEmpresaClinica.Ordenes}))";
+            return await _db.ExecuteAsync(sql, new { AutorizacionId = autorizacionId, ArchivoUrl = archivoUrl,
+                ArchivoNombre = archivoNombre, UsuarioEmpresa = _session.IdUser }) > 0;
         }
         catch (Exception ex)
         {
@@ -787,6 +795,7 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<List<DiagnosticoCie10Dto>> ObtenerDiagnosticosOrdenAsync(int idOrden)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
         const string sql = @"
             SELECT
                 d.sec AS Sec,
@@ -807,6 +816,7 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<bool> AgregarDiagnosticoOrdenAsync(DiagnosticoCie10Dto diag)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, diag.IdOrden, diag.Nhcl);
         string tipoChar = (diag.TipoDiag?.Trim().ToUpper().StartsWith("P") == true) ? "P" : "D";
         string cod = diag.CodigoDiag?.Trim() ?? "";
         if (cod.Length > 10) cod = cod.Substring(0, 10);
@@ -827,16 +837,16 @@ public class ConsultaExternaService : IConsultaExternaService
     }
 
     public async Task<bool> EliminarDiagnosticoOrdenAsync(int sec)
-    {
-        await _db.ExecuteAsync("DELETE FROM vt_diagnosticos WHERE sec = @Sec", new { Sec = sec });
-        return true;
-    }
+        => _session.IsAuthenticated && await _db.ExecuteAsync(
+            $"DELETE FROM vt_diagnosticos WHERE sec = @Sec AND dig_id_orden IN ({AlcanceEmpresaClinica.Ordenes})",
+            new { Sec = sec, UsuarioEmpresa = _session.IdUser }) > 0;
 
     // ========================================================================
     // 3. ANTECEDENTES Y VACUNAS (vt_antecedentes + vt_vacunas)
     // ========================================================================
     public async Task<List<AntecedenteClinicoDto>> ObtenerAntecedentesPacienteAsync(int nhcl)
     {
+        if (!await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(_db, _session, nhcl)) return [];
         const string sql = @"
             SELECT
                 a.antecedente_id AS AntecedenteId,
@@ -858,6 +868,8 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<bool> AgregarAntecedenteAsync(AntecedenteClinicoDto dto, int idUsuario, int idCliente)
     {
+        if (_session.IdUser != idUsuario || !await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(_db, _session, dto.Nhcl, idCliente)) return false;
+        if (dto.Orden > 0) await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, dto.Orden, dto.Nhcl);
         const string sql = @"
             INSERT INTO vt_antecedentes (
                 antecedente_nhcl, antecedente_fecha, antecedente_iduser, antecedente_cliente,
@@ -882,6 +894,7 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<List<VacunaPacienteDto>> ObtenerVacunasPacienteAsync(int nhcl)
     {
+        if (!await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(_db, _session, nhcl)) return [];
         const string sql = @"
             SELECT
                 v.vacuna_id AS VacunaId,
@@ -974,6 +987,8 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<bool> AgregarVacunaAsync(VacunaPacienteDto dto, int idUsuario, int idCliente)
     {
+        if (_session.IdUser != idUsuario || !await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(_db, _session, dto.Nhcl, idCliente)) return false;
+        if (dto.Orden > 0) await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, dto.Orden, dto.Nhcl);
         if (dto.IdProducto > 0)
         {
             int sedeId = _session.Localidad > 0 ? _session.Localidad : 1;
@@ -1049,19 +1064,19 @@ public class ConsultaExternaService : IConsultaExternaService
     }
 
     public async Task<bool> EliminarVacunaAsync(int vacunaId, int idUsuario)
-    {
-        await _db.ExecuteAsync(
-            "UPDATE vt_vacunas SET vacuna_estado = 'I', vacuna_elimina = @IdUser WHERE vacuna_id = @Id",
-            new { Id = vacunaId, IdUser = idUsuario });
-        return true;
-    }
+        => _session.IsAuthenticated && _session.IdUser == idUsuario && await _db.ExecuteAsync($"""
+            UPDATE vt_vacunas SET vacuna_estado = 'I', vacuna_elimina = @UsuarioEmpresa
+            WHERE vacuna_id = @Id AND vacuna_nhcl IN ({AlcanceEmpresaClinica.Pacientes})
+              AND (ISNULL(vacuna_orden, 0) = 0 OR vacuna_orden IN ({AlcanceEmpresaClinica.Ordenes}))
+            """, new { Id = vacunaId, UsuarioEmpresa = _session.IdUser }) > 0;
 
     // ========================================================================
     // 4. EVOLUCIONES MÃ‰DICAS Y Ã“RDENES ASOCIADAS (vt_EvolucionMedico)
     // ========================================================================
     public async Task<List<EvolucionMedicaDto>> ObtenerEvolucionesPacienteAsync(int nhcl, int? idOrdenFiltro = null)
     {
-        const string sql = @"
+        if (!_session.IsAuthenticated) return [];
+        const string sql = $@"
             SELECT
                 e.idEvolucion AS IdEvolucion,
                 ISNULL(e.idOrden, 0) AS IdOrden,
@@ -1079,9 +1094,11 @@ public class ConsultaExternaService : IConsultaExternaService
             WHERE e.nhcl = @Nhcl
               AND ISNULL(e.estadoEvolucion, 'A') = 'A'
               AND (@IdOrden IS NULL OR e.idOrden = @IdOrden)
+              AND e.idOrden IN ({AlcanceEmpresaClinica.Ordenes})
             ORDER BY e.idEvolucion DESC";
 
-        var evoluciones = (await _db.QueryAsync<EvolucionMedicaDto>(sql, new { Nhcl = nhcl, IdOrden = idOrdenFiltro })).ToList();
+        var evoluciones = (await _db.QueryAsync<EvolucionMedicaDto>(sql,
+            new { Nhcl = nhcl, IdOrden = idOrdenFiltro, UsuarioEmpresa = _session.IdUser })).ToList();
 
         foreach (var ev in evoluciones)
         {
@@ -1095,8 +1112,15 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<int> GuardarEvolucionMedicaAsync(EvolucionMedicaDto dto, int idUsuario)
     {
+        if (_session.IdUser != idUsuario) return 0;
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, dto.IdOrden, dto.Nhcl);
         dto.IdUser = idUsuario;
         if (dto.IdEscogido <= 0) dto.IdEscogido = idUsuario;
+        if (dto.IdEscogido != idUsuario && await _db.ExecuteScalarAsync<int>($"""
+            SELECT COUNT(*) FROM dbo.vt_usuarios
+            WHERE user_numero = @IdEscogido AND user_estado = 'A' AND idEmpresa IN ({AlcanceEmpresaClinica.Empresa})
+            """, new { dto.IdEscogido, UsuarioEmpresa = _session.IdUser }) == 0)
+            return 0;
 
         if (dto.IdEvolucion > 0)
         {
@@ -1104,7 +1128,7 @@ public class ConsultaExternaService : IConsultaExternaService
                 UPDATE vt_EvolucionMedico SET
                     fecha = @Fecha, hora = @Hora, descripcion = @Descripcion,
                     idEscogido = @IdEscogido, idUser = @IdUser
-                WHERE idEvolucion = @IdEvolucion";
+                WHERE idEvolucion = @IdEvolucion AND idOrden = @IdOrden AND nhcl = @Nhcl";
             int filas = await _db.ExecuteAsync(sqlUpdate, dto);
             if (filas > 0)
             {
@@ -1130,15 +1154,13 @@ public class ConsultaExternaService : IConsultaExternaService
     }
 
     public async Task<bool> EliminarEvolucionMedicaAsync(int idEvolucion)
-    {
-        await _db.ExecuteAsync(
-            "UPDATE vt_EvolucionMedico SET estadoEvolucion = 'I' WHERE idEvolucion = @Id",
-            new { Id = idEvolucion });
-        return true;
-    }
+        => _session.IsAuthenticated && await _db.ExecuteAsync(
+            $"UPDATE vt_EvolucionMedico SET estadoEvolucion = 'I' WHERE idEvolucion = @Id AND idOrden IN ({AlcanceEmpresaClinica.Ordenes})",
+            new { Id = idEvolucion, UsuarioEmpresa = _session.IdUser }) > 0;
 
     public async Task<List<OrdenExamenEvolucionDto>> ObtenerOrdenesExamenAsync(int idOrden, int? idEvolucion = null)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
         var resultado = new List<OrdenExamenEvolucionDto>();
 
         const string sqlLab = @"
@@ -1190,9 +1212,15 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<bool> AgregarOrdenExamenAsync(OrdenExamenEvolucionDto orden)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, orden.IdOrden, orden.Nhcl);
         if (orden.IdOrden <= 0 || orden.Nhcl <= 0 || orden.Cantidad <= 0 ||
             !int.TryParse(orden.CodigoProd, out int codigoProd) || codigoProd <= 0 ||
             orden.TipoCategoria is not ("LAB" or "RX")) return false;
+        if (orden.IdEvolucion > 0 && await _db.ExecuteScalarAsync<int>("""
+            SELECT COUNT(*) FROM dbo.vt_EvolucionMedico
+            WHERE idEvolucion = @IdEvolucion AND idOrden = @IdOrden AND nhcl = @Nhcl
+              AND ISNULL(estadoEvolucion, 'A') = 'A'
+            """, new { orden.IdEvolucion, orden.IdOrden, orden.Nhcl }) == 0) return false;
 
         if (orden.TipoCategoria == "LAB")
         {
@@ -1238,11 +1266,11 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<bool> EliminarOrdenExamenAsync(int sec, string tipoCategoria)
     {
+        if (!_session.IsAuthenticated || tipoCategoria is not ("LAB" or "RX")) return false;
         string sql = tipoCategoria == "LAB"
-            ? "DELETE FROM vt_labOrdenes WHERE sec = @Sec"
-            : "DELETE FROM vt_rxOrdenes WHERE sec = @Sec";
-        await _db.ExecuteAsync(sql, new { Sec = sec });
-        return true;
+            ? $"DELETE FROM vt_labOrdenes WHERE sec = @Sec AND labO_id_orden IN ({AlcanceEmpresaClinica.Ordenes})"
+            : $"DELETE FROM vt_rxOrdenes WHERE sec = @Sec AND rxO_id_orden IN ({AlcanceEmpresaClinica.Ordenes})";
+        return await _db.ExecuteAsync(sql, new { Sec = sec, UsuarioEmpresa = _session.IdUser }) > 0;
     }
 
     // ========================================================================
@@ -1250,6 +1278,7 @@ public class ConsultaExternaService : IConsultaExternaService
     // ========================================================================
     public async Task<List<AdvertenciaMedicamentoDto>> ObtenerAdvertenciasMedicamentoAsync(int nhcl)
     {
+        if (!await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(_db, _session, nhcl)) return [];
         if (nhcl <= 0)
             return [];
 
@@ -1264,6 +1293,8 @@ public class ConsultaExternaService : IConsultaExternaService
     public async Task<bool> RegistrarAdvertenciaMedicamentoAsync(
         int nhcl, int orden, int sec, string motivo, DateTime inicio, DateTime? fin, int usuario)
     {
+        if (_session.IdUser != usuario) return false;
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, orden, nhcl);
         motivo = motivo.Trim();
         if (nhcl <= 0 || orden <= 0 || sec <= 0 || usuario <= 0 ||
             motivo.Length is 0 or > 500 || (fin.HasValue && fin.Value.Date < inicio.Date))
@@ -1288,6 +1319,7 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<List<RecetaMedicamentoItemDto>> ObtenerRecetaOrdenAsync(int idOrden)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
         const string sql = @"
             SELECT
                 m.sec AS Sec,
@@ -1317,6 +1349,7 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<List<RecetaMedicamentoItemDto>> ObtenerRecetaPendienteOrdenAsync(int idOrden)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
         if (idOrden <= 0) return [];
 
         const string sql = @"
@@ -1373,19 +1406,22 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<List<RecetaMedicamentoItemDto>> ObtenerMedicinasUltimaEvolucionAsync(int nhcl, int idOrdenActual = 0)
     {
-        if (nhcl <= 0) return [];
+        if (nhcl <= 0 || !_session.IsAuthenticated) return [];
         await AsegurarTablaEvolucionMedicinasAsync();
 
-        const string sqlUltimoId = @"
+        const string sqlUltimoId = $@"
             SELECT TOP 1 em.id_evolucion
             FROM dbo.vt_evolucion_medicinas em
             INNER JOIN dbo.vt_EvolucionMedico ev ON ev.idEvolucion = em.id_evolucion
             WHERE em.nhcl = @Nhcl
+              AND em.id_orden IN ({AlcanceEmpresaClinica.Ordenes})
+              AND ev.idOrden = em.id_orden AND ev.nhcl = em.nhcl
               AND ISNULL(ev.estadoEvolucion, 'A') = 'A'
             ORDER BY CASE WHEN @IdOrden > 0 AND em.id_orden = @IdOrden THEN 0 ELSE 1 END,
                      em.id_evolucion DESC;";
 
-        var ultimoId = await _db.ExecuteScalarAsync<int?>(sqlUltimoId, new { Nhcl = nhcl, IdOrden = idOrdenActual });
+        var ultimoId = await _db.ExecuteScalarAsync<int?>(sqlUltimoId,
+            new { Nhcl = nhcl, IdOrden = idOrdenActual, UsuarioEmpresa = _session.IdUser });
         if (ultimoId is not > 0)
             return [];
 
@@ -1452,6 +1488,13 @@ public class ConsultaExternaService : IConsultaExternaService
         const string sqlLiberarSoap = @"
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;" + ContextoInventarioOrden + @"
+
+            IF NOT EXISTS (
+                SELECT 1 FROM dbo.vt_EvolucionMedico WITH (UPDLOCK, HOLDLOCK)
+                WHERE idEvolucion = @IdEvolucion AND idOrden = @IdOrden AND nhcl = @Nhcl
+                  AND ISNULL(estadoEvolucion, 'A') = 'A'
+            )
+                THROW 51022, 'La evolución no corresponde a la orden y al paciente.', 1;
 
             DECLARE @Sec INT, @CodProd INT, @CantRes DECIMAL(18,4);
             DECLARE cur CURSOR LOCAL FAST_FORWARD FOR
@@ -1597,6 +1640,7 @@ public class ConsultaExternaService : IConsultaExternaService
             {
                 IdOrden = idOrden,
                 IdEvolucion = idEvolucion,
+                Nhcl = nhcl,
                 IdUsuario = idUsuario,
                 LiberarReservasPrevias = liberarReservasPrevias ? 1 : 0
             });
@@ -1756,6 +1800,7 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<string> ObtenerIndicacionesGeneralesAsync(int idOrden)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
         var detalle = await _db.ExecuteScalarAsync<string?>(
             "SELECT TOP 1 CAST(indicag_detalle AS VARCHAR(MAX)) FROM vt_IndicacionesGenerales WHERE indicag_id_orden = @IdOrden ORDER BY sec DESC",
             new { IdOrden = idOrden });
@@ -1942,6 +1987,7 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<List<RecetaMedicamentoItemDto>> ObtenerAplicadosConsultaOrdenAsync(int idOrden)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
         if (idOrden <= 0)
             return [];
 
@@ -2318,6 +2364,7 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<bool> GuardarIndicacionesGeneralesAsync(int idOrden, int nhcl, string indicaciones)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
         await _db.ExecuteAsync("DELETE FROM vt_IndicacionesGenerales WHERE indicag_id_orden = @IdOrden", new { IdOrden = idOrden });
         if (!string.IsNullOrWhiteSpace(indicaciones))
         {
@@ -2331,7 +2378,8 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<List<RecetaResumenListadoDto>> BuscarRecetasPorFechasAsync(DateTime desde, DateTime hasta, int? nhcl = null)
     {
-        const string sql = @"
+        if (!_session.IsAuthenticated) return [];
+        const string sql = $@"
             SELECT DISTINCT TOP 50
                 f.med_orden AS IdOrdenOFicha,
                 ISNULL(f.med_nhcl, 0) AS Nhcl,
@@ -2350,6 +2398,7 @@ public class ConsultaExternaService : IConsultaExternaService
             LEFT JOIN vt_usuarios u ON o.ordenAten_idMedico = u.user_numero
             LEFT JOIN vt_clientes c ON o.ordenAten_idcliente = c.pa_codigo
             WHERE f.med_fecha >= @Desde AND f.med_fecha <= @Hasta
+              AND o.ordenAten_id IN ({AlcanceEmpresaClinica.Ordenes})
               AND (@Nhcl IS NULL OR f.med_nhcl = @Nhcl)
             ORDER BY FechaIngreso DESC";
 
@@ -2357,14 +2406,25 @@ public class ConsultaExternaService : IConsultaExternaService
         {
             Desde = desde.Date,
             Hasta = hasta.Date.AddDays(1).AddSeconds(-1),
-            Nhcl = nhcl
+            Nhcl = nhcl,
+            UsuarioEmpresa = _session.IdUser
         });
         return lista.ToList();
     }
 
+    private const string RecetasExternasAutorizadas = """
+        SELECT idficha FROM dbo.vt_cabecerareceta WHERE nhcl IN (
+        """ + AlcanceEmpresaClinica.Pacientes + ")";
+
+    private async Task<bool> PuedeEditarRecetaExternaAsync(int idFicha, int nhcl)
+        => _session.IsAuthenticated && await _db.ExecuteScalarAsync<int>(
+            $"SELECT COUNT(*) FROM dbo.vt_cabecerareceta WHERE idficha = @IdFicha AND nhcl = @Nhcl AND idficha IN ({RecetasExternasAutorizadas})",
+            new { IdFicha = idFicha, Nhcl = nhcl, UsuarioEmpresa = _session.IdUser }) > 0;
+
     public async Task<RecetaExternaCabeceraDto?> ObtenerRecetaExternaAsync(int idFicha)
     {
-        const string sql = @"
+        if (!_session.IsAuthenticated) return null;
+        const string sql = $@"
             SELECT TOP 1
                 h.idficha AS IdFicha,
                 ISNULL(h.nhcl, 0) AS Nhcl,
@@ -2386,14 +2446,17 @@ public class ConsultaExternaService : IConsultaExternaService
             LEFT JOIN vt_clientes c ON p.mas_idcliente = c.pa_codigo
             LEFT JOIN vt_usuarios u ON h.userid = u.user_numero
             LEFT JOIN dbo.EMPRESA empresa ON empresa.idEmpresa = c.idEmpresa
-            WHERE h.idficha = @IdFicha";
+            WHERE h.idficha = @IdFicha AND h.idficha IN ({RecetasExternasAutorizadas})";
 
-        return await _db.QueryFirstOrDefaultAsync<RecetaExternaCabeceraDto>(sql, new { IdFicha = idFicha });
+        return await _db.QueryFirstOrDefaultAsync<RecetaExternaCabeceraDto>(sql, new { IdFicha = idFicha, UsuarioEmpresa = _session.IdUser });
     }
 
     public async Task<(bool Ok, int IdFicha, string? Mensaje)> GuardarCabeceraRecetaExternaAsync(
         RecetaExternaCabeceraDto dto, int idUsuario)
     {
+        if (_session.IdUser != idUsuario ||
+            !await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(_db, _session, dto.Nhcl))
+            return (false, 0, "El paciente no está disponible para esta sesión.");
         if (dto.Nhcl <= 0 || string.IsNullOrWhiteSpace(dto.Paciente) || string.IsNullOrWhiteSpace(dto.Cliente))
             return (false, 0, "Seleccione un paciente vÃ¡lido.");
         if (string.IsNullOrWhiteSpace(dto.Motivo))
@@ -2463,7 +2526,8 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<List<DiagnosticoCie10Dto>> ObtenerDiagnosticosRecetaExternaAsync(int idFicha)
     {
-        const string sql = @"
+        if (!_session.IsAuthenticated) return [];
+        const string sql = $@"
             SELECT
                 d.sec AS Sec,
                 CAST(ISNULL(d.dig_nhcl, 0) AS INT) AS Nhcl,
@@ -2474,15 +2538,17 @@ public class ConsultaExternaService : IConsultaExternaService
                 CASE WHEN RTRIM(ISNULL(d.dig_tipo, 'P')) = 'D' THEN 'Definitivo' ELSE 'Presuntivo' END AS TipoDiag
             FROM vt_diagnosticosexternos d
             LEFT JOIN vt_cie10 c ON CAST(c.cie_codigo AS VARCHAR(20)) = RTRIM(d.dig_codigoDiag)
-            WHERE d.dig_id_ficha = @IdFicha
+            WHERE d.dig_id_ficha = @IdFicha AND d.dig_id_ficha IN ({RecetasExternasAutorizadas})
             ORDER BY d.sec";
-        return (await _db.QueryAsync<DiagnosticoCie10Dto>(sql, new { IdFicha = idFicha })).ToList();
+        return (await _db.QueryAsync<DiagnosticoCie10Dto>(sql, new { IdFicha = idFicha, UsuarioEmpresa = _session.IdUser })).ToList();
     }
 
     public async Task<(bool Ok, string? Mensaje)> AgregarDiagnosticoRecetaExternaAsync(
         int idFicha, DiagnosticoCie10Dto dto, string serial)
     {
         if (idFicha <= 0 || dto.Nhcl <= 0) return (false, "Guarde primero la cabecera de la receta.");
+        if (!await PuedeEditarRecetaExternaAsync(idFicha, dto.Nhcl))
+            return (false, "La receta no está disponible para el paciente de esta sesión.");
         var descripcion = string.IsNullOrWhiteSpace(dto.DescripcionObservacion) ? dto.NombreCie10 : dto.DescripcionObservacion;
         if (string.IsNullOrWhiteSpace(descripcion)) return (false, "Ingrese o seleccione un diagnÃ³stico.");
         var codigo = string.IsNullOrWhiteSpace(dto.CodigoDiag) ? "0" : dto.CodigoDiag.Trim();
@@ -2507,11 +2573,14 @@ public class ConsultaExternaService : IConsultaExternaService
     }
 
     public async Task<bool> EliminarDiagnosticoRecetaExternaAsync(int sec)
-        => await _db.ExecuteAsync("DELETE FROM vt_diagnosticosexternos WHERE sec=@Sec", new { Sec = sec }) > 0;
+        => _session.IsAuthenticated && await _db.ExecuteAsync(
+            $"DELETE FROM vt_diagnosticosexternos WHERE sec=@Sec AND dig_id_ficha IN ({RecetasExternasAutorizadas})",
+            new { Sec = sec, UsuarioEmpresa = _session.IdUser }) > 0;
 
     public async Task<List<RecetaMedicamentoItemDto>> ObtenerMedicamentosRecetaExternaAsync(int idFicha)
     {
-        const string sql = @"
+        if (!_session.IsAuthenticated) return [];
+        const string sql = $@"
             SELECT
                 m.sec AS Sec,
                 ISNULL(m.med_id_ficha, @IdFicha) AS IdOrden,
@@ -2530,14 +2599,17 @@ public class ConsultaExternaService : IConsultaExternaService
             FROM vt_medicinasexterno m
             LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO p ON m.med_idProdu = p.CODIGO
             WHERE m.med_id_ficha = @IdFicha AND ISNULL(m.med_tipo, 'M') = 'M'
+              AND m.med_id_ficha IN ({RecetasExternasAutorizadas})
             ORDER BY m.sec";
-        return (await _db.QueryAsync<RecetaMedicamentoItemDto>(sql, new { IdFicha = idFicha })).ToList();
+        return (await _db.QueryAsync<RecetaMedicamentoItemDto>(sql, new { IdFicha = idFicha, UsuarioEmpresa = _session.IdUser })).ToList();
     }
 
     public async Task<(bool Ok, string? Mensaje)> AgregarMedicamentoRecetaExternaAsync(
         int idFicha, RecetaMedicamentoItemDto item, string serial)
     {
         if (idFicha <= 0 || item.Nhcl <= 0) return (false, "Guarde primero la cabecera de la receta.");
+        if (!await PuedeEditarRecetaExternaAsync(idFicha, item.Nhcl))
+            return (false, "La receta no está disponible para el paciente de esta sesión.");
         if (item.Cantidad <= 0) return (false, "La cantidad debe ser mayor a cero.");
         if (string.IsNullOrWhiteSpace(item.Descripcionamento)) return (false, "Ingrese un medicamento.");
         if (string.IsNullOrWhiteSpace(item.Indicaciones)) return (false, "Ingrese las indicaciones del medicamento.");
@@ -2577,7 +2649,9 @@ public class ConsultaExternaService : IConsultaExternaService
     }
 
     public async Task<bool> EliminarMedicamentoRecetaExternaAsync(int sec)
-        => await _db.ExecuteAsync("DELETE FROM vt_medicinasexterno WHERE sec=@Sec", new { Sec = sec }) > 0;
+        => _session.IsAuthenticated && await _db.ExecuteAsync(
+            $"DELETE FROM vt_medicinasexterno WHERE sec=@Sec AND med_id_ficha IN ({RecetasExternasAutorizadas})",
+            new { Sec = sec, UsuarioEmpresa = _session.IdUser }) > 0;
 
     // ========================================================================
     // 6. AUTORIZACIONES / CONSENTIMIENTOS Y ALTA MÃ‰DICA (vt_autorizaciones + qvt_formulario_alta)
@@ -2800,6 +2874,7 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<Dictionary<string, string>> ObtenerCamposDocumentoAsync(int nhcl)
     {
+        if (!await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(_db, _session, nhcl)) return [];
         var datos = await _db.QueryFirstOrDefaultAsync<dynamic>(@"
             SELECT TOP 1
                 RTRIM(ISNULL(p.mas_nombre, '')) AS Mascota,
@@ -2876,7 +2951,8 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<List<AutorizacionClinicaDto>> ObtenerAutorizacionesPacienteAsync(int nhcl)
     {
-        const string sql = @"
+        if (!await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(_db, _session, nhcl)) return [];
+        const string sql = $@"
             SELECT
                 a.autorizacion_id AS AutorizacionId,
                 ISNULL(a.autorizacion_nhcl, 0) AS Nhcl,
@@ -2893,14 +2969,17 @@ public class ConsultaExternaService : IConsultaExternaService
             FROM vt_autorizaciones a
             LEFT JOIN vt_usuarios u ON a.autorizacion_iduser = u.user_numero
             WHERE a.autorizacion_nhcl = @Nhcl
+              AND (ISNULL(a.autorizacion_orden, 0) = 0 OR a.autorizacion_orden IN ({AlcanceEmpresaClinica.Ordenes}))
             ORDER BY a.autorizacion_id DESC";
 
-        var lista = await _db.QueryAsync<AutorizacionClinicaDto>(sql, new { Nhcl = nhcl });
+        var lista = await _db.QueryAsync<AutorizacionClinicaDto>(sql, new { Nhcl = nhcl, UsuarioEmpresa = _session.IdUser });
         return lista.ToList();
     }
 
     public async Task<bool> GuardarAutorizacionAsync(AutorizacionClinicaDto dto)
     {
+        if (_session.IdUser != dto.IdUser || !await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(_db, _session, dto.Nhcl, dto.Cliente)) return false;
+        if (dto.Orden > 0) await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, dto.Orden, dto.Nhcl);
         const string sql = @"
             INSERT INTO vt_autorizaciones (
                 autorizacion_nhcl, autorizacion_fecha, autorizacion_iduser, autorizacion_cliente,
@@ -2932,17 +3011,18 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<bool> ActualizarDetalleAutorizacionAsync(int autorizacionId, string documento, string detalleHtml)
     {
-        if (autorizacionId <= 0 || string.IsNullOrWhiteSpace(detalleHtml)) return false;
+        if (!_session.IsAuthenticated || autorizacionId <= 0 || string.IsNullOrWhiteSpace(detalleHtml)) return false;
 
         var doc = string.IsNullOrWhiteSpace(documento) ? "Consentimiento Informado de HospitalizaciÃ³n" : documento.Trim();
         if (doc.Length > 150) doc = doc.Substring(0, 150);
 
-        var filas = await _db.ExecuteAsync(@"
+        var filas = await _db.ExecuteAsync($@"
             UPDATE vt_autorizaciones
             SET autorizacion_documento = @Documento,
                 autorizacion_detalle = @DetalleHtml
-            WHERE autorizacion_id = @AutorizacionId",
-            new { AutorizacionId = autorizacionId, Documento = doc, DetalleHtml = detalleHtml });
+            WHERE autorizacion_id = @AutorizacionId AND autorizacion_nhcl IN ({AlcanceEmpresaClinica.Pacientes})
+              AND (ISNULL(autorizacion_orden, 0) = 0 OR autorizacion_orden IN ({AlcanceEmpresaClinica.Ordenes}))",
+            new { AutorizacionId = autorizacionId, Documento = doc, DetalleHtml = detalleHtml, UsuarioEmpresa = _session.IdUser });
 
         return filas > 0;
     }
@@ -2972,6 +3052,7 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<FormularioAltaMedicaDto> ObtenerFormularioAltaAsync(int idOrden, int nhcl)
     {
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
         await AsegurarColumnasFallecimientoAltaAsync();
 
         const string sql = @"
@@ -3003,6 +3084,8 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<bool> GuardarFormularioAltaAsync(FormularioAltaMedicaDto dto, int idUsuario)
     {
+        if (_session.IdUser != idUsuario) return false;
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, dto.IdOrden, dto.Nhcl);
         await AsegurarColumnasFallecimientoAltaAsync();
         dto.UserIng = idUsuario;
         var existeId = await _db.ExecuteScalarAsync<int?>(
@@ -3051,7 +3134,8 @@ public class ConsultaExternaService : IConsultaExternaService
             if (dto.Fallecio && !dto.FechaFallecimiento.HasValue)
                 dto.FechaFallecimiento = DateTime.Now;
 
-            await GuardarFormularioAltaAsync(dto, idUsuario);
+            if (!await GuardarFormularioAltaAsync(dto, idUsuario))
+                return (false, "La orden no está disponible para esta sesión.");
 
             var etapaAlta = dto.Fallecio ? "Fallecido / Alta" : "Alta Médica";
 
@@ -3158,6 +3242,7 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<List<ApunteHistoriaClinicaDto>> ObtenerApuntesHistoriaAsync(int nhcl)
     {
+        if (!await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(_db, _session, nhcl)) return [];
         const string sql = @"
             SELECT
                 n.not_id AS Id,
@@ -3180,6 +3265,8 @@ public class ConsultaExternaService : IConsultaExternaService
     public async Task<(bool Ok, string? Mensaje)> AgregarApunteHistoriaAsync(
         ApunteHistoriaClinicaDto dto, int idUsuario)
     {
+        if (_session.IdUser != idUsuario || !await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(_db, _session, dto.Nhcl, dto.IdCliente))
+            return (false, "El paciente no está disponible para esta sesión.");
         if (dto.Nhcl <= 0 || dto.IdCliente <= 0)
             return (false, "Seleccione un paciente vÃ¡lido.");
         if (dto.Fecha == default)
@@ -3227,14 +3314,15 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<(bool Ok, string? Mensaje)> AnularApunteHistoriaAsync(int id, int idUsuario)
     {
+        if (!_session.IsAuthenticated || _session.IdUser != idUsuario) return (false, "La sesión no está autorizada.");
         if (id <= 0) return (false, "El apunte seleccionado no es vÃ¡lido.");
         try
         {
-            var filas = await _db.ExecuteAsync(@"
+            var filas = await _db.ExecuteAsync($@"
                 UPDATE vt_notas
                 SET not_estado = 'I', not_elimina = @IdUsuario, not_fechadelete = GETDATE()
-                WHERE not_id = @Id AND ISNULL(not_estado, 'A') = 'A'",
-                new { Id = id, IdUsuario = idUsuario });
+                WHERE not_id = @Id AND ISNULL(not_estado, 'A') = 'A' AND not_nhcl IN ({AlcanceEmpresaClinica.Pacientes})",
+                new { Id = id, IdUsuario = idUsuario, UsuarioEmpresa = _session.IdUser });
             if (filas <= 0) return (false, "El apunte ya fue anulado o no existe.");
 
             try
@@ -3256,8 +3344,8 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<List<FichaMedicaResumenLoteDto>> ObtenerAtencionesParaImpresionLoteAsync(int nhcl)
     {
-        if (nhcl <= 0) return [];
-        const string sql = @"
+        if (nhcl <= 0 || !_session.IsAuthenticated) return [];
+        const string sql = $@"
             SELECT
                 f.sec AS Sec,
                 f.med_orden AS Orden,
@@ -3280,12 +3368,12 @@ public class ConsultaExternaService : IConsultaExternaService
             LEFT JOIN vt_clientes c ON f.med_cliente = c.pa_codigo
             LEFT JOIN vt_usuarios u ON f.med_iduser = u.user_numero
             LEFT JOIN vt_especialidades e ON f.med_especialidad = e.es_id
-            WHERE f.med_nhcl = @Nhcl
+            WHERE f.med_nhcl = @Nhcl AND f.med_orden IN ({AlcanceEmpresaClinica.Ordenes})
             ORDER BY f.med_fecha DESC";
 
         try
         {
-            return (await _db.QueryAsync<FichaMedicaResumenLoteDto>(sql, new { Nhcl = nhcl })).ToList();
+            return (await _db.QueryAsync<FichaMedicaResumenLoteDto>(sql, new { Nhcl = nhcl, UsuarioEmpresa = _session.IdUser })).ToList();
         }
         catch (Exception ex)
         {
@@ -3412,8 +3500,9 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<bool> AgregarOrdenCirugiaAsync(OrdenCirugiaItemDto item, int idUsuario, int idLocalidad)
     {
-        if (item.IdOrden <= 0 || item.Nhcl <= 0 || string.IsNullOrWhiteSpace(item.DescripcionCirugia))
+        if (_session.IdUser != idUsuario || item.IdOrden <= 0 || item.Nhcl <= 0 || string.IsNullOrWhiteSpace(item.DescripcionCirugia))
             return false;
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, item.IdOrden, item.Nhcl);
 
         await AsegurarTablaOrdenesCirugiaAsync();
 
@@ -3425,7 +3514,7 @@ public class ConsultaExternaService : IConsultaExternaService
             ) VALUES (
                 @IdOrden, @Nhcl, @IdProducto, LEFT(ISNULL(@CodigoPrincipal, ''), 50),
                 LEFT(@DescripcionCirugia, 300), LEFT(ISNULL(@Observaciones, ''), 500), @Precio, 'PENDIENTE_CITA',
-                GETDATE(), @IdUsuario, @IdLocalidad
+                GETDATE(), @IdUsuario, (SELECT ordenAten_idlocalidad FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @IdOrden)
             );";
 
         var filas = await _db.ExecuteAsync(sql, new
@@ -3437,19 +3526,18 @@ public class ConsultaExternaService : IConsultaExternaService
             DescripcionCirugia = item.DescripcionCirugia.Trim(),
             Observaciones = (item.Observaciones ?? string.Empty).Trim(),
             item.Precio,
-            IdUsuario = idUsuario > 0 ? idUsuario : 1,
-            IdLocalidad = idLocalidad > 0 ? idLocalidad : 1
+            IdUsuario = idUsuario
         });
         return filas > 0;
     }
 
     public async Task<bool> EliminarOrdenCirugiaAsync(int sec)
     {
-        if (sec <= 0) return false;
+        if (!_session.IsAuthenticated || sec <= 0) return false;
         await AsegurarTablaOrdenesCirugiaAsync();
         var filas = await _db.ExecuteAsync(
-            "UPDATE dbo.vt_cirugia_ordenes SET cirO_estado = 'ANULADA' WHERE sec = @Sec;",
-            new { Sec = sec });
+            $"UPDATE dbo.vt_cirugia_ordenes SET cirO_estado = 'ANULADA' WHERE sec = @Sec AND cirO_id_orden IN ({AlcanceEmpresaClinica.Ordenes});",
+            new { Sec = sec, UsuarioEmpresa = _session.IdUser });
         return filas > 0;
     }
 }

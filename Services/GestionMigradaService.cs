@@ -611,21 +611,19 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         if (bloqueoAgenda < 0) return false;
 
         var permitido = await connection.ExecuteScalarAsync<int>(
-            "SELECT CASE WHEN @IdLocalidad IN (" + AlcanceEmpresaClinica.Localidades + ")" + """
-              AND EXISTS (SELECT 1 FROM dbo.vt_pacientes p JOIN dbo.vt_clientes c ON c.pa_codigo=p.mas_idcliente
-                          JOIN dbo.vt_localidades l ON l.idEmpresa=c.idEmpresa
-                          WHERE p.mas_nhcl=@Nhcl AND l.loc_id=@IdLocalidad)
+            $"""
+            SELECT CASE WHEN @IdLocalidad IN ({AlcanceEmpresaClinica.Localidades})
+              AND @Nhcl IN ({AlcanceEmpresaClinica.Pacientes})
               AND (SELECT COUNT(*) FROM dbo.vt_usuarios u JOIN dbo.vt_localidades l ON l.idEmpresa=u.idEmpresa
                    WHERE u.user_numero IN @Equipo AND l.loc_id=@IdLocalidad AND u.user_estado='A')=@CantidadEquipo
               AND EXISTS (SELECT 1 FROM VeterinariaFacturacion.dbo.PRODUCTO
                           WHERE CODIGO=@IdProcedimiento AND IDUSUARIO IN @Titulares)
               AND (@Id <= 0 OR EXISTS (SELECT 1 FROM dbo.qvt_calendario_cirugias q
-                  JOIN dbo.vt_localidades origen ON origen.loc_id=q.localidad
-                  JOIN dbo.vt_localidades destino ON destino.idEmpresa=origen.idEmpresa
-                  WHERE q.sec=@Id AND destino.loc_id=@IdLocalidad))
+                  WHERE q.sec=@Id AND q.localidad IN ({AlcanceEmpresaClinica.Localidades})))
               AND (@IdOrden IS NULL OR @IdOrden <= 0 OR EXISTS (
                   SELECT 1 FROM dbo.vt_ordenAtencion WHERE ordenAten_id=@IdOrden
-                    AND ordenAten_nhcl=@Nhcl AND ordenAten_idlocalidad=@IdLocalidad))
+                    AND ordenAten_nhcl=@Nhcl AND ordenAten_idlocalidad=@IdLocalidad
+                    AND ordenAten_id IN ({AlcanceEmpresaClinica.Ordenes})))
               THEN 1 ELSE 0 END
             """,
             new { x.Id, x.IdOrden, x.IdLocalidad, x.Nhcl, x.IdProcedimiento, Equipo = equipo,
@@ -766,7 +764,9 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
                 SELECT @SigNum = COUNT(1) + 1
                 FROM vt_ordenAtencion
                 WHERE CAST(ordenAten_fecha AS DATE) = CAST(@Fecha AS DATE)
-                  AND ordenAten_esp_numero = @IdEsp;
+                  AND ordenAten_esp_numero = @IdEsp
+                  AND ordenAten_idlocalidad IN (SELECT l.loc_id FROM dbo.vt_localidades l
+                      WHERE l.idEmpresa = (SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id = @IdLocalidad));
 
                 DECLARE @TurnoCodigo VARCHAR(20) = @Prefijo + '-' + RIGHT('00' + CAST(@SigNum AS VARCHAR(10)), CASE WHEN @SigNum < 100 THEN 2 ELSE LEN(CAST(@SigNum AS VARCHAR(10))) END);
 
@@ -775,13 +775,13 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
                     ordenAten_estado, ordenAten_fecha, ordenAten_esp_numero, ordenAten_idlocalidad,
                     ordenAten_hora, ordenAten_IdUsuario, ordenaten_IPOrigen, ordenAten_etapa,
                     ordenAten_Tipo, ordenAten_Despacho, ordenAten_turno,
-                    ordenAten_esProcedimiento, ordenAten_triajeMedico, ordenAten_tipoConsulta
+                    ordenAten_esProcedimiento, ordenAten_triajeMedico, ordenAten_tipoConsulta, idEmpresa
                 ) VALUES (
                     @NombreProp, @IdCliente, @Nhcl, @IdMedico,
                     'A', CAST(@Fecha AS DATE), @IdEsp, @IdLocalidad,
                     @HoraInicio, @Usuario, 'AgendaCirugia', 'Quirófano',
                     @TipoOrigen, 4, @TurnoCodigo,
-                    0, 0, 3
+                    0, 0, 3, (SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id = @IdLocalidad)
                 );
                 SELECT CAST(SCOPE_IDENTITY() AS INT);",
                 new { x.Nhcl, x.IdMedico, x.Fecha, x.IdLocalidad, x.HoraInicio, Usuario = idUsuario }, transaction);
