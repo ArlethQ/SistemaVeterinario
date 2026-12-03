@@ -215,3 +215,12 @@
     font-weight: 800 !important;
     border-bottom: 2px solid #c2410c !important;
 }
+
+.ficha-producto-dropdown {
+    z-index: 1060;
+    left: 0;
+    min-width: 310px;
+    max-width: 440px;
+    max-height: 240px;
+    overflow-y: auto;
+}

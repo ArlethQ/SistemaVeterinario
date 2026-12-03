@@ -1,5 +1,13 @@
 namespace HosvetKardex.Web.Models;
 
+public sealed record InfusionCreadaDto(
+    string NombreInfusion,
+    decimal PesoKg,
+    string DosisTexto,
+    decimal VelocidadMlHora,
+    decimal VolumenFinalMl,
+    decimal DuracionHoras);
+
 public sealed record SeccionFichaHospitalizacion(string Titulo, string[] Campos, int Filas = 1, bool Horaria = false, bool TextoLargo = false)
 {
     public string[] Encabezados => Horaria
@@ -20,6 +28,7 @@ public sealed class DetalleFichaHospitalizacion
 {
     public Dictionary<string, string> Valores { get; set; } = [];
     public Dictionary<string, int> ProductosCatalogo { get; set; } = [];
+    public HashSet<string> InfusionesBloqueadas { get; set; } = [];
     public int Revision { get; set; }
 
     public void VincularProducto(string clave, FarmacoStockDto producto)
@@ -28,10 +37,15 @@ public sealed class DetalleFichaHospitalizacion
             ProductosCatalogo[clave] = codigo;
     }
 
-    public int FilasDisponibles(SeccionFichaHospitalizacion seccion) =>
-        seccion == PlanFluidoterapia ? FilasPlanFluidoterapia : seccion.Filas;
+    public int FilasDisponibles(SeccionFichaHospitalizacion seccion) => seccion.Titulo switch
+    {
+        "Plan de fluidoterapia" => FilasPlanFluidoterapia,
+        "Infusiones" => FilasInfusiones,
+        _ => seccion.Filas
+    };
 
     public int FilasPlanFluidoterapia { get; set; } = 7;
+    public int FilasInfusiones { get; set; } = 4;
     public bool FluidoterapiaIntegrada { get; set; }
 
     public void IntegrarFluidoterapia(IEnumerable<FichaBloque3FluidoterapiaDto> anteriores)

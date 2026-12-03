@@ -438,7 +438,6 @@ public class AuthService : IAuthService
                 (302, 'Kardex enfermería', 4, 'kardex/enfermeria'),
                 (303, 'Signos y balance hídrico', 4, 'kardex/signos'),
                 (401, 'Ficha de hospitalización', 4, 'hospitalizacion/ficha'),
-                (402, 'Monitoreo 24 horas', 4, 'hospitalizacion/monitoreo'),
                 (403, 'Transfusiones sanguíneas', 4, 'hospitalizacion/fichas-complementarias'),
                 (404, 'Calculadora de infusiones', 4, 'hospitalizacion/calculadora-infusiones'),
                 (503, 'Pausa de seguridad', 5, 'quirofano/pausa-seguridad'),

@@ -143,6 +143,7 @@ public class FarmacoStockDto
     public string BaseUnitOfMeasureCode { get; set; } = string.Empty;
     public decimal FactorConversion { get; set; } = 1m;
     public string Location { get; set; } = string.Empty;
+    public bool ManejaInventario { get; set; } = true;
 }
 
 public class KardexRegistroInputModel

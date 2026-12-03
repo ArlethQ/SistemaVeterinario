@@ -185,7 +185,7 @@ public partial class Home : IDisposable
     private bool PuedeAlguno(params string[] rutas) => rutas.Any(Puede);
     private bool TieneModulosAdicionales => PuedeAlguno(
         "admision/clientes-pacientes", "admision/ordenes", "admision/citas", "kardex/ordenes",
-        "hospitalizacion/monitoreo", "quirofano/protocolo", "quirofano/recuperacion",
+        "quirofano/protocolo", "quirofano/recuperacion",
         "consulta/fichamedica", "consulta/evoluciones", "consulta/recetario", "consulta/autorizaciones",
         "diagnostico/laboratorio", "diagnostico/imagenologia", "diagnostico/bandeja", "facturacion/proformas");
     private static readonly (string Nombre, string Ruta, string Icono, string Modulo)[] AccionesPorOrden =

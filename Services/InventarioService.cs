@@ -152,8 +152,8 @@ public class InventarioService : IInventarioService
 
     public async Task<List<FarmacoStockDto>> BuscarProductosFichaAsync(string filtro, int idLocalidad, int idOrden = 0)
     {
-        var termino = NormalizarTexto(filtro.Trim());
-        if (termino.Length == 0 || idLocalidad <= 0)
+        var termino = NormalizarTexto((filtro ?? string.Empty).Trim());
+        if (idLocalidad <= 0)
             return [];
 
         const string sql = @"
@@ -198,7 +198,8 @@ public class InventarioService : IInventarioService
                        ELSE ISNULL(existencia.Libre, 0) + ISNULL(ro.Reservado, 0)
                    END AS decimal(18,4)) AS Inventory,
                    CAST(ISNULL(existencia.Libre, 0) AS decimal(18,4)) AS Available,
-                   CAST(ISNULL(ro.Reservado, 0) AS decimal(18,4)) AS ReservadoEnOrden
+                   CAST(ISNULL(ro.Reservado, 0) AS decimal(18,4)) AS ReservadoEnOrden,
+                   CAST(ISNULL(p.INVENTARIO, 1) AS bit) AS ManejaInventario
             FROM dbo.PRODUCTO p
             OUTER APPLY (
                 SELECT SUM(e.stock_actual) AS StockTotal,
@@ -209,15 +210,26 @@ public class InventarioService : IInventarioService
             ) existencia
             LEFT JOIN ReservasOrden ro ON ro.CodProd = p.CODIGO
             WHERE ISNULL(p.ESTADO, 1) = 1
-              AND ISNULL(p.INVENTARIO, 1) = 1
               AND ISNULL(UPPER(p.TIPOCOMPRAVENA), 'B') NOT IN ('S', 'SERVICIO')
-              AND (existencia.StockTotal IS NOT NULL OR EXISTS (
-                  SELECT 1 FROM dbo.ECONTAX_PRODUCTO_SUCURSAL ps
-                  WHERE ps.codigo_producto = p.CODIGO AND ps.id_empresa = p.IDEMPRESA
-                    AND ps.id_sucursal = @IdLocalidad))
-            ORDER BY p.NOMBRE, p.CODIGO;";
+              AND (
+                  (ISNULL(p.INVENTARIO, 1) = 1
+                   AND (CASE
+                           WHEN ISNULL(existencia.Libre, 0) + ISNULL(ro.Reservado, 0) > ISNULL(existencia.StockTotal, 0)
+                               THEN ISNULL(existencia.StockTotal, 0)
+                           ELSE ISNULL(existencia.Libre, 0) + ISNULL(ro.Reservado, 0)
+                        END) > 0)
+                  OR ISNULL(p.INVENTARIO, 1) = 0
+              )
+            ORDER BY
+                CASE WHEN ISNULL(ro.Reservado, 0) > 0 THEN 0
+                     WHEN ISNULL(p.INVENTARIO, 1) = 1 THEN 1
+                     ELSE 2 END,
+                p.NOMBRE, p.CODIGO;";
 
-        var catalogo = await _sql.QueryAsync<FarmacoStockDto>(sql, new { IdLocalidad = idLocalidad, IdOrden = idOrden });
+        var catalogo = (await _sql.QueryAsync<FarmacoStockDto>(sql, new { IdLocalidad = idLocalidad, IdOrden = idOrden })).ToList();
+        if (termino.Length == 0)
+            return catalogo;
+
         return catalogo.Where(p =>
                 NormalizarTexto(p.DisplayName).Contains(termino) ||
                 NormalizarTexto(p.Number).Contains(termino) ||

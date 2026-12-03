@@ -24,6 +24,13 @@ public interface IHospitalizacionService
     // 2. Ficha de Hospitalización 24h (Hosp_FichaHospitalizacion.aspx)
     Task<FichaHospitalizacionSheetDto> CargarFichaHospitalizacionAsync(int idOrden, int nhcl, int hoja = 1, int idUsuario = 0, bool incluirDetalle = false);
     Task GuardarFichaHospitalizacionAsync(FichaHospitalizacionSheetDto sheet, int idUsuario);
+    Task<(bool Exito, string Mensaje)> RegistrarInfusionCalculadoraAsync(
+        int idOrden, int nhcl, int hoja,
+        string nombreInfusion, decimal pesoKg,
+        int? codigoFarmaco, string? nombreFarmaco, decimal volumenFarmacoMl,
+        int? codigoDiluyente, string? nombreDiluyente, decimal volumenDiluyenteMl,
+        decimal velocidadMlHora, decimal volumenFinalMl, string dosisTexto, decimal duracionHoras,
+        int idUsuario);
     Task<int> CrearNuevaHojaFichaAsync(int idOrden, int nhcl, int idUsuario);
     Task CerrarFichaHospitalizacionAsync(int idOrden);
 
@@ -801,8 +808,10 @@ public partial class HospitalizacionService : IHospitalizacionService
             {
                 Valores = detalle.Valores,
                 ProductosCatalogo = detalle.ProductosCatalogo,
+                InfusionesBloqueadas = detalle.InfusionesBloqueadas,
                 FluidoterapiaIntegrada = detalle.FluidoterapiaIntegrada,
                 FilasPlanFluidoterapia = detalle.FilasPlanFluidoterapia,
+                FilasInfusiones = detalle.FilasInfusiones,
                 Revision = revision
             }));
             sql.Append("""

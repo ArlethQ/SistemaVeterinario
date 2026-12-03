@@ -988,12 +988,6 @@
                                           Nhcl="@_ordenModal.Nhcl"
                                           FormatoActualizado="true" ModoModal="true" />
                     break;
-                case "monitoreo":
-                    <MonitoreoHospitalario @key="(_ordenModal.OrdenAtencionId, _pestanaModuloActiva)"
-                                           IdOrden="@_ordenModal.OrdenAtencionId"
-                                           Nhcl="@_ordenModal.Nhcl"
-                                           ModoModal="true" />
-                    break;
                 case "cirugia":
                     <ProgramacionClinica @key="(_ordenModal.OrdenAtencionId, _pestanaModuloActiva)"
                                          ModoModal="true"
@@ -1407,9 +1401,8 @@
         ("resumen", "bi-house", "Resumen", "/kardex/ordenes", ""),
         ("soap", "bi-file-earmark-text", "Anamnesis", "/consulta/fichamedica", "ATENCIÓN CLÍNICA"),
         ("evoluciones", "bi-activity", "Evolución Médica", "/consulta/evoluciones", "ATENCIÓN CLÍNICA"),
-        ("ficha24h", "bi-calendar2-check", "Ficha 24h", "/hospitalizacion/ficha-actualizada", "HOSPITALIZACIÓN"),
+        ("ficha24h", "bi-calendar2-check", "Ficha de hospitalización y Monitoreo", "/hospitalizacion/ficha-actualizada", "HOSPITALIZACIÓN"),
         ("signos", "bi-heart-pulse", "Signos", "/kardex/signos", "HOSPITALIZACIÓN"),
-        ("monitoreo", "bi-display", "Monitoreo", "/hospitalizacion/monitoreo", "HOSPITALIZACIÓN"),
         ("diagnostico", "bi-eyedropper", "Laboratorio e Imagenología", "/diagnostico/laboratorio", "DIAGNÓSTICO"),
         ("informes", "bi-file-text", "Informes", "/diagnostico/bandeja", "DIAGNÓSTICO"),
         ("cirugia", "bi-calendar-event", "Programación de cirugía", "/programacion/clinica", "CIRUGÍA"),

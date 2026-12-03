@@ -186,6 +186,7 @@ public partial class HospitalizacionService
             for (int fila = 0; fila < detalle.FilasDisponibles(seccion); fila++)
             {
                 var clave = seccion.Clave(fila, 0);
+                if (seccion.Campos[0] == "Infusión" && detalle.InfusionesBloqueadas.Contains(clave)) continue;
                 if (!detalle.ProductosCatalogo.ContainsKey(clave) || detalle.Obtener(clave).Length == 0) continue;
                 switch (seccion.Campos[0])
                 {
@@ -243,4 +244,124 @@ public partial class HospitalizacionService
         "UN" or "UND" or "UNIDAD" or "UNIDADES" => "UNIDAD",
         _ => unidad
     };
+
+    public async Task<(bool Exito, string Mensaje)> RegistrarInfusionCalculadoraAsync(
+        int idOrden, int nhcl, int hoja,
+        string nombreInfusion, decimal pesoKg,
+        int? codigoFarmaco, string? nombreFarmaco, decimal volumenFarmacoMl,
+        int? codigoDiluyente, string? nombreDiluyente, decimal volumenDiluyenteMl,
+        decimal velocidadMlHora, decimal volumenFinalMl, string dosisTexto, decimal duracionHoras,
+        int idUsuario)
+    {
+        if (idOrden <= 0 || nhcl <= 0)
+            return (false, "No hay una orden activa seleccionada.");
+
+        var cs = _db.GetConnectionString();
+        await using var connection = new SqlConnection(cs);
+        await connection.OpenAsync();
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
+
+        try
+        {
+            var estado = await connection.QuerySingleAsync<(bool Cerrada, bool Facturada)>("""
+                SELECT CAST(CASE WHEN cierrehospi = 'S' THEN 1 ELSE 0 END AS bit),
+                       CAST(CASE WHEN ordenaten_factura = 'S' AND ISNULL(ordenaten_numfacBC, '') NOT LIKE 'PROF-%' THEN 1 ELSE 0 END AS bit)
+                FROM dbo.vt_ordenAtencion WITH (UPDLOCK, HOLDLOCK)
+                WHERE ordenAten_id = @IdOrden AND ordenAten_nhcl = @Nhcl;
+                """, new { IdOrden = idOrden, Nhcl = nhcl }, transaction);
+
+            if (estado.Cerrada)
+                return (false, "La ficha de hospitalización está cerrada.");
+            if (estado.Facturada)
+                return (false, "La orden ya está facturada y no admite nuevos consumos.");
+
+            if (pesoKg > 0)
+            {
+                var pesoRedondeado = Math.Round(pesoKg, 2);
+                await connection.ExecuteAsync(
+                    "UPDATE dbo.vt_pacientes SET tue_peso = @Peso WHERE mas_nhcl = @Nhcl;",
+                    new { Peso = pesoRedondeado, Nhcl = nhcl }, transaction);
+
+                await connection.ExecuteAsync("""
+                    ;WITH UltimaFicha AS (
+                        SELECT TOP 1 sec FROM dbo.vt_fichamedica WHERE med_orden = @IdOrden ORDER BY sec DESC
+                    )
+                    UPDATE f SET peso = @Peso
+                    FROM dbo.vt_fichamedica f
+                    INNER JOIN UltimaFicha u ON u.sec = f.sec;
+                    """, new { Peso = pesoRedondeado, IdOrden = idOrden }, transaction);
+            }
+
+            var localidadSesion = _session.Localidad > 0 ? _session.Localidad : 1;
+            var funcionario = _session.CurrentUser?.NombreCompleto ?? "Hospitalización";
+            var ahora = DateTime.Now;
+            var horaActual = ahora.ToString("HH:mm");
+            var fechaHoy = ahora.Date;
+
+            var items = new List<(int Codigo, decimal Cantidad, string Etiqueta)>();
+            if (codigoFarmaco is > 0 && volumenFarmacoMl > 0)
+                items.Add((codigoFarmaco.Value, Math.Round(volumenFarmacoMl, 4), $"Fármaco ({nombreFarmaco})"));
+            if (codigoDiluyente is > 0 && volumenDiluyenteMl > 0)
+                items.Add((codigoDiluyente.Value, Math.Round(volumenDiluyenteMl, 4), $"Diluyente ({nombreDiluyente})"));
+
+            foreach (var item in items)
+            {
+                if (item.Cantidad <= 0) continue;
+
+                var producto = await connection.QueryFirstOrDefaultAsync<ProductoFicha>("""
+                    SELECT TOP 1
+                        CAST(e.id_sucursal AS int) AS Localidad,
+                        ISNULL(p.NOMBRE, '') AS DisplayName,
+                        UPPER(LTRIM(ISNULL(RTRIM(p.UNIDAD_MEDIDA), ''))) AS Unidad,
+                        CAST(CASE WHEN ISNULL(p.VALOR_UNITARIO, 0) > 0 THEN p.VALOR_UNITARIO /
+                            CASE WHEN p.FACTOR_CONVERSION_INVENTARIO > 1 THEN p.FACTOR_CONVERSION_INVENTARIO ELSE 1 END
+                            ELSE ISNULL(e.costo_promedio, 0) END AS decimal(18,4)) AS Precio
+                    FROM dbo.vt_ordenAtencion o
+                    LEFT JOIN dbo.vt_localidades sede ON sede.loc_id = o.ordenAten_idlocalidad
+                    JOIN dbo.PRODUCTO p ON p.CODIGO = @Codigo
+                    JOIN dbo.ECONTAX_INVENTARIO_EXISTENCIA e ON e.codigo_producto = p.CODIGO
+                        AND e.id_sucursal IN (ISNULL(NULLIF(o.ordenAten_idlocalidad, 0), @LocalidadSesion), @LocalidadSesion)
+                    WHERE o.ordenAten_id = @IdOrden
+                    ORDER BY
+                        CASE WHEN e.id_sucursal = @LocalidadSesion THEN 0 ELSE 1 END,
+                        CASE WHEN sede.idEmpresa IS NOT NULL AND e.id_empresa = sede.idEmpresa THEN 0 ELSE 1 END,
+                        e.stock_actual DESC;
+                    """, new { IdOrden = idOrden, item.Codigo, LocalidadSesion = localidadSesion }, transaction);
+
+                if (producto is null)
+                    throw new InvalidOperationException($"El producto {item.Etiqueta} no tiene inventario en la sucursal de la orden.");
+
+                var indicaciones = $"Infusión: {nombreInfusion} · Ficha #{hoja} · {dosisTexto} · {velocidadMlHora:0.##} ml/h ({duracionHoras:0.##} h, vol. {volumenFinalMl:0.##} ml)";
+                var registro = await connection.ExecuteScalarAsync<int>(
+                    FarmaciaService.GuardarSalidaClinica(InsertarSalidaFicha, "QUI"), new
+                    {
+                        OrdenId = idOrden,
+                        Nhcl = nhcl,
+                        producto.Localidad,
+                        Usuario = idUsuario,
+                        CodigoProd = item.Codigo.ToString(CultureInfo.InvariantCulture),
+                        Descripcion = producto.DisplayName,
+                        producto.Precio,
+                        producto.Unidad,
+                        Cantidad = item.Cantidad,
+                        Via = "IV",
+                        Hora = horaActual,
+                        Fecha = fechaHoy,
+                        Indicaciones = indicaciones,
+                        Funcionario = funcionario
+                    }, transaction);
+
+                if (registro <= 0)
+                    throw new InvalidOperationException($"No hay suficientes existencias para descargar {item.Cantidad:0.####} {producto.Unidad} de {producto.DisplayName}.");
+            }
+
+            await transaction.CommitAsync();
+            return (true, $"Infusión \"{nombreInfusion}\" creada y descargada correctamente.");
+        }
+        catch (Exception ex)
+        {
+            await transaction.RollbackAsync();
+            return (false, ex.Message);
+        }
+    }
 }

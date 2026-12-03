@@ -168,12 +168,6 @@
                                 <option value="@h">Hoja #@h</option>
                             }
                         </select>
-                        @if (!ModoModal && Permisos.Permite("hospitalizacion/monitoreo"))
-                        {
-                            <a href="/hospitalizacion/monitoreo/@IdOrden/@Nhcl" class="btn btn-sm btn-warning fw-semibold no-print">
-                            🩺 Ir a Monitoreo 24h
-                        </a>
-                        }
                         @ControlSeccion("paciente", "Datos del paciente")
                     </div>
                 </div>
@@ -298,9 +292,7 @@
                 </div>
                 @if (FormatoActualizado)
                 {
-                    <CatalogoFichaHospitalizacion @key="_sheet" Seccion="Medicación" IdOrden="@IdOrden"
-                                                 Deshabilitado="@(_sheet.Cerrada || _guardando)" OnAgregar="AsignarMedicacion" />
-                    <div class="small text-muted px-3 py-1 no-print">Escribe cualquier marca (ej. X) por cada dosis aplicada. Al guardar la hoja se descarga del inventario (primero lo reservado en Evolución) y pasa a prefacturación. Los medicamentos escritos manualmente no afectan inventario.</div>
+                    <div class="small text-muted px-3 py-1 no-print">Haz clic en la casilla de <strong>Medicamento</strong> para elegir del catálogo (con stock o sin inventario) o escribe uno manual del tutor. Escribe cualquier marca (ej. X) por cada dosis aplicada; al guardar se descarga del inventario (primero lo reservado en Evolución).</div>
                 }
                 @AlertaSeccion("medicacion")
                 <div class="table-responsive">
@@ -325,8 +317,7 @@
                                 <tr>
                                     <td class="fw-bold text-muted">@row.Fila</td>
                                     <td class="p-1">
-                                        <input type="text" class="form-control form-control-sm px-1 py-0"
-                                               @bind="row.Medicacion" readonly="@(_sheet.DetalleActualizado?.ProductosCatalogo.ContainsKey("Medicacion/" + row.Fila) == true && !string.IsNullOrWhiteSpace(row.Medicacion))" disabled="@_sheet.Cerrada" />
+                                        @CeldaProductoConSelector("Medicacion/" + row.Fila, row.Medicacion, v => row.Medicacion = v, permiteInventario: true)
                                         @if (_sheet.DetalleActualizado?.ProductosCatalogo.TryGetValue("Medicacion/" + row.Fila, out var codProdFila) == true && !_sheet.Cerrada)
                                         {
                                             <div class="d-flex justify-content-between align-items-center mt-1 px-1 no-print" style="font-size:0.68rem;">
@@ -394,6 +385,12 @@
                 </div>
             </div>
 
+            @if (_sheet.DetalleActualizado is { } datosNutricion
+                 && DetalleFichaHospitalizacion.Secciones.FirstOrDefault(s => s.Titulo == "Plan nutricional") is { } seccionPlanNutricional)
+            {
+                @SeccionActualizada(seccionPlanNutricional, datosNutricion)
+            }
+
             <!-- BLOQUE 2: ALIMENTACIÓN (5 FILAS X 24 HORAS) -->
             <div class="card ficha-panel mb-3">
                 <div class="card-header ficha-section @ClasePlegada("alimentacion")">
@@ -402,10 +399,7 @@
                 </div>
                 @if (FormatoActualizado)
                 {
-                    <CatalogoFichaHospitalizacion @key="_sheet" Seccion="Alimentación" IdOrden="@IdOrden"
-                                                 ProductoSugerido="Alimento húmedo de recuperación"
-                                                 Deshabilitado="@(_sheet.Cerrada || _guardando)" OnAgregar="AsignarAlimentacion" />
-                    <div class="small text-muted px-3 py-1 no-print">Escribe cualquier marca (ej. X) por cada ración aplicada. Al guardar la hoja se descarga del inventario (primero lo reservado en Evolución) y pasa a prefacturación. Los alimentos escritos manualmente no afectan inventario.</div>
+                    <div class="small text-muted px-3 py-1 no-print">Haz clic en la casilla de <strong>Alimentación</strong> para elegir del catálogo (con stock o sin inventario) o escribe uno manual del tutor. Escribe cualquier marca (ej. X) por cada ración aplicada.</div>
                 }
                 @AlertaSeccion("alimentacion")
                 <div class="table-responsive">
@@ -430,8 +424,7 @@
                                 <tr>
                                     <td class="fw-bold text-muted">@row.Fila</td>
                                     <td class="p-1">
-                                        <input type="text" class="form-control form-control-sm px-1 py-0"
-                                               @bind="row.Alimentacion" readonly="@(_sheet.DetalleActualizado?.ProductosCatalogo.ContainsKey("Alimentacion/" + row.Fila) == true && !string.IsNullOrWhiteSpace(row.Alimentacion))" disabled="@_sheet.Cerrada" />
+                                        @CeldaProductoConSelector("Alimentacion/" + row.Fila, row.Alimentacion, v => row.Alimentacion = v, permiteInventario: true)
                                         @if (_sheet.DetalleActualizado?.ProductosCatalogo.TryGetValue("Alimentacion/" + row.Fila, out var codProdAlim) == true && !_sheet.Cerrada)
                                         {
                                             <div class="d-flex justify-content-between align-items-center mt-1 px-1 no-print" style="font-size:0.68rem;">
@@ -564,7 +557,7 @@
 
             @if (_sheet.DetalleActualizado is { } datosClinicos)
             {
-                @foreach (var seccion in DetalleFichaHospitalizacion.Secciones.Skip(2))
+                @foreach (var seccion in DetalleFichaHospitalizacion.Secciones.Skip(2).Where(s => s.Titulo != "Plan nutricional"))
                 {
                     @SeccionActualizada(seccion, datosClinicos)
                 }
@@ -664,7 +657,15 @@
                                 @onclick="() => _mostrarCalculadora = false"></button>
                     </div>
                     <div class="modal-body p-0">
-                        <CalculadoraInfusiones @key="(IdOrden, Nhcl)" IntegradaEnFicha="true" />
+                        <CalculadoraInfusiones @key="(IdOrden, Nhcl, _versionCalculadora)"
+                                               IntegradaEnFicha="true"
+                                               IdOrden="@IdOrden"
+                                               Nhcl="@Nhcl"
+                                               Hoja="@_sheet.Hoja"
+                                               PesoInicialKg="@(_sheet.Peso ?? 0m)"
+                                               PrescriptorInicial="@_sheet.MedicoResponsable"
+                                               CatalogoProductos="@_catalogoProductosFicha"
+                                               OnInfusionCreada="OnInfusionCreadaDesdeCalculadoraAsync" />
                     </div>
                 </div>
             </div>
@@ -678,24 +679,22 @@
             <div class="card-header ficha-section @ClasePlegada(seccion.Titulo)">
                 <span>@seccion.Titulo</span>
                 <div class="d-flex align-items-center gap-2">
-                    @if (seccion.Titulo == "Infusiones" && Permisos.Permite("hospitalizacion/ficha"))
+                    @if (seccion.Titulo == "Infusiones" && Permisos.Permite("hospitalizacion/ficha") && !_sheet.Cerrada && _paciente is not null)
                     {
-                        <button type="button" class="btn btn-sm btn-light border no-print"
-                                title="Calculadora de infusiones" aria-label="Abrir calculadora de infusiones"
-                                @onclick="() => _mostrarCalculadora = true">
-                            <i class="bi bi-calculator" aria-hidden="true"></i>
+                        <button type="button" class="btn btn-sm btn-light border fw-semibold no-print"
+                                title="Abrir calculadora para crear infusión" aria-label="Abrir calculadora de infusiones"
+                                @onclick="AbrirCalculadoraInfusiones">
+                            <i class="bi bi-calculator me-1" aria-hidden="true"></i>Calculadora
                         </button>
                     }
                     @ControlSeccion(seccion.Titulo, seccion.Titulo)
                 </div>
             </div>
-            @if (ProductoSugeridoPara(seccion) is { } productoSugerido)
+            @if (seccion.Campos[0] == "Infusión")
             {
-                <CatalogoFichaHospitalizacion @key="(_sheet, seccion.Titulo)" Seccion="@seccion.Titulo" IdOrden="@IdOrden"
-                                             ProductoSugerido="@productoSugerido" Deshabilitado="@(_sheet.Cerrada || _guardando)"
-                                             OnAgregar="producto => AsignarProductoASeccion(seccion, detalle, producto)" />
+                <div class="small text-muted px-3 py-1 no-print">Haz clic en una fila vacía o en el botón <strong>Calculadora</strong> para crear y descargar una infusión. Las casillas horarias (7..6) son para seguimiento clínico sin volver a descontar inventario.</div>
             }
-            @if (seccion.Campos[0] is "Infusión" or "Fluido")
+            else if (seccion.Campos[0] == "Fluido")
             {
                 <div class="small text-muted px-3 py-1 no-print">Ingresa los mL administrados en la casilla de cada hora o escribe una marca (ej. X) para descargar el valor de ml/h. Al guardar la hoja se descarga del inventario (primero lo reservado en Evolución). Los ítems escritos manualmente no afectan inventario.</div>
             }
@@ -748,7 +747,7 @@
             {
                 var encabezados = seccion.Encabezados;
                 <div class="table-responsive">
-                    <table class="table table-sm align-middle mb-0 ficha-tabla-ampliada">
+                    <table class="table table-bordered table-sm align-middle mb-0 ficha-tabla-ampliada">
                         <thead>
                             <tr>
                                 @for (int columna = 0; columna < encabezados.Length; columna++)
@@ -771,8 +770,9 @@
                                 var filaLocal = fila;
                                 var etiqueta = etiquetas.Length > 0 ? etiquetas[filaLocal] : $"Fila {filaLocal + 1}";
                                 var claveProdFila = seccion.Clave(filaLocal, 0);
+                                var esInfusionBloqueada = seccion.Campos[0] == "Infusión" && detalle.InfusionesBloqueadas.Contains(claveProdFila);
                                 int codProdSec = 0;
-                                var tieneProdCatalogo = EsSeccionConInventario(seccion) && detalle.ProductosCatalogo.TryGetValue(claveProdFila, out codProdSec);
+                                var tieneProdCatalogo = !esInfusionBloqueada && EsSeccionConInventario(seccion) && detalle.ProductosCatalogo.TryGetValue(claveProdFila, out codProdSec);
                                 <tr>
                                     @for (int columna = 0; columna < encabezados.Length; columna++)
                                     {
@@ -791,12 +791,39 @@
                                             var tipo = numerico && (valor.Length == 0 || decimal.TryParse(valor,
                                                 System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _))
                                                 ? "number" : "text";
-                                            var estaGuardada = tieneProdCatalogo && (
+                                            var estaGuardada = (esInfusionBloqueada && !esHorario) || (tieneProdCatalogo && (
                                                 (seccion.Campos[0] is "Sonda" or "Vía" && colLocal == 1 && _aplicacionesGuardadasFicha.ContainsKey(claveProdFila))
                                                 || (seccion.Campos[0] is "Infusión" or "Fluido" or "Agua" && esHorario && _aplicacionesGuardadasFicha.ContainsKey($"{claveProdFila}/{horaCol}"))
-                                            );
+                                            ));
                                             <td class="@(esHorario ? "p-0" : "") @(estaGuardada ? "bg-light" : "")">
-                                                @if (EsSeccionConInventario(seccion) && colLocal > 0)
+                                                @if (seccion.Campos[0] == "Infusión" && !esHorario)
+                                                {
+                                                    if (esInfusionBloqueada)
+                                                    {
+                                                        <input type="text"
+                                                               class="form-control form-control-sm bg-light text-secondary fw-semibold @(numerico ? "ficha-numero" : "")"
+                                                               value="@valor"
+                                                               title="@($"{valor} (infusión creada y descargada desde calculadora)")"
+                                                               disabled />
+                                                    }
+                                                    else
+                                                    {
+                                                        <input type="text"
+                                                               class="form-control form-control-sm px-1 py-0 @(numerico ? "ficha-numero" : "")"
+                                                               style="@(!_sheet.Cerrada && _paciente is not null ? "cursor: pointer;" : null)"
+                                                               placeholder="@(colLocal == 0 && !_sheet.Cerrada ? "Clic para calculadora..." : null)"
+                                                               title="Haz clic para abrir la calculadora de infusiones"
+                                                               value="@valor"
+                                                               readonly
+                                                               disabled="@(_sheet.Cerrada || _guardando || _paciente is null)"
+                                                               @onclick="AbrirCalculadoraInfusiones" />
+                                                    }
+                                                }
+                                                else if (colLocal == 0 && ProductoSugeridoPara(seccion) is not null)
+                                                {
+                                                    @CeldaProductoConSelector(clave, valor, v => detalle.Registrar(clave, v), permiteInventario: EsSeccionConInventario(seccion))
+                                                }
+                                                else if (EsSeccionConInventario(seccion) && colLocal > 0)
                                                 {
                                                     <input @key="@($"sec-{clave}-{_versionValidacionStock}")"
                                                            type="@tipo" step="@(tipo == "number" ? "any" : null)"
@@ -853,6 +880,65 @@
     [Parameter] public bool ModoModal { get; set; }
     [Parameter] public bool FormatoActualizado { get; set; }
     private bool _mostrarCalculadora;
+    private int _versionCalculadora;
+
+    private void AbrirCalculadoraInfusiones()
+    {
+        if (_sheet.Cerrada || _paciente is null) return;
+        _versionCalculadora++;
+        _mostrarCalculadora = true;
+    }
+
+    private async Task OnInfusionCreadaDesdeCalculadoraAsync(InfusionCreadaDto inf)
+    {
+        if (_sheet.DetalleActualizado is not { } detalle) return;
+        var seccion = DetalleFichaHospitalizacion.Secciones.FirstOrDefault(s => s.Campos[0] == "Infusión");
+        if (seccion is null) return;
+
+        if (inf.PesoKg > 0)
+            _sheet.Peso = Math.Round(inf.PesoKg, 2);
+
+        int filaLibre = -1;
+        for (int f = 0; f < detalle.FilasDisponibles(seccion); f++)
+        {
+            if (string.IsNullOrWhiteSpace(detalle.Obtener(seccion.Clave(f, 0))))
+            {
+                filaLibre = f;
+                break;
+            }
+        }
+        if (filaLibre < 0)
+        {
+            filaLibre = detalle.FilasDisponibles(seccion);
+            detalle.FilasInfusiones = filaLibre + 1;
+        }
+
+        var claveProd = seccion.Clave(filaLibre, 0);
+        detalle.Registrar(claveProd, inf.NombreInfusion);
+        detalle.Registrar(seccion.Clave(filaLibre, 1), inf.DosisTexto);
+        detalle.Registrar(seccion.Clave(filaLibre, 2), inf.VelocidadMlHora.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+        detalle.Registrar(seccion.Clave(filaLibre, 3), inf.VolumenFinalMl.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+        detalle.Registrar(seccion.Clave(filaLibre, 4), $"{inf.VelocidadMlHora:0.##} ml/h ({inf.DuracionHoras:0.##} h)");
+        detalle.ProductosCatalogo.Remove(claveProd);
+        detalle.InfusionesBloqueadas.Add(claveProd);
+
+        _mostrarCalculadora = false;
+        try
+        {
+            await HospService.GuardarFichaHospitalizacionAsync(_sheet, Session.IdUser);
+            RegistrarAplicacionesGuardadasFicha();
+            await CargarStockDisponibleFichaAsync();
+            _jsonInicial = JsonSerializer.Serialize(_sheet);
+            try { await JS.InvokeVoidAsync("hosvetDraft.remove", ClaveBorrador); } catch { }
+            _borradorRestaurado = false;
+            _esError = false;
+            _mensajeAlerta = $"Infusión \"{inf.NombreInfusion}\" creada, descargada de inventario y agregada a la hoja #{_sheet.Hoja}.";
+        }
+        catch (Exception ex)
+        {
+            MostrarError(ex, "La infusión se descargó pero no se pudo guardar la hoja");
+        }
+    }
 
     private readonly HashSet<string> _seccionesPlegadas = [];
 
@@ -1259,9 +1345,119 @@
     }
 
     private Dictionary<int, (decimal Disponible, decimal ReservadoEnOrden, string Unidad)> _stockDisponibleFicha = new();
+    private List<FarmacoStockDto> _catalogoProductosFicha = [];
+    private string? _celdaProductoActiva;
     private Dictionary<string, decimal> _aplicacionesGuardadasFicha = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _alertasSeccion = new(StringComparer.OrdinalIgnoreCase);
     private int _versionValidacionStock;
+
+    private RenderFragment CeldaProductoConSelector(string clave, string? valorActual, Action<string> setValor, bool permiteInventario) => __builder =>
+    {
+        var bloqueadoPorDescarga = TieneAplicacionesGuardadasEnFila(clave);
+        <div class="position-relative">
+            <input type="text"
+                   class="form-control form-control-sm px-1 py-0"
+                   autocomplete="off"
+                   placeholder="@(FormatoActualizado && !_sheet.Cerrada && !bloqueadoPorDescarga ? "Clic o escribe..." : null)"
+                   value="@valorActual"
+                   title="@valorActual"
+                   readonly="@bloqueadoPorDescarga"
+                   disabled="@(_sheet.Cerrada || _guardando)"
+                   @onfocus="() => AbrirSelectorProducto(clave, bloqueadoPorDescarga)"
+                   @onblur="CerrarSelectorProductoConRetrasoAsync"
+                   @oninput="e => OnInputProductoCelda(clave, e.Value?.ToString() ?? string.Empty, setValor)" />
+            @if (FormatoActualizado && _celdaProductoActiva == clave && !_sheet.Cerrada && !bloqueadoPorDescarga)
+            {
+                var opciones = FiltrarCatalogoProductosFicha(valorActual);
+                <div class="list-group position-absolute bg-white border rounded shadow-lg mt-1 text-start ficha-producto-dropdown no-print">
+                    @if (opciones.Count > 0)
+                    {
+                        @foreach (var prod in opciones)
+                        {
+                            <button type="button"
+                                    class="list-group-item list-group-item-action py-1 px-2 small d-flex justify-content-between align-items-center gap-2"
+                                    @onmousedown="() => SeleccionarProductoEnCelda(clave, prod, setValor, permiteInventario)">
+                                <span class="text-truncate fw-semibold" title="@prod.DisplayName">@prod.DisplayName</span>
+                                @if (prod.ManejaInventario)
+                                {
+                                    <span class="badge @(prod.ReservadoEnOrden > 0 ? "bg-warning-subtle text-dark border" : "bg-primary-subtle text-primary border") text-nowrap">
+                                        Disp: @prod.Inventory.ToString("0.##") @prod.BaseUnitOfMeasureCode@(prod.ReservadoEnOrden > 0 ? $" ({prod.ReservadoEnOrden:0.##} res.)" : "")
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-secondary-subtle text-secondary border text-nowrap">Sin inventario</span>
+                                }
+                            </button>
+                        }
+                    }
+                    else if (!string.IsNullOrWhiteSpace(valorActual))
+                    {
+                        <div class="px-2 py-2 small text-muted">
+                            <i class="bi bi-pencil-square me-1"></i>No está en catálogo — se dejará como <strong>producto manual</strong> (sin inventario).
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="px-2 py-2 small text-muted">No hay productos disponibles en esta sucursal.</div>
+                    }
+                </div>
+            }
+        </div>
+    };
+
+    private void AbrirSelectorProducto(string clave, bool bloqueado)
+    {
+        if (!FormatoActualizado || _sheet.Cerrada || _guardando || bloqueado) return;
+        _celdaProductoActiva = clave;
+    }
+
+    private async Task CerrarSelectorProductoConRetrasoAsync()
+    {
+        var claveActual = _celdaProductoActiva;
+        await Task.Delay(180);
+        if (_celdaProductoActiva == claveActual)
+            _celdaProductoActiva = null;
+    }
+
+    private void OnInputProductoCelda(string clave, string valor, Action<string> setValor)
+    {
+        setValor(valor);
+        _sheet.DetalleActualizado?.ProductosCatalogo.Remove(clave);
+        if (FormatoActualizado && !_sheet.Cerrada && !TieneAplicacionesGuardadasEnFila(clave))
+            _celdaProductoActiva = clave;
+    }
+
+    private void SeleccionarProductoEnCelda(string clave, FarmacoStockDto producto, Action<string> setValor, bool permiteInventario)
+    {
+        setValor(producto.DisplayName);
+        if (permiteInventario && producto.ManejaInventario)
+        {
+            _sheet.DetalleActualizado?.VincularProducto(clave, producto);
+            if (int.TryParse(producto.Id, out var codProd) && codProd > 0)
+                _stockDisponibleFicha[codProd] = (producto.Inventory, producto.ReservadoEnOrden, producto.BaseUnitOfMeasureCode);
+        }
+        else
+        {
+            _sheet.DetalleActualizado?.ProductosCatalogo.Remove(clave);
+        }
+        _celdaProductoActiva = null;
+    }
+
+    private List<FarmacoStockDto> FiltrarCatalogoProductosFicha(string? filtro)
+    {
+        if (_catalogoProductosFicha.Count == 0) return [];
+        var termino = (filtro ?? string.Empty).Trim();
+        if (termino.Length == 0)
+            return _catalogoProductosFicha.Take(25).ToList();
+
+        return _catalogoProductosFicha
+            .Where(p => p.DisplayName.Contains(termino, StringComparison.OrdinalIgnoreCase)
+                     || p.Number.Contains(termino, StringComparison.OrdinalIgnoreCase)
+                     || p.Id.Contains(termino, StringComparison.OrdinalIgnoreCase))
+            .Take(25)
+            .ToList();
+    }
 
     private RenderFragment AlertaSeccion(string claveSeccion) => __builder =>
     {
@@ -1306,7 +1502,6 @@
 
     private static bool EsColumnaDescarga(SeccionFichaHospitalizacion seccion, int columna) => seccion.Campos[0] switch
     {
-        "Infusión" => columna == 2,
         "Fluido" => columna == 4,
         "Agua" => columna == 1,
         "Sonda" or "Vía" => columna == 1,
@@ -1354,6 +1549,7 @@
             for (int fila = 0; fila < detalle.FilasDisponibles(seccion); fila++)
             {
                 var clave = seccion.Clave(fila, 0);
+                if (seccion.Campos[0] == "Infusión" && detalle.InfusionesBloqueadas.Contains(clave)) continue;
                 if (!detalle.ProductosCatalogo.ContainsKey(clave) || detalle.Obtener(clave).Length == 0) continue;
 
                 switch (seccion.Campos[0])
@@ -1400,9 +1596,12 @@
     private async Task CargarStockDisponibleFichaAsync()
     {
         _stockDisponibleFicha.Clear();
-        if (_sheet.DetalleActualizado is null || _sheet.DetalleActualizado.ProductosCatalogo.Count == 0) return;
         try
         {
+            if (FormatoActualizado && Session.Localidad > 0)
+                _catalogoProductosFicha = await InventarioService.BuscarProductosFichaAsync(string.Empty, Session.Localidad, IdOrden);
+
+            if (_sheet.DetalleActualizado is null || _sheet.DetalleActualizado.ProductosCatalogo.Count == 0) return;
             var codigos = _sheet.DetalleActualizado.ProductosCatalogo.Values.Where(c => c > 0).Distinct().ToList();
             if (codigos.Count == 0) return;
             _stockDisponibleFicha = await InventarioService.ObtenerStockDisponibleProductosOrdenAsync(codigos, Session.Localidad, IdOrden);
@@ -1454,6 +1653,7 @@
             for (int fila = 0; fila < detalle.FilasDisponibles(seccion); fila++)
             {
                 var clave = seccion.Clave(fila, 0);
+                if (seccion.Campos[0] == "Infusión" && detalle.InfusionesBloqueadas.Contains(clave)) continue;
                 if (!detalle.ProductosCatalogo.TryGetValue(clave, out var codFila) || codFila != codProd)
                     continue;
                 if (detalle.Obtener(clave).Length == 0) continue;
