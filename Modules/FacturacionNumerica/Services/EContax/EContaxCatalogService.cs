@@ -370,7 +370,9 @@ public sealed class EContaxCatalogService
             .Where(p => p.Estado == true);
 
         if (soloProductos)
-            query = query.Where(p => p.Tipocompravena != null && p.Tipocompravena.ToUpper() == "PRODUCTO");
+            query = query.Where(p => p.Tipocompravena == null ||
+                (p.Tipocompravena.Trim().ToUpper() != "S" &&
+                 !p.Tipocompravena.Trim().ToUpper().StartsWith("SERV")));
 
         if (!string.IsNullOrWhiteSpace(filtroLower))
         {
