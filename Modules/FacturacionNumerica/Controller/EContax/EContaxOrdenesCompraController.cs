@@ -72,6 +72,22 @@ public sealed class EContaxOrdenesCompraController : EContaxApiControllerBase
         }
     }
 
+    [HttpGet("proveedores/{idProveedor:int}/productos-comprados")]
+    public async Task<ActionResult> ProductosCompradosProveedor(int idProveedor, [FromQuery] int userId)
+    {
+        if (userId <= 0)
+            return Unauthorized("Sesion no valida.");
+
+        try
+        {
+            return Ok(await _service.ListarProductosCompradosProveedorAsync(userId, idProveedor));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(ex.Message);
+        }
+    }
+
     [HttpGet("productos")]
     public async Task<ActionResult> Productos([FromQuery] int userId, [FromQuery] string? search = null, [FromQuery] int? idProveedor = null)
     {

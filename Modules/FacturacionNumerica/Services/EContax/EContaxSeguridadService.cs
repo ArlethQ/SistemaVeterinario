@@ -26,22 +26,46 @@ public sealed class EContaxSeguridadService(IDbContextFactory<AppDbContext> fact
     {
         await using var db = await factory.CreateDbContextAsync();
         await EContaxMenuCatalog.EnsureAsync(db);
-        var miembro = await db.EContaxUsuariosContexto.AsNoTracking().FirstOrDefaultAsync(x => x.IdUsuario == userId);
-        if (miembro is null || !miembro.Estado || miembro.Suspendido ||
-            !await db.Usuarios.AnyAsync(x => x.IdUsuario == userId && x.Estado == true)) return new();
-        var empresa = await db.EContaxEmpresas.AsNoTracking().SingleAsync(x => x.IdEmpresa == miembro.IdEmpresa);
-        if (!empresa.Estado) return new();
-        var menus = await db.EContaxMenus.AsNoTracking().Where(x => x.EstadoMenu == 1).ToListAsync();
-        var tipoUsuario = await db.Usuarios.AsNoTracking()
-            .Where(x => x.IdUsuario == userId)
-            .Select(x => x.IdTipoUsuario)
+        var usuario = await db.Usuarios.AsNoTracking()
+            .Where(x => x.IdUsuario == userId && x.Estado == true)
+            .Select(x => new { x.IdUsuario, x.IdTipoUsuario })
             .FirstOrDefaultAsync();
+        if (usuario is null) return new();
+
+        var menus = await db.EContaxMenus.AsNoTracking().Where(x => x.EstadoMenu == 1).ToListAsync();
         var esSuperAdmin = string.Equals(
-            tipoUsuario?.ToString(),
+            usuario.IdTipoUsuario?.ToString(),
             AppAccessService.AdminRoleId,
             StringComparison.OrdinalIgnoreCase);
 
         if (esSuperAdmin) return menus;
+
+        var miembro = await db.EContaxUsuariosContexto.AsNoTracking().FirstOrDefaultAsync(x => x.IdUsuario == userId);
+        if (miembro is not null && (!miembro.Estado || miembro.Suspendido))
+            return new();
+
+        int idEmpresa;
+        int? idSucursal = miembro?.IdSucursal;
+        if (miembro is not null)
+        {
+            idEmpresa = miembro.IdEmpresa;
+        }
+        else
+        {
+            try
+            {
+                var ctx = await tenant.GetContextAsync(db, userId);
+                idEmpresa = ctx.IdEmpresa;
+                idSucursal = ctx.IdSucursal;
+            }
+            catch
+            {
+                return new();
+            }
+        }
+
+        var empresa = await db.EContaxEmpresas.AsNoTracking().FirstOrDefaultAsync(x => x.IdEmpresa == idEmpresa);
+        if (empresa is null || !empresa.Estado) return new();
 
         var permitidos = menus.Select(x => x.IdMenu).ToHashSet();
         var administracionUsuariosMenu = menus.FirstOrDefault(x =>
@@ -68,15 +92,24 @@ public sealed class EContaxSeguridadService(IDbContextFactory<AppDbContext> fact
         if (empresa.MenusJson is not null) permitidos.IntersectWith(LeerMenus(empresa.MenusJson));
         if (empresa.IdTitular != userId)
         {
+            if (miembro is null)
+            {
+                if (usaRolEContax)
+                {
+                    var visiblesRol = menus.Where(x => permitidos.Contains(x.IdMenu)).ToList();
+                    return visiblesRol;
+                }
+                return new();
+            }
             var sucursal = await db.EContaxSucursales.AsNoTracking()
-                .FirstOrDefaultAsync(x => x.IdEmpresa == miembro.IdEmpresa && x.IdSucursal == miembro.IdSucursal && x.Estado);
+                .FirstOrDefaultAsync(x => x.IdEmpresa == idEmpresa && x.IdSucursal == idSucursal && x.Estado);
             if (sucursal is null) return new();
             if (sucursal.MenusJson is not null) permitidos.IntersectWith(LeerMenus(sucursal.MenusJson));
             if (!miembro.EsAdminSucursal && !usaRolEContax)
             {
                 var perfil = await db.EContaxPerfiles.AsNoTracking().FirstOrDefaultAsync(x =>
-                    x.IdPerfil == miembro.IdPerfil && x.IdEmpresa == miembro.IdEmpresa && x.Estado &&
-                    (x.IdSucursal == null || x.IdSucursal == miembro.IdSucursal));
+                    x.IdPerfil == miembro.IdPerfil && x.IdEmpresa == idEmpresa && x.Estado &&
+                    (x.IdSucursal == null || x.IdSucursal == idSucursal));
                 if (perfil is null) return new();
                 permitidos.IntersectWith(LeerMenus(miembro.MenusJson ?? perfil.MenusJson));
                 var accionesJson = miembro.MenusJson is null ? perfil.AccionesJson : miembro.AccionesJson;
