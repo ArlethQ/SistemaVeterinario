@@ -29,7 +29,7 @@ public class InventarioService : IInventarioService
           AND ISNULL(l.loc_estado, 'A') = 'A' AND
         """ + " " + AuthService.AlcanceLocalidadUsuario;
 
-    private const string CatalogoSede = """
+    internal const string CatalogoSede = """
         SELECT p.* FROM dbo.PRODUCTO p CROSS JOIN SedeAutorizada sede
         WHERE p.IDEMPRESA = sede.idEmpresa
            OR (p.IDEMPRESA IS NULL AND p.IDUSUARIO IN (

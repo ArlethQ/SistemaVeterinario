@@ -36,7 +36,8 @@
                     }
                     @if (!_tieneCertificado)
                     {
-                        <p class="my-3">Para firmar, registra tu certificado en <a href="/mi-perfil">Mi perfil</a>.</p>
+                        <p class="my-3">Si ya guardaste tu certificado en otra sesión, verifica su estado aquí. También puedes registrarlo en <a href="/mi-perfil">Mi perfil</a>.</p>
+                        <button type="button" class="btn btn-outline-secondary" disabled="@_ocupado" @onclick="ConsultarCertificadoAsync">Verificar certificado guardado</button>
                     }
                     @if (_tieneCertificado && _vista is not null && !UbicacionVisual)
                     {
@@ -102,9 +103,17 @@
         _mensaje = "Al firmar esta revisión se conservará también el PDF firmado anterior.";
     });
 
+    private Task ConsultarCertificadoAsync() => EjecutarAsync(async () =>
+    {
+        _tieneCertificado = await Firma.TieneCertificadoAsync();
+        _dibujarVisor = _tieneCertificado && UbicacionVisual;
+    });
+
     private Task FirmarAsync() => EjecutarAsync(async () =>
     {
         if (_vista is null) return;
+        _tieneCertificado = await Firma.TieneCertificadoAsync();
+        if (!_tieneCertificado) return;
         if (UbicacionVisual)
         {
             var posicion = _modulo is null ? null : await _modulo.InvokeAsync<PosicionFirma?>("posicion", _visor);

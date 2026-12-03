@@ -957,8 +957,8 @@ public class FarmaciaService : IFarmaciaService
                 @CodProdInt, @IdEmpresa, @IdLocalidad, 'RESERVA',
                 @Cantidad, @CostoPromedio, ROUND(@Cantidad * @CostoPromedio, 4), @StockActual, ROUND(@StockActual * @CostoPromedio, 4),
                 'PROMEDIO', 'FARMACIA_COLA', 'ORDEN:' + CAST(@IdOrden AS VARCHAR(20)), @IdUsuario, SYSUTCDATETIME(),
-                'En cola de Farmacia · ' + @Modulo + ' Orden #' + CAST(@IdOrden AS VARCHAR(20)) + ' NHCL #' + CAST(@Nhcl AS VARCHAR(20)) +
-                CASE WHEN ISNULL(@Bodega, '') <> '' THEN ' · Bodega: ' + @Bodega ELSE '' END
+                'En cola de Farmacia ┬À ' + @Modulo + ' Orden #' + CAST(@IdOrden AS VARCHAR(20)) + ' NHCL #' + CAST(@Nhcl AS VARCHAR(20)) +
+                CASE WHEN ISNULL(@Bodega, '') <> '' THEN ' ┬À Bodega: ' + @Bodega ELSE '' END
             );
 
             COMMIT TRANSACTION;
@@ -2065,8 +2065,9 @@ public class FarmaciaService : IFarmaciaService
 
     public async Task<List<FarmaciaVentaHistorialDto>> ObtenerHistorialVentasAsync(int idLocalidad, string? filtro = null)
     {
-        int sedeId = idLocalidad > 0 ? idLocalidad : 1;
-        const string sql = @"
+        if (!_session.IsAuthenticated || idLocalidad <= 0) return [];
+        const string sql = $@"
+            WITH SedeAutorizada AS ({InventarioService.SedeAutorizada})
             SELECT TOP 150
                 m.id AS Id,
                 ISNULL(m.ordenId, 0) AS IdOrden,
@@ -2082,14 +2083,14 @@ public class FarmaciaService : IFarmaciaService
                 ISNULL(m.observaciones, 'Mostrador') AS ClienteReferencia,
                 ISNULL(m.funcionario, 'Farmacia') AS DespachadoPor
             FROM dbo.hvt_cabMonitoreoMedBC m
-            WHERE ISNULL(m.localidad, @IdLocalidad) = @IdLocalidad
-              AND m.modulo = 'VentaFarmacia'
+            INNER JOIN SedeAutorizada sede ON sede.loc_id = m.localidad
+            WHERE m.modulo = 'VentaFarmacia'
               AND ISNULL(m.estado, 'A') = 'A'
             ORDER BY m.id DESC;";
 
         try
         {
-            var lista = (await _db.QueryAsync<FarmaciaVentaHistorialDto>(sql, new { IdLocalidad = sedeId })).ToList();
+            var lista = (await _db.QueryAsync<FarmaciaVentaHistorialDto>(sql, new { IdLocalidad = idLocalidad, UsuarioEmpresa = _session.IdUser })).ToList();
             if (!string.IsNullOrWhiteSpace(filtro))
             {
                 var term = filtro.Trim();
@@ -2109,8 +2110,10 @@ public class FarmaciaService : IFarmaciaService
 
     public async Task<List<FarmaciaStockSedeItemDto>> ObtenerStockSedeDetalladoAsync(int idLocalidad, string? filtro = null, bool incluirSinInventario = false)
     {
-        int sedeId = idLocalidad > 0 ? idLocalidad : 1;
-        const string sql = @"
+        if (!_session.IsAuthenticated || idLocalidad <= 0) return [];
+        const string sql = $@"
+            WITH SedeAutorizada AS ({InventarioService.SedeAutorizada}),
+                 CatalogoSede AS ({InventarioService.CatalogoSede})
             SELECT
                 p.CODIGO AS CodigoProducto,
                 ISNULL(NULLIF(LTRIM(RTRIM(p.CODIGO_PRINCIPAL)), ''), CAST(p.CODIGO AS VARCHAR(50))) AS CodigoPrincipal,
@@ -2122,7 +2125,7 @@ public class FarmaciaService : IFarmaciaService
                     (
                         SELECT STRING_AGG(bs.nombre + CASE WHEN ISNULL(bs.codigo, '') <> '' THEN ' (' + bs.codigo + ')' ELSE '' END, ', ')
                         FROM dbo.ECONTAX_BODEGA bs
-                        WHERE bs.id_sucursal = @IdLocalidad AND bs.estado = 1
+                        WHERE bs.id_sucursal = sede.idSucursal AND bs.id_empresa = sede.idEmpresa AND bs.estado = 1
                     ),
                     'Bodega de la sucursal'
                 ) AS Bodega,
@@ -2132,10 +2135,10 @@ public class FarmaciaService : IFarmaciaService
                 CAST(MAX(ISNULL(e.costo_promedio, 0)) AS DECIMAL(18,4)) AS CostoPromedio,
                 CAST(1 AS BIT) AS ControlaInventario
             FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e
-            INNER JOIN dbo.PRODUCTO p ON p.CODIGO = e.codigo_producto
-            LEFT JOIN dbo.ECONTAX_BODEGA b ON b.id_bodega = e.id_bodega
-            WHERE e.id_sucursal = @IdLocalidad
-              AND ISNULL(p.ESTADO, 1) <> 0
+            INNER JOIN CatalogoSede p ON p.CODIGO = e.codigo_producto
+            INNER JOIN SedeAutorizada sede ON sede.idEmpresa = e.id_empresa AND sede.idSucursal = e.id_sucursal
+            LEFT JOIN dbo.ECONTAX_BODEGA b ON b.id_bodega = e.id_bodega AND b.id_empresa = sede.idEmpresa AND b.id_sucursal = sede.idSucursal
+            WHERE ISNULL(p.ESTADO, 1) <> 0
               AND ISNULL(p.INVENTARIO, 1) = 1
               AND ISNULL(UPPER(p.TIPOCOMPRAVENA), 'B') NOT IN ('SERVICIO', 'S')
             GROUP BY
@@ -2143,7 +2146,7 @@ public class FarmaciaService : IFarmaciaService
                 p.CODIGO_PRINCIPAL,
                 p.NOMBRE,
                 p.UNIDAD_MEDIDA,
-                p.FACTOR_CONVERSION_INVENTARIO
+                p.FACTOR_CONVERSION_INVENTARIO, sede.idEmpresa, sede.idSucursal
             HAVING SUM(e.stock_actual) > 0 OR SUM(ISNULL(e.stock_reservado, 0)) > 0
 
             UNION ALL
@@ -2160,7 +2163,7 @@ public class FarmaciaService : IFarmaciaService
                 CAST(ISNULL(p.VALOR_UNITARIO, 0) AS DECIMAL(18,4)) AS PrecioUnitario,
                 CAST(0 AS DECIMAL(18,4)) AS CostoPromedio,
                 CAST(0 AS BIT) AS ControlaInventario
-            FROM dbo.PRODUCTO p
+            FROM CatalogoSede p
             WHERE @IncluirSinInventario = 1
               AND ISNULL(p.ESTADO, 1) <> 0
               AND ISNULL(p.INVENTARIO, 1) = 0
@@ -2170,7 +2173,7 @@ public class FarmaciaService : IFarmaciaService
 
         try
         {
-            var lista = (await _db.QueryAsync<FarmaciaStockSedeItemDto>(sql, new { IdLocalidad = sedeId, IncluirSinInventario = incluirSinInventario ? 1 : 0 })).ToList();
+            var lista = (await _db.QueryAsync<FarmaciaStockSedeItemDto>(sql, new { IdLocalidad = idLocalidad, UsuarioEmpresa = _session.IdUser, IncluirSinInventario = incluirSinInventario ? 1 : 0 })).ToList();
             if (!string.IsNullOrWhiteSpace(filtro))
             {
                 var term = filtro.Trim();
@@ -2192,10 +2195,10 @@ public class FarmaciaService : IFarmaciaService
         string? filtro = null,
         string estadoFiltro = "PENDIENTE")
     {
-        int sedeId = idLocalidad > 0 ? idLocalidad : 1;
+        if (!_session.IsAuthenticated || idLocalidad <= 0) return [];
 
-        const string sql = @"
-            WITH ExistenciasSede AS (
+        const string sql = $@"
+            WITH SedeAutorizada AS ({InventarioService.SedeAutorizada}), CatalogoSede AS ({InventarioService.CatalogoSede}), ExistenciasSede AS (
                 SELECT
                     e.codigo_producto,
                     SUM(e.stock_actual) AS StockFisico,
@@ -2203,14 +2206,14 @@ public class FarmaciaService : IFarmaciaService
                     MAX(ISNULL(e.costo_promedio, 0)) AS CostoPromedio,
                     MAX(CASE WHEN b.nombre IS NOT NULL THEN b.nombre + CASE WHEN ISNULL(b.codigo, '') <> '' THEN ' (' + b.codigo + ')' ELSE '' END ELSE '' END) AS BodegaExistencia
                 FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e
-                LEFT JOIN dbo.ECONTAX_BODEGA b ON b.id_bodega = e.id_bodega
-                WHERE e.id_sucursal = @IdLocalidad
+                INNER JOIN SedeAutorizada sede ON sede.idEmpresa = e.id_empresa AND sede.idSucursal = e.id_sucursal
+                LEFT JOIN dbo.ECONTAX_BODEGA b ON b.id_bodega = e.id_bodega AND b.id_empresa = sede.idEmpresa AND b.id_sucursal = sede.idSucursal
                 GROUP BY e.codigo_producto
             ),
             BodegaPorDefecto AS (
                 SELECT STRING_AGG(bs.nombre + CASE WHEN ISNULL(bs.codigo, '') <> '' THEN ' (' + bs.codigo + ')' ELSE '' END, ', ') AS NombreBodegaSede
-                FROM dbo.ECONTAX_BODEGA bs
-                WHERE bs.id_sucursal = @IdLocalidad AND bs.estado = 1
+                FROM dbo.ECONTAX_BODEGA bs CROSS JOIN SedeAutorizada sede
+                WHERE bs.id_sucursal = sede.idSucursal AND bs.id_empresa = sede.idEmpresa AND bs.estado = 1
             )
             SELECT TOP 300
                 m.sec AS Sec,
@@ -2249,15 +2252,16 @@ public class FarmaciaService : IFarmaciaService
                 CAST(ISNULL(ex.StockReservado, 0) AS DECIMAL(18,4)) AS StockReservadoTotalSede,
                 CAST(ISNULL(COALESCE(p.INVENTARIO, pMatch.INVENTARIO), 1) AS BIT) AS ControlaInventario
             FROM dbo.vt_medicinas m
-            LEFT JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id = m.med_id_orden
+            INNER JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id = m.med_id_orden
+            INNER JOIN SedeAutorizada sede ON sede.loc_id = o.ordenAten_idlocalidad
             LEFT JOIN dbo.vt_pacientes mas ON mas.mas_nhcl = m.med_nhcl
             LEFT JOIN dbo.vt_especie esp ON esp.especie_id = mas.mas_especie
             LEFT JOIN dbo.vt_clientes cli ON cli.pa_codigo = COALESCE(mas.mas_idcliente, o.ordenAten_idcliente)
             LEFT JOIN dbo.vt_usuarios u ON u.user_numero = o.ordenAten_idMedico
-            LEFT JOIN dbo.PRODUCTO p ON p.CODIGO = m.med_idProdu AND m.med_idProdu > 0
+            LEFT JOIN CatalogoSede p ON p.CODIGO = m.med_idProdu AND m.med_idProdu > 0
             OUTER APPLY (
                 SELECT TOP 1 pm.CODIGO, pm.CODIGO_PRINCIPAL, pm.NOMBRE, pm.UNIDAD_MEDIDA, pm.FACTOR_CONVERSION_INVENTARIO, pm.VALOR_UNITARIO, pm.INVENTARIO
-                FROM dbo.PRODUCTO pm
+                FROM CatalogoSede pm
                 WHERE (m.med_idProdu IS NULL OR m.med_idProdu <= 0)
                   AND NULLIF(LTRIM(RTRIM(ISNULL(m.med_otroMedicamento, ''))), '') IS NOT NULL
                   AND (pm.NOMBRE = LTRIM(RTRIM(m.med_otroMedicamento)) OR pm.CODIGO_PRINCIPAL = LTRIM(RTRIM(m.med_otroMedicamento)))
@@ -2265,7 +2269,6 @@ public class FarmaciaService : IFarmaciaService
             LEFT JOIN ExistenciasSede ex ON ex.codigo_producto = COALESCE(NULLIF(m.med_idProdu, 0), pMatch.CODIGO, 0)
             WHERE ISNULL(m.med_id_orden, 0) > 0
               AND ISNULL(NULLIF(LTRIM(RTRIM(m.med_tipo)), ''), 'M') <> 'C'
-              AND ISNULL(o.ordenAten_idlocalidad, 0) IN (0, @IdLocalidad)
             ORDER BY
                 CASE WHEN ISNULL(NULLIF(LTRIM(RTRIM(m.med_estado)), ''), 'Por Entregar') IN ('Por Entregar', 'Por Facturar') THEN 0 ELSE 1 END,
                 m.med_id_orden DESC,
@@ -2273,7 +2276,7 @@ public class FarmaciaService : IFarmaciaService
 
         try
         {
-            var items = (await _db.QueryAsync<FarmaciaRecetaSoapItemDto>(sql, new { IdLocalidad = sedeId })).ToList();
+            var items = (await _db.QueryAsync<FarmaciaRecetaSoapItemDto>(sql, new { IdLocalidad = idLocalidad, UsuarioEmpresa = _session.IdUser })).ToList();
 
             foreach (var it in items)
             {
@@ -2350,7 +2353,7 @@ public class FarmaciaService : IFarmaciaService
         FarmaciaRecetaSoapOrdenDto receta,
         int idLocalidad,
         int idUsuario)
-        => GuardarReservaLineasRecetaSoapAsync(receta, idLocalidad, marcarPorFacturar: false, nombreUsuario: null);
+        => GuardarReservaLineasRecetaSoapAsync(receta, idLocalidad, idUsuario, marcarPorFacturar: false, nombreUsuario: null);
 
     public async Task<(bool Exito, string Mensaje)> EnviarRecetaAFacturacionAsync(
         FarmaciaRecetaSoapOrdenDto receta,
@@ -2370,21 +2373,55 @@ public class FarmaciaService : IFarmaciaService
                 return (false, $"La cantidad seleccionada de '{item.NombreRecetado}' ({item.CantidadAVender:0.##}) supera el stock disponible ({item.MaximoDisponibleParaEstaLinea:0.##}).");
         }
 
-        return await GuardarReservaLineasRecetaSoapAsync(receta, idLocalidad, marcarPorFacturar: true, nombreUsuario);
+        return await GuardarReservaLineasRecetaSoapAsync(receta, idLocalidad, idUsuario, marcarPorFacturar: true, nombreUsuario);
     }
+
+    private const string ValidarSedeRecetaSql = $@"
+            DECLARE @EmpresaSede INT, @SucursalContable INT;
+            WITH SedeAutorizada AS ({InventarioService.SedeAutorizada})
+            SELECT @EmpresaSede = sede.idEmpresa, @SucursalContable = sede.idSucursal
+            FROM SedeAutorizada sede
+            JOIN dbo.vt_ordenAtencion o ON o.ordenAten_idlocalidad = sede.loc_id
+            WHERE o.ordenAten_id = @IdOrden AND o.ordenAten_nhcl = @Nhcl;
+
+            IF @EmpresaSede IS NULL
+            BEGIN
+                ROLLBACK TRANSACTION;
+                SELECT -3;
+                RETURN;
+            END;
+            ";
+
+    private const string ValidarProductoRecetaSql = $@"
+            DECLARE @ProductoValido bit = 0;
+            WITH SedeAutorizada AS ({InventarioService.SedeAutorizada}),
+                 CatalogoSede AS ({InventarioService.CatalogoSede})
+            SELECT @ProductoValido = 1 FROM CatalogoSede WHERE CODIGO = @ProductoSolicitado;
+
+            IF @ProductoSolicitado > 0 AND @ProductoValido = 0
+            BEGIN
+                ROLLBACK TRANSACTION;
+                SELECT -3;
+                RETURN;
+            END;
+            ";
 
     private async Task<(bool Exito, string Mensaje)> GuardarReservaLineasRecetaSoapAsync(
         FarmaciaRecetaSoapOrdenDto receta,
         int idLocalidad,
+        int idUsuario,
         bool marcarPorFacturar,
         string? nombreUsuario)
     {
-        int sedeId = idLocalidad > 0 ? idLocalidad : 1;
+        if (!_session.IsAuthenticated || _session.IdUser != idUsuario || idLocalidad <= 0)
+            return (false, "Sucursal o usuario no autorizado.");
         string despachador = string.IsNullOrWhiteSpace(nombreUsuario) ? "Farmacia" : nombreUsuario.Trim();
 
-        const string sqlLinea = @"
+        const string sqlLinea = $@"
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;
+            {ValidarSedeRecetaSql}
+            {ValidarProductoRecetaSql}
 
             DECLARE @CodAnterior INT = 0;
             DECLARE @ReservadoAnterior DECIMAL(18,4) = 0;
@@ -2397,7 +2434,7 @@ public class FarmaciaService : IFarmaciaService
                 @EstadoActual = ISNULL(NULLIF(LTRIM(RTRIM(med_estado)), ''), 'Por Entregar'),
                 @ObsActual = ISNULL(med_observaciones, '')
             FROM dbo.vt_medicinas WITH (UPDLOCK, HOLDLOCK)
-            WHERE sec = @Sec;
+            WHERE sec = @Sec AND med_id_orden = @IdOrden AND med_nhcl = @Nhcl;
 
             IF @EstadoActual NOT IN ('Por Entregar', 'Por Facturar', 'Administrado')
             BEGIN
@@ -2428,7 +2465,7 @@ public class FarmaciaService : IFarmaciaService
                     med_cantidad1 = @CantAEnviar,
                     med_estado = 'Por Facturar',
                     med_observaciones = LEFT('Farmacia->Caja (' + CONVERT(VARCHAR(16), GETDATE(), 120) + '): ' + CAST(@CantAEnviar AS VARCHAR(20)) + ' a cobrar · ' + @Despachador + ' [RES:' + CAST(@ReservadoAnterior AS VARCHAR(20)) + ']', 240)
-                WHERE sec = @Sec;
+                WHERE sec = @Sec AND med_id_orden = @IdOrden AND med_nhcl = @Nhcl;
 
                 COMMIT TRANSACTION;
                 SELECT 1;
@@ -2441,7 +2478,7 @@ public class FarmaciaService : IFarmaciaService
                 UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
                 SET stock_reservado = CASE WHEN ISNULL(stock_reservado, 0) - @ReservadoAnterior < 0 THEN 0 ELSE ISNULL(stock_reservado, 0) - @ReservadoAnterior END,
                     fecha_actualizacion = SYSUTCDATETIME()
-                WHERE codigo_producto = @CodAnterior AND id_sucursal = @IdLocalidad;
+                WHERE codigo_producto = @CodAnterior AND id_sucursal = @SucursalContable AND id_empresa = @EmpresaSede;
             END
 
             -- 2. Reservar la nueva cantidad deseada (limitada al disponible real, sin descontar stock_actual ni Kardex)
@@ -2465,7 +2502,7 @@ public class FarmaciaService : IFarmaciaService
                         @StockActual = e.stock_actual,
                         @StockReservado = ISNULL(e.stock_reservado, 0)
                     FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
-                    WHERE e.codigo_producto = @NuevoCodProd AND e.id_sucursal = @IdLocalidad;
+                    WHERE e.codigo_producto = @NuevoCodProd AND e.id_sucursal = @SucursalContable AND id_empresa = @EmpresaSede;
 
                     IF @IdEmpresa IS NOT NULL
                     BEGIN
@@ -2477,7 +2514,7 @@ public class FarmaciaService : IFarmaciaService
                             UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
                             SET stock_reservado = @StockReservado + @NuevoReservadoLinea,
                                 fecha_actualizacion = SYSUTCDATETIME()
-                            WHERE codigo_producto = @NuevoCodProd AND id_sucursal = @IdLocalidad AND id_empresa = @IdEmpresa;
+                            WHERE codigo_producto = @NuevoCodProd AND id_sucursal = @SucursalContable AND id_empresa = @IdEmpresa;
                         END
                     END
                 END
@@ -2491,7 +2528,7 @@ public class FarmaciaService : IFarmaciaService
                     WHEN @MarcarPorFacturar = 1 THEN LEFT('Farmacia->Caja (' + CONVERT(VARCHAR(16), GETDATE(), 120) + '): ' + CAST(@NuevoReservadoLinea AS VARCHAR(20)) + ' en cola · ' + @Despachador, 240)
                     ELSE med_observaciones
                 END
-            WHERE sec = @Sec;
+            WHERE sec = @Sec AND med_id_orden = @IdOrden AND med_nhcl = @Nhcl;
 
             COMMIT TRANSACTION;
             SELECT 1;";
@@ -2501,22 +2538,31 @@ public class FarmaciaService : IFarmaciaService
             foreach (var item in receta.Items.Where(x => x.EstaEnCola))
             {
                 decimal deseada = item.SeVende && item.CantidadAVender > 0 ? item.CantidadAVender : 0m;
-                await _db.ExecuteScalarAsync<int>(sqlLinea, new
+                int resultado = await _db.ExecuteScalarAsync<int>(sqlLinea, new
                 {
                     item.Sec,
+                    UsuarioEmpresa = _session.IdUser,
+                    ProductoSolicitado = item.CodigoProductoInt,
                     NuevoCodProd = item.CodigoProductoInt,
+                    receta.IdOrden,
+                    receta.Nhcl,
                     CantidadDeseada = deseada,
-                    IdLocalidad = sedeId,
+                    IdLocalidad = idLocalidad,
                     MarcarPorFacturar = marcarPorFacturar ? 1 : 0,
                     Despachador = despachador
                 });
+                if (resultado <= 0)
+                    return (false, "La línea de receta o el producto no están disponibles para esta sucursal.");
             }
 
             if (marcarPorFacturar && receta.IdOrden > 0)
             {
                 await _db.ExecuteAsync(
-                    "UPDATE dbo.vt_ordenAtencion SET ordenAten_fechaProcesado = GETDATE() WHERE ordenAten_id = @IdOrden;",
-                    new { receta.IdOrden });
+                    $@"WITH SedeAutorizada AS ({InventarioService.SedeAutorizada})
+                    UPDATE o SET ordenAten_fechaProcesado = GETDATE()
+                    FROM dbo.vt_ordenAtencion o JOIN SedeAutorizada sede ON sede.loc_id = o.ordenAten_idlocalidad
+                    WHERE o.ordenAten_id = @IdOrden AND o.ordenAten_nhcl = @Nhcl;",
+                    new { receta.IdOrden, receta.Nhcl, IdLocalidad = idLocalidad, UsuarioEmpresa = _session.IdUser });
             }
 
             _inventarioService.InvalidarCacheCatalogo();
@@ -2579,11 +2625,20 @@ public class FarmaciaService : IFarmaciaService
         if (idOrden <= 0)
             return (false, "Orden inválida para liquidar farmacia.");
 
-        int sedeOrden = await _db.ExecuteScalarAsync<int?>(@"
-            SELECT TOP 1 COALESCE(NULLIF(ordenAten_idlocalidad, 0), @DefaultSede)
-            FROM dbo.vt_ordenAtencion
-            WHERE ordenAten_id = @IdOrden;",
-            new { IdOrden = idOrden, DefaultSede = idLocalidad > 0 ? idLocalidad : 1 }) ?? (idLocalidad > 0 ? idLocalidad : 1);
+        if (!_session.IsAuthenticated || _session.IdUser != idUsuario)
+            return (false, "Usuario no autorizado.");
+
+        int sedeOrden = await _db.ExecuteScalarAsync<int>("""
+            SELECT l.loc_id
+            FROM dbo.vt_ordenAtencion o
+            JOIN dbo.vt_localidades l ON l.loc_id = o.ordenAten_idlocalidad
+            JOIN dbo.vt_usuarios u ON u.user_numero = @Usuario AND u.user_estado = 'A'
+            WHERE o.ordenAten_id = @IdOrden AND ISNULL(l.loc_estado, 'A') = 'A'
+              AND l.idEmpresa IS NOT NULL AND l.idSucursal IS NOT NULL AND
+            """ + " " + AuthService.AlcanceLocalidadUsuario,
+            new { IdOrden = idOrden, Usuario = idUsuario });
+        if (sedeOrden <= 0)
+            return (false, "La orden no tiene una sucursal autorizada para liquidar farmacia.");
 
         var ordenes = await ObtenerRecetasSoapColaAsync(sedeOrden, idOrden.ToString(), "PENDIENTE");
         var receta = ordenes.FirstOrDefault(x => x.IdOrden == idOrden);
@@ -2706,12 +2761,16 @@ public class FarmaciaService : IFarmaciaService
         string etiquetaOrigen)
     {
         string despachador = string.IsNullOrWhiteSpace(nombreUsuario) ? "Farmacia" : nombreUsuario.Trim();
+        if (!_session.IsAuthenticated || _session.IdUser != idUsuario || sedeId <= 0)
+            return (false, "Sucursal o usuario no autorizado.");
         string iniciales = string.IsNullOrWhiteSpace(inicialesUsuario) ? "FAR" : inicialesUsuario.Trim();
         if (iniciales.Length > 5) iniciales = iniciales[..5];
 
-        const string sqlLinea = @"
+        const string sqlLinea = $@"
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;
+            {ValidarSedeRecetaSql}
+            {ValidarProductoRecetaSql}
 
             DECLARE @CodAnterior INT = 0;
             DECLARE @CantRecetada DECIMAL(18,4) = 0;
@@ -2726,7 +2785,7 @@ public class FarmaciaService : IFarmaciaService
                 @EstadoActual = ISNULL(NULLIF(LTRIM(RTRIM(med_estado)), ''), 'Por Entregar'),
                 @ObsActual = ISNULL(med_observaciones, '')
             FROM dbo.vt_medicinas WITH (UPDLOCK, HOLDLOCK)
-            WHERE sec = @Sec;
+            WHERE sec = @Sec AND med_id_orden = @IdOrden AND med_nhcl = @Nhcl;
 
             IF @EstadoActual NOT IN ('Por Entregar', 'Por Facturar', 'Administrado')
             BEGIN
@@ -2753,7 +2812,7 @@ public class FarmaciaService : IFarmaciaService
                 UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
                 SET stock_reservado = CASE WHEN ISNULL(stock_reservado, 0) - @ReservadoAnterior < 0 THEN 0 ELSE ISNULL(stock_reservado, 0) - @ReservadoAnterior END,
                     fecha_actualizacion = SYSUTCDATETIME()
-                WHERE codigo_producto = @CodAnterior AND id_sucursal = @IdLocalidad;
+                WHERE codigo_producto = @CodAnterior AND id_sucursal = @SucursalContable AND id_empresa = @EmpresaSede;
             END
 
             -- 2. Si se compró cantidad > 0 y el producto controla inventario, descargar SOLO lo comprado (@CantidadComprada) del stock_actual y Kardex
@@ -2774,7 +2833,7 @@ public class FarmaciaService : IFarmaciaService
                     @StockReservadoRestante = ISNULL(e.stock_reservado, 0),
                     @CostoPromedio = ISNULL(e.costo_promedio, 0)
                 FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
-                WHERE e.codigo_producto = @CodProdFinal AND e.id_sucursal = @IdLocalidad;
+                WHERE e.codigo_producto = @CodProdFinal AND e.id_sucursal = @SucursalContable AND id_empresa = @EmpresaSede;
 
                 IF @IdEmpresa IS NULL OR (@StockActual - @StockReservadoRestante) < @CantidadComprada
                 BEGIN
@@ -2789,7 +2848,7 @@ public class FarmaciaService : IFarmaciaService
                 SET stock_actual = @NuevoStock,
                     fecha_actualizacion = SYSUTCDATETIME()
                 WHERE codigo_producto = @CodProdFinal
-                  AND id_sucursal = @IdLocalidad
+                  AND id_sucursal = @SucursalContable
                   AND id_empresa = @IdEmpresa;
 
                 -- Descontar de lotes disponibles (FIFO) SOLO lo comprado
@@ -2801,7 +2860,7 @@ public class FarmaciaService : IFarmaciaService
                     SELECT TOP 1 @IdLote = l.id_lote, @DispLote = l.cantidad_disponible
                     FROM dbo.ECONTAX_INVENTARIO_LOTE l WITH (UPDLOCK, HOLDLOCK)
                     WHERE l.codigo_producto = @CodProdFinal
-                      AND l.id_sucursal = @IdLocalidad
+                      AND l.id_sucursal = @SucursalContable
                       AND l.id_empresa = @IdEmpresa
                       AND l.cantidad_disponible > 0
                     ORDER BY ISNULL(l.fecha_vencimiento, '9999-12-31'), l.fecha_ingreso, l.id_lote;
@@ -2822,7 +2881,7 @@ public class FarmaciaService : IFarmaciaService
                     cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
                     metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
                 ) VALUES (
-                    @CodProdFinal, @IdEmpresa, @IdLocalidad, 'SALIDA',
+                    @CodProdFinal, @IdEmpresa, @SucursalContable, 'SALIDA',
                     @CantidadComprada, @CostoPromedio, ROUND(@CantidadComprada * @CostoPromedio, 4), @NuevoStock, ROUND(@NuevoStock * @CostoPromedio, 4),
                     'PROMEDIO', @ReferenciaTipo, LEFT(@ReferenciaValor, 100), @IdUsuario, SYSUTCDATETIME(),
                     @EtiquetaOrigen + ' Receta SOAP Orden #' + CAST(@IdOrden AS VARCHAR(20)) + ' NHCL #' + CAST(@Nhcl AS VARCHAR(20)) +
@@ -2863,7 +2922,7 @@ public class FarmaciaService : IFarmaciaService
                 med_estado = @NuevoEstado,
                 med_utilizado = 1,
                 med_observaciones = @ObsFinal
-            WHERE sec = @Sec;
+            WHERE sec = @Sec AND med_id_orden = @IdOrden AND med_nhcl = @Nhcl;
 
             COMMIT TRANSACTION;
             SELECT 1;";
@@ -2879,6 +2938,8 @@ public class FarmaciaService : IFarmaciaService
                 int res = await _db.ExecuteScalarAsync<int>(sqlLinea, new
                 {
                     item.Sec,
+                    UsuarioEmpresa = _session.IdUser,
+                    ProductoSolicitado = item.CodigoProductoInt,
                     CodProdFinal = item.CodigoProductoInt,
                     CantidadComprada = cantComprada,
                     IdOrden = receta.IdOrden,
@@ -2899,6 +2960,8 @@ public class FarmaciaService : IFarmaciaService
                     PacienteRef = $"{receta.Paciente} ({receta.Propietario})"
                 });
 
+                if (res == -3) return (false, "La orden o el producto no están disponibles para esta sucursal.");
+                if (res == 0) continue;
                 if (res == -2)
                     return (false, $"Stock insuficiente al procesar '{item.NombreRecetado}'.");
                 if (cantComprada > 0) comprados++;
