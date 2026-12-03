@@ -3,6 +3,7 @@
 @using System.Globalization
 @inject IKardexService KardexService
 @inject IQuirofanoService QuirofanoService
+@inject IInventarioService InventarioService
 @inject IReportExportService ReportService
 @inject NavigationManager Nav
 @inject SessionStateService Session
@@ -308,7 +309,7 @@ else
                         <div class="row g-2 mb-3 recuperacion-toolbar p-2 rounded border">
                             <div class="col-md-3">
                                 <label class="form-label mb-0 fw-semibold">Tipo</label>
-                                <select class="form-select form-select-sm" @bind="nuevoLiquido.Tipo">
+                                <select class="form-select form-select-sm" value="@nuevoLiquido.Tipo" @onchange="OnTipoLiquidoChangedAsync">
                                     <option value="I">Administrado (Ingreso)</option>
                                     <option value="E">Eliminado (Egreso)</option>
                                 </select>
@@ -317,9 +318,67 @@ else
                                 <label class="form-label mb-0 fw-semibold">Hora</label>
                                 <input type="time" class="form-control form-control-sm" value="@nuevoLiquido.Hora" @onchange="@(e => nuevoLiquido.Hora = e.Value?.ToString() ?? "")" />
                             </div>
-                            <div class="col-md-6">
-                                <label class="form-label mb-0 fw-semibold text-danger" style="border-bottom: 2px solid #dc2626; display: inline-block;" title="Pendiente de conectar a descarga de inventario (cuando Tipo = Administrado)">Descripción Fluido / Egreso</label>
-                                <input type="text" class="form-control form-control-sm" @bind="nuevoLiquido.Descripcion" placeholder="Ej: Lactato Ringer 150 ml / Diuresis 80 ml" />
+                            <div class="col-md-6 position-relative">
+                                <label class="form-label mb-0 fw-semibold">Descripción Fluido / Egreso</label>
+                                @if (nuevoLiquido.Tipo == "I")
+                                {
+                                    <div class="input-group input-group-sm">
+                                        <input type="text" class="form-control" autocomplete="off"
+                                               @bind="nuevoLiquido.Descripcion" @bind:event="oninput"
+                                               @onfocus="AbrirSugerenciasFluidoAsync"
+                                               @onblur="CerrarSugerenciasFluidoAsync"
+                                               placeholder="Buscar fluido en stock / sin inv. o escribir..." />
+                                        @if (_stockFluido != null)
+                                        {
+                                            @if (_stockFluido.ManejaInventario)
+                                            {
+                                                <input type="number" step="0.01" min="0" max="@_stockFluido.DisponibleParaOrden"
+                                                       class="form-control text-center @(_cantFluido > _stockFluido.DisponibleParaOrden ? "is-invalid" : "")"
+                                                       style="max-width:70px;"
+                                                       value="@_cantFluido" @onchange="OnCantFluidoChangedAsync" />
+                                                <span class="input-group-text bg-light text-secondary px-1" style="font-size:10px;">@_stockFluido.BaseUnitOfMeasureCode</span>
+                                                @if (_reservadoFluido)
+                                                {
+                                                    <span class="input-group-text bg-warning-subtle text-dark px-2" title="Reservado — se descargará al presionar Registrar">Res.</span>
+                                                }
+                                            }
+                                            else
+                                            {
+                                                <span class="input-group-text bg-secondary-subtle text-secondary px-2" style="font-size:10px;">Sin inv.</span>
+                                            }
+                                        }
+                                    </div>
+                                    @if (_mostrarSugFluido)
+                                    {
+                                        var sugs = FiltrarStockFluido(nuevoLiquido.Descripcion);
+                                        <div class="list-group position-absolute start-0 bg-white border rounded shadow-sm mt-1" style="z-index:1060; min-width:270px; max-height:190px; overflow-y:auto;">
+                                            @if (sugs.Count == 0)
+                                            {
+                                                <div class="list-group-item py-1 px-2 text-muted small">Sin coincidencias</div>
+                                            }
+                                            else
+                                            {
+                                                @foreach (var prod in sugs)
+                                                {
+                                                    var p = prod;
+                                                    <button type="button" class="list-group-item list-group-item-action py-1 px-2 small d-flex justify-content-between align-items-center gap-2 text-start"
+                                                            @onmousedown="() => SeleccionarStockFluidoAsync(p)">
+                                                        <span class="text-truncate">@p.DisplayName</span>
+                                                        <span class="badge @(p.ManejaInventario ? "text-bg-success" : "bg-secondary-subtle text-secondary border") text-nowrap">@(p.ManejaInventario ? $"{p.DisponibleParaOrden:N2} {p.BaseUnitOfMeasureCode}" : "Sin inventario")</span>
+                                                    </button>
+                                                }
+                                            }
+                                        </div>
+                                    }
+                                    @if (_stockFluido is { ManejaInventario: true })
+                                    {
+                                        <div class="text-muted" style="font-size:10px;">Disponible: <strong>@_stockFluido.DisponibleParaOrden.ToString("0.##") @_stockFluido.BaseUnitOfMeasureCode</strong></div>
+                                    }
+                                }
+                                else
+                                {
+                                    <input type="text" class="form-control form-control-sm" @bind="nuevoLiquido.Descripcion" placeholder="Ej: Diuresis 80 ml / Vómito / Drenaje..." />
+                                }
                             </div>
                             <div class="col-md-9">
                                 <input type="text" class="form-control form-control-sm" @bind="nuevoLiquido.Observaciones" placeholder="Observaciones adicionales..." />
@@ -688,6 +747,11 @@ else
             liquidosIngresados = await tLiqI;
             liquidosEliminados = await tLiqE;
             observacionesRecuperacion = await tObs;
+
+            _stockFluido = null;
+            _cantFluido = 0m;
+            _reservadoFluido = false;
+            _mostrarSugFluido = false;
             LimpiarSigno();
             paciente = p;
             nhclInput = Nhcl;
@@ -813,11 +877,166 @@ else
         return string.Join(" ", pts);
     }
 
+    private List<FarmacoStockDto> _catalogoStockFluido = new();
+    private bool _catalogoFluidoCargado;
+    private bool _mostrarSugFluido;
+    private FarmacoStockDto? _stockFluido;
+    private decimal _cantFluido;
+    private bool _reservadoFluido;
+
+    private async Task AsegurarCatalogoStockFluidoAsync(bool forzar = false)
+    {
+        if (_catalogoFluidoCargado && !forzar) return;
+        var sede = Session.Localidad > 0 ? Session.Localidad : 1;
+        _catalogoStockFluido = await InventarioService.BuscarProductosFichaAsync(string.Empty, sede, IdOrden);
+        _catalogoFluidoCargado = true;
+    }
+
+    private List<FarmacoStockDto> FiltrarStockFluido(string? texto)
+    {
+        var q = (texto ?? string.Empty).Trim();
+        var baseList = string.IsNullOrWhiteSpace(q)
+            ? _catalogoStockFluido
+            : _catalogoStockFluido.Where(p =>
+                p.DisplayName.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                p.Number.Contains(q, StringComparison.OrdinalIgnoreCase));
+        return baseList.Take(12).ToList();
+    }
+
+    private async Task AbrirSugerenciasFluidoAsync()
+    {
+        await AsegurarCatalogoStockFluidoAsync();
+        _mostrarSugFluido = true;
+    }
+
+    private async Task CerrarSugerenciasFluidoAsync()
+    {
+        await Task.Delay(160);
+        _mostrarSugFluido = false;
+    }
+
+    private async Task SeleccionarStockFluidoAsync(FarmacoStockDto prod)
+    {
+        _stockFluido = prod;
+        nuevoLiquido.Descripcion = prod.DisplayName;
+        _mostrarSugFluido = false;
+        _cantFluido = prod.ManejaInventario ? Math.Min(1m, prod.DisponibleParaOrden) : 1m;
+        _reservadoFluido = false;
+        if (prod.ManejaInventario && _cantFluido > 0m)
+        {
+            await SincronizarReservaFluidoAsync(_cantFluido);
+        }
+    }
+
+    private async Task OnTipoLiquidoChangedAsync(ChangeEventArgs e)
+    {
+        nuevoLiquido.Tipo = e.Value?.ToString() ?? "I";
+        if (nuevoLiquido.Tipo != "I" && _stockFluido is { ManejaInventario: true } && _reservadoFluido)
+        {
+            await SincronizarReservaFluidoAsync(0m);
+        }
+        if (nuevoLiquido.Tipo != "I")
+        {
+            _stockFluido = null;
+            _cantFluido = 0m;
+            _reservadoFluido = false;
+            _mostrarSugFluido = false;
+        }
+    }
+
+    private async Task OnCantFluidoChangedAsync(ChangeEventArgs e)
+    {
+        var val = decimal.TryParse(e.Value?.ToString(), NumberStyles.Any, CultureInfo.InvariantCulture, out var n) ? n : 0m;
+        if (val < 0m) val = 0m;
+        if (_stockFluido != null && _stockFluido.ManejaInventario && val > _stockFluido.DisponibleParaOrden)
+            val = _stockFluido.DisponibleParaOrden;
+        _cantFluido = val;
+        if (_stockFluido is { ManejaInventario: true })
+        {
+            await SincronizarReservaFluidoAsync(_cantFluido);
+        }
+    }
+
+    private async Task SincronizarReservaFluidoAsync(decimal cantidad)
+    {
+        if (_stockFluido == null || IdOrden <= 0 || Nhcl <= 0) return;
+        if (!int.TryParse(_stockFluido.Id, out var codProd) || codProd <= 0) return;
+        var sede = Session.Localidad > 0 ? Session.Localidad : 1;
+        var idUsuario = Session.CurrentUser?.IdUsuario ?? 1;
+        var funcionario = Session.CurrentUser?.NombreCompleto ?? "Quirófano";
+        var res = await QuirofanoService.SincronizarReservaConsumoQuirofanoAsync(
+            IdOrden, Nhcl, "REC-FLUIDO",
+            codProd, _stockFluido.Number, _stockFluido.DisplayName,
+            _stockFluido.BaseUnitOfMeasureCode, _stockFluido.Location, _stockFluido.UnitPrice,
+            cantidad, idUsuario, sede, funcionario);
+        if (!res.Ok)
+        {
+            esError = true;
+            mensajeAlerta = res.Mensaje;
+            _reservadoFluido = false;
+            _cantFluido = 0m;
+            return;
+        }
+        _reservadoFluido = cantidad > 0m;
+        await AsegurarCatalogoStockFluidoAsync(forzar: true);
+    }
+
     private async Task AgregarLiquidoAsync()
     {
         if (string.IsNullOrWhiteSpace(nuevoLiquido.Descripcion)) return;
         nuevoLiquido.IdOrden = IdOrden;
         nuevoLiquido.Nhcl = Nhcl;
+
+        if (nuevoLiquido.Tipo == "I" && _stockFluido is { ManejaInventario: true })
+        {
+            if (_cantFluido <= 0m)
+            {
+                esError = true;
+                mensajeAlerta = "Ingrese una cantidad mayor a cero para descargar el fluido del inventario.";
+                return;
+            }
+            await AsegurarCatalogoStockFluidoAsync(forzar: true);
+            var actual = _catalogoStockFluido.FirstOrDefault(x => x.Id == _stockFluido.Id || x.Number == _stockFluido.Number);
+            var dispOrden = actual?.DisponibleParaOrden ?? 0m;
+            if (actual == null || dispOrden < _cantFluido)
+            {
+                esError = true;
+                mensajeAlerta = $"Stock insuficiente para {_stockFluido.DisplayName} (disponible para esta orden: {dispOrden:0.##} {_stockFluido.BaseUnitOfMeasureCode}).";
+                return;
+            }
+
+            var sede = Session.Localidad > 0 ? Session.Localidad : 1;
+            var idUsuario = Session.CurrentUser?.IdUsuario ?? 1;
+            var prodQui = new ProductoQuirofanoDto
+            {
+                OrdenId = IdOrden,
+                Nhcl = Nhcl,
+                CodigoProd = _stockFluido.Number,
+                ProdDescripcion = _stockFluido.DisplayName,
+                PrecioProd = _stockFluido.UnitPrice,
+                StockProd = (int)Math.Ceiling(dispOrden),
+                CantProd = _cantFluido,
+                Via = "IV",
+                Hora = string.IsNullOrWhiteSpace(nuevoLiquido.Hora) ? DateTime.Now.ToString("HH:mm") : nuevoLiquido.Hora,
+                IndicacionesProd = $"Fluido administrado en Sala de Recuperación ({nuevoLiquido.Hora})",
+                Modulo = "Recuperacion-Fluido",
+                ClaveConsumoFicha = $"Recuperacion/{_idCirugiaActiva}/Fluido",
+                MedBodega = actual.Location,
+                MedMedida = actual.BaseUnitOfMeasureCode,
+                Iniciales = Session.CurrentUser?.Iniciales ?? "QX",
+                Funcion = "Quirófano",
+                Funcionario = Session.CurrentUser?.NombreCompleto ?? "Quirófano"
+            };
+            var regOk = await QuirofanoService.AgregarProductoQuirofanoAsync(prodQui, idUsuario, sede, "QUI");
+            if (!regOk)
+            {
+                esError = true;
+                mensajeAlerta = $"No se pudo descargar {_stockFluido.DisplayName} del inventario.";
+                return;
+            }
+            if (!nuevoLiquido.Descripcion.Contains(_cantFluido.ToString("0.##", CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase))
+                nuevoLiquido.Descripcion = $"{nuevoLiquido.Descripcion.Trim()} ({_cantFluido:0.##} {_stockFluido.BaseUnitOfMeasureCode})";
+        }
 
         var ok = await QuirofanoService.AgregarLiquidoRecuperacionAsync(
             nuevoLiquido,
@@ -831,11 +1050,14 @@ else
             return;
         }
 
+        _stockFluido = null;
+        _cantFluido = 0m;
+        _reservadoFluido = false;
         nuevoLiquido = new LiquidoRecuperacionDto { Tipo = nuevoLiquido.Tipo, Hora = DateTime.Now.ToString("HH:mm") };
         liquidosIngresados = await QuirofanoService.ObtenerLiquidosRecuperacionAsync(IdOrden, "I");
         liquidosEliminados = await QuirofanoService.ObtenerLiquidosRecuperacionAsync(IdOrden, "E");
         esError = false;
-        mensajeAlerta = "Registro de líquidos guardado correctamente.";
+        mensajeAlerta = "Registro de líquidos guardado y descargado correctamente.";
     }
 
     private async Task EliminarLiquidoAsync(LiquidoRecuperacionDto l)

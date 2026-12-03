@@ -1818,7 +1818,22 @@ public partial class HospitalizacionService : IHospitalizacionService
                                        AND COL_LENGTH('dbo.qvt_calendario_cirugias', 'id_orden') IS NOT NULL
                                        AND EXISTS (SELECT 1 FROM qvt_calendario_cirugias q WHERE q.id_orden = o.ordenAten_id AND q.estado = 'A')))
                          THEN 1 ELSE 0 END
-                ) AS BIT) AS RequiereCirugia
+                ) AS BIT) AS RequiereCirugia,
+                CAST(CASE WHEN EXISTS (
+                    SELECT 1 FROM qvt_Protocolo qp WITH (NOLOCK)
+                    WHERE qp.idOrden = o.ordenAten_id
+                      AND (NULLIF(LTRIM(RTRIM(ISNULL(qp.horaInicio, ''))), '') IS NOT NULL
+                           OR NULLIF(LTRIM(RTRIM(ISNULL(qp.horaFin, ''))), '') IS NOT NULL)
+                ) THEN 1 ELSE 0 END AS BIT) AS TieneCirugiaIniciada,
+                CAST(CASE WHEN EXISTS (
+                    SELECT 1 FROM qvt_Protocolo qp WITH (NOLOCK)
+                    WHERE qp.idOrden = o.ordenAten_id
+                      AND NULLIF(LTRIM(RTRIM(ISNULL(qp.horaFin, ''))), '') IS NOT NULL
+                ) THEN 1 ELSE 0 END AS BIT) AS TieneCirugiaFinalizada,
+                CAST(CASE WHEN EXISTS (
+                    SELECT 1 FROM qvt_formulario_alta fa WITH (NOLOCK)
+                    WHERE fa.idOrden = o.ordenAten_id
+                ) THEN 1 ELSE 0 END AS BIT) AS TieneAlta
             FROM vt_ordenAtencion o
             INNER JOIN vt_pacientes p ON o.ordenAten_nhcl = p.mas_nhcl
             INNER JOIN vt_clientes c ON p.mas_idcliente = c.pa_codigo

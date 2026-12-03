@@ -3,6 +3,7 @@
 @using HosvetKardex.Web.Services
 @inject IAdmisionFacturacionService AdmisionService
 @inject IKardexService KardexService
+@inject IHospitalizacionService HospitalizacionService
 @inject IReportExportService ReportService
 @inject IJSRuntime JS
 @inject SessionStateService SessionState
@@ -614,6 +615,9 @@
     private int OrdenesEnAtencion => _ordenes.Count(o => o.Estado == "E");
     private int OrdenesPendientes => _ordenes.Count(o => o.Facturado != "S" && o.Estado != "T" && o.Estado != "I");
     private int OrdenesEnEspera => _ordenes.Count(o => o.Estado == "A");
+    private List<OrdenHospitalizacionColaDto> _colaHospCirugia = [];
+    private List<OrdenActivaResumenDto> _ordenesActivasCola = [];
+
     private static readonly (string Clave, string Titulo, string Clase, string Icono, string Badge)[] EstadosClinicos =
     [
         ("ESPERA", "En espera", "waiting", "⌛", "bg-warning text-dark"),
@@ -621,6 +625,7 @@
         ("ESPERA_CONSULTA", "En espera de consulta", "waiting", "⌛", "bg-warning text-dark"),
         ("CONSULTA", "En consulta", "pending", "✚", "bg-primary"),
         ("QUIROFANO_PENDIENTE", "Para cirugía", "waiting", "🔪", "bg-danger-subtle text-danger border border-danger-subtle"),
+        ("PRE_CIRUGIA", "Pre-cirugía", "attention", "📋", "bg-warning-subtle text-dark border border-warning"),
         ("CIRUGIA", "En cirugía", "attention", "🩺", "bg-danger"),
         ("HOSP_PENDIENTE", "Para hospitalización", "waiting", "🏥", "bg-info-subtle text-info-emphasis border border-info-subtle"),
         ("HOSPITALIZACION", "En hospitalización 24h", "pending", "🛏️", "bg-info text-dark"),
@@ -629,10 +634,31 @@
         ("OTRO", "Otros estados", "finished", "•", "bg-secondary")
     ];
 
-    private static string ObtenerEstadoClinico(OrdenAtencionResumenDto orden)
+    private string ObtenerEstadoClinico(OrdenAtencionResumenDto orden)
     {
         if (orden.Estado == "T") return "FINALIZADO";
         if (orden.Estado == "P" || orden.TieneAlta) return "PRE_ALTA";
+
+        var cola = _colaHospCirugia.FirstOrDefault(c => c.OrdenAtencionId == orden.IdOrden);
+        if (cola != null)
+        {
+            if (cola.TieneAlta) return "PRE_ALTA";
+            if (!cola.YaIngresado)
+            {
+                if (cola.RequiereCirugia) return "QUIROFANO_PENDIENTE";
+                if (cola.RequiereHospitalizacion) return "HOSP_PENDIENTE";
+            }
+            else
+            {
+                if (cola.RequiereCirugia && !cola.TieneCirugiaFinalizada)
+                    return cola.TieneCirugiaIniciada ? "CIRUGIA" : "PRE_CIRUGIA";
+                if (cola.RequiereHospitalizacion)
+                    return "HOSPITALIZACION";
+                if (cola.RequiereCirugia)
+                    return "PRE_ALTA";
+            }
+        }
+
         if (orden.TieneHospitalizacionActiva) return "HOSPITALIZACION";
         if (orden.TieneProtocoloQuirurgico) return "CIRUGIA";
         if (string.Equals(orden.Etapa, "Hospitalización", StringComparison.OrdinalIgnoreCase) || orden.TipoDespacho == 3)
@@ -650,8 +676,103 @@
         };
     }
 
-    private List<OrdenAtencionResumenDto> FiltrarPorEtapa(string etapa) =>
-        _ordenes.Where(o => ObtenerEstadoClinico(o) == etapa).OrderBy(o => o.IdOrden).ToList();
+    private static OrdenAtencionResumenDto MapearDesdeCola(OrdenHospitalizacionColaDto c) => new()
+    {
+        IdOrden = c.OrdenAtencionId,
+        Nhcl = c.Nhcl,
+        Mascota = c.Paciente,
+        Propietario = c.Cliente,
+        Especie = c.Especie,
+        Medico = c.Medico,
+        Especialidad = c.Especialidad,
+        Fecha = c.FechaOrden.Date,
+        Hora = c.FechaOrden.ToString("dd/MM HH:mm"),
+        Estado = c.Estado,
+        Etapa = c.Etapa,
+        TieneAlta = c.TieneAlta
+    };
+
+    private static OrdenAtencionResumenDto MapearDesdeActiva(OrdenActivaResumenDto a) => new()
+    {
+        IdOrden = a.OrdenAtencionId,
+        Nhcl = a.Nhcl,
+        Mascota = a.Paciente,
+        Propietario = a.Cliente,
+        Especie = a.Especie,
+        IdMedico = a.IdMedico,
+        Medico = a.Medico,
+        Especialidad = a.Especialidad,
+        EsProcedimiento = a.EsProcedimiento,
+        Fecha = a.FechaOrden.Date,
+        Hora = a.FechaOrden.ToString("dd/MM HH:mm"),
+        Estado = a.Estado.Trim(),
+        Etapa = a.Etapa
+    };
+
+    private static string ClasificarOrdenActiva(OrdenActivaResumenDto a)
+    {
+        var est = a.Estado.Trim();
+        var et = (a.Etapa ?? string.Empty).Trim();
+        if (est == "A")
+            return et.Contains("Consulta", StringComparison.OrdinalIgnoreCase) && !et.Contains("Triaje", StringComparison.OrdinalIgnoreCase)
+                ? "ESPERA_CONSULTA"
+                : "ESPERA";
+        if (est == "E")
+            return et.Contains("Triaje", StringComparison.OrdinalIgnoreCase)
+                ? "TRIAJE"
+                : "CONSULTA";
+        return "OTRO";
+    }
+
+    private List<OrdenAtencionResumenDto> FiltrarPorEtapa(string etapa)
+    {
+        if (etapa is "QUIROFANO_PENDIENTE" or "PRE_CIRUGIA" or "CIRUGIA" or "HOSP_PENDIENTE" or "HOSPITALIZACION")
+        {
+            IEnumerable<OrdenHospitalizacionColaDto> desdeCola = etapa switch
+            {
+                "QUIROFANO_PENDIENTE" => _colaHospCirugia.Where(c => !c.YaIngresado && c.RequiereCirugia),
+                "PRE_CIRUGIA" => _colaHospCirugia.Where(c => c.YaIngresado && c.RequiereCirugia && !c.TieneCirugiaIniciada && !c.TieneCirugiaFinalizada),
+                "CIRUGIA" => _colaHospCirugia.Where(c => c.YaIngresado && c.RequiereCirugia && c.TieneCirugiaIniciada && !c.TieneCirugiaFinalizada),
+                "HOSP_PENDIENTE" => _colaHospCirugia.Where(c => !c.YaIngresado && c.RequiereHospitalizacion),
+                "HOSPITALIZACION" => _colaHospCirugia.Where(c => c.YaIngresado && c.RequiereHospitalizacion && (!c.RequiereCirugia || c.TieneCirugiaFinalizada)),
+                _ => []
+            };
+
+            var lista = desdeCola.Select(MapearDesdeCola).ToList();
+            var idsEnLista = lista.Select(x => x.IdOrden).ToHashSet();
+            var idsEnCola = _colaHospCirugia.Select(x => x.OrdenAtencionId).ToHashSet();
+
+            foreach (var o in _ordenes)
+            {
+                if (!idsEnLista.Contains(o.IdOrden) && !idsEnCola.Contains(o.IdOrden) && ObtenerEstadoClinico(o) == etapa)
+                    lista.Add(o);
+            }
+
+            return lista.OrderBy(o => o.IdOrden).ToList();
+        }
+
+        if (etapa is "ESPERA" or "TRIAJE" or "ESPERA_CONSULTA" or "CONSULTA")
+        {
+            var lista = _ordenes.Where(o => ObtenerEstadoClinico(o) == etapa).ToList();
+            var idsEnLista = lista.Select(x => x.IdOrden).ToHashSet();
+            var idsEnHoy = _ordenes.Select(x => x.IdOrden).ToHashSet();
+            var idsEnColaHosp = _colaHospCirugia.Select(x => x.OrdenAtencionId).ToHashSet();
+
+            foreach (var a in _ordenesActivasCola)
+            {
+                if (!idsEnLista.Contains(a.OrdenAtencionId) && !idsEnHoy.Contains(a.OrdenAtencionId) && !idsEnColaHosp.Contains(a.OrdenAtencionId)
+                    && ClasificarOrdenActiva(a) == etapa)
+                {
+                    lista.Add(MapearDesdeActiva(a));
+                    idsEnLista.Add(a.OrdenAtencionId);
+                }
+            }
+
+            return lista.OrderBy(o => o.IdOrden).ToList();
+        }
+
+        return _ordenes.Where(o => ObtenerEstadoClinico(o) == etapa).OrderBy(o => o.IdOrden).ToList();
+    }
 
     private OrdenAtencionResumenDto? ObtenerSiguienteEnEsperaMedico(int idMedico) =>
         _ordenes
@@ -1354,12 +1475,23 @@
 
     private async Task CargarOrdenesAsync()
     {
-        _ordenes = await AdmisionService.ObtenerOrdenesDelDiaAsync(_fechaConsulta, _filtroOrdenTexto, _filtroEtapa, _todasSucursales);
-        _conteoMedicos = await AdmisionService.ObtenerConteoMedicosEsperaAsync(_fechaConsulta, SessionState.Localidad);
+        var idLocCola = _todasSucursales ? (int?)null : (SessionState.Localidad > 0 ? SessionState.Localidad : null);
+        var tOrd = AdmisionService.ObtenerOrdenesDelDiaAsync(_fechaConsulta, _filtroOrdenTexto, _filtroEtapa, _todasSucursales);
+        var tMed = AdmisionService.ObtenerConteoMedicosEsperaAsync(_fechaConsulta, SessionState.Localidad);
+        var tCola = HospitalizacionService.ObtenerColaHospitalizacionAsync(_filtroOrdenTexto, idLocCola);
+        var tActivas = KardexService.ObtenerOrdenesActivasAsync(_filtroOrdenTexto, top: 80);
+        await Task.WhenAll(tOrd, tMed, tCola, tActivas);
+        _ordenes = await tOrd;
+        _conteoMedicos = await tMed;
+        _colaHospCirugia = await tCola;
+        _ordenesActivasCola = (await tActivas)
+            .Where(a => a.Estado.Trim() != "T" && a.Estado.Trim() != "I")
+            .ToList();
         if (SessionState.TipoUser == 2)
         {
             _ordenes = _ordenes.Where(o => o.IdMedico == SessionState.IdUser).ToList();
             _conteoMedicos = _conteoMedicos.Where(m => m.IdMedico == SessionState.IdUser).ToList();
+            _ordenesActivasCola = _ordenesActivasCola.Where(a => a.IdMedico == SessionState.IdUser).ToList();
         }
     }
 

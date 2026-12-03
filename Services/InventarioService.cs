@@ -172,89 +172,46 @@ public class InventarioService : IInventarioService
     public async Task<List<FarmacoStockDto>> BuscarProductosFichaAsync(string filtro, int idLocalidad, int idOrden = 0)
     {
         var termino = NormalizarTexto((filtro ?? string.Empty).Trim());
-        if (idLocalidad <= 0)
+        if (!_session.IsAuthenticated || idLocalidad <= 0)
             return [];
 
-        const string sql = $@"
-            ;WITH SedeAutorizada AS ({SedeAutorizada}), CatalogoSede AS ({CatalogoSede}), ReservasOrden AS (
-                SELECT CodProd, SUM(Cant) AS Reservado
-                FROM (
-                    SELECT
-                        COALESCE(NULLIF(TRY_CAST(m.med_iddinamics AS INT), 0), p2.CODIGO, 0) AS CodProd,
-                        CAST(ISNULL(m.cantprod, 0) AS DECIMAL(18,4)) AS Cant
-                    FROM dbo.hvt_cabMonitoreoMedBC m
-                    OUTER APPLY (
-                        SELECT TOP 1 p2.CODIGO FROM CatalogoSede p2
-                        WHERE p2.CODIGO_PRINCIPAL = m.codigoprod OR CAST(p2.CODIGO AS VARCHAR(50)) = m.codigoprod
-                    ) p2
-                    WHERE @IdOrden > 0
-                      AND m.ordenId = @IdOrden AND EXISTS (SELECT 1 FROM dbo.vt_ordenAtencion o JOIN SedeAutorizada sede ON sede.loc_id = o.ordenAten_idlocalidad WHERE o.ordenAten_id = @IdOrden)
-                      AND m.modulo = 'Monitoreo'
-                      AND ISNULL(m.estado, 'A') = 'A'
-                      AND ISNULL(m.grupo, 'PENDIENTE') = 'PENDIENTE'
-                      AND ISNULL(m.cantprod, 0) > 0
-                    UNION ALL
-                    SELECT
-                        ISNULL(vm.med_idProdu, 0) AS CodProd,
-                        CAST(ISNULL(vm.med_cantidad1, 0) AS DECIMAL(18,4)) AS Cant
-                    FROM dbo.vt_medicinas vm
-                    WHERE @IdOrden > 0
-                      AND vm.med_id_orden = @IdOrden AND EXISTS (SELECT 1 FROM dbo.vt_ordenAtencion o JOIN SedeAutorizada sede ON sede.loc_id = o.ordenAten_idlocalidad WHERE o.ordenAten_id = @IdOrden)
-                      AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_tipo)), ''), 'M') IN ('M', 'I')
-                      AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_estado)), ''), 'Por Entregar') IN ('Por Entregar', 'Por Facturar')
-                      AND CAST(ISNULL(vm.med_cantidad1, 0) AS DECIMAL(18,4)) > 0
-                ) r
-                WHERE r.CodProd > 0
-                GROUP BY r.CodProd
-            )
-            SELECT CAST(p.CODIGO AS varchar(50)) AS Id,
+        var enStock = await BuscarMedicamentosConStockAsync(filtro ?? string.Empty, idLocalidad, "HV", idOrden);
+        foreach (var item in enStock)
+            item.ManejaInventario = true;
+
+        const string sqlSinInv = $@"
+            ;WITH SedeAutorizada AS ({SedeAutorizada}), CatalogoSede AS ({CatalogoSede})
+            SELECT DISTINCT
+                   CAST(p.CODIGO AS varchar(50)) AS Id,
                    COALESCE(NULLIF(LTRIM(RTRIM(p.CODIGO_PRINCIPAL)), ''), CAST(p.CODIGO AS varchar(50))) AS Number,
                    ISNULL(p.NOMBRE, '') AS DisplayName,
                    ISNULL(NULLIF(LTRIM(RTRIM(p.UNIDAD_MEDIDA)), ''), 'UNIDAD') AS BaseUnitOfMeasureCode,
-                   CAST(CASE
-                       WHEN ISNULL(existencia.Libre, 0) + ISNULL(ro.Reservado, 0) > ISNULL(existencia.StockTotal, 0)
-                           THEN ISNULL(existencia.StockTotal, 0)
-                       ELSE ISNULL(existencia.Libre, 0) + ISNULL(ro.Reservado, 0)
-                   END AS decimal(18,4)) AS Inventory,
-                   CAST(ISNULL(existencia.Libre, 0) AS decimal(18,4)) AS Available,
-                   CAST(ISNULL(ro.Reservado, 0) AS decimal(18,4)) AS ReservadoEnOrden,
-                   CAST(ISNULL(p.INVENTARIO, 1) AS bit) AS ManejaInventario
-            FROM dbo.PRODUCTO p
-            OUTER APPLY (
-                SELECT SUM(e.stock_actual) AS StockTotal,
-                       SUM(CASE WHEN e.stock_actual - ISNULL(e.stock_reservado, 0) > 0
-                                THEN e.stock_actual - ISNULL(e.stock_reservado, 0) ELSE 0 END) AS Libre
-                FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e
-                WHERE e.codigo_producto = p.CODIGO AND e.id_sucursal = sede.idSucursal AND e.id_empresa = sede.idEmpresa
-            ) existencia
-            LEFT JOIN ReservasOrden ro ON ro.CodProd = p.CODIGO
-            WHERE ISNULL(p.ESTADO, 1) = 1
+                   CAST(0 AS decimal(18,4)) AS Inventory,
+                   CAST(0 AS decimal(18,4)) AS Available,
+                   CAST(0 AS decimal(18,4)) AS ReservadoEnOrden,
+                   CAST(0 AS bit) AS ManejaInventario
+            FROM CatalogoSede p
+            WHERE ISNULL(p.ESTADO, 1) <> 0
+              AND ISNULL(p.INVENTARIO, 1) = 0
               AND ISNULL(UPPER(p.TIPOCOMPRAVENA), 'B') NOT IN ('S', 'SERVICIO')
-              AND (
-                  (ISNULL(p.INVENTARIO, 1) = 1
-                   AND (CASE
-                           WHEN ISNULL(existencia.Libre, 0) + ISNULL(ro.Reservado, 0) > ISNULL(existencia.StockTotal, 0)
-                               THEN ISNULL(existencia.StockTotal, 0)
-                           ELSE ISNULL(existencia.Libre, 0) + ISNULL(ro.Reservado, 0)
-                        END) > 0)
-                  OR ISNULL(p.INVENTARIO, 1) = 0
-              )
-            ORDER BY
-                CASE WHEN ISNULL(ro.Reservado, 0) > 0 THEN 0
-                     WHEN ISNULL(p.INVENTARIO, 1) = 1 THEN 1
-                     ELSE 2 END,
-                p.NOMBRE, p.CODIGO;";
+            ORDER BY DisplayName, Id;";
 
-        var catalogo = (await _sql.QueryAsync<FarmacoStockDto>(sql, new { IdLocalidad = idLocalidad, IdOrden = idOrden })).ToList();
-        if (termino.Length == 0)
-            return catalogo;
+        var sinInv = (await _sql.QueryAsync<FarmacoStockDto>(sqlSinInv, new { IdLocalidad = idLocalidad, UsuarioEmpresa = _session.IdUser })).ToList();
+        if (termino.Length > 0)
+        {
+            sinInv = sinInv.Where(p =>
+                    NormalizarTexto(p.DisplayName).Contains(termino) ||
+                    NormalizarTexto(p.Number).Contains(termino) ||
+                    NormalizarTexto(p.Id).Contains(termino))
+                .Take(40)
+                .ToList();
+        }
 
-        return catalogo.Where(p =>
-                NormalizarTexto(p.DisplayName).Contains(termino) ||
-                NormalizarTexto(p.Number).Contains(termino) ||
-                NormalizarTexto(p.Id).Contains(termino))
-            .Take(80)
-            .ToList();
+        var codigosEnStock = enStock.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var combinado = new List<FarmacoStockDto>(enStock.Count + sinInv.Count);
+        combinado.AddRange(enStock);
+        combinado.AddRange(sinInv.Where(x => !codigosEnStock.Contains(x.Id)));
+        return combinado;
     }
 
     public async Task<Dictionary<int, (decimal Disponible, decimal ReservadoEnOrden, string Unidad)>> ObtenerStockDisponibleProductosOrdenAsync(

@@ -284,17 +284,20 @@
 </div>
 var cirugiasVisiblesModal = _cirugias.Where(x =>
     x.Estado == "A" &&
-    _cirugia.IdMedico > 0 &&
-    x.Fecha.Date >= DateTime.Today &&
-    x.IncluyeMedico(_cirugia.IdMedico)).ToList();
+    (IdOrden > 0
+        ? x.IdOrden == IdOrden
+        : (_cirugia.IdMedico > 0 && x.Fecha.Date >= DateTime.Today && x.IncluyeMedico(_cirugia.IdMedico))))
+    .OrderBy(x => x.Fecha)
+    .ThenBy(x => x.HoraInicio)
+    .ToList();
 <div class="card border-0 shadow-sm rounded-3">
     <div class="card-header bg-white border-bottom py-3 px-4 d-flex justify-content-between align-items-center">
         <div class="fw-bold text-primary">
-            <i class="bi bi-calendar-check me-2"></i>Cirugías pendientes del médico seleccionado
+            <i class="bi bi-calendar-check me-2"></i>@(IdOrden > 0 ? "Cirugías programadas de esta orden" : "Cirugías pendientes del médico seleccionado")
         </div>
-        @if (_cirugia.IdMedico > 0)
+        @if (IdOrden > 0 || _cirugia.IdMedico > 0)
         {
-            <span class="badge rounded-pill text-bg-primary px-3 py-2">@cirugiasVisiblesModal.Count pendiente(s)</span>
+            <span class="badge rounded-pill text-bg-primary px-3 py-2">@cirugiasVisiblesModal.Count programada(s)</span>
         }
     </div>
     <div class="table-responsive">
@@ -311,13 +314,13 @@ var cirugiasVisiblesModal = _cirugias.Where(x =>
                 </tr>
             </thead>
             <tbody>
-                @if (_cirugia.IdMedico <= 0)
+                @if (IdOrden <= 0 && _cirugia.IdMedico <= 0)
                 {
                     <tr><td colspan="7" class="text-center text-muted py-4"><i class="bi bi-person-check me-2"></i>Seleccione un médico para ver sus cirugías pendientes.</td></tr>
                 }
                 else if (cirugiasVisiblesModal.Count == 0)
                 {
-                    <tr><td colspan="7" class="text-center text-muted py-4"><i class="bi bi-calendar-x me-2"></i>Este médico no tiene cirugías pendientes.</td></tr>
+                    <tr><td colspan="7" class="text-center text-muted py-4"><i class="bi bi-calendar-x me-2"></i>@(IdOrden > 0 ? "Esta orden no tiene cirugías programadas." : "Este médico no tiene cirugías pendientes.")</td></tr>
                 }
                 else
                 {

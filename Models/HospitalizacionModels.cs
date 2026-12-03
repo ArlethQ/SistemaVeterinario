@@ -434,6 +434,9 @@ public sealed class OrdenHospitalizacionColaDto
     public bool TieneAlgunSoap => TieneSoap || UltimoOrdenSoapId > 0;
     public bool RequiereHospitalizacion { get; set; }
     public bool RequiereCirugia { get; set; }
+    public bool TieneCirugiaIniciada { get; set; }
+    public bool TieneCirugiaFinalizada { get; set; }
+    public bool TieneAlta { get; set; }
 
     public string TipoAtencionTexto => (RequiereCirugia, RequiereHospitalizacion) switch
     {

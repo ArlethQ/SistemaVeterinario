@@ -11,6 +11,10 @@ public interface IQuirofanoService
     Task<List<ProductoQuirofanoDto>> ObtenerProductosQuirofanoAsync(int idOrden, string modulo);
     Task<bool> AgregarProductoQuirofanoAsync(ProductoQuirofanoDto prod, int idUsuario, int idLocalidad, string origReserva = "QUI");
     Task<bool> EliminarProductoQuirofanoAsync(int idProducto, string codigoProd, int idOrden, string origReserva = "QUI");
+    Task<(bool Ok, string Mensaje, decimal LibreDisponible)> SincronizarReservaConsumoQuirofanoAsync(
+        int idOrden, int nhcl, string claveReserva, int codigoProducto, string codigoPrincipal,
+        string nombreProducto, string unidad, string bodega, decimal precioUnitario, decimal cantidad,
+        int idUsuario, int idLocalidad, string funcionario);
 
     // 2. Hoja de Anestesia Intraoperatoria (qvt_RegistroAnestesia + 10 tablas vinculadas)
     Task<HojaAnestesiaCompletaDto> ObtenerHojaAnestesiaAsync(int idOrden, int nhcl, int numFormulario = 1, int idCirugia = 0);
@@ -481,6 +485,137 @@ public class QuirofanoService : IQuirofanoService
         {
             _logger.LogError(ex, "Error al eliminar producto de quirófano {Id}", idProducto);
             return false;
+        }
+    }
+
+    public async Task<(bool Ok, string Mensaje, decimal LibreDisponible)> SincronizarReservaConsumoQuirofanoAsync(
+        int idOrden, int nhcl, string claveReserva, int codigoProducto, string codigoPrincipal,
+        string nombreProducto, string unidad, string bodega, decimal precioUnitario, decimal cantidad,
+        int idUsuario, int idLocalidad, string funcionario)
+    {
+        if (idOrden <= 0 || string.IsNullOrWhiteSpace(claveReserva))
+            return (false, "Orden o clave de reserva inválida.", 0m);
+
+        var sede = idLocalidad > 0 ? idLocalidad : 1;
+        var tag = $"[RES-QUI:{claveReserva.Trim()}]";
+        var cantFinal = cantidad > 0 ? Math.Round(cantidad, 4) : 0m;
+
+        const string sql = @"
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+
+            DECLARE @OldId INT = NULL;
+            DECLARE @OldCodProd INT = 0;
+            DECLARE @OldCant DECIMAL(18,4) = 0;
+            DECLARE @OldLoc INT = @Localidad;
+
+            SELECT TOP 1
+                @OldId = m.id,
+                @OldCodProd = ISNULL(TRY_CAST(m.med_iddinamics AS INT), 0),
+                @OldCant = CAST(ISNULL(m.cantprod, 0) AS DECIMAL(18,4)),
+                @OldLoc = ISNULL(NULLIF(m.localidad, 0), @Localidad)
+            FROM dbo.hvt_cabMonitoreoMedBC m WITH (UPDLOCK, HOLDLOCK)
+            WHERE m.ordenId = @IdOrden
+              AND m.modulo = 'Monitoreo'
+              AND ISNULL(m.estado, 'A') = 'A'
+              AND ISNULL(m.grupo, '') = 'PENDIENTE'
+              AND ISNULL(m.observaciones, '') = @Tag
+            ORDER BY m.id DESC;
+
+            IF @OldId IS NOT NULL AND @OldCant > 0 AND @OldCodProd > 0
+            BEGIN
+                UPDATE e
+                SET stock_reservado = CASE WHEN ISNULL(e.stock_reservado, 0) <= @OldCant THEN 0 ELSE ISNULL(e.stock_reservado, 0) - @OldCant END
+                FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
+                WHERE e.id_existencia = (
+                    SELECT TOP 1 e2.id_existencia
+                    FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e2
+                    WHERE e2.codigo_producto = @OldCodProd AND e2.id_sucursal = @OldLoc
+                    ORDER BY e2.stock_reservado DESC, e2.stock_actual DESC
+                );
+
+                UPDATE dbo.hvt_cabMonitoreoMedBC
+                SET estado = 'I', cantprod = 0
+                WHERE id = @OldId;
+            END
+
+            IF @Cantidad <= 0 OR @CodigoProducto <= 0
+            BEGIN
+                COMMIT TRANSACTION;
+                SELECT CAST(1 AS INT) AS Estado, CAST(0 AS DECIMAL(18,4)) AS Libre;
+                RETURN;
+            END
+
+            DECLARE @IdExistencia INT = NULL;
+            DECLARE @StockActual DECIMAL(18,4) = 0;
+            DECLARE @StockReservado DECIMAL(18,4) = 0;
+
+            SELECT TOP 1
+                @IdExistencia = e.id_existencia,
+                @StockActual = CAST(ISNULL(e.stock_actual, 0) AS DECIMAL(18,4)),
+                @StockReservado = CAST(ISNULL(e.stock_reservado, 0) AS DECIMAL(18,4))
+            FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
+            WHERE e.codigo_producto = @CodigoProducto AND e.id_sucursal = @Localidad
+            ORDER BY e.stock_actual DESC;
+
+            DECLARE @Libre DECIMAL(18,4) = CASE WHEN @StockActual - @StockReservado > 0 THEN @StockActual - @StockReservado ELSE 0 END;
+
+            IF @IdExistencia IS NULL OR @Libre < @Cantidad
+            BEGIN
+                ROLLBACK TRANSACTION;
+                SELECT CAST(0 AS INT) AS Estado, @Libre AS Libre;
+                RETURN;
+            END
+
+            UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
+            SET stock_reservado = ISNULL(stock_reservado, 0) + @Cantidad
+            WHERE id_existencia = @IdExistencia;
+
+            INSERT INTO dbo.hvt_cabMonitoreoMedBC (
+                ordenId, nhcl, hora, fecha, codigoprod, precioprod, stockprod,
+                indicacionesprod, cantprod, usuario, localidad, proddescripcion,
+                via, origen, iniciales, funcion, funcionario, estado, grupo, modulo,
+                med_iva, med_iddinamics, med_medida, med_bodega, observaciones
+            ) VALUES (
+                @IdOrden, @Nhcl, CONVERT(VARCHAR(5), DATEADD(HOUR, -5, SYSUTCDATETIME()), 108),
+                CAST(DATEADD(HOUR, -5, SYSUTCDATETIME()) AS date), @CodigoPrincipal, @PrecioUnitario,
+                CAST(@StockActual AS INT), 'Reserva intraoperatoria (Quirófano)', @Cantidad, @IdUsuario,
+                @Localidad, @NombreProducto, 'IV', 'Q', 'QX', 'Quirófano', @Funcionario,
+                'A', 'PENDIENTE', 'Monitoreo', 'IVA0', CAST(@CodigoProducto AS VARCHAR(50)),
+                @Unidad, @Bodega, @Tag
+            );
+
+            COMMIT TRANSACTION;
+            SELECT CAST(1 AS INT) AS Estado, CAST(@Libre - @Cantidad AS DECIMAL(18,4)) AS Libre;";
+
+        try
+        {
+            var res = await _db.QueryFirstOrDefaultAsync<(int Estado, decimal Libre)>(sql, new
+            {
+                IdOrden = idOrden,
+                Nhcl = nhcl,
+                Tag = tag,
+                CodigoProducto = codigoProducto,
+                CodigoPrincipal = string.IsNullOrWhiteSpace(codigoPrincipal) ? codigoProducto.ToString() : codigoPrincipal,
+                NombreProducto = nombreProducto ?? string.Empty,
+                Unidad = string.IsNullOrWhiteSpace(unidad) ? "UNIDAD" : unidad,
+                Bodega = bodega ?? string.Empty,
+                PrecioUnitario = precioUnitario,
+                Cantidad = cantFinal,
+                IdUsuario = idUsuario > 0 ? idUsuario : 1,
+                Localidad = sede,
+                Funcionario = string.IsNullOrWhiteSpace(funcionario) ? "Quirófano" : funcionario
+            });
+
+            if (res.Estado == 1)
+                return (true, cantFinal > 0 ? "Reservado correctamente." : "Reserva liberada.", res.Libre);
+
+            return (false, $"Stock insuficiente para {nombreProducto}. Disponible libre: {res.Libre:0.##} {unidad}.", res.Libre);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error sincronizando reserva quirúrgica {Clave} en Orden {OrdenId}", claveReserva, idOrden);
+            return (false, $"Error al reservar inventario: {ex.Message}", 0m);
         }
     }
 
