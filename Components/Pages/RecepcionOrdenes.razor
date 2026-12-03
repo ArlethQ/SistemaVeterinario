@@ -464,37 +464,127 @@
     </div>
 
     <section class="stage-board mt-3">
-        <header><span>▤</span><strong>Pacientes por estado</strong></header>
-        <div class="stage-columns">
-            @foreach (var etapa in EstadosClinicos)
+        <header class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div><span>▤</span><strong>Pacientes por estado</strong></div>
+            <small class="text-muted">Selecciona una pestaña para ver el listado completo y tiempos por etapa</small>
+        </header>
+
+        @{
+            var etapasVisibles = EstadosClinicos
+                .Where(e => e.Clave != "OTRO" || FiltrarPorEtapa("OTRO").Count > 0)
+                .ToList();
+            if (string.IsNullOrWhiteSpace(_etapaTabActiva) || !etapasVisibles.Any(e => e.Clave == _etapaTabActiva))
             {
-                var pacientesEtapa = FiltrarPorEtapa(etapa.Clave);
-                if (etapa.Clave == "OTRO" && pacientesEtapa.Count == 0) { continue; }
-                <div class="stage-column @etapa.Clase">
-                    <div class="stage-title"><span>@etapa.Icono</span><strong>@etapa.Titulo (@pacientesEtapa.Count)</strong></div>
-                    @if (pacientesEtapa.Count == 0)
+                _etapaTabActiva = etapasVisibles.FirstOrDefault(e => FiltrarPorEtapa(e.Clave).Count > 0).Clave ?? "ESPERA";
+            }
+            var etapaSel = etapasVisibles.First(e => e.Clave == _etapaTabActiva);
+            var todosEtapa = FiltrarPorEtapa(etapaSel.Clave);
+            var filtradosTab = string.IsNullOrWhiteSpace(_filtroTabEtapa)
+                ? todosEtapa
+                : todosEtapa.Where(o =>
+                    o.Mascota.Contains(_filtroTabEtapa.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                    o.Propietario.Contains(_filtroTabEtapa.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                    o.Medico.Contains(_filtroTabEtapa.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                    o.IdOrden.ToString().Contains(_filtroTabEtapa.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                    o.Nhcl.ToString().Contains(_filtroTabEtapa.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+
+        <div class="d-flex flex-wrap gap-2 px-3 pt-3 pb-2 border-bottom bg-light bg-opacity-50">
+            @foreach (var etapa in etapasVisibles)
+            {
+                var count = FiltrarPorEtapa(etapa.Clave).Count;
+                var activa = etapa.Clave == _etapaTabActiva;
+                <button type="button"
+                        class="btn btn-sm d-inline-flex align-items-center gap-1 rounded-3 px-2 py-1 @(activa ? "btn-primary shadow-sm fw-semibold" : "btn-outline-secondary bg-white text-dark")"
+                        style="font-size:0.78rem;"
+                        @onclick="() => SeleccionarTabEtapa(etapa.Clave)">
+                    <span>@etapa.Icono</span>
+                    <span>@etapa.Titulo</span>
+                    <span class="badge rounded-pill @(activa ? "bg-white text-primary" : (count > 0 ? "bg-primary-subtle text-primary" : "bg-light text-muted border"))">@count</span>
+                </button>
+            }
+        </div>
+
+        <div class="p-3 bg-white">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="fs-5">@etapaSel.Icono</span>
+                    <strong class="fs-6">@etapaSel.Titulo</strong>
+                    <span class="badge text-bg-primary">@filtradosTab.Count@(filtradosTab.Count != todosEtapa.Count ? $" / {todosEtapa.Count}" : "")</span>
+                </div>
+                <div class="input-group input-group-sm" style="max-width: 360px;">
+                    <span class="input-group-text bg-light"><i class="bi bi-search"></i></span>
+                    <input type="text" class="form-control" @bind="_filtroTabEtapa" @bind:event="oninput" placeholder="Buscar por nombre de mascota, tutor, # orden o médico..." />
+                    @if (!string.IsNullOrWhiteSpace(_filtroTabEtapa))
                     {
-                        <div class="stage-empty">Sin pacientes en este estado</div>
-                    }
-                    @foreach (var orden in pacientesEtapa.Take(10))
-                    {
-                        <div class="stage-patient">
-                            <span class="stage-pet-avatar">@if (!string.IsNullOrEmpty(ObtenerFotoPaciente(orden.Nhcl))) { <img src="@ObtenerFotoPaciente(orden.Nhcl)" alt="Foto de @orden.Mascota" /> } else { <span>@InicialPaciente(orden.Mascota)</span> }</span>
-                            <div>
-                                <strong><span class="badge bg-primary font-monospace me-1" style="font-size:0.58rem;">#@orden.IdOrden</span>@orden.Mascota</strong>
-                                <small>@(orden.EsProcedimiento ? $"Aux. {orden.Enfermero}" : $"Dr(a). {orden.Medico}")</small>
-                            </div>
-                            <div class="text-end">
-                                <time class="d-block">@orden.Hora</time>
-                                @if (etapa.Clave == "FINALIZADO")
-                                {
-                                    <span role="button" class="badge bg-outline-secondary border text-secondary mt-1 d-inline-block" style="font-size:0.58rem; padding: 2px 6px; cursor:pointer;" title="Reabrir orden y devolver a espera" @onclick="() => DevolverAEsperaAsync(orden)">↺ Reabrir</span>
-                                }
-                            </div>
-                        </div>
+                        <button type="button" class="btn btn-outline-secondary" @onclick="() => _filtroTabEtapa = string.Empty" title="Limpiar búsqueda">×</button>
                     }
                 </div>
-            }
+            </div>
+
+            <div style="height: 520px; overflow-y: auto;">
+                @if (filtradosTab.Count == 0)
+                {
+                    <div class="h-100 d-flex align-items-center justify-content-center text-muted border rounded-3 bg-light bg-opacity-50">
+                        @(todosEtapa.Count == 0 ? "Sin pacientes en este estado." : "No se encontraron pacientes que coincidan con la búsqueda.")
+                    </div>
+                }
+                else
+                {
+                    <div class="d-flex flex-column gap-2 pe-1">
+                        @foreach (var ord in filtradosTab)
+                        {
+                            var tiempoSeccion = ObtenerTiempoEnSeccionActual(ord, etapaSel.Clave);
+                            var recorrido = ObtenerHistorialTiemposEtapas(ord, etapaSel.Clave, etapaSel.Titulo);
+                            var etiquetaTiempo = etapaSel.Titulo.StartsWith("En ", StringComparison.OrdinalIgnoreCase)
+                                ? etapaSel.Titulo
+                                : $"En {etapaSel.Titulo}";
+                            <div class="border rounded-3 p-3 bg-white shadow-sm">
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="stage-pet-avatar">@if (!string.IsNullOrEmpty(ObtenerFotoPaciente(ord.Nhcl))) { <img src="@ObtenerFotoPaciente(ord.Nhcl)" alt="Foto de @ord.Mascota" /> } else { <span>@InicialPaciente(ord.Mascota)</span> }</span>
+                                        <div>
+                                            <div class="fw-bold">
+                                                <span class="badge bg-primary font-monospace me-1">#@ord.IdOrden</span>
+                                                @ord.Mascota
+                                                <small class="text-muted fw-normal ms-1">NHCL #@ord.Nhcl</small>
+                                                @if (!string.IsNullOrWhiteSpace(ord.Propietario))
+                                                {
+                                                    <small class="text-muted fw-normal ms-1">· Tutor: @ord.Propietario</small>
+                                                }
+                                            </div>
+                                            <small class="text-muted">
+                                                @(ord.EsProcedimiento ? $"Aux. {ord.Enfermero}" : $"Dr(a). {ord.Medico}")
+                                                @(!string.IsNullOrWhiteSpace(ord.Especialidad) ? $" · {ord.Especialidad}" : "")
+                                                · Ingreso: @ord.Hora
+                                            </small>
+                                        </div>
+                                    </div>
+                                    <div class="d-flex align-items-center gap-2">
+                                        @if (!string.IsNullOrWhiteSpace(tiempoSeccion))
+                                        {
+                                            <span class="badge bg-warning-subtle text-dark border border-warning px-2 py-1">⏱ @etiquetaTiempo: @tiempoSeccion</span>
+                                        }
+                                        @if (etapaSel.Clave == "FINALIZADO")
+                                        {
+                                            <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" @onclick="() => DevolverAEsperaAsync(ord)">↺ Reabrir</button>
+                                        }
+                                    </div>
+                                </div>
+                                <div class="d-flex flex-wrap gap-1 align-items-center pt-1 border-top">
+                                    <small class="text-muted fw-semibold me-1">Recorrido:</small>
+                                    @foreach (var paso in recorrido)
+                                    {
+                                        <span class="badge @(paso.EnCurso ? "bg-primary text-white" : "bg-light text-dark border") fw-normal" style="font-size:0.72rem;">
+                                            <strong>@paso.Nombre:</strong> @paso.Duracion@(paso.EnCurso ? " (actual)" : "")
+                                        </span>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
         </div>
     </section>
 
@@ -617,6 +707,161 @@
     private int OrdenesEnEspera => _ordenes.Count(o => o.Estado == "A");
     private List<OrdenHospitalizacionColaDto> _colaHospCirugia = [];
     private List<OrdenActivaResumenDto> _ordenesActivasCola = [];
+    private Dictionary<int, TiemposEtapasOrdenDto> _tiemposEtapas = new();
+    private string _etapaTabActiva = string.Empty;
+    private string _filtroTabEtapa = string.Empty;
+
+    private void SeleccionarTabEtapa(string clave)
+    {
+        _etapaTabActiva = clave;
+        _filtroTabEtapa = string.Empty;
+    }
+
+    private static string FormatearDuracion(TimeSpan ts)
+    {
+        if (ts < TimeSpan.Zero) ts = TimeSpan.Zero;
+        if (ts.TotalMinutes < 1) return "< 1m";
+        if (ts.TotalHours < 1) return $"{(int)ts.TotalMinutes}m";
+        if (ts.TotalDays < 1) return $"{(int)ts.TotalHours}h {ts.Minutes}m";
+        return $"{(int)ts.TotalDays}d {ts.Hours}h";
+    }
+
+    private DateTime? ObtenerInicioOrden(OrdenAtencionResumenDto orden, TiemposEtapasOrdenDto? t)
+    {
+        if (t?.FechaCreacion is not null) return t.FechaCreacion;
+        if (orden.Fecha != default)
+        {
+            if (TimeSpan.TryParse(orden.Hora, out var h)) return orden.Fecha.Date.Add(h);
+            return orden.Fecha;
+        }
+        return null;
+    }
+
+    private string ObtenerTiempoEnSeccionActual(OrdenAtencionResumenDto orden, string etapaClave)
+    {
+        _tiemposEtapas.TryGetValue(orden.IdOrden, out var t);
+        var ahora = DateTime.Now;
+        var creacion = ObtenerInicioOrden(orden, t);
+
+        DateTime? inicio = etapaClave switch
+        {
+            "ESPERA" => creacion,
+            "TRIAJE" => t?.InicioTriaje ?? orden.InicioTriaje ?? creacion,
+            "ESPERA_CONSULTA" => t?.FinTriaje ?? orden.FinTriaje ?? creacion,
+            "CONSULTA" => t?.InicioConsulta ?? orden.InicioConsulta ?? t?.FinTriaje ?? creacion,
+            "QUIROFANO_PENDIENTE" or "HOSP_PENDIENTE" => t?.FinConsulta ?? t?.InicioConsulta ?? creacion,
+            "PRE_CIRUGIA" => t?.FechaIngresoHosp ?? t?.FinConsulta ?? creacion,
+            "CIRUGIA" => t?.InicioCirugia ?? t?.FechaIngresoHosp ?? creacion,
+            "HOSPITALIZACION" => t?.FinCirugia ?? t?.FechaIngresoHosp ?? t?.FinConsulta ?? creacion,
+            "PRE_ALTA" => t?.FechaAlta ?? t?.FinCirugia ?? t?.FechaIngresoHosp ?? creacion,
+            "FINALIZADO" => t?.FechaFinOrden ?? t?.FechaAlta ?? creacion,
+            _ => creacion
+        };
+
+        if (!inicio.HasValue) return string.Empty;
+        return FormatearDuracion(ahora - inicio.Value);
+    }
+
+    private List<(string Nombre, string Duracion, bool EnCurso)> ObtenerHistorialTiemposEtapas(OrdenAtencionResumenDto orden, string etapaActual, string tituloEtapaActual)
+    {
+        var pasos = new List<(string Nombre, string Duracion, bool EnCurso)>();
+        _tiemposEtapas.TryGetValue(orden.IdOrden, out var t);
+        var cola = _colaHospCirugia.FirstOrDefault(c => c.OrdenAtencionId == orden.IdOrden);
+        var ahora = DateTime.Now;
+
+        var creacion = ObtenerInicioOrden(orden, t);
+        var iniTriaje = t?.InicioTriaje ?? orden.InicioTriaje;
+        var finTriaje = t?.FinTriaje ?? orden.FinTriaje;
+        var iniCons = t?.InicioConsulta ?? orden.InicioConsulta;
+        var finCons = t?.FinConsulta ?? orden.FinConsulta;
+        var ingHosp = t?.FechaIngresoHosp;
+        var iniCir = t?.InicioCirugia;
+        var finCir = t?.FinCirugia;
+        var alta = t?.FechaAlta;
+
+        void AgregarPaso(string nombre, DateTime? desde, DateTime? hasta, bool esActual)
+        {
+            if (!desde.HasValue) return;
+            var fin = esActual ? ahora : hasta;
+            if (!fin.HasValue) return;
+            var diff = fin.Value - desde.Value;
+            if (diff < TimeSpan.Zero) diff = TimeSpan.Zero;
+            pasos.Add((nombre, FormatearDuracion(diff), esActual));
+        }
+
+        // 1. En espera inicial
+        var finEspera = iniTriaje ?? iniCons ?? finCons ?? ingHosp;
+        AgregarPaso("En espera", creacion, finEspera, etapaActual == "ESPERA");
+
+        // 2. En triaje
+        if (iniTriaje.HasValue)
+            AgregarPaso("En triaje", iniTriaje, finTriaje ?? iniCons ?? finCons, etapaActual == "TRIAJE");
+
+        // 3. En espera de consulta
+        if (finTriaje.HasValue && (iniCons.HasValue || etapaActual == "ESPERA_CONSULTA"))
+            AgregarPaso("Espera consulta", finTriaje, iniCons ?? finCons, etapaActual == "ESPERA_CONSULTA");
+
+        // 4. En consulta
+        if (iniCons.HasValue || etapaActual == "CONSULTA")
+            AgregarPaso("En consulta", iniCons ?? finTriaje ?? creacion, finCons ?? ingHosp, etapaActual == "CONSULTA");
+
+        // 5. Cola de ingreso (Para cirugía / Para hospitalización)
+        var inicioColaIng = finCons ?? iniCons ?? creacion;
+        if (etapaActual is "QUIROFANO_PENDIENTE" or "HOSP_PENDIENTE")
+        {
+            var tituloCola = etapaActual == "QUIROFANO_PENDIENTE" ? "Para cirugía" : "Para hospitalización";
+            AgregarPaso(tituloCola, inicioColaIng, null, true);
+        }
+        else if (ingHosp.HasValue && inicioColaIng.HasValue && ingHosp.Value >= inicioColaIng.Value)
+        {
+            var labelEsperaIng = cola switch
+            {
+                { RequiereCirugia: true, RequiereHospitalizacion: true } => "Espera ingreso (Cir./Hosp.)",
+                { RequiereCirugia: true } => "Para cirugía",
+                _ => "Para hospitalización"
+            };
+            AgregarPaso(labelEsperaIng, inicioColaIng, ingHosp, false);
+        }
+
+        // 6. Pre-cirugía
+        if (etapaActual == "PRE_CIRUGIA")
+        {
+            AgregarPaso("Pre-cirugía", ingHosp ?? inicioColaIng, null, true);
+        }
+        else if (ingHosp.HasValue && iniCir.HasValue && iniCir.Value >= ingHosp.Value)
+        {
+            AgregarPaso("Pre-cirugía", ingHosp, iniCir, false);
+        }
+
+        // 7. En cirugía
+        if (etapaActual == "CIRUGIA")
+        {
+            AgregarPaso("En cirugía", iniCir ?? ingHosp ?? creacion, null, true);
+        }
+        else if (iniCir.HasValue)
+        {
+            AgregarPaso("En cirugía", iniCir, finCir ?? alta ?? ahora, false);
+        }
+
+        // 8. En hospitalización 24h
+        if (etapaActual == "HOSPITALIZACION")
+        {
+            AgregarPaso("Hospitalización 24h", finCir ?? ingHosp ?? finCons ?? creacion, null, true);
+        }
+        else if (ingHosp.HasValue && (cola?.RequiereHospitalizacion == true) && (alta.HasValue || t?.FechaFinOrden.HasValue == true))
+        {
+            AgregarPaso("Hospitalización 24h", finCir ?? ingHosp, alta ?? t?.FechaFinOrden, false);
+        }
+
+        // 9. Pre-alta / Alta
+        if (etapaActual == "PRE_ALTA" || alta.HasValue)
+            AgregarPaso("Pre-alta / Alta", alta ?? finCir ?? ingHosp ?? creacion, t?.FechaFinOrden, etapaActual == "PRE_ALTA");
+
+        if (pasos.Count == 0 && creacion.HasValue)
+            pasos.Add((tituloEtapaActual, FormatearDuracion(ahora - creacion.Value), true));
+
+        return pasos;
+    }
 
     private static readonly (string Clave, string Titulo, string Clase, string Icono, string Badge)[] EstadosClinicos =
     [
@@ -1493,6 +1738,12 @@
             _conteoMedicos = _conteoMedicos.Where(m => m.IdMedico == SessionState.IdUser).ToList();
             _ordenesActivasCola = _ordenesActivasCola.Where(a => a.IdMedico == SessionState.IdUser).ToList();
         }
+        var todosIds = _ordenes.Select(o => o.IdOrden)
+            .Concat(_colaHospCirugia.Select(c => c.OrdenAtencionId))
+            .Concat(_ordenesActivasCola.Select(a => a.OrdenAtencionId))
+            .Distinct()
+            .ToList();
+        _tiemposEtapas = await HospitalizacionService.ObtenerTiemposEtapasOrdenesAsync(todosIds);
     }
 
     private async Task AbrirCambioAsignacion(OrdenAtencionResumenDto orden)

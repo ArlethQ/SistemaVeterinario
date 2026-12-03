@@ -462,6 +462,21 @@ public sealed class IngresoHospitalizacionDto
     public string Estado { get; set; } = "A";
 }
 
+public sealed class TiemposEtapasOrdenDto
+{
+    public int IdOrden { get; set; }
+    public DateTime? FechaCreacion { get; set; }
+    public DateTime? InicioTriaje { get; set; }
+    public DateTime? FinTriaje { get; set; }
+    public DateTime? InicioConsulta { get; set; }
+    public DateTime? FinConsulta { get; set; }
+    public DateTime? FechaIngresoHosp { get; set; }
+    public DateTime? InicioCirugia { get; set; }
+    public DateTime? FinCirugia { get; set; }
+    public DateTime? FechaAlta { get; set; }
+    public DateTime? FechaFinOrden { get; set; }
+}
+
 public sealed class AplicacionClinicaOrdenDto
 {
     public string Origen { get; set; } = string.Empty; // MONITOREO, QUIROFANO, CONSULTA

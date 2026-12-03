@@ -51,6 +51,7 @@ public interface IHospitalizacionService
 
     // 4. Bandeja e Ingreso a Hospitalización
     Task<List<OrdenHospitalizacionColaDto>> ObtenerColaHospitalizacionAsync(string? filtro = null, int? idLocalidad = null);
+    Task<Dictionary<int, TiemposEtapasOrdenDto>> ObtenerTiemposEtapasOrdenesAsync(IEnumerable<int> idsOrdenes);
     Task<IngresoHospitalizacionDto> ObtenerIngresoHospitalizacionAsync(int idOrden, int nhcl);
     Task GuardarIngresoHospitalizacionAsync(IngresoHospitalizacionDto dto, int idUsuario);
     Task<(bool TieneDatosCirugia, bool TieneDatosHospitalizacion)> VerificarDatosModulosOrdenAsync(int idOrden, int nhcl);
@@ -1880,6 +1881,75 @@ public partial class HospitalizacionService : IHospitalizacionService
             Filtro = $"%{filtro?.Trim()}%",
             IdLocalidad = idLocalidad
         })).ToList();
+    }
+
+    public async Task<Dictionary<int, TiemposEtapasOrdenDto>> ObtenerTiemposEtapasOrdenesAsync(IEnumerable<int> idsOrdenes)
+    {
+        var ids = idsOrdenes.Where(id => id > 0).Distinct().Take(250).ToList();
+        if (ids.Count == 0) return new();
+
+        const string sql = @"
+            SELECT
+                o.ordenAten_id AS IdOrden,
+                COALESCE(
+                    TRY_CAST(CONCAT(CONVERT(varchar(10), o.ordenAten_fecha, 23), ' ', NULLIF(LTRIM(RTRIM(CONVERT(varchar(20), o.ordenAten_hora))), '')) AS datetime),
+                    o.ordenAten_fecha
+                ) AS FechaCreacion,
+                triajeIni.Fecha AS InicioTriaje,
+                triajeFin.Fecha AS FinTriaje,
+                consIni.Fecha AS InicioConsulta,
+                COALESCE(fm.med_fecha, CASE WHEN o.ordenAten_estado = 'T' THEN o.ordenAten_fechaProcesado END) AS FinConsulta,
+                ing.fechaIngreso AS FechaIngresoHosp,
+                prot.InicioCirugia,
+                prot.FinCirugia,
+                alta.FechaAlta,
+                CASE WHEN o.ordenAten_estado = 'T' THEN o.ordenAten_fechaProcesado END AS FechaFinOrden
+            FROM vt_ordenAtencion o WITH (NOLOCK)
+            OUTER APPLY (
+                SELECT MIN(v.vit_idFechaMod) AS Fecha
+                FROM vt_vitacora v WITH (NOLOCK)
+                WHERE v.vit_detalle = CONCAT('Inicio de triaje Orden #', o.ordenAten_id)
+            ) triajeIni
+            OUTER APPLY (
+                SELECT MIN(v.vit_idFechaMod) AS Fecha
+                FROM vt_vitacora v WITH (NOLOCK)
+                WHERE v.vit_detalle = CONCAT('Triaje de ingreso completado Orden #', o.ordenAten_id)
+            ) triajeFin
+            OUTER APPLY (
+                SELECT MIN(v.vit_idFechaMod) AS Fecha
+                FROM vt_vitacora v WITH (NOLOCK)
+                WHERE v.vit_detalle = CONCAT('Inicio de consulta Orden #', o.ordenAten_id)
+            ) consIni
+            OUTER APPLY (
+                SELECT TOP (1) fmTop.med_fecha
+                FROM vt_fichamedica fmTop WITH (NOLOCK)
+                WHERE fmTop.med_orden = o.ordenAten_id
+                ORDER BY fmTop.sec DESC
+            ) fm
+            OUTER APPLY (
+                SELECT TOP (1) i.fechaIngreso
+                FROM hvt_ingresoHospitalizacion i WITH (NOLOCK)
+                WHERE i.idOrden = o.ordenAten_id AND i.estado = 'A'
+                ORDER BY i.id ASC
+            ) ing
+            OUTER APPLY (
+                SELECT TOP (1)
+                    TRY_CAST(CONCAT(CONVERT(varchar(10), COALESCE(qp.fecha, o.ordenAten_fecha), 23), ' ', NULLIF(LTRIM(RTRIM(qp.horaInicio)), '')) AS datetime) AS InicioCirugia,
+                    TRY_CAST(CONCAT(CONVERT(varchar(10), COALESCE(qp.fecha, o.ordenAten_fecha), 23), ' ', NULLIF(LTRIM(RTRIM(qp.horaFin)), '')) AS datetime) AS FinCirugia
+                FROM qvt_Protocolo qp WITH (NOLOCK)
+                WHERE qp.idOrden = o.ordenAten_id
+                ORDER BY qp.id DESC
+            ) prot
+            OUTER APPLY (
+                SELECT TOP (1) fa.fecha_ing AS FechaAlta
+                FROM qvt_formulario_alta fa WITH (NOLOCK)
+                WHERE fa.idOrden = o.ordenAten_id
+                ORDER BY fa.id DESC
+            ) alta
+            WHERE o.ordenAten_id IN @Ids;";
+
+        var rows = await _db.QueryAsync<TiemposEtapasOrdenDto>(sql, new { Ids = ids });
+        return rows.ToDictionary(r => r.IdOrden, r => r);
     }
 
     public async Task<IngresoHospitalizacionDto> ObtenerIngresoHospitalizacionAsync(int idOrden, int nhcl)
