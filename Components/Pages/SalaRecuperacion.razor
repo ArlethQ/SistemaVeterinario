@@ -318,7 +318,7 @@ else
                                 <input type="time" class="form-control form-control-sm" value="@nuevoLiquido.Hora" @onchange="@(e => nuevoLiquido.Hora = e.Value?.ToString() ?? "")" />
                             </div>
                             <div class="col-md-6">
-                                <label class="form-label mb-0 fw-semibold">Descripción Fluido / Egreso</label>
+                                <label class="form-label mb-0 fw-semibold text-danger" style="border-bottom: 2px solid #dc2626; display: inline-block;" title="Pendiente de conectar a descarga de inventario (cuando Tipo = Administrado)">Descripción Fluido / Egreso</label>
                                 <input type="text" class="form-control form-control-sm" @bind="nuevoLiquido.Descripcion" placeholder="Ej: Lactato Ringer 150 ml / Diuresis 80 ml" />
                             </div>
                             <div class="col-md-9">
