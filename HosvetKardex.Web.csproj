@@ -26,6 +26,8 @@
                       AdditionalProperties="CompressionEnabled=false" />
     <Content Update="App_Data\FirmasClinicas\api-local.json"
              CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+    <Content Update="App_Data\FirmasClinicas\Claves\**\*"
+             CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
   </ItemGroup>
 
   <Target Name="CrearDirectoriosDeFirmaPublicados" AfterTargets="Publish" Condition="'$(PublishDir)' != ''">

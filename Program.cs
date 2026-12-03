@@ -4,6 +4,7 @@ using HosvetKardex.Web.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Simetric.Data;
 using Simetric.Services;
@@ -234,6 +235,18 @@ builder.Services.AddScoped<MenuStateService>();
 builder.Services.AddScoped<AppAccessService>();
 builder.Services.AddScoped<SelectedAppServiceStateService>();
 builder.Services.AddHttpClient<FirmaInfoApiService>(client => client.Timeout = TimeSpan.FromSeconds(20));
+builder.Services.AddKeyedSingleton<IDataProtectionProvider>("FirmaClinica", (services, _) =>
+{
+    var entorno = services.GetRequiredService<IWebHostEnvironment>();
+    var directorio = new DirectoryInfo(Path.Combine(entorno.ContentRootPath, "App_Data", "FirmasClinicas", "Claves"));
+    return DataProtectionProvider.Create(directorio, opciones =>
+    {
+        opciones.SetApplicationName("HosvetKardex.FirmaClinica");
+        if (OperatingSystem.IsWindows())
+            opciones.ProtectKeysWithDpapi(protectToLocalMachine: true);
+    });
+});
+
 builder.Services.AddHttpClient<FirmaAltaService>(client =>
 {
     client.Timeout = TimeSpan.FromSeconds(90);
