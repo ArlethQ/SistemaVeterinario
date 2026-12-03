@@ -76,5 +76,16 @@ public static class MatrizEmpresa
             WHERE a.id_usuario=@TitularContable AND a.id_empresa=@EmpresaMatriz
               AND a.estado=1 AND a.Suspendido=0)
             THROW 51016, 'La empresa no tiene un titular contable con acceso activo.', 1;
+
+        IF OBJECT_ID('dbo.VeterinariaFacturacionTenant', 'U') IS NOT NULL
+           AND @TitularContable = 1000000 + @LocalidadMatriz
+           AND NOT EXISTS (
+               SELECT 1 FROM dbo.VeterinariaFacturacionTenant WITH (UPDLOCK, HOLDLOCK)
+               WHERE IdLocalidad = @LocalidadMatriz)
+        BEGIN
+            INSERT INTO dbo.VeterinariaFacturacionTenant
+                (IdLocalidad, IdUsuarioFacturacion, IdEmpresa, IdSucursal, Estado)
+            VALUES (@LocalidadMatriz, @TitularContable, @EmpresaMatriz, 1, 1);
+        END;
         """;
 }

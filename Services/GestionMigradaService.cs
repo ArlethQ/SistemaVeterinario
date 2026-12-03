@@ -160,11 +160,12 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         SELECT h.hr_id Id,h.hr_iduser IdMedico,RTRIM(ISNULL(u.user_nombre,'')) Medico,RTRIM(h.hr_dia) Dia,RTRIM(ISNULL(h.hr_dia2,'')) DiaIngles,
         RTRIM(h.hr_desde) Desde,RTRIM(h.hr_hasta) Hasta,h.hr_intervalo Intervalo,h.hr_localidad IdLocalidad,RTRIM(ISNULL(l.loc_descripcion,'')) Localidad,
         RTRIM(ISNULL(h.hr_piso,'')) Piso,RTRIM(ISNULL(h.hr_consultorio,'')) Consultorio,h.hr_vigencia_desde VigenciaDesde,h.hr_vigencia_hasta VigenciaHasta
-        FROM vt_horariosMedicos h LEFT JOIN vt_usuarios u ON u.user_numero=h.hr_iduser LEFT JOIN vt_localidades l ON l.loc_id=h.hr_localidad ORDER BY u.user_nombre,h.hr_id")).ToList();
+        FROM vt_horariosMedicos h LEFT JOIN vt_usuarios u ON u.user_numero=h.hr_iduser LEFT JOIN vt_localidades l ON l.loc_id=h.hr_localidad WHERE h.hr_localidad IN (" + AlcanceEmpresaClinica.Localidades + @") ORDER BY u.user_nombre,h.hr_id", new { UsuarioEmpresa = session.IsAuthenticated ? session.IdUser : 0 })).ToList();
     }
 
     public async Task<bool> GuardarHorarioAsync(HorarioMedicoDto x,int idUsuario)
     {
+        if (!await PuedeProgramarMedicoAsync(idUsuario, x.IdMedico, x.IdLocalidad)) return false;
         await VerificarColumnasAsync("vt_horariosMedicos", "hr_id", "hr_iduser", "hr_dia", "hr_dia2", "hr_desde", "hr_hasta", "hr_intervalo", "hr_localidad", "hr_piso", "hr_consultorio", "hr_vigencia_desde", "hr_vigencia_hasta");
         
         bool esEnfermero = await db.QueryFirstOrDefaultAsync<int>(@"
@@ -198,10 +199,10 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
               AND TRY_CONVERT(time(0),hr_desde)<@Hasta
               AND TRY_CONVERT(time(0),hr_hasta)>@Desde",parametros);
         if(repetido>0)return false;
-        var sql=x.Id>0?"UPDATE vt_horariosMedicos SET hr_iduser=@IdMedico,hr_dia=@Dia,hr_dia2=@DiaIngles,hr_desde=@Desde,hr_hasta=@Hasta,hr_intervalo=@Intervalo,hr_localidad=@IdLocalidad,hr_piso=@Piso,hr_consultorio=@Consultorio,hr_vigencia_desde=@VigenciaDesde,hr_vigencia_hasta=@VigenciaHasta WHERE hr_id=@Id":"INSERT INTO vt_horariosMedicos(hr_iduser,hr_dia,hr_dia2,hr_desde,hr_hasta,hr_intervalo,hr_localidad,hr_piso,hr_consultorio,hr_vigencia_desde,hr_vigencia_hasta) VALUES(@IdMedico,@Dia,@DiaIngles,@Desde,@Hasta,@Intervalo,@IdLocalidad,@Piso,@Consultorio,@VigenciaDesde,@VigenciaHasta)";
-        var ok=await db.ExecuteAsync(sql,new{x.Id,x.IdMedico,x.Dia,x.DiaIngles,Desde=desde,Hasta=hasta,x.Intervalo,x.IdLocalidad,x.Piso,x.Consultorio,x.VigenciaDesde,x.VigenciaHasta})>0;if(ok)await db.RegistrarBitacoraAsync($"Horario médico: {x.IdMedico} {x.Dia}",idUsuario);return ok;
+        var sql=x.Id>0?"UPDATE vt_horariosMedicos SET hr_iduser=@IdMedico,hr_dia=@Dia,hr_dia2=@DiaIngles,hr_desde=@Desde,hr_hasta=@Hasta,hr_intervalo=@Intervalo,hr_localidad=@IdLocalidad,hr_piso=@Piso,hr_consultorio=@Consultorio,hr_vigencia_desde=@VigenciaDesde,hr_vigencia_hasta=@VigenciaHasta WHERE hr_id=@Id AND hr_localidad IN (" + AlcanceEmpresaClinica.Localidades + ")":"INSERT INTO vt_horariosMedicos(hr_iduser,hr_dia,hr_dia2,hr_desde,hr_hasta,hr_intervalo,hr_localidad,hr_piso,hr_consultorio,hr_vigencia_desde,hr_vigencia_hasta) VALUES(@IdMedico,@Dia,@DiaIngles,@Desde,@Hasta,@Intervalo,@IdLocalidad,@Piso,@Consultorio,@VigenciaDesde,@VigenciaHasta)";
+        var ok=await db.ExecuteAsync(sql,new{x.Id,x.IdMedico,x.Dia,x.DiaIngles,Desde=desde,Hasta=hasta,x.Intervalo,x.IdLocalidad,x.Piso,x.Consultorio,x.VigenciaDesde,x.VigenciaHasta,UsuarioEmpresa=idUsuario})>0;if(ok)await db.RegistrarBitacoraAsync($"Horario médico: {x.IdMedico} {x.Dia}",idUsuario);return ok;
     }
-    public async Task<bool> EliminarHorarioAsync(int id,int idUsuario){var ok=await db.ExecuteAsync("DELETE FROM vt_horariosMedicos WHERE hr_id=@Id",new{Id=id})>0;if(ok)await db.RegistrarBitacoraAsync($"Elimina horario médico {id}",idUsuario);return ok;}
+    public async Task<bool> EliminarHorarioAsync(int id,int idUsuario){var ok=await db.ExecuteAsync("DELETE FROM vt_horariosMedicos WHERE hr_id=@Id AND hr_localidad IN (" + AlcanceEmpresaClinica.Localidades + ")",new{Id=id,UsuarioEmpresa=session.IsAuthenticated && session.IdUser == idUsuario ? idUsuario : 0})>0;if(ok)await db.RegistrarBitacoraAsync($"Elimina horario médico {id}",idUsuario);return ok;}
 
     public async Task<List<PisoClinicoDto>> ObtenerPisosAsync(bool soloActivos = false) =>
         (await db.QueryAsync<PisoClinicoDto>(@"
@@ -418,19 +419,28 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         RTRIM(ISNULL(l.loc_descripcion,'')) Localidad,ISNULL(c.cal_estado,'A') Estado
         FROM vt_calendarizacionHorariosMedicos c LEFT JOIN vt_usuarios u ON u.user_numero=c.cal_idMedico
         LEFT JOIN vt_localidades l ON l.loc_id=c.cal_localidad WHERE c.cal_fecha>=@Desde AND c.cal_fecha<DATEADD(day,1,@Hasta)
-        ORDER BY c.cal_fecha,c.cal_desde",new{Desde=desde.Date,Hasta=hasta.Date})).ToList();
+        AND c.cal_localidad IN (" + AlcanceEmpresaClinica.Localidades + @") ORDER BY c.cal_fecha,c.cal_desde",new{Desde=desde.Date,Hasta=hasta.Date,UsuarioEmpresa=session.IsAuthenticated ? session.IdUser : 0})).ToList();
     }
 
     public async Task<bool> GuardarExcepcionAsync(ExcepcionHorarioDto x,int idUsuario)
     {
+        if (!await PuedeProgramarMedicoAsync(idUsuario, x.IdMedico, x.IdLocalidad)) return false;
         await VerificarColumnasAsync("vt_calendarizacionHorariosMedicos", "cal_id", "cal_idMedico", "cal_detalle", "cal_fecha", "cal_idUsuario", "cal_fechaIng", "cal_desde", "cal_hasta", "cal_localidad", "cal_estado");
         if(x.IdMedico<=0||x.IdLocalidad<=0||x.Fecha.Date<DateTime.Today||string.IsNullOrWhiteSpace(x.Motivo)||!HoraValida(x.Desde,x.Hasta,true))return false;
         var repetido=await db.QueryFirstOrDefaultAsync<int>("SELECT COUNT(1) FROM vt_calendarizacionHorariosMedicos WHERE cal_estado='A' AND cal_idMedico=@IdMedico AND cal_localidad=@IdLocalidad AND CAST(cal_fecha AS date)=CAST(@Fecha AS date) AND cal_id<>@Id AND TRY_CONVERT(time,cal_desde)<TRY_CONVERT(time,CASE WHEN @Hasta='24:00' THEN '23:59:59' ELSE @Hasta END) AND TRY_CONVERT(time,CASE WHEN cal_hasta='24:00' THEN '23:59:59' ELSE cal_hasta END)>TRY_CONVERT(time,@Desde)",x);
         if(repetido>0)return false;
-        var sql=x.Id>0?"UPDATE vt_calendarizacionHorariosMedicos SET cal_idMedico=@IdMedico,cal_detalle=@Motivo,cal_fecha=@Fecha,cal_localidad=@IdLocalidad,cal_desde=@Desde,cal_hasta=@Hasta,cal_estado='A' WHERE cal_id=@Id":"INSERT INTO vt_calendarizacionHorariosMedicos(cal_idMedico,cal_detalle,cal_fecha,cal_idUsuario,cal_fechaIng,cal_localidad,cal_desde,cal_hasta,cal_estado) VALUES(@IdMedico,@Motivo,@Fecha,@Usuario,GETDATE(),@IdLocalidad,@Desde,@Hasta,'A')";
-        var ok=await db.ExecuteAsync(sql,new{x.Id,x.IdMedico,x.Motivo,Fecha=x.Fecha.Date,x.IdLocalidad,x.Desde,x.Hasta,Usuario=idUsuario})>0;if(ok)await db.RegistrarBitacoraAsync($"Excepción de horario {x.Fecha:yyyy-MM-dd}: {x.Motivo}",idUsuario);return ok;
+        var sql=x.Id>0?"UPDATE vt_calendarizacionHorariosMedicos SET cal_idMedico=@IdMedico,cal_detalle=@Motivo,cal_fecha=@Fecha,cal_localidad=@IdLocalidad,cal_desde=@Desde,cal_hasta=@Hasta,cal_estado='A' WHERE cal_id=@Id AND cal_localidad IN (" + AlcanceEmpresaClinica.Localidades + ")":"INSERT INTO vt_calendarizacionHorariosMedicos(cal_idMedico,cal_detalle,cal_fecha,cal_idUsuario,cal_fechaIng,cal_localidad,cal_desde,cal_hasta,cal_estado) VALUES(@IdMedico,@Motivo,@Fecha,@Usuario,GETDATE(),@IdLocalidad,@Desde,@Hasta,'A')";
+        var ok=await db.ExecuteAsync(sql,new{x.Id,x.IdMedico,x.Motivo,Fecha=x.Fecha.Date,x.IdLocalidad,x.Desde,x.Hasta,Usuario=idUsuario,UsuarioEmpresa=idUsuario})>0;if(ok)await db.RegistrarBitacoraAsync($"Excepción de horario {x.Fecha:yyyy-MM-dd}: {x.Motivo}",idUsuario);return ok;
     }
-    public async Task<bool> DesactivarExcepcionAsync(int id,int idUsuario){var ok=await db.ExecuteAsync("UPDATE vt_calendarizacionHorariosMedicos SET cal_estado='I' WHERE cal_id=@Id",new{Id=id})>0;if(ok)await db.RegistrarBitacoraAsync($"Desactiva excepción de horario {id}",idUsuario);return ok;}
+    public async Task<bool> DesactivarExcepcionAsync(int id,int idUsuario){var ok=await db.ExecuteAsync("UPDATE vt_calendarizacionHorariosMedicos SET cal_estado='I' WHERE cal_id=@Id AND cal_localidad IN (" + AlcanceEmpresaClinica.Localidades + ")",new{Id=id,UsuarioEmpresa=session.IsAuthenticated && session.IdUser == idUsuario ? idUsuario : 0})>0;if(ok)await db.RegistrarBitacoraAsync($"Desactiva excepción de horario {id}",idUsuario);return ok;}
+
+    private async Task<bool> PuedeProgramarMedicoAsync(int usuario, int medico, int localidad) =>
+        session.IsAuthenticated && session.IdUser == usuario &&
+        await db.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*) FROM dbo.vt_usuarios u JOIN dbo.vt_localidades l ON l.idEmpresa=u.idEmpresa " +
+            "WHERE u.user_numero=@Medico AND u.user_estado='A' AND l.loc_id=@Localidad " +
+            "AND l.loc_id IN (" + AlcanceEmpresaClinica.Localidades + ")",
+            new { UsuarioEmpresa = usuario, Medico = medico, Localidad = localidad }) > 0;
 
     private async Task AsegurarColumnasAnestesiologoCirugiaAsync()
     {
@@ -570,18 +580,25 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         codprocedimiento IdProcedimiento,RTRIM(ISNULL(nomprocedimiento,'')) Procedimiento,fechacirugia Fecha,RTRIM(horainicio) HoraInicio,
         RTRIM(horafinalizacion) HoraFin,localidad IdLocalidad,estado Estado FROM qvt_calendario_cirugias c LEFT JOIN dbo.qvt_salas_quirofano s ON s.id=c.id_sala
         WHERE fechacirugia>=@Desde AND fechacirugia<DATEADD(day,1,@Hasta)
+          AND c.localidad IN (" + AlcanceEmpresaClinica.Localidades + @")
           AND (@Sucursal IS NULL OR c.localidad=@Sucursal)
         ORDER BY fechacirugia,horainicio", new { Desde = desde.Date, Hasta = hasta.Date,
+            UsuarioEmpresa = session.IsAuthenticated ? session.IdUser : 0,
             Sucursal = limitarASucursal && !session.EsAdministrador ? (int?)session.Localidad : null })).ToList();
     }
 
     public async Task<bool> GuardarCirugiaAsync(CirugiaProgramadaDto x,int idUsuario)
     {
+        if (!session.IsAuthenticated || session.IdUser != idUsuario) return false;
         await VerificarColumnasAsync("qvt_calendario_cirugias", "sec", "codmed", "nhcl", "codprocedimiento", "idcliente", "fechacirugia", "horainicio", "horafinalizacion", "usering", "localidad", "nommedico", "nompaciente", "nomprocedimiento", "estado");
         await AsegurarColumnasAnestesiologoCirugiaAsync();
         await AsegurarSalasQuirofanoAsync();
         if(x.IdMedico<=0||x.IdAyudante<=0||x.IdAyudante==x.IdMedico||x.Nhcl<=0||x.IdProcedimiento<=0||x.IdLocalidad<=0||x.Fecha.Date<DateTime.Today||!HoraValida(x.HoraInicio,x.HoraFin))return false;
         if(x.Fecha.Date==DateTime.Today&&TimeSpan.TryParse(x.HoraInicio,out var horaInicioTs)&&horaInicioTs<DateTime.Now.TimeOfDay)return false;
+        var titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(db, session);
+        var equipo = new int?[] { x.IdMedico, x.IdAyudante, x.IdAnestesiologo, x.IdCirculante }
+            .Concat((x.IdsCirujanosAdicionales ?? []).Select(id => (int?)id))
+            .Where(id => id > 0).Select(id => id.GetValueOrDefault()).Distinct().ToArray();
         await using var connection = new SqlConnection(db.GetConnectionString());
         await connection.OpenAsync();
         await using var transaction = await connection.BeginTransactionAsync();
@@ -592,6 +609,28 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
             SELECT @Resultado;
             """, transaction: transaction);
         if (bloqueoAgenda < 0) return false;
+
+        var permitido = await connection.ExecuteScalarAsync<int>(
+            "SELECT CASE WHEN @IdLocalidad IN (" + AlcanceEmpresaClinica.Localidades + ")" + """
+              AND EXISTS (SELECT 1 FROM dbo.vt_pacientes p JOIN dbo.vt_clientes c ON c.pa_codigo=p.mas_idcliente
+                          JOIN dbo.vt_localidades l ON l.idEmpresa=c.idEmpresa
+                          WHERE p.mas_nhcl=@Nhcl AND l.loc_id=@IdLocalidad)
+              AND (SELECT COUNT(*) FROM dbo.vt_usuarios u JOIN dbo.vt_localidades l ON l.idEmpresa=u.idEmpresa
+                   WHERE u.user_numero IN @Equipo AND l.loc_id=@IdLocalidad AND u.user_estado='A')=@CantidadEquipo
+              AND EXISTS (SELECT 1 FROM VeterinariaFacturacion.dbo.PRODUCTO
+                          WHERE CODIGO=@IdProcedimiento AND IDUSUARIO IN @Titulares)
+              AND (@Id <= 0 OR EXISTS (SELECT 1 FROM dbo.qvt_calendario_cirugias q
+                  JOIN dbo.vt_localidades origen ON origen.loc_id=q.localidad
+                  JOIN dbo.vt_localidades destino ON destino.idEmpresa=origen.idEmpresa
+                  WHERE q.sec=@Id AND destino.loc_id=@IdLocalidad))
+              AND (@IdOrden IS NULL OR @IdOrden <= 0 OR EXISTS (
+                  SELECT 1 FROM dbo.vt_ordenAtencion WHERE ordenAten_id=@IdOrden
+                    AND ordenAten_nhcl=@Nhcl AND ordenAten_idlocalidad=@IdLocalidad))
+              THEN 1 ELSE 0 END
+            """,
+            new { x.Id, x.IdOrden, x.IdLocalidad, x.Nhcl, x.IdProcedimiento, Equipo = equipo,
+                CantidadEquipo = equipo.Length, Titulares = titulares, UsuarioEmpresa = session.IdUser }, transaction);
+        if (permitido == 0) return false;
 
         if (x.IdSala.HasValue)
         {
@@ -758,9 +797,10 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
                     UPDATE TOP (1) dbo.vt_cirugia_ordenes
                     SET cirO_estado = 'AGENDADA'
                     WHERE cirO_nhcl = @Nhcl
+                      AND cirO_id_orden IN (" + AlcanceEmpresaClinica.Ordenes + @")
                       AND cirO_estado = 'PENDIENTE_CITA'
                       AND (cirO_idProdu = @IdProcedimiento OR cirO_idProdu = 0);
-                END", new { x.Nhcl, x.IdProcedimiento }, transaction);
+                END", new { x.Nhcl, x.IdProcedimiento, UsuarioEmpresa = session.IdUser }, transaction);
             await transaction.CommitAsync();
             x.IdOrden = idOrdenVinculada;
             await db.RegistrarBitacoraAsync($"Programación de cirugía NHCL {x.Nhcl} Orden #{idOrdenVinculada}",idUsuario);
@@ -769,11 +809,14 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
     }
     public async Task<bool> CancelarCirugiaAsync(int id,int idUsuario)
     {
+        if (!session.IsAuthenticated || session.IdUser != idUsuario) return false;
         await AsegurarColumnasAnestesiologoCirugiaAsync();
+        const string filtro = " WHERE sec=@Id AND estado='A' AND localidad IN (" + AlcanceEmpresaClinica.Localidades + ")";
+        var parametros = new { Id = id, Usuario = idUsuario, UsuarioEmpresa = session.IdUser };
         var info = await db.QueryFirstOrDefaultAsync<(int? IdOrden, int Nhcl, int IdProcedimiento)?>(
-            "SELECT id_orden AS IdOrden, nhcl AS Nhcl, codprocedimiento AS IdProcedimiento FROM qvt_calendario_cirugias WHERE sec=@Id AND estado='A'",
-            new { Id = id });
-        var ok=await db.ExecuteAsync("UPDATE qvt_calendario_cirugias SET estado='I',fechaelimina=GETDATE(),quienelimina=@Usuario WHERE sec=@Id AND estado='A'",new{Id=id,Usuario=idUsuario})>0;
+            "SELECT id_orden AS IdOrden, nhcl AS Nhcl, codprocedimiento AS IdProcedimiento FROM qvt_calendario_cirugias" + filtro,
+            parametros);
+        var ok=await db.ExecuteAsync("UPDATE qvt_calendario_cirugias SET estado='I',fechaelimina=GETDATE(),quienelimina=@Usuario" + filtro, parametros)>0;
         if(ok)
         {
             if (info is { IdOrden: > 0 } reg)
@@ -783,14 +826,17 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
                        AND (OBJECT_ID('dbo.hvt_ingresoHospitalizacion', 'U') IS NULL OR NOT EXISTS (SELECT 1 FROM hvt_ingresoHospitalizacion WHERE idOrden = @IdOrden AND estado = 'A'))
                        AND NOT EXISTS (SELECT 1 FROM qvt_calendario_cirugias WHERE id_orden = @IdOrden AND estado = 'A')
                     BEGIN
-                        UPDATE vt_ordenAtencion SET ordenAten_estado = 'I' WHERE ordenAten_id = @IdOrden;
+                        UPDATE vt_ordenAtencion SET ordenAten_estado = 'I'
+                        WHERE ordenAten_id = @IdOrden AND ordenAten_nhcl = @Nhcl
+                          AND ordenAten_id IN (" + AlcanceEmpresaClinica.Ordenes + @");
                     END
                     IF OBJECT_ID('dbo.vt_cirugia_ordenes', 'U') IS NOT NULL
                     BEGIN
                         UPDATE TOP (1) dbo.vt_cirugia_ordenes
                         SET cirO_estado = 'PENDIENTE_CITA'
-                        WHERE cirO_nhcl = @Nhcl AND cirO_idProdu = @IdProcedimiento AND cirO_estado = 'AGENDADA';
-                    END", new { IdOrden = reg.IdOrden.Value, reg.Nhcl, reg.IdProcedimiento });
+                        WHERE cirO_nhcl = @Nhcl AND cirO_idProdu = @IdProcedimiento AND cirO_estado = 'AGENDADA'
+                          AND cirO_id_orden IN (" + AlcanceEmpresaClinica.Ordenes + @");
+                    END", new { IdOrden = reg.IdOrden.Value, reg.Nhcl, reg.IdProcedimiento, UsuarioEmpresa = session.IdUser });
             }
             await db.RegistrarBitacoraAsync($"Cancela cirugía programada {id}",idUsuario);
         }
@@ -813,6 +859,7 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         FROM vt_usuarios u
         LEFT JOIN vt_tipos_usuarios t ON t.tipuser_numero=u.user_tipouser_numero
         WHERE u.user_estado='A'
+          AND u.idEmpresa IN (" + AlcanceEmpresaClinica.Empresa + @")
           AND (
               ISNULL(u.user_tipouser_numero,0) IN (2, 11)
               OR UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%AUXILIAR%'
@@ -820,15 +867,22 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
               OR ISNULL(u.user_esp_numero,0)>0
               OR UPPER(LTRIM(RTRIM(ISNULL(u.user_tipomedico,'')))) IN ('P','L','E')
           )
-        ORDER BY u.user_nombre")).ToList();
-    public async Task<List<SelectorClinicoDto>> ObtenerLocalidadesSelectorAsync()=>(await db.QueryAsync<SelectorClinicoDto>("SELECT CONVERT(int,loc_id) Id,RTRIM(loc_descripcion) Descripcion FROM vt_localidades WHERE loc_estado='A' ORDER BY loc_descripcion")).ToList();
+        ORDER BY u.user_nombre", new { UsuarioEmpresa = session.IsAuthenticated ? session.IdUser : 0 })).ToList();
+    public async Task<List<SelectorClinicoDto>> ObtenerLocalidadesSelectorAsync() =>
+        (await auth.ObtenerLocalidadesUsuarioAsync(soloEmpresa: true))
+            .Select(sede => new SelectorClinicoDto { Id = sede.Id, Descripcion = sede.Descripcion })
+            .ToList();
     public async Task<List<UsuarioLocalidadAsignadaDto>> ObtenerLocalidadesAsignadasMedicosAsync() =>
         (await db.QueryAsync<UsuarioLocalidadAsignadaDto>(@"
             SELECT CONVERT(int, ul.ul_idUsuario) AS IdUsuario, CONVERT(int, ul.ul_idLocalidad) AS IdLocalidad
             FROM vt_usuarioLocalidades ul
             INNER JOIN vt_localidades l ON l.loc_id = ul.ul_idLocalidad
+            INNER JOIN vt_usuarios u ON u.user_numero = ul.ul_idUsuario AND u.idEmpresa = l.idEmpresa
             WHERE ISNULL(ul.ul_estado, 'A') = 'A'
-              AND ISNULL(l.loc_estado, 'A') = 'A'")).ToList();
+              AND ISNULL(l.loc_estado, 'A') = 'A'
+              AND u.user_estado = 'A'
+              AND l.idEmpresa IN (" + AlcanceEmpresaClinica.Empresa + ")",
+            new { UsuarioEmpresa = session.IsAuthenticated ? session.IdUser : 0 })).ToList();
     public async Task<List<SelectorClinicoDto>> ObtenerEspecialidadesSelectorAsync()=>(await db.QueryAsync<SelectorClinicoDto>("SELECT CONVERT(int,es_id) Id,RTRIM(es_descripcion) Descripcion FROM vt_especialidades ORDER BY es_descripcion")).ToList();
     public async Task<List<SelectorClinicoDto>> BuscarPacientesAsync(string filtro)=>(await db.QueryAsync<SelectorClinicoDto>("SELECT TOP 100 mas_nhcl Id,RTRIM(mas_nombre)+' · NHCL '+CAST(mas_nhcl AS varchar(20)) Descripcion,mas_idcliente IdRelacionado FROM vt_pacientes WHERE mas_estado='A' AND EXISTS (SELECT 1 FROM dbo.vt_clientes c JOIN dbo.vt_usuarios actor ON actor.idEmpresa=c.idEmpresa JOIN dbo.EMPRESA empresa ON empresa.idEmpresa=actor.idEmpresa AND empresa.estado=1 WHERE c.pa_codigo=vt_pacientes.mas_idcliente AND actor.user_numero=@UsuarioEmpresa AND actor.user_estado='A') AND (@Filtro='' OR mas_nombre LIKE '%'+@Filtro+'%' OR CAST(mas_nhcl AS varchar(20)) LIKE '%'+@Filtro+'%') ORDER BY mas_nombre",new{Filtro=filtro?.Trim()??"", UsuarioEmpresa=session.IsAuthenticated ? session.IdUser : 0})).ToList();
     public async Task<List<SelectorClinicoDto>> BuscarProcedimientosAsync(string filtro) =>

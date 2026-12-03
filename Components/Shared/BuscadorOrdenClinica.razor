@@ -1,5 +1,6 @@
 @inject IKardexService KardexService
 @inject IAdmisionFacturacionService AdmisionService
+@inject ILogger<BuscadorOrdenClinica> Logger
 
 <div class="position-relative d-inline-block buscador-orden-clinica" style="width: auto;">
     <div class="input-group input-group-sm" style="width: auto;">
@@ -32,6 +33,10 @@
                         }
                         <span class="fw-semibold">NHCL #@item.Nhcl</span>
                         <span> — @item.Paciente</span>
+                        @if (item.OrdenAtencionId == 0)
+                        {
+                            <small class="d-block text-muted">Sin orden encontrada</small>
+                        }
                         @if (!string.IsNullOrWhiteSpace(item.Cliente))
                         {
                             <small class="d-block text-muted text-truncate">Tutor: @item.Cliente @(!string.IsNullOrWhiteSpace(item.Medico) ? $"· Dr(a). {item.Medico}" : "")</small>
@@ -134,46 +139,43 @@
     {
         int version = ++_versionBusqueda;
         string termino = filtro?.Trim() ?? string.Empty;
+        List<OrdenActivaResumenDto> lista = [];
 
         try
         {
-            var ordenes = SoloHospitalizacionCirugia
-                ? await KardexService.ObtenerOrdenesHospitalizacionCirugiaAsync(termino, 25, ModalidadHospitalizacionCirugia)
-                : await KardexService.ObtenerOrdenesActivasAsync(termino, 25);
-            if (version != _versionBusqueda) return;
+            lista = await KardexService.ObtenerOrdenesActivasAsync(termino, 25);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "No se pudo obtener sugerencias de órdenes clínicas.");
+        }
 
-            var lista = ordenes.ToList();
-
-            if (!SoloHospitalizacionCirugia && !string.IsNullOrWhiteSpace(termino) && lista.Count < 10)
+        if (version != _versionBusqueda) return;
+        if (!string.IsNullOrWhiteSpace(termino))
+        {
+            try
             {
                 var mascotas = await AdmisionService.BuscarMascotasAsync(termino);
-                if (version != _versionBusqueda) return;
-
-                foreach (var m in mascotas.Take(15))
-                {
-                    if (lista.All(o => o.Nhcl != m.MasNhcl))
+                var nhclConOrden = lista.Select(o => o.Nhcl).ToHashSet();
+                lista.AddRange(mascotas.Where(m => !nhclConOrden.Contains(m.MasNhcl)).Take(15)
+                    .Select(m => new OrdenActivaResumenDto
                     {
-                        lista.Add(new OrdenActivaResumenDto
-                        {
-                            OrdenAtencionId = 0,
-                            Nhcl = m.MasNhcl,
-                            Paciente = m.MasNombre,
-                            Cliente = m.ClienteNombre,
-                            Especie = m.EspecieDescripcion,
-                            Sexo = m.SexoDescripcion
-                        });
-                    }
-                }
+                        Nhcl = m.MasNhcl,
+                        Paciente = m.MasNombre,
+                        Cliente = m.ClienteNombre,
+                        Especie = m.EspecieDescripcion,
+                        Sexo = m.SexoDescripcion
+                    }));
             }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "No se pudo obtener sugerencias del padrón de mascotas.");
+            }
+        }
 
-            _sugerencias = lista;
-            _mostrarSugerencias = _sugerencias.Count > 0;
-        }
-        catch
-        {
-            _sugerencias = [];
-            _mostrarSugerencias = false;
-        }
+        if (version != _versionBusqueda) return;
+        _sugerencias = lista;
+        _mostrarSugerencias = lista.Count > 0;
     }
 
     private async Task SeleccionarSugerenciaAsync(OrdenActivaResumenDto item)

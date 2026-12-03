@@ -242,6 +242,7 @@
     protected override async Task OnInitializedAsync()
     {
         Session.OnChange += ManejarCambioSesion;
+        Session.OnLocalidadesActualizadas += ActualizarSelectorSucursalesAsync;
         NotificacionHub.OnNuevaActividad += ManejarActividadHub;
         if (Session.IsAuthenticated)
         {
@@ -266,6 +267,12 @@
             }
         });
     }
+
+    private Task ActualizarSelectorSucursalesAsync() => InvokeAsync(async () =>
+    {
+        _localidades = await Auth.ObtenerLocalidadesUsuarioAsync(soloEmpresa: true);
+        StateHasChanged();
+    });
 
     private void IniciarPollingNotificaciones()
     {
@@ -469,6 +476,7 @@
     public async ValueTask DisposeAsync()
     {
         Session.OnChange -= ManejarCambioSesion;
+        Session.OnLocalidadesActualizadas -= ActualizarSelectorSucursalesAsync;
         NotificacionHub.OnNuevaActividad -= ManejarActividadHub;
         _notifCts?.Cancel();
         _notifCts?.Dispose();

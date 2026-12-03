@@ -171,10 +171,9 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         : throw new InvalidOperationException("Debe iniciar sesión para acceder al padrón clínico.");
 
     private const string EmpresaPadron = """
-        (SELECT CASE WHEN LOWER(RTRIM(u.user_login)) = 'admin' AND u.user_tipouser_numero = 1
-                     THEN COALESCE(l.idEmpresa, u.idEmpresa) ELSE u.idEmpresa END
+        (SELECT u.idEmpresa
          FROM dbo.vt_usuarios u
-         LEFT JOIN dbo.vt_localidades l ON l.loc_id = @LocalidadPadron
+         JOIN dbo.EMPRESA e ON e.idEmpresa = u.idEmpresa AND e.estado = 1
          WHERE u.user_numero = @UsuarioPadron AND u.user_estado = 'A')
         """;
 
@@ -1621,7 +1620,9 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             SELECT TOP 100 p.mas_nhcl AS Id,
                    RTRIM(p.mas_nombre) + ' · NHCL ' + CAST(p.mas_nhcl AS varchar(20)) AS Descripcion
             FROM vt_pacientes p
-            WHERE p.mas_estado = 'A' AND p.mas_nombre LIKE '%' + @Filtro + '%'
+            WHERE p.mas_estado = 'A'
+              AND (p.mas_nombre LIKE '%' + @Filtro + '%' OR CONVERT(varchar(20), p.mas_nhcl) = @Filtro)
+              AND p.mas_idcliente IN (SELECT pa_codigo FROM dbo.vt_clientes WHERE {AlcancePadron})
               AND (@VeTodasSucursales = 1 OR EXISTS (
                     SELECT 1 FROM vt_ordenAtencion o
                     WHERE o.ordenAten_nhcl = p.mas_nhcl AND {AlcanceOrden}))
@@ -1629,6 +1630,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             new
             {
                 Filtro = filtro.Trim(),
+                UsuarioPadron,
+                LocalidadPadron = _session.Localidad,
                 Rol = _session.TipoUser,
                 VeTodasSucursales = EsRolSinRestriccionSucursal(_session.TipoUser) ? 1 : 0,
                 LocalidadSesion = _session.Localidad,

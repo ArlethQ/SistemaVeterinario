@@ -26,15 +26,13 @@ internal static class AlcanceFacturacionVeterinaria
         return (await db.QueryAsync<int>("""
             SELECT CONVERT(int, @BaseUsuario + s.loc_id)
             FROM dbo.vt_usuarios u
-            JOIN dbo.vt_localidades actual ON actual.loc_id = @Localidad
-            LEFT JOIN dbo.EMPRESA e ON e.idEmpresa = actual.idEmpresa
-            JOIN dbo.vt_localidades s ON s.idEmpresa = actual.idEmpresa
-                OR (actual.idEmpresa IS NULL AND s.loc_id = actual.loc_id)
+            JOIN dbo.vt_localidades l ON l.loc_id = @Localidad
+            JOIN dbo.vt_localidades s ON s.idEmpresa = l.idEmpresa
+                OR (l.idEmpresa IS NULL AND s.loc_id = l.loc_id)
             WHERE u.user_numero = @Usuario AND u.user_estado = 'A'
-              AND ISNULL(actual.loc_estado, 'A') = 'A'
+              AND ISNULL(l.loc_estado, 'A') = 'A'
               AND ISNULL(s.loc_estado, 'A') = 'A'
-              AND ((actual.idEmpresa = u.idEmpresa AND e.estado = 1)
-                   OR (actual.idEmpresa IS NULL AND u.idEmpresa IS NULL))
-            """, new { BaseUsuario, Localidad = session.Localidad, Usuario = session.IdUser })).ToArray();
+              AND (
+            """ + " " + AuthService.AlcanceLocalidadUsuario + ")", new { BaseUsuario, Localidad = session.Localidad, Usuario = session.IdUser })).ToArray();
     }
 }

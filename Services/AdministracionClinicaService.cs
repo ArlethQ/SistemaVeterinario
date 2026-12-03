@@ -649,8 +649,7 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
     private const string AlcanceLocalidadAdministrada = """
         EXISTS (SELECT 1 FROM vt_usuarios actor
           WHERE actor.user_numero=@Actor AND actor.user_estado='A' AND actor.user_tipouser_numero=1
-            AND (LOWER(RTRIM(actor.user_login))='admin'
-              OR (actor.idEmpresa=l.idEmpresa AND EXISTS (SELECT 1 FROM EMPRESA e WHERE e.idEmpresa=actor.idEmpresa AND e.estado=1))
+            AND ((actor.idEmpresa=l.idEmpresa AND EXISTS (SELECT 1 FROM EMPRESA e WHERE e.idEmpresa=actor.idEmpresa AND e.estado=1))
               OR (actor.idEmpresa IS NULL AND l.idEmpresa IS NULL)))
         """;
 
@@ -666,7 +665,7 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
             return (false, "Localidad, dirección, provincia y ciudad son obligatorias.");
         const string insertar = """
             DECLARE @EmpresaDestino int, @Sucursal int, @NombreEmpresa nvarchar(250);
-            SELECT @EmpresaDestino = CASE WHEN LOWER(RTRIM(user_login))='admin' THEN @EmpresaSolicitada ELSE idEmpresa END
+            SELECT @EmpresaDestino = idEmpresa
             FROM dbo.vt_usuarios WHERE user_numero=@IdUsuario AND user_estado='A' AND user_tipouser_numero=1;
             SELECT @NombreEmpresa=nombre FROM dbo.EMPRESA WHERE idEmpresa=@EmpresaDestino AND estado=1;
             IF @NombreEmpresa IS NULL THROW 51010, 'Selecciona una empresa activa para la nueva sucursal.', 1;
@@ -748,13 +747,18 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
 
             IF OBJECT_ID('dbo.VeterinariaFacturacionTenant','U') IS NOT NULL
             BEGIN
-                UPDATE dbo.VeterinariaFacturacionTenant
+                UPDATE t
                 SET IdUsuarioFacturacion=@IdFiscal,
-                    Estado=CASE WHEN @Estado='A' THEN 1 ELSE 0 END
-                WHERE IdLocalidad=@Id;
+                    IdEmpresa=l.idEmpresa, IdSucursal=l.idSucursal,
+                    Estado=CASE WHEN @Estado='A' THEN 1 ELSE 0 END,
+                    FechaActualizacion=SYSUTCDATETIME()
+                FROM dbo.VeterinariaFacturacionTenant t
+                JOIN dbo.vt_localidades l ON l.loc_id=t.IdLocalidad
+                WHERE t.IdLocalidad=@Id;
                 IF @@ROWCOUNT=0
-                    INSERT INTO dbo.VeterinariaFacturacionTenant(IdLocalidad,IdUsuarioFacturacion,Estado)
-                    VALUES(@Id,@IdFiscal,CASE WHEN @Estado='A' THEN 1 ELSE 0 END);
+                    INSERT INTO dbo.VeterinariaFacturacionTenant(IdLocalidad,IdUsuarioFacturacion,IdEmpresa,IdSucursal,Estado)
+                    SELECT l.loc_id,@IdFiscal,l.idEmpresa,l.idSucursal,CASE WHEN @Estado='A' THEN 1 ELSE 0 END
+                    FROM dbo.vt_localidades l WHERE l.loc_id=@Id;
             END;
             """;
         var sql = "SET XACT_ABORT ON; BEGIN TRY BEGIN TRAN; DECLARE @Id int=@LocalidadId;\n"
@@ -765,7 +769,6 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
             x.Id = await _db.ExecuteScalarAsync<int>(sql, new
             {
                 LocalidadId = x.Id,
-                EmpresaSolicitada = x.IdEmpresa,
                 Actor = idUsuario,
                 IdUsuario = idUsuario,
                 EsNueva = esNueva,

@@ -3,7 +3,6 @@
 @inject SessionStateService Session
 @inject IAdministracionClinicaService AdminService
 @inject NavigationManager Nav
-@inject Simetric.Services.EContax.EContaxOrganizacionService OrganizacionService
 <PageTitle>Localidades y especialidades | e-ForVets</PageTitle>
 
 @if (_autorizado)
@@ -55,19 +54,7 @@
                     <h2>@(_localidad.Id > 0 ? "Editar localidad" : "Nueva localidad")</h2>
                     <div class="form-grid">
                         <label>Nombre<input @bind="_localidad.Localidad" /></label>
-                        @if (Session.EsAdministradorPlataforma && _localidad.Id == 0)
-                        {
-                            <label>Empresa
-                                <select @bind="_localidad.IdEmpresa">
-                                    <option value="">Seleccione la empresa</option>
-                                    @foreach (var empresa in _empresas)
-                                    {
-                                        <option value="@empresa.IdEmpresa">@empresa.Nombre</option>
-                                    }
-                                </select>
-                            </label>
-                        }
-                        else if (_localidad.Id > 0)
+                        @if (_localidad.Id > 0)
                         {
                             <label>Empresa<input value="@_localidad.Empresa" readonly /></label>
                         }
@@ -253,7 +240,6 @@
     private bool _autorizado, _error, _guardandoEsp;
     private string _tab = "localidades", _mensaje = "", _filtroEsp = "";
     private List<LocalidadAdministrativaDto> _localidades = [];
-    private List<Simetric.DTOs.EContax.EContaxEmpresaDto> _empresas = [];
     private List<EspecialidadLocalidadDto> _asignaciones = [];
     private List<CatalogoItemGenericoDto> _provincias = [], _ciudades = [];
     private List<CatalogoAdministrativoDto> _especialidades = [];
@@ -276,8 +262,6 @@
             return;
         }
         _autorizado = true;
-        if (Session.EsAdministradorPlataforma)
-            _empresas = (await OrganizacionService.GetEmpresasAsync(true)).Where(e => e.Estado).ToList();
         await Cargar();
     }
 
@@ -391,7 +375,12 @@
         var r = await AdminService.GuardarLocalidadAsync(_localidad, Session.IdUser);
         _error = !r.Exito;
         _mensaje = r.Mensaje;
-        if (r.Exito) { Nuevo(); await Cargar(); }
+        if (r.Exito)
+        {
+            await Session.NotificarLocalidadesActualizadasAsync();
+            Nuevo();
+            await Cargar();
+        }
     }
 
     private async Task GuardarAsignacion()

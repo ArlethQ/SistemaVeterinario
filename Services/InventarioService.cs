@@ -19,33 +19,52 @@ public class InventarioService : IInventarioService
     private readonly ISqlDataService _sql;
     private readonly ILogger<InventarioService> _logger;
     private readonly IEFactCatalogService _eFactCatalog;
+    private readonly SessionStateService _session;
+
+    internal const string SedeAutorizada = """
+        SELECT l.loc_id, l.idEmpresa, l.idSucursal
+        FROM dbo.vt_localidades l
+        JOIN dbo.vt_usuarios u ON u.user_numero = @UsuarioEmpresa AND u.user_estado = 'A'
+        WHERE l.loc_id = @IdLocalidad AND l.idSucursal IS NOT NULL AND l.idEmpresa IS NOT NULL
+          AND ISNULL(l.loc_estado, 'A') = 'A' AND
+        """ + " " + AuthService.AlcanceLocalidadUsuario;
+
+    private const string CatalogoSede = """
+        SELECT p.* FROM dbo.PRODUCTO p CROSS JOIN SedeAutorizada sede
+        WHERE p.IDEMPRESA = sede.idEmpresa
+           OR (p.IDEMPRESA IS NULL AND p.IDUSUARIO IN (
+               SELECT 1000000 + loc_id FROM dbo.vt_localidades WHERE idEmpresa = sede.idEmpresa
+           ))
+        """;
     private static readonly SemaphoreSlim _catalogoLock = new(1, 1);
     private static List<CatalogoOperativoDto>? _catalogoEFactCache;
     private static DateTime _catalogoEFactExpira = DateTime.MinValue;
 
-    public InventarioService(ISqlDataService sql, ILogger<InventarioService> logger, IEFactCatalogService eFactCatalog)
+    public InventarioService(ISqlDataService sql, ILogger<InventarioService> logger, IEFactCatalogService eFactCatalog, SessionStateService session)
     {
         _sql = sql;
         _logger = logger;
         _eFactCatalog = eFactCatalog;
+        _session = session;
     }
 
     public async Task<List<FarmacoStockDto>> BuscarMedicamentosConStockAsync(string filtro, int idLocalidad, string apostrofe = "HV", int idOrdenIncluyeReserva = 0)
     {
         var resultados = new List<FarmacoStockDto>();
-        int sedeId = idLocalidad > 0 ? idLocalidad : 1;
+        if (!_session.IsAuthenticated || idLocalidad <= 0) return [];
+        int sedeId = idLocalidad;
         string terminoNorm = NormalizarTexto(filtro?.Trim() ?? string.Empty);
 
         try
         {
-            const string sql = @"
+            const string sql = $@"
                 DECLARE @EsHosp BIT = CASE
                     WHEN @IdOrden > 0 AND (
                         EXISTS (SELECT 1 FROM dbo.vt_fichamedica WHERE med_orden = @IdOrden AND ISNULL(med_requiereHospitalizacion, 0) = 1)
                         OR EXISTS (SELECT 1 FROM dbo.hvt_ingresoHospitalizacion WHERE idOrden = @IdOrden AND ISNULL(estado, 'A') = 'A')
                     ) THEN 1 ELSE 0 END;
 
-                ;WITH ReservasOrden AS (
+                ;WITH SedeAutorizada AS ({SedeAutorizada}), CatalogoSede AS ({CatalogoSede}), ReservasOrden AS (
                     SELECT CodProd, SUM(Cant) AS Reservado
                     FROM (
                         SELECT
@@ -53,11 +72,11 @@ public class InventarioService : IInventarioService
                             CAST(ISNULL(m.cantprod, 0) AS DECIMAL(18,4)) AS Cant
                         FROM dbo.hvt_cabMonitoreoMedBC m
                         OUTER APPLY (
-                            SELECT TOP 1 p2.CODIGO FROM dbo.PRODUCTO p2
+                            SELECT TOP 1 p2.CODIGO FROM CatalogoSede p2
                             WHERE p2.CODIGO_PRINCIPAL = m.codigoprod OR CAST(p2.CODIGO AS VARCHAR(50)) = m.codigoprod
                         ) p2
                         WHERE @IdOrden > 0
-                          AND m.ordenId = @IdOrden
+                          AND m.ordenId = @IdOrden AND EXISTS (SELECT 1 FROM dbo.vt_ordenAtencion o JOIN SedeAutorizada sede ON sede.loc_id = o.ordenAten_idlocalidad WHERE o.ordenAten_id = @IdOrden)
                           AND m.modulo = 'Monitoreo'
                           AND ISNULL(m.estado, 'A') = 'A'
                           AND ISNULL(m.grupo, 'PENDIENTE') = 'PENDIENTE'
@@ -69,7 +88,7 @@ public class InventarioService : IInventarioService
                         FROM dbo.vt_medicinas vm
                         WHERE @IdOrden > 0
                           AND @EsHosp = 1
-                          AND vm.med_id_orden = @IdOrden
+                          AND vm.med_id_orden = @IdOrden AND EXISTS (SELECT 1 FROM dbo.vt_ordenAtencion o JOIN SedeAutorizada sede ON sede.loc_id = o.ordenAten_idlocalidad WHERE o.ordenAten_id = @IdOrden)
                           AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_tipo)), ''), 'M') IN ('M', 'I')
                           AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_estado)), ''), 'Por Entregar') IN ('Por Entregar', 'Por Facturar')
                           AND CAST(ISNULL(vm.med_cantidad1, 0) AS DECIMAL(18,4)) > 0
@@ -95,23 +114,23 @@ public class InventarioService : IInventarioService
                                 LTRIM(RTRIM(REPLACE(SUBSTRING(m.observacion, CHARINDEX('Bodega:', m.observacion) + 7, 120), ']', '')))
                             FROM dbo.ECONTAX_INVENTARIO_MOVIMIENTO m
                             WHERE m.codigo_producto = p.CODIGO
-                              AND m.id_sucursal = @IdLocalidad
+                              AND m.id_sucursal = sede.idSucursal AND m.id_empresa = sede.idEmpresa
                               AND m.observacion LIKE '%Bodega:%'
                             ORDER BY m.id_movimiento DESC
                         ),
                         (
                             SELECT STRING_AGG(bs.nombre + CASE WHEN ISNULL(bs.codigo, '') <> '' THEN ' (' + bs.codigo + ')' ELSE '' END, ', ')
                             FROM dbo.ECONTAX_BODEGA bs
-                            WHERE bs.id_sucursal = @IdLocalidad AND bs.estado = 1
+                            WHERE bs.id_sucursal = sede.idSucursal AND bs.id_empresa = sede.idEmpresa AND bs.estado = 1
                         ),
                         'Bodega de la sucursal'
                     ) AS Location
                 FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e
-                INNER JOIN dbo.PRODUCTO p ON p.CODIGO = e.codigo_producto
-                LEFT JOIN dbo.ECONTAX_BODEGA b ON b.id_bodega = e.id_bodega
+                INNER JOIN SedeAutorizada sede ON sede.idEmpresa = e.id_empresa AND sede.idSucursal = e.id_sucursal
+                INNER JOIN CatalogoSede p ON p.CODIGO = e.codigo_producto
+                LEFT JOIN dbo.ECONTAX_BODEGA b ON b.id_bodega = e.id_bodega AND b.id_empresa = sede.idEmpresa AND b.id_sucursal = sede.idSucursal
                 LEFT JOIN ReservasOrden ro ON ro.CodProd = p.CODIGO
-                WHERE e.id_sucursal = @IdLocalidad
-                  AND ISNULL(p.ESTADO, 1) <> 0
+                WHERE ISNULL(p.ESTADO, 1) <> 0
                   AND ISNULL(p.INVENTARIO, 1) = 1
                   AND ISNULL(UPPER(p.TIPOCOMPRAVENA), 'B') NOT IN ('SERVICIO', 'S')
                 GROUP BY
@@ -121,14 +140,14 @@ public class InventarioService : IInventarioService
                     p.CODIGOIMPUESTO,
                     p.PORCENTAJEIMPUESTO,
                     p.UNIDAD_MEDIDA,
-                    p.FACTOR_CONVERSION_INVENTARIO
+                    p.FACTOR_CONVERSION_INVENTARIO, sede.idEmpresa, sede.idSucursal
                 HAVING (
                     SUM(CASE WHEN e.stock_actual - ISNULL(e.stock_reservado, 0) > 0 THEN e.stock_actual - ISNULL(e.stock_reservado, 0) ELSE 0 END)
                     + CASE WHEN SUM(e.stock_actual) > 0 THEN MAX(ISNULL(ro.Reservado, 0)) ELSE 0 END
                 ) > 0
                 ORDER BY p.NOMBRE";
 
-            var enStockSede = (await _sql.QueryAsync<FarmacoStockDto>(sql, new { IdLocalidad = sedeId, IdOrden = idOrdenIncluyeReserva })).ToList();
+            var enStockSede = (await _sql.QueryAsync<FarmacoStockDto>(sql, new { IdLocalidad = sedeId, IdOrden = idOrdenIncluyeReserva, UsuarioEmpresa = _session.IdUser })).ToList();
             if (!string.IsNullOrWhiteSpace(terminoNorm))
             {
                 enStockSede = enStockSede
@@ -156,8 +175,8 @@ public class InventarioService : IInventarioService
         if (idLocalidad <= 0)
             return [];
 
-        const string sql = @"
-            ;WITH ReservasOrden AS (
+        const string sql = $@"
+            ;WITH SedeAutorizada AS ({SedeAutorizada}), CatalogoSede AS ({CatalogoSede}), ReservasOrden AS (
                 SELECT CodProd, SUM(Cant) AS Reservado
                 FROM (
                     SELECT
@@ -165,11 +184,11 @@ public class InventarioService : IInventarioService
                         CAST(ISNULL(m.cantprod, 0) AS DECIMAL(18,4)) AS Cant
                     FROM dbo.hvt_cabMonitoreoMedBC m
                     OUTER APPLY (
-                        SELECT TOP 1 p2.CODIGO FROM dbo.PRODUCTO p2
+                        SELECT TOP 1 p2.CODIGO FROM CatalogoSede p2
                         WHERE p2.CODIGO_PRINCIPAL = m.codigoprod OR CAST(p2.CODIGO AS VARCHAR(50)) = m.codigoprod
                     ) p2
                     WHERE @IdOrden > 0
-                      AND m.ordenId = @IdOrden
+                      AND m.ordenId = @IdOrden AND EXISTS (SELECT 1 FROM dbo.vt_ordenAtencion o JOIN SedeAutorizada sede ON sede.loc_id = o.ordenAten_idlocalidad WHERE o.ordenAten_id = @IdOrden)
                       AND m.modulo = 'Monitoreo'
                       AND ISNULL(m.estado, 'A') = 'A'
                       AND ISNULL(m.grupo, 'PENDIENTE') = 'PENDIENTE'
@@ -180,7 +199,7 @@ public class InventarioService : IInventarioService
                         CAST(ISNULL(vm.med_cantidad1, 0) AS DECIMAL(18,4)) AS Cant
                     FROM dbo.vt_medicinas vm
                     WHERE @IdOrden > 0
-                      AND vm.med_id_orden = @IdOrden
+                      AND vm.med_id_orden = @IdOrden AND EXISTS (SELECT 1 FROM dbo.vt_ordenAtencion o JOIN SedeAutorizada sede ON sede.loc_id = o.ordenAten_idlocalidad WHERE o.ordenAten_id = @IdOrden)
                       AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_tipo)), ''), 'M') IN ('M', 'I')
                       AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_estado)), ''), 'Por Entregar') IN ('Por Entregar', 'Por Facturar')
                       AND CAST(ISNULL(vm.med_cantidad1, 0) AS DECIMAL(18,4)) > 0
@@ -206,7 +225,7 @@ public class InventarioService : IInventarioService
                        SUM(CASE WHEN e.stock_actual - ISNULL(e.stock_reservado, 0) > 0
                                 THEN e.stock_actual - ISNULL(e.stock_reservado, 0) ELSE 0 END) AS Libre
                 FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e
-                WHERE e.codigo_producto = p.CODIGO AND e.id_sucursal = @IdLocalidad
+                WHERE e.codigo_producto = p.CODIGO AND e.id_sucursal = sede.idSucursal AND e.id_empresa = sede.idEmpresa
             ) existencia
             LEFT JOIN ReservasOrden ro ON ro.CodProd = p.CODIGO
             WHERE ISNULL(p.ESTADO, 1) = 1
@@ -242,11 +261,11 @@ public class InventarioService : IInventarioService
         IEnumerable<int> codigos, int idLocalidad, int idOrden)
     {
         var lista = codigos.Where(c => c > 0).Distinct().ToList();
-        if (lista.Count == 0 || idLocalidad <= 0)
+        if (!_session.IsAuthenticated || lista.Count == 0 || idLocalidad <= 0)
             return new();
 
-        const string sql = @"
-            ;WITH ReservasOrden AS (
+        const string sql = $@"
+            ;WITH SedeAutorizada AS ({SedeAutorizada}), CatalogoSede AS ({CatalogoSede}), ReservasOrden AS (
                 SELECT CodProd, SUM(Cant) AS Reservado
                 FROM (
                     SELECT
@@ -254,11 +273,11 @@ public class InventarioService : IInventarioService
                         CAST(ISNULL(m.cantprod, 0) AS DECIMAL(18,4)) AS Cant
                     FROM dbo.hvt_cabMonitoreoMedBC m
                     OUTER APPLY (
-                        SELECT TOP 1 p2.CODIGO FROM dbo.PRODUCTO p2
+                        SELECT TOP 1 p2.CODIGO FROM CatalogoSede p2
                         WHERE p2.CODIGO_PRINCIPAL = m.codigoprod OR CAST(p2.CODIGO AS VARCHAR(50)) = m.codigoprod
                     ) p2
                     WHERE @IdOrden > 0
-                      AND m.ordenId = @IdOrden
+                      AND m.ordenId = @IdOrden AND EXISTS (SELECT 1 FROM dbo.vt_ordenAtencion o JOIN SedeAutorizada sede ON sede.loc_id = o.ordenAten_idlocalidad WHERE o.ordenAten_id = @IdOrden)
                       AND m.modulo = 'Monitoreo'
                       AND ISNULL(m.estado, 'A') = 'A'
                       AND ISNULL(m.grupo, 'PENDIENTE') = 'PENDIENTE'
@@ -269,7 +288,7 @@ public class InventarioService : IInventarioService
                         CAST(ISNULL(vm.med_cantidad1, 0) AS DECIMAL(18,4)) AS Cant
                     FROM dbo.vt_medicinas vm
                     WHERE @IdOrden > 0
-                      AND vm.med_id_orden = @IdOrden
+                      AND vm.med_id_orden = @IdOrden AND EXISTS (SELECT 1 FROM dbo.vt_ordenAtencion o JOIN SedeAutorizada sede ON sede.loc_id = o.ordenAten_idlocalidad WHERE o.ordenAten_id = @IdOrden)
                       AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_tipo)), ''), 'M') IN ('M', 'I')
                       AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_estado)), ''), 'Por Entregar') IN ('Por Entregar', 'Por Facturar')
                       AND CAST(ISNULL(vm.med_cantidad1, 0) AS DECIMAL(18,4)) > 0
@@ -285,19 +304,20 @@ public class InventarioService : IInventarioService
                    END AS decimal(18,4)) AS Disponible,
                    CAST(ISNULL(ro.Reservado, 0) AS decimal(18,4)) AS ReservadoEnOrden,
                    ISNULL(NULLIF(LTRIM(RTRIM(p.UNIDAD_MEDIDA)), ''), 'UNIDAD') AS Unidad
-            FROM dbo.PRODUCTO p
+            FROM CatalogoSede p
+            CROSS JOIN SedeAutorizada sede
             OUTER APPLY (
                 SELECT SUM(e.stock_actual) AS StockTotal,
                        SUM(CASE WHEN e.stock_actual - ISNULL(e.stock_reservado, 0) > 0
                                 THEN e.stock_actual - ISNULL(e.stock_reservado, 0) ELSE 0 END) AS Libre
                 FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e
-                WHERE e.codigo_producto = p.CODIGO AND e.id_sucursal = @IdLocalidad
+                WHERE e.codigo_producto = p.CODIGO AND e.id_sucursal = sede.idSucursal AND e.id_empresa = sede.idEmpresa
             ) existencia
             LEFT JOIN ReservasOrden ro ON ro.CodProd = p.CODIGO
             WHERE p.CODIGO IN @Codigos;";
 
         var rows = await _sql.QueryAsync<(int Codigo, decimal Disponible, decimal ReservadoEnOrden, string Unidad)>(
-            sql, new { Codigos = lista, IdLocalidad = idLocalidad, IdOrden = idOrden });
+            sql, new { Codigos = lista, IdLocalidad = idLocalidad, IdOrden = idOrden, UsuarioEmpresa = _session.IdUser });
         return rows.ToDictionary(r => r.Codigo, r => (r.Disponible, r.ReservadoEnOrden, r.Unidad));
     }
 

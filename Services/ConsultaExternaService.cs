@@ -911,7 +911,8 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<List<CatalogoItemGenericoDto>> ObtenerCatalogoVacunasPorTipoAsync(string tipoProcedimiento, int? idLocalidad = null)
     {
-        int sedeId = idLocalidad is > 0 ? idLocalidad.Value : (_session.Localidad > 0 ? _session.Localidad : 1);
+        int sedeId = idLocalidad is > 0 ? idLocalidad.Value : _session.Localidad;
+        if (!_session.IsAuthenticated || sedeId <= 0) return [];
         var tipo = (tipoProcedimiento ?? string.Empty).Trim().ToUpperInvariant();
         string filtroSql;
         if (tipo.Contains("DESPARASIT"))
@@ -928,6 +929,7 @@ public class ConsultaExternaService : IConsultaExternaService
         }
 
         string sql = $@"
+            WITH SedeAutorizada AS ({InventarioService.SedeAutorizada})
             SELECT
                 p.CODIGO AS Id,
                 CONCAT(
@@ -939,6 +941,7 @@ public class ConsultaExternaService : IConsultaExternaService
                 CAST(CASE WHEN ISNULL(p.FACTOR_CONVERSION_INVENTARIO, 1) > 0 THEN ISNULL(p.FACTOR_CONVERSION_INVENTARIO, 1) ELSE 1 END AS DECIMAL(18,4)) AS FactorConversion,
                 CAST(CASE WHEN UPPER(LTRIM(RTRIM(ISNULL(p.TIPOCOMPRAVENA, 'B')))) IN ('S', 'SERVICIO') OR ISNULL(p.INVENTARIO, 1) = 0 THEN 0 ELSE 1 END AS BIT) AS ControlaInventario
             FROM VeterinariaFacturacion.dbo.PRODUCTO p WITH (NOLOCK)
+            CROSS JOIN SedeAutorizada sede
             INNER JOIN VeterinariaFacturacion.dbo.PRODUCTOTIPO t WITH (NOLOCK) ON t.IDTIPOPRODUCTO = p.TIPO_PRODUCTO
             LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTOSUBTIPO s WITH (NOLOCK) ON s.IDSUBTIPO = p.IDSUBTIPO
             OUTER APPLY (
@@ -946,12 +949,13 @@ public class ConsultaExternaService : IConsultaExternaService
                                 THEN ISNULL(e.stock_actual, 0) - ISNULL(e.stock_reservado, 0)
                                 ELSE 0 END) AS StockLibre
                 FROM VeterinariaFacturacion.dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (NOLOCK)
-                WHERE e.codigo_producto = p.CODIGO AND e.id_sucursal = @IdLocalidad
+                WHERE e.codigo_producto = p.CODIGO AND e.id_sucursal = sede.idSucursal AND e.id_empresa = sede.idEmpresa
             ) inv
             WHERE ISNULL(p.ESTADO, 1) = 1
               AND ISNULL(t.ESTADO, 1) = 1
               AND ISNULL(s.ESTADO, 'A') <> 'I'
               AND p.IDUSUARIO IN @Titulares
+              AND (p.IDEMPRESA IS NULL OR p.IDEMPRESA = sede.idEmpresa)
               AND {filtroSql}
             ORDER BY
                 CASE WHEN UPPER(LTRIM(RTRIM(ISNULL(p.TIPOCOMPRAVENA, 'B')))) IN ('S', 'SERVICIO')
@@ -963,7 +967,8 @@ public class ConsultaExternaService : IConsultaExternaService
         return (await _db.QueryAsync<CatalogoItemGenericoDto>(sql, new
         {
             Titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(_db, _session),
-            IdLocalidad = sedeId
+            IdLocalidad = sedeId,
+            UsuarioEmpresa = _session.IdUser
         })).ToList();
     }
 
@@ -3100,7 +3105,7 @@ public class ConsultaExternaService : IConsultaExternaService
     {
         filtro = filtro?.Trim() ?? string.Empty;
         criterio = criterio?.Trim().ToLowerInvariant() ?? "apellidos";
-        if (filtro.Length < 1) return [];
+        if (!_session.IsAuthenticated || filtro.Length < 1) return [];
 
         const string sql = @"
             SELECT TOP 100
@@ -3124,6 +3129,7 @@ public class ConsultaExternaService : IConsultaExternaService
             LEFT JOIN vt_clase cl ON p.tue_clase = cl.id_clas
             LEFT JOIN vt_nombres_cientificos nc ON p.tue_cientifico = nc.id
             WHERE ISNULL(p.mas_estado, 'A') = 'A'
+              AND c.idEmpresa IN (" + AlcanceEmpresaClinica.Empresa + @")
               AND (
                    (@Criterio = 'nombres' AND c.pa_nombres LIKE '%' + @Filtro + '%')
                 OR (@Criterio = 'apellidos' AND c.pa_apellidos LIKE '%' + @Filtro + '%')
@@ -3138,7 +3144,8 @@ public class ConsultaExternaService : IConsultaExternaService
             var lista = await _db.QueryAsync<PacienteApunteHistoriaDto>(sql, new
             {
                 Filtro = filtro,
-                Criterio = criterio
+                Criterio = criterio,
+                UsuarioEmpresa = _session.IdUser
             });
             return lista.ToList();
         }
@@ -3357,11 +3364,15 @@ public class ConsultaExternaService : IConsultaExternaService
                 ISNULL(cirO_fecha, GETDATE()) AS Fecha
             FROM dbo.vt_cirugia_ordenes
             WHERE cirO_id_orden = @IdOrden
+              AND cirO_id_orden IN (" + AlcanceEmpresaClinica.Ordenes + @")
               AND (@Nhcl <= 0 OR cirO_nhcl = @Nhcl)
               AND ISNULL(cirO_estado, 'PENDIENTE_CITA') <> 'ANULADA'
             ORDER BY sec ASC;";
 
-        var lista = await _db.QueryAsync<OrdenCirugiaItemDto>(sql, new { IdOrden = idOrden, Nhcl = nhcl });
+        var lista = await _db.QueryAsync<OrdenCirugiaItemDto>(sql, new
+        {
+            IdOrden = idOrden, Nhcl = nhcl, UsuarioEmpresa = _session.IsAuthenticated ? _session.IdUser : 0
+        });
         return lista.ToList();
     }
 
@@ -3387,10 +3398,15 @@ public class ConsultaExternaService : IConsultaExternaService
             INNER JOIN dbo.vt_pacientes p ON p.mas_nhcl = co.cirO_nhcl
             LEFT JOIN dbo.vt_clientes c ON c.pa_codigo = p.mas_idcliente
             WHERE ISNULL(co.cirO_estado, 'PENDIENTE_CITA') = 'PENDIENTE_CITA'
+              AND co.cirO_id_orden IN (" + AlcanceEmpresaClinica.Ordenes + @")
+              AND c.idEmpresa IN (" + AlcanceEmpresaClinica.Empresa + @")
               AND (@Nhcl IS NULL OR @Nhcl <= 0 OR co.cirO_nhcl = @Nhcl)
             ORDER BY co.sec DESC;";
 
-        var lista = await _db.QueryAsync<OrdenCirugiaItemDto>(sql, new { Nhcl = nhcl });
+        var lista = await _db.QueryAsync<OrdenCirugiaItemDto>(sql, new
+        {
+            Nhcl = nhcl, UsuarioEmpresa = _session.IsAuthenticated ? _session.IdUser : 0
+        });
         return lista.ToList();
     }
 

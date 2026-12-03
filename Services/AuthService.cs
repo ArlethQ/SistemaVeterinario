@@ -10,13 +10,15 @@ public class SessionStateService
     private static readonly TimeSpan SessionTimeout = TimeSpan.FromMinutes(30);
     private readonly ProtectedLocalStorage _storage;
     private readonly SessionControlService _control;
+    private readonly ISqlDataService _sql;
     private DateTimeOffset? _lastActivityUtc;
     private DateTimeOffset _sessionIssuedUtc;
 
-    public SessionStateService(ProtectedLocalStorage storage, SessionControlService control)
+    public SessionStateService(ProtectedLocalStorage storage, SessionControlService control, ISqlDataService sql)
     {
         _storage = storage;
         _control = control;
+        _sql = sql;
     }
 
     public int IdUser { get; private set; }
@@ -67,6 +69,10 @@ public class SessionStateService
     }
 
     public event Action? OnChange;
+    public event Func<Task>? OnLocalidadesActualizadas;
+
+    public Task NotificarLocalidadesActualizadasAsync() =>
+        OnLocalidadesActualizadas?.Invoke() ?? Task.CompletedTask;
 
     public async Task SetSessionAsync(UsuarioModel user, int localidad = 1, string localidadDesc = "HOSPITAL DE ESPECIALIDADES VETERINARIAS")
     {
@@ -93,6 +99,7 @@ public class SessionStateService
     public async Task CambiarLocalidadAsync(int localidad, string localidadDesc)
     {
         if (!IsAuthenticated || localidad <= 0) return;
+        if (!await TieneAccesoLocalidadAsync(IdUser, localidad)) return;
 
         Localidad = localidad;
         if (!string.IsNullOrWhiteSpace(localidadDesc))
@@ -109,6 +116,15 @@ public class SessionStateService
         NotifyStateChanged();
     }
 
+    private async Task<bool> TieneAccesoLocalidadAsync(int usuario, int localidad) =>
+        await _sql.ExecuteScalarAsync<int>("""
+            SELECT COUNT(*)
+            FROM dbo.vt_usuarios u
+            JOIN dbo.vt_localidades l ON l.loc_id = @Localidad
+            WHERE u.user_numero = @Usuario AND u.user_estado = 'A'
+              AND ISNULL(l.loc_estado, 'A') = 'A' AND
+            """ + " " + AuthService.AlcanceLocalidadUsuario, new { Usuario = usuario, Localidad = localidad }) > 0;
+
     public async Task<bool> RestoreAsync()
     {
         if (IsAuthenticated) return true;
@@ -123,7 +139,8 @@ public class SessionStateService
             }
 
             var saved = result.Value;
-            if (!string.Equals(saved.ServerInstanceId, _control.ServerInstanceId, StringComparison.Ordinal))
+            if (!string.Equals(saved.ServerInstanceId, _control.ServerInstanceId, StringComparison.Ordinal) ||
+                !await TieneAccesoLocalidadAsync(saved.IdUser, saved.Localidad))
             {
                 await _storage.DeleteAsync(StorageKey);
                 return false;
