@@ -259,7 +259,7 @@ public sealed class FirmaAltaService(
                 certificado = X509CertificateLoader.LoadPkcs12(archivo, clave, X509KeyStorageFlags.EphemeralKeySet);
             }
             catch (CryptographicException ex) when (OperatingSystem.IsWindows() &&
-                unchecked((uint)ex.HResult) is 0x80070002 or 0x80090016 or 0x80090017 or 0x80090014 or 0x80090029)
+                unchecked((uint)ex.HResult) is 0x80070002 or 0x80090005 or 0x80090016 or 0x80090017 or 0x80090014 or 0x80090029)
             {
                 certificado = X509CertificateLoader.LoadPkcs12(archivo, clave, X509KeyStorageFlags.MachineKeySet);
             }
@@ -273,6 +273,7 @@ public sealed class FirmaAltaService(
             throw new InvalidOperationException(unchecked((uint)ex.HResult) switch
             {
                 0x80070056 => "La contraseña no coincide con la del certificado seleccionado.",
+                0x80090005 => "El servidor no pudo importar el certificado (0x80090005). Verifica el archivo .p12 o .pfx original y su contraseña.",
                 0x80070005 or 0x80090010 => "El servidor no tiene permisos para abrir la clave privada del certificado.",
                 _ => $"No se pudo abrir el certificado .p12 o .pfx (código 0x{ex.HResult:X8})."
             });
