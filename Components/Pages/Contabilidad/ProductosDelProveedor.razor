@@ -58,7 +58,6 @@
 
     private List<ProductoLookupDetalleDto> _resultados = [];
     private string _busqueda = "";
-    private bool _buscando;
     private bool _error;
     private bool _disposed;
     private string? _mensaje;
@@ -78,7 +77,6 @@
 
     private async Task BuscarAsync()
     {
-        _buscando = true;
         _error = false;
         _mensaje = null;
         try
@@ -97,7 +95,6 @@
             _error = true;
             _mensaje = "No se pudo cargar el catálogo. Vuelva a pulsar Buscar.";
         }
-        finally { _buscando = false; }
     }
 
     public void Dispose() => _disposed = true;

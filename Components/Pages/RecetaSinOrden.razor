@@ -219,7 +219,6 @@
     private string mensaje = string.Empty;
     private bool esError;
     private bool cargando = true;
-    private bool buscando;
     private bool guardando;
     private string busquedaMedicamento = string.Empty;
 
@@ -282,10 +281,8 @@
     private async Task BuscarPacientesAsync()
     {
         if (string.IsNullOrWhiteSpace(filtroBusqueda)) { resultadosPacientes = []; return; }
-        buscando = true;
         try { resultadosPacientes = await ConsultaService.BuscarPacientesParaApuntesAsync(filtroBusqueda, criterioBusqueda); esError = false; }
         catch (Exception ex) { esError = true; mensaje = $"No se pudo buscar: {ex.Message}"; }
-        finally { buscando = false; }
     }
 
     private void SeleccionarPaciente(PacienteApunteHistoriaDto seleccionado)

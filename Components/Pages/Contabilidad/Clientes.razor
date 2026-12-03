@@ -2838,9 +2838,9 @@
         mostrarDropdownTipo = false;
     }
 
-    private void OnFiltroChanged(string valor)
+    private void OnFiltroChanged(string? valor)
     {
-        filtro = valor;
+        filtro = valor ?? string.Empty;
         paginaActual = 1;
     }
 

@@ -143,7 +143,7 @@
             <div class="kardex-search-row">
                 <div class="kardex-search">
                     <div class="input-group"><span class="input-group-text"><i class="bi bi-search" aria-hidden="true"></i></span>
-                        <input class="form-control" autocomplete="off" @bind="_textoBusquedaProd" @bind:event="oninput" @bind:after="BuscarMedicamentosAutoAsync" @onkeydown="OnBusquedaProdKeyDown"
+                        <input class="form-control" autocomplete="off" aria-busy="@(_buscandoProd ? "true" : "false")" @bind="_textoBusquedaProd" @bind:event="oninput" @bind:after="BuscarMedicamentosAutoAsync" @onkeydown="OnBusquedaProdKeyDown"
                                aria-label="Buscar fármacos" placeholder="Ingrese descripción o código del fármaco..." />
                     </div>
                 </div>

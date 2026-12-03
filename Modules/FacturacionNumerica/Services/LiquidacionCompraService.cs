@@ -989,7 +989,7 @@ public class LiquidacionCompraService
                 }).ToListAsync();
             aliadoPorCompra = aliadosPorCompra
                 .GroupBy(x => x.CodFactura)
-                .ToDictionary(x => x.Key, x => (x.First().Nombres, x.First().Apellidos, x.First().NombreEmpresa, x.First().Identificacion));
+                .ToDictionary(x => x.Key, x => ((string?)x.First().Nombres, (string?)x.First().Apellidos, (string?)x.First().NombreEmpresa, (string?)x.First().Identificacion));
         }
 
         var comprasConRetencionDetalle = await context.ComprasRetValor
