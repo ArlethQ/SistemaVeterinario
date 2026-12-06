@@ -316,7 +316,7 @@
                                 {
                                     <tr>
                                         <td colspan="10" class="text-center text-muted py-4">
-                                            No hay órdenes en curso en este momento.
+                                            No hay órdenes en espera para esta fecha.
                                         </td>
                                     </tr>
                                 }
@@ -665,9 +665,8 @@
     private OrdenAtencionResumenDto? _ordenTicket;
     private List<OrdenAtencionResumenDto> OrdenesMostradas =>
         _ordenes
-            .Where(o => o.Estado != "T" && o.Estado != "I")
-            .OrderBy(o => Array.FindIndex(EstadosClinicos, estado => estado.Clave == ObtenerEstadoClinico(o)))
-            .ThenBy(o => o.IdOrden)
+            .Where(o => ObtenerEstadoClinico(o) == "ESPERA")
+            .OrderBy(o => o.IdOrden)
             .ToList();
 
     private string ObtenerSiguienteTurnoPreview()

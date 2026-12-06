@@ -1,5 +1,6 @@
 @inject IConsultaExternaService ConsultaService
 @inject IKardexService KardexService
+@inject IQuirofanoService QuirofanoService
 @inject SessionStateService Session
 
 @if (!string.IsNullOrWhiteSpace(_mensaje))
@@ -31,20 +32,83 @@
                             </select>
                         </label>
                     }
-                    <label class="small fw-semibold">
-                        @EtiquetaProducto
-                        <select class="form-select mt-1" @bind="_nueva.IdProducto">
-                            <option value="0">Seleccione @EtiquetaProducto.ToLowerInvariant()...</option>
-                            @foreach (var producto in _catalogo)
-                            {
-                                var sinStock = !producto.TieneStockDisponible;
-                                var textoStock = producto.ControlaInventario
-                                    ? (sinStock ? $" — SIN STOCK (0 {producto.UnidadMedida})" : $" — Stock: {producto.StockDisponible:0.##} {producto.UnidadMedida}")
-                                    : string.Empty;
-                                <option value="@producto.Id" disabled="@sinStock">@producto.Descripcion@textoStock</option>
-                            }
-                        </select>
-                    </label>
+                    <div class="position-relative">
+                        <label class="form-label small fw-semibold mb-1">@EtiquetaProducto</label>
+                        <div class="input-group input-group-sm">
+                            <input type="text"
+                                   class="form-control"
+                                   autocomplete="off"
+                                   placeholder="Clic o escribe para buscar @EtiquetaProducto.ToLowerInvariant()..."
+                                   value="@_textoBusquedaProd"
+                                   @onfocus="AbrirDropdownProd"
+                                   @onblur="CerrarDropdownProdAsync"
+                                   @oninput="OnFiltroProdInput" />
+                            <button type="button" class="btn btn-outline-secondary" @onmousedown:preventDefault @onclick="ToggleDropdownProd" title="Mostrar lista">
+                                <i class="bi bi-chevron-down"></i>
+                            </button>
+                        </div>
+                        @if (_mostrarDropdownProd)
+                        {
+                            var opciones = FiltrarCatalogoProd();
+                            <div class="list-group position-absolute start-0 bg-white border rounded-3 shadow-lg mt-1"
+                                 style="z-index: 1065; min-width: 100%; width: max(100%, 420px); max-width: 90vw; max-height: 260px; overflow-y: auto;">
+                                @if (opciones.Count == 0)
+                                {
+                                    <div class="list-group-item py-2 px-3 text-muted small">No se encontraron productos en esta categoría.</div>
+                                }
+                                else
+                                {
+                                    @foreach (var producto in opciones)
+                                    {
+                                        var p = producto;
+                                        var sinStock = p.ControlaInventario && !p.TieneStockDisponible;
+                                        var activo = p.Id == _nueva.IdProducto;
+                                        <button type="button"
+                                                disabled="@sinStock"
+                                                class="list-group-item list-group-item-action py-2 px-3 small d-flex justify-content-between align-items-center gap-2 text-start @(activo ? "active" : "") @(sinStock ? "opacity-50" : "")"
+                                                @onmousedown="() => SeleccionarProducto(p)">
+                                            <span class="fw-semibold" style="white-space: normal;">@p.Descripcion</span>
+                                            @if (p.ControlaInventario)
+                                            {
+                                                if (sinStock)
+                                                {
+                                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle text-nowrap">SIN STOCK (0 @p.UnidadMedida)</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="badge @(activo ? "bg-white text-primary" : "bg-success-subtle text-success border border-success-subtle") text-nowrap">Stock: @p.StockDisponible.ToString("0.##") @p.UnidadMedida</span>
+                                                }
+                                            }
+                                            else
+                                            {
+                                                <span class="badge bg-secondary-subtle text-secondary border text-nowrap">Sin inventario</span>
+                                            }
+                                        </button>
+                                    }
+                                }
+                            </div>
+                        }
+                    </div>
+                    @{
+                        var prodActual = _catalogo.FirstOrDefault(x => x.Id == _nueva.IdProducto);
+                    }
+                    @if (prodActual is { ControlaInventario: true })
+                    {
+                        <div class="bg-light border rounded-3 p-2 small">
+                            <div class="d-flex align-items-center justify-content-between gap-2">
+                                <label class="fw-semibold mb-0">Cantidad a descargar</label>
+                                <div class="input-group input-group-sm" style="max-width: 170px;">
+                                    <input type="number" step="0.01" min="0.01" max="@prodActual.StockDisponible"
+                                           class="form-control text-center fw-bold @(_cantidadDescarga > prodActual.StockDisponible ? "is-invalid" : "")"
+                                           @bind="_cantidadDescarga" />
+                                    <span class="input-group-text bg-white fw-semibold">@prodActual.UnidadMedida</span>
+                                </div>
+                            </div>
+                            <div class="text-muted mt-1" style="font-size: 0.74rem;">
+                                Disponible en sucursal: <strong class="text-success">@prodActual.StockDisponible.ToString("0.##") @prodActual.UnidadMedida</strong>
+                            </div>
+                        </div>
+                    }
                     <div class="row g-2">
                         <label class="col-sm-6 small fw-semibold">
                             Fecha de aplicación
@@ -142,6 +206,48 @@
     private List<CatalogoItemGenericoDto> _catalogo = [];
     private List<VacunaPacienteDto> _vacunas = [];
     private VacunaPacienteDto _nueva = new();
+    private decimal _cantidadDescarga = 1m;
+    private bool _mostrarDropdownProd;
+    private string _textoBusquedaProd = string.Empty;
+
+    private void AbrirDropdownProd() => _mostrarDropdownProd = true;
+
+    private void ToggleDropdownProd() => _mostrarDropdownProd = !_mostrarDropdownProd;
+
+    private async Task CerrarDropdownProdAsync()
+    {
+        await Task.Delay(180);
+        _mostrarDropdownProd = false;
+    }
+
+    private void OnFiltroProdInput(ChangeEventArgs e)
+    {
+        _textoBusquedaProd = e.Value?.ToString() ?? string.Empty;
+        _mostrarDropdownProd = true;
+        var exacto = _catalogo.FirstOrDefault(x => x.Descripcion.Equals(_textoBusquedaProd.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (exacto is null)
+            _nueva.IdProducto = 0;
+    }
+
+    private List<CatalogoItemGenericoDto> FiltrarCatalogoProd()
+    {
+        var q = _textoBusquedaProd.Trim();
+        var prodSel = _catalogo.FirstOrDefault(x => x.Id == _nueva.IdProducto);
+        if (string.IsNullOrWhiteSpace(q) || (prodSel is not null && prodSel.Descripcion.Equals(q, StringComparison.OrdinalIgnoreCase)))
+            return _catalogo;
+        return _catalogo.Where(p => p.Descripcion.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    private void SeleccionarProducto(CatalogoItemGenericoDto prod)
+    {
+        if (prod.ControlaInventario && !prod.TieneStockDisponible) return;
+        _nueva.IdProducto = prod.Id;
+        _textoBusquedaProd = prod.Descripcion;
+        _mostrarDropdownProd = false;
+        _cantidadDescarga = prod.ControlaInventario
+            ? Math.Min(1m, prod.StockDisponible > 0 ? prod.StockDisponible : 1m)
+            : 1m;
+    }
 
     private string TipoEfectivo => !string.IsNullOrWhiteSpace(TipoFijo)
         ? TipoFijo!
@@ -175,6 +281,9 @@
             _tipoCatalogoCargado = TipoEfectivo;
             _catalogo = await ConsultaService.ObtenerCatalogoVacunasPorTipoAsync(TipoEfectivo, Session.Localidad);
             _nueva.IdProducto = 0;
+            _textoBusquedaProd = string.Empty;
+            _mostrarDropdownProd = false;
+            _cantidadDescarga = 1m;
         }
 
         if (Nhcl > 0 && Nhcl != _nhclCargado)
@@ -215,6 +324,9 @@
         _tipoCatalogoCargado = TipoEfectivo;
         _catalogo = await ConsultaService.ObtenerCatalogoVacunasPorTipoAsync(TipoEfectivo, Session.Localidad);
         _nueva.IdProducto = 0;
+        _textoBusquedaProd = string.Empty;
+        _mostrarDropdownProd = false;
+        _cantidadDescarga = 1m;
     }
 
     private async Task GuardarAsync()
@@ -223,10 +335,23 @@
         if (Nhcl <= 0) { MostrarError("Seleccione un paciente."); return; }
         if (_nueva.IdProducto <= 0) { MostrarError("Seleccione la vacuna o producto aplicado."); return; }
         var prodSel = _catalogo.FirstOrDefault(x => x.Id == _nueva.IdProducto);
-        if (prodSel is not null && !prodSel.TieneStockDisponible)
+        if (prodSel is { ControlaInventario: true })
         {
-            MostrarError($"No hay stock disponible de '{prodSel.Descripcion}' en esta sucursal.");
-            return;
+            if (!prodSel.TieneStockDisponible)
+            {
+                MostrarError($"No hay stock disponible de '{prodSel.Descripcion}' en esta sucursal.");
+                return;
+            }
+            if (_cantidadDescarga <= 0m)
+            {
+                MostrarError("Ingrese una cantidad mayor a cero para descargar del inventario.");
+                return;
+            }
+            if (_cantidadDescarga > prodSel.StockDisponible)
+            {
+                MostrarError($"Stock insuficiente de '{prodSel.Descripcion}' (disponible: {prodSel.StockDisponible:0.##} {prodSel.UnidadMedida}).");
+                return;
+            }
         }
         if (_nueva.Fecha.Date > DateTime.Today) { MostrarError("La fecha de aplicación no puede ser futura."); return; }
         if (_nueva.FechaRevacunacion.HasValue && _nueva.FechaRevacunacion.Value.Date < _nueva.Fecha.Date)
@@ -244,12 +369,54 @@
             _nueva.Orden = IdOrden > 0 ? IdOrden : _idOrdenResuelto;
             int clienteId = IdCliente > 0 ? IdCliente : _idClienteResuelto;
 
+            bool descargado = false;
+            if (prodSel is { ControlaInventario: true })
+            {
+                int sede = Session.Localidad > 0 ? Session.Localidad : 1;
+                var modulo = TipoEfectivo switch
+                {
+                    "Desparasitación" => "Desparasitacion",
+                    "Antiparasitario externo" => "Antiparasitario",
+                    _ => "Vacunacion"
+                };
+                var prodQui = new ProductoQuirofanoDto
+                {
+                    OrdenId = _nueva.Orden,
+                    Nhcl = Nhcl,
+                    CodigoProd = prodSel.Id.ToString(),
+                    ProdDescripcion = prodSel.Descripcion,
+                    PrecioProd = 0m,
+                    StockProd = (int)Math.Ceiling(prodSel.StockDisponible),
+                    CantProd = _cantidadDescarga,
+                    Via = "APL",
+                    Hora = DateTime.Now.ToString("HH:mm"),
+                    IndicacionesProd = $"{TipoEfectivo}: {prodSel.Descripcion} ({_cantidadDescarga:0.##} {prodSel.UnidadMedida})",
+                    Modulo = modulo,
+                    ClaveConsumoFicha = $"Procedimiento/{_nueva.Orden}/{modulo}/{prodSel.Id}",
+                    MedMedida = prodSel.UnidadMedida,
+                    Iniciales = Session.CurrentUser?.Iniciales ?? "AU",
+                    Funcion = "Procedimientos",
+                    Funcionario = Session.CurrentUser?.NombreCompleto ?? "Auxiliar"
+                };
+                descargado = await QuirofanoService.AgregarProductoQuirofanoAsync(prodQui, Session.IdUser, sede, "QUI");
+                if (!descargado)
+                {
+                    MostrarError($"No se pudo descargar '{prodSel.Descripcion}' del inventario. Verifique el stock disponible.");
+                    return;
+                }
+            }
+
             await ConsultaService.AgregarVacunaAsync(_nueva, Session.IdUser, clienteId);
             _vacunas = await ConsultaService.ObtenerVacunasPacienteAsync(Nhcl);
             _catalogo = await ConsultaService.ObtenerCatalogoVacunasPorTipoAsync(TipoEfectivo, Session.Localidad);
             _nueva = CrearNuevaVacuna();
+            _textoBusquedaProd = string.Empty;
+            _mostrarDropdownProd = false;
+            _cantidadDescarga = 1m;
             _esError = false;
-            _mensaje = "Registro guardado correctamente.";
+            _mensaje = descargado
+                ? $"{TipoEfectivo} registrada y descargada del inventario correctamente."
+                : $"{TipoEfectivo} registrada correctamente (sin control de inventario).";
             if (OnGuardado.HasDelegate)
                 await OnGuardado.InvokeAsync();
         }

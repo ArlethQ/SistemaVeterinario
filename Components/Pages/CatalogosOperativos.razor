@@ -531,9 +531,16 @@
         !string.IsNullOrWhiteSpace(_filtroIva) ||
         !string.IsNullOrWhiteSpace(_filtroEstado);
 
+    private static bool EsCategoriaMixta(CatalogoOperativoDto g) =>
+        g.Descripcion.Equals("Procedimientos", StringComparison.OrdinalIgnoreCase);
+
     private IEnumerable<CatalogoOperativoDto> GruposParaFiltro =>
         _tipo == "productos" && !string.IsNullOrWhiteSpace(_filtroTipo)
-            ? _grupos.Where(g => _filtroTipo == "S" ? g.Tipo == "S" : (g.Tipo == "B" || string.IsNullOrEmpty(g.Tipo)))
+            ? _grupos.Where(g =>
+                EsCategoriaMixta(g) ||
+                (_filtroTipo == "S"
+                    ? (g.Tipo == "S" || _items.Any(p => p.IdGrupo == g.Id && p.EsServicio))
+                    : (g.Tipo == "B" || string.IsNullOrEmpty(g.Tipo) || _items.Any(p => p.IdGrupo == g.Id && !p.EsServicio))))
             : _grupos;
 
     private IEnumerable<CatalogoOperativoDto> SubgruposParaFiltro
@@ -553,7 +560,9 @@
 
     private IEnumerable<CatalogoOperativoDto> CategoriasDisponibles =>
         _tipo == "productos"
-            ? _grupos.Where(g => _edit.Tipo == "S" ? (g.Tipo == "S") : (g.Tipo == "B" || string.IsNullOrEmpty(g.Tipo)))
+            ? _grupos.Where(g =>
+                EsCategoriaMixta(g) ||
+                (_edit.Tipo == "S" ? g.Tipo == "S" : (g.Tipo == "B" || string.IsNullOrEmpty(g.Tipo))))
             : _grupos;
     private IEnumerable<CatalogoOperativoDto> SubcategoriasDisponibles => _subgrupos.Where(x => x.IdGrupo == _edit.IdGrupo);
 

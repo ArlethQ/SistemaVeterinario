@@ -8,6 +8,7 @@
 @inject IAdministracionClinicaService AdminClinicaService
 @inject IEFactCatalogService EFactCatalog
 @inject IFarmaciaService FarmaciaService
+@inject IQuirofanoService QuirofanoService
 @inject ILogger<FichaMedica> Logger
 @inject IReportExportService ReportService
 @inject SessionStateService Session
@@ -895,9 +896,9 @@
                             <div class="col-md-3">
                                 <label class="form-label small fw-semibold">Cant. y Presentación</label>
                                 <div class="input-group input-group-sm">
-                                    <input type="number" min="1" step="1" class="form-control" style="max-width: 72px;" onkeydown="return event.key !== '-'"
-                                           @bind="_cantidadAplicado" />
-                                    <select class="form-select" @bind="_modoAplicado">
+                                    <input type="number" min="1" step="1" max="@MaxCantidadAplicadoAttr" class="form-control" style="max-width: 72px;" onkeydown="return event.key !== '-'"
+                                           @bind="_cantidadAplicado" @bind:event="oninput" @bind:after="AjustarCantidadAplicadoAlMaximo" />
+                                    <select class="form-select" @bind="_modoAplicado" @bind:after="AjustarCantidadAplicadoAlMaximo">
                                         <option value="UNIDAD">@UnidadProductoAplicado</option>
                                         @if (FactorProductoAplicado > 1m)
                                         {
@@ -905,6 +906,12 @@
                                         }
                                     </select>
                                 </div>
+                                @if (_productoAplicadoSeleccionado is { ControlaInventario: true })
+                                {
+                                    <small class="text-muted d-block mt-1" style="font-size:.72rem;">
+                                        Máx. disponible: <strong class="text-success">@MaxCantidadAplicado.ToString("0.##") @(_modoAplicado == "PAQUETE" && FactorProductoAplicado > 1m ? "Paq." : UnidadProductoAplicado)</strong>
+                                    </small>
+                                }
                                 @if (_modoAplicado == "PAQUETE" && FactorProductoAplicado > 1m)
                                 {
                                     <small class="text-primary d-block mt-1 fw-semibold" style="font-size:.72rem;">
@@ -1341,17 +1348,30 @@
                             </div>
                             <div class="col-md-4">
                                 <label class="form-label small fw-semibold">Biológico / Producto</label>
-                                <select class="form-select form-select-sm" @bind="NuevaVacuna.IdProducto">
+                                <select class="form-select form-select-sm" @bind="NuevaVacuna.IdProducto" @bind:after="OnProductoVacunaChanged">
                                     <option value="0">Seleccione</option>
                                     @foreach (var producto in CatalogoVacunas)
                                     {
-                                        var sinStock = !producto.TieneStockDisponible;
+                                        var sinStock = producto.ControlaInventario && !producto.TieneStockDisponible;
                                         var textoStock = producto.ControlaInventario
                                             ? (sinStock ? $" — SIN STOCK (0 {producto.UnidadMedida})" : $" — Stock: {producto.StockDisponible:0.##} {producto.UnidadMedida}")
-                                            : string.Empty;
+                                            : " — Sin inventario";
                                         <option value="@producto.Id" disabled="@sinStock">@producto.Descripcion@textoStock</option>
                                     }
                                 </select>
+                                @{
+                                    var prodVacSel = CatalogoVacunas.FirstOrDefault(x => x.Id == NuevaVacuna.IdProducto);
+                                }
+                                @if (prodVacSel is { ControlaInventario: true })
+                                {
+                                    <div class="input-group input-group-sm mt-1">
+                                        <span class="input-group-text">Cant.</span>
+                                        <input type="number" step="0.01" min="0.01" max="@prodVacSel.StockDisponible"
+                                               class="form-control text-center @(_cantidadVacunaDescarga > prodVacSel.StockDisponible ? "is-invalid" : "")"
+                                               @bind="_cantidadVacunaDescarga" />
+                                        <span class="input-group-text">@prodVacSel.UnidadMedida</span>
+                                    </div>
+                                }
                             </div>
                             <div class="col-md-3">
                                 <label class="form-label small fw-semibold">Próx. Refuerzo</label>
@@ -2297,11 +2317,22 @@
         MensajeAlerta = null;
     }
 
+    private decimal _cantidadVacunaDescarga = 1m;
+
+    private void OnProductoVacunaChanged()
+    {
+        var prod = CatalogoVacunas.FirstOrDefault(x => x.Id == NuevaVacuna.IdProducto);
+        _cantidadVacunaDescarga = prod is { ControlaInventario: true }
+            ? Math.Min(1m, prod.StockDisponible > 0 ? prod.StockDisponible : 1m)
+            : 1m;
+    }
+
     private async Task OnTipoVacunaChangedAsync()
     {
         var tipo = string.IsNullOrWhiteSpace(NuevaVacuna.Tipo) ? "Vacunación" : NuevaVacuna.Tipo;
         CatalogoVacunas = await ConsultaService.ObtenerCatalogoVacunasPorTipoAsync(tipo, Session.Localidad);
         NuevaVacuna.IdProducto = 0;
+        _cantidadVacunaDescarga = 1m;
     }
 
     private async Task AgregarVacunaAsync()
@@ -2316,11 +2347,26 @@
         }
 
         var prodVac = CatalogoVacunas.FirstOrDefault(x => x.Id == NuevaVacuna.IdProducto);
-        if (prodVac is not null && !prodVac.TieneStockDisponible)
+        if (prodVac is { ControlaInventario: true })
         {
-            EsError = true;
-            MensajeAlerta = $"No hay stock disponible de '{prodVac.Descripcion}' en esta sucursal.";
-            return;
+            if (!prodVac.TieneStockDisponible)
+            {
+                EsError = true;
+                MensajeAlerta = $"No hay stock disponible de '{prodVac.Descripcion}' en esta sucursal.";
+                return;
+            }
+            if (_cantidadVacunaDescarga <= 0m)
+            {
+                EsError = true;
+                MensajeAlerta = "Ingrese una cantidad mayor a cero para descargar del inventario.";
+                return;
+            }
+            if (_cantidadVacunaDescarga > prodVac.StockDisponible)
+            {
+                EsError = true;
+                MensajeAlerta = $"Stock insuficiente de '{prodVac.Descripcion}' (disponible: {prodVac.StockDisponible:0.##} {prodVac.UnidadMedida}).";
+                return;
+            }
         }
 
         if (NuevaVacuna.FechaRevacunacion.HasValue && NuevaVacuna.FechaRevacunacion.Value.Date < DateTime.Today)
@@ -2340,9 +2386,53 @@
         try
         {
             var tipoActual = string.IsNullOrWhiteSpace(NuevaVacuna.Tipo) ? "Vacunación" : NuevaVacuna.Tipo;
+            bool descargado = false;
+            if (prodVac is { ControlaInventario: true })
+            {
+                int sede = Session.Localidad > 0 ? Session.Localidad : 1;
+                var modulo = tipoActual switch
+                {
+                    "Desparasitación" => "Desparasitacion",
+                    "Antiparasitario externo" => "Antiparasitario",
+                    _ => "Vacunacion"
+                };
+                var prodQui = new ProductoQuirofanoDto
+                {
+                    OrdenId = ordenTarget,
+                    Nhcl = nhclTarget,
+                    CodigoProd = prodVac.Id.ToString(),
+                    ProdDescripcion = prodVac.Descripcion,
+                    PrecioProd = 0m,
+                    StockProd = (int)Math.Ceiling(prodVac.StockDisponible),
+                    CantProd = _cantidadVacunaDescarga,
+                    Via = "APL",
+                    Hora = DateTime.Now.ToString("HH:mm"),
+                    IndicacionesProd = $"{tipoActual}: {prodVac.Descripcion} ({_cantidadVacunaDescarga:0.##} {prodVac.UnidadMedida})",
+                    Modulo = modulo,
+                    ClaveConsumoFicha = $"Anamnesis/{ordenTarget}/{modulo}/{prodVac.Id}",
+                    MedMedida = prodVac.UnidadMedida,
+                    Iniciales = Session.CurrentUser?.Iniciales ?? "MD",
+                    Funcion = "Consulta",
+                    Funcionario = Session.CurrentUser?.NombreCompleto ?? "Médico"
+                };
+                descargado = await QuirofanoService.AgregarProductoQuirofanoAsync(prodQui, idUser, sede, "QUI");
+                if (!descargado)
+                {
+                    EsError = true;
+                    MensajeAlerta = $"No se pudo descargar '{prodVac.Descripcion}' del inventario. Verifique el stock disponible.";
+                    return;
+                }
+            }
+
             await ConsultaService.AgregarVacunaAsync(NuevaVacuna, idUser, clienteTarget);
             NuevaVacuna = new VacunaPacienteDto { Tipo = tipoActual };
+            _cantidadVacunaDescarga = 1m;
             Vacunas = await ConsultaService.ObtenerVacunasPacienteAsync(nhclTarget);
+            CatalogoVacunas = await ConsultaService.ObtenerCatalogoVacunasPorTipoAsync(tipoActual, Session.Localidad);
+            EsError = false;
+            MensajeAlerta = descargado
+                ? $"{tipoActual} registrada y descargada del inventario correctamente."
+                : $"{tipoActual} registrada correctamente (sin control de inventario).";
             CatalogoVacunas = await ConsultaService.ObtenerCatalogoVacunasPorTipoAsync(tipoActual, Session.Localidad);
             EsError = false;
             MensajeAlerta = null;
@@ -2466,12 +2556,51 @@
                 .ToList();
     }
 
+    private decimal StockDisponibleConPrioridadConsulta(FarmaciaStockSedeItemDto? prod)
+    {
+        if (prod is null || !prod.ControlaInventario) return 0m;
+        var codStr = prod.CodigoProducto.ToString();
+        var enRecetaEstaOrden = RecetaItems
+            .Where(r => r.Sec > 0 && string.Equals(r.Tipo, "M", StringComparison.OrdinalIgnoreCase) && r.CodigoProd == codStr)
+            .Sum(r => r.Cantidad);
+        return Math.Min(prod.StockFisico, prod.StockLibre + enRecetaEstaOrden);
+    }
+
+    private decimal MaxCantidadAplicado
+    {
+        get
+        {
+            if (_productoAplicadoSeleccionado is not { ControlaInventario: true }) return 99999m;
+            var dispBase = StockDisponibleConPrioridadConsulta(_productoAplicadoSeleccionado);
+            if (_modoAplicado == "PAQUETE" && FactorProductoAplicado > 1m)
+                return Math.Floor(dispBase / FactorProductoAplicado);
+            return dispBase;
+        }
+    }
+
+    private string? MaxCantidadAplicadoAttr =>
+        _productoAplicadoSeleccionado is { ControlaInventario: true }
+            ? MaxCantidadAplicado.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)
+            : null;
+
+    private void AjustarCantidadAplicadoAlMaximo()
+    {
+        if (_cantidadAplicado < 0m) _cantidadAplicado = 0m;
+        if (_productoAplicadoSeleccionado is { ControlaInventario: true })
+        {
+            var max = MaxCantidadAplicado;
+            if (_cantidadAplicado > max)
+                _cantidadAplicado = max;
+        }
+    }
+
     private void SeleccionarProductoAplicado(FarmaciaStockSedeItemDto prod)
     {
         _productoAplicadoSeleccionado = prod;
         _modoAplicado = "UNIDAD";
         _filtroAplicado = prod.NombreProducto;
         _mostrarSugerenciasAplicado = false;
+        AjustarCantidadAplicadoAlMaximo();
     }
 
     private void LimpiarProductoAplicado()
@@ -2523,18 +2652,35 @@
         }
 
         decimal cantidadBase = CantidadBaseAplicadoCalculada;
+        decimal stockConPrioridad = StockDisponibleConPrioridadConsulta(_productoAplicadoSeleccionado);
+        if (_productoAplicadoSeleccionado.ControlaInventario && cantidadBase > stockConPrioridad)
+        {
+            _cantidadAplicado = MaxCantidadAplicado;
+            EsError = true;
+            MensajeAlerta = $"Stock insuficiente: máximo disponible {stockConPrioridad:0.##} {_productoAplicadoSeleccionado.UnidadMedida}.";
+            return;
+        }
+
+        int idUser = Session.CurrentUser?.UserNumero ?? 1;
+        var codProdStr = _productoAplicadoSeleccionado.CodigoProducto.ToString();
+        List<RecetaMedicamentoItemDto> recetaReajustada = [];
         if (_productoAplicadoSeleccionado.ControlaInventario && cantidadBase > _productoAplicadoSeleccionado.StockLibre)
         {
-            EsError = true;
-            MensajeAlerta = $"Stock insuficiente: disponible {_productoAplicadoSeleccionado.StockLibre:0.##} {_productoAplicadoSeleccionado.UnidadMedida}.";
-            return;
+            // Prioridad a lo aplicado en consulta: liberar temporalmente la reserva de receta de esta orden para este producto
+            recetaReajustada = RecetaItems
+                .Where(r => r.Sec > 0 && string.Equals(r.Tipo, "M", StringComparison.OrdinalIgnoreCase) && r.CodigoProd == codProdStr)
+                .ToList();
+            foreach (var r in recetaReajustada)
+            {
+                await ConsultaService.EliminarMedicamentoRecetaAsync(r.Sec);
+            }
         }
 
         var nuevoAplicado = new RecetaMedicamentoItemDto
         {
             IdOrden = ordenTarget,
             Nhcl = nhclTarget,
-            CodigoProd = _productoAplicadoSeleccionado.CodigoProducto.ToString(),
+            CodigoProd = codProdStr,
             Descripcionamento = _productoAplicadoSeleccionado.NombreProducto,
             Cantidad = cantidadBase,
             CantidadLetras = $"{cantidadBase:0.##} {UnidadProductoAplicado}",
@@ -2542,10 +2688,25 @@
             Tipo = "C"
         };
 
-        int idUser = Session.CurrentUser?.UserNumero ?? 1;
         var res = await ConsultaService.AgregarAplicadoConsultaAsync(nuevoAplicado, idUser, Session.Localidad);
+
+        // Volver a registrar las líneas de receta (ahora solo reservarán el stock sobrante para facturación/compra)
+        if (recetaReajustada.Count > 0)
+        {
+            foreach (var r in recetaReajustada)
+            {
+                r.IdOrden = ordenTarget;
+                r.Nhcl = nhclTarget;
+                r.Tipo = "M";
+                await ConsultaService.AgregarMedicamentoRecetaAsync(r, idUser, Session.Localidad);
+            }
+            RecetaItems = await ConsultaService.ObtenerRecetaOrdenAsync(ordenTarget);
+        }
+
         EsError = !res.Exito;
-        MensajeAlerta = res.Mensaje;
+        MensajeAlerta = res.Exito && recetaReajustada.Count > 0
+            ? $"{res.Mensaje} Se priorizó la medicación aplicada en consulta y se reajustó la reserva de receta según el stock restante."
+            : res.Mensaje;
         if (res.Exito)
         {
             LimpiarProductoAplicado();
@@ -2788,6 +2949,7 @@
             ActualizarCantidadLetras();
             _mostrarSugerenciasMed = false;
             RecetaItems = await ConsultaService.ObtenerRecetaOrdenAsync(ordenTarget);
+            await RecargarStockAplicadoSedeAsync();
             EsError = false;
             MensajeAlerta = "Medicamento agregado a la receta.";
         }
@@ -2815,6 +2977,7 @@
             int ordenTarget = Ficha.MedOrden > 0 ? Ficha.MedOrden : IdOrden;
             await ConsultaService.EliminarMedicamentoRecetaAsync(sec);
             RecetaItems = await ConsultaService.ObtenerRecetaOrdenAsync(ordenTarget);
+            await RecargarStockAplicadoSedeAsync();
             EsError = false;
             MensajeAlerta = null;
         }
