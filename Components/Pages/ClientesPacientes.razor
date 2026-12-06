@@ -376,7 +376,7 @@
                                                     NHCL #@_mascotaResumen.MasNhcl
                                                 </span>
                                                 <span class="pet-kind @(_mascotaResumen.MasOrigen == "T" ? "wild" : "domestic")">
-                                                    @(_mascotaResumen.MasOrigen == "T" ? "Fauna Silvestre (TUERI)" : "Mascota Doméstica (HDEV)")
+                                                    @(_mascotaResumen.MasOrigen == "T" ? "Fauna Silvestre" : "Mascota Doméstica (HDEV)")
                                                 </span>
                                                 @if (_mascotaResumen.Fallecido)
                                                 {
@@ -516,7 +516,7 @@
                                                     @if (_mascotaResumen.MasOrigen == "T")
                                                     {
                                                         <div class="mt-3 pt-3 border-top">
-                                                            <small class="text-uppercase fw-bold text-success d-block mb-1">Datos de Fauna Silvestre (TUERI)</small>
+                                                            <small class="text-uppercase fw-bold text-success d-block mb-1">Datos de Fauna Silvestre</small>
                                                             <div class="info-data-grid">
                                                                 <div class="info-item">
                                                                     <span class="info-label">Nombre Científico</span>
@@ -2294,7 +2294,7 @@
 
                                 @if (_mascotaEditando.MasOrigen == "T")
                                 {
-                                    <div class="col-12 form-section-title mt-3">Información de fauna silvestre (TUERI)</div>
+                                    <div class="col-12 form-section-title mt-3">Información de fauna silvestre</div>
                                     <div class="col-md-4"><label class="form-label small fw-bold">Clase</label><select class="form-select form-select-sm" value="@_mascotaEditando.TueClase" @onchange="CambiarClaseTueriAsync"><option value="">Seleccione</option>@foreach (var x in _clasesTueri){<option value="@x.Id">@x.Descripcion</option>}</select></div>
                                     <div class="col-md-8"><label class="form-label small fw-bold">Nombre científico / común</label><select class="form-select form-select-sm" @bind="_mascotaEditando.TueCientifico"><option value="">Seleccione</option>@foreach (var x in _nombresCientificos){<option value="@x.Id">@x.Descripcion</option>}</select></div>
                                     <div class="col-md-4"><label class="form-label small fw-bold">Otra clase</label><InputText class="form-control form-control-sm" @bind-Value="_mascotaEditando.TueOtraClase" /></div>

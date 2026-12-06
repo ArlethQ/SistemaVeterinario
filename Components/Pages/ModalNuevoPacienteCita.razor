@@ -406,7 +406,7 @@ else if (_pasoActual == PasoModal.FormularioMascota)
                         <label class="form-label small fw-bold">Origen Institucional</label>
                         <select class="form-select form-select-sm fw-bold" @bind="_mascotaEditando.MasOrigen">
                             <option value="M">Mascota Doméstica</option>
-                            <option value="T">Fauna Silvestre (TUERI)</option>
+                            <option value="T">Fauna Silvestre</option>
                         </select>
                     </div>
                     <div class="col-md-8">
@@ -472,7 +472,7 @@ else if (_pasoActual == PasoModal.FormularioMascota)
 
                     @if (_mascotaEditando.MasOrigen == "T")
                     {
-                        <div class="col-12 form-section-title mt-2">Información de fauna silvestre (TUERI)</div>
+                        <div class="col-12 form-section-title mt-2">Información de fauna silvestre</div>
                         <div class="col-md-4">
                             <label class="form-label small fw-bold">Clase</label>
                             <select class="form-select form-select-sm" value="@_mascotaEditando.TueClase" @onchange="CambiarClaseTueriAsync">
