@@ -1969,6 +1969,19 @@
             _stockAplicadoSede = (await FarmaciaService.ObtenerStockSedeDetalladoAsync(sede, incluirSinInventario: true))
                 .Where(x => !x.ControlaInventario || x.StockLibre > 0)
                 .ToList();
+            if (_productoAplicadoSeleccionado is not null)
+            {
+                var actualizado = _stockAplicadoSede.FirstOrDefault(x => x.CodigoProducto == _productoAplicadoSeleccionado.CodigoProducto);
+                if (actualizado is not null)
+                {
+                    _productoAplicadoSeleccionado = actualizado;
+                    AjustarCantidadAplicadoAlMaximo();
+                }
+                else
+                {
+                    LimpiarProductoAplicado();
+                }
+            }
         }
         catch (Exception ex)
         {
