@@ -1893,7 +1893,7 @@ public partial class HospitalizacionService : IHospitalizacionService
 
     public async Task<Dictionary<int, TiemposEtapasOrdenDto>> ObtenerTiemposEtapasOrdenesAsync(IEnumerable<int> idsOrdenes)
     {
-        var ids = idsOrdenes.Where(id => id > 0).Distinct().Take(250).ToList();
+        var ids = idsOrdenes.Where(id => id > 0).Distinct().Take(1000).ToList();
         if (ids.Count == 0) return new();
 
         const string sql = @"

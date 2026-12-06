@@ -1,4 +1,5 @@
 @page "/admision/ordenes"
+@implements IDisposable
 @using HosvetKardex.Web.Models
 @using HosvetKardex.Web.Services
 @inject IAdmisionFacturacionService AdmisionService
@@ -954,18 +955,25 @@
         Etapa = a.Etapa
     };
 
-    private static string ClasificarOrdenActiva(OrdenActivaResumenDto a)
+    private string ClasificarOrdenActiva(OrdenActivaResumenDto a)
     {
         var est = a.Estado.Trim();
-        var et = (a.Etapa ?? string.Empty).Trim();
+        _tiemposEtapas.TryGetValue(a.OrdenAtencionId, out var t);
+
         if (est == "A")
-            return et.Contains("Consulta", StringComparison.OrdinalIgnoreCase) && !et.Contains("Triaje", StringComparison.OrdinalIgnoreCase)
-                ? "ESPERA_CONSULTA"
-                : "ESPERA";
+        {
+            if (t?.FinTriaje is not null && t.InicioConsulta is null && !a.EsProcedimiento)
+                return "ESPERA_CONSULTA";
+            return "ESPERA";
+        }
         if (est == "E")
-            return et.Contains("Triaje", StringComparison.OrdinalIgnoreCase)
-                ? "TRIAJE"
-                : "CONSULTA";
+        {
+            if (t?.InicioTriaje is not null && t.FinTriaje is null)
+                return "TRIAJE";
+            if (t?.FinTriaje is not null && t.InicioConsulta is null && !a.EsProcedimiento)
+                return "ESPERA_CONSULTA";
+            return "CONSULTA";
+        }
         return "OTRO";
     }
 
@@ -1033,7 +1041,8 @@
             _esError = false;
             _mensajeAlerta = $"✓ Orden #{orden.IdOrden} ({orden.Mascota}) marcada como finalizada.";
             KardexService.InvalidarCacheOrdenesActivas();
-            await CargarOrdenesAsync();
+            KardexService.InvalidarCacheOrdenesActivas();
+        await CargarOrdenesAsync();
         }
     }
 
@@ -1045,7 +1054,8 @@
             _esError = false;
             _mensajeAlerta = $"⏳ Orden #{orden.IdOrden} ({orden.Mascota}) devuelta a sala de espera.";
             KardexService.InvalidarCacheOrdenesActivas();
-            await CargarOrdenesAsync();
+            KardexService.InvalidarCacheOrdenesActivas();
+        await CargarOrdenesAsync();
         }
     }
 
@@ -1336,6 +1346,47 @@
             SeleccionarPacienteParaOrden(_pacientesEncontrados[0]);
         }
         _cargandoInicial = false;
+        IniciarAutoRefresco();
+    }
+
+    private System.Threading.Timer? _timerAutoRefresco;
+    private bool _refrescandoAuto;
+    private bool _disposed;
+
+    private void IniciarAutoRefresco()
+    {
+        _timerAutoRefresco?.Dispose();
+        _timerAutoRefresco = new System.Threading.Timer(async _ =>
+        {
+            if (_disposed || _refrescandoAuto || _mostrarFormularioOrden || _ordenCambio is not null)
+                return;
+
+            _refrescandoAuto = true;
+            try
+            {
+                await InvokeAsync(async () =>
+                {
+                    if (_disposed) return;
+                    await CargarOrdenesAsync();
+                    StateHasChanged();
+                });
+            }
+            catch
+            {
+                // Ignorar errores transitorios de refresco en segundo plano
+            }
+            finally
+            {
+                _refrescandoAuto = false;
+            }
+        }, null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _timerAutoRefresco?.Dispose();
+        _timerAutoRefresco = null;
     }
 
     private async Task BuscarPacientesAsync()
@@ -1686,6 +1737,7 @@
             }
         }
 
+        KardexService.InvalidarCacheOrdenesActivas();
         await CargarOrdenesAsync();
 
         var ordenRecienCreada = _ordenes.FirstOrDefault(o => o.IdOrden == idCreada);
@@ -1708,13 +1760,15 @@
         if (DateTime.TryParse(e.Value?.ToString(), out var fec))
         {
             _fechaConsulta = fec;
-            await CargarOrdenesAsync();
+            KardexService.InvalidarCacheOrdenesActivas();
+        await CargarOrdenesAsync();
         }
     }
 
     private async Task CambiarEtapaFiltroAsync(ChangeEventArgs e)
     {
         _filtroEtapa = e.Value?.ToString() ?? string.Empty;
+        KardexService.InvalidarCacheOrdenesActivas();
         await CargarOrdenesAsync();
     }
 
@@ -1724,7 +1778,7 @@
         var tOrd = AdmisionService.ObtenerOrdenesDelDiaAsync(_fechaConsulta, _filtroOrdenTexto, _filtroEtapa, _todasSucursales);
         var tMed = AdmisionService.ObtenerConteoMedicosEsperaAsync(_fechaConsulta, SessionState.Localidad);
         var tCola = HospitalizacionService.ObtenerColaHospitalizacionAsync(_filtroOrdenTexto, idLocCola);
-        var tActivas = KardexService.ObtenerOrdenesActivasAsync(_filtroOrdenTexto, top: 80);
+        var tActivas = KardexService.ObtenerOrdenesPendientesAtencionAsync(_filtroOrdenTexto, idLocCola);
         await Task.WhenAll(tOrd, tMed, tCola, tActivas);
         _ordenes = await tOrd;
         _conteoMedicos = await tMed;

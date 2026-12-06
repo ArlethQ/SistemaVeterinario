@@ -6,6 +6,7 @@ namespace HosvetKardex.Web.Services;
 public interface IKardexService
 {
     Task<List<OrdenActivaResumenDto>> ObtenerOrdenesActivasAsync(string? filtro = null, int top = 40);
+    Task<List<OrdenActivaResumenDto>> ObtenerOrdenesPendientesAtencionAsync(string? filtro = null, int? idLocalidad = null);
     Task<List<OrdenActivaResumenDto>> ObtenerOrdenesHospitalizacionCirugiaAsync(string? filtro = null, int top = 60, string? modalidad = null);
     Task<bool> OrdenEsSoloLecturaHospitalizacionAsync(int idOrden);
     void InvalidarCacheOrdenesActivas();
@@ -100,6 +101,68 @@ public class KardexService : IKardexService
         {
             _logger.LogError(ex, "Error consultando las órdenes activas en SQL Server.");
             throw;
+        }
+    }
+
+    public async Task<List<OrdenActivaResumenDto>> ObtenerOrdenesPendientesAtencionAsync(string? filtro = null, int? idLocalidad = null)
+    {
+        if (!_session.IsAuthenticated) return [];
+        bool sinFiltro = string.IsNullOrWhiteSpace(filtro);
+        try
+        {
+            string whereFiltro = sinFiltro
+                ? ""
+                : "AND (p.mas_nombre LIKE @Filtro OR c.pa_apellidos LIKE @Filtro OR c.pa_nombres LIKE @Filtro OR CAST(o.ordenAten_id AS VARCHAR(20)) LIKE @Filtro OR CAST(p.mas_nhcl AS VARCHAR(20)) LIKE @Filtro)";
+
+            string sql = $@"
+                SELECT
+                    o.ordenAten_id AS OrdenAtencionId,
+                    p.mas_nhcl AS Nhcl,
+                    RTRIM(ISNULL(p.mas_nombre, '')) AS Paciente,
+                    RTRIM(ISNULL(c.pa_apellidos, '')) + ' ' + RTRIM(ISNULL(c.pa_nombres, '')) AS Cliente,
+                    RTRIM(ISNULL(e.especie_descripcion, 'No Definida')) AS Especie,
+                    CASE WHEN RTRIM(ISNULL(p.mas_sexo, '')) = 'H' THEN 'Hembra'
+                         WHEN RTRIM(ISNULL(p.mas_sexo, '')) = 'M' THEN 'Macho'
+                         ELSE RTRIM(ISNULL(p.mas_sexo, 'Indefinido')) END AS Sexo,
+                    RTRIM(ISNULL(u.user_nombre, '')) AS Medico,
+                    ISNULL(o.ordenAten_idMedico, 0) AS IdMedico,
+                    CAST(ISNULL(o.ordenAten_triajeMedico,0) AS BIT) AS TriajeMedico,
+                    CAST(ISNULL(o.ordenAten_esProcedimiento,0) AS BIT) AS EsProcedimiento,
+                    o.ordenAten_idEnfermero AS IdEnfermero,
+                    CASE WHEN ISNULL(o.ordenAten_esProcedimiento,0) = 1 THEN 'Procedimiento' ELSE RTRIM(ISNULL(esp.es_descripcion, '')) END AS Especialidad,
+                    COALESCE(
+                        TRY_CAST(CONCAT(CONVERT(varchar(10), o.ordenAten_fecha, 23), ' ', NULLIF(LTRIM(RTRIM(CONVERT(varchar(20), o.ordenAten_hora))), '')) AS datetime),
+                        o.ordenAten_fecha,
+                        GETDATE()
+                    ) AS FechaOrden,
+                    RTRIM(ISNULL(o.ordenAten_estado, 'A')) AS Estado,
+                    RTRIM(ISNULL(o.ordenAten_etapa, 'Consulta')) AS Etapa
+                FROM vt_ordenAtencion o WITH (NOLOCK)
+                INNER JOIN vt_pacientes p WITH (NOLOCK) ON o.ordenAten_nhcl = p.mas_nhcl
+                INNER JOIN vt_clientes c WITH (NOLOCK) ON p.mas_idcliente = c.pa_codigo
+                LEFT JOIN vt_especie e WITH (NOLOCK) ON p.mas_especie = e.especie_id
+                LEFT JOIN vt_usuarios u WITH (NOLOCK) ON o.ordenAten_idMedico = u.user_numero
+                LEFT JOIN vt_especialidades esp WITH (NOLOCK) ON o.ordenAten_esp_numero = esp.es_id
+                WHERE RTRIM(ISNULL(o.ordenAten_estado, 'A')) IN ('A', 'E')
+                  AND (@IdLocalidad IS NULL OR @IdLocalidad <= 0 OR o.ordenAten_idlocalidad = @IdLocalidad)
+                  AND EXISTS (
+                      SELECT 1 FROM dbo.vt_localidades l
+                      JOIN dbo.vt_usuarios actor ON actor.user_numero = @Actor AND actor.user_estado = 'A'
+                      WHERE l.loc_id = o.ordenAten_idlocalidad AND l.idEmpresa = actor.idEmpresa
+                  ) {whereFiltro}
+                ORDER BY o.ordenAten_id ASC";
+
+            return (await _sql.QueryAsync<OrdenActivaResumenDto>(sql, new
+            {
+                Filtro = $"%{filtro?.Trim()}%",
+                IdLocalidad = idLocalidad,
+                Actor = _session.IdUser
+            })).ToList();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error al consultar órdenes pendientes de atención en KardexService");
+            return new List<OrdenActivaResumenDto>();
         }
     }
 

@@ -168,22 +168,40 @@ else
 
             <!-- Fila 2: Semáforo de Temperamento del Paciente -->
             <label class="form-label small fw-semibold d-block triaje-section-title"><i class="bi bi-heart-pulse"></i> Semáforo de Temperamento del Paciente</label>
-            <div class="triaje-temperamentos mb-3" role="group" aria-label="Temperamento">
-                <button type="button" class="btn btn-sm @(_ficha.Temperamento == "TRANQUILO" ? "btn-dark shadow-sm fw-bold" : "btn-outline-secondary")"
+            <div class="d-grid gap-2 mb-3" style="grid-template-columns: repeat(2, minmax(0, 1fr));" role="group" aria-label="Temperamento">
+                @{
+                    bool esSociable = string.Equals(_ficha.Temperamento, "TRANQUILO", StringComparison.OrdinalIgnoreCase);
+                    bool esTimido = string.Equals(_ficha.Temperamento, "NERVIOSO", StringComparison.OrdinalIgnoreCase);
+                    bool esDefensivo = string.Equals(_ficha.Temperamento, "A LA DEFENSIVA", StringComparison.OrdinalIgnoreCase);
+                    bool esAgresivo = string.Equals(_ficha.Temperamento, "AGRESIVO", StringComparison.OrdinalIgnoreCase);
+                }
+                <button type="button"
+                        class="btn btn-sm d-flex align-items-center justify-content-center gap-1 rounded-3 py-2"
+                        style="@(esSociable ? "background:#334155;color:#fff;border:2px solid #1e293b;font-weight:700;box-shadow:0 0 0 3px rgba(51,65,85,.22);" : "background:#fff;color:#475569;border:1.5px solid #cbd5e1;font-weight:500;opacity:.78;")"
                         @onclick='() => SeleccionarTemperamento("TRANQUILO", "imagenes/temperamento/blanco.png", "green")'>
-                    ⚪ Sociable
+                    @if (esSociable) { <i class="bi bi-check-circle-fill"></i> } else { <span>⚪</span> }
+                    <span>Sociable</span>
                 </button>
-                <button type="button" class="btn btn-sm @(_ficha.Temperamento == "NERVIOSO" ? "btn-success shadow-sm fw-bold" : "btn-outline-success")"
+                <button type="button"
+                        class="btn btn-sm d-flex align-items-center justify-content-center gap-1 rounded-3 py-2"
+                        style="@(esTimido ? "background:#15803d;color:#fff;border:2px solid #166534;font-weight:700;box-shadow:0 0 0 3px rgba(21,128,61,.25);" : "background:#fff;color:#15803d;border:1.5px solid #86efac;font-weight:500;opacity:.78;")"
                         @onclick='() => SeleccionarTemperamento("NERVIOSO", "imagenes/temperamento/verde.png", "green")'>
-                    🟢 Tímido
+                    @if (esTimido) { <i class="bi bi-check-circle-fill"></i> } else { <span>🟢</span> }
+                    <span>Tímido</span>
                 </button>
-                <button type="button" class="btn btn-sm @(_ficha.Temperamento == "A LA DEFENSIVA" ? "btn-warning text-dark shadow-sm fw-bold" : "btn-outline-warning text-dark")"
+                <button type="button"
+                        class="btn btn-sm d-flex align-items-center justify-content-center gap-1 rounded-3 py-2"
+                        style="@(esDefensivo ? "background:#f59e0b;color:#1f2937;border:2px solid #b45309;font-weight:700;box-shadow:0 0 0 3px rgba(245,158,11,.30);" : "background:#fff;color:#b45309;border:1.5px solid #fcd34d;font-weight:500;opacity:.78;")"
                         @onclick='() => SeleccionarTemperamento("A LA DEFENSIVA", "imagenes/temperamento/amarillo.png", "yellow")'>
-                    🟡 Defensivo
+                    @if (esDefensivo) { <i class="bi bi-check-circle-fill"></i> } else { <span>🟡</span> }
+                    <span>Defensivo</span>
                 </button>
-                <button type="button" class="btn btn-sm @(_ficha.Temperamento == "AGRESIVO" ? "btn-danger shadow-sm fw-bold" : "btn-outline-danger")"
+                <button type="button"
+                        class="btn btn-sm d-flex align-items-center justify-content-center gap-1 rounded-3 py-2"
+                        style="@(esAgresivo ? "background:#dc2626;color:#fff;border:2px solid #991b1b;font-weight:700;box-shadow:0 0 0 3px rgba(220,38,38,.28);" : "background:#fff;color:#dc2626;border:1.5px solid #fca5a5;font-weight:500;opacity:.78;")"
                         @onclick='() => SeleccionarTemperamento("AGRESIVO", "imagenes/temperamento/rojo.png", "red")'>
-                    🔴 Agresivo
+                    @if (esAgresivo) { <i class="bi bi-check-circle-fill"></i> } else { <span>🔴</span> }
+                    <span>Agresivo</span>
                 </button>
             </div>
 
