@@ -24,27 +24,23 @@
                             {
                                 <span>Plantilla activa: <strong class="text-primary">@activa.Nombre</strong></span>
                             }
-                            else if (_menus.Any(m => m.OrganizacionPersonalizada))
-                            {
-                                <span>Organización personalizada activa (sin plantilla asignada)</span>
-                            }
                             else
                             {
-                                <span>Usando menú predeterminado del sistema</span>
+                                <span>Plantilla activa: <strong class="text-primary">Diseño clásico del sistema (Predeterminada)</strong></span>
                             }
                         </small>
                     </div>
                     <div class="d-flex flex-wrap align-items-center gap-2">
-                        <select class="form-select" style="min-width: 240px; width: auto;" @bind="_plantillaSeleccionadaId" aria-label="Plantilla guardada">
+                        <select class="form-select" style="min-width: 260px; width: auto;" @bind="_plantillaSeleccionadaId" aria-label="Plantilla guardada">
                             <option value="0">Selecciona una plantilla guardada</option>
                             @foreach (var p in _plantillas)
                             {
-                                <option value="@p.Id">@p.Nombre@(p.EsActiva ? " (Activa)" : "")</option>
+                                <option value="@p.Id">@p.Nombre@(p.EsPredeterminada ? " (Predeterminada)" : "")@(p.EsActiva ? " (Activa)" : "")</option>
                             }
                         </select>
                         <button type="button" class="btn btn-primary" disabled="@(_guardando || _plantillaSeleccionadaId <= 0)" @onclick="AplicarPlantillaAsync">Aplicar</button>
-                        <button type="button" class="btn btn-outline-primary" disabled="@_guardando" @onclick="AbrirGuardarPlantilla">+ Guardar como plantilla</button>
-                        @if (_plantillaSeleccionadaId > 0)
+                        <button type="button" class="btn btn-outline-primary" disabled="@_guardando" @onclick="AbrirGuardarPlantilla">+ Crear nueva plantilla</button>
+                        @if (_plantillaSeleccionadaId > 0 && _plantillas.FirstOrDefault(p => p.Id == _plantillaSeleccionadaId) is { EsPredeterminada: false })
                         {
                             <button type="button" class="btn btn-outline-secondary" disabled="@_guardando" @onclick="ActualizarPlantillaSeleccionadaAsync">Actualizar</button>
                             <button type="button" class="btn btn-outline-danger" disabled="@_guardando" @onclick="EliminarPlantillaAsync">Eliminar</button>
@@ -57,7 +53,7 @@
                     <div class="card-footer bg-light">
                         <div class="row g-2 align-items-end">
                             <div class="col-md-4">
-                                <label class="form-label small mb-1" for="plantilla-nombre">Nombre de la plantilla</label>
+                                <label class="form-label small mb-1" for="plantilla-nombre">Nombre de la nueva plantilla</label>
                                 <input id="plantilla-nombre" class="form-control" @bind="_nombrePlantilla" placeholder="Ej. Clínica estándar" maxlength="120" />
                             </div>
                             <div class="col-md-5">
@@ -65,7 +61,7 @@
                                 <input id="plantilla-desc" class="form-control" @bind="_descripcionPlantilla" placeholder="Descripción breve" maxlength="250" />
                             </div>
                             <div class="col-md-3 d-flex gap-2">
-                                <SaveButton Type="button" class="btn btn-primary" Disabled="@_guardando" OnClick="GuardarNuevaPlantillaAsync">Guardar</SaveButton>
+                                <SaveButton Type="button" class="btn btn-primary" Disabled="@_guardando" OnClick="GuardarNuevaPlantillaAsync">Guardar plantilla</SaveButton>
                                 <button type="button" class="btn btn-light" disabled="@_guardando" @onclick="() => _guardandoPlantilla = false">Cancelar</button>
                             </div>
                         </div>
@@ -77,10 +73,20 @@
             <div class="col-lg-5">
                 @if (Session.EsAdministradorPlataforma)
                 {
-                <div class="d-flex gap-2 mb-3">
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                     <button type="button" class="btn btn-primary" @onclick="MostrarNuevoPadre">+ Crear ítem</button>
                     <button type="button" class="btn btn-outline-primary" @onclick="AbrirOrden">Ordenar menú</button>
+                    <small class="text-muted">Arrastra y suelta cualquier ítem para moverlo o reordenarlo.</small>
                 </div>
+                @if (_arrastreOrigenId > 0)
+                {
+                    <div class="alert alert-info py-2 px-3 mb-2 text-center small"
+                         style="border-style: dashed;"
+                         @ondragover:preventDefault="true"
+                         @ondrop="SoltarEnRaizAsync">
+                        Suelta aquí para mover al nivel principal (sin padre)
+                    </div>
+                }
                 }
                 <div class="list-group">
                     @foreach (var menu in MenusRaiz)
@@ -204,10 +210,30 @@
     private MenuItemModel? PadreSeleccionado => _ordenTemporal.FirstOrDefault(m => m.Id == _padreOrdenId);
     private string NombrePadreOrden => PadreSeleccionado?.Descripcion ?? "Selecciona un módulo";
 
+    private int _arrastreOrigenId;
+    private int _arrastreDestinoId;
+
     private RenderFragment DibujarMenu(MenuItemModel menu, int nivel = 0) => @<div>
-        <button type="button" class="list-group-item list-group-item-action @(menu.Id == _edit?.Id ? "active" : "")" style="padding-left:@($"{1 + nivel * 1.25}rem")" @onclick="() => Editar(menu)">
-            <strong>@(nivel > 0 ? "↳ " : "")@menu.Descripcion</strong>
-            <small class="d-block">@(string.IsNullOrWhiteSpace(menu.Url) ? "Menú padre" : menu.Url)</small>
+        <button type="button"
+                class="list-group-item list-group-item-action @(menu.Id == _edit?.Id ? "active" : "") @(_arrastreDestinoId == menu.Id && _arrastreOrigenId != menu.Id ? "border-primary border-2" : "")"
+                style="padding-left:@($"{1 + nivel * 1.25}rem")"
+                draggable="@(Session.EsAdministradorPlataforma ? "true" : "false")"
+                @ondragstart="() => IniciarArrastre(menu)"
+                @ondragover:preventDefault="true"
+                @ondragenter="() => _arrastreDestinoId = menu.Id"
+                @ondrop="() => SoltarSobreAsync(menu)"
+                @ondragend="LimpiarArrastre"
+                @onclick="() => Editar(menu)">
+            <div class="d-flex align-items-start gap-2">
+                @if (Session.EsAdministradorPlataforma)
+                {
+                    <span class="opacity-50 user-select-none" style="cursor: grab; font-weight: 700;" title="Arrastra para mover">⋮⋮</span>
+                }
+                <div class="flex-grow-1">
+                    <strong>@(nivel > 0 ? "↳ " : "")@menu.Descripcion</strong>
+                    <small class="d-block">@(string.IsNullOrWhiteSpace(menu.Url) ? "Menú padre" : menu.Url)@(!menu.Habilitado ? " · Oculto" : "")</small>
+                </div>
+            </div>
         </button>
         @foreach (var hijo in Hijos(menu))
         {
@@ -226,7 +252,120 @@
         _menus = await AuthService.ObtenerMenusAdministracionAsync();
         _plantillas = await AuthService.ObtenerPlantillasMenuAsync();
         if (_plantillaSeleccionadaId <= 0 || !_plantillas.Any(p => p.Id == _plantillaSeleccionadaId))
-            _plantillaSeleccionadaId = _plantillas.FirstOrDefault(p => p.EsActiva)?.Id ?? 0;
+            _plantillaSeleccionadaId = _plantillas.FirstOrDefault(p => p.EsActiva)?.Id
+                                       ?? _plantillas.FirstOrDefault(p => p.EsPredeterminada)?.Id
+                                       ?? 0;
+    }
+
+    private void IniciarArrastre(MenuItemModel menu)
+    {
+        _arrastreOrigenId = menu.Id;
+        _arrastreDestinoId = 0;
+    }
+
+    private void LimpiarArrastre()
+    {
+        _arrastreOrigenId = 0;
+        _arrastreDestinoId = 0;
+    }
+
+    private bool EsDescendiente(MenuItemModel posiblePadre, MenuItemModel candidato)
+    {
+        var actual = candidato;
+        var visitados = new HashSet<int>();
+        while (actual is not null && !string.IsNullOrWhiteSpace(actual.PadreNuevoMenu) && actual.PadreNuevoMenu != "0")
+        {
+            if (actual.PadreNuevoMenu == posiblePadre.SecNuevoMenu) return true;
+            if (!visitados.Add(actual.Id)) break;
+            actual = _menus.FirstOrDefault(m => m.SecNuevoMenu == actual.PadreNuevoMenu);
+        }
+        return false;
+    }
+
+    private async Task SoltarEnRaizAsync()
+    {
+        var origen = _menus.FirstOrDefault(m => m.Id == _arrastreOrigenId);
+        LimpiarArrastre();
+        if (origen is null || string.IsNullOrWhiteSpace(origen.PadreNuevoMenu) || origen.PadreNuevoMenu == "0") return;
+
+        _guardando = true;
+        try
+        {
+            origen.PadreNuevoMenu = "0";
+            if (!await AuthService.GuardarMenuAsync(origen, Session.IdUser))
+            {
+                _error = true;
+                _mensaje = "No se pudo mover el ítem al nivel principal.";
+                return;
+            }
+            _error = false;
+            _mensaje = $"\"{origen.Descripcion}\" movido al nivel principal.";
+            await RecargarTodoAsync();
+            await SincronizarPlantillaActivaTrasEdicionAsync();
+            await Session.NotificarMenusActualizadosAsync();
+        }
+        finally { _guardando = false; }
+    }
+
+    private async Task SoltarSobreAsync(MenuItemModel destino)
+    {
+        var origen = _menus.FirstOrDefault(m => m.Id == _arrastreOrigenId);
+        LimpiarArrastre();
+        if (origen is null || origen.Id == destino.Id) return;
+        if (EsDescendiente(origen, destino))
+        {
+            _error = true;
+            _mensaje = "No puedes mover un menú padre dentro de uno de sus propios submenús.";
+            return;
+        }
+
+        _guardando = true;
+        try
+        {
+            var padreOrigen = string.IsNullOrWhiteSpace(origen.PadreNuevoMenu) ? "0" : origen.PadreNuevoMenu;
+            var padreDestino = string.IsNullOrWhiteSpace(destino.PadreNuevoMenu) ? "0" : destino.PadreNuevoMenu;
+
+            if (padreOrigen == padreDestino)
+            {
+                var grupo = _menus
+                    .Where(m => (string.IsNullOrWhiteSpace(m.PadreNuevoMenu) ? "0" : m.PadreNuevoMenu) == padreDestino)
+                    .OrderBy(OrdenMenu)
+                    .ToList();
+                var idxOrig = grupo.FindIndex(m => m.Id == origen.Id);
+                var idxDest = grupo.FindIndex(m => m.Id == destino.Id);
+                if (idxOrig >= 0 && idxDest >= 0 && idxOrig != idxDest)
+                {
+                    var moved = grupo[idxOrig];
+                    grupo.RemoveAt(idxOrig);
+                    grupo.Insert(idxDest, moved);
+                    NormalizarOrden(grupo);
+                    await AuthService.GuardarOrdenMenusAsync(grupo, Session.IdUser);
+                }
+            }
+            else if (string.IsNullOrWhiteSpace(destino.Url))
+            {
+                origen.PadreNuevoMenu = destino.SecNuevoMenu;
+                await AuthService.GuardarMenuAsync(origen, Session.IdUser);
+            }
+            else
+            {
+                origen.PadreNuevoMenu = padreDestino;
+                await AuthService.GuardarMenuAsync(origen, Session.IdUser);
+                var grupo = _menus
+                    .Where(m => m.Id == origen.Id || (string.IsNullOrWhiteSpace(m.PadreNuevoMenu) ? "0" : m.PadreNuevoMenu) == padreDestino)
+                    .OrderBy(OrdenMenu)
+                    .ToList();
+                NormalizarOrden(grupo);
+                await AuthService.GuardarOrdenMenusAsync(grupo, Session.IdUser);
+            }
+
+            _error = false;
+            _mensaje = $"Menú \"{origen.Descripcion}\" movido correctamente.";
+            await RecargarTodoAsync();
+            await SincronizarPlantillaActivaTrasEdicionAsync();
+            await Session.NotificarMenusActualizadosAsync();
+        }
+        finally { _guardando = false; }
     }
 
     private void Editar(MenuItemModel menu)
