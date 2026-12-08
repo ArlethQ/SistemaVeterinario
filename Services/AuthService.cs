@@ -1831,16 +1831,18 @@ public class AuthService : IAuthService
         if (!_session.IsAuthenticated) return [];
         try
         {
-            const string sql = $"""
+            var filtroEspecialidad = AlcanceEmpresaClinica.FiltroCatalogo("e", "empresa.idEmpresa",
+                AdministracionClinicaService.FiltroPredeterminado("especialidades", "e.es_id"));
+            string sql = $"""
                 SELECT e.es_id AS Id, RTRIM(e.es_descripcion) AS Descripcion
                 FROM vt_especialidades e
                 CROSS JOIN ({AlcanceEmpresaClinica.Empresa}) empresa
                 WHERE ISNULL(e.es_estado, 'A') = 'A' AND UPPER(RTRIM(e.es_descripcion)) <> 'NINGUNA'
-                  AND (e.idEmpresa = empresa.idEmpresa OR (e.idEmpresa IS NULL AND empresa.idEmpresa = @Historica))
+                  AND {filtroEspecialidad}
                 ORDER BY e.es_descripcion;
                 """;
             return (await _sql.QueryAsync<CatalogoItemGenericoDto>(sql,
-                new { UsuarioEmpresa = _session.IdUser, Historica = AlcanceEmpresaClinica.EmpresaHistorica })).ToList();
+                new { UsuarioEmpresa = _session.IdUser })).ToList();
         }
         catch { return []; }
     }

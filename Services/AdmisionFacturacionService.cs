@@ -929,7 +929,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         try
         {
             return (await _db.QueryAsync<CatalogoItemGenericoDto>(
-                "SELECT especie_id AS Id, especie_descripcion AS Descripcion FROM vt_especie WHERE especie_estado = 'A' ORDER BY especie_descripcion")).ToList();
+                $"SELECT especie_id AS Id, especie_descripcion AS Descripcion FROM vt_especie e CROSS JOIN ({AlcanceEmpresaClinica.Empresa}) empresa WHERE especie_estado = 'A' AND {FiltroCatalogoClinico("especies", "e", "especie_id")} ORDER BY especie_descripcion",
+                new { UsuarioEmpresa = _session.IdUser })).ToList();
         }
         catch (Exception ex)
         {
@@ -943,8 +944,15 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         try
         {
             return (await _db.QueryAsync<CatalogoItemGenericoDto>(
-                "SELECT id_raza AS Id, des_raza AS Descripcion, id_especie AS IdPadre FROM vt_razas WHERE id_especie = @IdEspecie AND estado = 'A' ORDER BY des_raza",
-                new { IdEspecie = idEspecie })).ToList();
+                $"""
+                SELECT r.id_raza AS Id, r.des_raza AS Descripcion, r.id_especie AS IdPadre
+                FROM vt_razas r JOIN vt_especie e ON e.especie_id = r.id_especie
+                CROSS JOIN ({AlcanceEmpresaClinica.Empresa}) empresa
+                WHERE r.id_especie = @IdEspecie AND r.estado = 'A'
+                  AND {FiltroCatalogoClinico("razas", "r", "id_raza")}
+                  AND {FiltroCatalogoClinico("especies", "e", "especie_id")}
+                ORDER BY r.des_raza
+                """, new { IdEspecie = idEspecie, UsuarioEmpresa = _session.IdUser })).ToList();
         }
         catch (Exception ex)
         {
@@ -986,7 +994,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         try
         {
             return (await _db.QueryAsync<CatalogoItemGenericoDto>(
-                "SELECT id_clas AS Id, des_clas AS Descripcion FROM vt_clase ORDER BY des_clas")).ToList();
+                $"SELECT id_clas AS Id, des_clas AS Descripcion FROM vt_clase c CROSS JOIN ({AlcanceEmpresaClinica.Empresa}) empresa WHERE {FiltroCatalogoClinico("clases", "c", "id_clas")} ORDER BY des_clas",
+                new { UsuarioEmpresa = _session.IdUser })).ToList();
         }
         catch (Exception ex)
         {
@@ -997,7 +1006,12 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
     public async Task<List<CatalogoItemGenericoDto>> ObtenerCategoriasIngresoTueriAsync() =>
         (await _db.QueryAsync<CatalogoItemGenericoDto>(
-            "SELECT id AS Id, RTRIM(ingreso) AS Descripcion FROM vt_ingreso WHERE estado='A' ORDER BY ingreso")).ToList();
+            $"SELECT id AS Id, RTRIM(ingreso) AS Descripcion FROM vt_ingreso i CROSS JOIN ({AlcanceEmpresaClinica.Empresa}) empresa WHERE estado='A' AND {FiltroCatalogoClinico("categorias-ingreso", "i", "id")} ORDER BY ingreso",
+            new { UsuarioEmpresa = _session.IdUser })).ToList();
+
+    private static string FiltroCatalogoClinico(string tipo, string alias, string columna) =>
+        AlcanceEmpresaClinica.FiltroCatalogo(alias, "empresa.idEmpresa",
+            AdministracionClinicaService.FiltroPredeterminado(tipo, $"{alias}.{columna}"));
 
     public async Task<List<CatalogoItemGenericoDto>> ObtenerFormasObtencionTueriAsync() =>
         (await _db.QueryAsync<CatalogoItemGenericoDto>(
@@ -1074,15 +1088,16 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
     {
         try
         {
-            return (await _db.QueryAsync<CatalogoItemGenericoDto>(@"
+            return (await _db.QueryAsync<CatalogoItemGenericoDto>($@"
                 SELECT 
                     es_id AS Id, 
                     RTRIM(ISNULL(es_codigo, '')) AS Codigo,
                     RTRIM(es_descripcion) AS Descripcion,
                     CASE WHEN UPPER(RTRIM(ISNULL(es_servicio, ''))) = 'S' THEN 1 ELSE 0 END AS RequiereTriaje
-                FROM vt_especialidades 
-                WHERE ISNULL(es_estado, 'A') = 'A' 
-                ORDER BY es_descripcion")).ToList();
+                FROM vt_especialidades e
+                CROSS JOIN ({AlcanceEmpresaClinica.Empresa}) empresa
+                WHERE ISNULL(es_estado, 'A') = 'A' AND {FiltroCatalogoClinico("especialidades", "e", "es_id")}
+                ORDER BY es_descripcion", new { UsuarioEmpresa = _session.IdUser })).ToList();
         }
         catch (Exception ex)
         {

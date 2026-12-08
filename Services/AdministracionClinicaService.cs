@@ -61,7 +61,7 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
         {
             ["especies"] = new("Especies",
                 "SELECT especie_id AS Id, RTRIM(especie_descripcion) AS Descripcion, ISNULL(especie_estado, 'A') AS Estado FROM vt_especie ORDER BY especie_descripcion",
-                "INSERT INTO vt_especie (especie_descripcion, especie_estado) VALUES (@Descripcion, @Estado)",
+                "INSERT INTO vt_especie (especie_descripcion, especie_estado, idEmpresa) VALUES (@Descripcion, @Estado, @Empresa)",
                 "UPDATE vt_especie SET especie_descripcion=@Descripcion, especie_estado=@Estado WHERE especie_id=@Id",
                 "UPDATE vt_especie SET especie_estado=@Estado WHERE especie_id=@Id",
                 @"SELECT (SELECT COUNT(1) FROM vt_pacientes WHERE ISNULL(mas_especie,0) = @Id)
@@ -70,22 +70,22 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
                 "DELETE FROM vt_especie WHERE especie_id = @Id"),
             ["razas"] = new("Razas",
                 "SELECT r.id_raza AS Id, RTRIM(r.des_raza) AS Descripcion, ISNULL(r.estado, 'A') AS Estado, r.id_especie AS IdPadre, RTRIM(e.especie_descripcion) AS PadreDescripcion FROM vt_razas r INNER JOIN vt_especie e ON e.especie_id=r.id_especie ORDER BY r.des_raza",
-                @"INSERT INTO vt_razas (des_raza, id_especie, estado) VALUES (@Descripcion, @IdPadre, @Estado);
-                  IF (@IdPadre = 3 AND NOT EXISTS (SELECT 1 FROM vt_clase WHERE RTRIM(des_clas) = @Descripcion))
-                      INSERT INTO vt_clase (des_clas, estado_clas) VALUES (@Descripcion, @Estado);",
+                @"INSERT INTO vt_razas (des_raza, id_especie, estado, idEmpresa) VALUES (@Descripcion, @IdPadre, @Estado, @Empresa);
+                  IF (@IdPadre = 3 AND NOT EXISTS (SELECT 1 FROM vt_clase WHERE RTRIM(des_clas) = @Descripcion AND idEmpresa = @Propietario))
+                      INSERT INTO vt_clase (des_clas, estado_clas, idEmpresa) VALUES (@Descripcion, @Estado, @Propietario);",
                 @"DECLARE @AntiguaRaza VARCHAR(100), @AntiguoPadre INT;
                   SELECT @AntiguaRaza = RTRIM(des_raza), @AntiguoPadre = id_especie FROM vt_razas WHERE id_raza=@Id;
                   UPDATE vt_razas SET des_raza=@Descripcion, id_especie=@IdPadre, estado=@Estado WHERE id_raza=@Id;
                   IF (@IdPadre = 3 OR @AntiguoPadre = 3)
                   BEGIN
-                      IF EXISTS (SELECT 1 FROM vt_clase WHERE RTRIM(des_clas) = @AntiguaRaza)
-                          UPDATE vt_clase SET des_clas=@Descripcion, estado_clas=@Estado WHERE RTRIM(des_clas) = @AntiguaRaza;
+                      IF EXISTS (SELECT 1 FROM vt_clase WHERE RTRIM(des_clas) = @AntiguaRaza AND (idEmpresa = @Propietario OR idEmpresa IS NULL AND @Propietario IS NULL))
+                          UPDATE vt_clase SET des_clas=@Descripcion, estado_clas=@Estado WHERE RTRIM(des_clas) = @AntiguaRaza AND (idEmpresa = @Propietario OR idEmpresa IS NULL AND @Propietario IS NULL);
                       ELSE IF (@IdPadre = 3)
-                          INSERT INTO vt_clase (des_clas, estado_clas) VALUES (@Descripcion, @Estado);
+                          INSERT INTO vt_clase (des_clas, estado_clas, idEmpresa) VALUES (@Descripcion, @Estado, @Propietario);
                   END",
                 @"UPDATE vt_razas SET estado=@Estado WHERE id_raza=@Id;
                   IF (@IdPadre = 3)
-                      UPDATE vt_clase SET estado_clas=@Estado WHERE RTRIM(des_clas) = @Descripcion;",
+                      UPDATE vt_clase SET estado_clas=@Estado WHERE RTRIM(des_clas) = @Descripcion AND (idEmpresa = @Propietario OR idEmpresa IS NULL AND @Propietario IS NULL);",
                 "SELECT COUNT(1) FROM vt_pacientes WHERE ISNULL(mas_raza,0) = @Id",
                 @"DECLARE @Desc VARCHAR(100), @Esp INT;
                   SELECT @Desc = RTRIM(des_raza), @Esp = id_especie FROM vt_razas WHERE id_raza = @Id;
@@ -93,14 +93,14 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
                   IF (@Esp = 3)
                   BEGIN
                       IF NOT EXISTS (SELECT 1 FROM vt_pacientes WHERE ISNULL(tue_clase,0) IN (SELECT id_clas FROM vt_clase WHERE RTRIM(des_clas) = @Desc))
-                         AND NOT EXISTS (SELECT 1 FROM vt_razas WHERE id_especie = 3 AND RTRIM(des_raza) = @Desc)
+                         AND NOT EXISTS (SELECT 1 FROM vt_razas WHERE id_especie = 3 AND RTRIM(des_raza) = @Desc AND (idEmpresa = @Propietario OR idEmpresa IS NULL AND @Propietario IS NULL))
                       BEGIN
-                          DELETE FROM vt_clase WHERE RTRIM(des_clas) = @Desc;
+                          DELETE FROM vt_clase WHERE RTRIM(des_clas) = @Desc AND (idEmpresa = @Propietario OR idEmpresa IS NULL AND @Propietario IS NULL);
                       END
                   END", true),
             ["especialidades"] = new("Especialidades",
                 "SELECT es_id AS Id, RTRIM(es_descripcion) AS Descripcion, ISNULL(es_estado, 'A') AS Estado FROM vt_especialidades ORDER BY es_descripcion",
-                "INSERT INTO vt_especialidades (es_descripcion, es_estado) VALUES (@Descripcion, @Estado)",
+                "INSERT INTO vt_especialidades (es_descripcion, es_estado, idEmpresa) VALUES (@Descripcion, @Estado, @Empresa)",
                 "UPDATE vt_especialidades SET es_descripcion=@Descripcion, es_estado=@Estado WHERE es_id=@Id",
                 "UPDATE vt_especialidades SET es_estado=@Estado WHERE es_id=@Id",
                 @"SELECT (SELECT COUNT(1) FROM vt_usuarios WHERE ISNULL(user_esp_numero,0) = @Id)
@@ -110,30 +110,30 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
                 "DELETE FROM vt_especialidades WHERE es_id = @Id"),
             ["clases"] = new("Clases de fauna y animales exóticos",
                 "SELECT id_clas AS Id, RTRIM(des_clas) AS Descripcion, ISNULL(estado_clas, 'A') AS Estado FROM vt_clase ORDER BY des_clas",
-                @"INSERT INTO vt_clase (des_clas, estado_clas) VALUES (@Descripcion, @Estado);
-                  IF NOT EXISTS (SELECT 1 FROM vt_razas WHERE id_especie = 3 AND RTRIM(des_raza) = @Descripcion)
-                      INSERT INTO vt_razas (des_raza, id_especie, estado) VALUES (@Descripcion, 3, @Estado);",
+                @"INSERT INTO vt_clase (des_clas, estado_clas, idEmpresa) VALUES (@Descripcion, @Estado, @Propietario);
+                  IF NOT EXISTS (SELECT 1 FROM vt_razas WHERE id_especie = 3 AND RTRIM(des_raza) = @Descripcion AND (idEmpresa = @Propietario OR idEmpresa IS NULL AND @Propietario IS NULL))
+                      INSERT INTO vt_razas (des_raza, id_especie, estado, idEmpresa) VALUES (@Descripcion, 3, @Estado, @Propietario);",
                 @"DECLARE @AntiguaDesc VARCHAR(100);
                   SELECT @AntiguaDesc = RTRIM(des_clas) FROM vt_clase WHERE id_clas=@Id;
                   UPDATE vt_clase SET des_clas=@Descripcion, estado_clas=@Estado WHERE id_clas=@Id;
-                  IF EXISTS (SELECT 1 FROM vt_razas WHERE id_especie = 3 AND RTRIM(des_raza) = @AntiguaDesc)
-                      UPDATE vt_razas SET des_raza=@Descripcion, estado=@Estado WHERE id_especie = 3 AND RTRIM(des_raza) = @AntiguaDesc;
-                  ELSE IF NOT EXISTS (SELECT 1 FROM vt_razas WHERE id_especie = 3 AND RTRIM(des_raza) = @Descripcion)
-                      INSERT INTO vt_razas (des_raza, id_especie, estado) VALUES (@Descripcion, 3, @Estado);",
+                  IF EXISTS (SELECT 1 FROM vt_razas WHERE id_especie = 3 AND RTRIM(des_raza) = @AntiguaDesc AND (idEmpresa = @Propietario OR idEmpresa IS NULL AND @Propietario IS NULL))
+                      UPDATE vt_razas SET des_raza=@Descripcion, estado=@Estado WHERE id_especie = 3 AND RTRIM(des_raza) = @AntiguaDesc AND (idEmpresa = @Propietario OR idEmpresa IS NULL AND @Propietario IS NULL);
+                  ELSE IF NOT EXISTS (SELECT 1 FROM vt_razas WHERE id_especie = 3 AND RTRIM(des_raza) = @Descripcion AND (idEmpresa = @Propietario OR idEmpresa IS NULL AND @Propietario IS NULL))
+                      INSERT INTO vt_razas (des_raza, id_especie, estado, idEmpresa) VALUES (@Descripcion, 3, @Estado, @Propietario);",
                 @"UPDATE vt_clase SET estado_clas=@Estado WHERE id_clas=@Id;
-                  UPDATE vt_razas SET estado=@Estado WHERE id_especie = 3 AND RTRIM(des_raza) = @Descripcion;",
+                  UPDATE vt_razas SET estado=@Estado WHERE id_especie = 3 AND RTRIM(des_raza) = @Descripcion AND (idEmpresa = @Propietario OR idEmpresa IS NULL AND @Propietario IS NULL);",
                 @"SELECT (SELECT COUNT(1) FROM vt_pacientes WHERE ISNULL(tue_clase,0) = @Id)
                        + (SELECT COUNT(1) FROM vt_nombres_cientificos WHERE clas_id = @Id)",
                 @"DECLARE @Desc VARCHAR(100);
                   SELECT @Desc = RTRIM(des_clas) FROM vt_clase WHERE id_clas = @Id;
                   DELETE FROM vt_clase WHERE id_clas = @Id;
-                  IF NOT EXISTS (SELECT 1 FROM vt_pacientes WHERE ISNULL(mas_raza,0) IN (SELECT id_raza FROM vt_razas WHERE id_especie = 3 AND RTRIM(des_raza) = @Desc))
+                  IF NOT EXISTS (SELECT 1 FROM vt_pacientes WHERE ISNULL(mas_raza,0) IN (SELECT id_raza FROM vt_razas WHERE id_especie = 3 AND RTRIM(des_raza) = @Desc AND (idEmpresa = @Propietario OR idEmpresa IS NULL AND @Propietario IS NULL)))
                   BEGIN
-                      DELETE FROM vt_razas WHERE id_especie = 3 AND RTRIM(des_raza) = @Desc;
+                      DELETE FROM vt_razas WHERE id_especie = 3 AND RTRIM(des_raza) = @Desc AND (idEmpresa = @Propietario OR idEmpresa IS NULL AND @Propietario IS NULL);
                   END"),
             ["categorias-ingreso"] = new("Categorías de ingreso",
                 "SELECT id AS Id, RTRIM(ingreso) AS Descripcion, ISNULL(estado, 'A') AS Estado FROM vt_ingreso ORDER BY ingreso",
-                "INSERT INTO vt_ingreso (ingreso, estado) VALUES (@Descripcion, @Estado)",
+                "INSERT INTO vt_ingreso (ingreso, estado, idEmpresa) VALUES (@Descripcion, @Estado, @Empresa)",
                 "UPDATE vt_ingreso SET ingreso=@Descripcion, estado=@Estado WHERE id=@Id",
                 "UPDATE vt_ingreso SET estado=@Estado WHERE id=@Id",
                 "SELECT COUNT(1) FROM vt_pacientes WHERE ISNULL(tue_categoria,0) = @Id",
@@ -170,15 +170,20 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
         _session = session;
     }
 
-    public static bool EsPredeterminado(string tipo, int id) => (tipo ?? string.Empty).ToLowerInvariant() switch
+    private static int UltimoIdPredeterminado(string tipo) => (tipo ?? string.Empty).ToLowerInvariant() switch
     {
-        "especies" => id <= 4,
-        "clases" => id <= 5,
-        "categorias-ingreso" => id <= 6,
-        "especialidades" => id <= 24,
-        "razas" => id <= 378,
-        _ => false
+        "especies" => 4,
+        "clases" => 5,
+        "categorias-ingreso" => 6,
+        "especialidades" => 24,
+        "razas" => 378,
+        _ => 0
     };
+
+    public static bool EsPredeterminado(string tipo, int id) => id > 0 && id <= UltimoIdPredeterminado(tipo);
+
+    internal static string FiltroPredeterminado(string tipo, string columnaId) =>
+        $"{columnaId} BETWEEN 1 AND {UltimoIdPredeterminado(tipo)}";
 
     public IReadOnlyList<TipoCatalogoAdministrativo> ObtenerTiposCatalogo() => Catalogos
         .Select(x => new TipoCatalogoAdministrativo(x.Key, x.Value.Nombre, x.Value.RequierePadre))
@@ -310,6 +315,17 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
         }
     }
 
+    private static (string Tabla, string Referencia, string ColumnaId) ColumnasCatalogo(string tipo) =>
+        tipo.ToLowerInvariant() switch
+        {
+            "especies" => ("vt_especie", "vt_especie", "especie_id"),
+            "razas" => ("vt_razas", "r", "id_raza"),
+            "especialidades" => ("vt_especialidades", "vt_especialidades", "es_id"),
+            "clases" => ("vt_clase", "vt_clase", "id_clas"),
+            "tipos-sangre" => ("vt_tipos_sangre_especie", "ts", "id"),
+            _ => ("vt_ingreso", "vt_ingreso", "id")
+        };
+
     public async Task<List<CatalogoAdministrativoDto>> ObtenerCatalogoAsync(string tipo)
     {
         if (!_session.IsAuthenticated) return [];
@@ -321,33 +337,30 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
             await PrepararCatalogoTiposSangreAsync(empresa.Value);
 
         var config = ObtenerConfiguracion(tipo);
-        var (tabla, referencia) = tipo.ToLowerInvariant() switch
-        {
-            "especies" => ("vt_especie", "vt_especie"),
-            "razas" => ("vt_razas", "r"),
-            "especialidades" => ("vt_especialidades", "vt_especialidades"),
-            "clases" => ("vt_clase", "vt_clase"),
-            "tipos-sangre" => ("vt_tipos_sangre_especie", "ts"),
-            _ => ("vt_ingreso", "vt_ingreso")
-        };
-        var filtro = await AlcanceEmpresaClinica.FiltroCatalogoAsync(_db, tabla, referencia);
+        var (tabla, referencia, columnaId) = ColumnasCatalogo(tipo);
+        var filtro = await AlcanceEmpresaClinica.FiltroCatalogoAsync(_db, tabla, referencia,
+            string.Equals(tipo, "tipos-sangre", StringComparison.OrdinalIgnoreCase)
+                ? null
+                : FiltroPredeterminado(tipo, $"{referencia}.{columnaId}"));
         if (config.RequierePadre)
-            filtro += " AND " + await AlcanceEmpresaClinica.FiltroCatalogoAsync(_db, "vt_especie", "e");
+            filtro += " AND " + await AlcanceEmpresaClinica.FiltroCatalogoAsync(_db, "vt_especie", "e",
+                FiltroPredeterminado("especies", "e.especie_id"));
         var orden = config.SelectSql.LastIndexOf(" ORDER BY ", StringComparison.OrdinalIgnoreCase);
-        var sql = config.SelectSql.Insert(orden, $" WHERE {filtro}");
+        var sql = config.SelectSql.Insert(orden, $" WHERE {filtro}")
+            .Insert("SELECT ".Length, $"{referencia}.idEmpresa AS IdEmpresa, ");
         var items = (await _db.QueryAsync<CatalogoAdministrativoDto>(sql, new { Empresa = empresa })).ToList();
         if (!string.Equals(tipo, "tipos-sangre", StringComparison.OrdinalIgnoreCase))
         {
             foreach (var item in items)
-                item.EsPredeterminado = EsPredeterminado(tipo, item.Id);
+                item.EsPredeterminado = item.IdEmpresa is null && EsPredeterminado(tipo, item.Id);
         }
         return items;
     }
 
     public async Task<(bool Exito, string Mensaje)> GuardarCatalogoAsync(string tipo, CatalogoAdministrativoDto item, int idUsuario)
     {
-        if (!_session.EsAdministradorPlataforma || _session.IdUser != idUsuario)
-            return (false, "Solo la administración de plataforma puede modificar estos catálogos.");
+        if (!EsAdministradorEmpresa(idUsuario))
+            return (false, "Solo la administración de la empresa puede modificar sus catálogos.");
         if (string.IsNullOrWhiteSpace(item.Descripcion))
             return (false, "La descripción es obligatoria.");
 
@@ -374,9 +387,38 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
         bool esPredeterminado = item.Id > 0 && (esTiposSangre
             ? await _db.ExecuteScalarAsync<bool>("SELECT CAST(ISNULL(es_predeterminado, 0) AS bit) FROM dbo.vt_tipos_sangre_especie WHERE id = @Id;", new { item.Id })
             : EsPredeterminado(tipo, item.Id));
-        string sql = item.Id == 0
-            ? config.InsertSql
-            : (esPredeterminado ? config.UpdateEstadoPredeterminadoSql : config.UpdateSql);
+
+        var (tabla, _, columnaId) = ColumnasCatalogo(tipo);
+        string validarPadre = config.RequierePadre ? $"""
+            IF NOT EXISTS (SELECT 1 FROM dbo.vt_especie e WHERE e.especie_id = @IdPadre
+                AND {AlcanceEmpresaClinica.FiltroCatalogo("e", "@Empresa", FiltroPredeterminado("especies", "e.especie_id"))})
+                THROW 51001, 'La especie no está disponible para esta empresa.', 1;
+            """ : "";
+        string sql = $"""
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+            DECLARE @Empresa int = ({AlcanceEmpresaClinica.Empresa});
+            IF @Empresa IS NULL THROW 51002, 'Selecciona una empresa activa.', 1;
+            DECLARE @Propietario int = @Empresa;
+            {validarPadre}
+            IF @Id = 0
+            BEGIN
+                {config.InsertSql};
+            END
+            ELSE
+            BEGIN
+                {ValidarPropietarioCatalogo(tabla, columnaId)}
+                IF @EsPredeterminado = 1 AND (@Propietario IS NULL OR @EsTiposSangre = 1)
+                BEGIN
+                    {config.UpdateEstadoPredeterminadoSql};
+                END
+                ELSE
+                BEGIN
+                    {config.UpdateSql};
+                END
+            END;
+            COMMIT;
+            """;
 
         try
         {
@@ -386,7 +428,11 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
                 item.Descripcion,
                 item.Estado,
                 item.IdPadre,
-                IdEmpresa = empresa.Value
+                IdEmpresa = empresa.Value,
+                UsuarioEmpresa = idUsuario,
+                Plataforma = _session.EsAdministradorPlataforma,
+                EsPredeterminado = esPredeterminado,
+                EsTiposSangre = esTiposSangre ? 1 : 0
             });
             string accion = item.Id == 0 ? "Creación" : (esPredeterminado ? "Cambio de estado" : "Actualización");
             await _db.RegistrarBitacoraAsync($"{accion} de {config.Nombre}: {item.Descripcion}", idUsuario);
@@ -400,34 +446,48 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
 
     public async Task<(bool Exito, string Mensaje)> EliminarCatalogoAsync(string tipo, int id, int idUsuario)
     {
-        if (!_session.EsAdministradorPlataforma || _session.IdUser != idUsuario)
-            return (false, "Solo la administración de plataforma puede modificar estos catálogos.");
+        if (!EsAdministradorEmpresa(idUsuario))
+            return (false, "Solo la administración de la empresa puede modificar sus catálogos.");
         var esTiposSangre = string.Equals(tipo, "tipos-sangre", StringComparison.OrdinalIgnoreCase);
         if (esTiposSangre)
         {
             var empresa = await _db.ExecuteScalarAsync<int?>(
                 AlcanceEmpresaClinica.Empresa, new { UsuarioEmpresa = _session.IdUser });
             await PrepararCatalogoTiposSangreAsync(empresa ?? 1);
-        }
-
-        bool esPred = esTiposSangre
-            ? await _db.ExecuteScalarAsync<bool>("SELECT CAST(ISNULL(es_predeterminado, 0) AS bit) FROM dbo.vt_tipos_sangre_especie WHERE id = @Id;", new { Id = id })
-            : EsPredeterminado(tipo, id);
-        if (esPred)
-        {
-            return (false, "Los registros predeterminados del sistema no se pueden eliminar. Puede desactivarlos si no desea utilizarlos.");
+            var esPredSangre = await _db.ExecuteScalarAsync<bool>(
+                "SELECT CAST(ISNULL(es_predeterminado, 0) AS bit) FROM dbo.vt_tipos_sangre_especie WHERE id = @Id;",
+                new { Id = id });
+            if (esPredSangre)
+                return (false, "Los registros predeterminados del sistema no se pueden eliminar. Puede desactivarlos si no desea utilizarlos.");
         }
 
         var config = ObtenerConfiguracion(tipo);
+        var (tabla, _, columnaId) = ColumnasCatalogo(tipo);
         try
         {
-            int uso = await _db.ExecuteScalarAsync<int>(config.ContarUsoSql, new { Id = id });
-            if (uso > 0)
+            string sql = $"""
+                SET XACT_ABORT ON;
+                BEGIN TRANSACTION;
+                DECLARE @Empresa int = ({AlcanceEmpresaClinica.Empresa}), @Propietario int;
+                IF @Empresa IS NULL THROW 51002, 'Selecciona una empresa activa.', 1;
+                {ValidarPropietarioCatalogo(tabla, columnaId)}
+                IF @EsPredeterminado = 1 AND @Propietario IS NULL
+                    THROW 51003, 'Los registros predeterminados del sistema no se pueden eliminar.', 1;
+                DECLARE @Uso int = ({config.ContarUsoSql});
+                IF @Uso = 0
+                BEGIN
+                    {config.DeleteSql};
+                END;
+                COMMIT;
+                SELECT @Uso;
+                """;
+            int uso = await _db.ExecuteScalarAsync<int>(sql, new
             {
-                return (false, $"No se puede eliminar porque este registro está siendo utilizado por {uso} elemento(s) en el sistema (pacientes, citas u otros registros vinculados). Puede desactivarlo en su lugar.");
-            }
-
-            await _db.ExecuteAsync(config.DeleteSql, new { Id = id });
+                Id = id, UsuarioEmpresa = idUsuario, Plataforma = _session.EsAdministradorPlataforma,
+                EsPredeterminado = EsPredeterminado(tipo, id)
+            });
+            if (uso > 0)
+                return (false, $"El registro tiene {uso} elemento(s) vinculados. Puedes desactivarlo.");
             await _db.RegistrarBitacoraAsync($"Eliminación de {config.Nombre} (ID: {id})", idUsuario);
             return (true, "Registro eliminado correctamente.");
         }
@@ -436,6 +496,16 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
             return (false, $"Error al eliminar el registro: {ex.Message}");
         }
     }
+
+    private bool EsAdministradorEmpresa(int idUsuario) =>
+        _session.IsAuthenticated && _session.TipoUser == 1 && _session.IdUser == idUsuario;
+
+    private static string ValidarPropietarioCatalogo(string tabla, string columnaId) => $"""
+        SELECT @Propietario = idEmpresa FROM dbo.{tabla} WITH (UPDLOCK, HOLDLOCK)
+        WHERE {columnaId} = @Id AND (idEmpresa = @Empresa OR
+              (idEmpresa IS NULL AND @Plataforma = 1 AND @Empresa = {AlcanceEmpresaClinica.EmpresaHistorica}));
+        IF @@ROWCOUNT = 0 THROW 51004, 'El registro no se puede modificar desde esta empresa.', 1;
+        """;
 
     public async Task<List<RecordatorioVacunaDto>> ObtenerRecordatoriosAsync(DateTime desde, DateTime hasta, bool porFechaRevision)
     {
@@ -1017,12 +1087,14 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
     public async Task<List<EspecialidadLocalidadDto>> ObtenerEspecialidadesLocalidadAsync()
     {
         if (!_session.IsAuthenticated) return [];
-        const string sql = @"SELECT r.id AS Id,r.esp_id AS IdEspecialidad,RTRIM(e.es_descripcion) AS Especialidad,r.id_localidad AS IdLocalidad,RTRIM(l.loc_descripcion) AS Localidad,r.estado AS Estado FROM vt_especialidad_localidad r INNER JOIN vt_especialidades e ON r.esp_id=e.es_id INNER JOIN vt_localidades l ON r.id_localidad=l.loc_id WHERE "
-            + AlcanceLocalidadConsulta + " AND (e.idEmpresa = l.idEmpresa OR (e.idEmpresa IS NULL AND l.idEmpresa = @Historica))"
+        var filtroEspecialidad = AlcanceEmpresaClinica.FiltroCatalogo("e", "l.idEmpresa",
+            FiltroPredeterminado("especialidades", "e.es_id"));
+        string sql = @"SELECT r.id AS Id,r.esp_id AS IdEspecialidad,RTRIM(e.es_descripcion) AS Especialidad,r.id_localidad AS IdLocalidad,RTRIM(l.loc_descripcion) AS Localidad,r.estado AS Estado FROM vt_especialidad_localidad r INNER JOIN vt_especialidades e ON r.esp_id=e.es_id INNER JOIN vt_localidades l ON r.id_localidad=l.loc_id WHERE "
+            + AlcanceLocalidadConsulta + " AND " + filtroEspecialidad
             + " ORDER BY l.loc_descripcion,e.es_descripcion";
         return (await _db.QueryAsync<EspecialidadLocalidadDto>(sql, new
         {
-            Actor = _session.IdUser, UsuarioEmpresa = _session.IdUser, Historica = AlcanceEmpresaClinica.EmpresaHistorica
+            Actor = _session.IdUser, UsuarioEmpresa = _session.IdUser
         })).ToList();
     }
 
@@ -1055,9 +1127,10 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
         var empresa = await _db.ExecuteScalarAsync<int?>(
             AlcanceEmpresaClinica.Empresa, new { UsuarioEmpresa = _session.IdUser });
         if (!empresa.HasValue) return [];
-        var filtro = await AlcanceEmpresaClinica.FiltroCatalogoAsync(_db, "vt_especialidades", "e");
+        var filtro = await AlcanceEmpresaClinica.FiltroCatalogoAsync(_db, "vt_especialidades", "e",
+            FiltroPredeterminado("especialidades", "e.es_id"));
         string sql = $@"SELECT
-            es_id AS Id, 
+            es_id AS Id, e.idEmpresa AS IdEmpresa,
             RTRIM(ISNULL(es_codigo, '')) AS Codigo,
             RTRIM(es_descripcion) AS Descripcion, 
             ISNULL(es_estado, 'A') AS Estado,
@@ -1070,8 +1143,8 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
 
     public async Task<(bool Exito, string Mensaje)> GuardarEspecialidadAsync(EspecialidadAdministrativaDto especialidad, int idUsuario)
     {
-        if (!_session.EsAdministradorPlataforma || _session.IdUser != idUsuario)
-            return (false, "Solo el administrador de plataforma puede modificar especialidades compartidas.");
+        if (!EsAdministradorEmpresa(idUsuario))
+            return (false, "Solo la administración de la empresa puede modificar sus especialidades.");
         if (string.IsNullOrWhiteSpace(especialidad.Descripcion))
             return (false, "El nombre de la especialidad es obligatorio.");
 
@@ -1086,28 +1159,35 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
         }
         if (codigo.Length > 10) codigo = codigo[..10];
 
+        var empresa = await _db.ExecuteScalarAsync<int?>(
+            AlcanceEmpresaClinica.Empresa, new { UsuarioEmpresa = idUsuario });
+        if (!empresa.HasValue) return (false, "Selecciona una empresa activa.");
+        var filtro = AlcanceEmpresaClinica.FiltroCatalogo("e", "@Empresa",
+            FiltroPredeterminado("especialidades", "e.es_id"));
+        int duplicados = await _db.ExecuteScalarAsync<int>(
+            $"SELECT COUNT(*) FROM vt_especialidades e WHERE UPPER(RTRIM(es_descripcion)) = @Desc AND es_id <> @Id AND {filtro}",
+            new { Desc = desc, especialidad.Id, Empresa = empresa });
+        if (duplicados > 0)
+            return (false, "Ya existe otra especialidad visible con ese nombre.");
+
         if (especialidad.Id > 0)
         {
-            int duplicados = await _db.ExecuteScalarAsync<int>(
-                "SELECT COUNT(*) FROM vt_especialidades WHERE UPPER(RTRIM(es_descripcion)) = @Desc AND es_id <> @Id",
-                new { Desc = desc, Id = especialidad.Id });
-            if (duplicados > 0)
-                return (false, "Ya existe otra especialidad con ese nombre.");
-
             const string updateSql = @"
                 UPDATE vt_especialidades 
                 SET es_descripcion = @Descripcion, 
                     es_codigo = @Codigo,
                     es_estado = @Estado, 
                     es_servicio = @Servicio 
-                WHERE es_id = @Id";
+                WHERE es_id = @Id AND (idEmpresa = @Empresa OR
+                    (idEmpresa IS NULL AND @Plataforma = 1 AND @Empresa = @Historica))";
             int filas = await _db.ExecuteAsync(updateSql, new
             {
                 Descripcion = desc,
                 Codigo = codigo,
                 Estado = estado,
                 Servicio = servicio,
-                Id = especialidad.Id
+                Id = especialidad.Id, Empresa = empresa, Plataforma = _session.EsAdministradorPlataforma,
+                Historica = AlcanceEmpresaClinica.EmpresaHistorica
             });
             if (filas > 0)
             {
@@ -1118,21 +1198,15 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
         }
         else
         {
-            int duplicados = await _db.ExecuteScalarAsync<int>(
-                "SELECT COUNT(*) FROM vt_especialidades WHERE UPPER(RTRIM(es_descripcion)) = @Desc",
-                new { Desc = desc });
-            if (duplicados > 0)
-                return (false, "Ya existe una especialidad con ese nombre.");
-
             const string insertSql = @"
-                INSERT INTO vt_especialidades (es_descripcion, es_codigo, es_estado, es_servicio) 
-                VALUES (@Descripcion, @Codigo, @Estado, @Servicio)";
+                INSERT INTO vt_especialidades (es_descripcion, es_codigo, es_estado, es_servicio, idEmpresa)
+                VALUES (@Descripcion, @Codigo, @Estado, @Servicio, @Empresa)";
             await _db.ExecuteAsync(insertSql, new
             {
                 Descripcion = desc,
                 Codigo = codigo,
                 Estado = estado,
-                Servicio = servicio
+                Servicio = servicio, Empresa = empresa
             });
             await _db.RegistrarBitacoraAsync($"Creación de especialidad {desc} ({codigo})", idUsuario);
             return (true, $"Especialidad '{desc}' (Código: {codigo}) creada exitosamente.");
@@ -1141,14 +1215,23 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
 
     public async Task<(bool Exito, string Mensaje)> CambiarEstadoEspecialidadAsync(int idEspecialidad, string nuevoEstado, int idUsuario)
     {
-        if (!_session.EsAdministradorPlataforma || _session.IdUser != idUsuario)
-            return (false, "Solo el administrador de plataforma puede modificar especialidades compartidas.");
+        if (!EsAdministradorEmpresa(idUsuario))
+            return (false, "Solo la administración de la empresa puede modificar sus especialidades.");
         if (idEspecialidad <= 0)
             return (false, "Identificador de especialidad no válido.");
 
         string estado = nuevoEstado == "A" ? "A" : "I";
-        const string sql = "UPDATE vt_especialidades SET es_estado = @Estado WHERE es_id = @Id";
-        int filas = await _db.ExecuteAsync(sql, new { Estado = estado, Id = idEspecialidad });
+        const string sql = $"""
+            DECLARE @Empresa int = ({AlcanceEmpresaClinica.Empresa});
+            UPDATE vt_especialidades SET es_estado = @Estado
+            WHERE es_id = @Id AND (idEmpresa = @Empresa OR
+                (idEmpresa IS NULL AND @Plataforma = 1 AND @Empresa = @Historica));
+            """;
+        int filas = await _db.ExecuteAsync(sql, new
+        {
+            Estado = estado, Id = idEspecialidad, UsuarioEmpresa = idUsuario,
+            Plataforma = _session.EsAdministradorPlataforma, Historica = AlcanceEmpresaClinica.EmpresaHistorica
+        });
         if (filas > 0)
         {
             string accion = estado == "A" ? "Activación" : "Desactivación / eliminación";

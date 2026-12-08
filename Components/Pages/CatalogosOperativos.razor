@@ -776,9 +776,7 @@
 
     [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
 
-    private bool PuedeEditarCatalogo => _tipo is "productos" or "grupos-productos" or "subgrupos-productos"
-        ? Session.TipoUser == 1
-        : Session.EsAdministradorPlataforma;
+    private bool PuedeEditarCatalogo => Session.TipoUser == 1;
 
     protected override async Task OnInitializedAsync()
     {
