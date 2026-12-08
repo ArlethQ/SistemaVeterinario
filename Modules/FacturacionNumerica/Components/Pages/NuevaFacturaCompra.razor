@@ -358,7 +358,7 @@
         guardando = true;
         try
         {
-            var id = await FacturaCompraService.GuardarAsync(currentUserId, model);
+            var id = await FacturaCompraService.GuardarAsync(currentUserId, model, registrarProveedor: xmlCargado);
             await AlertService.ShowSuccessAsync($"Factura de compra guardada. Código interno: {id}");
             Navigation.NavigateTo(RutaCuentasPorPagar("/cuentas-por-pagar", EContaxRoutes.CuentasPorPagar));
         }

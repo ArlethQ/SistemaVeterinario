@@ -621,6 +621,8 @@
                 var preview = await ComprasXmlService.LeerCompraDesdeXmlAsync(xml, permitirFactura: true);
                 CargarPreviewEnFormulario(preview);
                 await VerificarProveedorAsync();
+                if (mostrarOpcionesProveedor)
+                    continuarConProveedor = true;
             }
             catch (Exception ex)
             {
@@ -922,6 +924,12 @@
         if (guardando)
             return;
 
+        if (mostrarOpcionesProveedor && !continuarConProveedor)
+        {
+            await AlertService.ShowErrorAsync("Este proveedor no está registrado. Haz clic en 'Agregar ahora' o 'Continuar' en el aviso superior para continuar.");
+            return;
+        }
+
         guardando = true;
         var formularioGuardado = model;
         var razonSocial = model.Proveedor;
@@ -935,7 +943,11 @@
             await AlertService.ShowSuccessAsync($"Factura de compra guardada. Código interno: {id}");
             Navigation.NavigateTo(EContaxRoutes.CuentasPorPagar);
         }
-        catch (ProveedorCompraNoRegistradoException) { mostrarOpcionesProveedor = true; }
+        catch (ProveedorCompraNoRegistradoException)
+        {
+            mostrarOpcionesProveedor = true;
+            await AlertService.ShowErrorAsync("Este proveedor no está registrado. Haz clic en 'Agregar ahora' o 'Continuar' en el aviso superior para continuar.");
+        }
         catch (InvalidOperationException ex) { await AlertService.ShowErrorAsync(ex.Message); }
         catch (Exception ex) { error = $"No se pudo guardar la factura: {ex.Message}"; }
         finally

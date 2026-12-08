@@ -45,6 +45,12 @@ public sealed class FacturaCompraManualService
 
         var clave = $"MANUAL-COMPRA-{Guid.NewGuid():N}";
         await using var context = await _dbFactory.CreateDbContextAsync();
+        var proveedorPrevio = await BuscarProveedorPorRucAsync(context, idUsuario, modelo.IdEmpresa, ruc);
+        if (proveedorPrevio is not null && proveedorPrevio.estado != true)
+            throw new InvalidOperationException("El proveedor está inactivo. Actívalo en el catálogo de proveedores.");
+        if (proveedorPrevio is null && !registrarProveedor)
+            throw new ProveedorCompraNoRegistradoException();
+
         return await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var intento = await _dbFactory.CreateDbContextAsync();
@@ -65,7 +71,7 @@ public sealed class FacturaCompraManualService
     private static async Task<int> GuardarManualAsync(
         AppDbContext context, int idUsuario, FacturaCompraManualVM modelo, string ruc, string clave, bool registrarProveedor)
     {
-        var proveedor = await context.Proveedores.AsNoTracking().FirstOrDefaultAsync(x => x.IdEmpresa == (modelo.IdEmpresa > 0 ? modelo.IdEmpresa : null) && x.ruc == ruc);
+        var proveedor = await BuscarProveedorPorRucAsync(context, idUsuario, modelo.IdEmpresa, ruc);
         if (proveedor is not null && proveedor.estado != true)
             throw new InvalidOperationException("El proveedor está inactivo. Actívalo en el catálogo de proveedores.");
         if (proveedor is null && !registrarProveedor)
@@ -75,28 +81,7 @@ public sealed class FacturaCompraManualService
         if (proveedor is null)
             cliente = await AsegurarProveedorYClienteAsync(context, idUsuario, ruc, modelo, soloUsuario: true);
         else if (cliente == null)
-        {
-            cliente = new Cliente
-            {
-                Numeroidentificacion = ruc,
-                Tipoidentificacion = string.IsNullOrWhiteSpace(modelo.TipoIdentificacion) ? (ruc.Length == 13 ? "04" : "05") : modelo.TipoIdentificacion,
-                Nombrerazonsocial = modelo.EsPersonaNatural == true ? null : modelo.Proveedor.Trim(),
-                Nombrecomercial = modelo.EsPersonaNatural == true ? null : string.IsNullOrWhiteSpace(modelo.NombreComercial) ? modelo.Proveedor.Trim() : modelo.NombreComercial.Trim(),
-                Nombres = modelo.EsPersonaNatural == false ? null : string.IsNullOrWhiteSpace(modelo.Nombres) ? modelo.Proveedor.Trim() : modelo.Nombres.Trim(),
-                Apellidos = modelo.EsPersonaNatural == false ? null : string.IsNullOrWhiteSpace(modelo.Apellidos) ? "." : modelo.Apellidos.Trim(),
-                Direccion = modelo.Direccion.Trim(),
-                Telefonoconvencional = modelo.Telefono.Trim(),
-                Correo = modelo.Correo.Trim(),
-                Referencia = modelo.Referencia.Trim(),
-                Oblgconta = modelo.ObligadoContabilidad,
-                TipoCliente = await ResolverTipoClienteAsync(context, modelo.EsPersonaNatural),
-                Usuario = idUsuario,
-                Estado = true,
-                Fechaingreso = DateOnly.FromDateTime(DateTime.Today)
-            };
-            context.Clientes.Add(cliente);
-            await context.SaveChangesAsync();
-        }
+            cliente = await CrearClienteDesdeModeloAsync(context, idUsuario, ruc, modelo, incluirEmpresaYSucursal: false);
 
         var serie = "MANUAL";
         var numero = DateTime.Now.ToString("yyyyMMddHHmmssfff");
@@ -679,6 +664,31 @@ public sealed class FacturaCompraManualService
         return true;
     }
 
+    private static async Task<Proveedor?> BuscarProveedorPorRucAsync(
+        AppDbContext context,
+        int idUsuario,
+        int? idEmpresa,
+        string ruc)
+    {
+        var empresaFiltro = idEmpresa > 0 ? idEmpresa : null;
+        var candidatos = await context.Proveedores
+            .AsNoTracking()
+            .Where(x => x.ruc == ruc && (empresaFiltro.HasValue
+                ? (x.IdEmpresa == empresaFiltro || x.IdEmpresa == null)
+                : (x.IdEmpresa == null ||
+                   context.Clientes.Any(c =>
+                       c.Numeroidentificacion == ruc &&
+                       (c.Usuario == idUsuario || c.Usuario == null) &&
+                       c.Idempresa == x.IdEmpresa))))
+            .ToListAsync();
+
+        return candidatos
+            .OrderByDescending(x => x.estado == true)
+            .ThenByDescending(x => empresaFiltro.HasValue && x.IdEmpresa == empresaFiltro)
+            .ThenByDescending(x => x.IdEmpresa == null)
+            .FirstOrDefault();
+    }
+
     private static async Task<Cliente> AsegurarProveedorYClienteAsync(
         AppDbContext context,
         int idUsuario,
@@ -686,19 +696,28 @@ public sealed class FacturaCompraManualService
         FacturaCompraManualVM modelo,
         bool soloUsuario = false)
     {
-        var proveedorDb = await context.Proveedores.FirstOrDefaultAsync(x => x.IdEmpresa == (modelo.IdEmpresa > 0 ? modelo.IdEmpresa : null) && x.ruc == ruc);
+        var proveedorExistente = await BuscarProveedorPorRucAsync(context, idUsuario, modelo.IdEmpresa, ruc);
+        var proveedorDb = proveedorExistente != null
+            ? await context.Proveedores.FirstOrDefaultAsync(x => x.idProveedor == proveedorExistente.idProveedor)
+            : null;
         if (proveedorDb == null)
         {
+            var razonSocial = (modelo.Proveedor ?? string.Empty).Trim();
+            var nombreComercial = string.IsNullOrWhiteSpace(modelo.NombreComercial) ? razonSocial : modelo.NombreComercial.Trim();
+            var direccion = string.IsNullOrWhiteSpace(modelo.Direccion) ? "." : modelo.Direccion.Trim();
+            var telefono = (modelo.Telefono ?? string.Empty).Trim();
+            var correo = (modelo.Correo ?? string.Empty).Trim();
+
             context.Proveedores.Add(new Proveedor
             {
                 IdEmpresa = modelo.IdEmpresa > 0 ? modelo.IdEmpresa : null,
                 ruc = ruc,
-                nombre = modelo.Proveedor.Trim(),
-                nombreComercial = modelo.EsPersonaNatural == true ? null : string.IsNullOrWhiteSpace(modelo.NombreComercial) ? modelo.Proveedor.Trim() : modelo.NombreComercial.Trim(),
-                direccion = string.IsNullOrWhiteSpace(modelo.Direccion) ? "." : modelo.Direccion.Trim(),
-                telefono = modelo.Telefono.Trim(),
-                telefonoMovil = modelo.Telefono.Trim(),
-                email = modelo.Correo.Trim(),
+                nombre = Truncar(razonSocial, 150),
+                nombreComercial = modelo.EsPersonaNatural == true ? null : Truncar(nombreComercial, 150),
+                direccion = Truncar(direccion, 500),
+                telefono = Truncar(telefono, 50),
+                telefonoMovil = Truncar(telefono, 50),
+                email = Truncar(correo, 150),
                 estado = true,
                 fechaActualizacion = DateTime.Now,
                 tipoIdentificacion = string.IsNullOrWhiteSpace(modelo.TipoIdentificacion) ? (ruc.Length == 13 ? "04" : "05") : modelo.TipoIdentificacion,
@@ -720,34 +739,51 @@ public sealed class FacturaCompraManualService
         var cliente = await context.Clientes.FirstOrDefaultAsync(x =>
             x.Numeroidentificacion == ruc && (x.Usuario == idUsuario || (!soloUsuario && x.Usuario == null)));
         if (cliente == null)
-        {
-            cliente = new Cliente
-            {
-                Numeroidentificacion = ruc,
-                Tipoidentificacion = string.IsNullOrWhiteSpace(modelo.TipoIdentificacion) ? (ruc.Length == 13 ? "04" : "05") : modelo.TipoIdentificacion,
-                Nombrerazonsocial = modelo.EsPersonaNatural == true ? null : modelo.Proveedor.Trim(),
-                Nombrecomercial = modelo.EsPersonaNatural == true ? null : string.IsNullOrWhiteSpace(modelo.NombreComercial) ? modelo.Proveedor.Trim() : modelo.NombreComercial.Trim(),
-                Nombres = modelo.EsPersonaNatural == false ? null : string.IsNullOrWhiteSpace(modelo.Nombres) ? modelo.Proveedor.Trim() : modelo.Nombres.Trim(),
-                Apellidos = modelo.EsPersonaNatural == false ? null : string.IsNullOrWhiteSpace(modelo.Apellidos) ? "." : modelo.Apellidos.Trim(),
-                Direccion = modelo.Direccion.Trim(),
-                Telefonoconvencional = modelo.Telefono.Trim(),
-                Correo = modelo.Correo.Trim(),
-                Referencia = modelo.Referencia.Trim(),
-                Oblgconta = modelo.ObligadoContabilidad,
-                Idempresa = modelo.IdEmpresa is > 0 ? modelo.IdEmpresa : null,
-                Idsucursal = modelo.IdSucursal is > 0 ? modelo.IdSucursal : null,
-                TipoCliente = await ResolverTipoClienteAsync(context, modelo.EsPersonaNatural),
-                Usuario = idUsuario,
-                Estado = true,
-                Retenciones = true,
-                Fechaingreso = DateOnly.FromDateTime(DateTime.Today)
-            };
-            context.Clientes.Add(cliente);
-            await context.SaveChangesAsync();
-        }
+            cliente = await CrearClienteDesdeModeloAsync(context, idUsuario, ruc, modelo, incluirEmpresaYSucursal: true);
 
         return cliente;
     }
+
+    private static async Task<Cliente> CrearClienteDesdeModeloAsync(
+        AppDbContext context,
+        int idUsuario,
+        string ruc,
+        FacturaCompraManualVM modelo,
+        bool incluirEmpresaYSucursal)
+    {
+        var razonSocial = (modelo.Proveedor ?? string.Empty).Trim();
+        var nombreComercial = string.IsNullOrWhiteSpace(modelo.NombreComercial) ? razonSocial : modelo.NombreComercial.Trim();
+        var nombres = string.IsNullOrWhiteSpace(modelo.Nombres) ? razonSocial : modelo.Nombres.Trim();
+        var apellidos = string.IsNullOrWhiteSpace(modelo.Apellidos) ? "." : modelo.Apellidos.Trim();
+
+        var cliente = new Cliente
+        {
+            Numeroidentificacion = ruc,
+            Tipoidentificacion = string.IsNullOrWhiteSpace(modelo.TipoIdentificacion) ? (ruc.Length == 13 ? "04" : "05") : modelo.TipoIdentificacion,
+            Nombrerazonsocial = modelo.EsPersonaNatural == true ? null : razonSocial,
+            Nombrecomercial = modelo.EsPersonaNatural == true ? null : nombreComercial,
+            Nombres = modelo.EsPersonaNatural == false ? null : nombres,
+            Apellidos = modelo.EsPersonaNatural == false ? null : apellidos,
+            Direccion = (modelo.Direccion ?? string.Empty).Trim(),
+            Telefonoconvencional = (modelo.Telefono ?? string.Empty).Trim(),
+            Correo = (modelo.Correo ?? string.Empty).Trim(),
+            Referencia = (modelo.Referencia ?? string.Empty).Trim(),
+            Oblgconta = modelo.ObligadoContabilidad,
+            Idempresa = incluirEmpresaYSucursal && modelo.IdEmpresa is > 0 ? modelo.IdEmpresa : null,
+            Idsucursal = incluirEmpresaYSucursal && modelo.IdSucursal is > 0 ? modelo.IdSucursal : null,
+            TipoCliente = await ResolverTipoClienteAsync(context, modelo.EsPersonaNatural),
+            Usuario = idUsuario,
+            Estado = true,
+            Retenciones = incluirEmpresaYSucursal ? true : null,
+            Fechaingreso = DateOnly.FromDateTime(DateTime.Today)
+        };
+        context.Clientes.Add(cliente);
+        await context.SaveChangesAsync();
+        return cliente;
+    }
+
+    private static string Truncar(string valor, int maxLen) =>
+        valor.Length <= maxLen ? valor : valor[..maxLen];
 
     private static async Task<int> ResolverTipoClienteAsync(AppDbContext context, bool? esNatural)
     {
