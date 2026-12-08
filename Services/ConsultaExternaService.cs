@@ -757,18 +757,23 @@ public class ConsultaExternaService : IConsultaExternaService
     // ========================================================================
     public async Task<List<CatalogoCie10ItemDto>> BuscarCatalogoCie10Async(string filtro)
     {
-        const string sql = @"
+        var filtroDiagnostico = AlcanceEmpresaClinica.FiltroCatalogo("c", "empresa.idEmpresa");
+        var filtroGrupo = AlcanceEmpresaClinica.FiltroCatalogo("g", "empresa.idEmpresa");
+        string sql = $@"
             SELECT TOP 35
                 c.cie_codigo AS CieCodigo,
                 RTRIM(ISNULL(c.cie_diagnostico, '')) AS CieDiagnostico,
                 ISNULL(c.cie_grupodiag, 0) AS CieGrupoDiag,
                 RTRIM(ISNULL(g.vt_grupodes, 'General')) AS GrupoDescripcion
             FROM vt_cie10 c
-            LEFT JOIN vt_grupos_diagnosticos g ON c.cie_grupodiag = g.vt_grupodiag
+            CROSS JOIN ({AlcanceEmpresaClinica.Empresa}) empresa
+            LEFT JOIN vt_grupos_diagnosticos g ON c.cie_grupodiag = g.vt_grupodiag AND {filtroGrupo}
             WHERE (@Filtro = '' OR c.cie_diagnostico LIKE '%' + @Filtro + '%' OR CAST(c.cie_codigo AS VARCHAR(20)) LIKE '%' + @Filtro + '%')
+              AND {filtroDiagnostico}
             ORDER BY c.cie_diagnostico ASC";
 
-        var lista = await _db.QueryAsync<CatalogoCie10ItemDto>(sql, new { Filtro = filtro?.Trim() ?? "" });
+        var lista = await _db.QueryAsync<CatalogoCie10ItemDto>(sql,
+            new { Filtro = filtro?.Trim() ?? "", UsuarioEmpresa = _session.IdUser });
         return lista.ToList();
     }
 

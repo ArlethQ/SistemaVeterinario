@@ -14,7 +14,7 @@
                 <h1>Catálogos clínicos</h1>
                 <p>Configura los catálogos maestros usados por admisión y la historia clínica.</p>
             </div>
-            @if (Session.EsAdministradorPlataforma)
+            @if (Session.TipoUser == 1)
             {
                 <button class="btn btn-primary" @onclick="Nuevo">+ Nuevo registro</button>
             }
@@ -50,7 +50,7 @@
                 {
                     @foreach (var item in _items)
                     {
-                        <button class="catalog-row @(item.Id == _edit.Id ? "active" : "")" @onclick="() => Editar(item)">
+                        <button class="catalog-row @(item.Id == _edit.Id ? "active" : "")" disabled="@(!PuedeEditar(item))" @onclick="() => Editar(item)">
                             <span>
                                 <strong>
                                     @item.Descripcion
@@ -61,7 +61,7 @@
                                 </strong>
                                 <small>@(item.Estado == "A" ? "Activo" : "Inactivo") @(string.IsNullOrWhiteSpace(item.PadreDescripcion) ? "" : $" · {item.PadreDescripcion}")</small>
                             </span>
-                            @if (Session.EsAdministradorPlataforma)
+                            @if (PuedeEditar(item))
                             {
                                 <i>@(item.EsPredeterminado ? "Configurar" : "Editar")</i>
                             }
@@ -69,7 +69,7 @@
                     }
                 }
             </section>
-            @if (Session.EsAdministradorPlataforma)
+            @if (Session.TipoUser == 1)
             {
             <aside>
                 <h2>@(_edit.Id > 0 ? (_edit.EsPredeterminado ? "Configurar registro" : "Editar registro") : "Nuevo registro")</h2>
@@ -202,6 +202,7 @@
 
     private void Editar(CatalogoAdministrativoDto item)
     {
+        if (!PuedeEditar(item)) return;
         _edit = new()
         {
             Id = item.Id,
@@ -214,6 +215,9 @@
         _confirmandoEliminar = false;
         _mensaje = "";
     }
+
+    private bool PuedeEditar(CatalogoAdministrativoDto item) =>
+        Session.TipoUser == 1 && (item.IdEmpresa.HasValue || Session.EsAdministradorPlataforma);
 
     private void CambiarEstado(ChangeEventArgs e) => _edit.Estado = e.Value is true ? "A" : "I";
 

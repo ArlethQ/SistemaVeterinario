@@ -166,6 +166,16 @@ public class SqlDataService : ISqlDataService
                                 ON dbo.vt_autorizaciones (autorizacion_nhcl, autorizacion_fecha DESC);
                     END;
 
+                    DECLARE @CatalogosEmpresa nvarchar(max);
+                    SELECT @CatalogosEmpresa = STRING_AGG(
+                        CAST(N'ALTER TABLE dbo.' + QUOTENAME(t.name) + N' ADD idEmpresa int NULL;' AS nvarchar(max)), N' ')
+                    FROM sys.tables t
+                    WHERE t.schema_id = SCHEMA_ID(N'dbo')
+                      AND t.name IN (N'vt_especie', N'vt_razas', N'vt_clase', N'vt_ingreso', N'vt_especialidades',
+                                     N'vt_cie10', N'vt_grupos_diagnosticos', N'vt_pruebas_laboratorio', N'vt_grupos_laboratorio')
+                      AND COL_LENGTH(N'dbo.' + t.name, N'idEmpresa') IS NULL;
+                    IF @CatalogosEmpresa IS NOT NULL EXEC sys.sp_executesql @CatalogosEmpresa;
+
                     IF OBJECT_ID(N'dbo.vt_formatos', N'U') IS NOT NULL
                     BEGIN
                         IF COL_LENGTH(N'dbo.vt_formatos', N'form_es_sistema') IS NULL

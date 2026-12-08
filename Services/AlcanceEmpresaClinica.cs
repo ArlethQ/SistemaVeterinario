@@ -6,14 +6,22 @@ internal static class AlcanceEmpresaClinica
 {
     internal const int EmpresaHistorica = 1_000_001;
 
-    internal static async Task<string> FiltroCatalogoAsync(ISqlDataService db, string tabla, string referencia)
+    internal static string FiltroCatalogo(string referencia, string empresa, string? predeterminado = null, bool tieneEmpresa = true)
+    {
+        var alcanceBase = predeterminado is null
+            ? $"{empresa} = {EmpresaHistorica}"
+            : $"({empresa} = {EmpresaHistorica} OR {predeterminado})";
+        return tieneEmpresa
+            ? $"({referencia}.idEmpresa = {empresa} OR ({referencia}.idEmpresa IS NULL AND {alcanceBase}))"
+            : alcanceBase;
+    }
+
+    internal static async Task<string> FiltroCatalogoAsync(ISqlDataService db, string tabla, string referencia, string? predeterminado = null)
     {
         var tieneEmpresa = await db.ExecuteScalarAsync<int>(
             "SELECT CASE WHEN COL_LENGTH(@Tabla, 'idEmpresa') IS NULL THEN 0 ELSE 1 END",
             new { Tabla = "dbo." + tabla }) == 1;
-        return tieneEmpresa
-            ? $"({referencia}.idEmpresa = @Empresa OR ({referencia}.idEmpresa IS NULL AND @Empresa = {EmpresaHistorica}))"
-            : $"@Empresa = {EmpresaHistorica}";
+        return FiltroCatalogo(referencia, "@Empresa", predeterminado, tieneEmpresa);
     }
 
     internal const string Empresa = """

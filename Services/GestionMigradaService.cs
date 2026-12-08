@@ -883,7 +883,18 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
               AND u.user_estado = 'A'
               AND l.idEmpresa IN (" + AlcanceEmpresaClinica.Empresa + ")",
             new { UsuarioEmpresa = session.IsAuthenticated ? session.IdUser : 0 })).ToList();
-    public async Task<List<SelectorClinicoDto>> ObtenerEspecialidadesSelectorAsync()=>(await db.QueryAsync<SelectorClinicoDto>("SELECT CONVERT(int,es_id) Id,RTRIM(es_descripcion) Descripcion FROM vt_especialidades ORDER BY es_descripcion")).ToList();
+    public async Task<List<SelectorClinicoDto>> ObtenerEspecialidadesSelectorAsync()
+    {
+        var filtro = AlcanceEmpresaClinica.FiltroCatalogo("e", "empresa.idEmpresa",
+            AdministracionClinicaService.FiltroPredeterminado("especialidades", "e.es_id"));
+        string sql = $"""
+            SELECT CONVERT(int, e.es_id) Id, RTRIM(e.es_descripcion) Descripcion
+            FROM vt_especialidades e CROSS JOIN ({AlcanceEmpresaClinica.Empresa}) empresa
+            WHERE {filtro}
+            ORDER BY e.es_descripcion
+            """;
+        return (await db.QueryAsync<SelectorClinicoDto>(sql, new { UsuarioEmpresa = session.IdUser })).ToList();
+    }
     public async Task<List<SelectorClinicoDto>> BuscarPacientesAsync(string filtro)=>(await db.QueryAsync<SelectorClinicoDto>("SELECT TOP 100 mas_nhcl Id,RTRIM(mas_nombre)+' · NHCL '+CAST(mas_nhcl AS varchar(20)) Descripcion,mas_idcliente IdRelacionado FROM vt_pacientes WHERE mas_estado='A' AND EXISTS (SELECT 1 FROM dbo.vt_clientes c JOIN dbo.vt_usuarios actor ON actor.idEmpresa=c.idEmpresa JOIN dbo.EMPRESA empresa ON empresa.idEmpresa=actor.idEmpresa AND empresa.estado=1 WHERE c.pa_codigo=vt_pacientes.mas_idcliente AND actor.user_numero=@UsuarioEmpresa AND actor.user_estado='A') AND (@Filtro='' OR mas_nombre LIKE '%'+@Filtro+'%' OR CAST(mas_nhcl AS varchar(20)) LIKE '%'+@Filtro+'%') ORDER BY mas_nombre",new{Filtro=filtro?.Trim()??"", UsuarioEmpresa=session.IsAuthenticated ? session.IdUser : 0})).ToList();
     public async Task<List<SelectorClinicoDto>> BuscarProcedimientosAsync(string filtro) =>
         (await db.QueryAsync<SelectorClinicoDto>(@"
@@ -906,12 +917,12 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
     }
 
     private static (string Select,string Insert,string Update,string Existe) SqlCatalogo(string tipo)=>tipo switch{
-        "diagnosticos"=>("SELECT c.cie_codigo Id,RTRIM(c.cie_diagnostico) Descripcion,c.cie_grupodiag IdGrupo,RTRIM(ISNULL(g.vt_grupodes,'')) Grupo,RTRIM(ISNULL(c.cie_tipo,'')) Tipo,'A' Estado FROM vt_cie10 c LEFT JOIN vt_grupos_diagnosticos g ON g.vt_grupodiag=c.cie_grupodiag ORDER BY c.cie_diagnostico","INSERT INTO vt_cie10(cie_diagnostico,cie_grupodiag,cie_tipo) VALUES(@Descripcion,@IdGrupo,@Tipo)","UPDATE vt_cie10 SET cie_diagnostico=@Descripcion,cie_grupodiag=@IdGrupo,cie_tipo=@Tipo WHERE cie_codigo=@Id","SELECT COUNT(1) FROM vt_cie10 WHERE UPPER(LTRIM(RTRIM(cie_diagnostico)))=UPPER(LTRIM(RTRIM(@Descripcion))) AND cie_codigo<>@Id"),
+        "diagnosticos"=>("SELECT c.cie_codigo Id,RTRIM(c.cie_diagnostico) Descripcion,c.cie_grupodiag IdGrupo,RTRIM(ISNULL(g.vt_grupodes,'')) Grupo,RTRIM(ISNULL(c.cie_tipo,'')) Tipo,'A' Estado FROM vt_cie10 c LEFT JOIN vt_grupos_diagnosticos g ON g.vt_grupodiag=c.cie_grupodiag ORDER BY c.cie_diagnostico","INSERT INTO vt_cie10(cie_diagnostico,cie_grupodiag,cie_tipo,idEmpresa) VALUES(@Descripcion,@IdGrupo,@Tipo,@Empresa)","UPDATE vt_cie10 SET cie_diagnostico=@Descripcion,cie_grupodiag=@IdGrupo,cie_tipo=@Tipo WHERE cie_codigo=@Id","SELECT COUNT(1) FROM vt_cie10 WHERE UPPER(LTRIM(RTRIM(cie_diagnostico)))=UPPER(LTRIM(RTRIM(@Descripcion))) AND cie_codigo<>@Id"),
         "productos"=>("SELECT p.prod_id Id,RTRIM(p.prod_descripcion) Descripcion,p.prod_grupo IdGrupo,RTRIM(ISNULL(g.des_grupoprod,'')) Grupo,RTRIM(ISNULL(p.prod_tipo,'')) Tipo,p.prod_estado Estado FROM vt_productos p LEFT JOIN vt_grupos_productos g ON g.id_grupoprod=p.prod_grupo ORDER BY p.prod_descripcion","INSERT INTO vt_productos(prod_descripcion,prod_grupo,prod_estado,prod_tipo) VALUES(@Descripcion,@IdGrupo,@Estado,@Tipo)","UPDATE vt_productos SET prod_descripcion=@Descripcion,prod_grupo=@IdGrupo,prod_estado=@Estado,prod_tipo=@Tipo WHERE prod_id=@Id","SELECT COUNT(1) FROM vt_productos WHERE UPPER(LTRIM(RTRIM(prod_descripcion)))=UPPER(LTRIM(RTRIM(@Descripcion))) AND prod_id<>@Id"),
-        "laboratorio"=>("SELECT p.lab_id Id,RTRIM(p.lab_descripcion) Descripcion,p.lab_grupo IdGrupo,RTRIM(ISNULL(g.grupo_descripcion,'')) Grupo,'' Tipo,ISNULL(p.estado,'A') Estado FROM vt_pruebas_laboratorio p LEFT JOIN vt_grupos_laboratorio g ON g.grupo_id=p.lab_grupo ORDER BY p.lab_descripcion","INSERT INTO vt_pruebas_laboratorio(lab_descripcion,lab_grupo,estado) VALUES(@Descripcion,@IdGrupo,@Estado)","UPDATE vt_pruebas_laboratorio SET lab_descripcion=@Descripcion,lab_grupo=@IdGrupo,estado=@Estado WHERE lab_id=@Id","SELECT COUNT(1) FROM vt_pruebas_laboratorio WHERE UPPER(LTRIM(RTRIM(lab_descripcion)))=UPPER(LTRIM(RTRIM(@Descripcion))) AND lab_id<>@Id"),
-        "grupos-diagnosticos"=>("SELECT vt_grupodiag Id,RTRIM(vt_grupodes) Descripcion,'A' Estado FROM vt_grupos_diagnosticos ORDER BY vt_grupodes","INSERT INTO vt_grupos_diagnosticos(vt_grupodes) VALUES(@Descripcion)","UPDATE vt_grupos_diagnosticos SET vt_grupodes=@Descripcion WHERE vt_grupodiag=@Id","SELECT COUNT(1) FROM vt_grupos_diagnosticos WHERE UPPER(LTRIM(RTRIM(vt_grupodes)))=UPPER(LTRIM(RTRIM(@Descripcion))) AND vt_grupodiag<>@Id"),
+        "laboratorio"=>("SELECT p.lab_id Id,RTRIM(p.lab_descripcion) Descripcion,p.lab_grupo IdGrupo,RTRIM(ISNULL(g.grupo_descripcion,'')) Grupo,'' Tipo,ISNULL(p.estado,'A') Estado FROM vt_pruebas_laboratorio p LEFT JOIN vt_grupos_laboratorio g ON g.grupo_id=p.lab_grupo ORDER BY p.lab_descripcion","INSERT INTO vt_pruebas_laboratorio(lab_descripcion,lab_grupo,estado,idEmpresa) VALUES(@Descripcion,@IdGrupo,@Estado,@Empresa)","UPDATE vt_pruebas_laboratorio SET lab_descripcion=@Descripcion,lab_grupo=@IdGrupo,estado=@Estado WHERE lab_id=@Id","SELECT COUNT(1) FROM vt_pruebas_laboratorio WHERE UPPER(LTRIM(RTRIM(lab_descripcion)))=UPPER(LTRIM(RTRIM(@Descripcion))) AND lab_id<>@Id"),
+        "grupos-diagnosticos"=>("SELECT vt_grupodiag Id,RTRIM(vt_grupodes) Descripcion,'A' Estado FROM vt_grupos_diagnosticos ORDER BY vt_grupodes","INSERT INTO vt_grupos_diagnosticos(vt_grupodes,idEmpresa) VALUES(@Descripcion,@Empresa)","UPDATE vt_grupos_diagnosticos SET vt_grupodes=@Descripcion WHERE vt_grupodiag=@Id","SELECT COUNT(1) FROM vt_grupos_diagnosticos WHERE UPPER(LTRIM(RTRIM(vt_grupodes)))=UPPER(LTRIM(RTRIM(@Descripcion))) AND vt_grupodiag<>@Id"),
         "grupos-productos"=>("SELECT id_grupoprod Id,RTRIM(des_grupoprod) Descripcion,grupoprod_estado Estado FROM vt_grupos_productos ORDER BY des_grupoprod","INSERT INTO vt_grupos_productos(des_grupoprod,grupoprod_estado) VALUES(@Descripcion,@Estado)","UPDATE vt_grupos_productos SET des_grupoprod=@Descripcion,grupoprod_estado=@Estado WHERE id_grupoprod=@Id","SELECT COUNT(1) FROM vt_grupos_productos WHERE UPPER(LTRIM(RTRIM(des_grupoprod)))=UPPER(LTRIM(RTRIM(@Descripcion))) AND id_grupoprod<>@Id"),
-        "grupos-laboratorio"=>("SELECT grupo_id Id,RTRIM(grupo_descripcion) Descripcion,estado Estado FROM vt_grupos_laboratorio ORDER BY grupo_descripcion","INSERT INTO vt_grupos_laboratorio(grupo_descripcion,estado) VALUES(@Descripcion,@Estado)","UPDATE vt_grupos_laboratorio SET grupo_descripcion=@Descripcion,estado=@Estado WHERE grupo_id=@Id","SELECT COUNT(1) FROM vt_grupos_laboratorio WHERE UPPER(LTRIM(RTRIM(grupo_descripcion)))=UPPER(LTRIM(RTRIM(@Descripcion))) AND grupo_id<>@Id"),
+        "grupos-laboratorio"=>("SELECT grupo_id Id,RTRIM(grupo_descripcion) Descripcion,estado Estado FROM vt_grupos_laboratorio ORDER BY grupo_descripcion","INSERT INTO vt_grupos_laboratorio(grupo_descripcion,estado,idEmpresa) VALUES(@Descripcion,@Estado,@Empresa)","UPDATE vt_grupos_laboratorio SET grupo_descripcion=@Descripcion,estado=@Estado WHERE grupo_id=@Id","SELECT COUNT(1) FROM vt_grupos_laboratorio WHERE UPPER(LTRIM(RTRIM(grupo_descripcion)))=UPPER(LTRIM(RTRIM(@Descripcion))) AND grupo_id<>@Id"),
         _=>throw new ArgumentException("Catálogo no soportado.",nameof(tipo))};
     public async Task<List<CatalogoOperativoDto>> ObtenerCatalogoAsync(string tipo)
     {
@@ -923,18 +934,12 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
             AlcanceEmpresaClinica.Empresa, new { UsuarioEmpresa = session.IdUser });
         if (!empresa.HasValue) return [];
         var q = SqlCatalogo(tipo);
-        var (tabla, referencia, grupo) = tipo switch
-        {
-            "diagnosticos" => ("vt_cie10", "c", "vt_grupos_diagnosticos"),
-            "grupos-diagnosticos" => ("vt_grupos_diagnosticos", "vt_grupos_diagnosticos", null),
-            "laboratorio" => ("vt_pruebas_laboratorio", "p", "vt_grupos_laboratorio"),
-            _ => ("vt_grupos_laboratorio", "vt_grupos_laboratorio", null)
-        };
+        var (tabla, referencia, grupo, idGrupo) = TablasCatalogoOperativo(tipo);
         var filtro = await AlcanceEmpresaClinica.FiltroCatalogoAsync(db, tabla, referencia);
         if (grupo is not null)
         {
             var filtroGrupo = await AlcanceEmpresaClinica.FiltroCatalogoAsync(db, grupo, "g");
-            filtro += $" AND ({filtroGrupo} OR g.{(tipo == "diagnosticos" ? "vt_grupodiag" : "grupo_id")} IS NULL)";
+            filtro += $" AND ({filtroGrupo} OR g.{idGrupo} IS NULL)";
         }
         var orden = q.Select.LastIndexOf(" ORDER BY ", StringComparison.OrdinalIgnoreCase);
         var sql = q.Select.Insert(orden, $" WHERE {filtro}");
@@ -946,9 +951,46 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         if (tipo == "productos") return await eFactCatalog.GuardarProductoAsync(x);
         if (tipo == "grupos-productos") return await eFactCatalog.GuardarCategoriaAsync(x);
         if (tipo == "subgrupos-productos") return await eFactCatalog.GuardarSubcategoriaAsync(x);
-        if (!session.EsAdministradorPlataforma) return false;
-        if(string.IsNullOrWhiteSpace(x.Descripcion))return false;x.Descripcion=x.Descripcion.Trim();var q=SqlCatalogo(tipo);if(await db.QueryFirstOrDefaultAsync<int>(q.Existe,x)>0)return false;var esGrupo=tipo.StartsWith("grupos-",StringComparison.Ordinal);if(!esGrupo&&!x.IdGrupo.HasValue)return false;var ok=await db.ExecuteAsync(x.Id>0?q.Update:q.Insert,x)>0;if(ok)await db.RegistrarBitacoraAsync($"Catálogo {tipo}: {x.Descripcion}",idUsuario);return ok;
+        if (string.IsNullOrWhiteSpace(x.Descripcion)) return false;
+        var empresa = await db.ExecuteScalarAsync<int?>(
+            AlcanceEmpresaClinica.Empresa, new { UsuarioEmpresa = idUsuario });
+        if (!empresa.HasValue) return false;
+        x.Descripcion = x.Descripcion.Trim();
+        var (tabla, _, grupo, idGrupo) = TablasCatalogoOperativo(tipo);
+        var args = new
+        {
+            x.Id, x.IdGrupo, x.Descripcion, x.Tipo, x.Estado, Empresa = empresa,
+            Plataforma = session.EsAdministradorPlataforma, Historica = AlcanceEmpresaClinica.EmpresaHistorica
+        };
+        if (grupo is not null)
+        {
+            var alcanceGrupo = AlcanceEmpresaClinica.FiltroCatalogo("g", "@Empresa");
+            if (x.IdGrupo is not > 0 || await db.ExecuteScalarAsync<int>(
+                $"SELECT COUNT(*) FROM dbo.{grupo} g WHERE g.{idGrupo} = @IdGrupo AND {alcanceGrupo}", args) == 0)
+                return false;
+        }
+
+        var q = SqlCatalogo(tipo);
+        var alcance = AlcanceEmpresaClinica.FiltroCatalogo(tabla, "@Empresa");
+        if (await db.QueryFirstOrDefaultAsync<int>(q.Existe + " AND " + alcance, args) > 0)
+            return false;
+        string sql = x.Id > 0
+            ? q.Update + " AND (idEmpresa = @Empresa OR (idEmpresa IS NULL AND @Plataforma = 1 AND @Empresa = @Historica))"
+            : q.Insert;
+        var guardado = await db.ExecuteAsync(sql, args) > 0;
+        if (guardado) await db.RegistrarBitacoraAsync($"Catálogo {tipo}: {x.Descripcion}", idUsuario);
+        return guardado;
     }
+
+    private static (string Tabla, string Referencia, string? Grupo, string? IdGrupo) TablasCatalogoOperativo(string tipo) =>
+        tipo switch
+        {
+            "diagnosticos" => ("vt_cie10", "c", "vt_grupos_diagnosticos", "vt_grupodiag"),
+            "grupos-diagnosticos" => ("vt_grupos_diagnosticos", "vt_grupos_diagnosticos", null, null),
+            "laboratorio" => ("vt_pruebas_laboratorio", "p", "vt_grupos_laboratorio", "grupo_id"),
+            "grupos-laboratorio" => ("vt_grupos_laboratorio", "vt_grupos_laboratorio", null, null),
+            _ => throw new ArgumentException("Catálogo no soportado.", nameof(tipo))
+        };
     public async Task<List<BitacoraDto>> ObtenerBitacoraAsync(DateTime desde,DateTime hasta,string filtro)=>(await db.QueryAsync<BitacoraDto>(@"
         SELECT TOP 500 v.vit_id Id,v.vit_idFechaMod Fecha,ISNULL(v.vit_idUser,0) IdUsuario,RTRIM(ISNULL(u.user_nombre,'')) Usuario,
         RTRIM(ISNULL(v.vit_detalle,'')) Detalle,RTRIM(ISNULL(v.ip,'')) Ip,RTRIM(ISNULL(v.hostname,'')) Equipo

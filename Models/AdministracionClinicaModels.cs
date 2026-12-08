@@ -3,6 +3,7 @@ namespace HosvetKardex.Web.Models;
 public sealed class CatalogoAdministrativoDto
 {
     public int Id { get; set; }
+    public int? IdEmpresa { get; set; }
     public string Descripcion { get; set; } = string.Empty;
     public string Estado { get; set; } = "A";
     public int? IdPadre { get; set; }
@@ -154,6 +155,7 @@ public sealed class IStatDto
 public sealed class EspecialidadAdministrativaDto
 {
     public int Id { get; set; }
+    public int? IdEmpresa { get; set; }
     public string Codigo { get; set; } = string.Empty;
     public string Descripcion { get; set; } = string.Empty;
     public string Estado { get; set; } = "A";
