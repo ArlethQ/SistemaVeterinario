@@ -32,7 +32,7 @@ export function initMenuDnd(container, dotNetRef) {
     function resolverDestino(target) {
         if (!origenId) return null;
         if (origenEsBloque) {
-            const bloque = target.closest(".menu-tree-node[data-raiz-id]");
+            const bloque = target.closest('.menu-tree-node[data-raiz-id]:not([data-raiz-id="0"])');
             if (!bloque) return null;
             const destId = parseInt(bloque.dataset.raizId || "0", 10);
             if (!destId || destId === origenId) return null;
@@ -64,7 +64,7 @@ export function initMenuDnd(container, dotNetRef) {
 
         let info;
         if (origenEsBloque) {
-            const bloque = e.target.closest(".menu-tree-node[data-raiz-id]");
+            const bloque = e.target.closest('.menu-tree-node[data-raiz-id]:not([data-raiz-id="0"])');
             if (!bloque) { limpiarMarcas(); return; }
             const destId = parseInt(bloque.dataset.raizId || "0", 10);
             if (!destId || destId === origenId) { limpiarMarcas(); return; }
@@ -111,7 +111,8 @@ export function initMenuDnd(container, dotNetRef) {
         limpiarMarcas();
         if (!marcado || !marcado.destId || marcado.destId === orig) return;
 
-        dotNetRef.invokeMethodAsync("EjecutarSoltarAsync", orig, marcado.destId, marcado.modo);
+        dotNetRef.invokeMethodAsync("EjecutarSoltarAsync", orig, marcado.destId, marcado.modo)
+            .catch(err => console.error("Error en EjecutarSoltarAsync:", err));
     }
 
     function onDragEnd() {

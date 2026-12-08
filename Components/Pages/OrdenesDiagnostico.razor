@@ -47,11 +47,11 @@
 
     @if (EsImagenologia && Permisos.Permite("diagnostico/imagenologia"))
     {
-        <OrdenesImagenologia IdOrden="IdOrden" Nhcl="Nhcl" />
+        <OrdenesImagenologia IdOrden="IdOrden" Nhcl="Nhcl" ModoModal="ModoModal" />
     }
     else if (!EsImagenologia && Permisos.Permite("diagnostico/laboratorio"))
     {
-        <OrdenesLaboratorio IdOrden="IdOrden" Nhcl="Nhcl" />
+        <OrdenesLaboratorio IdOrden="IdOrden" Nhcl="Nhcl" ModoModal="ModoModal" />
     }
 </div>
 

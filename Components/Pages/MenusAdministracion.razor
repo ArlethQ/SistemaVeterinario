@@ -52,10 +52,13 @@
                         </select>
                         <button type="button" class="btn btn-primary" disabled="@(_guardando || _plantillaSeleccionadaId <= 0)" @onclick="AplicarPlantillaAsync">Aplicar</button>
                         <button type="button" class="btn btn-outline-primary" disabled="@_guardando" @onclick="AbrirGuardarPlantilla">+ Crear nueva plantilla</button>
-                        @if (_plantillaSeleccionadaId > 0 && _plantillas.FirstOrDefault(p => p.Id == _plantillaSeleccionadaId) is { EsPredeterminada: false })
+                        @if (_plantillaSeleccionadaId > 0)
                         {
                             <button type="button" class="btn btn-outline-secondary" disabled="@_guardando" @onclick="ActualizarPlantillaSeleccionadaAsync">Actualizar</button>
-                            <button type="button" class="btn btn-outline-danger" disabled="@_guardando" @onclick="EliminarPlantillaAsync">Eliminar</button>
+                            @if (_plantillas.FirstOrDefault(p => p.Id == _plantillaSeleccionadaId) is { EsPredeterminada: false })
+                            {
+                                <button type="button" class="btn btn-outline-danger" disabled="@_guardando" @onclick="EliminarPlantillaAsync">Eliminar</button>
+                            }
                         }
                         <button type="button" class="btn btn-outline-dark" disabled="@_guardando" @onclick="RestaurarPredeterminadoAsync">Restaurar predeterminado</button>
                     </div>
@@ -90,7 +93,7 @@
                     <small class="text-muted">Arrastra y suelta cualquier ítem o bloque padre para moverlo.</small>
                 </div>
                 }
-                @if (_cargando)
+                @if (_cargando && _menus.Count == 0)
                 {
                     <div class="card p-4 text-center text-muted">
                         <span class="spinner-border spinner-border-sm text-primary mb-2 mx-auto" role="status"></span>
@@ -327,7 +330,7 @@
 
         if (Session.IsAuthenticated && Session.EsAdministrador && !_cargando && !_dndInicializado && _menus.Count > 0)
         {
-            _dndModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/menuDnd.js");
+            _dndModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/menuDnd.js?v=2");
             _dotNetRef ??= DotNetObjectReference.Create(this);
             await _dndModule.InvokeVoidAsync("initMenuDnd", _listaMenusRef, _dotNetRef);
             _dndInicializado = true;
@@ -386,7 +389,7 @@
     }
 
     [JSInvokable]
-    public async Task EjecutarSoltarAsync(int origenId, int destinoId, string modo)
+    public Task EjecutarSoltarAsync(int origenId, int destinoId, string modo) => InvokeAsync(async () =>
     {
         var origen = _menus.FirstOrDefault(m => m.Id == origenId);
         var destino = _menus.FirstOrDefault(m => m.Id == destinoId);
@@ -454,10 +457,18 @@
 
             await SincronizarPlantillaActivaTrasEdicionAsync();
             await Session.NotificarMenusActualizadosAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = true;
+            _mensaje = $"No se pudo mover el menú: {ex.Message}";
+        }
+        finally
+        {
+            _guardando = false;
             StateHasChanged();
         }
-        finally { _guardando = false; }
-    }
+    });
 
     public async ValueTask DisposeAsync()
     {
@@ -616,10 +627,11 @@
 
     private async Task SincronizarPlantillaActivaTrasEdicionAsync()
     {
-        var activa = _plantillas.FirstOrDefault(p => p.EsActiva);
-        var nombre = activa is not null && !activa.EsPredeterminada ? activa.Nombre : "Personalizada";
-        var idExistente = activa is not null && !activa.EsPredeterminada ? activa.Id : (int?)null;
-        var res = await AuthService.GuardarPlantillaMenuAsync(nombre, activa?.Descripcion, _menus, idExistente, true, Session.IdUser, Session.Localidad);
+        var objetivo = _plantillas.FirstOrDefault(p => p.EsActiva)
+                       ?? _plantillas.FirstOrDefault(p => p.EsPredeterminada);
+        var nombre = objetivo?.Nombre ?? "Diseño clásico del sistema";
+        var idExistente = objetivo?.Id;
+        var res = await AuthService.GuardarPlantillaMenuAsync(nombre, objetivo?.Descripcion, _menus, idExistente, true, Session.IdUser, Session.Localidad);
         if (res.Exito)
         {
             if (res.Id.HasValue) _plantillaSeleccionadaId = res.Id.Value;

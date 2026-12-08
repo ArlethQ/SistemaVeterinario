@@ -1437,6 +1437,15 @@ public class AuthService : IAuthService
 
     private async Task AsegurarPlantillaClasicaAsync(int empresaId)
     {
+        await _sql.ExecuteAsync(@"
+            ;WITH Dups AS (
+                SELECT id, ROW_NUMBER() OVER (ORDER BY es_activa DESC, id ASC) AS rn
+                FROM dbo.vt_menu_plantillas
+                WHERE idEmpresa = @Empresa AND es_predeterminada = 1
+            )
+            DELETE FROM Dups WHERE rn > 1;",
+            new { Empresa = empresaId });
+
         var json = System.Text.Json.JsonSerializer.Serialize(ConstruirItemsPlantillaClasica());
         var predet = await _sql.QueryFirstOrDefaultAsync<MenuPlantillaModel>(
             "SELECT TOP 1 id AS Id, items_json AS ItemsJson, es_activa AS EsActiva FROM dbo.vt_menu_plantillas WHERE idEmpresa = @Empresa AND es_predeterminada = 1",
@@ -1718,10 +1727,14 @@ public class AuthService : IAuthService
         await AsegurarEstructuraMenuAsync();
         var empresa = await ResolverEmpresaMenuAsync(localidadId, adminId);
         await AsegurarPlantillaClasicaAsync(empresa);
+        var jsonOriginal = System.Text.Json.JsonSerializer.Serialize(ConstruirItemsPlantillaClasica());
+        await _sql.ExecuteAsync(
+            "UPDATE dbo.vt_menu_plantillas SET items_json = @ItemsJson, fecha_actualizacion = SYSUTCDATETIME() WHERE idEmpresa = @Empresa AND es_predeterminada = 1",
+            new { Empresa = empresa, ItemsJson = jsonOriginal });
         await _sql.ExecuteAsync("UPDATE dbo.vt_menu_plantillas SET es_activa = 0 WHERE idEmpresa = @Empresa AND es_activa = 1",
             new { Empresa = empresa });
         await _sql.RegistrarBitacoraAsync($"Restaura menú lateral predeterminado ({empresa})", adminId);
-        return (true, "Se restauró el menú lateral predeterminado del sistema para esta empresa.");
+        return (true, "Se restauró el menú lateral predeterminado del sistema tal como era al inicio.");
     }
 
     public async Task<(bool Exito, string Mensaje)> EliminarPlantillaMenuAsync(int plantillaId, int adminId, int? localidadId = null)

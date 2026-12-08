@@ -129,13 +129,15 @@
                                     <td class="text-end small">$@item.Iva.ToString("N2")</td>
                                     <td class="text-end fw-semibold small">$@item.Total.ToString("N2")</td>
                                     <td>
-                                        <InputSelect class="form-select form-select-sm" @bind-Value="item.EsDeducible"
-                                                     aria-label="@($"¿Es deducible la factura {item.NumeroFactura}?")"
-                                                     disabled="@(!item.PuedeImportar || importandoLoteXml)">
+                                        <select class="form-select form-select-sm"
+                                                value="@BoolNullableATexto(item.EsDeducible)"
+                                                @onchange="e => item.EsDeducible = ParseBoolNullable(e)"
+                                                aria-label="@($"¿Es deducible la factura {item.NumeroFactura}?")"
+                                                disabled="@(!item.PuedeImportar || importandoLoteXml)">
                                             <option value="">Seleccione</option>
                                             <option value="true">Sí</option>
                                             <option value="false">No</option>
-                                        </InputSelect>
+                                        </select>
                                     </td>
                                     <td>
                                         @switch (item.Estado)
@@ -346,11 +348,14 @@
             <div class="col-lg-3 col-md-6 mb-3">
                 <label class="n-label" for="compra-es-deducible">¿Es deducible? *</label>
                 <div class="n-select-shell">
-                    <InputSelect id="compra-es-deducible" class="n-select" @bind-Value="model.EsDeducible" disabled="@guardando" required>
+                    <select id="compra-es-deducible" class="n-select"
+                            value="@BoolNullableATexto(model.EsDeducible)"
+                            @onchange="e => model.EsDeducible = ParseBoolNullable(e)"
+                            disabled="@guardando" required>
                         <option value="">Seleccione</option>
                         <option value="true">Sí</option>
                         <option value="false">No</option>
-                    </InputSelect>
+                    </select>
                 </div>
             </div>
             <div class="n-detail-actions-row"><a class="n-btn-link" href="@EContaxRoutes.CuentasPorPagar">Cancelar / volver</a><button type="button" class="n-btn-primary" @onclick="GuardarAsync" disabled="@guardando"><i class="bi bi-check2-circle fs-5 me-2"></i>@(guardando ? "Guardando..." : "Guardar factura de compra")</button></div>
@@ -373,6 +378,20 @@
 
 @code {
     private const int MaxXmlBatch = 50;
+    private static string BoolNullableATexto(bool? valor) => valor switch
+    {
+        true => "true",
+        false => "false",
+        null => string.Empty
+    };
+
+    private static bool? ParseBoolNullable(ChangeEventArgs e) => (e.Value?.ToString() ?? string.Empty).Trim().ToLowerInvariant() switch
+    {
+        "true" => true,
+        "false" => false,
+        _ => null
+    };
+
     private FacturaCompraManualVM model = new() { Detalles = new() { new() } };
     private List<LiquidacionProveedorLookupDto> sugerencias = new();
     private List<LiquidacionCatalogoOptionDto> formasPago = new();

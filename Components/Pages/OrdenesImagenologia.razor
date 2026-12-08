@@ -19,17 +19,26 @@
         <div class="diagnostic-orders-toolbar">
             <div class="diagnostic-orders-order-select">
                 <label for="orden-activa-imagenologia">Orden / Historia (NHCL)</label>
-                <select id="orden-activa-imagenologia" class="form-select form-select-sm" value="@IdOrden" @onchange="SeleccionarOrdenActivaAsync" disabled="@CargandoInicial">
-                    <option value="0" disabled>Seleccione paciente / orden</option>
-                    @if (IdOrden > 0 && !OrdenesActivas.Any(x => x.IdOrdenAtencion == IdOrden))
-                    {
-                        <option value="@IdOrden">#@IdOrden | @Paciente?.PacienteNombre (NHCL @Nhcl)</option>
-                    }
-                    @foreach (var orden in OrdenesActivas)
-                    {
-                        <option value="@orden.IdOrdenAtencion">#@orden.IdOrdenAtencion | @orden.Paciente (NHCL @orden.Nhcl)</option>
-                    }
-                </select>
+                @if (ModoModal)
+                {
+                    <div id="orden-activa-imagenologia" class="form-control form-control-sm bg-light text-dark fw-semibold">
+                        #@IdOrden @(string.IsNullOrWhiteSpace(Paciente?.PacienteNombre) ? "" : $"| {Paciente.PacienteNombre} ")@(Nhcl > 0 ? $"(NHCL {Nhcl})" : "")
+                    </div>
+                }
+                else
+                {
+                    <select id="orden-activa-imagenologia" class="form-select form-select-sm" value="@IdOrden" @onchange="SeleccionarOrdenActivaAsync" disabled="@CargandoInicial">
+                        <option value="0" disabled>Seleccione paciente / orden</option>
+                        @if (IdOrden > 0 && !OrdenesActivas.Any(x => x.IdOrdenAtencion == IdOrden))
+                        {
+                            <option value="@IdOrden">#@IdOrden | @Paciente?.PacienteNombre (NHCL @Nhcl)</option>
+                        }
+                        @foreach (var orden in OrdenesActivas)
+                        {
+                            <option value="@orden.IdOrdenAtencion">#@orden.IdOrdenAtencion | @orden.Paciente (NHCL @orden.Nhcl)</option>
+                        }
+                    </select>
+                }
             </div>
             <div class="diagnostic-orders-actions">
                 <SaveButton class="btn btn-sm btn-success" OnClick="GuardarCambiosOrdenAsync" Disabled="@(CargandoInicial || !OrdenesActuales.Any())">
@@ -244,6 +253,7 @@
 @code {
     [Parameter] public int IdOrden { get; set; }
     [Parameter] public int Nhcl { get; set; }
+    [Parameter] public bool ModoModal { get; set; }
 
     private int IdOrdenInput { get; set; }
     private int NhclInput { get; set; }

@@ -76,9 +76,12 @@
 
 @if (_borradorRecuperado)
 {
-    <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center py-2 px-3 mb-3 small no-print" role="alert">
-        <span>📝 <strong>Borrador recuperado automáticamente.</strong> Presiona <strong>Guardar Monitorización</strong> para confirmarlo en el sistema.</span>
-        <button type="button" class="btn btn-sm btn-outline-dark py-0" @onclick="DescartarBorradorAsync">Descartar borrador</button>
+    <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 px-3 mb-3 small no-print" role="alert">
+        <span>📝 <strong>Borrador recuperado automáticamente.</strong> Presiona <strong>Guardar borrador</strong> para confirmarlo en el sistema.</span>
+        <div class="d-flex gap-2">
+            <button type="button" class="btn btn-sm btn-dark py-0 fw-semibold" disabled="@_guardando" @onclick="GuardarAsync">Guardar borrador</button>
+            <button type="button" class="btn btn-sm btn-outline-dark py-0" disabled="@_guardando" @onclick="DescartarBorradorAsync">Descartar borrador</button>
+        </div>
     </div>
 }
 
@@ -1133,13 +1136,33 @@ else
                     }
 
                     @{
-                        var ptsFc = BuildPolylinePoints(i => _dto.Intervalos[i].Fc, leftPad, colW, topPad, rowH);
-                        var ptsFr = BuildPolylinePoints(i => _dto.Intervalos[i].Fr, leftPad, colW, topPad, rowH);
-                        var ptsPam = BuildPolylinePoints(i => _dto.Intervalos[i].Pam, leftPad, colW, topPad, rowH);
+                        var seriesLineas = new (Func<int, decimal?> Selector, string Color, string Width, string? Dash)[]
+                        {
+                            (i => _dto.Intervalos[i].Fc, "#dc2626", "1.8", null),
+                            (i => _dto.Intervalos[i].Fr, "#2563eb", "1.6", "4,2"),
+                            (i => _dto.Intervalos[i].VentilacionMecanica, "#0f766e", "1.5", null),
+                            (i => _dto.Intervalos[i].Pas, "#15803d", "1.5", null),
+                            (i => _dto.Intervalos[i].Pam, "#0369a1", "1.5", null),
+                            (i => _dto.Intervalos[i].Pad, "#16a34a", "1.5", "3,2"),
+                            (i => _dto.Intervalos[i].Doppler, "#7c3aed", "1.5", null),
+                            (i => _dto.Intervalos[i].Etco2, "#ea580c", "1.5", null)
+                        };
                     }
-                    @if (!string.IsNullOrEmpty(ptsFc)) { <polyline points="@ptsFc" fill="none" stroke="#dc2626" stroke-width="1.8" /> }
-                    @if (!string.IsNullOrEmpty(ptsFr)) { <polyline points="@ptsFr" fill="none" stroke="#2563eb" stroke-width="1.6" stroke-dasharray="4,2" /> }
-                    @if (!string.IsNullOrEmpty(ptsPam)) { <polyline points="@ptsPam" fill="none" stroke="#0369a1" stroke-width="1.5" /> }
+                    @foreach (var s in seriesLineas)
+                    {
+                        var pts = BuildPolylinePoints(s.Selector, leftPad, colW, topPad, rowH);
+                        if (!string.IsNullOrEmpty(pts))
+                        {
+                            if (string.IsNullOrEmpty(s.Dash))
+                            {
+                                <polyline points="@pts" fill="none" stroke="@s.Color" stroke-width="@s.Width" />
+                            }
+                            else
+                            {
+                                <polyline points="@pts" fill="none" stroke="@s.Color" stroke-width="@s.Width" stroke-dasharray="@s.Dash" />
+                            }
+                        }
+                    }
 
                     @for (int i = 0; i < cols; i++)
                     {
