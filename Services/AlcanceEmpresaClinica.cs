@@ -4,11 +4,34 @@ namespace HosvetKardex.Web.Services;
 
 internal static class AlcanceEmpresaClinica
 {
+    internal const int EmpresaHistorica = 1_000_001;
+
+    internal static async Task<string> FiltroCatalogoAsync(ISqlDataService db, string tabla, string referencia)
+    {
+        var tieneEmpresa = await db.ExecuteScalarAsync<int>(
+            "SELECT CASE WHEN COL_LENGTH(@Tabla, 'idEmpresa') IS NULL THEN 0 ELSE 1 END",
+            new { Tabla = "dbo." + tabla }) == 1;
+        return tieneEmpresa
+            ? $"({referencia}.idEmpresa = @Empresa OR ({referencia}.idEmpresa IS NULL AND @Empresa = {EmpresaHistorica}))"
+            : $"@Empresa = {EmpresaHistorica}";
+    }
+
     internal const string Empresa = """
         SELECT actor.idEmpresa
         FROM dbo.vt_usuarios actor
         INNER JOIN dbo.EMPRESA empresa ON empresa.idEmpresa = actor.idEmpresa AND empresa.estado = 1
         WHERE actor.user_numero = @UsuarioEmpresa AND actor.user_estado = 'A'
+        """;
+
+    internal const string PlantillaVisible = """
+        EXISTS (
+            SELECT 1 FROM (
+        """ + Empresa + """
+            ) alcance(idEmpresa)
+            WHERE f.idEmpresa = alcance.idEmpresa
+               OR (f.idEmpresa IS NULL AND
+                   (alcance.idEmpresa = 1000001 OR ISNULL(f.form_es_sistema, CASE WHEN f.form_id <= 8 THEN 1 ELSE 0 END) = 1))
+        )
         """;
 
     // @UsuarioEmpresa se obtiene de la sesión autenticada, nunca de la pantalla.

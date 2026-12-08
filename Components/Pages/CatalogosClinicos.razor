@@ -14,7 +14,10 @@
                 <h1>Catálogos clínicos</h1>
                 <p>Configura los catálogos maestros usados por admisión y la historia clínica.</p>
             </div>
-            <button class="btn btn-primary" @onclick="Nuevo">+ Nuevo registro</button>
+            @if (Session.EsAdministradorPlataforma)
+            {
+                <button class="btn btn-primary" @onclick="Nuevo">+ Nuevo registro</button>
+            }
         </header>
 
         @if (!string.IsNullOrWhiteSpace(_mensaje))
@@ -58,11 +61,16 @@
                                 </strong>
                                 <small>@(item.Estado == "A" ? "Activo" : "Inactivo") @(string.IsNullOrWhiteSpace(item.PadreDescripcion) ? "" : $" · {item.PadreDescripcion}")</small>
                             </span>
-                            <i>@(item.EsPredeterminado ? "Configurar" : "Editar")</i>
+                            @if (Session.EsAdministradorPlataforma)
+                            {
+                                <i>@(item.EsPredeterminado ? "Configurar" : "Editar")</i>
+                            }
                         </button>
                     }
                 }
             </section>
+            @if (Session.EsAdministradorPlataforma)
+            {
             <aside>
                 <h2>@(_edit.Id > 0 ? (_edit.EsPredeterminado ? "Configurar registro" : "Editar registro") : "Nuevo registro")</h2>
 
@@ -124,6 +132,7 @@
                     }
                 </div>
             </aside>
+            }
         </div>
     </div>
 }
@@ -138,7 +147,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        if (!Session.IsAuthenticated || Session.TipoUser != 1)
+        if (!Session.IsAuthenticated)
         {
             Nav.NavigateTo("/dashboard");
             return;

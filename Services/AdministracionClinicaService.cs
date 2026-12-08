@@ -162,8 +162,25 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
 
     public async Task<List<CatalogoAdministrativoDto>> ObtenerCatalogoAsync(string tipo)
     {
+        if (!_session.IsAuthenticated) return [];
         var config = ObtenerConfiguracion(tipo);
-        var items = (await _db.QueryAsync<CatalogoAdministrativoDto>(config.SelectSql)).ToList();
+        var (tabla, referencia) = tipo.ToLowerInvariant() switch
+        {
+            "especies" => ("vt_especie", "vt_especie"),
+            "razas" => ("vt_razas", "r"),
+            "especialidades" => ("vt_especialidades", "vt_especialidades"),
+            "clases" => ("vt_clase", "vt_clase"),
+            _ => ("vt_ingreso", "vt_ingreso")
+        };
+        var empresa = await _db.ExecuteScalarAsync<int?>(
+            AlcanceEmpresaClinica.Empresa, new { UsuarioEmpresa = _session.IdUser });
+        if (!empresa.HasValue) return [];
+        var filtro = await AlcanceEmpresaClinica.FiltroCatalogoAsync(_db, tabla, referencia);
+        if (config.RequierePadre)
+            filtro += " AND " + await AlcanceEmpresaClinica.FiltroCatalogoAsync(_db, "vt_especie", "e");
+        var orden = config.SelectSql.LastIndexOf(" ORDER BY ", StringComparison.OrdinalIgnoreCase);
+        var sql = config.SelectSql.Insert(orden, $" WHERE {filtro}");
+        var items = (await _db.QueryAsync<CatalogoAdministrativoDto>(sql, new { Empresa = empresa })).ToList();
         foreach (var item in items)
         {
             item.EsPredeterminado = EsPredeterminado(tipo, item.Id);
@@ -173,6 +190,8 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
 
     public async Task<(bool Exito, string Mensaje)> GuardarCatalogoAsync(string tipo, CatalogoAdministrativoDto item, int idUsuario)
     {
+        if (!_session.EsAdministradorPlataforma || _session.IdUser != idUsuario)
+            return (false, "Solo la administración de plataforma puede modificar estos catálogos.");
         if (string.IsNullOrWhiteSpace(item.Descripcion))
             return (false, "La descripción es obligatoria.");
 
@@ -203,6 +222,8 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
 
     public async Task<(bool Exito, string Mensaje)> EliminarCatalogoAsync(string tipo, int id, int idUsuario)
     {
+        if (!_session.EsAdministradorPlataforma || _session.IdUser != idUsuario)
+            return (false, "Solo la administración de plataforma puede modificar estos catálogos.");
         if (EsPredeterminado(tipo, id))
         {
             return (false, "Los registros predeterminados del sistema no se pueden eliminar. Puede desactivarlos si no desea utilizarlos.");
@@ -626,7 +647,7 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
 
     public async Task<List<LocalidadAdministrativaDto>> ObtenerLocalidadesAsync()
     {
-        if (!_session.IsAuthenticated || _session.TipoUser != 1) return [];
+        if (!_session.IsAuthenticated) return [];
         const string sql = @"SELECT l.loc_id AS Id, l.idEmpresa AS IdEmpresa, RTRIM(l.loc_descripcion) AS Localidad,
             RTRIM(ISNULL(l.loc_direccion,'')) AS Direccion, RTRIM(ISNULL(l.loc_telefono,'')) AS Telefono,
             RTRIM(ISNULL(l.loc_ruc,'')) AS Ruc, RTRIM(ISNULL(l.loc_administrador,'')) AS Administrador,
@@ -636,8 +657,8 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
             ISNULL(l.prov_id,0) AS IdProvincia, RTRIM(ISNULL(p.prov_descripcion,'')) AS Provincia
             FROM vt_localidades l LEFT JOIN vt_provincias p ON l.prov_id=p.prov_id
             LEFT JOIN vt_ciudad c ON l.idCiudad=c.id_Ciudad
-            WHERE " + AlcanceLocalidadAdministrada + " ORDER BY l.loc_descripcion";
-        return (await _db.QueryAsync<LocalidadAdministrativaDto>(sql, new { Actor = _session.IdUser })).ToList();
+            WHERE " + AlcanceLocalidadConsulta + " ORDER BY l.loc_descripcion";
+        return (await _db.QueryAsync<LocalidadAdministrativaDto>(sql, new { Actor = _session.IdUser, UsuarioEmpresa = _session.IdUser })).ToList();
     }
 
     public async Task<List<CatalogoItemGenericoDto>> ObtenerProvinciasAsync() =>
@@ -652,6 +673,9 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
             AND ((actor.idEmpresa=l.idEmpresa AND EXISTS (SELECT 1 FROM EMPRESA e WHERE e.idEmpresa=actor.idEmpresa AND e.estado=1))
               OR (actor.idEmpresa IS NULL AND l.idEmpresa IS NULL)))
         """;
+
+    private const string AlcanceLocalidadConsulta =
+        "(" + AlcanceLocalidadAdministrada + " OR l.loc_id IN (" + AlcanceEmpresaClinica.Localidades + "))";
 
     public async Task<(bool Exito, string Mensaje)> GuardarLocalidadAsync(LocalidadAdministrativaDto x, int idUsuario)
     {
@@ -803,10 +827,14 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
 
     public async Task<List<EspecialidadLocalidadDto>> ObtenerEspecialidadesLocalidadAsync()
     {
-        if (!_session.IsAuthenticated || _session.TipoUser != 1) return [];
+        if (!_session.IsAuthenticated) return [];
         const string sql = @"SELECT r.id AS Id,r.esp_id AS IdEspecialidad,RTRIM(e.es_descripcion) AS Especialidad,r.id_localidad AS IdLocalidad,RTRIM(l.loc_descripcion) AS Localidad,r.estado AS Estado FROM vt_especialidad_localidad r INNER JOIN vt_especialidades e ON r.esp_id=e.es_id INNER JOIN vt_localidades l ON r.id_localidad=l.loc_id WHERE "
-            + AlcanceLocalidadAdministrada + " ORDER BY l.loc_descripcion,e.es_descripcion";
-        return (await _db.QueryAsync<EspecialidadLocalidadDto>(sql, new { Actor = _session.IdUser })).ToList();
+            + AlcanceLocalidadConsulta + " AND (e.idEmpresa = l.idEmpresa OR (e.idEmpresa IS NULL AND l.idEmpresa = @Historica))"
+            + " ORDER BY l.loc_descripcion,e.es_descripcion";
+        return (await _db.QueryAsync<EspecialidadLocalidadDto>(sql, new
+        {
+            Actor = _session.IdUser, UsuarioEmpresa = _session.IdUser, Historica = AlcanceEmpresaClinica.EmpresaHistorica
+        })).ToList();
     }
 
     public async Task<(bool Exito, string Mensaje)> GuardarEspecialidadLocalidadAsync(EspecialidadLocalidadDto x, int idUsuario)
@@ -814,6 +842,9 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
         if (!_session.IsAuthenticated || _session.IdUser != idUsuario || _session.TipoUser != 1)
             return (false, "No autorizado.");
         if (x.IdEspecialidad <= 0 || x.IdLocalidad <= 0) return (false, "Seleccione especialidad y localidad.");
+        var especialidades = await ObtenerEspecialidadesAdminAsync();
+        if (!especialidades.Any(e => e.Id == x.IdEspecialidad))
+            return (false, "La especialidad no pertenece a tu empresa.");
         var localidades = (await ObtenerLocalidadesAsync()).Select(l => l.Id).ToHashSet();
         if (!localidades.Contains(x.IdLocalidad) || (x.Id > 0 &&
             !localidades.Contains(await _db.ExecuteScalarAsync<int>(
@@ -831,15 +862,21 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
 
     public async Task<List<EspecialidadAdministrativaDto>> ObtenerEspecialidadesAdminAsync()
     {
-        const string sql = @"SELECT 
+        if (!_session.IsAuthenticated) return [];
+        var empresa = await _db.ExecuteScalarAsync<int?>(
+            AlcanceEmpresaClinica.Empresa, new { UsuarioEmpresa = _session.IdUser });
+        if (!empresa.HasValue) return [];
+        var filtro = await AlcanceEmpresaClinica.FiltroCatalogoAsync(_db, "vt_especialidades", "e");
+        string sql = $@"SELECT
             es_id AS Id, 
             RTRIM(ISNULL(es_codigo, '')) AS Codigo,
             RTRIM(es_descripcion) AS Descripcion, 
             ISNULL(es_estado, 'A') AS Estado,
             CASE WHEN UPPER(RTRIM(ISNULL(es_servicio, ''))) = 'S' THEN 1 ELSE 0 END AS RequiereTriaje
-        FROM vt_especialidades 
+        FROM vt_especialidades e
+        WHERE {filtro}
         ORDER BY es_descripcion";
-        return (await _db.QueryAsync<EspecialidadAdministrativaDto>(sql)).ToList();
+        return (await _db.QueryAsync<EspecialidadAdministrativaDto>(sql, new { Empresa = empresa })).ToList();
     }
 
     public async Task<(bool Exito, string Mensaje)> GuardarEspecialidadAsync(EspecialidadAdministrativaDto especialidad, int idUsuario)

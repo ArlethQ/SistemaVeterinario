@@ -918,13 +918,35 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         if (tipo == "productos") return await eFactCatalog.ObtenerProductosAsync();
         if (tipo == "grupos-productos") return await eFactCatalog.ObtenerCategoriasAsync();
         if (tipo == "subgrupos-productos") return await eFactCatalog.ObtenerSubcategoriasAsync();
-        var q=SqlCatalogo(tipo);return(await db.QueryAsync<CatalogoOperativoDto>(q.Select)).ToList();
+        if (!session.IsAuthenticated) return [];
+        var empresa = await db.ExecuteScalarAsync<int?>(
+            AlcanceEmpresaClinica.Empresa, new { UsuarioEmpresa = session.IdUser });
+        if (!empresa.HasValue) return [];
+        var q = SqlCatalogo(tipo);
+        var (tabla, referencia, grupo) = tipo switch
+        {
+            "diagnosticos" => ("vt_cie10", "c", "vt_grupos_diagnosticos"),
+            "grupos-diagnosticos" => ("vt_grupos_diagnosticos", "vt_grupos_diagnosticos", null),
+            "laboratorio" => ("vt_pruebas_laboratorio", "p", "vt_grupos_laboratorio"),
+            _ => ("vt_grupos_laboratorio", "vt_grupos_laboratorio", null)
+        };
+        var filtro = await AlcanceEmpresaClinica.FiltroCatalogoAsync(db, tabla, referencia);
+        if (grupo is not null)
+        {
+            var filtroGrupo = await AlcanceEmpresaClinica.FiltroCatalogoAsync(db, grupo, "g");
+            filtro += $" AND ({filtroGrupo} OR g.{(tipo == "diagnosticos" ? "vt_grupodiag" : "grupo_id")} IS NULL)";
+        }
+        var orden = q.Select.LastIndexOf(" ORDER BY ", StringComparison.OrdinalIgnoreCase);
+        var sql = q.Select.Insert(orden, $" WHERE {filtro}");
+        return (await db.QueryAsync<CatalogoOperativoDto>(sql, new { Empresa = empresa })).ToList();
     }
     public async Task<bool> GuardarCatalogoAsync(string tipo,CatalogoOperativoDto x,int idUsuario)
     {
+        if (!session.IsAuthenticated || session.IdUser != idUsuario || session.TipoUser != 1) return false;
         if (tipo == "productos") return await eFactCatalog.GuardarProductoAsync(x);
         if (tipo == "grupos-productos") return await eFactCatalog.GuardarCategoriaAsync(x);
         if (tipo == "subgrupos-productos") return await eFactCatalog.GuardarSubcategoriaAsync(x);
+        if (!session.EsAdministradorPlataforma) return false;
         if(string.IsNullOrWhiteSpace(x.Descripcion))return false;x.Descripcion=x.Descripcion.Trim();var q=SqlCatalogo(tipo);if(await db.QueryFirstOrDefaultAsync<int>(q.Existe,x)>0)return false;var esGrupo=tipo.StartsWith("grupos-",StringComparison.Ordinal);if(!esGrupo&&!x.IdGrupo.HasValue)return false;var ok=await db.ExecuteAsync(x.Id>0?q.Update:q.Insert,x)>0;if(ok)await db.RegistrarBitacoraAsync($"Catálogo {tipo}: {x.Descripcion}",idUsuario);return ok;
     }
     public async Task<List<BitacoraDto>> ObtenerBitacoraAsync(DateTime desde,DateTime hasta,string filtro)=>(await db.QueryAsync<BitacoraDto>(@"

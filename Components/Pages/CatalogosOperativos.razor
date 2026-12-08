@@ -66,7 +66,10 @@
                         {
                             <button class="btn btn-sm btn-outline-secondary" @onclick="LimpiarFiltros">Limpiar filtros</button>
                         }
-                        <button class="btn btn-sm btn-primary" @onclick="AbrirNuevoModal">+ Nuevo registro</button>
+                        @if (PuedeEditarCatalogo)
+                        {
+                            <button class="btn btn-sm btn-primary" @onclick="AbrirNuevoModal">+ Nuevo registro</button>
+                        }
                     </div>
                 </div>
 
@@ -132,7 +135,7 @@
                 }
             </div>
         </div>
-        @if (_tipo == "productos")
+        @if (_tipo == "productos" && PuedeEditarCatalogo)
         {
             <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
                 <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="ActualizarProductosAsync"
@@ -271,13 +274,16 @@
                                                     @if (_tipo == "productos")
                                                     {
                                                         <button class="btn btn-outline-info" title="Ver" @onclick="() => Ver(x)">Ver</button>
-                                                        @if (x.Tipo != "S" && x.Tipo != "SERVICIO")
+                                                        @if (PuedeEditarCatalogo && x.Tipo != "S" && x.Tipo != "SERVICIO")
                                                         {
                                                             <button class="btn btn-outline-success" title="Asignar stock" @onclick='() => Nav.NavigateTo($"/contabilidad/inventarios/asignar-stock?productoId={x.Id}")'>Stock</button>
                                                         }
                                                     }
-                                                    <button class="btn btn-outline-primary" title="Editar" @onclick="() => Editar(x)">Editar</button>
-                                                    @if (_tipo == "productos")
+                                                    @if (PuedeEditarCatalogo)
+                                                    {
+                                                        <button class="btn btn-outline-primary" title="Editar" @onclick="() => Editar(x)">Editar</button>
+                                                    }
+                                                    @if (PuedeEditarCatalogo && _tipo == "productos")
                                                     {
                                                         @if (EsProductoConsultaPredeterminado(x))
                                                         {
@@ -323,7 +329,7 @@
                 </div>
             </div>
         </div>
-        @if (_mostrarModalEdicion)
+        @if (_mostrarModalEdicion && PuedeEditarCatalogo)
         {
             <div class="modal fade show d-block" style="background-color: rgba(0,0,0,0.5);" tabindex="-1" role="dialog" aria-modal="true">
                 <div class="modal-dialog modal-lg modal-dialog-scrollable modal-dialog-centered">
@@ -768,9 +774,15 @@
         }
     }
 
+    [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
+
+    private bool PuedeEditarCatalogo => _tipo is "productos" or "grupos-productos" or "subgrupos-productos"
+        ? Session.TipoUser == 1
+        : Session.EsAdministradorPlataforma;
+
     protected override async Task OnInitializedAsync()
     {
-        if (!Session.IsAuthenticated || Session.TipoUser != 1) { Nav.NavigateTo("/dashboard"); return; }
+        if (!Session.IsAuthenticated || !Permisos.Permite(Nav.ToBaseRelativePath(Nav.Uri))) return;
         _autorizado = true;
         Nav.LocationChanged -= OnLocationChanged;
         Nav.LocationChanged += OnLocationChanged;
@@ -803,7 +815,8 @@
 
     private async Task SincronizarRutaAsync(string uri)
     {
-        if (string.Equals(_ultimaRutaCargada, uri, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(_ultimaRutaCargada, uri, StringComparison.OrdinalIgnoreCase) ||
+            !Permisos.Permite(Nav.ToBaseRelativePath(uri)))
             return;
 
         _ultimaRutaCargada = uri;
@@ -1019,6 +1032,7 @@
     private void CancelarEliminar() => _pendienteEliminar = null;
     private async Task ConfirmarEliminar()
     {
+        if (!PuedeEditarCatalogo) return;
         if (_pendienteEliminar is null || _guardando) return;
         _guardando = true;
         try
@@ -1047,6 +1061,7 @@
 
     private async Task Guardar()
     {
+        if (!PuedeEditarCatalogo) return;
         if (_guardando) return;
         _guardando = true;
         await InvokeAsync(StateHasChanged);

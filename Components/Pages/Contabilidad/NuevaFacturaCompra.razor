@@ -617,8 +617,8 @@
                     throw new InvalidOperationException("El archivo XML supera el máximo permitido de 10 MB.");
 
                 using var stream = file.OpenReadStream(10 * 1024 * 1024);
-                using var reader = new StreamReader(stream);
-                var preview = await ComprasXmlService.LeerCompraDesdeXmlAsync(await reader.ReadToEndAsync(), permitirFactura: true);
+                var xml = await ComprasXmlService.LeerContenidoXmlAsync(stream);
+                var preview = await ComprasXmlService.LeerCompraDesdeXmlAsync(xml, permitirFactura: true);
                 CargarPreviewEnFormulario(preview);
                 await VerificarProveedorAsync();
             }
@@ -653,8 +653,8 @@
                         throw new InvalidOperationException("Supera 10 MB.");
 
                     using var stream = file.OpenReadStream(10 * 1024 * 1024);
-                    using var reader = new StreamReader(stream);
-                    var preview = await ComprasXmlService.LeerCompraDesdeXmlAsync(await reader.ReadToEndAsync(), permitirFactura: true);
+                    var xml = await ComprasXmlService.LeerContenidoXmlAsync(stream);
+                    var preview = await ComprasXmlService.LeerCompraDesdeXmlAsync(xml, permitirFactura: true);
                     if (preview.CodDocumentoSustento != "01")
                         throw new InvalidOperationException("No es una factura electrónica (01).");
 

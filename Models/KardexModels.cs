@@ -14,6 +14,7 @@ internal static class RotulosPersonal
 
 public class UsuarioModel
 {
+    public bool TienePermisosIndividuales { get; set; }
     public int UserNumero { get; set; }
     public string UserLogin { get; set; } = string.Empty;
     public string UserClave { get; set; } = string.Empty;
@@ -43,11 +44,14 @@ public class MenuItemModel
 public class RolUsuarioModel
 {
     public int Id { get; set; }
+    public int? IdEmpresa { get; set; }
     private string _descripcion = string.Empty;
     public string Descripcion { get => RotulosPersonal.Normalizar(_descripcion); set => _descripcion = value; }
     public bool EsCajero => !string.IsNullOrWhiteSpace(Descripcion) && (Descripcion.Contains("Cajer", StringComparison.OrdinalIgnoreCase) || Descripcion.Trim().Equals("Caja", StringComparison.OrdinalIgnoreCase));
     public bool EsRecepcionista => Id == 12 || (!string.IsNullOrWhiteSpace(Descripcion) && Descripcion.Contains("Recep", StringComparison.OrdinalIgnoreCase));
-    public bool EsPredeterminado => Id is 1 or 2 or 11 or 12 || EsCajero || EsRecepcionista || (!string.IsNullOrWhiteSpace(Descripcion) && (Descripcion.Trim().Contains("Auxiliar", StringComparison.OrdinalIgnoreCase) || Descripcion.Trim().Contains("Enfermer", StringComparison.OrdinalIgnoreCase)));
+    public bool EsPredeterminado => Id is 1 or 2 or 4 or 11 or 12 || (IdEmpresa is null &&
+        (EsCajero || EsRecepcionista || Descripcion.Contains("Auxiliar", StringComparison.OrdinalIgnoreCase) ||
+         Descripcion.Contains("Enfermer", StringComparison.OrdinalIgnoreCase)));
 }
 
 public class UsuarioAdministracionModel

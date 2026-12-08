@@ -268,8 +268,8 @@
         {
             var file = e.File ?? throw new InvalidOperationException("No se seleccionó ningún archivo XML.");
             using var stream = file.OpenReadStream(10 * 1024 * 1024);
-            using var reader = new StreamReader(stream);
-            var preview = await ComprasXmlService.LeerCompraDesdeXmlAsync(await reader.ReadToEndAsync(), permitirFactura: true);
+            var xml = await ComprasXmlService.LeerContenidoXmlAsync(stream);
+            var preview = await ComprasXmlService.LeerCompraDesdeXmlAsync(xml, permitirFactura: true);
 
             var tarifasPermitidas = new[] { 0, 5, 8, 12, 15 };
             model = new FacturaCompraManualVM

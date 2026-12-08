@@ -210,7 +210,8 @@ public sealed class EFactCatalogService(
         var empresa = await ObtenerEmpresaAsync();
         if (empresa <= 0) return [];
         await using var db = await dbFactory.CreateDbContextAsync();
-        await AsegurarSubcategoriasProcedimientosProtegidasAsync(db, titulares, empresa);
+        if (session.TipoUser == 1)
+            await AsegurarSubcategoriasProcedimientosProtegidasAsync(db, titulares, empresa);
         return await db.Productosubtipos.AsNoTracking()
             .Where(x => titulares.Contains(x.Idusuario ?? 0)
                 && titulares.Contains(x.IdtipoproductoNavigation.Idusuario ?? 0)

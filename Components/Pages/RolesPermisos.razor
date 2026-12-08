@@ -158,7 +158,7 @@
 
 @code {
     [SupplyParameterFromQuery(Name = "usuario")] public int? UsuarioQuery { get; set; }
-    private bool _autorizado, _cargando = true, _guardando, _esError;
+    private bool _autorizado, _cargando = true, _guardando, _esError, _usarPermisosRol;
     private string _filtro = "", _filtroModulo = "", _mensaje = "";
     private int _usuarioId, _tipoUser;
     private UsuarioModel? _usuarioActual;
@@ -194,7 +194,7 @@
         await Task.WhenAll(usuariosTask, rolesTask, menusTask);
         _usuarios = usuariosTask.Result;
         _roles = rolesTask.Result;
-        _menus = menusTask.Result;
+        _menus = menusTask.Result.Where(m => PermisosNavegacion.EsVistaAsignable(m.Url ?? "")).ToList();
 
         var inicial = UsuarioQuery.HasValue
             ? _usuarios.FirstOrDefault(x => x.UserNumero == UsuarioQuery.Value)
@@ -206,6 +206,7 @@
 
     private async Task SeleccionarUsuarioAsync(UsuarioModel usuario)
     {
+        _usarPermisosRol = !usuario.TienePermisosIndividuales;
         _usuarioActual = usuario;
         _usuarioId = usuario.UserNumero;
         _tipoUser = usuario.UserTipoUserNumero;
@@ -233,6 +234,7 @@
             _tipoUser = nuevoRol;
             _permisosRol = await AuthService.ObtenerAccesosRolAsync(_tipoUser);
             _seleccion = new HashSet<int>(_permisosRol);
+            _usarPermisosRol = true;
             _mensaje = "";
             _esError = false;
         }
@@ -241,16 +243,19 @@
     private void RestaurarPermisosDelRol()
     {
         _seleccion = new HashSet<int>(_permisosRol);
+        _usarPermisosRol = true;
     }
 
     private void CambiarPermiso(int id, bool marcado)
     {
+        _usarPermisosRol = false;
         if (marcado) _seleccion.Add(id);
         else _seleccion.Remove(id);
     }
 
     private void AlternarTodos()
     {
+        _usarPermisosRol = false;
         if (_seleccion.Count == _menus.Count)
             _seleccion.Clear();
         else
@@ -273,13 +278,14 @@
         }
 
         _guardando = true;
-        var r = await AuthService.GuardarRolYAccesosAsync(_usuarioId, _tipoUser, _tipoUser == 1 ? [] : _seleccion, Session.IdUser);
+        var r = await AuthService.GuardarRolYAccesosAsync(_usuarioId, _tipoUser, _tipoUser == 1 ? [] : _seleccion, Session.IdUser, _usarPermisosRol);
         _guardando = false;
         _esError = !r.Exito;
         _mensaje = r.Mensaje;
         if (r.Exito && _usuarioActual is not null)
         {
             _usuarioActual.UserTipoUserNumero = _tipoUser;
+            _usuarioActual.TienePermisosIndividuales = _tipoUser != 1 && !_usarPermisosRol;
         }
     }
 

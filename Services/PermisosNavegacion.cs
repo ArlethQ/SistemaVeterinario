@@ -13,11 +13,7 @@ public sealed class PermisosNavegacion(int rol, IEnumerable<MenuItemModel> menus
         var clave = Normalizar(ruta);
         if (clave == "admision/triaje") return rol is 1 or 2 || esEnfermeria;
         if (rol == 1 || (rol == 2 && clave == "admision/citas")) return true;
-        if (clave == "administracion/menus") return false;
-        if (clave is "administracion/empresas" or "administracion/usuarios" or "administracion/roles"
-            or "administracion/roles-permisos" or "administracion/bitacora" or "administracion/catalogos"
-            or "administracion/catalogos-operativos" or "administracion/localidades" or "facturacion/productos")
-            return false;
+        if (!EsVistaAsignable(clave)) return false;
 
         if (clave == "contabilidad/compras")
             return _rutas.Contains("contabilidad/mis-compras") ||
@@ -27,6 +23,10 @@ public sealed class PermisosNavegacion(int rol, IEnumerable<MenuItemModel> menus
 
         return clave is "dashboard" or "farmacia" or "mi-perfil" || _rutas.Contains(clave);
     }
+
+    public static bool EsVistaAsignable(string ruta) => Normalizar(ruta) is not
+        ("administracion/empresas" or "administracion/usuarios" or "administracion/roles" or
+         "administracion/roles-permisos" or "administracion/bitacora" or "administracion/catalogos-operativos" or "facturacion/productos");
 
     public static string Normalizar(string ruta)
     {
@@ -44,8 +44,6 @@ public sealed class PermisosNavegacion(int rol, IEnumerable<MenuItemModel> menus
             "contabilidad/compras/recepciones/nueva" => "contabilidad/compras/recepciones",
             "consulta/fichamedica/paciente" => "consulta/fichamedica",
             "consulta/curvacrecimiento" => "consulta/historial",
-            "administracion/diagnosticos" => "administracion/catalogos-operativos",
-            "administracion/productos" => "administracion/catalogos-operativos",
             _ => clave
         };
     }

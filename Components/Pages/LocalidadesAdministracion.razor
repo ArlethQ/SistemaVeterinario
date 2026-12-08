@@ -14,7 +14,10 @@
                 <h1>Localidades y especialidades</h1>
                 <p>Administra sedes, especialidades médicas (con requerimiento de triaje) y los servicios asignados a cada sede.</p>
             </div>
-            <button @onclick="Nuevo">+ Nuevo</button>
+            @if (Session.TipoUser == 1)
+            {
+                <button @onclick="Nuevo">+ Nuevo</button>
+            }
         </header>
 
         @if (!string.IsNullOrWhiteSpace(_mensaje))
@@ -46,10 +49,15 @@
                                 <strong>@x.Localidad</strong>
                                 <small>@x.Ciudad, @x.Provincia · @(x.Estado == "A" ? "Activa" : "Inactiva")</small>
                             </span>
-                            <i>Editar</i>
+                            @if (Session.TipoUser == 1)
+                            {
+                                <i>Editar</i>
+                            }
                         </button>
                     }
                 </section>
+                @if (Session.TipoUser == 1)
+                {
                 <aside>
                     <h2>@(_localidad.Id > 0 ? "Editar localidad" : "Nueva localidad")</h2>
                     <div class="form-grid">
@@ -89,6 +97,7 @@
                     </label>
                     <SaveButton class="save" OnClick="GuardarLocalidad">Guardar</SaveButton>
                 </aside>
+                }
             </div>
         }
         else if (_tab == "especialidades")
@@ -135,6 +144,8 @@
                                             }
                                         </small>
                                     </button>
+                                    @if (Session.EsAdministradorPlataforma)
+                                    {
                                     <div class="btn-group btn-group-sm ms-2">
                                         <button type="button" class="btn btn-outline-primary" title="Editar" @onclick="() => EditarEspecialidad(esp)">
                                             Editar
@@ -145,11 +156,14 @@
                                             @(esp.Estado == "A" ? "Quitar" : "Activar")
                                         </button>
                                     </div>
+                                    }
                                 </div>
                             }
                         }
                     </div>
                 </section>
+                @if (Session.EsAdministradorPlataforma)
+                {
                 <aside>
                     <h2>@(_espEdit.Id > 0 ? $"Editar especialidad #{_espEdit.Id}" : "Nueva especialidad")</h2>
                     <label>
@@ -186,6 +200,7 @@
                         }
                     </div>
                 </aside>
+                }
             </div>
         }
         else
@@ -200,10 +215,15 @@
                                 <strong>@x.Especialidad</strong>
                                 <small>@x.Localidad · @(x.Estado == "A" ? "Activa" : "Inactiva")</small>
                             </span>
-                            <i>Editar</i>
+                            @if (Session.TipoUser == 1)
+                            {
+                                <i>Editar</i>
+                            }
                         </button>
                     }
                 </section>
+                @if (Session.TipoUser == 1)
+                {
                 <aside>
                     <h2>@(_asignacion.Id > 0 ? "Editar asignación" : "Nueva asignación")</h2>
                     <label>
@@ -231,6 +251,7 @@
                     </label>
                     <SaveButton class="save" OnClick="GuardarAsignacion">Guardar</SaveButton>
                 </aside>
+                }
             </div>
         }
     </div>
@@ -256,7 +277,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        if (!Session.IsAuthenticated || Session.TipoUser != 1)
+        if (!Session.IsAuthenticated)
         {
             Nav.NavigateTo("/dashboard");
             return;

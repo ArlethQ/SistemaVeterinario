@@ -1056,22 +1056,17 @@
                 ? (Plantillas.FirstOrDefault(p => p.FormId == FormatoSeleccionadoId)?.FormNombre ?? "Plantilla Institucional")
                 : NuevaAutorizacion.Documento.Trim();
 
-            var ok = await ConsultaService.GuardarPlantillaFormatoAsync(
+            var idGuardado = await ConsultaService.GuardarPlantillaFormatoAsync(
                 FormatoSeleccionadoId,
                 nombrePlantilla,
                 html);
 
-            if (ok)
+            if (idGuardado > 0)
             {
                 Plantillas = await ConsultaService.ObtenerPlantillasFormatosAsync();
-                var guardada = Plantillas.FirstOrDefault(p => p.FormNombre.Equals(nombrePlantilla, StringComparison.OrdinalIgnoreCase))
-                               ?? Plantillas.LastOrDefault(p => p.EsPersonalizada);
-                if (guardada != null)
-                {
-                    FormatoSeleccionadoId = guardada.FormId;
-                }
+                FormatoSeleccionadoId = idGuardado;
 
-                MensajeAlerta = $"Plantilla oficial '{nombrePlantilla}' guardada exitosamente. Los próximos documentos generados mantendrán este nuevo formato e imágenes.";
+                MensajeAlerta = $"Plantilla '{nombrePlantilla}' guardada para tu empresa.";
                 EsErrorAlerta = false;
             }
             else

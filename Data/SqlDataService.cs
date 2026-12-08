@@ -171,6 +171,14 @@ public class SqlDataService : ISqlDataService
                         IF COL_LENGTH(N'dbo.vt_formatos', N'form_es_sistema') IS NULL
                             ALTER TABLE dbo.vt_formatos
                                 ADD form_es_sistema bit NULL;
+                        IF COL_LENGTH(N'dbo.vt_formatos', N'idEmpresa') IS NULL
+                            ALTER TABLE dbo.vt_formatos ADD idEmpresa int NULL;
+                        IF COL_LENGTH(N'dbo.vt_formatos', N'form_idOrigen') IS NULL
+                            ALTER TABLE dbo.vt_formatos ADD form_idOrigen int NULL;
+                        IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.vt_formatos')
+                            AND name = N'UX_vt_formatos_empresa_origen')
+                            EXEC(N'CREATE UNIQUE INDEX UX_vt_formatos_empresa_origen
+                                ON dbo.vt_formatos(idEmpresa, form_idOrigen) WHERE form_idOrigen IS NOT NULL');
 
                         UPDATE dbo.vt_formatos
                         SET form_es_sistema = CASE WHEN form_id <= 8 THEN 1 ELSE 0 END

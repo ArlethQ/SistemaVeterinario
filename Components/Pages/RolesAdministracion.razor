@@ -241,7 +241,7 @@
         var menusTask = AuthService.ObtenerMenuUsuarioAsync(Session.IdUser, 1);
         await Task.WhenAll(rolesTask, menusTask);
         _roles = rolesTask.Result;
-        _menus = menusTask.Result;
+        _menus = menusTask.Result.Where(m => PermisosNavegacion.EsVistaAsignable(m.Url ?? "")).ToList();
 
         if (_edit.Id > 0)
         {
@@ -270,7 +270,7 @@
 
     private async Task EditarAsync(RolUsuarioModel r, bool limpiarMensaje = true)
     {
-        _edit = new RolUsuarioModel { Id = r.Id, Descripcion = r.Descripcion };
+        _edit = new RolUsuarioModel { Id = r.Id, Descripcion = r.Descripcion, IdEmpresa = r.IdEmpresa };
         _confirmandoEliminar = false;
         _seleccionRol = await AuthService.ObtenerAccesosRolAsync(r.Id);
         if (limpiarMensaje) _mensaje = "";
@@ -308,7 +308,7 @@
         _mensaje = ok
             ? (eraNuevo
                 ? $"Rol '{_edit.Descripcion}' creado con {_seleccionRol.Count} módulos predeterminados."
-                : $"Rol '{_edit.Descripcion}' actualizado. Se sincronizaron los permisos para todos los usuarios con este rol.")
+                : $"Rol '{_edit.Descripcion}' actualizado. Los usuarios que heredan el rol reciben los permisos de esta empresa.")
             : "No se pudo guardar el rol y sus permisos.";
 
         if (ok)

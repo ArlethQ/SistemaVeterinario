@@ -72,7 +72,7 @@ public interface IConsultaExternaService
     Task<FormatoPlantillaDto?> ObtenerPlantillaPorTipoONombreAsync(string tipo, string? nombreContiene = null);
     Task<Dictionary<string, string>> ObtenerCamposDocumentoAsync(int nhcl);
     Task<string> ProcesarPlantillaConDatosPacienteAsync(int formId, int nhcl, bool conservarCampos = false);
-    Task<bool> GuardarPlantillaFormatoAsync(int formId, string nombre, string html);
+    Task<int> GuardarPlantillaFormatoAsync(int formId, string nombre, string html);
     Task<(bool Ok, string? Mensaje)> EliminarPlantillaFormatoAsync(int formId);
     Task<List<AutorizacionClinicaDto>> ObtenerAutorizacionesPacienteAsync(int nhcl);
     Task<bool> GuardarAutorizacionAsync(AutorizacionClinicaDto dto);
@@ -2730,19 +2730,20 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<List<FormatoPlantillaDto>> ObtenerPlantillasFormatosAsync(string? tipo = null)
     {
+        if (!_session.IsAuthenticated) return [];
         await AsegurarPlantillaHospitalizacionDefaultAsync();
-        const string sql = @"
+        const string sql = $@"
             SELECT
                 CAST(form_id AS INT) AS FormId,
                 RTRIM(ISNULL(form_nombre, '')) AS FormNombre,
                 RTRIM(ISNULL(form_tipo, '')) AS FormTipo,
                 ISNULL(CAST(form_archivoHtml AS VARCHAR(MAX)), '') AS FormArchivoHtml,
                 CAST(ISNULL(form_es_sistema, CASE WHEN form_id <= 8 THEN 1 ELSE 0 END) AS BIT) AS EsSistema
-            FROM vt_formatos
-            WHERE (@Tipo IS NULL OR form_tipo = @Tipo)
+            FROM vt_formatos f
+            WHERE (@Tipo IS NULL OR form_tipo = @Tipo) AND {AlcanceEmpresaClinica.PlantillaVisible}
             ORDER BY form_nombre ASC";
 
-        var lista = await _db.QueryAsync<FormatoPlantillaDto>(sql, new { Tipo = tipo });
+        var lista = await _db.QueryAsync<FormatoPlantillaDto>(sql, new { Tipo = tipo, UsuarioEmpresa = _session.IdUser });
         var res = lista.ToList();
         foreach (var item in res)
         {
@@ -2762,48 +2763,75 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<FormatoPlantillaDto?> ObtenerPlantillaPorTipoONombreAsync(string tipo, string? nombreContiene = null)
     {
+        if (!_session.IsAuthenticated) return null;
         await AsegurarPlantillaHospitalizacionDefaultAsync();
-        const string sql = @"
+        const string sql = $@"
             SELECT TOP 1
-                CAST(form_id AS INT) AS FormId,
-                RTRIM(ISNULL(form_nombre, '')) AS FormNombre,
-                RTRIM(ISNULL(form_tipo, '')) AS FormTipo,
-                ISNULL(CAST(form_archivoHtml AS VARCHAR(MAX)), '') AS FormArchivoHtml,
-                CAST(ISNULL(form_es_sistema, 1) AS BIT) AS EsSistema
-            FROM vt_formatos
-            WHERE (@Nombre IS NOT NULL AND form_nombre LIKE '%' + @Nombre + '%')
-               OR (@Nombre IS NULL AND UPPER(RTRIM(ISNULL(form_tipo, ''))) = UPPER(@Tipo))
-            ORDER BY CASE WHEN ISNULL(form_es_sistema, 0) = 1 THEN 0 ELSE 1 END, form_id ASC";
-        return await _db.QueryFirstOrDefaultAsync<FormatoPlantillaDto>(sql, new { Tipo = tipo, Nombre = nombreContiene });
+                CAST(f.form_id AS INT) AS FormId,
+                RTRIM(ISNULL(f.form_nombre, '')) AS FormNombre,
+                RTRIM(ISNULL(f.form_tipo, '')) AS FormTipo,
+                ISNULL(CAST(f.form_archivoHtml AS VARCHAR(MAX)), '') AS FormArchivoHtml,
+                CAST(ISNULL(f.form_es_sistema, CASE WHEN f.form_id <= 8 THEN 1 ELSE 0 END) AS BIT) AS EsSistema
+            FROM vt_formatos f
+            LEFT JOIN vt_formatos origen ON origen.form_id = f.form_idOrigen
+            WHERE ((@Nombre IS NOT NULL AND (f.form_nombre LIKE '%' + @Nombre + '%'
+                       OR origen.form_nombre LIKE '%' + @Nombre + '%'))
+               OR (@Nombre IS NULL AND UPPER(RTRIM(ISNULL(f.form_tipo, ''))) = UPPER(@Tipo)))
+              AND {AlcanceEmpresaClinica.PlantillaVisible}
+            ORDER BY CASE WHEN f.form_idOrigen IS NOT NULL THEN 0
+                          WHEN ISNULL(f.form_es_sistema, 0) = 1 THEN 1 ELSE 2 END, f.form_id ASC";
+        return await _db.QueryFirstOrDefaultAsync<FormatoPlantillaDto>(sql, new { Tipo = tipo, Nombre = nombreContiene, UsuarioEmpresa = _session.IdUser });
     }
 
-    public async Task<bool> GuardarPlantillaFormatoAsync(int formId, string nombre, string html)
+    public async Task<int> GuardarPlantillaFormatoAsync(int formId, string nombre, string html)
     {
+        if (!_session.IsAuthenticated || string.IsNullOrWhiteSpace(html)) return 0;
         try
         {
-            if (formId > 0)
-            {
-                const string sql = @"
-                    UPDATE vt_formatos
-                    SET form_archivoHtml = @Html,
-                        form_nombre = CASE WHEN LEN(ISNULL(@Nombre, '')) > 0 THEN @Nombre ELSE form_nombre END
-                    WHERE form_id = @FormId";
-                await _db.ExecuteAsync(sql, new { FormId = formId, Nombre = nombre, Html = html });
-                return true;
-            }
-            else
-            {
-                const string sql = @"
-                    INSERT INTO vt_formatos (form_nombre, form_tipo, form_archivoHtml, form_es_sistema)
-                    VALUES (@Nombre, 'PERSONALIZADO', @Html, 0)";
-                await _db.ExecuteAsync(sql, new { Nombre = string.IsNullOrWhiteSpace(nombre) ? "Nueva Plantilla" : nombre, Html = html });
-                return true;
-            }
+            const string sql = $"""
+                SET XACT_ABORT ON;
+                BEGIN TRANSACTION;
+                DECLARE @Empresa int = ({AlcanceEmpresaClinica.Empresa});
+                IF @Empresa IS NULL THROW 51001, 'No hay una empresa activa.', 1;
+                SELECT @Empresa = idEmpresa FROM dbo.EMPRESA WITH (UPDLOCK, HOLDLOCK) WHERE idEmpresa = @Empresa;
+                DECLARE @Guardado int, @Tipo varchar(50) = 'PERSONALIZADO';
+                IF @FormId > 0
+                BEGIN
+                    UPDATE f SET form_archivoHtml = @Html, form_nombre = COALESCE(NULLIF(@Nombre, ''), f.form_nombre),
+                                 idEmpresa = @Empresa
+                    FROM dbo.vt_formatos f WHERE f.form_id = @FormId
+                        AND ISNULL(f.form_es_sistema, CASE WHEN f.form_id <= 8 THEN 1 ELSE 0 END) = 0
+                        AND {AlcanceEmpresaClinica.PlantillaVisible};
+                    IF @@ROWCOUNT > 0 SET @Guardado = @FormId;
+                    ELSE
+                    BEGIN
+                        SELECT @Tipo = ISNULL(f.form_tipo, 'PERSONALIZADO')
+                        FROM dbo.vt_formatos f WHERE f.form_id = @FormId AND f.idEmpresa IS NULL
+                            AND ISNULL(f.form_es_sistema, CASE WHEN f.form_id <= 8 THEN 1 ELSE 0 END) = 1;
+                        IF @@ROWCOUNT = 0 THROW 51002, 'La plantilla no pertenece a esta empresa.', 1;
+                        SELECT @Guardado = form_id FROM dbo.vt_formatos
+                        WHERE idEmpresa = @Empresa AND form_idOrigen = @FormId;
+                        IF @Guardado IS NOT NULL
+                            UPDATE dbo.vt_formatos SET form_archivoHtml = @Html,
+                                form_nombre = COALESCE(NULLIF(@Nombre, ''), form_nombre)
+                            WHERE idEmpresa = @Empresa AND form_id = @Guardado;
+                    END;
+                END;
+                IF @Guardado IS NULL
+                BEGIN
+                    INSERT INTO dbo.vt_formatos (form_nombre, form_tipo, form_archivoHtml, form_es_sistema, idEmpresa, form_idOrigen)
+                    VALUES (COALESCE(NULLIF(@Nombre, ''), 'Nueva plantilla'), @Tipo, @Html, 0, @Empresa, NULLIF(@FormId, 0));
+                    SET @Guardado = CONVERT(int, SCOPE_IDENTITY());
+                END;
+                COMMIT;
+                SELECT @Guardado;
+                """;
+            return await _db.ExecuteScalarAsync<int>(sql, new { FormId = formId, Nombre = nombre.Trim(), Html = html, UsuarioEmpresa = _session.IdUser });
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error al guardar plantilla formato form_id={FormId}", formId);
-            return false;
+            return 0;
         }
     }
 
@@ -2811,19 +2839,21 @@ public class ConsultaExternaService : IConsultaExternaService
     {
         try
         {
-            if (formId <= 0)
+            if (!_session.IsAuthenticated || formId <= 0)
                 return (false, "Identificador de plantilla no vÃ¡lido.");
 
             var esSistema = await _db.ExecuteScalarAsync<int?>(
-                "SELECT ISNULL(form_es_sistema, CASE WHEN form_id <= 8 THEN 1 ELSE 0 END) FROM vt_formatos WHERE form_id = @FormId",
-                new { FormId = formId });
+                "SELECT ISNULL(form_es_sistema, CASE WHEN form_id <= 8 THEN 1 ELSE 0 END) FROM vt_formatos f WHERE form_id = @FormId AND " + AlcanceEmpresaClinica.PlantillaVisible,
+                new { FormId = formId, UsuarioEmpresa = _session.IdUser });
 
             if (esSistema == 1 || formId <= 8)
             {
                 return (false, "Esta es una plantilla oficial predeterminada del sistema y estÃ¡ protegida contra eliminaciÃ³n.");
             }
 
-            var filas = await _db.ExecuteAsync("DELETE FROM vt_formatos WHERE form_id = @FormId", new { FormId = formId });
+            var filas = await _db.ExecuteAsync(
+                "DELETE f FROM vt_formatos f WHERE form_id = @FormId AND ISNULL(form_es_sistema, 0) = 0 AND " + AlcanceEmpresaClinica.PlantillaVisible,
+                new { FormId = formId, UsuarioEmpresa = _session.IdUser });
             if (filas > 0)
             {
                 return (true, null);
@@ -2848,8 +2878,10 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<string> ProcesarPlantillaConDatosPacienteAsync(int formId, int nhcl, bool conservarCampos = false)
     {
+        if (!await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(_db, _session, nhcl)) return string.Empty;
         var plantilla = await _db.ExecuteScalarAsync<string?>(
-            "SELECT CAST(form_archivoHtml AS VARCHAR(MAX)) FROM vt_formatos WHERE form_id = @FormId", new { FormId = formId });
+            "SELECT CAST(form_archivoHtml AS VARCHAR(MAX)) FROM vt_formatos f WHERE form_id = @FormId AND " + AlcanceEmpresaClinica.PlantillaVisible,
+            new { FormId = formId, UsuarioEmpresa = _session.IdUser });
 
         if (string.IsNullOrWhiteSpace(plantilla))
         {

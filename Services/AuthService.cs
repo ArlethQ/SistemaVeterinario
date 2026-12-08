@@ -269,7 +269,7 @@ public interface IAuthService
     Task<(bool Exito, string Mensaje)> EliminarRolAsync(int idRol, int adminId);
     Task<PermisosNavegacion> ObtenerPermisosNavegacionAsync(string ruta);
     Task<(bool Puede, string Motivo)> ValidarCambioRolUsuarioAsync(int idUser, int nuevoRolId, IReadOnlyCollection<int>? nuevasEspecialidades = null);
-    Task<(bool Exito, string Mensaje)> GuardarRolYAccesosAsync(int idUser, int tipoUser, IReadOnlyCollection<int> menuIds, int adminId);
+    Task<(bool Exito, string Mensaje)> GuardarRolYAccesosAsync(int idUser, int tipoUser, IReadOnlyCollection<int> menuIds, int adminId, bool usarPermisosRol = false);
     Task<bool> GuardarRolAsync(RolUsuarioModel rol, int adminId);
     Task<bool> GuardarMenuAsync(MenuItemModel menu, int adminId);
     Task<bool> GuardarOrdenMenusAsync(IReadOnlyCollection<MenuItemModel> menus, int adminId);
@@ -569,6 +569,8 @@ public class AuthService : IAuthService
                 (1102, 'Diagnósticos y laboratorio', 11, 'administracion/catalogos-operativos'),
                 (1103, 'Localidades y especialidades', 11, 'administracion/localidades'),
                 (1104, 'Organización de menús', 11, 'administracion/menus'),
+                (1105, 'Diagnósticos', 11, 'administracion/diagnosticos'),
+                (1106, 'Productos de la veterinaria', 11, 'administracion/productos'),
                 (1201, 'Usuarios', 12, 'administracion/usuarios'),
                 (1202, 'Roles', 12, 'administracion/roles'),
                 
@@ -663,12 +665,13 @@ public class AuthService : IAuthService
                                   SELECT 1 FROM vt_roles_accesos ra
                                   INNER JOIN vt_usuarios u ON u.user_tipouser_numero = ra.ra_idrol
                                   WHERE u.user_numero = @IdUser AND ra.ra_modulo = m.id
+                                    AND COALESCE(ra.idEmpresa, @EmpresaRolesHistoricos) = u.idEmpresa
                               )
                           )
                       )
                     ORDER BY ISNULL(m.secNuevoMenu, 999999), m.id";
 
-            var items = (await _sql.QueryAsync<MenuItemModel>(sql, new { IdUser = idUser })).ToList();
+            var items = (await _sql.QueryAsync<MenuItemModel>(sql, new { IdUser = idUser, EmpresaRolesHistoricos })).ToList();
             return items;
         }
         catch
@@ -679,9 +682,12 @@ public class AuthService : IAuthService
 
     public async Task<List<RolUsuarioModel>> ObtenerRolesAsync()
     {
-        const string sql = @"SELECT tipuser_numero AS Id, RTRIM(ISNULL(tipuser_descripcion, '')) AS Descripcion
-                             FROM vt_tipos_usuarios
-                             WHERE ISNULL(tipuser_estado, 'A') = 'A'
+        if (!_session.IsAuthenticated || _session.TipoUser != 1) return [];
+        const string sql = @"SELECT r.tipuser_numero AS Id, RTRIM(ISNULL(r.tipuser_descripcion, '')) AS Descripcion, r.idEmpresa AS IdEmpresa
+                             FROM vt_tipos_usuarios r
+                             CROSS JOIN vt_usuarios actor
+                             WHERE actor.user_numero = @Actor AND actor.user_estado = 'A'
+                               AND actor.user_tipouser_numero = 1 AND " + RolDisponibleEmpresa + @"
                              ORDER BY CASE 
                                  WHEN tipuser_numero = 1 THEN 0 
                                  WHEN tipuser_numero = 2 THEN 1 
@@ -689,22 +695,27 @@ public class AuthService : IAuthService
                                  WHEN UPPER(tipuser_descripcion) LIKE '%CAJER%' OR UPPER(RTRIM(tipuser_descripcion)) = 'CAJA' THEN 3 
                                  ELSE 4 
                              END, tipuser_numero, tipuser_descripcion";
-        try { return (await _sql.QueryAsync<RolUsuarioModel>(sql)).ToList(); }
+        try { return (await _sql.QueryAsync<RolUsuarioModel>(sql, new { Actor = _session.IdUser, EmpresaRolesHistoricos })).ToList(); }
         catch { return []; }
     }
 
     public async Task<List<UsuarioModel>> ObtenerUsuariosParaPermisosAsync()
     {
+        if (!_session.IsAuthenticated || _session.TipoUser != 1) return [];
         const string sql = @"SELECT user_numero AS UserNumero,
                                     RTRIM(ISNULL(user_login, '')) AS UserLogin,
                                     RTRIM(ISNULL(user_nombre, '')) AS UserNombre,
                                     RTRIM(ISNULL(user_iniciales, '')) AS UserIniciales,
                                     ISNULL(user_tipouser_numero, 2) AS UserTipoUserNumero,
-                                    RTRIM(ISNULL(user_estado, 'A')) AS UserEstado
-                             FROM vt_usuarios
-                             WHERE user_estado = 'A'
+                                    RTRIM(ISNULL(user_estado, 'A')) AS UserEstado,
+                                    CAST(CASE WHEN EXISTS (
+                                        SELECT 1 FROM vt_accesos a WHERE a.ac_idusuario = u.user_numero
+                                          AND TRY_CAST(a.ac_modulo AS int) IS NOT NULL
+                                    ) THEN 1 ELSE 0 END AS bit) AS TienePermisosIndividuales
+                             FROM vt_usuarios u
+                             WHERE user_estado = 'A' AND " + AlcanceUsuarioAdministrado + @"
                              ORDER BY user_nombre";
-        try { return (await _sql.QueryAsync<UsuarioModel>(sql)).ToList(); }
+        try { return (await _sql.QueryAsync<UsuarioModel>(sql, new { Actor = _session.IdUser })).ToList(); }
         catch { return []; }
     }
 
@@ -753,32 +764,77 @@ public class AuthService : IAuthService
         return (await _sql.QueryAsync<MenuItemModel>(sql)).ToList();
     }
 
+    private const int EmpresaRolesHistoricos = 1_000_001;
+
+    private const string RolPredeterminadoSql = """
+        (r.tipuser_numero IN (1, 2, 4, 11, 12)
+         OR (r.idEmpresa IS NULL AND (
+         UPPER(r.tipuser_descripcion) LIKE '%CAJER%'
+         OR UPPER(RTRIM(r.tipuser_descripcion)) = 'CAJA'
+         OR UPPER(r.tipuser_descripcion) LIKE '%AUXILIAR%'
+         OR UPPER(r.tipuser_descripcion) LIKE '%ENFERMER%'
+         OR UPPER(r.tipuser_descripcion) LIKE '%RECEP%')))
+        """;
+
+    private const string RolDisponibleEmpresa = """
+        ISNULL(r.tipuser_estado, 'A') = 'A'
+        AND (r.idEmpresa = actor.idEmpresa OR
+            (r.idEmpresa IS NULL AND (actor.idEmpresa = @EmpresaRolesHistoricos OR
+        """ + RolPredeterminadoSql + ")))";
+
+    private bool _rolesAccesosVerificados;
+
     private async Task AsegurarTablaRolesAccesosAsync()
     {
+        if (_rolesAccesosVerificados) return;
         const string sql = @"
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+            DECLARE @bloqueo int;
+            EXEC @bloqueo = sys.sp_getapplock @Resource = 'Vet.RolesAccesosEmpresa',
+                @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;
+            IF @bloqueo < 0 THROW 50001, 'No se pudo verificar la estructura de permisos.', 1;
             IF OBJECT_ID('dbo.vt_roles_accesos', 'U') IS NULL
             BEGIN
                 CREATE TABLE dbo.vt_roles_accesos (
                     ra_id INT IDENTITY(1,1) PRIMARY KEY,
                     ra_idrol INT NOT NULL,
                     ra_modulo INT NOT NULL,
-                    CONSTRAINT UQ_vt_roles_accesos UNIQUE (ra_idrol, ra_modulo)
+                    idEmpresa INT NULL,
+                    CONSTRAINT UQ_vt_roles_accesos_empresa UNIQUE (idEmpresa, ra_idrol, ra_modulo)
                 );
 
-                INSERT INTO dbo.vt_roles_accesos (ra_idrol, ra_modulo)
-                SELECT DISTINCT u.user_tipouser_numero, TRY_CAST(a.ac_modulo AS INT)
+                EXEC sys.sp_executesql N'
+                INSERT INTO dbo.vt_roles_accesos (ra_idrol, ra_modulo, idEmpresa)
+                SELECT DISTINCT u.user_tipouser_numero, TRY_CAST(a.ac_modulo AS INT), @EmpresaRolesHistoricos
                 FROM dbo.vt_usuarios u
                 INNER JOIN dbo.vt_accesos a ON a.ac_idusuario = u.user_numero
                 WHERE ISNULL(u.user_tipouser_numero, 0) > 1
-                  AND TRY_CAST(a.ac_modulo AS INT) > 0;
-            END";
-        try { await _sql.ExecuteAsync(sql); }
+                  AND u.idEmpresa = @EmpresaRolesHistoricos
+                  AND TRY_CAST(a.ac_modulo AS INT) > 0;', N'@EmpresaRolesHistoricos int', @EmpresaRolesHistoricos;
+            END;
+            IF COL_LENGTH('dbo.vt_roles_accesos', 'idEmpresa') IS NULL
+                ALTER TABLE dbo.vt_roles_accesos ADD idEmpresa INT NULL;
+            IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID('dbo.vt_roles_accesos')
+                AND name = 'UQ_vt_roles_accesos_empresa')
+            BEGIN
+                IF OBJECT_ID('dbo.UQ_vt_roles_accesos', 'UQ') IS NOT NULL
+                    ALTER TABLE dbo.vt_roles_accesos DROP CONSTRAINT UQ_vt_roles_accesos;
+                EXEC(N'CREATE UNIQUE INDEX UQ_vt_roles_accesos_empresa
+                    ON dbo.vt_roles_accesos (idEmpresa, ra_idrol, ra_modulo)');
+            END;
+            COMMIT;";
+        try
+        {
+            await _sql.ExecuteAsync(sql, new { EmpresaRolesHistoricos });
+            _rolesAccesosVerificados = true;
+        }
         catch { }
     }
 
     public async Task<HashSet<int>> ObtenerAccesosRolAsync(int idRol)
     {
-        if (idRol <= 0) return [];
+        if (idRol <= 0 || !_session.IsAuthenticated) return [];
         await AsegurarTablaRolesAccesosAsync();
         if (idRol == 1)
         {
@@ -786,14 +842,22 @@ public class AuthService : IAuthService
             try { return (await _sql.QueryAsync<int>(sqlAdmin)).ToHashSet(); }
             catch { return []; }
         }
-        const string sql = "SELECT ra_modulo FROM vt_roles_accesos WHERE ra_idrol = @IdRol";
-        try { return (await _sql.QueryAsync<int>(sql, new { IdRol = idRol })).ToHashSet(); }
+        const string sql = """
+            SELECT ra.ra_modulo
+            FROM vt_roles_accesos ra
+            JOIN vt_tipos_usuarios r ON r.tipuser_numero = ra.ra_idrol
+            JOIN vt_usuarios actor ON COALESCE(ra.idEmpresa, @EmpresaRolesHistoricos) = actor.idEmpresa
+            WHERE ra.ra_idrol = @IdRol AND actor.user_numero = @UsuarioSesion AND actor.user_estado = 'A'
+              AND actor.user_tipouser_numero = 1 AND
+            """ + " " + RolDisponibleEmpresa;
+        try { return (await _sql.QueryAsync<int>(sql, new { IdRol = idRol, UsuarioSesion = _session.IdUser, EmpresaRolesHistoricos })).ToHashSet(); }
         catch { return []; }
     }
 
     public async Task<bool> GuardarRolConPermisosAsync(RolUsuarioModel rol, IReadOnlyCollection<int> menuIds, int adminId)
     {
-        if (!await EsAdministradorValidoAsync(adminId) || string.IsNullOrWhiteSpace(rol.Descripcion))
+        if (!_session.IsAuthenticated || _session.IdUser != adminId || rol.Id == 1
+            || string.IsNullOrWhiteSpace(rol.Descripcion))
             return false;
 
         try
@@ -803,58 +867,36 @@ public class AuthService : IAuthService
             bool esEdicion = rol.Id > 0;
             string insertRoleAccess = ids.Length == 0
                 ? string.Empty
-                : "INSERT INTO vt_roles_accesos (ra_idrol, ra_modulo) SELECT @RolId, id FROM vt_menuDinamico WHERE id IN @MenuIds;";
-
-            string syncUsersSql = ids.Length == 0
-                ? @"DELETE a
-                    FROM vt_accesos a
-                    INNER JOIN vt_usuarios u ON u.user_numero = a.ac_idusuario
-                    INNER JOIN @Anteriores ant ON ant.modulo = TRY_CAST(a.ac_modulo AS INT)
-                    WHERE u.user_tipouser_numero = @RolId;"
-                : @"DELETE a
-                    FROM vt_accesos a
-                    INNER JOIN vt_usuarios u ON u.user_numero = a.ac_idusuario
-                    INNER JOIN @Anteriores ant ON ant.modulo = TRY_CAST(a.ac_modulo AS INT)
-                    WHERE u.user_tipouser_numero = @RolId
-                      AND TRY_CAST(a.ac_modulo AS INT) NOT IN @MenuIds;
-
-                    INSERT INTO vt_accesos (ac_idusuario, ac_modulo)
-                    SELECT u.user_numero, CAST(m.id AS VARCHAR(50))
-                    FROM vt_usuarios u
-                    CROSS JOIN vt_menuDinamico m
-                    WHERE u.user_tipouser_numero = @RolId
-                      AND m.id IN @MenuIds
-                      AND NOT EXISTS (
-                          SELECT 1 FROM vt_accesos sinAcceso
-                          WHERE sinAcceso.ac_idusuario = u.user_numero AND TRY_CAST(sinAcceso.ac_modulo AS INT) = 0
-                      )
-                      AND NOT EXISTS (
-                          SELECT 1 FROM vt_accesos ex
-                          WHERE ex.ac_idusuario = u.user_numero AND TRY_CAST(ex.ac_modulo AS INT) = m.id
-                      );";
+                : "INSERT INTO vt_roles_accesos (ra_idrol, ra_modulo, idEmpresa) SELECT @RolId, id, @Empresa FROM vt_menuDinamico WHERE id IN @MenuIds AND habilitado = 1;";
 
             string sql = $@"
                 BEGIN TRY
                     BEGIN TRANSACTION;
+                    DECLARE @Empresa int = (
+                        SELECT actor.idEmpresa FROM vt_usuarios actor
+                        JOIN EMPRESA e ON e.idEmpresa = actor.idEmpresa AND e.estado = 1
+                        WHERE actor.user_numero = @Actor AND actor.user_estado = 'A'
+                          AND actor.user_tipouser_numero = 1
+                    );
+                    IF @Empresa IS NULL THROW 50001, 'No autorizado.', 1;
+                    SELECT @Empresa = idEmpresa FROM EMPRESA WITH (UPDLOCK, HOLDLOCK) WHERE idEmpresa = @Empresa;
                     DECLARE @RolId INT = @Id;
                     IF @RolId > 0
                     BEGIN
-                        IF @RolId NOT IN (1, 2, 11) AND NOT EXISTS (
-                            SELECT 1 FROM vt_tipos_usuarios 
-                            WHERE tipuser_numero = @RolId 
-                              AND (UPPER(tipuser_descripcion) LIKE '%CAJER%' OR UPPER(RTRIM(tipuser_descripcion)) = 'CAJA' OR UPPER(tipuser_descripcion) LIKE '%AUXILIAR%' OR UPPER(tipuser_descripcion) LIKE '%ENFERMER%')
+                        IF NOT EXISTS (
+                            SELECT 1 FROM vt_tipos_usuarios r JOIN vt_usuarios actor ON actor.user_numero = @Actor
+                            WHERE r.tipuser_numero = @RolId AND {RolDisponibleEmpresa}
                         )
-                        BEGIN
-                            UPDATE vt_tipos_usuarios
-                            SET tipuser_descripcion = @Descripcion,
-                                tipuser_estado = 'A'
-                            WHERE tipuser_numero = @RolId;
-                        END
+                            THROW 50001, 'El rol no está disponible para esta empresa.', 1;
+                        UPDATE r SET tipuser_descripcion = @Descripcion, idEmpresa = @Empresa
+                        FROM vt_tipos_usuarios r
+                        WHERE r.tipuser_numero = @RolId AND NOT {RolPredeterminadoSql}
+                          AND (r.idEmpresa = @Empresa OR (r.idEmpresa IS NULL AND @Empresa = @EmpresaRolesHistoricos));
                     END
                     ELSE
                     BEGIN
-                        INSERT INTO vt_tipos_usuarios (tipuser_descripcion, tipuser_estado)
-                        VALUES (@Descripcion, 'A');
+                        INSERT INTO vt_tipos_usuarios (tipuser_descripcion, tipuser_estado, idEmpresa)
+                        VALUES (@Descripcion, 'A', @Empresa);
                         SET @RolId = CAST(SCOPE_IDENTITY() AS INT);
                     END
 
@@ -862,21 +904,26 @@ public class AuthService : IAuthService
                     BEGIN
                         DECLARE @Anteriores TABLE (modulo INT);
                         INSERT INTO @Anteriores (modulo)
-                        SELECT ra_modulo FROM vt_roles_accesos WHERE ra_idrol = @RolId;
+                        SELECT ra_modulo FROM vt_roles_accesos
+                        WHERE ra_idrol = @RolId AND COALESCE(idEmpresa, @EmpresaRolesHistoricos) = @Empresa;
 
-                        IF NOT EXISTS (SELECT 1 FROM @Anteriores)
-                        BEGIN
-                            INSERT INTO @Anteriores (modulo)
-                            SELECT DISTINCT TRY_CAST(a.ac_modulo AS INT)
-                            FROM vt_accesos a
-                            INNER JOIN vt_usuarios u ON u.user_numero = a.ac_idusuario
-                            WHERE u.user_tipouser_numero = @RolId
-                              AND TRY_CAST(a.ac_modulo AS INT) > 0;
-                        END
-
-                        DELETE FROM vt_roles_accesos WHERE ra_idrol = @RolId;
+                        DECLARE @UsuariosConCopia TABLE (id int PRIMARY KEY);
+                        INSERT INTO @UsuariosConCopia
+                        SELECT u.user_numero FROM vt_usuarios u
+                        WHERE u.user_tipouser_numero = @RolId AND u.idEmpresa = @Empresa
+                          AND EXISTS (SELECT 1 FROM @Anteriores)
+                          AND NOT EXISTS (
+                            SELECT TRY_CAST(a.ac_modulo AS int) FROM vt_accesos a WHERE a.ac_idusuario = u.user_numero
+                            EXCEPT SELECT modulo FROM @Anteriores
+                          )
+                          AND NOT EXISTS (
+                            SELECT modulo FROM @Anteriores
+                            EXCEPT SELECT TRY_CAST(a.ac_modulo AS int) FROM vt_accesos a WHERE a.ac_idusuario = u.user_numero
+                          );
+                        DELETE a FROM vt_accesos a JOIN @UsuariosConCopia u ON u.id = a.ac_idusuario;
+                        DELETE FROM vt_roles_accesos WHERE ra_idrol = @RolId
+                            AND COALESCE(idEmpresa, @EmpresaRolesHistoricos) = @Empresa;
                         {insertRoleAccess}
-                        {syncUsersSql}
                     END
 
                     COMMIT TRANSACTION;
@@ -887,7 +934,7 @@ public class AuthService : IAuthService
                     THROW;
                 END CATCH";
 
-            var nuevoId = await _sql.ExecuteScalarAsync<int>(sql, new { rol.Id, Descripcion = rol.Descripcion.Trim(), MenuIds = ids });
+            var nuevoId = await _sql.ExecuteScalarAsync<int>(sql, new { Actor = adminId, rol.Id, Descripcion = rol.Descripcion.Trim(), MenuIds = ids, EmpresaRolesHistoricos });
             if (nuevoId <= 0) return false;
             rol.Id = nuevoId;
             _session.InvalidatePermissions();
@@ -902,46 +949,35 @@ public class AuthService : IAuthService
 
     public async Task<(bool Exito, string Mensaje)> EliminarRolAsync(int idRol, int adminId)
     {
-        if (!await EsAdministradorValidoAsync(adminId))
+        if (!_session.IsAuthenticated || _session.IdUser != adminId)
             return (false, "No autorizado.");
-
-        var nombreRol = await _sql.QueryFirstOrDefaultAsync<string>(
-            "SELECT RTRIM(ISNULL(tipuser_descripcion, '')) FROM vt_tipos_usuarios WHERE tipuser_numero = @IdRol",
-            new { IdRol = idRol }) ?? $"#{idRol}";
-
-        if (idRol is 1 or 2 or 11 or 12 ||
-            nombreRol.Contains("Auxiliar", StringComparison.OrdinalIgnoreCase) ||
-            nombreRol.Contains("Enfermer", StringComparison.OrdinalIgnoreCase) ||
-            nombreRol.Contains("Cajer", StringComparison.OrdinalIgnoreCase) ||
-            nombreRol.Trim().Equals("Caja", StringComparison.OrdinalIgnoreCase) ||
-            nombreRol.Contains("Recep", StringComparison.OrdinalIgnoreCase))
-        {
-            return (false, "Los roles predeterminados (Administrador, Médico, Auxiliar, Cajero y Recepcionista) no se pueden eliminar.");
-        }
 
         try
         {
-            var usuariosAsignados = await _sql.ExecuteScalarAsync<int>(
-                "SELECT COUNT(1) FROM vt_usuarios WHERE user_tipouser_numero = @IdRol",
-                new { IdRol = idRol });
-
-            if (usuariosAsignados > 0)
-                return (false, $"No se puede eliminar este rol porque hay {usuariosAsignados} usuario(s) que tienen este rol asignado.");
-
             await AsegurarTablaRolesAccesosAsync();
-            await _sql.ExecuteAsync(@"
-                DELETE FROM vt_roles_accesos WHERE ra_idrol = @IdRol;
-                DELETE FROM vt_tipos_usuarios 
-                WHERE tipuser_numero = @IdRol 
-                  AND tipuser_numero NOT IN (1, 2, 11)
-                  AND UPPER(tipuser_descripcion) NOT LIKE '%CAJER%'
-                  AND UPPER(RTRIM(tipuser_descripcion)) <> 'CAJA'
-                  AND UPPER(tipuser_descripcion) NOT LIKE '%AUXILIAR%'
-                  AND UPPER(tipuser_descripcion) NOT LIKE '%ENFERMER%';",
-                new { IdRol = idRol });
-
-            await _sql.RegistrarBitacoraAsync($"Elimina rol: {nombreRol} (ID {idRol})", adminId);
-            return (true, $"Rol \"{nombreRol}\" eliminado correctamente.");
+            const string sql = $"""
+                SET XACT_ABORT ON;
+                BEGIN TRANSACTION;
+                DECLARE @Empresa int = (
+                    SELECT actor.idEmpresa FROM vt_usuarios actor
+                    JOIN EMPRESA e ON e.idEmpresa = actor.idEmpresa AND e.estado = 1
+                    WHERE actor.user_numero = @Actor AND actor.user_estado = 'A' AND actor.user_tipouser_numero = 1
+                );
+                SELECT @Empresa = idEmpresa FROM EMPRESA WITH (UPDLOCK, HOLDLOCK) WHERE idEmpresa = @Empresa;
+                UPDATE r SET tipuser_estado = 'I', idEmpresa = @Empresa
+                FROM vt_tipos_usuarios r
+                WHERE r.tipuser_numero = @IdRol AND ISNULL(r.tipuser_estado, 'A') = 'A' AND NOT {RolPredeterminadoSql}
+                  AND (r.idEmpresa = @Empresa OR (r.idEmpresa IS NULL AND @Empresa = @EmpresaRolesHistoricos))
+                  AND NOT EXISTS (SELECT 1 FROM vt_usuarios WITH (UPDLOCK, HOLDLOCK) WHERE user_tipouser_numero = @IdRol);
+                IF @@ROWCOUNT = 0
+                    THROW 50001, 'El rol está asignado, es predeterminado o no pertenece a esta empresa.', 1;
+                DELETE FROM vt_roles_accesos
+                WHERE ra_idrol = @IdRol AND COALESCE(idEmpresa, @EmpresaRolesHistoricos) = @Empresa;
+                COMMIT;
+                """;
+            await _sql.ExecuteAsync(sql, new { Actor = adminId, IdRol = idRol, EmpresaRolesHistoricos });
+            await _sql.RegistrarBitacoraAsync($"Desactiva rol (ID {idRol})", adminId);
+            return (true, "Rol eliminado correctamente.");
         }
         catch (Exception ex)
         {
@@ -951,6 +987,7 @@ public class AuthService : IAuthService
 
     public async Task<HashSet<int>> ObtenerAccesosUsuarioAsync(int idUser)
     {
+        if (!await PuedeAdministrarUsuarioAsync(_session.IdUser, idUser)) return [];
         await AsegurarTablaRolesAccesosAsync();
         const string sql = @"
             IF EXISTS (SELECT 1 FROM vt_accesos WHERE ac_idusuario = @IdUser AND TRY_CAST(ac_modulo AS INT) IS NOT NULL)
@@ -959,8 +996,8 @@ public class AuthService : IAuthService
                 SELECT ra.ra_modulo
                 FROM vt_roles_accesos ra
                 INNER JOIN vt_usuarios u ON u.user_tipouser_numero = ra.ra_idrol
-                WHERE u.user_numero = @IdUser;";
-        try { return (await _sql.QueryAsync<int>(sql, new { IdUser = idUser })).ToHashSet(); }
+                WHERE u.user_numero = @IdUser AND COALESCE(ra.idEmpresa, @EmpresaRolesHistoricos) = u.idEmpresa;";
+        try { return (await _sql.QueryAsync<int>(sql, new { IdUser = idUser, EmpresaRolesHistoricos })).ToHashSet(); }
         catch { return []; }
     }
 
@@ -999,6 +1036,11 @@ public class AuthService : IAuthService
         int nuevoRolId,
         IReadOnlyCollection<int>? nuevasEspecialidades = null)
     {
+        if (!await PuedeAdministrarUsuarioAsync(_session.IdUser, idUser))
+            return (false, "No autorizado.");
+        if (!await RolDisponibleParaUsuarioAsync(nuevoRolId, idUser))
+            return (false, "El rol no está disponible para esta empresa.");
+
         var usuario = await _sql.QueryFirstOrDefaultAsync<dynamic>(
             "SELECT user_numero, RTRIM(user_login) AS Login, user_tipouser_numero AS RolActual FROM vt_usuarios WHERE user_numero=@IdUser",
             new { IdUser = idUser });
@@ -1139,26 +1181,44 @@ public class AuthService : IAuthService
         return (true, string.Empty);
     }
 
-    public async Task<(bool Exito, string Mensaje)> GuardarRolYAccesosAsync(int idUser, int tipoUser, IReadOnlyCollection<int> menuIds, int adminId)
+    public async Task<(bool Exito, string Mensaje)> GuardarRolYAccesosAsync(int idUser, int tipoUser, IReadOnlyCollection<int> menuIds, int adminId, bool usarPermisosRol = false)
     {
-        if (!await EsAdministradorValidoAsync(adminId))
+        if (!await PuedeAdministrarUsuarioAsync(adminId, idUser))
             return (false, "No autorizado.");
+        if (tipoUser == 1 && !_session.EsAdministradorPlataforma && idUser != adminId)
+            return (false, "Solo el administrador de plataforma puede asignar este rol.");
+        if (tipoUser != 1 && !await PuedeReducirAdministradoresAsync(idUser))
+            return (false, "No se puede cambiar el rol del último administrador activo.");
 
         var val = await ValidarCambioRolUsuarioAsync(idUser, tipoUser);
         if (!val.Puede)
             return (false, val.Motivo);
 
         var ids = menuIds.Distinct().ToArray();
-        // El valor 0 representa una asignación individual sin módulos.
-        var insert = tipoUser == 1
-            ? string.Empty
-            : ids.Length == 0
-                ? "INSERT INTO vt_accesos (ac_idusuario, ac_modulo) VALUES (@IdUser, '0');"
-                : "INSERT INTO vt_accesos (ac_idusuario, ac_modulo) SELECT @IdUser, CAST(id AS VARCHAR(50)) FROM vt_menuDinamico WHERE id IN @MenuIds;";
+        // El módulo 0 conserva la asignación individual aunque coincida con el rol o esté vacía.
+        const string marcaIndividual = """
+            INSERT INTO vt_accesos (ac_idusuario, ac_modulo, idEmpresa)
+            SELECT user_numero, '0', idEmpresa FROM vt_usuarios WHERE user_numero = @IdUser;
+            """;
+        var insert = tipoUser == 1 || usarPermisosRol ? string.Empty : marcaIndividual;
+        if (insert.Length > 0 && ids.Length > 0)
+            insert += """
+                INSERT INTO vt_accesos (ac_idusuario, ac_modulo, idEmpresa)
+                SELECT u.user_numero, CAST(m.id AS varchar(50)), u.idEmpresa
+                FROM vt_menuDinamico m JOIN vt_usuarios u ON u.user_numero = @IdUser
+                WHERE m.id IN @MenuIds AND m.habilitado = 1;
+                """;
         var sql = $@"
             BEGIN TRY
                 BEGIN TRANSACTION;
-                UPDATE vt_usuarios SET user_tipouser_numero = @TipoUser WHERE user_numero = @IdUser;
+                UPDATE u SET user_tipouser_numero = @TipoUser
+                FROM vt_usuarios u
+                WHERE u.user_numero = @IdUser AND {AlcanceUsuarioAdministrado}
+                  AND EXISTS (SELECT 1 FROM vt_tipos_usuarios r
+                      JOIN vt_usuarios actor ON actor.user_numero = @Actor
+                      WHERE r.tipuser_numero = @TipoUser AND {RolDisponibleEmpresa});
+                IF @@ROWCOUNT = 0
+                    THROW 50001, 'El usuario o el rol no está disponible.', 1;
                 DELETE FROM vt_accesos WHERE ac_idusuario = @IdUser;
                 {insert}
                 COMMIT TRANSACTION;
@@ -1170,7 +1230,7 @@ public class AuthService : IAuthService
 
         try
         {
-            var result = await _sql.ExecuteAsync(sql, new { IdUser = idUser, TipoUser = tipoUser, MenuIds = ids });
+            var result = await _sql.ExecuteAsync(sql, new { Actor = adminId, IdUser = idUser, TipoUser = tipoUser, MenuIds = ids, EmpresaRolesHistoricos });
             if (result < 0) return (false, "No se pudieron guardar los cambios en la base de datos.");
 
             _session.InvalidatePermissions();
@@ -1183,17 +1243,17 @@ public class AuthService : IAuthService
         }
     }
 
-    public async Task<bool> GuardarRolAsync(RolUsuarioModel rol, int adminId)
+    public async Task<bool> GuardarRolAsync(RolUsuarioModel rol, int adminId) =>
+        !rol.EsPredeterminado && await GuardarRolConPermisosAsync(rol, await ObtenerAccesosRolAsync(rol.Id), adminId);
+
+    private async Task<bool> RolDisponibleParaUsuarioAsync(int rolId, int usuarioId)
     {
-        if (!await EsAdministradorValidoAsync(adminId) || string.IsNullOrWhiteSpace(rol.Descripcion)) return false;
-        if (rol.Id is 1 or 2 or 11 || rol.EsPredeterminado) return true;
-        var sql = rol.Id > 0
-            ? "UPDATE vt_tipos_usuarios SET tipuser_descripcion = @Descripcion, tipuser_estado = 'A' WHERE tipuser_numero = @Id AND tipuser_numero NOT IN (1, 2, 11) AND UPPER(tipuser_descripcion) NOT LIKE '%CAJER%' AND UPPER(RTRIM(tipuser_descripcion)) <> 'CAJA' AND UPPER(tipuser_descripcion) NOT LIKE '%AUXILIAR%' AND UPPER(tipuser_descripcion) NOT LIKE '%ENFERMER%'"
-            : "INSERT INTO vt_tipos_usuarios (tipuser_descripcion, tipuser_estado) VALUES (@Descripcion, 'A')";
-        var result = await _sql.ExecuteAsync(sql, new { rol.Id, Descripcion = rol.Descripcion.Trim() });
-        if (result < 0) return false;
-        await _sql.RegistrarBitacoraAsync($"{(rol.Id > 0 ? "Actualiza" : "Crea")} rol: {rol.Descripcion.Trim()}", adminId);
-        return true;
+        const string sql = """
+            SELECT COUNT(*) FROM vt_tipos_usuarios r
+            JOIN vt_usuarios actor ON actor.user_numero = @Usuario
+            WHERE r.tipuser_numero = @Rol AND
+            """ + " " + RolDisponibleEmpresa;
+        return await _sql.ExecuteScalarAsync<int>(sql, new { Rol = rolId, Usuario = usuarioId, EmpresaRolesHistoricos }) > 0;
     }
 
     public async Task<bool> GuardarMenuAsync(MenuItemModel menu, int adminId)
@@ -1331,7 +1391,20 @@ public class AuthService : IAuthService
 
     public async Task<List<CatalogoItemGenericoDto>> ObtenerEspecialidadesUsuarioAsync()
     {
-        try { return (await _sql.QueryAsync<CatalogoItemGenericoDto>("SELECT es_id AS Id, RTRIM(es_descripcion) AS Descripcion FROM vt_especialidades WHERE ISNULL(es_estado,'A')='A' AND UPPER(RTRIM(es_descripcion)) <> 'NINGUNA' ORDER BY es_descripcion")).ToList(); }
+        if (!_session.IsAuthenticated) return [];
+        try
+        {
+            const string sql = $"""
+                SELECT e.es_id AS Id, RTRIM(e.es_descripcion) AS Descripcion
+                FROM vt_especialidades e
+                CROSS JOIN ({AlcanceEmpresaClinica.Empresa}) empresa
+                WHERE ISNULL(e.es_estado, 'A') = 'A' AND UPPER(RTRIM(e.es_descripcion)) <> 'NINGUNA'
+                  AND (e.idEmpresa = empresa.idEmpresa OR (e.idEmpresa IS NULL AND empresa.idEmpresa = @Historica))
+                ORDER BY e.es_descripcion;
+                """;
+            return (await _sql.QueryAsync<CatalogoItemGenericoDto>(sql,
+                new { UsuarioEmpresa = _session.IdUser, Historica = AlcanceEmpresaClinica.EmpresaHistorica })).ToList();
+        }
         catch { return []; }
     }
 
@@ -1379,8 +1452,19 @@ public class AuthService : IAuthService
         }
     }
 
-    public async Task<List<int>> ObtenerLocalidadesAsignadasAsync(int idUser) =>
-        !await PuedeAdministrarUsuarioAsync(_session.IdUser, idUser) ? [] : (await _sql.QueryAsync<int>("SELECT ul_idLocalidad FROM vt_usuarioLocalidades WHERE ul_idUsuario=@IdUser AND ISNULL(ul_estado,'A')='A'", new { IdUser=idUser })).ToList();
+    public async Task<List<int>> ObtenerLocalidadesAsignadasAsync(int idUser)
+    {
+        if (!await PuedeAdministrarUsuarioAsync(_session.IdUser, idUser)) return [];
+        const string sql = """
+            SELECT ul.ul_idLocalidad FROM vt_usuarioLocalidades ul
+            JOIN vt_usuarios u ON u.user_numero = ul.ul_idUsuario
+            JOIN vt_localidades l ON l.loc_id = ul.ul_idLocalidad
+            WHERE u.user_numero = @IdUser AND ISNULL(ul.ul_estado, 'A') = 'A'
+              AND ISNULL(l.loc_estado, 'A') = 'A'
+              AND (l.idEmpresa = u.idEmpresa OR (l.idEmpresa IS NULL AND u.idEmpresa IS NULL))
+            """;
+        return (await _sql.QueryAsync<int>(sql, new { IdUser = idUser })).ToList();
+    }
 
     private async Task AsegurarTablaUsuarioEspecialidadesAsync()
     {
@@ -1405,6 +1489,7 @@ public class AuthService : IAuthService
 
     public async Task<List<int>> ObtenerEspecialidadesAsignadasAsync(int idUser)
     {
+        if (!await PuedeAdministrarUsuarioAsync(_session.IdUser, idUser)) return [];
         await AsegurarTablaUsuarioEspecialidadesAsync();
         const string sql = "SELECT ue_idEspecialidad FROM vt_usuarioEspecialidades WHERE ue_idUsuario=@IdUser AND ISNULL(ue_estado,'A')='A'";
         try
@@ -1481,6 +1566,9 @@ public class AuthService : IAuthService
             empresaUsuario = empresas[0];
         if (empresaAdministrada.HasValue)
             empresaUsuario = empresaAdministrada;
+        if (usuario.Id == 0 && !empresaAdministrada.HasValue &&
+            !await RolDisponibleParaUsuarioAsync(usuario.RolId, adminId))
+            return (false, "El rol no está disponible para esta empresa.");
         if (!empresaAdministrada.HasValue && usuario.RolId is not (1 or 4 or 12) && usuario.LocalidadesIds.Count == 0)
             return (false, "Asigna al menos una sucursal para que el usuario pueda iniciar sesión.");
         var duplicado = await _sql.ExecuteScalarAsync<int>("SELECT COUNT(1) FROM vt_usuarios WHERE user_login = @Login AND user_numero <> @Id", new { Login = usuario.Login.Trim(), usuario.Id });
@@ -1514,13 +1602,7 @@ public class AuthService : IAuthService
         cambios.Add("ActualizaRol", usuario.Id == 0 || rolAnterior != usuario.RolId);
         var asignaciones = """
             IF @ActualizaRol = 1
-            BEGIN
                 DELETE FROM vt_accesos WHERE ac_idusuario=@UsuarioGuardado;
-                IF @RolId <> 1
-                    INSERT INTO vt_accesos (ac_idusuario, ac_modulo)
-                    SELECT @UsuarioGuardado, CAST(ra_modulo AS varchar(50))
-                    FROM vt_roles_accesos WHERE ra_idrol=@RolId;
-            END;
 
             DELETE FROM vt_usuarioLocalidades WHERE ul_idUsuario=@UsuarioGuardado;
             INSERT INTO vt_usuarioLocalidades (ul_idUsuario,ul_idLocalidad,ul_estado)

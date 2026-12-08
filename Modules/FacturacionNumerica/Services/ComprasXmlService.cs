@@ -3,6 +3,11 @@ using Simetric.Data;
 using Simetric.DTOs;
 using Simetric.Models;
 using System.Globalization;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Xml;
 using System.Xml.Linq;
 
 namespace Simetric.Services;
@@ -35,24 +40,61 @@ public class ComprasXmlService
         _initialSequencePromptService = initialSequencePromptService;
     }
 
+    public static async Task<string> LeerContenidoXmlAsync(Stream stream)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer);
+        var bytes = buffer.ToArray();
+        if (bytes.Length == 0)
+            return string.Empty;
+
+        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+            return Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
+
+        if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
+            return Encoding.Unicode.GetString(bytes, 2, bytes.Length - 2);
+
+        if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
+            return Encoding.BigEndianUnicode.GetString(bytes, 2, bytes.Length - 2);
+
+        try
+        {
+            return new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true)
+                .GetString(bytes);
+        }
+        catch (DecoderFallbackException)
+        {
+            return Encoding.Latin1.GetString(bytes);
+        }
+    }
+
     public async Task<CompraXmlPreviewDto> LeerCompraDesdeXmlAsync(string xmlContent, bool permitirFactura = false)
     {
         if (string.IsNullOrWhiteSpace(xmlContent))
             throw new Exception("El XML está vacío.");
 
-        var doc = XDocument.Parse(xmlContent);
+        var (doc, xmlNormalizado) = ParsearDocumentoXml(xmlContent);
         XElement? autorizacionNode = doc.Descendants().FirstOrDefault(x => x.Name.LocalName == "autorizacion");
 
-        if (doc.Root?.Name.LocalName is not ("liquidacionCompra" or "factura") &&
-            !doc.Descendants().Any(x => x.Name.LocalName is "liquidacionCompra" or "factura"))
+        for (var nivel = 0; nivel < 3; nivel++)
         {
-            var comprobanteTexto = doc.Descendants()
-                .FirstOrDefault(x => x.Name.LocalName == "comprobante")
-                ?.Value;
-            if (!string.IsNullOrWhiteSpace(comprobanteTexto))
+            if (doc.Root?.Name.LocalName is "liquidacionCompra" or "factura" ||
+                doc.Descendants().Any(x => x.Name.LocalName is "liquidacionCompra" or "factura"))
             {
-                doc = XDocument.Parse(comprobanteTexto.Trim());
+                break;
             }
+
+            autorizacionNode ??= doc.Descendants().FirstOrDefault(x => x.Name.LocalName == "autorizacion");
+            var comprobanteTexto = doc.Descendants()
+                .FirstOrDefault(x => x.Name.LocalName == "comprobante" && !string.IsNullOrWhiteSpace(x.Value))
+                ?.Value;
+
+            if (string.IsNullOrWhiteSpace(comprobanteTexto))
+                break;
+
+            (doc, _) = ParsearDocumentoXml(comprobanteTexto);
         }
 
         XElement? liquidacionNode = doc.Root?.Name.LocalName == "liquidacionCompra"
@@ -63,7 +105,7 @@ public class ComprasXmlService
             throw new InvalidOperationException("Este flujo requiere el XML de una factura electrónica, no una liquidación de compra.");
 
         if (liquidacionNode != null)
-            return await LeerLiquidacionCompraDesdeXmlAsync(xmlContent, doc, liquidacionNode, autorizacionNode);
+            return await LeerLiquidacionCompraDesdeXmlAsync(xmlNormalizado, doc, liquidacionNode, autorizacionNode);
 
         XElement? facturaNode = doc.Root?.Name.LocalName == "factura"
             ? doc.Root
@@ -174,7 +216,7 @@ public class ComprasXmlService
         var dto = new CompraXmlPreviewDto
         {
             CodDocumentoSustento = codigoDocumento,
-            XmlOriginal = xmlContent,
+            XmlOriginal = xmlNormalizado,
             ClaveAcceso = claveAcceso,
             Estab = estab,
             PtoEmi = ptoEmi,
@@ -2585,6 +2627,272 @@ public class ComprasXmlService
             return 0m;
 
         return Red2(preview.Iva - preview.Iva5 - preview.Iva8);
+    }
+
+    private static readonly Regex RegexDeclaracionXml = new(
+        @"<\?xml\b[^?]*\?>",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    private static readonly Regex RegexAmpersandSuelto = new(
+        @"<!\[CDATA\[[\s\S]*?\]\]>|&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-fA-F]+;)",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    private static readonly Regex RegexSaltoEstructural = new(
+        @"(\?>|>)((?:\\r\\n|\\n|\\r|\\t|\s)+)(<)",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    internal static (XDocument Document, string XmlNormalizado) ParsearDocumentoXml(string xmlContent, int profundidad = 0)
+    {
+        var limpio = LimpiarInvisiblesBasicos(xmlContent);
+        if (string.IsNullOrWhiteSpace(limpio))
+            throw new Exception("El XML está vacío.");
+
+        if (TryParseXml(limpio, out var docDirecto))
+            return (docDirecto, limpio);
+
+        if (TryParseCandidatos(limpio, out var docLimpio, out var normalizadoLimpio))
+            return (docLimpio, normalizadoLimpio);
+
+        if (profundidad < 2 && limpio.Length >= 2 && limpio[0] == '"' && limpio[^1] == '"')
+        {
+            try
+            {
+                var jsonDeserializado = JsonSerializer.Deserialize<string>(limpio);
+                if (!string.IsNullOrWhiteSpace(jsonDeserializado))
+                    return ParsearDocumentoXml(jsonDeserializado, profundidad + 1);
+            }
+            catch
+            {
+                // Si no es una cadena JSON válida, continuamos con los demás desescapados.
+            }
+        }
+
+        if (ContieneHtmlCodificado(limpio))
+        {
+            var decodificado = DecodificarHtmlXml(limpio);
+            if (TryParseCandidatos(decodificado, out var docHtml, out var normalizadoHtml))
+                return (docHtml, normalizadoHtml);
+        }
+
+        var desescapadoEstructural = DesescaparXml(limpio, incluirSaltosGlobales: false);
+        if (TryParseCandidatosConHtml(desescapadoEstructural, out var docEstructural, out var normalizadoEstructural))
+            return (docEstructural, normalizadoEstructural);
+
+        var desescapadoGlobal = DesescaparXml(limpio, incluirSaltosGlobales: true);
+        if (TryParseCandidatosConHtml(desescapadoGlobal, out var docGlobal, out var normalizadoGlobal))
+            return (docGlobal, normalizadoGlobal);
+
+        if (profundidad < 2 && (desescapadoGlobal.Contains("\\\"", StringComparison.Ordinal) ||
+                                desescapadoGlobal.Contains("\\'", StringComparison.Ordinal)))
+        {
+            var segundoPaso = DesescaparXml(desescapadoGlobal, incluirSaltosGlobales: true);
+            if (TryParseCandidatosConHtml(segundoPaso, out var docDoble, out var normalizadoDoble))
+                return (docDoble, normalizadoDoble);
+        }
+
+        return (XDocument.Parse(limpio), limpio);
+    }
+
+    private static bool TryParseCandidatosConHtml(string texto, out XDocument doc, out string normalizado)
+    {
+        if (TryParseCandidatos(texto, out doc, out normalizado))
+            return true;
+
+        if (ContieneHtmlCodificado(texto))
+        {
+            var decodificado = DecodificarHtmlXml(texto);
+            if (TryParseCandidatos(decodificado, out doc, out normalizado))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryParseCandidatos(string texto, out XDocument doc, out string normalizado)
+    {
+        var limpio = LimpiarInvisiblesBasicos(texto);
+        if (TryParseXml(limpio, out doc))
+        {
+            normalizado = limpio;
+            return true;
+        }
+
+        var estructurado = LimpiarEstructuraXml(limpio);
+        if (!string.IsNullOrWhiteSpace(estructurado) && TryParseXml(estructurado, out doc))
+        {
+            normalizado = estructurado;
+            return true;
+        }
+
+        var fuenteAmp = string.IsNullOrWhiteSpace(estructurado) ? limpio : estructurado;
+        var conAmpersands = EscaparAmpersandsSueltos(fuenteAmp);
+        if (TryParseXml(conAmpersands, out doc))
+        {
+            normalizado = conAmpersands;
+            return true;
+        }
+
+        normalizado = string.Empty;
+        return false;
+    }
+
+    private static bool TryParseXml(string texto, out XDocument doc)
+    {
+        if (string.IsNullOrWhiteSpace(texto))
+        {
+            doc = null!;
+            return false;
+        }
+
+        try
+        {
+            doc = XDocument.Parse(texto);
+            return true;
+        }
+        catch
+        {
+            doc = null!;
+            return false;
+        }
+    }
+
+    private static string LimpiarInvisiblesBasicos(string? valor)
+    {
+        if (string.IsNullOrWhiteSpace(valor))
+            return string.Empty;
+
+        return valor
+            .Replace("\uFEFF", string.Empty, StringComparison.Ordinal)
+            .Replace("\u200B", string.Empty, StringComparison.Ordinal)
+            .Replace("\0", string.Empty, StringComparison.Ordinal)
+            .Trim();
+    }
+
+    private static string LimpiarEstructuraXml(string valor)
+    {
+        var sinInvalidos = EliminarCaracteresXmlInvalidos(valor);
+        var recortado = RecortarAlContenedorXml(sinInvalidos);
+        return EliminarDeclaracionesXmlDuplicadas(recortado);
+    }
+
+    private static string EliminarCaracteresXmlInvalidos(string valor)
+    {
+        if (string.IsNullOrEmpty(valor))
+            return string.Empty;
+
+        var sb = new StringBuilder(valor.Length);
+        for (int i = 0; i < valor.Length; i++)
+        {
+            char c = valor[i];
+            if (char.IsHighSurrogate(c) && i + 1 < valor.Length && char.IsLowSurrogate(valor[i + 1]))
+            {
+                if (XmlConvert.IsXmlSurrogatePair(valor[i + 1], c))
+                {
+                    sb.Append(c);
+                    sb.Append(valor[i + 1]);
+                }
+
+                i++;
+                continue;
+            }
+
+            if (XmlConvert.IsXmlChar(c))
+                sb.Append(c);
+        }
+
+        return sb.ToString();
+    }
+
+    private static string RecortarAlContenedorXml(string valor)
+    {
+        if (string.IsNullOrWhiteSpace(valor))
+            return string.Empty;
+
+        var inicio = valor.IndexOf('<');
+        var fin = valor.LastIndexOf('>');
+        if (inicio < 0 || fin <= inicio)
+            return valor.Trim();
+
+        return valor.Substring(inicio, fin - inicio + 1).Trim();
+    }
+
+    private static string EliminarDeclaracionesXmlDuplicadas(string valor)
+    {
+        if (string.IsNullOrWhiteSpace(valor))
+            return string.Empty;
+
+        var primera = true;
+        var resultado = RegexDeclaracionXml.Replace(valor, match =>
+        {
+            if (primera && match.Index == 0)
+            {
+                primera = false;
+                return match.Value;
+            }
+
+            return string.Empty;
+        });
+
+        return resultado.Trim();
+    }
+
+    private static string EscaparAmpersandsSueltos(string valor)
+    {
+        if (string.IsNullOrWhiteSpace(valor))
+            return string.Empty;
+
+        return RegexAmpersandSuelto.Replace(
+            valor,
+            match => match.Value.StartsWith("<![CDATA[", StringComparison.Ordinal) ? match.Value : "&amp;");
+    }
+
+    private static bool ContieneHtmlCodificado(string valor) =>
+        valor.Contains("&lt;?xml", StringComparison.OrdinalIgnoreCase) ||
+        valor.Contains("&lt;autorizacion", StringComparison.OrdinalIgnoreCase) ||
+        valor.Contains("&lt;factura", StringComparison.OrdinalIgnoreCase) ||
+        valor.Contains("&lt;liquidacionCompra", StringComparison.OrdinalIgnoreCase) ||
+        valor.Contains("&amp;lt;", StringComparison.OrdinalIgnoreCase);
+
+    private static string DecodificarHtmlXml(string valor)
+    {
+        var actual = valor;
+        for (int i = 0; i < 2 && ContieneHtmlCodificado(actual); i++)
+            actual = WebUtility.HtmlDecode(actual);
+
+        return actual;
+    }
+
+    private static string DesescaparXml(string valor, bool incluirSaltosGlobales)
+    {
+        if (string.IsNullOrEmpty(valor))
+            return string.Empty;
+
+        var resultado = valor
+            .Replace("\\\"", "\"", StringComparison.Ordinal)
+            .Replace("\\'", "'", StringComparison.Ordinal)
+            .Replace("\\/", "/", StringComparison.Ordinal);
+
+        resultado = RegexSaltoEstructural.Replace(resultado, match =>
+        {
+            var separador = match.Groups[2].Value
+                .Replace("\\r\\n", "\n", StringComparison.Ordinal)
+                .Replace("\\n", "\n", StringComparison.Ordinal)
+                .Replace("\\r", "\n", StringComparison.Ordinal)
+                .Replace("\\t", "\t", StringComparison.Ordinal);
+            return $"{match.Groups[1].Value}{separador}{match.Groups[3].Value}";
+        });
+
+        if (incluirSaltosGlobales)
+        {
+            resultado = resultado
+                .Replace("\\r\\n", "\n", StringComparison.Ordinal)
+                .Replace("\\n", "\n", StringComparison.Ordinal)
+                .Replace("\\r", "\n", StringComparison.Ordinal)
+                .Replace("\\t", "\t", StringComparison.Ordinal)
+                .Replace("\\\\", "\\", StringComparison.Ordinal);
+        }
+
+        return resultado.Trim();
     }
 
     private enum ClasificacionIva

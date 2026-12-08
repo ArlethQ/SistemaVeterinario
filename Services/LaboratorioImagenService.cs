@@ -667,7 +667,7 @@ public class LaboratorioImagenService : ILaboratorioImagenService
                     ISNULL(i.{prefijo}_idUser, 0) AS IdUser,
                     RTRIM(ISNULL(u.user_nombre, 'Especialista')) AS NombreUsuario
                 FROM {tabla} i
-                LEFT JOIN vt_formatos f ON i.{prefijo}_idFormato = f.form_id
+                LEFT JOIN vt_formatos f ON i.{prefijo}_idFormato = f.form_id AND {AlcanceEmpresaClinica.PlantillaVisible}
                 LEFT JOIN vt_usuarios u ON i.{prefijo}_idUser = u.user_numero
                 WHERE i.{prefijo}_nhcl = @Nhcl AND ISNULL(i.estado, 'A') = 'A' {filtroOrden}
                   AND (i.blazor_id_orden IN ({AlcanceEmpresaClinica.Ordenes})
@@ -699,9 +699,10 @@ public class LaboratorioImagenService : ILaboratorioImagenService
 
     public async Task<string> ProcesarPlantillaInformeAsync(int idFormato, int nhcl, string nombreUsuario)
     {
+        if (!await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(_db, _session, nhcl)) return string.Empty;
         var html = await _db.ExecuteScalarAsync<string?>(
-            "SELECT CAST(form_archivoHtml AS VARCHAR(MAX)) FROM vt_formatos WHERE form_id = @IdFormato",
-            new { IdFormato = idFormato });
+            "SELECT CAST(form_archivoHtml AS VARCHAR(MAX)) FROM vt_formatos f WHERE form_id = @IdFormato AND " + AlcanceEmpresaClinica.PlantillaVisible,
+            new { IdFormato = idFormato, UsuarioEmpresa = _session.IdUser });
 
         if (string.IsNullOrWhiteSpace(html))
         {

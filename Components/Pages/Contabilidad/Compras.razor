@@ -383,8 +383,7 @@
                     }
 
                     using var stream = file.OpenReadStream(10 * 1024 * 1024);
-                    using var reader = new StreamReader(stream);
-                    var xml = await reader.ReadToEndAsync();
+                    var xml = await ComprasXmlService.LeerContenidoXmlAsync(stream);
                     var preview = await ComprasXmlService.LeerCompraDesdeXmlAsync(xml, permitirFactura: true);
                     if (preview.CodDocumentoSustento != "01")
                     {
