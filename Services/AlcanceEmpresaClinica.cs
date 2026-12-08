@@ -48,6 +48,11 @@ internal static class AlcanceEmpresaClinica
         WHERE actor.user_numero = @UsuarioEmpresa AND actor.user_estado = 'A'
         """;
 
+    internal const string EmpresaBitacora = "v.idEmpresa IN (" + Empresa + ")";
+
+    internal const string EmpresaBitacoraAdministrador = "v.idEmpresa IN (" + Empresa +
+        " AND actor.user_tipouser_numero = 1)";
+
     internal const string PlantillaVisible = """
         EXISTS (
             SELECT 1 FROM (
@@ -95,6 +100,25 @@ internal static class AlcanceEmpresaClinica
             AND (orden.idEmpresa IS NULL OR orden.idEmpresa = sedeOrden.idEmpresa)
         WHERE orden.ordenAten_idlocalidad IN (
         """ + Localidades + ")";
+
+    internal const string Pisos = """
+        SELECT p.piso_id FROM dbo.vt_pisos p
+        JOIN dbo.vt_localidades l ON l.loc_id = p.piso_localidad AND l.idEmpresa = p.idEmpresa
+        WHERE p.piso_localidad IN (
+        """ + Localidades + ")";
+
+    internal const string Consultorios = """
+        SELECT c.cons_id FROM dbo.vt_consultorios c
+        JOIN dbo.vt_pisos p ON p.piso_id = c.cons_piso AND p.idEmpresa = c.idEmpresa
+        WHERE p.piso_id IN (
+        """ + Pisos + ")";
+
+    internal const string Jaulas = """
+        SELECT j.jau_id FROM dbo.vt_jaulas j
+        JOIN dbo.vt_pisos p ON p.piso_id = j.jau_piso AND p.piso_localidad = j.jau_localidad AND p.idEmpresa = j.idEmpresa
+        JOIN dbo.vt_consultorios c ON c.cons_id = j.jau_consultorio AND c.cons_piso = p.piso_id AND c.idEmpresa = j.idEmpresa
+        WHERE p.piso_id IN (
+        """ + Pisos + ")";
 
     internal static async Task ExigirOrdenAsync(ISqlDataService db, SessionStateService sesion, int idOrden, int? nhcl = null)
     {

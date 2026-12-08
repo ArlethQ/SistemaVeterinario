@@ -25,7 +25,8 @@ public sealed class NumericaBackOfficeService(IConfiguration configuration)
         }
     }
 
-    public async Task RegistrarVentaAsync(ReporteVentaBackOffice venta, CancellationToken cancellationToken = default)
+    public async Task RegistrarVentaAsync(ReporteVentaBackOffice venta, CancellationToken cancellationToken = default,
+        string? marcaRecarga = null)
     {
         await using var connection = new SqlConnection(ConnectionString);
         await connection.OpenAsync(cancellationToken);
@@ -36,9 +37,11 @@ public sealed class NumericaBackOfficeService(IConfiguration configuration)
             INSERT INTO dbo.REPORTEVENTABACKOFFICE
                 (Cliente, Producto, PlanPaquete, Valor, Fecha, Canal, Vendedor,
                  Estado, FormaPago, Observacion, ComprobanteArchivo)
-            VALUES
-                (@Cliente, @Producto, @PlanPaquete, @Valor, @Fecha, @Canal, @Vendedor,
-                 @Estado, @FormaPago, @Observacion, @ComprobanteArchivo);
+            SELECT @Cliente, @Producto, @PlanPaquete, @Valor, @Fecha, @Canal, @Vendedor,
+                   @Estado, @FormaPago, @Observacion, @ComprobanteArchivo
+            WHERE @MarcaRecarga IS NULL OR NOT EXISTS (
+                SELECT 1 FROM dbo.REPORTEVENTABACKOFFICE WITH (UPDLOCK, HOLDLOCK)
+                WHERE Producto = @Producto AND FormaPago = @FormaPago AND Observacion LIKE @MarcaRecarga + '%');
             """;
         command.Parameters.AddWithValue("@Cliente", venta.Cliente);
         command.Parameters.AddWithValue("@Producto", venta.Producto);
@@ -50,6 +53,7 @@ public sealed class NumericaBackOfficeService(IConfiguration configuration)
         command.Parameters.AddWithValue("@Estado", venta.Estado);
         command.Parameters.AddWithValue("@FormaPago", venta.FormaPago);
         command.Parameters.AddWithValue("@Observacion", (object?)venta.Observacion ?? DBNull.Value);
+        command.Parameters.Add("@MarcaRecarga", System.Data.SqlDbType.NVarChar, 80).Value = (object?)marcaRecarga ?? DBNull.Value;
         command.Parameters.AddWithValue("@ComprobanteArchivo", (object?)venta.ComprobanteArchivo ?? DBNull.Value);
         await command.ExecuteNonQueryAsync(cancellationToken);
     }

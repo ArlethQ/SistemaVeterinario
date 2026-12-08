@@ -365,8 +365,9 @@ public class SqlDataService : ISqlDataService
     public async Task<int> RegistrarBitacoraAsync(string detalle, int idUser, string ip = "127.0.0.1", string hostname = "BlazorClient")
     {
         const string sql = @"
-            INSERT INTO vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname)
-            VALUES (@Detalle, @IdUser, @FechaMod, @Ip, @Hostname)";
+            INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa)
+            VALUES (@Detalle, @IdUser, @FechaMod, @Ip, @Hostname,
+                (SELECT idEmpresa FROM dbo.vt_usuarios WHERE user_numero = @IdUser))";
 
         return await ExecuteAsync(sql, new
         {

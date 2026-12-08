@@ -1436,11 +1436,12 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     @TipoConsulta, (SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id = @IdLocalidad)
                 );
                 DECLARE @NuevaOrden INT = CAST(SCOPE_IDENTITY() AS INT);
-                INSERT INTO vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname)
-                VALUES (CONCAT(@PrefijoAsignacion, @NuevaOrden), @IdUsuario, DATEADD(hour, -5, SYSUTCDATETIME()), @IpOrigen, 'BlazorClient');
-                INSERT INTO vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname)
-                VALUES (CONCAT(@PrefijoPrioridad, @NuevaOrden, ' ', @ColorTriaje), @IdUsuario,
-                    DATEADD(hour, -5, SYSUTCDATETIME()), @IpOrigen, 'BlazorClient');
+                INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa)
+                SELECT marca.Detalle, @IdUsuario, DATEADD(hour, -5, SYSUTCDATETIME()), @IpOrigen, 'BlazorClient', o.idEmpresa
+                FROM dbo.vt_ordenAtencion o
+                CROSS APPLY (VALUES (CONCAT(@PrefijoAsignacion, @NuevaOrden)),
+                    (CONCAT(@PrefijoPrioridad, @NuevaOrden, ' ', @ColorTriaje))) marca(Detalle)
+                WHERE o.ordenAten_id = @NuevaOrden;
                 COMMIT TRANSACTION;
                 SELECT @NuevaOrden;";
 
@@ -1814,15 +1815,17 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 END
 
                 IF NOT EXISTS (SELECT 1 FROM vt_vitacora WHERE vit_detalle = @MarcaRecepcion)
-                    INSERT INTO vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname)
-                    VALUES (@MarcaRecepcion, @UsuarioSesion, @Ahora, '127.0.0.1', 'BlazorClient');
+                    INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa)
+                    VALUES (@MarcaRecepcion, @UsuarioSesion, @Ahora, '127.0.0.1', 'BlazorClient',
+                        (SELECT idEmpresa FROM dbo.vt_usuarios WHERE user_numero = @UsuarioSesion));
 
                 SELECT @Inicio = MIN(vit_idFechaMod) FROM vt_vitacora WITH (UPDLOCK, HOLDLOCK) WHERE vit_detalle = @Marca;
                 IF @Inicio IS NULL
                 BEGIN
                     SET @Inicio = @Ahora;
-                    INSERT INTO vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname)
-                    VALUES (@Marca, @UsuarioSesion, @Inicio, '127.0.0.1', 'BlazorClient');
+                    INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa)
+                    VALUES (@Marca, @UsuarioSesion, @Inicio, '127.0.0.1', 'BlazorClient',
+                        (SELECT idEmpresa FROM dbo.vt_usuarios WHERE user_numero = @UsuarioSesion));
                 END
 
                 IF @Triaje = 0 AND NOT EXISTS (SELECT 1 FROM vt_vitacora WHERE vit_detalle LIKE CONCAT('Tiempo en espera Orden #', @IdOrden, ':%'))
@@ -1854,8 +1857,9 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                             RIGHT('00' + CAST(@RemSegEsp AS varchar(2)), 2),
                             ' (', @SegEspera, 's)'
                         );
-                        INSERT INTO vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname)
-                        VALUES (@TextoEspera, @UsuarioSesion, @Inicio, '127.0.0.1', 'BlazorClient');
+                        INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa)
+                        VALUES (@TextoEspera, @UsuarioSesion, @Inicio, '127.0.0.1', 'BlazorClient',
+                            (SELECT idEmpresa FROM dbo.vt_usuarios WHERE user_numero = @UsuarioSesion));
                     END
                 END
             END;
@@ -2278,8 +2282,9 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             OUTPUT deleted.ordenAten_idMedico INTO @Cambios
             WHERE ordenAten_id=@IdOrden;
 
-            INSERT INTO vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname)
-            SELECT CONCAT(@PrefijoAsignacion, @IdOrden), @IdUsuario, DATEADD(hour, -5, SYSUTCDATETIME()), '127.0.0.1', 'BlazorClient'
+            INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa)
+            SELECT CONCAT(@PrefijoAsignacion, @IdOrden), @UsuarioSesion, DATEADD(hour, -5, SYSUTCDATETIME()), '127.0.0.1', 'BlazorClient',
+                (SELECT idEmpresa FROM dbo.vt_usuarios WHERE user_numero = @UsuarioSesion)
             FROM @Cambios WHERE ISNULL(MedicoAnterior, 0) <> @IdMedico;
             COMMIT TRANSACTION;
             SELECT COUNT(*) FROM @Cambios;", new
@@ -3323,7 +3328,10 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
     public async Task<List<BitacoraAuditoriaDto>> ObtenerBitacoraAsync(DateTime desde, DateTime hasta, string filtro = "")
     {
-        const string sql = @"
+        if (!_session.IsAuthenticated)
+            return [];
+
+        const string sql = """
             SELECT TOP 200
                 v.vit_id AS VitId,
                 ISNULL(v.vit_detalle, '') AS VitDetalle,
@@ -3331,14 +3339,21 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 ISNULL(v.vit_idFechaMod, GETDATE()) AS VitFechaMod,
                 ISNULL(v.ip, '127.0.0.1') AS Ip,
                 ISNULL(v.hostname, 'HDEV-SRV') AS Hostname
-            FROM vt_vitacora v
-            LEFT JOIN vt_usuarios u ON v.vit_idUser = u.user_numero
+            FROM dbo.vt_vitacora v
+            LEFT JOIN dbo.vt_usuarios u ON v.vit_idUser = u.user_numero AND u.idEmpresa = v.idEmpresa
             WHERE v.vit_idFechaMod BETWEEN @Desde AND @Hasta
-            ORDER BY v.vit_idFechaMod DESC;";
+              AND
+            """ + " " + AlcanceEmpresaClinica.EmpresaBitacora + """
+
+            ORDER BY v.vit_idFechaMod DESC;
+            """;
 
         try
         {
-            return (await _db.QueryAsync<BitacoraAuditoriaDto>(sql, new { Desde = desde.Date, Hasta = hasta.Date.AddDays(1).AddSeconds(-1) })).ToList();
+            return (await _db.QueryAsync<BitacoraAuditoriaDto>(sql, new
+            {
+                Desde = desde.Date, Hasta = hasta.Date.AddDays(1).AddSeconds(-1), UsuarioEmpresa = _session.IdUser
+            })).ToList();
         }
         catch (Exception ex)
         {

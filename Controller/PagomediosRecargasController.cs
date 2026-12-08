@@ -1,43 +1,52 @@
 using System.Text.Json;
+using HosvetKardex.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Simetric.Data;
 using Simetric.DTOs;
 using Simetric.Models;
-using HosvetKardex.Web.Services;
+using Simetric.Services;
 
 namespace HosvetKardex.Web.Controller;
 
 [ApiController]
 [AllowAnonymous]
 [IgnoreAntiforgeryToken]
+[RequestSizeLimit(32 * 1024)]
 [Route("api/pagomedios/notificacion-compra-documentos")]
 public sealed class PagomediosRecargasController(
     IDbContextFactory<AppDbContext> dbFactory,
+    RecargasDocumentosService recargas,
+    PagoService pagos,
     NumericaBackOfficeService numericaBackOffice,
     ILogger<PagomediosRecargasController> logger) : ControllerBase
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-
     [HttpGet]
-    public Task<IActionResult> Get() => ProcesarAsync(
-        Request.Query.ToDictionary(x => x.Key, x => x.Value.ToString(), StringComparer.OrdinalIgnoreCase));
+    public Task<IActionResult> Get([FromQuery] int uid, [FromQuery] string? purchase, CancellationToken cancellationToken) =>
+        ProcesarAsync(uid, purchase, cancellationToken);
 
     [HttpPost]
-    public async Task<IActionResult> Post()
+    public async Task<IActionResult> Post([FromQuery] int uid, [FromQuery] string? purchase, CancellationToken cancellationToken)
     {
-        var datos = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (uid > 0 && !string.IsNullOrEmpty(purchase))
+            return await ProcesarAsync(uid, purchase, cancellationToken);
+
+        string? valor;
         if (Request.HasFormContentType)
         {
-            foreach (var item in await Request.ReadFormAsync()) datos[item.Key] = item.Value.ToString();
+            var form = await Request.ReadFormAsync(cancellationToken);
+            valor = form["customValue"].FirstOrDefault() ?? form["custom_value"].FirstOrDefault();
         }
         else
         {
             try
             {
-                using var documento = await JsonDocument.ParseAsync(Request.Body);
-                AgregarJson(datos, documento.RootElement);
+                using var documento = await JsonDocument.ParseAsync(Request.Body, cancellationToken: cancellationToken);
+                valor = LeerCustomValue(documento.RootElement);
+                if (valor is null && documento.RootElement.ValueKind == JsonValueKind.Object &&
+                    documento.RootElement.TryGetProperty("data", out var data))
+                    valor = LeerCustomValue(data);
             }
             catch (JsonException)
             {
@@ -45,128 +54,117 @@ public sealed class PagomediosRecargasController(
             }
         }
 
-        foreach (var item in Request.Query) datos[item.Key] = item.Value.ToString();
-        return await ProcesarAsync(datos);
+        int.TryParse(Segmento(valor, "user"), out uid);
+        return await ProcesarAsync(uid, Segmento(valor, "purchase"), cancellationToken);
     }
 
-    private async Task<IActionResult> ProcesarAsync(Dictionary<string, string> datos)
+    private async Task<IActionResult> ProcesarAsync(int idTitular, string? compraId, CancellationToken cancellationToken)
     {
-        var estado = Valor(datos, "status", "paymentStatus", "state");
-        var referencia = Valor(datos, "reference", "transactionReference");
-        var autorizacion = Valor(datos, "authorizationCode", "authorization_code", "authorization");
-        var customValue = Valor(datos, "customValue", "custom_value", "customvalue");
-        var compraId = Valor(datos, "purchase", "purchaseId", "purchase_id") ?? Segmento(customValue, "purchase");
-        var usuarioTexto = Valor(datos, "uid", "userId", "user_id") ?? Segmento(customValue, "user");
+        if (idTitular <= 0 || !Guid.TryParseExact(compraId, "N", out var identificador))
+            return Volver(null);
 
-        if (!int.TryParse(usuarioTexto, out var usuarioId) || usuarioId <= 0 || string.IsNullOrWhiteSpace(compraId))
+        compraId = identificador.ToString("N");
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var historial = await db.Usuarios.Where(u => u.IdUsuario == idTitular && u.Estado == true)
+            .Select(u => u.HistorialComprasDocumentosJson).FirstOrDefaultAsync(cancellationToken);
+        var compra = BuscarCompra(historial, compraId, idTitular);
+        if (compra is null || !await db.EContaxEmpresas.AnyAsync(e => e.IdEmpresa == compra.IdEmpresa &&
+                e.IdTitular == idTitular && e.Estado, cancellationToken))
+            return Volver(compraId);
+
+        var confirmacion = compra.SaldoAplicado ? null : await pagos.ConfirmarRecargaAsync(
+            compra.DescripcionPagomedios!, compra.CustomValue!, compra.MontoTotal);
+        if (!compra.SaldoAplicado && confirmacion is null)
+            return Volver(compraId);
+
+        var venta = await recargas.ActualizarCuentaAsync(idTitular, async (contexto, titular) =>
         {
-            logger.LogWarning("Notificación de recarga sin usuario o compra válidos.");
-            return Redirigir("pendiente", compraId, referencia, autorizacion, 0);
-        }
+            if (titular?.Estado != true) return null;
 
-        await using var context = await dbFactory.CreateDbContextAsync();
-        var usuario = await context.Usuarios.FirstOrDefaultAsync(x => x.IdUsuario == usuarioId);
-        if (usuario?.estadoAsociado == true && usuario.idJefe is > 0)
-        {
-            var titular = await Simetric.Services.AlcanceCuentaVeterinaria.ValidarTitularAsync(context, usuarioId, usuario.idJefe.Value);
-            if (titular != usuarioId)
-                usuario = await context.Usuarios.FirstOrDefaultAsync(x => x.IdUsuario == titular);
-        }
+            var items = RecargasDocumentosService.LeerHistorial(titular.HistorialComprasDocumentosJson);
+            var actual = items.FirstOrDefault(item => EsCompraEnLinea(item, compraId, idTitular));
+            if (actual is null || actual.IdEmpresa != compra.IdEmpresa || actual.MontoTotal != compra.MontoTotal ||
+                actual.DescripcionPagomedios != compra.DescripcionPagomedios || actual.CustomValue != compra.CustomValue)
+                return null;
 
-        if (usuario is null) return Redirigir("pendiente", compraId, referencia, autorizacion, 0);
+            var empresa = await contexto.EContaxEmpresas.Where(e => e.IdEmpresa == actual.IdEmpresa &&
+                e.IdTitular == idTitular && e.Estado).Select(e => e.Nombre).FirstOrDefaultAsync(cancellationToken);
+            if (empresa is null) return null;
 
-        var historial = LeerHistorial(usuario.HistorialComprasDocumentosJson);
-        var compra = historial.FirstOrDefault(x => string.Equals(x.Id, compraId, StringComparison.OrdinalIgnoreCase));
-        if (compra is null) return Redirigir("pendiente", compraId, referencia, autorizacion, usuario.SaldoDocumentos);
-
-        if (EsRechazado(estado) && !compra.SaldoAplicado)
-        {
-            historial.Remove(compra);
-            usuario.HistorialComprasDocumentosJson = JsonSerializer.Serialize(historial, JsonOptions);
-            await context.SaveChangesAsync();
-            return Redirigir("rechazado", compraId, referencia, autorizacion, usuario.SaldoDocumentos);
-        }
-
-        var aprobado = compra.SaldoAplicado || EsAprobado(estado);
-        compra.Reference = referencia ?? compra.Reference;
-        compra.AuthorizationCode = autorizacion ?? compra.AuthorizationCode;
-        compra.CustomValue = customValue ?? compra.CustomValue;
-        compra.Estado = aprobado ? "Aprobado" : "Pendiente";
-
-        if (aprobado && !compra.SaldoAplicado)
-        {
-            if (compra.EsIlimitado)
-                compra.VigenciaHasta = DateTime.Now.AddYears(1);
-            else
-                usuario.SaldoDocumentos = Math.Max(0, usuario.SaldoDocumentos) + compra.Documentos;
-
-            compra.SaldoAplicado = true;
-            usuario.FechaUltimaRecargaDocumentos = DateTime.Now;
-            var ventaBackOffice = new ReporteVentaBackOffice
+            if (!actual.SaldoAplicado)
             {
-                Cliente = Cortar($"{usuario.Nombres} {usuario.Apellidos} | {usuario.Email}", 150),
+                if (confirmacion is null || (!actual.EsIlimitado && actual.Documentos <= 0)) return null;
+
+                var fecha = DateTime.Now;
+                if (actual.EsIlimitado)
+                    actual.VigenciaHasta = fecha.AddYears(1);
+                else
+                    titular.SaldoDocumentos = checked(Math.Max(0, titular.SaldoDocumentos) + actual.Documentos);
+
+                actual.Reference = confirmacion.Reference;
+                actual.AuthorizationCode = confirmacion.AuthorizationCode;
+                actual.Estado = "Aprobado";
+                actual.SaldoAplicado = true;
+                titular.FechaUltimaRecargaDocumentos = fecha;
+
+                RecargasDocumentosService.GuardarHistorial(titular, items);
+            }
+
+            return new ReporteVentaBackOffice
+            {
+                Cliente = Cortar($"{empresa} | {titular.Email}", 150),
                 Producto = "E-FORVETS",
-                PlanPaquete = Cortar(compra.EsIlimitado ? "Ilimitados durante 1 año" : $"{compra.Documentos} documentos", 100),
-                Valor = compra.MontoTotal,
-                Fecha = DateTime.Now,
+                PlanPaquete = actual.EsIlimitado ? "Ilimitados durante 1 año" : $"{actual.Documentos} documentos",
+                Valor = actual.MontoTotal,
+                Fecha = titular.FechaUltimaRecargaDocumentos ?? actual.Fecha,
                 Canal = "Web Veterinaria",
                 Vendedor = "Pago en línea",
                 Estado = "pagada",
                 FormaPago = "DeUna",
-                Observacion = Cortar($"Recarga desde el sistema veterinario. Ref: {referencia} / {autorizacion}. Compra #{compra.Id}", 500)
+                Observacion = Cortar($"Compra #{compraId} | Empresa {actual.IdEmpresa} | Ref: {actual.Reference} / {actual.AuthorizationCode}", 500)
             };
-            await numericaBackOffice.RegistrarVentaAsync(ventaBackOffice, HttpContext.RequestAborted);
+        }, cancellationToken);
+
+        if (venta is null) return Volver(compraId);
+
+        try
+        {
+            await numericaBackOffice.RegistrarVentaAsync(venta, cancellationToken, $"Compra #{compraId} | ");
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(ex, "La recarga {CompraId} se acreditó, pero quedó pendiente su registro en BackOffice.", compraId);
+            if (HttpMethods.IsPost(Request.Method)) return StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
 
-        usuario.HistorialComprasDocumentosJson = JsonSerializer.Serialize(historial, JsonOptions);
-        await context.SaveChangesAsync();
-        return Redirigir(aprobado ? "aprobado" : "pendiente", compraId, referencia, autorizacion, usuario.SaldoDocumentos);
+        return Volver(compraId, aprobada: true);
     }
 
-    private IActionResult Redirigir(string estado, string? compra, string? referencia, string? autorizacion, int saldo)
-    {
-        var url = $"/contabilidad/compra-documentos?estado={Uri.EscapeDataString(estado)}&purchase={Uri.EscapeDataString(compra ?? string.Empty)}&saldo={saldo}";
-        if (!string.IsNullOrWhiteSpace(referencia)) url += $"&reference={Uri.EscapeDataString(referencia)}";
-        if (!string.IsNullOrWhiteSpace(autorizacion)) url += $"&authorizationCode={Uri.EscapeDataString(autorizacion)}";
-        return Redirect(url);
-    }
+    private static CompraDocumentosHistorialItem? BuscarCompra(string? historial, string compraId, int titular) =>
+        RecargasDocumentosService.LeerHistorial(historial).FirstOrDefault(item => EsCompraEnLinea(item, compraId, titular));
 
-    private static List<CompraDocumentosHistorialItem> LeerHistorial(string? json)
-    {
-        if (string.IsNullOrWhiteSpace(json)) return [];
-        try { return JsonSerializer.Deserialize<List<CompraDocumentosHistorialItem>>(json, JsonOptions) ?? []; }
-        catch (JsonException) { return []; }
-    }
+    private static bool EsCompraEnLinea(CompraDocumentosHistorialItem item, string compraId, int titular) =>
+        item.Id == compraId && item.IdEmpresa is > 0 && item.IdTitular == titular && item.MontoTotal > 0 &&
+        item.FormaPago == "DeUna" && !string.IsNullOrWhiteSpace(item.DescripcionPagomedios) &&
+        !string.IsNullOrWhiteSpace(item.CustomValue);
 
-    private static bool EsAprobado(string? estado) => Normalizar(estado) is
-        "approved" or "aprobado" or "paid" or "pagado" or "success" or "successful" or "completed" or "completado";
+    private IActionResult Volver(string? compra, bool aprobada = false) => Redirect(
+        $"/contabilidad/compra-documentos?estado={(aprobada ? "aprobado" : "pendiente")}&purchase={Uri.EscapeDataString(compra ?? string.Empty)}");
 
-    private static bool EsRechazado(string? estado) => Normalizar(estado) is
-        "rejected" or "rechazado" or "declined" or "failed" or "fallido" or "cancelled" or "canceled";
-
-    private static string Normalizar(string? valor) => (valor ?? string.Empty).Trim().ToLowerInvariant();
     private static string Cortar(string valor, int maximo) => valor.Length <= maximo ? valor : valor[..maximo];
 
-    private static string? Segmento(string? customValue, string clave) => customValue?
+    private static string? Segmento(string? valor, string clave) => valor?
         .Split('|', StringSplitOptions.RemoveEmptyEntries)
         .Select(x => x.Split(':', 2))
         .FirstOrDefault(x => x.Length == 2 && x[0].Equals(clave, StringComparison.OrdinalIgnoreCase))?[1];
 
-    private static string? Valor(IReadOnlyDictionary<string, string> datos, params string[] claves)
+    private static string? LeerCustomValue(JsonElement json)
     {
-        foreach (var clave in claves)
-            if (datos.TryGetValue(clave, out var valor) && !string.IsNullOrWhiteSpace(valor)) return valor.Trim();
+        if (json.ValueKind != JsonValueKind.Object) return null;
+        foreach (var propiedad in json.EnumerateObject())
+            if ((propiedad.Name.Equals("customValue", StringComparison.OrdinalIgnoreCase) || propiedad.NameEquals("custom_value")) &&
+                propiedad.Value.ValueKind == JsonValueKind.String)
+                return propiedad.Value.GetString();
         return null;
-    }
-
-    private static void AgregarJson(IDictionary<string, string> destino, JsonElement elemento, string prefijo = "")
-    {
-        if (elemento.ValueKind != JsonValueKind.Object) return;
-        foreach (var propiedad in elemento.EnumerateObject())
-        {
-            var clave = string.IsNullOrEmpty(prefijo) ? propiedad.Name : $"{prefijo}.{propiedad.Name}";
-            if (propiedad.Value.ValueKind == JsonValueKind.Object) AgregarJson(destino, propiedad.Value, clave);
-            else destino[clave] = propiedad.Value.ToString();
-        }
     }
 }

@@ -2146,22 +2146,33 @@ public partial class HospitalizacionService : IHospitalizacionService
     public async Task GuardarIngresoHospitalizacionAsync(IngresoHospitalizacionDto dto, int idUsuario)
     {
         ArgumentNullException.ThrowIfNull(dto);
+        if (!_session.IsAuthenticated || _session.IdUser != idUsuario)
+            throw new UnauthorizedAccessException("La sesión no está autorizada para registrar la hospitalización.");
         if (dto.IdOrden <= 0 || dto.Nhcl <= 0)
             throw new ArgumentException("La orden y NHCL son obligatorios para iniciar la hospitalización.");
 
         await ValidarOrdenPacienteAsync(dto.IdOrden, dto.Nhcl);
         await AsegurarTablaIngresoHospitalizacionAsync();
 
-        var jaulaAnterior = await _db.ExecuteScalarAsync<int?>(
-            "SELECT idJaula FROM hvt_ingresoHospitalizacion WHERE idOrden = @IdOrden",
-            new { dto.IdOrden });
-
         var ubicacion = (dto.UbicacionJaula ?? string.Empty).Trim();
         var indicaciones = (dto.Indicaciones ?? string.Empty).Trim();
         var hidratacion = (dto.HidratacionFluidoterapia ?? string.Empty).Trim();
         var dieta = (dto.DietaCuidados ?? string.Empty).Trim();
 
-        await _db.ExecuteAsync(@"
+        await _db.ExecuteAsync($@"
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+
+            DECLARE @JaulaAnterior int = (SELECT idJaula FROM dbo.hvt_ingresoHospitalizacion WITH (UPDLOCK, HOLDLOCK)
+                WHERE idOrden = @IdOrden);
+
+            IF @IdJaula IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM dbo.vt_jaulas j WITH (UPDLOCK, HOLDLOCK)
+                JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id = @IdOrden AND o.ordenAten_idlocalidad = j.jau_localidad
+                WHERE j.jau_id = @IdJaula AND j.jau_id IN ({AlcanceEmpresaClinica.Jaulas}) AND j.jau_estado = 'A'
+                  AND (j.jau_orden_actual = @IdOrden OR (j.jau_ocupada = 0 AND j.jau_orden_actual IS NULL)))
+                THROW 51042, 'La jaula no está disponible en la sucursal de esta orden.', 1;
+
             IF EXISTS (SELECT 1 FROM hvt_ingresoHospitalizacion WHERE idOrden = @IdOrden)
             BEGIN
                 UPDATE hvt_ingresoHospitalizacion
@@ -2195,11 +2206,13 @@ public partial class HospitalizacionService : IHospitalizacionService
             IF OBJECT_ID('dbo.vt_jaulas', 'U') IS NOT NULL
             BEGIN
                 IF @JaulaAnterior IS NOT NULL AND @JaulaAnterior > 0 AND (@IdJaula IS NULL OR @IdJaula <> @JaulaAnterior)
-                    UPDATE vt_jaulas SET jau_ocupada = 0, jau_nhcl_actual = NULL, jau_orden_actual = NULL WHERE jau_id = @JaulaAnterior;
+                    UPDATE vt_jaulas SET jau_ocupada = 0, jau_nhcl_actual = NULL, jau_orden_actual = NULL
+                    WHERE jau_id = @JaulaAnterior AND jau_orden_actual = @IdOrden AND jau_id IN ({AlcanceEmpresaClinica.Jaulas});
 
                 IF @IdJaula IS NOT NULL AND @IdJaula > 0
                     UPDATE vt_jaulas SET jau_ocupada = 1, jau_nhcl_actual = @Nhcl, jau_orden_actual = @IdOrden WHERE jau_id = @IdJaula;
-            END",
+            END;
+            COMMIT TRANSACTION;",
             new
             {
                 dto.IdOrden,
@@ -2210,7 +2223,7 @@ public partial class HospitalizacionService : IHospitalizacionService
                 HidratacionFluidoterapia = hidratacion,
                 DietaCuidados = dieta,
                 IdUsuario = idUsuario,
-                JaulaAnterior = jaulaAnterior
+                UsuarioEmpresa = idUsuario
             });
 
         await _db.RegistrarBitacoraAsync(

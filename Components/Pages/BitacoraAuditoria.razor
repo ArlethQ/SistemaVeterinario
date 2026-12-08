@@ -2,6 +2,7 @@
 @inject IGestionMigradaService Service
 @inject SessionStateService Session
 @inject NavigationManager Nav
+@inject ILogger<BitacoraAuditoria> Logger
 
 <PageTitle>Bitácora | e-ForVets</PageTitle>
 
@@ -11,7 +12,7 @@
         <div class="d-flex flex-wrap justify-content-between align-items-end gap-2">
             <div>
                 <small class="text-primary fw-bold">SEGURIDAD</small>
-                <h2 class="mb-0">Bitácora de auditoría</h2>
+                <h2 class="mb-0">Bitácora de auditoría de la empresa</h2>
             </div>
             <div class="d-flex flex-wrap align-items-center gap-2 position-relative">
                 <button type="button" class="btn btn-outline-danger btn-sm dropdown-toggle" @onclick="() => _mostrarMenuDepurar = !_mostrarMenuDepurar" disabled="@_depurando">
@@ -347,7 +348,8 @@
         }
         catch (Exception ex)
         {
-            _error = $"No se pudo completar la depuración de bitácora: {ex.Message}";
+            Logger.LogError(ex, "No se pudo completar la depuración de bitácora del usuario {IdUsuario}.", Session.IdUser);
+            _error = "No se pudo completar la depuración de la bitácora. Actualiza el listado antes de volver a intentarlo.";
             _mostrarModalDepurar = false;
         }
         finally

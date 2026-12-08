@@ -32,7 +32,6 @@ public class KardexService : IKardexService
 
     // Caché en memoria para acelerar la navegación entre pestañas sin repetir consultas pesadas a SQL Server
     private static List<ViaAdministracionDto>? _cacheVias;
-    private static List<FuncionarioDto>? _cacheFuncionarios;
     private static List<FuncionEnfermeriaDto>? _cacheFunciones;
 
     private readonly SessionStateService _session;
@@ -431,24 +430,26 @@ public class KardexService : IKardexService
 
     public async Task<List<FuncionarioDto>> ObtenerProfesionalesQuirurgicosAsync()
     {
-        const string sql = """
+        if (!_session.IsAuthenticated) return [];
+
+        var sql = $"""
             SELECT user_numero AS UserNumero, RTRIM(user_nombre) AS UserNombre,
                    CAST(CASE WHEN user_tipouser_numero = 2 AND user_tipomedico = 'E' THEN 1 ELSE 0 END AS BIT) AS EsExterno
             FROM vt_usuarios
             WHERE user_tipouser_numero IN (2, 3) AND user_estado = 'A'
+              AND idEmpresa IN ({AlcanceEmpresaClinica.Empresa})
             ORDER BY user_nombre
             """;
-        return (await _sql.QueryAsync<FuncionarioDto>(sql)).ToList();
+        return (await _sql.QueryAsync<FuncionarioDto>(sql, new { UsuarioEmpresa = _session.IdUser })).ToList();
     }
 
     public async Task<List<FuncionarioDto>> ObtenerFuncionariosEnfermeriaAsync()
     {
-        if (_cacheFuncionarios is not null && _cacheFuncionarios.Count > 0)
-            return _cacheFuncionarios;
+        if (!_session.IsAuthenticated) return [];
 
         try
         {
-            const string sql = @"
+            var sql = $"""
                 SELECT 
                     user_numero AS UserNumero,
                     RTRIM(user_nombre) AS UserNombre,
@@ -457,21 +458,16 @@ public class KardexService : IKardexService
                 WHERE user_tipouser_numero IN (2, 3)
                   AND user_estado = 'A'
                   AND user_iniciales IS NOT NULL
-                ORDER BY user_nombre";
-            var lista = (await _sql.QueryAsync<FuncionarioDto>(sql)).ToList();
-            if (lista.Count > 0)
-            {
-                _cacheFuncionarios = lista;
-                return lista;
-            }
+                  AND idEmpresa IN ({AlcanceEmpresaClinica.Empresa})
+                ORDER BY user_nombre
+                """;
+            return (await _sql.QueryAsync<FuncionarioDto>(sql, new { UsuarioEmpresa = _session.IdUser })).ToList();
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "No se pudo consultar el personal de enfermería.");
             throw;
         }
-
-        return [];
     }
 
     public async Task<List<FuncionEnfermeriaDto>> ObtenerFuncionesEnfermeriaAsync()
@@ -550,7 +546,7 @@ public class KardexService : IKardexService
         if (input.StockDisponible > 0 && input.CantProd > input.StockDisponible)
             return (false, $"La cantidad no debe superar el stock disponible ({input.StockDisponible:N2} uds).");
 
-        if (ordenId <= 0 || nhcl <= 0 || idUsuarioSesion <= 0 || input.FuncionarioId <= 0 ||
+        if (ordenId <= 0 || nhcl <= 0 || idUsuarioSesion != _session.IdUser || input.FuncionarioId <= 0 ||
             string.IsNullOrWhiteSpace(input.CodigoProd) || string.IsNullOrWhiteSpace(input.ProdDescripcion) ||
             string.IsNullOrWhiteSpace(input.IndicacionesProd) || string.IsNullOrWhiteSpace(input.Via))
             return (false, "Faltan datos reales de la orden, el producto o el responsable.");
@@ -563,11 +559,16 @@ public class KardexService : IKardexService
         try
         {
             var func = await _sql.QueryFirstOrDefaultAsync<FuncionarioDto>(
-                "SELECT user_numero AS UserNumero, RTRIM(user_nombre) AS UserNombre, RTRIM(ISNULL(user_iniciales, 'HV')) AS UserIniciales FROM vt_usuarios WHERE user_numero = @Id",
-                new { Id = input.FuncionarioId });
+                $"""
+                SELECT user_numero AS UserNumero, RTRIM(user_nombre) AS UserNombre,
+                       RTRIM(ISNULL(user_iniciales, 'HV')) AS UserIniciales
+                FROM dbo.vt_usuarios
+                WHERE user_numero = @Id AND user_estado = 'A' AND user_tipouser_numero IN (2, 3)
+                  AND idEmpresa IN ({AlcanceEmpresaClinica.Empresa});
+                """, new { Id = input.FuncionarioId, UsuarioEmpresa = _session.IdUser });
 
             if (func is null)
-                return (false, "El funcionario responsable no existe en la base de datos.");
+                return (false, "El funcionario responsable no está disponible para esta empresa.");
 
             string iniciales = func.UserIniciales;
             string nombreFuncionario = func.UserNombre;

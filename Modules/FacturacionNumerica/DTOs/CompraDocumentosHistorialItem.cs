@@ -6,6 +6,9 @@ public class CompraDocumentosHistorialItem
     public DateTime Fecha { get; set; } = DateTime.Now;
     public int Documentos { get; set; }
     public decimal MontoTotal { get; set; }
+    public int? IdEmpresa { get; set; }
+    public int? IdTitular { get; set; }
+    public string? DescripcionPagomedios { get; set; }
     public string Estado { get; set; } = "Pendiente";
     public string Descripcion { get; set; } = string.Empty;
     public string? Reference { get; set; }

@@ -205,56 +205,82 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
     public async Task<bool> EliminarHorarioAsync(int id,int idUsuario){var ok=await db.ExecuteAsync("DELETE FROM vt_horariosMedicos WHERE hr_id=@Id AND hr_localidad IN (" + AlcanceEmpresaClinica.Localidades + ")",new{Id=id,UsuarioEmpresa=session.IsAuthenticated && session.IdUser == idUsuario ? idUsuario : 0})>0;if(ok)await db.RegistrarBitacoraAsync($"Elimina horario médico {id}",idUsuario);return ok;}
 
     public async Task<List<PisoClinicoDto>> ObtenerPisosAsync(bool soloActivos = false) =>
-        (await db.QueryAsync<PisoClinicoDto>(@"
+        (await db.QueryAsync<PisoClinicoDto>($@"
             SELECT p.piso_id Id,RTRIM(p.piso_nombre) Nombre,p.piso_localidad IdLocalidad,
                    RTRIM(ISNULL(l.loc_descripcion,'')) Localidad,ISNULL(p.piso_estado,'A') Estado
             FROM vt_pisos p LEFT JOIN vt_localidades l ON l.loc_id=p.piso_localidad
-            WHERE @SoloActivos=0 OR ISNULL(p.piso_estado,'A')='A'
-            ORDER BY l.loc_descripcion,p.piso_nombre", new { SoloActivos = soloActivos })).ToList();
+            WHERE p.piso_id IN ({AlcanceEmpresaClinica.Pisos}) AND (@SoloActivos=0 OR ISNULL(p.piso_estado,'A')='A')
+            ORDER BY l.loc_descripcion,p.piso_nombre", new { SoloActivos = soloActivos, UsuarioEmpresa = session.IsAuthenticated ? session.IdUser : 0 })).ToList();
 
     public async Task<bool> GuardarPisoAsync(PisoClinicoDto item, int idUsuario)
     {
-        if (item.IdLocalidad <= 0 || string.IsNullOrWhiteSpace(item.Nombre)) return false;
-        var repetido = await db.QueryFirstOrDefaultAsync<int>("SELECT COUNT(1) FROM vt_pisos WHERE piso_localidad=@IdLocalidad AND UPPER(LTRIM(RTRIM(piso_nombre)))=UPPER(LTRIM(RTRIM(@Nombre))) AND piso_id<>@Id", item);
-        if (repetido > 0) return false;
-        var sql = item.Id > 0
-            ? "UPDATE vt_pisos SET piso_nombre=@Nombre,piso_localidad=@IdLocalidad,piso_estado=@Estado WHERE piso_id=@Id"
-            : "INSERT INTO vt_pisos(piso_nombre,piso_localidad,piso_estado) VALUES(@Nombre,@IdLocalidad,'A')";
-        var ok = await db.ExecuteAsync(sql, new { item.Id, Nombre = item.Nombre.Trim(), item.IdLocalidad, Estado = item.Estado == "I" ? "I" : "A" }) > 0;
+        if (!session.IsAuthenticated || session.IdUser != idUsuario || item.IdLocalidad <= 0 || string.IsNullOrWhiteSpace(item.Nombre)) return false;
+        var sql = $"""
+            IF @IdLocalidad IN ({AlcanceEmpresaClinica.Localidades})
+               AND NOT EXISTS (SELECT 1 FROM dbo.vt_pisos WHERE piso_localidad = @IdLocalidad
+                   AND UPPER(LTRIM(RTRIM(piso_nombre))) = UPPER(@Nombre) AND piso_id <> @Id)
+            BEGIN
+                IF @Id > 0
+                    UPDATE dbo.vt_pisos SET piso_nombre = @Nombre, piso_localidad = @IdLocalidad, piso_estado = @Estado
+                    WHERE piso_id = @Id AND piso_id IN ({AlcanceEmpresaClinica.Pisos})
+                      AND (piso_localidad = @IdLocalidad OR NOT EXISTS (
+                          SELECT 1 FROM dbo.vt_jaulas WHERE jau_piso = @Id));
+                ELSE
+                    INSERT dbo.vt_pisos (piso_nombre, piso_localidad, piso_estado, idEmpresa)
+                    SELECT @Nombre, loc_id, 'A', idEmpresa FROM dbo.vt_localidades WHERE loc_id = @IdLocalidad;
+            END;
+            """;
+        await AsegurarTablaJaulasAsync();
+        var ok = await db.ExecuteAsync(sql, new { item.Id, Nombre = item.Nombre.Trim(), item.IdLocalidad, Estado = item.Estado == "I" ? "I" : "A", UsuarioEmpresa = idUsuario }) > 0;
         if (ok) await db.RegistrarBitacoraAsync($"Piso clínico: {item.Nombre}", idUsuario);
         return ok;
     }
 
     public async Task<bool> CambiarEstadoPisoAsync(int id, string estado, int idUsuario)
     {
-        var ok = await db.ExecuteAsync("UPDATE vt_pisos SET piso_estado=@Estado WHERE piso_id=@Id", new { Id = id, Estado = estado == "I" ? "I" : "A" }) > 0;
+        if (!session.IsAuthenticated || session.IdUser != idUsuario) return false;
+        var ok = await db.ExecuteAsync($"UPDATE dbo.vt_pisos SET piso_estado = @Estado WHERE piso_id = @Id AND piso_id IN ({AlcanceEmpresaClinica.Pisos})",
+            new { Id = id, Estado = estado == "I" ? "I" : "A", UsuarioEmpresa = idUsuario }) > 0;
         if (ok) await db.RegistrarBitacoraAsync($"Cambio de estado de piso clínico {id}", idUsuario);
         return ok;
     }
 
     public async Task<List<ConsultorioClinicoDto>> ObtenerConsultoriosAsync(bool soloActivos = false) =>
-        (await db.QueryAsync<ConsultorioClinicoDto>(@"
+        (await db.QueryAsync<ConsultorioClinicoDto>($@"
             SELECT c.cons_id Id,c.cons_piso IdPiso,RTRIM(p.piso_nombre) Piso,RTRIM(c.cons_nombre) Nombre,ISNULL(c.cons_estado,'A') Estado
             FROM vt_consultorios c INNER JOIN vt_pisos p ON p.piso_id=c.cons_piso
-            WHERE @SoloActivos=0 OR (ISNULL(c.cons_estado,'A')='A' AND ISNULL(p.piso_estado,'A')='A')
-            ORDER BY p.piso_nombre,c.cons_nombre", new { SoloActivos = soloActivos })).ToList();
+            WHERE c.cons_id IN ({AlcanceEmpresaClinica.Consultorios}) AND (@SoloActivos=0 OR (ISNULL(c.cons_estado,'A')='A' AND ISNULL(p.piso_estado,'A')='A'))
+            ORDER BY p.piso_nombre,c.cons_nombre", new { SoloActivos = soloActivos, UsuarioEmpresa = session.IsAuthenticated ? session.IdUser : 0 })).ToList();
 
     public async Task<bool> GuardarConsultorioAsync(ConsultorioClinicoDto item, int idUsuario)
     {
-        if (item.IdPiso <= 0 || string.IsNullOrWhiteSpace(item.Nombre)) return false;
-        var repetido = await db.QueryFirstOrDefaultAsync<int>("SELECT COUNT(1) FROM vt_consultorios WHERE cons_piso=@IdPiso AND UPPER(LTRIM(RTRIM(cons_nombre)))=UPPER(LTRIM(RTRIM(@Nombre))) AND cons_id<>@Id", item);
-        if (repetido > 0) return false;
-        var sql = item.Id > 0
-            ? "UPDATE vt_consultorios SET cons_nombre=@Nombre,cons_piso=@IdPiso,cons_estado=@Estado WHERE cons_id=@Id"
-            : "INSERT INTO vt_consultorios(cons_nombre,cons_piso,cons_estado) VALUES(@Nombre,@IdPiso,'A')";
-        var ok = await db.ExecuteAsync(sql, new { item.Id, Nombre = item.Nombre.Trim(), item.IdPiso, Estado = item.Estado == "I" ? "I" : "A" }) > 0;
+        if (!session.IsAuthenticated || session.IdUser != idUsuario || item.IdPiso <= 0 || string.IsNullOrWhiteSpace(item.Nombre)) return false;
+        var sql = $"""
+            IF @IdPiso IN ({AlcanceEmpresaClinica.Pisos})
+               AND NOT EXISTS (SELECT 1 FROM dbo.vt_consultorios WHERE cons_piso = @IdPiso
+                   AND UPPER(LTRIM(RTRIM(cons_nombre))) = UPPER(@Nombre) AND cons_id <> @Id)
+            BEGIN
+                IF @Id > 0
+                    UPDATE dbo.vt_consultorios SET cons_nombre = @Nombre, cons_piso = @IdPiso, cons_estado = @Estado
+                    WHERE cons_id = @Id AND cons_id IN ({AlcanceEmpresaClinica.Consultorios})
+                      AND (cons_piso = @IdPiso OR NOT EXISTS (
+                          SELECT 1 FROM dbo.vt_jaulas WHERE jau_consultorio = @Id));
+                ELSE
+                    INSERT dbo.vt_consultorios (cons_nombre, cons_piso, cons_estado, idEmpresa)
+                    SELECT @Nombre, piso_id, 'A', idEmpresa FROM dbo.vt_pisos WHERE piso_id = @IdPiso;
+            END;
+            """;
+        await AsegurarTablaJaulasAsync();
+        var ok = await db.ExecuteAsync(sql, new { item.Id, Nombre = item.Nombre.Trim(), item.IdPiso, Estado = item.Estado == "I" ? "I" : "A", UsuarioEmpresa = idUsuario }) > 0;
         if (ok) await db.RegistrarBitacoraAsync($"Consultorio clínico: {item.Nombre}", idUsuario);
         return ok;
     }
 
     public async Task<bool> CambiarEstadoConsultorioAsync(int id, string estado, int idUsuario)
     {
-        var ok = await db.ExecuteAsync("UPDATE vt_consultorios SET cons_estado=@Estado WHERE cons_id=@Id", new { Id = id, Estado = estado == "I" ? "I" : "A" }) > 0;
+        if (!session.IsAuthenticated || session.IdUser != idUsuario) return false;
+        var ok = await db.ExecuteAsync($"UPDATE dbo.vt_consultorios SET cons_estado = @Estado WHERE cons_id = @Id AND cons_id IN ({AlcanceEmpresaClinica.Consultorios})",
+            new { Id = id, Estado = estado == "I" ? "I" : "A", UsuarioEmpresa = idUsuario }) > 0;
         if (ok) await db.RegistrarBitacoraAsync($"Cambio de estado de consultorio clínico {id}", idUsuario);
         return ok;
     }
@@ -266,6 +292,7 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
             BEGIN
                 CREATE TABLE dbo.vt_jaulas (
                     jau_id INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                    idEmpresa INT NOT NULL,
                     jau_codigo NVARCHAR(50) NOT NULL,
                     jau_localidad INT NOT NULL,
                     jau_piso INT NOT NULL,
@@ -284,8 +311,9 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
 
     public async Task<List<JaulaClinicaDto>> ObtenerJaulasAsync(bool soloActivas = false, int? idLocalidad = null)
     {
+        if (!session.IsAuthenticated) return [];
         await AsegurarTablaJaulasAsync();
-        return (await db.QueryAsync<JaulaClinicaDto>(@"
+        return (await db.QueryAsync<JaulaClinicaDto>($@"
             SELECT j.jau_id AS Id,
                    RTRIM(j.jau_codigo) AS Codigo,
                    j.jau_localidad AS IdLocalidad,
@@ -304,41 +332,44 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
             INNER JOIN vt_pisos p ON p.piso_id = j.jau_piso
             INNER JOIN vt_consultorios c ON c.cons_id = j.jau_consultorio
             LEFT JOIN vt_localidades l ON l.loc_id = j.jau_localidad
-            LEFT JOIN vt_pacientes pac ON pac.mas_nhcl = j.jau_nhcl_actual
-            WHERE (@SoloActivas = 0 OR (ISNULL(j.jau_estado, 'A') = 'A' AND ISNULL(c.cons_estado, 'A') = 'A' AND ISNULL(p.piso_estado, 'A') = 'A'))
+            LEFT JOIN vt_pacientes pac ON pac.mas_nhcl = j.jau_nhcl_actual AND pac.mas_nhcl IN ({AlcanceEmpresaClinica.Pacientes})
+            WHERE j.jau_id IN ({AlcanceEmpresaClinica.Jaulas})
+              AND (@SoloActivas = 0 OR (ISNULL(j.jau_estado, 'A') = 'A' AND ISNULL(c.cons_estado, 'A') = 'A' AND ISNULL(p.piso_estado, 'A') = 'A'))
               AND (@IdLocalidad IS NULL OR @IdLocalidad = 0 OR j.jau_localidad = @IdLocalidad)
             ORDER BY l.loc_descripcion, p.piso_nombre, c.cons_nombre, j.jau_codigo",
-            new { SoloActivas = soloActivas, IdLocalidad = idLocalidad })).ToList();
+            new { SoloActivas = soloActivas, IdLocalidad = idLocalidad, UsuarioEmpresa = session.IdUser })).ToList();
     }
 
     public async Task<bool> GuardarJaulaAsync(JaulaClinicaDto item, int idUsuario)
     {
-        await AsegurarTablaJaulasAsync();
-        if (item.IdLocalidad <= 0 || item.IdPiso <= 0 || item.IdConsultorio <= 0 || string.IsNullOrWhiteSpace(item.Codigo))
+        if (!session.IsAuthenticated || session.IdUser != idUsuario || item.IdLocalidad <= 0 || item.IdPiso <= 0 || item.IdConsultorio <= 0 || string.IsNullOrWhiteSpace(item.Codigo))
             return false;
+        await AsegurarTablaJaulasAsync();
 
         string codigo = item.Codigo.Trim();
-        var repetido = await db.QueryFirstOrDefaultAsync<int>(@"
-            SELECT COUNT(1)
-            FROM vt_jaulas
-            WHERE jau_consultorio = @IdConsultorio
-              AND UPPER(LTRIM(RTRIM(jau_codigo))) = UPPER(@Codigo)
-              AND jau_id <> @Id",
-            new { item.IdConsultorio, Codigo = codigo, item.Id });
-
-        if (repetido > 0) return false;
-
-        string sql = item.Id > 0
-            ? @"UPDATE vt_jaulas
-                SET jau_codigo = @Codigo,
-                    jau_localidad = @IdLocalidad,
-                    jau_piso = @IdPiso,
-                    jau_consultorio = @IdConsultorio,
-                    jau_observacion = @Observacion,
-                    jau_estado = @Estado
-                WHERE jau_id = @Id"
-            : @"INSERT INTO vt_jaulas (jau_codigo, jau_localidad, jau_piso, jau_consultorio, jau_observacion, jau_ocupada, jau_estado)
-                VALUES (@Codigo, @IdLocalidad, @IdPiso, @IdConsultorio, @Observacion, 0, 'A')";
+        var sql = $"""
+            IF EXISTS (SELECT 1 FROM dbo.vt_consultorios c JOIN dbo.vt_pisos p ON p.piso_id = c.cons_piso
+                       WHERE c.cons_id = @IdConsultorio AND c.cons_id IN ({AlcanceEmpresaClinica.Consultorios})
+                         AND p.piso_id = @IdPiso AND p.piso_localidad = @IdLocalidad)
+               AND NOT EXISTS (SELECT 1 FROM dbo.vt_jaulas WHERE jau_consultorio = @IdConsultorio
+                   AND UPPER(LTRIM(RTRIM(jau_codigo))) = UPPER(@Codigo) AND jau_id <> @Id)
+            BEGIN
+                IF @Id > 0
+                    UPDATE dbo.vt_jaulas
+                    SET jau_codigo = @Codigo,
+                        jau_localidad = @IdLocalidad,
+                        jau_piso = @IdPiso,
+                        jau_consultorio = @IdConsultorio,
+                        jau_observacion = @Observacion,
+                        jau_estado = @Estado
+                    WHERE jau_id = @Id AND jau_id IN ({AlcanceEmpresaClinica.Jaulas})
+                      AND (jau_localidad = @IdLocalidad OR (jau_ocupada = 0 AND jau_orden_actual IS NULL));
+                ELSE
+                    INSERT dbo.vt_jaulas (jau_codigo, jau_localidad, jau_piso, jau_consultorio, jau_observacion, jau_ocupada, jau_estado, idEmpresa)
+                    SELECT @Codigo, @IdLocalidad, @IdPiso, cons_id, @Observacion, 0, 'A', idEmpresa
+                    FROM dbo.vt_consultorios WHERE cons_id = @IdConsultorio;
+            END;
+            """;
 
         var ok = await db.ExecuteAsync(sql, new
         {
@@ -348,7 +379,8 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
             item.IdPiso,
             item.IdConsultorio,
             Observacion = string.IsNullOrWhiteSpace(item.Observacion) ? null : item.Observacion.Trim(),
-            Estado = item.Estado == "I" ? "I" : "A"
+            Estado = item.Estado == "I" ? "I" : "A",
+            UsuarioEmpresa = idUsuario
         }) > 0;
 
         if (ok) await db.RegistrarBitacoraAsync($"Jaula clínica: {codigo}", idUsuario);
@@ -388,24 +420,30 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
 
     public async Task<bool> CambiarEstadoJaulaAsync(int id, string estado, int idUsuario)
     {
+        if (!session.IsAuthenticated || session.IdUser != idUsuario) return false;
         await AsegurarTablaJaulasAsync();
         var ok = await db.ExecuteAsync(
-            "UPDATE vt_jaulas SET jau_estado = @Estado WHERE jau_id = @Id",
-            new { Id = id, Estado = estado == "I" ? "I" : "A" }) > 0;
+            $"UPDATE dbo.vt_jaulas SET jau_estado = @Estado WHERE jau_id = @Id AND jau_id IN ({AlcanceEmpresaClinica.Jaulas})",
+            new { Id = id, Estado = estado == "I" ? "I" : "A", UsuarioEmpresa = idUsuario }) > 0;
         if (ok) await db.RegistrarBitacoraAsync($"Cambio de estado de jaula {id}", idUsuario);
         return ok;
     }
 
     public async Task<bool> CambiarOcupacionJaulaAsync(int id, bool ocupada, int? nhcl, int? idOrden, int idUsuario)
     {
+        if (!session.IsAuthenticated || session.IdUser != idUsuario) return false;
         await AsegurarTablaJaulasAsync();
-        var ok = await db.ExecuteAsync(@"
+        var ok = await db.ExecuteAsync($@"
             UPDATE vt_jaulas
             SET jau_ocupada = @Ocupada,
                 jau_nhcl_actual = CASE WHEN @Ocupada = 1 THEN @Nhcl ELSE NULL END,
                 jau_orden_actual = CASE WHEN @Ocupada = 1 THEN @IdOrden ELSE NULL END
-            WHERE jau_id = @Id",
-            new { Id = id, Ocupada = ocupada, Nhcl = nhcl, IdOrden = idOrden }) > 0;
+            WHERE jau_id = @Id AND jau_id IN ({AlcanceEmpresaClinica.Jaulas})
+              AND (@Ocupada = 0 OR ((@Nhcl IS NULL OR @Nhcl IN ({AlcanceEmpresaClinica.Pacientes}))
+                   AND (@IdOrden IS NULL OR EXISTS (SELECT 1 FROM dbo.vt_ordenAtencion o
+                       WHERE o.ordenAten_id = @IdOrden AND o.ordenAten_id IN ({AlcanceEmpresaClinica.Ordenes})
+                         AND o.ordenAten_idlocalidad = jau_localidad AND (@Nhcl IS NULL OR o.ordenAten_nhcl = @Nhcl)))))",
+            new { Id = id, Ocupada = ocupada, Nhcl = nhcl, IdOrden = idOrden, UsuarioEmpresa = idUsuario }) > 0;
         if (ok) await db.RegistrarBitacoraAsync($"Jaula {id} marcada como {(ocupada ? "ocupada" : "libre")}", idUsuario);
         return ok;
     }
@@ -497,7 +535,7 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
     public async Task<List<SalaQuirofanoDto>> ObtenerSalasQuirofanoAsync(bool limitarASucursal = false)
     {
         await AsegurarSalasQuirofanoAsync();
-        return (await db.QueryAsync<SalaQuirofanoDto>("""
+        return (await db.QueryAsync<SalaQuirofanoDto>($"""
             SELECT s.id Id, s.id_piso IdPiso, s.codigo Codigo, s.observacion Observacion,
                    CAST(CASE WHEN s.activa=1 AND ISNULL(p.piso_estado,'A')='A' THEN 1 ELSE 0 END AS bit) Activa,
                    p.piso_localidad IdLocalidad, RTRIM(p.piso_nombre) Piso,
@@ -505,14 +543,15 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
             FROM dbo.qvt_salas_quirofano s
             JOIN dbo.vt_pisos p ON p.piso_id=s.id_piso
             LEFT JOIN dbo.vt_localidades l ON l.loc_id=p.piso_localidad
-            WHERE @Sucursal IS NULL OR p.piso_localidad=@Sucursal
+            WHERE p.piso_id IN ({AlcanceEmpresaClinica.Pisos}) AND (@Sucursal IS NULL OR p.piso_localidad=@Sucursal)
             ORDER BY Localidad, Piso, Codigo
-            """, new { Sucursal = limitarASucursal && !session.EsAdministrador ? (int?)session.Localidad : null })).ToList();
+            """, new { Sucursal = limitarASucursal && !session.EsAdministrador ? (int?)session.Localidad : null,
+                UsuarioEmpresa = session.IsAuthenticated ? session.IdUser : 0 })).ToList();
     }
 
     public async Task<bool> GuardarSalaQuirofanoAsync(SalaQuirofanoDto sala, int idUsuario)
     {
-        if (!session.IsAuthenticated) return false;
+        if (!session.IsAuthenticated || session.IdUser != idUsuario) return false;
         var permisos = await auth.ObtenerPermisosNavegacionAsync("programacion/salas-quirofano");
         if (!permisos.Permite("programacion/salas-quirofano")) return false;
 
@@ -521,7 +560,7 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         if (codigo.Length is 0 or > 50 || observacion.Length > 200 || sala.IdPiso <= 0) return false;
 
         await AsegurarSalasQuirofanoAsync();
-        var guardada = await db.ExecuteScalarAsync<int>("""
+        var guardada = await db.ExecuteScalarAsync<int>($"""
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;
             DECLARE @Resultado int;
@@ -531,6 +570,7 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
 
             DECLARE @Guardada int=0;
             IF EXISTS (SELECT 1 FROM dbo.vt_pisos WHERE piso_id=@IdPiso AND ISNULL(piso_estado,'A')='A'
+                       AND piso_id IN ({AlcanceEmpresaClinica.Pisos})
                        AND (@Sucursal IS NULL OR piso_localidad=@Sucursal))
                AND NOT EXISTS (SELECT 1 FROM dbo.qvt_salas_quirofano WHERE id_piso=@IdPiso AND codigo=@Codigo AND id<>@Id)
             BEGIN
@@ -558,7 +598,7 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
             SELECT @Guardada;
             """, new { sala.Id, sala.IdPiso, Codigo = codigo, Observacion = observacion, sala.Activa,
                 Sucursal = session.EsAdministrador ? (int?)null : session.Localidad,
-                Ahora = DateTime.UtcNow.AddHours(-5) });
+                Ahora = DateTime.UtcNow.AddHours(-5), UsuarioEmpresa = idUsuario });
         if (guardada > 0) await db.RegistrarBitacoraAsync($"Sala de quirófano: {codigo}", idUsuario);
         return guardada > 0;
     }
@@ -985,36 +1025,53 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
             "grupos-laboratorio" => ("vt_grupos_laboratorio", "vt_grupos_laboratorio", null, null),
             _ => throw new ArgumentException("Catálogo no soportado.", nameof(tipo))
         };
-    public async Task<List<BitacoraDto>> ObtenerBitacoraAsync(DateTime desde,DateTime hasta,string filtro)=>(await db.QueryAsync<BitacoraDto>(@"
-        SELECT TOP 500 v.vit_id Id,v.vit_idFechaMod Fecha,ISNULL(v.vit_idUser,0) IdUsuario,RTRIM(ISNULL(u.user_nombre,'')) Usuario,
-        RTRIM(ISNULL(v.vit_detalle,'')) Detalle,RTRIM(ISNULL(v.ip,'')) Ip,RTRIM(ISNULL(v.hostname,'')) Equipo
-        FROM vt_vitacora v WITH (NOLOCK) LEFT JOIN vt_usuarios u WITH (NOLOCK) ON u.user_numero=v.vit_idUser
-        WHERE v.vit_idFechaMod>=@Desde AND v.vit_idFechaMod<DATEADD(day,1,@Hasta) AND (@Filtro='' OR v.vit_detalle LIKE '%'+@Filtro+'%' OR u.user_nombre LIKE '%'+@Filtro+'%') ORDER BY v.vit_idFechaMod DESC",new{Desde=desde.Date,Hasta=hasta.Date,Filtro=filtro??""})).ToList();
+    private const string ColumnasBitacora = """
+        v.vit_id Id, v.vit_idFechaMod Fecha, ISNULL(v.vit_idUser, 0) IdUsuario,
+        RTRIM(ISNULL(u.user_nombre, '')) Usuario, RTRIM(ISNULL(v.vit_detalle, '')) Detalle,
+        RTRIM(ISNULL(v.ip, '')) Ip, RTRIM(ISNULL(v.hostname, '')) Equipo
+        """;
+
+    private const string FiltroBitacora = """
+        FROM dbo.vt_vitacora v
+        LEFT JOIN dbo.vt_usuarios u ON u.user_numero = v.vit_idUser AND u.idEmpresa = v.idEmpresa
+        WHERE v.vit_idFechaMod >= @Desde
+          AND v.vit_idFechaMod < DATEADD(day, 1, @Hasta)
+          AND (@Filtro = '' OR v.vit_detalle LIKE '%' + @Filtro + '%' OR u.user_nombre LIKE '%' + @Filtro + '%')
+          AND
+        """ + " " + AlcanceEmpresaClinica.EmpresaBitacoraAdministrador;
+
+    public async Task<List<BitacoraDto>> ObtenerBitacoraAsync(DateTime desde, DateTime hasta, string filtro)
+    {
+        if (!session.IsAuthenticated || session.TipoUser != 1)
+            return [];
+
+        return (await db.QueryAsync<BitacoraDto>($"""
+            SELECT TOP (500) {ColumnasBitacora}
+            {FiltroBitacora}
+            ORDER BY v.vit_idFechaMod DESC, v.vit_id DESC;
+            """, new { Desde = desde.Date, Hasta = hasta.Date, Filtro = filtro ?? string.Empty, UsuarioEmpresa = session.IdUser })).ToList();
+    }
 
     public async Task<(List<BitacoraDto> Items, int Total)> ObtenerBitacoraPaginadaAsync(DateTime desde, DateTime hasta, string filtro, int pagina, int tamanoPagina = 50)
     {
+        if (!session.IsAuthenticated || session.TipoUser != 1)
+            return ([], 0);
+
         pagina = Math.Max(1, pagina);
         tamanoPagina = Math.Clamp(tamanoPagina, 10, 200);
-        int offset = (pagina - 1) * tamanoPagina;
-        var args = new { Desde = desde.Date, Hasta = hasta.Date, Filtro = (filtro ?? string.Empty).Trim(), Offset = offset, Tamano = tamanoPagina };
+        var args = new
+        {
+            Desde = desde.Date, Hasta = hasta.Date, Filtro = (filtro ?? string.Empty).Trim(),
+            Offset = (long)(pagina - 1) * tamanoPagina, Tamano = tamanoPagina, UsuarioEmpresa = session.IdUser
+        };
 
-        const string where = @"
-            FROM vt_vitacora v WITH (NOLOCK)
-            LEFT JOIN vt_usuarios u WITH (NOLOCK) ON u.user_numero = v.vit_idUser
-            WHERE v.vit_idFechaMod >= @Desde
-              AND v.vit_idFechaMod < DATEADD(day, 1, @Hasta)
-              AND (@Filtro = '' OR v.vit_detalle LIKE '%' + @Filtro + '%' OR u.user_nombre LIKE '%' + @Filtro + '%')";
-
-        int total = await db.ExecuteScalarAsync<int>($"SELECT COUNT(1) {where};", args);
-        var items = (await db.QueryAsync<BitacoraDto>($@"
-            SELECT v.vit_id Id, v.vit_idFechaMod Fecha, ISNULL(v.vit_idUser, 0) IdUsuario,
-                   RTRIM(ISNULL(u.user_nombre, '')) Usuario,
-                   RTRIM(ISNULL(v.vit_detalle, '')) Detalle,
-                   RTRIM(ISNULL(v.ip, '')) Ip,
-                   RTRIM(ISNULL(v.hostname, '')) Equipo
-            {where}
+        int total = await db.ExecuteScalarAsync<int>($"SELECT COUNT(1) {FiltroBitacora};", args);
+        var items = (await db.QueryAsync<BitacoraDto>($"""
+            SELECT {ColumnasBitacora}
+            {FiltroBitacora}
             ORDER BY v.vit_idFechaMod DESC, v.vit_id DESC
-            OFFSET @Offset ROWS FETCH NEXT @Tamano ROWS ONLY;", args)).ToList();
+            OFFSET @Offset ROWS FETCH NEXT @Tamano ROWS ONLY;
+            """, args)).ToList();
 
         return (items, total);
     }
@@ -1073,20 +1130,21 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
                         WHEN v.vit_idFechaMod < @Corte AND {CondicionProtegidaBitacora} THEN 1
                         ELSE 0
                     END AS EsProtegidoOrden
-                FROM vt_vitacora v WITH (NOLOCK)
+                FROM dbo.vt_vitacora v
+                WHERE {AlcanceEmpresaClinica.EmpresaBitacoraAdministrador}
             )
             SELECT
                 ISNULL(SUM(CASE WHEN vit_idFechaMod < @Corte AND EsProtegidoOrden = 0 THEN 1 ELSE 0 END), 0) AS Eliminables,
                 ISNULL(SUM(CASE WHEN vit_idFechaMod >= @Corte OR EsProtegidoOrden = 1 THEN 1 ELSE 0 END), 0) AS Protegidos
             FROM Evaluado;";
 
-        var res = await db.QueryFirstOrDefaultAsync<PreviewDepuracionRow>(sql, new { Hoy = hoy, Corte = corteSeguro });
+        var res = await db.QueryFirstOrDefaultAsync<PreviewDepuracionRow>(sql, new { Hoy = hoy, Corte = corteSeguro, UsuarioEmpresa = session.IdUser });
         return (res?.Eliminables ?? 0, res?.Protegidos ?? 0);
     }
 
     public async Task<int> DepurarBitacoraAsync(DateTime fechaCorte, string etiquetaPeriodo, int idUsuario)
     {
-        if (!session.IsAuthenticated || session.TipoUser != 1)
+        if (!session.IsAuthenticated || session.TipoUser != 1 || idUsuario != session.IdUser)
             throw new UnauthorizedAccessException("Solo el administrador puede depurar la bitácora.");
 
         var hoy = DateTime.Today;
@@ -1096,15 +1154,16 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
             SET NOCOUNT ON;
             {SqlOrdenesProtegidasBitacora}
             DELETE TOP (5000) v
-            FROM vt_vitacora v
+            FROM dbo.vt_vitacora v
             WHERE v.vit_idFechaMod < @Corte
+              AND {AlcanceEmpresaClinica.EmpresaBitacoraAdministrador}
               AND NOT {CondicionProtegidaBitacora};
             SELECT @@ROWCOUNT;";
 
         int totalEliminados = 0;
         for (int iter = 0; iter < 200; iter++)
         {
-            int eliminados = await db.ExecuteScalarAsync<int>(sqlLote, new { Hoy = hoy, Corte = corteSeguro });
+            int eliminados = await db.ExecuteScalarAsync<int>(sqlLote, new { Hoy = hoy, Corte = corteSeguro, UsuarioEmpresa = idUsuario });
             if (eliminados <= 0) break;
             totalEliminados += eliminados;
             if (eliminados < 5000) break;

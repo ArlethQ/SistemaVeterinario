@@ -12,12 +12,11 @@ namespace HosvetKardex.Web.Services;
 public sealed class FirmaAltaService(
     SessionStateService session, ISqlDataService db,
     [FromKeyedServices("FirmaClinica")] IDataProtectionProvider protection,
-    IDataProtectionProvider proteccionAnterior, IWebHostEnvironment environment,
-    IConfiguration configuration, HttpClient http)
+    IDataProtectionProvider proteccionAnterior, DirectorioFirmaClinica directorio,
+    IConfiguration configuration, HttpClient http, ILogger<FirmaAltaService> logger)
 {
     public const int MaxCertificado = 1024 * 1024;
     private const int MaxPdf = 10 * 1024 * 1024;
-    private string Directorio => Path.Combine(environment.ContentRootPath, "App_Data", "FirmasClinicas");
 
     public async Task GuardarCertificadoAsync(byte[] archivo, string clave)
     {
@@ -172,7 +171,7 @@ public sealed class FirmaAltaService(
                 TipoDocumentoFirma.RecetaExterna && documentoId == 0))
             throw new InvalidOperationException("Selecciona un documento registrado para firmar.");
 
-        var raiz = Path.Combine(Directorio, empresa.ToString());
+        var raiz = Path.Combine(directorio.Ruta, empresa.ToString());
         if (tipo == TipoDocumentoFirma.Alta)
             return Path.Combine(raiz, "Altas", orden.ToString());
         if (tipo == TipoDocumentoFirma.RecetaExterna)
@@ -250,16 +249,7 @@ public sealed class FirmaAltaService(
     private async Task<CertificadoPersonal> LeerCertificadoGuardadoAsync(string ruta, int empresa, int usuario)
     {
         var protegido = await File.ReadAllBytesAsync(ruta);
-        byte[] contenido;
-        try
-        {
-            contenido = DescifrarCertificado(protegido, empresa, usuario);
-        }
-        catch (CryptographicException ex)
-        {
-            throw new InvalidOperationException(
-                "Este servidor no pudo descifrar el certificado guardado. Vuelve a registrarlo desde Mi perfil en este sitio.", ex);
-        }
+        var contenido = DescifrarCertificado(protegido, empresa, usuario);
 
         try
         {
@@ -278,15 +268,24 @@ public sealed class FirmaAltaService(
         {
             return Protector(empresa, usuario).Unprotect(protegido);
         }
-        catch (CryptographicException)
+        catch (CryptographicException exActual)
         {
-            return proteccionAnterior.CreateProtector("FirmaClinica.Certificado.v1", empresa.ToString(), usuario.ToString())
-                .Unprotect(protegido);
+            try
+            {
+                return proteccionAnterior.CreateProtector("FirmaClinica.Certificado.v1", empresa.ToString(), usuario.ToString())
+                    .Unprotect(protegido);
+            }
+            catch (CryptographicException exAnterior)
+            {
+                var errores = new AggregateException(exActual, exAnterior);
+                logger.LogWarning(errores, "No se pudo descifrar el certificado clínico guardado.");
+                throw new CertificadoClinicoNoDescifrableException(errores);
+            }
         }
     }
 
     private string RutaCertificado(int empresa, int usuario) =>
-        Path.Combine(Directorio, empresa.ToString(), "Certificados", $"{usuario}.bin");
+        Path.Combine(directorio.Ruta, empresa.ToString(), "Certificados", $"{usuario}.bin");
 
     private static X509Certificate2 Abrir(byte[] archivo, string clave, bool exigirVigencia = true)
     {
@@ -410,6 +409,11 @@ public sealed class FirmaAltaService(
     private sealed record ValidacionFirma(bool Valido, int CantidadFirmas, bool DocumentoCompletoCubierto, IReadOnlyList<ErrorValidacionFirma>? Errores);
     private sealed record ErrorValidacionFirma(string? Codigo);
 }
+
+public sealed record DirectorioFirmaClinica(string Ruta);
+
+public sealed class CertificadoClinicoNoDescifrableException(Exception causa) : InvalidOperationException(
+    "Este servidor no pudo descifrar el certificado guardado. Puedes reemplazarlo desde Mi perfil.", causa);
 
 public enum TipoDocumentoFirma
 {

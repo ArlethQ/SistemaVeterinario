@@ -208,6 +208,72 @@ namespace Simetric.Services
             }
         }
 
+        public Task<PagomediosApiResult> CrearSolicitudRecargaAsync(PagomediosRequest solicitud)
+        {
+            const string ruta = "/payment-requests";
+            var token = ResolverTokenRecargas();
+            if (token is null)
+                return Task.FromResult(new PagomediosApiResult { ErrorMessage = "Las recargas en línea requieren la URL HTTPS y el token de Pagomedios." });
+
+            var json = NormalizeHasCardsForPaymentRequest(ruta, JsonSerializer.Serialize(solicitud, JsonOptions));
+            return SendRawAsync(HttpMethod.Post.Method, ruta, json, bearerTokenOverride: token);
+        }
+
+        public async Task<PagomediosPaymentStatusResult?> ConfirmarRecargaAsync(
+            string descripcion, string valorPersonalizado, decimal monto)
+        {
+            var token = ResolverTokenRecargas();
+            if (token is null || string.IsNullOrWhiteSpace(descripcion) || string.IsNullOrWhiteSpace(valorPersonalizado) || monto <= 0)
+                return null;
+
+            var result = await SendRawAsync(HttpMethod.Get.Method, "/payment-requests", null,
+                new Dictionary<string, string?> { ["integration"] = "true", ["description"] = descripcion }, token);
+            if (!result.IsSuccess || string.IsNullOrWhiteSpace(result.ResponseBody))
+                return null;
+
+            try
+            {
+                using var document = JsonDocument.Parse(result.ResponseBody);
+                var coincidencias = EnumerateJsonObjects(document.RootElement).Where(item =>
+                {
+                    var etiqueta = FindDirectJsonValue(item, "description");
+                    var personalizado = FindDirectJsonValue(item, "customValue", "custom_value", "customvalue");
+                    return string.Equals(etiqueta, descripcion, StringComparison.Ordinal) &&
+                           (personalizado is null || string.Equals(personalizado, valorPersonalizado, StringComparison.Ordinal));
+                }).Take(2).ToList();
+                if (coincidencias.Count != 1)
+                    return null;
+
+                var pago = coincidencias[0];
+                var valor = FindDirectJsonValue(pago, "amount");
+                if (!decimal.TryParse(valor, System.Globalization.NumberStyles.AllowDecimalPoint,
+                        System.Globalization.CultureInfo.InvariantCulture, out var montoProveedor) || montoProveedor != monto)
+                    return null;
+
+                var moneda = FindDirectJsonValue(pago, "currency", "currency_code", "currencyCode");
+                if (moneda is not null && !string.Equals(moneda, "USD", StringComparison.OrdinalIgnoreCase))
+                    return null;
+
+                var estado = FindDirectJsonValue(pago, "paymentStatus", "payment_status", "transactionStatus", "transaction_status")
+                    ?? FindDirectJsonValue(pago, "status", "state");
+                var referencia = FindDirectJsonValue(pago, "reference", "transactionReference", "transaction_reference");
+                var autorizacion = FindDirectJsonValue(pago, "authorizationCode", "authorization_code", "authorization");
+                if (estado?.Trim().ToLowerInvariant() is not ("approved" or "paid" or "aprobado" or "pagado") ||
+                    (string.IsNullOrWhiteSpace(referencia) && string.IsNullOrWhiteSpace(autorizacion)))
+                    return null;
+
+                return new PagomediosPaymentStatusResult
+                {
+                    Found = true, Approved = true, Status = estado, Reference = referencia, AuthorizationCode = autorizacion
+                };
+            }
+            catch (JsonException ex)
+            {
+                _logger.LogWarning(ex, "Pagomedios devolvió una respuesta de recarga con formato inválido.");
+                return null;
+            }
+        }
+
         public async Task<PagomediosApiResult> SendJsonAsync(
             HttpMethod method,
             string path,
@@ -376,14 +442,19 @@ namespace Simetric.Services
             return new Uri(url, UriKind.Absolute);
         }
 
-        private string? ResolveBearerToken(string? bearerTokenOverride = null)
+        private string? ResolverTokenRecargas() =>
+            Uri.TryCreate(BaseUrl, UriKind.Absolute, out var baseUri) && baseUri.Scheme == Uri.UriSchemeHttps
+                ? ResolveBearerToken(allowDevelopmentFallback: false)
+                : null;
+
+        private string? ResolveBearerToken(string? bearerTokenOverride = null, bool allowDevelopmentFallback = true)
         {
             var token = FirstNonEmpty(
                 bearerTokenOverride,
                 _configuration["Pagomedios:BearerToken"],
                 _configuration["Pagomedios:Token"],
                 Environment.GetEnvironmentVariable("PAGOMEDIOS_BEARER_TOKEN"),
-                DevelopmentTokenFallback);
+                allowDevelopmentFallback ? DevelopmentTokenFallback : null);
 
             if (string.IsNullOrWhiteSpace(token))
             {

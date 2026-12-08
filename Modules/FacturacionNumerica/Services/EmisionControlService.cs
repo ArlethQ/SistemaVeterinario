@@ -198,6 +198,9 @@ public sealed class EmisionControlService
         }
 
         var idUsuarioSaldo = usuarioInfo.IdUsuarioTitularCuenta;
+        if (usuarioInfo.SaldoDocumentos is not > 0)
+            throw new EmisionBloqueadaException(MensajeSaldoAgotado);
+
         var saldoPrevio = new
         {
             IdUsuario = idUsuarioSaldo,
@@ -562,7 +565,13 @@ public sealed class EmisionControlService
             ? identidad.idJefe.Value
             : identidad.IdUsuario;
 
-        idUsuarioTitular = await AlcanceCuentaVeterinaria.ValidarTitularAsync(context, idUsuario, idUsuarioTitular);
+        var titularEmpresa = await AlcanceCuentaVeterinaria.ObtenerTitularDeSaldoAsync(context, idUsuario);
+        if (titularEmpresa < 0)
+            return new UsuarioEmisionInfo { IdUsuario = idUsuario };
+
+        idUsuarioTitular = titularEmpresa > 0
+            ? titularEmpresa
+            : await AlcanceCuentaVeterinaria.ValidarTitularAsync(context, idUsuario, idUsuarioTitular);
         var cuenta = await context.Usuarios
             .AsNoTracking()
             .Where(u => u.IdUsuario == idUsuarioTitular)

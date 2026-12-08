@@ -84,6 +84,10 @@
             _disponible = true;
             _certificado = await Firma.ConsultarCertificadoAsync();
         }
+        catch (CertificadoClinicoNoDescifrableException ex)
+        {
+            MostrarError(ex.Message);
+        }
         catch (InvalidOperationException ex)
         {
             _disponible = false;

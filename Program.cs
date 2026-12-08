@@ -158,6 +158,7 @@ builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<TipoClienteService>();
 builder.Services.AddScoped<ClienteService>();
 builder.Services.AddScoped<PagoService>();
+builder.Services.AddScoped<RecargasDocumentosService>();
 builder.Services.AddScoped<IUsuarioService, UsuarioService>();
 builder.Services.AddScoped<IProveedorService, ProveedorService>();
 builder.Services.AddScoped<AbonoService>();
@@ -235,10 +236,31 @@ builder.Services.AddScoped<MenuStateService>();
 builder.Services.AddScoped<AppAccessService>();
 builder.Services.AddScoped<SelectedAppServiceStateService>();
 builder.Services.AddHttpClient<FirmaInfoApiService>(client => client.Timeout = TimeSpan.FromSeconds(20));
+var directorioFirmasClinicas = builder.Configuration["FirmaClinica:DirectorioDatos"];
+if (string.IsNullOrWhiteSpace(directorioFirmasClinicas))
+{
+    directorioFirmasClinicas = Path.Combine(builder.Environment.ContentRootPath, "App_Data", "FirmasClinicas");
+}
+else
+{
+    if (!Path.IsPathFullyQualified(directorioFirmasClinicas))
+        throw new InvalidOperationException("FirmaClinica:DirectorioDatos debe ser una ruta absoluta.");
+
+    directorioFirmasClinicas = Path.GetFullPath(directorioFirmasClinicas);
+    foreach (var raiz in new[] { builder.Environment.ContentRootPath, builder.Environment.WebRootPath })
+    {
+        if (string.IsNullOrEmpty(raiz)) continue;
+        var relativa = Path.GetRelativePath(raiz, directorioFirmasClinicas);
+        if (!Path.IsPathRooted(relativa) && relativa != ".." &&
+            !relativa.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            throw new InvalidOperationException("FirmaClinica:DirectorioDatos debe quedar fuera de las carpetas de la aplicación y de archivos públicos.");
+    }
+}
+builder.Services.AddSingleton(new DirectorioFirmaClinica(directorioFirmasClinicas));
 builder.Services.AddKeyedSingleton<IDataProtectionProvider>("FirmaClinica", (services, _) =>
 {
-    var entorno = services.GetRequiredService<IWebHostEnvironment>();
-    var directorio = new DirectoryInfo(Path.Combine(entorno.ContentRootPath, "App_Data", "FirmasClinicas", "Claves"));
+    var datos = services.GetRequiredService<DirectorioFirmaClinica>();
+    var directorio = new DirectoryInfo(Path.Combine(datos.Ruta, "Claves"));
     return DataProtectionProvider.Create(directorio, opciones =>
     {
         opciones.SetApplicationName("HosvetKardex.FirmaClinica");

@@ -859,6 +859,7 @@ public class LaboratorioImagenService : ILaboratorioImagenService
                     id INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
                     nombre NVARCHAR(150) NOT NULL,
                     descripcion NVARCHAR(300) NULL,
+                    idEmpresa INT NOT NULL,
                     activo BIT NOT NULL CONSTRAINT DF_vt_lab_perfiles_activo DEFAULT (1),
                     id_usuario INT NULL,
                     fecha_creacion DATETIME NOT NULL CONSTRAINT DF_vt_lab_perfiles_fecha DEFAULT (GETDATE())
@@ -869,6 +870,7 @@ public class LaboratorioImagenService : ILaboratorioImagenService
                 CREATE TABLE dbo.vt_lab_perfil_detalle (
                     id INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
                     id_perfil INT NOT NULL,
+                    idEmpresa INT NOT NULL,
                     codigo_prod VARCHAR(30) NOT NULL
                 );
                 CREATE INDEX IX_vt_lab_perfil_detalle_perfil ON dbo.vt_lab_perfil_detalle (id_perfil);
@@ -896,18 +898,20 @@ public class LaboratorioImagenService : ILaboratorioImagenService
 
     public async Task<List<PerfilLaboratorioDto>> ObtenerPerfilesLaboratorioAsync()
     {
+        if (!_session.IsAuthenticated) return [];
         await AsegurarTablasPerfilesLaboratorioAsync();
+        var args = new { UsuarioEmpresa = _session.IdUser, Titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(_db, _session) };
 
-        var cabeceras = (await _db.QueryAsync<PerfilCabeceraRow>(@"
+        var cabeceras = (await _db.QueryAsync<PerfilCabeceraRow>($@"
             SELECT id AS Id, RTRIM(ISNULL(nombre, '')) AS Nombre, RTRIM(ISNULL(descripcion, '')) AS Descripcion
             FROM dbo.vt_lab_perfiles
-            WHERE activo = 1
-            ORDER BY nombre ASC")).ToList();
+            WHERE activo = 1 AND idEmpresa IN ({AlcanceEmpresaClinica.Empresa})
+            ORDER BY nombre ASC", args)).ToList();
 
         if (cabeceras.Count == 0)
             return new List<PerfilLaboratorioDto>();
 
-        var detalles = (await _db.QueryAsync<PerfilDetalleRow>(@"
+        var detalles = (await _db.QueryAsync<PerfilDetalleRow>($@"
             SELECT
                 d.id_perfil AS IdPerfil,
                 CAST(p.CODIGO AS VARCHAR(30)) AS CodigoProd,
@@ -917,10 +921,11 @@ public class LaboratorioImagenService : ILaboratorioImagenService
                 CASE WHEN p.CODIGOIMPUESTO = '2' THEN 'IVA' ELSE 'IVA0' END AS GrupoIva,
                 CAST(ISNULL(p.VALOR_UNITARIO, 0.00) AS DECIMAL(18,2)) AS PrecioUnitario
             FROM dbo.vt_lab_perfil_detalle d
-            INNER JOIN dbo.vt_lab_perfiles pf ON pf.id = d.id_perfil AND pf.activo = 1
+            INNER JOIN dbo.vt_lab_perfiles pf ON pf.id = d.id_perfil AND pf.idEmpresa = d.idEmpresa AND pf.activo = 1
             INNER JOIN VeterinariaFacturacion.dbo.PRODUCTO p ON CAST(p.CODIGO AS VARCHAR(30)) = d.codigo_prod
-            WHERE ISNULL(p.ESTADO, 1) = 1
-            ORDER BY p.NOMBRE ASC")).ToList();
+            WHERE ISNULL(p.ESTADO, 1) = 1 AND p.IDUSUARIO IN @Titulares
+              AND pf.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})
+            ORDER BY p.NOMBRE ASC", args)).ToList();
 
         var porPerfil = detalles
             .GroupBy(x => x.IdPerfil)
@@ -948,6 +953,9 @@ public class LaboratorioImagenService : ILaboratorioImagenService
     public async Task<(bool Ok, string Mensaje, int IdPerfil)> GuardarPerfilLaboratorioAsync(
         int idPerfil, string nombre, string? descripcion, List<string> codigosPruebas, int idUsuario)
     {
+        if (!_session.IsAuthenticated || _session.IdUser != idUsuario)
+            return (false, "La sesión no está autorizada para guardar el combo.", 0);
+
         var nom = (nombre ?? string.Empty).Trim();
         var desc = (descripcion ?? string.Empty).Trim();
         var codigos = (codigosPruebas ?? new List<string>())
@@ -965,42 +973,74 @@ public class LaboratorioImagenService : ILaboratorioImagenService
         {
             await AsegurarTablasPerfilesLaboratorioAsync();
 
-            var duplicado = await _db.ExecuteScalarAsync<int>(@"
-                SELECT COUNT(1)
-                FROM dbo.vt_lab_perfiles
-                WHERE activo = 1 AND UPPER(LTRIM(RTRIM(nombre))) = UPPER(@Nombre) AND id <> @IdPerfil",
-                new { Nombre = nom, IdPerfil = idPerfil });
+            var idFinal = await _db.ExecuteScalarAsync<int>($"""
+                SET XACT_ABORT ON;
+                SET NOCOUNT ON;
+                BEGIN TRANSACTION;
 
-            if (duplicado > 0)
-                return (false, $"Ya existe un combo activo con el nombre '{nom}'.", 0);
+                DECLARE @Empresa int = ({AlcanceEmpresaClinica.Empresa});
+                IF @Empresa IS NULL OR (@IdPerfil > 0 AND NOT EXISTS (
+                    SELECT 1 FROM dbo.vt_lab_perfiles WITH (UPDLOCK, HOLDLOCK)
+                    WHERE id = @IdPerfil AND idEmpresa = @Empresa AND activo = 1))
+                BEGIN
+                    ROLLBACK TRANSACTION;
+                    SELECT 0;
+                    RETURN;
+                END;
 
-            int idFinal = idPerfil;
+                IF EXISTS (SELECT 1 FROM dbo.vt_lab_perfiles WITH (UPDLOCK, HOLDLOCK)
+                    WHERE activo = 1 AND idEmpresa = @Empresa AND id <> @IdPerfil
+                      AND UPPER(LTRIM(RTRIM(nombre))) = UPPER(@Nombre))
+                BEGIN
+                    ROLLBACK TRANSACTION;
+                    SELECT -1;
+                    RETURN;
+                END;
+
+                IF EXISTS (SELECT 1 FROM OPENJSON(@Codigos) c WHERE NOT EXISTS (
+                    SELECT 1 FROM VeterinariaFacturacion.dbo.PRODUCTO p
+                    JOIN VeterinariaFacturacion.dbo.PRODUCTOTIPO t ON t.IDTIPOPRODUCTO = p.TIPO_PRODUCTO
+                    WHERE CAST(p.CODIGO AS varchar(30)) = c.value AND p.IDUSUARIO IN @Titulares
+                      AND ISNULL(p.ESTADO, 1) = 1 AND UPPER(LTRIM(RTRIM(t.DESCRIPCION))) = 'LABORATORIO'))
+                BEGIN
+                    ROLLBACK TRANSACTION;
+                    SELECT -2;
+                    RETURN;
+                END;
+
+                IF @IdPerfil <= 0
+                BEGIN
+                    INSERT dbo.vt_lab_perfiles (nombre, descripcion, activo, id_usuario, fecha_creacion, idEmpresa)
+                    VALUES (@Nombre, NULLIF(@Descripcion, ''), 1, @UsuarioEmpresa, GETDATE(), @Empresa);
+                    SET @IdPerfil = CONVERT(int, SCOPE_IDENTITY());
+                END
+                ELSE
+                BEGIN
+                    UPDATE dbo.vt_lab_perfiles SET nombre = @Nombre, descripcion = NULLIF(@Descripcion, '')
+                    WHERE id = @IdPerfil AND idEmpresa = @Empresa;
+                    DELETE FROM dbo.vt_lab_perfil_detalle WHERE id_perfil = @IdPerfil AND idEmpresa = @Empresa;
+                END;
+
+                INSERT dbo.vt_lab_perfil_detalle (id_perfil, codigo_prod, idEmpresa)
+                SELECT @IdPerfil, c.value, @Empresa FROM OPENJSON(@Codigos) c;
+
+                COMMIT TRANSACTION;
+                SELECT @IdPerfil;
+                """, new
+            {
+                IdPerfil = idPerfil, Nombre = nom, Descripcion = desc, UsuarioEmpresa = idUsuario,
+                Codigos = System.Text.Json.JsonSerializer.Serialize(codigos),
+                Titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(_db, _session)
+            });
+
             if (idFinal <= 0)
             {
-                idFinal = await _db.ExecuteScalarAsync<int>(@"
-                    INSERT INTO dbo.vt_lab_perfiles (nombre, descripcion, activo, id_usuario, fecha_creacion)
-                    OUTPUT INSERTED.id
-                    VALUES (@Nombre, NULLIF(@Descripcion, ''), 1, @IdUsuario, GETDATE())",
-                    new { Nombre = nom, Descripcion = desc, IdUsuario = idUsuario });
-            }
-            else
-            {
-                await _db.ExecuteAsync(@"
-                    UPDATE dbo.vt_lab_perfiles
-                    SET nombre = @Nombre, descripcion = NULLIF(@Descripcion, '')
-                    WHERE id = @Id",
-                    new { Id = idFinal, Nombre = nom, Descripcion = desc });
-
-                await _db.ExecuteAsync(
-                    "DELETE FROM dbo.vt_lab_perfil_detalle WHERE id_perfil = @IdPerfil",
-                    new { IdPerfil = idFinal });
-            }
-
-            foreach (var cod in codigos)
-            {
-                await _db.ExecuteAsync(
-                    "INSERT INTO dbo.vt_lab_perfil_detalle (id_perfil, codigo_prod) VALUES (@IdPerfil, @CodigoProd)",
-                    new { IdPerfil = idFinal, CodigoProd = cod });
+                return (false, idFinal switch
+                {
+                    -1 => $"Ya existe un combo activo con el nombre '{nom}'.",
+                    -2 => "Selecciona pruebas activas del catálogo de tu empresa.",
+                    _ => "El combo no está disponible para tu empresa."
+                }, 0);
             }
 
             await _db.RegistrarBitacoraAsync($"Combo de laboratorio '{nom}' guardado ({codigos.Count} pruebas)", idUsuario);
@@ -1009,15 +1049,17 @@ public class LaboratorioImagenService : ILaboratorioImagenService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error al guardar combo de laboratorio '{Nombre}'.", nom);
-            return (false, $"Error al guardar el combo: {ex.Message}", 0);
+            return (false, "No se pudo guardar el combo de laboratorio.", 0);
         }
     }
 
     public async Task<bool> EliminarPerfilLaboratorioAsync(int idPerfil)
     {
-        if (idPerfil <= 0) return false;
+        if (!_session.IsAuthenticated || idPerfil <= 0) return false;
         await AsegurarTablasPerfilesLaboratorioAsync();
-        await _db.ExecuteAsync("UPDATE dbo.vt_lab_perfiles SET activo = 0 WHERE id = @Id", new { Id = idPerfil });
-        return true;
+        return await _db.ExecuteAsync($"""
+            UPDATE dbo.vt_lab_perfiles SET activo = 0 WHERE id = @Id AND activo = 1
+              AND idEmpresa IN ({AlcanceEmpresaClinica.Empresa});
+            """, new { Id = idPerfil, UsuarioEmpresa = _session.IdUser }) > 0;
     }
 }

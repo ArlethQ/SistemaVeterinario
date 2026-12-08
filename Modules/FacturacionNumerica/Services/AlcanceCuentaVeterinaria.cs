@@ -8,6 +8,16 @@ public static class AlcanceCuentaVeterinaria
 {
     private const int BaseUsuario = 1_000_000;
 
+    internal static Task<int> ObtenerTitularDeSaldoAsync(AppDbContext context, int usuario) => usuario <= BaseUsuario
+        ? Task.FromResult(0)
+        : context.Database.SqlQuery<int>($"""
+            SELECT CASE WHEN e.estado = 1 AND titular.Estado = 1 THEN e.IdTitular ELSE -1 END AS [Value]
+            FROM dbo.vt_localidades sede
+            JOIN dbo.EMPRESA e ON e.idEmpresa = sede.idEmpresa
+            LEFT JOIN dbo.Usuarios titular ON titular.IdUsuario = e.IdTitular
+            WHERE sede.loc_id = {usuario - BaseUsuario} AND ISNULL(sede.loc_estado, 'A') = 'A'
+            """).FirstOrDefaultAsync();
+
     public static async Task<int> ValidarTitularAsync(AppDbContext context, int usuario, int titular)
     {
         if (usuario < BaseUsuario || usuario == titular)

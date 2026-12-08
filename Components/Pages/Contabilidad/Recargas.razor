@@ -13,6 +13,9 @@
 @using EmisorModel = Simetric.Models.Emisor
 @using Simetric.Services
 @inject PagoService PagoService
+@inject RecargasDocumentosService RecargasDocumentos
+@inject SessionStateService SesionVeterinaria
+@inject ISqlDataService DatosVeterinaria
 @inject NavigationManager Navigation
 @inject AuthenticationStateProvider AuthStateProvider
 @inject IDbContextFactory<AppDbContext> DbFactory
@@ -67,7 +70,7 @@
             </div>
 
             <div class="return-meta">
-                @if (compraRetornada is not null)
+                @if (compraRetornada?.SaldoAplicado == true)
                 {
                     <div class="return-pill">
                         <span>@(compraRetornada.EsIlimitado ? "Plan acreditado" : "Documentos acreditados")</span>
@@ -75,19 +78,19 @@
                     </div>
                 }
 
-                @if (!string.IsNullOrWhiteSpace(ReferenceRetorno))
+                @if (!string.IsNullOrWhiteSpace(compraRetornada?.Reference))
                 {
                     <div class="return-pill">
                         <span>Referencia</span>
-                        <strong>@ReferenceRetorno</strong>
+                        <strong>@compraRetornada.Reference</strong>
                     </div>
                 }
 
-                @if (!string.IsNullOrWhiteSpace(AuthorizationRetorno))
+                @if (!string.IsNullOrWhiteSpace(compraRetornada?.AuthorizationCode))
                 {
                     <div class="return-pill">
                         <span>Autorizacion</span>
-                        <strong>@AuthorizationRetorno</strong>
+                        <strong>@compraRetornada.AuthorizationCode</strong>
                     </div>
                 }
 
@@ -97,6 +100,10 @@
                         <i class="bi bi-file-earmark-pdf"></i>
                         Abrir PDF autorizado
                     </button>
+                }
+                @if (compraRetornada is { SaldoAplicado: false, IdTitular: > 0, DescripcionPagomedios: not null } pendiente)
+                {
+                    <a class="return-pdf-btn" href="@UrlVerificarRecarga(pendiente)">Verificar pago</a>
                 }
             </div>
 
@@ -633,8 +640,7 @@
         !string.IsNullOrWhiteSpace(AuthorizationRetorno) ||
         !string.IsNullOrWhiteSpace(CompraRetornoId);
 
-    private bool RetornoAprobado =>
-        string.Equals(EstadoRetorno, "aprobado", StringComparison.OrdinalIgnoreCase);
+    private bool RetornoAprobado => compraRetornada?.SaldoAplicado == true;
 
     private bool TieneErrorFacturaRetornada =>
         RetornoAprobado &&
@@ -1131,41 +1137,24 @@
             .AsNoTracking()
             .FirstOrDefaultAsync(item => item.IdUsuario == usuarioId);
 
-        usuarioActual = usuarioSesion;
-
-        emisorPagador = null;
-
-        if (usuarioSesion is not null)
-        {
-            var idUsuarioEmisor = usuarioSesion.estadoAsociado == true && usuarioSesion.idJefe is > 0
-                ? usuarioSesion.idJefe.Value
-                : usuarioId;
-
-            idUsuarioEmisor = await Simetric.Services.AlcanceCuentaVeterinaria.ValidarTitularAsync(context, usuarioId, idUsuarioEmisor);
-            if (idUsuarioEmisor != usuarioSesion.IdUsuario)
-            {
-                usuarioActual = await context.Usuarios
-                    .AsNoTracking()
-                    .FirstOrDefaultAsync(item => item.IdUsuario == idUsuarioEmisor);
-            }
-
-            emisorPagador = await context.Emisores
-                .AsNoTracking()
-                .Where(item => item.IdUsuario == idUsuarioEmisor && item.Estado)
-                .OrderByDescending(item => item.Codigo)
-                .FirstOrDefaultAsync();
-        }
-
-        usuarioCuentaDocumentos = usuarioActual;
+        var cuenta = await ResolverCuentaEmpresaAsync(context);
+        usuarioActual = usuarioCuentaDocumentos = cuenta.Titular > 0
+            ? await context.Usuarios.AsNoTracking().FirstOrDefaultAsync(item => item.IdUsuario == cuenta.Titular && item.Estado == true)
+            : null;
+        emisorPagador = usuarioActual is null ? null : await context.Emisores.AsNoTracking()
+            .Where(item => item.IdUsuario == cuenta.Titular && item.Estado)
+            .OrderByDescending(item => item.Codigo).FirstOrDefaultAsync();
         idsTransferenciasPendientes = (await NumericaBackOffice.ObtenerObservacionesTransferenciasPendientesAsync())
             .Select(ObtenerIdCompraDesdeTransferencia)
             .Where(id => !string.IsNullOrWhiteSpace(id))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         historialCompras = LeerHistorial(usuarioCuentaDocumentos?.HistorialComprasDocumentosJson);
-        compraRetornada = ObtenerCompraRetornada();
+        compraRetornada = RecargasDocumentosService.LeerHistorial(usuarioCuentaDocumentos?.HistorialComprasDocumentosJson)
+            .FirstOrDefault(item => item.Id == CompraRetornoId && (item.IdEmpresa is null || item.IdEmpresa == cuenta.Empresa));
         await EmisorOnboardingService.RefreshRequirementAsync(usuarioId);
-        emisionEstado = await EmisionControlService.ObtenerEstadoAsync(context, usuarioId);
+        if (usuarioCuentaDocumentos is not null)
+            emisionEstado = await EmisionControlService.ObtenerEstadoAsync(context, cuenta.Titular);
 
         if (RetornoAprobado && compraRetornada?.SaldoAplicado == true)
         {
@@ -1189,21 +1178,17 @@
         try
         {
             var compraPendiente = await CrearCompraPendienteAsync();
-            var notifyUrl = BuildNotifyUrl(compraPendiente.Id);
-            var request = BuildCompraRequest(notifyUrl, compraPendiente.CustomValue!);
+            var request = BuildCompraRequest(compraPendiente);
 
-            resultadoPago = await PagoService.SendJsonAsync(
-                HttpMethod.Post,
-                "/payment-requests",
-                request);
+            resultadoPago = await PagoService.CrearSolicitudRecargaAsync(request);
 
-            if (resultadoPago.IsSuccess && !string.IsNullOrWhiteSpace(resultadoPago.PaymentUrl))
+            if (resultadoPago.IsSuccess && Uri.TryCreate(resultadoPago.PaymentUrl, UriKind.Absolute, out var urlPago) &&
+                urlPago.Scheme == Uri.UriSchemeHttps)
             {
-                Navigation.NavigateTo(resultadoPago.PaymentUrl, forceLoad: true);
+                Navigation.NavigateTo(urlPago.AbsoluteUri, forceLoad: true);
                 return;
             }
 
-            await EliminarCompraPendienteAsync(compraPendiente.Id);
             mensajePago = resultadoPago.IsSuccess
                 ? "Pagomedios respondio, pero no devolvio la URL del checkout."
                 : resultadoPago.ErrorMessage ?? "No se pudo procesar la recarga.";
@@ -1295,10 +1280,8 @@
         return true;
     }
 
-    private PagomediosRequest BuildCompraRequest(string notifyUrl, string customValue)
+    private PagomediosRequest BuildCompraRequest(CompraDocumentosHistorialItem compra)
     {
-        var total = decimal.Round(montoInput, 2, MidpointRounding.AwayFromZero);
-
         return new PagomediosRequest
         {
             Integration = true,
@@ -1313,15 +1296,13 @@
                 Type = ObtenerTipoClientePagomedios()
             },
             GenerateInvoice = 0,
-            Description = EsPlanIlimitado
-                ? "Plan E-FORVETS de documentos ilimitados por 1 año"
-                : $"Recarga de {docsInput} documentos E-FORVETS",
-            Amount = total,
-            AmountWithTax = SubtotalGravado,
+            Description = compra.DescripcionPagomedios!,
+            Amount = compra.MontoTotal,
+            AmountWithTax = EFactDocumentPricing.CalcularSubtotalDesdeTotal(compra.MontoTotal),
             AmountWithoutTax = 0m,
-            TaxValue = IvaTotal,
-            NotifyUrl = notifyUrl,
-            CustomValue = customValue,
+            TaxValue = EFactDocumentPricing.CalcularIvaDesdeTotal(compra.MontoTotal),
+            NotifyUrl = UrlVerificarRecarga(compra),
+            CustomValue = compra.CustomValue!,
             HasCards = 0,
             HasDeUna = 1,
             HasPaypal = 0,
@@ -1329,79 +1310,91 @@
         };
     }
 
-    private string BuildNotifyUrl(string compraId)
+    private string UrlVerificarRecarga(CompraDocumentosHistorialItem compra)
     {
-        var userId = usuarioCuentaDocumentos?.IdUsuario ?? usuarioActual?.IdUsuario ?? 0;
-        var baseUri = Navigation.ToAbsoluteUri("/api/pagomedios/notificacion-compra-documentos").ToString().TrimEnd('/');
-        return $"{baseUri}?uid={userId}&purchase={Uri.EscapeDataString(compraId)}";
+        var url = Navigation.ToAbsoluteUri("/api/pagomedios/notificacion-compra-documentos");
+        return $"{url}?uid={compra.IdTitular}&purchase={Uri.EscapeDataString(compra.Id)}";
     }
 
-    private string BuildCustomValue(string compraId)
+    private async Task<(int Empresa, int Titular)> ResolverCuentaEmpresaAsync(AppDbContext context)
     {
-        var userId = usuarioCuentaDocumentos?.IdUsuario ?? usuarioActual?.IdUsuario ?? 0;
-        var plan = EsPlanIlimitado ? "|plan:ilimitado-anual" : string.Empty;
-        return $"recarga-documentos|purchase:{compraId}|user:{userId}|docs:{docsInput}|total:{montoInput.ToString("0.00", CultureInfo.InvariantCulture)}{plan}";
+        if (!SesionVeterinaria.IsAuthenticated) return (0, 0);
+
+        var empresa = await DatosVeterinaria.ExecuteScalarAsync<int>(@"
+            SELECT u.idEmpresa FROM dbo.vt_usuarios u
+            JOIN dbo.vt_localidades l ON l.idEmpresa = u.idEmpresa AND l.loc_id = @Localidad
+            WHERE u.user_numero = @Usuario AND u.user_estado = 'A' AND ISNULL(l.loc_estado, 'A') = 'A'
+              AND
+            " + HosvetKardex.Web.Services.AuthService.AlcanceLocalidadUsuario,
+            new { Usuario = SesionVeterinaria.IdUser, Localidad = SesionVeterinaria.Localidad });
+        var titular = await context.EContaxEmpresas.Where(e => e.IdEmpresa == empresa && e.Estado)
+            .Select(e => e.IdTitular).FirstOrDefaultAsync();
+        return (empresa, titular ?? 0);
     }
 
     private async Task<CompraDocumentosHistorialItem> CrearCompraPendienteAsync(bool esTransferencia = false)
     {
-        var userId = usuarioCuentaDocumentos?.IdUsuario ?? usuarioActual?.IdUsuario ?? 0;
+        await using var consulta = await DbFactory.CreateDbContextAsync();
+        var (empresa, titular) = await ResolverCuentaEmpresaAsync(consulta);
+        if (empresa <= 0 || titular <= 0 || titular != usuarioCuentaDocumentos?.IdUsuario)
+            throw new InvalidOperationException("No se pudo identificar al titular activo de la empresa.");
+
         var compraId = Guid.NewGuid().ToString("N");
-        var customValue = BuildCustomValue(compraId);
         var compra = new CompraDocumentosHistorialItem
         {
             Id = compraId,
             Fecha = DateTime.Now,
             Documentos = docsInput,
             MontoTotal = decimal.Round(montoInput, 2, MidpointRounding.AwayFromZero),
+            IdEmpresa = empresa,
+            IdTitular = titular,
             Estado = "Pendiente",
             Descripcion = EsPlanIlimitado
                 ? "Plan de documentos ilimitados por 1 año"
                 : $"Recarga de {docsInput} documentos E-FORVETS",
-            CustomValue = customValue,
+            CustomValue = $"recarga-documentos|purchase:{compraId}|user:{titular}|empresa:{empresa}",
             FormaPago = esTransferencia ? "Transferencia" : "DeUna",
             EmailDestino = ObtenerCorreoPagador(),
             EsIlimitado = EsPlanIlimitado
         };
 
-        await using var context = await DbFactory.CreateDbContextAsync();
-        var usuario = await context.Usuarios.FirstOrDefaultAsync(item => item.IdUsuario == userId)
-            ?? throw new InvalidOperationException("No se pudo identificar la cuenta que recibira los documentos.");
+        if (!esTransferencia)
+            compra.DescripcionPagomedios = $"{compra.Descripcion} | E-FORVETS #{compraId}";
 
-        var estadoEmision = await EmisionControlService.ObtenerEstadoAsync(context, userId);
-        if (estadoEmision.PlanIlimitadoActivo)
+        var historial = await RecargasDocumentos.ActualizarCuentaAsync(titular, async (context, usuario) =>
         {
-            throw new InvalidOperationException(MensajeRecargaBloqueadaPlanIlimitado);
-        }
+            if (usuario?.Estado != true || !await context.EContaxEmpresas.AnyAsync(e =>
+                    e.IdEmpresa == empresa && e.IdTitular == titular && e.Estado))
+                throw new InvalidOperationException("No se pudo identificar la cuenta que recibirá los documentos.");
 
-        var historial = LeerHistorial(usuario.HistorialComprasDocumentosJson);
-        historial.Insert(0, compra);
-        usuario.HistorialComprasDocumentosJson = SerializarHistorial(historial);
-        await context.SaveChangesAsync();
+            var items = RecargasDocumentosService.LeerHistorial(usuario.HistorialComprasDocumentosJson);
+            if (!items.Any(item => item.Id == compra.Id))
+            {
+                var estadoEmision = await EmisionControlService.ObtenerEstadoAsync(context, titular);
+                if (estadoEmision.PlanIlimitadoActivo)
+                    throw new InvalidOperationException(MensajeRecargaBloqueadaPlanIlimitado);
 
-        historialCompras = historial;
+                items.Insert(0, compra);
+                RecargasDocumentosService.GuardarHistorial(usuario, items);
+            }
+            return items;
+        });
+
+        historialCompras = historial.Where(item => !EsCompraDeUnaNoPagada(item)).ToList();
         return compra;
     }
 
     private async Task EliminarCompraPendienteAsync(string compraId)
     {
-        var userId = usuarioCuentaDocumentos?.IdUsuario ?? usuarioActual?.IdUsuario ?? 0;
-
-        await using var context = await DbFactory.CreateDbContextAsync();
-        var usuario = await context.Usuarios.FirstOrDefaultAsync(item => item.IdUsuario == userId);
-        if (usuario is null)
+        if (usuarioCuentaDocumentos?.IdUsuario is not > 0) return;
+        var historial = await RecargasDocumentos.ActualizarCuentaAsync(usuarioCuentaDocumentos.IdUsuario, (_, usuario) =>
         {
-            return;
-        }
-
-        var historial = LeerHistorial(usuario.HistorialComprasDocumentosJson);
-        historial.RemoveAll(item =>
-            !item.SaldoAplicado &&
-            string.Equals(item.Id, compraId, StringComparison.OrdinalIgnoreCase));
-
-        usuario.HistorialComprasDocumentosJson = SerializarHistorial(historial);
-        await context.SaveChangesAsync();
-        historialCompras = historial;
+            var items = RecargasDocumentosService.LeerHistorial(usuario?.HistorialComprasDocumentosJson);
+            if (usuario is not null && items.RemoveAll(item => !item.SaldoAplicado && item.Id == compraId) > 0)
+                RecargasDocumentosService.GuardarHistorial(usuario, items);
+            return Task.FromResult(items);
+        });
+        historialCompras = historial.Where(item => !EsCompraDeUnaNoPagada(item)).ToList();
     }
 
     private string ObtenerDocumentoBasePagador()
@@ -1665,47 +1658,6 @@
         (item.Estado ?? string.Empty).Contains("aprob", StringComparison.OrdinalIgnoreCase) ||
         (item.Estado ?? string.Empty).Contains("autoriz", StringComparison.OrdinalIgnoreCase) ||
         (item.Estado ?? string.Empty).Contains("pag", StringComparison.OrdinalIgnoreCase);
-
-    private static string SerializarHistorial(List<CompraDocumentosHistorialItem> historial)
-    {
-        var historialNormalizado = historial
-            .OrderByDescending(item => item.Fecha)
-            .Take(40)
-            .ToList();
-
-        var planPermanente = historial
-            .Where(item => item.SaldoAplicado && item.EsIlimitado && item.EsPermanente)
-            .OrderByDescending(item => item.Fecha)
-            .FirstOrDefault();
-
-        if (planPermanente is not null && !historialNormalizado.Contains(planPermanente))
-        {
-            if (historialNormalizado.Count >= 40)
-            {
-                historialNormalizado.RemoveAt(historialNormalizado.Count - 1);
-            }
-
-            historialNormalizado.Add(planPermanente);
-        }
-
-        return JsonSerializer.Serialize(historialNormalizado, HistorialJsonOptions);
-    }
-
-    private CompraDocumentosHistorialItem? ObtenerCompraRetornada()
-    {
-        if (historialCompras.Count == 0)
-        {
-            return null;
-        }
-
-        return historialCompras.FirstOrDefault(item =>
-            (!string.IsNullOrWhiteSpace(CompraRetornoId) &&
-             string.Equals(item.Id, CompraRetornoId, StringComparison.OrdinalIgnoreCase)) ||
-            (!string.IsNullOrWhiteSpace(ReferenceRetorno) &&
-             string.Equals(item.Reference, ReferenceRetorno, StringComparison.OrdinalIgnoreCase)) ||
-            (!string.IsNullOrWhiteSpace(AuthorizationRetorno) &&
-             string.Equals(item.AuthorizationCode, AuthorizationRetorno, StringComparison.OrdinalIgnoreCase)));
-    }
 
     private static string ObtenerClaseEstado(string? estado)
     {
