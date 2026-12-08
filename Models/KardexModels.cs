@@ -38,6 +38,7 @@ public class MenuItemModel
     public int OrdenMenu { get; set; }
     public bool OrganizacionPersonalizada { get; set; }
     public string? Url { get; set; }
+    public string? Icono { get; set; }
     public List<MenuItemModel> Children { get; set; } = [];
 }
 

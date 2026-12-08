@@ -732,6 +732,7 @@
 
     private static string ObtenerIconoMenu(MenuItemModel menu)
     {
+        if (!string.IsNullOrWhiteSpace(menu.Icono)) return menu.Icono;
         var url = (menu.Url ?? string.Empty).ToLowerInvariant();
         var desc = (menu.Descripcion ?? string.Empty).ToLowerInvariant();
         if (url.StartsWith("dashboard") || desc.Contains("dashboard")) return "dashboard";

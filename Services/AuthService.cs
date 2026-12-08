@@ -1661,7 +1661,8 @@ public class AuthService : IAuthService
             PadreNuevoMenu = m.PadreNuevoMenu,
             Habilitado = m.Habilitado,
             OrdenMenu = m.OrdenMenu,
-            Url = m.Url
+            Url = m.Url,
+            Icono = m.Icono
         }));
 
         if (activar)
