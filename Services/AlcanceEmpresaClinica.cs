@@ -24,6 +24,23 @@ internal static class AlcanceEmpresaClinica
         return FiltroCatalogo(referencia, "@Empresa", predeterminado, tieneEmpresa);
     }
 
+    internal static string SeleccionarEspecialidadCirugia(string idMedico) => $"""
+        SELECT TOP (1) @IdEsp = e.es_id,
+            @Prefijo = CASE WHEN opcion.Prioridad < 2 THEN ISNULL(NULLIF(RTRIM(e.es_codigo), ''), 'CIR') ELSE 'CIR' END
+        FROM dbo.vt_especialidades e
+        LEFT JOIN dbo.vt_usuarios medico ON medico.user_numero = {idMedico} AND medico.idEmpresa = @EmpresaCirugia
+        CROSS APPLY (VALUES (CASE
+            WHEN UPPER(RTRIM(e.es_codigo)) = 'CIR' THEN 0
+            WHEN UPPER(e.es_descripcion) LIKE '%CIRUG%' THEN 1
+            WHEN e.es_id = medico.user_esp_numero THEN 2
+            WHEN e.es_id = 1 THEN 3
+        END)) opcion(Prioridad)
+        WHERE opcion.Prioridad IS NOT NULL AND ISNULL(e.es_estado, 'A') = 'A'
+          AND {FiltroCatalogo("e", "@EmpresaCirugia", AdministracionClinicaService.FiltroPredeterminado("especialidades", "e.es_id"))}
+        ORDER BY CASE WHEN opcion.Prioridad < 2 AND e.idEmpresa = @EmpresaCirugia THEN 0 ELSE 1 END,
+                 opcion.Prioridad, e.es_id;
+        """;
+
     internal const string Empresa = """
         SELECT actor.idEmpresa
         FROM dbo.vt_usuarios actor
