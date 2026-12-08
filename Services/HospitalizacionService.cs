@@ -52,6 +52,7 @@ public interface IHospitalizacionService
     // 4. Bandeja e Ingreso a Hospitalización
     Task<List<OrdenHospitalizacionColaDto>> ObtenerColaHospitalizacionAsync(string? filtro = null, int? idLocalidad = null);
     Task<Dictionary<int, TiemposEtapasOrdenDto>> ObtenerTiemposEtapasOrdenesAsync(IEnumerable<int> idsOrdenes);
+    Task<PrefacturacionResumenDto> ObtenerPrefacturacionAcumuladaAsync(int idOrden);
     Task<IngresoHospitalizacionDto> ObtenerIngresoHospitalizacionAsync(int idOrden, int nhcl);
     Task GuardarIngresoHospitalizacionAsync(IngresoHospitalizacionDto dto, int idUsuario);
     Task<(bool TieneDatosCirugia, bool TieneDatosHospitalizacion)> VerificarDatosModulosOrdenAsync(int idOrden, int nhcl);
@@ -1958,6 +1959,173 @@ public partial class HospitalizacionService : IHospitalizacionService
 
         var rows = await _db.QueryAsync<TiemposEtapasOrdenDto>(sql, new { Ids = ids });
         return rows.ToDictionary(r => r.IdOrden, r => r);
+    }
+
+    private sealed class PrefacturacionLineaRaw
+    {
+        public string Origen { get; set; } = string.Empty;
+        public int CodigoProducto { get; set; }
+        public string CodigoPrincipal { get; set; } = string.Empty;
+        public string NombreProducto { get; set; } = string.Empty;
+        public string UnidadMedida { get; set; } = "UNIDAD";
+        public decimal Cantidad { get; set; }
+        public decimal PrecioUnitario { get; set; }
+        public string CodigoImpuestoSri { get; set; } = "2";
+        public string PorcentajeImpuestoRaw { get; set; } = string.Empty;
+    }
+
+    private static decimal ResolverPorcentajeIvaPrefactura(string? codigoImpuesto, string? porcentajeRaw)
+    {
+        var cod = (codigoImpuesto ?? string.Empty).Trim();
+        var raw = (porcentajeRaw ?? string.Empty).Trim().Replace("%", "");
+        if (cod != "2") return 0m;
+        return raw switch
+        {
+            "0" or "6" or "7" or "" => 0m,
+            "2" => 12m,
+            "3" => 14m,
+            "4" => 15m,
+            "5" => 5m,
+            _ when decimal.TryParse(raw, NumberStyles.Any, CultureInfo.InvariantCulture, out var pct) && pct >= 0m && pct <= 30m => pct,
+            _ => 15m
+        };
+    }
+
+    public async Task<PrefacturacionResumenDto> ObtenerPrefacturacionAcumuladaAsync(int idOrden)
+    {
+        var resumen = new PrefacturacionResumenDto { IdOrden = idOrden };
+        if (idOrden <= 0 || !_session.IsAuthenticated) return resumen;
+
+        const string sql = @"
+            ;WITH SalidasNetas AS (
+                SELECT
+                    d.Origen,
+                    d.IdRegistro,
+                    MAX(d.CodigoProducto) AS CodigoProducto,
+                    SUM(CASE WHEN d.Cantidad - ISNULL(d.Devuelto, 0) - ISNULL(d.Merma, 0) > 0
+                             THEN d.Cantidad - ISNULL(d.Devuelto, 0) - ISNULL(d.Merma, 0)
+                             ELSE 0 END) AS CantidadNeta
+                FROM dbo.vt_salidaClinicaLote d WITH (NOLOCK)
+                WHERE d.IdOrden = @IdOrden
+                GROUP BY d.Origen, d.IdRegistro
+            ),
+            Consumos AS (
+                -- 1. Consumos entregados desde Monitoreo / Ficha 24h (hvt_cabMonitoreoMedBC)
+                SELECT
+                    'Ficha 24h' AS Origen,
+                    COALESCE(NULLIF(s.CodigoProducto, 0), NULLIF(TRY_CAST(m.med_iddinamics AS INT), 0), prMatch.CODIGO, 0) AS CodigoProducto,
+                    ISNULL(RTRIM(m.codigoprod), '') AS CodigoFallback,
+                    ISNULL(RTRIM(m.proddescripcion), '') AS NombreFallback,
+                    'UNIDAD' AS UnidadFallback,
+                    CAST(COALESCE(s.CantidadNeta, ISNULL(m.cantprod, 0)) AS DECIMAL(18,4)) AS Cantidad,
+                    CAST(ISNULL(m.precioprod, 0) AS DECIMAL(18,4)) AS PrecioFallback
+                FROM dbo.hvt_cabMonitoreoMedBC m WITH (NOLOCK)
+                LEFT JOIN SalidasNetas s ON s.Origen = 'MON' AND s.IdRegistro = m.id
+                OUTER APPLY (
+                    SELECT TOP 1 p2.CODIGO
+                    FROM VeterinariaFacturacion.dbo.PRODUCTO p2 WITH (NOLOCK)
+                    WHERE p2.CODIGO_PRINCIPAL = m.codigoprod OR CAST(p2.CODIGO AS VARCHAR(50)) = m.codigoprod
+                ) prMatch
+                WHERE m.ordenId = @IdOrden
+                  AND m.modulo = 'Monitoreo'
+                  AND ISNULL(m.estado, 'A') = 'A'
+                  AND (m.grupo = 'ENTREGADO' OR s.CantidadNeta > 0)
+                  AND COALESCE(s.CantidadNeta, ISNULL(m.cantprod, 0)) > 0
+
+                UNION ALL
+
+                -- 2. Consumos descargados de Ficha 24h, Quirófano (tras Finalizar cirugía) y Recuperación (qvt_productosUtilizados)
+                SELECT
+                    CASE
+                        WHEN q.modulo IN ('EnfermeriaIng', 'FichaHospital') THEN 'Ficha 24h'
+                        WHEN q.modulo IN ('Recuperacion', 'SalaRecuperacion', 'PostOperatorio', 'Recuperacion-Fluido') THEN 'Recuperación'
+                        WHEN q.modulo IN ('Vacunacion', 'Desparasitacion', 'Antiparasitario') THEN 'Procedimientos'
+                        ELSE 'Quirófano / Cirugía'
+                    END AS Origen,
+                    COALESCE(NULLIF(s.CodigoProducto, 0), prMatch.CODIGO, 0) AS CodigoProducto,
+                    ISNULL(RTRIM(CONVERT(VARCHAR(50), q.codigoprod)), '') AS CodigoFallback,
+                    ISNULL(RTRIM(q.proddescripcion), '') AS NombreFallback,
+                    'UNIDAD' AS UnidadFallback,
+                    CAST(COALESCE(s.CantidadNeta, ISNULL(q.cantprod, 0)) AS DECIMAL(18,4)) AS Cantidad,
+                    CAST(ISNULL(q.precioprod, 0) AS DECIMAL(18,4)) AS PrecioFallback
+                FROM dbo.qvt_productosUtilizados q WITH (NOLOCK)
+                LEFT JOIN SalidasNetas s ON s.Origen = 'QUI' AND s.IdRegistro = q.id
+                OUTER APPLY (
+                    SELECT TOP 1 p2.CODIGO
+                    FROM VeterinariaFacturacion.dbo.PRODUCTO p2 WITH (NOLOCK)
+                    WHERE p2.CODIGO_PRINCIPAL = CONVERT(VARCHAR(50), q.codigoprod)
+                       OR CAST(p2.CODIGO AS VARCHAR(50)) = CONVERT(VARCHAR(50), q.codigoprod)
+                ) prMatch
+                WHERE q.ordenId = @IdOrden
+                  AND ISNULL(q.estado, 'Vigente') IN ('Vigente', 'A')
+                  AND (s.CantidadNeta > 0 OR ISNULL(q.observaciones, '') LIKE '%[[]FARMACIA:ENTREGADO]%')
+                  AND COALESCE(s.CantidadNeta, ISNULL(q.cantprod, 0)) > 0
+
+                UNION ALL
+
+                -- 3. Medicación aplicada en consulta (ya descargada al guardar SOAP)
+                SELECT
+                    'Consulta' AS Origen,
+                    ISNULL(vm.med_idProdu, 0) AS CodigoProducto,
+                    CAST(ISNULL(vm.med_idProdu, 0) AS VARCHAR(50)) AS CodigoFallback,
+                    ISNULL(RTRIM(vm.med_otroMedicamento), '') AS NombreFallback,
+                    'UNIDAD' AS UnidadFallback,
+                    CAST(ISNULL(vm.med_cantidad, 0) AS DECIMAL(18,4)) AS Cantidad,
+                    CAST(0 AS DECIMAL(18,4)) AS PrecioFallback
+                FROM dbo.vt_medicinas vm WITH (NOLOCK)
+                WHERE vm.med_id_orden = @IdOrden
+                  AND LTRIM(RTRIM(ISNULL(vm.med_tipo, ''))) = 'C'
+                  AND LTRIM(RTRIM(ISNULL(vm.med_estado, ''))) = 'Descargado'
+                  AND CAST(ISNULL(vm.med_cantidad, 0) AS DECIMAL(18,4)) > 0
+            )
+            SELECT
+                c.Origen,
+                c.CodigoProducto,
+                COALESCE(NULLIF(LTRIM(RTRIM(pr.CODIGO_PRINCIPAL)), ''), NULLIF(c.CodigoFallback, ''), CAST(c.CodigoProducto AS VARCHAR(50))) AS CodigoPrincipal,
+                COALESCE(NULLIF(LTRIM(RTRIM(pr.NOMBRE)), ''), NULLIF(c.NombreFallback, ''), 'Producto') AS NombreProducto,
+                COALESCE(NULLIF(LTRIM(RTRIM(pr.UNIDAD_MEDIDA)), ''), c.UnidadFallback, 'UNIDAD') AS UnidadMedida,
+                c.Cantidad,
+                CASE
+                    WHEN ISNULL(pr.VALOR_UNITARIO, 0) > 0 AND ISNULL(pr.FACTOR_CONVERSION_INVENTARIO, 1) > 1
+                        THEN CAST(ROUND(pr.VALOR_UNITARIO / pr.FACTOR_CONVERSION_INVENTARIO, 4) AS DECIMAL(18,4))
+                    WHEN ISNULL(pr.VALOR_UNITARIO, 0) > 0
+                        THEN CAST(pr.VALOR_UNITARIO AS DECIMAL(18,4))
+                    ELSE c.PrecioFallback
+                END AS PrecioUnitario,
+                ISNULL(RTRIM(pr.CODIGOIMPUESTO), '2') AS CodigoImpuestoSri,
+                ISNULL(RTRIM(pr.PORCENTAJEIMPUESTO), '') AS PorcentajeImpuestoRaw
+            FROM Consumos c
+            LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO pr WITH (NOLOCK) ON pr.CODIGO = c.CodigoProducto;";
+
+        var lineas = (await _db.QueryAsync<PrefacturacionLineaRaw>(sql, new { IdOrden = idOrden })).ToList();
+
+        resumen.Items = lineas
+            .GroupBy(x => x.CodigoProducto > 0
+                ? $"ID:{x.CodigoProducto}"
+                : $"TXT:{x.NombreProducto.Trim().ToUpperInvariant()}|{x.UnidadMedida.Trim().ToUpperInvariant()}")
+            .Select(g =>
+            {
+                var first = g.First();
+                var precio = g.Select(x => x.PrecioUnitario).FirstOrDefault(p => p > 0m);
+                var ivaPct = ResolverPorcentajeIvaPrefactura(first.CodigoImpuestoSri, first.PorcentajeImpuestoRaw);
+                var origenes = string.Join(", ", g.Select(x => x.Origen).Where(o => !string.IsNullOrWhiteSpace(o)).Distinct());
+                return new PrefacturacionItemAcumuladoDto
+                {
+                    CodigoProducto = first.CodigoProducto,
+                    CodigoPrincipal = first.CodigoPrincipal,
+                    NombreProducto = first.NombreProducto,
+                    UnidadMedida = first.UnidadMedida,
+                    CantidadTotal = g.Sum(x => x.Cantidad),
+                    VecesAplicado = g.Count(),
+                    Origenes = origenes,
+                    PrecioUnitario = precio,
+                    PorcentajeIva = ivaPct
+                };
+            })
+            .OrderBy(x => x.NombreProducto)
+            .ToList();
+
+        return resumen;
     }
 
     public async Task<IngresoHospitalizacionDto> ObtenerIngresoHospitalizacionAsync(int idOrden, int nhcl)

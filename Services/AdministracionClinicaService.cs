@@ -137,7 +137,31 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
                 "UPDATE vt_ingreso SET ingreso=@Descripcion, estado=@Estado WHERE id=@Id",
                 "UPDATE vt_ingreso SET estado=@Estado WHERE id=@Id",
                 "SELECT COUNT(1) FROM vt_pacientes WHERE ISNULL(tue_categoria,0) = @Id",
-                "DELETE FROM vt_ingreso WHERE id = @Id")
+                "DELETE FROM vt_ingreso WHERE id = @Id"),
+            ["tipos-sangre"] = new("Tipos de sangre",
+                @"SELECT ts.id AS Id, RTRIM(ts.tipo_sangre) AS Descripcion, ISNULL(ts.estado, 'A') AS Estado,
+                         ts.especie_id AS IdPadre, RTRIM(e.especie_descripcion) AS PadreDescripcion,
+                         CAST(ISNULL(ts.es_predeterminado, 0) AS bit) AS EsPredeterminado
+                  FROM dbo.vt_tipos_sangre_especie ts
+                  INNER JOIN dbo.vt_especie e ON e.especie_id = ts.especie_id
+                  ORDER BY e.especie_descripcion, ts.tipo_sangre",
+                @"IF EXISTS (SELECT 1 FROM dbo.vt_tipos_sangre_especie WHERE especie_id = @IdPadre AND tipo_sangre = @Descripcion AND ISNULL(idEmpresa, 1) = ISNULL(@IdEmpresa, 1))
+                      UPDATE dbo.vt_tipos_sangre_especie SET estado = @Estado WHERE especie_id = @IdPadre AND tipo_sangre = @Descripcion AND ISNULL(idEmpresa, 1) = ISNULL(@IdEmpresa, 1);
+                  ELSE
+                      INSERT INTO dbo.vt_tipos_sangre_especie (especie_id, tipo_sangre, estado, es_predeterminado, idEmpresa)
+                      VALUES (@IdPadre, @Descripcion, @Estado, 0, @IdEmpresa);",
+                @"UPDATE dbo.vt_tipos_sangre_especie
+                  SET tipo_sangre = @Descripcion, especie_id = @IdPadre, estado = @Estado
+                  WHERE id = @Id;",
+                "UPDATE dbo.vt_tipos_sangre_especie SET estado = @Estado WHERE id = @Id;",
+                @"SELECT COUNT(1)
+                  FROM dbo.vt_pacientes p
+                  INNER JOIN dbo.vt_tipos_sangre_especie ts ON ts.id = @Id
+                  WHERE p.mas_especie = ts.especie_id
+                    AND RTRIM(ISNULL(p.mas_tipo_sangre, '')) = RTRIM(ts.tipo_sangre)
+                    AND (ts.idEmpresa IS NULL OR p.idEmpresa = ts.idEmpresa)",
+                "DELETE FROM dbo.vt_tipos_sangre_especie WHERE id = @Id AND ISNULL(es_predeterminado, 0) = 0",
+                true)
         };
 
     public AdministracionClinicaService(ISqlDataService db, SessionStateService session)
@@ -160,9 +184,142 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
         .Select(x => new TipoCatalogoAdministrativo(x.Key, x.Value.Nombre, x.Value.RequierePadre))
         .ToList();
 
+    private bool _tiposSangreCatalogoPreparado;
+    private readonly HashSet<int> _empresasTiposSangreSembradas = [];
+
+    private async Task PrepararCatalogoTiposSangreAsync(int empresaId)
+    {
+        if (!_tiposSangreCatalogoPreparado)
+        {
+            await _db.ExecuteAsync("""
+                SET XACT_ABORT ON;
+                BEGIN TRANSACTION;
+                DECLARE @LockRes int;
+                EXEC @LockRes = sys.sp_getapplock @Resource = 'vt_tipos_sangre_especie.catalogo',
+                    @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;
+
+                IF OBJECT_ID('dbo.vt_tipos_sangre_especie', 'U') IS NULL
+                BEGIN
+                    CREATE TABLE dbo.vt_tipos_sangre_especie (
+                        id int IDENTITY(1,1) NOT NULL,
+                        especie_id int NOT NULL,
+                        tipo_sangre nvarchar(50) NOT NULL,
+                        estado char(1) NOT NULL CONSTRAINT DF_vt_tipos_sangre_estado DEFAULT ('A'),
+                        es_predeterminado bit NOT NULL CONSTRAINT DF_vt_tipos_sangre_pred DEFAULT (0),
+                        idEmpresa int NULL,
+                        CONSTRAINT PK_vt_tipos_sangre_especie PRIMARY KEY (id)
+                    );
+                END
+                ELSE
+                BEGIN
+                    IF COL_LENGTH('dbo.vt_tipos_sangre_especie', 'id') IS NULL
+                        ALTER TABLE dbo.vt_tipos_sangre_especie ADD id int IDENTITY(1,1) NOT NULL;
+                    IF COL_LENGTH('dbo.vt_tipos_sangre_especie', 'estado') IS NULL
+                        ALTER TABLE dbo.vt_tipos_sangre_especie ADD estado char(1) NOT NULL CONSTRAINT DF_vt_tipos_sangre_estado DEFAULT ('A');
+                    IF COL_LENGTH('dbo.vt_tipos_sangre_especie', 'es_predeterminado') IS NULL
+                        ALTER TABLE dbo.vt_tipos_sangre_especie ADD es_predeterminado bit NOT NULL CONSTRAINT DF_vt_tipos_sangre_pred DEFAULT (0);
+                    IF COL_LENGTH('dbo.vt_tipos_sangre_especie', 'idEmpresa') IS NULL
+                        ALTER TABLE dbo.vt_tipos_sangre_especie ADD idEmpresa int NULL;
+                END;
+
+                COMMIT TRANSACTION;
+                """);
+
+            // Si la tabla tenía PK compuesta (especie_id, tipo_sangre) sin idEmpresa, permitir mismos nombres en distintas empresas
+            await _db.ExecuteAsync("""
+                DECLARE @PkName sysname;
+                SELECT TOP 1 @PkName = kc.name
+                FROM sys.key_constraints kc
+                INNER JOIN sys.index_columns ic ON ic.object_id = kc.parent_object_id AND ic.index_id = kc.unique_index_id
+                INNER JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+                WHERE kc.parent_object_id = OBJECT_ID('dbo.vt_tipos_sangre_especie')
+                  AND kc.type = 'PK'
+                  AND c.name = 'especie_id';
+
+                IF @PkName IS NOT NULL
+                BEGIN
+                    DECLARE @DropSql nvarchar(300) = N'ALTER TABLE dbo.vt_tipos_sangre_especie DROP CONSTRAINT ' + QUOTENAME(@PkName) + N';';
+                    EXEC sys.sp_executesql @DropSql;
+                    ALTER TABLE dbo.vt_tipos_sangre_especie ADD CONSTRAINT PK_vt_tipos_sangre_especie PRIMARY KEY (id);
+                END;
+                """);
+
+            _tiposSangreCatalogoPreparado = true;
+        }
+
+        if (empresaId > 0 && _empresasTiposSangreSembradas.Add(empresaId))
+        {
+            var filtroEspecie = await AlcanceEmpresaClinica.FiltroCatalogoAsync(_db, "vt_especie", "e");
+            var sqlSembrar = $"""
+                ;WITH Predeterminados AS (
+                    SELECT e.especie_id, tipos.tipo_sangre
+                    FROM dbo.vt_especie e
+                    CROSS APPLY (VALUES
+                        (N'canino', N'DEA 1 positivo'),
+                        (N'canino', N'DEA 1 positivo débil'),
+                        (N'canino', N'DEA 1 negativo'),
+                        (N'canino', N'DEA 2'),
+                        (N'felino', N'A'),
+                        (N'felino', N'B'),
+                        (N'felino', N'AB')
+                    ) tipos(grupo, tipo_sangre)
+                    WHERE ({filtroEspecie})
+                      AND tipos.grupo = CASE
+                        WHEN LOWER(LTRIM(RTRIM(e.especie_descripcion))) IN
+                            (N'canino', N'caninos', N'perro', N'perros', N'canis lupus familiaris', N'canis familiaris') THEN N'canino'
+                        WHEN LOWER(LTRIM(RTRIM(e.especie_descripcion))) IN
+                            (N'felino', N'felinos', N'gato', N'gatos', N'felis catus') THEN N'felino'
+                    END
+                )
+                UPDATE ts
+                SET ts.es_predeterminado = 1
+                FROM dbo.vt_tipos_sangre_especie ts
+                INNER JOIN Predeterminados p
+                    ON p.especie_id = ts.especie_id
+                   AND ts.tipo_sangre COLLATE DATABASE_DEFAULT = p.tipo_sangre COLLATE DATABASE_DEFAULT
+                WHERE (ts.idEmpresa = @Empresa OR (ts.idEmpresa IS NULL AND @Empresa = {AlcanceEmpresaClinica.EmpresaHistorica}))
+                  AND ISNULL(ts.es_predeterminado, 0) = 0;
+
+                INSERT INTO dbo.vt_tipos_sangre_especie (especie_id, tipo_sangre, estado, es_predeterminado, idEmpresa)
+                SELECT e.especie_id, tipos.tipo_sangre, 'A', 1, @Empresa
+                FROM dbo.vt_especie e
+                CROSS APPLY (VALUES
+                    (N'canino', N'DEA 1 positivo'),
+                    (N'canino', N'DEA 1 positivo débil'),
+                    (N'canino', N'DEA 1 negativo'),
+                    (N'canino', N'DEA 2'),
+                    (N'felino', N'A'),
+                    (N'felino', N'B'),
+                    (N'felino', N'AB')
+                ) tipos(grupo, tipo_sangre)
+                WHERE ({filtroEspecie})
+                  AND tipos.grupo = CASE
+                    WHEN LOWER(LTRIM(RTRIM(e.especie_descripcion))) IN
+                        (N'canino', N'caninos', N'perro', N'perros', N'canis lupus familiaris', N'canis familiaris') THEN N'canino'
+                    WHEN LOWER(LTRIM(RTRIM(e.especie_descripcion))) IN
+                        (N'felino', N'felinos', N'gato', N'gatos', N'felis catus') THEN N'felino'
+                END
+                  AND NOT EXISTS (
+                      SELECT 1 FROM dbo.vt_tipos_sangre_especie ts
+                      WHERE ts.especie_id = e.especie_id
+                        AND ts.tipo_sangre COLLATE DATABASE_DEFAULT = tipos.tipo_sangre COLLATE DATABASE_DEFAULT
+                        AND (ts.idEmpresa = @Empresa OR (ts.idEmpresa IS NULL AND @Empresa = {AlcanceEmpresaClinica.EmpresaHistorica}))
+                  );
+                """;
+            await _db.ExecuteAsync(sqlSembrar, new { Empresa = empresaId });
+        }
+    }
+
     public async Task<List<CatalogoAdministrativoDto>> ObtenerCatalogoAsync(string tipo)
     {
         if (!_session.IsAuthenticated) return [];
+        var empresa = await _db.ExecuteScalarAsync<int?>(
+            AlcanceEmpresaClinica.Empresa, new { UsuarioEmpresa = _session.IdUser });
+        if (!empresa.HasValue) return [];
+
+        if (string.Equals(tipo, "tipos-sangre", StringComparison.OrdinalIgnoreCase))
+            await PrepararCatalogoTiposSangreAsync(empresa.Value);
+
         var config = ObtenerConfiguracion(tipo);
         var (tabla, referencia) = tipo.ToLowerInvariant() switch
         {
@@ -170,20 +327,19 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
             "razas" => ("vt_razas", "r"),
             "especialidades" => ("vt_especialidades", "vt_especialidades"),
             "clases" => ("vt_clase", "vt_clase"),
+            "tipos-sangre" => ("vt_tipos_sangre_especie", "ts"),
             _ => ("vt_ingreso", "vt_ingreso")
         };
-        var empresa = await _db.ExecuteScalarAsync<int?>(
-            AlcanceEmpresaClinica.Empresa, new { UsuarioEmpresa = _session.IdUser });
-        if (!empresa.HasValue) return [];
         var filtro = await AlcanceEmpresaClinica.FiltroCatalogoAsync(_db, tabla, referencia);
         if (config.RequierePadre)
             filtro += " AND " + await AlcanceEmpresaClinica.FiltroCatalogoAsync(_db, "vt_especie", "e");
         var orden = config.SelectSql.LastIndexOf(" ORDER BY ", StringComparison.OrdinalIgnoreCase);
         var sql = config.SelectSql.Insert(orden, $" WHERE {filtro}");
         var items = (await _db.QueryAsync<CatalogoAdministrativoDto>(sql, new { Empresa = empresa })).ToList();
-        foreach (var item in items)
+        if (!string.Equals(tipo, "tipos-sangre", StringComparison.OrdinalIgnoreCase))
         {
-            item.EsPredeterminado = EsPredeterminado(tipo, item.Id);
+            foreach (var item in items)
+                item.EsPredeterminado = EsPredeterminado(tipo, item.Id);
         }
         return items;
     }
@@ -195,6 +351,19 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
         if (string.IsNullOrWhiteSpace(item.Descripcion))
             return (false, "La descripción es obligatoria.");
 
+        var empresa = await _db.ExecuteScalarAsync<int?>(
+            AlcanceEmpresaClinica.Empresa, new { UsuarioEmpresa = _session.IdUser });
+        if (!empresa.HasValue)
+            return (false, "No se pudo identificar la empresa del usuario.");
+
+        var esTiposSangre = string.Equals(tipo, "tipos-sangre", StringComparison.OrdinalIgnoreCase);
+        if (esTiposSangre)
+        {
+            await PrepararCatalogoTiposSangreAsync(empresa.Value);
+            if (item.Descripcion.Trim().Length > 50)
+                return (false, "El tipo de sangre admite hasta 50 caracteres.");
+        }
+
         var config = ObtenerConfiguracion(tipo);
         if (config.RequierePadre && !item.IdPadre.HasValue)
             return (false, "Debe seleccionar una especie.");
@@ -202,14 +371,23 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
         item.Descripcion = item.Descripcion.Trim();
         item.Estado = item.Estado == "I" ? "I" : "A";
 
-        bool esPredeterminado = item.Id > 0 && EsPredeterminado(tipo, item.Id);
+        bool esPredeterminado = item.Id > 0 && (esTiposSangre
+            ? await _db.ExecuteScalarAsync<bool>("SELECT CAST(ISNULL(es_predeterminado, 0) AS bit) FROM dbo.vt_tipos_sangre_especie WHERE id = @Id;", new { item.Id })
+            : EsPredeterminado(tipo, item.Id));
         string sql = item.Id == 0
             ? config.InsertSql
             : (esPredeterminado ? config.UpdateEstadoPredeterminadoSql : config.UpdateSql);
 
         try
         {
-            await _db.ExecuteAsync(sql, item);
+            await _db.ExecuteAsync(sql, new
+            {
+                item.Id,
+                item.Descripcion,
+                item.Estado,
+                item.IdPadre,
+                IdEmpresa = empresa.Value
+            });
             string accion = item.Id == 0 ? "Creación" : (esPredeterminado ? "Cambio de estado" : "Actualización");
             await _db.RegistrarBitacoraAsync($"{accion} de {config.Nombre}: {item.Descripcion}", idUsuario);
             return (true, "Registro guardado correctamente.");
@@ -224,7 +402,18 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
     {
         if (!_session.EsAdministradorPlataforma || _session.IdUser != idUsuario)
             return (false, "Solo la administración de plataforma puede modificar estos catálogos.");
-        if (EsPredeterminado(tipo, id))
+        var esTiposSangre = string.Equals(tipo, "tipos-sangre", StringComparison.OrdinalIgnoreCase);
+        if (esTiposSangre)
+        {
+            var empresa = await _db.ExecuteScalarAsync<int?>(
+                AlcanceEmpresaClinica.Empresa, new { UsuarioEmpresa = _session.IdUser });
+            await PrepararCatalogoTiposSangreAsync(empresa ?? 1);
+        }
+
+        bool esPred = esTiposSangre
+            ? await _db.ExecuteScalarAsync<bool>("SELECT CAST(ISNULL(es_predeterminado, 0) AS bit) FROM dbo.vt_tipos_sangre_especie WHERE id = @Id;", new { Id = id })
+            : EsPredeterminado(tipo, id);
+        if (esPred)
         {
             return (false, "Los registros predeterminados del sistema no se pueden eliminar. Puede desactivarlos si no desea utilizarlos.");
         }

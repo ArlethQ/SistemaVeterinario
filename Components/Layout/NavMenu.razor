@@ -2,6 +2,7 @@
 @inject IAuthService AuthService
 @inject SessionStateService Session
 @inject NavigationManager Navigation
+@implements IDisposable
 
 <div class="nav-shell">
     <input id="menu-toggle" type="checkbox" class="menu-toggle" />
@@ -10,31 +11,10 @@
         <nav class="menu-tree" aria-label="Navegación del sistema">
             @if (_menusPersonalizados.Count > 0)
             {
-                @foreach (var grupo in _menusPersonalizados.Where(m => !TienePadreVisible(m)))
+                @foreach (var grupo in _menusPersonalizados.Where(m => !TienePadreVisible(m)).OrderBy(OrdenMenuPersonalizado))
                 {
-                    var hijos = _menusPersonalizados.Where(m => m.PadreNuevoMenu == grupo.SecNuevoMenu).ToList();
-                    @if (hijos.Count > 0)
-                    {
-                        <details>
-                            <summary><span>@grupo.Descripcion</span><i>⌄</i></summary>
-                            <div class="submenu">
-                                @if (!string.IsNullOrWhiteSpace(grupo.Url))
-                                {
-                                    <NavLink href="@grupo.Url">@grupo.Descripcion</NavLink>
-                                }
-                                @foreach (var hijo in hijos)
-                                {
-                                    <NavLink href="@hijo.Url">@hijo.Descripcion</NavLink>
-                                }
-                            </div>
-                        </details>
-                    }
-                    else if (!string.IsNullOrWhiteSpace(grupo.Url))
-                    {
-                        <NavLink class="menu-link" href="@grupo.Url">@grupo.Descripcion</NavLink>
-                    }
+                    @DibujarMenuPersonalizado(grupo)
                 }
-                <NavLink class="menu-link" href="farmacia"><MenuIcon Name="kardex" /><span>Farmacia y despacho</span></NavLink>
             }
             else
             {
@@ -662,14 +642,89 @@
 @code {
     private List<MenuItemModel> _menusPersonalizados = [];
 
-    protected override Task OnParametersSetAsync()
+    protected override void OnInitialized()
     {
-        _menusPersonalizados = [];
-        return Task.CompletedTask;
+        Session.OnMenusActualizados += RecargarMenusPersonalizadosAsync;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await CargarMenusPersonalizadosAsync();
+    }
+
+    private async Task RecargarMenusPersonalizadosAsync()
+    {
+        await CargarMenusPersonalizadosAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task CargarMenusPersonalizadosAsync()
+    {
+        _menusPersonalizados = Session.IsAuthenticated
+            ? await AuthService.ObtenerMenuLateralPersonalizadoAsync()
+            : [];
+    }
+
+    public void Dispose()
+    {
+        Session.OnMenusActualizados -= RecargarMenusPersonalizadosAsync;
     }
 
     private bool TienePadreVisible(MenuItemModel menu) =>
         _menusPersonalizados.Any(padre => padre.SecNuevoMenu == menu.PadreNuevoMenu && padre.Id != menu.Id);
+
+    private static int OrdenMenuPersonalizado(MenuItemModel menu) =>
+        menu.OrdenMenu > 0 ? menu.OrdenMenu : int.TryParse(menu.SecNuevoMenu, out var s) ? s : int.MaxValue;
+
+    private IEnumerable<MenuItemModel> HijosPersonalizados(MenuItemModel grupo) =>
+        _menusPersonalizados.Where(m => m.PadreNuevoMenu == grupo.SecNuevoMenu && m.Id != grupo.Id).OrderBy(OrdenMenuPersonalizado);
+
+    private bool TieneAccesoEnSubarbol(MenuItemModel menu)
+    {
+        if (!string.IsNullOrWhiteSpace(menu.Url) && TienePermiso(menu.Url)) return true;
+        return HijosPersonalizados(menu).Any(TieneAccesoEnSubarbol);
+    }
+
+    private RenderFragment DibujarMenuPersonalizado(MenuItemModel item) => __builder =>
+    {
+        if (!TieneAccesoEnSubarbol(item)) return;
+        var hijos = HijosPersonalizados(item).Where(TieneAccesoEnSubarbol).ToList();
+        if (hijos.Count > 0)
+        {
+            <details>
+                <summary><MenuIcon Name="@ObtenerIconoMenu(item)" /><span>@item.Descripcion</span><i>⌄</i></summary>
+                <div class="submenu">
+                    @if (!string.IsNullOrWhiteSpace(item.Url) && TienePermiso(item.Url))
+                    {
+                        <NavLink href="@item.Url">@item.Descripcion</NavLink>
+                    }
+                    @foreach (var hijo in hijos)
+                    {
+                        @DibujarMenuPersonalizado(hijo)
+                    }
+                </div>
+            </details>
+        }
+        else if (!string.IsNullOrWhiteSpace(item.Url) && TienePermiso(item.Url))
+        {
+            <NavLink class="menu-link" href="@item.Url"><MenuIcon Name="@ObtenerIconoMenu(item)" /><span>@item.Descripcion</span></NavLink>
+        }
+    };
+
+    private static string ObtenerIconoMenu(MenuItemModel menu)
+    {
+        var url = (menu.Url ?? string.Empty).ToLowerInvariant();
+        if (url.StartsWith("dashboard")) return "dashboard";
+        if (url.StartsWith("suscripciones") || url.StartsWith("contabilidad") || url.StartsWith("facturacion")) return "billing";
+        if (url.StartsWith("admision")) return "admission";
+        if (url.StartsWith("kardex") || url.StartsWith("hospitalizacion") || url.StartsWith("farmacia")) return "hospital";
+        if (url.StartsWith("quirofano")) return "surgery";
+        if (url.StartsWith("consulta") || url.StartsWith("seguimiento")) return "consultation";
+        if (url.StartsWith("diagnostico")) return "lab";
+        if (url.StartsWith("reportes")) return "reports";
+        if (url.StartsWith("administracion") || url.StartsWith("programacion")) return "settings";
+        return "kardex";
+    }
     private static readonly string[] RutasAdmision =
     [
         "admision/clientes-pacientes",

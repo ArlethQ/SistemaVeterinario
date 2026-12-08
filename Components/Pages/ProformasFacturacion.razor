@@ -2,6 +2,7 @@
 @using HosvetKardex.Web.Models
 @using HosvetKardex.Web.Services
 @inject IAdmisionFacturacionService AdmisionService
+@inject IHospitalizacionService HospitalizacionService
 @inject IFacturacionIntegradaService FacturacionIntegrada
 @inject IEFactCatalogService EFactCatalog
 @inject IReportExportService ReportService
@@ -23,13 +24,13 @@
             </small>
         </div>
         <div class="btn-group btn-group-sm">
-            <button class="btn @(_pestanaActiva == "PROFORMAS" ? "btn-dark" : "btn-outline-dark")" @onclick='() => _pestanaActiva = "PROFORMAS"'>
+            <button class="btn @(_pestanaActiva == "PROFORMAS" ? "btn-dark" : "btn-outline-dark")" @onclick='() => CambiarPestanaAsync("PROFORMAS")'>
                 <i class="bi bi-cash-coin me-1"></i>Proformas
             </button>
-            <button class="btn @(_pestanaActiva == "USUARIOS" ? "btn-dark" : "btn-outline-dark")" @onclick='() => _pestanaActiva = "USUARIOS"'>
+            <button class="btn @(_pestanaActiva == "USUARIOS" ? "btn-dark" : "btn-outline-dark")" @onclick='() => CambiarPestanaAsync("USUARIOS")'>
                 <i class="bi bi-person-gear me-1"></i>Usuarios y Especialistas
             </button>
-            <button class="btn @(_pestanaActiva == "BITACORA" ? "btn-dark" : "btn-outline-dark")" @onclick='() => _pestanaActiva = "BITACORA"'>
+            <button class="btn @(_pestanaActiva == "BITACORA" ? "btn-dark" : "btn-outline-dark")" @onclick='() => CambiarPestanaAsync("BITACORA")'>
                 <i class="bi bi-shield-check me-1"></i>Bitácora de Auditoría
             </button>
         </div>
@@ -279,6 +280,9 @@
                             </div>
                         </div>
                     </div>
+                    <div class="card border-0 shadow-sm mt-3">
+                        <PrefacturacionHospitalariaPanel @key="_proformaActual.IdOrden" IdOrden="@_proformaActual.IdOrden" />
+                    </div>
                 }
             </div>
         </div>
@@ -389,6 +393,34 @@
     private List<BitacoraAuditoriaDto> _bitacora = new();
     private List<CatalogoOperativoDto> _catalogoEFact = new();
 
+    private bool _usuariosCargados;
+    private bool _bitacoraCargada;
+
+    private async Task CambiarPestanaAsync(string pestana)
+    {
+        _pestanaActiva = pestana;
+        if (pestana == "USUARIOS" && !_usuariosCargados)
+        {
+            _usuarios = await AdmisionService.ObtenerUsuariosAsync();
+            _usuariosCargados = true;
+        }
+        else if (pestana == "BITACORA" && !_bitacoraCargada)
+        {
+            _bitacora = await AdmisionService.ObtenerBitacoraAsync(DateTime.Today.AddDays(-30), DateTime.Today);
+            _bitacoraCargada = true;
+        }
+    }
+
+    private async Task CargarCatalogoEFactEnSegundoPlanoAsync()
+    {
+        try
+        {
+            var prods = await EFactCatalog.ObtenerProductosAsync();
+            _catalogoEFact = prods.Where(p => p.Estado == "A").ToList();
+        }
+        catch { }
+    }
+
     protected override async Task OnInitializedAsync()
     {
         _cargandoInicial = true;
@@ -402,20 +434,12 @@
                 OrdenIdQuery = qOrden;
         }
 
-        try
-        {
-            var prods = await EFactCatalog.ObtenerProductosAsync();
-            _catalogoEFact = prods.Where(p => p.Estado == "A").ToList();
-        }
-        catch { }
-        _estadoIntegracion = await FacturacionIntegrada.ObtenerEstadoAsync();
+        _ = CargarCatalogoEFactEnSegundoPlanoAsync();
+        var tEst = FacturacionIntegrada.ObtenerEstadoAsync();
         var tProf = CargarProformasAsync();
-        var tUsr = AdmisionService.ObtenerUsuariosAsync();
-        var tBit = AdmisionService.ObtenerBitacoraAsync(DateTime.Today.AddDays(-30), DateTime.Today);
-        await Task.WhenAll(tProf, tUsr, tBit);
+        await Task.WhenAll(tEst, tProf);
 
-        _usuarios = await tUsr;
-        _bitacora = await tBit;
+        _estadoIntegracion = await tEst;
         _cargandoInicial = false;
     }
 
@@ -427,8 +451,32 @@
         {
             var idSolicitado = OrdenIdQuery;
             OrdenIdQuery = null;
-            _ordenesProforma = await AdmisionService.BuscarOrdenesParaProformaAsync(DateTime.Today.AddDays(-7), DateTime.Today,
-                idSolicitado?.ToString() ?? _filtroOrden);
+            var filtro = idSolicitado?.ToString() ?? _filtroOrden;
+            var tProf = AdmisionService.BuscarOrdenesParaProformaAsync(DateTime.Today.AddDays(-7), DateTime.Today, filtro);
+            var idLoc = SessionState.Localidad > 0 ? SessionState.Localidad : (int?)null;
+            var tCola = HospitalizacionService.ObtenerColaHospitalizacionAsync(filtro, idLoc);
+            await Task.WhenAll(tProf, tCola);
+
+            _ordenesProforma = await tProf;
+            var idsExistentes = _ordenesProforma.Select(x => x.IdOrden).ToHashSet();
+            foreach (var c in await tCola)
+            {
+                if (!idsExistentes.Contains(c.OrdenAtencionId))
+                {
+                    _ordenesProforma.Add(new OrdenProformaResumenDto
+                    {
+                        IdOrden = c.OrdenAtencionId,
+                        Nhcl = c.Nhcl,
+                        MascotaNombre = c.Paciente,
+                        ClienteNombre = c.Cliente,
+                        EtapaActual = c.TipoAtencionTexto,
+                        FacturadoBc = "N"
+                    });
+                    idsExistentes.Add(c.OrdenAtencionId);
+                }
+            }
+            _ordenesProforma = _ordenesProforma.OrderByDescending(x => x.IdOrden).ToList();
+
             var idActivo = idSolicitado ?? _ordenesProforma.FirstOrDefault()?.IdOrden;
             if (idActivo.HasValue)
                 await SeleccionarOrdenProforma(idActivo.Value);

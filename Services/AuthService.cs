@@ -70,9 +70,13 @@ public class SessionStateService
 
     public event Action? OnChange;
     public event Func<Task>? OnLocalidadesActualizadas;
+    public event Func<Task>? OnMenusActualizados;
 
     public Task NotificarLocalidadesActualizadasAsync() =>
         OnLocalidadesActualizadas?.Invoke() ?? Task.CompletedTask;
+
+    public Task NotificarMenusActualizadosAsync() =>
+        OnMenusActualizados?.Invoke() ?? Task.CompletedTask;
 
     public async Task SetSessionAsync(UsuarioModel user, int localidad = 1, string localidadDesc = "HOSPITAL DE ESPECIALIDADES VETERINARIAS")
     {
@@ -274,6 +278,12 @@ public interface IAuthService
     Task<bool> GuardarMenuAsync(MenuItemModel menu, int adminId);
     Task<bool> GuardarOrdenMenusAsync(IReadOnlyCollection<MenuItemModel> menus, int adminId);
     Task<(bool Exito, string Mensaje)> EliminarMenuAsync(int menuId, int adminId);
+    Task<List<MenuItemModel>> ObtenerMenuLateralPersonalizadoAsync();
+    Task<List<MenuPlantillaModel>> ObtenerPlantillasMenuAsync();
+    Task<(bool Exito, string Mensaje, int? Id)> GuardarPlantillaMenuAsync(string nombre, string? descripcion, IReadOnlyCollection<MenuItemModel> items, int? idExistente, bool activar, int adminId);
+    Task<(bool Exito, string Mensaje)> ActivarPlantillaMenuAsync(int plantillaId, int adminId);
+    Task<(bool Exito, string Mensaje)> DesactivarPlantillaMenuAsync(int adminId);
+    Task<(bool Exito, string Mensaje)> EliminarPlantillaMenuAsync(int plantillaId, int adminId);
     Task<List<UsuarioAdministracionModel>> ObtenerUsuariosAdministracionAsync();
     Task<List<CatalogoItemGenericoDto>> ObtenerEspecialidadesUsuarioAsync();
     Task<List<CatalogoItemGenericoDto>> ObtenerLocalidadesUsuarioAsync(bool soloEmpresa = false, int usuarioAdministradoId = 0);
@@ -418,7 +428,19 @@ public class AuthService : IAuthService
         const string crearColumnas = @"
             IF COL_LENGTH('vt_menuDinamico', 'organizacionPersonalizada') IS NULL
                 ALTER TABLE vt_menuDinamico ADD organizacionPersonalizada BIT NOT NULL CONSTRAINT DF_vt_menuDinamico_organizacionPersonalizada DEFAULT (0);
-                ;";
+            IF COL_LENGTH('vt_menuDinamico', 'ordenMenu') IS NULL
+                ALTER TABLE vt_menuDinamico ADD ordenMenu INT NOT NULL CONSTRAINT DF_vt_menuDinamico_ordenMenu DEFAULT (0);
+            IF OBJECT_ID('dbo.vt_menu_plantillas', 'U') IS NULL
+                CREATE TABLE dbo.vt_menu_plantillas (
+                    id INT IDENTITY(1,1) PRIMARY KEY,
+                    nombre NVARCHAR(120) NOT NULL,
+                    descripcion NVARCHAR(250) NULL,
+                    items_json NVARCHAR(MAX) NOT NULL,
+                    es_activa BIT NOT NULL CONSTRAINT DF_vt_menu_plantillas_activa DEFAULT (0),
+                    es_predeterminada BIT NOT NULL CONSTRAINT DF_vt_menu_plantillas_predet DEFAULT (0),
+                    fecha_creacion DATETIME2 NOT NULL CONSTRAINT DF_vt_menu_plantillas_crea DEFAULT (SYSUTCDATETIME()),
+                    fecha_actualizacion DATETIME2 NOT NULL CONSTRAINT DF_vt_menu_plantillas_act DEFAULT (SYSUTCDATETIME())
+                );";
         await _sql.ExecuteAsync(crearColumnas);
     }
 
@@ -728,10 +750,11 @@ public class AuthService : IAuthService
                                     RTRIM(ISNULL(descripcion, '')) AS Descripcion,
                                     RTRIM(CAST(ISNULL(padreNuevoMenu, 0) AS VARCHAR(50))) AS PadreNuevoMenu,
                                     CAST(CASE WHEN ISNULL(habilitado, 0) = 1 THEN 1 ELSE 0 END AS BIT) AS Habilitado,
+                                    ISNULL(ordenMenu, 0) AS OrdenMenu,
                                     RTRIM(ISNULL(url, '')) AS Url,
                                     CAST(ISNULL(organizacionPersonalizada, 0) AS BIT) AS OrganizacionPersonalizada
                              FROM vt_menuDinamico
-                             ORDER BY ISNULL(secNuevoMenu, 999999), Descripcion";
+                             ORDER BY CASE WHEN ISNULL(ordenMenu, 0) > 0 THEN ordenMenu ELSE ISNULL(secNuevoMenu, 999999) END, Descripcion";
         try
         {
             var menus = (await _sql.QueryAsync<MenuItemModel>(sql)).ToList();
@@ -1289,7 +1312,421 @@ public class AuthService : IAuthService
 
     public async Task<bool> GuardarOrdenMenusAsync(IReadOnlyCollection<MenuItemModel> menus, int adminId)
     {
-        return false;
+        if (!await EsAdministradorValidoAsync(adminId) || menus.Count == 0) return false;
+        await AsegurarEstructuraMenuAsync();
+        foreach (var menu in menus.Where(m => m.Id > 0))
+        {
+            await _sql.ExecuteAsync(
+                "UPDATE vt_menuDinamico SET ordenMenu = @Orden, organizacionPersonalizada = 1 WHERE id = @Id",
+                new { menu.Id, Orden = menu.OrdenMenu });
+        }
+        await _sql.RegistrarBitacoraAsync("Actualiza orden de menús", adminId);
+        return true;
+    }
+
+    public async Task<List<MenuItemModel>> ObtenerMenuLateralPersonalizadoAsync()
+    {
+        try
+        {
+            await AsegurarEstructuraMenuAsync();
+            var hayPlantillaActiva = await _sql.ExecuteScalarAsync<int>(
+                "SELECT COUNT(1) FROM dbo.vt_menu_plantillas WHERE es_activa = 1");
+            if (hayPlantillaActiva <= 0)
+                return [];
+
+            var menus = await ObtenerMenusAdministracionAsync();
+            return menus
+                .Where(m => m.Habilitado || menus.Any(hijo => hijo.Habilitado && hijo.PadreNuevoMenu == m.SecNuevoMenu && hijo.Id != m.Id))
+                .OrderBy(m => m.OrdenMenu > 0 ? m.OrdenMenu : int.TryParse(m.SecNuevoMenu, out var s) ? s : int.MaxValue)
+                .ThenBy(m => m.Descripcion)
+                .ToList();
+        }
+        catch { return []; }
+    }
+
+    public async Task<List<MenuPlantillaModel>> ObtenerPlantillasMenuAsync()
+    {
+        try
+        {
+            await AsegurarEstructuraMenuAsync();
+            await AsegurarPlantillaClasicaAsync();
+            const string sql = @"
+                SELECT id AS Id,
+                       nombre AS Nombre,
+                       descripcion AS Descripcion,
+                       items_json AS ItemsJson,
+                       es_activa AS EsActiva,
+                       es_predeterminada AS EsPredeterminada,
+                       fecha_creacion AS FechaCreacion,
+                       fecha_actualizacion AS FechaActualizacion
+                FROM dbo.vt_menu_plantillas
+                ORDER BY es_activa DESC, es_predeterminada DESC, nombre ASC";
+            return (await _sql.QueryAsync<MenuPlantillaModel>(sql)).ToList();
+        }
+        catch { return []; }
+    }
+
+    private async Task AsegurarPlantillaClasicaAsync()
+    {
+        var existe = await _sql.ExecuteScalarAsync<int>(
+            "SELECT COUNT(1) FROM dbo.vt_menu_plantillas WHERE es_predeterminada = 1");
+        if (existe > 0) return;
+
+        var json = System.Text.Json.JsonSerializer.Serialize(ConstruirItemsPlantillaClasica());
+        await _sql.ExecuteAsync(@"
+            INSERT INTO dbo.vt_menu_plantillas (nombre, descripcion, items_json, es_activa, es_predeterminada)
+            VALUES (N'Diseño clásico del sistema', N'Organización original de menús y submenús de e-ForVets.', @ItemsJson, 0, 1)",
+            new { ItemsJson = json });
+    }
+
+    private static List<MenuItemModel> ConstruirItemsPlantillaClasica()
+    {
+        var items = new List<MenuItemModel>();
+        var orden = 1;
+        var nextSec = 9001;
+
+        string AddItem(string descripcion, string url, string padreSec)
+        {
+            var sec = (nextSec++).ToString();
+            items.Add(new MenuItemModel
+            {
+                SecNuevoMenu = sec,
+                Descripcion = descripcion,
+                Url = url,
+                PadreNuevoMenu = padreSec,
+                Habilitado = true,
+                OrdenMenu = orden++
+            });
+            return sec;
+        }
+
+        // General
+        AddItem("Dashboard", "dashboard", "0");
+        AddItem("Planes y suscripciones", "suscripciones", "0");
+
+        // Gestión
+        var admision = AddItem("Admisión", "", "0");
+        AddItem("Clientes, tutores y mascotas", "admision/clientes-pacientes", admision);
+        AddItem("Recepción de órdenes", "admision/ordenes", admision);
+        AddItem("Agenda de citas", "admision/citas", admision);
+
+        var auxiliares = AddItem("Auxiliares", "", "0");
+        AddItem("Triaje de ingreso", "admision/triaje", auxiliares);
+
+        AddItem("Seguimiento clínico", "seguimiento/clinico", "0");
+
+        // Atención clínica
+        var hosp = AddItem("Hospitalización 24h", "", "0");
+        AddItem("Bandeja de órdenes", "kardex/ordenes", hosp);
+        AddItem("Signos y balance hídrico", "kardex/signos", hosp);
+        AddItem("Evolución médica", "consulta/evoluciones", hosp);
+        AddItem("Ficha de hospitalización y Monitoreo", "hospitalizacion/ficha-actualizada", hosp);
+        AddItem("Transfusiones sanguíneas", "hospitalizacion/fichas-complementarias", hosp);
+
+        var quirofano = AddItem("Quirófano y anestesia", "", "0");
+        AddItem("Pausa de seguridad", "quirofano/pausa-seguridad", quirofano);
+        AddItem("Monitorización de anestesia", "quirofano/monitorizacion-anestesia", quirofano);
+        AddItem("Protocolo quirúrgico", "quirofano/protocolo", quirofano);
+        AddItem("Recuperación postanestésica", "quirofano/recuperacion", quirofano);
+
+        var consulta = AddItem("Consulta e historia", "", "0");
+        AddItem("Anamnesis", "consulta/fichamedica", consulta);
+        AddItem("Apuntes a historias", "consulta/historial/apuntes", consulta);
+        AddItem("Recetario médico", "consulta/recetario", consulta);
+        AddItem("Consentimientos y alta", "consulta/autorizaciones", consulta);
+        AddItem("Expediente / Lotes fichas", "consulta/imprimir-fichas", consulta);
+
+        AddItem("Farmacia y despacho", "farmacia", "0");
+        AddItem("Operaciones clínicas", "operaciones/clinicas", "0");
+        AddItem("Programación clínica", "programacion/clinica", "0");
+
+        var lab = AddItem("Laboratorio e imagen", "", "0");
+        AddItem("Órdenes de diagnóstico", "diagnostico/laboratorio", lab);
+        AddItem("Bandeja de resultados", "diagnostico/bandeja", lab);
+
+        // Administración: Facturación
+        var facturacion = AddItem("Facturación", "", "0");
+        var factFacturas = AddItem("Facturas", "", facturacion);
+        AddItem("Pre-facturación veterinaria", "facturacion/proformas", factFacturas);
+        AddItem("Nueva Factura", "facturacion/nueva", factFacturas);
+        AddItem("Mis Facturas", "facturas", factFacturas);
+
+        var factOtros = AddItem("Emisión de otros Documentos", "", facturacion);
+        AddItem("Guía de Remisión", "facturacion/guia-remision", factOtros);
+        AddItem("Liquidación de Compra", "compras/nueva-liquidacion", factOtros);
+        AddItem("Nota de Crédito", "facturacion/nota-credito", factOtros);
+        AddItem("Nota de Débito", "facturacion/nota-debito", factOtros);
+
+        var factGen = AddItem("Documentos Generados", "", facturacion);
+        AddItem("Mis Notas de Crédito", "facturacion/notas-credito-generadas", factGen);
+        AddItem("Mis Retenciones", "facturacion/retenciones-generadas", factGen);
+        AddItem("Mis Guías de Remisión", "facturacion/guias-remision-generadas", factGen);
+        AddItem("Mis Liquidaciones Compras", "compras/liquidaciones-generadas", factGen);
+        AddItem("Mis Notas de Débito", "facturacion/notas-debito-generadas", factGen);
+
+        var factRet = AddItem("Retención de compras", "", facturacion);
+        AddItem("Retención de compra", "compras/importar-xml", factRet);
+
+        var factConf = AddItem("Configuración", "", facturacion);
+        AddItem("Emisor", "facturacion/configuracion/emisor", factConf);
+        AddItem("Firma", "facturacion/configuracion/firma", factConf);
+        AddItem("Cajas y secuencias", "facturacion/configuracion/caja", factConf);
+        AddItem("Recargar documentos", "contabilidad/compra-documentos", factConf);
+
+        // Administración: Contabilidad
+        var contabilidad = AddItem("Contabilidad", "", "0");
+        var contAbonos = AddItem("Abonos", "", contabilidad);
+        AddItem("Cuentas Por Cobrar", "contabilidad/cuentas-por-cobrar", contAbonos);
+        AddItem("Cuentas Por Pagar", "contabilidad/cuentas-por-pagar", contAbonos);
+        AddItem("Registrar pago", "contabilidad/cuentas-por-pagar/registrar", contAbonos);
+        AddItem("Estado de cuenta proveedores", "contabilidad/cuentas-por-pagar/estado-cuenta", contAbonos);
+        AddItem("Clientes / Terceros", "contabilidad/clientes", contAbonos);
+
+        var contCompras = AddItem("Compras", "", contabilidad);
+        AddItem("Proveedores", "contabilidad/proveedores", contCompras);
+        AddItem("Órdenes de compra", "contabilidad/compras/ordenes", contCompras);
+        AddItem("Registrar la compra", "contabilidad/compras/nueva-factura", contCompras);
+        AddItem("Recepción de compra", "contabilidad/compras/recepciones", contCompras);
+        AddItem("Mis compras", "contabilidad/mis-compras", contCompras);
+        AddItem("Descargar compras SRI", "contabilidad/compras/descargar-sri", contCompras);
+        AddItem("Retenciones de compra", "contabilidad/compras/importar-xml", contCompras);
+        AddItem("Mis Retenciones", "contabilidad/facturacion/retenciones-generadas", contCompras);
+        AddItem("Liquidación de Compra", "contabilidad/compras/nueva-liquidacion", contCompras);
+        AddItem("Mis Liquidaciones Compras", "contabilidad/compras/liquidaciones-generadas", contCompras);
+
+        var contInv = AddItem("Inventarios", "", contabilidad);
+        AddItem("Inventarios / Kardex", "contabilidad/inventarios", contInv);
+        AddItem("Asignar stock a productos", "contabilidad/inventarios/asignar-stock", contInv);
+        AddItem("Bodegas", "contabilidad/inventarios/bodegas", contInv);
+        AddItem("Operaciones de inventario", "contabilidad/inventarios/operaciones", contInv);
+        AddItem("Reportes de inventario", "contabilidad/inventarios/reportes", contInv);
+        AddItem("Productos sujetos a fiscalización", "contabilidad/inventarios/fiscalizacion", contInv);
+
+        var contLibros = AddItem("Libros y estados financieros", "", contabilidad);
+        AddItem("Plan de cuentas", "contabilidad/libros/plan-cuentas", contLibros);
+        AddItem("Asientos contables", "contabilidad/libros/asientos", contLibros);
+        AddItem("Libro diario", "contabilidad/libros/libro-diario", contLibros);
+        AddItem("Libro mayor", "contabilidad/libros/libro-mayor", contLibros);
+        AddItem("Balance de comprobación", "contabilidad/libros/balance-comprobacion", contLibros);
+        AddItem("Balance general", "contabilidad/libros/balance-general", contLibros);
+        AddItem("Estado de resultados", "contabilidad/libros/estado-resultados", contLibros);
+        AddItem("Flujo de efectivo", "contabilidad/libros/flujo-efectivo", contLibros);
+
+        var contBancos = AddItem("Bancos y anticipos", "", contabilidad);
+        AddItem("Bancos y conciliación", "contabilidad/bancos", contBancos);
+        AddItem("Anticipos", "contabilidad/anticipos", contBancos);
+
+        var contActivos = AddItem("Activos fijos e intangibles", "", contabilidad);
+        AddItem("Registro de activos", "contabilidad/activos-fijos/registro", contActivos);
+        AddItem("Categorías de activos", "contabilidad/activos-fijos/categorias", contActivos);
+        AddItem("Movimientos de activos", "contabilidad/activos-fijos/movimientos", contActivos);
+        AddItem("Depreciación mensual", "contabilidad/activos-fijos/depreciacion", contActivos);
+        AddItem("Reportes de activos", "contabilidad/activos-fijos/reportes", contActivos);
+        AddItem("Registro de intangibles", "contabilidad/activos-fijos/intangibles/registro", contActivos);
+        AddItem("Categorías de intangibles", "contabilidad/activos-fijos/intangibles/categorias", contActivos);
+        AddItem("Movimientos de intangibles", "contabilidad/activos-fijos/intangibles/movimientos", contActivos);
+        AddItem("Amortización mensual", "contabilidad/activos-fijos/intangibles/amortizacion", contActivos);
+        AddItem("Reportes de intangibles", "contabilidad/activos-fijos/intangibles/reportes", contActivos);
+
+        AddItem("Reportes clínicos", "reportes/clinicos", "0");
+
+        // Sistema
+        var sisConfig = AddItem("Configuración clínica", "", "0");
+        AddItem("Empresas", "administracion/empresas", sisConfig);
+        AddItem("Catálogos clínicos", "administracion/catalogos", sisConfig);
+        AddItem("Diagnósticos", "administracion/diagnosticos", sisConfig);
+        AddItem("Productos de la veterinaria", "administracion/productos", sisConfig);
+        AddItem("Localidades y especialidades", "administracion/localidades", sisConfig);
+        AddItem("Organización de menús", "administracion/menus", sisConfig);
+
+        var sisOrg = AddItem("Organización", "", "0");
+        AddItem("Pisos y consultorios", "programacion/consultorios", sisOrg);
+        AddItem("Salas de quirófano", "programacion/salas-quirofano", sisOrg);
+        AddItem("Jaulas", "programacion/jaulas", sisOrg);
+
+        var sisSeg = AddItem("Seguridad", "", "0");
+        AddItem("Usuarios", "administracion/usuarios", sisSeg);
+        AddItem("Roles", "administracion/roles", sisSeg);
+        AddItem("Asignar permisos", "administracion/roles-permisos", sisSeg);
+        AddItem("Seguridad contable", "contabilidad/configuracion/seguridad", sisSeg);
+        AddItem("Configuración contable", "contabilidad/configuracion/general", sisSeg);
+        AddItem("Bitácora de auditoría", "administracion/bitacora", sisSeg);
+
+        return items;
+    }
+
+    public async Task<(bool Exito, string Mensaje, int? Id)> GuardarPlantillaMenuAsync(
+        string nombre,
+        string? descripcion,
+        IReadOnlyCollection<MenuItemModel> items,
+        int? idExistente,
+        bool activar,
+        int adminId)
+    {
+        if (!await EsAdministradorValidoAsync(adminId)) return (false, "No autorizado.", null);
+        if (string.IsNullOrWhiteSpace(nombre)) return (false, "Ingresa un nombre para la plantilla.", null);
+
+        await AsegurarEstructuraMenuAsync();
+        var json = System.Text.Json.JsonSerializer.Serialize(items.Select(m => new MenuItemModel
+        {
+            Id = m.Id,
+            SecNuevoMenu = m.SecNuevoMenu,
+            Descripcion = m.Descripcion,
+            PadreNuevoMenu = m.PadreNuevoMenu,
+            Habilitado = m.Habilitado,
+            OrdenMenu = m.OrdenMenu,
+            Url = m.Url
+        }));
+
+        if (activar)
+            await _sql.ExecuteAsync("UPDATE dbo.vt_menu_plantillas SET es_activa = 0 WHERE es_activa = 1");
+
+        int? idResultado = idExistente;
+        if (idExistente is > 0)
+        {
+            var rows = await _sql.ExecuteAsync(@"
+                UPDATE dbo.vt_menu_plantillas
+                SET nombre = @Nombre,
+                    descripcion = @Descripcion,
+                    items_json = @ItemsJson,
+                    es_activa = CASE WHEN @Activar = 1 THEN 1 ELSE es_activa END,
+                    fecha_actualizacion = SYSUTCDATETIME()
+                WHERE id = @Id",
+                new { Id = idExistente.Value, Nombre = nombre.Trim(), Descripcion = descripcion?.Trim(), ItemsJson = json, Activar = activar ? 1 : 0 });
+            if (rows <= 0) return (false, "No se encontró la plantilla para actualizar.", null);
+        }
+        else
+        {
+            idResultado = await _sql.ExecuteScalarAsync<int>(@"
+                INSERT INTO dbo.vt_menu_plantillas (nombre, descripcion, items_json, es_activa)
+                VALUES (@Nombre, @Descripcion, @ItemsJson, @Activar);
+                SELECT CAST(SCOPE_IDENTITY() AS INT);",
+                new { Nombre = nombre.Trim(), Descripcion = descripcion?.Trim(), ItemsJson = json, Activar = activar ? 1 : 0 });
+        }
+
+        if (activar)
+            await _sql.ExecuteAsync("UPDATE vt_menuDinamico SET organizacionPersonalizada = 1");
+
+        await _sql.RegistrarBitacoraAsync($"Guarda plantilla de menú: {nombre.Trim()}", adminId);
+        return (true, "Plantilla guardada correctamente.", idResultado);
+    }
+
+    public async Task<(bool Exito, string Mensaje)> ActivarPlantillaMenuAsync(int plantillaId, int adminId)
+    {
+        if (!await EsAdministradorValidoAsync(adminId)) return (false, "No autorizado.");
+        await AsegurarEstructuraMenuAsync();
+
+        var plantilla = await _sql.QueryFirstOrDefaultAsync<MenuPlantillaModel>(
+            "SELECT id AS Id, nombre AS Nombre, items_json AS ItemsJson FROM dbo.vt_menu_plantillas WHERE id = @Id",
+            new { Id = plantillaId });
+        if (plantilla is null) return (false, "La plantilla seleccionada no existe.");
+
+        var items = System.Text.Json.JsonSerializer.Deserialize<List<MenuItemModel>>(plantilla.ItemsJson) ?? [];
+        if (items.Count == 0) return (false, "La plantilla no contiene elementos de menú.");
+
+        var existentes = await ObtenerMenusAdministracionAsync();
+        var maxSec = existentes.Select(m => int.TryParse(m.SecNuevoMenu, out var n) ? n : 0).DefaultIfEmpty(0).Max();
+        var secMap = new Dictionary<string, string>(StringComparer.Ordinal);
+        var resueltos = new List<(MenuItemModel Origen, int IdDestino)>();
+
+        foreach (var item in items)
+        {
+            var match = (item.Id > 0 ? existentes.FirstOrDefault(x => x.Id == item.Id) : null)
+                        ?? (!string.IsNullOrWhiteSpace(item.Url)
+                            ? existentes.FirstOrDefault(x => string.Equals(x.Url, item.Url, StringComparison.OrdinalIgnoreCase))
+                            : existentes.FirstOrDefault(x => string.IsNullOrWhiteSpace(x.Url) && x.SecNuevoMenu == item.SecNuevoMenu)
+                              ?? existentes.FirstOrDefault(x => string.IsNullOrWhiteSpace(x.Url) && string.Equals(x.Descripcion, item.Descripcion, StringComparison.OrdinalIgnoreCase)));
+
+            if (match is not null)
+            {
+                if (!string.IsNullOrWhiteSpace(item.SecNuevoMenu))
+                    secMap[item.SecNuevoMenu] = match.SecNuevoMenu;
+                resueltos.Add((item, match.Id));
+            }
+            else
+            {
+                var secNuevo = int.TryParse(item.SecNuevoMenu, out var s) && s > 0 && !existentes.Any(x => x.SecNuevoMenu == s.ToString())
+                    ? s
+                    : ++maxSec;
+                var nuevoId = await _sql.ExecuteScalarAsync<int>(@"
+                    INSERT INTO vt_menuDinamico (secNuevoMenu, descripcion, padreNuevoMenu, habilitado, ordenMenu, url, organizacionPersonalizada)
+                    VALUES (@Sec, @Descripcion, 0, @Habilitado, @Orden, @Url, 1);
+                    SELECT CAST(SCOPE_IDENTITY() AS INT);",
+                    new
+                    {
+                        Sec = secNuevo,
+                        Descripcion = item.Descripcion,
+                        Habilitado = item.Habilitado ? 1 : 0,
+                        Orden = item.OrdenMenu,
+                        Url = item.Url?.Trim() ?? string.Empty
+                    });
+                if (!string.IsNullOrWhiteSpace(item.SecNuevoMenu))
+                    secMap[item.SecNuevoMenu] = secNuevo.ToString();
+                existentes.Add(new MenuItemModel { Id = nuevoId, SecNuevoMenu = secNuevo.ToString(), Descripcion = item.Descripcion, Url = item.Url });
+                resueltos.Add((item, nuevoId));
+            }
+        }
+
+        // Deshabilitar temporalmente ítems que no forman parte de esta plantilla para reflejar exactamente su estructura
+        var idsEnPlantilla = resueltos.Select(r => r.IdDestino).ToHashSet();
+        foreach (var ex in existentes.Where(e => !idsEnPlantilla.Contains(e.Id)))
+        {
+            await _sql.ExecuteAsync(
+                "UPDATE vt_menuDinamico SET habilitado = 0, organizacionPersonalizada = 1 WHERE id = @Id",
+                new { ex.Id });
+        }
+
+        foreach (var (item, idDestino) in resueltos)
+        {
+            var padre = item.PadreNuevoMenu ?? "0";
+            if (padre != "0" && secMap.TryGetValue(padre, out var padreReal))
+                padre = padreReal;
+
+            await _sql.ExecuteAsync(@"
+                UPDATE vt_menuDinamico
+                SET descripcion = @Descripcion,
+                    padreNuevoMenu = TRY_CAST(@Padre AS INT),
+                    habilitado = @Habilitado,
+                    ordenMenu = @Orden,
+                    organizacionPersonalizada = 1
+                WHERE id = @Id",
+                new
+                {
+                    Id = idDestino,
+                    Descripcion = item.Descripcion,
+                    Padre = padre,
+                    Habilitado = item.Habilitado ? 1 : 0,
+                    Orden = item.OrdenMenu
+                });
+        }
+
+        await _sql.ExecuteAsync("UPDATE dbo.vt_menu_plantillas SET es_activa = CASE WHEN id = @Id THEN 1 ELSE 0 END", new { Id = plantillaId });
+        await _sql.RegistrarBitacoraAsync($"Aplica plantilla de menú: {plantilla.Nombre}", adminId);
+        return (true, $"Plantilla \"{plantilla.Nombre}\" aplicada al menú lateral.");
+    }
+
+    public async Task<(bool Exito, string Mensaje)> DesactivarPlantillaMenuAsync(int adminId)
+    {
+        if (!await EsAdministradorValidoAsync(adminId)) return (false, "No autorizado.");
+        await AsegurarEstructuraMenuAsync();
+        await _sql.ExecuteAsync("UPDATE dbo.vt_menu_plantillas SET es_activa = 0 WHERE es_activa = 1");
+        await _sql.ExecuteAsync("UPDATE vt_menuDinamico SET organizacionPersonalizada = 0, ordenMenu = 0");
+        await _sql.RegistrarBitacoraAsync("Restaura menú lateral predeterminado", adminId);
+        return (true, "Se restauró el menú lateral predeterminado del sistema.");
+    }
+
+    public async Task<(bool Exito, string Mensaje)> EliminarPlantillaMenuAsync(int plantillaId, int adminId)
+    {
+        if (!await EsAdministradorValidoAsync(adminId)) return (false, "No autorizado.");
+        await AsegurarEstructuraMenuAsync();
+        var esPredet = await _sql.ExecuteScalarAsync<int>(
+            "SELECT COUNT(1) FROM dbo.vt_menu_plantillas WHERE id = @Id AND es_predeterminada = 1",
+            new { Id = plantillaId });
+        if (esPredet > 0) return (false, "No se puede eliminar la plantilla predeterminada del sistema.");
+        var rows = await _sql.ExecuteAsync("DELETE FROM dbo.vt_menu_plantillas WHERE id = @Id", new { Id = plantillaId });
+        if (rows <= 0) return (false, "No se encontró la plantilla.");
+        await _sql.RegistrarBitacoraAsync($"Elimina plantilla de menú #{plantillaId}", adminId);
+        return (true, "Plantilla eliminada correctamente.");
     }
 
     public async Task<(bool Exito, string Mensaje)> EliminarMenuAsync(int menuId, int adminId)

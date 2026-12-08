@@ -41,6 +41,18 @@ public class MenuItemModel
     public List<MenuItemModel> Children { get; set; } = [];
 }
 
+public class MenuPlantillaModel
+{
+    public int Id { get; set; }
+    public string Nombre { get; set; } = string.Empty;
+    public string? Descripcion { get; set; }
+    public string ItemsJson { get; set; } = "[]";
+    public bool EsActiva { get; set; }
+    public bool EsPredeterminada { get; set; }
+    public DateTime FechaCreacion { get; set; }
+    public DateTime FechaActualizacion { get; set; }
+}
+
 public class RolUsuarioModel
 {
     public int Id { get; set; }

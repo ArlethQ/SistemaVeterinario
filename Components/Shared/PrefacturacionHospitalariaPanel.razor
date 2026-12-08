@@ -1,0 +1,273 @@
+@implements IDisposable
+@inject IHospitalizacionService HospitalizacionService
+
+<div class="p-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h5 class="mb-0 fw-bold text-primary">
+                <i class="bi bi-receipt-cutoff me-2"></i>Prefacturación Acumulativa — Orden #@IdOrden
+            </h5>
+            <small class="text-muted">
+                Resumen acumulado de insumos y medicamentos ya utilizados y descargados del inventario (Ficha 24h guardada en gris, cirugías finalizadas, recuperación y consulta).
+            </small>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" @onclick="CargarAsync" disabled="@_cargando">
+            <i class="bi bi-arrow-clockwise me-1"></i>@(_cargando ? "Actualizando..." : "Actualizar")
+        </button>
+    </div>
+
+    <div class="row g-2 mb-3">
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body py-2 px-3">
+                    <div class="small text-muted">Productos distintos</div>
+                    <div class="fs-5 fw-bold text-dark">@_resumen.Items.Count</div>
+                    <small class="text-muted">@_resumen.TotalAplicaciones aplicación(es)</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body py-2 px-3">
+                    <div class="small text-muted">Subtotal</div>
+                    <div class="fs-5 fw-bold text-secondary">$@_resumen.SubtotalGeneral.ToString("N2")</div>
+                    <small class="text-muted">Sin impuestos</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body py-2 px-3">
+                    <div class="small text-muted">IVA estimado</div>
+                    <div class="fs-5 fw-bold text-warning-emphasis">$@_resumen.IvaGeneral.ToString("N2")</div>
+                    <small class="text-muted">Según tarifa por producto</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-3">
+            <div class="card border-0 shadow-sm h-100 bg-primary bg-opacity-10 border-primary">
+                <div class="card-body py-2 px-3">
+                    <div class="small text-primary fw-semibold">Total acumulado</div>
+                    <div class="fs-4 fw-bold text-primary">$@_resumen.TotalGeneral.ToString("N2")</div>
+                    <small class="text-primary">Consumos descargados</small>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card border-0 shadow-sm">
+        <div class="card-header bg-white py-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="d-flex flex-wrap gap-1 align-items-center">
+                @foreach (var orig in OrigenesDisponibles)
+                {
+                    var activo = _filtroOrigen == orig;
+                    <button type="button"
+                            class="btn btn-sm @(activo ? "btn-primary" : "btn-outline-secondary") py-0 px-2"
+                            style="font-size: 0.78rem;"
+                            @onclick="() => _filtroOrigen = orig">
+                        @(string.IsNullOrEmpty(orig) ? "Todos" : orig)
+                    </button>
+                }
+            </div>
+            <div class="input-group input-group-sm" style="max-width: 280px;">
+                <span class="input-group-text bg-light"><i class="bi bi-search"></i></span>
+                <input type="text" class="form-control" @bind="_filtroTexto" @bind:event="oninput" placeholder="Buscar producto o código..." />
+                @if (!string.IsNullOrWhiteSpace(_filtroTexto))
+                {
+                    <button type="button" class="btn btn-outline-secondary" @onclick="() => _filtroTexto = string.Empty">×</button>
+                }
+            </div>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 small">
+                <thead class="table-light">
+                    <tr>
+                        <th>Producto / Insumo</th>
+                        <th>Origen</th>
+                        <th class="text-center">Cant. Acumulada</th>
+                        <th class="text-end">P. Unit.</th>
+                        <th class="text-end">Subtotal</th>
+                        <th class="text-end">IVA</th>
+                        <th class="text-end">Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (_cargando)
+                    {
+                        <tr>
+                            <td colspan="7" class="text-center text-muted py-4">
+                                <span class="spinner-border spinner-border-sm me-2"></span>Cargando consumos acumulados...
+                            </td>
+                        </tr>
+                    }
+                    else if (ItemsFiltrados.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="7" class="text-center text-muted py-4">
+                                @(_resumen.Items.Count == 0
+                                    ? "Aún no hay consumos descargados en esta orden. Los productos aparecerán aquí en cuanto se guarden en Ficha 24h o al finalizar la cirugía."
+                                    : "No hay productos que coincidan con el filtro.")
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var item in ItemsFiltrados)
+                        {
+                            <tr>
+                                <td>
+                                    <div class="fw-semibold text-dark">@item.NombreProducto</div>
+                                    <small class="text-muted">
+                                        @if (!string.IsNullOrWhiteSpace(item.CodigoPrincipal))
+                                        {
+                                            <span class="font-monospace me-1">[@item.CodigoPrincipal]</span>
+                                        }
+                                        <span>@item.VecesAplicado @(item.VecesAplicado == 1 ? "aplicación" : "aplicaciones")</span>
+                                    </small>
+                                </td>
+                                <td>
+                                    <span class="badge bg-light text-dark border fw-normal">@item.Origenes</span>
+                                </td>
+                                <td class="text-center fw-bold text-nowrap">
+                                    @item.CantidadTotal.ToString("0.##") <span class="text-muted fw-normal">@item.UnidadMedida</span>
+                                </td>
+                                <td class="text-end text-nowrap">$@item.PrecioUnitario.ToString("N2")</td>
+                                <td class="text-end text-nowrap">$@item.Subtotal.ToString("N2")</td>
+                                <td class="text-end text-nowrap">
+                                    $@item.Iva.ToString("N2")
+                                    @if (item.PorcentajeIva > 0)
+                                    {
+                                        <small class="text-muted d-block" style="font-size: 0.68rem;">(@item.PorcentajeIva.ToString("0.##")%)</small>
+                                    }
+                                </td>
+                                <td class="text-end fw-bold text-primary text-nowrap">$@item.Total.ToString("N2")</td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+                @if (ItemsFiltrados.Count > 0)
+                {
+                    <tfoot class="table-light fw-bold">
+                        <tr>
+                            <td colspan="4" class="text-end">TOTAL @(string.IsNullOrEmpty(_filtroOrigen) && string.IsNullOrWhiteSpace(_filtroTexto) ? "ACUMULADO" : "FILTRADO"):</td>
+                            <td class="text-end text-nowrap">$@ItemsFiltrados.Sum(x => x.Subtotal).ToString("N2")</td>
+                            <td class="text-end text-nowrap">$@ItemsFiltrados.Sum(x => x.Iva).ToString("N2")</td>
+                            <td class="text-end text-primary fs-6 text-nowrap">$@ItemsFiltrados.Sum(x => x.Total).ToString("N2")</td>
+                        </tr>
+                    </tfoot>
+                }
+            </table>
+        </div>
+    </div>
+
+    <div class="alert alert-info py-2 px-3 mt-3 mb-0 small">
+        <i class="bi bi-info-circle me-1"></i>
+        Los productos en reserva (cirugía en curso sin finalizar o celdas sin guardar en Ficha 24h) <strong>no</strong> se suman aquí hasta ser descargados. Si un producto se aplicó varias veces, se agrupa automáticamente en una sola línea acumulada.
+    </div>
+</div>
+
+@code {
+    [Parameter] public int IdOrden { get; set; }
+
+    private PrefacturacionResumenDto _resumen = new();
+    private bool _cargando;
+    private int _ordenCargada;
+    private string _filtroOrigen = string.Empty;
+    private string _filtroTexto = string.Empty;
+
+    private IEnumerable<string> OrigenesDisponibles
+    {
+        get
+        {
+            var origenes = _resumen.Items
+                .SelectMany(i => i.Origenes.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(x => x)
+                .ToList();
+            return new[] { string.Empty }.Concat(origenes);
+        }
+    }
+
+    private List<PrefacturacionItemAcumuladoDto> ItemsFiltrados
+    {
+        get
+        {
+            IEnumerable<PrefacturacionItemAcumuladoDto> q = _resumen.Items;
+            if (!string.IsNullOrEmpty(_filtroOrigen))
+                q = q.Where(x => x.Origenes.Contains(_filtroOrigen, StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrWhiteSpace(_filtroTexto))
+            {
+                var term = _filtroTexto.Trim();
+                q = q.Where(x =>
+                    x.NombreProducto.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    x.CodigoPrincipal.Contains(term, StringComparison.OrdinalIgnoreCase));
+            }
+            return q.ToList();
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (IdOrden > 0 && IdOrden != _ordenCargada)
+        {
+            _ordenCargada = IdOrden;
+            await CargarAsync();
+            IniciarAutoRefresco();
+        }
+    }
+
+    private System.Threading.Timer? _timerRefresco;
+    private bool _refrescandoAuto;
+    private bool _disposed;
+
+    private void IniciarAutoRefresco()
+    {
+        _timerRefresco?.Dispose();
+        _timerRefresco = new System.Threading.Timer(async _ =>
+        {
+            if (_disposed || _refrescandoAuto || _cargando || IdOrden <= 0)
+                return;
+
+            _refrescandoAuto = true;
+            try
+            {
+                await InvokeAsync(async () =>
+                {
+                    if (_disposed || IdOrden <= 0) return;
+                    _resumen = await HospitalizacionService.ObtenerPrefacturacionAcumuladaAsync(IdOrden);
+                    StateHasChanged();
+                });
+            }
+            catch
+            {
+                // Ignorar errores transitorios de refresco en segundo plano
+            }
+            finally
+            {
+                _refrescandoAuto = false;
+            }
+        }, null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _timerRefresco?.Dispose();
+        _timerRefresco = null;
+    }
+
+    private async Task CargarAsync()
+    {
+        if (IdOrden <= 0) return;
+        _cargando = true;
+        try
+        {
+            _resumen = await HospitalizacionService.ObtenerPrefacturacionAcumuladaAsync(IdOrden);
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+}

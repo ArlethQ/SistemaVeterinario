@@ -477,6 +477,32 @@ public sealed class TiemposEtapasOrdenDto
     public DateTime? FechaFinOrden { get; set; }
 }
 
+public sealed class PrefacturacionItemAcumuladoDto
+{
+    public int CodigoProducto { get; set; }
+    public string CodigoPrincipal { get; set; } = string.Empty;
+    public string NombreProducto { get; set; } = string.Empty;
+    public string UnidadMedida { get; set; } = "UNIDAD";
+    public decimal CantidadTotal { get; set; }
+    public int VecesAplicado { get; set; }
+    public string Origenes { get; set; } = string.Empty;
+    public decimal PrecioUnitario { get; set; }
+    public decimal PorcentajeIva { get; set; }
+    public decimal Subtotal => Math.Round(CantidadTotal * PrecioUnitario, 2, MidpointRounding.AwayFromZero);
+    public decimal Iva => Math.Round(Subtotal * (PorcentajeIva / 100m), 2, MidpointRounding.AwayFromZero);
+    public decimal Total => Subtotal + Iva;
+}
+
+public sealed class PrefacturacionResumenDto
+{
+    public int IdOrden { get; set; }
+    public List<PrefacturacionItemAcumuladoDto> Items { get; set; } = [];
+    public int TotalAplicaciones => Items.Sum(x => x.VecesAplicado);
+    public decimal SubtotalGeneral => Items.Sum(x => x.Subtotal);
+    public decimal IvaGeneral => Items.Sum(x => x.Iva);
+    public decimal TotalGeneral => Items.Sum(x => x.Total);
+}
+
 public sealed class AplicacionClinicaOrdenDto
 {
     public string Origen { get; set; } = string.Empty; // MONITOREO, QUIROFANO, CONSULTA

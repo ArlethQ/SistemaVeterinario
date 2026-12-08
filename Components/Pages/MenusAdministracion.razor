@@ -13,6 +13,66 @@
         {
             <div class="alert @(_error ? "alert-danger" : "alert-success")" role="status">@_mensaje</div>
         }
+        @if (Session.EsAdministradorPlataforma)
+        {
+            <div class="card mb-3">
+                <div class="card-body d-flex flex-wrap align-items-end justify-content-between gap-3">
+                    <div>
+                        <h2 class="h6 mb-1">Plantillas de menú</h2>
+                        <small class="text-muted">
+                            @if (_plantillas.FirstOrDefault(p => p.EsActiva) is { } activa)
+                            {
+                                <span>Plantilla activa: <strong class="text-primary">@activa.Nombre</strong></span>
+                            }
+                            else if (_menus.Any(m => m.OrganizacionPersonalizada))
+                            {
+                                <span>Organización personalizada activa (sin plantilla asignada)</span>
+                            }
+                            else
+                            {
+                                <span>Usando menú predeterminado del sistema</span>
+                            }
+                        </small>
+                    </div>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <select class="form-select" style="min-width: 240px; width: auto;" @bind="_plantillaSeleccionadaId" aria-label="Plantilla guardada">
+                            <option value="0">Selecciona una plantilla guardada</option>
+                            @foreach (var p in _plantillas)
+                            {
+                                <option value="@p.Id">@p.Nombre@(p.EsActiva ? " (Activa)" : "")</option>
+                            }
+                        </select>
+                        <button type="button" class="btn btn-primary" disabled="@(_guardando || _plantillaSeleccionadaId <= 0)" @onclick="AplicarPlantillaAsync">Aplicar</button>
+                        <button type="button" class="btn btn-outline-primary" disabled="@_guardando" @onclick="AbrirGuardarPlantilla">+ Guardar como plantilla</button>
+                        @if (_plantillaSeleccionadaId > 0)
+                        {
+                            <button type="button" class="btn btn-outline-secondary" disabled="@_guardando" @onclick="ActualizarPlantillaSeleccionadaAsync">Actualizar</button>
+                            <button type="button" class="btn btn-outline-danger" disabled="@_guardando" @onclick="EliminarPlantillaAsync">Eliminar</button>
+                        }
+                        <button type="button" class="btn btn-outline-dark" disabled="@_guardando" @onclick="RestaurarPredeterminadoAsync">Restaurar predeterminado</button>
+                    </div>
+                </div>
+                @if (_guardandoPlantilla)
+                {
+                    <div class="card-footer bg-light">
+                        <div class="row g-2 align-items-end">
+                            <div class="col-md-4">
+                                <label class="form-label small mb-1" for="plantilla-nombre">Nombre de la plantilla</label>
+                                <input id="plantilla-nombre" class="form-control" @bind="_nombrePlantilla" placeholder="Ej. Clínica estándar" maxlength="120" />
+                            </div>
+                            <div class="col-md-5">
+                                <label class="form-label small mb-1" for="plantilla-desc">Descripción (opcional)</label>
+                                <input id="plantilla-desc" class="form-control" @bind="_descripcionPlantilla" placeholder="Descripción breve" maxlength="250" />
+                            </div>
+                            <div class="col-md-3 d-flex gap-2">
+                                <SaveButton Type="button" class="btn btn-primary" Disabled="@_guardando" OnClick="GuardarNuevaPlantillaAsync">Guardar</SaveButton>
+                                <button type="button" class="btn btn-light" disabled="@_guardando" @onclick="() => _guardandoPlantilla = false">Cancelar</button>
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
         <div class="row g-3">
             <div class="col-lg-5">
                 @if (Session.EsAdministradorPlataforma)
@@ -66,6 +126,10 @@
                         </select>
                         <label class="form-label" for="menu-orden">Orden</label>
                         <input id="menu-orden" class="form-control mb-3" type="number" @bind="_edit.SecNuevoMenu" disabled="@(_edit.Id > 0 && _menus.Any(m => m.PadreNuevoMenu == _edit.SecNuevoMenu))" />
+                        <div class="form-check mb-3">
+                            <input id="menu-habilitado" class="form-check-input" type="checkbox" @bind="_edit.Habilitado" />
+                            <label class="form-check-label" for="menu-habilitado">Visible en el menú lateral</label>
+                        </div>
                         <SaveButton Type="button" class="btn btn-primary" Disabled="@_guardando" OnClick="GuardarAsync">Guardar organización</SaveButton>
                         @if (_edit.Id > 0 && string.IsNullOrWhiteSpace(_edit.Url))
                         {
@@ -105,6 +169,11 @@
 
 @code {
     private List<MenuItemModel> _menus = [];
+    private List<MenuPlantillaModel> _plantillas = [];
+    private int _plantillaSeleccionadaId;
+    private bool _guardandoPlantilla;
+    private string _nombrePlantilla = string.Empty;
+    private string _descripcionPlantilla = string.Empty;
     private MenuItemModel? _edit;
     private string _mensaje = string.Empty;
     private bool _error;
@@ -149,12 +218,21 @@
     protected override async Task OnInitializedAsync()
     {
         if (Session.IsAuthenticated)
-            _menus = await AuthService.ObtenerMenusAdministracionAsync();
+            await RecargarTodoAsync();
+    }
+
+    private async Task RecargarTodoAsync()
+    {
+        _menus = await AuthService.ObtenerMenusAdministracionAsync();
+        _plantillas = await AuthService.ObtenerPlantillasMenuAsync();
+        if (_plantillaSeleccionadaId <= 0 || !_plantillas.Any(p => p.Id == _plantillaSeleccionadaId))
+            _plantillaSeleccionadaId = _plantillas.FirstOrDefault(p => p.EsActiva)?.Id ?? 0;
     }
 
     private void Editar(MenuItemModel menu)
     {
-        _edit = new MenuItemModel { Id = menu.Id, SecNuevoMenu = menu.SecNuevoMenu, PadreNuevoMenu = menu.PadreNuevoMenu, Descripcion = menu.Descripcion, Url = menu.Url, Habilitado = menu.Habilitado };
+        _creandoPadre = false;
+        _edit = new MenuItemModel { Id = menu.Id, SecNuevoMenu = menu.SecNuevoMenu, PadreNuevoMenu = menu.PadreNuevoMenu, Descripcion = menu.Descripcion, Url = menu.Url, Habilitado = menu.Habilitado, OrdenMenu = menu.OrdenMenu };
         _mensaje = string.Empty;
     }
 
@@ -202,7 +280,13 @@
         {
             _error = !await AuthService.GuardarOrdenMenusAsync(_ordenTemporal, Session.IdUser);
             _mensaje = _error ? "No se pudo guardar el orden." : "Orden actualizado correctamente.";
-            if (!_error) { _menus = await AuthService.ObtenerMenusAdministracionAsync(); CerrarOrden(); }
+            if (!_error)
+            {
+                await RecargarTodoAsync();
+                await SincronizarPlantillaActivaTrasEdicionAsync();
+                CerrarOrden();
+                await Session.NotificarMenusActualizadosAsync();
+            }
         }
         finally { _guardando = false; }
     }
@@ -244,10 +328,12 @@
                 return;
             }
 
-            _menus = await AuthService.ObtenerMenusAdministracionAsync();
+            await RecargarTodoAsync();
+            await SincronizarPlantillaActivaTrasEdicionAsync();
             _creandoPadre = false;
             _error = false;
             _mensaje = "Menú padre creado y submenú asignado correctamente.";
+            await Session.NotificarMenusActualizadosAsync();
         }
         catch (Exception ex)
         {
@@ -265,7 +351,12 @@
         {
             _error = !await AuthService.GuardarMenuAsync(_edit, Session.IdUser);
             _mensaje = _error ? "No se pudo guardar el menú." : "Menú actualizado correctamente.";
-            if (!_error) _menus = await AuthService.ObtenerMenusAdministracionAsync();
+            if (!_error)
+            {
+                await RecargarTodoAsync();
+                await SincronizarPlantillaActivaTrasEdicionAsync();
+                await Session.NotificarMenusActualizadosAsync();
+            }
         }
         catch (Exception ex)
         {
@@ -287,13 +378,129 @@
             if (resultado.Exito)
             {
                 _edit = null;
-                _menus = await AuthService.ObtenerMenusAdministracionAsync();
+                await RecargarTodoAsync();
+                await Session.NotificarMenusActualizadosAsync();
             }
         }
         catch (Exception ex)
         {
             _error = true;
             _mensaje = ex.Message;
+        }
+        finally { _guardando = false; }
+    }
+
+    private async Task SincronizarPlantillaActivaTrasEdicionAsync()
+    {
+        var activa = _plantillas.FirstOrDefault(p => p.EsActiva);
+        var nombre = activa is not null && !activa.EsPredeterminada ? activa.Nombre : "Personalizada";
+        var idExistente = activa is not null && !activa.EsPredeterminada ? activa.Id : (int?)null;
+        var res = await AuthService.GuardarPlantillaMenuAsync(nombre, activa?.Descripcion, _menus, idExistente, true, Session.IdUser);
+        if (res.Exito)
+        {
+            if (res.Id.HasValue) _plantillaSeleccionadaId = res.Id.Value;
+            await RecargarTodoAsync();
+        }
+    }
+
+    private void AbrirGuardarPlantilla()
+    {
+        _nombrePlantilla = string.Empty;
+        _descripcionPlantilla = string.Empty;
+        _guardandoPlantilla = true;
+        _mensaje = string.Empty;
+    }
+
+    private async Task GuardarNuevaPlantillaAsync()
+    {
+        _guardando = true;
+        try
+        {
+            var res = await AuthService.GuardarPlantillaMenuAsync(_nombrePlantilla, _descripcionPlantilla, _menus, null, true, Session.IdUser);
+            _error = !res.Exito;
+            _mensaje = res.Mensaje;
+            if (res.Exito)
+            {
+                _guardandoPlantilla = false;
+                if (res.Id.HasValue) _plantillaSeleccionadaId = res.Id.Value;
+                await RecargarTodoAsync();
+                await Session.NotificarMenusActualizadosAsync();
+            }
+        }
+        finally { _guardando = false; }
+    }
+
+    private async Task ActualizarPlantillaSeleccionadaAsync()
+    {
+        var plantilla = _plantillas.FirstOrDefault(p => p.Id == _plantillaSeleccionadaId);
+        if (plantilla is null) return;
+        _guardando = true;
+        try
+        {
+            var res = await AuthService.GuardarPlantillaMenuAsync(plantilla.Nombre, plantilla.Descripcion, _menus, plantilla.Id, plantilla.EsActiva, Session.IdUser);
+            _error = !res.Exito;
+            _mensaje = res.Mensaje;
+            if (res.Exito)
+            {
+                await RecargarTodoAsync();
+                await Session.NotificarMenusActualizadosAsync();
+            }
+        }
+        finally { _guardando = false; }
+    }
+
+    private async Task AplicarPlantillaAsync()
+    {
+        if (_plantillaSeleccionadaId <= 0) return;
+        _guardando = true;
+        try
+        {
+            var res = await AuthService.ActivarPlantillaMenuAsync(_plantillaSeleccionadaId, Session.IdUser);
+            _error = !res.Exito;
+            _mensaje = res.Mensaje;
+            if (res.Exito)
+            {
+                _edit = null;
+                await RecargarTodoAsync();
+                await Session.NotificarMenusActualizadosAsync();
+            }
+        }
+        finally { _guardando = false; }
+    }
+
+    private async Task RestaurarPredeterminadoAsync()
+    {
+        _guardando = true;
+        try
+        {
+            var res = await AuthService.DesactivarPlantillaMenuAsync(Session.IdUser);
+            _error = !res.Exito;
+            _mensaje = res.Mensaje;
+            if (res.Exito)
+            {
+                _edit = null;
+                _plantillaSeleccionadaId = 0;
+                await RecargarTodoAsync();
+                await Session.NotificarMenusActualizadosAsync();
+            }
+        }
+        finally { _guardando = false; }
+    }
+
+    private async Task EliminarPlantillaAsync()
+    {
+        if (_plantillaSeleccionadaId <= 0) return;
+        _guardando = true;
+        try
+        {
+            var res = await AuthService.EliminarPlantillaMenuAsync(_plantillaSeleccionadaId, Session.IdUser);
+            _error = !res.Exito;
+            _mensaje = res.Mensaje;
+            if (res.Exito)
+            {
+                _plantillaSeleccionadaId = 0;
+                await RecargarTodoAsync();
+            }
         }
         finally { _guardando = false; }
     }

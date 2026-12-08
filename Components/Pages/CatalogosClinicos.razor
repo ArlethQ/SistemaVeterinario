@@ -174,11 +174,11 @@
             _items = await tarea;
             _error = false;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             _items = [];
             _error = true;
-            _mensaje = "No se pudo cargar el catálogo desde la base de datos.";
+            _mensaje = $"No se pudo cargar el catálogo desde la base de datos: {ex.Message}";
         }
         finally
         {

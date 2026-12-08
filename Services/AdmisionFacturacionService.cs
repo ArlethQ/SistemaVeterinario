@@ -466,10 +466,25 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     ALTER TABLE dbo.vt_pacientes ADD mas_tipo_sangre nvarchar(50) NULL;
                 IF OBJECT_ID('dbo.vt_tipos_sangre_especie', 'U') IS NULL
                     CREATE TABLE dbo.vt_tipos_sangre_especie (
+                        id int IDENTITY(1,1) NOT NULL,
                         especie_id int NOT NULL,
                         tipo_sangre nvarchar(50) COLLATE Latin1_General_100_CI_AS NOT NULL,
-                        PRIMARY KEY (especie_id, tipo_sangre)
+                        estado char(1) NOT NULL CONSTRAINT DF_vt_tipos_sangre_estado DEFAULT ('A'),
+                        es_predeterminado bit NOT NULL CONSTRAINT DF_vt_tipos_sangre_pred DEFAULT (0),
+                        idEmpresa int NULL,
+                        CONSTRAINT PK_vt_tipos_sangre_especie PRIMARY KEY (id)
                     );
+                ELSE
+                BEGIN
+                    IF COL_LENGTH('dbo.vt_tipos_sangre_especie', 'id') IS NULL
+                        ALTER TABLE dbo.vt_tipos_sangre_especie ADD id int IDENTITY(1,1) NOT NULL;
+                    IF COL_LENGTH('dbo.vt_tipos_sangre_especie', 'estado') IS NULL
+                        ALTER TABLE dbo.vt_tipos_sangre_especie ADD estado char(1) NOT NULL CONSTRAINT DF_vt_tipos_sangre_estado DEFAULT ('A');
+                    IF COL_LENGTH('dbo.vt_tipos_sangre_especie', 'es_predeterminado') IS NULL
+                        ALTER TABLE dbo.vt_tipos_sangre_especie ADD es_predeterminado bit NOT NULL CONSTRAINT DF_vt_tipos_sangre_pred DEFAULT (0);
+                    IF COL_LENGTH('dbo.vt_tipos_sangre_especie', 'idEmpresa') IS NULL
+                        ALTER TABLE dbo.vt_tipos_sangre_especie ADD idEmpresa int NULL;
+                END;
                 COMMIT TRANSACTION;
             END;
             """);
@@ -480,15 +495,32 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
     {
         if (especie <= 0) return [];
         await PrepararTipoSangreAsync();
+        var empresa = await _db.ExecuteScalarAsync<int?>(
+            AlcanceEmpresaClinica.Empresa, new { UsuarioEmpresa = _session.IdUser }) ?? AlcanceEmpresaClinica.EmpresaHistorica;
+        var filtroEmpresaTs = await AlcanceEmpresaClinica.FiltroCatalogoAsync(_db, "vt_tipos_sangre_especie", "ts");
+        var filtroEmpresaPac = await AlcanceEmpresaClinica.FiltroCatalogoAsync(_db, "vt_pacientes", "p");
         // Manual Veterinario Merck: sistema AB felino y tipificación DEA 1 canina.
-        return (await _db.QueryAsync<string>("""
-            SELECT tipo_sangre FROM dbo.vt_tipos_sangre_especie WHERE especie_id = @Especie
+        return (await _db.QueryAsync<string>($"""
+            SELECT ts.tipo_sangre COLLATE DATABASE_DEFAULT
+            FROM dbo.vt_tipos_sangre_especie ts
+            WHERE ts.especie_id = @Especie
+              AND ISNULL(ts.estado, 'A') = 'A'
+              AND ({filtroEmpresaTs})
             UNION
-            SELECT TRIM(mas_tipo_sangre) COLLATE Latin1_General_100_CI_AS
-            FROM dbo.vt_pacientes
-            WHERE mas_especie = @Especie AND NULLIF(TRIM(mas_tipo_sangre), '') IS NOT NULL
+            SELECT TRIM(p.mas_tipo_sangre) COLLATE DATABASE_DEFAULT
+            FROM dbo.vt_pacientes p
+            WHERE p.mas_especie = @Especie
+              AND NULLIF(TRIM(p.mas_tipo_sangre), '') IS NOT NULL
+              AND ({filtroEmpresaPac})
+              AND NOT EXISTS (
+                  SELECT 1 FROM dbo.vt_tipos_sangre_especie ts
+                  WHERE ts.especie_id = @Especie
+                    AND ts.tipo_sangre COLLATE DATABASE_DEFAULT = TRIM(p.mas_tipo_sangre) COLLATE DATABASE_DEFAULT
+                    AND ({filtroEmpresaTs})
+                    AND ISNULL(ts.estado, 'A') = 'I'
+              )
             UNION
-            SELECT tipos.tipo_sangre COLLATE Latin1_General_100_CI_AS
+            SELECT tipos.tipo_sangre COLLATE DATABASE_DEFAULT
             FROM dbo.vt_especie e
             CROSS APPLY (VALUES
                 (N'canino', N'DEA 1 positivo'),
@@ -505,8 +537,14 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     WHEN LOWER(TRIM(e.especie_descripcion)) IN
                         (N'felino', N'felinos', N'gato', N'gatos', N'felis catus') THEN N'felino'
                 END
-            ORDER BY tipo_sangre
-            """, new { Especie = especie })).ToList();
+                AND NOT EXISTS (
+                    SELECT 1 FROM dbo.vt_tipos_sangre_especie ts
+                    WHERE ts.especie_id = e.especie_id
+                      AND ts.tipo_sangre COLLATE DATABASE_DEFAULT = tipos.tipo_sangre COLLATE DATABASE_DEFAULT
+                      AND ({filtroEmpresaTs})
+                )
+            ORDER BY 1
+            """, new { Especie = especie, Empresa = empresa })).ToList();
     }
 
     private const string RegistrarTipoSangreSql = """
@@ -521,11 +559,13 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             THROW 50002, 'El tipo de sangre no quedó guardado en la ficha del paciente.', 1;
 
         IF @Guardado > 0 AND @MasEspecie > 0 AND NULLIF(@TipoSangre, '') IS NOT NULL
-            INSERT INTO dbo.vt_tipos_sangre_especie (especie_id, tipo_sangre)
-            SELECT @MasEspecie, @TipoSangre
+            INSERT INTO dbo.vt_tipos_sangre_especie (especie_id, tipo_sangre, idEmpresa)
+            SELECT @MasEspecie, @TipoSangre, @EmpresaRegistro
             WHERE NOT EXISTS (
                 SELECT 1 FROM dbo.vt_tipos_sangre_especie WITH (UPDLOCK, HOLDLOCK)
-                WHERE especie_id = @MasEspecie AND tipo_sangre = @TipoSangre
+                WHERE especie_id = @MasEspecie
+                  AND tipo_sangre COLLATE DATABASE_DEFAULT = @TipoSangre COLLATE DATABASE_DEFAULT
+                  AND (idEmpresa = @EmpresaRegistro OR (idEmpresa IS NULL AND @EmpresaRegistro = 1))
             );
         COMMIT TRANSACTION;
         SELECT @Guardado;
@@ -757,7 +797,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                         @TueSectorBarrio, @TueProvincia, @TueCiudad, " + EmpresaPadron + @"
                     );
                     DECLARE @Guardado int = CAST(SCOPE_IDENTITY() AS int);
-                    DECLARE @PacienteGuardado int = @Guardado;" + RegistrarTipoSangreSql;
+                    DECLARE @PacienteGuardado int = @Guardado;
+                    DECLARE @EmpresaRegistro int = " + EmpresaPadron + @";" + RegistrarTipoSangreSql;
 
                 int nuevoNhcl = await _db.ExecuteScalarAsync<int>(insertSql, new
                 {
@@ -835,7 +876,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     WHERE mas_nhcl = @MasNhcl AND mas_idcliente IN (SELECT pa_codigo FROM dbo.vt_clientes WHERE " + AlcancePadron + @")
                       AND (idEmpresa IS NULL OR idEmpresa = " + EmpresaPadron + @");
                     DECLARE @Guardado int = @@ROWCOUNT;
-                    DECLARE @PacienteGuardado int = @MasNhcl;" + RegistrarTipoSangreSql;
+                    DECLARE @PacienteGuardado int = @MasNhcl;
+                    DECLARE @EmpresaRegistro int = " + EmpresaPadron + @";" + RegistrarTipoSangreSql;
 
                 int rows = await _db.ExecuteScalarAsync<int>(updateSql, new
                 {
