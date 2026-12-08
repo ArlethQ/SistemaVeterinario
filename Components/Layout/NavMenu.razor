@@ -661,7 +661,7 @@
     private async Task CargarMenusPersonalizadosAsync()
     {
         _menusPersonalizados = Session.IsAuthenticated
-            ? await AuthService.ObtenerMenuLateralPersonalizadoAsync()
+            ? await AuthService.ObtenerMenuLateralPersonalizadoAsync(Session.Localidad, Session.IdUser)
             : [];
     }
 
@@ -681,18 +681,30 @@
 
     private bool TieneAccesoEnSubarbol(MenuItemModel menu)
     {
+        if (string.Equals(menu.Url, "seccion", StringComparison.OrdinalIgnoreCase)) return true;
         if (!string.IsNullOrWhiteSpace(menu.Url) && TienePermiso(menu.Url)) return true;
         return HijosPersonalizados(menu).Any(TieneAccesoEnSubarbol);
     }
 
-    private RenderFragment DibujarMenuPersonalizado(MenuItemModel item) => __builder =>
+    private RenderFragment DibujarMenuPersonalizado(MenuItemModel item, int nivel = 0) => __builder =>
     {
+        if (string.Equals(item.Url, "seccion", StringComparison.OrdinalIgnoreCase))
+        {
+            <span class="menu-section-label">@item.Descripcion</span>
+            return;
+        }
         if (!TieneAccesoEnSubarbol(item)) return;
         var hijos = HijosPersonalizados(item).Where(TieneAccesoEnSubarbol).ToList();
         if (hijos.Count > 0)
         {
-            <details>
-                <summary><MenuIcon Name="@ObtenerIconoMenu(item)" /><span>@item.Descripcion</span><i>⌄</i></summary>
+            <details class="@(nivel > 0 ? "submenu-group" : "")">
+                <summary>
+                    @if (nivel == 0)
+                    {
+                        <MenuIcon Name="@ObtenerIconoMenu(item)" />
+                    }
+                    <span>@item.Descripcion</span><i>⌄</i>
+                </summary>
                 <div class="submenu">
                     @if (!string.IsNullOrWhiteSpace(item.Url) && TienePermiso(item.Url))
                     {
@@ -700,29 +712,37 @@
                     }
                     @foreach (var hijo in hijos)
                     {
-                        @DibujarMenuPersonalizado(hijo)
+                        @DibujarMenuPersonalizado(hijo, nivel + 1)
                     }
                 </div>
             </details>
         }
         else if (!string.IsNullOrWhiteSpace(item.Url) && TienePermiso(item.Url))
         {
-            <NavLink class="menu-link" href="@item.Url"><MenuIcon Name="@ObtenerIconoMenu(item)" /><span>@item.Descripcion</span></NavLink>
+            if (nivel == 0)
+            {
+                <NavLink class="menu-link" href="@item.Url"><MenuIcon Name="@ObtenerIconoMenu(item)" /><span>@item.Descripcion</span></NavLink>
+            }
+            else
+            {
+                <NavLink href="@item.Url">@item.Descripcion</NavLink>
+            }
         }
     };
 
     private static string ObtenerIconoMenu(MenuItemModel menu)
     {
         var url = (menu.Url ?? string.Empty).ToLowerInvariant();
-        if (url.StartsWith("dashboard")) return "dashboard";
-        if (url.StartsWith("suscripciones") || url.StartsWith("contabilidad") || url.StartsWith("facturacion")) return "billing";
-        if (url.StartsWith("admision")) return "admission";
-        if (url.StartsWith("kardex") || url.StartsWith("hospitalizacion") || url.StartsWith("farmacia")) return "hospital";
-        if (url.StartsWith("quirofano")) return "surgery";
-        if (url.StartsWith("consulta") || url.StartsWith("seguimiento")) return "consultation";
-        if (url.StartsWith("diagnostico")) return "lab";
-        if (url.StartsWith("reportes")) return "reports";
-        if (url.StartsWith("administracion") || url.StartsWith("programacion")) return "settings";
+        var desc = (menu.Descripcion ?? string.Empty).ToLowerInvariant();
+        if (url.StartsWith("dashboard") || desc.Contains("dashboard")) return "dashboard";
+        if (url.StartsWith("suscripciones") || url.StartsWith("contabilidad") || url.StartsWith("facturacion") || url.StartsWith("compras") || url == "facturas" || desc.Contains("facturaci") || desc.Contains("contabilidad")) return "billing";
+        if (url.StartsWith("admision/triaje") || desc.Contains("auxiliar")) return "kardex";
+        if (url.StartsWith("admision") || desc.Contains("admisi")) return "admission";
+        if (url.StartsWith("kardex") || url.StartsWith("hospitalizacion") || url.StartsWith("operaciones") || desc.Contains("hospitalizaci") || desc.Contains("organizaci")) return "hospital";
+        if (url.StartsWith("quirofano") || url.StartsWith("programacion/clinica") || desc.Contains("quirófano") || desc.Contains("quirofano") || desc.Contains("programación")) return "surgery";
+        if (url.StartsWith("consulta") || url.StartsWith("seguimiento") || url.StartsWith("administracion") && !url.Contains("usuarios") && !url.Contains("roles") && !url.Contains("bitacora") || desc.Contains("consulta") || desc.Contains("configuración clínica")) return "consultation";
+        if (url.StartsWith("diagnostico") || url.StartsWith("reportes") || desc.Contains("laboratorio") || desc.Contains("reporte")) return "diagnostic";
+        if (url.Contains("usuarios") || url.Contains("roles") || url.Contains("bitacora") || desc.Contains("seguridad")) return "security";
         return "kardex";
     }
     private static readonly string[] RutasAdmision =

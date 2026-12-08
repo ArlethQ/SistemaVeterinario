@@ -1,19 +1,30 @@
 @page "/administracion/menus"
+@using Microsoft.JSInterop
 @inject SessionStateService Session
 @inject IAuthService AuthService
+@inject IJSRuntime JS
+@implements IAsyncDisposable
 
 <PageTitle>Organización de menús | e-ForVets</PageTitle>
+
+<style>
+    .dnd-dragging { opacity: .45; }
+    .dnd-drop-above { border-top: 3px solid #2563eb !important; background: #eff6ff !important; }
+    .dnd-drop-below { border-bottom: 3px solid #2563eb !important; background: #eff6ff !important; }
+    .dnd-drop-inside { border: 2px dashed #2563eb !important; background: #eff6ff !important; }
+    .dnd-block-below { border-bottom: 4px solid #2563eb !important; }
+</style>
 
 @if (Session.IsAuthenticated)
 {
     <div class="container-fluid py-3">
         <h1>Organización de menús</h1>
-        <p>@(Session.EsAdministradorPlataforma ? "Organiza los accesos del menú lateral y cambia los nombres que ven los usuarios." : "Consulta la organización del menú lateral.")</p>
+        <p>@(Session.EsAdministrador ? "Organiza los accesos del menú lateral y cambia los nombres que ven los usuarios de esta empresa." : "Consulta la organización del menú lateral.")</p>
         @if (!string.IsNullOrWhiteSpace(_mensaje))
         {
             <div class="alert @(_error ? "alert-danger" : "alert-success")" role="status">@_mensaje</div>
         }
-        @if (Session.EsAdministradorPlataforma)
+        @if (Session.EsAdministrador)
         {
             <div class="card mb-3">
                 <div class="card-body d-flex flex-wrap align-items-end justify-content-between gap-3">
@@ -71,49 +82,56 @@
         }
         <div class="row g-3">
             <div class="col-lg-5">
-                @if (Session.EsAdministradorPlataforma)
+                @if (Session.EsAdministrador)
                 {
                 <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                     <button type="button" class="btn btn-primary" @onclick="MostrarNuevoPadre">+ Crear ítem</button>
-                    <button type="button" class="btn btn-outline-primary" @onclick="AbrirOrden">Ordenar menú</button>
-                    <small class="text-muted">Arrastra y suelta cualquier ítem para moverlo o reordenarlo.</small>
+                    <small class="text-muted">Arrastra y suelta cualquier ítem o bloque padre para moverlo.</small>
                 </div>
-                @if (_arrastreOrigenId > 0)
+                }
+                @if (_cargando)
                 {
-                    <div class="alert alert-info py-2 px-3 mb-2 text-center small"
-                         style="border-style: dashed;"
-                         @ondragover:preventDefault="true"
-                         @ondrop="SoltarEnRaizAsync">
-                        Suelta aquí para mover al nivel principal (sin padre)
+                    <div class="card p-4 text-center text-muted">
+                        <span class="spinner-border spinner-border-sm text-primary mb-2 mx-auto" role="status"></span>
+                        <span>Cargando organización de menús...</span>
                     </div>
                 }
+                else
+                {
+                    <div class="list-group" @ref="_listaMenusRef">
+                        @foreach (var menu in MenusRaiz)
+                        {
+                            @DibujarMenu(menu)
+                        }
+                    </div>
                 }
-                <div class="list-group">
-                    @foreach (var menu in MenusRaiz)
-                    {
-                        @DibujarMenu(menu)
-                    }
-                </div>
             </div>
-            @if (Session.EsAdministradorPlataforma)
+            @if (Session.EsAdministrador)
             {
             <div class="col-lg-7">
                 @if (_creandoPadre)
                 {
                     <div class="card"><div class="card-body">
-                        <h2 class="h5">Crear menú padre</h2>
-                        <p class="text-muted small">Escribe el nombre y elige el menú existente que quedará dentro.</p>
-                        <label class="form-label" for="nuevo-padre-nombre">Nombre del menú padre</label>
-                        <input id="nuevo-padre-nombre" class="form-control mb-3" @bind="_nombreNuevoPadre" />
-                        <label class="form-label" for="nuevo-padre-hijo">Menú que será submenú</label>
-                        <select id="nuevo-padre-hijo" class="form-select mb-3" @bind="_hijoNuevoPadre">
-                            <option value="0">Selecciona un menú</option>
-                            @foreach (var menu in _menus.Where(m => m.Habilitado && !string.IsNullOrWhiteSpace(m.Url)).OrderBy(m => m.Descripcion))
-                            {
-                                <option value="@menu.Id">@menu.Descripcion</option>
-                            }
+                        <h2 class="h5">Crear ítem de menú</h2>
+                        <label class="form-label" for="nuevo-item-tipo">Tipo</label>
+                        <select id="nuevo-item-tipo" class="form-select mb-3" @bind="_tipoNuevoItem">
+                            <option value="padre">Menú padre (agrupa submenús)</option>
+                            <option value="seccion">Título de sección (ej. GENERAL, GESTIÓN)</option>
                         </select>
-                        <SaveButton Type="button" class="btn btn-primary" Disabled="@_guardando" OnClick="CrearPadreAsync">Crear menú y asignar submenú</SaveButton>
+                        <label class="form-label" for="nuevo-padre-nombre">@(_tipoNuevoItem == "seccion" ? "Texto del título de sección" : "Nombre del menú padre")</label>
+                        <input id="nuevo-padre-nombre" class="form-control mb-3" @bind="_nombreNuevoPadre" placeholder="@(_tipoNuevoItem == "seccion" ? "Ej. ATENCIÓN CLÍNICA" : "Ej. Gestión")" />
+                        @if (_tipoNuevoItem != "seccion")
+                        {
+                            <label class="form-label" for="nuevo-padre-hijo">Menú que será submenú</label>
+                            <select id="nuevo-padre-hijo" class="form-select mb-3" @bind="_hijoNuevoPadre">
+                                <option value="0">Selecciona un menú</option>
+                                @foreach (var menu in _menus.Where(m => m.Habilitado && !string.IsNullOrWhiteSpace(m.Url) && !string.Equals(m.Url, "seccion", StringComparison.OrdinalIgnoreCase)).OrderBy(m => m.Descripcion))
+                                {
+                                    <option value="@menu.Id">@menu.Descripcion</option>
+                                }
+                            </select>
+                        }
+                        <SaveButton Type="button" class="btn btn-primary" Disabled="@_guardando" OnClick="CrearPadreAsync">@(_tipoNuevoItem == "seccion" ? "Crear título de sección" : "Crear menú y asignar submenú")</SaveButton>
                     </div></div>
                 }
                 else if (_edit is not null)
@@ -137,38 +155,14 @@
                             <label class="form-check-label" for="menu-habilitado">Visible en el menú lateral</label>
                         </div>
                         <SaveButton Type="button" class="btn btn-primary" Disabled="@_guardando" OnClick="GuardarAsync">Guardar organización</SaveButton>
-                        @if (_edit.Id > 0 && string.IsNullOrWhiteSpace(_edit.Url))
+                        @if (_edit.Id > 0 && (string.IsNullOrWhiteSpace(_edit.Url) || string.Equals(_edit.Url, "seccion", StringComparison.OrdinalIgnoreCase)))
                         {
-                            <button type="button" class="btn btn-outline-danger ms-2" disabled="@_guardando" @onclick="EliminarAsync">Eliminar menú padre</button>
+                            <button type="button" class="btn btn-outline-danger ms-2" disabled="@_guardando" @onclick="EliminarAsync">@(string.Equals(_edit.Url, "seccion", StringComparison.OrdinalIgnoreCase) ? "Eliminar título" : "Eliminar menú padre")</button>
                         }
                     </div></div>
                 }
             </div>
             }
-        </div>
-    </div>
-}
-
-@if (_ordenando)
-{
-    <div class="menu-modal-backdrop"></div>
-    <div class="menu-modal" role="dialog" aria-modal="true">
-        <div class="menu-modal-card menu-order-card">
-            <header><div><small>NAVEGACIÓN DEL PORTAL</small><h2>Ordenar menú de servicios</h2></div><button type="button" @onclick="CerrarOrden" aria-label="Cerrar">×</button></header>
-            <div class="p-4"><p>Usa las flechas para ordenar cómo aparecerán los menús y sus submenús.</p>
-                <div class="row g-3">
-                    <div class="col-md-6"><section class="order-panel"><h3>Módulos principales <span>@PadresOrdenables.Count()</span></h3>
-                        @foreach (var item in PadresOrdenables)
-                        { <div class="order-row @(_padreOrdenId == item.Id ? "selected" : "")" @onclick="() => _padreOrdenId = item.Id"><strong>@item.Descripcion</strong><div><button type="button" @onclick:stopPropagation="true" @onclick="() => Mover(item.Id, -1)">↑</button><button type="button" @onclick:stopPropagation="true" @onclick="() => Mover(item.Id, 1)">↓</button></div></div> }
-                    </section></div>
-                    <div class="col-md-6"><section class="order-panel"><h3>Submenús de: <span>@NombrePadreOrden</span></h3>
-                        @if (!HijosOrdenables.Any()) { <p class="text-muted text-center py-5">Este módulo no tiene submenús.</p> }
-                        @foreach (var item in HijosOrdenables)
-                        { <div class="order-row"><strong>@item.Descripcion</strong><div><button type="button" @onclick="() => Mover(item.Id, -1)">↑</button><button type="button" @onclick="() => Mover(item.Id, 1)">↓</button></div></div> }
-                    </section></div>
-                </div>
-            </div>
-            <footer><button type="button" class="btn btn-light" @onclick="CerrarOrden">Cerrar</button><SaveButton Type="button" class="btn btn-primary" OnClick="GuardarOrdenAsync" Disabled="@_guardando">Guardar orden</SaveButton></footer>
         </div>
     </div>
 }
@@ -185,11 +179,9 @@
     private bool _error;
     private bool _guardando;
     private bool _creandoPadre;
+    private string _tipoNuevoItem = "padre";
     private string _nombreNuevoPadre = string.Empty;
     private int _hijoNuevoPadre;
-    private bool _ordenando;
-    private List<MenuItemModel> _ordenTemporal = [];
-    private int _padreOrdenId;
 
     private List<MenuItemModel> MenusDelLateral => _menus
         .Where(m => m.Habilitado || _menus.Any(hijo => hijo.Habilitado && hijo.PadreNuevoMenu == m.SecNuevoMenu))
@@ -205,41 +197,67 @@
 
     private static int OrdenMenu(MenuItemModel menu) => menu.OrdenMenu > 0 ? menu.OrdenMenu : int.TryParse(menu.SecNuevoMenu, out var orden) ? orden : int.MaxValue;
 
-    private IEnumerable<MenuItemModel> PadresOrdenables => _ordenTemporal.Where(m => m.PadreNuevoMenu is null or "0").OrderBy(OrdenMenu);
-    private IEnumerable<MenuItemModel> HijosOrdenables => _ordenTemporal.Where(m => m.PadreNuevoMenu == PadreSeleccionado?.SecNuevoMenu).OrderBy(OrdenMenu);
-    private MenuItemModel? PadreSeleccionado => _ordenTemporal.FirstOrDefault(m => m.Id == _padreOrdenId);
-    private string NombrePadreOrden => PadreSeleccionado?.Descripcion ?? "Selecciona un módulo";
+    private ElementReference _listaMenusRef;
+    private IJSObjectReference? _dndModule;
+    private DotNetObjectReference<MenusAdministracion>? _dotNetRef;
+    private bool _cargando = true;
+    private bool _datosCargados;
+    private bool _dndInicializado;
 
-    private int _arrastreOrigenId;
-    private int _arrastreDestinoId;
-
-    private RenderFragment DibujarMenu(MenuItemModel menu, int nivel = 0) => @<div>
-        <button type="button"
-                class="list-group-item list-group-item-action @(menu.Id == _edit?.Id ? "active" : "") @(_arrastreDestinoId == menu.Id && _arrastreOrigenId != menu.Id ? "border-primary border-2" : "")"
-                style="padding-left:@($"{1 + nivel * 1.25}rem")"
-                draggable="@(Session.EsAdministradorPlataforma ? "true" : "false")"
-                @ondragstart="() => IniciarArrastre(menu)"
-                @ondragover:preventDefault="true"
-                @ondragenter="() => _arrastreDestinoId = menu.Id"
-                @ondrop="() => SoltarSobreAsync(menu)"
-                @ondragend="LimpiarArrastre"
-                @onclick="() => Editar(menu)">
-            <div class="d-flex align-items-start gap-2">
-                @if (Session.EsAdministradorPlataforma)
-                {
-                    <span class="opacity-50 user-select-none" style="cursor: grab; font-weight: 700;" title="Arrastra para mover">⋮⋮</span>
-                }
-                <div class="flex-grow-1">
-                    <strong>@(nivel > 0 ? "↳ " : "")@menu.Descripcion</strong>
-                    <small class="d-block">@(string.IsNullOrWhiteSpace(menu.Url) ? "Menú padre" : menu.Url)@(!menu.Habilitado ? " · Oculto" : "")</small>
+    private RenderFragment DibujarMenu(MenuItemModel menu, int nivel = 0) => __builder =>
+    {
+        var esSeccion = string.Equals(menu.Url, "seccion", StringComparison.OrdinalIgnoreCase);
+        var esRaiz = nivel == 0 && (string.IsNullOrWhiteSpace(menu.Url) || esSeccion);
+        var padreActual = string.IsNullOrWhiteSpace(menu.PadreNuevoMenu) ? "0" : menu.PadreNuevoMenu;
+        <div class="menu-tree-node"
+             data-raiz-id="@(nivel == 0 ? menu.Id : 0)"
+             data-raiz-nombre="@(nivel == 0 ? menu.Descripcion : "")">
+            <div role="button"
+                 tabindex="0"
+                 class="list-group-item list-group-item-action @(menu.Id == _edit?.Id ? "active" : esSeccion ? "bg-light" : "")"
+                 style="padding-left:@($"{1 + nivel * 1.25}rem")"
+                 draggable="@(Session.EsAdministrador ? "true" : "false")"
+                 data-menu-id="@menu.Id"
+                 data-nombre="@menu.Descripcion"
+                 data-padre="@padreActual"
+                 data-es-padre="@(string.IsNullOrWhiteSpace(menu.Url) ? "true" : "false")"
+                 data-es-bloque="@(esRaiz ? "true" : "false")"
+                 @onclick="() => Editar(menu)">
+                <div class="d-flex align-items-start gap-2">
+                    @if (Session.EsAdministrador)
+                    {
+                        <span class="opacity-50 user-select-none" style="cursor: grab; font-weight: 700;" title="Arrastra para mover">⋮⋮</span>
+                    }
+                    <div>
+                        <strong class="@(esSeccion && menu.Id != _edit?.Id ? "text-primary text-uppercase small" : "")">@(nivel > 0 ? "↳ " : "")@menu.Descripcion</strong>
+                        <small class="d-block">@(esSeccion ? "Título de sección" : string.IsNullOrWhiteSpace(menu.Url) ? "Menú padre (mueve todo el bloque)" : menu.Url)@(!menu.Habilitado ? " · Oculto" : "")</small>
+                    </div>
                 </div>
             </div>
-        </button>
-        @foreach (var hijo in Hijos(menu))
+            @foreach (var hijo in Hijos(menu))
+            {
+                @DibujarMenu(hijo, nivel + 1)
+            }
+        </div>
+    };
+
+    protected override void OnInitialized()
+    {
+        Session.OnChange += OnSessionChanged;
+    }
+
+    private int _ultimaLocalidad;
+
+    private void OnSessionChanged() => _ = InvokeAsync(async () =>
+    {
+        if (Session.IsAuthenticated && (!_datosCargados || _ultimaLocalidad != Session.Localidad))
         {
-            @DibujarMenu(hijo, nivel + 1)
+            _plantillaSeleccionadaId = 0;
+            _edit = null;
+            await RecargarTodoAsync();
+            StateHasChanged();
         }
-    </div>;
+    });
 
     protected override async Task OnInitializedAsync()
     {
@@ -247,26 +265,60 @@
             await RecargarTodoAsync();
     }
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Session.IsAuthenticated && (!_datosCargados || _ultimaLocalidad != Session.Localidad))
+        {
+            await RecargarTodoAsync();
+            StateHasChanged();
+            return;
+        }
+
+        if (Session.IsAuthenticated && Session.EsAdministrador && !_cargando && !_dndInicializado && _menus.Count > 0)
+        {
+            _dndModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/menuDnd.js");
+            _dotNetRef ??= DotNetObjectReference.Create(this);
+            await _dndModule.InvokeVoidAsync("initMenuDnd", _listaMenusRef, _dotNetRef);
+            _dndInicializado = true;
+        }
+    }
+
     private async Task RecargarTodoAsync()
     {
-        _menus = await AuthService.ObtenerMenusAdministracionAsync();
-        _plantillas = await AuthService.ObtenerPlantillasMenuAsync();
-        if (_plantillaSeleccionadaId <= 0 || !_plantillas.Any(p => p.Id == _plantillaSeleccionadaId))
-            _plantillaSeleccionadaId = _plantillas.FirstOrDefault(p => p.EsActiva)?.Id
-                                       ?? _plantillas.FirstOrDefault(p => p.EsPredeterminada)?.Id
-                                       ?? 0;
+        _cargando = true;
+        try
+        {
+            _ultimaLocalidad = Session.Localidad;
+            _menus = await AuthService.ObtenerMenusEmpresaAsync(Session.Localidad, Session.IdUser);
+            _plantillas = await AuthService.ObtenerPlantillasMenuAsync(Session.Localidad, Session.IdUser);
+            if (_plantillaSeleccionadaId <= 0 || !_plantillas.Any(p => p.Id == _plantillaSeleccionadaId))
+                _plantillaSeleccionadaId = _plantillas.FirstOrDefault(p => p.EsActiva)?.Id
+                                           ?? _plantillas.FirstOrDefault(p => p.EsPredeterminada)?.Id
+                                           ?? 0;
+            _datosCargados = true;
+            _dndInicializado = false;
+        }
+        finally { _cargando = false; }
     }
 
-    private void IniciarArrastre(MenuItemModel menu)
+    private bool EsBloqueRaiz(int menuId)
     {
-        _arrastreOrigenId = menu.Id;
-        _arrastreDestinoId = 0;
+        var m = _menus.FirstOrDefault(x => x.Id == menuId);
+        return m is not null && (string.IsNullOrWhiteSpace(m.Url) || string.Equals(m.Url, "seccion", StringComparison.OrdinalIgnoreCase)) && MenusRaiz.Any(r => r.Id == m.Id);
     }
 
-    private void LimpiarArrastre()
+    private MenuItemModel ResolverBloqueRaiz(MenuItemModel item)
     {
-        _arrastreOrigenId = 0;
-        _arrastreDestinoId = 0;
+        var actual = item;
+        var visitados = new HashSet<int>();
+        while (actual is not null && !MenusRaiz.Any(r => r.Id == actual.Id))
+        {
+            if (!visitados.Add(actual.Id)) break;
+            var padre = MenusDelLateral.FirstOrDefault(p => p.SecNuevoMenu == actual.PadreNuevoMenu && p.Id != actual.Id);
+            if (padre is null) break;
+            actual = padre;
+        }
+        return actual ?? item;
     }
 
     private bool EsDescendiente(MenuItemModel posiblePadre, MenuItemModel candidato)
@@ -282,90 +334,88 @@
         return false;
     }
 
-    private async Task SoltarEnRaizAsync()
+    [JSInvokable]
+    public async Task EjecutarSoltarAsync(int origenId, int destinoId, string modo)
     {
-        var origen = _menus.FirstOrDefault(m => m.Id == _arrastreOrigenId);
-        LimpiarArrastre();
-        if (origen is null || string.IsNullOrWhiteSpace(origen.PadreNuevoMenu) || origen.PadreNuevoMenu == "0") return;
+        var origen = _menus.FirstOrDefault(m => m.Id == origenId);
+        var destino = _menus.FirstOrDefault(m => m.Id == destinoId);
+        if (origen is null || destino is null || origen.Id == destino.Id) return;
 
         _guardando = true;
         try
         {
-            origen.PadreNuevoMenu = "0";
-            if (!await AuthService.GuardarMenuAsync(origen, Session.IdUser))
+            if (EsBloqueRaiz(origen.Id))
             {
-                _error = true;
-                _mensaje = "No se pudo mover el ítem al nivel principal.";
-                return;
+                var bloqueDest = ResolverBloqueRaiz(destino);
+                if (bloqueDest.Id == origen.Id) return;
+
+                var raices = MenusRaiz.ToList();
+                var idxOrig = raices.FindIndex(m => m.Id == origen.Id);
+                if (idxOrig >= 0) raices.RemoveAt(idxOrig);
+                var idxDest = raices.FindIndex(m => m.Id == bloqueDest.Id);
+                raices.Insert(idxDest >= 0 ? idxDest + 1 : raices.Count, origen);
+                NormalizarOrden(raices);
+                _error = false;
+                _mensaje = $"Bloque \"{origen.Descripcion}\" movido debajo de \"{bloqueDest.Descripcion}\".";
             }
-            _error = false;
-            _mensaje = $"\"{origen.Descripcion}\" movido al nivel principal.";
-            await RecargarTodoAsync();
+            else
+            {
+                if (EsDescendiente(origen, destino))
+                {
+                    _error = true;
+                    _mensaje = "No puedes mover un menú padre dentro de uno de sus propios submenús.";
+                    return;
+                }
+
+                var padreOrigen = string.IsNullOrWhiteSpace(origen.PadreNuevoMenu) ? "0" : origen.PadreNuevoMenu;
+                var padreDestino = string.IsNullOrWhiteSpace(destino.PadreNuevoMenu) ? "0" : destino.PadreNuevoMenu;
+
+                if (modo == "dentro" && string.IsNullOrWhiteSpace(destino.Url))
+                {
+                    origen.PadreNuevoMenu = destino.SecNuevoMenu;
+                    var grupoDestino = _menus
+                        .Where(m => (string.IsNullOrWhiteSpace(m.PadreNuevoMenu) ? "0" : m.PadreNuevoMenu) == destino.SecNuevoMenu)
+                        .OrderBy(OrdenMenu)
+                        .ToList();
+                    NormalizarOrden(grupoDestino);
+                }
+                else
+                {
+                    origen.PadreNuevoMenu = padreDestino;
+                    var grupo = _menus
+                        .Where(m => (string.IsNullOrWhiteSpace(m.PadreNuevoMenu) ? "0" : m.PadreNuevoMenu) == padreDestino)
+                        .OrderBy(OrdenMenu)
+                        .ToList();
+                    var idxOrig = grupo.FindIndex(m => m.Id == origen.Id);
+                    var idxDestOriginal = grupo.FindIndex(m => m.Id == destino.Id);
+                    if (idxOrig >= 0) grupo.RemoveAt(idxOrig);
+                    var idxDest = grupo.FindIndex(m => m.Id == destino.Id);
+                    var insertIdx = idxDest < 0 ? grupo.Count : (modo == "abajo" ? idxDest + 1 : idxDest);
+                    if (padreOrigen == padreDestino && insertIdx == idxOrig && idxDest >= 0 && idxOrig != idxDestOriginal)
+                        insertIdx = idxOrig < idxDestOriginal ? idxDest + 1 : idxDest;
+                    grupo.Insert(Math.Clamp(insertIdx, 0, grupo.Count), origen);
+                    NormalizarOrden(grupo);
+                }
+
+                _error = false;
+                _mensaje = $"Menú \"{origen.Descripcion}\" movido correctamente.";
+            }
+
             await SincronizarPlantillaActivaTrasEdicionAsync();
             await Session.NotificarMenusActualizadosAsync();
+            StateHasChanged();
         }
         finally { _guardando = false; }
     }
 
-    private async Task SoltarSobreAsync(MenuItemModel destino)
+    public async ValueTask DisposeAsync()
     {
-        var origen = _menus.FirstOrDefault(m => m.Id == _arrastreOrigenId);
-        LimpiarArrastre();
-        if (origen is null || origen.Id == destino.Id) return;
-        if (EsDescendiente(origen, destino))
+        Session.OnChange -= OnSessionChanged;
+        _dotNetRef?.Dispose();
+        if (_dndModule is not null)
         {
-            _error = true;
-            _mensaje = "No puedes mover un menú padre dentro de uno de sus propios submenús.";
-            return;
+            try { await _dndModule.DisposeAsync(); } catch { }
         }
-
-        _guardando = true;
-        try
-        {
-            var padreOrigen = string.IsNullOrWhiteSpace(origen.PadreNuevoMenu) ? "0" : origen.PadreNuevoMenu;
-            var padreDestino = string.IsNullOrWhiteSpace(destino.PadreNuevoMenu) ? "0" : destino.PadreNuevoMenu;
-
-            if (padreOrigen == padreDestino)
-            {
-                var grupo = _menus
-                    .Where(m => (string.IsNullOrWhiteSpace(m.PadreNuevoMenu) ? "0" : m.PadreNuevoMenu) == padreDestino)
-                    .OrderBy(OrdenMenu)
-                    .ToList();
-                var idxOrig = grupo.FindIndex(m => m.Id == origen.Id);
-                var idxDest = grupo.FindIndex(m => m.Id == destino.Id);
-                if (idxOrig >= 0 && idxDest >= 0 && idxOrig != idxDest)
-                {
-                    var moved = grupo[idxOrig];
-                    grupo.RemoveAt(idxOrig);
-                    grupo.Insert(idxDest, moved);
-                    NormalizarOrden(grupo);
-                    await AuthService.GuardarOrdenMenusAsync(grupo, Session.IdUser);
-                }
-            }
-            else if (string.IsNullOrWhiteSpace(destino.Url))
-            {
-                origen.PadreNuevoMenu = destino.SecNuevoMenu;
-                await AuthService.GuardarMenuAsync(origen, Session.IdUser);
-            }
-            else
-            {
-                origen.PadreNuevoMenu = padreDestino;
-                await AuthService.GuardarMenuAsync(origen, Session.IdUser);
-                var grupo = _menus
-                    .Where(m => m.Id == origen.Id || (string.IsNullOrWhiteSpace(m.PadreNuevoMenu) ? "0" : m.PadreNuevoMenu) == padreDestino)
-                    .OrderBy(OrdenMenu)
-                    .ToList();
-                NormalizarOrden(grupo);
-                await AuthService.GuardarOrdenMenusAsync(grupo, Session.IdUser);
-            }
-
-            _error = false;
-            _mensaje = $"Menú \"{origen.Descripcion}\" movido correctamente.";
-            await RecargarTodoAsync();
-            await SincronizarPlantillaActivaTrasEdicionAsync();
-            await Session.NotificarMenusActualizadosAsync();
-        }
-        finally { _guardando = false; }
     }
 
     private void Editar(MenuItemModel menu)
@@ -384,58 +434,20 @@
         _mensaje = string.Empty;
     }
 
-    private void AbrirOrden()
-    {
-        _ordenTemporal = _menus.Select(m => new MenuItemModel { Id = m.Id, SecNuevoMenu = m.SecNuevoMenu, PadreNuevoMenu = m.PadreNuevoMenu, Descripcion = m.Descripcion, OrdenMenu = m.OrdenMenu }).ToList();
-        NormalizarOrden(_ordenTemporal.Where(m => m.PadreNuevoMenu is null or "0"));
-        foreach (var grupo in _ordenTemporal.Where(m => m.PadreNuevoMenu is not null and not "0").GroupBy(m => m.PadreNuevoMenu)) NormalizarOrden(grupo);
-        _padreOrdenId = PadresOrdenables.FirstOrDefault()?.Id ?? 0;
-        _ordenando = true;
-    }
-
-    private void CerrarOrden() { _ordenando = false; _ordenTemporal = []; }
-
-    private void Mover(int id, int desplazamiento)
-    {
-        var actual = _ordenTemporal.FirstOrDefault(m => m.Id == id);
-        if (actual is null) return;
-        var grupo = _ordenTemporal.Where(m => m.PadreNuevoMenu == actual.PadreNuevoMenu).OrderBy(OrdenMenu).ToList();
-        var indice = grupo.FindIndex(m => m.Id == id);
-        var destino = indice + desplazamiento;
-        if (destino < 0 || destino >= grupo.Count) return;
-        (grupo[indice].OrdenMenu, grupo[destino].OrdenMenu) = (grupo[destino].OrdenMenu, grupo[indice].OrdenMenu);
-    }
-
     private static void NormalizarOrden(IEnumerable<MenuItemModel> menus)
     {
         var orden = 1;
         foreach (var menu in menus.OrderBy(OrdenMenu)) menu.OrdenMenu = orden++;
     }
 
-    private async Task GuardarOrdenAsync()
-    {
-        _guardando = true;
-        try
-        {
-            _error = !await AuthService.GuardarOrdenMenusAsync(_ordenTemporal, Session.IdUser);
-            _mensaje = _error ? "No se pudo guardar el orden." : "Orden actualizado correctamente.";
-            if (!_error)
-            {
-                await RecargarTodoAsync();
-                await SincronizarPlantillaActivaTrasEdicionAsync();
-                CerrarOrden();
-                await Session.NotificarMenusActualizadosAsync();
-            }
-        }
-        finally { _guardando = false; }
-    }
-
     private async Task CrearPadreAsync()
     {
-        if (string.IsNullOrWhiteSpace(_nombreNuevoPadre) || _hijoNuevoPadre <= 0)
+        if (string.IsNullOrWhiteSpace(_nombreNuevoPadre) || (_tipoNuevoItem != "seccion" && _hijoNuevoPadre <= 0))
         {
             _error = true;
-            _mensaje = "Indica el nombre del menú padre y el menú que será submenú.";
+            _mensaje = _tipoNuevoItem == "seccion"
+                ? "Indica el texto del título de sección."
+                : "Indica el nombre del menú padre y el menú que será submenú.";
             return;
         }
 
@@ -443,35 +455,39 @@
         try
         {
             var seccion = (_menus.Select(m => int.TryParse(m.SecNuevoMenu, out var numero) ? numero : 0).DefaultIfEmpty().Max() + 1).ToString();
-            var padre = new MenuItemModel { SecNuevoMenu = seccion, PadreNuevoMenu = "0", Descripcion = _nombreNuevoPadre.Trim(), Habilitado = true, Url = string.Empty };
-            if (!await AuthService.GuardarMenuAsync(padre, Session.IdUser))
+            var nextId = _menus.Select(m => m.Id).DefaultIfEmpty(0).Max() + 1;
+            var maxOrden = _menus.Where(m => string.IsNullOrWhiteSpace(m.PadreNuevoMenu) || m.PadreNuevoMenu == "0").Select(OrdenMenu).DefaultIfEmpty(0).Max();
+            var esSeccion = _tipoNuevoItem == "seccion";
+            var padre = new MenuItemModel
             {
-                _error = true;
-                _mensaje = "No se pudo crear el menú padre.";
-                return;
+                Id = nextId,
+                SecNuevoMenu = seccion,
+                PadreNuevoMenu = "0",
+                Descripcion = _nombreNuevoPadre.Trim(),
+                Habilitado = true,
+                OrdenMenu = maxOrden + 1,
+                Url = esSeccion ? "seccion" : string.Empty
+            };
+            _menus.Add(padre);
+
+            if (!esSeccion)
+            {
+                var hijo = _menus.FirstOrDefault(m => m.Id == _hijoNuevoPadre);
+                if (hijo is null)
+                {
+                    _menus.Remove(padre);
+                    _error = true;
+                    _mensaje = "No se encontró el submenú seleccionado.";
+                    return;
+                }
+                hijo.PadreNuevoMenu = seccion;
+                hijo.OrdenMenu = 1;
             }
 
-            _menus = await AuthService.ObtenerMenusAdministracionAsync();
-            var hijo = _menus.FirstOrDefault(m => m.Id == _hijoNuevoPadre);
-            if (hijo is null)
-            {
-                _error = true;
-                _mensaje = "El menú padre fue creado, pero no se encontró el submenú seleccionado.";
-                return;
-            }
-            hijo.PadreNuevoMenu = seccion;
-            if (!await AuthService.GuardarMenuAsync(hijo, Session.IdUser))
-            {
-                _error = true;
-                _mensaje = "El menú padre fue creado, pero no se pudo asignar el submenú.";
-                return;
-            }
-
-            await RecargarTodoAsync();
             await SincronizarPlantillaActivaTrasEdicionAsync();
             _creandoPadre = false;
             _error = false;
-            _mensaje = "Menú padre creado y submenú asignado correctamente.";
+            _mensaje = esSeccion ? "Título de sección creado correctamente." : "Menú padre creado y submenú asignado correctamente.";
             await Session.NotificarMenusActualizadosAsync();
         }
         catch (Exception ex)
@@ -488,14 +504,23 @@
         _guardando = true;
         try
         {
-            _error = !await AuthService.GuardarMenuAsync(_edit, Session.IdUser);
-            _mensaje = _error ? "No se pudo guardar el menú." : "Menú actualizado correctamente.";
-            if (!_error)
+            var actual = _menus.FirstOrDefault(m => m.Id == _edit.Id);
+            if (actual is null)
             {
-                await RecargarTodoAsync();
-                await SincronizarPlantillaActivaTrasEdicionAsync();
-                await Session.NotificarMenusActualizadosAsync();
+                _error = true;
+                _mensaje = "No se encontró el ítem de menú.";
+                return;
             }
+            actual.Descripcion = _edit.Descripcion.Trim();
+            actual.PadreNuevoMenu = string.IsNullOrWhiteSpace(_edit.PadreNuevoMenu) ? "0" : _edit.PadreNuevoMenu;
+            actual.Habilitado = _edit.Habilitado;
+            if (int.TryParse(_edit.SecNuevoMenu, out var ord) && ord > 0 && _edit.SecNuevoMenu != actual.SecNuevoMenu)
+                actual.OrdenMenu = ord;
+
+            await SincronizarPlantillaActivaTrasEdicionAsync();
+            _error = false;
+            _mensaje = "Menú actualizado correctamente.";
+            await Session.NotificarMenusActualizadosAsync();
         }
         catch (Exception ex)
         {
@@ -511,15 +536,21 @@
         _guardando = true;
         try
         {
-            var resultado = await AuthService.EliminarMenuAsync(_edit.Id, Session.IdUser);
-            _error = !resultado.Exito;
-            _mensaje = resultado.Mensaje;
-            if (resultado.Exito)
+            var actual = _menus.FirstOrDefault(m => m.Id == _edit.Id);
+            if (actual is null) return;
+            if (_menus.Any(m => m.PadreNuevoMenu == actual.SecNuevoMenu && m.Id != actual.Id))
             {
-                _edit = null;
-                await RecargarTodoAsync();
-                await Session.NotificarMenusActualizadosAsync();
+                _error = true;
+                _mensaje = "Primero cambia o mueve los submenús que pertenecen a este menú padre.";
+                return;
             }
+
+            _menus.Remove(actual);
+            _edit = null;
+            await SincronizarPlantillaActivaTrasEdicionAsync();
+            _error = false;
+            _mensaje = "Ítem eliminado correctamente.";
+            await Session.NotificarMenusActualizadosAsync();
         }
         catch (Exception ex)
         {
@@ -534,7 +565,7 @@
         var activa = _plantillas.FirstOrDefault(p => p.EsActiva);
         var nombre = activa is not null && !activa.EsPredeterminada ? activa.Nombre : "Personalizada";
         var idExistente = activa is not null && !activa.EsPredeterminada ? activa.Id : (int?)null;
-        var res = await AuthService.GuardarPlantillaMenuAsync(nombre, activa?.Descripcion, _menus, idExistente, true, Session.IdUser);
+        var res = await AuthService.GuardarPlantillaMenuAsync(nombre, activa?.Descripcion, _menus, idExistente, true, Session.IdUser, Session.Localidad);
         if (res.Exito)
         {
             if (res.Id.HasValue) _plantillaSeleccionadaId = res.Id.Value;
@@ -555,7 +586,7 @@
         _guardando = true;
         try
         {
-            var res = await AuthService.GuardarPlantillaMenuAsync(_nombrePlantilla, _descripcionPlantilla, _menus, null, true, Session.IdUser);
+            var res = await AuthService.GuardarPlantillaMenuAsync(_nombrePlantilla, _descripcionPlantilla, _menus, null, true, Session.IdUser, Session.Localidad);
             _error = !res.Exito;
             _mensaje = res.Mensaje;
             if (res.Exito)
@@ -576,7 +607,7 @@
         _guardando = true;
         try
         {
-            var res = await AuthService.GuardarPlantillaMenuAsync(plantilla.Nombre, plantilla.Descripcion, _menus, plantilla.Id, plantilla.EsActiva, Session.IdUser);
+            var res = await AuthService.GuardarPlantillaMenuAsync(plantilla.Nombre, plantilla.Descripcion, _menus, plantilla.Id, plantilla.EsActiva, Session.IdUser, Session.Localidad);
             _error = !res.Exito;
             _mensaje = res.Mensaje;
             if (res.Exito)
@@ -594,7 +625,7 @@
         _guardando = true;
         try
         {
-            var res = await AuthService.ActivarPlantillaMenuAsync(_plantillaSeleccionadaId, Session.IdUser);
+            var res = await AuthService.ActivarPlantillaMenuAsync(_plantillaSeleccionadaId, Session.IdUser, Session.Localidad);
             _error = !res.Exito;
             _mensaje = res.Mensaje;
             if (res.Exito)
@@ -612,7 +643,7 @@
         _guardando = true;
         try
         {
-            var res = await AuthService.DesactivarPlantillaMenuAsync(Session.IdUser);
+            var res = await AuthService.DesactivarPlantillaMenuAsync(Session.IdUser, Session.Localidad);
             _error = !res.Exito;
             _mensaje = res.Mensaje;
             if (res.Exito)
@@ -632,7 +663,7 @@
         _guardando = true;
         try
         {
-            var res = await AuthService.EliminarPlantillaMenuAsync(_plantillaSeleccionadaId, Session.IdUser);
+            var res = await AuthService.EliminarPlantillaMenuAsync(_plantillaSeleccionadaId, Session.IdUser, Session.Localidad);
             _error = !res.Exito;
             _mensaje = res.Mensaje;
             if (res.Exito)

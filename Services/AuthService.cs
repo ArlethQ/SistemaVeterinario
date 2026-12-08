@@ -278,12 +278,13 @@ public interface IAuthService
     Task<bool> GuardarMenuAsync(MenuItemModel menu, int adminId);
     Task<bool> GuardarOrdenMenusAsync(IReadOnlyCollection<MenuItemModel> menus, int adminId);
     Task<(bool Exito, string Mensaje)> EliminarMenuAsync(int menuId, int adminId);
-    Task<List<MenuItemModel>> ObtenerMenuLateralPersonalizadoAsync();
-    Task<List<MenuPlantillaModel>> ObtenerPlantillasMenuAsync();
-    Task<(bool Exito, string Mensaje, int? Id)> GuardarPlantillaMenuAsync(string nombre, string? descripcion, IReadOnlyCollection<MenuItemModel> items, int? idExistente, bool activar, int adminId);
-    Task<(bool Exito, string Mensaje)> ActivarPlantillaMenuAsync(int plantillaId, int adminId);
-    Task<(bool Exito, string Mensaje)> DesactivarPlantillaMenuAsync(int adminId);
-    Task<(bool Exito, string Mensaje)> EliminarPlantillaMenuAsync(int plantillaId, int adminId);
+    Task<List<MenuItemModel>> ObtenerMenuLateralPersonalizadoAsync(int? localidadId = null, int? idUser = null);
+    Task<List<MenuItemModel>> ObtenerMenusEmpresaAsync(int? localidadId = null, int? idUser = null);
+    Task<List<MenuPlantillaModel>> ObtenerPlantillasMenuAsync(int? localidadId = null, int? idUser = null);
+    Task<(bool Exito, string Mensaje, int? Id)> GuardarPlantillaMenuAsync(string nombre, string? descripcion, IReadOnlyCollection<MenuItemModel> items, int? idExistente, bool activar, int adminId, int? localidadId = null);
+    Task<(bool Exito, string Mensaje)> ActivarPlantillaMenuAsync(int plantillaId, int adminId, int? localidadId = null);
+    Task<(bool Exito, string Mensaje)> DesactivarPlantillaMenuAsync(int adminId, int? localidadId = null);
+    Task<(bool Exito, string Mensaje)> EliminarPlantillaMenuAsync(int plantillaId, int adminId, int? localidadId = null);
     Task<List<UsuarioAdministracionModel>> ObtenerUsuariosAdministracionAsync();
     Task<List<CatalogoItemGenericoDto>> ObtenerEspecialidadesUsuarioAsync();
     Task<List<CatalogoItemGenericoDto>> ObtenerLocalidadesUsuarioAsync(bool soloEmpresa = false, int usuarioAdministradoId = 0);
@@ -422,9 +423,11 @@ public class AuthService : IAuthService
     private sealed record LoginAttempt(int Count, DateTimeOffset WindowStartedUtc);
 
     private static bool _modulosSincronizados;
+    private static bool _estructuraMenuAsegurada;
 
     private async Task AsegurarEstructuraMenuAsync()
     {
+        if (_estructuraMenuAsegurada) return;
         const string crearColumnas = @"
             IF COL_LENGTH('vt_menuDinamico', 'organizacionPersonalizada') IS NULL
                 ALTER TABLE vt_menuDinamico ADD organizacionPersonalizada BIT NOT NULL CONSTRAINT DF_vt_menuDinamico_organizacionPersonalizada DEFAULT (0);
@@ -433,6 +436,7 @@ public class AuthService : IAuthService
             IF OBJECT_ID('dbo.vt_menu_plantillas', 'U') IS NULL
                 CREATE TABLE dbo.vt_menu_plantillas (
                     id INT IDENTITY(1,1) PRIMARY KEY,
+                    idEmpresa INT NULL,
                     nombre NVARCHAR(120) NOT NULL,
                     descripcion NVARCHAR(250) NULL,
                     items_json NVARCHAR(MAX) NOT NULL,
@@ -440,8 +444,12 @@ public class AuthService : IAuthService
                     es_predeterminada BIT NOT NULL CONSTRAINT DF_vt_menu_plantillas_predet DEFAULT (0),
                     fecha_creacion DATETIME2 NOT NULL CONSTRAINT DF_vt_menu_plantillas_crea DEFAULT (SYSUTCDATETIME()),
                     fecha_actualizacion DATETIME2 NOT NULL CONSTRAINT DF_vt_menu_plantillas_act DEFAULT (SYSUTCDATETIME())
-                );";
+                );
+            IF COL_LENGTH('dbo.vt_menu_plantillas', 'idEmpresa') IS NULL
+                ALTER TABLE dbo.vt_menu_plantillas ADD idEmpresa INT NULL;";
         await _sql.ExecuteAsync(crearColumnas);
+        await _sql.ExecuteAsync("UPDATE dbo.vt_menu_plantillas SET idEmpresa = 1 WHERE idEmpresa IS NULL;");
+        _estructuraMenuAsegurada = true;
     }
 
     private async Task AsegurarCatalogoModulosCompletoAsync()
@@ -1317,25 +1325,46 @@ public class AuthService : IAuthService
         foreach (var menu in menus.Where(m => m.Id > 0))
         {
             await _sql.ExecuteAsync(
-                "UPDATE vt_menuDinamico SET ordenMenu = @Orden, organizacionPersonalizada = 1 WHERE id = @Id",
-                new { menu.Id, Orden = menu.OrdenMenu });
+                "UPDATE vt_menuDinamico SET ordenMenu = @Orden, padreNuevoMenu = TRY_CAST(@Padre AS INT), organizacionPersonalizada = 1 WHERE id = @Id",
+                new { menu.Id, Orden = menu.OrdenMenu, Padre = string.IsNullOrWhiteSpace(menu.PadreNuevoMenu) ? "0" : menu.PadreNuevoMenu });
         }
         await _sql.RegistrarBitacoraAsync("Actualiza orden de menús", adminId);
         return true;
     }
 
-    public async Task<List<MenuItemModel>> ObtenerMenuLateralPersonalizadoAsync()
+    private async Task<int> ResolverEmpresaMenuAsync(int? localidadId, int? idUser)
+    {
+        if (localidadId is > 0)
+        {
+            var empLoc = await _sql.QueryFirstOrDefaultAsync<int?>(
+                "SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id = @Loc",
+                new { Loc = localidadId.Value });
+            if (empLoc is > 0) return empLoc.Value;
+        }
+        if (idUser is > 0)
+        {
+            var empUsr = await _sql.QueryFirstOrDefaultAsync<int?>(
+                "SELECT idEmpresa FROM dbo.vt_usuarios WHERE user_numero = @User",
+                new { User = idUser.Value });
+            if (empUsr is > 0) return empUsr.Value;
+        }
+        return EmpresaRolesHistoricos;
+    }
+
+    public async Task<List<MenuItemModel>> ObtenerMenuLateralPersonalizadoAsync(int? localidadId = null, int? idUser = null)
     {
         try
         {
             await AsegurarEstructuraMenuAsync();
-            var hayPlantillaActiva = await _sql.ExecuteScalarAsync<int>(
-                "SELECT COUNT(1) FROM dbo.vt_menu_plantillas WHERE es_activa = 1");
-            if (hayPlantillaActiva <= 0)
+            var empresa = await ResolverEmpresaMenuAsync(localidadId, idUser);
+            var json = await _sql.QueryFirstOrDefaultAsync<string?>(
+                "SELECT TOP 1 items_json FROM dbo.vt_menu_plantillas WHERE idEmpresa = @Empresa AND es_activa = 1 ORDER BY id DESC",
+                new { Empresa = empresa });
+            if (string.IsNullOrWhiteSpace(json))
                 return [];
 
-            var menus = await ObtenerMenusAdministracionAsync();
-            return menus
+            var menus = System.Text.Json.JsonSerializer.Deserialize<List<MenuItemModel>>(json) ?? [];
+            return NormalizarIdsMenu(menus)
                 .Where(m => m.Habilitado || menus.Any(hijo => hijo.Habilitado && hijo.PadreNuevoMenu == m.SecNuevoMenu && hijo.Id != m.Id))
                 .OrderBy(m => m.OrdenMenu > 0 ? m.OrdenMenu : int.TryParse(m.SecNuevoMenu, out var s) ? s : int.MaxValue)
                 .ThenBy(m => m.Descripcion)
@@ -1344,12 +1373,51 @@ public class AuthService : IAuthService
         catch { return []; }
     }
 
-    public async Task<List<MenuPlantillaModel>> ObtenerPlantillasMenuAsync()
+    public async Task<List<MenuItemModel>> ObtenerMenusEmpresaAsync(int? localidadId = null, int? idUser = null)
     {
         try
         {
             await AsegurarEstructuraMenuAsync();
-            await AsegurarPlantillaClasicaAsync();
+            var empresa = await ResolverEmpresaMenuAsync(localidadId, idUser);
+            await AsegurarPlantillaClasicaAsync(empresa);
+
+            var json = await _sql.QueryFirstOrDefaultAsync<string?>(
+                "SELECT TOP 1 items_json FROM dbo.vt_menu_plantillas WHERE idEmpresa = @Empresa AND es_activa = 1 ORDER BY id DESC",
+                new { Empresa = empresa })
+                ?? await _sql.QueryFirstOrDefaultAsync<string?>(
+                    "SELECT TOP 1 items_json FROM dbo.vt_menu_plantillas WHERE idEmpresa = @Empresa AND es_predeterminada = 1 ORDER BY id ASC",
+                    new { Empresa = empresa });
+
+            var menus = string.IsNullOrWhiteSpace(json)
+                ? ConstruirItemsPlantillaClasica()
+                : (System.Text.Json.JsonSerializer.Deserialize<List<MenuItemModel>>(json) ?? ConstruirItemsPlantillaClasica());
+            return NormalizarIdsMenu(menus);
+        }
+        catch { return []; }
+    }
+
+    private static List<MenuItemModel> NormalizarIdsMenu(List<MenuItemModel> menus)
+    {
+        var nextId = menus.Select(m => m.Id).DefaultIfEmpty(0).Max() + 1;
+        var usados = new HashSet<int>();
+        foreach (var m in menus)
+        {
+            if (m.Id <= 0 || !usados.Add(m.Id))
+            {
+                m.Id = nextId++;
+                usados.Add(m.Id);
+            }
+        }
+        return menus;
+    }
+
+    public async Task<List<MenuPlantillaModel>> ObtenerPlantillasMenuAsync(int? localidadId = null, int? idUser = null)
+    {
+        try
+        {
+            await AsegurarEstructuraMenuAsync();
+            var empresa = await ResolverEmpresaMenuAsync(localidadId, idUser);
+            await AsegurarPlantillaClasicaAsync(empresa);
             const string sql = @"
                 SELECT id AS Id,
                        nombre AS Nombre,
@@ -1360,23 +1428,34 @@ public class AuthService : IAuthService
                        fecha_creacion AS FechaCreacion,
                        fecha_actualizacion AS FechaActualizacion
                 FROM dbo.vt_menu_plantillas
+                WHERE idEmpresa = @Empresa
                 ORDER BY es_activa DESC, es_predeterminada DESC, nombre ASC";
-            return (await _sql.QueryAsync<MenuPlantillaModel>(sql)).ToList();
+            return (await _sql.QueryAsync<MenuPlantillaModel>(sql, new { Empresa = empresa })).ToList();
         }
         catch { return []; }
     }
 
-    private async Task AsegurarPlantillaClasicaAsync()
+    private async Task AsegurarPlantillaClasicaAsync(int empresaId)
     {
-        var existe = await _sql.ExecuteScalarAsync<int>(
-            "SELECT COUNT(1) FROM dbo.vt_menu_plantillas WHERE es_predeterminada = 1");
-        if (existe > 0) return;
-
         var json = System.Text.Json.JsonSerializer.Serialize(ConstruirItemsPlantillaClasica());
+        var predet = await _sql.QueryFirstOrDefaultAsync<MenuPlantillaModel>(
+            "SELECT TOP 1 id AS Id, items_json AS ItemsJson, es_activa AS EsActiva FROM dbo.vt_menu_plantillas WHERE idEmpresa = @Empresa AND es_predeterminada = 1",
+            new { Empresa = empresaId });
+        if (predet is not null)
+        {
+            if (string.IsNullOrWhiteSpace(predet.ItemsJson) || !predet.ItemsJson.Contains("\"Url\":\"seccion\"", StringComparison.OrdinalIgnoreCase))
+            {
+                await _sql.ExecuteAsync(
+                    "UPDATE dbo.vt_menu_plantillas SET items_json = @ItemsJson, fecha_actualizacion = SYSUTCDATETIME() WHERE id = @Id",
+                    new { predet.Id, ItemsJson = json });
+            }
+            return;
+        }
+
         await _sql.ExecuteAsync(@"
-            INSERT INTO dbo.vt_menu_plantillas (nombre, descripcion, items_json, es_activa, es_predeterminada)
-            VALUES (N'Diseño clásico del sistema', N'Organización original de menús y submenús de e-ForVets.', @ItemsJson, 0, 1)",
-            new { ItemsJson = json });
+            INSERT INTO dbo.vt_menu_plantillas (idEmpresa, nombre, descripcion, items_json, es_activa, es_predeterminada)
+            VALUES (@Empresa, N'Diseño clásico del sistema', N'Organización original de menús y submenús de e-ForVets.', @ItemsJson, 0, 1)",
+            new { Empresa = empresaId, ItemsJson = json });
     }
 
     private static List<MenuItemModel> ConstruirItemsPlantillaClasica()
@@ -1401,10 +1480,12 @@ public class AuthService : IAuthService
         }
 
         // General
+        AddItem("GENERAL", "seccion", "0");
         AddItem("Dashboard", "dashboard", "0");
         AddItem("Planes y suscripciones", "suscripciones", "0");
 
         // Gestión
+        AddItem("GESTIÓN", "seccion", "0");
         var admision = AddItem("Admisión", "", "0");
         AddItem("Clientes, tutores y mascotas", "admision/clientes-pacientes", admision);
         AddItem("Recepción de órdenes", "admision/ordenes", admision);
@@ -1416,6 +1497,7 @@ public class AuthService : IAuthService
         AddItem("Seguimiento clínico", "seguimiento/clinico", "0");
 
         // Atención clínica
+        AddItem("ATENCIÓN CLÍNICA", "seccion", "0");
         var hosp = AddItem("Hospitalización 24h", "", "0");
         AddItem("Bandeja de órdenes", "kardex/ordenes", hosp);
         AddItem("Signos y balance hídrico", "kardex/signos", hosp);
@@ -1445,6 +1527,7 @@ public class AuthService : IAuthService
         AddItem("Bandeja de resultados", "diagnostico/bandeja", lab);
 
         // Administración: Facturación
+        AddItem("ADMINISTRACIÓN", "seccion", "0");
         var facturacion = AddItem("Facturación", "", "0");
         var factFacturas = AddItem("Facturas", "", facturacion);
         AddItem("Pre-facturación veterinaria", "facturacion/proformas", factFacturas);
@@ -1531,6 +1614,7 @@ public class AuthService : IAuthService
         AddItem("Reportes clínicos", "reportes/clinicos", "0");
 
         // Sistema
+        AddItem("SISTEMA", "seccion", "0");
         var sisConfig = AddItem("Configuración clínica", "", "0");
         AddItem("Empresas", "administracion/empresas", sisConfig);
         AddItem("Catálogos clínicos", "administracion/catalogos", sisConfig);
@@ -1561,12 +1645,14 @@ public class AuthService : IAuthService
         IReadOnlyCollection<MenuItemModel> items,
         int? idExistente,
         bool activar,
-        int adminId)
+        int adminId,
+        int? localidadId = null)
     {
         if (!await EsAdministradorValidoAsync(adminId)) return (false, "No autorizado.", null);
         if (string.IsNullOrWhiteSpace(nombre)) return (false, "Ingresa un nombre para la plantilla.", null);
 
         await AsegurarEstructuraMenuAsync();
+        var empresa = await ResolverEmpresaMenuAsync(localidadId, adminId);
         var json = System.Text.Json.JsonSerializer.Serialize(items.Select(m => new MenuItemModel
         {
             Id = m.Id,
@@ -1579,7 +1665,7 @@ public class AuthService : IAuthService
         }));
 
         if (activar)
-            await _sql.ExecuteAsync("UPDATE dbo.vt_menu_plantillas SET es_activa = 0 WHERE es_activa = 1");
+            await _sql.ExecuteAsync("UPDATE dbo.vt_menu_plantillas SET es_activa = 0 WHERE idEmpresa = @Empresa AND es_activa = 1", new { Empresa = empresa });
 
         int? idResultado = idExistente;
         if (idExistente is > 0)
@@ -1591,139 +1677,63 @@ public class AuthService : IAuthService
                     items_json = @ItemsJson,
                     es_activa = CASE WHEN @Activar = 1 THEN 1 ELSE es_activa END,
                     fecha_actualizacion = SYSUTCDATETIME()
-                WHERE id = @Id",
-                new { Id = idExistente.Value, Nombre = nombre.Trim(), Descripcion = descripcion?.Trim(), ItemsJson = json, Activar = activar ? 1 : 0 });
-            if (rows <= 0) return (false, "No se encontró la plantilla para actualizar.", null);
+                WHERE id = @Id AND idEmpresa = @Empresa",
+                new { Id = idExistente.Value, Empresa = empresa, Nombre = nombre.Trim(), Descripcion = descripcion?.Trim(), ItemsJson = json, Activar = activar ? 1 : 0 });
+            if (rows <= 0) return (false, "No se encontró la plantilla para actualizar en esta empresa.", null);
         }
         else
         {
             idResultado = await _sql.ExecuteScalarAsync<int>(@"
-                INSERT INTO dbo.vt_menu_plantillas (nombre, descripcion, items_json, es_activa)
-                VALUES (@Nombre, @Descripcion, @ItemsJson, @Activar);
+                INSERT INTO dbo.vt_menu_plantillas (idEmpresa, nombre, descripcion, items_json, es_activa)
+                VALUES (@Empresa, @Nombre, @Descripcion, @ItemsJson, @Activar);
                 SELECT CAST(SCOPE_IDENTITY() AS INT);",
-                new { Nombre = nombre.Trim(), Descripcion = descripcion?.Trim(), ItemsJson = json, Activar = activar ? 1 : 0 });
+                new { Empresa = empresa, Nombre = nombre.Trim(), Descripcion = descripcion?.Trim(), ItemsJson = json, Activar = activar ? 1 : 0 });
         }
 
-        if (activar)
-            await _sql.ExecuteAsync("UPDATE vt_menuDinamico SET organizacionPersonalizada = 1");
-
-        await _sql.RegistrarBitacoraAsync($"Guarda plantilla de menú: {nombre.Trim()}", adminId);
+        await _sql.RegistrarBitacoraAsync($"Guarda plantilla de menú ({empresa}): {nombre.Trim()}", adminId);
         return (true, "Plantilla guardada correctamente.", idResultado);
     }
 
-    public async Task<(bool Exito, string Mensaje)> ActivarPlantillaMenuAsync(int plantillaId, int adminId)
+    public async Task<(bool Exito, string Mensaje)> ActivarPlantillaMenuAsync(int plantillaId, int adminId, int? localidadId = null)
     {
         if (!await EsAdministradorValidoAsync(adminId)) return (false, "No autorizado.");
         await AsegurarEstructuraMenuAsync();
+        var empresa = await ResolverEmpresaMenuAsync(localidadId, adminId);
 
         var plantilla = await _sql.QueryFirstOrDefaultAsync<MenuPlantillaModel>(
-            "SELECT id AS Id, nombre AS Nombre, items_json AS ItemsJson FROM dbo.vt_menu_plantillas WHERE id = @Id",
-            new { Id = plantillaId });
-        if (plantilla is null) return (false, "La plantilla seleccionada no existe.");
+            "SELECT id AS Id, nombre AS Nombre, items_json AS ItemsJson FROM dbo.vt_menu_plantillas WHERE id = @Id AND idEmpresa = @Empresa",
+            new { Id = plantillaId, Empresa = empresa });
+        if (plantilla is null) return (false, "La plantilla seleccionada no existe para esta empresa.");
 
-        var items = System.Text.Json.JsonSerializer.Deserialize<List<MenuItemModel>>(plantilla.ItemsJson) ?? [];
-        if (items.Count == 0) return (false, "La plantilla no contiene elementos de menú.");
-
-        var existentes = await ObtenerMenusAdministracionAsync();
-        var maxSec = existentes.Select(m => int.TryParse(m.SecNuevoMenu, out var n) ? n : 0).DefaultIfEmpty(0).Max();
-        var secMap = new Dictionary<string, string>(StringComparer.Ordinal);
-        var resueltos = new List<(MenuItemModel Origen, int IdDestino)>();
-
-        foreach (var item in items)
-        {
-            var match = (item.Id > 0 ? existentes.FirstOrDefault(x => x.Id == item.Id) : null)
-                        ?? (!string.IsNullOrWhiteSpace(item.Url)
-                            ? existentes.FirstOrDefault(x => string.Equals(x.Url, item.Url, StringComparison.OrdinalIgnoreCase))
-                            : existentes.FirstOrDefault(x => string.IsNullOrWhiteSpace(x.Url) && x.SecNuevoMenu == item.SecNuevoMenu)
-                              ?? existentes.FirstOrDefault(x => string.IsNullOrWhiteSpace(x.Url) && string.Equals(x.Descripcion, item.Descripcion, StringComparison.OrdinalIgnoreCase)));
-
-            if (match is not null)
-            {
-                if (!string.IsNullOrWhiteSpace(item.SecNuevoMenu))
-                    secMap[item.SecNuevoMenu] = match.SecNuevoMenu;
-                resueltos.Add((item, match.Id));
-            }
-            else
-            {
-                var secNuevo = int.TryParse(item.SecNuevoMenu, out var s) && s > 0 && !existentes.Any(x => x.SecNuevoMenu == s.ToString())
-                    ? s
-                    : ++maxSec;
-                var nuevoId = await _sql.ExecuteScalarAsync<int>(@"
-                    INSERT INTO vt_menuDinamico (secNuevoMenu, descripcion, padreNuevoMenu, habilitado, ordenMenu, url, organizacionPersonalizada)
-                    VALUES (@Sec, @Descripcion, 0, @Habilitado, @Orden, @Url, 1);
-                    SELECT CAST(SCOPE_IDENTITY() AS INT);",
-                    new
-                    {
-                        Sec = secNuevo,
-                        Descripcion = item.Descripcion,
-                        Habilitado = item.Habilitado ? 1 : 0,
-                        Orden = item.OrdenMenu,
-                        Url = item.Url?.Trim() ?? string.Empty
-                    });
-                if (!string.IsNullOrWhiteSpace(item.SecNuevoMenu))
-                    secMap[item.SecNuevoMenu] = secNuevo.ToString();
-                existentes.Add(new MenuItemModel { Id = nuevoId, SecNuevoMenu = secNuevo.ToString(), Descripcion = item.Descripcion, Url = item.Url });
-                resueltos.Add((item, nuevoId));
-            }
-        }
-
-        // Deshabilitar temporalmente ítems que no forman parte de esta plantilla para reflejar exactamente su estructura
-        var idsEnPlantilla = resueltos.Select(r => r.IdDestino).ToHashSet();
-        foreach (var ex in existentes.Where(e => !idsEnPlantilla.Contains(e.Id)))
-        {
-            await _sql.ExecuteAsync(
-                "UPDATE vt_menuDinamico SET habilitado = 0, organizacionPersonalizada = 1 WHERE id = @Id",
-                new { ex.Id });
-        }
-
-        foreach (var (item, idDestino) in resueltos)
-        {
-            var padre = item.PadreNuevoMenu ?? "0";
-            if (padre != "0" && secMap.TryGetValue(padre, out var padreReal))
-                padre = padreReal;
-
-            await _sql.ExecuteAsync(@"
-                UPDATE vt_menuDinamico
-                SET descripcion = @Descripcion,
-                    padreNuevoMenu = TRY_CAST(@Padre AS INT),
-                    habilitado = @Habilitado,
-                    ordenMenu = @Orden,
-                    organizacionPersonalizada = 1
-                WHERE id = @Id",
-                new
-                {
-                    Id = idDestino,
-                    Descripcion = item.Descripcion,
-                    Padre = padre,
-                    Habilitado = item.Habilitado ? 1 : 0,
-                    Orden = item.OrdenMenu
-                });
-        }
-
-        await _sql.ExecuteAsync("UPDATE dbo.vt_menu_plantillas SET es_activa = CASE WHEN id = @Id THEN 1 ELSE 0 END", new { Id = plantillaId });
-        await _sql.RegistrarBitacoraAsync($"Aplica plantilla de menú: {plantilla.Nombre}", adminId);
-        return (true, $"Plantilla \"{plantilla.Nombre}\" aplicada al menú lateral.");
+        await _sql.ExecuteAsync("UPDATE dbo.vt_menu_plantillas SET es_activa = CASE WHEN id = @Id THEN 1 ELSE 0 END WHERE idEmpresa = @Empresa",
+            new { Id = plantillaId, Empresa = empresa });
+        await _sql.RegistrarBitacoraAsync($"Aplica plantilla de menú ({empresa}): {plantilla.Nombre}", adminId);
+        return (true, $"Plantilla \"{plantilla.Nombre}\" aplicada al menú lateral de la empresa.");
     }
 
-    public async Task<(bool Exito, string Mensaje)> DesactivarPlantillaMenuAsync(int adminId)
+    public async Task<(bool Exito, string Mensaje)> DesactivarPlantillaMenuAsync(int adminId, int? localidadId = null)
     {
         if (!await EsAdministradorValidoAsync(adminId)) return (false, "No autorizado.");
         await AsegurarEstructuraMenuAsync();
-        await _sql.ExecuteAsync("UPDATE dbo.vt_menu_plantillas SET es_activa = 0 WHERE es_activa = 1");
-        await _sql.ExecuteAsync("UPDATE vt_menuDinamico SET organizacionPersonalizada = 0, ordenMenu = 0");
-        await _sql.RegistrarBitacoraAsync("Restaura menú lateral predeterminado", adminId);
-        return (true, "Se restauró el menú lateral predeterminado del sistema.");
+        var empresa = await ResolverEmpresaMenuAsync(localidadId, adminId);
+        await AsegurarPlantillaClasicaAsync(empresa);
+        await _sql.ExecuteAsync("UPDATE dbo.vt_menu_plantillas SET es_activa = 0 WHERE idEmpresa = @Empresa AND es_activa = 1",
+            new { Empresa = empresa });
+        await _sql.RegistrarBitacoraAsync($"Restaura menú lateral predeterminado ({empresa})", adminId);
+        return (true, "Se restauró el menú lateral predeterminado del sistema para esta empresa.");
     }
 
-    public async Task<(bool Exito, string Mensaje)> EliminarPlantillaMenuAsync(int plantillaId, int adminId)
+    public async Task<(bool Exito, string Mensaje)> EliminarPlantillaMenuAsync(int plantillaId, int adminId, int? localidadId = null)
     {
         if (!await EsAdministradorValidoAsync(adminId)) return (false, "No autorizado.");
         await AsegurarEstructuraMenuAsync();
+        var empresa = await ResolverEmpresaMenuAsync(localidadId, adminId);
         var esPredet = await _sql.ExecuteScalarAsync<int>(
-            "SELECT COUNT(1) FROM dbo.vt_menu_plantillas WHERE id = @Id AND es_predeterminada = 1",
-            new { Id = plantillaId });
+            "SELECT COUNT(1) FROM dbo.vt_menu_plantillas WHERE id = @Id AND idEmpresa = @Empresa AND es_predeterminada = 1",
+            new { Id = plantillaId, Empresa = empresa });
         if (esPredet > 0) return (false, "No se puede eliminar la plantilla predeterminada del sistema.");
-        var rows = await _sql.ExecuteAsync("DELETE FROM dbo.vt_menu_plantillas WHERE id = @Id", new { Id = plantillaId });
+        var rows = await _sql.ExecuteAsync("DELETE FROM dbo.vt_menu_plantillas WHERE id = @Id AND idEmpresa = @Empresa",
+            new { Id = plantillaId, Empresa = empresa });
         if (rows <= 0) return (false, "No se encontró la plantilla.");
         await _sql.RegistrarBitacoraAsync($"Elimina plantilla de menú #{plantillaId}", adminId);
         return (true, "Plantilla eliminada correctamente.");
@@ -1738,7 +1748,8 @@ public class AuthService : IAuthService
                    RTRIM(CAST(ISNULL(secNuevoMenu, 0) AS VARCHAR(50))) AS SecNuevoMenu
             FROM vt_menuDinamico WHERE id = @MenuId", new { MenuId = menuId });
         if (menu is null) return (false, "El menú ya no existe.");
-        if (!string.IsNullOrWhiteSpace(menu.Url)) return (false, "Solo se pueden eliminar menús padre creados desde esta sección.");
+        if (!string.IsNullOrWhiteSpace(menu.Url) && !string.Equals(menu.Url, "seccion", StringComparison.OrdinalIgnoreCase))
+            return (false, "Solo se pueden eliminar menús padre o títulos de sección creados desde esta sección.");
 
         var tieneHijos = await _sql.ExecuteScalarAsync<int>(
             "SELECT COUNT(1) FROM vt_menuDinamico WHERE padreNuevoMenu = TRY_CAST(@Seccion AS INT)",

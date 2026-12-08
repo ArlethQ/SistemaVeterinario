@@ -457,9 +457,16 @@
             var tCola = HospitalizacionService.ObtenerColaHospitalizacionAsync(filtro, idLoc);
             await Task.WhenAll(tProf, tCola);
 
-            _ordenesProforma = await tProf;
+            var colaActiva = await tCola;
+            var idsColaActiva = colaActiva.Select(c => c.OrdenAtencionId).ToHashSet();
+
+            // Excluir órdenes ya facturadas o dadas de alta (si era de hosp/cirugía y ya salió de la cola activa)
+            _ordenesProforma = (await tProf)
+                .Where(x => x.FacturadoBc != "S" && (!(x.RequiereHospitalizacion || x.RequiereCirugia) || idsColaActiva.Contains(x.IdOrden)))
+                .ToList();
+
             var idsExistentes = _ordenesProforma.Select(x => x.IdOrden).ToHashSet();
-            foreach (var c in await tCola)
+            foreach (var c in colaActiva)
             {
                 if (!idsExistentes.Contains(c.OrdenAtencionId))
                 {
