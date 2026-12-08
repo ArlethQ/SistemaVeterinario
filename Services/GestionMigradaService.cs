@@ -736,13 +736,14 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         }
         if (x.Id <= 0 && idOrdenVinculada is null)
         {
-            idOrdenVinculada = await connection.QueryFirstOrDefaultAsync<int?>(@"
+            idOrdenVinculada = await connection.QueryFirstOrDefaultAsync<int?>($@"
                 DECLARE @IdCliente INT = 0;
                 DECLARE @NombreProp NVARCHAR(200) = '';
                 DECLARE @TipoOrigen VARCHAR(5) = 'M';
                 DECLARE @IdEsp INT = 0;
                 DECLARE @Prefijo VARCHAR(10) = 'CIR';
                 DECLARE @SigNum INT = 1;
+                DECLARE @EmpresaCirugia INT = (SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id = @IdLocalidad);
 
                 SELECT TOP 1
                     @IdCliente = ISNULL(p.mas_idcliente, 0),
@@ -752,21 +753,14 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
                 LEFT JOIN vt_clientes c ON c.pa_codigo = p.mas_idcliente
                 WHERE p.mas_nhcl = @Nhcl;
 
-                SELECT TOP 1 @IdEsp = es_id, @Prefijo = ISNULL(NULLIF(RTRIM(es_codigo), ''), 'CIR')
-                FROM vt_especialidades
-                WHERE ISNULL(es_estado, 'A') = 'A'
-                  AND (UPPER(RTRIM(ISNULL(es_codigo, ''))) = 'CIR' OR UPPER(ISNULL(es_descripcion, '')) LIKE '%CIRUG%');
-
-                IF ISNULL(@IdEsp, 0) <= 0
-                    SELECT TOP 1 @IdEsp = ISNULL(user_esp_numero, 1) FROM vt_usuarios WHERE user_numero = @IdMedico;
-                IF ISNULL(@IdEsp, 0) <= 0 SET @IdEsp = 1;
+                {AlcanceEmpresaClinica.SeleccionarEspecialidadCirugia("@IdMedico")}
 
                 SELECT @SigNum = COUNT(1) + 1
                 FROM vt_ordenAtencion
                 WHERE CAST(ordenAten_fecha AS DATE) = CAST(@Fecha AS DATE)
                   AND ordenAten_esp_numero = @IdEsp
                   AND ordenAten_idlocalidad IN (SELECT l.loc_id FROM dbo.vt_localidades l
-                      WHERE l.idEmpresa = (SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id = @IdLocalidad));
+                      WHERE l.idEmpresa = @EmpresaCirugia);
 
                 DECLARE @TurnoCodigo VARCHAR(20) = @Prefijo + '-' + RIGHT('00' + CAST(@SigNum AS VARCHAR(10)), CASE WHEN @SigNum < 100 THEN 2 ELSE LEN(CAST(@SigNum AS VARCHAR(10))) END);
 
@@ -781,7 +775,7 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
                     'A', CAST(@Fecha AS DATE), @IdEsp, @IdLocalidad,
                     @HoraInicio, @Usuario, 'AgendaCirugia', 'Quirófano',
                     @TipoOrigen, 4, @TurnoCodigo,
-                    0, 0, 3, (SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id = @IdLocalidad)
+                    0, 0, 3, @EmpresaCirugia
                 );
                 SELECT CAST(SCOPE_IDENTITY() AS INT);",
                 new { x.Nhcl, x.IdMedico, x.Fecha, x.IdLocalidad, x.HoraInicio, Usuario = idUsuario }, transaction);

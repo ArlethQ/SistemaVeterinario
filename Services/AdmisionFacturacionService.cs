@@ -1339,21 +1339,23 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             throw new InvalidOperationException("El médico seleccionado no atiende en la sucursal conectada.");
         }
 
-        // Asignar tipo de consulta automático según especialidad (salvo citas de cirugía programada tipo 3)
+        var filtroEspecialidad = FiltroCatalogoClinico("especialidades", "e", "es_id");
         if (!orden.EsProcedimiento && orden.TipoConsulta != 3 && orden.IdEspecialidad > 0)
         {
-            var espInfo = await _db.QueryFirstOrDefaultAsync<(string Codigo, string Descripcion)?>(
-                "SELECT RTRIM(ISNULL(es_codigo, '')) AS Codigo, RTRIM(ISNULL(es_descripcion, '')) AS Descripcion FROM vt_especialidades WHERE es_id = @IdEsp",
-                new { IdEsp = orden.IdEspecialidad });
+            var especialidad = await _db.QueryFirstOrDefaultAsync<(string Codigo, string Descripcion)?>($"""
+                SELECT RTRIM(ISNULL(e.es_codigo, '')), RTRIM(ISNULL(e.es_descripcion, ''))
+                FROM dbo.vt_especialidades e
+                CROSS JOIN ({AlcanceEmpresaClinica.Empresa}) empresa
+                WHERE e.es_id = @IdEspecialidad AND ISNULL(e.es_estado, 'A') = 'A' AND {filtroEspecialidad}
+                """, new { orden.IdEspecialidad, UsuarioEmpresa = _session.IdUser });
 
-            if (espInfo.HasValue)
+            if (especialidad.HasValue)
             {
-                bool esMedGeneral = string.Equals(espInfo.Value.Codigo, "MG", StringComparison.OrdinalIgnoreCase)
-                    || espInfo.Value.Descripcion.Contains("MEDICINA GENERAL", StringComparison.OrdinalIgnoreCase);
-                orden.TipoConsulta = esMedGeneral ? 1 : 2;
+                bool esMedicinaGeneral = string.Equals(especialidad.Value.Codigo, "MG", StringComparison.OrdinalIgnoreCase)
+                    || especialidad.Value.Descripcion.Contains("MEDICINA GENERAL", StringComparison.OrdinalIgnoreCase);
+                orden.TipoConsulta = esMedicinaGeneral ? 1 : 2;
             }
         }
-
 
         string etapaInicial = orden.EsProcedimiento ? "Consulta" : orden.TipoDespacho switch
         {
@@ -1366,7 +1368,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
         try
         {
-            const string insertSql = $@"
+            string insertSql = $@"
                 SET XACT_ABORT ON;
                 BEGIN TRANSACTION;
 
@@ -1387,8 +1389,13 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 END
                 ELSE
                 BEGIN
-                    SELECT @Prefijo = ISNULL(NULLIF(RTRIM(es_codigo), ''), LEFT(UPPER(LTRIM(RTRIM(ISNULL(es_descripcion, 'GEN')))), 3))
-                    FROM vt_especialidades WHERE es_id = @IdEspecialidad;
+                    SELECT @Prefijo = ISNULL(NULLIF(RTRIM(e.es_codigo), ''), LEFT(UPPER(LTRIM(RTRIM(ISNULL(e.es_descripcion, 'GEN')))), 3))
+                    FROM dbo.vt_especialidades e
+                    CROSS JOIN ({AlcanceEmpresaClinica.Empresa}) empresa
+                    WHERE e.es_id = @IdEspecialidad AND ISNULL(e.es_estado, 'A') = 'A'
+                      AND {filtroEspecialidad};
+                    IF @IdEspecialidad > 0 AND @@ROWCOUNT = 0
+                        THROW 51005, 'La especialidad no está disponible para esta empresa.', 1;
                     IF @Prefijo IS NULL OR @Prefijo = '' SET @Prefijo = 'GEN';
 
                     SELECT @SiguienteNum = COUNT(1) + 1
@@ -1459,6 +1466,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 DiaEspanol = DiaSemanaEspanol(orden.FechaOrden.DayOfWeek),
                 IdUsuario = idUsuario,
                 UsuarioSesion = _session.IdUser,
+                UsuarioEmpresa = _session.IdUser,
                 IpOrigen = ipOrigen,
                 Etapa = etapaInicial,
                 orden.TipoOrigen,
@@ -2228,16 +2236,25 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         if (!await MedicoAtiendeEnLocalidadAsync(idMedico, localidadValidar)) return false;
         var columnas = await ObtenerColumnasTablaAsync("vt_ordenAtencion");
         string anterior = columnas.Contains("ordenaten_anteriorIdMed") ? "ordenaten_anteriorIdMed=ordenAten_idMedico," : string.Empty;
-        string updateTurnoSql = @"
-            DECLARE @EspActual INT, @FechaOrd DATE, @NuevoTurno VARCHAR(20);
+        string updateTurnoSql = $@"
+            DECLARE @EspActual INT, @FechaOrd DATE, @NuevoTurno VARCHAR(20), @Pref VARCHAR(10);
             SELECT @EspActual = ordenAten_esp_numero, @FechaOrd = CAST(ordenAten_fecha AS DATE), @NuevoTurno = ordenAten_turno
             FROM vt_ordenAtencion WHERE ordenAten_id = @IdOrden;
 
+            SELECT @Pref = ISNULL(NULLIF(RTRIM(e.es_codigo), ''), LEFT(UPPER(LTRIM(RTRIM(ISNULL(e.es_descripcion, 'GEN')))), 3))
+            FROM dbo.vt_especialidades e
+            CROSS JOIN ({AlcanceEmpresaClinica.Empresa}) empresa
+            WHERE e.es_id = @IdEspecialidad AND ISNULL(e.es_estado, 'A') = 'A'
+              AND {FiltroCatalogoClinico("especialidades", "e", "es_id")};
+            IF @@ROWCOUNT = 0
+            BEGIN
+                ROLLBACK TRANSACTION;
+                SELECT 0;
+                RETURN;
+            END;
+
             IF @EspActual IS NULL OR @EspActual <> @IdEspecialidad OR @NuevoTurno IS NULL OR RTRIM(@NuevoTurno) = ''
             BEGIN
-                DECLARE @Pref VARCHAR(10);
-                SELECT @Pref = ISNULL(NULLIF(RTRIM(es_codigo), ''), LEFT(UPPER(LTRIM(RTRIM(ISNULL(es_descripcion, 'GEN')))), 3))
-                FROM vt_especialidades WHERE es_id = @IdEspecialidad;
                 IF @Pref IS NULL OR @Pref = '' SET @Pref = 'GEN';
 
                 DECLARE @Sig INT;
@@ -2245,6 +2262,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 FROM vt_ordenAtencion
                 WHERE CAST(ordenAten_fecha AS DATE) = @FechaOrd
                   AND ordenAten_esp_numero = @IdEspecialidad
+                  AND ordenAten_idlocalidad IN ({LocalidadesEmpresaSesion})
                   AND ordenAten_id <> @IdOrden;
 
                 SET @NuevoTurno = @Pref + '-' + RIGHT('00' + CAST(@Sig AS VARCHAR(10)), CASE WHEN @Sig < 100 THEN 2 ELSE LEN(CAST(@Sig AS VARCHAR(10))) END);
@@ -2264,7 +2282,11 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             SELECT CONCAT(@PrefijoAsignacion, @IdOrden), @IdUsuario, DATEADD(hour, -5, SYSUTCDATETIME()), '127.0.0.1', 'BlazorClient'
             FROM @Cambios WHERE ISNULL(MedicoAnterior, 0) <> @IdMedico;
             COMMIT TRANSACTION;
-            SELECT COUNT(*) FROM @Cambios;", new { IdOrden = idOrden, IdMedico = idMedico, IdEspecialidad = idEspecialidad, IdUsuario = idUsuario, PrefijoAsignacion });
+            SELECT COUNT(*) FROM @Cambios;", new
+            {
+                IdOrden = idOrden, IdMedico = idMedico, IdEspecialidad = idEspecialidad, IdUsuario = idUsuario,
+                UsuarioEmpresa = _session.IdUser, UsuarioSesion = _session.IdUser, PrefijoAsignacion
+            });
         if (rows > 0) await _db.RegistrarBitacoraAsync($"Cambio de médico/especialidad en orden #{idOrden}: médico {idMedico}, especialidad {idEspecialidad}", idUsuario);
         return rows > 0;
     }

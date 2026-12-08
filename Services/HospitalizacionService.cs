@@ -1711,6 +1711,7 @@ public partial class HospitalizacionService : IHospitalizacionService
             BEGIN
                 BEGIN TRANSACTION;
                 DECLARE @Sec INT, @Nhcl INT, @CodMed INT, @Loc INT, @Fecha DATE, @Hora VARCHAR(20), @UserIng INT;
+                DECLARE @EmpresaCirugia INT = ({AlcanceEmpresaClinica.Empresa});
                 DECLARE cur_cir CURSOR LOCAL FAST_FORWARD FOR
                     SELECT sec, nhcl, codmed, localidad, CAST(fechacirugia AS DATE),
                         RTRIM(ISNULL(horainicio, '08:00')), ISNULL(NULLIF(usering, 0), @UsuarioEmpresa)
@@ -1734,19 +1735,13 @@ public partial class HospitalizacionService : IHospitalizacionService
                     LEFT JOIN dbo.vt_clientes c ON c.pa_codigo = p.mas_idcliente
                     WHERE p.mas_nhcl = @Nhcl;
 
-                    SELECT TOP 1 @IdEsp = es_id, @Prefijo = ISNULL(NULLIF(RTRIM(es_codigo), ''), 'CIR')
-                    FROM dbo.vt_especialidades
-                    WHERE ISNULL(es_estado, 'A') = 'A'
-                      AND (UPPER(RTRIM(ISNULL(es_codigo, ''))) = 'CIR' OR UPPER(ISNULL(es_descripcion, '')) LIKE '%CIRUG%');
-                    IF ISNULL(@IdEsp, 0) <= 0
-                        SELECT TOP 1 @IdEsp = ISNULL(user_esp_numero, 1) FROM dbo.vt_usuarios WHERE user_numero = @CodMed;
-                    IF ISNULL(@IdEsp, 0) <= 0 SET @IdEsp = 1;
+                    {AlcanceEmpresaClinica.SeleccionarEspecialidadCirugia("@CodMed")}
 
                     SELECT @SigNum = COUNT(1) + 1
                     FROM dbo.vt_ordenAtencion
                     WHERE CAST(ordenAten_fecha AS DATE) = @Fecha AND ordenAten_esp_numero = @IdEsp
                       AND ordenAten_idlocalidad IN (SELECT l.loc_id FROM dbo.vt_localidades l
-                          WHERE l.idEmpresa = (SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id = @Loc));
+                          WHERE l.idEmpresa = @EmpresaCirugia);
 
                     DECLARE @TurnoCodigo VARCHAR(20) = @Prefijo + '-' + RIGHT('00' + CAST(@SigNum AS VARCHAR(10)), CASE WHEN @SigNum < 100 THEN 2 ELSE LEN(CAST(@SigNum AS VARCHAR(10))) END);
 
@@ -1761,7 +1756,7 @@ public partial class HospitalizacionService : IHospitalizacionService
                         'A', @Fecha, @IdEsp, @Loc,
                         @Hora, @UserIng, 'AgendaCirugia', 'Quirófano',
                         @TipoOrigen, 4, @TurnoCodigo,
-                        0, 0, 3, (SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id = @Loc)
+                        0, 0, 3, @EmpresaCirugia
                     );
 
                     DECLARE @NuevaOrd INT = CAST(SCOPE_IDENTITY() AS INT);
