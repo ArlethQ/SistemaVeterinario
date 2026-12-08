@@ -2798,8 +2798,16 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         string colFactura = cols.Contains("ordenaten_factura") && cols.Contains("ordenaten_numfacbc") ? "CASE WHEN o.ordenaten_numfacBC LIKE 'PROF-%' THEN 'N' ELSE RTRIM(ISNULL(o.ordenaten_factura, 'N')) END" : cols.Contains("ordenaten_factura") ? "RTRIM(ISNULL(o.ordenaten_factura, 'N'))" : "'N'";
         string colNumFac = cols.Contains("ordenaten_numfacBC") ? "RTRIM(ISNULL(o.ordenaten_numfacBC, ''))" : "''";
         string exprNoFacturada = $"CASE WHEN {colFactura} = 'S' THEN 1 ELSE 0 END";
-        string sqlOrden = $@"
-            SELECT TOP (30)
+        var texto = filtro.Trim().TrimStart('#').Trim();
+        bool esColaFactura = !soloProcesos && idOrden is null && texto.Length == 0
+            && desde is null && hasta is null;
+        const string ordenColaFactura = """
+            CASE WHEN o.ordenAten_idlocalidad = @LocalidadSesion THEN 0 ELSE 1 END,
+            CASE WHEN o.ordenAten_fechaProcesado IS NOT NULL THEN 0 ELSE 1 END,
+            ISNULL(o.ordenAten_fechaProcesado, o.ordenAten_fecha) DESC,
+            o.ordenAten_id DESC
+            """;
+        string columnasOrden = $@"
                 o.ordenAten_id AS IdOrden,
                 CAST(COALESCE(ing.ReqHospOverride, CAST(ISNULL(f.med_requiereHospitalizacion, 0) AS bit), 0) AS bit) AS RequiereHospitalizacion,
                 CAST(COALESCE(
@@ -2831,8 +2839,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 ) AS FechaOrden,
                 RTRIM(ISNULL(o.ordenAten_etapa, '')) AS EtapaActual,
                 {colFactura} AS FacturadoBc,
-                {colNumFac} AS NumeroFacturaBc
-            FROM vt_ordenAtencion o
+                {colNumFac} AS NumeroFacturaBc";
+        string detalleOrden = $@"
             LEFT JOIN vt_pacientes p ON p.mas_nhcl = o.ordenAten_nhcl
             LEFT JOIN vt_clientes c ON c.pa_codigo = o.ordenAten_idcliente
             LEFT JOIN vt_especie e ON e.especie_id = p.mas_especie
@@ -2843,7 +2851,26 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 WHERE f.med_orden = o.ordenAten_id AND f.med_nhcl = o.ordenAten_nhcl
                 ORDER BY f.sec DESC
             ) f
-            {ingApplySql}
+            {ingApplySql}";
+        string sqlOrden = esColaFactura
+            ? $@"
+            WITH Cola AS (
+                SELECT TOP (30) o.ordenAten_id
+                FROM vt_ordenAtencion o
+                WHERE (o.ordenAten_estado IN ('A', 'E', 'T') OR o.ordenAten_estado IS NULL)
+                  AND {AlcanceOrden}
+                  AND {exprNoFacturada} = 0
+                ORDER BY {ordenColaFactura}
+            )
+            SELECT {columnasOrden}
+            FROM Cola
+            INNER JOIN vt_ordenAtencion o ON o.ordenAten_id = Cola.ordenAten_id
+            {detalleOrden}
+            ORDER BY {ordenColaFactura};"
+            : $@"
+            SELECT TOP (30) {columnasOrden}
+            FROM vt_ordenAtencion o
+            {detalleOrden}
             WHERE ((@SoloProcesos = 1 AND o.ordenAten_estado IN ('A', 'E', 'T'))
                    OR (@SoloProcesos = 0 AND ISNULL(o.ordenAten_estado, 'A') IN ('A', 'E', 'T')))
               AND {AlcanceOrden}
@@ -2872,7 +2899,6 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                      ISNULL(o.ordenAten_fechaProcesado, o.ordenAten_fecha) DESC,
                      o.ordenAten_id DESC;";
 
-        var texto = filtro.Trim().TrimStart('#').Trim();
         return (await _db.QueryAsync<OrdenProformaResumenDto>(sqlOrden, new
         {
             IdOrden = idOrden,

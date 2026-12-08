@@ -1605,6 +1605,11 @@ public sealed class EContaxInventarioService
         return sucursal ?? throw new InvalidOperationException("La sucursal seleccionada no es válida.");
     }
 
+    internal static IQueryable<ComprasFactura> ComprasDeEmpresa(AppDbContext context, int empresa) =>
+        context.ComprasFacturas.Where(compra => compra.IdEmpresa == empresa ||
+            (compra.IdEmpresa == null && context.Emisores.Any(emisor =>
+                emisor.Codigo == compra.CodEmisor && emisor.IdEmpresa == empresa)));
+
     internal static IQueryable<ComprasFactura> ComprasConOrden(AppDbContext context, int empresa, int? sucursal, int? ordenId = null)
     {
         var ordenes = context.EContaxOrdenesCompra.Where(o => o.IdEmpresa == empresa && o.Estado != "CANCELADA" &&
@@ -1629,8 +1634,7 @@ public sealed class EContaxInventarioService
                 Clave = recepcion.ClaveAccesoProveedor
             });
 
-        return context.ComprasFacturas.Where(compra => compra.Estado == true &&
-            (compra.IdEmpresa == null || compra.IdEmpresa == empresa) &&
+        return ComprasDeEmpresa(context, empresa).Where(compra => compra.Estado == true &&
             referencias.Any(r => (compra.IdSucursal == null || compra.IdSucursal == r.IdSucursal) &&
                 ((r.Clave != null && r.Clave != "" && (r.Clave == compra.CodClave || r.Clave == compra.NumAutorizacion)) ||
                  (compra.CodClientes == r.IdProveedorCliente && r.Numero != null && r.Numero != "" &&
@@ -1643,20 +1647,11 @@ public sealed class EContaxInventarioService
         await using var context = await _dbFactory.CreateDbContextAsync();
         var userContext = await _tenant.GetContextAsync(context, userId);
 
-        var usuariosEmpresa = await context.EContaxUsuariosContexto
-            .AsNoTracking()
-            .Where(x => x.IdEmpresa == userContext.IdEmpresa && x.Estado)
-            .Select(x => x.IdUsuario)
-            .ToListAsync();
-        if (!usuariosEmpresa.Contains(userId)) usuariosEmpresa.Add(userId);
-        if (!usuariosEmpresa.Contains(userContext.IdUsuarioTitular)) usuariosEmpresa.Add(userContext.IdUsuarioTitular);
-
-        var query = context.ComprasFacturas.AsNoTracking()
+        var query = ComprasDeEmpresa(context, userContext.IdEmpresa).AsNoTracking()
             .Where(c => c.Estado == true &&
                         (c.Inventario == null || c.Inventario == false) &&
                         (c.CodDocumento == "01" || c.CodDocumento == "03") &&
-                        (c.TipoDocumento == null || c.TipoDocumento == "COM" || c.TipoDocumento == "COMPRA" || c.TipoDocumento == "LIQ") &&
-                        (c.Usuario == null || usuariosEmpresa.Contains(c.Usuario.Value)));
+                        (c.TipoDocumento == null || c.TipoDocumento == "COM" || c.TipoDocumento == "COMPRA" || c.TipoDocumento == "LIQ"));
 
         if (!userContext.EsJefeEmpresa && userContext.IdSucursal is > 0)
             query = query.Where(c => c.IdSucursal == userContext.IdSucursal.Value || c.IdSucursal == null);
@@ -1669,7 +1664,8 @@ public sealed class EContaxInventarioService
 
         var cabeceras = await (
             from c in query
-            join cl in context.Clientes.AsNoTracking() on c.CodClientes equals cl.Codcliente into cls
+            join cl in context.Clientes.AsNoTracking().Where(x => x.Idempresa == userContext.IdEmpresa)
+                on c.CodClientes equals cl.Codcliente into cls
             from cl in cls.DefaultIfEmpty()
             orderby c.FechaRegistro descending, c.CodFactura descending
             select new
@@ -1745,20 +1741,11 @@ public sealed class EContaxInventarioService
         await using var context = await _dbFactory.CreateDbContextAsync();
         var userContext = await _tenant.GetContextAsync(context, userId);
 
-        var usuariosEmpresa = await context.EContaxUsuariosContexto
-            .AsNoTracking()
-            .Where(x => x.IdEmpresa == userContext.IdEmpresa && x.Estado)
-            .Select(x => x.IdUsuario)
-            .ToListAsync();
-        if (!usuariosEmpresa.Contains(userId)) usuariosEmpresa.Add(userId);
-        if (!usuariosEmpresa.Contains(userContext.IdUsuarioTitular)) usuariosEmpresa.Add(userContext.IdUsuarioTitular);
-
-        var query = context.ComprasFacturas.AsNoTracking()
+        var query = ComprasDeEmpresa(context, userContext.IdEmpresa).AsNoTracking()
             .Where(c => c.Estado == true &&
                         c.Inventario == true &&
                         (c.CodDocumento == "01" || c.CodDocumento == "03") &&
-                        (c.TipoDocumento == null || c.TipoDocumento == "COM" || c.TipoDocumento == "COMPRA" || c.TipoDocumento == "LIQ") &&
-                        (c.Usuario == null || usuariosEmpresa.Contains(c.Usuario.Value)));
+                        (c.TipoDocumento == null || c.TipoDocumento == "COM" || c.TipoDocumento == "COMPRA" || c.TipoDocumento == "LIQ"));
 
         if (!userContext.EsJefeEmpresa && userContext.IdSucursal is > 0)
             query = query.Where(c => c.IdSucursal == userContext.IdSucursal.Value || c.IdSucursal == null);
@@ -1767,7 +1754,8 @@ public sealed class EContaxInventarioService
 
         var cabeceras = await (
             from c in query
-            join cl in context.Clientes.AsNoTracking() on c.CodClientes equals cl.Codcliente into cls
+            join cl in context.Clientes.AsNoTracking().Where(x => x.Idempresa == userContext.IdEmpresa)
+                on c.CodClientes equals cl.Codcliente into cls
             from cl in cls.DefaultIfEmpty()
             orderby c.FechaRegistro descending, c.CodFactura descending
             select new
@@ -1790,7 +1778,9 @@ public sealed class EContaxInventarioService
         var ids = cabeceras.Select(x => x.CodFactura).ToList();
         var detalles = await (
             from d in context.ComprasDetalleFac.AsNoTracking()
-            join p in context.Productos.AsNoTracking() on d.CodProducto equals p.Codigo into prods
+            join p in context.Productos.AsNoTracking().Where(x => x.Idempresa == userContext.IdEmpresa ||
+                    (x.Idempresa == null && x.Idusuario == userContext.IdUsuarioTitular))
+                on d.CodProducto equals p.Codigo into prods
             from p in prods.DefaultIfEmpty()
             where ids.Contains(d.CodFactura)
             orderby d.CodLinea
@@ -1893,20 +1883,17 @@ public sealed class EContaxInventarioService
             var sucursal = ResolverSucursalUnica(userContext, sucursales, sucursalId);
 
             var usuariosEmpresa = await context.EContaxUsuariosContexto
-                .AsNoTracking()
-                .Where(x => x.IdEmpresa == userContext.IdEmpresa && x.Estado)
+                .Where(x => x.IdEmpresa == userContext.IdEmpresa && x.Estado && !x.Suspendido)
                 .Select(x => x.IdUsuario)
                 .ToListAsync();
-            if (!usuariosEmpresa.Contains(userId)) usuariosEmpresa.Add(userId);
-            if (!usuariosEmpresa.Contains(userContext.IdUsuarioTitular)) usuariosEmpresa.Add(userContext.IdUsuarioTitular);
             var usuariosLocalidades = await ObtenerUsuariosLocalidadesAsync(context, userContext.IdEmpresa);
 
-            var compra = await context.ComprasFacturas.FirstOrDefaultAsync(x =>
+            var compra = await ComprasDeEmpresa(context, userContext.IdEmpresa).FirstOrDefaultAsync(x =>
                 x.CodFactura == codFactura &&
                 x.Estado == true &&
                 (x.CodDocumento == "01" || x.CodDocumento == "03") &&
                 (x.TipoDocumento == null || x.TipoDocumento == "COM" || x.TipoDocumento == "COMPRA" || x.TipoDocumento == "LIQ") &&
-                (x.Usuario == null || usuariosEmpresa.Contains(x.Usuario.Value)));
+                (x.IdSucursal == null || x.IdSucursal == sucursal.IdSucursal));
 
             if (compra is null)
                 throw new InvalidOperationException("No se encontró la compra registrada.");
@@ -2141,16 +2128,8 @@ public sealed class EContaxInventarioService
         if (string.IsNullOrWhiteSpace(ruc) && string.IsNullOrWhiteSpace(nombre))
             return resultado;
 
-        var usuariosEmpresa = await context.EContaxUsuariosContexto
-            .AsNoTracking()
-            .Where(x => x.IdEmpresa == userContext.IdEmpresa && x.Estado)
-            .Select(x => x.IdUsuario)
-            .ToListAsync();
-        if (!usuariosEmpresa.Contains(userId)) usuariosEmpresa.Add(userId);
-        if (!usuariosEmpresa.Contains(userContext.IdUsuarioTitular)) usuariosEmpresa.Add(userContext.IdUsuarioTitular);
-
         // Resolver IDs de cliente/proveedor por RUC o nombre
-        var clientesQuery = context.Clientes.AsNoTracking();
+        var clientesQuery = context.Clientes.AsNoTracking().Where(c => c.Idempresa == userContext.IdEmpresa);
         List<Cliente> clientesMatch;
         if (!string.IsNullOrWhiteSpace(ruc))
         {
@@ -2188,12 +2167,12 @@ public sealed class EContaxInventarioService
         // 1. Facturas de compra (ComprasFacturas + ComprasDetalleFac)
         if (clienteIds.Count > 0)
         {
-            var facturas = await context.ComprasFacturas.AsNoTracking()
+            var facturas = await ComprasDeEmpresa(context, userContext.IdEmpresa).AsNoTracking()
                 .Where(c => c.Estado == true &&
                             c.CodClientes.HasValue && clienteIds.Contains(c.CodClientes.Value) &&
                             (c.CodDocumento == "01" || c.CodDocumento == "03") &&
                             (c.TipoDocumento == null || c.TipoDocumento == "COM" || c.TipoDocumento == "COMPRA" || c.TipoDocumento == "LIQ") &&
-                            (c.Usuario == null || usuariosEmpresa.Contains(c.Usuario.Value)))
+                            (userContext.EsJefeEmpresa || c.IdSucursal == userContext.IdSucursal))
                 .OrderByDescending(c => c.FchAutorizacion ?? c.FechaRegistro)
                 .ThenByDescending(c => c.CodFactura)
                 .Select(c => new
@@ -2212,7 +2191,9 @@ public sealed class EContaxInventarioService
                 var facIds = facturas.Select(f => f.CodFactura).ToList();
                 var detsFac = await (
                     from d in context.ComprasDetalleFac.AsNoTracking()
-                    join p in context.Productos.AsNoTracking() on d.CodProducto equals p.Codigo into prods
+                    join p in context.Productos.AsNoTracking().Where(x => x.Idempresa == userContext.IdEmpresa ||
+                            (x.Idempresa == null && x.Idusuario == userContext.IdUsuarioTitular))
+                        on d.CodProducto equals p.Codigo into prods
                     from p in prods.DefaultIfEmpty()
                     where facIds.Contains(d.CodFactura)
                     orderby d.CodLinea
@@ -2289,6 +2270,7 @@ public sealed class EContaxInventarioService
                                join o in context.EContaxOrdenesCompra.AsNoTracking() on r.IdOrdenCompra equals o.IdOrdenCompra
                                where r.IdEmpresa == userContext.IdEmpresa
                                      && o.IdEmpresa == userContext.IdEmpresa
+                                     && (userContext.EsJefeEmpresa || r.IdSucursal == userContext.IdSucursal)
                                      && (r.Estado == "RECIBIDA_PARCIAL" || r.Estado == "RECIBIDA_COMPLETA")
                                      && ((clienteIds.Count > 0 && clienteIds.Contains(o.IdProveedorCliente))
                                          || (!string.IsNullOrWhiteSpace(nombre) && o.NombreProveedor.ToLower() == nombre.ToLower()))
@@ -2315,7 +2297,9 @@ public sealed class EContaxInventarioService
 
             var detsRec = await (
                 from d in context.EContaxRecepcionesCompraDetalles.AsNoTracking()
-                join p in context.Productos.AsNoTracking() on d.CodigoProducto equals p.Codigo into prods
+                join p in context.Productos.AsNoTracking().Where(x => x.Idempresa == userContext.IdEmpresa ||
+                        (x.Idempresa == null && x.Idusuario == userContext.IdUsuarioTitular))
+                    on d.CodigoProducto equals p.Codigo into prods
                 from p in prods.DefaultIfEmpty()
                 where recIds.Contains(d.IdRecepcion) && d.CantidadRecibida > 0
                 select new

@@ -3006,6 +3006,12 @@
         catch (Exception ex)
         {
             LoggerOrdenFactura.LogWarning(ex, "No se pudo cargar la cola de órdenes pendientes para factura.");
+            if (revision != revisionBusquedaOrdenFactura || ordenFactura is not null)
+                return;
+
+            ordenesFactura = [];
+            mensajeOrdenFactura = "No se pudo cargar la cola de órdenes pendientes. Puedes buscar la orden por número.";
+            await InvokeAsync(StateHasChanged);
         }
     }
 

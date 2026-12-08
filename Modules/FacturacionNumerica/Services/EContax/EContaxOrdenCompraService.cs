@@ -129,10 +129,8 @@ public sealed class EContaxOrdenCompraService
         await using var context = await _dbFactory.CreateDbContextAsync();
         var actor = await _tenantService.GetContextAsync(context, userId);
 
-        var rucProveedor = await context.Clientes.AsNoTracking()
-            .Where(c => c.Codcliente == idProveedor)
-            .Select(c => c.Numeroidentificacion)
-            .FirstOrDefaultAsync();
+        var proveedor = await ObtenerProveedorAsync(context, actor, idProveedor);
+        var rucProveedor = proveedor.Identificacion;
 
         var preciosPorProducto = new Dictionary<int, (decimal Precio, DateTime Fecha)>();
 
@@ -155,7 +153,7 @@ public sealed class EContaxOrdenCompraService
         var codigosClientesMismoRuc = string.IsNullOrWhiteSpace(rucProveedor)
             ? new List<int> { idProveedor }
             : await context.Clientes.AsNoTracking()
-                .Where(c => c.Numeroidentificacion == rucProveedor)
+                .Where(c => c.Idempresa == actor.IdEmpresa && c.Numeroidentificacion == rucProveedor)
                 .Select(c => c.Codcliente)
                 .ToListAsync();
         if (!codigosClientesMismoRuc.Contains(idProveedor))
@@ -165,6 +163,7 @@ public sealed class EContaxOrdenCompraService
             from d in context.EContaxOrdenesCompraDetalles.AsNoTracking()
             join o in context.EContaxOrdenesCompra.AsNoTracking() on d.IdOrdenCompra equals o.IdOrdenCompra
             where o.IdEmpresa == actor.IdEmpresa && o.Estado != Cancelada &&
+                  (actor.EsJefeEmpresa || o.IdSucursal == actor.IdSucursal) &&
                   (codigosClientesMismoRuc.Contains(o.IdProveedorCliente) ||
                    (!string.IsNullOrWhiteSpace(rucProveedor) && o.RucProveedor == rucProveedor))
             select new { d.CodigoProducto, d.PrecioUnitario, o.FechaEmision }
@@ -177,7 +176,8 @@ public sealed class EContaxOrdenCompraService
             from d in context.EContaxRecepcionesCompraDetalles.AsNoTracking()
             join r in context.EContaxRecepcionesCompra.AsNoTracking() on d.IdRecepcion equals r.IdRecepcion
             join o in context.EContaxOrdenesCompra.AsNoTracking() on r.IdOrdenCompra equals o.IdOrdenCompra
-            where r.IdEmpresa == actor.IdEmpresa && r.Estado != "ANULADA" &&
+            where r.IdEmpresa == actor.IdEmpresa && o.IdEmpresa == actor.IdEmpresa && r.Estado != "ANULADA" &&
+                  (actor.EsJefeEmpresa || r.IdSucursal == actor.IdSucursal) &&
                   (codigosClientesMismoRuc.Contains(o.IdProveedorCliente) ||
                    (!string.IsNullOrWhiteSpace(rucProveedor) && o.RucProveedor == rucProveedor))
             select new { d.CodigoProducto, d.CostoUnitario, r.FechaRecepcion }
@@ -188,8 +188,9 @@ public sealed class EContaxOrdenCompraService
         // 4. Facturas de compra previas (COMPRASFACTURA / COMPRASDETALLEFAC)
         var prevCompras = await (
             from d in context.ComprasDetalleFac.AsNoTracking()
-            join f in context.ComprasFacturas.AsNoTracking() on d.CodFactura equals f.CodFactura
-            where f.Estado == true && f.CodClientes.HasValue && codigosClientesMismoRuc.Contains(f.CodClientes.Value) && d.CodProducto > 0
+            join f in EContaxInventarioService.ComprasDeEmpresa(context, actor.IdEmpresa).AsNoTracking() on d.CodFactura equals f.CodFactura
+            where f.Estado == true && (actor.EsJefeEmpresa || f.IdSucursal == actor.IdSucursal) &&
+                  f.CodClientes.HasValue && codigosClientesMismoRuc.Contains(f.CodClientes.Value) && d.CodProducto > 0
             select new { d.CodProducto, d.PrecioProducto, Fecha = f.FechaRegistro ?? DateTime.MinValue }
         ).ToListAsync();
         foreach (var x in prevCompras)
@@ -203,6 +204,7 @@ public sealed class EContaxOrdenCompraService
             .Include(p => p.TipoProductoNavigation)
             .Include(p => p.IdsubtipoNavigation)
             .Where(p => ids.Contains(p.Codigo) && (p.Estado == null || p.Estado == true) &&
+                (p.Idempresa == actor.IdEmpresa || (p.Idempresa == null && p.Idusuario == actor.IdUsuarioTitular)) &&
                 (p.Tipocompravena == null || (p.Tipocompravena.Trim().ToUpper() != "S" && !p.Tipocompravena.Trim().ToUpper().StartsWith("SERV"))))
             .ToListAsync();
 
@@ -467,7 +469,7 @@ public sealed class EContaxOrdenCompraService
         var ids = items.Select(x => x.CodigoProducto).ToList();
         var productos = await context.Productos
             .AsNoTracking()
-            .Where(p => (p.Idempresa == actor.IdEmpresa || p.Idempresa == null) &&
+            .Where(p => (p.Idempresa == actor.IdEmpresa || (p.Idempresa == null && p.Idusuario == actor.IdUsuarioTitular)) &&
                 (p.Estado == null || p.Estado == true) &&
                 ids.Contains(p.Codigo) &&
                 (p.Tipocompravena == null || (p.Tipocompravena.Trim().ToUpper() != "S" && !p.Tipocompravena.Trim().ToUpper().StartsWith("SERV"))) &&
