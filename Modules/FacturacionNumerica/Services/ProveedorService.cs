@@ -16,7 +16,9 @@ namespace Simetric.Services
         public async Task<List<Proveedor>> GetAllAsync()
         {
             using var db = _factory.CreateDbContext();
-            return await db.Proveedores.AsNoTracking().ToListAsync();
+            return await db.Proveedores.AsNoTracking()
+                .OrderBy(x => x.nombre)
+                .ToListAsync();
         }
 
         // Este es tu método original, cámbialo si prefieres usar UpsertAsync

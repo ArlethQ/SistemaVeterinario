@@ -12,6 +12,7 @@
 @inject FacturaCompraManualService FacturaCompraService
 @inject ComprasXmlService ComprasXmlService
 @inject LiquidacionCompraService LiquidacionCompraService
+@inject EContaxTenantService TenantService
 @inject AuthenticationStateProvider AuthStateProvider
 @inject NavigationManager Navigation
 @inject SweetAlertService AlertService
@@ -221,6 +222,9 @@
         try
         {
             formasPago = await LiquidacionCompraService.ObtenerFormasPagoCompraAsync();
+            var contexto = await TenantService.GetContextAsync(currentUserId);
+            model.IdEmpresa = contexto.IdEmpresa;
+            model.IdSucursal = contexto.IdSucursal;
         }
         catch (Exception ex)
         {
@@ -274,6 +278,8 @@
             var tarifasPermitidas = new[] { 0, 5, 8, 12, 15 };
             model = new FacturaCompraManualVM
             {
+                IdEmpresa = model.IdEmpresa,
+                IdSucursal = model.IdSucursal,
                 RucProveedor = preview.RucProveedor,
                 Proveedor = preview.RazonSocialProveedor,
                 TipoIdentificacion = preview.RucProveedor.Count(char.IsDigit) == 13 ? "04" : "05",

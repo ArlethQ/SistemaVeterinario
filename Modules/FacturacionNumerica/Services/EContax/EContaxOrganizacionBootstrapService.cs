@@ -300,6 +300,78 @@ BEGIN
     CREATE INDEX [IX_ECONTAX_PRODUCTO_PROVEEDOR_PROVEEDOR]
         ON [dbo].[ECONTAX_PRODUCTO_PROVEEDOR] ([id_empresa], [id_proveedor_cliente], [activo]);
 END;
+IF OBJECT_ID(N'[dbo].[ECONTAX_ORDEN_COMPRA]', N'U') IS NULL
+BEGIN
+    CREATE TABLE [dbo].[ECONTAX_ORDEN_COMPRA] (
+        [id_orden_compra] INT IDENTITY(1,1) NOT NULL CONSTRAINT [PK_ECONTAX_ORDEN_COMPRA] PRIMARY KEY,
+        [id_empresa] INT NOT NULL, [id_sucursal] INT NOT NULL, [id_proveedor_cliente] INT NOT NULL,
+        [numero_orden] VARCHAR(30) NOT NULL, [ruc_proveedor] VARCHAR(20) NOT NULL,
+        [nombre_proveedor] NVARCHAR(250) NOT NULL, [fecha_emision] DATETIME2 NOT NULL,
+        [fecha_entrega_estimada] DATETIME2 NULL, [forma_pago] VARCHAR(20) NULL, [plazo_pago] INT NULL,
+        [observacion] NVARCHAR(1000) NULL, [numero_factura_proveedor] VARCHAR(50) NULL,
+        [clave_acceso_proveedor] VARCHAR(60) NULL, [estado] VARCHAR(20) NOT NULL,
+        [subtotal] DECIMAL(18,2) NOT NULL, [iva] DECIMAL(18,2) NOT NULL, [total] DECIMAL(18,2) NOT NULL,
+        [usuario_creacion] INT NOT NULL, [fecha_creacion] DATETIME2 NOT NULL,
+        [usuario_actualizacion] INT NULL, [fecha_actualizacion] DATETIME2 NULL,
+        CONSTRAINT [UX_ECONTAX_ORDEN_COMPRA_EMPRESA_NUMERO] UNIQUE ([id_empresa], [numero_orden])
+    );
+END;
+IF OBJECT_ID(N'[dbo].[ECONTAX_ORDEN_COMPRA_DETALLE]', N'U') IS NULL
+BEGIN
+    CREATE TABLE [dbo].[ECONTAX_ORDEN_COMPRA_DETALLE] (
+        [id_detalle] INT IDENTITY(1,1) NOT NULL CONSTRAINT [PK_ECONTAX_ORDEN_COMPRA_DETALLE] PRIMARY KEY,
+        [id_orden_compra] INT NOT NULL, [codigo_producto] INT NOT NULL, [codigo_principal] VARCHAR(100) NULL,
+        [descripcion] NVARCHAR(250) NOT NULL, [cantidad] DECIMAL(18,4) NOT NULL,
+        [precio_unitario] DECIMAL(18,4) NOT NULL, [descuento] DECIMAL(18,2) NOT NULL,
+        [tarifa_iva] INT NOT NULL, [subtotal] DECIMAL(18,2) NOT NULL, [iva] DECIMAL(18,2) NOT NULL,
+        [total] DECIMAL(18,2) NOT NULL,
+        CONSTRAINT [FK_ECONTAX_ORDEN_DETALLE_ORDEN] FOREIGN KEY ([id_orden_compra]) REFERENCES [dbo].[ECONTAX_ORDEN_COMPRA]([id_orden_compra]) ON DELETE CASCADE
+    );
+END;
+IF OBJECT_ID(N'[dbo].[ECONTAX_ORDEN_COMPRA_HISTORIAL]', N'U') IS NULL
+BEGIN
+    CREATE TABLE [dbo].[ECONTAX_ORDEN_COMPRA_HISTORIAL] (
+        [id_historial] INT IDENTITY(1,1) NOT NULL CONSTRAINT [PK_ECONTAX_ORDEN_COMPRA_HISTORIAL] PRIMARY KEY,
+        [id_orden_compra] INT NOT NULL, [estado_anterior] VARCHAR(20) NULL, [estado_nuevo] VARCHAR(20) NOT NULL,
+        [observacion] NVARCHAR(500) NULL, [usuario] INT NOT NULL, [fecha] DATETIME2 NOT NULL,
+        CONSTRAINT [FK_ECONTAX_ORDEN_HISTORIAL_ORDEN] FOREIGN KEY ([id_orden_compra]) REFERENCES [dbo].[ECONTAX_ORDEN_COMPRA]([id_orden_compra]) ON DELETE CASCADE
+    );
+END;
+IF OBJECT_ID(N'[dbo].[ECONTAX_RECEPCION_COMPRA]', N'U') IS NULL
+BEGIN
+    CREATE TABLE [dbo].[ECONTAX_RECEPCION_COMPRA] (
+        [id_recepcion] INT IDENTITY(1,1) NOT NULL CONSTRAINT [PK_ECONTAX_RECEPCION_COMPRA] PRIMARY KEY,
+        [id_empresa] INT NOT NULL, [id_sucursal] INT NOT NULL, [id_orden_compra] INT NOT NULL,
+        [numero_recepcion] VARCHAR(30) NOT NULL, [fecha_recepcion] DATETIME2 NOT NULL,
+        [estado] VARCHAR(20) NOT NULL, [observacion] NVARCHAR(1000) NULL,
+        [numero_factura_proveedor] VARCHAR(50) NULL, [clave_acceso_proveedor] VARCHAR(60) NULL,
+        [usuario_creacion] INT NOT NULL, [fecha_creacion] DATETIME2 NOT NULL,
+        [usuario_actualizacion] INT NULL, [fecha_actualizacion] DATETIME2 NULL,
+        CONSTRAINT [UX_ECONTAX_RECEPCION_EMPRESA_NUMERO] UNIQUE ([id_empresa], [numero_recepcion]),
+        CONSTRAINT [FK_ECONTAX_RECEPCION_ORDEN] FOREIGN KEY ([id_orden_compra]) REFERENCES [dbo].[ECONTAX_ORDEN_COMPRA]([id_orden_compra])
+    );
+END;
+IF OBJECT_ID(N'[dbo].[ECONTAX_RECEPCION_COMPRA_DETALLE]', N'U') IS NULL
+BEGIN
+    CREATE TABLE [dbo].[ECONTAX_RECEPCION_COMPRA_DETALLE] (
+        [id_detalle_recepcion] INT IDENTITY(1,1) NOT NULL CONSTRAINT [PK_ECONTAX_RECEPCION_COMPRA_DETALLE] PRIMARY KEY,
+        [id_recepcion] INT NOT NULL, [id_detalle_orden_compra] INT NOT NULL, [codigo_producto] INT NOT NULL,
+        [codigo_principal] VARCHAR(100) NULL, [descripcion] NVARCHAR(250) NOT NULL,
+        [cantidad_ordenada] DECIMAL(18,4) NOT NULL, [cantidad_recibida] DECIMAL(18,4) NOT NULL,
+        [cantidad_diferencia] DECIMAL(18,4) NOT NULL, [costo_unitario] DECIMAL(18,4) NULL,
+        [observacion] NVARCHAR(500) NULL, [numero_lote] VARCHAR(80) NULL, [fecha_vencimiento] DATE NULL,
+        CONSTRAINT [FK_ECONTAX_RECEPCION_DETALLE_RECEPCION] FOREIGN KEY ([id_recepcion]) REFERENCES [dbo].[ECONTAX_RECEPCION_COMPRA]([id_recepcion]) ON DELETE CASCADE
+    );
+END;
+IF OBJECT_ID(N'[dbo].[ECONTAX_RECEPCION_COMPRA_HISTORIAL]', N'U') IS NULL
+BEGIN
+    CREATE TABLE [dbo].[ECONTAX_RECEPCION_COMPRA_HISTORIAL] (
+        [id_historial] INT IDENTITY(1,1) NOT NULL CONSTRAINT [PK_ECONTAX_RECEPCION_COMPRA_HISTORIAL] PRIMARY KEY,
+        [id_recepcion] INT NOT NULL, [estado_anterior] VARCHAR(20) NULL, [estado_nuevo] VARCHAR(20) NOT NULL,
+        [observacion] NVARCHAR(500) NULL, [usuario] INT NOT NULL, [fecha] DATETIME2 NOT NULL,
+        CONSTRAINT [FK_ECONTAX_RECEPCION_HISTORIAL_RECEPCION] FOREIGN KEY ([id_recepcion]) REFERENCES [dbo].[ECONTAX_RECEPCION_COMPRA]([id_recepcion]) ON DELETE CASCADE
+    );
+END;
 IF OBJECT_ID(N'[dbo].[ECONTAX_ORDEN_COMPRA]', N'U') IS NOT NULL AND COL_LENGTH('dbo.ECONTAX_ORDEN_COMPRA', 'numero_factura_proveedor') IS NULL
     ALTER TABLE [dbo].[ECONTAX_ORDEN_COMPRA] ADD [numero_factura_proveedor] VARCHAR(50) NULL;
 IF OBJECT_ID(N'[dbo].[ECONTAX_ORDEN_COMPRA]', N'U') IS NOT NULL AND COL_LENGTH('dbo.ECONTAX_ORDEN_COMPRA', 'clave_acceso_proveedor') IS NULL

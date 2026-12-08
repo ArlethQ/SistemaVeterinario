@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Simetric.Data;
 using Simetric.DTOs;
 using Simetric.Models;
+using Simetric.Services.EContax;
 using System.Globalization;
 using System.Net;
 using System.Text;
@@ -21,6 +22,7 @@ public class ComprasXmlService
     private readonly RetencionGeneradaService _retencionGeneradaService;
     private readonly EmisionControlService _emisionControlService;
     private readonly InitialSequencePromptService _initialSequencePromptService;
+    private readonly EContaxTenantService _tenantService;
 
     public ComprasXmlService(
         AppDbContext context,
@@ -29,7 +31,8 @@ public class ComprasXmlService
         IRetencionPdfService retencionPdfService,
         RetencionGeneradaService retencionGeneradaService,
         EmisionControlService emisionControlService,
-        InitialSequencePromptService initialSequencePromptService)
+        InitialSequencePromptService initialSequencePromptService,
+        EContaxTenantService tenantService)
     {
         _context = context;
         _dbFactory = dbFactory;
@@ -38,6 +41,7 @@ public class ComprasXmlService
         _retencionGeneradaService = retencionGeneradaService;
         _emisionControlService = emisionControlService;
         _initialSequencePromptService = initialSequencePromptService;
+        _tenantService = tenantService;
     }
 
     public static async Task<string> LeerContenidoXmlAsync(Stream stream)
@@ -927,6 +931,11 @@ public class ComprasXmlService
         }
 
         preview.IdentificacionComprador = preview.RucEmisor ?? preview.IdentificacionComprador ?? "";
+        var contextoUsuario = preview.Usuario is > 0
+            ? await _tenantService.GetContextAsync(preview.Usuario.Value)
+            : null;
+        preview.IdEmpresa ??= contextoUsuario?.IdEmpresa;
+        preview.IdSucursal ??= contextoUsuario?.IdSucursal;
         preview.GuiaRemision = FormatearNumeroGuiaRemisionCompra(
             preview.GuiaRemision,
             preview.Estab,
@@ -1140,8 +1149,12 @@ public class ComprasXmlService
                     await _context.SaveChangesAsync();
             }
 
+            var empresaProveedor = preview.IdEmpresa ?? emisor.IdEmpresa;
             var proveedorDb = await _context.Proveedores
-                .FirstOrDefaultAsync(p => p.IdEmpresa == (preview.IdEmpresa ?? emisor.IdEmpresa) && p.ruc == preview.RucProveedor);
+                .Where(p => p.ruc == preview.RucProveedor &&
+                    (p.IdEmpresa == empresaProveedor || p.IdEmpresa == null))
+                .OrderByDescending(p => p.IdEmpresa == empresaProveedor)
+                .FirstOrDefaultAsync();
 
             if (proveedorDb == null && !string.IsNullOrWhiteSpace(preview.RucProveedor))
             {
@@ -1160,7 +1173,7 @@ public class ComprasXmlService
                     tipoIdentificacion = string.IsNullOrWhiteSpace(preview.TipoIdentificacionComprador)
                         ? null
                         : preview.TipoIdentificacionComprador,
-                    personaNatural = '0',
+                    personaNatural = preview.RucProveedor.Length == 10 ? '1' : '0',
                     obligado = ConvertirObligado(preview.ObligadoContabilidad),
                     formaPago = "20",
                     plazoPago = 0,

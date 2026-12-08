@@ -283,6 +283,16 @@ using (var scopeInit = app.Services.CreateScope())
 {
     try
     {
+        var bootstrapEContax = scopeInit.ServiceProvider.GetRequiredService<EContaxOrganizacionBootstrapService>();
+        await bootstrapEContax.EnsureSchemaAsync();
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogError(ex, "No se pudo preparar el esquema de organización e inventario EContax.");
+    }
+
+    try
+    {
         var dbFactoryInit = scopeInit.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
         await using var ctxInit = await dbFactoryInit.CreateDbContextAsync();
         await ctxInit.Database.ExecuteSqlRawAsync(@"

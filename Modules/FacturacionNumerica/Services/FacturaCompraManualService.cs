@@ -3,16 +3,19 @@ using Microsoft.EntityFrameworkCore;
 using Simetric.Data;
 using Simetric.Models;
 using Simetric.ViewModels;
+using Simetric.Services.EContax;
 
 namespace Simetric.Services;
 
 public sealed class FacturaCompraManualService
 {
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
+    private readonly EContaxTenantService _tenantService;
 
-    public FacturaCompraManualService(IDbContextFactory<AppDbContext> dbFactory)
+    public FacturaCompraManualService(IDbContextFactory<AppDbContext> dbFactory, EContaxTenantService tenantService)
     {
         _dbFactory = dbFactory;
+        _tenantService = tenantService;
     }
 
     public async Task<int> GuardarAsync(int idUsuario, FacturaCompraManualVM modelo, bool registrarProveedor = false)
@@ -44,6 +47,9 @@ public sealed class FacturaCompraManualService
             throw new InvalidOperationException("La factura debe tener un total mayor a cero.");
 
         var clave = $"MANUAL-COMPRA-{Guid.NewGuid():N}";
+        var contexto = await _tenantService.GetContextAsync(idUsuario);
+        modelo.IdEmpresa = contexto.IdEmpresa;
+        modelo.IdSucursal ??= contexto.IdSucursal;
         await using var context = await _dbFactory.CreateDbContextAsync();
         var proveedorPrevio = await BuscarProveedorPorRucAsync(context, idUsuario, modelo.IdEmpresa, ruc);
         if (proveedorPrevio is not null && proveedorPrevio.estado != true)
