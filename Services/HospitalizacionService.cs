@@ -2287,6 +2287,9 @@ public partial class HospitalizacionService : IHospitalizacionService
 
     public async Task<bool> ActualizarIndicacionesModalAsync(int idOrden, int nhcl, bool requiereCirugia, bool requiereHospitalizacion, int idUsuario)
     {
+        if (!requiereCirugia && !requiereHospitalizacion)
+            throw new InvalidOperationException("Mantén activa Cirugía o Hospitalización.");
+
         await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
         if (idOrden <= 0 || nhcl <= 0) return false;
         await ValidarOrdenPacienteAsync(idOrden, nhcl);

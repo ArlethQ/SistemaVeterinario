@@ -954,7 +954,7 @@ public class LaboratorioImagenService : ILaboratorioImagenService
         int idPerfil, string nombre, string? descripcion, List<string> codigosPruebas, int idUsuario)
     {
         if (!_session.IsAuthenticated || _session.IdUser != idUsuario)
-            return (false, "La sesión no está autorizada para guardar el combo.", 0);
+            return (false, "La sesión no está autorizada para guardar la orden de laboratorio.", 0);
 
         var nom = (nombre ?? string.Empty).Trim();
         var desc = (descripcion ?? string.Empty).Trim();
@@ -965,9 +965,9 @@ public class LaboratorioImagenService : ILaboratorioImagenService
             .ToList();
 
         if (string.IsNullOrWhiteSpace(nom))
-            return (false, "Ingrese un nombre para el combo de laboratorio.", 0);
+            return (false, "Ingresa un nombre para la orden de laboratorio.", 0);
         if (codigos.Count == 0)
-            return (false, "Seleccione al menos una prueba de laboratorio para el combo.", 0);
+            return (false, "Selecciona al menos un examen para la orden de laboratorio.", 0);
 
         try
         {
@@ -1037,19 +1037,19 @@ public class LaboratorioImagenService : ILaboratorioImagenService
             {
                 return (false, idFinal switch
                 {
-                    -1 => $"Ya existe un combo activo con el nombre '{nom}'.",
+                    -1 => $"Ya existe una orden de laboratorio con el nombre «{nom}».",
                     -2 => "Selecciona pruebas activas del catálogo de tu empresa.",
-                    _ => "El combo no está disponible para tu empresa."
+                    _ => "La orden de laboratorio no está disponible para tu empresa."
                 }, 0);
             }
 
-            await _db.RegistrarBitacoraAsync($"Combo de laboratorio '{nom}' guardado ({codigos.Count} pruebas)", idUsuario);
-            return (true, $"Combo '{nom}' guardado correctamente ({codigos.Count} exámenes).", idFinal);
+            await _db.RegistrarBitacoraAsync($"Orden de laboratorio «{nom}» guardada ({codigos.Count} pruebas)", idUsuario);
+            return (true, $"Orden de laboratorio «{nom}» guardada ({codigos.Count} exámenes).", idFinal);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error al guardar combo de laboratorio '{Nombre}'.", nom);
-            return (false, "No se pudo guardar el combo de laboratorio.", 0);
+            return (false, "No se pudo guardar la orden de laboratorio.", 0);
         }
     }
 

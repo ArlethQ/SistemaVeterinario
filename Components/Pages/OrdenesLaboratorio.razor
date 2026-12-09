@@ -109,20 +109,20 @@
     </section>
 
     <div class="row g-3">
-        <!-- Columna Izquierda: Selector de los 16 Grupos de Laboratorio y Combos/Perfiles -->
+        <!-- Columna Izquierda: Selector de los 16 Grupos de Laboratorio y órdenes -->
         <div class="col-lg-4">
             <div class="diagnostic-orders-panel h-100">
                 <div class="diagnostic-orders-section">
                     <h2>
                         <i class="bi @(VistaCatalogo == "COMBOS" ? "bi-collection-fill" : "bi-grid-3x3-gap-fill") me-1"></i>
-                        @(VistaCatalogo == "COMBOS" ? "Combos / Perfiles de Laboratorio" : "Catálogo por Áreas de Laboratorio Clínico")
+                        @(VistaCatalogo == "COMBOS" ? "Órdenes de exámenes de laboratorio" : "Catálogo por Áreas de Laboratorio Clínico")
                     </h2>
                     <span class="badge bg-primary">
-                        @(VistaCatalogo == "COMBOS" ? $"{PerfilesLaboratorio.Count} combos" : $"{CatalogoPruebas.Count} pruebas")
+                        @(VistaCatalogo == "COMBOS" ? $"{PerfilesLaboratorio.Count} órdenes" : $"{CatalogoPruebas.Count} pruebas")
                     </span>
                 </div>
                 <div class="diagnostic-orders-body">
-                    <!-- Selector de vista: Áreas individuales vs Combos/Perfiles -->
+                    <!-- Selector de vista: Áreas individuales y órdenes -->
                     <div class="btn-group btn-group-sm w-100 mb-2" role="group" aria-label="Modo de selección de laboratorio">
                         <button type="button"
                                 class="btn @(VistaCatalogo == "AREAS" ? "btn-primary fw-semibold" : "btn-outline-primary")"
@@ -132,7 +132,7 @@
                         <button type="button"
                                 class="btn @(VistaCatalogo == "COMBOS" ? "btn-primary fw-semibold" : "btn-outline-primary")"
                                 @onclick='() => VistaCatalogo = "COMBOS"'>
-                            <i class="bi bi-collection me-1"></i>Combos (@PerfilesLaboratorio.Count)
+                            <i class="bi bi-collection me-1"></i>Órdenes (@PerfilesLaboratorio.Count)
                         </button>
                     </div>
 
@@ -193,22 +193,22 @@
                     }
                     else
                     {
-                        <!-- Vista de Combos / Perfiles -->
+                        <!-- Vista de órdenes -->
                         <div class="d-flex gap-2 mb-2">
                             <div class="input-group input-group-sm flex-grow-1">
                                 <span class="input-group-text bg-light"><i class="bi bi-search"></i></span>
-                                <input type="text" class="form-control" placeholder="Buscar combo o prueba..."
+                                <input type="text" class="form-control" placeholder="Buscar orden o examen..."
                                        @bind="FiltroCombo" @bind:event="oninput" />
                             </div>
                             <button type="button" class="btn btn-sm btn-success text-nowrap fw-semibold" @onclick="AbrirModalNuevoComboAsync">
-                                <i class="bi bi-plus-lg me-1"></i>Nuevo combo
+                                <i class="bi bi-plus-lg me-1"></i>Nueva orden
                             </button>
                         </div>
 
                         <div class="row g-2 mb-2">
                             <div class="col-md-8">
                                 <input type="text" class="form-control form-control-sm" @bind="ObservacionMuestraDefault"
-                                       placeholder="Observación / Tipo de muestra para el combo..." />
+                                       placeholder="Observación o tipo de muestra para la orden..." />
                             </div>
                             <div class="col-md-4">
                                 <select class="form-select form-select-sm" @bind="PrioridadDefault">
@@ -224,8 +224,8 @@
                                 <div class="text-center text-muted py-4 px-2 small border rounded bg-light-subtle">
                                     <i class="bi bi-collection fs-4 d-block mb-1 text-secondary"></i>
                                     @(PerfilesLaboratorio.Count == 0
-                                        ? "Aún no hay combos creados. Usa 'Nuevo combo' para agrupar exámenes de laboratorio."
-                                        : "No se encontraron combos con ese filtro.")
+                                        ? "Aún no hay órdenes creadas. Usa 'Nueva orden' para agrupar exámenes de laboratorio."
+                                        : "No se encontraron órdenes con ese filtro.")
                                 </div>
                             }
                             else
@@ -263,12 +263,12 @@
                                                 <i class="bi bi-plus-circle me-1"></i>Agregar (@pf.Pruebas.Count)
                                             </button>
                                             <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2"
-                                                    title="Editar combo"
+                                                    title="Editar orden"
                                                     @onclick="() => AbrirModalEditarComboAsync(pf)">
                                                 <i class="bi bi-pencil"></i>
                                             </button>
                                             <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2"
-                                                    title="Eliminar combo"
+                                                    title="Eliminar orden"
                                                     @onclick="() => EliminarComboAsync(pf)">
                                                 <i class="bi bi-trash"></i>
                                             </button>
@@ -375,7 +375,7 @@
                 <div class="modal-header bg-primary text-white py-2 px-3">
                     <h6 class="modal-title fw-bold mb-0">
                         <i class="bi bi-collection-fill me-2"></i>
-                        @(_comboEditId > 0 ? "Editar Combo de Laboratorio" : "Crear Nuevo Combo de Laboratorio")
+                        @(_comboEditId > 0 ? "Editar orden de laboratorio" : "Nueva orden de laboratorio")
                     </h6>
                     <button type="button" class="btn-close btn-close-white btn-sm" disabled="@_guardandoCombo" @onclick="CerrarModalCombo" aria-label="Cerrar"></button>
                 </div>
@@ -389,14 +389,14 @@
 
                     <div class="row g-2 mb-3">
                         <div class="col-md-6">
-                            <label class="form-label small fw-semibold mb-1">Nombre del combo *</label>
+                            <label class="form-label small fw-semibold mb-1">Nombre de la orden *</label>
                             <input type="text" class="form-control form-control-sm" maxlength="150"
-                                   @bind="_comboNombre" placeholder="Ej: Perfil Preoperatorio, Perfil Renal..." />
+                                   @bind="_comboNombre" placeholder="Ej. Exámenes preoperatorios, exámenes renales" />
                         </div>
                         <div class="col-md-6">
                             <label class="form-label small fw-semibold mb-1">Descripción <small class="text-muted fw-normal">(opcional)</small></label>
                             <input type="text" class="form-control form-control-sm" maxlength="300"
-                                   @bind="_comboDescripcion" placeholder="Nota corta sobre cuándo usar este combo..." />
+                                   @bind="_comboDescripcion" placeholder="Nota corta sobre cuándo usar esta orden..." />
                         </div>
                     </div>
 
@@ -449,7 +449,7 @@
                             </div>
                         </div>
 
-                        <!-- Derecha: Resumen del combo y suma automática -->
+                        <!-- Derecha: Resumen de la orden y suma automática -->
                         <div class="col-md-5 d-flex flex-column">
                             <div class="border rounded p-2 bg-white flex-grow-1 d-flex flex-column">
                                 <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-2">
@@ -460,7 +460,7 @@
                                     @if (!PruebasSeleccionadasModalCombo.Any())
                                     {
                                         <div class="text-muted text-center small py-4">
-                                            Marca los exámenes a la izquierda para armar el combo. El precio se sumará automáticamente.
+                                            Marca los exámenes a la izquierda para armar la orden. El precio se sumará automáticamente.
                                         </div>
                                     }
                                     else
@@ -492,7 +492,7 @@
                 <div class="modal-footer py-2 px-3 bg-light">
                     <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_guardandoCombo" @onclick="CerrarModalCombo">Cancelar</button>
                     <button type="button" class="btn btn-sm btn-success fw-semibold" disabled="@(_guardandoCombo || _comboCodigosSeleccionados.Count == 0)" @onclick="GuardarComboAsync">
-                        <i class="bi bi-floppy-fill me-1"></i>@(_guardandoCombo ? "Guardando..." : "Guardar Combo")
+                        <i class="bi bi-floppy-fill me-1"></i>@(_guardandoCombo ? "Guardando..." : "Guardar orden")
                     </button>
                 </div>
             </div>
@@ -522,7 +522,7 @@
     private List<OrdenLaboratorioItemDto> OrdenesActuales { get; set; } = new();
     private List<DiagnosticoCie10Dto> DiagnosticosOrden { get; set; } = new();
 
-    // Combos / Perfiles de Laboratorio
+    // Órdenes de exámenes de laboratorio
     private string VistaCatalogo { get; set; } = "AREAS"; // AREAS | COMBOS
     private string FiltroCombo { get; set; } = string.Empty;
     private List<PerfilLaboratorioDto> PerfilesLaboratorio { get; set; } = new();
@@ -804,7 +804,7 @@
         _errorModalCombo = null;
         if (string.IsNullOrWhiteSpace(_comboNombre))
         {
-            _errorModalCombo = "Ingrese un nombre para el combo.";
+            _errorModalCombo = "Ingresa un nombre para la orden.";
             return;
         }
         if (_comboCodigosSeleccionados.Count == 0)
@@ -847,7 +847,7 @@
         await LabService.EliminarPerfilLaboratorioAsync(perfil.Id);
         PerfilesLaboratorio = await LabService.ObtenerPerfilesLaboratorioAsync();
         EsError = false;
-        MensajeAlerta = $"Combo '{perfil.Nombre}' eliminado.";
+        MensajeAlerta = $"Orden «{perfil.Nombre}» eliminada.";
     }
 
     private async Task AgregarComboAOrdenAsync(PerfilLaboratorioDto perfil)
@@ -902,8 +902,8 @@
             OrdenesActuales = await LabService.ObtenerOrdenesLaboratorioAsync(IdOrden, Nhcl);
             EsError = false;
             MensajeAlerta = omitidas > 0
-                ? $"Combo '{perfil.Nombre}': se agregaron {agregadas} examen(es) a la Orden #{IdOrden} ({omitidas} ya estaban en la orden)."
-                : $"Combo '{perfil.Nombre}': se agregaron los {agregadas} examen(es) a la Orden #{IdOrden}.";
+                ? $"Orden de exámenes «{perfil.Nombre}»: se agregaron {agregadas} examen(es) a la Orden #{IdOrden} ({omitidas} ya estaban en la orden)."
+                : $"Orden de exámenes «{perfil.Nombre}»: se agregaron los {agregadas} examen(es) a la Orden #{IdOrden}.";
         }
         finally
         {

@@ -558,25 +558,30 @@
 
             <div class="d-flex flex-wrap align-items-center gap-2 ms-auto me-2">
                 <div class="d-flex flex-wrap align-items-center gap-3 px-2 py-1 bg-light border rounded">
-                    <div class="form-check form-switch mb-0">
-                        <input @key="(_ordenModal.OrdenAtencionId, _ordenModal.RequiereCirugia, _switchCirugiaVersion)"
+                    <div class="form-check form-switch mb-0" title="@BloqueoCirugiaModal">
+                        <input @key="_ordenModal.OrdenAtencionId"
                                class="form-check-input" type="checkbox" id="chkModalCirugia"
-                               checked="@_ordenModal.RequiereCirugia"
-                               disabled="@(_guardandoChecksModal || (_tieneDatosCirugia && _ordenModal.RequiereCirugia) || (!_ordenModal.TieneSoap && !_ordenModal.RequiereHospitalizacion))"
-                               title="@((_tieneDatosCirugia && _ordenModal.RequiereCirugia) || (!_ordenModal.TieneSoap && !_ordenModal.RequiereHospitalizacion) ? "No se puede deshabilitar Cirugía en esta orden quirúrgica" : "Habilitar o deshabilitar módulos de cirugía")"
-                               @onchange="OnToggleCirugiaModalAsync" />
+                               @bind:get="_ordenModal.RequiereCirugia" @bind:set="OnToggleCirugiaModalAsync"
+                               disabled="@(_guardandoChecksModal || BloqueoCirugiaModal is not null)" />
                         <label class="form-check-label small fw-semibold" for="chkModalCirugia">
-                            Requiere Cirugía @if ((_tieneDatosCirugia && _ordenModal.RequiereCirugia) || (!_ordenModal.TieneSoap && !_ordenModal.RequiereHospitalizacion)) { <span title="Bloqueado">🔒</span> }
+                            Requiere Cirugía
+                            @if (BloqueoCirugiaModal is { } motivoCirugia)
+                            {
+                                <i class="bi bi-lock-fill" role="img" aria-label="@motivoCirugia"></i>
+                            }
                         </label>
                     </div>
-                    <div class="form-check form-switch mb-0">
-                        <input class="form-check-input" type="checkbox" id="chkModalHospitalizacion"
-                               checked="@_ordenModal.RequiereHospitalizacion"
-                               disabled="@(_guardandoChecksModal || (_tieneDatosHospitalizacion && _ordenModal.RequiereHospitalizacion))"
-                               title="@(_tieneDatosHospitalizacion && _ordenModal.RequiereHospitalizacion ? "No se puede deshabilitar porque ya hay registros en módulos de hospitalización" : "Habilitar o deshabilitar módulos de hospitalización")"
-                               @onchange="OnToggleHospitalizacionModalAsync" />
+                    <div class="form-check form-switch mb-0" title="@BloqueoHospitalizacionModal">
+                        <input @key="_ordenModal.OrdenAtencionId"
+                               class="form-check-input" type="checkbox" id="chkModalHospitalizacion"
+                               @bind:get="_ordenModal.RequiereHospitalizacion" @bind:set="OnToggleHospitalizacionModalAsync"
+                               disabled="@(_guardandoChecksModal || BloqueoHospitalizacionModal is not null)" />
                         <label class="form-check-label small fw-semibold" for="chkModalHospitalizacion">
-                            Requiere Hospitalización @if (_tieneDatosHospitalizacion && _ordenModal.RequiereHospitalizacion) { <span title="Con registros">🔒</span> }
+                            Requiere Hospitalización
+                            @if (BloqueoHospitalizacionModal is { } motivoHospitalizacion)
+                            {
+                                <i class="bi bi-lock-fill" role="img" aria-label="@motivoHospitalizacion"></i>
+                            }
                         </label>
                     </div>
                 </div>
@@ -1410,7 +1415,6 @@
     private bool _tienePausaSeguridad;
     private bool _guardandoChecksModal;
     private bool _sidebarModalAbierta = true;
-    private int _switchCirugiaVersion;
     private string? _mensajeModal;
 
     private IEnumerable<(string Id, string Icono, string Titulo, string Permiso, string Grupo)> PestanasDisponiblesModal =>
@@ -1856,56 +1860,50 @@
         }
     }
 
-    private async Task OnToggleCirugiaModalAsync(ChangeEventArgs e)
-    {
-        if (_ordenModal is null) return;
-        var nuevo = e.Value is bool b ? b : string.Equals(e.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
-        if (!nuevo)
-        {
-            var tieneBorrador = await JS.InvokeAsync<bool>("hosvetDraft.hasSurgeryDraft", _ordenModal.OrdenAtencionId);
-            if (tieneBorrador)
-            {
-                var ordenId = _ordenModal.OrdenAtencionId;
-                var confirmado = await JS.InvokeAsync<bool>("numericaUi.confirm",
-                    "Hay borradores de cirugía o de Días PostQuirúrgico sin guardar. Si desactivas Requiere Cirugía, se limpiarán estos borradores.",
-                    new { title = "Confirmar desactivación", confirmButtonText = "Sí, desactivar y limpiar" });
-                if (_ordenModal?.OrdenAtencionId != ordenId) return;
+    private const string MantenerModuloActivo = "Mantén activa Cirugía o Hospitalización. Para cambiar de módulo, activa primero el otro.";
 
-                if (confirmado)
-                    await ConfirmarDesactivarCirugiaAsync();
-                else
-                    _switchCirugiaVersion++;
-                return;
-            }
-        }
-        await ActualizarChecksModalAsync(nuevo, _ordenModal.RequiereHospitalizacion);
-    }
+    private string? BloqueoCirugiaModal => _ordenModal is not { RequiereCirugia: true } orden ? null
+        : _tieneDatosCirugia ? "Cirugía tiene registros guardados."
+        : !orden.RequiereHospitalizacion ? MantenerModuloActivo : null;
 
-    private async Task ConfirmarDesactivarCirugiaAsync()
-    {
-        if (_ordenModal is null) return;
-        await JS.InvokeVoidAsync("hosvetDraft.clearSurgeryDrafts", _ordenModal.OrdenAtencionId);
-        await ActualizarChecksModalAsync(false, _ordenModal.RequiereHospitalizacion);
-    }
+    private string? BloqueoHospitalizacionModal => _ordenModal is not { RequiereHospitalizacion: true } orden ? null
+        : _tieneDatosHospitalizacion ? "Hospitalización tiene registros guardados."
+        : !orden.RequiereCirugia ? MantenerModuloActivo : null;
 
-    private async Task OnToggleHospitalizacionModalAsync(ChangeEventArgs e)
-    {
-        if (_ordenModal is null) return;
-        var nuevo = e.Value is bool b ? b : string.Equals(e.Value?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
-        await ActualizarChecksModalAsync(_ordenModal.RequiereCirugia, nuevo);
-    }
+    private Task OnToggleCirugiaModalAsync(bool requiereCirugia) => _ordenModal is { } orden
+        ? ActualizarChecksModalAsync(requiereCirugia, orden.RequiereHospitalizacion) : Task.CompletedTask;
+
+    private Task OnToggleHospitalizacionModalAsync(bool requiereHospitalizacion) => _ordenModal is { } orden
+        ? ActualizarChecksModalAsync(orden.RequiereCirugia, requiereHospitalizacion) : Task.CompletedTask;
 
     private async Task ActualizarChecksModalAsync(bool reqCirugia, bool reqHosp)
     {
-        if (_ordenModal is null) return;
+        if (_guardandoChecksModal || _ordenModal is not { } orden) return;
+
         _mensajeModal = null;
         _guardandoChecksModal = true;
         try
         {
+            if (!reqCirugia && !reqHosp)
+            {
+                _mensajeModal = MantenerModuloActivo;
+                return;
+            }
+
+            var hayBorrador = orden.RequiereCirugia && !reqCirugia &&
+                await JS.InvokeAsync<bool>("hosvetDraft.hasSurgeryDraft", orden.OrdenAtencionId);
+            if (hayBorrador && !await JS.InvokeAsync<bool>("numericaUi.confirm",
+                    "Hay borradores de cirugía o de Días PostQuirúrgico sin guardar. Si desactivas Requiere Cirugía, se limpiarán estos borradores.",
+                    new { title = "Confirmar desactivación", confirmButtonText = "Sí, desactivar y limpiar" })) return;
+
+            if (_ordenModal != orden) return;
             await RefrescarEstadoBloqueosModalAsync();
-            await HospService.ActualizarIndicacionesModalAsync(_ordenModal.OrdenAtencionId, _ordenModal.Nhcl, reqCirugia, reqHosp, Session.IdUser);
-            _ordenModal.RequiereCirugia = reqCirugia;
-            _ordenModal.RequiereHospitalizacion = reqHosp;
+            if (_ordenModal != orden) return;
+            if (!await HospService.ActualizarIndicacionesModalAsync(orden.OrdenAtencionId, orden.Nhcl, reqCirugia, reqHosp, Session.IdUser)) return;
+            orden.RequiereCirugia = reqCirugia;
+            orden.RequiereHospitalizacion = reqHosp;
+            if (hayBorrador) await JS.InvokeVoidAsync("hosvetDraft.clearSurgeryDrafts", orden.OrdenAtencionId);
+            if (_ordenModal != orden) return;
 
             var pestanasVisibles = PestanasDisponiblesModal.ToList();
             if (!pestanasVisibles.Any(t => t.Id == _pestanaModuloActiva) || EstaPestanaBloqueada(_pestanaModuloActiva))
@@ -1915,7 +1913,8 @@
             }
 
             await CargarColaAsync();
-            var refOrd = _ordenes.FirstOrDefault(o => o.OrdenAtencionId == _ordenModal.OrdenAtencionId);
+            if (_ordenModal != orden) return;
+            var refOrd = _ordenes.FirstOrDefault(o => o.OrdenAtencionId == orden.OrdenAtencionId);
             if (refOrd != null) _ordenModal = refOrd;
 
             if (_pestanaModuloActiva == "resumen")
