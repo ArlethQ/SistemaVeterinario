@@ -236,25 +236,15 @@ builder.Services.AddScoped<MenuStateService>();
 builder.Services.AddScoped<AppAccessService>();
 builder.Services.AddScoped<SelectedAppServiceStateService>();
 builder.Services.AddHttpClient<FirmaInfoApiService>(client => client.Timeout = TimeSpan.FromSeconds(20));
-var directorioFirmasClinicas = builder.Configuration["FirmaClinica:DirectorioDatos"];
+var directorioDatosConfigurado = builder.Configuration["FirmaClinica:DirectorioDatos"];
+var directorioFirmasClinicas = directorioDatosConfigurado;
 if (string.IsNullOrWhiteSpace(directorioFirmasClinicas))
 {
     directorioFirmasClinicas = Path.Combine(builder.Environment.ContentRootPath, "App_Data", "FirmasClinicas");
 }
 else
 {
-    if (!Path.IsPathFullyQualified(directorioFirmasClinicas))
-        throw new InvalidOperationException("FirmaClinica:DirectorioDatos debe ser una ruta absoluta.");
-
-    directorioFirmasClinicas = Path.GetFullPath(directorioFirmasClinicas);
-    foreach (var raiz in new[] { builder.Environment.ContentRootPath, builder.Environment.WebRootPath })
-    {
-        if (string.IsNullOrEmpty(raiz)) continue;
-        var relativa = Path.GetRelativePath(raiz, directorioFirmasClinicas);
-        if (!Path.IsPathRooted(relativa) && relativa != ".." &&
-            !relativa.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-            throw new InvalidOperationException("FirmaClinica:DirectorioDatos debe quedar fuera de las carpetas de la aplicación y de archivos públicos.");
-    }
+    directorioFirmasClinicas = DirectorioPrivado(directorioFirmasClinicas, "FirmaClinica:DirectorioDatos");
 }
 builder.Services.AddSingleton(new DirectorioFirmaClinica(directorioFirmasClinicas));
 builder.Services.AddKeyedSingleton<IDataProtectionProvider>("FirmaClinica", (services, _) =>
@@ -264,10 +254,66 @@ builder.Services.AddKeyedSingleton<IDataProtectionProvider>("FirmaClinica", (ser
     return DataProtectionProvider.Create(directorio, opciones =>
     {
         opciones.SetApplicationName("HosvetKardex.FirmaClinica");
+        opciones.DisableAutomaticKeyGeneration();
         if (OperatingSystem.IsWindows())
             opciones.ProtectKeysWithDpapi(protectToLocalMachine: true);
     });
 });
+
+var ambitoCertificados = builder.Environment.IsProduction()
+    ? builder.Environment.EnvironmentName
+    : $"{builder.Environment.EnvironmentName}/{Environment.MachineName}";
+var rutaCertificadosConfigurada = builder.Configuration["FirmaClinica:DirectorioCertificados"];
+var rutaBaseFacturacion = builder.Configuration["FirmaInfoApi:RutaFirmasBase"]?.Trim();
+builder.Services.AddSingleton(new AlmacenCertificadosClinicos(ambitoCertificados, () =>
+{
+    var ruta = rutaCertificadosConfigurada;
+    if (string.IsNullOrWhiteSpace(ruta))
+    {
+        var datosLocales = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (!string.IsNullOrWhiteSpace(datosLocales))
+            ruta = Path.Combine(datosLocales, "HosvetKardex", "FirmaClinica", ambitoCertificados);
+        else if (!string.IsNullOrWhiteSpace(directorioDatosConfigurado))
+            ruta = Path.Combine(directorioFirmasClinicas, "AlmacenCertificados", ambitoCertificados);
+        else if (!string.IsNullOrWhiteSpace(rutaBaseFacturacion) &&
+                 Path.IsPathFullyQualified(rutaBaseFacturacion) && EsDirectorioPrivado(rutaBaseFacturacion))
+            ruta = Path.Combine(rutaBaseFacturacion, "FirmasClinicas", "AlmacenCertificados", ambitoCertificados);
+        else
+        {
+            var rutaAppData = Path.Combine(directorioFirmasClinicas, "AlmacenCertificados", ambitoCertificados);
+            if (EstaDentroDe(rutaAppData, builder.Environment.WebRootPath))
+                throw new AlmacenCertificadosSinConfigurarException();
+
+            return rutaAppData;
+        }
+    }
+
+    return DirectorioPrivado(ruta, "FirmaClinica:DirectorioCertificados");
+}));
+builder.Services.AddScoped<CertificadosClinicosService>();
+
+string DirectorioPrivado(string ruta, string clave)
+{
+    if (!Path.IsPathFullyQualified(ruta))
+        throw new InvalidOperationException($"{clave} debe ser una ruta absoluta.");
+
+    if (!EsDirectorioPrivado(ruta))
+        throw new InvalidOperationException($"{clave} debe quedar fuera de la aplicación y de los archivos públicos.");
+
+    return Path.GetFullPath(ruta);
+}
+
+bool EsDirectorioPrivado(string ruta) => !EstaDentroDe(ruta, builder.Environment.ContentRootPath) &&
+    !EstaDentroDe(ruta, builder.Environment.WebRootPath);
+
+static bool EstaDentroDe(string ruta, string? raiz)
+{
+    if (string.IsNullOrEmpty(raiz)) return false;
+
+    var relativa = Path.GetRelativePath(raiz, ruta);
+    return !Path.IsPathRooted(relativa) && relativa != ".." &&
+        !relativa.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+}
 
 builder.Services.AddHttpClient<FirmaAltaService>(client =>
 {
@@ -318,9 +364,14 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 
-// Bloquea el acceso directo por ruta estática a fotografías clínicas.
+// Mantiene privados los archivos de firma y el acceso directo a las fotografías clínicas.
 app.Use(async (context, next) =>
 {
+    if (context.Request.Path.StartsWithSegments("/App_Data/FirmasClinicas", StringComparison.OrdinalIgnoreCase))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
     if (context.Request.Path.StartsWithSegments("/PacientesFotos", StringComparison.OrdinalIgnoreCase))
     {
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;

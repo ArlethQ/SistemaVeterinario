@@ -8,7 +8,7 @@
     <CompressionEnabled>false</CompressionEnabled>
     <!-- El modulo se compila mediante su ProjectReference; no debe compilarse
          nuevamente como parte del proyecto web principal. -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);Modules\FacturacionNumerica\**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Modules\FacturacionNumerica\**;publish\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
@@ -28,6 +28,8 @@
              CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
     <None Update="App_Data\FirmasClinicas\**\*"
              CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+    <Content Update="appsettings.Local.json;appsettings.*.Local.json" CopyToPublishDirectory="Never" />
+    <None Update="appsettings.Local.json;appsettings.*.Local.json" CopyToPublishDirectory="Never" />
   </ItemGroup>
 
   <Target Name="IncluirDirectoriosDeFirmaEnPublicacion" AfterTargets="ComputeFilesToPublish">
@@ -36,7 +38,7 @@
                       Lines="Carpeta de datos de la aplicación."
                       Overwrite="true" WriteOnlyWhenDifferent="true" />
     <ItemGroup>
-      <_DirectorioFirmaPublicado Include="App_Data/certs/path;App_Data/FirmasClinicas/Claves" />
+      <_DirectorioFirmaPublicado Include="App_Data/certs/path" />
       <ResolvedFileToPublish Include="$(IntermediateOutputPath)carpeta-firma.txt">
         <RelativePath>%(_DirectorioFirmaPublicado.Identity)/carpeta-firma.txt</RelativePath>
         <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
@@ -45,14 +47,17 @@
   </Target>
 
   <Target Name="ProtegerFirmasClinicasEnPublicacion"
-          BeforeTargets="_DeleteDestinationFilesIfSpecified"
-          Condition="'$(DeleteExistingFiles)' == 'true' And '$(PublishUrl)' != ''">
+          BeforeTargets="PrepareForPublish;_DeleteDestinationFilesIfSpecified">
     <ItemGroup>
-      <_DatosFirmaClinicaPublicados Include="$(PublishUrl)/App_Data/FirmasClinicas/**/*"
-                                  Exclude="$(PublishUrl)/App_Data/FirmasClinicas/Claves/carpeta-firma.txt" />
+      <_DatosPrivadosEnDestino Include="$(PublishUrl)/App_Data/FirmasClinicas/**/*;$(PublishUrl)/appsettings*.Local.json"
+                               Exclude="$(PublishUrl)/App_Data/FirmasClinicas/Claves/carpeta-firma.txt"
+                               Condition="'$(PublishUrl)' != ''" />
+      <_DatosPrivadosEnDestino Include="$(PublishDir)/App_Data/FirmasClinicas/**/*;$(PublishDir)/appsettings*.Local.json"
+                               Exclude="$(PublishDir)/App_Data/FirmasClinicas/Claves/carpeta-firma.txt"
+                               Condition="'$(PublishDir)' != '' And '$(PublishDir)' != '$(PublishUrl)'" />
     </ItemGroup>
-    <Error Condition="'@(_DatosFirmaClinicaPublicados)' != ''"
-           Text="El destino contiene datos de firma clínica. Desactiva Eliminar archivos existentes o configura un directorio persistente antes de publicar." />
+    <Error Condition="'@(_DatosPrivadosEnDestino)' != ''"
+           Text="La carpeta de publicación contiene firmas clínicas o configuración local. Publica en una carpeta de salida limpia y conserva los datos originales en su ubicación." />
   </Target>
 
 </Project>
