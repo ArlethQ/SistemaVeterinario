@@ -286,6 +286,7 @@ public interface IAuthService
     Task<(bool Exito, string Mensaje)> DesactivarPlantillaMenuAsync(int adminId, int? localidadId = null);
     Task<(bool Exito, string Mensaje)> EliminarPlantillaMenuAsync(int plantillaId, int adminId, int? localidadId = null);
     Task<List<UsuarioAdministracionModel>> ObtenerUsuariosAdministracionAsync();
+    Task<(string? Correo, string? Rol)> ObtenerDatosMiPerfilAsync();
     Task<List<CatalogoItemGenericoDto>> ObtenerEspecialidadesUsuarioAsync();
     Task<List<CatalogoItemGenericoDto>> ObtenerLocalidadesUsuarioAsync(bool soloEmpresa = false, int usuarioAdministradoId = 0);
     Task<List<CatalogoItemGenericoDto>> ObtenerLocalidadesPorUsuarioAsync(string username);
@@ -1870,6 +1871,21 @@ public class AuthService : IAuthService
                 new { UsuarioEmpresa = _session.IdUser })).ToList();
         }
         catch { return []; }
+    }
+
+    public async Task<(string? Correo, string? Rol)> ObtenerDatosMiPerfilAsync()
+    {
+        if (!_session.IsAuthenticated) return default;
+
+        const string sql = """
+            SELECT NULLIF(RTRIM(u.user_email), ''), NULLIF(RTRIM(r.tipuser_descripcion), '')
+            FROM dbo.vt_usuarios u
+            LEFT JOIN dbo.vt_tipos_usuarios r ON r.tipuser_numero = u.user_tipouser_numero
+                AND (r.idEmpresa IS NULL OR r.idEmpresa = u.idEmpresa)
+            WHERE u.user_numero = @Actor AND u.user_estado = 'A'
+            """;
+        var datos = (await _sql.QueryAsync<(string? Correo, string? Rol)>(sql, new { Actor = _session.IdUser })).FirstOrDefault();
+        return (datos.Correo, datos.Rol is null ? null : RotulosPersonal.Normalizar(datos.Rol));
     }
 
     public async Task<List<CatalogoItemGenericoDto>> ObtenerLocalidadesUsuarioAsync(bool soloEmpresa = false, int usuarioAdministradoId = 0)

@@ -1,98 +1,336 @@
 @page "/mi-perfil"
+@using System.Globalization
 @inject SessionStateService Session
+@inject IAuthService Auth
 @inject FirmaAltaService Firma
+@inject Simetric.Services.SweetAlertService Alertas
 
 <PageTitle>Mi perfil | e-ForVets</PageTitle>
 
-<section class="container-fluid py-3" style="max-width: 780px">
-    <header class="mb-4">
-        <h1>Mi perfil</h1>
-        <p class="text-muted mb-0">@Session.NombreUsuario</p>
-    </header>
-    <section class="card shadow-sm" aria-labelledby="titulo-firma">
-        <div class="card-body p-4">
-            <h2 id="titulo-firma" class="h5">Mi firma electrónica</h2>
-            <p class="text-muted">@(_tieneCertificado ? "Certificado personal registrado." : "Registra tu certificado para firmar documentos clínicos.")</p>
-            @if (_certificado is { } certificado)
+<section class="vet-profile" aria-labelledby="perfil-titulo">
+    <header class="profile-hero">
+        <div class="profile-avatar" aria-hidden="true"><i class="bi bi-person-fill"></i></div>
+        <div class="profile-heading">
+            <h1 id="perfil-titulo">Mi perfil</h1>
+            <p class="profile-account">
+                <strong>@Session.LoginUser</strong>
+                @if (!string.IsNullOrWhiteSpace(RolActual))
+                {
+                    <span aria-hidden="true"> · </span>@RolActual
+                }
+            </p>
+            @if (!string.IsNullOrWhiteSpace(Organizacion))
             {
-                <dl>
-                    <dt>Titular</dt><dd>@certificado.Titular</dd>
-                    <dt>Vigencia del certificado</dt>
-                    <dd>@certificado.Vigencia · @certificado.Desde.ToString("dd/MM/yyyy") a @certificado.Hasta.ToString("dd/MM/yyyy")</dd>
-                </dl>
-            }
-            @if (_mensaje is not null)
-            {
-                <SweetFeedback Text="@_mensaje" Icon='@(_error ? "error" : "success")' />
-            }
-            <button type="button" class="btn btn-outline-secondary mb-3" disabled="@(_consultando || _guardando)" @onclick="ConsultarCertificadoAsync">
-                @(_consultando ? "Consultando…" : "Actualizar estado del certificado")
-            </button>
-            @if (_disponible && _tieneCertificado && !_confirmarQuitar)
-            {
-                <button type="button" class="btn btn-outline-danger mb-3" disabled="@(_consultando || _guardando)" @onclick="() => _confirmarQuitar = true">Quitar certificado</button>
-            }
-            @if (_confirmarQuitar)
-            {
-                <div class="alert alert-warning">
-                    <p>Se quitarán el certificado y la contraseña guardados para la firma clínica de tu cuenta en esta empresa.</p>
-                    <button type="button" class="btn btn-danger" disabled="@_guardando" @onclick="QuitarAsync">Confirmar retiro</button>
-                    <button type="button" class="btn btn-outline-secondary" disabled="@_guardando" @onclick="() => _confirmarQuitar = false">Cancelar</button>
-                </div>
-            }
-            @if (_disponible)
-            {
-                <fieldset disabled="@(_guardando || _consultando || _confirmarQuitar)">
-                    <label class="perfil-certificado-carga position-relative d-block rounded border bg-light p-4 text-center mb-3">
-                        <span class="d-block fw-semibold">@(_archivo?.Name ?? "Arrastra el certificado aquí o elige un archivo")</span>
-                        <small class="text-muted">.p12 o .pfx · Hasta 1 MB</small>
-                        <InputFile class="position-absolute top-0 start-0 w-100 h-100 opacity-0" style="cursor: pointer" accept=".p12,.pfx" aria-label="Elegir certificado .p12 o .pfx" OnChange="SeleccionarArchivo" @key="_selector" />
-                    </label>
-                    <label class="form-label d-block mb-3">Contraseña del certificado
-                        <input class="form-control" type="password" autocomplete="off" maxlength="1024" @bind="_clave" @bind:event="oninput" />
-                    </label>
-                    <button type="button" class="btn btn-primary" disabled="@(_archivo is null || _clave.Length == 0)" @onclick="GuardarAsync">
-                        @(_guardando ? "Guardando…" : _tieneCertificado ? "Reemplazar certificado" : "Guardar certificado")
-                    </button>
-                </fieldset>
+                <p class="profile-location"><i class="bi bi-buildings" aria-hidden="true"></i> @Organizacion</p>
             }
         </div>
+    </header>
+
+    <nav class="profile-nav" aria-label="Secciones de Mi perfil">
+        <button type="button" aria-pressed="@(_seccion == Seccion.Firma ? "true" : "false")" aria-controls="perfil-firma" @onclick="() => CambiarSeccion(Seccion.Firma)">
+            <i class="bi bi-pen" aria-hidden="true"></i> Firma electrónica
+        </button>
+        <button type="button" aria-pressed="@(_seccion == Seccion.Datos ? "true" : "false")" aria-controls="perfil-datos" @onclick="() => CambiarSeccion(Seccion.Datos)">
+            <i class="bi bi-person" aria-hidden="true"></i> Datos personales
+        </button>
+        <button type="button" aria-pressed="@(_seccion == Seccion.Seguridad ? "true" : "false")" aria-controls="perfil-seguridad" @onclick="() => CambiarSeccion(Seccion.Seguridad)">
+            <i class="bi bi-lock" aria-hidden="true"></i> Seguridad
+        </button>
+    </nav>
+
+    @if (_mensaje is not null)
+    {
+        <SweetFeedback Text="@_mensaje" Icon='@(_error ? "error" : "success")' OnDismiss="() => _mensaje = null" />
+    }
+
+    <section id="perfil-firma" class="profile-panel" hidden="@(_seccion != Seccion.Firma)" aria-labelledby="titulo-firma">
+        <header class="panel-heading">
+            <span class="panel-icon"><i class="bi bi-file-earmark-richtext" aria-hidden="true"></i></span>
+            <div>
+                <h2 id="titulo-firma">Mi firma electrónica</h2>
+                <p>Administra tu certificado digital personal para firmar documentos clínicos.</p>
+            </div>
+        </header>
+
+        <div class="signature-overview">
+            <article class="certificate-card">
+                <div class="certificate-status @ClaseEstado" aria-live="polite">
+                    <span class="status-icon"><i class="bi @IconoEstado" aria-hidden="true"></i></span>
+                    <div>
+                        <h3>@TituloEstado</h3>
+                        <p>@DescripcionEstado</p>
+                    </div>
+                    <span class="status-pill"><i class="bi @(EsVigente ? "bi-check2" : "bi-circle-fill")" aria-hidden="true"></i> @EstadoVisible</span>
+                </div>
+
+                @if (_certificado is { } certificado)
+                {
+                    <dl class="certificate-details">
+                        <div class="detail-item detail-holder">
+                            <span class="detail-icon"><i class="bi bi-person" aria-hidden="true"></i></span>
+                            <div><dt>Titular del certificado</dt><dd>@certificado.Titular</dd></div>
+                        </div>
+                        <div class="detail-item">
+                            <span class="detail-icon"><i class="bi bi-calendar-event" aria-hidden="true"></i></span>
+                            <div><dt>Fecha de emisión</dt><dd>@certificado.Desde.ToString("dd/MM/yyyy")</dd></div>
+                        </div>
+                        <div class="detail-item">
+                            <span class="detail-icon"><i class="bi bi-calendar-check" aria-hidden="true"></i></span>
+                            <div><dt>Fecha de vencimiento</dt><dd>@certificado.Hasta.ToString("dd/MM/yyyy")</dd></div>
+                        </div>
+                        <div class="detail-item">
+                            <span class="detail-icon"><i class="bi bi-hourglass-split" aria-hidden="true"></i></span>
+                            <div><dt>Vigencia restante</dt><dd class="remaining-days @ClaseEstado">@DiasRestantes @(DiasRestantes == 1 ? "día" : "días")</dd></div>
+                        </div>
+                        <div class="detail-item">
+                            <span class="detail-icon"><i class="bi bi-lock" aria-hidden="true"></i></span>
+                            <div><dt>Contraseña del certificado</dt><dd>Guardada de forma segura</dd></div>
+                        </div>
+                    </dl>
+                }
+            </article>
+
+            <div class="signature-side">
+                <section class="validity-card" aria-labelledby="titulo-vigencia">
+                    <h3 id="titulo-vigencia">Vigencia del certificado</h3>
+                    @if (_certificado is not null && DiasTotales > 0)
+                    {
+                        <div class="validity-meter @ClaseEstado">
+                            <progress value="@DiasRestantes" max="@DiasTotales" aria-labelledby="titulo-vigencia">@PorcentajeVigencia</progress>
+                            <strong>@PorcentajeVigencia</strong>
+                        </div>
+                        <p>@DiasRestantes de @DiasTotales días</p>
+                    }
+                    else
+                    {
+                        <p>@(_consultando ? "Consultando el período de vigencia." : "La vigencia se mostrará cuando podamos verificar tu certificado.")</p>
+                    }
+                </section>
+                <aside class="signature-note">
+                    <i class="bi bi-info-circle" aria-hidden="true"></i>
+                    <div>
+                        <h3>Uso de tu firma electrónica</h3>
+                        <p>Este certificado se utiliza para firmar consentimientos, altas, cirugías, hospitalizaciones, recetas y otros documentos clínicos de tu empresa.</p>
+                    </div>
+                </aside>
+            </div>
+        </div>
+
+        <footer class="signature-actions">
+            <button type="button" class="profile-button" disabled="@Ocupado" @onclick="ConsultarCertificadoAsync">
+                <i class="bi bi-arrow-repeat" aria-hidden="true"></i> @(_consultando ? "Consultando…" : "Actualizar estado")
+            </button>
+            @if (_disponible)
+            {
+                <div class="signature-actions-end">
+                    <button type="button" class="profile-button button-outline" disabled="@Ocupado" aria-expanded="@(_mostrarEditor ? "true" : "false")" aria-controls="editor-certificado"
+                            @onclick="AlternarEditor">
+                        <i class="bi bi-upload" aria-hidden="true"></i> @(_tieneCertificado ? "Reemplazar certificado" : "Registrar certificado")
+                    </button>
+                    @if (_tieneCertificado)
+                    {
+                        <button type="button" class="profile-button button-danger" disabled="@Ocupado" @onclick="ConfirmarQuitarAsync">
+                            <i class="bi bi-trash" aria-hidden="true"></i> Quitar certificado
+                        </button>
+                    }
+                </div>
+            }
+        </footer>
+
+        <section id="editor-certificado" class="certificate-editor" hidden="@(!_mostrarEditor || !_disponible)" aria-labelledby="titulo-editor">
+            <h3 id="titulo-editor" tabindex="-1" @ref="_tituloEditor">@(_tieneCertificado ? "Reemplazar certificado" : "Registrar certificado")</h3>
+            @if (_tieneCertificado)
+            {
+                <p>El certificado actual seguirá disponible hasta que se guarde el nuevo.</p>
+            }
+            <fieldset disabled="@Ocupado">
+                <label class="profile-upload">
+                    <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i>
+                    <strong>@(_archivo?.Name ?? "Arrastra el certificado aquí o elige un archivo")</strong>
+                    <small>.p12 o .pfx · Hasta 1 MB</small>
+                    <InputFile accept=".p12,.pfx" aria-label="Elegir certificado .p12 o .pfx" OnChange="SeleccionarArchivo" @key="_selector" />
+                </label>
+                <label class="profile-field" for="clave-certificado">Contraseña del certificado</label>
+                <div class="password-field">
+                    <input id="clave-certificado" type="@(_verClave ? "text" : "password")" autocomplete="off" maxlength="1024" @bind="_clave" @bind:event="oninput" />
+                    <button type="button" aria-label="@(_verClave ? "Ocultar contraseña ingresada" : "Mostrar contraseña ingresada")" @onclick="() => _verClave = !_verClave">
+                        <i class="bi @(_verClave ? "bi-eye-slash" : "bi-eye")" aria-hidden="true"></i>
+                    </button>
+                </div>
+                <div class="editor-actions">
+                    <button type="button" class="profile-button" @onclick="CerrarEditor">Cancelar</button>
+                    <button type="button" class="profile-button button-primary" disabled="@(_archivo is null || _clave.Length == 0)" @onclick="GuardarAsync">
+                        <i class="bi bi-check2" aria-hidden="true"></i> @(_guardando ? "Guardando…" : "Guardar certificado")
+                    </button>
+                </div>
+            </fieldset>
+        </section>
+    </section>
+
+    <section id="perfil-datos" class="profile-panel" hidden="@(_seccion != Seccion.Datos)" aria-labelledby="titulo-datos">
+        <header class="panel-heading">
+            <span class="panel-icon"><i class="bi bi-person" aria-hidden="true"></i></span>
+            <div><h2 id="titulo-datos">Datos personales</h2><p>Consulta los datos registrados en tu cuenta.</p></div>
+        </header>
+        <dl class="account-details">
+            <div><dt>Nombre completo</dt><dd>@Session.NombreUsuario</dd></div>
+            <div><dt>Usuario</dt><dd>@Session.LoginUser</dd></div>
+            <div><dt>Correo electrónico</dt><dd>@CorreoVisible</dd></div>
+            @if (!string.IsNullOrWhiteSpace(RolActual))
+            {
+                <div><dt>Rol</dt><dd>@RolActual</dd></div>
+            }
+            @if (!string.IsNullOrWhiteSpace(_empresa))
+            {
+                <div><dt>Empresa</dt><dd>@_empresa</dd></div>
+            }
+            @if (!string.IsNullOrWhiteSpace(Session.LocalidadDescripcion))
+            {
+                <div><dt>Sucursal activa</dt><dd>@Session.LocalidadDescripcion</dd></div>
+            }
+        </dl>
+    </section>
+
+    <section id="perfil-seguridad" class="profile-panel" hidden="@(_seccion != Seccion.Seguridad)" aria-labelledby="titulo-seguridad">
+        <header class="panel-heading">
+            <span class="panel-icon"><i class="bi bi-shield-lock" aria-hidden="true"></i></span>
+            <div><h2 id="titulo-seguridad">Seguridad</h2><p>Consulta las opciones de acceso a tu cuenta.</p></div>
+        </header>
+        <article class="security-card">
+            <span class="detail-icon"><i class="bi bi-key" aria-hidden="true"></i></span>
+            <div><h3>Contraseña de la cuenta</h3><p>Para cambiar o restablecer tu contraseña, solicita el cambio a un administrador autorizado de tu empresa.</p></div>
+        </article>
     </section>
 </section>
 
+
 @code {
+    private enum Seccion { Firma, Datos, Seguridad }
+
+    private static readonly CultureInfo CulturaPerfil = CultureInfo.GetCultureInfo("es-EC");
+
+    private Seccion _seccion;
+    private ElementReference _tituloEditor;
     private bool _disponible, _tieneCertificado, _guardando, _error;
-    private bool _consultando, _confirmarQuitar;
+    private bool _consultando, _confirmando, _mostrarEditor, _enfocarEditor, _verClave, _datosDisponibles;
     private int _selector;
     private string _clave = "";
-    private string? _mensaje;
+    private string? _mensaje, _correo, _rol, _empresa;
     private IBrowserFile? _archivo;
     private EstadoCertificadoPersonal? _certificado;
 
-    protected override Task OnInitializedAsync() => ConsultarCertificadoAsync();
+    private string? RolActual => _rol ?? (Session.EsAdministrador ? "Administrador" : null);
+    private string CorreoVisible => !_datosDisponibles ? "Correo no disponible"
+        : string.IsNullOrWhiteSpace(_correo) ? "Sin correo registrado" : _correo;
+    private string Organizacion => string.Join(" — ", new[] { _empresa, Session.LocalidadDescripcion }
+        .Where(nombre => !string.IsNullOrWhiteSpace(nombre)).Distinct(StringComparer.OrdinalIgnoreCase));
+    private bool Ocupado => _consultando || _guardando || _confirmando;
+    private bool EsVigente => _certificado is { Vigencia: "Vigente" };
+    private string EstadoVisible => _consultando ? "Consultando"
+        : _certificado?.Vigencia ?? (_tieneCertificado || !_disponible ? "Sin verificar" : "Sin registrar");
+    private string TituloEstado => _consultando ? "Consultando certificado"
+        : _certificado is not null ? "Certificado registrado"
+        : _tieneCertificado ? "Certificado sin verificar"
+        : _disponible ? "Aún no tienes un certificado" : "Estado no disponible";
+    private string DescripcionEstado => _consultando ? "Estamos verificando el certificado guardado."
+        : EsVigente ? "Tu certificado está vigente y disponible para firmar documentos."
+        : _certificado is { Vigencia: "Vencido" } ? "Reemplaza el certificado vencido para volver a firmar."
+        : _certificado is { Vigencia: "Aún no vigente" } ? "Podrás firmar cuando comience el período de vigencia."
+        : _certificado is not null ? "Este certificado necesita una clave privada para firmar."
+        : _tieneCertificado ? "Actualiza su estado o reemplázalo si no se puede verificar."
+        : _disponible ? "Registra tu certificado digital para empezar a firmar."
+        : "Actualiza el estado para volver a consultar.";
+    private string ClaseEstado => EsVigente ? "is-valid"
+        : !_consultando && (_tieneCertificado || !_disponible) ? "is-warning" : "is-neutral";
+    private string IconoEstado => EsVigente ? "bi-shield-fill-check"
+        : ClaseEstado == "is-warning" ? "bi-exclamation-circle" : "bi-shield";
+    private int DiasTotales => _certificado is { } certificado
+        ? Math.Max(0, (int)Math.Ceiling((certificado.Hasta - certificado.Desde).TotalDays)) : 0;
+    private int DiasRestantes => _certificado is { } certificado
+        ? Math.Clamp((int)Math.Ceiling((certificado.Hasta - DateTime.Now).TotalDays), 0, DiasTotales) : 0;
+    private string PorcentajeVigencia => (DiasTotales > 0 ? 100m * DiasRestantes / DiasTotales : 0)
+        .ToString("0.0", CulturaPerfil) + " %";
+
+    protected override Task OnInitializedAsync() => Task.WhenAll(ConsultarCertificadoAsync(), CargarDatosCuentaAsync());
+
+    private async Task CargarDatosCuentaAsync()
+    {
+        var localidades = await Auth.ObtenerLocalidadesUsuarioAsync(soloEmpresa: true);
+        _empresa = localidades.FirstOrDefault(localidad => localidad.Id == Session.Localidad)?.NombreEmpresa;
+
+        try
+        {
+            (_correo, _rol) = await Auth.ObtenerDatosMiPerfilAsync();
+            _datosDisponibles = true;
+        }
+        catch (Microsoft.Data.SqlClient.SqlException)
+        {
+            // El perfil sigue disponible con los datos de la sesión.
+        }
+    }
+
+    private void CambiarSeccion(Seccion seccion)
+    {
+        if (_seccion == Seccion.Firma && seccion != Seccion.Firma)
+            _verClave = false;
+
+        _seccion = seccion;
+    }
+
+    private void AlternarEditor()
+    {
+        if (_mostrarEditor)
+        {
+            CerrarEditor();
+            return;
+        }
+
+        _mostrarEditor = true;
+        _enfocarEditor = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_enfocarEditor && _seccion == Seccion.Firma && _disponible)
+        {
+            _enfocarEditor = false;
+            await _tituloEditor.FocusAsync();
+        }
+    }
+
+    private void CerrarEditor()
+    {
+        _mostrarEditor = false;
+        _enfocarEditor = false;
+        LimpiarEditor();
+    }
+
+    private void LimpiarEditor()
+    {
+        _clave = "";
+        _archivo = null;
+        _verClave = false;
+        _selector++;
+    }
 
     private async Task ConsultarCertificadoAsync()
     {
-        if (_consultando || _guardando) return;
+        if (Ocupado) return;
         _consultando = true;
-        _confirmarQuitar = false;
         _mensaje = null;
         _certificado = null;
+        _disponible = false;
+        _tieneCertificado = false;
         try
         {
             _tieneCertificado = await Firma.TieneCertificadoAsync();
             _disponible = true;
             _certificado = await Firma.ConsultarCertificadoAsync();
-        }
-        catch (CertificadoClinicoNoDescifrableException ex)
-        {
-            MostrarError(Simetric.Services.AlertMessage.ForException(ex));
+            _tieneCertificado = _certificado is not null;
         }
         catch (InvalidOperationException ex)
         {
-            _disponible = false;
-            _tieneCertificado = false;
-            MostrarError(Simetric.Services.AlertMessage.ForException(ex));
+            MostrarError(Simetric.Services.AlertMessage.ForException(ex, "No se pudo consultar el certificado guardado."));
         }
         catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
@@ -125,7 +363,7 @@
 
     private async Task GuardarAsync()
     {
-        if (_guardando || _consultando || _confirmarQuitar || _archivo is null || _clave.Length == 0) return;
+        if (Ocupado || _archivo is null || _clave.Length == 0) return;
         _guardando = true;
         _mensaje = null;
         var bytes = new byte[(int)_archivo.Size];
@@ -135,51 +373,54 @@
             await entrada.ReadExactlyAsync(bytes);
             await Firma.GuardarCertificadoAsync(bytes, _clave);
             _tieneCertificado = true;
+            _certificado = null;
             _certificado = await Firma.ConsultarCertificadoAsync();
             _error = false;
             _mensaje = "Certificado guardado. Ya puedes usarlo para firmar documentos clínicos.";
+            _mostrarEditor = false;
         }
         catch (System.Security.Cryptography.CryptographicException)
         {
-            MostrarError("El certificado se abrió, pero no se pudo cifrar para guardarlo en el servidor.");
+            MostrarError("El certificado se abrió, pero no se pudo guardar de forma segura.");
         }
         catch (InvalidOperationException ex)
         {
-            MostrarError(Simetric.Services.AlertMessage.ForException(ex));
+            MostrarError(Simetric.Services.AlertMessage.ForException(ex, "No se pudo guardar el certificado."));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.SqlClient.SqlException or System.Text.Json.JsonException)
         {
-            MostrarError("No se pudo leer o guardar el certificado.");
+            MostrarError("No se pudo completar el registro del certificado. Actualiza su estado e inténtalo de nuevo.");
         }
         finally
         {
             System.Security.Cryptography.CryptographicOperations.ZeroMemory(bytes);
-            _clave = "";
-            _archivo = null;
-            _selector++;
+            LimpiarEditor();
             _guardando = false;
         }
     }
 
-    private async Task QuitarAsync()
+    private async Task ConfirmarQuitarAsync()
     {
-        if (!_confirmarQuitar || _guardando || _consultando) return;
-        _guardando = true;
+        if (Ocupado || !_tieneCertificado) return;
+        _confirmando = true;
         _mensaje = null;
         try
         {
+            if (!await Alertas.ConfirmAsync(
+                "Se quitarán el certificado y la contraseña que guardaste para firmar documentos clínicos en esta empresa.",
+                "Quitar certificado", "Sí, quitar"))
+                return;
+
             await Firma.QuitarCertificadoAsync();
             _tieneCertificado = false;
             _certificado = null;
-            _clave = "";
-            _archivo = null;
-            _selector++;
+            CerrarEditor();
             _error = false;
             _mensaje = "Certificado retirado de tu perfil.";
         }
         catch (InvalidOperationException ex)
         {
-            MostrarError(Simetric.Services.AlertMessage.ForException(ex));
+            MostrarError(Simetric.Services.AlertMessage.ForException(ex, "No se pudo quitar el certificado."));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.SqlClient.SqlException)
         {
@@ -187,8 +428,7 @@
         }
         finally
         {
-            _confirmarQuitar = false;
-            _guardando = false;
+            _confirmando = false;
         }
     }
 
