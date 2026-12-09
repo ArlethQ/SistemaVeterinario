@@ -20,11 +20,11 @@
                 </label>
                 <label>Contraseña<span class="field-control password-control"><i class="bi bi-lock field-icon" aria-hidden="true"></i><input type="@(_mostrarClave ? "text" : "password")" autocomplete="current-password" @bind="_password" placeholder="Ingresa tu contraseña" /><button class="password-toggle" type="button" aria-label="@(_mostrarClave ? "Ocultar contraseña" : "Mostrar contraseña")" aria-pressed="@_mostrarClave" @onclick="() => _mostrarClave = !_mostrarClave"><i class="@(_mostrarClave ? "bi bi-eye-slash" : "bi bi-eye")" aria-hidden="true"></i></button></span></label>
                 <div class="form-options"><span></span><a href="/olvide-contrasena">¿Olvidaste tu contraseña?</a></div>
-                @if (_localidades.Count > 1)
+                @if (_localidades.Count > 0)
                 {
                     <label>
                         Veterinaria / Sucursal
-                        <span class="field-control"><i class="bi bi-shop field-icon" aria-hidden="true"></i><select @bind="_localidad" disabled="@(_buscandoLocalidades || _cargando)">
+                        <span class="field-control"><i class="bi bi-shop field-icon" aria-hidden="true"></i><select @bind="_localidad" required disabled="@(_buscandoLocalidades || _cargando)">
                             <option value="0" disabled>Selecciona tu sucursal</option>
                             @foreach (var localidad in _localidades)
                             {
@@ -33,7 +33,7 @@
                         </select><i class="bi bi-chevron-down select-chevron" aria-hidden="true"></i></span>
                     </label>
                 }
-                <button type="submit" disabled="@(_cargando || _buscandoLocalidades)">@(_cargando ? "Validando credenciales..." : "Ingresar")</button>
+                <button type="submit" disabled="@(!PuedeIngresar)">@(_cargando ? "Validando credenciales..." : "Ingresar")</button>
             </form>
             <p class="register-prompt"><i class="bi bi-shield-check" aria-hidden="true"></i>Las cuentas son administradas por personal autorizado.</p>
 </AuthPageShell>
@@ -50,19 +50,22 @@
     private bool _buscandoLocalidades;
     private bool _mostrarClave;
     private CancellationTokenSource? _ctsDebounce;
+    private bool PuedeIngresar => !_cargando && !_buscandoLocalidades
+        && _localidad > 0 && _localidades.Any(l => l.Id == _localidad);
 
     private async Task OnUsuarioCambiadoAsync()
     {
         _mensajeError = null;
         _ctsDebounce?.Cancel();
+        _ctsDebounce?.Dispose();
         _ctsDebounce = new CancellationTokenSource();
         var token = _ctsDebounce.Token;
+        _localidades = [];
+        _localidad = 0;
 
         var usuarioActual = _username?.Trim() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(usuarioActual))
         {
-            _localidades = [];
-            _localidad = 0;
             _buscandoLocalidades = false;
             return;
         }
@@ -73,26 +76,15 @@
             await Task.Delay(250, token);
             var locs = await AuthService.ObtenerLocalidadesPorUsuarioAsync(usuarioActual);
             if (!token.IsCancellationRequested)
-            {
                 _localidades = locs;
-                if (_localidades.Any(l => l.Id == _localidad))
-                {
-                    // Conserva la localidad previamente seleccionada si sigue siendo válida
-                }
-                else
-                {
-                    _localidad = _localidades.Count == 1 ? _localidades[0].Id : 0;
-                }
-            }
         }
         catch (TaskCanceledException)
         {
             // Cancelación esperada por debounce
         }
-        catch
+        catch (Exception ex) when (!token.IsCancellationRequested)
         {
-            _localidades = [];
-            _localidad = 0;
+            Logger.LogWarning(ex, "No se pudieron cargar las sucursales para el inicio de sesión.");
         }
         finally
         {
@@ -115,7 +107,7 @@
     }
 
     private async Task IngresarAsync() {
-        if (_buscandoLocalidades || _cargando) return;
+        if (!PuedeIngresar) return;
 
         _mensajeError = null; _cargando = true;
         try
@@ -130,7 +122,7 @@
                 if (resultado.Sucursales is { } sucursales)
                 {
                     _localidades = sucursales.ToList();
-                    _localidad = _localidades.Count == 1 ? _localidades[0].Id : 0;
+                    _localidad = 0;
                 }
                 _mensajeError = resultado.Mensaje;
                 return;
@@ -143,7 +135,7 @@
         {
             var referencia = Guid.NewGuid().ToString("N")[..8];
             Logger.LogError(ex, "Error en el inicio de sesión. Referencia {Referencia}", referencia);
-            _mensajeError = $"No fue posible iniciar sesión. Referencia {referencia}.";
+            _mensajeError = "No fue posible iniciar sesión. Intenta nuevamente.";
         }
         finally { _cargando = false; }
     }

@@ -2,6 +2,7 @@ using System.Data;
 using System.Security.Cryptography;
 using System.Text;
 using Dapper;
+using HosvetKardex.Web.Services;
 using Microsoft.Data.SqlClient;
 
 namespace HosvetKardex.Web.Data;
@@ -15,7 +16,7 @@ public interface ISqlDataService
     Task<int> ExecuteAsync(string sql, object? parameters = null);
     Task<int> ExecuteBatchAsync(IEnumerable<(string Sql, object? Parameters)> commands);
     Task<DataTable> GetDataTableAsync(string sql, params SqlParameter[] parameters);
-    Task<int> RegistrarBitacoraAsync(string detalle, int idUser, string ip = "127.0.0.1", string hostname = "BlazorClient");
+    Task<int> RegistrarBitacoraAsync(string detalle, int idUser, string ip = "127.0.0.1", string hostname = "BlazorClient", int? idLocalidad = null);
     string HashPasswordSha1(string plainText);
     (int Anios, int Meses) CalcularEdad(DateTime? fechaNacimiento);
     bool ValidarCedulaRuc(string identificacion);
@@ -25,9 +26,10 @@ public class SqlDataService : ISqlDataService
 {
     private readonly string _connectionString;
     private readonly ILogger<SqlDataService> _logger;
+    private readonly IServiceProvider _services;
     private static DateTime _circuitOpenUntil = DateTime.MinValue;
 
-    public SqlDataService(IConfiguration configuration, ILogger<SqlDataService> logger)
+    public SqlDataService(IConfiguration configuration, ILogger<SqlDataService> logger, IServiceProvider services)
     {
         var rawConn = configuration.GetConnectionString("VeterinariaConnection")
             ?? throw new InvalidOperationException("No se encontró la cadena de conexión 'VeterinariaConnection'.");
@@ -38,6 +40,7 @@ public class SqlDataService : ISqlDataService
         };
         _connectionString = builder.ConnectionString;
         _logger = logger;
+        _services = services;
     }
 
     public string GetConnectionString() => _connectionString;
@@ -56,6 +59,10 @@ public class SqlDataService : ISqlDataService
             {
                 using var cmd = connection.CreateCommand();
                 cmd.CommandText = @"
+                    IF OBJECT_ID(N'dbo.vt_vitacora', N'U') IS NOT NULL
+                       AND COL_LENGTH(N'dbo.vt_vitacora', N'idLocalidad') IS NULL
+                        ALTER TABLE dbo.vt_vitacora ADD idLocalidad INT NULL;
+
                     IF COL_LENGTH(N'dbo.vt_ordenAtencion', N'ordenaten_factura') IS NULL
                         ALTER TABLE dbo.vt_ordenAtencion ADD ordenaten_factura char(1) NULL;
                     IF COL_LENGTH(N'dbo.vt_ordenAtencion', N'ordenaten_numfacBC') IS NULL
@@ -362,12 +369,22 @@ public class SqlDataService : ISqlDataService
         });
     }
 
-    public async Task<int> RegistrarBitacoraAsync(string detalle, int idUser, string ip = "127.0.0.1", string hostname = "BlazorClient")
+    public async Task<int> RegistrarBitacoraAsync(string detalle, int idUser, string ip = "127.0.0.1", string hostname = "BlazorClient", int? idLocalidad = null)
     {
+        // La sesión usa este servicio para restaurarse, por eso se resuelve al registrar.
+        if (idLocalidad is null && idUser > 0)
+        {
+            var session = _services.GetRequiredService<SessionStateService>();
+            if (session.IsAuthenticated && session.IdUser == idUser)
+                idLocalidad = session.Localidad;
+        }
+
         const string sql = @"
-            INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa)
-            VALUES (@Detalle, @IdUser, @FechaMod, @Ip, @Hostname,
-                (SELECT idEmpresa FROM dbo.vt_usuarios WHERE user_numero = @IdUser))";
+            INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa, idLocalidad)
+            SELECT @Detalle, @IdUser, @FechaMod, @Ip, @Hostname, u.idEmpresa, l.loc_id
+            FROM (VALUES (@IdUser)) actor(Id)
+            LEFT JOIN dbo.vt_usuarios u ON u.user_numero = actor.Id
+            LEFT JOIN dbo.vt_localidades l ON l.loc_id = @IdLocalidad AND l.idEmpresa = u.idEmpresa";
 
         return await ExecuteAsync(sql, new
         {
@@ -375,7 +392,8 @@ public class SqlDataService : ISqlDataService
             IdUser = idUser,
             FechaMod = DateTime.Now,
             Ip = ip,
-            Hostname = hostname
+            Hostname = hostname,
+            IdLocalidad = idLocalidad
         });
     }
 

@@ -261,7 +261,7 @@ public class SessionStateService
 
 public interface IAuthService
 {
-    Task<(bool Exito, string Mensaje, UsuarioModel? Usuario, IReadOnlyList<CatalogoItemGenericoDto>? Sucursales)> LoginAsync(string username, string password, int localidad = 1);
+    Task<(bool Exito, string Mensaje, UsuarioModel? Usuario, IReadOnlyList<CatalogoItemGenericoDto>? Sucursales)> LoginAsync(string username, string password, int localidad);
     Task<List<MenuItemModel>> ObtenerMenuUsuarioAsync(int idUser, int tipoUser);
     Task<List<RolUsuarioModel>> ObtenerRolesAsync();
     Task<List<UsuarioModel>> ObtenerUsuariosParaPermisosAsync();
@@ -312,8 +312,10 @@ public class AuthService : IAuthService
         _session = session;
     }
 
-    public async Task<(bool Exito, string Mensaje, UsuarioModel? Usuario, IReadOnlyList<CatalogoItemGenericoDto>? Sucursales)> LoginAsync(string username, string password, int localidad = 1)
+    public async Task<(bool Exito, string Mensaje, UsuarioModel? Usuario, IReadOnlyList<CatalogoItemGenericoDto>? Sucursales)> LoginAsync(string username, string password, int localidad)
     {
+        if (localidad <= 0)
+            return (false, "Selecciona una de tus sucursales para iniciar sesión.", null, null);
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
             return (false, "Los datos introducidos no son válidos.", null, null);
 
@@ -360,25 +362,6 @@ public class AuthService : IAuthService
         if (!user.UserLogin.Equals("admin", StringComparison.OrdinalIgnoreCase))
             await VincularEmpresaPorAsignacionesAsync(user.UserNumero);
 
-        if (localidad == 0 && user.UserTipoUserNumero == 1)
-        {
-            var empresaId = await _sql.QueryFirstOrDefaultAsync<int?>("""
-                SELECT u.idEmpresa FROM dbo.vt_usuarios u
-                JOIN dbo.EMPRESA e ON e.idEmpresa = u.idEmpresa AND e.estado = 1
-                WHERE u.user_numero = @Usuario AND u.user_estado = 'A'
-                  AND u.user_tipouser_numero = 1 AND LOWER(RTRIM(u.user_login)) <> 'admin'
-                """, new { Usuario = user.UserNumero });
-            if (empresaId is int empresaMatriz)
-            {
-                await _sql.ExecuteAsync(Simetric.Services.EContax.MatrizEmpresa.RegistrarLocalidadSql, new { EmpresaMatriz = empresaMatriz });
-                localidad = await _sql.QueryFirstOrDefaultAsync<int>("""
-                    SELECT TOP (1) loc_id FROM dbo.vt_localidades
-                    WHERE idEmpresa = @EmpresaMatriz AND idSucursal = 1 AND ISNULL(loc_estado, 'A') = 'A'
-                    ORDER BY loc_id
-                    """, new { EmpresaMatriz = empresaMatriz });
-            }
-        }
-
         const string localidadQuery = @"
             SELECT l.loc_id AS Id, RTRIM(ISNULL(l.loc_descripcion, '')) AS Descripcion
             FROM vt_localidades l
@@ -390,20 +373,13 @@ public class AuthService : IAuthService
         var localidadesAutorizadas = (await _sql.QueryAsync<CatalogoItemGenericoDto>(
             localidadQuery,
             new { IdUsuario = user.UserNumero })).ToList();
-        if (localidad == 0 && localidadesAutorizadas.Count > 1)
-            return (false, "Selecciona una de tus sucursales para iniciar sesión.", null, localidadesAutorizadas);
-
-        var localidadAutorizada = localidad == 0
-            ? localidadesAutorizadas.SingleOrDefault()
-            : localidadesAutorizadas.FirstOrDefault(l => l.Id == localidad);
+        var localidadAutorizada = localidadesAutorizadas.FirstOrDefault(l => l.Id == localidad);
         if (localidadAutorizada is null || string.IsNullOrWhiteSpace(localidadAutorizada.Descripcion))
         {
             await _sql.RegistrarBitacoraAsync(
                 $"Acceso rechazado a localidad {localidad}: {user.UserNombre}",
                 user.UserNumero);
-            return (false, localidad == 0
-                ? "Tu usuario no tiene una sucursal activa asignada en su empresa. Comunícate con tu administrador."
-                : "El usuario no tiene acceso a la veterinaria o sucursal seleccionada.", null, localidadesAutorizadas);
+            return (false, "El usuario no tiene acceso a la sucursal seleccionada.", null, localidadesAutorizadas);
         }
 
         if (await _session.RestoreAsync() && _session.IsAuthenticated && _session.IdUser != user.UserNumero)
@@ -415,7 +391,7 @@ public class AuthService : IAuthService
         }
 
         LoginAttempts.TryRemove(loginKey, out _);
-        await _sql.RegistrarBitacoraAsync($"Ingresa al Sistema: {user.UserNombre}", user.UserNumero);
+        await _sql.RegistrarBitacoraAsync($"Ingresa al Sistema: {user.UserNombre}", user.UserNumero, idLocalidad: localidadAutorizada.Id);
         await _session.SetSessionAsync(user, localidadAutorizada.Id, localidadAutorizada.Descripcion);
 
         return (true, "Bienvenido", user, null);
@@ -570,7 +546,6 @@ public class AuthService : IAuthService
                 (1045, 'Notas de débito emitidas', 10, 'contabilidad/facturacion/notas-debito-generadas'),
                 (1046, 'Puntos de emisión', 10, 'contabilidad/configuracion/puntos-emision'),
                 (1047, 'Retenciones emitidas', 10, 'contabilidad/facturacion/retenciones-generadas'),
-                (1048, 'Seguridad contable', 12, 'contabilidad/configuracion/seguridad'),
                 (1049, 'Tipos de cliente', 10, 'contabilidad/configuracion/tipos-cliente'),
                 (1050, 'Usuarios de la empresa', 10, 'contabilidad/usuarios'),
                 (1051, 'Asignar stock a productos', 10, 'contabilidad/inventarios/asignar-stock'),
@@ -766,7 +741,7 @@ public class AuthService : IAuthService
                              ORDER BY CASE WHEN ISNULL(ordenMenu, 0) > 0 THEN ordenMenu ELSE ISNULL(secNuevoMenu, 999999) END, Descripcion";
         try
         {
-            var menus = (await _sql.QueryAsync<MenuItemModel>(sql)).ToList();
+            var menus = (await _sql.QueryAsync<MenuItemModel>(sql)).Where(MenuDisponible).ToList();
             foreach (var menu in menus.Where(m => !m.OrganizacionPersonalizada))
                 menu.PadreNuevoMenu = PadrePredeterminado(menu);
             return menus;
@@ -1364,7 +1339,7 @@ public class AuthService : IAuthService
             if (string.IsNullOrWhiteSpace(json))
                 return [];
 
-            var menus = System.Text.Json.JsonSerializer.Deserialize<List<MenuItemModel>>(json) ?? [];
+            var menus = (System.Text.Json.JsonSerializer.Deserialize<List<MenuItemModel>>(json) ?? []).Where(MenuDisponible).ToList();
             return NormalizarIdsMenu(menus)
                 .Where(m => m.Habilitado || menus.Any(hijo => hijo.Habilitado && hijo.PadreNuevoMenu == m.SecNuevoMenu && hijo.Id != m.Id))
                 .OrderBy(m => m.OrdenMenu > 0 ? m.OrdenMenu : int.TryParse(m.SecNuevoMenu, out var s) ? s : int.MaxValue)
@@ -1392,10 +1367,13 @@ public class AuthService : IAuthService
             var menus = string.IsNullOrWhiteSpace(json)
                 ? ConstruirItemsPlantillaClasica()
                 : (System.Text.Json.JsonSerializer.Deserialize<List<MenuItemModel>>(json) ?? ConstruirItemsPlantillaClasica());
-            return NormalizarIdsMenu(menus);
+            return NormalizarIdsMenu(menus.Where(MenuDisponible).ToList());
         }
         catch { return []; }
     }
+
+    private static bool MenuDisponible(MenuItemModel menu) =>
+        !string.Equals(menu.Url?.Trim().Trim('~', '/'), "contabilidad/configuracion/seguridad", StringComparison.OrdinalIgnoreCase);
 
     private static List<MenuItemModel> NormalizarIdsMenu(List<MenuItemModel> menus)
     {
@@ -1642,7 +1620,6 @@ public class AuthService : IAuthService
         AddItem("Usuarios", "administracion/usuarios", sisSeg);
         AddItem("Roles", "administracion/roles", sisSeg);
         AddItem("Asignar permisos", "administracion/roles-permisos", sisSeg);
-        AddItem("Seguridad contable", "contabilidad/configuracion/seguridad", sisSeg);
         AddItem("Configuración contable", "contabilidad/configuracion/general", sisSeg);
         AddItem("Bitácora de auditoría", "administracion/bitacora", sisSeg);
 

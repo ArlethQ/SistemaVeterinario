@@ -567,10 +567,11 @@ public class ConsultaExternaService : IConsultaExternaService
                         ordenAten_fechaProcesado = CASE WHEN ordenAten_esProcedimiento = 1 THEN GETDATE() ELSE ordenAten_fechaProcesado END
                     WHERE ordenAten_id = @MedOrden;
 
-                    INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa)
+                    INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa, idLocalidad)
                     VALUES (CONCAT('Triaje de ingreso completado Orden #', @MedOrden),
                         @MedIdUser, GETDATE(), '127.0.0.1', 'BlazorClient',
-                        (SELECT idEmpresa FROM dbo.vt_usuarios WHERE user_numero = @MedIdUser));", dto));
+                        (SELECT idEmpresa FROM dbo.vt_usuarios WHERE user_numero = @MedIdUser),
+                        (SELECT ordenAten_idlocalidad FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @MedOrden));", dto));
             }
 
             if (!triaje)
@@ -738,10 +739,11 @@ public class ConsultaExternaService : IConsultaExternaService
                       AND ISNULL(ordenAten_estado, 'A') IN ('A', 'E');", dto));
 
                 comandos.Add((@"
-                    INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa)
+                    INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa, idLocalidad)
                     VALUES (CONCAT('Ficha MÃ©dica SOAP guardada Orden #', @MedOrden, ' NHCL #', @MedNhcl),
                         @MedIdUser, GETDATE(), '127.0.0.1', 'BlazorClient',
-                        (SELECT idEmpresa FROM dbo.vt_usuarios WHERE user_numero = @MedIdUser));", dto));
+                        (SELECT idEmpresa FROM dbo.vt_usuarios WHERE user_numero = @MedIdUser),
+                        (SELECT ordenAten_idlocalidad FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @MedOrden));", dto));
             }
 
             await _db.ExecuteBatchAsync(comandos);
