@@ -20,6 +20,8 @@ public sealed class FichaMedicaPdfExtras
 
 public interface IReportExportService
 {
+    byte[] GenerarBitacoraExcel(IReadOnlyList<string[]> filas);
+    byte[] GenerarBitacoraPdf(IReadOnlyList<string[]> filas, DateTime desde, DateTime hasta);
     byte[] GenerarKardexPdf(PacienteHeaderDto paciente, List<KardexSabanaItemDto> sabana, List<ProductoUtilizadoDto> detalleRegistros);
     byte[] GenerarKardexExcel(PacienteHeaderDto paciente, List<KardexSabanaItemDto> sabana, List<ProductoUtilizadoDto> detalleRegistros);
     byte[] GenerarSignosVitalesPdf(PacienteHeaderDto paciente, FormularioSignosEnfermeriaDto form);
@@ -67,12 +69,73 @@ public interface IReportExportService
 public class ReportExportService : IReportExportService
 {
     private static readonly Lazy<byte[]?> LogoClinicaBytes = new(CargarLogoClinica);
+    private static readonly string[] EncabezadosBitacora = ["Fecha y hora", "Usuario", "Sucursal", "Actividad", "Detalle", "IP", "Equipo"];
 
     public ReportExportService()
     {
         QuestPDF.Settings.License = LicenseType.Community;
         QuestPDF.Settings.UseSystemFonts = true;
         QuestPDF.Settings.ThrowOnMissingFontFamilies = false;
+    }
+
+    public byte[] GenerarBitacoraExcel(IReadOnlyList<string[]> filas)
+    {
+        using var libro = new XLWorkbook();
+        var hoja = libro.Worksheets.Add("Bitácora");
+        for (int columna = 0; columna < EncabezadosBitacora.Length; columna++)
+            hoja.Cell(1, columna + 1).Value = EncabezadosBitacora[columna];
+
+        hoja.Cell(2, 1).InsertData(filas);
+        var cabecera = hoja.Range(1, 1, 1, EncabezadosBitacora.Length);
+        cabecera.Style.Font.Bold = true;
+        cabecera.Style.Fill.BackgroundColor = XLColor.LightBlue;
+        hoja.Range(1, 1, filas.Count + 1, EncabezadosBitacora.Length).SetAutoFilter();
+        hoja.SheetView.FreezeRows(1);
+        int[] anchos = [23, 26, 26, 22, 75, 28, 24];
+        for (int columna = 0; columna < anchos.Length; columna++)
+            hoja.Column(columna + 1).Width = anchos[columna];
+        hoja.Column(5).Style.Alignment.WrapText = true;
+        using var stream = new MemoryStream();
+        libro.SaveAs(stream);
+        return stream.ToArray();
+    }
+
+    public byte[] GenerarBitacoraPdf(IReadOnlyList<string[]> filas, DateTime desde, DateTime hasta)
+    {
+        return Document.Create(documento => documento.Page(pagina =>
+        {
+            pagina.Size(PageSizes.A4.Landscape());
+            pagina.Margin(24);
+            pagina.DefaultTextStyle(estilo => estilo.FontSize(9));
+            pagina.Header().PaddingBottom(12).Column(contenido =>
+            {
+                contenido.Item().Text("Bitácora de auditoría").FontSize(18).Bold().FontColor(Colors.Blue.Darken4);
+                contenido.Item().Text($"{desde:dd/MM/yyyy} – {hasta:dd/MM/yyyy} | {filas.Count:N0} registros");
+            });
+            pagina.Content().Table(tabla =>
+            {
+                tabla.ColumnsDefinition(columnas =>
+                {
+                    foreach (var ancho in new[] { 1.20f, 1.15f, 1.15f, 1.05f, 3.20f, 1.10f, 1.10f })
+                        columnas.RelativeColumn(ancho);
+                });
+                tabla.Header(encabezado =>
+                {
+                    foreach (var columna in EncabezadosBitacora)
+                        encabezado.Cell().Background(Colors.Blue.Lighten4).Padding(5).Text(columna).Bold();
+                });
+                foreach (var fila in filas)
+                    foreach (var valor in fila)
+                        tabla.Cell().BorderBottom(1).BorderColor(Colors.Grey.Lighten3).Padding(5).Text(valor);
+            });
+            pagina.Footer().AlignRight().Text(texto =>
+            {
+                texto.Span("Página ");
+                texto.CurrentPageNumber();
+                texto.Span(" de ");
+                texto.TotalPages();
+            });
+        })).GeneratePdf();
     }
 
     private static byte[]? CargarLogoClinica()

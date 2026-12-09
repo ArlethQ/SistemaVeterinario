@@ -1,65 +1,82 @@
 @page "/administracion/bitacora"
 @inject IGestionMigradaService Service
+@inject IAuthService Auth
+@inject IReportExportService Reports
+@inject IJSRuntime JS
 @inject SessionStateService Session
 @inject NavigationManager Nav
 @inject ILogger<BitacoraAuditoria> Logger
 
-<PageTitle>Bitácora | e-ForVets</PageTitle>
+<PageTitle>Bitácora de auditoría | e-ForVets</PageTitle>
 
 @if (_autorizado)
 {
-    <div class="container-fluid py-3">
-        <div class="d-flex flex-wrap justify-content-between align-items-end gap-2">
+    <main class="audit-page" aria-busy="@_cargando">
+        <header class="audit-header">
+            <span class="audit-icon audit-icon--hero"><i class="bi bi-shield-check" aria-hidden="true"></i></span>
             <div>
-                <small class="text-primary fw-bold">SEGURIDAD</small>
-                <h2 class="mb-0">Bitácora de auditoría de la empresa</h2>
+                <small>SEGURIDAD / AUDITORÍA</small>
+                <h1>Bitácora de auditoría</h1>
+                <p>Control y seguimiento de la actividad de tu empresa.</p>
             </div>
-            <div class="d-flex flex-wrap align-items-center gap-2 position-relative">
-                <button type="button" class="btn btn-outline-danger btn-sm dropdown-toggle" @onclick="() => _mostrarMenuDepurar = !_mostrarMenuDepurar" disabled="@_depurando">
-                    <i class="bi bi-trash3 me-1"></i>Borrar anteriores a...
-                </button>
-                @if (_mostrarMenuDepurar)
-                {
-                    <div class="position-fixed top-0 start-0 w-100 h-100" style="z-index: 1030;" @onclick="() => _mostrarMenuDepurar = false"></div>
-                    <div class="dropdown-menu dropdown-menu-end show shadow-sm position-absolute end-0 top-100 mt-1" style="z-index: 1040; min-width: 280px;">
-                        <h6 class="dropdown-header small">Depuración segura (conserva hoy y órdenes activas)</h6>
-                        <button type="button" class="dropdown-item small" @onclick='() => AbrirModalDepuracionAsync(DateTime.Today.AddDays(-7), "anteriores a 1 semana")'>
-                            <i class="bi bi-calendar-week me-2 text-primary"></i>Anteriores a 1 semana
-                        </button>
-                        <button type="button" class="dropdown-item small" @onclick='() => AbrirModalDepuracionAsync(DateTime.Today.AddMonths(-1), "anteriores a 1 mes")'>
-                            <i class="bi bi-calendar-month me-2 text-primary"></i>Anteriores a 1 mes
-                        </button>
-                        <button type="button" class="dropdown-item small" @onclick='() => AbrirModalDepuracionAsync(DateTime.Today.AddYears(-1), "anteriores a 1 año")'>
-                            <i class="bi bi-calendar3 me-2 text-primary"></i>Anteriores a 1 año
-                        </button>
-                        <hr class="dropdown-divider" />
-                        <button type="button" class="dropdown-item small text-danger fw-semibold" @onclick='() => AbrirModalDepuracionAsync(DateTime.Today, "todo lo anterior a hoy")'>
-                            <i class="bi bi-exclamation-octagon me-2"></i>Todo (excepto hoy y órdenes en curso)
-                        </button>
-                    </div>
-                }
-            </div>
+        </header>
+
+        <div class="audit-summary" aria-label="Resumen de auditoría">
+            <article class="audit-stat">
+                <span class="audit-icon"><i class="bi bi-clipboard-check" aria-hidden="true"></i></span>
+                <div><h2>Total de registros</h2><strong>@_resumen.Total.ToString("N0")</strong><p>En el período seleccionado</p></div>
+            </article>
+            <article class="audit-stat audit-green">
+                <span class="audit-icon"><i class="bi bi-box-arrow-in-right" aria-hidden="true"></i></span>
+                <div><h2>Inicios de sesión</h2><strong>@_resumen.IniciosSesion.ToString("N0")</strong><p>Accesos al sistema</p></div>
+            </article>
+            <article class="audit-stat audit-purple">
+                <span class="audit-icon"><i class="bi bi-people" aria-hidden="true"></i></span>
+                <div><h2>Usuarios con actividad</h2><strong>@_resumen.UsuariosActivos.ToString("N0")</strong><p>En el período seleccionado</p></div>
+            </article>
+            <article class="audit-stat audit-amber">
+                <span class="audit-icon"><i class="bi bi-buildings" aria-hidden="true"></i></span>
+                <div><h2>Sucursales</h2><strong>@_sucursales.Count.ToString("N0")</strong><p>Activas en tu empresa</p></div>
+            </article>
         </div>
 
-        <div class="card my-3">
-            <div class="card-body row g-2 align-items-end">
-                <div class="col-md-2">
-                    <label class="form-label small mb-1">Desde</label>
-                    <input type="date" class="form-control form-control-sm" @bind="_desde" @bind:after="BuscarPrimeraPaginaAsync" />
-                </div>
-                <div class="col-md-2">
-                    <label class="form-label small mb-1">Hasta</label>
-                    <input type="date" class="form-control form-control-sm" @bind="_hasta" @bind:after="BuscarPrimeraPaginaAsync" />
-                </div>
-                <div class="col-md-5">
-                    <label class="form-label small mb-1">Usuario o detalle</label>
-                    <input class="form-control form-control-sm" autocomplete="off" placeholder="Escriba usuario o detalle para filtrar..." @bind="_filtro" @bind:event="oninput" @bind:after="BuscarPrimeraPaginaAsync" />
-                </div>
-                <div class="col-md-3 text-md-end">
-                    <small class="text-muted">Total: <strong>@_totalRegistros.ToString("N0")</strong> registro(s)</small>
-                </div>
-            </div>
-        </div>
+        <section class="audit-panel audit-filters" aria-labelledby="audit-filter-heading">
+            <h2 id="audit-filter-heading"><i class="bi bi-funnel" aria-hidden="true"></i> Filtros de búsqueda</h2>
+            <form @onsubmit="BuscarAsync" @onsubmit:preventDefault>
+                <fieldset disabled="@_cargando">
+                    <div class="audit-filter-grid">
+                        <label>Desde<input type="date" required @bind="_desde" /></label>
+                        <label>Hasta<input type="date" required @bind="_hasta" /></label>
+                        <label>Sucursal
+                            <select @bind="_idLocalidad">
+                                <option value="0">Todas las sucursales</option>
+                                @foreach (var sucursal in _sucursales)
+                                {
+                                    <option value="@sucursal.Id">@sucursal.Descripcion</option>
+                                }
+                            </select>
+                        </label>
+                        <label>Tipo de acción
+                            <select @bind="_accion">
+                                <option value="">Todas las acciones</option>
+                                @foreach (var accion in Enum.GetValues<AccionBitacora>())
+                                {
+                                    <option value="@accion">@Presentacion(accion).Etiqueta</option>
+                                }
+                            </select>
+                        </label>
+                    </div>
+                    <div class="audit-search">
+                        <label class="audit-search-field">
+                            <i class="bi bi-search" aria-hidden="true"></i>
+                            <input type="search" aria-label="Buscar usuario, módulo o detalle" placeholder="Buscar usuario, módulo o detalle de la actividad..." @bind="_filtro" @bind:event="oninput" />
+                        </label>
+                        <button type="button" class="audit-btn" @onclick="LimpiarAsync"><i class="bi bi-arrow-repeat" aria-hidden="true"></i> Limpiar filtros</button>
+                        <button type="submit" class="audit-btn audit-btn--primary"><i class="bi bi-search" aria-hidden="true"></i> Buscar</button>
+                    </div>
+                </fieldset>
+            </form>
+        </section>
 
         @if (!string.IsNullOrEmpty(_mensajeExito))
         {
@@ -67,81 +84,149 @@
         }
         @if (!string.IsNullOrEmpty(_error))
         {
-            <div class="alert alert-danger py-2 small">@_error</div>
+            <div class="alert alert-danger py-2 small" role="alert">@_error</div>
         }
 
-        <div class="table-responsive card">
-            <table class="table table-hover mb-0">
-                <thead class="table-light">
-                    <tr>
-                        <th>Fecha</th>
-                        <th>Usuario</th>
-                        <th>Detalle</th>
-                        <th>IP</th>
-                        <th>Equipo</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @if (_items.Count == 0)
-                    {
-                        <tr>
-                            <td colspan="5" class="text-center text-muted py-4">No se encontraron registros en el rango seleccionado.</td>
-                        </tr>
-                    }
-                    else
-                    {
-                        @foreach (var x in _items)
+        <section aria-labelledby="audit-results-heading">
+            <div class="audit-list-heading">
+                <span class="audit-icon"><i class="bi bi-clipboard-data" aria-hidden="true"></i></span>
+                <div class="audit-list-title">
+                    <h2 id="audit-results-heading">Registro de actividades</h2>
+                    <p aria-live="polite">@(_cargando ? "Consultando registros…" : $"{_resumen.Total:N0} registros encontrados")</p>
+                </div>
+                <div class="audit-toolbar">
+                    <div class="position-relative">
+                        <button type="button" class="audit-btn" disabled="@(_cargando || _exportando || _resumen.Total == 0)"
+                                aria-expanded="@_mostrarExportar" @onclick="AlternarExportar">
+                            <i class="bi bi-download" aria-hidden="true"></i> @(_exportando ? "Exportando…" : "Exportar") <i class="bi bi-chevron-down" aria-hidden="true"></i>
+                        </button>
+                        @if (_mostrarExportar)
                         {
-                            <tr>
-                                <td class="text-nowrap">@x.Fecha.ToString("g")</td>
-                                <td>@x.Usuario <small class="d-block text-muted">#@x.IdUsuario</small></td>
-                                <td>@x.Detalle</td>
-                                <td class="text-nowrap">@x.Ip</td>
-                                <td class="text-nowrap">@x.Equipo</td>
-                            </tr>
+                            <div class="dropdown-menu dropdown-menu-end show audit-dropdown">
+                                <button type="button" class="dropdown-item" @onclick="() => ExportarAsync(false)"><i class="bi bi-file-earmark-excel-fill text-success me-2" aria-hidden="true"></i>Excel (.xlsx)</button>
+                                <button type="button" class="dropdown-item" @onclick="() => ExportarAsync(true)"><i class="bi bi-file-earmark-pdf-fill text-danger me-2" aria-hidden="true"></i>PDF (.pdf)</button>
+                            </div>
                         }
-                    }
-                </tbody>
-            </table>
-            @if (_totalRegistros > 0)
-            {
-                var inicio = ((_pagina - 1) * TamanoPagina) + 1;
-                var fin = Math.Min(_pagina * TamanoPagina, _totalRegistros);
-                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 px-3 py-2 border-top bg-light">
-                    <small class="text-muted">
-                        Mostrando <strong>@inicio–@fin</strong> de <strong>@_totalRegistros.ToString("N0")</strong> · Página <strong>@_pagina</strong> de <strong>@TotalPaginas</strong>
-                    </small>
+                    </div>
+                    <div class="position-relative">
+                        <button type="button" class="audit-btn" title="Opciones de bitácora" aria-label="Opciones de bitácora"
+                                aria-expanded="@_mostrarMenuDepurar" @onclick="AlternarDepuracion" disabled="@(_depurando || _cargando)">
+                            <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>
+                        </button>
+                        @if (_mostrarMenuDepurar)
+                        {
+                            <div class="dropdown-menu dropdown-menu-end show audit-dropdown">
+                                <h3 class="dropdown-header">Depurar registros antiguos</h3>
+                                <button type="button" class="dropdown-item" @onclick='() => AbrirModalDepuracionAsync(DateTime.Today.AddDays(-7), "anteriores a 1 semana")'>Anteriores a 1 semana</button>
+                                <button type="button" class="dropdown-item" @onclick='() => AbrirModalDepuracionAsync(DateTime.Today.AddMonths(-1), "anteriores a 1 mes")'>Anteriores a 1 mes</button>
+                                <button type="button" class="dropdown-item" @onclick='() => AbrirModalDepuracionAsync(DateTime.Today.AddYears(-1), "anteriores a 1 año")'>Anteriores a 1 año</button>
+                                <hr class="dropdown-divider" />
+                                <button type="button" class="dropdown-item text-danger" @onclick='() => AbrirModalDepuracionAsync(DateTime.Today, "todo lo anterior a hoy")'>Todo lo anterior a hoy</button>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+            <div class="audit-panel">
+                <div class="table-responsive">
+                    <table class="audit-table">
+                        <thead><tr>
+                            @foreach (var (columna, titulo) in ColumnasOrdenables)
+                            {
+                                var seleccionada = _aplicados.Orden == columna;
+                                <th scope="col" aria-sort="@(seleccionada ? (_aplicados.Descendente ? "descending" : "ascending") : "none")">
+                                    <button type="button" @onclick="() => OrdenarAsync(columna)" disabled="@_cargando">
+                                        @titulo <i class="bi @(seleccionada ? (_aplicados.Descendente ? "bi-arrow-down" : "bi-arrow-up") : "bi-arrow-down-up")" aria-hidden="true"></i>
+                                    </button>
+                                </th>
+                            }
+                            <th scope="col">IP</th><th scope="col">Equipo</th><th scope="col" class="text-center">Acciones</th>
+                        </tr></thead>
+                        <tbody>
+                            @if (_items.Count == 0)
+                            {
+                                <tr><td colspan="7" class="audit-empty">@(_cargando ? "Cargando actividades…" : "No se encontraron registros con los filtros seleccionados.")</td></tr>
+                            }
+                            @foreach (var item in _items)
+                            {
+                                var accion = Presentacion(item.Accion);
+                                <tr @key="item.Id">
+                                    <td class="text-nowrap"><i class="bi bi-calendar3 me-2" aria-hidden="true"></i>@item.Fecha.ToString("dd/MM/yyyy HH:mm")</td>
+                                    <td><span class="audit-person"><i class="bi bi-person" aria-hidden="true"></i></span><strong>@Valor(item.Usuario)</strong></td>
+                                    <td><span class="audit-branch"><i class="bi bi-geo-alt" aria-hidden="true"></i> @Sucursal(item)</span></td>
+                                    <td>
+                                        <div class="audit-activity @accion.Estilo">
+                                            <span class="audit-icon"><i class="bi @accion.Icono" aria-hidden="true"></i></span>
+                                            <div><strong>@accion.Etiqueta</strong><span class="audit-detail">@item.Detalle</span></div>
+                                        </div>
+                                    </td>
+                                    <td class="text-nowrap">@Valor(item.Ip)</td>
+                                    <td class="text-nowrap"><i class="bi bi-display me-2" aria-hidden="true"></i>@Valor(item.Equipo)</td>
+                                    <td class="text-center"><button type="button" class="audit-btn audit-view" title="Ver detalle" aria-label="Ver detalle de la actividad"
+                                                                   @onclick="() => _seleccionado = item"><i class="bi bi-eye" aria-hidden="true"></i></button></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <footer class="audit-pagination">
+                    <label>
+                        <select aria-label="Registros por página" @bind="_tamanoPagina" @bind:after="CambiarTamanoAsync" disabled="@_cargando">
+                            <option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="100">100</option>
+                        </select>
+                    </label>
+                    <span>Mostrando @(_items.Count == 0 ? "0" : $"{(_pagina - 1) * _tamanoPagina + 1:N0} – {(_pagina - 1) * _tamanoPagina + _items.Count:N0}") de @_resumen.Total.ToString("N0") registros</span>
                     @if (TotalPaginas > 1)
                     {
                         <nav aria-label="Paginación de bitácora">
-                            <ul class="pagination pagination-sm mb-0">
-                                <li class="page-item @(_pagina <= 1 ? "disabled" : "")">
-                                    <button type="button" class="page-link" @onclick="() => IrAPaginaAsync(_pagina - 1)" disabled="@(_pagina <= 1)">Anterior</button>
-                                </li>
-                                @foreach (var p in PaginasVisibles)
+                            <button type="button" title="Primera página" aria-label="Primera página" @onclick="() => IrAPaginaAsync(1)" disabled="@(_cargando || _pagina == 1)"><i class="bi bi-chevron-double-left" aria-hidden="true"></i></button>
+                            <button type="button" title="Página anterior" aria-label="Página anterior" @onclick="() => IrAPaginaAsync(_pagina - 1)" disabled="@(_cargando || _pagina == 1)"><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
+                            @foreach (var pagina in PaginasVisibles)
+                            {
+                                if (pagina == -1)
                                 {
-                                    if (p == -1)
-                                    {
-                                        <li class="page-item disabled"><span class="page-link">…</span></li>
-                                    }
-                                    else
-                                    {
-                                        var num = p;
-                                        <li class="page-item @(num == _pagina ? "active" : "")">
-                                            <button type="button" class="page-link" @onclick="() => IrAPaginaAsync(num)">@num</button>
-                                        </li>
-                                    }
+                                    <span>…</span>
                                 }
-                                <li class="page-item @(_pagina >= TotalPaginas ? "disabled" : "")">
-                                    <button type="button" class="page-link" @onclick="() => IrAPaginaAsync(_pagina + 1)" disabled="@(_pagina >= TotalPaginas)">Siguiente</button>
-                                </li>
-                            </ul>
+                                else
+                                {
+                                    <button type="button" aria-label="Página @pagina" aria-current="@(pagina == _pagina ? "page" : null)"
+                                            @onclick="() => IrAPaginaAsync(pagina)" disabled="@_cargando">@pagina</button>
+                                }
+                            }
+                            <button type="button" title="Página siguiente" aria-label="Página siguiente" @onclick="() => IrAPaginaAsync(_pagina + 1)" disabled="@(_cargando || _pagina == TotalPaginas)"><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
+                            <button type="button" title="Última página" aria-label="Última página" @onclick="() => IrAPaginaAsync(TotalPaginas)" disabled="@(_cargando || _pagina == TotalPaginas)"><i class="bi bi-chevron-double-right" aria-hidden="true"></i></button>
                         </nav>
                     }
+                </footer>
+            </div>
+        </section>
+    </main>
+
+    @if (_seleccionado is { } seleccionado)
+    {
+        <div class="modal-backdrop fade show"></div>
+        <div class="modal fade show d-block" role="dialog" aria-modal="true" aria-labelledby="audit-detail-title">
+            <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h2 id="audit-detail-title" class="modal-title fs-5">Detalle de la actividad</h2>
+                        <button type="button" class="btn-close" aria-label="Cerrar" @onclick="() => _seleccionado = null"></button>
+                    </div>
+                    <div class="modal-body">
+                        <dl class="audit-event">
+                            <dt>Fecha y hora</dt><dd>@seleccionado.Fecha.ToString("dd/MM/yyyy HH:mm:ss")</dd>
+                            <dt>Usuario</dt><dd>@Valor(seleccionado.Usuario)</dd>
+                            <dt>Sucursal</dt><dd>@Sucursal(seleccionado)</dd>
+                            <dt>Actividad</dt><dd>@Presentacion(seleccionado.Accion).Etiqueta</dd>
+                            <dt>IP</dt><dd>@Valor(seleccionado.Ip)</dd>
+                            <dt>Equipo</dt><dd>@Valor(seleccionado.Equipo)</dd>
+                            <dt>Detalle</dt><dd class="audit-event-detail">@Valor(seleccionado.Detalle)</dd>
+                        </dl>
+                    </div>
                 </div>
-            }
+            </div>
         </div>
-    </div>
+    }
 
     @if (_mostrarModalDepurar)
     {
@@ -208,14 +293,28 @@
 }
 
 @code {
-    private const int TamanoPagina = 50;
-    bool _autorizado;
-    string _filtro = "", _error = "", _mensajeExito = "";
-    DateTime _desde = DateTime.Today.AddMonths(-1), _hasta = DateTime.Today;
-    List<BitacoraDto> _items = [];
-    int _pagina = 1;
-    int _totalRegistros;
-    int TotalPaginas => Math.Max(1, (int)Math.Ceiling(_totalRegistros / (double)TamanoPagina));
+    private static readonly (ColumnaBitacora Columna, string Titulo)[] ColumnasOrdenables =
+    [
+        (ColumnaBitacora.Fecha, "Fecha y hora"), (ColumnaBitacora.Usuario, "Usuario"),
+        (ColumnaBitacora.Sucursal, "Sucursal"), (ColumnaBitacora.Actividad, "Actividad")
+    ];
+
+    private bool _autorizado;
+    private bool _cargando;
+    private bool _exportando;
+    private bool _mostrarExportar;
+    private string _filtro = "", _error = "", _mensajeExito = "";
+    private int _idLocalidad;
+    private AccionBitacora? _accion;
+    private DateTime _desde = DateTime.Today.AddMonths(-1), _hasta = DateTime.Today;
+    private FiltrosBitacora _aplicados = new(DateTime.Today.AddMonths(-1), DateTime.Today);
+    private List<BitacoraDto> _items = [];
+    private List<CatalogoItemGenericoDto> _sucursales = [];
+    private BitacoraDto? _seleccionado;
+    private ResumenBitacora _resumen = new(0, 0, 0);
+    private int _pagina = 1;
+    private int _tamanoPagina = 10;
+    private int TotalPaginas => Math.Max(1, (int)Math.Ceiling(_resumen.Total / (double)_tamanoPagina));
 
     IEnumerable<int> PaginasVisibles
     {
@@ -255,45 +354,135 @@
             Nav.NavigateTo("/dashboard");
             return;
         }
+
         _autorizado = true;
-        await Cargar();
+        _cargando = true;
+        _sucursales = await Auth.ObtenerLocalidadesUsuarioAsync(soloEmpresa: true);
+        _cargando = false;
+        await Cargar(_aplicados, 1);
     }
 
-    async Task BuscarPrimeraPaginaAsync()
+    private async Task BuscarAsync()
     {
-        _pagina = 1;
-        await Cargar();
+        if (_desde.Date > _hasta.Date || _hasta.Date == DateTime.MaxValue.Date)
+        {
+            _error = "Ingresa un rango de fechas válido.";
+            return;
+        }
+
+        await Cargar(_aplicados with { Desde = _desde, Hasta = _hasta, Texto = _filtro, IdLocalidad = _idLocalidad, Accion = _accion }, 1);
     }
 
-    async Task IrAPaginaAsync(int nuevaPagina)
+    private async Task LimpiarAsync()
     {
-        int destino = Math.Clamp(nuevaPagina, 1, TotalPaginas);
-        if (destino == _pagina) return;
-        _pagina = destino;
-        await Cargar();
+        _desde = DateTime.Today.AddMonths(-1);
+        _hasta = DateTime.Today;
+        _filtro = "";
+        _idLocalidad = 0;
+        _accion = null;
+        await BuscarAsync();
     }
 
-    async Task Cargar()
+    private Task CambiarTamanoAsync() => Cargar(_aplicados, 1);
+
+    private Task IrAPaginaAsync(int pagina) =>
+        pagina == _pagina ? Task.CompletedTask : Cargar(_aplicados, pagina);
+
+    private Task OrdenarAsync(ColumnaBitacora columna) => Cargar(_aplicados with
     {
+        Orden = columna,
+        Descendente = columna == _aplicados.Orden ? !_aplicados.Descendente : columna == ColumnaBitacora.Fecha
+    }, 1);
+
+    private async Task Cargar(FiltrosBitacora filtros, int pagina)
+    {
+        if (_cargando) return;
+        _cargando = true;
+        _mostrarExportar = false;
+        _mostrarMenuDepurar = false;
+        _error = "";
         try
         {
-            _error = "";
-            var (items, total) = await Service.ObtenerBitacoraPaginadaAsync(_desde, _hasta, _filtro, _pagina, TamanoPagina);
-            _items = items;
-            _totalRegistros = total;
-            if (_pagina > TotalPaginas)
-            {
-                _pagina = TotalPaginas;
-                var retry = await Service.ObtenerBitacoraPaginadaAsync(_desde, _hasta, _filtro, _pagina, TamanoPagina);
-                _items = retry.Items;
-                _totalRegistros = retry.Total;
-            }
+            (_items, _resumen, _pagina) = await Service.ObtenerBitacoraPaginadaAsync(filtros, pagina, _tamanoPagina);
+            _aplicados = filtros;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            Logger.LogError(ex, "No se pudo consultar la bitácora.");
+            _items = [];
+            _resumen = new(0, 0, 0);
+            _pagina = 1;
             _error = "No se pudo consultar la bitácora.";
         }
+        finally
+        {
+            _cargando = false;
+        }
     }
+
+    private void AlternarExportar()
+    {
+        _mostrarExportar = !_mostrarExportar;
+        _mostrarMenuDepurar = false;
+    }
+
+    private void AlternarDepuracion()
+    {
+        _mostrarMenuDepurar = !_mostrarMenuDepurar;
+        _mostrarExportar = false;
+    }
+
+    private async Task ExportarAsync(bool pdf)
+    {
+        if (_exportando || _cargando || _resumen.Total == 0) return;
+        _mostrarExportar = false;
+        _exportando = true;
+        _error = "";
+        var filtros = _aplicados;
+        try
+        {
+            var registros = await Service.ObtenerBitacoraParaExportarAsync(filtros);
+            if (registros.Count == 0)
+            {
+                _error = "No hay registros para exportar con los filtros seleccionados.";
+                return;
+            }
+
+            var filas = registros.Select(item => new[]
+            {
+                item.Fecha.ToString("dd/MM/yyyy HH:mm:ss"), Valor(item.Usuario), Sucursal(item),
+                Presentacion(item.Accion).Etiqueta, item.Detalle, Valor(item.Ip), Valor(item.Equipo)
+            }).ToList();
+            var bytes = pdf ? Reports.GenerarBitacoraPdf(filas, filtros.Desde, filtros.Hasta) : Reports.GenerarBitacoraExcel(filas);
+            using var stream = new MemoryStream(bytes);
+            using var reference = new DotNetStreamReference(stream);
+            var extension = pdf ? "pdf" : "xlsx";
+            var mime = pdf ? "application/pdf" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+            await JS.InvokeVoidAsync("downloadFileFromStream", $"Bitacora-{filtros.Desde:yyyyMMdd}-{filtros.Hasta:yyyyMMdd}.{extension}", reference, mime);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudo exportar la bitácora.");
+            _error = "No se pudo exportar la bitácora. Intenta nuevamente.";
+        }
+        finally
+        {
+            _exportando = false;
+        }
+    }
+
+    private static string Valor(string dato) => string.IsNullOrWhiteSpace(dato) ? "—" : dato;
+    private static string Sucursal(BitacoraDto item) => string.IsNullOrWhiteSpace(item.Sucursal) ? "Sin sucursal registrada" : item.Sucursal;
+
+    private static (string Etiqueta, string Icono, string Estilo) Presentacion(AccionBitacora accion) => accion switch
+    {
+        AccionBitacora.InicioSesion => ("Inicio de sesión", "bi-box-arrow-in-right", "audit-green"),
+        AccionBitacora.Creacion => ("Creación", "bi-plus-lg", "audit-purple"),
+        AccionBitacora.Actualizacion => ("Actualización", "bi-pencil", ""),
+        AccionBitacora.Eliminacion => ("Eliminación", "bi-trash3", "audit-red"),
+        AccionBitacora.AccesoRechazado => ("Acceso rechazado", "bi-shield-x", "audit-red"),
+        _ => ("Otra actividad", "bi-activity", "")
+    };
 
     async Task AbrirModalDepuracionAsync(DateTime fechaCorte, string etiqueta)
     {
@@ -341,7 +530,7 @@
             int eliminados = await Service.DepurarBitacoraAsync(_fechaCorteDepuracion, _etiquetaDepuracion, Session.IdUser);
             _mostrarModalDepurar = false;
             _mensajeExito = $"Depuración completada con éxito: se eliminaron {eliminados:N0} registro(s) antiguos. Los registros de hoy y de órdenes activas permanecen intactos.";
-            await Cargar();
+            await Cargar(_aplicados, _pagina);
         }
         catch (Exception ex)
         {

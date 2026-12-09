@@ -41,7 +41,8 @@ public interface IGestionMigradaService
     Task<List<CatalogoOperativoDto>> ObtenerCatalogoAsync(string tipo);
     Task<bool> GuardarCatalogoAsync(string tipo, CatalogoOperativoDto item, int idUsuario);
     Task<List<BitacoraDto>> ObtenerBitacoraAsync(DateTime desde, DateTime hasta, string filtro);
-    Task<(List<BitacoraDto> Items, int Total)> ObtenerBitacoraPaginadaAsync(DateTime desde, DateTime hasta, string filtro, int pagina, int tamanoPagina = 50);
+    Task<(List<BitacoraDto> Items, ResumenBitacora Resumen, int Pagina)> ObtenerBitacoraPaginadaAsync(FiltrosBitacora filtros, int pagina, int tamanoPagina);
+    Task<List<BitacoraDto>> ObtenerBitacoraParaExportarAsync(FiltrosBitacora filtros);
     Task<(int Eliminables, int Protegidos)> PrevisualizarDepuracionBitacoraAsync(DateTime fechaCorte);
     Task<int> DepurarBitacoraAsync(DateTime fechaCorte, string etiquetaPeriodo, int idUsuario);
 }
@@ -1052,28 +1053,87 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
             """, new { Desde = desde.Date, Hasta = hasta.Date, Filtro = filtro ?? string.Empty, UsuarioEmpresa = session.IdUser })).ToList();
     }
 
-    public async Task<(List<BitacoraDto> Items, int Total)> ObtenerBitacoraPaginadaAsync(DateTime desde, DateTime hasta, string filtro, int pagina, int tamanoPagina = 50)
+    private const string ConsultaActividadBitacora = """
+        FROM dbo.vt_vitacora v
+        LEFT JOIN dbo.vt_usuarios u ON u.user_numero = v.vit_idUser AND u.idEmpresa = v.idEmpresa
+        LEFT JOIN dbo.vt_localidades sede ON sede.loc_id = v.idLocalidad AND sede.idEmpresa = v.idEmpresa
+        CROSS APPLY (VALUES (LTRIM(ISNULL(v.vit_detalle, '')) COLLATE Latin1_General_CI_AI)) detalle(Texto)
+        CROSS APPLY (VALUES (CASE
+            WHEN detalle.Texto LIKE 'Ingresa al Sistema:%' THEN 1
+            WHEN detalle.Texto LIKE 'Crea%' OR detalle.Texto LIKE 'Nuev%'
+              OR detalle.Texto LIKE 'Registra%' OR detalle.Texto LIKE '% agregado %' THEN 2
+            WHEN detalle.Texto LIKE 'Actualiza%' OR detalle.Texto LIKE 'Modifica%'
+              OR detalle.Texto LIKE 'Cambio %' OR detalle.Texto LIKE '% actualizad%' THEN 3
+            WHEN detalle.Texto LIKE 'Elimin%' OR detalle.Texto LIKE 'Depuraci_n segura%' THEN 4
+            WHEN detalle.Texto LIKE 'Acceso denegado%' OR detalle.Texto LIKE 'Acceso rechazado%'
+              OR detalle.Texto LIKE 'Inicio de sesi_n bloqueado%' THEN 5
+            ELSE 0
+        END)) actividad(Accion)
+        WHERE v.vit_idFechaMod >= @Desde
+          AND v.vit_idFechaMod < DATEADD(day, 1, @Hasta)
+          AND (@Filtro = '' OR CHARINDEX(@Filtro, detalle.Texto) > 0 OR CHARINDEX(@Filtro, u.user_nombre) > 0)
+          AND (@IdLocalidad = 0 OR sede.loc_id = @IdLocalidad)
+          AND (@Accion IS NULL OR actividad.Accion = @Accion)
+          AND
+        """ + " " + AlcanceEmpresaClinica.EmpresaBitacoraAdministrador;
+
+    private const string SeleccionarActividadBitacora = "SELECT " + ColumnasBitacora +
+        ", RTRIM(ISNULL(sede.loc_descripcion, '')) Sucursal, actividad.Accion " + ConsultaActividadBitacora;
+
+    private object ParametrosActividadBitacora(FiltrosBitacora filtros) => new
+    {
+        Desde = filtros.Desde.Date, Hasta = filtros.Hasta.Date, Filtro = filtros.Texto.Trim(),
+        filtros.IdLocalidad, Accion = (int?)filtros.Accion, UsuarioEmpresa = session.IdUser
+    };
+
+    private static string OrdenarActividadBitacora(FiltrosBitacora filtros)
+    {
+        string columna = filtros.Orden switch
+        {
+            ColumnaBitacora.Usuario => "u.user_nombre",
+            ColumnaBitacora.Sucursal => "sede.loc_descripcion",
+            ColumnaBitacora.Actividad => "actividad.Accion",
+            _ => "v.vit_idFechaMod"
+        };
+        string direccion = filtros.Descendente ? "DESC" : "ASC";
+        return $"ORDER BY {columna} {direccion}, v.vit_id DESC";
+    }
+
+    public async Task<(List<BitacoraDto> Items, ResumenBitacora Resumen, int Pagina)> ObtenerBitacoraPaginadaAsync(
+        FiltrosBitacora filtros, int pagina, int tamanoPagina)
     {
         if (!session.IsAuthenticated || session.TipoUser != 1)
-            return ([], 0);
+            return ([], new(0, 0, 0), 1);
 
-        pagina = Math.Max(1, pagina);
+        var args = new DynamicParameters(ParametrosActividadBitacora(filtros));
+        var resumen = (await db.QueryFirstOrDefaultAsync<(int Total, int IniciosSesion, int UsuariosActivos)>($"""
+            SELECT COUNT(*) AS Total, COUNT(CASE WHEN actividad.Accion = 1 THEN 1 END) AS IniciosSesion,
+                   COUNT(DISTINCT CASE WHEN v.vit_idUser > 0 THEN v.vit_idUser END) AS UsuariosActivos
+            {ConsultaActividadBitacora};
+            """, args));
+
         tamanoPagina = Math.Clamp(tamanoPagina, 10, 200);
-        var args = new
-        {
-            Desde = desde.Date, Hasta = hasta.Date, Filtro = (filtro ?? string.Empty).Trim(),
-            Offset = (long)(pagina - 1) * tamanoPagina, Tamano = tamanoPagina, UsuarioEmpresa = session.IdUser
-        };
-
-        int total = await db.ExecuteScalarAsync<int>($"SELECT COUNT(1) {FiltroBitacora};", args);
+        pagina = Math.Clamp(pagina, 1, Math.Max(1, (int)Math.Ceiling(resumen.Total / (double)tamanoPagina)));
+        args.Add("Offset", (long)(pagina - 1) * tamanoPagina);
+        args.Add("Tamano", tamanoPagina);
         var items = (await db.QueryAsync<BitacoraDto>($"""
-            SELECT {ColumnasBitacora}
-            {FiltroBitacora}
-            ORDER BY v.vit_idFechaMod DESC, v.vit_id DESC
+            {SeleccionarActividadBitacora}
+            {OrdenarActividadBitacora(filtros)}
             OFFSET @Offset ROWS FETCH NEXT @Tamano ROWS ONLY;
             """, args)).ToList();
 
-        return (items, total);
+        return (items, new(resumen.Total, resumen.IniciosSesion, resumen.UsuariosActivos), pagina);
+    }
+
+    public async Task<List<BitacoraDto>> ObtenerBitacoraParaExportarAsync(FiltrosBitacora filtros)
+    {
+        if (!session.IsAuthenticated || session.TipoUser != 1)
+            return [];
+
+        return (await db.QueryAsync<BitacoraDto>($"""
+            {SeleccionarActividadBitacora}
+            {OrdenarActividadBitacora(filtros)};
+            """, ParametrosActividadBitacora(filtros))).ToList();
     }
 
     private const string SqlOrdenesProtegidasBitacora = """
