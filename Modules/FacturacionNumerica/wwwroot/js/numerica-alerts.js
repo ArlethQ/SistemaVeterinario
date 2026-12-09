@@ -157,12 +157,21 @@
             icon: "warning",
             showCancelButton: true,
             confirmButtonText: options.confirmButtonText || "Confirmar",
+            cancelButtonText: options.cancelButtonText || "Cancelar",
             focusCancel: true,
             reverseButtons: true,
             allowOutsideClick: false,
             keydownListenerCapture: true
         });
         return result?.isConfirmed === true;
+    };
+
+    ui.confirmDiscardDraft = function (text = "Si descartas el borrador, volverás a la última versión guardada.") {
+        return ui.confirm(text, {
+            title: "¿Descartar borrador?",
+            confirmButtonText: "Descartar borrador",
+            cancelButtonText: "Conservar borrador"
+        });
     };
 
     ui.showFeedback = function (source, text, icon) {

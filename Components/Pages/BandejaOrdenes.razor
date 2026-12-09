@@ -1890,19 +1890,11 @@
                 return;
             }
 
-            var hayBorrador = orden.RequiereCirugia && !reqCirugia &&
-                await JS.InvokeAsync<bool>("hosvetDraft.hasSurgeryDraft", orden.OrdenAtencionId);
-            if (hayBorrador && !await JS.InvokeAsync<bool>("numericaUi.confirm",
-                    "Hay borradores de cirugía o de Días PostQuirúrgico sin guardar. Si desactivas Requiere Cirugía, se limpiarán estos borradores.",
-                    new { title = "Confirmar desactivación", confirmButtonText = "Sí, desactivar y limpiar" })) return;
-
-            if (_ordenModal != orden) return;
             await RefrescarEstadoBloqueosModalAsync();
             if (_ordenModal != orden) return;
             if (!await HospService.ActualizarIndicacionesModalAsync(orden.OrdenAtencionId, orden.Nhcl, reqCirugia, reqHosp, Session.IdUser)) return;
             orden.RequiereCirugia = reqCirugia;
             orden.RequiereHospitalizacion = reqHosp;
-            if (hayBorrador) await JS.InvokeVoidAsync("hosvetDraft.clearSurgeryDrafts", orden.OrdenAtencionId);
             if (_ordenModal != orden) return;
 
             var pestanasVisibles = PestanasDisponiblesModal.ToList();

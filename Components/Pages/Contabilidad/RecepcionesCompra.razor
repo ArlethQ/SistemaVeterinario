@@ -1314,8 +1314,12 @@
     {
         if (compraSeleccionadaHomologar is null || guardandoHomologacion) return;
         var compra = compraSeleccionadaHomologar;
+        if (!await JS.InvokeAsync<bool>("numericaUi.confirmDiscardDraft",
+                "Si descartas el borrador, se volverán a cargar los datos de la factura.") ||
+            guardandoHomologacion || compraSeleccionadaHomologar != compra) return;
+
         await EliminarBorradorHomologacionAsync(compra.CodFactura);
-        ConstruirLineasHomologacionPorDefecto(compra);
+        if (compraSeleccionadaHomologar == compra) ConstruirLineasHomologacionPorDefecto(compra);
     }
 
     private void ConstruirLineasHomologacionPorDefecto(EContaxInventarioService.CompraPendienteRecepcionDto compra)

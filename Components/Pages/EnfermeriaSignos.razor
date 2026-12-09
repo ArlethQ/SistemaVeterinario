@@ -115,10 +115,10 @@
         @if (_borradorRestaurado)
         {
             <div class="alert alert-warning py-2 small d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 no-print" role="status">
-                <span><i class="bi bi-journal-check me-1"></i><strong>Borrador recuperado automáticamente.</strong> Presiona <strong>Guardar borrador</strong> para confirmarlo en el sistema.</span>
+                <span><i class="bi bi-journal-check me-1"></i><strong>Borrador recuperado automáticamente.</strong> Confirma los cambios para guardarlos en el expediente.</span>
                 <div class="d-flex gap-2">
-                    <button type="button" class="btn btn-xs btn-dark py-0 px-2 fw-semibold" disabled="@_guardando" @onclick="GuardarFormularioAsync">Guardar borrador</button>
-                    <button type="button" class="btn btn-xs btn-outline-dark py-0 px-2" disabled="@_guardando" @onclick="DescartarBorradorAsync">Descartar borrador</button>
+                    <button type="button" class="btn btn-xs btn-dark py-0 px-2 fw-semibold" disabled="@(_guardando || _descartandoBorrador)" @onclick="GuardarFormularioAsync">Confirmar y guardar</button>
+                    <button type="button" class="btn btn-xs btn-outline-dark py-0 px-2" disabled="@(_guardando || _descartandoBorrador)" @onclick="DescartarBorradorAsync">Descartar borrador</button>
                 </div>
             </div>
         }
@@ -553,6 +553,7 @@
     private FormularioSignosEnfermeriaDto _form = CrearFormularioVacio();
     private bool _cargandoInicial = true;
     private bool _guardando;
+    private bool _descartandoBorrador;
     private string? _mensajeAlerta;
     private bool _esError;
     private int _ultimoIdOrdenCargado;
@@ -732,7 +733,7 @@
 
     private async Task GuardarBorradorAutoAsync()
     {
-        if (_paciente is null || IdOrden <= 0) return;
+        if (_descartandoBorrador || _paciente is null || IdOrden <= 0) return;
         try
         {
             var json = JsonSerializer.Serialize(_form);
@@ -777,12 +778,26 @@
 
     private async Task DescartarBorradorAsync()
     {
-        try { await JS.InvokeVoidAsync("hosvetDraft.remove", ClaveBorrador); } catch { }
-        _borradorRestaurado = false;
-        if (_paciente is not null)
+        if (_guardando || _descartandoBorrador) return;
+        var clave = ClaveBorrador;
+        if (!await JS.InvokeAsync<bool>("numericaUi.confirmDiscardDraft") ||
+            _guardando || _descartandoBorrador || clave != ClaveBorrador) return;
+
+        _descartandoBorrador = true;
+        try
         {
-            await CargarDatosPacienteAsync(_paciente.OrdenAtencionId, _paciente.Nhcl, _form.NumFormulario);
-            _pendienteRestaurarBorrador = false;
+            try { await JS.InvokeVoidAsync("hosvetDraft.remove", clave); } catch { }
+            if (clave != ClaveBorrador) return;
+            _borradorRestaurado = false;
+            if (_paciente is not null)
+            {
+                await CargarDatosPacienteAsync(_paciente.OrdenAtencionId, _paciente.Nhcl, _form.NumFormulario);
+                _pendienteRestaurarBorrador = false;
+            }
+        }
+        finally
+        {
+            _descartandoBorrador = false;
         }
     }
 

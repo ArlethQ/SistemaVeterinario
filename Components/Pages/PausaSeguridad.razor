@@ -64,10 +64,10 @@
 @if (_borradorRecuperado)
 {
     <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 px-3 mb-2 small" role="alert">
-        <span>📝 <strong>Borrador recuperado automáticamente.</strong> Presiona <strong>Guardar borrador</strong> para confirmarlo en el sistema.</span>
+        <span>📝 <strong>Borrador recuperado automáticamente.</strong> Confirma los cambios para guardarlos en el expediente.</span>
         <div class="d-flex gap-2">
-            <button type="button" class="btn btn-sm btn-dark py-0 fw-semibold" disabled="@guardando" @onclick="GuardarPausaAsync">Guardar borrador</button>
-            <button type="button" class="btn btn-sm btn-outline-dark py-0" disabled="@guardando" @onclick="DescartarBorradorAsync">Descartar borrador</button>
+            <button type="button" class="btn btn-sm btn-dark py-0 fw-semibold" disabled="@(guardando || _descartandoBorrador)" @onclick="GuardarPausaAsync">Confirmar y guardar</button>
+            <button type="button" class="btn btn-sm btn-outline-dark py-0" disabled="@(guardando || _descartandoBorrador)" @onclick="DescartarBorradorAsync">Descartar borrador</button>
         </div>
     </div>
 }
@@ -389,6 +389,7 @@ else
 
     private bool cargandoInicial = true;
     private bool guardando;
+    private bool _descartandoBorrador;
     private bool soloLectura;
     private bool _borradorRecuperado;
     private bool _borradorPendienteRestaurar;
@@ -544,7 +545,7 @@ else
 
     private async Task GuardarBorradorAutoAsync()
     {
-        if (IdOrden <= 0 || paciente == null) return;
+        if (_descartandoBorrador || IdOrden <= 0 || paciente == null) return;
         try
         {
             var json = JsonSerializer.Serialize(pausaDto);
@@ -593,10 +594,24 @@ else
 
     private async Task DescartarBorradorAsync()
     {
-        try { await JS.InvokeVoidAsync("hosvetDraft.remove", ClaveBorrador); } catch { }
-        _borradorRecuperado = false;
-        pausaDto = await QuirofanoService.ObtenerPausaSeguridadAsync(IdOrden, Nhcl, _idCirugiaActiva);
-        _jsonInicial = JsonSerializer.Serialize(pausaDto);
+        if (guardando || _descartandoBorrador) return;
+        var clave = ClaveBorrador;
+        if (!await JS.InvokeAsync<bool>("numericaUi.confirmDiscardDraft") ||
+            guardando || _descartandoBorrador || clave != ClaveBorrador) return;
+
+        _descartandoBorrador = true;
+        try
+        {
+            try { await JS.InvokeVoidAsync("hosvetDraft.remove", clave); } catch { }
+            if (clave != ClaveBorrador) return;
+            _borradorRecuperado = false;
+            pausaDto = await QuirofanoService.ObtenerPausaSeguridadAsync(IdOrden, Nhcl, _idCirugiaActiva);
+            _jsonInicial = JsonSerializer.Serialize(pausaDto);
+        }
+        finally
+        {
+            _descartandoBorrador = false;
+        }
     }
 
     private async Task GuardarPausaAsync()
