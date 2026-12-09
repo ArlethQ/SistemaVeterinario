@@ -75,10 +75,7 @@ else if (_pasoActual == PasoModal.FormularioCliente)
                 <DataAnnotationsValidator />
                 @if (!string.IsNullOrEmpty(_mensajeAlerta) && _esError)
                 {
-                    <div class="alert alert-danger alert-dismissible fade show py-2 mb-3 shadow-sm" role="alert">
-                        <i class="bi bi-exclamation-triangle-fill me-2"></i>@_mensajeAlerta
-                        <button type="button" class="btn-close py-2" @onclick="() => _mensajeAlerta = string.Empty"></button>
-                    </div>
+                    <SweetFeedback Text="@_mensajeAlerta" Icon="error" OnDismiss="() => _mensajeAlerta = string.Empty" />
                 }
                 <div class="row g-2">
                     <div class="col-12 form-section-title">Datos personales</div>
@@ -315,10 +312,7 @@ else if (_pasoActual == PasoModal.FormularioMascota)
                 <DataAnnotationsValidator />
                 @if (!string.IsNullOrEmpty(_mensajeAlerta) && _esError)
                 {
-                    <div class="alert alert-danger alert-dismissible fade show py-2 mb-3 shadow-sm" role="alert">
-                        <i class="bi bi-exclamation-triangle-fill me-2"></i>@_mensajeAlerta
-                        <button type="button" class="btn-close py-2" @onclick="() => _mensajeAlerta = string.Empty"></button>
-                    </div>
+                    <SweetFeedback Text="@_mensajeAlerta" Icon="error" OnDismiss="() => _mensajeAlerta = string.Empty" />
                 }
 
                 <div class="row g-2">
@@ -612,7 +606,7 @@ else if (_pasoActual == PasoModal.FormularioMascota)
         }
         catch (Exception ex)
         {
-            _mensajeAlerta = $"Error al cargar catálogos: {ex.Message}";
+            _mensajeAlerta = Simetric.Services.AlertMessage.ForException(ex, "Error al cargar catálogos.");
             _esError = true;
         }
     }
@@ -997,7 +991,7 @@ else if (_pasoActual == PasoModal.FormularioMascota)
         catch (Exception ex)
         {
             _esError = true;
-            _mensajeAlerta = $"Error al guardar el propietario: {ex.Message}";
+            _mensajeAlerta = Simetric.Services.AlertMessage.ForException(ex, "Error al guardar el propietario.");
         }
         finally
         {

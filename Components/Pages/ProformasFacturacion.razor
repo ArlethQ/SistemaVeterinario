@@ -38,10 +38,7 @@
 
     @if (!string.IsNullOrEmpty(_mensajeNotificacion))
     {
-        <div class="alert @(_notificacionError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2" role="alert">
-            <i class="bi bi-check-circle-fill me-2"></i>@_mensajeNotificacion
-            <button type="button" class="btn-close" @onclick="() => _mensajeNotificacion = string.Empty"></button>
-        </div>
+        <SweetFeedback Text="@_mensajeNotificacion" Icon='@(_notificacionError ? "error" : "success")' OnDismiss="() => _mensajeNotificacion = string.Empty" />
     }
 
     @if (_estadoIntegracion != null)
@@ -493,7 +490,7 @@
         catch (Exception ex)
         {
             _notificacionError = true;
-            _mensajeNotificacion = $"Error al cargar proformas: {ex.Message}";
+            _mensajeNotificacion = Simetric.Services.AlertMessage.ForException(ex, "Error al cargar proformas.");
         }
         finally
         {
@@ -520,7 +517,7 @@
         catch (Exception ex)
         {
             _notificacionError = true;
-            _mensajeNotificacion = $"No se pudieron cargar los consumos: {ex.Message}";
+            _mensajeNotificacion = Simetric.Services.AlertMessage.ForException(ex, "No se pudieron cargar los consumos.");
         }
         finally
         {

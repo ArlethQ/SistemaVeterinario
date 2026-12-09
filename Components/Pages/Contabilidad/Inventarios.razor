@@ -437,7 +437,7 @@
             {
                 var detalle = await response.Content.ReadAsStringAsync();
                 throw new InvalidOperationException(string.IsNullOrWhiteSpace(detalle)
-                    ? $"No se pudo consultar Inventarios (HTTP {(int)response.StatusCode})."
+                    ? $"No se pudo consultar Inventarios."
                     : detalle);
             }
             dashboard = await response.Content.ReadFromJsonAsync<EContaxInventarioDashboardDto>() ?? new();
@@ -460,7 +460,7 @@
             {
                 var detalle = await response.Content.ReadAsStringAsync();
                 throw new InvalidOperationException(string.IsNullOrWhiteSpace(detalle)
-                    ? $"No se pudo consultar el Kardex (HTTP {(int)response.StatusCode})."
+                    ? $"No se pudo consultar el Kardex."
                     : detalle);
             }
             kardex = await response.Content.ReadFromJsonAsync<EContaxInventarioKardexDto>();
@@ -785,7 +785,7 @@
             {
                 var detalle = await response.Content.ReadAsStringAsync();
                 throw new InvalidOperationException(string.IsNullOrWhiteSpace(detalle)
-                    ? $"No se pudo consultar el kardex unificado (HTTP {(int)response.StatusCode})."
+                    ? $"No se pudo consultar el kardex unificado."
                     : detalle);
             }
             reporteUnificado = await response.Content.ReadFromJsonAsync<EContaxInventarioReporteDto>() ?? new();

@@ -88,7 +88,7 @@ namespace Simetric.Services
 
         public async Task Logout(NavigationManager nav)
         {
-            bool confirmar = await _js.InvokeAsync<bool>("confirm", "¿Deseas cerrar sesión?");
+            bool confirmar = await _js.InvokeAsync<bool>("numericaUi.confirm", "¿Deseas cerrar sesión?");
             if (confirmar)
             {
                 try

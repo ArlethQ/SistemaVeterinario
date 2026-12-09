@@ -10,7 +10,7 @@
     }
     @if (_mensaje is not null)
     {
-        <p class="text-danger small" role="alert">@_mensaje</p>
+        <p class="text-danger small" role="alert">@Simetric.Services.AlertMessage.ForDisplay(_mensaje)</p>
     }
 
     @if (!SoloLectura)

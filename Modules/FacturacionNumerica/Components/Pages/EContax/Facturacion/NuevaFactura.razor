@@ -4145,7 +4145,7 @@
         catch (Exception ex)
         {
             urlPdfTemporal = null;
-            await AlertService.ShowErrorAsync($"No se pudo abrir la vista previa temporal: {ex.Message}", "Error");
+            await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex, "No se pudo abrir la vista previa temporal."), "Error");
             mostrarVistaPreviaPdfTemporal = false;
         }
         finally
@@ -5202,7 +5202,7 @@
             {
                 var txt = await resp.Content.ReadAsStringAsync();
                 errorModalProducto = string.IsNullOrWhiteSpace(txt)
-                    ? $"No se pudo guardar (HTTP {(int)resp.StatusCode})."
+                    ? $"No se pudo guardar."
                     : txt;
                 return;
             }

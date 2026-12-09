@@ -50,7 +50,7 @@
 
     @if (!string.IsNullOrWhiteSpace(error))
     {
-        <div class="alert alert-danger" role="alert">@error</div>
+        <div class="alert alert-danger" role="alert">@Simetric.Services.AlertMessage.ForDisplay(error)</div>
     }
 
     <div class="card shadow-sm mb-3 purchase-filter-card">
@@ -583,7 +583,7 @@
 
     private async Task ConfirmarAsync(int id)
     {
-        if (!await JS.InvokeAsync<bool>("confirm", "¿Confirmas esta recepción? Después de confirmar, sus cantidades actualizarán el inventario."))
+        if (!await JS.InvokeAsync<bool>("numericaUi.confirm", "¿Confirmas esta recepción? Después de confirmar, sus cantidades actualizarán el inventario."))
             return;
 
         try
@@ -600,7 +600,7 @@
 
     private async Task AnularAsync(int id)
     {
-        if (!await JS.InvokeAsync<bool>("confirm", "¿Deseas anular esta recepción? Esta acción no se puede deshacer."))
+        if (!await JS.InvokeAsync<bool>("numericaUi.confirm", "¿Deseas anular esta recepción? Esta acción no se puede deshacer."))
             return;
 
         try
@@ -622,7 +622,7 @@
 
         var mensaje = await response.Content.ReadAsStringAsync();
         throw new InvalidOperationException(string.IsNullOrWhiteSpace(mensaje)
-            ? $"{mensajePredeterminado} Código HTTP {(int)response.StatusCode}."
+            ? mensajePredeterminado
             : mensaje.Trim('"'));
     }
 
@@ -715,7 +715,7 @@
     {
         if (guardando)
             return;
-        if (TieneCambiosSinGuardar && !await JS.InvokeAsync<bool>("confirm", "Hay cambios sin guardar. ¿Deseas cerrar y descartarlos?"))
+        if (TieneCambiosSinGuardar && !await JS.InvokeAsync<bool>("numericaUi.confirm", "Hay cambios sin guardar. ¿Deseas cerrar y descartarlos?"))
             return;
         mostrarEditor = false;
         editorSnapshot = null;

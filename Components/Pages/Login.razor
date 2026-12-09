@@ -9,7 +9,10 @@
 <PageTitle>e-ForVets - Iniciar sesión</PageTitle>
 
 <AuthPageShell Title="Iniciar sesión" Description="Ingresa tus credenciales para continuar.">
-            @if (!string.IsNullOrWhiteSpace(_mensajeError)) { <div class="auth-alert">@_mensajeError</div> }
+            @if (!string.IsNullOrWhiteSpace(_mensajeError))
+            {
+                <SweetFeedback Text="@_mensajeError" Icon="error" />
+            }
             <form @onsubmit="IngresarAsync" @onsubmit:preventDefault>
                 <label>
                     Usuario o correo electrónico

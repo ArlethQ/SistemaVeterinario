@@ -41,10 +41,7 @@
 
     @if (!string.IsNullOrWhiteSpace(_mensaje))
     {
-        <div class="alert @(_esError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2 small mb-3" role="alert">
-            <i class="bi @(_esError ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill") me-2"></i>@_mensaje
-            <button type="button" class="btn-close py-2" @onclick="() => _mensaje = null"></button>
-        </div>
+        <SweetFeedback Text="@_mensaje" Icon='@(_esError ? "error" : "success")' OnDismiss="() => _mensaje = null" />
     }
 
     <div class="row g-3">
@@ -974,7 +971,7 @@ else if (MostrarServicios)
         catch (Exception ex)
         {
             _esError = true;
-            _mensaje = $"No se pudo cargar la evolución anterior: {ex.Message}";
+            _mensaje = Simetric.Services.AlertMessage.ForException(ex, "No se pudo cargar la evolución anterior.");
         }
         finally
         {

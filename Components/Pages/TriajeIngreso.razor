@@ -37,10 +37,7 @@
         <!-- Mensajes de feedback -->
         @if (!string.IsNullOrEmpty(_mensajeAlerta))
         {
-            <div class="alert @(_esError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2 small shadow-sm" role="alert" style="max-width: 760px; margin: 0 auto 1rem auto;">
-                <i class="bi @(_esError ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill") me-2"></i>@_mensajeAlerta
-                <button type="button" class="btn-close py-2" @onclick="() => _mensajeAlerta = null"></button>
-            </div>
+            <SweetFeedback Text="@_mensajeAlerta" Icon='@(_esError ? "error" : "success")' OnDismiss="() => _mensajeAlerta = null" />
         }
 
         @if (_cargando)
@@ -85,10 +82,7 @@ else
         <!-- Mensajes de feedback -->
         @if (!string.IsNullOrEmpty(_mensajeAlerta))
         {
-            <div class="alert @(_esError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2 small shadow-sm mb-3" role="alert">
-                <i class="bi @(_esError ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill") me-2"></i>@_mensajeAlerta
-                <button type="button" class="btn-close py-2" @onclick="() => _mensajeAlerta = null"></button>
-            </div>
+            <SweetFeedback Text="@_mensajeAlerta" Icon='@(_esError ? "error" : "success")' OnDismiss="() => _mensajeAlerta = null" />
         }
 
         @if (_cargando)
@@ -476,7 +470,7 @@ else
         catch (Exception ex)
         {
             _esError = true;
-            _mensajeAlerta = $"Error al guardar constantes: {ex.Message}";
+            _mensajeAlerta = Simetric.Services.AlertMessage.ForException(ex, "Error al guardar constantes.");
         }
         finally
         {

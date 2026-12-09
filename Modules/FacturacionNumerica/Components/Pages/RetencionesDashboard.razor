@@ -1010,7 +1010,7 @@
     {
         try
         {
-            if (!await JS.ConfirmDeleteAsync("Eliminar IVA", $"Se eliminara la retencion IVA {item.Codigo} - {item.Descripcion}."))
+            if (!await JS.ConfirmDeleteAsync("Eliminar IVA", $"Se eliminara la retencion IVA {item.Descripcion}."))
             {
                 return;
             }
@@ -1021,7 +1021,7 @@
         }
         catch (Exception ex)
         {
-            await JS.ShowAlertAsync("No se pudo eliminar", ex.Message, "error");
+            await JS.ShowAlertAsync("No se pudo eliminar", Simetric.Services.AlertMessage.ForException(ex), "error");
         }
     }
 
@@ -1029,7 +1029,7 @@
     {
         try
         {
-            if (!await JS.ConfirmDeleteAsync("Eliminar ISD", $"Se eliminara la retencion ISD {item.Codigo} - {item.Descripcion}."))
+            if (!await JS.ConfirmDeleteAsync("Eliminar ISD", $"Se eliminara la retencion ISD {item.Descripcion}."))
             {
                 return;
             }
@@ -1040,7 +1040,7 @@
         }
         catch (Exception ex)
         {
-            await JS.ShowAlertAsync("No se pudo eliminar", ex.Message, "error");
+            await JS.ShowAlertAsync("No se pudo eliminar", Simetric.Services.AlertMessage.ForException(ex), "error");
         }
     }
 
@@ -1048,7 +1048,7 @@
     {
         try
         {
-            if (!await JS.ConfirmDeleteAsync("Eliminar renta", $"Se eliminara la retencion de renta {item.Codigo} - {item.Descripcion}."))
+            if (!await JS.ConfirmDeleteAsync("Eliminar renta", $"Se eliminara la retencion de renta {item.Descripcion}."))
             {
                 return;
             }
@@ -1059,7 +1059,7 @@
         }
         catch (Exception ex)
         {
-            await JS.ShowAlertAsync("No se pudo eliminar", ex.Message, "error");
+            await JS.ShowAlertAsync("No se pudo eliminar", Simetric.Services.AlertMessage.ForException(ex), "error");
         }
     }
 

@@ -27,6 +27,14 @@ Claves esperadas:
 
 No copiar secretos del sistema legado. Usar credenciales nuevas después de completar la rotación.
 
+## Firmas clínicas al publicar
+
+La publicación incluye las carpetas `App_Data/FirmasClinicas/Claves` y `App_Data/certs/path`. El perfil de carpeta conserva los archivos existentes en el destino. Si subes la publicación por FileZilla, copia los archivos sobre la instalación existente y conserva su carpeta `App_Data/FirmasClinicas`.
+
+Para conservar las firmas aunque se reemplace toda la carpeta del sitio, configura `FirmaClinica__DirectorioDatos` con la ruta absoluta de una carpeta privada y persistente fuera del sitio. Para trasladar las firmas existentes, detén la aplicación, copia el contenido completo de la carpeta `App_Data/FirmasClinicas` del servidor a esa ruta, incluida `Claves`, y concede al proceso de IIS permisos de lectura y escritura en el destino antes de iniciar el sitio. Verifica el certificado desde **Mi perfil**.
+
+En Windows, las claves de cifrado clínicas están vinculadas al equipo que las generó. Para usar en el servidor un certificado que solo está en el equipo local, cárgalo desde **Mi perfil** del sitio publicado.
+
 ## Estado de autenticación
 
 - Sesión anónima por defecto y rutas internas protegidas antes de crear la página solicitada.

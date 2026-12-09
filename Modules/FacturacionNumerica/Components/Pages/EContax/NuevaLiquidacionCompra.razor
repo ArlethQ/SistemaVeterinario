@@ -2144,7 +2144,7 @@
         }
         catch (Exception ex)
         {
-            await AlertService.ShowErrorAsync($"No se pudo generar la vista previa del PDF: {ex.Message}", "Error");
+            await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex, "No se pudo generar la vista previa del PDF."), "Error");
         }
         finally
         {

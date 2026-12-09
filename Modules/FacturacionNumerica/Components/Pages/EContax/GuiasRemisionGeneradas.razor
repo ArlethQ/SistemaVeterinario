@@ -964,7 +964,7 @@
         }
         catch (Exception ex)
         {
-            await AlertService.ShowErrorAsync(ex.Message, "No se pudo enviar la guia al SRI");
+            await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex), "No se pudo enviar la guia al SRI");
         }
         finally
         {
@@ -1032,7 +1032,7 @@
         }
         catch (Exception ex)
         {
-            await AlertService.ShowErrorAsync($"OcurriÃ³ un error al reenviar el correo: {ex.Message}", "Error");
+            await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex, "OcurriÃ³ un error al reenviar el correo."), "Error");
         }
         finally
         {
@@ -1106,7 +1106,7 @@
         }
         catch (Exception ex)
         {
-            await AlertService.ShowErrorAsync($"Error al intentar anular: {ex.Message}");
+            await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex, "Error al intentar anular."));
         }
         finally
         {

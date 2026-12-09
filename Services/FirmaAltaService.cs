@@ -311,10 +311,10 @@ public sealed class FirmaAltaService(
             throw new InvalidOperationException(unchecked((uint)ex.HResult) switch
             {
                 0x80070056 => "La contraseña no coincide con la del certificado seleccionado.",
-                0x80090005 => "El servidor no pudo importar el certificado (0x80090005). Verifica el archivo .p12 o .pfx original y su contraseña.",
+                0x80090005 => "No se pudo importar el certificado. Verifica el archivo .p12 o .pfx original y su contraseña.",
                 0x80070005 or 0x80090010 => "El servidor no tiene permisos para abrir la clave privada del certificado.",
-                _ => $"No se pudo abrir el certificado .p12 o .pfx (código 0x{ex.HResult:X8})."
-            });
+                _ => "No se pudo abrir el certificado. Verifica el archivo .p12 o .pfx y vuelve a intentarlo."
+            }, ex);
         }
 
         if (!exigirVigencia || (certificado.HasPrivateKey && DateTime.Now >= certificado.NotBefore && DateTime.Now <= certificado.NotAfter))

@@ -46,7 +46,7 @@
 
     @if (!string.IsNullOrWhiteSpace(error))
     {
-        <div class="inventory-report-error" role="alert"><i class="ri-error-warning-line"></i>@error</div>
+        <div class="inventory-report-error" role="alert"><i class="ri-error-warning-line"></i>@Simetric.Services.AlertMessage.ForDisplay(error)</div>
     }
 
     <section class="inventory-report-kpis">

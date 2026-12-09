@@ -30,10 +30,7 @@
 
     @if (!string.IsNullOrWhiteSpace(mensaje))
     {
-        <div class="alert @(esError ? "alert-danger" : "alert-success") alert-dismissible py-2">
-            @mensaje
-            <button type="button" class="btn-close py-2" @onclick="() => mensaje = string.Empty"></button>
-        </div>
+        <SweetFeedback Text="@mensaje" Icon='@(esError ? "error" : "success")' OnDismiss="() => mensaje = string.Empty" />
     }
 
     @if (cargando)

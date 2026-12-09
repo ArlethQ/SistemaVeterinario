@@ -2,6 +2,7 @@
 @using Simetric.Models
 @using Simetric.Services
 @inject IProveedorService ProveedorService
+@inject IJSRuntime JS
 
 @{
     var filteredProveedores = ProveedoresFiltrados.ToList();
@@ -203,21 +204,6 @@
                 </div>
             }
 
-            @if (mostrarConfirmacion && proveedorAEliminar is not null)
-            {
-                <div class="confirm-card">
-                    <div class="confirm-copy">
-                        <span class="panel-kicker">Confirmacion</span>
-                        <strong>Eliminar el proveedor seleccionado</strong>
-                        <p>@ObtenerNombreProveedor(proveedorAEliminar)</p>
-                    </div>
-
-                    <div class="confirm-actions">
-                        <button type="button" class="secondary-btn" @onclick="CancelarEliminar">Cancelar</button>
-                        <button type="button" class="danger-btn" @onclick="EliminarConfirmado">Si, eliminar</button>
-                    </div>
-                </div>
-            }
         </section>
 
         <section class="editor-card entity-editor-card" data-tour="proveedores.editor">
@@ -490,7 +476,6 @@
     private List<Proveedor> proveedores = new();
     private List<Identificacion> listaIdentificaciones = new();
     private Proveedor p_model = new();
-    private Proveedor? proveedorAEliminar;
     private Proveedor? proveedorSeleccionado;
     private string busqueda = string.Empty;
     private string filtroTipoIdentificacion = string.Empty;
@@ -498,7 +483,6 @@
     private string? error;
     private bool cargando = true;
     private bool guardando;
-    private bool mostrarConfirmacion;
     private bool mostrarDetalle;
     private Guid formKey = Guid.NewGuid();
 
@@ -583,15 +567,12 @@
             tipoProvision = ""
         };
 
-        proveedorAEliminar = null;
-        mostrarConfirmacion = false;
         formKey = Guid.NewGuid();
     }
 
     private async Task EditarAsync(int idProveedor)
     {
         LimpiarEstados();
-        mostrarConfirmacion = false;
         mostrarDetalle = false;
 
         try
@@ -666,28 +647,12 @@
         }
     }
 
-    private void ConfirmarEliminar(Proveedor proveedor)
+    private async Task ConfirmarEliminar(Proveedor proveedor)
     {
-        LimpiarEstados();
-        proveedorAEliminar = proveedor;
-        mostrarConfirmacion = true;
-    }
-
-    private void CancelarEliminar()
-    {
-        proveedorAEliminar = null;
-        mostrarConfirmacion = false;
-    }
-
-    private async Task EliminarConfirmado()
-    {
-        if (proveedorAEliminar is null)
-        {
-            return;
-        }
-
-        var idProveedor = proveedorAEliminar.idProveedor;
-        var nombreProveedor = ObtenerNombreProveedor(proveedorAEliminar);
+        var idProveedor = proveedor.idProveedor;
+        var nombreProveedor = ObtenerNombreProveedor(proveedor);
+        if (!await JS.InvokeAsync<bool>("numericaUi.confirm", $"¿Eliminar el proveedor {nombreProveedor}?",
+                new { title = "Eliminar proveedor", confirmButtonText = "Sí, eliminar" })) return;
 
         LimpiarEstados();
 
@@ -717,10 +682,6 @@
         catch (Exception ex)
         {
             error = $"Ocurrio un error al eliminar el proveedor. {ex.Message}";
-        }
-        finally
-        {
-            CancelarEliminar();
         }
     }
 
@@ -759,7 +720,6 @@
     {
         proveedorSeleccionado = proveedor;
         mostrarDetalle = true;
-        mostrarConfirmacion = false;
     }
 
     private void CerrarDetalle()

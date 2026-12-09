@@ -916,7 +916,7 @@
 
     private async Task SolicitarEliminarPago(FormasPago pago)
     {
-        if (!await JS.ConfirmDeleteAsync("Dar de baja forma de pago", $"Se desactivara la forma de pago {pago.Codigo} - {pago.Descripcion}."))
+        if (!await JS.ConfirmDeleteAsync("Dar de baja forma de pago", $"Se desactivara la forma de pago {pago.Descripcion}."))
         {
             return;
         }
@@ -984,7 +984,7 @@
 
     private async Task SolicitarEliminarDoc(TipoDocumento doc)
     {
-        if (!await JS.ConfirmDeleteAsync("Eliminar tipo de documento", $"Se eliminara el tipo de documento {doc.Codigo} - {doc.Descripcion}."))
+        if (!await JS.ConfirmDeleteAsync("Eliminar tipo de documento", $"Se eliminara el tipo de documento {doc.Descripcion}."))
         {
             return;
         }

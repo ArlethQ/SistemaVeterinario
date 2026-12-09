@@ -170,7 +170,7 @@ public sealed class FirmaInfoApiService
             "El servidor no tiene permisos para abrir la clave privada de la firma. Revisa los permisos de la identidad del sitio en IIS.",
         var valor when EsErrorProveedor(unchecked((int)valor)) =>
             "El servidor no pudo cargar el proveedor criptográfico de la firma. Revisa la compatibilidad del certificado y la configuración de IIS.",
-        _ => $"No se pudo abrir la firma en este servidor (código 0x{codigo:X8}). Comprueba la clave y el archivo .p12; si funcionan localmente, revisa la compatibilidad criptográfica del servidor."
+        _ => "No se pudo abrir el certificado de firma. Comprueba la contraseña y el archivo .p12."
     };
 
     private static IReadOnlyList<string> ExtraerIdentificaciones(X509Certificate2 certificado)

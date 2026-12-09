@@ -28,10 +28,7 @@
 
     @if (!string.IsNullOrWhiteSpace(mensaje))
     {
-        <div class="alert @(esError ? "alert-danger" : "alert-success") alert-dismissible py-2" role="alert">
-            @mensaje
-            <button type="button" class="btn-close py-2" @onclick="() => mensaje = string.Empty"></button>
-        </div>
+        <SweetFeedback Text="@mensaje" Icon='@(esError ? "error" : "success")' OnDismiss="() => mensaje = string.Empty" />
     }
 
     <div class="card shadow-sm border-0 mb-3">
@@ -294,7 +291,7 @@
         catch (Exception ex)
         {
             esError = true;
-            mensaje = $"No se pudo realizar la búsqueda: {ex.Message}";
+            mensaje = Simetric.Services.AlertMessage.ForException(ex, "No se pudo realizar la búsqueda.");
         }
         finally
         {
@@ -332,7 +329,7 @@
         catch (Exception ex)
         {
             esError = true;
-            mensaje = $"No se pudo cargar la historia: {ex.Message}";
+            mensaje = Simetric.Services.AlertMessage.ForException(ex, "No se pudo cargar la historia.");
         }
         finally
         {
@@ -372,7 +369,7 @@
         catch (Exception ex)
         {
             esError = true;
-            mensaje = $"No se pudo guardar el apunte: {ex.Message}";
+            mensaje = Simetric.Services.AlertMessage.ForException(ex, "No se pudo guardar el apunte.");
         }
         finally
         {
@@ -394,7 +391,7 @@
         catch (Exception ex)
         {
             esError = true;
-            mensaje = $"No se pudo anular el apunte: {ex.Message}";
+            mensaje = Simetric.Services.AlertMessage.ForException(ex, "No se pudo anular el apunte.");
         }
         finally
         {

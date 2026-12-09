@@ -1,0 +1,80 @@
+@implements IDisposable
+@inject IJSRuntime JS
+
+<div @ref="_source" hidden="@(!_showInline)" data-alert-text="@VisibleText" data-alert-icon="@Icon"
+     class="alert @InlineClass alert-dismissible" role="alert">
+    @VisibleText
+    @if (OnDismiss.HasDelegate)
+    {
+        <button type="button" class="btn-close" aria-label="Cerrar" @onclick="OnDismiss"></button>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string? Text { get; set; }
+    [Parameter] public string Icon { get; set; } = "info";
+    [Parameter] public EventCallback OnDismiss { get; set; }
+
+    private readonly CancellationTokenSource _lifetime = new();
+    private ElementReference _source;
+    private (string? Text, string Icon)? _notified;
+    private bool _showInline;
+    private bool _disposed;
+    private string? VisibleText => Simetric.Services.AlertMessage.ForDisplay(Text);
+
+    private string InlineClass => Icon switch
+    {
+        "error" => "alert-danger",
+        "warning" => "alert-warning",
+        "success" => "alert-success",
+        _ => "alert-info"
+    };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var current = (Text, Icon);
+        if (_disposed || _notified == current)
+            return;
+
+        _notified = current;
+        if (string.IsNullOrWhiteSpace(current.Text))
+            return;
+
+        bool? shown;
+        try
+        {
+            shown = await JS.InvokeAsync<bool?>("numericaUi.showFeedback", _lifetime.Token, _source,
+                Simetric.Services.AlertMessage.ForDisplay(current.Text), current.Icon);
+        }
+        catch (JSDisconnectedException)
+        {
+            return;
+        }
+        catch (OperationCanceledException) when (_disposed)
+        {
+            return;
+        }
+        catch (JSException)
+        {
+            shown = false;
+        }
+
+        if (_disposed || current != (Text, Icon))
+            return;
+
+        if (shown == true && OnDismiss.HasDelegate)
+            await OnDismiss.InvokeAsync();
+        else if (shown == false && !_showInline)
+        {
+            _showInline = true;
+            StateHasChanged();
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+}

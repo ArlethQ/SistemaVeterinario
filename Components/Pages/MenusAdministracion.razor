@@ -23,7 +23,7 @@
         <p>@(Session.EsAdministrador ? "Organiza los accesos del menú lateral y cambia los nombres que ven los usuarios de esta empresa." : "Consulta la organización del menú lateral.")</p>
         @if (!string.IsNullOrWhiteSpace(_mensaje))
         {
-            <div class="alert @(_error ? "alert-danger" : "alert-success")" role="status">@_mensaje</div>
+            <SweetFeedback Text="@_mensaje" Icon='@(_error ? "error" : "success")' />
         }
         @if (Session.EsAdministrador)
         {
@@ -461,7 +461,7 @@
         catch (Exception ex)
         {
             _error = true;
-            _mensaje = $"No se pudo mover el menú: {ex.Message}";
+            _mensaje = Simetric.Services.AlertMessage.ForException(ex, "No se pudo mover el menú.");
         }
         finally
         {
@@ -557,7 +557,7 @@
         catch (Exception ex)
         {
             _error = true;
-            _mensaje = ex.Message;
+            _mensaje = Simetric.Services.AlertMessage.ForException(ex);
         }
         finally { _guardando = false; }
     }
@@ -590,7 +590,7 @@
         catch (Exception ex)
         {
             _error = true;
-            _mensaje = ex.Message;
+            _mensaje = Simetric.Services.AlertMessage.ForException(ex);
         }
         finally { _guardando = false; }
     }
@@ -620,7 +620,7 @@
         catch (Exception ex)
         {
             _error = true;
-            _mensaje = ex.Message;
+            _mensaje = Simetric.Services.AlertMessage.ForException(ex);
         }
         finally { _guardando = false; }
     }

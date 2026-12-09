@@ -76,10 +76,7 @@
 
 @if (!string.IsNullOrWhiteSpace(_alertaMensaje))
 {
-    <div class="alert @(_alertaExito ? "alert-success" : "alert-danger") alert-dismissible fade show py-2 small" role="alert">
-        @_alertaMensaje
-        <button type="button" class="btn-close py-2" @onclick="() => _alertaMensaje = null"></button>
-    </div>
+    <SweetFeedback Text="@_alertaMensaje" Icon='@(_alertaExito ? "success" : "error")' OnDismiss="() => _alertaMensaje = null" />
 }
 
 @if (_cargandoInicial)

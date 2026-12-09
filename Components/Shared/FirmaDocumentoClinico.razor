@@ -149,7 +149,7 @@
             Logger.LogError(ex, "No se pudo consultar el acceso al documento clínico durante la firma.");
             _mensaje = "No se pudo consultar el documento para la firma. Intenta nuevamente.";
         }
-        catch (InvalidOperationException ex) { _mensaje = ex.Message; }
+        catch (InvalidOperationException ex) { _mensaje = Simetric.Services.AlertMessage.ForException(ex); }
         catch (System.Security.Cryptography.CryptographicException) { _mensaje = "No se pudo abrir el certificado. Verifica la contraseña o vuelve a registrarlo."; }
         catch (IOException) { _mensaje = "No se pudo leer o guardar el archivo. Si alguien más está firmando, intenta nuevamente."; }
         catch (HttpRequestException ex)

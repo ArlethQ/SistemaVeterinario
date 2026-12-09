@@ -1410,7 +1410,7 @@
             logoArchivoSeleccionado = null;
             debugError = ex.Message;
             mensaje = "Error al procesar la imagen.";
-            await AlertService.ShowErrorAsync(ex.Message, mensaje);
+            await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex), mensaje);
         }
     }
 

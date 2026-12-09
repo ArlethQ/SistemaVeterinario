@@ -3591,7 +3591,7 @@
 
             if (!resp.IsSuccessStatusCode)
             {
-                mensaje = $"No se pudo cargar el cliente (HTTP {(int)resp.StatusCode}).";
+                mensaje = $"No se pudo cargar el cliente.";
                 debugError = body;
                 return;
             }

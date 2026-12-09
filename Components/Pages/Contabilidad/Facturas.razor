@@ -1107,7 +1107,7 @@
         }
         catch (Exception ex)
         {
-            await AlertService.ShowErrorAsync($"Ocurrió un error al reenviar el correo: {ex.Message}", "Error");
+            await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex, "Ocurrió un error al reenviar el correo."), "Error");
         }
         finally
         {
@@ -1160,7 +1160,7 @@
         }
         catch (Exception ex)
         {
-            await AlertService.ShowErrorAsync($"Ocurrió un error al generar la nota de crédito automática: {ex.Message}", "Error");
+            await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex, "Ocurrió un error al generar la nota de crédito automática."), "Error");
         }
         finally
         {
@@ -1485,7 +1485,7 @@
         }
         catch (Exception ex)
         {
-            await AlertService.ShowErrorAsync($"Error al intentar anular: {ex.Message}");
+            await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex, "Error al intentar anular."));
         }
         finally
         {
@@ -1498,7 +1498,7 @@
     if (procesandoAnulacion) return;
 
     // Usamos tu método de alerta para confirmar
-        var confirmado = await JS.InvokeAsync<bool>("confirm",
+        var confirmado = await JS.InvokeAsync<bool>("numericaUi.confirm",
             $"¿Está seguro de anular la factura N° {factura.NumeroCompleto}?\n\nEsta acción cambiará el estado a ANULADA en el sistema interno.");
 
     if (confirmado)
@@ -1528,7 +1528,7 @@
         }
         catch (Exception ex)
         {
-            await AlertService.ShowErrorAsync($"Error al intentar anular: {ex.Message}");
+            await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex, "Error al intentar anular."));
         }
         finally
         {

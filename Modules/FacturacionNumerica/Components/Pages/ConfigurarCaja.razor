@@ -709,7 +709,7 @@
             {
                 icon = "error",
                 title = "Error",
-                text = $"Error al eliminar el punto de emisión: {ex.Message}",
+                text = Simetric.Services.AlertMessage.ForException(ex, "Error al eliminar el punto de emisión."),
                 confirmButtonText = "Aceptar"
             });
         }

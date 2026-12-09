@@ -159,7 +159,7 @@
                 <p role="status">Importando productos y servicios…</p>
             }
         }
-        @if (!string.IsNullOrEmpty(_mensaje)) { <div class="alert @(_error ? "alert-danger" : "alert-success")">@_mensaje</div> }
+        @if (!string.IsNullOrEmpty(_mensaje)) { <SweetFeedback Text="@_mensaje" Icon='@(_error ? "error" : "success")' /> }
         @if (_cargando)
         {
             <div class="alert alert-info py-2 d-flex align-items-center gap-2">
@@ -167,7 +167,6 @@
                 <span>Cargando catálogo...</span>
             </div>
         }
-        @if (_pendienteEliminar is not null) { <div class="alert alert-warning d-flex align-items-center justify-content-between"><span>¿Desactivar <strong>@_pendienteEliminar.Descripcion</strong> del catálogo local?</span><span><button class="btn btn-sm btn-danger me-2" @onclick="ConfirmarEliminar">Sí, desactivar</button><button class="btn btn-sm btn-outline-secondary" @onclick="CancelarEliminar">Cancelar</button></span></div> }
         <div class="row g-3">
             <div class="col-12">
                 <div class="card shadow-sm">
@@ -293,7 +292,7 @@
                                                         }
                                                         else
                                                         {
-                                                            <button class="btn btn-outline-danger" title="Eliminar" @onclick="() => PrepararEliminar(x)">Eliminar</button>
+                                                            <button class="btn btn-outline-danger" title="Eliminar" @onclick="() => SolicitarDesactivarAsync(x)">Eliminar</button>
                                                         }
                                                     }
                                                 </div>
@@ -522,7 +521,6 @@
     private List<TarifaIvaDto> _tarifas = [];
     private CatalogoOperativoDto _edit = new();
     private CatalogoOperativoDto? _vista;
-    private CatalogoOperativoDto? _pendienteEliminar;
     private bool EsGrupo => _tipo.StartsWith("grupos-", StringComparison.Ordinal);
     private bool MuestraGrupo => !EsGrupo && _tipo != "grupos-productos";
     private string EtiquetaGrupo => _tipo is "productos" or "subgrupos-productos" ? "Categoría" : "Grupo";
@@ -760,7 +758,7 @@
         catch (InvalidOperationException ex)
         {
             _error = true;
-            _mensaje = ex.Message;
+            _mensaje = Simetric.Services.AlertMessage.ForException(ex);
         }
         catch (Exception ex)
         {
@@ -805,7 +803,7 @@
         catch (Exception ex)
         {
             _error = true;
-            _mensaje = $"No se pudo cambiar de catálogo: {ex.Message}";
+            _mensaje = Simetric.Services.AlertMessage.ForException(ex, "No se pudo cambiar de catálogo.");
             _cargando = false;
             try { await InvokeAsync(StateHasChanged); } catch { }
         }
@@ -826,7 +824,6 @@
             _mensaje = "";
             _error = false;
             _vista = null;
-            _pendienteEliminar = null;
             _items = [];
             _grupos = [];
             _subgrupos = [];
@@ -1017,7 +1014,7 @@
 
     private void Ver(CatalogoOperativoDto x) => _vista = x;
     private void CerrarVista() => _vista = null;
-    private void PrepararEliminar(CatalogoOperativoDto x)
+    private async Task SolicitarDesactivarAsync(CatalogoOperativoDto x)
     {
         if (EsProductoConsultaPredeterminado(x))
         {
@@ -1025,25 +1022,20 @@
             _mensaje = "Los tipos de consulta predeterminados del sistema no se pueden eliminar.";
             return;
         }
-        _pendienteEliminar = x;
-    }
-    private void CancelarEliminar() => _pendienteEliminar = null;
-    private async Task ConfirmarEliminar()
-    {
-        if (!PuedeEditarCatalogo) return;
-        if (_pendienteEliminar is null || _guardando) return;
+        if (!PuedeEditarCatalogo || _guardando) return;
+        if (!await JS.InvokeAsync<bool>("numericaUi.confirm", $"¿Desactivar {x.Descripcion} del catálogo local?",
+                new { title = "Desactivar producto", confirmButtonText = "Sí, desactivar" })) return;
+        if (!PuedeEditarCatalogo || _guardando) return;
         _guardando = true;
         try
         {
-            var eliminado = _pendienteEliminar;
-            var ok = await EFactCatalog.EliminarProductoAsync(eliminado.Id);
+            var ok = await EFactCatalog.EliminarProductoAsync(x.Id);
             _error = !ok;
             _mensaje = ok ? "Producto desactivado en el catálogo de esta veterinaria." : "No se pudo desactivar el producto.";
             if (ok)
             {
                 _vista = null;
-                _pendienteEliminar = null;
-                var item = _items.FirstOrDefault(x => x.Id == eliminado.Id);
+                var item = _items.FirstOrDefault(x => x.Id == x.Id);
                 if (item != null)
                 {
                     item.Estado = "I";

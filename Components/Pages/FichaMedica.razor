@@ -128,10 +128,7 @@
 
     @if (!string.IsNullOrEmpty(MensajeAlerta))
     {
-        <div class="alert @(EsError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2" role="alert">
-            <i class="bi @(EsError ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill") me-2"></i>@MensajeAlerta
-            <button type="button" class="btn-close py-2" @onclick="() => MensajeAlerta = null"></button>
-        </div>
+        <SweetFeedback Text="@MensajeAlerta" Icon='@(EsError ? "error" : "success")' OnDismiss="() => MensajeAlerta = null" />
     }
 
     @if (CargandoInicial)
@@ -2303,7 +2300,7 @@
         catch (Exception ex)
         {
             EsError = true;
-            MensajeAlerta = $"Error al registrar diagnóstico: {ex.Message}";
+            MensajeAlerta = Simetric.Services.AlertMessage.ForException(ex, "Error al registrar diagnóstico.");
         }
     }
 
@@ -2322,7 +2319,7 @@
         catch (Exception ex)
         {
             EsError = true;
-            MensajeAlerta = $"Error al eliminar diagnóstico: {ex.Message}";
+            MensajeAlerta = Simetric.Services.AlertMessage.ForException(ex, "Error al eliminar diagnóstico.");
         }
     }
 
@@ -2468,7 +2465,7 @@
         catch (Exception ex)
         {
             EsError = true;
-            MensajeAlerta = ex.Message;
+            MensajeAlerta = Simetric.Services.AlertMessage.ForException(ex);
         }
     }
 
@@ -2986,7 +2983,7 @@
         catch (Exception ex)
         {
             EsError = true;
-            MensajeAlerta = $"Error al agregar medicamento: {ex.Message}";
+            MensajeAlerta = Simetric.Services.AlertMessage.ForException(ex, "Error al agregar medicamento.");
         }
     }
 
@@ -3014,7 +3011,7 @@
         catch (Exception ex)
         {
             EsError = true;
-            MensajeAlerta = $"Error al eliminar medicamento: {ex.Message}";
+            MensajeAlerta = Simetric.Services.AlertMessage.ForException(ex, "Error al eliminar medicamento.");
         }
     }
 
@@ -3305,7 +3302,7 @@
         catch (Exception ex)
         {
             EsError = true;
-            MensajeAlerta = $"Error al eliminar servicio: {ex.Message}";
+            MensajeAlerta = Simetric.Services.AlertMessage.ForException(ex, "Error al eliminar servicio.");
         }
     }
 
@@ -3468,7 +3465,7 @@
         {
             Logger.LogError(ex, "Error al eliminar orden de cirugía {Sec}.", sec);
             EsError = true;
-            MensajeAlerta = $"No se pudo eliminar la orden de cirugía: {ex.Message}";
+            MensajeAlerta = Simetric.Services.AlertMessage.ForException(ex, "No se pudo eliminar la orden de cirugía.");
         }
     }
 
@@ -3491,7 +3488,7 @@
         {
             Logger.LogError(ex, "Error al generar PDF de orden de cirugía.");
             EsError = true;
-            MensajeAlerta = $"No se pudo generar el PDF de la orden de cirugía: {ex.Message}";
+            MensajeAlerta = Simetric.Services.AlertMessage.ForException(ex, "No se pudo generar el PDF de la orden de cirugía.");
         }
     }
 

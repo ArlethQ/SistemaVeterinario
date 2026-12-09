@@ -1,7 +1,7 @@
 @inherits ComponentBase
 @if (!string.IsNullOrEmpty(Error))
 {
-    <div class="alert alert-danger" role="alert">@Error</div>
+    <div class="alert alert-danger" role="alert">@Simetric.Services.AlertMessage.ForDisplay(Error)</div>
 }
 @if (!string.IsNullOrEmpty(Aviso))
 {

@@ -1534,7 +1534,7 @@
                 }
                 else if (!string.IsNullOrWhiteSpace(errorHistorialProveedor))
                 {
-                    <div class="alert alert-danger mb-0" role="alert">@errorHistorialProveedor</div>
+                    <div class="alert alert-danger mb-0" role="alert">@Simetric.Services.AlertMessage.ForDisplay(errorHistorialProveedor)</div>
                 }
                 else if (historialProveedor is not null)
                 {
@@ -3996,7 +3996,7 @@
 
             if (!resp.IsSuccessStatusCode)
             {
-                mensaje = TextoEntidad($"No se pudo cargar el cliente (HTTP {(int)resp.StatusCode}).");
+                mensaje = TextoEntidad($"No se pudo cargar el cliente.");
                 debugError = body;
                 return;
             }

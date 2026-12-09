@@ -167,7 +167,7 @@
                 await CargarAsync();
             }
         }
-        catch (InvalidOperationException ex) { await AlertService.ShowErrorAsync(ex.Message); }
+        catch (InvalidOperationException ex) { await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex)); }
         catch (Exception ex) { error = $"No se pudo actualizar la cuenta: {ex.Message}"; }
     }
 }

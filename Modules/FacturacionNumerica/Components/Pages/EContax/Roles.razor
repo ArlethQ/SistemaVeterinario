@@ -8,7 +8,7 @@
 <PageTitle>@(EsRutaUsuarios ? "Usuarios | E-Contax" : "Roles y permisos | E-Contax")</PageTitle>
 <div class="security-shell">
     <section class="security-hero"><div class="hero-copy"><span class="hero-eyebrow">@(EsRutaUsuarios ? "Equipo de la empresa" : "Control de accesos")</span><h2>@(EsRutaUsuarios ? "Usuarios E-Contax" : "Roles y permisos")</h2><p>@resumen?.Empresa.Nombre</p></div></section>
-    @if (error is not null) { <div class="alert alert-danger" role="alert">@error</div> }
+    @if (error is not null) { <div class="alert alert-danger" role="alert">@Simetric.Services.AlertMessage.ForDisplay(error)</div> }
     @if (mensaje is not null) { <div class="alert alert-success" role="status">@mensaje</div> }
     @if (cargando) { <p>Cargando…</p> }
     else if (Codigo is not null && Codigo != codigoProcesado && invitacion is not null)

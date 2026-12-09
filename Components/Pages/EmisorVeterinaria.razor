@@ -779,7 +779,7 @@
         {
             <div class="status-banner status-banner-error" role="alert">
                 <i class="bi bi-exclamation-triangle"></i>
-                <span>@debugError</span>
+                <span>@Simetric.Services.AlertMessage.ForDisplay(debugError)</span>
             </div>
         }
     </div>;
@@ -1425,7 +1425,7 @@
             debugError = ex.Message;
             mensaje = "Error al procesar la imagen.";
             if (!mostrarModalFormularioEmisor)
-                await AlertService.ShowErrorAsync(ex.Message, mensaje);
+                await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex), mensaje);
         }
     }
 

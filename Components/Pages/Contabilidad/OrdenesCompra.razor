@@ -49,7 +49,7 @@
 
     @if (!mostrarEditor && !string.IsNullOrWhiteSpace(error))
     {
-        <div class="alert alert-danger" role="alert">@error</div>
+        <div class="alert alert-danger" role="alert">@Simetric.Services.AlertMessage.ForDisplay(error)</div>
     }
 
     <div class="card shadow-sm mb-3 purchase-filter-card">
@@ -204,7 +204,7 @@
             <div class="purchase-modal-body p-4 overflow-auto">
                 @if (!string.IsNullOrWhiteSpace(error))
                 {
-                    <div class="alert alert-danger" role="alert">@error</div>
+                    <div class="alert alert-danger" role="alert">@Simetric.Services.AlertMessage.ForDisplay(error)</div>
                 }
                 <div class="purchase-editor-card mb-3">
                     <div class="purchase-section-heading"><div><span>DATOS DEL DOCUMENTO</span><h3>Información de la orden</h3></div><i class="ri-file-list-3-line"></i></div>
@@ -449,7 +449,7 @@
         {
             var body = await response.Content.ReadAsStringAsync();
             throw new InvalidOperationException(string.IsNullOrWhiteSpace(body)
-                ? $"Error {(int)response.StatusCode} ({response.ReasonPhrase})."
+                ? "No se pudo consultar la información. Inténtalo de nuevo."
                 : body.Trim('"'));
         }
         return await response.Content.ReadFromJsonAsync<T>();
@@ -753,7 +753,7 @@
             "CANCELADA" => "cancelar",
             _ => "cambiar el estado de"
         };
-        if (!await JS.InvokeAsync<bool>("confirm", $"¿Deseas {accion} la orden {orden.NumeroOrden}?"))
+        if (!await JS.InvokeAsync<bool>("numericaUi.confirm", $"¿Deseas {accion} la orden {orden.NumeroOrden}?"))
             return;
 
         try
@@ -781,7 +781,7 @@
     {
         if (guardando)
             return;
-        if (TieneCambiosSinGuardar && !await JS.InvokeAsync<bool>("confirm", "Hay cambios sin guardar. ¿Deseas cerrar y descartarlos?"))
+        if (TieneCambiosSinGuardar && !await JS.InvokeAsync<bool>("numericaUi.confirm", "Hay cambios sin guardar. ¿Deseas cerrar y descartarlos?"))
             return;
         mostrarEditor = false;
         editorSnapshot = null;

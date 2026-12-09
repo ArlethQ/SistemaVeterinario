@@ -1434,7 +1434,7 @@
         }
         catch (Exception ex)
         {
-            await AlertService.ShowErrorAsync($"No se pudo generar la vista previa del PDF: {ex.Message}", "Error");
+            await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex, "No se pudo generar la vista previa del PDF."), "Error");
         }
         finally
         {
@@ -1488,7 +1488,7 @@
         }
         catch (Exception ex)
         {
-            await AlertService.ShowErrorAsync(ex.Message, "No se pudo recalcular el secuencial");
+            await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex), "No se pudo recalcular el secuencial");
         }
     }
 
@@ -1707,7 +1707,7 @@
         }
         catch (Exception ex)
         {
-            await AlertService.ShowErrorAsync(ex.Message, "No se pudo buscar el transportista");
+            await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex), "No se pudo buscar el transportista");
         }
     }
 
@@ -1737,7 +1737,7 @@
         {
             sugerenciasTransportista.Clear();
             mostrarSugerenciasTransportista = false;
-            await AlertService.ShowErrorAsync(ex.Message, "No se pudo buscar transportistas");
+            await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex), "No se pudo buscar transportistas");
         }
     }
 

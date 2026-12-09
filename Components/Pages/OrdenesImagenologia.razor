@@ -56,10 +56,7 @@
 
     @if (!string.IsNullOrEmpty(MensajeAlerta))
     {
-        <div class="alert @(EsError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2">
-            <i class="bi @(EsError ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill") me-2"></i>@MensajeAlerta
-            <button type="button" class="btn-close py-2" @onclick="() => MensajeAlerta = null"></button>
-        </div>
+        <SweetFeedback Text="@MensajeAlerta" Icon='@(EsError ? "error" : "success")' OnDismiss="() => MensajeAlerta = null" />
     }
 
     @if (CargandoInicial)

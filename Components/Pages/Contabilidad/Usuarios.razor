@@ -940,7 +940,7 @@
     private async Task ResetearPassword(Usuario u)
     {
         const string passDefault = "00000000";
-        var confirm = await JS.InvokeAsync<bool>("confirm", $"Resetear contrasena de {u.Nombres} a '{passDefault}'?");
+        var confirm = await JS.InvokeAsync<bool>("numericaUi.confirm", $"Resetear contrasena de {u.Nombres} a '{passDefault}'?");
         if (!confirm)
         {
             return;
@@ -1129,7 +1129,7 @@
         }
         catch (Exception ex)
         {
-            await JS.ShowAlertAsync("No se pudo eliminar", ex.Message, "error");
+            await JS.ShowAlertAsync("No se pudo eliminar", Simetric.Services.AlertMessage.ForException(ex), "error");
         }
     }
 
@@ -1164,7 +1164,7 @@
         }
         catch (Exception ex)
         {
-            await JS.ShowAlertAsync("No se pudo subir", ex.Message, "error");
+            await JS.ShowAlertAsync("No se pudo subir", Simetric.Services.AlertMessage.ForException(ex), "error");
         }
     }
 
@@ -1219,7 +1219,7 @@
         }
         catch (Exception ex)
         {
-            await JS.ShowAlertAsync("No se pudo eliminar", ex.Message, "error");
+            await JS.ShowAlertAsync("No se pudo eliminar", Simetric.Services.AlertMessage.ForException(ex), "error");
         }
     }
 

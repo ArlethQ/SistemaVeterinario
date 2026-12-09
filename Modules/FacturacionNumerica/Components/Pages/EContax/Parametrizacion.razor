@@ -323,7 +323,7 @@
         {
             mensajeEsError = true;
             mensaje = ex.Message;
-            await JS.ShowAlertAsync("No se pudo guardar", ex.Message, "error");
+            await JS.ShowAlertAsync("No se pudo guardar", Simetric.Services.AlertMessage.ForException(ex), "error");
         }
         finally
         {

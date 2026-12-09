@@ -368,7 +368,7 @@
             await AlertService.ShowSuccessAsync($"Factura de compra guardada. Código interno: {id}");
             Navigation.NavigateTo(RutaCuentasPorPagar("/cuentas-por-pagar", EContaxRoutes.CuentasPorPagar));
         }
-        catch (InvalidOperationException ex) { await AlertService.ShowErrorAsync(ex.Message); }
+        catch (InvalidOperationException ex) { await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex)); }
         catch (Exception ex) { error = $"No se pudo guardar la factura: {ex.Message}"; }
         finally { guardando = false; }
     }

@@ -1,16 +1,20 @@
 @if (!string.IsNullOrWhiteSpace(Message))
 {
-    <div class="documento-emision-toast @(IsError ? "is-error" : "is-ok")" role="status" aria-live="polite">
-        <i class="bi @(IsError ? "bi-exclamation-triangle" : "bi-check-circle")"></i>
-        <span class="documento-emision-mensaje">@Message</span>
-        @if (!IsError && !string.IsNullOrWhiteSpace(PdfUrl))
-        {
-            <button type="button" class="documento-emision-accion is-primary" @onclick="OnOpenPdf">
-                Ver PDF
-            </button>
-        }
-        @AdditionalActions
-    </div>
+    <SweetFeedback Text="@Message" Icon='@(IsError ? "error" : "success")' />
+    @if (TienePdf || AdditionalActions is not null)
+    {
+        <div class="documento-emision-toast @(IsError ? "is-error" : "is-ok")">
+            <i class="bi @(IsError ? "bi-exclamation-triangle" : "bi-check-circle")"></i>
+            <span class="documento-emision-mensaje">@Simetric.Services.AlertMessage.ForDisplay(Message)</span>
+            @if (TienePdf)
+            {
+                <button type="button" class="documento-emision-accion is-primary" @onclick="OnOpenPdf">
+                    Ver PDF
+                </button>
+            }
+            @AdditionalActions
+        </div>
+    }
 }
 
 @code {
@@ -19,4 +23,6 @@
     [Parameter] public string? PdfUrl { get; set; }
     [Parameter] public EventCallback OnOpenPdf { get; set; }
     [Parameter] public RenderFragment? AdditionalActions { get; set; }
+
+    private bool TienePdf => !IsError && !string.IsNullOrWhiteSpace(PdfUrl);
 }

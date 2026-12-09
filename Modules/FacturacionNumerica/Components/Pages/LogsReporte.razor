@@ -469,7 +469,7 @@
 
     private async Task SolicitarEliminarRegistro(int id)
     {
-        if (await JS.ConfirmDeleteAsync($"Eliminar registro #{id}", "El registro seleccionado se quitara del historial visible."))
+        if (await JS.ConfirmDeleteAsync("Eliminar registro", "El registro seleccionado se quitara del historial visible."))
         {
             await EliminarIndividual(id);
         }

@@ -696,10 +696,7 @@
         <!-- PESTAÑA: APUNTES A HISTORIAS CLÍNICAS -->
         @if (!string.IsNullOrWhiteSpace(_mensajeApunte))
         {
-            <div class="alert @(_esErrorApunte ? "alert-danger" : "alert-success") alert-dismissible py-2 mb-3" role="alert">
-                @_mensajeApunte
-                <button type="button" class="btn-close py-2" @onclick="() => _mensajeApunte = string.Empty"></button>
-            </div>
+            <SweetFeedback Text="@_mensajeApunte" Icon='@(_esErrorApunte ? "error" : "success")' OnDismiss="() => _mensajeApunte = string.Empty" />
         }
 
         <div class="row g-3">
@@ -761,20 +758,10 @@
                                             <span class="text-muted ms-2"><i class="bi bi-person me-1"></i>@apunte.RegistradoPor</span>
                                             <span class="badge bg-white text-dark border ms-2">@apunte.Tipo</span>
                                         </div>
-                                        @if (_idApunteAAnular == apunte.Id)
-                                        {
-                                            <div class="d-flex gap-1 align-items-center">
-                                                <small class="text-danger fw-semibold me-1">¿Anular?</small>
-                                                <button class="btn btn-xs btn-danger py-0 px-2" disabled="@_anulandoApunte" @onclick="() => AnularApunteAsync(apunte.Id)">Sí, anular</button>
-                                                <button class="btn btn-xs btn-outline-secondary py-0 px-2" @onclick="() => _idApunteAAnular = 0">Cancelar</button>
-                                            </div>
-                                        }
-                                        else
-                                        {
-                                            <button class="btn btn-xs btn-outline-danger py-0 px-2" @onclick="() => _idApunteAAnular = apunte.Id" title="Anular este apunte">
-                                                <i class="bi bi-trash3 me-1"></i>Anular
-                                            </button>
-                                        }
+                                        <button class="btn btn-xs btn-outline-danger py-0 px-2" disabled="@_anulandoApunte"
+                                                @onclick="() => SolicitarAnularApunteAsync(apunte.Id)" title="Anular este apunte">
+                                            <i class="bi bi-trash3 me-1"></i>Anular
+                                        </button>
                                     </div>
                                     <div class="text-dark" style="white-space: pre-wrap; word-break: break-word; font-size: 0.93rem;">@apunte.Observacion</div>
                                 </article>
@@ -801,17 +788,11 @@
             <div class="card-body">
                 @if (!string.IsNullOrWhiteSpace(_mensaje))
                 {
-                    <div class="alert alert-success alert-dismissible py-2 mb-3" role="alert">
-                        <i class="bi bi-check-circle-fill me-1"></i>@_mensaje
-                        <button type="button" class="btn-close py-2" @onclick="() => _mensaje = string.Empty"></button>
-                    </div>
+                    <SweetFeedback Text="@_mensaje" Icon="success" OnDismiss="() => _mensaje = string.Empty" />
                 }
                 @if (!string.IsNullOrWhiteSpace(_error))
                 {
-                    <div class="alert alert-danger alert-dismissible py-2 mb-3" role="alert">
-                        <i class="bi bi-exclamation-triangle-fill me-1"></i>@_error
-                        <button type="button" class="btn-close py-2" @onclick="() => _error = string.Empty"></button>
-                    </div>
+                    <SweetFeedback Text="@_error" Icon="error" OnDismiss="() => _error = string.Empty" />
                 }
 
                 <!-- Formulario de Subida con Texto Opcional -->
@@ -944,35 +925,6 @@
     }
 </div>
 
-<!-- Modal Confirmar Eliminación de Archivo -->
-@if (_mostrarModalEliminarArchivo)
-{
-    <div class="modal fade show d-block" style="background-color: rgba(0,0,0,0.5);" tabindex="-1" role="dialog">
-        <div class="modal-dialog modal-dialog-centered" role="document">
-            <div class="modal-content shadow border-0">
-                <div class="modal-header bg-danger text-white py-2">
-                    <h5 class="modal-title fs-6 fw-bold">
-                        <i class="bi bi-exclamation-triangle-fill me-2"></i>Confirmar Eliminación de Archivo
-                    </h5>
-                    <button type="button" class="btn-close btn-close-white" @onclick="CancelarEliminarArchivo"></button>
-                </div>
-                <div class="modal-body p-3">
-                    <p class="mb-2">¿Está seguro de que desea quitar este archivo del expediente del paciente?</p>
-                    <div class="alert alert-warning py-2 mb-2 small">
-                        <strong><i class="bi bi-file-earmark-x me-1"></i>@_archivoAEliminar</strong>
-                    </div>
-                    <small class="text-muted d-block">Esta acción eliminará el archivo del servidor de forma permanente.</small>
-                </div>
-                <div class="modal-footer py-2 bg-light">
-                    <button type="button" class="btn btn-sm btn-secondary" @onclick="CancelarEliminarArchivo">Cancelar</button>
-                    <button type="button" class="btn btn-sm btn-danger fw-semibold" @onclick="EliminarArchivoConfirmado">
-                        <i class="bi bi-trash3-fill me-1"></i>Sí, Quitar Archivo
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
-}
 
 <!-- Modal Editar Comentario de Archivo -->
 @if (_mostrarModalEditarComentario)
@@ -1120,7 +1072,6 @@
     private ApunteHistoriaClinicaDto _nuevoApunte = new() { Fecha = DateTime.Today };
     private bool _guardandoApunte;
     private bool _anulandoApunte;
-    private int _idApunteAAnular;
     private string _mensajeApunte = string.Empty;
     private bool _esErrorApunte;
 
@@ -1230,8 +1181,6 @@
     private IBrowserFile? _archivoSeleccionado;
     private string _nuevoArchivoComentario = string.Empty;
     private bool _subiendoArchivo;
-    private string? _archivoAEliminar;
-    private bool _mostrarModalEliminarArchivo;
     private string? _archivoAEditarComentario;
     private string _comentarioEditando = string.Empty;
     private bool _mostrarModalEditarComentario;
@@ -1348,7 +1297,7 @@
         }
         catch (Exception ex)
         {
-            _error = $"Error al subir el archivo: {ex.Message}";
+            _error = Simetric.Services.AlertMessage.ForException(ex, "Error al subir el archivo.");
         }
         finally
         {
@@ -1356,47 +1305,36 @@
         }
     }
 
-    private void ConfirmarEliminarArchivo(string nombre)
+    private async Task ConfirmarEliminarArchivo(string nombre)
     {
-        _archivoAEliminar = nombre;
-        _mostrarModalEliminarArchivo = true;
-    }
-
-    private void CancelarEliminarArchivo()
-    {
-        _archivoAEliminar = null;
-        _mostrarModalEliminarArchivo = false;
-    }
-
-    private void EliminarArchivoConfirmado()
-    {
-        if (string.IsNullOrWhiteSpace(_archivoAEliminar)) return;
+        var paciente = Nhcl;
+        var confirmado = await JS.InvokeAsync<bool>("numericaUi.confirm",
+            $"¿Quitar {nombre} del expediente del paciente?\n\nEl archivo se eliminará permanentemente del servidor.",
+            new { title = "Quitar archivo", confirmButtonText = "Sí, quitar archivo" });
+        if (!confirmado || Nhcl != paciente) return;
 
         try
         {
-            var ruta = Path.Combine(DirectorioFisico, _archivoAEliminar);
+            var ruta = Path.Combine(DirectorioFisico, nombre);
             if (File.Exists(ruta))
             {
                 File.Delete(ruta);
             }
 
             var dict = ObtenerDiccionarioComentarios();
-            if (dict.ContainsKey(_archivoAEliminar))
+            if (dict.ContainsKey(nombre))
             {
-                dict.Remove(_archivoAEliminar);
+                dict.Remove(nombre);
                 GuardarDiccionarioComentarios(dict);
             }
 
-            _mensaje = $"Archivo '{_archivoAEliminar}' eliminado correctamente.";
+            _mensaje = $"Archivo '{nombre}' eliminado correctamente.";
             _error = "";
-            _archivoAEliminar = null;
-            _mostrarModalEliminarArchivo = false;
             CargarArchivos();
         }
         catch (Exception ex)
         {
-            _error = $"Error al eliminar el archivo: {ex.Message}";
-            _mostrarModalEliminarArchivo = false;
+            _error = Simetric.Services.AlertMessage.ForException(ex, "Error al eliminar el archivo.");
         }
     }
 
@@ -1458,13 +1396,21 @@
         }
         catch (Exception ex)
         {
-            _mensajeApunte = $"Error al guardar apunte: {ex.Message}";
+            _mensajeApunte = Simetric.Services.AlertMessage.ForException(ex, "Error al guardar apunte.");
             _esErrorApunte = true;
         }
         finally
         {
             _guardandoApunte = false;
         }
+    }
+
+    private async Task SolicitarAnularApunteAsync(int id)
+    {
+        var paciente = Nhcl;
+        if (await JS.InvokeAsync<bool>("numericaUi.confirm", "¿Anular este apunte clínico?",
+                new { title = "Anular apunte", confirmButtonText = "Sí, anular" }) && Nhcl == paciente)
+            await AnularApunteAsync(id);
     }
 
     private async Task AnularApunteAsync(int id)
@@ -1475,7 +1421,6 @@
             var (ok, errorMsg) = await ConsultaService.AnularApunteHistoriaAsync(id, Session.CurrentUser?.UserNumero ?? 1);
             if (ok)
             {
-                _idApunteAAnular = 0;
                 _mensajeApunte = "Apunte anulado correctamente.";
                 _esErrorApunte = false;
                 _apuntes = await ConsultaService.ObtenerApuntesHistoriaAsync(Nhcl);
@@ -1488,7 +1433,7 @@
         }
         catch (Exception ex)
         {
-            _mensajeApunte = $"Error al anular apunte: {ex.Message}";
+            _mensajeApunte = Simetric.Services.AlertMessage.ForException(ex, "Error al anular apunte.");
             _esErrorApunte = true;
         }
         finally

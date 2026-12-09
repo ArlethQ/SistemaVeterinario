@@ -63,10 +63,7 @@
 
         @if (!string.IsNullOrEmpty(_mensajeExito))
         {
-            <div class="alert alert-success alert-dismissible fade show py-2 small" role="alert">
-                <i class="bi bi-check-circle-fill me-2"></i>@_mensajeExito
-                <button type="button" class="btn-close" @onclick="() => _mensajeExito = string.Empty"></button>
-            </div>
+            <SweetFeedback Text="@_mensajeExito" Icon="success" OnDismiss="() => _mensajeExito = string.Empty" />
         }
         @if (!string.IsNullOrEmpty(_error))
         {

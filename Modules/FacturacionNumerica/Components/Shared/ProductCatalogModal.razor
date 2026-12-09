@@ -678,7 +678,7 @@
             {
                 var text = await response.Content.ReadAsStringAsync();
                 createError = string.IsNullOrWhiteSpace(text)
-                    ? $"No se pudo guardar (HTTP {(int)response.StatusCode})."
+                    ? $"No se pudo guardar."
                     : text;
                 return;
             }

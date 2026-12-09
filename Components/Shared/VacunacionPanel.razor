@@ -5,7 +5,7 @@
 
 @if (!string.IsNullOrWhiteSpace(_mensaje))
 {
-    <div class="alert @(_esError ? "alert-danger" : "alert-success") py-2 small mb-3" role="alert">@_mensaje</div>
+    <SweetFeedback Text="@_mensaje" Icon='@(_esError ? "error" : "success")' />
 }
 
 <div class="row g-3">
@@ -422,7 +422,7 @@
         }
         catch (Exception ex)
         {
-            MostrarError($"No se pudo guardar el registro: {ex.Message}");
+            MostrarError(Simetric.Services.AlertMessage.ForException(ex, "No se pudo guardar el registro."));
         }
         finally
         {

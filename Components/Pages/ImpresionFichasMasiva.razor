@@ -52,11 +52,7 @@
 
         @if (!string.IsNullOrWhiteSpace(_mensaje))
         {
-            <div class="alert @(_mensajeEsError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2 small shadow-sm" role="alert">
-                <i class="bi @(_mensajeEsError ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill") me-1"></i>
-                @_mensaje
-                <button type="button" class="btn-close py-2" @onclick="() => _mensaje = string.Empty"></button>
-            </div>
+            <SweetFeedback Text="@_mensaje" Icon='@(_mensajeEsError ? "error" : "success")' OnDismiss="() => _mensaje = string.Empty" />
         }
 
         <!-- SELECTOR UNIFICADO: ANIMAL / ORDEN / FECHA -->
@@ -580,7 +576,7 @@
         }
         catch (Exception ex)
         {
-            _mensaje = $"Error al consultar historial de la mascota: {ex.Message}";
+            _mensaje = Simetric.Services.AlertMessage.ForException(ex, "Error al consultar historial de la mascota.");
             _mensajeEsError = true;
         }
         finally
@@ -665,7 +661,7 @@
         }
         catch (Exception ex)
         {
-            _mensaje = $"Error al generar ficha individual: {ex.Message}";
+            _mensaje = Simetric.Services.AlertMessage.ForException(ex, "Error al generar ficha individual.");
             _mensajeEsError = true;
         }
     }
@@ -723,7 +719,7 @@
         }
         catch (Exception ex)
         {
-            _mensaje = $"Error generando expediente consolidado: {ex.Message}";
+            _mensaje = Simetric.Services.AlertMessage.ForException(ex, "Error generando expediente consolidado.");
             _mensajeEsError = true;
         }
         finally

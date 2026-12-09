@@ -66,10 +66,7 @@
 
     @if (!string.IsNullOrEmpty(MensajeAlerta))
     {
-        <div class="alert alert-success alert-dismissible fade show py-2">
-            <i class="bi bi-check-circle-fill me-2"></i>@MensajeAlerta
-            <button type="button" class="btn-close py-2" @onclick="() => MensajeAlerta = null"></button>
-        </div>
+        <SweetFeedback Text="@MensajeAlerta" Icon='@(MensajeEsExito ? "success" : "error")' OnDismiss="() => MensajeAlerta = null" />
     }
 
     @if (CargandoInicial)
@@ -217,10 +214,6 @@
                     <strong>@resultado.Examen</strong>
                     <small>@resultado.Paciente · Orden #@resultado.IdOrden · NHCL #@resultado.Nhcl</small>
                 </div>
-                @if (!string.IsNullOrEmpty(MensajeAlerta))
-                {
-                    <div class="alert alert-danger py-2" role="alert">@MensajeAlerta</div>
-                }
                 @CamposInforme
             </div>
             <footer class="results-dialog-footer">
@@ -237,10 +230,6 @@
             <button type="button" class="btn-close btn-close-white" aria-label="Cerrar" @onclick="CerrarConsultaInformesAsync"></button>
         </header>
         <div class="diagnostic-orders-body results-dialog-body">
-            @if (!string.IsNullOrEmpty(MensajeAlerta))
-            {
-                <div class="alert alert-danger py-2" role="alert">@MensajeAlerta</div>
-            }
             @if (_informesConsulta.Count == 0)
             {
                 <p class="text-muted mb-0">No hay informes registrados para esta consulta.</p>
@@ -525,6 +514,13 @@
 
     private bool CargandoInicial { get; set; } = true;
     private string? MensajeAlerta { get; set; }
+    private bool MensajeEsExito { get; set; }
+
+    private void MostrarAviso(string mensaje, bool esExito = false)
+    {
+        MensajeAlerta = mensaje;
+        MensajeEsExito = esExito;
+    }
 
     private DateTime FechaDesde { get; set; } = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
     private DateTime FechaHasta { get; set; } = DateTime.Today;
@@ -549,7 +545,7 @@
                 Nhcl = NhclExpediente.Value;
                 if (Nhcl <= 0 || OrdenExpediente is <= 0)
                 {
-                    MensajeAlerta = "El expediente necesita una historia cl├¡nica y una orden v├ílidas.";
+                    MostrarAviso("El expediente necesita una historia cl├¡nica y una orden v├ílidas.");
                     return;
                 }
             }
@@ -572,7 +568,7 @@
         }
         catch (Exception ex)
         {
-            MensajeAlerta = $"Aviso al cargar bandeja: {ex.Message}";
+            MostrarAviso(Simetric.Services.AlertMessage.ForException(ex, "Aviso al cargar bandeja."));
         }
         finally
         {
@@ -590,7 +586,7 @@
         }
         catch (Exception ex)
         {
-            MensajeAlerta = $"Aviso al buscar paciente: {ex.Message}";
+            MostrarAviso(Simetric.Services.AlertMessage.ForException(ex, "Aviso al buscar paciente."));
         }
     }
 
@@ -602,7 +598,7 @@
         }
         catch (Exception ex)
         {
-            MensajeAlerta = $"Aviso al consultar órdenes: {ex.Message}";
+            MostrarAviso(Simetric.Services.AlertMessage.ForException(ex, "Aviso al consultar órdenes."));
         }
     }
 
@@ -628,7 +624,7 @@
         }
         catch (Exception ex)
         {
-            MensajeAlerta = $"Aviso al cargar datos del paciente: {ex.Message}";
+            MostrarAviso(Simetric.Services.AlertMessage.ForException(ex, "Aviso al cargar datos del paciente."));
         }
     }
 
@@ -648,7 +644,7 @@
     {
         int idUser = Session.CurrentUser?.UserNumero ?? 1;
         await LabService.MarcarExamenRealizadoAsync(item.Secuencial, item.IdOrden, item.CodigoProd, item.AreaOrigen, idUser);
-        MensajeAlerta = $"Examen '{item.Examen}' de la Orden #{item.IdOrden} marcado como REALIZADO.";
+        MostrarAviso($"Examen '{item.Examen}' de la Orden #{item.IdOrden} marcado como REALIZADO.", esExito: true);
         await CargarBandejaAsync();
     }
 
@@ -725,7 +721,7 @@
         var imagen = extension is ".png" or ".jpg" or ".jpeg";
         if (!imagen && (insertarImagen || extension is not (".pdf" or ".xlsx")))
         {
-            MensajeAlerta = "El formato del archivo no está permitido.";
+            MostrarAviso("El formato del archivo no está permitido.");
             return;
         }
 
@@ -771,7 +767,7 @@
         }
         catch (IOException)
         {
-            MensajeAlerta = "No se pudo cargar el archivo. Comprueba que no supere los 15 MB.";
+            MostrarAviso("No se pudo cargar el archivo. Comprueba que no supere los 15 MB.");
         }
         finally
         {
@@ -793,7 +789,7 @@
             NuevoInforme.ContenidoHtml = await JS.InvokeAsync<string>("hosvetEditor.getContent", _editorInformeId);
             if (!await LabService.GuardarInformeDiagnosticoAsync(NuevoInforme))
             {
-                MensajeAlerta = "No se pudo guardar el informe.";
+                MostrarAviso("No se pudo guardar el informe.");
                 return;
             }
             if (_resultadoSeleccionado != null)
@@ -802,7 +798,7 @@
                 _resultadoSeleccionado = null;
             }
             await CargarBandejaAsync();
-            MensajeAlerta = $"Informe de {NuevoInforme.TipoInforme} registrado exitosamente para NHCL #{Nhcl}.";
+            MostrarAviso($"Informe de {NuevoInforme.TipoInforme} registrado exitosamente para NHCL #{Nhcl}.", esExito: true);
             NuevoInforme = new() { Nhcl = Nhcl, IdOrden = IdOrden };
             _nombreArchivoInforme = null;
             _cargarContenidoEditor = true;
@@ -856,7 +852,7 @@
         }
         catch (Exception)
         {
-            MensajeAlerta = "No se pudieron consultar los informes.";
+            MostrarAviso("No se pudieron consultar los informes.");
         }
         finally
         {
@@ -873,11 +869,11 @@
 
     private async Task AnularInformeAsync(InformeDiagnosticoDto informe)
     {
-        if (!await JS.InvokeAsync<bool>("confirm", "¿Anular este informe?")) return;
+        if (!await JS.InvokeAsync<bool>("numericaUi.confirm", "¿Anular este informe?")) return;
 
         if (!await LabService.AnularInformeDiagnosticoAsync(informe.IdInforme, informe.TipoInforme))
         {
-            MensajeAlerta = "No se pudo anular el informe.";
+            MostrarAviso("No se pudo anular el informe.");
             return;
         }
         _informesConsulta.Remove(informe);
@@ -908,7 +904,7 @@
             : Paciente?.Nhcl == inf.Nhcl ? Paciente : null;
         if (pac is null || pac.Nhcl != inf.Nhcl)
         {
-            MensajeAlerta = "No se pudo generar el PDF: faltan los datos del paciente.";
+            MostrarAviso("No se pudo generar el PDF: faltan los datos del paciente.");
             return;
         }
 

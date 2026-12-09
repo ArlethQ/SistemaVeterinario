@@ -607,7 +607,7 @@
         }
         catch (Exception ex)
         {
-            await AlertService.ShowErrorAsync($"No se pudo actualizar el reporte: {ex.Message}");
+            await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex, "No se pudo actualizar el reporte."));
         }
         finally
         {
@@ -793,7 +793,7 @@
         }
         catch (Exception ex)
         {
-            await AlertService.ShowErrorAsync(ex.Message, "No se pudo generar el reporte PDF");
+            await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex), "No se pudo generar el reporte PDF");
         }
         finally
         {
@@ -850,7 +850,7 @@
         }
         catch (Exception ex)
         {
-            await AlertService.ShowErrorAsync(ex.Message, "No se pudo generar el archivo Excel");
+            await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex), "No se pudo generar el archivo Excel");
         }
         finally
         {

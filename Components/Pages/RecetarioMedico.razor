@@ -50,10 +50,7 @@
 
     @if (!string.IsNullOrEmpty(MensajeAlerta))
     {
-        <div class="alert @(EsError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2">
-            <i class="bi @(EsError ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill") me-2"></i>@MensajeAlerta
-            <button type="button" class="btn-close py-2" @onclick="() => MensajeAlerta = null"></button>
-        </div>
+        <SweetFeedback Text="@MensajeAlerta" Icon='@(EsError ? "error" : "success")' OnDismiss="() => MensajeAlerta = null" />
     }
 
     @if (CargandoInicial)
@@ -163,7 +160,7 @@
                 <div class="card-body">
                     @if (EsRecetaHistorica)
                     {
-                        <div class="alert alert-warning" role="alert">@AvisoRecetaHistorica</div>
+                        <div class="alert alert-warning" role="alert">@Simetric.Services.AlertMessage.ForDisplay(AvisoRecetaHistorica)</div>
                     }
 
                     @if (Paciente != null && Nhcl > 0)
@@ -172,7 +169,7 @@
                             <h6 class="fw-bold">Advertencias de medicamentos de @Paciente.PacienteNombre</h6>
                             @if (_errorAdvertencias != null)
                             {
-                                <p class="text-danger small" role="alert">@_errorAdvertencias</p>
+                                <p class="text-danger small" role="alert">@Simetric.Services.AlertMessage.ForDisplay(_errorAdvertencias)</p>
                             }
                             @foreach (var aviso in _advertencias)
                             {

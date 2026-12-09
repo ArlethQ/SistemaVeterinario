@@ -112,7 +112,7 @@
                 await CargarAsync();
             }
         }
-        catch (InvalidOperationException ex) { await AlertService.ShowErrorAsync(ex.Message); }
+        catch (InvalidOperationException ex) { await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex)); }
         finally { guardando = false; }
     }
 }

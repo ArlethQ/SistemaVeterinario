@@ -95,10 +95,7 @@
 
     @if (!string.IsNullOrEmpty(_mensaje))
     {
-        <div class="alert @(_mensajeEsError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2" role="alert">
-            <i class="bi @(_mensajeEsError ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill") me-2"></i>@_mensaje
-            <button type="button" class="btn-close" @onclick="() => _mensaje = string.Empty"></button>
-        </div>
+        <SweetFeedback Text="@_mensaje" Icon='@(_mensajeEsError ? "error" : "success")' OnDismiss="() => _mensaje = string.Empty" />
     }
 
     @if (_cargandoInicial)
@@ -410,10 +407,7 @@
             <div class="appointment-form">
                 @if (!string.IsNullOrEmpty(_errorFormulario))
                 {
-                    <div class="alert alert-danger py-2 small mb-3 alert-dismissible fade show" role="alert">
-                        <i class="bi bi-exclamation-triangle-fill me-1"></i> @_errorFormulario
-                        <button type="button" class="btn-close py-2" @onclick="() => _errorFormulario = string.Empty"></button>
-                    </div>
+                    <SweetFeedback Text="@_errorFormulario" Icon="error" OnDismiss="() => _errorFormulario = string.Empty" />
                 }
                 @if (EsFechaUHoraPasada)
                 {
@@ -463,7 +457,7 @@
             </header>
             @if (!string.IsNullOrWhiteSpace(_mensajeModal))
             {
-                <div class="alert alert-danger mx-3 mt-3 mb-0" role="alert">@_mensajeModal</div>
+                <div class="alert alert-danger mx-3 mt-3 mb-0" role="alert">@Simetric.Services.AlertMessage.ForDisplay(_mensajeModal)</div>
             }
             <div class="detail-patient">
                 <span class="detail-photo">
@@ -545,7 +539,7 @@
             </header>
             @if (!string.IsNullOrWhiteSpace(_mensajeModal))
             {
-                <div class="alert alert-danger mx-3 mt-3 mb-0" role="alert">@_mensajeModal</div>
+                <div class="alert alert-danger mx-3 mt-3 mb-0" role="alert">@Simetric.Services.AlertMessage.ForDisplay(_mensajeModal)</div>
             }
             <div class="detail-grid p-3">
                 <div>
@@ -587,7 +581,7 @@
             </header>
             @if (!string.IsNullOrWhiteSpace(_mensajeModal))
             {
-                <div class="alert alert-danger mx-3 mt-3 mb-0" role="alert">@_mensajeModal</div>
+                <div class="alert alert-danger mx-3 mt-3 mb-0" role="alert">@Simetric.Services.AlertMessage.ForDisplay(_mensajeModal)</div>
             }
             <div class="p-3">
                 <div class="alert alert-warning py-2 small mb-3">
@@ -1356,7 +1350,7 @@
         }
         catch (Exception ex)
         {
-            MostrarErrorCita($"No se pudo reagendar la cita: {ex.Message}");
+            MostrarErrorCita(Simetric.Services.AlertMessage.ForException(ex, "No se pudo reagendar la cita."));
         }
     }
     private async Task CancelarCitaAsync()
@@ -1387,7 +1381,7 @@
         }
         catch (Exception ex)
         {
-            MostrarErrorCita($"Error al cancelar la cita: {ex.Message}");
+            MostrarErrorCita(Simetric.Services.AlertMessage.ForException(ex, "Error al cancelar la cita."));
         }
     }
     private bool _mostrarSelectorFecha;
@@ -1662,11 +1656,11 @@
         }
         catch (InvalidOperationException ex)
         {
-            _errorFormulario = ex.Message;
+            _errorFormulario = Simetric.Services.AlertMessage.ForException(ex);
         }
         catch (Exception ex)
         {
-            _errorFormulario = $"No se pudo agendar la cita: {ex.Message}";
+            _errorFormulario = Simetric.Services.AlertMessage.ForException(ex, "No se pudo agendar la cita.");
         }
     }
 
@@ -1700,7 +1694,7 @@
         }
         catch (Exception ex)
         {
-            MostrarErrorCita($"Error al cambiar estado de la cita: {ex.Message}");
+            MostrarErrorCita(Simetric.Services.AlertMessage.ForException(ex, "Error al cambiar estado de la cita."));
         }
     }
 

@@ -137,12 +137,9 @@
         </div>
     </section>
 
-    @if (_ordenSeleccionada is null && !string.IsNullOrWhiteSpace(_mensajeAlerta))
+    @if (!string.IsNullOrWhiteSpace(_mensajeAlerta))
     {
-        <div class="alert @(_esError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2 small shadow-sm" role="alert">
-            <i class="bi @(_esError ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill") me-2"></i>@_mensajeAlerta
-            <button type="button" class="btn-close py-2" @onclick="() => _mensajeAlerta = null"></button>
-        </div>
+        <SweetFeedback Text="@_mensajeAlerta" Icon='@(_esError ? "error" : "success")' OnDismiss="() => _mensajeAlerta = null" />
     }
 
     <section class="card bandeja-lista bandeja-lista-ingresados" aria-label="Pacientes en hospitalización o cirugía">
@@ -270,10 +267,6 @@
             <span><i class="bi bi-person me-1" aria-hidden="true"></i>@ordenIngreso.Cliente</span>
             <span><i class="bi bi-person-badge me-1" aria-hidden="true"></i>@ordenIngreso.Medico · @ordenIngreso.Especialidad</span>
         </div>
-        @if (!string.IsNullOrWhiteSpace(_mensajeAlerta))
-        {
-            <div class="alert @(_esError ? "alert-danger" : "alert-success") mx-3 my-2 py-2 small" role="alert">@_mensajeAlerta</div>
-        }
         @if (_cargandoIngreso)
         {
             <div class="p-4 d-flex align-items-center gap-2 text-primary" role="status">
@@ -471,10 +464,6 @@
                     <button type="button" class="btn-close ms-auto" autofocus disabled="@_procesandoConsentimiento" @onclick="CancelarConsentimientoAsync" aria-label="Cerrar"></button>
                 </div>
                 <div class="modal-body">
-                    @if (!string.IsNullOrWhiteSpace(_mensajeAlerta))
-                    {
-                        <div class="alert @(_esError ? "alert-danger" : "alert-success") py-2 small" role="alert">@_mensajeAlerta</div>
-                    }
                     <div class="mb-2">
                         <label class="form-label small fw-semibold" for="txtTituloConsentimiento">Título del documento</label>
                         <input id="txtTituloConsentimiento" class="form-control form-control-sm" @bind="_tituloConsentimiento" maxlength="150" />
@@ -608,10 +597,7 @@
 
         @if (!string.IsNullOrWhiteSpace(_mensajeModal))
         {
-            <div class="alert alert-warning alert-dismissible fade show py-1 px-3 mb-0 rounded-0 small" role="alert">
-                @_mensajeModal
-                <button type="button" class="btn-close py-1" @onclick="() => _mensajeModal = null"></button>
-            </div>
+            <SweetFeedback Text="@_mensajeModal" Icon="warning" OnDismiss="() => _mensajeModal = null" />
         }
 
         <div class="hosp-expediente-workspace">
@@ -1069,30 +1055,6 @@
         </div>
     </section>
 
-    @if (_confirmarDesactivarCirugia)
-    {
-        <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(15,23,42,0.55); z-index: 1070;" role="dialog" aria-modal="true" aria-labelledby="modalConfirmCirugiaTitulo">
-            <div class="modal-dialog modal-dialog-centered modal-sm" style="max-width: 430px;">
-                <div class="modal-content shadow border-0">
-                    <div class="modal-header bg-warning bg-opacity-25 py-2">
-                        <h5 class="modal-title h6 fw-bold text-dark mb-0" id="modalConfirmCirugiaTitulo">
-                            <i class="bi bi-exclamation-triangle-fill text-warning me-1"></i>Confirmar desactivación
-                        </h5>
-                        <button type="button" class="btn-close" @onclick="CancelarDesactivarCirugia" aria-label="Cerrar"></button>
-                    </div>
-                    <div class="modal-body small">
-                        <p class="mb-0">
-                            Tienes datos en borrador de cirugía o <strong>Días PostQuirúrgico</strong> sin guardar. Si desactivas <strong>Requiere Cirugía</strong>, esos borradores se limpiarán. ¿Deseas continuar?
-                        </p>
-                    </div>
-                    <div class="modal-footer py-2">
-                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CancelarDesactivarCirugia">Cancelar</button>
-                        <button type="button" class="btn btn-sm btn-danger" @onclick="ConfirmarDesactivarCirugiaAsync">Sí, desactivar y limpiar</button>
-                    </div>
-                </div>
-            </div>
-        </div>
-    }
 }
 
 <style>
@@ -1447,7 +1409,6 @@
     private bool _tieneDatosHospitalizacion;
     private bool _tienePausaSeguridad;
     private bool _guardandoChecksModal;
-    private bool _confirmarDesactivarCirugia;
     private bool _sidebarModalAbierta = true;
     private int _switchCirugiaVersion;
     private string? _mensajeModal;
@@ -1601,7 +1562,7 @@
         {
             _falloCargaIngreso = true;
             _esError = true;
-            _mensajeAlerta = $"No se pudo cargar el ingreso: {ex.Message}";
+            _mensajeAlerta = Simetric.Services.AlertMessage.ForException(ex, "No se pudo cargar el ingreso.");
         }
         finally
         {
@@ -1853,7 +1814,6 @@
         var item = _ordenModal;
         _ordenModal = null;
         _mensajeModal = null;
-        _confirmarDesactivarCirugia = false;
         await SeleccionarParaIngresoAsync(item);
     }
 
@@ -1905,26 +1865,27 @@
             var tieneBorrador = await JS.InvokeAsync<bool>("hosvetDraft.hasSurgeryDraft", _ordenModal.OrdenAtencionId);
             if (tieneBorrador)
             {
-                _confirmarDesactivarCirugia = true;
+                var ordenId = _ordenModal.OrdenAtencionId;
+                var confirmado = await JS.InvokeAsync<bool>("numericaUi.confirm",
+                    "Hay borradores de cirugía o de Días PostQuirúrgico sin guardar. Si desactivas Requiere Cirugía, se limpiarán estos borradores.",
+                    new { title = "Confirmar desactivación", confirmButtonText = "Sí, desactivar y limpiar" });
+                if (_ordenModal?.OrdenAtencionId != ordenId) return;
+
+                if (confirmado)
+                    await ConfirmarDesactivarCirugiaAsync();
+                else
+                    _switchCirugiaVersion++;
                 return;
             }
         }
-        _confirmarDesactivarCirugia = false;
         await ActualizarChecksModalAsync(nuevo, _ordenModal.RequiereHospitalizacion);
     }
 
     private async Task ConfirmarDesactivarCirugiaAsync()
     {
         if (_ordenModal is null) return;
-        _confirmarDesactivarCirugia = false;
         await JS.InvokeVoidAsync("hosvetDraft.clearSurgeryDrafts", _ordenModal.OrdenAtencionId);
         await ActualizarChecksModalAsync(false, _ordenModal.RequiereHospitalizacion);
-    }
-
-    private void CancelarDesactivarCirugia()
-    {
-        _confirmarDesactivarCirugia = false;
-        _switchCirugiaVersion++;
     }
 
     private async Task OnToggleHospitalizacionModalAsync(ChangeEventArgs e)
@@ -1964,7 +1925,7 @@
         }
         catch (Exception ex)
         {
-            _mensajeModal = ex.Message;
+            _mensajeModal = Simetric.Services.AlertMessage.ForException(ex);
         }
         finally
         {
@@ -1976,7 +1937,6 @@
     {
         _ordenModal = null;
         _mensajeModal = null;
-        _confirmarDesactivarCirugia = false;
         await CargarColaAsync();
     }
 
@@ -1984,7 +1944,6 @@
     {
         _ordenModal = null;
         _mensajeModal = null;
-        _confirmarDesactivarCirugia = false;
         await Task.WhenAll(CargarColaAsync(), CargarJaulasAsync());
         _esError = false;
         _mensajeAlerta = mensajeAlta;
@@ -2082,7 +2041,7 @@
         catch (Exception ex)
         {
             _esError = true;
-            _mensajeAlerta = $"Error al imprimir documento: {ex.Message}";
+            _mensajeAlerta = Simetric.Services.AlertMessage.ForException(ex, "Error al imprimir documento.");
         }
         finally
         {
@@ -2145,7 +2104,7 @@
         catch (Exception ex)
         {
             _esError = true;
-            _mensajeAlerta = $"Error al guardar documento: {ex.Message}";
+            _mensajeAlerta = Simetric.Services.AlertMessage.ForException(ex, "Error al guardar documento.");
         }
         finally
         {
@@ -2179,7 +2138,7 @@
         catch (Exception ex)
         {
             _esError = true;
-            _mensajeAlerta = $"No se pudo insertar la imagen: {ex.Message}";
+            _mensajeAlerta = Simetric.Services.AlertMessage.ForException(ex, "No se pudo insertar la imagen.");
         }
     }
 
@@ -2238,7 +2197,7 @@
         catch (Exception ex)
         {
             _esError = true;
-            _mensajeAlerta = $"Error al subir documento firmado: {ex.Message}";
+            _mensajeAlerta = Simetric.Services.AlertMessage.ForException(ex, "Error al subir documento firmado.");
         }
         finally
         {
@@ -2298,7 +2257,7 @@
         catch (Exception ex)
         {
             _esError = true;
-            _mensajeAlerta = $"Error al guardar ingreso: {ex.Message}";
+            _mensajeAlerta = Simetric.Services.AlertMessage.ForException(ex, "Error al guardar ingreso.");
         }
         finally
         {

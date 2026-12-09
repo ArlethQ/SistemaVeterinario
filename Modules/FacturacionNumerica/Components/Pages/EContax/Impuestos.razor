@@ -919,7 +919,7 @@
 
     private async Task ConfirmDelete(string codigo)
     {
-        if (!await JS.ConfirmDeleteAsync("Desactivar registro", $"Se desactivara el codigo {codigo}."))
+        if (!await JS.ConfirmDeleteAsync("Desactivar registro", "Se desactivará el impuesto seleccionado."))
         {
             return;
         }

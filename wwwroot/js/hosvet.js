@@ -1019,7 +1019,10 @@ window.hosvetEditor = {
     printDocument: function(title, html) {
         const printWindow = window.open('', '_blank', 'width=900,height=900');
         if (!printWindow) {
-            alert('Por favor permita las ventanas emergentes (popups) en su navegador para poder imprimir el documento.');
+            void window.numericaUi.showAlert({
+                text: "Permite las ventanas emergentes en tu navegador para imprimir el documento.",
+                icon: "warning"
+            });
             return;
         }
 

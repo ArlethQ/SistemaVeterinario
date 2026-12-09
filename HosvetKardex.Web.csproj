@@ -30,8 +30,29 @@
              CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
   </ItemGroup>
 
-  <Target Name="CrearDirectoriosDeFirmaPublicados" AfterTargets="Publish" Condition="'$(PublishDir)' != ''">
-    <MakeDir Directories="$(PublishDir)/App_Data/certs/path;$(PublishDir)/App_Data/FirmasClinicas" />
+  <Target Name="IncluirDirectoriosDeFirmaEnPublicacion" AfterTargets="ComputeFilesToPublish">
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <WriteLinesToFile File="$(IntermediateOutputPath)carpeta-firma.txt"
+                      Lines="Carpeta de datos de la aplicación."
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <_DirectorioFirmaPublicado Include="App_Data/certs/path;App_Data/FirmasClinicas/Claves" />
+      <ResolvedFileToPublish Include="$(IntermediateOutputPath)carpeta-firma.txt">
+        <RelativePath>%(_DirectorioFirmaPublicado.Identity)/carpeta-firma.txt</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+
+  <Target Name="ProtegerFirmasClinicasEnPublicacion"
+          BeforeTargets="_DeleteDestinationFilesIfSpecified"
+          Condition="'$(DeleteExistingFiles)' == 'true' And '$(PublishUrl)' != ''">
+    <ItemGroup>
+      <_DatosFirmaClinicaPublicados Include="$(PublishUrl)/App_Data/FirmasClinicas/**/*"
+                                  Exclude="$(PublishUrl)/App_Data/FirmasClinicas/Claves/carpeta-firma.txt" />
+    </ItemGroup>
+    <Error Condition="'@(_DatosFirmaClinicaPublicados)' != ''"
+           Text="El destino contiene datos de firma clínica. Desactiva Eliminar archivos existentes o configura un directorio persistente antes de publicar." />
   </Target>
 
 </Project>

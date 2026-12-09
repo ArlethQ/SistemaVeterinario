@@ -196,7 +196,7 @@
                 <div class="modal-body p-4">
                     @if (!string.IsNullOrWhiteSpace(errorEditor))
                     {
-                        <div class="alert alert-danger" role="alert">@errorEditor</div>
+                        <div class="alert alert-danger" role="alert">@Simetric.Services.AlertMessage.ForDisplay(errorEditor)</div>
                     }
                     <div class="mb-3">
                         <label class="form-label fw-bold small">Descripcion</label>
@@ -677,7 +677,7 @@
         }
         catch (Exception ex)
         {
-            await JS.ShowAlertAsync("No se pudo eliminar", ex.Message, "error");
+            await JS.ShowAlertAsync("No se pudo eliminar", Simetric.Services.AlertMessage.ForException(ex), "error");
         }
     }
 

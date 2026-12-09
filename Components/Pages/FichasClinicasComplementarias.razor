@@ -93,7 +93,7 @@
 
     @if (!string.IsNullOrWhiteSpace(_mensaje))
     {
-        <div class="alert @(_error ? "alert-danger" : "alert-success") py-2">@_mensaje</div>
+        <SweetFeedback Text="@_mensaje" Icon='@(_error ? "error" : "success")' />
     }
 
     @if (_paciente is not null && _soloLectura)
@@ -575,7 +575,7 @@
             </div>
             @if (_errorAdjunto is not null)
             {
-                <div class="alert alert-danger py-2" role="alert">@_errorAdjunto</div>
+                <div class="alert alert-danger py-2" role="alert">@Simetric.Services.AlertMessage.ForDisplay(_errorAdjunto)</div>
             }
             @if (_editandoAdjunto)
             {

@@ -499,7 +499,7 @@
         }
         catch (Exception ex)
         {
-            await AlertService.ShowErrorAsync(ex.Message);
+            await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex));
         }
     }
 

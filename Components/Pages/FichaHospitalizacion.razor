@@ -129,10 +129,7 @@
     }
     @if (!string.IsNullOrEmpty(_mensajeAlerta))
     {
-        <div class="alert @(_esError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2 small no-print">
-            @_mensajeAlerta
-            <button type="button" class="btn-close py-2" @onclick="() => _mensajeAlerta = null"></button>
-        </div>
+        <SweetFeedback Text="@_mensajeAlerta" Icon='@(_esError ? "error" : "success")' OnDismiss="() => _mensajeAlerta = null" />
     }
 
     @if (_cargandoInicial)
@@ -1241,7 +1238,7 @@
         catch (Exception ex)
         {
             _esError = true;
-            _mensajeAlerta = $"Error al guardar la ficha: {ex.Message}";
+            _mensajeAlerta = Simetric.Services.AlertMessage.ForException(ex, "Error al guardar la ficha.");
         }
         finally
         {
@@ -1470,10 +1467,7 @@
     {
         if (_alertasSeccion.TryGetValue(claveSeccion, out var msg) && !string.IsNullOrWhiteSpace(msg))
         {
-            <div class="alert alert-danger alert-dismissible fade show py-2 px-3 mx-3 my-2 small d-flex align-items-center justify-content-between no-print" role="alert">
-                <span><i class="bi bi-exclamation-triangle-fill me-2"></i>@msg</span>
-                <button type="button" class="btn-close py-2" aria-label="Cerrar" @onclick="() => _alertasSeccion.Remove(claveSeccion)"></button>
-            </div>
+            <SweetFeedback Text="@msg" Icon="error" OnDismiss="() => _alertasSeccion.Remove(claveSeccion)" />
         }
     };
 

@@ -232,7 +232,7 @@
             await AlertService.ShowSuccessAsync("Anticipo registrado y contabilizado.");
             await CargarAsync();
         }
-        catch (Exception ex) { await AlertService.ShowErrorAsync(ex.Message); }
+        catch (Exception ex) { await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex)); }
     }
 
     private void AbrirAplicacion(EContaxAnticipo ant)
@@ -254,7 +254,7 @@
             await AlertService.ShowSuccessAsync("Anticipo aplicado y contabilizado.");
             await CargarAsync();
         }
-        catch (Exception ex) { await AlertService.ShowErrorAsync(ex.Message); }
+        catch (Exception ex) { await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex)); }
     }
 
     private async Task AnularAsync(int idAnticipo)
@@ -265,6 +265,6 @@
             await AlertService.ShowSuccessAsync("Anticipo anulado y asiento reversado.");
             await CargarAsync();
         }
-        catch (Exception ex) { await AlertService.ShowErrorAsync(ex.Message); }
+        catch (Exception ex) { await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex)); }
     }
 }

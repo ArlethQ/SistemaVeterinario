@@ -42,10 +42,7 @@
 
     @if (!string.IsNullOrEmpty(_mensajeAlerta) && !_editandoMascotaNhcl.HasValue && !_editandoClienteId.HasValue)
     {
-        <div class="alert @(_esError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2" role="alert">
-            <i class="bi @(_esError ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill") me-2"></i>@_mensajeAlerta
-            <button type="button" class="btn-close" @onclick="() => _mensajeAlerta = string.Empty"></button>
-        </div>
+        <SweetFeedback Text="@_mensajeAlerta" Icon='@(_esError ? "error" : "success")' OnDismiss="() => _mensajeAlerta = string.Empty" />
     }
 
     <div class="row g-3 mb-3 stats-row">
@@ -1487,12 +1484,12 @@
             if (ex.Campo == "MOVIL") { _errorMovil = ex.Message; _esMovilValido = false; }
             else if (ex.Campo == "EMAIL") { _errorEmail = ex.Message; }
             else { _errorDocumento = ex.Message; _esDocValido = false; }
-            _mensajeAlerta = ex.Message;
+            _mensajeAlerta = Simetric.Services.AlertMessage.ForDisplay(ex.Message) ?? string.Empty;
         }
         catch (Exception ex)
         {
             _esError = true;
-            _mensajeAlerta = $"Error al guardar propietario en base de datos: {ex.Message}";
+            _mensajeAlerta = Simetric.Services.AlertMessage.ForException(ex, "No se pudo guardar el propietario.");
         }
     }
 
@@ -1989,10 +1986,7 @@
                             <DataAnnotationsValidator />
                             @if (!string.IsNullOrEmpty(_mensajeAlerta) && _esError)
                             {
-                                <div class="alert alert-danger alert-dismissible fade show py-2 mb-3 shadow-sm" role="alert">
-                                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@_mensajeAlerta
-                                    <button type="button" class="btn-close" @onclick="() => _mensajeAlerta = string.Empty"></button>
-                                </div>
+                                <SweetFeedback Text="@_mensajeAlerta" Icon="error" OnDismiss="() => _mensajeAlerta = string.Empty" />
                             }
                             <div class="row g-2">
                                 <div class="col-12 form-section-title">Datos personales</div>
@@ -2167,7 +2161,7 @@
                             <ValidationSummary class="text-danger mb-2" />
                             @if (_esError && !string.IsNullOrWhiteSpace(_mensajeAlerta))
                             {
-                                <div class="alert alert-danger mt-3 mb-0" role="alert">@_mensajeAlerta</div>
+                                <div class="alert alert-danger mt-3 mb-0" role="alert">@Simetric.Services.AlertMessage.ForDisplay(_mensajeAlerta)</div>
                             }
 
                             <div class="d-flex justify-content-end gap-2 mt-3">
@@ -2191,10 +2185,7 @@
                             <DataAnnotationsValidator />
                             @if (!string.IsNullOrEmpty(_mensajeAlerta) && _esError)
                             {
-                                <div class="alert alert-danger alert-dismissible fade show py-2 mb-3 shadow-sm" role="alert">
-                                    <i class="bi bi-exclamation-triangle-fill me-2"></i>@_mensajeAlerta
-                                    <button type="button" class="btn-close" @onclick="() => _mensajeAlerta = string.Empty"></button>
-                                </div>
+                                <SweetFeedback Text="@_mensajeAlerta" Icon="error" OnDismiss="() => _mensajeAlerta = string.Empty" />
                             }
                             <div class="row g-2">
                                 <div class="col-12">

@@ -737,7 +737,7 @@
     private async Task ResetearPassword(Usuario u)
     {
         string passDefault = "00000000";
-        bool confirm = await JS.InvokeAsync<bool>("confirm", $"¿Resetear contraseña de {u.Nombres} a '{passDefault}'?");
+        bool confirm = await JS.InvokeAsync<bool>("numericaUi.confirm", $"¿Resetear contraseña de {u.Nombres} a '{passDefault}'?");
 
         if (confirm)
         {
@@ -753,7 +753,7 @@
 
                 if (usuarioDb == null)
                 {
-                    await JS.InvokeVoidAsync("alert", "No se encontrÃ³ el usuario para resetear la contraseÃ±a.");
+                    await JS.InvokeVoidAsync("numericaUi.showAlert", new { text = "No se encontrÃ³ el usuario para resetear la contraseÃ±a.", icon = "error" });
                     return;
                 }
 
@@ -767,11 +767,11 @@
 
                 await context.SaveChangesAsync();
                 await EmailService.EnviarClaveTemporal(usuarioDb.Email, codigoAcceso, minutosExpira, "Reseteo de contraseña por administrador");
-                await JS.InvokeVoidAsync("alert", "Contraseña restablecida. El usuario debe ingresar con '00000000' y usar el código enviado al correo para cambiarla.");
+                await JS.InvokeVoidAsync("numericaUi.showAlert", new { text = "Contraseña restablecida. El usuario debe ingresar con '00000000' y usar el código enviado al correo para cambiarla.", icon = "success" });
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                await JS.InvokeVoidAsync("alert", $"La contraseña se cambió a '{passDefault}', pero no se pudo enviar el correo. Código de acceso manual: {codigoAcceso}. Error: {ex.Message}");
+                await JS.InvokeVoidAsync("numericaUi.showAlert", new { text = "No se pudo completar el restablecimiento y el envío del correo. Indica al usuario que solicite la recuperación de su cuenta.", icon = "warning" });
             }
             finally
             {
@@ -832,7 +832,7 @@
         await LoadData();
         StateHasChanged();
         if (!string.IsNullOrWhiteSpace(advertenciaCorreo))
-            await JS.InvokeVoidAsync("alert", advertenciaCorreo);
+            await JS.InvokeVoidAsync("numericaUi.showAlert", new { text = advertenciaCorreo, icon = "warning" });
     }
 
     private async Task RefrescarSesionActualSiCorrespondeAsync(int idUsuario)
@@ -883,7 +883,7 @@
         }
         catch (Exception ex)
         {
-            await JS.ShowAlertAsync("No se pudo eliminar", ex.Message, "error");
+            await JS.ShowAlertAsync("No se pudo eliminar", Simetric.Services.AlertMessage.ForException(ex), "error");
         }
     }
 
@@ -894,7 +894,7 @@
             var file = e.File;
             if (file.Size > 2 * 1024 * 1024)
             {
-                await JS.InvokeVoidAsync("alert", "Máximo 2MB.");
+                await JS.InvokeVoidAsync("numericaUi.showAlert", new { text = "Máximo 2MB.", icon = "warning" });
                 return;
             }
 
@@ -910,7 +910,7 @@
         }
         catch (Exception ex)
         {
-            await JS.InvokeVoidAsync("alert", "Error: " + ex.Message);
+            await JS.InvokeVoidAsync("numericaUi.showAlert", new { text = "Error: " + Simetric.Services.AlertMessage.ForException(ex), icon = "error" });
         }
     }
 
@@ -970,7 +970,7 @@
         }
         catch (Exception ex)
         {
-            await JS.ShowAlertAsync("No se pudo eliminar", ex.Message, "error");
+            await JS.ShowAlertAsync("No se pudo eliminar", Simetric.Services.AlertMessage.ForException(ex), "error");
         }
     }
 

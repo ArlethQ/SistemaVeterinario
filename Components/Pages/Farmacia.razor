@@ -37,10 +37,7 @@
 
     @if (!string.IsNullOrWhiteSpace(_mensajeAlerta))
     {
-        <div class="alert @(_esError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2 small shadow-sm" role="alert">
-            <i class="@(_esError ? "ri-error-warning-line" : "ri-checkbox-circle-line") me-1"></i>@_mensajeAlerta
-            <button type="button" class="btn-close py-2" @onclick="() => _mensajeAlerta = null"></button>
-        </div>
+        <SweetFeedback Text="@_mensajeAlerta" Icon='@(_esError ? "error" : "success")' OnDismiss="() => _mensajeAlerta = null" />
     }
 
     <!-- TARJETAS RESUMEN (KPIs) -->
@@ -811,7 +808,7 @@
                            min="0.0001" @bind="_cantidadDevolucion" disabled="@_procesando" />
                     @if (!string.IsNullOrWhiteSpace(_errorDevolucion))
                     {
-                        <div class="alert alert-danger mt-3 mb-0" role="alert">@_errorDevolucion</div>
+                        <div class="alert alert-danger mt-3 mb-0" role="alert">@Simetric.Services.AlertMessage.ForDisplay(_errorDevolucion)</div>
                     }
                 </div>
                 <div class="modal-footer">

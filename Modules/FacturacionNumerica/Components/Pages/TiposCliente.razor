@@ -248,7 +248,7 @@
         var errorValidacion = ValidarFormularioTipoCliente();
         if (!string.IsNullOrWhiteSpace(errorValidacion))
         {
-            await JS.InvokeVoidAsync("alert", errorValidacion);
+            await JS.InvokeVoidAsync("numericaUi.showAlert", new { text = errorValidacion, icon = "warning" });
             return;
         }
 
@@ -291,7 +291,7 @@
         }
         catch (Exception ex)
         {
-            await JS.ShowAlertAsync("No se pudo eliminar", ex.Message, "error");
+            await JS.ShowAlertAsync("No se pudo eliminar", Simetric.Services.AlertMessage.ForException(ex), "error");
         }
     }
 }

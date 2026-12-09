@@ -226,7 +226,7 @@
             await AlertService.ShowSuccessAsync("Cuenta contable guardada.");
             await CargarAsync();
         }
-        catch (Exception ex) { await AlertService.ShowErrorAsync(ex.Message); }
+        catch (Exception ex) { await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex)); }
     }
 
     private async Task ImportarExcelAsync(InputFileChangeEventArgs e)
@@ -241,7 +241,7 @@
             await AlertService.ShowSuccessAsync($"Importación completada: {ins} nuevas, {upd} actualizadas.");
             await CargarAsync();
         }
-        catch (Exception ex) { await AlertService.ShowErrorAsync(ex.Message); }
+        catch (Exception ex) { await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex)); }
     }
 
     private async Task GuardarConfigAsync(EContaxConfigCuentaContable cfg)
@@ -251,6 +251,6 @@
             await ContabilidadService.GuardarConfigCuentaAsync(currentUserId, cfg.Clave, cfg.CodigoCuenta);
             await AlertService.ShowSuccessAsync($"Configuración {cfg.Clave} actualizada.");
         }
-        catch (Exception ex) { await AlertService.ShowErrorAsync(ex.Message); }
+        catch (Exception ex) { await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex)); }
     }
 }

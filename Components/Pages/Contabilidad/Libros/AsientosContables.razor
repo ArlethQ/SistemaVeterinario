@@ -324,7 +324,7 @@
             await AlertService.ShowSuccessAsync("Asiento contable guardado.");
             await CargarAsync();
         }
-        catch (Exception ex) { await AlertService.ShowErrorAsync(ex.Message); }
+        catch (Exception ex) { await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex)); }
     }
 
     private async Task ReversarAsync(int idAsiento)
@@ -335,6 +335,6 @@
             await AlertService.ShowSuccessAsync("Asiento reversado correctamente.");
             await CargarAsync();
         }
-        catch (Exception ex) { await AlertService.ShowErrorAsync(ex.Message); }
+        catch (Exception ex) { await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex)); }
     }
 }

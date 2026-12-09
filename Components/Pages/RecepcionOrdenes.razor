@@ -78,10 +78,7 @@
 
     @if (!string.IsNullOrEmpty(_mensajeAlerta))
     {
-        <div class="alert @(_esError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2" role="alert">
-            <i class="bi @(_esError ? "bi-exclamation-triangle-fill" : "bi-check-circle-fill") me-2"></i>@_mensajeAlerta
-            <button type="button" class="btn-close" @onclick="() => _mensajeAlerta = string.Empty"></button>
-        </div>
+        <SweetFeedback Text="@_mensajeAlerta" Icon='@(_esError ? "error" : "success")' OnDismiss="() => _mensajeAlerta = string.Empty" />
     }
 
     @if (_cargandoInicial)
@@ -1823,7 +1820,7 @@
 
     private async Task AnularOrdenAsync(int idOrden)
     {
-        bool confirmar=await JS.InvokeAsync<bool>("confirm",$"¿Anular la orden #{idOrden}?");if(!confirmar)return;
+        bool confirmar=await JS.InvokeAsync<bool>("numericaUi.confirm","¿Anular la orden seleccionada?");if(!confirmar)return;
         bool ok=await AdmisionService.AnularOrdenAsync(idOrden,SessionState.IdUser);_esError=!ok;_mensajeAlerta=ok?"Orden anulada.":"No se pudo anular la orden.";if(ok)KardexService.InvalidarCacheOrdenesActivas();await CargarOrdenesAsync();
     }
 

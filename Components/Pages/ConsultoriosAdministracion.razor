@@ -22,7 +22,7 @@
 
     @if (!string.IsNullOrWhiteSpace(_mensaje))
     {
-        <div class="alert @(_error ? "alert-danger" : "alert-success")">@_mensaje</div>
+        <SweetFeedback Text="@_mensaje" Icon='@(_error ? "error" : "success")' />
     }
 
     <div class="row g-3">

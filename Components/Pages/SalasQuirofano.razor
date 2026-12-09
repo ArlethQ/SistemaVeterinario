@@ -30,7 +30,7 @@
         <div class="card-body">
             @if (_errorFormulario is not null)
             {
-                <div class="alert alert-danger" role="alert">@_errorFormulario</div>
+                <div class="alert alert-danger" role="alert">@Simetric.Services.AlertMessage.ForDisplay(_errorFormulario)</div>
             }
             <fieldset disabled="@(_guardando || _cargandoCatalogos)">
                 <div class="row g-3">
@@ -140,7 +140,7 @@
 
     @if (_errorCarga is not null)
     {
-        <div class="alert alert-danger" role="alert">@_errorCarga</div>
+        <div class="alert alert-danger" role="alert">@Simetric.Services.AlertMessage.ForDisplay(_errorCarga)</div>
     }
     else if (_cargando)
     {

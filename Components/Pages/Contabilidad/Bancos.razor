@@ -426,7 +426,7 @@
             await AlertService.ShowSuccessAsync("Cuenta bancaria guardada.");
             await CargarTodoAsync();
         }
-        catch (Exception ex) { await AlertService.ShowErrorAsync(ex.Message); }
+        catch (Exception ex) { await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex)); }
     }
 
     private async Task RegistrarMovimientoAsync()
@@ -438,7 +438,7 @@
             await AlertService.ShowSuccessAsync("Movimiento bancario registrado y contabilizado.");
             await CargarTodoAsync();
         }
-        catch (Exception ex) { await AlertService.ShowErrorAsync(ex.Message); }
+        catch (Exception ex) { await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex)); }
     }
 
     private async Task CrearConciliacionAsync()
@@ -449,7 +449,7 @@
             await AlertService.ShowSuccessAsync("Conciliación iniciada.");
             await CargarConciliacionDataAsync();
         }
-        catch (Exception ex) { await AlertService.ShowErrorAsync(ex.Message); }
+        catch (Exception ex) { await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex)); }
     }
 
     private async Task ToggleConciliarAsync(int idMov)

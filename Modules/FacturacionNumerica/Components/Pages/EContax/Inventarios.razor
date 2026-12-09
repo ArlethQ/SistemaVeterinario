@@ -345,7 +345,7 @@
             {
                 var detalle = await response.Content.ReadAsStringAsync();
                 throw new InvalidOperationException(string.IsNullOrWhiteSpace(detalle)
-                    ? $"No se pudo consultar el Kardex (HTTP {(int)response.StatusCode})."
+                    ? $"No se pudo consultar el Kardex."
                     : detalle);
             }
             kardex = await response.Content.ReadFromJsonAsync<EContaxInventarioKardexDto>();

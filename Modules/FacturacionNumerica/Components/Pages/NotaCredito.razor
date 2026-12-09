@@ -2341,7 +2341,7 @@ else
         {
             urlPdfTemporal = null;
             mostrarVistaPreviaPdfTemporal = false;
-            await AlertService.ShowErrorAsync($"No se pudo abrir la vista previa temporal: {ex.Message}", "Error");
+            await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex, "No se pudo abrir la vista previa temporal."), "Error");
         }
         finally
         {

@@ -87,10 +87,7 @@
 
 @if (!string.IsNullOrEmpty(_mensajeAlerta))
 {
-    <div class="alert @(_esError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2 small mb-3 no-print" role="alert">
-        @_mensajeAlerta
-        <button type="button" class="btn-close py-2" @onclick="() => _mensajeAlerta = string.Empty"></button>
-    </div>
+    <SweetFeedback Text="@_mensajeAlerta" Icon='@(_esError ? "error" : "success")' OnDismiss="() => _mensajeAlerta = string.Empty" />
 }
 
 @if (_cargandoInicial)
@@ -1465,10 +1462,7 @@ else
             <div class="card-body">
                 @if (!string.IsNullOrEmpty(_mensajeProtocolo))
                 {
-                    <div class="alert @(_esErrorProtocolo ? "alert-danger" : "alert-success") alert-dismissible fade show py-2 small mb-3 no-print" role="alert">
-                        @_mensajeProtocolo
-                        <button type="button" class="btn-close py-2" @onclick="() => _mensajeProtocolo = string.Empty"></button>
-                    </div>
+                    <SweetFeedback Text="@_mensajeProtocolo" Icon='@(_esErrorProtocolo ? "error" : "success")' OnDismiss="() => _mensajeProtocolo = string.Empty" />
                 }
 
                 <div class="row g-3">
@@ -1940,37 +1934,6 @@ else
     @@media print { .no-print { display: none !important; } }
 </style>
 
-@if (_mostrarModalCambioProc)
-{
-    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(15,23,42,0.5); z-index: 1085;" role="dialog" aria-modal="true">
-        <div class="modal-dialog modal-dialog-centered" style="max-width: 440px;">
-            <div class="modal-content border-0 shadow-lg">
-                <div class="modal-header bg-warning-subtle py-2 px-3">
-                    <h6 class="modal-title fw-bold text-dark mb-0">
-                        <i class="bi bi-exclamation-triangle-fill text-warning me-2"></i>Cambiar procedimiento principal
-                    </h6>
-                    <button type="button" class="btn-close btn-sm" @onclick="CancelarCambioProcAsync" aria-label="Cerrar"></button>
-                </div>
-                <div class="modal-body py-3 px-3 small">
-                    <p class="mb-2">¿Está seguro que desea cambiar el procedimiento principal de esta operación?</p>
-                    <div class="bg-light border rounded p-2 mb-2">
-                        <div class="text-muted">Actual: <strong class="text-dark">@_procProgramadoOriginal</strong></div>
-                        <div class="text-primary mt-1">Nuevo: <strong>@_procPendienteTexto</strong></div>
-                    </div>
-                    <p class="text-muted mb-0" style="font-size:12px;">
-                        Este cambio se reflejará en <strong>Programación de cirugía</strong>, <strong>Protocolo quirúrgico</strong> y en todas las pestañas vinculadas a esta operación.
-                    </p>
-                </div>
-                <div class="modal-footer py-2 px-3 bg-light">
-                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CancelarCambioProcAsync" disabled="@_cambiandoProc">Cancelar</button>
-                    <button type="button" class="btn btn-sm btn-primary fw-semibold" @onclick="ConfirmarCambioProcAsync" disabled="@_cambiandoProc">
-                        @(_cambiandoProc ? "Actualizando..." : "Sí, cambiar en todos lados")
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
-}
 
 @if (_mostrarModalEditorDoc && _paciente != null)
 {
@@ -3236,7 +3199,7 @@ else
         catch (Exception ex)
         {
             _esError = true;
-            _mensajeAlerta = $"Error al descargar del inventario: {ex.Message}";
+            _mensajeAlerta = Simetric.Services.AlertMessage.ForException(ex, "Error al descargar del inventario.");
             return false;
         }
         finally
@@ -3263,7 +3226,7 @@ else
     {
         await Task.Delay(180);
         _mostrarSugProcPrincipal = false;
-        if (_mostrarModalCambioProc) return;
+        if (_mostrarModalCambioProc || _cambiandoProc) return;
         var actual = (_dto.Procedimiento ?? string.Empty).Trim();
         if (_idCirugiaActiva > 0 && !string.IsNullOrWhiteSpace(_procProgramadoOriginal) &&
             !string.IsNullOrWhiteSpace(actual) &&
@@ -3272,12 +3235,13 @@ else
             _procPendienteTexto = actual;
             _procPendienteId = null;
             _mostrarModalCambioProc = true;
-            StateHasChanged();
+            await SolicitarCambioProcAsync();
         }
     }
 
     private async Task SeleccionarProcPrincipalAsync(SelectorClinicoDto s)
     {
+        if (_mostrarModalCambioProc || _cambiandoProc) return;
         _mostrarSugProcPrincipal = false;
         var nuevo = (s.Descripcion ?? string.Empty).Trim();
         if (_idCirugiaActiva > 0 && !string.IsNullOrWhiteSpace(_procProgramadoOriginal) &&
@@ -3287,11 +3251,25 @@ else
             _procPendienteTexto = nuevo;
             _procPendienteId = s.Id > 0 ? s.Id : null;
             _mostrarModalCambioProc = true;
+            await SolicitarCambioProcAsync();
             return;
         }
         _dto.Procedimiento = nuevo;
         _procDesdeProgramacion = string.Equals(nuevo, _procProgramadoOriginal.Trim(), StringComparison.OrdinalIgnoreCase);
         await GuardarBorradorAutoAsync();
+    }
+
+    private async Task SolicitarCambioProcAsync()
+    {
+        var operacion = _idCirugiaActiva;
+        var confirmado = await JS.InvokeAsync<bool>("numericaUi.confirm",
+            $"¿Cambiar el procedimiento principal?\n\nActual: {_procProgramadoOriginal}\nNuevo: {_procPendienteTexto}\n\nEl cambio se reflejará en Programación de cirugía, Protocolo quirúrgico y las pestañas vinculadas a la operación.",
+            new { title = "Cambiar procedimiento principal", confirmButtonText = "Sí, cambiar en todos lados" });
+
+        if (confirmado && operacion == _idCirugiaActiva)
+            await ConfirmarCambioProcAsync();
+        else
+            await CancelarCambioProcAsync();
     }
 
     private async Task CancelarCambioProcAsync()
@@ -3447,7 +3425,7 @@ else
         catch (Exception ex)
         {
             _esError = true;
-            _mensajeAlerta = $"Error al imprimir documento: {ex.Message}";
+            _mensajeAlerta = Simetric.Services.AlertMessage.ForException(ex, "Error al imprimir documento.");
         }
         finally { _procesandoDoc = false; }
     }
@@ -3501,7 +3479,7 @@ else
         catch (Exception ex)
         {
             _esError = true;
-            _mensajeAlerta = $"No se pudo insertar la imagen: {ex.Message}";
+            _mensajeAlerta = Simetric.Services.AlertMessage.ForException(ex, "No se pudo insertar la imagen.");
         }
     }
 
@@ -3533,7 +3511,7 @@ else
         catch (Exception ex)
         {
             _esError = true;
-            _mensajeAlerta = $"Error al guardar documento: {ex.Message}";
+            _mensajeAlerta = Simetric.Services.AlertMessage.ForException(ex, "Error al guardar documento.");
         }
         finally { _procesandoDoc = false; }
     }
@@ -3591,7 +3569,7 @@ else
         catch (Exception ex)
         {
             _esError = true;
-            _mensajeAlerta = $"Error al subir documento firmado: {ex.Message}";
+            _mensajeAlerta = Simetric.Services.AlertMessage.ForException(ex, "Error al subir documento firmado.");
         }
         finally { _procesandoDoc = false; }
     }
@@ -4112,7 +4090,7 @@ else
         catch (Exception ex)
         {
             _esErrorProtocolo = true;
-            _mensajeProtocolo = $"Error al descargar del inventario: {ex.Message}";
+            _mensajeProtocolo = Simetric.Services.AlertMessage.ForException(ex, "Error al descargar del inventario.");
             return false;
         }
         finally { _descargandoStock = false; }
