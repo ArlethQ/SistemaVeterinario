@@ -141,14 +141,14 @@ public class ReportExportService : IReportExportService
         })).GeneratePdf();
     }
 
-    internal static void AgregarIdentidad(ColumnDescriptor columna, IdentidadDocumento identidad)
+    internal static void AgregarIdentidad(ColumnDescriptor columna, IdentidadDocumento identidad, bool mostrarLogo = true)
     {
-        if (string.IsNullOrWhiteSpace(identidad.Nombre) && identidad.Logo is null)
+        if (string.IsNullOrWhiteSpace(identidad.Nombre) && (!mostrarLogo || identidad.Logo is null))
             return;
 
         columna.Item().PaddingBottom(5).Row(fila =>
         {
-            if (identidad.Logo is { } logo)
+            if (mostrarLogo && identidad.Logo is { } logo)
                 fila.ConstantItem(64).PaddingRight(8).Height(30).Image(logo).FitArea();
 
             fila.RelativeItem().AlignMiddle().Text(identidad.Nombre).Bold().FontSize(11).FontColor(Colors.Blue.Darken3);
@@ -3182,11 +3182,14 @@ public class ReportExportService : IReportExportService
     {
         var identidad = await _identidad.ObtenerAsync();
         var qrBytes = GenerarCodigoQrPng($"EFORVETS-INFORME:{informe.TipoInforme}|ID:{informe.IdInforme}|NHCL:{informe.Nhcl}");
-        string textoPlano = System.Text.RegularExpressions.Regex.Replace(
-            (informe.ContenidoHtml ?? "")
-                .Replace("<br>", "\n").Replace("<br/>", "\n").Replace("</p>", "\n\n").Replace("</h4>", "\n").Replace("</h5>", "\n"),
-            "<.*?>", string.Empty);
-        textoPlano = System.Net.WebUtility.HtmlDecode(textoPlano).Trim();
+        var fragmentos = (informe.ContenidoHtml ?? "").Split(IdentidadDocumento.CampoLogo, StringSplitOptions.None);
+        var tieneCampoLogo = fragmentos.Length > 1;
+        var textos = fragmentos.Select(fragmento => System.Net.WebUtility.HtmlDecode(
+            System.Text.RegularExpressions.Regex.Replace(
+                fragmento.Replace("<br>", "\n").Replace("<br/>", "\n").Replace("</p>", "\n\n").Replace("</h4>", "\n").Replace("</h5>", "\n"),
+                "<.*?>", string.Empty))).ToArray();
+        textos[0] = textos[0].TrimStart();
+        textos[^1] = textos[^1].TrimEnd();
 
         return Document.Create(container =>
         {
@@ -3198,7 +3201,7 @@ public class ReportExportService : IReportExportService
 
                 page.Header().Column(col =>
                 {
-                    AgregarIdentidad(col, identidad);
+                    AgregarIdentidad(col, identidad, mostrarLogo: !tieneCampoLogo);
                     col.Item().Row(row =>
                     {
                         row.RelativeItem().Column(c =>
@@ -3225,8 +3228,23 @@ public class ReportExportService : IReportExportService
                             .Text($"Archivo Adjunto Vinculado: {informe.RutaArchivo}").FontSize(8.5f).Italic();
                     }
 
-                    col.Item().Border(0.5f).BorderColor(Colors.Grey.Lighten1).Padding(10)
-                        .Text(string.IsNullOrWhiteSpace(textoPlano) ? "Ver documento adjunto asociado al informe." : textoPlano);
+                    col.Item().Border(0.5f).BorderColor(Colors.Grey.Lighten1).Padding(10).Text(texto =>
+                    {
+                        if (textos.All(string.IsNullOrWhiteSpace) && (!tieneCampoLogo || identidad.Logo is null))
+                        {
+                            texto.Span("Ver documento adjunto asociado al informe.");
+                            return;
+                        }
+
+                        for (var i = 0; i < textos.Length; i++)
+                        {
+                            if (i > 0 && identidad.Logo is { } logo)
+                                texto.Element(elemento => elemento.Width(78).Height(36).Image(logo).FitArea(),
+                                    TextInjectedElementAlignment.Middle);
+
+                            texto.Span(textos[i]);
+                        }
+                    });
                 });
 
                 page.Footer().AlignCenter().Text($"Validado por: {informe.NombreUsuario} — e-ForVets");

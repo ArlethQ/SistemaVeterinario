@@ -437,13 +437,14 @@ document.addEventListener('paste', function (e) {
 // ============================================================================
 window.hosvetEditor = {
     activeImg: null,
+    companyLogoToken: "[LOGOEMPRESA]",
     getContent: function(elementId, asTemplate = false) {
         const el = document.getElementById(elementId);
         if (!el) return "";
         const copy = el.cloneNode(true);
         for (const field of copy.querySelectorAll("span[data-hosvet-token]")) {
             const token = field.dataset.hosvetToken;
-            field.replaceWith(token === "[LOGOEMPRESA]"
+            field.replaceWith(token === this.companyLogoToken
                 ? document.createComment("hosvet-logo-empresa")
                 : document.createTextNode(asTemplate ? token : field.textContent));
         }
@@ -460,7 +461,7 @@ window.hosvetEditor = {
                     camposLogo.push(comentarios.currentNode);
             }
             for (const campo of camposLogo)
-                campo.replaceWith(this.createToken("[LOGOEMPRESA]", "Logo de la empresa"));
+                campo.replaceWith(this.createToken(this.companyLogoToken, "Logo de la empresa"));
             window.hosvetEditor.initImageResizer(elementId);
         }
     },
@@ -509,9 +510,12 @@ window.hosvetEditor = {
         node.dataset.hosvetToken = token;
         node.contentEditable = "false";
         node.textContent = value || "—";
-        if (token === "[LOGOEMPRESA]")
+        if (token === this.companyLogoToken)
             node.className = "badge bg-primary-subtle text-primary border";
         return node;
+    },
+    insertCompanyLogo: function (elementId) {
+        this.insertToken(elementId, this.companyLogoToken, "Logo de la empresa");
     },
     insertToken: function(elementId, token, value) {
         const editor = document.getElementById(elementId);

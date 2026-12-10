@@ -1278,6 +1278,9 @@ namespace Simetric.Services
 
                         NormalizarYValidarDetallesFactura(detalles);
 
+                        if (LimiteConsumidorFinal.Excede(clienteData, detalles.Sum(d => d.Valortotal)))
+                            throw new InvalidOperationException(LimiteConsumidorFinal.Mensaje);
+
                         if (factura.Codemisor <= 0)
                             throw new Exception("Debe seleccionar un emisor válido.");
 

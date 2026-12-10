@@ -245,7 +245,7 @@
                         <small>Informe de la orden sin examen vinculado</small>
                     }
                     <div class="results-row-actions mt-2">
-                        <button type="button" class="results-action results-action-view" @onclick="() => _informeVisible = informe">
+                        <button type="button" class="results-action results-action-view" @onclick="() => MostrarInformeAsync(informe)">
                             <i class="bi bi-eye" aria-hidden="true"></i> Ver informe
                         </button>
                         @if (!string.IsNullOrWhiteSpace(informe.RutaArchivo))
@@ -292,10 +292,10 @@
                     }
                 </article>
             }
-            @if (_informeVisible is { } informeVisible)
+            @if (_informeVisible is not null)
             {
                 <div class="results-editor border rounded">
-                    @((MarkupString)informeVisible.ContenidoHtml)
+                    @((MarkupString)_htmlInformeVisible)
                 </div>
             }
         </div>
@@ -381,6 +381,10 @@
             {
                 <div class="results-editor-fields" role="group" aria-label="Campos automáticos">
                     <span><i class="bi bi-magic me-1" aria-hidden="true"></i>Campos automáticos</span>
+                    <button type="button" class="results-action" onmousedown="event.preventDefault()"
+                            @onclick='() => JS.InvokeVoidAsync("hosvetEditor.insertCompanyLogo", _editorInformeId).AsTask()'>
+                        Usar logo de la empresa
+                    </button>
                     @foreach (var (token, etiqueta, valor) in CamposAutomaticos(resultado))
                     {
                         <button type="button" class="results-action" onmousedown="event.preventDefault()"
@@ -802,6 +806,7 @@
     private string _tituloConsulta = "Historial de informes";
     private BandejaTrabajoDiagnosticoDto? _examenConsulta;
     private InformeDiagnosticoDto? _informeVisible;
+    private string _htmlInformeVisible = "";
     private List<InformeDiagnosticoDto> _informesConsulta = [];
 
     private async Task ConsultarInformesAsync(BandejaTrabajoDiagnosticoDto? examen = null, bool descargar = false)
@@ -835,7 +840,7 @@
             _examenConsulta = examen;
             _tituloConsulta = examen is null ? "Historial de informes" : $"Resultados · {examen.Examen}";
             _informesConsulta = informes;
-            _informeVisible = descargar ? null : informes.FirstOrDefault(informe => examen == null || informe.SecOrden > 0);
+            await MostrarInformeAsync(descargar ? null : informes.FirstOrDefault(informe => examen == null || informe.SecOrden > 0));
             await JS.InvokeVoidAsync("hosvetDialog.open", _dialogInformes);
         }
         catch (Exception)
@@ -845,6 +850,26 @@
         finally
         {
             _consultandoInformes = false;
+        }
+    }
+
+    private async Task MostrarInformeAsync(InformeDiagnosticoDto? informe)
+    {
+        var html = informe?.ContenidoHtml ?? "";
+        _informeVisible = informe;
+        _htmlInformeVisible = html;
+        if (!html.Contains(IdentidadDocumento.CampoLogo, StringComparison.Ordinal))
+            return;
+
+        try
+        {
+            var identidad = await IdentidadDocumentos.ObtenerAsync();
+            if (ReferenceEquals(_informeVisible, informe))
+                _htmlInformeVisible = identidad.PrepararHtml(html).Contenido;
+        }
+        catch (Exception ex) when (ex is Microsoft.Data.SqlClient.SqlException or InvalidOperationException)
+        {
+            MostrarAviso("No se pudo cargar el logo para la vista previa del informe.");
         }
     }
 

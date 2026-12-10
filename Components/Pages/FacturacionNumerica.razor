@@ -1386,9 +1386,14 @@
                                 </span>
                             }
 
+                            @if (ConsumidorFinalExcedeLimite)
+                            {
+                                <span class="text-danger small" role="status">@Simetric.Services.LimiteConsumidorFinal.Mensaje</span>
+                            }
+
                             <SaveButton Type="submit"
                                     class="@("n-btn-primary " + (mostrarPantallaCargaEmision ? "n-auto-loading" : null))"
-                                    Disabled="@(!PuedeIntentarGuardarFactura || cargandoOrdenFactura || mostrarPantallaCargaEmision || facturaSecuenciaPendiente != null)">
+                                    Disabled="@(ConsumidorFinalExcedeLimite || !PuedeIntentarGuardarFactura || cargandoOrdenFactura || mostrarPantallaCargaEmision || facturaSecuenciaPendiente != null)">
                                 @if (!mostrarPantallaCargaEmision)
                                 {
                                     <i class="bi bi-check2-circle fs-5 me-2"></i>
@@ -6779,6 +6784,9 @@
     }
 
     // ===================== VALIDACIONES =====================
+    private bool ConsumidorFinalExcedeLimite =>
+        Simetric.Services.LimiteConsumidorFinal.Excede(cliente, factura.Valortotal ?? 0m);
+
     private string? ValidarFormularioAntesDeGuardar()
     {
         if (sinCaja)
@@ -6795,6 +6803,9 @@
 
         if (string.IsNullOrWhiteSpace(factura.Numfactura))
             return "Debes configurar la secuencia del punto de emision seleccionado antes de facturar.";
+
+        if (ConsumidorFinalExcedeLimite)
+            return Simetric.Services.LimiteConsumidorFinal.Mensaje;
 
         if (string.IsNullOrWhiteSpace(formaPagoSeleccionada))
             return "Debes seleccionar una forma de pago.";

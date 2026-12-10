@@ -508,7 +508,7 @@
                         <span class="fw-semibold text-primary me-1"><i class="bi bi-magic me-1"></i>Campos automáticos:</span>
                         <button type="button" class="btn btn-xs btn-outline-primary bg-white py-0 px-2"
                                 style="font-size:0.75rem" onmousedown="event.preventDefault()"
-                                @onclick='() => JS.InvokeVoidAsync("hosvetEditor.insertToken", "editorConsentimientoHosp", "[LOGOEMPRESA]", "Logo de la empresa").AsTask()'>
+                                @onclick='() => JS.InvokeVoidAsync("hosvetEditor.insertCompanyLogo", "editorConsentimientoHosp").AsTask()'>
                             Usar logo de la empresa
                         </button>
                         @foreach (var campo in CamposAutomaticosPlantilla)
