@@ -46,4 +46,18 @@ En local se usa el directorio de datos del usuario cuando falta la configuració
 - Límite de inicio de sesión: 5 intentos por usuario en una ventana de 15 minutos.
 - Autorregistro deshabilitado: el legado administra cuentas desde el módulo de usuarios.
 - Recuperación automática deshabilitada hasta disponer de correo configurable y almacenamiento seguro para tokens de un solo uso.
-- El hash SHA-1 histórico sigue siendo una deuda de compatibilidad. No se cambió el esquema ni se inventó una columna para hashes modernos sin validar la base de pruebas.
+- Las cuentas existentes conservan el hash SHA-1 por compatibilidad. Las cuentas de superadministración guardan un hash PBKDF2 con sal mediante el gestor de contraseñas de ASP.NET Core Identity.
+
+## Alta inicial de superadministración
+
+Aplica la migración `Data/Migrations/20261209_Superadministradores.sql` a la base configurada en `VeterinariaConnection` antes de actualizar la aplicación. La migración requiere que la base ya tenga la estructura de `20261109_UnificarEmpresaVeterinariaContabilidad.sql`. Registra el rol y agrega el almacenamiento del hash de sus cuentas.
+
+Desde el repositorio, ejecuta este comando con la conexión de esa misma base configurada.
+
+```powershell
+dotnet run --project HosvetKardex.Web.csproj --no-launch-profile -- --aprovisionar-superadministrador aquintana@numericasoftware.com "A. Quintana"
+```
+
+El comando solicita la contraseña sin mostrarla en pantalla. En una ejecución no interactiva, entrega la contraseña mediante el secreto `Superadministracion__ClaveInicial`. Retira ese secreto del entorno al terminar. Si el correo ya pertenece a una cuenta existente, el comando informa el conflicto y conserva la cuenta.
+
+Al iniciar sesión, el superadministrador puede elegir un hospital y una sucursal activa o abrir **Inicio** desde el portal. El menú lateral de superadministración ofrece **Empresas** y **Superadministradores**, incluso cuando todavía no hay sucursales activas. Cada cuenta global tiene su propio correo y contraseña.

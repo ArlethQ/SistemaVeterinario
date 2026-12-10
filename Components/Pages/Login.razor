@@ -51,7 +51,8 @@
     private bool _mostrarClave;
     private CancellationTokenSource? _ctsDebounce;
     private bool PuedeIngresar => !_cargando && !_buscandoLocalidades
-        && _localidad > 0 && _localidades.Any(l => l.Id == _localidad);
+        && !string.IsNullOrWhiteSpace(_username)
+        && (_localidades.Count == 0 || _localidades.Any(l => l.Id == _localidad));
 
     private async Task OnUsuarioCambiadoAsync()
     {
@@ -129,7 +130,11 @@
             }
             try { await JS.InvokeVoidAsync("hosvetSessionWatcher.marcarActiva"); }
             catch (Exception ex) when (ex is JSException or JSDisconnectedException) { }
-            Nav.NavigateTo(EsRutaLocalSegura(ReturnUrl) ? ReturnUrl! : "/dashboard");
+            _password = string.Empty;
+            var destino = EsRutaLocalSegura(ReturnUrl) ? ReturnUrl! : "/dashboard";
+            Nav.NavigateTo(resultado.Usuario?.EsSuperadministrador == true
+                ? "/seleccionar-contexto?returnUrl=" + Uri.EscapeDataString(destino)
+                : destino);
         }
         catch (Exception ex)
         {

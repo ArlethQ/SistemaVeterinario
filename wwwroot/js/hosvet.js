@@ -1210,11 +1210,11 @@ window.hosvetSessionWatcher = (() => {
             try { sessionStorage.setItem(TAB_KEY, '1'); } catch { }
             asegurarCanal();
         },
-        iniciar(dotNetRef) {
+        async verificarYVigilar(dotNetRef) {
+            if (!await this.existe()) return false;
             ref = dotNetRef;
-            try { sessionStorage.setItem(TAB_KEY, '1'); } catch { }
             asegurarCanal();
-            if (handlersAttached) return;
+            if (handlersAttached) return true;
             handlersAttached = true;
             window.addEventListener('storage', (e) => {
                 if (e.key === null || e.key === STORAGE_KEY) verificar();
@@ -1223,6 +1223,7 @@ window.hosvetSessionWatcher = (() => {
             document.addEventListener('visibilitychange', () => {
                 if (document.visibilityState === 'visible') verificar();
             });
+            return true;
         },
         existe() {
             if (localStorage.getItem(STORAGE_KEY) === null) {

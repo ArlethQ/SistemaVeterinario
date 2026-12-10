@@ -10,6 +10,7 @@ namespace HosvetKardex.Web.Data;
 public interface ISqlDataService
 {
     string GetConnectionString();
+    Task<SqlConnection> OpenConnectionAsync();
     Task<IEnumerable<T>> QueryAsync<T>(string sql, object? parameters = null);
     Task<T?> QueryFirstOrDefaultAsync<T>(string sql, object? parameters = null);
     Task<T?> ExecuteScalarAsync<T>(string sql, object? parameters = null);
@@ -252,17 +253,28 @@ public class SqlDataService : ISqlDataService
             }
         }
     }
-    private async Task<SqlConnection> OpenConnectionFastAsync()
+    public async Task<SqlConnection> OpenConnectionAsync()
     {
         if (DateTime.UtcNow < _circuitOpenUntil)
         {
             throw new InvalidOperationException("Circuit breaker activo: SQL Server remoto no alcanzable.");
         }
 
-        var connection = new SqlConnection(_connectionString);
+        var session = _services.GetService<SessionStateService>();
+        var esSuperadministrador = session?.EsSuperadministrador == true;
+        var usuario = session?.IdUser ?? 0;
+        var localidad = session?.Localidad ?? 0;
+        var connection = new SqlConnection(esSuperadministrador
+            ? new SqlConnectionStringBuilder(_connectionString) { ApplicationName = "ForVets.Superadmin" }.ConnectionString
+            : _connectionString);
         try
         {
             await connection.OpenAsync();
+            if (esSuperadministrador)
+                await connection.ExecuteAsync("""
+                    EXEC sys.sp_set_session_context @key=N'ForVets.Superadmin', @value=@Usuario;
+                    EXEC sys.sp_set_session_context @key=N'ForVets.Localidad', @value=@Localidad;
+                    """, new { Usuario = usuario, Localidad = localidad }, commandTimeout: 15);
             EnsureSchemaCompatibility(connection);
             return connection;
         }
@@ -296,7 +308,7 @@ public class SqlDataService : ISqlDataService
     {
         return await ExecuteWithDeadlockRetryAsync(async () =>
         {
-            await using var connection = await OpenConnectionFastAsync();
+            await using var connection = await OpenConnectionAsync();
             return await connection.QueryAsync<T>(sql, parameters, commandTimeout: 15);
         });
     }
@@ -305,7 +317,7 @@ public class SqlDataService : ISqlDataService
     {
         return await ExecuteWithDeadlockRetryAsync(async () =>
         {
-            await using var connection = await OpenConnectionFastAsync();
+            await using var connection = await OpenConnectionAsync();
             return await connection.QueryFirstOrDefaultAsync<T>(sql, parameters, commandTimeout: 15);
         });
     }
@@ -314,7 +326,7 @@ public class SqlDataService : ISqlDataService
     {
         return await ExecuteWithDeadlockRetryAsync(async () =>
         {
-            await using var connection = await OpenConnectionFastAsync();
+            await using var connection = await OpenConnectionAsync();
             return await connection.ExecuteScalarAsync<T>(sql, parameters, commandTimeout: 15);
         });
     }
@@ -325,7 +337,7 @@ public class SqlDataService : ISqlDataService
         {
             return await ExecuteWithDeadlockRetryAsync(async () =>
             {
-                await using var connection = await OpenConnectionFastAsync();
+                await using var connection = await OpenConnectionAsync();
                 return await connection.ExecuteAsync(sql, parameters, commandTimeout: 15);
             });
         }
@@ -342,7 +354,7 @@ public class SqlDataService : ISqlDataService
         {
             return await ExecuteWithDeadlockRetryAsync(async () =>
             {
-                await using var connection = await OpenConnectionFastAsync();
+                await using var connection = await OpenConnectionAsync();
                 await using var transaction = await connection.BeginTransactionAsync();
                 int total = 0;
                 try
@@ -373,7 +385,7 @@ public class SqlDataService : ISqlDataService
         return await ExecuteWithDeadlockRetryAsync(async () =>
         {
             var dt = new DataTable();
-            await using var connection = await OpenConnectionFastAsync();
+            await using var connection = await OpenConnectionAsync();
             await using var cmd = new SqlCommand(sql, connection) { CommandTimeout = 15 };
             if (parameters is { Length: > 0 })
             {
@@ -397,10 +409,12 @@ public class SqlDataService : ISqlDataService
 
         const string sql = @"
             INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa, idLocalidad)
-            SELECT @Detalle, @IdUser, @FechaMod, @Ip, @Hostname, u.idEmpresa, l.loc_id
+            SELECT @Detalle, @IdUser, @FechaMod, @Ip, @Hostname, COALESCE(l.idEmpresa, u.idEmpresa), l.loc_id
             FROM (VALUES (@IdUser)) actor(Id)
             LEFT JOIN dbo.vt_usuarios u ON u.user_numero = actor.Id
-            LEFT JOIN dbo.vt_localidades l ON l.loc_id = @IdLocalidad AND l.idEmpresa = u.idEmpresa";
+            LEFT JOIN dbo.vt_tipos_usuarios r ON r.tipuser_numero = u.user_tipouser_numero
+            LEFT JOIN dbo.vt_localidades l ON l.loc_id = @IdLocalidad
+                AND (l.idEmpresa = u.idEmpresa OR r.tipuser_es_superadmin = 1)";
 
         return await ExecuteAsync(sql, new
         {

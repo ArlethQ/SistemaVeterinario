@@ -9,7 +9,7 @@ internal static class AlcanceFacturacionVeterinaria
     internal static Task<int?> ObtenerTitularVinculadoAsync(ISqlDataService db, SessionStateService session) =>
         db.QueryFirstOrDefaultAsync<int?>("""
             SELECT e.IdTitular
-            FROM dbo.vt_usuarios u
+            FROM dbo.vt_usuarioContexto u
             JOIN dbo.vt_localidades l ON l.loc_id = @Localidad AND l.idEmpresa = u.idEmpresa
             JOIN dbo.EMPRESA e ON e.idEmpresa = l.idEmpresa
             JOIN dbo.Usuarios titular ON titular.IdUsuario = e.IdTitular AND titular.Estado = 1
@@ -18,7 +18,7 @@ internal static class AlcanceFacturacionVeterinaria
               AND ISNULL(l.loc_estado, 'A') = 'A' AND e.estado = 1 AND a.estado = 1 AND a.Suspendido = 0
               AND (
                   e.IdTitular = u.idUsuarioFacturacion
-                  OR (u.idUsuarioFacturacion IS NULL AND LOWER(RTRIM(u.user_login)) = 'admin'
+                  OR (u.idUsuarioFacturacion IS NULL AND (u.EsSuperadministrador = 1 OR LOWER(RTRIM(u.user_login)) = 'admin')
                       AND EXISTS (
                           SELECT 1 FROM dbo.ECONTAX_USUARIO_CONTEXTO contextoLocal
                           WHERE contextoLocal.id_usuario = @BaseUsuario + l.loc_id
@@ -40,7 +40,7 @@ internal static class AlcanceFacturacionVeterinaria
 
         return (await db.QueryAsync<int>("""
             SELECT CONVERT(int, @BaseUsuario + s.loc_id)
-            FROM dbo.vt_usuarios u
+            FROM dbo.vt_usuarioContexto u
             JOIN dbo.vt_localidades l ON l.loc_id = @Localidad
             JOIN dbo.vt_localidades s ON s.idEmpresa = l.idEmpresa
                 OR (l.idEmpresa IS NULL AND s.loc_id = l.loc_id)

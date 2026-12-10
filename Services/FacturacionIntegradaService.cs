@@ -86,7 +86,7 @@ public sealed class FacturacionIntegradaService(
             SELECT @Identificacion = NULLIF(LTRIM(RTRIM(pa_cedula)), '')
             FROM dbo.vt_clientes WITH (UPDLOCK, HOLDLOCK)
             WHERE pa_codigo = @PaCodigo
-              AND EXISTS (SELECT 1 FROM dbo.vt_usuarios actor JOIN dbo.EMPRESA e ON e.idEmpresa=actor.idEmpresa AND e.estado=1
+              AND EXISTS (SELECT 1 FROM dbo.vt_usuarioContexto actor JOIN dbo.EMPRESA e ON e.idEmpresa=actor.idEmpresa AND e.estado=1
                   WHERE actor.user_numero=@Actor AND actor.user_estado='A' AND actor.idEmpresa=vt_clientes.idEmpresa);
 
             IF @@ROWCOUNT = 0
@@ -141,7 +141,7 @@ public sealed class FacturacionIntegradaService(
                     1
                 FROM dbo.vt_clientes
                 WHERE pa_codigo = @PaCodigo
-              AND EXISTS (SELECT 1 FROM dbo.vt_usuarios actor JOIN dbo.EMPRESA e ON e.idEmpresa=actor.idEmpresa AND e.estado=1
+              AND EXISTS (SELECT 1 FROM dbo.vt_usuarioContexto actor JOIN dbo.EMPRESA e ON e.idEmpresa=actor.idEmpresa AND e.estado=1
                   WHERE actor.user_numero=@Actor AND actor.user_estado='A' AND actor.idEmpresa=vt_clientes.idEmpresa);
 
                 SET @CodCliente = CONVERT(INT, SCOPE_IDENTITY());
@@ -215,7 +215,7 @@ public sealed class FacturacionIntegradaService(
             SELECT TOP (@Limite) pa_codigo
             FROM dbo.vt_clientes
             WHERE ISNULL(pa_estado,'A')='A'
-              AND EXISTS (SELECT 1 FROM dbo.vt_usuarios actor JOIN dbo.EMPRESA e ON e.idEmpresa=actor.idEmpresa AND e.estado=1
+              AND EXISTS (SELECT 1 FROM dbo.vt_usuarioContexto actor JOIN dbo.EMPRESA e ON e.idEmpresa=actor.idEmpresa AND e.estado=1
                   WHERE actor.user_numero=@Actor AND actor.user_estado='A' AND actor.idEmpresa=vt_clientes.idEmpresa)
               AND (LTRIM(RTRIM(ISNULL(pa_cedula,''))) LIKE '%' + @Filtro + '%'
                    OR LTRIM(RTRIM(CONCAT(ISNULL(pa_nombres,''),' ',ISNULL(pa_apellidos,'')))) LIKE '%' + @Filtro + '%'
@@ -238,7 +238,7 @@ public sealed class FacturacionIntegradaService(
             SELECT DISTINCT LTRIM(RTRIM(p.ruc))
             FROM dbo.PROVEEDORES p
             WHERE ISNULL(p.estado, 1) = 1
-              AND EXISTS (SELECT 1 FROM dbo.vt_usuarios u JOIN dbo.EMPRESA e ON e.idEmpresa = u.idEmpresa AND e.estado = 1
+              AND EXISTS (SELECT 1 FROM dbo.vt_usuarioContexto u JOIN dbo.EMPRESA e ON e.idEmpresa = u.idEmpresa AND e.estado = 1
                   WHERE u.user_numero = @Actor AND u.user_estado = 'A' AND u.idEmpresa = p.idEmpresa)
               AND LTRIM(RTRIM(ISNULL(p.ruc, ''))) <> ''
               AND NOT EXISTS (

@@ -1,0 +1,42 @@
+@inherits LayoutComponentBase
+@inject SessionStateService Session
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<div class="global-shell">
+    <aside class="global-sidebar">
+        <a class="global-brand" href="/superadministracion">
+            <img src="/favicon.png" alt="" />
+            <span><strong>e-ForVets</strong><small>Superadministración</small></span>
+        </a>
+        <nav class="global-menu" aria-label="Menú de superadministración">
+            <NavLink href="/superadministracion" Match="NavLinkMatch.All"><i class="bi bi-house-door" aria-hidden="true"></i> Inicio</NavLink>
+            <NavLink href="/administracion/empresas"><i class="bi bi-buildings" aria-hidden="true"></i> Empresas</NavLink>
+            <NavLink href="/administracion/superadministradores"><i class="bi bi-people" aria-hidden="true"></i> Superadministradores</NavLink>
+            <NavLink href="/seleccionar-contexto"><i class="bi bi-geo-alt" aria-hidden="true"></i> Portal de hospitales</NavLink>
+        </nav>
+    </aside>
+    <div class="global-workspace">
+        <header class="global-header">
+            <div class="global-user">
+                <span class="global-avatar" aria-hidden="true">@Session.Iniciales</span>
+                <span><strong>@Session.NombreUsuario</strong><small>Superadministrador</small></span>
+            </div>
+            <button class="global-signout" type="button" @onclick="CerrarSesionAsync">
+                <i class="bi bi-box-arrow-right" aria-hidden="true"></i> Cerrar sesión
+            </button>
+        </header>
+        <main class="global-content">@Body</main>
+    </div>
+</div>
+
+@code {
+    private async Task CerrarSesionAsync()
+    {
+        try { await JS.InvokeVoidAsync("hosvetSessionWatcher.detener"); }
+        catch (JSException) { }
+
+        await Session.LogoutAsync();
+        Nav.NavigateTo("/login", replace: true);
+    }
+}

@@ -276,9 +276,7 @@ public partial class HospitalizacionService
         if (!_session.IsAuthenticated || _session.IdUser != idUsuario)
             return (false, "No se pudo verificar el usuario de la ficha.");
 
-        var cs = _db.GetConnectionString();
-        await using var connection = new SqlConnection(cs);
-        await connection.OpenAsync();
+        await using var connection = await _db.OpenConnectionAsync();
         await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
 
         try

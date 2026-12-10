@@ -799,8 +799,7 @@ public partial class HospitalizacionService : IHospitalizacionService
                 ("mlh", "MlH"), ("gotas", "Gotas")
             ]);
         }
-        await using var connection = new SqlConnection(_db.GetConnectionString());
-        await connection.OpenAsync();
+        await using var connection = await _db.OpenConnectionAsync();
         await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
         var revision = await SincronizarConsumosFichaAsync(connection, transaction, sheet, idUsuario);
 
@@ -1082,8 +1081,7 @@ public partial class HospitalizacionService : IHospitalizacionService
         AgregarActualizacionMonitoreo(sql, parametros, sheet.FilasMonitoreo);
         sql.Append("COMMIT TRANSACTION;");
 
-        await using var connection = new SqlConnection(_db.GetConnectionString());
-        await connection.OpenAsync();
+        await using var connection = await _db.OpenConnectionAsync();
         var filasActualizadas = await connection.ExecuteAsync(sql.ToString(), parametros, commandTimeout: 15);
         if (filasActualizadas != 24)
             throw new InvalidOperationException($"Se esperaban 24 filas y SQL actualizó {filasActualizadas}.");

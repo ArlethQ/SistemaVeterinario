@@ -43,7 +43,7 @@ internal static class AlcanceEmpresaClinica
 
     internal const string Empresa = """
         SELECT actor.idEmpresa
-        FROM dbo.vt_usuarios actor
+        FROM dbo.vt_usuarioContexto actor
         INNER JOIN dbo.EMPRESA empresa ON empresa.idEmpresa = actor.idEmpresa AND empresa.estado = 1
         WHERE actor.user_numero = @UsuarioEmpresa AND actor.user_estado = 'A'
         """;
@@ -68,7 +68,7 @@ internal static class AlcanceEmpresaClinica
     internal const string Localidades = """
         SELECT l.loc_id
         FROM dbo.vt_localidades l
-        INNER JOIN dbo.vt_usuarios u ON u.idEmpresa = l.idEmpresa
+        INNER JOIN dbo.vt_usuarioContexto u ON u.idEmpresa = l.idEmpresa
         WHERE u.user_numero = @UsuarioEmpresa AND u.user_estado = 'A'
           AND ISNULL(l.loc_estado, 'A') = 'A' AND
         """ + " " + AuthService.AlcanceLocalidadUsuario;
@@ -77,7 +77,7 @@ internal static class AlcanceEmpresaClinica
         SELECT p.mas_nhcl
         FROM dbo.vt_pacientes p
         INNER JOIN dbo.vt_clientes c ON c.pa_codigo = p.mas_idcliente
-        INNER JOIN dbo.vt_usuarios actor ON actor.user_numero = @UsuarioEmpresa AND actor.user_estado = 'A'
+        INNER JOIN dbo.vt_usuarioContexto actor ON actor.user_numero = @UsuarioEmpresa AND actor.user_estado = 'A'
         INNER JOIN dbo.EMPRESA empresa ON empresa.idEmpresa = actor.idEmpresa AND empresa.estado = 1
         WHERE (p.idEmpresa IS NULL OR p.idEmpresa = empresa.idEmpresa)
           AND (c.idEmpresa = empresa.idEmpresa

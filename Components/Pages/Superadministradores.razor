@@ -1,0 +1,119 @@
+@page "/administracion/superadministradores"
+@using System.ComponentModel.DataAnnotations
+@inject SuperadministracionService Superadministracion
+@inject ILogger<Superadministradores> Logger
+
+<PageTitle>Superadministradores | e-ForVets</PageTitle>
+
+<div class="container-fluid py-4">
+    <h1 class="h2">Superadministradores</h1>
+    <p class="text-muted">Cada cuenta tiene acceso a todos los hospitales y sus sucursales activas.</p>
+
+    @if (_mensaje is not null)
+    {
+        <div class="alert @(_error ? "alert-danger" : "alert-success")" role="status">@_mensaje</div>
+    }
+
+    <div class="row g-4">
+        <section class="col-lg-5" aria-labelledby="nueva-cuenta">
+            <h2 class="h5" id="nueva-cuenta">Crear superadministrador</h2>
+            <EditForm Model="_cuenta" OnValidSubmit="CrearAsync">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+                <fieldset disabled="@_guardando">
+                    <div class="mb-3">
+                        <label class="form-label" for="superadmin-nombre">Nombre completo</label>
+                        <InputText class="form-control" id="superadmin-nombre" @bind-Value="_cuenta.Nombre" autocomplete="name" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="superadmin-correo">Correo electrónico</label>
+                        <InputText class="form-control" id="superadmin-correo" type="email" @bind-Value="_cuenta.Correo" autocomplete="off" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="superadmin-clave">Contraseña inicial</label>
+                        <InputText class="form-control" id="superadmin-clave" type="password" @bind-Value="_cuenta.Clave" autocomplete="new-password" aria-describedby="superadmin-clave-ayuda" />
+                        <div class="form-text" id="superadmin-clave-ayuda">Usa al menos 12 caracteres.</div>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Crear superadministrador</button>
+                </fieldset>
+            </EditForm>
+        </section>
+        <section class="col-lg-7" aria-labelledby="cuentas-activas">
+            <h2 class="h5" id="cuentas-activas">Cuentas activas</h2>
+            @if (_cargando)
+            {
+                <p role="status">Cargando cuentas…</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table align-middle">
+                        <thead><tr><th scope="col">Nombre</th><th scope="col">Correo</th></tr></thead>
+                        <tbody>
+                            @foreach (var cuenta in _cuentas)
+                            {
+                                <tr @key="cuenta.Id"><td>@cuenta.Nombre</td><td>@cuenta.Correo</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    </div>
+</div>
+
+@code {
+    private Formulario _cuenta = new();
+    private IReadOnlyList<CuentaSuperadministrador> _cuentas = [];
+    private bool _cargando = true;
+    private bool _guardando;
+    private bool _error;
+    private string? _mensaje;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _cuentas = await Superadministracion.ObtenerCuentasAsync(); }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudieron cargar las cuentas de superadministración.");
+            _error = true;
+            _mensaje = "No se pudo cargar la lista de cuentas.";
+        }
+        finally { _cargando = false; }
+    }
+
+    private async Task CrearAsync()
+    {
+        if (_guardando) return;
+        _guardando = true;
+        try
+        {
+            var error = await Superadministracion.CrearCuentaAsync(_cuenta.Nombre, _cuenta.Correo, _cuenta.Clave);
+            _error = error is not null;
+            _mensaje = error ?? "Superadministrador creado. Ya puede iniciar sesión con su correo.";
+            if (!_error)
+            {
+                _cuenta = new();
+                _cuentas = await Superadministracion.ObtenerCuentasAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudo completar la gestión de la cuenta de superadministración.");
+            _error = true;
+            _mensaje = "No se pudo completar la solicitud. Revisa la lista de cuentas antes de volver a intentar.";
+        }
+        finally
+        {
+            _cuenta.Clave = string.Empty;
+            _guardando = false;
+        }
+    }
+
+    private sealed class Formulario
+    {
+        [Required, StringLength(100)] public string Nombre { get; set; } = string.Empty;
+        [Required, EmailAddress, StringLength(50)] public string Correo { get; set; } = string.Empty;
+        [Required, StringLength(256, MinimumLength = 12)] public string Clave { get; set; } = string.Empty;
+    }
+}

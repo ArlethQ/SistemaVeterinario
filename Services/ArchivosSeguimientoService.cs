@@ -8,7 +8,7 @@ public sealed class ArchivosSeguimientoService(ISqlDataService db, SessionStateS
     private const string EmpresaOrden = """
         SELECT DISTINCT l.idEmpresa FROM dbo.vt_ordenAtencion o
         JOIN dbo.vt_localidades l ON l.loc_id = o.ordenAten_idlocalidad
-        JOIN dbo.vt_usuarios u ON u.idEmpresa = l.idEmpresa
+        JOIN dbo.vt_usuarioContexto u ON u.idEmpresa = l.idEmpresa
         WHERE u.user_numero = @Usuario AND u.user_estado = 'A'
           AND (@Orden = 0 OR o.ordenAten_id = @Orden) AND o.ordenAten_nhcl = @Nhcl
         """;

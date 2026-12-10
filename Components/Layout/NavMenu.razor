@@ -9,6 +9,10 @@
     <label for="menu-toggle" class="menu-toggle-label" aria-label="Abrir o cerrar menú">☰ <span>Menú</span></label>
     <div class="nav-scrollable">
         <nav class="menu-tree" aria-label="Navegación del sistema">
+            @if (Session.EsSuperadministrador)
+            {
+                <NavLink class="menu-link" href="/superadministracion"><MenuIcon Name="security" /><span>Superadministración</span></NavLink>
+            }
             @if (_menusPersonalizados.Count > 0)
             {
                 @foreach (var grupo in _menusPersonalizados.Where(m => !TienePadreVisible(m)).OrderBy(OrdenMenuPersonalizado))
@@ -550,10 +554,6 @@
                     <details>
                         <summary><MenuIcon Name="consultation" /><span>Configuración clínica</span><i>⌄</i></summary>
                         <div class="submenu">
-                            @if (Session.EsAdministradorPlataforma && TienePermiso("administracion/empresas"))
-                            {
-                                <NavLink href="administracion/empresas">Empresas</NavLink>
-                            }
                             @if (TienePermiso("administracion/catalogos"))
                             {
                                 <NavLink href="administracion/catalogos">Catálogos clínicos</NavLink>

@@ -1,0 +1,204 @@
+.hospital-portal {
+    min-height: 100dvh;
+    background: #f1f6fb;
+    color: #122b49;
+}
+
+.portal-container {
+    width: min(1120px, calc(100% - 3rem));
+    margin-inline: auto;
+}
+
+.portal-bar {
+    background: #0d2c4d;
+    color: #fff;
+}
+
+.portal-bar-content,
+.portal-brand,
+.portal-navigation,
+.portal-account,
+.portal-intro {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.portal-bar-content,
+.portal-intro {
+    justify-content: space-between;
+}
+
+.portal-bar-content {
+    min-height: 72px;
+    padding-block: .65rem;
+}
+
+.portal-brand {
+    font-size: 1.2rem;
+    font-weight: 750;
+    gap: .6rem;
+}
+
+.portal-brand img {
+    width: 36px;
+    height: 36px;
+    border-radius: .6rem;
+}
+
+.portal-account strong,
+.portal-account span {
+    display: block;
+    line-height: 1.35;
+}
+
+.portal-account span {
+    color: #b9d5ea;
+    font-size: .78rem;
+}
+
+.portal-signout,
+.portal-home,
+.portal-return,
+.portal-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .55rem;
+    min-height: 42px;
+    padding: .55rem .8rem;
+    border-radius: .55rem;
+    font-weight: 650;
+    text-decoration: none;
+}
+
+.portal-signout {
+    background: transparent;
+    border: 1px solid #5d7896;
+    color: #fff;
+}
+
+.portal-signout:hover { background: #1d415f; }
+.portal-home { color: #fff; background: #204b75; }
+.portal-home:hover { color: #fff; background: #295d8d; }
+
+.portal-content { padding-block: clamp(2rem, 5vw, 4rem); }
+
+.portal-intro {
+    align-items: flex-end;
+    margin-bottom: 1.6rem;
+}
+
+.portal-intro h1 {
+    margin: 0 0 .45rem;
+    font-size: clamp(2rem, 4.5vw, 3rem);
+    font-weight: 760;
+    letter-spacing: -.035em;
+}
+
+.portal-intro p,
+.portal-panel p { color: #47617b; margin-bottom: 0; }
+
+.portal-return { color: #174f7a; }
+.portal-return:hover { background: #e2eef8; }
+
+.portal-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 1rem;
+    align-items: start;
+}
+
+.portal-panel {
+    background: #fff;
+    border: 1px solid #d9e5f0;
+    border-radius: 1rem;
+    padding: clamp(1rem, 2.4vw, 1.65rem);
+    box-shadow: 0 8px 24px #193d6510;
+}
+
+.portal-panel h2 {
+    margin: 0 0 1rem;
+    font-size: 1.17rem;
+    font-weight: 730;
+}
+
+.portal-hospitals,
+.portal-branch-list { display: grid; gap: .65rem; }
+
+.portal-option {
+    display: flex;
+    align-items: center;
+    gap: .8rem;
+    width: 100%;
+    min-height: 68px;
+    padding: .8rem .9rem;
+    background: #fff;
+    border: 1px solid #d7e3ed;
+    border-radius: .65rem;
+    color: #122b49;
+    text-align: left;
+}
+
+.portal-option:hover:not(:disabled) { background: #f4f9fd; border-color: #8daec8; }
+.portal-option[aria-pressed="true"] { background: #eaf5ff; border-color: #2878ad; }
+.portal-option:focus-visible,
+.portal-primary:focus-visible,
+.portal-signout:focus-visible,
+.portal-home:focus-visible,
+.portal-return:focus-visible { outline: 3px solid #28a1dc; outline-offset: 3px; }
+
+.portal-option-icon {
+    display: grid;
+    place-items: center;
+    flex: 0 0 42px;
+    height: 42px;
+    border-radius: .55rem;
+    background: #e4eff9;
+    color: #185b88;
+    font-size: 1.15rem;
+}
+
+.portal-option-copy { flex: 1; }
+.portal-option-copy strong,
+.portal-option-copy small { display: block; overflow-wrap: anywhere; }
+.portal-option-copy small { color: #47617b; }
+.portal-option-arrow,
+.portal-branch > i { color: #236491; }
+.portal-branch { min-height: 50px; }
+.portal-branch strong { overflow-wrap: anywhere; }
+
+.portal-current {
+    margin-left: auto;
+    color: #146654;
+    white-space: nowrap;
+}
+
+.portal-primary {
+    background: #0c6092;
+    color: #fff;
+    border: 1px solid transparent;
+}
+
+.portal-branches .portal-primary { margin-top: 1rem; }
+.portal-primary:hover:not(:disabled) { background: #08496f; }
+.portal-primary:disabled { background: #e6edf3; color: #4f6478; }
+
+.portal-empty {
+    display: grid;
+    justify-items: center;
+    gap: .45rem;
+    padding: 1.25rem .75rem;
+    border: 1px dashed #b7cbdc;
+    border-radius: .65rem;
+    text-align: center;
+}
+
+.portal-empty i { color: #236491; font-size: 1.4rem; }
+
+@media (max-width: 700px) {
+    .portal-container { width: calc(100% - 2rem); }
+    .portal-columns { grid-template-columns: 1fr; }
+    .portal-intro { align-items: flex-start; flex-direction: column; }
+    .portal-bar-content, .portal-account { flex-wrap: wrap; }
+}

@@ -570,7 +570,7 @@ public class ConsultaExternaService : IConsultaExternaService
                     INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa, idLocalidad)
                     VALUES (CONCAT('Triaje de ingreso completado Orden #', @MedOrden),
                         @MedIdUser, GETDATE(), '127.0.0.1', 'BlazorClient',
-                        (SELECT idEmpresa FROM dbo.vt_usuarios WHERE user_numero = @MedIdUser),
+                        (SELECT idEmpresa FROM dbo.vt_usuarioContexto WHERE user_numero = @MedIdUser),
                         (SELECT ordenAten_idlocalidad FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @MedOrden));", dto));
             }
 
@@ -742,7 +742,7 @@ public class ConsultaExternaService : IConsultaExternaService
                     INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa, idLocalidad)
                     VALUES (CONCAT('Ficha MÃ©dica SOAP guardada Orden #', @MedOrden, ' NHCL #', @MedNhcl),
                         @MedIdUser, GETDATE(), '127.0.0.1', 'BlazorClient',
-                        (SELECT idEmpresa FROM dbo.vt_usuarios WHERE user_numero = @MedIdUser),
+                        (SELECT idEmpresa FROM dbo.vt_usuarioContexto WHERE user_numero = @MedIdUser),
                         (SELECT ordenAten_idlocalidad FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @MedOrden));", dto));
             }
 
