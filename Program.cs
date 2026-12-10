@@ -288,14 +288,27 @@ var ambitoCertificados = builder.Environment.IsProduction()
     : $"{builder.Environment.EnvironmentName}/{Environment.MachineName}";
 var rutaCertificadosConfigurada = builder.Configuration["FirmaClinica:DirectorioCertificados"];
 var rutaBaseFacturacion = builder.Configuration["FirmaInfoApi:RutaFirmasBase"]?.Trim();
+var usaAlmacenEnProyecto = builder.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(rutaCertificadosConfigurada);
+var datosLocales = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+var rutaLocalAnterior = string.IsNullOrWhiteSpace(datosLocales) ? null
+    : Path.Combine(datosLocales, "HosvetKardex", "FirmaClinica", ambitoCertificados);
 builder.Services.AddSingleton(new AlmacenCertificadosClinicos(ambitoCertificados, () =>
 {
+    if (usaAlmacenEnProyecto)
+    {
+        var rutaProyecto = Path.Combine(builder.Environment.ContentRootPath, "App_Data", "FirmasClinicas",
+            "AlmacenCertificados", ambitoCertificados);
+        if (EstaDentroDe(rutaProyecto, builder.Environment.WebRootPath))
+            throw new AlmacenCertificadosSinConfigurarException();
+
+        return rutaProyecto;
+    }
+
     var ruta = rutaCertificadosConfigurada;
     if (string.IsNullOrWhiteSpace(ruta))
     {
-        var datosLocales = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        if (!string.IsNullOrWhiteSpace(datosLocales))
-            ruta = Path.Combine(datosLocales, "HosvetKardex", "FirmaClinica", ambitoCertificados);
+        if (rutaLocalAnterior is not null)
+            ruta = rutaLocalAnterior;
         else if (!string.IsNullOrWhiteSpace(directorioDatosConfigurado))
             ruta = Path.Combine(directorioFirmasClinicas, "AlmacenCertificados", ambitoCertificados);
         else if (!string.IsNullOrWhiteSpace(rutaBaseFacturacion) &&
@@ -312,7 +325,7 @@ builder.Services.AddSingleton(new AlmacenCertificadosClinicos(ambitoCertificados
     }
 
     return DirectorioPrivado(ruta, "FirmaClinica:DirectorioCertificados");
-}));
+}, usaAlmacenEnProyecto ? rutaLocalAnterior : null));
 builder.Services.AddScoped<CertificadosClinicosService>();
 
 string DirectorioPrivado(string ruta, string clave)
