@@ -225,7 +225,7 @@ else
                         </div>
                         @if (firmado && !string.IsNullOrWhiteSpace(d.Autorizacion?.ArchivoUrl))
                         {
-                            var comDocQuir = ArchivoComentarioHelper.ObtenerComentarioPorUrl(Env.WebRootPath, d.Autorizacion.ArchivoUrl);
+                            var comDocQuir = ArchivoComentarioHelper.ObtenerComentarioPorUrl(AlmacenClinicoPrivado.RaizDeArchivo(Env, d.Autorizacion.ArchivoUrl), d.Autorizacion.ArchivoUrl);
                             if (_urlEditandoComentarioDocQuir == d.Autorizacion.ArchivoUrl)
                             {
                                 <div class="input-group input-group-sm w-100 mt-1">
@@ -3200,13 +3200,13 @@ else
     private void IniciarEditarComentarioDocQuir(string archivoUrl)
     {
         _urlEditandoComentarioDocQuir = archivoUrl;
-        _textoEditandoComentarioDocQuir = ArchivoComentarioHelper.ObtenerComentarioPorUrl(Env.WebRootPath, archivoUrl) ?? string.Empty;
+        _textoEditandoComentarioDocQuir = ArchivoComentarioHelper.ObtenerComentarioPorUrl(AlmacenClinicoPrivado.RaizDeArchivo(Env, archivoUrl), archivoUrl) ?? string.Empty;
     }
 
     private void GuardarComentarioDocQuir()
     {
         if (string.IsNullOrWhiteSpace(_urlEditandoComentarioDocQuir)) return;
-        ArchivoComentarioHelper.GuardarComentarioPorUrl(Env.WebRootPath, _urlEditandoComentarioDocQuir, _textoEditandoComentarioDocQuir);
+        ArchivoComentarioHelper.GuardarComentarioPorUrl(AlmacenClinicoPrivado.RaizDeArchivo(Env, _urlEditandoComentarioDocQuir), _urlEditandoComentarioDocQuir, _textoEditandoComentarioDocQuir);
         _urlEditandoComentarioDocQuir = null;
         _textoEditandoComentarioDocQuir = string.Empty;
     }
@@ -3787,16 +3787,8 @@ else
         {
             var file = e.File;
             if (file is null || file.Size > 5 * 1024 * 1024) return;
-            var uploadsFolder = Path.Combine(Env.WebRootPath, "imagenes", "documentos");
-            if (!Directory.Exists(uploadsFolder)) Directory.CreateDirectory(uploadsFolder);
-            var ext = Path.GetExtension(file.Name);
-            if (string.IsNullOrWhiteSpace(ext)) ext = ".png";
-            var fileName = $"doc_img_{Guid.NewGuid():N}{ext}";
-            var filePath = Path.Combine(uploadsFolder, fileName);
-            await using (var stream = file.OpenReadStream(maxAllowedSize: 5 * 1024 * 1024))
-            await using (var fs = new FileStream(filePath, FileMode.Create))
-                await stream.CopyToAsync(fs);
-            await JS.InvokeVoidAsync("hosvetEditor.insertImage", "editorDocMonAnest", $"/imagenes/documentos/{fileName}");
+            var url = await AlmacenClinicoPrivado.GuardarImagenConsentimientoAsync(Env, Nhcl, file, 5 * 1024 * 1024);
+            await JS.InvokeVoidAsync("hosvetEditor.insertImage", "editorDocMonAnest", url);
         }
         catch (Exception ex)
         {
@@ -3860,7 +3852,7 @@ else
                 return;
             }
 
-            var uploadsFolder = Path.Combine(Env.WebRootPath, "archivosPacientes", Nhcl.ToString(), "autorizaciones");
+            var uploadsFolder = AlmacenClinicoPrivado.DirectorioAutorizaciones(Env, Nhcl);
             if (!Directory.Exists(uploadsFolder)) Directory.CreateDirectory(uploadsFolder);
             var ext = Path.GetExtension(file.Name).ToLowerInvariant();
             if (string.IsNullOrWhiteSpace(ext)) ext = ".pdf";

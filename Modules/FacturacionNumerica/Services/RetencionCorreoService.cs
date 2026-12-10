@@ -356,21 +356,21 @@ public class RetencionCorreoService
             if (Path.IsPathFullyQualified(rutaXmlExistente) && File.Exists(rutaXmlExistente))
                 return rutaXmlExistente;
 
-            var rutaDesdeNombre = Path.Combine(ObtenerWebRootPath(), "comprobantes", "generados", rutaXmlExistente);
+            var rutaDesdeNombre = ArchivosComprobantes.Existente(_env.ContentRootPath, ObtenerWebRootPath(), "comprobantes", "generados", rutaXmlExistente);
             if (File.Exists(rutaDesdeNombre))
                 return rutaDesdeNombre;
         }
 
         if (!string.IsNullOrWhiteSpace(retencion.NombreXml))
         {
-            var rutaPorNombre = Path.Combine(ObtenerWebRootPath(), "comprobantes", "generados", retencion.NombreXml);
+            var rutaPorNombre = ArchivosComprobantes.Existente(_env.ContentRootPath, ObtenerWebRootPath(), "comprobantes", "generados", retencion.NombreXml);
             if (File.Exists(rutaPorNombre))
                 return rutaPorNombre;
         }
 
         if (!string.IsNullOrWhiteSpace(retencion.Clave))
         {
-            var rutaFallback = Path.Combine(ObtenerWebRootPath(), "comprobantes", "generados", $"RET_{retencion.Clave}.xml");
+            var rutaFallback = ArchivosComprobantes.Existente(_env.ContentRootPath, ObtenerWebRootPath(), "comprobantes", "generados", $"RET_{retencion.Clave}.xml");
             if (File.Exists(rutaFallback))
                 return rutaFallback;
         }

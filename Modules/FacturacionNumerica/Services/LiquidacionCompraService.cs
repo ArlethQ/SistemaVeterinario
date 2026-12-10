@@ -2764,22 +2764,12 @@ public class LiquidacionCompraService
 
     private static string ConstruirLiquidacionXmlRutaLocal(string claveAcceso)
     {
-        return Path.Combine(
-            Directory.GetCurrentDirectory(),
-            "wwwroot",
-            "comprobantes",
-            "liquidaciones",
-            $"LIQ_{claveAcceso.Trim()}.xml");
+        return ArchivosComprobantes.Existente(Directory.GetCurrentDirectory(), Path.Combine(Directory.GetCurrentDirectory(), "wwwroot"), "comprobantes", "liquidaciones", $"LIQ_{claveAcceso.Trim()}.xml");
     }
 
     private static string ConstruirLiquidacionPdfRutaLocal(string claveAcceso, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
     {
-        return Path.Combine(
-            Directory.GetCurrentDirectory(),
-            "wwwroot",
-            "comprobantes",
-            "liquidaciones",
-            $"LIQ_{claveAcceso.Trim()}{formato.ObtenerSufijoArchivo()}.pdf");
+        return ArchivosComprobantes.Privado(Directory.GetCurrentDirectory(), "comprobantes", "liquidaciones", $"LIQ_{claveAcceso.Trim()}{formato.ObtenerSufijoArchivo()}.pdf");
     }
 
     private static bool LiquidacionCompraEstaAutorizada(string? autorizado, string? estadoSri)

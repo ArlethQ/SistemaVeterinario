@@ -469,7 +469,7 @@
                         <div class="list-group list-group-flush border rounded">
                             @foreach (var doc in docsFirmadosOrden)
                             {
-                                var comDoc = ArchivoComentarioHelper.ObtenerComentarioPorUrl(Environment.WebRootPath, doc.ArchivoUrl!);
+                                var comDoc = ArchivoComentarioHelper.ObtenerComentarioPorUrl(AlmacenClinicoPrivado.RaizDeArchivo(Environment, doc.ArchivoUrl), doc.ArchivoUrl);
                                 <div class="list-group-item py-2 px-3 small">
                                     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
                                         <div class="d-flex align-items-center gap-2 text-truncate" style="max-width: 65%;">
@@ -611,7 +611,7 @@
                                         <td>
                                             @if (!string.IsNullOrEmpty(a.ArchivoUrl))
                                             {
-                                                var comAuth = ArchivoComentarioHelper.ObtenerComentarioPorUrl(Environment.WebRootPath, a.ArchivoUrl);
+                                                var comAuth = ArchivoComentarioHelper.ObtenerComentarioPorUrl(AlmacenClinicoPrivado.RaizDeArchivo(Environment, a.ArchivoUrl), a.ArchivoUrl);
                                                 <div class="d-flex align-items-center gap-1 flex-wrap">
                                                     <a href="@a.ArchivoUrl" target="_blank" class="btn btn-xs btn-outline-success py-1 px-2 d-inline-flex align-items-center text-truncate shadow-sm" style="max-width: 240px;" title="Ver o descargar archivo firmado (@a.ArchivoNombre)">
                                                         @if (a.ArchivoNombre?.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) == true)
@@ -956,24 +956,7 @@
                 return;
             }
 
-            string uploadsFolder = Path.Combine(Environment.WebRootPath, "imagenes", "documentos");
-            if (!Directory.Exists(uploadsFolder))
-            {
-                Directory.CreateDirectory(uploadsFolder);
-            }
-
-            string ext = Path.GetExtension(file.Name).ToLowerInvariant();
-            if (string.IsNullOrWhiteSpace(ext)) ext = ".png";
-            string fileName = $"{DateTime.Now:yyyyMMddHHmmss}_{Guid.NewGuid().ToString("N")[..6]}{ext}";
-            string filePath = Path.Combine(uploadsFolder, fileName);
-
-            await using (var stream = file.OpenReadStream(maxAllowedSize: 15 * 1024 * 1024))
-            await using (var fs = new FileStream(filePath, FileMode.Create))
-            {
-                await stream.CopyToAsync(fs);
-            }
-
-            string imgUrl = $"/imagenes/documentos/{fileName}";
+            var imgUrl = await AlmacenClinicoPrivado.GuardarImagenConsentimientoAsync(Environment, Nhcl, file, 15 * 1024 * 1024);
             await JS.InvokeVoidAsync("hosvetEditor.insertImage", "editorDocVisual", imgUrl);
             await SincronizarDesdeEditorVisualAsync();
 
@@ -1313,7 +1296,7 @@
             !nombre.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("El PDF no corresponde al consentimiento seleccionado.");
 
-        var ruta = Path.Combine(Environment.WebRootPath, "archivosPacientes", item.Nhcl.ToString(), "autorizaciones", nombre);
+        var ruta = Path.Combine(AlmacenClinicoPrivado.RaizDeArchivo(Environment, url), "archivosPacientes", item.Nhcl.ToString(), "autorizaciones", nombre);
         var archivo = new FileInfo(ruta);
         if (!archivo.Exists || archivo.Length is 0 or > 10 * 1024 * 1024)
             throw new InvalidOperationException("El PDF adjunto debe existir y pesar hasta 10 MB.");
@@ -1349,7 +1332,7 @@
         if (file.Size > 25 * 1024 * 1024)
             throw new InvalidOperationException($"El archivo '{file.Name}' supera el límite de 25MB.");
 
-        string uploadsFolder = Path.Combine(Environment.WebRootPath, "archivosPacientes", nhcl.ToString(), "autorizaciones");
+        string uploadsFolder = AlmacenClinicoPrivado.DirectorioAutorizaciones(Environment, nhcl);
         if (!Directory.Exists(uploadsFolder))
             Directory.CreateDirectory(uploadsFolder);
 
@@ -1497,7 +1480,7 @@
     private void GuardarComentarioAuth()
     {
         if (string.IsNullOrWhiteSpace(_urlEditandoComentarioAuth)) return;
-        ArchivoComentarioHelper.GuardarComentarioPorUrl(Environment.WebRootPath, _urlEditandoComentarioAuth, _textoEditandoComentarioAuth);
+        ArchivoComentarioHelper.GuardarComentarioPorUrl(AlmacenClinicoPrivado.RaizDeArchivo(Environment, _urlEditandoComentarioAuth), _urlEditandoComentarioAuth, _textoEditandoComentarioAuth);
         _urlEditandoComentarioAuth = null;
         _textoEditandoComentarioAuth = string.Empty;
     }
@@ -1509,7 +1492,7 @@
             if (!string.IsNullOrEmpty(item.ArchivoUrl))
             {
                 string rel = item.ArchivoUrl.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
-                string physicalPath = Path.Combine(Environment.WebRootPath, rel);
+                string physicalPath = Path.Combine(AlmacenClinicoPrivado.RaizDeArchivo(Environment, item.ArchivoUrl), rel);
                 if (File.Exists(physicalPath))
                 {
                     File.Delete(physicalPath);

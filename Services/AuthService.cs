@@ -1,6 +1,7 @@
 using HosvetKardex.Web.Data;
 using HosvetKardex.Web.Models;
 using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage;
+using Microsoft.JSInterop;
 
 namespace HosvetKardex.Web.Services;
 
@@ -11,15 +12,21 @@ public class SessionStateService
     private readonly ProtectedLocalStorage _storage;
     private readonly SessionControlService _control;
     private readonly ISqlDataService _sql;
+    private readonly SesionesDocumentos _documentos;
+    private readonly IJSRuntime _js;
+    private Guid _sesionDocumentos;
     private DateTimeOffset? _lastActivityUtc;
     private DateTimeOffset _sessionIssuedUtc;
     private bool _esSuperadministrador;
 
-    public SessionStateService(ProtectedLocalStorage storage, SessionControlService control, ISqlDataService sql)
+    public SessionStateService(ProtectedLocalStorage storage, SessionControlService control, ISqlDataService sql,
+        SesionesDocumentos documentos, IJSRuntime js)
     {
         _storage = storage;
         _control = control;
         _sql = sql;
+        _documentos = documentos;
+        _js = js;
     }
 
     public int IdUser { get; private set; }
@@ -211,6 +218,7 @@ public class SessionStateService
             }
             _lastActivityUtc = saved.ExpiresUtc - SessionTimeout;
             _sessionIssuedUtc = saved.IssuedUtc ?? _lastActivityUtc.Value;
+            _sesionDocumentos = saved.SesionDocumentos;
             if (_control.IsUserRevoked(IdUser, _sessionIssuedUtc))
             {
                 ClearSession();
@@ -292,15 +300,41 @@ public class SessionStateService
 
     private async Task SaveAsync()
     {
+        if (_sesionDocumentos == Guid.Empty) _sesionDocumentos = Guid.NewGuid();
+        var expiracion = _lastActivityUtc!.Value.Add(SessionTimeout);
+        _documentos.Guardar(_sesionDocumentos,
+            new SesionDocumento(IdUser, Localidad, EmpresaId, _esSuperadministrador, _sessionIssuedUtc), expiracion);
         _lastPersistedUtc = DateTimeOffset.UtcNow;
         await _storage.SetAsync(StorageKey, new PersistedSession(
             IdUser, TipoUser, EspUser, Localidad, LocalidadDescripcion, Apostrofe,
-            LoginUser, NombreUsuario, Iniciales, DateTimeOffset.UtcNow.Add(SessionTimeout), _sessionIssuedUtc,
-            _control.ServerInstanceId, _esSuperadministrador, EmpresaId));
+            LoginUser, NombreUsuario, Iniciales, expiracion, _sessionIssuedUtc,
+            _control.ServerInstanceId, _esSuperadministrador, EmpresaId, _sesionDocumentos));
+        await _js.InvokeVoidAsync("hosvetDocumentos.iniciarSesion", _sesionDocumentos.ToString("N"));
+    }
+
+    internal async Task<bool> RestaurarParaDocumentosAsync(SesionDocumento sesion)
+    {
+        if (sesion.Localidad <= 0 || _control.IsUserRevoked(sesion.Usuario, sesion.Inicio)) return false;
+        if (sesion.Superadministrador)
+        {
+            if (sesion.Empresa is not int empresa || await ObtenerContextoAsync(sesion.Usuario, empresa, sesion.Localidad) is null)
+                return false;
+        }
+        else if (!await TieneAccesoLocalidadAsync(sesion.Usuario, sesion.Localidad)) return false;
+
+        IdUser = sesion.Usuario;
+        Localidad = sesion.Localidad;
+        EmpresaId = sesion.Empresa;
+        _esSuperadministrador = sesion.Superadministrador;
+        _sessionIssuedUtc = sesion.Inicio;
+        _lastActivityUtc = DateTimeOffset.UtcNow;
+        return true;
     }
 
     private void ClearSession()
     {
+        _documentos.Cerrar(_sesionDocumentos);
+        _sesionDocumentos = Guid.Empty;
         IdUser = 0;
         TipoUser = 0;
         Localidad = 0;
@@ -327,7 +361,7 @@ public class SessionStateService
         int IdUser, int TipoUser, int EspUser, int Localidad, string LocalidadDescripcion,
         string Apostrofe, string LoginUser, string NombreUsuario, string Iniciales,
         DateTimeOffset ExpiresUtc, DateTimeOffset? IssuedUtc = null, string? ServerInstanceId = null,
-        bool EsSuperadministrador = false, int? EmpresaId = null);
+        bool EsSuperadministrador = false, int? EmpresaId = null, Guid SesionDocumentos = default);
 }
 
 public interface IAuthService
@@ -342,7 +376,7 @@ public interface IAuthService
     Task<HashSet<int>> ObtenerAccesosRolAsync(int idRol);
     Task<bool> GuardarRolConPermisosAsync(RolUsuarioModel rol, IReadOnlyCollection<int> menuIds, int adminId);
     Task<(bool Exito, string Mensaje)> EliminarRolAsync(int idRol, int adminId);
-    Task<PermisosNavegacion> ObtenerPermisosNavegacionAsync(string ruta);
+    Task<PermisosNavegacion> ObtenerPermisosNavegacionAsync(string? ruta);
     Task<(bool Puede, string Motivo)> ValidarCambioRolUsuarioAsync(int idUser, int nuevoRolId, IReadOnlyCollection<int>? nuevasEspecialidades = null);
     Task<(bool Exito, string Mensaje)> GuardarRolYAccesosAsync(int idUser, int tipoUser, IReadOnlyCollection<int> menuIds, int adminId, bool usarPermisosRol = false);
     Task<bool> GuardarRolAsync(RolUsuarioModel rol, int adminId);
@@ -1094,7 +1128,7 @@ public class AuthService : IAuthService
         catch { return []; }
     }
 
-    public async Task<PermisosNavegacion> ObtenerPermisosNavegacionAsync(string ruta)
+    public async Task<PermisosNavegacion> ObtenerPermisosNavegacionAsync(string? ruta)
     {
         if (!_session.IsAuthenticated) return new(0, []);
 
@@ -1102,7 +1136,7 @@ public class AuthService : IAuthService
         var cached = _session.ObtenerPermisosCache(usuario);
         if (cached is not null)
         {
-            if (!cached.Permite(ruta))
+            if (ruta is not null && !cached.Permite(ruta))
                 await _sql.RegistrarBitacoraAsync($"Acceso denegado a ruta: {ruta}", usuario);
             return cached;
         }
@@ -1110,7 +1144,7 @@ public class AuthService : IAuthService
         int rol = await ObtenerRolActivoAsync(usuario);
         if (rol <= 0)
         {
-            await _session.LogoutAsync();
+            if (ruta is not null) await _session.LogoutAsync();
             return new(0, []);
         }
         var menus = rol > 1 ? await ObtenerMenuUsuarioAsync(usuario, rol) : [];
@@ -1119,7 +1153,7 @@ public class AuthService : IAuthService
             WHERE tipuser_numero = @Rol AND (tipuser_numero = 11 OR UPPER(tipuser_descripcion) LIKE '%AUXILIAR%' OR UPPER(tipuser_descripcion) LIKE '%ENFERMER%')", new { Rol = rol }) > 0;
         var permisos = new PermisosNavegacion(rol, menus, esEnfermeria);
         _session.GuardarPermisosCache(usuario, permisos);
-        if (!permisos.Permite(ruta))
+        if (ruta is not null && !permisos.Permite(ruta))
             await _sql.RegistrarBitacoraAsync($"Acceso denegado a ruta: {ruta}", usuario);
         return permisos;
     }

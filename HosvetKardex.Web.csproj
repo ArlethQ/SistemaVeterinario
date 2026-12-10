@@ -30,6 +30,9 @@
              CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
     <Content Update="appsettings.Local.json;appsettings.*.Local.json" CopyToPublishDirectory="Never" />
     <None Update="appsettings.Local.json;appsettings.*.Local.json" CopyToPublishDirectory="Never" />
+    <Content Remove="wwwroot\FacturasGeneradas\**;wwwroot\archivosPacientes\**;wwwroot\InformesUpload\**;wwwroot\imagenes\documentos\**;wwwroot\notas_de_credito\**;wwwroot\notas_de_debito\**;wwwroot\retenciones\**;wwwroot\comprobantes\**;wwwroot\ProformasGeneradas\**;wwwroot\reportes_documentos\**;wwwroot\uploads\mermas\**;wwwroot\PacientesFotos\**" />
+    <Content Update="App_Data\DocumentosPrivados\**" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+    <None Update="App_Data\DocumentosPrivados\**" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
   </ItemGroup>
 
   <Target Name="IncluirDirectoriosDeFirmaEnPublicacion" AfterTargets="ComputeFilesToPublish">

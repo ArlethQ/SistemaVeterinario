@@ -4105,8 +4105,9 @@
 
         try
         {
-            var rutaTemporal = await FacturaPdfService.GenerarPdfFacturaTemporalAsync(VistaPreviaFactura);
-            urlPdfTemporal = $"{rutaTemporal}?v={DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}";
+            using var pdf = new Microsoft.JSInterop.DotNetStreamReference(
+                new System.IO.MemoryStream(FacturaPdfService.GenerarPdfFacturaTemporal(VistaPreviaFactura)));
+            urlPdfTemporal = await JS.InvokeAsync<string>("hosvetDocumentos.pdfTemporal", pdf);
         }
         catch (Exception ex)
         {
@@ -4145,7 +4146,7 @@
         {
             try
             {
-                await FacturaPdfService.EliminarPdfFacturaTemporalAsync(rutaTemporal);
+                await JS.InvokeVoidAsync("hosvetDocumentos.liberarPdf", rutaTemporal);
             }
             catch
             {

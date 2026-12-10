@@ -1046,7 +1046,7 @@ public sealed class ReporteComprobantesService
 
 public interface IReporteComprobantesPdfService
 {
-    Task<string> GenerarPdfAsync(ReporteComprobantesPdfRequest request);
+    byte[] GenerarPdf(ReporteComprobantesPdfRequest request);
 }
 
 public sealed class ReporteComprobantesPdfService : IReporteComprobantesPdfService
@@ -1059,7 +1059,7 @@ public sealed class ReporteComprobantesPdfService : IReporteComprobantesPdfServi
         _environment = environment;
     }
 
-    public Task<string> GenerarPdfAsync(ReporteComprobantesPdfRequest request)
+    public byte[] GenerarPdf(ReporteComprobantesPdfRequest request)
     {
         if (request.Items.Count == 0)
         {
@@ -1067,11 +1067,6 @@ public sealed class ReporteComprobantesPdfService : IReporteComprobantesPdfServi
         }
 
         var webRoot = ObtenerWebRootPath();
-        var carpeta = Path.Combine(webRoot, "reportes_documentos");
-        Directory.CreateDirectory(carpeta);
-
-        var nombreArchivo = $"reporte_documentos_{DateTime.Now:yyyyMMdd_HHmmss}.pdf";
-        var rutaPdf = Path.Combine(carpeta, nombreArchivo);
         var logo = CargarLogoSistema(webRoot);
 
         var totalBase = request.Items.Sum(x => x.BaseImponible);
@@ -1089,7 +1084,7 @@ public sealed class ReporteComprobantesPdfService : IReporteComprobantesPdfServi
             .ThenBy(x => x.TipoDocumento)
             .ToList();
 
-        Document.Create(container =>
+        return Document.Create(container =>
         {
             container.Page(page =>
             {
@@ -1109,9 +1104,7 @@ public sealed class ReporteComprobantesPdfService : IReporteComprobantesPdfServi
                         text.Span(request.GeneradoEn.ToString("dd/MM/yyyy HH:mm", Cultura)).SemiBold();
                     });
             });
-        }).GeneratePdf(rutaPdf);
-
-        return Task.FromResult($"/reportes_documentos/{nombreArchivo}");
+        }).GeneratePdf();
     }
 
     private static void ComponerEncabezado(IContainer container, ReporteComprobantesPdfRequest request, byte[]? logo)

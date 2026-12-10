@@ -10,6 +10,7 @@
 @using System.Security.Claims
 @using System.Text
 @using Simetric.Models.Glogales
+@inject Microsoft.JSInterop.IJSRuntime JS
 @inject AuthenticationStateProvider AuthStateProvider
 @inject FacturacionService FacturacionService
 @inject EContaxFacturacionService EContaxFacturacionService
@@ -2132,14 +2133,9 @@
                 ? preview.FormaPagoNombre
                 : FormaPagoSeleccionadaDescripcion!;
 
-            var rutaPdf = await LiquidacionCompraPdfService.GenerarPdfLiquidacionAsync(preview);
-            
-            var webRoot = string.IsNullOrWhiteSpace(WebHostEnvironment.WebRootPath) 
-                ? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot") 
-                : WebHostEnvironment.WebRootPath;
-            
-            var relativePath = Path.GetRelativePath(webRoot, rutaPdf).Replace(Path.DirectorySeparatorChar, '/');
-            urlPdfTemporal = "/" + relativePath + "?v=" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            using var pdf = new Microsoft.JSInterop.DotNetStreamReference(
+                new System.IO.MemoryStream(LiquidacionCompraPdfService.GenerarPdfLiquidacionTemporal(preview)));
+            urlPdfTemporal = await JS.InvokeAsync<string>("hosvetDocumentos.pdfTemporal", pdf);
             mostrarVistaPreviaPdfTemporal = true;
         }
         catch (Exception ex)
@@ -2153,8 +2149,10 @@
         }
     }
 
-    private void CerrarVistaPreviaPdfTemporalAsync()
+    private async Task CerrarVistaPreviaPdfTemporalAsync()
     {
+        if (urlPdfTemporal?.StartsWith("blob:", StringComparison.Ordinal) == true)
+            await JS.InvokeVoidAsync("hosvetDocumentos.liberarPdf", urlPdfTemporal);
         mostrarVistaPreviaPdfTemporal = false;
         urlPdfTemporal = null;
     }

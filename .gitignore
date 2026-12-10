@@ -9,6 +9,7 @@ obj/
 appsettings.Local.json
 appsettings.*.Local.json
 /App_Data/FirmasClinicas/
+/App_Data/DocumentosPrivados/
 
 ## Publicación y registros
 publish/

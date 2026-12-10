@@ -13,9 +13,8 @@ namespace Simetric.Services;
 public interface IFacturaPdfService
 {
     Task<string> GenerarPdfFacturaAsync(FacturaViewDto facturaView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4);
-    Task<string> GenerarPdfProformaAsync(FacturaViewDto facturaView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4);
-    Task<string> GenerarPdfFacturaTemporalAsync(FacturaViewDto facturaView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4);
-    Task<bool> EliminarPdfFacturaTemporalAsync(string rutaRelativaPdf);
+    byte[] GenerarPdfProforma(FacturaViewDto facturaView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4);
+    byte[] GenerarPdfFacturaTemporal(FacturaViewDto facturaView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4);
 }
 
 public sealed class FacturaPdfService : IFacturaPdfService
@@ -39,7 +38,7 @@ public sealed class FacturaPdfService : IFacturaPdfService
         if (facturaView?.Factura == null)
             throw new InvalidOperationException("No se encontro la informacion necesaria para generar el PDF de la factura.");
 
-        var carpetaFacturas = Path.Combine(ObtenerWebRootPath(), "FacturasGeneradas");
+        var carpetaFacturas = AlmacenFacturas.Directorio(_environment, facturaView.Factura.Codfactura);
         Directory.CreateDirectory(carpetaFacturas);
 
         var ruc = LimpiarSegmentoArchivo(facturaView.Emisor?.Ruc, "factura");
@@ -47,91 +46,33 @@ public sealed class FacturaPdfService : IFacturaPdfService
         var numero = LimpiarSegmentoArchivo(facturaView.Factura.Numfactura, facturaView.Factura.Codfactura.ToString());
         var rutaPdf = Path.Combine(carpetaFacturas, $"{ruc}_{serie}_{numero}{formato.ObtenerSufijoArchivo()}.pdf");
 
-        var logoSistema = CargarLogoDocumento(facturaView.Emisor);
-        var lineas = ConstruirLineas(facturaView);
-
-        QuestPDF.Fluent.Document.Create(container =>
-        {
-            container.Page(page =>
-            {
-                if (formato.EsTermico())
-                {
-                    ThermalPdfComposer.ConfigurePage(page, formato);
-                    page.Content().Element(content => ThermalPdfComposer.ComposeTicket(content, ConstruirTicketTermico(facturaView, lineas)));
-                }
-                else
-                {
-                    page.Size(PageSizes.A4);
-                    page.Margin(0.6f, Unit.Centimetre);
-                    page.PageColor(Colors.White);
-                    page.DefaultTextStyle(EstiloBasePdf);
-
-                    page.Header().Element(header => ComponerEncabezado(header, facturaView, logoSistema));
-                    page.Content().Element(content => ComponerContenido(content, facturaView, lineas));
-                    page.Footer().Element(footer => ComponerPie(footer));
-                }
-            });
-        }).GeneratePdf(rutaPdf);
+        CrearDocumentoFactura(facturaView, formato).GeneratePdf(rutaPdf);
 
         return Task.FromResult(rutaPdf);
     }
 
-    public Task<string> GenerarPdfProformaAsync(FacturaViewDto facturaView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
+    public byte[] GenerarPdfProforma(FacturaViewDto facturaView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
     {
         if (facturaView?.Factura == null)
             throw new InvalidOperationException("No se encontro la informacion necesaria para generar el PDF de la proforma.");
 
-        var carpetaProformas = Path.Combine(ObtenerWebRootPath(), "ProformasGeneradas");
-        Directory.CreateDirectory(carpetaProformas);
-        var identificador = LimpiarSegmentoArchivo(facturaView.Factura.Codfactura.ToString(Cultura), "proforma");
-        var rutaPdf = Path.Combine(carpetaProformas, $"proforma_{identificador}{formato.ObtenerSufijoArchivo()}.pdf");
-
-        GenerarPdfFacturaInterno(facturaView, formato, rutaPdf, true);
-        return Task.FromResult(rutaPdf);
+        return CrearDocumentoFactura(facturaView, formato, true).GeneratePdf();
     }
 
-    public Task<string> GenerarPdfFacturaTemporalAsync(FacturaViewDto facturaView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
+    public byte[] GenerarPdfFacturaTemporal(FacturaViewDto facturaView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
     {
         if (facturaView?.Factura == null)
             throw new InvalidOperationException("No se encontro la informacion necesaria para generar el PDF de la factura.");
 
-        var carpetaTemporal = Path.Combine(ObtenerWebRootPath(), "FacturasGeneradas", "tmp");
-        Directory.CreateDirectory(carpetaTemporal);
-
-        var nombreTemporal = $"{Guid.NewGuid():N}_{LimpiarSegmentoArchivo(facturaView.Factura.Numfactura, facturaView.Factura.Codfactura.ToString())}{formato.ObtenerSufijoArchivo()}.pdf";
-        var rutaPdf = Path.Combine(carpetaTemporal, nombreTemporal);
-
-        GenerarPdfFacturaInterno(facturaView, formato, rutaPdf);
-
-        var urlRelativa = $"/FacturasGeneradas/tmp/{nombreTemporal}";
-        return Task.FromResult(urlRelativa);
+        return CrearDocumentoFactura(facturaView, formato).GeneratePdf();
     }
 
-    public Task<bool> EliminarPdfFacturaTemporalAsync(string rutaRelativaPdf)
-    {
-        if (string.IsNullOrWhiteSpace(rutaRelativaPdf))
-            return Task.FromResult(false);
-
-        var rutaNormalizada = rutaRelativaPdf.Replace('\\', '/').TrimStart('/');
-        var rutaFisica = Path.Combine(ObtenerWebRootPath(), rutaNormalizada.Replace('/', Path.DirectorySeparatorChar));
-        if (!rutaFisica.StartsWith(Path.Combine(ObtenerWebRootPath(), "FacturasGeneradas"), StringComparison.OrdinalIgnoreCase))
-            return Task.FromResult(false);
-
-        if (File.Exists(rutaFisica))
-        {
-            File.Delete(rutaFisica);
-            return Task.FromResult(true);
-        }
-
-        return Task.FromResult(false);
-    }
-
-    private void GenerarPdfFacturaInterno(FacturaViewDto facturaView, FormatoImpresionDocumento formato, string rutaPdf, bool esProforma = false)
+    private IDocument CrearDocumentoFactura(FacturaViewDto facturaView, FormatoImpresionDocumento formato, bool esProforma = false)
     {
         var logoSistema = CargarLogoDocumento(facturaView.Emisor);
         var lineas = ConstruirLineas(facturaView);
 
-        QuestPDF.Fluent.Document.Create(container =>
+        return QuestPDF.Fluent.Document.Create(container =>
         {
             container.Page(page =>
             {
@@ -152,7 +93,7 @@ public sealed class FacturaPdfService : IFacturaPdfService
                     page.Footer().Element(footer => ComponerPie(footer));
                 }
             });
-        }).GeneratePdf(rutaPdf);
+        });
     }
 
     private string ObtenerWebRootPath()

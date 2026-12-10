@@ -180,8 +180,9 @@ public sealed class CotizacionesController : ControllerBase
         var view = await ConstruirVistaProformaAsync(id, ownerId.Value);
         if (view is null) return NotFound();
 
-        var path = await _pdf.GenerarPdfProformaAsync(view);
-        return PhysicalFile(path, "application/pdf", $"proforma_{id}.pdf", enableRangeProcessing: true);
+        Response.Headers.CacheControl = "private, no-store";
+        var pdf = _pdf.GenerarPdfProforma(view);
+        return File(pdf, "application/pdf", $"proforma_{id}.pdf", enableRangeProcessing: true);
     }
 
     [HttpPost("{id:int}/emitir")]

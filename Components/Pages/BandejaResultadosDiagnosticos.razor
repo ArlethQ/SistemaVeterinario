@@ -249,7 +249,7 @@
                         </button>
                         @if (!string.IsNullOrWhiteSpace(informe.RutaArchivo))
                         {
-                            var comInf = ArchivoComentarioHelper.ObtenerComentarioPorUrl(Env.WebRootPath, informe.RutaArchivo);
+                            var comInf = ArchivoComentarioHelper.ObtenerComentarioPorUrl(RaizInforme(informe.RutaArchivo), informe.RutaArchivo);
                             <a href="/@informe.RutaArchivo" target="_blank" rel="noopener" class="results-action text-decoration-none">
                                 <i class="bi bi-paperclip" aria-hidden="true"></i> Ver adjunto
                             </a>
@@ -273,7 +273,7 @@
                     </div>
                     @if (!string.IsNullOrWhiteSpace(informe.RutaArchivo))
                     {
-                        var comInfMostrar = ArchivoComentarioHelper.ObtenerComentarioPorUrl(Env.WebRootPath, informe.RutaArchivo);
+                        var comInfMostrar = ArchivoComentarioHelper.ObtenerComentarioPorUrl(RaizInforme(informe.RutaArchivo), informe.RutaArchivo);
                         if (_rutaEditandoComentarioInforme == informe.RutaArchivo)
                         {
                             <div class="input-group input-group-sm mt-2">
@@ -392,7 +392,7 @@
             <div id="@_editorInformeId" class="results-editor" contenteditable="true" role="textbox"
                  aria-multiline="true" aria-labelledby="@(_editorInformeId + "-label")"></div>
         </div>
-        <!-- Subida de Archivo PDF o Imagen a wwwroot/InformesUpload/{Tipo}/ -->
+        <!-- Adjuntos privados del informe. -->
         <div class="mb-3 p-3 results-upload">
             <label class="form-label small fw-bold text-primary mb-1">
                 <i class="bi bi-paperclip me-1"></i>Adjuntar Archivo de Resultado (PDF, Imagen o Excel)
@@ -448,7 +448,7 @@
     private void GuardarComentarioEditadoResultado()
     {
         if (string.IsNullOrWhiteSpace(_rutaEditandoComentarioInforme)) return;
-        ArchivoComentarioHelper.GuardarComentarioPorUrl(Env.WebRootPath, _rutaEditandoComentarioInforme, _textoEditandoComentarioInforme);
+        ArchivoComentarioHelper.GuardarComentarioPorUrl(RaizInforme(_rutaEditandoComentarioInforme), _rutaEditandoComentarioInforme, _textoEditandoComentarioInforme);
         _rutaEditandoComentarioInforme = null;
         _textoEditandoComentarioInforme = string.Empty;
     }
@@ -463,26 +463,13 @@
     private void GuardarComentarioArchivoInforme()
     {
         if (string.IsNullOrWhiteSpace(NuevoInforme.RutaArchivo)) return;
-        try
-        {
-            var rutaNormalizada = NuevoInforme.RutaArchivo.TrimStart('/');
-            var rutaFisica = Path.Combine(Env.WebRootPath, rutaNormalizada.Replace('/', Path.DirectorySeparatorChar));
-            var dir = Path.GetDirectoryName(rutaFisica);
-            var nombre = Path.GetFileName(rutaFisica);
-            if (string.IsNullOrWhiteSpace(dir) || string.IsNullOrWhiteSpace(nombre)) return;
-            var rutaMeta = Path.Combine(dir, "_metadata_comentarios.json");
-            var dict = File.Exists(rutaMeta)
-                ? (System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(rutaMeta)) ?? new())
-                : new Dictionary<string, string>();
-            if (string.IsNullOrWhiteSpace(_comentarioArchivoInforme))
-                dict.Remove(nombre);
-            else
-                dict[nombre] = _comentarioArchivoInforme.Trim();
-            Directory.CreateDirectory(dir);
-            File.WriteAllText(rutaMeta, System.Text.Json.JsonSerializer.Serialize(dict));
-        }
-        catch { }
+        ArchivoComentarioHelper.GuardarComentarioPorUrl(RaizInforme(NuevoInforme.RutaArchivo), NuevoInforme.RutaArchivo, _comentarioArchivoInforme);
     }
+
+    private string RaizInformesPrivados => AlmacenClinicoPrivado.Raiz(Env);
+
+    private string RaizInforme(string url) => url.TrimStart('/').Split('/').Length == 4
+        ? RaizInformesPrivados : Env.WebRootPath;
     private static readonly (string Comando, string Valor, string Icono, string Etiqueta)[] FormatosInforme =
     [
         ("bold", "", "bi-type-bold", "Negrita"),
@@ -684,7 +671,7 @@
 
     private async Task CerrarResultadoAsync()
     {
-        if (_subiendoArchivo || _guardandoInforme) return;
+        if (_subiendoArchivo || _guardandoInforme || Nhcl <= 0) return;
 
         await JS.InvokeVoidAsync("hosvetDialog.close", _dialogResultado);
         _resultadoSeleccionado = null;
@@ -738,8 +725,8 @@
                 _ => "Medicos"
             };
 
-            string dirRelativo = $"InformesUpload/{carpetaTipo}";
-            string dirFisico = Path.Combine(Env.WebRootPath, "InformesUpload", carpetaTipo);
+            string dirRelativo = $"InformesUpload/{carpetaTipo}/{Nhcl}";
+            string dirFisico = Path.Combine(RaizInformesPrivados, "InformesUpload", carpetaTipo, Nhcl.ToString());
             Directory.CreateDirectory(dirFisico);
 
             string nombreSeguro = $"{Guid.NewGuid():N}{extension}";

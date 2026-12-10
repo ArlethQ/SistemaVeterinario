@@ -648,7 +648,7 @@ public class NotaCreditoService
 
     private async Task GuardarXmlEnServidor(string contenido, string numNota, string ruc)
     {
-        string folderPath = Path.Combine(_env.WebRootPath, "notas_de_credito");
+        string folderPath = ArchivosComprobantes.Privado(_env.ContentRootPath, "notas_de_credito");
 
         if (!Directory.Exists(folderPath))
             Directory.CreateDirectory(folderPath);
@@ -1812,9 +1812,8 @@ public class NotaCreditoService
 
     private string ConstruirXmlPath(string numNotaCredito, string ruc)
     {
-        var folderPath = Path.Combine(_env.WebRootPath, "notas_de_credito");
         var fileName = $"{ruc}_04_{(numNotaCredito ?? "").Replace("-", "").PadLeft(9, '0')}.xml";
-        return Path.Combine(folderPath, fileName);
+        return ArchivosComprobantes.Existente(_env.ContentRootPath, _env.WebRootPath, "notas_de_credito", fileName);
     }
 
     private string ConstruirPdfUrl(string numNotaCredito, string ruc, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
@@ -1825,7 +1824,7 @@ public class NotaCreditoService
 
     private string ConstruirPdfPath(string numNotaCredito, string ruc, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
     {
-        var folderPath = Path.Combine(_env.WebRootPath, "notas_de_credito");
+        var folderPath = ArchivosComprobantes.Privado(_env.ContentRootPath, "notas_de_credito");
         var fileName = $"{ruc}_04_{(numNotaCredito ?? "").Replace("-", "").PadLeft(9, '0')}{formato.ObtenerSufijoArchivo()}.pdf";
         return Path.Combine(folderPath, fileName);
     }

@@ -1562,8 +1562,9 @@
 
         try
         {
-            var rutaTemporal = await NotaDebitoPdfService.GenerarPdfNotaDebitoTemporalAsync(VistaPreviaNotaDebito);
-            urlPdfTemporal = $"{rutaTemporal}?v={DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}";
+            using var pdf = new Microsoft.JSInterop.DotNetStreamReference(
+                new System.IO.MemoryStream(NotaDebitoPdfService.GenerarPdfNotaDebitoTemporal(VistaPreviaNotaDebito)));
+            urlPdfTemporal = await JS.InvokeAsync<string>("hosvetDocumentos.pdfTemporal", pdf);
         }
         catch (Exception ex)
         {
@@ -1592,7 +1593,7 @@
         {
             try
             {
-                await NotaDebitoPdfService.EliminarPdfNotaDebitoTemporalAsync(rutaTemporal);
+                if (rutaTemporal.StartsWith("blob:", StringComparison.Ordinal)) await JS.InvokeVoidAsync("hosvetDocumentos.liberarPdf", rutaTemporal);
             }
             catch
             {

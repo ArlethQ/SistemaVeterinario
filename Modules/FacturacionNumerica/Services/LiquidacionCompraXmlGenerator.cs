@@ -77,11 +77,7 @@ public class LiquidacionCompraXmlGenerator
             )
         );
 
-        var carpeta = Path.Combine(
-            Directory.GetCurrentDirectory(),
-            "wwwroot",
-            "comprobantes",
-            "liquidaciones");
+        var carpeta = ArchivosComprobantes.Privado(Directory.GetCurrentDirectory(), "comprobantes", "liquidaciones");
 
         if (!Directory.Exists(carpeta))
             Directory.CreateDirectory(carpeta);

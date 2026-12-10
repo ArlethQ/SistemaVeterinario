@@ -1,3 +1,21 @@
+window.hosvetDocumentos = {
+    async iniciarSesion(clave) {
+        const response = await fetch(new URL('sesion/documentos', document.baseURI), {
+            method: 'POST',
+            headers: { 'X-Hosvet-Sesion-Documentos': clave },
+            credentials: 'same-origin',
+            cache: 'no-store'
+        });
+        if (!response.ok) throw new Error('No se pudo habilitar el acceso a los documentos privados.');
+    },
+    async pdfTemporal(stream) {
+        return URL.createObjectURL(new Blob([await stream.arrayBuffer()], { type: 'application/pdf' }));
+    },
+    liberarPdf(url) {
+        URL.revokeObjectURL(url);
+    }
+};
+
 window.downloadFileFromStream = async (fileName, contentStreamReference, contentType) => {
     const buffer = await contentStreamReference.arrayBuffer();
     const url = URL.createObjectURL(new Blob([buffer], {
