@@ -11,101 +11,92 @@
 <div class="hospital-portal">
     <header class="portal-bar">
         <div class="portal-container portal-bar-content">
-            <div class="portal-navigation">
-                <div class="portal-brand"><img src="/favicon.png" alt="" /><span>e-ForVets</span></div>
-                <a class="portal-home" href="/superadministracion"><i class="bi bi-house-door" aria-hidden="true"></i> Inicio</a>
-            </div>
-            <div class="portal-account">
-                <div><strong>@Session.NombreUsuario</strong><span>Superadministrador</span></div>
-                <button class="portal-signout" type="button" disabled="@_guardando" @onclick="SalirAsync">
+            <div class="portal-brand"><img src="/favicon.png" alt="" /><strong>e-ForVets</strong></div>
+            <nav class="portal-account" aria-label="Cuenta de superadministración">
+                <span class="portal-user">@Session.NombreUsuario</span>
+                <a href="/superadministracion"><i class="bi bi-shield-check" aria-hidden="true"></i> Superadministración</a>
+                <button type="button" disabled="@_guardando" @onclick="CerrarSesionAsync">
                     <i class="bi bi-box-arrow-right" aria-hidden="true"></i> Cerrar sesión
                 </button>
-            </div>
+            </nav>
         </div>
     </header>
 
     <div class="portal-container portal-content">
-        <div class="portal-intro">
+        <header class="portal-heading">
             <div>
                 <h1>Portal de hospitales</h1>
-                <p>Selecciona un hospital y una sucursal para abrir su panel.</p>
+                <p>Elige un hospital para ver sus sucursales.</p>
             </div>
             @if (Session.Localidad > 0)
             {
                 <a class="portal-return" href="/dashboard"><i class="bi bi-arrow-left" aria-hidden="true"></i> Volver a @Session.LocalidadDescripcion</a>
             }
-        </div>
+        </header>
 
-        @if (_mensaje is not null)
-        {
-            <p class="alert alert-danger" role="alert">@_mensaje</p>
-        }
-        <div class="portal-columns">
-            <section class="portal-panel" aria-labelledby="portal-hospitales" aria-busy="@(_cargando ? "true" : "false")">
-                <h2 id="portal-hospitales">Hospitales</h2>
-                @if (_cargando)
+        <section class="portal-panel" aria-label="Accesos del portal">
+            @if (_mensaje is not null)
+            {
+                <p class="alert alert-danger" role="alert">@_mensaje</p>
+            }
+            <div class="portal-cards" aria-busy="@(_cargando ? "true" : "false")">
+                @foreach (var hospital in _sucursales.GroupBy(s => new { s.IdEmpresa, s.Empresa }))
                 {
-                    <p role="status">Cargando hospitales…</p>
-                }
-                else if (_errorCarga)
-                {
-                    <button type="button" class="portal-primary" @onclick="CargarSucursalesAsync">Volver a intentar</button>
-                }
-                else if (_sucursales.Count == 0)
-                {
-                    <p>Por ahora no hay hospitales con sucursales activas.</p>
-                }
-                else
-                {
-                    <div class="portal-hospitals">
-                        @foreach (var hospital in _sucursales.GroupBy(s => new { s.IdEmpresa, s.Empresa }))
-                        {
-                            var id = hospital.Key.IdEmpresa;
-                            var cantidad = hospital.Count();
-                            <button @key="id" class="portal-option" type="button" aria-pressed="@(_empresa == id ? "true" : "false")"
-                                    disabled="@_guardando" @onclick="() => ElegirHospital(id)">
-                                <span class="portal-option-icon"><i class="bi bi-buildings" aria-hidden="true"></i></span>
-                                <span class="portal-option-copy">
-                                    <strong>@hospital.Key.Empresa</strong>
-                                    <small>@cantidad @(cantidad == 1 ? "sucursal activa" : "sucursales activas")</small>
-                                </span>
-                                <i class="bi bi-chevron-right portal-option-arrow" aria-hidden="true"></i>
-                            </button>
-                        }
-                    </div>
-                }
-            </section>
-
-            <section class="portal-panel portal-branches" aria-labelledby="portal-sucursales">
-                <h2 id="portal-sucursales">Sucursales</h2>
-                @if (_empresa == 0)
-                {
-                    <div class="portal-empty"><i class="bi bi-geo-alt" aria-hidden="true"></i><p>Elige un hospital para ver sus sucursales.</p></div>
-                }
-                else
-                {
-                    <div class="portal-branch-list">
-                        @foreach (var sucursal in _sucursales.Where(s => s.IdEmpresa == _empresa))
-                        {
-                            <button @key="sucursal.Id" class="portal-option portal-branch" type="button"
-                                    aria-pressed="@(_localidad == sucursal.Id ? "true" : "false")"
-                                    disabled="@_guardando" @onclick="() => _localidad = sucursal.Id">
-                                <i class="bi bi-geo-alt" aria-hidden="true"></i>
-                                <strong>@sucursal.Nombre</strong>
-                                @if (Session.Localidad == sucursal.Id)
-                                {
-                                    <small class="portal-current">En uso</small>
-                                }
-                            </button>
-                        }
-                    </div>
-                    <button class="portal-primary" type="button" disabled="@(_guardando || _localidad <= 0)" @onclick="IngresarAsync">
-                        @(_guardando ? "Abriendo sucursal…" : "Ingresar a la sucursal") <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                    var id = hospital.Key.IdEmpresa;
+                    var cantidad = hospital.Count();
+                    <button @key="id" class="portal-card" type="button" aria-controls="portal-sucursales"
+                            aria-expanded="@(_empresa == id ? "true" : "false")" disabled="@_guardando" @onclick="() => ElegirHospital(id)">
+                        <span class="portal-card-icon"><i class="bi bi-hospital" aria-hidden="true"></i></span>
+                        <span class="portal-card-copy">
+                            <strong>@hospital.Key.Empresa</strong>
+                            <small>@cantidad @(cantidad == 1 ? "sucursal activa" : "sucursales activas")</small>
+                        </span>
+                        <i class="bi bi-chevron-right portal-card-arrow" aria-hidden="true"></i>
                     </button>
                 }
-            </section>
-        </div>
+            </div>
 
+            @if (_cargando)
+            {
+                <p class="portal-status" role="status">Cargando hospitales…</p>
+            }
+            else if (_errorCarga)
+            {
+                <button type="button" class="portal-primary portal-status" @onclick="CargarSucursalesAsync">Volver a intentar</button>
+            }
+            else if (_sucursales.Count == 0)
+            {
+                <p class="portal-status">Por ahora no hay hospitales con sucursales activas.</p>
+            }
+
+        </section>
+
+        <section id="portal-sucursales" class="portal-panel portal-branches" aria-labelledby="portal-sucursales-titulo" hidden="@(_empresa == 0)">
+            @if (_empresa > 0)
+            {
+                <h2 id="portal-sucursales-titulo" tabindex="-1" @ref="_tituloSucursales">
+                    Sucursales <span>@(_sucursales.FirstOrDefault(s => s.IdEmpresa == _empresa)?.Empresa)</span>
+                </h2>
+                <div class="portal-branch-list">
+                    @foreach (var sucursal in _sucursales.Where(s => s.IdEmpresa == _empresa))
+                    {
+                        <button @key="sucursal.Id" class="portal-branch" type="button"
+                                aria-pressed="@(_localidad == sucursal.Id ? "true" : "false")"
+                                disabled="@_guardando" @onclick="() => _localidad = sucursal.Id">
+                            <i class="bi bi-geo-alt" aria-hidden="true"></i>
+                            <strong>@sucursal.Nombre</strong>
+                            @if (Session.Localidad == sucursal.Id)
+                            {
+                                <small class="portal-current">En uso</small>
+                            }
+                        </button>
+                    }
+                </div>
+                <button class="portal-primary" type="button" disabled="@(_guardando || _localidad <= 0)" @onclick="IngresarAsync">
+                    @(_guardando ? "Abriendo sucursal…" : "Ingresar a la sucursal") <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                </button>
+            }
+        </section>
     </div>
 </div>
 
@@ -119,6 +110,8 @@
     private bool _cargando = true;
     private bool _errorCarga;
     private bool _guardando;
+    private bool _enfocarSucursales;
+    private ElementReference _tituloSucursales;
     private string? _mensaje;
 
     protected override Task OnInitializedAsync() => CargarSucursalesAsync();
@@ -131,7 +124,7 @@
         try
         {
             _sucursales = await Superadministracion.ObtenerSucursalesAsync();
-            _empresa = Session.EmpresaId is int actual && _sucursales.Any(s => s.IdEmpresa == actual) ? actual : 0;
+            _empresa = 0;
             _localidad = 0;
         }
         catch (Exception ex)
@@ -145,10 +138,21 @@
 
     private void ElegirHospital(int empresa)
     {
-        if (_empresa == empresa) return;
-        _empresa = empresa;
-        _localidad = 0;
+        if (_empresa != empresa)
+        {
+            _empresa = empresa;
+            _localidad = 0;
+        }
         _mensaje = null;
+        _enfocarSucursales = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_enfocarSucursales) return;
+        _enfocarSucursales = false;
+        try { await _tituloSucursales.FocusAsync(); }
+        catch (JSDisconnectedException) { }
     }
 
     private async Task IngresarAsync()
@@ -179,7 +183,7 @@
         finally { _guardando = false; }
     }
 
-    private async Task SalirAsync()
+    private async Task CerrarSesionAsync()
     {
         try { await JS.InvokeVoidAsync("hosvetSessionWatcher.detener"); }
         catch (JSException) { }

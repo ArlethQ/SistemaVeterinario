@@ -92,7 +92,7 @@ else
         }
 
         if (!esPublica && Session.EsSuperadministrador && Session.Localidad == 0 &&
-            destino.PageType != typeof(Pages.SeleccionarContexto) && !EsPaginaDeSuperadministracion(destino.PageType))
+            !EsPaginaDeSuperadministracion(destino.PageType))
         {
             Navigation.NavigateTo("/seleccionar-contexto?returnUrl=" +
                 Uri.EscapeDataString("/" + Navigation.ToBaseRelativePath(Navigation.Uri)), replace: true);
@@ -138,7 +138,7 @@ else
     // La sesión del navegador se restaura en el circuito interactivo.
     private bool CumpleRolesDePagina(Type pageType)
     {
-        if (pageType == typeof(Pages.SeleccionarContexto) || EsPaginaDeSuperadministracion(pageType))
+        if (EsPaginaDeSuperadministracion(pageType))
             return Session.EsSuperadministrador;
         var rol = Session.TipoUser.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return pageType.GetCustomAttributes<AuthorizeAttribute>(inherit: true)
@@ -151,7 +151,8 @@ else
         : typeof(Layout.MainLayout);
 
     private static bool EsPaginaDeSuperadministracion(Type pageType) =>
-        pageType == typeof(Pages.InicioSuperadministracion) || pageType == typeof(Pages.EmpresasAdministracion) ||
+        pageType == typeof(Pages.SeleccionarContexto) || pageType == typeof(Pages.InicioSuperadministracion) ||
+        pageType == typeof(Pages.EmpresasAdministracion) ||
         pageType == typeof(Pages.Superadministradores);
 
     private string RutaDePermiso()
