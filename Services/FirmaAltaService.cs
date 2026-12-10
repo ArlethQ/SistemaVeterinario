@@ -3,16 +3,13 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using System.Text.Json;
 using HosvetKardex.Web.Data;
-using Microsoft.AspNetCore.DataProtection;
 
 namespace HosvetKardex.Web.Services;
 
 public sealed class FirmaAltaService(
-    SessionStateService session, ISqlDataService db,
-    [FromKeyedServices("FirmaClinica")] IDataProtectionProvider protection,
-    IDataProtectionProvider proteccionAnterior, DirectorioFirmaClinica directorio,
+    SessionStateService session, ISqlDataService db, CertificadosClinicosService certificados,
+    DirectorioFirmaClinica directorio,
     IConfiguration configuration, HttpClient http, ILogger<FirmaAltaService> logger)
 {
     public const int MaxCertificado = 1024 * 1024;
@@ -25,29 +22,19 @@ public sealed class FirmaAltaService(
             throw new InvalidOperationException("Selecciona un certificado y escribe su contraseña.");
 
         using var certificado = Abrir(archivo, clave);
-        var datos = new CertificadoPersonal(archivo, clave);
-        var contenido = JsonSerializer.SerializeToUtf8Bytes(datos);
-        try
-        {
-            var protegido = Protector(empresa, usuario).Protect(contenido);
-            await GuardarArchivoAsync(RutaCertificado(empresa, usuario), protegido, reemplazar: true);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(contenido);
-        }
+        await certificados.GuardarAsync(empresa, usuario, archivo, clave);
     }
 
     public async Task<bool> TieneCertificadoAsync()
     {
         var (empresa, usuario) = await IdentidadAsync();
-        return File.Exists(RutaCertificado(empresa, usuario));
+        return await certificados.ExisteAsync(empresa, usuario);
     }
 
     public async Task QuitarCertificadoAsync()
     {
         var (empresa, usuario) = await IdentidadAsync();
-        File.Delete(RutaCertificado(empresa, usuario));
+        await certificados.QuitarAsync(empresa, usuario);
     }
 
     public async Task ValidarOrdenParaFirmaAsync(int orden, int nhcl)
@@ -59,9 +46,8 @@ public sealed class FirmaAltaService(
     public async Task<EstadoCertificadoPersonal?> ConsultarCertificadoAsync()
     {
         var (empresa, usuario) = await IdentidadAsync();
-        var ruta = RutaCertificado(empresa, usuario);
-        if (!File.Exists(ruta)) return null;
-        var datos = await LeerCertificadoGuardadoAsync(ruta, empresa, usuario);
+        var datos = await certificados.LeerAsync(empresa, usuario);
+        if (datos is null) return null;
         try
         {
             using var cert = Abrir(datos.Archivo, datos.Clave, exigirVigencia: false);
@@ -103,10 +89,8 @@ public sealed class FirmaAltaService(
         if (Path.GetFileName(ultima) != vista.Version)
             throw new InvalidOperationException("El documento tiene una firma nueva. Vuelve a abrir la vista previa.");
 
-        var rutaCertificado = RutaCertificado(empresa, usuario);
-        if (!File.Exists(rutaCertificado))
-            throw new InvalidOperationException("Primero registra tu certificado personal.");
-        var datos = await LeerCertificadoGuardadoAsync(rutaCertificado, empresa, usuario);
+        var datos = await certificados.LeerAsync(empresa, usuario)
+            ?? throw new InvalidOperationException("Primero registra tu certificado personal.");
         try
         {
             using var certificado = Abrir(datos.Archivo, datos.Clave);
@@ -243,50 +227,6 @@ public sealed class FirmaAltaService(
             throw new InvalidOperationException("Selecciona una orden autorizada para firmar.");
     }
 
-    private IDataProtector Protector(int empresa, int usuario) =>
-        protection.CreateProtector("FirmaClinica.Certificado.v1", empresa.ToString(), usuario.ToString());
-
-    private async Task<CertificadoPersonal> LeerCertificadoGuardadoAsync(string ruta, int empresa, int usuario)
-    {
-        var protegido = await File.ReadAllBytesAsync(ruta);
-        var contenido = DescifrarCertificado(protegido, empresa, usuario);
-
-        try
-        {
-            return JsonSerializer.Deserialize<CertificadoPersonal>(contenido)
-                ?? throw new InvalidOperationException("Vuelve a registrar tu certificado personal.");
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(contenido);
-        }
-    }
-
-    private byte[] DescifrarCertificado(byte[] protegido, int empresa, int usuario)
-    {
-        try
-        {
-            return Protector(empresa, usuario).Unprotect(protegido);
-        }
-        catch (CryptographicException exActual)
-        {
-            try
-            {
-                return proteccionAnterior.CreateProtector("FirmaClinica.Certificado.v1", empresa.ToString(), usuario.ToString())
-                    .Unprotect(protegido);
-            }
-            catch (CryptographicException exAnterior)
-            {
-                var errores = new AggregateException(exActual, exAnterior);
-                logger.LogWarning(errores, "No se pudo descifrar el certificado clínico guardado.");
-                throw new CertificadoClinicoNoDescifrableException(errores);
-            }
-        }
-    }
-
-    private string RutaCertificado(int empresa, int usuario) =>
-        Path.Combine(directorio.Ruta, empresa.ToString(), "Certificados", $"{usuario}.bin");
-
     private static X509Certificate2 Abrir(byte[] archivo, string clave, bool exigirVigencia = true)
     {
         X509Certificate2 certificado;
@@ -387,7 +327,6 @@ public sealed class FirmaAltaService(
         });
     }
 
-    private sealed record CertificadoPersonal(byte[] Archivo, string Clave);
     private static string MensajeValidacionFallida(ValidacionFirma resultado)
     {
         var motivos = resultado.Errores?.Select(error => error.Codigo switch

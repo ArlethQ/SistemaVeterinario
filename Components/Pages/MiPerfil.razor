@@ -4,6 +4,7 @@
 @inject IAuthService Auth
 @inject FirmaAltaService Firma
 @inject Simetric.Services.SweetAlertService Alertas
+@inject Microsoft.Extensions.Logging.ILogger<MiPerfil> Logger
 
 <PageTitle>Mi perfil | e-ForVets</PageTitle>
 
@@ -255,17 +256,16 @@
 
     private async Task CargarDatosCuentaAsync()
     {
-        var localidades = await Auth.ObtenerLocalidadesUsuarioAsync(soloEmpresa: true);
-        _empresa = localidades.FirstOrDefault(localidad => localidad.Id == Session.Localidad)?.NombreEmpresa;
-
         try
         {
+            var localidades = await Auth.ObtenerLocalidadesUsuarioAsync(soloEmpresa: true);
+            _empresa = localidades.FirstOrDefault(localidad => localidad.Id == Session.Localidad)?.NombreEmpresa;
             (_correo, _rol) = await Auth.ObtenerDatosMiPerfilAsync();
             _datosDisponibles = true;
         }
-        catch (Microsoft.Data.SqlClient.SqlException)
+        catch (Exception ex) when (ex is Microsoft.Data.SqlClient.SqlException or InvalidOperationException)
         {
-            // El perfil sigue disponible con los datos de la sesión.
+            Logger.LogWarning(ex, "No se pudieron cargar los datos de cuenta de Mi perfil.");
         }
     }
 
@@ -328,16 +328,26 @@
             _certificado = await Firma.ConsultarCertificadoAsync();
             _tieneCertificado = _certificado is not null;
         }
+        catch (AlmacenCertificadosSinConfigurarException ex)
+        {
+            Logger.LogWarning(ex, "Falta configurar el almacenamiento de la firma clínica.");
+            MostrarError("La firma clínica necesita que el administrador configure el almacenamiento en el servidor.");
+        }
         catch (InvalidOperationException ex)
         {
+            Logger.LogWarning(ex, "No se pudo consultar la firma clínica en Mi perfil.");
             MostrarError(Simetric.Services.AlertMessage.ForException(ex, "No se pudo consultar el certificado guardado."));
         }
-        catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException or ArgumentException or NotSupportedException)
         {
-            MostrarError("No se pudo leer el certificado guardado. Puedes reemplazarlo.");
+            Logger.LogWarning(ex, "No se pudo acceder al almacenamiento de la firma clínica en Mi perfil.");
+            MostrarError(_disponible
+                ? "No se pudo leer el certificado guardado. Puedes reemplazarlo."
+                : "La firma clínica no está disponible en este momento.");
         }
-        catch (Microsoft.Data.SqlClient.SqlException)
+        catch (Microsoft.Data.SqlClient.SqlException ex)
         {
+            Logger.LogWarning(ex, "No se pudo consultar la firma clínica en la base veterinaria.");
             MostrarError("No se pudo consultar el estado del certificado. Intenta nuevamente.");
         }
         finally
