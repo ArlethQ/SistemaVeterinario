@@ -78,7 +78,7 @@ public sealed class EContaxInventarioService
             .ToListAsync();
         var bodegas = await context.EContaxBodegas
             .AsNoTracking()
-            .Where(b => b.IdEmpresa == userContext.IdEmpresa && idsSucursal.Contains(b.IdSucursal) && b.Estado)
+            .Where(b => b.IdEmpresa == userContext.IdEmpresa && idsSucursal.Contains(b.IdSucursal))
             .OrderBy(b => b.Nombre)
             .ToListAsync();
         var bodegasPorId = bodegas.ToDictionary(b => b.IdBodega);
@@ -117,38 +117,31 @@ public sealed class EContaxInventarioService
                         ? stock
                         : lotesProducto.Where(x => !x.FechaVencimiento.HasValue || x.FechaVencimiento.Value.Date > fechaHoy).Sum(x => x.CantidadDisponible);
                     var stockDisponibleVigente = Math.Max(0, Math.Min(stock, stockLotesVigentes) - (existencia?.StockReservado ?? 0));
-                    var loteVencido = lotesReporte
-                        .Where(x => x.CodigoProducto == producto.Codigo && x.IdSucursal == sucursal.IdSucursal &&
-                            x.FechaVencimiento.HasValue && x.FechaVencimiento.Value.Date <= fechaHoy)
-                        .OrderBy(x => x.FechaVencimiento)
-                        .FirstOrDefault();
-                    var lotePorVencer = lotesReporte
-                        .Where(x => x.CodigoProducto == producto.Codigo && x.IdSucursal == sucursal.IdSucursal &&
-                            x.FechaVencimiento.HasValue && x.FechaVencimiento.Value.Date > fechaHoy && x.FechaVencimiento.Value.Date <= fechaLimiteVencimiento)
-                        .OrderBy(x => x.FechaVencimiento)
-                        .FirstOrDefault();
-                    var alertaVencimiento = loteVencido is not null
-                        ? "VENCIDO"
-                        : lotePorVencer?.FechaVencimiento is { } fechaVencimiento && fechaVencimiento.Date <= fechaLimite7Dias
-                            ? "VENCE_7"
-                            : lotePorVencer is not null ? "VENCE_30" : null;
+                    var cantidadVencida = lotesProducto.Where(x => x.FechaVencimiento?.Date <= fechaHoy)
+                        .Sum(x => x.CantidadDisponible);
+                    var proximaFecha = lotesProducto.Where(x => x.FechaVencimiento?.Date > fechaHoy)
+                        .Min(x => x.FechaVencimiento?.Date);
+                    var cantidadProxima = proximaFecha.HasValue
+                        ? lotesProducto.Where(x => x.FechaVencimiento?.Date == proximaFecha).Sum(x => x.CantidadDisponible)
+                        : 0m;
+                    var alertaVencimiento = cantidadVencida > 0 ? "VENCIDO"
+                        : proximaFecha <= fechaLimite7Dias ? "VENCE_7"
+                        : proximaFecha <= fechaLimiteVencimiento ? "VENCE_30" : null;
                     int? idBodegaEfectivo = existencia?.IdBodega;
                     string? nombreBodega = null;
-                    if (idBodegaEfectivo is int idBod && bodegasPorId.TryGetValue(idBod, out var bodInfo))
+                    if (idBodegaEfectivo is int idBod && bodegasPorId.TryGetValue(idBod, out var bodInfo) && bodInfo.IdSucursal == sucursal.IdSucursal)
                     {
                         nombreBodega = string.IsNullOrWhiteSpace(bodInfo.Codigo) ? bodInfo.Nombre : $"{bodInfo.Nombre} ({bodInfo.Codigo})";
                     }
-                    else if (bodegaPorMovimiento.TryGetValue((producto.Codigo, sucursal.IdSucursal), out var bodMov) &&
+                    else if (idBodegaEfectivo is null && bodegaPorMovimiento.TryGetValue((producto.Codigo, sucursal.IdSucursal), out var bodMov) &&
                              !string.IsNullOrWhiteSpace(bodMov))
                     {
-                        nombreBodega = bodMov;
-                        var bodMatch = bodegas.FirstOrDefault(b =>
-                            b.IdSucursal == sucursal.IdSucursal &&
-                            (string.Equals($"{b.Nombre} ({b.Codigo})", bodMov, StringComparison.OrdinalIgnoreCase) ||
-                             string.Equals(b.Nombre, bodMov, StringComparison.OrdinalIgnoreCase) ||
-                             (!string.IsNullOrWhiteSpace(b.Codigo) && bodMov.Contains($"({b.Codigo})", StringComparison.OrdinalIgnoreCase))));
+                        var bodMatch = BuscarBodegaHistorica(bodegas, sucursal.IdSucursal, bodMov);
                         if (bodMatch is not null)
+                        {
                             idBodegaEfectivo = bodMatch.IdBodega;
+                            nombreBodega = string.IsNullOrWhiteSpace(bodMatch.Codigo) ? bodMatch.Nombre : $"{bodMatch.Nombre} ({bodMatch.Codigo})";
+                        }
                     }
 
                     return new EContaxInventarioItemDto
@@ -158,7 +151,7 @@ public sealed class EContaxInventarioService
                         NombreProducto = producto.Nombre,
                         IdSucursal = sucursal.IdSucursal,
                         NombreSucursal = nombresSucursal.GetValueOrDefault(sucursal.IdSucursal),
-                        IdBodega = idBodegaEfectivo,
+                        IdBodega = nombreBodega is null ? null : idBodegaEfectivo,
                         NombreBodega = nombreBodega,
                         UnidadMedida = string.IsNullOrWhiteSpace(producto.UnidadMedida) ? "UNIDAD" : producto.UnidadMedida.Trim().ToUpperInvariant(),
                         FactorConversion = producto.FactorConversionInventario <= 0 ? 1m : producto.FactorConversionInventario,
@@ -171,7 +164,9 @@ public sealed class EContaxInventarioService
                         Alerta = ObtenerAlerta(stock, minimo, maximo),
                         AlertaVencimiento = alertaVencimiento,
                         TieneLotePorVencer = alertaVencimiento is "VENCE_7" or "VENCE_30",
-                        ProximoVencimiento = loteVencido?.FechaVencimiento ?? lotePorVencer?.FechaVencimiento
+                        ProximoVencimiento = proximaFecha,
+                        CantidadProximoVencimiento = cantidadProxima,
+                        CantidadVencida = cantidadVencida
                     };
                 }))
             .ToList();
@@ -197,7 +192,7 @@ public sealed class EContaxInventarioService
             LotesPorVencer = lotesReporte.Count(x => x.FechaVencimiento.HasValue && x.FechaVencimiento.Value.Date > fechaHoy && x.FechaVencimiento.Value.Date <= fechaLimiteVencimiento),
             ValorInventario = Math.Round(lotesReporte.Sum(x => x.CantidadDisponible * x.CostoUnitario), 4),
             Sucursales = userContext.EsJefeEmpresa ? sucursales : sucursalesConsulta,
-            Bodegas = bodegas.Select(b => new EContaxBodegaDto
+            Bodegas = bodegas.Where(b => b.Estado).Select(b => new EContaxBodegaDto
             {
                 IdBodega = b.IdBodega,
                 IdEmpresa = b.IdEmpresa,
@@ -275,23 +270,39 @@ public sealed class EContaxInventarioService
                 FechaVencimiento = movimiento.FechaVencimiento,
                 MetodoValoracion = movimiento.MetodoValoracion,
                 Referencia = movimiento.Referencia,
-                Observacion = movimiento.Observacion
+                Observacion = movimiento.Observacion,
+                EvidenciaRuta = movimiento.EvidenciaRuta,
+                PdfRuta = movimiento.PdfRuta
             }).ToListAsync();
 
         string? nombreBodegaKardex = null;
+        int? idBodegaKardex = null;
         if (existencia?.IdBodega is int idBodKardex)
         {
             var bodKardex = await context.EContaxBodegas.AsNoTracking()
-                .FirstOrDefaultAsync(b => b.IdBodega == idBodKardex && b.IdEmpresa == userContext.IdEmpresa);
+                .FirstOrDefaultAsync(b => b.IdBodega == idBodKardex && b.IdEmpresa == userContext.IdEmpresa && b.IdSucursal == sucursal.IdSucursal);
             if (bodKardex is not null)
+            {
+                idBodegaKardex = bodKardex.IdBodega;
                 nombreBodegaKardex = string.IsNullOrWhiteSpace(bodKardex.Codigo) ? bodKardex.Nombre : $"{bodKardex.Nombre} ({bodKardex.Codigo})";
+            }
         }
-        if (string.IsNullOrWhiteSpace(nombreBodegaKardex))
+        if (existencia?.IdBodega is null)
         {
             var obsConBodega = movimientos.FirstOrDefault(m => !string.IsNullOrWhiteSpace(m.Observacion) && m.Observacion.Contains("Bodega:", StringComparison.OrdinalIgnoreCase))?.Observacion;
             var bodTexto = ExtraerTextoBodega(obsConBodega);
             if (!string.IsNullOrWhiteSpace(bodTexto))
-                nombreBodegaKardex = bodTexto;
+            {
+                var locales = await context.EContaxBodegas.AsNoTracking()
+                    .Where(b => b.IdEmpresa == userContext.IdEmpresa && b.IdSucursal == sucursal.IdSucursal)
+                    .ToListAsync();
+                var historica = BuscarBodegaHistorica(locales, sucursal.IdSucursal, bodTexto);
+                if (historica is not null)
+                {
+                    idBodegaKardex = historica.IdBodega;
+                    nombreBodegaKardex = string.IsNullOrWhiteSpace(historica.Codigo) ? historica.Nombre : $"{historica.Nombre} ({historica.Codigo})";
+                }
+            }
         }
 
         return new EContaxInventarioKardexDto
@@ -301,7 +312,7 @@ public sealed class EContaxInventarioService
             NombreProducto = producto.Nombre,
             CodigoPrincipal = producto.CodigoPrincipal,
             NombreSucursal = sucursal.Nombre,
-            IdBodega = existencia?.IdBodega,
+            IdBodega = idBodegaKardex,
             NombreBodega = nombreBodegaKardex,
             UnidadMedida = string.IsNullOrWhiteSpace(producto.UnidadMedida) ? "UNIDAD" : producto.UnidadMedida.Trim().ToUpperInvariant(),
             FactorConversion = producto.FactorConversionInventario <= 0 ? 1m : producto.FactorConversionInventario,
@@ -414,10 +425,14 @@ public sealed class EContaxInventarioService
         }
         else if (tipo == "ENTRADA")
         {
-            var costo = dto.CostoUnitario ?? existencia.CostoPromedio;
+            var factor = ObtenerFactorConversion(producto.FactorConversionInventario);
+            if (dto.Cantidad != decimal.Truncate(dto.Cantidad))
+                throw new InvalidOperationException("Ingresa una cantidad entera de presentaciones.");
+            cantidadMovimiento = dto.Cantidad * factor;
+            var costo = dto.CostoUnitario.HasValue ? dto.CostoUnitario.Value / factor : existencia.CostoPromedio;
             if (costo < 0) throw new InvalidOperationException("El costo unitario no puede ser negativo.");
-            await ValidarEntradaConLoteAsync(context, existencia, dto.Cantidad, dto.NumeroLote, dto.FechaVencimiento);
-            AgregarEntrada(context, existencia, dto.Cantidad, costo, metodo, dto.NumeroLote, dto.FechaVencimiento);
+            await ValidarEntradaConLoteAsync(context, existencia, cantidadMovimiento, dto.NumeroLote, dto.FechaVencimiento);
+            AgregarEntrada(context, existencia, cantidadMovimiento, costo, metodo, dto.NumeroLote, dto.FechaVencimiento);
             costoMovimiento = costo;
             huboMovimiento = true;
         }
@@ -598,6 +613,8 @@ public sealed class EContaxInventarioService
             var factor = ObtenerFactorConversion(producto.FactorConversionInventario);
             foreach (var item in grupo.Where(x => x.Cantidad > 0))
             {
+                if (item.Cantidad != decimal.Truncate(item.Cantidad))
+                    throw new InvalidOperationException("La recepción requiere una cantidad entera de presentaciones.");
                 var bodTexto = ExtraerTextoBodega(item.Observacion);
                 var bodegaSeleccionada = !string.IsNullOrWhiteSpace(bodTexto)
                     ? bodegasSucursal.FirstOrDefault(b =>
@@ -893,7 +910,8 @@ public sealed class EContaxInventarioService
                 FechaVencimiento = x.movimiento.FechaVencimiento,
                 Referencia = x.movimiento.Referencia,
                 Observacion = x.movimiento.Observacion,
-                EvidenciaRuta = x.movimiento.EvidenciaRuta
+                EvidenciaRuta = x.movimiento.EvidenciaRuta,
+                PdfRuta = x.movimiento.PdfRuta
             })
             .ToListAsync();
 
@@ -1226,10 +1244,12 @@ public sealed class EContaxInventarioService
             var loteTexto = string.IsNullOrWhiteSpace(dto.NumeroLote) ? (lotesSalida.Count == 1 ? lotesSalida[0].NumeroLote : null) : dto.NumeroLote.Trim();
             var vencimiento = dto.FechaVencimiento?.Date ?? (lotesSalida.Count == 1 ? lotesSalida[0].FechaVencimiento : null);
             var evidenciaRuta = GuardarFotoMerma(actor.IdEmpresa, numero, dto.EvidenciaBase64, dto.EvidenciaNombre);
+            var pdfRuta = GuardarPdfMerma(actor.IdEmpresa, numero, dto.PdfBase64);
             var obsMerma = string.IsNullOrWhiteSpace(nombreBodega) ? dto.Justificacion.Trim() : $"Bodega: {nombreBodega} · {dto.Justificacion.Trim()}";
 
             var mov = CrearMovimiento(existencia, userId, metodo, "MERMA", dto.Cantidad, obsMerma, "MERMA", costo, numero, loteTexto, vencimiento);
             mov.EvidenciaRuta = evidenciaRuta;
+            mov.PdfRuta = pdfRuta;
             context.EContaxInventarioMovimientos.Add(mov);
             RegistrarAuditoria(context, userId, actor.IdEmpresa, "Merma de inventario", null,
                 new { Numero = numero, Sucursal = sucursal.IdSucursal, Producto = dto.CodigoProducto, Cantidad = dto.Cantidad, Lote = loteTexto, Evidencia = evidenciaRuta },
@@ -1256,6 +1276,23 @@ public sealed class EContaxInventarioService
         var carpeta = ArchivosComprobantes.Privado(Directory.GetCurrentDirectory(), "uploads", "mermas", idEmpresa.ToString());
         Directory.CreateDirectory(carpeta);
         var archivo = $"{numero}_{Guid.NewGuid():N}{ext}";
+        File.WriteAllBytes(Path.Combine(carpeta, archivo), bytes);
+        return $"/uploads/mermas/{idEmpresa}/{archivo}";
+    }
+
+    private static string? GuardarPdfMerma(int idEmpresa, string numero, string? base64)
+    {
+        if (string.IsNullOrWhiteSpace(base64)) return null;
+        var payload = base64.Contains(',', StringComparison.Ordinal) ? base64[(base64.IndexOf(',') + 1)..] : base64;
+        byte[] bytes;
+        try { bytes = Convert.FromBase64String(payload); }
+        catch (FormatException) { throw new InvalidOperationException("El PDF adjunto no tiene un formato válido."); }
+        if (bytes.Length == 0 || bytes.Length > 10 * 1024 * 1024)
+            throw new InvalidOperationException("El PDF de justificación debe pesar máximo 10 MB.");
+
+        var carpeta = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "uploads", "mermas", idEmpresa.ToString());
+        Directory.CreateDirectory(carpeta);
+        var archivo = $"{numero}_{Guid.NewGuid():N}.pdf";
         File.WriteAllBytes(Path.Combine(carpeta, archivo), bytes);
         return $"/uploads/mermas/{idEmpresa}/{archivo}";
     }
@@ -1287,11 +1324,14 @@ public sealed class EContaxInventarioService
             }
             var numero = $"IE-{DateTime.UtcNow:yyyyMMddHHmmss}";
 
-            foreach (var grupo in dto.Detalles.GroupBy(x => new { x.CodigoProducto, Lote = Normalizar(x.NumeroLote), x.FechaVencimiento }))
+            foreach (var grupo in dto.Detalles.GroupBy(x => new { x.CodigoProducto, Lote = Normalizar(x.NumeroLote), x.FechaVencimiento, x.UsarCostoReferencial, x.CostoReferencial }))
             {
                 var producto = await ObtenerProductoInventariableAsync(context, actor.IdEmpresa, sucursal.IdSucursal, grupo.Key.CodigoProducto);
                 if (producto is null)
                     throw new InvalidOperationException($"El producto {grupo.Key.CodigoProducto} no está disponible en la sucursal seleccionada.");
+                var factor = ObtenerFactorConversion(producto.FactorConversionInventario);
+                if (grupo.Any(x => x.Cantidad % factor != 0))
+                    throw new InvalidOperationException($"El producto {grupo.Key.CodigoProducto} debe ingresarse en presentaciones completas.");
                 var cantidad = grupo.Sum(x => x.Cantidad);
                 var detalle = grupo.First();
                 var existencia = await ObtenerExistenciaAsync(context, actor.IdEmpresa, sucursal.IdSucursal, grupo.Key.CodigoProducto);
@@ -1382,7 +1422,8 @@ public sealed class EContaxInventarioService
             .FromSqlInterpolated($@"
                 SELECT [id_lote], [codigo_producto], [id_empresa], [id_sucursal],
                        [cantidad_original], [cantidad_disponible], [costo_unitario],
-                       [numero_lote], [fecha_vencimiento], [fecha_ingreso], [id_movimiento_entrada]
+                       [numero_lote], [fecha_vencimiento], [fecha_ingreso], [id_movimiento_entrada],
+                       [EsIngresoExterno], [SinCreditoIva]
                 FROM [dbo].[ECONTAX_INVENTARIO_LOTE] WITH (UPDLOCK, HOLDLOCK)
                 WHERE [id_empresa] = {existencia.IdEmpresa}
                   AND [id_sucursal] = {existencia.IdSucursal}
@@ -2045,6 +2086,11 @@ public sealed class EContaxInventarioService
         }).ToList();
     }
 
+    private static EContaxBodega? BuscarBodegaHistorica(IEnumerable<EContaxBodega> bodegas, int sucursal, string texto)
+        => bodegas.FirstOrDefault(b => b.IdSucursal == sucursal &&
+            (string.Equals(b.Nombre, texto, StringComparison.OrdinalIgnoreCase) ||
+             string.Equals($"{b.Nombre} ({b.Codigo})", texto, StringComparison.OrdinalIgnoreCase)));
+
     private static string ExtraerTextoBodega(string? observacion)
     {
         if (string.IsNullOrWhiteSpace(observacion))
@@ -2210,6 +2256,8 @@ public sealed class EContaxInventarioService
                 if (bodegaSeleccionada is not null)
                     existencia.IdBodega = bodegaSeleccionada.IdBodega;
                 var factor = ObtenerFactorConversion(producto.FactorConversionInventario);
+                if ((factor > 1m && !linea.PorEnvase) || linea.CantidadIngreso != decimal.Truncate(linea.CantidadIngreso))
+                    throw new InvalidOperationException("La recepción requiere una cantidad entera de presentaciones. Selecciona Envases si el producto tiene factor de conversión.");
                 var cantidadBase = linea.PorEnvase ? linea.CantidadIngreso * factor : linea.CantidadIngreso;
                 var costoBase = linea.PorEnvase && factor > 0 ? linea.CostoUnitario / factor : linea.CostoUnitario;
 

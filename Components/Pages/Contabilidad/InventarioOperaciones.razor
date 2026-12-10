@@ -113,13 +113,22 @@
                     <label><span>Presentación</span><select @bind="UnidadMerma" @bind:after="OnCambioUnidadMerma"><option value="UNIDAD">@EtiquetaUnidad(Merma.CodigoProducto)</option>@if (FactorProducto(Merma.CodigoProducto) > 1m){<option value="PAQUETE">@EtiquetaPaquete(Merma.CodigoProducto)</option>}</select></label>
                     <label><span>Cantidad perdida/dañada <b class="text-danger">*</b></span><input type="number" min="0" max="@MaximoDisponibleModo(Merma.CodigoProducto, Merma.IdSucursal > 0 ? Merma.IdSucursal : SucursalToma, UnidadMerma)" step="1" @bind="Merma.Cantidad" @bind:after="OnCambioCantidadMerma" /></label>
                     <label class="is-wide"><span>Justificación <b class="text-danger">*</b></span><input @bind="Merma.Justificacion" @bind:after="GuardarBorradorLocalAsync" maxlength="500" placeholder="Ej. Producto roto, caducado, pérdida" /></label>
-                    <label class="is-wide"><span>Foto de evidencia (opcional)</span><InputFile accept="image/*" OnChange="OnFotoMermaSeleccionadaAsync" /></label>
+                    <label class="is-wide"><span>Foto de evidencia (opcional)</span><InputFile @key="_mermaFileKey" accept="image/*" OnChange="OnFotoMermaSeleccionadaAsync" /></label>
                     @if (!string.IsNullOrWhiteSpace(Merma.EvidenciaBase64))
                     {
                         <div class="is-wide d-flex align-items-center gap-2">
                             <img src="@Merma.EvidenciaBase64" alt="Evidencia merma" style="width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid #d8e0eb;" />
                             <span class="small text-muted">@Merma.EvidenciaNombre</span>
                             <button type="button" class="inventory-secondary-btn" @onclick="QuitarFotoMerma">Quitar</button>
+                        </div>
+                    }
+                    <label class="is-wide"><span>PDF de justificación (opcional)</span><InputFile @key="_mermaPdfKey" accept=".pdf,application/pdf" OnChange="OnPdfMermaSeleccionadoAsync" /></label>
+                    @if (!string.IsNullOrWhiteSpace(Merma.PdfBase64))
+                    {
+                        <div class="is-wide d-flex align-items-center gap-2">
+                            <i class="ri-file-pdf-2-line text-danger" style="font-size:20px;"></i>
+                            <span class="small text-muted">@Merma.PdfNombre</span>
+                            <button type="button" class="inventory-secondary-btn" @onclick="QuitarPdfMerma">Quitar</button>
                         </div>
                     }
                 </div>
@@ -149,12 +158,12 @@
                             }
                         </div>
                     </label>
-                    <label><span>Presentación</span><select @bind="UnidadIngresoExternoAgregar" @bind:after="OnCambioUnidadIngresoExterno"><option value="UNIDAD">@EtiquetaUnidad(ProductoIngresoExternoAgregar)</option>@if (FactorProducto(ProductoIngresoExternoAgregar) > 1m){<option value="PAQUETE">@EtiquetaPaquete(ProductoIngresoExternoAgregar)</option>}</select></label>
-                    <label><span>Cantidad <b class="text-danger">*</b></span><input type="number" min="0" step="1" @bind="CantidadIngresoExternoAgregar" /></label>
+                    <label><span>Presentación</span><input value="@(FactorProducto(ProductoIngresoExternoAgregar) > 1m ? EtiquetaPaquete(ProductoIngresoExternoAgregar) : EtiquetaUnidad(ProductoIngresoExternoAgregar))" readonly /></label>
+                    <label><span>Cantidad de presentaciones <b class="text-danger">*</b></span><input type="number" min="1" step="1" @bind="CantidadIngresoExternoAgregar" /></label>
                     <label>
                         <span class="d-flex align-items-center gap-2">
                             <input type="checkbox" style="width:auto;" @bind="UsarCostoReferencialIngresoExterno" @bind:after="OnCambioUsarCostoReferencial" />
-                            <span>Costo referencial</span>
+                            <span>Costo referencial por presentación</span>
                         </span>
                         <input type="number" min="0" step="0.0001" @bind="CostoIngresoExternoAgregar" disabled="@(!UsarCostoReferencialIngresoExterno)" placeholder="@(UsarCostoReferencialIngresoExterno ? "0.0000" : "Mantiene costo promedio")" />
                     </label>
@@ -168,10 +177,22 @@
                 </div>
                 @if (LineasIngresoExterno.Count > 0)
                 {
-                    <div class="inventory-table-wrap mt-3"><table class="table inventory-table mb-0"><thead><tr><th>Producto</th><th class="text-end">Cantidad</th><th class="text-end">Costo ref.</th><th>Lote</th><th>Vencimiento</th><th></th></tr></thead><tbody>@foreach (var linea in LineasIngresoExterno){<tr @key="linea"><td>@NombreProducto(linea.CodigoProducto)</td><td class="text-end">@linea.Cantidad.ToString("N2")</td><td class="text-end">@(linea.UsarCostoReferencial ? linea.CostoReferencial.ToString("N4") : "Mantiene promedio")</td><td>@(linea.NumeroLote ?? "-")</td><td>@(linea.FechaVencimiento.HasValue ? linea.FechaVencimiento.Value.ToString("dd/MM/yyyy") : "-")</td><td class="text-end"><button type="button" class="inventory-icon-button" @onclick="() => QuitarLineaIngresoExterno(linea)"><i class="ri-delete-bin-line"></i></button></td></tr>}</tbody></table></div>
+                    <div class="inventory-table-wrap mt-3"><table class="table inventory-table mb-0"><thead><tr><th>Producto</th><th class="text-end">Cantidad</th><th class="text-end">Costo por presentación</th><th>Lote</th><th>Vencimiento</th><th></th></tr></thead><tbody>@foreach (var linea in LineasIngresoExterno){<tr @key="linea"><td>@NombreProducto(linea.CodigoProducto)</td><td class="text-end">@(linea.Cantidad / FactorProducto(linea.CodigoProducto)).ToString("0.####")</td><td class="text-end">@(linea.UsarCostoReferencial ? (linea.CostoReferencial * FactorProducto(linea.CodigoProducto)).ToString("N4") : "Mantiene promedio")</td><td>@(linea.NumeroLote ?? "-")</td><td>@(linea.FechaVencimiento.HasValue ? linea.FechaVencimiento.Value.ToString("dd/MM/yyyy") : "-")</td><td class="text-end"><button type="button" class="inventory-icon-button" @onclick="() => QuitarLineaIngresoExterno(linea)"><i class="ri-delete-bin-line"></i></button></td></tr>}</tbody></table></div>
                     <div class="inventory-operation-footer mt-3">
                         <span class="small text-muted">@LineasIngresoExterno.Count producto(s) listo(s) para ingresar</span>
                         <button class="inventory-primary-btn" type="button" @onclick="RegistrarIngresoExternoAsync" disabled="@Guardando">Registrar ingreso externo</button>
+                    </div>
+                }
+                @if (ProductosIngresoRegistrado.Count > 0 && !string.IsNullOrWhiteSpace(Mensaje))
+                {
+                    <div class="alert alert-success mt-3 mb-0" role="status">
+                        <div>@Mensaje</div>
+                        @foreach (var codigo in ProductosIngresoRegistrado)
+                        {
+                            <a class="d-block" href="@($"{EContaxRoutes.InventariosKardex}?productoId={codigo}&sucursalId={SucursalIngresoRegistrado}")">
+                                Ver Kardex de @NombreProducto(codigo)
+                            </a>
+                        }
                     </div>
                 }
             </section>

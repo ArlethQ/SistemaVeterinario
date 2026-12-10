@@ -43,4 +43,6 @@ public sealed class EContaxInventarioMovimiento
     public bool EsIngresoExterno { get; set; }
     [MaxLength(500)]
     public string? EvidenciaRuta { get; set; }
+    [MaxLength(500)]
+    public string? PdfRuta { get; set; }
 }

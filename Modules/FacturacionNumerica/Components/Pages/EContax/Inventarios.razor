@@ -216,7 +216,7 @@
 @if (mostrarAjuste && ajuste is not null)
 {
     <div class="inventory-modal-backdrop"></div>
-    <section class="inventory-modal" role="dialog" aria-modal="true" aria-labelledby="inventarioAjusteTitulo"><header class="inventory-modal-header"><div><span class="inventory-section-kicker">Administrar existencias</span><h3 id="inventarioAjusteTitulo">Ajustar inventario</h3><p>@itemAjuste?.NombreProducto · @itemAjuste?.NombreSucursal</p></div><button type="button" class="inventory-modal-close" @onclick="CerrarAjuste" disabled="@guardando"><i class="ri-close-line"></i></button></header><div class="inventory-modal-body"><div class="inventory-current-stock"><span>Stock actual</span><strong>@itemAjuste?.StockActual.ToString("N2")</strong><small>Los límites generan alertas automáticas.</small></div><div class="inventory-form-grid"><label class="inventory-modal-field"><span>Movimiento</span><select @bind="ajuste.TipoMovimiento" disabled="@guardando"><option value="ENTRADA">Entrada</option><option value="SALIDA">Salida</option><option value="AJUSTE">Fijar stock</option><option value="BAJA_VENCIDO">Dar de baja vencido</option></select></label><label class="inventory-modal-field"><span>@(ajuste.TipoMovimiento == "AJUSTE" ? "Stock objetivo" : "Cantidad")</span><input type="number" min="0" step="0.01" @bind="ajuste.Cantidad" disabled="@guardando" /></label><label class="inventory-modal-field"><span>Costo unitario</span><input type="number" min="0" step="0.01" @bind="ajuste.CostoUnitario" disabled="@guardando" /></label><label class="inventory-modal-field"><span>Stock mínimo</span><input type="number" min="0" step="0.01" @bind="ajuste.StockMinimo" disabled="@guardando" /></label><label class="inventory-modal-field"><span>Stock máximo</span><input type="number" min="0" step="0.01" @bind="ajuste.StockMaximo" disabled="@guardando" /></label>@if (ajuste.TipoMovimiento is "ENTRADA" or "AJUSTE") { <label class="inventory-modal-field"><span>Número de lote</span><input @bind="ajuste.NumeroLote" maxlength="80" disabled="@guardando" /></label><label class="inventory-modal-field"><span>Fecha de vencimiento</span><input type="date" min="@DateTime.Today.AddDays(1).ToString("yyyy-MM-dd")" @bind="ajuste.FechaVencimiento" disabled="@guardando" /></label> }<label class="inventory-modal-field is-wide"><span>Observación</span><textarea rows="3" @bind="ajuste.Observacion" disabled="@guardando"></textarea></label></div>@if (!string.IsNullOrWhiteSpace(error)){<div class="inventory-modal-error">@error</div>}</div><footer class="inventory-modal-footer"><button type="button" class="inventory-secondary-btn" @onclick="CerrarAjuste" disabled="@guardando">Cancelar</button><SaveButton Type="button" class="inventory-primary-btn" OnClick="GuardarAjusteAsync" Disabled="@guardando">@(guardando ? "Guardando..." : "Guardar ajuste")</SaveButton></footer></section>
+    <section class="inventory-modal" role="dialog" aria-modal="true" aria-labelledby="inventarioAjusteTitulo"><header class="inventory-modal-header"><div><span class="inventory-section-kicker">Administrar existencias</span><h3 id="inventarioAjusteTitulo">Ajustar inventario</h3><p>@itemAjuste?.NombreProducto · @itemAjuste?.NombreSucursal</p></div><button type="button" class="inventory-modal-close" @onclick="CerrarAjuste" disabled="@guardando"><i class="ri-close-line"></i></button></header><div class="inventory-modal-body"><div class="inventory-current-stock"><span>Stock actual</span><strong>@itemAjuste?.StockActual.ToString("N2")</strong><small>Los límites generan alertas automáticas.</small></div><div class="inventory-form-grid"><label class="inventory-modal-field"><span>Movimiento</span><select @bind="ajuste.TipoMovimiento" @bind:after="CambiarTipoAjuste" disabled="@guardando"><option value="ENTRADA">Entrada</option><option value="SALIDA">Salida</option><option value="AJUSTE">Fijar stock</option><option value="BAJA_VENCIDO">Dar de baja vencido</option></select></label><label class="inventory-modal-field"><span>@(ajuste.TipoMovimiento == "AJUSTE" ? "Stock objetivo" : ajuste.TipoMovimiento == "ENTRADA" ? "Cantidad de presentaciones" : "Cantidad")</span><input type="number" min="0" step="@(ajuste.TipoMovimiento == "ENTRADA" ? "1" : "0.01")" @bind="ajuste.Cantidad" disabled="@guardando" /></label><label class="inventory-modal-field"><span>@(ajuste.TipoMovimiento == "ENTRADA" ? "Costo por presentación" : "Costo unitario")</span><input type="number" min="0" step="0.01" @bind="ajuste.CostoUnitario" disabled="@guardando" /></label><label class="inventory-modal-field"><span>Stock mínimo</span><input type="number" min="0" step="0.01" @bind="ajuste.StockMinimo" disabled="@guardando" /></label><label class="inventory-modal-field"><span>Stock máximo</span><input type="number" min="0" step="0.01" @bind="ajuste.StockMaximo" disabled="@guardando" /></label>@if (ajuste.TipoMovimiento is "ENTRADA" or "AJUSTE") { <label class="inventory-modal-field"><span>Número de lote</span><input @bind="ajuste.NumeroLote" maxlength="80" disabled="@guardando" /></label><label class="inventory-modal-field"><span>Fecha de vencimiento</span><input type="date" min="@DateTime.Today.AddDays(1).ToString("yyyy-MM-dd")" @bind="ajuste.FechaVencimiento" disabled="@guardando" /></label> }<label class="inventory-modal-field is-wide"><span>Observación</span><textarea rows="3" @bind="ajuste.Observacion" disabled="@guardando"></textarea></label></div>@if (!string.IsNullOrWhiteSpace(error)){<div class="inventory-modal-error">@error</div>}</div><footer class="inventory-modal-footer"><button type="button" class="inventory-secondary-btn" @onclick="CerrarAjuste" disabled="@guardando">Cancelar</button><SaveButton Type="button" class="inventory-primary-btn" OnClick="GuardarAjusteAsync" Disabled="@guardando">@(guardando ? "Guardando..." : "Guardar ajuste")</SaveButton></footer></section>
 }
 
 @if (movimientoSeleccionado is not null)
@@ -515,13 +515,14 @@
             "MAXIMO" => "Sobre máximo",
             _ => string.Empty
         };
-        var vencimiento = item.AlertaVencimiento switch
+        var vencimiento = item.ProximoVencimiento is { } fecha
+            ? $"Vence el {fecha:dd/MM/yyyy} · {item.CantidadProximoVencimiento:0.####} {item.UnidadMedida}"
+            : string.Empty;
+        if (item.CantidadVencida > 0)
         {
-            "VENCIDO" => "Vencido",
-            "VENCE_7" => $"Vence {item.ProximoVencimiento:dd/MM}",
-            "VENCE_30" => $"Vence {item.ProximoVencimiento:dd/MM}",
-            _ => string.Empty
-        };
+            var vencido = $"Vencido · {item.CantidadVencida:0.####} {item.UnidadMedida}";
+            vencimiento = vencimiento.Length == 0 ? vencido : $"{vencido} · {vencimiento}";
+        }
         return string.IsNullOrWhiteSpace(stock) ? (string.IsNullOrWhiteSpace(vencimiento) ? "Normal" : vencimiento) :
             string.IsNullOrWhiteSpace(vencimiento) ? stock : $"{stock} · {vencimiento}";
     }
@@ -540,11 +541,20 @@
     private void AbrirAjuste(EContaxInventarioItemDto item)
     {
         itemAjuste = item;
-        ajuste = new EContaxInventarioAjusteDto { CodigoProducto = item.CodigoProducto, IdSucursal = item.IdSucursal, Cantidad = item.StockActual, StockMinimo = item.StockMinimo, StockMaximo = item.StockMaximo, CostoUnitario = item.CostoPromedio };
+        ajuste = new EContaxInventarioAjusteDto { TipoMovimiento = "AJUSTE", CodigoProducto = item.CodigoProducto, IdSucursal = item.IdSucursal, Cantidad = item.StockActual, StockMinimo = item.StockMinimo, StockMaximo = item.StockMaximo, CostoUnitario = item.CostoPromedio };
         error = null; mostrarAjuste = true;
     }
 
     private void CerrarAjuste() { mostrarAjuste = false; ajuste = null; itemAjuste = null; }
+
+    private void CambiarTipoAjuste()
+    {
+        if (ajuste is null || itemAjuste is null) return;
+        ajuste.Cantidad = ajuste.TipoMovimiento == "AJUSTE" ? itemAjuste.StockActual : 0m;
+        ajuste.CostoUnitario = ajuste.TipoMovimiento == "ENTRADA"
+            ? itemAjuste.CostoPromedio * itemAjuste.FactorConversion
+            : itemAjuste.CostoPromedio;
+    }
 
     private async Task GuardarAjusteAsync()
     {

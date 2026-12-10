@@ -42,12 +42,13 @@ public class InventarioOperacionesBase : ComponentBase
     protected List<OperacionLinea> LineasAutoconsumo { get; } = new();
     protected int ProductoIngresoExternoAgregar;
     protected decimal CantidadIngresoExternoAgregar;
-    protected string UnidadIngresoExternoAgregar = "UNIDAD";
     protected decimal? CostoIngresoExternoAgregar;
     protected bool UsarCostoReferencialIngresoExterno;
     protected string? LoteIngresoExternoAgregar;
     protected DateTime? VencimientoIngresoExternoAgregar;
     protected List<IngresoExternoLinea> LineasIngresoExterno { get; } = new();
+    protected IReadOnlyList<int> ProductosIngresoRegistrado { get; private set; } = [];
+    protected int SucursalIngresoRegistrado { get; private set; }
     protected List<EContaxSucursalDto> Sucursales => Dashboard.Sucursales;
     protected List<EContaxBodegaDto> BodegasDeSucursal(int? idSucursal = null)
     {
@@ -146,9 +147,6 @@ public class InventarioOperacionesBase : ComponentBase
     }
     protected void OnCambioProductoMerma() { UnidadMerma = "UNIDAD"; OnCambioCantidadMerma(); }
 
-    protected void OnCambioUnidadIngresoExterno() =>
-        CantidadIngresoExternoAgregar = SincronizarCantidadPorModo(CantidadIngresoExternoAgregar, ProductoIngresoExternoAgregar, UnidadIngresoExternoAgregar);
-    protected void OnCambioProductoIngresoExterno() => UnidadIngresoExternoAgregar = "UNIDAD";
 
     protected void OnCambioUnidadReserva()
     {
@@ -202,7 +200,6 @@ public class InventarioOperacionesBase : ComponentBase
     protected void OnTextoProductoIngresoExterno()
     {
         ProductoIngresoExternoAgregar = ResolverCodigoPorTexto(TextoProductoIngresoExterno, Productos);
-        OnCambioProductoIngresoExterno();
     }
     protected void OnTextoProductoReserva()
     {
@@ -264,7 +261,6 @@ public class InventarioOperacionesBase : ComponentBase
             case "INGRESO_EXTERNO":
                 ProductoIngresoExternoAgregar = p.CodigoProducto;
                 TextoProductoIngresoExterno = p.NombreProducto ?? string.Empty;
-                OnCambioProductoIngresoExterno();
                 break;
             case "TRANSFERENCIA":
                 ProductoTransferenciaAgregar = p.CodigoProducto;
@@ -307,6 +303,8 @@ public class InventarioOperacionesBase : ComponentBase
     protected string? Mensaje { get; private set; }
     protected string? HoraBorradorLocal { get; private set; }
     protected bool BorradorRestaurado { get; private set; }
+    protected int _mermaFileKey;
+    protected int _mermaPdfKey;
     protected bool PuedeEditar => Dashboard.PuedeEditar;
     private int _usuarioId;
     private string ClaveBorradorLocal => $"econtax_inv_op_draft_u{_usuarioId}_{(Dashboard.EmpresaRuc ?? "emp").Trim()}";
@@ -562,7 +560,13 @@ public class InventarioOperacionesBase : ComponentBase
         if (!await ConfirmarSwalAsync("¿Confirmar transferencia?", $"Se transferirán <strong>{LineasTransferencia.Count}</strong> producto(s) entre sucursales.", "Sí, transferir")) return;
         Transferencia.Detalles = LineasTransferencia.Select(x => new EContaxInventarioOperacionDetalleDto { CodigoProducto = x.CodigoProducto, Cantidad = x.Cantidad }).ToList();
         await EjecutarAsync($"api/e-contax/inventarios/transferencias?userId={_usuarioId}", Transferencia);
-        if (string.IsNullOrWhiteSpace(Error)) LineasTransferencia.Clear();
+        if (string.IsNullOrWhiteSpace(Error))
+        {
+            LineasTransferencia.Clear();
+            Transferencia.Observacion = null;
+            ProductoTransferenciaAgregar = 0; CantidadTransferenciaAgregar = 0; UnidadTransferenciaAgregar = "UNIDAD"; TextoProductoTransferencia = string.Empty;
+            await GuardarBorradorLocalAsync();
+        }
     }
 
     protected async Task DevolverAsync()
@@ -580,13 +584,24 @@ public class InventarioOperacionesBase : ComponentBase
         if (!await ConfirmarSwalAsync("¿Confirmar devolución?", $"Se devolverán <strong>{LineasDevolucion.Count}</strong> producto(s) al proveedor.", "Sí, devolver")) return;
         Devolucion.Detalles = LineasDevolucion.Select(x => new EContaxInventarioOperacionDetalleDto { CodigoProducto = x.CodigoProducto, Cantidad = x.Cantidad }).ToList();
         await EjecutarAsync($"api/e-contax/inventarios/devoluciones-compra?userId={_usuarioId}", Devolucion);
-        if (string.IsNullOrWhiteSpace(Error)) LineasDevolucion.Clear();
+        if (string.IsNullOrWhiteSpace(Error))
+        {
+            LineasDevolucion.Clear();
+            Devolucion.IdRecepcion = 0; Devolucion.Observacion = null;
+            ProductoDevolucionAgregar = 0; CantidadDevolucionAgregar = 0; UnidadDevolucionAgregar = "UNIDAD"; TextoProductoDevolucion = string.Empty;
+            await GuardarBorradorLocalAsync();
+        }
     }
 
     protected async Task AplicarTomaAsync()
     {
         if (!await ConfirmarSwalAsync("¿Aplicar toma física?", "Se ajustará el inventario según las diferencias contadas.", "Sí, aplicar")) return;
         await EjecutarAsync($"api/e-contax/inventarios/tomas-fisicas?userId={_usuarioId}", new EContaxInventarioTomaFisicaDto { IdSucursal = SucursalToma, Observacion = ObservacionToma, Detalles = LineasToma.Select(x => new EContaxInventarioTomaFisicaDetalleDto { CodigoProducto = x.CodigoProducto, StockContado = x.StockContado, NumeroLote = x.NumeroLote, FechaVencimiento = x.FechaVencimiento }).ToList() });
+        if (string.IsNullOrWhiteSpace(Error))
+        {
+            ObservacionToma = null; FiltroToma = null;
+            await GuardarBorradorLocalAsync();
+        }
     }
 
     protected async Task ReservarAsync() => await CambiarReservaAsync("reservas", false);
@@ -611,7 +626,12 @@ public class InventarioOperacionesBase : ComponentBase
             IdSucursal = SucursalToma,
             Detalles = LineasReserva.Select(x => new EContaxInventarioOperacionDetalleDto { CodigoProducto = x.CodigoProducto, Cantidad = x.Cantidad }).ToList()
         });
-        if (string.IsNullOrWhiteSpace(Error)) LineasReserva.Clear();
+        if (string.IsNullOrWhiteSpace(Error))
+        {
+            LineasReserva.Clear();
+            ProductoReservaAgregar = 0; CantidadReservaAgregar = 0; UnidadReservaAgregar = "UNIDAD"; TextoProductoReserva = string.Empty;
+            await GuardarBorradorLocalAsync();
+        }
     }
 
     protected async Task RevalorizarAsync()
@@ -619,6 +639,12 @@ public class InventarioOperacionesBase : ComponentBase
         if (!await ConfirmarSwalAsync("¿Guardar revalorización?", "Se actualizará el costo promedio del producto seleccionado en Kardex.", "Sí, guardar")) return;
         Revalorizacion.IdSucursal = SucursalToma;
         await EjecutarAsync($"api/e-contax/inventarios/revalorizaciones?userId={_usuarioId}", Revalorizacion);
+        if (string.IsNullOrWhiteSpace(Error))
+        {
+            Revalorizacion.CodigoProducto = 0; Revalorizacion.CostoUnitario = 0; Revalorizacion.Observacion = null;
+            TextoProductoRevalorizacion = string.Empty;
+            await GuardarBorradorLocalAsync();
+        }
     }
 
     protected void AgregarAutoconsumo()
@@ -652,7 +678,13 @@ public class InventarioOperacionesBase : ComponentBase
         if (Autoconsumo.IdSucursal <= 0) Autoconsumo.IdSucursal = SucursalToma;
         Autoconsumo.Detalles = LineasAutoconsumo.Select(x => new EContaxInventarioAutoconsumoDetalleDto { CodigoProducto = x.CodigoProducto, Cantidad = x.Cantidad }).ToList();
         await EjecutarAsync($"api/e-contax/inventarios/autoconsumo?userId={_usuarioId}", Autoconsumo);
-        if (string.IsNullOrWhiteSpace(Error)) LineasAutoconsumo.Clear();
+        if (string.IsNullOrWhiteSpace(Error))
+        {
+            LineasAutoconsumo.Clear();
+            Autoconsumo.Descuento = 0; Autoconsumo.Observacion = null;
+            ProductoAutoconsumoAgregar = 0; CantidadAutoconsumoAgregar = 0; UnidadAutoconsumoAgregar = "UNIDAD"; TextoProductoAutoconsumo = string.Empty;
+            await GuardarBorradorLocalAsync();
+        }
     }
 
     protected async Task RegistrarMermaAsync()
@@ -676,8 +708,13 @@ public class InventarioOperacionesBase : ComponentBase
             Merma.Justificacion = string.Empty;
             Merma.EvidenciaBase64 = null;
             Merma.EvidenciaNombre = null;
+            Merma.PdfBase64 = null;
+            Merma.PdfNombre = null;
+            _mermaFileKey++;
+            _mermaPdfKey++;
             UnidadMerma = "UNIDAD";
             TextoProductoMerma = string.Empty;
+            await GuardarBorradorLocalAsync();
         }
         else
         {
@@ -708,6 +745,33 @@ public class InventarioOperacionesBase : ComponentBase
     {
         Merma.EvidenciaBase64 = null;
         Merma.EvidenciaNombre = null;
+        _mermaFileKey++;
+    }
+
+    protected async Task OnPdfMermaSeleccionadoAsync(InputFileChangeEventArgs e)
+    {
+        Error = null;
+        var archivo = e.File;
+        if (archivo is null) return;
+        const long maxBytes = 10 * 1024 * 1024;
+        if (archivo.Size > maxBytes)
+        {
+            Error = "El PDF de justificación no puede superar los 10 MB.";
+            await MostrarSwalAsync("warning", "Atención", Error);
+            return;
+        }
+        await using var stream = archivo.OpenReadStream(maxBytes);
+        using var ms = new MemoryStream();
+        await stream.CopyToAsync(ms);
+        Merma.PdfNombre = archivo.Name;
+        Merma.PdfBase64 = Convert.ToBase64String(ms.ToArray());
+    }
+
+    protected void QuitarPdfMerma()
+    {
+        Merma.PdfBase64 = null;
+        Merma.PdfNombre = null;
+        _mermaPdfKey++;
     }
 
     protected void OnCambioUsarCostoReferencial()
@@ -719,28 +783,38 @@ public class InventarioOperacionesBase : ComponentBase
     protected void AgregarIngresoExterno()
     {
         Error = null;
-        if (ProductoIngresoExternoAgregar <= 0 || CantidadIngresoExternoAgregar <= 0 || (UsarCostoReferencialIngresoExterno && (CostoIngresoExternoAgregar ?? -1m) < 0))
+        if (ProductoIngresoExternoAgregar <= 0 || CantidadIngresoExternoAgregar <= 0 ||
+            CantidadIngresoExternoAgregar != decimal.Truncate(CantidadIngresoExternoAgregar) ||
+            (UsarCostoReferencialIngresoExterno && (CostoIngresoExternoAgregar ?? -1m) < 0))
         {
-            Error = "Selecciona un producto, cantidad mayor a cero y costo válido.";
+            Error = "Selecciona un producto, una cantidad entera de presentaciones y un costo válido.";
             _ = MostrarSwalAsync("warning", "Atención", Error);
             return;
         }
 
-        var cantidadBase = ConvertirCantidadBase(ProductoIngresoExternoAgregar, CantidadIngresoExternoAgregar, UnidadIngresoExternoAgregar);
-        LineasIngresoExterno.Add(new IngresoExternoLinea(ProductoIngresoExternoAgregar, cantidadBase, UsarCostoReferencialIngresoExterno ? (CostoIngresoExternoAgregar ?? 0m) : 0m, UsarCostoReferencialIngresoExterno, LoteIngresoExternoAgregar, VencimientoIngresoExternoAgregar));
+        var factor = FactorProducto(ProductoIngresoExternoAgregar);
+        var cantidadBase = CantidadIngresoExternoAgregar * factor;
+        var costoBase = (CostoIngresoExternoAgregar ?? 0m) / factor;
+        LineasIngresoExterno.Add(new IngresoExternoLinea(ProductoIngresoExternoAgregar, cantidadBase, costoBase, UsarCostoReferencialIngresoExterno, LoteIngresoExternoAgregar, VencimientoIngresoExternoAgregar));
+        ProductosIngresoRegistrado = [];
+        LimpiarEditorIngresoExterno();
+        _ = GuardarBorradorLocalAsync();
+    }
+
+    private void LimpiarEditorIngresoExterno()
+    {
         ProductoIngresoExternoAgregar = 0;
         CantidadIngresoExternoAgregar = 0;
         CostoIngresoExternoAgregar = null;
         UsarCostoReferencialIngresoExterno = false;
         LoteIngresoExternoAgregar = null;
         VencimientoIngresoExternoAgregar = null;
-        UnidadIngresoExternoAgregar = "UNIDAD";
         TextoProductoIngresoExterno = string.Empty;
-        _ = GuardarBorradorLocalAsync();
     }
 
     protected async Task RegistrarIngresoExternoAsync()
     {
+        if (Guardando) return;
         if (LineasIngresoExterno.Count == 0 && ProductoIngresoExternoAgregar > 0 && CantidadIngresoExternoAgregar > 0)
         {
             AgregarIngresoExterno();
@@ -754,8 +828,15 @@ public class InventarioOperacionesBase : ComponentBase
         if (!await ConfirmarSwalAsync("¿Confirmar ingreso externo?", $"Se sumarán <strong>{LineasIngresoExterno.Count}</strong> producto(s) al inventario sin crédito de IVA.", "Sí, registrar ingreso")) return;
         if (IngresoExterno.IdSucursal <= 0) IngresoExterno.IdSucursal = SucursalToma;
         IngresoExterno.Detalles = LineasIngresoExterno.Select(x => new EContaxInventarioIngresoExternoDetalleDto { CodigoProducto = x.CodigoProducto, Cantidad = x.Cantidad, CostoReferencial = x.CostoReferencial, UsarCostoReferencial = x.UsarCostoReferencial, NumeroLote = x.NumeroLote, FechaVencimiento = x.FechaVencimiento }).ToList();
-        await EjecutarAsync($"api/e-contax/inventarios/ingreso-externo?userId={_usuarioId}", IngresoExterno);
-        if (string.IsNullOrWhiteSpace(Error)) LineasIngresoExterno.Clear();
+        await EjecutarAsync($"api/e-contax/inventarios/ingreso-externo?userId={_usuarioId}", IngresoExterno, () =>
+        {
+            ProductosIngresoRegistrado = IngresoExterno.Detalles.Select(x => x.CodigoProducto).Distinct().ToList();
+            SucursalIngresoRegistrado = IngresoExterno.IdSucursal;
+            LineasIngresoExterno.Clear();
+            IngresoExterno.Detalles.Clear();
+            IngresoExterno.Observacion = null;
+            LimpiarEditorIngresoExterno();
+        });
     }
 
     private async Task<bool> ConfirmarSwalAsync(string titulo, string html, string textoConfirmar = "Sí, confirmar", string textoCancelar = "Cancelar")
@@ -804,18 +885,20 @@ public class InventarioOperacionesBase : ComponentBase
         });
     }
 
-    private async Task EjecutarAsync<T>(string url, T payload)
+    private async Task EjecutarAsync<T>(string url, T payload, Action? alRegistrar = null)
     {
         if (Guardando) return;
         Guardando = true; Error = null; Mensaje = null;
         try
         {
-            var response = await Http.PostAsJsonAsync(url, payload);
+            using var response = await Http.PostAsJsonAsync(url, payload);
             if (!response.IsSuccessStatusCode) throw new InvalidOperationException(await response.Content.ReadAsStringAsync());
             var resultado = await response.Content.ReadFromJsonAsync<EContaxInventarioOperacionResultadoDto>();
             Mensaje = resultado?.Mensaje ?? "Operación aplicada correctamente.";
+            alRegistrar?.Invoke();
             await CargarAsync();
             await GuardarBorradorLocalAsync();
+            StateHasChanged();
             await MostrarSwalAsync("success", "Operación registrada", Mensaje);
         }
         catch (Exception ex)

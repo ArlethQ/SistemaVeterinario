@@ -22,6 +22,8 @@ public sealed class EContaxInventarioItemDto
     public string? AlertaVencimiento { get; set; }
     public bool TieneLotePorVencer { get; set; }
     public DateTime? ProximoVencimiento { get; set; }
+    public decimal CantidadProximoVencimiento { get; set; }
+    public decimal CantidadVencida { get; set; }
 }
 
 public sealed class EContaxInventarioDashboardDto
@@ -62,6 +64,7 @@ public sealed class EContaxInventarioMovimientoDto
     public string? Referencia { get; set; }
     public string? Observacion { get; set; }
     public string? EvidenciaRuta { get; set; }
+    public string? PdfRuta { get; set; }
 }
 
 public sealed class EContaxInventarioKardexDto
@@ -146,6 +149,7 @@ public sealed class EContaxInventarioReservaDto
     public string? Referencia { get; set; }
     public string? Observacion { get; set; }
     public string? EvidenciaRuta { get; set; }
+    public string? PdfRuta { get; set; }
 }
 
 public sealed class EContaxInventarioRevalorizacionDto
@@ -198,6 +202,7 @@ public sealed class EContaxInventarioReporteMovimientoDto
     public string? Referencia { get; set; }
     public string? Observacion { get; set; }
     public string? EvidenciaRuta { get; set; }
+    public string? PdfRuta { get; set; }
 }
 
 public sealed class EContaxInventarioReporteDto
@@ -275,6 +280,8 @@ public sealed class EContaxInventarioMermaDto
     public string Justificacion { get; set; } = string.Empty;
     public string? EvidenciaBase64 { get; set; }
     public string? EvidenciaNombre { get; set; }
+    public string? PdfBase64 { get; set; }
+    public string? PdfNombre { get; set; }
 }
 
 public sealed class EContaxInventarioIngresoExternoDetalleDto
