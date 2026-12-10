@@ -1141,7 +1141,7 @@ public class NotaDebitoService
 
     private async Task GuardarXmlEnServidor(string contenido, string numeroNotaDebito, string ruc)
     {
-        var folderPath = Path.Combine(ObtenerWebRootPath(), "notas_de_debito");
+        var folderPath = ArchivosComprobantes.Privado(_env.ContentRootPath, "notas_de_debito");
         Directory.CreateDirectory(folderPath);
 
         var fileName = $"{LimpiarSegmentoArchivo(ruc, "nota_debito")}_05_{LimpiarSecuencial(numeroNotaDebito)}.xml";
@@ -1166,9 +1166,8 @@ public class NotaDebitoService
 
     private string ConstruirXmlPath(string numNotaDebito, string ruc)
     {
-        var folderPath = Path.Combine(ObtenerWebRootPath(), "notas_de_debito");
         var fileName = $"{LimpiarSegmentoArchivo(ruc, "nota_debito")}_05_{LimpiarSecuencial(numNotaDebito)}.xml";
-        return Path.Combine(folderPath, fileName);
+        return ArchivosComprobantes.Existente(_env.ContentRootPath, ObtenerWebRootPath(), "notas_de_debito", fileName);
     }
 
     private string ConstruirPdfUrl(string numNotaDebito, string ruc, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
@@ -1179,7 +1178,7 @@ public class NotaDebitoService
 
     private string ConstruirPdfPath(string numNotaDebito, string ruc, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
     {
-        var folderPath = Path.Combine(ObtenerWebRootPath(), "notas_de_debito");
+        var folderPath = ArchivosComprobantes.Privado(_env.ContentRootPath, "notas_de_debito");
         var fileName = $"{LimpiarSegmentoArchivo(ruc, "nota_debito")}_05_{LimpiarSecuencial(numNotaDebito)}{formato.ObtenerSufijoArchivo()}.pdf";
         return Path.Combine(folderPath, fileName);
     }

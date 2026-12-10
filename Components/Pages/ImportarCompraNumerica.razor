@@ -1,4 +1,5 @@
 @page "/compras/importar-xml"
+@inject Microsoft.JSInterop.IJSRuntime JS
 @inject HosvetKardex.Web.Services.FacturacionPageAccessService FacturacionPageAccess
 @using Microsoft.AspNetCore.Components.Forms
 @implements IDisposable
@@ -2915,8 +2916,9 @@
 
         try
         {
-            var rutaTemporal = await RetencionPdfService.GenerarPdfRetencionTemporalAsync(ConstruirVistaPreviaPdfRetencion());
-            urlPreviewPdfRetencion = $"{rutaTemporal}?v={DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}";
+            using var pdf = new Microsoft.JSInterop.DotNetStreamReference(
+                new System.IO.MemoryStream(RetencionPdfService.GenerarPdfRetencionTemporal(ConstruirVistaPreviaPdfRetencion())));
+            urlPreviewPdfRetencion = await JS.InvokeAsync<string>("hosvetDocumentos.pdfTemporal", pdf);
         }
         catch (Exception ex)
         {
@@ -2943,7 +2945,7 @@
         {
             try
             {
-                await RetencionPdfService.EliminarPdfRetencionTemporalAsync(rutaTemporal);
+                if (rutaTemporal.StartsWith("blob:", StringComparison.Ordinal)) await JS.InvokeVoidAsync("hosvetDocumentos.liberarPdf", rutaTemporal);
             }
             catch
             {

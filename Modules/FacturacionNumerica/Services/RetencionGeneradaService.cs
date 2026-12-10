@@ -197,7 +197,7 @@ public class RetencionGeneradaService
         {
             if (!string.IsNullOrWhiteSpace(retencion.NombreXml))
             {
-                var xmlAnterior = Path.Combine(ObtenerWebRootPath(), "comprobantes", "generados", retencion.NombreXml);
+                var xmlAnterior = ArchivosComprobantes.Existente(_env.ContentRootPath, ObtenerWebRootPath(), "comprobantes", "generados", retencion.NombreXml);
                 if (File.Exists(xmlAnterior))
                     File.Delete(xmlAnterior);
             }
@@ -560,7 +560,7 @@ public class RetencionGeneradaService
         if (string.IsNullOrWhiteSpace(nombreArchivo))
             return null;
 
-        var rutaXml = Path.Combine(ObtenerWebRootPath(), "comprobantes", "generados", nombreArchivo);
+        var rutaXml = ArchivosComprobantes.Existente(_env.ContentRootPath, ObtenerWebRootPath(), "comprobantes", "generados", nombreArchivo);
         return File.Exists(rutaXml) ? rutaXml : null;
     }
 
@@ -693,7 +693,7 @@ public class RetencionGeneradaService
     {
         if (!string.IsNullOrWhiteSpace(retencion.NombreXml))
         {
-            var rutaPorNombre = Path.Combine(ObtenerWebRootPath(), "comprobantes", "generados", retencion.NombreXml);
+            var rutaPorNombre = ArchivosComprobantes.Existente(_env.ContentRootPath, ObtenerWebRootPath(), "comprobantes", "generados", retencion.NombreXml);
             if (File.Exists(rutaPorNombre))
                 return retencion.NombreXml;
         }
@@ -701,7 +701,7 @@ public class RetencionGeneradaService
         if (!string.IsNullOrWhiteSpace(retencion.Clave))
         {
             var nombreFallback = $"RET_{retencion.Clave}.xml";
-            var rutaFallback = Path.Combine(ObtenerWebRootPath(), "comprobantes", "generados", nombreFallback);
+            var rutaFallback = ArchivosComprobantes.Existente(_env.ContentRootPath, ObtenerWebRootPath(), "comprobantes", "generados", nombreFallback);
             if (File.Exists(rutaFallback))
                 return nombreFallback;
         }
@@ -736,7 +736,7 @@ public class RetencionGeneradaService
 
     private string ConstruirPdfRutaLocal(string? ruc, string? numeroRetencion, int sec, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
     {
-        var carpeta = Path.Combine(ObtenerWebRootPath(), "retenciones");
+        var carpeta = ArchivosComprobantes.Privado(_env.ContentRootPath, "retenciones");
         Directory.CreateDirectory(carpeta);
         return Path.Combine(carpeta, ConstruirNombreArchivoPdf(ruc, numeroRetencion, sec, formato));
     }
@@ -746,9 +746,7 @@ public class RetencionGeneradaService
 
     private string ConstruirPdfUrlDesdeRutaLocal(string rutaPdf)
     {
-        var webRoot = ObtenerWebRootPath();
-        var relativa = Path.GetRelativePath(webRoot, rutaPdf).Replace(Path.DirectorySeparatorChar, '/');
-        return "/" + relativa.TrimStart('/');
+        return $"/retenciones/{Uri.EscapeDataString(Path.GetFileName(rutaPdf))}";
     }
 
     private static string ConstruirNombreArchivoPdf(string? ruc, string? numeroRetencion, int sec, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)

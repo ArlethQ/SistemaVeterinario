@@ -11,6 +11,7 @@ namespace Simetric.Services;
 public interface IGuiaRemisionPdfService
 {
     Task<string> GenerarPdfGuiaRemisionAsync(GuiaRemisionDetalleViewDto view, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4);
+    byte[] GenerarPdfGuiaRemisionTemporal(GuiaRemisionDetalleViewDto view, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4);
 }
 
 public sealed class GuiaRemisionPdfService : IGuiaRemisionPdfService
@@ -33,16 +34,25 @@ public sealed class GuiaRemisionPdfService : IGuiaRemisionPdfService
         if (view?.Guia == null)
             throw new InvalidOperationException("No se encontró la información necesaria para generar el PDF de la guía de remisión.");
 
-        var carpeta = Path.Combine(ObtenerWebRootPath(), "comprobantes", "guias_remision");
+        var carpeta = ArchivosComprobantes.Privado(_environment.ContentRootPath, "comprobantes", "guias_remision");
         Directory.CreateDirectory(carpeta);
 
         var rutaPdf = Path.Combine(
             carpeta,
             ConstruirNombreArchivo(view.Emisor?.Ruc, view.Guia.Serie, view.Guia.NumGuiaRemision, formato));
 
+        CrearDocumento(view, formato).GeneratePdf(rutaPdf);
+        return Task.FromResult(rutaPdf);
+    }
+
+    public byte[] GenerarPdfGuiaRemisionTemporal(GuiaRemisionDetalleViewDto view, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
+        => CrearDocumento(view, formato).GeneratePdf();
+
+    private IDocument CrearDocumento(GuiaRemisionDetalleViewDto view, FormatoImpresionDocumento formato)
+    {
         var logoBytes = CargarLogoEmisor(view.Emisor?.LogoImagen);
 
-        Document.Create(container =>
+        return Document.Create(container =>
         {
             container.Page(page =>
             {
@@ -63,9 +73,7 @@ public sealed class GuiaRemisionPdfService : IGuiaRemisionPdfService
                     page.Footer().Element(ComponerPie);
                 }
             });
-        }).GeneratePdf(rutaPdf);
-
-        return Task.FromResult(rutaPdf);
+        });
     }
 
     // ── Helpers de infraestructura ─────────────────────────────────────────────

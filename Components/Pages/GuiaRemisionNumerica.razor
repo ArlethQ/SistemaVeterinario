@@ -1,4 +1,5 @@
 @page "/facturacion/guia-remision"
+@inject Microsoft.JSInterop.IJSRuntime JS
 @inject HosvetKardex.Web.Services.FacturacionPageAccessService FacturacionPageAccess
 @attribute [Microsoft.AspNetCore.Authorization.Authorize]
 @inject EmisorSistemaService EmisorSistemaService
@@ -1421,14 +1422,9 @@
                 }).ToList()
             };
 
-            var rutaPdf = await GuiaRemisionPdfService.GenerarPdfGuiaRemisionAsync(dto);
-            
-            var webRoot = string.IsNullOrWhiteSpace(WebHostEnvironment.WebRootPath) 
-                ? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot") 
-                : WebHostEnvironment.WebRootPath;
-            
-            var relativePath = Path.GetRelativePath(webRoot, rutaPdf).Replace(Path.DirectorySeparatorChar, '/');
-            urlPdfTemporal = "/" + relativePath + "?v=" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            using var pdf = new Microsoft.JSInterop.DotNetStreamReference(
+                new System.IO.MemoryStream(GuiaRemisionPdfService.GenerarPdfGuiaRemisionTemporal(dto)));
+            urlPdfTemporal = await JS.InvokeAsync<string>("hosvetDocumentos.pdfTemporal", pdf);
             pdfVistaEsTemporal = true;
             mostrarVistaPreviaPdfTemporal = true;
         }
@@ -1443,8 +1439,10 @@
         }
     }
 
-    private void CerrarVistaPreviaPdfTemporalAsync()
+    private async Task CerrarVistaPreviaPdfTemporalAsync()
     {
+        if (urlPdfTemporal?.StartsWith("blob:", StringComparison.Ordinal) == true)
+            await JS.InvokeVoidAsync("hosvetDocumentos.liberarPdf", urlPdfTemporal);
         mostrarVistaPreviaPdfTemporal = false;
         urlPdfTemporal = null;
         pdfVistaEsTemporal = true;

@@ -108,6 +108,8 @@ builder.Services.AddControllers()
 // Servicios de datos, negocio, inventario y reportería PDF/Excel
 builder.Services.AddScoped<ISqlDataService, SqlDataService>();
 builder.Services.AddSingleton<SessionControlService>();
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<SesionesDocumentos>();
 builder.Services.AddSingleton<NotificacionClinicaHub>();
 builder.Services.AddScoped<INotificacionClinicaService, NotificacionClinicaService>();
 builder.Services.AddScoped<SessionStateService>();
@@ -399,11 +401,14 @@ app.UseAntiforgery();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+app.MapPost("/sesion/documentos", SesionesDocumentos.VincularNavegador);
+app.UseMiddleware<DocumentosPrivadosMiddleware>();
 
-// Mantiene privados los archivos de firma y el acceso directo a las fotografías clínicas.
+// Mantiene privados los datos de la aplicación y el acceso directo a las fotografías clínicas.
 app.Use(async (context, next) =>
 {
-    if (context.Request.Path.StartsWithSegments("/App_Data/FirmasClinicas", StringComparison.OrdinalIgnoreCase))
+    if (context.Request.Path.StartsWithSegments("/App_Data/FirmasClinicas", StringComparison.OrdinalIgnoreCase) ||
+        context.Request.Path.StartsWithSegments("/App_Data/DocumentosPrivados", StringComparison.OrdinalIgnoreCase))
     {
         context.Response.StatusCode = StatusCodes.Status404NotFound;
         return;
@@ -421,10 +426,16 @@ app.UseStaticFiles();
 app.MapStaticAssets();
 
 // Fotografías cargadas después de publicar/compilar, resueltas por NHCL (solo con token firmado).
-app.MapGet("/pacientes-fotos/{nhcl:int}", (int nhcl, long? t, string? s, IWebHostEnvironment env, SessionControlService sessionControl) =>
+app.MapGet("/pacientes-fotos/{nhcl:int}", async (int nhcl, long? t, string? s, HttpContext context, IWebHostEnvironment env,
+    SessionControlService sessionControl, SesionesDocumentos sesiones, SessionStateService sesion, ISqlDataService sql) =>
 {
+    context.Response.Headers.CacheControl = "private, no-store";
     if (!t.HasValue || !sessionControl.ValidarFotoToken(nhcl, t.Value, s))
         return Results.Unauthorized();
+
+    var documento = sesiones.Obtener(context.Request.Cookies[SesionesDocumentos.Cookie]);
+    if (documento is null || !await sesion.RestaurarParaDocumentosAsync(documento)) return Results.Unauthorized();
+    if (!await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(sql, sesion, nhcl)) return Results.NotFound();
 
     string directorio = Path.Combine(env.WebRootPath, "PacientesFotos");
     if (!Directory.Exists(directorio)) return Results.NotFound();

@@ -1276,7 +1276,7 @@ namespace Simetric.Services
 
         private static async Task<string> GuardarXmlAsync(XDocument documento, string nombreArchivo)
         {
-            var carpeta = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "comprobantes", "guias_remision");
+            var carpeta = ArchivosComprobantes.Privado(Directory.GetCurrentDirectory(), "comprobantes", "guias_remision");
             if (!Directory.Exists(carpeta)) Directory.CreateDirectory(carpeta);
             var ruta = Path.Combine(carpeta, nombreArchivo);
             await Task.Run(() => documento.Save(ruta));
@@ -1287,7 +1287,7 @@ namespace Simetric.Services
             => $"/comprobantes/guias_remision/{ConstruirNombreArchivo(ruc, serie, secuencial)}";
 
         private static string ConstruirXmlRutaLocal(string ruc, string? serie, string? secuencial)
-            => Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "comprobantes", "guias_remision", ConstruirNombreArchivo(ruc, serie, secuencial));
+            => ArchivosComprobantes.Existente(Directory.GetCurrentDirectory(), Path.Combine(Directory.GetCurrentDirectory(), "wwwroot"), "comprobantes", "guias_remision", ConstruirNombreArchivo(ruc, serie, secuencial));
 
         private static string ConstruirNombreArchivo(string? ruc, string? serie, string? secuencial)
             => $"{(Limpiar(ruc) ?? "SIN_RUC")}_06_{NormalizarSerie(serie).PadLeft(6, '0')}{SoloDigitos(secuencial).PadLeft(9, '0')}.xml";
@@ -1296,7 +1296,7 @@ namespace Simetric.Services
             => $"/comprobantes/guias_remision/{ConstruirNombreArchivoPdf(ruc, serie, secuencial, formato)}";
 
         private static string ConstruirPdfRutaLocal(string ruc, string? serie, string? secuencial, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
-            => Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "comprobantes", "guias_remision", ConstruirNombreArchivoPdf(ruc, serie, secuencial, formato));
+            => ArchivosComprobantes.Privado(Directory.GetCurrentDirectory(), "comprobantes", "guias_remision", ConstruirNombreArchivoPdf(ruc, serie, secuencial, formato));
 
         private static string ConstruirNombreArchivoPdf(string? ruc, string? serie, string? secuencial, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
             => $"{(Limpiar(ruc) ?? "SIN_RUC")}_06_{NormalizarSerie(serie).PadLeft(6, '0')}{SoloDigitos(secuencial).PadLeft(9, '0')}{formato.ObtenerSufijoArchivo()}.pdf";

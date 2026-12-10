@@ -1253,7 +1253,7 @@ public sealed class EContaxInventarioService
         var ext = Path.GetExtension(nombreOriginal ?? string.Empty).ToLowerInvariant();
         if (ext is not (".jpg" or ".jpeg" or ".png" or ".webp")) ext = ".jpg";
 
-        var carpeta = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "uploads", "mermas", idEmpresa.ToString());
+        var carpeta = ArchivosComprobantes.Privado(Directory.GetCurrentDirectory(), "uploads", "mermas", idEmpresa.ToString());
         Directory.CreateDirectory(carpeta);
         var archivo = $"{numero}_{Guid.NewGuid():N}{ext}";
         File.WriteAllBytes(Path.Combine(carpeta, archivo), bytes);

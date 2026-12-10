@@ -12,8 +12,7 @@ namespace Simetric.Services;
 public interface INotaDebitoPdfService
 {
     Task<string> GenerarPdfNotaDebitoAsync(NotaDebitoDetalleViewDto notaDebitoView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4);
-    Task<string> GenerarPdfNotaDebitoTemporalAsync(NotaDebitoDetalleViewDto notaDebitoView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4);
-    Task<bool> EliminarPdfNotaDebitoTemporalAsync(string rutaRelativaPdf);
+    byte[] GenerarPdfNotaDebitoTemporal(NotaDebitoDetalleViewDto notaDebitoView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4);
 }
 
 public sealed class NotaDebitoPdfService : INotaDebitoPdfService
@@ -37,7 +36,7 @@ public sealed class NotaDebitoPdfService : INotaDebitoPdfService
         if (notaDebitoView?.NotaDebito == null)
             throw new InvalidOperationException("No se encontro la informacion necesaria para generar el PDF de la nota de debito.");
 
-        var carpeta = Path.Combine(ObtenerWebRootPath(), "notas_de_debito");
+        var carpeta = ArchivosComprobantes.Privado(_environment.ContentRootPath, "notas_de_debito");
         Directory.CreateDirectory(carpeta);
 
         var ruc = LimpiarSegmentoArchivo(notaDebitoView.Emisor?.Ruc, "nota_debito");
@@ -73,23 +72,14 @@ public sealed class NotaDebitoPdfService : INotaDebitoPdfService
         return Task.FromResult(rutaPdf);
     }
 
-    public Task<string> GenerarPdfNotaDebitoTemporalAsync(NotaDebitoDetalleViewDto notaDebitoView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
+    public byte[] GenerarPdfNotaDebitoTemporal(NotaDebitoDetalleViewDto notaDebitoView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
     {
         if (notaDebitoView?.NotaDebito == null)
             throw new InvalidOperationException("No se encontro la informacion necesaria para generar el PDF temporal de la nota de debito.");
 
-        var carpetaTemporal = Path.Combine(ObtenerWebRootPath(), "notas_de_debito", "tmp");
-        Directory.CreateDirectory(carpetaTemporal);
-
-        var numero = LimpiarSegmentoArchivo(
-            notaDebitoView.NotaDebito.NumNotaDebito,
-            notaDebitoView.NotaDebito.Sec.ToString(Cultura));
-        var nombreTemporal = $"{Guid.NewGuid():N}_{numero.PadLeft(9, '0')}{formato.ObtenerSufijoArchivo()}.pdf";
-        var rutaPdf = Path.Combine(carpetaTemporal, nombreTemporal);
-
         var logoSistema = CargarLogoDocumento(notaDebitoView.Emisor);
 
-        Document.Create(container =>
+        return Document.Create(container =>
         {
             container.Page(page =>
             {
@@ -109,29 +99,7 @@ public sealed class NotaDebitoPdfService : INotaDebitoPdfService
                     page.Footer().Element(ComponerPie);
                 }
             });
-        }).GeneratePdf(rutaPdf);
-
-        return Task.FromResult($"/notas_de_debito/tmp/{nombreTemporal}");
-    }
-
-    public Task<bool> EliminarPdfNotaDebitoTemporalAsync(string rutaRelativaPdf)
-    {
-        if (string.IsNullOrWhiteSpace(rutaRelativaPdf))
-            return Task.FromResult(false);
-
-        var rutaSinQuery = rutaRelativaPdf.Split('?', 2)[0];
-        var rutaNormalizada = rutaSinQuery.Replace('\\', '/').TrimStart('/');
-        var rutaFisica = Path.Combine(ObtenerWebRootPath(), rutaNormalizada.Replace('/', Path.DirectorySeparatorChar));
-        if (!rutaFisica.StartsWith(Path.Combine(ObtenerWebRootPath(), "notas_de_debito"), StringComparison.OrdinalIgnoreCase))
-            return Task.FromResult(false);
-
-        if (File.Exists(rutaFisica))
-        {
-            File.Delete(rutaFisica);
-            return Task.FromResult(true);
-        }
-
-        return Task.FromResult(false);
+        }).GeneratePdf();
     }
 
     private string ObtenerWebRootPath()

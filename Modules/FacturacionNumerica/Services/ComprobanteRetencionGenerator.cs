@@ -244,12 +244,7 @@ public class ComprobanteRetencionGenerator
 
     private async Task<string> GuardarArchivoXml(XDocument doc, string nombreArchivo)
     {
-        string ruta = Path.Combine(
-            Directory.GetCurrentDirectory(),
-            "wwwroot",
-            "comprobantes",
-            "generados"
-        );
+        string ruta = ArchivosComprobantes.Privado(Directory.GetCurrentDirectory(), "comprobantes", "generados");
 
         if (!Directory.Exists(ruta))
             Directory.CreateDirectory(ruta);

@@ -51,6 +51,7 @@ namespace Simetric.Services
         private readonly EmisorCertificadoProtector _certificadoProtector;
         private readonly FirmaPathResolver _firmaPathResolver;
         private readonly EContaxInventarioService _eContaxInventarioService;
+        private readonly IWebHostEnvironment _entorno;
         public string? UltimoErrorGuardarFactura { get; private set; }
 
         public FacturacionService(
@@ -70,7 +71,8 @@ namespace Simetric.Services
             FacturaPersistenceSchemaService facturaPersistenceSchemaService,
             EmisorCertificadoProtector certificadoProtector,
             FirmaPathResolver firmaPathResolver,
-            EContaxInventarioService eContaxInventarioService)
+            EContaxInventarioService eContaxInventarioService,
+            IWebHostEnvironment entorno)
         {
             _dbFactory = dbFactory;
             _emailService = emailService;
@@ -89,6 +91,7 @@ namespace Simetric.Services
             _certificadoProtector = certificadoProtector;
             _firmaPathResolver = firmaPathResolver;
             _eContaxInventarioService = eContaxInventarioService;
+            _entorno = entorno;
         }
 
         private static object SnapshotCliente(Cliente c) => new
@@ -2010,7 +2013,6 @@ namespace Simetric.Services
             factura.CodemisorNavigation = emisor;
             factura.Codemisor = emisor.Codigo;
 
-            EliminarXmlFacturaGenerado(factura.Serie, factura.Numfactura);
             var rutaXml = await ProcesarXmlFacturaAsync(codFactura);
             var rutaCertificado = ResolverRutaFirmaElectronica(emisor.PathCertificado);
             var claveCertificado = ResolverClaveFirmaElectronica(emisor.ClaveCertificado);
@@ -3297,10 +3299,12 @@ IF @resultado < 0
                 return null;
 
             var rutaXml = ConstruirRutaLocalXmlFactura(
+                facturaView.Factura.Codfactura,
                 facturaView.Emisor.Ruc,
                 facturaView.Factura.Serie,
                 facturaView.Factura.Numfactura);
 
+            if (!forzarRegeneracion) ConservarXmlHistorico(facturaView.Factura, rutaXml);
             if (forzarRegeneracion || !File.Exists(rutaXml))
             {
                 try
@@ -3317,7 +3321,7 @@ IF @resultado < 0
             if (string.IsNullOrWhiteSpace(rutaXml) || !File.Exists(rutaXml))
                 return null;
 
-            return $"/FacturasGeneradas/{Path.GetFileName(rutaXml)}?v={File.GetLastWriteTimeUtc(rutaXml).Ticks}";
+            return $"{AlmacenFacturas.Url(codfactura, rutaXml)}?v={File.GetLastWriteTimeUtc(rutaXml).Ticks}";
         }
 
         public async Task<string?> AsegurarXmlFacturaAsync(int codfactura, bool forzarRegeneracion = false)
@@ -3330,15 +3334,16 @@ IF @resultado < 0
                 forzarRegeneracion = true;
 
             var rutaXml = ConstruirRutaLocalXmlFactura(
+                facturaView.Factura.Codfactura,
                 facturaView.Emisor.Ruc,
                 facturaView.Factura.Serie,
                 facturaView.Factura.Numfactura);
 
+            if (!forzarRegeneracion) ConservarXmlHistorico(facturaView.Factura, rutaXml);
             if (forzarRegeneracion || !File.Exists(rutaXml))
             {
                 try
                 {
-                    EliminarXmlFacturaGenerado(facturaView.Factura.Serie, facturaView.Factura.Numfactura);
                     rutaXml = await ProcesarXmlFacturaAsync(codfactura);
                 }
                 catch (InvalidOperationException ex)
@@ -3351,7 +3356,7 @@ IF @resultado < 0
             if (string.IsNullOrWhiteSpace(rutaXml) || !File.Exists(rutaXml))
                 return null;
 
-            return $"/FacturasGeneradas/{Path.GetFileName(rutaXml)}?v={File.GetLastWriteTimeUtc(rutaXml).Ticks}";
+            return $"{AlmacenFacturas.Url(codfactura, rutaXml)}?v={File.GetLastWriteTimeUtc(rutaXml).Ticks}";
         }
 
         public async Task<string?> AsegurarPdfFacturaUsuarioAsync(int codfactura, int idUsuario, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
@@ -3363,6 +3368,7 @@ IF @resultado < 0
             facturaView.Factura.Codclave = await ResolverClaveAccesoFacturaAsync(facturaView);
 
             var rutaPdf = ConstruirRutaLocalPdfFactura(
+                facturaView.Factura.Codfactura,
                 facturaView.Emisor.Ruc,
                 facturaView.Factura.Serie,
                 facturaView.Factura.Numfactura,
@@ -3388,11 +3394,7 @@ IF @resultado < 0
             if (string.IsNullOrWhiteSpace(rutaPdf) || !File.Exists(rutaPdf))
                 return null;
 
-            return ConstruirUrlPdfFactura(
-                facturaView.Emisor.Ruc,
-                facturaView.Factura.Serie,
-                facturaView.Factura.Numfactura,
-                formato);
+            return AlmacenFacturas.Url(codfactura, rutaPdf);
         }
 
         public async Task<string?> AsegurarPdfFacturaAsync(int codfactura, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
@@ -3404,6 +3406,7 @@ IF @resultado < 0
             facturaView.Factura.Codclave = await ResolverClaveAccesoFacturaAsync(facturaView);
 
             var rutaPdf = ConstruirRutaLocalPdfFactura(
+                facturaView.Factura.Codfactura,
                 facturaView.Emisor.Ruc,
                 facturaView.Factura.Serie,
                 facturaView.Factura.Numfactura,
@@ -3429,11 +3432,7 @@ IF @resultado < 0
             if (string.IsNullOrWhiteSpace(rutaPdf) || !File.Exists(rutaPdf))
                 return null;
 
-            return ConstruirUrlPdfFactura(
-                facturaView.Emisor.Ruc,
-                facturaView.Factura.Serie,
-                facturaView.Factura.Numfactura,
-                formato);
+            return AlmacenFacturas.Url(codfactura, rutaPdf);
         }
 
         private async Task<string?> ResolverClaveAccesoFacturaAsync(FacturaViewDto facturaView)
@@ -3448,6 +3447,7 @@ IF @resultado < 0
             if (!string.IsNullOrWhiteSpace(ruc))
             {
                 var rutaXml = ConstruirRutaLocalXmlFactura(
+                    facturaView.Factura.Codfactura,
                     ruc,
                     facturaView.Factura.Serie,
                     facturaView.Factura.Numfactura);
@@ -3505,6 +3505,35 @@ IF @resultado < 0
             catch
             {
                 return null;
+            }
+        }
+
+        private void ConservarXmlHistorico(Factura factura, string destino)
+        {
+            if (File.Exists(destino) || string.IsNullOrWhiteSpace(_entorno.WebRootPath)) return;
+
+            var origen = Path.Combine(_entorno.WebRootPath, "FacturasGeneradas", Path.GetFileName(destino));
+            if (!File.Exists(origen)) return;
+
+            try
+            {
+                var bytes = File.ReadAllBytes(origen);
+                using var flujo = new MemoryStream(bytes, writable: false);
+                var xml = XDocument.Load(flujo);
+                string? Campo(string campo) => xml.Descendants().FirstOrDefault(x => x.Name.LocalName == campo)?.Value.Trim();
+                var clave = factura.Codclave?.Trim();
+                var autorizacion = factura.Numautorizacion?.Trim();
+                var mismoDocumento = !string.IsNullOrEmpty(autorizacion) && Campo("numeroAutorizacion") == autorizacion ||
+                    !string.IsNullOrEmpty(clave) && Campo("claveAcceso") == clave;
+                if (!mismoDocumento) return;
+
+                Directory.CreateDirectory(Path.GetDirectoryName(destino)!);
+                using var archivo = new FileStream(destino, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                archivo.Write(bytes);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException)
+            {
+                _logger.LogDebug(ex, "No se pudo reutilizar el XML histórico de la factura {FacturaId}.", factura.Codfactura);
             }
         }
 
@@ -4280,12 +4309,11 @@ IF @resultado < 0
             if (context.ChangeTracker.HasChanges())
                 await context.SaveChangesAsync();
 
-            string carpetaPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "FacturasGeneradas");
+            string carpetaPath = AlmacenFacturas.Directorio(_entorno, factura.Codfactura);
             if (!Directory.Exists(carpetaPath))
                 Directory.CreateDirectory(carpetaPath);
 
-            EliminarXmlFacturaGenerado(factura.Serie, factura.Numfactura);
-            string nombreArchivo = $"{factura.CodemisorNavigation?.Ruc}_{factura.Serie}_{factura.Numfactura}.xml";
+            string nombreArchivo = ConstruirNombreArchivoFactura(factura.CodemisorNavigation?.Ruc, factura.Serie, factura.Numfactura, "xml");
             string rutaCompleta = Path.Combine(carpetaPath, nombreArchivo);
 
             await File.WriteAllTextAsync(rutaCompleta, xmlContenido, System.Text.Encoding.UTF8);
@@ -4293,29 +4321,7 @@ IF @resultado < 0
             return rutaCompleta;
         }
 
-        private static void EliminarXmlFacturaGenerado(string? serie, string? numero)
-        {
-            if (string.IsNullOrWhiteSpace(serie) || string.IsNullOrWhiteSpace(numero))
-                return;
-
-            var carpetaPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "FacturasGeneradas");
-            if (!Directory.Exists(carpetaPath))
-                return;
-
-            var patron = $"*_{serie}_{numero}.xml";
-            foreach (var ruta in Directory.GetFiles(carpetaPath, patron, SearchOption.TopDirectoryOnly))
-            {
-                try
-                {
-                    File.Delete(ruta);
-                }
-                catch
-                {
-                }
-            }
-        }
-
-        private static async Task GuardarXmlAutorizadoFacturaAsync(Factura factura, string xmlAutorizado)
+        private async Task GuardarXmlAutorizadoFacturaAsync(Factura factura, string xmlAutorizado)
         {
             if (factura.CodemisorNavigation == null ||
                 string.IsNullOrWhiteSpace(factura.CodemisorNavigation.Ruc) ||
@@ -4326,7 +4332,7 @@ IF @resultado < 0
                 return;
             }
 
-            var carpetaPath = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "FacturasGeneradas");
+            var carpetaPath = AlmacenFacturas.Directorio(_entorno, factura.Codfactura);
             if (!Directory.Exists(carpetaPath))
                 Directory.CreateDirectory(carpetaPath);
 
@@ -4341,17 +4347,11 @@ IF @resultado < 0
             await File.WriteAllTextAsync(rutaCompleta, xmlAutorizado, Encoding.UTF8);
         }
 
-        private static string ConstruirUrlXmlFactura(string? ruc, string? serie, string? numero)
-            => $"/FacturasGeneradas/{ConstruirNombreArchivoFactura(ruc, serie, numero, "xml")}";
+        private string ConstruirRutaLocalXmlFactura(int idFactura, string? ruc, string? serie, string? numero)
+            => Path.Combine(AlmacenFacturas.Directorio(_entorno, idFactura), ConstruirNombreArchivoFactura(ruc, serie, numero, "xml"));
 
-        private static string ConstruirUrlPdfFactura(string? ruc, string? serie, string? numero, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
-            => $"/FacturasGeneradas/{ConstruirNombreArchivoFactura(ruc, serie, numero, "pdf", formato)}";
-
-        private static string ConstruirRutaLocalXmlFactura(string? ruc, string? serie, string? numero)
-            => Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "FacturasGeneradas", ConstruirNombreArchivoFactura(ruc, serie, numero, "xml"));
-
-        private static string ConstruirRutaLocalPdfFactura(string? ruc, string? serie, string? numero, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
-            => Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "FacturasGeneradas", ConstruirNombreArchivoFactura(ruc, serie, numero, "pdf", formato));
+        private string ConstruirRutaLocalPdfFactura(int idFactura, string? ruc, string? serie, string? numero, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
+            => Path.Combine(AlmacenFacturas.Directorio(_entorno, idFactura), ConstruirNombreArchivoFactura(ruc, serie, numero, "pdf", formato));
 
         private static string ConstruirNombreArchivoFactura(string? ruc, string? serie, string? numero, string extension, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
         {
@@ -4513,6 +4513,7 @@ IF @resultado < 0
             if (forzarReenvio)
             {
                 var rutaXmlActual = ConstruirRutaLocalXmlFactura(
+                    factura.Codfactura,
                     factura.CodemisorNavigation?.Ruc,
                     factura.Serie,
                     factura.Numfactura);
@@ -4535,9 +4536,11 @@ IF @resultado < 0
             if (string.IsNullOrWhiteSpace(rutaXml))
             {
                 rutaXml = ConstruirRutaLocalXmlFactura(
+                    factura.Codfactura,
                     factura.CodemisorNavigation?.Ruc,
                     factura.Serie,
                     factura.Numfactura);
+                ConservarXmlHistorico(factura, rutaXml);
             }
 
             if (string.IsNullOrWhiteSpace(rutaXml) || !File.Exists(rutaXml))

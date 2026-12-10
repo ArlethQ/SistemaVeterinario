@@ -747,13 +747,6 @@
 
     private async Task ExportarPdfAsync()
     {
-        if (isDemoMode)
-        {
-            await AlertService.ShowInfoAsync("Abriendo un reporte PDF demo de ejemplo.");
-            await JS.InvokeVoidAsync("open", "/reportes_documentos/reporte_documentos_20260508_164759.pdf", "_blank");
-            return;
-        }
-
         var items = ItemsFiltrados;
         if (items.Count == 0)
         {
@@ -787,8 +780,9 @@
                 Items = itemsExportacion
             };
 
-            var pdfUrl = await ReporteComprobantesPdfService.GenerarPdfAsync(request);
-            await JS.InvokeVoidAsync("open", pdfUrl, "_blank");
+            using var pdf = new Microsoft.JSInterop.DotNetStreamReference(
+                new System.IO.MemoryStream(ReporteComprobantesPdfService.GenerarPdf(request)));
+            await JS.InvokeVoidAsync("downloadFileFromStream", $"reporte_documentos_{DateTime.Now:yyyyMMdd_HHmmss}.pdf", pdf, "application/pdf");
         }
         catch (Exception ex)
         {

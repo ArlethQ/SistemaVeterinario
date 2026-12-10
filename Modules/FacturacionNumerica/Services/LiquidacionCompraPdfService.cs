@@ -11,6 +11,7 @@ namespace Simetric.Services;
 public interface ILiquidacionCompraPdfService
 {
     Task<string> GenerarPdfLiquidacionAsync(LiquidacionCompraPreviewDto preview, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4);
+    byte[] GenerarPdfLiquidacionTemporal(LiquidacionCompraPreviewDto preview, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4);
 }
 
 public sealed class LiquidacionCompraPdfService : ILiquidacionCompraPdfService
@@ -41,16 +42,25 @@ public sealed class LiquidacionCompraPdfService : ILiquidacionCompraPdfService
         if (preview == null)
             throw new InvalidOperationException("No se encontro la informacion necesaria para generar el PDF de la liquidacion.");
 
-        var carpeta = Path.Combine(ObtenerWebRootPath(), "comprobantes", "liquidaciones");
+        var carpeta = ArchivosComprobantes.Privado(_environment.ContentRootPath, "comprobantes", "liquidaciones");
         Directory.CreateDirectory(carpeta);
 
         var nombreArchivo = $"LIQ_{LimpiarSegmentoArchivo(preview.ClaveAcceso, $"{preview.Serie}_{preview.Secuencial}")}{formato.ObtenerSufijoArchivo()}.pdf";
         var rutaPdf = Path.Combine(carpeta, nombreArchivo);
 
+        CrearDocumento(preview, formato).GeneratePdf(rutaPdf);
+        return Task.FromResult(rutaPdf);
+    }
+
+    public byte[] GenerarPdfLiquidacionTemporal(LiquidacionCompraPreviewDto preview, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
+        => CrearDocumento(preview, formato).GeneratePdf();
+
+    private IDocument CrearDocumento(LiquidacionCompraPreviewDto preview, FormatoImpresionDocumento formato)
+    {
         var logoEmisor = CargarLogoEmisor(preview.LogoEmisor);
         var lineas = ConstruirLineas(preview);
 
-        QuestPDF.Fluent.Document.Create(container =>
+        return QuestPDF.Fluent.Document.Create(container =>
         {
             container.Page(page =>
             {
@@ -71,9 +81,7 @@ public sealed class LiquidacionCompraPdfService : ILiquidacionCompraPdfService
                     page.Footer().Element(ComponerPie);
                 }
             });
-        }).GeneratePdf(rutaPdf);
-
-        return Task.FromResult(rutaPdf);
+        });
     }
 
     private string ObtenerWebRootPath()

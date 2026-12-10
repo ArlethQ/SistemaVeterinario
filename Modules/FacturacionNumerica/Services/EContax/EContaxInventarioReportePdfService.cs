@@ -115,7 +115,8 @@ public sealed class EContaxInventarioReportePdfService : IEContaxInventarioRepor
                     if (!string.IsNullOrWhiteSpace(m.EvidenciaRuta))
                     {
                         var rutaRelativa = m.EvidenciaRuta.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
-                        var rutaFisica = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", rutaRelativa);
+                        var raiz = Directory.GetCurrentDirectory();
+                        var rutaFisica = ArchivosComprobantes.Existente(raiz, Path.Combine(raiz, "wwwroot"), rutaRelativa);
                         if (File.Exists(rutaFisica))
                         {
                             var imgBytes = File.ReadAllBytes(rutaFisica);

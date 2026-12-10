@@ -12,8 +12,7 @@ namespace Simetric.Services;
 public interface IRetencionPdfService
 {
     Task<string> GenerarPdfRetencionAsync(RetencionGeneradaDetalleViewDto retencionView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4);
-    Task<string> GenerarPdfRetencionTemporalAsync(RetencionGeneradaDetalleViewDto retencionView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4);
-    Task<bool> EliminarPdfRetencionTemporalAsync(string rutaRelativaPdf);
+    byte[] GenerarPdfRetencionTemporal(RetencionGeneradaDetalleViewDto retencionView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4);
 }
 
 public sealed class RetencionPdfService : IRetencionPdfService
@@ -37,7 +36,7 @@ public sealed class RetencionPdfService : IRetencionPdfService
         if (retencionView?.RetencionInfo == null)
             throw new InvalidOperationException("No se encontró la información necesaria para generar el PDF de la retención.");
 
-        var carpeta = Path.Combine(ObtenerWebRootPath(), "retenciones");
+        var carpeta = ArchivosComprobantes.Privado(_environment.ContentRootPath, "retenciones");
         Directory.CreateDirectory(carpeta);
 
         var ruc = LimpiarSegmentoArchivo(retencionView.Emisor?.Ruc, "retencion");
@@ -49,49 +48,19 @@ public sealed class RetencionPdfService : IRetencionPdfService
         return Task.FromResult(rutaPdf);
     }
 
-    public Task<string> GenerarPdfRetencionTemporalAsync(RetencionGeneradaDetalleViewDto retencionView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
+    public byte[] GenerarPdfRetencionTemporal(RetencionGeneradaDetalleViewDto retencionView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
     {
         if (retencionView?.RetencionInfo == null)
             throw new InvalidOperationException("No se encontrÃ³ la informaciÃ³n necesaria para generar el PDF temporal de la retenciÃ³n.");
 
-        var carpetaTemporal = Path.Combine(ObtenerWebRootPath(), "retenciones", "tmp");
-        Directory.CreateDirectory(carpetaTemporal);
-
-        var numero = LimpiarSegmentoArchivo(
-            retencionView.RetencionInfo.NumRetencion,
-            retencionView.RetencionInfo.Sec > 0 ? retencionView.RetencionInfo.Sec.ToString(Cultura) : Guid.NewGuid().ToString("N"));
-        var nombreTemporal = $"{Guid.NewGuid():N}_{numero.PadLeft(9, '0')}{formato.ObtenerSufijoArchivo()}.pdf";
-        var rutaPdf = Path.Combine(carpetaTemporal, nombreTemporal);
-
-        GenerarPdfRetencionInterno(retencionView, formato, rutaPdf);
-
-        return Task.FromResult($"/retenciones/tmp/{nombreTemporal}");
+        return CrearDocumentoRetencion(retencionView, formato).GeneratePdf();
     }
 
-    public Task<bool> EliminarPdfRetencionTemporalAsync(string rutaRelativaPdf)
-    {
-        if (string.IsNullOrWhiteSpace(rutaRelativaPdf))
-            return Task.FromResult(false);
-
-        var rutaNormalizada = rutaRelativaPdf.Replace('\\', '/').TrimStart('/');
-        var rutaFisica = Path.Combine(ObtenerWebRootPath(), rutaNormalizada.Replace('/', Path.DirectorySeparatorChar));
-        if (!rutaFisica.StartsWith(Path.Combine(ObtenerWebRootPath(), "retenciones"), StringComparison.OrdinalIgnoreCase))
-            return Task.FromResult(false);
-
-        if (File.Exists(rutaFisica))
-        {
-            File.Delete(rutaFisica);
-            return Task.FromResult(true);
-        }
-
-        return Task.FromResult(false);
-    }
-
-    private void GenerarPdfRetencionInterno(RetencionGeneradaDetalleViewDto retencionView, FormatoImpresionDocumento formato, string rutaPdf)
+    private IDocument CrearDocumentoRetencion(RetencionGeneradaDetalleViewDto retencionView, FormatoImpresionDocumento formato)
     {
         var logoSistema = CargarLogoRetencion(retencionView.Emisor?.LogoImagen);
 
-        Document.Create(container =>
+        return Document.Create(container =>
         {
             container.Page(page =>
             {
@@ -112,7 +81,7 @@ public sealed class RetencionPdfService : IRetencionPdfService
                     page.Footer().Element(ComponerPie);
                 }
             });
-        }).GeneratePdf(rutaPdf);
+        });
     }
 
     private string GenerarPdfRetencionSeguro(RetencionGeneradaDetalleViewDto retencionView, FormatoImpresionDocumento formato, string rutaPdf)
@@ -124,7 +93,7 @@ public sealed class RetencionPdfService : IRetencionPdfService
         var extension = Path.GetExtension(rutaPdf);
         var rutaTemporal = Path.Combine(carpeta, $"{nombreBase}_{Guid.NewGuid():N}.tmp");
 
-        GenerarPdfRetencionInterno(retencionView, formato, rutaTemporal);
+        CrearDocumentoRetencion(retencionView, formato).GeneratePdf(rutaTemporal);
 
         try
         {

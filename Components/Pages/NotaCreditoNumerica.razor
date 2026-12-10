@@ -2338,8 +2338,9 @@ else
 
         try
         {
-            var rutaTemporal = await NotaCreditoPdfService.GenerarPdfNotaCreditoTemporalAsync(VistaPreviaNotaCredito);
-            urlPdfTemporal = $"{rutaTemporal}?v={DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}";
+            using var pdf = new Microsoft.JSInterop.DotNetStreamReference(
+                new System.IO.MemoryStream(NotaCreditoPdfService.GenerarPdfNotaCreditoTemporal(VistaPreviaNotaCredito)));
+            urlPdfTemporal = await JS.InvokeAsync<string>("hosvetDocumentos.pdfTemporal", pdf);
         }
         catch (Exception ex)
         {
@@ -2368,7 +2369,7 @@ else
         {
             try
             {
-                await NotaCreditoPdfService.EliminarPdfNotaCreditoTemporalAsync(rutaTemporal);
+                if (rutaTemporal.StartsWith("blob:", StringComparison.Ordinal)) await JS.InvokeVoidAsync("hosvetDocumentos.liberarPdf", rutaTemporal);
             }
             catch
             {

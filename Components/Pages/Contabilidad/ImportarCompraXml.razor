@@ -7,6 +7,7 @@
 @using Simetric.Models
 @using Simetric.Services
 @using Simetric.Services.EContax
+@inject Microsoft.JSInterop.IJSRuntime JS
 @inject Simetric.Services.ComprobanteRetencionGenerator XmlGenerator
 @inject AuthenticationStateProvider AuthStateProvider
 @inject ComprasXmlService ComprasXmlService
@@ -3019,8 +3020,9 @@
 
         try
         {
-            var rutaTemporal = await RetencionPdfService.GenerarPdfRetencionTemporalAsync(ConstruirVistaPreviaPdfRetencion());
-            urlPreviewPdfRetencion = $"{rutaTemporal}?v={DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}";
+            using var pdf = new Microsoft.JSInterop.DotNetStreamReference(
+                new System.IO.MemoryStream(RetencionPdfService.GenerarPdfRetencionTemporal(ConstruirVistaPreviaPdfRetencion())));
+            urlPreviewPdfRetencion = await JS.InvokeAsync<string>("hosvetDocumentos.pdfTemporal", pdf);
         }
         catch (Exception ex)
         {
@@ -3047,7 +3049,7 @@
         {
             try
             {
-                await RetencionPdfService.EliminarPdfRetencionTemporalAsync(rutaTemporal);
+                if (rutaTemporal.StartsWith("blob:", StringComparison.Ordinal)) await JS.InvokeVoidAsync("hosvetDocumentos.liberarPdf", rutaTemporal);
             }
             catch
             {
