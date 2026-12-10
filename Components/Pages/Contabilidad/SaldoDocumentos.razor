@@ -1,0 +1,72 @@
+@page "/contabilidad/saldo-documentos"
+@using Microsoft.EntityFrameworkCore
+@using Simetric.Data
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject ISqlDataService Datos
+@inject SessionStateService Sesion
+@inject ILogger<SaldoDocumentos> Logger
+
+<PageTitle>Saldo de documentos | E-FORVETS</PageTitle>
+
+<section class="container py-4" aria-busy="@cargando">
+    <h1 class="h3 mb-3">Saldo de documentos</h1>
+    @if (cargando)
+    {
+        <p role="status">Consultando el saldo de tu empresa…</p>
+    }
+    else if (empresa is null)
+    {
+        <p class="alert alert-warning" role="status">No se pudo consultar el saldo de tu empresa.</p>
+    }
+    else
+    {
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <h2 class="h5">@empresa</h2>
+                <p class="mb-2"><strong>@saldo.ToString("N0")</strong> documentos disponibles</p>
+                @if (ilimitado)
+                {
+                    <p class="mb-0">Plan ilimitado @(vigencia is DateTime fecha ? $"vigente hasta el {fecha:dd/MM/yyyy}" : "vigente").</p>
+                }
+            </div>
+        </div>
+    }
+</section>
+
+@code {
+    private bool cargando = true;
+    private string? empresa;
+    private int saldo;
+    private bool ilimitado;
+    private DateTime? vigencia;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await using var context = await DbFactory.CreateDbContextAsync();
+            var cuenta = await RecargasDocumentosService.ResolverCuentaEmpresaAsync(context, Datos, Sesion);
+            if (cuenta.Empresa <= 0) return;
+
+            empresa = await context.EContaxEmpresas.AsNoTracking().Where(e => e.Estado && e.IdEmpresa == cuenta.Empresa)
+                .Select(e => e.Nombre).FirstOrDefaultAsync();
+            if (empresa is null) return;
+
+            var documentos = await context.CuentasDocumentosEmpresa.AsNoTracking().FirstOrDefaultAsync(c => c.IdEmpresa == cuenta.Empresa);
+            saldo = documentos?.SaldoDocumentos ?? 0;
+            var plan = RecargasDocumentosService.ObtenerPlanVigente(
+                RecargasDocumentosService.LeerHistorial(documentos?.HistorialComprasDocumentosJson), DateTime.Now);
+            ilimitado = plan is not null;
+            vigencia = plan?.EsPermanente == true ? null : plan?.VigenciaHasta;
+        }
+        catch (Exception ex)
+        {
+            empresa = null;
+            Logger.LogWarning(ex, "No se pudo consultar el saldo de documentos de la empresa activa.");
+        }
+        finally
+        {
+            cargando = false;
+        }
+    }
+}

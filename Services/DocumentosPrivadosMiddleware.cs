@@ -188,11 +188,11 @@ public sealed class DocumentosPrivadosMiddleware(RequestDelegate siguiente)
 
         if (factura.Sistema)
         {
-            var historial = await db.EContaxEmpresas.Where(e => e.IdEmpresa == empresa && e.Estado)
-                .Join(db.Usuarios, e => e.IdTitular, u => (int?)u.IdUsuario, (_, u) => u.HistorialComprasDocumentosJson)
+            var historial = await db.CuentasDocumentosEmpresa.Where(c => c.IdEmpresa == empresa)
+                .Select(c => c.HistorialComprasDocumentosJson)
                 .FirstOrDefaultAsync(cancelacion);
             return RecargasDocumentosService.LeerHistorial(historial).Any(c =>
-                c.IdEmpresa == empresa && c.CodFactura == factura.Codfactura) ? factura.Codfactura : null;
+                c.CodFactura == factura.Codfactura) ? factura.Codfactura : null;
         }
 
         if (factura.Idempresa > 0 && factura.Idempresa != empresa) return null;

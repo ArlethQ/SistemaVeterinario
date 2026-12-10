@@ -47,6 +47,7 @@ public sealed class EmisionControlService
 
     private sealed class UsuarioEmisionInfo
     {
+        public int? IdEmpresaDocumentos { get; init; }
         public int IdUsuario { get; init; }
         public bool EsAsociado { get; init; }
         public int? IdJefe { get; init; }
@@ -82,6 +83,7 @@ public sealed class EmisionControlService
     private readonly IConfiguration _configuration;
 
     public bool SriEnvioHabilitado => _configuration.GetValue<bool>("Sri:EnvioHabilitado", false);
+    internal bool SaldoPorEmpresa => _configuration.GetValue<bool>("Documentos:SaldoPorEmpresa");
 
     public EmisionControlService(
         IDbContextFactory<AppDbContext> dbFactory,
@@ -208,7 +210,12 @@ public sealed class EmisionControlService
             FechaUltimaRecargaDocumentos = usuarioInfo.FechaUltimaRecargaDocumentos
         };
 
-        var filasAfectadas = await context.Database.ExecuteSqlInterpolatedAsync(
+        var filasAfectadas = usuarioInfo.IdEmpresaDocumentos is int empresa
+            ? await context.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE dbo.EMPRESA_CUENTA_DOCUMENTOS SET SaldoDocumentos = SaldoDocumentos - 1
+                WHERE IdEmpresa = {empresa} AND SaldoDocumentos > 0
+                """)
+            : await context.Database.ExecuteSqlInterpolatedAsync(
             $@"UPDATE Usuarios
                SET SaldoDocumentos = SaldoDocumentos - 1
                WHERE IdUsuario = {idUsuarioSaldo}
@@ -219,7 +226,10 @@ public sealed class EmisionControlService
             throw new EmisionBloqueadaException(MensajeSaldoAgotado);
         }
 
-        var saldoNuevo = await context.Usuarios
+        var saldoNuevo = usuarioInfo.IdEmpresaDocumentos is int idEmpresa
+            ? await context.CuentasDocumentosEmpresa.AsNoTracking().Where(c => c.IdEmpresa == idEmpresa)
+                .Select(c => new { IdUsuario = idUsuarioSaldo, c.SaldoDocumentos, c.FechaUltimaRecargaDocumentos }).FirstOrDefaultAsync()
+            : await context.Usuarios
             .AsNoTracking()
             .Where(u => u.IdUsuario == idUsuarioSaldo)
             .Select(u => new
@@ -234,9 +244,10 @@ public sealed class EmisionControlService
         {
             var detalle = new Dictionary<string, object?>
             {
-                ["Entidad"] = "Usuario",
-                ["Tabla"] = "Usuarios",
-                ["Llaves"] = new { IdUsuario = idUsuarioSaldo },
+                ["Entidad"] = usuarioInfo.IdEmpresaDocumentos.HasValue ? "Empresa" : "Usuario",
+                ["Tabla"] = usuarioInfo.IdEmpresaDocumentos.HasValue ? "EMPRESA_CUENTA_DOCUMENTOS" : "Usuarios",
+                ["Llaves"] = usuarioInfo.IdEmpresaDocumentos is int empresaAuditada
+                    ? new { IdEmpresa = empresaAuditada } : (object)new { IdUsuario = idUsuarioSaldo },
                 ["Operacion"] = "ConsumoSaldoDocumentos"
             };
 
@@ -421,7 +432,7 @@ public sealed class EmisionControlService
         return $"Te quedan {saldoDisponible} {etiqueta}. Te recomendamos comprar mas documentos para no interrumpir tus emisiones.";
     }
 
-    private static async Task<int> ObtenerSaldoDisponibleAsync(AppDbContext context, int idUsuario)
+    private async Task<int> ObtenerSaldoDisponibleAsync(AppDbContext context, int idUsuario)
     {
         var usuarioInfo = await ObtenerUsuarioEmisionInfoAsync(context, idUsuario);
         return Math.Max(usuarioInfo.SaldoDocumentos ?? 0, 0);
@@ -538,7 +549,7 @@ public sealed class EmisionControlService
         }
     }
 
-    private static async Task<UsuarioEmisionInfo> ObtenerUsuarioEmisionInfoAsync(AppDbContext context, int idUsuario)
+    private async Task<UsuarioEmisionInfo> ObtenerUsuarioEmisionInfoAsync(AppDbContext context, int idUsuario)
     {
         if (idUsuario <= 0)
         {
@@ -572,17 +583,25 @@ public sealed class EmisionControlService
         idUsuarioTitular = titularEmpresa > 0
             ? titularEmpresa
             : await AlcanceCuentaVeterinaria.ValidarTitularAsync(context, idUsuario, idUsuarioTitular);
+        int? idEmpresa = SaldoPorEmpresa ? await AlcanceCuentaVeterinaria.ObtenerEmpresaDocumentosAsync(context, idUsuario) : null;
+        var documentosEmpresa = idEmpresa > 0
+            ? await context.CuentasDocumentosEmpresa.AsNoTracking().FirstOrDefaultAsync(c => c.IdEmpresa == idEmpresa)
+            : null;
+        var saldoEmpresa = documentosEmpresa?.SaldoDocumentos ?? 0;
+        var fechaRecargaEmpresa = documentosEmpresa?.FechaUltimaRecargaDocumentos;
+        var historialEmpresa = documentosEmpresa?.HistorialComprasDocumentosJson;
         var cuenta = await context.Usuarios
             .AsNoTracking()
             .Where(u => u.IdUsuario == idUsuarioTitular)
             .Select(u => new UsuarioEmisionInfo
             {
                 IdUsuario = identidad.IdUsuario,
+                IdEmpresaDocumentos = idEmpresa,
                 EsAsociado = idUsuarioTitular != identidad.IdUsuario,
                 IdJefe = idUsuarioTitular != identidad.IdUsuario ? idUsuarioTitular : null,
-                SaldoDocumentos = u.SaldoDocumentos,
-                FechaUltimaRecargaDocumentos = u.FechaUltimaRecargaDocumentos,
-                HistorialComprasDocumentosJson = u.HistorialComprasDocumentosJson,
+                SaldoDocumentos = idEmpresa.HasValue ? saldoEmpresa : u.SaldoDocumentos,
+                FechaUltimaRecargaDocumentos = idEmpresa.HasValue ? fechaRecargaEmpresa : u.FechaUltimaRecargaDocumentos,
+                HistorialComprasDocumentosJson = idEmpresa.HasValue ? historialEmpresa : u.HistorialComprasDocumentosJson,
                 Nombres = u.Nombres,
                 Apellidos = u.Apellidos,
                 NombreEmpresa = u.NombreEmpresa,

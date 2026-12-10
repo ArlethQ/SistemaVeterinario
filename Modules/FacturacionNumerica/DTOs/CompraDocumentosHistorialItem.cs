@@ -8,6 +8,7 @@ public class CompraDocumentosHistorialItem
     public decimal MontoTotal { get; set; }
     public int? IdEmpresa { get; set; }
     public int? IdTitular { get; set; }
+    public int? IdUsuarioSolicitante { get; set; }
     public string? DescripcionPagomedios { get; set; }
     public string Estado { get; set; } = "Pendiente";
     public string Descripcion { get; set; } = string.Empty;

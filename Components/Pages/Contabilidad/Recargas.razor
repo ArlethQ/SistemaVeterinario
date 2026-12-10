@@ -10,6 +10,7 @@
 @using Simetric.Data
 @using Simetric.DTOs
 @using Simetric.Models
+@using Simetric.Models.EContax
 @using EmisorModel = Simetric.Models.Emisor
 @using Simetric.Services
 @inject PagoService PagoService
@@ -20,7 +21,6 @@
 @inject AuthenticationStateProvider AuthStateProvider
 @inject IDbContextFactory<AppDbContext> DbFactory
 @inject EmisionControlService EmisionControlService
-@inject EmisorOnboardingService EmisorOnboardingService
 @inject FacturacionService FacturacionService
 @inject global::IEmailService EmailService
 @inject NumericaBackOfficeService NumericaBackOffice
@@ -29,16 +29,6 @@
 <PageTitle>Compra de documentos | E-FORVETS</PageTitle>
 
 <div class="recargas-shell" data-tour="recargas.page">
-    @if (MostrarVolverInicioOnboarding)
-    {
-        <div class="breadcrumb-container">
-            <button type="button" class="breadcrumb-home-btn" @onclick='() => Navigation.NavigateTo("/contabilidad")'>
-                <i class="bi bi-house-door"></i>
-                <span>Volver al inicio</span>
-            </button>
-        </div>
-    }
-
     <section class="recargas-header" data-tour="recargas.hero">
         <div class="recargas-title-wrap">
             <span class="page-kicker">1. Recarga tu cuenta</span>
@@ -614,8 +604,8 @@
     private Usuario? usuarioActual;
     private Usuario? usuarioSesion;
     private Usuario? usuarioCuentaDocumentos;
+    private CuentaDocumentosEmpresa? cuentaDocumentos;
     private EmisorModel? emisorPagador;
-    private EmisionEstado? emisionEstado;
     private List<CompraDocumentosHistorialItem> historialCompras = new();
     private HashSet<string> idsTransferenciasPendientes = new(StringComparer.OrdinalIgnoreCase);
     private CompraDocumentosHistorialItem? compraRetornada;
@@ -666,7 +656,7 @@
 
     private Usuario? UsuarioPagador => usuarioSesion ?? usuarioActual;
 
-    private int SaldoDocumentosActual => Math.Max(usuarioActual?.SaldoDocumentos ?? 0, 0);
+    private int SaldoDocumentosActual => cuentaDocumentos?.SaldoDocumentos ?? 0;
 
     private int? PlanSeleccionadoDocs => planSeleccionadoDocs;
 
@@ -677,18 +667,9 @@
     private bool TieneCompraEnCurso => (docsInput > 0 || EsPlanIlimitado) && montoInput > 0m;
 
     private CompraDocumentosHistorialItem? PlanIlimitadoActivo =>
-        historialCompras
-            .Where(item =>
-                item.SaldoAplicado &&
-                item.EsIlimitado &&
-                (item.EsPermanente || item.VigenciaHasta > DateTime.Now))
-            .OrderByDescending(item => item.EsPermanente)
-            .ThenByDescending(item => item.VigenciaHasta)
-            .FirstOrDefault();
+        RecargasDocumentosService.ObtenerPlanVigente(historialCompras, DateTime.Now);
 
     private bool TienePlanIlimitadoActivo => PlanIlimitadoActivo is not null;
-    private bool MostrarVolverInicioOnboarding =>
-        EmisorOnboardingService.RequiresInitialSetup || emisionEstado?.PuedeEmitir == false;
 
     private string MensajeBloqueoRecargas =>
         PlanIlimitadoActivo?.VigenciaHasta is DateTime vigenteHasta
@@ -728,10 +709,10 @@
         string.IsNullOrWhiteSpace(UsuarioPagador?.Email) ? "Sin correo configurado" : UsuarioPagador.Email.Trim().ToLowerInvariant();
 
     private string FechaUltimaRecargaTexto =>
-        usuarioCuentaDocumentos?.FechaUltimaRecargaDocumentos?.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture) ?? "Sin recargas";
+        cuentaDocumentos?.FechaUltimaRecargaDocumentos?.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture) ?? "Sin recargas";
 
     private string FechaUltimaRecargaResumen =>
-        usuarioCuentaDocumentos?.FechaUltimaRecargaDocumentos?.ToString("dd MMM yyyy", CultureInfo.GetCultureInfo("es-EC")) ?? "Sin recargas";
+        cuentaDocumentos?.FechaUltimaRecargaDocumentos?.ToString("dd MMM yyyy", CultureInfo.GetCultureInfo("es-EC")) ?? "Sin recargas";
 
     private int TotalComprasRegistradas => historialCompras.Count;
 
@@ -988,6 +969,7 @@
 
         enviandoPago = true;
         CompraDocumentosHistorialItem? compraPendiente = null;
+        var enviadaAlBackOffice = false;
 
         try
         {
@@ -1005,12 +987,13 @@
                 Estado = "pendiente",
                 FormaPago = "Transferencia Bancaria",
                 Observacion = TruncarTexto(
-                    $"[CompraDocs:{compraPendiente.Id}] Banco: {transferBanco.Trim()}. Cuenta origen: {transferCuentaOrigen.Trim()}. N. comprobante: {transferNumeroComprobante.Trim()}. Titular: {transferTitular.Trim()}. Solicitud pendiente de aprobacion por compra de documentos.",
+                    $"[CompraDocs:{compraPendiente.Id}] Empresa {compraPendiente.IdEmpresa}. Banco: {transferBanco.Trim()}. Cuenta origen: {transferCuentaOrigen.Trim()}. N. comprobante: {transferNumeroComprobante.Trim()}. Titular: {transferTitular.Trim()}. Solicitud pendiente de aprobacion por compra de documentos.",
                     500),
                 ComprobanteArchivo = transferComprobanteBytes
             };
 
-            await NumericaBackOffice.RegistrarVentaAsync(solicitud);
+            enviadaAlBackOffice = true;
+            await NumericaBackOffice.RegistrarVentaAsync(solicitud, marcaRecarga: $"[CompraDocs:{compraPendiente.Id}]");
             var correoPendienteEnviado = await EnviarAvisoCobroPendienteAsync(solicitud);
 
             mensajePago = "Tu transferencia fue registrada. La transaccion sera revisada y aprobada o rechazada dentro de 24 horas; veras el estado en tu historial de compras.";
@@ -1024,7 +1007,7 @@
         }
         catch (Exception ex)
         {
-            if (compraPendiente is not null)
+            if (compraPendiente is not null && !enviadaAlBackOffice)
             {
                 await EliminarCompraPendienteAsync(compraPendiente.Id);
             }
@@ -1137,7 +1120,8 @@
             .AsNoTracking()
             .FirstOrDefaultAsync(item => item.IdUsuario == usuarioId);
 
-        var cuenta = await ResolverCuentaEmpresaAsync(context);
+        var cuenta = await RecargasDocumentosService.ResolverCuentaEmpresaAsync(context, DatosVeterinaria, SesionVeterinaria);
+        cuentaDocumentos = await context.CuentasDocumentosEmpresa.AsNoTracking().FirstOrDefaultAsync(c => c.IdEmpresa == cuenta.Empresa);
         usuarioActual = usuarioCuentaDocumentos = cuenta.Titular > 0
             ? await context.Usuarios.AsNoTracking().FirstOrDefaultAsync(item => item.IdUsuario == cuenta.Titular && item.Estado == true)
             : null;
@@ -1149,13 +1133,9 @@
             .Where(id => !string.IsNullOrWhiteSpace(id))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        historialCompras = LeerHistorial(usuarioCuentaDocumentos?.HistorialComprasDocumentosJson);
-        compraRetornada = RecargasDocumentosService.LeerHistorial(usuarioCuentaDocumentos?.HistorialComprasDocumentosJson)
+        historialCompras = LeerHistorial(cuentaDocumentos?.HistorialComprasDocumentosJson);
+        compraRetornada = RecargasDocumentosService.LeerHistorial(cuentaDocumentos?.HistorialComprasDocumentosJson)
             .FirstOrDefault(item => item.Id == CompraRetornoId && (item.IdEmpresa is null || item.IdEmpresa == cuenta.Empresa));
-        await EmisorOnboardingService.RefreshRequirementAsync(usuarioId);
-        if (usuarioCuentaDocumentos is not null)
-            emisionEstado = await EmisionControlService.ObtenerEstadoAsync(context, cuenta.Titular);
-
         if (RetornoAprobado && compraRetornada?.SaldoAplicado == true)
         {
             EmisionControlService.NotifyChanged();
@@ -1316,26 +1296,10 @@
         return $"{url}?uid={compra.IdTitular}&purchase={Uri.EscapeDataString(compra.Id)}";
     }
 
-    private async Task<(int Empresa, int Titular)> ResolverCuentaEmpresaAsync(AppDbContext context)
-    {
-        if (!SesionVeterinaria.IsAuthenticated) return (0, 0);
-
-        var empresa = await DatosVeterinaria.ExecuteScalarAsync<int>(@"
-            SELECT u.idEmpresa FROM dbo.vt_usuarioContexto u
-            JOIN dbo.vt_localidades l ON l.idEmpresa = u.idEmpresa AND l.loc_id = @Localidad
-            WHERE u.user_numero = @Usuario AND u.user_estado = 'A' AND ISNULL(l.loc_estado, 'A') = 'A'
-              AND
-            " + HosvetKardex.Web.Services.AuthService.AlcanceLocalidadUsuario,
-            new { Usuario = SesionVeterinaria.IdUser, Localidad = SesionVeterinaria.Localidad });
-        var titular = await context.EContaxEmpresas.Where(e => e.IdEmpresa == empresa && e.Estado)
-            .Select(e => e.IdTitular).FirstOrDefaultAsync();
-        return (empresa, titular ?? 0);
-    }
-
     private async Task<CompraDocumentosHistorialItem> CrearCompraPendienteAsync(bool esTransferencia = false)
     {
         await using var consulta = await DbFactory.CreateDbContextAsync();
-        var (empresa, titular) = await ResolverCuentaEmpresaAsync(consulta);
+        var (empresa, titular) = await RecargasDocumentosService.ResolverCuentaEmpresaAsync(consulta, DatosVeterinaria, SesionVeterinaria);
         if (empresa <= 0 || titular <= 0 || titular != usuarioCuentaDocumentos?.IdUsuario)
             throw new InvalidOperationException("No se pudo identificar al titular activo de la empresa.");
 
@@ -1348,6 +1312,7 @@
             MontoTotal = decimal.Round(montoInput, 2, MidpointRounding.AwayFromZero),
             IdEmpresa = empresa,
             IdTitular = titular,
+            IdUsuarioSolicitante = SesionVeterinaria.IdUser,
             Estado = "Pendiente",
             Descripcion = EsPlanIlimitado
                 ? "Plan de documentos ilimitados por 1 año"
@@ -1361,21 +1326,20 @@
         if (!esTransferencia)
             compra.DescripcionPagomedios = $"{compra.Descripcion} | E-FORVETS #{compraId}";
 
-        var historial = await RecargasDocumentos.ActualizarCuentaAsync(titular, async (context, usuario) =>
+        var historial = await RecargasDocumentos.ActualizarCuentaAsync(empresa, async (context, cuenta) =>
         {
-            if (usuario?.Estado != true || !await context.EContaxEmpresas.AnyAsync(e =>
+            if (!await context.Usuarios.AnyAsync(u => u.IdUsuario == titular && u.Estado == true) || !await context.EContaxEmpresas.AnyAsync(e =>
                     e.IdEmpresa == empresa && e.IdTitular == titular && e.Estado))
                 throw new InvalidOperationException("No se pudo identificar la cuenta que recibirá los documentos.");
 
-            var items = RecargasDocumentosService.LeerHistorial(usuario.HistorialComprasDocumentosJson);
+            var items = RecargasDocumentosService.LeerHistorial(cuenta.HistorialComprasDocumentosJson);
             if (!items.Any(item => item.Id == compra.Id))
             {
-                var estadoEmision = await EmisionControlService.ObtenerEstadoAsync(context, titular);
-                if (estadoEmision.PlanIlimitadoActivo)
+                if (RecargasDocumentosService.ObtenerPlanVigente(items, DateTime.Now) is not null)
                     throw new InvalidOperationException(MensajeRecargaBloqueadaPlanIlimitado);
 
                 items.Insert(0, compra);
-                RecargasDocumentosService.GuardarHistorial(usuario, items);
+                RecargasDocumentosService.GuardarHistorial(cuenta, items);
             }
             return items;
         });
@@ -1386,12 +1350,14 @@
 
     private async Task EliminarCompraPendienteAsync(string compraId)
     {
-        if (usuarioCuentaDocumentos?.IdUsuario is not > 0) return;
-        var historial = await RecargasDocumentos.ActualizarCuentaAsync(usuarioCuentaDocumentos.IdUsuario, (_, usuario) =>
+        await using var consulta = await DbFactory.CreateDbContextAsync();
+        var (empresa, _) = await RecargasDocumentosService.ResolverCuentaEmpresaAsync(consulta, DatosVeterinaria, SesionVeterinaria);
+        if (empresa <= 0) return;
+        var historial = await RecargasDocumentos.ActualizarCuentaAsync(empresa, (_, cuenta) =>
         {
-            var items = RecargasDocumentosService.LeerHistorial(usuario?.HistorialComprasDocumentosJson);
-            if (usuario is not null && items.RemoveAll(item => !item.SaldoAplicado && item.Id == compraId) > 0)
-                RecargasDocumentosService.GuardarHistorial(usuario, items);
+            var items = RecargasDocumentosService.LeerHistorial(cuenta.HistorialComprasDocumentosJson);
+            if (items.RemoveAll(item => !item.SaldoAplicado && item.Id == compraId) > 0)
+                RecargasDocumentosService.GuardarHistorial(cuenta, items);
             return Task.FromResult(items);
         });
         historialCompras = historial.Where(item => !EsCompraDeUnaNoPagada(item)).ToList();

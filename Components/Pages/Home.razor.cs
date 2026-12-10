@@ -46,7 +46,7 @@ public partial class Home : IDisposable
         ("Órdenes Activas", "/kardex/ordenes", "bi-clipboard2-pulse-fill", "blue", _totalOrdenesActivas),
         ("Hospitalización 24h", "/hospitalizacion/ficha", "bi-hospital", "purple", _totalHospitalizados),
         ("Citas de Hoy", "/admision/citas", "bi-calendar3", "orange", _citasHoy.Count),
-        ("Documentos Disponibles", "/contabilidad/compra-documentos", "bi-file-earmark-text", "purple", _saldoDocumentos)
+        ("Documentos Disponibles", "/contabilidad/saldo-documentos", "bi-file-earmark-text", "purple", _saldoDocumentos)
     ];
 
     private IEnumerable<(string Nombre, string Ruta, string Icono, string Color, string Detalle)> Alertas =>
@@ -235,14 +235,14 @@ public partial class Home : IDisposable
                 ? KardexService.ObtenerOrdenesActivasAsync() : Task.FromResult(new List<OrdenActivaResumenDto>());
             var citasTask = Puede("admision/citas")
                 ? AdmisionService.ObtenerCitasPorFechaAsync(_hoy, _hoy) : Task.FromResult(new List<CitaMedicaDto>());
-            var cuentaTask = PuedeAlguno("contabilidad/compra-documentos", "facturacion/configuracion/firma")
-                ? CargarIndicadoresFacturacionAsync() : Task.CompletedTask;
+            var saldoTask = CargarSaldoDocumentosAsync();
+            var firmaTask = Puede("facturacion/configuracion/firma") ? CargarIndicadorFirmaAsync() : Task.CompletedTask;
 
             var atencionesTask = Puede("kardex/ordenes") ? CargarAtencionesAsync() : Task.CompletedTask;
             var inventarioTask = Puede("contabilidad/inventarios") ? CargarAlertasInventarioAsync() : Task.CompletedTask;
             var notifTask = NotificacionClinicaService.ObtenerNotificacionesActivasAsync();
 
-            await Task.WhenAll(ordenesTask, citasTask, cuentaTask, atencionesTask, inventarioTask, notifTask);
+            await Task.WhenAll(ordenesTask, citasTask, saldoTask, firmaTask, atencionesTask, inventarioTask, notifTask);
             _notificacionesClinicas = await notifTask;
 
             var ordenes = (await ordenesTask).Where(o => o.Estado is "A" or "E").ToList();
@@ -275,7 +275,25 @@ public partial class Home : IDisposable
         }
     }
 
-    private async Task CargarIndicadoresFacturacionAsync()
+    private async Task CargarSaldoDocumentosAsync()
+    {
+        _saldoDocumentos = 0;
+        if (!Puede("contabilidad/saldo-documentos") || !Session.IsAuthenticated) return;
+
+        var usuario = Session.IdUser;
+        var localidad = Session.Localidad;
+        await using var context = await DbFactory.CreateDbContextAsync();
+        var cuenta = await RecargasDocumentosService.ResolverCuentaEmpresaAsync(context, Sql, Session);
+        if (cuenta.Empresa <= 0) return;
+
+        var saldo = await context.CuentasDocumentosEmpresa.AsNoTracking()
+            .Where(x => x.IdEmpresa == cuenta.Empresa)
+            .Select(x => x.SaldoDocumentos).FirstOrDefaultAsync();
+        if (Session.IsAuthenticated && Session.IdUser == usuario && Session.Localidad == localidad)
+            _saldoDocumentos = Math.Max(0, saldo);
+    }
+
+    private async Task CargarIndicadorFirmaAsync()
     {
         var auth = await AuthStateProvider.GetAuthenticationStateAsync();
         if (!int.TryParse(auth.User.FindFirst("IdUsuario")?.Value, out var usuarioId)) return;
@@ -285,9 +303,6 @@ public partial class Home : IDisposable
         if (usuario is null) return;
         if (usuario.estadoAsociado == true && usuario.idJefe is > 0)
             usuario = await context.Usuarios.AsNoTracking().FirstOrDefaultAsync(x => x.IdUsuario == usuario.idJefe.Value) ?? usuario;
-
-        _saldoDocumentos = Math.Max(0, usuario.SaldoDocumentos);
-        if (!Puede("facturacion/configuracion/firma")) return;
 
         var emisor = await context.Emisores.AsNoTracking()
             .Where(x => x.IdUsuario == usuario.IdUsuario && x.Estado)
@@ -337,7 +352,9 @@ public partial class Home : IDisposable
         _ = InvokeAsync(async () =>
         {
             _inventario = null;
+            _saldoDocumentos = 0;
             if (!Session.IsAuthenticated) { StateHasChanged(); return; }
+            await CargarSaldoDocumentosAsync();
             if (Puede("contabilidad/inventarios")) await CargarAlertasInventarioAsync();
             _notificacionesClinicas = await NotificacionClinicaService.ObtenerNotificacionesActivasAsync();
             StateHasChanged();

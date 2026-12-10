@@ -65,11 +65,17 @@ public sealed class PagomediosRecargasController(
 
         compraId = identificador.ToString("N");
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-        var historial = await db.Usuarios.Where(u => u.IdUsuario == idTitular && u.Estado == true)
-            .Select(u => u.HistorialComprasDocumentosJson).FirstOrDefaultAsync(cancellationToken);
+        var cuentas = await db.CuentasDocumentosEmpresa.FromSqlInterpolated($"""
+            SELECT c.* FROM dbo.EMPRESA_CUENTA_DOCUMENTOS c
+            JOIN dbo.EMPRESA e ON e.idEmpresa = c.IdEmpresa AND e.estado = 1
+            WHERE EXISTS (SELECT 1 FROM OPENJSON(c.HistorialComprasDocumentosJson) j
+                WHERE COALESCE(JSON_VALUE(j.value, '$.id'), JSON_VALUE(j.value, '$.Id')) = {compraId}
+                  AND TRY_CONVERT(int, COALESCE(JSON_VALUE(j.value, '$.idTitular'), JSON_VALUE(j.value, '$.IdTitular'))) = {idTitular})
+            """).AsNoTracking().Take(2).ToListAsync(cancellationToken);
+        if (cuentas.Count != 1) return Volver(compraId);
+        var historial = cuentas[0].HistorialComprasDocumentosJson;
         var compra = BuscarCompra(historial, compraId, idTitular);
-        if (compra is null || !await db.EContaxEmpresas.AnyAsync(e => e.IdEmpresa == compra.IdEmpresa &&
-                e.IdTitular == idTitular && e.Estado, cancellationToken))
+        if (compra is null || compra.IdEmpresa != cuentas[0].IdEmpresa)
             return Volver(compraId);
 
         var confirmacion = compra.SaldoAplicado ? null : await pagos.ConfirmarRecargaAsync(
@@ -77,46 +83,35 @@ public sealed class PagomediosRecargasController(
         if (!compra.SaldoAplicado && confirmacion is null)
             return Volver(compraId);
 
-        var venta = await recargas.ActualizarCuentaAsync(idTitular, async (contexto, titular) =>
+        var venta = await recargas.ActualizarCuentaAsync(cuentas[0].IdEmpresa, async (contexto, cuenta) =>
         {
-            if (titular?.Estado != true) return null;
-
-            var items = RecargasDocumentosService.LeerHistorial(titular.HistorialComprasDocumentosJson);
+            var items = RecargasDocumentosService.LeerHistorial(cuenta.HistorialComprasDocumentosJson);
             var actual = items.FirstOrDefault(item => EsCompraEnLinea(item, compraId, idTitular));
             if (actual is null || actual.IdEmpresa != compra.IdEmpresa || actual.MontoTotal != compra.MontoTotal ||
                 actual.DescripcionPagomedios != compra.DescripcionPagomedios || actual.CustomValue != compra.CustomValue)
                 return null;
 
-            var empresa = await contexto.EContaxEmpresas.Where(e => e.IdEmpresa == actual.IdEmpresa &&
-                e.IdTitular == idTitular && e.Estado).Select(e => e.Nombre).FirstOrDefaultAsync(cancellationToken);
+            var empresa = await contexto.EContaxEmpresas.Where(e => e.IdEmpresa == actual.IdEmpresa && e.Estado)
+                .Select(e => e.Nombre).FirstOrDefaultAsync(cancellationToken);
             if (empresa is null) return null;
 
             if (!actual.SaldoAplicado)
             {
                 if (confirmacion is null || (!actual.EsIlimitado && actual.Documentos <= 0)) return null;
 
-                var fecha = DateTime.Now;
-                if (actual.EsIlimitado)
-                    actual.VigenciaHasta = fecha.AddYears(1);
-                else
-                    titular.SaldoDocumentos = checked(Math.Max(0, titular.SaldoDocumentos) + actual.Documentos);
-
                 actual.Reference = confirmacion.Reference;
                 actual.AuthorizationCode = confirmacion.AuthorizationCode;
-                actual.Estado = "Aprobado";
-                actual.SaldoAplicado = true;
-                titular.FechaUltimaRecargaDocumentos = fecha;
-
-                RecargasDocumentosService.GuardarHistorial(titular, items);
+                RecargasDocumentosService.Acreditar(cuenta, actual, DateTime.Now);
+                RecargasDocumentosService.GuardarHistorial(cuenta, items);
             }
 
             return new ReporteVentaBackOffice
             {
-                Cliente = Cortar($"{empresa} | {titular.Email}", 150),
+                Cliente = Cortar(string.IsNullOrWhiteSpace(actual.EmailDestino) ? empresa : $"{empresa} | {actual.EmailDestino}", 150),
                 Producto = "E-FORVETS",
                 PlanPaquete = actual.EsIlimitado ? "Ilimitados durante 1 año" : $"{actual.Documentos} documentos",
                 Valor = actual.MontoTotal,
-                Fecha = titular.FechaUltimaRecargaDocumentos ?? actual.Fecha,
+                Fecha = actual.Fecha,
                 Canal = "Web Veterinaria",
                 Vendedor = "Pago en línea",
                 Estado = "pagada",
