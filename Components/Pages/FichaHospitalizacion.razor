@@ -1393,19 +1393,28 @@
                     {
                         @foreach (var prod in opciones)
                         {
+                            var agotado = prod.ManejaInventario && prod.DisponibleParaOrden <= 0;
                             <button type="button"
-                                    class="list-group-item list-group-item-action py-1 px-2 small d-flex justify-content-between align-items-center gap-2"
+                                    class="list-group-item list-group-item-action py-1 px-2 small d-flex justify-content-between align-items-center gap-2 @(agotado ? "disabled opacity-50" : "")"
+                                    disabled="@agotado"
                                     @onmousedown="() => SeleccionarProductoEnCelda(clave, prod, setValor, permiteInventario)">
                                 <span class="text-truncate fw-semibold" title="@prod.DisplayName">@prod.DisplayName</span>
                                 @if (prod.ManejaInventario)
                                 {
-                                    <span class="badge @(prod.ReservadoEnOrden > 0 ? "bg-warning-subtle text-dark border" : "bg-primary-subtle text-primary border") text-nowrap">
-                                        Disp: @prod.DisponibleParaOrden.ToString("0.##") @prod.BaseUnitOfMeasureCode@(prod.ReservadoEnOrden > 0 ? $" ({prod.ReservadoEnOrden:0.##} res.)" : "")
-                                    </span>
+                                    if (agotado)
+                                    {
+                                        <span class="badge bg-danger text-white text-nowrap">Sin stock</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge @(prod.ReservadoEnOrden > 0 ? "bg-warning-subtle text-dark border" : "bg-primary-subtle text-primary border") text-nowrap">
+                                            Disp: @prod.DisponibleParaOrden.ToString("0.##") @prod.BaseUnitOfMeasureCode@(prod.ReservadoEnOrden > 0 ? $" ({prod.ReservadoEnOrden:0.##} res.)" : "")
+                                        </span>
+                                    }
                                 }
                                 else
                                 {
-                                    <span class="badge bg-secondary-subtle text-secondary border text-nowrap">Sin inventario</span>
+                                    <span class="badge bg-secondary-subtle text-secondary border text-nowrap">Sin inv. · $@prod.UnitPrice.ToString("N2")</span>
                                 }
                             </button>
                         }
@@ -1449,8 +1458,9 @@
 
     private void SeleccionarProductoEnCelda(string clave, FarmacoStockDto producto, Action<string> setValor, bool permiteInventario)
     {
+        if (producto.ManejaInventario && producto.DisponibleParaOrden <= 0) return;
         setValor(producto.DisplayName);
-        if (permiteInventario && producto.ManejaInventario)
+        if (permiteInventario)
         {
             _sheet.DetalleActualizado?.VincularProducto(clave, producto);
             if (producto.ManejaInventario && int.TryParse(producto.Id, out var codProd) && codProd > 0)

@@ -50,7 +50,19 @@
                     <label><span>Tipo de uso <b class="text-danger">*</b></span><select @bind="Autoconsumo.TipoUso"><option value="USO_INTERNO">Uso interno del negocio</option><option value="USO_PERSONAL">Uso personal</option></select></label>
                     <label><span>Tipo descuento</span><select @bind="Autoconsumo.TipoDescuento"><option value="PORCENTAJE">Porcentaje (%)</option><option value="VALOR">Valor ($)</option></select></label>
                     <label><span>Descuento (0 = al costo)</span><input type="number" min="0" step="0.01" @bind="Autoconsumo.Descuento" /></label>
-                    <label><span>Producto <b class="text-danger">*</b></span><input list="dl-autoconsumo" placeholder="Escriba para buscar..." @bind="TextoProductoAutoconsumo" @bind:event="oninput" @bind:after="OnTextoProductoAutoconsumo" /><datalist id="dl-autoconsumo">@foreach (var producto in ProductosConStock(Autoconsumo.IdSucursal > 0 ? Autoconsumo.IdSucursal : SucursalToma)){<option value="@EtiquetaOpcionProducto(producto)"></option>}</datalist></label>
+                    <label><span>Producto <b class="text-danger">*</b></span>
+                        <div class="inventory-combo">
+                            <input class="inventory-combo-input" placeholder="Seleccione o escriba para buscar..." @bind="TextoProductoAutoconsumo" @bind:event="oninput" @bind:after='() => AbrirCombo("AUTOCONSUMO")' @onfocus='() => AbrirCombo("AUTOCONSUMO")' @onblur='() => CerrarComboAsync("AUTOCONSUMO")' />
+                            @if (ComboAbierto == "AUTOCONSUMO")
+                            {
+                                var lista = FiltrarListaCombo(ProductosConStock(Autoconsumo.IdSucursal > 0 ? Autoconsumo.IdSucursal : SucursalToma), TextoProductoAutoconsumo).ToList();
+                                <div class="inventory-combo-menu">
+                                    @if (lista.Count == 0) { <div class="inventory-combo-empty">Sin coincidencias</div> }
+                                    else { @foreach (var p in lista) { <button type="button" class="inventory-combo-item @(p.CodigoProducto == ProductoAutoconsumoAgregar ? "is-selected" : "")" @onmousedown:preventDefault @onclick='() => SeleccionarComboProducto("AUTOCONSUMO", p)'><span>@p.NombreProducto</span><small>@p.StockDisponible.ToString("0.##") @p.UnidadMedida</small></button> } }
+                                </div>
+                            }
+                        </div>
+                    </label>
                     <label><span>Presentación</span><select @bind="UnidadAutoconsumoAgregar" @bind:after="OnCambioUnidadAutoconsumo"><option value="UNIDAD">@EtiquetaUnidad(ProductoAutoconsumoAgregar)</option>@if (FactorProducto(ProductoAutoconsumoAgregar) > 1m){<option value="PAQUETE">@EtiquetaPaquete(ProductoAutoconsumoAgregar)</option>}</select></label>
                     <label><span>Cantidad <b class="text-danger">*</b></span><input type="number" min="0.0001" max="@MaximoDisponibleModo(ProductoAutoconsumoAgregar, Autoconsumo.IdSucursal > 0 ? Autoconsumo.IdSucursal : SucursalToma, UnidadAutoconsumoAgregar, LineasAutoconsumo)" step="0.01" @bind="CantidadAutoconsumoAgregar" @bind:after="OnCambioCantidadAutoconsumo" /></label>
                     <label class="is-wide"><span>Observación</span><input @bind="Autoconsumo.Observacion" maxlength="500" placeholder="Ej. Uso en clínica / consumo interno" /></label>
@@ -72,7 +84,19 @@
                 <div class="inventory-operation-title"><i class="ri-error-warning-line"></i><div><h3>Mermas generales</h3><span>Da de baja productos dañados, rotos, caducados o perdidos con justificación y foto opcional.</span></div></div>
                 <div class="inventory-form-grid">
                     <label><span>Sucursal <b class="text-danger">*</b></span><select @bind="Merma.IdSucursal"><option value="0">Sucursal actual</option>@foreach (var sucursal in Sucursales){<option value="@sucursal.IdSucursal">@sucursal.Nombre</option>}</select></label>
-                    <label><span>Producto <b class="text-danger">*</b></span><input list="dl-merma" placeholder="Escriba para buscar..." @bind="TextoProductoMerma" @bind:event="oninput" @bind:after="OnTextoProductoMerma" /><datalist id="dl-merma">@foreach (var producto in ProductosConStock(Merma.IdSucursal > 0 ? Merma.IdSucursal : SucursalToma)){<option value="@EtiquetaOpcionProducto(producto)"></option>}</datalist></label>
+                    <label><span>Producto <b class="text-danger">*</b></span>
+                        <div class="inventory-combo">
+                            <input class="inventory-combo-input" placeholder="Seleccione o escriba para buscar..." @bind="TextoProductoMerma" @bind:event="oninput" @bind:after='() => AbrirCombo("MERMA")' @onfocus='() => AbrirCombo("MERMA")' @onblur='() => CerrarComboAsync("MERMA")' />
+                            @if (ComboAbierto == "MERMA")
+                            {
+                                var lista = FiltrarListaCombo(ProductosConStock(Merma.IdSucursal > 0 ? Merma.IdSucursal : SucursalToma), TextoProductoMerma).ToList();
+                                <div class="inventory-combo-menu">
+                                    @if (lista.Count == 0) { <div class="inventory-combo-empty">Sin coincidencias</div> }
+                                    else { @foreach (var p in lista) { <button type="button" class="inventory-combo-item @(p.CodigoProducto == Merma.CodigoProducto ? "is-selected" : "")" @onmousedown:preventDefault @onclick='() => SeleccionarComboProducto("MERMA", p)'><span>@p.NombreProducto</span><small>@p.StockDisponible.ToString("0.##") @p.UnidadMedida</small></button> } }
+                                </div>
+                            }
+                        </div>
+                    </label>
                     <label><span>Lote (opcional)</span><input @bind="Merma.NumeroLote" maxlength="80" placeholder="Opcional" /></label>
                     <label><span>Presentación</span><select @bind="UnidadMerma" @bind:after="OnCambioUnidadMerma"><option value="UNIDAD">@EtiquetaUnidad(Merma.CodigoProducto)</option>@if (FactorProducto(Merma.CodigoProducto) > 1m){<option value="PAQUETE">@EtiquetaPaquete(Merma.CodigoProducto)</option>}</select></label>
                     <label><span>Cantidad perdida/dañada <b class="text-danger">*</b></span><input type="number" min="0.0001" max="@MaximoDisponibleModo(Merma.CodigoProducto, Merma.IdSucursal > 0 ? Merma.IdSucursal : SucursalToma, UnidadMerma)" step="0.01" @bind="Merma.Cantidad" @bind:after="OnCambioCantidadMerma" /></label>
@@ -99,7 +123,19 @@
                 <div class="inventory-operation-title"><i class="ri-add-box-line"></i><div><h3>Ingreso externo (Sin factura)</h3><span>Suma stock sin factura de proveedor, marcado con $0 crédito de IVA.</span></div></div>
                 <div class="inventory-form-grid">
                     <label><span>Sucursal <b class="text-danger">*</b></span><select @bind="IngresoExterno.IdSucursal"><option value="0">Sucursal actual</option>@foreach (var sucursal in Sucursales){<option value="@sucursal.IdSucursal">@sucursal.Nombre</option>}</select></label>
-                    <label><span>Producto <b class="text-danger">*</b></span><input list="dl-ingreso-externo" placeholder="Escriba para buscar..." @bind="TextoProductoIngresoExterno" @bind:event="oninput" @bind:after="OnTextoProductoIngresoExterno" /><datalist id="dl-ingreso-externo">@foreach (var producto in Productos){<option value="@EtiquetaOpcionProducto(producto, false)"></option>}</datalist></label>
+                    <label><span>Producto <b class="text-danger">*</b></span>
+                        <div class="inventory-combo">
+                            <input class="inventory-combo-input" placeholder="Seleccione o escriba para buscar..." @bind="TextoProductoIngresoExterno" @bind:event="oninput" @bind:after='() => AbrirCombo("INGRESO_EXTERNO")' @onfocus='() => AbrirCombo("INGRESO_EXTERNO")' @onblur='() => CerrarComboAsync("INGRESO_EXTERNO")' />
+                            @if (ComboAbierto == "INGRESO_EXTERNO")
+                            {
+                                var lista = FiltrarListaCombo(Productos, TextoProductoIngresoExterno).ToList();
+                                <div class="inventory-combo-menu">
+                                    @if (lista.Count == 0) { <div class="inventory-combo-empty">Sin coincidencias</div> }
+                                    else { @foreach (var p in lista) { <button type="button" class="inventory-combo-item @(p.CodigoProducto == ProductoIngresoExternoAgregar ? "is-selected" : "")" @onmousedown:preventDefault @onclick='() => SeleccionarComboProducto("INGRESO_EXTERNO", p)'><span>@p.NombreProducto</span><small>@p.UnidadMedida</small></button> } }
+                                </div>
+                            }
+                        </div>
+                    </label>
                     <label><span>Presentación</span><select @bind="UnidadIngresoExternoAgregar" @bind:after="OnCambioUnidadIngresoExterno"><option value="UNIDAD">@EtiquetaUnidad(ProductoIngresoExternoAgregar)</option>@if (FactorProducto(ProductoIngresoExternoAgregar) > 1m){<option value="PAQUETE">@EtiquetaPaquete(ProductoIngresoExternoAgregar)</option>}</select></label>
                     <label><span>Cantidad <b class="text-danger">*</b></span><input type="number" min="0.0001" step="0.01" @bind="CantidadIngresoExternoAgregar" /></label>
                     <label><span>Costo referencial</span><input type="number" min="0" step="0.0001" @bind="CostoIngresoExternoAgregar" /></label>
@@ -123,7 +159,19 @@
                 <div class="inventory-form-grid">
                     <label><span>Origen <b class="text-danger">*</b></span><select @bind="Transferencia.IdSucursalOrigen"><option value="">Seleccione</option>@foreach (var sucursal in Sucursales){<option value="@sucursal.IdSucursal">@sucursal.Nombre</option>}</select></label>
                     <label><span>Destino <b class="text-danger">*</b></span><select @bind="Transferencia.IdSucursalDestino"><option value="">Seleccione</option>@foreach (var sucursal in Sucursales){<option value="@sucursal.IdSucursal">@sucursal.Nombre</option>}</select></label>
-                    <label><span>Producto <b class="text-danger">*</b></span><input list="dl-transferencia" placeholder="Escriba para buscar..." @bind="TextoProductoTransferencia" @bind:event="oninput" @bind:after="OnTextoProductoTransferencia" /><datalist id="dl-transferencia">@foreach (var producto in ProductosConStock(Transferencia.IdSucursalOrigen)){<option value="@EtiquetaOpcionProducto(producto)"></option>}</datalist></label>
+                    <label><span>Producto <b class="text-danger">*</b></span>
+                        <div class="inventory-combo">
+                            <input class="inventory-combo-input" placeholder="Seleccione o escriba para buscar..." @bind="TextoProductoTransferencia" @bind:event="oninput" @bind:after='() => AbrirCombo("TRANSFERENCIA")' @onfocus='() => AbrirCombo("TRANSFERENCIA")' @onblur='() => CerrarComboAsync("TRANSFERENCIA")' />
+                            @if (ComboAbierto == "TRANSFERENCIA")
+                            {
+                                var lista = FiltrarListaCombo(ProductosConStock(Transferencia.IdSucursalOrigen), TextoProductoTransferencia).ToList();
+                                <div class="inventory-combo-menu">
+                                    @if (lista.Count == 0) { <div class="inventory-combo-empty">Sin coincidencias</div> }
+                                    else { @foreach (var p in lista) { <button type="button" class="inventory-combo-item @(p.CodigoProducto == ProductoTransferenciaAgregar ? "is-selected" : "")" @onmousedown:preventDefault @onclick='() => SeleccionarComboProducto("TRANSFERENCIA", p)'><span>@p.NombreProducto</span><small>@p.StockDisponible.ToString("0.##") @p.UnidadMedida</small></button> } }
+                                </div>
+                            }
+                        </div>
+                    </label>
                     <label><span>Presentación</span><select @bind="UnidadTransferenciaAgregar" @bind:after="OnCambioUnidadTransferencia"><option value="UNIDAD">@EtiquetaUnidad(ProductoTransferenciaAgregar)</option>@if (FactorProducto(ProductoTransferenciaAgregar) > 1m){<option value="PAQUETE">@EtiquetaPaquete(ProductoTransferenciaAgregar)</option>}</select></label>
                     <label><span>Cantidad <b class="text-danger">*</b></span><input type="number" min="0.0001" max="@MaximoDisponibleModo(ProductoTransferenciaAgregar, Transferencia.IdSucursalOrigen, UnidadTransferenciaAgregar, LineasTransferencia)" step="0.01" @bind="CantidadTransferenciaAgregar" @bind:after="OnCambioCantidadTransferencia" /></label>
                     <label class="is-wide"><span>Observación</span><input @bind="Transferencia.Observacion" maxlength="500" /></label>
@@ -144,7 +192,19 @@
                 <div class="inventory-operation-title"><i class="ri-arrow-go-back-line"></i><div><h3>Devolución a proveedor</h3><span>Revierte stock recibido sin alterar impuestos ni costos de venta.</span></div></div>
                 <div class="inventory-form-grid">
                     <label><span>ID recepción confirmada <b class="text-danger">*</b></span><input type="number" min="1" @bind="Devolucion.IdRecepcion" /></label>
-                    <label><span>Producto <b class="text-danger">*</b></span><input list="dl-devolucion" placeholder="Escriba para buscar..." @bind="TextoProductoDevolucion" @bind:event="oninput" @bind:after="OnTextoProductoDevolucion" /><datalist id="dl-devolucion">@foreach (var producto in ProductosConStock()){<option value="@EtiquetaOpcionProducto(producto)"></option>}</datalist></label>
+                    <label><span>Producto <b class="text-danger">*</b></span>
+                        <div class="inventory-combo">
+                            <input class="inventory-combo-input" placeholder="Seleccione o escriba para buscar..." @bind="TextoProductoDevolucion" @bind:event="oninput" @bind:after='() => AbrirCombo("DEVOLUCION")' @onfocus='() => AbrirCombo("DEVOLUCION")' @onblur='() => CerrarComboAsync("DEVOLUCION")' />
+                            @if (ComboAbierto == "DEVOLUCION")
+                            {
+                                var lista = FiltrarListaCombo(ProductosConStock(), TextoProductoDevolucion).ToList();
+                                <div class="inventory-combo-menu">
+                                    @if (lista.Count == 0) { <div class="inventory-combo-empty">Sin coincidencias</div> }
+                                    else { @foreach (var p in lista) { <button type="button" class="inventory-combo-item @(p.CodigoProducto == ProductoDevolucionAgregar ? "is-selected" : "")" @onmousedown:preventDefault @onclick='() => SeleccionarComboProducto("DEVOLUCION", p)'><span>@p.NombreProducto</span><small>@p.StockDisponible.ToString("0.##") @p.UnidadMedida</small></button> } }
+                                </div>
+                            }
+                        </div>
+                    </label>
                     <label><span>Presentación</span><select @bind="UnidadDevolucionAgregar" @bind:after="OnCambioUnidadDevolucion"><option value="UNIDAD">@EtiquetaUnidad(ProductoDevolucionAgregar)</option>@if (FactorProducto(ProductoDevolucionAgregar) > 1m){<option value="PAQUETE">@EtiquetaPaquete(ProductoDevolucionAgregar)</option>}</select></label>
                     <label><span>Cantidad <b class="text-danger">*</b></span><input type="number" min="0.0001" max="@MaximoDisponibleModo(ProductoDevolucionAgregar, null, UnidadDevolucionAgregar, LineasDevolucion)" step="0.01" @bind="CantidadDevolucionAgregar" @bind:after="OnCambioCantidadDevolucion" /></label>
                     <label class="is-wide"><span>Observación</span><input @bind="Devolucion.Observacion" maxlength="500" /></label>
@@ -188,7 +248,19 @@
                 <div class="inventory-operation-title"><i class="ri-bookmark-3-line"></i><div><h3>Reservar stock</h3><span>Las reservas reducen el disponible, pero no el stock físico.</span></div></div>
                 <div class="inventory-form-grid">
                     <label><span>Sucursal <b class="text-danger">*</b></span><select @bind="SucursalToma"><option value="0">Seleccione</option>@foreach (var sucursal in Sucursales){<option value="@sucursal.IdSucursal">@sucursal.Nombre</option>}</select></label>
-                    <label><span>Producto <b class="text-danger">*</b></span><input list="dl-reserva" placeholder="Escriba para buscar..." @bind="TextoProductoReserva" @bind:event="oninput" @bind:after="OnTextoProductoReserva" /><datalist id="dl-reserva">@foreach (var producto in ProductosConStock(SucursalToma)){<option value="@EtiquetaOpcionProducto(producto)"></option>}</datalist></label>
+                    <label><span>Producto <b class="text-danger">*</b></span>
+                        <div class="inventory-combo">
+                            <input class="inventory-combo-input" placeholder="Seleccione o escriba para buscar..." @bind="TextoProductoReserva" @bind:event="oninput" @bind:after='() => AbrirCombo("RESERVA")' @onfocus='() => AbrirCombo("RESERVA")' @onblur='() => CerrarComboAsync("RESERVA")' />
+                            @if (ComboAbierto == "RESERVA")
+                            {
+                                var lista = FiltrarListaCombo(ProductosConStock(SucursalToma), TextoProductoReserva).ToList();
+                                <div class="inventory-combo-menu">
+                                    @if (lista.Count == 0) { <div class="inventory-combo-empty">Sin coincidencias</div> }
+                                    else { @foreach (var p in lista) { <button type="button" class="inventory-combo-item @(p.CodigoProducto == ProductoReservaAgregar ? "is-selected" : "")" @onmousedown:preventDefault @onclick='() => SeleccionarComboProducto("RESERVA", p)'><span>@p.NombreProducto</span><small>@p.StockDisponible.ToString("0.##") @p.UnidadMedida</small></button> } }
+                                </div>
+                            }
+                        </div>
+                    </label>
                     <label><span>Presentación</span><select @bind="UnidadReservaAgregar" @bind:after="OnCambioUnidadReserva"><option value="UNIDAD">@EtiquetaUnidad(ProductoReservaAgregar)</option>@if (FactorProducto(ProductoReservaAgregar) > 1m){<option value="PAQUETE">@EtiquetaPaquete(ProductoReservaAgregar)</option>}</select></label>
                     <label><span>Cantidad <b class="text-danger">*</b></span><input type="number" min="0.0001" max="@MaximoDisponibleModo(ProductoReservaAgregar, SucursalToma, UnidadReservaAgregar, LineasReserva)" step="0.01" @bind="CantidadReservaAgregar" @bind:after="OnCambioCantidadReserva" /></label>
                 </div>
@@ -208,7 +280,19 @@
             <section class="inventory-operation-card">
                 <div class="inventory-operation-title"><i class="ri-price-tag-3-line"></i><div><h3>Revalorizar costo</h3><span>Requiere autorización administrativa y deja registro en Kardex.</span></div></div>
                 <div class="inventory-form-grid">
-                    <label><span>Producto <b class="text-danger">*</b></span><input list="dl-revalorizar" placeholder="Escriba para buscar..." @bind="TextoProductoRevalorizacion" @bind:event="oninput" @bind:after="OnTextoProductoRevalorizacion" /><datalist id="dl-revalorizar">@foreach (var producto in ProductosConStock()){<option value="@EtiquetaOpcionProducto(producto)"></option>}</datalist></label>
+                    <label><span>Producto <b class="text-danger">*</b></span>
+                        <div class="inventory-combo">
+                            <input class="inventory-combo-input" placeholder="Seleccione o escriba para buscar..." @bind="TextoProductoRevalorizacion" @bind:event="oninput" @bind:after='() => AbrirCombo("REVALORIZACION")' @onfocus='() => AbrirCombo("REVALORIZACION")' @onblur='() => CerrarComboAsync("REVALORIZACION")' />
+                            @if (ComboAbierto == "REVALORIZACION")
+                            {
+                                var lista = FiltrarListaCombo(ProductosConStock(), TextoProductoRevalorizacion).ToList();
+                                <div class="inventory-combo-menu">
+                                    @if (lista.Count == 0) { <div class="inventory-combo-empty">Sin coincidencias</div> }
+                                    else { @foreach (var p in lista) { <button type="button" class="inventory-combo-item @(p.CodigoProducto == Revalorizacion.CodigoProducto ? "is-selected" : "")" @onmousedown:preventDefault @onclick='() => SeleccionarComboProducto("REVALORIZACION", p)'><span>@p.NombreProducto</span><small>@p.StockDisponible.ToString("0.##") @p.UnidadMedida</small></button> } }
+                                </div>
+                            }
+                        </div>
+                    </label>
                     <label><span>Nuevo costo sin impuestos <b class="text-danger">*</b></span><input type="number" min="0" step="0.0001" @bind="Revalorizacion.CostoUnitario" /></label>
                     <label class="is-wide"><span>Observación</span><input @bind="Revalorizacion.Observacion" maxlength="500" /></label>
                 </div>

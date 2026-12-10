@@ -3028,8 +3028,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             FROM dbo.qvt_productosUtilizados q
             LEFT JOIN Salidas d ON d.Origen = 'QUI' AND d.IdRegistro = q.id
             WHERE q.ordenId = @IdOrden AND ISNULL(q.estado, 'Vigente') IN ('Vigente', 'A')
-              AND (ISNULL(q.modulo, '') <> 'FichaHospital' OR d.Cantidad > 0)
-              AND (d.IdRegistro IS NOT NULL OR ISNULL(q.observaciones, '') LIKE '%[[]FARMACIA:ENTREGADO]%' )
+              AND (ISNULL(q.modulo, '') <> 'FichaHospital' OR d.Cantidad > 0 OR ISNULL(q.observaciones, '') LIKE '%[[]SIN_INV]%')
+              AND (d.IdRegistro IS NOT NULL OR ISNULL(q.observaciones, '') LIKE '%[[]FARMACIA:ENTREGADO]%' OR ISNULL(q.observaciones, '') LIKE '%[[]SIN_INV]%')
         ),
         ConsumosClinicos AS (
             SELECT IdRegistro, IdOrden, OrigenModulo, CodigoProducto, CodigoItemBc, DescripcionItem,
@@ -3068,6 +3068,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             FROM qvt_productosUtilizados q
             WHERE NOT EXISTS (SELECT 1 FROM dbo.vt_salidaClinicaLote d WHERE d.Origen = 'QUI' AND d.IdRegistro = q.id)
               AND ISNULL(q.observaciones, '') NOT LIKE '%[[]FARMACIA:ENTREGADO]%'
+              AND ISNULL(q.observaciones, '') NOT LIKE '%[[]SIN_INV]%'
               AND ordenId = @IdOrden AND modulo IN ('EnfermeriaIng', 'EnCirugia', 'PreAnestesia')
               AND ISNULL(estado, 'Vigente') IN ('Vigente', 'A') AND ISNULL(cantprod, 0) > 0;
             """;

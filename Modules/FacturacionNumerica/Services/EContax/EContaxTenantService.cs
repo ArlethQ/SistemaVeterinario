@@ -418,6 +418,19 @@ public sealed class EContaxTenantService
                 cambio = true;
             }
 
+            if (localidades.Count > 0 &&
+                !localidades.Any(l => string.Equals(l.Nombre?.Trim(), "Matriz", StringComparison.OrdinalIgnoreCase)))
+            {
+                foreach (var matrizHuerfana in sucursales.Where(s =>
+                    s.Estado &&
+                    string.Equals(s.Nombre?.Trim(), "Matriz", StringComparison.OrdinalIgnoreCase)))
+                {
+                    matrizHuerfana.Estado = false;
+                    matrizHuerfana.FechaActualizacion = DateTime.UtcNow;
+                    cambio = true;
+                }
+            }
+
             if (cambio)
                 await context.SaveChangesAsync();
 

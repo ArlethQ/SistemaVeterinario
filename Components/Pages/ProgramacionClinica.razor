@@ -285,7 +285,7 @@
 var cirugiasVisiblesModal = _cirugias.Where(x =>
     x.Estado == "A" &&
     (IdOrden > 0
-        ? x.IdOrden == IdOrden
+        ? PerteneceAOrdenModal(x)
         : (_cirugia.IdMedico > 0 && x.Fecha.Date >= DateTime.Today && x.IncluyeMedico(_cirugia.IdMedico))))
     .OrderBy(x => x.Fecha)
     .ThenBy(x => x.HoraInicio)
@@ -455,7 +455,7 @@ var cirugiasVisibles = _cirugias.Where(x =>
     x.Estado == "A" &&
     (ModoModal && FiltrarPorMedicoEnModal
         ? (_cirugia.IdMedico > 0 && x.Fecha.Date >= DateTime.Today && (x.IdMedico == _cirugia.IdMedico || x.IdAnestesiologo == _cirugia.IdMedico))
-        : (!ModoModal || (IdOrden > 0 ? x.IdOrden == IdOrden : x.Nhcl == Nhcl)))).ToList();
+        : (!ModoModal || (IdOrden > 0 ? PerteneceAOrdenModal(x) : x.Nhcl == Nhcl)))).ToList();
 @if (ModoModal && FiltrarPorMedicoEnModal)
 {
     <div class="d-flex justify-content-between align-items-center mb-1">
@@ -526,6 +526,9 @@ else
 [Parameter] public int Nhcl { get; set; }
 [SupplyParameterFromQuery(Name = "medico")] public int? MedicoAgenda { get; set; }
 [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
+private bool PerteneceAOrdenModal(CirugiaProgramadaDto x) =>
+    (IdOrden > 0 && x.IdOrden == IdOrden) ||
+    (Nhcl > 0 && x.Nhcl == Nhcl && x.IdOrden <= 0);
 bool _autorizado,_error,_mostrarPacientesSugeridos,_mostrarProcedimientosSugeridos,_cargandoSlotsCirugia;string _tab="horarios",_mensaje="",_filtroPaciente="",_filtroProcedimiento="";int _consultorioId,_ordenesActivasMedicoHoy;HorarioMedicoDto _horario=new();ExcepcionHorarioDto _excepcion=new();CirugiaProgramadaDto _cirugia=new();List<HorarioMedicoDto> _horarios=[];List<ExcepcionHorarioDto> _excepciones=[];List<CirugiaProgramadaDto> _cirugias=[];List<OrdenCirugiaItemDto> _ordenesCirugiaPendientes=[];List<PisoClinicoDto> _pisos=[];List<ConsultorioClinicoDto> _consultorios=[];List<SelectorClinicoDto> _medicos=[],_localidades=[],_pacientes=[],_procedimientos=[];List<SlotHorarioMedicoDto> _slotsTodosCirugia=[];List<SlotHorarioMedicoDto> _slotsLibresCirugia=[];List<(string Hora, string Etiqueta, bool EsExtra)> _horasFinDisponibles=[];Dictionary<int, List<int>> _localidadesAsignadas=[];Dictionary<int, List<SlotHorarioMedicoDto>> _slotsPorMedicoCirugia=[];readonly Dictionary<string,string> Dias=new(){{"Lunes","Monday"},{"Martes","Tuesday"},{"Miércoles","Wednesday"},{"Jueves","Thursday"},{"Viernes","Friday"},{"Sábado","Saturday"},{"Domingo","Sunday"}};
 int LocalidadActivaCirugia => PermitirElegirSucursalEnModal ? _cirugia.IdLocalidad : (Session.Localidad > 0 ? Session.Localidad : _cirugia.IdLocalidad);
 IEnumerable<SelectorClinicoDto> MedicosSoloCirugia => _medicos.Where(m => !EsProfesionalEnfermero(m.Id)

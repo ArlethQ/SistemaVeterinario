@@ -175,6 +175,89 @@ public partial class HospitalizacionService
                 throw new InvalidOperationException($"No se pudo descargar {restante:0.####} {producto.Unidad} de {producto.DisplayName}. Revise el stock disponible de la orden.");
             await VincularSalidaAsync(clave, "QUI", registro, restante, true);
         }
+
+        var aplicacionesSinInv = ObtenerAplicacionesFicha(sheet, new HashSet<string>(), sinInventario, soloSinInventario: true);
+        var prefijoSinInv = $"FichaHosp/{sheet.Hoja}/";
+        var clavesActivasSinInv = aplicacionesSinInv.Keys.Select(k => $"{prefijoSinInv}{k}").ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        if (sinInventario.Count > 0 || anterior?.ProductosCatalogo.Count > 0)
+        {
+            var existentesSinInv = (await connection.QueryAsync<(int Id, string Clave)>("""
+                SELECT id AS Id, ISNULL(claveConsumoFicha, '') AS Clave
+                FROM dbo.qvt_productosUtilizados
+                WHERE ordenId = @IdOrden AND nhcl = @Nhcl
+                  AND modulo = 'FichaHospital'
+                  AND ISNULL(observaciones, '') = '[SIN_INV]'
+                  AND claveConsumoFicha LIKE @Prefijo;
+                """, new { sheet.IdOrden, sheet.Nhcl, Prefijo = prefijoSinInv + "%" }, transaction)).ToList();
+
+            foreach (var ex in existentesSinInv)
+            {
+                if (!clavesActivasSinInv.Contains(ex.Clave))
+                {
+                    await connection.ExecuteAsync("DELETE FROM dbo.qvt_productosUtilizados WHERE id = @Id;", new { ex.Id }, transaction);
+                }
+            }
+
+            if (aplicacionesSinInv.Count > 0)
+            {
+                var localidadSinInv = await connection.ExecuteScalarAsync<int>(
+                    "SELECT ordenAten_idlocalidad FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @IdOrden;", llave, transaction);
+                var codsSinInv = aplicacionesSinInv.Values.Select(v => v.Codigo).Distinct().ToArray();
+                var metaSinInv = (await connection.QueryAsync<(int Codigo, string CodigoPrincipal, string Nombre, decimal Precio)>("""
+                    SELECT p.CODIGO AS Codigo,
+                           COALESCE(NULLIF(LTRIM(RTRIM(p.CODIGO_PRINCIPAL)), ''), CAST(p.CODIGO AS varchar(50))) AS CodigoPrincipal,
+                           ISNULL(p.NOMBRE, 'Producto') AS Nombre,
+                           CAST(CASE
+                               WHEN ISNULL(p.VALOR_UNITARIO, 0) > 0 AND ISNULL(p.FACTOR_CONVERSION_INVENTARIO, 1) > 1
+                                   THEN ROUND(p.VALOR_UNITARIO / p.FACTOR_CONVERSION_INVENTARIO, 4)
+                               ELSE ISNULL(p.VALOR_UNITARIO, 0)
+                           END AS decimal(18,4)) AS Precio
+                    FROM dbo.PRODUCTO p
+                    WHERE p.CODIGO IN @Codigos;
+                    """, new { Codigos = codsSinInv }, transaction)).ToDictionary(x => x.Codigo);
+
+                foreach (var (clave, aplicacion) in aplicacionesSinInv)
+                {
+                    if (!metaSinInv.TryGetValue(aplicacion.Codigo, out var meta)) continue;
+                    var claveFull = $"{prefijoSinInv}{clave}";
+                    var cant = aplicacion.Cantidad > 0 ? aplicacion.Cantidad : 1m;
+                    await connection.ExecuteAsync("""
+                        IF EXISTS (SELECT 1 FROM dbo.qvt_productosUtilizados WHERE ordenId = @IdOrden AND claveConsumoFicha = @ClaveFull)
+                            UPDATE dbo.qvt_productosUtilizados
+                            SET codigoprod = @CodigoProd, precioprod = @Precio, cantprod = @Cantidad,
+                                proddescripcion = @Nombre, indicacionesprod = @Indicaciones, estado = 'Vigente', observaciones = '[SIN_INV]'
+                            WHERE ordenId = @IdOrden AND claveConsumoFicha = @ClaveFull;
+                        ELSE
+                            INSERT INTO dbo.qvt_productosUtilizados (
+                                ordenId, nhcl, hora, fecha, codigoprod, precioprod, stockprod, indicacionesprod,
+                                cantprod, usuario, localidad, proddescripcion, via, origen, iniciales, funcion,
+                                funcionario, estado, modulo, tipo, claveConsumoFicha, observaciones
+                            ) VALUES (
+                                @IdOrden, @Nhcl, @Hora, @Fecha, @CodigoProd, @Precio, 0, @Indicaciones,
+                                @Cantidad, @Usuario, @Localidad, @Nombre, @Via, 'E', 'HO', 'Hospitalización',
+                                @Funcionario, 'Vigente', 'FichaHospital', 'M', @ClaveFull, '[SIN_INV]'
+                            );
+                        """, new
+                    {
+                        sheet.IdOrden,
+                        sheet.Nhcl,
+                        ClaveFull = claveFull,
+                        CodigoProd = meta.CodigoPrincipal,
+                        meta.Precio,
+                        meta.Nombre,
+                        Cantidad = cant,
+                        Hora = $"{aplicacion.Hora % 24:00}:00",
+                        Fecha = sheet.Fecha.Date.AddDays(aplicacion.Hora <= 6 || aplicacion.Hora == 24 ? 1 : 0),
+                        Indicaciones = $"Ficha de hospitalización #{sheet.Hoja}, {clave} (sin inventario)",
+                        Usuario = usuario,
+                        Localidad = localidadSinInv,
+                        aplicacion.Via,
+                        Funcionario = _session.CurrentUser?.NombreCompleto ?? "Hospitalización"
+                    }, transaction);
+                }
+            }
+        }
         return detalle.Revision + 1;
 
         Task VincularSalidaAsync(string clave, string origen, int registro, decimal cantidad, bool propia) =>
@@ -187,7 +270,7 @@ public partial class HospitalizacionService
     }
 
     private static Dictionary<string, AplicacionFicha> ObtenerAplicacionesFicha(
-        FichaHospitalizacionSheetDto sheet, HashSet<string> existentes, HashSet<int> sinInventario)
+        FichaHospitalizacionSheetDto sheet, HashSet<string> existentes, HashSet<int> sinInventario, bool soloSinInventario = false)
     {
         var detalle = sheet.DetalleActualizado!;
         var resultado = new Dictionary<string, AplicacionFicha>();
@@ -242,6 +325,13 @@ public partial class HospitalizacionService
         void Agregar(string clave, decimal? cantidad, string unidad, int hora, string? via, string? claveProducto = null)
         {
             var codigo = detalle.ProductosCatalogo[claveProducto ?? clave];
+            if (soloSinInventario)
+            {
+                if (!sinInventario.Contains(codigo)) return;
+                resultado.Add(clave, new AplicacionFicha(codigo, cantidad is > 0 ? cantidad.Value : 1m,
+                    unidad, hora, string.IsNullOrWhiteSpace(via) ? "-" : via));
+                return;
+            }
             if (!existentes.Contains(clave) && sinInventario.Contains(codigo)) return;
             if (!existentes.Contains(clave) && (cantidad is null or <= 0 || decimal.Round(cantidad.Value, 4) != cantidad.Value))
                 throw new InvalidOperationException($"Indique la cantidad aplicada{(string.IsNullOrEmpty(unidad) ? "" : $" en {unidad}")} antes de guardar ({clave}).");

@@ -216,6 +216,66 @@ public class InventarioOperacionesBase : ComponentBase
     protected string TextoProductoIngresoExterno = string.Empty;
     protected string TextoProductoReserva = string.Empty;
     protected string TextoProductoRevalorizacion = string.Empty;
+    protected string? ComboAbierto { get; set; }
+
+    protected void AbrirCombo(string clave) => ComboAbierto = clave;
+    protected async Task CerrarComboAsync(string clave)
+    {
+        await Task.Delay(150);
+        if (ComboAbierto == clave) ComboAbierto = null;
+    }
+
+    protected IEnumerable<EContaxInventarioItemDto> FiltrarListaCombo(IEnumerable<EContaxInventarioItemDto> lista, string? texto)
+    {
+        if (string.IsNullOrWhiteSpace(texto)) return lista;
+        var q = texto.Trim();
+        return lista.Where(x =>
+            (x.NombreProducto ?? string.Empty).Contains(q, StringComparison.OrdinalIgnoreCase) ||
+            (x.CodigoPrincipal ?? string.Empty).Contains(q, StringComparison.OrdinalIgnoreCase) ||
+            x.CodigoProducto.ToString().Contains(q, StringComparison.OrdinalIgnoreCase));
+    }
+
+    protected void SeleccionarComboProducto(string clave, EContaxInventarioItemDto p)
+    {
+        ComboAbierto = null;
+        switch (clave)
+        {
+            case "AUTOCONSUMO":
+                ProductoAutoconsumoAgregar = p.CodigoProducto;
+                TextoProductoAutoconsumo = p.NombreProducto ?? string.Empty;
+                OnCambioProductoAutoconsumo();
+                break;
+            case "MERMA":
+                Merma.CodigoProducto = p.CodigoProducto;
+                TextoProductoMerma = p.NombreProducto ?? string.Empty;
+                OnCambioProductoMerma();
+                break;
+            case "INGRESO_EXTERNO":
+                ProductoIngresoExternoAgregar = p.CodigoProducto;
+                TextoProductoIngresoExterno = p.NombreProducto ?? string.Empty;
+                OnCambioProductoIngresoExterno();
+                break;
+            case "TRANSFERENCIA":
+                ProductoTransferenciaAgregar = p.CodigoProducto;
+                TextoProductoTransferencia = p.NombreProducto ?? string.Empty;
+                OnCambioProductoTransferencia();
+                break;
+            case "DEVOLUCION":
+                ProductoDevolucionAgregar = p.CodigoProducto;
+                TextoProductoDevolucion = p.NombreProducto ?? string.Empty;
+                OnCambioProductoDevolucion();
+                break;
+            case "RESERVA":
+                ProductoReservaAgregar = p.CodigoProducto;
+                TextoProductoReserva = p.NombreProducto ?? string.Empty;
+                OnCambioProductoReserva();
+                break;
+            case "REVALORIZACION":
+                Revalorizacion.CodigoProducto = p.CodigoProducto;
+                TextoProductoRevalorizacion = p.NombreProducto ?? string.Empty;
+                break;
+        }
+    }
     protected int ProductoTransferenciaAgregar;
     protected decimal CantidadTransferenciaAgregar;
     protected string UnidadTransferenciaAgregar = "UNIDAD";

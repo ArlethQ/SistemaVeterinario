@@ -2,6 +2,7 @@
 @page "/kardex/enfermeria/{Orden:int}/{Nhcl:int}"
 @inject IKardexService KardexService
 @inject IInventarioService InventarioService
+@inject IQuirofanoService QuirofanoService
 @inject IFarmaciaService FarmaciaService
 @inject IReportExportService ReportService
 @inject SessionStateService Session
@@ -176,9 +177,10 @@
                                 {
                                     <tr>
                                         <td class="text-center">
+                                            @{ var agotadoKardex = prod.ManejaInventario && prod.DisponibleParaOrden <= 0; }
                                             <button type="button" class="kardex-button kardex-compact kardex-select"
-                                                    disabled="@(prod.DisponibleParaOrden <= 0)"
-                                                    title="@(prod.DisponibleParaOrden <= 0 ? "Producto sin stock disponible" : "Seleccionar producto")"
+                                                    disabled="@agotadoKardex"
+                                                    title="@(agotadoKardex ? "Producto sin stock disponible" : "Seleccionar producto")"
                                                     @onclick="() => SeleccionarProducto(prod)">
                                                 <i class="bi bi-check2" aria-hidden="true"></i> Seleccionar
                                             </button>
@@ -186,10 +188,17 @@
                                         <td class="fw-bold">@prod.Number</td>
                                         <td>@prod.DisplayName</td>
                                         <td class="text-end">
-                                            <span class="kardex-chip @(prod.DisponibleParaOrden <= 0 ? "kardex-no-stock" : "")">@prod.DisponibleParaOrden.ToString("N2")</span>
-                                            @if (prod.ReservadoEnOrden > 0)
+                                            @if (prod.ManejaInventario)
                                             {
-                                                <span class="badge bg-warning-subtle text-dark border ms-1">@prod.ReservadoEnOrden.ToString("0.##") en reserva</span>
+                                                <span class="kardex-chip @(prod.DisponibleParaOrden <= 0 ? "kardex-no-stock" : "")">@(prod.DisponibleParaOrden <= 0 ? "Sin stock" : prod.DisponibleParaOrden.ToString("N2"))</span>
+                                                @if (prod.ReservadoEnOrden > 0)
+                                                {
+                                                    <span class="badge bg-warning-subtle text-dark border ms-1">@prod.ReservadoEnOrden.ToString("0.##") en reserva</span>
+                                                }
+                                            }
+                                            else
+                                            {
+                                                <span class="badge bg-secondary-subtle text-secondary border">Sin inv.</span>
                                             }
                                         </td>
                                         <td class="text-end">@prod.UnitPrice.ToString("C2")</td>
@@ -478,6 +487,7 @@ else
     private List<ProductoUtilizadoDto> _registros = [];
     private List<KardexSabanaItemDto> _sabana = [];
     private List<FarmacoStockDto> _productosEncontrados = [];
+    private bool _productoSinInventario;
     private List<ReservaActivaOrdenDto> _reservasOrden = [];
 
     private KardexRegistroInputModel _formInput = new();
@@ -631,8 +641,8 @@ else
         _buscandoProd = true;
         try
         {
-            _productosEncontrados = await InventarioService.BuscarMedicamentosConStockAsync(
-                _textoBusquedaProd.Trim(), Session.Localidad, Session.Apostrofe, Orden);
+            _productosEncontrados = await InventarioService.BuscarProductosFichaAsync(
+                _textoBusquedaProd.Trim(), Session.Localidad, Orden);
             _mostrarModalProductos = _productosEncontrados.Count > 0;
         }
         finally
@@ -654,8 +664,8 @@ else
         _buscandoProd = true;
         try
         {
-            _productosEncontrados = await InventarioService.BuscarMedicamentosConStockAsync(
-                _textoBusquedaProd.Trim(), Session.Localidad, Session.Apostrofe, Orden);
+            _productosEncontrados = await InventarioService.BuscarProductosFichaAsync(
+                _textoBusquedaProd.Trim(), Session.Localidad, Orden);
             _mostrarModalProductos = _productosEncontrados.Count > 0;
             if (_mostrarModalProductos)
             {
@@ -682,10 +692,12 @@ else
 
     private void SeleccionarProducto(FarmacoStockDto prod)
     {
+        if (prod.ManejaInventario && prod.DisponibleParaOrden <= 0) return;
         _alertaMensaje = null;
+        _productoSinInventario = !prod.ManejaInventario;
         _formInput.CodigoProd = prod.Number;
         _formInput.ProdDescripcion = prod.DisplayName;
-        _formInput.StockDisponible = prod.DisponibleParaOrden;
+        _formInput.StockDisponible = prod.ManejaInventario ? prod.DisponibleParaOrden : 999999m;
         _formInput.PrecioProd = prod.UnitPrice;
         _formInput.Iva = prod.TaxGroupCode;
         _formInput.IdDinamics = prod.Id;
@@ -699,6 +711,7 @@ else
     private void SeleccionarDesdeReserva(ReservaActivaOrdenDto r)
     {
         _alertaMensaje = null;
+        _productoSinInventario = false;
         _formInput.CodigoProd = r.CodigoProducto;
         _formInput.ProdDescripcion = r.NombreProducto;
         _formInput.StockDisponible = r.CantidadReservada;
@@ -736,6 +749,41 @@ else
         _guardando = true;
         try
         {
+            if (_productoSinInventario)
+            {
+                if (_formInput.CantProd <= 0)
+                {
+                    MostrarAlerta("Ingrese una cantidad mayor a cero.", false);
+                    return;
+                }
+                var prodSin = new ProductoQuirofanoDto
+                {
+                    OrdenId = Orden,
+                    Nhcl = targetNhcl,
+                    CodigoProd = _formInput.CodigoProd,
+                    ProdDescripcion = _formInput.ProdDescripcion,
+                    PrecioProd = _formInput.PrecioProd,
+                    StockProd = 0,
+                    CantProd = _formInput.CantProd,
+                    Via = string.IsNullOrWhiteSpace(_formInput.Via) ? "Oral" : _formInput.Via,
+                    Hora = _formInput.Hora == default ? DateTime.Now.ToString("HH:mm") : _formInput.Hora.ToString("HH:mm"),
+                    IndicacionesProd = _formInput.IndicacionesProd ?? string.Empty,
+                    Modulo = "EnfermeriaIng",
+                    ClaveConsumoFicha = $"Kardex/{Orden}/{Guid.NewGuid():N}",
+                    MedMedida = string.IsNullOrWhiteSpace(_formInput.UnidadMedida) ? "UNIDAD" : _formInput.UnidadMedida,
+                    Funcionario = Session.CurrentUser?.NombreCompleto ?? "Enfermería"
+                };
+                var okSin = await QuirofanoService.RegistrarConsumoSinInventarioAsync(prodSin, Session.IdUser, Session.Localidad);
+                MostrarAlerta(okSin ? "Insumo sin inventario registrado y enviado a prefacturación." : "No se pudo registrar el insumo sin inventario.", okSin);
+                if (okSin)
+                {
+                    _productoSinInventario = false;
+                    LimpiarFormulario();
+                    await CargarDatosPacienteYKardexAsync();
+                }
+                return;
+            }
+
             var res = await KardexService.RegistrarAdministracionMedicamentoAsync(
                 Orden, targetNhcl, _formInput, Session.IdUser, Session.Localidad, modulo: "EnfermeriaIng");
 

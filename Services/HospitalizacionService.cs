@@ -2032,9 +2032,12 @@ public partial class HospitalizacionService : IHospitalizacionService
                 -- 2. Consumos descargados de Ficha 24h, Quirófano (tras Finalizar cirugía) y Recuperación (qvt_productosUtilizados)
                 SELECT
                     CASE
-                        WHEN q.modulo IN ('EnfermeriaIng', 'FichaHospital') THEN 'Ficha 24h'
+                        WHEN q.modulo IN ('EnfermeriaIng', 'FichaHospital', 'Kardex') THEN 'Ficha 24h'
                         WHEN q.modulo IN ('Recuperacion', 'SalaRecuperacion', 'PostOperatorio', 'Recuperacion-Fluido') THEN 'Recuperación'
                         WHEN q.modulo IN ('Vacunacion', 'Desparasitacion', 'Antiparasitario') THEN 'Procedimientos'
+                        WHEN q.modulo IN ('Triaje', 'TriajeIngreso') THEN 'Triaje'
+                        WHEN q.modulo IN ('Consulta', 'FichaMedica') THEN 'Consulta'
+                        WHEN q.modulo IN ('Recetario', 'Receta', 'Farmacia') THEN 'Recetario / Farmacia'
                         ELSE 'Quirófano / Cirugía'
                     END AS Origen,
                     COALESCE(NULLIF(s.CodigoProducto, 0), prMatch.CODIGO, 0) AS CodigoProducto,
@@ -2053,7 +2056,7 @@ public partial class HospitalizacionService : IHospitalizacionService
                 ) prMatch
                 WHERE q.ordenId = @IdOrden
                   AND ISNULL(q.estado, 'Vigente') IN ('Vigente', 'A')
-                  AND (s.CantidadNeta > 0 OR ISNULL(q.observaciones, '') LIKE '%[[]FARMACIA:ENTREGADO]%')
+                  AND (s.CantidadNeta > 0 OR ISNULL(q.observaciones, '') LIKE '%[[]FARMACIA:ENTREGADO]%' OR ISNULL(q.observaciones, '') LIKE '%[[]SIN_INV]%')
                   AND COALESCE(s.CantidadNeta, ISNULL(q.cantprod, 0)) > 0
 
                 UNION ALL

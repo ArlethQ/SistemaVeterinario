@@ -3,6 +3,8 @@
 @inject IConsultaExternaService ConsultaService
 @inject IKardexService KardexService
 @inject IAdmisionFacturacionService AdmisionService
+@inject IInventarioService InventarioService
+@inject IQuirofanoService QuirofanoService
 @inject SessionStateService Session
 @inject NavigationManager Nav
 @inject SessionControlService SessionControl
@@ -252,6 +254,83 @@ else
                                       DesdeHistorial="@DesdeHistorial" SoloLectura="@(SoloLectura || _guardando)" />
             }
 
+            @if (!SoloLectura && _ficha.MedOrden > 0 && _ficha.MedNhcl > 0)
+            {
+                <div class="card border mt-3">
+                    <div class="card-header bg-light py-2 px-3 d-flex justify-content-between align-items-center">
+                        <span class="small fw-bold text-primary"><i class="bi bi-capsule-pill me-1"></i>Insumos / Medicación aplicada en Triaje <small class="text-muted fw-normal">(opcional · stock o sin inv.)</small></span>
+                        <span class="badge bg-primary-subtle text-primary border">@_consumosTriaje.Count</span>
+                    </div>
+                    <div class="card-body p-2 small">
+                        <div class="row g-2 align-items-end">
+                            <div class="col-md-6 position-relative">
+                                <input type="text" class="form-control form-control-sm" autocomplete="off"
+                                       @bind="_filtroInsumoTriaje" @bind:event="oninput"
+                                       @onfocus="AbrirSugerenciasTriajeAsync" @onblur="CerrarSugerenciasTriajeAsync"
+                                       placeholder="Buscar medicamento o insumo (stock / sin inv.)..." />
+                                @if (_mostrarSugTriaje)
+                                {
+                                    var sugsTriaje = FiltrarStockTriaje(_filtroInsumoTriaje);
+                                    <div class="list-group position-absolute start-0 end-0 bg-white border rounded shadow-sm mt-1" style="z-index:1060; max-height:190px; overflow-y:auto;">
+                                        @if (sugsTriaje.Count == 0)
+                                        {
+                                            <div class="list-group-item py-1 px-2 text-muted small">Sin coincidencias</div>
+                                        }
+                                        else
+                                        {
+                                            @foreach (var prod in sugsTriaje)
+                                            {
+                                                var p = prod;
+                                                var agotadoT = p.ManejaInventario && p.DisponibleParaOrden <= 0;
+                                                <button type="button" class="list-group-item list-group-item-action py-1 px-2 small d-flex justify-content-between align-items-center gap-2 text-start @(agotadoT ? "disabled opacity-50" : "")"
+                                                        disabled="@agotadoT"
+                                                        @onmousedown="() => SeleccionarInsumoTriaje(p)">
+                                                    <span class="text-truncate">@p.DisplayName</span>
+                                                    <span class="badge @(p.ManejaInventario ? (p.DisponibleParaOrden > 0 ? "text-bg-success" : "bg-danger text-white") : "bg-secondary-subtle text-secondary border") text-nowrap">
+                                                        @(p.ManejaInventario ? (p.DisponibleParaOrden > 0 ? $"{p.DisponibleParaOrden:N2} {p.BaseUnitOfMeasureCode}" : "Sin stock") : $"Sin inv. · ${p.UnitPrice:N2}")
+                                                    </span>
+                                                </button>
+                                            }
+                                        }
+                                    </div>
+                                }
+                            </div>
+                            <div class="col-md-3">
+                                <div class="input-group input-group-sm">
+                                    <span class="input-group-text">Cant.</span>
+                                    <input type="number" step="0.01" min="0.01"
+                                           max="@(_insumoTriajeSel is { ManejaInventario: true } ? _insumoTriajeSel.DisponibleParaOrden : (decimal?)null)"
+                                           class="form-control text-center"
+                                           @bind="_cantInsumoTriaje" />
+                                    @if (_insumoTriajeSel != null)
+                                    {
+                                        <span class="input-group-text bg-light text-secondary px-1" style="font-size:10px;">@_insumoTriajeSel.BaseUnitOfMeasureCode</span>
+                                    }
+                                </div>
+                            </div>
+                            <div class="col-md-3">
+                                <button type="button" class="btn btn-sm btn-outline-primary w-100 fw-semibold"
+                                        disabled="@(_registrandoInsumoTriaje || _insumoTriajeSel == null || _cantInsumoTriaje <= 0)"
+                                        @onclick="RegistrarInsumoTriajeAsync">
+                                    <i class="bi bi-plus-circle me-1"></i>@(_registrandoInsumoTriaje ? "Registrando..." : "Aplicar")
+                                </button>
+                            </div>
+                        </div>
+                        @if (_consumosTriaje.Count > 0)
+                        {
+                            <div class="mt-2 d-flex flex-wrap gap-1">
+                                @foreach (var item in _consumosTriaje)
+                                {
+                                    <span class="badge bg-success-subtle text-success border">
+                                        <i class="bi bi-check-circle me-1"></i>@item
+                                    </span>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+
             <!-- Botones de Acción -->
             <div class="d-flex justify-content-between align-items-center mt-4 pt-2 border-top">
                 @if (Permisos.Permite("consulta/fichamedica"))
@@ -293,6 +372,106 @@ else
     private bool _esError;
 
     private PacienteHeaderDto? _paciente;
+    private List<FarmacoStockDto> _catalogoTriaje = [];
+    private string _filtroInsumoTriaje = string.Empty;
+    private FarmacoStockDto? _insumoTriajeSel;
+    private decimal _cantInsumoTriaje = 1m;
+    private bool _mostrarSugTriaje;
+    private bool _registrandoInsumoTriaje;
+    private List<string> _consumosTriaje = [];
+
+    private async Task AbrirSugerenciasTriajeAsync()
+    {
+        if (_catalogoTriaje.Count == 0 && _ficha.MedOrden > 0)
+        {
+            var sede = Session.Localidad > 0 ? Session.Localidad : 1;
+            _catalogoTriaje = await InventarioService.BuscarProductosFichaAsync(string.Empty, sede, _ficha.MedOrden);
+        }
+        _mostrarSugTriaje = true;
+    }
+
+    private async Task CerrarSugerenciasTriajeAsync()
+    {
+        await Task.Delay(160);
+        _mostrarSugTriaje = false;
+    }
+
+    private List<FarmacoStockDto> FiltrarStockTriaje(string? texto)
+    {
+        var t = (texto ?? string.Empty).Trim();
+        IEnumerable<FarmacoStockDto> q = _catalogoTriaje;
+        if (!string.IsNullOrWhiteSpace(t))
+            q = q.Where(x => x.DisplayName.Contains(t, StringComparison.OrdinalIgnoreCase)
+                          || x.Number.Contains(t, StringComparison.OrdinalIgnoreCase));
+        return q.Take(15).ToList();
+    }
+
+    private void SeleccionarInsumoTriaje(FarmacoStockDto prod)
+    {
+        if (prod.ManejaInventario && prod.DisponibleParaOrden <= 0m) return;
+        _insumoTriajeSel = prod;
+        _filtroInsumoTriaje = prod.DisplayName;
+        _cantInsumoTriaje = prod.ManejaInventario ? Math.Min(1m, prod.DisponibleParaOrden) : 1m;
+        _mostrarSugTriaje = false;
+    }
+
+    private async Task RegistrarInsumoTriajeAsync()
+    {
+        if (_insumoTriajeSel == null || _cantInsumoTriaje <= 0m || _ficha.MedOrden <= 0 || _ficha.MedNhcl <= 0) return;
+        if (_insumoTriajeSel.ManejaInventario && _cantInsumoTriaje > _insumoTriajeSel.DisponibleParaOrden)
+        {
+            _esError = true;
+            _mensajeAlerta = $"Stock insuficiente para {_insumoTriajeSel.DisplayName} (disponible: {_insumoTriajeSel.DisponibleParaOrden:0.##}).";
+            return;
+        }
+        _registrandoInsumoTriaje = true;
+        try
+        {
+            var sede = Session.Localidad > 0 ? Session.Localidad : 1;
+            var idUser = Session.CurrentUser?.IdUsuario ?? 1;
+            var dto = new ProductoQuirofanoDto
+            {
+                OrdenId = _ficha.MedOrden,
+                Nhcl = _ficha.MedNhcl,
+                CodigoProd = _insumoTriajeSel.Number,
+                ProdDescripcion = _insumoTriajeSel.DisplayName,
+                PrecioProd = _insumoTriajeSel.UnitPrice,
+                StockProd = _insumoTriajeSel.ManejaInventario ? (int)Math.Ceiling(_insumoTriajeSel.DisponibleParaOrden) : 0,
+                CantProd = _cantInsumoTriaje,
+                Via = "Triaje",
+                Hora = DateTime.Now.ToString("HH:mm"),
+                IndicacionesProd = "Aplicado en Triaje de ingreso",
+                Modulo = "Triaje",
+                ClaveConsumoFicha = $"Triaje/{_ficha.MedOrden}/{Guid.NewGuid():N}",
+                MedBodega = _insumoTriajeSel.Location,
+                MedMedida = string.IsNullOrWhiteSpace(_insumoTriajeSel.BaseUnitOfMeasureCode) ? "UNIDAD" : _insumoTriajeSel.BaseUnitOfMeasureCode,
+                Funcionario = Session.CurrentUser?.NombreCompleto ?? "Triaje"
+            };
+            bool ok = _insumoTriajeSel.ManejaInventario
+                ? await QuirofanoService.AgregarProductoQuirofanoAsync(dto, idUser, sede, "QUI")
+                : await QuirofanoService.RegistrarConsumoSinInventarioAsync(dto, idUser, sede);
+
+            if (ok)
+            {
+                _consumosTriaje.Add($"{_insumoTriajeSel.DisplayName} ({_cantInsumoTriaje:0.##} {_insumoTriajeSel.BaseUnitOfMeasureCode})");
+                _esError = false;
+                _mensajeAlerta = $"{_insumoTriajeSel.DisplayName} registrado en la orden y enviado a prefacturación.";
+                _insumoTriajeSel = null;
+                _filtroInsumoTriaje = string.Empty;
+                _cantInsumoTriaje = 1m;
+                _catalogoTriaje = await InventarioService.BuscarProductosFichaAsync(string.Empty, sede, _ficha.MedOrden);
+            }
+            else
+            {
+                _esError = true;
+                _mensajeAlerta = "No se pudo registrar el insumo en Triaje.";
+            }
+        }
+        finally
+        {
+            _registrandoInsumoTriaje = false;
+        }
+    }
     private int _especialidad;
     private bool _esOrdenProcedimiento;
     private FichaMedicaCompletaDto _ficha = new();

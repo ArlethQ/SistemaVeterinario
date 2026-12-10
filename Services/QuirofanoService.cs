@@ -10,6 +10,7 @@ public interface IQuirofanoService
     Task<bool> GuardarPreAnestesiaAsync(PreAnestesiaDto dto, int idUsuario, string nombreUsuario);
     Task<List<ProductoQuirofanoDto>> ObtenerProductosQuirofanoAsync(int idOrden, string modulo);
     Task<bool> AgregarProductoQuirofanoAsync(ProductoQuirofanoDto prod, int idUsuario, int idLocalidad, string origReserva = "QUI");
+    Task<bool> RegistrarConsumoSinInventarioAsync(ProductoQuirofanoDto prod, int idUsuario, int idLocalidad);
     Task<bool> EliminarProductoQuirofanoAsync(int idProducto, string codigoProd, int idOrden, string origReserva = "QUI");
     Task<(bool Ok, string Mensaje, decimal LibreDisponible)> SincronizarReservaConsumoQuirofanoAsync(
         int idOrden, int nhcl, string claveReserva, int codigoProducto, string codigoPrincipal,
@@ -63,6 +64,7 @@ public class QuirofanoService : IQuirofanoService
     private readonly ISqlDataService _db;
     private readonly IInventarioService _inventarioService;
     private readonly IFarmaciaService? _farmaciaService;
+    private readonly NotificacionClinicaHub? _notificacionHub;
     private readonly ILogger<QuirofanoService> _logger;
 
     private readonly SessionStateService _session;
@@ -72,12 +74,14 @@ public class QuirofanoService : IQuirofanoService
         IInventarioService inventarioService,
         ILogger<QuirofanoService> logger,
         SessionStateService session,
-        IFarmaciaService? farmaciaService = null)
+        IFarmaciaService? farmaciaService = null,
+        NotificacionClinicaHub? notificacionHub = null)
     {
         _session = session;
         _db = db;
         _inventarioService = inventarioService;
         _farmaciaService = farmaciaService;
+        _notificacionHub = notificacionHub;
         _logger = logger;
     }
 
@@ -459,12 +463,90 @@ public class QuirofanoService : IQuirofanoService
             });
 
             if (idCreado > 0)
+            {
                 _inventarioService.InvalidarCacheCatalogo();
+                _notificacionHub?.NotificarCambio();
+            }
             return idCreado > 0;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error al agregar producto de quirófano en Orden {OrdenId}", prod.OrdenId);
+            return false;
+        }
+    }
+
+    public async Task<bool> RegistrarConsumoSinInventarioAsync(ProductoQuirofanoDto prod, int idUsuario, int idLocalidad)
+    {
+        if (prod.OrdenId <= 0 || prod.Nhcl <= 0 || string.IsNullOrWhiteSpace(prod.ProdDescripcion) || prod.CantProd <= 0)
+            return false;
+
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, prod.OrdenId, prod.Nhcl);
+        try
+        {
+            const string sql = @"
+                IF @ClaveConsumoFicha IS NOT NULL AND EXISTS (
+                    SELECT 1 FROM dbo.qvt_productosUtilizados
+                    WHERE ordenId = @OrdenId AND claveConsumoFicha = @ClaveConsumoFicha
+                )
+                BEGIN
+                    UPDATE dbo.qvt_productosUtilizados
+                    SET codigoprod = @CodigoProd,
+                        precioprod = @PrecioProd,
+                        cantprod = @CantProd,
+                        proddescripcion = @ProdDescripcion,
+                        indicacionesprod = @IndicacionesProd,
+                        via = @Via,
+                        hora = @Hora,
+                        estado = 'Vigente',
+                        modulo = @Modulo,
+                        observaciones = '[SIN_INV]'
+                    WHERE ordenId = @OrdenId AND claveConsumoFicha = @ClaveConsumoFicha;
+                    SELECT TOP 1 id FROM dbo.qvt_productosUtilizados
+                    WHERE ordenId = @OrdenId AND claveConsumoFicha = @ClaveConsumoFicha;
+                END
+                ELSE
+                BEGIN
+                    INSERT INTO dbo.qvt_productosUtilizados (
+                        ordenId, nhcl, hora, fecha, codigoprod, precioprod, stockprod, indicacionesprod,
+                        cantprod, usuario, localidad, proddescripcion, via, origen, iniciales, funcion,
+                        funcionario, estado, modulo, tipo, claveConsumoFicha, observaciones
+                    ) VALUES (
+                        @OrdenId, @Nhcl, @Hora, @Fecha, @CodigoProd, @PrecioProd, 0, @IndicacionesProd,
+                        @CantProd, @Usuario, @Localidad, @ProdDescripcion, @Via, 'E', @Iniciales, @Funcion,
+                        @Funcionario, 'Vigente', @Modulo, 'M', @ClaveConsumoFicha, '[SIN_INV]'
+                    );
+                    SELECT CAST(SCOPE_IDENTITY() AS INT);
+                END;";
+
+            int idRegistro = await _db.ExecuteScalarAsync<int>(sql, new
+            {
+                prod.OrdenId,
+                prod.Nhcl,
+                Hora = string.IsNullOrWhiteSpace(prod.Hora) ? DateTime.Now.ToString("HH:mm") : prod.Hora,
+                Fecha = prod.Fecha == default ? DateTime.Today : prod.Fecha,
+                CodigoProd = !string.IsNullOrWhiteSpace(prod.CodigoProd) ? prod.CodigoProd.Trim() : (prod.MedIdDinamics ?? "0"),
+                prod.PrecioProd,
+                IndicacionesProd = prod.IndicacionesProd ?? string.Empty,
+                prod.CantProd,
+                Usuario = idUsuario > 0 ? idUsuario : _session.IdUser,
+                Localidad = idLocalidad > 0 ? idLocalidad : (_session.Localidad > 0 ? _session.Localidad : 1),
+                prod.ProdDescripcion,
+                Via = string.IsNullOrWhiteSpace(prod.Via) ? "Oral / Uso" : prod.Via,
+                Iniciales = string.IsNullOrWhiteSpace(prod.Iniciales) ? "CL" : prod.Iniciales,
+                Funcion = string.IsNullOrWhiteSpace(prod.Funcion) ? "Clínica" : prod.Funcion,
+                Funcionario = string.IsNullOrWhiteSpace(prod.Funcionario) ? (_session.CurrentUser?.NombreCompleto ?? "Clínica") : prod.Funcionario,
+                Modulo = string.IsNullOrWhiteSpace(prod.Modulo) ? "Clinica" : prod.Modulo,
+                prod.ClaveConsumoFicha
+            });
+
+            if (idRegistro > 0)
+                _notificacionHub?.NotificarCambio();
+            return idRegistro > 0;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error al registrar consumo sin inventario en Orden {OrdenId}", prod.OrdenId);
             return false;
         }
     }

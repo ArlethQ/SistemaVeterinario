@@ -186,38 +186,47 @@ public class InventarioService : IInventarioService
         foreach (var item in enStock)
             item.ManejaInventario = true;
 
-        const string sqlSinInv = $@"
+        const string sqlSinInvYAgotados = $@"
             ;WITH SedeAutorizada AS ({SedeAutorizadaOrden}), CatalogoSede AS ({CatalogoSede})
             SELECT DISTINCT
                    CAST(p.CODIGO AS varchar(50)) AS Id,
                    COALESCE(NULLIF(LTRIM(RTRIM(p.CODIGO_PRINCIPAL)), ''), CAST(p.CODIGO AS varchar(50))) AS Number,
                    ISNULL(p.NOMBRE, '') AS DisplayName,
+                   CASE WHEN ISNULL(p.CODIGOIMPUESTO, '') = '2' THEN 'IVA' + ISNULL(p.PORCENTAJEIMPUESTO, '15') ELSE 'IVA0' END AS TaxGroupCode,
                    ISNULL(NULLIF(LTRIM(RTRIM(p.UNIDAD_MEDIDA)), ''), 'UNIDAD') AS BaseUnitOfMeasureCode,
+                   CAST(CASE WHEN ISNULL(p.FACTOR_CONVERSION_INVENTARIO, 0) <= 0 THEN 1 ELSE p.FACTOR_CONVERSION_INVENTARIO END AS DECIMAL(18,4)) AS FactorConversion,
+                   CAST(CASE
+                       WHEN ISNULL(p.VALOR_UNITARIO, 0) > 0 AND ISNULL(p.FACTOR_CONVERSION_INVENTARIO, 1) > 1
+                           THEN ROUND(p.VALOR_UNITARIO / p.FACTOR_CONVERSION_INVENTARIO, 4)
+                       ELSE ISNULL(p.VALOR_UNITARIO, 0)
+                   END AS decimal(18,4)) AS UnitPrice,
                    CAST(0 AS decimal(18,4)) AS Inventory,
                    CAST(0 AS decimal(18,4)) AS Available,
                    CAST(0 AS decimal(18,4)) AS ReservadoEnOrden,
-                   CAST(0 AS bit) AS ManejaInventario
+                   CAST(CASE WHEN ISNULL(p.INVENTARIO, 1) = 1 THEN 1 ELSE 0 END AS bit) AS ManejaInventario
             FROM CatalogoSede p
             WHERE ISNULL(p.ESTADO, 1) <> 0
-              AND ISNULL(p.INVENTARIO, 1) = 0
               AND ISNULL(UPPER(p.TIPOCOMPRAVENA), 'B') NOT IN ('S', 'SERVICIO')
             ORDER BY DisplayName, Id;";
 
-        var sinInv = (await _sql.QueryAsync<FarmacoStockDto>(sqlSinInv, new { IdLocalidad = idLocalidad, IdOrden = idOrden, UsuarioEmpresa = _session.IdUser })).ToList();
+        var catalogoExtra = (await _sql.QueryAsync<FarmacoStockDto>(sqlSinInvYAgotados, new { IdLocalidad = idLocalidad, IdOrden = idOrden, UsuarioEmpresa = _session.IdUser })).ToList();
+        var codigosEnStock = enStock.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var restantes = catalogoExtra.Where(x => !codigosEnStock.Contains(x.Id));
         if (termino.Length > 0)
         {
-            sinInv = sinInv.Where(p =>
+            restantes = restantes.Where(p =>
                     NormalizarTexto(p.DisplayName).Contains(termino) ||
                     NormalizarTexto(p.Number).Contains(termino) ||
                     NormalizarTexto(p.Id).Contains(termino))
-                .Take(40)
-                .ToList();
+                .Take(60);
         }
 
-        var codigosEnStock = enStock.Select(x => x.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var combinado = new List<FarmacoStockDto>(enStock.Count + sinInv.Count);
+        var sinInv = restantes.Where(x => !x.ManejaInventario).ToList();
+        var agotados = restantes.Where(x => x.ManejaInventario).ToList();
+        var combinado = new List<FarmacoStockDto>(enStock.Count + sinInv.Count + agotados.Count);
         combinado.AddRange(enStock);
-        combinado.AddRange(sinInv.Where(x => !codigosEnStock.Contains(x.Id)));
+        combinado.AddRange(sinInv);
+        combinado.AddRange(agotados);
         return combinado;
     }
 
