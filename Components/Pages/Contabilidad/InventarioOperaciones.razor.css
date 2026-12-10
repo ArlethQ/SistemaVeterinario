@@ -24,6 +24,9 @@
 .inventory-form-grid label.is-wide{grid-column:1/-1}
 .inventory-form-grid input,.inventory-form-grid select,.inventory-operation-branch input,.inventory-operation-branch select,.inventory-operation-footer input{border:1px solid #d4dfec;border-radius:10px;padding:9px 11px;background:#fff;color:#172033;font-size:13.5px}
 .inventory-form-grid input:focus,.inventory-form-grid select:focus,.inventory-operation-branch input:focus,.inventory-operation-branch select:focus{outline:none;border-color:#0b6699;box-shadow:0 0 0 3px rgba(11,102,153,.12)}
+.inventory-form-grid input:disabled,.inventory-form-grid select:disabled{background:#f1f5f9;color:#94a3b8;border-color:#e2e8f0;cursor:not-allowed}
+.inventory-form-grid input[type=number]::-webkit-inner-spin-button,.inventory-form-grid input[type=number]::-webkit-outer-spin-button,.inventory-count-input::-webkit-inner-spin-button,.inventory-count-input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.inventory-form-grid input[type=number],.inventory-count-input{-moz-appearance:textfield;appearance:textfield}
 .inventory-combo{position:relative;width:100%}
 .inventory-combo-input{width:100%;padding-right:30px!important;cursor:text;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23475569' d='M2.5 4.5L6 8l3.5-3.5'/%3E%3C/svg%3E") no-repeat right 11px center!important}
 .inventory-combo-menu{position:absolute;top:calc(100% + 4px);left:0;right:0;min-width:100%;max-height:240px;overflow-y:auto;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 12px 28px rgba(15,23,42,.14);z-index:50;padding:4px}

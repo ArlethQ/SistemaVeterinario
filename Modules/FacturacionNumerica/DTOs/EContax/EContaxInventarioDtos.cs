@@ -256,6 +256,7 @@ public sealed class EContaxInventarioAutoconsumoDetalleDto
 public sealed class EContaxInventarioAutoconsumoDto
 {
     public int IdSucursal { get; set; }
+    public int? IdBodega { get; set; }
     public string TipoDescuento { get; set; } = "PORCENTAJE";
     public decimal Descuento { get; set; }
     public string TipoUso { get; set; } = "USO_INTERNO";
@@ -266,8 +267,10 @@ public sealed class EContaxInventarioAutoconsumoDto
 public sealed class EContaxInventarioMermaDto
 {
     public int IdSucursal { get; set; }
+    public int? IdBodega { get; set; }
     public int CodigoProducto { get; set; }
     public string? NumeroLote { get; set; }
+    public DateTime? FechaVencimiento { get; set; }
     public decimal Cantidad { get; set; }
     public string Justificacion { get; set; } = string.Empty;
     public string? EvidenciaBase64 { get; set; }
@@ -279,11 +282,15 @@ public sealed class EContaxInventarioIngresoExternoDetalleDto
     public int CodigoProducto { get; set; }
     public decimal Cantidad { get; set; }
     public decimal CostoReferencial { get; set; }
+    public bool UsarCostoReferencial { get; set; }
+    public string? NumeroLote { get; set; }
+    public DateTime? FechaVencimiento { get; set; }
 }
 
 public sealed class EContaxInventarioIngresoExternoDto
 {
     public int IdSucursal { get; set; }
+    public int? IdBodega { get; set; }
     public string? Observacion { get; set; }
     public List<EContaxInventarioIngresoExternoDetalleDto> Detalles { get; set; } = new();
 }

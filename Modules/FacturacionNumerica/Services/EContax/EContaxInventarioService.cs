@@ -1144,6 +1144,14 @@ public sealed class EContaxInventarioService
             var sucursales = await _tenant.GetSucursalesEmpresaAsync(context, actor.IdEmpresa);
             var sucursal = ResolverSucursalUnica(actor, sucursales, dto.IdSucursal);
             var metodo = await ObtenerMetodoAsync(context, actor.IdEmpresa);
+            string? nombreBodega = null;
+            if (dto.IdBodega is > 0)
+            {
+                var bodega = await context.EContaxBodegas.AsNoTracking().FirstOrDefaultAsync(b =>
+                    b.IdBodega == dto.IdBodega.Value && b.IdEmpresa == actor.IdEmpresa && b.IdSucursal == sucursal.IdSucursal && b.Estado);
+                if (bodega is null) throw new InvalidOperationException("La bodega seleccionada no pertenece a la sucursal o está inactiva.");
+                nombreBodega = bodega.Nombre;
+            }
             var numero = $"AC-{DateTime.UtcNow:yyyyMMddHHmmss}";
             var tipoUsoTexto = dto.TipoUso == "USO_PERSONAL" ? "Uso personal" : "Uso interno del negocio";
             decimal totalBruto = 0;
@@ -1155,11 +1163,14 @@ public sealed class EContaxInventarioService
                     throw new InvalidOperationException($"El producto {grupo.Key} no está disponible en la sucursal seleccionada.");
                 var cantidad = grupo.Sum(x => x.Cantidad);
                 var existencia = await ObtenerExistenciaAsync(context, actor.IdEmpresa, sucursal.IdSucursal, grupo.Key);
+                if (dto.IdBodega is > 0 && existencia.IdBodega is > 0 && existencia.IdBodega != dto.IdBodega.Value)
+                    throw new InvalidOperationException($"El producto {grupo.Key} pertenece a otra bodega.");
                 var lotesSalida = new List<LoteSalida>();
                 var costo = await AplicarSalidaAsync(context, existencia, cantidad, metodo, lotesSalida);
                 totalBruto += Math.Round(cantidad * costo, 4);
                 var loteMovimiento = lotesSalida.Count == 1 ? lotesSalida[0] : null;
                 var obs = string.IsNullOrWhiteSpace(dto.Observacion) ? tipoUsoTexto : $"{tipoUsoTexto} · {dto.Observacion.Trim()}";
+                if (!string.IsNullOrWhiteSpace(nombreBodega)) obs = $"Bodega: {nombreBodega} · {obs}";
                 context.EContaxInventarioMovimientos.Add(CrearMovimiento(existencia, userId, metodo, "AUTOCONSUMO", cantidad, obs, "AUTOCONSUMO", costo, numero, loteMovimiento?.NumeroLote, loteMovimiento?.FechaVencimiento));
             }
 
@@ -1198,15 +1209,26 @@ public sealed class EContaxInventarioService
                 throw new InvalidOperationException("El producto no está disponible en la sucursal seleccionada.");
 
             var metodo = await ObtenerMetodoAsync(context, actor.IdEmpresa);
+            string? nombreBodega = null;
+            if (dto.IdBodega is > 0)
+            {
+                var bodega = await context.EContaxBodegas.AsNoTracking().FirstOrDefaultAsync(b =>
+                    b.IdBodega == dto.IdBodega.Value && b.IdEmpresa == actor.IdEmpresa && b.IdSucursal == sucursal.IdSucursal && b.Estado);
+                if (bodega is null) throw new InvalidOperationException("La bodega seleccionada no pertenece a la sucursal o está inactiva.");
+                nombreBodega = bodega.Nombre;
+            }
             var existencia = await ObtenerExistenciaAsync(context, actor.IdEmpresa, sucursal.IdSucursal, dto.CodigoProducto);
+            if (dto.IdBodega is > 0 && existencia.IdBodega is > 0 && existencia.IdBodega != dto.IdBodega.Value)
+                throw new InvalidOperationException("El producto seleccionado pertenece a otra bodega.");
             var lotesSalida = new List<LoteSalida>();
             var costo = await AplicarSalidaAsync(context, existencia, dto.Cantidad, metodo, lotesSalida);
             var numero = $"MR-{DateTime.UtcNow:yyyyMMddHHmmss}";
             var loteTexto = string.IsNullOrWhiteSpace(dto.NumeroLote) ? (lotesSalida.Count == 1 ? lotesSalida[0].NumeroLote : null) : dto.NumeroLote.Trim();
-            var vencimiento = lotesSalida.Count == 1 ? lotesSalida[0].FechaVencimiento : null;
+            var vencimiento = dto.FechaVencimiento?.Date ?? (lotesSalida.Count == 1 ? lotesSalida[0].FechaVencimiento : null);
             var evidenciaRuta = GuardarFotoMerma(actor.IdEmpresa, numero, dto.EvidenciaBase64, dto.EvidenciaNombre);
+            var obsMerma = string.IsNullOrWhiteSpace(nombreBodega) ? dto.Justificacion.Trim() : $"Bodega: {nombreBodega} · {dto.Justificacion.Trim()}";
 
-            var mov = CrearMovimiento(existencia, userId, metodo, "MERMA", dto.Cantidad, dto.Justificacion.Trim(), "MERMA", costo, numero, loteTexto, vencimiento);
+            var mov = CrearMovimiento(existencia, userId, metodo, "MERMA", dto.Cantidad, obsMerma, "MERMA", costo, numero, loteTexto, vencimiento);
             mov.EvidenciaRuta = evidenciaRuta;
             context.EContaxInventarioMovimientos.Add(mov);
             RegistrarAuditoria(context, userId, "Merma de inventario", null,
@@ -1255,21 +1277,32 @@ public sealed class EContaxInventarioService
             var sucursales = await _tenant.GetSucursalesEmpresaAsync(context, actor.IdEmpresa);
             var sucursal = ResolverSucursalUnica(actor, sucursales, dto.IdSucursal);
             var metodo = await ObtenerMetodoAsync(context, actor.IdEmpresa);
+            string? nombreBodega = null;
+            if (dto.IdBodega is > 0)
+            {
+                var bodega = await context.EContaxBodegas.AsNoTracking().FirstOrDefaultAsync(b =>
+                    b.IdBodega == dto.IdBodega.Value && b.IdEmpresa == actor.IdEmpresa && b.IdSucursal == sucursal.IdSucursal && b.Estado);
+                if (bodega is null) throw new InvalidOperationException("La bodega seleccionada no pertenece a la sucursal o está inactiva.");
+                nombreBodega = bodega.Nombre;
+            }
             var numero = $"IE-{DateTime.UtcNow:yyyyMMddHHmmss}";
 
-            foreach (var grupo in dto.Detalles.GroupBy(x => x.CodigoProducto))
+            foreach (var grupo in dto.Detalles.GroupBy(x => new { x.CodigoProducto, Lote = Normalizar(x.NumeroLote), x.FechaVencimiento }))
             {
-                var producto = await ObtenerProductoInventariableAsync(context, actor.IdEmpresa, sucursal.IdSucursal, grupo.Key);
+                var producto = await ObtenerProductoInventariableAsync(context, actor.IdEmpresa, sucursal.IdSucursal, grupo.Key.CodigoProducto);
                 if (producto is null)
-                    throw new InvalidOperationException($"El producto {grupo.Key} no está disponible en la sucursal seleccionada.");
+                    throw new InvalidOperationException($"El producto {grupo.Key.CodigoProducto} no está disponible en la sucursal seleccionada.");
                 var cantidad = grupo.Sum(x => x.Cantidad);
-                var costo = grupo.First().CostoReferencial;
-                var existencia = await ObtenerExistenciaAsync(context, actor.IdEmpresa, sucursal.IdSucursal, grupo.Key);
-                AgregarEntrada(context, existencia, cantidad, costo, metodo);
+                var detalle = grupo.First();
+                var existencia = await ObtenerExistenciaAsync(context, actor.IdEmpresa, sucursal.IdSucursal, grupo.Key.CodigoProducto);
+                if (dto.IdBodega is > 0) existencia.IdBodega = dto.IdBodega.Value;
+                var costo = detalle.UsarCostoReferencial ? detalle.CostoReferencial : existencia.CostoPromedio;
+                AgregarEntrada(context, existencia, cantidad, costo, metodo, detalle.NumeroLote, detalle.FechaVencimiento);
                 var obs = string.IsNullOrWhiteSpace(dto.Observacion)
                     ? "Ingreso externo sin factura ($0 crédito IVA)"
                     : $"Ingreso externo sin factura ($0 crédito IVA) · {dto.Observacion.Trim()}";
-                var mov = CrearMovimiento(existencia, userId, metodo, "INGRESO_EXTERNO", cantidad, obs, "INGRESO_EXTERNO", costo, numero);
+                if (!string.IsNullOrWhiteSpace(nombreBodega)) obs = $"Bodega: {nombreBodega} · {obs}";
+                var mov = CrearMovimiento(existencia, userId, metodo, "INGRESO_EXTERNO", cantidad, obs, "INGRESO_EXTERNO", costo, numero, detalle.NumeroLote, detalle.FechaVencimiento);
                 mov.SinCreditoIva = true;
                 mov.EsIngresoExterno = true;
                 context.EContaxInventarioMovimientos.Add(mov);

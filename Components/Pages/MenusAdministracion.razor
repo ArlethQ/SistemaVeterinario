@@ -408,7 +408,7 @@
                 if (idxOrig >= 0) raices.RemoveAt(idxOrig);
                 var idxDest = raices.FindIndex(m => m.Id == bloqueDest.Id);
                 raices.Insert(idxDest >= 0 ? idxDest + 1 : raices.Count, origen);
-                NormalizarOrden(raices);
+                AsignarOrdenSecuencial(raices);
                 _error = false;
                 _mensaje = $"Bloque \"{origen.Descripcion}\" movido debajo de \"{bloqueDest.Descripcion}\".";
             }
@@ -431,7 +431,7 @@
                         .Where(m => (string.IsNullOrWhiteSpace(m.PadreNuevoMenu) ? "0" : m.PadreNuevoMenu) == destino.SecNuevoMenu)
                         .OrderBy(OrdenMenu)
                         .ToList();
-                    NormalizarOrden(grupoDestino);
+                    AsignarOrdenSecuencial(grupoDestino);
                 }
                 else
                 {
@@ -448,7 +448,7 @@
                     if (padreOrigen == padreDestino && insertIdx == idxOrig && idxDest >= 0 && idxOrig != idxDestOriginal)
                         insertIdx = idxOrig < idxDestOriginal ? idxDest + 1 : idxDest;
                     grupo.Insert(Math.Clamp(insertIdx, 0, grupo.Count), origen);
-                    NormalizarOrden(grupo);
+                    AsignarOrdenSecuencial(grupo);
                 }
 
                 _error = false;
@@ -497,10 +497,10 @@
         _mensaje = string.Empty;
     }
 
-    private static void NormalizarOrden(IEnumerable<MenuItemModel> menus)
+    private static void AsignarOrdenSecuencial(IList<MenuItemModel> menus)
     {
-        var orden = 1;
-        foreach (var menu in menus.OrderBy(OrdenMenu)) menu.OrdenMenu = orden++;
+        for (var i = 0; i < menus.Count; i++)
+            menus[i].OrdenMenu = i + 1;
     }
 
     private async Task CrearPadreAsync()

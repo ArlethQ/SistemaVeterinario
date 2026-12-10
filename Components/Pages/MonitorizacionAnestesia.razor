@@ -1141,10 +1141,11 @@ else
                     var numBands = EscalaAva.Length - 1; // 15 bandas iguales (200..0)
                     var chartH = numBands * rowH;
                     var svgH = topPad + chartH + bottomPad;
-                    var colW = 72;
+                    var colW = cols > 0 ? Math.Max(72, (int)Math.Ceiling((960.0 - leftPad - rightPad) / cols)) : 72;
                     var svgW = leftPad + (cols * colW) + rightPad;
+                    var minScrollW = leftPad + (cols * 56) + rightPad;
                 }
-                <svg viewBox="0 0 @svgW @svgH" width="@svgW" height="@svgH" style="width:@(svgW)px; height:@(svgH)px; max-width:none; display:block;">
+                <svg viewBox="0 0 @svgW @svgH" preserveAspectRatio="xMidYMid meet" style="width:100%; min-width:@(minScrollW)px; height:auto; display:block;">
                     <!-- Fondo sutil de columnas agrupadas cada 3 -->
                     @for (int i = 0; i < cols; i++)
                     {
