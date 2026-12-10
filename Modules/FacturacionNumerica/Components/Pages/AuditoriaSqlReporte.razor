@@ -4,11 +4,10 @@
 
 @using System.Text.Json
 @using Microsoft.AspNetCore.Components.Authorization
-@using Microsoft.EntityFrameworkCore
-@using Simetric.Data
 @using Simetric.Models
+@using Simetric.Services.EContax
 
-@inject IDbContextFactory<AppDbContext> DbFactory
+@inject EContaxAdministracionService AdministracionService
 @inject AuthenticationStateProvider AuthStateProvider
 @inject NavigationManager Navigation
 
@@ -371,14 +370,7 @@
     {
         cargando = true;
 
-        await using var context = await DbFactory.CreateDbContextAsync();
-        var data = await context.Auditorias
-            .AsNoTracking()
-            .Include(x => x.Usuario)
-            .OrderByDescending(x => x.Fecha)
-            .ThenByDescending(x => x.IdAuditoria)
-            .Take(5000)
-            .ToListAsync();
+        var data = await AdministracionService.GetAuditoriasSqlAsync(limite: 5000);
 
         auditorias = data.Select(MapearAuditoria).ToList();
         paginaActual = 1;

@@ -376,6 +376,21 @@ public class InventarioOperacionesBase : ComponentBase
         catch { }
     }
 
+    private bool TieneDatosEnBorrador(OperacionesBorradorLocalDto b) =>
+        b.LineasAutoconsumo.Count > 0 ||
+        b.LineasIngresoExterno.Count > 0 ||
+        b.LineasTransferencia.Count > 0 ||
+        b.LineasDevolucion.Count > 0 ||
+        b.LineasReserva.Count > 0 ||
+        b.TomaConteos.Count > 0 ||
+        b.MermaCodigoProducto > 0 ||
+        !string.IsNullOrWhiteSpace(b.MermaJustificacion) ||
+        !string.IsNullOrWhiteSpace(b.AutoconsumoObservacion) ||
+        !string.IsNullOrWhiteSpace(b.IngresoExternoObservacion) ||
+        !string.IsNullOrWhiteSpace(b.TransferenciaObservacion) ||
+        !string.IsNullOrWhiteSpace(b.DevolucionObservacion) ||
+        !string.IsNullOrWhiteSpace(b.ObservacionToma);
+
     private async Task RestaurarBorradorLocalAsync()
     {
         if (_usuarioId <= 0) return;
@@ -384,7 +399,19 @@ public class InventarioOperacionesBase : ComponentBase
             var raw = await JS.InvokeAsync<string?>("localStorage.getItem", ClaveBorradorLocal);
             if (string.IsNullOrWhiteSpace(raw)) return;
             var b = JsonSerializer.Deserialize<OperacionesBorradorLocalDto>(raw);
-            if (b is null) return;
+            if (b is null || !TieneDatosEnBorrador(b)) return;
+
+            var continuar = await ConfirmarSwalAsync(
+                "Borrador encontrado",
+                $"Tienes un borrador guardado localmente a las <strong>{b.GuardadoEn:HH:mm}</strong>.<br/>¿Deseas continuar donde lo dejaste o empezar de nuevo?",
+                "Sí, continuar borrador",
+                "Empezar de nuevo");
+
+            if (!continuar)
+            {
+                try { await JS.InvokeVoidAsync("localStorage.removeItem", ClaveBorradorLocal); } catch { }
+                return;
+            }
 
             if (!string.IsNullOrWhiteSpace(b.PestanaActiva)) PestanaActiva = b.PestanaActiva;
             Autoconsumo.IdSucursal = b.AutoconsumoIdSucursal;
@@ -731,7 +758,7 @@ public class InventarioOperacionesBase : ComponentBase
         if (string.IsNullOrWhiteSpace(Error)) LineasIngresoExterno.Clear();
     }
 
-    private async Task<bool> ConfirmarSwalAsync(string titulo, string html, string textoConfirmar = "Sí, confirmar")
+    private async Task<bool> ConfirmarSwalAsync(string titulo, string html, string textoConfirmar = "Sí, confirmar", string textoCancelar = "Cancelar")
     {
         var res = await JS.InvokeAsync<JsonElement>("Swal.fire", new
         {
@@ -740,7 +767,7 @@ public class InventarioOperacionesBase : ComponentBase
             html,
             showCancelButton = true,
             confirmButtonText = textoConfirmar,
-            cancelButtonText = "Cancelar",
+            cancelButtonText = textoCancelar,
             reverseButtons = true,
             focusCancel = true,
             buttonsStyling = false,

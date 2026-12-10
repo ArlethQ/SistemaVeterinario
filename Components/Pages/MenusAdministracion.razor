@@ -13,6 +13,7 @@
     .dnd-drop-above { border-top: 3px solid #2563eb !important; background: #eff6ff !important; }
     .dnd-drop-below { border-bottom: 3px solid #2563eb !important; background: #eff6ff !important; }
     .dnd-drop-inside { border: 2px dashed #2563eb !important; background: #eff6ff !important; }
+    .dnd-block-above { border-top: 4px solid #2563eb !important; }
     .dnd-block-below { border-bottom: 4px solid #2563eb !important; }
 </style>
 
@@ -113,6 +114,7 @@
             @if (Session.EsAdministrador)
             {
             <div class="col-lg-7">
+                <div class="sticky-lg-top" style="top: 1rem; z-index: 10;">
                 @if (_creandoPadre)
                 {
                     <div class="card"><div class="card-body">
@@ -124,6 +126,15 @@
                         </select>
                         <label class="form-label" for="nuevo-padre-nombre">@(_tipoNuevoItem == "seccion" ? "Texto del título de sección" : "Nombre del menú padre")</label>
                         <input id="nuevo-padre-nombre" class="form-control mb-3" @bind="_nombreNuevoPadre" placeholder="@(_tipoNuevoItem == "seccion" ? "Ej. ATENCIÓN CLÍNICA" : "Ej. Gestión")" />
+                        <label class="form-label" for="nuevo-item-pos">Ubicación inicial</label>
+                        <select id="nuevo-item-pos" class="form-select mb-3" @bind="_ubicacionNuevoItem">
+                            <option value="0">Al inicio (arriba del todo)</option>
+                            <option value="-1">Al final (abajo del todo)</option>
+                            @foreach (var raiz in MenusRaiz)
+                            {
+                                <option value="@raiz.Id">Debajo de: @raiz.Descripcion</option>
+                            }
+                        </select>
                         @if (_tipoNuevoItem != "seccion")
                         {
                             <label class="form-label" for="nuevo-padre-hijo">Menú que será submenú</label>
@@ -200,6 +211,7 @@
                         }
                     </div></div>
                 }
+                </div>
             </div>
             }
         </div>
@@ -222,6 +234,7 @@
     private string _nombreNuevoPadre = string.Empty;
     private string? _iconoNuevoPadre = string.Empty;
     private int _hijoNuevoPadre;
+    private int _ubicacionNuevoItem;
 
     private static readonly (string Clave, string Etiqueta)[] IconosDisponibles =
     [
@@ -277,15 +290,24 @@
                  data-es-padre="@(string.IsNullOrWhiteSpace(menu.Url) ? "true" : "false")"
                  data-es-bloque="@(esRaiz ? "true" : "false")"
                  @onclick="() => Editar(menu)">
-                <div class="d-flex align-items-start gap-2">
+                <div class="d-flex align-items-center justify-content-between gap-2">
+                    <div class="d-flex align-items-start gap-2">
+                        @if (Session.EsAdministrador)
+                        {
+                            <span class="opacity-50 user-select-none" style="cursor: grab; font-weight: 700;" title="Arrastra para mover">⋮⋮</span>
+                        }
+                        <div>
+                            <strong class="@(esSeccion && menu.Id != _edit?.Id ? "text-primary text-uppercase small" : "")">@(nivel > 0 ? "↳ " : "")@menu.Descripcion</strong>
+                            <small class="d-block">@(esSeccion ? "Título de sección" : string.IsNullOrWhiteSpace(menu.Url) ? "Menú padre (mueve todo el bloque)" : menu.Url)@(!menu.Habilitado ? " · Oculto" : "")</small>
+                        </div>
+                    </div>
                     @if (Session.EsAdministrador)
                     {
-                        <span class="opacity-50 user-select-none" style="cursor: grab; font-weight: 700;" title="Arrastra para mover">⋮⋮</span>
+                        <div class="btn-group btn-group-sm flex-shrink-0" @onclick:stopPropagation="true">
+                            <button type="button" class="btn btn-outline-secondary py-0 px-1" disabled="@_guardando" title="Subir una posición" @onclick="() => MoverPasoAsync(menu, -1)">↑</button>
+                            <button type="button" class="btn btn-outline-secondary py-0 px-1" disabled="@_guardando" title="Bajar una posición" @onclick="() => MoverPasoAsync(menu, 1)">↓</button>
+                        </div>
                     }
-                    <div>
-                        <strong class="@(esSeccion && menu.Id != _edit?.Id ? "text-primary text-uppercase small" : "")">@(nivel > 0 ? "↳ " : "")@menu.Descripcion</strong>
-                        <small class="d-block">@(esSeccion ? "Título de sección" : string.IsNullOrWhiteSpace(menu.Url) ? "Menú padre (mueve todo el bloque)" : menu.Url)@(!menu.Habilitado ? " · Oculto" : "")</small>
-                    </div>
                 </div>
             </div>
             @foreach (var hijo in Hijos(menu))
@@ -407,10 +429,11 @@
                 var idxOrig = raices.FindIndex(m => m.Id == origen.Id);
                 if (idxOrig >= 0) raices.RemoveAt(idxOrig);
                 var idxDest = raices.FindIndex(m => m.Id == bloqueDest.Id);
-                raices.Insert(idxDest >= 0 ? idxDest + 1 : raices.Count, origen);
+                var insertIdx = idxDest < 0 ? raices.Count : (modo == "arriba" ? idxDest : idxDest + 1);
+                raices.Insert(Math.Clamp(insertIdx, 0, raices.Count), origen);
                 AsignarOrdenSecuencial(raices);
                 _error = false;
-                _mensaje = $"Bloque \"{origen.Descripcion}\" movido debajo de \"{bloqueDest.Descripcion}\".";
+                _mensaje = $"Bloque \"{origen.Descripcion}\" movido {(modo == "arriba" ? "arriba" : "debajo")} de \"{bloqueDest.Descripcion}\".";
             }
             else
             {
@@ -494,7 +517,38 @@
         _nombreNuevoPadre = string.Empty;
         _iconoNuevoPadre = string.Empty;
         _hijoNuevoPadre = 0;
+        _ubicacionNuevoItem = 0;
         _mensaje = string.Empty;
+    }
+
+    private async Task MoverPasoAsync(MenuItemModel menu, int direccion)
+    {
+        if (_guardando) return;
+        _guardando = true;
+        try
+        {
+            var esRaiz = !MenusDelLateral.Any(p => p.SecNuevoMenu == menu.PadreNuevoMenu && p.Id != menu.Id);
+            var grupo = esRaiz
+                ? MenusRaiz.ToList()
+                : _menus.Where(m => (string.IsNullOrWhiteSpace(m.PadreNuevoMenu) ? "0" : m.PadreNuevoMenu) == (string.IsNullOrWhiteSpace(menu.PadreNuevoMenu) ? "0" : menu.PadreNuevoMenu))
+                        .OrderBy(OrdenMenu).ToList();
+            var idx = grupo.FindIndex(m => m.Id == menu.Id);
+            var nuevoIdx = idx + direccion;
+            if (idx < 0 || nuevoIdx < 0 || nuevoIdx >= grupo.Count) return;
+            grupo.RemoveAt(idx);
+            grupo.Insert(nuevoIdx, menu);
+            AsignarOrdenSecuencial(grupo);
+            _error = false;
+            _mensaje = $"\"{menu.Descripcion}\" movido {(direccion < 0 ? "arriba" : "abajo")}.";
+            await SincronizarPlantillaActivaTrasEdicionAsync();
+            await Session.NotificarMenusActualizadosAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = true;
+            _mensaje = Simetric.Services.AlertMessage.ForException(ex, "No se pudo mover el menú.");
+        }
+        finally { _guardando = false; }
     }
 
     private static void AsignarOrdenSecuencial(IList<MenuItemModel> menus)
@@ -519,8 +573,8 @@
         {
             var seccion = (_menus.Select(m => int.TryParse(m.SecNuevoMenu, out var numero) ? numero : 0).DefaultIfEmpty().Max() + 1).ToString();
             var nextId = _menus.Select(m => m.Id).DefaultIfEmpty(0).Max() + 1;
-            var maxOrden = _menus.Where(m => string.IsNullOrWhiteSpace(m.PadreNuevoMenu) || m.PadreNuevoMenu == "0").Select(OrdenMenu).DefaultIfEmpty(0).Max();
             var esSeccion = _tipoNuevoItem == "seccion";
+            var raicesAntes = MenusRaiz.ToList();
             var padre = new MenuItemModel
             {
                 Id = nextId,
@@ -528,11 +582,26 @@
                 PadreNuevoMenu = "0",
                 Descripcion = _nombreNuevoPadre.Trim(),
                 Habilitado = true,
-                OrdenMenu = maxOrden + 1,
+                OrdenMenu = 1,
                 Url = esSeccion ? "seccion" : string.Empty,
                 Icono = esSeccion ? null : (string.IsNullOrWhiteSpace(_iconoNuevoPadre) ? null : _iconoNuevoPadre)
             };
             _menus.Add(padre);
+
+            if (_ubicacionNuevoItem == 0)
+            {
+                raicesAntes.Insert(0, padre);
+            }
+            else if (_ubicacionNuevoItem > 0)
+            {
+                var idxRef = raicesAntes.FindIndex(m => m.Id == _ubicacionNuevoItem);
+                raicesAntes.Insert(idxRef >= 0 ? idxRef + 1 : raicesAntes.Count, padre);
+            }
+            else
+            {
+                raicesAntes.Add(padre);
+            }
+            AsignarOrdenSecuencial(raicesAntes);
 
             if (!esSeccion)
             {

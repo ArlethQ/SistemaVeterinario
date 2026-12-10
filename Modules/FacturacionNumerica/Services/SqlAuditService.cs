@@ -21,7 +21,8 @@ public sealed class SqlAuditService
         object? valoresPreviosObj,
         object? valorNuevoObj,
         object? detallesObj,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        int? idEmpresa = null)
     {
         if (!IsEnabled)
         {
@@ -36,14 +37,18 @@ public sealed class SqlAuditService
         command.CommandTimeout = 3;
         command.CommandText = """
             INSERT INTO [dbo].[Auditoria]
-                ([IdUsuario], [Fecha], [Accion], [ValoresPrevios], [ValorNuevo], [Detalles])
+                ([IdUsuario], [IdEmpresa], [Fecha], [Accion], [ValoresPrevios], [ValorNuevo], [Detalles])
             VALUES
-                (@IdUsuario, @Fecha, @Accion, @ValoresPrevios, @ValorNuevo, @Detalles);
+                (@IdUsuario, @IdEmpresa, @Fecha, @Accion, @ValoresPrevios, @ValorNuevo, @Detalles);
             """;
 
         command.Parameters.Add(new SqlParameter("@IdUsuario", SqlDbType.Int)
         {
             Value = idUsuario.HasValue ? idUsuario.Value : DBNull.Value
+        });
+        command.Parameters.Add(new SqlParameter("@IdEmpresa", SqlDbType.Int)
+        {
+            Value = idEmpresa is > 0 ? idEmpresa.Value : DBNull.Value
         });
         command.Parameters.Add(new SqlParameter("@Fecha", SqlDbType.DateTime)
         {

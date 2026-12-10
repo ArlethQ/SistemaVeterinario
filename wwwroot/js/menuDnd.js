@@ -6,10 +6,44 @@ export function initMenuDnd(container, dotNetRef) {
     let origenEsBloque = false;
     let origenPadre = "0";
     let ultimoMarcado = null;
+    let scrollVel = 0;
+    let scrollRaf = 0;
+
+    function detenerAutoScroll() {
+        scrollVel = 0;
+        if (scrollRaf) {
+            cancelAnimationFrame(scrollRaf);
+            scrollRaf = 0;
+        }
+    }
+
+    function pasoAutoScroll() {
+        if (!scrollVel || !origenId) {
+            scrollRaf = 0;
+            return;
+        }
+        window.scrollBy(0, scrollVel);
+        scrollRaf = requestAnimationFrame(pasoAutoScroll);
+    }
+
+    function actualizarAutoScroll(clientY) {
+        const margen = 95;
+        const alto = window.innerHeight || document.documentElement.clientHeight;
+        if (clientY < margen) {
+            scrollVel = -Math.max(6, Math.round(((margen - clientY) / margen) * 18));
+        } else if (clientY > alto - margen) {
+            scrollVel = Math.max(6, Math.round(((clientY - (alto - margen)) / margen) * 18));
+        } else {
+            scrollVel = 0;
+        }
+        if (scrollVel !== 0 && !scrollRaf) {
+            scrollRaf = requestAnimationFrame(pasoAutoScroll);
+        }
+    }
 
     function limpiarMarcas() {
-        container.querySelectorAll(".dnd-dragging, .dnd-drop-above, .dnd-drop-below, .dnd-drop-inside, .dnd-block-below")
-            .forEach(el => el.classList.remove("dnd-dragging", "dnd-drop-above", "dnd-drop-below", "dnd-drop-inside", "dnd-block-below"));
+        container.querySelectorAll(".dnd-dragging, .dnd-drop-above, .dnd-drop-below, .dnd-drop-inside, .dnd-block-above, .dnd-block-below")
+            .forEach(el => el.classList.remove("dnd-dragging", "dnd-drop-above", "dnd-drop-below", "dnd-drop-inside", "dnd-block-above", "dnd-block-below"));
         container.querySelectorAll(".dnd-block-banner").forEach(el => el.remove());
         ultimoMarcado = null;
     }
@@ -61,6 +95,7 @@ export function initMenuDnd(container, dotNetRef) {
         if (!origenId) return;
         e.preventDefault();
         if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+        actualizarAutoScroll(e.clientY);
 
         let info;
         if (origenEsBloque) {
@@ -68,7 +103,9 @@ export function initMenuDnd(container, dotNetRef) {
             if (!bloque) { limpiarMarcas(); return; }
             const destId = parseInt(bloque.dataset.raizId || "0", 10);
             if (!destId || destId === origenId) { limpiarMarcas(); return; }
-            info = { el: bloque, destId, modo: "abajo", nombre: bloque.dataset.raizNombre || "", esBloque: true };
+            const rect = bloque.getBoundingClientRect();
+            const modoBloque = e.clientY < rect.top + rect.height / 2 ? "arriba" : "abajo";
+            info = { el: bloque, destId, modo: modoBloque, nombre: bloque.dataset.raizNombre || "", esBloque: true };
         } else {
             const row = e.target.closest("[data-menu-id]");
             if (!row) { limpiarMarcas(); return; }
@@ -84,16 +121,19 @@ export function initMenuDnd(container, dotNetRef) {
         }
 
         if (ultimoMarcado && ultimoMarcado.el === info.el && ultimoMarcado.modo === info.modo) return;
-        container.querySelectorAll(".dnd-drop-above, .dnd-drop-below, .dnd-drop-inside, .dnd-block-below")
-            .forEach(el => el.classList.remove("dnd-drop-above", "dnd-drop-below", "dnd-drop-inside", "dnd-block-below"));
+        container.querySelectorAll(".dnd-drop-above, .dnd-drop-below, .dnd-drop-inside, .dnd-block-above, .dnd-block-below")
+            .forEach(el => el.classList.remove("dnd-drop-above", "dnd-drop-below", "dnd-drop-inside", "dnd-block-above", "dnd-block-below"));
         container.querySelectorAll(".dnd-block-banner").forEach(el => el.remove());
 
         if (info.esBloque) {
-            info.el.classList.add("dnd-block-below");
+            info.el.classList.add(info.modo === "arriba" ? "dnd-block-above" : "dnd-block-below");
             const banner = document.createElement("div");
-            banner.className = "dnd-block-banner bg-primary bg-opacity-10 text-primary fw-semibold small text-center py-1 border-top border-primary";
-            banner.textContent = `↓ Soltar bloque debajo de "${info.nombre}"`;
-            info.el.appendChild(banner);
+            banner.className = "dnd-block-banner bg-primary bg-opacity-10 text-primary fw-semibold small text-center py-1 border-primary " + (info.modo === "arriba" ? "border-bottom" : "border-top");
+            banner.textContent = info.modo === "arriba"
+                ? `↑ Soltar bloque arriba de "${info.nombre}"`
+                : `↓ Soltar bloque debajo de "${info.nombre}"`;
+            if (info.modo === "arriba") info.el.prepend(banner);
+            else info.el.append(banner);
         } else {
             info.el.classList.add(info.modo === "arriba" ? "dnd-drop-above" : info.modo === "dentro" ? "dnd-drop-inside" : "dnd-drop-below");
         }
@@ -108,6 +148,7 @@ export function initMenuDnd(container, dotNetRef) {
         const marcado = ultimoMarcado || resolverDestino(e.target);
         const orig = origenId;
         origenId = 0;
+        detenerAutoScroll();
         limpiarMarcas();
         if (!marcado || !marcado.destId || marcado.destId === orig) return;
 
@@ -117,6 +158,7 @@ export function initMenuDnd(container, dotNetRef) {
 
     function onDragEnd() {
         origenId = 0;
+        detenerAutoScroll();
         limpiarMarcas();
     }
 

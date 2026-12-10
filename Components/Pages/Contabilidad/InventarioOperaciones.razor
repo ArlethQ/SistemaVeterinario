@@ -39,6 +39,7 @@
             <button type="button" class="inventory-tab @(PestanaActiva == "REVALORIZACION" ? "is-active" : "")" @onclick='() => CambiarPestana("REVALORIZACION")'><i class="ri-price-tag-3-line"></i> Revalorizar costo</button>
         </div>
 
+        <div @onfocusout="GuardarBorradorLocalAsync">
         @if (PestanaActiva == "AUTOCONSUMO")
         {
             <section class="inventory-operation-card">
@@ -333,5 +334,6 @@
                 <SaveButton class="inventory-primary-btn" Type="button" OnClick="RevalorizarAsync" Disabled="@Guardando">Guardar revalorización</SaveButton>
             </section>
         }
+        </div>
     }
 </div>

@@ -1,28 +1,28 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Simetric.Data;
+using Simetric.Models.EContax;
+using Simetric.Services.EContax;
 
 namespace Simetric.Controllers;
 
 [ApiController]
 [Authorize]
 [Route("api/sql-auditoria")]
-public class SqlAuditoriaController : ControllerBase
+public class SqlAuditoriaController(AppDbContext context, EContaxTenantService tenant, EContaxSeguridadService seguridad) : ControllerBase
 {
-    private readonly AppDbContext _context;
-
-    public SqlAuditoriaController(AppDbContext context)
-    {
-        _context = context;
-    }
-
     [HttpGet]
     public async Task<IActionResult> Get([FromQuery] string? search = null, [FromQuery] DateTime? desde = null, [FromQuery] DateTime? hasta = null)
     {
+        var idEmpresa = await ObtenerEmpresaAutorizadaAsync(EContaxAccion.Ver);
+        if (!idEmpresa.HasValue) return Forbid();
+
         var term = Clean(search).ToLower();
-        var query = _context.Auditorias
+        var query = context.Auditorias
             .AsNoTracking()
+            .Where(x => x.IdEmpresa == idEmpresa.Value)
             .Include(x => x.Usuario)
             .AsQueryable();
 
@@ -60,11 +60,30 @@ public class SqlAuditoriaController : ControllerBase
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id)
     {
-        var entity = await _context.Auditorias.FindAsync(id);
-        if (entity is null) return NotFound();
-        _context.Auditorias.Remove(entity);
-        await _context.SaveChangesAsync();
-        return Ok();
+        var idEmpresa = await ObtenerEmpresaAutorizadaAsync(EContaxAccion.Eliminar);
+        if (!idEmpresa.HasValue) return Forbid();
+
+        var eliminadas = await context.Auditorias
+            .Where(x => x.IdAuditoria == id && x.IdEmpresa == idEmpresa.Value)
+            .ExecuteDeleteAsync(HttpContext.RequestAborted);
+        return eliminadas == 0 ? NotFound() : Ok();
+    }
+
+    private async Task<int?> ObtenerEmpresaAutorizadaAsync(EContaxAccion accion)
+    {
+        if (!int.TryParse(User.FindFirstValue("IdUsuario") ?? User.FindFirstValue(ClaimTypes.NameIdentifier), out var idUsuario)
+            || idUsuario <= 0
+            || !await seguridad.PuedeAccederRutaAsync(idUsuario, EContaxRoutes.AdministracionAuditoriaSql, accion))
+            return null;
+
+        try
+        {
+            return (await tenant.GetContextAsync(context, idUsuario)).IdEmpresa;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     private static string Clean(string? value) => (value ?? string.Empty).Trim();

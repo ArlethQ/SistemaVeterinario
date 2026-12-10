@@ -1,4 +1,4 @@
-﻿using Simetric.Models;
+using Simetric.Models;
 using System;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
@@ -13,6 +13,9 @@ namespace Simetric.Models
 
         [Column("IdUsuario")]
         public int? IdUsuario { get; set; }
+
+        [Column("IdEmpresa")]
+        public int? IdEmpresa { get; set; }
 
         [Column("Fecha")]
         public DateTime Fecha { get; set; } = DateTime.Now;

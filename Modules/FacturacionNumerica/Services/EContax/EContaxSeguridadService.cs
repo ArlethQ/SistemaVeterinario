@@ -320,7 +320,7 @@ public sealed class EContaxSeguridadService(IDbContextFactory<AppDbContext> fact
     private static void RegistrarCambio(AppDbContext db, int actorId, int empresaId, int? sucursalId,
         string accion, object? antes, object? despues)
     {
-        db.Auditorias.Add(new Auditoria { IdUsuario = actorId, Fecha = DateTime.UtcNow,
+        db.Auditorias.Add(new Auditoria { IdUsuario = actorId, IdEmpresa = empresaId, Fecha = DateTime.UtcNow,
             Accion = $"E-Contax/seguridad/{empresaId}/{sucursalId ?? 0}/{accion}",
             ValoresPrevios = antes is null ? null : JsonSerializer.Serialize(antes),
             ValorNuevo = despues is null ? null : JsonSerializer.Serialize(despues), Detalles = accion });

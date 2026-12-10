@@ -351,7 +351,7 @@ public sealed class EContaxInventarioService
                 Fecha = DateTime.UtcNow,
                 Observacion = "Cambio de método de valoración"
             });
-        RegistrarAuditoria(context, userId, "Configuración de valoración", new { Metodo = metodoAnterior }, new { Metodo = metodo }, new { Modulo = "Inventarios", Empresa = userContext.IdEmpresa });
+        RegistrarAuditoria(context, userId, userContext.IdEmpresa, "Configuración de valoración", new { Metodo = metodoAnterior }, new { Metodo = metodo }, new { Modulo = "Inventarios", Empresa = userContext.IdEmpresa });
         await context.SaveChangesAsync();
     }
 
@@ -463,7 +463,7 @@ public sealed class EContaxInventarioService
                 cantidadMovimiento, dto.Observacion, "AJUSTE", costoMovimiento, null,
                 lote?.NumeroLote ?? dto.NumeroLote, lote?.FechaVencimiento ?? dto.FechaVencimiento));
         }
-        RegistrarAuditoria(context, userId, "Ajuste de inventario", new { Stock = stockAnterior, Costo = costoAnterior }, new { Stock = existencia.StockActual, Costo = existencia.CostoPromedio }, new { Modulo = "Inventarios", Tipo = tipoMovimientoLog, Producto = dto.CodigoProducto, Sucursal = sucursal.IdSucursal, Observacion = dto.Observacion });
+        RegistrarAuditoria(context, userId, userContext.IdEmpresa, "Ajuste de inventario", new { Stock = stockAnterior, Costo = costoAnterior }, new { Stock = existencia.StockActual, Costo = existencia.CostoPromedio }, new { Modulo = "Inventarios", Tipo = tipoMovimientoLog, Producto = dto.CodigoProducto, Sucursal = sucursal.IdSucursal, Observacion = dto.Observacion });
         await context.SaveChangesAsync();
         await transaction.CommitAsync();
         });
@@ -957,7 +957,7 @@ public sealed class EContaxInventarioService
             context.EContaxInventarioMovimientos.Add(CrearMovimiento(existenciaOrigen, userId, metodo, "TRANSFER_SALIDA", cantidad, dto.Observacion, "TRANSFERENCIA", costo, transferencia.NumeroTransferencia, loteMovimiento?.NumeroLote, loteMovimiento?.FechaVencimiento));
             context.EContaxInventarioMovimientos.Add(CrearMovimiento(existenciaDestino, userId, metodo, "TRANSFER_ENTRADA", cantidad, dto.Observacion, "TRANSFERENCIA", costo, transferencia.NumeroTransferencia, loteMovimiento?.NumeroLote, loteMovimiento?.FechaVencimiento));
         }
-        RegistrarAuditoria(context, userId, "Transferencia de inventario", null, new { Numero = transferencia.NumeroTransferencia, Origen = origen.IdSucursal, Destino = destino.IdSucursal }, new { Modulo = "Inventarios", Productos = dto.Detalles.Select(x => new { x.CodigoProducto, x.Cantidad }), Observacion = dto.Observacion });
+        RegistrarAuditoria(context, userId, actor.IdEmpresa, "Transferencia de inventario", null, new { Numero = transferencia.NumeroTransferencia, Origen = origen.IdSucursal, Destino = destino.IdSucursal }, new { Modulo = "Inventarios", Productos = dto.Detalles.Select(x => new { x.CodigoProducto, x.Cantidad }), Observacion = dto.Observacion });
         await context.SaveChangesAsync();
         await transaction.CommitAsync();
         return new EContaxInventarioOperacionResultadoDto { Numero = transferencia.NumeroTransferencia, Mensaje = "Transferencia aplicada correctamente." };
@@ -999,7 +999,7 @@ public sealed class EContaxInventarioService
             devolucion.Detalles.Add(new EContaxInventarioDevolucionDetalle { CodigoProducto = grupo.Key, Cantidad = cantidad, CostoUnitario = costo });
             context.EContaxInventarioMovimientos.Add(CrearMovimiento(existencia, userId, metodo, "DEVOLUCION_COMPRA", cantidad, dto.Observacion, "DEVOLUCION_COMPRA", costo, devolucion.NumeroDevolucion));
         }
-        RegistrarAuditoria(context, userId, "Devolución de compra", null, new { Numero = devolucion.NumeroDevolucion }, new { Modulo = "Inventarios", Recepcion = dto.IdRecepcion, Productos = dto.Detalles.Select(x => new { x.CodigoProducto, x.Cantidad }), Observacion = dto.Observacion });
+        RegistrarAuditoria(context, userId, actor.IdEmpresa, "Devolución de compra", null, new { Numero = devolucion.NumeroDevolucion }, new { Modulo = "Inventarios", Recepcion = dto.IdRecepcion, Productos = dto.Detalles.Select(x => new { x.CodigoProducto, x.Cantidad }), Observacion = dto.Observacion });
         await context.SaveChangesAsync();
         await transaction.CommitAsync();
         return new EContaxInventarioOperacionResultadoDto { Numero = devolucion.NumeroDevolucion, Mensaje = "Devolución aplicada correctamente." };
@@ -1044,7 +1044,7 @@ public sealed class EContaxInventarioService
             toma.Detalles.Add(new EContaxInventarioTomaFisicaDetalle { CodigoProducto = item.Key, StockSistema = sistema, StockContado = item.Stock, Diferencia = diferencia, CostoUnitario = costo });
             if (diferencia != 0) context.EContaxInventarioMovimientos.Add(CrearMovimiento(existencia, userId, metodo, diferencia > 0 ? "TOMA_FISICA_ENTRADA" : "TOMA_FISICA_SALIDA", Math.Abs(diferencia), dto.Observacion, "TOMA_FISICA", costo, toma.NumeroToma));
         }
-        RegistrarAuditoria(context, userId, "Toma física de inventario", null, new { Numero = toma.NumeroToma }, new { Modulo = "Inventarios", Sucursal = sucursal.IdSucursal, Productos = dto.Detalles.Select(x => new { x.CodigoProducto, x.StockContado }), Observacion = dto.Observacion });
+        RegistrarAuditoria(context, userId, actor.IdEmpresa, "Toma física de inventario", null, new { Numero = toma.NumeroToma }, new { Modulo = "Inventarios", Sucursal = sucursal.IdSucursal, Productos = dto.Detalles.Select(x => new { x.CodigoProducto, x.StockContado }), Observacion = dto.Observacion });
         await context.SaveChangesAsync();
         await transaction.CommitAsync();
         return new EContaxInventarioOperacionResultadoDto { Numero = toma.NumeroToma, Mensaje = "Toma física aplicada correctamente." };
@@ -1093,7 +1093,7 @@ public sealed class EContaxInventarioService
             existencia.FechaActualizacion = DateTime.UtcNow;
             context.EContaxInventarioMovimientos.Add(CrearMovimiento(existencia, userId, metodo, liberar ? "RESERVA_LIBERADA" : "RESERVA", cantidad, dto.Observacion, "RESERVA", existencia.CostoPromedio, dto.Referencia));
         }
-        RegistrarAuditoria(context, userId, liberar ? "Liberación de reserva" : "Reserva de inventario", null, new { Liberada = liberar }, new { Modulo = "Inventarios", Sucursal = sucursal.IdSucursal, Productos = detalles.Select(x => new { x.CodigoProducto, x.Cantidad }), Referencia = dto.Referencia, Observacion = dto.Observacion });
+        RegistrarAuditoria(context, userId, actor.IdEmpresa, liberar ? "Liberación de reserva" : "Reserva de inventario", null, new { Liberada = liberar }, new { Modulo = "Inventarios", Sucursal = sucursal.IdSucursal, Productos = detalles.Select(x => new { x.CodigoProducto, x.Cantidad }), Referencia = dto.Referencia, Observacion = dto.Observacion });
         await context.SaveChangesAsync();
         await transaction.CommitAsync();
         });
@@ -1119,7 +1119,7 @@ public sealed class EContaxInventarioService
         var lotes = await context.EContaxInventarioLotes.Where(x => x.IdEmpresa == actor.IdEmpresa && x.IdSucursal == sucursal.IdSucursal && x.CodigoProducto == dto.CodigoProducto && x.CantidadDisponible > 0).ToListAsync();
         foreach (var lote in lotes) lote.CostoUnitario = existencia.CostoPromedio;
         context.EContaxInventarioMovimientos.Add(CrearMovimiento(existencia, userId, await ObtenerMetodoAsync(context, actor.IdEmpresa), "REVALORIZACION", 0, dto.Observacion, "REVALORIZACION", existencia.CostoPromedio));
-        RegistrarAuditoria(context, userId, "Revalorización de inventario", new { Costo = costoAnterior }, new { Costo = existencia.CostoPromedio }, new { Modulo = "Inventarios", Producto = dto.CodigoProducto, Sucursal = sucursal.IdSucursal, Observacion = dto.Observacion });
+        RegistrarAuditoria(context, userId, actor.IdEmpresa, "Revalorización de inventario", new { Costo = costoAnterior }, new { Costo = existencia.CostoPromedio }, new { Modulo = "Inventarios", Producto = dto.CodigoProducto, Sucursal = sucursal.IdSucursal, Observacion = dto.Observacion });
         await context.SaveChangesAsync();
         await transaction.CommitAsync();
         });
@@ -1178,7 +1178,7 @@ public sealed class EContaxInventarioService
                 ? Math.Max(0, Math.Round(totalBruto * (1 - dto.Descuento / 100m), 4))
                 : Math.Max(0, Math.Round(totalBruto - dto.Descuento, 4));
 
-            RegistrarAuditoria(context, userId, "Autoconsumo de inventario", null,
+            RegistrarAuditoria(context, userId, actor.IdEmpresa, "Autoconsumo de inventario", null,
                 new { Numero = numero, Sucursal = sucursal.IdSucursal, TipoUso = tipoUsoTexto, TotalBruto = totalBruto, Descuento = dto.Descuento, TipoDescuento = dto.TipoDescuento, TotalFinal = totalFinal },
                 new { Modulo = "Inventarios", Productos = dto.Detalles.Select(x => new { x.CodigoProducto, x.Cantidad }), Observacion = dto.Observacion });
             await context.SaveChangesAsync();
@@ -1231,7 +1231,7 @@ public sealed class EContaxInventarioService
             var mov = CrearMovimiento(existencia, userId, metodo, "MERMA", dto.Cantidad, obsMerma, "MERMA", costo, numero, loteTexto, vencimiento);
             mov.EvidenciaRuta = evidenciaRuta;
             context.EContaxInventarioMovimientos.Add(mov);
-            RegistrarAuditoria(context, userId, "Merma de inventario", null,
+            RegistrarAuditoria(context, userId, actor.IdEmpresa, "Merma de inventario", null,
                 new { Numero = numero, Sucursal = sucursal.IdSucursal, Producto = dto.CodigoProducto, Cantidad = dto.Cantidad, Lote = loteTexto, Evidencia = evidenciaRuta },
                 new { Modulo = "Inventarios", Justificacion = dto.Justificacion.Trim() });
             await context.SaveChangesAsync();
@@ -1308,7 +1308,7 @@ public sealed class EContaxInventarioService
                 context.EContaxInventarioMovimientos.Add(mov);
             }
 
-            RegistrarAuditoria(context, userId, "Ingreso externo sin factura", null,
+            RegistrarAuditoria(context, userId, actor.IdEmpresa, "Ingreso externo sin factura", null,
                 new { Numero = numero, Sucursal = sucursal.IdSucursal, SinCreditoIva = true, EsIngresoExterno = true },
                 new { Modulo = "Inventarios", Productos = dto.Detalles.Select(x => new { x.CodigoProducto, x.Cantidad, x.CostoReferencial }), Observacion = dto.Observacion });
             await context.SaveChangesAsync();
@@ -1739,11 +1739,12 @@ public sealed class EContaxInventarioService
     private static bool EsSalidaReporte(string tipo) => tipo is
         "SALIDA" or "AUTOCONSUMO" or "MERMA" or "BAJA_VENCIDO" or "TRANSFER_SALIDA" or "TOMA_FISICA_SALIDA" or "DEVOLUCION_COMPRA" or "DEVOLUCION_VENTA_REVERSA";
 
-    private static void RegistrarAuditoria(AppDbContext context, int userId, string accion, object? valoresPrevios, object? valorNuevo, object detalles)
+    private static void RegistrarAuditoria(AppDbContext context, int userId, int idEmpresa, string accion, object? valoresPrevios, object? valorNuevo, object detalles)
     {
         context.Auditorias.Add(new Auditoria
         {
             IdUsuario = userId,
+            IdEmpresa = idEmpresa,
             Fecha = DateTime.Now,
             Accion = $"Inventarios: {accion}",
             ValoresPrevios = valoresPrevios is null ? null : JsonSerializer.Serialize(valoresPrevios),

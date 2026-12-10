@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Components.Authorization;
 using System.Security.Claims;
 using System.Data;
@@ -14,13 +14,15 @@ public class EContaxAdministracionService
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
     private readonly AuthenticationStateProvider _auth;
     private readonly EContaxSeguridadService _seguridad;
+    private readonly EContaxTenantService _tenant;
 
-    public EContaxAdministracionService(AppDbContext context, IDbContextFactory<AppDbContext> dbFactory, AuthenticationStateProvider auth, EContaxSeguridadService seguridad)
+    public EContaxAdministracionService(AppDbContext context, IDbContextFactory<AppDbContext> dbFactory, AuthenticationStateProvider auth, EContaxSeguridadService seguridad, EContaxTenantService tenant)
     {
         _context = context;
         _dbFactory = dbFactory;
         _auth = auth;
         _seguridad = seguridad;
+        _tenant = tenant;
     }
 
     private async Task ExigirAccionAsync(string ruta, EContaxAccion accion)
@@ -1176,15 +1178,22 @@ public class EContaxAdministracionService
         await context.SaveChangesAsync();
     }
 
-    public async Task<List<Auditoria>> GetAuditoriasSqlAsync()
+    public async Task<List<Auditoria>> GetAuditoriasSqlAsync(int? limite = null)
     {
+        var user = (await _auth.GetAuthenticationStateAsync()).User;
+        if (user.Identity?.IsAuthenticated != true || !int.TryParse(user.FindFirst("IdUsuario")?.Value ??
+            user.FindFirstValue(ClaimTypes.NameIdentifier), out var idUsuario) || idUsuario <= 0)
+            return new List<Auditoria>();
+
         await using var context = await _dbFactory.CreateDbContextAsync();
-        return await context.Auditorias
+        var actor = await _tenant.GetContextAsync(context, idUsuario);
+        var query = context.Auditorias
             .AsNoTracking()
+            .Where(item => item.IdEmpresa == actor.IdEmpresa)
             .Include(item => item.Usuario)
             .OrderByDescending(item => item.Fecha)
-            .ThenByDescending(item => item.IdAuditoria)
-            .ToListAsync();
+            .ThenByDescending(item => item.IdAuditoria);
+        return await (limite.HasValue ? query.Take(limite.Value) : query).ToListAsync();
     }
 
     public async Task<(List<LogIniciosSesion> Items, int Total)> GetLogsInicioAsync(DateTime? fechaDesde, DateTime? fechaHasta, int page, int pageSize)

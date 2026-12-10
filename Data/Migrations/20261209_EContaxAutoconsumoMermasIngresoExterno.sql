@@ -35,3 +35,17 @@ BEGIN
         ADD EvidenciaRuta NVARCHAR(500) NULL;
 END;
 GO
+
+IF OBJECT_ID(N'dbo.Auditoria', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.Auditoria (
+        IdAuditoria INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        IdUsuario INT NULL,
+        Fecha DATETIME2 NOT NULL DEFAULT (GETDATE()),
+        Accion NVARCHAR(255) NULL,
+        ValoresPrevios NVARCHAR(MAX) NULL,
+        ValorNuevo NVARCHAR(MAX) NULL,
+        Detalles NVARCHAR(MAX) NULL
+    );
+END;
+GO

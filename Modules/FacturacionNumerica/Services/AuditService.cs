@@ -19,7 +19,8 @@ public sealed class AuditService
         object? valoresPreviosObj,
         object? valorNuevoObj,
         object? detallesObj,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        int? idEmpresa = null)
     {
         if (!IsEnabled)
         {
@@ -32,7 +33,8 @@ public sealed class AuditService
             valoresPreviosObj,
             valorNuevoObj,
             detallesObj,
-            cancellationToken);
+            cancellationToken,
+            idEmpresa);
     }
 
     public Task<bool> TryRegistrarAuditoriaAsync(
@@ -41,7 +43,8 @@ public sealed class AuditService
         object? valoresPreviosObj,
         object? valorNuevoObj,
         object? detallesObj,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        int? idEmpresa = null)
     {
         if (!IsEnabled)
         {
@@ -61,7 +64,8 @@ public sealed class AuditService
                     valoresPreviosObj,
                     valorNuevoObj,
                     detallesObj,
-                    timeoutCts.Token);
+                    timeoutCts.Token,
+                    idEmpresa);
             }
             catch (Exception ex)
             {

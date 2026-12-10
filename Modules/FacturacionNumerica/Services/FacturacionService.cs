@@ -1498,7 +1498,8 @@ namespace Simetric.Services
                         await VincularProductosManualesAsync(context, catalogOwnerId.Value, detalles);
 
                         var sucursalSalida = factura.Idsucursal is > 0 ? factura.Idsucursal.Value : (emisor.IdSucursal is > 0 ? emisor.IdSucursal.Value : 1);
-                        var empresaSalida = factura.Idempresa is > 0 ? factura.Idempresa.Value : (emisor.IdEmpresa is > 0 ? emisor.IdEmpresa.Value : 0);
+                        var idEmpresaAuditoria = factura.Idempresa is > 0 ? factura.Idempresa : emisor.IdEmpresa;
+                        var empresaSalida = idEmpresaAuditoria is > 0 ? idEmpresaAuditoria.Value : 0;
                         var detallesConSalida = detalles.Where(d => detallesSinSalidaInventario?.Contains(d) != true).ToList();
                         if (sucursalSalida > 0 && detallesConSalida.Count > 0)
                         {
@@ -1655,7 +1656,8 @@ namespace Simetric.Services
                                 newCliente,
                                 facturaNuevoSnapshot,
                                 factura.Serie,
-                                factura.Codemisor);
+                                factura.Codemisor,
+                                idEmpresaAuditoria);
 
                             return true;
                         }
@@ -2250,7 +2252,8 @@ namespace Simetric.Services
             object? newCliente,
             object facturaNuevoSnapshot,
             string? serieFactura,
-            int? codEmisor)
+            int? codEmisor,
+            int? idEmpresa)
         {
             _ = Task.Run(async () =>
             {
@@ -2296,7 +2299,8 @@ namespace Simetric.Services
                         {
                             Numeroidentificacion = clienteIdentificacion,
                             Nota = "Cliente creado/actualizado al guardar factura"
-                        });
+                        },
+                        idEmpresa: idEmpresa);
 
                     await auditService.TryRegistrarAuditoriaAsync(
                         idUsuario,
@@ -2317,7 +2321,8 @@ namespace Simetric.Services
                         {
                             ClienteIdentificacion = clienteIdentificacion,
                             Snapshot = facturaNuevoSnapshot
-                        });
+                        },
+                        idEmpresa: idEmpresa);
                 }
                 catch (Exception ex)
                 {
