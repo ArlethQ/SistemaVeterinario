@@ -292,7 +292,7 @@ public class FarmaciaService : IFarmaciaService
             FROM dbo.vt_ordenAtencion orden
             INNER JOIN dbo.vt_localidades sede ON sede.loc_id = orden.ordenAten_idlocalidad
             INNER JOIN dbo.EMPRESA empresa ON empresa.idEmpresa = sede.idEmpresa AND empresa.estado = 1
-            INNER JOIN dbo.vt_usuarios actor ON actor.idEmpresa = empresa.idEmpresa
+            INNER JOIN dbo.vt_usuarioContexto actor ON actor.idEmpresa = empresa.idEmpresa
             WHERE orden.ordenAten_id = @SalidaOrdenId AND sede.loc_id = @IdLocalidad
               AND actor.user_numero = @IdUsuario AND actor.user_estado = 'A'
               AND ISNULL(sede.loc_estado, 'A') = 'A';
@@ -602,7 +602,7 @@ public class FarmaciaService : IFarmaciaService
             SELECT @SucursalInventario = sede.idSucursal
             FROM dbo.vt_localidades sede
             INNER JOIN dbo.EMPRESA empresa ON empresa.idEmpresa = sede.idEmpresa AND empresa.estado = 1
-            INNER JOIN dbo.vt_usuarios actor ON actor.idEmpresa = empresa.idEmpresa
+            INNER JOIN dbo.vt_usuarioContexto actor ON actor.idEmpresa = empresa.idEmpresa
             WHERE sede.loc_id = @Localidad AND sede.idEmpresa = @Empresa
               AND actor.user_numero = @Usuario AND actor.user_estado = 'A'
               AND ISNULL(sede.loc_estado, 'A') = 'A';

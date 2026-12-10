@@ -10,7 +10,8 @@ using Simetric.Data;
 using Simetric.Services;
 using Simetric.Services.EContax;
 
-var builder = WebApplication.CreateBuilder(args);
+var aprovisionarSuperadministrador = args.Length > 0 && args[0] == "--aprovisionar-superadministrador";
+var builder = WebApplication.CreateBuilder(aprovisionarSuperadministrador ? [] : args);
 builder.Host.UseDefaultServiceProvider(options =>
 {
     options.ValidateScopes = true;
@@ -19,6 +20,22 @@ builder.Host.UseDefaultServiceProvider(options =>
 
 // Configuración local no versionada para credenciales y secretos de desarrollo.
 builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
+
+if (aprovisionarSuperadministrador)
+{
+    if (args.Length != 3)
+    {
+        Console.Error.WriteLine("Uso: --aprovisionar-superadministrador <correo> <nombre completo>");
+        return 1;
+    }
+    if (string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("VeterinariaConnection")))
+    {
+        Console.Error.WriteLine("Configura primero la conexión VeterinariaConnection de la base de destino.");
+        return 1;
+    }
+
+    return await AprovisionamientoSuperadministrador.EjecutarAsync(builder.Configuration, args[1], args[2]);
+}
 
 if (string.IsNullOrWhiteSpace(builder.Configuration["FirmaClinicaApi:ApiKey"]) &&
     Uri.TryCreate(builder.Configuration["FirmaClinicaApi:Url"], UriKind.Absolute, out var urlFirmaConfigurada))
@@ -98,6 +115,7 @@ builder.Services.AddScoped<VeterinariaAuthenticationStateProvider>();
 builder.Services.AddScoped<AuthenticationStateProvider>(sp =>
     sp.GetRequiredService<VeterinariaAuthenticationStateProvider>());
 builder.Services.AddScoped<IAuthService, HosvetKardex.Web.Services.AuthService>();
+builder.Services.AddScoped<SuperadministracionService>();
 builder.Services.AddScoped<IInventarioService, InventarioService>();
 builder.Services.AddScoped<IFarmaciaService, FarmaciaService>();
 builder.Services.AddHostedService<LiberacionReservasHospitalizacionWorker>();
@@ -212,13 +230,17 @@ builder.Services.AddScoped<EContaxBancoService>();
 builder.Services.AddScoped<EContaxAnticipoService>();
 builder.Services.AddScoped<EContaxActivosFijosService>();
 builder.Services.AddScoped<EContaxAmortizacionService>();
-builder.Services.AddScoped<EContaxTenantService>();
+builder.Services.AddScoped(sp => new EContaxTenantService(
+    sp.GetRequiredService<IDbContextFactory<AppDbContext>>(), sp.GetRequiredService<IConfiguration>(),
+    empresasGestionadasPorPlataforma: true));
 builder.Services.AddScoped<EContaxSeguridadService>();
 builder.Services.AddScoped<EContaxInventarioService>();
 builder.Services.AddScoped<EContaxSharedDataService>();
 builder.Services.AddScoped<EContaxAdministracionService>();
 builder.Services.AddScoped<EContaxFacturacionService>();
-builder.Services.AddScoped<EContaxOrganizacionService>();
+builder.Services.AddScoped(sp => new EContaxOrganizacionService(
+    sp.GetRequiredService<IDbContextFactory<AppDbContext>>(), sp.GetRequiredService<EContaxTenantService>(),
+    sp.GetRequiredService<SessionStateService>().PuedeAdministrarEmpresasAsync));
 builder.Services.AddScoped<EContaxBodegaService>();
 // La veterinaria conserva un catálogo compartido anterior a la asignación por empresa.
 builder.Services.AddScoped(sp => new EContaxCatalogService(
@@ -229,7 +251,8 @@ builder.Services.AddScoped(sp => new EContaxCatalogService(
 builder.Services.AddScoped<IEContaxInventarioReportePdfService, EContaxInventarioReportePdfService>();
 builder.Services.AddScoped<EContaxOrdenCompraService>();
 builder.Services.AddScoped<EContaxRecepcionCompraService>();
-builder.Services.AddScoped<EContaxOrganizacionBootstrapService>();
+builder.Services.AddScoped(sp => new EContaxOrganizacionBootstrapService(
+    sp.GetRequiredService<IDbContextFactory<AppDbContext>>(), empresasGestionadasPorPlataforma: true));
 builder.Services.AddSingleton<TutorialRegistryService>();
 builder.Services.AddScoped<TutorialStateService>();
 builder.Services.AddScoped<MenuStateService>();
@@ -265,14 +288,27 @@ var ambitoCertificados = builder.Environment.IsProduction()
     : $"{builder.Environment.EnvironmentName}/{Environment.MachineName}";
 var rutaCertificadosConfigurada = builder.Configuration["FirmaClinica:DirectorioCertificados"];
 var rutaBaseFacturacion = builder.Configuration["FirmaInfoApi:RutaFirmasBase"]?.Trim();
+var usaAlmacenEnProyecto = builder.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(rutaCertificadosConfigurada);
+var datosLocales = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+var rutaLocalAnterior = string.IsNullOrWhiteSpace(datosLocales) ? null
+    : Path.Combine(datosLocales, "HosvetKardex", "FirmaClinica", ambitoCertificados);
 builder.Services.AddSingleton(new AlmacenCertificadosClinicos(ambitoCertificados, () =>
 {
+    if (usaAlmacenEnProyecto)
+    {
+        var rutaProyecto = Path.Combine(builder.Environment.ContentRootPath, "App_Data", "FirmasClinicas",
+            "AlmacenCertificados", ambitoCertificados);
+        if (EstaDentroDe(rutaProyecto, builder.Environment.WebRootPath))
+            throw new AlmacenCertificadosSinConfigurarException();
+
+        return rutaProyecto;
+    }
+
     var ruta = rutaCertificadosConfigurada;
     if (string.IsNullOrWhiteSpace(ruta))
     {
-        var datosLocales = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        if (!string.IsNullOrWhiteSpace(datosLocales))
-            ruta = Path.Combine(datosLocales, "HosvetKardex", "FirmaClinica", ambitoCertificados);
+        if (rutaLocalAnterior is not null)
+            ruta = rutaLocalAnterior;
         else if (!string.IsNullOrWhiteSpace(directorioDatosConfigurado))
             ruta = Path.Combine(directorioFirmasClinicas, "AlmacenCertificados", ambitoCertificados);
         else if (!string.IsNullOrWhiteSpace(rutaBaseFacturacion) &&
@@ -289,7 +325,7 @@ builder.Services.AddSingleton(new AlmacenCertificadosClinicos(ambitoCertificados
     }
 
     return DirectorioPrivado(ruta, "FirmaClinica:DirectorioCertificados");
-}));
+}, usaAlmacenEnProyecto ? rutaLocalAnterior : null));
 builder.Services.AddScoped<CertificadosClinicosService>();
 
 string DirectorioPrivado(string ruta, string clave)
@@ -407,3 +443,4 @@ app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
 app.Run();
+return 0;

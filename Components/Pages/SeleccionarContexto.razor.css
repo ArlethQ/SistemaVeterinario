@@ -1,0 +1,123 @@
+.hospital-portal {
+    --portal-ink: #101641;
+    --portal-line: #d5e5fc;
+    --portal-blue: #1263d8;
+    min-height: 100dvh;
+    background: #f1f6fb;
+    color: var(--portal-ink);
+    font-size: .84rem;
+}
+
+.portal-container { width: min(52rem, calc(100% - 2rem)); margin-inline: auto; }
+.portal-bar { background: #0d2c4d; color: #fff; }
+.portal-bar-content, .portal-brand, .portal-account { display: flex; align-items: center; gap: .65rem; }
+.portal-bar-content { min-height: 56px; justify-content: space-between; flex-wrap: wrap; padding-block: .45rem; }
+.portal-brand { font-size: 1rem; white-space: nowrap; }
+.portal-brand img { width: 32px; height: 32px; border-radius: .5rem; }
+.portal-account { flex-wrap: wrap; gap: .4rem; }
+.portal-user { color: #d5e8f8; margin-right: .3rem; }
+.portal-account a, .portal-account button {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    min-height: 34px;
+    padding: .25rem .55rem;
+    border: 1px solid #547693;
+    border-radius: .45rem;
+    background: transparent;
+    color: #fff;
+    font-size: .76rem;
+    text-decoration: none;
+}
+.portal-account a:hover, .portal-account button:hover:not(:disabled) { background: #1d466b; }
+.portal-content { display: grid; gap: .75rem; padding-block: clamp(1rem, 3vw, 2.25rem); }
+
+.portal-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .6rem;
+}
+
+.portal-heading h1 { margin: 0 0 .2rem; font-size: 1.55rem; font-weight: 800; }
+.portal-heading p { margin: 0; color: #526a8a; }
+.portal-return { color: var(--portal-blue); font-weight: 650; text-decoration: none; }
+.portal-return:hover { text-decoration: underline; }
+
+.portal-panel {
+    padding: .7rem;
+    border: 1px solid var(--portal-line);
+    border-radius: 14px;
+    background: linear-gradient(130deg, #fff, #f5f8ff);
+    box-shadow: 0 2px 2px #163a7410, 0 7px 14px #26549614;
+}
+
+.portal-panel .alert { margin-bottom: .6rem; }
+.portal-cards, .portal-branch-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(13rem, 100%), 1fr));
+    gap: .5rem;
+}
+
+.portal-card, .portal-branch {
+    display: flex;
+    align-items: center;
+    gap: .6rem;
+    min-width: 0;
+    min-height: 3.65rem;
+    padding: .5rem .65rem;
+    border: 1px solid #d7e6fb;
+    border-radius: var(--app-action-radius, 9px);
+    background: #eef5ff;
+    color: #123a74;
+    text-align: left;
+    text-decoration: none;
+}
+
+.portal-card:hover:not(:disabled), .portal-branch:hover:not(:disabled),
+.portal-card[aria-expanded="true"], .portal-branch[aria-pressed="true"] {
+    color: #0b397c;
+    background: #deedff;
+    border-color: #b4d2f8;
+}
+
+.portal-card-icon {
+    flex: 0 0 2rem;
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 8px;
+    background: #dcecff;
+    color: var(--portal-blue);
+    font-size: 1rem;
+}
+
+.portal-card-copy { min-width: 0; flex: 1; }
+.portal-card-copy strong, .portal-card-copy small { display: block; overflow-wrap: anywhere; }
+.portal-card-copy strong { font-size: .82rem; line-height: 1.2; }
+.portal-card-copy small { margin-top: .15rem; color: #526a8a; font-size: .72rem; }
+.portal-card-arrow, .portal-branch > i { color: var(--portal-blue); }
+.portal-status { margin: .6rem 0 0; color: #526a8a; }
+
+.portal-branches h2 { margin: 0 0 .6rem; font-size: .98rem; font-weight: 800; }
+.portal-branches h2 span { display: block; margin-top: .2rem; color: #526a8a; font-size: .76rem; font-weight: 500; }
+.portal-branch { min-height: 2.65rem; }
+.portal-branch strong { overflow-wrap: anywhere; }
+.portal-current { margin-left: auto; color: #176857; white-space: nowrap; }
+
+.portal-primary {
+    border: 1px solid transparent;
+    border-radius: var(--app-action-radius, 9px);
+    background: #0c65bd;
+    color: #fff;
+    padding: .42rem .75rem;
+    font-weight: 700;
+}
+
+.portal-branches .portal-primary { margin-top: .65rem; }
+.portal-primary:disabled { background: #e5edf8; color: #526a8a; }
+.portal-card:focus-visible, .portal-branch:focus-visible, .portal-primary:focus-visible,
+.portal-return:focus-visible, .portal-branches h2:focus-visible { outline: 2px solid var(--portal-blue); outline-offset: 2px; }
+.portal-account a:focus-visible, .portal-account button:focus-visible { outline: 2px solid #a8dbff; outline-offset: 2px; }

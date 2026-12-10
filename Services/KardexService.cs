@@ -87,7 +87,7 @@ public class KardexService : IKardexService
                 LEFT JOIN vt_especialidades esp ON o.ordenAten_esp_numero = esp.es_id
                 WHERE EXISTS (
                     SELECT 1 FROM dbo.vt_localidades l
-                    JOIN dbo.vt_usuarios actor ON actor.user_numero = @Actor AND actor.user_estado = 'A'
+                    JOIN dbo.vt_usuarioContexto actor ON actor.user_numero = @Actor AND actor.user_estado = 'A'
                     WHERE l.loc_id = o.ordenAten_idlocalidad AND l.idEmpresa = actor.idEmpresa
                 ) {whereClause}
                 ORDER BY o.ordenAten_id DESC";
@@ -146,7 +146,7 @@ public class KardexService : IKardexService
                   AND (@IdLocalidad IS NULL OR @IdLocalidad <= 0 OR o.ordenAten_idlocalidad = @IdLocalidad)
                   AND EXISTS (
                       SELECT 1 FROM dbo.vt_localidades l
-                      JOIN dbo.vt_usuarios actor ON actor.user_numero = @Actor AND actor.user_estado = 'A'
+                      JOIN dbo.vt_usuarioContexto actor ON actor.user_numero = @Actor AND actor.user_estado = 'A'
                       WHERE l.loc_id = o.ordenAten_idlocalidad AND l.idEmpresa = actor.idEmpresa
                   ) {whereFiltro}
                 ORDER BY o.ordenAten_id ASC";
@@ -257,7 +257,7 @@ public class KardexService : IKardexService
                 ) fm
                 WHERE EXISTS (
                     SELECT 1 FROM dbo.vt_localidades l
-                    JOIN dbo.vt_usuarios actor ON actor.user_numero = @Actor AND actor.user_estado = 'A'
+                    JOIN dbo.vt_usuarioContexto actor ON actor.user_numero = @Actor AND actor.user_estado = 'A'
                     WHERE l.loc_id = o.ordenAten_idlocalidad AND l.idEmpresa = actor.idEmpresa
                 )
                   AND (@Localidad <= 0 OR o.ordenAten_idlocalidad = @Localidad)
@@ -369,7 +369,7 @@ public class KardexService : IKardexService
                 LEFT JOIN vt_ordenAtencion o ON p.mas_nhcl = o.ordenAten_nhcl AND (@OrdenId <= 0 OR o.ordenAten_id = @OrdenId)
                 LEFT JOIN vt_clientes c ON p.mas_idcliente = c.pa_codigo OR o.ordenAten_idcliente = c.pa_codigo
                 LEFT JOIN vt_clientes tutor ON tutor.pa_codigo = p.mas_idcliente
-                    AND tutor.idEmpresa = (SELECT idEmpresa FROM dbo.vt_usuarios WHERE user_numero = @Actor)
+                    AND tutor.idEmpresa = (SELECT idEmpresa FROM dbo.vt_usuarioContexto WHERE user_numero = @Actor)
                 LEFT JOIN dbo.vt_localidades sede ON sede.loc_id = o.ordenAten_idlocalidad
                 LEFT JOIN dbo.EMPRESA empresa ON empresa.idEmpresa = sede.idEmpresa
                 LEFT JOIN vt_especie e ON p.mas_especie = e.especie_id
@@ -379,7 +379,7 @@ public class KardexService : IKardexService
                 WHERE ((@OrdenId > 0 AND o.ordenAten_id = @OrdenId)
                    OR (@OrdenId <= 0 AND @Nhcl > 0 AND p.mas_nhcl = @Nhcl))
                   AND EXISTS (
-                    SELECT 1 FROM dbo.vt_usuarios actor
+                    SELECT 1 FROM dbo.vt_usuarioContexto actor
                     WHERE actor.user_numero = @Actor AND actor.user_estado = 'A'
                       AND ((o.ordenAten_id IS NULL AND c.idEmpresa = actor.idEmpresa)
                            OR EXISTS (SELECT 1 FROM dbo.vt_localidades l

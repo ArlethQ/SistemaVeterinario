@@ -173,7 +173,7 @@ public sealed class FirmaAltaService(
         var localidad = session.Localidad;
         var empresa = await db.QueryFirstOrDefaultAsync<int>("""
             SELECT e.idEmpresa
-            FROM dbo.vt_usuarios u
+            FROM dbo.vt_usuarioContexto u
             JOIN dbo.EMPRESA e ON e.idEmpresa = u.idEmpresa AND e.estado = 1
             JOIN dbo.vt_localidades l ON l.idEmpresa = e.idEmpresa
             WHERE u.user_numero = @usuario AND u.user_estado = 'A'

@@ -14,6 +14,8 @@ internal static class RotulosPersonal
 
 public class UsuarioModel
 {
+    public bool EsSuperadministrador { get; set; }
+    public string? ClaveSegura { get; set; }
     public bool TienePermisosIndividuales { get; set; }
     public int UserNumero { get; set; }
     public string UserLogin { get; set; } = string.Empty;

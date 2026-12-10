@@ -10,13 +10,16 @@ public sealed class EContaxOrganizacionService
 {
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
     private readonly EContaxTenantService _tenantService;
+    private readonly Func<Task<bool>>? _autorizarCreacionEmpresa;
 
     public EContaxOrganizacionService(
         IDbContextFactory<AppDbContext> dbFactory,
-        EContaxTenantService tenantService)
+        EContaxTenantService tenantService,
+        Func<Task<bool>>? autorizarCreacionEmpresa = null)
     {
         _dbFactory = dbFactory;
         _tenantService = tenantService;
+        _autorizarCreacionEmpresa = autorizarCreacionEmpresa;
     }
 
     public async Task ProvisionarCuentaInicialAsync(int userId)
@@ -50,6 +53,7 @@ public sealed class EContaxOrganizacionService
 
         if (empresa is null)
         {
+            _tenantService.ExigirEmpresaCreadaPorPlataforma();
             var emisor = await context.Emisores.AsNoTracking()
                 .Where(x => x.IdUsuario == userId && x.Estado)
                 .OrderBy(x => x.Codigo)
@@ -233,6 +237,10 @@ WHERE [estado_menu] = 1;");
 
     public async Task<int> CrearEmpresaAsync(EContaxEmpresaCreateDto dto)
     {
+        if (_tenantService.EmpresasGestionadasPorPlataforma &&
+            (_autorizarCreacionEmpresa is null || !await _autorizarCreacionEmpresa()))
+            throw new InvalidOperationException("Solo un superadministrador puede crear empresas.");
+
         ArgumentNullException.ThrowIfNull(dto);
         dto.Nombre = dto.Nombre?.Trim() ?? string.Empty;
         dto.Ruc = string.IsNullOrWhiteSpace(dto.Ruc) ? null : dto.Ruc.Trim();
@@ -411,6 +419,7 @@ WHERE [estado_menu] = 1;");
         var empresa = await context.EContaxEmpresas.FirstOrDefaultAsync(x => x.IdEmpresa == actor.IdEmpresa);
         if (empresa is null)
         {
+            _tenantService.ExigirEmpresaCreadaPorPlataforma();
             empresa = new EContaxEmpresa
             {
                 IdEmpresa = actor.IdEmpresa,
@@ -723,12 +732,13 @@ WHERE [estado_menu] = 1;");
         caja.IdSucursal = sucursalId;
     }
 
-    private static async Task AsegurarEmpresaBaseAsync(AppDbContext context, EContaxUserContext actor)
+    private async Task AsegurarEmpresaBaseAsync(AppDbContext context, EContaxUserContext actor)
     {
         var empresaExiste = await context.EContaxEmpresas.AnyAsync(x => x.IdEmpresa == actor.IdEmpresa);
         if (empresaExiste)
             return;
 
+        _tenantService.ExigirEmpresaCreadaPorPlataforma();
         context.EContaxEmpresas.Add(new EContaxEmpresa
         {
             IdEmpresa = actor.IdEmpresa,

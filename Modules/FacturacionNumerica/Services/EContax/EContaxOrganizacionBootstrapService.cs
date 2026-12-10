@@ -6,10 +6,12 @@ namespace Simetric.Services.EContax;
 public sealed class EContaxOrganizacionBootstrapService
 {
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
+    private readonly bool _empresasGestionadasPorPlataforma;
 
-    public EContaxOrganizacionBootstrapService(IDbContextFactory<AppDbContext> dbFactory)
+    public EContaxOrganizacionBootstrapService(IDbContextFactory<AppDbContext> dbFactory, bool empresasGestionadasPorPlataforma = false)
     {
         _dbFactory = dbFactory;
+        _empresasGestionadasPorPlataforma = empresasGestionadasPorPlataforma;
     }
 
     public async Task EnsureSchemaAsync()
@@ -501,7 +503,8 @@ SELECT DISTINCT
     NULLIF(LTRIM(RTRIM(MAX(e.[RUC]))), ''),
     1
 FROM [dbo].[EMISOR] e
-WHERE e.[idEmpresa] IS NOT NULL
+WHERE @EmpresasGestionadasPorPlataforma = 0
+  AND e.[idEmpresa] IS NOT NULL
   AND ISNULL(e.[ESTADO], 0) = 1
   AND NOT EXISTS (
       SELECT 1 FROM [dbo].[EMPRESA] emp WHERE emp.[idEmpresa] = e.[idEmpresa]
@@ -514,13 +517,14 @@ SELECT DISTINCT
     CONCAT('Empresa ', c.[idEmpresa]),
     1
 FROM [dbo].[CAJA] c
-WHERE c.[idEmpresa] IS NOT NULL
+WHERE @EmpresasGestionadasPorPlataforma = 0
+  AND c.[idEmpresa] IS NOT NULL
   AND EXISTS (SELECT 1 FROM [dbo].[EMISOR] e WHERE e.[idEmpresa] = c.[idEmpresa] AND ISNULL(e.[ESTADO], 0) = 1)
   AND NOT EXISTS (
       SELECT 1 FROM [dbo].[EMPRESA] emp WHERE emp.[idEmpresa] = c.[idEmpresa]
   );
 
-IF NOT EXISTS (SELECT 1 FROM [dbo].[EMPRESA])
+IF @EmpresasGestionadasPorPlataforma = 0 AND NOT EXISTS (SELECT 1 FROM [dbo].[EMPRESA])
 BEGIN
     INSERT INTO [dbo].[EMPRESA] ([idEmpresa], [nombre], [estado])
     VALUES (1, 'Empresa principal', 1);
@@ -601,6 +605,11 @@ OUTER APPLY (
     ORDER BY em.[codigo]
 ) e
 WHERE ISNULL(u.[Estado], 0) = 1
+  AND (@EmpresasGestionadasPorPlataforma = 0 OR EXISTS (
+      SELECT 1 FROM [dbo].[SUCURSAL] suc
+      WHERE suc.[idEmpresa] = COALESCE(c.[idEmpresa], e.[idEmpresa])
+        AND suc.[idSucursal] = COALESCE(c.[idSucursal], e.[idSucursal])
+  ))
   AND NOT EXISTS (
       SELECT 1 FROM [dbo].[ECONTAX_USUARIO_CONTEXTO] uc WHERE uc.[id_usuario] = u.[IdUsuario]
   );
@@ -651,7 +660,7 @@ BEGIN
 
     ALTER TABLE [dbo].[ECONTAX_USUARIO_CONTEXTO] CHECK CONSTRAINT [FK_ECONTAX_USUARIO_CONTEXTO_SUCURSAL];
 END;
-""");
+""", new Microsoft.Data.SqlClient.SqlParameter("@EmpresasGestionadasPorPlataforma", _empresasGestionadasPorPlataforma));
 
         await context.Database.ExecuteSqlRawAsync("""
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_CLIENTES_ECONTAX_EMPRESA_IDENTIFICACION' AND object_id = OBJECT_ID('dbo.CLIENTES'))

@@ -5,6 +5,7 @@
 @inject NavigationManager Navigation
 @inject ILogger<AuthorizedRouteView> Logger
 @inject IJSRuntime JS
+@implements IDisposable
 
 @if (_verificacionInicial)
 {
@@ -13,7 +14,7 @@
 else if (_rutaVisible is { } rutaVisible)
 {
     <CascadingValue Value="_permisos">
-        <RouteView RouteData="rutaVisible" DefaultLayout="typeof(Layout.MainLayout)" />
+        <RouteView RouteData="rutaVisible" DefaultLayout="LayoutParaPagina(rutaVisible.PageType)" />
     </CascadingValue>
 }
 else if (!_autenticado)
@@ -23,7 +24,7 @@ else if (!_autenticado)
 else
 {
     <CascadingValue Value="_permisos">
-        <LayoutView Layout="typeof(Layout.MainLayout)">
+        <LayoutView Layout="@(Session.EsSuperadministrador && Session.Localidad == 0 ? typeof(Layout.SuperadministracionLayout) : typeof(Layout.MainLayout))">
             <div class="alert alert-danger m-4" role="alert">
                 @(_errorPermisos ? "No se pudieron verificar los permisos. Vuelva a intentar." : "No tienes permiso para acceder a este módulo.")
             </div>
@@ -42,6 +43,7 @@ else
     private bool _autenticado;
     private bool _errorPermisos;
     private PermisosNavegacion _permisos = new(0, []);
+    private DotNetObjectReference<AuthorizedRouteView>? _referenciaSesion;
 
     protected override Task OnParametersSetAsync() =>
         _navegadorDisponible || EsPaginaPublica(RouteData.PageType) ? VerificarRutaAsync() : Task.CompletedTask;
@@ -69,7 +71,8 @@ else
         {
             try
             {
-                if (!await JS.InvokeAsync<bool>("hosvetSessionWatcher.existe"))
+                _referenciaSesion ??= DotNetObjectReference.Create(this);
+                if (!await JS.InvokeAsync<bool>("hosvetSessionWatcher.verificarYVigilar", _referenciaSesion))
                 {
                     Session.ClearFromBrowserWipe();
                     autenticado = false;
@@ -85,6 +88,14 @@ else
             _autenticado = false;
             _rutaVisible = null;
             _verificacionInicial = false;
+            return;
+        }
+
+        if (!esPublica && Session.EsSuperadministrador && Session.Localidad == 0 &&
+            !EsPaginaDeSuperadministracion(destino.PageType))
+        {
+            Navigation.NavigateTo("/seleccionar-contexto?returnUrl=" +
+                Uri.EscapeDataString("/" + Navigation.ToBaseRelativePath(Navigation.Uri)), replace: true);
             return;
         }
 
@@ -114,14 +125,35 @@ else
         _verificacionInicial = false;
     }
 
+    [JSInvokable]
+    public void OnBrowserSessionCleared()
+    {
+        if (!Session.IsAuthenticated) return;
+        Session.ClearFromBrowserWipe();
+        Navigation.NavigateTo("/login", replace: true);
+    }
+
+    public void Dispose() => _referenciaSesion?.Dispose();
+
     // La sesión del navegador se restaura en el circuito interactivo.
     private bool CumpleRolesDePagina(Type pageType)
     {
+        if (EsPaginaDeSuperadministracion(pageType))
+            return Session.EsSuperadministrador;
         var rol = Session.TipoUser.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return pageType.GetCustomAttributes<AuthorizeAttribute>(inherit: true)
             .Where(atributo => !string.IsNullOrWhiteSpace(atributo.Roles))
             .All(atributo => atributo.Roles!.Split(',', StringSplitOptions.TrimEntries).Contains(rol));
     }
+
+    private Type LayoutParaPagina(Type pageType) => Session.EsSuperadministrador && EsPaginaDeSuperadministracion(pageType)
+        ? typeof(Layout.SuperadministracionLayout)
+        : typeof(Layout.MainLayout);
+
+    private static bool EsPaginaDeSuperadministracion(Type pageType) =>
+        pageType == typeof(Pages.SeleccionarContexto) || pageType == typeof(Pages.InicioSuperadministracion) ||
+        pageType == typeof(Pages.EmpresasAdministracion) ||
+        pageType == typeof(Pages.Superadministradores);
 
     private string RutaDePermiso()
     {

@@ -34,6 +34,12 @@
 .workspace-brand{flex:0 0 205px;margin:0;padding:0 0 0 16px;gap:8px;min-width:0}
 .workspace-brand>div{min-width:0;flex:1;padding:3px 8px 3px 0;border:1px solid #edf2fb;border-left:0;border-radius:0 11px 11px 0}
 .workspace-brand small{font-size:.65rem;line-height:1.1;margin-bottom:2px;white-space:nowrap}
+.workspace-brand .hospital-switch{display:flex;align-items:center;justify-content:space-between;gap:5px;min-height:16px;margin-bottom:2px;padding-right:3px;border-radius:4px;color:#355b83;font-size:.7rem;line-height:1.1;text-decoration:none}
+.workspace-brand .hospital-switch span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.workspace-brand .hospital-switch i{flex-shrink:0;font-size:.62rem;color:#174f7a}
+.workspace-brand .portal-switch{color:#102d58;font-size:.8rem;font-weight:750;line-height:1.25}
+.workspace-brand .hospital-switch:hover{background:#edf6ff;color:#005f99}
+.workspace-brand .hospital-switch:focus-visible{outline:2px solid #0071cf;outline-offset:2px}
 .workspace-brand strong{font-size:.8rem;line-height:1.25}
 .workspace-brand .branch-select{display:block;width:100%;height:21px;min-height:0;max-width:none;margin:0;padding:0 22px 0 0;border:0;outline-offset:1px;border-radius:0;background-color:transparent;color:#122d58;font-size:.82rem;font-weight:750;line-height:1.2;cursor:pointer}
 .mobile-mark{width:29px;height:33px;flex-shrink:0;background:transparent;border-radius:0}

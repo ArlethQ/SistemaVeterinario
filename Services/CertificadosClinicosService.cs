@@ -22,7 +22,7 @@ public sealed class CertificadosClinicosService(
     public async Task GuardarAsync(int empresa, int usuario, byte[] archivo, string clave)
     {
         var idArchivo = await CrearArchivoAsync(empresa, usuario, archivo, clave, migrar: false);
-        if (idArchivo.HasValue) EliminarArchivo(Ruta(empresa, usuario, idArchivo.Value));
+        if (idArchivo.HasValue) EliminarCertificado(empresa, usuario, idArchivo.Value);
         EliminarArchivo(RutaAnterior(empresa, usuario));
     }
 
@@ -30,7 +30,7 @@ public sealed class CertificadosClinicosService(
     {
         _ = almacen.Ruta;
         var anterior = await ActualizarRegistroAsync(empresa, usuario, null, null);
-        if (anterior.HasValue) EliminarArchivo(Ruta(empresa, usuario, anterior.Value));
+        if (anterior.HasValue) EliminarCertificado(empresa, usuario, anterior.Value);
         EliminarArchivo(RutaAnterior(empresa, usuario));
     }
 
@@ -86,7 +86,9 @@ public sealed class CertificadosClinicosService(
 
         try
         {
-            await using var archivo = new FileStream(Ruta(empresa, usuario, id), FileMode.Open, FileAccess.Read,
+            var ruta = Ruta(empresa, usuario, id);
+            almacen.ImportarCertificadoLocal(ruta);
+            await using var archivo = new FileStream(ruta, FileMode.Open, FileAccess.Read,
                 FileShare.Read | FileShare.Delete, bufferSize: 4096, useAsync: true);
             if (archivo.Length is 0 or > FirmaAltaService.MaxCertificado)
                 throw new InvalidOperationException("Vuelve a registrar tu certificado personal desde Mi perfil.");
@@ -188,6 +190,14 @@ public sealed class CertificadosClinicosService(
     private string RutaAnterior(int empresa, int usuario) =>
         Path.Combine(directorioAnterior.Ruta, empresa.ToString(), "Certificados", $"{usuario}.bin");
 
+    private void EliminarCertificado(int empresa, int usuario, Guid id)
+    {
+        var ruta = Ruta(empresa, usuario, id);
+        EliminarArchivo(ruta);
+        if (almacen.RutaLocalAnterior is { } anterior)
+            EliminarArchivo(Path.Combine(anterior, Path.GetRelativePath(almacen.Ruta, ruta)));
+    }
+
     private void EliminarArchivo(string ruta)
     {
         try { File.Delete(ruta); }
@@ -204,21 +214,54 @@ public sealed class AlmacenCertificadosClinicos
     private readonly Lazy<string> _ruta;
     private readonly Lazy<IDataProtectionProvider> _proteccion;
 
-    public AlmacenCertificadosClinicos(string ambito, Func<string> resolverRuta)
+    public AlmacenCertificadosClinicos(string ambito, Func<string> resolverRuta, string? rutaLocalAnterior = null)
     {
         Ambito = ambito;
+        RutaLocalAnterior = rutaLocalAnterior;
         _ruta = new(resolverRuta);
-        _proteccion = new(() => DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(Ruta, "Claves")), opciones =>
+        _proteccion = new(() =>
         {
-            opciones.SetApplicationName("HosvetKardex.CertificadosClinicos");
-            if (OperatingSystem.IsWindows())
-                opciones.ProtectKeysWithDpapi(protectToLocalMachine: true);
-        }));
+            var claves = Path.Combine(Ruta, "Claves");
+            if (RutaLocalAnterior is { } anterior && Directory.Exists(Path.Combine(anterior, "Claves")))
+            {
+                foreach (var clave in Directory.EnumerateFiles(Path.Combine(anterior, "Claves"), "*.xml"))
+                    CopiarSinReemplazar(clave, Path.Combine(claves, Path.GetFileName(clave)));
+            }
+
+            return DataProtectionProvider.Create(new DirectoryInfo(claves), opciones =>
+            {
+                opciones.SetApplicationName("HosvetKardex.CertificadosClinicos");
+                if (OperatingSystem.IsWindows())
+                    opciones.ProtectKeysWithDpapi(protectToLocalMachine: true);
+            });
+        });
     }
 
     public string Ambito { get; }
+    public string? RutaLocalAnterior { get; }
     public string Ruta => _ruta.Value;
     public IDataProtectionProvider Proteccion => _proteccion.Value;
+
+    internal void ImportarCertificadoLocal(string destino)
+    {
+        if (RutaLocalAnterior is { } anterior)
+            CopiarSinReemplazar(Path.Combine(anterior, Path.GetRelativePath(Ruta, destino)), destino);
+    }
+
+    private static void CopiarSinReemplazar(string origen, string destino)
+    {
+        if (File.Exists(destino) || !File.Exists(origen)) return;
+
+        Directory.CreateDirectory(Path.GetDirectoryName(destino)!);
+        var temporal = $"{destino}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            File.Copy(origen, temporal);
+            File.Move(temporal, destino);
+        }
+        catch (IOException) when (File.Exists(destino) || !File.Exists(origen)) { }
+        finally { File.Delete(temporal); }
+    }
 }
 
 public sealed class AlmacenCertificadosSinConfigurarException() : InvalidOperationException(

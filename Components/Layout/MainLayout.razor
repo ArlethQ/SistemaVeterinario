@@ -9,8 +9,8 @@
 
 <div class="page @(_sidebarCollapsed ? "sidebar-collapsed" : "")">
     <aside class="sidebar">
-        <a class="sidebar-brand" href="/dashboard"><img class="brand-logo" src="/favicon.png" alt="" /><span><strong>e-ForVets</strong><small>Gestión veterinaria</small></span></a>
-        <NavMenu />
+        <a class="sidebar-brand" href="@(EsSuperadministracion ? "/superadministracion" : "/dashboard")"><img class="brand-logo" src="/favicon.png" alt="" /><span><strong>e-ForVets</strong><small>@(EsSuperadministracion ? "Superadministración" : "Gestión veterinaria")</small></span></a>
+        <NavMenu EsSuperadministracion="EsSuperadministracion" />
     </aside>
     <main class="workspace">
         <header class="workspace-header">
@@ -20,25 +20,46 @@
             <div class="workspace-brand">
                 <span class="mobile-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M8 21V3h10v18M8 8H3v13h18M11 7h4M11 11h4M11 15h4M12 21v-3h2v3" /></svg></span>
                 <div>
-                    <small aria-hidden="@(NombreEmpresaActual is null ? "true" : null)">@(NombreEmpresaActual ?? "\u00a0")</small>
-                    @if (Session.IsAuthenticated && _localidades.Count > 1)
+                    @if (EsSuperadministracion)
                     {
-                        <select class="branch-select" value="@Session.Localidad" @onchange="CambiarSucursalAsync" aria-label="Cambiar sucursal activa">
-                            @foreach (var loc in _localidades)
-                            {
-                                <option value="@loc.Id">@LimpiarNombreSucursal(loc.Descripcion)</option>
-                            }
-                        </select>
+                        <small>Superadministración</small>
+                        <a href="/seleccionar-contexto" class="hospital-switch portal-switch">
+                            <span>Portal de hospitales</span><i class="bi bi-chevron-right" aria-hidden="true"></i>
+                        </a>
                     }
                     else
                     {
-                        <strong>@LimpiarNombreSucursal(Session.LocalidadDescripcion)</strong>
+                        @if (Session.EsSuperadministrador)
+                        {
+                            <a href="/seleccionar-contexto" class="hospital-switch" aria-label="Cambiar hospital y sucursal"
+                               title="@(NombreEmpresaActual ?? "Portal de hospitales")">
+                                <span>@(NombreEmpresaActual ?? "Portal de hospitales")</span>
+                                <i class="bi bi-chevron-down" aria-hidden="true"></i>
+                            </a>
+                        }
+                        else
+                        {
+                            <small aria-hidden="@(NombreEmpresaActual is null ? "true" : null)">@(NombreEmpresaActual ?? "\u00a0")</small>
+                        }
+                        @if (Session.IsAuthenticated && _localidades.Count > 1)
+                        {
+                            <select class="branch-select" value="@Session.Localidad" @onchange="CambiarSucursalAsync" aria-label="Cambiar sucursal activa">
+                                @foreach (var loc in _localidades)
+                                {
+                                    <option value="@loc.Id">@LimpiarNombreSucursal(loc.Descripcion)</option>
+                                }
+                            </select>
+                        }
+                        else
+                        {
+                            <strong>@LimpiarNombreSucursal(Session.LocalidadDescripcion)</strong>
+                        }
                     }
                 </div>
             </div>
             <div class="header-search">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" /></svg>
-                <input aria-label="Buscar sección del sistema" placeholder="Buscar sección del sistema..." @bind="_search" @bind:event="oninput" @onkeydown="BuscarConTeclado" />
+                <input aria-label="Buscar sección del sistema" placeholder="@(EsSuperadministracion ? "Buscar en superadministración..." : "Buscar sección del sistema...")" @bind="_search" @bind:event="oninput" @onkeydown="BuscarConTeclado" />
                 @if (!string.IsNullOrWhiteSpace(_search))
                 {
                     <div class="header-search-results">
@@ -154,14 +175,17 @@
                         }
                     </div>
                 }
-                @if (Permisos.Permite("admision/citas"))
+                @if (!EsSuperadministracion && Permisos.Permite("admision/citas"))
                 {
                     <a class="header-icon" href="/admision/citas" aria-label="Abrir agenda de citas" title="Agenda de citas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3" /><path d="M7 2v6M17 2v6M3 11h18M7 15h3M14 15h3M7 18h3" /></svg></a>
                 }
                 <details class="header-account">
-                    <summary><span class="user-avatar">@Session.Iniciales</span><span class="user-copy"><strong>@Session.NombreUsuario</strong><small>@(Session.EsAdministrador ? "Administrador" : Session.LoginUser)</small></span><svg class="account-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg></summary>
+                    <summary><span class="user-avatar">@Session.Iniciales</span><span class="user-copy"><strong>@Session.NombreUsuario</strong><small>@(Session.EsSuperadministrador ? "Superadministrador" : Session.EsAdministrador ? "Administrador" : Session.LoginUser)</small></span><svg class="account-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m7 10 5 5 5-5" /></svg></summary>
                     <div class="account-panel">
-                        <a class="logout-button mb-2 text-decoration-none" href="/mi-perfil">Mi perfil</a>
+                        @if (!EsSuperadministracion)
+                        {
+                            <a class="logout-button mb-2 text-decoration-none" href="/mi-perfil">Mi perfil</a>
+                        }
                         <button type="button" class="logout-button" @onclick="CerrarSesion">Cerrar sesión</button>
                     </div>
                 </details>
@@ -192,6 +216,7 @@
 <div id="blazor-error-ui" data-nosnippet>Ha ocurrido un error inesperado. <a href="." class="reload">Recargar</a><span class="dismiss">🗙</span></div>
 
 @code {
+    [Parameter] public bool EsSuperadministracion { get; set; }
     [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
     private string _search = "";
     private static readonly (string Nombre, string Ruta)[] Destinos =
@@ -205,7 +230,8 @@
         ("Proveedores", "/contabilidad/proveedores"),
         ("Mis compras", "/contabilidad/mis-compras")
     ];
-    private IEnumerable<(string Nombre, string Ruta)> DestinosEncontrados => Destinos
+    private IEnumerable<(string Nombre, string Ruta)> DestinosEncontrados => (EsSuperadministracion
+        ? NavMenu.DestinosSuperadministracion.Select(d => (d.Nombre, d.Ruta)) : Destinos)
         .Where(d => Permisos.Permite(d.Ruta.TrimStart('/')) && d.Nombre.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase));
     private void LimpiarBusqueda() => _search = "";
     private void BuscarConTeclado(KeyboardEventArgs e)
@@ -218,7 +244,6 @@
         }
     }
     private bool _sidebarCollapsed;
-    private DotNetObjectReference<MainLayout>? _dotNetRef;
     private List<CatalogoItemGenericoDto> _localidades = [];
     private string? NombreEmpresaActual =>
         _localidades.FirstOrDefault(l => l.Id == Session.Localidad)?.NombreEmpresa;
@@ -234,13 +259,15 @@
     private CancellationTokenSource? _toastCts;
 
     private bool MostrarCampanita =>
-        Session.IsAuthenticated &&
+        !EsSuperadministracion && Session.IsAuthenticated &&
         (_notificaciones.Habilitado || Session.TipoUser is 2 or 11);
 
     private string ClaveStorageLeidas => $"eForVets.notif.leidas.{Session.IdUser}.{DateTime.UtcNow.AddHours(-5):yyyyMMdd}";
 
     protected override async Task OnInitializedAsync()
     {
+        if (EsSuperadministracion) return;
+
         Session.OnChange += ManejarCambioSesion;
         Session.OnLocalidadesActualizadas += ActualizarSelectorSucursalesAsync;
         NotificacionHub.OnNuevaActividad += ManejarActividadHub;
@@ -434,15 +461,8 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender && Session.IsAuthenticated)
+        if (firstRender && !EsSuperadministracion && Session.IsAuthenticated)
         {
-            try
-            {
-                _dotNetRef = DotNetObjectReference.Create(this);
-                await JS.InvokeVoidAsync("hosvetSessionWatcher.iniciar", _dotNetRef);
-            }
-            catch (JSException) { }
-
             try
             {
                 var leidas = await JS.InvokeAsync<string[]?>("hosvetNotificaciones.obtenerLeidas", ClaveStorageLeidas);
@@ -458,14 +478,6 @@
         }
     }
 
-    [JSInvokable]
-    public void OnBrowserSessionCleared()
-    {
-        if (!Session.IsAuthenticated) return;
-        Session.ClearFromBrowserWipe();
-        Nav.NavigateTo("/login", forceLoad: false);
-    }
-
     private async Task CerrarSesion()
     {
         try { await JS.InvokeVoidAsync("hosvetSessionWatcher.detener"); } catch { }
@@ -473,7 +485,7 @@
         Nav.NavigateTo("/login");
     }
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         Session.OnChange -= ManejarCambioSesion;
         Session.OnLocalidadesActualizadas -= ActualizarSelectorSucursalesAsync;
@@ -482,7 +494,6 @@
         _notifCts?.Dispose();
         _toastCts?.Cancel();
         _toastCts?.Dispose();
-        try { await JS.InvokeVoidAsync("hosvetSessionWatcher.detener"); } catch { }
-        _dotNetRef?.Dispose();
+        return ValueTask.CompletedTask;
     }
 }

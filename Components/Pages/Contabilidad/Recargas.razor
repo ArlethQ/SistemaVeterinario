@@ -1321,7 +1321,7 @@
         if (!SesionVeterinaria.IsAuthenticated) return (0, 0);
 
         var empresa = await DatosVeterinaria.ExecuteScalarAsync<int>(@"
-            SELECT u.idEmpresa FROM dbo.vt_usuarios u
+            SELECT u.idEmpresa FROM dbo.vt_usuarioContexto u
             JOIN dbo.vt_localidades l ON l.idEmpresa = u.idEmpresa AND l.loc_id = @Localidad
             WHERE u.user_numero = @Usuario AND u.user_estado = 'A' AND ISNULL(l.loc_estado, 'A') = 'A'
               AND

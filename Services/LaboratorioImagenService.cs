@@ -674,7 +674,7 @@ public class LaboratorioImagenService : ILaboratorioImagenService
                        OR (ISNULL(i.blazor_id_orden, 0) = 0 AND EXISTS (
                            SELECT 1 FROM dbo.vt_pacientes paciente
                            JOIN dbo.vt_clientes propietario ON propietario.pa_codigo = paciente.mas_idcliente
-                           JOIN dbo.vt_usuarios actor ON actor.idEmpresa = propietario.idEmpresa
+                           JOIN dbo.vt_usuarioContexto actor ON actor.idEmpresa = propietario.idEmpresa
                            JOIN dbo.EMPRESA empresa ON empresa.idEmpresa = actor.idEmpresa AND empresa.estado = 1
                            WHERE paciente.mas_nhcl = @Nhcl AND actor.user_numero = @UsuarioEmpresa AND actor.user_estado = 'A'
                        )))

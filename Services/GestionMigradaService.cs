@@ -640,8 +640,7 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         var equipo = new int?[] { x.IdMedico, x.IdAyudante, x.IdAnestesiologo, x.IdCirculante }
             .Concat((x.IdsCirujanosAdicionales ?? []).Select(id => (int?)id))
             .Where(id => id > 0).Select(id => id.GetValueOrDefault()).Distinct().ToArray();
-        await using var connection = new SqlConnection(db.GetConnectionString());
-        await connection.OpenAsync();
+        await using var connection = await db.OpenConnectionAsync();
         await using var transaction = await connection.BeginTransactionAsync();
         var bloqueoAgenda = await connection.ExecuteScalarAsync<int>("""
             DECLARE @Resultado int;
@@ -930,7 +929,7 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
             """;
         return (await db.QueryAsync<SelectorClinicoDto>(sql, new { UsuarioEmpresa = session.IdUser })).ToList();
     }
-    public async Task<List<SelectorClinicoDto>> BuscarPacientesAsync(string filtro)=>(await db.QueryAsync<SelectorClinicoDto>("SELECT TOP 100 mas_nhcl Id,RTRIM(mas_nombre)+' · NHCL '+CAST(mas_nhcl AS varchar(20)) Descripcion,mas_idcliente IdRelacionado FROM vt_pacientes WHERE mas_estado='A' AND EXISTS (SELECT 1 FROM dbo.vt_clientes c JOIN dbo.vt_usuarios actor ON actor.idEmpresa=c.idEmpresa JOIN dbo.EMPRESA empresa ON empresa.idEmpresa=actor.idEmpresa AND empresa.estado=1 WHERE c.pa_codigo=vt_pacientes.mas_idcliente AND actor.user_numero=@UsuarioEmpresa AND actor.user_estado='A') AND (@Filtro='' OR mas_nombre LIKE '%'+@Filtro+'%' OR CAST(mas_nhcl AS varchar(20)) LIKE '%'+@Filtro+'%') ORDER BY mas_nombre",new{Filtro=filtro?.Trim()??"", UsuarioEmpresa=session.IsAuthenticated ? session.IdUser : 0})).ToList();
+    public async Task<List<SelectorClinicoDto>> BuscarPacientesAsync(string filtro)=>(await db.QueryAsync<SelectorClinicoDto>("SELECT TOP 100 mas_nhcl Id,RTRIM(mas_nombre)+' · NHCL '+CAST(mas_nhcl AS varchar(20)) Descripcion,mas_idcliente IdRelacionado FROM vt_pacientes WHERE mas_estado='A' AND EXISTS (SELECT 1 FROM dbo.vt_clientes c JOIN dbo.vt_usuarioContexto actor ON actor.idEmpresa=c.idEmpresa JOIN dbo.EMPRESA empresa ON empresa.idEmpresa=actor.idEmpresa AND empresa.estado=1 WHERE c.pa_codigo=vt_pacientes.mas_idcliente AND actor.user_numero=@UsuarioEmpresa AND actor.user_estado='A') AND (@Filtro='' OR mas_nombre LIKE '%'+@Filtro+'%' OR CAST(mas_nhcl AS varchar(20)) LIKE '%'+@Filtro+'%') ORDER BY mas_nombre",new{Filtro=filtro?.Trim()??"", UsuarioEmpresa=session.IsAuthenticated ? session.IdUser : 0})).ToList();
     public async Task<List<SelectorClinicoDto>> BuscarProcedimientosAsync(string filtro) =>
         (await db.QueryAsync<SelectorClinicoDto>(@"
             SELECT TOP 100
@@ -1034,7 +1033,7 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
 
     private const string FiltroBitacora = """
         FROM dbo.vt_vitacora v
-        LEFT JOIN dbo.vt_usuarios u ON u.user_numero = v.vit_idUser AND u.idEmpresa = v.idEmpresa
+        LEFT JOIN dbo.vt_usuarios u ON u.user_numero = v.vit_idUser
         WHERE v.vit_idFechaMod >= @Desde
           AND v.vit_idFechaMod < DATEADD(day, 1, @Hasta)
           AND (@Filtro = '' OR v.vit_detalle LIKE '%' + @Filtro + '%' OR u.user_nombre LIKE '%' + @Filtro + '%')
@@ -1055,7 +1054,7 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
 
     private const string ConsultaActividadBitacora = """
         FROM dbo.vt_vitacora v
-        LEFT JOIN dbo.vt_usuarios u ON u.user_numero = v.vit_idUser AND u.idEmpresa = v.idEmpresa
+        LEFT JOIN dbo.vt_usuarios u ON u.user_numero = v.vit_idUser
         LEFT JOIN dbo.vt_localidades sede ON sede.loc_id = v.idLocalidad AND sede.idEmpresa = v.idEmpresa
         CROSS APPLY (VALUES (LTRIM(ISNULL(v.vit_detalle, '')) COLLATE Latin1_General_CI_AI)) detalle(Texto)
         CROSS APPLY (VALUES (CASE

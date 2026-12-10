@@ -8,7 +8,24 @@
     <input id="menu-toggle" type="checkbox" class="menu-toggle" />
     <label for="menu-toggle" class="menu-toggle-label" aria-label="Abrir o cerrar menú">☰ <span>Menú</span></label>
     <div class="nav-scrollable">
-        <nav class="menu-tree" aria-label="Navegación del sistema">
+        <nav class="menu-tree" aria-label="@(EsSuperadministracion ? "Menú de superadministración" : "Navegación del sistema")">
+            @if (EsSuperadministracion)
+            {
+                <span class="menu-section-label">General</span>
+                @foreach (var destino in DestinosSuperadministracion)
+                {
+                    <NavLink class="menu-link" href="@destino.Ruta" Match="NavLinkMatch.All" title="@destino.Nombre">
+                        <span class="menu-icon" aria-hidden="true"><i class="bi @destino.Icono"></i></span>
+                        <span>@destino.Nombre</span>
+                    </NavLink>
+                }
+            }
+            else
+            {
+            @if (Session.EsSuperadministrador)
+            {
+                <NavLink class="menu-link" href="/superadministracion"><MenuIcon Name="security" /><span>Superadministración</span></NavLink>
+            }
             @if (_menusPersonalizados.Count > 0)
             {
                 @foreach (var grupo in _menusPersonalizados.Where(m => !TienePadreVisible(m)).OrderBy(OrdenMenuPersonalizado))
@@ -550,10 +567,6 @@
                     <details>
                         <summary><MenuIcon Name="consultation" /><span>Configuración clínica</span><i>⌄</i></summary>
                         <div class="submenu">
-                            @if (Session.EsAdministradorPlataforma && TienePermiso("administracion/empresas"))
-                            {
-                                <NavLink href="administracion/empresas">Empresas</NavLink>
-                            }
                             @if (TienePermiso("administracion/catalogos"))
                             {
                                 <NavLink href="administracion/catalogos">Catálogos clínicos</NavLink>
@@ -631,11 +644,22 @@
                 }
             }
             }
+            }
         </nav>
     </div>
 </div>
 
 @code {
+    [Parameter] public bool EsSuperadministracion { get; set; }
+
+    internal static IReadOnlyList<(string Nombre, string Ruta, string Icono)> DestinosSuperadministracion { get; } =
+    [
+        ("Inicio", "/superadministracion", "bi-house-door"),
+        ("Empresas", "/administracion/empresas", "bi-buildings"),
+        ("Superadministradores", "/administracion/superadministradores", "bi-people"),
+        ("Portal de hospitales", "/seleccionar-contexto", "bi-geo-alt")
+    ];
+
     private List<MenuItemModel> _menusPersonalizados = [];
 
     protected override void OnInitialized()
@@ -656,7 +680,7 @@
 
     private async Task CargarMenusPersonalizadosAsync()
     {
-        _menusPersonalizados = Session.IsAuthenticated
+        _menusPersonalizados = !EsSuperadministracion && Session.IsAuthenticated
             ? await AuthService.ObtenerMenuLateralPersonalizadoAsync(Session.Localidad, Session.IdUser)
             : [];
     }

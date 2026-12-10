@@ -197,7 +197,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        if (!Session.EsAdministradorPlataforma) { Nav.NavigateTo("/dashboard"); return; }
+        if (!await Session.PuedeAdministrarEmpresasAsync()) { Nav.NavigateTo("/dashboard"); return; }
         _autorizado = true;
         await Cargar();
     }
@@ -251,7 +251,7 @@
 
     private void AbrirAdministrador(EContaxEmpresaDto empresa)
     {
-        if (!Session.EsAdministradorPlataforma || !empresa.Estado) return;
+        if (!Session.EsSuperadministrador || !empresa.Estado) return;
         _empresaAdministrador = empresa;
         _adminNombre = _adminLogin = _adminCorreo = _adminClave = "";
         _mensajeModal = null;
@@ -259,7 +259,7 @@
 
     private async Task GuardarAdministradorAsync()
     {
-        if (!Session.EsAdministradorPlataforma || _guardando || _empresaAdministrador is not { } empresa)
+        if (_guardando || _empresaAdministrador is not { } empresa || !await Session.PuedeAdministrarEmpresasAsync())
             return;
 
         _guardando = true;
@@ -284,7 +284,7 @@
 
     private async Task Guardar()
     {
-        if (!Session.EsAdministradorPlataforma || _guardando) return;
+        if (_guardando || !await Session.PuedeAdministrarEmpresasAsync()) return;
         _guardando = true;
         _mensajeModal = null;
         try
@@ -315,7 +315,7 @@
 
     private async Task CambiarEstadoAsync()
     {
-        if (!Session.EsAdministradorPlataforma || _guardando || _empresaCambioEstado is not { } empresa) return;
+        if (_guardando || _empresaCambioEstado is not { } empresa || !await Session.PuedeAdministrarEmpresasAsync()) return;
         _guardando = true;
         _mensajeModal = null;
         try

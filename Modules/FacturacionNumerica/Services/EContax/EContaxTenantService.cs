@@ -19,10 +19,20 @@ public sealed class EContaxTenantService
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
     private readonly IConfiguration? _configuration;
 
-    public EContaxTenantService(IDbContextFactory<AppDbContext> dbFactory, IConfiguration? configuration = null)
+    internal bool EmpresasGestionadasPorPlataforma { get; }
+
+    public EContaxTenantService(IDbContextFactory<AppDbContext> dbFactory, IConfiguration? configuration = null,
+        bool empresasGestionadasPorPlataforma = false)
     {
         _dbFactory = dbFactory;
         _configuration = configuration;
+        EmpresasGestionadasPorPlataforma = empresasGestionadasPorPlataforma;
+    }
+
+    internal void ExigirEmpresaCreadaPorPlataforma()
+    {
+        if (EmpresasGestionadasPorPlataforma)
+            throw new InvalidOperationException("La empresa debe ser creada y vinculada por un superadministrador.");
     }
 
     public async Task<EContaxUserContext> GetContextAsync(int userId)
@@ -142,6 +152,7 @@ public sealed class EContaxTenantService
                 var empresaInicial = await context.EContaxEmpresas.FindAsync(empresaIdInicial);
                 if (empresaInicial is null)
                 {
+                    ExigirEmpresaCreadaPorPlataforma();
                     empresaInicial = new EContaxEmpresa { IdEmpresa = empresaIdInicial, Nombre = emisor.RazonSocial ?? $"Empresa {empresaIdInicial}", Ruc = emisor.Ruc, IdTitular = userId };
                     context.EContaxEmpresas.Add(empresaInicial);
                 }

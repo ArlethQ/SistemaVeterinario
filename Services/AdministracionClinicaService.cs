@@ -927,7 +927,7 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
         (await _db.QueryAsync<CatalogoItemGenericoDto>("SELECT id_Ciudad AS Id, RTRIM(descripcion) AS Descripcion FROM vt_ciudad WHERE id_provincia=@IdProvincia ORDER BY descripcion", new { IdProvincia = idProvincia })).ToList();
 
     private const string AlcanceLocalidadAdministrada = """
-        EXISTS (SELECT 1 FROM vt_usuarios actor
+        EXISTS (SELECT 1 FROM dbo.vt_usuarioContexto actor
           WHERE actor.user_numero=@Actor AND actor.user_estado='A' AND actor.user_tipouser_numero=1
             AND ((actor.idEmpresa=l.idEmpresa AND EXISTS (SELECT 1 FROM EMPRESA e WHERE e.idEmpresa=actor.idEmpresa AND e.estado=1))
               OR (actor.idEmpresa IS NULL AND l.idEmpresa IS NULL)))
@@ -949,7 +949,7 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
         const string insertar = """
             DECLARE @EmpresaDestino int, @Sucursal int, @NombreEmpresa nvarchar(250);
             SELECT @EmpresaDestino = idEmpresa
-            FROM dbo.vt_usuarios WHERE user_numero=@IdUsuario AND user_estado='A' AND user_tipouser_numero=1;
+            FROM dbo.vt_usuarioContexto WHERE user_numero=@IdUsuario AND user_estado='A' AND user_tipouser_numero=1;
             SELECT @NombreEmpresa=nombre FROM dbo.EMPRESA WHERE idEmpresa=@EmpresaDestino AND estado=1;
             IF @NombreEmpresa IS NULL THROW 51010, 'Selecciona una empresa activa para la nueva sucursal.', 1;
 

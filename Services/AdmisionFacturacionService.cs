@@ -111,7 +111,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         WHERE ul_idUsuario = @UsuarioSesion AND ISNULL(ul_estado, 'A') = 'A'";
     private const string LocalidadesEmpresaSesion = """
         SELECT destino.loc_id FROM vt_localidades destino
-        JOIN vt_usuarios usuario ON usuario.user_numero = @UsuarioSesion AND usuario.user_estado = 'A'
+        JOIN dbo.vt_usuarioContexto usuario ON usuario.user_numero = @UsuarioSesion AND usuario.user_estado = 'A'
         WHERE (usuario.idEmpresa = destino.idEmpresa AND EXISTS (
                SELECT 1 FROM EMPRESA e WHERE e.idEmpresa = usuario.idEmpresa AND e.estado = 1))
            OR (usuario.idEmpresa IS NULL AND destino.idEmpresa IS NULL)
@@ -176,7 +176,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
     private const string EmpresaPadron = """
         (SELECT u.idEmpresa
-         FROM dbo.vt_usuarios u
+         FROM dbo.vt_usuarioContexto u
          JOIN dbo.EMPRESA e ON e.idEmpresa = u.idEmpresa AND e.estado = 1
          WHERE u.user_numero = @UsuarioPadron AND u.user_estado = 'A')
         """;
@@ -1817,7 +1817,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 IF NOT EXISTS (SELECT 1 FROM vt_vitacora WHERE vit_detalle = @MarcaRecepcion)
                     INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa, idLocalidad)
                     VALUES (@MarcaRecepcion, @UsuarioSesion, @Ahora, '127.0.0.1', 'BlazorClient',
-                        (SELECT idEmpresa FROM dbo.vt_usuarios WHERE user_numero = @UsuarioSesion),
+                        (SELECT idEmpresa FROM dbo.vt_usuarioContexto WHERE user_numero = @UsuarioSesion),
                         (SELECT ordenAten_idlocalidad FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @IdOrden));
 
                 SELECT @Inicio = MIN(vit_idFechaMod) FROM vt_vitacora WITH (UPDLOCK, HOLDLOCK) WHERE vit_detalle = @Marca;
@@ -1826,7 +1826,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     SET @Inicio = @Ahora;
                     INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa, idLocalidad)
                     VALUES (@Marca, @UsuarioSesion, @Inicio, '127.0.0.1', 'BlazorClient',
-                        (SELECT idEmpresa FROM dbo.vt_usuarios WHERE user_numero = @UsuarioSesion),
+                        (SELECT idEmpresa FROM dbo.vt_usuarioContexto WHERE user_numero = @UsuarioSesion),
                         (SELECT ordenAten_idlocalidad FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @IdOrden));
                 END
 
@@ -1861,7 +1861,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                         );
                         INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa, idLocalidad)
                         VALUES (@TextoEspera, @UsuarioSesion, @Inicio, '127.0.0.1', 'BlazorClient',
-                            (SELECT idEmpresa FROM dbo.vt_usuarios WHERE user_numero = @UsuarioSesion),
+                            (SELECT idEmpresa FROM dbo.vt_usuarioContexto WHERE user_numero = @UsuarioSesion),
                             (SELECT ordenAten_idlocalidad FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @IdOrden));
                     END
                 END
@@ -2287,7 +2287,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
             INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa, idLocalidad)
             SELECT CONCAT(@PrefijoAsignacion, @IdOrden), @UsuarioSesion, DATEADD(hour, -5, SYSUTCDATETIME()), '127.0.0.1', 'BlazorClient',
-                (SELECT idEmpresa FROM dbo.vt_usuarios WHERE user_numero = @UsuarioSesion),
+                (SELECT idEmpresa FROM dbo.vt_usuarioContexto WHERE user_numero = @UsuarioSesion),
                 (SELECT ordenAten_idlocalidad FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @IdOrden)
             FROM @Cambios WHERE ISNULL(MedicoAnterior, 0) <> @IdMedico;
             COMMIT TRANSACTION;
@@ -3345,7 +3345,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 ISNULL(v.ip, '127.0.0.1') AS Ip,
                 ISNULL(v.hostname, 'HDEV-SRV') AS Hostname
             FROM dbo.vt_vitacora v
-            LEFT JOIN dbo.vt_usuarios u ON v.vit_idUser = u.user_numero AND u.idEmpresa = v.idEmpresa
+            LEFT JOIN dbo.vt_usuarios u ON v.vit_idUser = u.user_numero
             WHERE v.vit_idFechaMod BETWEEN @Desde AND @Hasta
               AND
             """ + " " + AlcanceEmpresaClinica.EmpresaBitacora + """
