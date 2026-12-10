@@ -176,8 +176,15 @@ public sealed class EContaxInventarioService
                 }))
             .ToList();
 
+        var empresaInfo = await context.EContaxEmpresas.AsNoTracking()
+            .Where(e => e.IdEmpresa == userContext.IdEmpresa)
+            .Select(e => new { e.Nombre, e.Ruc })
+            .FirstOrDefaultAsync();
+
         return new EContaxInventarioDashboardDto
         {
+            EmpresaNombre = empresaInfo?.Nombre,
+            EmpresaRuc = empresaInfo?.Ruc,
             MetodoValoracion = await ObtenerMetodoAsync(context, userContext.IdEmpresa),
             PuedeEditar = userContext.EsJefeEmpresa && await _seguridad.PuedeAccederRutaAsync(userId, EContaxRoutes.Inventarios, EContaxAccion.Editar),
             PuedeConsultarTodasSucursales = userContext.EsJefeEmpresa,
@@ -885,7 +892,8 @@ public sealed class EContaxInventarioService
                 NumeroLote = x.movimiento.NumeroLote,
                 FechaVencimiento = x.movimiento.FechaVencimiento,
                 Referencia = x.movimiento.Referencia,
-                Observacion = x.movimiento.Observacion
+                Observacion = x.movimiento.Observacion,
+                EvidenciaRuta = x.movimiento.EvidenciaRuta
             })
             .ToListAsync();
 
@@ -1114,6 +1122,165 @@ public sealed class EContaxInventarioService
         RegistrarAuditoria(context, userId, "Revalorización de inventario", new { Costo = costoAnterior }, new { Costo = existencia.CostoPromedio }, new { Modulo = "Inventarios", Producto = dto.CodigoProducto, Sucursal = sucursal.IdSucursal, Observacion = dto.Observacion });
         await context.SaveChangesAsync();
         await transaction.CommitAsync();
+        });
+    }
+
+    public async Task<EContaxInventarioOperacionResultadoDto> RegistrarAutoconsumoAsync(int userId, EContaxInventarioAutoconsumoDto dto)
+    {
+        await _seguridad.ExigirAccionAsync(userId, EContaxRoutes.Inventarios, EContaxAccion.Editar);
+        if (dto.Descuento < 0) throw new InvalidOperationException("El descuento no puede ser negativo.");
+        if (dto.TipoDescuento == "PORCENTAJE" && dto.Descuento > 100) throw new InvalidOperationException("El porcentaje de descuento no puede superar 100%.");
+        if (dto.Detalles is null || dto.Detalles.Count == 0 || dto.Detalles.Any(x => x.CodigoProducto <= 0 || x.Cantidad <= 0))
+            throw new InvalidOperationException("Debe agregar al menos un producto con cantidad mayor a cero.");
+
+        await using var strategyContext = await _dbFactory.CreateDbContextAsync();
+        var strategy = strategyContext.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            await using var context = await _dbFactory.CreateDbContextAsync();
+            await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            var actor = await _tenant.GetContextAsync(context, userId);
+            ExigirAdminEmpresa(actor);
+            var sucursales = await _tenant.GetSucursalesEmpresaAsync(context, actor.IdEmpresa);
+            var sucursal = ResolverSucursalUnica(actor, sucursales, dto.IdSucursal);
+            var metodo = await ObtenerMetodoAsync(context, actor.IdEmpresa);
+            var numero = $"AC-{DateTime.UtcNow:yyyyMMddHHmmss}";
+            var tipoUsoTexto = dto.TipoUso == "USO_PERSONAL" ? "Uso personal" : "Uso interno del negocio";
+            decimal totalBruto = 0;
+
+            foreach (var grupo in dto.Detalles.GroupBy(x => x.CodigoProducto))
+            {
+                var producto = await ObtenerProductoInventariableAsync(context, actor.IdEmpresa, sucursal.IdSucursal, grupo.Key);
+                if (producto is null)
+                    throw new InvalidOperationException($"El producto {grupo.Key} no está disponible en la sucursal seleccionada.");
+                var cantidad = grupo.Sum(x => x.Cantidad);
+                var existencia = await ObtenerExistenciaAsync(context, actor.IdEmpresa, sucursal.IdSucursal, grupo.Key);
+                var lotesSalida = new List<LoteSalida>();
+                var costo = await AplicarSalidaAsync(context, existencia, cantidad, metodo, lotesSalida);
+                totalBruto += Math.Round(cantidad * costo, 4);
+                var loteMovimiento = lotesSalida.Count == 1 ? lotesSalida[0] : null;
+                var obs = string.IsNullOrWhiteSpace(dto.Observacion) ? tipoUsoTexto : $"{tipoUsoTexto} · {dto.Observacion.Trim()}";
+                context.EContaxInventarioMovimientos.Add(CrearMovimiento(existencia, userId, metodo, "AUTOCONSUMO", cantidad, obs, "AUTOCONSUMO", costo, numero, loteMovimiento?.NumeroLote, loteMovimiento?.FechaVencimiento));
+            }
+
+            var totalFinal = dto.TipoDescuento == "PORCENTAJE"
+                ? Math.Max(0, Math.Round(totalBruto * (1 - dto.Descuento / 100m), 4))
+                : Math.Max(0, Math.Round(totalBruto - dto.Descuento, 4));
+
+            RegistrarAuditoria(context, userId, "Autoconsumo de inventario", null,
+                new { Numero = numero, Sucursal = sucursal.IdSucursal, TipoUso = tipoUsoTexto, TotalBruto = totalBruto, Descuento = dto.Descuento, TipoDescuento = dto.TipoDescuento, TotalFinal = totalFinal },
+                new { Modulo = "Inventarios", Productos = dto.Detalles.Select(x => new { x.CodigoProducto, x.Cantidad }), Observacion = dto.Observacion });
+            await context.SaveChangesAsync();
+            await transaction.CommitAsync();
+            return new EContaxInventarioOperacionResultadoDto { Numero = numero, Mensaje = $"Autoconsumo {numero} registrado ({tipoUsoTexto}, total {totalFinal:C2})." };
+        });
+    }
+
+    public async Task<EContaxInventarioOperacionResultadoDto> RegistrarMermaAsync(int userId, EContaxInventarioMermaDto dto)
+    {
+        await _seguridad.ExigirAccionAsync(userId, EContaxRoutes.Inventarios, EContaxAccion.Editar);
+        if (dto.CodigoProducto <= 0) throw new InvalidOperationException("Debe seleccionar un producto.");
+        if (dto.Cantidad <= 0) throw new InvalidOperationException("La cantidad perdida o dañada debe ser mayor a cero.");
+        if (string.IsNullOrWhiteSpace(dto.Justificacion)) throw new InvalidOperationException("La justificación es obligatoria.");
+
+        await using var strategyContext = await _dbFactory.CreateDbContextAsync();
+        var strategy = strategyContext.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            await using var context = await _dbFactory.CreateDbContextAsync();
+            await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            var actor = await _tenant.GetContextAsync(context, userId);
+            ExigirAdminEmpresa(actor);
+            var sucursales = await _tenant.GetSucursalesEmpresaAsync(context, actor.IdEmpresa);
+            var sucursal = ResolverSucursalUnica(actor, sucursales, dto.IdSucursal);
+            var producto = await ObtenerProductoInventariableAsync(context, actor.IdEmpresa, sucursal.IdSucursal, dto.CodigoProducto);
+            if (producto is null)
+                throw new InvalidOperationException("El producto no está disponible en la sucursal seleccionada.");
+
+            var metodo = await ObtenerMetodoAsync(context, actor.IdEmpresa);
+            var existencia = await ObtenerExistenciaAsync(context, actor.IdEmpresa, sucursal.IdSucursal, dto.CodigoProducto);
+            var lotesSalida = new List<LoteSalida>();
+            var costo = await AplicarSalidaAsync(context, existencia, dto.Cantidad, metodo, lotesSalida);
+            var numero = $"MR-{DateTime.UtcNow:yyyyMMddHHmmss}";
+            var loteTexto = string.IsNullOrWhiteSpace(dto.NumeroLote) ? (lotesSalida.Count == 1 ? lotesSalida[0].NumeroLote : null) : dto.NumeroLote.Trim();
+            var vencimiento = lotesSalida.Count == 1 ? lotesSalida[0].FechaVencimiento : null;
+            var evidenciaRuta = GuardarFotoMerma(actor.IdEmpresa, numero, dto.EvidenciaBase64, dto.EvidenciaNombre);
+
+            var mov = CrearMovimiento(existencia, userId, metodo, "MERMA", dto.Cantidad, dto.Justificacion.Trim(), "MERMA", costo, numero, loteTexto, vencimiento);
+            mov.EvidenciaRuta = evidenciaRuta;
+            context.EContaxInventarioMovimientos.Add(mov);
+            RegistrarAuditoria(context, userId, "Merma de inventario", null,
+                new { Numero = numero, Sucursal = sucursal.IdSucursal, Producto = dto.CodigoProducto, Cantidad = dto.Cantidad, Lote = loteTexto, Evidencia = evidenciaRuta },
+                new { Modulo = "Inventarios", Justificacion = dto.Justificacion.Trim() });
+            await context.SaveChangesAsync();
+            await transaction.CommitAsync();
+            return new EContaxInventarioOperacionResultadoDto { Numero = numero, Mensaje = $"Merma {numero} registrada correctamente." };
+        });
+    }
+
+    private static string? GuardarFotoMerma(int idEmpresa, string numero, string? base64, string? nombreOriginal)
+    {
+        if (string.IsNullOrWhiteSpace(base64)) return null;
+        var payload = base64.Contains(',', StringComparison.Ordinal) ? base64[(base64.IndexOf(',') + 1)..] : base64;
+        byte[] bytes;
+        try { bytes = Convert.FromBase64String(payload); }
+        catch (FormatException) { throw new InvalidOperationException("La imagen adjunta no tiene un formato válido."); }
+        if (bytes.Length == 0 || bytes.Length > 5 * 1024 * 1024)
+            throw new InvalidOperationException("La foto de merma debe pesar máximo 5 MB.");
+
+        var ext = Path.GetExtension(nombreOriginal ?? string.Empty).ToLowerInvariant();
+        if (ext is not (".jpg" or ".jpeg" or ".png" or ".webp")) ext = ".jpg";
+
+        var carpeta = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "uploads", "mermas", idEmpresa.ToString());
+        Directory.CreateDirectory(carpeta);
+        var archivo = $"{numero}_{Guid.NewGuid():N}{ext}";
+        File.WriteAllBytes(Path.Combine(carpeta, archivo), bytes);
+        return $"/uploads/mermas/{idEmpresa}/{archivo}";
+    }
+
+    public async Task<EContaxInventarioOperacionResultadoDto> RegistrarIngresoExternoAsync(int userId, EContaxInventarioIngresoExternoDto dto)
+    {
+        await _seguridad.ExigirAccionAsync(userId, EContaxRoutes.Inventarios, EContaxAccion.Editar);
+        if (dto.Detalles is null || dto.Detalles.Count == 0 || dto.Detalles.Any(x => x.CodigoProducto <= 0 || x.Cantidad <= 0 || x.CostoReferencial < 0))
+            throw new InvalidOperationException("Debe agregar al menos un producto con cantidad mayor a cero y costo referencial válido.");
+
+        await using var strategyContext = await _dbFactory.CreateDbContextAsync();
+        var strategy = strategyContext.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            await using var context = await _dbFactory.CreateDbContextAsync();
+            await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            var actor = await _tenant.GetContextAsync(context, userId);
+            ExigirAdminEmpresa(actor);
+            var sucursales = await _tenant.GetSucursalesEmpresaAsync(context, actor.IdEmpresa);
+            var sucursal = ResolverSucursalUnica(actor, sucursales, dto.IdSucursal);
+            var metodo = await ObtenerMetodoAsync(context, actor.IdEmpresa);
+            var numero = $"IE-{DateTime.UtcNow:yyyyMMddHHmmss}";
+
+            foreach (var grupo in dto.Detalles.GroupBy(x => x.CodigoProducto))
+            {
+                var producto = await ObtenerProductoInventariableAsync(context, actor.IdEmpresa, sucursal.IdSucursal, grupo.Key);
+                if (producto is null)
+                    throw new InvalidOperationException($"El producto {grupo.Key} no está disponible en la sucursal seleccionada.");
+                var cantidad = grupo.Sum(x => x.Cantidad);
+                var costo = grupo.First().CostoReferencial;
+                var existencia = await ObtenerExistenciaAsync(context, actor.IdEmpresa, sucursal.IdSucursal, grupo.Key);
+                AgregarEntrada(context, existencia, cantidad, costo, metodo);
+                var obs = string.IsNullOrWhiteSpace(dto.Observacion)
+                    ? "Ingreso externo sin factura ($0 crédito IVA)"
+                    : $"Ingreso externo sin factura ($0 crédito IVA) · {dto.Observacion.Trim()}";
+                var mov = CrearMovimiento(existencia, userId, metodo, "INGRESO_EXTERNO", cantidad, obs, "INGRESO_EXTERNO", costo, numero);
+                mov.SinCreditoIva = true;
+                mov.EsIngresoExterno = true;
+                context.EContaxInventarioMovimientos.Add(mov);
+            }
+
+            RegistrarAuditoria(context, userId, "Ingreso externo sin factura", null,
+                new { Numero = numero, Sucursal = sucursal.IdSucursal, SinCreditoIva = true, EsIngresoExterno = true },
+                new { Modulo = "Inventarios", Productos = dto.Detalles.Select(x => new { x.CodigoProducto, x.Cantidad, x.CostoReferencial }), Observacion = dto.Observacion });
+            await context.SaveChangesAsync();
+            await transaction.CommitAsync();
+            return new EContaxInventarioOperacionResultadoDto { Numero = numero, Mensaje = $"Ingreso externo {numero} registrado (sin crédito de IVA)." };
         });
     }
 
@@ -1534,10 +1701,10 @@ public sealed class EContaxInventarioService
     }
 
     private static bool EsEntradaReporte(string tipo) => tipo is
-        "ENTRADA" or "TRANSFER_ENTRADA" or "TOMA_FISICA_ENTRADA" or "DEVOLUCION_VENTA";
+        "ENTRADA" or "INGRESO_EXTERNO" or "TRANSFER_ENTRADA" or "TOMA_FISICA_ENTRADA" or "DEVOLUCION_VENTA";
 
     private static bool EsSalidaReporte(string tipo) => tipo is
-        "SALIDA" or "BAJA_VENCIDO" or "TRANSFER_SALIDA" or "TOMA_FISICA_SALIDA" or "DEVOLUCION_COMPRA" or "DEVOLUCION_VENTA_REVERSA";
+        "SALIDA" or "AUTOCONSUMO" or "MERMA" or "BAJA_VENCIDO" or "TRANSFER_SALIDA" or "TOMA_FISICA_SALIDA" or "DEVOLUCION_COMPRA" or "DEVOLUCION_VENTA_REVERSA";
 
     private static void RegistrarAuditoria(AppDbContext context, int userId, string accion, object? valoresPrevios, object? valorNuevo, object detalles)
     {

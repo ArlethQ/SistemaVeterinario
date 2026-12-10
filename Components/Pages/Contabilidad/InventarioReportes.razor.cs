@@ -12,12 +12,15 @@ public partial class InventarioReportes
 {
     private static readonly string[] TiposMovimiento =
     [
-        "ENTRADA", "SALIDA", "DEVOLUCION_VENTA", "DEVOLUCION_COMPRA",
+        "ENTRADA", "SALIDA", "AUTOCONSUMO", "MERMA", "INGRESO_EXTERNO",
+        "DEVOLUCION_VENTA", "DEVOLUCION_COMPRA",
         "TRANSFER_ENTRADA", "TRANSFER_SALIDA", "TOMA_FISICA_ENTRADA",
         "TOMA_FISICA_SALIDA", "AJUSTE_ENTRADA", "AJUSTE_SALIDA",
         "BAJA_VENCIDO", "ANULACION_RECEPCION", "REVALORIZACION",
         "RESERVA", "RESERVA_LIBERADA", "DEVOLUCION_VENTA_REVERSA"
     ];
+
+    [Inject] private NavigationManager NavManager { get; set; } = default!;
 
     private readonly EContaxInventarioReporteFiltroDto filtro = new();
     private EContaxInventarioReporteDto reporte = new();
@@ -39,6 +42,19 @@ public partial class InventarioReportes
             error = "Sesión no válida.";
             cargando = false;
             return;
+        }
+
+        var uri = new Uri(NavManager.Uri);
+        var query = uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries);
+        foreach (var param in query)
+        {
+            var kv = param.Split('=', 2);
+            if (kv.Length == 2 && kv[0].Equals("tipo", StringComparison.OrdinalIgnoreCase))
+            {
+                var tipo = Uri.UnescapeDataString(kv[1]).Trim().ToUpperInvariant();
+                if (TiposMovimiento.Contains(tipo))
+                    filtro.TipoMovimiento = tipo;
+            }
         }
 
         await CargarAsync();
@@ -223,7 +239,30 @@ public partial class InventarioReportes
 
     private static bool EsSalida(string tipo) => tipo.Contains("SALIDA", StringComparison.OrdinalIgnoreCase) || tipo.Contains("BAJA", StringComparison.OrdinalIgnoreCase) ||
         tipo.Equals("SALIDA", StringComparison.OrdinalIgnoreCase) ||
+        tipo.Equals("AUTOCONSUMO", StringComparison.OrdinalIgnoreCase) ||
+        tipo.Equals("MERMA", StringComparison.OrdinalIgnoreCase) ||
         tipo.Equals("DEVOLUCION_COMPRA", StringComparison.OrdinalIgnoreCase) ||
         tipo.Equals("ANULACION_RECEPCION", StringComparison.OrdinalIgnoreCase) ||
         tipo.Equals("DEVOLUCION_VENTA_REVERSA", StringComparison.OrdinalIgnoreCase);
+
+    private async Task ImprimirComprobanteAsync(EContaxInventarioReporteMovimientoDto movimiento)
+    {
+        error = null;
+        try
+        {
+            var response = await Http.PostAsJsonAsync("api/e-contax/inventarios/reportes/comprobante-pdf", movimiento);
+            if (!response.IsSuccessStatusCode)
+                throw new InvalidOperationException(await response.Content.ReadAsStringAsync());
+
+            var bytes = await response.Content.ReadAsByteArrayAsync();
+            var nombre = string.IsNullOrWhiteSpace(movimiento.Referencia)
+                ? $"comprobante_{movimiento.TipoMovimiento.ToLowerInvariant()}.pdf"
+                : $"comprobante_{movimiento.Referencia}.pdf";
+            await DescargarBytesAsync(nombre, bytes);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
 }

@@ -26,6 +26,8 @@ public sealed class EContaxInventarioItemDto
 
 public sealed class EContaxInventarioDashboardDto
 {
+    public string? EmpresaNombre { get; set; }
+    public string? EmpresaRuc { get; set; }
     public string MetodoValoracion { get; set; } = "PROMEDIO";
     public bool PuedeEditar { get; set; }
     public bool PuedeConsultarTodasSucursales { get; set; }
@@ -59,6 +61,7 @@ public sealed class EContaxInventarioMovimientoDto
     public string MetodoValoracion { get; set; } = "PROMEDIO";
     public string? Referencia { get; set; }
     public string? Observacion { get; set; }
+    public string? EvidenciaRuta { get; set; }
 }
 
 public sealed class EContaxInventarioKardexDto
@@ -142,6 +145,7 @@ public sealed class EContaxInventarioReservaDto
     public List<EContaxInventarioOperacionDetalleDto> Detalles { get; set; } = new();
     public string? Referencia { get; set; }
     public string? Observacion { get; set; }
+    public string? EvidenciaRuta { get; set; }
 }
 
 public sealed class EContaxInventarioRevalorizacionDto
@@ -193,6 +197,7 @@ public sealed class EContaxInventarioReporteMovimientoDto
     public DateTime? FechaVencimiento { get; set; }
     public string? Referencia { get; set; }
     public string? Observacion { get; set; }
+    public string? EvidenciaRuta { get; set; }
 }
 
 public sealed class EContaxInventarioReporteDto
@@ -240,4 +245,45 @@ public sealed class EContaxInicializarStockItemDto
     public string? NumeroLote { get; set; }
     public DateTime? FechaVencimiento { get; set; }
     public string? Observacion { get; set; }
+}
+
+public sealed class EContaxInventarioAutoconsumoDetalleDto
+{
+    public int CodigoProducto { get; set; }
+    public decimal Cantidad { get; set; }
+}
+
+public sealed class EContaxInventarioAutoconsumoDto
+{
+    public int IdSucursal { get; set; }
+    public string TipoDescuento { get; set; } = "PORCENTAJE";
+    public decimal Descuento { get; set; }
+    public string TipoUso { get; set; } = "USO_INTERNO";
+    public string? Observacion { get; set; }
+    public List<EContaxInventarioAutoconsumoDetalleDto> Detalles { get; set; } = new();
+}
+
+public sealed class EContaxInventarioMermaDto
+{
+    public int IdSucursal { get; set; }
+    public int CodigoProducto { get; set; }
+    public string? NumeroLote { get; set; }
+    public decimal Cantidad { get; set; }
+    public string Justificacion { get; set; } = string.Empty;
+    public string? EvidenciaBase64 { get; set; }
+    public string? EvidenciaNombre { get; set; }
+}
+
+public sealed class EContaxInventarioIngresoExternoDetalleDto
+{
+    public int CodigoProducto { get; set; }
+    public decimal Cantidad { get; set; }
+    public decimal CostoReferencial { get; set; }
+}
+
+public sealed class EContaxInventarioIngresoExternoDto
+{
+    public int IdSucursal { get; set; }
+    public string? Observacion { get; set; }
+    public List<EContaxInventarioIngresoExternoDetalleDto> Detalles { get; set; } = new();
 }

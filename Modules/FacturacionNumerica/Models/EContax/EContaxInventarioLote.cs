@@ -20,4 +20,6 @@ public sealed class EContaxInventarioLote
     public DateTime? FechaVencimiento { get; set; }
     public DateTime FechaIngreso { get; set; } = DateTime.UtcNow;
     public long? IdMovimientoEntrada { get; set; }
+    public bool SinCreditoIva { get; set; }
+    public bool EsIngresoExterno { get; set; }
 }

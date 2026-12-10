@@ -416,6 +416,120 @@
             </div>
         </div>
 
+        <!-- 3. Documentos firmados de la orden (subida múltiple directa) -->
+        <div class="col-12">
+            @{
+                var docsFirmadosOrden = AutorizacionesEmitidas
+                    .Where(a => !string.IsNullOrEmpty(a.ArchivoUrl)
+                             && string.Equals(a.Tipo, "FIRMADO", StringComparison.OrdinalIgnoreCase)
+                             && (IdOrden <= 0 || a.Orden == IdOrden))
+                    .ToList();
+            }
+            <div class="card shadow-sm border-0">
+                <div class="card-header consulta-registros fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2 py-2">
+                    <span>
+                        <i class="bi bi-file-earmark-check me-1"></i>3. Documentos Firmados de la Orden
+                        <span class="badge bg-light text-dark border ms-1">@docsFirmadosOrden.Count</span>
+                    </span>
+                    <span class="small fw-normal text-muted">
+                        @(IdOrden > 0 ? $"Orden #{IdOrden}" : "Seleccione una orden") · PDF, fotos o Word (múltiples archivos)
+                    </span>
+                </div>
+                <div class="card-body">
+                    <div class="row g-2 align-items-center mb-3">
+                        <div class="col-md-7">
+                            <input type="text"
+                                   class="form-control form-control-sm"
+                                   placeholder="Nombre o descripción del documento (opcional, ej: Consentimiento firmado)..."
+                                   disabled="@(_subiendoFirmados || IdOrden <= 0 || Nhcl <= 0)"
+                                   @bind="_tituloDocFirmadoSubida" />
+                        </div>
+                        <div class="col-md-5 d-flex justify-content-md-end">
+                            <label class="btn btn-sm btn-success fw-semibold mb-0 d-inline-flex align-items-center gap-2 @(_subiendoFirmados || IdOrden <= 0 || Nhcl <= 0 ? "disabled opacity-50" : "")"
+                                   style="cursor: pointer;">
+                                <i class="bi bi-cloud-arrow-up-fill"></i>
+                                <span>@(_subiendoFirmados ? "Subiendo..." : "Subir documento(s) firmado(s)")</span>
+                                <InputFile multiple
+                                           OnChange="SubirVariosDocumentosFirmadosAsync"
+                                           accept="image/*,application/pdf,.doc,.docx"
+                                           disabled="@(_subiendoFirmados || IdOrden <= 0 || Nhcl <= 0)"
+                                           style="display: none;" />
+                            </label>
+                        </div>
+                    </div>
+
+                    @if (!docsFirmadosOrden.Any())
+                    {
+                        <div class="text-center text-muted small py-3 bg-light rounded border border-dashed">
+                            <i class="bi bi-upload me-1"></i>Aún no hay documentos firmados subidos para esta orden. Puedes seleccionar uno o varios archivos a la vez.
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="list-group list-group-flush border rounded">
+                            @foreach (var doc in docsFirmadosOrden)
+                            {
+                                var comDoc = ArchivoComentarioHelper.ObtenerComentarioPorUrl(Environment.WebRootPath, doc.ArchivoUrl!);
+                                <div class="list-group-item py-2 px-3 small">
+                                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                        <div class="d-flex align-items-center gap-2 text-truncate" style="max-width: 65%;">
+                                            @if (doc.ArchivoNombre?.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) == true)
+                                            {
+                                                <i class="bi bi-file-earmark-pdf-fill text-danger fs-5"></i>
+                                            }
+                                            else if (doc.ArchivoNombre?.EndsWith(".docx", StringComparison.OrdinalIgnoreCase) == true || doc.ArchivoNombre?.EndsWith(".doc", StringComparison.OrdinalIgnoreCase) == true)
+                                            {
+                                                <i class="bi bi-file-earmark-word-fill text-primary fs-5"></i>
+                                            }
+                                            else
+                                            {
+                                                <i class="bi bi-file-earmark-image-fill text-success fs-5"></i>
+                                            }
+                                            <div class="text-truncate">
+                                                <div class="fw-semibold text-dark text-truncate">@doc.Documento</div>
+                                                <div class="text-muted text-truncate" style="font-size: 11px;">
+                                                    @(string.IsNullOrWhiteSpace(doc.ArchivoNombre) ? "Archivo adjunto" : doc.ArchivoNombre) · @doc.Fecha.ToString("yyyy-MM-dd HH:mm")
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="d-flex align-items-center gap-1 flex-wrap">
+                                            <a href="@doc.ArchivoUrl" target="_blank" class="btn btn-xs btn-outline-success py-1 px-2">
+                                                <i class="bi bi-eye me-1"></i>Ver / Descargar
+                                            </a>
+                                            <button type="button" class="btn btn-xs btn-outline-info text-dark py-1 px-2"
+                                                    title="@(string.IsNullOrWhiteSpace(comDoc) ? "Agregar comentario" : "Editar comentario")"
+                                                    @onclick="() => IniciarEditarComentarioAuth(doc.ArchivoUrl!, comDoc)">
+                                                <i class="bi bi-chat-left-text"></i>
+                                            </button>
+                                            <button type="button" class="btn btn-xs btn-outline-danger py-1 px-2"
+                                                    title="Eliminar documento firmado"
+                                                    @onclick="() => EliminarArchivoFirmadoAsync(doc)">
+                                                <i class="bi bi-trash3"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                    @if (_urlEditandoComentarioAuth == doc.ArchivoUrl)
+                                    {
+                                        <div class="input-group input-group-sm mt-2">
+                                            <input type="text" class="form-control form-control-sm" placeholder="Comentario del archivo..." @bind="_textoEditandoComentarioAuth" />
+                                            <button type="button" class="btn btn-success btn-sm px-2" @onclick="GuardarComentarioAuth">Guardar</button>
+                                            <button type="button" class="btn btn-outline-secondary btn-sm px-2" @onclick="() => _urlEditandoComentarioAuth = null">Cancelar</button>
+                                        </div>
+                                    }
+                                    else if (!string.IsNullOrWhiteSpace(comDoc))
+                                    {
+                                        <div class="small text-secondary mt-1 p-1 px-2 bg-light rounded border-start border-3 border-primary">
+                                            <i class="bi bi-chat-left-dots text-primary me-1"></i>@comDoc
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
         <!-- Barra inferior: Dar de alta definitiva y enviar gastos a Facturación -->
         <div class="col-12">
             <div class="card shadow-sm border-0">
@@ -1227,6 +1341,121 @@
         }
     }
 
+    private string _tituloDocFirmadoSubida = string.Empty;
+    private bool _subiendoFirmados;
+
+    private async Task<string> GuardarArchivoFisicoAutorizacionAsync(IBrowserFile file, int nhcl, string prefijo)
+    {
+        if (file.Size > 25 * 1024 * 1024)
+            throw new InvalidOperationException($"El archivo '{file.Name}' supera el límite de 25MB.");
+
+        string uploadsFolder = Path.Combine(Environment.WebRootPath, "archivosPacientes", nhcl.ToString(), "autorizaciones");
+        if (!Directory.Exists(uploadsFolder))
+            Directory.CreateDirectory(uploadsFolder);
+
+        string ext = Path.GetExtension(file.Name).ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(ext)) ext = ".pdf";
+        string safePrefix = System.Text.RegularExpressions.Regex.Replace(prefijo, @"[^a-zA-Z0-9_\-]", "_");
+        if (safePrefix.Length > 60) safePrefix = safePrefix.Substring(0, 60);
+        string fileName = $"{safePrefix}_{DateTime.Now:yyyyMMddHHmmssfff}{ext}";
+        string filePath = Path.Combine(uploadsFolder, fileName);
+
+        await using (var stream = file.OpenReadStream(maxAllowedSize: 25 * 1024 * 1024))
+        await using (var fs = new FileStream(filePath, FileMode.Create))
+        {
+            await stream.CopyToAsync(fs);
+        }
+
+        return $"/archivosPacientes/{nhcl}/autorizaciones/{fileName}";
+    }
+
+    private async Task SubirVariosDocumentosFirmadosAsync(InputFileChangeEventArgs e)
+    {
+        if (IdOrden <= 0 || Nhcl <= 0)
+        {
+            MensajeAlerta = "Seleccione una orden válida antes de subir documentos firmados.";
+            EsErrorAlerta = true;
+            return;
+        }
+
+        var files = e.GetMultipleFiles(20);
+        if (files == null || files.Count == 0) return;
+
+        _subiendoFirmados = true;
+        int subidos = 0;
+        var errores = new List<string>();
+        try
+        {
+            string baseTitulo = _tituloDocFirmadoSubida.Trim();
+            for (int i = 0; i < files.Count; i++)
+            {
+                var file = files[i];
+                try
+                {
+                    string nombreSinExt = Path.GetFileNameWithoutExtension(file.Name);
+                    string tituloDoc = !string.IsNullOrWhiteSpace(baseTitulo)
+                        ? (files.Count > 1 ? $"{baseTitulo} ({i + 1})" : baseTitulo)
+                        : (string.IsNullOrWhiteSpace(nombreSinExt) ? "Documento firmado" : nombreSinExt);
+
+                    var nuevo = new AutorizacionClinicaDto
+                    {
+                        Nhcl = Nhcl,
+                        Orden = IdOrden,
+                        IdUser = Session.CurrentUser?.UserNumero ?? 1,
+                        Cliente = Paciente?.ClienteCodigo ?? 0,
+                        Documento = tituloDoc,
+                        Tipo = "FIRMADO",
+                        DetalleHtml = $"<p>Documento firmado subido para la orden #{IdOrden}: {System.Net.WebUtility.HtmlEncode(file.Name)}</p>",
+                        Fecha = DateTime.Now
+                    };
+
+                    var creado = await ConsultaService.GuardarAutorizacionAsync(nuevo);
+                    if (!creado || nuevo.AutorizacionId <= 0)
+                    {
+                        errores.Add($"No se pudo registrar '{file.Name}'.");
+                        continue;
+                    }
+
+                    string fileUrl = await GuardarArchivoFisicoAutorizacionAsync(file, Nhcl, $"Firmado_{nuevo.AutorizacionId}_{tituloDoc}");
+                    var okArchivo = await ConsultaService.ActualizarArchivoAutorizacionAsync(nuevo.AutorizacionId, fileUrl, file.Name);
+                    if (!okArchivo)
+                    {
+                        errores.Add($"No se pudo vincular '{file.Name}' en la base de datos.");
+                        continue;
+                    }
+
+                    nuevo.ArchivoUrl = fileUrl;
+                    nuevo.ArchivoNombre = file.Name;
+                    AutorizacionesEmitidas.Insert(0, nuevo);
+                    subidos++;
+                }
+                catch (Exception exFile)
+                {
+                    errores.Add(exFile.Message);
+                }
+            }
+
+            if (subidos > 0)
+            {
+                AutorizacionesEmitidas = await ConsultaService.ObtenerAutorizacionesPacienteAsync(Nhcl);
+                _tituloDocFirmadoSubida = string.Empty;
+                MensajeAlerta = errores.Count == 0
+                    ? $"Se subieron {subidos} documento(s) firmado(s) correctamente a la orden #{IdOrden}."
+                    : $"Se subieron {subidos} documento(s), con advertencias: {string.Join(" ", errores)}";
+                EsErrorAlerta = errores.Count > 0;
+            }
+            else if (errores.Count > 0)
+            {
+                MensajeAlerta = string.Join(" ", errores);
+                EsErrorAlerta = true;
+            }
+        }
+        finally
+        {
+            _subiendoFirmados = false;
+        }
+    }
+
     private async Task SubirArchivoFirmadoAsync(InputFileChangeEventArgs e, AutorizacionClinicaDto item)
     {
         try
@@ -1234,32 +1463,7 @@
             var file = e.File;
             if (file == null) return;
 
-            if (file.Size > 25 * 1024 * 1024)
-            {
-                MensajeAlerta = "El archivo firmado no puede superar los 25MB.";
-                EsErrorAlerta = true;
-                return;
-            }
-
-            string uploadsFolder = Path.Combine(Environment.WebRootPath, "archivosPacientes", item.Nhcl.ToString(), "autorizaciones");
-            if (!Directory.Exists(uploadsFolder))
-            {
-                Directory.CreateDirectory(uploadsFolder);
-            }
-
-            string ext = Path.GetExtension(file.Name).ToLowerInvariant();
-            if (string.IsNullOrWhiteSpace(ext)) ext = ".pdf";
-            string safeDoc = System.Text.RegularExpressions.Regex.Replace(item.Documento, @"[^a-zA-Z0-9_\-]", "_");
-            string fileName = $"Firmado_{item.AutorizacionId}_{safeDoc}_{DateTime.Now:yyyyMMddHHmmss}{ext}";
-            string filePath = Path.Combine(uploadsFolder, fileName);
-
-            await using (var stream = file.OpenReadStream(maxAllowedSize: 25 * 1024 * 1024))
-            await using (var fs = new FileStream(filePath, FileMode.Create))
-            {
-                await stream.CopyToAsync(fs);
-            }
-
-            string fileUrl = $"/archivosPacientes/{item.Nhcl}/autorizaciones/{fileName}";
+            string fileUrl = await GuardarArchivoFisicoAutorizacionAsync(file, item.Nhcl, $"Firmado_{item.AutorizacionId}_{item.Documento}");
             var ok = await ConsultaService.ActualizarArchivoAutorizacionAsync(item.AutorizacionId, fileUrl, file.Name);
             if (ok)
             {

@@ -9,6 +9,7 @@ namespace Simetric.Services.EContax;
 public interface IEContaxInventarioReportePdfService
 {
     byte[] Generar(EContaxInventarioReporteDto reporte);
+    byte[] GenerarComprobanteMovimiento(EContaxInventarioReporteMovimientoDto movimiento);
 }
 
 public sealed class EContaxInventarioReportePdfService : IEContaxInventarioReportePdfService
@@ -72,6 +73,77 @@ public sealed class EContaxInventarioReportePdfService : IEContaxInventarioRepor
                     });
                 });
                 page.Footer().AlignRight().Text("e-ForVets · Inventarios");
+            });
+        }).GeneratePdf();
+    }
+
+    public byte[] GenerarComprobanteMovimiento(EContaxInventarioReporteMovimientoDto m)
+    {
+        return Document.Create(container =>
+        {
+            container.Page(page =>
+            {
+                page.Size(PageSizes.A4);
+                page.Margin(1.6f, Unit.Centimetre);
+                page.DefaultTextStyle(x => x.FontSize(10).FontColor(Colors.Grey.Darken4));
+
+                page.Header().Column(col =>
+                {
+                    col.Item().Text($"COMPROBANTE DE {m.TipoMovimiento}").FontSize(16).SemiBold().FontColor("#0B5B97");
+                    col.Item().PaddingTop(3).Text($"Referencia: {m.Referencia ?? "-"}  ·  Fecha: {m.FechaMovimiento.ToLocalTime():dd/MM/yyyy HH:mm}").FontSize(9).FontColor(Colors.Grey.Darken2);
+                });
+
+                page.Content().PaddingTop(16).Column(col =>
+                {
+                    col.Spacing(8);
+                    col.Item().Border(1).BorderColor("#D8E0EB").Padding(12).Column(box =>
+                    {
+                        box.Spacing(5);
+                        box.Item().Text($"Producto: {m.NombreProducto ?? $"#{m.CodigoProducto}"} ({m.CodigoPrincipal ?? $"#{m.CodigoProducto}"})").SemiBold();
+                        box.Item().Text($"Sucursal: {m.NombreSucursal ?? "-"}");
+                        box.Item().Text($"Usuario: {m.NombreUsuario ?? $"Usuario #{m.IdUsuario}"}");
+                        box.Item().Text($"Lote / Vencimiento: {(m.NumeroLote ?? "-")}{(m.FechaVencimiento.HasValue ? $" · {m.FechaVencimiento:dd/MM/yyyy}" : "")}");
+                        box.Item().Text($"Cantidad: {m.Cantidad.ToString("N2", Cultura)}  ·  Costo unitario: {m.CostoUnitario.ToString("C2", Cultura)}  ·  Total: {m.CostoTotal.ToString("C2", Cultura)}");
+                    });
+
+                    col.Item().Background("#F8FAFC").Border(1).BorderColor("#E2E8F0").Padding(12).Column(box =>
+                    {
+                        box.Item().Text("Justificación / Observación:").SemiBold().FontSize(9).FontColor("#475569");
+                        box.Item().PaddingTop(4).Text(!string.IsNullOrWhiteSpace(m.Observacion) ? m.Observacion : "Sin observación.");
+                    });
+
+                    if (!string.IsNullOrWhiteSpace(m.EvidenciaRuta))
+                    {
+                        var rutaRelativa = m.EvidenciaRuta.TrimStart('/').Replace('/', Path.DirectorySeparatorChar);
+                        var rutaFisica = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", rutaRelativa);
+                        if (File.Exists(rutaFisica))
+                        {
+                            var imgBytes = File.ReadAllBytes(rutaFisica);
+                            col.Item().PaddingTop(8).Column(imgBox =>
+                            {
+                                imgBox.Item().Text("Evidencia fotográfica:").SemiBold().FontSize(9).FontColor("#475569");
+                                imgBox.Item().PaddingTop(6).MaxHeight(260).Image(imgBytes).FitArea();
+                            });
+                        }
+                    }
+
+                    col.Item().PaddingTop(28).Row(row =>
+                    {
+                        row.RelativeItem().Column(f =>
+                        {
+                            f.Item().LineHorizontal(1).LineColor("#94A3B8");
+                            f.Item().PaddingTop(4).AlignCenter().Text("Responsable").FontSize(9);
+                        });
+                        row.ConstantItem(40);
+                        row.RelativeItem().Column(f =>
+                        {
+                            f.Item().LineHorizontal(1).LineColor("#94A3B8");
+                            f.Item().PaddingTop(4).AlignCenter().Text("Autorizado por").FontSize(9);
+                        });
+                    });
+                });
+
+                page.Footer().AlignRight().Text($"e-ForVets · Generado {DateTime.Now:dd/MM/yyyy HH:mm}").FontSize(8).FontColor(Colors.Grey.Darken1);
             });
         }).GeneratePdf();
     }

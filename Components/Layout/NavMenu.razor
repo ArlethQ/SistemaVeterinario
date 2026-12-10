@@ -704,7 +704,7 @@
                 <div class="submenu">
                     @if (!string.IsNullOrWhiteSpace(item.Url) && TienePermiso(item.Url))
                     {
-                        <NavLink href="@item.Url">@item.Descripcion</NavLink>
+                        <NavLink href="@item.Url" Match="@ObtenerMatchMenu(item.Url)">@item.Descripcion</NavLink>
                     }
                     @foreach (var hijo in hijos)
                     {
@@ -717,11 +717,11 @@
         {
             if (nivel == 0)
             {
-                <NavLink class="menu-link" href="@item.Url"><MenuIcon Name="@ObtenerIconoMenu(item)" /><span>@item.Descripcion</span></NavLink>
+                <NavLink class="menu-link" href="@item.Url" Match="@ObtenerMatchMenu(item.Url)"><MenuIcon Name="@ObtenerIconoMenu(item)" /><span>@item.Descripcion</span></NavLink>
             }
             else
             {
-                <NavLink href="@item.Url">@item.Descripcion</NavLink>
+                <NavLink href="@item.Url" Match="@ObtenerMatchMenu(item.Url)">@item.Descripcion</NavLink>
             }
         }
     };
@@ -916,6 +916,18 @@
             : "diagnostico/laboratorio";
 
     private bool TienePermiso(string ruta) => Permisos.Permite(ruta);
+
+    private NavLinkMatch ObtenerMatchMenu(string? url)
+    {
+        var limpia = (url ?? string.Empty).Trim('/');
+        if (string.IsNullOrWhiteSpace(limpia)) return NavLinkMatch.Prefix;
+        var prefijo = limpia + "/";
+        return _menusPersonalizados.Any(m =>
+            !string.IsNullOrWhiteSpace(m.Url) &&
+            m.Url.Trim('/').StartsWith(prefijo, StringComparison.OrdinalIgnoreCase))
+            ? NavLinkMatch.All
+            : NavLinkMatch.Prefix;
+    }
 
     private bool TieneAlguno(params string[] rutas) =>
         rutas.Any(TienePermiso);

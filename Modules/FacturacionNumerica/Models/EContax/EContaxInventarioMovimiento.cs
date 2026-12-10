@@ -38,4 +38,9 @@ public sealed class EContaxInventarioMovimiento
 
     [MaxLength(500)]
     public string? Observacion { get; set; }
+
+    public bool SinCreditoIva { get; set; }
+    public bool EsIngresoExterno { get; set; }
+    [MaxLength(500)]
+    public string? EvidenciaRuta { get; set; }
 }

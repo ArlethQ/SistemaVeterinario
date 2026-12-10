@@ -526,6 +526,7 @@ public class MonitorizacionAnestesiaDto
         new(), new()
     ];
     public string TamanoTuboEndotraqueal { get; set; } = string.Empty;
+    public FarmacoExtraAnestesiaAvaDto TuboEndotraquealStock { get; set; } = new();
     public string BalonInflado { get; set; } = string.Empty; // "Y" o "N"
     public bool UsaAntibioticos { get; set; }
     public string DetalleAntibioticos { get; set; } = string.Empty;
@@ -563,6 +564,7 @@ public class MonitorizacionAnestesiaDto
     public string PostResp { get; set; } = string.Empty;
     public string FarmacosAntagonistas { get; set; } = string.Empty;
     public FarmacoExtraAnestesiaAvaDto AntagonistaStock { get; set; } = new();
+    public List<FarmacoExtraAnestesiaAvaDto> OtrosInsumos { get; set; } = [];
     public string MuestrasLaboratorio { get; set; } = string.Empty;
 
     public static List<IntervaloMonitorizacionAvaDto> CrearIntervalosIniciales(int cantidad = 12) =>

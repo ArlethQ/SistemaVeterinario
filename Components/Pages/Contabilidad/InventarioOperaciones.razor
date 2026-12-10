@@ -9,7 +9,11 @@
 
 <div class="inventory-operations-shell">
     <header class="inventory-operations-header">
-        <div><span class="inventory-section-kicker">e-ForVets · Operaciones auditables</span><h2>Operaciones de inventario</h2><p>Traslade, devuelva, reserve y concilie existencias con trazabilidad de usuario, sucursal y costo.</p></div>
+        <div>
+            <span class="inventory-section-kicker">e-ForVets · Operaciones auditables</span>
+            <h2>Operaciones de inventario</h2>
+            <p>Seleccione el trámite en las pestañas para trabajar con amplitud y trazabilidad por sucursal y empresa.</p>
+        </div>
         <button class="inventory-secondary-btn" type="button" @onclick="Volver"><i class="ri-arrow-left-line"></i> Inventarios</button>
     </header>
 
@@ -19,67 +23,197 @@
     else if (!PuedeEditar) { <section class="inventory-state-card"><i class="ri-lock-line"></i><strong>Acceso de solo consulta</strong><span>Solo el administrador de la empresa puede ejecutar movimientos.</span></section> }
     else
     {
-        <div class="inventory-operation-grid">
+        <div class="inventory-tabs" role="tablist">
+            <button type="button" class="inventory-tab @(PestanaActiva == "AUTOCONSUMO" ? "is-active" : "")" @onclick='() => PestanaActiva = "AUTOCONSUMO"'><i class="ri-user-received-line"></i> Autoconsumo</button>
+            <button type="button" class="inventory-tab @(PestanaActiva == "MERMA" ? "is-active" : "")" @onclick='() => PestanaActiva = "MERMA"'><i class="ri-error-warning-line"></i> Mermas generales</button>
+            <button type="button" class="inventory-tab @(PestanaActiva == "INGRESO_EXTERNO" ? "is-active" : "")" @onclick='() => PestanaActiva = "INGRESO_EXTERNO"'><i class="ri-add-box-line"></i> Ingreso externo</button>
+            <button type="button" class="inventory-tab @(PestanaActiva == "TRANSFERENCIA" ? "is-active" : "")" @onclick='() => PestanaActiva = "TRANSFERENCIA"'><i class="ri-arrow-left-right-line"></i> Transferencias</button>
+            <button type="button" class="inventory-tab @(PestanaActiva == "DEVOLUCION" ? "is-active" : "")" @onclick='() => PestanaActiva = "DEVOLUCION"'><i class="ri-arrow-go-back-line"></i> Devolución proveedor</button>
+            <button type="button" class="inventory-tab @(PestanaActiva == "TOMA_FISICA" ? "is-active" : "")" @onclick='() => PestanaActiva = "TOMA_FISICA"'><i class="ri-clipboard-line"></i> Toma física</button>
+            <button type="button" class="inventory-tab @(PestanaActiva == "RESERVA" ? "is-active" : "")" @onclick='() => PestanaActiva = "RESERVA"'><i class="ri-bookmark-3-line"></i> Reservar stock</button>
+            <button type="button" class="inventory-tab @(PestanaActiva == "REVALORIZACION" ? "is-active" : "")" @onclick='() => PestanaActiva = "REVALORIZACION"'><i class="ri-price-tag-3-line"></i> Revalorizar costo</button>
+        </div>
+
+        @if (PestanaActiva == "AUTOCONSUMO")
+        {
+            <section class="inventory-operation-card">
+                <div class="inventory-operation-title"><i class="ri-user-received-line"></i><div><h3>Autoconsumo</h3><span>Descuenta stock para uso interno del negocio o consumo personal a nombre de la propia veterinaria.</span></div></div>
+                <div class="inventory-billing-banner">
+                    <div><span>Facturar / Emitir a</span><strong>@(string.IsNullOrWhiteSpace(Dashboard.EmpresaNombre) ? "Empresa actual" : Dashboard.EmpresaNombre)</strong></div>
+                    <div><span>RUC</span><strong>@(string.IsNullOrWhiteSpace(Dashboard.EmpresaRuc) ? "RUC de la empresa" : Dashboard.EmpresaRuc)</strong></div>
+                    <div><span>Sucursal</span><strong>@NombreSucursalAutoconsumo</strong></div>
+                    <div><span>Subtotal costo</span><strong>@SubtotalAutoconsumo.ToString("C2")</strong></div>
+                    <div><span>Total con descuento</span><strong>@TotalAutoconsumo.ToString("C2")</strong></div>
+                </div>
+                <div class="inventory-form-grid">
+                    <label><span>Sucursal <b class="text-danger">*</b></span><select @bind="Autoconsumo.IdSucursal"><option value="0">Sucursal actual</option>@foreach (var sucursal in Sucursales){<option value="@sucursal.IdSucursal">@sucursal.Nombre</option>}</select></label>
+                    <label><span>Tipo de uso <b class="text-danger">*</b></span><select @bind="Autoconsumo.TipoUso"><option value="USO_INTERNO">Uso interno del negocio</option><option value="USO_PERSONAL">Uso personal</option></select></label>
+                    <label><span>Tipo descuento</span><select @bind="Autoconsumo.TipoDescuento"><option value="PORCENTAJE">Porcentaje (%)</option><option value="VALOR">Valor ($)</option></select></label>
+                    <label><span>Descuento (0 = al costo)</span><input type="number" min="0" step="0.01" @bind="Autoconsumo.Descuento" /></label>
+                    <label><span>Producto <b class="text-danger">*</b></span><input list="dl-autoconsumo" placeholder="Escriba para buscar..." @bind="TextoProductoAutoconsumo" @bind:event="oninput" @bind:after="OnTextoProductoAutoconsumo" /><datalist id="dl-autoconsumo">@foreach (var producto in ProductosConStock(Autoconsumo.IdSucursal > 0 ? Autoconsumo.IdSucursal : SucursalToma)){<option value="@EtiquetaOpcionProducto(producto)"></option>}</datalist></label>
+                    <label><span>Presentación</span><select @bind="UnidadAutoconsumoAgregar" @bind:after="OnCambioUnidadAutoconsumo"><option value="UNIDAD">@EtiquetaUnidad(ProductoAutoconsumoAgregar)</option>@if (FactorProducto(ProductoAutoconsumoAgregar) > 1m){<option value="PAQUETE">@EtiquetaPaquete(ProductoAutoconsumoAgregar)</option>}</select></label>
+                    <label><span>Cantidad <b class="text-danger">*</b></span><input type="number" min="0.0001" max="@MaximoDisponibleModo(ProductoAutoconsumoAgregar, Autoconsumo.IdSucursal > 0 ? Autoconsumo.IdSucursal : SucursalToma, UnidadAutoconsumoAgregar, LineasAutoconsumo)" step="0.01" @bind="CantidadAutoconsumoAgregar" @bind:after="OnCambioCantidadAutoconsumo" /></label>
+                    <label class="is-wide"><span>Observación</span><input @bind="Autoconsumo.Observacion" maxlength="500" placeholder="Ej. Uso en clínica / consumo interno" /></label>
+                </div>
+                <div class="inventory-operation-buttons">
+                    <button class="inventory-secondary-btn" type="button" @onclick="AgregarAutoconsumo" disabled="@Guardando">Agregar línea</button>
+                    <button class="inventory-primary-btn" type="button" @onclick="RegistrarAutoconsumoAsync" disabled="@Guardando">Registrar autoconsumo</button>
+                    <button class="inventory-secondary-btn" type="button" @onclick='() => IrAReporte("AUTOCONSUMO")'>Ver / imprimir reporte</button>
+                </div>
+                @if (LineasAutoconsumo.Count > 0)
+                {
+                    <div class="inventory-table-wrap mt-3"><table class="table inventory-table mb-0"><thead><tr><th>Producto</th><th class="text-end">Cantidad</th><th class="text-end">Costo u.</th><th class="text-end">Subtotal</th><th></th></tr></thead><tbody>@foreach (var linea in LineasAutoconsumo){<tr @key="linea"><td>@NombreProducto(linea.CodigoProducto)</td><td class="text-end">@linea.Cantidad.ToString("N2")</td><td class="text-end">@CostoProducto(linea.CodigoProducto).ToString("C2")</td><td class="text-end">@((linea.Cantidad * CostoProducto(linea.CodigoProducto)).ToString("C2"))</td><td class="text-end"><button type="button" class="inventory-icon-button" @onclick="() => QuitarLinea(LineasAutoconsumo, linea)"><i class="ri-delete-bin-line"></i></button></td></tr>}</tbody></table></div>
+                }
+            </section>
+        }
+        else if (PestanaActiva == "MERMA")
+        {
+            <section class="inventory-operation-card">
+                <div class="inventory-operation-title"><i class="ri-error-warning-line"></i><div><h3>Mermas generales</h3><span>Da de baja productos dañados, rotos, caducados o perdidos con justificación y foto opcional.</span></div></div>
+                <div class="inventory-form-grid">
+                    <label><span>Sucursal <b class="text-danger">*</b></span><select @bind="Merma.IdSucursal"><option value="0">Sucursal actual</option>@foreach (var sucursal in Sucursales){<option value="@sucursal.IdSucursal">@sucursal.Nombre</option>}</select></label>
+                    <label><span>Producto <b class="text-danger">*</b></span><input list="dl-merma" placeholder="Escriba para buscar..." @bind="TextoProductoMerma" @bind:event="oninput" @bind:after="OnTextoProductoMerma" /><datalist id="dl-merma">@foreach (var producto in ProductosConStock(Merma.IdSucursal > 0 ? Merma.IdSucursal : SucursalToma)){<option value="@EtiquetaOpcionProducto(producto)"></option>}</datalist></label>
+                    <label><span>Lote (opcional)</span><input @bind="Merma.NumeroLote" maxlength="80" placeholder="Opcional" /></label>
+                    <label><span>Presentación</span><select @bind="UnidadMerma" @bind:after="OnCambioUnidadMerma"><option value="UNIDAD">@EtiquetaUnidad(Merma.CodigoProducto)</option>@if (FactorProducto(Merma.CodigoProducto) > 1m){<option value="PAQUETE">@EtiquetaPaquete(Merma.CodigoProducto)</option>}</select></label>
+                    <label><span>Cantidad perdida/dañada <b class="text-danger">*</b></span><input type="number" min="0.0001" max="@MaximoDisponibleModo(Merma.CodigoProducto, Merma.IdSucursal > 0 ? Merma.IdSucursal : SucursalToma, UnidadMerma)" step="0.01" @bind="Merma.Cantidad" @bind:after="OnCambioCantidadMerma" /></label>
+                    <label class="is-wide"><span>Justificación <b class="text-danger">*</b></span><input @bind="Merma.Justificacion" maxlength="500" placeholder="Ej. Producto roto, caducado, pérdida" /></label>
+                    <label class="is-wide"><span>Foto de evidencia (opcional)</span><InputFile accept="image/*" OnChange="OnFotoMermaSeleccionadaAsync" /></label>
+                    @if (!string.IsNullOrWhiteSpace(Merma.EvidenciaBase64))
+                    {
+                        <div class="is-wide d-flex align-items-center gap-2">
+                            <img src="@Merma.EvidenciaBase64" alt="Evidencia merma" style="width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid #d8e0eb;" />
+                            <span class="small text-muted">@Merma.EvidenciaNombre</span>
+                            <button type="button" class="inventory-secondary-btn" @onclick="QuitarFotoMerma">Quitar</button>
+                        </div>
+                    }
+                </div>
+                <div class="inventory-operation-buttons">
+                    <button class="inventory-primary-btn" type="button" @onclick="RegistrarMermaAsync" disabled="@Guardando">Registrar merma</button>
+                    <button class="inventory-secondary-btn" type="button" @onclick='() => IrAReporte("MERMA")'>Ver / imprimir reporte</button>
+                </div>
+            </section>
+        }
+        else if (PestanaActiva == "INGRESO_EXTERNO")
+        {
+            <section class="inventory-operation-card">
+                <div class="inventory-operation-title"><i class="ri-add-box-line"></i><div><h3>Ingreso externo (Sin factura)</h3><span>Suma stock sin factura de proveedor, marcado con $0 crédito de IVA.</span></div></div>
+                <div class="inventory-form-grid">
+                    <label><span>Sucursal <b class="text-danger">*</b></span><select @bind="IngresoExterno.IdSucursal"><option value="0">Sucursal actual</option>@foreach (var sucursal in Sucursales){<option value="@sucursal.IdSucursal">@sucursal.Nombre</option>}</select></label>
+                    <label><span>Producto <b class="text-danger">*</b></span><input list="dl-ingreso-externo" placeholder="Escriba para buscar..." @bind="TextoProductoIngresoExterno" @bind:event="oninput" @bind:after="OnTextoProductoIngresoExterno" /><datalist id="dl-ingreso-externo">@foreach (var producto in Productos){<option value="@EtiquetaOpcionProducto(producto, false)"></option>}</datalist></label>
+                    <label><span>Presentación</span><select @bind="UnidadIngresoExternoAgregar" @bind:after="OnCambioUnidadIngresoExterno"><option value="UNIDAD">@EtiquetaUnidad(ProductoIngresoExternoAgregar)</option>@if (FactorProducto(ProductoIngresoExternoAgregar) > 1m){<option value="PAQUETE">@EtiquetaPaquete(ProductoIngresoExternoAgregar)</option>}</select></label>
+                    <label><span>Cantidad <b class="text-danger">*</b></span><input type="number" min="0.0001" step="0.01" @bind="CantidadIngresoExternoAgregar" /></label>
+                    <label><span>Costo referencial</span><input type="number" min="0" step="0.0001" @bind="CostoIngresoExternoAgregar" /></label>
+                    <label class="is-wide"><span>Observación</span><input @bind="IngresoExterno.Observacion" maxlength="500" placeholder="Ej. Compra sin factura / inventario externo" /></label>
+                </div>
+                <div class="inventory-operation-buttons">
+                    <button class="inventory-secondary-btn" type="button" @onclick="AgregarIngresoExterno" disabled="@Guardando">Agregar línea</button>
+                    <button class="inventory-primary-btn" type="button" @onclick="RegistrarIngresoExternoAsync" disabled="@Guardando">Registrar ingreso externo</button>
+                    <button class="inventory-secondary-btn" type="button" @onclick='() => IrAReporte("INGRESO_EXTERNO")'>Ver / imprimir reporte</button>
+                </div>
+                @if (LineasIngresoExterno.Count > 0)
+                {
+                    <div class="inventory-table-wrap mt-3"><table class="table inventory-table mb-0"><thead><tr><th>Producto</th><th class="text-end">Cantidad</th><th class="text-end">Costo ref.</th><th></th></tr></thead><tbody>@foreach (var linea in LineasIngresoExterno){<tr @key="linea"><td>@NombreProducto(linea.CodigoProducto)</td><td class="text-end">@linea.Cantidad.ToString("N2")</td><td class="text-end">@linea.CostoReferencial.ToString("N4")</td><td class="text-end"><button type="button" class="inventory-icon-button" @onclick="() => LineasIngresoExterno.Remove(linea)"><i class="ri-delete-bin-line"></i></button></td></tr>}</tbody></table></div>
+                }
+            </section>
+        }
+        else if (PestanaActiva == "TRANSFERENCIA")
+        {
             <section class="inventory-operation-card">
                 <div class="inventory-operation-title"><i class="ri-arrow-left-right-line"></i><div><h3>Transferir entre sucursales</h3><span>La salida y la entrada se confirman en una sola transacción.</span></div></div>
                 <div class="inventory-form-grid">
                     <label><span>Origen <b class="text-danger">*</b></span><select @bind="Transferencia.IdSucursalOrigen"><option value="">Seleccione</option>@foreach (var sucursal in Sucursales){<option value="@sucursal.IdSucursal">@sucursal.Nombre</option>}</select></label>
                     <label><span>Destino <b class="text-danger">*</b></span><select @bind="Transferencia.IdSucursalDestino"><option value="">Seleccione</option>@foreach (var sucursal in Sucursales){<option value="@sucursal.IdSucursal">@sucursal.Nombre</option>}</select></label>
-                    <label><span>Producto <b class="text-danger">*</b></span><select @bind="ProductoTransferenciaAgregar"><option value="0">Seleccione</option>@foreach (var producto in Productos){<option value="@producto.CodigoProducto">@producto.NombreProducto</option>}</select></label>
-                    <label><span>Cantidad <b class="text-danger">*</b></span><input type="number" min="0.0001" step="0.01" @bind="CantidadTransferenciaAgregar" /></label>
+                    <label><span>Producto <b class="text-danger">*</b></span><input list="dl-transferencia" placeholder="Escriba para buscar..." @bind="TextoProductoTransferencia" @bind:event="oninput" @bind:after="OnTextoProductoTransferencia" /><datalist id="dl-transferencia">@foreach (var producto in ProductosConStock(Transferencia.IdSucursalOrigen)){<option value="@EtiquetaOpcionProducto(producto)"></option>}</datalist></label>
+                    <label><span>Presentación</span><select @bind="UnidadTransferenciaAgregar" @bind:after="OnCambioUnidadTransferencia"><option value="UNIDAD">@EtiquetaUnidad(ProductoTransferenciaAgregar)</option>@if (FactorProducto(ProductoTransferenciaAgregar) > 1m){<option value="PAQUETE">@EtiquetaPaquete(ProductoTransferenciaAgregar)</option>}</select></label>
+                    <label><span>Cantidad <b class="text-danger">*</b></span><input type="number" min="0.0001" max="@MaximoDisponibleModo(ProductoTransferenciaAgregar, Transferencia.IdSucursalOrigen, UnidadTransferenciaAgregar, LineasTransferencia)" step="0.01" @bind="CantidadTransferenciaAgregar" @bind:after="OnCambioCantidadTransferencia" /></label>
                     <label class="is-wide"><span>Observación</span><input @bind="Transferencia.Observacion" maxlength="500" /></label>
                 </div>
-                <button class="inventory-secondary-btn" type="button" @onclick="AgregarTransferencia" disabled="@Guardando">Agregar línea</button>
+                <div class="inventory-operation-buttons">
+                    <button class="inventory-secondary-btn" type="button" @onclick="AgregarTransferencia" disabled="@Guardando">Agregar línea</button>
+                    <button class="inventory-primary-btn" type="button" @onclick="TransferirAsync" disabled="@Guardando">Aplicar transferencia</button>
+                </div>
                 @if (LineasTransferencia.Count > 0)
                 {
                     <div class="inventory-table-wrap mt-3"><table class="table inventory-table mb-0"><thead><tr><th>Producto</th><th class="text-end">Disponible</th><th class="text-end">Cantidad</th><th></th></tr></thead><tbody>@foreach (var linea in LineasTransferencia){<tr @key="linea"><td>@NombreProducto(linea.CodigoProducto)</td><td class="text-end">@DisponibleEnSucursal(linea.CodigoProducto, Transferencia.IdSucursalOrigen).ToString("N2")</td><td class="text-end">@linea.Cantidad.ToString("N2")</td><td class="text-end"><button type="button" class="inventory-icon-button" @onclick="() => QuitarLinea(LineasTransferencia, linea)"><i class="ri-delete-bin-line"></i></button></td></tr>}</tbody></table></div>
                 }
-                <button class="inventory-primary-btn" type="button" @onclick="TransferirAsync" disabled="@Guardando">Aplicar transferencia</button>
             </section>
-
+        }
+        else if (PestanaActiva == "DEVOLUCION")
+        {
             <section class="inventory-operation-card">
                 <div class="inventory-operation-title"><i class="ri-arrow-go-back-line"></i><div><h3>Devolución a proveedor</h3><span>Revierte stock recibido sin alterar impuestos ni costos de venta.</span></div></div>
                 <div class="inventory-form-grid">
                     <label><span>ID recepción confirmada <b class="text-danger">*</b></span><input type="number" min="1" @bind="Devolucion.IdRecepcion" /></label>
-                    <label><span>Producto <b class="text-danger">*</b></span><select @bind="ProductoDevolucionAgregar"><option value="0">Seleccione</option>@foreach (var producto in Productos){<option value="@producto.CodigoProducto">@producto.NombreProducto</option>}</select></label>
-                    <label><span>Cantidad <b class="text-danger">*</b></span><input type="number" min="0.0001" step="0.01" @bind="CantidadDevolucionAgregar" /></label>
+                    <label><span>Producto <b class="text-danger">*</b></span><input list="dl-devolucion" placeholder="Escriba para buscar..." @bind="TextoProductoDevolucion" @bind:event="oninput" @bind:after="OnTextoProductoDevolucion" /><datalist id="dl-devolucion">@foreach (var producto in ProductosConStock()){<option value="@EtiquetaOpcionProducto(producto)"></option>}</datalist></label>
+                    <label><span>Presentación</span><select @bind="UnidadDevolucionAgregar" @bind:after="OnCambioUnidadDevolucion"><option value="UNIDAD">@EtiquetaUnidad(ProductoDevolucionAgregar)</option>@if (FactorProducto(ProductoDevolucionAgregar) > 1m){<option value="PAQUETE">@EtiquetaPaquete(ProductoDevolucionAgregar)</option>}</select></label>
+                    <label><span>Cantidad <b class="text-danger">*</b></span><input type="number" min="0.0001" max="@MaximoDisponibleModo(ProductoDevolucionAgregar, null, UnidadDevolucionAgregar, LineasDevolucion)" step="0.01" @bind="CantidadDevolucionAgregar" @bind:after="OnCambioCantidadDevolucion" /></label>
                     <label class="is-wide"><span>Observación</span><input @bind="Devolucion.Observacion" maxlength="500" /></label>
                 </div>
-                <button class="inventory-secondary-btn" type="button" @onclick="AgregarDevolucion" disabled="@Guardando">Agregar línea</button>
+                <div class="inventory-operation-buttons">
+                    <button class="inventory-secondary-btn" type="button" @onclick="AgregarDevolucion" disabled="@Guardando">Agregar línea</button>
+                    <button class="inventory-primary-btn" type="button" @onclick="DevolverAsync" disabled="@Guardando">Aplicar devolución</button>
+                </div>
                 @if (LineasDevolucion.Count > 0)
                 {
                     <div class="inventory-table-wrap mt-3"><table class="table inventory-table mb-0"><thead><tr><th>Producto</th><th class="text-end">Cantidad</th><th></th></tr></thead><tbody>@foreach (var linea in LineasDevolucion){<tr @key="linea"><td>@NombreProducto(linea.CodigoProducto)</td><td class="text-end">@linea.Cantidad.ToString("N2")</td><td class="text-end"><button type="button" class="inventory-icon-button" @onclick="() => QuitarLinea(LineasDevolucion, linea)"><i class="ri-delete-bin-line"></i></button></td></tr>}</tbody></table></div>
                 }
-                <button class="inventory-secondary-btn" type="button" @onclick="DevolverAsync" disabled="@Guardando">Aplicar devolución</button>
             </section>
-
-            <section class="inventory-operation-card inventory-operation-wide">
+        }
+        else if (PestanaActiva == "TOMA_FISICA")
+        {
+            <section class="inventory-operation-card">
                 <div class="inventory-operation-title"><i class="ri-clipboard-line"></i><div><h3>Toma física</h3><span>El sistema compara el conteo y genera solo la diferencia auditada.</span></div></div>
-                <label class="inventory-operation-branch"><span>Sucursal <b class="text-danger">*</b></span><select @bind="SucursalToma" @bind:after="PrepararToma"><option value="0">Seleccione</option>@foreach (var sucursal in Sucursales){<option value="@sucursal.IdSucursal">@sucursal.Nombre</option>}</select></label>
+                <div class="d-flex flex-wrap gap-3 align-items-end">
+                    <label class="inventory-operation-branch"><span>Sucursal <b class="text-danger">*</b></span><select @bind="SucursalToma" @bind:after="PrepararToma"><option value="0">Seleccione</option>@foreach (var sucursal in Sucursales){<option value="@sucursal.IdSucursal">@sucursal.Nombre</option>}</select></label>
+                    <label class="inventory-operation-branch"><span>Buscar producto</span><input placeholder="Escriba nombre o código..." @bind="FiltroToma" @bind:event="oninput" @bind:after="OnCambioFiltroToma" /></label>
+                </div>
                 @if (LineasToma.Count > 0)
                 {
-                    <div class="inventory-table-wrap"><table class="table inventory-table mb-0"><thead><tr><th>Producto</th><th class="text-end">Sistema</th><th class="text-end">Conteo físico</th><th>Lote</th><th>Vencimiento</th><th class="text-end">Diferencia</th></tr></thead><tbody>@foreach (var linea in LineasToma){<tr @key="linea.CodigoProducto"><td>@linea.Nombre</td><td class="text-end">@linea.StockSistema.ToString("N2")</td><td class="text-end"><input class="inventory-count-input" type="number" min="0" step="0.01" @bind="linea.StockContado" /></td><td><input class="inventory-count-input" @bind="linea.NumeroLote" maxlength="80" placeholder="Opcional" /></td><td><input class="inventory-count-input" type="date" min="@DateTime.Today.AddDays(1).ToString("yyyy-MM-dd")" @bind="linea.FechaVencimiento" /></td><td class="text-end">@((linea.StockContado - linea.StockSistema).ToString("N2"))</td></tr>}</tbody></table></div>
+                    <div class="inventory-table-wrap"><table class="table inventory-table mb-0"><thead><tr><th>Producto</th><th class="text-end">Sistema</th><th class="text-end">Conteo físico</th><th>Lote</th><th>Vencimiento</th><th class="text-end">Diferencia</th></tr></thead><tbody>@foreach (var linea in LineasTomaPaginadas){<tr @key="linea.CodigoProducto"><td>@linea.Nombre</td><td class="text-end">@linea.StockSistema.ToString("N2")</td><td class="text-end"><input class="inventory-count-input" type="number" min="0" step="0.01" @bind="linea.StockContado" /></td><td><input class="inventory-count-input" @bind="linea.NumeroLote" maxlength="80" placeholder="Opcional" /></td><td><input class="inventory-count-input" type="date" min="@DateTime.Today.AddDays(1).ToString("yyyy-MM-dd")" @bind="linea.FechaVencimiento" /></td><td class="text-end">@((linea.StockContado - linea.StockSistema).ToString("N2"))</td></tr>}</tbody></table></div>
+                    <div class="inventory-operation-footer mt-3">
+                        <span class="small text-muted">Página @PaginaToma de @TotalPaginasToma (@LineasTomaFiltradas.Count productos)</span>
+                        <div class="inventory-operation-buttons">
+                            <button type="button" class="inventory-secondary-btn" @onclick="PaginaTomaAnterior" disabled="@(PaginaToma <= 1)">Anterior</button>
+                            <button type="button" class="inventory-secondary-btn" @onclick="PaginaTomaSiguiente" disabled="@(PaginaToma >= TotalPaginasToma)">Siguiente</button>
+                        </div>
+                    </div>
                     <div class="inventory-operation-footer"><input placeholder="Observación de la toma" @bind="ObservacionToma" maxlength="500" /><SaveButton class="inventory-primary-btn" Type="button" OnClick="AplicarTomaAsync" Disabled="@Guardando">Aplicar toma física</SaveButton></div>
                 }
                 else { <span class="inventory-operation-empty">Seleccione una sucursal con productos inventariables.</span> }
             </section>
-
+        }
+        else if (PestanaActiva == "RESERVA")
+        {
             <section class="inventory-operation-card">
                 <div class="inventory-operation-title"><i class="ri-bookmark-3-line"></i><div><h3>Reservar stock</h3><span>Las reservas reducen el disponible, pero no el stock físico.</span></div></div>
-                <div class="inventory-form-grid"><label><span>Sucursal <b class="text-danger">*</b></span><select @bind="SucursalToma"><option value="0">Seleccione</option>@foreach (var sucursal in Sucursales){<option value="@sucursal.IdSucursal">@sucursal.Nombre</option>}</select></label><label><span>Producto <b class="text-danger">*</b></span><select @bind="ProductoReservaAgregar"><option value="0">Seleccione</option>@foreach (var producto in Productos){<option value="@producto.CodigoProducto">@producto.NombreProducto</option>}</select></label><label><span>Cantidad <b class="text-danger">*</b></span><input type="number" min="0.0001" step="0.01" @bind="CantidadReservaAgregar" /></label></div>
-                <button class="inventory-secondary-btn" type="button" @onclick="AgregarReserva" disabled="@Guardando">Agregar línea</button>
+                <div class="inventory-form-grid">
+                    <label><span>Sucursal <b class="text-danger">*</b></span><select @bind="SucursalToma"><option value="0">Seleccione</option>@foreach (var sucursal in Sucursales){<option value="@sucursal.IdSucursal">@sucursal.Nombre</option>}</select></label>
+                    <label><span>Producto <b class="text-danger">*</b></span><input list="dl-reserva" placeholder="Escriba para buscar..." @bind="TextoProductoReserva" @bind:event="oninput" @bind:after="OnTextoProductoReserva" /><datalist id="dl-reserva">@foreach (var producto in ProductosConStock(SucursalToma)){<option value="@EtiquetaOpcionProducto(producto)"></option>}</datalist></label>
+                    <label><span>Presentación</span><select @bind="UnidadReservaAgregar" @bind:after="OnCambioUnidadReserva"><option value="UNIDAD">@EtiquetaUnidad(ProductoReservaAgregar)</option>@if (FactorProducto(ProductoReservaAgregar) > 1m){<option value="PAQUETE">@EtiquetaPaquete(ProductoReservaAgregar)</option>}</select></label>
+                    <label><span>Cantidad <b class="text-danger">*</b></span><input type="number" min="0.0001" max="@MaximoDisponibleModo(ProductoReservaAgregar, SucursalToma, UnidadReservaAgregar, LineasReserva)" step="0.01" @bind="CantidadReservaAgregar" @bind:after="OnCambioCantidadReserva" /></label>
+                </div>
+                <div class="inventory-operation-buttons">
+                    <button class="inventory-secondary-btn" type="button" @onclick="AgregarReserva" disabled="@Guardando">Agregar línea</button>
+                    <button class="inventory-primary-btn" type="button" @onclick="ReservarAsync" disabled="@Guardando">Reservar</button>
+                    <button class="inventory-secondary-btn" type="button" @onclick="LiberarReservaAsync" disabled="@Guardando">Liberar</button>
+                </div>
                 @if (LineasReserva.Count > 0)
                 {
                     <div class="inventory-table-wrap mt-3"><table class="table inventory-table mb-0"><thead><tr><th>Producto</th><th class="text-end">Disponible</th><th class="text-end">Cantidad</th><th></th></tr></thead><tbody>@foreach (var linea in LineasReserva){<tr @key="linea"><td>@NombreProducto(linea.CodigoProducto)</td><td class="text-end">@DisponibleEnSucursal(linea.CodigoProducto, SucursalToma).ToString("N2")</td><td class="text-end">@linea.Cantidad.ToString("N2")</td><td class="text-end"><button type="button" class="inventory-icon-button" @onclick="() => QuitarLinea(LineasReserva, linea)"><i class="ri-delete-bin-line"></i></button></td></tr>}</tbody></table></div>
                 }
-                <div class="inventory-operation-buttons"><button class="inventory-primary-btn" type="button" @onclick="ReservarAsync" disabled="@Guardando">Reservar</button><button class="inventory-secondary-btn" type="button" @onclick="LiberarReservaAsync" disabled="@Guardando">Liberar</button></div>
             </section>
-
+        }
+        else if (PestanaActiva == "REVALORIZACION")
+        {
             <section class="inventory-operation-card">
                 <div class="inventory-operation-title"><i class="ri-price-tag-3-line"></i><div><h3>Revalorizar costo</h3><span>Requiere autorización administrativa y deja registro en Kardex.</span></div></div>
-                <div class="inventory-form-grid"><label><span>Producto <b class="text-danger">*</b></span><select @bind="Revalorizacion.CodigoProducto"><option value="0">Seleccione</option>@foreach (var producto in Productos){<option value="@producto.CodigoProducto">@producto.NombreProducto</option>}</select></label><label><span>Nuevo costo sin impuestos <b class="text-danger">*</b></span><input type="number" min="0" step="0.0001" @bind="Revalorizacion.CostoUnitario" /></label><label class="is-wide"><span>Observación</span><input @bind="Revalorizacion.Observacion" maxlength="500" /></label></div>
-                <SaveButton class="inventory-secondary-btn" Type="button" OnClick="RevalorizarAsync" Disabled="@Guardando">Guardar revalorización</SaveButton>
+                <div class="inventory-form-grid">
+                    <label><span>Producto <b class="text-danger">*</b></span><input list="dl-revalorizar" placeholder="Escriba para buscar..." @bind="TextoProductoRevalorizacion" @bind:event="oninput" @bind:after="OnTextoProductoRevalorizacion" /><datalist id="dl-revalorizar">@foreach (var producto in ProductosConStock()){<option value="@EtiquetaOpcionProducto(producto)"></option>}</datalist></label>
+                    <label><span>Nuevo costo sin impuestos <b class="text-danger">*</b></span><input type="number" min="0" step="0.0001" @bind="Revalorizacion.CostoUnitario" /></label>
+                    <label class="is-wide"><span>Observación</span><input @bind="Revalorizacion.Observacion" maxlength="500" /></label>
+                </div>
+                <SaveButton class="inventory-primary-btn" Type="button" OnClick="RevalorizarAsync" Disabled="@Guardando">Guardar revalorización</SaveButton>
             </section>
-        </div>
+        }
     }
 </div>

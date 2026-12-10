@@ -161,6 +161,30 @@ public sealed class EContaxInventariosController : EContaxApiControllerBase
         catch (InvalidOperationException ex) { return BadRequest(ex.Message); }
     }
 
+    [HttpPost("autoconsumo")]
+    public async Task<ActionResult<EContaxInventarioOperacionResultadoDto>> Autoconsumo(
+        [FromQuery] int userId, [FromBody] EContaxInventarioAutoconsumoDto model)
+    {
+        try { return Ok(await _inventario.RegistrarAutoconsumoAsync(userId, model)); }
+        catch (InvalidOperationException ex) { return BadRequest(ex.Message); }
+    }
+
+    [HttpPost("mermas")]
+    public async Task<ActionResult<EContaxInventarioOperacionResultadoDto>> Merma(
+        [FromQuery] int userId, [FromBody] EContaxInventarioMermaDto model)
+    {
+        try { return Ok(await _inventario.RegistrarMermaAsync(userId, model)); }
+        catch (InvalidOperationException ex) { return BadRequest(ex.Message); }
+    }
+
+    [HttpPost("ingreso-externo")]
+    public async Task<ActionResult<EContaxInventarioOperacionResultadoDto>> IngresoExterno(
+        [FromQuery] int userId, [FromBody] EContaxInventarioIngresoExternoDto model)
+    {
+        try { return Ok(await _inventario.RegistrarIngresoExternoAsync(userId, model)); }
+        catch (InvalidOperationException ex) { return BadRequest(ex.Message); }
+    }
+
     [HttpPost("reportes")]
     public async Task<ActionResult<EContaxInventarioReporteDto>> Reporte(
         [FromQuery] int userId, [FromBody] EContaxInventarioReporteFiltroDto model)
@@ -177,6 +201,19 @@ public sealed class EContaxInventariosController : EContaxApiControllerBase
         {
             var reporte = await _inventario.GetReporteAsync(userId, model ?? new());
             return File(_reportePdf.Generar(reporte), "application/pdf", $"reporte_inventario_{DateTime.Now:yyyyMMdd_HHmm}.pdf");
+        }
+        catch (InvalidOperationException ex) { return BadRequest(ex.Message); }
+    }
+
+    [HttpPost("reportes/comprobante-pdf")]
+    public IActionResult ComprobanteMovimientoPdf([FromBody] EContaxInventarioReporteMovimientoDto model)
+    {
+        try
+        {
+            var nombre = string.IsNullOrWhiteSpace(model.Referencia)
+                ? $"comprobante_{model.TipoMovimiento.ToLowerInvariant()}_{DateTime.Now:yyyyMMdd_HHmm}.pdf"
+                : $"comprobante_{model.Referencia}.pdf";
+            return File(_reportePdf.GenerarComprobanteMovimiento(model), "application/pdf", nombre);
         }
         catch (InvalidOperationException ex) { return BadRequest(ex.Message); }
     }
