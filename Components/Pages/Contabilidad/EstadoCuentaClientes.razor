@@ -8,6 +8,7 @@
 @using System.Text
 @attribute [AllowAnonymous]
 @inject AbonoService AbonoService
+@inject IdentidadDocumentosService IdentidadDocumentos
 @inject IEstadoCuentaExcelService EstadoCuentaExcelService
 @inject IEstadoCuentaPdfService EstadoCuentaPdfService
 @inject AuthenticationStateProvider AuthStateProvider
@@ -949,7 +950,7 @@
         await JS.InvokeVoidAsync("downloadFileFromStream", fileName, streamRef, contentType);
     }
 
-    private Task ImprimirAsync() => JS.InvokeVoidAsync("print").AsTask();
+    private Task ImprimirAsync() => IdentidadDocumentos.ImprimirPaginaAsync(JS);
 
     private static string Normalizar(string? value)
     {

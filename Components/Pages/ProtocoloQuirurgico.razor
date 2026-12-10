@@ -345,7 +345,7 @@ else
         {
             <FirmaDocumentoClinico @key="(IdOrden, _idCirugiaActiva)" Orden="IdOrden" Nhcl="pacienteFirma.Nhcl" DocumentoId="_idCirugiaActiva"
                 Tipo="TipoDocumentoFirma.ProtocoloQuirurgico" Titulo="Firma de protocolo quirúrgico"
-                PrepararPdf="@(() => Task.FromResult(ReportService.GenerarProtocoloQuirurgicoPdf(paciente!, protDto)))" />
+                PrepararPdf="@(() => ReportService.GenerarProtocoloQuirurgicoPdfAsync(paciente!, protDto))" />
         }
     </div>
     </fieldset>
@@ -1104,7 +1104,7 @@ else
     private async Task ExportarPdfAsync()
     {
         if (paciente == null) return;
-        var bytes = ReportService.GenerarProtocoloQuirurgicoPdf(paciente, protDto);
+        var bytes = await ReportService.GenerarProtocoloQuirurgicoPdfAsync(paciente, protDto);
         await JS.InvokeVoidAsync("hosvetDownloadFile", $"ProtocoloQuirurgico_Orden_{IdOrden}.pdf", "application/pdf", Convert.ToBase64String(bytes));
     }
 }

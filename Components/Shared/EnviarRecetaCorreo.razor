@@ -1,5 +1,6 @@
 @inject HosvetKardex.Web.Services.IEmailService Correo
 @inject ILogger<EnviarRecetaCorreo> Logger
+@inject IdentidadDocumentosService IdentidadDocumentos
 
 <button type="button" class="btn btn-sm btn-outline-primary" disabled="@(!Habilitado || _enviando)"
         @onclick="Abrir">
@@ -50,7 +51,7 @@
     [Parameter] public DateTime? Fecha { get; set; }
     [Parameter] public bool Habilitado { get; set; }
     [Parameter, EditorRequired] public string NombreArchivo { get; set; } = "";
-    [Parameter, EditorRequired] public Func<byte[]> GenerarPdf { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<Task<byte[]>> GenerarPdf { get; set; } = default!;
 
     private bool _abierto;
     private bool _enviando;
@@ -75,7 +76,8 @@
         _mensaje = null;
         try
         {
-            var emisor = string.Join(" · ", new[] { Empresa, Sucursal }
+            var identidad = await IdentidadDocumentos.ObtenerAsync();
+            var emisor = string.Join(" · ", new[] { string.IsNullOrWhiteSpace(identidad.Nombre) ? Empresa : identidad.Nombre, Sucursal }
                 .Where(valor => !string.IsNullOrWhiteSpace(valor)).Select(valor => valor!.Trim())
                 .Distinct(StringComparer.OrdinalIgnoreCase));
             var asunto = string.Join(" | ", new[]
@@ -94,7 +96,7 @@
                 + "<p>En el documento encontrarás los medicamentos prescritos y las indicaciones del médico veterinario.</p>"
                 + $"<p>Si tienes dudas sobre la receta, comunícate con tu clínica veterinaria{contacto}.</p>"
                 + $"<p>Saludos,<br><strong>{Codificar(firma)}</strong></p>";
-            await Correo.EnviarAsync(Destinatario!.Trim(), asunto, contenido, pdf: (NombreArchivo, GenerarPdf()));
+            await Correo.EnviarAsync(Destinatario!.Trim(), asunto, contenido, pdf: (NombreArchivo, await GenerarPdf()));
             _enviado = true;
             _mensaje = "Receta enviada por correo.";
         }

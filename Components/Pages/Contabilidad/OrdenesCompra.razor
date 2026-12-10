@@ -11,6 +11,7 @@
 @using Simetric.Services.EContax
 @using HosvetKardex.Web.Services
 @inject HttpClient Http
+@inject IdentidadDocumentosService IdentidadDocumentos
 @inject AuthenticationStateProvider AuthStateProvider
 @inject NavigationManager NavManager
 @inject IJSRuntime JS
@@ -791,7 +792,7 @@
     private bool MostrarErrorCantidad(EditorDetail linea) => mostrarErrores && linea.Cantidad <= 0;
     private bool MostrarErrorPrecio(EditorDetail linea) => mostrarErrores && linea.PrecioUnitario < 0;
     private bool MostrarErrorDescuento(EditorDetail linea) => mostrarErrores && (linea.Descuento < 0 || linea.Descuento > linea.Cantidad * linea.PrecioUnitario);
-    private Task ImprimirAsync() => JS.InvokeVoidAsync("print").AsTask();
+    private Task ImprimirAsync() => IdentidadDocumentos.ImprimirPaginaAsync(JS);
 
     private static decimal PrecioProducto(ProductoLookupDetalleDto producto) => producto.Costo > 0 ? producto.Costo : producto.PrecioUnitario;
 

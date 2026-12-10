@@ -1,5 +1,6 @@
 @using HosvetKardex.Web.Components.Pages
 @inject IAdministracionClinicaService AdminService
+@inject IdentidadDocumentosService IdentidadDocumentos
 @inject IConsultaExternaService ConsultaService
 @inject ILaboratorioImagenService LabImagenService
 @inject IHospitalizacionService HospService
@@ -3381,7 +3382,7 @@
     {
         try
         {
-            await JS.InvokeVoidAsync("hosvetEditor.printDocument", titulo, html);
+            await IdentidadDocumentos.ImprimirHtmlAsync(JS, titulo, html);
         }
         catch { }
     }

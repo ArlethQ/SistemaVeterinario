@@ -19,6 +19,7 @@ public sealed class RetencionPdfService : IRetencionPdfService
 {
     private static readonly CultureInfo Cultura = new("es-EC");
     private readonly IWebHostEnvironment _environment;
+    private readonly IIdentidadComprobantes? _identidadComprobantes;
     private const float FuenteBasePdf = 8.3f;
     private const float FuenteEtiquetaPdf = 7.2f;
     private const float FuenteTituloPdf = 11f;
@@ -26,9 +27,10 @@ public sealed class RetencionPdfService : IRetencionPdfService
     private const float AlturaMinimaEncabezadoA4 = 230f;
     private const float AlturaMinimaPanelEmisorA4 = 150f;
 
-    public RetencionPdfService(IWebHostEnvironment environment)
+    public RetencionPdfService(IWebHostEnvironment environment, IIdentidadComprobantes? identidadComprobantes = null)
     {
         _environment = environment;
+        _identidadComprobantes = identidadComprobantes;
     }
 
     public Task<string> GenerarPdfRetencionAsync(RetencionGeneradaDetalleViewDto retencionView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
@@ -58,7 +60,8 @@ public sealed class RetencionPdfService : IRetencionPdfService
 
     private IDocument CrearDocumentoRetencion(RetencionGeneradaDetalleViewDto retencionView, FormatoImpresionDocumento formato)
     {
-        var logoSistema = CargarLogoRetencion(retencionView.Emisor?.LogoImagen);
+        var identidad = _identidadComprobantes?.Obtener(retencionView.RetencionInfo.IdEmpresa ?? retencionView.Emisor?.IdEmpresa);
+        var logoSistema = identidad?.Logo ?? CargarLogoRetencion(retencionView.Emisor?.LogoImagen);
 
         return Document.Create(container =>
         {
@@ -67,7 +70,7 @@ public sealed class RetencionPdfService : IRetencionPdfService
                 if (formato.EsTermico())
                 {
                     ThermalPdfComposer.ConfigurePage(page, formato);
-                    page.Content().Element(content => ThermalPdfComposer.ComposeTicket(content, ConstruirTicketTermico(retencionView)));
+                    page.Content().Element(content => ThermalPdfComposer.ComposeTicket(content, ConstruirTicketTermico(retencionView), identidad));
                 }
                 else
                 {
@@ -76,7 +79,8 @@ public sealed class RetencionPdfService : IRetencionPdfService
                     page.PageColor(Colors.White);
                     page.DefaultTextStyle(x => x.FontFamily("Arial").FontSize(FuenteBasePdf).LineHeight(1.1f));
 
-                    page.Header().Element(header => ComponerEncabezadoA4(header, retencionView, logoSistema));
+                    page.Header().Element(header => IdentidadComprobante.ComponerEncabezado(header, identidad, retencionView.Emisor?.RazonSocial,
+                        documento => ComponerEncabezadoA4(documento, retencionView, logoSistema)));
                     page.Content().Element(content => ComponerContenidoA4(content, retencionView));
                     page.Footer().Element(ComponerPie);
                 }

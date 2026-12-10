@@ -3,6 +3,7 @@
 @inject SessionStateService Session
 @inject IAuthService Auth
 @inject FirmaAltaService Firma
+@inject IdentidadDocumentosService IdentidadDocumentos
 @inject Simetric.Services.SweetAlertService Alertas
 @inject Microsoft.Extensions.Logging.ILogger<MiPerfil> Logger
 
@@ -36,6 +37,9 @@
         </button>
         <button type="button" aria-pressed="@(_seccion == Seccion.Seguridad ? "true" : "false")" aria-controls="perfil-seguridad" @onclick="() => CambiarSeccion(Seccion.Seguridad)">
             <i class="bi bi-lock" aria-hidden="true"></i> Seguridad
+        </button>
+        <button type="button" aria-pressed="@(_seccion == Seccion.Documentos ? "true" : "false")" aria-controls="perfil-documentos" @onclick="AbrirDocumentosAsync">
+            <i class="bi bi-image" aria-hidden="true"></i> Documentos
         </button>
     </nav>
 
@@ -202,11 +206,65 @@
             <div><h3>Contraseña de la cuenta</h3><p>Para cambiar o restablecer tu contraseña, solicita el cambio a un administrador autorizado de tu empresa.</p></div>
         </article>
     </section>
+    <section id="perfil-documentos" class="profile-panel" hidden="@(_seccion != Seccion.Documentos)" aria-labelledby="titulo-documentos">
+        <header class="panel-heading">
+            <span class="panel-icon"><i class="bi bi-image" aria-hidden="true"></i></span>
+            <div>
+                <h2 id="titulo-documentos">Identidad de tus documentos</h2>
+                <p>El nombre y el logo de tu veterinaria se usan en los documentos de todas sus sucursales.</p>
+            </div>
+        </header>
+        @if (_cargandoIdentidad)
+        {
+            <p role="status">Cargando los datos de tu empresa.</p>
+        }
+        else if (_identidadDocumentos is { IdEmpresa: > 0 } identidad)
+        {
+            <article class="security-card">
+                @if (identidad.LogoUrl is { } logo)
+                {
+                    <img class="document-logo-preview" src="@logo" alt="Logo actual de la empresa" />
+                }
+                <div><h3>@identidad.Nombre</h3><p>@(identidad.Logo is null ? "Sin logo configurado" : "Logo actual")</p></div>
+            </article>
+            @if (Session.EsAdministrador)
+            {
+                <fieldset class="certificate-editor" disabled="@LogoOcupado">
+                    <label class="profile-upload">
+                        <i class="bi bi-cloud-arrow-up" aria-hidden="true"></i>
+                        <strong>@(_archivoLogo?.Name ?? "Elige una imagen para el logo")</strong>
+                        <small>PNG, WebP o JPG · Hasta 2 MB</small>
+                        <InputFile accept=".png,.webp,.jpg,.jpeg" aria-label="Elegir logo de la empresa" OnChange="SeleccionarLogo" @key="_selectorLogo" />
+                    </label>
+                    <div class="editor-actions">
+                        @if (identidad.Logo is not null)
+                        {
+                            <button type="button" class="profile-button button-danger" @onclick="ConfirmarQuitarLogoAsync">
+                                <i class="bi bi-trash" aria-hidden="true"></i> Quitar logo
+                            </button>
+                        }
+                        <button type="button" class="profile-button button-primary" disabled="@(_archivoLogo is null)" @onclick="GuardarLogoAsync">
+                            <i class="bi bi-check2" aria-hidden="true"></i> @(_guardandoLogo ? "Guardando." : "Guardar logo")
+                        </button>
+                    </div>
+                </fieldset>
+            }
+        }
+        else
+        {
+            <p>@(_identidadDocumentos is null ? "No se pudo consultar la identidad de la empresa." : "No se encontró una empresa activa para este usuario y sucursal.")</p>
+        }
+    </section>
 </section>
 
-
 @code {
-    private enum Seccion { Firma, Datos, Seguridad }
+    private enum Seccion { Firma, Datos, Seguridad, Documentos }
+
+    private IdentidadDocumento? _identidadDocumentos;
+    private IBrowserFile? _archivoLogo;
+    private int _selectorLogo;
+    private bool _guardandoLogo, _quitandoLogo, _cargandoIdentidad;
+    private bool LogoOcupado => _guardandoLogo || _quitandoLogo;
 
     private static readonly CultureInfo CulturaPerfil = CultureInfo.GetCultureInfo("es-EC");
 
@@ -253,6 +311,112 @@
         .ToString("0.0", CulturaPerfil) + " %";
 
     protected override Task OnInitializedAsync() => Task.WhenAll(ConsultarCertificadoAsync(), CargarDatosCuentaAsync());
+
+    private async Task AbrirDocumentosAsync()
+    {
+        CambiarSeccion(Seccion.Documentos);
+        if (_cargandoIdentidad || LogoOcupado)
+            return;
+
+        _archivoLogo = null;
+        _selectorLogo++;
+        await CargarIdentidadAsync();
+    }
+
+    private async Task CargarIdentidadAsync()
+    {
+        _cargandoIdentidad = true;
+        _identidadDocumentos = null;
+        try
+        {
+            _identidadDocumentos = await IdentidadDocumentos.ObtenerAsync();
+        }
+        catch (Exception ex) when (ex is Microsoft.Data.SqlClient.SqlException or InvalidOperationException)
+        {
+            Logger.LogWarning(ex, "No se pudo consultar la identidad de la empresa.");
+        }
+        finally
+        {
+            _cargandoIdentidad = false;
+        }
+    }
+
+    private void SeleccionarLogo(InputFileChangeEventArgs args)
+    {
+        _mensaje = null;
+        if (args.File.Size is 0 or > IdentidadDocumentosService.MaxLogo)
+        {
+            _archivoLogo = null;
+            MostrarError("Selecciona una imagen PNG, WebP o JPG de hasta 2 MB.");
+            return;
+        }
+        _archivoLogo = args.File;
+    }
+
+    private async Task GuardarLogoAsync()
+    {
+        if (LogoOcupado || _archivoLogo is not { } archivo || _identidadDocumentos is not { } identidad)
+            return;
+
+        _guardandoLogo = true;
+        try
+        {
+            using var entrada = archivo.OpenReadStream(IdentidadDocumentosService.MaxLogo);
+            var bytes = new byte[(int)archivo.Size];
+            await entrada.ReadExactlyAsync(bytes);
+            await IdentidadDocumentos.GuardarLogoAsync(identidad.IdEmpresa, bytes);
+            await CargarIdentidadAsync();
+            _error = false;
+            _mensaje = "Logo guardado para los documentos de tu empresa.";
+        }
+        catch (InvalidDataException ex)
+        {
+            MostrarError(ex.Message);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.SqlClient.SqlException or JSException)
+        {
+            Logger.LogWarning(ex, "No se pudo guardar el logo de la empresa.");
+            MostrarError("No se pudo guardar el logo de la empresa. Intenta nuevamente.");
+        }
+        finally
+        {
+            _archivoLogo = null;
+            _selectorLogo++;
+            _guardandoLogo = false;
+        }
+    }
+
+    private async Task ConfirmarQuitarLogoAsync()
+    {
+        if (LogoOcupado || _identidadDocumentos is not { Logo: not null } identidad)
+            return;
+
+        _quitandoLogo = true;
+        _mensaje = null;
+        try
+        {
+            if (!await Alertas.ConfirmAsync(
+                "Se quitará el logo de los documentos nuevos de todas las sucursales de tu empresa.",
+                "Quitar logo", "Sí, quitar"))
+                return;
+
+            await IdentidadDocumentos.QuitarLogoAsync(identidad.IdEmpresa);
+            _identidadDocumentos = new() { IdEmpresa = identidad.IdEmpresa, Nombre = identidad.Nombre };
+            _archivoLogo = null;
+            _selectorLogo++;
+            _error = false;
+            _mensaje = "Logo retirado de los documentos de tu empresa.";
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or Microsoft.Data.SqlClient.SqlException or InvalidOperationException or JSException)
+        {
+            Logger.LogWarning(ex, "No se pudo quitar el logo de la empresa.");
+            MostrarError("No se pudo quitar el logo de la empresa. Intenta nuevamente.");
+        }
+        finally
+        {
+            _quitandoLogo = false;
+        }
+    }
 
     private async Task CargarDatosCuentaAsync()
     {

@@ -28,7 +28,7 @@
                                 Sucursal="@Paciente?.SucursalEmisora" Telefono="@Paciente?.TelefonoEmisor"
                                 Referencia="@($"Orden #{IdOrden}")" Fecha="@(ItemsReceta.Where(item => item.Fecha != default).Select(item => (DateTime?)item.Fecha).Min())"
                                 Habilitado="@(_ordenRecetaCargada == IdOrden && IdOrden > 0 && Paciente?.Nhcl == Nhcl && ItemsReceta.Any())"
-                                NombreArchivo="@NombreRecetaPdf" GenerarPdf="GenerarRecetaPdf" />
+                                NombreArchivo="@NombreRecetaPdf" GenerarPdf="GenerarRecetaPdfAsync" />
         </div>
     </header>
     @if (!ModoModal)
@@ -365,7 +365,7 @@
                                     {
                                         <FirmaDocumentoClinico @key="IdOrden" Orden="IdOrden" Nhcl="pacienteFirma.Nhcl"
                                             Tipo="TipoDocumentoFirma.Receta" Titulo="Firma de receta médica"
-                                            PrepararPdf="@(() => Task.FromResult(GenerarRecetaPdf()))" />
+                                            PrepararPdf="GenerarRecetaPdfAsync" />
                                     }
                                 </div>
                             </div>
@@ -729,13 +729,13 @@
             MensajeAlerta = "No se pudo generar el PDF: faltan los datos reales del paciente.";
             return;
         }
-        var pdfBytes = GenerarRecetaPdf();
+        var pdfBytes = await GenerarRecetaPdfAsync();
         await JS.InvokeVoidAsync("descargarArchivoBase64", NombreRecetaPdf, "application/pdf", Convert.ToBase64String(pdfBytes));
     }
 
     private string NombreRecetaPdf => $"Receta_e-ForVets_Orden_{IdOrden}.pdf";
 
-    private byte[] GenerarRecetaPdf()
+    private async Task<byte[]> GenerarRecetaPdfAsync()
     {
         var pac = Paciente ?? throw new InvalidOperationException("No se ha seleccionado un paciente.");
         var itemsPdf = ItemsReceta;
@@ -746,6 +746,6 @@
             .Where(aviso => aviso.EstaVigente(HoyClinica) && itemsPdf.Any(aviso.AplicaA))
             .Select(aviso => $"No administrar {aviso.Medicamento}. {aviso.Motivo}");
         indicacionesPdf = string.Join("\n\n", avisosVigentes.Append(indicacionesPdf).Where(texto => !string.IsNullOrWhiteSpace(texto)));
-        return ReportService.GenerarRecetaMedicaPdf(pac, itemsPdf, DiagnosticosOrden, indicacionesPdf);
+        return await ReportService.GenerarRecetaMedicaPdfAsync(pac, itemsPdf, DiagnosticosOrden, indicacionesPdf);
     }
 }

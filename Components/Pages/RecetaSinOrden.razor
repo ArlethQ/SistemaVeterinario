@@ -24,7 +24,7 @@
                                 Tutor="@cabecera.Cliente" Empresa="@cabecera.EmpresaEmisora"
                                 Referencia="@($"Receta #{cabecera.IdFicha}")" Fecha="@cabecera.Fecha"
                                 Habilitado="@(!cargando && !guardando && cabecera.IdFicha > 0 && medicamentos.Count > 0 && diagnosticos.Count > 0)"
-                                NombreArchivo="@NombreRecetaPdf" GenerarPdf="GenerarRecetaPdf" />
+                                NombreArchivo="@NombreRecetaPdf" GenerarPdf="GenerarRecetaPdfAsync" />
         </div>
     </header>
 
@@ -183,7 +183,7 @@
                                     {
                                         <FirmaDocumentoClinico @key="cabecera.IdFicha" Nhcl="cabecera.Nhcl" DocumentoId="cabecera.IdFicha"
                                             Tipo="TipoDocumentoFirma.RecetaExterna" Titulo="Firma de la receta sin orden"
-                                            PrepararPdf="@(() => Task.FromResult(GenerarRecetaPdf()))" />
+                                            PrepararPdf="GenerarRecetaPdfAsync" />
                                     }
                                 </div>
                                 <button class="btn btn-sm btn-danger app-doc-action app-doc-pdf" disabled="@(medicamentos.Count == 0 || diagnosticos.Count == 0)" @onclick="DescargarPdfAsync"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Generar receta PDF</button>
@@ -398,12 +398,12 @@
     private async Task DescargarPdfAsync()
     {
         if (diagnosticos.Count == 0 || medicamentos.Count == 0) { esError = true; mensaje = "La receta necesita al menos un diagnóstico y un medicamento."; return; }
-        await JS.InvokeVoidAsync("descargarArchivoBase64", NombreRecetaPdf, "application/pdf", Convert.ToBase64String(GenerarRecetaPdf()));
+        await JS.InvokeVoidAsync("descargarArchivoBase64", NombreRecetaPdf, "application/pdf", Convert.ToBase64String(await GenerarRecetaPdfAsync()));
     }
 
     private string NombreRecetaPdf => $"Receta_Externa_{cabecera.IdFicha}_NHCL_{cabecera.Nhcl}.pdf";
 
-    private byte[] GenerarRecetaPdf()
+    private async Task<byte[]> GenerarRecetaPdfAsync()
     {
         var p = paciente;
         var encabezado = new PacienteHeaderDto
@@ -418,7 +418,7 @@
             var hoy = DateTime.Today; var anios = hoy.Year - nacimiento.Year; if (nacimiento.Date > hoy.AddYears(-anios)) anios--;
             encabezado.EdadAnios = Math.Max(0, anios); encabezado.EdadMeses = Math.Max(0, ((hoy.Year - nacimiento.Year) * 12 + hoy.Month - nacimiento.Month) % 12);
         }
-        return ReportService.GenerarRecetaMedicaPdf(encabezado, medicamentos, diagnosticos, cabecera.IndicacionesGenerales, $"RECETA EXTERNA #{cabecera.IdFicha}", cabecera.Fecha);
+        return await ReportService.GenerarRecetaMedicaPdfAsync(encabezado, medicamentos, diagnosticos, cabecera.IndicacionesGenerales, $"RECETA EXTERNA #{cabecera.IdFicha}", cabecera.Fecha);
     }
 
     private static string NumeroALetras(int numero) => numero switch

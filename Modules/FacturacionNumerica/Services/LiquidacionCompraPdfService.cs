@@ -18,6 +18,7 @@ public sealed class LiquidacionCompraPdfService : ILiquidacionCompraPdfService
 {
     private static readonly CultureInfo Cultura = new("es-EC");
     private readonly IWebHostEnvironment _environment;
+    private readonly IIdentidadComprobantes? _identidadComprobantes;
 
     private const float FuenteBasePdf = 8.2f;
     private const float FuenteEtiquetaPdf = 7.2f;
@@ -32,9 +33,10 @@ public sealed class LiquidacionCompraPdfService : ILiquidacionCompraPdfService
             .FontSize(FuenteBasePdf)
             .LineHeight(1.1f);
 
-    public LiquidacionCompraPdfService(IWebHostEnvironment environment)
+    public LiquidacionCompraPdfService(IWebHostEnvironment environment, IIdentidadComprobantes? identidadComprobantes = null)
     {
         _environment = environment;
+        _identidadComprobantes = identidadComprobantes;
     }
 
     public Task<string> GenerarPdfLiquidacionAsync(LiquidacionCompraPreviewDto preview, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
@@ -57,7 +59,8 @@ public sealed class LiquidacionCompraPdfService : ILiquidacionCompraPdfService
 
     private IDocument CrearDocumento(LiquidacionCompraPreviewDto preview, FormatoImpresionDocumento formato)
     {
-        var logoEmisor = CargarLogoEmisor(preview.LogoEmisor);
+        var identidad = _identidadComprobantes?.Obtener(preview.IdEmpresa);
+        var logoEmisor = identidad?.Logo ?? CargarLogoEmisor(preview.LogoEmisor);
         var lineas = ConstruirLineas(preview);
 
         return QuestPDF.Fluent.Document.Create(container =>
@@ -67,7 +70,7 @@ public sealed class LiquidacionCompraPdfService : ILiquidacionCompraPdfService
                 if (formato.EsTermico())
                 {
                     ThermalPdfComposer.ConfigurePage(page, formato);
-                    page.Content().Element(content => ThermalPdfComposer.ComposeTicket(content, ConstruirTicketTermico(preview, lineas)));
+                    page.Content().Element(content => ThermalPdfComposer.ComposeTicket(content, ConstruirTicketTermico(preview, lineas), identidad));
                 }
                 else
                 {
@@ -76,7 +79,8 @@ public sealed class LiquidacionCompraPdfService : ILiquidacionCompraPdfService
                     page.PageColor(Colors.White);
                     page.DefaultTextStyle(EstiloBasePdf);
 
-                    page.Header().Element(header => ComponerEncabezado(header, preview, logoEmisor));
+                    page.Header().Element(header => IdentidadComprobante.ComponerEncabezado(header, identidad, preview.RazonSocialEmisor,
+                        documento => ComponerEncabezado(documento, preview, logoEmisor)));
                     page.Content().Element(content => ComponerContenido(content, preview, lineas));
                     page.Footer().Element(ComponerPie);
                 }

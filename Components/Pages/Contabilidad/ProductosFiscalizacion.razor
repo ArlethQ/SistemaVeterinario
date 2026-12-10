@@ -12,6 +12,7 @@
 @using Simetric.Models.EContax
 @using Simetric.Services.EContax
 @inject IDbContextFactory<AppDbContext> DbFactory
+@inject IdentidadDocumentosService IdentidadDocumentos
 @inject EContaxTenantService TenantService
 @inject AuthenticationStateProvider AuthStateProvider
 @inject HosvetKardex.Web.Services.SessionStateService Session
@@ -805,6 +806,7 @@
             var conStock = resumen.Count(r => r.StockActual > 0);
             var fechaGen = DateTime.Now.ToString("dd/MM/yyyy HH:mm");
 
+            var identidad = await IdentidadDocumentos.ObtenerAsync();
             var pdfBytes = Document.Create(container =>
             {
                 container.Page(page =>
@@ -815,6 +817,7 @@
 
                     page.Header().Column(col =>
                     {
+                        ReportExportService.AgregarIdentidad(col, identidad);
                         col.Item().Background("#0f3a60").Padding(10).Row(row =>
                         {
                             row.RelativeItem().Column(c =>

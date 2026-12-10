@@ -50,6 +50,7 @@ namespace Simetric.ViewModels
 
     public class EstadoCuentaDetalleVM
     {
+        public int? IdEmpresa { get; set; }
         public int IdCliente { get; set; }
         public string NombreCliente { get; set; } = string.Empty;
         public string NumeroIdentificacion { get; set; } = string.Empty;

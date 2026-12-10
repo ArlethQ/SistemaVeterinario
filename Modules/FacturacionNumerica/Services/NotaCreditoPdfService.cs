@@ -31,10 +31,12 @@ public sealed class NotaCreditoPdfService : INotaCreditoPdfService
     private const float SpacingBloquePdf = 3f;
     private const float AlturaMinimaInfoEmisorPdf = 180f;
     private readonly IWebHostEnvironment _environment;
+    private readonly IIdentidadComprobantes? _identidadComprobantes;
 
-    public NotaCreditoPdfService(IWebHostEnvironment environment)
+    public NotaCreditoPdfService(IWebHostEnvironment environment, IIdentidadComprobantes? identidadComprobantes = null)
     {
         _environment = environment;
+        _identidadComprobantes = identidadComprobantes;
     }
 
     public Task<string> GenerarPdfNotaCreditoAsync(NotaCreditoDetalleViewDto notaCreditoView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
@@ -51,7 +53,8 @@ public sealed class NotaCreditoPdfService : INotaCreditoPdfService
         var numero = LimpiarSegmentoArchivo(notaCreditoView.NotaCredito.NumNotaCredito, notaCreditoView.NotaCredito.Sec.ToString(Cultura));
         var rutaPdf = Path.Combine(carpeta, $"{ruc}_04_{numero.PadLeft(9, '0')}{formato.ObtenerSufijoArchivo()}.pdf");
 
-        var logoSistema = CargarLogoDocumento(notaCreditoView.Emisor);
+        var identidad = _identidadComprobantes?.Obtener(notaCreditoView.Emisor?.IdEmpresa);
+        var logoSistema = identidad?.Logo ?? CargarLogoDocumento(notaCreditoView.Emisor);
 
         Document.Create(container =>
         {
@@ -60,7 +63,7 @@ public sealed class NotaCreditoPdfService : INotaCreditoPdfService
                 if (formato.EsTermico())
                 {
                     ThermalPdfComposer.ConfigurePage(page, formato);
-                    page.Content().Element(content => ThermalPdfComposer.ComposeTicket(content, ConstruirTicketTermico(notaCreditoView)));
+                    page.Content().Element(content => ThermalPdfComposer.ComposeTicket(content, ConstruirTicketTermico(notaCreditoView), identidad));
                 }
                 else
                 {
@@ -69,7 +72,8 @@ public sealed class NotaCreditoPdfService : INotaCreditoPdfService
                     page.PageColor(Colors.White);
                     page.DefaultTextStyle(EstiloBasePdf);
 
-                    page.Header().Element(header => ComponerEncabezado(header, notaCreditoView, logoSistema));
+                    page.Header().Element(header => IdentidadComprobante.ComponerEncabezado(header, identidad, notaCreditoView.Emisor?.RazonSocial,
+                        documento => ComponerEncabezado(documento, notaCreditoView, logoSistema)));
                     page.Content().Element(content => ComponerContenido(content, notaCreditoView));
                     page.Footer().Element(ComponerPie);
                 }
@@ -84,7 +88,8 @@ public sealed class NotaCreditoPdfService : INotaCreditoPdfService
         if (notaCreditoView?.NotaCredito == null)
             throw new InvalidOperationException("No se encontró la información necesaria para generar el PDF temporal de la nota de crédito.");
 
-        var logoSistema = CargarLogoDocumento(notaCreditoView.Emisor);
+        var identidad = _identidadComprobantes?.Obtener(notaCreditoView.Emisor?.IdEmpresa);
+        var logoSistema = identidad?.Logo ?? CargarLogoDocumento(notaCreditoView.Emisor);
 
         return Document.Create(container =>
         {
@@ -93,7 +98,7 @@ public sealed class NotaCreditoPdfService : INotaCreditoPdfService
                 if (formato.EsTermico())
                 {
                     ThermalPdfComposer.ConfigurePage(page, formato);
-                    page.Content().Element(content => ThermalPdfComposer.ComposeTicket(content, ConstruirTicketTermico(notaCreditoView)));
+                    page.Content().Element(content => ThermalPdfComposer.ComposeTicket(content, ConstruirTicketTermico(notaCreditoView), identidad));
                 }
                 else
                 {
@@ -102,7 +107,8 @@ public sealed class NotaCreditoPdfService : INotaCreditoPdfService
                     page.PageColor(Colors.White);
                     page.DefaultTextStyle(EstiloBasePdf);
 
-                    page.Header().Element(header => ComponerEncabezado(header, notaCreditoView, logoSistema));
+                    page.Header().Element(header => IdentidadComprobante.ComponerEncabezado(header, identidad, notaCreditoView.Emisor?.RazonSocial,
+                        documento => ComponerEncabezado(documento, notaCreditoView, logoSistema)));
                     page.Content().Element(content => ComponerContenido(content, notaCreditoView));
                     page.Footer().Element(ComponerPie);
                 }

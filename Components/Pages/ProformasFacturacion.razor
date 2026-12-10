@@ -631,7 +631,7 @@
     private async Task ExportarProformaPdfAsync()
     {
         if (_proformaActual == null) return;
-        var bytes = ReportService.GenerarProformaConsolidadaPdf(_proformaActual);
+        var bytes = await ReportService.GenerarProformaConsolidadaPdfAsync(_proformaActual);
         var base64 = Convert.ToBase64String(bytes);
         await JS.InvokeVoidAsync("eval", $"{{ const a = document.createElement('a'); a.href = 'data:application/pdf;base64,{base64}'; a.download = 'Proforma_{_proformaActual.IdOrden}.pdf'; a.click(); }}");
     }

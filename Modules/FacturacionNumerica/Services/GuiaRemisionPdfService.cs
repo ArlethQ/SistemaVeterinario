@@ -23,10 +23,12 @@ public sealed class GuiaRemisionPdfService : IGuiaRemisionPdfService
     private const float PaddingBloque = 7f;
     private const float AlturaMinimaInfoEmisor = 180f;
     private readonly IWebHostEnvironment _environment;
+    private readonly IIdentidadComprobantes? _identidadComprobantes;
 
-    public GuiaRemisionPdfService(IWebHostEnvironment environment)
+    public GuiaRemisionPdfService(IWebHostEnvironment environment, IIdentidadComprobantes? identidadComprobantes = null)
     {
         _environment = environment;
+        _identidadComprobantes = identidadComprobantes;
     }
 
     public Task<string> GenerarPdfGuiaRemisionAsync(GuiaRemisionDetalleViewDto view, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
@@ -50,7 +52,8 @@ public sealed class GuiaRemisionPdfService : IGuiaRemisionPdfService
 
     private IDocument CrearDocumento(GuiaRemisionDetalleViewDto view, FormatoImpresionDocumento formato)
     {
-        var logoBytes = CargarLogoEmisor(view.Emisor?.LogoImagen);
+        var identidad = _identidadComprobantes?.Obtener(view.Guia.IdEmpresa ?? view.Emisor?.IdEmpresa);
+        var logoBytes = identidad?.Logo ?? CargarLogoEmisor(view.Emisor?.LogoImagen);
 
         return Document.Create(container =>
         {
@@ -59,7 +62,7 @@ public sealed class GuiaRemisionPdfService : IGuiaRemisionPdfService
                 if (formato.EsTermico())
                 {
                     ThermalPdfComposer.ConfigurePage(page, formato);
-                    page.Content().Element(content => ThermalPdfComposer.ComposeTicket(content, ConstruirTicketTermico(view)));
+                    page.Content().Element(content => ThermalPdfComposer.ComposeTicket(content, ConstruirTicketTermico(view), identidad));
                 }
                 else
                 {
@@ -68,7 +71,8 @@ public sealed class GuiaRemisionPdfService : IGuiaRemisionPdfService
                     page.PageColor(Colors.White);
                     page.DefaultTextStyle(EstiloBase);
 
-                    page.Header().Element(header => ComponerEncabezado(header, view, logoBytes));
+                    page.Header().Element(header => IdentidadComprobante.ComponerEncabezado(header, identidad, view.Emisor?.RazonSocial,
+                        documento => ComponerEncabezado(documento, view, logoBytes)));
                     page.Content().Element(content => ComponerContenido(content, view));
                     page.Footer().Element(ComponerPie);
                 }

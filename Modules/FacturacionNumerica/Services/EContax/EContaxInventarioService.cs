@@ -917,6 +917,7 @@ public sealed class EContaxInventarioService
 
         return new EContaxInventarioReporteDto
         {
+            IdEmpresa = actor.IdEmpresa,
             Sucursales = actor.EsJefeEmpresa ? sucursales : sucursales.Where(x => x.IdSucursal == actor.IdSucursal).ToList(),
             Movimientos = movimientos,
             TotalEntradas = movimientos.Where(x => EsEntradaReporte(x.TipoMovimiento)).Sum(x => x.Cantidad),

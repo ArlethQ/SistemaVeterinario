@@ -655,7 +655,7 @@
             var ficha = await tFicha;
             if (string.IsNullOrWhiteSpace(ficha.UserNombre)) ficha.UserNombre = item.Medico;
 
-            var pdfBytes = ReportService.GenerarFichaMedicaPdf(pac, ficha, await tDiags, await tRec);
+            var pdfBytes = await ReportService.GenerarFichaMedicaPdfAsync(pac, ficha, await tDiags, await tRec);
             var fileName = $"FichaMedica_Orden_{item.Orden}_NHCL_{item.Nhcl}.pdf";
             await JS.InvokeVoidAsync("hosvetDownloadFile", fileName, "application/pdf", Convert.ToBase64String(pdfBytes));
         }
@@ -710,7 +710,7 @@
                 });
             }
 
-            var pdfBytes = ReportService.GenerarFichasMedicasLotePdf(_paciente, lote);
+            var pdfBytes = await ReportService.GenerarFichasMedicasLotePdfAsync(_paciente, lote);
             var fileName = $"Expediente_Fichas_NHCL_{_paciente.Nhcl}_{DateTime.Now:yyyyMMdd_HHmm}.pdf";
             await JS.InvokeVoidAsync("hosvetDownloadFile", fileName, "application/pdf", Convert.ToBase64String(pdfBytes));
 

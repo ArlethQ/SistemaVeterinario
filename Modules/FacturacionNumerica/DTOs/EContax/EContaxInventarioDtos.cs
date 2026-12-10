@@ -207,6 +207,7 @@ public sealed class EContaxInventarioReporteMovimientoDto
 
 public sealed class EContaxInventarioReporteDto
 {
+    public int? IdEmpresa { get; set; }
     public DateTime GeneradoEn { get; set; } = DateTime.Now;
     public decimal TotalEntradas { get; set; }
     public decimal TotalSalidas { get; set; }

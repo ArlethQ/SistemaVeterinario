@@ -9,10 +9,10 @@ namespace Simetric.Services.EContax;
 public interface IEContaxInventarioReportePdfService
 {
     byte[] Generar(EContaxInventarioReporteDto reporte);
-    byte[] GenerarComprobanteMovimiento(EContaxInventarioReporteMovimientoDto movimiento);
+    byte[] GenerarComprobanteMovimiento(EContaxInventarioReporteMovimientoDto movimiento, int? idEmpresa = null);
 }
 
-public sealed class EContaxInventarioReportePdfService : IEContaxInventarioReportePdfService
+public sealed class EContaxInventarioReportePdfService(IIdentidadComprobantes? identidadComprobantes = null) : IEContaxInventarioReportePdfService
 {
     private static readonly CultureInfo Cultura = new("es-EC");
 
@@ -21,6 +21,7 @@ public sealed class EContaxInventarioReportePdfService : IEContaxInventarioRepor
         if (reporte.Movimientos.Count == 0)
             throw new InvalidOperationException("No hay movimientos filtrados para exportar.");
 
+        var identidad = identidadComprobantes?.Obtener(reporte.IdEmpresa);
         return Document.Create(container =>
         {
             container.Page(page =>
@@ -30,6 +31,7 @@ public sealed class EContaxInventarioReportePdfService : IEContaxInventarioRepor
                 page.DefaultTextStyle(x => x.FontSize(7).FontColor(Colors.Grey.Darken4));
                 page.Header().Column(column =>
                 {
+                    AgregarIdentidad(column, identidad);
                     column.Item().Text("REPORTE DE INVENTARIO").FontSize(18).SemiBold().FontColor("#0B5B97");
                     column.Item().PaddingTop(3).Text($"Generado: {reporte.GeneradoEn:dd/MM/yyyy HH:mm}");
                 });
@@ -77,8 +79,9 @@ public sealed class EContaxInventarioReportePdfService : IEContaxInventarioRepor
         }).GeneratePdf();
     }
 
-    public byte[] GenerarComprobanteMovimiento(EContaxInventarioReporteMovimientoDto m)
+    public byte[] GenerarComprobanteMovimiento(EContaxInventarioReporteMovimientoDto m, int? idEmpresa = null)
     {
+        var identidad = identidadComprobantes?.Obtener(idEmpresa);
         return Document.Create(container =>
         {
             container.Page(page =>
@@ -89,6 +92,7 @@ public sealed class EContaxInventarioReportePdfService : IEContaxInventarioRepor
 
                 page.Header().Column(col =>
                 {
+                    AgregarIdentidad(col, identidad);
                     col.Item().Text($"COMPROBANTE DE {m.TipoMovimiento}").FontSize(16).SemiBold().FontColor("#0B5B97");
                     col.Item().PaddingTop(3).Text($"Referencia: {m.Referencia ?? "-"}  ·  Fecha: {m.FechaMovimiento.ToLocalTime():dd/MM/yyyy HH:mm}").FontSize(9).FontColor(Colors.Grey.Darken2);
                 });
@@ -147,5 +151,13 @@ public sealed class EContaxInventarioReportePdfService : IEContaxInventarioRepor
                 page.Footer().AlignRight().Text($"e-ForVets · Generado {DateTime.Now:dd/MM/yyyy HH:mm}").FontSize(8).FontColor(Colors.Grey.Darken1);
             });
         }).GeneratePdf();
+    }
+
+    private static void AgregarIdentidad(ColumnDescriptor columna, IdentidadComprobante? identidad)
+    {
+        if (identidad?.Logo is { } logo)
+            columna.Item().Width(90).Height(38).Image(logo).FitArea();
+        if (!string.IsNullOrWhiteSpace(identidad?.Nombre))
+            columna.Item().Text(identidad.Nombre).Bold().FontSize(11);
     }
 }

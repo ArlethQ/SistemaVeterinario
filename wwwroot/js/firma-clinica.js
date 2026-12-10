@@ -19,11 +19,11 @@ function cargarConversor() {
     return cargandoConversor;
 }
 
-export async function generarPdf(titulo, html) {
+export async function generarPdf(titulo, html, identidad = "") {
     const plantilla = document.createElement("template");
     plantilla.innerHTML = html;
     const etiquetas = new Set("P DIV SPAN BR HR STRONG B EM I U S STRIKE H1 H2 H3 H4 UL OL LI TABLE THEAD TBODY TR TH TD IMG FIGURE FIGCAPTION BLOCKQUOTE SUB SUP FONT".split(" "));
-    const estilos = "font-size font-family font-weight font-style text-decoration color background-color text-align vertical-align width height max-width margin-left margin-right float border border-collapse padding".split(" ");
+    const estilos = "font-size font-family font-weight font-style text-decoration color background-color text-align vertical-align width height max-width max-height margin-left margin-right float border border-collapse padding".split(" ");
     for (const nodo of plantilla.content.querySelectorAll("*")) {
         if (!etiquetas.has(nodo.tagName)) {
             if (["SCRIPT", "STYLE", "IFRAME", "OBJECT", "EMBED", "SVG", "MATH"].includes(nodo.tagName))
@@ -53,13 +53,14 @@ export async function generarPdf(titulo, html) {
     const encabezado = document.createElement("h1");
     encabezado.style.fontSize = "16pt";
     encabezado.textContent = titulo;
+    for (const imagen of plantilla.content.querySelectorAll("img")) imagen.style.maxWidth ||= "100%";
+    contenido.insertAdjacentHTML("afterbegin", identidad);
     contenido.append(encabezado, plantilla.content);
-    for (const imagen of contenido.querySelectorAll("img")) imagen.style.maxWidth = "100%";
     const html2pdf = await cargarConversor();
     return await html2pdf().set({
         margin: [15, 20],
         image: { type: "jpeg", quality: 0.95 },
-        html2canvas: { scale: 2, logging: false },
+        html2canvas: { scale: 2, logging: false, backgroundColor: "#ffffff" },
         jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
         pagebreak: { mode: ["css", "legacy"], avoid: ["tr", "img"] }
     }).from(contenido).outputPdf("blob");
