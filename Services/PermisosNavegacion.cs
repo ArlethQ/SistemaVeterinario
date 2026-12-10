@@ -21,7 +21,8 @@ public sealed class PermisosNavegacion(int rol, IEnumerable<MenuItemModel> menus
                 _rutas.Contains("contabilidad/compras/importar-xml") ||
                 _rutas.Contains("contabilidad/facturacion/retenciones-generadas");
 
-        return clave is "dashboard" or "farmacia" or "mi-perfil" || _rutas.Contains(clave);
+        return clave is "dashboard" or "farmacia" or "mi-perfil" || _rutas.Contains(clave) ||
+            (clave == "contabilidad/saldo-documentos" && _rutas.Contains("contabilidad/compra-documentos"));
     }
 
     public static bool EsVistaAsignable(string ruta) => Normalizar(ruta) is not

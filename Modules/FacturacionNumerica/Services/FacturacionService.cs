@@ -1591,11 +1591,14 @@ namespace Simetric.Services
 
                         await _facturaStoredProcedureBootstrapService.EnsureSchemaAsync();
 
+                        if (_emisionControlService.SaldoPorEmpresa && !estadoEmision.PlanIlimitadoActivo)
+                            await _emisionControlService.ConsumirDocumentoValidadoAsync(context, idUsuario);
+
                         factura.Codfactura = await EjecutarGuardarFacturaStoredProcedureAsync(
                             context,
                             transaction,
                             usuarioContexto.IdUsuarioTitularCuenta,
-                            estadoEmision.PlanIlimitadoActivo,
+                            estadoEmision.PlanIlimitadoActivo || _emisionControlService.SaldoPorEmpresa,
                             factura,
                             detalles);
 

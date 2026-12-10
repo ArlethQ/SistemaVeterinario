@@ -103,6 +103,7 @@ namespace Simetric.Data
         public DbSet<EContaxRol> EContaxRoles { get; set; }
         public DbSet<EContaxMenu> EContaxMenus { get; set; }
         public DbSet<EContaxEmpresa> EContaxEmpresas { get; set; }
+        public DbSet<CuentaDocumentosEmpresa> CuentasDocumentosEmpresa { get; set; }
         public DbSet<EContaxSucursal> EContaxSucursales { get; set; }
         public DbSet<EContaxBodega> EContaxBodegas { get; set; }
         public DbSet<EContaxUsuarioContexto> EContaxUsuariosContexto { get; set; }

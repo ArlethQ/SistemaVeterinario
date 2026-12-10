@@ -8,6 +8,20 @@ public static class AlcanceCuentaVeterinaria
 {
     private const int BaseUsuario = 1_000_000;
 
+    internal static async Task<int> ObtenerEmpresaDocumentosAsync(AppDbContext context, int usuario)
+    {
+        if (usuario > BaseUsuario)
+            return await context.Database.SqlQuery<int>($"""
+                SELECT e.idEmpresa AS [Value] FROM dbo.vt_localidades l
+                JOIN dbo.EMPRESA e ON e.idEmpresa = l.idEmpresa AND e.estado = 1
+                WHERE l.loc_id = {usuario - BaseUsuario} AND ISNULL(l.loc_estado, 'A') = 'A'
+                """).FirstOrDefaultAsync();
+
+        var empresas = await context.EContaxEmpresas.AsNoTracking()
+            .Where(e => e.Estado && e.IdTitular == usuario).Select(e => e.IdEmpresa).Take(2).ToArrayAsync();
+        return empresas.Length == 1 ? empresas[0] : 0;
+    }
+
     internal static Task<int> ObtenerTitularDeSaldoAsync(AppDbContext context, int usuario) => usuario <= BaseUsuario
         ? Task.FromResult(0)
         : context.Database.SqlQuery<int>($"""

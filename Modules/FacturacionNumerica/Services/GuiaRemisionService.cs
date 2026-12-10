@@ -516,6 +516,9 @@ namespace Simetric.Services
                     }
                     await context.SaveChangesAsync();
 
+                    if (_emisionControlService.SaldoPorEmpresa && codEmisor != EmisorSistemaService.CodigoEmisorBackOffice)
+                        await _emisionControlService.ConsumirDocumentoValidadoAsync(context, idUsuario);
+
                     try
                     {
                         var xml = GenerarXml(guiaDb, destinatarioDb, detallesDb, transportistaDb, emisorDb);
@@ -531,7 +534,7 @@ namespace Simetric.Services
                     try
                     {
                         await using var postCommitContext = await _dbFactory.CreateDbContextAsync();
-                        if (codEmisor != EmisorSistemaService.CodigoEmisorBackOffice)
+                        if (!_emisionControlService.SaldoPorEmpresa && codEmisor != EmisorSistemaService.CodigoEmisorBackOffice)
                             await _emisionControlService.ConsumirDocumentoValidadoAsync(postCommitContext, idUsuario);
                     }
                     catch (Exception ex)

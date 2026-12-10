@@ -614,6 +614,7 @@ public class AuthService : IAuthService
                 (911, 'Importar compra / retención', 9, 'compras/importar-xml'),
                 (912, 'Retenciones', 9, 'facturacion/retenciones-generadas'),
                 (913, 'Recargar documentos', 9, 'contabilidad/compra-documentos'),
+                (1217, 'Ver saldo de documentos', 9, 'contabilidad/saldo-documentos'),
                 (914, 'Liquidación de compra', 9, 'compras/nueva-liquidacion'),
                 (915, 'Liquidaciones emitidas', 9, 'compras/liquidaciones-generadas'),
                 (916, 'Configurar emisor', 9, 'facturacion/configuracion/emisor'),
@@ -1663,6 +1664,7 @@ public class AuthService : IAuthService
         AddItem("Firma", "facturacion/configuracion/firma", factConf);
         AddItem("Cajas y secuencias", "facturacion/configuracion/caja", factConf);
         AddItem("Recargar documentos", "contabilidad/compra-documentos", factConf);
+        AddItem("Ver saldo de documentos", "contabilidad/saldo-documentos", factConf);
 
         // Administración: Contabilidad
         var contabilidad = AddItem("Contabilidad", "", "0");

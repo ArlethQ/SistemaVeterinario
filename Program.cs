@@ -142,6 +142,7 @@ var numericaConnection = builder.Configuration.GetConnectionString("VeterinariaC
 if (numericaConnection.StartsWith("ConnectionString=", StringComparison.OrdinalIgnoreCase))
     numericaConnection = numericaConnection["ConnectionString=".Length..];
 builder.Configuration["ConnectionStrings:DefaultConnection"] = numericaConnection;
+builder.Configuration["Documentos:SaldoPorEmpresa"] = "true";
 
 builder.Services.AddDbContextFactory<AppDbContext>(options =>
     options.UseSqlServer(numericaConnection, sql => sql.EnableRetryOnFailure(2)));
@@ -179,6 +180,7 @@ builder.Services.AddScoped<TipoClienteService>();
 builder.Services.AddScoped<ClienteService>();
 builder.Services.AddScoped<PagoService>();
 builder.Services.AddScoped<RecargasDocumentosService>();
+builder.Services.AddHostedService<ConciliacionTransferenciasDocumentos>();
 builder.Services.AddScoped<IUsuarioService, UsuarioService>();
 builder.Services.AddScoped<IProveedorService, ProveedorService>();
 builder.Services.AddScoped<AbonoService>();

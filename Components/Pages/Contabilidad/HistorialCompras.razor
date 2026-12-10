@@ -2,14 +2,15 @@
 @layout Simetric.Components.Layout.MainLayout
 
 @using Microsoft.AspNetCore.Components
-@using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.EntityFrameworkCore
 @using System.Globalization
 @using System.Text.Json
 @using Simetric.Data
 @using Simetric.DTOs
 
-@inject AuthenticationStateProvider AuthStateProvider
+@inject SessionStateService Sesion
+@inject ISqlDataService Datos
+@inject NumericaBackOfficeService BackOffice
 @inject IDbContextFactory<AppDbContext> DbFactory
 
 <PageTitle>Historial de compras | e-ForVets</PageTitle>
@@ -500,49 +501,31 @@
 
         try
         {
-            var authState = await AuthStateProvider.GetAuthenticationStateAsync();
-            var idClaim = authState.User.FindFirst("IdUsuario")?.Value;
-            var tipoUsuarioClaim = authState.User.FindFirst("IdTipoUsuario")?.Value;
-
-            if (!int.TryParse(idClaim, out var usuarioId) || usuarioId <= 0)
+            await using var context = await DbFactory.CreateDbContextAsync();
+            var cuenta = await RecargasDocumentosService.ResolverCuentaEmpresaAsync(context, Datos, Sesion);
+            if (cuenta.Empresa <= 0)
             {
                 errorCarga = "No fue posible identificar al usuario actual.";
                 return;
             }
 
-            esAdministrador = tipoUsuarioClaim == "2";
-            await using var context = await DbFactory.CreateDbContextAsync();
+            esAdministrador = Sesion.TipoUser == 1;
+            var nombreEmpresa = await context.EContaxEmpresas.Where(e => e.IdEmpresa == cuenta.Empresa)
+                .Select(e => e.Nombre).FirstOrDefaultAsync();
+            var historial = await context.CuentasDocumentosEmpresa.Where(c => c.IdEmpresa == cuenta.Empresa)
+                .Select(c => c.HistorialComprasDocumentosJson).FirstOrDefaultAsync();
 
-            var usuarios = await (esAdministrador
-                    ? context.Usuarios
-                        .AsNoTracking()
-                        .Where(item => item.Estado == true)
-                    : context.Usuarios
-                        .AsNoTracking()
-                        .Where(item => item.IdUsuario == usuarioId))
-                .Select(item => new UsuarioHistorialContexto
-                {
-                    IdUsuario = item.IdUsuario,
-                    NombreCompleto = ((item.Nombres ?? string.Empty) + " " + (item.Apellidos ?? string.Empty)).Trim(),
-                    Email = item.Email,
-                    HistorialComprasDocumentosJson = item.HistorialComprasDocumentosJson
-                })
-                .ToListAsync();
-
-            idsTransferenciasPendientes = (await context.ReporteVentasBackOffice
-                .AsNoTracking()
-                .Where(item => item.Estado == "pendiente" &&
-                               item.Canal.Contains("Transferencia Web") &&
-                               item.Observacion != null)
-                .Select(item => item.Observacion!)
-                .ToListAsync())
+            idsTransferenciasPendientes = (await BackOffice.ObtenerObservacionesTransferenciasPendientesAsync())
                 .Select(ObtenerIdCompraDesdeTransferencia)
                 .Where(id => !string.IsNullOrWhiteSpace(id))
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-            movimientos = usuarios
-                .SelectMany(usuario => LeerHistorialDocumentos(usuario.HistorialComprasDocumentosJson)
-                    .Select(compra => MapearMovimiento(compra, usuario)))
+            movimientos = LeerHistorialDocumentos(historial)
+                .Select(compra => MapearMovimiento(compra, new UsuarioHistorialContexto
+                {
+                    NombreCompleto = nombreEmpresa ?? string.Empty,
+                    Email = compra.EmailDestino
+                }))
                 .OrderByDescending(item => item.Fecha)
                 .ToList();
 
@@ -928,10 +911,8 @@
 
     private sealed class UsuarioHistorialContexto
     {
-        public int IdUsuario { get; init; }
         public string NombreCompleto { get; init; } = string.Empty;
         public string? Email { get; init; }
-        public string? HistorialComprasDocumentosJson { get; init; }
     }
 
     private sealed record PaginationToken(int PageNumber, bool EsSeparador);

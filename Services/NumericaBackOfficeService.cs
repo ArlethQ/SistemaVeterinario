@@ -41,7 +41,8 @@ public sealed class NumericaBackOfficeService(IConfiguration configuration)
                    @Estado, @FormaPago, @Observacion, @ComprobanteArchivo
             WHERE @MarcaRecarga IS NULL OR NOT EXISTS (
                 SELECT 1 FROM dbo.REPORTEVENTABACKOFFICE WITH (UPDLOCK, HOLDLOCK)
-                WHERE Producto = @Producto AND FormaPago = @FormaPago AND Observacion LIKE @MarcaRecarga + '%');
+                WHERE Producto = @Producto AND FormaPago = @FormaPago
+                  AND LEFT(Observacion, LEN(@MarcaRecarga)) = @MarcaRecarga);
             """;
         command.Parameters.AddWithValue("@Cliente", venta.Cliente);
         command.Parameters.AddWithValue("@Producto", venta.Producto);
@@ -77,6 +78,34 @@ public sealed class NumericaBackOfficeService(IConfiguration configuration)
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken)) observaciones.Add(reader.GetString(0));
         return observaciones;
+    }
+
+    internal async Task<string?> ObtenerEstadoTransferenciaAsync(string idCompra, decimal monto, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParseExact(idCompra, "N", out var id)) return null;
+
+        await using var connection = new SqlConnection(ConnectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT TOP (2) LOWER(TRIM(Estado)) FROM dbo.REPORTEVENTABACKOFFICE
+            WHERE Producto = N'E-FORVETS' AND Canal = N'Transferencia Web'
+              AND FormaPago = N'Transferencia Bancaria' AND Valor = @Monto
+              AND LEFT(Observacion, LEN(@Marca)) = @Marca;
+            """;
+        command.Parameters.AddWithValue("@Marca", $"[CompraDocs:{id:N}]");
+        command.Parameters.AddWithValue("@Monto", monto);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken) || reader.IsDBNull(0)) return null;
+        var estado = reader.GetString(0);
+        if (await reader.ReadAsync(cancellationToken)) return null;
+        return estado switch
+        {
+            "pagada" or "aprobada" or "aprobado" => "Aprobado",
+            "rechazada" or "rechazado" => "Rechazado",
+            "anulada" or "anulado" => "Anulado",
+            _ => null
+        };
     }
 
     private static async Task ValidarTablaAsync(SqlConnection connection, CancellationToken cancellationToken)
