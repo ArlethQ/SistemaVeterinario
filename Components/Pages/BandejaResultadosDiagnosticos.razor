@@ -1,6 +1,7 @@
 @page "/diagnostico/bandeja"
 @page "/diagnostico/bandeja/{IdOrden:int}/{Nhcl:int}"
 @inject ILaboratorioImagenService LabService
+@inject IdentidadDocumentosService IdentidadDocumentos
 @inject IConsultaExternaService ConsultaService
 @inject IKardexService KardexService
 @inject IReportExportService ReportService
@@ -372,7 +373,7 @@
                 <InputFile id="@(_editorInformeId + "-imagen")" OnChange="SubirImagenInformeAsync" class="visually-hidden"
                            accept=".png,.jpg,.jpeg" disabled="@(_subiendoArchivo || _guardandoInforme)" />
                 <button type="button" class="results-action" data-editor-id="@_editorInformeId"
-                        onclick="window.hosvetEditor.printDocument(document.getElementById(this.dataset.editorId + '-titulo').value, window.hosvetEditor.getContent(this.dataset.editorId))">
+                        @onclick='() => IdentidadDocumentos.ImprimirEditorAsync(JS, _editorInformeId + "-titulo", _editorInformeId)'>
                     <i class="bi bi-printer" aria-hidden="true"></i> Imprimir / PDF
                 </button>
             </div>
@@ -880,7 +881,7 @@
         var paciente = await KardexService.ObtenerEncabezadoPacienteAsync(orden, informe.Nhcl);
         if (paciente is null || paciente.Nhcl != informe.Nhcl)
             throw new InvalidOperationException("No se encontraron los datos del paciente del informe.");
-        return ReportService.GenerarInformeDiagnosticoPdf(paciente, informe);
+        return await ReportService.GenerarInformeDiagnosticoPdfAsync(paciente, informe);
     }
 
     private async Task ExportarInformePdfAsync(InformeDiagnosticoDto inf, BandejaTrabajoDiagnosticoDto? examen)
@@ -895,7 +896,7 @@
             return;
         }
 
-        var pdfBytes = ReportService.GenerarInformeDiagnosticoPdf(pac, inf);
+        var pdfBytes = await ReportService.GenerarInformeDiagnosticoPdfAsync(pac, inf);
         await JS.InvokeVoidAsync("descargarArchivoBase64", $"Informe_{inf.TipoInforme}_{inf.IdInforme}.pdf", "application/pdf", Convert.ToBase64String(pdfBytes));
     }
 

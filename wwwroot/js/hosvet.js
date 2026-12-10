@@ -45,7 +45,20 @@ window.hosvetDownloadFile = (fileName, contentType, base64Data) => {
 
 window.descargarArchivoBase64 = window.hosvetDownloadFile;
 
-window.hosvetPrintElement = (elementId, orientation = 'portrait') => {
+window.hosvetPrintPage = async (identidad) => {
+    const cabecera = document.createElement("div");
+    cabecera.className = "d-none d-print-block";
+    cabecera.innerHTML = identidad;
+    document.body.prepend(cabecera);
+    try {
+        await Promise.all([...cabecera.querySelectorAll("img")].map(img => img.decode().catch(() => {})));
+        window.print();
+    } finally {
+        cabecera.remove();
+    }
+};
+
+window.hosvetPrintElement = (elementId, orientation = 'portrait', identidad = '') => {
     const originalElement = document.getElementById(elementId);
     if (!originalElement) {
         window.print();
@@ -333,6 +346,7 @@ window.hosvetPrintElement = (elementId, orientation = 'portrait') => {
         "</style>",
         "</head>",
         "<body>",
+        identidad,
         cloned.innerHTML,
         "</body>",
         "</html>"
@@ -428,9 +442,10 @@ window.hosvetEditor = {
         if (!el) return "";
         const copy = el.cloneNode(true);
         for (const field of copy.querySelectorAll("span[data-hosvet-token]")) {
-            field.replaceWith(document.createTextNode(asTemplate
-                ? field.dataset.hosvetToken
-                : field.textContent));
+            const token = field.dataset.hosvetToken;
+            field.replaceWith(token === "[LOGOEMPRESA]"
+                ? document.createComment("hosvet-logo-empresa")
+                : document.createTextNode(asTemplate ? token : field.textContent));
         }
         return copy.innerHTML;
     },
@@ -438,6 +453,14 @@ window.hosvetEditor = {
         const el = document.getElementById(elementId);
         if (el) {
             el.innerHTML = html || "";
+            const comentarios = document.createTreeWalker(el, NodeFilter.SHOW_COMMENT);
+            const camposLogo = [];
+            while (comentarios.nextNode()) {
+                if (comentarios.currentNode.data === "hosvet-logo-empresa")
+                    camposLogo.push(comentarios.currentNode);
+            }
+            for (const campo of camposLogo)
+                campo.replaceWith(this.createToken("[LOGOEMPRESA]", "Logo de la empresa"));
             window.hosvetEditor.initImageResizer(elementId);
         }
     },
@@ -481,13 +504,19 @@ window.hosvetEditor = {
             window.hosvetEditor.selectImage(img);
         }, 80);
     },
-    insertToken: function(elementId, token, value) {
-        const editor = document.getElementById(elementId);
-        if (!editor || !token) return;
+    createToken: function (token, value) {
         const node = document.createElement("span");
         node.dataset.hosvetToken = token;
         node.contentEditable = "false";
         node.textContent = value || "—";
+        if (token === "[LOGOEMPRESA]")
+            node.className = "badge bg-primary-subtle text-primary border";
+        return node;
+    },
+    insertToken: function(elementId, token, value) {
+        const editor = document.getElementById(elementId);
+        if (!editor || !token) return;
+        const node = this.createToken(token, value);
         editor.focus();
         const sel = window.getSelection();
         if (sel && sel.rangeCount > 0 && editor.contains(sel.anchorNode)) {
@@ -1033,6 +1062,12 @@ window.hosvetEditor = {
 
         toolbar.style.top = tbTop + 'px';
         toolbar.style.left = tbLeft + 'px';
+    },
+    getDocument: function (titleId, editorId) {
+        return {
+            titulo: document.getElementById(titleId)?.value || "",
+            html: this.getContent(editorId)
+        };
     },
     printDocument: function(title, html) {
         const printWindow = window.open('', '_blank', 'width=900,height=900');

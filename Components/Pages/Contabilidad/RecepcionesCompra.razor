@@ -10,6 +10,7 @@
 @using Simetric.Services.EContax
 @using HosvetKardex.Web.Services
 @inject HttpClient Http
+@inject IdentidadDocumentosService IdentidadDocumentos
 @inject AuthenticationStateProvider AuthStateProvider
 @inject NavigationManager NavManager
 @inject IJSRuntime JS
@@ -1864,7 +1865,7 @@
         linea.CostoUnitario.HasValue && linea.PrecioUnitarioOrden > 0
             ? $"{(linea.CostoUnitario.Value - linea.PrecioUnitarioOrden) / linea.PrecioUnitarioOrden:P2}"
             : "-";
-    private Task ImprimirAsync() => JS.InvokeVoidAsync("print").AsTask();
+    private Task ImprimirAsync() => IdentidadDocumentos.ImprimirPaginaAsync(JS);
     private async Task CerrarEditorAsync()
     {
         if (guardando)

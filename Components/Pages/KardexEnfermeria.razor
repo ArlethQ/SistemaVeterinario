@@ -1,6 +1,7 @@
 @page "/kardex/enfermeria"
 @page "/kardex/enfermeria/{Orden:int}/{Nhcl:int}"
 @inject IKardexService KardexService
+@inject IdentidadDocumentosService IdentidadDocumentos
 @inject IInventarioService InventarioService
 @inject IQuirofanoService QuirofanoService
 @inject IFarmaciaService FarmaciaService
@@ -843,7 +844,7 @@ else
             {
                 await CargarDatosPacienteYKardexAsync();
             }
-            var pdfBytes = ReportService.GenerarKardexPdf(_paciente, _sabana, _registros);
+            var pdfBytes = await ReportService.GenerarKardexPdfAsync(_paciente, _sabana, _registros);
             var base64 = Convert.ToBase64String(pdfBytes);
             await JS.InvokeVoidAsync("hosvetDownloadFile", $"Kardex_Orden_{Orden}_NHCL_{Nhcl}.pdf", "application/pdf", base64);
         }
@@ -892,7 +893,7 @@ else
         _sabana = await KardexService.ConstruirSabanaKardex5DiasAsync(Orden, Nhcl);
         StateHasChanged();
         await Task.Delay(150);
-        await JS.InvokeVoidAsync("hosvetPrintElement", "sabana-kardex-print");
+        await JS.InvokeVoidAsync("hosvetPrintElement", "sabana-kardex-print", "portrait", (await IdentidadDocumentos.ObtenerAsync()).AnteponerA(""));
     }
 
     private void MostrarAlerta(string msg, bool exito)

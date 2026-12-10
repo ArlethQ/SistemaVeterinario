@@ -144,7 +144,7 @@
                         {
                             <FirmaDocumentoClinico @key="IdOrden" Orden="IdOrden" Nhcl="pacienteFirma.Nhcl"
                                 Tipo="TipoDocumentoFirma.EvolucionMedica" Titulo="Firma de evolución médica"
-                                PrepararPdf="@(() => Task.FromResult(ReportService.GenerarEvolucionesPdf(Paciente!, Evoluciones)))" />
+                                PrepararPdf="@(() => ReportService.GenerarEvolucionesPdfAsync(Paciente!, Evoluciones))" />
                         }
                     </div>
                 </div>
@@ -570,7 +570,7 @@
             MensajeAlerta = "No se pudo generar el PDF: faltan los datos reales del paciente.";
             return;
         }
-        var pdfBytes = ReportService.GenerarEvolucionesPdf(pac, Evoluciones);
+        var pdfBytes = await ReportService.GenerarEvolucionesPdfAsync(pac, Evoluciones);
         await JS.InvokeVoidAsync("descargarArchivoBase64", $"Evoluciones_NHCL_{Nhcl}.pdf", "application/pdf", Convert.ToBase64String(pdfBytes));
     }
 }

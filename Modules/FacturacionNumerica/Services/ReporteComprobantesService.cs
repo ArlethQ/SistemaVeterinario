@@ -403,6 +403,7 @@ public sealed class ReporteComprobantesService
 
         return new ReporteComprobantesCargaDto
         {
+            IdEmpresa = emisorActivo?.IdEmpresa,
             NombreEmisor = emisorActivo?.RazonSocial?.Trim()
                 ?? emisorActivo?.NomComercial?.Trim()
                 ?? usuario?.NombreEmpresa?.Trim()
@@ -1054,9 +1055,12 @@ public sealed class ReporteComprobantesPdfService : IReporteComprobantesPdfServi
     private static readonly CultureInfo Cultura = new("es-EC");
     private readonly IWebHostEnvironment _environment;
 
-    public ReporteComprobantesPdfService(IWebHostEnvironment environment)
+    private readonly IIdentidadComprobantes? _identidadComprobantes;
+
+    public ReporteComprobantesPdfService(IWebHostEnvironment environment, IIdentidadComprobantes? identidadComprobantes = null)
     {
         _environment = environment;
+        _identidadComprobantes = identidadComprobantes;
     }
 
     public byte[] GenerarPdf(ReporteComprobantesPdfRequest request)
@@ -1066,8 +1070,8 @@ public sealed class ReporteComprobantesPdfService : IReporteComprobantesPdfServi
             throw new InvalidOperationException("No hay documentos filtrados para exportar.");
         }
 
-        var webRoot = ObtenerWebRootPath();
-        var logo = CargarLogoSistema(webRoot);
+        var identidad = _identidadComprobantes?.Obtener(request.IdEmpresa);
+        var logo = identidad?.Logo ?? CargarLogoSistema(ObtenerWebRootPath());
 
         var totalBase = request.Items.Sum(x => x.BaseImponible);
         var totalIva = request.Items.Sum(x => x.Iva);
@@ -1093,7 +1097,8 @@ public sealed class ReporteComprobantesPdfService : IReporteComprobantesPdfServi
                 page.PageColor(Colors.White);
                 page.DefaultTextStyle(x => x.FontSize(9).FontColor(Colors.Grey.Darken4));
 
-                page.Header().Element(header => ComponerEncabezado(header, request, logo));
+                page.Header().Element(header => IdentidadComprobante.ComponerEncabezado(header, identidad, request.NombreEmisor,
+                    documento => ComponerEncabezado(documento, request, logo)));
                 page.Content().Element(content => ComponerContenido(content, request, porTipo, totalBase, totalIva, totalGeneral));
                 page.Footer()
                     .AlignRight()
@@ -1120,7 +1125,7 @@ public sealed class ReporteComprobantesPdfService : IReporteComprobantesPdfServi
                 {
                     if (logo != null)
                     {
-                        column.Item().MaxWidth(120).Image(logo).FitWidth();
+                        column.Item().Width(120).Height(45).Image(logo).FitArea();
                     }
 
                     column.Item().PaddingTop(logo != null ? 8 : 0).Text("REPORTE CONSOLIDADO DE COMPROBANTES")

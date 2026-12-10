@@ -1,6 +1,7 @@
 @page "/consulta/autorizaciones"
 @page "/consulta/autorizaciones/{IdOrden:int}/{Nhcl:int}"
 @inject IConsultaExternaService ConsultaService
+@inject IdentidadDocumentosService IdentidadDocumentos
 @inject IKardexService KardexService
 @inject IReportExportService ReportService
 @inject FirmaAltaService FirmaClinica
@@ -242,13 +243,18 @@
 
                             <span class="vr mx-1 my-1"></span>
 
-                            <button type="button" class="btn btn-sm btn-white border py-0 px-2 shadow-none text-dark fw-semibold app-doc-action app-doc-print" onmousedown="event.preventDefault()" onclick="window.hosvetEditor.printDocument(document.getElementById('docTituloInput')?.value, window.hosvetEditor.getContent('editorDocVisual'))" title="Imprimir este documento o guardar como PDF">
+                            <button type="button" class="btn btn-sm btn-white border py-0 px-2 shadow-none text-dark fw-semibold app-doc-action app-doc-print" onmousedown="event.preventDefault()" @onclick='() => IdentidadDocumentos.ImprimirEditorAsync(JS, "docTituloInput", "editorDocVisual")' title="Imprimir este documento o guardar como PDF">
                                 <i class="bi bi-printer" aria-hidden="true"></i>Imprimir / PDF
                             </button>
                         </div>
 
                         <div class="d-flex flex-wrap align-items-center gap-1 px-2 py-1 bg-primary bg-opacity-10 border border-top-0 border-bottom-0 small">
                             <span class="fw-semibold text-primary me-1"><i class="bi bi-magic me-1"></i>Campos automáticos:</span>
+                            <button type="button" class="btn btn-xs btn-outline-primary bg-white py-0 px-2"
+                                    style="font-size:0.75rem" onmousedown="event.preventDefault()"
+                                    @onclick='() => JS.InvokeVoidAsync("hosvetEditor.insertToken", "editorDocVisual", "[LOGOEMPRESA]", "Logo de la empresa").AsTask()'>
+                                Usar logo de la empresa
+                            </button>
                             @foreach (var campo in CamposAutomaticosPlantilla)
                             {
                                 <button type="button"
@@ -406,7 +412,7 @@
                         @if (Paciente is { Nhcl: > 0 } pacienteFirma && IdOrden > 0 && !CargandoInicial)
                         {
                             <FirmaDocumentoClinico @key="IdOrden" Orden="IdOrden" Nhcl="pacienteFirma.Nhcl"
-                                PrepararPdf="@(() => Task.FromResult(ReportService.GenerarAltaMedicaPdf(pacienteFirma, AltaForm)))" />
+                                PrepararPdf="@(() => ReportService.GenerarAltaMedicaPdfAsync(pacienteFirma, AltaForm))" />
                         }
                         <button class="btn btn-sm btn-danger app-doc-action app-doc-pdf" @onclick="ExportarAltaPdfAsync">
                             <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>Descargar Plan de Alta PDF
@@ -1008,7 +1014,8 @@
     private async Task<byte[]> GenerarConsentimientoPdfAsync(string titulo, string html)
     {
         await using var modulo = await JS.InvokeAsync<IJSObjectReference>("import", "./js/firma-clinica.js");
-        await using var pdf = await modulo.InvokeAsync<IJSStreamReference>("generarPdf", titulo, html);
+        var (contenido, encabezado) = (await IdentidadDocumentos.ObtenerAsync()).PrepararHtml(html);
+        await using var pdf = await modulo.InvokeAsync<IJSStreamReference>("generarPdf", titulo, contenido, encabezado);
         await using var entrada = await pdf.OpenReadStreamAsync(10 * 1024 * 1024);
         using var salida = new MemoryStream();
         await entrada.CopyToAsync(salida);
@@ -1271,7 +1278,7 @@
                 EsErrorAlerta = true;
                 return;
             }
-            var pdfBytes = ReportService.GenerarAltaMedicaPdf(pac, AltaForm);
+            var pdfBytes = await ReportService.GenerarAltaMedicaPdfAsync(pac, AltaForm);
             await JS.InvokeVoidAsync("descargarArchivoBase64", $"PlanAlta_Orden_{IdOrden}.pdf", "application/pdf", Convert.ToBase64String(pdfBytes));
             MensajeAlerta = "Plan de Alta descargado correctamente en formato PDF.";
             EsErrorAlerta = false;
@@ -1315,7 +1322,7 @@
                 EsErrorAlerta = true;
                 return;
             }
-            await JS.InvokeVoidAsync("hosvetEditor.printDocument", titulo, html);
+            await IdentidadDocumentos.ImprimirHtmlAsync(JS, titulo, html);
         }
         catch (Exception ex)
         {

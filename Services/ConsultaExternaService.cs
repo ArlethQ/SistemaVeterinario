@@ -2895,7 +2895,7 @@ public class ConsultaExternaService : IConsultaExternaService
         if (string.IsNullOrWhiteSpace(plantilla))
         {
             plantilla = @"<h4>CONSENTIMIENTO INFORMADO e-ForVets</h4>
-<p>Yo, <strong>[NOMBRECLIENTE]</strong>, con cÃ©dula de identidad NÂ° <strong>[CEDULA]</strong>, en calidad de propietario/responsable del paciente <strong>[MASCOTA]</strong> (NHCL #[NHCL]), autorizo al equipo mÃ©dico del Hospital de Especialidades Veterinarias la realizaciÃ³n de los procedimientos diagnÃ³sticos, anestÃ©sicos, quirÃºrgicos o terapÃ©uticos explicados.</p>
+<p>Yo, <strong>[NOMBRECLIENTE]</strong>, con cÃ©dula de identidad NÂ° <strong>[CEDULA]</strong>, en calidad de propietario/responsable del paciente <strong>[MASCOTA]</strong> (NHCL #[NHCL]), autorizo al equipo mÃ©dico del centro veterinario la realizaciÃ³n de los procedimientos diagnÃ³sticos, anestÃ©sicos, quirÃºrgicos o terapÃ©uticos explicados.</p>
 <p>Fecha: [FECHAPIE] | TelÃ©fono: [TELEFONOPIE]</p>";
         }
 

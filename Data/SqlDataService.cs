@@ -60,6 +60,10 @@ public class SqlDataService : ISqlDataService
             {
                 using var cmd = connection.CreateCommand();
                 cmd.CommandText = @"
+                    IF OBJECT_ID(N'dbo.EMPRESA', N'U') IS NOT NULL
+                       AND COL_LENGTH(N'dbo.EMPRESA', N'LogoDocumentos') IS NULL
+                        ALTER TABLE dbo.EMPRESA ADD LogoDocumentos varbinary(max) NULL;
+
                     IF OBJECT_ID(N'dbo.vt_certificadosClinicos', N'U') IS NULL
                     BEGIN
                         CREATE TABLE dbo.vt_certificadosClinicos (

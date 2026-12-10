@@ -3,6 +3,7 @@
 @using HosvetKardex.Web.Models
 @using HosvetKardex.Web.Services
 @inject IAdmisionFacturacionService AdmisionService
+@inject IdentidadDocumentosService IdentidadDocumentos
 @inject IKardexService KardexService
 @inject IHospitalizacionService HospitalizacionService
 @inject IReportExportService ReportService
@@ -596,7 +597,6 @@
         <div class="order-drawer-backdrop" @onclick="() => _ordenTicket = null"></div>
         <div class="position-fixed top-50 start-50 translate-middle bg-white rounded-4 shadow-lg border p-4" style="z-index: 1080; width: 380px; max-width: 94vw;">
             <div class="text-center border-bottom pb-3 mb-3">
-                <small class="text-uppercase fw-bold text-primary d-block">Hospital de Especialidades Veterinarias</small>
                 <span class="text-muted small">Comprobante de Orden por Especialidad</span>
                 <div class="my-3 py-2 px-3 bg-primary bg-opacity-10 rounded-3 border border-primary border-opacity-25">
                     <small class="text-uppercase text-primary fw-bold d-block" style="font-size:0.72rem;">ORDEN ASIGNADA</small>
@@ -1105,6 +1105,7 @@
             ? $"Aux. {System.Net.WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(t.Enfermero) ? "Sin asignar" : t.Enfermero)}"
             : $"Dr(a). {System.Net.WebUtility.HtmlEncode(t.Medico)}";
 
+        var identidad = await IdentidadDocumentos.ObtenerAsync();
         string html = $@"<!DOCTYPE html>
 <html lang='es'>
 <head>
@@ -1114,7 +1115,6 @@
   @page {{ size: auto; margin: 12mm; }}
   body {{ font-family: Segoe UI, Arial, sans-serif; margin: 0; padding: 0; color: #0f172a; background: #fff; }}
   .ticket {{ width: 320px; margin: 0 auto; border: 1.5px solid #cbd5e1; border-radius: 14px; padding: 20px; box-sizing: border-box; text-align: center; }}
-  .hosp {{ color: #0872df; font-weight: 800; font-size: 12px; text-transform: uppercase; letter-spacing: 0.03em; }}
   .sub {{ color: #64748b; font-size: 11px; margin-top: 2px; }}
   .turn-box {{ margin: 14px 0; padding: 12px; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px; }}
   .turn-lbl {{ color: #0872df; font-size: 10px; font-weight: 700; text-transform: uppercase; }}
@@ -1130,7 +1130,7 @@
 </head>
 <body>
   <div class='ticket'>
-    <div class='hosp'>Hospital de Especialidades Veterinarias</div>
+    {identidad.AnteponerA("")}
     <div class='sub'>Comprobante de Orden por Especialidad</div>
     <div class='turn-box'>
       <div class='turn-lbl'>ORDEN ASIGNADA</div>
@@ -1824,7 +1824,7 @@
         bool ok=await AdmisionService.AnularOrdenAsync(idOrden,SessionState.IdUser);_esError=!ok;_mensajeAlerta=ok?"Orden anulada.":"No se pudo anular la orden.";if(ok)KardexService.InvalidarCacheOrdenesActivas();await CargarOrdenesAsync();
     }
 
-    private async Task ExportarPdfAsync(){var bytes=ReportService.GenerarOrdenesAtencionPdf(_ordenes,_fechaConsulta,_fechaConsulta);await DescargarAsync(bytes,"application/pdf",$"Ordenes_{_fechaConsulta:yyyyMMdd}.pdf");}
+    private async Task ExportarPdfAsync(){var bytes=await ReportService.GenerarOrdenesAtencionPdfAsync(_ordenes,_fechaConsulta,_fechaConsulta);await DescargarAsync(bytes,"application/pdf",$"Ordenes_{_fechaConsulta:yyyyMMdd}.pdf");}
     private async Task ExportarExcelAsync(){var bytes=ReportService.GenerarOrdenesAtencionExcel(_ordenes,_fechaConsulta,_fechaConsulta);await DescargarAsync(bytes,"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",$"Ordenes_{_fechaConsulta:yyyyMMdd}.xlsx");}
     private async Task DescargarAsync(byte[] bytes,string mime,string nombre){var b64=Convert.ToBase64String(bytes);await JS.InvokeVoidAsync("eval",$"{{const a=document.createElement('a');a.href='data:{mime};base64,{b64}';a.download='{nombre}';a.click();}}");}
 

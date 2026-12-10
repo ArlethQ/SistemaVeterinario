@@ -453,7 +453,7 @@
                 item.Fecha.ToString("dd/MM/yyyy HH:mm:ss"), Valor(item.Usuario), Sucursal(item),
                 Presentacion(item.Accion).Etiqueta, item.Detalle, Valor(item.Ip), Valor(item.Equipo)
             }).ToList();
-            var bytes = pdf ? Reports.GenerarBitacoraPdf(filas, filtros.Desde, filtros.Hasta) : Reports.GenerarBitacoraExcel(filas);
+            var bytes = pdf ? await Reports.GenerarBitacoraPdfAsync(filas, filtros.Desde, filtros.Hasta) : Reports.GenerarBitacoraExcel(filas);
             using var stream = new MemoryStream(bytes);
             using var reference = new DotNetStreamReference(stream);
             var extension = pdf ? "pdf" : "xlsx";

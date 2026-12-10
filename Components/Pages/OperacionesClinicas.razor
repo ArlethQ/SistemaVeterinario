@@ -671,7 +671,7 @@
                 };
             }
 
-            var pdfBytes = ReportService.GenerarIStatPdf(pac, item, Session.CurrentUser?.NombreCompleto);
+            var pdfBytes = await ReportService.GenerarIStatPdfAsync(pac, item, Session.CurrentUser?.NombreCompleto);
             var fileName = $"iSTAT_NHCL_{item.Nhcl}_{item.Fecha:yyyyMMdd_HHmm}.pdf";
             await JS.InvokeVoidAsync("hosvetDownloadFile", fileName, "application/pdf", Convert.ToBase64String(pdfBytes));
         }

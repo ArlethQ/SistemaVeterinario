@@ -18,11 +18,18 @@ public static class ThermalPdfComposer
         page.DefaultTextStyle(x => x.FontSize(formato == FormatoImpresionDocumento.Termica50mm ? 7.1f : 8.1f));
     }
 
-    public static void ComposeTicket(IContainer container, ThermalTicketModel model)
+    public static void ComposeTicket(IContainer container, ThermalTicketModel model, IdentidadComprobante? identidad = null)
     {
         container.Column(column =>
         {
             column.Spacing(4);
+
+            if (identidad?.Logo is { } logo)
+                column.Item().AlignCenter().Width(68).Height(30).Image(logo).FitArea();
+
+            if (!string.IsNullOrWhiteSpace(identidad?.Nombre) &&
+                !string.Equals(identidad.Nombre, model.EmisorNombre.Trim(), StringComparison.OrdinalIgnoreCase))
+                column.Item().AlignCenter().Text(identidad.Nombre).Bold().FontSize(10);
 
             if (!string.IsNullOrWhiteSpace(model.EmisorNombre))
             {

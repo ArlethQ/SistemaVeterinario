@@ -2,6 +2,7 @@
 @page "/consulta/curvacrecimiento/{Nhcl:int}"
 @page "/consulta/historial/{Nhcl:int}/{TabInicial}"
 @inject SessionStateService Session
+@inject IdentidadDocumentosService IdentidadDocumentos
 @inject IAdministracionClinicaService AdminService
 @inject IConsultaExternaService ConsultaService
 @inject IWebHostEnvironment Environment
@@ -1171,7 +1172,7 @@
 
     private async Task ImprimirGraficoAsync()
     {
-        await JS.InvokeVoidAsync("window.print");
+        await IdentidadDocumentos.ImprimirPaginaAsync(JS);
     }
 
     private string DirectorioRelativo => $"archivosPacientes/{Nhcl}/ingreso";

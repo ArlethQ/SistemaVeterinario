@@ -307,6 +307,7 @@ namespace Simetric.Services
 
             return new EstadoCuentaDetalleVM
             {
+                IdEmpresa = cliente?.Idempresa,
                 IdCliente = idCliente,
                 NombreCliente = ObtenerNombreCliente(cliente),
                 NumeroIdentificacion = cliente?.Numeroidentificacion ?? string.Empty,

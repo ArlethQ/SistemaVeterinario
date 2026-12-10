@@ -1711,7 +1711,7 @@
 
     private async Task ExportarPdfAgendaAsync()
     {
-        var bytes = ReportService.GenerarAgendaCitasPdf(_citas, _fechaAgenda, _fechaAgenda);
+        var bytes = await ReportService.GenerarAgendaCitasPdfAsync(_citas, _fechaAgenda, _fechaAgenda);
         var base64 = Convert.ToBase64String(bytes);
         await JS.InvokeVoidAsync("eval", $"{{ const a = document.createElement('a'); a.href = 'data:application/pdf;base64,{base64}'; a.download = 'Agenda_Citas_{_fechaAgenda:yyyyMMdd}.pdf'; a.click(); }}");
     }

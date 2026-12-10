@@ -498,7 +498,7 @@
                                     {
                                         <FirmaDocumentoClinico Orden="Ficha.MedOrden" Nhcl="pacienteOrden.Nhcl"
                                             Tipo="TipoDocumentoFirma.OrdenCirugia" Titulo="Firma de la orden de cirugía"
-                                            PrepararPdf="@(() => Task.FromResult(ReportService.GenerarOrdenCirugiaPdf(pacienteOrden, OrdenesCirugia, Diagnosticos)))" />
+                                            PrepararPdf="@(() => ReportService.GenerarOrdenCirugiaPdfAsync(pacienteOrden, OrdenesCirugia, Diagnosticos))" />
                                     }
                                     <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 app-doc-action app-doc-print"
                                             @onclick="ImprimirOrdenCirugiaPdfAsync">
@@ -1240,7 +1240,7 @@
                                         {
                                             <FirmaDocumentoClinico Orden="Ficha.MedOrden" Nhcl="pacienteOrden.Nhcl"
                                                 Tipo="TipoDocumentoFirma.OrdenFisioterapia" Titulo="Firma de la orden de fisioterapia"
-                                                PrepararPdf="@(() => Task.FromResult(ReportService.GenerarOrdenFisioterapiaPdf(pacienteOrden, OrdenesFisio, Diagnosticos)))" />
+                                                PrepararPdf="@(() => ReportService.GenerarOrdenFisioterapiaPdfAsync(pacienteOrden, OrdenesFisio, Diagnosticos))" />
                                         }
                                         <button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 app-doc-action app-doc-print"
                                                 @onclick="ImprimirOrdenFisioterapiaPdfAsync">
@@ -3341,7 +3341,7 @@
             return;
         }
         int ordenTarget = Ficha.MedOrden > 0 ? Ficha.MedOrden : IdOrden;
-        var pdfBytes = ReportService.GenerarRecetaMedicaPdf(pac, itemsReceta, Diagnosticos, Ficha.IndicacionesGeneralesReceta ?? "");
+        var pdfBytes = await ReportService.GenerarRecetaMedicaPdfAsync(pac, itemsReceta, Diagnosticos, Ficha.IndicacionesGeneralesReceta ?? "");
         await DescargarPdfDocumentoAsync(pdfBytes, $"Receta_Medica_Orden_{ordenTarget}.pdf");
     }
 
@@ -3355,7 +3355,7 @@
             return;
         }
         int ordenTarget = Ficha.MedOrden > 0 ? Ficha.MedOrden : IdOrden;
-        var pdfBytes = ReportService.GenerarOrdenLaboratorioPdf(pac, OrdenesLab, Diagnosticos);
+        var pdfBytes = await ReportService.GenerarOrdenLaboratorioPdfAsync(pac, OrdenesLab, Diagnosticos);
         await DescargarPdfDocumentoAsync(pdfBytes, $"Orden_Laboratorio_Orden_{ordenTarget}.pdf");
     }
 
@@ -3369,7 +3369,7 @@
             return;
         }
         int ordenTarget = Ficha.MedOrden > 0 ? Ficha.MedOrden : IdOrden;
-        var pdfBytes = ReportService.GenerarOrdenImagenPdf(pac, OrdenesImagen, Diagnosticos);
+        var pdfBytes = await ReportService.GenerarOrdenImagenPdfAsync(pac, OrdenesImagen, Diagnosticos);
         await DescargarPdfDocumentoAsync(pdfBytes, $"Orden_Imagenologia_Orden_{ordenTarget}.pdf");
     }
 
@@ -3487,7 +3487,7 @@
         try
         {
             int ordenTarget = Ficha.MedOrden > 0 ? Ficha.MedOrden : IdOrden;
-            var pdfBytes = ReportService.GenerarOrdenCirugiaPdf(pac, OrdenesCirugia, Diagnosticos);
+            var pdfBytes = await ReportService.GenerarOrdenCirugiaPdfAsync(pac, OrdenesCirugia, Diagnosticos);
             await DescargarPdfDocumentoAsync(pdfBytes, $"Orden_Cirugia_Orden_{ordenTarget}.pdf");
         }
         catch (Exception ex)
@@ -3508,7 +3508,7 @@
             return;
         }
         int ordenTarget = Ficha.MedOrden > 0 ? Ficha.MedOrden : IdOrden;
-        var pdfBytes = ReportService.GenerarOrdenFisioterapiaPdf(pac, OrdenesFisio, Diagnosticos);
+        var pdfBytes = await ReportService.GenerarOrdenFisioterapiaPdfAsync(pac, OrdenesFisio, Diagnosticos);
         await DescargarPdfDocumentoAsync(pdfBytes, $"Orden_Fisioterapia_Orden_{ordenTarget}.pdf");
     }
 
@@ -3561,6 +3561,6 @@
             ProcedimientosTriaje = procedimientos
         };
 
-        return ReportService.GenerarFichaMedicaPdf(pac, Ficha, Diagnosticos, RecetaItemsCombinados, extras);
+        return await ReportService.GenerarFichaMedicaPdfAsync(pac, Ficha, Diagnosticos, RecetaItemsCombinados, extras);
     }
 }

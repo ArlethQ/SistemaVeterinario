@@ -221,7 +221,7 @@
 
     private async Task ExportarAtencionesPdfAsync()
     {
-        var bytes = ReportService.GenerarReporteAtencionesPdf(_atenciones, _desde, _hasta, _condensado);
+        var bytes = await ReportService.GenerarReporteAtencionesPdfAsync(_atenciones, _desde, _hasta, _condensado);
         await JS.InvokeVoidAsync("descargarArchivoBase64", $"Atenciones_{_desde:yyyyMMdd}_{_hasta:yyyyMMdd}.pdf", "application/pdf", Convert.ToBase64String(bytes));
     }
     private async Task ExportarAtencionesExcelAsync()
@@ -231,7 +231,7 @@
     }
     private async Task ExportarDiagnosticosPdfAsync()
     {
-        var bytes = ReportService.GenerarReporteDiagnosticosPdf(_diagnosticos, _desde, _hasta, _condensadoDiagnosticos);
+        var bytes = await ReportService.GenerarReporteDiagnosticosPdfAsync(_diagnosticos, _desde, _hasta, _condensadoDiagnosticos);
         await JS.InvokeVoidAsync("descargarArchivoBase64", $"Diagnosticos_{_desde:yyyyMMdd}_{_hasta:yyyyMMdd}.pdf", "application/pdf", Convert.ToBase64String(bytes));
     }
     private async Task ExportarDiagnosticosExcelAsync()
@@ -242,7 +242,7 @@
     private async Task ExportarPartesPdfAsync()
     {
         if (!_partes.Any()) return;
-        var bytes = ReportService.GenerarPartesOperatoriosPdf(_partes, _desde, _hasta);
+        var bytes = await ReportService.GenerarPartesOperatoriosPdfAsync(_partes, _desde, _hasta);
         await JS.InvokeVoidAsync("descargarArchivoBase64", $"PartesOperatorios_{_desde:yyyyMMdd}_{_hasta:yyyyMMdd}.pdf", "application/pdf", Convert.ToBase64String(bytes));
     }
 }

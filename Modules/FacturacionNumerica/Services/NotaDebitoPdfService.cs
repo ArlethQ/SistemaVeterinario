@@ -19,6 +19,7 @@ public sealed class NotaDebitoPdfService : INotaDebitoPdfService
 {
     private static readonly CultureInfo Cultura = new("es-EC");
     private readonly IWebHostEnvironment _environment;
+    private readonly IIdentidadComprobantes? _identidadComprobantes;
     private const float FuenteBasePdf = 8.3f;
     private const float FuenteEtiquetaPdf = 7.2f;
     private const float FuenteTituloPdf = 11f;
@@ -26,9 +27,10 @@ public sealed class NotaDebitoPdfService : INotaDebitoPdfService
     private const float AlturaMinimaEncabezadoA4 = 230f;
     private const float AlturaMinimaPanelEmisorA4 = 150f;
 
-    public NotaDebitoPdfService(IWebHostEnvironment environment)
+    public NotaDebitoPdfService(IWebHostEnvironment environment, IIdentidadComprobantes? identidadComprobantes = null)
     {
         _environment = environment;
+        _identidadComprobantes = identidadComprobantes;
     }
 
     public Task<string> GenerarPdfNotaDebitoAsync(NotaDebitoDetalleViewDto notaDebitoView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
@@ -45,7 +47,8 @@ public sealed class NotaDebitoPdfService : INotaDebitoPdfService
             notaDebitoView.NotaDebito.Sec.ToString(Cultura));
         var rutaPdf = Path.Combine(carpeta, $"{ruc}_05_{numero.PadLeft(9, '0')}{formato.ObtenerSufijoArchivo()}.pdf");
 
-        var logoSistema = CargarLogoDocumento(notaDebitoView.Emisor);
+        var identidad = _identidadComprobantes?.Obtener(notaDebitoView.NotaDebito.IdEmpresa ?? notaDebitoView.Emisor?.IdEmpresa);
+        var logoSistema = identidad?.Logo ?? CargarLogoDocumento(notaDebitoView.Emisor);
 
         Document.Create(container =>
         {
@@ -54,7 +57,7 @@ public sealed class NotaDebitoPdfService : INotaDebitoPdfService
                 if (formato.EsTermico())
                 {
                     ThermalPdfComposer.ConfigurePage(page, formato);
-                    page.Content().Element(content => ThermalPdfComposer.ComposeTicket(content, ConstruirTicketTermico(notaDebitoView)));
+                    page.Content().Element(content => ThermalPdfComposer.ComposeTicket(content, ConstruirTicketTermico(notaDebitoView), identidad));
                 }
                 else
                 {
@@ -63,7 +66,7 @@ public sealed class NotaDebitoPdfService : INotaDebitoPdfService
                     page.PageColor(Colors.White);
                     page.DefaultTextStyle(x => x.FontFamily("Arial").FontSize(FuenteBasePdf).LineHeight(1.1f));
 
-                    page.Content().Element(content => ComponerDocumentoA4(content, notaDebitoView, logoSistema));
+                    page.Content().Element(content => ComponerDocumentoA4(content, notaDebitoView, logoSistema, identidad));
                     page.Footer().Element(ComponerPie);
                 }
             });
@@ -77,7 +80,8 @@ public sealed class NotaDebitoPdfService : INotaDebitoPdfService
         if (notaDebitoView?.NotaDebito == null)
             throw new InvalidOperationException("No se encontro la informacion necesaria para generar el PDF temporal de la nota de debito.");
 
-        var logoSistema = CargarLogoDocumento(notaDebitoView.Emisor);
+        var identidad = _identidadComprobantes?.Obtener(notaDebitoView.NotaDebito.IdEmpresa ?? notaDebitoView.Emisor?.IdEmpresa);
+        var logoSistema = identidad?.Logo ?? CargarLogoDocumento(notaDebitoView.Emisor);
 
         return Document.Create(container =>
         {
@@ -86,7 +90,7 @@ public sealed class NotaDebitoPdfService : INotaDebitoPdfService
                 if (formato.EsTermico())
                 {
                     ThermalPdfComposer.ConfigurePage(page, formato);
-                    page.Content().Element(content => ThermalPdfComposer.ComposeTicket(content, ConstruirTicketTermico(notaDebitoView)));
+                    page.Content().Element(content => ThermalPdfComposer.ComposeTicket(content, ConstruirTicketTermico(notaDebitoView), identidad));
                 }
                 else
                 {
@@ -95,7 +99,7 @@ public sealed class NotaDebitoPdfService : INotaDebitoPdfService
                     page.PageColor(Colors.White);
                     page.DefaultTextStyle(x => x.FontFamily("Arial").FontSize(FuenteBasePdf).LineHeight(1.1f));
 
-                    page.Content().Element(content => ComponerDocumentoA4(content, notaDebitoView, logoSistema));
+                    page.Content().Element(content => ComponerDocumentoA4(content, notaDebitoView, logoSistema, identidad));
                     page.Footer().Element(ComponerPie);
                 }
             });
@@ -251,12 +255,13 @@ public sealed class NotaDebitoPdfService : INotaDebitoPdfService
         });
     }
 
-    private static void ComponerDocumentoA4(IContainer container, NotaDebitoDetalleViewDto view, byte[]? logoSistema)
+    private static void ComponerDocumentoA4(IContainer container, NotaDebitoDetalleViewDto view, byte[]? logoSistema, IdentidadComprobante? identidad)
     {
         container.Column(column =>
         {
             column.Spacing(8);
-            column.Item().Element(header => ComponerEncabezadoA4(header, view, logoSistema));
+            column.Item().Element(header => IdentidadComprobante.ComponerEncabezado(header, identidad, view.Emisor?.RazonSocial,
+                documento => ComponerEncabezadoA4(documento, view, logoSistema)));
             column.Item().Element(content => ComponerContenido(content, view));
         });
     }

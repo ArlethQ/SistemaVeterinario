@@ -2,6 +2,7 @@
 @page "/kardex/signos/{IdOrden:int}/{Nhcl:int}"
 @using System.Text.Json
 @inject IKardexService KardexService
+@inject IdentidadDocumentosService IdentidadDocumentos
 @inject IHospitalizacionService HospService
 @inject IReportExportService ReportService
 @inject SessionStateService Session
@@ -914,7 +915,7 @@
     {
         if (_paciente is null) return;
         int ordenId = _paciente.OrdenAtencionId > 0 ? _paciente.OrdenAtencionId : (IdOrden > 0 ? IdOrden : 1);
-        var bytes = ReportService.GenerarSignosVitalesPdf(_paciente, _form);
+        var bytes = await ReportService.GenerarSignosVitalesPdfAsync(_paciente, _form);
         var b64 = Convert.ToBase64String(bytes);
         await JS.InvokeVoidAsync("hosvetDownloadFile", $"SignosVitales_Orden{ordenId}_Hoja{_form.NumFormulario}.pdf", "application/pdf", b64);
     }
@@ -930,6 +931,6 @@
 
     private async Task ImprimirVistaAsync()
     {
-        await JS.InvokeVoidAsync("hosvetPrintElement", "area-impresion-signos");
+        await JS.InvokeVoidAsync("hosvetPrintElement", "area-impresion-signos", "portrait", (await IdentidadDocumentos.ObtenerAsync()).AnteponerA(""));
     }
 }

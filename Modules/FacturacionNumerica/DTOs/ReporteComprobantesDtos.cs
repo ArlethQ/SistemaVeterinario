@@ -21,6 +21,7 @@ public static class ReporteComprobantesCategoriaDetalle
 
 public sealed class ReporteComprobantesCargaDto
 {
+    public int? IdEmpresa { get; set; }
     public string NombreEmisor { get; set; } = string.Empty;
     public string RucEmisor { get; set; } = string.Empty;
     public string NombreUsuario { get; set; } = string.Empty;
@@ -135,6 +136,7 @@ public sealed class ReporteComprobantesFiltroDto
 
 public sealed class ReporteComprobantesPdfRequest
 {
+    public int? IdEmpresa { get; set; }
     public string NombreEmisor { get; set; } = string.Empty;
     public string RucEmisor { get; set; } = string.Empty;
     public string NombreUsuario { get; set; } = string.Empty;

@@ -1679,7 +1679,7 @@ else if (MostrarServicios)
             _mensaje = "Agregue al menos un medicamento antes de imprimir la receta médica.";
             return;
         }
-        var pdfBytes = ReportService.GenerarRecetaMedicaPdf(Paciente, paraImprimir, _diagnosticos, _indicacionesGeneralesReceta);
+        var pdfBytes = await ReportService.GenerarRecetaMedicaPdfAsync(Paciente, paraImprimir, _diagnosticos, _indicacionesGeneralesReceta);
         await JS.InvokeVoidAsync("descargarArchivoBase64", $"Receta_Medica_Orden_{IdOrden}.pdf", "application/pdf", Convert.ToBase64String(pdfBytes));
     }
 
@@ -1692,7 +1692,7 @@ else if (MostrarServicios)
             _mensaje = "Agregue al menos una prueba antes de imprimir la orden de laboratorio.";
             return;
         }
-        var pdfBytes = ReportService.GenerarOrdenLaboratorioPdf(Paciente, OrdenesLabVisibles, _diagnosticos);
+        var pdfBytes = await ReportService.GenerarOrdenLaboratorioPdfAsync(Paciente, OrdenesLabVisibles, _diagnosticos);
         await JS.InvokeVoidAsync("descargarArchivoBase64", $"Orden_Laboratorio_Orden_{IdOrden}.pdf", "application/pdf", Convert.ToBase64String(pdfBytes));
     }
 
@@ -1705,7 +1705,7 @@ else if (MostrarServicios)
             _mensaje = "Agregue al menos un estudio antes de imprimir la orden de imagenología.";
             return;
         }
-        var pdfBytes = ReportService.GenerarOrdenImagenPdf(Paciente, OrdenesImagenVisibles, _diagnosticos);
+        var pdfBytes = await ReportService.GenerarOrdenImagenPdfAsync(Paciente, OrdenesImagenVisibles, _diagnosticos);
         await JS.InvokeVoidAsync("descargarArchivoBase64", $"Orden_Imagenologia_Orden_{IdOrden}.pdf", "application/pdf", Convert.ToBase64String(pdfBytes));
     }
 
@@ -1718,7 +1718,7 @@ else if (MostrarServicios)
             _mensaje = "Agregue al menos un servicio antes de imprimir la orden de fisioterapia.";
             return;
         }
-        var pdfBytes = ReportService.GenerarOrdenFisioterapiaPdf(Paciente, OrdenesFisioVisibles, _diagnosticos);
+        var pdfBytes = await ReportService.GenerarOrdenFisioterapiaPdfAsync(Paciente, OrdenesFisioVisibles, _diagnosticos);
         await JS.InvokeVoidAsync("descargarArchivoBase64", $"Orden_Fisioterapia_Orden_{IdOrden}.pdf", "application/pdf", Convert.ToBase64String(pdfBytes));
     }
 }

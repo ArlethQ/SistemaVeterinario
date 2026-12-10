@@ -318,3 +318,9 @@
     .signature-actions, .signature-actions-end { width: 100%; }
     .signature-actions .profile-button { flex: 1; }
 }
+
+.document-logo-preview {
+    width: 104px;
+    height: 58px;
+    object-fit: contain;
+}

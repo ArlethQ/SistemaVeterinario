@@ -27,10 +27,12 @@ public sealed class FacturaPdfService : IFacturaPdfService
     private const float SpacingBloquePdf = 3f;
     private const float AlturaMinimaInfoEmisorPdf = 180f;
     private readonly IWebHostEnvironment _environment;
+    private readonly IIdentidadComprobantes? _identidadComprobantes;
 
-    public FacturaPdfService(IWebHostEnvironment environment)
+    public FacturaPdfService(IWebHostEnvironment environment, IIdentidadComprobantes? identidadComprobantes = null)
     {
         _environment = environment;
+        _identidadComprobantes = identidadComprobantes;
     }
 
     public Task<string> GenerarPdfFacturaAsync(FacturaViewDto facturaView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
@@ -69,7 +71,8 @@ public sealed class FacturaPdfService : IFacturaPdfService
 
     private IDocument CrearDocumentoFactura(FacturaViewDto facturaView, FormatoImpresionDocumento formato, bool esProforma = false)
     {
-        var logoSistema = CargarLogoDocumento(facturaView.Emisor);
+        var identidad = _identidadComprobantes?.Obtener(facturaView.Factura.Idempresa ?? facturaView.Emisor?.IdEmpresa);
+        var logoSistema = identidad?.Logo ?? CargarLogoDocumento(facturaView.Emisor);
         var lineas = ConstruirLineas(facturaView);
 
         return QuestPDF.Fluent.Document.Create(container =>
@@ -79,7 +82,7 @@ public sealed class FacturaPdfService : IFacturaPdfService
                 if (formato.EsTermico())
                 {
                     ThermalPdfComposer.ConfigurePage(page, formato);
-                    page.Content().Element(content => ThermalPdfComposer.ComposeTicket(content, ConstruirTicketTermico(facturaView, lineas)));
+                    page.Content().Element(content => ThermalPdfComposer.ComposeTicket(content, ConstruirTicketTermico(facturaView, lineas), identidad));
                 }
                 else
                 {
@@ -88,7 +91,8 @@ public sealed class FacturaPdfService : IFacturaPdfService
                     page.PageColor(Colors.White);
                     page.DefaultTextStyle(EstiloBasePdf);
 
-                    page.Header().Element(header => ComponerEncabezado(header, facturaView, logoSistema, esProforma));
+                    page.Header().Element(header => IdentidadComprobante.ComponerEncabezado(header, identidad, facturaView.Emisor?.RazonSocial,
+                        documento => ComponerEncabezado(documento, facturaView, logoSistema, esProforma)));
                     page.Content().Element(content => ComponerContenido(content, facturaView, lineas, esProforma));
                     page.Footer().Element(footer => ComponerPie(footer));
                 }

@@ -2,6 +2,7 @@
 @page "/hospitalizacion/ficha/{IdOrden:int}/{Nhcl:int}"
 @using System.Text.Json
 @inject IKardexService KardexService
+@inject IdentidadDocumentosService IdentidadDocumentos
 @inject IHospitalizacionService HospService
 @inject IInventarioService InventarioService
 @inject IReportExportService ReportService
@@ -104,7 +105,7 @@
                                 {
                                     <FirmaDocumentoClinico @key="(IdOrden, _sheet.Hoja)" Orden="IdOrden" Nhcl="pacienteFirma.Nhcl" DocumentoId="_sheet.Hoja"
                                         Tipo="TipoDocumentoFirma.Hospitalizacion" Titulo="Firma de ficha de hospitalización"
-                                        PrepararPdf="@(() => Task.FromResult(ReportService.GenerarFichaHospitalizacionPdf(_paciente!, _sheet, _vias, _ritmos)))" />
+                                        PrepararPdf="@(() => ReportService.GenerarFichaHospitalizacionPdfAsync(_paciente!, _sheet, _vias, _ritmos))" />
                                 }
                             </div>
                             <button class="btn btn-outline-primary" @onclick="NuevaHojaAsync" disabled="@(_sheet.Cerrada || _guardando)">
@@ -2182,7 +2183,7 @@
     private async Task ExportarPdfAsync()
     {
         if (_paciente is null) return;
-        var bytes = ReportService.GenerarFichaHospitalizacionPdf(_paciente, _sheet, _vias, _ritmos);
+        var bytes = await ReportService.GenerarFichaHospitalizacionPdfAsync(_paciente, _sheet, _vias, _ritmos);
         await JS.InvokeVoidAsync("hosvetDownloadFile", $"{NombreExportacion}.pdf", "application/pdf", Convert.ToBase64String(bytes));
     }
 
@@ -2195,7 +2196,7 @@
 
     private async Task ImprimirVistaAsync()
     {
-        await JS.InvokeVoidAsync("hosvetPrintElement", "area-impresion-ficha", FormatoActualizado ? "landscape" : "portrait");
+        await JS.InvokeVoidAsync("hosvetPrintElement", "area-impresion-ficha", FormatoActualizado ? "landscape" : "portrait", (await IdentidadDocumentos.ObtenerAsync()).AnteponerA(""));
     }
 
     private void MostrarError(Exception? ex, string mensaje)

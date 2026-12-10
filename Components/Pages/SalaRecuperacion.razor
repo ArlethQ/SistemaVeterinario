@@ -239,7 +239,7 @@ else
                                 {
                                     <FirmaDocumentoClinico @key="(IdOrden, _idCirugiaActiva)" Orden="IdOrden" Nhcl="pacienteFirma.Nhcl" DocumentoId="_idCirugiaActiva"
                                         Tipo="TipoDocumentoFirma.Recuperacion" Titulo="Firma de registro de recuperación"
-                                        PrepararPdf="@(() => Task.FromResult(ReportService.GenerarRecuperacionPdf(paciente!, signosRecuperacion, postChecklist, liquidosIngresados, liquidosEliminados, observacionesRecuperacion)))" />
+                                        PrepararPdf="@(() => ReportService.GenerarRecuperacionPdfAsync(paciente!, signosRecuperacion, postChecklist, liquidosIngresados, liquidosEliminados, observacionesRecuperacion))" />
                                 }
                             </div>
                             <table class="table recuperacion-table table-hover table-bordered align-middle mb-0 small">
@@ -1153,7 +1153,7 @@ else
     private async Task ExportarPdfAsync()
     {
         if (paciente == null) return;
-        var bytes = ReportService.GenerarRecuperacionPdf(
+        var bytes = await ReportService.GenerarRecuperacionPdfAsync(
             paciente, signosRecuperacion, postChecklist, liquidosIngresados, liquidosEliminados, observacionesRecuperacion);
         await JS.InvokeVoidAsync("hosvetDownloadFile", $"SalaRecuperacion_Orden_{IdOrden}.pdf", "application/pdf", Convert.ToBase64String(bytes));
     }

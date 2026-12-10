@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Components.Web;
 using Microsoft.JSInterop;
 using Simetric.DTOs.EContax;
 using Simetric.Services;
+using Simetric.Services.EContax;
 
 namespace HosvetKardex.Web.Components.Pages.Contabilidad;
 
@@ -20,6 +21,7 @@ public partial class InventarioReportes
         "RESERVA", "RESERVA_LIBERADA", "DEVOLUCION_VENTA_REVERSA"
     ];
 
+    [Inject] private IEContaxInventarioReportePdfService ReportePdf { get; set; } = default!;
     [Inject] private NavigationManager NavManager { get; set; } = default!;
 
     private readonly EContaxInventarioReporteFiltroDto filtro = new();
@@ -250,11 +252,7 @@ public partial class InventarioReportes
         error = null;
         try
         {
-            var response = await Http.PostAsJsonAsync("api/e-contax/inventarios/reportes/comprobante-pdf", movimiento);
-            if (!response.IsSuccessStatusCode)
-                throw new InvalidOperationException(await response.Content.ReadAsStringAsync());
-
-            var bytes = await response.Content.ReadAsByteArrayAsync();
+            var bytes = ReportePdf.GenerarComprobanteMovimiento(movimiento, reporte.IdEmpresa);
             var nombre = string.IsNullOrWhiteSpace(movimiento.Referencia)
                 ? $"comprobante_{movimiento.TipoMovimiento.ToLowerInvariant()}.pdf"
                 : $"comprobante_{movimiento.Referencia}.pdf";

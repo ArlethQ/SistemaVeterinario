@@ -18,9 +18,12 @@ public sealed class EstadoCuentaPdfService : IEstadoCuentaPdfService
     private static readonly CultureInfo Cultura = new("es-EC");
     private readonly IWebHostEnvironment _environment;
 
-    public EstadoCuentaPdfService(IWebHostEnvironment environment)
+    private readonly IIdentidadComprobantes? _identidadComprobantes;
+
+    public EstadoCuentaPdfService(IWebHostEnvironment environment, IIdentidadComprobantes? identidadComprobantes = null)
     {
         _environment = environment;
+        _identidadComprobantes = identidadComprobantes;
     }
 
     public Task<ReporteArchivoDescargaDto> GenerarDetalleAsync(EstadoCuentaDetalleVM detalle)
@@ -29,7 +32,8 @@ public sealed class EstadoCuentaPdfService : IEstadoCuentaPdfService
             throw new InvalidOperationException("No hay informacion del estado de cuenta para generar el PDF.");
 
         using var stream = new MemoryStream();
-        var logoSistema = CargarLogoSistema();
+        var identidad = _identidadComprobantes?.Obtener(detalle.IdEmpresa);
+        var logoSistema = identidad?.Logo ?? CargarLogoSistema();
 
         Document.Create(container =>
         {
@@ -40,7 +44,8 @@ public sealed class EstadoCuentaPdfService : IEstadoCuentaPdfService
                 page.PageColor(Colors.White);
                 page.DefaultTextStyle(x => x.FontFamily("Arial").FontSize(8.5f).LineHeight(1.15f));
 
-                page.Header().Element(header => ComposeHeader(header, detalle, logoSistema));
+                page.Header().Element(header => IdentidadComprobante.ComponerEncabezado(header, identidad, null,
+                    documento => ComposeHeader(documento, detalle, logoSistema)));
                 page.Content().Element(content => ComposeContent(content, detalle));
                 page.Footer().Element(ComposeFooter);
             });
