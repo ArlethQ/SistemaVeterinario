@@ -15,7 +15,7 @@
                 <h1>Roles y permisos por módulo</h1>
                 <p>Configura los perfiles de usuario y define los módulos predeterminados para todos los usuarios de cada rol.</p>
             </div>
-            <button type="button" @onclick="NuevoAsync">+ Nuevo rol</button>
+            <button type="button" disabled="@(_guardando || _cargando || _cargandoSeleccion)" @onclick="NuevoAsync">+ Nuevo rol</button>
         </header>
 
         @if (!string.IsNullOrWhiteSpace(_mensaje))
@@ -40,11 +40,11 @@
                         {
                             <button type="button"
                                     class="catalog-row @(rol.Id == _edit.Id ? "active" : "")"
-                                    @onclick="() => EditarAsync(rol)">
+                                    disabled="@(_guardando || _cargando || _cargandoSeleccion)" @onclick="() => EditarAsync(rol)">
                                 <span>
                                     <strong>@rol.Descripcion</strong>
                                     <small>
-                                        Identificador #@rol.Id · @(rol.EsPredeterminado ? "Predeterminado" : "Eliminable")
+                                        @(rol.EsPredeterminado ? "Predeterminado" : "Eliminable")
                                         @(rol.Id == 1 ? " · Acceso total" : "")
                                         @(rol.Id == 2 ? " · Con especialidad médica" : "")
                                         @(rol.Id == 11 || rol.Descripcion.Contains("Auxiliar", StringComparison.OrdinalIgnoreCase) || rol.Descripcion.Contains("Enfermer", StringComparison.OrdinalIgnoreCase) ? " · Rol clínico predeterminado" : "")
@@ -63,10 +63,18 @@
                     <div>
                         <small class="role-badge">
                             @(_edit.Id > 0
-                                ? $"ROL #{_edit.Id} · {(_edit.EsPredeterminado ? "PREDETERMINADO" : "PERSONALIZADO")}"
+                                ? (_edit.EsPredeterminado ? "ROL PREDETERMINADO" : "ROL PERSONALIZADO")
                                 : "NUEVO ROL")
                         </small>
                         <h2>@(_edit.Id > 0 ? $"Configurando rol: {_edit.Descripcion}" : "Crear nuevo rol y permisos")</h2>
+                    </div>
+
+                    <div class="top-save">
+                        <SaveButton Type="button" class="save" Disabled="@(_guardando || _cargando || _cargandoSeleccion || _edit.Id == 1)" OnClick="GuardarAsync">
+                            @(_edit.Id == 1
+                                ? "Acceso total permanente"
+                                : (_guardando ? "Guardando..." : (_edit.Id > 0 ? "Guardar rol" : "Crear rol")))
+                        </SaveButton>
                     </div>
 
                     @if (_edit.Id > 0 && !_edit.EsPredeterminado)
@@ -76,7 +84,7 @@
                             <button type="button"
                                     class="btn btn-outline-danger btn-sm"
                                     style="font-weight:700;"
-                                    disabled="@_eliminando"
+                                    disabled="@(_eliminando || _cargandoSeleccion || _guardando)"
                                     @onclick="() => _confirmandoEliminar = true">
                                 Eliminar rol
                             </button>
@@ -87,13 +95,13 @@
                                 <button type="button"
                                         class="btn btn-danger btn-sm"
                                         style="font-weight:700;"
-                                        disabled="@_eliminando"
+                                        disabled="@(_eliminando || _cargandoSeleccion || _guardando)"
                                         @onclick="EliminarRolActualAsync">
                                     @(_eliminando ? "Eliminando..." : "Confirmar eliminar")
                                 </button>
                                 <button type="button"
                                         class="btn btn-light btn-sm"
-                                        disabled="@_eliminando"
+                                        disabled="@(_eliminando || _cargandoSeleccion || _guardando)"
                                         @onclick="() => _confirmandoEliminar = false">
                                     Cancelar
                                 </button>
@@ -158,7 +166,7 @@
                             }
                             else
                             {
-                                <span>Selecciona las opciones disponibles para este rol (@_seleccionRol.Count de @_menus.Count).</span>
+                                <span>Selecciona las opciones disponibles para este rol (@(_menus.Count(m => _seleccionRol.Contains(m.Id))) de @_menus.Count).</span>
                             }
                         </p>
                     </div>
@@ -168,47 +176,26 @@
                                style="width:220px; font-size:0.78rem;"
                                @bind="_filtroModulo"
                                @bind:event="oninput"
-                               placeholder="Buscar módulo..." />
+                               placeholder="Buscar vista o módulo..." />
                         <button type="button"
                                 class="link-button"
-                                disabled="@(_edit.Id == 1)"
+                                disabled="@(_edit.Id == 1 || _guardando || _cargando || _cargandoSeleccion)"
                                 @onclick="AlternarTodos">
-                            @(_seleccionRol.Count == _menus.Count ? "Desmarcar todos" : "Seleccionar todos")
+                            @(_menus.All(m => _seleccionRol.Contains(m.Id)) ? "Desmarcar todos" : "Seleccionar todos")
                         </button>
                     </div>
                 </div>
 
-                <div class="modules-grid">
-                    @foreach (var menu in MenusFiltrados)
-                    {
-                        bool marcado = _edit.Id == 1 || _seleccionRol.Contains(menu.Id);
-                        <label class="module-option @(marcado ? "is-checked" : "")">
-                            <input type="checkbox"
-                                   checked="@marcado"
-                                   disabled="@(_edit.Id == 1)"
-                                   @onchange="e => CambiarPermisoRol(menu.Id, e.Value as bool? == true)" />
-                            <span>
-                                <strong>@menu.Descripcion</strong>
-                                <small>@(string.IsNullOrWhiteSpace(menu.Url) ? "Módulo principal" : menu.Url)</small>
-                            </span>
-                        </label>
-                    }
-                </div>
-
-                <div class="role-actions">
-                    <SaveButton Type="button" class="save" Disabled="@(_guardando || _edit.Id == 1)" OnClick="GuardarAsync">
-                        @(_edit.Id == 1
-                            ? "Administrador tiene todos los permisos predefinidos"
-                            : (_guardando ? "Guardando y aplicando al rol..." : (_edit.Id > 0 ? "Guardar rol y aplicar permisos" : "Crear rol con estos permisos")))
-                    </SaveButton>
-                </div>
+                <PermisosPorModulo Menus="_menus" Seleccion="_seleccionRol" Filtro="@_filtroModulo"
+                                   AccesoTotal="@(_edit.Id == 1)" Deshabilitado="@(_edit.Id == 1 || _guardando || _cargando || _cargandoSeleccion)"
+                                   Cambiar="@(p => CambiarPermisoRol(p.Id, p.Marcado))" />
             </aside>
         </div>
     </div>
 }
 
 @code {
-    private bool _autorizado, _cargando = true, _guardando, _eliminando, _confirmandoEliminar, _error;
+    private bool _autorizado, _cargando = true, _guardando, _eliminando, _confirmandoEliminar, _error, _cargandoSeleccion;
     private string _mensaje = "", _filtroRol = "", _filtroModulo = "";
     private List<RolUsuarioModel> _roles = [];
     private List<MenuItemModel> _menus = [];
@@ -217,11 +204,6 @@
 
     private IEnumerable<RolUsuarioModel> RolesFiltrados =>
         _roles.Where(r => string.IsNullOrWhiteSpace(_filtroRol) || r.Descripcion.Contains(_filtroRol, StringComparison.OrdinalIgnoreCase));
-
-    private IEnumerable<MenuItemModel> MenusFiltrados =>
-        _menus.Where(m => string.IsNullOrWhiteSpace(_filtroModulo)
-                          || m.Descripcion.Contains(_filtroModulo, StringComparison.OrdinalIgnoreCase)
-                          || (m.Url?.Contains(_filtroModulo, StringComparison.OrdinalIgnoreCase) ?? false));
 
     protected override async Task OnInitializedAsync()
     {
@@ -270,10 +252,18 @@
 
     private async Task EditarAsync(RolUsuarioModel r, bool limpiarMensaje = true)
     {
-        _edit = new RolUsuarioModel { Id = r.Id, Descripcion = r.Descripcion, IdEmpresa = r.IdEmpresa };
-        _confirmandoEliminar = false;
-        _seleccionRol = await AuthService.ObtenerAccesosRolAsync(r.Id);
-        if (limpiarMensaje) _mensaje = "";
+        _cargandoSeleccion = true;
+        try
+        {
+            _edit = new RolUsuarioModel { Id = r.Id, Descripcion = r.Descripcion, IdEmpresa = r.IdEmpresa };
+            _confirmandoEliminar = false;
+            _seleccionRol = await AuthService.ObtenerAccesosRolAsync(r.Id);
+            if (limpiarMensaje) _mensaje = "";
+        }
+        finally
+        {
+            _cargandoSeleccion = false;
+        }
     }
 
     private void CambiarPermisoRol(int idMenu, bool marcado)
@@ -284,7 +274,7 @@
 
     private void AlternarTodos()
     {
-        if (_seleccionRol.Count == _menus.Count)
+        if (_menus.All(m => _seleccionRol.Contains(m.Id)))
             _seleccionRol.Clear();
         else
             _seleccionRol = _menus.Select(m => m.Id).ToHashSet();

@@ -608,7 +608,7 @@
                     <details>
                         <summary><MenuIcon Name="hospital" /><span>Organización</span><i>⌄</i></summary>
                         <div class="submenu">
-                            @if (TienePermiso("programacion/consultorios") || TienePermiso("programacion/clinica"))
+                            @if (TienePermiso("programacion/consultorios"))
                             {
                                 <NavLink href="programacion/consultorios">Pisos y consultorios</NavLink>
                             }
@@ -616,7 +616,7 @@
                             {
                                 <NavLink href="programacion/salas-quirofano">Salas de quirófano</NavLink>
                             }
-                            @if (TienePermiso("programacion/jaulas") || TienePermiso("programacion/consultorios") || TienePermiso("programacion/clinica"))
+                            @if (TienePermiso("programacion/jaulas"))
                             {
                                 <NavLink href="programacion/jaulas">Jaulas</NavLink>
                             }
@@ -920,8 +920,7 @@
     [
         "programacion/consultorios",
         "programacion/jaulas",
-        "programacion/salas-quirofano",
-        "programacion/clinica"
+        "programacion/salas-quirofano"
     ];
 
     private static readonly string[] RutasSeguridad =

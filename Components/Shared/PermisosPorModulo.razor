@@ -1,0 +1,83 @@
+@using HosvetKardex.Web.Models
+
+<div class="permission-groups">
+    @foreach (var grupo in Grupos)
+    {
+        <section class="permission-group">
+            <div class="group-heading">
+                <h4><i class="bi bi-folder2-open" aria-hidden="true"></i> @grupo.Key.Nombre</h4>
+                <span>@grupo.Count(m => AccesoTotal || Seleccion.Contains(m.Id)) de @grupo.Count() vistas</span>
+            </div>
+            <div class="modules-grid">
+                @foreach (var menu in grupo)
+                {
+                    bool marcado = AccesoTotal || Seleccion.Contains(menu.Id);
+                    <label class="module-option @(marcado ? "is-checked" : "")" @key="menu.Id">
+                        <input type="checkbox" checked="@marcado" disabled="@Deshabilitado"
+                               @onchange="e => Cambiar.InvokeAsync((menu.Id, e.Value as bool? == true))" />
+                        <span><strong>@menu.Descripcion</strong></span>
+                    </label>
+                }
+            </div>
+        </section>
+    }
+    @if (!Grupos.Any())
+    {
+        <p class="empty-groups">No se encontraron vistas con ese filtro.</p>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyCollection<MenuItemModel> Menus { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlySet<int> Seleccion { get; set; } = new HashSet<int>();
+    [Parameter] public string Filtro { get; set; } = "";
+    [Parameter] public bool AccesoTotal { get; set; }
+    [Parameter] public bool Deshabilitado { get; set; }
+    [Parameter] public EventCallback<(int Id, bool Marcado)> Cambiar { get; set; }
+
+    private IEnumerable<IGrouping<(int Orden, string Nombre), MenuItemModel>> Grupos =>
+        Menus.Where(m => string.IsNullOrWhiteSpace(Filtro)
+            || m.Descripcion.Contains(Filtro, StringComparison.OrdinalIgnoreCase)
+            || (m.Url?.Contains(Filtro, StringComparison.OrdinalIgnoreCase) ?? false)
+            || Grupo(m).Nombre.Contains(Filtro, StringComparison.OrdinalIgnoreCase))
+            .GroupBy(Grupo).OrderBy(g => g.Key.Orden);
+
+    private static (int Orden, string Nombre) Grupo(MenuItemModel m)
+    {
+        var ruta = PermisosNavegacion.Normalizar(m.Url ?? "");
+        var raiz = ruta.Split('/')[0];
+        return ruta switch
+        {
+            "dashboard" or "suscripciones" or "mi-perfil" => (1, "General"),
+            "admision/triaje" => (3, "Auxiliares"),
+            "consulta/evoluciones" => (5, "Hospitalización 24h"),
+            "seguimiento/clinico" or "gestion/recordatorios" => (4, "Seguimiento y recordatorios"),
+            "contabilidad/saldo-documentos" or "contabilidad/compra-documentos" => (12, "Facturación"),
+            "contabilidad/proveedores" or "contabilidad/historial-compras" => (14, "Compras y proveedores"),
+            "contabilidad/productos" or "contabilidad/configuracion/categorias" or "administracion/productos" => (13, "Inventario y productos"),
+            "contabilidad/administracion/retenciones" => (14, "Compras y proveedores"),
+            _ => raiz switch
+            {
+                "admision" => (2, "Admisión y agenda"),
+                "kardex" or "hospitalizacion" => (5, "Hospitalización 24h"),
+                "quirofano" => (6, "Quirófano y anestesia"),
+                "consulta" => (7, "Consulta e historia"),
+                "diagnostico" => (8, "Laboratorio e imagen"),
+                "farmacia" => (9, "Farmacia y despacho"),
+                "operaciones" => (10, "Operaciones clínicas"),
+                "programacion" when ruta == "programacion/clinica" => (10, "Operaciones clínicas"),
+                "programacion" => (17, "Organización y espacios"),
+                "reportes" => (11, "Reportes clínicos"),
+                "facturacion" or "facturas" => (12, "Facturación"),
+                "compras" => (14, "Compras y proveedores"),
+                "contabilidad" when ruta.StartsWith("contabilidad/inventarios") => (13, "Inventario y productos"),
+                "contabilidad" when ruta.StartsWith("contabilidad/compras") => (14, "Compras y proveedores"),
+                "contabilidad" when ruta.StartsWith("contabilidad/facturacion") => (12, "Facturación"),
+                "contabilidad" when ruta.StartsWith("contabilidad/administracion") || ruta.StartsWith("contabilidad/configuracion") => (16, "Configuración contable"),
+                "contabilidad" => (15, "Contabilidad"),
+                "administracion" => (18, "Configuración clínica y administración"),
+                _ => (19, "Otras vistas")
+            }
+        };
+    }
+}

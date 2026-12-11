@@ -162,12 +162,12 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         SELECT h.hr_id Id,h.hr_iduser IdMedico,RTRIM(ISNULL(u.user_nombre,'')) Medico,RTRIM(h.hr_dia) Dia,RTRIM(ISNULL(h.hr_dia2,'')) DiaIngles,
         RTRIM(h.hr_desde) Desde,RTRIM(h.hr_hasta) Hasta,h.hr_intervalo Intervalo,h.hr_localidad IdLocalidad,RTRIM(ISNULL(l.loc_descripcion,'')) Localidad,
         RTRIM(ISNULL(h.hr_piso,'')) Piso,RTRIM(ISNULL(h.hr_consultorio,'')) Consultorio,h.hr_vigencia_desde VigenciaDesde,h.hr_vigencia_hasta VigenciaHasta
-        FROM vt_horariosMedicos h LEFT JOIN vt_usuarios u ON u.user_numero=h.hr_iduser LEFT JOIN vt_localidades l ON l.loc_id=h.hr_localidad WHERE h.hr_localidad IN (" + AlcanceEmpresaClinica.Localidades + @") ORDER BY u.user_nombre,h.hr_id", new { UsuarioEmpresa = session.IsAuthenticated ? session.IdUser : 0 })).ToList();
+        FROM vt_horariosMedicos h LEFT JOIN vt_usuarios u ON u.user_numero=h.hr_iduser LEFT JOIN vt_localidades l ON l.loc_id=h.hr_localidad WHERE h.hr_localidad IN (" + AlcanceEmpresaClinica.Localidades + @") AND (h.hr_iduser=@UsuarioEmpresa OR " + AdministradorTurnosSql + @") ORDER BY u.user_nombre,h.hr_id", new { UsuarioEmpresa = session.IsAuthenticated ? session.IdUser : 0 })).ToList();
     }
 
     public async Task<bool> GuardarHorarioAsync(HorarioMedicoDto x,int idUsuario)
     {
-        if (!await PuedeProgramarMedicoAsync(idUsuario, x.IdMedico, x.IdLocalidad)) return false;
+        if (!await PuedeAdministrarTurnosAsync(idUsuario) || !await PuedeProgramarMedicoAsync(idUsuario, x.IdMedico, x.IdLocalidad)) return false;
         await VerificarColumnasAsync("vt_horariosMedicos", "hr_id", "hr_iduser", "hr_dia", "hr_dia2", "hr_desde", "hr_hasta", "hr_intervalo", "hr_localidad", "hr_piso", "hr_consultorio", "hr_vigencia_desde", "hr_vigencia_hasta");
         
         bool esEnfermero = await db.QueryFirstOrDefaultAsync<int>(@"
@@ -215,7 +215,7 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         var sql=x.Id>0?"UPDATE vt_horariosMedicos SET hr_iduser=@IdMedico,hr_dia=@Dia,hr_dia2=@DiaIngles,hr_desde=@Desde,hr_hasta=@Hasta,hr_intervalo=@Intervalo,hr_localidad=@IdLocalidad,hr_piso=@Piso,hr_consultorio=@Consultorio,hr_vigencia_desde=@VigenciaDesde,hr_vigencia_hasta=@VigenciaHasta WHERE hr_id=@Id AND hr_localidad IN (" + AlcanceEmpresaClinica.Localidades + ")":"INSERT INTO vt_horariosMedicos(hr_iduser,hr_dia,hr_dia2,hr_desde,hr_hasta,hr_intervalo,hr_localidad,hr_piso,hr_consultorio,hr_vigencia_desde,hr_vigencia_hasta) VALUES(@IdMedico,@Dia,@DiaIngles,@Desde,@Hasta,@Intervalo,@IdLocalidad,@Piso,@Consultorio,@VigenciaDesde,@VigenciaHasta)";
         var ok=await db.ExecuteAsync(sql,new{x.Id,x.IdMedico,x.Dia,x.DiaIngles,Desde=desde,Hasta=hasta,x.Intervalo,x.IdLocalidad,x.Piso,x.Consultorio,x.VigenciaDesde,x.VigenciaHasta,UsuarioEmpresa=idUsuario})>0;if(ok)await db.RegistrarBitacoraAsync($"Horario médico: {x.IdMedico} {x.Dia}",idUsuario);return ok;
     }
-    public async Task<bool> EliminarHorarioAsync(int id,int idUsuario){var ok=await db.ExecuteAsync("DELETE FROM vt_horariosMedicos WHERE hr_id=@Id AND hr_localidad IN (" + AlcanceEmpresaClinica.Localidades + ")",new{Id=id,UsuarioEmpresa=session.IsAuthenticated && session.IdUser == idUsuario ? idUsuario : 0})>0;if(ok)await db.RegistrarBitacoraAsync($"Elimina horario médico {id}",idUsuario);return ok;}
+    public async Task<bool> EliminarHorarioAsync(int id,int idUsuario){if (!await PuedeAdministrarTurnosAsync(idUsuario)) return false;var ok=await db.ExecuteAsync("DELETE FROM vt_horariosMedicos WHERE hr_id=@Id AND hr_localidad IN (" + AlcanceEmpresaClinica.Localidades + ")",new{Id=id,UsuarioEmpresa=session.IsAuthenticated && session.IdUser == idUsuario ? idUsuario : 0})>0;if(ok)await db.RegistrarBitacoraAsync($"Elimina horario médico {id}",idUsuario);return ok;}
 
     public async Task<List<PisoClinicoDto>> ObtenerPisosAsync(bool soloActivos = false) =>
         (await db.QueryAsync<PisoClinicoDto>($@"
@@ -470,12 +470,12 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         RTRIM(ISNULL(l.loc_descripcion,'')) Localidad,ISNULL(c.cal_estado,'A') Estado
         FROM vt_calendarizacionHorariosMedicos c LEFT JOIN vt_usuarios u ON u.user_numero=c.cal_idMedico
         LEFT JOIN vt_localidades l ON l.loc_id=c.cal_localidad WHERE c.cal_fecha>=@Desde AND c.cal_fecha<DATEADD(day,1,@Hasta)
-        AND c.cal_localidad IN (" + AlcanceEmpresaClinica.Localidades + @") ORDER BY c.cal_fecha,c.cal_desde",new{Desde=desde.Date,Hasta=hasta.Date,UsuarioEmpresa=session.IsAuthenticated ? session.IdUser : 0})).ToList();
+        AND c.cal_localidad IN (" + AlcanceEmpresaClinica.Localidades + @") AND (c.cal_idMedico=@UsuarioEmpresa OR " + AdministradorTurnosSql + @") ORDER BY c.cal_fecha,c.cal_desde",new{Desde=desde.Date,Hasta=hasta.Date,UsuarioEmpresa=session.IsAuthenticated ? session.IdUser : 0})).ToList();
     }
 
     public async Task<bool> GuardarExcepcionAsync(ExcepcionHorarioDto x,int idUsuario)
     {
-        if (!await PuedeProgramarMedicoAsync(idUsuario, x.IdMedico, x.IdLocalidad)) return false;
+        if (!await PuedeAdministrarTurnosAsync(idUsuario) || !await PuedeProgramarMedicoAsync(idUsuario, x.IdMedico, x.IdLocalidad)) return false;
         await VerificarColumnasAsync("vt_calendarizacionHorariosMedicos", "cal_id", "cal_idMedico", "cal_detalle", "cal_fecha", "cal_idUsuario", "cal_fechaIng", "cal_desde", "cal_hasta", "cal_localidad", "cal_estado");
         if(x.IdMedico<=0||x.IdLocalidad<=0||x.Fecha.Date<DateTime.Today||string.IsNullOrWhiteSpace(x.Motivo)||!HoraValida(x.Desde,x.Hasta,true))return false;
         var repetido=await db.QueryFirstOrDefaultAsync<int>("SELECT COUNT(1) FROM vt_calendarizacionHorariosMedicos WHERE cal_estado='A' AND cal_idMedico=@IdMedico AND cal_localidad=@IdLocalidad AND CAST(cal_fecha AS date)=CAST(@Fecha AS date) AND cal_id<>@Id AND TRY_CONVERT(time,cal_desde)<TRY_CONVERT(time,CASE WHEN @Hasta='24:00' THEN '23:59:59' ELSE @Hasta END) AND TRY_CONVERT(time,CASE WHEN cal_hasta='24:00' THEN '23:59:59' ELSE cal_hasta END)>TRY_CONVERT(time,@Desde)",x);
@@ -483,8 +483,16 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         var sql=x.Id>0?"UPDATE vt_calendarizacionHorariosMedicos SET cal_idMedico=@IdMedico,cal_detalle=@Motivo,cal_fecha=@Fecha,cal_localidad=@IdLocalidad,cal_desde=@Desde,cal_hasta=@Hasta,cal_estado='A' WHERE cal_id=@Id AND cal_localidad IN (" + AlcanceEmpresaClinica.Localidades + ")":"INSERT INTO vt_calendarizacionHorariosMedicos(cal_idMedico,cal_detalle,cal_fecha,cal_idUsuario,cal_fechaIng,cal_localidad,cal_desde,cal_hasta,cal_estado) VALUES(@IdMedico,@Motivo,@Fecha,@Usuario,GETDATE(),@IdLocalidad,@Desde,@Hasta,'A')";
         var ok=await db.ExecuteAsync(sql,new{x.Id,x.IdMedico,x.Motivo,Fecha=x.Fecha.Date,x.IdLocalidad,x.Desde,x.Hasta,Usuario=idUsuario,UsuarioEmpresa=idUsuario})>0;if(ok)await db.RegistrarBitacoraAsync($"Excepción de horario {x.Fecha:yyyy-MM-dd}: {x.Motivo}",idUsuario);return ok;
     }
-    public async Task<bool> DesactivarExcepcionAsync(int id,int idUsuario){var ok=await db.ExecuteAsync("UPDATE vt_calendarizacionHorariosMedicos SET cal_estado='I' WHERE cal_id=@Id AND cal_localidad IN (" + AlcanceEmpresaClinica.Localidades + ")",new{Id=id,UsuarioEmpresa=session.IsAuthenticated && session.IdUser == idUsuario ? idUsuario : 0})>0;if(ok)await db.RegistrarBitacoraAsync($"Desactiva excepción de horario {id}",idUsuario);return ok;}
+    public async Task<bool> DesactivarExcepcionAsync(int id,int idUsuario){if (!await PuedeAdministrarTurnosAsync(idUsuario)) return false;var ok=await db.ExecuteAsync("UPDATE vt_calendarizacionHorariosMedicos SET cal_estado='I' WHERE cal_id=@Id AND cal_localidad IN (" + AlcanceEmpresaClinica.Localidades + ")",new{Id=id,UsuarioEmpresa=session.IsAuthenticated && session.IdUser == idUsuario ? idUsuario : 0})>0;if(ok)await db.RegistrarBitacoraAsync($"Desactiva excepción de horario {id}",idUsuario);return ok;}
 
+    // El permiso de navegación a Programación clínica no concede permiso de edición de turnos.
+    private const string AdministradorTurnosSql = "EXISTS (" + AlcanceEmpresaClinica.Empresa +
+        " AND actor.user_tipouser_numero = 1)";
+
+    private async Task<bool> PuedeAdministrarTurnosAsync(int idUsuario) =>
+        session.IsAuthenticated && session.IdUser == idUsuario && session.EsAdministrador &&
+        await db.ExecuteScalarAsync<int>("SELECT CASE WHEN " + AdministradorTurnosSql +
+            " THEN 1 ELSE 0 END", new { UsuarioEmpresa = idUsuario }) == 1;
     private async Task<bool> PuedeProgramarMedicoAsync(int usuario, int medico, int localidad) =>
         session.IsAuthenticated && session.IdUser == usuario &&
         await db.ExecuteScalarAsync<int>(
