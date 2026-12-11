@@ -615,7 +615,10 @@
     {
         get
         {
-            IEnumerable<CatalogoOperativoDto> query = _items.Concat(_serviciosCompartidos.Values);
+            if (_tipoCargado != _tipo) return [];
+            IEnumerable<CatalogoOperativoDto> query = _tipo == "productos"
+                ? _items.Concat(_serviciosCompartidos.Values)
+                : _items;
 
             if (!string.IsNullOrWhiteSpace(_filtro))
             {
@@ -754,6 +757,9 @@
 
     private async Task AlCambiarCatalogo()
     {
+        _mostrarModalEdicion = false;
+        _servicioTarifa = null;
+        _vista = null;
         LimpiarFiltros();
         await Cargar();
     }
@@ -870,6 +876,7 @@
             _mensaje = "";
             _error = false;
             _vista = null;
+            _mostrarModalEdicion = false;
             _items = [];
             _serviciosCompartidos.Clear();
             _servicioTarifa = null;
@@ -918,15 +925,19 @@
     }
     private async Task Cargar()
     {
-        var tItems = Service.ObtenerCatalogoAsync(_tipo);
-        var tCompartidos = _tipo == "productos" ? EFactCatalog.ObtenerServiciosCompartidosAsync() :
+        var carga = ++_versionCarga;
+        var tipo = _tipo;
+        var tItems = Service.ObtenerCatalogoAsync(tipo);
+        var tCompartidos = tipo == "productos" ? EFactCatalog.ObtenerServiciosCompartidosAsync() :
             Task.FromResult(new List<ServicioCompartidoDto>());
         var tGrupos = MuestraGrupo ? Service.ObtenerCatalogoAsync(TipoGrupo) : Task.FromResult(new List<CatalogoOperativoDto>());
-        var tSubgrupos = _tipo == "productos" ? Service.ObtenerCatalogoAsync("subgrupos-productos") : Task.FromResult(new List<CatalogoOperativoDto>());
-        var tTarifas = _tipo == "productos" ? EFactCatalog.ObtenerTarifasIvaAsync() : Task.FromResult(new List<TarifaIvaDto>());
+        var tSubgrupos = tipo == "productos" ? Service.ObtenerCatalogoAsync("subgrupos-productos") : Task.FromResult(new List<CatalogoOperativoDto>());
+        var tTarifas = tipo == "productos" ? EFactCatalog.ObtenerTarifasIvaAsync() : Task.FromResult(new List<TarifaIvaDto>());
 
         await Task.WhenAll(tItems, tGrupos, tSubgrupos, tTarifas, tCompartidos);
+        if (carga != _versionCarga || tipo != _tipo) return;
 
+        _tipoCargado = tipo;
         _items = await tItems;
         _serviciosCompartidos = (await tCompartidos).ToDictionary(s => s.Codigo, s => new CatalogoOperativoDto
         {
@@ -1050,11 +1061,13 @@
         }
     }
     private Dictionary<int, CatalogoOperativoDto> _serviciosCompartidos = [];
+    private int _versionCarga;
+    private string? _tipoCargado;
     private CatalogoOperativoDto? _servicioTarifa;
     private decimal? _precioTarifa;
     private string? _errorTarifa;
 
-    private bool EsCompartido(CatalogoOperativoDto item) => _serviciosCompartidos.ContainsKey(item.Id);
+    private bool EsCompartido(CatalogoOperativoDto item) => _tipo == "productos" && _serviciosCompartidos.ContainsKey(item.Id);
 
     private void EditarTarifa(CatalogoOperativoDto servicio)
     {
@@ -1171,11 +1184,15 @@
     {
         if (!PuedeEditarCatalogo) return;
         if (_guardando) return;
+        var tipo = _tipo;
+        var editado = _edit;
+        var version = _versionCarga;
         _guardando = true;
         await InvokeAsync(StateHasChanged);
         try
         {
-            var ok = await Service.GuardarCatalogoAsync(_tipo, _edit, Session.IdUser);
+            var ok = await Service.GuardarCatalogoAsync(tipo, editado, Session.IdUser);
+            if (tipo != _tipo || version != _versionCarga) return;
             _error = !ok;
             _mensaje = ok
                 ? "Registro guardado en el catálogo de esta veterinaria."

@@ -991,18 +991,18 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
                 FROM dbo.vt_cie10 c
                 LEFT JOIN dbo.vt_cie10_empresa e ON e.cie_codigo = c.cie_codigo AND e.idEmpresa = @Empresa
                 LEFT JOIN dbo.vt_grupos_diagnosticos g ON g.vt_grupodiag = COALESCE(e.idGrupo, c.cie_grupodiag)
+                    AND (g.idEmpresa IS NULL OR g.idEmpresa = @Empresa)
+                WHERE c.idEmpresa IS NULL OR c.idEmpresa = @Empresa
                 ORDER BY Descripcion, Id
                 """, new { Empresa = empresa })).ToList();
         }
         if (EsCatalogoDiagnostico(tipo))
         {
-            var sqlCompartido = q.Select.Insert(q.Select.IndexOf(" FROM ", StringComparison.OrdinalIgnoreCase),
-                ", CAST(CASE WHEN idEmpresa = @Empresa OR (idEmpresa IS NULL AND @Plataforma = 1 AND @Empresa = @Historica) THEN 1 ELSE 0 END AS bit) PuedeEditar");
-            return (await db.QueryAsync<CatalogoOperativoDto>(sqlCompartido, new
-            {
-                Empresa = empresa, Plataforma = session.EsAdministradorPlataforma,
-                Historica = AlcanceEmpresaClinica.EmpresaHistorica
-            })).ToList();
+            var sqlCompartido = q.Select.Insert(q.Select.LastIndexOf(" ORDER BY ", StringComparison.OrdinalIgnoreCase),
+                " WHERE idEmpresa IS NULL OR idEmpresa = @Empresa");
+            sqlCompartido = sqlCompartido.Insert(sqlCompartido.IndexOf(" FROM ", StringComparison.OrdinalIgnoreCase),
+                ", CAST(CASE WHEN idEmpresa = @Empresa THEN 1 ELSE 0 END AS bit) PuedeEditar");
+            return (await db.QueryAsync<CatalogoOperativoDto>(sqlCompartido, new { Empresa = empresa })).ToList();
         }
         var (tabla, referencia, grupo, idGrupo) = TablasCatalogoOperativo(tipo);
         var filtro = await AlcanceEmpresaClinica.FiltroCatalogoAsync(db, tabla, referencia);
@@ -1034,7 +1034,7 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         };
         if (grupo is not null)
         {
-            var alcanceGrupo = EsCatalogoDiagnostico(tipo) ? "" :
+            var alcanceGrupo = EsCatalogoDiagnostico(tipo) ? " AND (g.idEmpresa IS NULL OR g.idEmpresa = @Empresa)" :
                 " AND " + AlcanceEmpresaClinica.FiltroCatalogo("g", "@Empresa");
             if (!(tipo == "diagnosticos" && x.Id > 0 && x.IdGrupo is null) &&
                 (x.IdGrupo is not > 0 || await db.ExecuteScalarAsync<int>(
@@ -1049,12 +1049,14 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
             if (await db.ExecuteScalarAsync<int>("""
                 SELECT COUNT(*) FROM dbo.vt_cie10 c
                 LEFT JOIN dbo.vt_cie10_empresa e ON e.cie_codigo = c.cie_codigo AND e.idEmpresa = @Empresa
-                WHERE c.cie_codigo <> @Id AND UPPER(TRIM(COALESCE(e.descripcion, c.cie_diagnostico))) = UPPER(@Descripcion)
+                WHERE (c.idEmpresa IS NULL OR c.idEmpresa = @Empresa)
+                  AND c.cie_codigo <> @Id AND UPPER(TRIM(COALESCE(e.descripcion, c.cie_diagnostico))) = UPPER(@Descripcion)
                 """, args) > 0) return false;
             var editar = x.Id > 0;
             var sqlDiagnostico = editar ? """
                 MERGE dbo.vt_cie10_empresa WITH (HOLDLOCK) AS destino
-                USING (SELECT cie_codigo FROM dbo.vt_cie10 WHERE cie_codigo = @Id) AS origen
+                USING (SELECT cie_codigo FROM dbo.vt_cie10 WHERE cie_codigo = @Id
+                    AND (idEmpresa IS NULL OR idEmpresa = @Empresa)) AS origen
                 ON destino.idEmpresa = @Empresa AND destino.cie_codigo = origen.cie_codigo
                 WHEN MATCHED THEN UPDATE SET descripcion = @Descripcion, idGrupo = @IdGrupo, tipo = @Tipo
                 WHEN NOT MATCHED THEN INSERT (idEmpresa, cie_codigo, descripcion, idGrupo, tipo)
@@ -1064,12 +1066,13 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
             if (cambiado) await db.RegistrarBitacoraAsync($"Catálogo diagnósticos: {x.Descripcion}", idUsuario);
             return cambiado;
         }
-        var alcance = EsCatalogoDiagnostico(tipo) ? "" :
+        var alcance = EsCatalogoDiagnostico(tipo) ? " AND (idEmpresa IS NULL OR idEmpresa = @Empresa)" :
             " AND " + AlcanceEmpresaClinica.FiltroCatalogo(tabla, "@Empresa");
         if (await db.QueryFirstOrDefaultAsync<int>(q.Existe + alcance, args) > 0)
             return false;
         string sql = x.Id > 0
-            ? q.Update + " AND (idEmpresa = @Empresa OR (idEmpresa IS NULL AND @Plataforma = 1 AND @Empresa = @Historica))"
+            ? q.Update + (tipo == "grupos-diagnosticos" ? " AND idEmpresa = @Empresa" :
+                " AND (idEmpresa = @Empresa OR (idEmpresa IS NULL AND @Plataforma = 1 AND @Empresa = @Historica))")
             : q.Insert;
         var guardado = await db.ExecuteAsync(sql, args) > 0;
         if (guardado) await db.RegistrarBitacoraAsync($"Catálogo {tipo}: {x.Descripcion}", idUsuario);
@@ -1083,7 +1086,8 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         if (!empresa.HasValue) return false;
         var cambiado = await db.ExecuteAsync("""
             MERGE dbo.vt_cie10_empresa WITH (HOLDLOCK) AS destino
-            USING (SELECT cie_codigo FROM dbo.vt_cie10 WHERE cie_codigo = @Id) AS origen
+            USING (SELECT cie_codigo FROM dbo.vt_cie10 WHERE cie_codigo = @Id
+                AND (idEmpresa IS NULL OR idEmpresa = @Empresa)) AS origen
             ON destino.idEmpresa = @Empresa AND destino.cie_codigo = origen.cie_codigo
             WHEN MATCHED THEN UPDATE SET oculto = @Oculto
             WHEN NOT MATCHED THEN INSERT (idEmpresa, cie_codigo, oculto) VALUES (@Empresa, @Id, @Oculto);

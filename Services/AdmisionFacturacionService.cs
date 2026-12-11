@@ -948,7 +948,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         {
             return (await _db.QueryAsync<CatalogoItemGenericoDto>(
                 $"""
-                SELECT r.id_raza AS Id, r.des_raza AS Descripcion, r.id_especie AS IdPadre
+                SELECT r.id_raza AS Id, UPPER(r.des_raza) AS Descripcion, r.id_especie AS IdPadre
                 FROM vt_razas r JOIN vt_especie e ON e.especie_id = r.id_especie
                 CROSS JOIN ({AlcanceEmpresaClinica.Empresa}) empresa
                 WHERE r.id_especie = @IdEspecie AND r.estado = 'A'

@@ -44,8 +44,7 @@ public sealed class EFactCatalogService(
         var empresa = await ObtenerEmpresaAsync();
         if (empresa <= 0 || !titulares.Contains(UsuarioFacturacion))
             throw new InvalidOperationException("Se requiere acceso al catálogo de la empresa.");
-        var servicios = TarifasServicio.Catalogo(db).Where(p => p.Estado != false &&
-            (p.Idempresa != null ? p.Idempresa != empresa : !titulares.Contains(p.Idusuario.Value)));
+        var servicios = TarifasServicio.CatalogoGeneral(db).Where(p => p.Estado != false);
         return (empresa, servicios);
     }
 
@@ -149,13 +148,14 @@ public sealed class EFactCatalogService(
         var usuario = UsuarioFacturacion;
         await using var db = await dbFactory.CreateDbContextAsync();
         return await db.Productotipos.AsNoTracking()
-            .Where(x => titulares.Contains(x.Idusuario ?? 0) &&
-                (x.Idempresa == null || x.Idempresa == empresa) &&
+            .Where(x => (x.Idempresa == empresa ||
+                (x.Idempresa == null && (x.Idusuario == null || titulares.Contains(x.Idusuario.Value)))) &&
                 (x.Descripcion != CategoriaTransfusiones || x.Idusuario == usuario))
             .OrderBy(x => x.Descripcion)
             .Select(x => new CatalogoOperativoDto
             {
                 Id = x.Idtipoproducto,
+                PuedeEditar = x.Idempresa != null || x.Idusuario != null,
                 Descripcion = x.Descripcion ?? string.Empty,
                 Tipo = x.Perecible == false ? "S" : "B",
                 Estado = x.Estado == false ? "I" : "A"
@@ -266,13 +266,15 @@ public sealed class EFactCatalogService(
         if (session.TipoUser == 1)
             await AsegurarSubcategoriasProcedimientosProtegidasAsync(db, titulares, empresa);
         return await db.Productosubtipos.AsNoTracking()
-            .Where(x => titulares.Contains(x.Idusuario ?? 0)
-                && titulares.Contains(x.IdtipoproductoNavigation.Idusuario ?? 0)
-                && (x.IdtipoproductoNavigation.Idempresa == null || x.IdtipoproductoNavigation.Idempresa == empresa))
+            .Where(x => (x.Idusuario == null || titulares.Contains(x.Idusuario.Value))
+                && (x.IdtipoproductoNavigation.Idempresa == empresa ||
+                    (x.IdtipoproductoNavigation.Idempresa == null && (x.IdtipoproductoNavigation.Idusuario == null ||
+                        titulares.Contains(x.IdtipoproductoNavigation.Idusuario.Value)))))
             .OrderBy(x => x.Descripcion)
             .Select(x => new CatalogoOperativoDto
             {
                 Id = x.Idsubtipo,
+                PuedeEditar = x.Idusuario != null,
                 Descripcion = x.Descripcion ?? string.Empty,
                 IdGrupo = x.Idtipoproducto,
                 Grupo = x.IdtipoproductoNavigation.Descripcion ?? string.Empty,
@@ -289,13 +291,13 @@ public sealed class EFactCatalogService(
         if (empresa <= 0) return [];
         var usuario = UsuarioFacturacion;
         await using var db = await dbFactory.CreateDbContextAsync();
-        var categorias = db.Productotipos.Where(c => titulares.Contains(c.Idusuario ?? 0)
-            && (c.Idempresa == null || c.Idempresa == empresa));
-        var subcategorias = db.Productosubtipos.Where(s => titulares.Contains(s.Idusuario ?? 0)
+        var categorias = db.Productotipos.Where(c => c.Idempresa == empresa ||
+            (c.Idempresa == null && (c.Idusuario == null || titulares.Contains(c.Idusuario.Value))));
+        var subcategorias = db.Productosubtipos.Where(s => (s.Idusuario == null || titulares.Contains(s.Idusuario.Value))
             && categorias.Any(c => c.Idtipoproducto == s.Idtipoproducto));
         return await db.Productos.AsNoTracking()
-            .Where(x => titulares.Contains(x.Idusuario ?? 0) &&
-                (x.Idempresa == null || x.Idempresa == empresa) &&
+                .Where(x => (x.Idempresa == empresa ||
+                (x.Idempresa == null && x.Idusuario != null && titulares.Contains(x.Idusuario.Value))) &&
                 (x.TipoProductoNavigation == null ||
                  x.TipoProductoNavigation.Descripcion != CategoriaTransfusiones || x.Idusuario == usuario))
             .OrderBy(x => x.Nombre)
@@ -392,8 +394,8 @@ public sealed class EFactCatalogService(
             if (empresa <= 0) return false;
             await using var db = await dbFactory.CreateDbContextAsync();
             var categoriaValida = await db.Productotipos.AnyAsync(x =>
-                x.Idtipoproducto == item.IdGrupo && titulares.Contains(x.Idusuario ?? 0)
-                && (x.Idempresa == null || x.Idempresa == empresa));
+                x.Idtipoproducto == item.IdGrupo && (x.Idempresa == empresa ||
+                (x.Idempresa == null && (x.Idusuario == null || titulares.Contains(x.Idusuario.Value)))));
             if (!categoriaValida) return false;
 
             Productosubtipo entity;
@@ -401,8 +403,9 @@ public sealed class EFactCatalogService(
             {
                 entity = await db.Productosubtipos.FirstOrDefaultAsync(x =>
                     x.Idsubtipo == item.Id && titulares.Contains(x.Idusuario ?? 0)
-                    && titulares.Contains(x.IdtipoproductoNavigation.Idusuario ?? 0)
-                    && (x.IdtipoproductoNavigation.Idempresa == null || x.IdtipoproductoNavigation.Idempresa == empresa))
+                    && (x.IdtipoproductoNavigation.Idempresa == empresa ||
+                        (x.IdtipoproductoNavigation.Idempresa == null && (x.IdtipoproductoNavigation.Idusuario == null ||
+                            titulares.Contains(x.IdtipoproductoNavigation.Idusuario.Value)))))
                     ?? throw new InvalidOperationException("La subcategoría no pertenece a esta veterinaria.");
                 if (EsSubcategoriaProtegida(entity.Descripcion) && (item.Estado == "I" || !string.Equals(entity.Descripcion?.Trim(), item.Descripcion.Trim(), StringComparison.OrdinalIgnoreCase)))
                     throw new InvalidOperationException("Esta subcategoría es obligatoria del sistema y no se puede eliminar ni renombrar.");
@@ -474,8 +477,8 @@ public sealed class EFactCatalogService(
                 if (item.IdGrupo.HasValue && item.IdGrupo.Value > 0)
                 {
                     var cat = await db.Productotipos.AsNoTracking().FirstOrDefaultAsync(c =>
-                        c.Idtipoproducto == item.IdGrupo.Value && titulares.Contains(c.Idusuario ?? 0)
-                        && (c.Idempresa == null || c.Idempresa == empresa));
+                        c.Idtipoproducto == item.IdGrupo.Value && (c.Idempresa == empresa ||
+                        (c.Idempresa == null && (c.Idusuario == null || titulares.Contains(c.Idusuario.Value)))));
                     if (cat is null)
                         throw new InvalidOperationException("La categoría no pertenece a esta empresa.");
                     bool catEsServicio = cat.Perecible == false;
@@ -487,7 +490,8 @@ public sealed class EFactCatalogService(
                 }
 
                 if (item.IdSubgrupo is > 0 && !await db.Productosubtipos.AnyAsync(s =>
-                    s.Idsubtipo == item.IdSubgrupo && s.Idtipoproducto == item.IdGrupo && titulares.Contains(s.Idusuario ?? 0)))
+                    s.Idsubtipo == item.IdSubgrupo && s.Idtipoproducto == item.IdGrupo &&
+                    (s.Idusuario == null || titulares.Contains(s.Idusuario.Value))))
                     throw new InvalidOperationException("La subcategoría no pertenece a la categoría de esta empresa.");
 
                 entity.TipoProducto = item.IdGrupo;

@@ -458,7 +458,7 @@ public sealed class EContaxCatalogService
 
     private static IQueryable<Producto> IncluirServiciosConTarifa(AppDbContext db, IQueryable<Producto> permitidos, int empresa)
     {
-        var compartidos = TarifasServicio.Catalogo(db).Where(p => db.ServiciosPreciosEmpresa.Any(
+        var compartidos = TarifasServicio.CatalogoGeneral(db).Where(p => db.ServiciosPreciosEmpresa.Any(
             t => t.IdEmpresa == empresa && t.CodigoProducto == p.Codigo)).Select(p => p.Codigo);
         var locales = permitidos.Select(p => p.Codigo);
         return db.Productos.Where(p => locales.Contains(p.Codigo) || compartidos.Contains(p.Codigo));

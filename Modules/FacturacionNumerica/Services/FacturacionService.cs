@@ -929,8 +929,6 @@ namespace Simetric.Services
             if (!usuariosCuenta.Contains(idUsuario))
                 usuariosCuenta.Add(idUsuario);
 
-            bool incluirCatalogoVeterinario = idUsuario >= 1_000_000 || usuariosCuenta.Any(u => u >= 1_000_000);
-
             var habituales = context.Productos
                 .AsNoTracking()
                 .Include(p => p.TipoProductoNavigation)
@@ -1035,9 +1033,13 @@ namespace Simetric.Services
                     ?? throw new InvalidOperationException("No tiene acceso al catálogo de BackOffice.");
 
             var empresa = backOffice ? 0 : await TarifasServicio.EmpresaUsuarioAsync(context, idUsuario);
-            var habituales = context.Productos.Where(x => x.Idusuario == idUsuario);
+            if (!backOffice && empresa <= 0) return null;
+            var titulares = backOffice ? new List<int>() : await ObtenerUsuariosCuentaIdsAsync(context, idUsuario);
+            if (!titulares.Contains(idUsuario)) titulares.Add(idUsuario);
+            var habituales = context.Productos.Where(x => backOffice ? x.Idusuario == idUsuario :
+                x.Idempresa == empresa || (x.Idempresa == null && x.Idusuario.HasValue && titulares.Contains(x.Idusuario.Value)));
             var visibles = backOffice ? habituales : TarifasServicio.ParaFacturar(context, habituales, empresa,
-                await ObtenerUsuariosCuentaIdsAsync(context, idUsuario));
+                titulares);
             var p = await visibles
                 .AsNoTracking()
                 .Include(x => x.TipoProductoNavigation)
@@ -1484,6 +1486,11 @@ namespace Simetric.Services
                             var empresaEmisora = emisor.IdEmpresa is > 0 ? emisor.IdEmpresa.Value :
                                 await TarifasServicio.EmpresaUsuarioAsync(context, idUsuario);
                             var titulares = await ObtenerUsuariosCuentaIdsAsync(context, idUsuario);
+                            if (!titulares.Contains(idUsuario)) titulares.Add(idUsuario);
+                            if (await context.Productos.AnyAsync(p => codigosCatalogo.Contains(p.Codigo) &&
+                                (p.Idempresa != null ? p.Idempresa != empresaEmisora :
+                                    p.Idusuario != null && !titulares.Contains(p.Idusuario.Value))))
+                                throw new InvalidOperationException("La factura contiene registros de otra empresa.");
                             var servicios = await TarifasServicio.Catalogo(context).AsNoTracking()
                                 .Where(p => codigosCatalogo.Contains(p.Codigo)).ToListAsync();
                             var tarifas = await context.ServiciosPreciosEmpresa.AsNoTracking()
@@ -1494,7 +1501,8 @@ namespace Simetric.Services
                                 var propio = servicio.Idempresa.HasValue ? servicio.Idempresa == empresaEmisora :
                                     titulares.Contains(servicio.Idusuario ?? 0);
                                 tarifas.TryGetValue(servicio.Codigo, out var tarifa);
-                                var baseEmpresa = propio ? servicio.ValorUnitario : tarifa?.Precio;
+                                var general = servicio.Idempresa == null && servicio.Idusuario == null;
+                                var baseEmpresa = propio ? servicio.ValorUnitario : general ? tarifa?.Precio : null;
                                 if (servicio.Estado == false || !baseEmpresa.HasValue)
                                     throw new InvalidOperationException($"Configure el precio de {servicio.Nombre} para la empresa emisora.");
                                 if (detalles.Where(d => d.Codproducto == servicio.Codigo).Any(d =>

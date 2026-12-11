@@ -17,24 +17,31 @@ public static class TarifasServicio
     }
 
     public static IQueryable<Producto> Catalogo(AppDbContext db) =>
-        db.Productos.Where(p => p.CatalogoEmisorId == null && (p.Idempresa > 0 || p.Idusuario >= 1000000) &&
+        db.Productos.Where(p => p.CatalogoEmisorId == null &&
             (p.Tipocompravena == "S" || p.Tipocompravena == "SERVICIO"));
+
+    public static IQueryable<Producto> CatalogoGeneral(AppDbContext db) =>
+        Catalogo(db).Where(p => p.Idempresa == null && p.Idusuario == null);
 
     internal static IQueryable<Producto> ParaFacturar(AppDbContext db, IQueryable<Producto> habituales,
         int empresa, IReadOnlyCollection<int> titulares)
     {
         var catalogo = Catalogo(db).Select(p => p.Codigo);
+        var generales = CatalogoGeneral(db).Select(p => p.Codigo);
         var tarifas = db.ServiciosPreciosEmpresa.Where(t => t.IdEmpresa == empresa).Select(t => t.CodigoProducto);
         var otros = habituales.Where(p => !catalogo.Contains(p.Codigo)).Select(p => p.Codigo);
         return db.Productos.Where(p => otros.Contains(p.Codigo) || (catalogo.Contains(p.Codigo) &&
             ((p.ValorUnitario != null && (p.Idempresa == empresa ||
-                (p.Idempresa == null && titulares.Contains(p.Idusuario.Value)))) || tarifas.Contains(p.Codigo))));
+                (p.Idempresa == null && titulares.Contains(p.Idusuario.Value)))) ||
+             (generales.Contains(p.Codigo) && tarifas.Contains(p.Codigo)))));
     }
 
     internal static async Task AplicarAsync(AppDbContext db, int empresa, List<Producto> productos)
     {
         var ids = productos.Select(p => p.Codigo).ToArray();
-        var precios = await db.ServiciosPreciosEmpresa.Where(t => t.IdEmpresa == empresa && ids.Contains(t.CodigoProducto))
+        var generales = CatalogoGeneral(db).Select(p => p.Codigo);
+        var precios = await db.ServiciosPreciosEmpresa.Where(t => t.IdEmpresa == empresa &&
+                ids.Contains(t.CodigoProducto) && generales.Contains(t.CodigoProducto))
             .ToDictionaryAsync(t => t.CodigoProducto, t => t.Precio);
         foreach (var p in productos)
             if (precios.TryGetValue(p.Codigo, out var precio))

@@ -771,7 +771,9 @@ public class ConsultaExternaService : IConsultaExternaService
             CROSS JOIN ({AlcanceEmpresaClinica.Empresa}) empresa
             LEFT JOIN dbo.vt_cie10_empresa e ON e.cie_codigo = c.cie_codigo AND e.idEmpresa = empresa.idEmpresa
             LEFT JOIN vt_grupos_diagnosticos g ON COALESCE(e.idGrupo, c.cie_grupodiag) = g.vt_grupodiag
-            WHERE ISNULL(e.oculto, 0) = 0
+                AND (g.idEmpresa IS NULL OR g.idEmpresa = empresa.idEmpresa)
+            WHERE (c.idEmpresa IS NULL OR c.idEmpresa = empresa.idEmpresa)
+              AND ISNULL(e.oculto, 0) = 0
               AND (@Filtro = '' OR COALESCE(e.descripcion, c.cie_diagnostico) LIKE '%' + @Filtro + '%' OR CAST(c.cie_codigo AS VARCHAR(20)) LIKE '%' + @Filtro + '%')
             ORDER BY CieDiagnostico, CieCodigo";
 
