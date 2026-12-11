@@ -341,6 +341,30 @@
     private async Task AnularOrdenColaAsync(OrdenAtencionResumenDto orden)
     {
         if (_procesandoCola || _disposed) return;
+        var confirm = await JS.InvokeAsync<System.Text.Json.JsonElement>("Swal.fire", new
+        {
+            icon = "warning",
+            title = "¿Anular orden?",
+            html = $"Se anulará la orden <strong>#{orden.IdOrden}</strong> de <strong>{System.Net.WebUtility.HtmlEncode(orden.Mascota)}</strong>.",
+            showCancelButton = true,
+            confirmButtonText = "Sí, anular",
+            cancelButtonText = "Cancelar",
+            reverseButtons = true,
+            focusCancel = true,
+            buttonsStyling = false,
+            customClass = new
+            {
+                popup = "numerica-swal-popup",
+                title = "numerica-swal-title",
+                htmlContainer = "numerica-swal-body",
+                actions = "numerica-swal-actions",
+                confirmButton = "numerica-swal-confirm",
+                cancelButton = "numerica-swal-cancel"
+            }
+        });
+        if (!(confirm.TryGetProperty("isConfirmed", out var ok) && ok.GetBoolean()))
+            return;
+
         _procesandoCola = true;
         try
         {

@@ -21,14 +21,14 @@ public static class TarifasServicio
             (p.Tipocompravena == "S" || p.Tipocompravena == "SERVICIO"));
 
     public static IQueryable<Producto> CatalogoGeneral(AppDbContext db) =>
-        Catalogo(db).Where(p => p.Idempresa == null && p.Idusuario == null);
+        Catalogo(db).Where(p => p.ServicioPredeterminado || (p.Idempresa == null && p.Idusuario == null));
 
     internal static IQueryable<Producto> ParaFacturar(AppDbContext db, IQueryable<Producto> habituales,
         int empresa, IReadOnlyCollection<int> titulares)
     {
         var catalogo = Catalogo(db).Select(p => p.Codigo);
         var generales = CatalogoGeneral(db).Select(p => p.Codigo);
-        var tarifas = db.ServiciosPreciosEmpresa.Where(t => t.IdEmpresa == empresa).Select(t => t.CodigoProducto);
+        var tarifas = db.ServiciosPreciosEmpresa.Where(t => t.IdEmpresa == empresa && !t.Oculto).Select(t => t.CodigoProducto);
         var otros = habituales.Where(p => !catalogo.Contains(p.Codigo)).Select(p => p.Codigo);
         return db.Productos.Where(p => otros.Contains(p.Codigo) || (catalogo.Contains(p.Codigo) &&
             ((p.ValorUnitario != null && (p.Idempresa == empresa ||
@@ -40,8 +40,9 @@ public static class TarifasServicio
     {
         var ids = productos.Select(p => p.Codigo).ToArray();
         var generales = CatalogoGeneral(db).Select(p => p.Codigo);
-        var precios = await db.ServiciosPreciosEmpresa.Where(t => t.IdEmpresa == empresa &&
-                ids.Contains(t.CodigoProducto) && generales.Contains(t.CodigoProducto))
+        var precios = await db.ServiciosPreciosEmpresa.Where(t => t.IdEmpresa == empresa && !t.Oculto &&
+                ids.Contains(t.CodigoProducto) && generales.Contains(t.CodigoProducto) &&
+                db.Productos.Any(p => p.Codigo == t.CodigoProducto && (p.Idempresa == null || p.Idempresa != empresa)))
             .ToDictionaryAsync(t => t.CodigoProducto, t => t.Precio);
         foreach (var p in productos)
             if (precios.TryGetValue(p.Codigo, out var precio))

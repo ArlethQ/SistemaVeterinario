@@ -11,4 +11,5 @@ public sealed class ServicioPrecioEmpresa
     public int CodigoProducto { get; set; }
     [Precision(18, 2)]
     public decimal Precio { get; set; }
+    public bool Oculto { get; set; }
 }

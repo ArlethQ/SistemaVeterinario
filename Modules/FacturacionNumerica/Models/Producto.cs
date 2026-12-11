@@ -5,6 +5,9 @@ namespace Simetric.Models;
 
 public partial class Producto
 {
+    [Column("SERVICIO_PREDETERMINADO")]
+    public bool ServicioPredeterminado { get; set; }
+
     [Column("CATALOGO_EMISOR_ID")]
     public int? CatalogoEmisorId { get; set; }
 

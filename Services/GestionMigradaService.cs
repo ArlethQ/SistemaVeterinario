@@ -992,14 +992,14 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
                 LEFT JOIN dbo.vt_cie10_empresa e ON e.cie_codigo = c.cie_codigo AND e.idEmpresa = @Empresa
                 LEFT JOIN dbo.vt_grupos_diagnosticos g ON g.vt_grupodiag = COALESCE(e.idGrupo, c.cie_grupodiag)
                     AND (g.idEmpresa IS NULL OR g.idEmpresa = @Empresa)
-                WHERE c.idEmpresa IS NULL OR c.idEmpresa = @Empresa
+                WHERE (c.idEmpresa IS NULL OR c.idEmpresa = @Empresa) AND ISNULL(g.archivado, 0) = 0
                 ORDER BY Descripcion, Id
                 """, new { Empresa = empresa })).ToList();
         }
         if (EsCatalogoDiagnostico(tipo))
         {
             var sqlCompartido = q.Select.Insert(q.Select.LastIndexOf(" ORDER BY ", StringComparison.OrdinalIgnoreCase),
-                " WHERE idEmpresa IS NULL OR idEmpresa = @Empresa");
+                " WHERE (idEmpresa IS NULL OR idEmpresa = @Empresa) AND archivado = 0");
             sqlCompartido = sqlCompartido.Insert(sqlCompartido.IndexOf(" FROM ", StringComparison.OrdinalIgnoreCase),
                 ", CAST(CASE WHEN idEmpresa = @Empresa THEN 1 ELSE 0 END AS bit) PuedeEditar");
             return (await db.QueryAsync<CatalogoOperativoDto>(sqlCompartido, new { Empresa = empresa })).ToList();
@@ -1034,7 +1034,7 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         };
         if (grupo is not null)
         {
-            var alcanceGrupo = EsCatalogoDiagnostico(tipo) ? " AND (g.idEmpresa IS NULL OR g.idEmpresa = @Empresa)" :
+            var alcanceGrupo = EsCatalogoDiagnostico(tipo) ? " AND (g.idEmpresa IS NULL OR g.idEmpresa = @Empresa) AND g.archivado = 0" :
                 " AND " + AlcanceEmpresaClinica.FiltroCatalogo("g", "@Empresa");
             if (!(tipo == "diagnosticos" && x.Id > 0 && x.IdGrupo is null) &&
                 (x.IdGrupo is not > 0 || await db.ExecuteScalarAsync<int>(

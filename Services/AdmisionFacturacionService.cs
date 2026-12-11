@@ -2205,7 +2205,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             SET ordenAten_estado = 'A',
                 ordenAten_fechaenAtencion = NULL
             WHERE ordenAten_id = @IdOrden
-              AND ISNULL(ordenAten_estado, 'A') IN ('A', 'E');
+              AND ISNULL(ordenAten_estado, 'A') NOT IN ('I', 'X', 'N');
 
             DELETE FROM vt_vitacora
             WHERE vit_detalle = CONCAT('Inicio de consulta Orden #', @IdOrden)
@@ -3502,6 +3502,21 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                            OR UPPER(LTRIM(RTRIM(ISNULL(p.NOMBRE, '')))) LIKE 'CONSULTA%')
                     ORDER BY CASE WHEN p.IDUSUARIO = @IdUsuario THEN 0 ELSE 1 END, p.CODIGO;
                     """, new { IdUsuario = idUsuarioCatalogo });
+            }
+
+            if (prodConsulta is not null)
+            {
+                var precioEmpresa = await _db.QueryFirstOrDefaultAsync<decimal?>(
+                    """
+                    SELECT TOP (1) cpe.Precio
+                    FROM dbo.CONSULTA_PRECIO_EMPRESA cpe
+                    CROSS JOIN (SELECT idEmpresa FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @IdOrden) o
+                    WHERE cpe.IdEmpresa = o.idEmpresa
+                      AND UPPER(LTRIM(RTRIM(cpe.NombreConsulta))) = UPPER(LTRIM(RTRIM(@NombreConsulta)));
+                    """,
+                    new { IdOrden = header.IdOrden, NombreConsulta = tipoConsultaObjetivo });
+                if (precioEmpresa.HasValue)
+                    prodConsulta.PrecioUnitario = precioEmpresa.Value;
             }
 
             var descConsulta = !string.IsNullOrWhiteSpace(prodConsulta?.Descripcion)

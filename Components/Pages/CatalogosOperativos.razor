@@ -36,6 +36,7 @@
                             {
                                 <optgroup label="Productos de la veterinaria">
                                     <option value="productos">Productos e insumos</option>
+                                    <option value="consultas">Precios de consulta (Default)</option>
                                     <option value="grupos-productos">Categorías de productos</option>
                                     <option value="subgrupos-productos">Subcategorías de productos</option>
                                 </optgroup>
@@ -157,6 +158,10 @@
                         disabled="@(_registrandoProductosFicha || _importandoExcel || _cargando)">
                     @(_registrandoProductosFicha ? "Registrando…" : "Registrar productos de Ficha 24 h")
                 </button>
+                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="IrAPreciosConsultaAsync"
+                        disabled="@_cargando">
+                    <i class="bi bi-tag me-1" aria-hidden="true"></i>Precios de consulta
+                </button>
             </div>
             @if (_importandoExcel)
             {
@@ -166,11 +171,13 @@
         @if (!string.IsNullOrEmpty(_mensaje)) { <SweetFeedback Text="@_mensaje" Icon='@(_error ? "error" : "success")' /> }
         @if (_cargando)
         {
-            <div class="alert alert-info py-2 d-flex align-items-center gap-2">
-                <div class="spinner-border spinner-border-sm" role="status"></div>
+            <div class="alert alert-info py-2 d-flex align-items-center gap-2" role="status">
+                <div class="spinner-border spinner-border-sm" aria-hidden="true"></div>
                 <span>Cargando catálogo...</span>
             </div>
         }
+        else
+        {
         <div class="row g-3">
             <div class="col-12">
                 <div class="card shadow-sm">
@@ -229,7 +236,7 @@
                                                 <td>
                                                     @if (x.Tipo == "S" || x.Tipo == "SERVICIO")
                                                     {
-                                                        <span class="badge text-bg-secondary">@(EsCompartido(x) ? "Servicio compartido" : "Servicio (S)")</span>
+                                                        <span class="badge text-bg-secondary">Servicio (S)</span>
                                                     }
                                                     else
                                                     {
@@ -300,9 +307,9 @@
                                                             @(x.Estado == "I" ? "Mostrar" : "Ocultar")
                                                         </button>
                                                     }
-                                                    @if (PuedeEditarCatalogo && _tipo == "productos" && !EsCompartido(x))
+                                                    @if (PuedeEditarCatalogo && _tipo == "productos")
                                                     {
-                                                        @if (EsProductoConsultaPredeterminado(x))
+                                                        @if (EsCompartido(x) || EsProductoConsultaPredeterminado(x))
                                                         {
                                                             <button class="btn btn-outline-secondary" disabled title="Tipo de consulta predeterminado del sistema (no se puede eliminar)">
                                                                 <i class="bi bi-lock-fill me-1"></i>Default
@@ -346,6 +353,7 @@
                 </div>
             </div>
         </div>
+        }
         @if (_mostrarModalEdicion && PuedeEditarCatalogo)
         {
             <div class="modal fade show d-block" style="background-color: rgba(0,0,0,0.5);" tabindex="-1" role="dialog" aria-modal="true">
@@ -492,6 +500,10 @@
                             }
                         </div>
                         <div class="modal-footer">
+                            @if (_edit.Id > 0 && (_tipo == "categorias" || _tipo == "subcategorias"))
+                            {
+                                <button type="button" class="btn btn-outline-danger me-auto" @onclick="EliminarRegistroAsync" disabled="@_guardando">Eliminar</button>
+                            }
                             <button type="button" class="btn btn-outline-secondary" @onclick="CerrarModalEdicion" disabled="@_guardando">Cancelar</button>
                             <SaveButton Type="button" class="btn btn-primary" Disabled="@_guardando" OnClick="Guardar">
                                 @if (_guardando)
@@ -770,7 +782,6 @@
     {
         if (_cargando || _tipo != "productos") return;
 
-        _cargando = true;
         _mensaje = "";
         _error = false;
         try
@@ -782,10 +793,6 @@
             Logger.LogWarning(ex, "No se pudo actualizar el catálogo de productos.");
             _mensaje = "No se pudo actualizar el catálogo de productos.";
             _error = true;
-        }
-        finally
-        {
-            _cargando = false;
         }
     }
 
@@ -856,7 +863,6 @@
         {
             _error = true;
             _mensaje = Simetric.Services.AlertMessage.ForException(ex, "No se pudo cambiar de catálogo.");
-            _cargando = false;
             try { await InvokeAsync(StateHasChanged); } catch { }
         }
     }
@@ -882,16 +888,15 @@
             _servicioTarifa = null;
             _grupos = [];
             _subgrupos = [];
-            _cargando = true;
             LimpiarFiltros();
-            StateHasChanged();
             try
             {
-                await Cargar();
+                var carga = Cargar();
+                StateHasChanged();
+                await carga;
             }
             finally
             {
-                _cargando = false;
                 StateHasChanged();
             }
         }
@@ -927,8 +932,21 @@
     {
         var carga = ++_versionCarga;
         var tipo = _tipo;
-        var tItems = Service.ObtenerCatalogoAsync(tipo);
-        var tCompartidos = tipo == "productos" ? EFactCatalog.ObtenerServiciosCompartidosAsync() :
+        _cargando = true;
+        try
+        {
+            await CargarCatalogoAsync(tipo, carga);
+        }
+        finally
+        {
+            if (carga == _versionCarga) _cargando = false;
+        }
+    }
+
+    private async Task CargarCatalogoAsync(string tipo, int carga)
+    {
+        var tItems = tipo == "consultas" ? Task.FromResult(new List<CatalogoOperativoDto>()) : Service.ObtenerCatalogoAsync(tipo);
+        var tCompartidos = tipo == "consultas" ? EFactCatalog.ObtenerConsultasDefaultAsync() :
             Task.FromResult(new List<ServicioCompartidoDto>());
         var tGrupos = MuestraGrupo ? Service.ObtenerCatalogoAsync(TipoGrupo) : Task.FromResult(new List<CatalogoOperativoDto>());
         var tSubgrupos = tipo == "productos" ? Service.ObtenerCatalogoAsync("subgrupos-productos") : Task.FromResult(new List<CatalogoOperativoDto>());
@@ -942,6 +960,8 @@
         _serviciosCompartidos = (await tCompartidos).ToDictionary(s => s.Codigo, s => new CatalogoOperativoDto
         {
             Id = s.Codigo, Descripcion = s.Nombre, Codigo = s.CodigoPrincipal ?? "", Tipo = "S",
+            IdGrupo = s.IdGrupo, Grupo = s.Grupo ?? "", IdSubgrupo = s.IdSubgrupo, Subgrupo = s.Subgrupo ?? "",
+            PuedeEditar = true,
             Inventario = false, Precio = s.Precio, CodigoImpuesto = s.CodigoImpuesto ?? "",
             PorcentajeImpuesto = s.PorcentajeImpuesto ?? ""
         });
@@ -1145,6 +1165,30 @@
 
     private void Ver(CatalogoOperativoDto x) => _vista = x;
     private void CerrarVista() => _vista = null;
+    private async Task SolicitarOcultarCompartidoAsync(CatalogoOperativoDto x)
+    {
+        if (!PuedeEditarCatalogo || _guardando) return;
+        if (!await JS.InvokeAsync<bool>("numericaUi.confirm", $"¿Ocultar {x.Descripcion} del catálogo de esta empresa?",
+                new { title = "Ocultar servicio", confirmButtonText = "Sí, ocultar" })) return;
+        _guardando = true;
+        try
+        {
+            await EFactCatalog.OcultarServicioCompartidoAsync(x.Id);
+            _serviciosCompartidos.Remove(x.Id);
+            _mensaje = "Servicio ocultado para esta empresa.";
+            _error = false;
+        }
+        catch (Exception ex)
+        {
+            _error = true;
+            _mensaje = Simetric.Services.AlertMessage.ForException(ex);
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+
     private async Task SolicitarDesactivarAsync(CatalogoOperativoDto x)
     {
         if (EsProductoConsultaPredeterminado(x))
@@ -1173,6 +1217,41 @@
                 }
                 _paginaActual = Math.Clamp(_paginaActual, 1, TotalPaginas);
             }
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+
+    private Task IrAPreciosConsultaAsync()
+    {
+        _tipo = "consultas";
+        return Cargar();
+    }
+
+    private async Task EliminarRegistroAsync()
+    {
+        if (_edit.Id <= 0) return;
+        _guardando = true;
+        _mensaje = string.Empty;
+        _error = false;
+        try
+        {
+            var (ok, msg) = _tipo == "categorias"
+                ? await EFactCatalog.EliminarCategoriaAsync(_edit.Id)
+                : await EFactCatalog.EliminarSubcategoriaAsync(_edit.Id);
+
+            if (!ok)
+            {
+                _error = true;
+                _mensaje = msg;
+                return;
+            }
+
+            _mensaje = msg;
+            _mostrarModalEdicion = false;
+            await Cargar();
         }
         finally
         {

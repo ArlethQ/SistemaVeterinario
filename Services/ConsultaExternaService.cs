@@ -773,7 +773,7 @@ public class ConsultaExternaService : IConsultaExternaService
             LEFT JOIN vt_grupos_diagnosticos g ON COALESCE(e.idGrupo, c.cie_grupodiag) = g.vt_grupodiag
                 AND (g.idEmpresa IS NULL OR g.idEmpresa = empresa.idEmpresa)
             WHERE (c.idEmpresa IS NULL OR c.idEmpresa = empresa.idEmpresa)
-              AND ISNULL(e.oculto, 0) = 0
+              AND ISNULL(e.oculto, 0) = 0 AND ISNULL(g.archivado, 0) = 0
               AND (@Filtro = '' OR COALESCE(e.descripcion, c.cie_diagnostico) LIKE '%' + @Filtro + '%' OR CAST(c.cie_codigo AS VARCHAR(20)) LIKE '%' + @Filtro + '%')
             ORDER BY CieDiagnostico, CieCodigo";
 

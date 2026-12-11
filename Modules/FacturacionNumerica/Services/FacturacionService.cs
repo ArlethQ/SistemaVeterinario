@@ -1489,7 +1489,8 @@ namespace Simetric.Services
                             if (!titulares.Contains(idUsuario)) titulares.Add(idUsuario);
                             if (await context.Productos.AnyAsync(p => codigosCatalogo.Contains(p.Codigo) &&
                                 (p.Idempresa != null ? p.Idempresa != empresaEmisora :
-                                    p.Idusuario != null && !titulares.Contains(p.Idusuario.Value))))
+                                    p.Idusuario != null && !titulares.Contains(p.Idusuario.Value)) &&
+                                !(p.ServicioPredeterminado && (p.Tipocompravena == "S" || p.Tipocompravena == "SERVICIO"))))
                                 throw new InvalidOperationException("La factura contiene registros de otra empresa.");
                             var servicios = await TarifasServicio.Catalogo(context).AsNoTracking()
                                 .Where(p => codigosCatalogo.Contains(p.Codigo)).ToListAsync();
@@ -1501,7 +1502,8 @@ namespace Simetric.Services
                                 var propio = servicio.Idempresa.HasValue ? servicio.Idempresa == empresaEmisora :
                                     titulares.Contains(servicio.Idusuario ?? 0);
                                 tarifas.TryGetValue(servicio.Codigo, out var tarifa);
-                                var general = servicio.Idempresa == null && servicio.Idusuario == null;
+                                var general = servicio.ServicioPredeterminado ||
+                                    (servicio.Idempresa == null && servicio.Idusuario == null);
                                 var baseEmpresa = propio ? servicio.ValorUnitario : general ? tarifa?.Precio : null;
                                 if (servicio.Estado == false || !baseEmpresa.HasValue)
                                     throw new InvalidOperationException($"Configure el precio de {servicio.Nombre} para la empresa emisora.");

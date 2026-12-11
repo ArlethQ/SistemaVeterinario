@@ -10,7 +10,9 @@ namespace HosvetKardex.Web.Services;
 public interface IEFactCatalogService
 {
     Task<List<ServicioCompartidoDto>> ObtenerServiciosCompartidosAsync();
+    Task<List<ServicioCompartidoDto>> ObtenerConsultasDefaultAsync();
     Task GuardarTarifaCompartidaAsync(int codigo, decimal? precio);
+    Task OcultarServicioCompartidoAsync(int codigo);
     Task<List<CatalogoOperativoDto>> ObtenerCategoriasAsync();
     Task<List<CatalogoOperativoDto>> ObtenerSubcategoriasAsync();
     Task<List<CatalogoOperativoDto>> ObtenerProductosAsync();
@@ -18,12 +20,14 @@ public interface IEFactCatalogService
     Task<List<TarifaIvaDto>> ObtenerTarifasIvaAsync();
     Task<bool> GuardarCategoriaAsync(CatalogoOperativoDto item);
     Task<bool> GuardarSubcategoriaAsync(CatalogoOperativoDto item);
+    Task<(bool ok, string mensaje)> EliminarCategoriaAsync(int id);
+    Task<(bool ok, string mensaje)> EliminarSubcategoriaAsync(int id);
     Task<bool> GuardarProductoAsync(CatalogoOperativoDto item);
     Task<bool> EliminarProductoAsync(int codigo);
 }
 
 public sealed record ServicioCompartidoDto(int Codigo, string Nombre, string? CodigoPrincipal, decimal? Precio,
-    string? CodigoImpuesto, string? PorcentajeImpuesto);
+    string? CodigoImpuesto, string? PorcentajeImpuesto, int? IdGrupo, string? Grupo, int? IdSubgrupo, string? Subgrupo);
 
 /// <summary>
 /// Catálogo local de productos y servicios. Usa exclusivamente la base integrada
@@ -44,19 +48,78 @@ public sealed class EFactCatalogService(
         var empresa = await ObtenerEmpresaAsync();
         if (empresa <= 0 || !titulares.Contains(UsuarioFacturacion))
             throw new InvalidOperationException("Se requiere acceso al catálogo de la empresa.");
-        var servicios = TarifasServicio.CatalogoGeneral(db).Where(p => p.Estado != false);
+        var servicios = TarifasServicio.CatalogoGeneral(db).Where(p => p.Estado != false &&
+            (p.Idempresa == null || p.Idempresa != empresa) &&
+            !db.ServiciosPreciosEmpresa.Any(t => t.IdEmpresa == empresa && t.CodigoProducto == p.Codigo && t.Oculto));
         return (empresa, servicios);
     }
 
-    public async Task<List<ServicioCompartidoDto>> ObtenerServiciosCompartidosAsync()
+    private static readonly (int Codigo, string Nombre, decimal PrecioDefault)[] ConsultasPredeterminadas =
+    [
+        (-1001, "CONSULTA DE PLANTA", 30.00m),
+        (-1002, "CONSULTA ESPECIALISTA DE LLAMADA", 50.00m),
+        (-1003, "PROCEDIMIENTO", 5.00m)
+    ];
+
+    public Task<List<ServicioCompartidoDto>> ObtenerServiciosCompartidosAsync()
+        => Task.FromResult(new List<ServicioCompartidoDto>());
+
+    public async Task<List<ServicioCompartidoDto>> ObtenerConsultasDefaultAsync()
     {
+        var empresa = await ObtenerEmpresaAsync();
+        if (empresa <= 0) return [];
         await using var db = await dbFactory.CreateDbContextAsync();
-        var (empresa, servicios) = await ServiciosDeOtrasEmpresasAsync(db);
-        return await servicios.OrderBy(p => p.Nombre).ThenBy(p => p.Codigo)
-            .Select(p => new ServicioCompartidoDto(p.Codigo, p.Nombre ?? "", p.CodigoPrincipal,
-                db.ServiciosPreciosEmpresa.Where(t => t.IdEmpresa == empresa && t.CodigoProducto == p.Codigo)
-                    .Select(t => (decimal?)t.Precio).SingleOrDefault(),
-                p.Codigoimpuesto, p.Porcentajeimpuesto)).ToListAsync();
+
+        var propios = await db.Productos.AsNoTracking()
+            .Where(p => p.Idempresa == empresa && p.Estado != false && p.Nombre != null &&
+                (p.Tipocompravena == "S" || p.Tipocompravena == "SERVICIO"))
+            .Select(p => p.Nombre!.Trim().ToUpper())
+            .ToListAsync();
+        var propiosSet = new HashSet<string>(propios, StringComparer.OrdinalIgnoreCase);
+
+        var preciosEmpresa = (await clinica.QueryAsync<(string Nombre, decimal Precio)>(
+            "SELECT NombreConsulta AS Nombre, Precio FROM dbo.CONSULTA_PRECIO_EMPRESA WHERE IdEmpresa = @Empresa;",
+            new { Empresa = empresa }))
+            .ToDictionary(x => x.Nombre.Trim(), x => x.Precio, StringComparer.OrdinalIgnoreCase);
+
+        var catServicios = await db.Productotipos.AsNoTracking()
+            .Where(c => c.Estado != false && c.Descripcion == "Servicios")
+            .Select(c => new { c.Idtipoproducto, c.Descripcion })
+            .FirstOrDefaultAsync();
+        var subConsultas = catServicios is null ? null : await db.Productosubtipos.AsNoTracking()
+            .Where(s => s.Estado != "I" && s.Idtipoproducto == catServicios.Idtipoproducto &&
+                (s.Descripcion == "Consultas" || s.Descripcion.StartsWith("CONSULTA")))
+            .Select(s => new { s.Idsubtipo, s.Descripcion })
+            .FirstOrDefaultAsync();
+
+        var lista = new List<ServicioCompartidoDto>();
+        foreach (var c in ConsultasPredeterminadas)
+        {
+            var precio = preciosEmpresa.TryGetValue(c.Nombre, out var pEmp) ? pEmp : c.PrecioDefault;
+            lista.Add(new ServicioCompartidoDto(
+                c.Codigo, c.Nombre, "CONS", precio, "2", "15",
+                catServicios?.Idtipoproducto, catServicios?.Descripcion ?? "Servicios",
+                subConsultas?.Idsubtipo, subConsultas?.Descripcion ?? "Consultas"));
+        }
+        return lista;
+    }
+
+    public async Task OcultarServicioCompartidoAsync(int codigo)
+    {
+        if (session.TipoUser != 1)
+            throw new InvalidOperationException("Se requiere permiso para ocultar servicios de la empresa.");
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var empresa = await ObtenerEmpresaAsync();
+        if (empresa <= 0)
+            throw new InvalidOperationException("Se requiere acceso al catálogo de la empresa.");
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            MERGE dbo.SERVICIO_PRECIO_EMPRESA WITH (HOLDLOCK) AS destino
+            USING (SELECT {empresa} AS empresa, {codigo} AS producto) AS origen
+            ON destino.IdEmpresa = origen.empresa AND destino.CodigoProducto = origen.producto
+            WHEN MATCHED THEN UPDATE SET Oculto = 1
+            WHEN NOT MATCHED THEN INSERT (IdEmpresa, CodigoProducto, Precio, Oculto)
+                VALUES (origen.empresa, origen.producto, 0, 1);
+            """);
     }
 
     public async Task GuardarTarifaCompartidaAsync(int codigo, decimal? precio)
@@ -65,23 +128,43 @@ public sealed class EFactCatalogService(
             throw new InvalidOperationException("Se requiere permiso para editar el precio de la empresa.");
         if (precio is < 0 or > 99999999.99m || (precio.HasValue && decimal.Round(precio.Value, 2) != precio))
             throw new InvalidOperationException("Ingrese un precio válido con hasta dos decimales.");
+        var empresa = await ObtenerEmpresaAsync();
+        if (empresa <= 0)
+            throw new InvalidOperationException("Se requiere acceso al catálogo de la empresa.");
+
+        var consulta = ConsultasPredeterminadas.FirstOrDefault(c => c.Codigo == codigo);
+        string nombreConsulta = consulta.Nombre;
         await using var db = await dbFactory.CreateDbContextAsync();
-        var (empresa, servicios) = await ServiciosDeOtrasEmpresasAsync(db);
-        if (!await servicios.AnyAsync(p => p.Codigo == codigo))
-            throw new InvalidOperationException("El servicio seleccionado ya no está disponible.");
+        if (string.IsNullOrWhiteSpace(nombreConsulta))
+        {
+            var prod = await db.Productos.FirstOrDefaultAsync(p => p.Codigo == codigo && p.Idempresa == empresa)
+                ?? throw new InvalidOperationException("El servicio de consulta seleccionado no es válido.");
+            nombreConsulta = (prod.Nombre ?? string.Empty).Trim().ToUpperInvariant();
+            if (precio is decimal valorProd)
+            {
+                prod.ValorUnitario = valorProd;
+                await db.SaveChangesAsync();
+            }
+        }
+
         if (precio is decimal valor)
         {
             await db.Database.ExecuteSqlInterpolatedAsync($"""
-                MERGE dbo.SERVICIO_PRECIO_EMPRESA WITH (HOLDLOCK) AS destino
-                USING (SELECT {empresa} AS empresa, {codigo} AS producto, {valor} AS precio) AS origen
-                ON destino.IdEmpresa = origen.empresa AND destino.CodigoProducto = origen.producto
-                WHEN MATCHED THEN UPDATE SET Precio = origen.precio
-                WHEN NOT MATCHED THEN INSERT (IdEmpresa, CodigoProducto, Precio)
-                    VALUES (origen.empresa, origen.producto, origen.precio);
+                MERGE dbo.CONSULTA_PRECIO_EMPRESA WITH (HOLDLOCK) AS destino
+                USING (SELECT {empresa} AS empresa, {nombreConsulta} AS nombre, {valor} AS precio) AS origen
+                ON destino.IdEmpresa = origen.empresa AND destino.NombreConsulta = origen.nombre
+                WHEN MATCHED THEN UPDATE SET Precio = origen.precio, FechaActualizacion = GETUTCDATE()
+                WHEN NOT MATCHED THEN INSERT (IdEmpresa, NombreConsulta, Precio)
+                    VALUES (origen.empresa, origen.nombre, origen.precio);
                 """);
         }
-        else await db.ServiciosPreciosEmpresa.Where(t => t.IdEmpresa == empresa && t.CodigoProducto == codigo)
-            .ExecuteDeleteAsync();
+        else
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                DELETE FROM dbo.CONSULTA_PRECIO_EMPRESA
+                WHERE IdEmpresa = {empresa} AND NombreConsulta = {nombreConsulta};
+                """);
+        }
     }
 
     private Task<int> ObtenerEmpresaAsync() => clinica.QueryFirstOrDefaultAsync<int>(
@@ -147,20 +230,50 @@ public sealed class EFactCatalogService(
         if (empresa <= 0) return [];
         var usuario = UsuarioFacturacion;
         await using var db = await dbFactory.CreateDbContextAsync();
-        return await db.Productotipos.AsNoTracking()
-            .Where(x => (x.Idempresa == empresa ||
-                (x.Idempresa == null && (x.Idusuario == null || titulares.Contains(x.Idusuario.Value)))) &&
+        var categorias = await db.Productotipos.AsNoTracking()
+            .Where(x => x.Estado != false &&
+                x.Idempresa == empresa &&
                 (x.Descripcion != CategoriaTransfusiones || x.Idusuario == usuario))
             .OrderBy(x => x.Descripcion)
             .Select(x => new CatalogoOperativoDto
             {
                 Id = x.Idtipoproducto,
-                PuedeEditar = x.Idempresa != null || x.Idusuario != null,
+                PuedeEditar = true,
                 Descripcion = x.Descripcion ?? string.Empty,
                 Tipo = x.Perecible == false ? "S" : "B",
                 Estado = x.Estado == false ? "I" : "A"
             })
             .ToListAsync();
+
+        if (categorias.Count <= 1 && empresa != 1000001 && !await db.Productotipos.AnyAsync(x => x.Idempresa == empresa && x.Estado == false))
+        {
+            await ClonarCategoriasBaseAsync(db, (int)empresa, (int)usuario);
+            categorias = await db.Productotipos.AsNoTracking()
+                .Where(x => x.Estado != false &&
+                    x.Idempresa == empresa &&
+                    (x.Descripcion != CategoriaTransfusiones || x.Idusuario == usuario))
+                .OrderBy(x => x.Descripcion)
+                .Select(x => new CatalogoOperativoDto
+                {
+                    Id = x.Idtipoproducto,
+                    PuedeEditar = true,
+                    Descripcion = x.Descripcion ?? string.Empty,
+                    Tipo = x.Perecible == false ? "S" : "B",
+                    Estado = x.Estado == false ? "I" : "A"
+                })
+                .ToListAsync();
+        }
+
+        return categorias
+            .Select(x => new CatalogoOperativoDto
+            {
+                Id = x.Id,
+                PuedeEditar = x.PuedeEditar,
+                Descripcion = FormatearNombreCatalogo(x.Descripcion),
+                Tipo = x.Tipo,
+                Estado = x.Estado
+            })
+            .ToList();
     }
 
     private static readonly string[] SubcategoriasProcedimientosProtegidas =
@@ -265,22 +378,90 @@ public sealed class EFactCatalogService(
         await using var db = await dbFactory.CreateDbContextAsync();
         if (session.TipoUser == 1)
             await AsegurarSubcategoriasProcedimientosProtegidasAsync(db, titulares, empresa);
-        return await db.Productosubtipos.AsNoTracking()
-            .Where(x => (x.Idusuario == null || titulares.Contains(x.Idusuario.Value))
-                && (x.IdtipoproductoNavigation.Idempresa == empresa ||
-                    (x.IdtipoproductoNavigation.Idempresa == null && (x.IdtipoproductoNavigation.Idusuario == null ||
-                        titulares.Contains(x.IdtipoproductoNavigation.Idusuario.Value)))))
+        var subcategorias = await db.Productosubtipos.AsNoTracking()
+            .Where(x => x.Estado != "I" &&
+                x.IdtipoproductoNavigation.Estado != false &&
+                x.IdtipoproductoNavigation.Idempresa == empresa)
             .OrderBy(x => x.Descripcion)
             .Select(x => new CatalogoOperativoDto
             {
                 Id = x.Idsubtipo,
-                PuedeEditar = x.Idusuario != null,
+                PuedeEditar = true,
                 Descripcion = x.Descripcion ?? string.Empty,
                 IdGrupo = x.Idtipoproducto,
                 Grupo = x.IdtipoproductoNavigation.Descripcion ?? string.Empty,
                 Estado = x.Estado == "I" ? "I" : "A"
             })
             .ToListAsync();
+
+        foreach (var s in subcategorias)
+        {
+            s.Descripcion = FormatearNombreCatalogo(s.Descripcion);
+            s.Grupo = FormatearNombreCatalogo(s.Grupo);
+        }
+
+        return subcategorias;
+    }
+
+    private static string FormatearNombreCatalogo(string? texto)
+    {
+        var t = (texto ?? string.Empty).Trim();
+        if (t.Length == 0) return string.Empty;
+        bool tieneMayus = t.Any(char.IsUpper);
+        bool tieneMinus = t.Any(char.IsLower);
+        if (tieneMayus && tieneMinus) return t;
+        return char.ToUpperInvariant(t[0]) + t[1..].ToLowerInvariant();
+    }
+
+    private static async Task ClonarCategoriasBaseAsync(AppDbContext db, int empresa, int usuario)
+    {
+        var baseTipos = await db.Productotipos.AsNoTracking()
+            .Where(x => x.Estado != false && x.Idempresa == 1000001 && x.Descripcion != CategoriaTransfusiones)
+            .ToListAsync();
+        if (baseTipos.Count == 0) return;
+
+        var baseIds = baseTipos.Select(x => x.Idtipoproducto).ToList();
+        var baseSubs = await db.Productosubtipos.AsNoTracking()
+            .Where(x => x.Estado != "I" && baseIds.Contains(x.Idtipoproducto))
+            .ToListAsync();
+
+        var existentes = await db.Productotipos.AsNoTracking()
+            .Where(x => x.Idempresa == empresa && x.Descripcion != null)
+            .Select(x => x.Descripcion!.Trim().ToUpper())
+            .ToListAsync();
+        var existentesSet = new HashSet<string>(existentes, StringComparer.OrdinalIgnoreCase);
+
+        var mapaTipos = new Dictionary<int, Productotipo>();
+        foreach (var src in baseTipos)
+        {
+            var descNorm = (src.Descripcion ?? string.Empty).Trim().ToUpperInvariant();
+            if (existentesSet.Contains(descNorm)) continue;
+
+            var nuevo = new Productotipo
+            {
+                Descripcion = src.Descripcion,
+                Perecible = src.Perecible,
+                Estado = src.Estado,
+                Idempresa = empresa,
+                Idusuario = usuario
+            };
+            db.Productotipos.Add(nuevo);
+            mapaTipos[src.Idtipoproducto] = nuevo;
+        }
+        await db.SaveChangesAsync();
+
+        foreach (var sub in baseSubs)
+        {
+            if (!mapaTipos.TryGetValue(sub.Idtipoproducto, out var parent)) continue;
+            db.Productosubtipos.Add(new Productosubtipo
+            {
+                Idtipoproducto = parent.Idtipoproducto,
+                Descripcion = sub.Descripcion,
+                Estado = sub.Estado,
+                Idusuario = usuario
+            });
+        }
+        await db.SaveChangesAsync();
     }
 
     public async Task<List<CatalogoOperativoDto>> ObtenerProductosAsync()
@@ -291,13 +472,12 @@ public sealed class EFactCatalogService(
         if (empresa <= 0) return [];
         var usuario = UsuarioFacturacion;
         await using var db = await dbFactory.CreateDbContextAsync();
-        var categorias = db.Productotipos.Where(c => c.Idempresa == empresa ||
-            (c.Idempresa == null && (c.Idusuario == null || titulares.Contains(c.Idusuario.Value))));
-        var subcategorias = db.Productosubtipos.Where(s => (s.Idusuario == null || titulares.Contains(s.Idusuario.Value))
-            && categorias.Any(c => c.Idtipoproducto == s.Idtipoproducto));
+        var categorias = db.Productotipos.Where(c => c.Estado != false);
+        var subcategorias = db.Productosubtipos.Where(s => s.Estado != "I" && categorias.Any(c => c.Idtipoproducto == s.Idtipoproducto));
         return await db.Productos.AsNoTracking()
                 .Where(x => (x.Idempresa == empresa ||
                 (x.Idempresa == null && x.Idusuario != null && titulares.Contains(x.Idusuario.Value))) &&
+                (x.Nombre == null || !TiposConsultaPredeterminados.Contains(x.Nombre.Trim())) &&
                 (x.TipoProductoNavigation == null ||
                  x.TipoProductoNavigation.Descripcion != CategoriaTransfusiones || x.Idusuario == usuario))
             .OrderBy(x => x.Nombre)
@@ -383,6 +563,58 @@ public sealed class EFactCatalogService(
         }
     }
 
+    public async Task<(bool ok, string mensaje)> EliminarCategoriaAsync(int id)
+    {
+        var empresa = await ObtenerEmpresaAsync();
+        if (empresa <= 0) return (false, "No se pudo identificar la empresa.");
+        await using var db = await dbFactory.CreateDbContextAsync();
+
+        var cat = await db.Productotipos.FirstOrDefaultAsync(x => x.Idtipoproducto == id && x.Idempresa == empresa);
+        if (cat == null)
+            return (false, "Categoría no encontrada.");
+
+        var descNorm = (cat.Descripcion ?? string.Empty).Trim().ToUpper();
+        var esDefault = await db.Productotipos.AsNoTracking()
+            .AnyAsync(x => x.Idempresa == 1000001 && x.Estado != false && x.Descripcion != null && x.Descripcion.Trim().ToUpper() == descNorm);
+        if (esDefault)
+            return (false, "No se pueden eliminar las categorías predeterminadas del sistema.");
+
+        var tieneProductos = await db.Productos.AsNoTracking()
+            .AnyAsync(p => p.Estado != false && p.IdsubtipoNavigation != null && p.IdsubtipoNavigation.Idtipoproducto == id);
+        if (tieneProductos)
+            return (false, "No se puede eliminar la categoría porque tiene productos o servicios asociados.");
+
+        var subs = await db.Productosubtipos.Where(s => s.Idtipoproducto == id).ToListAsync();
+        if (subs.Count > 0)
+            db.Productosubtipos.RemoveRange(subs);
+
+        db.Productotipos.Remove(cat);
+        await db.SaveChangesAsync();
+        return (true, "Categoría eliminada.");
+    }
+
+    public async Task<(bool ok, string mensaje)> EliminarSubcategoriaAsync(int id)
+    {
+        var empresa = await ObtenerEmpresaAsync();
+        if (empresa <= 0) return (false, "No se pudo identificar la empresa.");
+        await using var db = await dbFactory.CreateDbContextAsync();
+
+        var sub = await db.Productosubtipos
+            .Include(x => x.IdtipoproductoNavigation)
+            .FirstOrDefaultAsync(x => x.Idsubtipo == id && x.IdtipoproductoNavigation.Idempresa == empresa);
+        if (sub == null)
+            return (false, "Subcategoría no encontrada.");
+
+        var tieneProductos = await db.Productos.AsNoTracking()
+            .AnyAsync(p => p.Estado != false && p.Idsubtipo == id);
+        if (tieneProductos)
+            return (false, "No se puede eliminar la subcategoría porque tiene productos o servicios asociados.");
+
+        db.Productosubtipos.Remove(sub);
+        await db.SaveChangesAsync();
+        return (true, "Subcategoría eliminada.");
+    }
+
     public async Task<bool> GuardarSubcategoriaAsync(CatalogoOperativoDto item)
     {
         var titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(clinica, session);
@@ -443,13 +675,27 @@ public sealed class EFactCatalogService(
             await using var db = await dbFactory.CreateDbContextAsync();
             Producto entity;
             bool esConsultaPredeterminada = false;
+            int? codigoCompartidoAClonar = null;
             if (item.Id > 0)
             {
-                entity = await db.Productos.FirstOrDefaultAsync(x =>
+                var propio = await db.Productos.FirstOrDefaultAsync(x =>
                     x.Codigo == item.Id && titulares.Contains(x.Idusuario ?? 0)
-                    && (x.Idempresa == null || x.Idempresa == empresa))
-                    ?? throw new InvalidOperationException("El producto no pertenece a esta veterinaria.");
-                esConsultaPredeterminada = await EsEntidadConsultaPredeterminadaAsync(db, entity);
+                    && (x.Idempresa == null || x.Idempresa == empresa));
+                if (propio is not null)
+                {
+                    entity = propio;
+                    esConsultaPredeterminada = await EsEntidadConsultaPredeterminadaAsync(db, entity);
+                }
+                else if (await TarifasServicio.CatalogoGeneral(db).AnyAsync(s => s.Codigo == item.Id && (s.Idempresa == null || s.Idempresa != empresa)))
+                {
+                    codigoCompartidoAClonar = item.Id;
+                    entity = new Producto { Idusuario = UsuarioFacturacion, Idempresa = empresa, ServicioPredeterminado = false };
+                    db.Productos.Add(entity);
+                }
+                else
+                {
+                    throw new InvalidOperationException("El producto no pertenece a esta veterinaria.");
+                }
             }
             else
             {
@@ -472,27 +718,33 @@ public sealed class EFactCatalogService(
                 || item.Tipo == "S"
                 || string.Equals(item.Tipo, "SERVICIO", StringComparison.OrdinalIgnoreCase);
 
+            bool esSubcategoriaSoloProducto = false;
+            if (!esConsultaPredeterminada && item.IdSubgrupo is > 0)
+            {
+                var sub = await db.Productosubtipos.AsNoTracking().FirstOrDefaultAsync(s =>
+                    s.Idsubtipo == item.IdSubgrupo && s.Idtipoproducto == item.IdGrupo);
+                if (sub is null)
+                    throw new InvalidOperationException("La subcategoría no pertenece a la categoría seleccionada.");
+                esSubcategoriaSoloProducto = EsSubcategoriaProtegida(sub.Descripcion);
+                if (esSubcategoriaSoloProducto)
+                    esServicio = false;
+            }
+
             if (!esConsultaPredeterminada)
             {
                 if (item.IdGrupo.HasValue && item.IdGrupo.Value > 0)
                 {
                     var cat = await db.Productotipos.AsNoTracking().FirstOrDefaultAsync(c =>
-                        c.Idtipoproducto == item.IdGrupo.Value && (c.Idempresa == empresa ||
-                        (c.Idempresa == null && (c.Idusuario == null || titulares.Contains(c.Idusuario.Value)))));
+                        c.Idtipoproducto == item.IdGrupo.Value && c.Estado != false);
                     if (cat is null)
-                        throw new InvalidOperationException("La categoría no pertenece a esta empresa.");
+                        throw new InvalidOperationException("La categoría seleccionada no existe o está inactiva.");
                     bool catEsServicio = cat.Perecible == false;
-                    if (catEsServicio != esServicio)
+                    if (catEsServicio != esServicio && !esSubcategoriaSoloProducto)
                     {
                         item.IdGrupo = null;
                         item.IdSubgrupo = null;
                     }
                 }
-
-                if (item.IdSubgrupo is > 0 && !await db.Productosubtipos.AnyAsync(s =>
-                    s.Idsubtipo == item.IdSubgrupo && s.Idtipoproducto == item.IdGrupo &&
-                    (s.Idusuario == null || titulares.Contains(s.Idusuario.Value))))
-                    throw new InvalidOperationException("La subcategoría no pertenece a la categoría de esta empresa.");
 
                 entity.TipoProducto = item.IdGrupo;
                 entity.Idsubtipo = item.IdSubgrupo;
@@ -510,6 +762,17 @@ public sealed class EFactCatalogService(
             entity.Porcentajeimpuesto = entity.Codigoimpuesto == "2" ? item.PorcentajeImpuesto : null;
             entity.Estado = esConsultaPredeterminada || item.Estado != "I";
             await db.SaveChangesAsync();
+            if (codigoCompartidoAClonar.HasValue)
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    MERGE dbo.SERVICIO_PRECIO_EMPRESA WITH (HOLDLOCK) AS destino
+                    USING (SELECT {empresa} AS empresa, {codigoCompartidoAClonar.Value} AS producto) AS origen
+                    ON destino.IdEmpresa = origen.empresa AND destino.CodigoProducto = origen.producto
+                    WHEN MATCHED THEN UPDATE SET Oculto = 1
+                    WHEN NOT MATCHED THEN INSERT (IdEmpresa, CodigoProducto, Precio, Oculto)
+                        VALUES (origen.empresa, origen.producto, 0, 1);
+                    """);
+            }
             item.Id = entity.Codigo;
             item.Descripcion = entity.Nombre ?? item.Descripcion.Trim();
             item.Codigo = entity.CodigoPrincipal ?? string.Empty;
