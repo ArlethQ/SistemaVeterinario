@@ -1584,17 +1584,30 @@
     {
         get
         {
-            var filtrados = TiposConsultaCatalogo
-                .Where(x => !string.Equals(x.Trim(), "PROCEDIMIENTO", StringComparison.OrdinalIgnoreCase));
+            var lista = new List<string>
+            {
+                "CONSULTA DE PLANTA",
+                "CONSULTA ESPECIALISTA DE LLAMADA"
+            };
+
+            foreach (var item in TiposConsultaCatalogo)
+            {
+                var t = (item ?? string.Empty).Trim();
+                if (string.IsNullOrWhiteSpace(t) ||
+                    string.Equals(t, "PROCEDIMIENTO", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (!lista.Any(x => string.Equals(x, t, StringComparison.OrdinalIgnoreCase)))
+                    lista.Add(t);
+            }
 
             if (!string.IsNullOrWhiteSpace(Ficha.MedTipoConsulta) &&
                 !string.Equals(Ficha.MedTipoConsulta.Trim(), "PROCEDIMIENTO", StringComparison.OrdinalIgnoreCase) &&
-                !filtrados.Any(x => string.Equals(x, Ficha.MedTipoConsulta, StringComparison.OrdinalIgnoreCase)))
+                !lista.Any(x => string.Equals(x, Ficha.MedTipoConsulta, StringComparison.OrdinalIgnoreCase)))
             {
-                return filtrados.Append(Ficha.MedTipoConsulta);
+                lista.Add(Ficha.MedTipoConsulta);
             }
 
-            return filtrados;
+            return lista;
         }
     }
 

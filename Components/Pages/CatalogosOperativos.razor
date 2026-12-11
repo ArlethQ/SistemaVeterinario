@@ -204,7 +204,7 @@
                     </div>
                     <div class="table-responsive">
                         <table class="table table-hover align-middle mb-0">
-                            <thead><tr><th>Código</th><th>Descripción</th>@if (MuestraGrupo){<th>@EtiquetaGrupo</th>}@if (_tipo == "grupos-productos"){<th>Aplica para</th>}@if (_tipo == "productos"){<th>Subcategoría</th><th>Tipo</th><th>Unidad</th><th class="text-end">Conversión</th><th>IVA</th><th class="text-end">Precio</th>}<th>Estado</th><th>Acciones</th></tr></thead>
+                            <thead><tr><th>Código</th><th>Descripción</th>@if (MuestraGrupo){<th>@EtiquetaGrupo</th>}@if (_tipo == "grupos-productos"){<th>Aplica para</th>}@if (_tipo == "productos"){<th>Subcategoría</th><th>Tipo</th><th>Unidad</th><th class="text-end">Conversión</th><th>IVA</th><th class="text-end">Precio</th>}@if (_tipo == "consultas"){<th class="text-end">Precio</th>}<th>Estado</th><th>Acciones</th></tr></thead>
                             <tbody>
                                 @if (Paginados.Any())
                                 {
@@ -278,6 +278,10 @@
                                                 <td>@TarifaDescripcion(x)</td>
                                                 <td class="text-end">@(x.Precio?.ToString("C2") ?? (EsCompartido(x) ? "Sin precio configurado" : ""))</td>
                                             }
+                                            @if (_tipo == "consultas")
+                                            {
+                                                <td class="text-end">@(x.Precio?.ToString("C2") ?? "")</td>
+                                            }
                                             <td>@(x.Estado == "I" ? "Inactivo" : "Activo")</td>
                                             <td>
                                                 <div class="btn-group btn-group-sm">
@@ -289,7 +293,7 @@
                                                             <button class="btn btn-outline-success" title="Asignar stock" @onclick='() => Nav.NavigateTo($"/contabilidad/inventarios/asignar-stock?productoId={x.Id}")'>Stock</button>
                                                         }
                                                     }
-                                                    @if (EsCompartido(x))
+                                                    @if (EsCompartido(x) || _tipo == "consultas")
                                                     {
                                                         @if (PuedeEditarCatalogo)
                                                         {
@@ -578,7 +582,7 @@
     private CatalogoOperativoDto _edit = new();
     private CatalogoOperativoDto? _vista;
     private bool EsGrupo => _tipo.StartsWith("grupos-", StringComparison.Ordinal);
-    private bool MuestraGrupo => !EsGrupo && _tipo != "grupos-productos";
+    private bool MuestraGrupo => !EsGrupo && _tipo != "grupos-productos" && _tipo != "consultas";
     private string EtiquetaGrupo => _tipo is "productos" or "subgrupos-productos" ? "Categoría" : "Grupo";
     private string TipoGrupo => _tipo switch { "diagnosticos" => "grupos-diagnosticos", "productos" or "subgrupos-productos" => "grupos-productos", "laboratorio" => "grupos-laboratorio", _ => "" };
 
@@ -968,6 +972,8 @@
             Inventario = false, Precio = s.Precio, CodigoImpuesto = s.CodigoImpuesto ?? "",
             PorcentajeImpuesto = s.PorcentajeImpuesto ?? ""
         });
+        if (tipo == "consultas")
+            _items = _serviciosCompartidos.Values.ToList();
         _grupos = await tGrupos;
         _subgrupos = await tSubgrupos;
         _tarifas = await tTarifas;
