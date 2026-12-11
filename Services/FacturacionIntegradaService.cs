@@ -18,6 +18,9 @@ public sealed class FacturacionIntegradaService(
 {
     public async Task<EstadoFacturacionIntegradaDto> ObtenerEstadoAsync()
     {
+        if (!session.IsAuthenticated) return new EstadoFacturacionIntegradaDto();
+        var empresa = await AlcanceFacturacionVeterinaria.ObtenerEmpresaAsync(db, session.IdUser, session.Localidad);
+        if (empresa <= 0) return new EstadoFacturacionIntegradaDto();
         const string sql = """
             SELECT
                 CONVERT(bit, CASE WHEN OBJECT_ID('dbo.CLIENTES', 'U') IS NOT NULL
@@ -28,23 +31,23 @@ public sealed class FacturacionIntegradaService(
                                        AND OBJECT_ID('dbo.ClienteVeterinariaMap', 'U') IS NOT NULL
                                   THEN 1 ELSE 0 END) AS EsquemaDisponible,
                 CONVERT(bit, CASE WHEN OBJECT_ID('dbo.EMISOR', 'U') IS NOT NULL
-                                       AND EXISTS (SELECT 1 FROM dbo.EMISOR WHERE ISNULL(ESTADO, 1) = 1)
+                                       AND EXISTS (SELECT 1 FROM dbo.EMISOR WHERE ISNULL(ESTADO, 1) = 1 AND idEmpresa = @Empresa)
                                   THEN 1 ELSE 0 END) AS EmisorConfigurado,
                 CONVERT(bit, CASE WHEN OBJECT_ID('dbo.CAJA', 'U') IS NOT NULL
-                                       AND EXISTS (SELECT 1 FROM dbo.CAJA WHERE ISNULL(Estado, 1) = 1)
+                                       AND EXISTS (SELECT 1 FROM dbo.CAJA WHERE ISNULL(Estado, 1) = 1 AND idEmpresa = @Empresa)
                                   THEN 1 ELSE 0 END) AS CajaConfigurada,
-                (SELECT COUNT(*) FROM dbo.vt_usuarios WHERE ISNULL(user_estado, 'A') = 'A') AS UsuariosVeterinarios,
+                (SELECT COUNT(*) FROM dbo.vt_usuarios WHERE ISNULL(user_estado, 'A') = 'A' AND idEmpresa = @Empresa) AS UsuariosVeterinarios,
                 CASE WHEN OBJECT_ID('dbo.Usuarios', 'U') IS NOT NULL
-                     THEN (SELECT COUNT(*) FROM dbo.Usuarios WHERE ISNULL(Estado, 1) = 1)
+                     THEN (SELECT COUNT(*) FROM dbo.Usuarios u JOIN dbo.ECONTAX_USUARIO_CONTEXTO a ON a.id_usuario = u.IdUsuario WHERE u.Estado = 1 AND a.id_empresa = @Empresa AND a.estado = 1 AND a.Suspendido = 0)
                      ELSE 0 END AS UsuariosFacturacion,
                 CASE WHEN OBJECT_ID('dbo.ClienteVeterinariaMap', 'U') IS NOT NULL
-                     THEN (SELECT COUNT(*) FROM dbo.ClienteVeterinariaMap)
+                     THEN (SELECT COUNT(*) FROM dbo.ClienteVeterinariaMap m JOIN dbo.vt_clientes v ON v.pa_codigo = m.PaCodigoVeterinaria JOIN dbo.CLIENTES c ON c.CODCLIENTE = m.CodClienteFacturacion WHERE v.idEmpresa = @Empresa AND c.idEmpresa = @Empresa)
                      ELSE 0 END AS ClientesSincronizados;
             """;
 
         try
         {
-            var estado = await db.QueryFirstOrDefaultAsync<EstadoFacturacionIntegradaDto>(sql)
+            var estado = await db.QueryFirstOrDefaultAsync<EstadoFacturacionIntegradaDto>(sql, new { Empresa = empresa })
                          ?? new EstadoFacturacionIntegradaDto();
             estado.Mensaje = estado.EsquemaDisponible
                 ? estado.ListaParaConfigurarFacturas
@@ -67,6 +70,10 @@ public sealed class FacturacionIntegradaService(
     {
         if (!session.IsAuthenticated || paCodigo <= 0 || idUsuario <= 0)
             return new ResultadoSincronizacionClienteDto { Mensaje = "Propietario o usuario inválido." };
+        var empresa = await AlcanceFacturacionVeterinaria.ObtenerEmpresaAsync(db, session.IdUser, session.Localidad);
+        var permitidos = await AlcanceFacturacionVeterinaria.ObtenerCuentasPermitidasAsync(db, session.IdUser, session.Localidad);
+        if (empresa <= 0 || !permitidos.Contains(idUsuario))
+            return new ResultadoSincronizacionClienteDto { Mensaje = "Cuenta no autorizada para la empresa." };
 
         const string sql = """
             SET NOCOUNT ON;
@@ -102,14 +109,14 @@ public sealed class FacturacionIntegradaService(
             FROM dbo.ClienteVeterinariaMap m WITH (UPDLOCK, HOLDLOCK)
             INNER JOIN dbo.CLIENTES c ON c.CODCLIENTE=m.CodClienteFacturacion
             WHERE m.PaCodigoVeterinaria = @PaCodigo
-              AND c.USUARIO = @IdUsuario;
+              AND c.USUARIO = @IdUsuario AND (c.IDEMPRESA = @Empresa OR c.IDEMPRESA IS NULL);
 
             IF @CodCliente IS NULL AND @Identificacion IS NOT NULL
             BEGIN
                 SELECT @CodCliente = MIN(CODCLIENTE)
                 FROM dbo.CLIENTES WITH (UPDLOCK, HOLDLOCK)
                 WHERE LTRIM(RTRIM(NUMEROIDENTIFICACION)) = @Identificacion
-                  AND USUARIO = @IdUsuario
+                  AND USUARIO = @IdUsuario AND (IDEMPRESA = @Empresa OR IDEMPRESA IS NULL)
                 HAVING COUNT(*) = 1;
             END;
 
@@ -121,7 +128,7 @@ public sealed class FacturacionIntegradaService(
                     TIPOIDENTIFICACION, NUMEROIDENTIFICACION,
                     DIRECCION, TELEFONOCONVENCIONAL, CELULAR, CORREO,
                     TIPO_CLIENTE, USUARIO, ESTADO, FECHAINGRESO,
-                    OBSERVACIONES, PERSONANATURAL
+                    OBSERVACIONES, PERSONANATURAL, IDEMPRESA
                 )
                 SELECT
                     NULLIF(LTRIM(RTRIM(pa_apellidos)), ''),
@@ -138,7 +145,7 @@ public sealed class FacturacionIntegradaService(
                     CASE WHEN ISNULL(pa_estado, 'A') = 'A' THEN 1 ELSE 0 END,
                     CONVERT(date, COALESCE(pa_fechaingreso, GETDATE())),
                     NULLIF(LTRIM(RTRIM(pa_observaciones)), ''),
-                    1
+                    1, @Empresa
                 FROM dbo.vt_clientes
                 WHERE pa_codigo = @PaCodigo
               AND EXISTS (SELECT 1 FROM dbo.vt_usuarioContexto actor JOIN dbo.EMPRESA e ON e.idEmpresa=actor.idEmpresa AND e.estado=1
@@ -158,7 +165,7 @@ public sealed class FacturacionIntegradaService(
                     c.TELEFONOCONVENCIONAL = NULLIF(LTRIM(RTRIM(v.pa_telefono)), ''),
                     c.CELULAR = NULLIF(LTRIM(RTRIM(v.pa_movil)), ''),
                     c.CORREO = NULLIF(LTRIM(RTRIM(v.pa_email)), ''),
-                    c.USUARIO = @IdUsuario,
+                    c.USUARIO = @IdUsuario, c.IDEMPRESA = @Empresa,
                     c.ESTADO = CASE WHEN ISNULL(v.pa_estado, 'A') = 'A' THEN 1 ELSE 0 END
                 FROM dbo.CLIENTES c
                 CROSS JOIN dbo.vt_clientes v
@@ -190,7 +197,7 @@ public sealed class FacturacionIntegradaService(
         try
         {
             return await db.QueryFirstOrDefaultAsync<ResultadoSincronizacionClienteDto>(
-                       sql, new { PaCodigo = paCodigo, IdUsuario = idUsuario, Actor = session.IdUser })
+                       sql, new { PaCodigo = paCodigo, IdUsuario = idUsuario, Actor = session.IdUser, Empresa = empresa })
                    ?? new ResultadoSincronizacionClienteDto { Mensaje = "No se confirmó la sincronización." };
         }
         catch (Exception ex)

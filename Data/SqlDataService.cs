@@ -63,6 +63,22 @@ public class SqlDataService : ISqlDataService
                     IF OBJECT_ID(N'dbo.EMPRESA', N'U') IS NOT NULL
                        AND COL_LENGTH(N'dbo.EMPRESA', N'LogoDocumentos') IS NULL
                         ALTER TABLE dbo.EMPRESA ADD LogoDocumentos varbinary(max) NULL;
+                    -- Catálogos clínicos: NULL identifica opciones generales; las personalizadas
+                    -- quedan asociadas a la empresa que las crea, sin reasignar datos históricos.
+                    IF OBJECT_ID(N'dbo.hvt_condicion', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.hvt_condicion', N'idEmpresa') IS NULL
+                        ALTER TABLE dbo.hvt_condicion ADD idEmpresa INT NULL;
+                    IF OBJECT_ID(N'dbo.hvt_ritmo', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.hvt_ritmo', N'idEmpresa') IS NULL
+                        ALTER TABLE dbo.hvt_ritmo ADD idEmpresa INT NULL;
+                    IF OBJECT_ID(N'dbo.qvt_via', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.qvt_via', N'idEmpresa') IS NULL
+                        ALTER TABLE dbo.qvt_via ADD idEmpresa INT NULL;
+                    IF OBJECT_ID(N'dbo.vt_obtension', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.vt_obtension', N'idEmpresa') IS NULL
+                        ALTER TABLE dbo.vt_obtension ADD idEmpresa INT NULL;
+                    IF OBJECT_ID(N'dbo.vt_nombres_cientificos', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.vt_nombres_cientificos', N'idEmpresa') IS NULL
+                        ALTER TABLE dbo.vt_nombres_cientificos ADD idEmpresa INT NULL;
+                    IF OBJECT_ID(N'dbo.vt_motivomuerte', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.vt_motivomuerte', N'idEmpresa') IS NULL
+                        ALTER TABLE dbo.vt_motivomuerte ADD idEmpresa INT NULL;
+                    IF OBJECT_ID(N'dbo.vt_color', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.vt_color', N'idEmpresa') IS NULL
+                        ALTER TABLE dbo.vt_color ADD idEmpresa INT NULL;
 
                     IF OBJECT_ID(N'dbo.vt_certificadosClinicos', N'U') IS NULL
                     BEGIN

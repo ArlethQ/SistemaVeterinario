@@ -220,8 +220,6 @@ namespace Simetric.Controllers
                 });
             }
         }
-
-        [Microsoft.AspNetCore.Authorization.AllowAnonymous]
         [HttpPost("emitir")]
         public async Task<IActionResult> EmitirApi([FromBody] FacturaApiCreateDto dto)
         {
@@ -375,12 +373,12 @@ namespace Simetric.Controllers
 
             return Ok(dto);
         }
-
-        [Microsoft.AspNetCore.Authorization.AllowAnonymous]
         [HttpGet("estado/{codfactura:int}")]
         public async Task<IActionResult> ObtenerEstado(int codfactura)
         {
-            var factura = await _service.ObtenerEstadoFacturaAsync(codfactura);
+            if (!int.TryParse(User.FindFirst("IdEmpresa")?.Value, out var empresa) || empresa <= 0)
+                return Forbid();
+            var factura = await _service.ObtenerEstadoFacturaAsync(codfactura, empresa);
             if (factura is null)
                 return NotFound(new { mensaje = "No se encontró la factura." });
 
@@ -742,6 +740,3 @@ namespace Simetric.Controllers
         }
     }
 }
-
-
-

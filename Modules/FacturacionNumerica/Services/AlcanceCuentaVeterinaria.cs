@@ -34,8 +34,15 @@ public static class AlcanceCuentaVeterinaria
 
     public static async Task<int> ValidarTitularAsync(AppDbContext context, int usuario, int titular)
     {
-        if (usuario < BaseUsuario || usuario == titular)
-            return titular;
+        if (usuario == titular) return titular;
+        if (usuario < BaseUsuario)
+        {
+            var empresa = await ObtenerEmpresaDocumentosAsync(context, usuario);
+            if (empresa <= 0) return usuario;
+            var valida = await context.EContaxUsuariosContexto.AsNoTracking()
+                .AnyAsync(x => x.IdUsuario == titular && x.IdEmpresa == empresa && x.Estado && !x.Suspendido);
+            return valida ? titular : usuario;
+        }
 
         var titulares = await ObtenerTitularesAsync(context, usuario);
         return titulares.Contains(titular) ? titular : usuario;
@@ -45,8 +52,14 @@ public static class AlcanceCuentaVeterinaria
     {
         var cuentas = context.Usuarios.AsNoTracking();
         if (usuario < BaseUsuario)
-            return await cuentas.Where(c => c.IdUsuario == titular || (c.idJefe == titular && c.estadoAsociado == true))
+        {
+            var empresa = await ObtenerEmpresaDocumentosAsync(context, usuario);
+            if (empresa <= 0) return [];
+            titular = await ValidarTitularAsync(context, usuario, titular);
+            return await cuentas.Where(c => (c.IdUsuario == titular || (c.idJefe == titular && c.estadoAsociado == true)) &&
+                context.EContaxUsuariosContexto.Any(x => x.IdUsuario == c.IdUsuario && x.IdEmpresa == empresa && x.Estado && !x.Suspendido))
                 .Select(c => c.IdUsuario).ToListAsync();
+        }
 
         var titulares = await ObtenerTitularesAsync(context, usuario);
         if (!titulares.Contains(titular))

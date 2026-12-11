@@ -3,6 +3,7 @@
 @inject SessionStateService Session
 @inject IAuthService Auth
 @inject INotificacionClinicaService NotificacionService
+@inject RecordatorioService Recordatorios
 @inject NotificacionClinicaHub NotificacionHub
 @inject NavigationManager Nav
 @inject IJSRuntime JS
@@ -82,7 +83,7 @@
                         <button type="button"
                                 class="header-icon header-notif-btn @(_notificaciones.TotalEmergenciasNoLeidas > 0 ? "is-emergency" : (_notificaciones.TotalNoLeidas > 0 ? "has-unread" : ""))"
                                 @onclick="AlternarPanelNotificaciones"
-                                aria-label="Notificaciones clínicas"
+                                aria-label="Notificaciones y recordatorios"
                                 title="@(_notificaciones.TotalEmergenciasNoLeidas > 0 ? $"¡{_notificaciones.TotalEmergenciasNoLeidas} emergencia(s) pendiente(s)!" : (_notificaciones.TotalNoLeidas > 0 ? $"{_notificaciones.TotalNoLeidas} notificación(es) nueva(s)" : "Notificaciones"))">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
                                 <path d="M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 1 0-12 0v3.2c0 .5-.2 1-.6 1.4L4 17h5" />
@@ -102,6 +103,7 @@
                                 <div class="notif-dropdown-header">
                                     <div>
                                         <strong>Notificaciones</strong>
+                                        <a class="small d-block" href="/gestion/recordatorios" @onclick="CerrarPanelNotificaciones">Ver recordatorios</a>
                                         <small>@(_notificaciones.TotalNoLeidas > 0 ? $"{_notificaciones.TotalNoLeidas} nueva(s)" : "Todo al día")</small>
                                     </div>
                                     <div class="notif-header-actions">
@@ -126,7 +128,7 @@
                                     {
                                         <div class="notif-empty">
                                             <i class="bi bi-bell-slash"></i>
-                                            <span>No tienes órdenes ni citas asignadas pendientes.</span>
+                                            <span>No tienes notificaciones pendientes.</span>
                                         </div>
                                     }
                                     else
@@ -137,7 +139,7 @@
                                                     class="notif-item @(item.Leida ? "is-read" : "is-unread") @(item.EsEmergencia ? "is-emergency" : "")"
                                                     @onclick="() => AbrirNotificacionAsync(item)">
                                                 <span class="notif-item-icon @(item.EsEmergencia ? "emergency" : (item.Tipo == "CITA" ? "cita" : "orden"))">
-                                                    <i class="bi @(item.EsEmergencia ? "bi-exclamation-triangle-fill" : (item.Tipo == "CITA" ? "bi-calendar2-check-fill" : "bi-clipboard2-pulse-fill"))"></i>
+                                                    <i class="bi @(item.EsEmergencia ? "bi-exclamation-triangle-fill" : (item.Tipo == "RECORDATORIO" ? "bi-bell-fill" : item.Tipo == "CITA" ? "bi-calendar2-check-fill" : "bi-clipboard2-pulse-fill"))"></i>
                                                 </span>
                                                 <span class="notif-item-copy">
                                                     <span class="notif-item-top">
@@ -260,9 +262,9 @@
 
     private bool MostrarCampanita =>
         !EsSuperadministracion && Session.IsAuthenticated &&
-        (_notificaciones.Habilitado || Session.TipoUser is 2 or 11);
+        Session.EmpresaId is > 0;
 
-    private string ClaveStorageLeidas => $"eForVets.notif.leidas.{Session.IdUser}.{DateTime.UtcNow.AddHours(-5):yyyyMMdd}";
+    private string ClaveStorageLeidas => $"eForVets.notif.leidas.{Session.EmpresaId}.{Session.Localidad}.{Session.IdUser}.{DateTime.UtcNow.AddHours(-5):yyyyMMdd}";
 
     protected override async Task OnInitializedAsync()
     {
@@ -338,7 +340,7 @@
         {
             var nuevoEstado = await NotificacionService.ObtenerNotificacionesActivasAsync();
             foreach (var item in nuevoEstado.Items)
-                item.Leida = _clavesLeidas.Contains(item.Clave);
+                if (item.Tipo != "RECORDATORIO") item.Leida = _clavesLeidas.Contains(item.Clave);
 
             if (esCargaInicial || !_notificacionesInicializadas)
             {
@@ -416,6 +418,8 @@
 
     private async Task MarcarTodasComoLeidasAsync()
     {
+        try { await Recordatorios.MarcarLeidosAsync(_notificaciones.Items.Where(i=>i.Tipo=="RECORDATORIO"&&!i.Leida).Select(i=>i.Clave)); }
+        catch { }
         foreach (var item in _notificaciones.Items)
         {
             item.Leida = true;
@@ -427,6 +431,7 @@
 
     private async Task AbrirNotificacionAsync(NotificacionClinicaItemDto item)
     {
+        if (item.Tipo=="RECORDATORIO") { try { await Recordatorios.MarcarLeidosAsync([item.Clave]); } catch { } }
         item.Leida = true;
         _clavesLeidas.Add(item.Clave);
         _panelNotificacionesAbierto = false;
@@ -470,7 +475,7 @@
                 {
                     _clavesLeidas = leidas.ToHashSet(StringComparer.Ordinal);
                     foreach (var item in _notificaciones.Items)
-                        item.Leida = _clavesLeidas.Contains(item.Clave);
+                        if (item.Tipo != "RECORDATORIO") item.Leida = _clavesLeidas.Contains(item.Clave);
                     StateHasChanged();
                 }
             }

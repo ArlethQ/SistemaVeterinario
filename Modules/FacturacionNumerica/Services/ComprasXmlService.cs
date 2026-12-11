@@ -23,6 +23,7 @@ public class ComprasXmlService
     private readonly EmisionControlService _emisionControlService;
     private readonly InitialSequencePromptService _initialSequencePromptService;
     private readonly EContaxTenantService _tenantService;
+    private readonly IEmpresaVeterinariaActual _empresaActual;
 
     public ComprasXmlService(
         AppDbContext context,
@@ -32,7 +33,7 @@ public class ComprasXmlService
         RetencionGeneradaService retencionGeneradaService,
         EmisionControlService emisionControlService,
         InitialSequencePromptService initialSequencePromptService,
-        EContaxTenantService tenantService)
+        EContaxTenantService tenantService, IEmpresaVeterinariaActual empresaActual)
     {
         _context = context;
         _dbFactory = dbFactory;
@@ -42,6 +43,14 @@ public class ComprasXmlService
         _emisionControlService = emisionControlService;
         _initialSequencePromptService = initialSequencePromptService;
         _tenantService = tenantService;
+        _empresaActual = empresaActual;
+    }
+
+    private async Task<int> ExigirEmpresaAsync()
+    {
+        var empresa = await _empresaActual.ObtenerAsync();
+        if (empresa <= 0) throw new UnauthorizedAccessException("Empresa no autorizada.");
+        return empresa;
     }
 
     public static async Task<string> LeerContenidoXmlAsync(Stream stream)
@@ -76,6 +85,7 @@ public class ComprasXmlService
 
     public async Task<CompraXmlPreviewDto> LeerCompraDesdeXmlAsync(string xmlContent, bool permitirFactura = false)
     {
+        var empresa = await ExigirEmpresaAsync();
         if (string.IsNullOrWhiteSpace(xmlContent))
             throw new Exception("El XML está vacío.");
 
@@ -272,7 +282,7 @@ public class ComprasXmlService
 
         var compraExistente = await _context.ComprasFacturas
             .AsNoTracking()
-            .FirstOrDefaultAsync(x => x.CodClave == claveAcceso);
+            .FirstOrDefaultAsync(x => x.IdEmpresa == empresa && x.CodClave == claveAcceso);
 
         if (compraExistente != null)
         {
@@ -309,13 +319,13 @@ public class ComprasXmlService
 
         var emisor = await _context.Emisores
             .AsNoTracking()
-            .FirstOrDefaultAsync(e => e.Ruc == rucEmisor);
+            .FirstOrDefaultAsync(e => e.IdEmpresa == empresa && e.Estado == true && !e.EsEmisorSistema && e.Ruc == rucEmisor);
 
         if (emisor == null)
         {
             emisor = await _context.Emisores
                 .AsNoTracking()
-                .Where(e => e.Estado == true)
+                .Where(e => e.IdEmpresa == empresa && e.Estado == true && !e.EsEmisorSistema)
                 .OrderByDescending(e => e.Codigo)
                 .FirstOrDefaultAsync();
         }
@@ -328,7 +338,7 @@ public class ComprasXmlService
 
         var proveedor = await _context.Clientes
             .AsNoTracking()
-            .FirstOrDefaultAsync(c => c.Numeroidentificacion == rucProveedor);
+            .FirstOrDefaultAsync(c => c.Idempresa == empresa && c.Numeroidentificacion == rucProveedor);
 
         if (proveedor != null)
         {
@@ -563,6 +573,7 @@ public class ComprasXmlService
         XElement liquidacionNode,
         XElement? autorizacionNode = null)
     {
+        var empresa = await ExigirEmpresaAsync();
         autorizacionNode ??= doc.Descendants().FirstOrDefault(x => x.Name.LocalName == "autorizacion");
         XElement? infoTributaria = liquidacionNode.Descendants().FirstOrDefault(x => x.Name.LocalName == "infoTributaria");
         XElement? infoLiquidacion = liquidacionNode.Descendants().FirstOrDefault(x => x.Name.LocalName == "infoLiquidacionCompra");
@@ -662,7 +673,7 @@ public class ComprasXmlService
 
         var liquidacionExistente = await _context.ComprasFacturas
             .AsNoTracking()
-            .FirstOrDefaultAsync(x => x.CodDocumento == "03" && x.CodClave == claveAcceso);
+            .FirstOrDefaultAsync(x => x.IdEmpresa == empresa && x.CodDocumento == "03" && x.CodClave == claveAcceso);
 
         if (liquidacionExistente != null)
         {
@@ -680,7 +691,7 @@ public class ComprasXmlService
 
         var emisor = await _context.Emisores
             .AsNoTracking()
-            .FirstOrDefaultAsync(e => e.Ruc == rucEmisor);
+            .FirstOrDefaultAsync(e => e.IdEmpresa == empresa && e.Estado == true && !e.EsEmisorSistema && e.Ruc == rucEmisor);
 
         if (emisor != null)
         {
@@ -690,7 +701,7 @@ public class ComprasXmlService
 
         var proveedor = await _context.Clientes
             .AsNoTracking()
-            .FirstOrDefaultAsync(c => c.Numeroidentificacion == rucProveedor);
+            .FirstOrDefaultAsync(c => c.Idempresa == empresa && c.Numeroidentificacion == rucProveedor);
 
         if (proveedor != null)
         {
@@ -820,6 +831,7 @@ public class ComprasXmlService
 
     public async Task ResolverDatosManualAsync(CompraXmlPreviewDto preview)
     {
+        var empresa = await ExigirEmpresaAsync();
         if (preview == null)
             return;
 
@@ -847,7 +859,7 @@ public class ComprasXmlService
         {
             var proveedorCliente = await _context.Clientes
                 .AsNoTracking()
-                .FirstOrDefaultAsync(c => c.Numeroidentificacion == preview.RucProveedor);
+                .FirstOrDefaultAsync(c => c.Idempresa == empresa && c.Numeroidentificacion == preview.RucProveedor);
 
             if (proveedorCliente != null)
             {
@@ -919,6 +931,7 @@ public class ComprasXmlService
 
     public async Task<int> GuardarCompraDesdePreviewAsync(CompraXmlPreviewDto preview)
     {
+        var empresa = await ExigirEmpresaAsync();
         if (preview == null)
             throw new Exception("No hay datos para guardar.");
 
@@ -934,8 +947,13 @@ public class ComprasXmlService
         var contextoUsuario = preview.Usuario is > 0
             ? await _tenantService.GetContextAsync(preview.Usuario.Value)
             : null;
-        preview.IdEmpresa ??= contextoUsuario?.IdEmpresa;
-        preview.IdSucursal ??= contextoUsuario?.IdSucursal;
+        if (contextoUsuario is null || contextoUsuario.IdEmpresa != empresa ||
+            (preview.IdEmpresa is > 0 && preview.IdEmpresa != empresa))
+            throw new UnauthorizedAccessException("La compra corresponde a otra empresa.");
+        preview.IdEmpresa = empresa;
+        preview.IdSucursal ??= contextoUsuario.IdSucursal;
+        if (!await _context.EContaxSucursales.AnyAsync(x => x.IdEmpresa == empresa && x.IdSucursal == preview.IdSucursal && x.Estado))
+            throw new UnauthorizedAccessException("Sucursal no autorizada.");
         preview.GuiaRemision = FormatearNumeroGuiaRemisionCompra(
             preview.GuiaRemision,
             preview.Estab,
@@ -973,7 +991,7 @@ public class ComprasXmlService
             throw new Exception("No se encontró un emisor válido para guardar la compra.");
 
         var emisor = await _context.Emisores
-            .FirstOrDefaultAsync(e => e.Codigo == preview.CodEmisor.Value);
+            .FirstOrDefaultAsync(e => e.IdEmpresa == empresa && !e.EsEmisorSistema && e.Codigo == preview.CodEmisor.Value);
 
         if (emisor == null)
             throw new Exception("No se encontró el emisor relacionado con la compra.");
@@ -986,7 +1004,7 @@ public class ComprasXmlService
         {
             compraExistente = await _context.ComprasFacturas
                 .FirstOrDefaultAsync(x =>
-                    x.CodFactura == preview.CodFacturaExistente.Value &&
+                    x.IdEmpresa == empresa && x.CodFactura == preview.CodFacturaExistente.Value &&
                     x.Usuario == preview.Usuario &&
                     (x.CodDocumento == "03" || (x.CodDocumento == "01" && (x.TipoDocumento == "COM" || x.TipoDocumento == "COMPRA"))) &&
                     x.Estado == true);
@@ -998,7 +1016,7 @@ public class ComprasXmlService
         var compraDuplicada = compraExistente == null
             ? await _context.ComprasFacturas
                 .FirstOrDefaultAsync(x =>
-                    x.CodClave == preview.ClaveAcceso &&
+                    x.IdEmpresa == empresa && x.CodClave == preview.ClaveAcceso &&
                     x.CodDocumento == "03" &&
                     x.Usuario == preview.Usuario)
             : null;
@@ -1035,7 +1053,7 @@ public class ComprasXmlService
             try
             {
                 var proveedor = await _context.Clientes
-                    .FirstOrDefaultAsync(c => c.Numeroidentificacion == preview.RucProveedor);
+                    .FirstOrDefaultAsync(c => c.Idempresa == empresa && c.Numeroidentificacion == preview.RucProveedor);
 
                 if (proveedor == null)
                 {
@@ -1072,6 +1090,7 @@ public class ComprasXmlService
                             : preview.ObligadoContabilidad,
 
                         TipoCliente = 2,
+                        Idempresa = empresa, Idsucursal = preview.IdSucursal, Usuario = preview.Usuario,
                         Estado = true
                     };
 
@@ -1152,7 +1171,7 @@ public class ComprasXmlService
             var empresaProveedor = preview.IdEmpresa ?? emisor.IdEmpresa;
             var proveedorDb = await _context.Proveedores
                 .Where(p => p.ruc == preview.RucProveedor &&
-                    (p.IdEmpresa == empresaProveedor || p.IdEmpresa == null))
+                    p.IdEmpresa == empresaProveedor)
                 .OrderByDescending(p => p.IdEmpresa == empresaProveedor)
                 .FirstOrDefaultAsync();
 
@@ -1556,8 +1575,9 @@ public class ComprasXmlService
 
     public async Task EliminarRetencionAsync(int sec)
     {
+        var empresa = await ExigirEmpresaAsync();
         var item = await _context.ComprasRetValor
-            .FirstOrDefaultAsync(x => x.Sec == sec);
+            .FirstOrDefaultAsync(x => x.Sec == sec && _context.ComprasFacturas.Any(c => c.CodFactura == x.IdCompra && c.IdEmpresa == empresa));
 
         if (item == null)
             throw new Exception("No se encontró la retención a eliminar.");
@@ -1738,6 +1758,7 @@ public class ComprasXmlService
 
     public async Task<List<CompraXmlDetalleDto>> ObtenerProductosSugeridosPorProveedorAsync(string rucProveedor)
     {
+        var empresa = await ExigirEmpresaAsync();
         rucProveedor = (rucProveedor ?? "").Trim();
 
         if (string.IsNullOrWhiteSpace(rucProveedor))
@@ -1747,14 +1768,14 @@ public class ComprasXmlService
 
         var proveedor = await context.Clientes
             .AsNoTracking()
-            .FirstOrDefaultAsync(x => x.Numeroidentificacion == rucProveedor);
+            .FirstOrDefaultAsync(x => x.Idempresa == empresa && x.Numeroidentificacion == rucProveedor);
 
         if (proveedor == null)
             return new List<CompraXmlDetalleDto>();
 
         var comprasIds = await context.ComprasFacturas
             .AsNoTracking()
-            .Where(x => x.Estado == true && x.CodClientes == proveedor.Codcliente)
+            .Where(x => x.IdEmpresa == empresa && x.Estado == true && x.CodClientes == proveedor.Codcliente)
             .OrderByDescending(x => x.CodFactura)
             .Take(10)
             .Select(x => x.CodFactura)
@@ -2130,9 +2151,10 @@ public class ComprasXmlService
 
     public async Task<string> GenerarSecuenciaRetencionAsync(int? usuario = null, string? serie = null, int? codEmisor = null)
     {
+        var empresa = await ExigirEmpresaAsync();
         var query = _context.RetencionInfo
             .AsNoTracking()
-            .Where(x => x.NumRetencion != null && x.NumRetencion != "");
+            .Where(x => x.IdEmpresa == empresa && x.NumRetencion != null && x.NumRetencion != "");
 
         if (usuario.HasValue && usuario.Value > 0)
             query = query.Where(x => x.Usuario == usuario.Value);
@@ -2271,11 +2293,12 @@ public class ComprasXmlService
 
     public async Task<List<CompraXmlBusquedaDto>> BuscarComprasXmlAsync(string filtro)
     {
+        var empresa = await ExigirEmpresaAsync();
         filtro = (filtro ?? "").Trim();
 
         var query = _context.ComprasFacturas
             .AsNoTracking()
-            .Where(x => x.Estado == true);
+            .Where(x => x.IdEmpresa == empresa && x.Estado == true);
 
         if (!string.IsNullOrWhiteSpace(filtro))
         {
@@ -2304,6 +2327,7 @@ public class ComprasXmlService
 
     public async Task<List<string>> GetCorreosAdicionalesProveedorAsync(int codCliente)
     {
+        var empresa = await ExigirEmpresaAsync();
         if (codCliente <= 0)
             return new List<string>();
 
@@ -2311,7 +2335,7 @@ public class ComprasXmlService
 
         return await db.ClientesCorreos
             .AsNoTracking()
-            .Where(cc => cc.CodCliente == codCliente && cc.Estado)
+            .Where(cc => cc.CodCliente == codCliente && cc.Estado && db.Clientes.Any(c => c.Codcliente == codCliente && c.Idempresa == empresa))
             .OrderBy(cc => cc.Id)
             .Select(cc => cc.Correo)
             .ToListAsync();
@@ -2319,6 +2343,7 @@ public class ComprasXmlService
 
     public async Task<CompraXmlPreviewDto?> BuscarPreviewPorSecuencialAsync(string secuencial)
     {
+        var empresa = await ExigirEmpresaAsync();
         secuencial = (secuencial ?? "").Trim();
 
         if (string.IsNullOrWhiteSpace(secuencial))
@@ -2350,7 +2375,7 @@ public class ComprasXmlService
         var query = _context.ComprasFacturas
             .AsNoTracking()
             .Where(x =>
-                x.Estado == true &&
+                x.IdEmpresa == empresa && x.Estado == true &&
                 (x.CodDocumento == "03" || x.TipoDocumento == "LIQ"));
 
         ComprasFactura? compra = null;
@@ -2382,8 +2407,9 @@ public class ComprasXmlService
 
     public async Task<CompraXmlPreviewDto?> ObtenerPreviewFacturaCompraAsync(int codFactura, int idUsuario)
     {
+        var empresa = await ExigirEmpresaAsync();
         var compra = await _context.ComprasFacturas.AsNoTracking().FirstOrDefaultAsync(x =>
-            x.CodFactura == codFactura && x.Usuario == idUsuario && x.Estado == true &&
+            x.IdEmpresa == empresa && x.CodFactura == codFactura && x.Usuario == idUsuario && x.Estado == true &&
             x.CodDocumento == "01" && (x.TipoDocumento == "COM" || x.TipoDocumento == "COMPRA"));
 
         return compra is null ? null : await MapearCompraFacturaAPreviewAsync(compra);
@@ -2393,12 +2419,12 @@ public class ComprasXmlService
     {
         var proveedor = compra.CodClientes.HasValue
             ? await _context.Clientes.AsNoTracking()
-                .FirstOrDefaultAsync(x => x.Codcliente == compra.CodClientes.Value)
+                .FirstOrDefaultAsync(x => x.Idempresa == compra.IdEmpresa && x.Codcliente == compra.CodClientes.Value)
             : null;
 
         var emisor = compra.CodEmisor.HasValue
             ? await _context.Emisores.AsNoTracking()
-                .FirstOrDefaultAsync(x => x.Codigo == compra.CodEmisor.Value)
+                .FirstOrDefaultAsync(x => x.IdEmpresa == compra.IdEmpresa && x.Codigo == compra.CodEmisor.Value)
             : null;
 
         var detallesDb = await _context.ComprasDetalleFac
@@ -2553,20 +2579,21 @@ public class ComprasXmlService
 
     private async Task<Emisor?> BuscarEmisorConfiguradoAsync(int? codEmisor, string? rucEmisor, int? idUsuario)
     {
+        var empresa = await ExigirEmpresaAsync();
         Emisor? emisor = null;
 
         if (codEmisor.HasValue && codEmisor.Value > 0)
         {
             emisor = await _context.Emisores
                 .AsNoTracking()
-                .FirstOrDefaultAsync(x => x.Codigo == codEmisor.Value);
+                .FirstOrDefaultAsync(x => x.IdEmpresa == empresa && x.Estado && !x.EsEmisorSistema && x.Codigo == codEmisor.Value);
         }
 
         if (emisor == null && !string.IsNullOrWhiteSpace(rucEmisor))
         {
             emisor = await _context.Emisores
                 .AsNoTracking()
-                .FirstOrDefaultAsync(x => x.Ruc == rucEmisor);
+                .FirstOrDefaultAsync(x => x.IdEmpresa == empresa && x.Estado && !x.EsEmisorSistema && x.Ruc == rucEmisor);
         }
 
         if (emisor != null)
@@ -2578,7 +2605,7 @@ public class ComprasXmlService
         {
             emisor = await _context.Emisores
                 .AsNoTracking()
-                .Where(x => x.Estado == true && x.IdUsuario == usuarioEmisor.Value)
+                .Where(x => x.IdEmpresa == empresa && !x.EsEmisorSistema && x.Estado == true && x.IdUsuario == usuarioEmisor.Value)
                 .OrderByDescending(x => x.Codigo)
                 .FirstOrDefaultAsync();
         }
@@ -2587,7 +2614,7 @@ public class ComprasXmlService
         {
             emisor = await _context.Emisores
                 .AsNoTracking()
-                .FirstOrDefaultAsync(x => x.Codigo == codEmisor.Value);
+                .FirstOrDefaultAsync(x => x.IdEmpresa == empresa && x.Estado && !x.EsEmisorSistema && x.Codigo == codEmisor.Value);
         }
 
         return emisor;

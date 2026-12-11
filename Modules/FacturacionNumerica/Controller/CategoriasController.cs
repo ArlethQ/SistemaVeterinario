@@ -13,6 +13,7 @@ namespace Simetric.Controllers;
 public class CategoriasController : ControllerBase
 {
     private readonly AppDbContext _db;
+    private int EmpresaActual => int.TryParse(User.FindFirst("IdEmpresa")?.Value, out var empresa) ? empresa : 0;
 
     public CategoriasController(AppDbContext db) => _db = db;
 
@@ -31,7 +32,7 @@ public class CategoriasController : ControllerBase
         var ownerId = await GetOwnerIdAsync(userId, backOffice);
         if (ownerId is null) return Unauthorized("SesiÃ³n no vÃ¡lida.");
 
-        var query = _db.Productotipos.AsNoTracking().Where(x => x.Idusuario == ownerId.Value);
+        var query = _db.Productotipos.AsNoTracking().Where(x => x.Idusuario == ownerId.Value && (x.Idempresa == EmpresaActual || x.Idempresa == null));
         if (!incluirInactivos)
             query = query.Where(x => x.Estado == true);
 
@@ -53,7 +54,7 @@ public class CategoriasController : ControllerBase
         if (string.IsNullOrWhiteSpace(descripcion)) return BadRequest("La descripcion de la categoria es obligatoria.");
 
         var existente = await _db.Productotipos
-            .FirstOrDefaultAsync(x => x.Idusuario == ownerId.Value && x.Descripcion != null && x.Descripcion.Trim().ToUpper() == descripcion.ToUpper());
+            .FirstOrDefaultAsync(x => x.Idusuario == ownerId.Value && (x.Idempresa == EmpresaActual || x.Idempresa == null) && x.Descripcion != null && x.Descripcion.Trim().ToUpper() == descripcion.ToUpper());
 
         if (existente is not null)
         {
@@ -63,7 +64,7 @@ public class CategoriasController : ControllerBase
             return Ok(new { IdCategoria = existente.Idtipoproducto });
         }
 
-        var entity = new Productotipo { Descripcion = descripcion, Estado = model.Estado ?? true, Idusuario = ownerId.Value };
+        var entity = new Productotipo { Descripcion = descripcion, Estado = model.Estado ?? true, Idempresa = EmpresaActual, Idusuario = ownerId.Value };
         _db.Productotipos.Add(entity);
         await _db.SaveChangesAsync();
         return Ok(new { IdCategoria = entity.Idtipoproducto });
@@ -78,10 +79,10 @@ public class CategoriasController : ControllerBase
         var descripcion = (model.Descripcion ?? string.Empty).Trim();
         if (string.IsNullOrWhiteSpace(descripcion)) return BadRequest("La descripcion de la categoria es obligatoria.");
 
-        var entity = await _db.Productotipos.FirstOrDefaultAsync(x => x.Idtipoproducto == idCategoria && x.Idusuario == ownerId.Value);
+        var entity = await _db.Productotipos.FirstOrDefaultAsync(x => x.Idtipoproducto == idCategoria && x.Idusuario == ownerId.Value && (x.Idempresa == EmpresaActual || x.Idempresa == null));
         if (entity is null) return NotFound("La categoria no existe o no tiene permisos.");
 
-        var duplicada = await _db.Productotipos.AnyAsync(x => x.Idusuario == ownerId.Value && x.Idtipoproducto != idCategoria && x.Descripcion != null && x.Descripcion.Trim().ToUpper() == descripcion.ToUpper());
+        var duplicada = await _db.Productotipos.AnyAsync(x => x.Idusuario == ownerId.Value && (x.Idempresa == EmpresaActual || x.Idempresa == null) && x.Idtipoproducto != idCategoria && x.Descripcion != null && x.Descripcion.Trim().ToUpper() == descripcion.ToUpper());
         if (duplicada) return BadRequest("Ya existe una categoria con esa descripcion.");
 
         entity.Descripcion = descripcion;
@@ -96,7 +97,7 @@ public class CategoriasController : ControllerBase
         var ownerId = await GetOwnerIdAsync(userId, backOffice);
         if (ownerId is null) return Unauthorized("SesiÃ³n no vÃ¡lida.");
 
-        var entity = await _db.Productotipos.FirstOrDefaultAsync(x => x.Idtipoproducto == idCategoria && x.Idusuario == ownerId.Value);
+        var entity = await _db.Productotipos.FirstOrDefaultAsync(x => x.Idtipoproducto == idCategoria && x.Idusuario == ownerId.Value && (x.Idempresa == EmpresaActual || x.Idempresa == null));
         if (entity is null) return NotFound("La categoria no existe o no tiene permisos.");
 
         entity.Estado = false;
@@ -111,6 +112,7 @@ public class CategoriasController : ControllerBase
 public class SubcategoriasController : ControllerBase
 {
     private readonly AppDbContext _db;
+    private int EmpresaActual => int.TryParse(User.FindFirst("IdEmpresa")?.Value, out var empresa) ? empresa : 0;
 
     public SubcategoriasController(AppDbContext db) => _db = db;
 
@@ -130,7 +132,7 @@ public class SubcategoriasController : ControllerBase
         var ownerId = await GetOwnerIdAsync(userId, backOffice);
         if (ownerId is null) return Unauthorized("SesiÃ³n no vÃ¡lida.");
 
-        var query = _db.Productosubtipos.AsNoTracking().Where(x => x.Idusuario == ownerId.Value);
+        var query = _db.Productosubtipos.AsNoTracking().Where(x => x.Idusuario == ownerId.Value && (x.IdtipoproductoNavigation.Idempresa == EmpresaActual || x.IdtipoproductoNavigation.Idempresa == null));
         if (!incluirInactivos)
             query = query.Where(x => x.Estado == "A");
         if (categoriaId.HasValue)
@@ -165,7 +167,7 @@ public class SubcategoriasController : ControllerBase
         var ownerId = await GetOwnerIdAsync(userId, backOffice);
         if (ownerId is null) return Unauthorized("SesiÃ³n no vÃ¡lida.");
 
-        var entity = await _db.Productosubtipos.FirstOrDefaultAsync(x => x.Idsubtipo == idSubcategoria && x.Idusuario == ownerId.Value);
+        var entity = await _db.Productosubtipos.FirstOrDefaultAsync(x => x.Idsubtipo == idSubcategoria && x.Idusuario == ownerId.Value && (x.IdtipoproductoNavigation.Idempresa == EmpresaActual || x.IdtipoproductoNavigation.Idempresa == null));
         if (entity is null) return NotFound("La subcategoria no existe o no tiene permisos.");
 
         entity.Estado = "I";
@@ -182,10 +184,10 @@ public class SubcategoriasController : ControllerBase
         if (string.IsNullOrWhiteSpace(descripcion)) return BadRequest("La descripcion de la subcategoria es obligatoria.");
         if (!model.IdCategoria.HasValue || model.IdCategoria <= 0) return BadRequest("Debe seleccionar una categoria.");
 
-        var categoriaValida = await _db.Productotipos.AnyAsync(x => x.Idtipoproducto == model.IdCategoria.Value && x.Idusuario == ownerId.Value && x.Estado == true);
+        var categoriaValida = await _db.Productotipos.AnyAsync(x => x.Idtipoproducto == model.IdCategoria.Value && x.Idusuario == ownerId.Value && (x.Idempresa == EmpresaActual || x.Idempresa == null) && x.Estado == true);
         if (!categoriaValida) return BadRequest("La categoria seleccionada no pertenece a su grupo o estÃ¡ inactiva.");
 
-        var duplicada = await _db.Productosubtipos.AnyAsync(x => x.Idusuario == ownerId.Value && x.Idsubtipo != (idSubcategoria ?? 0) && x.Idtipoproducto == model.IdCategoria.Value && x.Descripcion != null && x.Descripcion.Trim().ToUpper() == descripcion.ToUpper());
+        var duplicada = await _db.Productosubtipos.AnyAsync(x => x.Idusuario == ownerId.Value && (x.IdtipoproductoNavigation.Idempresa == EmpresaActual || x.IdtipoproductoNavigation.Idempresa == null) && x.Idsubtipo != (idSubcategoria ?? 0) && x.Idtipoproducto == model.IdCategoria.Value && x.Descripcion != null && x.Descripcion.Trim().ToUpper() == descripcion.ToUpper());
         if (duplicada) return BadRequest("Ya existe una subcategoria con esa descripcion para la categoria seleccionada.");
 
         if (!idSubcategoria.HasValue)
@@ -196,7 +198,7 @@ public class SubcategoriasController : ControllerBase
             return Ok(new { IdSubcategoria = entity.Idsubtipo });
         }
 
-        var actual = await _db.Productosubtipos.FirstOrDefaultAsync(x => x.Idsubtipo == idSubcategoria.Value && x.Idusuario == ownerId.Value);
+        var actual = await _db.Productosubtipos.FirstOrDefaultAsync(x => x.Idsubtipo == idSubcategoria.Value && x.Idusuario == ownerId.Value && (x.IdtipoproductoNavigation.Idempresa == EmpresaActual || x.IdtipoproductoNavigation.Idempresa == null));
         if (actual is null) return NotFound("La subcategoria no existe o no tiene permisos.");
 
         actual.Descripcion = descripcion;

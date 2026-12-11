@@ -721,6 +721,9 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             new { IdCliente = mascota.MasIdCliente, UsuarioPadron, LocalidadPadron = _session.Localidad }) == 0)
             throw new InvalidOperationException("El propietario no pertenece a la empresa de la sesión.");
 
+        var empresaRegistro = await AlcanceFacturacionVeterinaria.ObtenerEmpresaAsync(_db, _session.IdUser, _session.Localidad);
+        if (empresaRegistro <= 0) throw new UnauthorizedAccessException("Empresa no válida.");
+
         var tipoSangre = mascota.MasTipoSangre is { } valor && !string.IsNullOrWhiteSpace(valor)
             ? string.Join(" ", valor.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
             : null;
@@ -745,19 +748,19 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     DECLARE @Sec INT;
                     SELECT TOP (1) @Sec=sec
                     FROM vt_motivomuerte WITH (TABLOCKX, HOLDLOCK)
-                    WHERE UPPER(LTRIM(RTRIM(motivo)))=UPPER(@Motivo);
+                    WHERE idEmpresa = @Empresa AND UPPER(LTRIM(RTRIM(motivo)))=UPPER(@Motivo);
 
                     IF @Sec IS NULL
                     BEGIN
                         SELECT @Sec=ISNULL(MAX(sec), 0) + 1 FROM vt_motivomuerte;
-                        INSERT INTO vt_motivomuerte (sec, motivo, estado)
-                        VALUES (@Sec, @Motivo, 'A');
+                        INSERT INTO vt_motivomuerte (sec, motivo, estado, idEmpresa)
+                        VALUES (@Sec, @Motivo, 'A', @Empresa);
                     END
                     ELSE
-                        UPDATE vt_motivomuerte SET estado='A' WHERE sec=@Sec;
+                        UPDATE vt_motivomuerte SET estado='A' WHERE sec=@Sec AND idEmpresa = @Empresa;
 
                     COMMIT TRANSACTION;
-                    SELECT @Sec;", new { Motivo = motivoOtro });
+                    SELECT @Sec;", new { Motivo = motivoOtro, Empresa = empresaRegistro });
             }
 
             if (!string.IsNullOrWhiteSpace(mascota.MasNombre))
@@ -966,7 +969,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         try
         {
             return (await _db.QueryAsync<CatalogoItemGenericoDto>(
-                "SELECT id AS Id, color AS Descripcion FROM vt_color ORDER BY color")).ToList();
+                $"SELECT id AS Id, color AS Descripcion FROM vt_color WHERE (idEmpresa IS NULL OR idEmpresa IN ({AlcanceEmpresaClinica.Empresa})) ORDER BY color", new { UsuarioEmpresa = _session.IdUser })).ToList();
         }
         catch (Exception ex)
         {
@@ -1015,18 +1018,24 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
     public async Task<List<CatalogoItemGenericoDto>> ObtenerFormasObtencionTueriAsync() =>
         (await _db.QueryAsync<CatalogoItemGenericoDto>(
-            "SELECT id AS Id, RTRIM(obtension) AS Descripcion FROM vt_obtension WHERE estado='A' ORDER BY obtension")).ToList();
+            $"SELECT id AS Id, RTRIM(obtension) AS Descripcion FROM vt_obtension WHERE estado='A' AND (idEmpresa IS NULL OR idEmpresa IN ({AlcanceEmpresaClinica.Empresa})) ORDER BY obtension", new { UsuarioEmpresa = _session.IdUser })).ToList();
 
     public async Task<List<CatalogoItemGenericoDto>> ObtenerNombresCientificosAsync(int? idClase = null) =>
-        (await _db.QueryAsync<CatalogoItemGenericoDto>(@"
+        (await _db.QueryAsync<CatalogoItemGenericoDto>($@"
             SELECT id AS Id, RTRIM(nombre_cientifico) +
                 CASE WHEN NULLIF(RTRIM(ISNULL(nombre_comun,'')), '') IS NULL THEN '' ELSE ' / ' + RTRIM(nombre_comun) END AS Descripcion
-            FROM vt_nombres_cientificos
+            FROM vt_nombres_cientificos n
             WHERE estado_cientifico='A' AND (@IdClase IS NULL OR clas_id=@IdClase)
-            ORDER BY nombre_cientifico", new { IdClase = idClase })).ToList();
+              AND (n.idEmpresa IS NULL OR n.idEmpresa IN ({AlcanceEmpresaClinica.Empresa}))
+              AND EXISTS (SELECT 1 FROM vt_clase c CROSS JOIN ({AlcanceEmpresaClinica.Empresa}) empresa
+                WHERE c.id_clas = n.clas_id AND {FiltroCatalogoClinico("clases", "c", "id_clas")})
+            ORDER BY nombre_cientifico", new { IdClase = idClase, UsuarioEmpresa = _session.IdUser })).ToList();
 
     public async Task<List<CatalogoItemGenericoDto>> ObtenerMotivosMuerteAsync()
     {
+        if (!_session.IsAuthenticated) return [];
+        var empresa = await AlcanceFacturacionVeterinaria.ObtenerEmpresaAsync(_db, _session.IdUser, _session.Localidad);
+        if (empresa <= 0) return [];
         const string sql = @"
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;
@@ -1051,7 +1060,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             FROM vt_motivomuerte existente
             INNER JOIN @Motivos requerido
                 ON UPPER(LTRIM(RTRIM(existente.motivo)))=UPPER(requerido.motivo)
-            WHERE ISNULL(existente.estado, 'I')<>'A';
+            WHERE existente.idEmpresa IS NULL AND ISNULL(existente.estado, 'I')<>'A';
 
             DECLARE @MaxSec INT;
             SELECT @MaxSec=ISNULL(MAX(sec), 0)
@@ -1064,7 +1073,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 WHERE NOT EXISTS (
                     SELECT 1
                     FROM vt_motivomuerte existente
-                    WHERE UPPER(LTRIM(RTRIM(existente.motivo)))=UPPER(requerido.motivo))
+                    WHERE existente.idEmpresa IS NULL AND UPPER(LTRIM(RTRIM(existente.motivo)))=UPPER(requerido.motivo))
             )
             INSERT INTO vt_motivomuerte (sec, motivo, estado)
             SELECT @MaxSec + ROW_NUMBER() OVER (ORDER BY motivo), motivo, 'A'
@@ -1074,10 +1083,10 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
             SELECT sec AS Id, RTRIM(motivo) AS Descripcion
             FROM vt_motivomuerte
-            WHERE estado='A'
+            WHERE estado='A' AND (idEmpresa = @Empresa OR (idEmpresa IS NULL AND (EXISTS (SELECT 1 FROM @Motivos base WHERE UPPER(LTRIM(RTRIM(vt_motivomuerte.motivo)))=UPPER(base.motivo)) OR EXISTS (SELECT 1 FROM dbo.vt_pacientes p WHERE p.motivofallece = vt_motivomuerte.sec AND p.idEmpresa = @Empresa))))
             ORDER BY motivo;";
 
-        return (await _db.QueryAsync<CatalogoItemGenericoDto>(sql)).ToList();
+        return (await _db.QueryAsync<CatalogoItemGenericoDto>(sql, new { Empresa = empresa })).ToList();
     }
 
     // =========================================================================

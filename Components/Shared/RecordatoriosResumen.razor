@@ -1,0 +1,36 @@
+@inject RecordatorioService Recordatorios
+@inject ILogger<RecordatoriosResumen> Logger
+
+<section class="dashboard-panel p-3">
+    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+        <h2 class="h5 mb-0"><i class="bi bi-bell"></i> Recordatorios</h2>
+        <a href="/gestion/recordatorios" class="btn btn-sm btn-outline-primary">Ver todos <i class="bi bi-arrow-right"></i></a>
+    </div>
+    @if (_cargando){<small class="text-muted">Cargando recordatorios...</small>}
+    else if (_error){<small class="text-muted">No se pudo consultar el resumen. Abre Recordatorios para actualizarlo.</small>}
+    else
+    {
+        <div class="row g-2">
+            <div class="col"><div class="border rounded-3 p-3"><span class="text-muted small">Hoy</span><strong class="fs-4 d-block">@Pendientes.Count(x=>x.Fecha.Date==Hoy&&!x.EstaVencido)</strong></div></div>
+            <div class="col"><div class="border rounded-3 p-3"><span class="text-muted small">Próximos</span><strong class="fs-4 d-block">@Pendientes.Count(x=>x.Fecha.Date>Hoy)</strong></div></div>
+            <div class="col"><div class="border rounded-3 p-3"><span class="text-muted small">Vencidos</span><strong class="fs-4 d-block text-danger">@Pendientes.Count(x=>x.EstaVencido)</strong></div></div>
+        </div>
+        @if(_datos.FuentesNoDisponibles.Count>0){<small class="text-muted">Resumen parcial; algunas fuentes no están disponibles.</small>}
+        @foreach(var x in Pendientes.Take(3))
+        {
+            <div class="d-flex justify-content-between align-items-center border-bottom py-2 gap-2"><div><strong>@x.Titulo</strong><small class="d-block text-muted">@x.Categoria · @x.Detalle</small></div><small class="text-nowrap">@x.Fecha.ToString(x.TieneHora?"dd/MM HH:mm":"dd/MM")</small></div>
+        }
+    }
+</section>
+@code{
+    private RecordatorioResumen _datos=new();
+    private bool _cargando=true,_error;
+    private static DateTime Hoy=>RecordatorioService.Ahora.Date;
+    private IEnumerable<RecordatorioItem> Pendientes=>_datos.Items.Where(x=>!x.Completado);
+    protected override async Task OnInitializedAsync()
+    {
+        try{_datos=await Recordatorios.ObtenerAsync();}
+        catch(Exception ex){Logger.LogWarning(ex,"No se pudo consultar resumen de recordatorios.");_error=true;}
+        finally{_cargando=false;}
+    }
+}

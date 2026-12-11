@@ -30,9 +30,6 @@ public class KardexService : IKardexService
     private readonly IFarmaciaService? _farmaciaService;
     private readonly ILogger<KardexService> _logger;
 
-    // Caché en memoria para acelerar la navegación entre pestañas sin repetir consultas pesadas a SQL Server
-    private static List<ViaAdministracionDto>? _cacheVias;
-    private static List<FuncionEnfermeriaDto>? _cacheFunciones;
 
     private readonly SessionStateService _session;
 
@@ -406,16 +403,14 @@ public class KardexService : IKardexService
 
     public async Task<List<ViaAdministracionDto>> ObtenerViasAdministracionAsync()
     {
-        if (_cacheVias is not null && _cacheVias.Count > 0)
-            return _cacheVias;
 
         try
         {
-            const string sql = "SELECT id AS Id, RTRIM(via) AS Via FROM qvt_via WHERE estado = 'A' ORDER BY via";
-            var lista = (await _sql.QueryAsync<ViaAdministracionDto>(sql)).ToList();
+            if (!_session.IsAuthenticated) return [];
+            var sql = $"SELECT id AS Id, RTRIM(via) AS Via FROM qvt_via WHERE estado = 'A' AND (idEmpresa IS NULL OR idEmpresa IN ({AlcanceEmpresaClinica.Empresa})) ORDER BY via";
+            var lista = (await _sql.QueryAsync<ViaAdministracionDto>(sql, new { UsuarioEmpresa = _session.IdUser })).ToList();
             if (lista.Count > 0)
             {
-                _cacheVias = lista;
                 return lista;
             }
         }
@@ -472,22 +467,22 @@ public class KardexService : IKardexService
 
     public async Task<List<FuncionEnfermeriaDto>> ObtenerFuncionesEnfermeriaAsync()
     {
-        if (_cacheFunciones is not null && _cacheFunciones.Count > 0)
-            return _cacheFunciones;
 
         try
         {
-            const string sql = @"
+            if (!_session.IsAuthenticated) return [];
+            var sql = $@"
                 SELECT 
                     tipuser_numero AS TipUserNumero,
                     RTRIM(tipuser_descripcion) AS TipUserDescripcion
                 FROM vt_tipos_usuarios
-                WHERE tip_enfermeria = 'S'
+                WHERE tip_enfermeria = 'S' AND ISNULL(tipuser_estado, 'A') = 'A'
+                  AND (idEmpresa IN ({AlcanceEmpresaClinica.Empresa}) OR (idEmpresa IS NULL AND
+                       (tipuser_numero IN (1, 2, 4, 11, 12) OR UPPER(tipuser_descripcion) LIKE '%AUXILIAR%' OR UPPER(tipuser_descripcion) LIKE '%ENFERMER%' OR 1000001 IN ({AlcanceEmpresaClinica.Empresa}))))
                 ORDER BY tipuser_descripcion";
-            var lista = (await _sql.QueryAsync<FuncionEnfermeriaDto>(sql)).ToList();
+            var lista = (await _sql.QueryAsync<FuncionEnfermeriaDto>(sql, new { UsuarioEmpresa = _session.IdUser })).ToList();
             if (lista.Count > 0)
             {
-                _cacheFunciones = lista;
                 return lista;
             }
         }

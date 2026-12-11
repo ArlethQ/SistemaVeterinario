@@ -102,7 +102,7 @@ builder.Services.AddAuthentication(InternalApiAuthenticationHandler.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, InternalApiAuthenticationHandler>(
         InternalApiAuthenticationHandler.SchemeName, _ => { });
 builder.Services.AddCascadingAuthenticationState();
-builder.Services.AddControllers()
+builder.Services.AddControllers(options => options.Filters.Add<AlcanceApiFacturacionFilter>())
     .AddApplicationPart(typeof(Simetric.Controllers.FacturasController).Assembly);
 
 // Servicios de datos, negocio, inventario y reportería PDF/Excel
@@ -112,6 +112,8 @@ builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<SesionesDocumentos>();
 builder.Services.AddSingleton<NotificacionClinicaHub>();
 builder.Services.AddScoped<INotificacionClinicaService, NotificacionClinicaService>();
+builder.Services.AddScoped<RecordatorioService>();
+builder.Services.AddHostedService<RecordatorioCorreoWorker>();
 builder.Services.AddScoped<SessionStateService>();
 builder.Services.AddScoped<VeterinariaAuthenticationStateProvider>();
 builder.Services.AddScoped<AuthenticationStateProvider>(sp =>
@@ -151,7 +153,8 @@ builder.Services.AddDbContextFactory<AppDbContext>(options =>
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<InternalApiToken>();
 builder.Services.AddScoped(sp => new HttpClient(new InternalApiHeaderHandler(
-    sp.GetRequiredService<InternalApiToken>()))
+    sp.GetRequiredService<InternalApiToken>(), sp.GetRequiredService<SessionStateService>(),
+    new Uri(sp.GetRequiredService<NavigationManager>().BaseUri)))
 {
     BaseAddress = new Uri(sp.GetRequiredService<NavigationManager>().BaseUri),
     Timeout = TimeSpan.FromSeconds(60)
@@ -184,6 +187,7 @@ builder.Services.AddScoped<PagoService>();
 builder.Services.AddScoped<RecargasDocumentosService>();
 builder.Services.AddHostedService<ConciliacionTransferenciasDocumentos>();
 builder.Services.AddScoped<IUsuarioService, UsuarioService>();
+builder.Services.AddScoped<IEmpresaVeterinariaActual, EmpresaVeterinariaActual>();
 builder.Services.AddScoped<IProveedorService, ProveedorService>();
 builder.Services.AddScoped<AbonoService>();
 builder.Services.AddScoped<CuentasPagarService>();

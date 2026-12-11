@@ -51,6 +51,10 @@ public sealed class FacturaCompraManualService
         modelo.IdEmpresa = contexto.IdEmpresa;
         modelo.IdSucursal ??= contexto.IdSucursal;
         await using var context = await _dbFactory.CreateDbContextAsync();
+        if (!await context.EContaxSucursales.AnyAsync(x => x.IdEmpresa == modelo.IdEmpresa && x.IdSucursal == modelo.IdSucursal && x.Estado))
+            throw new UnauthorizedAccessException("Sucursal no autorizada.");
+        if (modelo.CodEmisor is > 0 && !await context.Emisores.AnyAsync(e => e.Codigo == modelo.CodEmisor && e.IdEmpresa == modelo.IdEmpresa && e.Estado && !e.EsEmisorSistema))
+            throw new UnauthorizedAccessException("Emisor no autorizado.");
         var proveedorPrevio = await BuscarProveedorPorRucAsync(context, idUsuario, modelo.IdEmpresa, ruc);
         if (proveedorPrevio is not null && proveedorPrevio.estado != true)
             throw new InvalidOperationException("El proveedor está inactivo. Actívalo en el catálogo de proveedores.");
@@ -320,7 +324,12 @@ public sealed class FacturaCompraManualService
         if (modelo.Total <= 0m)
             throw new InvalidOperationException("La factura debe tener un total mayor a cero.");
 
+        var tenant = await _tenantService.GetContextAsync(idUsuario);
+        modelo.IdEmpresa = tenant.IdEmpresa;
+        modelo.IdSucursal ??= tenant.IdSucursal;
         await using var context = await _dbFactory.CreateDbContextAsync();
+        if (!await context.EContaxSucursales.AnyAsync(x => x.IdEmpresa == tenant.IdEmpresa && x.IdSucursal == modelo.IdSucursal && x.Estado))
+            throw new UnauthorizedAccessException("Sucursal no autorizada.");
         var cliente = await AsegurarProveedorYClienteAsync(context, idUsuario, ruc, modelo);
 
         var duplicada = await context.ComprasFacturas.AnyAsync(x =>
@@ -676,22 +685,15 @@ public sealed class FacturaCompraManualService
         int? idEmpresa,
         string ruc)
     {
-        var empresaFiltro = idEmpresa > 0 ? idEmpresa : null;
-        var candidatos = await context.Proveedores
-            .AsNoTracking()
-            .Where(x => x.ruc == ruc && (empresaFiltro.HasValue
-                ? (x.IdEmpresa == empresaFiltro || x.IdEmpresa == null)
-                : (x.IdEmpresa == null ||
-                   context.Clientes.Any(c =>
-                       c.Numeroidentificacion == ruc &&
-                       (c.Usuario == idUsuario || c.Usuario == null) &&
-                       c.Idempresa == x.IdEmpresa))))
-            .ToListAsync();
+        var empresaFiltro = idEmpresa > 0 ? idEmpresa : await AlcanceCuentaVeterinaria.ObtenerEmpresaDocumentosAsync(context, idUsuario);
+        if (empresaFiltro is not > 0) return null;
+        var candidatos = await context.Proveedores.AsNoTracking()
+            .Where(x => x.IdEmpresa == empresaFiltro && x.ruc == ruc).ToListAsync();
 
         return candidatos
             .OrderByDescending(x => x.estado == true)
             .ThenByDescending(x => empresaFiltro.HasValue && x.IdEmpresa == empresaFiltro)
-            .ThenByDescending(x => x.IdEmpresa == null)
+
             .FirstOrDefault();
     }
 
@@ -704,7 +706,7 @@ public sealed class FacturaCompraManualService
     {
         var proveedorExistente = await BuscarProveedorPorRucAsync(context, idUsuario, modelo.IdEmpresa, ruc);
         var proveedorDb = proveedorExistente != null
-            ? await context.Proveedores.FirstOrDefaultAsync(x => x.idProveedor == proveedorExistente.idProveedor)
+            ? await context.Proveedores.FirstOrDefaultAsync(x => x.idProveedor == proveedorExistente.idProveedor && x.IdEmpresa == modelo.IdEmpresa)
             : null;
         if (proveedorDb == null)
         {
@@ -743,7 +745,7 @@ public sealed class FacturaCompraManualService
         }
 
         var cliente = await context.Clientes.FirstOrDefaultAsync(x =>
-            x.Numeroidentificacion == ruc && (x.Usuario == idUsuario || (!soloUsuario && x.Usuario == null)));
+            x.Numeroidentificacion == ruc && x.Idempresa == modelo.IdEmpresa);
         if (cliente == null)
             cliente = await CrearClienteDesdeModeloAsync(context, idUsuario, ruc, modelo, incluirEmpresaYSucursal: true);
 

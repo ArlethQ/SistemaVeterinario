@@ -158,13 +158,16 @@ public class LiquidacionCompraService
         var tieneFiltro = !string.IsNullOrWhiteSpace(filtro);
         var filtroLower = filtro.ToLowerInvariant();
 
-        await using var context = await _dbFactory.CreateDbContextAsync();
+        await using var context = await _dbFactory.CreateDbContextAsync();
+        if (usuario is not > 0) return [];
+        var empresa = await AlcanceCuentaVeterinaria.ObtenerEmpresaDocumentosAsync(context, usuario.Value);
+        if (empresa <= 0) return [];
 
         var clientes = await context.Clientes
             .AsNoTracking()
             .Where(x =>
                 (x.Estado == null || x.Estado == true) &&
-                (!usuario.HasValue || x.Usuario == usuario.Value) &&
+                x.Idempresa == empresa &&
                 context.Proveedores.Any(p =>
                     p.IdEmpresa == x.Idempresa && p.estado == true &&
                     (p.ruc ?? "") == (x.Numeroidentificacion ?? "")) &&
@@ -205,11 +208,7 @@ public class LiquidacionCompraService
             .AsNoTracking()
             .Where(x =>
                 x.estado == true &&
-                (!usuario.HasValue ||
-                    context.Clientes.Any(c =>
-                        (c.Estado == null || c.Estado == true) &&
-                        c.Usuario == usuario.Value && c.Idempresa == x.IdEmpresa &&
-                        (c.Numeroidentificacion ?? "") == (x.ruc ?? ""))) &&
+                x.IdEmpresa == empresa &&
                 (
                     !tieneFiltro ||
                     (x.ruc ?? "").Contains(filtro) ||
@@ -1797,39 +1796,46 @@ public class LiquidacionCompraService
     private async Task<Emisor?> BuscarEmisorAsync(LiquidacionCompraPreviewDto preview, AppDbContext context)
     {
         Emisor? emisor = null;
-        var usuarioEmisor = await ResolveEmisorOwnerUserIdAsync(context, preview.Usuario);
+        var usuarioEmisor = await ResolveEmisorOwnerUserIdAsync(context, preview.Usuario);
+        if (preview.Usuario is not > 0 || usuarioEmisor is not > 0) return null;
+        var empresa = await AlcanceCuentaVeterinaria.ObtenerEmpresaDocumentosAsync(context, preview.Usuario.Value);
+        if (empresa > 0)
+        {
+            if (preview.IdEmpresa is > 0 && preview.IdEmpresa != empresa)
+                throw new UnauthorizedAccessException("La liquidación pertenece a otra empresa.");
+            preview.IdEmpresa = empresa;
+        }
+        var emisoresPermitidos = context.Emisores.AsNoTracking().Where(x => x.Estado &&
+            (empresa > 0 ? x.IdEmpresa == empresa && !x.EsEmisorSistema :
+                x.IdUsuario == usuarioEmisor.Value && x.EsEmisorSistema));
 
         if (preview.CodEmisor.HasValue && preview.CodEmisor.Value > 0)
         {
-            emisor = await context.Emisores
-                .AsNoTracking()
+            emisor = await emisoresPermitidos
                 .FirstOrDefaultAsync(x =>
                     x.Codigo == preview.CodEmisor.Value &&
-                    (!usuarioEmisor.HasValue || x.IdUsuario == usuarioEmisor.Value));
+                    (empresa > 0 || x.IdUsuario == usuarioEmisor.Value));
         }
 
         if (emisor == null && !string.IsNullOrWhiteSpace(preview.RucEmisor))
         {
-            emisor = await context.Emisores
-                .AsNoTracking()
+            emisor = await emisoresPermitidos
                 .FirstOrDefaultAsync(x =>
                     x.Ruc == preview.RucEmisor &&
-                    (!usuarioEmisor.HasValue || x.IdUsuario == usuarioEmisor.Value));
+                    (empresa > 0 || x.IdUsuario == usuarioEmisor.Value));
         }
 
         if (emisor == null && usuarioEmisor.HasValue)
         {
-            emisor = await context.Emisores
-                .AsNoTracking()
-                .Where(x => x.Estado && x.IdUsuario == usuarioEmisor.Value)
+            emisor = await emisoresPermitidos
+                .Where(x => empresa > 0 || x.IdUsuario == usuarioEmisor.Value)
                 .OrderByDescending(x => x.Codigo)
                 .FirstOrDefaultAsync();
         }
 
         if (emisor == null)
         {
-            emisor = await context.Emisores
-                .AsNoTracking()
+            emisor = await emisoresPermitidos
                 .Where(x => x.Estado)
                 .OrderByDescending(x => x.Codigo)
                 .FirstOrDefaultAsync();

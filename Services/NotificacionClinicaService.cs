@@ -76,17 +76,19 @@ public sealed class NotificacionClinicaService : INotificacionClinicaService
     private readonly SessionStateService _session;
     private readonly NotificacionClinicaHub _hub;
     private readonly ILogger<NotificacionClinicaService> _logger;
+    private readonly RecordatorioService _recordatorios;
 
     public NotificacionClinicaService(
         ISqlDataService db,
         SessionStateService session,
         NotificacionClinicaHub hub,
-        ILogger<NotificacionClinicaService> logger)
+        ILogger<NotificacionClinicaService> logger, RecordatorioService recordatorios)
     {
         _db = db;
         _session = session;
         _hub = hub;
         _logger = logger;
+        _recordatorios = recordatorios;
     }
 
     private sealed class PerfilUsuarioRow
@@ -156,7 +158,10 @@ public sealed class NotificacionClinicaService : INotificacionClinicaService
             estado.Habilitado = esMedico || esEnfermero;
 
             if (!estado.Habilitado)
+            {
+                await AgregarRecordatoriosAsync(estado);
                 return estado;
+            }
 
             var hoy = DateTime.Today;
             var items = new List<NotificacionClinicaItemDto>();
@@ -379,8 +384,32 @@ public sealed class NotificacionClinicaService : INotificacionClinicaService
         {
             _logger.LogWarning(ex, "No se pudieron consultar las notificaciones clínicas.");
         }
-
+        await AgregarRecordatoriosAsync(estado);
         return estado;
+    }
+
+    private async Task AgregarRecordatoriosAsync(NotificacionClinicaEstadoDto estado)
+    {
+        if (!_session.IsAuthenticated || _session.EmpresaId is not > 0) return;
+        estado.Habilitado = true;
+        try
+        {
+            var datos = await _recordatorios.ObtenerAsync();
+            var citasExistentes = estado.Items.Where(x=>x.Tipo=="CITA").Select(x=>x.IdReferencia).ToHashSet();
+            var avisos = datos.Items.Where(x=>!x.Completado && x.Fecha<=RecordatorioService.Ahora.AddDays(1))
+                .Where(x=>!x.Clave.StartsWith("REC:C:",StringComparison.Ordinal) ||
+                    !int.TryParse(x.Clave.Split(':').ElementAtOrDefault(2),out var id) || !citasExistentes.Contains(id))
+                .OrderBy(x=>x.Leido).ThenBy(x=>x.Fecha).Take(25)
+                .Select(x=>new NotificacionClinicaItemDto
+                {
+                    Clave=x.Clave, Tipo="RECORDATORIO", IdReferencia=x.Id, Titulo=x.Titulo, Detalle=$"{x.Fecha.ToString(x.TieneHora?"dd/MM HH:mm":"dd/MM")} · {x.Detalle}",
+                    Paciente=x.Categoria, HoraTexto=x.Fecha.ToString("dd/MM HH:mm"), FechaEvento=x.Fecha,
+                    RutaDestino="/gestion/recordatorios", TextoAccion="Ver recordatorios", Leida=x.Leido
+                });
+            estado.Items.AddRange(avisos);
+            estado.Items = estado.Items.OrderByDescending(x=>x.EsEmergencia).ThenBy(x=>x.Leida).ToList();
+        }
+        catch(Exception ex) { _logger.LogWarning(ex,"No se pudieron consultar los recordatorios de la campana."); }
     }
 
     private static string LimpiarNombreSede(string? nombre) =>
