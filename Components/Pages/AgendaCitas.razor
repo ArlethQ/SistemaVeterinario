@@ -448,7 +448,7 @@
                     <div class="row g-2">
                         <div class="col-12"><label>Motivo / Observaciones</label><InputTextArea class="form-control" rows="3" @bind-Value="_nuevaCita.CiObservacion" /></div>
                     </div>
-                    <div class="drawer-actions"><button type="button" class="btn btn-secondary" @onclick="CerrarFormularioCita">Cancelar</button><SaveButton Type="submit" class="btn btn-primary">Guardar cita</SaveButton></div>
+                    <div class="drawer-actions"><button type="button" class="btn btn-secondary" @onclick="CerrarFormularioCita">Cancelar</button><SaveButton Type="submit" Disabled="_guardandoCita" class="btn btn-primary">@(_guardandoCita ? "Guardando..." : "Guardar cita")</SaveButton></div>
                 </SaveForm>
             </div>
         </aside>
@@ -756,8 +756,8 @@
                         </div>
 
                         <div class="d-flex justify-content-end mt-3">
-                            <SaveButton Type="submit" class="btn btn-info text-white btn-sm fw-bold">
-                                <i class="bi bi-calendar-check me-1"></i>Confirmar y Registrar Cita
+                            <SaveButton Type="submit" Disabled="_guardandoCita" class="btn btn-info text-white btn-sm fw-bold">
+                                <i class="bi bi-calendar-check me-1"></i>@(_guardandoCita ? "Guardando..." : "Confirmar y Registrar Cita")
                             </SaveButton>
                         </div>
                     </SaveForm>
@@ -956,6 +956,7 @@
     private string _mensajeModal = string.Empty;
     private bool _mensajeEsError;
     private bool _mostrarFormularioCita;
+    private bool _guardandoCita;
     private bool _mostrarModalNuevoPaciente;
     private CitaMedicaDto? _citaDetalle;
     private CitaMedicaDto? _citaReagendar, _citaCancelar;
@@ -1609,10 +1610,14 @@
 
     private async Task GuardarCitaAsync()
     {
+        if (_guardandoCita)
+            return;
+
+        _guardandoCita = true;
         _errorFormulario = string.Empty;
         try
         {
-            int idUser = SessionState.UsuarioActual?.IdUsuario ?? 1;
+            int idUser = SessionState.IdUser;
             var medicoObj = _medicosAgenda.FirstOrDefault(m => m.Id == _idMedicoFiltro);
             _nuevaCita.CiUsuario = _idMedicoFiltro;
             _nuevaCita.NombreMedico = medicoObj?.Descripcion ?? "Médico";
@@ -1673,6 +1678,10 @@
         catch (Exception ex)
         {
             _errorFormulario = Simetric.Services.AlertMessage.ForException(ex, "No se pudo agendar la cita.");
+        }
+        finally
+        {
+            _guardandoCita = false;
         }
     }
 
