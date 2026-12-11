@@ -1497,6 +1497,20 @@ namespace Simetric.Services
                             var tarifas = await context.ServiciosPreciosEmpresa.AsNoTracking()
                                 .Where(t => t.IdEmpresa == empresaEmisora && codigosCatalogo.Contains(t.CodigoProducto))
                                 .ToDictionaryAsync(t => t.CodigoProducto);
+                            var preciosConsulta = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase)
+                            {
+                                ["CONSULTA DE PLANTA"] = 30.00m,
+                                ["CONSULTA ESPECIALISTA DE LLAMADA"] = 50.00m,
+                                ["PROCEDIMIENTO"] = 5.00m
+                            };
+                            var preciosConsultaDb = await context.Database
+                                .SqlQuery<ConsultaPrecioRow>($"SELECT NombreConsulta, Precio FROM dbo.CONSULTA_PRECIO_EMPRESA WHERE IdEmpresa = {empresaEmisora}")
+                                .ToListAsync();
+                            foreach (var pc in preciosConsultaDb)
+                            {
+                                if (!string.IsNullOrWhiteSpace(pc.NombreConsulta))
+                                    preciosConsulta[pc.NombreConsulta.Trim()] = pc.Precio;
+                            }
                             foreach (var servicio in servicios)
                             {
                                 var propio = servicio.Idempresa.HasValue ? servicio.Idempresa == empresaEmisora :
@@ -1504,7 +1518,12 @@ namespace Simetric.Services
                                 tarifas.TryGetValue(servicio.Codigo, out var tarifa);
                                 var general = servicio.ServicioPredeterminado ||
                                     (servicio.Idempresa == null && servicio.Idusuario == null);
-                                var baseEmpresa = propio ? servicio.ValorUnitario : general ? tarifa?.Precio : null;
+                                decimal? baseEmpresa = propio ? servicio.ValorUnitario : general ? tarifa?.Precio : null;
+                                if (!baseEmpresa.HasValue && !string.IsNullOrWhiteSpace(servicio.Nombre) &&
+                                    preciosConsulta.TryGetValue(servicio.Nombre.Trim(), out var precioConsulta))
+                                {
+                                    baseEmpresa = precioConsulta;
+                                }
                                 if (servicio.Estado == false || !baseEmpresa.HasValue)
                                     throw new InvalidOperationException($"Configure el precio de {servicio.Nombre} para la empresa emisora.");
                                 if (detalles.Where(d => d.Codproducto == servicio.Codigo).Any(d =>
@@ -4853,6 +4872,12 @@ IF @resultado < 0
         }
        
         #endregion
+
+        private sealed class ConsultaPrecioRow
+        {
+            public string? NombreConsulta { get; set; }
+            public decimal Precio { get; set; }
+        }
     }
 
     }
