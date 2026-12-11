@@ -3,9 +3,9 @@
 @inject SessionStateService Session
 @inject ILogger<RecordatoriosResumen> Logger
 
-<section class="dashboard-panel p-3">
-    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
-        <h2 class="h5 mb-0"><i class="bi bi-bell"></i> Recordatorios</h2>
+<section class="dashboard-panel rec-summary">
+    <div class="rec-summary-header">
+        <div class="rec-summary-title"><span class="rec-summary-icon"><i class="bi bi-bell"></i></span><div><h2>Recordatorios</h2><small>Actividad pendiente</small></div></div>
         <a href="/gestion/recordatorios" class="btn btn-sm btn-outline-primary">Ver todos <i class="bi bi-arrow-right"></i></a>
     </div>
     @if (!Session.IsAuthenticated || Session.EmpresaId is not > 0 || Session.Localidad <= 0){<small class="text-muted">Selecciona una empresa y sucursal para ver los recordatorios.</small>}
@@ -13,15 +13,15 @@
     else if (_error){<small class="text-muted">No se pudo consultar el resumen. Abre Recordatorios para actualizarlo.</small>}
     else
     {
-        <div class="row g-2">
-            <div class="col"><div class="border rounded-3 p-3"><span class="text-muted small">Hoy</span><strong class="fs-4 d-block">@Pendientes.Count(x=>x.Fecha.Date==Hoy&&!x.EstaVencido)</strong></div></div>
-            <div class="col"><div class="border rounded-3 p-3"><span class="text-muted small">Próximos</span><strong class="fs-4 d-block">@Pendientes.Count(x=>x.Fecha.Date>Hoy)</strong></div></div>
-            <div class="col"><div class="border rounded-3 p-3"><span class="text-muted small">Vencidos</span><strong class="fs-4 d-block text-danger">@Pendientes.Count(x=>x.EstaVencido)</strong></div></div>
+        <div class="rec-summary-metrics">
+            <div class="rec-summary-metric"><span>Hoy</span><strong>@Pendientes.Count(x=>x.Fecha.Date==Hoy&&!x.EstaVencido)</strong></div>
+            <div class="rec-summary-metric"><span>Próximos</span><strong>@Pendientes.Count(x=>x.Fecha.Date>Hoy)</strong></div>
+            <div class="rec-summary-metric overdue"><span>Vencidos</span><strong>@Pendientes.Count(x=>x.EstaVencido)</strong></div>
         </div>
         @if(_datos.FuentesNoDisponibles.Count>0){<small class="text-muted">Resumen parcial; algunas fuentes no están disponibles.</small>}
         @foreach(var x in Pendientes.Take(3))
         {
-            <div class="d-flex justify-content-between align-items-center border-bottom py-2 gap-2"><div><strong>@x.Titulo</strong><small class="d-block text-muted">@x.Categoria · @x.Detalle</small></div><small class="text-nowrap">@x.Fecha.ToString(x.TieneHora?"dd/MM HH:mm":"dd/MM")</small></div>
+            <div class="rec-summary-item"><span class="rec-summary-item-icon"><i class="bi bi-bell"></i></span><div class="rec-summary-item-copy"><strong>@x.Titulo</strong><small>@x.Categoria · @x.Detalle</small></div><span class="rec-summary-date @(x.EstaVencido?"is-overdue":"")">@x.Fecha.ToString(x.TieneHora?"dd/MM HH:mm":"dd/MM")</span></div>
         }
     }
 </section>

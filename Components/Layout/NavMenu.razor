@@ -52,7 +52,7 @@
                 }
             }
 
-            @if (TieneAlguno(RutasAdmision) || (Session.TipoUser != 2 && TienePermiso("admision/triaje")) || TienePermiso("seguimiento/clinico") || TienePermiso("gestion/recordatorios"))
+            @if (TieneAlguno(RutasAdmision) || TienePermiso("admision/triaje") || TienePermiso("seguimiento/clinico") || TienePermiso("gestion/recordatorios"))
             {
                 <span class="menu-section-label">Gestión</span>
                 @if (TieneAlguno(RutasAdmision))
@@ -75,7 +75,7 @@
                         </div>
                     </details>
                 }
-                @if (Session.TipoUser != 2 && TienePermiso("admision/triaje"))
+                @if (TienePermiso("admision/triaje"))
                 {
                     <details>
                         <summary><MenuIcon Name="kardex" /><span>Auxiliares</span><i>⌄</i></summary>
@@ -951,7 +951,10 @@
             ? "diagnostico/imagenologia"
             : "diagnostico/laboratorio";
 
-    private bool TienePermiso(string ruta) => Permisos.Permite(ruta);
+    private bool TienePermiso(string ruta) =>
+        PermisosNavegacion.Normalizar(ruta) != "administracion/empresas" || Session.EsSuperadministrador
+            ? Permisos.Permite(ruta)
+            : false;
 
     private NavLinkMatch ObtenerMatchMenu(string? url)
     {
