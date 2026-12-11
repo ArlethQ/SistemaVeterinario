@@ -92,6 +92,16 @@
             </div>
         </div>
     </div>
+    @if (_sucursalAgenda > 0 && _medicoAgenda > 0 && !_cargandoInicial && !_slotsMes.Values.SelectMany(x => x).Any())
+    {
+        <div class="alert alert-warning mt-3 mb-0 d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <span>Este profesional aún no tiene turnos configurados para la sucursal seleccionada. Primero registra sus turnos para poder agendar citas.</span>
+            @if (Permisos.Permite("programacion/clinica"))
+            {
+                <a class="btn btn-sm btn-outline-primary" href="@($"/programacion/clinica?medico={_medicoAgenda}")">Crear turnos</a>
+            }
+        </div>
+    }
 
     @if (!string.IsNullOrEmpty(_mensaje))
     {
@@ -139,7 +149,7 @@
         {
             <p class="alert alert-light border">Selecciona una especialidad para ver los médicos de la sucursal.</p>
         }
-        else if (_medicosAgenda.Count == 0)
+        else if (_medicosAgenda.Count == 0 && !SessionState.EsAdministrador)
         {
             <p class="alert alert-light border">No hay médicos disponibles para esta especialidad en la sucursal seleccionada.</p>
         }
@@ -1478,6 +1488,8 @@
         _medicosAgenda = _especialidadAgenda > 0 && _medicosPorSucursal.TryGetValue(_sucursalAgenda, out var medicos)
             ? medicos.Where(m => MedicoTieneEspecialidad(m, _especialidadAgenda)).ToList()
             : [];
+        if (_medicosAgenda.Count == 0 && SessionState.EsAdministrador && _especialidadAgenda > 0 && _sucursalAgenda > 0)
+            _medicosAgenda.Add(new() { Id = SessionState.IdUser, Descripcion = $"{SessionState.NombreUsuario} (Administrador)" });
         if (!_medicosAgenda.Any(medico => medico.Id == _medicoAgenda))
         {
             if (!_puedeVerAgendaCompleta)

@@ -1,4 +1,6 @@
+@implements IDisposable
 @inject RecordatorioService Recordatorios
+@inject SessionStateService Session
 @inject ILogger<RecordatoriosResumen> Logger
 
 <section class="dashboard-panel p-3">
@@ -6,7 +8,8 @@
         <h2 class="h5 mb-0"><i class="bi bi-bell"></i> Recordatorios</h2>
         <a href="/gestion/recordatorios" class="btn btn-sm btn-outline-primary">Ver todos <i class="bi bi-arrow-right"></i></a>
     </div>
-    @if (_cargando){<small class="text-muted">Cargando recordatorios...</small>}
+    @if (!Session.IsAuthenticated || Session.EmpresaId is not > 0 || Session.Localidad <= 0){<small class="text-muted">Selecciona una empresa y sucursal para ver los recordatorios.</small>}
+    else if (_cargando){<small class="text-muted">Cargando recordatorios...</small>}
     else if (_error){<small class="text-muted">No se pudo consultar el resumen. Abre Recordatorios para actualizarlo.</small>}
     else
     {
@@ -27,10 +30,29 @@
     private bool _cargando=true,_error;
     private static DateTime Hoy=>RecordatorioService.Ahora.Date;
     private IEnumerable<RecordatorioItem> Pendientes=>_datos.Items.Where(x=>!x.Completado);
-    protected override async Task OnInitializedAsync()
+    protected override void OnInitialized()
     {
-        try{_datos=await Recordatorios.ObtenerAsync();}
-        catch(Exception ex){Logger.LogWarning(ex,"No se pudo consultar resumen de recordatorios.");_error=true;}
-        finally{_cargando=false;}
+        Session.OnChange += SesionCambiada;
+        _ = CargarAsync();
     }
+    private void SesionCambiada() => _ = InvokeAsync(CargarAsync);
+    private async Task CargarAsync()
+    {
+        if (!Session.IsAuthenticated || Session.EmpresaId is not > 0 || Session.Localidad <= 0)
+        {
+            _cargando = false;
+            _error = false;
+            _datos = new();
+            StateHasChanged();
+            return;
+        }
+        _cargando = true;
+        _error = false;
+        StateHasChanged();
+        try { _datos = await Recordatorios.ObtenerAsync(); }
+        catch (UnauthorizedAccessException) when (!Session.IsAuthenticated || Session.EmpresaId is not > 0 || Session.Localidad <= 0) { }
+        catch (Exception ex) { Logger.LogWarning(ex, "No se pudo consultar resumen de recordatorios."); _error = true; }
+        finally { _cargando = false; await InvokeAsync(StateHasChanged); }
+    }
+    public void Dispose() => Session.OnChange -= SesionCambiada;
 }
