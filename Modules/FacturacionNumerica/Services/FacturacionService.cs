@@ -329,17 +329,14 @@ namespace Simetric.Services
         public async Task<List<Emisor>> GetEmisoresActivosAsync(int idUsuario)
         {
             await using var context = await _dbFactory.CreateDbContextAsync();
-            var contextoSesion = GetFacturaUsuarioContextoDesdeSesion(idUsuario);
-            var idUsuarioEmisor = contextoSesion.IdUsuarioTitularCuenta;
-            if (idUsuarioEmisor <= 0)
-            {
-                idUsuarioEmisor = (await GetFacturaUsuarioContextoAsync(context, idUsuario)).IdUsuarioTitularCuenta;
-            }
+            var empresa = await AlcanceCuentaVeterinaria.ObtenerEmpresaDocumentosAsync(context, idUsuario);
+            if (empresa <= 0) return new List<Emisor>();
+            var idUsuarioEmisor = (await GetFacturaUsuarioContextoAsync(context, idUsuario)).IdUsuarioTitularCuenta;
             idUsuarioEmisor = await AlcanceCuentaVeterinaria.ValidarTitularAsync(context, idUsuario, idUsuarioEmisor);
 
             return await context.Emisores
                 .AsNoTracking()
-                .Where(e => e.Estado == true && e.IdUsuario == idUsuarioEmisor && !e.EsEmisorSistema)
+                .Where(e => e.Estado == true && e.IdEmpresa == empresa && e.IdUsuario == idUsuarioEmisor && !e.EsEmisorSistema)
                 .OrderBy(e => e.RazonSocial)
                 .ToListAsync();
         }
@@ -410,6 +407,7 @@ namespace Simetric.Services
                 return null;
 
             await using var context = await _dbFactory.CreateDbContextAsync();
+            var empresa = soloBackOffice ? 0 : await AlcanceCuentaVeterinaria.ObtenerEmpresaDocumentosAsync(context, idUsuario);
             var usuarioContexto = await GetFacturaUsuarioContextoAsync(context, idUsuario);
             var idUsuarioTitular = await AlcanceCuentaVeterinaria.ValidarTitularAsync(context, idUsuario, usuarioContexto.IdUsuarioTitularCuenta);
             var identificacionNormalizada = identificacion.Trim().ToLowerInvariant();
@@ -417,7 +415,8 @@ namespace Simetric.Services
             var query = context.Clientes
                 .AsNoTracking()
                 .Where(c =>
-                    c.Usuario == idUsuarioTitular &&
+                    (soloBackOffice ? c.Usuario == idUsuarioTitular : empresa > 0 &&
+                       (c.Idempresa == empresa || (c.Idempresa == null && c.Usuario == idUsuarioTitular))) &&
                     c.Numeroidentificacion != null &&
                     c.Numeroidentificacion.Trim().ToLower() == identificacionNormalizada &&
                     (c.Estado == null || c.Estado == true));
@@ -436,13 +435,15 @@ namespace Simetric.Services
             filtro = filtro.Trim().ToLowerInvariant();
 
             await using var context = await _dbFactory.CreateDbContextAsync();
+            var empresa = soloBackOffice ? 0 : await AlcanceCuentaVeterinaria.ObtenerEmpresaDocumentosAsync(context, idUsuario);
             var usuarioContexto = await GetFacturaUsuarioContextoAsync(context, idUsuario);
             var idUsuarioTitular = await AlcanceCuentaVeterinaria.ValidarTitularAsync(context, idUsuario, usuarioContexto.IdUsuarioTitularCuenta);
 
             var query = context.Clientes
                 .AsNoTracking()
                 .Where(c =>
-                    c.Usuario == idUsuarioTitular &&
+                    (soloBackOffice ? c.Usuario == idUsuarioTitular : empresa > 0 &&
+                       (c.Idempresa == empresa || (c.Idempresa == null && c.Usuario == idUsuarioTitular))) &&
                     (c.Estado == null || c.Estado == true));
 
             query = soloBackOffice
@@ -477,12 +478,14 @@ namespace Simetric.Services
                 return new List<string>();
 
             await using var context = await _dbFactory.CreateDbContextAsync();
+            var empresa = soloBackOffice ? 0 : await AlcanceCuentaVeterinaria.ObtenerEmpresaDocumentosAsync(context, idUsuario);
             var usuarioContexto = await GetFacturaUsuarioContextoAsync(context, idUsuario);
             var idUsuarioTitular = await AlcanceCuentaVeterinaria.ValidarTitularAsync(context, idUsuario, usuarioContexto.IdUsuarioTitularCuenta);
 
             var clientesQuery = context.Clientes
                 .AsNoTracking()
-                .Where(c => c.Codcliente == codCliente && c.Usuario == idUsuarioTitular);
+                .Where(c => c.Codcliente == codCliente && (soloBackOffice ? c.Usuario == idUsuarioTitular : empresa > 0 &&
+                       (c.Idempresa == empresa || (c.Idempresa == null && c.Usuario == idUsuarioTitular))));
 
             clientesQuery = soloBackOffice
                 ? clientesQuery.SoloClientesExclusivosBackOffice()
@@ -919,11 +922,11 @@ namespace Simetric.Services
                 idUsuario = await ProductoCatalogoScope.ResolverAsync(context, idUsuario, true)
                     ?? throw new InvalidOperationException("No tiene acceso al catálogo de BackOffice.");
 
+            var empresa = backOffice ? 0 : await AlcanceCuentaVeterinaria.ObtenerEmpresaDocumentosAsync(context, idUsuario);
+            if (!backOffice && empresa <= 0) return [];
             var usuariosCuenta = await ObtenerUsuariosCuentaIdsAsync(context, idUsuario);
             if (!usuariosCuenta.Contains(idUsuario))
                 usuariosCuenta.Add(idUsuario);
-
-            bool incluirCatalogoVeterinario = idUsuario >= 1_000_000 || usuariosCuenta.Any(u => u >= 1_000_000);
 
             var query = context.Productos
                 .AsNoTracking()
@@ -931,9 +934,8 @@ namespace Simetric.Services
                 .Include(p => p.IdsubtipoNavigation)
                 .Where(p =>
                     (p.Estado == null || p.Estado == true) &&
-                    p.Idusuario.HasValue &&
-                    (usuariosCuenta.Contains(p.Idusuario.Value) ||
-                     (incluirCatalogoVeterinario && p.Idusuario.Value >= 1_000_000)));
+                    (backOffice ? p.Idusuario == idUsuario :
+                        p.Idempresa == empresa || (p.Idempresa == null && p.Idusuario.HasValue && usuariosCuenta.Contains(p.Idusuario.Value))));
 
             if (tipoFiltroUpper == "SERVICIO")
             {
@@ -955,7 +957,7 @@ namespace Simetric.Services
             {
                 stockLibrePorCodigo = await context.EContaxInventarioExistencias
                     .AsNoTracking()
-                    .Where(e => e.IdSucursal == sedeId)
+                    .Where(e => empresa > 0 && e.IdEmpresa == empresa && e.IdSucursal == sedeId)
                     .GroupBy(e => e.CodigoProducto)
                     .Select(g => new
                     {
@@ -1022,13 +1024,18 @@ namespace Simetric.Services
                 idUsuario = await ProductoCatalogoScope.ResolverAsync(context, idUsuario, true)
                     ?? throw new InvalidOperationException("No tiene acceso al catálogo de BackOffice.");
 
+            var empresa = backOffice ? 0 : await AlcanceCuentaVeterinaria.ObtenerEmpresaDocumentosAsync(context, idUsuario);
+            if (!backOffice && empresa <= 0) return null;
+            var usuarios = await ObtenerUsuariosCuentaIdsAsync(context, idUsuario);
+            if (!usuarios.Contains(idUsuario)) usuarios.Add(idUsuario);
             var p = await context.Productos
                 .AsNoTracking()
                 .Include(x => x.TipoProductoNavigation)
                 .Include(x => x.IdsubtipoNavigation)
                 .Where(x =>
                     (x.Estado == null || x.Estado == true) &&
-                    x.Idusuario == idUsuario &&
+                    (backOffice ? x.Idusuario == idUsuario : x.Idempresa == empresa ||
+                       (x.Idempresa == null && x.Idusuario.HasValue && usuarios.Contains(x.Idusuario.Value))) &&
                     (
                         x.CodigoPrincipal == filtro ||
                         x.CodAuxiliar == filtro ||
@@ -2933,13 +2940,13 @@ IF @resultado < 0
                 .ToListAsync();
         }
 
-        public async Task<FacturaListDto?> ObtenerEstadoFacturaAsync(int codFactura)
+        public async Task<FacturaListDto?> ObtenerEstadoFacturaAsync(int codFactura, int idEmpresa)
         {
             await using var context = await _dbFactory.CreateDbContextAsync();
 
             return await context.Facturas
                 .AsNoTracking()
-                .Where(f => f.Codfactura == codFactura)
+                .Where(f => idEmpresa > 0 && f.Idempresa == idEmpresa && f.Codfactura == codFactura)
                 .Select(f => new FacturaListDto
                 {
                     Codfactura = f.Codfactura,
@@ -3712,7 +3719,7 @@ IF @resultado < 0
             var estadoSecuencia = await _initialSequencePromptService.GetStateAsync(idUsuario, "nota-debito", serieNd, codEmisor);
             var siguiente = _initialSequencePromptService.ResolveFirstAvailableSequence(list, estadoSecuencia, preserveConfiguredStart: codEmisor == EmisorSistemaService.CodigoEmisorBackOffice);
             if (codEmisor == EmisorSistemaService.CodigoEmisorBackOffice && string.IsNullOrWhiteSpace(siguiente))
-                throw new InvalidOperationException("La secuencia maestra de notas de débito está agotada.");
+                throw new InvalidOperationException("La secuencia maestra de notas de d�rbito está agotada.");
             return string.IsNullOrWhiteSpace(siguiente) ? "000000001" : siguiente;
         }
 
@@ -3961,7 +3968,7 @@ IF @resultado < 0
                 var brutoLinea = Math.Max(0m, Math.Round(detalle.Cantproducto * detalle.Precioproducto, 2, MidpointRounding.AwayFromZero));
                 var descuentoLinea = Math.Max(0m, Math.Min(brutoLinea, Math.Round(detalle.Descuento ?? 0m, 2, MidpointRounding.AwayFromZero)));
                 // La base se reconstruye desde cantidad x precio - descuento. Esto
-                // también corrige facturas pendientes guardadas por versiones anteriores.
+                // tambi�rn corrige facturas pendientes guardadas por versiones anteriores.
                 var baseImponible = Math.Max(0m, Math.Round(brutoLinea - descuentoLinea, 2, MidpointRounding.AwayFromZero));
                 var iva = Math.Round(baseImponible * Math.Max(0, detalle.Tarifa) / 100m, 2, MidpointRounding.AwayFromZero);
                 detallesXml.Add((detalle, descuentoLinea, baseImponible, iva));

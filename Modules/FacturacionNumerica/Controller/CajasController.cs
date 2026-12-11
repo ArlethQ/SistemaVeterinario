@@ -14,6 +14,7 @@ namespace Simetric.Controllers;
 public class CajasController : ControllerBase
 {
     private readonly AppDbContext _context;
+    private int EmpresaActual => int.TryParse(User.FindFirst("IdEmpresa")?.Value, out var empresa) ? empresa : 0;
     private readonly ConfiguracionService _configuracionService;
     private readonly FacturacionService _facturacionService;
     private readonly InitialSequencePromptService _initialSequencePromptService;
@@ -89,7 +90,7 @@ public class CajasController : ControllerBase
             IdUsuario = idUsuario.Value,
             NumCaja = siguienteNumero,
             idJefe = idUsuario.Value,
-            IdEmpresa = principal?.IdEmpresa is > 0 ? principal.IdEmpresa : emisor?.IdEmpresa is > 0 ? emisor.IdEmpresa : 1,
+            IdEmpresa = EmpresaActual,
             IdSucursal = principal?.IdSucursal is > 0 ? principal.IdSucursal : emisor?.IdSucursal is > 0 ? emisor.IdSucursal : 1,
             NombreCaja = model.NombreCaja,
             SerieFactura = serie,

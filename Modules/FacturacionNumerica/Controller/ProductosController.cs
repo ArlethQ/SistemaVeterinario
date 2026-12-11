@@ -14,6 +14,7 @@ public class ProductosController : ControllerBase
 {
     private const decimal PrecioMaximoPermitido = 99999999.99m;
     private readonly AppDbContext _db;
+    private int EmpresaActual => int.TryParse(User.FindFirst("IdEmpresa")?.Value, out var empresa) ? empresa : 0;
     private readonly CotizacionSchemaService _cotizacionSchemaService;
 
     public ProductosController(AppDbContext db, CotizacionSchemaService cotizacionSchemaService)
@@ -102,7 +103,7 @@ public class ProductosController : ControllerBase
         await _cotizacionSchemaService.EnsureSchemaAsync();
         var codigos = model.Detalles.Select(x => x.CodigoProducto).Distinct().ToList();
         var productos = await _db.Productos.AsNoTracking()
-            .Where(x => x.Idusuario == ownerId.Value && x.Estado == true && codigos.Contains(x.Codigo))
+            .Where(x => x.Idusuario == ownerId.Value && (x.Idempresa == EmpresaActual || x.Idempresa == null) && x.Estado == true && codigos.Contains(x.Codigo))
             .Select(x => new { x.Codigo, x.Nombre })
             .ToDictionaryAsync(x => x.Codigo, x => x.Nombre ?? "Sin nombre");
         if (productos.Count != codigos.Count) return BadRequest("Uno o mÃ¡s productos ya no estÃ¡n disponibles.");
@@ -140,7 +141,7 @@ public class ProductosController : ControllerBase
             : [ownerId.Value];
         var tipos = await _db.Productotipos
             .AsNoTracking()
-            .Where(x => x.Idusuario.HasValue && titularesCatalogo.Contains(x.Idusuario.Value) && x.Estado == true)
+            .Where(x => x.Idusuario.HasValue && titularesCatalogo.Contains(x.Idusuario.Value) && (x.Idempresa == EmpresaActual || x.Idempresa == null) && x.Estado == true)
             .OrderBy(x => x.Descripcion)
             .Select(x => new
             {
@@ -152,7 +153,7 @@ public class ProductosController : ControllerBase
 
         var subtipos = await _db.Productosubtipos
             .AsNoTracking()
-            .Where(x => x.Idusuario.HasValue && titularesCatalogo.Contains(x.Idusuario.Value) && x.Estado == "A")
+            .Where(x => x.Idusuario.HasValue && titularesCatalogo.Contains(x.Idusuario.Value) && (x.IdtipoproductoNavigation.Idempresa == EmpresaActual || x.IdtipoproductoNavigation.Idempresa == null) && x.Estado == "A")
             .OrderBy(x => x.Descripcion)
             .Select(x => new { x.Idsubtipo, x.Descripcion, x.Idtipoproducto })
             .ToListAsync();
@@ -182,7 +183,7 @@ public class ProductosController : ControllerBase
         if (ownerId == null) return NotFound("Usuario no encontrado.");
         var query = _db.Productos
             .AsNoTracking()
-            .Where(p => p.Idusuario == ownerId); // âœ… Filtro por grupo
+            .Where(p => p.Idusuario == ownerId && (p.Idempresa == EmpresaActual || p.Idempresa == null)); // âœ… Filtro por grupo
 
         if (!incluirInactivos)
             query = query.Where(p => p.Estado == true);
@@ -220,7 +221,7 @@ public class ProductosController : ControllerBase
         if (ownerId == null) return NotFound();
         var item = await _db.Productos
             .AsNoTracking()
-            .Where(x => x.Codigo == codigo && x.Idusuario == ownerId) // âœ… Corregido: ownerId
+            .Where(x => x.Codigo == codigo && x.Idusuario == ownerId && (x.Idempresa == EmpresaActual || x.Idempresa == null)) // âœ… Corregido: ownerId
             .Select(p => new ProductoDto
             {
                 Codigo = p.Codigo,
@@ -277,7 +278,7 @@ public class ProductosController : ControllerBase
                 : Math.Round(model.FactorConversionInventario ?? 1m, 4),
             SujetoFiscalizacion = string.Equals(model.TipoCompravena, "PRODUCTO", StringComparison.OrdinalIgnoreCase) && (model.SujetoFiscalizacion ?? false),
             Observacion = model.Observacion,
-            Idusuario = ownerId.Value // âœ… Se guarda para el Jefe
+            Idempresa = EmpresaActual, Idusuario = ownerId.Value // âœ… Se guarda para el Jefe
         };
 
         try
@@ -321,19 +322,19 @@ public class ProductosController : ControllerBase
 
         // 1. Cargar datos en memoria para evitar consultas repetitivas en bucle
         var existingCodigos = await _db.Productos
-            .Where(p => p.Idusuario == ownerId.Value && p.CodigoPrincipal != null)
+            .Where(p => p.Idusuario == ownerId.Value && (p.Idempresa == EmpresaActual || p.Idempresa == null) && p.CodigoPrincipal != null)
             .Select(p => p.CodigoPrincipal!)
             .ToListAsync();
         var existingCodigosSet = new HashSet<string>(existingCodigos, StringComparer.OrdinalIgnoreCase);
 
         var validCategorias = await _db.Productotipos
-            .Where(t => t.Idusuario == ownerId.Value && t.Estado == true)
+            .Where(t => t.Idusuario == ownerId.Value && (t.Idempresa == EmpresaActual || t.Idempresa == null) && t.Estado == true)
             .Select(t => t.Idtipoproducto)
             .ToListAsync();
         var validCategoriasSet = new HashSet<int>(validCategorias);
 
         var validSubtipos = await _db.Productosubtipos
-            .Where(s => s.Idusuario == ownerId.Value && s.Estado == "A")
+            .Where(s => s.Idusuario == ownerId.Value && (s.IdtipoproductoNavigation.Idempresa == EmpresaActual || s.IdtipoproductoNavigation.Idempresa == null) && s.Estado == "A")
             .Select(s => new { s.Idsubtipo, s.Idtipoproducto })
             .ToListAsync();
         var validSubtiposSet = new HashSet<(int subtipo, int? categoria)>(
@@ -455,7 +456,7 @@ public class ProductosController : ControllerBase
                 Porcentajeimpuesto = model.Porcentajeimpuesto,
                 Estado = model.Estado ?? true,
                 Observacion = model.Observacion,
-                Idusuario = ownerId.Value
+                Idempresa = EmpresaActual, Idusuario = ownerId.Value
             };
 
             entitiesToAdd.Add(entity);
@@ -503,7 +504,7 @@ public class ProductosController : ControllerBase
 
         // âœ… Corregido: Buscar por ownerId
         var existente = await _db.Productos
-            .FirstOrDefaultAsync(x => x.Codigo == codigo && x.Idusuario == ownerId);
+            .FirstOrDefaultAsync(x => x.Codigo == codigo && x.Idusuario == ownerId && (x.Idempresa == EmpresaActual || x.Idempresa == null));
 
         if (existente is null)
             return NotFound("El producto no existe o no tiene permisos.");
@@ -541,7 +542,7 @@ public class ProductosController : ControllerBase
         if (ownerId == null) return NotFound();
 
         var existente = await _db.Productos
-            .FirstOrDefaultAsync(x => x.Codigo == codigo && x.Idusuario == ownerId); // âœ… Corregido
+            .FirstOrDefaultAsync(x => x.Codigo == codigo && x.Idusuario == ownerId && (x.Idempresa == EmpresaActual || x.Idempresa == null)); // âœ… Corregido
 
         if (existente is null) return NotFound();
 
@@ -572,7 +573,7 @@ public class ProductosController : ControllerBase
         if (!string.IsNullOrWhiteSpace(model.CodigoPrincipal))
         {
             var existeDuplicado = await _db.Productos
-                .AnyAsync(p => p.Idusuario == ownerId &&
+                .AnyAsync(p => p.Idusuario == ownerId && (p.Idempresa == EmpresaActual || p.Idempresa == null) &&
                                p.Codigo != (codigoActual ?? 0) &&
                                p.CodigoPrincipal == model.CodigoPrincipal);
             if (existeDuplicado) return "Ya existe un producto con ese cÃ³digo en su catÃ¡logo.";
@@ -585,7 +586,7 @@ public class ProductosController : ControllerBase
 
             var catOk = categoriaSinCambios || await _db.Productotipos.AnyAsync(t =>
                 t.Idtipoproducto == model.TipoProducto &&
-                t.Idusuario == ownerId &&
+                t.Idusuario == ownerId && (t.Idempresa == EmpresaActual || t.Idempresa == null) &&
                 t.Estado == true);
 
             if (!catOk) return "La categorÃ­a seleccionada no es vÃ¡lida para su usuario.";
@@ -604,7 +605,7 @@ public class ProductosController : ControllerBase
 
             var subtipoOk = subtipoSinCambios || await _db.Productosubtipos.AnyAsync(s =>
                 s.Idsubtipo == model.Idsubtipo &&
-                s.Idusuario == ownerId &&
+                s.Idusuario == ownerId && (s.IdtipoproductoNavigation.Idempresa == EmpresaActual || s.IdtipoproductoNavigation.Idempresa == null) &&
                 s.Idtipoproducto == model.TipoProducto &&
                 s.Estado == "A");
 

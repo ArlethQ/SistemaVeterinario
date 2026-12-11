@@ -14,6 +14,7 @@ namespace Simetric.Controllers
     public class EmisoresController : ControllerBase
     {
         private readonly AppDbContext _context;
+        private int EmpresaActual => int.TryParse(User.FindFirst("IdEmpresa")?.Value, out var empresa) ? empresa : 0;
         private readonly CedulaLookupService _cedulaLookupService;
         private readonly EmisorCertificadoValidator _emisorCertificadoValidator;
         private readonly IWebHostEnvironment _hostEnvironment;
@@ -42,7 +43,7 @@ namespace Simetric.Controllers
 
             var data = await _context.Emisores
                 .AsNoTracking()
-                .Where(e => e.Estado == true && e.IdUsuario == idCuenta.Value && !e.EsEmisorSistema)
+                .Where(e => e.Estado == true && e.IdUsuario == idCuenta.Value && e.IdEmpresa == EmpresaActual && !e.EsEmisorSistema)
                 .OrderByDescending(e => e.Codigo)
                 .ToListAsync();
 
@@ -63,7 +64,7 @@ namespace Simetric.Controllers
 
             var emisor = await _context.Emisores
                 .AsNoTracking()
-                .FirstOrDefaultAsync(e => e.Codigo == id && e.IdUsuario == idCuenta.Value && !e.EsEmisorSistema);
+                .FirstOrDefaultAsync(e => e.Codigo == id && e.IdUsuario == idCuenta.Value && e.IdEmpresa == EmpresaActual && !e.EsEmisorSistema);
 
             if (emisor == null)
                 return NotFound();
@@ -87,7 +88,7 @@ namespace Simetric.Controllers
                 .AsNoTracking()
                 .FirstOrDefaultAsync(e =>
                     e.Codigo == id &&
-                    e.IdUsuario == idCuenta.Value &&
+                    e.IdUsuario == idCuenta.Value && e.IdEmpresa == EmpresaActual &&
                     !e.EsEmisorSistema);
 
             if (emisor == null)
@@ -323,7 +324,7 @@ namespace Simetric.Controllers
 
             // Solo se permite un emisor activo por cuenta principal.
             var existeEmisor = await _context.Emisores
-                .AnyAsync(e => e.IdUsuario == idCuenta.Value && e.Estado == true && !e.EsEmisorSistema);
+                .AnyAsync(e => e.IdUsuario == idCuenta.Value && e.IdEmpresa == EmpresaActual && e.Estado == true && !e.EsEmisorSistema);
 
             if (existeEmisor)
                 return BadRequest("Solo se permite registrar un emisor activo por cuenta.");
@@ -331,6 +332,10 @@ namespace Simetric.Controllers
             model.Codigo = 0;
             model.Estado = true;
             model.IdUsuario = idCuenta.Value;
+            model.IdEmpresa = EmpresaActual;
+            model.IdSucursal = await _context.EContaxUsuariosContexto.AsNoTracking()
+                .Where(x => x.IdUsuario == model.IdUsuario && x.IdEmpresa == EmpresaActual && x.Estado && !x.Suspendido)
+                .Select(x => x.IdSucursal).FirstOrDefaultAsync() ?? 1;
             model.EsEmisorSistema = false;
 
             try
@@ -362,7 +367,7 @@ namespace Simetric.Controllers
                 return BadRequest("Usuario no encontrado.");
 
             var emisorDb = await _context.Emisores
-                .FirstOrDefaultAsync(e => e.Codigo == id && e.IdUsuario == idCuenta.Value && !e.EsEmisorSistema);
+                .FirstOrDefaultAsync(e => e.Codigo == id && e.IdUsuario == idCuenta.Value && e.IdEmpresa == EmpresaActual && !e.EsEmisorSistema);
 
             if (emisorDb == null)
                 return NotFound();
@@ -455,7 +460,7 @@ namespace Simetric.Controllers
 
             var existeEmisor = await _context.Emisores
                 .AsNoTracking()
-                .AnyAsync(e => e.Codigo == id && e.IdUsuario == idCuenta.Value && !e.EsEmisorSistema);
+                .AnyAsync(e => e.Codigo == id && e.IdUsuario == idCuenta.Value && e.IdEmpresa == EmpresaActual && !e.EsEmisorSistema);
 
             if (!existeEmisor)
                 return NotFound();
@@ -514,7 +519,7 @@ namespace Simetric.Controllers
                 return NotFound("Usuario no encontrado.");
 
             var emisor = await _context.Emisores
-                .FirstOrDefaultAsync(e => e.Codigo == id && e.IdUsuario == idCuenta.Value && !e.EsEmisorSistema);
+                .FirstOrDefaultAsync(e => e.Codigo == id && e.IdUsuario == idCuenta.Value && e.IdEmpresa == EmpresaActual && !e.EsEmisorSistema);
 
             if (emisor == null)
                 return NotFound();
@@ -535,9 +540,8 @@ namespace Simetric.Controllers
             if (usuario is null)
                 return null;
 
-            return usuario.estadoAsociado == true && usuario.idJefe is > 0
-                ? usuario.idJefe.Value
-                : usuario.IdUsuario;
+            var cuenta = usuario.estadoAsociado == true && usuario.idJefe is > 0 ? usuario.idJefe.Value : usuario.IdUsuario;
+            return User.FindAll("CuentaPermitida").Any(c => c.Value == cuenta.ToString()) ? cuenta : idUsuario;
         }
 
         private async Task<bool> EsUsuarioAsociado(int idUsuario)
@@ -699,4 +703,3 @@ namespace Simetric.Controllers
         }
     }
 }
-

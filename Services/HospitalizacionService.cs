@@ -68,11 +68,8 @@ public partial class HospitalizacionService : IHospitalizacionService
     private readonly IFarmaciaService? _farmaciaService;
     private readonly ILogger<HospitalizacionService>? _logger;
 
-    private static List<CondicionHospitalDto>? _cacheCondiciones;
-    private static List<RitmoHorarioDto>? _cacheRitmos;
-
     private static readonly ConcurrentDictionary<string, FormularioSignosEnfermeriaDto> _cacheSignosMemoria = new();
-    private static readonly ConcurrentDictionary<int, SortedSet<int>> _hojasPorOrden = new();
+    private static readonly ConcurrentDictionary<(int? Empresa, int Orden), SortedSet<int>> _hojasPorOrden = new();
 
     private readonly SessionStateService _session;
 
@@ -142,23 +139,19 @@ public partial class HospitalizacionService : IHospitalizacionService
 
     public async Task<List<CondicionHospitalDto>> ObtenerCondicionesAsync()
     {
-        if (_cacheCondiciones is not null && _cacheCondiciones.Count > 0)
-            return _cacheCondiciones;
 
+        if (!_session.IsAuthenticated) return [];
         var res = (await _db.QueryAsync<CondicionHospitalDto>(
-            "SELECT id AS Id, RTRIM(condicion) AS Condicion FROM hvt_condicion WHERE ISNULL(estado, 'A')='A' ORDER BY id")).ToList();
-        _cacheCondiciones = res;
+            $"SELECT id AS Id, RTRIM(condicion) AS Condicion FROM hvt_condicion WHERE ISNULL(estado, 'A')='A' AND (idEmpresa IS NULL OR idEmpresa IN ({AlcanceEmpresaClinica.Empresa})) ORDER BY id", new { UsuarioEmpresa = _session.IdUser })).ToList();
         return res;
     }
 
     public async Task<List<RitmoHorarioDto>> ObtenerRitmosHorariosAsync()
     {
-        if (_cacheRitmos is not null && _cacheRitmos.Count > 0)
-            return _cacheRitmos;
 
+        if (!_session.IsAuthenticated) return [];
         var res = (await _db.QueryAsync<RitmoHorarioDto>(
-            "SELECT id AS Id, RTRIM(des_ritmo) AS Des_Ritmo FROM hvt_ritmo WHERE ISNULL(estado, 'A')='A' ORDER BY id")).ToList();
-        _cacheRitmos = res;
+            $"SELECT id AS Id, RTRIM(des_ritmo) AS Des_Ritmo FROM hvt_ritmo WHERE ISNULL(estado, 'A')='A' AND (idEmpresa IS NULL OR idEmpresa IN ({AlcanceEmpresaClinica.Empresa})) ORDER BY id", new { UsuarioEmpresa = _session.IdUser })).ToList();
         return res;
     }
 
@@ -175,11 +168,11 @@ public partial class HospitalizacionService : IHospitalizacionService
         await ValidarOrdenPacienteAsync(idOrdenAtencion, nhcl);
         if (numFormulario <= 0) numFormulario = 1;
 
-        string cacheKey = $"{idOrdenAtencion}_{numFormulario}";
+        string cacheKey = $"{_session.EmpresaId}_{idOrdenAtencion}_{numFormulario}";
         if (_cacheSignosMemoria.TryGetValue(cacheKey, out var cache))
         {
             var dtoCache = ClonarSignos(cache);
-            if (_hojasPorOrden.TryGetValue(idOrdenAtencion, out var hojasCache))
+            if (_hojasPorOrden.TryGetValue((_session.EmpresaId, idOrdenAtencion), out var hojasCache))
             {
                 lock (hojasCache)
                     dtoCache.FormulariosDisponibles = hojasCache.ToList();
@@ -197,7 +190,7 @@ public partial class HospitalizacionService : IHospitalizacionService
         forms = (await _db.QueryAsync<int>(sqlForms, new { IdOrden = idOrdenAtencion })).ToList();
 
         // Incluir las hojas registradas en el almacén en memoria
-        if (_hojasPorOrden.TryGetValue(idOrdenAtencion, out var setHojas))
+        if (_hojasPorOrden.TryGetValue((_session.EmpresaId, idOrdenAtencion), out var setHojas))
         {
             lock (setHojas)
             {
@@ -216,7 +209,7 @@ public partial class HospitalizacionService : IHospitalizacionService
 
         forms.Sort();
         _hojasPorOrden.AddOrUpdate(
-            idOrdenAtencion,
+            (_session.EmpresaId, idOrdenAtencion),
             _ => new SortedSet<int>(forms),
             (_, existentes) =>
             {
@@ -491,10 +484,10 @@ public partial class HospitalizacionService : IHospitalizacionService
         await _db.ExecuteAsync(sql.ToString(), parametros);
 
         _hojasPorOrden.AddOrUpdate(
-            dto.IdOrdenAtencion,
+            (_session.EmpresaId, dto.IdOrdenAtencion),
             _ => new SortedSet<int> { dto.NumFormulario },
             (_, set) => { lock (set) { set.Add(dto.NumFormulario); } return set; });
-        string key = $"{dto.IdOrdenAtencion}_{dto.NumFormulario}";
+        string key = $"{_session.EmpresaId}_{dto.IdOrdenAtencion}_{dto.NumFormulario}";
         _cacheSignosMemoria[key] = ClonarSignos(dto);
 
         try
@@ -516,7 +509,7 @@ public partial class HospitalizacionService : IHospitalizacionService
                 WHERE idOrdenAtencion = @IdOrden AND tipo = 'SIGNOS'",
                 new { IdOrden = idOrdenAtencion }) ?? 0;
 
-        if (_hojasPorOrden.TryGetValue(idOrdenAtencion, out var setHojas))
+        if (_hojasPorOrden.TryGetValue((_session.EmpresaId, idOrdenAtencion), out var setHojas))
         {
             lock (setHojas)
             {

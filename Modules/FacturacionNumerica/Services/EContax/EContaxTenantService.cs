@@ -88,7 +88,7 @@ public sealed class EContaxTenantService
                 throw new InvalidOperationException("La empresa no está habilitada.");
             var emisorActivo = await context.Emisores
                 .AsNoTracking()
-                .Where(x => (x.IdEmpresa == asignacion.IdEmpresa || x.IdUsuario == userId) && x.Estado && x.IdUsuario.HasValue)
+                .Where(x => x.IdEmpresa == asignacion.IdEmpresa && x.Estado && x.IdUsuario.HasValue)
                 .OrderBy(x => x.Codigo)
                 .FirstOrDefaultAsync();
             if (empresa.IdTitular is null && emisorActivo?.IdUsuario is > 0)

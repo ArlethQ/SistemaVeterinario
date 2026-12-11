@@ -63,10 +63,7 @@
                     <p>@currentDescription</p>
                 </div>
 
-                <button class="config-primary-btn" @onclick="OpenCurrentModal">
-                    <i class="bi bi-plus-circle"></i>
-                    <span>@currentAction</span>
-                </button>
+                <span class="soft-badge soft-badge-info">Catálogo general · solo consulta</span>
             </div>
 
             <div class="config-toolbar" data-tour="config.filters">
@@ -134,12 +131,6 @@
                                                 <button class="action-btn action-view" @onclick="() => VerDetallePago(f.Id)" title="Ver detalle">
                                                     <i class="bi bi-eye"></i>
                                                 </button>
-                                                <button class="action-btn action-edit" @onclick="() => OpenModalPago(f)" title="Editar">
-                                                    <i class="bi bi-pencil-square"></i>
-                                                </button>
-                                                <button class="action-btn action-delete" @onclick="() => SolicitarEliminarPago(f)" title="Eliminar">
-                                                    <i class="bi bi-trash"></i>
-                                                </button>
                                             </div>
                                         </td>
                                     </tr>
@@ -184,12 +175,6 @@
                                             <div class="action-group">
                                                 <button class="action-btn action-view" @onclick="() => VerDetalleDoc(d.Sec)" title="Ver detalle">
                                                     <i class="bi bi-eye"></i>
-                                                </button>
-                                                <button class="action-btn action-edit" @onclick="() => OpenModalDoc(d)" title="Editar">
-                                                    <i class="bi bi-pencil-square"></i>
-                                                </button>
-                                                <button class="action-btn action-delete" @onclick="() => SolicitarEliminarDoc(d)" title="Eliminar">
-                                                    <i class="bi bi-trash"></i>
                                                 </button>
                                             </div>
                                         </td>

@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using Simetric.Models;
 using Simetric.Data;
 
@@ -28,87 +28,9 @@ public class ConfiguracionService
         public async Task<FormasPago?> GetFormaPagoByIdAsync(int id) =>
             await _context.FormasPago.AsNoTracking().FirstOrDefaultAsync(f => f.Id == id);
 
-        public async Task<bool> SaveFormasPagoAsync(FormasPago modelo, int? idUsuarioAuditoria = null)
-        {
-            try
-            {
-                if (string.IsNullOrWhiteSpace(modelo.Codigo) ||
-                    string.IsNullOrWhiteSpace(modelo.Descripcion) ||
-                    string.IsNullOrWhiteSpace(modelo.DescripcionSri))
-                    return false;
+        public Task<bool> SaveFormasPagoAsync(FormasPago modelo, int? idUsuarioAuditoria = null) => Task.FromResult(false);
 
-                modelo.Codigo = modelo.Codigo.Trim();
-                modelo.Descripcion = modelo.Descripcion.Trim();
-                modelo.DescripcionSri = modelo.DescripcionSri.Trim();
-
-                if (!modelo.Codigo.All(char.IsDigit))
-                    return false;
-
-                if (modelo.Codigo.Length > 2)
-                    return false;
-
-                if (modelo.TipoVenta != true && modelo.TipoCompra != true)
-                    return false;
-
-                bool existeCodigo = await _context.FormasPago
-                    .AnyAsync(x => x.Codigo == modelo.Codigo &&
-                                   x.Id != modelo.Id &&
-                                   x.Estado == true);
-
-                if (existeCodigo)
-                    return false;
-
-                bool existeDescripcion = await _context.FormasPago
-                    .AnyAsync(x => x.Descripcion != null &&
-                                   modelo.Descripcion != null &&
-                                   x.Descripcion.ToLower() == modelo.Descripcion.ToLower() &&
-                                   x.Id != modelo.Id &&
-                                   x.Estado == true);
-
-                if (existeDescripcion)
-                    return false;
-
-                if (modelo.Id == 0)
-                {
-                    modelo.Estado = true;
-                    _context.FormasPago.Add(modelo);
-                }
-                else
-                {
-                    _context.Entry(modelo).State = EntityState.Modified;
-                }
-
-                bool success = await _context.SaveChangesAsync() > 0;
-
-                if (success)
-                {
-                    DetachEntity(modelo);
-                }
-
-                return success;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        public async Task<bool> DeleteFormasPagoLogicalAsync(int id, int? idUsuarioAuditoria = null)
-        {
-            var item = await _context.FormasPago.FindAsync(id);
-            if (item == null) return false;
-
-            var copiaPrevia = await _context.FormasPago.AsNoTracking().FirstOrDefaultAsync(f => f.Id == id);
-
-            item.Estado = false;
-            var success = await _context.SaveChangesAsync() > 0;
-
-            if (success)
-            {
-                DetachEntity(item);
-            }
-            return success;
-        }
+        public Task<bool> DeleteFormasPagoLogicalAsync(int id, int? idUsuarioAuditoria = null) => Task.FromResult(false);
 
         // ==========================================
         // MÉTODOS TIPO DOCUMENTO (Primary Key: Sec)
@@ -120,63 +42,7 @@ public class ConfiguracionService
         public async Task<TipoDocumento?> GetTipoDocBySecAsync(int sec) =>
             await _context.TipoDocumento.AsNoTracking().FirstOrDefaultAsync(t => t.Sec == sec);
 
-        public async Task<bool> SaveTipoDocumentoAsync(TipoDocumento modelo, int? idUsuarioAuditoria = null)
-        {
-            try
-            {
-                if (string.IsNullOrWhiteSpace(modelo.Codigo) ||
-                    string.IsNullOrWhiteSpace(modelo.Descripcion))
-                    return false;
-
-                modelo.Codigo = modelo.Codigo.Trim();
-                modelo.Descripcion = modelo.Descripcion.Trim();
-
-                bool existeCodigo = await _context.TipoDocumento
-                    .AnyAsync(x => x.Codigo == modelo.Codigo &&
-                                   x.Sec != modelo.Sec);
-
-                if (existeCodigo)
-                    return false;
-
-                bool existeDescripcion = await _context.TipoDocumento
-                    .AnyAsync(x => x.Descripcion != null &&
-                                   modelo.Descripcion != null &&
-                                   x.Descripcion.ToLower() == modelo.Descripcion.ToLower() &&
-                                   x.Sec != modelo.Sec);
-
-                if (existeDescripcion)
-                    return false;
-
-                TipoDocumento? original = null;
-                string accion = modelo.Sec == 0 ? "CREAR TIPO DOC" : "MODIFICAR TIPO DOC";
-
-                if (modelo.Sec == 0)
-                {
-                    _context.TipoDocumento.Add(modelo);
-                }
-                else
-                {
-                    original = await _context.TipoDocumento
-                        .AsNoTracking()
-                        .FirstOrDefaultAsync(x => x.Sec == modelo.Sec);
-
-                    _context.Entry(modelo).State = EntityState.Modified;
-                }
-
-                bool success = await _context.SaveChangesAsync() > 0;
-
-                if (success)
-                {
-                    DetachEntity(modelo);
-                }
-
-                return success;
-            }
-            catch
-            {
-                return false;
-            }
-        }
+        public Task<bool> SaveTipoDocumentoAsync(TipoDocumento modelo, int? idUsuarioAuditoria = null) => Task.FromResult(false);
         public async Task<List<Caja>> GetCajasPorUsuarioAsync(int idUsuarioActual)
         {
             var usuario = await _context.Usuarios
@@ -236,22 +102,7 @@ public class ConfiguracionService
             caja.IdUsuario = idAsociado; // Aquí cambiamos quién la opera
             return await _context.SaveChangesAsync() > 0;
         }
-        public async Task<bool> DeleteTipoDocAsync(int sec, int? idUsuarioAuditoria = null)
-        {
-            try
-            {
-                var item = await _context.TipoDocumento.FindAsync(sec);
-                if (item == null) return false;
-
-                var copiaPrevia = await _context.TipoDocumento.AsNoTracking().FirstOrDefaultAsync(t => t.Sec == sec);
-
-                _context.TipoDocumento.Remove(item);
-                var success = await _context.SaveChangesAsync() > 0;
-
-                return success;
-            }
-            catch { return false; }
-        }
+        public Task<bool> DeleteTipoDocAsync(int sec, int? idUsuarioAuditoria = null) => Task.FromResult(false);
 
         // ==========================================
         // MÉTODOS CAJA (Primary Key: Sec)
@@ -266,6 +117,8 @@ public class ConfiguracionService
         {
             await EnsureCajaSistemaSchemaAsync();
 
+            var empresa = await AlcanceCuentaVeterinaria.ObtenerEmpresaDocumentosAsync(_context, idUsuario);
+            if (empresa <= 0) return new List<Caja>();
             var idsCuenta = await GetUsuariosCuentaIdsAsync(idUsuario);
             if (!idsCuenta.Any())
             {
@@ -274,7 +127,7 @@ public class ConfiguracionService
 
             return await _context.Caja
                 .AsNoTracking()
-                .Where(c => c.Estado == true &&
+                .Where(c => c.Estado == true && c.IdEmpresa == empresa &&
                             c.EsCajaSistema != true &&
                             idsCuenta.Contains(c.IdUsuario ?? 0))
                 .OrderBy(c => c.NumCaja)
@@ -345,6 +198,9 @@ public class ConfiguracionService
                 }
                 // 👆 HASTA AQUÍ LO NUEVO
 
+                var empresaCuenta = esCajaSistema ? 0 : await AlcanceCuentaVeterinaria.ObtenerEmpresaDocumentosAsync(_context, idUsuarioContexto);
+                if (!esCajaSistema && (empresaCuenta <= 0 || modelo.IdEmpresa != empresaCuenta ||
+                    !await _context.EContaxSucursales.AnyAsync(s => s.IdEmpresa == empresaCuenta && s.IdSucursal == modelo.IdSucursal && s.Estado))) return false;
                 var usuariosCuenta = esCajaSistema
                     ? new List<int>()
                     : await GetUsuariosCuentaIdsAsync(idUsuarioContexto);
@@ -383,7 +239,7 @@ public class ConfiguracionService
                         x.Estado == true &&
                         (esCajaSistema
                             ? x.EsCajaSistema == true
-                            : x.IdUsuario.HasValue && x.EsCajaSistema != true && usuariosCuenta.Contains(x.IdUsuario.Value)) &&
+                            : x.IdEmpresa == empresaCuenta && x.IdUsuario.HasValue && x.EsCajaSistema != true && usuariosCuenta.Contains(x.IdUsuario.Value)) &&
                         x.Sec != modelo.Sec &&          // ← excluye la misma caja
                         (x.SerieFactura == modelo.SerieFactura ||
                          x.SerieNotasCred == modelo.SerieNotasCred));
@@ -401,12 +257,14 @@ public class ConfiguracionService
                         x.Estado == true &&
                         (esCajaSistema
                             ? x.EsCajaSistema == true
-                            : x.IdUsuario.HasValue && x.EsCajaSistema != true && usuariosCuenta.Contains(x.IdUsuario.Value)) &&
+                            : x.IdEmpresa == empresaCuenta && x.IdUsuario.HasValue && x.EsCajaSistema != true && usuariosCuenta.Contains(x.IdUsuario.Value)) &&
                         x.Sec != modelo.Sec &&
                         (x.SerieFactura == modelo.SerieFactura || x.SerieNotasCred == modelo.SerieNotasCred));
 
                     if (serieEnUsoPorOtro) return false;
 
+                    var existente = await _context.Caja.AsNoTracking().FirstOrDefaultAsync(x => x.Sec == modelo.Sec && (esCajaSistema ? x.EsCajaSistema == true : x.EsCajaSistema != true && x.IdEmpresa == empresaCuenta && x.IdUsuario.HasValue && usuariosCuenta.Contains(x.IdUsuario.Value)));
+                    if (existente is null) return false;
                     _context.Caja.Update(modelo);
                 }
 
@@ -430,6 +288,13 @@ public class ConfiguracionService
             try
             {
                 var item = await _context.Caja.FindAsync(sec);
+                if (item is not null && item.EsCajaSistema != true)
+                {
+                    var actor = idUsuarioAuditoria.GetValueOrDefault();
+                    var empresa = await AlcanceCuentaVeterinaria.ObtenerEmpresaDocumentosAsync(_context, actor);
+                    var cuentas = await GetUsuariosCuentaIdsAsync(actor);
+                    if (empresa <= 0 || item.IdEmpresa != empresa || !cuentas.Contains(item.IdUsuario ?? 0)) return false;
+                }
                 if (item == null) return false;
 
                 var copiaPrevia = await _context.Caja.AsNoTracking().FirstOrDefaultAsync(c => c.Sec == sec);
@@ -452,12 +317,14 @@ public class ConfiguracionService
             await EnsureCajaSistemaSchemaAsync();
 
             var usuariosCuenta = await GetUsuariosCuentaIdsAsync(idUsuarioContexto);
+            var empresa = await AlcanceCuentaVeterinaria.ObtenerEmpresaDocumentosAsync(_context, idUsuarioContexto);
+            if (!soloCajasSistema && empresa <= 0) return false;
             var objetivo = await _context.Caja.FirstOrDefaultAsync(c =>
                 c.Sec == sec &&
                 c.Estado == true &&
                 (soloCajasSistema
                     ? c.EsCajaSistema == true
-                    : c.IdUsuario.HasValue && c.EsCajaSistema != true && usuariosCuenta.Contains(c.IdUsuario.Value)));
+                    : c.IdEmpresa == empresa && c.IdUsuario.HasValue && c.EsCajaSistema != true && usuariosCuenta.Contains(c.IdUsuario.Value)));
 
             if (objetivo == null)
             {
@@ -469,7 +336,7 @@ public class ConfiguracionService
                     c.Estado == true &&
                     (soloCajasSistema
                         ? c.EsCajaSistema == true
-                        : c.IdUsuario.HasValue && c.EsCajaSistema != true && usuariosCuenta.Contains(c.IdUsuario.Value)) &&
+                        : c.IdEmpresa == empresa && c.IdUsuario.HasValue && c.EsCajaSistema != true && usuariosCuenta.Contains(c.IdUsuario.Value)) &&
                     c.Sec != objetivo.Sec &&
                     c.NumCaja == 1)
                 .FirstOrDefaultAsync();
@@ -560,11 +427,7 @@ END
                 return new List<int>();
             }
 
-            return await _context.Usuarios
-                .AsNoTracking()
-                .Where(u => u.IdUsuario == idTitular || (u.idJefe == idTitular && u.estadoAsociado == true))
-                .Select(u => u.IdUsuario)
-                .ToListAsync();
+            return await AlcanceCuentaVeterinaria.ObtenerUsuariosAsync(_context, idUsuario, idTitular);
         }
     }
 }

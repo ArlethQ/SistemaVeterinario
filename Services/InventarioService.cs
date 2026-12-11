@@ -45,9 +45,6 @@ public class InventarioService : IInventarioService
                SELECT 1000000 + loc_id FROM dbo.vt_localidades WHERE idEmpresa = sede.idEmpresa
            ))
         """;
-    private static readonly SemaphoreSlim _catalogoLock = new(1, 1);
-    private static List<CatalogoOperativoDto>? _catalogoEFactCache;
-    private static DateTime _catalogoEFactExpira = DateTime.MinValue;
 
     public InventarioService(ISqlDataService sql, ILogger<InventarioService> logger, IEFactCatalogService eFactCatalog, SessionStateService session)
     {
@@ -309,34 +306,10 @@ public class InventarioService : IInventarioService
         return sb.ToString().Normalize(System.Text.NormalizationForm.FormC).ToUpperInvariant();
     }
 
-    public static void InvalidarCache()
-    {
-        _catalogoEFactCache = null;
-        _catalogoEFactExpira = DateTime.MinValue;
-    }
+    public static void InvalidarCache() { /* El catálogo se consulta por empresa, sin caché global. */ }
 
     public void InvalidarCacheCatalogo() => InvalidarCache();
 
-    private async Task<List<CatalogoOperativoDto>> ObtenerCatalogoEFactCacheAsync()
-    {
-        if (_catalogoEFactCache is not null && DateTime.UtcNow < _catalogoEFactExpira)
-            return _catalogoEFactCache;
-
-        await _catalogoLock.WaitAsync();
-        try
-        {
-            if (_catalogoEFactCache is not null && DateTime.UtcNow < _catalogoEFactExpira)
-                return _catalogoEFactCache;
-
-            _catalogoEFactCache = await _eFactCatalog.ObtenerProductosAsync();
-            _catalogoEFactExpira = DateTime.UtcNow.AddMinutes(2);
-            return _catalogoEFactCache;
-        }
-        finally
-        {
-            _catalogoLock.Release();
-        }
-    }
 
     private sealed class ReservaStockResumen
     {
