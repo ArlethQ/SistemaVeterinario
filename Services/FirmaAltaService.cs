@@ -70,6 +70,24 @@ public sealed class FirmaAltaService(
         return new AltaParaFirma(pdf, Path.GetFileName(ultima), nuevaRevision, empresa, usuario, orden, nhcl, tipo, documentoId);
     }
 
+    public async Task<byte[]> ObtenerUltimoPdfFirmadoAsync(int orden, int nhcl, TipoDocumentoFirma tipo, int documentoId = 0)
+    {
+        var (empresa, usuario) = await IdentidadAsync();
+        await ExigirDocumentoAsync(orden, nhcl, tipo, documentoId, empresa, usuario);
+        var ultima = UltimaVersion(RutaDocumento(empresa, orden, tipo, documentoId));
+        if (ultima is null)
+            throw new InvalidOperationException("Firma la receta antes de enviarla por correo.");
+
+        var pdf = await File.ReadAllBytesAsync(ultima);
+        var validacion = await ValidarPdfAsync(pdf);
+        if (!validacion.Valido || validacion.CantidadFirmas <= 0 || !validacion.DocumentoCompletoCubierto)
+            throw new InvalidOperationException("La última versión de la receta no tiene una firma digital válida. Vuelve a firmarla antes de enviarla.");
+
+        if (await IdentidadAsync() != (empresa, usuario))
+            throw new InvalidOperationException("La sesión cambió durante la preparación del correo.");
+        return pdf;
+    }
+
     public async Task<byte[]> FirmarAsync(int orden, int nhcl, AltaParaFirma vista, int pagina, double x, double y, double ancho, TipoDocumentoFirma tipo = TipoDocumentoFirma.Alta, int documentoId = 0)
     {
         var (empresa, usuario) = await IdentidadAsync();

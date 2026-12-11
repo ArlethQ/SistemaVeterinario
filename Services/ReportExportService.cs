@@ -2626,7 +2626,8 @@ public class ReportExportService : IReportExportService
         string colorAcentoHex,
         List<DiagnosticoCie10Dto> diagnosticos,
         DateTime? fechaEmision,
-        Action<ColumnDescriptor> renderContenido)
+        Action<ColumnDescriptor> renderContenido,
+        bool reservarEspacioFirmaDigital = false)
     {
         var qrBytes = GenerarCodigoQrPng($"NUMERICA-{paciente.Nhcl}-{paciente.OrdenAtencionId}");
         var referencia = string.IsNullOrWhiteSpace(subtituloReferencia) ? $"ORDEN #{paciente.OrdenAtencionId}" : subtituloReferencia;
@@ -2751,7 +2752,18 @@ public class ReportExportService : IReportExportService
                     // Bloque de firma del médico tratante al pie del documento
                     col.Item().PaddingTop(24).AlignCenter().Width(280).Column(firma =>
                     {
-                        firma.Item().BorderBottom(0.8f).BorderColor(Colors.Grey.Darken2).PaddingBottom(2).Text("");
+                        if (reservarEspacioFirmaDigital)
+                        {
+                            firma.Item().PaddingBottom(3).AlignCenter().Text("ESPACIO PARA FIRMA ELECTRÓNICA")
+                                .Bold().FontSize(6.8f).FontColor(Colors.Grey.Darken1);
+                            firma.Item().AlignCenter().Width(250).Height(82)
+                                .Border(0.7f).BorderColor(Colors.Blue.Lighten2);
+                        }
+                        else
+                        {
+                            firma.Item().Height(26);
+                            firma.Item().BorderBottom(0.8f).BorderColor(Colors.Grey.Darken2).PaddingBottom(2).Text("");
+                        }
                         firma.Item().PaddingTop(3).AlignCenter().Text($"Dr(a). {medicoNombre}").Bold().FontSize(8.5f);
                         if (!string.IsNullOrWhiteSpace(paciente.MedicoEspecialidad))
                         {
@@ -2848,7 +2860,8 @@ public class ReportExportService : IReportExportService
                         c.Item().PaddingTop(2).Text(indicacionesGenerales);
                     });
                 }
-            });
+            },
+            reservarEspacioFirmaDigital: true);
     }
 
     // ========================================================================

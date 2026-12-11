@@ -5,7 +5,7 @@
 
 @if (PrepararPdf is not null)
 {
-    <button type="button" class="btn btn-sm btn-primary" disabled="@_ocupado" @onclick="AbrirAsync">Firmar PDF</button>
+    <button type="button" class="btn btn-sm btn-primary" disabled="@_ocupado" @onclick="AbrirAsync">@TextoBoton</button>
 }
 @if (_mensaje is not null && !_mostrar)
 {
@@ -55,6 +55,8 @@
     [Parameter] public int DocumentoId { get; set; }
     [Parameter] public Func<Task<int>>? RegistrarDocumento { get; set; }
     [Parameter] public string Titulo { get; set; } = "Firma del plan de alta";
+    [Parameter] public string TextoBoton { get; set; } = "Firmar PDF";
+    [Parameter] public EventCallback OnFirmado { get; set; }
 
     private bool _mostrar, _ocupado, _tieneCertificado;
     private const double AnchoFirma = 50.3;
@@ -103,6 +105,11 @@
         _vista = await Firma.PrepararAsync(Orden, Nhcl, () => Task.FromResult(firmado), Tipo, documentoId);
         await MostrarPdfAsync();
         _mensaje = "El PDF firmado quedó guardado.";
+        if (OnFirmado.HasDelegate)
+        {
+            await OnFirmado.InvokeAsync();
+            await CerrarAsync();
+        }
     });
 
     private async Task MostrarPdfAsync()

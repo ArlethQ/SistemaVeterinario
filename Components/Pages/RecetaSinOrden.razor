@@ -19,12 +19,13 @@
         <div class="consulta-acciones">
             <button class="btn btn-sm btn-outline-success" @onclick="NuevaRecetaAsync">Nueva receta</button>
             <button class="btn btn-sm btn-danger app-doc-action app-doc-pdf" disabled="@(cabecera.IdFicha <= 0 || medicamentos.Count == 0 || diagnosticos.Count == 0)" @onclick="DescargarPdfAsync"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Descargar PDF</button>
-            <EnviarRecetaCorreo @key="(cabecera.IdFicha, cabecera.Nhcl)" Paciente="@cabecera.Paciente"
+            <EnviarRecetaCorreo @key="(cabecera.IdFicha, cabecera.Nhcl)" @ref="_envioCorreoReceta" ControladoExternamente="true" Paciente="@cabecera.Paciente"
                                 Destinatario="@(paciente?.Nhcl == cabecera.Nhcl && paciente.IdCliente == cabecera.IdCliente ? paciente.Email : null)"
                                 Tutor="@cabecera.Cliente" Empresa="@cabecera.EmpresaEmisora"
                                 Referencia="@($"Receta #{cabecera.IdFicha}")" Fecha="@cabecera.Fecha"
                                 Habilitado="@(!cargando && !guardando && cabecera.IdFicha > 0 && medicamentos.Count > 0 && diagnosticos.Count > 0)"
-                                NombreArchivo="@NombreRecetaPdf" GenerarPdf="GenerarRecetaPdfAsync" />
+                                NombreArchivo="@NombreRecetaPdf" Orden="0" Nhcl="cabecera.Nhcl" DocumentoId="cabecera.IdFicha"
+                                Tipo="TipoDocumentoFirma.RecetaExterna" />
         </div>
     </header>
 
@@ -184,7 +185,8 @@
                                     {
                                         <FirmaDocumentoClinico @key="cabecera.IdFicha" Nhcl="cabecera.Nhcl" DocumentoId="cabecera.IdFicha"
                                             Tipo="TipoDocumentoFirma.RecetaExterna" Titulo="Firma de la receta sin orden"
-                                            PrepararPdf="GenerarRecetaPdfAsync" />
+                                            PrepararPdf="GenerarRecetaPdfAsync" TextoBoton="Firmar y enviar al correo"
+                                            OnFirmado="FirmarYEnviarRecetaAsync" />
                                     }
                                 </div>
                                 <button class="btn btn-sm btn-danger app-doc-action app-doc-pdf" disabled="@(medicamentos.Count == 0 || diagnosticos.Count == 0)" @onclick="DescargarPdfAsync"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> Generar receta PDF</button>
@@ -199,6 +201,32 @@
 
 @code {
     private BorradorRegistro<RecetaExternaCabeceraDto>? _borradorReceta;
+    private EnviarRecetaCorreo? _envioCorreoReceta;
+
+    private async Task FirmarYEnviarRecetaAsync()
+    {
+        if (_envioCorreoReceta is null) return;
+        var confirmacion = await JS.InvokeAsync<System.Text.Json.JsonElement>("Swal.fire", new
+        {
+            title = "Receta firmada",
+            text = "¿Deseas enviar la receta firmada al correo del tutor?",
+            icon = "success",
+            showCancelButton = true,
+            confirmButtonText = "Enviar al correo",
+            cancelButtonText = "Ahora no"
+        });
+        if (!confirmacion.TryGetProperty("isConfirmed", out var aprobada) || !aprobada.GetBoolean()) return;
+
+        var enviada = await _envioCorreoReceta.EnviarFirmadaAprobadaAsync();
+        await JS.InvokeVoidAsync("Swal.fire", new
+        {
+            title = enviada ? "Receta enviada" : "No se pudo enviar",
+            text = enviada ? "La receta firmada se envió al correo del tutor." : _envioCorreoReceta.MensajeEnvio,
+            icon = enviada ? "success" : "error",
+            confirmButtonText = "Aceptar"
+        });
+    }
+
     private async Task RestaurarCabeceraBorradorAsync(RecetaExternaCabeceraDto modelo)
     {
         cabecera = modelo;

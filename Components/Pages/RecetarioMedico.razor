@@ -22,13 +22,13 @@
             <button class="btn btn-sm btn-danger app-doc-action app-doc-pdf" @onclick="ExportarRecetaPdfAsync" disabled="@(!ItemsReceta.Any())">
                 <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>Descargar receta PDF
             </button>
-            <EnviarRecetaCorreo @key="(IdOrden, Nhcl)" Paciente="@Paciente?.PacienteNombre"
+            <EnviarRecetaCorreo @key="(IdOrden, Nhcl)" @ref="_envioCorreoReceta" ControladoExternamente="true" Paciente="@Paciente?.PacienteNombre"
                                 Destinatario="@Paciente?.ClienteEmail"
                                 Tutor="@Paciente?.PropietarioNombre" Empresa="@Paciente?.EmpresaEmisora"
                                 Sucursal="@Paciente?.SucursalEmisora" Telefono="@Paciente?.TelefonoEmisor"
                                 Referencia="@($"Orden #{IdOrden}")" Fecha="@(ItemsReceta.Where(item => item.Fecha != default).Select(item => (DateTime?)item.Fecha).Min())"
                                 Habilitado="@(_ordenRecetaCargada == IdOrden && IdOrden > 0 && Paciente?.Nhcl == Nhcl && ItemsReceta.Any())"
-                                NombreArchivo="@NombreRecetaPdf" GenerarPdf="GenerarRecetaPdfAsync" />
+                                NombreArchivo="@NombreRecetaPdf" Orden="IdOrden" Nhcl="Nhcl" Tipo="TipoDocumentoFirma.Receta" />
         </div>
     </header>
     @if (!ModoModal)
@@ -365,7 +365,8 @@
                                     {
                                         <FirmaDocumentoClinico @key="IdOrden" Orden="IdOrden" Nhcl="pacienteFirma.Nhcl"
                                             Tipo="TipoDocumentoFirma.Receta" Titulo="Firma de receta médica"
-                                            PrepararPdf="GenerarRecetaPdfAsync" />
+                                            PrepararPdf="GenerarRecetaPdfAsync" TextoBoton="Firmar y enviar al correo"
+                                            OnFirmado="FirmarYEnviarRecetaAsync" />
                                     }
                                 </div>
                             </div>
@@ -378,6 +379,32 @@
 </div>
 
 @code {
+    private EnviarRecetaCorreo? _envioCorreoReceta;
+
+    private async Task FirmarYEnviarRecetaAsync()
+    {
+        if (_envioCorreoReceta is null) return;
+        var confirmacion = await JS.InvokeAsync<System.Text.Json.JsonElement>("Swal.fire", new
+        {
+            title = "Receta firmada",
+            text = $"¿Deseas enviar la receta firmada al correo {Paciente?.ClienteEmail}?",
+            icon = "success",
+            showCancelButton = true,
+            confirmButtonText = "Enviar al correo",
+            cancelButtonText = "Ahora no"
+        });
+        if (!confirmacion.TryGetProperty("isConfirmed", out var aprobada) || !aprobada.GetBoolean()) return;
+
+        var enviada = await _envioCorreoReceta.EnviarFirmadaAprobadaAsync();
+        await JS.InvokeVoidAsync("Swal.fire", new
+        {
+            title = enviada ? "Receta enviada" : "No se pudo enviar",
+            text = enviada ? "La receta firmada se envió al correo del tutor." : _envioCorreoReceta.MensajeEnvio,
+            icon = enviada ? "success" : "error",
+            confirmButtonText = "Aceptar"
+        });
+    }
+
     private static DateTime HoyClinica => DateTime.UtcNow.AddHours(-5).Date;
     private List<AdvertenciaMedicamentoDto> _advertencias = [];
     private string? _errorAdvertencias;
