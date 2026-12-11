@@ -577,6 +577,7 @@ public class AuthService : IAuthService
                 (202, 'Recepción de órdenes', 2, 'admision/ordenes'),
                 (203, 'Agenda de citas', 2, 'admision/citas'),
                 (204, 'Triaje de ingreso', 13, 'admision/triaje'),
+                (205, 'Recordatorios', 2, 'gestion/recordatorios'),
                 (301, 'Bandeja de órdenes', 4, 'kardex/ordenes'),
                 (302, 'Kardex enfermería', 4, 'kardex/enfermeria'),
                 (303, 'Signos y balance hídrico', 4, 'kardex/signos'),
@@ -1604,6 +1605,7 @@ public class AuthService : IAuthService
         AddItem("Triaje de ingreso", "admision/triaje", auxiliares);
 
         AddItem("Seguimiento clínico", "seguimiento/clinico", "0");
+        AddItem("Recordatorios", "gestion/recordatorios", "0");
 
         // Atención clínica
         AddItem("ATENCIÓN CLÍNICA", "seccion", "0");

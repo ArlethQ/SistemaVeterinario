@@ -81,6 +81,7 @@
         }
     </div>
 
+    <RecordatoriosResumen />
     <div class="dashboard-middle">
         @if (Puede("kardex/ordenes"))
         {
@@ -182,7 +183,7 @@
     </div>
 
     <div class="dashboard-bottom">
-        @if (_notificacionesClinicas.Habilitado)
+        @if (_notificacionesClinicas.EsMedico || _notificacionesClinicas.EsEnfermero)
         {
             var ordenesAsignadas = _notificacionesClinicas.Items.Where(n => n.Tipo == "ORDEN").ToList();
             <section class="dashboard-panel">
@@ -284,7 +285,7 @@
             </section>
         }
 
-        @if (PuedeAlguno("contabilidad/inventarios", "admision/citas") || _notificacionesClinicas.Habilitado)
+        @if (PuedeAlguno("contabilidad/inventarios", "admision/citas") || _notificacionesClinicas.EsMedico || _notificacionesClinicas.EsEnfermero)
         {
             var citasNotif = _notificacionesClinicas.Items.Where(n => n.Tipo == "CITA").ToList();
             <section class="dashboard-panel">

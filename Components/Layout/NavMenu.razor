@@ -32,6 +32,10 @@
                 {
                     @DibujarMenuPersonalizado(grupo)
                 }
+                @if (TienePermiso("gestion/recordatorios") && !_menusPersonalizados.Any(m=>PermisosNavegacion.Normalizar(m.Url??"")=="gestion/recordatorios"))
+                {
+                    <NavLink class="menu-link" href="gestion/recordatorios"><span class="menu-icon"><i class="bi bi-bell"></i></span><span>Recordatorios</span></NavLink>
+                }
             }
             else
             {
@@ -48,7 +52,7 @@
                 }
             }
 
-            @if (TieneAlguno(RutasAdmision) || (Session.TipoUser != 2 && TienePermiso("admision/triaje")) || TienePermiso("seguimiento/clinico"))
+            @if (TieneAlguno(RutasAdmision) || (Session.TipoUser != 2 && TienePermiso("admision/triaje")) || TienePermiso("seguimiento/clinico") || TienePermiso("gestion/recordatorios"))
             {
                 <span class="menu-section-label">Gestión</span>
                 @if (TieneAlguno(RutasAdmision))
@@ -81,6 +85,10 @@
                 @if (TienePermiso("seguimiento/clinico"))
                 {
                     <NavLink class="menu-link" href="seguimiento/clinico"><MenuIcon Name="consultation" /><span>Seguimiento clínico</span></NavLink>
+                }
+                @if (TienePermiso("gestion/recordatorios"))
+                {
+                    <NavLink class="menu-link" href="gestion/recordatorios"><span class="menu-icon"><i class="bi bi-bell"></i></span><span>Recordatorios</span></NavLink>
                 }
             }
 
