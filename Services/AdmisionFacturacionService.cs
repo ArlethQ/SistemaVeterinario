@@ -2700,7 +2700,10 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             string colEspInsert = columnas.Contains("ci_especialidad") ? ", ci_especialidad" : "";
             string valEspInsert = columnas.Contains("ci_especialidad") ? ", @CiEspecialidad" : "";
 
+            await CitaCorreoAutomatico.AsegurarEsquemaAsync(_db);
             string insertSql = $@"
+                SET XACT_ABORT ON;
+                BEGIN TRANSACTION;
                 INSERT INTO vt_citas (
                     ci_nombre, ci_nombremas, ci_fecha, ci_hora, ci_estadocita,
                     ci_telefono, ci_observacion, ci_localidad, ci_usuario,
@@ -2712,7 +2715,10 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     @IdUsuario, @CiNhcl, 'A', @CiTipoConsulta, @CiEmail, @CiTipo,
                     (SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id = @CiLocalidad){valEspInsert}
                 );
-                SELECT CAST(SCOPE_IDENTITY() AS INT);";
+                DECLARE @IdCita int = CAST(SCOPE_IDENTITY() AS INT);
+                {CitaCorreoAutomatico.ProgramarSql}
+                COMMIT TRANSACTION;
+                SELECT @IdCita;";
 
             int idNueva = await _db.ExecuteScalarAsync<int>(insertSql, new
             {
@@ -2797,9 +2803,20 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         if (columnas.Contains("ci_HoraModificacion")) adicionales.Add("ci_HoraModificacion=GETDATE()");
         if (columnas.Contains("ci_usuarioPrincipal")) adicionales.Add("ci_usuarioPrincipal=@IdUsuario");
         string extra = "," + string.Join(',', adicionales);
-        int rows = await _db.ExecuteAsync($@"UPDATE vt_citas SET ci_fecha=@Fecha,ci_hora=@Hora,ci_usuario=@IdMedico,
+        await CitaCorreoAutomatico.AsegurarEsquemaAsync(_db);
+        int rows = await _db.ExecuteScalarAsync<int>($@"
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+            UPDATE vt_citas SET ci_fecha=@Fecha,ci_hora=@Hora,ci_usuario=@IdMedico,
             ci_localidad=@IdLocalidad,idEmpresa=(SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id=@IdLocalidad),
-            ci_estado='A'{extra} WHERE ci_id=@IdCita AND ISNULL(ci_estado,'A')='A'{PermisoEditarCita}",
+            ci_estado='A'{extra} WHERE ci_id=@IdCita AND ISNULL(ci_estado,'A')='A'{PermisoEditarCita};
+            DECLARE @Filas int=@@ROWCOUNT;
+            IF @Filas>0
+            BEGIN
+                {CitaCorreoAutomatico.ProgramarSql}
+            END;
+            COMMIT TRANSACTION;
+            SELECT @Filas;",
             new { IdCita = idCita, Fecha = fecha.Date, Hora = horaNormalizada, IdMedico = idMedico, IdLocalidad = idLocalidad, IdUsuario = idUsuario, MedicoDestino = idMedico, UsuarioSesion = _session.IdUser, AgendaCompleta = await PuedeVerAgendaCompletaAsync(), EsAdmin = EsRolSinRestriccionSucursal(_session.TipoUser) });
         if (rows <= 0) return false;
 

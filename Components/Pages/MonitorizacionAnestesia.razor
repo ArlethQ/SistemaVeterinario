@@ -1,3 +1,4 @@
+@inject BorradorRegistroService BorradoresPersistentes
 @page "/quirofano/monitorizacion-anestesia"
 @page "/quirofano/monitorizacion-anestesia/{IdOrden:int}/{Nhcl:int}"
 @implements IDisposable
@@ -77,13 +78,10 @@
 
 @if (_borradorRecuperado)
 {
-    <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 px-3 mb-3 small no-print" role="alert">
-        <span>📝 <strong>Borrador recuperado automáticamente.</strong> Confirma los cambios para guardarlos en el expediente.</span>
-        <div class="d-flex gap-2">
+    <div class="no-print"><AvisoClinico Tipo="advertencia" Icono="bi-file-earmark-text" Etiqueta="Registro pendiente" Titulo="Borrador recuperado" Mensaje="Confirma los cambios para guardarlos en el expediente o descarta el borrador."><Acciones>
             <button type="button" class="btn btn-sm btn-dark py-0 fw-semibold" disabled="@(_guardando || _descartandoBorrador)" @onclick="GuardarAsync">Confirmar y guardar</button>
             <button type="button" class="btn btn-sm btn-outline-dark py-0" disabled="@(_guardando || _descartandoBorrador)" @onclick="DescartarBorradorAsync">Descartar borrador</button>
-        </div>
-    </div>
+        </Acciones></AvisoClinico></div>
 }
 
 @if (!string.IsNullOrEmpty(_mensajeAlerta))
@@ -2368,7 +2366,7 @@ else
     private string _mensajeAlerta = string.Empty;
     private bool _esError;
 
-    private string ClaveBorrador => $"hosvet_draft_monanest_{IdOrden}_{_idCirugiaActiva}";
+    private string ClaveBorrador => $"monitorizacion/{IdOrden}/{_idCirugiaActiva}";
 
     private decimal VolemiaTotalMl =>
         (_dto.PesoKg ?? 0m) > 0m
@@ -2755,7 +2753,7 @@ else
         {
             _jsonInicial = JsonSerializer.Serialize(_dto);
             _borradorRecuperado = false;
-            try { await JS.InvokeVoidAsync("hosvetDraft.remove", ClaveBorrador); } catch { }
+            try { await BorradoresPersistentes.EliminarActualAsync(ClaveBorrador); } catch { }
             _cirugiasOrden = await QuirofanoService.ObtenerResumenCirugiasOrdenAsync(IdOrden, Nhcl);
             if (OnGuardado.HasDelegate)
                 await OnGuardado.InvokeAsync();
@@ -2770,10 +2768,10 @@ else
             var json = JsonSerializer.Serialize(_dto);
             if (json == _jsonInicial)
             {
-                await JS.InvokeVoidAsync("hosvetDraft.remove", ClaveBorrador);
+                await BorradoresPersistentes.EliminarActualAsync(ClaveBorrador);
                 return;
             }
-            await JS.InvokeVoidAsync("hosvetDraft.save", ClaveBorrador, json);
+            await BorradoresPersistentes.GuardarActualAsync(ClaveBorrador, json);
         }
         catch { }
     }
@@ -2783,13 +2781,13 @@ else
         if (IdOrden <= 0) return;
         try
         {
-            var json = await JS.InvokeAsync<string?>("hosvetDraft.load", ClaveBorrador);
+            var json = await BorradoresPersistentes.LeerActualAsync(ClaveBorrador);
             if (string.IsNullOrWhiteSpace(json)) return;
             var borrador = JsonSerializer.Deserialize<MonitorizacionAnestesiaDto>(json);
             if (borrador == null) return;
             if (JsonSerializer.Serialize(borrador) == _jsonInicial)
             {
-                await JS.InvokeVoidAsync("hosvetDraft.remove", ClaveBorrador);
+                await BorradoresPersistentes.EliminarActualAsync(ClaveBorrador);
                 _borradorRecuperado = false;
                 return;
             }
@@ -2810,7 +2808,7 @@ else
         _descartandoBorrador = true;
         try
         {
-            try { await JS.InvokeVoidAsync("hosvetDraft.remove", clave); } catch { }
+            try { await BorradoresPersistentes.EliminarActualAsync(clave); } catch { }
             if (clave != ClaveBorrador) return;
             _borradorRecuperado = false;
             await CargarDatosAsync(navegar: false);

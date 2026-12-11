@@ -25,9 +25,20 @@ else
 {
     <CascadingValue Value="_permisos">
         <LayoutView Layout="@(Session.EsSuperadministrador && Session.Localidad == 0 ? typeof(Layout.SuperadministracionLayout) : typeof(Layout.MainLayout))">
-            <div class="alert alert-danger m-4" role="alert">
-                @(_errorPermisos ? "No se pudieron verificar los permisos. Vuelva a intentar." : "No tienes permiso para acceder a este módulo.")
-            </div>
+            <AvisoClinico Tipo="restringido" Icono="@(_errorPermisos ? "bi-exclamation-triangle" : "bi-shield-lock")"
+                          Etiqueta="Control de acceso" Centrado="true"
+                          Titulo="@(_errorPermisos ? "No se pudo verificar el acceso" : "Acceso restringido")"
+                          Mensaje="@(_errorPermisos ? "No se pudieron verificar tus permisos. Intenta nuevamente." : "No tienes permiso para acceder a este módulo. Si necesitas utilizarlo, solicita el acceso al administrador de tu empresa.")">
+                <Acciones>
+                    @if (_errorPermisos)
+                    {
+                        <button class="btn btn-primary" type="button" @onclick="VerificarRutaAsync"><i class="bi bi-arrow-clockwise me-1"></i> Reintentar</button>
+                    }
+                    <a class="btn btn-outline-secondary" href="@(Session.EsSuperadministrador && Session.Localidad == 0 ? "/superadministracion" : "/dashboard")">
+                        <i class="bi bi-arrow-left me-1"></i> Ir al inicio
+                    </a>
+                </Acciones>
+            </AvisoClinico>
         </LayoutView>
     </CascadingValue>
 }

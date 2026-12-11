@@ -1,3 +1,4 @@
+@inject BorradorRegistroService BorradoresPersistentes
 @page "/hospitalizacion/ficha"
 @page "/hospitalizacion/ficha/{IdOrden:int}/{Nhcl:int}"
 @using System.Text.Json
@@ -148,13 +149,10 @@
         }
         @if (_borradorRestaurado)
         {
-            <div class="alert alert-warning py-2 small d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 no-print" role="status">
-                <span><i class="bi bi-journal-check me-1"></i><strong>Borrador recuperado automáticamente.</strong> Confirma los cambios para guardarlos en el expediente.</span>
-                <div class="d-flex gap-2">
+            <div class="no-print"><AvisoClinico Tipo="advertencia" Icono="bi-file-earmark-text" Etiqueta="Registro pendiente" Titulo="Borrador recuperado" Mensaje="Confirma los cambios para guardarlos en el expediente o descarta el borrador."><Acciones>
                     <button type="button" class="btn btn-xs btn-dark py-0 px-2 fw-semibold" disabled="@(_guardando || _descartandoBorrador)" @onclick="GuardarFichaAsync">Confirmar y guardar</button>
                     <button type="button" class="btn btn-xs btn-outline-dark py-0 px-2" disabled="@(_guardando || _descartandoBorrador)" @onclick="DescartarBorradorAsync">Descartar borrador</button>
-                </div>
-            </div>
+                </Acciones></AvisoClinico></div>
         }
         <fieldset disabled="@(_paciente is null)" class="m-0 p-0 border-0">
         <div id="area-impresion-ficha" @onfocusout="GuardarBorradorAutoAsync" @oninput="ProgramarBorradorAutoAsync">
@@ -939,7 +937,7 @@
             RegistrarAplicacionesGuardadasFicha();
             await CargarStockDisponibleFichaAsync();
             _jsonInicial = JsonSerializer.Serialize(_sheet);
-            try { await JS.InvokeVoidAsync("hosvetDraft.remove", ClaveBorrador); } catch { }
+            try { await BorradoresPersistentes.EliminarActualAsync(ClaveBorrador); } catch { }
             _borradorRestaurado = false;
             _esError = false;
             _mensajeAlerta = $"Infusión \"{inf.NombreInfusion}\" creada, descargada de inventario y agregada a la hoja #{_sheet.Hoja}.";
@@ -1149,7 +1147,7 @@
         }
     }
 
-    private string ClaveBorrador => $"ficha24h{(FormatoActualizado ? "_actualizada" : "")}_{_paciente?.OrdenAtencionId ?? IdOrden}_{_sheet.Hoja}";
+    private string ClaveBorrador => $"hospitalizacion/{(FormatoActualizado ? "actualizada" : "original")}/{_paciente?.OrdenAtencionId ?? IdOrden}/{_sheet.Hoja}";
 
     private async Task ProgramarBorradorAutoAsync()
     {
@@ -1167,11 +1165,11 @@
             var json = JsonSerializer.Serialize(_sheet);
             if (json == _jsonInicial)
             {
-                await JS.InvokeVoidAsync("hosvetDraft.remove", ClaveBorrador);
+                await BorradoresPersistentes.EliminarActualAsync(ClaveBorrador);
                 _borradorRestaurado = false;
                 return;
             }
-            await JS.InvokeVoidAsync("hosvetDraft.save", ClaveBorrador, json);
+            await BorradoresPersistentes.GuardarActualAsync(ClaveBorrador, json);
         }
         catch { }
     }
@@ -1181,14 +1179,14 @@
         if (_sheet.Cerrada) return;
         try
         {
-            var json = await JS.InvokeAsync<string?>("hosvetDraft.load", ClaveBorrador);
+            var json = await BorradoresPersistentes.LeerActualAsync(ClaveBorrador);
             if (string.IsNullOrWhiteSpace(json)) return;
             var borrador = JsonSerializer.Deserialize<FichaHospitalizacionSheetDto>(json);
             if (borrador is not null && borrador.Hoja == _sheet.Hoja)
             {
                 if (JsonSerializer.Serialize(borrador) == _jsonInicial)
                 {
-                    await JS.InvokeVoidAsync("hosvetDraft.remove", ClaveBorrador);
+                    await BorradoresPersistentes.EliminarActualAsync(ClaveBorrador);
                     _borradorRestaurado = false;
                     return;
                 }
@@ -1212,7 +1210,7 @@
         _descartandoBorrador = true;
         try
         {
-            try { await JS.InvokeVoidAsync("hosvetDraft.remove", clave); } catch { }
+            try { await BorradoresPersistentes.EliminarActualAsync(clave); } catch { }
             if (clave != ClaveBorrador) return;
             _borradorRestaurado = false;
             if (_paciente is not null)
@@ -1246,7 +1244,7 @@
             RegistrarAplicacionesGuardadasFicha();
             await CargarStockDisponibleFichaAsync();
             _jsonInicial = JsonSerializer.Serialize(_sheet);
-            try { await JS.InvokeVoidAsync("hosvetDraft.remove", ClaveBorrador); } catch { }
+            try { await BorradoresPersistentes.EliminarActualAsync(ClaveBorrador); } catch { }
             _borradorRestaurado = false;
             _esError = false;
             _mensajeAlerta = $"Hoja #{_sheet.Hoja} de la Ficha de Hospitalización guardada correctamente.";

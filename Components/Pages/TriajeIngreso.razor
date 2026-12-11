@@ -331,6 +331,7 @@ else
                 </div>
             }
 
+            @if (_ficha.MedOrden > 0 && _ficha.MedNhcl > 0 && !SoloLectura) { <BorradorRegistro T="FichaMedicaCompletaDto" @ref="_borradorTriaje" @bind-Modelo="_ficha" Clave="@($"triaje/{_ficha.MedOrden}/{_ficha.MedNhcl}")" /> }
             <!-- Botones de Acción -->
             <div class="d-flex justify-content-between align-items-center mt-4 pt-2 border-top">
                 @if (Permisos.Permite("consulta/fichamedica"))
@@ -474,6 +475,7 @@ else
     }
     private int _especialidad;
     private bool _esOrdenProcedimiento;
+    private BorradorRegistro<FichaMedicaCompletaDto>? _borradorTriaje;
     private FichaMedicaCompletaDto _ficha = new();
     private DateTime? _inicioTriajeUtc;
     private DateTime? _finTriajeUtc;
@@ -585,6 +587,7 @@ else
 
     private async Task GuardarTriajeAsync()
     {
+        if (_borradorTriaje?.PendientePorResolver == true) return;
         if (SoloLectura) return;
         int ord = IdOrden ?? _ficha.MedOrden;
         if (ord <= 0)
@@ -622,6 +625,7 @@ else
 
             if (exito)
             {
+                if (_borradorTriaje is not null) await _borradorTriaje.ConfirmarGuardadoAsync();
                 _finTriajeUtc = DateTime.UtcNow;
                 if (!DesdeHistorial)
                 {

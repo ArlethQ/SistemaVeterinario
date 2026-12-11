@@ -488,7 +488,7 @@
                             else if (!EsGrupo && _tipo != "laboratorio" && _tipo != "subgrupos-productos")
                             {
                                 <label class="form-label small fw-semibold">Tipo</label>
-                                <input class="form-control mb-2" maxlength="1" @bind="_edit.Tipo" />
+                                <input class="form-control mb-2" maxlength="1" @bind="_edit.Tipo" @bind:event="oninput" />
                             }
                             @if (_tipo != "diagnosticos")
                             {
@@ -505,7 +505,8 @@
                                 <button type="button" class="btn btn-outline-danger me-auto" @onclick="EliminarRegistroAsync" disabled="@_guardando">Eliminar</button>
                             }
                             <button type="button" class="btn btn-outline-secondary" @onclick="CerrarModalEdicion" disabled="@_guardando">Cancelar</button>
-                            <SaveButton Type="button" class="btn btn-primary" Disabled="@_guardando" OnClick="Guardar">
+                            @if (PuedeEditarCatalogo) { <BorradorRegistro T="CatalogoOperativoDto" @ref="_borradorCatalogo" @bind-Modelo="_edit" Clave="@($"catalogos-operativos/{_tipo}/{_edit.Id}")" /> }
+                <SaveButton Type="button" class="btn btn-primary" Disabled="@_guardando" OnClick="Guardar">
                                 @if (_guardando)
                                 {
                                     <span class="spinner-border spinner-border-sm me-1" role="status"></span>
@@ -549,6 +550,8 @@
 }
 
 @code {
+    private BorradorRegistro<CatalogoOperativoDto>? _borradorCatalogo;
+
     private bool _autorizado, _error, _aplicaIva, _guardando, _cargando, _importandoExcel, _mostrarModalEdicion;
     private static readonly string[] UnidadesMedidaCatalogo =
     [
@@ -1261,6 +1264,8 @@
 
     private async Task Guardar()
     {
+        if (_borradorCatalogo?.PendientePorResolver == true) return;
+
         if (!PuedeEditarCatalogo) return;
         if (_guardando) return;
         var tipo = _tipo;
@@ -1278,7 +1283,7 @@
                 : "No se pudo guardar: revise los campos obligatorios o nombres duplicados.";
             if (ok)
             {
-                _mostrarModalEdicion = false;
+                if (_borradorCatalogo is not null) await _borradorCatalogo.ConfirmarGuardadoAsync(); _mostrarModalEdicion = false;
                 if (_tipo == "productos" && _edit.Id > 0)
                 {
                     AplicarProductoEnMemoria(_edit);

@@ -91,10 +91,14 @@ public class SessionStateService
 
     public async Task SetSessionAsync(UsuarioModel user, int localidad = 1, string localidadDesc = "HOSPITAL DE ESPECIALIDADES VETERINARIAS")
     {
+        var sedeUsuario = user.EsSuperadministrador ? null : await ObtenerSedeUsuarioAsync(user.UserNumero, localidad);
+        if (!user.EsSuperadministrador && sedeUsuario is null)
+            throw new UnauthorizedAccessException("El usuario no tiene acceso a la sucursal seleccionada.");
+
         IdUser = user.UserNumero;
         _esSuperadministrador = user.EsSuperadministrador;
         TipoUser = _esSuperadministrador ? 1 : user.UserTipoUserNumero;
-        EmpresaId = null;
+        EmpresaId = sedeUsuario?.IdEmpresa;
         EspUser = user.UserEspNumero;
         LoginUser = user.UserLogin;
         NombreUsuario = user.UserNombre;
@@ -124,8 +128,12 @@ public class SessionStateService
             if (EmpresaId is int empresa) await SeleccionarContextoAsync(empresa, localidad);
             return;
         }
-        if (!await TieneAccesoLocalidadAsync(IdUser, localidad)) return;
+        var usuario = IdUser;
+        var sede = await ObtenerSedeUsuarioAsync(usuario, localidad);
+        if (sede is null || !IsAuthenticated || IdUser != usuario ||
+            (EmpresaId is > 0 && EmpresaId != sede.IdEmpresa)) return;
 
+        EmpresaId = sede.IdEmpresa;
         Localidad = localidad;
         if (!string.IsNullOrWhiteSpace(localidadDesc))
         {
@@ -167,18 +175,39 @@ public class SessionStateService
         _sql.QueryFirstOrDefaultAsync<SucursalSuperadministracion>(SuperadministracionService.SucursalesSql +
             " AND e.idEmpresa = @Empresa AND l.loc_id = @Localidad", new { Usuario = usuario, Empresa = empresa, Localidad = localidad });
 
-    private async Task<bool> TieneAccesoLocalidadAsync(int usuario, int localidad) =>
-        await _sql.ExecuteScalarAsync<int>("""
-            SELECT COUNT(*)
+    private sealed class SedeUsuarioSesion
+    {
+        public int IdLocalidad { get; set; }
+        public int? IdEmpresa { get; set; }
+    }
+
+    // La empresa se resuelve desde la localidad autorizada del usuario, no desde
+    // los valores enviados por la pantalla o guardados anteriormente en el navegador.
+    private Task<SedeUsuarioSesion?> ObtenerSedeUsuarioAsync(int usuario, int localidad) =>
+        _sql.QueryFirstOrDefaultAsync<SedeUsuarioSesion>("""
+            SELECT l.loc_id AS IdLocalidad, l.idEmpresa AS IdEmpresa
             FROM dbo.vt_usuarios u
             JOIN dbo.vt_localidades l ON l.loc_id = @Localidad
             WHERE u.user_numero = @Usuario AND u.user_estado = 'A'
               AND ISNULL(l.loc_estado, 'A') = 'A' AND
-            """ + " " + AuthService.AlcanceLocalidadUsuario, new { Usuario = usuario, Localidad = localidad }) > 0;
+            """ + " " + AuthService.AlcanceLocalidadUsuario, new { Usuario = usuario, Localidad = localidad });
 
     public async Task<bool> RestoreAsync()
     {
-        if (IsAuthenticated) return true;
+        if (IsAuthenticated)
+        {
+            // Recupera también las sesiones normales abiertas antes de guardar EmpresaId.
+            if (!EsSuperadministrador && EmpresaId is null && Localidad > 0)
+            {
+                var usuario = IdUser;
+                var localidad = Localidad;
+                var sede = await ObtenerSedeUsuarioAsync(usuario, localidad);
+                if (sede is null || !IsAuthenticated || IdUser != usuario || Localidad != localidad)
+                    return false;
+                EmpresaId = sede.IdEmpresa;
+            }
+            return true;
+        }
 
         try
         {
@@ -190,10 +219,16 @@ public class SessionStateService
             }
 
             var saved = result.Value;
-            if (!string.Equals(saved.ServerInstanceId, _control.ServerInstanceId, StringComparison.Ordinal) ||
-                (saved.EsSuperadministrador
-                    ? !await EsSuperadministradorActivoAsync(saved.IdUser)
-                    : !await TieneAccesoLocalidadAsync(saved.IdUser, saved.Localidad)))
+            if (!string.Equals(saved.ServerInstanceId, _control.ServerInstanceId, StringComparison.Ordinal))
+            {
+                await _storage.DeleteAsync(StorageKey);
+                return false;
+            }
+
+            var sedeUsuario = saved.EsSuperadministrador ? null : await ObtenerSedeUsuarioAsync(saved.IdUser, saved.Localidad);
+            if (saved.EsSuperadministrador
+                ? !await EsSuperadministradorActivoAsync(saved.IdUser)
+                : sedeUsuario is null || (saved.EmpresaId is > 0 && saved.EmpresaId != sedeUsuario.IdEmpresa))
             {
                 await _storage.DeleteAsync(StorageKey);
                 return false;
@@ -208,6 +243,7 @@ public class SessionStateService
             LoginUser = saved.LoginUser;
             NombreUsuario = saved.NombreUsuario;
             Iniciales = saved.Iniciales;
+            EmpresaId = sedeUsuario?.IdEmpresa;
             if (_esSuperadministrador)
             {
                 var sede = saved.EmpresaId is int empresa ? await ObtenerContextoAsync(saved.IdUser, empresa, saved.Localidad) : null;
@@ -320,7 +356,12 @@ public class SessionStateService
             if (sesion.Empresa is not int empresa || await ObtenerContextoAsync(sesion.Usuario, empresa, sesion.Localidad) is null)
                 return false;
         }
-        else if (!await TieneAccesoLocalidadAsync(sesion.Usuario, sesion.Localidad)) return false;
+        else
+        {
+            var sede = await ObtenerSedeUsuarioAsync(sesion.Usuario, sesion.Localidad);
+            if (sede is null || (sesion.Empresa is > 0 && sesion.Empresa != sede.IdEmpresa)) return false;
+            sesion = sesion with { Empresa = sede.IdEmpresa };
+        }
 
         IdUser = sesion.Usuario;
         Localidad = sesion.Localidad;
@@ -789,10 +830,14 @@ public class AuthService : IAuthService
                           OR (
                               NOT EXISTS (SELECT 1 FROM vt_accesos a2 WHERE a2.ac_idusuario = @IdUser AND TRY_CAST(a2.ac_modulo AS INT) IS NOT NULL)
                               AND EXISTS (
-                                  SELECT 1 FROM vt_roles_accesos ra
-                                  INNER JOIN vt_usuarios u ON u.user_tipouser_numero = ra.ra_idrol
-                                  WHERE u.user_numero = @IdUser AND ra.ra_modulo = m.id
-                                    AND COALESCE(ra.idEmpresa, @EmpresaRolesHistoricos) = u.idEmpresa
+                                  SELECT 1 FROM vt_usuarios u
+                                  JOIN vt_tipos_usuarios r ON r.tipuser_numero = u.user_tipouser_numero
+                                  WHERE u.user_numero = @IdUser AND u.idEmpresa IS NOT NULL
+                                    AND ISNULL(r.tipuser_estado, 'A') = 'A'
+                                    AND ISNULL(r.tipuser_es_superadmin, 0) = 0
+                                    AND (r.idEmpresa = u.idEmpresa OR (r.idEmpresa IS NULL AND
+                                        (u.idEmpresa = @EmpresaRolesHistoricos OR " + RolPredeterminadoSql + @")))
+                                    AND " + PermisoRolSql("u.idEmpresa") + @"
                               )
                           )
                       )
@@ -911,6 +956,18 @@ public class AuthService : IAuthService
             (r.idEmpresa IS NULL AND (actor.idEmpresa = @EmpresaRolesHistoricos OR
         """ + RolPredeterminadoSql + ")))";
 
+    // La plantilla base nunca se copia de otra empresa. Los permisos guardados (incluida
+    // una selección vacía marcada con 0) tienen prioridad sobre la plantilla.
+    private static string PermisoRolSql(string empresa) => $"""
+        (EXISTS (SELECT 1 FROM vt_roles_accesos ra
+            WHERE ra.ra_idrol = r.tipuser_numero AND ra.ra_modulo = m.id
+              AND COALESCE(ra.idEmpresa, @EmpresaRolesHistoricos) = {empresa})
+         OR (NOT EXISTS (SELECT 1 FROM vt_roles_accesos ra
+            WHERE ra.ra_idrol = r.tipuser_numero
+              AND COALESCE(ra.idEmpresa, @EmpresaRolesHistoricos) = {empresa})
+            AND {RolPredeterminadoSql}
+            AND {PermisosRolesBase.CondicionSql}))
+        """;
     private bool _rolesAccesosVerificados;
 
     private async Task AsegurarTablaRolesAccesosAsync()
@@ -964,6 +1021,7 @@ public class AuthService : IAuthService
     public async Task<HashSet<int>> ObtenerAccesosRolAsync(int idRol)
     {
         if (idRol <= 0 || !_session.IsAuthenticated) return [];
+        await AsegurarCatalogoModulosCompletoAsync();
         await AsegurarTablaRolesAccesosAsync();
         if (idRol == 1)
         {
@@ -971,14 +1029,16 @@ public class AuthService : IAuthService
             try { return (await _sql.QueryAsync<int>(sqlAdmin)).ToHashSet(); }
             catch { return []; }
         }
-        const string sql = """
-            SELECT ra.ra_modulo
-            FROM vt_roles_accesos ra
-            JOIN vt_tipos_usuarios r ON r.tipuser_numero = ra.ra_idrol
-            JOIN dbo.vt_usuarioContexto actor ON COALESCE(ra.idEmpresa, @EmpresaRolesHistoricos) = actor.idEmpresa
-            WHERE ra.ra_idrol = @IdRol AND actor.user_numero = @UsuarioSesion AND actor.user_estado = 'A'
-              AND actor.user_tipouser_numero = 1 AND
-            """ + " " + RolDisponibleEmpresa;
+        string sql = """
+            SELECT m.id
+            FROM vt_menuDinamico m
+            CROSS JOIN vt_tipos_usuarios r
+            CROSS JOIN dbo.vt_usuarioContexto actor
+            WHERE r.tipuser_numero = @IdRol AND actor.user_numero = @UsuarioSesion AND actor.user_estado = 'A'
+              AND actor.user_tipouser_numero = 1 AND actor.idEmpresa IS NOT NULL
+              AND ISNULL(m.habilitado, 0) = 1 AND ISNULL(LTRIM(RTRIM(m.url)), '') <> ''
+              AND
+            """ + " " + RolDisponibleEmpresa + " AND " + PermisoRolSql("actor.idEmpresa");
         try { return (await _sql.QueryAsync<int>(sql, new { IdRol = idRol, UsuarioSesion = _session.IdUser, EmpresaRolesHistoricos })).ToHashSet(); }
         catch { return []; }
     }
@@ -1034,7 +1094,7 @@ public class AuthService : IAuthService
                         DECLARE @Anteriores TABLE (modulo INT);
                         INSERT INTO @Anteriores (modulo)
                         SELECT ra_modulo FROM vt_roles_accesos
-                        WHERE ra_idrol = @RolId AND COALESCE(idEmpresa, @EmpresaRolesHistoricos) = @Empresa;
+                        WHERE ra_idrol = @RolId AND ra_modulo > 0 AND COALESCE(idEmpresa, @EmpresaRolesHistoricos) = @Empresa;
 
                         DECLARE @UsuariosConCopia TABLE (id int PRIMARY KEY);
                         INSERT INTO @UsuariosConCopia
@@ -1053,6 +1113,9 @@ public class AuthService : IAuthService
                         DELETE FROM vt_roles_accesos WHERE ra_idrol = @RolId
                             AND COALESCE(idEmpresa, @EmpresaRolesHistoricos) = @Empresa;
                         {insertRoleAccess}
+                        -- Conserva una configuración explícitamente vacía, sin reactivar la plantilla.
+                        IF NOT EXISTS (SELECT 1 FROM vt_roles_accesos WHERE ra_idrol = @RolId AND idEmpresa = @Empresa)
+                            INSERT INTO vt_roles_accesos (ra_idrol, ra_modulo, idEmpresa) VALUES (@RolId, 0, @Empresa);
                     END
 
                     COMMIT TRANSACTION;
@@ -1117,15 +1180,22 @@ public class AuthService : IAuthService
     public async Task<HashSet<int>> ObtenerAccesosUsuarioAsync(int idUser)
     {
         if (!await PuedeAdministrarUsuarioAsync(_session.IdUser, idUser)) return [];
+        await AsegurarCatalogoModulosCompletoAsync();
         await AsegurarTablaRolesAccesosAsync();
-        const string sql = @"
+        string sql = @"
             IF EXISTS (SELECT 1 FROM vt_accesos WHERE ac_idusuario = @IdUser AND TRY_CAST(ac_modulo AS INT) IS NOT NULL)
                 SELECT TRY_CAST(ac_modulo AS INT) FROM vt_accesos WHERE ac_idusuario = @IdUser AND TRY_CAST(ac_modulo AS INT) > 0;
             ELSE
-                SELECT ra.ra_modulo
-                FROM vt_roles_accesos ra
-                INNER JOIN vt_usuarios u ON u.user_tipouser_numero = ra.ra_idrol
-                WHERE u.user_numero = @IdUser AND COALESCE(ra.idEmpresa, @EmpresaRolesHistoricos) = u.idEmpresa;";
+                SELECT m.id
+                FROM vt_menuDinamico m
+                CROSS JOIN vt_usuarios u
+                JOIN vt_tipos_usuarios r ON r.tipuser_numero = u.user_tipouser_numero
+                WHERE u.user_numero = @IdUser AND u.idEmpresa IS NOT NULL
+                    AND ISNULL(r.tipuser_estado, 'A') = 'A' AND ISNULL(r.tipuser_es_superadmin, 0) = 0
+                    AND (r.idEmpresa = u.idEmpresa OR (r.idEmpresa IS NULL AND
+                        (u.idEmpresa = @EmpresaRolesHistoricos OR " + RolPredeterminadoSql + @")))
+                    AND ISNULL(m.habilitado, 0) = 1 AND ISNULL(LTRIM(RTRIM(m.url)), '') <> ''
+                    AND " + PermisoRolSql("u.idEmpresa") + ";";
         try { return (await _sql.QueryAsync<int>(sql, new { IdUser = idUser, EmpresaRolesHistoricos })).ToHashSet(); }
         catch { return []; }
     }
@@ -1136,12 +1206,10 @@ public class AuthService : IAuthService
 
         int usuario = _session.IdUser;
         var cached = _session.ObtenerPermisosCache(usuario);
-        if (cached is not null)
-        {
-            if (ruta is not null && !cached.Permite(ruta))
-                await _sql.RegistrarBitacoraAsync($"Acceso denegado a ruta: {ruta}", usuario);
+        // Una denegación almacenada puede ser anterior a una asignación reciente.
+        // Verificar de nuevo contra la base antes de denegar el acceso.
+        if (cached is not null && (ruta is null || cached.Permite(ruta)))
             return cached;
-        }
 
         int rol = await ObtenerRolActivoAsync(usuario);
         if (rol <= 0)

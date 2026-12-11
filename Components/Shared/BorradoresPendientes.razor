@@ -1,0 +1,82 @@
+@inject BorradorRegistroService Borradores
+@inject ILogger<BorradoresPendientes> Logger
+
+@if (_grupos.Count > 0)
+{
+    <AvisoClinico Tipo="advertencia" Icono="bi-file-earmark-text" Etiqueta="Registros por completar"
+                  Titulo="@($"Tienes {_grupos.Sum(x => x.Total)} borrador(es) pendiente(s)")"
+                  Mensaje="Vuelve al módulo y al formulario donde estabas trabajando para continuar o descartar los cambios.">
+        <Acciones>
+            <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => _ver = !_ver"
+                    aria-expanded="@_ver.ToString().ToLowerInvariant()">@(_ver ? "Ocultar borradores" : "Ver borradores")</button>
+        </Acciones>
+    </AvisoClinico>
+    @if (_ver)
+    {
+        <div class="card mb-3"><div class="list-group list-group-flush rounded">
+            @foreach (var grupo in _grupos)
+            {
+                <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center gap-2" href="@grupo.Ruta">
+                    <span><i class="bi bi-file-earmark-text text-primary me-2"></i>@grupo.Nombre
+                        <small class="d-block text-muted">Último guardado: @grupo.Fecha.AddHours(-5).ToString("dd/MM/yyyy HH:mm")</small>
+                    </span>
+                    <span class="badge text-bg-light">@grupo.Total <i class="bi bi-arrow-right-short"></i></span>
+                </a>
+            }
+        </div></div>
+    }
+}
+
+@code {
+    [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
+    private bool _ver;
+    private List<Grupo> _grupos = [];
+    private BorradorRegistroService.Alcance? _alcance;
+    private sealed record Grupo(string Nombre, string Ruta, int Total, DateTime Fecha);
+    private static readonly Dictionary<string, (string Nombre, string Ruta)> Modulos = new()
+    {
+        ["pisos"] = ("Pisos", "/programacion/consultorios"),
+        ["consultorios"] = ("Consultorios", "/programacion/consultorios"),
+        ["jaulas"] = ("Jaulas", "/programacion/jaulas"),
+        ["turnos"] = ("Turnos clínicos", "/programacion/clinica"),
+        ["bloqueos"] = ("Bloqueos de horario", "/programacion/clinica"),
+        ["recordatorios"] = ("Recordatorios", "/gestion/recordatorios"),
+        ["apuntes"] = ("Apuntes de historias", "/consulta/historial/apuntes"),
+        ["evolucion"] = ("Evolución médica", "/consulta/evoluciones"),
+        ["catalogos-clinicos"] = ("Catálogos clínicos", "/administracion/catalogos"),
+        ["catalogos-operativos"] = ("Catálogos operativos", "/administracion/catalogos-operativos"),
+        ["bodega"] = ("Bodegas", "/contabilidad/inventarios/bodegas"),
+        ["receta-externa"] = ("Recetas externas", "/consulta/recetario/sin-orden"),
+        ["tutor"] = ("Propietarios", "/admision/clientes-pacientes"),
+        ["paciente"] = ("Pacientes", "/admision/clientes-pacientes"),
+        ["cita"] = ("Agenda de citas", "/admision/citas"),
+        ["triaje"] = ("Triaje", "/admision/triaje"),
+        ["signos"] = ("Signos de enfermería", "/kardex/signos"),
+        ["hospitalizacion"] = ("Ficha de hospitalización", "/hospitalizacion/ficha"),
+        ["monitorizacion"] = ("Monitorización de anestesia", "/quirofano/monitorizacion-anestesia"),
+        ["pausa-seguridad"] = ("Pausa de seguridad", "/quirofano/pausa-seguridad"),
+        ["inventario-operaciones"] = ("Operaciones de inventario", "/contabilidad/inventarios/operaciones"),
+        ["homologacion"] = ("Homologación de compras", "/contabilidad/compras/recepciones"),
+        ["orden-compra"] = ("Órdenes de compra", "/contabilidad/compras/ordenes"),
+        ["cotizacion"] = ("Proformas", "/contabilidad/cotizaciones")
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var alcance = Borradores.Actual;
+        if (alcance == _alcance) return;
+        _alcance = alcance;
+        _grupos = [];
+        if (alcance is null) return;
+        try
+        {
+            var registros = await Borradores.ListarAsync(alcance);
+            if (Borradores.Actual != alcance) return;
+            _grupos = registros.GroupBy(x => x.Clave.Split('/')[0])
+                .Where(g => Modulos.TryGetValue(g.Key, out var modulo) && Permisos.Permite(modulo.Ruta))
+                .Select(g => new Grupo(Modulos[g.Key].Nombre, Modulos[g.Key].Ruta, g.Count(), g.Max(x => x.FechaUtc)))
+                .OrderByDescending(g => g.Fecha).ToList();
+        }
+        catch (Exception ex) { Logger.LogWarning(ex, "No se pudieron consultar los borradores pendientes."); }
+    }
+}

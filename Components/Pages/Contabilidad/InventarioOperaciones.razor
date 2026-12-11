@@ -17,7 +17,7 @@
         <div class="inventory-operation-buttons">
             @if (!string.IsNullOrWhiteSpace(HoraBorradorLocal))
             {
-                <span class="small text-muted" title="Guardado automáticamente en este navegador">@(BorradorRestaurado ? "Borrador restaurado" : "Borrador local") (@HoraBorradorLocal)</span>
+                <span class="small text-muted" title="Guardado automáticamente en tu cuenta">@(BorradorRestaurado ? "Borrador restaurado" : "Borrador guardado") (@HoraBorradorLocal)</span>
                 <button class="inventory-secondary-btn" type="button" @onclick="RestablecerBorradorLocalAsync" disabled="@Guardando"><i class="ri-refresh-line"></i> Restablecer</button>
             }
             <button class="inventory-secondary-btn" type="button" @onclick="Volver"><i class="ri-arrow-left-line"></i> Inventarios</button>

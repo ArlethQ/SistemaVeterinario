@@ -47,7 +47,7 @@
                         {
                             <button type="button"
                                     class="user-row @(usuario.UserNumero == _usuarioId ? "is-selected" : "")"
-                                    @onclick="() => SeleccionarUsuarioAsync(usuario)">
+                                    disabled="@(_guardando || _cargandoSeleccion)" @onclick="() => SeleccionarUsuarioAsync(usuario)">
                                 <span class="avatar">@ObtenerIniciales(usuario)</span>
                                 <span>
                                     <strong>@usuario.UserNombre</strong>
@@ -67,12 +67,17 @@
                                 <small>Configurando acceso de</small>
                                 <h2>@_usuarioActual.UserNombre</h2>
                             </div>
+                            <div class="top-save">
+                                <SaveButton Type="button" class="save-button" Disabled="@(EsAdminIntocable || _guardando || _cargandoSeleccion || _tipoUser <= 0)" OnClick="GuardarAsync">
+                                    @(EsAdminIntocable ? "Acceso total permanente" : (_guardando ? "Guardando..." : "Guardar permisos"))
+                                </SaveButton>
+                            </div>
                         </div>
 
                         <div style="display:flex; flex-wrap:wrap; align-items:flex-end; gap:1rem; margin:1.25rem 0;">
                             <label class="role-field" style="margin:0; flex:1; min-width:240px;">
                                 Rol
-                                <select value="@_tipoUser" @onchange="CambiarRolUsuarioAsync" disabled="@EsAdminIntocable" class="@(EsAdminIntocable ? "bg-light text-muted" : "")">
+                                <select value="@_tipoUser" @onchange="CambiarRolUsuarioAsync" disabled="@(EsAdminIntocable || _guardando || _cargandoSeleccion)" class="@(EsAdminIntocable ? "bg-light text-muted" : "")">
                                     <option value="0">Seleccione un rol</option>
                                     @foreach (var rol in _roles)
                                     {
@@ -86,8 +91,8 @@
                                         class="btn btn-outline-primary btn-sm"
                                         style="height:40px; font-weight:700; font-size:0.76rem;"
                                         title="Cargar únicamente los permisos predeterminados configurados en el rol"
-                                        @onclick="RestaurarPermisosDelRol">
-                                    ↺ Usar predeterminados del rol (@_permisosRol.Count)
+                                        disabled="@(_guardando || _cargandoSeleccion)" @onclick="RestaurarPermisosDelRol">
+                                    ↺ Usar predeterminados del rol (@CantidadPredeterminados)
                                 </button>
                             }
                         </div>
@@ -105,7 +110,16 @@
                         else
                         {
                             <div class="admin-note">
-                                El rol <strong>@NombreRol(_tipoUser)</strong> incluye <strong>@_permisosRol.Count</strong> módulos predeterminados. Aquí puedes habilitar o quitar módulos específicos para <strong>@_usuarioActual.UserNombre</strong> sin afectar al resto de usuarios con su rol.
+                                @if (_usarPermisosRol)
+                                {
+                                    <strong>Heredando permisos del rol.</strong>
+                                }
+                                else
+                                {
+                                    <strong>Permisos personalizados.</strong>
+                                    <span>Los cambios de permisos del rol no se aplican a este usuario mientras conserve su asignación individual. </span>
+                                }
+                                El rol <strong>@NombreRol(_tipoUser)</strong> incluye <strong>@CantidadPredeterminados</strong> vistas predeterminadas. Aquí puedes habilitar o quitar módulos específicos para <strong>@_usuarioActual.UserNombre</strong> sin afectar al resto de usuarios con su rol.
                             </div>
                         }
 
@@ -120,35 +134,16 @@
                                        style="width:220px; font-size:0.78rem;"
                                        @bind="_filtroModulo"
                                        @bind:event="oninput"
-                                       placeholder="Buscar módulo..." />
-                                <button type="button" class="link-button" disabled="@(_tipoUser == 1)" @onclick="AlternarTodos">
-                                    @(_seleccion.Count == _menus.Count ? "Desmarcar todos" : "Seleccionar todos")
+                                       placeholder="Buscar vista o módulo..." />
+                                <button type="button" class="link-button" disabled="@(_tipoUser == 1 || _guardando || _cargandoSeleccion)" @onclick="AlternarTodos">
+                                    @(_menus.All(m => _seleccion.Contains(m.Id)) ? "Desmarcar todos" : "Seleccionar todos")
                                 </button>
                             </div>
                         </div>
 
-                        <div class="modules-grid">
-                            @foreach (var menu in MenusFiltrados)
-                            {
-                                bool marcado = _seleccion.Contains(menu.Id) || _tipoUser == 1;
-                                <label class="module-option @(marcado ? "is-checked" : "")">
-                                    <input type="checkbox"
-                                           checked="@marcado"
-                                           disabled="@(_tipoUser == 1)"
-                                           @onchange="e => CambiarPermiso(menu.Id, e.Value as bool? == true)" />
-                                    <span>
-                                        <strong>@menu.Descripcion</strong>
-                                        <small>@(string.IsNullOrWhiteSpace(menu.Url) ? "Módulo principal" : menu.Url)</small>
-                                    </span>
-                                </label>
-                            }
-                        </div>
-
-                        <div class="form-actions">
-                            <SaveButton Type="button" class="save-button" Disabled="@(EsAdminIntocable || _guardando)" OnClick="GuardarAsync">
-                                @(EsAdminIntocable ? "Acceso total permanente" : (_guardando ? "Guardando..." : "Guardar permisos"))
-                            </SaveButton>
-                        </div>
+                        <PermisosPorModulo Menus="_menus" Seleccion="_seleccion" Filtro="@_filtroModulo"
+                                           AccesoTotal="@(_tipoUser == 1)" Deshabilitado="@(_tipoUser == 1 || _guardando || _cargandoSeleccion)"
+                                           Cambiar="@(p => CambiarPermiso(p.Id, p.Marcado))" />
                     }
                 </section>
             </div>
@@ -158,7 +153,7 @@
 
 @code {
     [SupplyParameterFromQuery(Name = "usuario")] public int? UsuarioQuery { get; set; }
-    private bool _autorizado, _cargando = true, _guardando, _esError, _usarPermisosRol;
+    private bool _autorizado, _cargando = true, _guardando, _esError, _usarPermisosRol, _cargandoSeleccion;
     private string _filtro = "", _filtroModulo = "", _mensaje = "";
     private int _usuarioId, _tipoUser;
     private UsuarioModel? _usuarioActual;
@@ -173,12 +168,9 @@
                              u.UserNombre.Contains(_filtro, StringComparison.OrdinalIgnoreCase) ||
                              u.UserLogin.Contains(_filtro, StringComparison.OrdinalIgnoreCase));
 
-    private bool EsAdminIntocable => _usuarioActual is not null && _usuarioActual.UserLogin.Equals("admin", StringComparison.OrdinalIgnoreCase);
+    private int CantidadPredeterminados => _menus.Count(m => _permisosRol.Contains(m.Id));
 
-    private IEnumerable<MenuItemModel> MenusFiltrados =>
-        _menus.Where(m => string.IsNullOrWhiteSpace(_filtroModulo)
-                          || m.Descripcion.Contains(_filtroModulo, StringComparison.OrdinalIgnoreCase)
-                          || (m.Url?.Contains(_filtroModulo, StringComparison.OrdinalIgnoreCase) ?? false));
+    private bool EsAdminIntocable => _usuarioActual is not null && _usuarioActual.UserLogin.Equals("admin", StringComparison.OrdinalIgnoreCase);
 
     protected override async Task OnInitializedAsync()
     {
@@ -206,6 +198,7 @@
 
     private async Task SeleccionarUsuarioAsync(UsuarioModel usuario)
     {
+        _cargandoSeleccion = true;
         _usarPermisosRol = !usuario.TienePermisosIndividuales;
         _usuarioActual = usuario;
         _usuarioId = usuario.UserNumero;
@@ -213,8 +206,9 @@
         var userAccTask = AuthService.ObtenerAccesosUsuarioAsync(_usuarioId);
         var rolAccTask = AuthService.ObtenerAccesosRolAsync(_tipoUser);
         await Task.WhenAll(userAccTask, rolAccTask);
-        _seleccion = userAccTask.Result;
+        _seleccion = _usarPermisosRol ? new HashSet<int>(rolAccTask.Result) : userAccTask.Result;
         _permisosRol = rolAccTask.Result;
+        _cargandoSeleccion = false;
         _mensaje = "";
     }
 
@@ -223,9 +217,11 @@
         if (EsAdminIntocable) return;
         if (int.TryParse(e.Value?.ToString(), out int nuevoRol) && nuevoRol > 0)
         {
+            _cargandoSeleccion = true;
             var val = await AuthService.ValidarCambioRolUsuarioAsync(_usuarioId, nuevoRol);
             if (!val.Puede)
             {
+                _cargandoSeleccion = false;
                 _mensaje = val.Motivo;
                 _esError = true;
                 return;
@@ -237,6 +233,7 @@
             _usarPermisosRol = true;
             _mensaje = "";
             _esError = false;
+            _cargandoSeleccion = false;
         }
     }
 
@@ -256,7 +253,7 @@
     private void AlternarTodos()
     {
         _usarPermisosRol = false;
-        if (_seleccion.Count == _menus.Count)
+        if (_menus.All(m => _seleccion.Contains(m.Id)))
             _seleccion.Clear();
         else
             _seleccion = _menus.Select(m => m.Id).ToHashSet();
@@ -290,7 +287,7 @@
     }
 
     private string NombreRol(int idRol) =>
-        _roles.FirstOrDefault(r => r.Id == idRol)?.Descripcion ?? $"Rol #{idRol}";
+        _roles.FirstOrDefault(r => r.Id == idRol)?.Descripcion ?? "Rol no disponible";
 
     private static string ObtenerIniciales(UsuarioModel u)
     {

@@ -113,6 +113,7 @@ builder.Services.AddSingleton<SesionesDocumentos>();
 builder.Services.AddSingleton<NotificacionClinicaHub>();
 builder.Services.AddScoped<INotificacionClinicaService, NotificacionClinicaService>();
 builder.Services.AddScoped<RecordatorioService>();
+builder.Services.AddScoped<BorradorRegistroService>();
 builder.Services.AddHostedService<RecordatorioCorreoWorker>();
 builder.Services.AddScoped<SessionStateService>();
 builder.Services.AddScoped<VeterinariaAuthenticationStateProvider>();

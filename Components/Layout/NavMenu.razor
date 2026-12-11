@@ -52,7 +52,7 @@
                 }
             }
 
-            @if (TieneAlguno(RutasAdmision) || (Session.TipoUser != 2 && TienePermiso("admision/triaje")) || TienePermiso("seguimiento/clinico") || TienePermiso("gestion/recordatorios"))
+            @if (TieneAlguno(RutasAdmision) || TienePermiso("admision/triaje") || TienePermiso("seguimiento/clinico") || TienePermiso("gestion/recordatorios"))
             {
                 <span class="menu-section-label">Gestión</span>
                 @if (TieneAlguno(RutasAdmision))
@@ -75,7 +75,7 @@
                         </div>
                     </details>
                 }
-                @if (Session.TipoUser != 2 && TienePermiso("admision/triaje"))
+                @if (TienePermiso("admision/triaje"))
                 {
                     <details>
                         <summary><MenuIcon Name="kardex" /><span>Auxiliares</span><i>⌄</i></summary>
@@ -608,7 +608,7 @@
                     <details>
                         <summary><MenuIcon Name="hospital" /><span>Organización</span><i>⌄</i></summary>
                         <div class="submenu">
-                            @if (TienePermiso("programacion/consultorios") || TienePermiso("programacion/clinica"))
+                            @if (TienePermiso("programacion/consultorios"))
                             {
                                 <NavLink href="programacion/consultorios">Pisos y consultorios</NavLink>
                             }
@@ -616,7 +616,7 @@
                             {
                                 <NavLink href="programacion/salas-quirofano">Salas de quirófano</NavLink>
                             }
-                            @if (TienePermiso("programacion/jaulas") || TienePermiso("programacion/consultorios") || TienePermiso("programacion/clinica"))
+                            @if (TienePermiso("programacion/jaulas"))
                             {
                                 <NavLink href="programacion/jaulas">Jaulas</NavLink>
                             }
@@ -920,8 +920,7 @@
     [
         "programacion/consultorios",
         "programacion/jaulas",
-        "programacion/salas-quirofano",
-        "programacion/clinica"
+        "programacion/salas-quirofano"
     ];
 
     private static readonly string[] RutasSeguridad =
@@ -952,7 +951,10 @@
             ? "diagnostico/imagenologia"
             : "diagnostico/laboratorio";
 
-    private bool TienePermiso(string ruta) => Permisos.Permite(ruta);
+    private bool TienePermiso(string ruta) =>
+        PermisosNavegacion.Normalizar(ruta) != "administracion/empresas" || Session.EsSuperadministrador
+            ? Permisos.Permite(ruta)
+            : false;
 
     private NavLinkMatch ObtenerMatchMenu(string? url)
     {

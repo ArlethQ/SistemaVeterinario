@@ -4,9 +4,10 @@ using System.Net.Mail;
 
 namespace HosvetKardex.Web.Services;
 
-// Sólo procesa correos expresamente programados por un usuario en el centro de recordatorios.
+// Procesa correos manuales y la cola persistente automática de citas.
 public sealed class RecordatorioCorreoWorker(IServiceScopeFactory scopes, ILogger<RecordatorioCorreoWorker> logger) : BackgroundService
 {
+    private DateTime _proximaPrevencionUtc = DateTime.MinValue;
     private sealed class Pendiente { public int Id { get; set; } public int Empresa { get; set; } public int Localidad { get; set; } public int Sucursal { get; set; } public int Nhcl { get; set; } public DateTime Fecha { get; set; } public string Categoria { get; set; } = ""; }
     private sealed class Destino { public string Correo { get; set; } = ""; public string Paciente { get; set; } = ""; public string Empresa { get; set; } = ""; }
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -28,6 +29,22 @@ public sealed class RecordatorioCorreoWorker(IServiceScopeFactory scopes, ILogge
     {
         using var scope=scopes.CreateScope();
         var db=scope.ServiceProvider.GetRequiredService<ISqlDataService>();
+        try
+        {
+            await CitaCorreoAutomatico.ProcesarAsync(db, scope.ServiceProvider.GetRequiredService<IEmailService>(), logger, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex) { logger.LogWarning(ex, "No se pudieron procesar los correos de agenda."); }
+        if (DateTime.UtcNow >= _proximaPrevencionUtc)
+        {
+            _proximaPrevencionUtc = DateTime.UtcNow.AddMinutes(10);
+            try
+            {
+                await PrevencionCorreoAutomatico.ProcesarAsync(db, scope.ServiceProvider.GetRequiredService<IEmailService>(), logger, ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex) { logger.LogWarning(ex, "No se pudieron procesar los avisos preventivos."); }
+        }
         await RecordatorioService.AsegurarEsquemaAsync(db);
         // Un envío interrumpido es incierto: no se vuelve a enviar automáticamente para evitar duplicados.
         await db.ExecuteAsync("UPDATE dbo.vt_recordatorio SET CorreoEstado='Revisar envío' WHERE CorreoEstado='Enviando' AND CorreoIntentoUtc<DATEADD(minute,-15,SYSUTCDATETIME())");

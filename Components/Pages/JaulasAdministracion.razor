@@ -15,7 +15,7 @@
             </div>
         </div>
         <div class="d-flex flex-wrap gap-2">
-            @if (Permisos.Permite("programacion/consultorios") || Permisos.Permite("programacion/clinica"))
+            @if (Permisos.Permite("programacion/consultorios"))
             {
                 <a class="btn btn-outline-secondary btn-sm" href="/programacion/consultorios">
                     <i class="bi bi-building me-1"></i>Pisos y consultorios
@@ -47,7 +47,8 @@
             </button>
         </div>
         <div class="card-body">
-            <div class="row g-2 align-items-end">
+            <BorradorRegistro T="JaulaClinicaDto" @ref="_borradorJaula" @bind-Modelo="_jaula" Clave="@($"jaulas/{_jaula.Id}")" />
+                <div class="row g-2 align-items-end">
                 <div class="col-md-3">
                     <label class="form-label small fw-semibold">Sede *</label>
                     <select class="form-select form-select-sm" value="@_jaula.IdLocalidad" @onchange="CambiarLocalidadFormulario">
@@ -80,11 +81,11 @@
                 </div>
                 <div class="col-md-2">
                     <label class="form-label small fw-semibold">Código / Numeración *</label>
-                    <input class="form-control form-control-sm" placeholder="Ej. J-101, 01" maxlength="50" @bind="_jaula.Codigo" />
+                    <input class="form-control form-control-sm" placeholder="Ej. J-101, 01" maxlength="50" @bind="_jaula.Codigo" @bind:event="oninput" />
                 </div>
                 <div class="col-md-2">
                     <label class="form-label small fw-semibold">Observación / Tipo</label>
-                    <input class="form-control form-control-sm" placeholder="Ej. Grande, UCI" maxlength="200" @bind="_jaula.Observacion" />
+                    <input class="form-control form-control-sm" placeholder="Ej. Grande, UCI" maxlength="200" @bind="_jaula.Observacion" @bind:event="oninput" />
                 </div>
             </div>
 
@@ -192,12 +193,8 @@
     <!-- Mapa de cuadrados por Sede / Piso / Cuarto -->
     @if (!JaulasFiltradas.Any())
     {
-        <div class="card shadow-sm">
-            <div class="card-body text-center text-muted py-5">
-                <i class="bi bi-grid-3x3 fs-1 d-block mb-2"></i>
-                No hay jaulas registradas con los filtros actuales.
-            </div>
-        </div>
+        <AvisoClinico Tipo="vacio" Icono="bi-grid-3x3-gap" Titulo="No hay jaulas para mostrar"
+                      Mensaje="No hay jaulas registradas con los filtros actuales. Ajusta los filtros o registra una jaula para comenzar." Centrado="true" />
     }
     else
     {
@@ -281,6 +278,8 @@
 </div>
 
 @code {
+    private BorradorRegistro<JaulaClinicaDto>? _borradorJaula;
+
     [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
 
     private JaulaClinicaDto _jaula = new();
@@ -397,6 +396,8 @@
 
     private async Task GuardarJaulaAsync()
     {
+        if (_borradorJaula?.PendientePorResolver == true) return;
+
         bool ok = await Service.GuardarJaulaAsync(_jaula, Session.IdUser);
         Mensaje(ok, ok
             ? "Jaula guardada correctamente."
@@ -404,7 +405,7 @@
 
         if (ok)
         {
-            int locActual = _jaula.IdLocalidad;
+            if (_borradorJaula is not null) await _borradorJaula.ConfirmarGuardadoAsync(); int locActual = _jaula.IdLocalidad;
             int pisoActual = _jaula.IdPiso;
             int consActual = _jaula.IdConsultorio;
             _jaula = new() { IdLocalidad = locActual, IdPiso = pisoActual, IdConsultorio = consActual };

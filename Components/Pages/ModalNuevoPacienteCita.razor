@@ -71,7 +71,8 @@ else if (_pasoActual == PasoModal.FormularioCliente)
                 </div>
             </div>
 
-            <SaveForm @key="_clienteEditando" Model="_clienteEditando" OnValidSubmit="GuardarClienteAsync">
+            <BorradorRegistro T="ClienteDto" @ref="_borradorCliente" Modelo="_clienteEditando" ModeloChanged="RestaurarClienteBorrador" Clave="@($"tutor/{_clienteEditando.PaCodigo}")" />
+<SaveForm @key="_clienteEditando" Model="_clienteEditando" OnValidSubmit="GuardarClienteAsync">
                 <DataAnnotationsValidator />
                 @if (!string.IsNullOrEmpty(_mensajeAlerta) && _esError)
                 {
@@ -308,7 +309,8 @@ else if (_pasoActual == PasoModal.FormularioMascota)
                 </div>
             }
 
-            <SaveForm @key="_mascotaEditando" Model="_mascotaEditando" OnValidSubmit="GuardarMascotaAsync">
+            <BorradorRegistro T="PacienteMascotaDto" @ref="_borradorMascota" Modelo="_mascotaEditando" ModeloChanged="RestaurarMascotaBorradorAsync" Clave="@($"paciente/{_mascotaEditando.MasIdCliente}/{_mascotaEditando.MasNhcl}/{_mascotaEditando.MasOrigen}")" />
+<SaveForm @key="_mascotaEditando" Model="_mascotaEditando" OnValidSubmit="GuardarMascotaAsync">
                 <DataAnnotationsValidator />
                 @if (!string.IsNullOrEmpty(_mensajeAlerta) && _esError)
                 {
@@ -458,7 +460,8 @@ else if (_pasoActual == PasoModal.FormularioMascota)
                     <div class="col-md-12">
                         <label class="form-label small fw-bold">Semáforo de Temperamento / Triaje</label>
                         <select class="form-select form-select-sm" @bind="_mascotaEditando.MasColorTriaje">
-                            <option value="green">🟢 Verde — Sociable</option>
+                            <option value="green">⚪ Blanco — Sociable</option>
+                            <option value="nervous">🟢 Verde — Tímido</option>
                             <option value="yellow">🟡 Amarillo — Defensivo</option>
                             <option value="red">🔴 Rojo — Agresivo</option>
                         </select>
@@ -524,6 +527,19 @@ else if (_pasoActual == PasoModal.FormularioMascota)
 }
 
 @code {
+    private BorradorRegistro<ClienteDto>? _borradorCliente;
+    private BorradorRegistro<PacienteMascotaDto>? _borradorMascota;
+    private void RestaurarClienteBorrador(ClienteDto modelo)
+    {
+        _clienteEditando = modelo;
+        _errorDocumento = _errorMovil = _errorTelefono = _errorEmail = _errorNombres = _errorApellidos = null;
+        _esDocValido = _esMovilValido = _esTelefonoValido = false;
+    }
+    private async Task RestaurarMascotaBorradorAsync(PacienteMascotaDto modelo)
+    {
+        _mascotaEditando = modelo;
+        _razas = await AdmisionService.ObtenerRazasPorEspecieAsync(modelo.MasEspecie);
+    }
     [Parameter] public EventCallback<PacienteMascotaDto> OnPacienteCreado { get; set; }
     [Parameter] public EventCallback OnCerrar { get; set; }
 
@@ -892,6 +908,7 @@ else if (_pasoActual == PasoModal.FormularioMascota)
 
     private async Task GuardarClienteAsync()
     {
+        if (_borradorCliente?.PendientePorResolver == true) return;
         var resVal = EcuadorDocumentoValidador.Validar(_clienteEditando.PaDocumento, _clienteEditando.PaCedula);
         if (!resVal.EsValido)
         {
@@ -970,6 +987,7 @@ else if (_pasoActual == PasoModal.FormularioMascota)
         {
             int idUser = SessionState.UsuarioActual?.IdUsuario ?? 1;
             int idGuardado = await AdmisionService.GuardarClienteAsync(_clienteEditando, idUser);
+            if (idGuardado > 0 && _borradorCliente is not null) await _borradorCliente.ConfirmarGuardadoAsync();
             _clienteEditando.PaCodigo = idGuardado;
             _clienteGuardado = _clienteEditando;
 
@@ -1060,6 +1078,7 @@ else if (_pasoActual == PasoModal.FormularioMascota)
 
     private async Task GuardarMascotaAsync()
     {
+        if (_borradorMascota?.PendientePorResolver == true) return;
         if (_guardandoMascota || _leyendoFotoMascota) return;
 
         if (_esConDueno && _mascotaEditando.MasIdCliente <= 0)
@@ -1086,6 +1105,7 @@ else if (_pasoActual == PasoModal.FormularioMascota)
         {
             int idUser = SessionState.UsuarioActual?.IdUsuario ?? 1;
             int nhcl = await AdmisionService.GuardarMascotaAsync(_mascotaEditando, idUser);
+            if (nhcl > 0 && _borradorMascota is not null) await _borradorMascota.ConfirmarGuardadoAsync();
             _mascotaEditando.MasNhcl = nhclGuardado = nhcl;
 
             if (_fotoMascota is { } foto)

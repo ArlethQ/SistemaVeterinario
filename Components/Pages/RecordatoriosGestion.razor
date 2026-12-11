@@ -7,7 +7,7 @@
 
 <div class="rec-page">
     <header class="rec-header">
-        <div><span class="rec-kicker">GESTIÓN</span><h1><i class="bi bi-bell"></i> Recordatorios</h1><p>Organiza las tareas y los vencimientos de @Session.LocalidadDescripcion. Hora de Ecuador.</p></div>
+        <div class="rec-title"><span class="rec-kicker">GESTIÓN · @Session.LocalidadDescripcion</span><h1><span class="rec-title-icon"><i class="bi bi-bell"></i></span> Recordatorios</h1><p>Organiza las tareas y los vencimientos. Hora de Ecuador.</p></div>
         <div class="d-flex gap-2 flex-wrap">
             <button class="btn btn-outline-secondary" disabled="@_cargando" @onclick="() => CargarAsync(true)"><i class="bi bi-arrow-clockwise"></i> Actualizar</button>
             <button class="btn btn-primary" @onclick="AbrirNuevo"><i class="bi bi-plus-lg"></i> Nuevo recordatorio</button>
@@ -22,17 +22,18 @@
         <div class="alert alert-warning">Algunas fuentes no pudieron consultarse: @string.Join(", ", _datos.FuentesNoDisponibles). Los demás recordatorios siguen disponibles.</div>
     }
     <div class="rec-metrics">
-        <button class="rec-metric @(_estado=="Hoy"?"selected":"")" @onclick='() => _estado="Hoy"'><i class="bi bi-calendar-event"></i><span>Para hoy</span><strong>@Pendientes.Count(x=>x.Fecha.Date==Hoy&&!x.EstaVencido)</strong></button>
-        <button class="rec-metric @(_estado=="Próximos"?"selected":"")" @onclick='() => _estado="Próximos"'><i class="bi bi-clock"></i><span>Próximos</span><strong>@Pendientes.Count(x=>x.Fecha.Date>Hoy)</strong></button>
-        <button class="rec-metric overdue @(_estado=="Vencidos"?"selected":"")" @onclick='() => _estado="Vencidos"'><i class="bi bi-exclamation-circle"></i><span>Vencidos</span><strong>@Pendientes.Count(x=>x.EstaVencido)</strong></button>
-        <button class="rec-metric @(_estado=="Completados"?"selected":"")" @onclick='() => _estado="Completados"'><i class="bi bi-check-circle"></i><span>Completados</span><strong>@_datos.Items.Count(x=>x.Completado)</strong></button>
+        <button class="rec-metric @(_estado=="Hoy"?"selected":"")" @onclick='() => _estado="Hoy"'><span class="rec-metric-icon"><i class="bi bi-calendar-event"></i></span><span>Para hoy</span><strong>@Pendientes.Count(x=>x.Fecha.Date==Hoy&&!x.EstaVencido)</strong><small>Requieren atención hoy</small></button>
+        <button class="rec-metric @(_estado=="Próximos"?"selected":"")" @onclick='() => _estado="Próximos"'><span class="rec-metric-icon"><i class="bi bi-clock"></i></span><span>Próximos</span><strong>@Pendientes.Count(x=>x.Fecha.Date>Hoy)</strong><small>Programados más adelante</small></button>
+        <button class="rec-metric overdue @(_estado=="Vencidos"?"selected":"")" @onclick='() => _estado="Vencidos"'><span class="rec-metric-icon"><i class="bi bi-exclamation-circle"></i></span><span>Vencidos</span><strong>@Pendientes.Count(x=>x.EstaVencido)</strong><small>Pendientes de completar</small></button>
+        <button class="rec-metric @(_estado=="Completados"?"selected":"")" @onclick='() => _estado="Completados"'><span class="rec-metric-icon"><i class="bi bi-check-circle"></i></span><span>Completados</span><strong>@_datos.Items.Count(x=>x.Completado)</strong><small>Registrados como listos</small></button>
     </div>
     @if (_nuevo)
     {
         <section class="rec-panel">
             <div class="rec-panel-heading"><h2>Nuevo recordatorio</h2><button class="btn-close" aria-label="Cerrar" @onclick="() => _nuevo=false"></button></div>
             <div class="row g-3">
-                <div class="col-md-6"><label class="form-label">Título *</label><input class="form-control" maxlength="160" @bind="_form.Titulo" placeholder="Ej. Control posquirúrgico"/></div>
+                <BorradorRegistro T="RecordatorioNuevo" @ref="_borradorRecordatorio" @bind-Modelo="_form" Clave="@($"recordatorios/nuevo")" />
+                <div class="col-md-6"><label class="form-label">Título *</label><input class="form-control" maxlength="160" @bind="_form.Titulo" @bind:event="oninput" placeholder="Ej. Control posquirúrgico"/></div>
                 <div class="col-md-3"><label class="form-label">Categoría</label><select class="form-select" @bind="_form.Categoria">
                     @foreach(var cat in RecordatorioService.Categorias){<option value="@cat">@cat</option>}
                 </select></div>
@@ -41,7 +42,7 @@
                 <div class="col-md-6"><label class="form-label">Responsable</label><select class="form-select" @bind="_form.Responsable"><option value="0">Yo</option>
                     @foreach(var u in _usuarios){<option value="@u.Id">@u.Nombre</option>}
                 </select></div>
-                <div class="col-12"><label class="form-label">Detalle interno</label><textarea class="form-control" maxlength="1000" rows="3" @bind="_form.Detalle"></textarea></div>
+                <div class="col-12"><label class="form-label">Detalle interno</label><textarea class="form-control" maxlength="1000" rows="3" @bind="_form.Detalle" @bind:event="oninput"></textarea></div>
                 @if (_form.Categoria is "Agenda" or "Vacunación" or "Seguimiento")
                 {
                     <div class="col-12">
@@ -58,10 +59,10 @@
         </section>
     }
     <section class="rec-panel">
-        <div class="rec-panel-heading"><h2>Bandeja de recordatorios</h2><span class="text-muted">@Filtrados.Count() resultados</span></div>
+        <div class="rec-panel-heading"><div><span class="rec-kicker">SEGUIMIENTO</span><h2>Bandeja de recordatorios</h2></div><span class="rec-resultados"><strong>@Filtrados.Count()</strong> resultados</span></div>
         <p class="small text-muted">Los controles y vacunas se muestran para los próximos 7 días y los últimos 30 días pendientes. Los recordatorios de hospitalización son avisos de revisión de ficha; no sustituyen las indicaciones médicas.</p>
         <div class="rec-filtros">
-            <input class="form-control" placeholder="Buscar por título, paciente o detalle" @bind="_buscar" @bind:event="oninput"/>
+            <div class="rec-search"><i class="bi bi-search"></i><input class="form-control" placeholder="Buscar por título, paciente o detalle" @bind="_buscar" @bind:event="oninput"/></div>
             <select class="form-select" @bind="_categoria" aria-label="Categoría"><option value="">Todas las categorías</option>@foreach(var c in RecordatorioService.Categorias){<option>@c</option>}</select>
             <select class="form-select" @bind="_estado" aria-label="Estado"><option>Pendientes</option><option>Hoy</option><option>Próximos</option><option>Vencidos</option><option>Completados</option><option>Todos</option></select>
             <button class="btn btn-outline-secondary" disabled="@_cargando" @onclick="MarcarLeidosAsync">Marcar leídos</button>
@@ -73,11 +74,11 @@
             <div class="table-responsive"><table class="table align-middle rec-table"><thead><tr><th>Recordatorio</th><th>Fecha y hora</th><th>Responsable</th><th>Estado</th><th>Correo</th><th>Acciones</th></tr></thead>
                 <tbody>@foreach(var item in Filtrados)
                 {
-                    <tr @key="item.Clave"><td><span class="rec-category">@item.Categoria · @(item.EsManual?"Manual":"Automático")</span><strong class="d-block">@item.Titulo</strong><small class="text-muted">@item.Detalle</small></td>
-                        <td class="text-nowrap">@item.Fecha.ToString(item.TieneHora?"dd/MM/yyyy HH:mm":"dd/MM/yyyy")</td><td>@(string.IsNullOrEmpty(item.Responsable)?"Según módulo":item.Responsable)</td>
-                        <td><span class="badge @EstadoClase(item)">@EstadoTexto(item)</span>@if(item.Prioridad=="Alta"&&!item.Completado){<span class="d-block text-danger small">Prioridad alta</span>}</td>
-                        <td>@(string.IsNullOrEmpty(item.CorreoEstado)?"—":item.CorreoEstado)</td>
-                        <td><div class="d-flex gap-2">
+                    <tr @key="item.Clave"><td><div class="rec-item-title"><span class="rec-item-icon"><i class="bi @IconoCategoria(item.Categoria)"></i></span><div><span class="rec-category">@item.Categoria <span>· @(item.EsManual?"Manual":"Automático")</span></span><strong class="d-block">@item.Titulo</strong><small class="text-muted">@item.Detalle</small></div></div></td>
+                        <td class="text-nowrap"><strong class="rec-date">@item.Fecha.ToString(item.TieneHora?"dd/MM/yyyy":"dd/MM/yyyy")</strong>@if(item.TieneHora){<small class="d-block text-muted">@item.Fecha.ToString("HH:mm")</small>}</td><td>@(string.IsNullOrEmpty(item.Responsable)?"Según módulo":item.Responsable)</td>
+                        <td><span class="badge rec-state @EstadoClase(item)">@EstadoTexto(item)</span>@if(item.Prioridad=="Alta"&&!item.Completado){<span class="rec-priority"><i class="bi bi-arrow-up-circle-fill"></i> Prioridad alta</span>}</td>
+                        <td><span class="rec-email">@(string.IsNullOrEmpty(item.CorreoEstado)?"—":item.CorreoEstado)</span></td>
+                        <td><div class="rec-actions">
                             @if(!item.Leido&&!item.Completado){<button class="btn btn-sm btn-outline-secondary" title="Marcar leído" @onclick="() => LeerAsync(item)"><i class="bi bi-envelope-check"></i></button>}
                             @if(item.EsManual&&!item.Completado){<button class="btn btn-sm btn-outline-success" title="Completar" @onclick="() => CompletarAsync(item)"><i class="bi bi-check-lg"></i> Completar</button>}
                             @if(!item.EsManual){<a class="btn btn-sm btn-outline-primary" href="@item.Ruta" @onclick="() => LeerAsync(item)">Ir al módulo</a>}
@@ -88,6 +89,8 @@
 </div>
 
 @code {
+    private BorradorRegistro<RecordatorioNuevo>? _borradorRecordatorio;
+
     private RecordatorioResumen _datos=new();
     private RecordatorioNuevo _form=new();
     private List<UsuarioRecordatorio> _usuarios=[];
@@ -103,16 +106,19 @@
     private async Task CargarAsync(bool recargar)
     {
         _cargando=true;
-        try { _datos=await Recordatorios.ObtenerAsync(recargar); _usuarios=await Recordatorios.UsuariosAsync(); }
+        try { _datos=await Recordatorios.ObtenerAsync(recargar); _usuarios=await Recordatorios.UsuariosAsync(); if (_error) { _error=false; _mensaje=""; } }
+        catch(UnauthorizedAccessException ex){Logger.LogWarning(ex,"Contexto de recordatorios no autorizado.");_datos=new();_usuarios=[];_error=true;_mensaje="No se pudo validar tu empresa y sucursal. Vuelve a ingresar o selecciona una sucursal autorizada.";}
         catch(Exception ex){Logger.LogWarning(ex,"No se pudo cargar recordatorios.");_error=true;_mensaje="No se pudieron cargar los recordatorios. Intenta actualizar.";}
         finally{_cargando=false;}
     }
     private void AbrirNuevo(){_form=new(){Responsable=Session.IdUser};_nuevo=true;_mensaje="";}
     private async Task GuardarAsync()
     {
+        if (_borradorRecordatorio?.PendientePorResolver == true) return;
+
         if(_guardando)return;
         _guardando=true;_mensaje="";
-        try{if(_form.Categoria is not ("Agenda" or "Vacunación" or "Seguimiento"))_form.EnviarCorreo=false;await Recordatorios.CrearAsync(_form);_nuevo=false;_error=false;_mensaje="Recordatorio guardado.";await CargarAsync(false);}
+        try{if(_form.Categoria is not ("Agenda" or "Vacunación" or "Seguimiento"))_form.EnviarCorreo=false;await Recordatorios.CrearAsync(_form);if (_borradorRecordatorio is not null) await _borradorRecordatorio.ConfirmarGuardadoAsync(); _nuevo=false;_error=false;_mensaje="Recordatorio guardado.";await CargarAsync(false);}
         catch(InvalidOperationException ex){_error=true;_mensaje=ex.Message;}
         catch(Exception ex){Logger.LogWarning(ex,"No se pudo guardar recordatorio.");_error=true;_mensaje="No se pudo guardar el recordatorio. Verifica los datos e inténtalo nuevamente.";}
         finally{_guardando=false;}
@@ -125,4 +131,5 @@
     {try{await Recordatorios.MarcarLeidosAsync(Filtrados.Where(x=>!x.Leido).Select(x=>x.Clave));await CargarAsync(false);}catch(Exception ex){Logger.LogWarning(ex,"Recordatorios no marcados.");_error=true;_mensaje="No se pudieron marcar los recordatorios.";} }
     private static string EstadoTexto(RecordatorioItem x)=>x.Completado?"Completado":x.EstaVencido?"Vencido":x.Leido?"Leído":"Pendiente";
     private static string EstadoClase(RecordatorioItem x)=>x.Completado?"text-bg-success":x.EstaVencido?"text-bg-danger":x.Leido?"text-bg-secondary":"text-bg-primary";
+    private static string IconoCategoria(string categoria)=>categoria switch { "Agenda"=>"bi-calendar2-check", "Vacunación"=>"bi-eyedropper", "Seguimiento"=>"bi-heart-pulse", "Hospitalización"=>"bi-hospital", "Facturación"=>"bi-receipt", "Laboratorio"=>"bi-eyedropper", _=>"bi-bell" };
 }

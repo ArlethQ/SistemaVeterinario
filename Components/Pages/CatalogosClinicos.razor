@@ -81,9 +81,10 @@
                     </div>
                 }
 
+                @if (Session.TipoUser == 1) { <BorradorRegistro T="CatalogoAdministrativoDto" @ref="_borradorCatalogo" @bind-Modelo="_edit" Clave="@($"catalogos-clinicos/{_tipo}/{_edit.Id}")" /> }
                 <label>
                     Descripción
-                    <input maxlength="150" @bind="_edit.Descripcion" disabled="@_edit.EsPredeterminado" readonly="@_edit.EsPredeterminado" class="@(_edit.EsPredeterminado ? "bg-light" : "")" placeholder="Descripción del registro" />
+                    <input maxlength="150" @bind="_edit.Descripcion" @bind:event="oninput" disabled="@_edit.EsPredeterminado" readonly="@_edit.EsPredeterminado" class="@(_edit.EsPredeterminado ? "bg-light" : "")" placeholder="Descripción del registro" />
                 </label>
 
                 @if (TipoActual.RequierePadre)
@@ -138,6 +139,8 @@
 }
 
 @code {
+    private BorradorRegistro<CatalogoAdministrativoDto>? _borradorCatalogo;
+
     private bool _autorizado, _cargando = true, _guardando, _error, _confirmandoEliminar;
     private string _tipo = "especies", _mensaje = "";
     private IReadOnlyList<TipoCatalogoAdministrativo> _tipos = [];
@@ -223,6 +226,8 @@
 
     private async Task GuardarAsync()
     {
+        if (_borradorCatalogo?.PendientePorResolver == true) return;
+
         _guardando = true;
         var r = await AdminService.GuardarCatalogoAsync(_tipo, _edit, Session.IdUser);
         _guardando = false;
@@ -230,7 +235,7 @@
         _mensaje = r.Mensaje;
         if (r.Exito)
         {
-            Nuevo();
+            if (_borradorCatalogo is not null) await _borradorCatalogo.ConfirmarGuardadoAsync(); Nuevo();
             _mensaje = r.Mensaje;
             await CargarAsync();
         }
