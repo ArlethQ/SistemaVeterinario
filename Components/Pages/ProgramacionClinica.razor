@@ -40,7 +40,18 @@
 <div class="col-md-2"><label>Vigente desde</label><input type="date" class="form-control" @bind="_horario.VigenciaDesde"/></div><div class="col-md-2"><label>Vigente hasta <small>(vacío = permanente)</small></label><input type="date" class="form-control" @bind="_horario.VigenciaHasta"/></div>
 <div class="col-md-3 align-self-end d-flex gap-2"><SaveButton class="btn btn-primary" OnClick="GuardarHorario">@(_horario.Id>0?"Actualizar":"Guardar")</SaveButton>@if(_horario.Id>0){<button class="btn btn-outline-secondary" @onclick="CancelarHorario">Cancelar</button>}</div>
 </div></div></div>
-<div class="table-responsive"><table class="table table-hover"><thead><tr><th>Profesional</th><th>Día</th><th>Horario</th><th>Consultorio</th><th>Vigencia</th><th>Localidad</th><th></th></tr></thead><tbody>@foreach(var x in _horarios){<tr><td>@(string.IsNullOrWhiteSpace(x.Medico)?"Sin asignar":x.Medico)</td><td>@x.Dia</td><td>@x.Desde - @x.Hasta</td><td>@(string.IsNullOrWhiteSpace(x.Consultorio)?"Sin consultorio":(x.Consultorio.Contains("General", StringComparison.OrdinalIgnoreCase)?x.Consultorio:$"Piso {x.Piso} · {x.Consultorio}"))</td><td>@(x.VigenciaDesde?.ToString("dd/MM/yyyy")??"Inmediata") — @(x.VigenciaHasta?.ToString("dd/MM/yyyy")??"Permanente")</td><td>@x.Localidad</td><td><button class="btn btn-sm btn-outline-primary" @onclick="()=>Editar(x)">Editar</button> <button class="btn btn-sm btn-outline-danger" @onclick="()=>EliminarHorario(x.Id)">Eliminar</button></td></tr>}</tbody></table></div>
+@if (_horario.IdMedico <= 0)
+{
+    <div class="alert alert-light border">Selecciona un profesional para revisar sus turnos.</div>
+}
+else if (!HorariosProfesionalSeleccionado.Any())
+{
+    <div class="alert alert-light border">El profesional seleccionado aún no tiene turnos registrados.</div>
+}
+else
+{
+<div class="table-responsive"><table class="table table-hover"><thead><tr><th>Día</th><th>Horario</th><th>Consultorio</th><th>Vigencia</th><th>Localidad</th><th></th></tr></thead><tbody>@foreach(var x in HorariosProfesionalSeleccionado){<tr><td>@x.Dia</td><td>@x.Desde - @x.Hasta</td><td>@(string.IsNullOrWhiteSpace(x.Consultorio)?"Sin consultorio":(x.Consultorio.Contains("General", StringComparison.OrdinalIgnoreCase)?x.Consultorio:$"Piso {x.Piso} · {x.Consultorio}"))</td><td>@(x.VigenciaDesde?.ToString("dd/MM/yyyy")??"Inmediata") — @(x.VigenciaHasta?.ToString("dd/MM/yyyy")??"Permanente")</td><td>@x.Localidad</td><td><button class="btn btn-sm btn-outline-primary" @onclick="()=>Editar(x)">Editar</button> <button class="btn btn-sm btn-outline-danger" @onclick="()=>EliminarHorario(x.Id)">Eliminar</button></td></tr>}</tbody></table></div>
+}
 }else if(_tab=="excepciones"){
 <div class="card mb-3"><div class="card-body row g-2"><div class="col-md-3"><label>Profesional (Médico / Auxiliar)</label><select class="form-select" value="@_excepcion.IdMedico" @onchange="SeleccionarProfesionalExcepcion"><option value="0">Seleccione</option>@foreach(var x in _medicos){<option value="@x.Id">@x.Descripcion</option>}</select></div><div class="col-md-3"><label>Motivo</label><input class="form-control" @bind="_excepcion.Motivo"/></div><div class="col-md-2"><label>Fecha</label><input type="date" class="form-control" @bind="_excepcion.Fecha"/></div><div class="col-md-1"><label>Desde</label><input class="form-control" @bind="_excepcion.Desde"/></div><div class="col-md-1"><label>Hasta</label><input class="form-control" @bind="_excepcion.Hasta"/></div><div class="col-md-2"><label>Localidad</label><select class="form-select @(_excepcion.IdMedico > 0 && !LocalidadesExcepcionDisponibles.Any() ? "is-invalid" : "")" @bind="_excepcion.IdLocalidad"><option value="0">@(_excepcion.IdMedico > 0 && !LocalidadesExcepcionDisponibles.Any() ? "Sin sucursal asignada" : "Seleccione")</option>@foreach(var x in LocalidadesExcepcionDisponibles){<option value="@x.Id">@x.Descripcion</option>}</select></div><div><SaveButton class="btn btn-primary" OnClick="GuardarExcepcion">Guardar bloqueo</SaveButton></div></div></div>
 <table class="table"><thead><tr><th>Fecha</th><th>Profesional</th><th>Motivo</th><th>Horario</th><th></th></tr></thead><tbody>@foreach(var x in _excepciones.Where(x=>x.Estado=="A")){<tr><td>@x.Fecha.ToString("yyyy-MM-dd")</td><td>@x.Medico</td><td>@x.Motivo</td><td>@x.Desde - @x.Hasta</td><td><button class="btn btn-sm btn-outline-danger" @onclick="()=>DesactivarExcepcion(x.Id)">Desactivar</button></td></tr>}</tbody></table>
@@ -624,6 +635,8 @@ IEnumerable<SelectorClinicoDto> LocalidadesDisponibles =>
         : (_localidadesAsignadas.TryGetValue(_horario.IdMedico, out var ids) && ids.Count > 0
             ? _localidades.Where(l => ids.Contains(l.Id))
             : Enumerable.Empty<SelectorClinicoDto>());
+IEnumerable<HorarioMedicoDto> HorariosProfesionalSeleccionado =>
+    _horarios.Where(h => h.IdMedico == _horario.IdMedico);
 
 IEnumerable<SelectorClinicoDto> LocalidadesExcepcionDisponibles =>
     _excepcion.IdMedico <= 0
