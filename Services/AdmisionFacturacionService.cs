@@ -1123,6 +1123,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
     private async Task<bool> MedicoAtiendeEnLocalidadAsync(int idMedico, int idLocalidad)
     {
         if (idMedico <= 0 || idLocalidad <= 0) return false;
+        if (_session.EsAdministrador && idMedico == _session.IdUser &&
+            await PuedeUsarSucursalAgendaAsync(idLocalidad)) return true;
 
         return await _db.ExecuteScalarAsync<int>(@"
             SELECT COUNT(1)
@@ -2326,7 +2328,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
     public async Task<bool> PuedeVerAgendaCompletaAsync()
     {
-        if (!_session.IsAuthenticated || _session.TipoUser == 2)
+        if (!_session.IsAuthenticated || (_session.TipoUser == 2 && !_session.EsAdministrador))
             return false;
         if (EsRolSinRestriccionSucursal(_session.TipoUser))
             return true;
@@ -2391,6 +2393,16 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             UsuarioSesion = _session.IdUser
         });
         var lista = medicos.ToList();
+        // El administrador puede gestionar citas sin estar registrado como médico.
+        if (_session.EsAdministrador && idLocalidad is > 0 &&
+            await PuedeUsarSucursalAgendaAsync(idLocalidad.Value) && !lista.Any(m => m.Id == _session.IdUser))
+        {
+            var nombre = await _db.ExecuteScalarAsync<string>(
+                "SELECT RTRIM(user_nombre) FROM vt_usuarios WHERE user_numero=@Id AND user_estado='A' AND idEmpresa=(SELECT idEmpresa FROM vt_localidades WHERE loc_id=@Localidad)",
+                new { Id = _session.IdUser, Localidad = idLocalidad.Value });
+            if (!string.IsNullOrWhiteSpace(nombre))
+                lista.Add(new() { Id = _session.IdUser, Descripcion = nombre });
+        }
         if (lista.Count > 0)
         {
             var esps = (await _db.QueryAsync<(int IdUsuario, int IdEspecialidad)>(@"
@@ -2645,7 +2657,9 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             throw new InvalidOperationException("No tiene acceso a la sucursal seleccionada.");
         if (cita.CiNhcl > 0 && !await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(_db, _session, cita.CiNhcl))
             throw new InvalidOperationException("El paciente no pertenece a la empresa de la sesión.");
-        if (!await MedicoAtiendeEnLocalidadAsync(cita.CiUsuario, cita.CiLocalidad))
+        bool administradorSinMedico = _session.EsAdministrador && cita.CiUsuario == _session.IdUser &&
+            await PuedeUsarSucursalAgendaAsync(cita.CiLocalidad);
+        if (!administradorSinMedico && !await MedicoAtiendeEnLocalidadAsync(cita.CiUsuario, cita.CiLocalidad))
             throw new InvalidOperationException("El médico no atiende en la sucursal seleccionada.");
 
         try
@@ -2659,7 +2673,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             if (cita.CiFecha.Date >= ahoraClinica.Date)
             {
                 var slots = await ObtenerSlotsHorarioMedicoAsync(cita.CiUsuario, cita.CiFecha, cita.CiLocalidad);
-                if (!slots.Any(slot => slot.Disponible && slot.Hora == cita.CiHora &&
+                if (!administradorSinMedico && !slots.Any(slot => slot.Disponible && slot.Hora == cita.CiHora &&
                     TimeSpan.TryParse(slot.Hora, out var hora) && cita.CiFecha.Date.Add(hora) >= ahoraClinica))
                     throw new InvalidOperationException("Ese turno ya no está disponible para el médico y la fecha seleccionados.");
             }

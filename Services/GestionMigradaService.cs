@@ -183,13 +183,13 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
             x.Consultorio = "Área General";
         }
 
-        bool tieneLocalidadAsignada = await db.QueryFirstOrDefaultAsync<int>(@"
+        bool esAdministradorPropio = session.EsAdministrador && session.IdUser == idUsuario && session.IdUser == x.IdMedico;
+        bool tieneLocalidadAsignada = esAdministradorPropio || await db.QueryFirstOrDefaultAsync<int>(@"
             SELECT COUNT(1) FROM vt_usuarioLocalidades ul
             WHERE ul.ul_idUsuario = @IdMedico
               AND ul.ul_idLocalidad = @IdLocalidad
               AND ISNULL(ul.ul_estado, 'A') = 'A'",
             new { x.IdMedico, x.IdLocalidad }) > 0;
-
         if (!tieneLocalidadAsignada) return false;
 
         if(x.IdMedico<=0||x.IdLocalidad<=0||string.IsNullOrWhiteSpace(x.Piso)||string.IsNullOrWhiteSpace(x.Consultorio)||!HoraValida(x.Desde,x.Hasta)||x.VigenciaHasta<x.VigenciaDesde) return false;
@@ -201,6 +201,17 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
               AND TRY_CONVERT(time(0),hr_desde)<@Hasta
               AND TRY_CONVERT(time(0),hr_hasta)>@Desde",parametros);
         if(repetido>0)return false;
+        var consultorioOcupado = await db.QueryFirstOrDefaultAsync<int>(@"
+            SELECT COUNT(1) FROM vt_horariosMedicos
+            WHERE hr_id<>@Id AND hr_iduser<>@IdMedico AND hr_localidad=@IdLocalidad
+              AND hr_dia2=@DiaIngles
+              AND UPPER(LTRIM(RTRIM(ISNULL(hr_piso,''))))=UPPER(LTRIM(RTRIM(@Piso)))
+              AND UPPER(LTRIM(RTRIM(ISNULL(hr_consultorio,''))))=UPPER(LTRIM(RTRIM(@Consultorio)))
+              AND TRY_CONVERT(time(0),hr_desde)<@Hasta AND TRY_CONVERT(time(0),hr_hasta)>@Desde
+              AND (hr_vigencia_hasta IS NULL OR @VigenciaDesde IS NULL OR hr_vigencia_hasta>=@VigenciaDesde)
+              AND (@VigenciaHasta IS NULL OR hr_vigencia_desde IS NULL OR hr_vigencia_desde<=@VigenciaHasta)",
+            new { x.Id, x.IdMedico, x.IdLocalidad, x.DiaIngles, Desde=desde, Hasta=hasta, x.Piso, x.Consultorio, x.VigenciaDesde, x.VigenciaHasta });
+        if (consultorioOcupado > 0) return false;
         var sql=x.Id>0?"UPDATE vt_horariosMedicos SET hr_iduser=@IdMedico,hr_dia=@Dia,hr_dia2=@DiaIngles,hr_desde=@Desde,hr_hasta=@Hasta,hr_intervalo=@Intervalo,hr_localidad=@IdLocalidad,hr_piso=@Piso,hr_consultorio=@Consultorio,hr_vigencia_desde=@VigenciaDesde,hr_vigencia_hasta=@VigenciaHasta WHERE hr_id=@Id AND hr_localidad IN (" + AlcanceEmpresaClinica.Localidades + ")":"INSERT INTO vt_horariosMedicos(hr_iduser,hr_dia,hr_dia2,hr_desde,hr_hasta,hr_intervalo,hr_localidad,hr_piso,hr_consultorio,hr_vigencia_desde,hr_vigencia_hasta) VALUES(@IdMedico,@Dia,@DiaIngles,@Desde,@Hasta,@Intervalo,@IdLocalidad,@Piso,@Consultorio,@VigenciaDesde,@VigenciaHasta)";
         var ok=await db.ExecuteAsync(sql,new{x.Id,x.IdMedico,x.Dia,x.DiaIngles,Desde=desde,Hasta=hasta,x.Intervalo,x.IdLocalidad,x.Piso,x.Consultorio,x.VigenciaDesde,x.VigenciaHasta,UsuarioEmpresa=idUsuario})>0;if(ok)await db.RegistrarBitacoraAsync($"Horario médico: {x.IdMedico} {x.Dia}",idUsuario);return ok;
     }
@@ -479,9 +490,9 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         await db.ExecuteScalarAsync<int>(
             "SELECT COUNT(*) FROM dbo.vt_usuarios u JOIN dbo.vt_localidades l ON l.idEmpresa=u.idEmpresa " +
             "WHERE u.user_numero=@Medico AND u.user_estado='A' AND l.loc_id=@Localidad " +
-            "AND l.loc_id IN (" + AlcanceEmpresaClinica.Localidades + ")",
-            new { UsuarioEmpresa = usuario, Medico = medico, Localidad = localidad }) > 0;
-
+            "AND l.loc_id IN (" + AlcanceEmpresaClinica.Localidades + ") " +
+            "AND (@EsAdmin=1 OR EXISTS (SELECT 1 FROM dbo.vt_usuarioLocalidades ul WHERE ul.ul_idUsuario=@Medico AND ul.ul_idLocalidad=@Localidad AND ISNULL(ul.ul_estado,'A')='A'))",
+            new { UsuarioEmpresa = usuario, Medico = medico, Localidad = localidad, EsAdmin = session.EsAdministrador && medico == usuario ? 1 : 0 }) > 0;
     private async Task AsegurarColumnasAnestesiologoCirugiaAsync()
     {
         const string ddl = @"
@@ -896,13 +907,14 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         WHERE u.user_estado='A'
           AND u.idEmpresa IN (" + AlcanceEmpresaClinica.Empresa + @")
           AND (
-              ISNULL(u.user_tipouser_numero,0) IN (2, 11)
+              u.user_numero = @UsuarioSesion
+              OR ISNULL(u.user_tipouser_numero,0) IN (2, 11)
               OR UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%AUXILIAR%'
               OR UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%ENFERMER%'
               OR ISNULL(u.user_esp_numero,0)>0
               OR UPPER(LTRIM(RTRIM(ISNULL(u.user_tipomedico,'')))) IN ('P','L','E')
           )
-        ORDER BY u.user_nombre", new { UsuarioEmpresa = session.IsAuthenticated ? session.IdUser : 0 })).ToList();
+        ORDER BY u.user_nombre", new { UsuarioEmpresa = session.IsAuthenticated ? session.IdUser : 0, UsuarioSesion = session.IsAuthenticated ? session.IdUser : 0 })).ToList();
     public async Task<List<SelectorClinicoDto>> ObtenerLocalidadesSelectorAsync() =>
         (await auth.ObtenerLocalidadesUsuarioAsync(soloEmpresa: true))
             .Select(sede => new SelectorClinicoDto { Id = sede.Id, Descripcion = sede.Descripcion })
