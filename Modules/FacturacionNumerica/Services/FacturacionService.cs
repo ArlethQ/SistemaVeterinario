@@ -932,7 +932,6 @@ namespace Simetric.Services
             bool incluirCatalogoVeterinario = idUsuario >= 1_000_000 || usuariosCuenta.Any(u => u >= 1_000_000);
 
             var habituales = context.Productos
-            var query = context.Productos
                 .AsNoTracking()
                 .Include(p => p.TipoProductoNavigation)
                 .Include(p => p.IdsubtipoNavigation)
@@ -941,7 +940,6 @@ namespace Simetric.Services
                     (backOffice ? p.Idusuario == idUsuario :
                         p.Idempresa == empresa || (p.Idempresa == null && p.Idusuario.HasValue && usuariosCuenta.Contains(p.Idusuario.Value))));
 
-            var empresa = backOffice ? 0 : await TarifasServicio.EmpresaUsuarioAsync(context, idUsuario);
             var visibles = backOffice ? habituales : TarifasServicio.ParaFacturar(context, habituales, empresa, usuariosCuenta);
             var query = visibles.AsNoTracking().Include(p => p.TipoProductoNavigation)
                 .Include(p => p.IdsubtipoNavigation).Where(p => p.Estado != false);
