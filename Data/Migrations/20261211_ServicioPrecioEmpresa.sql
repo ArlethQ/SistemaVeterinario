@@ -1,0 +1,9 @@
+IF OBJECT_ID(N'dbo.SERVICIO_PRECIO_EMPRESA', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.SERVICIO_PRECIO_EMPRESA (
+        IdEmpresa int NOT NULL REFERENCES dbo.EMPRESA(idEmpresa),
+        CodigoProducto int NOT NULL REFERENCES dbo.PRODUCTO(CODIGO),
+        Precio decimal(18,2) NOT NULL CHECK (Precio >= 0),
+        CONSTRAINT PK_SERVICIO_PRECIO_EMPRESA PRIMARY KEY (IdEmpresa, CodigoProducto)
+    );
+END;

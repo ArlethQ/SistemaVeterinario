@@ -908,7 +908,8 @@ namespace Simetric.Services
             bool backOffice = false,
             int? idSucursalStock = null,
             string? tipoFiltro = null,
-            IReadOnlyCollection<int>? codigosPermitidosPorReserva = null)
+            IReadOnlyCollection<int>? codigosPermitidosPorReserva = null,
+            IReadOnlyCollection<int>? codigosProducto = null)
         {
             filtro = (filtro ?? string.Empty).Trim();
             var filtroLower = filtro.ToLowerInvariant();
@@ -925,15 +926,19 @@ namespace Simetric.Services
 
             bool incluirCatalogoVeterinario = idUsuario >= 1_000_000 || usuariosCuenta.Any(u => u >= 1_000_000);
 
-            var query = context.Productos
-                .AsNoTracking()
-                .Include(p => p.TipoProductoNavigation)
-                .Include(p => p.IdsubtipoNavigation)
+            var habituales = context.Productos
                 .Where(p =>
                     (p.Estado == null || p.Estado == true) &&
                     p.Idusuario.HasValue &&
                     (usuariosCuenta.Contains(p.Idusuario.Value) ||
                      (incluirCatalogoVeterinario && p.Idusuario.Value >= 1_000_000)));
+
+            var empresa = backOffice ? 0 : await TarifasServicio.EmpresaUsuarioAsync(context, idUsuario);
+            var visibles = backOffice ? habituales : TarifasServicio.ParaFacturar(context, habituales, empresa, usuariosCuenta);
+            var query = visibles.AsNoTracking().Include(p => p.TipoProductoNavigation)
+                .Include(p => p.IdsubtipoNavigation).Where(p => p.Estado != false);
+            if (codigosProducto != null)
+                query = query.Where(p => codigosProducto.Contains(p.Codigo));
 
             if (tipoFiltroUpper == "SERVICIO")
             {
@@ -998,6 +1003,7 @@ namespace Simetric.Services
                 ? await ordered.ToListAsync()
                 : await ordered.Take(15).ToListAsync();
 
+            if (empresa > 0) await TarifasServicio.AplicarAsync(context, empresa, productos);
             var resultado = productos.Select(MapearAProductoDto).ToList();
             if (stockLibrePorCodigo is not null)
             {
@@ -1022,13 +1028,16 @@ namespace Simetric.Services
                 idUsuario = await ProductoCatalogoScope.ResolverAsync(context, idUsuario, true)
                     ?? throw new InvalidOperationException("No tiene acceso al catálogo de BackOffice.");
 
-            var p = await context.Productos
+            var empresa = backOffice ? 0 : await TarifasServicio.EmpresaUsuarioAsync(context, idUsuario);
+            var habituales = context.Productos.Where(x => x.Idusuario == idUsuario);
+            var visibles = backOffice ? habituales : TarifasServicio.ParaFacturar(context, habituales, empresa,
+                await ObtenerUsuariosCuentaIdsAsync(context, idUsuario));
+            var p = await visibles
                 .AsNoTracking()
                 .Include(x => x.TipoProductoNavigation)
                 .Include(x => x.IdsubtipoNavigation)
                 .Where(x =>
                     (x.Estado == null || x.Estado == true) &&
-                    x.Idusuario == idUsuario &&
                     (
                         x.CodigoPrincipal == filtro ||
                         x.CodAuxiliar == filtro ||
@@ -1042,6 +1051,7 @@ namespace Simetric.Services
             if (p == null)
                 return null;
 
+            if (empresa > 0) await TarifasServicio.AplicarAsync(context, empresa, [p]);
             return MapearAProductoDto(p);
         }
 
@@ -1463,6 +1473,31 @@ namespace Simetric.Services
                         var detallesFueraCatalogo = detalles
                             .Where(d => d.Codproducto > 0 && !codigosValidos.Contains(d.Codproducto))
                             .ToList();
+                        if (!emisor.EsEmisorSistema && codigosCatalogo.Count > 0)
+                        {
+                            var empresaEmisora = emisor.IdEmpresa is > 0 ? emisor.IdEmpresa.Value :
+                                await TarifasServicio.EmpresaUsuarioAsync(context, idUsuario);
+                            var titulares = await ObtenerUsuariosCuentaIdsAsync(context, idUsuario);
+                            var servicios = await TarifasServicio.Catalogo(context).AsNoTracking()
+                                .Where(p => codigosCatalogo.Contains(p.Codigo)).ToListAsync();
+                            var tarifas = await context.ServiciosPreciosEmpresa.AsNoTracking()
+                                .Where(t => t.IdEmpresa == empresaEmisora && codigosCatalogo.Contains(t.CodigoProducto))
+                                .ToDictionaryAsync(t => t.CodigoProducto);
+                            foreach (var servicio in servicios)
+                            {
+                                var propio = servicio.Idempresa.HasValue ? servicio.Idempresa == empresaEmisora :
+                                    titulares.Contains(servicio.Idusuario ?? 0);
+                                tarifas.TryGetValue(servicio.Codigo, out var tarifa);
+                                var baseEmpresa = propio ? servicio.ValorUnitario : tarifa?.Precio;
+                                if (servicio.Estado == false || !baseEmpresa.HasValue)
+                                    throw new InvalidOperationException($"Configure el precio de {servicio.Nombre} para la empresa emisora.");
+                                if (detalles.Where(d => d.Codproducto == servicio.Codigo).Any(d =>
+                                    d.Precioproducto != baseEmpresa && !(propio &&
+                                    (d.Precioproducto == servicio.Precio2 || d.Precioproducto == servicio.Precio3))))
+                                    throw new InvalidOperationException($"El precio de {servicio.Nombre} cambió. Seleccione nuevamente el servicio.");
+                                detallesFueraCatalogo.RemoveAll(d => d.Codproducto == servicio.Codigo);
+                            }
+                        }
                         if (detallesFueraCatalogo.Count > 0)
                         {
                             var precioDocumento = Math.Round(detallesFueraCatalogo[0].Precioproducto, 2, MidpointRounding.AwayFromZero);

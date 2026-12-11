@@ -1,0 +1,43 @@
+using Microsoft.EntityFrameworkCore;
+using Simetric.Data;
+using Simetric.Models;
+
+namespace Simetric.Services;
+
+public static class TarifasServicio
+{
+    internal static async Task<int> EmpresaUsuarioAsync(AppDbContext db, int usuario)
+    {
+        if (usuario > 1000000)
+            return await AlcanceCuentaVeterinaria.ObtenerEmpresaDocumentosAsync(db, usuario);
+        var asignacion = await db.EContaxUsuariosContexto.AsNoTracking().Where(x => x.IdUsuario == usuario)
+            .Select(x => new { x.Estado, x.Suspendido, x.IdEmpresa }).SingleOrDefaultAsync();
+        if (asignacion != null) return asignacion.Estado && !asignacion.Suspendido ? asignacion.IdEmpresa : 0;
+        return await AlcanceCuentaVeterinaria.ObtenerEmpresaDocumentosAsync(db, usuario);
+    }
+
+    public static IQueryable<Producto> Catalogo(AppDbContext db) =>
+        db.Productos.Where(p => p.CatalogoEmisorId == null && (p.Idempresa > 0 || p.Idusuario >= 1000000) &&
+            (p.Tipocompravena == "S" || p.Tipocompravena == "SERVICIO"));
+
+    internal static IQueryable<Producto> ParaFacturar(AppDbContext db, IQueryable<Producto> habituales,
+        int empresa, IReadOnlyCollection<int> titulares)
+    {
+        var catalogo = Catalogo(db).Select(p => p.Codigo);
+        var tarifas = db.ServiciosPreciosEmpresa.Where(t => t.IdEmpresa == empresa).Select(t => t.CodigoProducto);
+        var otros = habituales.Where(p => !catalogo.Contains(p.Codigo)).Select(p => p.Codigo);
+        return db.Productos.Where(p => otros.Contains(p.Codigo) || (catalogo.Contains(p.Codigo) &&
+            ((p.ValorUnitario != null && (p.Idempresa == empresa ||
+                (p.Idempresa == null && titulares.Contains(p.Idusuario.Value)))) || tarifas.Contains(p.Codigo))));
+    }
+
+    internal static async Task AplicarAsync(AppDbContext db, int empresa, List<Producto> productos)
+    {
+        var ids = productos.Select(p => p.Codigo).ToArray();
+        var precios = await db.ServiciosPreciosEmpresa.Where(t => t.IdEmpresa == empresa && ids.Contains(t.CodigoProducto))
+            .ToDictionaryAsync(t => t.CodigoProducto, t => t.Precio);
+        foreach (var p in productos)
+            if (precios.TryGetValue(p.Codigo, out var precio))
+                p.ValorUnitario = precio;
+    }
+}

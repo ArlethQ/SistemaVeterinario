@@ -43,6 +43,7 @@ public class InventarioOperacionesBase : ComponentBase
     protected int ProductoIngresoExternoAgregar;
     protected decimal CantidadIngresoExternoAgregar;
     protected decimal? CostoIngresoExternoAgregar;
+    protected bool IngresoExternoPorUnidadBase;
     protected bool UsarCostoReferencialIngresoExterno;
     protected string? LoteIngresoExternoAgregar;
     protected DateTime? VencimientoIngresoExternoAgregar;
@@ -354,7 +355,7 @@ public class InventarioOperacionesBase : ComponentBase
                 IngresoExternoIdSucursal = IngresoExterno.IdSucursal,
                 IngresoExternoIdBodega = IngresoExterno.IdBodega,
                 IngresoExternoObservacion = IngresoExterno.Observacion,
-                LineasIngresoExterno = LineasIngresoExterno.Select(x => new BorradorIngresoExternoDto(x.CodigoProducto, x.Cantidad, x.CostoReferencial, x.UsarCostoReferencial, x.NumeroLote, x.FechaVencimiento)).ToList(),
+                LineasIngresoExterno = LineasIngresoExterno.Select(x => new BorradorIngresoExternoDto(x.CodigoProducto, x.Cantidad, x.CostoReferencial, x.UsarCostoReferencial, x.NumeroLote, x.FechaVencimiento, x.PorUnidadBase)).ToList(),
                 TransferenciaOrigen = Transferencia.IdSucursalOrigen,
                 TransferenciaDestino = Transferencia.IdSucursalDestino,
                 TransferenciaObservacion = Transferencia.Observacion,
@@ -434,7 +435,7 @@ public class InventarioOperacionesBase : ComponentBase
             IngresoExterno.IdBodega = b.IngresoExternoIdBodega;
             IngresoExterno.Observacion = b.IngresoExternoObservacion;
             LineasIngresoExterno.Clear();
-            foreach (var l in b.LineasIngresoExterno) LineasIngresoExterno.Add(new IngresoExternoLinea(l.CodigoProducto, l.Cantidad, l.CostoReferencial, l.UsarCostoReferencial, l.NumeroLote, l.FechaVencimiento));
+            foreach (var l in b.LineasIngresoExterno) LineasIngresoExterno.Add(new IngresoExternoLinea(l.CodigoProducto, l.Cantidad, l.CostoReferencial, l.UsarCostoReferencial, l.NumeroLote, l.FechaVencimiento, l.PorUnidadBase ?? (l.Cantidad % FactorProducto(l.CodigoProducto) != 0)));
 
             Transferencia.IdSucursalOrigen = b.TransferenciaOrigen;
             Transferencia.IdSucursalDestino = b.TransferenciaDestino;
@@ -492,6 +493,9 @@ public class InventarioOperacionesBase : ComponentBase
 
     protected void CambiarPestana(string pestana)
     {
+        if (Guardando) return;
+        if (PestanaActiva != pestana)
+            LimpiarConteoLotes();
         PestanaActiva = pestana;
         _ = GuardarBorradorLocalAsync();
     }
@@ -591,6 +595,76 @@ public class InventarioOperacionesBase : ComponentBase
             ProductoDevolucionAgregar = 0; CantidadDevolucionAgregar = 0; UnidadDevolucionAgregar = "UNIDAD"; TextoProductoDevolucion = string.Empty;
             await GuardarBorradorLocalAsync();
         }
+    }
+
+    protected List<EContaxConteoLoteDto>? ConteoLotes { get; set; }
+    protected string? ProductoConteoLotes { get; private set; }
+    protected string? ErrorConteoLotes { get; private set; }
+    protected string? MensajeConteoLotes { get; private set; }
+    protected int SucursalCaducidades { get; set; }
+    protected int ProductoCaducidades { get; set; }
+    protected IEnumerable<EContaxInventarioItemDto> ProductosCaducidades =>
+        Dashboard.Items.Where(x => x.IdSucursal == SucursalCaducidades && x.StockActual > 0);
+    private string? _urlConteoLotes;
+    private int _sucursalConteoLotes;
+
+    protected void LimpiarConteoLotes()
+    {
+        ConteoLotes = null;
+        ErrorConteoLotes = MensajeConteoLotes = null;
+    }
+
+    protected void CambiarSucursalCaducidades()
+    {
+        ProductoCaducidades = 0;
+        LimpiarConteoLotes();
+    }
+
+    protected Task ConsultarCaducidadesAsync()
+        => AbrirConteoLotesAsync(SucursalCaducidades, ProductoCaducidades, NombreProducto(ProductoCaducidades));
+
+    protected Task AbrirConteoLotesAsync(LineaToma linea)
+        => AbrirConteoLotesAsync(SucursalToma, linea.CodigoProducto, linea.Nombre);
+
+    private async Task AbrirConteoLotesAsync(int idSucursal, int codigoProducto, string nombreProducto)
+    {
+        if (Guardando) return;
+        Guardando = true;
+        ConteoLotes = null;
+        ErrorConteoLotes = MensajeConteoLotes = null;
+        try
+        {
+            _sucursalConteoLotes = idSucursal;
+            _urlConteoLotes = $"api/e-contax/inventarios/tomas-fisicas/lotes?userId={_usuarioId}&sucursalId={idSucursal}&codigoProducto={codigoProducto}";
+            ProductoConteoLotes = nombreProducto;
+            using var response = await Http.GetAsync(_urlConteoLotes);
+            if (!response.IsSuccessStatusCode) throw new InvalidOperationException(await response.Content.ReadAsStringAsync());
+            ConteoLotes = await response.Content.ReadFromJsonAsync<List<EContaxConteoLoteDto>>() ?? [];
+        }
+        catch (Exception ex) { ErrorConteoLotes = ex.Message; }
+        finally { Guardando = false; }
+    }
+
+    protected async Task GuardarConteoLotesAsync()
+    {
+        if (Guardando || ConteoLotes is null || _urlConteoLotes is null) return;
+        var editandoCaducidades = PestanaActiva == "CADUCIDADES";
+        if (_sucursalConteoLotes != (editandoCaducidades ? SucursalCaducidades : SucursalToma))
+        {
+            ErrorConteoLotes = "La sucursal cambió. Vuelve a abrir el conteo del producto.";
+            return;
+        }
+        Guardando = true;
+        ErrorConteoLotes = null;
+        try
+        {
+            using var response = await Http.PostAsJsonAsync(_urlConteoLotes, ConteoLotes);
+            if (!response.IsSuccessStatusCode) throw new InvalidOperationException(await response.Content.ReadAsStringAsync());
+            MensajeConteoLotes = editandoCaducidades ? "Fechas de caducidad guardadas." : "Conteo por lote guardado. Se conservó el stock total.";
+            ConteoLotes = null;
+        }
+        catch (Exception ex) { ErrorConteoLotes = ex.Message; }
+        finally { Guardando = false; }
     }
 
     protected async Task AplicarTomaAsync()
@@ -784,18 +858,18 @@ public class InventarioOperacionesBase : ComponentBase
     {
         Error = null;
         if (ProductoIngresoExternoAgregar <= 0 || CantidadIngresoExternoAgregar <= 0 ||
-            CantidadIngresoExternoAgregar != decimal.Truncate(CantidadIngresoExternoAgregar) ||
+            (!IngresoExternoPorUnidadBase && CantidadIngresoExternoAgregar != decimal.Truncate(CantidadIngresoExternoAgregar)) ||
             (UsarCostoReferencialIngresoExterno && (CostoIngresoExternoAgregar ?? -1m) < 0))
         {
-            Error = "Selecciona un producto, una cantidad entera de presentaciones y un costo válido.";
+            Error = "Ingresa una cantidad positiva y un costo válido. Los paquetes se ingresan completos.";
             _ = MostrarSwalAsync("warning", "Atención", Error);
             return;
         }
 
         var factor = FactorProducto(ProductoIngresoExternoAgregar);
-        var cantidadBase = CantidadIngresoExternoAgregar * factor;
+        var cantidadBase = CantidadIngresoExternoAgregar * (IngresoExternoPorUnidadBase ? 1m : factor);
         var costoBase = (CostoIngresoExternoAgregar ?? 0m) / factor;
-        LineasIngresoExterno.Add(new IngresoExternoLinea(ProductoIngresoExternoAgregar, cantidadBase, costoBase, UsarCostoReferencialIngresoExterno, LoteIngresoExternoAgregar, VencimientoIngresoExternoAgregar));
+        LineasIngresoExterno.Add(new IngresoExternoLinea(ProductoIngresoExternoAgregar, cantidadBase, costoBase, UsarCostoReferencialIngresoExterno, LoteIngresoExternoAgregar, VencimientoIngresoExternoAgregar, IngresoExternoPorUnidadBase));
         ProductosIngresoRegistrado = [];
         LimpiarEditorIngresoExterno();
         _ = GuardarBorradorLocalAsync();
@@ -810,6 +884,7 @@ public class InventarioOperacionesBase : ComponentBase
         LoteIngresoExternoAgregar = null;
         VencimientoIngresoExternoAgregar = null;
         TextoProductoIngresoExterno = string.Empty;
+        IngresoExternoPorUnidadBase = false;
     }
 
     protected async Task RegistrarIngresoExternoAsync()
@@ -827,7 +902,7 @@ public class InventarioOperacionesBase : ComponentBase
         }
         if (!await ConfirmarSwalAsync("¿Confirmar ingreso externo?", $"Se sumarán <strong>{LineasIngresoExterno.Count}</strong> producto(s) al inventario sin crédito de IVA.", "Sí, registrar ingreso")) return;
         if (IngresoExterno.IdSucursal <= 0) IngresoExterno.IdSucursal = SucursalToma;
-        IngresoExterno.Detalles = LineasIngresoExterno.Select(x => new EContaxInventarioIngresoExternoDetalleDto { CodigoProducto = x.CodigoProducto, Cantidad = x.Cantidad, CostoReferencial = x.CostoReferencial, UsarCostoReferencial = x.UsarCostoReferencial, NumeroLote = x.NumeroLote, FechaVencimiento = x.FechaVencimiento }).ToList();
+        IngresoExterno.Detalles = LineasIngresoExterno.Select(x => new EContaxInventarioIngresoExternoDetalleDto { CodigoProducto = x.CodigoProducto, Cantidad = x.Cantidad, PorUnidadBase = x.PorUnidadBase, CostoReferencial = x.CostoReferencial, UsarCostoReferencial = x.UsarCostoReferencial, NumeroLote = x.NumeroLote, FechaVencimiento = x.FechaVencimiento }).ToList();
         await EjecutarAsync($"api/e-contax/inventarios/ingreso-externo?userId={_usuarioId}", IngresoExterno, () =>
         {
             ProductosIngresoRegistrado = IngresoExterno.Detalles.Select(x => x.CodigoProducto).Distinct().ToList();
@@ -1040,10 +1115,22 @@ public class InventarioOperacionesBase : ComponentBase
         public decimal Cantidad { get; set; }
     }
 
+    protected string TextoCantidadIngresoExterno(IngresoExternoLinea linea)
+    {
+        var factor = FactorProducto(linea.CodigoProducto);
+        if (linea.PorUnidadBase || factor <= 1m)
+            return $"{linea.Cantidad:0.####} {UnidadProducto(linea.CodigoProducto)}";
+        var paquetes = linea.Cantidad / factor;
+        return $"{paquetes:0.####} {(paquetes == 1m ? "paquete" : "paquetes")}";
+    }
+
     protected sealed class IngresoExternoLinea
     {
-        public IngresoExternoLinea(int codigoProducto, decimal cantidad, decimal costoReferencial, bool usarCostoReferencial, string? numeroLote, DateTime? fechaVencimiento)
+        public bool PorUnidadBase { get; }
+
+        public IngresoExternoLinea(int codigoProducto, decimal cantidad, decimal costoReferencial, bool usarCostoReferencial, string? numeroLote, DateTime? fechaVencimiento, bool porUnidadBase)
         {
+            PorUnidadBase = porUnidadBase;
             CodigoProducto = codigoProducto;
             Cantidad = cantidad;
             CostoReferencial = costoReferencial;
@@ -1060,7 +1147,7 @@ public class InventarioOperacionesBase : ComponentBase
     }
 
     private sealed record BorradorLineaDto(int CodigoProducto, decimal Cantidad);
-    private sealed record BorradorIngresoExternoDto(int CodigoProducto, decimal Cantidad, decimal CostoReferencial, bool UsarCostoReferencial, string? NumeroLote, DateTime? FechaVencimiento);
+    private sealed record BorradorIngresoExternoDto(int CodigoProducto, decimal Cantidad, decimal CostoReferencial, bool UsarCostoReferencial, string? NumeroLote, DateTime? FechaVencimiento, bool? PorUnidadBase = null);
     private sealed record BorradorTomaDto(int CodigoProducto, decimal StockContado, string? NumeroLote, DateTime? FechaVencimiento);
     private sealed class OperacionesBorradorLocalDto
     {

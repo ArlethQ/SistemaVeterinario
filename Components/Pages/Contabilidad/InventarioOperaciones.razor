@@ -35,6 +35,7 @@
             <button type="button" class="inventory-tab @(PestanaActiva == "TRANSFERENCIA" ? "is-active" : "")" @onclick='() => CambiarPestana("TRANSFERENCIA")'><i class="ri-arrow-left-right-line"></i> Transferencias</button>
             <button type="button" class="inventory-tab @(PestanaActiva == "DEVOLUCION" ? "is-active" : "")" @onclick='() => CambiarPestana("DEVOLUCION")'><i class="ri-arrow-go-back-line"></i> Devolución proveedor</button>
             <button type="button" class="inventory-tab @(PestanaActiva == "TOMA_FISICA" ? "is-active" : "")" @onclick='() => CambiarPestana("TOMA_FISICA")'><i class="ri-clipboard-line"></i> Toma física</button>
+            <button type="button" class="inventory-tab @(PestanaActiva == "CADUCIDADES" ? "is-active" : "")" @onclick='() => CambiarPestana("CADUCIDADES")'><i class="ri-calendar-event-line"></i> Caducidades</button>
             <button type="button" class="inventory-tab @(PestanaActiva == "RESERVA" ? "is-active" : "")" @onclick='() => CambiarPestana("RESERVA")'><i class="ri-bookmark-3-line"></i> Reservar stock</button>
             <button type="button" class="inventory-tab @(PestanaActiva == "REVALORIZACION" ? "is-active" : "")" @onclick='() => CambiarPestana("REVALORIZACION")'><i class="ri-price-tag-3-line"></i> Revalorizar costo</button>
         </div>
@@ -158,8 +159,16 @@
                             }
                         </div>
                     </label>
-                    <label><span>Presentación</span><input value="@(FactorProducto(ProductoIngresoExternoAgregar) > 1m ? EtiquetaPaquete(ProductoIngresoExternoAgregar) : EtiquetaUnidad(ProductoIngresoExternoAgregar))" readonly /></label>
-                    <label><span>Cantidad de presentaciones <b class="text-danger">*</b></span><input type="number" min="1" step="1" @bind="CantidadIngresoExternoAgregar" /></label>
+                    <label><span>Presentación</span>
+                        <select @bind="IngresoExternoPorUnidadBase" disabled="@(FactorProducto(ProductoIngresoExternoAgregar) <= 1m)">
+                            <option value="false">@(FactorProducto(ProductoIngresoExternoAgregar) > 1m ? EtiquetaPaquete(ProductoIngresoExternoAgregar) : EtiquetaUnidad(ProductoIngresoExternoAgregar))</option>
+                            @if (FactorProducto(ProductoIngresoExternoAgregar) > 1m)
+                            {
+                                <option value="true">@EtiquetaUnidad(ProductoIngresoExternoAgregar)</option>
+                            }
+                        </select>
+                    </label>
+                    <label><span>@(IngresoExternoPorUnidadBase ? $"Cantidad en {UnidadProducto(ProductoIngresoExternoAgregar)}" : "Cantidad de presentaciones") <b class="text-danger">*</b></span><input type="number" min="@(IngresoExternoPorUnidadBase ? "0.0001" : "1")" step="@(IngresoExternoPorUnidadBase ? "0.0001" : "1")" @bind="CantidadIngresoExternoAgregar" /></label>
                     <label>
                         <span class="d-flex align-items-center gap-2">
                             <input type="checkbox" style="width:auto;" @bind="UsarCostoReferencialIngresoExterno" @bind:after="OnCambioUsarCostoReferencial" />
@@ -177,7 +186,7 @@
                 </div>
                 @if (LineasIngresoExterno.Count > 0)
                 {
-                    <div class="inventory-table-wrap mt-3"><table class="table inventory-table mb-0"><thead><tr><th>Producto</th><th class="text-end">Cantidad</th><th class="text-end">Costo por presentación</th><th>Lote</th><th>Vencimiento</th><th></th></tr></thead><tbody>@foreach (var linea in LineasIngresoExterno){<tr @key="linea"><td>@NombreProducto(linea.CodigoProducto)</td><td class="text-end">@(linea.Cantidad / FactorProducto(linea.CodigoProducto)).ToString("0.####")</td><td class="text-end">@(linea.UsarCostoReferencial ? (linea.CostoReferencial * FactorProducto(linea.CodigoProducto)).ToString("N4") : "Mantiene promedio")</td><td>@(linea.NumeroLote ?? "-")</td><td>@(linea.FechaVencimiento.HasValue ? linea.FechaVencimiento.Value.ToString("dd/MM/yyyy") : "-")</td><td class="text-end"><button type="button" class="inventory-icon-button" @onclick="() => QuitarLineaIngresoExterno(linea)"><i class="ri-delete-bin-line"></i></button></td></tr>}</tbody></table></div>
+                    <div class="inventory-table-wrap mt-3"><table class="table inventory-table mb-0"><thead><tr><th>Producto</th><th class="text-end">Cantidad</th><th class="text-end">Costo por presentación</th><th>Lote</th><th>Vencimiento</th><th></th></tr></thead><tbody>@foreach (var linea in LineasIngresoExterno){<tr @key="linea"><td>@NombreProducto(linea.CodigoProducto)</td><td class="text-end">@TextoCantidadIngresoExterno(linea)</td><td class="text-end">@(linea.UsarCostoReferencial ? (linea.CostoReferencial * FactorProducto(linea.CodigoProducto)).ToString("N4") : "Mantiene promedio")</td><td>@(linea.NumeroLote ?? "-")</td><td>@(linea.FechaVencimiento.HasValue ? linea.FechaVencimiento.Value.ToString("dd/MM/yyyy") : "-")</td><td class="text-end"><button type="button" class="inventory-icon-button" @onclick="() => QuitarLineaIngresoExterno(linea)"><i class="ri-delete-bin-line"></i></button></td></tr>}</tbody></table></div>
                     <div class="inventory-operation-footer mt-3">
                         <span class="small text-muted">@LineasIngresoExterno.Count producto(s) listo(s) para ingresar</span>
                         <button class="inventory-primary-btn" type="button" @onclick="RegistrarIngresoExternoAsync" disabled="@Guardando">Registrar ingreso externo</button>
@@ -280,7 +289,49 @@
                 </div>
                 @if (LineasToma.Count > 0)
                 {
-                    <div class="inventory-table-wrap"><table class="table inventory-table mb-0"><thead><tr><th>Producto</th><th class="text-end">Sistema</th><th class="text-end">Conteo físico</th><th>Lote</th><th>Vencimiento</th><th class="text-end">Diferencia</th></tr></thead><tbody>@foreach (var linea in LineasTomaPaginadas){<tr @key="linea.CodigoProducto"><td>@linea.Nombre</td><td class="text-end">@linea.StockSistema.ToString("N2")</td><td class="text-end"><input class="inventory-count-input" type="number" min="0" step="0.01" @bind="linea.StockContado" @bind:after="GuardarBorradorLocalAsync" /></td><td><input class="inventory-count-input" @bind="linea.NumeroLote" @bind:after="GuardarBorradorLocalAsync" maxlength="80" placeholder="Opcional" /></td><td><input class="inventory-count-input" type="date" min="@DateTime.Today.AddDays(1).ToString("yyyy-MM-dd")" @bind="linea.FechaVencimiento" @bind:after="GuardarBorradorLocalAsync" /></td><td class="text-end">@((linea.StockContado - linea.StockSistema).ToString("N2"))</td></tr>}</tbody></table></div>
+                    <div class="inventory-table-wrap"><table class="table inventory-table mb-0"><thead><tr><th>Producto</th><th>Lotes existentes</th><th class="text-end">Sistema</th><th class="text-end">Conteo físico</th><th>Lote</th><th>Vencimiento</th><th class="text-end">Diferencia</th></tr></thead><tbody>@foreach (var linea in LineasTomaPaginadas){<tr @key="linea.CodigoProducto"><td>@linea.Nombre</td><td><button type="button" class="inventory-secondary-btn" disabled="@Guardando" @onclick="() => AbrirConteoLotesAsync(linea)">Editar lotes</button></td><td class="text-end">@linea.StockSistema.ToString("N2")</td><td class="text-end"><input class="inventory-count-input" type="number" min="0" step="0.01" @bind="linea.StockContado" @bind:after="GuardarBorradorLocalAsync" /></td><td><input class="inventory-count-input" @bind="linea.NumeroLote" @bind:after="GuardarBorradorLocalAsync" maxlength="80" placeholder="Opcional" /></td><td><input class="inventory-count-input" type="date" min="@DateTime.Today.AddDays(1).ToString("yyyy-MM-dd")" @bind="linea.FechaVencimiento" @bind:after="GuardarBorradorLocalAsync" /></td><td class="text-end">@((linea.StockContado - linea.StockSistema).ToString("N2"))</td></tr>}</tbody></table></div>
+                    @if (MensajeConteoLotes is not null)
+                    {
+                        <div class="alert alert-success mt-3" role="status">@MensajeConteoLotes</div>
+                    }
+                    @if (ErrorConteoLotes is not null)
+                    {
+                        <div class="alert alert-danger mt-3" role="alert">@ErrorConteoLotes</div>
+                    }
+                    @if (ConteoLotes is { } lotes)
+                    {
+                        <section class="mt-3" aria-label="Conteo por lote">
+                            <h4>Conteo por lote · @ProductoConteoLotes</h4>
+                            @if (lotes.Count == 0)
+                            {
+                                <p>No hay lotes con saldo para redistribuir.</p>
+                            }
+                            else
+                            {
+                                <p>Total contado @lotes.Sum(lote => lote.StockContado).ToString("0.####") de @lotes.Sum(lote => lote.StockSistema).ToString("0.####")</p>
+                                <div class="inventory-table-wrap">
+                                    <table class="table inventory-table mb-0">
+                                        <thead><tr><th>Lote</th><th>Vencimiento</th><th>Saldo actual</th><th>Saldo contado</th></tr></thead>
+                                        <tbody>
+                                            @foreach (var lote in lotes)
+                                            {
+                                                <tr @key="lote.IdLote">
+                                                    <td>@(lote.NumeroLote ?? $"#{lote.IdLote}")</td>
+                                                    <td>@(lote.FechaVencimiento?.ToString("dd/MM/yyyy") ?? "Sin fecha")</td>
+                                                    <td>@lote.StockSistema.ToString("0.####")</td>
+                                                    <td><input class="inventory-count-input" aria-label="@($"Saldo contado del lote {lote.NumeroLote ?? lote.IdLote.ToString()}")" type="number" min="0" step="0.0001" @bind="lote.StockContado" disabled="@Guardando" /></td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            }
+                            <div class="inventory-operation-footer mt-3">
+                                <button type="button" class="inventory-secondary-btn" @onclick="() => ConteoLotes = null" disabled="@Guardando">Cerrar</button>
+                                <button type="button" class="inventory-primary-btn" @onclick="GuardarConteoLotesAsync" disabled="@(Guardando || lotes.Count == 0 || lotes.Any(lote => lote.StockContado < 0) || lotes.Sum(lote => lote.StockContado) != lotes.Sum(lote => lote.StockSistema))">Guardar conteo por lote</button>
+                            </div>
+                        </section>
+                    }
                     <div class="inventory-operation-footer mt-3">
                         <span class="small text-muted">Página @PaginaToma de @TotalPaginasToma (@LineasTomaFiltradas.Count productos)</span>
                         <div class="inventory-operation-buttons">
@@ -291,6 +342,74 @@
                     <div class="inventory-operation-footer"><input placeholder="Observación de la toma" @bind="ObservacionToma" maxlength="500" /><SaveButton class="inventory-primary-btn" Type="button" OnClick="AplicarTomaAsync" Disabled="@Guardando">Aplicar toma física</SaveButton></div>
                 }
                 else { <span class="inventory-operation-empty">Seleccione una sucursal con productos inventariables.</span> }
+            </section>
+        }
+        else if (PestanaActiva == "CADUCIDADES")
+        {
+            <section class="inventory-operation-card">
+                <div class="inventory-operation-title">
+                    <i class="ri-calendar-event-line"></i>
+                    <div><h3>Caducidades por lote</h3><span>Selecciona un producto para corregir las fechas de sus lotes con saldo.</span></div>
+                </div>
+                <div class="inventory-form-grid">
+                    <label><span>Sucursal</span>
+                        <select @bind="SucursalCaducidades" @bind:after="CambiarSucursalCaducidades" disabled="@Guardando">
+                            <option value="0">Seleccione sucursal</option>
+                            @foreach (var sucursal in Sucursales)
+                            {
+                                <option value="@sucursal.IdSucursal">@sucursal.Nombre</option>
+                            }
+                        </select>
+                    </label>
+                    <label><span>Producto</span>
+                        <select @bind="ProductoCaducidades" @bind:after="LimpiarConteoLotes" disabled="@(Guardando || SucursalCaducidades <= 0)">
+                            <option value="0">Seleccione producto</option>
+                            @foreach (var producto in ProductosCaducidades)
+                            {
+                                <option value="@producto.CodigoProducto">@producto.NombreProducto (@producto.CodigoPrincipal)</option>
+                            }
+                        </select>
+                    </label>
+                    <div class="d-flex align-items-end">
+                        <button type="button" class="inventory-secondary-btn" @onclick="ConsultarCaducidadesAsync"
+                                disabled="@(Guardando || ProductoCaducidades <= 0)">Consultar lotes</button>
+                    </div>
+                </div>
+                @if (MensajeConteoLotes is not null)
+                {
+                    <div class="alert alert-success mt-3" role="status">@MensajeConteoLotes</div>
+                }
+                @if (ErrorConteoLotes is not null)
+                {
+                    <div class="alert alert-danger mt-3" role="alert">@ErrorConteoLotes</div>
+                }
+                @if (ConteoLotes is { Count: 0 })
+                {
+                    <p class="mt-3">El producto no tiene lotes con saldo.</p>
+                }
+                else if (ConteoLotes is { } lotes)
+                {
+                    <div class="inventory-table-wrap mt-3">
+                        <table class="table inventory-table mb-0">
+                            <thead><tr><th>Lote</th><th>Saldo</th><th>Fecha registrada</th><th>Fecha de caducidad</th></tr></thead>
+                            <tbody>
+                                @foreach (var lote in lotes)
+                                {
+                                    <tr @key="lote.IdLote">
+                                        <td>@(lote.NumeroLote ?? "Sin número") · #@lote.IdLote</td>
+                                        <td>@lote.StockSistema.ToString("0.####") @UnidadProducto(ProductoCaducidades)</td>
+                                        <td>@(lote.FechaVencimiento?.ToString("dd/MM/yyyy") ?? "Sin fecha")</td>
+                                        <td><input type="date" aria-label="@($"Caducidad del lote {lote.IdLote}")" @bind="lote.FechaVencimientoEditada" disabled="@Guardando" /></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="inventory-operation-footer mt-3">
+                        <button type="button" class="inventory-primary-btn" @onclick="GuardarConteoLotesAsync"
+                                disabled="@(Guardando || lotes.All(lote => lote.FechaVencimientoEditada?.Date == lote.FechaVencimiento?.Date))">Guardar caducidades</button>
+                    </div>
+                }
             </section>
         }
         else if (PestanaActiva == "RESERVA")

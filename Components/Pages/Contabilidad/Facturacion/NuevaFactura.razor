@@ -4470,7 +4470,11 @@
 
             if (frecuentes.Any())
             {
-                productosFrecuentesCliente = frecuentes;
+                var codigos = frecuentes.Where(p => p.Codproducto > 0).Select(p => p.Codproducto).ToArray();
+                var actuales = (await FacturacionService.BuscarProductosFiltroAsync(UsuarioProductos, string.Empty,
+                    EsContextoBackOffice, codigosProducto: codigos)).ToDictionary(p => p.Codproducto);
+                productosFrecuentesCliente = frecuentes.Where(p => p.Codproducto <= 0 || actuales.ContainsKey(p.Codproducto))
+                    .Select(p => p.Codproducto > 0 ? actuales[p.Codproducto] : p).ToList();
             }
         }
         catch

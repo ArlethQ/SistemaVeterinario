@@ -3,11 +3,14 @@ using HosvetKardex.Web.Models;
 using Microsoft.EntityFrameworkCore;
 using Simetric.Data;
 using Simetric.Models;
+using Simetric.Services;
 
 namespace HosvetKardex.Web.Services;
 
 public interface IEFactCatalogService
 {
+    Task<List<ServicioCompartidoDto>> ObtenerServiciosCompartidosAsync();
+    Task GuardarTarifaCompartidaAsync(int codigo, decimal? precio);
     Task<List<CatalogoOperativoDto>> ObtenerCategoriasAsync();
     Task<List<CatalogoOperativoDto>> ObtenerSubcategoriasAsync();
     Task<List<CatalogoOperativoDto>> ObtenerProductosAsync();
@@ -18,6 +21,9 @@ public interface IEFactCatalogService
     Task<bool> GuardarProductoAsync(CatalogoOperativoDto item);
     Task<bool> EliminarProductoAsync(int codigo);
 }
+
+public sealed record ServicioCompartidoDto(int Codigo, string Nombre, string? CodigoPrincipal, decimal? Precio,
+    string? CodigoImpuesto, string? PorcentajeImpuesto);
 
 /// <summary>
 /// Catálogo local de productos y servicios. Usa exclusivamente la base integrada
@@ -31,6 +37,53 @@ public sealed class EFactCatalogService(
 {
     private int UsuarioFacturacion => 1_000_000 + (session.Localidad > 0 ? session.Localidad : 1);
     private const string CategoriaTransfusiones = "Transfusiones sanguíneas";
+
+    private async Task<(int Empresa, IQueryable<Producto> Servicios)> ServiciosDeOtrasEmpresasAsync(AppDbContext db)
+    {
+        var titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(clinica, session);
+        var empresa = await ObtenerEmpresaAsync();
+        if (empresa <= 0 || !titulares.Contains(UsuarioFacturacion))
+            throw new InvalidOperationException("Se requiere acceso al catálogo de la empresa.");
+        var servicios = TarifasServicio.Catalogo(db).Where(p => p.Estado != false &&
+            (p.Idempresa != null ? p.Idempresa != empresa : !titulares.Contains(p.Idusuario.Value)));
+        return (empresa, servicios);
+    }
+
+    public async Task<List<ServicioCompartidoDto>> ObtenerServiciosCompartidosAsync()
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var (empresa, servicios) = await ServiciosDeOtrasEmpresasAsync(db);
+        return await servicios.OrderBy(p => p.Nombre).ThenBy(p => p.Codigo)
+            .Select(p => new ServicioCompartidoDto(p.Codigo, p.Nombre ?? "", p.CodigoPrincipal,
+                db.ServiciosPreciosEmpresa.Where(t => t.IdEmpresa == empresa && t.CodigoProducto == p.Codigo)
+                    .Select(t => (decimal?)t.Precio).SingleOrDefault(),
+                p.Codigoimpuesto, p.Porcentajeimpuesto)).ToListAsync();
+    }
+
+    public async Task GuardarTarifaCompartidaAsync(int codigo, decimal? precio)
+    {
+        if (session.TipoUser != 1)
+            throw new InvalidOperationException("Se requiere permiso para editar el precio de la empresa.");
+        if (precio is < 0 or > 99999999.99m || (precio.HasValue && decimal.Round(precio.Value, 2) != precio))
+            throw new InvalidOperationException("Ingrese un precio válido con hasta dos decimales.");
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var (empresa, servicios) = await ServiciosDeOtrasEmpresasAsync(db);
+        if (!await servicios.AnyAsync(p => p.Codigo == codigo))
+            throw new InvalidOperationException("El servicio seleccionado ya no está disponible.");
+        if (precio is decimal valor)
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                MERGE dbo.SERVICIO_PRECIO_EMPRESA WITH (HOLDLOCK) AS destino
+                USING (SELECT {empresa} AS empresa, {codigo} AS producto, {valor} AS precio) AS origen
+                ON destino.IdEmpresa = origen.empresa AND destino.CodigoProducto = origen.producto
+                WHEN MATCHED THEN UPDATE SET Precio = origen.precio
+                WHEN NOT MATCHED THEN INSERT (IdEmpresa, CodigoProducto, Precio)
+                    VALUES (origen.empresa, origen.producto, origen.precio);
+                """);
+        }
+        else await db.ServiciosPreciosEmpresa.Where(t => t.IdEmpresa == empresa && t.CodigoProducto == codigo)
+            .ExecuteDeleteAsync();
+    }
 
     private Task<int> ObtenerEmpresaAsync() => clinica.QueryFirstOrDefaultAsync<int>(
         AlcanceEmpresaClinica.Empresa, new { UsuarioEmpresa = session.IdUser });

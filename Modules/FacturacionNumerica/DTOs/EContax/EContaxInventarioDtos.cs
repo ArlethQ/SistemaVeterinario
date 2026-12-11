@@ -46,8 +46,12 @@ public sealed class EContaxInventarioDashboardDto
     public List<EContaxInventarioItemDto> Items { get; set; } = new();
 }
 
+public sealed record EContaxLoteDescontadoDto(long IdLote, string? NumeroLote, decimal Cantidad);
+
 public sealed class EContaxInventarioMovimientoDto
 {
+    public string? UnidadMedida { get; set; }
+    public List<EContaxLoteDescontadoDto> LotesDescontados { get; set; } = [];
     public long IdMovimiento { get; set; }
     public int IdUsuario { get; set; }
     public string? NombreUsuario { get; set; }
@@ -140,6 +144,12 @@ public sealed class EContaxInventarioTomaFisicaDetalleDto
     public DateTime? FechaVencimiento { get; set; }
 }
 
+public sealed record EContaxConteoLoteDto(long IdLote, string? NumeroLote, DateTime? FechaVencimiento, decimal StockSistema)
+{
+    public decimal StockContado { get; set; } = StockSistema;
+    public DateTime? FechaVencimientoEditada { get; set; } = FechaVencimiento;
+}
+
 public sealed class EContaxInventarioReservaDto
 {
     public int CodigoProducto { get; set; }
@@ -183,6 +193,9 @@ public sealed class EContaxInventarioReporteFiltroDto
 
 public sealed class EContaxInventarioReporteMovimientoDto
 {
+    public long IdMovimiento { get; set; }
+    public string? UnidadMedida { get; set; }
+    public List<EContaxLoteDescontadoDto> LotesDescontados { get; set; } = [];
     public DateTime FechaMovimiento { get; set; }
     public int IdUsuario { get; set; }
     public string? NombreUsuario { get; set; }
@@ -287,6 +300,7 @@ public sealed class EContaxInventarioMermaDto
 
 public sealed class EContaxInventarioIngresoExternoDetalleDto
 {
+    public bool PorUnidadBase { get; set; }
     public int CodigoProducto { get; set; }
     public decimal Cantidad { get; set; }
     public decimal CostoReferencial { get; set; }

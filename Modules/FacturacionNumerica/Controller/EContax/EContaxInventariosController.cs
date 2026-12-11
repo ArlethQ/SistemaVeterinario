@@ -137,6 +137,20 @@ public sealed class EContaxInventariosController : EContaxApiControllerBase
         catch (InvalidOperationException ex) { return BadRequest(ex.Message); }
     }
 
+    [HttpGet("tomas-fisicas/lotes")]
+    public async Task<IActionResult> ConsultarLotesToma(int userId, int sucursalId, int codigoProducto)
+    {
+        try { return Ok(await _inventario.ConsultarLotesTomaAsync(userId, sucursalId, codigoProducto)); }
+        catch (InvalidOperationException ex) { return BadRequest(ex.Message); }
+    }
+
+    [HttpPost("tomas-fisicas/lotes")]
+    public async Task<IActionResult> RedistribuirLotesToma(int userId, int sucursalId, int codigoProducto, [FromBody] List<EContaxConteoLoteDto> conteos)
+    {
+        try { return Ok(await _inventario.RedistribuirLotesTomaAsync(userId, sucursalId, codigoProducto, conteos)); }
+        catch (InvalidOperationException ex) { return BadRequest(ex.Message); }
+    }
+
     [HttpPost("reservas")]
     public async Task<IActionResult> Reservar(
         [FromQuery] int userId, [FromBody] EContaxInventarioReservaDto model)

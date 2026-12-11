@@ -257,6 +257,7 @@ public sealed class EContaxInventarioService
             select new EContaxInventarioMovimientoDto
             {
                 IdMovimiento = movimiento.IdMovimiento,
+                UnidadMedida = producto.UnidadMedida,
                 IdUsuario = movimiento.IdUsuario,
                 NombreUsuario = usuario == null ? null : (usuario.Nombres + " " + usuario.Apellidos),
                 FechaMovimiento = movimiento.FechaMovimiento,
@@ -274,6 +275,12 @@ public sealed class EContaxInventarioService
                 EvidenciaRuta = movimiento.EvidenciaRuta,
                 PdfRuta = movimiento.PdfRuta
             }).ToListAsync();
+
+        var lotesDescontados = await ConsultarLotesDescontadosAsync(context, userContext.IdEmpresa,
+            movimientos.Where(x => x.TipoMovimiento is "MERMA" or "AUTOCONSUMO").Select(x => x.IdMovimiento).ToArray());
+        foreach (var movimiento in movimientos)
+            if (lotesDescontados.TryGetValue(movimiento.IdMovimiento, out var lotes))
+                movimiento.LotesDescontados = lotes;
 
         string? nombreBodegaKardex = null;
         int? idBodegaKardex = null;
@@ -892,6 +899,8 @@ public sealed class EContaxInventarioService
             .Take(10000)
             .Select(x => new EContaxInventarioReporteMovimientoDto
             {
+                IdMovimiento = x.movimiento.IdMovimiento,
+                UnidadMedida = x.producto.UnidadMedida,
                 FechaMovimiento = x.movimiento.FechaMovimiento,
                 IdUsuario = x.movimiento.IdUsuario,
                 NombreUsuario = x.usuario == null ? null : (x.usuario.Nombres + " " + x.usuario.Apellidos),
@@ -914,6 +923,12 @@ public sealed class EContaxInventarioService
                 PdfRuta = x.movimiento.PdfRuta
             })
             .ToListAsync();
+
+        var lotesDescontados = await ConsultarLotesDescontadosAsync(context, actor.IdEmpresa,
+            movimientos.Where(x => x.TipoMovimiento is "MERMA" or "AUTOCONSUMO").Select(x => x.IdMovimiento).ToArray());
+        foreach (var movimiento in movimientos)
+            if (lotesDescontados.TryGetValue(movimiento.IdMovimiento, out var lotes))
+                movimiento.LotesDescontados = lotes;
 
         return new EContaxInventarioReporteDto
         {
@@ -1070,6 +1085,69 @@ public sealed class EContaxInventarioService
         });
     }
 
+    public async Task<List<EContaxConteoLoteDto>> ConsultarLotesTomaAsync(int userId, int sucursalId, int codigoProducto)
+    {
+        await _seguridad.ExigirAccionAsync(userId, EContaxRoutes.Inventarios, EContaxAccion.Editar);
+        await using var context = await _dbFactory.CreateDbContextAsync();
+        var actor = await _tenant.GetContextAsync(context, userId);
+        ExigirAdminEmpresa(actor);
+        var sucursal = ResolverSucursalUnica(actor, await _tenant.GetSucursalesEmpresaAsync(context, actor.IdEmpresa), sucursalId);
+        return await LotesParaConteo(context, actor.IdEmpresa, sucursal.IdSucursal, codigoProducto).AsNoTracking()
+            .OrderBy(x => x.FechaVencimiento ?? DateTime.MaxValue).ThenBy(x => x.FechaIngreso).ThenBy(x => x.IdLote)
+            .Select(x => new EContaxConteoLoteDto(x.IdLote, x.NumeroLote, x.FechaVencimiento, x.CantidadDisponible))
+            .ToListAsync();
+    }
+
+    public async Task<EContaxInventarioOperacionResultadoDto> RedistribuirLotesTomaAsync(
+        int userId, int sucursalId, int codigoProducto, List<EContaxConteoLoteDto> conteos)
+    {
+        await _seguridad.ExigirAccionAsync(userId, EContaxRoutes.Inventarios, EContaxAccion.Editar);
+        if (conteos.Count == 0 || conteos.Select(x => x.IdLote).Distinct().Count() != conteos.Count ||
+            conteos.Any(x => x.StockContado < 0 || decimal.Round(x.StockContado, 4) != x.StockContado))
+            throw new InvalidOperationException("Los conteos por lote deben ser únicos, no negativos y tener como máximo cuatro decimales.");
+
+        await using var strategyContext = await _dbFactory.CreateDbContextAsync();
+        return await strategyContext.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var context = await _dbFactory.CreateDbContextAsync();
+            await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            var actor = await _tenant.GetContextAsync(context, userId);
+            ExigirAdminEmpresa(actor);
+            var sucursal = ResolverSucursalUnica(actor, await _tenant.GetSucursalesEmpresaAsync(context, actor.IdEmpresa), sucursalId);
+            var existencia = await ObtenerExistenciaAsync(context, actor.IdEmpresa, sucursal.IdSucursal, codigoProducto);
+            var lotes = await LotesParaConteo(context, actor.IdEmpresa, sucursal.IdSucursal, codigoProducto).ToDictionaryAsync(x => x.IdLote);
+            if (lotes.Count != conteos.Count || conteos.Any(x => !lotes.TryGetValue(x.IdLote, out var lote) ||
+                    lote.CantidadDisponible != x.StockSistema || lote.FechaVencimiento != x.FechaVencimiento))
+                throw new InvalidOperationException("El saldo o vencimiento de los lotes cambió. Vuelve a consultar el producto.");
+            if (lotes.Values.Sum(x => x.CantidadDisponible) != existencia.StockActual ||
+                conteos.Sum(x => x.StockContado) != existencia.StockActual)
+                throw new InvalidOperationException("La suma de los lotes debe coincidir con el stock actual del producto.");
+
+            var cambios = conteos.Where(x => x.StockContado != x.StockSistema ||
+                x.FechaVencimientoEditada?.Date != x.FechaVencimiento?.Date).ToList();
+            if (cambios.Count > 0)
+            {
+                foreach (var cambio in cambios)
+                {
+                    lotes[cambio.IdLote].CantidadDisponible = cambio.StockContado;
+                    if (cambio.FechaVencimientoEditada?.Date != cambio.FechaVencimiento?.Date)
+                        lotes[cambio.IdLote].FechaVencimiento = cambio.FechaVencimientoEditada?.Date;
+                }
+                RegistrarAuditoria(context, userId, actor.IdEmpresa, "Corrección de lotes de inventario",
+                    cambios.Select(x => new { x.IdLote, Cantidad = x.StockSistema, x.FechaVencimiento }),
+                    cambios.Select(x => new { x.IdLote, Cantidad = x.StockContado, FechaVencimiento = x.FechaVencimientoEditada?.Date }),
+                    new { Modulo = "Inventarios", Sucursal = sucursal.IdSucursal, Producto = codigoProducto, StockTotal = existencia.StockActual });
+                await context.SaveChangesAsync();
+            }
+            await transaction.CommitAsync();
+            return new EContaxInventarioOperacionResultadoDto { Mensaje = "Conteo por lote guardado. Se conservó el stock total." };
+        });
+    }
+
+    private static IQueryable<EContaxInventarioLote> LotesParaConteo(AppDbContext context, int empresa, int sucursal, int producto)
+        => context.EContaxInventarioLotes.Where(x => x.IdEmpresa == empresa && x.IdSucursal == sucursal &&
+            x.CodigoProducto == producto && x.CantidadDisponible > 0);
+
     public async Task ReservarAsync(int userId, EContaxInventarioReservaDto dto, bool liberar = false)
     {
         await _seguridad.ExigirAccionAsync(userId, EContaxRoutes.Inventarios, EContaxAccion.Editar);
@@ -1174,6 +1252,7 @@ public sealed class EContaxInventarioService
             var numero = $"AC-{DateTime.UtcNow:yyyyMMddHHmmss}";
             var tipoUsoTexto = dto.TipoUso == "USO_PERSONAL" ? "Uso personal" : "Uso interno del negocio";
             decimal totalBruto = 0;
+            var movimientosConLotes = new List<(EContaxInventarioMovimiento Movimiento, List<LoteSalida> Lotes)>();
 
             foreach (var grupo in dto.Detalles.GroupBy(x => x.CodigoProducto))
             {
@@ -1190,7 +1269,9 @@ public sealed class EContaxInventarioService
                 var loteMovimiento = lotesSalida.Count == 1 ? lotesSalida[0] : null;
                 var obs = string.IsNullOrWhiteSpace(dto.Observacion) ? tipoUsoTexto : $"{tipoUsoTexto} · {dto.Observacion.Trim()}";
                 if (!string.IsNullOrWhiteSpace(nombreBodega)) obs = $"Bodega: {nombreBodega} · {obs}";
-                context.EContaxInventarioMovimientos.Add(CrearMovimiento(existencia, userId, metodo, "AUTOCONSUMO", cantidad, obs, "AUTOCONSUMO", costo, numero, loteMovimiento?.NumeroLote, loteMovimiento?.FechaVencimiento));
+                var movimiento = CrearMovimiento(existencia, userId, metodo, "AUTOCONSUMO", cantidad, obs, "AUTOCONSUMO", costo, numero, loteMovimiento?.NumeroLote, loteMovimiento?.FechaVencimiento);
+                context.EContaxInventarioMovimientos.Add(movimiento);
+                movimientosConLotes.Add((movimiento, lotesSalida));
             }
 
             var totalFinal = dto.TipoDescuento == "PORCENTAJE"
@@ -1200,6 +1281,9 @@ public sealed class EContaxInventarioService
             RegistrarAuditoria(context, userId, actor.IdEmpresa, "Autoconsumo de inventario", null,
                 new { Numero = numero, Sucursal = sucursal.IdSucursal, TipoUso = tipoUsoTexto, TotalBruto = totalBruto, Descuento = dto.Descuento, TipoDescuento = dto.TipoDescuento, TotalFinal = totalFinal },
                 new { Modulo = "Inventarios", Productos = dto.Detalles.Select(x => new { x.CodigoProducto, x.Cantidad }), Observacion = dto.Observacion });
+            await context.SaveChangesAsync();
+            foreach (var salida in movimientosConLotes)
+                AgregarLotesDescontados(context, salida.Movimiento.IdMovimiento, salida.Lotes);
             await context.SaveChangesAsync();
             await transaction.CommitAsync();
             return new EContaxInventarioOperacionResultadoDto { Numero = numero, Mensaje = $"Autoconsumo {numero} registrado ({tipoUsoTexto}, total {totalFinal:C2})." };
@@ -1256,9 +1340,38 @@ public sealed class EContaxInventarioService
                 new { Numero = numero, Sucursal = sucursal.IdSucursal, Producto = dto.CodigoProducto, Cantidad = dto.Cantidad, Lote = loteTexto, Evidencia = evidenciaRuta },
                 new { Modulo = "Inventarios", Justificacion = dto.Justificacion.Trim() });
             await context.SaveChangesAsync();
+            AgregarLotesDescontados(context, mov.IdMovimiento, lotesSalida);
+            await context.SaveChangesAsync();
             await transaction.CommitAsync();
             return new EContaxInventarioOperacionResultadoDto { Numero = numero, Mensaje = $"Merma {numero} registrada correctamente." };
         });
+    }
+
+    private static void AgregarLotesDescontados(AppDbContext context, long idMovimiento, IEnumerable<LoteSalida> lotes)
+    {
+        context.EContaxInventarioMovimientosLotes.AddRange(lotes.Select(lote => new EContaxInventarioMovimientoLote
+        {
+            IdMovimiento = idMovimiento,
+            IdLote = lote.IdLote,
+            Cantidad = lote.Cantidad,
+            CostoUnitario = lote.CostoUnitario
+        }));
+    }
+
+    private static async Task<Dictionary<long, List<EContaxLoteDescontadoDto>>> ConsultarLotesDescontadosAsync(
+        AppDbContext context, int idEmpresa, long[] idsMovimientos)
+    {
+        if (idsMovimientos.Length == 0) return new();
+        var filas = await (from salida in context.EContaxInventarioMovimientosLotes.AsNoTracking()
+            where idsMovimientos.Contains(salida.IdMovimiento)
+            join lote in context.EContaxInventarioLotes.AsNoTracking().Where(x => x.IdEmpresa == idEmpresa)
+                on salida.IdLote equals lote.IdLote into lotes
+            from lote in lotes.DefaultIfEmpty()
+            orderby salida.IdMovimientoLote
+            select new { salida.IdMovimiento, salida.IdLote, NumeroLote = lote == null ? null : lote.NumeroLote, salida.Cantidad })
+            .ToListAsync();
+        return filas.GroupBy(x => x.IdMovimiento).ToDictionary(g => g.Key,
+            g => g.Select(x => new EContaxLoteDescontadoDto(x.IdLote, x.NumeroLote, x.Cantidad)).ToList());
     }
 
     private static string? GuardarFotoMerma(int idEmpresa, string numero, string? base64, string? nombreOriginal)
@@ -1331,7 +1444,7 @@ public sealed class EContaxInventarioService
                 if (producto is null)
                     throw new InvalidOperationException($"El producto {grupo.Key.CodigoProducto} no está disponible en la sucursal seleccionada.");
                 var factor = ObtenerFactorConversion(producto.FactorConversionInventario);
-                if (grupo.Any(x => x.Cantidad % factor != 0))
+                if (grupo.Any(x => !x.PorUnidadBase && x.Cantidad % factor != 0))
                     throw new InvalidOperationException($"El producto {grupo.Key.CodigoProducto} debe ingresarse en presentaciones completas.");
                 var cantidad = grupo.Sum(x => x.Cantidad);
                 var detalle = grupo.First();
@@ -1439,9 +1552,8 @@ public sealed class EContaxInventarioService
         if (cantidad > stockDisponible)
             throw new InvalidOperationException($"No se puede retirar el producto: stock disponible no vencido: {stockDisponible:N2}.");
 
-        var lotes = metodo == "LIFO"
-            ? lotesDisponibles.OrderBy(x => x.FechaVencimiento ?? DateTime.MaxValue).ThenByDescending(x => x.FechaIngreso).ThenByDescending(x => x.IdLote).ToList()
-            : lotesDisponibles.OrderBy(x => x.FechaVencimiento ?? DateTime.MaxValue).ThenBy(x => x.FechaIngreso).ThenBy(x => x.IdLote).ToList();
+        var lotes = lotesDisponibles.OrderBy(x => x.FechaVencimiento?.Date ?? DateTime.MaxValue)
+            .ThenBy(x => x.FechaIngreso).ThenBy(x => x.IdLote);
         var costoPromedioSalida = existencia.CostoPromedio;
         var costo = metodo == "PROMEDIO" ? costoPromedioSalida : 0m;
         var restante = cantidad;
@@ -1494,8 +1606,8 @@ public sealed class EContaxInventarioService
             x.IdEmpresa == existencia.IdEmpresa && x.IdSucursal == existencia.IdSucursal &&
             x.CodigoProducto == existencia.CodigoProducto && x.CantidadDisponible > 0 &&
             (!string.IsNullOrWhiteSpace(x.NumeroLote) || x.FechaVencimiento.HasValue));
-        if (requiereLote && (string.IsNullOrWhiteSpace(numeroLote) || !fechaVencimiento.HasValue))
-            throw new InvalidOperationException("Este producto se maneja por lote. Indica el número de lote y la fecha de vencimiento.");
+        if (requiereLote && string.IsNullOrWhiteSpace(numeroLote))
+            throw new InvalidOperationException("Este producto se maneja por lote. Indica el número de lote.");
     }
 
     private static void AgregarEntrada(AppDbContext context, EContaxInventarioExistencia existencia, decimal cantidad, decimal costo, string metodo, string? numeroLote = null, DateTime? fechaVencimiento = null)

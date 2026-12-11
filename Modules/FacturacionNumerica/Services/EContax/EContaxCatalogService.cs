@@ -364,7 +364,10 @@ public sealed class EContaxCatalogService
         var filtroLower = (filtro ?? string.Empty).Trim().ToLowerInvariant();
         int.TryParse(filtroLower, out var codigoInterno);
 
-        var query = BuildProductosPermitidosQuery(context, userContext, null)
+        var permitidos = BuildProductosPermitidosQuery(context, userContext, null);
+        if (!soloProductos && idProveedor is not > 0)
+            permitidos = IncluirServiciosConTarifa(context, permitidos, userContext.IdEmpresa);
+        var query = permitidos.AsNoTracking()
             .Include(p => p.TipoProductoNavigation)
             .Include(p => p.IdsubtipoNavigation)
             .Where(p => p.Estado == true);
@@ -404,6 +407,8 @@ public sealed class EContaxCatalogService
             .Take(15)
             .ToListAsync();
 
+        if (!soloProductos && idProveedor is not > 0)
+            await TarifasServicio.AplicarAsync(context, userContext.IdEmpresa, productos);
         var preciosProveedor = idProveedor is > 0
             ? await context.EContaxProductosProveedores
                 .AsNoTracking()
@@ -430,7 +435,8 @@ public sealed class EContaxCatalogService
         var filtro = criterio.Trim();
         var filtroLower = filtro.ToLowerInvariant();
 
-        var producto = await BuildProductosPermitidosQuery(context, userContext, null)
+        var permitidos = BuildProductosPermitidosQuery(context, userContext, null);
+        var producto = await IncluirServiciosConTarifa(context, permitidos, userContext.IdEmpresa).AsNoTracking()
             .Include(p => p.TipoProductoNavigation)
             .Include(p => p.IdsubtipoNavigation)
             .Where(p =>
@@ -445,7 +451,17 @@ public sealed class EContaxCatalogService
                 ))
             .FirstOrDefaultAsync();
 
-        return producto is null ? null : MapearProductoLookup(producto);
+        if (producto == null) return null;
+        await TarifasServicio.AplicarAsync(context, userContext.IdEmpresa, [producto]);
+        return MapearProductoLookup(producto);
+    }
+
+    private static IQueryable<Producto> IncluirServiciosConTarifa(AppDbContext db, IQueryable<Producto> permitidos, int empresa)
+    {
+        var compartidos = TarifasServicio.Catalogo(db).Where(p => db.ServiciosPreciosEmpresa.Any(
+            t => t.IdEmpresa == empresa && t.CodigoProducto == p.Codigo)).Select(p => p.Codigo);
+        var locales = permitidos.Select(p => p.Codigo);
+        return db.Productos.Where(p => locales.Contains(p.Codigo) || compartidos.Contains(p.Codigo));
     }
 
     public async Task<List<string>> GetCorreosAdicionalesClienteAsync(int userId, int codCliente)

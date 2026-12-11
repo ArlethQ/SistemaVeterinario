@@ -56,7 +56,11 @@
                     <div class="col-md-2">
                         <label class="form-label small text-muted mb-1">Estado</label>
                         <select class="form-select form-select-sm" @bind="_filtroEstado" @bind:after="ReiniciarPagina">
-                            <option value="">Todos los estados</option>
+                            <option value="">@(_tipo == "diagnosticos" ? "Visibles" : "Todos los estados")</option>
+                            @if (_tipo == "diagnosticos")
+                            {
+                                <option value="T">Todos los estados</option>
+                            }
                             <option value="A">Solo Activos</option>
                             <option value="I">Solo Inactivos</option>
                         </select>
@@ -178,7 +182,7 @@
                             }
                             else
                             {
-                                <span>Mostrando <strong>@IndiceInicio</strong> a <strong>@IndiceFin</strong> de <strong>@TotalFiltrados</strong> registros @(TotalFiltrados != _items.Count ? $"(filtrado de {_items.Count} totales)" : "")</span>
+                                <span>Mostrando <strong>@IndiceInicio</strong> a <strong>@IndiceFin</strong> de <strong>@TotalFiltrados</strong> registros @(TotalFiltrados != TotalCatalogo ? $"(filtrado de {TotalCatalogo} totales)" : "")</span>
                             }
                         </span>
                         <div class="d-flex align-items-center gap-2">
@@ -225,7 +229,7 @@
                                                 <td>
                                                     @if (x.Tipo == "S" || x.Tipo == "SERVICIO")
                                                     {
-                                                        <span class="badge text-bg-secondary">Servicio (S)</span>
+                                                        <span class="badge text-bg-secondary">@(EsCompartido(x) ? "Servicio compartido" : "Servicio (S)")</span>
                                                     }
                                                     else
                                                     {
@@ -265,7 +269,7 @@
                                                     }
                                                 </td>
                                                 <td>@TarifaDescripcion(x)</td>
-                                                <td class="text-end">@x.Precio?.ToString("C2")</td>
+                                                <td class="text-end">@(x.Precio?.ToString("C2") ?? (EsCompartido(x) ? "Sin precio configurado" : ""))</td>
                                             }
                                             <td>@(x.Estado == "I" ? "Inactivo" : "Activo")</td>
                                             <td>
@@ -278,11 +282,25 @@
                                                             <button class="btn btn-outline-success" title="Asignar stock" @onclick='() => Nav.NavigateTo($"/contabilidad/inventarios/asignar-stock?productoId={x.Id}")'>Stock</button>
                                                         }
                                                     }
-                                                    @if (PuedeEditarCatalogo)
+                                                    @if (EsCompartido(x))
+                                                    {
+                                                        @if (PuedeEditarCatalogo)
+                                                        {
+                                                            <button class="btn btn-outline-primary" @onclick="() => EditarTarifa(x)">Editar precio</button>
+                                                        }
+                                                    }
+                                                    else if (PuedeEditarCatalogo && x.PuedeEditar)
                                                     {
                                                         <button class="btn btn-outline-primary" title="Editar" @onclick="() => Editar(x)">Editar</button>
                                                     }
-                                                    @if (PuedeEditarCatalogo && _tipo == "productos")
+                                                    @if (PuedeEditarCatalogo && _tipo == "diagnosticos")
+                                                    {
+                                                        <button class="btn btn-outline-secondary" disabled="@_guardando"
+                                                                @onclick="() => CambiarVisibilidadDiagnosticoAsync(x)">
+                                                            @(x.Estado == "I" ? "Mostrar" : "Ocultar")
+                                                        </button>
+                                                    }
+                                                    @if (PuedeEditarCatalogo && _tipo == "productos" && !EsCompartido(x))
                                                     {
                                                         @if (EsProductoConsultaPredeterminado(x))
                                                         {
@@ -464,11 +482,14 @@
                                 <label class="form-label small fw-semibold">Tipo</label>
                                 <input class="form-control mb-2" maxlength="1" @bind="_edit.Tipo" />
                             }
-                            <label class="form-label small fw-semibold">Estado</label>
-                            <select class="form-select" @bind="_edit.Estado">
-                                <option value="A">Activo</option>
-                                <option value="I">Inactivo</option>
-                            </select>
+                            @if (_tipo != "diagnosticos")
+                            {
+                                <label class="form-label small fw-semibold">Estado</label>
+                                <select class="form-select" @bind="_edit.Estado">
+                                    <option value="A">Activo</option>
+                                    <option value="I">Inactivo</option>
+                                </select>
+                            }
                         </div>
                         <div class="modal-footer">
                             <button type="button" class="btn btn-outline-secondary" @onclick="CerrarModalEdicion" disabled="@_guardando">Cancelar</button>
@@ -483,6 +504,26 @@
                                     <span>Guardar</span>
                                 }
                             </SaveButton>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+        @if (_servicioTarifa is { } servicioTarifa)
+        {
+            <div class="modal fade show d-block" style="background-color: rgba(0,0,0,0.5);" role="dialog" aria-modal="true" aria-labelledby="titulo-tarifa">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content">
+                        <div class="modal-header"><h5 id="titulo-tarifa" class="modal-title">Precio de @servicioTarifa.Descripcion</h5></div>
+                        <div class="modal-body">
+                            <label class="form-label" for="precio-compartido">Precio de esta empresa</label>
+                            <input id="precio-compartido" class="form-control" type="number" min="0" step="0.01" @bind="_precioTarifa" disabled="@_guardando" />
+                            <small>Deje el precio vacío para retirar el servicio de facturación en esta empresa.</small>
+                            @if (_errorTarifa is not null) { <p role="alert" class="text-danger mt-2 mb-0">@_errorTarifa</p> }
+                        </div>
+                        <div class="modal-footer">
+                            <button class="btn btn-outline-secondary" disabled="@_guardando" @onclick="() => _servicioTarifa = null">Cancelar</button>
+                            <button class="btn btn-primary" disabled="@_guardando" @onclick="GuardarTarifaAsync">Guardar precio</button>
                         </div>
                     </div>
                 </div>
@@ -574,7 +615,7 @@
     {
         get
         {
-            IEnumerable<CatalogoOperativoDto> query = _items;
+            IEnumerable<CatalogoOperativoDto> query = _items.Concat(_serviciosCompartidos.Values);
 
             if (!string.IsNullOrWhiteSpace(_filtro))
             {
@@ -588,7 +629,9 @@
                     x.Subgrupo.Contains(f, StringComparison.OrdinalIgnoreCase));
             }
 
-            if (!string.IsNullOrWhiteSpace(_filtroEstado))
+            if (_tipo == "diagnosticos" && string.IsNullOrWhiteSpace(_filtroEstado))
+                query = query.Where(x => x.Estado != "I");
+            else if (!string.IsNullOrWhiteSpace(_filtroEstado) && _filtroEstado != "T")
             {
                 query = query.Where(x => (x.Estado == "I" ? "I" : "A") == _filtroEstado);
             }
@@ -634,11 +677,14 @@
                 query = query.Where(x => (x.CodigoImpuesto == "2") == conIva);
             }
 
-            return query.ToList();
+            return _tipo == "productos"
+                ? query.OrderBy(x => x.Descripcion, StringComparer.CurrentCultureIgnoreCase).ThenBy(x => x.Id).ToList()
+                : query.ToList();
         }
     }
 
     private int TotalFiltrados => Filtrados.Count;
+    private int TotalCatalogo => _items.Count + _serviciosCompartidos.Count;
     private int TotalPaginas => Math.Max(1, (int)Math.Ceiling(TotalFiltrados / (double)_tamanoPagina));
     private int IndiceInicio => TotalFiltrados == 0 ? 0 : ((_paginaActual - 1) * _tamanoPagina) + 1;
     private int IndiceFin => Math.Min(_paginaActual * _tamanoPagina, TotalFiltrados);
@@ -825,6 +871,8 @@
             _error = false;
             _vista = null;
             _items = [];
+            _serviciosCompartidos.Clear();
+            _servicioTarifa = null;
             _grupos = [];
             _subgrupos = [];
             _cargando = true;
@@ -871,13 +919,21 @@
     private async Task Cargar()
     {
         var tItems = Service.ObtenerCatalogoAsync(_tipo);
+        var tCompartidos = _tipo == "productos" ? EFactCatalog.ObtenerServiciosCompartidosAsync() :
+            Task.FromResult(new List<ServicioCompartidoDto>());
         var tGrupos = MuestraGrupo ? Service.ObtenerCatalogoAsync(TipoGrupo) : Task.FromResult(new List<CatalogoOperativoDto>());
         var tSubgrupos = _tipo == "productos" ? Service.ObtenerCatalogoAsync("subgrupos-productos") : Task.FromResult(new List<CatalogoOperativoDto>());
         var tTarifas = _tipo == "productos" ? EFactCatalog.ObtenerTarifasIvaAsync() : Task.FromResult(new List<TarifaIvaDto>());
 
-        await Task.WhenAll(tItems, tGrupos, tSubgrupos, tTarifas);
+        await Task.WhenAll(tItems, tGrupos, tSubgrupos, tTarifas, tCompartidos);
 
         _items = await tItems;
+        _serviciosCompartidos = (await tCompartidos).ToDictionary(s => s.Codigo, s => new CatalogoOperativoDto
+        {
+            Id = s.Codigo, Descripcion = s.Nombre, Codigo = s.CodigoPrincipal ?? "", Tipo = "S",
+            Inventario = false, Precio = s.Precio, CodigoImpuesto = s.CodigoImpuesto ?? "",
+            PorcentajeImpuesto = s.PorcentajeImpuesto ?? ""
+        });
         _grupos = await tGrupos;
         _subgrupos = await tSubgrupos;
         _tarifas = await tTarifas;
@@ -966,6 +1022,68 @@
         _mostrarModalEdicion = true;
     }
     private void CerrarModalEdicion() => _mostrarModalEdicion = false;
+
+    private async Task CambiarVisibilidadDiagnosticoAsync(CatalogoOperativoDto diagnostico)
+    {
+        if (!PuedeEditarCatalogo || _guardando) return;
+        var ocultar = diagnostico.Estado != "I";
+        _guardando = true;
+        try
+        {
+            _error = !await Service.CambiarVisibilidadDiagnosticoAsync(diagnostico.Id, ocultar);
+            if (!_error)
+            {
+                diagnostico.Estado = ocultar ? "I" : "A";
+                _paginaActual = Math.Clamp(_paginaActual, 1, TotalPaginas);
+            }
+            _mensaje = _error ? "No se pudo cambiar la visibilidad del diagnóstico." :
+                ocultar ? "Diagnóstico ocultado para esta empresa." : "Diagnóstico visible para esta empresa.";
+        }
+        catch (Exception ex)
+        {
+            _error = true;
+            _mensaje = Simetric.Services.AlertMessage.ForException(ex);
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+    private Dictionary<int, CatalogoOperativoDto> _serviciosCompartidos = [];
+    private CatalogoOperativoDto? _servicioTarifa;
+    private decimal? _precioTarifa;
+    private string? _errorTarifa;
+
+    private bool EsCompartido(CatalogoOperativoDto item) => _serviciosCompartidos.ContainsKey(item.Id);
+
+    private void EditarTarifa(CatalogoOperativoDto servicio)
+    {
+        _servicioTarifa = servicio;
+        _precioTarifa = servicio.Precio;
+        _errorTarifa = null;
+    }
+
+    private async Task GuardarTarifaAsync()
+    {
+        if (_guardando || _servicioTarifa is not { } servicio) return;
+        _guardando = true;
+        try
+        {
+            await EFactCatalog.GuardarTarifaCompartidaAsync(servicio.Id, _precioTarifa);
+            servicio.Precio = _precioTarifa;
+            _servicioTarifa = null;
+            _mensaje = "Precio guardado para esta empresa.";
+            _error = false;
+        }
+        catch (Exception ex)
+        {
+            _errorTarifa = Simetric.Services.AlertMessage.ForException(ex);
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
     private void Editar(CatalogoOperativoDto x)
     {
         var tipoNorm = _tipo is "productos" or "grupos-productos" ? (x.Tipo == "S" || x.Tipo == "SERVICIO" ? "S" : "B") : x.Tipo;

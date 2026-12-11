@@ -1282,7 +1282,7 @@
 
     private void OnCambiarApellidos(string? texto)
     {
-        string val = texto ?? string.Empty;
+        string val = NombreValidador.Sanitizar(texto ?? string.Empty);
         _clienteEditando.PaApellidos = val;
         ValidarApellidosEnVivo(val);
     }
@@ -1306,7 +1306,7 @@
 
     private void OnCambiarNombres(string? texto)
     {
-        string val = texto ?? string.Empty;
+        string val = NombreValidador.Sanitizar(texto ?? string.Empty);
         _clienteEditando.PaNombres = val;
         ValidarNombresEnVivo(val);
     }
@@ -1907,7 +1907,7 @@
 
                 var resultado = await AdminService.GuardarCatalogoAsync("razas", new CatalogoAdministrativoDto
                 {
-                    Descripcion = _nuevaRaza,
+                    Descripcion = _nuevaRaza.Trim().ToUpperInvariant(),
                     IdPadre = _mascotaEditando.MasEspecie,
                     Estado = "A"
                 }, SessionState.UsuarioActual.IdUsuario);
@@ -1982,7 +1982,7 @@
 
     // Formularios desplegables (inline). Mantienen exactamente las validaciones y bindings existentes.
     private RenderFragment FormularioCliente => @<text>
-<SaveForm Model="_clienteEditando" OnValidSubmit="GuardarClienteAsync">
+<SaveForm @key="_clienteEditando" Model="_clienteEditando" OnValidSubmit="GuardarClienteAsync">
                             <DataAnnotationsValidator />
                             @if (!string.IsNullOrEmpty(_mensajeAlerta) && _esError)
                             {
@@ -2061,8 +2061,7 @@
                                     <input type="text"
                                            class="form-control form-control-sm @(_errorApellidos != null ? "is-invalid border-danger" : (!string.IsNullOrWhiteSpace(_clienteEditando.PaApellidos) ? "is-valid border-success" : ""))"
                                            @bind:get="_clienteEditando.PaApellidos" @bind:set="OnCambiarApellidos"
-                                           placeholder="Ej: Pérez-Gómez, De la Cruz"
-                                           @onblur="OnBlurApellidos" />
+                                           placeholder="Ej: Pérez-Gómez, De la Cruz" />
                                     @if (!string.IsNullOrEmpty(_errorApellidos))
                                     {
                                         <div class="text-danger small mt-1 fw-semibold">
@@ -2075,8 +2074,7 @@
                                     <input type="text"
                                            class="form-control form-control-sm @(_errorNombres != null ? "is-invalid border-danger" : (!string.IsNullOrWhiteSpace(_clienteEditando.PaNombres) ? "is-valid border-success" : ""))"
                                            @bind:get="_clienteEditando.PaNombres" @bind:set="OnCambiarNombres"
-                                           placeholder="@(EsPersonaJuridica ? "Razón social registrada" : "Ej: Juan Carlos")"
-                                           @onblur="OnBlurNombres" />
+                                           placeholder="@(EsPersonaJuridica ? "Razón social registrada" : "Ej: Juan Carlos")" />
                                     @if (!string.IsNullOrEmpty(_errorNombres))
                                     {
                                         <div class="text-danger small mt-1 fw-semibold">
@@ -2181,7 +2179,7 @@
     </text>;
 
     private RenderFragment FormularioMascota => @<text>
-<SaveForm Model="_mascotaEditando" OnValidSubmit="GuardarMascotaAsync">
+<SaveForm @key="_mascotaEditando" Model="_mascotaEditando" OnValidSubmit="GuardarMascotaAsync">
                             <DataAnnotationsValidator />
                             @if (!string.IsNullOrEmpty(_mensajeAlerta) && _esError)
                             {

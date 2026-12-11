@@ -71,7 +71,7 @@ else if (_pasoActual == PasoModal.FormularioCliente)
                 </div>
             </div>
 
-            <SaveForm Model="_clienteEditando" OnValidSubmit="GuardarClienteAsync">
+            <SaveForm @key="_clienteEditando" Model="_clienteEditando" OnValidSubmit="GuardarClienteAsync">
                 <DataAnnotationsValidator />
                 @if (!string.IsNullOrEmpty(_mensajeAlerta) && _esError)
                 {
@@ -308,7 +308,7 @@ else if (_pasoActual == PasoModal.FormularioMascota)
                 </div>
             }
 
-            <SaveForm Model="_mascotaEditando" OnValidSubmit="GuardarMascotaAsync">
+            <SaveForm @key="_mascotaEditando" Model="_mascotaEditando" OnValidSubmit="GuardarMascotaAsync">
                 <DataAnnotationsValidator />
                 @if (!string.IsNullOrEmpty(_mensajeAlerta) && _esError)
                 {
