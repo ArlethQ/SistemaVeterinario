@@ -32,7 +32,8 @@
         <section class="rec-panel">
             <div class="rec-panel-heading"><h2>Nuevo recordatorio</h2><button class="btn-close" aria-label="Cerrar" @onclick="() => _nuevo=false"></button></div>
             <div class="row g-3">
-                <div class="col-md-6"><label class="form-label">Título *</label><input class="form-control" maxlength="160" @bind="_form.Titulo" placeholder="Ej. Control posquirúrgico"/></div>
+                <BorradorRegistro T="RecordatorioNuevo" @ref="_borradorRecordatorio" @bind-Modelo="_form" Clave="@($"recordatorios/nuevo")" />
+                <div class="col-md-6"><label class="form-label">Título *</label><input class="form-control" maxlength="160" @bind="_form.Titulo" @bind:event="oninput" placeholder="Ej. Control posquirúrgico"/></div>
                 <div class="col-md-3"><label class="form-label">Categoría</label><select class="form-select" @bind="_form.Categoria">
                     @foreach(var cat in RecordatorioService.Categorias){<option value="@cat">@cat</option>}
                 </select></div>
@@ -41,7 +42,7 @@
                 <div class="col-md-6"><label class="form-label">Responsable</label><select class="form-select" @bind="_form.Responsable"><option value="0">Yo</option>
                     @foreach(var u in _usuarios){<option value="@u.Id">@u.Nombre</option>}
                 </select></div>
-                <div class="col-12"><label class="form-label">Detalle interno</label><textarea class="form-control" maxlength="1000" rows="3" @bind="_form.Detalle"></textarea></div>
+                <div class="col-12"><label class="form-label">Detalle interno</label><textarea class="form-control" maxlength="1000" rows="3" @bind="_form.Detalle" @bind:event="oninput"></textarea></div>
                 @if (_form.Categoria is "Agenda" or "Vacunación" or "Seguimiento")
                 {
                     <div class="col-12">
@@ -88,6 +89,8 @@
 </div>
 
 @code {
+    private BorradorRegistro<RecordatorioNuevo>? _borradorRecordatorio;
+
     private RecordatorioResumen _datos=new();
     private RecordatorioNuevo _form=new();
     private List<UsuarioRecordatorio> _usuarios=[];
@@ -103,16 +106,19 @@
     private async Task CargarAsync(bool recargar)
     {
         _cargando=true;
-        try { _datos=await Recordatorios.ObtenerAsync(recargar); _usuarios=await Recordatorios.UsuariosAsync(); }
+        try { _datos=await Recordatorios.ObtenerAsync(recargar); _usuarios=await Recordatorios.UsuariosAsync(); if (_error) { _error=false; _mensaje=""; } }
+        catch(UnauthorizedAccessException ex){Logger.LogWarning(ex,"Contexto de recordatorios no autorizado.");_datos=new();_usuarios=[];_error=true;_mensaje="No se pudo validar tu empresa y sucursal. Vuelve a ingresar o selecciona una sucursal autorizada.";}
         catch(Exception ex){Logger.LogWarning(ex,"No se pudo cargar recordatorios.");_error=true;_mensaje="No se pudieron cargar los recordatorios. Intenta actualizar.";}
         finally{_cargando=false;}
     }
     private void AbrirNuevo(){_form=new(){Responsable=Session.IdUser};_nuevo=true;_mensaje="";}
     private async Task GuardarAsync()
     {
+        if (_borradorRecordatorio?.PendientePorResolver == true) return;
+
         if(_guardando)return;
         _guardando=true;_mensaje="";
-        try{if(_form.Categoria is not ("Agenda" or "Vacunación" or "Seguimiento"))_form.EnviarCorreo=false;await Recordatorios.CrearAsync(_form);_nuevo=false;_error=false;_mensaje="Recordatorio guardado.";await CargarAsync(false);}
+        try{if(_form.Categoria is not ("Agenda" or "Vacunación" or "Seguimiento"))_form.EnviarCorreo=false;await Recordatorios.CrearAsync(_form);if (_borradorRecordatorio is not null) await _borradorRecordatorio.ConfirmarGuardadoAsync(); _nuevo=false;_error=false;_mensaje="Recordatorio guardado.";await CargarAsync(false);}
         catch(InvalidOperationException ex){_error=true;_mensaje=ex.Message;}
         catch(Exception ex){Logger.LogWarning(ex,"No se pudo guardar recordatorio.");_error=true;_mensaje="No se pudo guardar el recordatorio. Verifica los datos e inténtalo nuevamente.";}
         finally{_guardando=false;}

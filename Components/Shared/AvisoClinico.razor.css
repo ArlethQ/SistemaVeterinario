@@ -1,0 +1,105 @@
+.aviso-clinico {
+    --aviso-color: #096fa2;
+    --aviso-fondo: #f1f8fc;
+    --aviso-borde: #d5e8f3;
+    --aviso-icono: #dceef8;
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    margin: 0 0 1rem;
+    padding: 1.1rem 1.25rem;
+    min-width: 0;
+    border: 1px solid var(--aviso-borde);
+    border-radius: 14px;
+    background: var(--aviso-fondo);
+    color: #29445b;
+}
+.aviso-advertencia {
+    --aviso-color: #986310;
+    --aviso-fondo: #fffaf0;
+    --aviso-borde: #efdfbd;
+    --aviso-icono: #fae9bf;
+}
+.aviso-restringido {
+    --aviso-color: #9a3b41;
+    --aviso-fondo: #fff;
+    --aviso-borde: #ecdce0;
+    --aviso-icono: #fce9eb;
+}
+.aviso-vacio {
+    --aviso-color: #456b88;
+    --aviso-fondo: #fff;
+    --aviso-borde: #dce7ee;
+    --aviso-icono: #edf4f8;
+}
+.aviso-icono {
+    display: grid;
+    place-items: center;
+    flex: 0 0 46px;
+    width: 46px;
+    height: 46px;
+    color: var(--aviso-color);
+    background: var(--aviso-icono);
+    border-radius: 12px;
+    font-size: 1.35rem;
+}
+.aviso-contenido { flex: 1; min-width: 0; }
+.aviso-etiqueta {
+    color: var(--aviso-color);
+    font-size: .7rem;
+    font-weight: 750;
+    letter-spacing: .09em;
+    text-transform: uppercase;
+    margin-bottom: .35rem;
+}
+.aviso-titulo {
+    margin: 0 0 .25rem;
+    font-size: 1rem;
+    line-height: 1.35;
+    font-weight: 750;
+    color: #17354f;
+}
+.aviso-contenido p {
+    margin: 0;
+    color: #526c7d;
+    font-size: .88rem;
+    line-height: 1.55;
+}
+.aviso-acciones {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: .55rem;
+    flex-shrink: 0;
+}
+.aviso-acciones ::deep .btn { border-radius: 9px; font-weight: 650; }
+.aviso-centrado {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 2rem 1.5rem;
+    gap: .85rem;
+}
+.aviso-centrado .aviso-icono {
+    flex: 0 0 58px;
+    width: 58px;
+    height: 58px;
+    font-size: 1.7rem;
+    border-radius: 16px;
+}
+.aviso-centrado .aviso-titulo { font-size: 1.18rem; }
+.aviso-centrado .aviso-contenido { max-width: 480px; }
+.aviso-centrado .aviso-acciones { justify-content: center; margin-top: .25rem; }
+.aviso-restringido.aviso-centrado {
+    max-width: 560px;
+    margin: clamp(1.7rem, 6vh, 4rem) auto 1.5rem;
+    padding: 2.25rem 1.7rem;
+    box-shadow: 0 14px 38px rgba(23,53,79,.07);
+}
+.aviso-restringido.aviso-centrado .aviso-titulo { font-size: 1.45rem; }
+@media (max-width: 650px) {
+    .aviso-clinico:not(.aviso-centrado) { align-items: flex-start; flex-wrap: wrap; padding: 1rem; }
+    .aviso-clinico:not(.aviso-centrado) .aviso-contenido { flex-basis: calc(100% - 62px); }
+    .aviso-clinico:not(.aviso-centrado) .aviso-acciones { width: 100%; justify-content: flex-start; }
+    .aviso-restringido.aviso-centrado { margin-inline: .75rem; padding: 1.8rem 1.15rem; }
+}

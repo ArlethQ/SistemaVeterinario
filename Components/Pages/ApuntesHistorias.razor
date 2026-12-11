@@ -118,7 +118,8 @@
                 <div class="card shadow-sm border-0 h-100">
                     <div class="card-header bg-white"><h6 class="mb-0 fw-bold text-primary">Nuevo apunte</h6></div>
                     <div class="card-body">
-                        <div class="mb-3">
+                        @if (paciente is not null) { <BorradorRegistro T="ApunteHistoriaClinicaDto" @ref="_borradorApunte" @bind-Modelo="nuevoApunte" Clave="@($"apuntes/{paciente?.Nhcl}")" /> }
+                <div class="mb-3">
                             <label class="form-label fw-semibold">Fecha *</label>
                             <input type="date" class="form-control" @bind="nuevoApunte.Fecha" />
                         </div>
@@ -195,6 +196,8 @@
 </div>
 
 @code {
+    private BorradorRegistro<ApunteHistoriaClinicaDto>? _borradorApunte;
+
     [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
     [Parameter] public int Nhcl { get; set; }
 
@@ -354,6 +357,8 @@
 
     private async Task GuardarAsync()
     {
+        if (_borradorApunte?.PendientePorResolver == true) return;
+
         if (paciente is null || guardando) return;
         guardando = true;
         try
@@ -364,7 +369,7 @@
             var resultado = await ConsultaService.AgregarApunteHistoriaAsync(nuevoApunte, Session.IdUser);
             esError = !resultado.Ok;
             mensaje = resultado.Ok ? "Apunte registrado correctamente." : resultado.Mensaje ?? "No se pudo guardar el apunte.";
-            if (resultado.Ok) await CargarApuntesAsync();
+            if (resultado.Ok) { if (_borradorApunte is not null) await _borradorApunte.ConfirmarGuardadoAsync(); await CargarApuntesAsync(); }
         }
         catch (Exception ex)
         {

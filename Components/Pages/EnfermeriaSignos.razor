@@ -1,3 +1,4 @@
+@inject BorradorRegistroService BorradoresPersistentes
 @page "/kardex/signos"
 @page "/kardex/signos/{IdOrden:int}/{Nhcl:int}"
 @using System.Text.Json
@@ -115,13 +116,10 @@
         }
         @if (_borradorRestaurado)
         {
-            <div class="alert alert-warning py-2 small d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 no-print" role="status">
-                <span><i class="bi bi-journal-check me-1"></i><strong>Borrador recuperado automáticamente.</strong> Confirma los cambios para guardarlos en el expediente.</span>
-                <div class="d-flex gap-2">
+            <div class="no-print"><AvisoClinico Tipo="advertencia" Icono="bi-file-earmark-text" Etiqueta="Registro pendiente" Titulo="Borrador recuperado" Mensaje="Confirma los cambios para guardarlos en el expediente o descarta el borrador."><Acciones>
                     <button type="button" class="btn btn-xs btn-dark py-0 px-2 fw-semibold" disabled="@(_guardando || _descartandoBorrador)" @onclick="GuardarFormularioAsync">Confirmar y guardar</button>
                     <button type="button" class="btn btn-xs btn-outline-dark py-0 px-2" disabled="@(_guardando || _descartandoBorrador)" @onclick="DescartarBorradorAsync">Descartar borrador</button>
-                </div>
-            </div>
+                </Acciones></AvisoClinico></div>
         }
         @if (_paciente is not null && _soloLectura)
         {
@@ -722,7 +720,7 @@
         }
     }
 
-    private string ClaveBorrador => $"signos_{_paciente?.OrdenAtencionId ?? IdOrden}_{_form.NumFormulario}";
+    private string ClaveBorrador => $"signos/{_paciente?.OrdenAtencionId ?? IdOrden}/{_form.NumFormulario}";
 
     private async Task ProgramarBorradorAutoAsync()
     {
@@ -740,11 +738,11 @@
             var json = JsonSerializer.Serialize(_form);
             if (json == _jsonInicial)
             {
-                await JS.InvokeVoidAsync("hosvetDraft.remove", ClaveBorrador);
+                await BorradoresPersistentes.EliminarActualAsync(ClaveBorrador);
                 _borradorRestaurado = false;
                 return;
             }
-            await JS.InvokeVoidAsync("hosvetDraft.save", ClaveBorrador, json);
+            await BorradoresPersistentes.GuardarActualAsync(ClaveBorrador, json);
         }
         catch { }
     }
@@ -753,7 +751,7 @@
     {
         try
         {
-            var json = await JS.InvokeAsync<string?>("hosvetDraft.load", ClaveBorrador);
+            var json = await BorradoresPersistentes.LeerActualAsync(ClaveBorrador);
             if (string.IsNullOrWhiteSpace(json)) return;
             var borrador = JsonSerializer.Deserialize<FormularioSignosEnfermeriaDto>(json);
             if (borrador is not null && borrador.NumFormulario == _form.NumFormulario)
@@ -765,7 +763,7 @@
                 var jsonNormalizado = JsonSerializer.Serialize(borrador);
                 if (jsonNormalizado == _jsonInicial)
                 {
-                    await JS.InvokeVoidAsync("hosvetDraft.remove", ClaveBorrador);
+                    await BorradoresPersistentes.EliminarActualAsync(ClaveBorrador);
                     _borradorRestaurado = false;
                     return;
                 }
@@ -787,7 +785,7 @@
         _descartandoBorrador = true;
         try
         {
-            try { await JS.InvokeVoidAsync("hosvetDraft.remove", clave); } catch { }
+            try { await BorradoresPersistentes.EliminarActualAsync(clave); } catch { }
             if (clave != ClaveBorrador) return;
             _borradorRestaurado = false;
             if (_paciente is not null)
@@ -861,7 +859,7 @@
 
             int numGuardado = _form.NumFormulario;
             _jsonInicial = JsonSerializer.Serialize(_form);
-            try { await JS.InvokeVoidAsync("hosvetDraft.remove", ClaveBorrador); } catch { }
+            try { await BorradoresPersistentes.EliminarActualAsync(ClaveBorrador); } catch { }
             _borradorRestaurado = false;
             _esError = false;
             _mensajeAlerta = $"Formulario #{numGuardado} de Signos Vitales y Balance Hídrico guardado correctamente en el sistema.";

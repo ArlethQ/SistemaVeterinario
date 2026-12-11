@@ -1,0 +1,129 @@
+@typeparam T where T : class
+@using System.Text.Json
+@inject BorradorRegistroService Borradores
+@inject IJSRuntime JS
+@inject ILogger<BorradorRegistro<T>> Logger
+
+@if (_error)
+{
+    <AvisoClinico Tipo="advertencia" Icono="bi-exclamation-circle" Titulo="No se pudo guardar el borrador"
+                  Mensaje="Tus cambios siguen en el formulario. Intenta nuevamente antes de salir.">
+        <Acciones><button type="button" class="btn btn-sm btn-outline-primary" @onclick="ReintentarAsync">Reintentar</button></Acciones>
+    </AvisoClinico>
+}
+else if (_pendiente is not null)
+{
+    <AvisoClinico Tipo="advertencia" Icono="bi-file-earmark-text" Etiqueta="Registro pendiente"
+                  Titulo="Tienes un borrador sin finalizar"
+                  Mensaje="@($"Guardado el {_pendiente.FechaUtc.AddHours(-5):dd/MM/yyyy a las HH:mm}. Puedes continuar con tus cambios o descartarlos.")">
+        <Acciones>
+            <button type="button" class="btn btn-sm btn-primary" @onclick="ContinuarAsync">Continuar borrador</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="DescartarAsync">Descartar</button>
+        </Acciones>
+    </AvisoClinico>
+}
+else if (_guardado)
+{
+    <div class="d-flex align-items-center flex-wrap gap-2 small text-muted mb-2" role="status">
+        <i class="bi bi-cloud-check text-success"></i><span>Borrador guardado automáticamente</span>
+        <button type="button" class="btn btn-link btn-sm p-0" @onclick="DescartarAsync">Descartar borrador</button>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public T Modelo { get; set; } = default!;
+    [Parameter, EditorRequired] public string Clave { get; set; } = "";
+    [Parameter, EditorRequired] public EventCallback<T> ModeloChanged { get; set; }
+    private BorradorRegistroService.Alcance? _alcance;
+    private BorradorRegistroService.Registro? _pendiente;
+    private string _clave = "", _ultimo = "", _inicial = "";
+    private T? _modeloAnterior;
+    private bool _guardado, _error, _inicializado;
+    public bool PendientePorResolver => (!_inicializado && !_error) || _pendiente is not null;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private static readonly JsonSerializerOptions Opciones = new() { IgnoreReadOnlyProperties = true };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            var alcance = Borradores.Actual;
+            if (alcance is null) return;
+            var actual = JsonSerializer.Serialize(Modelo, Opciones);
+            if (!_inicializado || alcance != _alcance || Clave != _clave)
+            {
+                _inicializado = false; _alcance = alcance; _clave = Clave; _ultimo = _inicial = actual; _modeloAnterior = Modelo;
+                _guardado = false; _pendiente = null;
+                _pendiente = await Borradores.LeerAsync(alcance, Clave);
+                _inicializado = true; _error = false;
+                return;
+            }
+            if (!ReferenceEquals(_modeloAnterior, Modelo))
+            {
+                _modeloAnterior = Modelo;
+                _ultimo = _inicial = actual;
+                return;
+            }
+            if (_pendiente is not null || actual == _ultimo) return;
+            if (actual == _inicial)
+            {
+                await Borradores.EliminarAsync(alcance, _clave);
+                _ultimo = actual; _guardado = false; _error = false; return;
+            }
+            await Borradores.GuardarAsync(alcance, _clave, actual);
+            _ultimo = actual; _guardado = true; _error = false;
+        }
+        catch (Exception ex) { RegistrarError(ex); }
+        finally { _gate.Release(); }
+    }
+
+    private async Task ContinuarAsync()
+    {
+        if (_pendiente is null || _alcance != Borradores.Actual) return;
+        try
+        {
+            var modelo = JsonSerializer.Deserialize<T>(_pendiente.Contenido, Opciones);
+            if (modelo is null) return;
+            _ultimo = JsonSerializer.Serialize(modelo, Opciones);
+            _modeloAnterior = modelo;
+            await ModeloChanged.InvokeAsync(modelo);
+            _pendiente = null; _guardado = true; _error = false;
+        }
+        catch (Exception ex) { RegistrarError(ex); }
+    }
+
+    private async Task DescartarAsync()
+    {
+        var respuesta = await JS.InvokeAsync<JsonElement>("Swal.fire", new
+        {
+            title = "¿Descartar borrador?", text = "Se eliminarán los cambios pendientes de este registro.",
+            icon = "warning", showCancelButton = true, confirmButtonText = "Sí, descartar", cancelButtonText = "Conservar"
+        });
+        if (!respuesta.TryGetProperty("isConfirmed", out var confirmado) || !confirmado.GetBoolean()) return;
+        var original = JsonSerializer.Deserialize<T>(_inicial, Opciones);
+        await ConfirmarGuardadoAsync();
+        if (!_error && original is not null) await ModeloChanged.InvokeAsync(original);
+    }
+
+    public async Task ConfirmarGuardadoAsync()
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            if (_alcance is not null && _inicializado)
+                await Borradores.EliminarAsync(_alcance, _clave);
+            _pendiente = null; _guardado = false; _error = false;
+            _ultimo = _inicial = JsonSerializer.Serialize(Modelo, Opciones);
+        }
+        catch (Exception ex) { RegistrarError(ex); }
+        finally { _gate.Release(); }
+    }
+
+    private Task ReintentarAsync() => OnParametersSetAsync();
+    private void RegistrarError(Exception ex)
+    {
+        _error = true;
+        Logger.LogWarning(ex, "No se pudo gestionar el borrador de un formulario.");
+    }
+}

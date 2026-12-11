@@ -429,7 +429,8 @@
                         </div>
                     </div>
                 }
-                <SaveForm Model="_nuevaCita" OnValidSubmit="GuardarCitaAsync">
+                <BorradorRegistro T="CitaMedicaDto" @ref="_borradorCita" Modelo="_nuevaCita" ModeloChanged="RestaurarCitaBorradorAsync" Clave="cita/nueva" />
+<SaveForm Model="_nuevaCita" OnValidSubmit="GuardarCitaAsync">
                     <DataAnnotationsValidator />
                     <div class="d-flex justify-content-between align-items-center mb-1">
                         <h6 class="mb-0">1. Información del paciente</h6>
@@ -694,7 +695,8 @@
                     <span class="badge bg-dark">Hora Seleccionada: @_nuevaCita.CiHora</span>
                 </div>
                 <div class="card-body">
-                    <SaveForm Model="_nuevaCita" OnValidSubmit="GuardarCitaAsync">
+                    <BorradorRegistro T="CitaMedicaDto" @ref="_borradorCita" Modelo="_nuevaCita" ModeloChanged="RestaurarCitaBorradorAsync" Clave="cita/nueva" />
+<SaveForm Model="_nuevaCita" OnValidSubmit="GuardarCitaAsync">
                         <DataAnnotationsValidator />
                         <div class="row g-2">
                             <div class="col-md-5">
@@ -1608,8 +1610,38 @@
         }
     }
 
+    private BorradorRegistro<CitaMedicaDto>? _borradorCita;
+    private async Task RestaurarCitaBorradorAsync(CitaMedicaDto modelo)
+    {
+        _nuevaCita = modelo;
+        _idMedicoFiltro = modelo.CiUsuario;
+        _sucursalAgenda = modelo.CiLocalidad;
+        _especialidadAgenda = ResolvedorEspecialidadBorrador(modelo);
+        _medicoAgenda = modelo.CiUsuario;
+        _fechaAgenda = modelo.CiFecha.Date;
+        ActualizarMedicosAgenda();
+        if (!_sucursales.Any(s => s.Id == modelo.CiLocalidad) || !MedicosFormulario.Any(m => m.Id == modelo.CiUsuario))
+        {
+            _idMedicoFiltro = 0;
+            _slotsFormulario = [];
+            _errorFormulario = "Revisa el médico y la sucursal de esta cita; su disponibilidad puede haber cambiado.";
+            return;
+        }
+        var hora = modelo.CiHora;
+        await OnFechaFormChanged();
+        if (modelo.CiFecha.Date < AhoraClinica.Date || ObtenerHorasLibresParaFormulario().Contains(hora))
+            modelo.CiHora = hora;
+        else
+        {
+            modelo.CiHora = "";
+            _errorFormulario = "El turno anterior ya no está disponible. Selecciona otro horario.";
+        }
+    }
+    private int ResolvedorEspecialidadBorrador(CitaMedicaDto modelo) => ResolverEspecialidadCita(modelo);
+
     private async Task GuardarCitaAsync()
     {
+        if (_borradorCita?.PendientePorResolver == true) return;
         if (_guardandoCita)
             return;
 
@@ -1655,7 +1687,8 @@
             }
             _nuevaCita.CiEspecialidad = ResolverEspecialidadCita(_nuevaCita);
             int idCita = await AdmisionService.AgendarCitaAsync(_nuevaCita, idUser);
-            _mensaje = $"Cita #{idCita} agendada para {_nuevaCita.CiNombreMas} a las {_nuevaCita.CiHora} con {_nuevaCita.NombreMedico}.";
+            if (idCita > 0 && _borradorCita is not null) await _borradorCita.ConfirmarGuardadoAsync();
+            _mensaje = $"Cita agendada para {_nuevaCita.CiNombreMas} a las {_nuevaCita.CiHora} con {_nuevaCita.NombreMedico}. Se programará el aviso al correo registrado del tutor, si está disponible.";
             _mensajeEsError = false;
 
             _fechaAgenda = _nuevaCita.CiFecha;

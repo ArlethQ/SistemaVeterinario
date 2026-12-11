@@ -55,6 +55,7 @@
                 </nav>
 
                 <div class="quote-modal-body">
+                    <BorradorRegistro T="EditorModel" @ref="_borradorCotizacion" @bind-Modelo="editor" Clave="@($"cotizacion/{editor.Id}")" />
                     @if (editorPaso == 1)
                     {
                     <section class="quote-modal-card quote-step-panel">
@@ -196,6 +197,7 @@
     private List<ClienteLookupDto> clientesSugeridos = new();
     private List<ProductoLookupDto> productosSugeridos = new();
     private List<FormaPagoDto> formasPago = new();
+    private BorradorRegistro<EditorModel>? _borradorCotizacion;
     private EditorModel editor = new();
     private ProductoLookupDto? productoSeleccionado;
     private string filtroCliente = string.Empty;
@@ -415,6 +417,7 @@
 
     private async Task GuardarCotizacionAsync()
     {
+        if (_borradorCotizacion?.PendientePorResolver == true) return;
         if (editor.IdCliente <= 0 || string.IsNullOrWhiteSpace(editor.FormaPago) || editor.Detalles.Count == 0) { await AlertService.ShowWarningAsync("Selecciona cliente, forma de pago y al menos un producto."); return; }
         guardando = true;
         try
@@ -422,6 +425,7 @@
             var body = new { titulo = editor.Titulo, idCliente = editor.IdCliente, formaPago = editor.FormaPago, detalle = editor.Detalle, fechaVigencia = editor.FechaVigencia, detalles = editor.Detalles.Select(x => new { codigoProducto = x.CodigoProducto, precioUnitario = x.PrecioUnitario, cantidad = x.Cantidad, descuento = DescuentoEfectivo(x), tarifaIva = x.TarifaIva, detalle = x.Detalle }) };
             var response = editor.Id == 0 ? await Http.PostAsJsonAsync($"api/cotizaciones?userId={usuarioId}", body) : await Http.PutAsJsonAsync($"api/cotizaciones/{editor.Id}?userId={usuarioId}", body);
             if (!response.IsSuccessStatusCode) { await AlertService.ShowErrorAsync(await LeerMensajeAsync(response)); return; }
+            if (_borradorCotizacion is not null) await _borradorCotizacion.ConfirmarGuardadoAsync();
             mostrarEditor = false;
             editorTieneCambios = false;
             modalFocoAplicado = false;
@@ -728,9 +732,9 @@
     private static bool TryParseDecimalFlexible(string? valor, out decimal resultado) => decimal.TryParse(valor, NumberStyles.Any, CultureInfo.CurrentCulture, out resultado) || decimal.TryParse(valor, NumberStyles.Any, CultureInfo.InvariantCulture, out resultado);
     private void MarcarEditorModificado() => editorTieneCambios = true;
     private void QuitarLinea(LineaModel linea) { editor.Detalles.Remove(linea); MarcarEditorModificado(); }
-    private sealed class EditorModel { public int Id { get; set; } public string Titulo { get; set; } = "Proforma"; public int IdCliente { get; set; } public string NombreCliente { get; set; } = string.Empty; public string? IdentificacionCliente { get; set; } public string? FormaPago { get; set; } public string? Detalle { get; set; } public DateTime? FechaVigencia { get; set; } = DateTime.Today.AddDays(15); public List<LineaModel> Detalles { get; set; } = new(); public static EditorModel From(CotizacionDto x) => new() { Id = x.Id, Titulo = x.Titulo, IdCliente = x.IdCliente ?? 0, NombreCliente = x.NombreCliente, IdentificacionCliente = x.IdentificacionCliente, FormaPago = x.FormaPago, Detalle = x.Detalle, FechaVigencia = x.FechaVigencia?.Date ?? DateTime.Today.AddDays(15), Detalles = x.Detalles.Select(d => new LineaModel { CodigoProducto = d.CodigoProducto, NombreProducto = d.NombreProducto, PrecioUnitario = d.PrecioUnitario, Cantidad = d.Cantidad, Descuento = d.Descuento, ModoDescuento = d.Descuento > 0m ? ModoDescuento.Moneda : ModoDescuento.Porcentaje, TarifaIva = d.TarifaIva, Detalle = d.Detalle }).ToList() }; }
+    private sealed class EditorModel { public EditorModel() { } public int Id { get; set; } public string Titulo { get; set; } = "Proforma"; public int IdCliente { get; set; } public string NombreCliente { get; set; } = string.Empty; public string? IdentificacionCliente { get; set; } public string? FormaPago { get; set; } public string? Detalle { get; set; } public DateTime? FechaVigencia { get; set; } = DateTime.Today.AddDays(15); public List<LineaModel> Detalles { get; set; } = new(); public static EditorModel From(CotizacionDto x) => new() { Id = x.Id, Titulo = x.Titulo, IdCliente = x.IdCliente ?? 0, NombreCliente = x.NombreCliente, IdentificacionCliente = x.IdentificacionCliente, FormaPago = x.FormaPago, Detalle = x.Detalle, FechaVigencia = x.FechaVigencia?.Date ?? DateTime.Today.AddDays(15), Detalles = x.Detalles.Select(d => new LineaModel { CodigoProducto = d.CodigoProducto, NombreProducto = d.NombreProducto, PrecioUnitario = d.PrecioUnitario, Cantidad = d.Cantidad, Descuento = d.Descuento, ModoDescuento = d.Descuento > 0m ? ModoDescuento.Moneda : ModoDescuento.Porcentaje, TarifaIva = d.TarifaIva, Detalle = d.Detalle }).ToList() }; }
     private sealed class SerieEmisionOpcion { public required CajaSerieResolucion Serie { get; init; } public string Secuencia { get; init; } = "000000001"; public bool DebeConfigurar { get; init; } }
-    private sealed class LineaModel { public Guid Key { get; } = Guid.NewGuid(); public int CodigoProducto { get; set; } public string NombreProducto { get; set; } = string.Empty; public decimal PrecioUnitario { get; set; } public int Cantidad { get; set; } = 1; public decimal Descuento { get; set; } public decimal PorcentajeDescuento { get; set; } public ModoDescuento ModoDescuento { get; set; } = ModoDescuento.Porcentaje; public int TarifaIva { get; set; } public string? Detalle { get; set; } }
+    private sealed class LineaModel { public LineaModel() { } public Guid Key { get; } = Guid.NewGuid(); public int CodigoProducto { get; set; } public string NombreProducto { get; set; } = string.Empty; public decimal PrecioUnitario { get; set; } public int Cantidad { get; set; } = 1; public decimal Descuento { get; set; } public decimal PorcentajeDescuento { get; set; } public ModoDescuento ModoDescuento { get; set; } = ModoDescuento.Porcentaje; public int TarifaIva { get; set; } public string? Detalle { get; set; } }
     private sealed class CotizacionDto { public int Id { get; set; } public string Titulo { get; set; } = "Proforma"; public int? IdCliente { get; set; } public string NombreCliente { get; set; } = string.Empty; public string? IdentificacionCliente { get; set; } public DateTime FechaCreacion { get; set; } public DateTime? FechaVigencia { get; set; } public string Estado { get; set; } = "Pendiente"; public string? FormaPago { get; set; } public string? Detalle { get; set; } public decimal TotalEstimado { get; set; } public List<CotizacionDetalleDto> Detalles { get; set; } = new(); }
     private sealed class CotizacionDetalleDto { public int CodigoProducto { get; set; } public string NombreProducto { get; set; } = string.Empty; public decimal PrecioUnitario { get; set; } public int Cantidad { get; set; } public decimal Descuento { get; set; } public int TarifaIva { get; set; } public string? Detalle { get; set; } public decimal TotalLinea { get; set; } }
     private sealed class ClienteLookupDto { public int Codcliente { get; set; } public string? Nombres { get; set; } public string? Apellidos { get; set; } public string? Nombrecomercial { get; set; } public string? Nombrerazonsocial { get; set; } public string? Numeroidentificacion { get; set; } }

@@ -1,0 +1,26 @@
+<section class="aviso-clinico aviso-@Tipo @(Centrado ? "aviso-centrado" : "")"
+         role="@(Tipo is "restringido" or "advertencia" ? "alert" : "status")">
+    <div class="aviso-icono" aria-hidden="true"><i class="bi @Icono"></i></div>
+    <div class="aviso-contenido">
+        @if (!string.IsNullOrWhiteSpace(Etiqueta))
+        {
+            <div class="aviso-etiqueta">@Etiqueta</div>
+        }
+        <h2 class="aviso-titulo">@Titulo</h2>
+        <p>@Mensaje</p>
+    </div>
+    @if (Acciones is not null)
+    {
+        <div class="aviso-acciones">@Acciones</div>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public string Titulo { get; set; } = "";
+    [Parameter, EditorRequired] public string Mensaje { get; set; } = "";
+    [Parameter] public string Etiqueta { get; set; } = "";
+    [Parameter] public string Tipo { get; set; } = "info";
+    [Parameter] public string Icono { get; set; } = "bi-info-circle";
+    [Parameter] public bool Centrado { get; set; }
+    [Parameter] public RenderFragment? Acciones { get; set; }
+}

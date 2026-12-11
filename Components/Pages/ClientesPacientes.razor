@@ -735,6 +735,19 @@
 </div>
 
 @code {
+    private BorradorRegistro<ClienteDto>? _borradorCliente;
+    private BorradorRegistro<PacienteMascotaDto>? _borradorMascota;
+    private void RestaurarClienteBorrador(ClienteDto modelo)
+    {
+        _clienteEditando = modelo;
+        _errorDocumento = _errorMovil = _errorTelefono = _errorEmail = _errorNombres = _errorApellidos = null;
+        _esDocValido = _esMovilValido = _esTelefonoValido = false;
+    }
+    private async Task RestaurarMascotaBorradorAsync(PacienteMascotaDto modelo)
+    {
+        _mascotaEditando = modelo;
+        _razas = await AdmisionService.ObtenerRazasPorEspecieAsync(modelo.MasEspecie);
+    }
     [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
     [SupplyParameterFromQuery(Name = "accion")]
     public string? AccionParam { get; set; }
@@ -1389,6 +1402,7 @@
     }
     private async Task GuardarClienteAsync()
     {
+        if (_borradorCliente?.PendientePorResolver == true) return;
         if (_consultandoIdentificacion) return;
 
         var resVal = EcuadorDocumentoValidador.Validar(_clienteEditando.PaDocumento, _clienteEditando.PaCedula);
@@ -1459,6 +1473,7 @@
         {
             int idUser = SessionState.UsuarioActual?.IdUsuario ?? 1;
             int idGuardado = await AdmisionService.GuardarClienteAsync(_clienteEditando, idUser);
+            if (idGuardado > 0 && _borradorCliente is not null) await _borradorCliente.ConfirmarGuardadoAsync();
             bool eraNuevo = _clienteEditando.PaCodigo == 0;
             _clienteEditando.PaCodigo = idGuardado;
             if (eraNuevo) _filtroClientes = string.Empty;
@@ -1847,6 +1862,7 @@
 
     private async Task GuardarMascotaAsync()
     {
+        if (_borradorMascota?.PendientePorResolver == true) return;
         if (_guardandoMascota || _leyendoFotoMascota) return;
         _guardandoMascota = true;
         int nhclGuardado = 0;
@@ -1950,6 +1966,7 @@
             _mascotaEditando.SexoDescripcion = _sexos.FirstOrDefault(s => s.Id == _mascotaEditando.MasSexo)?.Descripcion ?? "Macho";
 
             int nhcl = await AdmisionService.GuardarMascotaAsync(_mascotaEditando, idUser);
+            if (nhcl > 0 && _borradorMascota is not null) await _borradorMascota.ConfirmarGuardadoAsync();
             _mascotaEditando.MasNhcl = nhclGuardado = nhcl;
             if (_fotoMascota is { } foto)
                 await foto.GuardarAsync(Env.WebRootPath, nhcl);
@@ -1982,6 +1999,7 @@
 
     // Formularios desplegables (inline). Mantienen exactamente las validaciones y bindings existentes.
     private RenderFragment FormularioCliente => @<text>
+<BorradorRegistro T="ClienteDto" @ref="_borradorCliente" Modelo="_clienteEditando" ModeloChanged="RestaurarClienteBorrador" Clave="@($"tutor/{_clienteEditando.PaCodigo}")" />
 <SaveForm @key="_clienteEditando" Model="_clienteEditando" OnValidSubmit="GuardarClienteAsync">
                             <DataAnnotationsValidator />
                             @if (!string.IsNullOrEmpty(_mensajeAlerta) && _esError)
@@ -2179,6 +2197,7 @@
     </text>;
 
     private RenderFragment FormularioMascota => @<text>
+<BorradorRegistro T="PacienteMascotaDto" @ref="_borradorMascota" Modelo="_mascotaEditando" ModeloChanged="RestaurarMascotaBorradorAsync" Clave="@($"paciente/{_mascotaEditando.MasIdCliente}/{_mascotaEditando.MasNhcl}/{_mascotaEditando.MasOrigen}")" />
 <SaveForm @key="_mascotaEditando" Model="_mascotaEditando" OnValidSubmit="GuardarMascotaAsync">
                             <DataAnnotationsValidator />
                             @if (!string.IsNullOrEmpty(_mensajeAlerta) && _esError)

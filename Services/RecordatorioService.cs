@@ -72,7 +72,14 @@ public sealed class RecordatorioService(ISqlDataService db, SessionStateService 
     {
         if (!session.IsAuthenticated || session.EmpresaId is not > 0) throw new UnauthorizedAccessException("Selecciona una empresa y sucursal.");
         int usuario = session.IdUser, localidad = session.Localidad, empresa = session.EmpresaId.Value;
-        var sede = await db.QueryFirstOrDefaultAsync<Sede>("SELECT sede.idEmpresa,sede.idSucursal, u.user_tipouser_numero Rol FROM (" + InventarioService.SedeAutorizada + ") sede JOIN dbo.vt_usuarioContexto u ON u.user_numero=@UsuarioEmpresa AND u.idEmpresa=sede.idEmpresa AND u.user_estado='A'",
+        var sede = await db.QueryFirstOrDefaultAsync<Sede>("""
+            SELECT l.idEmpresa, l.idSucursal, u.user_tipouser_numero Rol
+            FROM dbo.vt_localidades l
+            JOIN dbo.vt_usuarioContexto u ON u.user_numero=@UsuarioEmpresa AND u.idEmpresa=l.idEmpresa AND u.user_estado='A'
+            JOIN dbo.SUCURSAL s ON s.idEmpresa=l.idEmpresa AND s.idSucursal=l.idSucursal AND s.estado=1
+            WHERE l.loc_id=@IdLocalidad AND ISNULL(l.loc_estado,'A')='A'
+              AND
+            """ + " " + AuthService.AlcanceLocalidadUsuario,
             new { IdLocalidad = localidad, UsuarioEmpresa = usuario });
         if (sede is null || sede.IdEmpresa != empresa || sede.IdSucursal <= 0 ||
             !session.IsAuthenticated || session.IdUser != usuario || session.EmpresaId != empresa || session.Localidad != localidad)

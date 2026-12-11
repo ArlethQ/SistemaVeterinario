@@ -28,33 +28,55 @@
     <div class="row g-3">
         <div class="col-12 col-lg-6">
             <div class="card shadow-sm"><div class="card-header bg-white fw-bold">Pisos</div><div class="card-body">
+                <BorradorRegistro T="PisoClinicoDto" @ref="_borradorPiso" @bind-Modelo="_piso" Clave="@($"pisos/{_piso.Id}")" />
                 <div class="row g-3 mb-3 align-items-end">
-                    <div class="col-sm-6"><label class="form-label" for="nombre-piso">Nombre</label><input id="nombre-piso" class="form-control" placeholder="Ej. Planta baja, Piso 2" @bind="_piso.Nombre" /></div>
+                    <div class="col-sm-6"><label class="form-label" for="nombre-piso">Nombre</label><input id="nombre-piso" class="form-control" placeholder="Ej. Planta baja, Piso 2" @bind="_piso.Nombre" @bind:event="oninput" /></div>
                     <div class="col-sm-6"><label class="form-label" for="localidad-piso">Localidad</label><select id="localidad-piso" class="form-select" @bind="_piso.IdLocalidad"><option value="0">Seleccione</option>@foreach(var x in _localidades){<option value="@x.Id">@x.Descripcion</option>}</select></div>
                     <div class="col-12 d-flex justify-content-end"><SaveButton class="btn btn-primary" OnClick="GuardarPisoAsync">Guardar piso</SaveButton></div>
                 </div>
+                @if (!_cargando && _pisos.Count == 0)
+                {
+                    <AvisoClinico Tipo="vacio" Icono="bi-building" Titulo="Sin pisos registrados"
+                                  Mensaje="Registra los pisos de una sucursal para organizar sus espacios." Centrado="true" />
+                }
+                else
+                {
                 <div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead><tr><th>Piso</th><th>Localidad</th><th>Estado</th><th class="text-end text-nowrap" style="width: 1%">Acciones</th></tr></thead><tbody>
                     @foreach(var x in _pisos){<tr><td>@x.Nombre</td><td>@x.Localidad</td><td><span class="badge @(x.Estado=="A"?"bg-success":"bg-secondary")">@(x.Estado=="A"?"Activo":"Inactivo")</span></td><td class="text-end text-nowrap"><div class="d-inline-flex flex-nowrap align-items-center gap-2"><button class="btn btn-sm btn-outline-primary" @onclick="()=>EditarPiso(x)">Editar</button> <button class="btn btn-sm btn-outline-secondary" @onclick="()=>CambiarEstadoPisoAsync(x)">@(x.Estado=="A"?"Desactivar":"Activar")</button></div></td></tr>}
                 </tbody></table></div>
+                }
             </div></div>
         </div>
 
         <div class="col-12 col-lg-6">
             <div class="card shadow-sm"><div class="card-header bg-white organizacion-secundaria fw-bold">Consultorios</div><div class="card-body">
                 <div class="row g-3 mb-3 align-items-end">
-                    <div class="col-sm-6"><label class="form-label" for="nombre-consultorio">Nombre</label><input id="nombre-consultorio" class="form-control" placeholder="Ej. Consultorio 101" @bind="_consultorio.Nombre" /></div>
+                    <BorradorRegistro T="ConsultorioClinicoDto" @ref="_borradorConsultorio" @bind-Modelo="_consultorio" Clave="@($"consultorios/{_consultorio.Id}")" />
+                <div class="col-sm-6"><label class="form-label" for="nombre-consultorio">Nombre</label><input id="nombre-consultorio" class="form-control" placeholder="Ej. Consultorio 101" @bind="_consultorio.Nombre" @bind:event="oninput" /></div>
                     <div class="col-sm-6"><label class="form-label" for="piso-consultorio">Piso</label><select id="piso-consultorio" class="form-select" @bind="_consultorio.IdPiso"><option value="0">Seleccione</option>@foreach(var x in _pisos.Where(p=>p.Estado=="A")){<option value="@x.Id">@x.Localidad · @x.Nombre</option>}</select></div>
                     <div class="col-12 d-flex justify-content-end"><SaveButton class="btn btn-primary" OnClick="GuardarConsultorioAsync">Guardar consultorio</SaveButton></div>
                 </div>
+                @if (!_cargando && _consultorios.Count == 0)
+                {
+                    <AvisoClinico Tipo="vacio" Icono="bi-door-open" Titulo="Sin consultorios registrados"
+                                  Mensaje="Asocia un consultorio a un piso para utilizarlo en la programación clínica." Centrado="true" />
+                }
+                else
+                {
                 <div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead><tr><th>Consultorio</th><th>Piso</th><th>Estado</th><th class="text-end text-nowrap" style="width: 1%">Acciones</th></tr></thead><tbody>
                     @foreach(var x in _consultorios){<tr><td>@x.Nombre</td><td>@x.Piso</td><td><span class="badge @(x.Estado=="A"?"bg-success":"bg-secondary")">@(x.Estado=="A"?"Activo":"Inactivo")</span></td><td class="text-end text-nowrap"><div class="d-inline-flex flex-nowrap align-items-center gap-2"><button class="btn btn-sm btn-outline-primary" @onclick="()=>EditarConsultorio(x)">Editar</button> <button class="btn btn-sm btn-outline-secondary" @onclick="()=>CambiarEstadoConsultorioAsync(x)">@(x.Estado=="A"?"Desactivar":"Activar")</button></div></td></tr>}
                 </tbody></table></div>
+                }
             </div></div>
         </div>
     </div>
 </div>
 
 @code {
+    private BorradorRegistro<ConsultorioClinicoDto>? _borradorConsultorio;
+
+    private BorradorRegistro<PisoClinicoDto>? _borradorPiso;
+
     [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
     private PisoClinicoDto _piso = new();
     private ConsultorioClinicoDto _consultorio = new();
@@ -62,7 +84,7 @@
     private List<ConsultorioClinicoDto> _consultorios = [];
     private List<SelectorClinicoDto> _localidades = [];
     private string _mensaje = "";
-    private bool _error;
+    private bool _error, _cargando = true;
 
     protected override async Task OnInitializedAsync()
     {
@@ -73,25 +95,34 @@
 
     private async Task CargarAsync()
     {
-        var pisos = Service.ObtenerPisosAsync();
-        var consultorios = Service.ObtenerConsultoriosAsync();
-        await Task.WhenAll(pisos, consultorios);
-        _pisos = await pisos;
-        _consultorios = await consultorios;
+        _cargando = true;
+        try
+        {
+            var pisos = Service.ObtenerPisosAsync();
+            var consultorios = Service.ObtenerConsultoriosAsync();
+            await Task.WhenAll(pisos, consultorios);
+            _pisos = await pisos;
+            _consultorios = await consultorios;
+        }
+        finally { _cargando = false; }
     }
 
     private async Task GuardarPisoAsync()
     {
+        if (_borradorPiso?.PendientePorResolver == true) return;
+
         bool ok = await Service.GuardarPisoAsync(_piso, Session.IdUser);
         Mensaje(ok, ok ? "Piso guardado." : "Complete los datos o verifique que el piso no esté duplicado.");
-        if (ok) { _piso = new(); await CargarAsync(); }
+        if (ok) { if (_borradorPiso is not null) await _borradorPiso.ConfirmarGuardadoAsync(); _piso = new(); await CargarAsync(); }
     }
 
     private async Task GuardarConsultorioAsync()
     {
+        if (_borradorConsultorio?.PendientePorResolver == true) return;
+
         bool ok = await Service.GuardarConsultorioAsync(_consultorio, Session.IdUser);
         Mensaje(ok, ok ? "Consultorio guardado." : "Complete los datos o verifique que el consultorio no esté duplicado.");
-        if (ok) { _consultorio = new(); await CargarAsync(); }
+        if (ok) { if (_borradorConsultorio is not null) await _borradorConsultorio.ConfirmarGuardadoAsync(); _consultorio = new(); await CargarAsync(); }
     }
 
     private void EditarPiso(PisoClinicoDto x) => _piso = new() { Id=x.Id, Nombre=x.Nombre, IdLocalidad=x.IdLocalidad, Estado=x.Estado };

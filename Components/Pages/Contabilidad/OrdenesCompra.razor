@@ -203,6 +203,7 @@
             </header>
 
             <div class="purchase-modal-body p-4 overflow-auto">
+<BorradorRegistro T="EditorModel" @ref="_borradorOrden" @bind-Modelo="editor" Clave="@($"orden-compra/{editor.Id}")" />
                 @if (!string.IsNullOrWhiteSpace(error))
                 {
                     <div class="alert alert-danger" role="alert">@Simetric.Services.AlertMessage.ForDisplay(error)</div>
@@ -385,6 +386,7 @@
     private bool mostrarEditor;
     private bool mostrarErrores;
     private int usuarioId;
+    private BorradorRegistro<EditorModel>? _borradorOrden;
     private EditorModel editor = new();
     private string? editorSnapshot;
     private string ordenListado = "fecha-desc";
@@ -688,6 +690,7 @@
 
     private async Task GuardarAsync()
     {
+        if (_borradorOrden?.PendientePorResolver == true) return;
         mostrarErrores = true;
         if (editor.IdProveedor <= 0 || editor.Detalles.Count == 0)
         {
@@ -730,6 +733,7 @@
                     ? $"No se pudo guardar la orden de compra ({(int)response.StatusCode})."
                     : mensaje.Trim('"'));
             }
+            if (_borradorOrden is not null) await _borradorOrden.ConfirmarGuardadoAsync();
             mostrarEditor = false;
             editorSnapshot = null;
             await CargarAsync();
@@ -819,6 +823,7 @@
 
     private sealed class EditorModel
     {
+        public EditorModel() { }
         public int Id { get; set; }
         public string NumeroOrden { get; set; } = string.Empty;
         public int IdProveedor { get; set; }
@@ -857,6 +862,7 @@
 
     private sealed class EditorDetail
     {
+        public EditorDetail() { }
         public int CodigoProducto { get; set; }
         public string? CodigoPrincipal { get; set; }
         public string Descripcion { get; set; } = string.Empty;

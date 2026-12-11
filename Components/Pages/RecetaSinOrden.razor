@@ -97,9 +97,10 @@
             <div class="card shadow-sm border-0 mb-3">
                 <div class="card-header consulta-seccion-datos"><h6 class="mb-0 fw-bold text-primary">2. Encabezado de la receta</h6></div>
                 <div class="card-body row g-3">
-                    <div class="col-md-3"><label class="form-label fw-semibold">Fecha de emisión *</label><input type="date" class="form-control" @bind="cabecera.Fecha" /></div>
-                    <div class="col-md-9"><label class="form-label fw-semibold">Motivo de la receta *</label><input class="form-control" maxlength="500" @bind="cabecera.Motivo" /></div>
-                    <div class="col-12"><label class="form-label fw-semibold">Indicaciones generales</label><textarea class="form-control" rows="3" maxlength="4000" @bind="cabecera.IndicacionesGenerales"></textarea></div>
+                    <BorradorRegistro T="RecetaExternaCabeceraDto" @ref="_borradorReceta" Modelo="cabecera" ModeloChanged="RestaurarCabeceraBorradorAsync" Clave="@($"receta-externa/{cabecera.IdFicha}")" />
+                <div class="col-md-3"><label class="form-label fw-semibold">Fecha de emisión *</label><input type="date" class="form-control" @bind="cabecera.Fecha" /></div>
+                    <div class="col-md-9"><label class="form-label fw-semibold">Motivo de la receta *</label><input class="form-control" maxlength="500" @bind="cabecera.Motivo" @bind:event="oninput" /></div>
+                    <div class="col-12"><label class="form-label fw-semibold">Indicaciones generales</label><textarea class="form-control" rows="3" maxlength="4000" @bind="cabecera.IndicacionesGenerales" @bind:event="oninput"></textarea></div>
                 </div>
                 <div class="card-footer bg-white text-end"><SaveButton class="btn btn-success fw-semibold" Disabled="@guardando" OnClick="GuardarCabeceraAsync">@(guardando ? "Guardando..." : cabecera.IdFicha > 0 ? "Actualizar encabezado" : "Crear receta")</SaveButton></div>
             </div>
@@ -197,6 +198,17 @@
 </div>
 
 @code {
+    private BorradorRegistro<RecetaExternaCabeceraDto>? _borradorReceta;
+    private async Task RestaurarCabeceraBorradorAsync(RecetaExternaCabeceraDto modelo)
+    {
+        cabecera = modelo;
+        Nhcl = modelo.Nhcl;
+        paciente = null;
+        if (modelo.Nhcl > 0)
+            paciente = (await ConsultaService.BuscarPacientesParaApuntesAsync(modelo.Nhcl.ToString(), "nhcl"))
+                .FirstOrDefault(x => x.Nhcl == modelo.Nhcl && x.IdCliente == modelo.IdCliente);
+    }
+
     [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
     [Parameter] public int IdFicha { get; set; }
     [Parameter] public int Nhcl { get; set; }
@@ -293,6 +305,8 @@
 
     private async Task GuardarCabeceraAsync()
     {
+        if (_borradorReceta?.PendientePorResolver == true) return;
+
         guardando = true;
         try
         {
@@ -300,7 +314,7 @@
             esError = !r.Ok; mensaje = r.Ok ? "Cabecera de receta guardada correctamente." : r.Mensaje ?? "No se pudo guardar.";
             if (r.Ok)
             {
-                cabecera.IdFicha = r.IdFicha; IdFicha = r.IdFicha;
+                if (_borradorReceta is not null) await _borradorReceta.ConfirmarGuardadoAsync(); cabecera.IdFicha = r.IdFicha; IdFicha = r.IdFicha;
                 Nav.NavigateTo($"/consulta/recetario/sin-orden/{IdFicha}/{cabecera.Nhcl}", false);
             }
         }

@@ -97,12 +97,13 @@
 
         <section class="bodega-editor-card">
             <div class="bodega-editor-head"><div><span class="bodega-section-kicker">Formulario</span><h3>@(editando ? "Editar bodega" : "Nueva bodega")</h3><p>La asignación de sucursal es obligatoria.</p></div><span class="bodega-editor-badge">@(editando ? "Edición" : "Alta")</span></div>
-            <div class="bodega-form-grid">
+            @if (PuedeAdministrar) { <BorradorRegistro T="EContaxBodegaUpsertDto" @ref="_borradorBodega" @bind-Modelo="modelo" Clave="@($"bodega/{modelo.IdBodega}")" /> }
+                <div class="bodega-form-grid">
                 <label class="bodega-field is-wide"><span>Sucursal</span><select @bind="modelo.IdSucursal" disabled="@(guardando || !PuedeAdministrar || !EsJefeEmpresa)"><option value="0">Selecciona una sucursal</option>@foreach (var sucursal in SucursalesDisponibles){<option value="@sucursal.IdSucursal">@sucursal.Nombre (@sucursal.Codigo)</option>}</select></label>
-                <label class="bodega-field"><span>Nombre *</span><input @bind="modelo.Nombre" maxlength="200" disabled="@(guardando || !PuedeAdministrar)" placeholder="Bodega principal" /></label>
-                <label class="bodega-field"><span>Código *</span><input @bind="modelo.Codigo" maxlength="30" disabled="@(guardando || !PuedeAdministrar)" placeholder="BOD-001" /></label>
-                <label class="bodega-field is-wide"><span>Dirección</span><input @bind="modelo.Direccion" maxlength="300" disabled="@(guardando || !PuedeAdministrar)" placeholder="Ubicación física" /></label>
-                <label class="bodega-field is-wide"><span>Observación</span><textarea @bind="modelo.Observacion" maxlength="500" rows="3" disabled="@(guardando || !PuedeAdministrar)" placeholder="Notas de la bodega"></textarea></label>
+                <label class="bodega-field"><span>Nombre *</span><input @bind="modelo.Nombre" @bind:event="oninput" maxlength="200" disabled="@(guardando || !PuedeAdministrar)" placeholder="Bodega principal" /></label>
+                <label class="bodega-field"><span>Código *</span><input @bind="modelo.Codigo" @bind:event="oninput" maxlength="30" disabled="@(guardando || !PuedeAdministrar)" placeholder="BOD-001" /></label>
+                <label class="bodega-field is-wide"><span>Dirección</span><input @bind="modelo.Direccion" @bind:event="oninput" maxlength="300" disabled="@(guardando || !PuedeAdministrar)" placeholder="Ubicación física" /></label>
+                <label class="bodega-field is-wide"><span>Observación</span><textarea @bind="modelo.Observacion" @bind:event="oninput" maxlength="500" rows="3" disabled="@(guardando || !PuedeAdministrar)" placeholder="Notas de la bodega"></textarea></label>
             </div>
             <div class="bodega-editor-actions"><button type="button" class="bodega-secondary-btn" @onclick="Nueva" disabled="@guardando">Limpiar</button><SaveButton Type="button" class="bodega-primary-btn" OnClick="GuardarAsync" Disabled="@(guardando || !PuedeAdministrar)"><i class="ri-save-3-line"></i>@(guardando ? "Guardando..." : "Guardar bodega")</SaveButton></div>
         </section>
@@ -110,6 +111,8 @@
 </div>
 
 @code {
+    private BorradorRegistro<EContaxBodegaUpsertDto>? _borradorBodega;
+
     private readonly List<EContaxBodegaDto> bodegas = new();
     private EContaxBodegaUpsertDto modelo = new();
     private EContaxSeguridadResumen? seguridad;
@@ -195,13 +198,15 @@
 
     private async Task GuardarAsync()
     {
+        if (_borradorBodega?.PendientePorResolver == true) return;
+
         error = null;
         mensaje = null;
         guardando = true;
         try
         {
             await BodegaService.GuardarAsync(usuarioId, modelo);
-            mensaje = editando ? "Bodega actualizada correctamente." : "Bodega creada correctamente.";
+            if (_borradorBodega is not null) await _borradorBodega.ConfirmarGuardadoAsync(); mensaje = editando ? "Bodega actualizada correctamente." : "Bodega creada correctamente.";
             Nueva();
             await CargarAsync();
         }

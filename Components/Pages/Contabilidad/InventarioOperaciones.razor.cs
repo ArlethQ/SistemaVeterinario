@@ -16,6 +16,7 @@ public class InventarioOperacionesBase : ComponentBase
     [Inject] protected AuthenticationStateProvider AuthStateProvider { get; set; } = default!;
     [Inject] protected NavigationManager NavManager { get; set; } = default!;
     [Inject] protected IJSRuntime JS { get; set; } = default!;
+    [Inject] protected HosvetKardex.Web.Services.BorradorRegistroService BorradoresPersistentes { get; set; } = default!;
 
     protected EContaxInventarioDashboardDto Dashboard { get; private set; } = new();
     protected string PestanaActiva { get; set; } = "AUTOCONSUMO";
@@ -308,7 +309,7 @@ public class InventarioOperacionesBase : ComponentBase
     protected int _mermaPdfKey;
     protected bool PuedeEditar => Dashboard.PuedeEditar;
     private int _usuarioId;
-    private string ClaveBorradorLocal => $"econtax_inv_op_draft_u{_usuarioId}_{(Dashboard.EmpresaRuc ?? "emp").Trim()}";
+    private string ClaveBorradorLocal => "inventario-operaciones/registro";
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -368,7 +369,7 @@ public class InventarioOperacionesBase : ComponentBase
                 TomaConteos = LineasToma.Where(x => x.StockContado != x.StockSistema || !string.IsNullOrWhiteSpace(x.NumeroLote) || x.FechaVencimiento.HasValue)
                     .Select(x => new BorradorTomaDto(x.CodigoProducto, x.StockContado, x.NumeroLote, x.FechaVencimiento)).ToList()
             };
-            await JS.InvokeVoidAsync("localStorage.setItem", ClaveBorradorLocal, JsonSerializer.Serialize(borrador));
+            await BorradoresPersistentes.GuardarActualAsync(ClaveBorradorLocal, JsonSerializer.Serialize(borrador));
             HoraBorradorLocal = borrador.GuardadoEn.ToString("HH:mm");
             BorradorRestaurado = false;
         }
@@ -395,20 +396,20 @@ public class InventarioOperacionesBase : ComponentBase
         if (_usuarioId <= 0) return;
         try
         {
-            var raw = await JS.InvokeAsync<string?>("localStorage.getItem", ClaveBorradorLocal);
+            var raw = await BorradoresPersistentes.LeerActualAsync(ClaveBorradorLocal);
             if (string.IsNullOrWhiteSpace(raw)) return;
             var b = JsonSerializer.Deserialize<OperacionesBorradorLocalDto>(raw);
             if (b is null || !TieneDatosEnBorrador(b)) return;
 
             var continuar = await ConfirmarSwalAsync(
                 "Borrador encontrado",
-                $"Tienes un borrador guardado localmente a las <strong>{b.GuardadoEn:HH:mm}</strong>.<br/>¿Deseas continuar donde lo dejaste o empezar de nuevo?",
+                $"Tienes un borrador guardado en tu cuenta a las <strong>{b.GuardadoEn:HH:mm}</strong>.<br/>¿Deseas continuar donde lo dejaste o empezar de nuevo?",
                 "Sí, continuar borrador",
                 "Empezar de nuevo");
 
             if (!continuar)
             {
-                try { await JS.InvokeVoidAsync("localStorage.removeItem", ClaveBorradorLocal); } catch { }
+                try { await BorradoresPersistentes.EliminarActualAsync(ClaveBorradorLocal); } catch { }
                 return;
             }
 
@@ -474,7 +475,7 @@ public class InventarioOperacionesBase : ComponentBase
     {
         if (!await ConfirmarSwalAsync("¿Restablecer borrador local?", "Se borrarán las líneas y cambios pendientes que no hayas guardado en la base de datos.", "Sí, restablecer"))
             return;
-        try { await JS.InvokeVoidAsync("localStorage.removeItem", ClaveBorradorLocal); } catch { }
+        try { await BorradoresPersistentes.EliminarActualAsync(ClaveBorradorLocal); } catch { }
         LineasAutoconsumo.Clear();
         LineasIngresoExterno.Clear();
         LineasTransferencia.Clear();

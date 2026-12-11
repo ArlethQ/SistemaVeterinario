@@ -91,10 +91,14 @@ public class SessionStateService
 
     public async Task SetSessionAsync(UsuarioModel user, int localidad = 1, string localidadDesc = "HOSPITAL DE ESPECIALIDADES VETERINARIAS")
     {
+        var sedeUsuario = user.EsSuperadministrador ? null : await ObtenerSedeUsuarioAsync(user.UserNumero, localidad);
+        if (!user.EsSuperadministrador && sedeUsuario is null)
+            throw new UnauthorizedAccessException("El usuario no tiene acceso a la sucursal seleccionada.");
+
         IdUser = user.UserNumero;
         _esSuperadministrador = user.EsSuperadministrador;
         TipoUser = _esSuperadministrador ? 1 : user.UserTipoUserNumero;
-        EmpresaId = null;
+        EmpresaId = sedeUsuario?.IdEmpresa;
         EspUser = user.UserEspNumero;
         LoginUser = user.UserLogin;
         NombreUsuario = user.UserNombre;
@@ -124,8 +128,12 @@ public class SessionStateService
             if (EmpresaId is int empresa) await SeleccionarContextoAsync(empresa, localidad);
             return;
         }
-        if (!await TieneAccesoLocalidadAsync(IdUser, localidad)) return;
+        var usuario = IdUser;
+        var sede = await ObtenerSedeUsuarioAsync(usuario, localidad);
+        if (sede is null || !IsAuthenticated || IdUser != usuario ||
+            (EmpresaId is > 0 && EmpresaId != sede.IdEmpresa)) return;
 
+        EmpresaId = sede.IdEmpresa;
         Localidad = localidad;
         if (!string.IsNullOrWhiteSpace(localidadDesc))
         {
@@ -167,18 +175,39 @@ public class SessionStateService
         _sql.QueryFirstOrDefaultAsync<SucursalSuperadministracion>(SuperadministracionService.SucursalesSql +
             " AND e.idEmpresa = @Empresa AND l.loc_id = @Localidad", new { Usuario = usuario, Empresa = empresa, Localidad = localidad });
 
-    private async Task<bool> TieneAccesoLocalidadAsync(int usuario, int localidad) =>
-        await _sql.ExecuteScalarAsync<int>("""
-            SELECT COUNT(*)
+    private sealed class SedeUsuarioSesion
+    {
+        public int IdLocalidad { get; set; }
+        public int? IdEmpresa { get; set; }
+    }
+
+    // La empresa se resuelve desde la localidad autorizada del usuario, no desde
+    // los valores enviados por la pantalla o guardados anteriormente en el navegador.
+    private Task<SedeUsuarioSesion?> ObtenerSedeUsuarioAsync(int usuario, int localidad) =>
+        _sql.QueryFirstOrDefaultAsync<SedeUsuarioSesion>("""
+            SELECT l.loc_id AS IdLocalidad, l.idEmpresa AS IdEmpresa
             FROM dbo.vt_usuarios u
             JOIN dbo.vt_localidades l ON l.loc_id = @Localidad
             WHERE u.user_numero = @Usuario AND u.user_estado = 'A'
               AND ISNULL(l.loc_estado, 'A') = 'A' AND
-            """ + " " + AuthService.AlcanceLocalidadUsuario, new { Usuario = usuario, Localidad = localidad }) > 0;
+            """ + " " + AuthService.AlcanceLocalidadUsuario, new { Usuario = usuario, Localidad = localidad });
 
     public async Task<bool> RestoreAsync()
     {
-        if (IsAuthenticated) return true;
+        if (IsAuthenticated)
+        {
+            // Recupera también las sesiones normales abiertas antes de guardar EmpresaId.
+            if (!EsSuperadministrador && EmpresaId is null && Localidad > 0)
+            {
+                var usuario = IdUser;
+                var localidad = Localidad;
+                var sede = await ObtenerSedeUsuarioAsync(usuario, localidad);
+                if (sede is null || !IsAuthenticated || IdUser != usuario || Localidad != localidad)
+                    return false;
+                EmpresaId = sede.IdEmpresa;
+            }
+            return true;
+        }
 
         try
         {
@@ -190,10 +219,16 @@ public class SessionStateService
             }
 
             var saved = result.Value;
-            if (!string.Equals(saved.ServerInstanceId, _control.ServerInstanceId, StringComparison.Ordinal) ||
-                (saved.EsSuperadministrador
-                    ? !await EsSuperadministradorActivoAsync(saved.IdUser)
-                    : !await TieneAccesoLocalidadAsync(saved.IdUser, saved.Localidad)))
+            if (!string.Equals(saved.ServerInstanceId, _control.ServerInstanceId, StringComparison.Ordinal))
+            {
+                await _storage.DeleteAsync(StorageKey);
+                return false;
+            }
+
+            var sedeUsuario = saved.EsSuperadministrador ? null : await ObtenerSedeUsuarioAsync(saved.IdUser, saved.Localidad);
+            if (saved.EsSuperadministrador
+                ? !await EsSuperadministradorActivoAsync(saved.IdUser)
+                : sedeUsuario is null || (saved.EmpresaId is > 0 && saved.EmpresaId != sedeUsuario.IdEmpresa))
             {
                 await _storage.DeleteAsync(StorageKey);
                 return false;
@@ -208,6 +243,7 @@ public class SessionStateService
             LoginUser = saved.LoginUser;
             NombreUsuario = saved.NombreUsuario;
             Iniciales = saved.Iniciales;
+            EmpresaId = sedeUsuario?.IdEmpresa;
             if (_esSuperadministrador)
             {
                 var sede = saved.EmpresaId is int empresa ? await ObtenerContextoAsync(saved.IdUser, empresa, saved.Localidad) : null;
@@ -320,7 +356,12 @@ public class SessionStateService
             if (sesion.Empresa is not int empresa || await ObtenerContextoAsync(sesion.Usuario, empresa, sesion.Localidad) is null)
                 return false;
         }
-        else if (!await TieneAccesoLocalidadAsync(sesion.Usuario, sesion.Localidad)) return false;
+        else
+        {
+            var sede = await ObtenerSedeUsuarioAsync(sesion.Usuario, sesion.Localidad);
+            if (sede is null || (sesion.Empresa is > 0 && sesion.Empresa != sede.IdEmpresa)) return false;
+            sesion = sesion with { Empresa = sede.IdEmpresa };
+        }
 
         IdUser = sesion.Usuario;
         Localidad = sesion.Localidad;
