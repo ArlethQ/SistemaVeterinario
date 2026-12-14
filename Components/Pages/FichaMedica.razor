@@ -1004,27 +1004,15 @@
                     <div class="card-body">
                         @if (_categoriaServicio == "Laboratorio")
                         {
-                            <div class="row g-2 mb-3 p-2 bg-info bg-opacity-10 rounded border border-info-subtle align-items-end">
-                                <div class="col-md-8">
-                                    <label class="form-label small fw-semibold">Perfiles de laboratorio</label>
-                                    <select class="form-select form-select-sm" @bind="_perfilLaboratorioSeleccionado">
-                                        <option value="0">Seleccione un perfil de laboratorio</option>
-                                        @foreach (var perfil in _perfilesLaboratorio)
-                                        {
-                                            <option value="@perfil.Id">@perfil.Nombre (@perfil.Pruebas.Count pruebas · $@perfil.PrecioTotal.ToString("N2"))</option>
-                                        }
-                                    </select>
-                                </div>
-                                <div class="col-md-4">
-                                    <button type="button" class="btn btn-sm btn-primary w-100" @onclick="AgregarPerfilLaboratorioAsync"
-                                            disabled="@(!FichaEditable || _aplicandoPerfilLaboratorio || _perfilLaboratorioSeleccionado <= 0)">
-                                        <i class="bi bi-collection me-1"></i>@(_aplicandoPerfilLaboratorio ? "Agregando perfil..." : "Agregar perfil a la anamnesis")
-                                    </button>
-                                </div>
-                                @if (_perfilesLaboratorio.Count == 0)
-                                {
-                                    <div class="col-12"><small class="text-muted">No hay perfiles de laboratorio disponibles. Créelos desde Órdenes de diagnóstico.</small></div>
-                                }
+                            <div class="btn-group btn-group-sm mb-3" role="group" aria-label="Tipo de solicitud de laboratorio">
+                                <button type="button" class="btn @(_modoLaboratorio == "INDIVIDUAL" ? "btn-primary" : "btn-outline-primary")"
+                                        aria-pressed="@(_modoLaboratorio == "INDIVIDUAL")" @onclick='() => _modoLaboratorio = "INDIVIDUAL"'>
+                                    <i class="bi bi-eyedropper me-1"></i>Prueba individual
+                                </button>
+                                <button type="button" class="btn @(_modoLaboratorio == "PERFIL" ? "btn-primary" : "btn-outline-primary")"
+                                        aria-pressed="@(_modoLaboratorio == "PERFIL")" @onclick='() => _modoLaboratorio = "PERFIL"'>
+                                    <i class="bi bi-collection me-1"></i>Perfil de laboratorio
+                                </button>
                             </div>
                         }
                         <div class="row g-2 mb-3 p-2 bg-light rounded border align-items-end">
@@ -1051,7 +1039,42 @@
                                     </select>
                                 </div>
                             }
-                            @if (TipoVacunacionServicioSeleccionado is null)
+                            @if (_categoriaServicio == "Laboratorio" && _modoLaboratorio == "PERFIL")
+                            {
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-semibold">Perfil de laboratorio *</label>
+                                    <select class="form-select form-select-sm" @bind="_perfilLaboratorioSeleccionado">
+                                        <option value="0">Seleccione un perfil</option>
+                                        @foreach (var perfil in _perfilesLaboratorio)
+                                        {
+                                            <option value="@perfil.Id">@perfil.Nombre (@perfil.Pruebas.Count pruebas · $@perfil.PrecioTotal.ToString("N2"))</option>
+                                        }
+                                    </select>
+                                    @if (_perfilesLaboratorio.Count == 0)
+                                    {
+                                        <small class="text-muted">No hay perfiles. Créelos desde Órdenes de diagnóstico.</small>
+                                    }
+                                </div>
+                                <div class="col-md-1">
+                                    <label class="form-label small fw-semibold">Prioridad</label>
+                                    <select class="form-select form-select-sm" @bind="_prioridadServicio">
+                                        <option value="Rutina">Rutina</option>
+                                        <option value="Emergente">Emergente</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label small fw-semibold">Observaciones</label>
+                                    <input type="text" class="form-control form-control-sm" @bind="_observacionServicio" placeholder="Indicaciones o detalle opcional..." />
+                                </div>
+                                <div class="col-md-1">
+                                    <label class="form-label small fw-semibold invisible">Agregar</label>
+                                    <button type="button" class="btn btn-sm btn-primary w-100" @onclick="AgregarPerfilLaboratorioAsync"
+                                            disabled="@(!FichaEditable || _aplicandoPerfilLaboratorio || _perfilLaboratorioSeleccionado <= 0)">
+                                        <i class="bi bi-plus-lg"></i>
+                                    </button>
+                                </div>
+                            }
+                            else if (TipoVacunacionServicioSeleccionado is null)
                             {
                                 <div class="col-md-4 position-relative">
                                     <label class="form-label small fw-semibold">Tipo de Servicio (Catálogo PRODUCTO) *</label>
@@ -1682,6 +1705,7 @@
     private string _observacionServicio = string.Empty;
     private List<PerfilLaboratorioDto> _perfilesLaboratorio = [];
     private int _perfilLaboratorioSeleccionado;
+    private string _modoLaboratorio = "INDIVIDUAL";
     private bool _aplicandoPerfilLaboratorio;
 
     private List<OrdenLaboratorioItemDto> OrdenesLab { get; set; } = new();
