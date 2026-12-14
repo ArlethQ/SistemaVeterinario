@@ -15,6 +15,7 @@ public class UsuariosAdminController : ControllerBase
 {
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
     private readonly UserService _userService;
+    private int EmpresaActual => int.TryParse(User.FindFirst("IdEmpresa")?.Value, out var empresa) ? empresa : 0;
 
     public UsuariosAdminController(IDbContextFactory<AppDbContext> dbFactory, UserService userService)
     {
@@ -25,11 +26,13 @@ public class UsuariosAdminController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> Get([FromQuery] string? search = null, [FromQuery] bool incluirInactivos = false)
     {
+        if (EmpresaActual <= 0) return Forbid();
         await using var db = await _dbFactory.CreateDbContextAsync();
         var term = Clean(search).ToLower();
 
         var query = db.Usuarios
             .AsNoTracking()
+            .Where(x => x.IdEmpresa == EmpresaActual)
             .Include(x => x.IdTipoUsuarioNavigation)
             .Include(x => x.IdTipoIdentificacionNavigation)
             .AsQueryable();
@@ -75,13 +78,14 @@ public class UsuariosAdminController : ControllerBase
     [HttpGet("buscar-id")]
     public async Task<IActionResult> BuscarId([FromQuery] string? valor = null)
     {
+        if (EmpresaActual <= 0) return Forbid();
         var term = Clean(valor).ToLowerInvariant();
         if (term == "") return BadRequest("El parÃ¡metro 'valor' es obligatorio.");
 
         await using var db = await _dbFactory.CreateDbContextAsync();
         var usuarios = await db.Usuarios
             .AsNoTracking()
-            .Where(x => x.Estado == true &&
+            .Where(x => x.IdEmpresa == EmpresaActual && x.Estado == true &&
                 ((x.Nombres + " " + x.Apellidos).ToLower().Contains(term) ||
                  x.Apellidos.ToLower().Contains(term) ||
                  (x.Identificacion ?? "").ToLower().Contains(term) ||
@@ -104,10 +108,12 @@ public class UsuariosAdminController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] UsuarioAdminDto model)
     {
+        if (EmpresaActual <= 0) return Forbid();
         var validation = Validate(model, true);
         if (validation is not null) return BadRequest(validation);
 
         var usuario = ToUsuario(model);
+        usuario.IdEmpresa = EmpresaActual;
         usuario.PasswordHash = Simetric.Components.Helpers.SecurityHelper.HashPassword(Clean(model.Password));
         usuario.ClaveTemporal = model.ClaveTemporal ?? true;
         await _userService.SaveUsuarioAsync(usuario);
@@ -117,11 +123,17 @@ public class UsuariosAdminController : ControllerBase
     [HttpPut("{id:int}")]
     public async Task<IActionResult> Update(int id, [FromBody] UsuarioAdminDto model)
     {
+        if (EmpresaActual <= 0) return Forbid();
         var validation = Validate(model, false);
         if (validation is not null) return BadRequest(validation);
 
+        await using var db = await _dbFactory.CreateDbContextAsync();
+        var pertenece = await db.Usuarios.AsNoTracking().AnyAsync(u => u.IdUsuario == id && u.IdEmpresa == EmpresaActual);
+        if (!pertenece) return NotFound();
+
         var usuario = ToUsuario(model);
         usuario.IdUsuario = id;
+        usuario.IdEmpresa = EmpresaActual;
         if (!string.IsNullOrWhiteSpace(model.Password))
         {
             usuario.PasswordHash = Simetric.Components.Helpers.SecurityHelper.HashPassword(Clean(model.Password));
@@ -135,8 +147,9 @@ public class UsuariosAdminController : ControllerBase
     [HttpPut("{id:int}/desbloquear")]
     public async Task<IActionResult> Unlock(int id)
     {
+        if (EmpresaActual <= 0) return Forbid();
         await using var db = await _dbFactory.CreateDbContextAsync();
-        var usuario = await db.Usuarios.FindAsync(id);
+        var usuario = await db.Usuarios.FirstOrDefaultAsync(u => u.IdUsuario == id && u.IdEmpresa == EmpresaActual);
         if (usuario is null) return NotFound();
         usuario.CuentaBloqueada = false;
         usuario.IntentosFallidos = 0;
@@ -148,6 +161,11 @@ public class UsuariosAdminController : ControllerBase
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id)
     {
+        if (EmpresaActual <= 0) return Forbid();
+        await using var db = await _dbFactory.CreateDbContextAsync();
+        var pertenece = await db.Usuarios.AsNoTracking().AnyAsync(u => u.IdUsuario == id && u.IdEmpresa == EmpresaActual);
+        if (!pertenece) return NotFound();
+
         var deleted = await _userService.SoftDeleteAsync(id);
         return deleted ? Ok() : NotFound();
     }

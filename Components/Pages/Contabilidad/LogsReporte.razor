@@ -6,6 +6,7 @@
 @inject IDbContextFactory<AppDbContext> DbFactory
 @inject IJSRuntime JS
 @inject SecurityService Security
+@inject IEmpresaVeterinariaActual EmpresaActual
 
 <PageTitle>Logs de Inicio | e-ForVets</PageTitle>
 
@@ -416,11 +417,19 @@
     private async Task CargarAsync()
     {
         cargando = true;
-        await Security.AsegurarRetencionMensualLogsAsync();
+        var empresa = await EmpresaActual.ObtenerAsync();
+        if (empresa <= 0)
+        {
+            items = new();
+            total = 0;
+            cargando = false;
+            return;
+        }
         using var ctx = await DbFactory.CreateDbContextAsync();
         var q = ctx.LogIniciosSesiones
             .AsNoTracking()
             .Include(x => x.IdUsuarioNavigation)
+            .Where(x => x.IdUsuarioNavigation != null && x.IdUsuarioNavigation.IdEmpresa == empresa)
             .AsQueryable();
 
         if (fechaDesde.HasValue)
@@ -503,8 +512,11 @@
         cargando = true;
         try
         {
+            var empresa = await EmpresaActual.ObtenerAsync();
+            if (empresa <= 0) return;
             using var ctx = await DbFactory.CreateDbContextAsync();
-            var item = await ctx.LogIniciosSesiones.FindAsync(id);
+            var item = await ctx.LogIniciosSesiones
+                .FirstOrDefaultAsync(x => x.IdLog == id && x.IdUsuarioNavigation != null && x.IdUsuarioNavigation.IdEmpresa == empresa);
             if (item != null)
             {
                 ctx.LogIniciosSesiones.Remove(item);
@@ -538,8 +550,12 @@
         cargando = true;
         try
         {
+            var empresa = await EmpresaActual.ObtenerAsync();
+            if (empresa <= 0) return;
             using var ctx = await DbFactory.CreateDbContextAsync();
-            int eliminados = await ctx.LogIniciosSesiones.ExecuteDeleteAsync();
+            int eliminados = await ctx.LogIniciosSesiones
+                .Where(x => x.IdUsuarioNavigation != null && x.IdUsuarioNavigation.IdEmpresa == empresa)
+                .ExecuteDeleteAsync();
             MostrarMensaje($"Exito: Se eliminaron {eliminados} registros del historial.", "notice-success");
             page = 1;
             await CargarAsync();
@@ -572,10 +588,13 @@
         cargando = true;
         try
         {
+            var empresa = await EmpresaActual.ObtenerAsync();
+            if (empresa <= 0) return;
             using var ctx = await DbFactory.CreateDbContextAsync();
 
             int eliminados = await ctx.LogIniciosSesiones
-                .Where(x => x.FechaAcceso >= inicio && x.FechaAcceso < fin)
+                .Where(x => x.IdUsuarioNavigation != null && x.IdUsuarioNavigation.IdEmpresa == empresa
+                         && x.FechaAcceso >= inicio && x.FechaAcceso < fin)
                 .ExecuteDeleteAsync();
 
             MostrarMensaje($"Exito: Se eliminaron {eliminados} registros del periodo {titulo}.", "notice-success");

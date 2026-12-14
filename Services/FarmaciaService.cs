@@ -555,19 +555,24 @@ public class FarmaciaService : IFarmaciaService
         DECLARE @Despachador varchar(120) = @Funcionario;
         {DescargarClinicoSql}";
 
-    public async Task<List<FarmaciaLoteRetornableDto>> ObtenerLotesRetornablesAsync(string origen, int registro, int localidad) =>
-        (await _db.QueryAsync<FarmaciaLoteRetornableDto>("""
+    public async Task<List<FarmaciaLoteRetornableDto>> ObtenerLotesRetornablesAsync(string origen, int registro, int localidad)
+    {
+        if (!_session.IsAuthenticated) return [];
+        return (await _db.QueryAsync<FarmaciaLoteRetornableDto>($"""
             SELECT d.IdLote, d.Cantidad - d.Devuelto - d.Merma AS Disponible,
                    COALESCE(NULLIF(l.numero_lote, ''), CASE WHEN d.IdLote = 0 THEN 'Sin lote' ELSE CONCAT('Lote #', d.IdLote) END) AS Nombre
             FROM dbo.vt_salidaClinicaLote d
             JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id = d.IdOrden
             LEFT JOIN dbo.ECONTAX_INVENTARIO_LOTE l ON l.id_lote = d.IdLote
             WHERE d.Origen = @Origen AND d.IdRegistro = @Registro AND d.IdLocalidad = @Localidad
+              AND (o.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})
+                   OR EXISTS (SELECT 1 FROM dbo.vt_localidades loc WHERE loc.loc_id = o.ordenAten_idlocalidad AND loc.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})))
               AND d.Cantidad > d.Devuelto + d.Merma AND (ISNULL(o.ordenaten_factura, 'N') <> 'S' OR o.ordenaten_numfacBC LIKE 'PROF-%')
               AND (d.IdLote = 0 OR (l.id_lote IS NOT NULL AND
                    (l.fecha_vencimiento IS NULL OR l.fecha_vencimiento >= CONVERT(date, GETDATE()))))
             ORDER BY d.IdLote;
-            """, new { Origen = origen, Registro = registro, Localidad = localidad })).ToList();
+            """, new { Origen = origen, Registro = registro, Localidad = localidad, UsuarioEmpresa = _session.IdUser })).ToList();
+    }
 
     internal const string DevolverSalidaClinicaSql = IniciarTransaccionClinica + """
 
@@ -1009,7 +1014,8 @@ public class FarmaciaService : IFarmaciaService
 
     public async Task<List<ReservaActivaOrdenDto>> ObtenerReservasActivasOrdenAsync(int idOrden, int idLocalidad)
     {
-        if (idOrden <= 0) return [];
+        if (idOrden <= 0 || !_session.IsAuthenticated) return [];
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
         int sedeId = idLocalidad > 0 ? idLocalidad : 1;
 
         const string sql = @"
@@ -1080,7 +1086,8 @@ public class FarmaciaService : IFarmaciaService
 
     public async Task<List<AplicacionClinicaOrdenDto>> ObtenerAplicacionesOrdenAsync(int idOrden)
     {
-        if (idOrden <= 0) return [];
+        if (idOrden <= 0 || !_session.IsAuthenticated) return [];
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
         const string sql = @"
             SELECT
                 'MONITOREO' AS Origen,

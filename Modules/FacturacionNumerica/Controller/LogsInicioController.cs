@@ -11,6 +11,7 @@ namespace Simetric.Controllers;
 public class LogsInicioController : ControllerBase
 {
     private readonly AppDbContext _context;
+    private int EmpresaActual => int.TryParse(User.FindFirst("IdEmpresa")?.Value, out var empresa) ? empresa : 0;
 
     public LogsInicioController(AppDbContext context)
     {
@@ -20,10 +21,12 @@ public class LogsInicioController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> Get([FromQuery] string? search = null, [FromQuery] DateTime? desde = null, [FromQuery] DateTime? hasta = null)
     {
+        if (EmpresaActual <= 0) return Forbid();
         var term = Clean(search).ToLower();
         var query = _context.LogIniciosSesiones
             .AsNoTracking()
             .Include(x => x.IdUsuarioNavigation)
+            .Where(x => x.IdUsuarioNavigation != null && x.IdUsuarioNavigation.IdEmpresa == EmpresaActual)
             .AsQueryable();
 
         if (desde.HasValue) query = query.Where(x => x.FechaAcceso >= desde.Value);
@@ -58,7 +61,9 @@ public class LogsInicioController : ControllerBase
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id)
     {
-        var entity = await _context.LogIniciosSesiones.FindAsync(id);
+        if (EmpresaActual <= 0) return Forbid();
+        var entity = await _context.LogIniciosSesiones
+            .FirstOrDefaultAsync(x => x.IdLog == id && x.IdUsuarioNavigation != null && x.IdUsuarioNavigation.IdEmpresa == EmpresaActual);
         if (entity is null) return NotFound();
         _context.LogIniciosSesiones.Remove(entity);
         await _context.SaveChangesAsync();
@@ -68,7 +73,9 @@ public class LogsInicioController : ControllerBase
     [HttpDelete]
     public async Task<IActionResult> DeleteRange([FromQuery] DateTime? desde = null, [FromQuery] DateTime? hasta = null)
     {
-        var query = _context.LogIniciosSesiones.AsQueryable();
+        if (EmpresaActual <= 0) return Forbid();
+        var query = _context.LogIniciosSesiones
+            .Where(x => x.IdUsuarioNavigation != null && x.IdUsuarioNavigation.IdEmpresa == EmpresaActual);
         if (desde.HasValue) query = query.Where(x => x.FechaAcceso >= desde.Value);
         if (hasta.HasValue) query = query.Where(x => x.FechaAcceso < hasta.Value.AddDays(1));
 

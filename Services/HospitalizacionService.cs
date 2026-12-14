@@ -1176,6 +1176,9 @@ public partial class HospitalizacionService : IHospitalizacionService
             return (false, "Seleccione un paciente y un producto válido.");
         if (input.Cantidad <= 0)
             return (false, "La cantidad debe ser mayor que cero.");
+        if (!_session.IsAuthenticated)
+            return (false, "Sesión no autenticada.");
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, input.OrdenId, input.Nhcl);
 
         int sedeId = idLocalidad > 0 ? idLocalidad : 1;
 
@@ -1208,7 +1211,15 @@ public partial class HospitalizacionService : IHospitalizacionService
                 SET XACT_ABORT ON;
                 BEGIN TRANSACTION;
 
-                IF NOT EXISTS (SELECT 1 FROM vt_ordenAtencion WHERE ordenAten_id = @OrdenId AND ordenAten_nhcl = @Nhcl)
+                DECLARE @EmpresaOrden INT = NULL, @SucursalInventario INT = @Localidad;
+                SELECT TOP 1
+                    @EmpresaOrden = NULLIF(ISNULL(NULLIF(o.idEmpresa, 0), l.idEmpresa), 0),
+                    @SucursalInventario = ISNULL(NULLIF((SELECT TOP 1 s.idSucursal FROM dbo.SUCURSAL s WHERE s.idEmpresa = ISNULL(NULLIF(o.idEmpresa, 0), l.idEmpresa) AND s.estado = 1 AND s.loc_id = o.ordenAten_idlocalidad), 0), @Localidad)
+                FROM dbo.vt_ordenAtencion o
+                LEFT JOIN dbo.vt_localidades l ON l.loc_id = o.ordenAten_idlocalidad
+                WHERE o.ordenAten_id = @OrdenId AND o.ordenAten_nhcl = @Nhcl;
+
+                IF @EmpresaOrden IS NULL
                    OR EXISTS (SELECT 1 FROM hvt_cabMonitoreo WHERE idOrden = @OrdenId AND cierre = 'S')
                 BEGIN
                     ROLLBACK TRANSACTION;
@@ -1221,7 +1232,8 @@ public partial class HospitalizacionService : IHospitalizacionService
                 BEGIN
                     SELECT TOP 1 @CodProdInt = p.CODIGO
                     FROM dbo.PRODUCTO p
-                    WHERE p.CODIGO_PRINCIPAL = @CodigoProducto OR CAST(p.CODIGO AS VARCHAR(50)) = @CodigoProducto;
+                    WHERE p.IDEMPRESA = @EmpresaOrden
+                      AND (p.CODIGO_PRINCIPAL = @CodigoProducto OR CAST(p.CODIGO AS VARCHAR(50)) = @CodigoProducto);
                 END
 
                 IF @CodProdInt IS NULL OR @CodProdInt <= 0
@@ -1238,7 +1250,7 @@ public partial class HospitalizacionService : IHospitalizacionService
                     @StockReservado = ISNULL(e.stock_reservado, 0),
                     @CostoPromedio = ISNULL(e.costo_promedio, 0)
                 FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
-                WHERE e.codigo_producto = @CodProdInt AND e.id_sucursal = @Localidad
+                WHERE e.codigo_producto = @CodProdInt AND e.id_empresa = @EmpresaOrden AND e.id_sucursal = @SucursalInventario
                 ORDER BY e.stock_actual DESC;
 
                 IF @IdEmpresa IS NULL OR (@StockActual - @StockReservado) < @Cantidad
@@ -1251,7 +1263,7 @@ public partial class HospitalizacionService : IHospitalizacionService
                 UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
                 SET stock_reservado = @StockReservado + @Cantidad,
                     fecha_actualizacion = SYSUTCDATETIME()
-                WHERE codigo_producto = @CodProdInt AND id_sucursal = @Localidad AND id_empresa = @IdEmpresa;
+                WHERE codigo_producto = @CodProdInt AND id_sucursal = @SucursalInventario AND id_empresa = @IdEmpresa;
 
                 INSERT INTO dbo.hvt_cabMonitoreoMedBC (
                     ordenId, nhcl, hora, fecha, codigoprod, precioprod, stockprod,
@@ -1633,7 +1645,15 @@ public partial class HospitalizacionService : IHospitalizacionService
 
     public async Task EliminarNotaImportanteAsync(int idNota)
     {
-        await _db.ExecuteAsync("UPDATE hvt_importante SET estado = 'I' WHERE id = @Id", new { Id = idNota });
+        if (!_session.IsAuthenticated) return;
+        await _db.ExecuteAsync($@"
+            UPDATE n SET n.estado = 'I'
+            FROM hvt_importante n
+            INNER JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id = n.idOrden
+            WHERE n.id = @Id
+              AND (o.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})
+                   OR EXISTS (SELECT 1 FROM dbo.vt_localidades l WHERE l.loc_id = o.ordenAten_idlocalidad AND l.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})))",
+            new { Id = idNota, UsuarioEmpresa = _session.IdUser });
     }
 
     public async Task AgregarObservacionHoraAsync(int idOrden, int nhcl, string hora, string observacion, int responsable, int idLocalidad)
@@ -1657,7 +1677,15 @@ public partial class HospitalizacionService : IHospitalizacionService
 
     public async Task EliminarObservacionHoraAsync(int idObs)
     {
-        await _db.ExecuteAsync("UPDATE hvt_observacioneshoras SET estado = 'I' WHERE id = @Id", new { Id = idObs });
+        if (!_session.IsAuthenticated) return;
+        await _db.ExecuteAsync($@"
+            UPDATE obs SET obs.estado = 'I'
+            FROM hvt_observacioneshoras obs
+            INNER JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id = obs.idOrden
+            WHERE obs.id = @Id
+              AND (o.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})
+                   OR EXISTS (SELECT 1 FROM dbo.vt_localidades l WHERE l.loc_id = o.ordenAten_idlocalidad AND l.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})))",
+            new { Id = idObs, UsuarioEmpresa = _session.IdUser });
     }
 
     // ========================================================================
@@ -1867,23 +1895,29 @@ public partial class HospitalizacionService : IHospitalizacionService
             )
               AND ISNULL(o.ordenAten_estado, 'A') <> 'I'
               AND ISNULL(o.cierrehospi, 'N') <> 'S'
+              AND (o.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})
+                   OR EXISTS (SELECT 1 FROM dbo.vt_localidades l WHERE l.loc_id = o.ordenAten_idlocalidad AND l.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})))
               AND (@IdLocalidad IS NULL OR @IdLocalidad <= 0 OR o.ordenAten_idlocalidad = @IdLocalidad)
               {filtroWhere}
             ORDER BY CASE WHEN ing.id IS NULL THEN 0 ELSE 1 END, o.ordenAten_id DESC";
 
+        if (!_session.IsAuthenticated) return [];
+
         return (await _db.QueryAsync<OrdenHospitalizacionColaDto>(sql, new
         {
             Filtro = $"%{filtro?.Trim()}%",
-            IdLocalidad = idLocalidad
+            IdLocalidad = idLocalidad,
+            UsuarioEmpresa = _session.IdUser
         })).ToList();
     }
 
     public async Task<Dictionary<int, TiemposEtapasOrdenDto>> ObtenerTiemposEtapasOrdenesAsync(IEnumerable<int> idsOrdenes)
     {
+        if (!_session.IsAuthenticated) return new();
         var ids = idsOrdenes.Where(id => id > 0).Distinct().Take(1000).ToList();
         if (ids.Count == 0) return new();
 
-        const string sql = @"
+        string sql = $@"
             SELECT
                 o.ordenAten_id AS IdOrden,
                 COALESCE(
@@ -1941,9 +1975,11 @@ public partial class HospitalizacionService : IHospitalizacionService
                 WHERE fa.idOrden = o.ordenAten_id
                 ORDER BY fa.id DESC
             ) alta
-            WHERE o.ordenAten_id IN @Ids;";
+            WHERE o.ordenAten_id IN @Ids
+              AND (o.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})
+                   OR EXISTS (SELECT 1 FROM dbo.vt_localidades l WHERE l.loc_id = o.ordenAten_idlocalidad AND l.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})));";
 
-        var rows = await _db.QueryAsync<TiemposEtapasOrdenDto>(sql, new { Ids = ids });
+        var rows = await _db.QueryAsync<TiemposEtapasOrdenDto>(sql, new { Ids = ids, UsuarioEmpresa = _session.IdUser });
         return rows.ToDictionary(r => r.IdOrden, r => r);
     }
 
@@ -1981,6 +2017,9 @@ public partial class HospitalizacionService : IHospitalizacionService
     {
         var resumen = new PrefacturacionResumenDto { IdOrden = idOrden };
         if (idOrden <= 0 || !_session.IsAuthenticated) return resumen;
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
+        var idEmpresaOrden = await _db.ExecuteScalarAsync<int>(AlcanceEmpresaClinica.Empresa, new { UsuarioEmpresa = _session.IdUser });
+        if (idEmpresaOrden <= 0) return resumen;
 
         const string sql = @"
             ;WITH SalidasNetas AS (
@@ -2010,7 +2049,8 @@ public partial class HospitalizacionService : IHospitalizacionService
                 OUTER APPLY (
                     SELECT TOP 1 p2.CODIGO
                     FROM VeterinariaFacturacion.dbo.PRODUCTO p2 WITH (NOLOCK)
-                    WHERE p2.CODIGO_PRINCIPAL = m.codigoprod OR CAST(p2.CODIGO AS VARCHAR(50)) = m.codigoprod
+                    WHERE p2.IDEMPRESA = @IdEmpresaOrden
+                      AND (p2.CODIGO_PRINCIPAL = m.codigoprod OR CAST(p2.CODIGO AS VARCHAR(50)) = m.codigoprod)
                 ) prMatch
                 WHERE m.ordenId = @IdOrden
                   AND m.modulo = 'Monitoreo'
@@ -2042,8 +2082,9 @@ public partial class HospitalizacionService : IHospitalizacionService
                 OUTER APPLY (
                     SELECT TOP 1 p2.CODIGO
                     FROM VeterinariaFacturacion.dbo.PRODUCTO p2 WITH (NOLOCK)
-                    WHERE p2.CODIGO_PRINCIPAL = CONVERT(VARCHAR(50), q.codigoprod)
-                       OR CAST(p2.CODIGO AS VARCHAR(50)) = CONVERT(VARCHAR(50), q.codigoprod)
+                    WHERE p2.IDEMPRESA = @IdEmpresaOrden
+                      AND (p2.CODIGO_PRINCIPAL = CONVERT(VARCHAR(50), q.codigoprod)
+                           OR CAST(p2.CODIGO AS VARCHAR(50)) = CONVERT(VARCHAR(50), q.codigoprod))
                 ) prMatch
                 WHERE q.ordenId = @IdOrden
                   AND ISNULL(q.estado, 'Vigente') IN ('Vigente', 'A')
@@ -2084,9 +2125,10 @@ public partial class HospitalizacionService : IHospitalizacionService
                 ISNULL(RTRIM(pr.CODIGOIMPUESTO), '2') AS CodigoImpuestoSri,
                 ISNULL(RTRIM(pr.PORCENTAJEIMPUESTO), '') AS PorcentajeImpuestoRaw
             FROM Consumos c
-            LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO pr WITH (NOLOCK) ON pr.CODIGO = c.CodigoProducto;";
+            LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO pr WITH (NOLOCK)
+                ON pr.CODIGO = c.CodigoProducto AND pr.IDEMPRESA = @IdEmpresaOrden;";
 
-        var lineas = (await _db.QueryAsync<PrefacturacionLineaRaw>(sql, new { IdOrden = idOrden })).ToList();
+        var lineas = (await _db.QueryAsync<PrefacturacionLineaRaw>(sql, new { IdOrden = idOrden, IdEmpresaOrden = idEmpresaOrden })).ToList();
 
         resumen.Items = lineas
             .GroupBy(x => x.CodigoProducto > 0

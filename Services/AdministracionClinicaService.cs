@@ -576,6 +576,8 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
 
     public async Task<List<HistorialPacienteItemDto>> ObtenerResumenHistorialAsync(int nhcl)
     {
+        if (nhcl <= 0 || !_session.IsAuthenticated || !await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(_db, _session, nhcl))
+            return [];
         var resultado = new List<HistorialPacienteItemDto>();
         var consultas = new[]
         {
@@ -612,7 +614,8 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
 
     public async Task<List<OrdenHistorialClinicoResumenDto>> ObtenerHistorialOrdenesPacienteAsync(int nhcl)
     {
-        if (nhcl <= 0) return [];
+        if (nhcl <= 0 || !_session.IsAuthenticated || !await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(_db, _session, nhcl))
+            return [];
 
         const string sqlMeta = @"
             SELECT o.name AS Tabla, c.name AS Columna
@@ -873,6 +876,8 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
 
     public async Task<List<MedicionCrecimientoDto>> ObtenerCurvaCrecimientoAsync(int nhcl)
     {
+        if (nhcl <= 0 || !_session.IsAuthenticated || !await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(_db, _session, nhcl))
+            return [];
         const string sql = @"
             SELECT ISNULL(f.med_orden, 0) AS IdOrden,
                 f.med_fecha AS Fecha,
@@ -887,6 +892,8 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
 
     public async Task<PacienteResumenCrecimientoDto?> ObtenerInfoPacienteCrecimientoAsync(int nhcl)
     {
+        if (nhcl <= 0 || !_session.IsAuthenticated || !await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(_db, _session, nhcl))
+            return null;
         const string sql = @"
             SELECT 
                 p.mas_nhcl AS Nhcl,
@@ -1241,8 +1248,11 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
         return (false, "No se pudo cambiar el estado de la especialidad.");
     }
 
-    public async Task<IngresoCirugiaDto> ObtenerIngresoCirugiaAsync(int idOrden, int nhcl) =>
-        await _db.QueryFirstOrDefaultAsync<IngresoCirugiaDto>(@"SELECT TOP 1 
+    public async Task<IngresoCirugiaDto> ObtenerIngresoCirugiaAsync(int idOrden, int nhcl)
+    {
+        if (!_session.IsAuthenticated) return new() { IdOrden = idOrden, Nhcl = nhcl };
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
+        return await _db.QueryFirstOrDefaultAsync<IngresoCirugiaDto>(@"SELECT TOP 1 
             sec AS Sec,
             nhcl AS Nhcl,
             id_orden AS IdOrden,
@@ -1256,9 +1266,12 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
         FROM qvt_ingresocirugia 
         WHERE id_orden=@IdOrden AND nhcl=@Nhcl 
         ORDER BY sec DESC", new { IdOrden = idOrden, Nhcl = nhcl }) ?? new() { IdOrden = idOrden, Nhcl = nhcl };
+    }
 
     public async Task<bool> GuardarIngresoCirugiaAsync(IngresoCirugiaDto x, int idUsuario)
     {
+        if (!_session.IsAuthenticated) return false;
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, x.IdOrden, x.Nhcl);
         int salaId = 1;
         if (!string.IsNullOrWhiteSpace(x.Sala))
         {
@@ -1365,8 +1378,11 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
               AND UPPER(LTRIM(RTRIM(ISNULL(t.DESCRIPCION, '')))) LIKE '%FISIOTERAPIA%'
             ORDER BY p.NOMBRE ASC", new { Titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(_db, _session) })).ToList();
 
-    public async Task<List<FisioterapiaOrdenDto>> ObtenerFisioterapiaAsync(int idOrden, int nhcl) =>
-        (await _db.QueryAsync<FisioterapiaOrdenDto>(@"
+    public async Task<List<FisioterapiaOrdenDto>> ObtenerFisioterapiaAsync(int idOrden, int nhcl)
+    {
+        if (!_session.IsAuthenticated) return [];
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
+        return (await _db.QueryAsync<FisioterapiaOrdenDto>(@"
             SELECT
                 f.sec AS Sec,
                 f.fisioO_nhcl AS Nhcl,
@@ -1383,14 +1399,33 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
               AND f.fisioO_nhcl = @Nhcl
               AND ISNULL(f.fisioO_estado, 'A') = 'A'
             ORDER BY f.fisioO_fecha DESC", new { IdOrden = idOrden, Nhcl = nhcl })).ToList();
+    }
 
-    public async Task<bool> GuardarFisioterapiaAsync(FisioterapiaOrdenDto x) => await _db.ExecuteAsync(@"INSERT INTO vt_fisioterapia_ordenes(fisioO_nhcl,fisioO_idProdu,fisoO_observaciones,fisioO_cantidad,fisioO_id_orden,fisioO_estado,fisioO_fecha) VALUES(@Nhcl,@IdProducto,@Observaciones,@Cantidad,@IdOrden,'A',@Fecha)",x)>0;
+    public async Task<bool> GuardarFisioterapiaAsync(FisioterapiaOrdenDto x)
+    {
+        if (!_session.IsAuthenticated) return false;
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, x.IdOrden, x.Nhcl);
+        return await _db.ExecuteAsync(@"INSERT INTO vt_fisioterapia_ordenes(fisioO_nhcl,fisioO_idProdu,fisoO_observaciones,fisioO_cantidad,fisioO_id_orden,fisioO_estado,fisioO_fecha) VALUES(@Nhcl,@IdProducto,@Observaciones,@Cantidad,@IdOrden,'A',@Fecha)", x) > 0;
+    }
 
-    public async Task<bool> EliminarFisioterapiaAsync(int sec) =>
-        await _db.ExecuteAsync("DELETE FROM vt_fisioterapia_ordenes WHERE sec = @Sec", new { Sec = sec }) > 0;
+    public async Task<bool> EliminarFisioterapiaAsync(int sec)
+    {
+        if (!_session.IsAuthenticated) return false;
+        return await _db.ExecuteAsync($@"
+            DELETE f
+            FROM vt_fisioterapia_ordenes f
+            INNER JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id = f.fisioO_id_orden
+            WHERE f.sec = @Sec
+              AND (o.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})
+                   OR EXISTS (SELECT 1 FROM dbo.vt_localidades l WHERE l.loc_id = o.ordenAten_idlocalidad AND l.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})))",
+            new { Sec = sec, UsuarioEmpresa = _session.IdUser }) > 0;
+    }
 
-    public async Task<List<IStatDto>> ObtenerIStatAsync(int nhcl) =>
-        (await _db.QueryAsync<IStatDto>(@"
+    public async Task<List<IStatDto>> ObtenerIStatAsync(int nhcl)
+    {
+        if (nhcl <= 0 || !_session.IsAuthenticated || !await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(_db, _session, nhcl))
+            return [];
+        return (await _db.QueryAsync<IStatDto>(@"
             SELECT 
                 i.sec AS Id,
                 i.is_nhcl AS Nhcl,
@@ -1421,8 +1456,13 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
             LEFT JOIN vt_especialidades e ON e.es_id = u.user_esp_numero
             WHERE i.is_nhcl = @Nhcl AND i.is_estado = 'A' 
             ORDER BY i.is_fecha DESC", new { Nhcl = nhcl })).ToList();
+    }
 
-    public async Task<bool> GuardarIStatAsync(IStatDto x, int idUsuario) => await _db.ExecuteAsync(@"
+    public async Task<bool> GuardarIStatAsync(IStatDto x, int idUsuario)
+    {
+        if (x.Nhcl <= 0 || !_session.IsAuthenticated || !await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(_db, _session, x.Nhcl))
+            return false;
+        return await _db.ExecuteAsync(@"
         INSERT INTO vt_istat(
             is_nhcl, is_fecha, is_iduser, is_cliente, is_estado, is_tipo,
             ph, pressure, oxygen, bicarbonato, carbon, base, saturation, lactato,
@@ -1457,8 +1497,18 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
         x.Urea,
         x.Creatinina
     }) > 0;
+    }
 
-    public async Task<bool> EliminarIStatAsync(int id,int idUsuario) => await _db.ExecuteAsync("UPDATE vt_istat SET is_estado='I',is_elimina=@IdUsuario,is_fechadelete=GETDATE() WHERE sec=@Id",new{Id=id,IdUsuario=idUsuario})>0;
+    public async Task<bool> EliminarIStatAsync(int id, int idUsuario)
+    {
+        if (!_session.IsAuthenticated) return false;
+        return await _db.ExecuteAsync($@"
+            UPDATE i SET is_estado='I', is_elimina=@IdUsuario, is_fechadelete=GETDATE()
+            FROM vt_istat i
+            INNER JOIN dbo.vt_pacientes p ON p.mas_nhcl = i.is_nhcl
+            WHERE i.sec=@Id AND p.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})",
+            new { Id = id, IdUsuario = idUsuario, UsuarioEmpresa = _session.IdUser }) > 0;
+    }
 
     private static CatalogoSql ObtenerConfiguracion(string tipo) =>
         Catalogos.TryGetValue(tipo, out var config)

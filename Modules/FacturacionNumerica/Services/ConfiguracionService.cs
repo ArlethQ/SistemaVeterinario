@@ -10,7 +10,12 @@ public class ConfiguracionService
     private static readonly SemaphoreSlim CajaSistemaSchemaLock = new(1, 1);
     private static bool _cajaSistemaSchemaEnsured;
     private readonly AppDbContext _context;
-        public ConfiguracionService(AppDbContext context) => _context = context;
+    private readonly IEmpresaVeterinariaActual _empresaActual;
+        public ConfiguracionService(AppDbContext context, IEmpresaVeterinariaActual empresaActual)
+        {
+            _context = context;
+            _empresaActual = empresaActual;
+        }
 
         // Método auxiliar para limpiar el rastreo de memoria de EF
         private void DetachEntity<T>(T entity) where T : class
@@ -96,8 +101,14 @@ public class ConfiguracionService
         // Método para que el jefe asigne la caja a un asociado
         public async Task<bool> AsignarCajaAAsociadoAsync(int idCaja, int idAsociado)
         {
-            var caja = await _context.Caja.FindAsync(idCaja);
+            var empresa = await _empresaActual.ObtenerAsync();
+            if (empresa <= 0) return false;
+
+            var caja = await _context.Caja.FirstOrDefaultAsync(c => c.Sec == idCaja && c.IdEmpresa == empresa);
             if (caja == null) return false;
+
+            var asociadoValido = await _context.Usuarios.AsNoTracking().AnyAsync(u => u.IdUsuario == idAsociado && u.IdEmpresa == empresa);
+            if (!asociadoValido) return false;
 
             caja.IdUsuario = idAsociado; // Aquí cambiamos quién la opera
             return await _context.SaveChangesAsync() > 0;
@@ -110,7 +121,9 @@ public class ConfiguracionService
 
         public async Task<List<Caja>> GetCajasAsync()
         {
-            return await _context.Caja.AsNoTracking().ToListAsync();
+            var empresa = await _empresaActual.ObtenerAsync();
+            if (empresa <= 0) return new List<Caja>();
+            return await _context.Caja.AsNoTracking().Where(c => c.IdEmpresa == empresa).ToListAsync();
         }
 
         public async Task<List<Caja>> GetCajasCuentaActivasAsync(int idUsuario)
@@ -147,8 +160,12 @@ public class ConfiguracionService
                 .ToListAsync();
         }
 
-        public async Task<Caja?> GetCajaBySecAsync(int sec) =>
-            await _context.Caja.AsNoTracking().FirstOrDefaultAsync(c => c.Sec == sec);
+        public async Task<Caja?> GetCajaBySecAsync(int sec)
+        {
+            var empresa = await _empresaActual.ObtenerAsync();
+            if (empresa <= 0) return null;
+            return await _context.Caja.AsNoTracking().FirstOrDefaultAsync(c => c.Sec == sec && c.IdEmpresa == empresa);
+        }
 
         public async Task<bool> SaveCajaAsync(Caja modelo, int? idUsuarioAuditoria = null)
         {

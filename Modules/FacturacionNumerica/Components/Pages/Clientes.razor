@@ -22,6 +22,7 @@
 @inject EmisionControlService EmisionControlService
 @inject EmisorOnboardingService EmisorOnboardingService
 @inject IDbContextFactory<AppDbContext> DbFactory
+@inject IEmpresaVeterinariaActual EmpresaActual
 @attribute [AllowAnonymous]
 
 @{
@@ -3665,10 +3666,14 @@
         if (string.IsNullOrWhiteSpace(identificacion))
             return;
 
+        var empresa = await EmpresaActual.ObtenerAsync();
+        if (empresa <= 0)
+            return;
+
         await using var context = await DbFactory.CreateDbContextAsync();
         var proveedor = await context.Proveedores
             .AsNoTracking()
-            .FirstOrDefaultAsync(x => x.ruc == identificacion.Trim() && x.estado != false);
+            .FirstOrDefaultAsync(x => x.IdEmpresa == empresa && x.ruc == identificacion.Trim() && x.estado != false);
 
         if (proveedor is null)
             return;
@@ -3711,9 +3716,13 @@
         if (string.IsNullOrWhiteSpace(identificacion))
             return;
 
+        var empresa = await EmpresaActual.ObtenerAsync();
+        if (empresa <= 0)
+            return;
+
         await using var context = await DbFactory.CreateDbContextAsync();
         var proveedor = await context.Proveedores
-            .FirstOrDefaultAsync(x => x.ruc == identificacion);
+            .FirstOrDefaultAsync(x => x.IdEmpresa == empresa && x.ruc == identificacion);
 
         if (!model.EsProveedor)
         {
@@ -3733,6 +3742,7 @@
         {
             proveedor = new Proveedor
             {
+                IdEmpresa = empresa,
                 ruc = identificacion,
                 estado = true
             };

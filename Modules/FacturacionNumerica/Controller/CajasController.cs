@@ -34,16 +34,16 @@ public class CajasController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> GetAll([FromQuery] int? idUsuario)
     {
-        if (idUsuario is null or <= 0)
-            return BadRequest("Id de usuario requerido.");
+        if (EmpresaActual <= 0 || !UsuarioApiControllerBase.UsuarioPermitidoEnToken(User, idUsuario, out var idPermitido))
+            return Forbid();
 
-        var cajas = await _configuracionService.GetCajasCuentaActivasAsync(idUsuario.Value);
-        var emisor = (await _facturacionService.GetEmisoresActivosAsync(idUsuario.Value)).FirstOrDefault();
+        var cajas = await _configuracionService.GetCajasCuentaActivasAsync(idPermitido);
+        var emisor = (await _facturacionService.GetEmisoresActivosAsync(idPermitido)).FirstOrDefault();
 
         var cajaDtos = new List<object>();
         foreach (var caja in cajas)
         {
-            cajaDtos.Add(await ToDtoAsync(idUsuario.Value, caja, emisor?.Codigo));
+            cajaDtos.Add(await ToDtoAsync(idPermitido, caja, emisor?.Codigo));
         }
 
         return Ok(new
@@ -67,8 +67,9 @@ public class CajasController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Create([FromQuery] int? idUsuario, [FromBody] CajaUpsertDto model)
     {
-        if (idUsuario is null or <= 0)
-            return BadRequest("Id de usuario requerido.");
+        if (EmpresaActual <= 0 || !UsuarioApiControllerBase.UsuarioPermitidoEnToken(User, idUsuario, out var idPermitido))
+            return Forbid();
+        idUsuario = idPermitido;
 
         var cajas = await _configuracionService.GetCajasCuentaActivasAsync(idUsuario.Value);
         var emisor = (await _facturacionService.GetEmisoresActivosAsync(idUsuario.Value)).FirstOrDefault();
@@ -110,8 +111,9 @@ public class CajasController : ControllerBase
     [HttpPut("{sec:int}")]
     public async Task<IActionResult> Update(int sec, [FromQuery] int? idUsuario, [FromBody] CajaUpsertDto model)
     {
-        if (idUsuario is null or <= 0)
-            return BadRequest("Id de usuario requerido.");
+        if (EmpresaActual <= 0 || !UsuarioApiControllerBase.UsuarioPermitidoEnToken(User, idUsuario, out var idPermitido))
+            return Forbid();
+        idUsuario = idPermitido;
 
         var cajas = await _configuracionService.GetCajasCuentaActivasAsync(idUsuario.Value);
         var caja = cajas.FirstOrDefault(c => c.Sec == sec);
@@ -146,8 +148,9 @@ public class CajasController : ControllerBase
     [HttpPut("{sec:int}/principal")]
     public async Task<IActionResult> MarcarPrincipal(int sec, [FromQuery] int? idUsuario)
     {
-        if (idUsuario is null or <= 0)
-            return BadRequest("Id de usuario requerido.");
+        if (EmpresaActual <= 0 || !UsuarioApiControllerBase.UsuarioPermitidoEnToken(User, idUsuario, out var idPermitido))
+            return Forbid();
+        idUsuario = idPermitido;
 
         if (!await _configuracionService.MarcarCajaPrincipalAsync(sec, idUsuario.Value))
             return BadRequest("No se pudo marcar el punto como principal.");
@@ -162,8 +165,9 @@ public class CajasController : ControllerBase
         [FromQuery] string? serie,
         [FromQuery] int? codEmisor = null)
     {
-        if (idUsuario is null or <= 0)
-            return BadRequest("Id de usuario requerido.");
+        if (EmpresaActual <= 0 || !UsuarioApiControllerBase.UsuarioPermitidoEnToken(User, idUsuario, out var idPermitido))
+            return Forbid();
+        idUsuario = idPermitido;
 
         var documentKey = NormalizarDocumento(documento);
         if (string.IsNullOrWhiteSpace(documentKey))
@@ -197,8 +201,9 @@ public class CajasController : ControllerBase
     [HttpPost("secuencia-inicial")]
     public async Task<IActionResult> GuardarSecuenciaInicial([FromQuery] int? idUsuario, [FromBody] CajaSecuenciaInicialDto model)
     {
-        if (idUsuario is null or <= 0)
-            return BadRequest("Id de usuario requerido.");
+        if (EmpresaActual <= 0 || !UsuarioApiControllerBase.UsuarioPermitidoEnToken(User, idUsuario, out var idPermitido))
+            return Forbid();
+        idUsuario = idPermitido;
 
         var documentKey = NormalizarDocumento(model.Documento);
         if (string.IsNullOrWhiteSpace(documentKey))
@@ -239,8 +244,9 @@ public class CajasController : ControllerBase
     [HttpDelete("{sec:int}")]
     public async Task<IActionResult> Delete(int sec, [FromQuery] int? idUsuario)
     {
-        if (idUsuario is null or <= 0)
-            return BadRequest("Id de usuario requerido.");
+        if (EmpresaActual <= 0 || !UsuarioApiControllerBase.UsuarioPermitidoEnToken(User, idUsuario, out var idPermitido))
+            return Forbid();
+        idUsuario = idPermitido;
 
         var cajas = await _configuracionService.GetCajasCuentaActivasAsync(idUsuario.Value);
         var caja = cajas.FirstOrDefault(c => c.Sec == sec);

@@ -1025,7 +1025,7 @@ public class ConsultaExternaService : IConsultaExternaService
                 if (locOrden is > 0) sedeId = locOrden.Value;
             }
 
-            var prodStock = await _db.QueryFirstOrDefaultAsync<(string Nombre, bool ControlaInv, decimal StockLibre, decimal Factor, string Unidad)>(@"
+            var prodStock = await _db.QueryFirstOrDefaultAsync<(string Nombre, bool ControlaInv, decimal StockLibre, decimal Factor, string Unidad)>($@"
                 SELECT TOP 1
                     RTRIM(ISNULL(p.NOMBRE, '')) AS Nombre,
                     CAST(CASE WHEN UPPER(LTRIM(RTRIM(ISNULL(p.TIPOCOMPRAVENA, 'B')))) IN ('S', 'SERVICIO') OR ISNULL(p.INVENTARIO, 1) = 0 THEN 0 ELSE 1 END AS BIT) AS ControlaInv,
@@ -1038,10 +1038,13 @@ public class ConsultaExternaService : IConsultaExternaService
                                     THEN ISNULL(e.stock_actual, 0) - ISNULL(e.stock_reservado, 0)
                                     ELSE 0 END) AS StockLibre
                     FROM VeterinariaFacturacion.dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (NOLOCK)
-                    WHERE e.codigo_producto = p.CODIGO AND e.id_sucursal = @IdLocalidad
+                    WHERE e.codigo_producto = p.CODIGO
+                      AND e.id_empresa = p.IDEMPRESA
+                      AND e.id_sucursal = ISNULL(NULLIF((SELECT TOP 1 s.idSucursal FROM dbo.SUCURSAL s WHERE s.idEmpresa = p.IDEMPRESA AND s.estado = 1 AND s.loc_id = @IdLocalidad), 0), @IdLocalidad)
                 ) inv
-                WHERE p.CODIGO = @IdProducto;",
-                new { dto.IdProducto, IdLocalidad = sedeId });
+                WHERE p.CODIGO = @IdProducto
+                  AND p.IDEMPRESA IN ({AlcanceEmpresaClinica.Empresa});",
+                new { dto.IdProducto, IdLocalidad = sedeId, UsuarioEmpresa = _session.IdUser });
 
             if (prodStock.ControlaInv)
             {
@@ -1606,7 +1609,8 @@ public class ConsultaExternaService : IConsultaExternaService
                     BEGIN
                         SELECT TOP 1 @CodMon = p.CODIGO
                         FROM dbo.PRODUCTO p
-                        WHERE p.CODIGO_PRINCIPAL = @CodMonStr OR CAST(p.CODIGO AS VARCHAR(50)) = @CodMonStr;
+                        WHERE p.IDEMPRESA = @EmpresaOrden
+                          AND (p.CODIGO_PRINCIPAL = @CodMonStr OR CAST(p.CODIGO AS VARCHAR(50)) = @CodMonStr);
                     END
 
                     IF @CodMon > 0 AND @CantMon > 0
@@ -1686,8 +1690,9 @@ public class ConsultaExternaService : IConsultaExternaService
                 BEGIN
                     SELECT TOP 1 @CodProdInt = p.CODIGO
                     FROM dbo.PRODUCTO p
-                    WHERE p.NOMBRE = LTRIM(RTRIM(@Descripcion))
-                       OR p.CODIGO_PRINCIPAL = LTRIM(RTRIM(@Descripcion));
+                    WHERE p.IDEMPRESA = @EmpresaOrden
+                      AND (p.NOMBRE = LTRIM(RTRIM(@Descripcion))
+                           OR p.CODIGO_PRINCIPAL = LTRIM(RTRIM(@Descripcion)));
                 END
 
                 DECLARE @ControlaInv BIT = 1;
@@ -1700,7 +1705,7 @@ public class ConsultaExternaService : IConsultaExternaService
                         @PrecioUnit = ISNULL(p.VALOR_UNITARIO, 0),
                         @IvaStr = CASE WHEN ISNULL(p.CODIGOIMPUESTO, '') = '2' THEN 'IVA' + ISNULL(p.PORCENTAJEIMPUESTO, '15') ELSE 'IVA0' END
                     FROM dbo.PRODUCTO p
-                    WHERE p.CODIGO = @CodProdInt;
+                    WHERE p.CODIGO = @CodProdInt AND p.IDEMPRESA = @EmpresaOrden;
 
                     IF @ControlaInv = 1
                     BEGIN
@@ -1849,8 +1854,9 @@ public class ConsultaExternaService : IConsultaExternaService
             BEGIN
                 SELECT TOP 1 @CodProdInt = p.CODIGO
                 FROM dbo.PRODUCTO p
-                WHERE p.NOMBRE = LTRIM(RTRIM(@Descripcionamento))
-                   OR p.CODIGO_PRINCIPAL = LTRIM(RTRIM(@Descripcionamento));
+                WHERE p.IDEMPRESA = @EmpresaOrden
+                  AND (p.NOMBRE = LTRIM(RTRIM(@Descripcionamento))
+                       OR p.CODIGO_PRINCIPAL = LTRIM(RTRIM(@Descripcionamento)));
             END
 
             DECLARE @ReservadoLinea DECIMAL(18,4) = 0;
@@ -1860,7 +1866,7 @@ public class ConsultaExternaService : IConsultaExternaService
             BEGIN
                 SELECT TOP 1 @ControlaInv = CAST(ISNULL(INVENTARIO, 1) AS BIT)
                 FROM dbo.PRODUCTO
-                WHERE CODIGO = @CodProdInt;
+                WHERE CODIGO = @CodProdInt AND IDEMPRESA = @EmpresaOrden;
 
                 IF @ControlaInv = 0
                 BEGIN
@@ -2058,7 +2064,7 @@ public class ConsultaExternaService : IConsultaExternaService
             DECLARE @ControlaInv BIT = 1;
             SELECT TOP 1 @ControlaInv = CAST(ISNULL(INVENTARIO, 1) AS BIT)
             FROM dbo.PRODUCTO
-            WHERE CODIGO = @CodProdInt;
+            WHERE CODIGO = @CodProdInt AND IDEMPRESA = @EmpresaOrden;
 
             IF @ControlaInv = 1
             BEGIN
@@ -2280,7 +2286,7 @@ public class ConsultaExternaService : IConsultaExternaService
                 BEGIN
                     SELECT TOP 1 @ControlaInv = CAST(ISNULL(INVENTARIO, 1) AS BIT)
                     FROM dbo.PRODUCTO
-                    WHERE CODIGO = @CodProd;
+                    WHERE CODIGO = @CodProd AND IDEMPRESA = @EmpresaOrden;
 
                     IF @ControlaInv = 1
                     BEGIN

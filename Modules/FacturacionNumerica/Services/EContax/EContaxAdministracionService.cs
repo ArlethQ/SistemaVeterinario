@@ -232,6 +232,27 @@ public class EContaxAdministracionService
             .ToListAsync();
     }
 
+    private async Task<int> ResolverIdEmpresaActorAsync(AppDbContext context)
+    {
+        var authState = await _auth.GetAuthenticationStateAsync();
+        var user = authState.User;
+        if (int.TryParse(user.FindFirstValue("IdEmpresa"), out var empresaClaim) && empresaClaim > 0)
+            return empresaClaim;
+
+        if (!int.TryParse(user.FindFirstValue("IdUsuario") ?? user.FindFirstValue(ClaimTypes.NameIdentifier), out var idUsuario) || idUsuario <= 0)
+            return 0;
+
+        try
+        {
+            var actor = await _tenant.GetContextAsync(context, idUsuario);
+            return actor.IdEmpresa;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
     public async Task<int?> GetEContaxRolIdUsuarioAsync(int idUsuario)
     {
         if (idUsuario <= 0)
@@ -242,12 +263,14 @@ public class EContaxAdministracionService
         try
         {
             await using var context = await _dbFactory.CreateDbContextAsync();
+            var idEmpresa = await ResolverIdEmpresaActorAsync(context);
             var idRol = await context.Database
                 .SqlQuery<int>($@"
                     SELECT TOP (1) ur.[id_rol] AS [Value]
                     FROM [dbo].[ECONTAX_USUARIO_ROL] ur
                     INNER JOIN [dbo].[rol] r ON r.[id_rol] = ur.[id_rol]
                     WHERE ur.[id_usuario] = {idUsuario}
+                      AND ({idEmpresa} = 0 OR ur.[idEmpresa] = {idEmpresa})
                       AND ISNULL(ur.[estado], 0) = 1
                       AND ISNULL(r.[estado_rol], 0) = 1
                     ORDER BY ur.[id_rol]")
@@ -266,6 +289,10 @@ public class EContaxAdministracionService
         try
         {
             await using var context = await _dbFactory.CreateDbContextAsync();
+            var idEmpresa = await ResolverIdEmpresaActorAsync(context);
+            if (idEmpresa <= 0)
+                return new List<EContaxUsuarioRolAsignadoDto>();
+
             return await context.Database
                 .SqlQuery<EContaxUsuarioRolAsignadoDto>($@"
                     SELECT
@@ -276,7 +303,8 @@ public class EContaxAdministracionService
                         ur.[fecha_creacion] AS [FechaCreacion],
                         ur.[fecha_actualizacion] AS [FechaActualizacion]
                     FROM [dbo].[ECONTAX_USUARIO_ROL] ur
-                    INNER JOIN [dbo].[rol] r ON r.[id_rol] = ur.[id_rol]")
+                    INNER JOIN [dbo].[rol] r ON r.[id_rol] = ur.[id_rol]
+                    WHERE ur.[idEmpresa] = {idEmpresa}")
                 .ToListAsync();
         }
         catch
@@ -437,11 +465,18 @@ public class EContaxAdministracionService
                 await using var context = await _dbFactory.CreateDbContextAsync();
                 await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
 
-                var tipoUsuario = await context.Usuarios
+                var usuarioInfo = await context.Usuarios
                     .AsNoTracking()
                     .Where(item => item.IdUsuario == idUsuario)
-                    .Select(item => item.IdTipoUsuario)
+                    .Select(item => new { item.IdTipoUsuario, item.IdEmpresa })
                     .FirstOrDefaultAsync();
+
+                var idEmpresaActor = await ResolverIdEmpresaActorAsync(context);
+                var idEmpresaDestino = idEmpresaActor > 0 ? idEmpresaActor : (usuarioInfo?.IdEmpresa ?? 0);
+                if (idEmpresaDestino <= 0)
+                    return false;
+
+                var tipoUsuario = usuarioInfo?.IdTipoUsuario;
 
                 if (string.Equals(tipoUsuario?.ToString(), AppAccessService.AdminRoleId, StringComparison.OrdinalIgnoreCase))
                 {
@@ -473,13 +508,13 @@ public class EContaxAdministracionService
                     SET [id_rol] = {idRol},
                         [estado] = 1,
                         [fecha_actualizacion] = SYSUTCDATETIME()
-                    WHERE [id_usuario] = {idUsuario}");
+                    WHERE [id_usuario] = {idUsuario} AND [idEmpresa] = {idEmpresaDestino}");
 
                 if (actualizados == 0)
                 {
                     await context.Database.ExecuteSqlInterpolatedAsync($@"
-                        INSERT INTO [dbo].[ECONTAX_USUARIO_ROL] ([id_usuario], [id_rol], [estado])
-                        VALUES ({idUsuario}, {idRol}, 1)");
+                        INSERT INTO [dbo].[ECONTAX_USUARIO_ROL] ([id_usuario], [id_rol], [estado], [idEmpresa])
+                        VALUES ({idUsuario}, {idRol}, 1, {idEmpresaDestino})");
                 }
 
                 await transaction.CommitAsync();
@@ -1198,12 +1233,17 @@ public class EContaxAdministracionService
 
     public async Task<(List<LogIniciosSesion> Items, int Total)> GetLogsInicioAsync(DateTime? fechaDesde, DateTime? fechaHasta, int page, int pageSize)
     {
+        var idEmpresa = await ResolverIdEmpresaActorAsync(_context);
+        if (idEmpresa <= 0)
+            return (new List<LogIniciosSesion>(), 0);
+
         if (await PuedeAccionAsync(EContaxRoutes.AdministracionLogsInicio, EContaxAccion.Eliminar))
-            await PurgarLogsFueraDeMesActualAsync(DateTime.Now);
+            await PurgarLogsFueraDeMesActualAsync(DateTime.Now, idEmpresa);
 
         var query = _context.LogIniciosSesiones
             .AsNoTracking()
             .Include(item => item.IdUsuarioNavigation)
+            .Where(item => item.IdUsuarioNavigation != null && item.IdUsuarioNavigation.IdEmpresa == idEmpresa)
             .AsQueryable();
 
         if (fechaDesde.HasValue)
@@ -1228,7 +1268,11 @@ public class EContaxAdministracionService
     public async Task<bool> EliminarLogInicioAsync(int id)
     {
         await ExigirAccionAsync(EContaxRoutes.AdministracionLogsInicio, EContaxAccion.Eliminar);
-        var item = await _context.LogIniciosSesiones.FindAsync(id);
+        var idEmpresa = await ResolverIdEmpresaActorAsync(_context);
+        if (idEmpresa <= 0) return false;
+
+        var item = await _context.LogIniciosSesiones
+            .FirstOrDefaultAsync(x => x.IdLog == id && x.IdUsuarioNavigation != null && x.IdUsuarioNavigation.IdEmpresa == idEmpresa);
 
         if (item is null)
             return false;
@@ -1240,24 +1284,34 @@ public class EContaxAdministracionService
     public async Task<int> EliminarTodosLogsInicioAsync()
     {
         await ExigirAccionAsync(EContaxRoutes.AdministracionLogsInicio, EContaxAccion.Eliminar);
-        return await _context.LogIniciosSesiones.ExecuteDeleteAsync();
+        var idEmpresa = await ResolverIdEmpresaActorAsync(_context);
+        if (idEmpresa <= 0) return 0;
+
+        return await _context.LogIniciosSesiones
+            .Where(item => item.IdUsuarioNavigation != null && item.IdUsuarioNavigation.IdEmpresa == idEmpresa)
+            .ExecuteDeleteAsync();
     }
 
     public async Task<int> EliminarLogsInicioPeriodoAsync(DateTime inicio, DateTime fin)
     {
         await ExigirAccionAsync(EContaxRoutes.AdministracionLogsInicio, EContaxAccion.Eliminar);
+        var idEmpresa = await ResolverIdEmpresaActorAsync(_context);
+        if (idEmpresa <= 0) return 0;
+
         return await _context.LogIniciosSesiones
-            .Where(item => item.FechaAcceso >= inicio && item.FechaAcceso < fin)
+            .Where(item => item.IdUsuarioNavigation != null && item.IdUsuarioNavigation.IdEmpresa == idEmpresa
+                        && item.FechaAcceso >= inicio && item.FechaAcceso < fin)
             .ExecuteDeleteAsync();
     }
 
-    private async Task<int> PurgarLogsFueraDeMesActualAsync(DateTime fechaReferencia)
+    private async Task<int> PurgarLogsFueraDeMesActualAsync(DateTime fechaReferencia, int idEmpresa)
     {
         var inicioMes = new DateTime(fechaReferencia.Year, fechaReferencia.Month, 1);
         var inicioMesSiguiente = inicioMes.AddMonths(1);
 
         return await _context.LogIniciosSesiones
-            .Where(item => item.FechaAcceso < inicioMes || item.FechaAcceso >= inicioMesSiguiente)
+            .Where(item => item.IdUsuarioNavigation != null && item.IdUsuarioNavigation.IdEmpresa == idEmpresa
+                        && (item.FechaAcceso < inicioMes || item.FechaAcceso >= inicioMesSiguiente))
             .ExecuteDeleteAsync();
     }
 

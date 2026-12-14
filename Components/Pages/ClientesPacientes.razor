@@ -1622,6 +1622,8 @@
     {
         _recordatoriosCitas.Clear();
         _recordatoriosVacunas.Clear();
+        if (nhcl <= 0 || !SessionState.IsAuthenticated || !await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(SqlData, SessionState, nhcl))
+            return;
         _cargandoRecordatorios = true;
         try
         {

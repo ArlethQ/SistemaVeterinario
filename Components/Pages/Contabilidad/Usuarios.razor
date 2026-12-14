@@ -24,6 +24,7 @@
 @inject SelectedAppServiceStateService SelectedAppServiceState
 @inject MenuStateService MenuStateService
 @inject NavigationManager NavManager
+@inject IEmpresaVeterinariaActual EmpresaActual
 
 @{
     var usuariosVisibles = usuariosList.ToList();
@@ -679,7 +680,14 @@
                 ? idTipoUsuario
                 : 0;
 
+            var empresaActiva = await EmpresaActual.ObtenerAsync();
             var usuariosCargados = await UserService.GetUsuariosAsync(currentUserId, tipoActual);
+            if (empresaActiva > 0)
+            {
+                usuariosCargados = usuariosCargados
+                    .Where(u => u.IdEmpresa == empresaActiva)
+                    .ToList();
+            }
             usuariosConEContaxActivo = await ObtenerUsuariosConEContaxActivoAsync(usuariosCargados);
             usuariosList = usuariosCargados
                 .Where(usuario => usuariosConEContaxActivo.Contains(usuario.IdUsuario))
@@ -695,7 +703,9 @@
                 .ThenBy(item => item.NombreMenu)
                 .ToList();
             asignaciones = await AdministracionService.GetEContaxUsuariosRolesAsync();
-            empresasEContax = await OrganizacionService.GetEmpresasAsync();
+            empresasEContax = (await OrganizacionService.GetEmpresasAsync())
+                .Where(e => empresaActiva <= 0 || e.IdEmpresa == empresaActiva)
+                .ToList();
             sucursalesEContax = await OrganizacionService.GetSucursalesAsync();
             asignacionesContexto = await OrganizacionService.GetUsuariosContextoAsync(currentUserId);
 
@@ -953,8 +963,10 @@
             const int minutosExpira = RecoveryCodeHelper.MinutosExpiracionPorDefecto;
             codigoAcceso = RecoveryCodeHelper.GenerarCodigoNumerico();
 
+            var empresaActiva = await EmpresaActual.ObtenerAsync();
             await using var context = await DbFactory.CreateDbContextAsync();
-            var usuarioDb = await context.Usuarios.FindAsync(u.IdUsuario);
+            var usuarioDb = await context.Usuarios
+                .FirstOrDefaultAsync(x => x.IdUsuario == u.IdUsuario && (empresaActiva <= 0 || x.IdEmpresa == empresaActiva));
 
             if (usuarioDb == null)
             {
@@ -1185,10 +1197,11 @@
 
             var avatarUrl = $"images/avatars/{nombreArchivo}";
 
+            var empresaActiva = await EmpresaActual.ObtenerAsync();
             await using (var context = await DbFactory.CreateDbContextAsync())
             {
                 var usuariosConAvatar = await context.Usuarios
-                    .Where(u => u.AvatarUrl == avatarUrl)
+                    .Where(u => u.AvatarUrl == avatarUrl && (empresaActiva <= 0 || u.IdEmpresa == empresaActiva))
                     .ToListAsync();
 
                 foreach (var usuario in usuariosConAvatar)

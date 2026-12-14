@@ -24,10 +24,10 @@ public class PerfilController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> Get([FromQuery] int? idUsuario)
     {
-        if (idUsuario is null or <= 0)
-            return BadRequest("Id de usuario requerido.");
+        if (!UsuarioApiControllerBase.UsuarioPermitidoEnToken(User, idUsuario, out var idPermitido))
+            return Forbid();
 
-        var usuario = await _context.Usuarios.AsNoTracking().FirstOrDefaultAsync(u => u.IdUsuario == idUsuario.Value);
+        var usuario = await _context.Usuarios.AsNoTracking().FirstOrDefaultAsync(u => u.IdUsuario == idPermitido);
         if (usuario is null)
             return NotFound("Usuario no encontrado.");
 
@@ -70,8 +70,10 @@ public class PerfilController : ControllerBase
     {
         if (idUsuario is null or <= 0 || id != idUsuario.Value)
             return BadRequest("Id de usuario invÃ¡lido.");
+        if (!UsuarioApiControllerBase.UsuarioPermitidoEnToken(User, idUsuario, out var idPermitido))
+            return Forbid();
 
-        var usuario = await _context.Usuarios.FirstOrDefaultAsync(u => u.IdUsuario == idUsuario.Value);
+        var usuario = await _context.Usuarios.FirstOrDefaultAsync(u => u.IdUsuario == idPermitido);
         if (usuario is null)
             return NotFound("Usuario no encontrado.");
 
@@ -122,6 +124,8 @@ public class PerfilController : ControllerBase
     {
         if (idUsuario is null or <= 0 || id != idUsuario.Value)
             return BadRequest("Id de usuario invÃ¡lido.");
+        if (!UsuarioApiControllerBase.UsuarioPermitidoEnToken(User, idUsuario, out var idPermitido))
+            return Forbid();
 
         if (file is null || file.Length == 0)
             return BadRequest("Archivo requerido.");

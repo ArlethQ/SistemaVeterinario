@@ -27,7 +27,9 @@ public class ProductosController : ControllerBase
     private static bool IsValidUser(int userId) => userId > 0;
 
     private Task<int?> GetOwnerIdAsync(int userId, bool backOffice) =>
-        ProductoCatalogoScope.ResolverAsync(_db, userId, backOffice);
+        EmpresaActual <= 0 || !UsuarioApiControllerBase.UsuarioPermitidoEnToken(User, userId, out var idPermitido)
+            ? Task.FromResult<int?>(null)
+            : ProductoCatalogoScope.ResolverAsync(_db, idPermitido, backOffice);
 
     #region DTOs
     public class ProductoDto

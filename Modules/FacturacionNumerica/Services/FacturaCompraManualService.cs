@@ -87,11 +87,11 @@ public sealed class FacturaCompraManualService
         if (proveedor is null && !registrarProveedor)
             throw new ProveedorCompraNoRegistradoException();
 
-        var cliente = await context.Clientes.FirstOrDefaultAsync(x => x.Numeroidentificacion == ruc && (x.Usuario == idUsuario || x.Usuario == null));
+        var cliente = await context.Clientes.FirstOrDefaultAsync(x => x.Numeroidentificacion == ruc && x.Idempresa == modelo.IdEmpresa && x.Usuario == idUsuario);
         if (proveedor is null)
-            cliente = await AsegurarProveedorYClienteAsync(context, idUsuario, ruc, modelo, soloUsuario: true);
+            cliente = await AsegurarProveedorYClienteAsync(context, idUsuario, ruc, modelo, soloUsuario: false);
         else if (cliente == null)
-            cliente = await CrearClienteDesdeModeloAsync(context, idUsuario, ruc, modelo, incluirEmpresaYSucursal: false);
+            cliente = await CrearClienteDesdeModeloAsync(context, idUsuario, ruc, modelo, incluirEmpresaYSucursal: true);
 
         var serie = "MANUAL";
         var numero = DateTime.Now.ToString("yyyyMMddHHmmssfff");

@@ -11,15 +11,18 @@ public sealed class EContaxOrganizacionService
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
     private readonly EContaxTenantService _tenantService;
     private readonly Func<Task<bool>>? _autorizarCreacionEmpresa;
+    private readonly IEmpresaVeterinariaActual? _empresaActual;
 
     public EContaxOrganizacionService(
         IDbContextFactory<AppDbContext> dbFactory,
         EContaxTenantService tenantService,
-        Func<Task<bool>>? autorizarCreacionEmpresa = null)
+        Func<Task<bool>>? autorizarCreacionEmpresa = null,
+        IEmpresaVeterinariaActual? empresaActual = null)
     {
         _dbFactory = dbFactory;
         _tenantService = tenantService;
         _autorizarCreacionEmpresa = autorizarCreacionEmpresa;
+        _empresaActual = empresaActual;
     }
 
     public async Task ProvisionarCuentaInicialAsync(int userId)
@@ -175,10 +178,21 @@ WHERE [estado_menu] = 1;");
         await transaction.CommitAsync();
     }
 
+    private async Task<bool> PuedeGestionarTodasLasEmpresasAsync() =>
+        _autorizarCreacionEmpresa is not null && await _autorizarCreacionEmpresa();
+
     public async Task<List<EContaxEmpresaDto>> GetEmpresasAsync(bool includeInactive = false)
     {
         await using var context = await _dbFactory.CreateDbContextAsync();
         var query = context.EContaxEmpresas.AsNoTracking();
+
+        if (_empresaActual is not null && !await PuedeGestionarTodasLasEmpresasAsync())
+        {
+            var empresaSesion = await _empresaActual.ObtenerAsync();
+            if (empresaSesion <= 0)
+                return [];
+            query = query.Where(x => x.IdEmpresa == empresaSesion);
+        }
 
         if (!includeInactive)
             query = query.Where(x => x.Estado);
@@ -203,6 +217,13 @@ WHERE [estado_menu] = 1;");
 
     private async Task GuardarCambiosEmpresaAsync(int idEmpresa, string? nombre, string? ruc, bool? activa)
     {
+        if (_empresaActual is not null && !await PuedeGestionarTodasLasEmpresasAsync())
+        {
+            var empresaSesion = await _empresaActual.ObtenerAsync();
+            if (empresaSesion <= 0 || idEmpresa != empresaSesion)
+                throw new UnauthorizedAccessException("No tiene permiso para modificar otra empresa.");
+        }
+
         if (nombre is { Length: 0 })
             throw new InvalidOperationException("El nombre de la empresa es obligatorio.");
         if (nombre is { Length: > 200 })
@@ -313,6 +334,21 @@ WHERE [estado_menu] = 1;");
 
     public async Task<List<EContaxSucursalDto>> GetSucursalesAsync(int? empresaId = null, bool includeInactive = false)
     {
+        if (_empresaActual is not null)
+        {
+            var empresaSesion = await _empresaActual.ObtenerAsync();
+            if (empresaId is null or <= 0)
+            {
+                if (empresaSesion <= 0)
+                    return [];
+                empresaId = empresaSesion;
+            }
+            else if ((empresaSesion <= 0 || empresaId.Value != empresaSesion) && !await PuedeGestionarTodasLasEmpresasAsync())
+            {
+                return [];
+            }
+        }
+
         await using var context = await _dbFactory.CreateDbContextAsync();
         var query = context.EContaxSucursales.AsNoTracking();
 
@@ -542,7 +578,7 @@ WHERE [estado_menu] = 1;");
 
         return await context.EContaxUsuariosContexto
             .AsNoTracking()
-            .Where(x => x.Estado && userIds.Contains(x.IdUsuario))
+            .Where(x => x.Estado && x.IdEmpresa == actor.IdEmpresa && userIds.Contains(x.IdUsuario))
             .Select(x => new EContaxUserAssignmentDto
             {
                 IdUsuario = x.IdUsuario,

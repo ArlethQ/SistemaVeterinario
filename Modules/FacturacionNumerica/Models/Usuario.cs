@@ -49,6 +49,8 @@ public partial class Usuario
     public DateTime? FechaNacimiento { get; set; }
     [Column("idVendedor")]
     public int? IdVendedor { get; set; }
+    [Column("idEmpresa")]
+    public int? IdEmpresa { get; set; }
     public int? idJefe { get; set; }
 
     public bool? estadoAsociado { get; set; }

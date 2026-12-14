@@ -18,18 +18,25 @@ public class ClienteService
     private const string CelularDefault = "0999999999";
 
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
+    private readonly IEmpresaVeterinariaActual _empresaActual;
 
-    public ClienteService(IDbContextFactory<AppDbContext> dbFactory)
+    public ClienteService(IDbContextFactory<AppDbContext> dbFactory, IEmpresaVeterinariaActual empresaActual)
     {
         _dbFactory = dbFactory;
+        _empresaActual = empresaActual;
     }
 
     public async Task<List<Cliente>> ObtenerClientesAsync()
     {
+        var empresa = await _empresaActual.ObtenerAsync();
+        if (empresa <= 0)
+            return [];
+
         await using var context = await _dbFactory.CreateDbContextAsync();
 
         return await context.Clientes
             .AsNoTracking()
+            .Where(x => x.Idempresa == empresa)
             .Include(x => x.CiudadNavegacion!)
                 .ThenInclude(c => c.Provincia!)
                     .ThenInclude(p => p.Pais)
@@ -72,19 +79,25 @@ public class ClienteService
             return;
 
         var ubicacionDefault = await ResolveUbicacionDefaultAsync(context);
-        var idVendedor = await context.Usuarios
+        var usuarioDatos = await context.Usuarios
             .AsNoTracking()
             .Where(x => x.IdUsuario == ownerUserId)
-            .Select(x => x.IdVendedor)
+            .Select(x => new { x.IdVendedor, x.IdEmpresa })
             .FirstOrDefaultAsync();
-        var cliente = await ResolveConsumidorFinalAsync(context, ownerUserId);
+        var idVendedor = usuarioDatos?.IdVendedor;
+        var idEmpresa = await _empresaActual.ObtenerAsync();
+        if (idEmpresa <= 0)
+            idEmpresa = usuarioDatos?.IdEmpresa ?? 0;
+
+        var cliente = await ResolveConsumidorFinalAsync(context, ownerUserId, idEmpresa);
         var esNuevo = cliente is null;
 
         if (esNuevo)
         {
             cliente = new Cliente
             {
-                Usuario = ownerUserId
+                Usuario = ownerUserId,
+                Idempresa = idEmpresa > 0 ? idEmpresa : null
             };
 
             context.Clientes.Add(cliente);
@@ -102,6 +115,8 @@ public class ClienteService
         huboCambios |= SetIfDifferent(cliente!, x => x.Oblgconta, "NO");
         huboCambios |= SetIfDifferent(cliente!, x => x.Estado, true);
         huboCambios |= SetIfDifferent(cliente!, x => x.Usuario, ownerUserId);
+        if (idEmpresa > 0 && cliente!.Idempresa != idEmpresa)
+            huboCambios |= SetIfDifferent(cliente!, x => x.Idempresa, idEmpresa);
         huboCambios |= SetIfDifferent(cliente!, x => x.Idvendedor, idVendedor);
 
         if (string.IsNullOrWhiteSpace(cliente!.Direccion))
@@ -141,11 +156,13 @@ public class ClienteService
         return true;
     }
 
-    private async Task<Cliente?> ResolveConsumidorFinalAsync(AppDbContext context, int ownerUserId)
+    private async Task<Cliente?> ResolveConsumidorFinalAsync(AppDbContext context, int ownerUserId, int idEmpresa)
     {
-        var clientes = await context.Clientes
-            .Where(x => x.Usuario == ownerUserId)
-            .ToListAsync();
+        var query = context.Clientes.Where(x => x.Usuario == ownerUserId);
+        if (idEmpresa > 0)
+            query = query.Where(x => x.Idempresa == idEmpresa);
+
+        var clientes = await query.ToListAsync();
 
         return clientes.FirstOrDefault(x =>
             string.Equals((x.Numeroidentificacion ?? string.Empty).Trim(), ConsumidorFinalIdentificacion, StringComparison.OrdinalIgnoreCase) ||

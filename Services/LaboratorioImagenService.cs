@@ -257,6 +257,8 @@ public class LaboratorioImagenService : ILaboratorioImagenService
 
     public async Task<List<OrdenLaboratorioItemDto>> ObtenerOrdenesLaboratorioAsync(int idOrden, int nhcl)
     {
+        if (idOrden <= 0 || !_session.IsAuthenticated) return [];
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
         const string sql = @"
             SELECT
                 l.sec AS Sec,
@@ -285,6 +287,8 @@ public class LaboratorioImagenService : ILaboratorioImagenService
 
     public async Task<bool> AgregarOrdenLaboratorioAsync(OrdenLaboratorioItemDto item)
     {
+        if (item.IdOrden <= 0 || !_session.IsAuthenticated) return false;
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, item.IdOrden, item.Nhcl);
         int idProdNum = ExtraerIdNumerico(item.CodigoProd);
         var existe = await _db.ExecuteScalarAsync<int>(
             "SELECT COUNT(*) FROM vt_labOrdenes WHERE labO_idProdu = @IdProd AND labO_id_orden = @IdOrden AND labO_nhcl = @Nhcl",
@@ -321,6 +325,8 @@ public class LaboratorioImagenService : ILaboratorioImagenService
 
     public async Task<bool> ActualizarOrdenesLaboratorioAsync(int idOrden, List<OrdenLaboratorioItemDto> items, int idUsuario)
     {
+        if (idOrden <= 0 || !_session.IsAuthenticated) return false;
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
         foreach (var item in items)
         {
             const string sql = @"
@@ -353,6 +359,8 @@ public class LaboratorioImagenService : ILaboratorioImagenService
     // ========================================================================
     public async Task<List<OrdenImagenItemDto>> ObtenerOrdenesImagenAsync(int idOrden, int nhcl)
     {
+        if (idOrden <= 0 || !_session.IsAuthenticated) return [];
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
         const string sql = @"
             SELECT
                 r.sec AS Sec,
@@ -380,6 +388,8 @@ public class LaboratorioImagenService : ILaboratorioImagenService
 
     public async Task<bool> AgregarOrdenImagenAsync(OrdenImagenItemDto item)
     {
+        if (item.IdOrden <= 0 || !_session.IsAuthenticated) return false;
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, item.IdOrden, item.Nhcl);
         int idProdNum = ExtraerIdNumerico(item.CodigoProd);
         var existe = await _db.ExecuteScalarAsync<int>(
             "SELECT COUNT(*) FROM vt_rxOrdenes WHERE rxO_idProdu = @IdProd AND rxO_id_orden = @IdOrden AND rxO_nhcl = @Nhcl",
@@ -415,6 +425,8 @@ public class LaboratorioImagenService : ILaboratorioImagenService
 
     public async Task<bool> ActualizarOrdenesImagenAsync(int idOrden, List<OrdenImagenItemDto> items, int idUsuario)
     {
+        if (idOrden <= 0 || !_session.IsAuthenticated) return false;
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
         foreach (var item in items)
         {
             const string sql = @"
@@ -568,17 +580,19 @@ public class LaboratorioImagenService : ILaboratorioImagenService
 
     public async Task<bool> MarcarExamenRealizadoAsync(int sec, int idOrden, string codigoProd, string area, int idUsuario)
     {
+        if (!_session.IsAuthenticated || idOrden <= 0) return false;
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
         if (area == "LAB")
         {
             await _db.ExecuteAsync(
-                "UPDATE vt_labOrdenes SET labO_estado = 'REALIZADO' WHERE sec = @Sec",
-                new { Sec = sec });
+                "UPDATE vt_labOrdenes SET labO_estado = 'REALIZADO' WHERE sec = @Sec AND labO_id_orden = @IdOrden",
+                new { Sec = sec, IdOrden = idOrden });
         }
         else
         {
             await _db.ExecuteAsync(
-                "UPDATE vt_rxOrdenes SET rxO_estado = 'REALIZADO' WHERE sec = @Sec",
-                new { Sec = sec });
+                "UPDATE vt_rxOrdenes SET rxO_estado = 'REALIZADO' WHERE sec = @Sec AND rxO_id_orden = @IdOrden",
+                new { Sec = sec, IdOrden = idOrden });
         }
 
         await _db.RegistrarBitacoraAsync($"Examen {area} #{sec} (Orden #{idOrden}) marcado como REALIZADO", idUsuario);
@@ -765,6 +779,11 @@ public class LaboratorioImagenService : ILaboratorioImagenService
 
     public async Task<bool> GuardarInformeDiagnosticoAsync(InformeDiagnosticoDto dto)
     {
+        if (!_session.IsAuthenticated) return false;
+        if (dto.IdOrden > 0)
+            await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, dto.IdOrden, dto.Nhcl);
+        else if (!await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(_db, _session, dto.Nhcl))
+            throw new UnauthorizedAccessException("Paciente fuera de la empresa autorizada.");
         try
         {
             await InicializarOrdenInformesAsync();
@@ -786,8 +805,8 @@ public class LaboratorioImagenService : ILaboratorioImagenService
                 if (dto.SecOrden > 0)
                 {
                     await _db.ExecuteAsync(
-                        "UPDATE vt_labOrdenes SET labO_estado = 'REALIZADO' WHERE sec = @SecOrden",
-                        new { dto.SecOrden });
+                        "UPDATE vt_labOrdenes SET labO_estado = 'REALIZADO' WHERE sec = @SecOrden AND (@IdOrden <= 0 OR labO_id_orden = @IdOrden)",
+                        new { dto.SecOrden, dto.IdOrden });
                 }
             }
             else
@@ -818,8 +837,8 @@ public class LaboratorioImagenService : ILaboratorioImagenService
                 if (dto.SecOrden > 0 && (dto.TipoInforme == "Imagen" || dto.TipoInforme == "Ecografia"))
                 {
                     await _db.ExecuteAsync(
-                        "UPDATE vt_rxOrdenes SET rxO_estado = 'REALIZADO' WHERE sec = @SecOrden",
-                        new { dto.SecOrden });
+                        "UPDATE vt_rxOrdenes SET rxO_estado = 'REALIZADO' WHERE sec = @SecOrden AND (@IdOrden <= 0 OR rxO_id_orden = @IdOrden)",
+                        new { dto.SecOrden, dto.IdOrden });
                 }
             }
 
@@ -835,17 +854,24 @@ public class LaboratorioImagenService : ILaboratorioImagenService
 
     public async Task<bool> AnularInformeDiagnosticoAsync(int idInforme, string tipoInforme)
     {
-        string sql = tipoInforme switch
+        if (!_session.IsAuthenticated) return false;
+        var (tabla, prefijo) = tipoInforme switch
         {
-            "Laboratorio" => "UPDATE vt_labInformes SET estado = 'I' WHERE labI_id = @Id",
-            "Imagen" => "UPDATE vt_rxInformes SET estado = 'I' WHERE rxI_id = @Id",
-            "Ecografia" => "UPDATE vt_ecoInformes SET estado = 'I' WHERE ecoI_id = @Id",
-            "Endoscopia" => "UPDATE vt_endoInformes SET estado = 'I' WHERE endoI_id = @Id",
-            _ => "UPDATE vt_medInformes SET estado = 'I' WHERE medI_id = @Id"
+            "Laboratorio" => ("vt_labInformes", "labI"),
+            "Imagen" => ("vt_rxInformes", "rxI"),
+            "Ecografia" => ("vt_ecoInformes", "ecoI"),
+            "Endoscopia" => ("vt_endoInformes", "endoI"),
+            _ => ("vt_medInformes", "medI")
         };
 
-        await _db.ExecuteAsync(sql, new { Id = idInforme });
-        return true;
+        string sql = $@"
+            UPDATE t SET t.estado = 'I'
+            FROM {tabla} t
+            INNER JOIN dbo.vt_pacientes p ON p.mas_nhcl = t.{prefijo}_nhcl
+            WHERE t.{prefijo}_id = @Id
+              AND p.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})";
+
+        return await _db.ExecuteAsync(sql, new { Id = idInforme, UsuarioEmpresa = _session.IdUser }) > 0;
     }
 
     // ============================================================================

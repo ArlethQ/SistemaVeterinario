@@ -1290,7 +1290,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
     public async Task<List<ConteoMedicoEsperaDto>> ObtenerConteoMedicosEsperaAsync(DateTime fecha, int idLocalidad)
     {
-        const string sql = @"
+        if (!_session.IsAuthenticated) return [];
+        string sql = $@"
             SELECT
                 u.user_numero AS IdMedico,
                 u.user_nombre AS Medico,
@@ -1302,12 +1303,20 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             WHERE o.ordenAten_fecha = @Fecha
               AND o.ordenAten_estado = 'A'
               AND (@IdLocalidad = 0 OR o.ordenAten_idlocalidad = @IdLocalidad)
+              AND {AlcanceOrden}
             GROUP BY u.user_numero, u.user_nombre, e.es_descripcion
             ORDER BY EnEspera DESC;";
 
         try
         {
-            return (await _db.QueryAsync<ConteoMedicoEsperaDto>(sql, new { Fecha = fecha.Date, IdLocalidad = idLocalidad })).ToList();
+            return (await _db.QueryAsync<ConteoMedicoEsperaDto>(sql, new
+            {
+                Fecha = fecha.Date,
+                IdLocalidad = idLocalidad,
+                LocalidadSesion = _session.Localidad,
+                UsuarioEmpresa = _session.IdUser,
+                VeTodasSucursales = EsRolSinRestriccionSucursal(_session.TipoUser)
+            })).ToList();
         }
         catch (Exception ex)
         {
@@ -1318,17 +1327,27 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
     public async Task<bool> TieneOrdenActivaHoyAsync(int nhcl, int idEspecialidad, DateTime fecha)
     {
-        const string sql = @"
+        if (!_session.IsAuthenticated) return false;
+        string sql = $@"
             SELECT COUNT(1)
-            FROM vt_ordenAtencion
-            WHERE ordenAten_nhcl = @Nhcl
-              AND ordenAten_esp_numero = @IdEsp
-              AND ordenAten_fecha = @Fecha
-              AND ordenAten_estado IN ('A', 'T');";
+            FROM vt_ordenAtencion o
+            WHERE o.ordenAten_nhcl = @Nhcl
+              AND o.ordenAten_esp_numero = @IdEsp
+              AND o.ordenAten_fecha = @Fecha
+              AND o.ordenAten_estado IN ('A', 'T')
+              AND {AlcanceOrden};";
 
         try
         {
-            int count = await _db.ExecuteScalarAsync<int>(sql, new { Nhcl = nhcl, IdEsp = idEspecialidad, Fecha = fecha.Date });
+            int count = await _db.ExecuteScalarAsync<int>(sql, new
+            {
+                Nhcl = nhcl,
+                IdEsp = idEspecialidad,
+                Fecha = fecha.Date,
+                LocalidadSesion = _session.Localidad,
+                UsuarioEmpresa = _session.IdUser,
+                VeTodasSucursales = EsRolSinRestriccionSucursal(_session.TipoUser)
+            });
             return count > 0;
         }
         catch (Exception ex)
@@ -2452,6 +2471,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                    ISNULL(u.user_esp_numero, 0) AS IdPadre
             FROM vt_usuarios u
             WHERE u.user_estado = 'A'
+              AND u.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})
               AND (@AgendaCompleta = 1 OR u.user_numero = @UsuarioSesion)
               AND (
                     ((u.user_tipouser_numero = 2 OR UPPER(LTRIM(RTRIM(ISNULL(u.user_tipomedico, '')))) IN ('P', 'L', 'E'))
@@ -2475,7 +2495,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             IdLocalidad = idLocalidad,
             AgendaCompleta = await PuedeVerAgendaCompletaAsync(),
             EsAdmin = EsRolSinRestriccionSucursal(_session.TipoUser),
-            UsuarioSesion = _session.IdUser
+            UsuarioSesion = _session.IdUser,
+            UsuarioEmpresa = _session.IdUser
         });
         var lista = medicos.ToList();
         // El administrador puede gestionar citas sin estar registrado como médico.
@@ -3335,7 +3356,9 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
     public async Task<List<UsuarioSistemaDto>> ObtenerUsuariosAsync(string filtro = "")
     {
-        const string sql = @"
+        if (!_session.IsAuthenticated) return [];
+
+        string sql = $@"
             SELECT
                 u.user_numero AS UserNumero,
                 ISNULL(u.user_nombre, '') AS UserNombre,
@@ -3354,12 +3377,13 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             FROM vt_usuarios u
             LEFT JOIN vt_tipos_usuarios tu ON u.user_tipouser_numero = tu.tipuser_numero
             LEFT JOIN vt_especialidades e ON u.user_esp_numero = e.es_id
-            WHERE (@Filtro = '' OR u.user_nombre LIKE '%' + @Filtro + '%' OR u.user_login LIKE '%' + @Filtro + '%')
+            WHERE u.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})
+              AND (@Filtro = '' OR u.user_nombre LIKE '%' + @Filtro + '%' OR u.user_login LIKE '%' + @Filtro + '%')
             ORDER BY u.user_nombre;";
 
         try
         {
-            return (await _db.QueryAsync<UsuarioSistemaDto>(sql, new { Filtro = filtro?.Trim() ?? string.Empty })).ToList();
+            return (await _db.QueryAsync<UsuarioSistemaDto>(sql, new { Filtro = filtro?.Trim() ?? string.Empty, UsuarioEmpresa = _session.IdUser })).ToList();
         }
         catch (Exception ex)
         {
@@ -3370,6 +3394,10 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
     public async Task<bool> GuardarUsuarioAsync(UsuarioSistemaDto usuario)
     {
+        if (!_session.IsAuthenticated) return false;
+        int idEmpresa = await _db.ExecuteScalarAsync<int>(AlcanceEmpresaClinica.Empresa, new { UsuarioEmpresa = _session.IdUser });
+        if (idEmpresa <= 0) return false;
+
         if (string.IsNullOrWhiteSpace(usuario.UserNombre) ||
             string.IsNullOrWhiteSpace(usuario.UserLogin) ||
             usuario.UserTipoUserNumero <= 0 ||
@@ -3383,7 +3411,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             SELECT COUNT(1)
             FROM vt_usuarios
             WHERE user_login = @Login
-              AND user_numero <> @IdUsuario;", new { Login = login, IdUsuario = usuario.UserNumero });
+              AND idEmpresa = @IdEmpresa
+              AND user_numero <> @IdUsuario;", new { Login = login, IdEmpresa = idEmpresa, IdUsuario = usuario.UserNumero });
         if (duplicados > 0)
         {
             return false;
@@ -3398,6 +3427,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         var parametros = new
         {
             IdUsuario = usuario.UserNumero,
+            IdEmpresa = idEmpresa,
             Nombre = usuario.UserNombre.Trim(),
             Login = login,
             Iniciales = usuario.UserIniciales.Trim(),
@@ -3421,16 +3451,16 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     (user_nombre, user_login, user_clave, user_iniciales, user_email,
                      user_celular, user_convensional, user_cedula, user_tipouser_numero,
                      user_esp_numero, user_tipomedico, user_observaciones, user_estado,
-                     user_fechacambio)
+                     user_fechacambio, idEmpresa)
                 VALUES
                     (@Nombre, @Login, @Clave, @Iniciales, @Email,
                      @Celular, @Convencional, @Cedula, @TipoUsuario,
                      @Especialidad, @TipoMedico, @Observaciones, @Estado,
-                     GETDATE());", parametros);
+                     GETDATE(), @IdEmpresa);", parametros);
 
             if (filas <= 0) return false;
             usuario.UserNumero = await _db.ExecuteScalarAsync<int>(
-                "SELECT user_numero FROM vt_usuarios WHERE user_login = @Login;", new { Login = login });
+                "SELECT user_numero FROM vt_usuarios WHERE user_login = @Login AND idEmpresa = @IdEmpresa;", new { Login = login, IdEmpresa = idEmpresa });
         }
         else
         {
@@ -3443,7 +3473,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                         user_esp_numero = @Especialidad, user_tipomedico = @TipoMedico,
                         user_observaciones = @Observaciones, user_estado = @Estado,
                         user_fechacambio = GETDATE()
-                    WHERE user_numero = @IdUsuario;"
+                    WHERE user_numero = @IdUsuario AND idEmpresa = @IdEmpresa;"
                 : @"
                     UPDATE vt_usuarios
                     SET user_nombre = @Nombre, user_login = @Login, user_clave = @Clave,
@@ -3452,7 +3482,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                         user_tipouser_numero = @TipoUsuario, user_esp_numero = @Especialidad,
                         user_tipomedico = @TipoMedico, user_observaciones = @Observaciones,
                         user_estado = @Estado, user_fechacambio = GETDATE()
-                    WHERE user_numero = @IdUsuario;";
+                    WHERE user_numero = @IdUsuario AND idEmpresa = @IdEmpresa;";
             filas = await _db.ExecuteAsync(sql, parametros);
             if (filas <= 0) return false;
         }
@@ -3501,10 +3531,14 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
     public async Task<List<ItemOrdenParaFacturaDto>> ObtenerItemsParaFacturaOrdenAsync(int idOrden, int idLocalidad)
     {
-        if (idOrden <= 0)
+        if (idOrden <= 0 || !_session.IsAuthenticated)
             return [];
 
-        var header = await _db.QueryFirstOrDefaultAsync<OrdenFacturaHeaderRow>("""
+        int idEmpresaOrden = await _db.ExecuteScalarAsync<int>(AlcanceEmpresaClinica.Empresa, new { UsuarioEmpresa = _session.IdUser });
+        if (idEmpresaOrden <= 0)
+            return [];
+
+        var header = await _db.QueryFirstOrDefaultAsync<OrdenFacturaHeaderRow>($"""
             SELECT TOP (1)
                 o.ordenAten_id AS IdOrden,
                 o.ordenAten_nhcl AS Nhcl,
@@ -3522,7 +3556,9 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             FROM vt_ordenAtencion o
             LEFT JOIN vt_especialidades e ON e.es_id = o.ordenAten_esp_numero
             WHERE o.ordenAten_id = @IdOrden
-            """, new { IdOrden = idOrden });
+              AND (o.idEmpresa = @IdEmpresaOrden
+                   OR EXISTS (SELECT 1 FROM dbo.vt_localidades l WHERE l.loc_id = o.ordenAten_idlocalidad AND l.idEmpresa = @IdEmpresaOrden))
+            """, new { IdOrden = idOrden, IdEmpresaOrden = idEmpresaOrden });
 
         if (header is null)
             return [];
@@ -3583,12 +3619,13 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTOTIPO t ON t.IDTIPOPRODUCTO = p.TIPO_PRODUCTO
                 LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTOSUBTIPO s ON s.IDSUBTIPO = p.IDSUBTIPO
                 WHERE ISNULL(p.ESTADO, 1) = 1
+                  AND p.IDEMPRESA = @IdEmpresaOrden
                   AND UPPER(LTRIM(RTRIM(ISNULL(p.NOMBRE, '')))) = UPPER(@TipoConsulta)
                 ORDER BY
                     CASE WHEN UPPER(LTRIM(RTRIM(ISNULL(s.DESCRIPCION, '')))) LIKE 'CONSULTA%' THEN 0 ELSE 1 END,
                     CASE WHEN p.IDUSUARIO = @IdUsuario THEN 0 ELSE 1 END,
                     p.CODIGO;
-                """, new { IdUsuario = idUsuarioCatalogo, TipoConsulta = tipoConsultaObjetivo });
+                """, new { IdUsuario = idUsuarioCatalogo, TipoConsulta = tipoConsultaObjetivo, IdEmpresaOrden = idEmpresaOrden });
 
             if (prodConsulta is null && !header.EsProcedimiento)
             {
@@ -3607,10 +3644,11 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTOTIPO t ON t.IDTIPOPRODUCTO = p.TIPO_PRODUCTO
                     LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTOSUBTIPO s ON s.IDSUBTIPO = p.IDSUBTIPO
                     WHERE ISNULL(p.ESTADO, 1) = 1
+                      AND p.IDEMPRESA = @IdEmpresaOrden
                       AND (UPPER(LTRIM(RTRIM(ISNULL(s.DESCRIPCION, '')))) IN ('CONSULTA', 'CONSULTAS')
                            OR UPPER(LTRIM(RTRIM(ISNULL(p.NOMBRE, '')))) LIKE 'CONSULTA%')
                     ORDER BY CASE WHEN p.IDUSUARIO = @IdUsuario THEN 0 ELSE 1 END, p.CODIGO;
-                    """, new { IdUsuario = idUsuarioCatalogo });
+                    """, new { IdUsuario = idUsuarioCatalogo, IdEmpresaOrden = idEmpresaOrden });
             }
 
             if (prodConsulta is not null)
@@ -3685,11 +3723,11 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 pr.TIPO_PRODUCTO AS TipoProducto,
                 pr.IDSUBTIPO AS SubtipoProducto
             FROM vt_procedimientos p
-            LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO pr ON pr.CODIGO = p.proc_idProdu
+            LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO pr ON pr.CODIGO = p.proc_idProdu AND pr.IDEMPRESA = @IdEmpresaOrden
             WHERE p.proc_idOrden = @IdOrden
               {estadoProcFilter}
             ORDER BY p.proc_fecha, p.proc_idProdu;
-            """, new { IdOrden = idOrden })).ToList();
+            """, new { IdOrden = idOrden, IdEmpresaOrden = idEmpresaOrden })).ToList();
 
         var vacunasOrden = (await _db.QueryAsync<OrdenProductoQueryRow>("""
             SELECT
@@ -3707,12 +3745,12 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 pr.TIPO_PRODUCTO AS TipoProducto,
                 pr.IDSUBTIPO AS SubtipoProducto
             FROM dbo.vt_vacunas v WITH (NOLOCK)
-            LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO pr WITH (NOLOCK) ON pr.CODIGO = v.vacuna_idprod
+            LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO pr WITH (NOLOCK) ON pr.CODIGO = v.vacuna_idprod AND pr.IDEMPRESA = @IdEmpresaOrden
             WHERE v.vacuna_orden = @IdOrden
               AND ISNULL(v.vacuna_estado, 'A') = 'A'
               AND ISNULL(v.vacuna_idprod, 0) > 0
             ORDER BY v.vacuna_id;
-            """, new { IdOrden = idOrden })).ToList();
+            """, new { IdOrden = idOrden, IdEmpresaOrden = idEmpresaOrden })).ToList();
 
         if (colsCirFact.Contains("id_orden"))
         {
@@ -3732,10 +3770,10 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     pr.TIPO_PRODUCTO AS TipoProducto,
                     pr.IDSUBTIPO AS SubtipoProducto
                 FROM dbo.qvt_calendario_cirugias q
-                LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO pr ON pr.CODIGO = q.codprocedimiento
+                LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO pr ON pr.CODIGO = q.codprocedimiento AND pr.IDEMPRESA = @IdEmpresaOrden
                 WHERE q.id_orden = @IdOrden AND q.estado = 'A'
                 ORDER BY q.sec;
-                """, new { IdOrden = idOrden });
+                """, new { IdOrden = idOrden, IdEmpresaOrden = idEmpresaOrden });
 
             foreach (var cir in cirugiasAgendadas)
             {
@@ -3762,11 +3800,11 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 pr.TIPO_PRODUCTO AS TipoProducto,
                 pr.IDSUBTIPO AS SubtipoProducto
             FROM vt_labOrdenes l
-            LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO pr ON pr.CODIGO = l.labO_idProdu
+            LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO pr ON pr.CODIGO = l.labO_idProdu AND pr.IDEMPRESA = @IdEmpresaOrden
             WHERE l.labO_id_orden = @IdOrden
               AND UPPER(LTRIM(RTRIM(ISNULL(l.labO_estado, '')))) NOT IN ('ANULADO', 'ELIMINADO', 'CANCELADO')
             ORDER BY l.sec;
-            """, new { IdOrden = idOrden });
+            """, new { IdOrden = idOrden, IdEmpresaOrden = idEmpresaOrden });
 
         var imagenes = await _db.QueryAsync<OrdenProductoQueryRow>("""
             SELECT
@@ -3784,11 +3822,11 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 pr.TIPO_PRODUCTO AS TipoProducto,
                 pr.IDSUBTIPO AS SubtipoProducto
             FROM vt_rxOrdenes r
-            LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO pr ON pr.CODIGO = r.rxO_idProdu
+            LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO pr ON pr.CODIGO = r.rxO_idProdu AND pr.IDEMPRESA = @IdEmpresaOrden
             WHERE r.rxO_id_orden = @IdOrden
               AND UPPER(LTRIM(RTRIM(ISNULL(r.rxO_estado, '')))) NOT IN ('ANULADO', 'ELIMINADO', 'CANCELADO')
             ORDER BY r.sec;
-            """, new { IdOrden = idOrden });
+            """, new { IdOrden = idOrden, IdEmpresaOrden = idEmpresaOrden });
 
         var fisioterapias = await _db.QueryAsync<OrdenProductoQueryRow>("""
             SELECT
@@ -3806,11 +3844,11 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 pr.TIPO_PRODUCTO AS TipoProducto,
                 pr.IDSUBTIPO AS SubtipoProducto
             FROM vt_fisioterapia_ordenes f
-            LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO pr ON pr.CODIGO = f.fisioO_idProdu
+            LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO pr ON pr.CODIGO = f.fisioO_idProdu AND pr.IDEMPRESA = @IdEmpresaOrden
             WHERE f.fisioO_id_orden = @IdOrden
               AND ISNULL(f.fisioO_estado, 'A') = 'A'
             ORDER BY f.sec;
-            """, new { IdOrden = idOrden });
+            """, new { IdOrden = idOrden, IdEmpresaOrden = idEmpresaOrden });
 
         var medicinas = await _db.QueryAsync<OrdenProductoQueryRow>("""
             SELECT
@@ -3835,12 +3873,14 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 SELECT TOP 1 pm.CODIGO
                 FROM VeterinariaFacturacion.dbo.PRODUCTO pm
                 WHERE ISNULL(m.med_idProdu, 0) <= 0
+                  AND pm.IDEMPRESA = @IdEmpresaOrden
                   AND LTRIM(RTRIM(ISNULL(m.med_otroMedicamento, ''))) <> ''
                   AND (pm.NOMBRE = LTRIM(RTRIM(m.med_otroMedicamento))
                        OR pm.CODIGO_PRINCIPAL = LTRIM(RTRIM(m.med_otroMedicamento)))
             ) pMatch
             LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO pr
                 ON pr.CODIGO = COALESCE(NULLIF(m.med_idProdu, 0), pMatch.CODIGO)
+               AND pr.IDEMPRESA = @IdEmpresaOrden
             WHERE m.med_id_orden = @IdOrden
               AND ISNULL(NULLIF(LTRIM(RTRIM(m.med_tipo)), ''), 'M') <> 'C'
               AND ISNULL(NULLIF(LTRIM(RTRIM(m.med_estado)), ''), 'Por Entregar') IN ('Por Entregar', 'Por Facturar')
@@ -3853,7 +3893,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                    OR (ISNULL(pr.INVENTARIO, 1) = 0 AND CAST(ISNULL(m.med_cantidad, 0) AS decimal(18,4)) > 0))
               AND ISNULL(pr.CODIGO, 0) > 0
             ORDER BY m.sec;
-            """, new { IdOrden = idOrden });
+            """, new { IdOrden = idOrden, IdEmpresaOrden = idEmpresaOrden });
 
         var aplicadosConsulta = await _db.QueryAsync<OrdenProductoQueryRow>("""
             SELECT
@@ -3877,13 +3917,13 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 ISNULL(NULLIF(LTRIM(RTRIM(pr.UNIDAD_MEDIDA)), ''), 'UNIDAD') AS UnidadMedida,
                 CAST(CASE WHEN ISNULL(pr.FACTOR_CONVERSION_INVENTARIO, 1) > 0 THEN ISNULL(pr.FACTOR_CONVERSION_INVENTARIO, 1) ELSE 1 END AS decimal(18,4)) AS FactorConversion
             FROM dbo.vt_medicinas m
-            LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO pr ON pr.CODIGO = m.med_idProdu
+            LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO pr ON pr.CODIGO = m.med_idProdu AND pr.IDEMPRESA = @IdEmpresa
             WHERE m.med_id_orden = @IdOrden
               AND LTRIM(RTRIM(ISNULL(m.med_tipo, ''))) = 'C'
               AND CAST(ISNULL(m.med_cantidad, 0) AS decimal(18,4)) > 0
               AND ISNULL(pr.CODIGO, 0) > 0
             ORDER BY m.sec;
-            """, new { IdOrden = idOrden });
+            """, new { IdOrden = idOrden, IdEmpresa = idEmpresaOrden });
 
         var proceso = (await ConsultarOrdenesCerradasAsync("", soloProcesos: true, idOrden: idOrden)).SingleOrDefault();
         IEnumerable<OrdenProductoQueryRow> clinicos = proceso is null ? [] : await _db.QueryAsync<OrdenProductoQueryRow>(ConsumosClinicosSql + """
@@ -3898,8 +3938,9 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             FROM ConsumosClinicos c
             OUTER APPLY (
                 SELECT TOP (1) p.* FROM VeterinariaFacturacion.dbo.PRODUCTO p
-                WHERE p.CODIGO = c.CodigoProducto OR (c.CodigoProducto IS NULL AND
-                      (p.CODIGO_PRINCIPAL = c.CodigoItemBc OR CONVERT(varchar(50), p.CODIGO) = c.CodigoItemBc))
+                WHERE p.IDEMPRESA = @IdEmpresa
+                  AND (p.CODIGO = c.CodigoProducto OR (c.CodigoProducto IS NULL AND
+                      (p.CODIGO_PRINCIPAL = c.CodigoItemBc OR CONVERT(varchar(50), p.CODIGO) = c.CodigoItemBc)))
                 ORDER BY CASE WHEN p.IDUSUARIO = @IdUsuario THEN 0 ELSE 1 END, p.CODIGO
             ) p
             WHERE c.Cantidad > 0
@@ -3910,11 +3951,12 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             FROM dbo.vt_proformaCargosManuales c
             OUTER APPLY (
                 SELECT TOP (1) p.* FROM VeterinariaFacturacion.dbo.PRODUCTO p
-                WHERE p.CODIGO_PRINCIPAL = c.CodigoItemBc OR CONVERT(varchar(50), p.CODIGO) = c.CodigoItemBc
+                WHERE p.IDEMPRESA = @IdEmpresa
+                  AND (p.CODIGO_PRINCIPAL = c.CodigoItemBc OR CONVERT(varchar(50), p.CODIGO) = c.CodigoItemBc)
                 ORDER BY CASE WHEN p.IDUSUARIO = @IdUsuario THEN 0 ELSE 1 END, p.CODIGO
             ) p
             WHERE c.IdOrden = @IdOrden;
-            """, new { IdOrden = idOrden, proceso.RequiereHospitalizacion, proceso.RequiereCirugia, IdUsuario = idUsuarioCatalogo });
+            """, new { IdOrden = idOrden, proceso.RequiereHospitalizacion, proceso.RequiereCirugia, IdUsuario = idUsuarioCatalogo, IdEmpresa = idEmpresaOrden });
 
         foreach (var row in procedimientos.Concat(vacunasOrden).Concat(aplicadosConsulta).Concat(laboratorios).Concat(imagenes).Concat(fisioterapias).Concat(medicinas).Concat(clinicos))
         {
@@ -3988,8 +4030,9 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
     public async Task<bool> MarcarOrdenFacturadaAsync(int idOrden, string numeroFactura)
     {
-        if (idOrden <= 0)
+        if (idOrden <= 0 || !_session.IsAuthenticated)
             return false;
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
 
         try
         {

@@ -22,6 +22,7 @@ namespace Simetric.Services
         private readonly ComprobanteCorreoEstadoService _comprobanteCorreoEstadoService;
         private readonly InitialSequencePromptService _initialSequencePromptService;
         private readonly SriXmlProcessorService _sriXmlProcessorService;
+        private readonly IEmpresaVeterinariaActual _empresaActual;
 
         public GuiaRemisionService(
             IDbContextFactory<AppDbContext> dbFactory,
@@ -31,7 +32,8 @@ namespace Simetric.Services
             IEmailService emailService,
             ComprobanteCorreoEstadoService comprobanteCorreoEstadoService,
             InitialSequencePromptService initialSequencePromptService,
-            SriXmlProcessorService sriXmlProcessorService)
+            SriXmlProcessorService sriXmlProcessorService,
+            IEmpresaVeterinariaActual empresaActual)
         {
             _dbFactory = dbFactory;
             _pdfService = pdfService;
@@ -41,6 +43,22 @@ namespace Simetric.Services
             _comprobanteCorreoEstadoService = comprobanteCorreoEstadoService;
             _initialSequencePromptService = initialSequencePromptService;
             _sriXmlProcessorService = sriXmlProcessorService;
+            _empresaActual = empresaActual;
+        }
+
+        private async Task<int> ResolverEmpresaAsync(AppDbContext context, int idUsuario = 0)
+        {
+            var empresa = await _empresaActual.ObtenerAsync();
+            if (empresa <= 0 && idUsuario > 0)
+            {
+                empresa = await context.Usuarios.AsNoTracking()
+                    .Where(u => u.IdUsuario == idUsuario)
+                    .Select(u => u.IdEmpresa ?? 0)
+                    .FirstOrDefaultAsync();
+            }
+            if (empresa <= 0)
+                throw new UnauthorizedAccessException("No se pudo identificar la empresa de la sesión.");
+            return empresa;
         }
 
         private async Task<CajaSerieResolucion> ResolverSerieGuiaAsync(int userId, string? serieRaw = null)
@@ -98,13 +116,9 @@ namespace Simetric.Services
             if (idUsuario <= 0 || string.IsNullOrWhiteSpace(numeroIdentificacion)) return null;
 
             await using var context = await _dbFactory.CreateDbContextAsync();
-            var usuariosCuenta = await ObtenerUsuariosCuentaIdsAsync(context, idUsuario);
+            var empresa = await ResolverEmpresaAsync(context, idUsuario);
             return await context.Transportistas.AsNoTracking()
-                .Where(t => context.GuiasRemision.Any(g =>
-                    g.IdTranportista == t.Codigo && (!codEmisor.HasValue || g.CodEmisor == codEmisor) &&
-                    g.IdUsuario.HasValue &&
-                    usuariosCuenta.Contains(g.IdUsuario.Value)))
-                .FirstOrDefaultAsync(t => t.NumeroIdentificacion == numeroIdentificacion);
+                .FirstOrDefaultAsync(t => t.IdEmpresa == empresa && t.NumeroIdentificacion == numeroIdentificacion);
         }
 
         public async Task<List<Transportista>> BuscarTransportistasAsync(int idUsuario, string filtro, int? codEmisor = null)
@@ -113,12 +127,9 @@ namespace Simetric.Services
             if (idUsuario <= 0 || string.IsNullOrWhiteSpace(filtro)) return new List<Transportista>();
 
             await using var context = await _dbFactory.CreateDbContextAsync();
-            var usuariosCuenta = await ObtenerUsuariosCuentaIdsAsync(context, idUsuario);
+            var empresa = await ResolverEmpresaAsync(context, idUsuario);
             return await context.Transportistas.AsNoTracking()
-                .Where(t => context.GuiasRemision.Any(g =>
-                    g.IdTranportista == t.Codigo && (!codEmisor.HasValue || g.CodEmisor == codEmisor) &&
-                    g.IdUsuario.HasValue &&
-                    usuariosCuenta.Contains(g.IdUsuario.Value)))
+                .Where(t => t.IdEmpresa == empresa)
                 .Where(t => (t.NumeroIdentificacion ?? "").Contains(filtro) || (t.RazonSocial ?? "").ToLower().Contains(filtro))
                 .OrderBy(t => t.RazonSocial)
                 .Take(10)
@@ -244,9 +255,13 @@ namespace Simetric.Services
                 ident);
 
             await using var context = await _dbFactory.CreateDbContextAsync();
-            var transportistaDb = await context.Transportistas.FirstOrDefaultAsync(t => t.NumeroIdentificacion == ident && (codEmisor != EmisorSistemaService.CodigoEmisorBackOffice || (context.GuiasRemision.Any(g => g.IdTranportista == t.Codigo && g.CodEmisor == codEmisor) || !context.GuiasRemision.Any(g => g.IdTranportista == t.Codigo)))) ?? new Transportista();
+            var empresa = await ResolverEmpresaAsync(context);
+            var transportistaDb = await context.Transportistas.FirstOrDefaultAsync(t => t.NumeroIdentificacion == ident && t.IdEmpresa == empresa) ?? new Transportista();
             if (transportistaDb.Codigo == 0)
+            {
+                transportistaDb.IdEmpresa = empresa;
                 context.Transportistas.Add(transportistaDb);
+            }
 
             transportistaDb.RazonSocial = Limpiar(transportistaData.RazonSocial);
             transportistaDb.TipoIdentificacion = Limpiar(transportistaData.TipoIdentificacion);
@@ -265,10 +280,12 @@ namespace Simetric.Services
         public async Task<string> GetNextGuiaRemisionNumeroAsync(int idUsuario, string? serieRaw = null, int? codEmisor = null)
         {
             await using var context = await _dbFactory.CreateDbContextAsync();
+            var empresa = await ResolverEmpresaAsync(context, idUsuario);
             var resolucion = await ResolverSerieGuiaAsync(idUsuario, serieRaw);
             var caja = await context.Caja.AsNoTracking()
                 .FirstOrDefaultAsync(c =>
                     c.Estado == true &&
+                    c.IdEmpresa == empresa &&
                     c.Sec == resolucion.CajaSec &&
                     c.NumCaja == resolucion.NumeroCaja);
 
@@ -350,9 +367,11 @@ namespace Simetric.Services
                         }
                     }
 
+                    var empresa = await ResolverEmpresaAsync(context, idUsuario);
                     var resolucion = await ResolverSerieGuiaAsync(idUsuario, guiaData.Serie);
                     var caja = await context.Caja.FirstOrDefaultAsync(c =>
                         c.Estado == true &&
+                        c.IdEmpresa == empresa &&
                         c.Sec == resolucion.CajaSec &&
                         c.NumCaja == resolucion.NumeroCaja);
                     if (caja == null) throw new Exception("No existe una caja activa para el usuario.");
@@ -379,7 +398,7 @@ namespace Simetric.Services
                         ? facturaDb.Codemisor
                         : codEmisor;
                     var emisorDb = codigoEmisor.GetValueOrDefault() > 0
-                        ? await context.Emisores.AsNoTracking().FirstOrDefaultAsync(e => e.Codigo == codigoEmisor.GetValueOrDefault())
+                        ? await context.Emisores.AsNoTracking().FirstOrDefaultAsync(e => e.Codigo == codigoEmisor.GetValueOrDefault() && e.IdEmpresa == empresa)
                         : null;
                     if (emisorDb == null)
                         throw new Exception("Debes configurar un emisor activo para generar la guia.");
@@ -416,8 +435,12 @@ namespace Simetric.Services
                         throw new Exception($"La guia {numeroCompleto} ya esta reservada en otra factura.");
 
                     var ident = transportistaData.NumeroIdentificacion.Trim();
-                    var transportistaDb = await context.Transportistas.FirstOrDefaultAsync(t => t.NumeroIdentificacion == ident && (codEmisor != EmisorSistemaService.CodigoEmisorBackOffice || (context.GuiasRemision.Any(g => g.IdTranportista == t.Codigo && g.CodEmisor == codEmisor) || !context.GuiasRemision.Any(g => g.IdTranportista == t.Codigo)))) ?? new Transportista();
-                    if (transportistaDb.Codigo == 0) context.Transportistas.Add(transportistaDb);
+                    var transportistaDb = await context.Transportistas.FirstOrDefaultAsync(t => t.NumeroIdentificacion == ident && t.IdEmpresa == empresa) ?? new Transportista();
+                    if (transportistaDb.Codigo == 0)
+                    {
+                        transportistaDb.IdEmpresa = empresa;
+                        context.Transportistas.Add(transportistaDb);
+                    }
 
                     transportistaDb.RazonSocial = Limpiar(transportistaData.RazonSocial);
                     transportistaDb.TipoIdentificacion = Limpiar(transportistaData.TipoIdentificacion);

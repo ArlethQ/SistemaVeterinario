@@ -289,6 +289,7 @@ public class KardexService : IKardexService
         if (idOrden <= 0 || !_session.IsAuthenticated) return false;
         try
         {
+            await AlcanceEmpresaClinica.ExigirOrdenAsync(_sql, _session, idOrden);
             const string sql = @"
                 SELECT CAST(CASE
                     WHEN EXISTS (SELECT 1 FROM dbo.hvt_ingresoHospitalizacion ingA WHERE ingA.idOrden = o.ordenAten_id AND ingA.estado = 'A')

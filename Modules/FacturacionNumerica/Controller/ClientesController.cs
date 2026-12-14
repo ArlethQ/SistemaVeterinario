@@ -36,13 +36,16 @@ public class ClientesController : ControllerBase
 
     private async Task<int?> GetCatalogOwnerIdAsync(int userId)
     {
+        if (EmpresaActual <= 0 || !UsuarioApiControllerBase.UsuarioPermitidoEnToken(User, userId, out var idPermitido))
+            return null;
+
         var user = await _context.Usuarios
             .AsNoTracking()
-            .Where(u => u.IdUsuario == userId)
+            .Where(u => u.IdUsuario == idPermitido && u.IdEmpresa == EmpresaActual)
             .Select(u => new { u.IdUsuario, u.IdTipoUsuario })
             .FirstOrDefaultAsync();
 
-        return user is null || EmpresaActual <= 0 ? null : user.IdUsuario;
+        return user is null ? null : user.IdUsuario;
     }
 
     private async Task EnsureDiasCreditoColumnAsync()
@@ -116,7 +119,7 @@ IF COL_LENGTH('dbo.CLIENTES', 'DIAS_CREDITO') IS NULL
         var query = _context.Clientes
             .AsNoTracking()
             .ExcluirClientesExclusivosBackOffice()
-            .Where(c => c.Usuario == ownerId.Value && (c.Idempresa == EmpresaActual || c.Idempresa == null));
+            .Where(c => c.Usuario == ownerId.Value && c.Idempresa == EmpresaActual);
 
         if (!incluirInactivos)
             query = query.Where(c => c.Estado == true);
@@ -214,7 +217,7 @@ IF COL_LENGTH('dbo.CLIENTES', 'DIAS_CREDITO') IS NULL
         var c = await _context.Clientes
             .AsNoTracking()
             .ExcluirClientesExclusivosBackOffice()
-            .Where(x => x.Codcliente == id && x.Usuario == ownerId.Value && (x.Idempresa == EmpresaActual || x.Idempresa == null))
+            .Where(x => x.Codcliente == id && x.Usuario == ownerId.Value && x.Idempresa == EmpresaActual)
             .Select(x => new
             {
                 x.Codcliente,
@@ -240,36 +243,36 @@ IF COL_LENGTH('dbo.CLIENTES', 'DIAS_CREDITO') IS NULL
                 x.Provincia,
                 x.Ciudad,
                 EsProveedor = _context.Proveedores
-                    .Any(p => p.ruc == x.Numeroidentificacion && p.estado != false),
+                    .Any(p => p.IdEmpresa == EmpresaActual && p.ruc == x.Numeroidentificacion && p.estado != false),
                 CuentaContableProveedor = _context.Proveedores
-                    .Where(p => p.ruc == x.Numeroidentificacion && p.estado != false)
+                    .Where(p => p.IdEmpresa == EmpresaActual && p.ruc == x.Numeroidentificacion && p.estado != false)
                     .Select(p => p.cuentaContable)
                     .FirstOrDefault(),
                 CreditoTributarioProveedor = _context.Proveedores
-                    .Where(p => p.ruc == x.Numeroidentificacion && p.estado != false)
+                    .Where(p => p.IdEmpresa == EmpresaActual && p.ruc == x.Numeroidentificacion && p.estado != false)
                     .Select(p => p.retIva1)
                     .FirstOrDefault(),
                 CodigoProveedor = _context.Proveedores
-                    .Where(p => p.ruc == x.Numeroidentificacion && p.estado != false)
+                    .Where(p => p.IdEmpresa == EmpresaActual && p.ruc == x.Numeroidentificacion && p.estado != false)
                     .Select(p => p.detalle)
                     .FirstOrDefault(),
                 EsSujetoRetencionProveedor = _context.Proveedores
-                    .Where(p => p.ruc == x.Numeroidentificacion && p.estado != false)
+                    .Where(p => p.IdEmpresa == EmpresaActual && p.ruc == x.Numeroidentificacion && p.estado != false)
                     .Select(p => p.llevaRetencion)
                     .FirstOrDefault() == true,
                 RegistraInformacionBancariaProveedor = _context.Proveedores
-                    .Where(p => p.ruc == x.Numeroidentificacion && p.estado != false)
+                    .Where(p => p.IdEmpresa == EmpresaActual && p.ruc == x.Numeroidentificacion && p.estado != false)
                     .Any(p => p.tipoCuenta != null || p.numeroCuenta != null || p.institucionFin != null),
                 BancoProveedor = _context.Proveedores
-                    .Where(p => p.ruc == x.Numeroidentificacion && p.estado != false && p.institucionFin != null)
+                    .Where(p => p.IdEmpresa == EmpresaActual && p.ruc == x.Numeroidentificacion && p.estado != false && p.institucionFin != null)
                     .Select(p => p.institucionFin!.Value.ToString())
                     .FirstOrDefault(),
                 TipoCuentaProveedor = _context.Proveedores
-                    .Where(p => p.ruc == x.Numeroidentificacion && p.estado != false)
+                    .Where(p => p.IdEmpresa == EmpresaActual && p.ruc == x.Numeroidentificacion && p.estado != false)
                     .Select(p => p.tipoCuenta)
                     .FirstOrDefault(),
                 NumeroCuentaProveedor = _context.Proveedores
-                    .Where(p => p.ruc == x.Numeroidentificacion && p.estado != false)
+                    .Where(p => p.IdEmpresa == EmpresaActual && p.ruc == x.Numeroidentificacion && p.estado != false)
                     .Select(p => p.numeroCuenta)
                     .FirstOrDefault(),
                 Tipoidentificacion = _context.Identificacion
@@ -408,7 +411,7 @@ IF COL_LENGTH('dbo.CLIENTES', 'DIAS_CREDITO') IS NULL
         // Load existing identifications and names to prevent duplicates
         var existingClients = await _context.Clientes
             .ExcluirClientesExclusivosBackOffice()
-            .Where(c => c.Usuario == ownerId.Value && (c.Idempresa == EmpresaActual || c.Idempresa == null) && c.Estado == true)
+            .Where(c => c.Usuario == ownerId.Value && c.Idempresa == EmpresaActual && c.Estado == true)
             .Select(c => new { c.Numeroidentificacion, c.Apellidos, c.Nombres, c.Nombrerazonsocial, c.Correo })
             .ToListAsync();
 
@@ -612,7 +615,7 @@ IF COL_LENGTH('dbo.CLIENTES', 'DIAS_CREDITO') IS NULL
 
         var cliente = await _context.Clientes
             .ExcluirClientesExclusivosBackOffice()
-            .FirstOrDefaultAsync(x => x.Codcliente == id && x.Usuario == ownerId.Value && (x.Idempresa == EmpresaActual || x.Idempresa == null));
+            .FirstOrDefaultAsync(x => x.Codcliente == id && x.Usuario == ownerId.Value && x.Idempresa == EmpresaActual);
 
         if (cliente is null)
             return NotFound("El cliente no existe o no pertenece a su cuenta.");
@@ -698,7 +701,7 @@ IF COL_LENGTH('dbo.CLIENTES', 'DIAS_CREDITO') IS NULL
 
         var c = await _context.Clientes
             .ExcluirClientesExclusivosBackOffice()
-            .FirstOrDefaultAsync(x => x.Codcliente == id && x.Usuario == ownerId.Value && (x.Idempresa == EmpresaActual || x.Idempresa == null));
+            .FirstOrDefaultAsync(x => x.Codcliente == id && x.Usuario == ownerId.Value && x.Idempresa == EmpresaActual);
 
         if (c is null) return NotFound();
         c.Estado = false;
@@ -715,7 +718,7 @@ IF COL_LENGTH('dbo.CLIENTES', 'DIAS_CREDITO') IS NULL
 
         var c = await _context.Clientes
             .ExcluirClientesExclusivosBackOffice()
-            .FirstOrDefaultAsync(x => x.Codcliente == id && x.Usuario == ownerId.Value && (x.Idempresa == EmpresaActual || x.Idempresa == null));
+            .FirstOrDefaultAsync(x => x.Codcliente == id && x.Usuario == ownerId.Value && x.Idempresa == EmpresaActual);
 
         if (c is null) return NotFound();
         c.Estado = true;
@@ -733,7 +736,7 @@ IF COL_LENGTH('dbo.CLIENTES', 'DIAS_CREDITO') IS NULL
 
         var c = await _context.Clientes
             .ExcluirClientesExclusivosBackOffice()
-            .FirstOrDefaultAsync(x => x.Codcliente == id && x.Usuario == ownerId.Value && (x.Idempresa == EmpresaActual || x.Idempresa == null));
+            .FirstOrDefaultAsync(x => x.Codcliente == id && x.Usuario == ownerId.Value && x.Idempresa == EmpresaActual);
 
         if (c is null) return NotFound();
         _context.Clientes.Remove(c);
@@ -1097,7 +1100,7 @@ IF COL_LENGTH('dbo.CLIENTES', 'DIAS_CREDITO') IS NULL
             {
                 var idBuscado = dto.Numeroidentificacion.Trim().ToLowerInvariant();
                 var duplicateId = await _context.Clientes
-                    .AnyAsync(c => c.Usuario == userId && (c.Idempresa == EmpresaActual || c.Idempresa == null) &&
+                    .AnyAsync(c => c.Usuario == userId && c.Idempresa == EmpresaActual &&
                                    c.Estado == true &&
                                    c.Numeroidentificacion != null &&
                                    c.Numeroidentificacion.Trim().ToLower() == idBuscado &&
@@ -1113,7 +1116,7 @@ IF COL_LENGTH('dbo.CLIENTES', 'DIAS_CREDITO') IS NULL
             {
                 var correoBuscado = dto.Correo.Trim().ToLowerInvariant();
                 var duplicateEmail = await _context.Clientes
-                    .AnyAsync(c => c.Usuario == userId && (c.Idempresa == EmpresaActual || c.Idempresa == null) &&
+                    .AnyAsync(c => c.Usuario == userId && c.Idempresa == EmpresaActual &&
                                    c.Estado == true &&
                                    c.Correo != null &&
                                    c.Correo.Trim().ToLower() == correoBuscado &&

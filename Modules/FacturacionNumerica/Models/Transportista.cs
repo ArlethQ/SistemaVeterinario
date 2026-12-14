@@ -44,5 +44,8 @@ namespace Simetric.Models
 
         [Column("telefono")]
         public string? Telefono { get; set; }
+
+        [Column("idEmpresa")]
+        public int? IdEmpresa { get; set; }
     }
 }

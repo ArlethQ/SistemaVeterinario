@@ -319,13 +319,18 @@ public class InventarioService : IInventarioService
 
     public async Task<decimal> ObtenerStockReservadoLocalAsync(string codigoProd, string bodega)
     {
+        if (!_session.IsAuthenticated) return 0m;
         try
         {
-            const string sql = @"
-                SELECT ISNULL(SUM(cantidad), 0)
-                FROM vt_reservaProductosStockBC
-                WHERE idProd = @CodigoProd AND bodega = @Bodega";
-            return await _sql.ExecuteScalarAsync<decimal>(sql, new { CodigoProd = codigoProd, Bodega = bodega });
+            string sql = $@"
+                SELECT ISNULL(SUM(r.cantidad), 0)
+                FROM vt_reservaProductosStockBC r
+                WHERE r.idProd = @CodigoProd AND r.bodega = @Bodega
+                  AND EXISTS (
+                      SELECT 1 FROM dbo.vt_localidades l
+                      WHERE l.loc_id = r.localidad
+                        AND l.idEmpresa IN ({AlcanceEmpresaClinica.Empresa}))";
+            return await _sql.ExecuteScalarAsync<decimal>(sql, new { CodigoProd = codigoProd, Bodega = bodega, UsuarioEmpresa = _session.IdUser });
         }
         catch
         {
@@ -338,6 +343,16 @@ public class InventarioService : IInventarioService
         int orden, int nhcl, int idReserva, string origenReserva = "QUI",
         int? idRegistroAne = null, int? hoja = null)
     {
+        if (!_session.IsAuthenticated) return 0;
+
+        string sqlValida = $@"
+            SELECT COUNT(1)
+            FROM dbo.vt_localidades l
+            WHERE l.loc_id = @Localidad
+              AND l.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})";
+        var valida = await _sql.ExecuteScalarAsync<int>(sqlValida, new { Localidad = localidad, UsuarioEmpresa = _session.IdUser });
+        if (valida <= 0) return 0;
+
         const string sql = @"
             INSERT INTO vt_reservaProductosStockBC
                 (idProd, idUser, cantidad, localidad, bodega, fecha, orden, nhcl, idreserva, origReserva, idregistroAne, hoja)
@@ -363,16 +378,24 @@ public class InventarioService : IInventarioService
 
     public async Task<int> EliminarReservaStockAsync(string idProd, int orden, int idReserva, string origenReserva = "QUI")
     {
-        const string sql = @"
-            DELETE FROM vt_reservaProductosStockBC
-            WHERE idProd = @IdProd AND orden = @Orden AND idreserva = @IdReserva AND origReserva = @OrigReserva";
+        if (!_session.IsAuthenticated) return 0;
+
+        string sql = $@"
+            DELETE r
+            FROM vt_reservaProductosStockBC r
+            WHERE r.idProd = @IdProd AND r.orden = @Orden AND r.idreserva = @IdReserva AND r.origReserva = @OrigReserva
+              AND EXISTS (
+                  SELECT 1 FROM dbo.vt_localidades l
+                  WHERE l.loc_id = r.localidad
+                    AND l.idEmpresa IN ({AlcanceEmpresaClinica.Empresa}))";
 
         return await _sql.ExecuteAsync(sql, new
         {
             IdProd = idProd,
             Orden = orden,
             IdReserva = idReserva,
-            OrigReserva = origenReserva
+            OrigReserva = origenReserva,
+            UsuarioEmpresa = _session.IdUser
         });
     }
 

@@ -531,9 +531,12 @@ namespace Simetric.Controllers
 
         private async Task<int?> ObtenerIdCuentaEmisor(int idUsuario)
         {
+            if (EmpresaActual <= 0 || !UsuarioApiControllerBase.UsuarioPermitidoEnToken(User, idUsuario, out var idPermitido))
+                return null;
+
             var usuario = await _context.Usuarios
                 .AsNoTracking()
-                .Where(u => u.IdUsuario == idUsuario)
+                .Where(u => u.IdUsuario == idPermitido && u.IdEmpresa == EmpresaActual)
                 .Select(u => new { u.IdUsuario, u.idJefe, u.estadoAsociado })
                 .FirstOrDefaultAsync();
 
@@ -541,7 +544,7 @@ namespace Simetric.Controllers
                 return null;
 
             var cuenta = usuario.estadoAsociado == true && usuario.idJefe is > 0 ? usuario.idJefe.Value : usuario.IdUsuario;
-            return User.FindAll("CuentaPermitida").Any(c => c.Value == cuenta.ToString()) ? cuenta : idUsuario;
+            return User.FindAll("CuentaPermitida").Any(c => c.Value == cuenta.ToString()) ? cuenta : idPermitido;
         }
 
         private async Task<bool> EsUsuarioAsociado(int idUsuario)

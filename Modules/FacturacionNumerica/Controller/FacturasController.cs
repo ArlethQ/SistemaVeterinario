@@ -229,6 +229,11 @@ namespace Simetric.Controllers
             if (dto.IdUsuario <= 0)
                 return UnprocessableEntity(new { mensaje = "idUsuario debe ser mayor a cero." });
 
+            var idUsuarioPermitido = ResolverIdUsuario(dto.IdUsuario);
+            if (idUsuarioPermitido <= 0)
+                return Forbid();
+            dto.IdUsuario = idUsuarioPermitido;
+
             if (dto.Cliente is null)
                 return UnprocessableEntity(new { mensaje = "cliente es obligatorio." });
 
@@ -628,9 +633,8 @@ namespace Simetric.Controllers
         public async Task<IActionResult> Listar([FromQuery] int? idUsuario = null, [FromQuery] int top = 100)
         {
             var usuario = ResolverIdUsuario(idUsuario);
-            var lista = usuario > 0
-                ? await _service.ListarFacturasUsuarioAsync(usuario, top)
-                : await _service.ListarFacturasAsync(top);
+            if (usuario <= 0) return Unauthorized();
+            var lista = await _service.ListarFacturasUsuarioAsync(usuario, top);
             return Ok(lista);
         }
 
@@ -644,9 +648,8 @@ namespace Simetric.Controllers
         public async Task<IActionResult> Ver(int codfactura, [FromQuery] int? idUsuario = null)
         {
             var usuario = ResolverIdUsuario(idUsuario);
-            var dto = usuario > 0
-                ? await _service.GetFacturaCompletaUsuarioAsync(codfactura, usuario)
-                : await _service.GetFacturaCompletaAsync(codfactura);
+            if (usuario <= 0) return Unauthorized();
+            var dto = await _service.GetFacturaCompletaUsuarioAsync(codfactura, usuario);
             if (dto == null) return NotFound();
             return Ok(dto);
         }
@@ -731,12 +734,9 @@ namespace Simetric.Controllers
 
         private int ResolverIdUsuario(int? idUsuarioSolicitud)
         {
-            var claim = User.FindFirst("IdUsuario")?.Value
-                ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-
-            return int.TryParse(claim, out var idUsuarioClaim) && idUsuarioClaim > 0
-                ? idUsuarioClaim
-                : idUsuarioSolicitud.GetValueOrDefault();
+            return UsuarioApiControllerBase.UsuarioPermitidoEnToken(User, idUsuarioSolicitud, out var resuelto)
+                ? resuelto
+                : 0;
         }
     }
 }

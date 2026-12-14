@@ -97,7 +97,11 @@ public class QuirofanoService : IQuirofanoService
     public async Task<List<CirugiaOperacionResumenDto>> ObtenerResumenCirugiasOrdenAsync(int idOrden, int nhcl)
     {
         var lista = new List<CirugiaOperacionResumenDto>();
-        if (idOrden <= 0 && nhcl <= 0) return lista;
+        if ((idOrden <= 0 && nhcl <= 0) || !_session.IsAuthenticated) return lista;
+        if (idOrden > 0)
+            await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
+        else if (!await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(_db, _session, nhcl))
+            throw new UnauthorizedAccessException("Paciente fuera de la empresa autorizada.");
         try
         {
             var tieneTabla = await _db.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID('dbo.qvt_calendario_cirugias', 'U') IS NOT NULL THEN 1 ELSE 0 END");
@@ -577,6 +581,9 @@ public class QuirofanoService : IQuirofanoService
     {
         if (idOrden <= 0 || string.IsNullOrWhiteSpace(claveReserva))
             return (false, "Orden o clave de reserva inválida.", 0m);
+        if (!_session.IsAuthenticated)
+            return (false, "Sesión no autenticada.", 0m);
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
 
         var sede = idLocalidad > 0 ? idLocalidad : 1;
         var tag = $"[RES-QUI:{claveReserva.Trim()}]";
@@ -586,16 +593,25 @@ public class QuirofanoService : IQuirofanoService
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;
 
+            DECLARE @EmpresaOrden INT = NULL;
+            DECLARE @SucursalInventario INT = @Localidad;
+            SELECT TOP 1
+                @EmpresaOrden = NULLIF(ISNULL(NULLIF(o.idEmpresa, 0), l.idEmpresa), 0),
+                @SucursalInventario = ISNULL(NULLIF((SELECT TOP 1 s.idSucursal FROM dbo.SUCURSAL s WHERE s.idEmpresa = ISNULL(NULLIF(o.idEmpresa, 0), l.idEmpresa) AND s.estado = 1 AND s.loc_id = o.ordenAten_idlocalidad), 0), @Localidad)
+            FROM dbo.vt_ordenAtencion o
+            LEFT JOIN dbo.vt_localidades l ON l.loc_id = o.ordenAten_idlocalidad
+            WHERE o.ordenAten_id = @IdOrden;
+
             DECLARE @OldId INT = NULL;
             DECLARE @OldCodProd INT = 0;
             DECLARE @OldCant DECIMAL(18,4) = 0;
-            DECLARE @OldLoc INT = @Localidad;
+            DECLARE @OldLoc INT = @SucursalInventario;
 
             SELECT TOP 1
                 @OldId = m.id,
                 @OldCodProd = ISNULL(TRY_CAST(m.med_iddinamics AS INT), 0),
                 @OldCant = CAST(ISNULL(m.cantprod, 0) AS DECIMAL(18,4)),
-                @OldLoc = ISNULL(NULLIF(m.localidad, 0), @Localidad)
+                @OldLoc = ISNULL(NULLIF(m.localidad, 0), @SucursalInventario)
             FROM dbo.hvt_cabMonitoreoMedBC m WITH (UPDLOCK, HOLDLOCK)
             WHERE m.ordenId = @IdOrden
               AND m.modulo = 'Monitoreo'
@@ -612,7 +628,7 @@ public class QuirofanoService : IQuirofanoService
                 WHERE e.id_existencia = (
                     SELECT TOP 1 e2.id_existencia
                     FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e2
-                    WHERE e2.codigo_producto = @OldCodProd AND e2.id_sucursal = @OldLoc
+                    WHERE e2.codigo_producto = @OldCodProd AND e2.id_empresa = @EmpresaOrden AND e2.id_sucursal = @SucursalInventario
                     ORDER BY e2.stock_reservado DESC, e2.stock_actual DESC
                 );
 
@@ -637,7 +653,7 @@ public class QuirofanoService : IQuirofanoService
                 @StockActual = CAST(ISNULL(e.stock_actual, 0) AS DECIMAL(18,4)),
                 @StockReservado = CAST(ISNULL(e.stock_reservado, 0) AS DECIMAL(18,4))
             FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
-            WHERE e.codigo_producto = @CodigoProducto AND e.id_sucursal = @Localidad
+            WHERE e.codigo_producto = @CodigoProducto AND e.id_empresa = @EmpresaOrden AND e.id_sucursal = @SucursalInventario
             ORDER BY e.stock_actual DESC;
 
             DECLARE @Libre DECIMAL(18,4) = CASE WHEN @StockActual - @StockReservado > 0 THEN @StockActual - @StockReservado ELSE 0 END;
@@ -1517,9 +1533,11 @@ public class QuirofanoService : IQuirofanoService
 
     public async Task<bool> AgregarMiembroEquipoAsync(MiembroEquipoQuirurgicoDto miembro)
     {
+        if (!_session.IsAuthenticated || miembro.IdOrden <= 0) return false;
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, miembro.IdOrden);
         try
         {
-            const string sql = """
+            string sql = $"""
                 INSERT INTO qvt_team (
                     idOrden, idUsuario, fecha, estado, principal, observacion, tipo,
                     esExterno, nombreExterno, cedula
@@ -1529,11 +1547,20 @@ public class QuirofanoService : IQuirofanoService
                        CASE WHEN @EsExterno = 1 THEN u.user_cedula ELSE '' END
                 FROM vt_usuarios u
                 WHERE u.user_numero = @IdUsuario AND u.user_estado = 'A'
+                  AND u.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})
                   AND u.user_tipouser_numero IN (2, 3)
                   AND @EsExterno = CASE WHEN u.user_tipouser_numero = 2 AND u.user_tipomedico = 'E' THEN 1 ELSE 0 END
                   AND (@EsExterno = 0 OR NULLIF(LTRIM(RTRIM(u.user_cedula)), '') IS NOT NULL)
                 """;
-            return await _db.ExecuteAsync(sql, miembro) > 0;
+            return await _db.ExecuteAsync(sql, new
+            {
+                miembro.IdOrden,
+                miembro.IdUsuario,
+                miembro.Principal,
+                miembro.RolFuncion,
+                miembro.EsExterno,
+                UsuarioEmpresa = _session.IdUser
+            }) > 0;
         }
         catch (Exception ex)
         {
@@ -1544,8 +1571,15 @@ public class QuirofanoService : IQuirofanoService
 
     public async Task<bool> EliminarMiembroEquipoAsync(int sec)
     {
-        await _db.ExecuteAsync("UPDATE qvt_team SET estado = 'I' WHERE sec = @Sec", new { Sec = sec });
-        return true;
+        if (!_session.IsAuthenticated) return false;
+        return await _db.ExecuteAsync($@"
+            UPDATE t SET t.estado = 'I'
+            FROM qvt_team t
+            INNER JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id = t.idOrden
+            WHERE t.sec = @Sec
+              AND (o.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})
+                   OR EXISTS (SELECT 1 FROM dbo.vt_localidades l WHERE l.loc_id = o.ordenAten_idlocalidad AND l.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})))",
+            new { Sec = sec, UsuarioEmpresa = _session.IdUser }) > 0;
     }
 
     // ========================================================================
@@ -1589,6 +1623,8 @@ public class QuirofanoService : IQuirofanoService
 
     public async Task<bool> GuardarSignoRecuperacionAsync(RecuperacionSignoVitalDto signo, int idLocalidad)
     {
+        if (!_session.IsAuthenticated || signo.IdOrden <= 0 || signo.Nhcl <= 0) return false;
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, signo.IdOrden, signo.Nhcl);
         try
         {
             if (signo.IdOrden <= 0 || signo.Nhcl <= 0 ||
@@ -1651,7 +1687,15 @@ public class QuirofanoService : IQuirofanoService
 
     public async Task<bool> EliminarSignoRecuperacionAsync(int id)
     {
-        return await _db.ExecuteAsync("UPDATE qvt_recuperacion SET estado = 'I' WHERE id = @Id", new { Id = id }) > 0;
+        if (!_session.IsAuthenticated) return false;
+        return await _db.ExecuteAsync($@"
+            UPDATE r SET r.estado = 'I'
+            FROM qvt_recuperacion r
+            INNER JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id = r.idOrden
+            WHERE r.id = @Id
+              AND (o.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})
+                   OR EXISTS (SELECT 1 FROM dbo.vt_localidades l WHERE l.loc_id = o.ordenAten_idlocalidad AND l.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})))",
+            new { Id = id, UsuarioEmpresa = _session.IdUser }) > 0;
     }
 
     public async Task<PostOperatorioChecklistDto> ObtenerPostOperatorioChecklistAsync(int idOrden, int nhcl, int idCirugia = 0)
@@ -1793,6 +1837,8 @@ public class QuirofanoService : IQuirofanoService
 
     public async Task<bool> AgregarLiquidoRecuperacionAsync(LiquidoRecuperacionDto dto, int idUsuario, int idLocalidad)
     {
+        if (!_session.IsAuthenticated || dto.IdOrden <= 0 || dto.Nhcl <= 0) return false;
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, dto.IdOrden, dto.Nhcl);
         try
         {
             if (dto.IdOrden <= 0 || dto.Nhcl <= 0 || string.IsNullOrWhiteSpace(dto.Descripcion))
@@ -1902,7 +1948,15 @@ public class QuirofanoService : IQuirofanoService
 
     public async Task<bool> EliminarObservacionRecuperacionAsync(int id)
     {
-        return await _db.ExecuteAsync("UPDATE qvt_observaciones_recuperacion SET estado = 'I' WHERE id = @Id", new { Id = id }) > 0;
+        if (!_session.IsAuthenticated) return false;
+        return await _db.ExecuteAsync($@"
+            UPDATE r SET r.estado = 'I'
+            FROM qvt_observaciones_recuperacion r
+            INNER JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id = r.idOrden
+            WHERE r.id = @Id
+              AND (o.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})
+                   OR EXISTS (SELECT 1 FROM dbo.vt_localidades l WHERE l.loc_id = o.ordenAten_idlocalidad AND l.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})))",
+            new { Id = id, UsuarioEmpresa = _session.IdUser }) > 0;
     }
 
     // ========================================================================
@@ -2480,9 +2534,10 @@ public class QuirofanoService : IQuirofanoService
 
     public async Task<List<ProductoAnestesiaInhalatoriaDto>> ObtenerProductosAnestesiaInhalatoriaAsync()
     {
+        if (!_session.IsAuthenticated) return [];
         try
         {
-            const string sql = @"
+            string sql = $@"
                 SELECT CODIGO AS Codigo,
                        ISNULL(NULLIF(LTRIM(RTRIM(CODIGO_PRINCIPAL)), ''), CAST(CODIGO AS VARCHAR(50))) AS CodigoPrincipal,
                        ISNULL(LTRIM(RTRIM(NOMBRE)), '') AS Nombre,
@@ -2490,6 +2545,7 @@ public class QuirofanoService : IQuirofanoService
                 FROM VeterinariaFacturacion.dbo.PRODUCTO
                 WHERE ISNULL(ESTADO, 1) <> 0
                   AND INVENTARIO = 0
+                  AND IDEMPRESA IN ({AlcanceEmpresaClinica.Empresa})
                   AND (TIPOCOMPRAVENA IS NULL OR UPPER(LTRIM(RTRIM(TIPOCOMPRAVENA))) NOT IN ('S', 'SERVICIO'))
                 ORDER BY CASE
                     WHEN UPPER(ISNULL(NOMBRE, '')) LIKE '%SEVOFLUR%'
@@ -2497,7 +2553,7 @@ public class QuirofanoService : IQuirofanoService
                       OR UPPER(ISNULL(NOMBRE, '')) LIKE '%DESFLUR%'
                       OR UPPER(ISNULL(NOMBRE, '')) LIKE '%INHALAT%'
                       OR UPPER(ISNULL(NOMBRE, '')) LIKE '%ANESTES%' THEN 0 ELSE 1 END, NOMBRE;";
-            return (await _db.QueryAsync<ProductoAnestesiaInhalatoriaDto>(sql)).ToList();
+            return (await _db.QueryAsync<ProductoAnestesiaInhalatoriaDto>(sql, new { UsuarioEmpresa = _session.IdUser })).ToList();
         }
         catch (Exception ex)
         {

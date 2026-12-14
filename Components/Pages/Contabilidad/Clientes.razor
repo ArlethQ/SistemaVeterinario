@@ -751,7 +751,7 @@
                             {
                                 <details class="form-accordion client-provider-accordion" open="@productosProveedorAbiertos">
                                     <summary class="form-section-heading" @onclick="() => productosProveedorAbiertos = !productosProveedorAbiertos" @onclick:preventDefault="true">
-                                        <span>2</span>
+                                        <span>3</span>
                                         <strong>Productos que vende el proveedor</strong>
                                         <i class="bi bi-chevron-down"></i>
                                     </summary>
@@ -768,7 +768,7 @@
 
                             <details class="form-accordion" open="@direccionAbierta">
                             <summary class="form-section-heading" @onclick="() => direccionAbierta = !direccionAbierta" @onclick:preventDefault="true">
-                                <span>3</span>
+                                <span>@(EsModoProveedores ? 4 : 3)</span>
                                 <strong>Dirección</strong>
                                 <i class="bi bi-chevron-down"></i>
                             </summary>
@@ -828,7 +828,7 @@
 
                             <details class="form-accordion" open="@informacionAdicionalAbierta">
                                 <summary class="form-section-heading" @onclick="() => informacionAdicionalAbierta = !informacionAdicionalAbierta" @onclick:preventDefault="true">
-                                    <span>3</span>
+                                    <span>@(EsModoProveedores ? 5 : 4)</span>
                                     <strong>Información adicional</strong>
                                     <i class="bi bi-chevron-down"></i>
                                 </summary>
@@ -1171,7 +1171,7 @@
                                             {
                                                 <details class="form-accordion client-provider-accordion" open="@productosProveedorAbiertos">
                                                     <summary class="form-section-heading" @onclick="() => productosProveedorAbiertos = !productosProveedorAbiertos" @onclick:preventDefault="true">
-                                                        <span>2</span>
+                                                        <span>3</span>
                                                         <strong>Productos que vende el proveedor</strong>
                                                         <i class="bi bi-chevron-down"></i>
                                                     </summary>
@@ -1188,7 +1188,7 @@
 
                                             <details class="form-accordion" open="@direccionAbierta">
                                             <summary class="form-section-heading" @onclick="() => direccionAbierta = !direccionAbierta" @onclick:preventDefault="true">
-                                                <span>3</span>
+                                                <span>@(EsModoProveedores ? 4 : 3)</span>
                                                 <strong>Dirección</strong>
                                                 <i class="bi bi-chevron-down"></i>
                                             </summary>
@@ -1248,7 +1248,7 @@
 
                                             <details class="form-accordion" open="@informacionAdicionalAbierta">
                                                 <summary class="form-section-heading" @onclick="() => informacionAdicionalAbierta = !informacionAdicionalAbierta" @onclick:preventDefault="true">
-                                                    <span>3</span>
+                                                    <span>@(EsModoProveedores ? 5 : 4)</span>
                                                     <strong>Información adicional</strong>
                                                     <i class="bi bi-chevron-down"></i>
                                                 </summary>
@@ -2299,7 +2299,7 @@
     private EmisionEstado? emisionEstado;
     private bool informacionBasicaAbierta = true;
     private bool contactoAbierto;
-    private bool productosProveedorAbiertos = true;
+    private bool productosProveedorAbiertos;
     private bool direccionAbierta;
     private bool informacionAdicionalAbierta;
 
@@ -2307,7 +2307,7 @@
     {
         informacionBasicaAbierta = true;
         contactoAbierto = false;
-        productosProveedorAbiertos = true;
+        productosProveedorAbiertos = false;
         direccionAbierta = false;
         informacionAdicionalAbierta = false;
     }
