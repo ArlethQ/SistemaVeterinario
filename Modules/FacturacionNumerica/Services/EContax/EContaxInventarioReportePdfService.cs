@@ -64,7 +64,7 @@ public sealed class EContaxInventarioReportePdfService(IIdentidadComprobantes? i
                         foreach (var item in reporte.Movimientos)
                         {
                             table.Cell().Padding(3).Text(item.FechaMovimiento.ToLocalTime().ToString("dd/MM/yy HH:mm"));
-                            table.Cell().Padding(3).Text($"{item.NombreProducto ?? $"#{item.CodigoProducto}"}\n{item.CodigoPrincipal}");
+                            table.Cell().Padding(3).Text($"{item.NombreProducto ?? "Producto"}\n{item.CodigoPrincipal}");
                             table.Cell().Padding(3).Text(item.NombreSucursal ?? string.Empty);
                             table.Cell().Padding(3).Text(item.TipoMovimiento);
                             table.Cell().Padding(3).AlignRight().Text(item.Cantidad.ToString("N2", Cultura));
@@ -103,9 +103,9 @@ public sealed class EContaxInventarioReportePdfService(IIdentidadComprobantes? i
                     col.Item().Border(1).BorderColor("#D8E0EB").Padding(12).Column(box =>
                     {
                         box.Spacing(5);
-                        box.Item().Text($"Producto: {m.NombreProducto ?? $"#{m.CodigoProducto}"} ({m.CodigoPrincipal ?? $"#{m.CodigoProducto}"})").SemiBold();
+                        box.Item().Text($"Producto: {m.NombreProducto ?? "—"} ({m.CodigoPrincipal ?? "—"})").SemiBold();
                         box.Item().Text($"Sucursal: {m.NombreSucursal ?? "-"}");
-                        box.Item().Text($"Usuario: {m.NombreUsuario ?? $"Usuario #{m.IdUsuario}"}");
+                        box.Item().Text($"Usuario: {m.NombreUsuario ?? "Usuario"}");
                         box.Item().Text($"Lote / Vencimiento: {(m.NumeroLote ?? "-")}{(m.FechaVencimiento.HasValue ? $" · {m.FechaVencimiento:dd/MM/yyyy}" : "")}");
                         box.Item().Text($"Cantidad: {m.Cantidad.ToString("N2", Cultura)}  ·  Costo unitario: {m.CostoUnitario.ToString("C2", Cultura)}  ·  Total: {m.CostoTotal.ToString("C2", Cultura)}");
                     });

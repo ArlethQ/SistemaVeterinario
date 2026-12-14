@@ -139,14 +139,16 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             WHERE sedeCita.loc_id = ISNULL(vt_citas.ci_localidad, 1) AND sedeCita.idEmpresa = vt_citas.idEmpresa))
         AND (@EsAdmin = 1 OR ISNULL(vt_citas.ci_localidad, 1) IN (" + SucursalesAsignadas + "))";
     private readonly ILogger<AdmisionFacturacionService> _logger;
+    private readonly FoliosEmpresaService _folios;
     private readonly NotificacionClinicaHub? _notificacionHub;
     private readonly Dictionary<string, HashSet<string>> _columnCache = new(StringComparer.OrdinalIgnoreCase);
 
-    public AdmisionFacturacionService(ISqlDataService db, ILogger<AdmisionFacturacionService> logger, SessionStateService session, NotificacionClinicaHub? notificacionHub = null)
+    public AdmisionFacturacionService(ISqlDataService db, ILogger<AdmisionFacturacionService> logger, SessionStateService session, FoliosEmpresaService folios, NotificacionClinicaHub? notificacionHub = null)
     {
         _db = db;
         _logger = logger;
         _session = session;
+        _folios = folios;
         _notificacionHub = notificacionHub;
     }
 
@@ -304,7 +306,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 WHERE RTRIM(pa_cedula) = @Cedula AND pa_codigo <> @Codigo AND " + AlcancePadron + ";";
             int existente = await _db.ExecuteScalarAsync<int>(dupSql, new { Cedula = cliente.PaCedula?.Trim() ?? string.Empty, Codigo = cliente.PaCodigo, UsuarioPadron, LocalidadPadron = _session.Localidad });
             if (existente > 0)
-                throw new DocumentoDuplicadoException($"El documento {cliente.PaCedula} ya está registrado en el propietario #{existente}.", "DOCUMENTO");
+                throw new DocumentoDuplicadoException($"El documento {cliente.PaCedula} ya está registrado en otro propietario.", "DOCUMENTO");
 
             string movilDup = cliente.PaMovil?.Trim() ?? string.Empty;
             if (movilDup.Length > 0)
@@ -313,7 +315,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     "SELECT TOP 1 pa_codigo FROM vt_clientes WHERE LEFT(RTRIM(pa_movil), 10) = @Movil AND pa_codigo <> @Codigo AND " + AlcancePadron + ";",
                     new { Movil = movilDup, Codigo = cliente.PaCodigo, UsuarioPadron, LocalidadPadron = _session.Localidad });
                 if (idMovil > 0)
-                    throw new DocumentoDuplicadoException($"El celular {movilDup} ya está registrado en el propietario #{idMovil}.", "MOVIL");
+                    throw new DocumentoDuplicadoException($"El celular {movilDup} ya está registrado en otro propietario.", "MOVIL");
             }
 
             string emailDup = cliente.PaEmail?.Trim() ?? string.Empty;
@@ -323,7 +325,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     "SELECT TOP 1 pa_codigo FROM vt_clientes WHERE LOWER(RTRIM(pa_email)) = LOWER(@Email) AND pa_codigo <> @Codigo AND " + AlcancePadron + ";",
                     new { Email = emailDup, Codigo = cliente.PaCodigo, UsuarioPadron, LocalidadPadron = _session.Localidad });
                 if (idEmail > 0)
-                    throw new DocumentoDuplicadoException($"El correo {emailDup} ya está registrado en el propietario #{idEmail}.", "EMAIL");
+                    throw new DocumentoDuplicadoException($"El correo {emailDup} ya está registrado en otro propietario.", "EMAIL");
             }
 
             var columns = await ObtenerColumnasTablaAsync("vt_clientes");
@@ -585,6 +587,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         const string sql = @"
             SELECT
                 p.mas_nhcl AS MasNhcl,
+                ISNULL(p.mas_folioEmpresa,0) AS MasFolioEmpresa,
                 ISNULL(p.mas_idcliente, 0) AS MasIdCliente,
                 RTRIM(ISNULL(c.pa_apellidos, '')) + ' ' + RTRIM(ISNULL(c.pa_nombres, '')) AS ClienteNombre,
                 RTRIM(ISNULL(c.pa_cedula, '')) AS ClienteCedula,
@@ -647,6 +650,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         const string sql = @"
             SELECT TOP 100
                 p.mas_nhcl AS MasNhcl,
+                ISNULL(p.mas_folioEmpresa,0) AS MasFolioEmpresa,
                 ISNULL(p.mas_idcliente, 0) AS MasIdCliente,
                 RTRIM(ISNULL(c.pa_apellidos, '')) + ' ' + RTRIM(ISNULL(c.pa_nombres, '')) AS ClienteNombre,
                 RTRIM(ISNULL(c.pa_cedula, '')) AS ClienteCedula,
@@ -690,7 +694,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             WHERE p.mas_estado = 'A' AND c.pa_codigo IN (SELECT pa_codigo FROM dbo.vt_clientes WHERE " + AlcancePadron + @")
               AND (p.idEmpresa IS NULL OR p.idEmpresa = " + EmpresaPadron + @")
               AND (@Origen = '' OR p.mas_origen = @Origen)
-              AND (@Filtro = '' OR p.mas_nombre LIKE '%' + @Filtro + '%' OR c.pa_apellidos LIKE '%' + @Filtro + '%' OR c.pa_cedula LIKE '%' + @Filtro + '%' OR CAST(p.mas_nhcl AS VARCHAR) = @Filtro)
+              AND (@Filtro = '' OR p.mas_nombre LIKE '%' + @Filtro + '%' OR c.pa_apellidos LIKE '%' + @Filtro + '%' OR c.pa_cedula LIKE '%' + @Filtro + '%' OR CAST(p.mas_folioEmpresa AS VARCHAR) = @Filtro)
             ORDER BY p.mas_nhcl DESC;";
 
         try
@@ -798,7 +802,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     );
                     DECLARE @Guardado int = CAST(SCOPE_IDENTITY() AS int);
                     DECLARE @PacienteGuardado int = @Guardado;
-                    DECLARE @EmpresaRegistro int = " + EmpresaPadron + @";" + RegistrarTipoSangreSql;
+                    DECLARE @EmpresaRegistro int = " + EmpresaPadron + @";
+                    " + RegistrarTipoSangreSql;
 
                 int nuevoNhcl = await _db.ExecuteScalarAsync<int>(insertSql, new
                 {
@@ -1535,9 +1540,11 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         string sql = $@"
             SELECT TOP 150
                 o.ordenAten_id AS IdOrden,
+                ISNULL(o.ordenAten_folioEmpresa,0) AS FolioEmpresa,
                 ISNULL(NULLIF(RTRIM(o.ordenAten_turno), ''), ISNULL(NULLIF(RTRIM(es.es_codigo), ''), 'GEN') + '-01') AS Turno,
                 ISNULL(RTRIM(o.ordenAten_consultorio), '') AS Consultorio,
                 o.ordenAten_nhcl AS Nhcl,
+                ISNULL(p.mas_folioEmpresa,0) AS NhclFolio,
                 o.ordenAten_idcliente AS IdCliente,
                 ISNULL(o.ordenAten_nombre, '') AS Propietario,
                 ISNULL(c.pa_cedula, '') AS Cedula,
@@ -1615,7 +1622,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
               AND (@TodasSucursales = 1 OR @LocalidadSesion <= 0 OR o.ordenAten_idlocalidad = @LocalidadSesion)
               AND ISNULL(o.ordenAten_estado, 'A') <> 'I'
               AND (@Etapa = '' OR o.ordenAten_etapa = @Etapa)
-              AND (@Filtro = '' OR o.ordenAten_nombre LIKE '%' + @Filtro + '%' OR p.mas_nombre LIKE '%' + @Filtro + '%' OR ISNULL(o.ordenAten_turno, '') LIKE '%' + @Filtro + '%' OR CAST(o.ordenAten_id AS VARCHAR) = @Filtro)
+              AND (@Filtro = '' OR o.ordenAten_nombre LIKE '%' + @Filtro + '%' OR p.mas_nombre LIKE '%' + @Filtro + '%' OR ISNULL(o.ordenAten_turno, '') LIKE '%' + @Filtro + '%' OR CAST(o.ordenAten_folioEmpresa AS VARCHAR) = @Filtro)
             ORDER BY o.ordenAten_id DESC;";
 
         try
@@ -1736,7 +1743,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
         var pacientes = await _db.QueryAsync<SelectorClinicoDto>($@"
             SELECT TOP 100 p.mas_nhcl AS Id,
-                   RTRIM(p.mas_nombre) + ' · NHCL ' + CAST(p.mas_nhcl AS varchar(20)) AS Descripcion
+                   RTRIM(p.mas_nombre) + ' · NHCL ' + CAST(p.mas_folioEmpresa AS varchar(20)) AS Descripcion
             FROM vt_pacientes p
             WHERE p.mas_estado = 'A'
               AND (p.mas_nombre LIKE '%' + @Filtro + '%' OR CONVERT(varchar(20), p.mas_nhcl) = @Filtro)
@@ -2674,9 +2681,11 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         string sql = $@"
             SELECT
                 c.ci_id AS CiId,
+                ISNULL(c.ci_folioEmpresa,0) AS CiFolioEmpresa,
                 ISNULL(c.ci_nombre, '') AS CiNombre,
                 ISNULL(c.ci_nombremas, '') AS CiNombreMas,
                 ISNULL(c.ci_nhcl, 0) AS CiNhcl,
+                ISNULL(p.mas_folioEmpresa,0) AS CiNhclFolio,
                 c.ci_fecha AS CiFecha,
                 ISNULL(c.ci_hora, '08:00') AS CiHora,
                 CASE WHEN ISNULL(c.ci_estado,'A')='I' THEN 'X'
@@ -2698,6 +2707,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 ISNULL(c.ci_tipoConsulta, 1) AS CiTipoConsulta,
                 ISNULL(c.ci_tipo, 'M') AS CiTipo
             FROM vt_citas c
+            LEFT JOIN vt_pacientes p ON p.mas_nhcl=c.ci_nhcl
             LEFT JOIN vt_usuarios u ON c.ci_usuario = u.user_numero
             LEFT JOIN vt_especialidades e ON {colEspExpr} = e.es_id
             WHERE c.ci_fecha >= @Desde AND c.ci_fecha < DATEADD(day, 1, @Hasta)
@@ -3617,9 +3627,10 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             var descConsulta = !string.IsNullOrWhiteSpace(prodConsulta?.Descripcion)
                 ? prodConsulta.Descripcion
                 : tipoConsultaObjetivo;
+            var folioOrden = await _folios.MostrarAsync("ORDEN", idOrden);
             var detalleConsulta = !header.EsProcedimiento && !string.IsNullOrWhiteSpace(header.Especialidad)
-                ? $"Orden #{idOrden} · {header.Especialidad}"
-                : $"Orden #{idOrden}";
+                ? $"Orden #{folioOrden} · {header.Especialidad}"
+                : $"Orden #{folioOrden}";
             var precioConsulta = prodConsulta is not null && prodConsulta.PrecioUnitario >= 0m
                 ? prodConsulta.PrecioUnitario
                 : precioFallback;

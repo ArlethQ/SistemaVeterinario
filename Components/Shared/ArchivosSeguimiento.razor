@@ -25,7 +25,7 @@
                             <option value="">Sin nota asociada</option>
                             @foreach (var nota in Evoluciones)
                             {
-                                <option value="@nota.IdEvolucion">#@nota.IdEvolucion · @nota.Fecha.ToString("dd/MM/yyyy") @nota.Hora</option>
+                                <option value="@nota.IdEvolucion">#<FolioEmpresa Entidad="EVOLUCION" Id="@(nota.IdEvolucion)" /> · @nota.Fecha.ToString("dd/MM/yyyy") @nota.Hora</option>
                             }
                         </select>
                     </label>
@@ -108,7 +108,7 @@
                         {
                             <tr @key="item.Id">
                                 <td>@item.Nombre</td>
-                                <td>@Fecha(item.FechaUtc)<br /><small>@item.Autor · @item.Origen · Orden #@item.IdOrden @if (item.IdEvolucion is int nota) { <text>· Evolución #@nota</text> }</small></td>
+                                <td>@Fecha(item.FechaUtc)<br /><small>@item.Autor · @item.Origen · Orden #<FolioEmpresa Entidad="ORDEN" Id="@(item.IdOrden)" /> @if (item.IdEvolucion is int nota) { <text>· Evolución #@nota</text> }</small></td>
                                 <td>@(item.Seguimiento ?? "General")<br /><small>@item.Estado @item.Momento</small></td>
                                 <td class="text-break">@item.Observacion</td>
                                 <td>

@@ -6,9 +6,9 @@
             <div class="resumen-paciente-identificadores">
                 @if (Orden > 0)
                 {
-                    <span>Ord:</span><strong>@Orden</strong>
+                    <span>Ord:</span><strong><FolioEmpresa Entidad="ORDEN" Id="@Orden" /></strong>
                 }
-                <span>NHCL:</span><strong>@Nhcl</strong>
+                <span>NHCL:</span><strong><FolioEmpresa Entidad="NHCL" Id="@Nhcl" /></strong>
             </div>
             @DetalleHistoria
         </div>

@@ -8,6 +8,7 @@
 @inject IWebHostEnvironment Env
 @inject SessionControlService SessionControl
 @inject NavigationManager NavManager
+@inject FoliosEmpresaService Folios
 
 <PageTitle>e-ForVets — Agenda Médica y Calendarización de Citas</PageTitle>
 
@@ -327,7 +328,7 @@
                         {
                             <tr>
                                 <td><strong class="scheduled-time">@cita.CiHora</strong></td>
-                                <td><div class="scheduled-patient"><span class="appointment-photo">@if(!string.IsNullOrEmpty(ObtenerFotoPaciente(cita.CiNhcl))){<img src="@ObtenerFotoPaciente(cita.CiNhcl)" alt="Foto de @cita.CiNombreMas"/>}else{<b>@Iniciales(cita.CiNombreMas)</b>}</span><div><strong>@cita.CiNombreMas</strong><small>@(cita.CiNhcl > 0 ? $"NHCL #{cita.CiNhcl}" : "Sin NHCL")</small></div></div></td>
+                                <td><div class="scheduled-patient"><span class="appointment-photo">@if(!string.IsNullOrEmpty(ObtenerFotoPaciente(cita.CiNhcl))){<img src="@ObtenerFotoPaciente(cita.CiNhcl)" alt="Foto de @cita.CiNombreMas"/>}else{<b>@Iniciales(cita.CiNombreMas)</b>}</span><div><strong>@cita.CiNombreMas</strong><small>Cita #<FolioEmpresa Entidad="CITA" Id="@cita.CiId" /> · @if(cita.CiNhcl > 0){<text>NHCL #<FolioEmpresa Entidad="NHCL" Id="@cita.CiNhcl" /></text>}else{<text>Sin NHCL</text>}</small></div></div></td>
                                 <td><strong>@cita.CiNombre</strong><small>@cita.CiTelefono</small></td>
                                 <td><strong>@cita.NombreMedico</strong><small>@cita.Especialidad</small></td>
                                 <td>@NombreSucursal(cita.CiLocalidad)</td>
@@ -390,7 +391,7 @@
                 {
                     <tr>
                         <td>@cita.CiFecha.ToString("dd/MM/yyyy") @cita.CiHora</td>
-                        <td>@cita.CiNombreMas <small>#@cita.CiNhcl</small></td>
+                        <td>@cita.CiNombreMas <small>NHCL #<FolioEmpresa Entidad="NHCL" Id="@cita.CiNhcl" /></small></td>
                         <td>@cita.CiNombre</td>
                         <td>@cita.NombreMedico</td><td>@NombreSucursal(cita.CiLocalidad)</td>
                         <td>@TextoEstadoCita(cita.CiEstadoCita)</td>
@@ -440,10 +441,10 @@
                         </button>
                     </div>
                     <label>Paciente existente</label>
-                    <select class="form-select" value="@_nuevaCita.CiNhcl" @onchange="AutocompletarPacienteCita"><option value="0">Buscar por NHCL, nombre o propietario...</option>@foreach(var p in _pacientes){<option value="@p.MasNhcl">#@p.MasNhcl — @p.MasNombre (@p.ClienteNombre)</option>}</select>
+                    <select class="form-select" value="@_nuevaCita.CiNhcl" @onchange="AutocompletarPacienteCita"><option value="0">Buscar por NHCL, nombre o propietario...</option>@foreach(var p in _pacientes){<option value="@p.MasNhcl">#<FolioEmpresa Entidad="NHCL" Id="@p.MasNhcl" /> — @p.MasNombre (@p.ClienteNombre)</option>}</select>
                     @if (_nuevaCita.CiNhcl > 0)
                     {
-                        <div class="drawer-patient"><span class="appointment-photo">@if(!string.IsNullOrEmpty(ObtenerFotoPaciente(_nuevaCita.CiNhcl))){<img src="@ObtenerFotoPaciente(_nuevaCita.CiNhcl)" alt="Foto"/>}else{<b>@Iniciales(_nuevaCita.CiNombreMas)</b>}</span><div><strong>@_nuevaCita.CiNombreMas (#@_nuevaCita.CiNhcl)</strong><small>Propietario: @_nuevaCita.CiNombre</small></div></div>
+                        <div class="drawer-patient"><span class="appointment-photo">@if(!string.IsNullOrEmpty(ObtenerFotoPaciente(_nuevaCita.CiNhcl))){<img src="@ObtenerFotoPaciente(_nuevaCita.CiNhcl)" alt="Foto"/>}else{<b>@Iniciales(_nuevaCita.CiNombreMas)</b>}</span><div><strong>@_nuevaCita.CiNombreMas (#<FolioEmpresa Entidad="NHCL" Id="@(_nuevaCita.CiNhcl)" />)</strong><small>Propietario: @_nuevaCita.CiNombre</small></div></div>
                     }
                     <h6>2. Detalles de la cita</h6>
                     <div class="row g-2">
@@ -461,7 +462,7 @@
         <section class="appointment-detail" role="dialog" aria-modal="true" aria-label="Detalle de la cita">
             <header>
                 <div>
-                    <small>DETALLE DE CITA #@_citaDetalle.CiId</small>
+                    <small>DETALLE DE CITA #<FolioEmpresa Entidad="CITA" Id="@(_citaDetalle.CiId)" /></small>
                     <h5>@_citaDetalle.CiNombreMas</h5>
                 </div>
                 <button type="button" @onclick="CerrarDetalleCita">×</button>
@@ -482,7 +483,7 @@
                     }
                 </span>
                 <div>
-                    <strong>@_citaDetalle.CiNombreMas @if(_citaDetalle.CiNhcl > 0){<small>(NHCL #@_citaDetalle.CiNhcl)</small>}</strong>
+                    <strong>@_citaDetalle.CiNombreMas @if(_citaDetalle.CiNhcl > 0){<small>(NHCL #<FolioEmpresa Entidad="NHCL" Id="@(_citaDetalle.CiNhcl)" />)</small>}</strong>
                     <span>Propietario: @_citaDetalle.CiNombre</span>
                 </div>
                 <em class="@ClaseEstadoCita(_citaDetalle.CiEstadoCita)">@TextoEstadoCita(_citaDetalle.CiEstadoCita)</em>
@@ -544,7 +545,7 @@
             <header>
                 <div>
                     <small class="text-primary fw-bold">REAGENDAR CITA</small>
-                    <h5 class="mb-0">Reagendar cita #@_citaReagendar.CiId — @_citaReagendar.CiNombreMas</h5>
+                    <h5 class="mb-0">Reagendar cita #<FolioEmpresa Entidad="CITA" Id="@(_citaReagendar.CiId)" /> — @_citaReagendar.CiNombreMas</h5>
                 </div>
                 <button type="button" @onclick="() => _citaReagendar = null">×</button>
             </header>
@@ -586,7 +587,7 @@
             <header>
                 <div>
                     <small class="text-danger fw-bold">CANCELACIÓN DE CITA</small>
-                    <h5 class="mb-0">Cancelar cita #@_citaCancelar.CiId</h5>
+                    <h5 class="mb-0">Cancelar cita #<FolioEmpresa Entidad="CITA" Id="@(_citaCancelar.CiId)" /></h5>
                 </div>
                 <button type="button" @onclick="() => _citaCancelar = null">×</button>
             </header>
@@ -678,7 +679,7 @@
                                 }
                                 else if (slot.CitaExistente != null)
                                 {
-                                    <span class="badge bg-dark">NHCL #@slot.CitaExistente.CiNhcl</span>
+                                    <span class="badge bg-dark">NHCL #<FolioEmpresa Entidad="NHCL" Id="@slot.CitaExistente.CiNhcl" /></span>
                                 }
                             </div>
                         }
@@ -705,7 +706,7 @@
                                     <option value="0">-- Seleccionar NHCL existente (Opcional) --</option>
                                     @foreach (var p in _pacientes)
                                     {
-                                        <option value="@p.MasNhcl">#@p.MasNhcl — @p.MasNombre (@p.ClienteNombre)</option>
+                        <option value="@p.MasNhcl">#<FolioEmpresa Entidad="NHCL" Id="@p.MasNhcl" /> — @p.MasNombre (@p.ClienteNombre)</option>
                                     }
                                 </select>
                             </div>
@@ -795,7 +796,7 @@
                                             <strong>@c.CiNombreMas</strong>
                                             @if (c.CiNhcl > 0)
                                             {
-                                                <span class="text-muted">(#@c.CiNhcl)</span>
+                                                <span class="text-muted">(NHCL #<FolioEmpresa Entidad="NHCL" Id="@c.CiNhcl" />)</span>
                                             }
                                         </td>
                                         <td>
@@ -969,7 +970,7 @@
     private DateTime _reagendaFecha = DateTime.Today;
     private int _reagendaMedico;
     private string _vistaAgenda = "agenda";
-    private IEnumerable<CitaMedicaDto> HistorialFiltrado => _historial.Where(c => _historialMedico == 0 || c.CiUsuario == _historialMedico).Where(c => string.IsNullOrWhiteSpace(_historialTexto) || c.CiNombre.Contains(_historialTexto, StringComparison.OrdinalIgnoreCase) || c.CiNombreMas.Contains(_historialTexto, StringComparison.OrdinalIgnoreCase) || c.CiNhcl.ToString().Contains(_historialTexto));
+    private IEnumerable<CitaMedicaDto> HistorialFiltrado => _historial.Where(c => _historialMedico == 0 || c.CiUsuario == _historialMedico).Where(c => string.IsNullOrWhiteSpace(_historialTexto) || c.CiNombre.Contains(_historialTexto, StringComparison.OrdinalIgnoreCase) || c.CiNombreMas.Contains(_historialTexto, StringComparison.OrdinalIgnoreCase) || c.CiNhclFolio.ToString().Contains(_historialTexto));
     private bool PuedeEditar(CitaMedicaDto cita) => _puedeVerAgendaCompleta || cita.CiUsuario == SessionState.IdUser;
     private int CitasConfirmadas => _citas.Count(c => c.CiEstadoCita == "C");
     private int CitasCanceladas => _citas.Count(c => c.CiEstadoCita == "X");
@@ -1243,7 +1244,7 @@
             _nuevaCita.CiTelefono = pac.ClienteTelefono;
             _nuevaCita.CiTipo = pac.MasOrigen;
 
-            _mensaje = $"Paciente #{pac.MasNhcl} ({pac.MasNombre}) registrado y seleccionado exitosamente.";
+            _mensaje = $"Paciente #{await Folios.MostrarAsync("NHCL", pac.MasNhcl)} ({pac.MasNombre}) registrado y seleccionado exitosamente.";
             _mensajeEsError = false;
         }
         catch
@@ -1386,7 +1387,7 @@
                 return;
             }
             _mensajeEsError = false;
-            _mensaje = $"Cita #{idCita} cancelada exitosamente.";
+            _mensaje = $"Cita #{await Folios.MostrarAsync("CITA", idCita)} cancelada exitosamente.";
             _citaCancelar = null;
             _citaDetalle = null;
             await CargarAgendaAsync();
@@ -1724,20 +1725,21 @@
         try
         {
             var ok = await AdmisionService.ActualizarEstadoCitaAsync(idCita, nuevoEstado);
+            var folio = await Folios.ObtenerAsync("CITA", idCita);
             if (ok)
             {
                 _mensajeEsError = false;
                 _mensaje = nuevoEstado switch
                 {
-                    "C" => $"Cita #{idCita} confirmada exitosamente.",
-                    "X" => $"Cita #{idCita} cancelada.",
-                    "N" => $"Cita #{idCita} marcada como por confirmar.",
-                    _ => $"Estado de la cita #{idCita} actualizado."
+                    "C" => $"Cita #{folio} confirmada exitosamente.",
+                    "X" => $"Cita #{folio} cancelada.",
+                    "N" => $"Cita #{folio} marcada como por confirmar.",
+                    _ => $"Estado de la cita #{folio} actualizado."
                 };
             }
             else
             {
-                MostrarErrorCita($"No se pudo actualizar el estado de la cita #{idCita}.");
+                MostrarErrorCita($"No se pudo actualizar el estado de la cita #{folio}.");
                 return;
             }
             await CargarAgendaAsync();

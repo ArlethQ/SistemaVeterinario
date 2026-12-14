@@ -64,6 +64,7 @@ public sealed class CotizacionesController : ControllerBase
     public sealed class CotizacionDto
     {
         public int Id { get; set; }
+        public long? FolioEmpresa { get; set; }
         public string Titulo { get; set; } = "Proforma";
         public int? IdCliente { get; set; }
         public string NombreCliente { get; set; } = "Sin cliente";
@@ -177,12 +178,13 @@ public sealed class CotizacionesController : ControllerBase
         var ownerId = await GetOwnerIdAsync(userId);
         if (ownerId is null) return Unauthorized();
 
+        await _schema.EnsureSchemaAsync();
         var view = await ConstruirVistaProformaAsync(id, ownerId.Value);
         if (view is null) return NotFound();
 
         Response.Headers.CacheControl = "private, no-store";
         var pdf = _pdf.GenerarPdfProforma(view);
-        return File(pdf, "application/pdf", $"proforma_{id}.pdf", enableRangeProcessing: true);
+        return File(pdf, "application/pdf", "proforma.pdf", enableRangeProcessing: true);
     }
 
     [HttpPost("{id:int}/emitir")]
@@ -383,8 +385,15 @@ public sealed class CotizacionesController : ControllerBase
         }
 
         cotizacion.TotalEstimado = cotizacion.Detalles.Sum(x => x.TotalLinea);
-        if (cotizacion.Id == 0) _db.Cotizaciones.Add(cotizacion);
-        await _db.SaveChangesAsync();
+        if (cotizacion.Id == 0)
+        {
+            var actor = ResolverUserId(null) ?? ownerId;
+            var empresa = int.TryParse(User.FindFirst("IdEmpresa")?.Value, out var idEmpresa) && idEmpresa > 0
+                ? idEmpresa : await AlcanceCuentaVeterinaria.ObtenerEmpresaDocumentosAsync(_db, actor);
+            if (actor > 1_000_000 && empresa <= 0) return (null, null, "No se pudo identificar la empresa de la proforma.");
+            await CotizacionSchemaService.GuardarNuevaAsync(_db, cotizacion, empresa);
+        }
+        else await _db.SaveChangesAsync();
         return (cotizacion, cliente, null);
     }
 
@@ -436,7 +445,7 @@ public sealed class CotizacionesController : ControllerBase
                 Iva = detalles.Sum(x => x.Valoriva),
                 Valortotal = detalles.Sum(x => x.Valortotal),
                 Notas = cotizacion.Detalle,
-                Numfactura = cotizacion.Id.ToString("D6")
+                Numfactura = cotizacion.FolioEmpresa?.ToString("D6") ?? "—"
             },
             Detalles = detalles
         };
@@ -495,6 +504,7 @@ public sealed class CotizacionesController : ControllerBase
     private static CotizacionDto Mapear(Cotizacion x, Cliente? cliente) => new()
     {
         Id = x.Id,
+        FolioEmpresa = x.FolioEmpresa,
         Titulo = string.IsNullOrWhiteSpace(x.Titulo) ? "Proforma" : x.Titulo,
         IdCliente = x.IdCliente,
         NombreCliente = ObtenerNombreCliente(cliente),

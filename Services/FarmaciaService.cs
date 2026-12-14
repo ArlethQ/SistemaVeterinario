@@ -35,13 +35,15 @@ public class FarmaciaService : IFarmaciaService
     private readonly IInventarioService _inventarioService;
     private readonly ILogger<FarmaciaService> _logger;
     private readonly SessionStateService _session;
+    private readonly FoliosEmpresaService _folios;
 
-    public FarmaciaService(ISqlDataService db, IInventarioService inventarioService, ILogger<FarmaciaService> logger, SessionStateService session)
+    public FarmaciaService(ISqlDataService db, IInventarioService inventarioService, ILogger<FarmaciaService> logger, SessionStateService session, FoliosEmpresaService folios)
     {
         _db = db;
         _inventarioService = inventarioService;
         _logger = logger;
         _session = session;
+        _folios = folios;
     }
 
     public async Task<List<FarmaciaOrdenColaDto>> ObtenerColaDespachoAsync(
@@ -759,7 +761,7 @@ public class FarmaciaService : IFarmaciaService
             .ToList();
 
         if (pendientes.Count == 0)
-            return (false, $"La Orden #{idOrden} no tiene medicamentos pendientes en la cola.");
+            return (false, $"La Orden #{await _folios.MostrarAsync("ORDEN", idOrden)} no tiene medicamentos pendientes en la cola.");
 
         int entregados = 0;
         string? ultimoError = null;
@@ -771,7 +773,7 @@ public class FarmaciaService : IFarmaciaService
         }
 
         return entregados > 0
-            ? (true, $"Se entregaron y descargaron {entregados} medicamento(s) de la Orden #{idOrden}.")
+            ? (true, $"Se entregaron y descargaron {entregados} medicamento(s) de la Orden #{await _folios.MostrarAsync("ORDEN", idOrden)}.")
             : (false, ultimoError ?? "No se pudieron despachar los medicamentos de la orden.");
     }
 
@@ -2605,8 +2607,8 @@ public class FarmaciaService : IFarmaciaService
 
             _inventarioService.InvalidarCacheCatalogo();
             return marcarPorFacturar
-                ? (true, $"Receta Orden #{receta.IdOrden} enviada a Facturación. Se mantiene la reserva original intacta hasta que se genere la factura.")
-                : (true, $"Reserva en cola actualizada para la Receta de la Orden #{receta.IdOrden}. Las unidades no seleccionadas quedaron libres.");
+                ? (true, $"Receta Orden #{await _folios.MostrarAsync("ORDEN", receta.IdOrden)} enviada a Facturación. Se mantiene la reserva original intacta hasta que se genere la factura.")
+                : (true, $"Reserva en cola actualizada para la Receta de la Orden #{await _folios.MostrarAsync("ORDEN", receta.IdOrden)}. Las unidades no seleccionadas quedaron libres.");
         }
         catch (Exception ex)
         {
@@ -3007,7 +3009,7 @@ public class FarmaciaService : IFarmaciaService
             }
 
             _inventarioService.InvalidarCacheCatalogo();
-            return (true, $"Receta de anamnesis de la orden #{receta.IdOrden} completada: {comprados} medicamento(s) descargados del Kardex, {omitidos} no comprados (reserva liberada).");
+            return (true, $"Receta de anamnesis de la orden #{await _folios.MostrarAsync("ORDEN", receta.IdOrden)} completada: {comprados} medicamento(s) descargados del Kardex, {omitidos} no comprados (reserva liberada).");
         }
         catch (Exception ex)
         {

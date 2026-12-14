@@ -10,6 +10,12 @@ public class Cotizacion
     [Column("ID_COTIZACION")]
     public int Id { get; set; }
 
+    [Column("folioEmpresa")]
+    public long? FolioEmpresa { get; set; }
+
+    [Column("folioIdEmpresa")]
+    public int? FolioIdEmpresa { get; set; }
+
     [Column("ID_USUARIO")]
     public int IdUsuario { get; set; }
 

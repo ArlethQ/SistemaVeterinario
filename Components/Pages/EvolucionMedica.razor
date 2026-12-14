@@ -1,5 +1,6 @@
 @page "/consulta/evoluciones"
 @page "/consulta/evoluciones/{IdOrden:int}/{Nhcl:int}"
+@inject FoliosEmpresaService Folios
 @inject IConsultaExternaService ConsultaService
 @inject ILaboratorioImagenService LabService
 @inject IKardexService KardexService
@@ -35,7 +36,7 @@
                     <option value="0">-- Seleccionar Orden --</option>
                     @foreach (var ord in _ordenesActivas)
                     {
-                        <option value="@ord.IdOrdenAtencion">@ord.IconoEstadoClinico #@ord.IdOrdenAtencion | NHCL:@ord.Nhcl - @ord.Paciente (@ord.Cliente) [@ord.EtiquetaEstadoClinico]</option>
+                        <option value="@ord.IdOrdenAtencion">@ord.IconoEstadoClinico #<FolioEmpresa Entidad="ORDEN" Id="@(ord.IdOrdenAtencion)" /> | NHCL:<FolioEmpresa Entidad="NHCL" Id="@(ord.Nhcl)" /> - @ord.Paciente (@ord.Cliente) [@ord.EtiquetaEstadoClinico]</option>
                     }
                 </select>
             </div>
@@ -45,7 +46,7 @@
 
             <div class="form-check form-switch ms-1">
                 <input class="form-check-input" type="checkbox" id="chkSoloOrden" @bind="FiltrarSoloOrdenActual" @bind:after="RecargarEvolucionesAsync" />
-                <label class="form-check-label small fw-semibold" for="chkSoloOrden">Solo Orden #@IdOrden</label>
+                <label class="form-check-label small fw-semibold" for="chkSoloOrden">Solo Orden #<FolioEmpresa Entidad="ORDEN" Id="@(IdOrden)" /></label>
             </div>
 
     </div>
@@ -69,7 +70,7 @@
         <section class="evolucion-panel evolucion-patient" aria-label="Datos del paciente">
             <div>
                 <i class="bi bi-clipboard" aria-hidden="true"></i>
-                <div><small>Orden / Historia (NHCL)</small><strong>#@IdOrden · @Paciente.Nhcl</strong></div>
+                <div><small>Orden / Historia (NHCL)</small><strong>#<FolioEmpresa Entidad="ORDEN" Id="@(IdOrden)" /> · @Paciente.Nhcl</strong></div>
             </div>
             <div>
                 <i class="bi bi-person" aria-hidden="true"></i>
@@ -157,7 +158,7 @@
             <div class="card evolucion-panel h-100">
                 <div class="card-header evolucion-section d-flex flex-wrap gap-2 justify-content-between align-items-center">
                     <span><i class="bi bi-clock-history me-1"></i>Cronología de Evoluciones Médicas (@Evoluciones.Count)</span>
-                    <span class="badge bg-secondary">NHCL #@Nhcl</span>
+                    <span class="badge bg-secondary">NHCL #<FolioEmpresa Entidad="NHCL" Id="@(Nhcl)" /></span>
                 </div>
                 <div class="card-body" style="max-height: 680px; overflow-y: auto;">
                     @if (!Evoluciones.Any())
@@ -174,8 +175,8 @@
                         <div class="evolucion-entry p-3 mb-3 @(esActivaEv ? "border border-primary border-2 shadow-sm" : "")">
                             <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center border-bottom pb-2 mb-2">
                                 <div>
-                                    <span class="badge bg-primary me-1">Evolución #@ev.IdEvolucion</span>
-                                    <span class="badge bg-dark me-1">Orden #@ev.IdOrden</span>
+                                    <span class="badge bg-primary me-1">Evolución #<FolioEmpresa Entidad="EVOLUCION" Id="@(ev.IdEvolucion)" /></span>
+                                    <span class="badge bg-dark me-1">Orden #<FolioEmpresa Entidad="ORDEN" Id="@(ev.IdOrden)" /></span>
                                     <strong class="small text-secondary">
                                         <i class="bi bi-calendar3 me-1"></i>@ev.Fecha.ToString("yyyy-MM-dd")
                                         <i class="bi bi-clock ms-2 me-1"></i>@ev.Hora
@@ -576,6 +577,6 @@
             return;
         }
         var pdfBytes = await ReportService.GenerarEvolucionesPdfAsync(pac, Evoluciones);
-        await JS.InvokeVoidAsync("descargarArchivoBase64", $"Evoluciones_NHCL_{Nhcl}.pdf", "application/pdf", Convert.ToBase64String(pdfBytes));
+        await JS.InvokeVoidAsync("descargarArchivoBase64", $"Evoluciones_NHCL_{await Folios.MostrarAsync("NHCL", Nhcl)}.pdf", "application/pdf", Convert.ToBase64String(pdfBytes));
     }
 }

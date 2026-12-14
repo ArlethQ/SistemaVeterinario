@@ -56,23 +56,11 @@ public class SqlDataService : ISqlDataService
         lock (_schemaLock)
         {
             if (_schemaVerified) return;
+            FoliosEmpresaSchema.Asegurar(connection);
             try
             {
                 using var cmd = connection.CreateCommand();
                 cmd.CommandText = @"
-                    IF OBJECT_ID(N'dbo.EMPRESA', N'U') IS NOT NULL AND OBJECT_ID(N'dbo.vt_foliosEmpresa', N'U') IS NULL
-                        CREATE TABLE dbo.vt_foliosEmpresa (
-                            idEmpresa int NOT NULL,
-                            entidad varchar(40) NOT NULL,
-                            ultimoFolio bigint NOT NULL CONSTRAINT DF_vt_foliosEmpresa_ultimo DEFAULT(0),
-                            CONSTRAINT PK_vt_foliosEmpresa PRIMARY KEY (idEmpresa, entidad),
-                            CONSTRAINT FK_vt_foliosEmpresa_empresa FOREIGN KEY (idEmpresa) REFERENCES dbo.EMPRESA(idEmpresa));
-                    IF OBJECT_ID(N'dbo.vt_pacientes', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.vt_pacientes', N'mas_folioEmpresa') IS NULL
-                        ALTER TABLE dbo.vt_pacientes ADD mas_folioEmpresa bigint NULL;
-                    IF OBJECT_ID(N'dbo.vt_citas', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.vt_citas', N'ci_folioEmpresa') IS NULL
-                        ALTER TABLE dbo.vt_citas ADD ci_folioEmpresa bigint NULL;
-                    IF OBJECT_ID(N'dbo.vt_ordenAtencion', N'U') IS NOT NULL AND COL_LENGTH(N'dbo.vt_ordenAtencion', N'ordenAten_folioEmpresa') IS NULL
-                        ALTER TABLE dbo.vt_ordenAtencion ADD ordenAten_folioEmpresa bigint NULL;
                     IF OBJECT_ID(N'dbo.EMPRESA', N'U') IS NOT NULL
                        AND COL_LENGTH(N'dbo.EMPRESA', N'LogoDocumentos') IS NULL
                         ALTER TABLE dbo.EMPRESA ADD LogoDocumentos varbinary(max) NULL;

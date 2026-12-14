@@ -270,7 +270,7 @@
                             {
                                 <tr>
                                     <td data-label="Código">
-                                        <span class="code-pill">@(string.IsNullOrWhiteSpace(p.CodigoPrincipal) ? $"#{p.Codigo}" : p.CodigoPrincipal)</span>
+                                        <span class="code-pill">@(string.IsNullOrWhiteSpace(p.CodigoPrincipal) ? "—" : p.CodigoPrincipal)</span>
                                     </td>
                                     <td data-label="Nombre">
                                         <div class="cell-main cell-main-stacked">
@@ -350,7 +350,7 @@
                     <div class="products-modal-content" @onclick:stopPropagation="true">
                         <div class="products-modal-header">
                             <div>
-                                <h3 id="productoDetalleTitulo">@(string.IsNullOrWhiteSpace(productoEnVista.Nombre) ? $"Registro #{productoEnVista.Codigo}" : productoEnVista.Nombre)</h3>
+                                <h3 id="productoDetalleTitulo">@(string.IsNullOrWhiteSpace(productoEnVista.Nombre) ? "Producto sin nombre" : productoEnVista.Nombre)</h3>
                                 <p>@(string.IsNullOrWhiteSpace(productoEnVista.TipoCompravena) ? "Sin tipo de registro" : productoEnVista.TipoCompravena) - @GetEstadoProductoDescripcion(productoEnVista.Estado)</p>
                             </div>
 
@@ -366,7 +366,7 @@
                                     <div class="detail-grid">
                                         <div class="detail-item">
                                             <span>Código principal</span>
-                                            <strong>@(string.IsNullOrWhiteSpace(productoEnVista.CodigoPrincipal) ? $"#{productoEnVista.Codigo}" : productoEnVista.CodigoPrincipal)</strong>
+                                            <strong>@(string.IsNullOrWhiteSpace(productoEnVista.CodigoPrincipal) ? "—" : productoEnVista.CodigoPrincipal)</strong>
                                         </div>
 
                                         <div class="detail-item">
@@ -806,7 +806,7 @@
                             <div class="cotizacion-producto @(linea is not null ? "is-selected" : "")" @key="producto.Codigo">
                                 <button type="button" class="cotizacion-producto-main" @onclick="() => AlternarProductoCotizacion(producto)">
                                     <span class="cotizacion-check"><i class="bi @(linea is not null ? "bi-check-lg" : "bi-plus-lg")"></i></span>
-                                    <span><strong>@(string.IsNullOrWhiteSpace(producto.Nombre) ? "Sin nombre" : producto.Nombre)</strong><small>@(string.IsNullOrWhiteSpace(producto.CodigoPrincipal) ? $"Código #{producto.Codigo}" : producto.CodigoPrincipal)</small></span>
+                                    <span><strong>@(string.IsNullOrWhiteSpace(producto.Nombre) ? "Sin nombre" : producto.Nombre)</strong><small>@(string.IsNullOrWhiteSpace(producto.CodigoPrincipal) ? "Sin código" : producto.CodigoPrincipal)</small></span>
                                 </button>
                                 <div class="cotizacion-producto-price">
                                     <strong>@FormatCurrency(linea?.PrecioUnitario ?? producto.ValorUnitario)</strong>
@@ -2388,7 +2388,7 @@
             if (item != null)
             {
                 var nombreProducto = string.IsNullOrWhiteSpace(item.Nombre)
-                    ? $"registro #{item.Codigo}"
+                    ? "el producto sin nombre"
                     : item.Nombre;
 
                 model = new ProductoUpsertDto
@@ -2665,7 +2665,7 @@
         }
 
         var nombreProducto = string.IsNullOrWhiteSpace(p.Nombre)
-            ? $"el registro #{p.Codigo}"
+            ? "el producto sin nombre"
             : p.Nombre;
 
         if (!await JS.ConfirmDeleteAsync("Dar de baja producto", $"Se dara de baja {nombreProducto}.", "Si, dar de baja"))

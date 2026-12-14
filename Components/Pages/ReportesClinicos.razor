@@ -129,16 +129,16 @@
                             {
                                 @foreach (var x in _atenciones)
                                 {
-                                    <tr><td>@x.Fecha.ToString("g")</td><td>@x.Orden / @x.Nhcl</td><td><strong>@x.Paciente</strong><small class="d-block">@x.Cliente</small></td><td>@x.Medico<small class="d-block text-muted">@x.Especialidad</small></td><td><strong>@(x.CodigoDiagnostico == "0" ? "OTRO" : x.CodigoDiagnostico)</strong><small class="d-block">@(x.CodigoDiagnostico == "0" ? x.OtrosDiagnostico : x.Diagnostico)</small></td><td>@x.Localidad</td><td>@x.RegistradoPor</td></tr>
+                                    <tr><td>@x.Fecha.ToString("g")</td><td><FolioEmpresa Entidad="ORDEN" Id="@x.Orden" /> / <FolioEmpresa Entidad="NHCL" Id="@x.Nhcl" /></td><td><strong>@x.Paciente</strong><small class="d-block">@x.Cliente</small></td><td>@x.Medico<small class="d-block text-muted">@x.Especialidad</small></td><td><strong>@(x.CodigoDiagnostico == "0" ? "OTRO" : x.CodigoDiagnostico)</strong><small class="d-block">@(x.CodigoDiagnostico == "0" ? x.OtrosDiagnostico : x.Diagnostico)</small></td><td>@x.Localidad</td><td>@x.RegistradoPor</td></tr>
                                 }
                             }
                             else if (_tab == "diagnosticos")
                             {
-                                @foreach (var x in _diagnosticos) { <tr><td>@x.Fecha.ToString("g")</td><td>@x.Orden / @x.Nhcl</td><td><strong>@x.Paciente</strong><small class="d-block">@x.Cliente</small></td><td>@x.Medico</td><td><strong>@x.CodigoDiagnostico</strong><small class="d-block">@x.Diagnostico</small></td><td>@x.Tipo</td><td>@x.EdadAnios a @x.EdadMeses m<small class="d-block text-muted">@x.Sexo</small></td></tr> }
+                                @foreach (var x in _diagnosticos) { <tr><td>@x.Fecha.ToString("g")</td><td><FolioEmpresa Entidad="ORDEN" Id="@x.Orden" /> / <FolioEmpresa Entidad="NHCL" Id="@x.Nhcl" /></td><td><strong>@x.Paciente</strong><small class="d-block">@x.Cliente</small></td><td>@x.Medico</td><td><strong>@x.CodigoDiagnostico</strong><small class="d-block">@x.Diagnostico</small></td><td>@x.Tipo</td><td>@x.EdadAnios a @x.EdadMeses m<small class="d-block text-muted">@x.Sexo</small></td></tr> }
                             }
                             else
                             {
-                                @foreach (var x in _partes) { <tr><td>@x.Fecha.ToString("g")</td><td>@x.IdOrden / @x.Nhcl</td><td><strong>@x.Paciente</strong><small class="d-block">@x.Propietario</small></td><td>@x.Procedimiento</td><td>@x.Diagnostico <button class="btn btn-sm btn-outline-primary float-end app-doc-action app-doc-print" @onclick="() => AbrirProtocolo(x.IdOrden, x.Nhcl)"><i class="bi bi-printer" aria-hidden="true"></i> Ver e imprimir</button></td></tr> }
+                                @foreach (var x in _partes) { <tr><td>@x.Fecha.ToString("g")</td><td><FolioEmpresa Entidad="ORDEN" Id="@x.IdOrden" /> / <FolioEmpresa Entidad="NHCL" Id="@x.Nhcl" /></td><td><strong>@x.Paciente</strong><small class="d-block">@x.Propietario</small></td><td>@x.Procedimiento</td><td>@x.Diagnostico <button class="btn btn-sm btn-outline-primary float-end app-doc-action app-doc-print" @onclick="() => AbrirProtocolo(x.IdOrden, x.Nhcl)"><i class="bi bi-printer" aria-hidden="true"></i> Ver e imprimir</button></td></tr> }
                             }
                             @if (!_cargando && ((_tab == "atenciones" && !_atenciones.Any()) || (_tab == "diagnosticos" && !_diagnosticos.Any()) || (_tab == "partes" && !_partes.Any()))) { <tr><td colspan="7" class="text-center text-muted py-4">No existen registros para el período y filtros seleccionados.</td></tr> }
                         </tbody>
@@ -226,7 +226,7 @@
     }
     private async Task ExportarAtencionesExcelAsync()
     {
-        var bytes = ReportService.GenerarReporteAtencionesExcel(_atenciones, _desde, _hasta, _condensado);
+        var bytes = await ReportService.GenerarReporteAtencionesExcel(_atenciones, _desde, _hasta, _condensado);
         await JS.InvokeVoidAsync("descargarArchivoBase64", $"Atenciones_{_desde:yyyyMMdd}_{_hasta:yyyyMMdd}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Convert.ToBase64String(bytes));
     }
     private async Task ExportarDiagnosticosPdfAsync()
@@ -236,7 +236,7 @@
     }
     private async Task ExportarDiagnosticosExcelAsync()
     {
-        var bytes = ReportService.GenerarReporteDiagnosticosExcel(_diagnosticos, _desde, _hasta, _condensadoDiagnosticos);
+        var bytes = await ReportService.GenerarReporteDiagnosticosExcel(_diagnosticos, _desde, _hasta, _condensadoDiagnosticos);
         await JS.InvokeVoidAsync("descargarArchivoBase64", $"Diagnosticos_{_desde:yyyyMMdd}_{_hasta:yyyyMMdd}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Convert.ToBase64String(bytes));
     }
     private async Task ExportarPartesPdfAsync()

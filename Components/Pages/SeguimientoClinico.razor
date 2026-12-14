@@ -76,7 +76,7 @@
                 {
                     @foreach (var x in _recordatorios)
                     {
-                        <tr><td><strong>@x.Paciente</strong><small class="d-block text-muted">NHCL @x.Nhcl</small></td><td>@x.Propietario</td><td>@x.QuienManda<small class="d-block text-muted">@x.Especialidad</small></td><td>@x.FechaEnvio.ToString("dd/MM/yyyy")</td><td>@x.ProximaRevision?.ToString("dd/MM/yyyy")</td><td>@x.Telefono<small class="d-block text-muted">@x.Movil</small><small class="d-block text-muted">@x.CorreoEnviado</small></td><td>@x.Direccion</td></tr>
+                        <tr><td><strong>@x.Paciente</strong><small class="d-block text-muted">NHCL <FolioEmpresa Entidad="NHCL" Id="@(x.Nhcl)" /></small></td><td>@x.Propietario</td><td>@x.QuienManda<small class="d-block text-muted">@x.Especialidad</small></td><td>@x.FechaEnvio.ToString("dd/MM/yyyy")</td><td>@x.ProximaRevision?.ToString("dd/MM/yyyy")</td><td>@x.Telefono<small class="d-block text-muted">@x.Movil</small><small class="d-block text-muted">@x.CorreoEnviado</small></td><td>@x.Direccion</td></tr>
                     }
                     @if (!_cargando && !_recordatorios.Any()) { <tr><td colspan="7"><AvisoClinico Tipo="vacio" Centrado="true" Icono="bi-calendar-check" Titulo="Sin recordatorios" Mensaje="No existen recordatorios para los filtros seleccionados." /></td></tr> }
                 }
@@ -84,7 +84,7 @@
                 {
                     @foreach (var x in _alertas)
                     {
-                        <tr><td><strong>@x.Paciente</strong><small class="d-block text-muted">Orden @x.Orden · NHCL @x.Nhcl</small></td><td>@x.Cliente</td><td>@x.Medico<small class="d-block text-muted">@x.Especialidad</small></td><td>@x.FechaEnvio.ToString("dd/MM/yyyy")</td><td>@x.Especie<small class="d-block text-muted">@x.Anios año(s)</small></td><td>@x.Pronostico</td><td><span class="badge text-bg-secondary">@x.Estado</span></td><td>@x.Telefono<small class="d-block text-muted">@x.Movil</small><small class="d-block text-muted">@x.Email</small></td></tr>
+                        <tr><td><strong>@x.Paciente</strong><small class="d-block text-muted">Orden <FolioEmpresa Entidad="ORDEN" Id="@(x.Orden)" /> · NHCL <FolioEmpresa Entidad="NHCL" Id="@(x.Nhcl)" /></small></td><td>@x.Cliente</td><td>@x.Medico<small class="d-block text-muted">@x.Especialidad</small></td><td>@x.FechaEnvio.ToString("dd/MM/yyyy")</td><td>@x.Especie<small class="d-block text-muted">@x.Anios año(s)</small></td><td>@x.Pronostico</td><td><span class="badge text-bg-secondary">@x.Estado</span></td><td>@x.Telefono<small class="d-block text-muted">@x.Movil</small><small class="d-block text-muted">@x.Email</small></td></tr>
                     }
                     @if (!_cargando && !_alertas.Any()) { <tr><td colspan="8" class="text-center text-muted py-4">No existen alertas para los filtros seleccionados.</td></tr> }
                 }
@@ -161,7 +161,7 @@
     }
     private async Task ExportarRecordatoriosExcelAsync()
     {
-        var bytes = ReportService.GenerarRecordatoriosSeguimientoExcel(_recordatorios, _desde, _hasta, _porRevision);
+        var bytes = await ReportService.GenerarRecordatoriosSeguimientoExcel(_recordatorios, _desde, _hasta, _porRevision);
         await JS.InvokeVoidAsync("descargarArchivoBase64", $"Recordatorios_{_desde:yyyyMMdd}_{_hasta:yyyyMMdd}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Convert.ToBase64String(bytes));
     }
     private async Task ExportarAlertasPdfAsync()
@@ -171,7 +171,7 @@
     }
     private async Task ExportarAlertasExcelAsync()
     {
-        var bytes = ReportService.GenerarAlertasSeguimientoExcel(_alertas, _desde, _hasta, _estado);
+        var bytes = await ReportService.GenerarAlertasSeguimientoExcel(_alertas, _desde, _hasta, _estado);
         await JS.InvokeVoidAsync("descargarArchivoBase64", $"AlertasQuirurgicas_{_desde:yyyyMMdd}_{_hasta:yyyyMMdd}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Convert.ToBase64String(bytes));
     }
     private async Task ExportarFallecidosPdfAsync()
@@ -181,7 +181,7 @@
     }
     private async Task ExportarFallecidosExcelAsync()
     {
-        var bytes = ReportService.GenerarFallecidosExcel(_fallecidos, _desde, _hasta);
+        var bytes = await ReportService.GenerarFallecidosExcel(_fallecidos, _desde, _hasta);
         await JS.InvokeVoidAsync("descargarArchivoBase64", $"PacientesFallecidos_{_desde:yyyyMMdd}_{_hasta:yyyyMMdd}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Convert.ToBase64String(bytes));
     }
 }

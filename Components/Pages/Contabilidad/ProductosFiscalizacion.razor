@@ -566,7 +566,7 @@
                 .Select(p => new ProductoFiscalizadoItem
                 {
                     Codigo = p.Codigo,
-                    CodigoPrincipal = string.IsNullOrWhiteSpace(p.CodigoPrincipal) ? $"#{p.Codigo}" : p.CodigoPrincipal.Trim(),
+                    CodigoPrincipal = string.IsNullOrWhiteSpace(p.CodigoPrincipal) ? "—" : p.CodigoPrincipal.Trim(),
                     Nombre = (p.Nombre ?? string.Empty).Trim(),
                     UnidadMedida = string.IsNullOrWhiteSpace(p.UnidadMedida) ? "UNIDAD" : p.UnidadMedida.Trim().ToUpperInvariant()
                 })

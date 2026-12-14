@@ -107,6 +107,7 @@ builder.Services.AddControllers(options => options.Filters.Add<AlcanceApiFactura
 
 // Servicios de datos, negocio, inventario y reportería PDF/Excel
 builder.Services.AddScoped<ISqlDataService, SqlDataService>();
+builder.Services.AddScoped<FoliosEmpresaService>();
 builder.Services.AddSingleton<SessionControlService>();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<SesionesDocumentos>();

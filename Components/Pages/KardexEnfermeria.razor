@@ -1,5 +1,6 @@
 @page "/kardex/enfermeria"
 @page "/kardex/enfermeria/{Orden:int}/{Nhcl:int}"
+@inject FoliosEmpresaService Folios
 @inject IKardexService KardexService
 @inject IdentidadDocumentosService IdentidadDocumentos
 @inject IInventarioService InventarioService
@@ -24,7 +25,7 @@
             <p>Administración de Medicamentos</p>
             @if (ModoModal)
             {
-                <small>Orden #@Orden · NHCL #@Nhcl</small>
+                <small>Orden #<FolioEmpresa Entidad="ORDEN" Id="@(Orden)" /> · NHCL #<FolioEmpresa Entidad="NHCL" Id="@(Nhcl)" /></small>
             }
             else
             {
@@ -299,7 +300,7 @@
     <!-- GRILLA REACTIVA DE MEDICAMENTOS APLICADOS (Reemplaza a telerik:RadGrid grdMedicinas) -->
     <div class="kardex-panel kardex-records">
         <div class="kardex-section-heading">
-            <h2><i class="bi bi-clipboard2-pulse" aria-hidden="true"></i> Registros de Medicación Aplicados en la Orden #@Orden</h2>
+            <h2><i class="bi bi-clipboard2-pulse" aria-hidden="true"></i> Registros de Medicación Aplicados en la Orden #<FolioEmpresa Entidad="ORDEN" Id="@(Orden)" /></h2>
             <input class="form-control form-control-sm kardex-filter" aria-label="Filtrar registros de medicación" @bind="_filtroTabla" @bind:event="oninput" placeholder="Filtrar en tabla..." />
         </div>
         <div class="table-responsive">
@@ -335,7 +336,7 @@
                         {
                             <tr>
                                 <td class="text-center">@reg.Id</td>
-                                <td class="text-center">@reg.Orden</td>
+                                <td class="text-center"><FolioEmpresa Entidad="ORDEN" Id="@reg.Orden" /></td>
                                 <td class="fw-bold text-center">@reg.Codigo</td>
                                 <td class="fw-semibold">@reg.Producto</td>
                                 <td class="text-center fw-bold">@reg.Cantidad.ToString("N2")</td>
@@ -369,8 +370,8 @@ else
     <div class="card shadow-sm border-0" id="sabana-kardex-print">
         <div class="card-body">
             <div class="row mb-2 border-bottom pb-2 @(ModoModal ? "" : "d-none d-print-flex")">
-                <div class="col-4"><strong>Orden:</strong> @Orden</div>
-                <div class="col-4"><strong>N° Historia (NHCL):</strong> <span class="text-danger fw-bold">@Nhcl</span></div>
+                <div class="col-4"><strong>Orden:</strong> <FolioEmpresa Entidad="ORDEN" Id="@Orden" /></div>
+                <div class="col-4"><strong>N° Historia (NHCL):</strong> <span class="text-danger fw-bold"><FolioEmpresa Entidad="NHCL" Id="@Nhcl" /></span></div>
                 <div class="col-4"><strong>Fecha Impresión:</strong> @DateTime.Now.ToString("yyyy-MM-dd HH:mm")</div>
                 <div class="col-4"><strong>Cliente:</strong> @_paciente.ClienteNombre</div>
                 <div class="col-4"><strong>Paciente:</strong> @_paciente.PacienteNombre</div>
@@ -846,7 +847,7 @@ else
             }
             var pdfBytes = await ReportService.GenerarKardexPdfAsync(_paciente, _sabana, _registros);
             var base64 = Convert.ToBase64String(pdfBytes);
-            await JS.InvokeVoidAsync("hosvetDownloadFile", $"Kardex_Orden_{Orden}_NHCL_{Nhcl}.pdf", "application/pdf", base64);
+            await JS.InvokeVoidAsync("hosvetDownloadFile", $"Kardex_Orden_{await Folios.MostrarAsync("ORDEN", Orden)}_NHCL_{await Folios.MostrarAsync("NHCL", Nhcl)}.pdf", "application/pdf", base64);
         }
         catch (Exception ex)
         {
@@ -873,9 +874,9 @@ else
             {
                 await CargarDatosPacienteYKardexAsync();
             }
-            var xlsxBytes = ReportService.GenerarKardexExcel(_paciente, _sabana, _registros);
+            var xlsxBytes = await ReportService.GenerarKardexExcel(_paciente, _sabana, _registros);
             var base64 = Convert.ToBase64String(xlsxBytes);
-            await JS.InvokeVoidAsync("hosvetDownloadFile", $"Kardex_Orden_{Orden}_NHCL_{Nhcl}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", base64);
+            await JS.InvokeVoidAsync("hosvetDownloadFile", $"Kardex_Orden_{await Folios.MostrarAsync("ORDEN", Orden)}_NHCL_{await Folios.MostrarAsync("NHCL", Nhcl)}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", base64);
         }
         catch (Exception ex)
         {

@@ -26,7 +26,7 @@
                 <i class="bi bi-heart-pulse" aria-hidden="true"></i>
                 <div>
                     <span>Paciente</span>
-                    <strong>@(_mascota?.Descripcion ?? NombreActual ?? $"NHCL #{NhclHistorial}")</strong>
+                    <strong>@if (_mascota?.Descripcion is not null || NombreActual is not null) { @(_mascota?.Descripcion ?? NombreActual) } else { <text>NHCL #<FolioEmpresa Entidad="NHCL" Id="@NhclHistorial" /></text> }</strong>
                 </div>
             </div>
             <div class="nav nav-tabs soap-history-tabs" role="group" aria-label="Período de las órdenes">
@@ -54,7 +54,7 @@
                             {
                                 var estadoOrd = OrdenActualCerrada && orden.IdOrden == OrdenActual ? "T" : orden.Estado.Trim().ToUpperInvariant();
                                 <tr @key="orden.IdOrden" class="@(orden.IdOrden == OrdenActual ? "soap-history-current" : null)">
-                                    <td>#@orden.IdOrden</td>
+                                    <td>#<FolioEmpresa Entidad="ORDEN" Id="@(orden.IdOrden)" /></td>
                                     <td>@orden.Fecha.ToString("dd/MM/yyyy") @orden.Hora</td>
                                     <td>@orden.Especialidad</td>
                                     <td>@orden.Medico</td>

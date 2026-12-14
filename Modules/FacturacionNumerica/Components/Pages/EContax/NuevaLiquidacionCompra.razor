@@ -2220,20 +2220,20 @@
             if (autorizada)
             {
                 liquidacionRetencionId = resultado.CodFactura;
-                mensajeResultado = $"Liquidacion #{resultado.CodFactura} emitida correctamente al SRI.";
+                mensajeResultado = $"Liquidación de compra {preview.SerieVisual}-{preview.Secuencial} emitida correctamente al SRI.";
                 if (observaciones.Any())
                     mensajeResultado += $" Observaciones: {string.Join(" | ", observaciones)}";
             }
             else if (string.Equals(estadoSri, "ERROR", StringComparison.OrdinalIgnoreCase))
             {
-                mensajeResultado = $"Liquidacion #{resultado.CodFactura} guardada, pero no se pudo emitir al SRI. {mensajeSri}";
+                mensajeResultado = $"Liquidación de compra {preview.SerieVisual}-{preview.Secuencial} guardada, pero no se pudo emitir al SRI. {mensajeSri}";
                 if (observaciones.Any())
                     mensajeResultado += $" Observaciones: {string.Join(" | ", observaciones)}";
                 esErrorResultado = true;
             }
             else
             {
-                mensajeResultado = $"Liquidacion #{resultado.CodFactura} guardada y enviada al SRI con estado {estadoSri}.";
+                mensajeResultado = $"Liquidación de compra {preview.SerieVisual}-{preview.Secuencial} guardada y enviada al SRI con estado {estadoSri}.";
                 if (!string.IsNullOrWhiteSpace(mensajeSri))
                     mensajeResultado += $" {mensajeSri}";
                 if (observaciones.Any())

@@ -1,5 +1,6 @@
 @page "/quirofano/protocolo"
 @page "/quirofano/protocolo/{IdOrden:int}/{Nhcl:int}"
+@inject FoliosEmpresaService Folios
 @inject IKardexService KardexService
 @inject IQuirofanoService QuirofanoService
 @inject IInventarioService InventarioService
@@ -53,7 +54,7 @@
             <option value="0">-- Seleccionar Orden Activa --</option>
             @foreach (var ord in ordenesActivas)
             {
-                <option value="@ord.IdOrdenAtencion">@ord.IconoEstadoClinico #@ord.IdOrdenAtencion | NHCL:@ord.Nhcl - @ord.Paciente (@ord.Cliente) [@ord.EtiquetaEstadoClinico]</option>
+                <option value="@ord.IdOrdenAtencion">@ord.IconoEstadoClinico #<FolioEmpresa Entidad="ORDEN" Id="@(ord.IdOrdenAtencion)" /> | NHCL:<FolioEmpresa Entidad="NHCL" Id="@(ord.Nhcl)" /> - @ord.Paciente (@ord.Cliente) [@ord.EtiquetaEstadoClinico]</option>
             }
         </select>
 
@@ -90,7 +91,7 @@ else
     <section class="protocolo-panel protocolo-patient mb-3" aria-label="Datos de la orden y del paciente">
         <div><i class="bi bi-clipboard" aria-hidden="true"></i><div>
             <span>Orden / NHCL</span>
-            <strong>@(sinOrden ? "—" : $"#{pacienteVista.OrdenAtencionId} / {pacienteVista.Nhcl}")</strong>
+            <strong>@if (sinOrden) { <text>—</text> } else { <text>#<FolioEmpresa Entidad="ORDEN" Id="@pacienteVista.OrdenAtencionId" /> / <FolioEmpresa Entidad="NHCL" Id="@pacienteVista.Nhcl" /></text> }</strong>
         </div></div>
         <div><i class="bi bi-heart-pulse" aria-hidden="true"></i><div>
             <span>Paciente</span>
@@ -257,7 +258,7 @@ else
         <div class="card protocolo-panel mb-3">
             <div class="card-header protocolo-section fw-bold d-flex justify-content-between align-items-center">
                 <span>Archivos, Documentos y Evidencia Quirúrgica (@archivosQuirurgicos.Count)</span>
-                <span class="badge bg-info-subtle text-info border">Ruta: archivosPacientes/@Nhcl/ingreso</span>
+                <span class="badge bg-info-subtle text-info border">Archivos de ingreso</span>
             </div>
             <div class="card-body small">
                 <div class="row g-2 mb-3 protocolo-toolbar p-2 rounded align-items-end">
@@ -724,7 +725,7 @@ else
         {
             paciente = null;
             esError = true;
-            mensajeAlerta = $"No se encontró la Orden #{IdOrden}.";
+            mensajeAlerta = $"No se encontró la Orden #{await Folios.MostrarAsync("ORDEN", IdOrden)}.";
         }
     }
 
@@ -1105,6 +1106,6 @@ else
     {
         if (paciente == null) return;
         var bytes = await ReportService.GenerarProtocoloQuirurgicoPdfAsync(paciente, protDto);
-        await JS.InvokeVoidAsync("hosvetDownloadFile", $"ProtocoloQuirurgico_Orden_{IdOrden}.pdf", "application/pdf", Convert.ToBase64String(bytes));
+        await JS.InvokeVoidAsync("hosvetDownloadFile", $"ProtocoloQuirurgico_Orden_{await Folios.MostrarAsync("ORDEN", IdOrden)}.pdf", "application/pdf", Convert.ToBase64String(bytes));
     }
 }

@@ -1,4 +1,5 @@
 @implements IDisposable
+@inject FoliosEmpresaService Folios
 @inject IAdmisionFacturacionService AdmisionService
 @inject SessionStateService Session
 @inject NavigationManager Nav
@@ -63,8 +64,8 @@
                                         }
                                         <span>@fechaCola.ToString("HH:mm:ss")</span>
                                     </td>
-                                    <td>#@orden.IdOrden @orden.Turno</td>
-                                    <td>@orden.Mascota <small class="text-muted">NHCL #@orden.Nhcl</small></td>
+                                    <td>#<FolioEmpresa Entidad="ORDEN" Id="@(orden.IdOrden)" /> @orden.Turno</td>
+                                    <td>@orden.Mascota <small class="text-muted">NHCL #<FolioEmpresa Entidad="NHCL" Id="@(orden.Nhcl)" /></small></td>
                                     @if (Triaje) { <td>@orden.Especie</td><td>@orden.Especialidad</td> }
                                     <td>@(orden.EsProcedimiento ? orden.ResponsableProcedimiento : EsTriaje(orden) && !orden.TriajeMedico ? (string.IsNullOrWhiteSpace(orden.Enfermero) ? "Disponible" : orden.Enfermero) : orden.Medico)</td>
                                     <td>
@@ -97,7 +98,7 @@
                                                         class="btn btn-sm btn-outline-primary"
                                                         disabled="@_procesandoCola"
                                                         @onclick="() => IntentarAbrirOrdenAsync(orden)">
-                                                    @(TextoAccion(orden)) <span class="visually-hidden">orden #@orden.IdOrden</span>
+                                                    @(TextoAccion(orden)) <span class="visually-hidden">orden #<FolioEmpresa Entidad="ORDEN" Id="@(orden.IdOrden)" /></span>
                                                 </button>
                                                 @if (!Triaje && orden.InicioConsulta is not null)
                                                 {
@@ -153,8 +154,8 @@
                         No puedes iniciar la consulta de la orden <strong>#@_idOrdenIntentada</strong> mientras tengas una anamnesis abierta sin guardar.
                     </p>
                     <div class="alert alert-light border small mb-0">
-                        <div><strong>Orden abierta:</strong> #@abiertaModal.IdOrden</div>
-                        <div><strong>Paciente:</strong> @abiertaModal.Mascota (NHCL #@abiertaModal.Nhcl)</div>
+                        <div><strong>Orden abierta:</strong> #<FolioEmpresa Entidad="ORDEN" Id="@(abiertaModal.IdOrden)" /></div>
+                        <div><strong>Paciente:</strong> @abiertaModal.Mascota (NHCL #<FolioEmpresa Entidad="NHCL" Id="@(abiertaModal.Nhcl)" />)</div>
                         <div class="text-muted mt-1">
                             Guarda la anamnesis de esa orden (o pásala a <strong>En espera</strong> / anúlala) para poder abrir otra consulta.
                         </div>
@@ -165,7 +166,7 @@
                         Entendido
                     </button>
                     <button type="button" class="btn btn-primary btn-sm" @onclick="IrAConsultaAbierta">
-                        Ir a la consulta abierta (#@abiertaModal.IdOrden)
+                        Ir a la consulta abierta (#<FolioEmpresa Entidad="ORDEN" Id="@(abiertaModal.IdOrden)" />)
                     </button>
                 </div>
             </div>
@@ -345,7 +346,7 @@
         {
             icon = "warning",
             title = "¿Anular orden?",
-            html = $"Se anulará la orden <strong>#{orden.IdOrden}</strong> de <strong>{System.Net.WebUtility.HtmlEncode(orden.Mascota)}</strong>.",
+            html = $"Se anulará la orden <strong>#{await Folios.MostrarAsync("ORDEN", orden.IdOrden)}</strong> de <strong>{System.Net.WebUtility.HtmlEncode(orden.Mascota)}</strong>.",
             showCancelButton = true,
             confirmButtonText = "Sí, anular",
             cancelButtonText = "Cancelar",

@@ -2,6 +2,7 @@
 @using HosvetKardex.Web.Services
 @using HosvetKardex.Web.Data
 @inject IAdmisionFacturacionService AdmisionService
+@inject FoliosEmpresaService Folios
 @inject IAdministracionClinicaService AdminService
 @inject SessionStateService SessionState
 @inject IWebHostEnvironment Env
@@ -757,7 +758,7 @@ else if (_pasoActual == PasoModal.FormularioMascota)
         int id = await AdmisionService.BuscarDuplicadoClienteAsync("DOCUMENTO", _clienteEditando.PaCedula, _clienteEditando.PaCodigo);
         if (id > 0)
         {
-            _errorDocumento = $"El documento {_clienteEditando.PaCedula} ya está registrado en el propietario #{id}.";
+            _errorDocumento = $"El documento {_clienteEditando.PaCedula} ya está registrado en el propietario #{await Folios.MostrarAsync("CLIENTE", id)}.";
             _esDocValido = false;
         }
     }
@@ -860,7 +861,7 @@ else if (_pasoActual == PasoModal.FormularioMascota)
         int id = await AdmisionService.BuscarDuplicadoClienteAsync("MOVIL", _clienteEditando.PaMovil, _clienteEditando.PaCodigo);
         if (id > 0)
         {
-            _errorMovil = $"El número celular {_clienteEditando.PaMovil} ya está registrado en el propietario #{id}.";
+            _errorMovil = $"El número celular {_clienteEditando.PaMovil} ya está registrado en el propietario #{await Folios.MostrarAsync("CLIENTE", id)}.";
             _esMovilValido = false;
         }
     }
@@ -903,7 +904,7 @@ else if (_pasoActual == PasoModal.FormularioMascota)
         if (email.Length == 0) return;
         int id = await AdmisionService.BuscarDuplicadoClienteAsync("EMAIL", email, _clienteEditando.PaCodigo);
         if (id > 0)
-            _errorEmail = $"El correo {email} ya está registrado en el propietario #{id}.";
+            _errorEmail = $"El correo {email} ya está registrado en el propietario #{await Folios.MostrarAsync("CLIENTE", id)}.";
     }
 
     private async Task GuardarClienteAsync()
@@ -1134,7 +1135,7 @@ else if (_pasoActual == PasoModal.FormularioMascota)
         {
             _esError = true;
             _mensajeAlerta = nhclGuardado > 0
-                ? $"El paciente NHCL #{nhclGuardado} se guardó, pero hubo un error al completar el formulario: {ex.Message}"
+                ? $"El paciente NHCL #{await Folios.MostrarAsync("NHCL", nhclGuardado)} se guardó, pero hubo un error al completar el formulario: {ex.Message}"
                 : $"Error al guardar el paciente: {ex.Message}";
         }
         finally

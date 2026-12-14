@@ -46,7 +46,7 @@
                             {
                                 <button type="button" class="list-group-item list-group-item-action py-1 px-2 small text-start d-flex justify-content-between align-items-center gap-2"
                                         @onmousedown="() => SeleccionarOrdenSugeridaAsync(o)">
-                                    <span><strong>#@o.IdOrdenAtencion</strong> | NHCL @o.Nhcl — @o.Paciente <small class="text-muted">(@o.Cliente)</small></span>
+                                    <span><strong>#<FolioEmpresa Entidad="ORDEN" Id="@(o.IdOrdenAtencion)" /></strong> | NHCL <FolioEmpresa Entidad="NHCL" Id="@(o.Nhcl)" /> — @o.Paciente <small class="text-muted">(@o.Cliente)</small></span>
                                     <span class="badge @(o.EsAltaOCerrada ? "bg-secondary-subtle text-secondary border" : "bg-success-subtle text-success border") text-nowrap">
                                         @(o.EsAltaOCerrada ? "🔒 Alta / Solo lectura" : "🟢 En clínica")
                                     </span>
@@ -61,7 +61,7 @@
                         <option value="0">-- Seleccione --</option>
                         @foreach (var o in _ordenes)
                         {
-                            <option value="@o.IdOrdenAtencion">@o.IconoEstadoClinico #@o.IdOrdenAtencion | NHCL @o.Nhcl — @o.Paciente (@o.Cliente) [@o.EtiquetaEstadoClinico]</option>
+                            <option value="@o.IdOrdenAtencion">@o.IconoEstadoClinico #<FolioEmpresa Entidad="ORDEN" Id="@(o.IdOrdenAtencion)" /> | NHCL <FolioEmpresa Entidad="NHCL" Id="@(o.Nhcl)" /> — @o.Paciente (@o.Cliente) [@o.EtiquetaEstadoClinico]</option>
                         }
                     </select>
                 </div>
@@ -78,7 +78,7 @@
             <div class="card-header bg-primary text-white py-2 px-3 fw-bold">🐾 DATOS DEL PACIENTE Y LA ORDEN</div>
             <div class="card-body py-2 px-3">
                 <div class="row text-center small g-2 align-items-center">
-                    <div class="col-6 col-md-2 border-end"><div class="text-muted">Historia / Orden</div><div class="fw-bold text-danger fs-6">@Nhcl <span class="text-secondary">(#@IdOrden)</span></div></div>
+                    <div class="col-6 col-md-2 border-end"><div class="text-muted">Historia / Orden</div><div class="fw-bold text-danger fs-6">@Nhcl <span class="text-secondary">(#<FolioEmpresa Entidad="ORDEN" Id="@(IdOrden)" />)</span></div></div>
                     <div class="col-6 col-md-3 border-end"><div class="text-muted">Paciente / Especie</div><div class="fw-bold">@_pacienteVista.PacienteNombre <span class="text-success">(@_pacienteVista.Especie)</span></div></div>
                     <div class="col-6 col-md-3 border-end"><div class="text-muted">Propietario</div><div class="fw-semibold">@_pacienteVista.ClienteNombre</div></div>
                     <div class="col-6 col-md-2 border-end"><div class="text-muted">Sexo</div><div class="fw-semibold">@_pacienteVista.Sexo</div></div>

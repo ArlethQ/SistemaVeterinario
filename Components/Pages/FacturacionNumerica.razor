@@ -1,4 +1,5 @@
 @page "/facturacion/nueva"
+@inject FoliosEmpresaService Folios
 @inject HosvetKardex.Web.Services.FacturacionPageAccessService FacturacionPageAccess
 @using Simetric.DTOs
 @using Simetric.Models
@@ -190,7 +191,7 @@
                             <button type="button" class="list-group-item list-group-item-action py-2"
                                     disabled="@cargandoOrdenFactura" @onclick="() => SeleccionarOrdenFacturaAsync(orden)">
                                 <div class="d-flex justify-content-between align-items-center gap-2">
-                                    <strong>Orden #@orden.IdOrden · @orden.MascotaNombre</strong>
+                                    <strong>Orden #<FolioEmpresa Entidad="ORDEN" Id="@(orden.IdOrden)" /> · @orden.MascotaNombre</strong>
                                     @if (string.Equals(orden.FacturadoBc, "S", StringComparison.OrdinalIgnoreCase))
                                     {
                                         <span class="badge bg-secondary-subtle text-secondary border">Facturada @orden.NumeroFacturaBc</span>
@@ -200,7 +201,7 @@
                                         <span class="badge bg-primary-subtle text-primary border">Pendiente</span>
                                     }
                                 </div>
-                                <span class="d-block small text-muted">NHCL @orden.Nhcl · @orden.ClienteNombre · @orden.FechaOrden.ToString("dd/MM/yyyy")</span>
+                                <span class="d-block small text-muted">NHCL <FolioEmpresa Entidad="NHCL" Id="@(orden.Nhcl)" /> · @orden.ClienteNombre · @orden.FechaOrden.ToString("dd/MM/yyyy")</span>
                             </button>
                         }
                     </div>
@@ -209,7 +210,7 @@
                 {
                     <div class="rounded border p-2 mt-2">
                         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-                            <strong>Orden #@ordenActiva.IdOrden · @ordenActiva.MascotaNombre</strong>
+                            <strong>Orden #<FolioEmpresa Entidad="ORDEN" Id="@(ordenActiva.IdOrden)" /> · @ordenActiva.MascotaNombre</strong>
                             <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@cargandoOrdenFactura"
                                     @onclick="QuitarOrdenFactura">Quitar orden</button>
                         </div>
@@ -3554,8 +3555,8 @@
             CalcularTotalesFactura();
 
             mensajeOrdenFactura = string.Equals(orden.FacturadoBc, "S", StringComparison.OrdinalIgnoreCase)
-                ? $"Aviso: la orden #{orden.IdOrden} ya registra factura ({orden.NumeroFacturaBc}). Se cargaron {items.Count} rubro(s)."
-                : $"Orden #{orden.IdOrden}: {items.Count} rubro(s) cargado(s) al detalle.";
+                ? $"Aviso: la orden #{await Folios.MostrarAsync("ORDEN", orden.IdOrden)} ya registra factura ({orden.NumeroFacturaBc}). Se cargaron {items.Count} rubro(s)."
+                : $"Orden #{await Folios.MostrarAsync("ORDEN", orden.IdOrden)}: {items.Count} rubro(s) cargado(s) al detalle.";
         }
         catch (Exception ex)
         {

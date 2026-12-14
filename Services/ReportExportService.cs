@@ -23,16 +23,16 @@ public interface IReportExportService
     byte[] GenerarBitacoraExcel(IReadOnlyList<string[]> filas);
     Task<byte[]> GenerarBitacoraPdfAsync(IReadOnlyList<string[]> filas, DateTime desde, DateTime hasta);
     Task<byte[]> GenerarKardexPdfAsync(PacienteHeaderDto paciente, List<KardexSabanaItemDto> sabana, List<ProductoUtilizadoDto> detalleRegistros);
-    byte[] GenerarKardexExcel(PacienteHeaderDto paciente, List<KardexSabanaItemDto> sabana, List<ProductoUtilizadoDto> detalleRegistros);
+    Task<byte[]> GenerarKardexExcel(PacienteHeaderDto paciente, List<KardexSabanaItemDto> sabana, List<ProductoUtilizadoDto> detalleRegistros);
     Task<byte[]> GenerarSignosVitalesPdfAsync(PacienteHeaderDto paciente, FormularioSignosEnfermeriaDto form);
-    byte[] GenerarSignosVitalesExcel(PacienteHeaderDto paciente, FormularioSignosEnfermeriaDto form);
+    Task<byte[]> GenerarSignosVitalesExcel(PacienteHeaderDto paciente, FormularioSignosEnfermeriaDto form);
     Task<byte[]> GenerarFichaHospitalizacionPdfAsync(PacienteHeaderDto paciente, FichaHospitalizacionSheetDto sheet, List<ViaAdministracionDto> vias, List<RitmoHorarioDto> ritmos);
-    byte[] GenerarFichaHospitalizacionExcel(PacienteHeaderDto paciente, FichaHospitalizacionSheetDto sheet, List<ViaAdministracionDto> vias, List<RitmoHorarioDto> ritmos);
+    Task<byte[]> GenerarFichaHospitalizacionExcel(PacienteHeaderDto paciente, FichaHospitalizacionSheetDto sheet, List<ViaAdministracionDto> vias, List<RitmoHorarioDto> ritmos);
     Task<byte[]> GenerarMonitoreoHospitalarioPdfAsync(PacienteHeaderDto paciente, MonitoreoHospitalarioSheetDto sheet);
-    byte[] GenerarMonitoreoHospitalarioExcel(PacienteHeaderDto paciente, MonitoreoHospitalarioSheetDto sheet);
+    Task<byte[]> GenerarMonitoreoHospitalarioExcel(PacienteHeaderDto paciente, MonitoreoHospitalarioSheetDto sheet);
     Task<byte[]> GenerarPreAnestesiaPdfAsync(PacienteHeaderDto paciente, PreAnestesiaDto pre, List<ProductoQuirofanoDto> premedicacion);
     Task<byte[]> GenerarHojaAnestesiaPdfAsync(PacienteHeaderDto paciente, HojaAnestesiaCompletaDto hoja);
-    byte[] GenerarHojaAnestesiaExcel(PacienteHeaderDto paciente, HojaAnestesiaCompletaDto hoja);
+    Task<byte[]> GenerarHojaAnestesiaExcel(PacienteHeaderDto paciente, HojaAnestesiaCompletaDto hoja);
     Task<byte[]> GenerarProtocoloQuirurgicoPdfAsync(PacienteHeaderDto paciente, ProtocoloQuirurgicoCompletoDto prot);
     Task<byte[]> GenerarRecuperacionPdfAsync(PacienteHeaderDto paciente, List<RecuperacionSignoVitalDto> signos, PostOperatorioChecklistDto post, List<LiquidoRecuperacionDto> ing, List<LiquidoRecuperacionDto> egr, List<ObservacionRecuperacionDto> obs);
     Task<byte[]> GenerarFichaMedicaPdfAsync(PacienteHeaderDto paciente, FichaMedicaCompletaDto ficha, List<DiagnosticoCie10Dto> diagnosticos, List<RecetaMedicamentoItemDto> receta, FichaMedicaPdfExtras? extras = null);
@@ -44,23 +44,23 @@ public interface IReportExportService
     Task<byte[]> GenerarOrdenFisioterapiaPdfAsync(PacienteHeaderDto paciente, List<FisioterapiaOrdenDto> ordenes, List<DiagnosticoCie10Dto> diagnosticos);
     Task<byte[]> GenerarOrdenCirugiaPdfAsync(PacienteHeaderDto paciente, List<OrdenCirugiaItemDto> ordenes, List<DiagnosticoCie10Dto> diagnosticos);
     Task<byte[]> GenerarInformeDiagnosticoPdfAsync(PacienteHeaderDto paciente, InformeDiagnosticoDto informe);
-    byte[] GenerarBandejaLaboratorioExcel(List<BandejaTrabajoDiagnosticoDto> bandeja, DateTime desde, DateTime hasta, int? idOrden = null);
+    Task<byte[]> GenerarBandejaLaboratorioExcel(List<BandejaTrabajoDiagnosticoDto> bandeja, DateTime desde, DateTime hasta, int? idOrden = null);
     Task<byte[]> GenerarProformaConsolidadaPdfAsync(OrdenProformaResumenDto proforma);
-    byte[] GenerarProformaConsolidadaExcel(OrdenProformaResumenDto proforma);
+    Task<byte[]> GenerarProformaConsolidadaExcel(OrdenProformaResumenDto proforma);
     Task<byte[]> GenerarAgendaCitasPdfAsync(List<CitaMedicaDto> citas, DateTime desde, DateTime hasta);
     Task<byte[]> GenerarPartesOperatoriosPdfAsync(List<ParteOperatorioResumenDto> partes, DateTime desde, DateTime hasta);
     Task<byte[]> GenerarOrdenesAtencionPdfAsync(List<OrdenAtencionResumenDto> ordenes, DateTime desde, DateTime hasta);
-    byte[] GenerarOrdenesAtencionExcel(List<OrdenAtencionResumenDto> ordenes, DateTime desde, DateTime hasta);
+    Task<byte[]> GenerarOrdenesAtencionExcel(List<OrdenAtencionResumenDto> ordenes, DateTime desde, DateTime hasta);
     Task<byte[]> GenerarReporteAtencionesPdfAsync(List<ReporteAtencionDto> atenciones, DateTime desde, DateTime hasta, bool condensado);
-    byte[] GenerarReporteAtencionesExcel(List<ReporteAtencionDto> atenciones, DateTime desde, DateTime hasta, bool condensado);
+    Task<byte[]> GenerarReporteAtencionesExcel(List<ReporteAtencionDto> atenciones, DateTime desde, DateTime hasta, bool condensado);
     Task<byte[]> GenerarReporteDiagnosticosPdfAsync(List<ReporteDiagnosticoDto> diagnosticos, DateTime desde, DateTime hasta, bool condensado);
-    byte[] GenerarReporteDiagnosticosExcel(List<ReporteDiagnosticoDto> diagnosticos, DateTime desde, DateTime hasta, bool condensado);
+    Task<byte[]> GenerarReporteDiagnosticosExcel(List<ReporteDiagnosticoDto> diagnosticos, DateTime desde, DateTime hasta, bool condensado);
     Task<byte[]> GenerarRecordatoriosSeguimientoPdfAsync(List<RecordatorioVacunaDto> recordatorios, DateTime desde, DateTime hasta, bool porRevision);
-    byte[] GenerarRecordatoriosSeguimientoExcel(List<RecordatorioVacunaDto> recordatorios, DateTime desde, DateTime hasta, bool porRevision);
+    Task<byte[]> GenerarRecordatoriosSeguimientoExcel(List<RecordatorioVacunaDto> recordatorios, DateTime desde, DateTime hasta, bool porRevision);
     Task<byte[]> GenerarAlertasSeguimientoPdfAsync(List<AlertaClinicaDto> alertas, DateTime desde, DateTime hasta, string estado);
-    byte[] GenerarAlertasSeguimientoExcel(List<AlertaClinicaDto> alertas, DateTime desde, DateTime hasta, string estado);
+    Task<byte[]> GenerarAlertasSeguimientoExcel(List<AlertaClinicaDto> alertas, DateTime desde, DateTime hasta, string estado);
     Task<byte[]> GenerarFallecidosPdfAsync(List<PacienteFallecidoDto> fallecidos, DateTime desde, DateTime hasta);
-    byte[] GenerarFallecidosExcel(List<PacienteFallecidoDto> fallecidos, DateTime desde, DateTime hasta);
+    Task<byte[]> GenerarFallecidosExcel(List<PacienteFallecidoDto> fallecidos, DateTime desde, DateTime hasta);
     Task<byte[]> GenerarIStatPdfAsync(PacienteHeaderDto paciente, IStatDto istat, string? nombreMedico = null);
     Task<byte[]> GenerarFichasMedicasLotePdfAsync(PacienteHeaderDto paciente, List<FichaLoteItemDto> lote);
     byte[] GenerarCodigoQrPng(string texto);
@@ -69,14 +69,24 @@ public interface IReportExportService
 public class ReportExportService : IReportExportService
 {
     private readonly IdentidadDocumentosService _identidad;
+    private readonly FoliosEmpresaService _folios;
     private static readonly string[] EncabezadosBitacora = ["Fecha y hora", "Usuario", "Sucursal", "Actividad", "Detalle", "IP", "Equipo"];
 
-    public ReportExportService(IdentidadDocumentosService identidad)
+    public ReportExportService(IdentidadDocumentosService identidad, FoliosEmpresaService folios)
     {
         _identidad = identidad;
+        _folios = folios;
         QuestPDF.Settings.License = LicenseType.Community;
         QuestPDF.Settings.UseSystemFonts = true;
         QuestPDF.Settings.ThrowOnMissingFontFamilies = false;
+    }
+
+    private async Task<Func<string, int?, string>> ResolverFoliosAsync(IEnumerable<(string Entidad, int? Id)> solicitudes)
+    {
+        var claves = solicitudes.Distinct().ToArray();
+        var valores = await Task.WhenAll(claves.Select(x => _folios.ObtenerAsync(x.Entidad, x.Id)));
+        var mapa = claves.Select((clave, i) => (clave, valor: valores[i])).ToDictionary(x => x.clave, x => x.valor);
+        return (entidad, id) => mapa.TryGetValue((entidad, id), out var folio) && folio.HasValue ? folio.Value.ToString() : "—";
     }
 
     public byte[] GenerarBitacoraExcel(IReadOnlyList<string[]> filas)
@@ -165,6 +175,7 @@ public class ReportExportService : IReportExportService
 
     public async Task<byte[]> GenerarOrdenesAtencionPdfAsync(List<OrdenAtencionResumenDto> ordenes, DateTime desde, DateTime hasta)
     {
+        var Numero = await ResolverFoliosAsync(ordenes.SelectMany(x => new (string, int?)[] { ("ORDEN", (int?)x.IdOrden), ("NHCL", (int?)x.Nhcl) }));
         var identidad = await _identidad.ObtenerAsync();
         return Document.Create(doc => doc.Page(page =>
         {
@@ -178,19 +189,20 @@ public class ReportExportService : IReportExportService
             {
                 t.ColumnsDefinition(c => { c.ConstantColumn(55); c.ConstantColumn(60); c.RelativeColumn(1.4f); c.RelativeColumn(1.4f); c.RelativeColumn(1.3f); c.RelativeColumn(1.3f); c.RelativeColumn(1); });
                 t.Header(h => { foreach (var x in new[] { "Orden", "Fecha", "Paciente", "Propietario", "Médico", "Especialidad", "Etapa" }) h.Cell().Background(Colors.Grey.Lighten2).Padding(4).Text(x).Bold(); });
-                foreach (var o in ordenes) foreach (var x in new[] { o.IdOrden.ToString(), o.Fecha.ToString("dd/MM/yyyy"), $"{o.Mascota} ({o.Nhcl})", o.Propietario, o.Medico, o.Especialidad, o.Etapa }) t.Cell().BorderBottom(.5f).Padding(3).Text(x ?? "");
+                foreach (var o in ordenes) foreach (var x in new[] { Numero("ORDEN", o.IdOrden).ToString(), o.Fecha.ToString("dd/MM/yyyy"), $"{o.Mascota} ({Numero("NHCL", o.Nhcl)})", o.Propietario, o.Medico, o.Especialidad, o.Etapa }) t.Cell().BorderBottom(.5f).Padding(3).Text(x ?? "");
             });
             page.Footer().AlignCenter().Text(x => { x.Span("Generado "); x.Span(DateTime.Now.ToString("dd/MM/yyyy HH:mm")); });
         })).GeneratePdf();
     }
 
-    public byte[] GenerarOrdenesAtencionExcel(List<OrdenAtencionResumenDto> ordenes, DateTime desde, DateTime hasta)
+    public async Task<byte[]> GenerarOrdenesAtencionExcel(List<OrdenAtencionResumenDto> ordenes, DateTime desde, DateTime hasta)
     {
+        var Numero = await ResolverFoliosAsync(ordenes.SelectMany(x => new (string, int?)[] { ("ORDEN", (int?)x.IdOrden), ("NHCL", (int?)x.Nhcl) }));
         using var wb = new XLWorkbook(); var ws = wb.Worksheets.Add("Órdenes");
         string[] headers = ["Orden", "Fecha", "Hora", "NHCL", "Paciente", "Propietario", "Médico", "Especialidad", "Etapa", "Estado", "Despacho"];
         for (int i = 0; i < headers.Length; i++) ws.Cell(1, i + 1).Value = headers[i];
         ws.Range(1, 1, 1, headers.Length).Style.Font.Bold = true; ws.Range(1, 1, 1, headers.Length).Style.Fill.BackgroundColor = XLColor.LightBlue;
-        int row = 2; foreach (var o in ordenes) { object[] values = [o.IdOrden, o.Fecha, o.Hora, o.Nhcl, o.Mascota, o.Propietario, o.Medico, o.Especialidad, o.Etapa, o.Estado, o.DespachoDescripcion]; for (int i = 0; i < values.Length; i++) ws.Cell(row, i + 1).Value = XLCellValue.FromObject(values[i]); row++; }
+        int row = 2; foreach (var o in ordenes) { object[] values = [Numero("ORDEN", o.IdOrden), o.Fecha, o.Hora, Numero("NHCL", o.Nhcl), o.Mascota, o.Propietario, o.Medico, o.Especialidad, o.Etapa, o.Estado, o.DespachoDescripcion]; for (int i = 0; i < values.Length; i++) ws.Cell(row, i + 1).Value = XLCellValue.FromObject(values[i]); row++; }
         ws.Column(2).Style.DateFormat.Format = "dd/mm/yyyy"; ws.Columns().AdjustToContents(); ws.SheetView.FreezeRows(1); ws.RangeUsed()?.SetAutoFilter();
         using var stream = new MemoryStream(); wb.SaveAs(stream); return stream.ToArray();
     }
@@ -198,6 +210,7 @@ public class ReportExportService : IReportExportService
     public async Task<byte[]> GenerarReporteAtencionesPdfAsync(
         List<ReporteAtencionDto> atenciones, DateTime desde, DateTime hasta, bool condensado)
     {
+        var Numero = await ResolverFoliosAsync(atenciones.SelectMany(x => new (string, int?)[] { ("ORDEN", (int?)x.Orden), ("NHCL", (int?)x.Nhcl) }));
         var identidad = await _identidad.ObtenerAsync();
         var resumen = atenciones
             .GroupBy(x => new { x.IdMedico, x.Medico, x.IdEspecialidad, x.Especialidad, x.IdLocalidad, x.Localidad })
@@ -245,7 +258,7 @@ public class ReportExportService : IReportExportService
                         var diagnostico = item.CodigoDiagnostico == "0" ? item.OtrosDiagnostico : $"{item.CodigoDiagnostico} · {item.Diagnostico}";
                         foreach (var valor in new[]
                         {
-                            item.Fecha.ToString("dd/MM/yyyy"), $"{item.Orden} / {item.Nhcl}", item.Paciente,
+                            item.Fecha.ToString("dd/MM/yyyy"), $"{Numero("ORDEN", item.Orden)} / {Numero("NHCL", item.Nhcl)}", item.Paciente,
                             item.Cliente, item.Medico, diagnostico, $"{item.Localidad}\n{item.Especialidad}"
                         }) table.Cell().BorderBottom(.5f).BorderColor(Colors.Grey.Lighten2).Padding(3).Text(valor ?? string.Empty);
                     }
@@ -255,9 +268,10 @@ public class ReportExportService : IReportExportService
         })).GeneratePdf();
     }
 
-    public byte[] GenerarReporteAtencionesExcel(
+    public async Task<byte[]> GenerarReporteAtencionesExcel(
         List<ReporteAtencionDto> atenciones, DateTime desde, DateTime hasta, bool condensado)
     {
+        var Numero = await ResolverFoliosAsync(atenciones.SelectMany(x => new (string, int?)[] { ("ORDEN", (int?)x.Orden), ("NHCL", (int?)x.Nhcl) }));
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add(condensado ? "Atenciones condensadas" : "Atenciones");
         if (condensado)
@@ -282,7 +296,7 @@ public class ReportExportService : IReportExportService
             var fila = 2;
             foreach (var x in atenciones)
             {
-                object[] valores = [x.Fecha, x.Orden, x.Nhcl, x.Paciente, x.Cliente, x.Direccion, x.Medico, x.Especialidad, x.CodigoDiagnostico, x.CodigoDiagnostico == "0" ? x.OtrosDiagnostico : x.Diagnostico, x.Localidad, x.RegistradoPor];
+                object[] valores = [x.Fecha, Numero("ORDEN", x.Orden), Numero("NHCL", x.Nhcl), x.Paciente, x.Cliente, x.Direccion, x.Medico, x.Especialidad, x.CodigoDiagnostico, x.CodigoDiagnostico == "0" ? x.OtrosDiagnostico : x.Diagnostico, x.Localidad, x.RegistradoPor];
                 for (var i = 0; i < valores.Length; i++) ws.Cell(fila, i + 1).Value = XLCellValue.FromObject(valores[i]);
                 fila++;
             }
@@ -299,6 +313,7 @@ public class ReportExportService : IReportExportService
     public async Task<byte[]> GenerarReporteDiagnosticosPdfAsync(
         List<ReporteDiagnosticoDto> diagnosticos, DateTime desde, DateTime hasta, bool condensado)
     {
+        var Numero = await ResolverFoliosAsync(diagnosticos.SelectMany(x => new (string, int?)[] { ("ORDEN", (int?)x.Orden), ("NHCL", (int?)x.Nhcl) }));
         var identidad = await _identidad.ObtenerAsync();
         var resumen = diagnosticos
             .GroupBy(x => new { x.CodigoDiagnostico, x.Diagnostico })
@@ -339,7 +354,7 @@ public class ReportExportService : IReportExportService
                     {
                         foreach (var valor in new[]
                         {
-                            item.Fecha.ToString("dd/MM/yyyy"), $"{item.Orden} / {item.Nhcl}", item.Paciente,
+                            item.Fecha.ToString("dd/MM/yyyy"), $"{Numero("ORDEN", item.Orden)} / {Numero("NHCL", item.Nhcl)}", item.Paciente,
                             item.Cliente, item.Medico, $"{item.CodigoDiagnostico} · {item.Diagnostico}", item.Tipo,
                             $"{item.EdadAnios}a {item.EdadMeses}m · {item.Sexo}"
                         }) table.Cell().BorderBottom(.5f).BorderColor(Colors.Grey.Lighten2).Padding(3).Text(valor ?? string.Empty);
@@ -350,9 +365,10 @@ public class ReportExportService : IReportExportService
         })).GeneratePdf();
     }
 
-    public byte[] GenerarReporteDiagnosticosExcel(
+    public async Task<byte[]> GenerarReporteDiagnosticosExcel(
         List<ReporteDiagnosticoDto> diagnosticos, DateTime desde, DateTime hasta, bool condensado)
     {
+        var Numero = await ResolverFoliosAsync(diagnosticos.SelectMany(x => new (string, int?)[] { ("ORDEN", (int?)x.Orden), ("NHCL", (int?)x.Nhcl) }));
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add(condensado ? "Diagnósticos condensados" : "Diagnósticos");
         if (condensado)
@@ -376,7 +392,7 @@ public class ReportExportService : IReportExportService
             var fila = 2;
             foreach (var x in diagnosticos)
             {
-                object[] valores = [x.Fecha, x.Orden, x.Nhcl, x.Paciente, x.Cliente, x.Medico, x.CodigoDiagnostico, x.Diagnostico, x.Tipo, x.EdadAnios, x.EdadMeses, x.Sexo];
+                object[] valores = [x.Fecha, Numero("ORDEN", x.Orden), Numero("NHCL", x.Nhcl), x.Paciente, x.Cliente, x.Medico, x.CodigoDiagnostico, x.Diagnostico, x.Tipo, x.EdadAnios, x.EdadMeses, x.Sexo];
                 for (var i = 0; i < valores.Length; i++) ws.Cell(fila, i + 1).Value = XLCellValue.FromObject(valores[i]);
                 fila++;
             }
@@ -393,6 +409,7 @@ public class ReportExportService : IReportExportService
     public async Task<byte[]> GenerarRecordatoriosSeguimientoPdfAsync(
         List<RecordatorioVacunaDto> recordatorios, DateTime desde, DateTime hasta, bool porRevision)
     {
+        var Numero = await ResolverFoliosAsync(recordatorios.SelectMany(x => new (string, int?)[] { ("NHCL", (int?)x.Nhcl) }));
         var identidad = await _identidad.ObtenerAsync();
         return Document.Create(doc => doc.Page(page =>
         {
@@ -411,7 +428,7 @@ public class ReportExportService : IReportExportService
                 {
                     foreach (var valor in new[]
                     {
-                        item.Nhcl.ToString(), item.Paciente, item.Propietario, $"{item.QuienManda}\n{item.Especialidad}",
+                        Numero("NHCL", item.Nhcl).ToString(), item.Paciente, item.Propietario, $"{item.QuienManda}\n{item.Especialidad}",
                         item.FechaEnvio.ToString("dd/MM/yyyy"), item.ProximaRevision?.ToString("dd/MM/yyyy") ?? "",
                         $"{item.Telefono} / {item.Movil}\n{item.CorreoEnviado}"
                     }) table.Cell().BorderBottom(.5f).BorderColor(Colors.Grey.Lighten2).Padding(3).Text(valor ?? string.Empty);
@@ -421,16 +438,17 @@ public class ReportExportService : IReportExportService
         })).GeneratePdf();
     }
 
-    public byte[] GenerarRecordatoriosSeguimientoExcel(
+    public async Task<byte[]> GenerarRecordatoriosSeguimientoExcel(
         List<RecordatorioVacunaDto> recordatorios, DateTime desde, DateTime hasta, bool porRevision)
     {
+        var Numero = await ResolverFoliosAsync(recordatorios.SelectMany(x => new (string, int?)[] { ("NHCL", (int?)x.Nhcl) }));
         using var wb = new XLWorkbook(); var ws = wb.Worksheets.Add("Recordatorios");
         string[] headers = ["NHCL", "Paciente", "Propietario", "Enviado por", "Especialidad", "Correo enviado", "Fecha envío", "Próxima revisión", "Teléfono", "Móvil", "Dirección"];
         for (var i = 0; i < headers.Length; i++) ws.Cell(1, i + 1).Value = headers[i];
         var fila = 2;
         foreach (var x in recordatorios)
         {
-            object[] valores = [x.Nhcl, x.Paciente, x.Propietario, x.QuienManda, x.Especialidad, x.CorreoEnviado, x.FechaEnvio, x.ProximaRevision.HasValue ? x.ProximaRevision.Value : string.Empty, x.Telefono, x.Movil, x.Direccion];
+            object[] valores = [Numero("NHCL", x.Nhcl), x.Paciente, x.Propietario, x.QuienManda, x.Especialidad, x.CorreoEnviado, x.FechaEnvio, x.ProximaRevision.HasValue ? x.ProximaRevision.Value : string.Empty, x.Telefono, x.Movil, x.Direccion];
             for (var i = 0; i < valores.Length; i++) ws.Cell(fila, i + 1).Value = XLCellValue.FromObject(valores[i]);
             fila++;
         }
@@ -444,6 +462,7 @@ public class ReportExportService : IReportExportService
     public async Task<byte[]> GenerarAlertasSeguimientoPdfAsync(
         List<AlertaClinicaDto> alertas, DateTime desde, DateTime hasta, string estado)
     {
+        var Numero = await ResolverFoliosAsync(alertas.SelectMany(x => new (string, int?)[] { ("ORDEN", (int?)x.Orden), ("NHCL", (int?)x.Nhcl) }));
         var identidad = await _identidad.ObtenerAsync();
         return Document.Create(doc => doc.Page(page =>
         {
@@ -462,7 +481,7 @@ public class ReportExportService : IReportExportService
                 {
                     foreach (var valor in new[]
                     {
-                        $"{item.Orden} / {item.Nhcl}", item.FechaEnvio.ToString("dd/MM/yyyy"), item.Paciente, item.Cliente,
+                        $"{Numero("ORDEN", item.Orden)} / {Numero("NHCL", item.Nhcl)}", item.FechaEnvio.ToString("dd/MM/yyyy"), item.Paciente, item.Cliente,
                         $"{item.Medico}\n{item.Especialidad}", $"{item.Especie}\n{item.Anios} año(s)", item.Pronostico, item.Estado
                     }) table.Cell().BorderBottom(.5f).BorderColor(Colors.Grey.Lighten2).Padding(3).Text(valor ?? string.Empty);
                 }
@@ -471,16 +490,17 @@ public class ReportExportService : IReportExportService
         })).GeneratePdf();
     }
 
-    public byte[] GenerarAlertasSeguimientoExcel(
+    public async Task<byte[]> GenerarAlertasSeguimientoExcel(
         List<AlertaClinicaDto> alertas, DateTime desde, DateTime hasta, string estado)
     {
+        var Numero = await ResolverFoliosAsync(alertas.SelectMany(x => new (string, int?)[] { ("ORDEN", (int?)x.Orden), ("NHCL", (int?)x.Nhcl) }));
         using var wb = new XLWorkbook(); var ws = wb.Worksheets.Add("Alertas quirúrgicas");
         string[] headers = ["Orden", "NHCL", "Fecha", "Paciente", "Propietario", "Médico", "Especialidad", "Especie", "Edad años", "Pronóstico", "Estado", "Teléfono", "Móvil", "Correo"];
         for (var i = 0; i < headers.Length; i++) ws.Cell(1, i + 1).Value = headers[i];
         var fila = 2;
         foreach (var x in alertas)
         {
-            object[] valores = [x.Orden, x.Nhcl, x.FechaEnvio, x.Paciente, x.Cliente, x.Medico, x.Especialidad, x.Especie, x.Anios, x.Pronostico, x.Estado, x.Telefono, x.Movil, x.Email];
+            object[] valores = [Numero("ORDEN", x.Orden), Numero("NHCL", x.Nhcl), x.FechaEnvio, x.Paciente, x.Cliente, x.Medico, x.Especialidad, x.Especie, x.Anios, x.Pronostico, x.Estado, x.Telefono, x.Movil, x.Email];
             for (var i = 0; i < valores.Length; i++) ws.Cell(fila, i + 1).Value = XLCellValue.FromObject(valores[i]);
             fila++;
         }
@@ -494,6 +514,7 @@ public class ReportExportService : IReportExportService
     public async Task<byte[]> GenerarFallecidosPdfAsync(
         List<PacienteFallecidoDto> fallecidos, DateTime desde, DateTime hasta)
     {
+        var Numero = await ResolverFoliosAsync(fallecidos.SelectMany(x => new (string, int?)[] { ("NHCL", (int?)x.Nhcl) }));
         var identidad = await _identidad.ObtenerAsync();
         return Document.Create(doc => doc.Page(page =>
         {
@@ -510,7 +531,7 @@ public class ReportExportService : IReportExportService
                 table.Header(h => { foreach (var texto in new[] { "Fecha", "NHCL", "Paciente", "Propietario", "Motivo" }) h.Cell().Background(Colors.Blue.Lighten4).Padding(5).Text(texto).Bold(); });
                 foreach (var item in fallecidos)
                 {
-                    foreach (var valor in new[] { item.Fecha.ToString("dd/MM/yyyy"), item.Nhcl.ToString(), item.Paciente, item.Propietario, item.Motivo })
+                    foreach (var valor in new[] { item.Fecha.ToString("dd/MM/yyyy"), Numero("NHCL", item.Nhcl).ToString(), item.Paciente, item.Propietario, item.Motivo })
                         table.Cell().BorderBottom(.5f).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(valor ?? string.Empty);
                 }
             });
@@ -518,16 +539,17 @@ public class ReportExportService : IReportExportService
         })).GeneratePdf();
     }
 
-    public byte[] GenerarFallecidosExcel(
+    public async Task<byte[]> GenerarFallecidosExcel(
         List<PacienteFallecidoDto> fallecidos, DateTime desde, DateTime hasta)
     {
+        var Numero = await ResolverFoliosAsync(fallecidos.SelectMany(x => new (string, int?)[] { ("NHCL", (int?)x.Nhcl) }));
         using var wb = new XLWorkbook(); var ws = wb.Worksheets.Add("Pacientes fallecidos");
         string[] headers = ["Fecha", "NHCL", "Paciente", "Propietario", "Motivo"];
         for (var i = 0; i < headers.Length; i++) ws.Cell(1, i + 1).Value = headers[i];
         var fila = 2;
         foreach (var x in fallecidos)
         {
-            object[] valores = [x.Fecha, x.Nhcl, x.Paciente, x.Propietario, x.Motivo];
+            object[] valores = [x.Fecha, Numero("NHCL", x.Nhcl), x.Paciente, x.Propietario, x.Motivo];
             for (var i = 0; i < valores.Length; i++) ws.Cell(fila, i + 1).Value = XLCellValue.FromObject(valores[i]);
             fila++;
         }
@@ -547,11 +569,12 @@ public class ReportExportService : IReportExportService
         List<KardexSabanaItemDto> sabana,
         List<ProductoUtilizadoDto> detalleRegistros)
     {
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl) });
         var identidad = await _identidad.ObtenerAsync();
         var fechas = sabana.FirstOrDefault()?.FechasColumnas
                      ?? Enumerable.Range(0, 5).Select(i => DateTime.Today.AddDays(i)).ToList();
 
-        var qrBytes = GenerarCodigoQrPng($"EFORVETS-ORDEN:{paciente.OrdenAtencionId}|NHCL:{paciente.Nhcl}|PAC:{paciente.PacienteNombre}");
+        var qrBytes = GenerarCodigoQrPng($"EFORVETS-ORDEN:{Numero("ORDEN", paciente.OrdenAtencionId)}|NHCL:{Numero("NHCL", paciente.Nhcl)}|PAC:{paciente.PacienteNombre}|EMPRESA:{identidad.Nombre}");
 
         var document = Document.Create(container =>
         {
@@ -581,9 +604,9 @@ public class ReportExportService : IReportExportService
                         row.RelativeItem().Text(t =>
                         {
                             t.Span("N° Orden: ").Bold();
-                            t.Span($"{paciente.OrdenAtencionId}    ");
+                            t.Span($"{Numero("ORDEN", paciente.OrdenAtencionId)}    ");
                             t.Span("N° Historia (NHCL): ").Bold();
-                            t.Span($"{paciente.Nhcl}").FontColor(Colors.Red.Darken2).Bold();
+                            t.Span($"{Numero("NHCL", paciente.Nhcl)}").FontColor(Colors.Red.Darken2).Bold();
                         });
                         row.RelativeItem().Text(t =>
                         {
@@ -693,11 +716,13 @@ public class ReportExportService : IReportExportService
         return document.GeneratePdf();
     }
 
-    public byte[] GenerarKardexExcel(
+    public async Task<byte[]> GenerarKardexExcel(
         PacienteHeaderDto paciente,
         List<KardexSabanaItemDto> sabana,
         List<ProductoUtilizadoDto> detalleRegistros)
     {
+        var CodigoVisible = await _folios.CodigosProductosAsync(detalleRegistros.Select(x => x.Codigo));
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl) }.Concat(detalleRegistros.SelectMany(x => new (string, int?)[] { ("ORDEN", (int?)x.Orden), ("NHCL", (int?)x.Nhcl) })));
         using var workbook = new XLWorkbook();
 
         var wsSabana = workbook.Worksheets.Add("Sabana Kardex 5 Dias");
@@ -707,7 +732,7 @@ public class ReportExportService : IReportExportService
             .Fill.SetBackgroundColor(XLColor.FromHtml("#1E3A8A"))
             .Font.SetFontColor(XLColor.White);
 
-        wsSabana.Cell(2, 1).Value = $"Orden: {paciente.OrdenAtencionId} | NHCL: {paciente.Nhcl} | Paciente: {paciente.PacienteNombre} ({paciente.Sexo}) | Cliente: {paciente.ClienteNombre}";
+        wsSabana.Cell(2, 1).Value = $"Orden: {Numero("ORDEN", paciente.OrdenAtencionId)} | NHCL: {Numero("NHCL", paciente.Nhcl)} | Paciente: {paciente.PacienteNombre} ({paciente.Sexo}) | Cliente: {paciente.ClienteNombre}";
         wsSabana.Range(2, 1, 2, 16).Merge().Style
             .Font.SetBold(true).Fill.SetBackgroundColor(XLColor.FromHtml("#DBEAFE"));
 
@@ -777,7 +802,7 @@ public class ReportExportService : IReportExportService
         for (int c = 2; c <= 16; c++) wsSabana.Column(c).Width = 9;
 
         var wsDetalle = workbook.Worksheets.Add("Detalle Administraciones");
-        string[] headers = ["ID", "Orden", "NHCL", "Código", "Producto", "Cantidad", "Precio Unit.", "Vía", "Fecha", "Hora", "Iniciales", "Función", "Funcionario", "Bodega", "Indicaciones"];
+        string[] headers = ["N°", "Orden", "NHCL", "Código", "Producto", "Cantidad", "Precio Unit.", "Vía", "Fecha", "Hora", "Iniciales", "Función", "Funcionario", "Bodega", "Indicaciones"];
         for (int i = 0; i < headers.Length; i++)
         {
             var cell = wsDetalle.Cell(1, i + 1);
@@ -788,10 +813,10 @@ public class ReportExportService : IReportExportService
         int rowDet = 2;
         foreach (var item in detalleRegistros)
         {
-            wsDetalle.Cell(rowDet, 1).Value = item.Id;
-            wsDetalle.Cell(rowDet, 2).Value = item.Orden;
-            wsDetalle.Cell(rowDet, 3).Value = item.Nhcl;
-            wsDetalle.Cell(rowDet, 4).Value = item.Codigo;
+            wsDetalle.Cell(rowDet, 1).Value = rowDet - 1;
+            wsDetalle.Cell(rowDet, 2).Value = Numero("ORDEN", item.Orden);
+            wsDetalle.Cell(rowDet, 3).Value = Numero("NHCL", item.Nhcl);
+            wsDetalle.Cell(rowDet, 4).Value = CodigoVisible(item.Codigo);
             wsDetalle.Cell(rowDet, 5).Value = item.Producto;
             wsDetalle.Cell(rowDet, 6).Value = item.Cantidad;
             wsDetalle.Cell(rowDet, 7).Value = item.Precio;
@@ -819,8 +844,9 @@ public class ReportExportService : IReportExportService
 
     public async Task<byte[]> GenerarSignosVitalesPdfAsync(PacienteHeaderDto paciente, FormularioSignosEnfermeriaDto form)
     {
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl) });
         var identidad = await _identidad.ObtenerAsync();
-        var qrBytes = GenerarCodigoQrPng($"EFORVETS-SIGNOS|ORDEN:{paciente.OrdenAtencionId}|NHCL:{paciente.Nhcl}|FORM:{form.NumFormulario}");
+        var qrBytes = GenerarCodigoQrPng($"EFORVETS-SIGNOS|ORDEN:{Numero("ORDEN", paciente.OrdenAtencionId)}|NHCL:{Numero("NHCL", paciente.Nhcl)}|FORM:{form.NumFormulario}|EMPRESA:{identidad.Nombre}");
 
         var doc = Document.Create(container =>
         {
@@ -844,7 +870,7 @@ public class ReportExportService : IReportExportService
 
                     col.Item().PaddingVertical(2).Background(Colors.Blue.Lighten5).Border(0.5f).BorderColor(Colors.Blue.Lighten3).Padding(4).Row(r =>
                     {
-                        r.RelativeItem().Text($"Orden: {paciente.OrdenAtencionId} | NHCL: {paciente.Nhcl}").Bold();
+                        r.RelativeItem().Text($"Orden: {Numero("ORDEN", paciente.OrdenAtencionId)} | NHCL: {Numero("NHCL", paciente.Nhcl)}").Bold();
                         r.RelativeItem().Text($"Paciente: {paciente.PacienteNombre} ({paciente.Especie} - {paciente.Sexo})");
                         r.RelativeItem().Text($"Cliente: {paciente.ClienteNombre}");
                     });
@@ -990,14 +1016,15 @@ public class ReportExportService : IReportExportService
         return doc.GeneratePdf();
     }
 
-    public byte[] GenerarSignosVitalesExcel(PacienteHeaderDto paciente, FormularioSignosEnfermeriaDto form)
+    public async Task<byte[]> GenerarSignosVitalesExcel(PacienteHeaderDto paciente, FormularioSignosEnfermeriaDto form)
     {
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl) });
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add($"Signos Hoja {form.NumFormulario}");
 
         ws.Cell(1, 1).Value = $"e-ForVets - SIGNOS VITALES, BALANCE HÍDRICO Y MEDICIONES (HOJA #{form.NumFormulario})";
         ws.Range(1, 1, 1, 19).Merge().Style.Font.SetBold(true).Fill.SetBackgroundColor(XLColor.FromHtml("#1E3A8A")).Font.SetFontColor(XLColor.White);
-        ws.Cell(2, 1).Value = $"Orden: {paciente.OrdenAtencionId} | NHCL: {paciente.Nhcl} | Paciente: {paciente.PacienteNombre} | Cliente: {paciente.ClienteNombre}";
+        ws.Cell(2, 1).Value = $"Orden: {Numero("ORDEN", paciente.OrdenAtencionId)} | NHCL: {Numero("NHCL", paciente.Nhcl)} | Paciente: {paciente.PacienteNombre} | Cliente: {paciente.ClienteNombre}";
         ws.Range(2, 1, 2, 19).Merge().Style.Font.SetBold(true).Fill.SetBackgroundColor(XLColor.FromHtml("#DBEAFE"));
 
         // 1. SIGNOS VITALES
@@ -1097,10 +1124,11 @@ public class ReportExportService : IReportExportService
         List<ViaAdministracionDto> vias,
         List<RitmoHorarioDto> ritmos)
     {
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl), ("ORDEN", (int?)sheet.IdOrden), ("NHCL", (int?)sheet.Nhcl) });
         var identidad = await _identidad.ObtenerAsync();
         var horas = Matriz24HorasBaseDto.HorasOrden;
         string titulo = sheet.DetalleActualizado is null ? "FICHA DE HOSPITALIZACIÓN 24 HORAS" : "FICHA DE HOSPITALIZACIÓN ACTUALIZADA";
-        var qrBytes = GenerarCodigoQrPng($"EFORVETS-FICHA|ORDEN:{sheet.IdOrden}|NHCL:{sheet.Nhcl}|HOJA:{sheet.Hoja}");
+        var qrBytes = GenerarCodigoQrPng($"EFORVETS-FICHA|ORDEN:{Numero("ORDEN", sheet.IdOrden)}|NHCL:{Numero("NHCL", sheet.Nhcl)}|HOJA:{sheet.Hoja}|EMPRESA:{identidad.Nombre}");
         var viasMap = vias.ToDictionary(v => v.Id, v => v.Via);
         var ritmosMap = ritmos.ToDictionary(r => r.Id, r => r.Des_Ritmo);
 
@@ -1126,7 +1154,7 @@ public class ReportExportService : IReportExportService
 
                     col.Item().PaddingVertical(3).Background(Colors.Blue.Lighten5).Border(0.5f).BorderColor(Colors.Blue.Lighten3).Padding(4).Row(r =>
                     {
-                        r.RelativeItem().Text($"Orden: {sheet.IdOrden} | NHCL: {sheet.Nhcl} | Día Hosp: {sheet.DiasHospitalizacion}").Bold();
+                        r.RelativeItem().Text($"Orden: {Numero("ORDEN", sheet.IdOrden)} | NHCL: {Numero("NHCL", sheet.Nhcl)} | Día Hosp: {sheet.DiasHospitalizacion}").Bold();
                         r.RelativeItem().Text($"Paciente: {paciente.PacienteNombre} ({paciente.Especie}) | Peso: {sheet.Peso ?? 0:N2} kg");
                         r.RelativeItem().Text($"Médico Tratante: {sheet.MedicoResponsable}");
                     });
@@ -1287,12 +1315,13 @@ public class ReportExportService : IReportExportService
         return doc.GeneratePdf();
     }
 
-    public byte[] GenerarFichaHospitalizacionExcel(
+    public async Task<byte[]> GenerarFichaHospitalizacionExcel(
         PacienteHeaderDto paciente,
         FichaHospitalizacionSheetDto sheet,
         List<ViaAdministracionDto> vias,
         List<RitmoHorarioDto> ritmos)
     {
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl), ("ORDEN", (int?)sheet.IdOrden), ("NHCL", (int?)sheet.Nhcl) });
         var horas = Matriz24HorasBaseDto.HorasOrden;
         int ultimaColumna = 5 + horas.Length;
         using var wb = new XLWorkbook();
@@ -1300,7 +1329,7 @@ public class ReportExportService : IReportExportService
 
         ws.Cell(1, 1).Value = $"e-ForVets - FICHA DE HOSPITALIZACIÓN (Hoja #{sheet.Hoja} - Fecha: {sheet.Fecha:yyyy-MM-dd})";
         ws.Range(1, 1, 1, ultimaColumna).Merge().Style.Font.SetBold(true).Fill.SetBackgroundColor(XLColor.FromHtml("#1E3A8A")).Font.SetFontColor(XLColor.White);
-        ws.Cell(2, 1).Value = $"Orden: {sheet.IdOrden} | NHCL: {sheet.Nhcl} | Paciente: {paciente.PacienteNombre} | Peso: {sheet.Peso ?? 0:N2} kg | Médico: {sheet.MedicoResponsable}";
+        ws.Cell(2, 1).Value = $"Orden: {Numero("ORDEN", sheet.IdOrden)} | NHCL: {Numero("NHCL", sheet.Nhcl)} | Paciente: {paciente.PacienteNombre} | Peso: {sheet.Peso ?? 0:N2} kg | Médico: {sheet.MedicoResponsable}";
         ws.Range(2, 1, 2, ultimaColumna).Merge().Style.Font.SetBold(true).Fill.SetBackgroundColor(XLColor.FromHtml("#DBEAFE"));
 
         int row = 4;
@@ -1411,8 +1440,9 @@ public class ReportExportService : IReportExportService
 
     public async Task<byte[]> GenerarMonitoreoHospitalarioPdfAsync(PacienteHeaderDto paciente, MonitoreoHospitalarioSheetDto sheet)
     {
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl), ("ORDEN", (int?)sheet.IdOrden), ("NHCL", (int?)sheet.Nhcl) });
         var identidad = await _identidad.ObtenerAsync();
-        var qrBytes = GenerarCodigoQrPng($"EFORVETS-MONITOREO|ORDEN:{sheet.IdOrden}|NHCL:{sheet.Nhcl}|HOJA:{sheet.Hoja}");
+        var qrBytes = GenerarCodigoQrPng($"EFORVETS-MONITOREO|ORDEN:{Numero("ORDEN", sheet.IdOrden)}|NHCL:{Numero("NHCL", sheet.Nhcl)}|HOJA:{sheet.Hoja}|EMPRESA:{identidad.Nombre}");
 
         var doc = Document.Create(container =>
         {
@@ -1436,7 +1466,7 @@ public class ReportExportService : IReportExportService
 
                     col.Item().PaddingVertical(3).Background(Colors.Blue.Lighten5).Border(0.5f).BorderColor(Colors.Blue.Lighten3).Padding(4).Row(r =>
                     {
-                        r.RelativeItem().Text($"Orden: {sheet.IdOrden} | NHCL: {sheet.Nhcl}").Bold();
+                        r.RelativeItem().Text($"Orden: {Numero("ORDEN", sheet.IdOrden)} | NHCL: {Numero("NHCL", sheet.Nhcl)}").Bold();
                         r.RelativeItem().Text($"Paciente: {paciente.PacienteNombre} ({paciente.Especie} - {paciente.Sexo})");
                         r.RelativeItem().Text($"Médico Tratante: {sheet.MedicoResponsable}");
                     });
@@ -1485,14 +1515,15 @@ public class ReportExportService : IReportExportService
         return doc.GeneratePdf();
     }
 
-    public byte[] GenerarMonitoreoHospitalarioExcel(PacienteHeaderDto paciente, MonitoreoHospitalarioSheetDto sheet)
+    public async Task<byte[]> GenerarMonitoreoHospitalarioExcel(PacienteHeaderDto paciente, MonitoreoHospitalarioSheetDto sheet)
     {
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl), ("ORDEN", (int?)sheet.IdOrden), ("NHCL", (int?)sheet.Nhcl) });
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add($"Monitoreo Hoja {sheet.Hoja}");
 
         ws.Cell(1, 1).Value = $"e-ForVets - MONITOREO PACIENTE HOSPITALIZADO 24H (Hoja #{sheet.Hoja} - Fecha: {sheet.Fecha:yyyy-MM-dd})";
         ws.Range(1, 1, 1, 26).Merge().Style.Font.SetBold(true).Fill.SetBackgroundColor(XLColor.FromHtml("#1E3A8A")).Font.SetFontColor(XLColor.White);
-        ws.Cell(2, 1).Value = $"Orden: {sheet.IdOrden} | NHCL: {sheet.Nhcl} | Paciente: {paciente.PacienteNombre} | Médico: {sheet.MedicoResponsable}";
+        ws.Cell(2, 1).Value = $"Orden: {Numero("ORDEN", sheet.IdOrden)} | NHCL: {Numero("NHCL", sheet.Nhcl)} | Paciente: {paciente.PacienteNombre} | Médico: {sheet.MedicoResponsable}";
         ws.Range(2, 1, 2, 26).Merge().Style.Font.SetBold(true).Fill.SetBackgroundColor(XLColor.FromHtml("#DBEAFE"));
 
         ws.Cell(4, 1).Value = "Parámetro";
@@ -1522,8 +1553,9 @@ public class ReportExportService : IReportExportService
     // ========================================================================
     public async Task<byte[]> GenerarPreAnestesiaPdfAsync(PacienteHeaderDto paciente, PreAnestesiaDto pre, List<ProductoQuirofanoDto> premedicacion)
     {
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl), ("ORDEN", (int?)pre.Orden), ("NHCL", (int?)pre.Nhcl) });
         var identidad = await _identidad.ObtenerAsync();
-        var qrBytes = GenerarCodigoQrPng($"EFORVETS-PREANESTESIA|ORDEN:{pre.Orden}|NHCL:{pre.Nhcl}|ASA:{pre.Riesgo}");
+        var qrBytes = GenerarCodigoQrPng($"EFORVETS-PREANESTESIA|ORDEN:{Numero("ORDEN", pre.Orden)}|NHCL:{Numero("NHCL", pre.Nhcl)}|ASA:{pre.Riesgo}|EMPRESA:{identidad.Nombre}");
 
         return Document.Create(container =>
         {
@@ -1547,7 +1579,7 @@ public class ReportExportService : IReportExportService
 
                     col.Item().PaddingVertical(4).Background(Colors.Blue.Lighten5).Border(0.5f).BorderColor(Colors.Blue.Lighten3).Padding(5).Row(r =>
                     {
-                        r.RelativeItem().Text($"Orden: {pre.Orden} | NHCL: {pre.Nhcl}").Bold();
+                        r.RelativeItem().Text($"Orden: {Numero("ORDEN", pre.Orden)} | NHCL: {Numero("NHCL", pre.Nhcl)}").Bold();
                         r.RelativeItem().Text($"Paciente: {paciente.PacienteNombre} ({paciente.Especie} - {paciente.Raza})");
                         r.RelativeItem().Text($"Propietario: {paciente.PropietarioNombre}");
                     });
@@ -1621,8 +1653,9 @@ public class ReportExportService : IReportExportService
     // ========================================================================
     public async Task<byte[]> GenerarHojaAnestesiaPdfAsync(PacienteHeaderDto paciente, HojaAnestesiaCompletaDto hoja)
     {
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl), ("ORDEN", (int?)hoja.IdOrden), ("NHCL", (int?)hoja.Nhcl), ("ANESTESIA", (int?)hoja.IdRegistro) });
         var identidad = await _identidad.ObtenerAsync();
-        var qrBytes = GenerarCodigoQrPng($"EFORVETS-ANESTESIA|ORDEN:{hoja.IdOrden}|NHCL:{hoja.Nhcl}|REG:{hoja.IdRegistro}");
+        var qrBytes = GenerarCodigoQrPng($"EFORVETS-ANESTESIA|ORDEN:{Numero("ORDEN", hoja.IdOrden)}|NHCL:{Numero("NHCL", hoja.Nhcl)}|REG:{Numero("ANESTESIA", hoja.IdRegistro)}|EMPRESA:{identidad.Nombre}");
 
         return Document.Create(container =>
         {
@@ -1646,7 +1679,7 @@ public class ReportExportService : IReportExportService
 
                     col.Item().PaddingVertical(3).Background(Colors.Blue.Lighten5).Border(0.5f).BorderColor(Colors.Blue.Lighten3).Padding(4).Row(r =>
                     {
-                        r.RelativeItem().Text($"Orden: {hoja.IdOrden} | NHCL: {hoja.Nhcl} | Paciente: {paciente.PacienteNombre} ({paciente.Especie})").Bold();
+                        r.RelativeItem().Text($"Orden: {Numero("ORDEN", hoja.IdOrden)} | NHCL: {Numero("NHCL", hoja.Nhcl)} | Paciente: {paciente.PacienteNombre} ({paciente.Especie})").Bold();
                         r.RelativeItem().Text($"Vía Aérea: Tubo #{hoja.NumTubo} | O2: {hoja.O2}% | Vol Tidal: {hoja.VolTidal} ml | FR: {hoja.FR}");
                         r.RelativeItem().Text($"Balance Hídrico: Ingresos {hoja.TotalIngresos:N0} ml | Egresos {hoja.TotalEgresos:N0} ml | Balance: {hoja.BalanceTotal:N0} ml");
                     });
@@ -1702,12 +1735,13 @@ public class ReportExportService : IReportExportService
         }).GeneratePdf();
     }
 
-    public byte[] GenerarHojaAnestesiaExcel(PacienteHeaderDto paciente, HojaAnestesiaCompletaDto hoja)
+    public async Task<byte[]> GenerarHojaAnestesiaExcel(PacienteHeaderDto paciente, HojaAnestesiaCompletaDto hoja)
     {
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl), ("ORDEN", (int?)hoja.IdOrden), ("NHCL", (int?)hoja.Nhcl), ("ANESTESIA", (int?)hoja.IdRegistro) });
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("Hoja Anestesia");
 
-        ws.Cell(1, 1).Value = $"e-ForVets - HOJA DE ANESTESIA INTRAOPERATORIA (Orden #{hoja.IdOrden} - {hoja.Fecha:yyyy-MM-dd})";
+        ws.Cell(1, 1).Value = $"e-ForVets - HOJA DE ANESTESIA INTRAOPERATORIA (Orden #{Numero("ORDEN", hoja.IdOrden)} - {hoja.Fecha:yyyy-MM-dd})";
         ws.Range(1, 1, 1, 17).Merge().Style.Font.SetBold(true).Fill.SetBackgroundColor(XLColor.FromHtml("#1E3A8A")).Font.SetFontColor(XLColor.White);
         ws.Cell(2, 1).Value = $"Paciente: {paciente.PacienteNombre} | ASA: {hoja.Asa} | Inicio: {hoja.HoraInicio} | Fin: {hoja.HoraFin} | Balance: {hoja.BalanceTotal:N0} ml";
         ws.Range(2, 1, 2, 17).Merge().Style.Font.SetBold(true).Fill.SetBackgroundColor(XLColor.FromHtml("#DBEAFE"));
@@ -1751,8 +1785,9 @@ public class ReportExportService : IReportExportService
     // ========================================================================
     public async Task<byte[]> GenerarProtocoloQuirurgicoPdfAsync(PacienteHeaderDto paciente, ProtocoloQuirurgicoCompletoDto prot)
     {
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl), ("ORDEN", (int?)prot.IdOrden), ("NHCL", (int?)prot.Nhcl) });
         var identidad = await _identidad.ObtenerAsync();
-        var qrBytes = GenerarCodigoQrPng($"EFORVETS-PROTOCOLO|ORDEN:{prot.IdOrden}|NHCL:{prot.Nhcl}|FECHA:{prot.Fecha:yyyyMMdd}");
+        var qrBytes = GenerarCodigoQrPng($"EFORVETS-PROTOCOLO|ORDEN:{Numero("ORDEN", prot.IdOrden)}|NHCL:{Numero("NHCL", prot.Nhcl)}|FECHA:{prot.Fecha:yyyyMMdd}|EMPRESA:{identidad.Nombre}");
 
         return Document.Create(container =>
         {
@@ -1776,7 +1811,7 @@ public class ReportExportService : IReportExportService
 
                     col.Item().PaddingVertical(4).Background(Colors.Blue.Lighten5).Border(0.5f).BorderColor(Colors.Blue.Lighten3).Padding(5).Row(r =>
                     {
-                        r.RelativeItem().Text($"Orden: {prot.IdOrden} | NHCL: {prot.Nhcl}").Bold();
+                        r.RelativeItem().Text($"Orden: {Numero("ORDEN", prot.IdOrden)} | NHCL: {Numero("NHCL", prot.Nhcl)}").Bold();
                         r.RelativeItem().Text($"Paciente: {paciente.PacienteNombre} ({paciente.Especie} - {paciente.Raza})");
                         r.RelativeItem().Text($"Tipo Cirugía: {prot.TipoCirugia} | Sala #{prot.Sala}");
                     });
@@ -1867,8 +1902,9 @@ public class ReportExportService : IReportExportService
         List<LiquidoRecuperacionDto> egr,
         List<ObservacionRecuperacionDto> obs)
     {
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl) });
         var identidad = await _identidad.ObtenerAsync();
-        var qrBytes = GenerarCodigoQrPng($"EFORVETS-RECUPERACION|ORDEN:{paciente.OrdenAtencionId}|NHCL:{paciente.Nhcl}");
+        var qrBytes = GenerarCodigoQrPng($"EFORVETS-RECUPERACION|ORDEN:{Numero("ORDEN", paciente.OrdenAtencionId)}|NHCL:{Numero("NHCL", paciente.Nhcl)}|EMPRESA:{identidad.Nombre}");
 
         return Document.Create(container =>
         {
@@ -1892,7 +1928,7 @@ public class ReportExportService : IReportExportService
 
                     col.Item().PaddingVertical(3).Background(Colors.Blue.Lighten5).Border(0.5f).BorderColor(Colors.Blue.Lighten3).Padding(4).Row(r =>
                     {
-                        r.RelativeItem().Text($"Orden: {paciente.OrdenAtencionId} | NHCL: {paciente.Nhcl}").Bold();
+                        r.RelativeItem().Text($"Orden: {Numero("ORDEN", paciente.OrdenAtencionId)} | NHCL: {Numero("NHCL", paciente.Nhcl)}").Bold();
                         r.RelativeItem().Text($"Paciente: {paciente.PacienteNombre} ({paciente.Especie})");
                         r.RelativeItem().Text($"Destino Alta Recup.: {post.Destino} ({post.FechaHoraSalida:yyyy-MM-dd HH:mm})");
                     });
@@ -1968,14 +2004,15 @@ public class ReportExportService : IReportExportService
         List<RecetaMedicamentoItemDto> receta,
         FichaMedicaPdfExtras? extras = null)
     {
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl), ("ORDEN", (int?)ficha.MedOrden), ("NHCL", (int?)ficha.MedNhcl) });
         var identidad = await _identidad.ObtenerAsync();
-        var qrBytes = GenerarCodigoQrPng($"EFORVETS-FICHAMEDICA|ORDEN:{ficha.MedOrden}|NHCL:{ficha.MedNhcl}|FECHA:{ficha.MedFecha:yyyyMMdd}");
+        var qrBytes = GenerarCodigoQrPng($"EFORVETS-FICHAMEDICA|ORDEN:{Numero("ORDEN", ficha.MedOrden)}|NHCL:{Numero("NHCL", ficha.MedNhcl)}|FECHA:{ficha.MedFecha:yyyyMMdd}|EMPRESA:{identidad.Nombre}");
 
         return Document.Create(container =>
         {
             container.Page(page =>
             {
-                ComponerPaginaFichaMedica(page, identidad, paciente, ficha, diagnosticos, receta, qrBytes, "HISTORIA CLÍNICA VETERINARIA — ANAMNESIS", extras);
+                ComponerPaginaFichaMedica(page, identidad, paciente, ficha, diagnosticos, receta, qrBytes, Numero, "HISTORIA CLÍNICA VETERINARIA — ANAMNESIS", extras);
             });
         }).GeneratePdf();
     }
@@ -1988,6 +2025,7 @@ public class ReportExportService : IReportExportService
         List<DiagnosticoCie10Dto> diagnosticos,
         List<RecetaMedicamentoItemDto> receta,
         byte[] qrBytes,
+        Func<string, int?, string> Numero,
         string? etiquetaDocumento = null,
         FichaMedicaPdfExtras? extras = null)
     {
@@ -2060,7 +2098,7 @@ public class ReportExportService : IReportExportService
                 row.ConstantItem(52).AlignRight().Column(colQr =>
                 {
                     colQr.Item().Border(0.5f).BorderColor(grisBorde).Padding(2).Image(qrBytes);
-                    colQr.Item().AlignCenter().Text($"ORDEN #{ficha.MedOrden}").Bold().FontSize(6.4f).FontColor(Colors.Grey.Darken2);
+                    colQr.Item().AlignCenter().Text($"ORDEN #{Numero("ORDEN", ficha.MedOrden)}").Bold().FontSize(6.4f).FontColor(Colors.Grey.Darken2);
                 });
             });
 
@@ -2074,7 +2112,7 @@ public class ReportExportService : IReportExportService
                     c.Item().Text(t =>
                     {
                         t.Span(paciente.PacienteNombre).Bold().FontSize(8.8f).FontColor(Colors.Grey.Darken4);
-                        t.Span($"  (NHCL #{paciente.Nhcl})").Bold().FontSize(7.6f).FontColor(azulPrimario);
+                        t.Span($"  (NHCL #{Numero("NHCL", paciente.Nhcl)})").Bold().FontSize(7.6f).FontColor(azulPrimario);
                     });
                     c.Item().Text(t =>
                     {
@@ -2115,7 +2153,7 @@ public class ReportExportService : IReportExportService
                     c.Item().Text(t =>
                     {
                         t.Span("Orden de Atención: ").Bold().FontSize(7.3f);
-                        t.Span($"#{ficha.MedOrden}").Bold().FontSize(7.3f);
+                        t.Span($"#{Numero("ORDEN", ficha.MedOrden)}").Bold().FontSize(7.3f);
                     });
                 });
 
@@ -2582,7 +2620,7 @@ public class ReportExportService : IReportExportService
                 {
                     c.Item().Text("VALIDEZ CLÍNICA, SANITARIA Y LEGAL:").Bold().FontSize(6.8f).FontColor(azulPrimario);
                     c.Item().Text("Expediente clínico electrónico emitido en cumplimiento de las normas de control sanitario veterinario en Ecuador (AGROCALIDAD) y trazabilidad médica. Documento válido para auditorías sanitarias, coberturas de seguros y peritajes.").FontSize(6.5f).FontColor(Colors.Grey.Darken1);
-                    c.Item().PaddingTop(2).Text($"VERIFICACIÓN: ORDEN #{ficha.MedOrden} | NHCL #{ficha.MedNhcl} | e-ForVets").Bold().FontSize(6.2f).FontColor(Colors.Grey.Darken2);
+                    c.Item().PaddingTop(2).Text($"VERIFICACIÓN: ORDEN #{Numero("ORDEN", ficha.MedOrden)} | NHCL #{Numero("NHCL", ficha.MedNhcl)} | e-ForVets").Bold().FontSize(6.2f).FontColor(Colors.Grey.Darken2);
                 });
 
                 r.ConstantItem(25);
@@ -2602,7 +2640,7 @@ public class ReportExportService : IReportExportService
 
         page.Footer().BorderTop(0.5f).BorderColor(grisBorde).PaddingTop(3).Row(r =>
         {
-            r.RelativeItem().Text($"e-ForVets · Historia Clínica Veterinaria | Orden #{ficha.MedOrden} | NHCL #{paciente.Nhcl} | Emitido: {DateTime.Now:dd/MM/yyyy HH:mm}")
+            r.RelativeItem().Text($"e-ForVets · Historia Clínica Veterinaria | Orden #{Numero("ORDEN", ficha.MedOrden)} | NHCL #{Numero("NHCL", paciente.Nhcl)} | Emitido: {DateTime.Now:dd/MM/yyyy HH:mm}")
                 .FontSize(6.8f).FontColor(Colors.Grey.Darken1);
             r.AutoItem().AlignRight().Text(t =>
             {
@@ -2620,6 +2658,7 @@ public class ReportExportService : IReportExportService
     // ========================================================================
     private byte[] GenerarDocumentoClinicoOrdenPdf(
         IdentidadDocumento identidad,
+        Func<string, int?, string> Numero,
         PacienteHeaderDto paciente,
         string tituloDocumento,
         string? subtituloReferencia,
@@ -2627,10 +2666,11 @@ public class ReportExportService : IReportExportService
         List<DiagnosticoCie10Dto> diagnosticos,
         DateTime? fechaEmision,
         Action<ColumnDescriptor> renderContenido,
-        bool reservarEspacioFirmaDigital = false)
+        bool reservarEspacioFirmaDigital = false,
+        string entidadReferencia = "ORDEN")
     {
-        var qrBytes = GenerarCodigoQrPng($"NUMERICA-{paciente.Nhcl}-{paciente.OrdenAtencionId}");
-        var referencia = string.IsNullOrWhiteSpace(subtituloReferencia) ? $"ORDEN #{paciente.OrdenAtencionId}" : subtituloReferencia;
+        var qrBytes = GenerarCodigoQrPng($"NUMERICA-{Numero("NHCL", paciente.Nhcl)}-{Numero(entidadReferencia, paciente.OrdenAtencionId)}|EMPRESA:{identidad.Nombre}");
+        var referencia = string.IsNullOrWhiteSpace(subtituloReferencia) ? $"ORDEN #{Numero("ORDEN", paciente.OrdenAtencionId)}" : subtituloReferencia;
         var fecha = fechaEmision ?? DateTime.Now;
         var medicoNombre = string.IsNullOrWhiteSpace(paciente.MedicoResponsable) ? "Médico de Turno" : paciente.MedicoResponsable;
 
@@ -2662,7 +2702,7 @@ public class ReportExportService : IReportExportService
                         row.ConstantItem(54).PaddingLeft(5).AlignRight().Column(colQr =>
                         {
                             colQr.Item().Border(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(2).Image(qrBytes);
-                            colQr.Item().AlignCenter().Text($"#{paciente.OrdenAtencionId}").Bold().FontSize(6.5f).FontColor(Colors.Grey.Darken2);
+                            colQr.Item().AlignCenter().Text($"#{Numero(entidadReferencia, paciente.OrdenAtencionId)}").Bold().FontSize(6.5f).FontColor(Colors.Grey.Darken2);
                         });
                     });
 
@@ -2675,7 +2715,7 @@ public class ReportExportService : IReportExportService
                             c.Item().Text(t =>
                             {
                                 t.Span("Paciente: ").Bold();
-                                t.Span($"{paciente.PacienteNombre} ({paciente.Especie} · {paciente.Sexo}) | NHCL: #{paciente.Nhcl}");
+                                t.Span($"{paciente.PacienteNombre} ({paciente.Especie} · {paciente.Sexo}) | NHCL: #{Numero("NHCL", paciente.Nhcl)}");
                             });
                             c.Item().Text(t =>
                             {
@@ -2786,7 +2826,7 @@ public class ReportExportService : IReportExportService
 
                 page.Footer().Row(f =>
                 {
-                    f.RelativeItem().Text($"e-ForVets · {tituloDocumento} · Paciente #{paciente.Nhcl}").FontSize(7.5f).FontColor(Colors.Grey.Darken1);
+                    f.RelativeItem().Text($"e-ForVets · {tituloDocumento} · Paciente #{Numero("NHCL", paciente.Nhcl)}").FontSize(7.5f).FontColor(Colors.Grey.Darken1);
                     f.AutoItem().Text(t =>
                     {
                         t.DefaultTextStyle(s => s.FontSize(7.5f).FontColor(Colors.Grey.Darken1));
@@ -2808,8 +2848,11 @@ public class ReportExportService : IReportExportService
         string? identificador = null,
         DateTime? fechaEmision = null)
     {
+        var entidadReferencia = identificador?.StartsWith("RECETA EXTERNA", StringComparison.OrdinalIgnoreCase) == true ? "RECETA" : "ORDEN";
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { (entidadReferencia, (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl) });
+        if (entidadReferencia == "RECETA") identificador = $"RECETA EXTERNA #{Numero("RECETA", paciente.OrdenAtencionId)}";
         var identidad = await _identidad.ObtenerAsync();
-        return GenerarDocumentoClinicoOrdenPdf(identidad,
+        return GenerarDocumentoClinicoOrdenPdf(identidad, Numero,
             paciente,
             "RECETA MÉDICA VETERINARIA",
             identificador,
@@ -2861,7 +2904,7 @@ public class ReportExportService : IReportExportService
                     });
                 }
             },
-            reservarEspacioFirmaDigital: true);
+            reservarEspacioFirmaDigital: true, entidadReferencia: entidadReferencia);
     }
 
     // ========================================================================
@@ -2869,8 +2912,9 @@ public class ReportExportService : IReportExportService
     // ========================================================================
     public async Task<byte[]> GenerarEvolucionesPdfAsync(PacienteHeaderDto paciente, List<EvolucionMedicaDto> evoluciones)
     {
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl) }.Concat(evoluciones.SelectMany(x => new (string, int?)[] { ("ORDEN", (int?)x.IdOrden), ("EVOLUCION", (int?)x.IdEvolucion) })));
         var identidad = await _identidad.ObtenerAsync();
-        var qrBytes = GenerarCodigoQrPng($"EFORVETS-EVOLUCION|ORDEN:{paciente.OrdenAtencionId}|NHCL:{paciente.Nhcl}");
+        var qrBytes = GenerarCodigoQrPng($"EFORVETS-EVOLUCION|ORDEN:{Numero("ORDEN", paciente.OrdenAtencionId)}|NHCL:{Numero("NHCL", paciente.Nhcl)}|EMPRESA:{identidad.Nombre}");
 
         return Document.Create(container =>
         {
@@ -2894,7 +2938,7 @@ public class ReportExportService : IReportExportService
 
                     col.Item().PaddingVertical(4).Background(Colors.Blue.Lighten5).Border(0.5f).BorderColor(Colors.Blue.Lighten3).Padding(5).Row(r =>
                     {
-                        r.RelativeItem().Text($"Orden: #{paciente.OrdenAtencionId} | NHCL: {paciente.Nhcl}").Bold();
+                        r.RelativeItem().Text($"Orden: #{Numero("ORDEN", paciente.OrdenAtencionId)} | NHCL: {Numero("NHCL", paciente.Nhcl)}").Bold();
                         r.RelativeItem().Text($"Paciente: {paciente.PacienteNombre} ({paciente.Especie})");
                         r.RelativeItem().Text($"Propietario: {paciente.ClienteNombre}");
                     });
@@ -2908,7 +2952,7 @@ public class ReportExportService : IReportExportService
                         {
                             c.Item().Background(Colors.Indigo.Lighten5).Padding(3).Row(r =>
                             {
-                                r.RelativeItem().Text($"Evolución #{ev.IdEvolucion} — Fecha: {ev.Fecha:yyyy-MM-dd} {ev.Hora} (Orden #{ev.IdOrden})").Bold();
+                                r.RelativeItem().Text($"Evolución #{Numero("EVOLUCION", ev.IdEvolucion)} — Fecha: {ev.Fecha:yyyy-MM-dd} {ev.Hora} (Orden #{Numero("ORDEN", ev.IdOrden)})").Bold();
                                 r.RelativeItem().AlignRight().Text($"Médico: {ev.NombreMedico}").Bold();
                             });
                             c.Item().PaddingTop(4).Text(ev.Descripcion);
@@ -2935,8 +2979,9 @@ public class ReportExportService : IReportExportService
     // ========================================================================
     public async Task<byte[]> GenerarAltaMedicaPdfAsync(PacienteHeaderDto paciente, FormularioAltaMedicaDto alta)
     {
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl), ("ORDEN", (int?)alta.IdOrden), ("NHCL", (int?)alta.Nhcl) });
         var identidad = await _identidad.ObtenerAsync();
-        var qrBytes = GenerarCodigoQrPng($"EFORVETS-ALTA|ORDEN:{alta.IdOrden}|NHCL:{alta.Nhcl}");
+        var qrBytes = GenerarCodigoQrPng($"EFORVETS-ALTA|ORDEN:{Numero("ORDEN", alta.IdOrden)}|NHCL:{Numero("NHCL", alta.Nhcl)}|EMPRESA:{identidad.Nombre}");
 
         return Document.Create(container =>
         {
@@ -2960,7 +3005,7 @@ public class ReportExportService : IReportExportService
 
                     col.Item().PaddingVertical(4).Background(Colors.Blue.Lighten5).Border(0.5f).BorderColor(Colors.Blue.Lighten3).Padding(5).Row(r =>
                     {
-                        r.RelativeItem().Text($"Orden: #{alta.IdOrden} | NHCL: {alta.Nhcl}").Bold();
+                        r.RelativeItem().Text($"Orden: #{Numero("ORDEN", alta.IdOrden)} | NHCL: {Numero("NHCL", alta.Nhcl)}").Bold();
                         r.RelativeItem().Text($"Paciente: {paciente.PacienteNombre} ({paciente.Especie})");
                         r.RelativeItem().Text($"Propietario: {paciente.ClienteNombre}");
                     });
@@ -2994,8 +3039,10 @@ public class ReportExportService : IReportExportService
         List<OrdenLaboratorioItemDto> ordenes,
         List<DiagnosticoCie10Dto> diagnosticos)
     {
+        var CodigoVisible = await _folios.CodigosProductosAsync(ordenes.Select(x => x.CodigoProd));
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl) });
         var identidad = await _identidad.ObtenerAsync();
-        return GenerarDocumentoClinicoOrdenPdf(identidad,
+        return GenerarDocumentoClinicoOrdenPdf(identidad, Numero,
             paciente,
             "ORDEN DE PRUEBAS DE LABORATORIO CLÍNICO",
             null,
@@ -3030,7 +3077,7 @@ public class ReportExportService : IReportExportService
                     foreach (var item in ordenes)
                     {
                         string bg = item.Prioridad == "Emergente" ? "#FEF2F2" : "#FFFFFF";
-                        t.Cell().Border(0.5f).Background(bg).Padding(4).Text(item.CodigoProd);
+                        t.Cell().Border(0.5f).Background(bg).Padding(4).Text(CodigoVisible(item.CodigoProd));
                         t.Cell().Border(0.5f).Background(bg).Padding(4).Text(item.DescripcionExamen).Bold();
                         t.Cell().Border(0.5f).Background(bg).Padding(4).AlignCenter().Text(item.Prioridad);
                         t.Cell().Border(0.5f).Background(bg).Padding(4).AlignCenter().Text($"{item.Cantidad}");
@@ -3049,8 +3096,10 @@ public class ReportExportService : IReportExportService
         List<OrdenImagenItemDto> ordenes,
         List<DiagnosticoCie10Dto> diagnosticos)
     {
+        var CodigoVisible = await _folios.CodigosProductosAsync(ordenes.Select(x => x.CodigoProd));
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl) });
         var identidad = await _identidad.ObtenerAsync();
-        return GenerarDocumentoClinicoOrdenPdf(identidad,
+        return GenerarDocumentoClinicoOrdenPdf(identidad, Numero,
             paciente,
             "ORDEN DE ESTUDIOS DE IMAGENOLOGÍA (RAYOS X / ECOGRAFÍA)",
             null,
@@ -3082,7 +3131,7 @@ public class ReportExportService : IReportExportService
 
                     foreach (var item in ordenes)
                     {
-                        t.Cell().Border(0.5f).Padding(4).Text(item.CodigoProd);
+                        t.Cell().Border(0.5f).Padding(4).Text(CodigoVisible(item.CodigoProd));
                         t.Cell().Border(0.5f).Padding(4).Text(item.DescripcionEstudio).Bold();
                         t.Cell().Border(0.5f).Padding(4).AlignCenter().Text($"{item.Cantidad}");
                         t.Cell().Border(0.5f).Padding(4).AlignCenter().Text(item.Estado);
@@ -3100,8 +3149,9 @@ public class ReportExportService : IReportExportService
         List<FisioterapiaOrdenDto> ordenes,
         List<DiagnosticoCie10Dto> diagnosticos)
     {
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl) });
         var identidad = await _identidad.ObtenerAsync();
-        return GenerarDocumentoClinicoOrdenPdf(identidad,
+        return GenerarDocumentoClinicoOrdenPdf(identidad, Numero,
             paciente,
             "ORDEN DE SERVICIOS DE FISIOTERAPIA Y REHABILITACIÓN",
             null,
@@ -3145,8 +3195,9 @@ public class ReportExportService : IReportExportService
         List<OrdenCirugiaItemDto> ordenes,
         List<DiagnosticoCie10Dto> diagnosticos)
     {
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl) });
         var identidad = await _identidad.ObtenerAsync();
-        return GenerarDocumentoClinicoOrdenPdf(identidad,
+        return GenerarDocumentoClinicoOrdenPdf(identidad, Numero,
             paciente,
             "ORDEN DE CIRUGÍA / PROCEDIMIENTO QUIRÚRGICO",
             null,
@@ -3178,7 +3229,7 @@ public class ReportExportService : IReportExportService
 
                     foreach (var item in ordenes)
                     {
-                        var cod = string.IsNullOrWhiteSpace(item.CodigoPrincipal) ? $"{item.IdProducto}" : item.CodigoPrincipal;
+                        var cod = string.IsNullOrWhiteSpace(item.CodigoPrincipal) ? "—" : item.CodigoPrincipal;
                         t.Cell().Border(0.5f).Padding(4).Text(cod);
                         t.Cell().Border(0.5f).Padding(4).Text(item.DescripcionCirugia).Bold();
                         t.Cell().Border(0.5f).Padding(4).Text(string.IsNullOrWhiteSpace(item.Observaciones) ? "—" : item.Observaciones);
@@ -3193,8 +3244,10 @@ public class ReportExportService : IReportExportService
     // ========================================================================
     public async Task<byte[]> GenerarInformeDiagnosticoPdfAsync(PacienteHeaderDto paciente, InformeDiagnosticoDto informe)
     {
+        var tipoFolioInforme = informe.TipoInforme switch { "Laboratorio" => "INFORME_LAB", "Imagen" => "INFORME_RX", "Ecografia" => "INFORME_ECO", "Endoscopia" => "INFORME_ENDO", _ => "INFORME_MED" };
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl), ("NHCL", (int?)informe.Nhcl), (tipoFolioInforme, (int?)informe.IdInforme) });
         var identidad = await _identidad.ObtenerAsync();
-        var qrBytes = GenerarCodigoQrPng($"EFORVETS-INFORME:{informe.TipoInforme}|ID:{informe.IdInforme}|NHCL:{informe.Nhcl}");
+        var qrBytes = GenerarCodigoQrPng($"EFORVETS-INFORME:{informe.TipoInforme}|ID:{Numero(tipoFolioInforme, informe.IdInforme)}|NHCL:{Numero("NHCL", informe.Nhcl)}|EMPRESA:{identidad.Nombre}");
         var fragmentos = (informe.ContenidoHtml ?? "").Split(IdentidadDocumento.CampoLogo, StringSplitOptions.None);
         var tieneCampoLogo = fragmentos.Length > 1;
         var textos = fragmentos.Select(fragmento => System.Net.WebUtility.HtmlDecode(
@@ -3227,7 +3280,7 @@ public class ReportExportService : IReportExportService
 
                     col.Item().PaddingVertical(4).Background(Colors.Blue.Lighten5).Border(0.5f).BorderColor(Colors.Blue.Lighten3).Padding(5).Row(r =>
                     {
-                        r.RelativeItem().Text($"Paciente: {paciente.PacienteNombre} ({paciente.Especie}) | NHCL: #{informe.Nhcl}").Bold();
+                        r.RelativeItem().Text($"Paciente: {paciente.PacienteNombre} ({paciente.Especie}) | NHCL: #{Numero("NHCL", informe.Nhcl)}").Bold();
                         r.RelativeItem().Text($"Propietario: {paciente.PropietarioNombre}");
                         r.RelativeItem().Text($"Especialista: {informe.NombreUsuario}");
                     });
@@ -3268,12 +3321,13 @@ public class ReportExportService : IReportExportService
     // ========================================================================
     // 16. EXPORTACIÓN EXCEL DE BANDEJA DE LABORATORIO E IMAGENOLOGÍA
     // ========================================================================
-    public byte[] GenerarBandejaLaboratorioExcel(List<BandejaTrabajoDiagnosticoDto> bandeja, DateTime desde, DateTime hasta, int? idOrden = null)
+    public async Task<byte[]> GenerarBandejaLaboratorioExcel(List<BandejaTrabajoDiagnosticoDto> bandeja, DateTime desde, DateTime hasta, int? idOrden = null)
     {
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", idOrden) }.Concat(bandeja.SelectMany(x => new (string, int?)[] { ("ORDEN", (int?)x.IdOrden), ("NHCL", (int?)x.Nhcl), (x.AreaOrigen == "LAB" ? "LABORATORIO" : "IMAGENOLOGIA", (int?)x.Secuencial) })));
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("Bandeja Diagnóstica");
 
-        ws.Cell(1, 1).Value = idOrden is int orden ? $"e-ForVets - BANDEJA DIAGNÓSTICA (Orden #{orden})" : $"e-ForVets - BANDEJA CENTRAL DE LABORATORIO E IMAGENOLOGÍA ({desde:yyyy-MM-dd} al {hasta:yyyy-MM-dd})";
+        ws.Cell(1, 1).Value = idOrden is int orden ? $"e-ForVets - BANDEJA DIAGNÓSTICA (Orden #{Numero("ORDEN", orden)})" : $"e-ForVets - BANDEJA CENTRAL DE LABORATORIO E IMAGENOLOGÍA ({desde:yyyy-MM-dd} al {hasta:yyyy-MM-dd})";
         ws.Range(1, 1, 1, 10).Merge().Style.Font.SetBold(true).Fill.SetBackgroundColor(XLColor.FromHtml("#1E3A8A")).Font.SetFontColor(XLColor.White);
 
         string[] headers = ["Sec", "Área", "Fecha", "Orden", "NHCL", "Paciente", "Propietario", "Examen / Estudio", "Prioridad", "Estado", "Médico Solicitante", "Observaciones"];
@@ -3284,11 +3338,11 @@ public class ReportExportService : IReportExportService
         int row = 4;
         foreach (var item in bandeja)
         {
-            ws.Cell(row, 1).Value = item.Secuencial;
+            ws.Cell(row, 1).Value = Numero(item.AreaOrigen == "LAB" ? "LABORATORIO" : "IMAGENOLOGIA", item.Secuencial);
             ws.Cell(row, 2).Value = item.AreaOrigen;
             ws.Cell(row, 3).Value = item.FechaTexto;
-            ws.Cell(row, 4).Value = item.IdOrden;
-            ws.Cell(row, 5).Value = item.Nhcl;
+            ws.Cell(row, 4).Value = Numero("ORDEN", item.IdOrden);
+            ws.Cell(row, 5).Value = Numero("NHCL", item.Nhcl);
             ws.Cell(row, 6).Value = item.Paciente;
             ws.Cell(row, 7).Value = item.Cliente;
             ws.Cell(row, 8).Value = item.Examen;
@@ -3310,8 +3364,10 @@ public class ReportExportService : IReportExportService
     // ========================================================================
     public async Task<byte[]> GenerarProformaConsolidadaPdfAsync(OrdenProformaResumenDto proforma)
     {
+        var CodigoVisible = await _folios.CodigosProductosAsync(proforma.Items.Select(x => x.CodigoItemBc));
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)proforma.IdOrden), ("NHCL", (int?)proforma.Nhcl) });
         var identidad = await _identidad.ObtenerAsync();
-        var qrBytes = GenerarCodigoQrPng($"EFORVETS-PROFORMA:{proforma.NumeroFacturaBc}|ORDEN:{proforma.IdOrden}|NHCL:{proforma.Nhcl}|TOTAL:{proforma.TotalGeneral:F2}");
+        var qrBytes = GenerarCodigoQrPng($"EFORVETS-PROFORMA:{proforma.NumeroFacturaBc}|ORDEN:{Numero("ORDEN", proforma.IdOrden)}|NHCL:{Numero("NHCL", proforma.Nhcl)}|TOTAL:{proforma.TotalGeneral:F2}|EMPRESA:{identidad.Nombre}");
         var itemsActivos = proforma.Items.Where(i => i.Seleccionado).ToList();
 
         return Document.Create(container =>
@@ -3339,7 +3395,7 @@ public class ReportExportService : IReportExportService
                     {
                         info.Item().Row(r =>
                         {
-                            r.RelativeItem().Text($"Orden Atención: #{proforma.IdOrden} | NHCL: #{proforma.Nhcl}").Bold();
+                            r.RelativeItem().Text($"Orden Atención: #{Numero("ORDEN", proforma.IdOrden)} | NHCL: #{Numero("NHCL", proforma.Nhcl)}").Bold();
                             r.RelativeItem().Text($"Paciente: {proforma.MascotaNombre} ({proforma.Especie})").Bold();
                         });
                         info.Item().PaddingTop(2).Row(r =>
@@ -3377,7 +3433,7 @@ public class ReportExportService : IReportExportService
                         foreach (var item in itemsActivos)
                         {
                             t.Cell().Border(0.5f).Padding(3).Text(item.OrigenModulo).FontSize(8);
-                            t.Cell().Border(0.5f).Padding(3).Text(item.CodigoItemBc).FontSize(8);
+                            t.Cell().Border(0.5f).Padding(3).Text(CodigoVisible(item.CodigoItemBc)).FontSize(8);
                             t.Cell().Border(0.5f).Padding(3).Text(item.DescripcionItem);
                             t.Cell().Border(0.5f).Padding(3).AlignRight().Text($"{item.Cantidad:N2}");
                             t.Cell().Border(0.5f).Padding(3).AlignRight().Text($"${item.PrecioUnitario:N2}");
@@ -3405,15 +3461,17 @@ public class ReportExportService : IReportExportService
         }).GeneratePdf();
     }
 
-    public byte[] GenerarProformaConsolidadaExcel(OrdenProformaResumenDto proforma)
+    public async Task<byte[]> GenerarProformaConsolidadaExcel(OrdenProformaResumenDto proforma)
     {
+        var CodigoVisible = await _folios.CodigosProductosAsync(proforma.Items.Select(x => x.CodigoItemBc));
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)proforma.IdOrden), ("NHCL", (int?)proforma.Nhcl) });
         using var wb = new XLWorkbook();
-        var ws = wb.Worksheets.Add($"Proforma_{proforma.IdOrden}");
+        var ws = wb.Worksheets.Add($"Proforma_{Numero("ORDEN", proforma.IdOrden)}");
 
         ws.Cell(1, 1).Value = $"e-ForVets - PROFORMA CONSOLIDADA ({proforma.NumeroFacturaBc})";
         ws.Range(1, 1, 1, 6).Merge().Style.Font.SetBold(true).Fill.SetBackgroundColor(XLColor.FromHtml("#1E3A8A")).Font.SetFontColor(XLColor.White);
 
-        ws.Cell(2, 1).Value = $"Orden: #{proforma.IdOrden} | NHCL: #{proforma.Nhcl} | Paciente: {proforma.MascotaNombre} | Cliente: {proforma.ClienteNombre} ({proforma.ClienteCedula})";
+        ws.Cell(2, 1).Value = $"Orden: #{Numero("ORDEN", proforma.IdOrden)} | NHCL: #{Numero("NHCL", proforma.Nhcl)} | Paciente: {proforma.MascotaNombre} | Cliente: {proforma.ClienteNombre} ({proforma.ClienteCedula})";
         ws.Range(2, 1, 2, 6).Merge().Style.Font.SetBold(true).Fill.SetBackgroundColor(XLColor.FromHtml("#DBEAFE"));
 
         string[] headers = ["Módulo Origen", "Código", "Descripción Servicio / Insumo", "Cantidad", "Precio Unitario", "Subtotal USD"];
@@ -3425,7 +3483,7 @@ public class ReportExportService : IReportExportService
         foreach (var item in proforma.Items.Where(i => i.Seleccionado))
         {
             ws.Cell(row, 1).Value = item.OrigenModulo;
-            ws.Cell(row, 2).Value = item.CodigoItemBc;
+            ws.Cell(row, 2).Value = CodigoVisible(item.CodigoItemBc);
             ws.Cell(row, 3).Value = item.DescripcionItem;
             ws.Cell(row, 4).Value = item.Cantidad;
             ws.Cell(row, 5).Value = item.PrecioUnitario;
@@ -3449,6 +3507,7 @@ public class ReportExportService : IReportExportService
     // ========================================================================
     public async Task<byte[]> GenerarAgendaCitasPdfAsync(List<CitaMedicaDto> citas, DateTime desde, DateTime hasta)
     {
+        var Numero = await ResolverFoliosAsync(citas.Select(x => ("NHCL", (int?)x.CiNhcl)));
         var identidad = await _identidad.ObtenerAsync();
         return Document.Create(container =>
         {
@@ -3490,7 +3549,7 @@ public class ReportExportService : IReportExportService
                     {
                         t.Cell().Border(0.5f).Padding(3).Text($"{c.CiFecha:yyyy-MM-dd}");
                         t.Cell().Border(0.5f).Padding(3).AlignCenter().Text(c.CiHora).Bold();
-                        t.Cell().Border(0.5f).Padding(3).Text($"{c.CiNombreMas} (#{c.CiNhcl})");
+                        t.Cell().Border(0.5f).Padding(3).Text($"{c.CiNombreMas} (#{Numero("NHCL", c.CiNhcl)})");
                         t.Cell().Border(0.5f).Padding(3).Text(c.CiNombre);
                         t.Cell().Border(0.5f).Padding(3).Text(c.CiTelefono);
                         t.Cell().Border(0.5f).Padding(3).Text(c.NombreMedico);
@@ -3512,6 +3571,7 @@ public class ReportExportService : IReportExportService
 
     public async Task<byte[]> GenerarPartesOperatoriosPdfAsync(List<ParteOperatorioResumenDto> partes, DateTime desde, DateTime hasta)
     {
+        var Numero = await ResolverFoliosAsync(partes.SelectMany(x => new (string, int?)[] { ("ORDEN", (int?)x.IdOrden), ("NHCL", (int?)x.Nhcl) }));
         var identidad = await _identidad.ObtenerAsync();
         return Document.Create(document => document.Page(page =>
         {
@@ -3544,7 +3604,7 @@ public class ReportExportService : IReportExportService
                 {
                     foreach (var value in new[]
                     {
-                        parte.Fecha.ToString("dd/MM/yyyy HH:mm"), $"{parte.IdOrden} / {parte.Nhcl}", parte.Paciente,
+                        parte.Fecha.ToString("dd/MM/yyyy HH:mm"), $"{Numero("ORDEN", parte.IdOrden)} / {Numero("NHCL", parte.Nhcl)}", parte.Paciente,
                         parte.Propietario, parte.Procedimiento, parte.Diagnostico
                     })
                         table.Cell().Border(.5f).Padding(4).Text(value ?? string.Empty);
@@ -3560,8 +3620,9 @@ public class ReportExportService : IReportExportService
 
     public async Task<byte[]> GenerarIStatPdfAsync(PacienteHeaderDto paciente, IStatDto istat, string? nombreMedico = null)
     {
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl), ("NHCL", (int?)istat.Nhcl), ("ISTAT", (int?)istat.Id) });
         var identidad = await _identidad.ObtenerAsync();
-        var qrBytes = GenerarCodigoQrPng($"EFORVETS-ISTAT|NHCL:{istat.Nhcl}|ID:{istat.Id}|FECHA:{istat.Fecha:yyyyMMddHHmm}");
+        var qrBytes = GenerarCodigoQrPng($"EFORVETS-ISTAT|NHCL:{Numero("NHCL", istat.Nhcl)}|ID:{Numero("ISTAT", istat.Id)}|FECHA:{istat.Fecha:yyyyMMddHHmm}|EMPRESA:{identidad.Nombre}");
         var medicoTratante = !string.IsNullOrWhiteSpace(nombreMedico) 
             ? nombreMedico 
             : (!string.IsNullOrWhiteSpace(istat.QuienIngresa) ? istat.QuienIngresa : "Médico Veterinario Tratante");
@@ -3616,7 +3677,7 @@ public class ReportExportService : IReportExportService
                         row.RelativeItem().Column(c =>
                         {
                             c.Item().Text("REPORTE OFICIAL DE GASOMETRÍA Y ELECTROLITOS CLÍNICOS (i-STAT)").Bold().FontSize(10.5f).FontColor(Colors.Grey.Darken3);
-                            c.Item().Text($"Fecha / Hora del Análisis: {istat.Fecha:dd/MM/yyyy HH:mm}   |   Registro #{istat.Id}").FontSize(8.5f).FontColor(Colors.Grey.Darken2);
+                            c.Item().Text($"Fecha / Hora del Análisis: {istat.Fecha:dd/MM/yyyy HH:mm}   |   Registro #{Numero("ISTAT", istat.Id)}").FontSize(8.5f).FontColor(Colors.Grey.Darken2);
                         });
                         row.ConstantItem(50).Image(qrBytes);
                     });
@@ -3627,13 +3688,13 @@ public class ReportExportService : IReportExportService
                         {
                             c.Item().Text(t => { t.Span("Paciente: ").Bold(); t.Span(paciente.PacienteNombre); });
                             c.Item().Text(t => { t.Span("Especie / Raza: ").Bold(); t.Span($"{paciente.Especie} / {paciente.Raza}"); });
-                            c.Item().Text(t => { t.Span("NHCL: ").Bold(); t.Span(paciente.Nhcl.ToString()); });
+                            c.Item().Text(t => { t.Span("NHCL: ").Bold(); t.Span(Numero("NHCL", paciente.Nhcl).ToString()); });
                         });
                         r.RelativeItem(2.2f).Column(c =>
                         {
                             c.Item().Text(t => { t.Span("Propietario: ").Bold(); t.Span(paciente.PropietarioNombre); });
                             c.Item().Text(t => { t.Span("Sexo / Edad: ").Bold(); t.Span($"{paciente.Sexo} / {paciente.EdadTexto}"); });
-                            c.Item().Text(t => { t.Span("Orden de Atención: ").Bold(); t.Span(paciente.OrdenAtencionId > 0 ? $"#{paciente.OrdenAtencionId}" : "Ambulatorio / Consulta"); });
+                            c.Item().Text(t => { t.Span("Orden de Atención: ").Bold(); t.Span(paciente.OrdenAtencionId > 0 ? $"#{Numero("ORDEN", paciente.OrdenAtencionId)}" : "Ambulatorio / Consulta"); });
                         });
                         r.RelativeItem(2f).Column(c =>
                         {
@@ -3732,8 +3793,9 @@ public class ReportExportService : IReportExportService
     // ========================================================================
     public async Task<byte[]> GenerarFichasMedicasLotePdfAsync(PacienteHeaderDto paciente, List<FichaLoteItemDto> lote)
     {
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl) }.Concat(lote.SelectMany(x => new (string,int?)[] { ("ORDEN", x.Ficha.MedOrden), ("NHCL", x.Ficha.MedNhcl) })));
         var identidad = await _identidad.ObtenerAsync();
-        var qrBytes = GenerarCodigoQrPng($"EFORVETS-LOTE-FICHAS|NHCL:{paciente.Nhcl}|TOTAL:{lote.Count}|FECHA:{DateTime.Now:yyyyMMdd}");
+        var qrBytes = GenerarCodigoQrPng($"EFORVETS-LOTE-FICHAS|NHCL:{Numero("NHCL", paciente.Nhcl)}|TOTAL:{lote.Count}|FECHA:{DateTime.Now:yyyyMMdd}|EMPRESA:{identidad.Nombre}");
 
         return Document.Create(container =>
         {
@@ -3753,13 +3815,13 @@ public class ReportExportService : IReportExportService
                         {
                             c.Item().Text("EXPEDIENTE CLÍNICO CONSOLIDADO — AUDITORÍA Y RECLAMO DE SEGUROS")
                                 .Bold().FontSize(10f).FontColor(Colors.Blue.Darken2);
-                            c.Item().Text($"Fecha de Emisión: {DateTime.Now:dd/MM/yyyy HH:mm}   |   Expediente Paciente NHCL #{paciente.Nhcl}")
+                            c.Item().Text($"Fecha de Emisión: {DateTime.Now:dd/MM/yyyy HH:mm}   |   Expediente Paciente NHCL #{Numero("NHCL", paciente.Nhcl)}")
                                 .FontSize(7.5f).FontColor(Colors.Grey.Darken2);
                         });
                         row.ConstantItem(50).AlignRight().Column(colQr =>
                         {
                             colQr.Item().Border(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(2).Image(qrBytes);
-                            colQr.Item().AlignCenter().Text($"EXP #{paciente.Nhcl}").Bold().FontSize(6.5f).FontColor(Colors.Grey.Darken2);
+                            colQr.Item().AlignCenter().Text($"EXP #{Numero("NHCL", paciente.Nhcl)}").Bold().FontSize(6.5f).FontColor(Colors.Grey.Darken2);
                         });
                     });
 
@@ -3769,7 +3831,7 @@ public class ReportExportService : IReportExportService
                         r.RelativeItem(2.2f).Column(c =>
                         {
                             c.Item().Text(t => { t.Span("PACIENTE: ").Bold().FontSize(7.5f).FontColor(Colors.Blue.Darken4); t.Span(paciente.PacienteNombre).Bold().FontSize(8.5f); });
-                            c.Item().Text(t => { t.Span("NHCL: ").Bold().FontSize(7.5f); t.Span($"#{paciente.Nhcl}").Bold().FontColor(Colors.Blue.Darken3); });
+                            c.Item().Text(t => { t.Span("NHCL: ").Bold().FontSize(7.5f); t.Span($"#{Numero("NHCL", paciente.Nhcl)}").Bold().FontColor(Colors.Blue.Darken3); });
                             c.Item().Text(t => { t.Span("Especie / Raza: ").Bold().FontSize(7.5f); t.Span($"{paciente.Especie} / {paciente.Raza}").FontSize(7.5f); });
                             c.Item().Text(t => { t.Span("Sexo / Edad: ").Bold().FontSize(7.5f); t.Span($"{paciente.Sexo} / {paciente.EdadTexto}").FontSize(7.5f); });
                         });
@@ -3855,7 +3917,7 @@ public class ReportExportService : IReportExportService
 
                             table.Cell().Background(bg).Border(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(2.5f).AlignCenter().Text(index.ToString()).FontSize(7f);
                             table.Cell().Background(bg).Border(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(2.5f).Text(it.Ficha.MedFecha.ToString("dd/MM/yyyy HH:mm")).FontSize(7f);
-                            table.Cell().Background(bg).Border(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(2.5f).AlignCenter().Text($"#{it.Ficha.MedOrden}").Bold().FontSize(7f).FontColor(Colors.Blue.Darken3);
+                            table.Cell().Background(bg).Border(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(2.5f).AlignCenter().Text($"#{Numero("ORDEN", it.Ficha.MedOrden)}").Bold().FontSize(7f).FontColor(Colors.Blue.Darken3);
                             table.Cell().Background(bg).Border(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(2.5f).Text(string.IsNullOrWhiteSpace(it.Ficha.UserNombre) ? "Médico Tratante" : it.Ficha.UserNombre).FontSize(7f);
                             table.Cell().Background(bg).Border(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(2.5f).Text(it.Ficha.MedMotivo ?? "—").FontSize(7f);
                             table.Cell().Background(bg).Border(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(2.5f).Text(diags).FontSize(6.8f);
@@ -3887,7 +3949,7 @@ public class ReportExportService : IReportExportService
 
                 page.Footer().Row(r =>
                 {
-                    r.RelativeItem().Text($"e-ForVets — Expediente Clínico Consolidado | NHCL: {paciente.Nhcl}").FontSize(7f).FontColor(Colors.Grey.Darken1);
+                    r.RelativeItem().Text($"e-ForVets — Expediente Clínico Consolidado | NHCL: {Numero("NHCL", paciente.Nhcl)}").FontSize(7f).FontColor(Colors.Grey.Darken1);
                     r.RelativeItem().AlignRight().Text(t =>
                     {
                         t.DefaultTextStyle(s => s.FontSize(7f).FontColor(Colors.Grey.Darken1));
@@ -3903,11 +3965,11 @@ public class ReportExportService : IReportExportService
             foreach (var item in lote.OrderBy(x => x.Ficha.MedFecha))
             {
                 var f = item.Ficha;
-                var qrItem = GenerarCodigoQrPng($"EFORVETS-FICHAMEDICA|ORDEN:{f.MedOrden}|NHCL:{f.MedNhcl}|FECHA:{f.MedFecha:yyyyMMdd}");
+                var qrItem = GenerarCodigoQrPng($"EFORVETS-FICHAMEDICA|ORDEN:{Numero("ORDEN", f.MedOrden)}|NHCL:{Numero("NHCL", f.MedNhcl)}|FECHA:{f.MedFecha:yyyyMMdd}|EMPRESA:{identidad.Nombre}");
 
                 container.Page(page =>
                 {
-                    ComponerPaginaFichaMedica(page, identidad, paciente, f, item.Diagnosticos, item.Receta, qrItem, $"EXPEDIENTE CLÍNICO — ATENCIÓN #{f.MedOrden}");
+                    ComponerPaginaFichaMedica(page, identidad, paciente, f, item.Diagnosticos, item.Receta, qrItem, Numero, $"EXPEDIENTE CLÍNICO — ATENCIÓN #{Numero("ORDEN", f.MedOrden)}");
                 });
             }
         }).GeneratePdf();

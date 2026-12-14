@@ -1,3 +1,4 @@
+@inject FoliosEmpresaService Folios
 @inject ILaboratorioImagenService LabService
 @inject IConsultaExternaService ConsultaService
 @inject IKardexService KardexService
@@ -22,7 +23,7 @@
                 @if (ModoModal)
                 {
                     <div id="orden-activa-imagenologia" class="form-control form-control-sm bg-light text-dark fw-semibold">
-                        #@IdOrden @(string.IsNullOrWhiteSpace(Paciente?.PacienteNombre) ? "" : $"| {Paciente.PacienteNombre} ")@(Nhcl > 0 ? $"(NHCL {Nhcl})" : "")
+                        #<FolioEmpresa Entidad="ORDEN" Id="@(IdOrden)" /> @(string.IsNullOrWhiteSpace(Paciente?.PacienteNombre) ? "" : $"| {Paciente.PacienteNombre} ")@(Nhcl > 0 ? $"(NHCL {Nhcl})" : "")
                     </div>
                 }
                 else
@@ -31,11 +32,11 @@
                         <option value="0" disabled>Seleccione paciente / orden</option>
                         @if (IdOrden > 0 && !OrdenesActivas.Any(x => x.IdOrdenAtencion == IdOrden))
                         {
-                            <option value="@IdOrden">#@IdOrden | @Paciente?.PacienteNombre (NHCL @Nhcl)</option>
+                            <option value="@IdOrden">#<FolioEmpresa Entidad="ORDEN" Id="@(IdOrden)" /> | @Paciente?.PacienteNombre (NHCL <FolioEmpresa Entidad="NHCL" Id="@(Nhcl)" />)</option>
                         }
                         @foreach (var orden in OrdenesActivas)
                         {
-                            <option value="@orden.IdOrdenAtencion">#@orden.IdOrdenAtencion | @orden.Paciente (NHCL @orden.Nhcl)</option>
+                            <option value="@orden.IdOrdenAtencion">#<FolioEmpresa Entidad="ORDEN" Id="@(orden.IdOrdenAtencion)" /> | @orden.Paciente (NHCL <FolioEmpresa Entidad="NHCL" Id="@(orden.Nhcl)" />)</option>
                         }
                     </select>
                 }
@@ -75,7 +76,7 @@
                 <BuscadorOrdenClinica @bind-Orden="IdOrdenInput" @bind-Nhcl="NhclInput" OnBuscar="CargarPorInputAsync" MostrarTextoBoton="false" />
                 @if (Paciente != null)
                 {
-                    <small>Orden #@IdOrden · NHCL #@Paciente.Nhcl</small>
+                    <small>Orden #<FolioEmpresa Entidad="ORDEN" Id="@(IdOrden)" /> · NHCL #<FolioEmpresa Entidad="NHCL" Id="@(Paciente.Nhcl)" /></small>
                 }
             </div>
         </div>
@@ -150,7 +151,7 @@
                                     <input class="form-check-input me-2" type="checkbox" id="chk_rx_@est.CodigoProd" @bind="est.Seleccionado" />
                                     <label class="form-check-label fw-semibold" for="chk_rx_@est.CodigoProd">
                                         <span class="badge @(est.Categoria == "ECOS" ? "bg-info text-dark" : "bg-secondary") me-1">@est.Categoria</span>
-                                        [@est.CodigoProd] @est.Descripcion
+                                        [@(est.IdEfact != est.CodigoProd && !string.IsNullOrWhiteSpace(est.IdEfact) ? est.IdEfact : "—")] @est.Descripcion
                                     </label>
                                 </div>
                                 <span class="badge bg-white text-dark border">$@est.PrecioUnitario.ToString("N2")</span>
@@ -169,7 +170,7 @@
         <div class="col-lg-8">
             <div class="diagnostic-orders-panel h-100">
                 <div class="diagnostic-orders-section">
-                    <h2><i class="bi bi-card-checklist me-1"></i>Estudios de Imagenología en la Orden #@IdOrden</h2>
+                    <h2><i class="bi bi-card-checklist me-1"></i>Estudios de Imagenología en la Orden #<FolioEmpresa Entidad="ORDEN" Id="@(IdOrden)" /></h2>
                     <span class="badge diagnostic-orders-total">Total Estimado: $@OrdenesActuales.Sum(x => x.Precio * x.Cantidad).ToString("N2")</span>
                 </div>
                 <div class="diagnostic-orders-body">
@@ -206,7 +207,7 @@
                                 @foreach (var item in OrdenesActuales)
                                 {
                                     <tr>
-                                        <td class="fw-bold">@item.CodigoProd</td>
+                                        <td class="fw-bold">@(item.IdEfact != item.CodigoProd && !string.IsNullOrWhiteSpace(item.IdEfact) ? item.IdEfact : "—")</td>
                                         <td class="fw-semibold">@item.DescripcionEstudio</td>
                                         <td>
                                             <input type="number" min="1" class="form-control form-control-sm py-0 text-center" @bind="item.Cantidad" />
@@ -419,7 +420,7 @@
         ObservacionDefault = string.Empty;
         OrdenesActuales = await LabService.ObtenerOrdenesImagenAsync(IdOrden, Nhcl);
         EsError = false;
-        MensajeAlerta = $"Se agregaron {seleccionados.Count} estudio(s) de imagen a la Orden #{IdOrden}.";
+        MensajeAlerta = $"Se agregaron {seleccionados.Count} estudio(s) de imagen a la Orden #{await Folios.MostrarAsync("ORDEN", IdOrden)}.";
     }
 
     private async Task GuardarCambiosOrdenAsync()
@@ -427,7 +428,7 @@
         int idUser = Session.CurrentUser?.UserNumero ?? 1;
         await LabService.ActualizarOrdenesImagenAsync(IdOrden, OrdenesActuales, idUser);
         EsError = false;
-        MensajeAlerta = $"Orden de Imagenología #{IdOrden} actualizada correctamente.";
+        MensajeAlerta = $"Orden de Imagenología #{await Folios.MostrarAsync("ORDEN", IdOrden)} actualizada correctamente.";
     }
 
     private async Task EliminarEstudioOrdenAsync(int sec)
@@ -446,6 +447,6 @@
             return;
         }
         var pdfBytes = await ReportService.GenerarOrdenImagenPdfAsync(pac, OrdenesActuales, DiagnosticosOrden);
-        await JS.InvokeVoidAsync("descargarArchivoBase64", $"PedidoImagenologia_Orden_{IdOrden}.pdf", "application/pdf", Convert.ToBase64String(pdfBytes));
+        await JS.InvokeVoidAsync("descargarArchivoBase64", $"PedidoImagenologia_Orden_{await Folios.MostrarAsync("ORDEN", IdOrden)}.pdf", "application/pdf", Convert.ToBase64String(pdfBytes));
     }
 }

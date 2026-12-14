@@ -122,8 +122,9 @@ public class ProductosController : ControllerBase
             });
         }
         cotizacion.TotalEstimado = cotizacion.Detalles.Sum(x => x.TotalLinea);
-        _db.Cotizaciones.Add(cotizacion);
-        await _db.SaveChangesAsync();
+        var empresa = EmpresaActual > 0 ? EmpresaActual : await AlcanceCuentaVeterinaria.ObtenerEmpresaDocumentosAsync(_db, userId);
+        if (userId > 1_000_000 && empresa <= 0) return BadRequest("No se pudo identificar la empresa de la proforma.");
+        await CotizacionSchemaService.GuardarNuevaAsync(_db, cotizacion, empresa);
         return Ok(new { cotizacion.Id });
     }
 

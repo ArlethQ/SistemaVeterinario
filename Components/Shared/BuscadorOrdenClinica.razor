@@ -1,6 +1,7 @@
 @inject IKardexService KardexService
 @inject IAdmisionFacturacionService AdmisionService
 @inject ILogger<BuscadorOrdenClinica> Logger
+@inject FoliosEmpresaService Folios
 
 <div class="position-relative d-inline-block buscador-orden-clinica" style="width: auto;">
     <div class="input-group input-group-sm" style="width: auto;">
@@ -28,10 +29,10 @@
                     <div class="text-truncate me-2">
                         @if (item.OrdenAtencionId > 0)
                         {
-                            <strong class="text-primary">#@item.OrdenAtencionId</strong>
+                            <strong class="text-primary">#<FolioEmpresa Entidad="ORDEN" Id="@(item.OrdenAtencionId)" /></strong>
                             <span class="text-muted"> · </span>
                         }
-                        <span class="fw-semibold">NHCL #@item.Nhcl</span>
+                        <span class="fw-semibold">NHCL #<FolioEmpresa Entidad="NHCL" Id="@(item.Nhcl)" /></span>
                         <span> — @item.Paciente</span>
                         @if (item.OrdenAtencionId == 0)
                         {
@@ -76,26 +77,32 @@
     private bool _mostrarSugerencias;
     private List<OrdenActivaResumenDto> _sugerencias = [];
 
-    protected override void OnParametersSet()
+    protected override async Task OnParametersSetAsync()
     {
         if (Orden != _ultimoOrdenParam)
         {
             _ultimoOrdenParam = Orden;
-            _textoOrden = Orden > 0 ? Orden.ToString() : string.Empty;
+            var id = Orden;
+            var folio = await Folios.ObtenerAsync("ORDEN", id);
+            if (_ultimoOrdenParam == id) _textoOrden = folio?.ToString() ?? string.Empty;
         }
 
         if (Nhcl != _ultimoNhclParam)
         {
             _ultimoNhclParam = Nhcl;
-            _textoNhcl = Nhcl > 0 ? Nhcl.ToString() : string.Empty;
+            var id = Nhcl;
+            var folio = await Folios.ObtenerAsync("NHCL", id);
+            if (_ultimoNhclParam == id) _textoNhcl = folio?.ToString() ?? string.Empty;
         }
     }
 
     private async Task OnOrdenInputAsync(string? texto)
     {
         _textoOrden = texto ?? string.Empty;
-        if (int.TryParse(_textoOrden, out int ordenVal))
+        if (long.TryParse(_textoOrden, out long folio))
         {
+            var ordenVal = await Folios.ResolverIdAsync("ORDEN", folio);
+            if (_textoOrden != texto) return;
             _ultimoOrdenParam = ordenVal;
             await OrdenChanged.InvokeAsync(ordenVal);
         }
@@ -111,8 +118,10 @@
     private async Task OnNhclInputAsync(string? texto)
     {
         _textoNhcl = texto ?? string.Empty;
-        if (int.TryParse(_textoNhcl, out int nhclVal))
+        if (long.TryParse(_textoNhcl, out long folio))
         {
+            var nhclVal = await Folios.ResolverIdAsync("NHCL", folio);
+            if (_textoNhcl != texto) return;
             _ultimoNhclParam = nhclVal;
             await NhclChanged.InvokeAsync(nhclVal);
         }
@@ -187,8 +196,8 @@
         Nhcl = item.Nhcl;
         _ultimoOrdenParam = Orden;
         _ultimoNhclParam = Nhcl;
-        _textoOrden = Orden > 0 ? Orden.ToString() : string.Empty;
-        _textoNhcl = Nhcl > 0 ? Nhcl.ToString() : string.Empty;
+        _textoOrden = (await Folios.ObtenerAsync("ORDEN", Orden))?.ToString() ?? string.Empty;
+        _textoNhcl = (await Folios.ObtenerAsync("NHCL", Nhcl))?.ToString() ?? string.Empty;
 
         await OrdenChanged.InvokeAsync(Orden);
         await NhclChanged.InvokeAsync(Nhcl);

@@ -1,6 +1,7 @@
 @page "/consulta/fichamedica"
 @page "/consulta/fichamedica/{IdOrden:int}/{Nhcl:int}"
 @page "/consulta/fichamedica/paciente/{Nhcl:int}"
+@inject FoliosEmpresaService Folios
 @inject IConsultaExternaService ConsultaService
 @inject IKardexService KardexService
 @inject IAdmisionFacturacionService AdmisionService
@@ -113,7 +114,7 @@
         <div class="soap-orders" hidden="@(!_verHistorial)">
             <HistorialOrdenesSoap @key="@(Paciente?.Nhcl ?? (HistorialNhcl ?? 0))" @ref="_historialSoap"
                                   NhclActual="@(Paciente?.Nhcl ?? (HistorialNhcl ?? 0))"
-                                  NombreActual="@(Paciente?.PacienteNombre ?? (HistorialNhcl > 0 ? $"NHCL #{HistorialNhcl}" : null))"
+                                  NombreActual="@Paciente?.PacienteNombre"
                                   OrdenActual="@IdOrden" OrdenActualCerrada="@_ordenActualCerrada" OrdenesActuales="@_historialOrdenes" ErrorActual="@_errorHistorialOrdenes" RolUsuario="@Session.TipoUser" IdUsuario="@Session.IdUser" AbrirOrden="AbrirOrdenHistorialAsync" />
         </div>
     }
@@ -1791,7 +1792,7 @@
                 {
                     IdOrden = IdOrden,
                     Nhcl = Nhcl,
-                    Mascota = Paciente?.PacienteNombre ?? $"Orden #{IdOrden}"
+                    Mascota = Paciente?.PacienteNombre ?? "Paciente"
                 };
             }
 
@@ -3276,7 +3277,7 @@
             FiltrarServiciosCategoria();
 
             _errorServicio = false;
-            _mensajeServicio = $"Servicio de {_categoriaServicio} agregado a la orden #{ordenTarget}.";
+            _mensajeServicio = $"Servicio de {_categoriaServicio} agregado a la orden #{await Folios.MostrarAsync("ORDEN", ordenTarget)}.";
         }
         catch (Exception ex)
         {

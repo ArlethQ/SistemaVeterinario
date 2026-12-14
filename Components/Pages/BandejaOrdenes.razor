@@ -1,4 +1,5 @@
 @page "/kardex/ordenes"
+@inject FoliosEmpresaService Folios
 @inject IHospitalizacionService HospService
 @inject IdentidadDocumentosService IdentidadDocumentos
 @inject IGestionMigradaService GestionService
@@ -93,7 +94,7 @@
                                         <i class="bi bi-calendar3 bandeja-dato-icon" aria-hidden="true"></i><strong>@item.FechaOrden.ToString("dd/MM/yyyy")</strong><br />
                                         <span class="text-muted">@item.FechaOrden.ToString("HH:mm")</span>
                                     </td>
-                                    <td class="fw-semibold text-primary">#@item.OrdenAtencionId</td>
+                                    <td class="fw-semibold text-primary">#<FolioEmpresa Entidad="ORDEN" Id="@(item.OrdenAtencionId)" /></td>
                                     <td>
                                         <div class="d-flex align-items-center gap-2">
                                             <span class="hosp-avatar">
@@ -108,7 +109,7 @@
                                             </span>
                                             <div>
                                                 <div class="fw-semibold">@item.Paciente</div>
-                                                <small class="text-muted">NHCL #@item.Nhcl · @item.Sexo</small>
+                                                <small class="text-muted">NHCL #<FolioEmpresa Entidad="NHCL" Id="@(item.Nhcl)" /> · @item.Sexo</small>
                                             </div>
                                         </div>
                                     </td>
@@ -198,8 +199,8 @@
                                             </div>
                                         </div>
                                     </td>
-                                    <td><span class="fw-bold text-primary">#@item.OrdenAtencionId</span></td>
-                                    <td class="small">@item.Nhcl</td>
+                                    <td><span class="fw-bold text-primary">#<FolioEmpresa Entidad="ORDEN" Id="@(item.OrdenAtencionId)" /></span></td>
+                                    <td class="small"><FolioEmpresa Entidad="NHCL" Id="@item.Nhcl" /></td>
                                     <td class="small"><i class="bi bi-person bandeja-dato-icon" aria-hidden="true"></i>@item.Cliente</td>
                                     <td class="small">
                                         <div><i class="bi bi-person-badge bandeja-dato-icon" aria-hidden="true"></i>@item.Medico</div>
@@ -259,7 +260,7 @@
             <span class="bandeja-hero-icon" aria-hidden="true"><i class="bi bi-hospital"></i></span>
             <div class="flex-grow-1">
                 <h2 class="h5 fw-bold mb-1" id="bandejaIngresoTitulo">@(ordenIngreso.YaIngresado ? "Editar ingreso" : "Iniciar ingreso")</h2>
-                <div class="small">@ordenIngreso.Paciente · Orden #@ordenIngreso.OrdenAtencionId · NHCL #@ordenIngreso.Nhcl</div>
+                <div class="small">@ordenIngreso.Paciente · Orden #<FolioEmpresa Entidad="ORDEN" Id="@(ordenIngreso.OrdenAtencionId)" /> · NHCL #<FolioEmpresa Entidad="NHCL" Id="@(ordenIngreso.Nhcl)" /></div>
             </div>
             <button type="button" class="btn-close" autofocus aria-label="Cerrar" disabled="@IngresoOcupado" @onclick="CancelarIngresoAsync"></button>
         </header>
@@ -556,7 +557,7 @@
                 </button>
                 <div>
                     <small class="text-uppercase fw-bold text-muted">
-                        NHCL #@_ordenModal.Nhcl · @_ordenModal.Especie · @_ordenModal.Sexo · Tutor: @_ordenModal.Cliente
+                        NHCL #<FolioEmpresa Entidad="NHCL" Id="@(_ordenModal.Nhcl)" /> · @_ordenModal.Especie · @_ordenModal.Sexo · Tutor: @_ordenModal.Cliente
                     </small>
                     <h5 class="mb-0 fw-bold text-dark">Expediente del paciente: @_ordenModal.Paciente</h5>
                 </div>
@@ -593,7 +594,7 @@
                 </div>
 
                 <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-2">
-                    <i class="bi bi-file-earmark-medical me-1"></i>Orden #@_ordenModal.OrdenAtencionId
+                    <i class="bi bi-file-earmark-medical me-1"></i>Orden #<FolioEmpresa Entidad="ORDEN" Id="@(_ordenModal.OrdenAtencionId)" />
                 </span>
                 @if (!string.IsNullOrWhiteSpace(_ordenModal.JaulaCodigo))
                 {
@@ -675,7 +676,7 @@
                                     <div class="flex-grow-1">
                                         <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
                                             <h4 class="h5 mb-0 fw-bold text-dark">@_ordenModal.Paciente</h4>
-                                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle">NHCL #@_ordenModal.Nhcl</span>
+                                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle">NHCL #<FolioEmpresa Entidad="NHCL" Id="@(_ordenModal.Nhcl)" /></span>
                                             <span class="badge @ClaseTipoAtencion(_ordenModal)">@_ordenModal.TipoAtencionTexto</span>
                                             @if (_ordenModal.RequiereHospitalizacion)
                                             {
@@ -956,7 +957,7 @@
                         {
                             <div class="alert alert-info py-2 px-3 mb-2 small d-flex align-items-center gap-2">
                                 <i class="bi bi-info-circle-fill"></i>
-                                <span>Mostrando la última anamnesis registrada del paciente (<strong>Orden #@ordenSoapVer</strong>).</span>
+                                <span>Mostrando la última anamnesis registrada del paciente (<strong>Orden #<FolioEmpresa Entidad="ORDEN" Id="@(ordenSoapVer)" /></strong>).</span>
                             </div>
                         }
                         <FichaMedica @key="(ordenSoapVer, _pestanaModuloActiva)"
@@ -2236,7 +2237,7 @@
             await Task.WhenAll(CargarColaAsync(), CargarJaulasAsync());
 
             await CerrarPanelIngresoAsync();
-            _mensajeAlerta = $"Ingreso guardado para {pacienteNombre} (Orden #{ordenId}).";
+            _mensajeAlerta = $"Ingreso guardado para {pacienteNombre} (Orden #{await Folios.MostrarAsync("ORDEN", ordenId)}).";
         }
         catch (Exception ex)
         {

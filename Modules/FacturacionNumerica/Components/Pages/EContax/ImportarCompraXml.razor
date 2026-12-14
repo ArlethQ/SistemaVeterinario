@@ -2041,7 +2041,7 @@
             _ = CargarDatosRetencionEnSegundoPlanoAsync(cargarLiquidaciones: true, cargarCatalogos: true);
             if (!esError)
             {
-                mensaje = $"Liquidacion de compra #{LiquidacionInicialId.Value} autorizada. Ya puedes completar y emitir la retencion.";
+                mensaje = $"Liquidación de compra {preview?.Secuencial} autorizada. Ya puedes completar y emitir la retencion.";
                 MostrarAvisoRapidoRetencion(mensaje);
             }
             return;
@@ -4344,12 +4344,12 @@
             }
             else
             {
-                mensajeResultado = $"Compra #{codFactura} guardada correctamente.";
+                mensajeResultado = $"Compra {preview.Secuencial} guardada correctamente.";
             }
 
             mensaje = preview.Retenciones.Any()
-                ? $"Compra #{codFactura} guardada correctamente. La retención manual quedó generada con XML y PDF."
-                : $"Compra #{codFactura} guardada correctamente.";
+                ? $"Compra {preview.Secuencial} guardada correctamente. La retención manual quedó generada con XML y PDF."
+                : $"Compra {preview.Secuencial} guardada correctamente.";
 
             mensaje = mensajeResultado;
             esError = esErrorResultado;

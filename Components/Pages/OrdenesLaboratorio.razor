@@ -1,3 +1,4 @@
+@inject FoliosEmpresaService Folios
 @inject ILaboratorioImagenService LabService
 @inject IConsultaExternaService ConsultaService
 @inject IKardexService KardexService
@@ -22,7 +23,7 @@
                 @if (ModoModal)
                 {
                     <div id="orden-activa-laboratorio" class="form-control form-control-sm bg-light text-dark fw-semibold">
-                        #@IdOrden @(string.IsNullOrWhiteSpace(Paciente?.PacienteNombre) ? "" : $"| {Paciente.PacienteNombre} ")@(Nhcl > 0 ? $"(NHCL {Nhcl})" : "")
+                        #<FolioEmpresa Entidad="ORDEN" Id="@(IdOrden)" /> @(string.IsNullOrWhiteSpace(Paciente?.PacienteNombre) ? "" : $"| {Paciente.PacienteNombre} ")@(Nhcl > 0 ? $"(NHCL {Nhcl})" : "")
                     </div>
                 }
                 else
@@ -31,11 +32,11 @@
                         <option value="0" disabled>Seleccione paciente / orden</option>
                         @if (IdOrden > 0 && !OrdenesActivas.Any(x => x.IdOrdenAtencion == IdOrden))
                         {
-                            <option value="@IdOrden">#@IdOrden | @Paciente?.PacienteNombre (NHCL @Nhcl)</option>
+                            <option value="@IdOrden">#<FolioEmpresa Entidad="ORDEN" Id="@(IdOrden)" /> | @Paciente?.PacienteNombre (NHCL <FolioEmpresa Entidad="NHCL" Id="@(Nhcl)" />)</option>
                         }
                         @foreach (var orden in OrdenesActivas)
                         {
-                            <option value="@orden.IdOrdenAtencion">#@orden.IdOrdenAtencion | @orden.Paciente (NHCL @orden.Nhcl)</option>
+                            <option value="@orden.IdOrdenAtencion">#<FolioEmpresa Entidad="ORDEN" Id="@(orden.IdOrdenAtencion)" /> | @orden.Paciente (NHCL <FolioEmpresa Entidad="NHCL" Id="@(orden.Nhcl)" />)</option>
                         }
                     </select>
                 }
@@ -75,7 +76,7 @@
                 <BuscadorOrdenClinica @bind-Orden="IdOrdenInput" @bind-Nhcl="NhclInput" OnBuscar="CargarPorInputAsync" MostrarTextoBoton="false" />
                 @if (Paciente != null)
                 {
-                    <small>Orden #@IdOrden · NHCL #@Paciente.Nhcl</small>
+                    <small>Orden #<FolioEmpresa Entidad="ORDEN" Id="@(IdOrden)" /> · NHCL #<FolioEmpresa Entidad="NHCL" Id="@(Paciente.Nhcl)" /></small>
                 }
             </div>
         </div>
@@ -179,7 +180,7 @@
                                     <div>
                                         <input class="form-check-input me-2" type="checkbox" id="chk_@p.CodigoProd" @bind="p.Seleccionado" />
                                         <label class="form-check-label fw-semibold" for="chk_@p.CodigoProd">
-                                            [@p.CodigoProd] @p.Descripcion
+                                            [@(p.IdEfact != p.CodigoProd && !string.IsNullOrWhiteSpace(p.IdEfact) ? p.IdEfact : "—")] @p.Descripcion
                                         </label>
                                     </div>
                                     <span class="badge bg-white text-dark border">$@p.PrecioUnitario.ToString("N2")</span>
@@ -286,7 +287,7 @@
         <div class="col-lg-8">
             <div class="diagnostic-orders-panel h-100">
                 <div class="diagnostic-orders-section">
-                    <h2><i class="bi bi-list-check me-1"></i>Pruebas de Laboratorio Solicitadas en la Orden #@IdOrden</h2>
+                    <h2><i class="bi bi-list-check me-1"></i>Pruebas de Laboratorio Solicitadas en la Orden #<FolioEmpresa Entidad="ORDEN" Id="@(IdOrden)" /></h2>
                     <span class="badge diagnostic-orders-total">Total Estimado: $@OrdenesActuales.Sum(x => x.Precio * x.Cantidad).ToString("N2")</span>
                 </div>
                 <div class="diagnostic-orders-body">
@@ -316,14 +317,14 @@
                                 {
                                     <tr>
                                         <td colspan="7" class="text-center text-muted py-4">
-                                            Seleccione una o más pruebas del catálogo izquierdo para anexarlas a la orden #@IdOrden.
+                                            Seleccione una o más pruebas del catálogo izquierdo para anexarlas a la orden #<FolioEmpresa Entidad="ORDEN" Id="@(IdOrden)" />.
                                         </td>
                                     </tr>
                                 }
                                 @foreach (var item in OrdenesActuales)
                                 {
                                     <tr class="@(item.Prioridad == "Emergente" ? "table-danger" : "")">
-                                        <td class="fw-bold">@item.CodigoProd</td>
+                                        <td class="fw-bold">@(item.IdEfact != item.CodigoProd && !string.IsNullOrWhiteSpace(item.IdEfact) ? item.IdEfact : "—")</td>
                                         <td class="fw-semibold">@item.DescripcionExamen</td>
                                         <td>
                                             <select class="form-select form-select-sm py-0" @bind="item.Prioridad">
@@ -440,7 +441,7 @@
                                             <span class="d-flex align-items-center gap-2 min-w-0">
                                                 <input type="checkbox" class="form-check-input m-0" checked="@marcada"
                                                        @onchange="@(e => TogglePruebaCombo(p.CodigoProd, e.Value is bool b && b))" />
-                                                <span class="fw-semibold text-truncate">[@p.CodigoProd] @p.Descripcion</span>
+                                                <span class="fw-semibold text-truncate">[@(p.IdEfact != p.CodigoProd && !string.IsNullOrWhiteSpace(p.IdEfact) ? p.IdEfact : "—")] @p.Descripcion</span>
                                             </span>
                                             <span class="badge bg-white text-dark border text-nowrap">$@p.PrecioUnitario.ToString("N2")</span>
                                         </label>
@@ -714,7 +715,7 @@
         ObservacionMuestraDefault = string.Empty;
         OrdenesActuales = await LabService.ObtenerOrdenesLaboratorioAsync(IdOrden, Nhcl);
         EsError = false;
-        MensajeAlerta = $"Se agregaron {seleccionadas.Count} prueba(s) a la Orden #{IdOrden}.";
+        MensajeAlerta = $"Se agregaron {seleccionadas.Count} prueba(s) a la Orden #{await Folios.MostrarAsync("ORDEN", IdOrden)}.";
     }
 
     private async Task GuardarCambiosOrdenAsync()
@@ -722,7 +723,7 @@
         int idUser = Session.CurrentUser?.UserNumero ?? 1;
         await LabService.ActualizarOrdenesLaboratorioAsync(IdOrden, OrdenesActuales, idUser);
         EsError = false;
-        MensajeAlerta = $"Orden de Laboratorio #{IdOrden} actualizada y marcada como Procesada.";
+        MensajeAlerta = $"Orden de Laboratorio #{await Folios.MostrarAsync("ORDEN", IdOrden)} actualizada y marcada como Procesada.";
     }
 
     private async Task EliminarPruebaOrdenAsync(int sec)
@@ -741,7 +742,7 @@
             return;
         }
         var pdfBytes = await ReportService.GenerarOrdenLaboratorioPdfAsync(pac, OrdenesActuales, DiagnosticosOrden);
-        await JS.InvokeVoidAsync("descargarArchivoBase64", $"PedidoLaboratorio_Orden_{IdOrden}.pdf", "application/pdf", Convert.ToBase64String(pdfBytes));
+        await JS.InvokeVoidAsync("descargarArchivoBase64", $"PedidoLaboratorio_Orden_{await Folios.MostrarAsync("ORDEN", IdOrden)}.pdf", "application/pdf", Convert.ToBase64String(pdfBytes));
     }
 
     // ===== COMBOS / PERFILES DE LABORATORIO =====
@@ -902,8 +903,8 @@
             OrdenesActuales = await LabService.ObtenerOrdenesLaboratorioAsync(IdOrden, Nhcl);
             EsError = false;
             MensajeAlerta = omitidas > 0
-                ? $"Orden de exámenes «{perfil.Nombre}»: se agregaron {agregadas} examen(es) a la Orden #{IdOrden} ({omitidas} ya estaban en la orden)."
-                : $"Orden de exámenes «{perfil.Nombre}»: se agregaron los {agregadas} examen(es) a la Orden #{IdOrden}.";
+                ? $"Orden de exámenes «{perfil.Nombre}»: se agregaron {agregadas} examen(es) a la Orden #{await Folios.MostrarAsync("ORDEN", IdOrden)} ({omitidas} ya estaban en la orden)."
+                : $"Orden de exámenes «{perfil.Nombre}»: se agregaron los {agregadas} examen(es) a la Orden #{await Folios.MostrarAsync("ORDEN", IdOrden)}.";
         }
         finally
         {

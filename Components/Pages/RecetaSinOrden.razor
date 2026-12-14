@@ -1,3 +1,4 @@
+@inject FoliosEmpresaService Folios
 @inject IConsultaExternaService ConsultaService
 @inject IReportExportService ReportService
 @inject IEFactCatalogService EFactCatalog
@@ -22,7 +23,7 @@
             <EnviarRecetaCorreo @key="(cabecera.IdFicha, cabecera.Nhcl)" @ref="_envioCorreoReceta" ControladoExternamente="true" Paciente="@cabecera.Paciente"
                                 Destinatario="@(paciente?.Nhcl == cabecera.Nhcl && paciente.IdCliente == cabecera.IdCliente ? paciente.Email : null)"
                                 Tutor="@cabecera.Cliente" Empresa="@cabecera.EmpresaEmisora"
-                                Referencia="@($"Receta #{cabecera.IdFicha}")" Fecha="@cabecera.Fecha"
+                                Referencia="Receta externa" Fecha="@cabecera.Fecha"
                                 Habilitado="@(!cargando && !guardando && cabecera.IdFicha > 0 && medicamentos.Count > 0 && diagnosticos.Count > 0)"
                                 NombreArchivo="@NombreRecetaPdf" Orden="0" Nhcl="cabecera.Nhcl" DocumentoId="cabecera.IdFicha"
                                 Tipo="TipoDocumentoFirma.RecetaExterna" />
@@ -45,7 +46,7 @@
                 <h6 class="mb-0 fw-bold text-primary">1. Seleccionar paciente</h6>
                 @if (cabecera.IdFicha > 0)
                 {
-                    <span class="badge text-bg-success">Receta externa #@cabecera.IdFicha · Serial @cabecera.Serial</span>
+                    <span class="badge text-bg-success">Receta externa #<FolioEmpresa Entidad="RECETA" Id="@cabecera.IdFicha" /> · Serial @cabecera.Serial</span>
                 }
             </div>
             <div class="card-body">
@@ -75,7 +76,7 @@
                                 @foreach (var p in resultadosPacientes)
                                 {
                                     <tr>
-                                        <td class="fw-semibold">@p.Nhcl</td><td>@p.Paciente</td><td>@p.Propietario</td><td>@p.Cedula</td><td>@p.Especie</td>
+                                        <td class="fw-semibold"><FolioEmpresa Entidad="NHCL" Id="@p.Nhcl" /></td><td>@p.Paciente</td><td>@p.Propietario</td><td>@p.Cedula</td><td>@p.Especie</td>
                                         <td class="text-end"><button class="btn btn-sm btn-outline-primary" disabled="@(cabecera.IdFicha > 0)" @onclick="() => SeleccionarPaciente(p)">Seleccionar</button></td>
                                     </tr>
                                 }
@@ -352,7 +353,7 @@
     private async Task CargarRecetaAsync(int idFicha)
     {
         var existente = await ConsultaService.ObtenerRecetaExternaAsync(idFicha);
-        if (existente is null) { esError = true; mensaje = $"No se encontró la receta externa #{idFicha}."; return; }
+        if (existente is null) { esError = true; mensaje = $"No se encontró la receta externa #{await Folios.MostrarAsync("RECETA", idFicha)}."; return; }
         cabecera = existente; IdFicha = existente.IdFicha; Nhcl = existente.Nhcl;
         if (string.IsNullOrWhiteSpace(cabecera.Serial)) cabecera.Serial = CrearSerial();
         var pTask = ConsultaService.BuscarPacientesParaApuntesAsync(Nhcl.ToString(), "nhcl");
@@ -443,7 +444,7 @@
         await JS.InvokeVoidAsync("descargarArchivoBase64", NombreRecetaPdf, "application/pdf", Convert.ToBase64String(await GenerarRecetaPdfAsync()));
     }
 
-    private string NombreRecetaPdf => $"Receta_Externa_{cabecera.IdFicha}_NHCL_{cabecera.Nhcl}.pdf";
+    private string NombreRecetaPdf => "Receta_Externa.pdf";
 
     private async Task<byte[]> GenerarRecetaPdfAsync()
     {
@@ -460,7 +461,8 @@
             var hoy = DateTime.Today; var anios = hoy.Year - nacimiento.Year; if (nacimiento.Date > hoy.AddYears(-anios)) anios--;
             encabezado.EdadAnios = Math.Max(0, anios); encabezado.EdadMeses = Math.Max(0, ((hoy.Year - nacimiento.Year) * 12 + hoy.Month - nacimiento.Month) % 12);
         }
-        return await ReportService.GenerarRecetaMedicaPdfAsync(encabezado, medicamentos, diagnosticos, cabecera.IndicacionesGenerales, $"RECETA EXTERNA #{cabecera.IdFicha}", cabecera.Fecha);
+        var folioReceta = await Folios.MostrarAsync("RECETA", cabecera.IdFicha);
+        return await ReportService.GenerarRecetaMedicaPdfAsync(encabezado, medicamentos, diagnosticos, cabecera.IndicacionesGenerales, $"RECETA EXTERNA #{folioReceta}", cabecera.Fecha);
     }
 
     private static string NumeroALetras(int numero) => numero switch

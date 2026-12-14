@@ -1,5 +1,6 @@
 @page "/operaciones/clinicas"
 @page "/operaciones/clinicas/{IdOrden:int}/{Nhcl:int}"
+@inject FoliosEmpresaService Folios
 @inject SessionStateService Session
 @inject IAdministracionClinicaService Service
 @inject IKardexService KardexService
@@ -21,7 +22,7 @@
                 <div class="card bg-light border-0 shadow-sm py-1 px-3 d-inline-block">
                     <span class="fw-semibold text-dark">@_paciente.PacienteNombre</span>
                     <span class="badge bg-primary ms-1">@_paciente.Especie</span>
-                    <small class="text-muted ms-2">NHCL: <strong>@_paciente.Nhcl</strong> | Propietario: @_paciente.PropietarioNombre</small>
+                    <small class="text-muted ms-2">NHCL: <strong><FolioEmpresa Entidad="NHCL" Id="@_paciente.Nhcl" /></strong> | Propietario: @_paciente.PropietarioNombre</small>
                 </div>
             }
         </header>
@@ -54,7 +55,7 @@
                                 <option value="0">-- Seleccionar Orden Activa --</option>
                                 @foreach (var ord in _ordenesActivas)
                                 {
-                                    <option value="@ord.IdOrdenAtencion">#@ord.IdOrdenAtencion | NHCL: @ord.Nhcl - @ord.Paciente (@ord.Cliente)</option>
+                                    <option value="@ord.IdOrdenAtencion">#<FolioEmpresa Entidad="ORDEN" Id="@(ord.IdOrdenAtencion)" /> | NHCL: <FolioEmpresa Entidad="NHCL" Id="@(ord.Nhcl)" /> - @ord.Paciente (@ord.Cliente)</option>
                                 }
                             </select>
                         </div>
@@ -136,8 +137,8 @@
                                 @foreach (var x in _despachos)
                                 {
                                     <tr>
-                                        <td><span class="badge bg-secondary">#@x.IdOrden</span></td>
-                                        <td><strong>@x.Paciente</strong><small class="d-block text-muted">NHCL @x.Nhcl</small></td>
+                                        <td><span class="badge bg-secondary">#<FolioEmpresa Entidad="ORDEN" Id="@(x.IdOrden)" /></span></td>
+                                        <td><strong>@x.Paciente</strong><small class="d-block text-muted">NHCL <FolioEmpresa Entidad="NHCL" Id="@(x.Nhcl)" /></small></td>
                                         <td>@x.Propietario</td>
                                         <td><span class="badge bg-info text-dark">@x.Tipo</span></td>
                                         <td>@x.Etapa</td>
@@ -346,7 +347,7 @@
             <!-- TABLA DE HISTORIAL I-STAT -->
             <div class="card shadow-sm border-0">
                 <div class="card-header bg-white d-flex justify-content-between align-items-center">
-                    <span class="fw-bold">Historial de Registros i-STAT (NHCL: @Nhcl)</span>
+                    <span class="fw-bold">Historial de Registros i-STAT (NHCL: <FolioEmpresa Entidad="NHCL" Id="@(Nhcl)" />)</span>
                     <span class="badge bg-secondary">Total: @_istat.Count</span>
                 </div>
                 <div class="table-responsive">
@@ -672,7 +673,7 @@
             }
 
             var pdfBytes = await ReportService.GenerarIStatPdfAsync(pac, item, Session.CurrentUser?.NombreCompleto);
-            var fileName = $"iSTAT_NHCL_{item.Nhcl}_{item.Fecha:yyyyMMdd_HHmm}.pdf";
+            var fileName = $"iSTAT_NHCL_{await Folios.MostrarAsync("NHCL", item.Nhcl)}_{item.Fecha:yyyyMMdd_HHmm}.pdf";
             await JS.InvokeVoidAsync("hosvetDownloadFile", fileName, "application/pdf", Convert.ToBase64String(pdfBytes));
         }
         catch (Exception ex)

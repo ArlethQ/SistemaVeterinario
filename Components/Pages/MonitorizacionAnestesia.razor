@@ -1,3 +1,4 @@
+@inject FoliosEmpresaService Folios
 @inject BorradorRegistroService BorradoresPersistentes
 @page "/quirofano/monitorizacion-anestesia"
 @page "/quirofano/monitorizacion-anestesia/{IdOrden:int}/{Nhcl:int}"
@@ -36,7 +37,7 @@
                     <option value="0">-- Seleccionar Orden Activa --</option>
                     @foreach (var ord in _ordenesActivas)
                     {
-                        <option value="@ord.IdOrdenAtencion">@ord.IconoEstadoClinico #@ord.IdOrdenAtencion | NHCL:@ord.Nhcl - @ord.Paciente (@ord.Cliente) [@ord.EtiquetaEstadoClinico]</option>
+                        <option value="@ord.IdOrdenAtencion">@ord.IconoEstadoClinico #<FolioEmpresa Entidad="ORDEN" Id="@(ord.IdOrdenAtencion)" /> | NHCL:<FolioEmpresa Entidad="NHCL" Id="@(ord.Nhcl)" /> - @ord.Paciente (@ord.Cliente) [@ord.EtiquetaEstadoClinico]</option>
                     }
                 </select>
             </div>
@@ -2478,7 +2479,7 @@ else
         {
             _paciente = null;
             _esError = true;
-            _mensajeAlerta = $"No se encontró la Orden #{IdOrden}.";
+            _mensajeAlerta = $"No se encontró la Orden #{await Folios.MostrarAsync("ORDEN", IdOrden)}.";
             return;
         }
 
@@ -4103,7 +4104,7 @@ else
         if (_paciente == null) return;
         SincronizarProtocoloDesdeMonitorizacion();
         var bytes = await ReportService.GenerarProtocoloQuirurgicoPdfAsync(_paciente, _protDto);
-        await JS.InvokeVoidAsync("hosvetDownloadFile", $"ProtocoloQuirurgico_Orden_{IdOrden}.pdf", "application/pdf", Convert.ToBase64String(bytes));
+        await JS.InvokeVoidAsync("hosvetDownloadFile", $"ProtocoloQuirurgico_Orden_{await Folios.MostrarAsync("ORDEN", IdOrden)}.pdf", "application/pdf", Convert.ToBase64String(bytes));
     }
 
     private async Task AbrirSugerenciasStockProtAsync(int tipo)

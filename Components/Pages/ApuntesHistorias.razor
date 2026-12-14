@@ -1,5 +1,6 @@
 @page "/consulta/historial/apuntes"
 @page "/consulta/historial/apuntes/{Nhcl:int}"
+@inject FoliosEmpresaService Folios
 @inject IConsultaExternaService ConsultaService
 @inject SessionStateService Session
 @inject NavigationManager Nav
@@ -64,7 +65,7 @@
                             @foreach (var item in ResultadosPagina)
                             {
                                 <tr class="@(paciente?.Nhcl == item.Nhcl ? "table-primary" : "")">
-                                    <td class="fw-semibold">@item.Nhcl</td>
+                                    <td class="fw-semibold"><FolioEmpresa Entidad="NHCL" Id="@item.Nhcl" /></td>
                                     <td>@item.Paciente</td>
                                     <td>@item.Propietario</td>
                                     <td>@item.Cedula</td>
@@ -322,7 +323,7 @@
             {
                 apuntes = [];
                 esError = true;
-                mensaje = $"No se encontró un paciente activo con NHCL #{nhcl}.";
+                mensaje = $"No se encontró un paciente activo con NHCL #{await Folios.MostrarAsync("NHCL", nhcl)}.";
                 return;
             }
             Nhcl = paciente.Nhcl;

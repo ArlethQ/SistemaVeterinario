@@ -205,6 +205,7 @@ public class OrdenAtencionResumenDto
     public string Turno { get; set; } = string.Empty;
     public string Consultorio { get; set; } = string.Empty;
     public int Nhcl { get; set; }
+    public long NhclFolio { get; set; }
     public int IdCliente { get; set; }
     public string Propietario { get; set; } = string.Empty;
     public string Cedula { get; set; } = string.Empty;
@@ -278,6 +279,7 @@ public class CitaMedicaDto
     public string CiNombreMas { get; set; } = string.Empty;
 
     public int CiNhcl { get; set; }
+    public long CiNhclFolio { get; set; }
     public DateTime CiFecha { get; set; } = DateTime.Today;
 
     [Required(ErrorMessage = "Seleccione la hora de la cita.")]

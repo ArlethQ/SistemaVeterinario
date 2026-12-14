@@ -266,13 +266,13 @@
                                 @foreach (var paciente in _pacientesRecientes.Take(3))
                                 {
                                     <tr>
-                                        <td><b>@paciente.OrdenAtencionId</b></td>
+                                        <td><b><FolioEmpresa Entidad="ORDEN" Id="@paciente.OrdenAtencionId" /></b></td>
                                         <td><span class="table-patient"><span class="pet-icon"><i class="bi bi-heart-fill"></i></span><b>@paciente.Paciente</b></span></td>
                                         <td>@paciente.Especie / @paciente.Sexo</td>
                                         <td>@paciente.Cliente</td>
                                         <td>@(string.IsNullOrWhiteSpace(paciente.Especialidad) ? paciente.Etapa : paciente.Especialidad)</td>
                                         <td><span class="dashboard-pill @(paciente.Estado == "E" ? "green" : "purple")">@EstadoOrden(paciente)</span></td>
-                                        <td><a class="order-link" href="@UrlOrden(paciente)" aria-label="@($"Ver orden {paciente.OrdenAtencionId}")"><i class="bi bi-eye"></i></a></td>
+                                        <td><a class="order-link" href="@UrlOrden(paciente)" aria-label="Ver orden"><i class="bi bi-eye"></i></a></td>
                                     </tr>
                                 }
                             </tbody>

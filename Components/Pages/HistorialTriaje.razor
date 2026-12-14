@@ -44,7 +44,7 @@
                         {
                             <tr class="@(registro.Orden == _ordenSeleccionada ? "table-active" : null)">
                                 <td>@registro.Fecha.ToString("dd/MM/yyyy HH:mm")</td>
-                                <td>#@registro.Orden</td>
+                                <td>#<FolioEmpresa Entidad="ORDEN" Id="@(registro.Orden)" /></td>
                                 <td>@registro.RegistradoPor</td>
                                 <td>@(registro.Peso?.ToString("0.##") ?? "—")</td>
                                 <td>@(registro.Temperatura?.ToString("0.#") ?? "—")</td>

@@ -1,5 +1,6 @@
 @page "/diagnostico/bandeja"
 @page "/diagnostico/bandeja/{IdOrden:int}/{Nhcl:int}"
+@inject FoliosEmpresaService Folios
 @inject ILaboratorioImagenService LabService
 @inject IdentidadDocumentosService IdentidadDocumentos
 @inject IConsultaExternaService ConsultaService
@@ -58,7 +59,7 @@
                         <span>Paciente / Especie</span>
                         <strong class="diagnostic-orders-patient-name">@Paciente.PacienteNombre</strong>
                         <span class="diagnostic-orders-chip">@Paciente.Especie</span>
-                        <small>NHCL #@Nhcl</small>
+                        <small>NHCL #<FolioEmpresa Entidad="NHCL" Id="@(Nhcl)" /></small>
                     </div>
                 </div>
             }
@@ -149,15 +150,15 @@
                         <tr class="@(item.Prioridad == "Emergente" && item.Estado != "REALIZADO" ? "table-danger" : "")">
                             <td class="text-nowrap">@item.FechaTexto</td>
                             <td>
-                                <strong>#@item.IdOrden</strong>
-                                <small class="d-block text-muted text-nowrap">NHCL #@item.Nhcl</small>
+                                <strong>#<FolioEmpresa Entidad="ORDEN" Id="@(item.IdOrden)" /></strong>
+                                <small class="d-block text-muted text-nowrap">NHCL #<FolioEmpresa Entidad="NHCL" Id="@(item.Nhcl)" /></small>
                             </td>
                             <td>
                                 <strong class="text-primary">@item.Paciente</strong>
                                 <div class="text-muted" style="font-size: 0.72rem;">@item.Cliente</div>
                             </td>
                             <td>
-                                <div class="fw-semibold"><span class="badge @(item.AreaOrigen == "LAB" ? "bg-primary" : "bg-info text-dark") me-1">@item.AreaOrigen</span>@item.Examen</div>
+                                <div class="fw-semibold"><span class="badge @(item.AreaOrigen == "LAB" ? "bg-primary" : "bg-info text-dark") me-1">@item.AreaOrigen #<FolioEmpresa Entidad="@(item.AreaOrigen == "LAB" ? "LABORATORIO" : "IMAGENOLOGIA")" Id="@item.Secuencial" /></span>@item.Examen</div>
                                 @if (!string.IsNullOrWhiteSpace(item.Observaciones) && !string.Equals(item.Examen?.Trim(), item.Observaciones.Trim(), StringComparison.OrdinalIgnoreCase))
                                 {
                                     <small class="text-muted"><i class="bi bi-chat-left-text me-1"></i>@item.Observaciones</small>
@@ -213,7 +214,7 @@
             <div class="diagnostic-orders-body results-dialog-body">
                 <div class="results-dialog-context">
                     <strong>@resultado.Examen</strong>
-                    <small>@resultado.Paciente · Orden #@resultado.IdOrden · NHCL #@resultado.Nhcl</small>
+                    <small>@resultado.Paciente · Orden #<FolioEmpresa Entidad="ORDEN" Id="@(resultado.IdOrden)" /> · NHCL #<FolioEmpresa Entidad="NHCL" Id="@(resultado.Nhcl)" /></small>
                 </div>
                 @CamposInforme
             </div>
@@ -636,7 +637,7 @@
     {
         int idUser = Session.CurrentUser?.UserNumero ?? 1;
         await LabService.MarcarExamenRealizadoAsync(item.Secuencial, item.IdOrden, item.CodigoProd, item.AreaOrigen, idUser);
-        MostrarAviso($"Examen '{item.Examen}' de la Orden #{item.IdOrden} marcado como REALIZADO.", esExito: true);
+        MostrarAviso($"Examen '{item.Examen}' de la Orden #{await Folios.MostrarAsync("ORDEN", item.IdOrden)} marcado como REALIZADO.", esExito: true);
         await CargarBandejaAsync();
     }
 
@@ -790,7 +791,7 @@
                 _resultadoSeleccionado = null;
             }
             await CargarBandejaAsync();
-            MostrarAviso($"Informe de {NuevoInforme.TipoInforme} registrado exitosamente para NHCL #{Nhcl}.", esExito: true);
+            MostrarAviso($"Informe de {NuevoInforme.TipoInforme} registrado exitosamente para NHCL #{await Folios.MostrarAsync("NHCL", Nhcl)}.", esExito: true);
             NuevoInforme = new() { Nhcl = Nhcl, IdOrden = IdOrden };
             _nombreArchivoInforme = null;
             _cargarContenidoEditor = true;
@@ -922,12 +923,12 @@
         }
 
         var pdfBytes = await ReportService.GenerarInformeDiagnosticoPdfAsync(pac, inf);
-        await JS.InvokeVoidAsync("descargarArchivoBase64", $"Informe_{inf.TipoInforme}_{inf.IdInforme}.pdf", "application/pdf", Convert.ToBase64String(pdfBytes));
+        await JS.InvokeVoidAsync("descargarArchivoBase64", $"Informe_{inf.TipoInforme}_{inf.Fecha:yyyyMMdd_HHmm}.pdf", "application/pdf", Convert.ToBase64String(pdfBytes));
     }
 
     private async Task ExportarBandejaExcelAsync()
     {
-        var xlsxBytes = ReportService.GenerarBandejaLaboratorioExcel(BandejaItems, FechaDesde, FechaHasta, OrdenExpediente);
+        var xlsxBytes = await ReportService.GenerarBandejaLaboratorioExcel(BandejaItems, FechaDesde, FechaHasta, OrdenExpediente);
         var nombreArchivo = OrdenExpediente is int orden
             ? $"BandejaDiagnostica_Orden_{orden}.xlsx"
             : $"BandejaDiagnostica_{FechaDesde:yyyyMMdd}_{FechaHasta:yyyyMMdd}.xlsx";

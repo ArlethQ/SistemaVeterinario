@@ -263,7 +263,7 @@ public class LaboratorioImagenService : ILaboratorioImagenService
                 ISNULL(l.labO_id_orden, @IdOrden) AS IdOrden,
                 ISNULL(l.labO_nhcl, @Nhcl) AS Nhcl,
                 RTRIM(CAST(ISNULL(l.labO_idProdu, 0) AS VARCHAR(50))) AS CodigoProd,
-                RTRIM(COALESCE(p.NOMBRE COLLATE DATABASE_DEFAULT, NULLIF(RTRIM(l.labO_observaciones), ''), 'Examen Laboratorio #' + CAST(ISNULL(l.labO_idProdu, 0) AS VARCHAR(20)))) AS DescripcionExamen,
+                RTRIM(COALESCE(p.NOMBRE COLLATE DATABASE_DEFAULT, NULLIF(RTRIM(l.labO_observaciones), ''), 'Examen de laboratorio')) AS DescripcionExamen,
                 RTRIM(ISNULL(l.labO_observaciones, '')) AS Observaciones,
                 ISNULL(l.labO_cantidad, 1) AS Cantidad,
                 RTRIM(ISNULL(l.labO_estado, 'POR REALIZAR')) AS Estado,
@@ -359,7 +359,7 @@ public class LaboratorioImagenService : ILaboratorioImagenService
                 ISNULL(r.rxO_id_orden, @IdOrden) AS IdOrden,
                 CAST(ISNULL(r.rxO_nhcl, @Nhcl) AS INT) AS Nhcl,
                 RTRIM(CAST(CAST(ISNULL(r.rxO_idProdu, 0) AS INT) AS VARCHAR(50))) AS CodigoProd,
-                RTRIM(COALESCE(p.NOMBRE COLLATE DATABASE_DEFAULT, NULLIF(RTRIM(r.rxO_observaciones), ''), 'Estudio de Imagen #' + CAST(CAST(ISNULL(r.rxO_idProdu, 0) AS INT) AS VARCHAR(20)))) AS DescripcionEstudio,
+                RTRIM(COALESCE(p.NOMBRE COLLATE DATABASE_DEFAULT, NULLIF(RTRIM(r.rxO_observaciones), ''), 'Estudio de imagen')) AS DescripcionEstudio,
                 RTRIM(ISNULL(r.rxO_observaciones, '')) AS Observaciones,
                 ISNULL(r.rxO_cantidad, 1) AS Cantidad,
                 RTRIM(ISNULL(r.rxO_estado, 'Por Facturar')) AS Estado,
@@ -720,6 +720,7 @@ public class LaboratorioImagenService : ILaboratorioImagenService
         {
             var pac = await _db.QueryFirstOrDefaultAsync<dynamic>(@"
                 SELECT TOP 1
+                    CONVERT(varchar(20), p.mas_folioEmpresa) AS Folio,
                     RTRIM(ISNULL(p.mas_nombre, '')) AS Mascota,
                     RTRIM(ISNULL(c.pa_apellidos, '')) + ' ' + RTRIM(ISNULL(c.pa_nombres, '')) AS Cliente,
                     RTRIM(ISNULL(c.pa_direccion, '')) AS Direccion,
@@ -752,7 +753,7 @@ public class LaboratorioImagenService : ILaboratorioImagenService
                 .Replace("[SEXO]", sexo)
                 .Replace("[FECHANACIMIENTO]", fechaNac)
                 .Replace("[ESPECIE]", especie)
-                .Replace("[NHCL]", nhcl.ToString())
+                .Replace("[NHCL]", pac != null ? (string)(pac.Folio ?? "—") : "—")
                 .Replace("[DIRECCION]", direccion);
         }
         catch (Exception ex)

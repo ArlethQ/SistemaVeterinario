@@ -37,7 +37,7 @@
     }
 }
 <BorradorRegistro T="HorarioMedicoDto" @ref="_borradorHorario" Modelo="_horario" ModeloChanged="RestaurarHorarioBorrador" Clave="@($"turnos/{_horario.Id}")" />
-<div class="card mb-3"><div class="card-body">@if(_horario.Id>0){<div class="alert alert-info py-2">Editando horario #@_horario.Id</div>}<div class="row g-2">
+<div class="card mb-3"><div class="card-body">@if(_horario.Id>0){<div class="alert alert-info py-2">Editando horario</div>}<div class="row g-2">
 <div class="col-md-3"><label>Profesional (Médico / Auxiliar)</label><select class="form-select" value="@_horario.IdMedico" @onchange="SeleccionarProfesionalHorario"><option value="0">Seleccione</option>@foreach(var x in _medicos){<option value="@x.Id">@x.Descripcion</option>}</select></div>
 <div class="col-md-2"><label>Día</label><select class="form-select" @bind="_horario.Dia">@foreach(var d in Dias.Keys){<option value="@d">@d</option>}</select></div>
 <div class="col-md-1"><label>Desde</label><input type="time" class="form-control" value="@_horario.Desde" @onchange="e => _horario.Desde = e.Value?.ToString() ?? string.Empty"/></div><div class="col-md-1"><label>Hasta</label><input type="time" class="form-control" value="@_horario.Hasta" @onchange="e => _horario.Hasta = e.Value?.ToString() ?? string.Empty"/></div><div class="col-md-1"><label>Minutos</label><input type="number" min="5" class="form-control" @bind="_horario.Intervalo"/></div>
@@ -100,7 +100,7 @@ else
                         <button type="button"
                                 class="btn btn-sm @(_cirugia.Nhcl == ordPend.Nhcl && _cirugia.IdProcedimiento == ordPend.IdProducto ? "btn-primary" : "btn-outline-primary bg-white") py-1 px-2 text-start"
                                 @onclick="() => AplicarOrdenCirugiaPendiente(ordPend)">
-                            <strong>@ordPend.PacienteNombre</strong> <span class="text-muted">(NHCL #@ordPend.Nhcl)</span> · @ordPend.DescripcionCirugia
+                            <strong>@ordPend.PacienteNombre</strong> <span class="text-muted">(NHCL #<FolioEmpresa Entidad="NHCL" Id="@(ordPend.Nhcl)" />)</span> · @ordPend.DescripcionCirugia
                         </button>
                     }
                 </div>

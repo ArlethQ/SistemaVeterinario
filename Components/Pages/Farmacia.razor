@@ -208,11 +208,11 @@
                                     class="@(esActiva ? "table-active" : "")"
                                     style="cursor:pointer;"
                                     @onclick="() => _idOrdenRecetaSeleccionada = ordRec.IdOrden">
-                                    <td class="ps-3 fw-bold text-primary">#@ordRec.IdOrden</td>
+                                    <td class="ps-3 fw-bold text-primary">#<FolioEmpresa Entidad="ORDEN" Id="@(ordRec.IdOrden)" /></td>
                                     <td>@ordRec.Fecha.ToString("dd/MM/yyyy HH:mm")</td>
                                     <td>
                                         <strong>@ordRec.Paciente</strong>
-                                        <small class="text-muted ms-1">NHCL #@ordRec.Nhcl</small>
+                                        <small class="text-muted ms-1">NHCL #<FolioEmpresa Entidad="NHCL" Id="@(ordRec.Nhcl)" /></small>
                                     </td>
                                     <td>@ordRec.Propietario</td>
                                     <td>@ordRec.Medico</td>
@@ -264,7 +264,7 @@
                         @if (OrdenClinicaId is > 0)
                         {
                             <div class="d-flex align-items-center gap-2 mb-2">
-                                <span class="badge bg-primary">Orden #@OrdenClinicaId</span>
+                                <span class="badge bg-primary">Orden #<FolioEmpresa Entidad="ORDEN" Id="@(OrdenClinicaId)" /></span>
                                 <a href="/farmacia" class="small">Quitar filtro de orden</a>
                             </div>
                         }
@@ -346,7 +346,7 @@
                                     <tr @key="@($"{item.OrigenTabla}-{item.IdRegistro}")" class="@(item.EstadoFarmacia == "PENDIENTE" ? "" : "table-light")">
                                         <td class="ps-3">
                                             <div class="fw-bold text-primary">
-                                                Orden #@item.IdOrden <span class="text-muted fw-normal">· NHCL #@item.Nhcl</span>
+                                                Orden #<FolioEmpresa Entidad="ORDEN" Id="@(item.IdOrden)" /> <span class="text-muted fw-normal">· NHCL #<FolioEmpresa Entidad="NHCL" Id="@(item.Nhcl)" /></span>
                                             </div>
                                             <div class="fw-semibold text-dark">@item.Paciente @(string.IsNullOrWhiteSpace(item.Especie) ? "" : $"({item.Especie})")</div>
                                             @if (!string.IsNullOrWhiteSpace(item.Propietario))
@@ -416,10 +416,10 @@
                                                     {
                                                         <button type="button"
                                                                 class="btn btn-sm btn-outline-primary"
-                                                                title="Entregar todos los medicamentos pendientes de la Orden #@item.IdOrden"
+                                                                title="Entregar todos los medicamentos pendientes de la orden"
                                                                 @onclick="() => DespacharOrdenCompletaAsync(item.IdOrden)"
                                                                 disabled="@_procesando">
-                                                            Todo #@item.IdOrden (@pendientesMismaOrden)
+                                                            Todo #<FolioEmpresa Entidad="ORDEN" Id="@(item.IdOrden)" /> (@pendientesMismaOrden)
                                                         </button>
                                                     }
                                                     <button type="button"
@@ -630,7 +630,7 @@
                                     <option value="0">-- Venta libre de mostrador --</option>
                                     @foreach (var ord in _ordenesActivas)
                                     {
-                                        <option value="@ord.IdOrdenAtencion">#@ord.IdOrdenAtencion · @ord.Paciente (@ord.Cliente)</option>
+                                        <option value="@ord.IdOrdenAtencion">#<FolioEmpresa Entidad="ORDEN" Id="@(ord.IdOrdenAtencion)" /> · @ord.Paciente (@ord.Cliente)</option>
                                     }
                                 </select>
                             </div>
@@ -689,7 +689,7 @@
                                                     <div>@v.ClienteReferencia</div>
                                                     @if (v.IdOrden > 0)
                                                     {
-                                                        <small class="text-primary">Orden #@v.IdOrden</small>
+                                                        <small class="text-primary">Orden #<FolioEmpresa Entidad="ORDEN" Id="@(v.IdOrden)" /></small>
                                                     }
                                                 </td>
                                                 <td class="text-center fw-bold">@v.Cantidad.ToString("0.##") @v.UnidadMedida</td>
@@ -789,7 +789,7 @@
                             @onclick="() => _itemDevolucion = null"></button>
                 </div>
                 <div class="modal-body">
-                    <p class="fw-semibold">@itemDevolucion.NombreProducto · Orden #@itemDevolucion.IdOrden</p>
+                    <p class="fw-semibold">@itemDevolucion.NombreProducto · Orden #<FolioEmpresa Entidad="ORDEN" Id="@(itemDevolucion.IdOrden)" /></p>
                     <label class="form-label" for="tipo-devolucion">Movimiento</label>
                     <select class="form-select mb-3" id="tipo-devolucion" @bind="_tipoDevolucion" disabled="@_procesando">
                         <option value="reingreso">Reingresar al inventario</option>

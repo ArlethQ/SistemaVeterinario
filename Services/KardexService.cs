@@ -51,7 +51,7 @@ public class KardexService : IKardexService
         {
             string whereClause = sinFiltro
                 ? ""
-                : "AND (p.mas_nombre LIKE @Filtro OR c.pa_apellidos LIKE @Filtro OR c.pa_nombres LIKE @Filtro OR CAST(o.ordenAten_id AS VARCHAR(20)) LIKE @Filtro OR CAST(p.mas_nhcl AS VARCHAR(20)) LIKE @Filtro)";
+                : "AND (p.mas_nombre LIKE @Filtro OR c.pa_apellidos LIKE @Filtro OR c.pa_nombres LIKE @Filtro OR CAST(o.ordenAten_folioEmpresa AS VARCHAR(20)) LIKE @Filtro OR CAST(p.mas_folioEmpresa AS VARCHAR(20)) LIKE @Filtro)";
 
             string sql = $@"
                 SELECT TOP ({top})
@@ -108,7 +108,7 @@ public class KardexService : IKardexService
         {
             string whereFiltro = sinFiltro
                 ? ""
-                : "AND (p.mas_nombre LIKE @Filtro OR c.pa_apellidos LIKE @Filtro OR c.pa_nombres LIKE @Filtro OR CAST(o.ordenAten_id AS VARCHAR(20)) LIKE @Filtro OR CAST(p.mas_nhcl AS VARCHAR(20)) LIKE @Filtro)";
+                : "AND (p.mas_nombre LIKE @Filtro OR c.pa_apellidos LIKE @Filtro OR c.pa_nombres LIKE @Filtro OR CAST(o.ordenAten_folioEmpresa AS VARCHAR(20)) LIKE @Filtro OR CAST(p.mas_folioEmpresa AS VARCHAR(20)) LIKE @Filtro)";
 
             string sql = $@"
                 SELECT
@@ -171,7 +171,7 @@ public class KardexService : IKardexService
         {
             string whereClause = sinFiltro
                 ? ""
-                : "AND (p.mas_nombre LIKE @Filtro OR c.pa_apellidos LIKE @Filtro OR c.pa_nombres LIKE @Filtro OR CAST(o.ordenAten_id AS VARCHAR(20)) LIKE @Filtro OR CAST(p.mas_nhcl AS VARCHAR(20)) LIKE @Filtro)";
+                : "AND (p.mas_nombre LIKE @Filtro OR c.pa_apellidos LIKE @Filtro OR c.pa_nombres LIKE @Filtro OR CAST(o.ordenAten_folioEmpresa AS VARCHAR(20)) LIKE @Filtro OR CAST(p.mas_folioEmpresa AS VARCHAR(20)) LIKE @Filtro)";
 
             string modalidadNorm = (modalidad ?? string.Empty).Trim().ToUpperInvariant();
             string reqHospExpr = "CAST(COALESCE(ing.reqHospitalizacionOverride, CAST(ISNULL(fm.med_requiereHospitalizacion, 0) AS BIT), 0) AS BIT)";

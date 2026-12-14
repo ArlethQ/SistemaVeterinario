@@ -1,3 +1,4 @@
+@inject FoliosEmpresaService Folios
 @inject IConsultaExternaService ConsultaService
 @inject IKardexService KardexService
 @inject IReportExportService ReportService
@@ -26,7 +27,7 @@
                                 Destinatario="@Paciente?.ClienteEmail"
                                 Tutor="@Paciente?.PropietarioNombre" Empresa="@Paciente?.EmpresaEmisora"
                                 Sucursal="@Paciente?.SucursalEmisora" Telefono="@Paciente?.TelefonoEmisor"
-                                Referencia="@($"Orden #{IdOrden}")" Fecha="@(ItemsReceta.Where(item => item.Fecha != default).Select(item => (DateTime?)item.Fecha).Min())"
+                                Referencia="Receta de consulta" Fecha="@(ItemsReceta.Where(item => item.Fecha != default).Select(item => (DateTime?)item.Fecha).Min())"
                                 Habilitado="@(_ordenRecetaCargada == IdOrden && IdOrden > 0 && Paciente?.Nhcl == Nhcl && ItemsReceta.Any())"
                                 NombreArchivo="@NombreRecetaPdf" Orden="IdOrden" Nhcl="Nhcl" Tipo="TipoDocumentoFirma.Receta" />
         </div>
@@ -40,7 +41,7 @@
                     <option value="0">-- Seleccionar paciente / orden --</option>
                     @foreach (var orden in OrdenesActivas)
                     {
-                        <option value="@orden.IdOrdenAtencion">#@orden.IdOrdenAtencion | @orden.Paciente (NHCL @orden.Nhcl)</option>
+                        <option value="@orden.IdOrdenAtencion">#<FolioEmpresa Entidad="ORDEN" Id="@(orden.IdOrdenAtencion)" /> | @orden.Paciente (NHCL <FolioEmpresa Entidad="NHCL" Id="@(orden.Nhcl)" />)</option>
                     }
                 </select>
                 <BuscadorOrdenClinica @bind-Orden="IdOrdenInput" @bind-Nhcl="NhclInput" OnBuscar="CargarPorInputAsync" MostrarTextoBoton="false" />
@@ -123,7 +124,7 @@
                                         <td class="fw-bold">#@r.IdOrdenOFicha</td>
                                         <td>@r.FechaIngreso</td>
                                         <td>
-                                            <strong>@r.Paciente</strong> <span class="text-muted">(NHCL #@r.Nhcl)</span>
+                                            <strong>@r.Paciente</strong> <span class="text-muted">(NHCL #<FolioEmpresa Entidad="NHCL" Id="@(r.Nhcl)" />)</span>
                                             <div class="text-muted" style="font-size: 0.72rem;">@r.Cliente</div>
                                         </td>
                                         <td class="text-end">
@@ -148,7 +149,7 @@
             <div class="card shadow-sm border-0 mb-3">
                 <div class="card-header bg-white fw-bold text-primary d-flex justify-content-between align-items-center">
                     <span>
-                        <i class="bi bi-capsule-pill me-1"></i>Prescripción Activa — Orden #@IdOrden
+                        <i class="bi bi-capsule-pill me-1"></i>Prescripción Activa — Orden #<FolioEmpresa Entidad="ORDEN" Id="@(IdOrden)" />
                     </span>
                     <div class="d-flex align-items-center gap-2">
                         <span class="badge bg-success">@ItemsReceta.Count medicamento(s)</span>
@@ -602,7 +603,7 @@
         {
             await CargarRecetaOrdenAsync();
             EsError = false;
-            MensajeAlerta = $"Receta de la Orden #{IdOrden} cargada correctamente.";
+            MensajeAlerta = $"Receta de la Orden #{await Folios.MostrarAsync("ORDEN", IdOrden)} cargada correctamente.";
         }
         finally
         {
@@ -760,7 +761,7 @@
         await JS.InvokeVoidAsync("descargarArchivoBase64", NombreRecetaPdf, "application/pdf", Convert.ToBase64String(pdfBytes));
     }
 
-    private string NombreRecetaPdf => $"Receta_e-ForVets_Orden_{IdOrden}.pdf";
+    private string NombreRecetaPdf => "Receta_e-ForVets.pdf";
 
     private async Task<byte[]> GenerarRecetaPdfAsync()
     {

@@ -1,6 +1,7 @@
 @page "/facturacion/proformas"
 @using HosvetKardex.Web.Models
 @using HosvetKardex.Web.Services
+@inject FoliosEmpresaService Folios
 @inject IAdmisionFacturacionService AdmisionService
 @inject IHospitalizacionService HospitalizacionService
 @inject IFacturacionIntegradaService FacturacionIntegrada
@@ -94,7 +95,7 @@
                                         class="list-group-item list-group-item-action @(activa ? "active" : "")"
                                         disabled="@(_buscandoProformas || _cargandoProforma || _guardandoCargo)" @onclick="() => SeleccionarOrdenProforma(op.IdOrden)">
                                     <div class="d-flex justify-content-between align-items-center">
-                                        <strong>Orden #@op.IdOrden — @op.MascotaNombre</strong>
+                                        <strong>Orden #<FolioEmpresa Entidad="ORDEN" Id="@(op.IdOrden)" /> — @op.MascotaNombre</strong>
                                         <span class="badge @(op.FacturadoBc == "S" ? "bg-success" : "bg-warning text-dark")">
                                             @(op.FacturadoBc == "S" ? op.NumeroFacturaBc : "Pendiente")
                                         </span>
@@ -103,7 +104,7 @@
                                         Cliente: @op.ClienteNombre (@op.ClienteCedula)
                                     </div>
                                     <div class="d-flex justify-content-between align-items-center mt-1 small">
-                                        <span>NHCL #@op.Nhcl | @op.EtapaActual</span>
+                                        <span>NHCL #<FolioEmpresa Entidad="NHCL" Id="@(op.Nhcl)" /> | @op.EtapaActual</span>
                                     </div>
                                 </button>
                             }
@@ -147,7 +148,7 @@
                     <div class="card shadow-sm border-0">
                         <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
                             <div>
-                                <span class="fw-bold">Estado de Cuenta Consolidado — Orden #@_proformaActual.IdOrden (@_proformaActual.MascotaNombre)</span>
+                                <span class="fw-bold">Estado de Cuenta Consolidado — Orden #<FolioEmpresa Entidad="ORDEN" Id="@(_proformaActual.IdOrden)" /> (@_proformaActual.MascotaNombre)</span>
                                 <span class="ms-2 badge bg-secondary">@_proformaActual.NumeroFacturaBc</span>
                             </div>
                             <div class="d-flex gap-2">
@@ -633,14 +634,14 @@
         if (_proformaActual == null) return;
         var bytes = await ReportService.GenerarProformaConsolidadaPdfAsync(_proformaActual);
         var base64 = Convert.ToBase64String(bytes);
-        await JS.InvokeVoidAsync("eval", $"{{ const a = document.createElement('a'); a.href = 'data:application/pdf;base64,{base64}'; a.download = 'Proforma_{_proformaActual.IdOrden}.pdf'; a.click(); }}");
+        await JS.InvokeVoidAsync("eval", $"{{ const a = document.createElement('a'); a.href = 'data:application/pdf;base64,{base64}'; a.download = 'Proforma_{await Folios.MostrarAsync("ORDEN", _proformaActual.IdOrden)}.pdf'; a.click(); }}");
     }
 
     private async Task ExportarProformaExcelAsync()
     {
         if (_proformaActual == null) return;
-        var bytes = ReportService.GenerarProformaConsolidadaExcel(_proformaActual);
+        var bytes = await ReportService.GenerarProformaConsolidadaExcel(_proformaActual);
         var base64 = Convert.ToBase64String(bytes);
-        await JS.InvokeVoidAsync("eval", $"{{ const a = document.createElement('a'); a.href = 'data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,{base64}'; a.download = 'Proforma_{_proformaActual.IdOrden}.xlsx'; a.click(); }}");
+        await JS.InvokeVoidAsync("eval", $"{{ const a = document.createElement('a'); a.href = 'data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,{base64}'; a.download = 'Proforma_{await Folios.MostrarAsync("ORDEN", _proformaActual.IdOrden)}.xlsx'; a.click(); }}");
     }
 }

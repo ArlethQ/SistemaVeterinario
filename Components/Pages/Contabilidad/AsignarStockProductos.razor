@@ -156,7 +156,7 @@
                                     <td class="text-center">
                                         <input type="checkbox" class="form-check-input" @bind="fila.Seleccionado" />
                                     </td>
-                                    <td class="font-monospace small">@(string.IsNullOrWhiteSpace(fila.CodigoPrincipal) ? $"#{fila.CodigoProducto}" : fila.CodigoPrincipal)</td>
+                                    <td class="font-monospace small">@(string.IsNullOrWhiteSpace(fila.CodigoPrincipal) ? "—" : fila.CodigoPrincipal)</td>
                                     <td>
                                         <div class="fw-semibold">@fila.NombreProducto</div>
                                         @if (!fila.TieneExistencia)

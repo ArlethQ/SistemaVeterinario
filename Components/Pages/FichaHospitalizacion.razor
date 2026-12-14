@@ -74,7 +74,7 @@
                                 {
                                     <button type="button" class="list-group-item list-group-item-action py-1 px-2 small text-start d-flex justify-content-between align-items-center gap-2"
                                             @onmousedown="() => SeleccionarOrdenSugeridaAsync(ord)">
-                                        <span><strong>#@ord.IdOrdenAtencion</strong> | NHCL:@ord.Nhcl — @ord.Paciente <small class="text-muted">(@ord.Cliente)</small></span>
+                                        <span><strong>#<FolioEmpresa Entidad="ORDEN" Id="@(ord.IdOrdenAtencion)" /></strong> | NHCL:<FolioEmpresa Entidad="NHCL" Id="@(ord.Nhcl)" /> — @ord.Paciente <small class="text-muted">(@ord.Cliente)</small></span>
                                         <span class="badge @(ord.EsAltaOCerrada ? "bg-secondary-subtle text-secondary border" : "bg-success-subtle text-success border") text-nowrap">
                                             @(ord.EsAltaOCerrada ? "🔒 Alta / Solo lectura" : "🟢 En clínica")
                                         </span>
@@ -89,7 +89,7 @@
                             <option value="0">-- Seleccione Paciente --</option>
                             @foreach (var ord in _ordenesActivas)
                             {
-                                <option value="@ord.IdOrdenAtencion">@ord.IconoEstadoClinico #@ord.IdOrdenAtencion | NHCL:@ord.Nhcl - @ord.Paciente (@ord.Cliente) [@ord.EtiquetaEstadoClinico]</option>
+                                <option value="@ord.IdOrdenAtencion">@ord.IconoEstadoClinico #<FolioEmpresa Entidad="ORDEN" Id="@(ord.IdOrdenAtencion)" /> | NHCL:<FolioEmpresa Entidad="NHCL" Id="@(ord.Nhcl)" /> - @ord.Paciente (@ord.Cliente) [@ord.EtiquetaEstadoClinico]</option>
                             }
                         </select>
                     </div>
@@ -182,7 +182,7 @@
                     <div class="row small g-2 align-items-center ficha-patient">
                         <div class="col-md-2 border-end">
                             <div class="text-muted">Historia / Orden</div>
-                            <div class="fw-bold text-danger fs-6">@_pacienteVista.Nhcl <span class="text-secondary">(#@_pacienteVista.OrdenAtencionId)</span></div>
+                            <div class="fw-bold text-danger fs-6">@_pacienteVista.Nhcl <span class="text-secondary">(#<FolioEmpresa Entidad="ORDEN" Id="@(_pacienteVista.OrdenAtencionId)" />)</span></div>
                         </div>
                         <div class="col-md-2 border-end">
                             <div class="text-muted">Paciente / Especie</div>
@@ -2188,7 +2188,7 @@
     private async Task ExportarExcelAsync()
     {
         if (_paciente is null) return;
-        var bytes = ReportService.GenerarFichaHospitalizacionExcel(_paciente, _sheet, _vias, _ritmos);
+        var bytes = await ReportService.GenerarFichaHospitalizacionExcel(_paciente, _sheet, _vias, _ritmos);
         await JS.InvokeVoidAsync("hosvetDownloadFile", $"{NombreExportacion}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Convert.ToBase64String(bytes));
     }
 

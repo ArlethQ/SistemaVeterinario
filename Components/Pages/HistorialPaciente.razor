@@ -23,11 +23,11 @@
                 @if (_pacienteInfo is not null)
                 {
                     <span>@_pacienteInfo.Nombre</span>
-                    <span class="fs-5 text-muted fw-normal ms-2">(NHCL: #@Nhcl)</span>
+                    <span class="fs-5 text-muted fw-normal ms-2">(NHCL: #<FolioEmpresa Entidad="NHCL" Id="@(Nhcl)" />)</span>
                 }
                 else
                 {
-                    <span>Paciente NHCL #@Nhcl</span>
+                    <span>Paciente NHCL #<FolioEmpresa Entidad="NHCL" Id="@(Nhcl)" /></span>
                 }
             </h2>
             @if (_pacienteInfo is not null)
@@ -279,14 +279,14 @@
                                                                         {
                                                                             <button type="button"
                                                                                     class="rc-order-chip rc-order-chip-link"
-                                                                                    title="Ver expediente de la Orden #@ordNum"
+                                                                                    title="Ver expediente de la orden"
                                                                                     @onclick="() => OnAbrirOrden.InvokeAsync(ordNum)">
-                                                                                Ord #@ordNum
+                                                                                Ord #<FolioEmpresa Entidad="ORDEN" Id="@(ordNum)" />
                                                                             </button>
                                                                         }
                                                                         else
                                                                         {
-                                                                            <span class="rc-order-chip">Ord #@ordNum</span>
+                                                                            <span class="rc-order-chip">Ord #<FolioEmpresa Entidad="ORDEN" Id="@(ordNum)" /></span>
                                                                         }
                                                                     }
                                                                     @if (x.Ordenes.Count > 5)
@@ -383,14 +383,14 @@
                                                                 {
                                                                     <button type="button"
                                                                             class="rc-order-chip rc-order-chip-link text-nowrap"
-                                                                            title="Ver expediente de la Orden #@item.IdOrden"
+                                                                            title="Ver expediente de la orden"
                                                                             @onclick="() => OnAbrirOrden.InvokeAsync(item.IdOrden)">
-                                                                        Ord #@item.IdOrden
+                                                                        Ord #<FolioEmpresa Entidad="ORDEN" Id="@(item.IdOrden)" />
                                                                     </button>
                                                                 }
                                                                 else
                                                                 {
-                                                                    <span class="rc-order-chip text-nowrap">Ord #@item.IdOrden</span>
+                                                                    <span class="rc-order-chip text-nowrap">Ord #<FolioEmpresa Entidad="ORDEN" Id="@(item.IdOrden)" /></span>
                                                                 }
                                                             }
                                                         </li>
@@ -660,7 +660,7 @@
                             <tr class="@(rowSelected ? "table-active border-primary" : "")" style="cursor: pointer;" @onclick='() => SeleccionarPuntoPorFecha(x.Fecha)'>
                                 <td>
                                     <span class="badge bg-light text-dark border">
-                                        Ord #@x.IdOrden
+                                        Ord #<FolioEmpresa Entidad="ORDEN" Id="@(x.IdOrden)" />
                                     </span>
                                 </td>
                                 <td>@x.Fecha.ToString("yyyy-MM-dd HH:mm")</td>

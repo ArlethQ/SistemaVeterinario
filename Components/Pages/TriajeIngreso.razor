@@ -64,8 +64,8 @@
                     <div class="card-body py-2 px-3">
                         <div class="triaje-patient-info">
                             <div class="triaje-avatar"><i class="bi bi-heart-pulse"></i><img src="@SessionControl.FirmarFotoUrl(_paciente.Nhcl)" alt="Foto de @_paciente.PacienteNombre" onerror="this.style.display='none'" /></div>
-                            <div class="triaje-patient-name"><strong>@_paciente.PacienteNombre</strong><small>@_paciente.Especie · @_paciente.Raza · @_paciente.Sexo · @_paciente.EdadTexto</small><span>HC: @_paciente.Nhcl</span></div>
-                            <div class="triaje-patient-meta"><i class="bi bi-calendar2-check"></i><span><small>Orden</small><strong>#@_ficha.MedOrden</strong></span></div>
+                            <div class="triaje-patient-name"><strong>@_paciente.PacienteNombre</strong><small>@_paciente.Especie · @_paciente.Raza · @_paciente.Sexo · @_paciente.EdadTexto</small><span>HC: <FolioEmpresa Entidad="NHCL" Id="@_paciente.Nhcl" /></span></div>
+                            <div class="triaje-patient-meta"><i class="bi bi-calendar2-check"></i><span><small>Orden</small><strong>#<FolioEmpresa Entidad="ORDEN" Id="@(_ficha.MedOrden)" /></strong></span></div>
                             <div class="triaje-patient-meta"><i class="bi bi-person-fill"></i><span><small>Propietario</small><strong>@_paciente.PropietarioNombre</strong></span></div>
                         </div>
                     </div>
@@ -91,7 +91,7 @@ else
         {
             <div class="d-flex align-items-center justify-content-center gap-2 text-primary py-5">
                 <div class="spinner-border spinner-border-sm" role="status"></div>
-                <span class="fw-semibold small">Cargando constantes de la Orden #@(IdOrden ?? _ficha.MedOrden)...</span>
+                <span class="fw-semibold small">Cargando constantes de la Orden #<FolioEmpresa Entidad="ORDEN" Id="@(IdOrden ?? _ficha.MedOrden)" />...</span>
             </div>
         }
         else if (_paciente is null)
@@ -130,7 +130,7 @@ else
                 @if (ModoModal && _ficha.MedOrden > 0)
                 {
                     <span class="badge bg-primary-subtle text-primary border border-primary-subtle small ms-2">
-                        Orden #@_ficha.MedOrden
+                        Orden #<FolioEmpresa Entidad="ORDEN" Id="@(_ficha.MedOrden)" />
                     </span>
                 }
             </div>

@@ -1767,7 +1767,7 @@ public partial class HospitalizacionService : IHospitalizacionService
         await SincronizarOrdenesCirugiasProgramadasSinOrdenAsync();
         var tieneFiltro = !string.IsNullOrWhiteSpace(filtro);
         var filtroWhere = tieneFiltro
-            ? "AND (p.mas_nombre LIKE @Filtro OR c.pa_apellidos LIKE @Filtro OR c.pa_nombres LIKE @Filtro OR CAST(o.ordenAten_id AS VARCHAR(20)) LIKE @Filtro OR CAST(p.mas_nhcl AS VARCHAR(20)) LIKE @Filtro)"
+            ? "AND (p.mas_nombre LIKE @Filtro OR c.pa_apellidos LIKE @Filtro OR c.pa_nombres LIKE @Filtro OR CAST(o.ordenAten_folioEmpresa AS VARCHAR(20)) LIKE @Filtro OR CAST(p.mas_folioEmpresa AS VARCHAR(20)) LIKE @Filtro)"
             : string.Empty;
 
         var sql = $@"

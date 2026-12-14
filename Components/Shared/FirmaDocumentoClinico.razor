@@ -142,7 +142,7 @@
     private async Task DescargarAsync()
     {
         if (_vista is { Version: not null, NuevaRevision: false })
-            await JS.InvokeVoidAsync("descargarArchivoBase64", $"{Tipo}_{Orden}_{_vista.DocumentoId}_firmado.pdf", "application/pdf", Convert.ToBase64String(_vista.Pdf));
+            await JS.InvokeVoidAsync("descargarArchivoBase64", $"{Tipo}_firmado.pdf", "application/pdf", Convert.ToBase64String(_vista.Pdf));
     }
 
     private async Task EjecutarAsync(Func<Task> accion)

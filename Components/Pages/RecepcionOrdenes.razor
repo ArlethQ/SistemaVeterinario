@@ -12,6 +12,7 @@
 @inject NavigationManager NavManager
 @inject IWebHostEnvironment Env
 @inject SessionControlService SessionControl
+@inject FoliosEmpresaService Folios
 
 <PageTitle>e-ForVets — Recepción, Triaje y Órdenes de Atención</PageTitle>
 
@@ -66,7 +67,7 @@
                         <small>@med.Especialidad</small>
                         @if (sigOrden is not null)
                         {
-                            <small class="text-primary fw-bold mt-1" style="font-size:0.64rem;">Próximo: Orden #@sigOrden.IdOrden · @sigOrden.Mascota</small>
+                            <small class="text-primary fw-bold mt-1" style="font-size:0.64rem;">Próximo: Orden #<FolioEmpresa Entidad="ORDEN" Id="@(sigOrden.IdOrden)" /> · @sigOrden.Mascota</small>
                         }
                     </div>
                     <div class="d-flex align-items-center gap-2 flex-shrink-0">
@@ -131,7 +132,7 @@
                         <div class="alert alert-info py-2 px-3 small mb-3 d-flex align-items-center justify-content-between">
                             <div>
                                 <i class="bi bi-calendar2-check-fill me-2 text-primary fs-6"></i>
-                                <strong>Datos cargados desde Cita Médica #@CitaOrigenId</strong>
+                                <strong>Datos cargados desde Cita Médica #<FolioEmpresa Entidad="CITA" Id="@CitaOrigenId" /></strong>
                             </div>
                             <span class="badge bg-primary">Agenda Médica</span>
                         </div>
@@ -144,7 +145,7 @@
                             <label class="form-label small fw-bold"><span class="step-dot">1</span> Buscar paciente</label>
                             <div class="patient-search-tabs"><span class="active">Por nombre / NHCL</span><span>Por cédula</span><span>Por código</span></div>
                             <div class="input-group input-group-sm">
-                                <input type="text" class="form-control" placeholder="Ej: 5001, MAX, Mendoza..."
+                                <input type="text" class="form-control" placeholder="Ej: 1, MAX, Mendoza..."
                                        @bind="_filtroPaciente" @bind:event="oninput" @onkeyup="BuscarPacientesAsync" />
                             </div>
 
@@ -156,7 +157,7 @@
                                             class="list-group-item list-group-item-action py-1 px-2 d-flex justify-content-between align-items-center @(sel ? "active" : "")"
                                             @onclick="() => SeleccionarPacienteParaOrden(pac)">
                                         <div>
-                                            <strong>#@pac.MasNhcl — @pac.MasNombre</strong>
+                                            <strong>#@(pac.MasFolioEmpresa > 0 ? pac.MasFolioEmpresa.ToString() : "—") — @pac.MasNombre</strong>
                                             <small class="d-block @(sel ? "text-light" : "text-muted")">@pac.ClienteNombre (@pac.EspecieDescripcion)</small>
                                         </div>
                                         <span class="badge @(pac.MasOrigen == "T" ? "bg-success" : "bg-info")">
@@ -175,7 +176,7 @@
                             <span class="selected-patient-avatar">
                                 @if (!string.IsNullOrEmpty(ObtenerFotoPaciente(_nuevaOrden.Nhcl))) { <img src="@ObtenerFotoPaciente(_nuevaOrden.Nhcl)" alt="Foto de @_nuevaOrden.NombreMascota" /> }
                                 else { <span>🐾</span> }
-                            </span><div><small>Paciente seleccionado</small><strong>@(_nuevaOrden.Nhcl > 0 ? $"#{_nuevaOrden.Nhcl} - {_nuevaOrden.NombreMascota}" : "Ninguno")</strong><span>Propietario: @_nuevaOrden.NombrePropietario</span></div>
+                            </span><div><small>Paciente seleccionado</small><strong>@if (_nuevaOrden.Nhcl > 0) { <text>#@(_folioPacienteSeleccionado > 0 ? _folioPacienteSeleccionado.ToString() : "—") - @_nuevaOrden.NombreMascota</text> } else { <text>Ninguno</text> }</strong><span>Propietario: @_nuevaOrden.NombrePropietario</span></div>
                         </div>
 
                         <div class="row g-2">
@@ -330,7 +331,7 @@
                                 {
                                     <tr>
                                         <td>
-                                            <span class="badge bg-primary px-2 py-1">Orden #@o.IdOrden</span>
+                                            <span class="badge bg-primary px-2 py-1">Orden #<FolioEmpresa Entidad="ORDEN" Id="@o.IdOrden" /></span>
                                         </td>
                                         <td>@o.Hora</td>
                                         <td><span class="triage-priority @ClaseTriaje(o.ColorTriaje)">@TextoPrioridad(o.ColorTriaje)</span></td>
@@ -340,7 +341,7 @@
                                                     @if (!string.IsNullOrEmpty(ObtenerFotoPaciente(o.Nhcl))) { <img src="@ObtenerFotoPaciente(o.Nhcl)" alt="Foto de @o.Mascota" /> }
                                                     else { <span>@InicialPaciente(o.Mascota)</span> }
                                                 </span>
-                                                <div><div class="fw-bold">@o.Mascota <span class="text-muted">(#@o.Nhcl)</span></div><small class="text-muted">@o.Especie — @(o.TipoOrigen == "T" ? "Silvestre" : "Doméstico")</small></div>
+                                                <div><div class="fw-bold">@o.Mascota <span class="text-muted">(#<FolioEmpresa Entidad="NHCL" Id="@(o.Nhcl)" />)</span></div><small class="text-muted">@o.Especie — @(o.TipoOrigen == "T" ? "Silvestre" : "Doméstico")</small></div>
                                             </div>
                                         </td>
                                         <td>
@@ -492,8 +493,8 @@
                     o.Mascota.Contains(_filtroTabEtapa.Trim(), StringComparison.OrdinalIgnoreCase) ||
                     o.Propietario.Contains(_filtroTabEtapa.Trim(), StringComparison.OrdinalIgnoreCase) ||
                     o.Medico.Contains(_filtroTabEtapa.Trim(), StringComparison.OrdinalIgnoreCase) ||
-                    o.IdOrden.ToString().Contains(_filtroTabEtapa.Trim(), StringComparison.OrdinalIgnoreCase) ||
-                    o.Nhcl.ToString().Contains(_filtroTabEtapa.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+                    o.FolioEmpresa.ToString().Contains(_filtroTabEtapa.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                    o.NhclFolio.ToString().Contains(_filtroTabEtapa.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
         }
 
         <div class="d-flex flex-wrap gap-2 px-3 pt-3 pb-2 border-bottom bg-light bg-opacity-50">
@@ -552,9 +553,9 @@
                                         <span class="stage-pet-avatar">@if (!string.IsNullOrEmpty(ObtenerFotoPaciente(ord.Nhcl))) { <img src="@ObtenerFotoPaciente(ord.Nhcl)" alt="Foto de @ord.Mascota" /> } else { <span>@InicialPaciente(ord.Mascota)</span> }</span>
                                         <div>
                                             <div class="fw-bold">
-                                                <span class="badge bg-primary font-monospace me-1">#@ord.IdOrden</span>
+                                                <span class="badge bg-primary font-monospace me-1">#<FolioEmpresa Entidad="ORDEN" Id="@ord.IdOrden" /></span>
                                                 @ord.Mascota
-                                                <small class="text-muted fw-normal ms-1">NHCL #@ord.Nhcl</small>
+                                                <small class="text-muted fw-normal ms-1">NHCL #<FolioEmpresa Entidad="NHCL" Id="@ord.Nhcl" /></small>
                                                 @if (!string.IsNullOrWhiteSpace(ord.Propietario))
                                                 {
                                                     <small class="text-muted fw-normal ms-1">· Tutor: @ord.Propietario</small>
@@ -597,7 +598,7 @@
 
     @if (_ordenCambio is not null)
     {
-        <div class="order-drawer-backdrop"></div><div class="order-drawer"><div class="card"><div class="card-header"><strong>Cambiar asignación de orden #@_ordenCambio.IdOrden</strong></div><div class="card-body">@if (_ordenCambio.EsProcedimiento)
+        <div class="order-drawer-backdrop"></div><div class="order-drawer"><div class="card"><div class="card-header"><strong>Cambiar asignación de orden #<FolioEmpresa Entidad="ORDEN" Id="@(_ordenCambio.IdOrden)" /></strong></div><div class="card-body">@if (_ordenCambio.EsProcedimiento)
             {
                 <label>Responsable del procedimiento</label>
                 <select class="form-select" @bind="_cambioMedico">
@@ -623,7 +624,7 @@
                 <span class="text-muted small">Comprobante de Orden por Especialidad</span>
                 <div class="my-3 py-2 px-3 bg-primary bg-opacity-10 rounded-3 border border-primary border-opacity-25">
                     <small class="text-uppercase text-primary fw-bold d-block" style="font-size:0.72rem;">ORDEN ASIGNADA</small>
-                    <div class="display-5 fw-bold text-primary font-monospace mb-0">#@_ordenTicket.IdOrden</div>
+                    <div class="display-5 fw-bold text-primary font-monospace mb-0">#<FolioEmpresa Entidad="ORDEN" Id="@(_ordenTicket.IdOrden)" /></div>
                     <span class="badge bg-primary mt-1">@_ordenTicket.Especialidad</span>
                 </div>
                 <div class="p-2 rounded-3 bg-light border text-start">
@@ -638,7 +639,7 @@
             <div class="small mb-3">
                 <div class="d-flex justify-content-between py-1 border-bottom">
                     <span class="text-muted">Paciente:</span>
-                    <strong>@_ordenTicket.Mascota (NHCL #@_ordenTicket.Nhcl)</strong>
+                    <strong>@_ordenTicket.Mascota (NHCL #<FolioEmpresa Entidad="NHCL" Id="@(_ordenTicket.Nhcl)" />)</strong>
                 </div>
                 <div class="d-flex justify-content-between py-1 border-bottom">
                     <span class="text-muted">Tutor:</span>
@@ -650,7 +651,7 @@
                 </div>
                 <div class="d-flex justify-content-between py-1">
                     <span class="text-muted">N° Orden Interna:</span>
-                    <strong>#@_ordenTicket.IdOrden</strong>
+                    <strong>#<FolioEmpresa Entidad="ORDEN" Id="@(_ordenTicket.IdOrden)" /></strong>
                 </div>
             </div>
             <div class="d-flex gap-2 justify-content-end">
@@ -712,6 +713,7 @@
     private int _cambioEspecialidad, _cambioMedico;
 
     private NuevaOrdenAtencionDto _nuevaOrden = new() { TriajeMedico = true };
+    private long _folioPacienteSeleccionado;
     private string _filtroPaciente = string.Empty;
     private string _filtroOrdenTexto = string.Empty;
     private string _filtroEtapa = string.Empty;
@@ -1058,7 +1060,7 @@
         if (ok)
         {
             _esError = false;
-            _mensajeAlerta = $"✓ Orden #{orden.IdOrden} ({orden.Mascota}) marcada como finalizada.";
+            _mensajeAlerta = $"✓ Orden #{await Folios.MostrarAsync("ORDEN", orden.IdOrden)} ({orden.Mascota}) marcada como finalizada.";
             KardexService.InvalidarCacheOrdenesActivas();
             KardexService.InvalidarCacheOrdenesActivas();
         await CargarOrdenesAsync();
@@ -1071,7 +1073,7 @@
         if (ok)
         {
             _esError = false;
-            _mensajeAlerta = $"⏳ Orden #{orden.IdOrden} ({orden.Mascota}) devuelta a sala de espera.";
+            _mensajeAlerta = $"⏳ Orden #{await Folios.MostrarAsync("ORDEN", orden.IdOrden)} ({orden.Mascota}) devuelta a sala de espera.";
             KardexService.InvalidarCacheOrdenesActivas();
             KardexService.InvalidarCacheOrdenesActivas();
         await CargarOrdenesAsync();
@@ -1120,6 +1122,8 @@
 
     private async Task ImprimirTicketTurnoAsync(OrdenAtencionResumenDto t)
     {
+        var folioOrden = (await Folios.ObtenerAsync("ORDEN", t.IdOrden))?.ToString() ?? "—";
+        var folioNhcl = (await Folios.ObtenerAsync("NHCL", t.Nhcl))?.ToString() ?? "—";
         string consultorioHtml = !string.IsNullOrWhiteSpace(t.Consultorio)
             ? $"<div style='margin-top:4px;color:#0284c7;font-weight:600;font-size:12px;'>Consultorio / Habitación: {System.Net.WebUtility.HtmlEncode(t.Consultorio)}</div>"
             : "";
@@ -1133,7 +1137,7 @@
 <html lang='es'>
 <head>
 <meta charset='utf-8'/>
-<title>Orden #{t.IdOrden}</title>
+<title>Orden #{folioOrden}</title>
 <style>
   @page {{ size: auto; margin: 12mm; }}
   body {{ font-family: Segoe UI, Arial, sans-serif; margin: 0; padding: 0; color: #0f172a; background: #fff; }}
@@ -1157,7 +1161,7 @@
     <div class='sub'>Comprobante de Orden por Especialidad</div>
     <div class='turn-box'>
       <div class='turn-lbl'>ORDEN ASIGNADA</div>
-      <div class='turn-code'>#{t.IdOrden}</div>
+      <div class='turn-code'>#{folioOrden}</div>
       <span class='esp-badge'>{System.Net.WebUtility.HtmlEncode(t.Especialidad)}</span>
     </div>
     <div class='doc-box'>
@@ -1165,10 +1169,10 @@
       <div class='doc-name'>{profesionalNom}</div>
       {consultorioHtml}
     </div>
-    <div class='row-item'><span class='muted'>Paciente:</span><strong>{System.Net.WebUtility.HtmlEncode(t.Mascota)} (NHCL #{t.Nhcl})</strong></div>
+    <div class='row-item'><span class='muted'>Paciente:</span><strong>{System.Net.WebUtility.HtmlEncode(t.Mascota)} (NHCL #{folioNhcl})</strong></div>
     <div class='row-item'><span class='muted'>Tutor:</span><span>{System.Net.WebUtility.HtmlEncode(t.Propietario)}</span></div>
     <div class='row-item'><span class='muted'>Fecha y Hora:</span><span>{t.Fecha:dd/MM/yyyy} · {System.Net.WebUtility.HtmlEncode(t.Hora)}</span></div>
-    <div class='row-item'><span class='muted'>N° Orden Interna:</span><strong>#{t.IdOrden}</strong></div>
+    <div class='row-item'><span class='muted'>N° Orden:</span><strong>#{folioOrden}</strong></div>
   </div>
 </body>
 </html>";
@@ -1343,7 +1347,7 @@
 
         if (NhclPreseleccionado.HasValue && NhclPreseleccionado.Value > 0)
         {
-            _filtroPaciente = NhclPreseleccionado.Value.ToString();
+            _filtroPaciente = (await Folios.ObtenerAsync("NHCL", NhclPreseleccionado.Value))?.ToString() ?? string.Empty;
             _pacientesEncontrados = await AdmisionService.BuscarMascotasAsync(_filtroPaciente);
             var encontrado = _pacientesEncontrados.FirstOrDefault(p => p.MasNhcl == NhclPreseleccionado.Value);
             if (encontrado == null)
@@ -1492,6 +1496,7 @@
     private void SeleccionarPacienteParaOrden(PacienteMascotaDto pac)
     {
         _nuevaOrden.Nhcl = pac.MasNhcl;
+        _folioPacienteSeleccionado = pac.MasFolioEmpresa;
         _nuevaOrden.IdCliente = pac.MasIdCliente;
         _nuevaOrden.NombreMascota = pac.MasNombre;
         _nuevaOrden.NombrePropietario = pac.ClienteNombre;
@@ -1787,8 +1792,11 @@
             : "";
 
         _esError = false;
-        string vinculoCita = (CitaOrigenId.HasValue && CitaOrigenId.Value > 0) ? $" (Vinculada a Cita #{CitaOrigenId.Value})" : "";
-        _mensajeAlerta = $"Orden #{idCreada}{asignacionTexto} generada para {_nuevaOrden.NombreMascota} (NHCL #{_nuevaOrden.Nhcl}){vinculoCita}.";
+        var folioOrden = await Folios.ObtenerAsync("ORDEN", idCreada);
+        var folioNhcl = await Folios.ObtenerAsync("NHCL", _nuevaOrden.Nhcl);
+        var folioCita = await Folios.ObtenerAsync("CITA", CitaOrigenId);
+        string vinculoCita = folioCita.HasValue ? $" (Vinculada a Cita #{folioCita})" : "";
+        _mensajeAlerta = $"Orden #{folioOrden}{asignacionTexto} generada para {_nuevaOrden.NombreMascota} (NHCL #{folioNhcl}){vinculoCita}.";
         _nuevaOrden.EsProcedimiento = false;
         _nuevaOrden.IdResponsableProcedimiento = null;
         _mostrarFormularioOrden = false;
@@ -1877,7 +1885,7 @@
     }
 
     private async Task ExportarPdfAsync(){var bytes=await ReportService.GenerarOrdenesAtencionPdfAsync(_ordenes,_fechaConsulta,_fechaConsulta);await DescargarAsync(bytes,"application/pdf",$"Ordenes_{_fechaConsulta:yyyyMMdd}.pdf");}
-    private async Task ExportarExcelAsync(){var bytes=ReportService.GenerarOrdenesAtencionExcel(_ordenes,_fechaConsulta,_fechaConsulta);await DescargarAsync(bytes,"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",$"Ordenes_{_fechaConsulta:yyyyMMdd}.xlsx");}
+    private async Task ExportarExcelAsync(){var bytes=await ReportService.GenerarOrdenesAtencionExcel(_ordenes,_fechaConsulta,_fechaConsulta);await DescargarAsync(bytes,"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",$"Ordenes_{_fechaConsulta:yyyyMMdd}.xlsx");}
     private async Task DescargarAsync(byte[] bytes,string mime,string nombre){var b64=Convert.ToBase64String(bytes);await JS.InvokeVoidAsync("eval",$"{{const a=document.createElement('a');a.href='data:{mime};base64,{b64}';a.download='{nombre}';a.click();}}");}
 
     private static string ObtenerColorHexTriaje(string color) => color switch

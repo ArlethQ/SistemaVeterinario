@@ -6,6 +6,7 @@
 @inject SessionStateService Session
 @inject NavigationManager Nav
 @inject ILogger<BitacoraAuditoria> Logger
+@inject FoliosEmpresaService Folios
 
 <PageTitle>Bitácora de auditoría | e-ForVets</PageTitle>
 
@@ -404,6 +405,7 @@
         try
         {
             (_items, _resumen, _pagina) = await Service.ObtenerBitacoraPaginadaAsync(filtros, pagina, _tamanoPagina);
+            await Task.WhenAll(_items.Select(async item => item.Detalle = await Folios.MostrarDetalleAuditoriaAsync(item.Detalle)));
             _aplicados = filtros;
         }
         catch (Exception ex)
@@ -442,6 +444,7 @@
         try
         {
             var registros = await Service.ObtenerBitacoraParaExportarAsync(filtros);
+            await Task.WhenAll(registros.Select(async item => item.Detalle = await Folios.MostrarDetalleAuditoriaAsync(item.Detalle)));
             if (registros.Count == 0)
             {
                 _error = "No hay registros para exportar con los filtros seleccionados.";

@@ -1,5 +1,6 @@
 @page "/consulta/autorizaciones"
 @page "/consulta/autorizaciones/{IdOrden:int}/{Nhcl:int}"
+@inject FoliosEmpresaService Folios
 @inject IConsultaExternaService ConsultaService
 @inject IdentidadDocumentosService IdentidadDocumentos
 @inject IKardexService KardexService
@@ -31,7 +32,7 @@
                     <option value="0">-- Seleccionar paciente / orden --</option>
                     @foreach (var orden in OrdenesActivas)
                     {
-                        <option value="@orden.IdOrdenAtencion">#@orden.IdOrdenAtencion | @orden.Paciente (NHCL @orden.Nhcl)</option>
+                        <option value="@orden.IdOrdenAtencion">#<FolioEmpresa Entidad="ORDEN" Id="@(orden.IdOrdenAtencion)" /> | @orden.Paciente (NHCL <FolioEmpresa Entidad="NHCL" Id="@(orden.Nhcl)" />)</option>
                     }
                 </select>
                 <BuscadorOrdenClinica @bind-Orden="IdOrdenInput" @bind-Nhcl="NhclInput" OnBuscar="CargarPorInputAsync" MostrarTextoBoton="false" />
@@ -438,7 +439,7 @@
                         <span class="badge bg-light text-dark border ms-1">@docsFirmadosOrden.Count</span>
                     </span>
                     <span class="small fw-normal text-muted">
-                        @(IdOrden > 0 ? $"Orden #{IdOrden}" : "Seleccione una orden") · PDF, fotos o Word (múltiples archivos)
+                        @if (IdOrden > 0) { <text>Orden #<FolioEmpresa Entidad="ORDEN" Id="@IdOrden" /></text> } else { <text>Seleccione una orden</text> } · PDF, fotos o Word (múltiples archivos)
                     </span>
                 </div>
                 <div class="card-body">
@@ -542,7 +543,7 @@
                 <div class="card-body py-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2 bg-light rounded">
                     <div class="small text-muted">
                         <i class="bi bi-receipt-cutoff text-primary me-1"></i>
-                        Al <strong>dar de alta</strong>, la orden <strong>#@IdOrden</strong> saldrá de la bandeja clínica y todos sus gastos quedarán disponibles en <strong>Facturación</strong>.
+                        Al <strong>dar de alta</strong>, la orden <strong>#<FolioEmpresa Entidad="ORDEN" Id="@(IdOrden)" /></strong> saldrá de la bandeja clínica y todos sus gastos quedarán disponibles en <strong>Facturación</strong>.
                     </div>
                     <button type="button"
                             class="btn @(AltaForm.Fallecio ? "btn-danger" : "btn-primary") fw-semibold px-4"
@@ -597,7 +598,7 @@
                                 @foreach (var a in AutorizacionesEmitidas)
                                 {
                                     <tr>
-                                        <td class="fw-bold text-secondary ps-3">#@a.AutorizacionId</td>
+                                        <td class="fw-bold text-secondary ps-3">#<FolioEmpresa Entidad="AUTORIZACION" Id="@(a.AutorizacionId)" /></td>
                                         <td>
                                             <i class="bi bi-calendar-event me-1 text-muted"></i>@a.Fecha.ToString("yyyy-MM-dd HH:mm")
                                         </td>
@@ -611,7 +612,7 @@
                                         </td>
                                         <td>
                                             <span class="badge bg-light text-dark border">
-                                                Ord #@a.Orden
+                                                Ord #<FolioEmpresa Entidad="ORDEN" Id="@(a.Orden)" />
                                             </span>
                                         </td>
                                         <td>
@@ -1279,7 +1280,7 @@
                 return;
             }
             var pdfBytes = await ReportService.GenerarAltaMedicaPdfAsync(pac, AltaForm);
-            await JS.InvokeVoidAsync("descargarArchivoBase64", $"PlanAlta_Orden_{IdOrden}.pdf", "application/pdf", Convert.ToBase64String(pdfBytes));
+            await JS.InvokeVoidAsync("descargarArchivoBase64", $"PlanAlta_Orden_{await Folios.MostrarAsync("ORDEN", IdOrden)}.pdf", "application/pdf", Convert.ToBase64String(pdfBytes));
             MensajeAlerta = "Plan de Alta descargado correctamente en formato PDF.";
             EsErrorAlerta = false;
         }
@@ -1395,7 +1396,7 @@
                         Cliente = Paciente?.ClienteCodigo ?? 0,
                         Documento = tituloDoc,
                         Tipo = "FIRMADO",
-                        DetalleHtml = $"<p>Documento firmado subido para la orden #{IdOrden}: {System.Net.WebUtility.HtmlEncode(file.Name)}</p>",
+                        DetalleHtml = $"<p>Documento firmado subido para la orden #{await Folios.MostrarAsync("ORDEN", IdOrden)}: {System.Net.WebUtility.HtmlEncode(file.Name)}</p>",
                         Fecha = DateTime.Now
                     };
 
@@ -1430,7 +1431,7 @@
                 AutorizacionesEmitidas = await ConsultaService.ObtenerAutorizacionesPacienteAsync(Nhcl);
                 _tituloDocFirmadoSubida = string.Empty;
                 MensajeAlerta = errores.Count == 0
-                    ? $"Se subieron {subidos} documento(s) firmado(s) correctamente a la orden #{IdOrden}."
+                    ? $"Se subieron {subidos} documento(s) firmado(s) correctamente a la orden #{await Folios.MostrarAsync("ORDEN", IdOrden)}."
                     : $"Se subieron {subidos} documento(s), con advertencias: {string.Join(" ", errores)}";
                 EsErrorAlerta = errores.Count > 0;
             }
@@ -1459,7 +1460,7 @@
             {
                 item.ArchivoUrl = fileUrl;
                 item.ArchivoNombre = file.Name;
-                MensajeAlerta = $"Documento firmado '{file.Name}' subido y vinculado exitosamente a la autorización #{item.AutorizacionId}.";
+                MensajeAlerta = $"Documento firmado '{file.Name}' subido y vinculado exitosamente a la autorización #{await Folios.MostrarAsync("AUTORIZACION", item.AutorizacionId)}.";
                 EsErrorAlerta = false;
             }
             else
@@ -1511,7 +1512,7 @@
             {
                 item.ArchivoUrl = null;
                 item.ArchivoNombre = null;
-                MensajeAlerta = $"Archivo firmado de la autorización #{item.AutorizacionId} eliminado correctamente.";
+                MensajeAlerta = $"Archivo firmado de la autorización #{await Folios.MostrarAsync("AUTORIZACION", item.AutorizacionId)} eliminado correctamente.";
                 EsErrorAlerta = false;
             }
         }

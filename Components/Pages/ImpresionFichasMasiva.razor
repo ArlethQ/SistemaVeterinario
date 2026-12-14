@@ -1,6 +1,7 @@
 @page "/consulta/imprimir-fichas"
 @page "/consulta/imprimir-fichas/{NhclParam:int}"
 @page "/reportes/imprimir-fichas"
+@inject FoliosEmpresaService Folios
 @inject SessionStateService Session
 @inject IConsultaExternaService ConsultaService
 @inject IKardexService KardexService
@@ -70,7 +71,7 @@
                                 <option value="0">-- Seleccione una mascota (@_listaMascotas.Count registradas) --</option>
                                 @foreach (var m in _listaMascotas)
                                 {
-                                    <option value="@m.MasNhcl">@m.MasNombre (NHCL: #@m.MasNhcl) · Tutor: @m.ClienteNombre (@m.EspecieDescripcion)</option>
+                                    <option value="@m.MasNhcl">@m.MasNombre (NHCL: #<FolioEmpresa Entidad="NHCL" Id="@(m.MasNhcl)" />) · Tutor: @m.ClienteNombre (@m.EspecieDescripcion)</option>
                                 }
                             </select>
                         </div>
@@ -88,7 +89,7 @@
                             <option value="0">-- Todas las órdenes de @(_paciente?.PacienteNombre ?? "la mascota") (@_atenciones.Count) --</option>
                             @foreach (var atenc in _atenciones.OrderByDescending(x => x.Fecha))
                             {
-                                <option value="@atenc.Orden">Orden #@atenc.Orden · @atenc.Fecha.ToString("dd/MM/yyyy HH:mm") · @(string.IsNullOrWhiteSpace(atenc.Motivo) ? "Sin motivo" : atenc.Motivo)</option>
+                                <option value="@atenc.Orden">Orden #<FolioEmpresa Entidad="ORDEN" Id="@(atenc.Orden)" /> · @atenc.Fecha.ToString("dd/MM/yyyy HH:mm") · @(string.IsNullOrWhiteSpace(atenc.Motivo) ? "Sin motivo" : atenc.Motivo)</option>
                             }
                         </select>
                     </div>
@@ -148,7 +149,7 @@
                         </span>
                         @if (_ordenFiltro > 0)
                         {
-                            <span class="badge bg-primary">Orden #@_ordenFiltro</span>
+                            <span class="badge bg-primary">Orden #<FolioEmpresa Entidad="ORDEN" Id="@(_ordenFiltro)" /></span>
                             <button class="btn btn-xs btn-outline-secondary py-0 px-2" @onclick="() => _ordenFiltro = 0">
                                 <i class="bi bi-arrow-repeat me-1"></i> Ver todas las órdenes (@_atenciones.Count)
                             </button>
@@ -278,7 +279,7 @@
                                         <small class="text-muted">@item.Fecha.ToString("HH:mm")</small>
                                     </td>
                                     <td class="text-center">
-                                        <span class="badge @(_ordenFiltro == item.Orden ? "bg-primary" : "bg-secondary") fw-bold">#@item.Orden</span>
+                                        <span class="badge @(_ordenFiltro == item.Orden ? "bg-primary" : "bg-secondary") fw-bold">#<FolioEmpresa Entidad="ORDEN" Id="@(item.Orden)" /></span>
                                     </td>
                                     <td>
                                         <div class="fw-semibold text-dark">@(string.IsNullOrWhiteSpace(item.Medico) ? "Médico Tratante" : item.Medico)</div>
@@ -335,7 +336,7 @@
                         Mostrando <strong>@AtencionesFiltradas.Count()</strong> de <strong>@_atenciones.Count</strong> órdenes registradas bajo <strong>@(_paciente?.PacienteNombre ?? "el animal")</strong>.
                         @if (_ordenFiltro > 0)
                         {
-                            <span class="text-primary fw-bold ms-1">(Filtrado a la Orden #@_ordenFiltro)</span>
+                            <span class="text-primary fw-bold ms-1">(Filtrado a la Orden #<FolioEmpresa Entidad="ORDEN" Id="@(_ordenFiltro)" />)</span>
                         }
                         @if (_filtroFechaEspecifica.HasValue)
                         {
@@ -543,7 +544,7 @@
                 _paciente = new PacienteHeaderDto
                 {
                     Nhcl = nhclConsultar,
-                    PacienteNombre = petLista?.MasNombre ?? _atenciones.FirstOrDefault()?.Paciente ?? $"Mascota #{nhclConsultar}",
+                    PacienteNombre = petLista?.MasNombre ?? _atenciones.FirstOrDefault()?.Paciente ?? $"Mascota #{await Folios.MostrarAsync("NHCL", nhclConsultar)}",
                     ClienteNombre = petLista?.ClienteNombre ?? _atenciones.FirstOrDefault()?.Cliente ?? "Propietario Registrado",
                     Especie = petLista?.EspecieDescripcion ?? "Canino / Felino",
                     Raza = petLista?.RazaDescripcion ?? "Mestizo",
@@ -570,7 +571,7 @@
 
             if (_atenciones.Count == 0)
             {
-                _mensaje = $"El animal {_paciente.PacienteNombre} (NHCL #{nhclConsultar}) no tiene fichas médicas registradas.";
+                _mensaje = $"El animal {_paciente.PacienteNombre} (NHCL #{await Folios.MostrarAsync("NHCL", nhclConsultar)}) no tiene fichas médicas registradas.";
                 _mensajeEsError = false;
             }
         }
@@ -656,7 +657,7 @@
             if (string.IsNullOrWhiteSpace(ficha.UserNombre)) ficha.UserNombre = item.Medico;
 
             var pdfBytes = await ReportService.GenerarFichaMedicaPdfAsync(pac, ficha, await tDiags, await tRec);
-            var fileName = $"FichaMedica_Orden_{item.Orden}_NHCL_{item.Nhcl}.pdf";
+            var fileName = $"FichaMedica_Orden_{await Folios.MostrarAsync("ORDEN", item.Orden)}_NHCL_{await Folios.MostrarAsync("NHCL", item.Nhcl)}.pdf";
             await JS.InvokeVoidAsync("hosvetDownloadFile", fileName, "application/pdf", Convert.ToBase64String(pdfBytes));
         }
         catch (Exception ex)
@@ -711,7 +712,7 @@
             }
 
             var pdfBytes = await ReportService.GenerarFichasMedicasLotePdfAsync(_paciente, lote);
-            var fileName = $"Expediente_Fichas_NHCL_{_paciente.Nhcl}_{DateTime.Now:yyyyMMdd_HHmm}.pdf";
+            var fileName = $"Expediente_Fichas_NHCL_{await Folios.MostrarAsync("NHCL", _paciente.Nhcl)}_{DateTime.Now:yyyyMMdd_HHmm}.pdf";
             await JS.InvokeVoidAsync("hosvetDownloadFile", fileName, "application/pdf", Convert.ToBase64String(pdfBytes));
 
             _mensaje = $"Expediente consolidado con {lote.Count} atenciones generado y descargado exitosamente.";

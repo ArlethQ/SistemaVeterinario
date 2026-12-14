@@ -1,4 +1,5 @@
 @using HosvetKardex.Web.Components.Pages
+@inject FoliosEmpresaService Folios
 @inject IAdministracionClinicaService AdminService
 @inject IdentidadDocumentosService IdentidadDocumentos
 @inject IConsultaExternaService ConsultaService
@@ -135,7 +136,7 @@
                     <div class="ho-order-card" role="button" tabindex="0" @onclick="() => AbrirDetalleOrdenAsync(ord)">
                         <div class="ho-order-card-head">
                             <div class="d-flex flex-wrap align-items-center gap-2">
-                                <span class="ho-order-num">Orden #@ord.IdOrden</span>
+                                <span class="ho-order-num">Orden #<FolioEmpresa Entidad="ORDEN" Id="@(ord.IdOrden)" /></span>
                                 <span class="ho-date-tag">
                                     <i class="bi bi-calendar3"></i> @ord.Fecha.ToString("dd/MM/yyyy")
                                     @if (!string.IsNullOrWhiteSpace(ord.Hora))
@@ -232,7 +233,7 @@
                 </button>
                 <div class="ho-detail-title-group">
                     <div class="d-flex flex-wrap align-items-center gap-2">
-                        <span class="ho-order-num">Orden #@_ordenActiva.IdOrden</span>
+                        <span class="ho-order-num">Orden #<FolioEmpresa Entidad="ORDEN" Id="@(_ordenActiva.IdOrden)" /></span>
                         <span class="ho-modality-badge @ClaseModalidadTexto(modalidadDetalle)">
                             <i class="bi @IconoModalidadTexto(modalidadDetalle)"></i> @modalidadDetalle
                         </span>
@@ -258,7 +259,7 @@
                     <select class="form-select form-select-sm" value="@_ordenActiva.IdOrden" @onchange="OnCambiarOrdenRapidoAsync">
                         @foreach (var o in _ordenes)
                         {
-                            <option value="@o.IdOrden">#@o.IdOrden · @o.Fecha.ToString("dd/MM/yyyy") — @o.ModalidadAtencion</option>
+                            <option value="@o.IdOrden">#<FolioEmpresa Entidad="ORDEN" Id="@(o.IdOrden)" /> · @o.Fecha.ToString("dd/MM/yyyy") — @o.ModalidadAtencion</option>
                         }
                     </select>
                 </div>
@@ -269,7 +270,7 @@
         {
             <div class="ho-loading-box mt-2">
                 <div class="spinner-border spinner-border-sm text-primary" role="status"></div>
-                <span>Consolidando resumen clínico de la orden #@_ordenActiva.IdOrden...</span>
+                <span>Consolidando resumen clínico de la orden #<FolioEmpresa Entidad="ORDEN" Id="@(_ordenActiva.IdOrden)" />...</span>
             </div>
         }
         else
@@ -306,7 +307,7 @@
                         {
                             <div class="d-flex justify-content-end">
                                 <button type="button" class="ho-origin-link" @onclick="() => NavegarAOrdenPorIdAsync(idOrig)">
-                                    <i class="bi bi-box-arrow-up-right me-1"></i>Ver consulta previa que indicó esta cirugía (Orden #@idOrig)
+                                    <i class="bi bi-box-arrow-up-right me-1"></i>Ver consulta previa que indicó esta cirugía (Orden #<FolioEmpresa Entidad="ORDEN" Id="@(idOrig)" />)
                                 </button>
                             </div>
                         }
@@ -317,7 +318,7 @@
                                 <i class="bi bi-journal-text fs-2 text-muted"></i>
                                 <div class="fw-bold text-dark mt-2">Sin registros clínicos detallados</div>
                                 <div class="small text-muted">
-                                    La orden #@_ordenActiva.IdOrden solo contiene su cabecera de admisión (Fecha @_ordenActiva.Fecha.ToString("dd/MM/yyyy") · @_ordenActiva.Medico · @_ordenActiva.Especialidad).
+                                    La orden #<FolioEmpresa Entidad="ORDEN" Id="@(_ordenActiva.IdOrden)" /> solo contiene su cabecera de admisión (Fecha @_ordenActiva.Fecha.ToString("dd/MM/yyyy") · @_ordenActiva.Medico · @_ordenActiva.Especialidad).
                                 </div>
                             </div>
                         }
@@ -1094,7 +1095,7 @@
                                                     <div class="ho-note-line">
                                                         <div class="d-flex flex-wrap justify-content-between gap-1 mb-1">
                                                             <strong class="small text-dark">@ev.Fecha.ToString("dd/MM/yyyy") @ev.Hora · @ev.NombreMedico</strong>
-                                                            <span class="text-muted" style="font-size:.72rem;">Evolución #@ev.IdEvolucion</span>
+                                                            <span class="text-muted" style="font-size:.72rem;">Evolución #<FolioEmpresa Entidad="EVOLUCION" Id="@(ev.IdEvolucion)" /></span>
                                                         </div>
                                                         <div class="ho-prose small">@ev.Descripcion</div>
                                                     </div>
@@ -1315,7 +1316,7 @@
                                     <div class="d-flex align-items-center gap-2">
                                         <span class="ho-icon-bubble tone-evol"><i class="bi bi-activity"></i></span>
                                         <div>
-                                            <div class="fw-bold text-dark small">Evolución #@ev.IdEvolucion · @ev.Fecha.ToString("dd/MM/yyyy") @ev.Hora</div>
+                                            <div class="fw-bold text-dark small">Evolución #<FolioEmpresa Entidad="EVOLUCION" Id="@(ev.IdEvolucion)" /> · @ev.Fecha.ToString("dd/MM/yyyy") @ev.Hora</div>
                                             <div class="text-muted" style="font-size:.76rem;">Registrado por: @ev.NombreMedico</div>
                                         </div>
                                     </div>
@@ -2934,7 +2935,7 @@
         }
         catch (Exception ex)
         {
-            _error = $"Error al cargar el detalle de la orden #{idOrden}: {ex.Message}";
+            _error = $"Error al cargar el detalle de la orden #{await Folios.MostrarAsync("ORDEN", idOrden)}: {ex.Message}";
         }
         finally
         {

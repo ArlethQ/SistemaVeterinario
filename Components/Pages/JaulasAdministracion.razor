@@ -243,7 +243,7 @@
                                     @if (j.Estado == "A" && j.Ocupada)
                                     {
                                         <div class="jaula-paciente text-truncate" title="@j.PacienteActual">
-                                            @(!string.IsNullOrWhiteSpace(j.PacienteActual) ? j.PacienteActual : $"NHCL #{j.NhclActual}")
+                                            @if (!string.IsNullOrWhiteSpace(j.PacienteActual)) { @j.PacienteActual } else { <text>NHCL #<FolioEmpresa Entidad="NHCL" Id="@j.NhclActual" /></text> }
                                         </div>
                                     }
                                     else if (!string.IsNullOrWhiteSpace(j.Observacion))

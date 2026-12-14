@@ -4,6 +4,7 @@
 @using HosvetKardex.Web.Data
 @using HosvetKardex.Web.Components.Events
 @inject IAdmisionFacturacionService AdmisionService
+@inject FoliosEmpresaService Folios
 @inject IAdministracionClinicaService AdminService
 @inject SessionStateService SessionState
 @inject NavigationManager NavManager
@@ -109,7 +110,7 @@
                     <div class="border-top bg-light p-3 inline-panel">
                         <div class="d-flex justify-content-between align-items-center mb-2">
                             <span class="fw-bold text-dark">
-                                <i class="bi bi-eye me-1 text-primary"></i>Ficha del Propietario #@cli.PaCodigo (Solo Lectura)
+                                <i class="bi bi-eye me-1 text-primary"></i>Ficha del Propietario #<FolioEmpresa Entidad="CLIENTE" Id="@(cli.PaCodigo)" /> (Solo Lectura)
                             </span>
                             <div class="d-flex gap-2">
                                 <button class="btn btn-sm btn-outline-primary" @onclick="() => EditarClienteAsync(cli)">
@@ -176,6 +177,7 @@
                                     </div>
                                     <div class="pet-card-info">
                                         <div class="pet-name">@mas.MasNombre <span class="pet-kind @(mas.MasOrigen == "T" ? "wild" : "domestic")">@(mas.MasOrigen == "T" ? "Silvestre" : "Doméstico")</span></div>
+                                        <small>NHCL #<FolioEmpresa Entidad="NHCL" Id="@mas.MasNhcl" /></small>
                                         <div>@(string.IsNullOrWhiteSpace(mas.RazaDescripcion) ? mas.EspecieDescripcion : mas.RazaDescripcion) <span>· @mas.EspecieDescripcion</span></div>
                                         <small><i class="bi @(mas.MasSexo == 2 ? "bi-gender-female" : "bi-gender-male")"></i> @TextoSexo(mas) &nbsp; @mas.EdadCalculada</small>
                                     </div>
@@ -262,7 +264,7 @@
                         }
                         else
                         {
-                            @(_editandoMascotaNhcl == 0 ? "NUEVO PACIENTE" : $"NHCL #{_editandoMascotaNhcl}")
+                            @if (_editandoMascotaNhcl == 0) { <text>NUEVO PACIENTE</text> } else { <text>NHCL #<FolioEmpresa Entidad="NHCL" Id="@_editandoMascotaNhcl" /></text> }
                         }
                     </small>
                     <h5>
@@ -299,7 +301,7 @@
                     </button>
                     <div>
                         <small class="text-uppercase fw-bold text-muted">
-                            NHCL #@_mascotaResumen.MasNhcl · @_mascotaResumen.EspecieDescripcion · @TextoSexo(_mascotaResumen) · Tutor: @(tutorHeader?.NombreCompleto ?? _mascotaResumen.ClienteNombre)
+                            NHCL #<FolioEmpresa Entidad="NHCL" Id="@_mascotaResumen.MasNhcl" /> · @_mascotaResumen.EspecieDescripcion · @TextoSexo(_mascotaResumen) · Tutor: @(tutorHeader?.NombreCompleto ?? _mascotaResumen.ClienteNombre)
                         </small>
                         <h5 class="mb-0 fw-bold text-dark">Resumen / Historia: @_mascotaResumen.MasNombre</h5>
                     </div>
@@ -307,7 +309,7 @@
 
                 <div class="d-flex align-items-center gap-2 ms-auto me-2">
                     <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-2">
-                        <i class="bi bi-file-earmark-medical me-1"></i>NHCL #@_mascotaResumen.MasNhcl
+                        <i class="bi bi-file-earmark-medical me-1"></i>NHCL #<FolioEmpresa Entidad="NHCL" Id="@_mascotaResumen.MasNhcl" />
                     </span>
                 </div>
 
@@ -370,7 +372,7 @@
                                             <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
                                                 <h3 class="resumen-pet-name mb-0">@_mascotaResumen.MasNombre</h3>
                                                 <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1">
-                                                    NHCL #@_mascotaResumen.MasNhcl
+                                                    NHCL #<FolioEmpresa Entidad="NHCL" Id="@_mascotaResumen.MasNhcl" />
                                                 </span>
                                                 <span class="pet-kind @(_mascotaResumen.MasOrigen == "T" ? "wild" : "domestic")">
                                                     @(_mascotaResumen.MasOrigen == "T" ? "Fauna Silvestre" : "Mascota Doméstica (HDEV)")
@@ -1240,7 +1242,7 @@
         if (!ReferenceEquals(cliente, _clienteEditando) || valorConsultado != cliente.PaCedula) return;
         if (id > 0)
         {
-            _errorDocumento = $"El documento {_clienteEditando.PaCedula} ya está registrado en el propietario #{id}.";
+            _errorDocumento = $"El documento {_clienteEditando.PaCedula} ya está registrado en el propietario #{await Folios.MostrarAsync("CLIENTE", id)}.";
             _esDocValido = false;
         }
     }
@@ -1254,7 +1256,7 @@
         if (!ReferenceEquals(cliente, _clienteEditando) || valorConsultado != cliente.PaMovil) return;
         if (id > 0)
         {
-            _errorMovil = $"El celular {_clienteEditando.PaMovil} ya está registrado en el propietario #{id}.";
+            _errorMovil = $"El celular {_clienteEditando.PaMovil} ya está registrado en el propietario #{await Folios.MostrarAsync("CLIENTE", id)}.";
             _esMovilValido = false;
         }
     }
@@ -1272,7 +1274,7 @@
         int id = await AdmisionService.BuscarDuplicadoClienteAsync("EMAIL", valorConsultado, cliente.PaCodigo);
         if (!ReferenceEquals(cliente, _clienteEditando) || valorConsultado != cliente.PaEmail?.Trim()) return;
         if (id > 0)
-            _errorEmail = $"El correo {email} ya está registrado en el propietario #{id}.";
+            _errorEmail = $"El correo {email} ya está registrado en el propietario #{await Folios.MostrarAsync("CLIENTE", id)}.";
     }
 
     private void ValidarDocumentoEnVivo(string valor)
@@ -1486,7 +1488,7 @@
             }
             else
             {
-                _mensajeAlerta = $"Propietario #{idGuardado} ({_clienteEditando.NombreCompleto}) guardado exitosamente en la base de datos.";
+                _mensajeAlerta = $"Propietario #{await Folios.MostrarAsync("CLIENTE", idGuardado)} ({_clienteEditando.NombreCompleto}) guardado exitosamente en la base de datos.";
             }
         }
         catch (DocumentoDuplicadoException ex)
@@ -1697,12 +1699,12 @@
         _ordenHistorialInicial = null;
     }
 
-    private void CancelarEdicionMascota()
+    private async Task CancelarEdicionMascota()
     {
         if (_flujoRegistroCompleto)
         {
             _flujoRegistroCompleto = false;
-            _mensajeAlerta = $"El propietario #{_clienteEditando.PaCodigo} ({_clienteEditando.NombreCompleto}) fue registrado exitosamente. Puede registrarle mascotas en cualquier momento con el botón 'Agregar mascota'.";
+            _mensajeAlerta = $"El propietario #{await Folios.MostrarAsync("CLIENTE", _clienteEditando.PaCodigo)} ({_clienteEditando.NombreCompleto}) fue registrado exitosamente. Puede registrarle mascotas en cualquier momento con el botón 'Agregar mascota'.";
         }
         else if (_esError)
         {
@@ -1973,18 +1975,18 @@
             if (_flujoRegistroCompleto)
             {
                 _flujoRegistroCompleto = false;
-                _mensajeAlerta = $"¡Registro completado! Propietario #{_mascotaEditando.MasIdCliente} ({_clienteEditando.NombreCompleto}) y paciente '{_mascotaEditando.MasNombre}' (NHCL #{nhcl}) registrados exitosamente.";
+                _mensajeAlerta = $"¡Registro completado! Propietario #{await Folios.MostrarAsync("CLIENTE", _mascotaEditando.MasIdCliente)} ({_clienteEditando.NombreCompleto}) y paciente '{_mascotaEditando.MasNombre}' (NHCL #{await Folios.MostrarAsync("NHCL", nhcl)}) registrados exitosamente.";
             }
             else
             {
-                _mensajeAlerta = $"Paciente NHCL #{nhcl} ({_mascotaEditando.MasNombre}) guardado correctamente en la base de datos.";
+                _mensajeAlerta = $"Paciente NHCL #{await Folios.MostrarAsync("NHCL", nhcl)} ({_mascotaEditando.MasNombre}) guardado correctamente en la base de datos.";
             }
         }
         catch (Exception ex)
         {
             _esError = true;
             _mensajeAlerta = nhclGuardado > 0
-                ? $"El paciente NHCL #{nhclGuardado} se guardó, pero hubo un error al completar el formulario: {ex.Message}"
+                ? $"El paciente NHCL #{await Folios.MostrarAsync("NHCL", nhclGuardado)} se guardó, pero hubo un error al completar el formulario: {ex.Message}"
                 : $"Error al guardar el paciente: {ex.Message}";
         }
         finally

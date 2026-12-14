@@ -117,17 +117,19 @@ public class ConsultaExternaService : IConsultaExternaService
     private readonly ISqlDataService _db;
     private readonly SessionStateService _session;
     private readonly ILogger<ConsultaExternaService> _logger;
+    private readonly FoliosEmpresaService _folios;
 
     private int UsuarioFacturacion => 1_000_000 + (_session.Localidad > 0 ? _session.Localidad : 1);
 
     public ConsultaExternaService(
         ISqlDataService db,
         SessionStateService session,
-        ILogger<ConsultaExternaService> logger)
+        ILogger<ConsultaExternaService> logger, FoliosEmpresaService folios)
     {
         _db = db;
         _session = session;
         _logger = logger;
+        _folios = folios;
     }
 
     // ========================================================================
@@ -3222,8 +3224,8 @@ public class ConsultaExternaService : IConsultaExternaService
             await _db.RegistrarBitacoraAsync(detalleBitacora, idUsuario);
 
             var msg = dto.Fallecio
-                ? $"Registro de defunción y alta completados para la Orden #{dto.IdOrden}. Todos los gastos quedaron listos en Facturación."
-                : $"Paciente dado de alta correctamente (Orden #{dto.IdOrden}). Todos los gastos quedaron listos en Facturación.";
+                ? $"Registro de defunción y alta completados para la Orden #{await _folios.MostrarAsync("ORDEN", dto.IdOrden)}. Todos los gastos quedaron listos en Facturación."
+                : $"Paciente dado de alta correctamente (Orden #{await _folios.MostrarAsync("ORDEN", dto.IdOrden)}). Todos los gastos quedaron listos en Facturación.";
             return (true, msg);
         }
         catch (Exception ex)
@@ -3270,7 +3272,7 @@ public class ConsultaExternaService : IConsultaExternaService
                 OR (@Criterio = 'apellidos' AND c.pa_apellidos LIKE '%' + @Filtro + '%')
                 OR (@Criterio = 'cedula' AND c.pa_cedula LIKE '%' + @Filtro + '%')
                 OR (@Criterio = 'paciente' AND p.mas_nombre LIKE '%' + @Filtro + '%')
-                OR (@Criterio = 'nhcl' AND CAST(p.mas_nhcl AS VARCHAR(20)) LIKE '%' + @Filtro + '%')
+                OR (@Criterio = 'nhcl' AND CAST(p.mas_folioEmpresa AS VARCHAR(20)) LIKE '%' + @Filtro + '%')
               )
             ORDER BY p.mas_nombre, c.pa_apellidos, c.pa_nombres";
 
