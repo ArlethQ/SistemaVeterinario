@@ -2699,33 +2699,35 @@ public class ConsultaExternaService : IConsultaExternaService
 
     private async Task<int> AsegurarOrdenRecetaExternaAsync(int idFicha, int nhcl, int idUsuario)
     {
-        if (idFicha <= 0 || nhcl <= 0) return 0;
+        if (idFicha <= 0 || nhcl <= 0 || idUsuario != _session.IdUser || _session.Localidad <= 0) return 0;
+        if (!await PuedeEditarRecetaExternaAsync(idFicha, nhcl)) return 0;
         var existente = await _db.QueryFirstOrDefaultAsync<int?>(
-            "SELECT id_orden FROM dbo.vt_cabecerareceta WHERE idficha = @IdFicha",
-            new { IdFicha = idFicha });
+            "SELECT id_orden FROM dbo.vt_cabecerareceta WHERE idficha = @IdFicha AND nhcl = @Nhcl",
+            new { IdFicha = idFicha, Nhcl = nhcl });
         if (existente is > 0) return existente.Value;
 
-        var idOrden = await _db.ExecuteScalarAsync<int>(@"
+        var idOrden = await _db.ExecuteScalarAsync<int>($@"
             INSERT INTO dbo.vt_ordenAtencion (
                 ordenAten_nhcl, ordenAten_idlocalidad, ordenAten_fecha, ordenAten_hora,
-                ordenAten_estado, ordenAten_fechaProcesado, ordenAten_observacion,
-                ordenaten_factura, ordenAten_idUser
-            ) VALUES (
-                @Nhcl, @Localidad, CAST(GETDATE() AS DATE), CONVERT(VARCHAR(5), GETDATE(), 108),
-                'Atendido', GETDATE(), @Obs,
-                'N', @IdUsuario
-            );
+                ordenAten_estado, ordenAten_fechaProcesado,
+                ordenaten_factura, ordenAten_IdUsuario, idEmpresa
+            )
+            SELECT @Nhcl, sede.loc_id, CAST(GETDATE() AS DATE), CONVERT(VARCHAR(5), GETDATE(), 108),
+                'T', GETDATE(), 'N', @UsuarioEmpresa, sede.idEmpresa
+            FROM dbo.vt_localidades sede
+            WHERE sede.loc_id = @Localidad AND sede.loc_id IN ({AlcanceEmpresaClinica.Localidades});
+            IF @@ROWCOUNT = 0
+                THROW 51005, 'La sucursal no esta disponible para esta sesion.', 1;
             SELECT CAST(SCOPE_IDENTITY() AS INT);", new
         {
             Nhcl = nhcl,
-            Localidad = _session.Localidad > 0 ? _session.Localidad : 1,
-            Obs = $"RECETA_EXTERNA:{idFicha}",
-            IdUsuario = idUsuario
+            Localidad = _session.Localidad,
+            UsuarioEmpresa = idUsuario
         });
 
         await _db.ExecuteAsync(
-            "UPDATE dbo.vt_cabecerareceta SET id_orden = @IdOrden WHERE idficha = @IdFicha",
-            new { IdOrden = idOrden, IdFicha = idFicha });
+            "UPDATE dbo.vt_cabecerareceta SET id_orden = @IdOrden WHERE idficha = @IdFicha AND nhcl = @Nhcl",
+            new { IdOrden = idOrden, IdFicha = idFicha, Nhcl = nhcl });
 
         return idOrden;
     }

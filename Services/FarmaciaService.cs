@@ -1382,6 +1382,7 @@ public class FarmaciaService : IFarmaciaService
             BEGIN TRANSACTION;
 
             DECLARE @Liberadas INT = 0;
+            DECLARE @OrdenesExpiradas TABLE (IdOrden INT NOT NULL);
             DECLARE @Sec INT, @IdOrdenRow INT, @CodProd INT, @CantRes DECIMAL(18,4), @LocRow INT, @ObsRow NVARCHAR(300);
 
             DECLARE curRecetasExp CURSOR LOCAL FAST_FORWARD FOR
@@ -1393,8 +1394,11 @@ public class FarmaciaService : IFarmaciaService
                     ISNULL(NULLIF(o.ordenAten_idlocalidad, 0), 1),
                     ISNULL(vm.med_observaciones, '')
                 FROM dbo.vt_medicinas vm WITH (UPDLOCK, HOLDLOCK)
-                LEFT JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id = vm.med_id_orden
+                INNER JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id = vm.med_id_orden
+                INNER JOIN dbo.vt_localidades sede ON sede.loc_id = o.ordenAten_idlocalidad
+                    AND (o.idEmpresa IS NULL OR o.idEmpresa = sede.idEmpresa)
                 WHERE ISNULL(vm.med_idProdu, 0) > 0
+                  AND sede.idEmpresa IS NOT NULL AND sede.idSucursal IS NOT NULL
                   AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_tipo)), ''), 'M') IN ('M', 'I')
                   AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_estado)), ''), 'Por Entregar') IN ('Por Entregar', 'Por Facturar')
                   AND CAST(ISNULL(vm.med_cantidad1, 0) AS DECIMAL(18,4)) > 0
@@ -1421,6 +1425,7 @@ public class FarmaciaService : IFarmaciaService
                               (SELECT MAX(mov.fecha_movimiento)
                                FROM dbo.ECONTAX_INVENTARIO_MOVIMIENTO mov WITH (NOLOCK)
                                WHERE mov.codigo_producto = vm.med_idProdu
+                                 AND mov.id_empresa = sede.idEmpresa AND mov.id_sucursal = sede.idSucursal
                                  AND mov.tipo_movimiento = 'RESERVA'
                                  AND mov.referencia = 'ORDEN:' + CAST(ISNULL(vm.med_id_orden, 0) AS VARCHAR(20))),
                               CAST(ISNULL(vm.med_fecha, '1900-01-01') AS DATETIME)
@@ -1483,6 +1488,7 @@ public class FarmaciaService : IFarmaciaService
                     med_observaciones = LEFT(ISNULL(med_observaciones + ' · ', '') + 'Reserva expirada (>6h sin facturar)', 240)
                 WHERE sec = @Sec;
 
+                INSERT INTO @OrdenesExpiradas (IdOrden) VALUES (@IdOrdenRow);
                 SET @Liberadas = @Liberadas + 1;
                 FETCH NEXT FROM curRecetasExp INTO @Sec, @IdOrdenRow, @CodProd, @CantRes, @LocRow, @ObsRow;
             END
@@ -1492,11 +1498,15 @@ public class FarmaciaService : IFarmaciaService
             IF @Liberadas > 0
             BEGIN
                 UPDATE o
-                SET o.ordenAten_estado = 'Anulada',
+                SET o.ordenAten_estado = 'I',
                     o.ordenaten_factura = 'S',
                     o.ordenaten_numfacBC = 'EXPIRADA-6H'
                 FROM dbo.vt_ordenAtencion o
-                WHERE o.ordenAten_observacion LIKE 'RECETA_EXTERNA:%'
+                WHERE EXISTS (SELECT 1 FROM @OrdenesExpiradas exp WHERE exp.IdOrden = o.ordenAten_id)
+                  AND EXISTS (
+                      SELECT 1 FROM dbo.vt_cabecerareceta receta
+                      WHERE receta.id_orden = o.ordenAten_id AND receta.nhcl = o.ordenAten_nhcl
+                  )
                   AND ISNULL(o.ordenaten_factura, 'N') <> 'S'
                   AND NOT EXISTS (
                       SELECT 1 FROM dbo.vt_medicinas vm

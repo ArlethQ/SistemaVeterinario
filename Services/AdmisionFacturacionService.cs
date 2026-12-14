@@ -1314,7 +1314,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 Fecha = fecha.Date,
                 IdLocalidad = idLocalidad,
                 LocalidadSesion = _session.Localidad,
-                UsuarioEmpresa = _session.IdUser,
+                UsuarioSesion = _session.IdUser,
+                Rol = _session.TipoUser,
                 VeTodasSucursales = EsRolSinRestriccionSucursal(_session.TipoUser)
             })).ToList();
         }
@@ -1345,7 +1346,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 IdEsp = idEspecialidad,
                 Fecha = fecha.Date,
                 LocalidadSesion = _session.Localidad,
-                UsuarioEmpresa = _session.IdUser,
+                UsuarioSesion = _session.IdUser,
+                Rol = _session.TipoUser,
                 VeTodasSucursales = EsRolSinRestriccionSucursal(_session.TipoUser)
             });
             return count > 0;
