@@ -19,6 +19,7 @@
             <div class="rec-summary-metric overdue"><span>Vencidos</span><strong>@Pendientes.Count(x=>x.EstaVencido)</strong></div>
         </div>
         @if(_datos.FuentesNoDisponibles.Count>0){<small class="text-muted">Resumen parcial; algunas fuentes no están disponibles.</small>}
+        @if (!Pendientes.Any()) { <div class="rec-summary-empty"><i class="bi bi-calendar-check me-1"></i> No hay recordatorios pendientes.</div> }
         @foreach(var x in Pendientes.Take(3))
         {
             <div class="rec-summary-item"><span class="rec-summary-item-icon"><i class="bi bi-bell"></i></span><div class="rec-summary-item-copy"><strong>@x.Titulo</strong><small>@x.Categoria · @x.Detalle</small></div><span class="rec-summary-date @(x.EstaVencido?"is-overdue":"")">@x.Fecha.ToString(x.TieneHora?"dd/MM HH:mm":"dd/MM")</span></div>

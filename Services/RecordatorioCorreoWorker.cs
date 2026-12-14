@@ -81,7 +81,16 @@ public sealed class RecordatorioCorreoWorker(IServiceScopeFactory scopes, ILogge
                     var categoria=WebUtility.HtmlEncode(p.Categoria);
                     var empresa=WebUtility.HtmlEncode(d.Empresa);
                     var paciente=WebUtility.HtmlEncode(d.Paciente);
-                    var html=$"<p>Hola,</p><p>{empresa} te recuerda un compromiso de {categoria} relacionado con {paciente}.</p><p>Fecha de recordatorio: {p.Fecha:dd/MM/yyyy HH:mm} (Ecuador).</p><p>Comunícate con la veterinaria para confirmar los detalles.</p>";
+                    var html=$"""
+                        <div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#18354f">
+                          <div style="background:#07568c;color:#fff;padding:22px;border-radius:12px 12px 0 0"><strong>{empresa}</strong><h2 style="margin:10px 0 0">Recordatorio de tu veterinaria</h2></div>
+                          <div style="border:1px solid #dce8ef;padding:24px;border-radius:0 0 12px 12px">
+                            <p>Hola,</p><p>Te recordamos un compromiso relacionado con <strong>{paciente}</strong>.</p>
+                            <p style="background:#f0f6fc;border:1px solid #dce8ef;padding:14px;border-radius:8px"><strong>Motivo:</strong> {categoria}<br><strong>Fecha:</strong> {p.Fecha:dd/MM/yyyy}<br><strong>Hora:</strong> {p.Fecha:HH:mm} (Ecuador)</p>
+                            <p>Comunícate con tu veterinaria para confirmar los detalles.</p><p>Gracias por confiar en nosotros.</p>
+                          </div>
+                        </div>
+                        """;
                     await scope.ServiceProvider.GetRequiredService<IEmailService>().EnviarAsync(address.Address,"Recordatorio de tu veterinaria",html,ct);
                     estado="Enviado";
                 }

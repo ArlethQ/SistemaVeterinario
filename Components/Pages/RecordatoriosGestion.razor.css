@@ -17,3 +17,42 @@
 @media(max-width:900px){.rec-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.rec-filtros{grid-template-columns:repeat(2,minmax(0,1fr))}.rec-filtros>.btn{grid-column:span 2}}
 @media(max-width:600px){.rec-page{gap:.85rem;padding:.75rem}.rec-title h1{font-size:1.45rem}.rec-header>.d-flex{width:100%}.rec-header>.d-flex .btn{flex:1}.rec-metrics{gap:.55rem}.rec-metric{min-height:110px;padding:.7rem;grid-template-columns:2rem 1fr;column-gap:.5rem}.rec-metric-icon{width:1.9rem;height:1.9rem}.rec-metric strong{font-size:1.45rem}.rec-metric small{font-size:.66rem}.rec-panel{padding:.85rem}.rec-filtros{grid-template-columns:1fr;padding:.65rem}.rec-filtros>.btn{grid-column:auto}.rec-table{min-width:820px}.rec-panel-heading{align-items:flex-end}}
 @media(prefers-reduced-motion:reduce){.rec-metric{transition:none}}
+/* Visual language shared with audit and clinical management. */
+.rec-page{--rec-navy:var(--ef-blue,#082868);--rec-blue:var(--ef-primary,#076fa7);--rec-muted:var(--ef-muted,#5f7489);background:#f5f9fd;border-radius:14px;min-width:0;padding:clamp(12px,2vw,24px);gap:14px}
+.rec-title-icon{width:44px;height:44px;border-radius:12px;background:#dfedfb;color:var(--rec-blue)}
+.rec-metric{--tone:#0759a5;--soft:#d8edff;--card:#e8f3fd;background:var(--card);border-radius:12px;min-height:105px;border-color:#d5e2ef;box-shadow:none}
+.rec-metric.upcoming{--tone:#985607;--soft:#fff0c7;--card:#fff8e8}
+.rec-metric.overdue{--tone:#a62835;--soft:#fbe2e5;--card:#fff1f2}
+.rec-metric.completed{--tone:#146733;--soft:#d1f5dc;--card:#eaf9ee}
+.rec-metric .rec-metric-icon{background:var(--soft);color:var(--tone);border-radius:50%}
+.rec-metric strong,.rec-metric.overdue strong{color:var(--tone)}
+.rec-metric.selected{border-color:var(--tone);box-shadow:0 0 0 2px var(--soft)}
+.rec-metric.selected:after,.rec-metric.overdue.selected:after{background:var(--tone)}
+.rec-metric small{color:#455c75}
+.rec-panel{border-radius:12px;border-color:#d5e2ef;box-shadow:0 4px 12px #193c6510}
+.rec-panel-heading h2{font-weight:750}
+.rec-filter-title{font-size:.84rem;font-weight:750;color:var(--rec-navy)}
+.rec-filter-title i,.rec-panel-heading h2 i{color:var(--rec-blue)}
+.rec-filtros{margin:.55rem 0 1rem;border-radius:8px;background:#f6f9fd}
+.rec-table{min-width:820px}
+.rec-table thead th{background:var(--app-table-header-bg,#cfe4f9);color:var(--app-table-header-text,#102952);text-transform:none;letter-spacing:0;font-size:.82rem}
+.rec-table td{padding:.75rem .65rem}
+.rec-table tbody tr:nth-child(even){background:#f8fbff}
+.rec-state{font-size:.75rem;border:1px solid transparent}
+.rec-state-success{background:#e0f4e9;color:#17613c;border-color:#b9ddcb}
+.rec-state-danger{background:#fbe2e5;color:#a62835;border-color:#ecc6cb}
+.rec-state-neutral{background:#edf1f5;color:#526578;border-color:#dce3ea}
+.rec-state-blue{background:#e4f0fc;color:#0759a5;border-color:#cfe0f1}
+.rec-actions{flex-wrap:wrap;justify-content:flex-start}
+.rec-actions .btn{display:inline-flex;align-items:center;gap:5px;font-size:.78rem}
+.rec-form .rec-panel-heading{padding-bottom:12px;border-bottom:1px solid #e2edf3}
+.rec-form-title{display:flex;gap:10px;align-items:center}
+.rec-form-title p{margin:3px 0 0;color:var(--rec-muted);font-size:.82rem}
+.rec-form .form-label{font-size:.82rem;font-weight:650;color:var(--rec-navy)}
+.rec-form .form-control,.rec-form .form-select{border-color:#cbd9e8;border-radius:8px;min-height:38px}
+.rec-form-footer{display:flex;justify-content:flex-end;gap:.5rem;padding-top:14px;margin-top:14px;border-top:1px solid #e2edf3}
+.rec-mail-box{background:#f1f8fc;border:1px solid #d5e8f3;border-radius:10px;padding:12px}
+.rec-mail-heading{font-weight:750;color:var(--rec-blue);font-size:.85rem;margin-bottom:8px}
+.rec-mail-box .form-check-label{font-size:.86rem;color:var(--rec-navy)}
+.rec-metric:focus-visible{outline:2px solid var(--tone);outline-offset:3px}
+@media(max-width:600px){.rec-page{padding:10px}.rec-metric{min-height:105px}.rec-form-footer{flex-wrap:wrap}.rec-form-footer .btn{flex:1}}

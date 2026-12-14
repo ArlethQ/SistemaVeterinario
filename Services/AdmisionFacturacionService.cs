@@ -122,16 +122,13 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         AND (@VeTodasSucursales = 1 OR (
         o.ordenAten_idlocalidad = @LocalidadSesion
         AND o.ordenAten_idlocalidad IN (" + SucursalesAsignadas + @")
-        AND (@Rol <> 2 OR o.ordenAten_idMedico = @UsuarioSesion)))";
+        AND (@Rol <> 2 OR o.ordenAten_idMedico = @UsuarioSesion OR ISNULL(o.ordenAten_esProcedimiento, 0) = 1)))";
     internal const string ResponsableTriaje = """
-        (ISNULL(o.ordenAten_esProcedimiento, 0) = 0
-            AND ISNULL(o.ordenAten_triajeMedico, 0) = 1
-            AND u.user_tipouser_numero = 2 AND o.ordenAten_idMedico = u.user_numero
-         OR (ISNULL(o.ordenAten_esProcedimiento, 0) = 1 OR ISNULL(o.ordenAten_triajeMedico, 0) = 0)
-            AND (u.user_tipouser_numero IN (1, 11) OR UPPER(t.tipuser_descripcion) LIKE '%AUXILIAR%' OR UPPER(t.tipuser_descripcion) LIKE '%ENFERMER%')
-            AND (ISNULL(o.ordenAten_idEnfermero, 0) = 0 OR o.ordenAten_idEnfermero = u.user_numero))
+        (u.user_tipouser_numero = 1
+         OR (u.user_tipouser_numero = 2 AND (o.ordenAten_idMedico = u.user_numero OR ISNULL(o.ordenAten_esProcedimiento, 0) = 1))
+         OR ((u.user_tipouser_numero = 11 OR UPPER(t.tipuser_descripcion) LIKE '%AUXILIAR%' OR UPPER(t.tipuser_descripcion) LIKE '%ENFERMER%')
+            AND (ISNULL(o.ordenAten_idEnfermero, 0) = 0 OR o.ordenAten_idEnfermero = u.user_numero)))
         """;
-
     private const string PermisoEditarCita = @" AND EXISTS (
         SELECT 1 FROM vt_usuarios actor
         WHERE actor.user_numero = @UsuarioSesion AND actor.user_estado = 'A'
@@ -1175,19 +1172,21 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
     public async Task<List<CatalogoItemGenericoDto>> ObtenerMedicosPorEspecialidadAsync(int idEspecialidad, int? idLocalidad = null)
     {
         int localidadObjetivo = ResolverLocalidadActiva(idLocalidad);
+        if (!await PuedeUsarSucursalAgendaAsync(localidadObjetivo)) return [];
         try
         {
             var medicos = (await _db.QueryAsync<CatalogoItemGenericoDto>(@"
                 SELECT DISTINCT u.user_numero AS Id, RTRIM(u.user_nombre) AS Descripcion, ISNULL(u.user_esp_numero, 0) AS IdPadre
                 FROM vt_usuarios u
+                JOIN vt_localidades sede ON sede.loc_id = @IdLocalidad AND sede.idEmpresa = u.idEmpresa
                 LEFT JOIN vt_usuarioEspecialidades ue ON ue.ue_idUsuario = u.user_numero AND ISNULL(ue.ue_estado, 'A') = 'A'
                 WHERE u.user_estado = 'A'
-                  AND u.user_tipouser_numero = 2
-                  AND UPPER(LTRIM(RTRIM(ISNULL(u.user_tipomedico, '')))) IN ('P', 'L', 'E')
+                  AND (u.user_tipouser_numero = 2 OR UPPER(LTRIM(RTRIM(ISNULL(u.user_tipomedico, '')))) IN ('P', 'L', 'E'))
+                  AND (@EsAdministrador = 0 OR u.user_numero <> @UsuarioSesion)
                   AND (
                       @IdEsp = 0 
                       OR ue.ue_idEspecialidad = @IdEsp 
-                      OR (ue.ue_idEspecialidad IS NULL AND u.user_esp_numero = @IdEsp)
+                      OR u.user_esp_numero = @IdEsp
                   )
                   AND (
                       EXISTS (
@@ -1209,7 +1208,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                           )
                       )
                   )
-                ORDER BY RTRIM(u.user_nombre)", new { IdEsp = idEspecialidad, IdLocalidad = localidadObjetivo })).ToList();
+                ORDER BY RTRIM(u.user_nombre)", new { IdEsp = idEspecialidad, IdLocalidad = localidadObjetivo, EsAdministrador = _session.EsAdministrador, UsuarioSesion = _session.IdUser })).ToList();
 
             var tieneTablaCirugias = await _db.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID('dbo.qvt_calendario_cirugias', 'U') IS NOT NULL THEN 1 ELSE 0 END");
             if (tieneTablaCirugias == 1 && medicos.Count > 0)
@@ -1241,6 +1240,20 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 }
             }
 
+            // Igual que en agenda: el administrador conectado puede atender sin tener un turno medico.
+            if (_session.EsAdministrador)
+            {
+                var nombre = await _db.ExecuteScalarAsync<string>(
+                    """
+                    SELECT RTRIM(u.user_nombre)
+                    FROM vt_usuarios u
+                    JOIN vt_localidades sede ON sede.loc_id = @Localidad AND sede.idEmpresa = u.idEmpresa
+                    WHERE u.user_numero = @Usuario AND u.user_estado = 'A' AND u.user_tipouser_numero = 1
+                    """, new { Usuario = _session.IdUser, Localidad = localidadObjetivo });
+                if (!string.IsNullOrWhiteSpace(nombre))
+                    medicos.Add(new() { Id = _session.IdUser, Descripcion = $"{nombre} (Administrador)", IdPadre = idEspecialidad });
+            }
+
             return medicos;
         }
         catch (Exception ex)
@@ -1253,9 +1266,11 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
     public async Task<List<CatalogoItemGenericoDto>> ObtenerEnfermerosAsync(int? idLocalidad = null)
     {
         int localidadObjetivo = ResolverLocalidadActiva(idLocalidad);
+        if (!await PuedeUsarSucursalAgendaAsync(localidadObjetivo)) return [];
         return (await _db.QueryAsync<CatalogoItemGenericoDto>(@"
             SELECT u.user_numero AS Id, RTRIM(u.user_nombre) AS Descripcion
             FROM vt_usuarios u
+            JOIN vt_localidades sede ON sede.loc_id = @IdLocalidad AND sede.idEmpresa = u.idEmpresa
             INNER JOIN vt_tipos_usuarios t ON t.tipuser_numero = u.user_tipouser_numero
             WHERE u.user_estado = 'A'
               AND (t.tipuser_numero = 11 OR UPPER(t.tipuser_descripcion) LIKE '%AUXILIAR%' OR UPPER(t.tipuser_descripcion) LIKE '%ENFERMER%')
@@ -1336,7 +1351,14 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             if (orden.IdEnfermero is > 0 && !await EnfermeroAtiendeEnLocalidadAsync(orden.IdEnfermero.Value, orden.IdLocalidad))
                 throw new InvalidOperationException("El auxiliar seleccionado no pertenece a la sucursal conectada.");
 
-            orden.IdMedico = 0;
+            if (orden.IdMedico > 0)
+            {
+                if (orden.IdEnfermero is > 0)
+                    throw new InvalidOperationException("Seleccione un solo responsable para el procedimiento.");
+                var profesionales = await ObtenerMedicosPorEspecialidadAsync(0, orden.IdLocalidad);
+                if (!profesionales.Any(m => m.Id == orden.IdMedico))
+                    throw new InvalidOperationException("El profesional seleccionado no pertenece a la sucursal conectada.");
+            }
             orden.TriajeMedico = false;
             orden.IdEspecialidad = 0;
             orden.TipoDespacho = 0;
@@ -1766,7 +1788,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             BEGIN TRANSACTION;
             DECLARE @Inicio datetime, @Ahora datetime = DATEADD(hour, -5, SYSUTCDATETIME());
             UPDATE o SET ordenAten_estado = CASE WHEN o.ordenAten_estado = 'T' THEN 'T' ELSE 'E' END,
-                ordenAten_idEnfermero = CASE WHEN @Triaje = 1 AND (ISNULL(o.ordenAten_esProcedimiento, 0) = 1 OR ISNULL(o.ordenAten_triajeMedico, 0) = 0) THEN @UsuarioSesion ELSE o.ordenAten_idEnfermero END,
+                ordenAten_idEnfermero = CASE WHEN @Triaje = 1 AND @Rol NOT IN (1, 2) THEN @UsuarioSesion ELSE o.ordenAten_idEnfermero END,
                 ordenAten_fechaenAtencion = CASE
                     WHEN ISNULL(o.ordenAten_estado, 'A') = 'A' OR o.ordenAten_fechaenAtencion IS NULL THEN @Ahora
                     WHEN @Triaje = 0 AND NOT EXISTS (SELECT 1 FROM vt_vitacora WHERE vit_detalle = @Marca) THEN @Ahora
@@ -1783,7 +1805,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                   SELECT 1 FROM vt_usuarios u
                   LEFT JOIN vt_tipos_usuarios t ON t.tipuser_numero = u.user_tipouser_numero
                   WHERE u.user_numero = @UsuarioSesion AND u.user_estado = 'A'
-                    AND (@Triaje = 0 OR {ResponsableTriaje}))
+                    AND ((@Triaje = 0 AND u.user_tipouser_numero IN (1, 2)) OR (@Triaje = 1 AND {ResponsableTriaje})))
               AND ((@Triaje = 1 AND NOT EXISTS (SELECT 1 FROM vt_vitacora WHERE vit_detalle = @FinTriaje))
                 OR (@Triaje = 0 AND ISNULL(o.ordenAten_esProcedimiento, 0) = 0
                     AND (@Rol = 1
@@ -1977,10 +1999,18 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 COALESCE(producto.NOMBRE, CONCAT('Procedimiento #', p.proc_idProdu)) AS Descripcion,
                 ISNULL(subtipo.DESCRIPCION, '') AS Subgrupo, {cantidad} AS Cantidad,
                 {observaciones} AS Observaciones, {estado} AS Estado, {precio} AS Precio,
-                p.proc_fecha AS OrdenFecha
+                p.proc_fecha AS OrdenFecha, ISNULL(actor.user_nombre, '') AS RealizadoPor
             FROM vt_procedimientos p
             LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO producto ON producto.CODIGO = p.proc_idProdu
             LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTOSUBTIPO subtipo ON subtipo.IDSUBTIPO = producto.IDSUBTIPO
+            OUTER APPLY (
+                SELECT TOP 1 u.user_nombre
+                FROM dbo.vt_vitacora v
+                JOIN dbo.vt_usuarios u ON u.user_numero = v.vit_idUser
+                JOIN dbo.vt_usuarioContexto sesion ON sesion.user_numero = @UsuarioSesion AND sesion.idEmpresa = v.idEmpresa
+                WHERE v.vit_detalle = CONCAT('Procedimiento registrado Orden #', p.proc_idOrden, ' NHCL #', p.proc_nhcl, ' Producto #', p.proc_idProdu)
+                ORDER BY v.vit_idFechaMod DESC
+            ) actor
             WHERE p.proc_idOrden = @IdOrden AND p.proc_nhcl = @Nhcl
             UNION ALL
             SELECT ISNULL(v.vacuna_idprod, 0) AS Id, ISNULL(producto.CODIGO_PRINCIPAL, '') AS Codigo,
@@ -1990,20 +2020,21 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 ISNULL(CONVERT(nvarchar(250), v.vacuna_observacion), '') AS Observaciones,
                 'Registrado' AS Estado,
                 producto.VALOR_UNITARIO AS Precio,
-                v.vacuna_fecha AS OrdenFecha
+                v.vacuna_fecha AS OrdenFecha, ISNULL(vacunador.user_nombre, '') AS RealizadoPor
             FROM vt_vacunas v WITH (NOLOCK)
+            LEFT JOIN dbo.vt_usuarios vacunador ON vacunador.user_numero = v.vacuna_iduser
             LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO producto WITH (NOLOCK) ON producto.CODIGO = v.vacuna_idprod
             LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTOSUBTIPO subtipo WITH (NOLOCK) ON subtipo.IDSUBTIPO = producto.IDSUBTIPO
             WHERE v.vacuna_orden = @IdOrden
               AND v.vacuna_nhcl = @Nhcl
               AND ISNULL(v.vacuna_estado, 'A') = 'A'
             ORDER BY OrdenFecha, Id
-            """, new { IdOrden = idOrden, Nhcl = nhcl })).ToList();
+            """, new { IdOrden = idOrden, Nhcl = nhcl, UsuarioSesion = _session.IdUser })).ToList();
     }
 
     public async Task<bool> AgregarProcedimientoTriajeAsync(int idOrden, int nhcl, int idProducto, int cantidad, string observaciones, bool desdeHistorial, bool desdeSoap)
     {
-        if (nhcl <= 0 || idProducto <= 0 || cantidad <= 0 || observaciones.Length > 250)
+        if (!_session.IsAuthenticated || nhcl <= 0 || idProducto <= 0 || cantidad <= 0 || observaciones.Length > 250)
             return false;
 
         var procedimiento = (await ObtenerCatalogoProcedimientosTriajeAsync(idOrden, nhcl, idProducto)).SingleOrDefault();
@@ -2026,21 +2057,23 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         var columnasOpcionales = string.Concat(camposDisponibles.Select(campo => ", " + campo.Columna));
         var valoresOpcionales = string.Concat(camposDisponibles.Select(campo => ", " + campo.Valor));
 
-        return await _db.ExecuteAsync($"""
+        return await _db.ExecuteScalarAsync<int>($"""
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
             INSERT INTO vt_procedimientos (proc_idOrden, proc_nhcl, proc_idProdu, proc_fecha{columnasOpcionales})
             SELECT o.ordenAten_id, o.ordenAten_nhcl, @IdProducto, GETDATE(){valoresOpcionales}
             FROM vt_ordenAtencion o WITH (UPDLOCK, HOLDLOCK)
             WHERE o.ordenAten_id = @IdOrden AND o.ordenAten_nhcl = @Nhcl
               AND {AlcanceOrden}
               AND (
-                  (@DesdeSoap = 1 AND (ISNULL(o.ordenAten_estado, 'A') IN ('A', 'E') OR (@Rol = 1 AND o.ordenAten_estado = 'T')))
+                  (@DesdeSoap = 1 AND @Rol IN (1, 2) AND (ISNULL(o.ordenAten_estado, 'A') IN ('A', 'E') OR (@Rol = 1 AND o.ordenAten_estado = 'T')))
                   OR (@DesdeSoap = 0 AND ISNULL(o.ordenAten_esProcedimiento, 0) = 1
-                      AND (@Rol = 1 OR o.ordenAten_idEnfermero = @UsuarioSesion)
+                      AND (@Rol IN (1, 2) OR ISNULL(o.ordenAten_idEnfermero, 0) = 0 OR o.ordenAten_idEnfermero = @UsuarioSesion)
                       AND EXISTS (
                   SELECT 1 FROM vt_usuarios u
                   JOIN vt_tipos_usuarios t ON t.tipuser_numero = u.user_tipouser_numero
                   WHERE u.user_numero = @UsuarioSesion AND u.user_estado = 'A'
-                      AND (t.tipuser_numero IN (1, 11) OR UPPER(t.tipuser_descripcion) LIKE '%AUXILIAR%' OR UPPER(t.tipuser_descripcion) LIKE '%ENFERMER%')
+                      AND (t.tipuser_numero IN (1, 2, 11) OR UPPER(t.tipuser_descripcion) LIKE '%AUXILIAR%' OR UPPER(t.tipuser_descripcion) LIKE '%ENFERMER%')
               )
               AND (
                   (@DesdeHistorial = 0
@@ -2058,6 +2091,16 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                   ))
               AND NOT EXISTS (SELECT 1 FROM vt_procedimientos p WITH (UPDLOCK, HOLDLOCK)
                   WHERE p.proc_idOrden = @IdOrden AND p.proc_nhcl = @Nhcl AND p.proc_idProdu = @IdProducto);
+            DECLARE @Insertado int = @@ROWCOUNT;
+            IF @Insertado = 1
+                INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa, idLocalidad)
+                SELECT CONCAT('Procedimiento registrado Orden #', @IdOrden, ' NHCL #', @Nhcl, ' Producto #', @IdProducto),
+                    @UsuarioSesion, GETDATE(), '127.0.0.1', 'BlazorClient', sede.idEmpresa, o.ordenAten_idlocalidad
+                FROM dbo.vt_ordenAtencion o
+                JOIN dbo.vt_localidades sede ON sede.loc_id = o.ordenAten_idlocalidad
+                WHERE o.ordenAten_id = @IdOrden AND o.ordenAten_nhcl = @Nhcl;
+            COMMIT TRANSACTION;
+            SELECT @Insertado;
             """, new
         {
             IdOrden = idOrden, Nhcl = nhcl, IdProducto = idProducto, DesdeHistorial = desdeHistorial, DesdeSoap = desdeSoap,
@@ -2246,12 +2289,47 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
     public async Task<bool> CambiarAsignacionOrdenAsync(int idOrden, int idMedico, int idEspecialidad, int idUsuario)
     {
-        if (idMedico <= 0 || idEspecialidad <= 0 || !await PuedeConsultarOrdenAsync(idOrden, 0)) return false;
-        int localidadOrden = await _db.ExecuteScalarAsync<int>(
-            "SELECT ISNULL(ordenAten_idlocalidad, 0) FROM vt_ordenAtencion WHERE ordenAten_id = @IdOrden",
+        if (!_session.IsAuthenticated || idUsuario != _session.IdUser || !await PuedeConsultarOrdenAsync(idOrden, 0)) return false;
+        var orden = await _db.QueryFirstOrDefaultAsync<(int Localidad, bool Procedimiento)>(
+            "SELECT ISNULL(ordenAten_idlocalidad, 0) AS Localidad, CAST(ISNULL(ordenAten_esProcedimiento, 0) AS bit) AS Procedimiento FROM vt_ordenAtencion WHERE ordenAten_id = @IdOrden",
             new { IdOrden = idOrden });
-        int localidadValidar = localidadOrden > 0 ? localidadOrden : ResolverLocalidadActiva();
-        if (!await MedicoAtiendeEnLocalidadAsync(idMedico, localidadValidar)) return false;
+        int localidadValidar = orden.Localidad > 0 ? orden.Localidad : ResolverLocalidadActiva();
+        if (orden.Procedimiento)
+        {
+            if (idMedico < 0) return false;
+            int medico = 0;
+            int? auxiliar = null;
+            if (idMedico > 0)
+            {
+                var profesionales = await ObtenerMedicosPorEspecialidadAsync(0, localidadValidar);
+                if (profesionales.Any(m => m.Id == idMedico)) medico = idMedico;
+                else if ((await ObtenerEnfermerosAsync(localidadValidar)).Any(a => a.Id == idMedico)) auxiliar = idMedico;
+                else return false;
+            }
+            if (!await PuedeUsarSucursalAgendaAsync(localidadValidar)) return false;
+            int cambios = await _db.ExecuteScalarAsync<int>($"""
+                SET XACT_ABORT ON;
+                BEGIN TRANSACTION;
+                UPDATE o SET ordenAten_idMedico = @Medico, ordenAten_idEnfermero = @Auxiliar
+                FROM dbo.vt_ordenAtencion o
+                WHERE o.ordenAten_id = @IdOrden AND o.ordenAten_idlocalidad = @Localidad
+                  AND ISNULL(o.ordenAten_esProcedimiento, 0) = 1 AND ISNULL(o.ordenAten_estado, 'A') IN ('A', 'E')
+                  AND {AlcanceOrden};
+                DECLARE @Cambios int = @@ROWCOUNT;
+                IF @Cambios > 0
+                    INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa, idLocalidad)
+                    SELECT CONCAT('Cambio de responsable de procedimiento Orden #', @IdOrden, ' Usuario #', @Responsable),
+                        @UsuarioSesion, GETDATE(), '127.0.0.1', 'BlazorClient', sede.idEmpresa, sede.loc_id
+                    FROM dbo.vt_localidades sede WHERE sede.loc_id = @Localidad;
+                COMMIT TRANSACTION;
+                SELECT @Cambios;
+                """, new { IdOrden = idOrden, Localidad = localidadValidar, Medico = medico, Auxiliar = auxiliar, Responsable = idMedico,
+                    UsuarioSesion = _session.IdUser, Rol = _session.TipoUser, LocalidadSesion = _session.Localidad,
+                    VeTodasSucursales = EsRolSinRestriccionSucursal(_session.TipoUser) ? 1 : 0 });
+            if (cambios > 0) _notificacionHub?.NotificarCambio(idMedico > 0 ? idMedico : null);
+            return cambios > 0;
+        }
+        if (idMedico <= 0 || idEspecialidad <= 0 || !await MedicoAtiendeEnLocalidadAsync(idMedico, localidadValidar)) return false;
         var columnas = await ObtenerColumnasTablaAsync("vt_ordenAtencion");
         string anterior = columnas.Contains("ordenaten_anteriorIdMed") ? "ordenaten_anteriorIdMed=ordenAten_idMedico," : string.Empty;
         string updateTurnoSql = $@"

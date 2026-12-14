@@ -198,13 +198,21 @@
                             @if (_nuevaOrden.EsProcedimiento)
                             {
                                 <div class="col-md-12">
-                                    <label class="form-label small fw-bold">2. Auxiliar responsable</label>
-                                    <select class="form-select form-select-sm" @bind="_nuevaOrden.IdEnfermero" disabled="@EsDesdeCita">
-                                        <option value="">Cualquier auxiliar disponible</option>
-                                        @foreach (var enfermero in _enfermeros)
-                                        {
-                                            <option value="@enfermero.Id">@enfermero.Descripcion</option>
-                                        }
+                                    <label class="form-label small fw-bold">2. Responsable del procedimiento</label>
+                                    <select class="form-select form-select-sm" @bind="_nuevaOrden.IdResponsableProcedimiento" disabled="@EsDesdeCita">
+                                        <option value="">Sin asignar (profesional disponible)</option>
+                                        <optgroup label="Médicos y administrador">
+                                            @foreach (var profesional in _todosMedicos)
+                                            {
+                                                <option value="@profesional.Id" disabled="@profesional.Descripcion.Contains("Ocupado - en cirugía", StringComparison.OrdinalIgnoreCase)">@profesional.Descripcion</option>
+                                            }
+                                        </optgroup>
+                                        <optgroup label="Auxiliares">
+                                            @foreach (var auxiliar in _enfermeros.Where(a => !_todosMedicos.Any(m => m.Id == a.Id)))
+                                            {
+                                                <option value="@auxiliar.Id">@auxiliar.Descripcion</option>
+                                            }
+                                        </optgroup>
                                     </select>
                                 </div>
                             }
@@ -343,11 +351,11 @@
                                             @if (o.EsProcedimiento)
                                             {
                                                 <div class="fw-bold text-dark">
-                                                    <i class="bi bi-person-heart text-success me-1"></i>Aux. @(string.IsNullOrWhiteSpace(o.Enfermero) ? "Sin asignar" : o.Enfermero)
+                                                    <i class="bi bi-person-heart text-success me-1"></i>@o.ResponsableProcedimiento
                                                 </div>
                                                 <div class="d-flex align-items-center gap-1 mt-1">
                                                     <span class="badge bg-success-subtle text-success border border-success-subtle font-monospace" style="font-size:0.7rem;">PROC</span>
-                                                    <small class="text-success fw-semibold">Procedimiento de Enfermería</small>
+                                                    <small class="text-success fw-semibold">Procedimiento</small>
                                                 </div>
                                             }
                                             else
@@ -447,7 +455,7 @@
                                                     {
                                                         <option value="espera">⏳ Reabrir / Poner en espera</option>
                                                     }
-                                                    <option value="asignar">🔄 Cambiar médico / especialidad</option>
+                                                    <option value="asignar">🔄 @(o.EsProcedimiento ? "Cambiar responsable" : "Cambiar médico / especialidad")</option>
                                                     <option value="anular">❌ Anular orden</option>
                                                 </optgroup>
                                             </select>
@@ -553,7 +561,7 @@
                                                 }
                                             </div>
                                             <small class="text-muted">
-                                                @(ord.EsProcedimiento ? $"Aux. {ord.Enfermero}" : $"Dr(a). {ord.Medico}")
+                                                @(ord.EsProcedimiento ? ord.ResponsableProcedimiento : $"Dr(a). {ord.Medico}")
                                                 @(!string.IsNullOrWhiteSpace(ord.Especialidad) ? $" · {ord.Especialidad}" : "")
                                                 · Ingreso: @ord.Hora
                                             </small>
@@ -589,7 +597,22 @@
 
     @if (_ordenCambio is not null)
     {
-        <div class="order-drawer-backdrop"></div><div class="order-drawer"><div class="card"><div class="card-header"><strong>Cambiar asignación de orden #@_ordenCambio.IdOrden</strong></div><div class="card-body"><label>Especialidad</label><select class="form-select" value="@_cambioEspecialidad" @onchange="CambiarEspecialidadCambioAsync">@foreach(var e in _especialidades){<option value="@e.Id">[@(string.IsNullOrWhiteSpace(e.Codigo) ? "GEN" : e.Codigo)] @e.Descripcion</option>}</select><label class="mt-2">Médico</label><select class="form-select" @bind="_cambioMedico">@foreach(var m in _medicosCambio){<option value="@m.Id">@m.Descripcion</option>}</select><div class="mt-3 d-flex gap-2"><button class="btn btn-secondary" @onclick="()=>_ordenCambio=null">Cancelar</button><SaveButton class="btn btn-primary" OnClick="GuardarCambioAsignacionAsync">Guardar cambio auditable</SaveButton></div></div></div></div>
+        <div class="order-drawer-backdrop"></div><div class="order-drawer"><div class="card"><div class="card-header"><strong>Cambiar asignación de orden #@_ordenCambio.IdOrden</strong></div><div class="card-body">@if (_ordenCambio.EsProcedimiento)
+            {
+                <label>Responsable del procedimiento</label>
+                <select class="form-select" @bind="_cambioMedico">
+                    <option value="0">Sin asignar</option>
+                    @foreach (var profesional in _medicosCambio)
+                    {
+                        <option value="@profesional.Id">@profesional.Descripcion</option>
+                    }
+                </select>
+            }
+            else
+            {
+                <label>Especialidad</label><select class="form-select" value="@_cambioEspecialidad" @onchange="CambiarEspecialidadCambioAsync">@foreach(var e in _especialidades){<option value="@e.Id">[@(string.IsNullOrWhiteSpace(e.Codigo) ? "GEN" : e.Codigo)] @e.Descripcion</option>}</select>
+                <label class="mt-2">Médico</label><select class="form-select" @bind="_cambioMedico">@foreach(var m in _medicosCambio){<option value="@m.Id">@m.Descripcion</option>}</select>
+            }<div class="mt-3 d-flex gap-2"><button class="btn btn-secondary" @onclick="()=>_ordenCambio=null">Cancelar</button><SaveButton class="btn btn-primary" OnClick="GuardarCambioAsignacionAsync">Guardar cambio auditable</SaveButton></div></div></div></div>
     }
 
     @if (_ordenTicket is not null)
@@ -604,8 +627,8 @@
                     <span class="badge bg-primary mt-1">@_ordenTicket.Especialidad</span>
                 </div>
                 <div class="p-2 rounded-3 bg-light border text-start">
-                    <div class="small text-muted">@(_ordenTicket.EsProcedimiento ? "Auxiliar responsable:" : "Médico con el que se va a atender:")</div>
-                    <div class="fw-bold text-dark fs-6"><i class="bi @(_ordenTicket.EsProcedimiento ? "bi-person-heart text-success" : "bi-person-badge-fill text-primary") me-1"></i>@(_ordenTicket.EsProcedimiento ? $"Aux. {_ordenTicket.Enfermero}" : $"Dr(a). {_ordenTicket.Medico}")</div>
+                    <div class="small text-muted">@(_ordenTicket.EsProcedimiento ? "Responsable del procedimiento:" : "Médico con el que se va a atender:")</div>
+                    <div class="fw-bold text-dark fs-6"><i class="bi @(_ordenTicket.EsProcedimiento ? "bi-person-heart text-success" : "bi-person-badge-fill text-primary") me-1"></i>@(_ordenTicket.EsProcedimiento ? _ordenTicket.ResponsableProcedimiento : $"Dr(a). {_ordenTicket.Medico}")</div>
                     @if (!string.IsNullOrWhiteSpace(_ordenTicket.Consultorio))
                     {
                         <div class="small fw-semibold text-info mt-1"><i class="bi bi-door-open-fill me-1"></i>Consultorio / Habitación: @_ordenTicket.Consultorio</div>
@@ -1100,9 +1123,9 @@
         string consultorioHtml = !string.IsNullOrWhiteSpace(t.Consultorio)
             ? $"<div style='margin-top:4px;color:#0284c7;font-weight:600;font-size:12px;'>Consultorio / Habitación: {System.Net.WebUtility.HtmlEncode(t.Consultorio)}</div>"
             : "";
-        string profesionalLbl = t.EsProcedimiento ? "Auxiliar responsable:" : "Médico con el que se va a atender:";
+        string profesionalLbl = t.EsProcedimiento ? "Responsable del procedimiento:" : "Médico con el que se va a atender:";
         string profesionalNom = t.EsProcedimiento
-            ? $"Aux. {System.Net.WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(t.Enfermero) ? "Sin asignar" : t.Enfermero)}"
+            ? System.Net.WebUtility.HtmlEncode(t.ResponsableProcedimiento)
             : $"Dr(a). {System.Net.WebUtility.HtmlEncode(t.Medico)}";
 
         var identidad = await IdentidadDocumentos.ObtenerAsync();
@@ -1451,6 +1474,7 @@
             {
                 _nuevaOrden.EsProcedimiento = true;
                 _nuevaOrden.IdEnfermero = medId;
+                _nuevaOrden.IdResponsableProcedimiento = medId;
                 _nuevaOrden.IdMedico = 0;
                 return;
             }
@@ -1620,8 +1644,10 @@
         var medicos = await AdmisionService.ObtenerMedicosPorEspecialidadAsync(idEspecialidad);
         if (medicos.Count == 0) return [];
 
+        var administrador = SessionState.EsAdministrador ? medicos.FirstOrDefault(m => m.Id == SessionState.IdUser) : null;
+        var profesionales = medicos.Where(m => m.Id != administrador?.Id).ToList();
         var disponibles = new List<CatalogoItemGenericoDto>();
-        foreach (var medico in medicos)
+        foreach (var medico in profesionales)
         {
             var slots = await AdmisionService.ObtenerSlotsHorarioMedicoAsync(medico.Id, _nuevaOrden.FechaOrden, SessionState.Localidad);
             if (slots.Any(s => s.Disponible))
@@ -1629,7 +1655,9 @@
                 disponibles.Add(medico);
             }
         }
-        return disponibles.Count > 0 ? disponibles : medicos;
+        var resultado = disponibles.Count > 0 ? disponibles : profesionales;
+        if (administrador is not null) resultado.Add(administrador);
+        return resultado;
     }
 
     private async Task<List<CatalogoItemGenericoDto>> FiltrarEspecialidadesEnHorarioAsync(IEnumerable<CatalogoItemGenericoDto> especialidades)
@@ -1661,7 +1689,22 @@
 
         if (_nuevaOrden.EsProcedimiento)
         {
+            var responsable = _nuevaOrden.IdResponsableProcedimiento.GetValueOrDefault();
             _nuevaOrden.IdMedico = 0;
+            _nuevaOrden.IdEnfermero = null;
+            if (responsable > 0)
+            {
+                if (_todosMedicos.Any(m => m.Id == responsable))
+                    _nuevaOrden.IdMedico = responsable;
+                else if (_enfermeros.Any(a => a.Id == responsable))
+                    _nuevaOrden.IdEnfermero = responsable;
+                else
+                {
+                    _esError = true;
+                    _mensajeAlerta = "El responsable seleccionado no está disponible en esta sucursal.";
+                    return;
+                }
+            }
             _nuevaOrden.IdEspecialidad = 0;
             _nuevaOrden.TipoConsulta = 0;
             _nuevaOrden.TipoDespacho = 0;
@@ -1739,7 +1782,7 @@
         var ordenRecienCreada = _ordenes.FirstOrDefault(o => o.IdOrden == idCreada);
         string asignacionTexto = ordenRecienCreada != null
             ? (ordenRecienCreada.EsProcedimiento
-                ? $" — Procedimiento (Auxiliar: {ordenRecienCreada.Enfermero})"
+                ? $" — Procedimiento (Responsable: {ordenRecienCreada.ResponsableProcedimiento})"
                 : $" — Atiende: Dr(a). {ordenRecienCreada.Medico}")
             : "";
 
@@ -1747,6 +1790,7 @@
         string vinculoCita = (CitaOrigenId.HasValue && CitaOrigenId.Value > 0) ? $" (Vinculada a Cita #{CitaOrigenId.Value})" : "";
         _mensajeAlerta = $"Orden #{idCreada}{asignacionTexto} generada para {_nuevaOrden.NombreMascota} (NHCL #{_nuevaOrden.Nhcl}){vinculoCita}.";
         _nuevaOrden.EsProcedimiento = false;
+        _nuevaOrden.IdResponsableProcedimiento = null;
         _mostrarFormularioOrden = false;
         CitaOrigenId = null;
     }
@@ -1784,7 +1828,7 @@
             .ToList();
         if (SessionState.TipoUser == 2)
         {
-            _ordenes = _ordenes.Where(o => o.IdMedico == SessionState.IdUser).ToList();
+            _ordenes = _ordenes.Where(o => o.IdMedico == SessionState.IdUser || o.EsProcedimiento).ToList();
             _conteoMedicos = _conteoMedicos.Where(m => m.IdMedico == SessionState.IdUser).ToList();
             _ordenesActivasCola = _ordenesActivasCola.Where(a => a.IdMedico == SessionState.IdUser).ToList();
         }
@@ -1799,6 +1843,14 @@
     private async Task AbrirCambioAsignacion(OrdenAtencionResumenDto orden)
     {
         _ordenCambio = orden;
+        if (orden.EsProcedimiento)
+        {
+            _cambioEspecialidad = 0;
+            _medicosCambio = _todosMedicos.Concat(_enfermeros).DistinctBy(m => m.Id).ToList();
+            _cambioMedico = orden.IdMedico > 0 ? orden.IdMedico : orden.IdEnfermero.GetValueOrDefault();
+            if (!_medicosCambio.Any(m => m.Id == _cambioMedico)) _cambioMedico = 0;
+            return;
+        }
         _cambioEspecialidad = _especialidades.FirstOrDefault(e => e.Descripcion == orden.Especialidad)?.Id ?? _especialidades.FirstOrDefault()?.Id ?? 1;
         _medicosCambio = await AdmisionService.ObtenerMedicosPorEspecialidadAsync(_cambioEspecialidad);
         _cambioMedico = _medicosCambio.Any(m => m.Id == orden.IdMedico) ? orden.IdMedico : _medicosCambio.FirstOrDefault()?.Id ?? 0;

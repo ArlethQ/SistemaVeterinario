@@ -640,7 +640,7 @@ else
                         Session.SeleccionarOrden(_ficha.MedOrden, _ficha.MedNhcl, _paciente?.PacienteNombre);
                     }
                 }
-                if (!ModoModal && !DesdeHistorial && !_esOrdenProcedimiento && Session.TipoUser == 2)
+                if (!ModoModal && !DesdeHistorial && !_esOrdenProcedimiento && Session.TipoUser is (1 or 2))
                     Nav.NavigateTo($"/consulta/fichamedica/{_ficha.MedOrden}/{_ficha.MedNhcl}");
                 else if (!ModoModal)
                     Nav.NavigateTo("/admision/triaje");

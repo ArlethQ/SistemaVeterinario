@@ -103,7 +103,7 @@
                                 <div class="notif-dropdown-header">
                                     <div>
                                         <strong>Notificaciones</strong>
-                                        <a class="small d-block" href="/gestion/recordatorios" @onclick="CerrarPanelNotificaciones">Ver recordatorios</a>
+                                        <a class="notif-reminder-link" href="/gestion/recordatorios" @onclick="CerrarPanelNotificaciones"><i class="bi bi-bell"></i> Ver recordatorios <i class="bi bi-arrow-right-short"></i></a>
                                         <small>@(_notificaciones.TotalNoLeidas > 0 ? $"{_notificaciones.TotalNoLeidas} nueva(s)" : "Todo al día")</small>
                                     </div>
                                     <div class="notif-header-actions">
@@ -138,7 +138,7 @@
                                             <button type="button"
                                                     class="notif-item @(item.Leida ? "is-read" : "is-unread") @(item.EsEmergencia ? "is-emergency" : "")"
                                                     @onclick="() => AbrirNotificacionAsync(item)">
-                                                <span class="notif-item-icon @(item.EsEmergencia ? "emergency" : (item.Tipo == "CITA" ? "cita" : "orden"))">
+                                                <span class="notif-item-icon @(item.EsEmergencia ? "emergency" : (item.Tipo == "RECORDATORIO" ? "recordatorio" : item.Tipo == "CITA" ? "cita" : "orden"))">
                                                     <i class="bi @(item.EsEmergencia ? "bi-exclamation-triangle-fill" : (item.Tipo == "RECORDATORIO" ? "bi-bell-fill" : item.Tipo == "CITA" ? "bi-calendar2-check-fill" : "bi-clipboard2-pulse-fill"))"></i>
                                                 </span>
                                                 <span class="notif-item-copy">

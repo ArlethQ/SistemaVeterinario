@@ -816,3 +816,12 @@
     font-size: .82rem;
     white-space: nowrap;
 }
+.patient-reminders .resumen-card{border:1px solid #d5e2ef;border-radius:12px}
+.patient-reminders .resumen-card-header{background:#f0f6fc;flex-wrap:wrap;color:var(--ef-blue,#082868)}
+.patient-reminders .reminder-item{background:#f8fbff;border-color:#d5e2ef;border-left-width:4px}
+.patient-reminders .reminder-vaccine{border-left-color:#17613c}
+.patient-reminders .reminder-appointment{border-left-color:#0759a5}
+.patient-reminders .reminder-icon{display:grid;place-items:center;flex:0 0 34px;height:34px;border-radius:9px;background:#dfedfb}
+.patient-reminders .reminder-vaccine .reminder-icon{background:#e0f4e9}
+.patient-reminders .reminder-body>div:first-child{flex-wrap:wrap;gap:6px}
+.patient-reminders .empty-reminder{background:#f8fbff;border:1px dashed #d5e2ef;border-radius:9px;text-align:center}

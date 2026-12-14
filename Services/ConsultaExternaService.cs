@@ -473,7 +473,7 @@ public class ConsultaExternaService : IConsultaExternaService
     {
         try
         {
-            if (!_session.IsAuthenticated || _session.IdUser != idUsuario)
+            if (!_session.IsAuthenticated || _session.IdUser != idUsuario || (!triaje && _session.TipoUser is not (1 or 2)))
                 return false;
             await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, dto.MedOrden, dto.MedNhcl);
 
@@ -534,7 +534,7 @@ public class ConsultaExternaService : IConsultaExternaService
                         SELECT 1 FROM vt_usuarios u
                         JOIN vt_tipos_usuarios t ON t.tipuser_numero = u.user_tipouser_numero
                         WHERE u.user_numero = @MedIdUser AND u.user_estado = 'A'
-                            AND (t.tipuser_numero IN (1, 11) OR UPPER(t.tipuser_descripcion) LIKE '%AUXILIAR%' OR UPPER(t.tipuser_descripcion) LIKE '%ENFERMER%')
+                            AND (t.tipuser_numero IN (1, 2, 11) OR UPPER(t.tipuser_descripcion) LIKE '%AUXILIAR%' OR UPPER(t.tipuser_descripcion) LIKE '%ENFERMER%')
                     )
                         THROW 50001, 'El triaje ya no se puede editar.', 1;
                     """, dto));
@@ -561,7 +561,7 @@ public class ConsultaExternaService : IConsultaExternaService
                         THROW 50001, 'La orden ya no estÃ¡ disponible para triaje.', 1;
 
                     UPDATE vt_ordenAtencion
-                    SET ordenAten_idEnfermero = CASE WHEN ISNULL(ordenAten_esProcedimiento, 0) = 0 AND ISNULL(ordenAten_triajeMedico, 0) = 1 THEN ordenAten_idEnfermero ELSE @MedIdUser END,
+                    SET ordenAten_idEnfermero = CASE WHEN EXISTS (SELECT 1 FROM vt_usuarios WHERE user_numero = @MedIdUser AND user_tipouser_numero IN (1, 2)) THEN ordenAten_idEnfermero ELSE @MedIdUser END,
                         ordenAten_estado = CASE WHEN ordenAten_esProcedimiento = 1 OR ordenAten_estado = 'T' THEN 'T' ELSE 'E' END,
                         ordenAten_etapa = CASE WHEN ordenAten_esProcedimiento = 1 THEN 'Procesado' ELSE ordenAten_etapa END,
                         ordenAten_fechaProcesado = CASE WHEN ordenAten_esProcedimiento = 1 THEN GETDATE() ELSE ordenAten_fechaProcesado END
@@ -716,6 +716,15 @@ public class ConsultaExternaService : IConsultaExternaService
                         new { dto.Esterilizado, ColorCode = colorCode, dto.MedNhcl }));
             }
 
+            if (editarTriaje || !triaje)
+                comandos.Add(("""
+                    INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa, idLocalidad)
+                    SELECT CONCAT(@Actividad, ' Orden #', @MedOrden, ' NHCL #', @MedNhcl),
+                        @MedIdUser, GETDATE(), '127.0.0.1', 'BlazorClient', sede.idEmpresa, o.ordenAten_idlocalidad
+                    FROM dbo.vt_ordenAtencion o
+                    JOIN dbo.vt_localidades sede ON sede.loc_id = o.ordenAten_idlocalidad
+                    WHERE o.ordenAten_id = @MedOrden AND o.ordenAten_nhcl = @MedNhcl;
+                    """, new { dto.MedOrden, dto.MedNhcl, dto.MedIdUser, Actividad = triaje ? "Triaje actualizado" : "Anamnesis guardada" }));
             if (triaje)
             {
                 await _db.ExecuteBatchAsync(comandos);

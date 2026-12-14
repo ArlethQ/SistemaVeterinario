@@ -64,6 +64,7 @@ public class ClienteDto : IValidatableObject
 public class PacienteMascotaDto
 {
     public int MasNhcl { get; set; }
+    public long MasFolioEmpresa { get; set; }
     public int MasIdCliente { get; set; }
     public string ClienteNombre { get; set; } = string.Empty;
     public string ClienteCedula { get; set; } = string.Empty;
@@ -163,6 +164,7 @@ public sealed class ProcedimientoTriajeDto
     public string Observaciones { get; set; } = "";
     public decimal? Precio { get; set; }
     public string Estado { get; set; } = "";
+    public string RealizadoPor { get; set; } = "";
 }
 
 public class NuevaOrdenAtencionDto
@@ -180,6 +182,7 @@ public class NuevaOrdenAtencionDto
     public bool TriajeMedico { get; set; }
     public bool EsProcedimiento { get; set; }
     public int? IdEnfermero { get; set; }
+    public int? IdResponsableProcedimiento { get; set; }
 
     public int IdLocalidad { get; set; } = 1;
     public DateTime FechaOrden { get; set; } = DateTime.Today;
@@ -198,6 +201,7 @@ public class NuevaOrdenAtencionDto
 public class OrdenAtencionResumenDto
 {
     public int IdOrden { get; set; }
+    public long FolioEmpresa { get; set; }
     public string Turno { get; set; } = string.Empty;
     public string Consultorio { get; set; } = string.Empty;
     public int Nhcl { get; set; }
@@ -216,6 +220,7 @@ public class OrdenAtencionResumenDto
     public bool EsProcedimiento { get; set; }
     public int? IdEnfermero { get; set; }
     public string Enfermero { get; set; } = string.Empty;
+    public string ResponsableProcedimiento => !string.IsNullOrWhiteSpace(Medico) ? Medico : !string.IsNullOrWhiteSpace(Enfermero) ? Enfermero : "Sin asignar";
     public DateTime Fecha { get; set; }
     public string Hora { get; set; } = string.Empty;
     public DateTime FechaAsignacion { get; set; }
@@ -264,6 +269,7 @@ public class ConteoMedicoEsperaDto
 public class CitaMedicaDto
 {
     public int CiId { get; set; }
+    public long CiFolioEmpresa { get; set; }
 
     [Required(ErrorMessage = "El nombre del propietario es obligatorio.")]
     public string CiNombre { get; set; } = string.Empty;

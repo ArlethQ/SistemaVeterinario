@@ -3,3 +3,12 @@
 .rec-summary-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.65rem;margin-bottom:.5rem}.rec-summary-metric{display:flex;justify-content:space-between;align-items:center;gap:.35rem;padding:.65rem .8rem;border:1px solid #e1e8f0;border-radius:10px;background:#fbfcfe}.rec-summary-metric span{color:#6d7b8d;font-size:.8rem}.rec-summary-metric strong{color:var(--rec-navy);font-size:1.3rem;line-height:1}.rec-summary-metric.overdue strong{color:#d7424d}
 .rec-summary-item{display:flex;align-items:center;gap:.65rem;min-width:0;padding:.72rem .1rem;border-bottom:1px solid #e9eef3}.rec-summary-item:last-child{border-bottom:0;padding-bottom:.2rem}.rec-summary-item-icon{display:grid;place-items:center;flex:0 0 1.9rem;height:1.9rem;border-radius:9px;background:#f0f6fc;color:#4b7cad}.rec-summary-item-copy{display:grid;min-width:0;gap:.1rem;flex:1}.rec-summary-item-copy strong{overflow:hidden;color:var(--rec-navy);font-size:.86rem;text-overflow:ellipsis;white-space:nowrap}.rec-summary-item-copy small{overflow:hidden;color:#748295;font-size:.75rem;text-overflow:ellipsis;white-space:nowrap}.rec-summary-date{padding:.25rem .45rem;border-radius:7px;background:#f4f7fa;color:#627287;font-size:.74rem;white-space:nowrap}.rec-summary-date.is-overdue{background:#fff0f0;color:#c9424c}
 @media(max-width:520px){.rec-summary{padding:.85rem!important}.rec-summary-metric{padding:.55rem;align-items:flex-start;flex-direction:column}.rec-summary-metric strong{font-size:1.15rem}.rec-summary-item{gap:.45rem}.rec-summary-date{font-size:.68rem}}
+.rec-summary{--rec-navy:var(--ef-blue,#082868);--rec-blue:var(--ef-primary,#076fa7);border-radius:12px;border-color:#d5e2ef}
+.rec-summary-metric{background:#e8f3fd;border-color:#d5e2ef}
+.rec-summary-metric:nth-child(2){background:#fff8e8;border-color:#efdfbd}
+.rec-summary-metric:nth-child(2) strong{color:#985607}
+.rec-summary-metric.overdue{background:#fff1f2;border-color:#ecc6cb}
+.rec-summary-metric.overdue strong{color:#a62835}
+.rec-summary-item-icon{background:#dfedfb;color:var(--rec-blue)}
+.rec-summary-date.is-overdue{background:#fbe2e5;color:#a62835}
+.rec-summary-empty{padding:14px;text-align:center;color:var(--ef-muted,#5f7489);font-size:.84rem;border:1px dashed #d5e2ef;border-radius:8px}

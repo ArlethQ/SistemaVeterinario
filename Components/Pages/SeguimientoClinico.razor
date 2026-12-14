@@ -40,7 +40,7 @@
         @if (!string.IsNullOrWhiteSpace(_error)) { <div class="alert alert-danger">@_error</div> }
 
         <div class="card border-0 shadow-sm mb-3">
-            <div class="card-header bg-white"><h6 class="mb-0 fw-bold text-primary">Filtros</h6></div>
+            <div class="card-header bg-white"><h6 class="mb-0 fw-bold text-primary"><i class="bi bi-funnel me-1"></i> Filtros de búsqueda</h6></div>
             <div class="card-body row g-3 align-items-end">
                 <div class="col-md-3"><label class="form-label">Desde</label><input class="form-control" type="date" @bind="_desde" @bind:after="CargarAsync" /></div>
                 <div class="col-md-3"><label class="form-label">Hasta</label><input class="form-control" type="date" @bind="_hasta" @bind:after="CargarAsync" /></div>
@@ -60,7 +60,7 @@
         </div>
 
         <ul class="nav nav-tabs mb-3">
-            <li class="nav-item"><button class="nav-link @(_tab == "recordatorios" ? "active" : "")" @onclick='() => CambiarTabAsync("recordatorios")'>Recordatorios (@_recordatorios.Count)</button></li>
+            <li class="nav-item"><button class="nav-link @(_tab == "recordatorios" ? "active" : "")" @onclick='() => CambiarTabAsync("recordatorios")'><i class="bi bi-bell me-1"></i> Recordatorios (@_recordatorios.Count)</button></li>
             <li class="nav-item"><button class="nav-link @(_tab == "alertas" ? "active" : "")" @onclick='() => CambiarTabAsync("alertas")'>Alertas quirúrgicas (@_alertas.Count)</button></li>
             <li class="nav-item"><button class="nav-link @(_tab == "fallecidos" ? "active" : "")" @onclick='() => CambiarTabAsync("fallecidos")'>Fallecidos (@_fallecidos.Count)</button></li>
         </ul>
@@ -78,7 +78,7 @@
                     {
                         <tr><td><strong>@x.Paciente</strong><small class="d-block text-muted">NHCL @x.Nhcl</small></td><td>@x.Propietario</td><td>@x.QuienManda<small class="d-block text-muted">@x.Especialidad</small></td><td>@x.FechaEnvio.ToString("dd/MM/yyyy")</td><td>@x.ProximaRevision?.ToString("dd/MM/yyyy")</td><td>@x.Telefono<small class="d-block text-muted">@x.Movil</small><small class="d-block text-muted">@x.CorreoEnviado</small></td><td>@x.Direccion</td></tr>
                     }
-                    @if (!_cargando && !_recordatorios.Any()) { <tr><td colspan="7" class="text-center text-muted py-4">No existen recordatorios para los filtros seleccionados.</td></tr> }
+                    @if (!_cargando && !_recordatorios.Any()) { <tr><td colspan="7"><AvisoClinico Tipo="vacio" Centrado="true" Icono="bi-calendar-check" Titulo="Sin recordatorios" Mensaje="No existen recordatorios para los filtros seleccionados." /></td></tr> }
                 }
                 else if (_tab == "alertas")
                 {

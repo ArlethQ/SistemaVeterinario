@@ -66,7 +66,7 @@
                                     <td>#@orden.IdOrden @orden.Turno</td>
                                     <td>@orden.Mascota <small class="text-muted">NHCL #@orden.Nhcl</small></td>
                                     @if (Triaje) { <td>@orden.Especie</td><td>@orden.Especialidad</td> }
-                                    <td>@(EsTriaje(orden) && (!orden.TriajeMedico || orden.EsProcedimiento) ? (string.IsNullOrWhiteSpace(orden.Enfermero) ? "Disponible" : orden.Enfermero) : orden.Medico)</td>
+                                    <td>@(orden.EsProcedimiento ? orden.ResponsableProcedimiento : EsTriaje(orden) && !orden.TriajeMedico ? (string.IsNullOrWhiteSpace(orden.Enfermero) ? "Disponible" : orden.Enfermero) : orden.Medico)</td>
                                     <td>
                                         <div class="d-flex flex-column align-items-start gap-1">
                                             <span>@(EstaEnEspera(orden) ? "En espera" : "En atención")</span>
