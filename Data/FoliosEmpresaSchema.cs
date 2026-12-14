@@ -31,15 +31,15 @@ internal static class FoliosEmpresaSchema
         new("INFORME_MED", "vt_medInformes", "medI_id", "folioEmpresa", "NHCL", "medI_nhcl"),
     ];
 
-    internal static void Asegurar(SqlConnection connection)
+    internal static async Task AsegurarAsync(SqlConnection connection)
     {
-        using var transaction = connection.BeginTransaction();
-        using var cmd = connection.CreateCommand();
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
+        await using var cmd = connection.CreateCommand();
         cmd.Transaction = transaction;
         cmd.CommandTimeout = 120;
-        void Ejecutar(string sql) { cmd.CommandText = sql; cmd.ExecuteNonQuery(); }
+        async Task Ejecutar(string sql) { cmd.CommandText = sql; await cmd.ExecuteNonQueryAsync(); }
 
-        Ejecutar("""
+        await Ejecutar("""
             DECLARE @Lock int;
             EXEC @Lock = sys.sp_getapplock @Resource='ForVets.FoliosEmpresa.Schema', @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=60000;
             IF @Lock < 0 THROW 51030, 'No se pudo bloquear la migración de folios.', 1;
@@ -53,27 +53,27 @@ internal static class FoliosEmpresaSchema
         {
             var tabla = $"dbo.[{e.Tabla}]";
             cmd.CommandText = $"SELECT CASE WHEN OBJECT_ID(N'{tabla}',N'U') IS NOT NULL AND COL_LENGTH(N'{tabla}',N'{e.Id}') IS NOT NULL THEN 1 ELSE 0 END";
-            if (Convert.ToInt32(cmd.ExecuteScalar()) != 1) continue;
+            if (Convert.ToInt32(await cmd.ExecuteScalarAsync()) != 1) continue;
             var padre = Entidades.FirstOrDefault(x => x.Nombre == e.Padre);
             if (padre is null)
             {
                 cmd.CommandText = $"SELECT CASE WHEN COL_LENGTH(N'{tabla}',N'idEmpresa') IS NULL THEN 0 ELSE 1 END";
-                if (Convert.ToInt32(cmd.ExecuteScalar()) != 1) continue;
+                if (Convert.ToInt32(await cmd.ExecuteScalarAsync()) != 1) continue;
             }
             else
             {
                 cmd.CommandText = $"SELECT CASE WHEN COL_LENGTH(N'{tabla}',N'{e.Referencia}') IS NULL OR COL_LENGTH(N'dbo.{padre.Tabla}',N'{padre.Empresa}') IS NULL THEN 0 ELSE 1 END";
-                if (Convert.ToInt32(cmd.ExecuteScalar()) != 1) continue;
-                Ejecutar($"IF COL_LENGTH(N'{tabla}',N'{e.Empresa}') IS NULL ALTER TABLE {tabla} ADD [{e.Empresa}] int NULL;");
+                if (Convert.ToInt32(await cmd.ExecuteScalarAsync()) != 1) continue;
+                await Ejecutar($"IF COL_LENGTH(N'{tabla}',N'{e.Empresa}') IS NULL ALTER TABLE {tabla} ADD [{e.Empresa}] int NULL;");
             }
-            Ejecutar($"IF COL_LENGTH(N'{tabla}',N'{e.Folio}') IS NULL ALTER TABLE {tabla} ADD [{e.Folio}] bigint NULL;");
+            await Ejecutar($"IF COL_LENGTH(N'{tabla}',N'{e.Folio}') IS NULL ALTER TABLE {tabla} ADD [{e.Folio}] bigint NULL;");
 
             if (e.Nombre == "NHCL")
-                Ejecutar("UPDATE p SET idEmpresa=c.idEmpresa FROM dbo.vt_pacientes p JOIN dbo.vt_clientes c ON c.pa_codigo=p.mas_idcliente WHERE p.idEmpresa IS NULL AND c.idEmpresa IS NOT NULL;");
+                await Ejecutar("UPDATE p SET idEmpresa=c.idEmpresa FROM dbo.vt_pacientes p JOIN dbo.vt_clientes c ON c.pa_codigo=p.mas_idcliente WHERE p.idEmpresa IS NULL AND c.idEmpresa IS NOT NULL;");
             if (e.Nombre == "ORDEN")
-                Ejecutar("UPDATE o SET idEmpresa=l.idEmpresa FROM dbo.vt_ordenAtencion o JOIN dbo.vt_localidades l ON l.loc_id=o.ordenAten_idlocalidad WHERE o.idEmpresa IS NULL AND l.idEmpresa IS NOT NULL;");
+                await Ejecutar("UPDATE o SET idEmpresa=l.idEmpresa FROM dbo.vt_ordenAtencion o JOIN dbo.vt_localidades l ON l.loc_id=o.ordenAten_idlocalidad WHERE o.idEmpresa IS NULL AND l.idEmpresa IS NOT NULL;");
             if (e.Nombre == "CITA")
-                Ejecutar("UPDATE c SET idEmpresa=l.idEmpresa FROM dbo.vt_citas c JOIN dbo.vt_localidades l ON l.loc_id=c.ci_localidad WHERE c.idEmpresa IS NULL AND l.idEmpresa IS NOT NULL;");
+                await Ejecutar("UPDATE c SET idEmpresa=l.idEmpresa FROM dbo.vt_citas c JOIN dbo.vt_localidades l ON l.loc_id=c.ci_localidad WHERE c.idEmpresa IS NULL AND l.idEmpresa IS NOT NULL;");
 
             // Preserve the original owner; child records inherit the company via their clinical parent.
             var join = padre is null ? "" : $" INNER JOIN dbo.[{padre.Tabla}] p ON p.[{padre.Id}]=t.[{e.Referencia}]";
@@ -101,7 +101,7 @@ internal static class FoliosEmpresaSchema
                 """;
 
             // Backfill above the greatest previously allocated number (including deleted records).
-            Ejecutar($"""
+            await Ejecutar($"""
                 MERGE dbo.vt_foliosEmpresa WITH (HOLDLOCK) AS f
                 USING (SELECT [{e.Empresa}] Empresa,MAX([{e.Folio}]) Ultimo FROM {tabla} WITH (TABLOCKX,HOLDLOCK)
                     WHERE [{e.Empresa}] IS NOT NULL AND [{e.Folio}] IS NOT NULL GROUP BY [{e.Empresa}]) AS s
@@ -110,11 +110,11 @@ internal static class FoliosEmpresaSchema
                 WHEN NOT MATCHED THEN INSERT(idEmpresa,entidad,ultimoFolio) VALUES(s.Empresa,'{e.Nombre}',s.Ultimo);
                 {Asignar(tabla)}
                 """);
-            Ejecutar($"""
+            await Ejecutar($"""
                 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'{tabla}') AND name=N'UX_{e.Tabla}_folioEmpresa')
                     CREATE UNIQUE INDEX [UX_{e.Tabla}_folioEmpresa] ON {tabla} ([{e.Empresa}],[{e.Folio}]) WHERE [{e.Folio}] IS NOT NULL;
                 """);
-            Ejecutar($"""
+            await Ejecutar($"""
                 CREATE OR ALTER TRIGGER dbo.[TR_{e.Tabla}_FolioEmpresa] ON {tabla} AFTER INSERT AS
                 BEGIN
                     SET NOCOUNT ON;
@@ -123,6 +123,6 @@ internal static class FoliosEmpresaSchema
                 """);
         }
 
-        transaction.Commit();
+        await transaction.CommitAsync();
     }
 }

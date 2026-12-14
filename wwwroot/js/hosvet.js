@@ -1,3 +1,17 @@
+// El ojo del login funciona en el navegador, incluso mientras el servidor consulta SQL.
+document.addEventListener("click", (event) => {
+    const button = event.target.closest?.("[data-login-password-toggle]");
+    if (!button) return;
+    const input = button.closest(".password-control")?.querySelector("input");
+    if (!input) return;
+    const visible = input.type === "password";
+    input.type = visible ? "text" : "password";
+    button.setAttribute("aria-pressed", String(visible));
+    button.setAttribute("aria-label", visible ? "Ocultar contraseña" : "Mostrar contraseña");
+    const icon = button.querySelector("i");
+    if (icon) icon.className = visible ? "bi bi-eye-slash" : "bi bi-eye";
+});
+
 window.hosvetDocumentos = {
     async iniciarSesion(clave) {
         const response = await fetch(new URL('sesion/documentos', document.baseURI), {

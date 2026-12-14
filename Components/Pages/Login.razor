@@ -18,9 +18,20 @@
                     Usuario o correo electrónico
                     <span class="field-control"><i class="bi bi-person field-icon" aria-hidden="true"></i><input autocomplete="username" readonly="@_cargando" @bind="_username" @bind:event="oninput" @bind:after="OnUsuarioCambiadoAsync" placeholder="Ingresa tu usuario" /></span>
                 </label>
-                <label>Contraseña<span class="field-control password-control"><i class="bi bi-lock field-icon" aria-hidden="true"></i><input type="@(_mostrarClave ? "text" : "password")" autocomplete="current-password" @bind="_password" placeholder="Ingresa tu contraseña" /><button class="password-toggle" type="button" aria-label="@(_mostrarClave ? "Ocultar contraseña" : "Mostrar contraseña")" aria-pressed="@_mostrarClave" @onclick="() => _mostrarClave = !_mostrarClave"><i class="@(_mostrarClave ? "bi bi-eye-slash" : "bi bi-eye")" aria-hidden="true"></i></button></span></label>
+                <label>Contraseña<span class="field-control password-control"><i class="bi bi-lock field-icon" aria-hidden="true"></i><input type="password" autocomplete="current-password" @bind="_password" placeholder="Ingresa tu contraseña" /><button class="password-toggle" type="button" aria-label="Mostrar contraseña" aria-pressed="false" data-login-password-toggle><i class="bi bi-eye" aria-hidden="true"></i></button></span></label>
                 <div class="form-options"><span></span><a href="/olvide-contrasena">¿Olvidaste tu contraseña?</a></div>
-                @if (_localidades.Count > 0)
+                @if (_buscandoLocalidades)
+                {
+                    <div class="login-branch-status" role="status"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Buscando tus sucursales...</div>
+                }
+                else if (_errorSucursales)
+                {
+                    <div class="login-branch-status" role="status">
+                        No se pudieron consultar las sucursales.
+                        <button type="button" class="login-branch-retry" @onclick="OnUsuarioCambiadoAsync">Reintentar</button>
+                    </div>
+                }
+                else if (_localidades.Count > 0)
                 {
                     <label>
                         Veterinaria / Sucursal
@@ -32,6 +43,10 @@
                             }
                         </select><i class="bi bi-chevron-down select-chevron" aria-hidden="true"></i></span>
                     </label>
+                }
+                else if (_consultaCompletada && !_esSuperadministrador)
+                {
+                    <div class="login-branch-status" role="status">No se encontraron sucursales disponibles. Verifica tu usuario.</div>
                 }
                 <button type="submit" disabled="@(!PuedeIngresar)">@(_cargando ? "Validando credenciales..." : "Ingresar")</button>
             </form>
@@ -48,11 +63,13 @@
     private string? _mensajeError;
     private bool _cargando;
     private bool _buscandoLocalidades;
-    private bool _mostrarClave;
+    private bool _esSuperadministrador;
+    private bool _errorSucursales;
+    private bool _consultaCompletada;
     private CancellationTokenSource? _ctsDebounce;
     private bool PuedeIngresar => !_cargando && !_buscandoLocalidades
         && !string.IsNullOrWhiteSpace(_username)
-        && (_localidades.Count == 0 || _localidades.Any(l => l.Id == _localidad));
+        && (_esSuperadministrador || (_localidad > 0 && _localidades.Any(l => l.Id == _localidad)));
 
     private async Task OnUsuarioCambiadoAsync()
     {
@@ -63,6 +80,9 @@
         var token = _ctsDebounce.Token;
         _localidades = [];
         _localidad = 0;
+        _esSuperadministrador = false;
+        _errorSucursales = false;
+        _consultaCompletada = false;
 
         var usuarioActual = _username?.Trim() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(usuarioActual))
@@ -74,18 +94,26 @@
         try
         {
             _buscandoLocalidades = true;
-            await Task.Delay(250, token);
-            var locs = await AuthService.ObtenerLocalidadesPorUsuarioAsync(usuarioActual);
+            await Task.Delay(450, token);
+            var locs = await AuthService.ObtenerLocalidadesPorUsuarioAsync(usuarioActual, token);
             if (!token.IsCancellationRequested)
-                _localidades = locs;
+            {
+                _esSuperadministrador = locs.Any(l => l.Id == 0);
+                _localidades = locs.Where(l => l.Id > 0).ToList();
+                _consultaCompletada = true;
+            }
         }
-        catch (TaskCanceledException)
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
             // Cancelación esperada por debounce
         }
-        catch (Exception ex) when (!token.IsCancellationRequested)
+        catch (Exception ex)
         {
-            Logger.LogWarning(ex, "No se pudieron cargar las sucursales para el inicio de sesión.");
+            if (!token.IsCancellationRequested)
+            {
+                _errorSucursales = true;
+                Logger.LogWarning(ex, "No se pudieron cargar las sucursales para el inicio de sesión.");
+            }
         }
         finally
         {
@@ -122,6 +150,7 @@
 
                 if (resultado.Sucursales is { } sucursales)
                 {
+                    _esSuperadministrador = false;
                     _localidades = sucursales.ToList();
                     _localidad = 0;
                 }
