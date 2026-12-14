@@ -1463,7 +1463,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     SET @Prefijo = 'PROC';
                     SELECT @SiguienteNum = COUNT(1) + 1
                     FROM vt_ordenAtencion
-                    WHERE CAST(ordenAten_fecha AS DATE) = CAST(@FechaOrden AS DATE)
+                    WHERE ordenAten_fecha >= CAST(@FechaOrden AS DATE) AND ordenAten_fecha < DATEADD(day, 1, CAST(@FechaOrden AS DATE))
                       AND ISNULL(ordenAten_esProcedimiento, 0) = 1
                       AND ordenAten_idlocalidad IN ({LocalidadesEmpresaSesion});
 
@@ -1482,7 +1482,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
                     SELECT @SiguienteNum = COUNT(1) + 1
                     FROM vt_ordenAtencion
-                    WHERE CAST(ordenAten_fecha AS DATE) = CAST(@FechaOrden AS DATE)
+                    WHERE ordenAten_fecha >= CAST(@FechaOrden AS DATE) AND ordenAten_fecha < DATEADD(day, 1, CAST(@FechaOrden AS DATE))
                       AND ordenAten_esp_numero = @IdEspecialidad
                       AND ordenAten_idlocalidad IN ({LocalidadesEmpresaSesion});
 

@@ -281,7 +281,9 @@ public class SqlDataService : ISqlDataService
             throw new InvalidOperationException("Circuit breaker activo: SQL Server remoto no alcanzable.");
         }
 
-        var session = _services.GetService<SessionStateService>();
+        SessionStateService? session = null;
+        try { session = _services.GetService<SessionStateService>(); }
+        catch (ObjectDisposedException) { }
         var esSuperadministrador = session?.EsSuperadministrador == true;
         var usuario = session?.IdUser ?? 0;
         var localidad = session?.Localidad ?? 0;
@@ -295,7 +297,7 @@ public class SqlDataService : ISqlDataService
                 await connection.ExecuteAsync("""
                     EXEC sys.sp_set_session_context @key=N'ForVets.Superadmin', @value=@Usuario;
                     EXEC sys.sp_set_session_context @key=N'ForVets.Localidad', @value=@Localidad;
-                    """, new { Usuario = usuario, Localidad = localidad }, commandTimeout: 15);
+                    """, new { Usuario = usuario, Localidad = localidad }, commandTimeout: 30);
             EnsureSchemaCompatibility(connection);
             return connection;
         }
@@ -330,7 +332,7 @@ public class SqlDataService : ISqlDataService
         return await ExecuteWithDeadlockRetryAsync(async () =>
         {
             await using var connection = await OpenConnectionAsync();
-            return await connection.QueryAsync<T>(sql, parameters, commandTimeout: 15);
+            return await connection.QueryAsync<T>(sql, parameters, commandTimeout: 30);
         });
     }
 
@@ -339,7 +341,7 @@ public class SqlDataService : ISqlDataService
         return await ExecuteWithDeadlockRetryAsync(async () =>
         {
             await using var connection = await OpenConnectionAsync();
-            return await connection.QueryFirstOrDefaultAsync<T>(sql, parameters, commandTimeout: 15);
+            return await connection.QueryFirstOrDefaultAsync<T>(sql, parameters, commandTimeout: 30);
         });
     }
 
@@ -348,7 +350,7 @@ public class SqlDataService : ISqlDataService
         return await ExecuteWithDeadlockRetryAsync(async () =>
         {
             await using var connection = await OpenConnectionAsync();
-            return await connection.ExecuteScalarAsync<T>(sql, parameters, commandTimeout: 15);
+            return await connection.ExecuteScalarAsync<T>(sql, parameters, commandTimeout: 30);
         });
     }
 
@@ -359,7 +361,7 @@ public class SqlDataService : ISqlDataService
             return await ExecuteWithDeadlockRetryAsync(async () =>
             {
                 await using var connection = await OpenConnectionAsync();
-                return await connection.ExecuteAsync(sql, parameters, commandTimeout: 15);
+                return await connection.ExecuteAsync(sql, parameters, commandTimeout: 30);
             });
         }
         catch (Exception ex)
@@ -382,7 +384,7 @@ public class SqlDataService : ISqlDataService
                 {
                     foreach (var (sql, parameters) in commands)
                     {
-                        total += await connection.ExecuteAsync(sql, parameters, transaction, commandTimeout: 15);
+                        total += await connection.ExecuteAsync(sql, parameters, transaction, commandTimeout: 30);
                     }
                     await transaction.CommitAsync();
                     return total;
