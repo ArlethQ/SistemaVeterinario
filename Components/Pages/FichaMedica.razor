@@ -1002,6 +1002,19 @@
                         </div>
                     </div>
                     <div class="card-body">
+                        @if (_categoriaServicio == "Laboratorio")
+                        {
+                            <div class="btn-group btn-group-sm mb-3" role="group" aria-label="Tipo de solicitud de laboratorio">
+                                <button type="button" class="btn @(_modoLaboratorio == "INDIVIDUAL" ? "btn-primary" : "btn-outline-primary")"
+                                        aria-pressed="@(_modoLaboratorio == "INDIVIDUAL")" @onclick='() => _modoLaboratorio = "INDIVIDUAL"'>
+                                    <i class="bi bi-eyedropper me-1"></i>Prueba individual
+                                </button>
+                                <button type="button" class="btn @(_modoLaboratorio == "PERFIL" ? "btn-primary" : "btn-outline-primary")"
+                                        aria-pressed="@(_modoLaboratorio == "PERFIL")" @onclick='() => _modoLaboratorio = "PERFIL"'>
+                                    <i class="bi bi-collection me-1"></i>Perfil de laboratorio
+                                </button>
+                            </div>
+                        }
                         <div class="row g-2 mb-3 p-2 bg-light rounded border align-items-end">
                             <div class="col-md-3">
                                 <label class="form-label small fw-semibold">Categoría de Servicio *</label>
@@ -1026,7 +1039,42 @@
                                     </select>
                                 </div>
                             }
-                            @if (TipoVacunacionServicioSeleccionado is null)
+                            @if (_categoriaServicio == "Laboratorio" && _modoLaboratorio == "PERFIL")
+                            {
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-semibold">Perfil de laboratorio *</label>
+                                    <select class="form-select form-select-sm" @bind="_perfilLaboratorioSeleccionado">
+                                        <option value="0">Seleccione un perfil</option>
+                                        @foreach (var perfil in _perfilesLaboratorio)
+                                        {
+                                            <option value="@perfil.Id">@perfil.Nombre (@perfil.Pruebas.Count pruebas · $@perfil.PrecioTotal.ToString("N2"))</option>
+                                        }
+                                    </select>
+                                    @if (_perfilesLaboratorio.Count == 0)
+                                    {
+                                        <small class="text-muted">No hay perfiles. Créelos desde Órdenes de diagnóstico.</small>
+                                    }
+                                </div>
+                                <div class="col-md-1">
+                                    <label class="form-label small fw-semibold">Prioridad</label>
+                                    <select class="form-select form-select-sm" @bind="_prioridadServicio">
+                                        <option value="Rutina">Rutina</option>
+                                        <option value="Emergente">Emergente</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label small fw-semibold">Observaciones</label>
+                                    <input type="text" class="form-control form-control-sm" @bind="_observacionServicio" placeholder="Indicaciones o detalle opcional..." />
+                                </div>
+                                <div class="col-md-1">
+                                    <label class="form-label small fw-semibold invisible">Agregar</label>
+                                    <button type="button" class="btn btn-sm btn-primary w-100" @onclick="AgregarPerfilLaboratorioAsync"
+                                            disabled="@(!FichaEditable || _aplicandoPerfilLaboratorio || _perfilLaboratorioSeleccionado <= 0)">
+                                        <i class="bi bi-plus-lg"></i>
+                                    </button>
+                                </div>
+                            }
+                            else if (TipoVacunacionServicioSeleccionado is null)
                             {
                                 <div class="col-md-4 position-relative">
                                     <label class="form-label small fw-semibold">Tipo de Servicio (Catálogo PRODUCTO) *</label>
@@ -1655,6 +1703,10 @@
     private decimal _cantidadServicio = 1;
     private string _prioridadServicio = "Rutina";
     private string _observacionServicio = string.Empty;
+    private List<PerfilLaboratorioDto> _perfilesLaboratorio = [];
+    private int _perfilLaboratorioSeleccionado;
+    private string _modoLaboratorio = "INDIVIDUAL";
+    private bool _aplicandoPerfilLaboratorio;
 
     private List<OrdenLaboratorioItemDto> OrdenesLab { get; set; } = new();
     private List<OrdenImagenItemDto> OrdenesImagen { get; set; } = new();
@@ -1678,6 +1730,8 @@
         CargandoInicial = true;
         Paciente = null;
         Ficha = new();
+        _perfilesLaboratorio = [];
+        _perfilLaboratorioSeleccionado = 0;
         Diagnosticos = [];
         RecetaItems = [];
         _recetaSoloImpresion = [];
@@ -1707,6 +1761,7 @@
 
         try
         {
+            _perfilesLaboratorio = await LabImagenService.ObtenerPerfilesLaboratorioAsync();
             if (_ordenesActivas.Count == 0)
             {
                 _ordenesActivas = (await KardexService.ObtenerOrdenesActivasAsync(top: 50))
@@ -3070,6 +3125,77 @@
         _filtroServicio = string.Empty;
         _mostrarSugerenciasServicio = false;
         await CargarCatalogoServicioCategoriaAsync(_categoriaServicio);
+    }
+
+    private async Task AgregarPerfilLaboratorioAsync()
+    {
+        if (!FichaEditable || IdOrden <= 0 || Nhcl <= 0)
+        {
+            _errorServicio = true;
+            _mensajeServicio = "Abre una anamnesis editable para agregar un perfil de laboratorio.";
+            return;
+        }
+
+        var perfil = _perfilesLaboratorio.FirstOrDefault(x => x.Id == _perfilLaboratorioSeleccionado);
+        if (perfil is null || perfil.Pruebas.Count == 0)
+        {
+            _errorServicio = true;
+            _mensajeServicio = "Selecciona un perfil de laboratorio que tenga pruebas configuradas.";
+            return;
+        }
+
+        _aplicandoPerfilLaboratorio = true;
+        try
+        {
+            var existentes = new HashSet<string>(OrdenesLab.Select(x => (x.CodigoProd ?? string.Empty).Trim()), StringComparer.OrdinalIgnoreCase);
+            var agregadas = 0;
+            var omitidas = 0;
+            foreach (var prueba in perfil.Pruebas)
+            {
+                if (!existentes.Add(prueba.CodigoProd.Trim()))
+                {
+                    omitidas++;
+                    continue;
+                }
+
+                var agregado = await LabImagenService.AgregarOrdenLaboratorioAsync(new OrdenLaboratorioItemDto
+                {
+                    IdOrden = IdOrden,
+                    Nhcl = Nhcl,
+                    CodigoProd = prueba.CodigoProd,
+                    IdEfact = prueba.IdEfact,
+                    DescripcionExamen = prueba.Descripcion,
+                    Observaciones = _observacionServicio.Trim(),
+                    Cantidad = 1,
+                    Prioridad = _prioridadServicio,
+                    Estado = "POR REALIZAR",
+                    Fecha = DateTime.Now,
+                    Iva = prueba.GrupoIva,
+                    Medida = prueba.UnidadMedida,
+                    Precio = prueba.PrecioUnitario
+                });
+
+                if (agregado) agregadas++;
+                else { existentes.Remove(prueba.CodigoProd.Trim()); omitidas++; }
+            }
+
+            OrdenesLab = await LabImagenService.ObtenerOrdenesLaboratorioAsync(IdOrden, Nhcl);
+            _errorServicio = false;
+            _mensajeServicio = omitidas > 0
+                ? $"Perfil «{perfil.Nombre}»: se agregaron {agregadas} prueba(s); {omitidas} ya estaban registradas."
+                : $"Perfil «{perfil.Nombre}» agregado a la anamnesis con {agregadas} prueba(s).";
+            _observacionServicio = string.Empty;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudo agregar el perfil de laboratorio {Perfil} a la orden {Orden}", perfil.Id, IdOrden);
+            _errorServicio = true;
+            _mensajeServicio = "No se pudo agregar el perfil de laboratorio. Inténtalo nuevamente.";
+        }
+        finally
+        {
+            _aplicandoPerfilLaboratorio = false;
+        }
     }
 
     private async Task CargarCatalogoServicioCategoriaAsync(string categoria)

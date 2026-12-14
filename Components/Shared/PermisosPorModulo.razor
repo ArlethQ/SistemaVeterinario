@@ -6,16 +6,29 @@
         <section class="permission-group">
             <div class="group-heading">
                 <h4><i class="bi bi-folder2-open" aria-hidden="true"></i> @grupo.Key.Nombre</h4>
-                <span>@grupo.Count(m => AccesoTotal || Seleccion.Contains(m.Id)) de @grupo.Count() vistas</span>
+                <div class="d-flex align-items-center gap-2">
+                    <span>@grupo.Count(m => AccesoTotal || Seleccion.Contains(m.Id)) de @grupo.Count() vistas</span>
+                    <button type="button" class="btn btn-sm btn-outline-primary py-0"
+                            disabled="@(Deshabilitado || grupo.All(m => AccesoTotal || SeleccionDirecta.Contains(m.Id)))"
+                            @onclick="() => CambiarGrupo.InvokeAsync((grupo.Select(m => m.Id).ToArray(), true))">
+                        Seleccionar sección
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary py-0"
+                            disabled="@(Deshabilitado || !grupo.Any(m => SeleccionDirecta.Contains(m.Id)))"
+                            @onclick="() => CambiarGrupo.InvokeAsync((grupo.Select(m => m.Id).ToArray(), false))">
+                        Quitar sección
+                    </button>
+                </div>
             </div>
             <div class="modules-grid">
                 @foreach (var menu in grupo)
                 {
                     bool marcado = AccesoTotal || Seleccion.Contains(menu.Id);
-                    <label class="module-option @(marcado ? "is-checked" : "")" @key="menu.Id">
-                        <input type="checkbox" checked="@marcado" disabled="@Deshabilitado"
+                    bool incluida = marcado && !AccesoTotal && !SeleccionDirecta.Contains(menu.Id);
+                    <label class="module-option @(marcado ? "is-checked" : "")" @key="menu.Id" title="@(incluida ? "Incluida como dependencia de otra vista seleccionada" : menu.Descripcion)">
+                        <input type="checkbox" checked="@marcado" disabled="@(Deshabilitado || incluida)"
                                @onchange="e => Cambiar.InvokeAsync((menu.Id, e.Value as bool? == true))" />
-                        <span><strong>@menu.Descripcion</strong></span>
+                        <span><strong>@menu.Descripcion</strong>@if (incluida){<small class="d-block text-primary">Incluida automáticamente</small>}</span>
                     </label>
                 }
             </div>
@@ -30,10 +43,12 @@
 @code {
     [Parameter, EditorRequired] public IReadOnlyCollection<MenuItemModel> Menus { get; set; } = [];
     [Parameter, EditorRequired] public IReadOnlySet<int> Seleccion { get; set; } = new HashSet<int>();
+    [Parameter] public IReadOnlySet<int> SeleccionDirecta { get; set; } = new HashSet<int>();
     [Parameter] public string Filtro { get; set; } = "";
     [Parameter] public bool AccesoTotal { get; set; }
     [Parameter] public bool Deshabilitado { get; set; }
     [Parameter] public EventCallback<(int Id, bool Marcado)> Cambiar { get; set; }
+    [Parameter] public EventCallback<(int[] Ids, bool Marcado)> CambiarGrupo { get; set; }
 
     private IEnumerable<IGrouping<(int Orden, string Nombre), MenuItemModel>> Grupos =>
         Menus.Where(m => string.IsNullOrWhiteSpace(Filtro)

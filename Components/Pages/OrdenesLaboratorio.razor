@@ -116,14 +116,14 @@
                 <div class="diagnostic-orders-section">
                     <h2>
                         <i class="bi @(VistaCatalogo == "COMBOS" ? "bi-collection-fill" : "bi-grid-3x3-gap-fill") me-1"></i>
-                        @(VistaCatalogo == "COMBOS" ? "Órdenes de exámenes de laboratorio" : "Catálogo por Áreas de Laboratorio Clínico")
+                        @(VistaCatalogo == "COMBOS" ? "Perfiles de laboratorio" : "Catálogo por Áreas de Laboratorio Clínico")
                     </h2>
                     <span class="badge bg-primary">
-                        @(VistaCatalogo == "COMBOS" ? $"{PerfilesLaboratorio.Count} órdenes" : $"{CatalogoPruebas.Count} pruebas")
+                        @(VistaCatalogo == "COMBOS" ? $"{PerfilesLaboratorio.Count} perfiles" : $"{CatalogoPruebas.Count} pruebas")
                     </span>
                 </div>
                 <div class="diagnostic-orders-body">
-                    <!-- Selector de vista: Áreas individuales y órdenes -->
+                    <!-- Selector de vista: áreas individuales y perfiles de laboratorio -->
                     <div class="btn-group btn-group-sm w-100 mb-2" role="group" aria-label="Modo de selección de laboratorio">
                         <button type="button"
                                 class="btn @(VistaCatalogo == "AREAS" ? "btn-primary fw-semibold" : "btn-outline-primary")"
@@ -133,7 +133,7 @@
                         <button type="button"
                                 class="btn @(VistaCatalogo == "COMBOS" ? "btn-primary fw-semibold" : "btn-outline-primary")"
                                 @onclick='() => VistaCatalogo = "COMBOS"'>
-                            <i class="bi bi-collection me-1"></i>Órdenes (@PerfilesLaboratorio.Count)
+                            <i class="bi bi-collection me-1"></i>Perfiles (@PerfilesLaboratorio.Count)
                         </button>
                     </div>
 
@@ -194,22 +194,22 @@
                     }
                     else
                     {
-                        <!-- Vista de órdenes -->
+                        <!-- Vista de perfiles de laboratorio -->
                         <div class="d-flex gap-2 mb-2">
                             <div class="input-group input-group-sm flex-grow-1">
                                 <span class="input-group-text bg-light"><i class="bi bi-search"></i></span>
-                                <input type="text" class="form-control" placeholder="Buscar orden o examen..."
+                                <input type="text" class="form-control" placeholder="Buscar perfil o examen..."
                                        @bind="FiltroCombo" @bind:event="oninput" />
                             </div>
                             <button type="button" class="btn btn-sm btn-success text-nowrap fw-semibold" @onclick="AbrirModalNuevoComboAsync">
-                                <i class="bi bi-plus-lg me-1"></i>Nueva orden
+                                <i class="bi bi-plus-lg me-1"></i>Nuevo perfil
                             </button>
                         </div>
 
                         <div class="row g-2 mb-2">
                             <div class="col-md-8">
                                 <input type="text" class="form-control form-control-sm" @bind="ObservacionMuestraDefault"
-                                       placeholder="Observación o tipo de muestra para la orden..." />
+                                       placeholder="Observación o tipo de muestra para el perfil..." />
                             </div>
                             <div class="col-md-4">
                                 <select class="form-select form-select-sm" @bind="PrioridadDefault">
@@ -225,8 +225,8 @@
                                 <div class="text-center text-muted py-4 px-2 small border rounded bg-light-subtle">
                                     <i class="bi bi-collection fs-4 d-block mb-1 text-secondary"></i>
                                     @(PerfilesLaboratorio.Count == 0
-                                        ? "Aún no hay órdenes creadas. Usa 'Nueva orden' para agrupar exámenes de laboratorio."
-                                        : "No se encontraron órdenes con ese filtro.")
+                                        ? "Aún no hay perfiles de laboratorio. Usa 'Nuevo perfil' para agrupar exámenes."
+                                        : "No se encontraron perfiles con ese filtro.")
                                 </div>
                             }
                             else
@@ -264,12 +264,12 @@
                                                 <i class="bi bi-plus-circle me-1"></i>Agregar (@pf.Pruebas.Count)
                                             </button>
                                             <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2"
-                                                    title="Editar orden"
+                                                    title="Editar perfil"
                                                     @onclick="() => AbrirModalEditarComboAsync(pf)">
                                                 <i class="bi bi-pencil"></i>
                                             </button>
                                             <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2"
-                                                    title="Eliminar orden"
+                                                    title="Eliminar perfil"
                                                     @onclick="() => EliminarComboAsync(pf)">
                                                 <i class="bi bi-trash"></i>
                                             </button>
@@ -376,7 +376,7 @@
                 <div class="modal-header bg-primary text-white py-2 px-3">
                     <h6 class="modal-title fw-bold mb-0">
                         <i class="bi bi-collection-fill me-2"></i>
-                        @(_comboEditId > 0 ? "Editar orden de laboratorio" : "Nueva orden de laboratorio")
+                        @(_comboEditId > 0 ? "Editar perfil de laboratorio" : "Nuevo perfil de laboratorio")
                     </h6>
                     <button type="button" class="btn-close btn-close-white btn-sm" disabled="@_guardandoCombo" @onclick="CerrarModalCombo" aria-label="Cerrar"></button>
                 </div>
@@ -390,14 +390,14 @@
 
                     <div class="row g-2 mb-3">
                         <div class="col-md-6">
-                            <label class="form-label small fw-semibold mb-1">Nombre de la orden *</label>
+                            <label class="form-label small fw-semibold mb-1">Nombre del perfil *</label>
                             <input type="text" class="form-control form-control-sm" maxlength="150"
-                                   @bind="_comboNombre" placeholder="Ej. Exámenes preoperatorios, exámenes renales" />
+                                   @bind="_comboNombre" placeholder="Ej. Perfil preoperatorio, perfil renal" />
                         </div>
                         <div class="col-md-6">
                             <label class="form-label small fw-semibold mb-1">Descripción <small class="text-muted fw-normal">(opcional)</small></label>
                             <input type="text" class="form-control form-control-sm" maxlength="300"
-                                   @bind="_comboDescripcion" placeholder="Nota corta sobre cuándo usar esta orden..." />
+                                   @bind="_comboDescripcion" placeholder="Nota corta sobre cuándo usar este perfil..." />
                         </div>
                     </div>
 
@@ -450,7 +450,7 @@
                             </div>
                         </div>
 
-                        <!-- Derecha: Resumen de la orden y suma automática -->
+                        <!-- Derecha: resumen del perfil y suma automática -->
                         <div class="col-md-5 d-flex flex-column">
                             <div class="border rounded p-2 bg-white flex-grow-1 d-flex flex-column">
                                 <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-2">
@@ -461,7 +461,7 @@
                                     @if (!PruebasSeleccionadasModalCombo.Any())
                                     {
                                         <div class="text-muted text-center small py-4">
-                                            Marca los exámenes a la izquierda para armar la orden. El precio se sumará automáticamente.
+                                            Marca los exámenes a la izquierda para armar el perfil. El precio se sumará automáticamente.
                                         </div>
                                     }
                                     else
@@ -493,7 +493,7 @@
                 <div class="modal-footer py-2 px-3 bg-light">
                     <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_guardandoCombo" @onclick="CerrarModalCombo">Cancelar</button>
                     <button type="button" class="btn btn-sm btn-success fw-semibold" disabled="@(_guardandoCombo || _comboCodigosSeleccionados.Count == 0)" @onclick="GuardarComboAsync">
-                        <i class="bi bi-floppy-fill me-1"></i>@(_guardandoCombo ? "Guardando..." : "Guardar orden")
+                        <i class="bi bi-floppy-fill me-1"></i>@(_guardandoCombo ? "Guardando..." : "Guardar perfil")
                     </button>
                 </div>
             </div>
@@ -848,7 +848,7 @@
         await LabService.EliminarPerfilLaboratorioAsync(perfil.Id);
         PerfilesLaboratorio = await LabService.ObtenerPerfilesLaboratorioAsync();
         EsError = false;
-        MensajeAlerta = $"Orden «{perfil.Nombre}» eliminada.";
+        MensajeAlerta = $"Perfil de laboratorio «{perfil.Nombre}» eliminado.";
     }
 
     private async Task AgregarComboAOrdenAsync(PerfilLaboratorioDto perfil)
@@ -903,8 +903,8 @@
             OrdenesActuales = await LabService.ObtenerOrdenesLaboratorioAsync(IdOrden, Nhcl);
             EsError = false;
             MensajeAlerta = omitidas > 0
-                ? $"Orden de exámenes «{perfil.Nombre}»: se agregaron {agregadas} examen(es) a la Orden #{await Folios.MostrarAsync("ORDEN", IdOrden)} ({omitidas} ya estaban en la orden)."
-                : $"Orden de exámenes «{perfil.Nombre}»: se agregaron los {agregadas} examen(es) a la Orden #{await Folios.MostrarAsync("ORDEN", IdOrden)}.";
+                ? $"Perfil «{perfil.Nombre}»: se agregaron {agregadas} examen(es) a la Orden #{await Folios.MostrarAsync("ORDEN", IdOrden)} ({omitidas} ya estaban en la orden)."
+                : $"Perfil «{perfil.Nombre}»: se agregaron los {agregadas} examen(es) a la Orden #{await Folios.MostrarAsync("ORDEN", IdOrden)}.";
         }
         finally
         {
