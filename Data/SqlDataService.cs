@@ -47,16 +47,17 @@ public class SqlDataService : ISqlDataService
     public string GetConnectionString() => _connectionString;
 
 
-    private static bool _schemaVerified = false;
-    private static readonly object _schemaLock = new();
+    private static volatile bool _schemaVerified = false;
+    private static readonly SemaphoreSlim _schemaLock = new(1, 1);
 
-    private void EnsureSchemaCompatibility(SqlConnection connection)
+    private async Task EnsureSchemaCompatibilityAsync(SqlConnection connection)
     {
         if (_schemaVerified) return;
-        lock (_schemaLock)
+        await _schemaLock.WaitAsync();
+        try
         {
             if (_schemaVerified) return;
-            FoliosEmpresaSchema.Asegurar(connection);
+            await FoliosEmpresaSchema.AsegurarAsync(connection);
             try
             {
                 using var cmd = connection.CreateCommand();
@@ -264,7 +265,7 @@ public class SqlDataService : ISqlDataService
                         ALTER TABLE dbo.vt_fichamedica
                             ADD med_requiereHospitalizacion bit NOT NULL CONSTRAINT DF_vt_fichamedica_req_hosp DEFAULT (0);
                     END;";
-                cmd.ExecuteNonQuery();
+                await cmd.ExecuteNonQueryAsync();
                 _schemaVerified = true;
             }
             catch (Exception ex)
@@ -272,6 +273,10 @@ public class SqlDataService : ISqlDataService
                 _logger.LogWarning(ex, "Aviso de compatibilidad de esquema qvt_productosUtilizados.");
                 _schemaVerified = true;
             }
+        }
+        finally
+        {
+            _schemaLock.Release();
         }
     }
     public async Task<SqlConnection> OpenConnectionAsync()
@@ -297,8 +302,8 @@ public class SqlDataService : ISqlDataService
                 await connection.ExecuteAsync("""
                     EXEC sys.sp_set_session_context @key=N'ForVets.Superadmin', @value=@Usuario;
                     EXEC sys.sp_set_session_context @key=N'ForVets.Localidad', @value=@Localidad;
-                    """, new { Usuario = usuario, Localidad = localidad }, commandTimeout: 30);
-            EnsureSchemaCompatibility(connection);
+                    """, new { Usuario = usuario, Localidad = localidad }, commandTimeout: 15);
+            await EnsureSchemaCompatibilityAsync(connection);
             return connection;
         }
         catch

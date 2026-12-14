@@ -91,6 +91,8 @@
 /* Mayor espacio para la bienvenida y formulario más estrecho. */
 .auth-page .auth-card{grid-template-columns:minmax(0,55fr) minmax(0,45fr)}
 .auth-page .auth-form-panel{max-width:520px;width:calc(100% - 64px)}
+.auth-page .login-branch-status{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:10px 12px;border:1px solid #c9dce9;border-radius:9px;background:#f3f8fc;color:#536079;font-size:13px;line-height:1.45}
+.auth-page .auth-form-panel .login-branch-retry{width:auto;padding:0 4px;margin:0;border:0;background:transparent;color:#0064ce;font-weight:700;font-size:13px;box-shadow:none;text-decoration:underline}
 @media(min-width:761px) and (max-width:1000px){
     .auth-page .auth-card{grid-template-columns:minmax(0,48fr) minmax(0,52fr)}
     .auth-page .auth-form-panel{width:calc(100% - 40px)}

@@ -1,6 +1,8 @@
+using Dapper;
 using HosvetKardex.Web.Data;
 using HosvetKardex.Web.Models;
 using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage;
+using Microsoft.Data.SqlClient;
 using Microsoft.JSInterop;
 
 namespace HosvetKardex.Web.Services;
@@ -435,7 +437,7 @@ public interface IAuthService
     Task<(string? Correo, string? Rol)> ObtenerDatosMiPerfilAsync();
     Task<List<CatalogoItemGenericoDto>> ObtenerEspecialidadesUsuarioAsync();
     Task<List<CatalogoItemGenericoDto>> ObtenerLocalidadesUsuarioAsync(bool soloEmpresa = false, int usuarioAdministradoId = 0);
-    Task<List<CatalogoItemGenericoDto>> ObtenerLocalidadesPorUsuarioAsync(string username);
+    Task<List<CatalogoItemGenericoDto>> ObtenerLocalidadesPorUsuarioAsync(string username, CancellationToken cancellationToken = default);
     Task<List<int>> ObtenerLocalidadesAsignadasAsync(int idUser);
     Task<List<int>> ObtenerEspecialidadesAsignadasAsync(int idUser);
     Task<(bool Exito, string Mensaje)> GuardarUsuarioAdministracionAsync(UsuarioAdministracionModel usuario, string? claveTemporal, int adminId);
@@ -2078,33 +2080,53 @@ public class AuthService : IAuthService
         catch { return []; }
     }
 
-    public async Task<List<CatalogoItemGenericoDto>> ObtenerLocalidadesPorUsuarioAsync(string username)
+    public async Task<List<CatalogoItemGenericoDto>> ObtenerLocalidadesPorUsuarioAsync(string username, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(username)) return [];
         const string sql = @"
+            WITH UsuariosCoincidentes AS (
+                SELECT cuenta.user_numero, cuenta.user_estado, cuenta.user_tipouser_numero,
+                       COALESCE(cuenta.idEmpresa, asignaciones.Empresa) AS idEmpresa
+                FROM dbo.vt_usuarios cuenta
+                OUTER APPLY (
+                    SELECT MIN(sede.idEmpresa) AS Empresa
+                    FROM dbo.vt_usuarioLocalidades ul
+                    LEFT JOIN dbo.vt_localidades sede ON sede.loc_id = ul.ul_idLocalidad
+                    WHERE cuenta.idEmpresa IS NULL AND LOWER(RTRIM(cuenta.user_login)) <> 'admin'
+                      AND ul.ul_idUsuario = cuenta.user_numero AND ISNULL(ul.ul_estado, 'A') = 'A'
+                    HAVING COUNT(*) = COUNT(sede.idEmpresa) AND MIN(sede.idEmpresa) = MAX(sede.idEmpresa)
+                ) asignaciones
+                WHERE cuenta.user_estado = 'A'
+                  AND (cuenta.user_login = @Username OR cuenta.user_email = @Username)
+            )
             SELECT DISTINCT
                 l.loc_id AS Id,
                 RTRIM(l.loc_descripcion) AS Descripcion
-            FROM vt_localidades l
-            INNER JOIN vt_usuarios u ON (
-                UPPER(LTRIM(RTRIM(u.user_login))) = UPPER(LTRIM(RTRIM(@Username)))
-                OR (NULLIF(LTRIM(RTRIM(u.user_email)), '') IS NOT NULL AND UPPER(LTRIM(RTRIM(u.user_email))) = UPPER(LTRIM(RTRIM(@Username))))
-            )
+            FROM UsuariosCoincidentes u
+            CROSS JOIN dbo.vt_localidades l
             WHERE u.user_estado = 'A'
               AND ISNULL(l.loc_estado, 'A') = 'A'
               AND NOT EXISTS (SELECT 1 FROM dbo.vt_tipos_usuarios r
                   WHERE r.tipuser_numero = u.user_tipouser_numero AND r.tipuser_es_superadmin = 1)
               AND " + AlcanceLocalidadUsuario + @"
+            UNION
+            SELECT 0 AS Id, '' AS Descripcion
+            FROM dbo.vt_usuarios u
+            INNER JOIN dbo.vt_tipos_usuarios r ON r.tipuser_numero = u.user_tipouser_numero
+            WHERE u.user_estado = 'A'
+              AND (u.user_login = @Username OR u.user_email = @Username)
+              AND r.tipuser_es_superadmin = 1 AND ISNULL(r.tipuser_estado, 'A') = 'A'
             ORDER BY Descripcion";
-        try
-        {
-            var res = await _sql.QueryAsync<CatalogoItemGenericoDto>(sql, new { Username = username.Trim() });
-            return res.ToList();
-        }
-        catch
-        {
-            return [];
-        }
+
+        // Vista previa de solo lectura: no ejecuta migraciones ni modifica el contexto de sesión.
+        // LoginAsync vuelve a validar las credenciales y la autorización de sucursal.
+        using var limite = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limite.CancelAfter(TimeSpan.FromSeconds(8));
+        await using var connection = new SqlConnection(_sql.GetConnectionString());
+        await connection.OpenAsync(limite.Token);
+        var res = await connection.QueryAsync<CatalogoItemGenericoDto>(
+            new CommandDefinition(sql, new { Username = username.Trim() }, commandTimeout: 5, cancellationToken: limite.Token));
+        return res.ToList();
     }
 
     public async Task<List<int>> ObtenerLocalidadesAsignadasAsync(int idUser)
