@@ -1,0 +1,76 @@
+button.primary,
+button.primary-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .45rem;
+    padding: .68rem 1.05rem;
+    border: 0;
+    border-radius: 10px;
+    background: linear-gradient(110deg, #082868, #0878b8 65%, #08b8d8);
+    color: #fff;
+    font-weight: 750;
+    font-size: .875rem;
+    line-height: 1.25;
+    cursor: pointer;
+    box-shadow: 0 8px 18px rgba(7, 111, 167, .18);
+    transition: transform .15s ease, box-shadow .15s ease, opacity .15s ease;
+}
+
+button.primary:hover:not(:disabled),
+button.primary-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 10px 22px rgba(7, 111, 167, .25);
+}
+
+button.primary:disabled,
+button.primary-btn:disabled {
+    opacity: .6;
+    cursor: not-allowed;
+    transform: none;
+}
+
+button.secondary-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .45rem;
+    padding: .65rem 1rem;
+    border: 1px solid #d5e5ec;
+    border-radius: 10px;
+    background: #fff;
+    color: #405970;
+    font-weight: 700;
+    font-size: .875rem;
+    line-height: 1.25;
+    cursor: pointer;
+    transition: background-color .15s ease, border-color .15s ease;
+}
+
+button.secondary-btn:hover:not(:disabled) {
+    background: #f4f9fb;
+    border-color: #b9d5e2;
+}
+
+button:not(.btn):not(.primary):not(.primary-btn):not(.secondary-btn):not(.save-button):not(.btn-close):not(.link-button) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .45rem;
+    padding: .65rem 1rem;
+    border: 0;
+    border-radius: 10px;
+    background: linear-gradient(110deg, #082868, #0878b8 65%, #08b8d8);
+    color: #fff;
+    font-weight: 750;
+    font-size: .875rem;
+    line-height: 1.25;
+    cursor: pointer;
+    box-shadow: 0 6px 14px rgba(7, 111, 167, .16);
+    transition: transform .15s ease, box-shadow .15s ease, opacity .15s ease;
+}
+
+button:not(.btn):not(.primary):not(.primary-btn):not(.secondary-btn):not(.save-button):not(.btn-close):not(.link-button):disabled {
+    opacity: .6;
+    cursor: not-allowed;
+}

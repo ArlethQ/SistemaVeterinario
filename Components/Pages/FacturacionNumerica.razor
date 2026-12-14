@@ -3027,6 +3027,41 @@
             await CargarOrdenesFacturaAsync(idOrden);
         else if (PuedeBuscarOrdenesFactura)
             await CargarOrdenesPendientesColaFacturaAsync();
+
+        if (Session.VentaMostradorPendiente is { Count: > 0 } pendientesMostrador && !EsContextoBackOffice)
+        {
+            Session.VentaMostradorPendiente = null;
+            detallesDto.RemoveAll(EsDetalleFacturaVacio);
+            foreach (var p in pendientesMostrador)
+            {
+                int.TryParse(p.IdProducto, out var codProd);
+                int tarifaIva = p.Iva.Contains("15") ? 15 : p.Iva.Contains("12") ? 12 : p.Iva.Contains("5") ? 5 : 0;
+                decimal precioLinea = p.PorPaquete || p.FactorConversion <= 1m
+                    ? p.PrecioUnitario
+                    : Math.Round(p.PrecioUnitario / p.FactorConversion, 4, MidpointRounding.AwayFromZero);
+
+                var detalle = new DetalleFacturaDto
+                {
+                    Codproducto = codProd,
+                    Codprincipal = string.IsNullOrWhiteSpace(p.CodigoProducto) ? null : p.CodigoProducto,
+                    Cantidad = p.CantidadIngresada > 0 ? p.CantidadIngresada : 1m,
+                    Descripcion = p.NombreProducto,
+                    Detalle = string.IsNullOrWhiteSpace(p.Indicaciones) ? null : p.Indicaciones,
+                    PorcentajeDescuento = 0m,
+                    Precio = precioLinea,
+                    Descuento = 0m,
+                    Tarifa = tarifaIva,
+                    TarifaPersonalizada = false,
+                    TarifaManual = null,
+                    CodigoImpuestoSri = "2"
+                };
+                detallesDto.Add(detalle);
+                modosDescuentoDetalle[detalle] = ModoDescuento.Porcentaje;
+            }
+            AsegurarFilaVaciaDetalle();
+            CalcularTotalesFactura();
+            mensajeOrdenFactura = $"Se cargaron {pendientesMostrador.Count} producto(s) desde Farmacia / Mostrador.";
+        }
     }
 
     private void OnSessionChangedFactura()

@@ -81,8 +81,6 @@
                                     <option value="4">Control / Revisión</option>
                                     <option value="1">Consulta General</option>
                                     <option value="2">Especialidad</option>
-                                    <option value="3">Cirugía Programada</option>
-                                    <option value="5">Imagen / Eco</option>
                                 </select>
                             </div>
                         </div>
@@ -287,6 +285,9 @@
         if (int.TryParse(e.Value?.ToString(), out var idMed) && idMed > 0)
         {
             _cita.CiUsuario = idMed;
+            var medico = _medicos.FirstOrDefault(m => m.Id == idMed);
+            if (medico?.IdPadre is > 0)
+                _cita.CiEspecialidad = medico.IdPadre.Value;
             await CargarSlotsAsync();
         }
     }

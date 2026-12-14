@@ -4,6 +4,7 @@
 @inject IInventarioService InventarioService
 @inject IKardexService KardexService
 @inject SessionStateService Session
+@inject NavigationManager Nav
 
 <PageTitle>Módulo de Farmacia y Despacho — e-ForVets</PageTitle>
 
@@ -636,10 +637,10 @@
                             </div>
                             <div class="col-md-3">
                                 <button type="button"
-                                        class="btn btn-sm btn-success w-100 fw-bold"
-                                        @onclick="ConfirmarVentaMostradorAsync"
+                                        class="btn btn-sm btn-primary w-100 fw-bold"
+                                        @onclick="EnviarAFacturacionMostradorAsync"
                                         disabled="@(_procesando || _lineasVenta.Count == 0)">
-                                    <i class="ri-check-double-line me-1"></i>@(_procesando ? "Procesando..." : "Confirmar y Descargar")
+                                    <i class="ri-send-plane-line me-1"></i>Enviar a Facturación
                                 </button>
                             </div>
                         </div>
@@ -1321,6 +1322,16 @@
             _ordenVentaId = 0;
             _nhclVentaId = 0;
         }
+    }
+
+    private void EnviarAFacturacionMostradorAsync()
+    {
+        if (_lineasVenta.Count == 0) return;
+        Session.VentaMostradorPendiente = _lineasVenta.ToList();
+        if (_ordenVentaId > 0)
+            Nav.NavigateTo($"/facturacion/nueva?ordenId={_ordenVentaId}");
+        else
+            Nav.NavigateTo("/facturacion/nueva");
     }
 
     private async Task ConfirmarVentaMostradorAsync()

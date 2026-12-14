@@ -41,6 +41,7 @@ public class SessionStateService
     public string NombreUsuario { get; private set; } = string.Empty;
     public string Iniciales { get; private set; } = string.Empty;
     public int? EmpresaId { get; private set; }
+    public List<FarmaciaVentaLineaInputDto>? VentaMostradorPendiente { get; set; }
     public bool IsAuthenticated =>
         IdUser > 0 &&
         _lastActivityUtc.HasValue &&
