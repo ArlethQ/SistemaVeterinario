@@ -3,6 +3,7 @@
 @inject SessionStateService Session
 @inject IAuthService AuthService
 @inject NavigationManager Nav
+@inject IJSRuntime JS
 
 <PageTitle>Roles y permisos | e-ForVets</PageTitle>
 
@@ -92,7 +93,7 @@
                                         style="height:40px; font-weight:700; font-size:0.76rem;"
                                         title="Cargar únicamente los permisos predeterminados configurados en el rol"
                                         disabled="@(_guardando || _cargandoSeleccion)" @onclick="RestaurarPermisosDelRol">
-                                    ↺ Usar predeterminados del rol (@CantidadPredeterminados)
+                                    ↺ Usar permisos predeterminados del rol
                                 </button>
                             }
                         </div>
@@ -119,7 +120,7 @@
                                     <strong>Permisos personalizados.</strong>
                                     <span>Los cambios de permisos del rol no se aplican a este usuario mientras conserve su asignación individual. </span>
                                 }
-                                El rol <strong>@NombreRol(_tipoUser)</strong> incluye <strong>@CantidadPredeterminados</strong> vistas predeterminadas. Aquí puedes habilitar o quitar módulos específicos para <strong>@_usuarioActual.UserNombre</strong> sin afectar al resto de usuarios con su rol.
+                                El rol <strong>@NombreRol(_tipoUser)</strong> incluye vistas predeterminadas. Aquí puedes habilitar o quitar módulos específicos para <strong>@_usuarioActual.UserNombre</strong> sin afectar al resto de usuarios con su rol.
                             </div>
                         }
 
@@ -141,9 +142,20 @@
                             </div>
                         </div>
 
-                        <PermisosPorModulo Menus="_menus" Seleccion="_seleccion" Filtro="@_filtroModulo"
-                                           AccesoTotal="@(_tipoUser == 1)" Deshabilitado="@(_tipoUser == 1 || _guardando || _cargandoSeleccion)"
-                                           Cambiar="@(p => CambiarPermiso(p.Id, p.Marcado))" />
+                        <PermisosPorModulo Menus="_menus" Seleccion="_seleccion" SeleccionDirecta="_seleccionDirecta" Filtro="@_filtroModulo"
+                                           AccesoTotal="@(_tipoUser == 1)" Deshabilitado="@(_tipoUser == 1 || _guardando || _cargandoSeleccion || _confirmandoDependencias)"
+                                           Cambiar="@(p => CambiarPermiso(p.Id, p.Marcado))"
+                                           CambiarGrupo="@(p => CambiarGrupoPermisos(p.Ids, p.Marcado))" />
+                        @if (DependenciasActivas.Count > 0)
+                        {
+                            <div class="alert alert-info mt-3 mb-0" role="status">
+                                <strong>Vistas que se habilitarán automáticamente:</strong>
+                                @foreach (var dependencia in DependenciasActivas)
+                                {
+                                    <div class="mt-1"><strong>@dependencia.VistaPrincipal:</strong> @string.Join(", ", dependencia.VistasIncluidas)</div>
+                                }
+                            </div>
+                        }
                     }
                 </section>
             </div>
@@ -153,7 +165,7 @@
 
 @code {
     [SupplyParameterFromQuery(Name = "usuario")] public int? UsuarioQuery { get; set; }
-    private bool _autorizado, _cargando = true, _guardando, _esError, _usarPermisosRol, _cargandoSeleccion;
+    private bool _autorizado, _cargando = true, _guardando, _esError, _usarPermisosRol, _cargandoSeleccion, _confirmandoDependencias;
     private string _filtro = "", _filtroModulo = "", _mensaje = "";
     private int _usuarioId, _tipoUser;
     private UsuarioModel? _usuarioActual;
@@ -161,6 +173,7 @@
     private List<RolUsuarioModel> _roles = [];
     private List<MenuItemModel> _menus = [];
     private HashSet<int> _seleccion = [];
+    private HashSet<int> _seleccionDirecta = [];
     private HashSet<int> _permisosRol = [];
 
     private IEnumerable<UsuarioModel> UsuariosFiltrados =>
@@ -168,7 +181,8 @@
                              u.UserNombre.Contains(_filtro, StringComparison.OrdinalIgnoreCase) ||
                              u.UserLogin.Contains(_filtro, StringComparison.OrdinalIgnoreCase));
 
-    private int CantidadPredeterminados => _menus.Count(m => _permisosRol.Contains(m.Id));
+    private IReadOnlyList<PermisosNavegacion.DependenciaVista> DependenciasActivas =>
+        PermisosNavegacion.ObtenerDependenciasSeleccionadas(_menus, _seleccionDirecta);
 
     private bool EsAdminIntocable => _usuarioActual is not null && _usuarioActual.UserLogin.Equals("admin", StringComparison.OrdinalIgnoreCase);
 
@@ -206,7 +220,8 @@
         var userAccTask = AuthService.ObtenerAccesosUsuarioAsync(_usuarioId);
         var rolAccTask = AuthService.ObtenerAccesosRolAsync(_tipoUser);
         await Task.WhenAll(userAccTask, rolAccTask);
-        _seleccion = _usarPermisosRol ? new HashSet<int>(rolAccTask.Result) : userAccTask.Result;
+        _seleccionDirecta = _usarPermisosRol ? new HashSet<int>(rolAccTask.Result) : userAccTask.Result;
+        RecalcularSeleccion();
         _permisosRol = rolAccTask.Result;
         _cargandoSeleccion = false;
         _mensaje = "";
@@ -229,7 +244,8 @@
 
             _tipoUser = nuevoRol;
             _permisosRol = await AuthService.ObtenerAccesosRolAsync(_tipoUser);
-            _seleccion = new HashSet<int>(_permisosRol);
+            _seleccionDirecta = new HashSet<int>(_permisosRol);
+            RecalcularSeleccion();
             _usarPermisosRol = true;
             _mensaje = "";
             _esError = false;
@@ -239,24 +255,84 @@
 
     private void RestaurarPermisosDelRol()
     {
-        _seleccion = new HashSet<int>(_permisosRol);
+        _seleccionDirecta = new HashSet<int>(_permisosRol);
+        RecalcularSeleccion();
         _usarPermisosRol = true;
     }
 
-    private void CambiarPermiso(int id, bool marcado)
+    private async Task CambiarPermiso(int id, bool marcado)
     {
+        if (marcado && !await ConfirmarDependenciasAsync([id])) return;
         _usarPermisosRol = false;
-        if (marcado) _seleccion.Add(id);
-        else _seleccion.Remove(id);
+        if (marcado) _seleccionDirecta.Add(id);
+        else _seleccionDirecta.Remove(id);
+        RecalcularSeleccion();
     }
+
+    private async Task CambiarGrupoPermisos(int[] ids, bool marcado)
+    {
+        if (marcado)
+        {
+            var nuevos = ids.Where(id => !_seleccionDirecta.Contains(id)).ToArray();
+            if (nuevos.Length == 0 || !await ConfirmarDependenciasAsync(nuevos)) return;
+            _seleccionDirecta.UnionWith(nuevos);
+        }
+        else
+        {
+            _seleccionDirecta.ExceptWith(ids);
+        }
+        _usarPermisosRol = false;
+        RecalcularSeleccion();
+    }
+
+    private async Task<bool> ConfirmarDependenciasAsync(IEnumerable<int> principales)
+    {
+        var dependencias = PermisosNavegacion.ObtenerDependenciasSeleccionadas(_menus, principales);
+        if (dependencias.Count == 0) return true;
+
+        _confirmandoDependencias = true;
+        try
+        {
+            var html = string.Join("", dependencias.Select(d =>
+                $"<li><strong>{System.Net.WebUtility.HtmlEncode(d.VistaPrincipal)}</strong><ul>{string.Join("", d.VistasIncluidas.Select(v => $"<li>{System.Net.WebUtility.HtmlEncode(v)}</li>"))}</ul></li>"));
+            var respuesta = await JS.InvokeAsync<System.Text.Json.JsonElement>("Swal.fire", new
+            {
+                title = "¿Habilitar también las vistas relacionadas?",
+                html = $"<p>Esta selección requiere habilitar:</p><ul class='text-start'>{html}</ul>",
+                width = "26rem",
+                padding = "1rem",
+                customClass = new { popup = "swal-permisos-compacto" },
+                icon = "info",
+                showCancelButton = true,
+                confirmButtonText = "Sí, habilitar y marcar",
+                cancelButtonText = "No, cancelar",
+                confirmButtonColor = "#0875c9",
+                cancelButtonColor = "#6c757d"
+            });
+            return respuesta.TryGetProperty("isConfirmed", out var confirmado) && confirmado.GetBoolean();
+        }
+        catch
+        {
+            _mensaje = "No se pudo confirmar la habilitación de vistas relacionadas.";
+            _esError = true;
+            return false;
+        }
+        finally
+        {
+            _confirmandoDependencias = false;
+        }
+    }
+
+    private void RecalcularSeleccion() => _seleccion = PermisosNavegacion.ExpandirSeleccion(_seleccionDirecta, _menus);
 
     private void AlternarTodos()
     {
         _usarPermisosRol = false;
         if (_menus.All(m => _seleccion.Contains(m.Id)))
-            _seleccion.Clear();
+            _seleccionDirecta.Clear();
         else
-            _seleccion = _menus.Select(m => m.Id).ToHashSet();
+            _seleccionDirecta = _menus.Select(m => m.Id).ToHashSet();
+        RecalcularSeleccion();
     }
 
     private async Task GuardarAsync()
@@ -275,7 +351,7 @@
         }
 
         _guardando = true;
-        var r = await AuthService.GuardarRolYAccesosAsync(_usuarioId, _tipoUser, _tipoUser == 1 ? [] : _seleccion, Session.IdUser, _usarPermisosRol);
+        var r = await AuthService.GuardarRolYAccesosAsync(_usuarioId, _tipoUser, _tipoUser == 1 ? [] : _seleccionDirecta, Session.IdUser, _usarPermisosRol);
         _guardando = false;
         _esError = !r.Exito;
         _mensaje = r.Mensaje;

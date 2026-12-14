@@ -5,13 +5,93 @@ namespace HosvetKardex.Web.Services;
 public sealed class PermisosNavegacion(int rol, IEnumerable<MenuItemModel> menus, bool esEnfermeria = false)
 {
     public IReadOnlyList<MenuItemModel> Menus { get; } = menus.ToList();
-    private readonly HashSet<string> _rutas = menus.Select(m => Normalizar(m.Url ?? "")).ToHashSet();
+    private readonly HashSet<string> _rutas = ExpandirRutas(menus.Select(m => Normalizar(m.Url ?? ""))
+        .Concat(rol == 2 ? ["admision/citas"] : [])
+        .Concat(esEnfermeria ? ["admision/triaje"] : []));
+
+    private static readonly IReadOnlyDictionary<string, string[]> DependenciasPorVista = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["kardex/ordenes"] = [
+            "consulta/fichamedica", "consulta/evoluciones", "hospitalizacion/ficha", "kardex/enfermeria", "kardex/signos",
+            "diagnostico/laboratorio", "diagnostico/imagenologia", "diagnostico/bandeja", "programacion/clinica",
+            "quirofano/pausa-seguridad", "quirofano/monitorizacion-anestesia", "quirofano/protocolo", "quirofano/recuperacion",
+            "consulta/recetario", "consulta/autorizaciones"
+        ],
+        ["admision/ordenes"] = ["admision/clientes-pacientes", "admision/citas", "admision/triaje"],
+        ["admision/citas"] = ["admision/ordenes", "programacion/clinica"],
+        ["admision/clientes-pacientes"] = ["admision/ordenes", "admision/citas"],
+        ["consulta/fichamedica"] = ["consulta/recetario", "consulta/evoluciones", "diagnostico/laboratorio", "diagnostico/imagenologia"],
+        ["consulta/evoluciones"] = ["consulta/recetario", "diagnostico/laboratorio", "diagnostico/imagenologia", "farmacia"],
+        ["hospitalizacion/ficha"] = ["quirofano/protocolo", "hospitalizacion/calculadora-infusiones"],
+        ["hospitalizacion/calculadora-infusiones"] = ["hospitalizacion/ficha"],
+        ["kardex/signos"] = ["kardex/enfermeria"],
+        ["quirofano/pausa-seguridad"] = ["quirofano/monitorizacion-anestesia", "quirofano/protocolo", "quirofano/recuperacion"],
+        ["quirofano/protocolo"] = ["quirofano/pausa-seguridad", "quirofano/recuperacion"],
+        ["quirofano/recuperacion"] = ["hospitalizacion/ficha", "kardex/enfermeria"],
+        ["consulta/historial"] = ["consulta/imprimir-fichas", "admision/clientes-pacientes", "consulta/fichamedica"],
+        ["consulta/recetario"] = ["consulta/recetario/sin-orden"]
+    };
+
+    public sealed record DependenciaVista(string VistaPrincipal, IReadOnlyList<string> VistasIncluidas);
+
+    public static HashSet<int> ExpandirSeleccion(IEnumerable<int> seleccion, IEnumerable<MenuItemModel> menus)
+    {
+        var lista = menus.ToList();
+        var ids = seleccion.ToHashSet();
+        var rutas = ExpandirRutas(lista.Where(m => ids.Contains(m.Id)).Select(m => Normalizar(m.Url ?? "")));
+        return lista.Where(m => ids.Contains(m.Id) || rutas.Contains(Normalizar(m.Url ?? "")))
+            .Select(m => m.Id).ToHashSet();
+    }
+
+    public static IReadOnlyList<DependenciaVista> ObtenerDependenciasSeleccionadas(
+        IEnumerable<MenuItemModel> menus, IEnumerable<int> seleccion)
+    {
+        var lista = menus.ToList();
+        var ids = seleccion.ToHashSet();
+        var rutasSeleccionadas = lista.Where(m => ids.Contains(m.Id)).Select(m => Normalizar(m.Url ?? "")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var resultado = new List<DependenciaVista>();
+        foreach (var principal in lista.Where(m => ids.Contains(m.Id)))
+        {
+            var rutas = ExpandirRutas([Normalizar(principal.Url ?? "")]);
+            rutas.Remove(Normalizar(principal.Url ?? ""));
+            var incluidas = rutas.Where(r => !rutasSeleccionadas.Contains(r))
+                .Select(r => lista.FirstOrDefault(m => Normalizar(m.Url ?? "") == r)?.Descripcion ?? NombreVista(r))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(x => x)
+                .ToList();
+            if (incluidas.Count > 0) resultado.Add(new(principal.Descripcion, incluidas));
+        }
+        return resultado;
+    }
+
+    private static string NombreVista(string ruta) => ruta switch
+    {
+        "consulta/recetario/sin-orden" => "Recetas sin orden",
+        "diagnostico/imagenologia" => "Rayos X y ecografía",
+        "hospitalizacion/calculadora-infusiones" => "Calculadora de infusiones",
+        "kardex/enfermeria" => "Kardex de enfermería",
+        "farmacia" => "Farmacia y despacho",
+        _ => ruta
+    };
+
+    private static HashSet<string> ExpandirRutas(IEnumerable<string> rutasIniciales)
+    {
+        var rutas = new HashSet<string>(rutasIniciales.Where(r => !string.IsNullOrWhiteSpace(r)), StringComparer.OrdinalIgnoreCase);
+        var pendientes = new Queue<string>(rutas);
+        while (pendientes.TryDequeue(out var ruta))
+        {
+            if (!DependenciasPorVista.TryGetValue(ruta, out var dependencias)) continue;
+            foreach (var dependencia in dependencias.Select(Normalizar))
+                if (rutas.Add(dependencia)) pendientes.Enqueue(dependencia);
+        }
+        return rutas;
+    }
 
     public bool Permite(string ruta)
     {
         if (rol <= 0) return false;
         var clave = Normalizar(ruta);
-        if (clave == "admision/triaje") return rol is 1 or 2 || esEnfermeria;
+        if (clave == "admision/triaje" && (rol is 1 or 2 || esEnfermeria)) return true;
         if (rol == 1 || (rol == 2 && clave == "admision/citas")) return true;
         if (!EsVistaAsignable(clave)) return false;
 

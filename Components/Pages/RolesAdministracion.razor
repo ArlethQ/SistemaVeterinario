@@ -3,6 +3,7 @@
 @inject SessionStateService Session
 @inject IAuthService AuthService
 @inject NavigationManager Nav
+@inject IJSRuntime JS
 
 <PageTitle>Roles y permisos predeterminados | e-ForVets</PageTitle>
 
@@ -186,24 +187,39 @@
                     </div>
                 </div>
 
-                <PermisosPorModulo Menus="_menus" Seleccion="_seleccionRol" Filtro="@_filtroModulo"
-                                   AccesoTotal="@(_edit.Id == 1)" Deshabilitado="@(_edit.Id == 1 || _guardando || _cargando || _cargandoSeleccion)"
-                                   Cambiar="@(p => CambiarPermisoRol(p.Id, p.Marcado))" />
+                <PermisosPorModulo Menus="_menus" Seleccion="_seleccionRol" SeleccionDirecta="_seleccionRolDirecta" Filtro="@_filtroModulo"
+                                   AccesoTotal="@(_edit.Id == 1)" Deshabilitado="@(_edit.Id == 1 || _guardando || _cargando || _cargandoSeleccion || _confirmandoDependencias)"
+                                   Cambiar="@(p => CambiarPermisoRol(p.Id, p.Marcado))"
+                                   CambiarGrupo="@(p => CambiarGrupoPermisosRol(p.Ids, p.Marcado))" />
+                @if (DependenciasActivas.Count > 0)
+                {
+                    <div class="alert alert-info mt-3 mb-0" role="status">
+                        <strong>Vistas que se habilitarán automáticamente:</strong>
+                        @foreach (var dependencia in DependenciasActivas)
+                        {
+                            <div class="mt-1"><strong>@dependencia.VistaPrincipal:</strong> @string.Join(", ", dependencia.VistasIncluidas)</div>
+                        }
+                    </div>
+                }
             </aside>
         </div>
     </div>
 }
 
 @code {
-    private bool _autorizado, _cargando = true, _guardando, _eliminando, _confirmandoEliminar, _error, _cargandoSeleccion;
+    private bool _autorizado, _cargando = true, _guardando, _eliminando, _confirmandoEliminar, _error, _cargandoSeleccion, _confirmandoDependencias;
     private string _mensaje = "", _filtroRol = "", _filtroModulo = "";
     private List<RolUsuarioModel> _roles = [];
     private List<MenuItemModel> _menus = [];
     private HashSet<int> _seleccionRol = [];
+    private HashSet<int> _seleccionRolDirecta = [];
     private RolUsuarioModel _edit = new();
 
     private IEnumerable<RolUsuarioModel> RolesFiltrados =>
         _roles.Where(r => string.IsNullOrWhiteSpace(_filtroRol) || r.Descripcion.Contains(_filtroRol, StringComparison.OrdinalIgnoreCase));
+
+    private IReadOnlyList<PermisosNavegacion.DependenciaVista> DependenciasActivas =>
+        PermisosNavegacion.ObtenerDependenciasSeleccionadas(_menus, _seleccionRolDirecta);
 
     protected override async Task OnInitializedAsync()
     {
@@ -244,6 +260,7 @@
     private Task NuevoAsync()
     {
         _edit = new RolUsuarioModel();
+        _seleccionRolDirecta.Clear();
         _seleccionRol.Clear();
         _confirmandoEliminar = false;
         _mensaje = "";
@@ -257,7 +274,8 @@
         {
             _edit = new RolUsuarioModel { Id = r.Id, Descripcion = r.Descripcion, IdEmpresa = r.IdEmpresa };
             _confirmandoEliminar = false;
-            _seleccionRol = await AuthService.ObtenerAccesosRolAsync(r.Id);
+            _seleccionRolDirecta = await AuthService.ObtenerAccesosRolAsync(r.Id);
+            RecalcularSeleccionRol();
             if (limpiarMensaje) _mensaje = "";
         }
         finally
@@ -266,18 +284,76 @@
         }
     }
 
-    private void CambiarPermisoRol(int idMenu, bool marcado)
+    private async Task CambiarPermisoRol(int idMenu, bool marcado)
     {
-        if (marcado) _seleccionRol.Add(idMenu);
-        else _seleccionRol.Remove(idMenu);
+        if (marcado && !await ConfirmarDependenciasAsync([idMenu])) return;
+        if (marcado) _seleccionRolDirecta.Add(idMenu);
+        else _seleccionRolDirecta.Remove(idMenu);
+        RecalcularSeleccionRol();
     }
+
+    private async Task CambiarGrupoPermisosRol(int[] ids, bool marcado)
+    {
+        if (marcado)
+        {
+            var nuevos = ids.Where(id => !_seleccionRolDirecta.Contains(id)).ToArray();
+            if (nuevos.Length == 0 || !await ConfirmarDependenciasAsync(nuevos)) return;
+            _seleccionRolDirecta.UnionWith(nuevos);
+        }
+        else
+        {
+            _seleccionRolDirecta.ExceptWith(ids);
+        }
+        RecalcularSeleccionRol();
+    }
+
+    private async Task<bool> ConfirmarDependenciasAsync(IEnumerable<int> principales)
+    {
+        var dependencias = PermisosNavegacion.ObtenerDependenciasSeleccionadas(_menus, principales);
+        if (dependencias.Count == 0) return true;
+
+        _confirmandoDependencias = true;
+        try
+        {
+            var html = string.Join("", dependencias.Select(d =>
+                $"<li><strong>{System.Net.WebUtility.HtmlEncode(d.VistaPrincipal)}</strong><ul>{string.Join("", d.VistasIncluidas.Select(v => $"<li>{System.Net.WebUtility.HtmlEncode(v)}</li>"))}</ul></li>"));
+            var respuesta = await JS.InvokeAsync<System.Text.Json.JsonElement>("Swal.fire", new
+            {
+                title = "¿Habilitar también las vistas relacionadas?",
+                html = $"<p>Esta selección requiere habilitar:</p><ul class='text-start'>{html}</ul>",
+                width = "26rem",
+                padding = "1rem",
+                customClass = new { popup = "swal-permisos-compacto" },
+                icon = "info",
+                showCancelButton = true,
+                confirmButtonText = "Sí, habilitar y marcar",
+                cancelButtonText = "No, cancelar",
+                confirmButtonColor = "#0875c9",
+                cancelButtonColor = "#6c757d"
+            });
+            return respuesta.TryGetProperty("isConfirmed", out var confirmado) && confirmado.GetBoolean();
+        }
+        catch
+        {
+            _error = true;
+            _mensaje = "No se pudo confirmar la habilitación de vistas relacionadas.";
+            return false;
+        }
+        finally
+        {
+            _confirmandoDependencias = false;
+        }
+    }
+
+    private void RecalcularSeleccionRol() => _seleccionRol = PermisosNavegacion.ExpandirSeleccion(_seleccionRolDirecta, _menus);
 
     private void AlternarTodos()
     {
         if (_menus.All(m => _seleccionRol.Contains(m.Id)))
-            _seleccionRol.Clear();
+            _seleccionRolDirecta.Clear();
         else
-            _seleccionRol = _menus.Select(m => m.Id).ToHashSet();
+            _seleccionRolDirecta = _menus.Select(m => m.Id).ToHashSet();
+        RecalcularSeleccionRol();
     }
 
     private async Task GuardarAsync()
@@ -292,7 +368,7 @@
 
         bool eraNuevo = _edit.Id == 0;
         _guardando = true;
-        var ok = await AuthService.GuardarRolConPermisosAsync(_edit, _seleccionRol, Session.IdUser);
+        var ok = await AuthService.GuardarRolConPermisosAsync(_edit, _seleccionRolDirecta, Session.IdUser);
         _guardando = false;
         _error = !ok;
         _mensaje = ok
