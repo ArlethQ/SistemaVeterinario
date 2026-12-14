@@ -149,16 +149,23 @@
 
                     <div class="col-lg-7">
                         <div class="card shadow-sm border-0 h-100">
-                            <div class="card-header consulta-seccion-medicamentos"><h6 class="mb-0 fw-bold text-primary">4. Medicamentos *</h6></div>
+                            <div class="card-header consulta-seccion-medicamentos d-flex justify-content-between align-items-center">
+                                <h6 class="mb-0 fw-bold text-primary">4. Medicamentos *</h6>
+                                @if (cabecera.IdOrden > 0)
+                                {
+                                    <span class="badge bg-info text-dark">Orden #@cabecera.IdOrden · Reserva 6h</span>
+                                }
+                            </div>
                             <div class="card-body">
                                 <div class="row g-2 p-2 bg-light rounded border mb-3">
-                                    <div class="col-md-7">
+                                    <div class="col-md-6">
                                         <label class="form-label small fw-semibold">Medicamento del catálogo</label>
                                         <BuscadorMedicamentos Value="@busquedaMedicamento" ValueChanged="CambiarBusquedaMedicamento"
                                                               Productos="@catalogoProductos" Selected="SeleccionarMedicamento" />
                                     </div>
                                     <div class="col-md-2"><label class="form-label small fw-semibold">Cantidad</label><input type="number" min="0.01" step="0.01" class="form-control form-control-sm" @bind="nuevoMedicamento.Cantidad" /></div>
-                                    <div class="col-md-3"><label class="form-label small fw-semibold">Fecha</label><input type="date" class="form-control form-control-sm" @bind="nuevoMedicamento.Fecha" /></div>
+                                    <div class="col-md-2"><label class="form-label small fw-semibold">En Letras</label><input type="text" class="form-control form-control-sm" readonly value="@NumeroALetras((int)Math.Round(nuevoMedicamento.Cantidad))" /></div>
+                                    <div class="col-md-2"><label class="form-label small fw-semibold">Fecha</label><input type="date" class="form-control form-control-sm" @bind="nuevoMedicamento.Fecha" /></div>
                                     <div class="col-md-9"><label class="form-label small fw-semibold">Dosis, frecuencia y duración</label><textarea class="form-control form-control-sm" rows="2" maxlength="250" @bind="nuevoMedicamento.Indicaciones"></textarea></div>
                                     <div class="col-md-3 d-flex align-items-end"><SaveButton class="btn btn-sm btn-success w-100" OnClick="AgregarMedicamentoAsync" Disabled="@(string.IsNullOrEmpty(nuevoMedicamento.CodigoProd))">Agregar</SaveButton></div>
                                 </div>
@@ -423,9 +430,14 @@
         }
         nuevoMedicamento.Nhcl = cabecera.Nhcl;
         var r = await ConsultaService.AgregarMedicamentoRecetaExternaAsync(cabecera.IdFicha, nuevoMedicamento, cabecera.Serial);
-        esError = !r.Ok; mensaje = r.Ok ? "Medicamento agregado." : r.Mensaje ?? "No se pudo agregar.";
+        esError = !r.Ok; mensaje = r.Ok ? "Medicamento agregado y reservado por 6 horas para facturación." : r.Mensaje ?? "No se pudo agregar.";
         if (r.Ok)
         {
+            if (cabecera.IdOrden <= 0)
+            {
+                var rec = await ConsultaService.ObtenerRecetaExternaAsync(cabecera.IdFicha);
+                if (rec is not null) cabecera.IdOrden = rec.IdOrden;
+            }
             medicamentos = await ConsultaService.ObtenerMedicamentosRecetaExternaAsync(cabecera.IdFicha);
             foreach (var item in medicamentos) item.CantidadLetras = NumeroALetras((int)Math.Round(item.Cantidad));
             nuevoMedicamento = new() { Cantidad = 1, Fecha = cabecera.Fecha };

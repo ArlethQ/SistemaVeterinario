@@ -1,0 +1,351 @@
+@using HosvetKardex.Web.Models
+@using HosvetKardex.Web.Services
+@inject IAdmisionFacturacionService AdmisionService
+@inject SessionStateService Session
+
+@if (Visible && Orden is not null)
+{
+    <div class="modal-backdrop fade show" style="z-index: 1055;" @onclick="CerrarAsync"></div>
+    <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" aria-label="Agendar próxima cita" style="z-index: 1060;">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable" @onclick:stopPropagation="true">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 14px;">
+                <div class="modal-header bg-primary text-white py-2 px-3" style="border-radius: 14px 14px 0 0;">
+                    <div>
+                        <small class="opacity-75 text-uppercase fw-semibold" style="font-size: 0.7rem;">
+                            @(Orden.ProximaCitaSugerida.HasValue ? "Próxima cita sugerida en anamnesis" : "Agendar cita de seguimiento")
+                        </small>
+                        <h5 class="modal-title mb-0 fw-bold fs-6">
+                            <i class="bi bi-calendar-check me-2"></i>Agendar Cita — @Orden.MascotaNombre
+                        </h5>
+                    </div>
+                    <button type="button" class="btn-close btn-close-white" aria-label="Cerrar" @onclick="CerrarAsync"></button>
+                </div>
+
+                <div class="modal-body p-3 small">
+                    @if (!string.IsNullOrWhiteSpace(_error))
+                    {
+                        <div class="alert alert-danger py-2 px-3 small mb-3" role="alert">
+                            <i class="bi bi-exclamation-triangle-fill me-1"></i>@Simetric.Services.AlertMessage.ForDisplay(_error)
+                        </div>
+                    }
+
+                    <!-- Resumen del paciente pre-cargado -->
+                    <div class="bg-light border rounded-3 p-2 px-3 mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div>
+                            <div class="fw-bold text-dark">
+                                @Orden.MascotaNombre <span class="text-muted fw-normal">(@Orden.Especie · NHCL #@Orden.Nhcl)</span>
+                            </div>
+                            <div class="text-muted" style="font-size: 0.78rem;">
+                                Propietario: <strong>@Orden.ClienteNombre</strong>
+                                @if (!string.IsNullOrWhiteSpace(Orden.ClienteTelefono))
+                                {
+                                    <span> · Tel: @Orden.ClienteTelefono</span>
+                                }
+                            </div>
+                        </div>
+                        @if (Orden.ProximaCitaSugerida.HasValue)
+                        {
+                            <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle px-2 py-1">
+                                <i class="bi bi-calendar-event me-1"></i>Sugerida: @Orden.ProximaCitaSugerida.Value.ToString("dd/MM/yyyy")
+                            </span>
+                        }
+                    </div>
+
+                    <SaveForm Model="_cita" OnValidSubmit="GuardarCitaAsync">
+                        <DataAnnotationsValidator />
+
+                        <div class="row g-2 mb-3">
+                            <div class="col-md-5">
+                                <label class="form-label fw-semibold mb-1">Médico que atiende *</label>
+                                <select class="form-select form-select-sm" value="@_cita.CiUsuario" @onchange="OnMedicoCambiadoAsync">
+                                    @if (Orden.IdMedico > 0 && !_medicos.Any(m => m.Id == Orden.IdMedico))
+                                    {
+                                        <option value="@Orden.IdMedico">@(string.IsNullOrWhiteSpace(Orden.MedicoTratante) ? $"Médico #{Orden.IdMedico}" : Orden.MedicoTratante)</option>
+                                    }
+                                    @foreach (var m in _medicos)
+                                    {
+                                        <option value="@m.Id">@m.Descripcion</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold mb-1">Fecha de la cita *</label>
+                                <input type="date" class="form-control form-control-sm"
+                                       min="@AhoraClinica.ToString("yyyy-MM-dd")"
+                                       value="@_cita.CiFecha.ToString("yyyy-MM-dd")"
+                                       @onchange="OnFechaCambiadaAsync" />
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label fw-semibold mb-1">Tipo de consulta</label>
+                                <select class="form-select form-select-sm" @bind="_cita.CiTipoConsulta">
+                                    <option value="4">Control / Revisión</option>
+                                    <option value="1">Consulta General</option>
+                                    <option value="2">Especialidad</option>
+                                    <option value="3">Cirugía Programada</option>
+                                    <option value="5">Imagen / Eco</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- Horarios disponibles del médico -->
+                        <div class="border rounded-3 p-2 mb-3 bg-white">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                <span class="fw-semibold text-dark">
+                                    <i class="bi bi-clock me-1 text-primary"></i>Horarios del médico para el @_cita.CiFecha.ToString("dd/MM/yyyy")
+                                </span>
+                                <div class="d-flex align-items-center gap-2" style="font-size: 0.75rem;">
+                                    <span><span class="badge bg-success">Libre</span></span>
+                                    <span><span class="badge bg-primary">Ocupado</span></span>
+                                    <span><span class="badge bg-secondary">Receso</span></span>
+                                    @if (!string.IsNullOrWhiteSpace(_cita.CiHora))
+                                    {
+                                        <span class="badge bg-dark">Elegida: @_cita.CiHora</span>
+                                    }
+                                </div>
+                            </div>
+
+                            @if (_cargandoSlots)
+                            {
+                                <div class="text-center text-muted py-3">
+                                    <span class="spinner-border spinner-border-sm text-primary me-2"></span>Consultando disponibilidad del médico...
+                                </div>
+                            }
+                            else if (_slots.Count == 0)
+                            {
+                                <div class="alert alert-warning py-2 px-3 mb-0 small">
+                                    <i class="bi bi-calendar-x me-1"></i>El médico seleccionado no tiene horario configurado para esta fecha. Puedes elegir otro día u otro médico.
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="d-flex flex-wrap gap-1" style="max-height: 170px; overflow-y: auto;">
+                                    @foreach (var slot in _slots)
+                                    {
+                                        var libre = EsSlotLibre(slot);
+                                        var seleccionada = libre && string.Equals(_cita.CiHora, slot.Hora, StringComparison.OrdinalIgnoreCase);
+                                        var claseBtn = seleccionada
+                                            ? "btn-success fw-bold shadow-sm"
+                                            : libre
+                                                ? "btn-outline-success"
+                                                : slot.Bloqueado
+                                                    ? "btn-outline-secondary opacity-50"
+                                                    : "btn-outline-primary opacity-50";
+                                        <button type="button"
+                                                class="btn btn-sm @claseBtn"
+                                                style="min-width: 74px;"
+                                                disabled="@(!libre)"
+                                                title="@(libre ? $"Seleccionar {slot.Hora}" : slot.MotivoEstado)"
+                                                @onclick="() => SeleccionarHora(slot.Hora)">
+                                            @slot.Hora
+                                            @if (seleccionada)
+                                            {
+                                                <i class="bi bi-check-lg ms-1"></i>
+                                            }
+                                        </button>
+                                    }
+                                </div>
+                                @if (!HorasLibres.Any())
+                                {
+                                    <div class="text-danger small mt-2 fw-semibold">
+                                        <i class="bi bi-exclamation-circle me-1"></i>No quedan horas libres en esta fecha para el médico seleccionado.
+                                    </div>
+                                }
+                            }
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold mb-1">Motivo / Observaciones</label>
+                            <InputTextArea class="form-control form-control-sm" rows="2" @bind-Value="_cita.CiObservacion" />
+                        </div>
+
+                        <div class="d-flex justify-content-end gap-2 pt-2 border-top">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_guardando" @onclick="CerrarAsync">
+                                Cancelar
+                            </button>
+                            <SaveButton Type="submit"
+                                        class="btn btn-sm btn-primary fw-semibold px-3"
+                                        Disabled="@(_guardando || _cargandoSlots || string.IsNullOrWhiteSpace(_cita.CiHora) || !HorasLibres.Any())">
+                                <i class="bi bi-calendar-check me-1"></i>@(_guardando ? "Agendando..." : "Confirmar Cita")
+                            </SaveButton>
+                        </div>
+                    </SaveForm>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public OrdenProformaResumenDto? Orden { get; set; }
+    [Parameter] public EventCallback OnCerrar { get; set; }
+    [Parameter] public EventCallback<CitaMedicaDto> OnCitaAgendada { get; set; }
+
+    private CitaMedicaDto _cita = new();
+    private List<CatalogoItemGenericoDto> _medicos = [];
+    private List<SlotHorarioMedicoDto> _slots = [];
+    private bool _cargandoSlots;
+    private bool _guardando;
+    private string _error = string.Empty;
+    private int _ultimoOrdenInicializado;
+    private bool _ultimaVisibilidad;
+
+    private static DateTime AhoraClinica => DateTime.UtcNow.AddHours(-5);
+
+    private IEnumerable<SlotHorarioMedicoDto> HorasLibres => _slots.Where(EsSlotLibre);
+
+    private bool EsSlotLibre(SlotHorarioMedicoDto slot)
+    {
+        if (!slot.Disponible || slot.Bloqueado) return false;
+        if (_cita.CiFecha.Date < AhoraClinica.Date) return false;
+        if (_cita.CiFecha.Date == AhoraClinica.Date && TimeSpan.TryParse(slot.Hora, out var ts))
+            return ts >= AhoraClinica.TimeOfDay;
+        return true;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!Visible)
+        {
+            _ultimaVisibilidad = false;
+            return;
+        }
+        if (Orden is null) return;
+        if (_ultimaVisibilidad && _ultimoOrdenInicializado == Orden.IdOrden) return;
+
+        _ultimaVisibilidad = true;
+        _ultimoOrdenInicializado = Orden.IdOrden;
+        await InicializarDesdeOrdenAsync(Orden);
+    }
+
+    private async Task InicializarDesdeOrdenAsync(OrdenProformaResumenDto orden)
+    {
+        _error = string.Empty;
+        var localidad = orden.IdLocalidad > 0 ? orden.IdLocalidad : (Session.Localidad > 0 ? Session.Localidad : 1);
+        var fechaInicial = orden.ProximaCitaSugerida?.Date ?? AhoraClinica.Date;
+        if (fechaInicial < AhoraClinica.Date) fechaInicial = AhoraClinica.Date;
+
+        try
+        {
+            _medicos = await AdmisionService.ObtenerMedicosAgendaAsync(localidad);
+        }
+        catch
+        {
+            _medicos = [];
+        }
+
+        var idMedico = orden.IdMedico > 0
+            ? orden.IdMedico
+            : (_medicos.FirstOrDefault()?.Id ?? 0);
+
+        _cita = new CitaMedicaDto
+        {
+            CiNhcl = orden.Nhcl,
+            CiNombre = orden.ClienteNombre.Trim(),
+            CiNombreMas = orden.MascotaNombre.Trim(),
+            CiTelefono = orden.ClienteTelefono.Trim(),
+            CiEmail = orden.ClienteEmail.Trim(),
+            CiFecha = fechaInicial,
+            CiLocalidad = localidad,
+            CiUsuario = idMedico,
+            CiEspecialidad = orden.IdEspecialidadMedico > 0 ? orden.IdEspecialidadMedico : 1,
+            CiTipoConsulta = 4,
+            CiTipo = "M",
+            CiObservacion = orden.ProximaCitaSugerida.HasValue
+                ? $"Control sugerido en Orden #{orden.IdOrden}"
+                : $"Control de seguimiento Orden #{orden.IdOrden}"
+        };
+
+        await CargarSlotsAsync();
+    }
+
+    private async Task CargarSlotsAsync()
+    {
+        _error = string.Empty;
+        _slots = [];
+        _cita.CiHora = string.Empty;
+        if (_cita.CiUsuario <= 0 || _cita.CiFecha.Date < AhoraClinica.Date) return;
+
+        _cargandoSlots = true;
+        try
+        {
+            _slots = await AdmisionService.ObtenerSlotsHorarioMedicoAsync(_cita.CiUsuario, _cita.CiFecha, _cita.CiLocalidad);
+            _cita.CiHora = HorasLibres.FirstOrDefault()?.Hora ?? string.Empty;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _cargandoSlots = false;
+        }
+    }
+
+    private async Task OnMedicoCambiadoAsync(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var idMed) && idMed > 0)
+        {
+            _cita.CiUsuario = idMed;
+            await CargarSlotsAsync();
+        }
+    }
+
+    private async Task OnFechaCambiadaAsync(ChangeEventArgs e)
+    {
+        if (DateTime.TryParse(e.Value?.ToString(), out var fecha))
+        {
+            _cita.CiFecha = fecha.Date;
+            await CargarSlotsAsync();
+        }
+    }
+
+    private void SeleccionarHora(string hora)
+    {
+        _cita.CiHora = hora;
+        _error = string.Empty;
+    }
+
+    private async Task GuardarCitaAsync()
+    {
+        if (_guardando) return;
+        _error = string.Empty;
+        if (_cita.CiUsuario <= 0)
+        {
+            _error = "Seleccione un médico válido.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_cita.CiHora))
+        {
+            _error = "Seleccione una hora libre para la cita.";
+            return;
+        }
+
+        _guardando = true;
+        try
+        {
+            var idUser = Session.IdUser > 0 ? Session.IdUser : 1;
+            var idNuevaCita = await AdmisionService.AgendarCitaAsync(_cita, idUser);
+            if (idNuevaCita > 0)
+            {
+                _cita.CiId = idNuevaCita;
+                await OnCitaAgendada.InvokeAsync(_cita);
+                await CerrarAsync();
+            }
+            else
+            {
+                _error = "No se pudo registrar la cita.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+
+    private Task CerrarAsync() => OnCerrar.InvokeAsync();
+}

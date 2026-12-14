@@ -1698,7 +1698,7 @@ public class AuthService : IAuthService
         AddItem("Expediente / Lotes fichas", "consulta/imprimir-fichas", consulta);
 
         AddItem("Farmacia y despacho", "farmacia", "0");
-        AddItem("Operaciones clínicas", "operaciones/clinicas", "0");
+        // AddItem("Operaciones clínicas", "operaciones/clinicas", "0");
         AddItem("Programación clínica", "programacion/clinica", "0");
 
         var lab = AddItem("Laboratorio e imagen", "", "0");

@@ -210,9 +210,38 @@
                 {
                     <div class="rounded border p-2 mt-2">
                         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
-                            <strong>Orden #<FolioEmpresa Entidad="ORDEN" Id="@(ordenActiva.IdOrden)" /> · @ordenActiva.MascotaNombre</strong>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@cargandoOrdenFactura"
-                                    @onclick="QuitarOrdenFactura">Quitar orden</button>
+                            <div>
+                                <strong>Orden #<FolioEmpresa Entidad="ORDEN" Id="@(ordenActiva.IdOrden)" /> · @ordenActiva.MascotaNombre</strong>
+                                @if (ordenActiva.ProximaCitaSugerida.HasValue)
+                                {
+                                    <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-2">
+                                        <i class="bi bi-calendar-event me-1"></i>Próxima cita sugerida: @ordenActiva.ProximaCitaSugerida.Value.ToString("dd/MM/yyyy")
+                                        @if (!string.IsNullOrWhiteSpace(ordenActiva.MedicoTratante))
+                                        {
+                                            <span> · @ordenActiva.MedicoTratante</span>
+                                        }
+                                    </span>
+                                }
+                                @if (_citaAgendadaOrden is not null)
+                                {
+                                    <span class="badge bg-success-subtle text-success border border-success-subtle ms-2">
+                                        <i class="bi bi-check-circle-fill me-1"></i>Cita agendada: @_citaAgendadaOrden.CiFecha.ToString("dd/MM/yyyy") @_citaAgendadaOrden.CiHora
+                                    </span>
+                                }
+                            </div>
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                @if (!EsContextoBackOffice && ordenActiva.Nhcl > 0)
+                                {
+                                    <button type="button"
+                                            class="btn btn-sm @(ordenActiva.ProximaCitaSugerida.HasValue ? "btn-primary" : "btn-outline-primary") fw-semibold"
+                                            disabled="@cargandoOrdenFactura"
+                                            @onclick="AbrirModalCitaOrden">
+                                        <i class="bi bi-calendar-plus me-1"></i>@(ordenActiva.ProximaCitaSugerida.HasValue ? $"Agendar próxima cita ({ordenActiva.ProximaCitaSugerida.Value:dd/MM})" : "Agendar cita")
+                                    </button>
+                                }
+                                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@cargandoOrdenFactura"
+                                        @onclick="QuitarOrdenFactura">Quitar orden</button>
+                            </div>
                         </div>
                     </div>
                 }
@@ -1380,6 +1409,16 @@
                                 Cancelar / Limpiar
                             </button>
 
+                            @if (!EsContextoBackOffice && ordenFactura is { Nhcl: > 0 } ordenParaCita)
+                            {
+                                <button type="button"
+                                        class="btn @(ordenParaCita.ProximaCitaSugerida.HasValue ? "btn-outline-primary" : "btn-outline-secondary") fw-semibold"
+                                        disabled="@cargandoOrdenFactura"
+                                        @onclick="AbrirModalCitaOrden">
+                                    <i class="bi bi-calendar-plus me-1"></i>@(ordenParaCita.ProximaCitaSugerida.HasValue ? $"Agendar próxima cita ({ordenParaCita.ProximaCitaSugerida.Value:dd/MM})" : "Agendar cita")
+                                </button>
+                            }
+
                             @if (!string.IsNullOrWhiteSpace(MotivoBotonFacturaDeshabilitado))
                             {
                                 <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2 py-1 small">
@@ -1411,6 +1450,15 @@
     </SaveForm>
     }
 </div>
+
+@if (!EsContextoBackOffice)
+{
+    <HosvetKardex.Web.Components.Shared.ModalAgendarCitaOrden
+        Visible="_mostrarModalCitaOrden"
+        Orden="ordenFactura"
+        OnCerrar="() => _mostrarModalCitaOrden = false"
+        OnCitaAgendada="OnCitaAgendadaDesdeFactura" />
+}
 
 @if (mostrarVistaPreviaPdfTemporal)
 {
@@ -2198,6 +2246,8 @@
     private string? mensajeOrdenFactura;
     private List<OrdenProformaResumenDto> ordenesFactura = [];
     private OrdenProformaResumenDto? ordenFactura;
+    private bool _mostrarModalCitaOrden;
+    private CitaMedicaDto? _citaAgendadaOrden;
     private bool cargandoOrdenFactura;
     private FarmaciaRecetaSoapOrdenDto? recetaOrdenFactura;
     private bool cargandoRecetaOrdenFactura;
@@ -3089,6 +3139,18 @@
         }
     }
 
+    private void AbrirModalCitaOrden()
+    {
+        if (ordenFactura is not null)
+            _mostrarModalCitaOrden = true;
+    }
+
+    private void OnCitaAgendadaDesdeFactura(CitaMedicaDto cita)
+    {
+        _citaAgendadaOrden = cita;
+        mensajeOrdenFactura = $"Cita agendada para el {cita.CiFecha:dd/MM/yyyy} a las {cita.CiHora}.";
+    }
+
     private async Task SeleccionarOrdenFacturaAsync(OrdenProformaResumenDto orden)
     {
         QuitarOrdenFactura();
@@ -3119,6 +3181,8 @@
         RemoverItemsOrigenOrden();
         LimpiarPropietarioFactura();
         ordenFactura = null;
+        _mostrarModalCitaOrden = false;
+        _citaAgendadaOrden = null;
         mensajeOrdenFactura = null;
         textoBusquedaOrdenFactura = "";
         AsegurarFilaVaciaDetalle();

@@ -184,10 +184,7 @@
                     <NavLink class="menu-link" href="farmacia"><MenuIcon Name="kardex" /><span>Farmacia y despacho</span></NavLink>
                 }
 
-                @if (TienePermiso("operaciones/clinicas"))
-                {
-                    <NavLink class="menu-link" href="operaciones/clinicas"><MenuIcon Name="hospital" /><span>Operaciones clínicas</span></NavLink>
-                }
+                @* Operaciones clínicas ocultado del menú tras mover Gasometría a Bandeja de resultados *@
 
                 @if (TienePermiso("programacion/clinica"))
                 {
@@ -825,7 +822,7 @@
         ..RutasHospitalizacion,
         ..RutasQuirofano,
         ..RutasConsulta,
-        "operaciones/clinicas",
+        // "operaciones/clinicas" ocultado del menú tras mover Gasometría a Bandeja de resultados
         "programacion/clinica",
         ..RutasLaboratorio
     ];

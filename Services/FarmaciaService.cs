@@ -97,17 +97,20 @@ public class FarmaciaService : IFarmaciaService
                     ISNULL(RTRIM(m.codigoprod), '') AS CodigoProducto,
                     COALESCE(TRY_CAST(m.med_iddinamics AS INT), p.CODIGO, 0) AS CodigoProductoInt,
                     ISNULL(m.proddescripcion, '') AS NombreProducto,
-                    CAST(ISNULL(m.cantprod, 0) AS DECIMAL(18,4)) AS Cantidad,
+                    CAST(CASE WHEN CAST(ISNULL(m.cantprod, 0) AS DECIMAL(18,4)) - uso.Usado > 0 THEN CAST(ISNULL(m.cantprod, 0) AS DECIMAL(18,4)) - uso.Usado ELSE 0 END AS DECIMAL(18,4)) AS Cantidad,
                     CAST(ISNULL(m.precioprod, 0) AS DECIMAL(18,4)) AS PrecioUnitario,
                     COALESCE(NULLIF(LTRIM(RTRIM(m.med_medida)), ''), NULLIF(LTRIM(RTRIM(p.UNIDAD_MEDIDA)), ''), 'UNIDAD') AS UnidadMedida,
                     COALESCE(NULLIF(LTRIM(RTRIM(m.med_bodega)), ''), NULLIF(ex.BodegaExistencia, ''), 'Bodega de la sucursal') AS Bodega,
                     ISNULL(m.via, '') AS Via,
                     ISNULL(m.indicacionesprod, '') AS Indicaciones,
-                    COALESCE(NULLIF(LTRIM(RTRIM(m.funcionario)), ''), NULLIF(LTRIM(RTRIM(m.iniciales)), ''), 'Veterinario') AS Solicitante,
+                    COALESCE(NULLIF(LTRIM(RTRIM(m.funcionario)), ''), NULLIF(LTRIM(RTRIM(m.iniciales)), ''), 'Evolución Médica') AS Solicitante,
                     ISNULL(m.fecha, CAST(GETDATE() AS date)) AS Fecha,
                     ISNULL(m.hora, '') AS Hora,
-                    CASE WHEN ISNULL(m.grupo, '') = 'ENTREGADO' THEN 'ENTREGADO' ELSE 'PENDIENTE' END AS EstadoFarmacia,
-                    ISNULL(m.observaciones, '') AS DetalleEntrega,
+                    'PENDIENTE' AS EstadoFarmacia,
+                    CASE WHEN uso.Usado > 0
+                        THEN CONCAT(ISNULL(m.observaciones, ''), ' · Usado: ', CAST(CAST(uso.Usado AS DECIMAL(18,2)) AS VARCHAR(20)), ' de ', CAST(CAST(m.cantprod AS DECIMAL(18,2)) AS VARCHAR(20)))
+                        ELSE ISNULL(m.observaciones, '')
+                    END AS DetalleEntrega,
                     ISNULL(ex.StockFisico, 0) AS StockFisico,
                     ISNULL(ex.StockReservado, 0) AS StockReservado
                 FROM dbo.hvt_cabMonitoreoMedBC m
@@ -119,56 +122,31 @@ public class FarmaciaService : IFarmaciaService
                 LEFT JOIN CatalogoSede p ON p.CODIGO = TRY_CAST(m.med_iddinamics AS INT)
                     OR (TRY_CAST(m.med_iddinamics AS INT) IS NULL AND (p.CODIGO_PRINCIPAL = m.codigoprod OR CAST(p.CODIGO AS VARCHAR(50)) = m.codigoprod))
                 LEFT JOIN ExistenciasSede ex ON ex.codigo_producto = COALESCE(TRY_CAST(m.med_iddinamics AS INT), p.CODIGO, 0)
+                CROSS APPLY (
+                    SELECT ISNULL(SUM(CAST(ISNULL(u.cantprod, 0) AS DECIMAL(18,4))), 0) AS Usado
+                    FROM dbo.hvt_cabMonitoreoMedBC u
+                    WHERE u.ordenId = m.ordenId
+                      AND ISNULL(u.estado, 'A') = 'A'
+                      AND u.modulo = 'FichaHospital'
+                      AND u.id > m.id
+                      AND (
+                          (TRY_CAST(m.med_iddinamics AS INT) > 0 AND TRY_CAST(u.med_iddinamics AS INT) = TRY_CAST(m.med_iddinamics AS INT))
+                          OR (ISNULL(RTRIM(m.codigoprod), '') <> '' AND RTRIM(ISNULL(u.codigoprod, '')) = RTRIM(m.codigoprod))
+                      )
+                ) uso
                 WHERE ISNULL(m.localidad, @IdLocalidad) = @IdLocalidad
                   AND ISNULL(m.estado, 'A') = 'A'
-                  AND ISNULL(m.modulo, 'Monitoreo') <> 'VentaFarmacia'
+                  AND m.origen = 'E'
+                  AND ISNULL(m.modulo, 'Monitoreo') = 'Monitoreo'
+                  AND ISNULL(m.grupo, 'PENDIENTE') = 'PENDIENTE'
                   AND ISNULL(m.cantprod, 0) > 0
-
-                UNION ALL
-
-                SELECT
-                    'QUI' AS OrigenTabla,
-                    q.id AS IdRegistro,
-                    ISNULL(q.ordenId, 0) AS IdOrden,
-                    ISNULL(q.nhcl, 0) AS Nhcl,
-                    ISNULL(mas.mas_nombre, 'Paciente #' + CAST(ISNULL(q.nhcl, 0) AS VARCHAR(20))) AS Paciente,
-                    ISNULL(esp.especie_descripcion, '') AS Especie,
-                    LTRIM(RTRIM(ISNULL(cli.pa_apellidos, '') + ' ' + ISNULL(cli.pa_nombres, ''))) AS Propietario,
-                    ISNULL(NULLIF(LTRIM(RTRIM(q.modulo)), ''), 'Quirófano') AS Modulo,
-                    ISNULL(RTRIM(CONVERT(VARCHAR(50), q.codigoprod)), '') AS CodigoProducto,
-                    ISNULL(p.CODIGO, 0) AS CodigoProductoInt,
-                    ISNULL(q.proddescripcion, '') AS NombreProducto,
-                    CAST(ISNULL(q.cantprod, 0) AS DECIMAL(18,4)) AS Cantidad,
-                    CAST(ISNULL(q.precioprod, 0) AS DECIMAL(18,4)) AS PrecioUnitario,
-                    ISNULL(NULLIF(LTRIM(RTRIM(p.UNIDAD_MEDIDA)), ''), 'UNIDAD') AS UnidadMedida,
-                    COALESCE(NULLIF(ex.BodegaExistencia, ''), 'Bodega de la sucursal') AS Bodega,
-                    ISNULL(q.via, '') AS Via,
-                    ISNULL(q.indicacionesprod, '') AS Indicaciones,
-                    COALESCE(NULLIF(LTRIM(RTRIM(q.funcionario)), ''), NULLIF(LTRIM(RTRIM(q.iniciales)), ''), 'Anestesiólogo') AS Solicitante,
-                    ISNULL(q.fecha, CAST(GETDATE() AS date)) AS Fecha,
-                    ISNULL(q.hora, '') AS Hora,
-                    CASE WHEN ISNULL(q.observaciones, '') LIKE '%[[]FARMACIA:ENTREGADO]%' THEN 'ENTREGADO' ELSE 'PENDIENTE' END AS EstadoFarmacia,
-                    REPLACE(ISNULL(q.observaciones, ''), '[FARMACIA:ENTREGADO]', '') AS DetalleEntrega,
-                    ISNULL(ex.StockFisico, 0) AS StockFisico,
-                    ISNULL(ex.StockReservado, 0) AS StockReservado
-                FROM dbo.qvt_productosUtilizados q
-                INNER JOIN dbo.vt_ordenAtencion orden ON orden.ordenAten_id = q.ordenId
-                INNER JOIN SedeAutorizada sede ON sede.loc_id = orden.ordenAten_idlocalidad
-                LEFT JOIN dbo.vt_pacientes mas ON mas.mas_nhcl = q.nhcl
-                LEFT JOIN dbo.vt_especie esp ON esp.especie_id = mas.mas_especie
-                LEFT JOIN dbo.vt_clientes cli ON cli.pa_codigo = mas.mas_idcliente
-                LEFT JOIN CatalogoSede p ON p.CODIGO_PRINCIPAL = CONVERT(VARCHAR(50), q.codigoprod)
-                    OR CAST(p.CODIGO AS VARCHAR(50)) = CONVERT(VARCHAR(50), q.codigoprod)
-                LEFT JOIN ExistenciasSede ex ON ex.codigo_producto = ISNULL(p.CODIGO, 0)
-                WHERE ISNULL(q.localidad, @IdLocalidad) = @IdLocalidad
-                  AND ISNULL(q.estado, 'Vigente') IN ('Vigente', 'A')
-                  AND ISNULL(q.cantprod, 0) > 0
             ),
             ColaReciente AS (
                 SELECT c.*,
                     ROW_NUMBER() OVER (PARTITION BY c.EstadoFarmacia ORDER BY c.Fecha DESC, c.IdRegistro DESC, c.OrigenTabla) AS Posicion
                 FROM ColaUnificada c
                 WHERE (@IdOrden IS NULL OR c.IdOrden = @IdOrden)
+                  AND c.Cantidad > 0
             )
             SELECT c.*, ISNULL(d.Disponible, 0) AS CantidadRetornable,
                 ISNULL(d.Devuelto, 0) AS CantidadDevuelta, ISNULL(d.Merma, 0) AS CantidadMerma
@@ -1503,6 +1481,22 @@ public class FarmaciaService : IFarmaciaService
             END
             CLOSE curRecetasExp;
             DEALLOCATE curRecetasExp;
+
+            IF @Liberadas > 0
+            BEGIN
+                UPDATE o
+                SET o.ordenAten_estado = 'Anulada',
+                    o.ordenaten_factura = 'S',
+                    o.ordenaten_numfacBC = 'EXPIRADA-6H'
+                FROM dbo.vt_ordenAtencion o
+                WHERE o.ordenAten_observacion LIKE 'RECETA_EXTERNA:%'
+                  AND ISNULL(o.ordenaten_factura, 'N') <> 'S'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM dbo.vt_medicinas vm
+                      WHERE vm.med_id_orden = o.ordenAten_id
+                        AND ISNULL(NULLIF(LTRIM(RTRIM(vm.med_estado)), ''), 'Por Entregar') IN ('Por Entregar', 'Por Facturar')
+                  );
+            END
 
             COMMIT TRANSACTION;
             SELECT @Liberadas;";

@@ -345,7 +345,11 @@ public class OrdenProformaResumenDto
     public string ClienteDireccion { get; set; } = string.Empty;
     public string MascotaNombre { get; set; } = string.Empty;
     public string Especie { get; set; } = string.Empty;
+    public int IdMedico { get; set; }
+    public int IdLocalidad { get; set; }
+    public int IdEspecialidadMedico { get; set; }
     public string MedicoTratante { get; set; } = string.Empty;
+    public DateTime? ProximaCitaSugerida { get; set; }
     public DateTime FechaOrden { get; set; }
     public string EtapaActual { get; set; } = string.Empty;
     public string FacturadoBc { get; set; } = "N";

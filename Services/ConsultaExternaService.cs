@@ -208,9 +208,9 @@ public class ConsultaExternaService : IConsultaExternaService
 
             if (historica) return dto;
 
-            // Cargar triaje de temperamento, castrado y origen desde vt_pacientes
+            // Cargar triaje de temperamento, castrado, origen y antecedentes/observaciones desde vt_pacientes
             var pac = await _db.QueryFirstOrDefaultAsync<dynamic>(
-                "SELECT mas_colortriaje, mas_castrado, mas_origen FROM vt_pacientes WHERE mas_nhcl = @Nhcl", new { Nhcl = nhcl });
+                "SELECT mas_colortriaje, mas_castrado, mas_origen, mas_observacion FROM vt_pacientes WHERE mas_nhcl = @Nhcl", new { Nhcl = nhcl });
             if (pac != null)
             {
                 string colStr = pac.mas_colortriaje?.ToString()?.Trim() ?? "green";
@@ -223,6 +223,10 @@ public class ConsultaExternaService : IConsultaExternaService
                 dto.MedTipo = origenRaw == "T" ? "TUERI" : "HDEV";
 
                 dto.ColorTriaje = colStr;
+                if (string.IsNullOrWhiteSpace(dto.MedAntecedente))
+                {
+                    dto.MedAntecedente = pac.mas_observacion?.ToString() ?? string.Empty;
+                }
 
                 // Si no hay temperamento en vt_fichamedica o estÃ¡ en blanco/tranquilo, sincronizar con el semÃ¡foro de vt_pacientes
                 if (string.IsNullOrWhiteSpace(dto.Temperamento) || dto.Temperamento == "TRANQUILO")
@@ -714,8 +718,8 @@ public class ConsultaExternaService : IConsultaExternaService
                     colorCode = "green";
 
                 if (!editarTriaje)
-                    comandos.Add(("UPDATE vt_pacientes SET mas_castrado = @Esterilizado, mas_colortriaje = @ColorCode WHERE mas_nhcl = @MedNhcl",
-                        new { dto.Esterilizado, ColorCode = colorCode, dto.MedNhcl }));
+                    comandos.Add(("UPDATE vt_pacientes SET mas_castrado = @Esterilizado, mas_colortriaje = @ColorCode, mas_observacion = @MedAntecedente WHERE mas_nhcl = @MedNhcl",
+                        new { dto.Esterilizado, ColorCode = colorCode, MedAntecedente = dto.MedAntecedente ?? string.Empty, dto.MedNhcl }));
             }
 
             if (editarTriaje || !triaje)
@@ -2448,6 +2452,7 @@ public class ConsultaExternaService : IConsultaExternaService
         const string sql = $@"
             SELECT TOP 1
                 h.idficha AS IdFicha,
+                ISNULL(h.id_orden, 0) AS IdOrden,
                 ISNULL(h.nhcl, 0) AS Nhcl,
                 ISNULL(p.mas_idcliente, 0) AS IdCliente,
                 RTRIM(ISNULL(h.paciente, ISNULL(p.mas_nombre, ''))) AS Paciente,
@@ -2505,9 +2510,12 @@ public class ConsultaExternaService : IConsultaExternaService
                     IdUsuario = idUsuario,
                     IndicacionesGenerales = dto.IndicacionesGenerales.Trim()
                 });
+                dto.IdOrden = await AsegurarOrdenRecetaExternaAsync(dto.IdFicha, dto.Nhcl, idUsuario);
             }
             else
             {
+                if (dto.IdOrden <= 0)
+                    dto.IdOrden = await AsegurarOrdenRecetaExternaAsync(dto.IdFicha, dto.Nhcl, idUsuario);
                 var filas = await _db.ExecuteAsync(@"
                     UPDATE vt_cabecerareceta SET
                         paciente=@Paciente, cliente=@Cliente, cedula=@Cedula, telefonos=@Telefonos,
@@ -2642,13 +2650,26 @@ public class ConsultaExternaService : IConsultaExternaService
         var esCatalogo = codigoProducto > 0;
         try
         {
+            var idOrden = await AsegurarOrdenRecetaExternaAsync(idFicha, item.Nhcl, _session.IdUser);
+            int? secMedicina = null;
+            if (idOrden > 0)
+            {
+                item.IdOrden = idOrden;
+                if (await AgregarMedicamentoRecetaAsync(item, _session.IdUser, _session.Localidad))
+                {
+                    secMedicina = await _db.QueryFirstOrDefaultAsync<int?>(
+                        "SELECT TOP 1 sec FROM dbo.vt_medicinas WHERE med_id_orden = @IdOrden AND med_nhcl = @Nhcl ORDER BY sec DESC",
+                        new { IdOrden = idOrden, item.Nhcl });
+                }
+            }
+
             await _db.ExecuteAsync(@"
                 INSERT INTO vt_medicinasexterno (
                     med_nhcl, med_idProdu, med_indicaciones, med_cantidad, med_id_ficha,
-                    med_otroMedicamento, med_cantidad1, med_estado, med_fecha, med_tipo
+                    med_otroMedicamento, med_cantidad1, med_estado, med_fecha, med_tipo, sec_medicina
                 ) VALUES (
                     @Nhcl, @CodigoProd, @Indicaciones, @CantidadCatalogo, @IdFicha,
-                    @OtroMedicamento, @CantidadOtro, 'Por Entregar', @Fecha, 'M'
+                    @OtroMedicamento, @CantidadOtro, 'Por Entregar', @Fecha, 'M', @SecMedicina
                 )", new
             {
                 item.Nhcl,
@@ -2658,7 +2679,8 @@ public class ConsultaExternaService : IConsultaExternaService
                 IdFicha = idFicha,
                 OtroMedicamento = item.Descripcionamento.Trim().ToUpperInvariant(),
                 CantidadOtro = esCatalogo ? 0 : item.Cantidad,
-                item.Fecha
+                item.Fecha,
+                SecMedicina = secMedicina
             });
             return (true, null);
         }
@@ -2669,10 +2691,53 @@ public class ConsultaExternaService : IConsultaExternaService
         }
     }
 
+    private async Task<int> AsegurarOrdenRecetaExternaAsync(int idFicha, int nhcl, int idUsuario)
+    {
+        if (idFicha <= 0 || nhcl <= 0) return 0;
+        var existente = await _db.QueryFirstOrDefaultAsync<int?>(
+            "SELECT id_orden FROM dbo.vt_cabecerareceta WHERE idficha = @IdFicha",
+            new { IdFicha = idFicha });
+        if (existente is > 0) return existente.Value;
+
+        var idOrden = await _db.ExecuteScalarAsync<int>(@"
+            INSERT INTO dbo.vt_ordenAtencion (
+                ordenAten_nhcl, ordenAten_idlocalidad, ordenAten_fecha, ordenAten_hora,
+                ordenAten_estado, ordenAten_fechaProcesado, ordenAten_observacion,
+                ordenaten_factura, ordenAten_idUser
+            ) VALUES (
+                @Nhcl, @Localidad, CAST(GETDATE() AS DATE), CONVERT(VARCHAR(5), GETDATE(), 108),
+                'Atendido', GETDATE(), @Obs,
+                'N', @IdUsuario
+            );
+            SELECT CAST(SCOPE_IDENTITY() AS INT);", new
+        {
+            Nhcl = nhcl,
+            Localidad = _session.Localidad > 0 ? _session.Localidad : 1,
+            Obs = $"RECETA_EXTERNA:{idFicha}",
+            IdUsuario = idUsuario
+        });
+
+        await _db.ExecuteAsync(
+            "UPDATE dbo.vt_cabecerareceta SET id_orden = @IdOrden WHERE idficha = @IdFicha",
+            new { IdOrden = idOrden, IdFicha = idFicha });
+
+        return idOrden;
+    }
+
     public async Task<bool> EliminarMedicamentoRecetaExternaAsync(int sec)
-        => _session.IsAuthenticated && await _db.ExecuteAsync(
+    {
+        if (!_session.IsAuthenticated) return false;
+        var secMed = await _db.QueryFirstOrDefaultAsync<int?>(
+            $"SELECT sec_medicina FROM vt_medicinasexterno WHERE sec = @Sec AND med_id_ficha IN ({RecetasExternasAutorizadas})",
+            new { Sec = sec, UsuarioEmpresa = _session.IdUser });
+        if (secMed is > 0)
+        {
+            await EliminarMedicamentoRecetaAsync(secMed.Value);
+        }
+        return await _db.ExecuteAsync(
             $"DELETE FROM vt_medicinasexterno WHERE sec=@Sec AND med_id_ficha IN ({RecetasExternasAutorizadas})",
             new { Sec = sec, UsuarioEmpresa = _session.IdUser }) > 0;
+    }
 
     // ========================================================================
     // 6. AUTORIZACIONES / CONSENTIMIENTOS Y ALTA MÃ‰DICA (vt_autorizaciones + qvt_formulario_alta)

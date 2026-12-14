@@ -218,6 +218,7 @@ public class RecetaExternaCabeceraDto
 {
     public string EmpresaEmisora { get; set; } = string.Empty;
     public int IdFicha { get; set; }
+    public int IdOrden { get; set; }
     public int Nhcl { get; set; }
     public int IdCliente { get; set; }
     public string Paciente { get; set; } = string.Empty;

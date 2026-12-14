@@ -103,8 +103,8 @@
         <button type="button"
                 class="btn @(_tabActiva == "cola" ? "btn-primary fw-bold shadow-sm" : "btn-outline-secondary bg-white")"
                 @onclick='() => _tabActiva = "cola"'>
-            <i class="ri-list-check-2 me-1"></i>2. Cola Hospitalización / Quirófano
-            <span class="badge @(_tabActiva == "cola" ? "bg-white text-primary" : "bg-warning text-dark") ms-1">@TotalPendientesCola</span>
+            <i class="ri-list-check-2 me-1"></i>2. Hospitalización / Quirófano
+            <span class="badge @(_tabActiva == "cola" ? "bg-white text-primary" : "bg-warning text-dark") ms-1">@TotalHospitalizacionQuirofanoPendientes</span>
         </button>
         <button type="button"
                 class="btn @(_tabActiva == "venta" ? "btn-primary fw-bold shadow-sm" : "btn-outline-secondary bg-white")"
@@ -866,6 +866,7 @@
     private string NombreSucursalActiva => string.IsNullOrWhiteSpace(Session.LocalidadDescripcion) ? "Sucursal actual" : Session.LocalidadDescripcion;
 
     private int TotalRecetasSoapPendientes => _recetasSoap.Count(x => x.TienePendientes);
+    private int TotalHospitalizacionQuirofanoPendientes => _colaCompleta.Count(x => x.EstadoFarmacia == "PENDIENTE");
     private int TotalPendientesCola => _colaCompleta.Count(x => x.EstadoFarmacia == "PENDIENTE") + _recetasSoap.SelectMany(x => x.Items).Count(i => i.EstaEnCola);
     private int TotalEntregadosCola => _colaCompleta.Count(x => x.EstadoFarmacia == "ENTREGADO") + _recetasSoap.SelectMany(x => x.Items).Count(i => !i.EstaEnCola && i.CantidadReservadaLinea > 0);
     private decimal UnidadesReservadasCola =>

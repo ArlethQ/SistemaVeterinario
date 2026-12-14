@@ -3047,7 +3047,11 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 RTRIM(ISNULL(c.pa_direccion, '')) AS ClienteDireccion,
                 RTRIM(ISNULL(p.mas_nombre, '')) AS MascotaNombre,
                 RTRIM(ISNULL(e.especie_descripcion, '')) AS Especie,
+                ISNULL(o.ordenAten_idMedico, 0) AS IdMedico,
+                ISNULL(o.ordenAten_idlocalidad, 0) AS IdLocalidad,
+                ISNULL(u.user_esp_numero, 0) AS IdEspecialidadMedico,
                 RTRIM(ISNULL(u.user_nombre, '')) AS MedicoTratante,
+                TRY_CONVERT(datetime, NULLIF(LTRIM(RTRIM(f.contmtiempo)), '')) AS ProximaCitaSugerida,
                 COALESCE(
                     TRY_CAST(CONCAT(CONVERT(varchar(10), o.ordenAten_fecha, 23), ' ', NULLIF(LTRIM(RTRIM(CONVERT(varchar(20), o.ordenAten_hora))), '')) AS datetime),
                     o.ordenAten_fecha,
@@ -3062,7 +3066,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             LEFT JOIN vt_especie e ON e.especie_id = p.mas_especie
             LEFT JOIN vt_usuarios u ON u.user_numero = o.ordenAten_idMedico
             OUTER APPLY (
-                SELECT TOP (1) f.med_requiereHospitalizacion, f.med_pregunta
+                SELECT TOP (1) f.med_requiereHospitalizacion, f.med_pregunta, f.contmtiempo
                 FROM vt_fichamedica f
                 WHERE f.med_orden = o.ordenAten_id AND f.med_nhcl = o.ordenAten_nhcl
                 ORDER BY f.sec DESC
