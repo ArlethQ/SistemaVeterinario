@@ -647,7 +647,29 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
     public async Task<List<PacienteMascotaDto>> BuscarMascotasAsync(string filtro, string origen = "")
     {
         await PrepararTipoSangreAsync();
-        const string sql = @"
+        var filtroLimpio = filtro?.Trim() ?? string.Empty;
+        var origenLimpio = origen?.Trim() ?? string.Empty;
+        var filtroWhere = string.IsNullOrEmpty(filtroLimpio)
+            ? string.Empty
+            : "AND (p.mas_nombre LIKE '%' + @Filtro + '%' OR c.pa_apellidos LIKE '%' + @Filtro + '%' OR c.pa_cedula LIKE '%' + @Filtro + '%' OR CAST(p.mas_folioEmpresa AS VARCHAR) = @Filtro)";
+        var origenWhere = string.IsNullOrEmpty(origenLimpio)
+            ? string.Empty
+            : "AND p.mas_origen = @Origen";
+
+        string sql = $@"
+            DECLARE @EmpresaPadron INT = (
+                SELECT TOP 1 u.idEmpresa
+                FROM dbo.vt_usuarioContexto u
+                JOIN dbo.EMPRESA e ON e.idEmpresa = u.idEmpresa AND e.estado = 1
+                WHERE u.user_numero = @UsuarioPadron AND u.user_estado = 'A'
+            );
+            DECLARE @PermiteNull BIT = CASE WHEN EXISTS (
+                SELECT 1 FROM dbo.vt_usuarios u WHERE u.user_numero = @UsuarioPadron
+                AND u.user_estado = 'A' AND u.user_tipouser_numero = 1 AND LOWER(RTRIM(u.user_login)) = 'admin'
+                AND NOT EXISTS (SELECT 1 FROM dbo.vt_localidades l WHERE l.loc_id = @LocalidadPadron
+                    AND l.idEmpresa IS NOT NULL AND (u.idEmpresa IS NULL OR l.idEmpresa <> u.idEmpresa))
+            ) THEN 1 ELSE 0 END;
+
             SELECT TOP 100
                 p.mas_nhcl AS MasNhcl,
                 ISNULL(p.mas_folioEmpresa,0) AS MasFolioEmpresa,
@@ -691,18 +713,19 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             LEFT JOIN vt_sexo s ON RTRIM(p.mas_sexo) = RTRIM(s.id)
             LEFT JOIN vt_especie e ON p.mas_especie = e.especie_id
             LEFT JOIN vt_razas r ON p.mas_raza = r.id_raza
-            WHERE p.mas_estado = 'A' AND c.pa_codigo IN (SELECT pa_codigo FROM dbo.vt_clientes WHERE " + AlcancePadron + @")
-              AND (p.idEmpresa IS NULL OR p.idEmpresa = " + EmpresaPadron + @")
-              AND (@Origen = '' OR p.mas_origen = @Origen)
-              AND (@Filtro = '' OR p.mas_nombre LIKE '%' + @Filtro + '%' OR c.pa_apellidos LIKE '%' + @Filtro + '%' OR c.pa_cedula LIKE '%' + @Filtro + '%' OR CAST(p.mas_folioEmpresa AS VARCHAR) = @Filtro)
+            WHERE p.mas_estado = 'A'
+              AND (c.idEmpresa = @EmpresaPadron OR (@PermiteNull = 1 AND c.idEmpresa IS NULL))
+              AND (p.idEmpresa IS NULL OR p.idEmpresa = @EmpresaPadron)
+              {origenWhere}
+              {filtroWhere}
             ORDER BY p.mas_nhcl DESC;";
 
         try
         {
             var result = (await _db.QueryAsync<PacienteMascotaDto>(sql, new
             {
-                Filtro = filtro?.Trim() ?? string.Empty,
-                Origen = origen?.Trim() ?? string.Empty, UsuarioPadron, LocalidadPadron = _session.Localidad
+                Filtro = filtroLimpio,
+                Origen = origenLimpio, UsuarioPadron, LocalidadPadron = _session.Localidad
             })).ToList();
             return result;
         }
