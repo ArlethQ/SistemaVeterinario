@@ -1284,7 +1284,7 @@ public partial class HospitalizacionService : IHospitalizacionService
                     cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
                     metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
                 ) VALUES (
-                    @CodProdInt, @IdEmpresa, @Localidad, 'RESERVA',
+                    @CodProdInt, @IdEmpresa, @SucursalInventario, 'RESERVA',
                     @Cantidad, @CostoPromedio, ROUND(@Cantidad * @CostoPromedio, 4), @StockActual, ROUND(@StockActual * @CostoPromedio, 4),
                     'PROMEDIO', 'HOSP_RESERVA', 'ORDEN:' + CAST(@OrdenId AS VARCHAR(20)), @Usuario, SYSUTCDATETIME(),
                     'Reserva para hospitalización · Orden #' + CAST(@OrdenId AS VARCHAR(20)) + ' NHCL #' + CAST(@Nhcl AS VARCHAR(20)) +

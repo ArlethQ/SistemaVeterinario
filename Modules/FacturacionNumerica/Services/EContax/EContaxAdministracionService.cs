@@ -270,7 +270,7 @@ public class EContaxAdministracionService
                     FROM [dbo].[ECONTAX_USUARIO_ROL] ur
                     INNER JOIN [dbo].[rol] r ON r.[id_rol] = ur.[id_rol]
                     WHERE ur.[id_usuario] = {idUsuario}
-                      AND ({idEmpresa} = 0 OR ur.[idEmpresa] = {idEmpresa})
+                      AND ({idEmpresa} = 0 OR ur.[idEmpresa] = {idEmpresa} OR ur.[idEmpresa] IS NULL)
                       AND ISNULL(ur.[estado], 0) = 1
                       AND ISNULL(r.[estado_rol], 0) = 1
                     ORDER BY ur.[id_rol]")
@@ -304,7 +304,10 @@ public class EContaxAdministracionService
                         ur.[fecha_actualizacion] AS [FechaActualizacion]
                     FROM [dbo].[ECONTAX_USUARIO_ROL] ur
                     INNER JOIN [dbo].[rol] r ON r.[id_rol] = ur.[id_rol]
-                    WHERE ur.[idEmpresa] = {idEmpresa}")
+                    WHERE ur.[idEmpresa] = {idEmpresa}
+                       OR (ur.[idEmpresa] IS NULL AND EXISTS (
+                           SELECT 1 FROM [dbo].[Usuarios] u
+                           WHERE u.[IdUsuario] = ur.[id_usuario] AND u.[idEmpresa] = {idEmpresa}))")
                 .ToListAsync();
         }
         catch
@@ -506,9 +509,11 @@ public class EContaxAdministracionService
                 var actualizados = await context.Database.ExecuteSqlInterpolatedAsync($@"
                     UPDATE [dbo].[ECONTAX_USUARIO_ROL]
                     SET [id_rol] = {idRol},
+                        [idEmpresa] = {idEmpresaDestino},
                         [estado] = 1,
                         [fecha_actualizacion] = SYSUTCDATETIME()
-                    WHERE [id_usuario] = {idUsuario} AND [idEmpresa] = {idEmpresaDestino}");
+                    WHERE [id_usuario] = {idUsuario}
+                      AND ([idEmpresa] = {idEmpresaDestino} OR [idEmpresa] IS NULL)");
 
                 if (actualizados == 0)
                 {

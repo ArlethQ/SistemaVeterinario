@@ -252,7 +252,8 @@ builder.Services.AddScoped<EContaxAdministracionService>();
 builder.Services.AddScoped<EContaxFacturacionService>();
 builder.Services.AddScoped(sp => new EContaxOrganizacionService(
     sp.GetRequiredService<IDbContextFactory<AppDbContext>>(), sp.GetRequiredService<EContaxTenantService>(),
-    sp.GetRequiredService<SessionStateService>().PuedeAdministrarEmpresasAsync));
+    sp.GetRequiredService<SessionStateService>().PuedeAdministrarEmpresasAsync,
+    sp.GetRequiredService<IEmpresaVeterinariaActual>()));
 builder.Services.AddScoped<EContaxBodegaService>();
 // La veterinaria conserva un catálogo compartido anterior a la asignación por empresa.
 builder.Services.AddScoped(sp => new EContaxCatalogService(

@@ -258,7 +258,7 @@ public class LaboratorioImagenService : ILaboratorioImagenService
     public async Task<List<OrdenLaboratorioItemDto>> ObtenerOrdenesLaboratorioAsync(int idOrden, int nhcl)
     {
         if (idOrden <= 0 || !_session.IsAuthenticated) return [];
-        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl > 0 ? nhcl : null);
         const string sql = @"
             SELECT
                 l.sec AS Sec,
@@ -360,7 +360,7 @@ public class LaboratorioImagenService : ILaboratorioImagenService
     public async Task<List<OrdenImagenItemDto>> ObtenerOrdenesImagenAsync(int idOrden, int nhcl)
     {
         if (idOrden <= 0 || !_session.IsAuthenticated) return [];
-        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl > 0 ? nhcl : null);
         const string sql = @"
             SELECT
                 r.sec AS Sec,

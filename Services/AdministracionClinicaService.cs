@@ -1250,7 +1250,7 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
 
     public async Task<IngresoCirugiaDto> ObtenerIngresoCirugiaAsync(int idOrden, int nhcl)
     {
-        if (!_session.IsAuthenticated) return new() { IdOrden = idOrden, Nhcl = nhcl };
+        if (idOrden <= 0 || nhcl <= 0 || !_session.IsAuthenticated) return new() { IdOrden = idOrden, Nhcl = nhcl };
         await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
         return await _db.QueryFirstOrDefaultAsync<IngresoCirugiaDto>(@"SELECT TOP 1 
             sec AS Sec,
@@ -1380,7 +1380,7 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
 
     public async Task<List<FisioterapiaOrdenDto>> ObtenerFisioterapiaAsync(int idOrden, int nhcl)
     {
-        if (!_session.IsAuthenticated) return [];
+        if (idOrden <= 0 || nhcl <= 0 || !_session.IsAuthenticated) return [];
         await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden, nhcl);
         return (await _db.QueryAsync<FisioterapiaOrdenDto>(@"
             SELECT
