@@ -477,7 +477,7 @@ public class AuthService : IAuthService
         string claveHash = _sql.HashPasswordSha1(password);
 
         const string query = @"
-            SELECT TOP (1)
+            SELECT
                 user_numero AS UserNumero,
                 RTRIM(ISNULL(user_login, '')) AS UserLogin,
                 RTRIM(ISNULL(user_nombre, '')) AS UserNombre,
@@ -488,18 +488,26 @@ public class AuthService : IAuthService
                 user_fechacambio AS UserFechaCambio,
                 user_observaciones AS UserObservaciones,
                 CONVERT(bit, ISNULL(r.tipuser_es_superadmin, 0)) AS EsSuperadministrador,
-                CASE WHEN r.tipuser_es_superadmin = 1 THEN user_clave_segura END AS ClaveSegura
+                NULLIF(RTRIM(u.user_clave_segura), '') AS ClaveSegura
             FROM vt_usuarios u
             LEFT JOIN vt_tipos_usuarios r ON r.tipuser_numero = u.user_tipouser_numero
             WHERE user_estado = 'A'
               AND (user_login = @Login OR user_email = @Login)
-              AND ((ISNULL(r.tipuser_es_superadmin, 0) = 0 AND user_clave = @Clave)
+              AND ((ISNULL(r.tipuser_es_superadmin, 0) = 0 AND (NULLIF(RTRIM(u.user_clave_segura), '') IS NOT NULL OR user_clave = @Clave))
                 OR (r.tipuser_es_superadmin = 1 AND ISNULL(r.tipuser_estado, 'A') = 'A'))
             ORDER BY CASE WHEN user_login = @Login THEN 0 ELSE 1 END, user_numero";
 
-        var user = await _sql.QueryFirstOrDefaultAsync<UsuarioModel>(query, new { Login = username.Trim(), Clave = claveHash });
-        if (user is null || (user.EsSuperadministrador &&
-            !SuperadministracionService.VerificarClave(user.UserLogin, user.ClaveSegura, password)))
+        // Las cuentas de suscripción con un usuario personalizado no usan el correo
+        // compartido como alias de inicio de sesión.
+        var tieneLoginSolo = await _sql.ExecuteScalarAsync<int>("SELECT CASE WHEN COL_LENGTH(N'dbo.vt_usuarios', N'user_login_solo') IS NOT NULL THEN 1 ELSE 0 END") == 1;
+        var consultaLogin = tieneLoginSolo
+            ? query.Replace("user_email = @Login", "(user_email = @Login AND ISNULL(u.user_login_solo,0)=0)")
+            : query;
+        var candidatos = await _sql.QueryAsync<UsuarioModel>(consultaLogin, new { Login = username.Trim(), Clave = claveHash });
+        var user = candidatos.FirstOrDefault(c =>
+            (!c.EsSuperadministrador && string.IsNullOrEmpty(c.ClaveSegura)) ||
+            SuperadministracionService.VerificarClave(c.UserLogin, c.ClaveSegura, password));
+        if (user is null)
         {
             LoginAttempts.AddOrUpdate(
                 loginKey,
@@ -2125,8 +2133,14 @@ public class AuthService : IAuthService
         limite.CancelAfter(TimeSpan.FromSeconds(8));
         await using var connection = new SqlConnection(_sql.GetConnectionString());
         await connection.OpenAsync(limite.Token);
+        var tieneLoginSolo = await connection.ExecuteScalarAsync<int>(new CommandDefinition(
+            "SELECT CASE WHEN COL_LENGTH(N'dbo.vt_usuarios', N'user_login_solo') IS NOT NULL THEN 1 ELSE 0 END",
+            commandTimeout: 5, cancellationToken: limite.Token)) == 1;
+        var consultaSucursales = tieneLoginSolo ? sql
+            .Replace("cuenta.user_email = @Username", "(cuenta.user_email = @Username AND ISNULL(cuenta.user_login_solo,0)=0)")
+            .Replace("u.user_email = @Username", "(u.user_email = @Username AND ISNULL(u.user_login_solo,0)=0)") : sql;
         var res = await connection.QueryAsync<CatalogoItemGenericoDto>(
-            new CommandDefinition(sql, new { Username = username.Trim() }, commandTimeout: 5, cancellationToken: limite.Token));
+            new CommandDefinition(consultaSucursales, new { Username = username.Trim() }, commandTimeout: 5, cancellationToken: limite.Token));
         return res.ToList();
     }
 
@@ -2295,6 +2309,21 @@ public class AuthService : IAuthService
         var escritura = usuario.Id > 0
             ? sql + "; IF @@ROWCOUNT=0 THROW 51012, 'No se pudo guardar el usuario.', 1; SET @UsuarioGuardado=@Id;"
             : sql + "; SET @UsuarioGuardado=CONVERT(int,SCOPE_IDENTITY());";
+        if (usuario.RolId == 2)
+        {
+            escritura = """
+                IF OBJECT_ID(N'dbo.VT_SUSCRIPCION_COMPRA', N'U') IS NOT NULL
+                    EXEC sys.sp_executesql N'
+                        DECLARE @Limite int;
+                        SELECT @Limite = CASE [Plan] WHEN ''gratuito'' THEN 1 WHEN ''consultorio'' THEN 1
+                            WHEN ''clinica'' THEN 3 WHEN ''hospital'' THEN 7 END + Extras
+                        FROM dbo.VT_SUSCRIPCION_COMPRA WITH(UPDLOCK,HOLDLOCK) WHERE IdEmpresa=@Empresa;
+                        IF @Limite IS NOT NULL AND (SELECT COUNT(*) FROM dbo.vt_usuarios
+                           WHERE idEmpresa=@Empresa AND user_tipouser_numero=2 AND user_estado=''A'' AND user_numero<>@Usuario) >= @Limite
+                           THROW 51000, ''Has alcanzado el límite de veterinarios de tu suscripción.'', 1;',
+                        N'@Empresa int,@Usuario int', @Empresa=@EmpresaUsuario,@Usuario=@Id;
+                """ + "\n" + escritura;
+        }
         if (empresaAdministrada.HasValue)
         {
             escritura = """
@@ -2353,7 +2382,7 @@ public class AuthService : IAuthService
     {
         if (idUser <= 0 || !await PuedeAdministrarUsuarioAsync(adminId, idUser)) return (false, "No autorizado.");
         if (string.IsNullOrWhiteSpace(nuevaClave) || nuevaClave.Length < 8) return (false, "La contraseña debe tener al menos 8 caracteres.");
-        var result = await _sql.ExecuteAsync("UPDATE u SET user_clave=@Clave,user_fechacambio=GETDATE() FROM vt_usuarios u WHERE u.user_numero=@IdUser AND " + AlcanceUsuarioAdministrado, new { Clave = _sql.HashPasswordSha1(nuevaClave), IdUser = idUser, Actor = adminId });
+        var result = await _sql.ExecuteAsync("UPDATE u SET user_clave=CASE WHEN NULLIF(RTRIM(u.user_clave_segura),'') IS NULL THEN @Clave ELSE '' END,user_clave_segura=CASE WHEN NULLIF(RTRIM(u.user_clave_segura),'') IS NULL THEN u.user_clave_segura ELSE @ClaveSegura END,user_fechacambio=GETDATE() FROM vt_usuarios u WHERE u.user_numero=@IdUser AND " + AlcanceUsuarioAdministrado, new { Clave = _sql.HashPasswordSha1(nuevaClave), ClaveSegura = SuperadministracionService.CrearHashClave(nuevaClave), IdUser = idUser, Actor = adminId });
         if (result <= 0) return (false, "No se pudo actualizar la contraseña.");
         _session.RevokeUser(idUser);
         await _sql.RegistrarBitacoraAsync($"Restablece contraseña del usuario {idUser}", adminId);

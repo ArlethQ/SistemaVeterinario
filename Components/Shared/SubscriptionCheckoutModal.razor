@@ -1,0 +1,46 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<dialog class="checkout-dialog" @ref="_dialog" aria-labelledby="checkout-modal-title" aria-describedby="checkout-modal-description">
+    <header class="checkout-modal-header">
+        <div class="checkout-modal-brand"><img src="/favicon.png" alt="" /><div><span>e-ForVets · Suscripciones</span><h2 id="checkout-modal-title">Contrata tu plan</h2><p id="checkout-modal-description">Completa tus datos para crear una nueva veterinaria.</p></div></div>
+        <button class="checkout-modal-close" type="button" aria-label="Cerrar ventana" data-checkout-close disabled="@_ocupado" @onclick="CerrarAsync"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+    </header>
+    <div class="checkout-modal-body">
+        <SubscriptionCheckout PlanInicial="@PlanInicial" OnClose="CerrarAsync" OnBusyChanged="CambiarOcupado" />
+    </div>
+</dialog>
+
+@code {
+    [Parameter, EditorRequired] public string PlanInicial { get; set; } = "gratuito";
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private ElementReference _dialog;
+    private IJSObjectReference? _modulo;
+    private bool _ocupado;
+    private bool _cerrado;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        _modulo = await JS.InvokeAsync<IJSObjectReference>("import", "./js/subscription-checkout.js");
+        await _modulo.InvokeVoidAsync("abrir", _dialog);
+    }
+
+    private void CambiarOcupado(bool ocupado) => _ocupado = ocupado;
+
+    private async Task CerrarAsync()
+    {
+        if (_ocupado || _cerrado) return;
+        _cerrado = true;
+        if (_modulo is not null) await _modulo.InvokeVoidAsync("cerrar", _dialog);
+        await OnClose.InvokeAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_modulo is null) return;
+        try { await _modulo.DisposeAsync(); }
+        catch (JSDisconnectedException) { }
+    }
+}

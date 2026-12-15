@@ -805,6 +805,16 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 const string insertSql = @"
                     SET XACT_ABORT ON;
                     BEGIN TRANSACTION;
+                    IF OBJECT_ID(N'dbo.VT_SUSCRIPCION_COMPRA', N'U') IS NOT NULL
+                    BEGIN
+                        DECLARE @EmpresaLimite int = " + EmpresaPadron + @";
+                        EXEC sys.sp_executesql N'
+                            IF EXISTS (SELECT 1 FROM dbo.VT_SUSCRIPCION_COMPRA WITH (UPDLOCK,HOLDLOCK)
+                                WHERE IdEmpresa=@Empresa AND [Plan]=''gratuito'')
+                               AND (SELECT COUNT(*) FROM dbo.vt_pacientes WHERE idEmpresa=@Empresa) >= 20
+                                THROW 51000, ''El plan Gratuito permite hasta 20 pacientes. Mejora tu suscripción.'', 1;',
+                            N'@Empresa int', @Empresa=@EmpresaLimite;
+                    END;
                     INSERT INTO vt_pacientes (
                         mas_idcliente, mas_nombre, mas_sexo, mas_castrado, mas_especie, mas_tipo_sangre,
                         mas_raza, mas_otros, mas_fechanace, mas_observacion, mas_estado,
@@ -3465,7 +3475,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             TipoMedico = usuario.UserTipoMedico.Trim(),
             Observaciones = usuario.UserObservaciones.Trim(),
             Estado = usuario.UserEstado == "I" ? "I" : "A",
-            Clave = _db.HashPasswordSha1(usuario.UserClave)
+            Clave = _db.HashPasswordSha1(usuario.UserClave),
+            ClaveSegura = string.IsNullOrWhiteSpace(usuario.UserClave) ? null : SuperadministracionService.CrearHashClave(usuario.UserClave)
         };
 
         int filas;
@@ -3501,7 +3512,9 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     WHERE user_numero = @IdUsuario AND idEmpresa = @IdEmpresa;"
                 : @"
                     UPDATE vt_usuarios
-                    SET user_nombre = @Nombre, user_login = @Login, user_clave = @Clave,
+                    SET user_nombre = @Nombre, user_login = @Login,
+                        user_clave = CASE WHEN NULLIF(RTRIM(user_clave_segura),'') IS NULL THEN @Clave ELSE '' END,
+                        user_clave_segura = CASE WHEN NULLIF(RTRIM(user_clave_segura),'') IS NULL THEN user_clave_segura ELSE @ClaveSegura END,
                         user_iniciales = @Iniciales, user_email = @Email, user_celular = @Celular,
                         user_convensional = @Convencional, user_cedula = @Cedula,
                         user_tipouser_numero = @TipoUsuario, user_esp_numero = @Especialidad,

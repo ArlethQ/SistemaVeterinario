@@ -13,25 +13,37 @@
         <table class="plans-table">
             <thead><tr><th scope="col">Función</th>@foreach (var plan in Plans) { <th scope="col" class="@(plan.Highlight ? "highlight" : null)">@if (plan.Highlight) { <span class="recommended">Más completo</span> }<strong>@plan.Name</strong><span class="price">@plan.Price</span><small>@plan.PriceCaption</small></th> }</tr></thead>
             <tbody>
-                @foreach (var feature in Features)
+                @foreach (var feature in Features.Where(f => CatalogoSuscripciones.PetshopDisponible || f.Name != "Petshop"))
                 {
                     <tr><th scope="row"><span class="feature-mark">@feature.Icon</span>@feature.Name</th>@for (var i = 0; i < feature.Values.Length; i++) { var value = feature.Values[i]; <td class="@(Plans[i].Highlight ? "highlight" : null)"><span class="feature-value @(value == "—" ? "unavailable" : null)">@value</span></td> }</tr>
                 }
             </tbody>
-            <tfoot><tr><th></th>@foreach (var plan in Plans) { <td class="@(plan.Highlight ? "highlight" : null)"><a href="@ActionHref" class="plan-action">@ActionText</a></td> }</tr></tfoot>
+            <tfoot><tr><th></th>@foreach (var plan in Plans) { <td class="@(plan.Highlight ? "highlight" : null)"><button type="button" class="plan-action" @onclick="() => AbrirPlan(plan)">@ActionText</button></td> }</tr></tfoot>
         </table>
     </div>
     <div class="addons">
-        <div class="addons-copy"><span>Complementos opcionales</span><strong>Amplía el plan Hospital según tu operación</strong></div>
-        <article><span class="addon-icon">🛍️</span><div><strong>Petshop</strong><small>Gestión para el área comercial.</small></div><b>$10<small>/mes</small></b></article>
+        <div class="addons-copy"><span>Complementos opcionales</span><strong>Amplía tu plan según tu operación</strong></div>
+        @if (CatalogoSuscripciones.PetshopDisponible)
+        {
+            <article><span class="addon-icon">🛍️</span><div><strong>Petshop</strong><small>Gestión para el área comercial.</small></div><b>$10<small>/mes</small></b></article>
+        }
+        <article><div><strong>e-Bravus</strong><small>Inventario, caja y contabilidad.</small></div><b>$30<small>/mes</small></b></article>
+        <article><div><strong>Usuario adicional</strong><small>Amplía tu equipo.</small></div><b>$5<small>/mes</small></b></article>
     </div>
-    <p class="plans-note">* Condiciones de uso comercial aplicables. Los valores mostrados no incluyen impuestos.</p>
+    <p class="plans-note">* Condiciones de uso comercial aplicables. Los valores mostrados son los totales mensuales.</p>
 </section>
+
+@if (_planSeleccionado is not null)
+{
+    <SubscriptionCheckoutModal @key="_planSeleccionado" PlanInicial="@_planSeleccionado" OnClose="CerrarPlan" />
+}
 
 @code {
     [Parameter] public bool ShowHeading { get; set; } = true;
-    [Parameter] public string ActionHref { get; set; } = "/registro";
     [Parameter] public string ActionText { get; set; } = "Seleccionar";
+    private string? _planSeleccionado;
+    private void AbrirPlan(Plan plan) => _planSeleccionado = CatalogoSuscripciones.Planes.First(p => p.Nombre == plan.Name).Codigo;
+    private void CerrarPlan() => _planSeleccionado = null;
     private const string HeadingId = "planes-eforvets-title";
     private sealed record Plan(string Name, string Price, string PriceCaption, bool Highlight = false);
     private sealed record Feature(string Icon, string Name, string[] Values);
@@ -42,11 +54,13 @@
         new("◷", "Agendamiento de citas", ["Sí", "Sí", "Sí", "Sí"]),
         new("✚", "Vacunas y recordatorios", ["Sí", "Sí", "Sí", "Sí"]),
         new("▤", "Historia clínica completa", ["Sí", "Sí", "Sí", "Sí"]),
-        new("♟", "Múltiples veterinarios", ["—", "—", "3", "7 + 1 administrador"]),
+        new("♟", "Múltiples veterinarios", ["1", "1", "3", "7 + 1 administrador"]),
         new("🏥", "Hospitalización, kardex, cirugías y rondas médicas", ["—", "—", "Sí", "Sí"]),
         new("✓", "Consentimientos y control de internados", ["—", "—", "Sí", "Sí"]),
         new("♡", "e-ForPets", ["Sí", "Sí", "Sí", "Sí"]),
         new("✦", "Reportes médicos avanzados + IA", ["—", "Sí", "Sí", "Sí"]),
-        new("▧", "Facturación electrónica e-Fact", ["5 documentos", "5 documentos", "Ilimitada", "Ilimitada"])
+        new("▧", "Facturación electrónica e-Fact", ["5 documentos", "5 documentos/mes", "Ilimitada", "Ilimitada"]),
+        new("•", "Petshop", ["-", "-", "-", "Sí"]),
+        new("•", "e-Bravus (inventario, caja y contabilidad)", ["-", "-", "-", "Sí"])
     ];
 }

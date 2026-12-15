@@ -1,0 +1,157 @@
+@inject SuscripcionesService Servicio
+@inject NavigationManager Nav
+@inject ILogger<SubscriptionCheckout> Logger
+
+@if (_compra is Guid compra)
+{
+    <div class="checkout-result" role="status">
+        <span class="checkout-result-icon"><i class="bi @(_estado == "Solicitada" ? "bi-check-circle" : "bi-clock")" aria-hidden="true"></i></span>
+        <h3>@(_estado == "Solicitada" ? "Solicitud recibida" : "Compra pendiente")</h3>
+        <p>@(_estado == "Solicitada" ? "Un administrador revisará el alta de tu nueva veterinaria." : "Aún no tenemos confirmación de pago. Puedes comprobar su estado.")</p>
+        <p>Enviaremos la confirmación y los avisos de tu suscripción al correo registrado: <strong>@_modelo.Correo</strong>.</p>
+        @if (_estado == "Pendiente")
+        {
+            <a class="checkout-submit" href="@($"/api/pagomedios/notificacion-suscripcion?purchase={compra:N}")">Verificar pago</a>
+        }
+        @if (OnClose.HasDelegate)
+        {
+            <button class="checkout-secondary" type="button" @onclick="OnClose">Volver a los planes</button>
+        }
+        else
+        {
+            <a class="checkout-secondary" href="/#planes">Volver a los planes</a>
+        }
+    </div>
+}
+else
+{
+    <form class="checkout-form @(Compacto ? "checkout-compact" : "")" @onsubmit="ComprarAsync" @onsubmit:preventDefault>
+        <div class="checkout-fields">
+            <fieldset disabled="@_guardando">
+                <div class="checkout-field-title"><span>01</span><div><h3>Plan y veterinaria</h3><p>Registra los datos de tu nueva empresa.</p></div></div>
+                <div class="checkout-grid">
+                    <label class="checkout-field checkout-full">
+                        <span>Plan mensual</span>
+                        <select @bind="_modelo.Plan" @bind:after="CambiarPlan">
+                            @foreach (var p in CatalogoSuscripciones.Planes)
+                            {
+                                <option value="@p.Codigo">@p.Nombre · $@p.Precio.ToString("0.00")/mes</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="checkout-field"><span>Nombre de la veterinaria *</span><input required maxlength="200" placeholder="Nombre comercial" @bind="_modelo.Empresa" /></label>
+                    <label class="checkout-field"><span>RUC de la veterinaria <small>(opcional)</small></span><input maxlength="13" inputmode="numeric" placeholder="13 dígitos" @bind="_modelo.Ruc" /></label>
+                    <label class="checkout-field checkout-full"><span>Nombre del administrador *</span><input required maxlength="150" autocomplete="name" placeholder="Nombre y apellido" @bind="_modelo.Contacto" /></label>
+                    <label class="checkout-field"><span>Correo electrónico *</span><input required type="email" maxlength="200" autocomplete="email" placeholder="correo@ejemplo.com" @bind="_modelo.Correo" /></label>
+                    <label class="checkout-field"><span>Teléfono *</span><input required type="tel" maxlength="30" autocomplete="tel" placeholder="Número de contacto" @bind="_modelo.Telefono" /></label>
+                    <label class="checkout-field checkout-full"><span>Usuario de acceso <small>(opcional)</small></span><input maxlength="200" autocomplete="username" placeholder="Déjalo vacío para usar tu correo" @bind="_modelo.UsuarioAdministrador" /><small>Si tu correo ya pertenece a otra cuenta, elige un usuario diferente. Los avisos seguirán llegando a tu correo.</small></label>
+                    <label class="checkout-field"><span>Contraseña *</span><input required type="password" minlength="8" maxlength="128" autocomplete="new-password" placeholder="Mínimo 8 caracteres" @bind="_clave" /></label>
+                    <label class="checkout-field"><span>Confirmar contraseña *</span><input required type="password" minlength="8" maxlength="128" autocomplete="new-password" placeholder="Repite tu contraseña" @bind="_confirmacion" /></label>
+                    <small class="checkout-full text-muted">Podrás ingresar con tu usuario de acceso y contraseña cuando tu veterinaria esté activa.</small>
+                </div>
+                @if (Plan.Nivel > 0)
+                {
+                    <div class="checkout-field-title"><span>02</span><div><h3>Datos de facturación</h3><p>Identificación y dirección del comprador.</p></div></div>
+                    <div class="checkout-grid">
+                        <label class="checkout-field"><span>Cédula o RUC *</span><input required maxlength="13" inputmode="numeric" placeholder="Identificación" @bind="_modelo.Documento" /></label>
+                        <label class="checkout-field"><span>Dirección de facturación *</span><input required maxlength="200" autocomplete="street-address" placeholder="Dirección" @bind="_modelo.Direccion" /></label>
+                    </div>
+                    <div class="checkout-field-title"><span>03</span><div><h3>Complementos opcionales</h3><p>Amplía el plan según las necesidades de tu equipo.</p></div></div>
+                    <div class="checkout-grid">
+                        <label class="checkout-field checkout-full"><span>Usuarios adicionales <small>· $5/mes por usuario</small></span><input type="number" min="0" max="100" required @bind="_modelo.Extras" /></label>
+                        @if (Plan.Nivel < 3)
+                        {
+                            @if (CatalogoSuscripciones.PetshopDisponible)
+                            {
+                                <label class="checkout-addon"><input type="checkbox" @bind="_modelo.Petshop" /><span><strong>Petshop</strong><small>+$10/mes</small></span></label>
+                            }
+                            <label class="checkout-addon @(CatalogoSuscripciones.PetshopDisponible ? "" : "checkout-full")"><input type="checkbox" @bind="_modelo.Contax" /><span><strong>e-Bravus</strong><small>+$30/mes</small></span></label>
+                        }
+                    </div>
+                }
+            </fieldset>
+        </div>
+        <aside class="checkout-summary" aria-label="Resumen de la contratación">
+            <span class="checkout-eyebrow">Resumen de contratación</span>
+            <div class="checkout-plan"><span class="checkout-plan-icon"><i class="bi bi-patch-check" aria-hidden="true"></i></span><div><h3>@Plan.Nombre</h3><small>Plan mensual e-ForVets</small></div></div>
+            <ul class="checkout-benefits">
+                <li><i class="bi bi-check-circle" aria-hidden="true"></i> @(Plan.Pacientes?.ToString() ?? "Pacientes ilimitados") @(Plan.Pacientes.HasValue ? "pacientes" : "")</li>
+                <li><i class="bi bi-check-circle" aria-hidden="true"></i> @Plan.Veterinarios veterinario(s) incluidos</li>
+                <li><i class="bi bi-check-circle" aria-hidden="true"></i> @(Plan.Documentos is null ? "Facturación ilimitada" : $"{Plan.Documentos} documentos incluidos")</li>
+            </ul>
+            <dl class="checkout-breakdown">
+                <div><dt>Plan @Plan.Nombre</dt><dd>$@Plan.Precio.ToString("0.00")</dd></div>
+                @if (_modelo.Extras > 0) { <div><dt>Usuarios adicionales (@_modelo.Extras)</dt><dd>$@((_modelo.Extras * 5m).ToString("0.00"))</dd></div> }
+                @if (CatalogoSuscripciones.PetshopDisponible && _modelo.Petshop) { <div><dt>Petshop</dt><dd>$10.00</dd></div> }
+                @if (_modelo.Contax) { <div><dt>e-Bravus</dt><dd>$30.00</dd></div> }
+            </dl>
+            <div class="checkout-total" aria-live="polite"><span>Total mensual</span><strong>$@Total.ToString("0.00")</strong><small>USD</small></div>
+            @if (_error is not null) { <div class="checkout-error" role="alert">@_error</div> }
+            <button class="checkout-submit" type="submit" disabled="@_guardando">@(_guardando ? "Procesando..." : Plan.Nivel == 0 ? "Solicitar cuenta gratuita" : "Continuar al pago") <i class="bi bi-arrow-right" aria-hidden="true"></i></button>
+            @if (OnClose.HasDelegate)
+            {
+                <button class="checkout-secondary" type="button" disabled="@_guardando" @onclick="OnClose">Cancelar</button>
+            }
+            <p class="checkout-note"><i class="bi bi-shield-check" aria-hidden="true"></i> @(Plan.Nivel == 0 ? "Sin pago ni tarjeta requerida." : "El pago se realiza a través de Pagomedios.")</p>
+        </aside>
+    </form>
+}
+
+@code {
+    [Parameter] public string? PlanInicial { get; set; }
+    [Parameter] public bool Compacto { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<bool> OnBusyChanged { get; set; }
+
+    private CompraSuscripcion _modelo = new() { Plan = "gratuito" };
+    private string? _estado, _error;
+    private Guid? _compra;
+    private bool _guardando;
+    private string _clave = "", _confirmacion = "";
+    private PlanVeterinaria Plan => CatalogoSuscripciones.Obtener(_modelo.Plan);
+    private decimal Total => Plan.Precio + (_modelo.Extras * 5m) + (CatalogoSuscripciones.PetshopDisponible && _modelo.Petshop ? 10m : 0m) + (_modelo.Contax ? 30m : 0m);
+
+    protected override void OnInitialized()
+    {
+        if (CatalogoSuscripciones.Planes.Any(p => p.Codigo == PlanInicial)) _modelo.Plan = PlanInicial!;
+        CambiarPlan();
+    }
+
+    private void CambiarPlan()
+    {
+        if (!CatalogoSuscripciones.PetshopDisponible) _modelo.Petshop = false;
+        if (Plan.Nivel == 0) _modelo.Extras = 0;
+        if (Plan.Nivel is 0 or 3) { _modelo.Petshop = false; _modelo.Contax = false; }
+    }
+
+    private async Task ComprarAsync()
+    {
+        if (_guardando) return;
+        _guardando = true;
+        _error = null;
+        try
+        {
+            await OnBusyChanged.InvokeAsync(true);
+            var resultado = await Servicio.ComprarAsync(_modelo, new Uri(Nav.BaseUri), _clave, _confirmacion);
+            _clave = _confirmacion = "";
+            if (!string.IsNullOrWhiteSpace(resultado.Url))
+            {
+                Nav.NavigateTo(resultado.Url, forceLoad: true);
+                return;
+            }
+            _compra = resultado.Id;
+            _estado = Plan.Nivel == 0 ? "Solicitada" : "Pendiente";
+        }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error al iniciar suscripción.");
+            _error = "No se pudo procesar la solicitud. Intenta nuevamente.";
+        }
+        finally
+        {
+            _guardando = false;
+            await OnBusyChanged.InvokeAsync(false);
+        }
+    }
+}

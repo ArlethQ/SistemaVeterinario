@@ -1,8 +1,44 @@
 @page "/registro"
 @layout Layout.PublicLayout
+@inject SuscripcionesService Servicio
+@inject ILogger<Registro> Logger
 
-<PageTitle>Crear cuenta | e-ForVets</PageTitle>
-<AuthPageShell Title="Solicita tu cuenta" Description="El acceso es administrado por personal autorizado.">
-    <div class="info-message" role="status">Las cuentas deben ser creadas por un administrador autorizado. Solicita el acceso al administrador del sistema.</div>
-    <p class="account-footer"><a href="/login"><i class="bi bi-arrow-left" aria-hidden="true"></i> Volver a iniciar sesión</a></p>
+<PageTitle>Contratar plan | e-ForVets</PageTitle>
+<AuthPageShell Title="Crea tu veterinaria" Description="Selecciona un plan y registra los datos de tu nueva empresa.">
+    @if (Compra is not null)
+    {
+        <div class="info-message" role="status">
+            @(_estado switch {
+                "Solicitada" => "Solicitud gratuita recibida. Te avisaremos por correo electrónico cuando tu veterinaria esté activa.",
+                "Pagada" or "Provisionando" => "Pago confirmado. Prepararemos tu nueva veterinaria y te enviaremos la confirmación al correo registrado.",
+                "Activa" => "Tu empresa está activa. Ingresa con tu usuario de acceso y contraseña. Recibirás el usuario en tu correo registrado.",
+                "Pendiente" => "La compra aún no tiene un pago confirmado.",
+                _ => "No se encontró la solicitud."
+            })
+        </div>
+        @if (_estado == "Pendiente")
+        {
+            <a class="btn btn-outline-primary w-100 mt-3" href="@($"/api/pagomedios/notificacion-suscripcion?purchase={Compra}")">Verificar pago</a>
+        }
+    }
+    else
+    {
+        <SubscriptionCheckout @key="Codigo" PlanInicial="@Codigo" Compacto="true" />
+    }
+    <p class="account-footer"><a href="/login">Volver a iniciar sesión</a></p>
 </AuthPageShell>
+
+@code {
+    [SupplyParameterFromQuery(Name="plan")] public string? Codigo { get; set; }
+    [SupplyParameterFromQuery(Name="compra")] public string? Compra { get; set; }
+    private string? _estado;
+    protected override async Task OnParametersSetAsync()
+    {
+        _estado = null;
+        if (Compra is not null && Guid.TryParseExact(Compra,"N",out var id))
+        {
+            try { _estado = await Servicio.EstadoPublicoAsync(id); }
+            catch (Exception ex) { Logger.LogWarning(ex,"No se pudo consultar estado de suscripción."); }
+        }
+    }
+}

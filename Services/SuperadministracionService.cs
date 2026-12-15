@@ -11,6 +11,8 @@ public sealed class SuperadministracionService(ISqlDataService sql, SessionState
 {
     private static readonly PasswordHasher<string> Claves = new();
 
+    internal static string CrearHashClave(string clave) => Claves.HashPassword(string.Empty, clave);
+
     internal static bool VerificarClave(string correo, string? hash, string clave) =>
         !string.IsNullOrEmpty(hash) && Claves.VerifyHashedPassword(correo, hash, clave) != PasswordVerificationResult.Failed;
 

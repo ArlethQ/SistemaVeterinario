@@ -1,0 +1,134 @@
+@page "/administracion/suscripciones"
+@using Simetric.Services.EContax
+@inject SuscripcionesService Servicio
+@inject SessionStateService Session
+@inject EContaxOrganizacionService Organizacion
+@inject ILogger<SuscripcionesAdministracion> Logger
+
+<PageTitle>Suscripciones | Superadministración</PageTitle>
+<div class="container-fluid py-3">
+    <div class="d-flex align-items-center justify-content-between mb-3">
+        <div><small class="text-primary fw-bold">ADMINISTRACIÓN COMERCIAL</small><h1 class="h3">Suscripciones nuevas</h1><p class="text-muted">Revisa las contrataciones y crea únicamente empresas nuevas.</p></div>
+        <button class="btn btn-outline-primary" @onclick="CargarAsync" disabled="@_ocupado">Actualizar</button>
+    </div>
+    @if (_mensaje is not null) { <div class="alert @(_error ? "alert-danger" : "alert-success")" role="status">@_mensaje</div> }
+    @if (_autorizado)
+    {
+        <div class="card table-responsive"><table class="table align-middle mb-0">
+            <thead><tr><th>Veterinaria / contacto</th><th>Plan</th><th>Mensualidad</th><th>Estado</th><th>BackOffice</th><th>Acción</th></tr></thead>
+            <tbody>
+                @foreach (var c in _compras)
+                {
+                    <tr @key="c.Id"><td><strong>@c.Empresa</strong><small class="d-block text-muted">@c.Contacto · @c.Correo</small></td>
+                        <td>@CatalogoSuscripciones.Obtener(c.Plan).Nombre
+                            @if (c.Extras > 0) { <small class="d-block">+ @c.Extras usuarios</small> }
+                            @if (c.Petshop) { <small class="d-block">+ Petshop</small> }
+                            @if (c.Contax) { <small class="d-block">+ e-Bravus</small> }
+                        </td><td>$@c.Total.ToString("0.00")</td><td>@c.Estado</td>
+                        <td>@(c.Total==0 ? "No aplica" : c.BackOfficeRegistrado ? "Registrado" : c.PagadaUtc is null ? "Sin pago" : "Pendiente")</td>
+                        <td>
+                            @if (c.Estado is "Pagada" or "Solicitada") { <button class="btn btn-sm btn-primary" disabled="@_ocupado" @onclick="()=>Seleccionar(c)">Activar veterinaria</button> }
+                            else if(c.Estado=="Pendiente") { <button class="btn btn-sm btn-outline-primary" disabled="@_ocupado" @onclick="()=>VerificarAsync(c.Id)">Verificar pago</button> }
+                            else if(c.IdEmpresa is not null && !c.TieneAdministrador)
+                            {
+                                <button class="btn btn-sm btn-primary" disabled="@_ocupado" @onclick="()=>Seleccionar(c)">Completar administrador</button>
+                                @if (c.Plan=="gratuito" && c.Estado=="Activa")
+                                {
+                                    <button class="btn btn-sm btn-outline-secondary" disabled="@_ocupado" @onclick="()=>ReabrirAsync(c.Id)">Regresar a solicitada</button>
+                                }
+                            }
+                            else if(c.IdEmpresa is not null) { <a href="/administracion/empresas" class="btn btn-sm btn-outline-primary">Administrar usuarios</a> }
+                            else if(c.Estado=="Provisionando") { <span class="text-warning">Revisar alta antes de reintentar</span> }
+                        </td>
+                    </tr>
+                }
+                @if (_compras.Count==0) { <tr><td colspan="6" class="text-center text-muted py-4">No hay solicitudes registradas.</td></tr> }
+            </tbody>
+        </table></div>
+    }
+    @if(_seleccion is not null)
+    {
+        <div class="card card-body mt-3">
+            <h5>Confirmar alta de @_seleccion.Empresa</h5>
+            <p>El administrador será @_seleccion.Contacto. Los avisos se enviarán a @_seleccion.Correo. Si la empresa ya existe por esta solicitud, se conservará su matriz.</p>
+            @if (!_seleccion.TieneAdministrador)
+            {
+                <label class="form-label">Usuario de acceso del administrador</label>
+                <input class="form-control mb-2" maxlength="200" autocomplete="off" @bind="_usuarioAdministrador" />
+                @if (_seleccion.CorreoOcupado)
+                {
+                    <p class="text-muted small">El correo ya está registrado en el sistema. Usa un usuario único; no se modificará la cuenta existente.</p>
+                }
+            }
+            @if (!_seleccion.TieneClaveAdministrador && !_seleccion.TieneAdministrador)
+            {
+                <label class="form-label">Contraseña temporal para esta solicitud anterior</label>
+                <input class="form-control mb-3" type="password" minlength="8" maxlength="128" autocomplete="new-password" @bind="_claveTemporal" />
+            }
+            <div class="d-flex gap-2"><button class="btn btn-primary" disabled="@_ocupado" @onclick="ActivarAsync">Confirmar alta</button><button class="btn btn-outline-secondary" disabled="@_ocupado" @onclick="()=>_seleccion=null">Cancelar</button></div>
+        </div>
+    }
+</div>
+
+@code {
+    private IReadOnlyList<CompraSuscripcion> _compras=[];
+    private CompraSuscripcion? _seleccion;
+    private bool _autorizado,_ocupado,_error;
+    private string? _mensaje;
+    private string _claveTemporal = "";
+    private string _usuarioAdministrador = "";
+    protected override Task OnInitializedAsync()=>CargarAsync();
+    private async Task CargarAsync()
+    {
+        try { _autorizado=await Session.PuedeAdministrarEmpresasAsync(); if(_autorizado) _compras=await Servicio.ListarAdministracionAsync(Session); }
+        catch(Exception ex) { Fallo(ex); }
+    }
+    private void Seleccionar(CompraSuscripcion c)
+    {
+        _seleccion=c; _claveTemporal="";
+        _usuarioAdministrador=c.UsuarioAdministrador ?? c.Correo;
+        if(c.CorreoOcupado && string.Equals(_usuarioAdministrador,c.Correo,StringComparison.OrdinalIgnoreCase))
+            _usuarioAdministrador=$"vet-{c.Id.ToString("N")[..8]}";
+    }
+    private async Task ActivarAsync()
+    {
+        if(_ocupado || _seleccion is null)return;
+        if (!_seleccion.TieneAdministrador && string.IsNullOrWhiteSpace(_usuarioAdministrador))
+        {
+            _error=true; _mensaje="Define un usuario de acceso."; return;
+        }
+        if (!_seleccion.TieneClaveAdministrador && !_seleccion.TieneAdministrador && _claveTemporal.Length < 8)
+        {
+            _error=true; _mensaje="Define una contraseña de al menos 8 caracteres."; return;
+        }
+        _ocupado=true;
+        try { await Servicio.CrearNuevaEmpresaAsync(_seleccion.Id,Session,Organizacion,_claveTemporal,_usuarioAdministrador); _seleccion=null; _mensaje="Veterinaria y administrador activos. Puede ingresar con su usuario y contraseña."; _error=false; await CargarAsync(); }
+        catch(Microsoft.Data.SqlClient.SqlException ex) when(ex.Number==51022)
+        { _error=true; _mensaje="El usuario de acceso ya está registrado. Elige otro usuario; no necesitas cambiar el correo."; }
+        catch(Exception ex) { Fallo(ex); await CargarAsync(); }
+        finally { _ocupado=false; _claveTemporal=""; }
+    }
+    private async Task VerificarAsync(Guid id)
+    {
+        if(_ocupado || !await Session.PuedeAdministrarEmpresasAsync())return;
+        _ocupado=true;
+        try { _mensaje=await Servicio.ConfirmarAsync(id) ? "Pago confirmado." : "Pago aún no confirmado."; _error=false; await CargarAsync(); }
+        catch(Exception ex){Fallo(ex);}
+        finally{_ocupado=false;}
+    }
+    private async Task ReabrirAsync(Guid id)
+    {
+        if(_ocupado || !await Session.PuedeAdministrarEmpresasAsync())return;
+        _ocupado=true;
+        try
+        {
+            var resultado=await Servicio.ReabrirSolicitudGratuitaAsync(id,Session);
+            _error=!resultado.Exito;
+            _mensaje=resultado.Mensaje;
+            await CargarAsync();
+        }
+        catch(Exception ex) { Fallo(ex); }
+        finally { _ocupado=false; }
+    }
+    private void Fallo(Exception ex){Logger.LogError(ex,"Operación de suscripción no completada.");_error=true;_mensaje="No se pudo completar la operación. Revisa la solicitud antes de volver a intentarlo.";}
+}

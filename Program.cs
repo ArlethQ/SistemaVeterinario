@@ -185,8 +185,13 @@ builder.Services.AddScoped<ProductCategoryService>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<TipoClienteService>();
 builder.Services.AddScoped<ClienteService>();
-builder.Services.AddScoped<PagoService>();
+// Pagomedios consume una API externa también desde controladores y workers sin circuito Blazor.
+builder.Services.AddHttpClient<PagoService>(client => client.Timeout = TimeSpan.FromSeconds(60));
 builder.Services.AddScoped<RecargasDocumentosService>();
+builder.Services.AddScoped<SuscripcionesService>();
+builder.Services.AddScoped<SuscripcionesCorreoService>();
+builder.Services.AddHostedService<SuscripcionesCorreoWorker>();
+builder.Services.AddHostedService<SuscripcionesBackOfficeWorker>();
 builder.Services.AddHostedService<ConciliacionTransferenciasDocumentos>();
 builder.Services.AddScoped<IUsuarioService, UsuarioService>();
 builder.Services.AddScoped<IEmpresaVeterinariaActual, EmpresaVeterinariaActual>();

@@ -2,6 +2,7 @@
 @using Microsoft.AspNetCore.Authorization
 @inject SessionStateService Session
 @inject IAuthService AuthService
+@inject SuscripcionesService Suscripciones
 @inject NavigationManager Navigation
 @inject ILogger<AuthorizedRouteView> Logger
 @inject IJSRuntime JS
@@ -117,6 +118,8 @@ else
             try
             {
                 permisos = await AuthService.ObtenerPermisosNavegacionAsync(ruta);
+                if (!EsPaginaDeSuperadministracion(destino.PageType) && await Suscripciones.ActualAsync(Session) is { } suscripcion)
+                    permisos = permisos.ConSuscripcion(suscripcion);
             }
             catch (Exception ex)
             {
@@ -163,7 +166,7 @@ else
 
     private static bool EsPaginaDeSuperadministracion(Type pageType) =>
         pageType == typeof(Pages.SeleccionarContexto) || pageType == typeof(Pages.InicioSuperadministracion) ||
-        pageType == typeof(Pages.EmpresasAdministracion) ||
+        pageType == typeof(Pages.EmpresasAdministracion) || pageType == typeof(Pages.SuscripcionesAdministracion) ||
         pageType == typeof(Pages.Superadministradores);
 
     private string RutaDePermiso()

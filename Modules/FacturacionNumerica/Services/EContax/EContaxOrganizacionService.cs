@@ -256,7 +256,7 @@ WHERE [estado_menu] = 1;");
         });
     }
 
-    public async Task<int> CrearEmpresaAsync(EContaxEmpresaCreateDto dto)
+    public async Task<int> CrearEmpresaAsync(EContaxEmpresaCreateDto dto, Func<AppDbContext, int, Task>? completarAlta = null)
     {
         if (_tenantService.EmpresasGestionadasPorPlataforma &&
             (_autorizarCreacionEmpresa is null || !await _autorizarCreacionEmpresa()))
@@ -326,6 +326,7 @@ WHERE [estado_menu] = 1;");
             await context.SaveChangesAsync();
             await context.Database.ExecuteSqlRawAsync(MatrizEmpresa.PrepararContabilidadSql,
                 new Microsoft.Data.SqlClient.SqlParameter("@EmpresaMatriz", nuevoId));
+            if (completarAlta is not null) await completarAlta(context, nuevoId);
             await transaction.CommitAsync();
             return nuevoId;
         });

@@ -1,10 +1,38 @@
 @page "/suscripciones"
+@inject SuscripcionesService Servicio
+@inject SessionStateService Sesion
+@inject ILogger<SuscripcionesVeterinaria> Logger
 <PageTitle>Planes y suscripciones | e-ForVets</PageTitle>
-
 <div class="subscriptions-page container-fluid py-3">
     <div class="subscriptions-titlebar shadow-sm">
-        <div><span>CONFIGURACIÓN COMERCIAL</span><h4>Planes y suscripciones</h4><p>Consulta las funciones disponibles para cada nivel de servicio de e-ForVets.</p></div>
-        <a href="/contabilidad" class="btn btn-sm btn-light fw-semibold">Ir a Contabilidad</a>
+        <div><span>CONFIGURACIÓN COMERCIAL</span><h4>Mi suscripción</h4><p>Consulta tu plan y los beneficios de tu empresa.</p></div>
     </div>
-    <div class="subscriptions-content"><SubscriptionPlansTable ActionHref="/registro" ActionText="Solicitar plan" /></div>
+    @if (_actual is not null)
+    {
+        var plan=CatalogoSuscripciones.Obtener(_actual.Plan);
+        <div class="card card-body my-3">
+            <div class="row g-3">
+                <div class="col-md-3"><small>Plan actual</small><h4>@plan.Nombre</h4></div>
+                <div class="col-md-3"><small>Mensualidad</small><h4>$@_actual.Total.ToString("0.00")</h4></div>
+                <div class="col-md-3"><small>Estado</small><h4>@(_actual.VigenciaHasta is DateTime fin && fin <= DateTime.UtcNow ? "Vencida" : _actual.Estado)</h4></div>
+                <div class="col-md-3"><small>Vigencia</small><h5>@(_actual.VigenciaHasta?.ToString("dd/MM/yyyy") ?? "Sin vencimiento")</h5></div>
+            </div>
+            <p class="mb-0">Pacientes: @(plan.Pacientes?.ToString() ?? "Ilimitados") · Veterinarios incluidos: @plan.Veterinarios · Usuarios adicionales: @_actual.Extras · e-Bravus: @(plan.Nivel==3 || _actual.Contax ? "Incluido" : "No contratado")</p>
+        </div>
+    }
+    else if (!_error)
+    {
+        <div class="alert alert-info mt-3">Tu empresa mantiene su acceso actual. No se ha contratado un nuevo plan.</div>
+    }
+    else { <div class="alert alert-warning">No se pudo consultar tu suscripción.</div> }
+    <div class="subscriptions-content"><SubscriptionPlansTable ActionText="Nueva veterinaria" /></div>
 </div>
+@code {
+    private CompraSuscripcion? _actual;
+    private bool _error;
+    protected override async Task OnInitializedAsync()
+    {
+        try { _actual=await Servicio.ActualAsync(Sesion); }
+        catch(Exception ex) { _error=true; Logger.LogWarning(ex,"No se pudo consultar la suscripción."); }
+    }
+}
