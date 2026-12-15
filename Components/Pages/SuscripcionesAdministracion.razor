@@ -25,7 +25,9 @@
                             @if (c.Petshop) { <small class="d-block">+ Petshop</small> }
                             @if (c.Contax) { <small class="d-block">+ e-Bravus</small> }
                         </td><td>$@c.Total.ToString("0.00")</td><td>@c.Estado</td>
-                        <td>@(c.Total==0 ? "No aplica" : c.BackOfficeRegistrado ? "Registrado" : c.PagadaUtc is null ? "Sin pago" : "Pendiente")</td>
+                        <td>@(c.Total == 0 ? "No aplica" : c.Estado == "Transferencia"
+                            ? (c.BackOfficeRegistrado ? "En revisión" : "Envío pendiente")
+                            : c.BackOfficeRegistrado ? "Registrado" : c.PagadaUtc is null ? "Sin pago" : "Envío pendiente")</td>
                         <td>
                             @if (c.Estado is "Pagada" or "Solicitada") { <button class="btn btn-sm btn-primary" disabled="@_ocupado" @onclick="()=>Seleccionar(c)">Activar veterinaria</button> }
                             else if(c.Estado is "Pendiente" or "Transferencia")
@@ -37,9 +39,12 @@
                                 <div class="d-flex flex-wrap gap-1">
                                     @if (c.Estado == "Pendiente")
                                     {
-                                        <button class="btn btn-sm btn-outline-primary" disabled="@_ocupado" @onclick="()=>VerificarAsync(c.Id)">Verificar pago</button>
+                                        <button class="btn btn-sm btn-outline-primary" disabled="@_ocupado" @onclick="()=>VerificarAsync(c.Id)">Verificar DeUna</button>
                                     }
-                                    <button class="btn btn-sm btn-success" disabled="@_ocupado" @onclick="()=>AprobarManualAsync(c.Id)">Aprobar pago</button>
+                                    else
+                                    {
+                                        <button class="btn btn-sm btn-outline-primary" disabled="@_ocupado" @onclick="()=>VerificarAsync(c.Id)">Consultar BackOffice</button>
+                                    }
                                 </div>
                             }
                             else if(c.IdEmpresa is not null && !c.TieneAdministrador)
@@ -96,15 +101,6 @@
         try { _autorizado=await Session.PuedeAdministrarEmpresasAsync(); if(_autorizado) _compras=await Servicio.ListarAdministracionAsync(Session); }
         catch(Exception ex) { Fallo(ex); }
     }
-    private async Task AprobarManualAsync(Guid id)
-    {
-        if (_ocupado) return;
-        _ocupado = true; _mensaje = null; _error = false;
-        try { await Servicio.AprobarPagoManualAsync(id, Session); _mensaje = "Pago aprobado manualmente. Ya puedes activar la veterinaria."; await CargarAsync(); }
-        catch (Exception ex) { Fallo(ex); }
-        finally { _ocupado = false; }
-    }
-
     private void Seleccionar(CompraSuscripcion c)
     {
         _seleccion=c; _claveTemporal="";
@@ -134,7 +130,18 @@
     {
         if(_ocupado || !await Session.PuedeAdministrarEmpresasAsync())return;
         _ocupado=true;
-        try { _mensaje=await Servicio.ConfirmarAsync(id) ? "Pago confirmado." : "Pago aún no confirmado."; _error=false; await CargarAsync(); }
+        try
+        {
+            await Servicio.ConfirmarAsync(id);
+            await CargarAsync();
+            _mensaje = _compras.FirstOrDefault(c => c.Id == id)?.Estado switch
+            {
+                "Pagada" or "Provisionando" or "Activa" => "Pago confirmado.",
+                "Rechazada" => "BackOffice rechazó la transferencia.",
+                _ => "Pago aún pendiente de confirmación."
+            };
+            _error = false;
+        }
         catch(Exception ex){Fallo(ex);}
         finally{_ocupado=false;}
     }

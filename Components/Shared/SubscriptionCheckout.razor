@@ -7,12 +7,16 @@
 {
     <div class="checkout-result" role="status">
         <span class="checkout-result-icon"><i class="bi @(_estado is "Solicitada" or "Pagada" or "Transferencia" ? "bi-check-circle" : "bi-clock")" aria-hidden="true"></i></span>
-        <h3>@(_estado == "Solicitada" ? "Solicitud recibida" : _estado == "Pagada" ? "Pago confirmado" : _estado == "Transferencia" ? "Comprobante recibido" : "Compra pendiente")</h3>
-        <p>@(_estado == "Solicitada" ? "Un administrador revisará el alta de tu nueva veterinaria." : _estado == "Pagada" ? "Tu pago fue confirmado. Prepararemos tu veterinaria y te avisaremos por correo." : _estado == "Transferencia" ? "Recibimos tu comprobante de transferencia. Revisaremos el pago y activaremos tu veterinaria." : "Aún no tenemos confirmación de pago. Puedes elegir un método de pago o comprobar su estado.")</p>
+        <h3>@(_estado == "Solicitada" ? "Solicitud recibida" : _estado == "Pagada" ? "Pago confirmado" : _estado == "Transferencia" ? "Transferencia en revisión" : "Compra pendiente")</h3>
+        <p>@(_estado == "Solicitada" ? "Un administrador revisará el alta de tu nueva veterinaria." : _estado == "Pagada" ? "Tu pago fue confirmado. Prepararemos tu veterinaria y te avisaremos por correo." : _estado == "Transferencia" ? (_transferenciaEnviada ? "BackOffice revisará tu comprobante." : "Guardamos tu comprobante y estamos reintentando su envío a BackOffice.") : "Aún no tenemos confirmación de pago. Puedes elegir un método de pago o comprobar su estado.")</p>
         <p>Enviaremos la confirmación y los avisos de tu suscripción al correo registrado: <strong>@_modelo.Correo</strong>.</p>
         @if (_estado == "Pendiente")
         {
             <button type="button" class="checkout-submit" @onclick="() => _pasoPago = true">Elegir método de pago / Pagar</button>
+        }
+        @if (_estado == "Transferencia")
+        {
+            <a class="checkout-submit d-block text-decoration-none" href="@($"/registro?compra={compra:N}")" target="_blank" rel="noopener">Consultar estado de la transferencia</a>
         }
         @if (OnClose.HasDelegate)
         {
@@ -37,10 +41,12 @@ else if (_compra is Guid compraPago && _pasoPago)
 
         <div class="d-flex gap-2 mb-3">
             <button type="button" class="btn btn-sm flex-fill @(_metodoPago == "pagomedios" ? "btn-primary" : "btn-outline-primary")"
-                    @onclick='() => { _metodoPago = "pagomedios"; _avisoPago = null; }'>
-                <i class="bi bi-credit-card me-1" aria-hidden="true"></i>PagoMedios (Tarjeta / DeUna)
+                    disabled="@_guardando"
+                    @onclick="AbrirPagoDeUnaAsync">
+                <i class="bi bi-phone me-1" aria-hidden="true"></i>@(_abriendoDeUna ? "Abriendo DeUna…" : "DeUna")
             </button>
             <button type="button" class="btn btn-sm flex-fill @(_metodoPago == "transferencia" ? "btn-primary" : "btn-outline-primary")"
+                    disabled="@(_guardando || !string.IsNullOrWhiteSpace(_paymentUrl))"
                     @onclick='() => { _metodoPago = "transferencia"; _avisoPago = null; }'>
                 <i class="bi bi-bank me-1" aria-hidden="true"></i>Transferencia bancaria
             </button>
@@ -51,37 +57,34 @@ else if (_compra is Guid compraPago && _pasoPago)
             <div class="alert @(_avisoPagoError ? "alert-warning" : "alert-success") py-2 small mb-3" role="status">@_avisoPago</div>
         }
 
-        @if (_metodoPago == "pagomedios")
+        @if (_metodoPago == "pagomedios" && !string.IsNullOrWhiteSpace(_paymentUrl))
         {
-            @if (!string.IsNullOrWhiteSpace(_paymentUrl))
+            if (!_guardando)
             {
-                <p class="small mb-2">Haz clic para completar el pago en la pasarela segura de PagoMedios:</p>
-                <a class="checkout-submit mb-2 text-center d-block text-decoration-none" href="@_paymentUrl" target="_blank" rel="noopener">
-                    Ir a pagar en PagoMedios <i class="bi bi-box-arrow-up-right ms-1" aria-hidden="true"></i>
+                <a class="checkout-submit text-center d-block text-decoration-none mb-2" href="@_paymentUrl" data-enhance-nav="false">
+                    Abrir pago con Deuna
                 </a>
-                <button type="button" class="btn btn-outline-primary w-100 mb-2" disabled="@_guardando" @onclick="VerificarPagoModalAsync">
-                    @(_guardando ? "Verificando..." : "Ya pagué — Verificar pago")
-                </button>
             }
-            else
-            {
-                <div class="alert alert-warning small mb-2">
-                    <strong>PagoMedios no devolvió enlace de pago:</strong> @(string.IsNullOrWhiteSpace(_errorPagomedios) ? "Verifica la configuración o intenta nuevamente." : _errorPagomedios)
-                </div>
-                <button type="button" class="btn btn-outline-primary w-100 mb-2" disabled="@_guardando" @onclick="ReintentarPagomediosAsync">
-                    @(_guardando ? "Generando enlace..." : "Reintentar enlace PagoMedios")
-                </button>
-            }
+            <button type="button" class="btn btn-outline-primary w-100 mb-2" disabled="@_guardando" @onclick="VerificarPagoModalAsync">
+                @(_guardando && !_abriendoDeUna ? "Verificando..." : "Ya pagué - Verificar pago")
+            </button>
         }
-        else
+        else if (_metodoPago == "transferencia")
         {
-            <div class="mb-2">
-                <label class="form-label small fw-semibold">Número de comprobante / referencia *</label>
-                <input class="form-control form-control-sm" maxlength="150" placeholder="Ej. 00124578" @bind="_referenciaTransferencia" />
+            <div class="border rounded p-3 mb-3 small">
+                <strong>Datos para transferir</strong>
+                <p class="mb-0">Banco Pichincha · Cuenta corriente 2100346647<br />
+                    NUMERICASOFTWARE S.A.S. · RUC 1793233799001</p>
             </div>
+            <fieldset class="checkout-grid mb-3" disabled="@_guardando">
+                <label class="checkout-field"><span>Banco de origen *</span><input maxlength="70" @bind="_bancoTransferencia" /></label>
+                <label class="checkout-field"><span>Cuenta de origen *</span><input maxlength="40" @bind="_cuentaTransferencia" /></label>
+                <label class="checkout-field"><span>Titular de la cuenta *</span><input maxlength="100" @bind="_titularTransferencia" /></label>
+                <label class="checkout-field"><span>Número de comprobante *</span><input maxlength="150" @bind="_referenciaTransferencia" /></label>
+            </fieldset>
             <div class="mb-3">
-                <label class="form-label small fw-semibold">Comprobante de transferencia (imagen o PDF, opcional)</label>
-                <InputFile class="form-control form-control-sm" accept=".jpg,.jpeg,.png,.webp,.pdf" OnChange="SeleccionarComprobanteAsync" />
+                <label class="form-label small fw-semibold" for="comprobante-suscripcion">Comprobante de transferencia (JPG o PNG, hasta 5 MB) *</label>
+                <InputFile id="comprobante-suscripcion" class="form-control form-control-sm" accept=".jpg,.jpeg,.png" disabled="@_guardando" OnChange="SeleccionarComprobanteAsync" />
                 @if (!string.IsNullOrWhiteSpace(_nombreComprobante))
                 {
                     <small class="text-success d-block mt-1"><i class="bi bi-check-circle me-1"></i>@_nombreComprobante</small>
@@ -92,9 +95,13 @@ else if (_compra is Guid compraPago && _pasoPago)
             </button>
         }
 
-        <button type="button" class="btn btn-sm btn-link text-secondary p-0 mt-1" @onclick="() => _pasoPago = false">
+        <button type="button" class="btn btn-sm btn-link text-secondary p-0 mt-1" disabled="@_guardando" @onclick="() => _pasoPago = false">
             ← Volver al resumen
         </button>
+        @if (CompraPendiente.HasValue && string.IsNullOrWhiteSpace(_paymentUrl) && !_guardando)
+        {
+            <a class="btn btn-sm btn-link p-0 mt-1 ms-3" href="@($"/registro?editar={compraPago:N}")">Editar datos o cambiar plan</a>
+        }
     </div>
 }
 else
@@ -166,7 +173,7 @@ else
             {
                 <button class="checkout-secondary" type="button" disabled="@_guardando" @onclick="OnClose">Cancelar</button>
             }
-            <p class="checkout-note"><i class="bi bi-shield-check" aria-hidden="true"></i> @(Plan.Nivel == 0 ? "Sin pago ni tarjeta requerida." : "El pago se realiza a través de Pagomedios.")</p>
+            <p class="checkout-note"><i class="bi bi-shield-check" aria-hidden="true"></i> @(Plan.Nivel == 0 ? "Sin pago ni tarjeta requerida." : "Paga con DeUna o transferencia bancaria.")</p>
         </aside>
     </form>
 }
@@ -174,19 +181,22 @@ else
 @code {
     [Parameter] public string? PlanInicial { get; set; }
     [Parameter] public Guid? CompraEditar { get; set; }
+    [Parameter] public Guid? CompraPendiente { get; set; }
     [Parameter] public bool Compacto { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public EventCallback<bool> OnBusyChanged { get; set; }
 
     private CompraSuscripcion _modelo = new() { Plan = "gratuito" };
-    private string? _estado, _error, _paymentUrl, _errorPagomedios, _avisoPago, _referenciaTransferencia, _nombreComprobante;
+    private string? _estado, _error, _paymentUrl, _avisoPago, _nombreComprobante;
+    private string _bancoTransferencia = "", _cuentaTransferencia = "", _titularTransferencia = "", _referenciaTransferencia = "";
     private Guid? _compra, _compraEditada;
-    private bool _guardando, _pasoPago, _avisoPagoError;
-    private string _metodoPago = "pagomedios";
+    private bool _guardando, _abriendoDeUna, _pasoPago, _avisoPagoError, _transferenciaEnviada;
+    private string? _metodoPago;
     private byte[]? _bytesComprobante;
     private string _clave = "", _confirmacion = "";
     private PlanVeterinaria Plan => CatalogoSuscripciones.Obtener(_modelo.Plan);
-    private decimal Total => Plan.Precio + (_modelo.Extras * 5m) + (CatalogoSuscripciones.PetshopDisponible && _modelo.Petshop ? 10m : 0m) + (_modelo.Contax ? 30m : 0m);
+    private decimal Total => _compra.HasValue ? _modelo.Total :
+        Plan.Precio + (_modelo.Extras * 5m) + (CatalogoSuscripciones.PetshopDisponible && _modelo.Petshop ? 10m : 0m) + (_modelo.Contax ? 30m : 0m);
 
     protected override void OnInitialized()
     {
@@ -196,6 +206,21 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
+        if (CompraPendiente is Guid pendiente && _compra != pendiente)
+        {
+            var compra = await Servicio.ObtenerPublicoAsync(pendiente);
+            if (compra?.Estado == "Pendiente")
+            {
+                _modelo = compra;
+                _compra = pendiente;
+                _estado = compra.Estado;
+                _paymentUrl = Uri.TryCreate(compra.PaymentUrl, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps
+                    ? url.AbsoluteUri : null;
+                _metodoPago = string.IsNullOrWhiteSpace(_paymentUrl) ? null : "pagomedios";
+                _pasoPago = true;
+            }
+        }
+
         if (CompraEditar is Guid idEdit && idEdit != Guid.Empty && _compraEditada != idEdit)
         {
             _compraEditada = idEdit;
@@ -237,11 +262,8 @@ else
         try
         {
             await OnBusyChanged.InvokeAsync(true);
-            var resultado = await Servicio.ComprarAsync(_modelo, new Uri(Nav.BaseUri), _clave, _confirmacion);
+            _compra = await Servicio.ComprarAsync(_modelo, new Uri(Nav.BaseUri), _clave, _confirmacion);
             _clave = _confirmacion = "";
-            _compra = resultado.Id;
-            _paymentUrl = resultado.Url;
-            _errorPagomedios = resultado.ErrorPagomedios;
             if (Plan.Nivel == 0)
             {
                 _estado = "Solicitada";
@@ -251,7 +273,6 @@ else
             {
                 _estado = "Pendiente";
                 _pasoPago = true;
-                _metodoPago = "pagomedios";
             }
         }
         catch (InvalidOperationException ex) { _error = ex.Message; }
@@ -267,18 +288,39 @@ else
         }
     }
 
-    private async Task ReintentarPagomediosAsync()
+    private async Task AbrirPagoDeUnaAsync()
     {
         if (_guardando || _compra is not Guid id) return;
         _guardando = true;
+        _abriendoDeUna = true;
+        _metodoPago = "pagomedios";
         _avisoPago = null;
         try
         {
+            await OnBusyChanged.InvokeAsync(true);
             var (url, err) = await Servicio.GenerarEnlacePagomediosAsync(id, new Uri(Nav.BaseUri));
+            if (url is null)
+            {
+                _avisoPagoError = true;
+                _avisoPago = err;
+                return;
+            }
+
             _paymentUrl = url;
-            _errorPagomedios = err;
+            Nav.NavigateTo(url, forceLoad: true);
         }
-        finally { _guardando = false; }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "No se pudo generar el enlace DeUna para {Id}.", id);
+            _avisoPagoError = true;
+            _avisoPago = "No se pudo generar el enlace de DeUna. Intenta nuevamente.";
+        }
+        finally
+        {
+            _abriendoDeUna = false;
+            _guardando = false;
+            await OnBusyChanged.InvokeAsync(false);
+        }
     }
 
     private async Task VerificarPagoModalAsync()
@@ -306,40 +348,68 @@ else
     private async Task SeleccionarComprobanteAsync(InputFileChangeEventArgs e)
     {
         _avisoPago = null;
+        _bytesComprobante = null;
+        _nombreComprobante = null;
         var file = e.File;
-        if (file.Size > 5 * 1024 * 1024)
+        if (file.Size > SuscripcionesService.LimiteComprobante ||
+            Path.GetExtension(file.Name).ToLowerInvariant() is not (".jpg" or ".jpeg" or ".png"))
         {
             _avisoPagoError = true;
-            _avisoPago = "El comprobante no puede superar los 5 MB.";
+            _avisoPago = "Selecciona una imagen JPG o PNG de hasta 5 MB.";
             return;
         }
-        using var ms = new MemoryStream();
-        await file.OpenReadStream(5 * 1024 * 1024).CopyToAsync(ms);
-        _bytesComprobante = ms.ToArray();
-        _nombreComprobante = file.Name;
+        _guardando = true;
+        try
+        {
+            using var ms = new MemoryStream();
+            await using var stream = file.OpenReadStream(SuscripcionesService.LimiteComprobante);
+            await stream.CopyToAsync(ms);
+            var bytes = ms.ToArray();
+            if (!SuscripcionesService.EsComprobanteValido(bytes))
+                throw new InvalidOperationException();
+            _bytesComprobante = bytes;
+            _nombreComprobante = file.Name;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "No se pudo leer el comprobante de la suscripción.");
+            _avisoPagoError = true;
+            _avisoPago = "No se pudo leer el comprobante. Selecciona una imagen JPG o PNG válida.";
+        }
+        finally { _guardando = false; }
     }
 
     private async Task EnviarTransferenciaAsync()
     {
         if (_guardando || _compra is not Guid id) return;
-        if (string.IsNullOrWhiteSpace(_referenciaTransferencia))
+        if (string.IsNullOrWhiteSpace(_bancoTransferencia) || string.IsNullOrWhiteSpace(_cuentaTransferencia) ||
+            string.IsNullOrWhiteSpace(_titularTransferencia) || string.IsNullOrWhiteSpace(_referenciaTransferencia) ||
+            _bytesComprobante is null)
         {
             _avisoPagoError = true;
-            _avisoPago = "Ingresa el número de comprobante o referencia.";
+            _avisoPago = "Completa los datos de la transferencia y adjunta el comprobante.";
             return;
         }
         _guardando = true;
         _avisoPago = null;
         try
         {
-            await Servicio.RegistrarTransferenciaSuscripcionAsync(id, _referenciaTransferencia, _nombreComprobante, _bytesComprobante);
+            _transferenciaEnviada = await Servicio.RegistrarTransferenciaSuscripcionAsync(id, _bancoTransferencia,
+                _cuentaTransferencia, _titularTransferencia, _referenciaTransferencia, _nombreComprobante, _bytesComprobante);
+            _bytesComprobante = null;
             _estado = "Transferencia";
             _pasoPago = false;
         }
-        catch (Exception ex)
+        catch (InvalidOperationException ex)
         {
             _avisoPagoError = true;
             _avisoPago = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "No se pudo registrar la transferencia para {Id}.", id);
+            _avisoPagoError = true;
+            _avisoPago = "No se pudo registrar la transferencia. Revisa el estado de la solicitud o vuelve a intentar.";
         }
         finally { _guardando = false; }
     }

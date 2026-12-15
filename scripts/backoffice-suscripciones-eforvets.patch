@@ -1,0 +1,301 @@
+diff --git a/Simetric/Components/Pages/BackOffice/Cobros.razor b/Simetric/Components/Pages/BackOffice/Cobros.razor
+index 8be15ce..465ec11 100644
+--- a/Simetric/Components/Pages/BackOffice/Cobros.razor
++++ b/Simetric/Components/Pages/BackOffice/Cobros.razor
+@@ -45,24 +45,27 @@
+                 </div>
+                 <div class="modal-body-n modal-body-approve">
+                     <div class="approve-message-card">
+-                        <span class="approve-message-kicker">Validación de recarga</span>
++                        <span class="approve-message-kicker">Validación de transferencia</span>
+                         <p>@mensajeConfirmacionAprobacion</p>
+                     </div>
+-                    <fieldset class="invoice-recipient-fieldset">
+-                        <legend>¿A quién se emitirá la factura?</legend>
+-                        <label class="invoice-recipient-option @(emitirFacturaANumeros ? string.Empty : "selected")">
+-                            <input type="radio" name="destinatario-factura" value="cliente"
+-                                   checked="@(!emitirFacturaANumeros)"
+-                                   @onchange="() => emitirFacturaANumeros = false" />
+-                            <span><strong>Al cliente</strong><small>@GetClientCleanName(ventaPendienteConfirmacion.Cliente)</small></span>
+-                        </label>
+-                        <label class="invoice-recipient-option @(emitirFacturaANumeros ? "selected" : string.Empty)">
+-                            <input type="radio" name="destinatario-factura" value="numeros"
+-                                   checked="@emitirFacturaANumeros"
+-                                   @onchange="() => emitirFacturaANumeros = true" />
+-                            <span><strong>Números Asesoría Legal y Tributaria</strong><small>Emitir usando su ficha tributaria registrada</small></span>
+-                        </label>
+-                    </fieldset>
++                    @if (!ventaPendienteConfirmacion.EsTransferenciaSuscripcionVeterinaria)
++                    {
++                        <fieldset class="invoice-recipient-fieldset">
++                            <legend>¿A quién se emitirá la factura?</legend>
++                            <label class="invoice-recipient-option @(emitirFacturaANumeros ? string.Empty : "selected")">
++                                <input type="radio" name="destinatario-factura" value="cliente"
++                                       checked="@(!emitirFacturaANumeros)"
++                                       @onchange="() => emitirFacturaANumeros = false" />
++                                <span><strong>Al cliente</strong><small>@GetClientCleanName(ventaPendienteConfirmacion.Cliente)</small></span>
++                            </label>
++                            <label class="invoice-recipient-option @(emitirFacturaANumeros ? "selected" : string.Empty)">
++                                <input type="radio" name="destinatario-factura" value="numeros"
++                                       checked="@emitirFacturaANumeros"
++                                       @onchange="() => emitirFacturaANumeros = true" />
++                                <span><strong>Números Asesoría Legal y Tributaria</strong><small>Emitir usando su ficha tributaria registrada</small></span>
++                            </label>
++                        </fieldset>
++                    }
+                 </div>
+                 <div class="modal-footer-n modal-footer-approve">
+                     <button type="button" class="btn btn-light" @onclick="CancelarConfirmacionAprobacion" disabled="@isSaving">Cancelar</button>
+@@ -393,7 +396,7 @@
+                                         </td>
+                                         <td>
+                                             <div class="actions-cell">
+-                                                @if (EsSolicitudTransferenciaPendiente(row))
++                                                @if (EsSolicitudTransferenciaPendiente(row) || row.EsTransferenciaSuscripcionVeterinaria)
+                                                 {
+                                                     @if (HasComprobanteImage(row) || EsSolicitudNumerosOne(row))
+                                                     {
+@@ -407,7 +410,7 @@
+                                                             <i class="bi bi-check-circle"></i> @(aprobandoTransferenciaId == row.IdReporte ? "Emitiendo..." : "Aprobar")
+                                                         </button>
+                                                     }
+-                                                    <button type="button" class="btn-action void" @onclick="() => ConfirmAnularVenta(row)">
++                                                    <button type="button" class="btn-action void" disabled="@(row.EsTransferenciaSuscripcionVeterinaria && !puedeAprobarTransferencias)" @onclick="() => ConfirmAnularVenta(row)">
+                                                         <i class="bi bi-x-circle"></i> Rechazar
+                                                     </button>
+                                                 }
+@@ -416,7 +419,7 @@
+                                                     <button type="button" class="btn-action collect" @onclick="() => OpenRegistrarCobroModal(row)">
+                                                         <i class="bi bi-wallet2"></i> Cobrar
+                                                     </button>
+-                                                    <button type="button" class="btn-action void" @onclick="() => ConfirmAnularVenta(row)">
++                                                    <button type="button" class="btn-action void" disabled="@(row.EsTransferenciaSuscripcionVeterinaria && !puedeAprobarTransferencias)" @onclick="() => ConfirmAnularVenta(row)">
+                                                         <i class="bi bi-x-circle"></i> Anular
+                                                     </button>
+                                                 }
+@@ -670,11 +673,11 @@
+     <div class="modal-overlay">
+         <div class="modal-content-container animate__animated animate__zoomIn">
+             <header class="modal-header-n" style="background: #9f1239;">
+-                <h4>@(EsSolicitudTransferenciaPendiente(selectedVenta) ? "Rechazar transacción" : "Anular transacción")</h4>
++                <h4>@((EsSolicitudTransferenciaPendiente(selectedVenta) || selectedVenta.EsTransferenciaSuscripcionVeterinaria) ? "Rechazar transacción" : "Anular transacción")</h4>
+                 <button type="button" class="btn-close-n" @onclick="CloseAnularModal">&times;</button>
+             </header>
+             <div class="modal-body-n">
+-                <p class="text-slate-700">@(EsSolicitudTransferenciaPendiente(selectedVenta) ? "¿Está seguro de rechazar esta solicitud pagada por transferencia?" : "¿Está seguro de que desea anular esta venta registrada?")</p>
++                <p class="text-slate-700">@((EsSolicitudTransferenciaPendiente(selectedVenta) || selectedVenta.EsTransferenciaSuscripcionVeterinaria) ? "¿Está seguro de rechazar esta solicitud pagada por transferencia?" : "¿Está seguro de que desea anular esta venta registrada?")</p>
+                 <div class="modal-detail-banner" style="background-color: #fff1f2; border-color: #fecdd3;">
+                     <div class="banner-item">
+                         <label>Cliente</label>
+@@ -693,12 +696,12 @@
+                         <span>@GetCleanPlanName(selectedVenta.PlanPaquete)</span>
+                     </div>
+                 </div>
+-                <p class="text-danger small fw-bold">@(EsSolicitudTransferenciaPendiente(selectedVenta) ? "Esta acción rechazará el pago y no activará el producto solicitado." : "Esta acción marcará el estado de la venta como anulada y no aprovisionará ningún servicio.")</p>
++                <p class="text-danger small fw-bold">@((EsSolicitudTransferenciaPendiente(selectedVenta) || selectedVenta.EsTransferenciaSuscripcionVeterinaria) ? "Esta acción rechazará el pago y no activará el producto solicitado." : "Esta acción marcará el estado de la venta como anulada y no aprovisionará ningún servicio.")</p>
+             </div>
+             <footer class="modal-footer-n">
+                 <button type="button" class="btn-cancel-n" @onclick="CloseAnularModal">Cancelar</button>
+                 <button type="button" class="btn-save-n" style="background: linear-gradient(135deg, #e11d48, #be123c); box-shadow: 0 2px 4px rgba(225, 29, 72, 0.2);" @onclick="SaveAnulacion">
+-                    @(EsSolicitudTransferenciaPendiente(selectedVenta) ? "Confirmar Rechazo" : "Confirmar Anulación")
++                    @((EsSolicitudTransferenciaPendiente(selectedVenta) || selectedVenta.EsTransferenciaSuscripcionVeterinaria) ? "Confirmar Rechazo" : "Confirmar Anulación")
+                 </button>
+             </footer>
+         </div>
+@@ -906,7 +909,8 @@
+                     v.Canal.Contains("Transferencia Web") &&
+                     v.Observacion != null &&
+                     ((v.Producto == "e-fact" && v.Observacion.Contains("[CompraDocs:")) ||
+-                     (v.Producto == "e-sign" && v.Observacion.Contains("[SolicitudFirma:"))));
++                     (v.Producto == "e-sign" && v.Observacion.Contains("[SolicitudFirma:")) ||
++                     (v.Producto == "E-FORVETS" && v.Observacion.StartsWith("[Suscripcion:"))));
+ 
+             montoCobradoMes = await ventasBaseQuery
+                 .Where(v => v.Estado == "pagada" && v.Fecha.Month == now.Month && v.Fecha.Year == now.Year)
+@@ -1281,7 +1285,7 @@
+             using var context = await DbFactory.CreateDbContextAsync();
+             var dbVenta = await context.ReporteVentasBackOffice.FindAsync(selectedVenta.IdReporte);
+ 
+-            if (dbVenta != null && dbVenta.Estado != "pagada")
++            if (dbVenta != null && !dbVenta.EsTransferenciaSuscripcionVeterinaria && dbVenta.Estado != "pagada")
+             {
+                 // Set payment properties
+                 dbVenta.Estado = "pagada";
+@@ -1331,13 +1335,15 @@
+             return;
+         }
+ 
+-        if (!EsSolicitudTransferenciaPendiente(venta) || isSaving)
++        if ((!EsSolicitudTransferenciaPendiente(venta) && !venta.EsTransferenciaSuscripcionVeterinaria) || isSaving)
+         {
+             return;
+         }
+ 
+         var cliente = GetClientCleanName(venta.Cliente);
+-        mensajeConfirmacionAprobacion = EsSolicitudTransferenciaFirma(venta)
++        mensajeConfirmacionAprobacion = venta.EsTransferenciaSuscripcionVeterinaria
++            ? $"Se confirmará el pago de la suscripción de {cliente} por ${venta.Valor:N2}. El alta se completa en e-ForVets."
++            : EsSolicitudTransferenciaFirma(venta)
+             ? $"Se aprobará la compra de firma de {cliente} por ${venta.Valor:N2}. Esta acción confirmará el pago y generará la factura automática."
+             : $"Se aprobará la recarga de {cliente} por ${venta.Valor:N2}. Esta acción acreditará los documentos y generará la factura automática.";
+         ventaPendienteConfirmacion = venta;
+@@ -1361,6 +1367,12 @@
+         }
+ 
+         var venta = ventaPendienteConfirmacion;
++        if (venta.EsTransferenciaSuscripcionVeterinaria)
++        {
++            await ResolverTransferenciaVeterinariaAsync(venta, aprobada: true);
++            return;
++        }
++
+         isSaving = true;
+         mostrarConfirmacionAprobacion = false;
+         aprobandoTransferenciaId = venta.IdReporte;
+@@ -1540,16 +1552,67 @@
+             await JS.InvokeVoidAsync("open", facturaAutorizadaPdfUrl, "_blank");
+     }
+ 
++    private async Task ResolverTransferenciaVeterinariaAsync(ReporteVentaBackOffice venta, bool aprobada)
++    {
++        if (isSaving || !puedeAprobarTransferencias || !venta.EsTransferenciaSuscripcionVeterinaria) return;
++
++        isSaving = true;
++        try
++        {
++            await using var context = await DbFactory.CreateDbContextAsync();
++            var estado = aprobada ? "pagada" : "anulada";
++            var fecha = DateTime.Now;
++            var filas = await context.ReporteVentasBackOffice
++                .Where(v => v.IdReporte == venta.IdReporte && v.Estado == "pendiente"
++                    && v.Producto == venta.Producto && v.Canal == venta.Canal
++                    && v.FormaPago == venta.FormaPago && v.Valor == venta.Valor
++                    && v.Observacion == venta.Observacion)
++                .ExecuteUpdateAsync(setters => setters
++                    .SetProperty(v => v.Estado, estado)
++                    .SetProperty(v => v.Fecha, v => aprobada ? fecha : v.Fecha));
++
++            if (filas > 0)
++            {
++                await AuditService.TryRegistrarAuditoriaAsync(currentUserId, "TRANSFERENCIA_SUSCRIPCION_EFORVETS",
++                    new { venta.IdReporte, Estado = "pendiente" },
++                    new { venta.IdReporte, Estado = estado, Fecha = fecha },
++                    new { venta.Valor, Comprobante = GetComprobanteRef(venta.Observacion) });
++            }
++
++            mostrarConfirmacionAprobacion = false;
++            ventaPendienteConfirmacion = null;
++            CloseAnularModal();
++            ShowFeedback(filas == 0 ? "La transferencia ya no está pendiente."
++                : aprobada ? "Pago confirmado. e-ForVets sincronizará la aprobación."
++                : "Transferencia rechazada. e-ForVets sincronizará el resultado.", filas > 0);
++            await LoadVentasData();
++        }
++        catch (Exception ex)
++        {
++            Logger.LogError(ex, "Error al procesar transferencia e-ForVets {IdReporte}.", venta.IdReporte);
++            ShowFeedback("Actualiza la lista antes de reintentar la operación.", false);
++        }
++        finally
++        {
++            isSaving = false;
++        }
++    }
++
+     private async Task SaveAnulacion()
+     {
+         if (selectedVenta == null) return;
++        if (selectedVenta.EsTransferenciaSuscripcionVeterinaria)
++        {
++            await ResolverTransferenciaVeterinariaAsync(selectedVenta, aprobada: false);
++            return;
++        }
+ 
+         isLoading = true;
+         try
+         {
+             using var context = await DbFactory.CreateDbContextAsync();
+             var dbVenta = await context.ReporteVentasBackOffice.FindAsync(selectedVenta.IdReporte);
+-            if (dbVenta != null && dbVenta.Estado != "anulada")
++            if (dbVenta != null && !dbVenta.EsTransferenciaSuscripcionVeterinaria && dbVenta.Estado != "anulada")
+             {
+                 dbVenta.Estado = "anulada";
+                 await context.SaveChangesAsync();
+@@ -2508,7 +2571,8 @@
+                 .FirstOrDefaultAsync();
+             if (comprobante is { Length: > 0 })
+             {
+-                previewImageUrl = $"data:image/png;base64,{Convert.ToBase64String(comprobante)}";
++                var tipoImagen = comprobante[0] == 0xFF ? "image/jpeg" : "image/png";
++                previewImageUrl = $"data:{tipoImagen};base64,{Convert.ToBase64String(comprobante)}";
+                 return;
+             }
+         }
+diff --git a/Simetric/Components/Pages/BackOffice/Ventas.razor b/Simetric/Components/Pages/BackOffice/Ventas.razor
+index 341f96a..ca47524 100644
+--- a/Simetric/Components/Pages/BackOffice/Ventas.razor
++++ b/Simetric/Components/Pages/BackOffice/Ventas.razor
+@@ -1864,6 +1864,12 @@
+ 
+     private async Task AbrirEditarModal(ReporteVentaBackOffice venta)
+     {
++        if (venta.EsTransferenciaSuscripcionVeterinaria)
++        {
++            ShowFeedback("Gestiona esta transferencia desde Cobros.", false);
++            return;
++        }
++
+         editandoVentaId = venta.IdReporte;
+         mostrarErrores = false;
+         selectedFile = null;
+@@ -2109,6 +2115,13 @@
+             {
+                 // Modification: check if status changes to "pagada"
+                 var dbVenta = await context.ReporteVentasBackOffice.FindAsync(editandoVentaId.Value);
++                if (dbVenta?.EsTransferenciaSuscripcionVeterinaria == true)
++                {
++                    modalError = "Gestiona esta transferencia desde Cobros.";
++                    isSaving = false;
++                    return;
++                }
++
+                 if (dbVenta != null)
+                 {
+                     if (dbVenta.Estado != "pagada" && modalVenta.Estado == "pagada")
+@@ -2228,7 +2241,7 @@
+         {
+             using var context = await DbFactory.CreateDbContextAsync();
+             var dbVenta = await context.ReporteVentasBackOffice.FindAsync(venta.IdReporte);
+-            if (dbVenta != null && dbVenta.Estado != "pagada")
++            if (dbVenta != null && !dbVenta.EsTransferenciaSuscripcionVeterinaria && dbVenta.Estado != "pagada")
+             {
+                 dbVenta.Estado = "pagada";
+                 await context.SaveChangesAsync();
+@@ -2250,7 +2263,7 @@
+         {
+             using var context = await DbFactory.CreateDbContextAsync();
+             var dbVenta = await context.ReporteVentasBackOffice.FindAsync(venta.IdReporte);
+-            if (dbVenta != null && dbVenta.Estado != "anulada")
++            if (dbVenta != null && !dbVenta.EsTransferenciaSuscripcionVeterinaria && dbVenta.Estado != "anulada")
+             {
+                 dbVenta.Estado = "anulada";
+                 await context.SaveChangesAsync();
+diff --git a/Simetric/Models/ReporteVentaBackOffice.cs b/Simetric/Models/ReporteVentaBackOffice.cs
+index c0a9a0a..51531a3 100644
+--- a/Simetric/Models/ReporteVentaBackOffice.cs
++++ b/Simetric/Models/ReporteVentaBackOffice.cs
+@@ -47,6 +47,14 @@ public class ReporteVentaBackOffice
+ 
+     public byte[]? ComprobanteArchivo { get; set; } // comprobante binario (varbinary)
+ 
++    [NotMapped]
++    public bool EsTransferenciaSuscripcionVeterinaria =>
++        string.Equals(Producto, "E-FORVETS", StringComparison.OrdinalIgnoreCase) &&
++        string.Equals(Canal, "Transferencia Web", StringComparison.OrdinalIgnoreCase) &&
++        string.Equals(FormaPago, "Transferencia Bancaria", StringComparison.OrdinalIgnoreCase) &&
++        Observacion is { Length: >= 46 } && Observacion.StartsWith("[Suscripcion:", StringComparison.Ordinal) &&
++        Observacion[45] == ']' && Guid.TryParseExact(Observacion.AsSpan(13, 32), "N", out _);
++
+     [NotMapped]
+     public bool TieneComprobanteArchivo { get; set; }
+ 

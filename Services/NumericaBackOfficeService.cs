@@ -80,9 +80,18 @@ public sealed class NumericaBackOfficeService(IConfiguration configuration)
         return observaciones;
     }
 
-    internal async Task<string?> ObtenerEstadoTransferenciaAsync(string idCompra, decimal monto, CancellationToken cancellationToken)
+    internal Task<string?> ObtenerEstadoTransferenciaAsync(string idCompra, decimal monto, CancellationToken cancellationToken)
     {
-        if (!Guid.TryParseExact(idCompra, "N", out var id)) return null;
+        return Guid.TryParseExact(idCompra, "N", out var id)
+            ? ConsultarEstadoTransferenciaAsync($"[CompraDocs:{id:N}]", monto, cancellationToken)
+            : Task.FromResult<string?>(null);
+    }
+
+    internal Task<string?> ObtenerEstadoTransferenciaSuscripcionAsync(Guid id, decimal monto, CancellationToken cancellationToken) =>
+        ConsultarEstadoTransferenciaAsync($"[Suscripcion:{id:N}]", monto, cancellationToken);
+
+    private async Task<string?> ConsultarEstadoTransferenciaAsync(string marca, decimal monto, CancellationToken cancellationToken)
+    {
 
         await using var connection = new SqlConnection(ConnectionString);
         await connection.OpenAsync(cancellationToken);
@@ -93,7 +102,7 @@ public sealed class NumericaBackOfficeService(IConfiguration configuration)
               AND FormaPago = N'Transferencia Bancaria' AND Valor = @Monto
               AND LEFT(Observacion, LEN(@Marca)) = @Marca;
             """;
-        command.Parameters.AddWithValue("@Marca", $"[CompraDocs:{id:N}]");
+        command.Parameters.AddWithValue("@Marca", marca);
         command.Parameters.AddWithValue("@Monto", monto);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         if (!await reader.ReadAsync(cancellationToken) || reader.IsDBNull(0)) return null;

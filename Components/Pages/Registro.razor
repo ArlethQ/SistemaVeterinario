@@ -13,6 +13,8 @@
                 "Pagada" or "Provisionando" => "Pago confirmado. Prepararemos tu nueva veterinaria y te enviaremos la confirmación al correo registrado.",
                 "Activa" => "Tu empresa está activa. Ingresa con tu usuario de acceso y contraseña. Recibirás el usuario en tu correo registrado.",
                 "Pendiente" => "La compra aún no tiene un pago confirmado.",
+                "Transferencia" => "Tu transferencia está pendiente de revisión en BackOffice.",
+                "Rechazada" => "BackOffice rechazó la transferencia. Comunícate con soporte antes de volver a pagar.",
                 "Expirada" => "Este enlace de recuperación expiró (válido por 30 minutos). Puedes iniciar una nueva solicitud.",
                 _ => "No se encontró la solicitud."
             })
@@ -23,14 +25,13 @@
         }
         else if (_estado == "Pendiente")
         {
-            @if (!string.IsNullOrWhiteSpace(_paymentUrl))
-            {
-                <a class="btn btn-primary w-100 mt-3" href="@_paymentUrl">Ir a pagar (PagoMedios)</a>
-            }
+            <SubscriptionCheckout @key="Compra" CompraPendiente="@_compraPendiente" Compacto="true" />
+        }
+        else if (_estado == "Transferencia")
+        {
             <button type="button" class="btn btn-outline-primary w-100 mt-2" disabled="@_verificando" @onclick="VerificarPagoAsync">
-                @(_verificando ? "Verificando..." : "Verificar pago")
+                @(_verificando ? "Consultando..." : "Actualizar estado")
             </button>
-            <a class="btn btn-outline-secondary w-100 mt-2" href="@($"/registro?editar={Compra}")">Editar datos / cambiar plan</a>
             @if (!string.IsNullOrWhiteSpace(_avisoVerificacion))
             {
                 <div class="alert alert-warning mt-2 py-2 small" role="status">@_avisoVerificacion</div>
@@ -49,14 +50,14 @@
     [SupplyParameterFromQuery(Name="compra")] public string? Compra { get; set; }
     [SupplyParameterFromQuery(Name="editar")] public string? Editar { get; set; }
     [SupplyParameterFromQuery(Name="exp")] public long? Exp { get; set; }
-    private string? _estado, _paymentUrl, _avisoVerificacion;
-    private Guid? _compraEditar;
+    private string? _estado, _avisoVerificacion;
+    private Guid? _compraEditar, _compraPendiente;
     private bool _verificando;
 
     protected override async Task OnParametersSetAsync()
     {
         _estado = null;
-        _paymentUrl = null;
+        _compraPendiente = null;
         _avisoVerificacion = null;
         _compraEditar = Guid.TryParseExact(Editar, "N", out var editId) ? editId : null;
 
@@ -71,7 +72,7 @@
             {
                 var info = await Servicio.ObtenerPublicoAsync(id);
                 _estado = info?.Estado;
-                _paymentUrl = info?.PaymentUrl;
+                _compraPendiente = info?.Estado == "Pendiente" ? id : null;
             }
             catch (Exception ex) { Logger.LogWarning(ex,"No se pudo consultar estado de suscripción."); }
         }
@@ -84,12 +85,13 @@
         _avisoVerificacion = null;
         try
         {
-            var confirmado = await Servicio.ConfirmarPublicoAsync(id);
+            await Servicio.ConfirmarPublicoAsync(id);
             var info = await Servicio.ObtenerPublicoAsync(id);
             _estado = info?.Estado ?? _estado;
-            _paymentUrl = info?.PaymentUrl ?? _paymentUrl;
-            if (!confirmado && _estado == "Pendiente")
-                _avisoVerificacion = "Pago aún no confirmado en PagoMedios. Si ya pagaste, espera unos segundos o usa 'Ir a pagar'.";
+            if (_estado == "Transferencia")
+                _avisoVerificacion = info?.BackOfficeRegistrado == true
+                    ? "BackOffice aún está revisando el comprobante."
+                    : "El sistema sigue intentando enviar el comprobante a BackOffice.";
         }
         catch (Exception ex)
         {
