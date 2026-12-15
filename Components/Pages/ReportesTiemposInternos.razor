@@ -3,6 +3,7 @@
 @using HosvetKardex.Web.Models
 @using HosvetKardex.Web.Services
 @inject IReporteTiemposInternosService ReporteService
+@inject IReportExportService ReportExport
 @inject SessionStateService Session
 @inject IJSRuntime JS
 
@@ -23,6 +24,9 @@
             <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="AplicarMesActualAsync" disabled="@_cargando">Mes actual</button>
             <button type="button" class="btn btn-sm btn-success" @onclick="ExportarCsvAsync" disabled="@(_cargando || OrdenesFiltradas.Count == 0)">
                 <i class="bi bi-file-earmark-excel me-1"></i>Exportar CSV
+            </button>
+            <button type="button" class="btn btn-sm btn-danger" @onclick="ExportarResumenPdfAsync" disabled="@(_cargando || _exportandoPdf || _datos.ResumenEtapas.Count == 0)">
+                <i class="bi bi-file-earmark-pdf me-1"></i>@(_exportandoPdf ? "Generando PDF..." : "Imprimir PDF")
             </button>
         </div>
     </div>
@@ -161,8 +165,9 @@
     else if (_tab == "etapas")
     {
         <div class="card shadow-sm border-0">
-            <div class="card-header bg-white py-2 px-3 fw-bold small text-dark">
-                Resumen de permanencia por sección (ordenadas de mayor a menor tiempo promedio)
+            <div class="card-header bg-white py-2 px-3 fw-bold small text-dark d-flex justify-content-between align-items-center">
+                <span>Resumen de permanencia por sección del flujo de atención</span>
+                <small class="text-muted fw-normal">Haz clic en cualquier sección para ver sus órdenes y tiempos</small>
             </div>
             <div class="table-responsive">
                 <table class="table table-hover align-middle mb-0 small">
@@ -175,19 +180,20 @@
                             <th class="text-center">Mínimo</th>
                             <th class="text-center">Máximo</th>
                             <th class="text-center">Acumulado</th>
-                            <th style="min-width: 190px;" class="pe-3">Peso del tiempo total</th>
+                            <th style="min-width: 170px;">Peso del tiempo total</th>
+                            <th class="text-end pe-3">Detalle</th>
                         </tr>
                     </thead>
                     <tbody>
                         @if (_datos.ResumenEtapas.Count == 0)
                         {
-                            <tr><td colspan="8" class="text-center py-4 text-muted">No hay registros de tiempos para el rango seleccionado.</td></tr>
+                            <tr><td colspan="9" class="text-center py-4 text-muted">No hay registros de tiempos para el rango seleccionado.</td></tr>
                         }
                         else
                         {
                             @foreach (var e in _datos.ResumenEtapas)
                             {
-                                <tr>
+                                <tr style="cursor: pointer;" @onclick="() => AbrirDetalleSeccion(e)">
                                     <td class="ps-3 fw-semibold text-dark">@e.Etapa</td>
                                     <td class="text-center"><span class="badge bg-light text-dark border">@e.CantidadOrdenes</span></td>
                                     <td class="text-center">
@@ -204,12 +210,23 @@
                                     <td class="text-center text-muted">@FormatearDuracion(e.Minimo)</td>
                                     <td class="text-center text-danger fw-semibold">@FormatearDuracion(e.Maximo)</td>
                                     <td class="text-center">@FormatearDuracion(e.Acumulado)</td>
-                                    <td class="pe-3">
+                                    <td>
                                         <div class="d-flex align-items-center gap-2">
                                             <div class="progress flex-grow-1" style="height: 8px;">
                                                 <div class="progress-bar bg-primary" style="width: @($"{Math.Min(100, e.PorcentajeDelTotal):0.#}%")"></div>
                                             </div>
                                             <span class="fw-semibold text-muted" style="min-width: 42px;">@e.PorcentajeDelTotal.ToString("0.0")%</span>
+                                        </div>
+                                    </td>
+                                    <td class="text-end pe-3" @onclick:stopPropagation="true">
+                                        <div class="d-inline-flex gap-1">
+                                            <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" @onclick="() => AbrirDetalleSeccion(e)">
+                                                <i class="bi bi-eye me-1"></i>Ver detalle
+                                            </button>
+                                            <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" title="Imprimir PDF de esta sección"
+                                                    disabled="@_exportandoPdf" @onclick="() => ExportarSeccionPdfAsync(e)">
+                                                <i class="bi bi-file-earmark-pdf"></i>
+                                            </button>
                                         </div>
                                     </td>
                                 </tr>
@@ -236,26 +253,38 @@
                             <th class="text-center">Finalizadas</th>
                             <th class="text-center">Promedio en consulta</th>
                             <th class="text-center">Máximo en consulta</th>
-                            <th class="text-center pe-3">Promedio total de orden</th>
+                            <th class="text-center">Promedio total de orden</th>
+                            <th class="text-end pe-3">Detalle</th>
                         </tr>
                     </thead>
                     <tbody>
                         @if (_datos.ResumenProfesionales.Count == 0)
                         {
-                            <tr><td colspan="7" class="text-center py-4 text-muted">No hay atenciones registradas en el rango seleccionado.</td></tr>
+                            <tr><td colspan="8" class="text-center py-4 text-muted">No hay atenciones registradas en el rango seleccionado.</td></tr>
                         }
                         else
                         {
                             @foreach (var p in _datos.ResumenProfesionales)
                             {
-                                <tr>
+                                <tr style="cursor: pointer;" @onclick="() => AbrirDetalleProfesional(p)">
                                     <td class="ps-3 fw-semibold text-dark">@p.Profesional</td>
                                     <td><span class="badge bg-info-subtle text-dark border">@p.Especialidad</span></td>
                                     <td class="text-center fw-bold">@p.OrdenesAtendidas</td>
                                     <td class="text-center">@p.OrdenesFinalizadas</td>
                                     <td class="text-center fw-bold text-primary">@FormatearDuracion(p.PromedioAtencion)</td>
                                     <td class="text-center text-danger">@FormatearDuracion(p.MaximoAtencion)</td>
-                                    <td class="text-center pe-3">@FormatearDuracion(p.PromedioTotalOrden)</td>
+                                    <td class="text-center">@FormatearDuracion(p.PromedioTotalOrden)</td>
+                                    <td class="text-end pe-3" @onclick:stopPropagation="true">
+                                        <div class="d-inline-flex gap-1">
+                                            <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" @onclick="() => AbrirDetalleProfesional(p)">
+                                                <i class="bi bi-eye me-1"></i>Ver detalle
+                                            </button>
+                                            <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" title="Imprimir PDF del profesional"
+                                                    disabled="@_exportandoPdf" @onclick="() => ExportarProfesionalPdfAsync(p)">
+                                                <i class="bi bi-file-earmark-pdf"></i>
+                                            </button>
+                                        </div>
+                                    </td>
                                 </tr>
                             }
                         }
@@ -277,19 +306,20 @@
                             <th>Sección actual</th>
                             <th>Mayor demora</th>
                             <th class="text-center">Tiempo total</th>
-                            <th class="pe-3" style="min-width: 280px;">Recorrido de etapas</th>
+                            <th style="min-width: 260px;">Recorrido de etapas</th>
+                            <th class="text-end pe-3">Detalle</th>
                         </tr>
                     </thead>
                     <tbody>
                         @if (OrdenesFiltradas.Count == 0)
                         {
-                            <tr><td colspan="7" class="text-center py-4 text-muted">No hay órdenes que coincidan con el filtro.</td></tr>
+                            <tr><td colspan="8" class="text-center py-4 text-muted">No hay órdenes que coincidan con el filtro.</td></tr>
                         }
                         else
                         {
                             @foreach (var o in OrdenesFiltradas)
                             {
-                                <tr>
+                                <tr style="cursor: pointer;" @onclick="() => AbrirDetalleOrden(o)">
                                     <td class="ps-3">
                                         <div class="fw-bold text-primary">#<FolioEmpresa Entidad="ORDEN" Id="@o.IdOrden" /></div>
                                         <small class="text-muted">@(o.FechaCreacion?.ToString("dd/MM HH:mm") ?? "—") · @o.Localidad</small>
@@ -312,7 +342,7 @@
                                         <small class="text-muted">@FormatearDuracion(o.DuracionMayorDemora)</small>
                                     </td>
                                     <td class="text-center fw-bold text-dark">@FormatearDuracion(o.TiempoTotal)</td>
-                                    <td class="pe-3">
+                                    <td>
                                         <div class="d-flex flex-wrap gap-1">
                                             @foreach (var et in o.Etapas)
                                             {
@@ -321,6 +351,17 @@
                                                     @et.Etapa: <strong>@FormatearDuracion(et.Duracion)</strong>@(et.EnCurso ? " ●" : "")
                                                 </span>
                                             }
+                                        </div>
+                                    </td>
+                                    <td class="text-end pe-3" @onclick:stopPropagation="true">
+                                        <div class="d-inline-flex gap-1">
+                                            <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" @onclick="() => AbrirDetalleOrden(o)">
+                                                <i class="bi bi-eye me-1"></i>Ver detalle
+                                            </button>
+                                            <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" title="Imprimir PDF de la orden"
+                                                    disabled="@_exportandoPdf" @onclick="() => ExportarOrdenPdfAsync(o)">
+                                                <i class="bi bi-file-earmark-pdf"></i>
+                                            </button>
                                         </div>
                                     </td>
                                 </tr>
@@ -333,6 +374,258 @@
     }
 </div>
 
+@if (_seccionDetalle is not null || _profesionalDetalle is not null || _ordenDetalle is not null)
+{
+    <div class="modal-backdrop fade show" style="z-index: 1055;" @onclick="CerrarModalesDetalle"></div>
+    <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" style="z-index: 1060;">
+        <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable" @onclick:stopPropagation="true">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 14px;">
+                <div class="modal-header text-white py-2 px-3" style="background: linear-gradient(110deg, #082868, #0878b8 75%); border-radius: 14px 14px 0 0;">
+                    <div>
+                        <small class="opacity-75 text-uppercase fw-semibold" style="font-size: .7rem;">
+                            @(_ordenDetalle is not null ? "Detalle de orden" : _profesionalDetalle is not null ? "Detalle por profesional" : "Detalle por sección")
+                        </small>
+                        <h5 class="modal-title mb-0 fw-bold fs-6">
+                            @if (_ordenDetalle is not null)
+                            {
+                                <span><i class="bi bi-clipboard2-pulse me-2"></i>Orden #@_ordenDetalle.IdOrden — @_ordenDetalle.Paciente</span>
+                            }
+                            else if (_profesionalDetalle is not null)
+                            {
+                                <span><i class="bi bi-person-badge me-2"></i>@_profesionalDetalle.Profesional (@_profesionalDetalle.Especialidad)</span>
+                            }
+                            else if (_seccionDetalle is not null)
+                            {
+                                <span><i class="bi bi-stopwatch me-2"></i>Sección: @_seccionDetalle.Etapa</span>
+                            }
+                        </h5>
+                    </div>
+                    <button type="button" class="btn-close btn-close-white" aria-label="Cerrar" @onclick="CerrarModalesDetalle"></button>
+                </div>
+
+                <div class="modal-body p-3 small">
+                    @if (_ordenDetalle is not null)
+                    {
+                        <div class="row g-2 mb-3">
+                            <div class="col-md-4">
+                                <div class="bg-light border rounded-3 p-2 h-100">
+                                    <div class="text-muted" style="font-size: .72rem;">Paciente / Tutor</div>
+                                    <div class="fw-bold text-dark">@_ordenDetalle.Paciente (@_ordenDetalle.Especie · NHCL #@_ordenDetalle.Nhcl)</div>
+                                    <div class="text-muted">Tutor: @_ordenDetalle.Propietario</div>
+                                    <div class="text-muted">Sucursal: @_ordenDetalle.Localidad</div>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="bg-light border rounded-3 p-2 h-100">
+                                    <div class="text-muted" style="font-size: .72rem;">Equipo que atendió</div>
+                                    <div><strong>Médico:</strong> @_ordenDetalle.Medico (@_ordenDetalle.Especialidad)</div>
+                                    @if (!string.IsNullOrWhiteSpace(_ordenDetalle.Enfermero))
+                                    {
+                                        <div><strong>Auxiliar:</strong> @_ordenDetalle.Enfermero</div>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(_ordenDetalle.Cirujano))
+                                    {
+                                        <div><strong>Cirujano:</strong> @_ordenDetalle.Cirujano</div>
+                                    }
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="bg-light border rounded-3 p-2 h-100">
+                                    <div class="text-muted" style="font-size: .72rem;">Resumen de tiempos</div>
+                                    <div><strong>Sección actual:</strong> <span class="badge @(_ordenDetalle.EnCurso ? "bg-warning text-dark" : "bg-success-subtle text-success-emphasis border")">@_ordenDetalle.SeccionActual</span></div>
+                                    <div><strong>Mayor demora:</strong> <span class="text-danger fw-semibold">@_ordenDetalle.EtapaMayorDemora (@FormatearDuracion(_ordenDetalle.DuracionMayorDemora))</span></div>
+                                    <div><strong>Tiempo total:</strong> <span class="fw-bold text-primary">@FormatearDuracion(_ordenDetalle.TiempoTotal)</span></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="table-responsive border rounded-3">
+                            <table class="table table-hover align-middle mb-0 small">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th class="ps-3">#</th>
+                                        <th>Sección / Etapa</th>
+                                        <th>Responsable</th>
+                                        <th>Inicio</th>
+                                        <th>Fin</th>
+                                        <th class="text-center">Duración</th>
+                                        <th class="text-center pe-3">Estado</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @if (_ordenDetalle.Etapas.Count == 0)
+                                    {
+                                        <tr><td colspan="7" class="text-center py-3 text-muted">Sin marcas de tiempo registradas.</td></tr>
+                                    }
+                                    else
+                                    {
+                                        @for (var idx = 0; idx < _ordenDetalle.Etapas.Count; idx++)
+                                        {
+                                            var et = _ordenDetalle.Etapas[idx];
+                                            <tr>
+                                                <td class="ps-3 text-muted">@(idx + 1)</td>
+                                                <td class="fw-semibold text-dark">@et.Etapa</td>
+                                                <td>@(string.IsNullOrWhiteSpace(et.Responsable) ? "—" : et.Responsable)</td>
+                                                <td>@(et.Inicio?.ToString("dd/MM/yyyy HH:mm:ss") ?? "—")</td>
+                                                <td>@(et.Fin?.ToString("dd/MM/yyyy HH:mm:ss") ?? (et.EnCurso ? "En curso" : "—"))</td>
+                                                <td class="text-center fw-bold text-primary">@FormatearDuracion(et.Duracion)</td>
+                                                <td class="text-center pe-3">
+                                                    <span class="badge @(et.EnCurso ? "bg-warning text-dark" : "bg-success-subtle text-success-emphasis border")">
+                                                        @(et.EnCurso ? "En curso" : "Completada")
+                                                    </span>
+                                                </td>
+                                            </tr>
+                                        }
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                    else if (_seccionDetalle is not null)
+                    {
+                        var ordenesSeccion = ObtenerOrdenesDeSeccion(_seccionDetalle.Etapa);
+                        <div class="row g-2 mb-3">
+                            <div class="col-6 col-md-2"><div class="bg-light border rounded-3 p-2 text-center"><div class="text-muted" style="font-size:.7rem;">Órdenes</div><div class="fw-bold fs-6">@_seccionDetalle.CantidadOrdenes</div></div></div>
+                            <div class="col-6 col-md-2"><div class="bg-light border rounded-3 p-2 text-center"><div class="text-muted" style="font-size:.7rem;">En curso</div><div class="fw-bold fs-6 text-warning-emphasis">@_seccionDetalle.OrdenesEnCurso</div></div></div>
+                            <div class="col-6 col-md-2"><div class="bg-light border rounded-3 p-2 text-center"><div class="text-muted" style="font-size:.7rem;">Promedio</div><div class="fw-bold fs-6 text-primary">@FormatearDuracion(_seccionDetalle.Promedio)</div></div></div>
+                            <div class="col-6 col-md-2"><div class="bg-light border rounded-3 p-2 text-center"><div class="text-muted" style="font-size:.7rem;">Mínimo</div><div class="fw-bold fs-6">@FormatearDuracion(_seccionDetalle.Minimo)</div></div></div>
+                            <div class="col-6 col-md-2"><div class="bg-light border rounded-3 p-2 text-center"><div class="text-muted" style="font-size:.7rem;">Máximo</div><div class="fw-bold fs-6 text-danger">@FormatearDuracion(_seccionDetalle.Maximo)</div></div></div>
+                            <div class="col-6 col-md-2"><div class="bg-light border rounded-3 p-2 text-center"><div class="text-muted" style="font-size:.7rem;">Acumulado</div><div class="fw-bold fs-6">@FormatearDuracion(_seccionDetalle.Acumulado)</div></div></div>
+                        </div>
+
+                        <div class="table-responsive border rounded-3">
+                            <table class="table table-hover align-middle mb-0 small">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th class="ps-3">Orden</th>
+                                        <th>Paciente / Tutor</th>
+                                        <th>Quién atendió</th>
+                                        <th>Inicio en sección</th>
+                                        <th>Salida</th>
+                                        <th class="text-center">Tiempo en sección</th>
+                                        <th class="text-center">Tiempo total</th>
+                                        <th class="text-end pe-3">Recorrido</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @if (ordenesSeccion.Count == 0)
+                                    {
+                                        <tr><td colspan="8" class="text-center py-4 text-muted">No hay órdenes registradas en esta sección para el rango seleccionado.</td></tr>
+                                    }
+                                    else
+                                    {
+                                        @foreach (var item in ordenesSeccion)
+                                        {
+                                            <tr>
+                                                <td class="ps-3 fw-bold text-primary">#<FolioEmpresa Entidad="ORDEN" Id="@item.Orden.IdOrden" /></td>
+                                                <td>
+                                                    <div class="fw-semibold text-dark">@item.Orden.Paciente</div>
+                                                    <small class="text-muted">@item.Orden.Propietario · @item.Orden.Localidad</small>
+                                                </td>
+                                                <td>@(string.IsNullOrWhiteSpace(item.Responsable) ? item.Orden.Medico : item.Responsable)</td>
+                                                <td>@(item.Inicio?.ToString("dd/MM HH:mm:ss") ?? "—")</td>
+                                                <td>
+                                                    @if (item.EnCurso)
+                                                    {
+                                                        <span class="badge bg-warning text-dark">En curso</span>
+                                                    }
+                                                    else
+                                                    {
+                                                        @(item.Fin?.ToString("dd/MM HH:mm:ss") ?? "—")
+                                                    }
+                                                </td>
+                                                <td class="text-center fw-bold text-primary">@FormatearDuracion(item.Duracion)</td>
+                                                <td class="text-center fw-semibold">@FormatearDuracion(item.Orden.TiempoTotal)</td>
+                                                <td class="text-end pe-3">
+                                                    <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" @onclick="() => AbrirDetalleOrden(item.Orden)">
+                                                        Ver orden
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        }
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                    else if (_profesionalDetalle is not null)
+                    {
+                        var ordenesProf = _datos.Ordenes.Where(o => string.Equals(o.Medico, _profesionalDetalle.Profesional, StringComparison.OrdinalIgnoreCase)).ToList();
+                        <div class="table-responsive border rounded-3">
+                            <table class="table table-hover align-middle mb-0 small">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th class="ps-3">Orden</th>
+                                        <th>Paciente / Tutor</th>
+                                        <th>Sección actual</th>
+                                        <th>Mayor demora</th>
+                                        <th class="text-center">En consulta</th>
+                                        <th class="text-center">Tiempo total</th>
+                                        <th class="text-end pe-3">Recorrido</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var o in ordenesProf)
+                                    {
+                                        var durCons = o.Etapas.FirstOrDefault(e => e.Etapa == "En consulta")?.Duracion ?? TimeSpan.Zero;
+                                        <tr>
+                                            <td class="ps-3">
+                                                <div class="fw-bold text-primary">#<FolioEmpresa Entidad="ORDEN" Id="@o.IdOrden" /></div>
+                                                <small class="text-muted">@(o.FechaCreacion?.ToString("dd/MM HH:mm") ?? "—")</small>
+                                            </td>
+                                            <td>
+                                                <div class="fw-semibold text-dark">@o.Paciente</div>
+                                                <small class="text-muted">@o.Propietario · @o.Localidad</small>
+                                            </td>
+                                            <td><span class="badge @(o.EnCurso ? "bg-warning text-dark" : "bg-success-subtle text-success-emphasis border")">@o.SeccionActual</span></td>
+                                            <td><span class="text-danger fw-semibold">@o.EtapaMayorDemora</span> (@FormatearDuracion(o.DuracionMayorDemora))</td>
+                                            <td class="text-center fw-bold text-primary">@FormatearDuracion(durCons)</td>
+                                            <td class="text-center fw-semibold">@FormatearDuracion(o.TiempoTotal)</td>
+                                            <td class="text-end pe-3">
+                                                <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" @onclick="() => AbrirDetalleOrden(o)">
+                                                    Ver orden
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+
+                <div class="modal-footer py-2 px-3 bg-light">
+                    @if (_ordenDetalle is not null && (_seccionDetalle is not null || _profesionalDetalle is not null))
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => _ordenDetalle = null">
+                            <i class="bi bi-arrow-left me-1"></i>Volver
+                        </button>
+                    }
+                    @if (_ordenDetalle is not null)
+                    {
+                        <button type="button" class="btn btn-sm btn-danger" disabled="@_exportandoPdf" @onclick="() => ExportarOrdenPdfAsync(_ordenDetalle)">
+                            <i class="bi bi-file-earmark-pdf me-1"></i>@(_exportandoPdf ? "Generando..." : "Imprimir PDF")
+                        </button>
+                    }
+                    else if (_seccionDetalle is not null)
+                    {
+                        <button type="button" class="btn btn-sm btn-danger" disabled="@_exportandoPdf" @onclick="() => ExportarSeccionPdfAsync(_seccionDetalle)">
+                            <i class="bi bi-file-earmark-pdf me-1"></i>@(_exportandoPdf ? "Generando..." : "Imprimir PDF de sección")
+                        </button>
+                    }
+                    else if (_profesionalDetalle is not null)
+                    {
+                        <button type="button" class="btn btn-sm btn-danger" disabled="@_exportandoPdf" @onclick="() => ExportarProfesionalPdfAsync(_profesionalDetalle)">
+                            <i class="bi bi-file-earmark-pdf me-1"></i>@(_exportandoPdf ? "Generando..." : "Imprimir PDF")
+                        </button>
+                    }
+                    <button type="button" class="btn btn-sm btn-secondary" @onclick="CerrarModalesDetalle">Cerrar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
     private DateTime _desde = DateTime.UtcNow.AddHours(-5).Date.AddDays(-6);
     private DateTime _hasta = DateTime.UtcNow.AddHours(-5).Date;
@@ -342,11 +635,59 @@
     private string _filtroEstado = "TODAS";
     private string _tab = "etapas";
     private bool _cargando;
+    private bool _exportandoPdf;
     private string? _error;
 
     private List<CatalogoItemGenericoDto> _localidades = [];
     private List<CatalogoItemGenericoDto> _profesionales = [];
     private ReporteTiemposResultadoDto _datos = new();
+    private ResumenEtapaDto? _seccionDetalle;
+    private ResumenProfesionalDto? _profesionalDetalle;
+    private OrdenTiempoInternoDto? _ordenDetalle;
+
+    private sealed record DetalleOrdenSeccionItem(OrdenTiempoInternoDto Orden, DateTime? Inicio, DateTime? Fin, TimeSpan Duracion, bool EnCurso, string Responsable);
+
+    private void AbrirDetalleSeccion(ResumenEtapaDto seccion)
+    {
+        _profesionalDetalle = null;
+        _ordenDetalle = null;
+        _seccionDetalle = seccion;
+    }
+
+    private void AbrirDetalleProfesional(ResumenProfesionalDto prof)
+    {
+        _seccionDetalle = null;
+        _ordenDetalle = null;
+        _profesionalDetalle = prof;
+    }
+
+    private void AbrirDetalleOrden(OrdenTiempoInternoDto orden) => _ordenDetalle = orden;
+
+    private void CerrarModalesDetalle()
+    {
+        _seccionDetalle = null;
+        _profesionalDetalle = null;
+        _ordenDetalle = null;
+    }
+
+    private List<DetalleOrdenSeccionItem> ObtenerOrdenesDeSeccion(string etapa)
+    {
+        if (etapa == "Finalizado")
+        {
+            return _datos.Ordenes
+                .Where(o => !o.EnCurso)
+                .Select(o => new DetalleOrdenSeccionItem(o, o.FechaCreacion, o.FechaFin, o.TiempoTotal, false, o.Medico))
+                .OrderByDescending(x => x.Duracion)
+                .ToList();
+        }
+
+        return _datos.Ordenes
+            .Select(o => (Orden: o, Etapa: o.Etapas.FirstOrDefault(e => e.Etapa == etapa)))
+            .Where(x => x.Etapa is not null && x.Etapa.Duracion > TimeSpan.Zero)
+            .Select(x => new DetalleOrdenSeccionItem(x.Orden, x.Etapa!.Inicio, x.Etapa.Fin, x.Etapa.Duracion, x.Etapa.EnCurso, x.Etapa.Responsable))
+            .OrderByDescending(x => x.Duracion)
+            .ToList();
+    }
 
     private List<OrdenTiempoInternoDto> OrdenesFiltradas => _datos.Ordenes
         .Where(o =>
@@ -411,6 +752,68 @@
             _cargando = false;
         }
     }
+
+    private string ObtenerTextoSucursal() =>
+        _idLocalidad == 0
+            ? "Todas las sucursales"
+            : _localidades.FirstOrDefault(x => x.Id == _idLocalidad)?.Descripcion ?? "Sucursal";
+
+    private string? ObtenerTextoProfesional() =>
+        _idMedico == 0
+            ? null
+            : _profesionales.FirstOrDefault(x => x.Id == _idMedico)?.Descripcion;
+
+    private async Task DescargarPdfAsync(string nombreArchivo, Func<Task<byte[]>> generador)
+    {
+        if (_exportandoPdf) return;
+        _exportandoPdf = true;
+        _error = null;
+        try
+        {
+            var bytes = await generador();
+            await JS.InvokeVoidAsync("descargarArchivoBase64", nombreArchivo, "application/pdf", Convert.ToBase64String(bytes));
+        }
+        catch (Exception ex)
+        {
+            _error = $"No se pudo generar el PDF: {ex.Message}";
+        }
+        finally
+        {
+            _exportandoPdf = false;
+        }
+    }
+
+    private Task ExportarResumenPdfAsync() =>
+        DescargarPdfAsync(
+            $"reporte_tiempos_secciones_{_desde:yyyyMMdd}_{_hasta:yyyyMMdd}.pdf",
+            () => ReportExport.GenerarReporteTiemposResumenPdfAsync(_datos, _desde, _hasta, ObtenerTextoSucursal(), ObtenerTextoProfesional()));
+
+    private Task ExportarSeccionPdfAsync(ResumenEtapaDto seccion)
+    {
+        var filas = ObtenerOrdenesDeSeccion(seccion.Etapa)
+            .Select(x => (x.Orden, x.Inicio, x.Fin, x.Duracion, x.EnCurso, x.Responsable))
+            .ToList();
+        var slug = new string(seccion.Etapa.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray()).Trim('_');
+        return DescargarPdfAsync(
+            $"reporte_seccion_{slug}_{_desde:yyyyMMdd}_{_hasta:yyyyMMdd}.pdf",
+            () => ReportExport.GenerarReporteTiemposSeccionPdfAsync(seccion, filas, _desde, _hasta, ObtenerTextoSucursal()));
+    }
+
+    private Task ExportarProfesionalPdfAsync(ResumenProfesionalDto prof)
+    {
+        var ordenesProf = _datos.Ordenes
+            .Where(o => string.Equals(o.Medico, prof.Profesional, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        var slug = new string(prof.Profesional.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : '_').ToArray()).Trim('_');
+        return DescargarPdfAsync(
+            $"reporte_profesional_{slug}_{_desde:yyyyMMdd}_{_hasta:yyyyMMdd}.pdf",
+            () => ReportExport.GenerarReporteTiemposProfesionalPdfAsync(prof, ordenesProf, _desde, _hasta, ObtenerTextoSucursal()));
+    }
+
+    private Task ExportarOrdenPdfAsync(OrdenTiempoInternoDto orden) =>
+        DescargarPdfAsync(
+            $"trazabilidad_orden_{orden.IdOrden}.pdf",
+            () => ReportExport.GenerarReporteTiemposOrdenPdfAsync(orden));
 
     private async Task ExportarCsvAsync()
     {

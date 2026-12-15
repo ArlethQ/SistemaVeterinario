@@ -565,11 +565,6 @@
                 {
                     <NavLink class="menu-link" href="reportes/clinicos"><MenuIcon Name="diagnostic" /><span>Reportes clínicos</span></NavLink>
                 }
-
-                @if (TienePermiso("reportes/tiempos-internos"))
-                {
-                    <NavLink class="menu-link" href="reportes/tiempos-internos"><MenuIcon Name="diagnostic" /><span>Reportes internos</span></NavLink>
-                }
             }
 
             @if (TieneAlguno(RutasSistema))
@@ -652,6 +647,10 @@
                             @if (TienePermiso("administracion/bitacora"))
                             {
                                 <NavLink href="administracion/bitacora">Bitácora de auditoría</NavLink>
+                            }
+                            @if (TienePermiso("reportes/tiempos-internos"))
+                            {
+                                <NavLink href="reportes/tiempos-internos">Reportes internos</NavLink>
                             }
                         </div>
                     </details>
@@ -905,8 +904,7 @@
     [
         ..RutasFacturacion,
         ..RutasContabilidad,
-        "reportes/clinicos",
-        "reportes/tiempos-internos"
+        "reportes/clinicos"
     ];
 
     private static readonly string[] RutasConfiguracionClinica =
@@ -934,6 +932,7 @@
 
         "administracion/roles-permisos",
         "administracion/bitacora",
+        "reportes/tiempos-internos",
         "contabilidad/configuracion/general"
     ];
 

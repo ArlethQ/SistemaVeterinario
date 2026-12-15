@@ -28,7 +28,20 @@
                         <td>@(c.Total==0 ? "No aplica" : c.BackOfficeRegistrado ? "Registrado" : c.PagadaUtc is null ? "Sin pago" : "Pendiente")</td>
                         <td>
                             @if (c.Estado is "Pagada" or "Solicitada") { <button class="btn btn-sm btn-primary" disabled="@_ocupado" @onclick="()=>Seleccionar(c)">Activar veterinaria</button> }
-                            else if(c.Estado=="Pendiente") { <button class="btn btn-sm btn-outline-primary" disabled="@_ocupado" @onclick="()=>VerificarAsync(c.Id)">Verificar pago</button> }
+                            else if(c.Estado is "Pendiente" or "Transferencia")
+                            {
+                                @if (!string.IsNullOrWhiteSpace(c.Referencia))
+                                {
+                                    <small class="d-block text-muted mb-1">Ref: @c.Referencia</small>
+                                }
+                                <div class="d-flex flex-wrap gap-1">
+                                    @if (c.Estado == "Pendiente")
+                                    {
+                                        <button class="btn btn-sm btn-outline-primary" disabled="@_ocupado" @onclick="()=>VerificarAsync(c.Id)">Verificar pago</button>
+                                    }
+                                    <button class="btn btn-sm btn-success" disabled="@_ocupado" @onclick="()=>AprobarManualAsync(c.Id)">Aprobar pago</button>
+                                </div>
+                            }
                             else if(c.IdEmpresa is not null && !c.TieneAdministrador)
                             {
                                 <button class="btn btn-sm btn-primary" disabled="@_ocupado" @onclick="()=>Seleccionar(c)">Completar administrador</button>
@@ -83,6 +96,15 @@
         try { _autorizado=await Session.PuedeAdministrarEmpresasAsync(); if(_autorizado) _compras=await Servicio.ListarAdministracionAsync(Session); }
         catch(Exception ex) { Fallo(ex); }
     }
+    private async Task AprobarManualAsync(Guid id)
+    {
+        if (_ocupado) return;
+        _ocupado = true; _mensaje = null; _error = false;
+        try { await Servicio.AprobarPagoManualAsync(id, Session); _mensaje = "Pago aprobado manualmente. Ya puedes activar la veterinaria."; await CargarAsync(); }
+        catch (Exception ex) { Fallo(ex); }
+        finally { _ocupado = false; }
+    }
+
     private void Seleccionar(CompraSuscripcion c)
     {
         _seleccion=c; _claveTemporal="";

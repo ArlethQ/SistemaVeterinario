@@ -34,6 +34,8 @@ public sealed class CompraSuscripcion
     public DateTime? VigenciaHasta { get; set; }
     public string? OrigenUrl { get; set; }
     public string? PaymentUrl { get; set; }
+    public string? ComprobanteNombre { get; set; }
+    public string? ComprobanteBase64 { get; set; }
     public int? IdEmpresa { get; set; }
     public bool BackOfficeRegistrado { get; set; }
     public bool TieneClaveAdministrador { get; set; }
@@ -83,6 +85,10 @@ public sealed class SuscripcionesService(ISqlDataService db, PagoService pagos,
                     ALTER TABLE dbo.VT_SUSCRIPCION_COMPRA ADD OrigenUrl nvarchar(300) NULL;
                 IF COL_LENGTH(N'dbo.VT_SUSCRIPCION_COMPRA', N'PaymentUrl') IS NULL
                     ALTER TABLE dbo.VT_SUSCRIPCION_COMPRA ADD PaymentUrl nvarchar(500) NULL;
+                IF COL_LENGTH(N'dbo.VT_SUSCRIPCION_COMPRA', N'ComprobanteNombre') IS NULL
+                    ALTER TABLE dbo.VT_SUSCRIPCION_COMPRA ADD ComprobanteNombre nvarchar(200) NULL;
+                IF COL_LENGTH(N'dbo.VT_SUSCRIPCION_COMPRA', N'ComprobanteBase64') IS NULL
+                    ALTER TABLE dbo.VT_SUSCRIPCION_COMPRA ADD ComprobanteBase64 nvarchar(max) NULL;
                 IF COL_LENGTH(N'dbo.vt_usuarios', N'user_login_solo') IS NULL
                     ALTER TABLE dbo.vt_usuarios ADD user_login_solo bit NULL;
                 IF OBJECT_ID(N'dbo.VT_SUSCRIPCION_CORREO', N'U') IS NULL
@@ -105,7 +111,7 @@ public sealed class SuscripcionesService(ISqlDataService db, PagoService pagos,
         finally { SchemaLock.Release(); }
     }
 
-    public async Task<(Guid Id, string? Url)> ComprarAsync(CompraSuscripcion compra, Uri origen, string clave, string confirmacion)
+    public async Task<(Guid Id, string? Url, string? ErrorPagomedios)> ComprarAsync(CompraSuscripcion compra, Uri origen, string clave, string confirmacion)
     {
         var plan = CatalogoSuscripciones.Obtener(compra.Plan);
         compra.Total = CatalogoSuscripciones.Total(plan, compra.Extras, compra.Petshop, compra.Contax);
@@ -145,7 +151,20 @@ public sealed class SuscripcionesService(ISqlDataService db, PagoService pagos,
             INSERT dbo.VT_SUSCRIPCION_CORREO(IdCompra,Tipo) VALUES(@Id,1);
             COMMIT;
             """, parametros);
-        if (compra.Total == 0) return (compra.Id, null);
+        if (compra.Total == 0) return (compra.Id, null, null);
+        var (paymentUrl, errPago) = await GenerarEnlacePagomediosInternoAsync(compra, origen);
+        return (compra.Id, paymentUrl, errPago);
+    }
+
+    public async Task<(string? Url, string? Error)> GenerarEnlacePagomediosAsync(Guid id, Uri origen)
+    {
+        var compra = await ObtenerAsync(id);
+        if (compra is null || compra.Total <= 0) return (null, "No se encontró la solicitud de compra.");
+        return await GenerarEnlacePagomediosInternoAsync(compra, origen);
+    }
+
+    private async Task<(string? Url, string? Error)> GenerarEnlacePagomediosInternoAsync(CompraSuscripcion compra, Uri origen)
+    {
         var resultado = await pagos.CrearSolicitudRecargaAsync(new PagomediosRequest
         {
             Third = new ThirdParty { Name = compra.Contacto, Document = compra.Documento,
@@ -162,8 +181,44 @@ public sealed class SuscripcionesService(ISqlDataService db, PagoService pagos,
         if (!string.IsNullOrWhiteSpace(paymentUrl))
         {
             await db.ExecuteAsync("UPDATE dbo.VT_SUSCRIPCION_COMPRA SET PaymentUrl=@paymentUrl WHERE Id=@Id", new { paymentUrl, compra.Id });
+            return (paymentUrl, null);
         }
-        return (compra.Id, paymentUrl);
+        return (null, string.IsNullOrWhiteSpace(resultado.ErrorMessage) ? "No se pudo generar el enlace de PagoMedios." : resultado.ErrorMessage);
+    }
+
+    public async Task RegistrarTransferenciaSuscripcionAsync(Guid id, string referencia, string? archivoNombre, byte[]? archivoBytes)
+    {
+        await AsegurarAsync();
+        var refLimpia = Validar(referencia, 150, "número de comprobante o referencia");
+        var base64 = archivoBytes is { Length: > 0 } ? Convert.ToBase64String(archivoBytes) : null;
+        var nomLimpio = string.IsNullOrWhiteSpace(archivoNombre) ? null : Cortar(archivoNombre.Trim(), 200);
+        var filas = await db.ExecuteAsync("""
+            UPDATE dbo.VT_SUSCRIPCION_COMPRA
+            SET Estado='Transferencia', Referencia=@Referencia, Autorizacion='TRANSFERENCIA',
+                ComprobanteNombre=COALESCE(@Nombre, ComprobanteNombre),
+                ComprobanteBase64=COALESCE(@Base64, ComprobanteBase64)
+            WHERE Id=@Id AND Estado IN ('Pendiente','Transferencia');
+            """, new { Id = id, Referencia = refLimpia, Nombre = nomLimpio, Base64 = base64 });
+        if (filas <= 0) throw new InvalidOperationException("La solicitud ya no está pendiente de pago.");
+    }
+
+    public async Task AprobarPagoManualAsync(Guid id, SessionStateService sesion, CancellationToken ct = default)
+    {
+        if (!await sesion.PuedeAdministrarEmpresasAsync()) throw new UnauthorizedAccessException();
+        await AsegurarAsync();
+        await db.ExecuteAsync("""
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+            UPDATE dbo.VT_SUSCRIPCION_COMPRA
+            SET Estado='Pagada', PagadaUtc=COALESCE(PagadaUtc, SYSUTCDATETIME()),
+                Autorizacion=COALESCE(NULLIF(Autorizacion,''), 'MANUAL')
+            WHERE Id=@id AND Estado IN ('Pendiente','Transferencia');
+            IF @@ROWCOUNT > 0 AND NOT EXISTS (SELECT 1 FROM dbo.VT_SUSCRIPCION_CORREO WITH(UPDLOCK,HOLDLOCK) WHERE IdCompra=@id AND Tipo=2)
+                INSERT dbo.VT_SUSCRIPCION_CORREO(IdCompra,Tipo) VALUES(@id,2);
+            COMMIT;
+            """, new { id });
+        var compra = await ObtenerAsync(id);
+        if (compra is not null) await RegistrarBackOfficeAsync(compra, ct);
     }
 
     public Task<CompraSuscripcion?> ObtenerPublicoAsync(Guid id) => ObtenerAsync(id);

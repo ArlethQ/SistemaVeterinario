@@ -131,6 +131,7 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
         public bool EsProcedimiento { get; set; }
         public bool RequiereHospitalizacion { get; set; }
         public bool RequiereCirugia { get; set; }
+        public bool CierreHospi { get; set; }
         public DateTime? FechaCreacion { get; set; }
         public DateTime? InicioTriaje { get; set; }
         public DateTime? FinTriaje { get; set; }
@@ -167,7 +168,8 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
                 RTRIM(ISNULL(o.ordenAten_etapa, '')) AS EtapaSistema,
                 CAST(ISNULL(o.ordenAten_esProcedimiento, 0) AS bit) AS EsProcedimiento,
                 CAST(ISNULL(fm.med_requiereHospitalizacion, 0) AS bit) AS RequiereHospitalizacion,
-                CAST(CASE WHEN ISNULL(fm.med_pregunta, 0) = 1 OR ISNULL(o.ordenAten_tipoConsulta, 0) = 3 OR ISNULL(o.ordenAten_Despacho, 0) = 4 THEN 1 ELSE 0 END AS bit) AS RequiereCirugia,
+                CAST(CASE WHEN UPPER(LTRIM(RTRIM(ISNULL(CAST(fm.med_pregunta AS varchar(10)), '')))) IN ('1', 'S', 'SI') OR ISNULL(o.ordenAten_tipoConsulta, 0) = 3 OR ISNULL(o.ordenAten_Despacho, 0) = 4 THEN 1 ELSE 0 END AS bit) AS RequiereCirugia,
+                CAST(CASE WHEN UPPER(LTRIM(RTRIM(ISNULL(o.cierrehospi, 'N')))) = 'S' THEN 1 ELSE 0 END AS bit) AS CierreHospi,
                 COALESCE(
                     TRY_CAST(CONCAT(CONVERT(varchar(10), o.ordenAten_fecha, 23), ' ', NULLIF(LTRIM(RTRIM(CONVERT(varchar(20), o.ordenAten_hora))), '')) AS datetime),
                     o.ordenAten_fecha
@@ -196,16 +198,20 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
                 ORDER BY f.sec DESC
             ) fm
             OUTER APPLY (
-                SELECT TOP (1) i.fechaIngreso AS FechaIngresoHosp
-                FROM dbo.hvt_ingresoHospitalizacion i WITH (NOLOCK)
-                WHERE i.idOrden = o.ordenAten_id AND i.estado = 'A'
-                ORDER BY i.id ASC
+                SELECT COALESCE(
+                    (SELECT TOP (1) i.fechaIngreso
+                     FROM dbo.hvt_ingresoHospitalizacion i WITH (NOLOCK)
+                     WHERE i.idOrden = o.ordenAten_id AND ISNULL(i.estado, 'A') = 'A'
+                     ORDER BY i.id ASC),
+                    (SELECT MIN(b1.fecha) FROM dbo.hvt_bloque1ficha b1 WITH (NOLOCK) WHERE b1.idorden = o.ordenAten_id),
+                    (SELECT MIN(bm.fecha) FROM dbo.hvt_bloqueMonitoreo bm WITH (NOLOCK) WHERE bm.idorden = o.ordenAten_id)
+                ) AS FechaIngresoHosp
             ) hosp
             OUTER APPLY (
                 SELECT TOP (1)
                     TRY_CAST(CONCAT(CONVERT(varchar(10), COALESCE(qp.fecha, o.ordenAten_fecha), 23), ' ', NULLIF(LTRIM(RTRIM(qp.horaInicio)), '')) AS datetime) AS InicioCirugia,
                     TRY_CAST(CONCAT(CONVERT(varchar(10), COALESCE(qp.fecha, o.ordenAten_fecha), 23), ' ', NULLIF(LTRIM(RTRIM(qp.horaFin)), '')) AS datetime) AS FinCirugia,
-                    qp.cirujano AS IdCirujano
+                    TRY_CAST(qp.principal AS INT) AS IdCirujano
                 FROM dbo.qvt_Protocolo qp WITH (NOLOCK)
                 WHERE qp.idOrden = o.ordenAten_id
                 ORDER BY qp.id DESC
@@ -217,7 +223,15 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
                 WHERE fa.idOrden = o.ordenAten_id
                 ORDER BY fa.id DESC
             ) alta
-            WHERE o.ordenAten_fecha >= @Desde AND o.ordenAten_fecha < @Hasta
+            WHERE o.ordenAten_fecha < @Hasta
+              AND (
+                  o.ordenAten_fecha >= @Desde
+                  OR (hosp.FechaIngresoHosp IS NOT NULL AND ISNULL(o.cierrehospi, 'N') <> 'S' AND ISNULL(o.ordenAten_estado, 'A') <> 'T')
+                  OR (ISNULL(fm.med_requiereHospitalizacion, 0) = 1 AND ISNULL(o.cierrehospi, 'N') <> 'S' AND ISNULL(o.ordenAten_estado, 'A') <> 'T')
+                  OR (o.ordenAten_fechaProcesado >= @Desde AND o.ordenAten_fechaProcesado < @Hasta)
+                  OR (alta.FechaAlta >= @Desde AND alta.FechaAlta < @Hasta)
+                  OR EXISTS (SELECT 1 FROM dbo.hvt_bloqueMonitoreo bm WITH (NOLOCK) WHERE bm.idorden = o.ordenAten_id AND bm.fecha >= @Desde AND bm.fecha < @Hasta)
+              )
               AND ISNULL(o.ordenAten_estado, 'A') <> 'I'
               AND (o.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})
                    OR EXISTS (SELECT 1 FROM dbo.vt_localidades l WHERE l.loc_id = o.ordenAten_idlocalidad AND l.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})))
@@ -284,28 +298,76 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
 
         var todasEtapas = ordenes.SelectMany(o => o.Etapas).Where(e => e.Duracion > TimeSpan.Zero).ToList();
         var totalAcumuladoTicks = todasEtapas.Sum(e => e.Duracion.Ticks);
+        var seccionesFlujo = new[]
+        {
+            "En espera",
+            "En triaje",
+            "En espera de consulta",
+            "En consulta",
+            "Para cirugía",
+            "Pre-cirugía",
+            "En cirugía",
+            "Para hospitalización",
+            "En hospitalización 24h",
+            "Pre-alta / Alta",
+            "Finalizado"
+        };
 
-        resultado.ResumenEtapas = todasEtapas
-            .GroupBy(e => e.Etapa)
-            .Select(g =>
+        var porEtapa = todasEtapas.GroupBy(e => e.Etapa).ToDictionary(g => g.Key, g => g.ToList());
+        var ordenesFinalizadas = ordenes.Where(o => !o.EnCurso).ToList();
+
+        resultado.ResumenEtapas = seccionesFlujo
+            .Select(sec =>
             {
-                var ticksSum = g.Sum(x => x.Duracion.Ticks);
+                if (sec == "Finalizado")
+                {
+                    var promFin = ordenesFinalizadas.Count > 0
+                        ? TimeSpan.FromTicks((long)ordenesFinalizadas.Average(o => o.TiempoTotal.Ticks))
+                        : TimeSpan.Zero;
+                    var maxFin = ordenesFinalizadas.Count > 0
+                        ? TimeSpan.FromTicks(ordenesFinalizadas.Max(o => o.TiempoTotal.Ticks))
+                        : TimeSpan.Zero;
+                    var minFin = ordenesFinalizadas.Count > 0
+                        ? TimeSpan.FromTicks(ordenesFinalizadas.Min(o => o.TiempoTotal.Ticks))
+                        : TimeSpan.Zero;
+                    var acumFin = TimeSpan.FromTicks(ordenesFinalizadas.Sum(o => o.TiempoTotal.Ticks));
+                    return new ResumenEtapaDto
+                    {
+                        Etapa = sec,
+                        CantidadOrdenes = ordenesFinalizadas.Count,
+                        OrdenesEnCurso = 0,
+                        Promedio = promFin,
+                        Maximo = maxFin,
+                        Minimo = minFin,
+                        Acumulado = acumFin,
+                        PorcentajeDelTotal = 0
+                    };
+                }
+
+                if (!porEtapa.TryGetValue(sec, out var items) || items.Count == 0)
+                {
+                    return new ResumenEtapaDto { Etapa = sec };
+                }
+
+                var ticksSum = items.Sum(x => x.Duracion.Ticks);
                 return new ResumenEtapaDto
                 {
-                    Etapa = g.Key,
-                    CantidadOrdenes = g.Count(),
-                    OrdenesEnCurso = g.Count(x => x.EnCurso),
-                    Promedio = TimeSpan.FromTicks((long)g.Average(x => x.Duracion.Ticks)),
-                    Maximo = TimeSpan.FromTicks(g.Max(x => x.Duracion.Ticks)),
-                    Minimo = TimeSpan.FromTicks(g.Min(x => x.Duracion.Ticks)),
+                    Etapa = sec,
+                    CantidadOrdenes = items.Count,
+                    OrdenesEnCurso = items.Count(x => x.EnCurso),
+                    Promedio = TimeSpan.FromTicks((long)items.Average(x => x.Duracion.Ticks)),
+                    Maximo = TimeSpan.FromTicks(items.Max(x => x.Duracion.Ticks)),
+                    Minimo = TimeSpan.FromTicks(items.Min(x => x.Duracion.Ticks)),
                     Acumulado = TimeSpan.FromTicks(ticksSum),
                     PorcentajeDelTotal = totalAcumuladoTicks > 0 ? Math.Round(ticksSum * 100.0 / totalAcumuladoTicks, 1) : 0
                 };
             })
-            .OrderByDescending(x => x.Promedio)
             .ToList();
 
-        var cuello = resultado.ResumenEtapas.FirstOrDefault();
+        var cuello = resultado.ResumenEtapas
+            .Where(x => x.Etapa != "Finalizado" && x.CantidadOrdenes > 0)
+            .OrderByDescending(x => x.Promedio)
+            .FirstOrDefault();
         if (cuello is not null)
         {
             resultado.CuelloDeBotella = cuello.Etapa;
@@ -318,7 +380,7 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
             .Select(g =>
             {
                 var tiemposConsulta = g
-                    .Select(o => o.Etapas.FirstOrDefault(e => e.Etapa == "Consulta médica")?.Duracion ?? o.TiempoTotal)
+                    .Select(o => o.Etapas.FirstOrDefault(e => e.Etapa == "En consulta")?.Duracion ?? o.TiempoTotal)
                     .Where(d => d > TimeSpan.Zero)
                     .ToList();
                 var promAtencion = tiemposConsulta.Count > 0
@@ -376,29 +438,34 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
 
         var medico = !string.IsNullOrWhiteSpace(r.Medico) ? r.Medico : r.Enfermero;
 
-        // 1. Espera inicial (creación -> inicio triaje o inicio consulta)
+        // 1. En espera (creación -> inicio triaje o inicio consulta)
         var primerPaso = r.InicioTriaje ?? r.InicioConsulta ?? r.FinConsulta ?? r.FechaIngresoHosp;
-        Agregar("Espera inicial", r.FechaCreacion, primerPaso);
+        Agregar("En espera", r.FechaCreacion, primerPaso);
 
-        // 2. Triaje
+        // 2. En triaje
         if (r.InicioTriaje.HasValue)
-            Agregar("Triaje", r.InicioTriaje, r.FinTriaje ?? r.InicioConsulta ?? r.FinConsulta, r.Enfermero);
+            Agregar("En triaje", r.InicioTriaje, r.FinTriaje ?? r.InicioConsulta ?? r.FinConsulta, r.Enfermero);
 
-        // 3. Espera consulta (fin triaje -> inicio consulta)
+        // 3. En espera de consulta (fin triaje -> inicio consulta)
         if (r.FinTriaje.HasValue)
-            Agregar("Espera consulta", r.FinTriaje, r.InicioConsulta ?? r.FinConsulta);
+            Agregar("En espera de consulta", r.FinTriaje, r.InicioConsulta ?? r.FinConsulta);
 
-        // 4. Consulta médica
+        // 4. En consulta
         var iniConsulta = r.InicioConsulta ?? (r.FinConsulta.HasValue ? (r.FinTriaje ?? r.FechaCreacion) : null);
         if (iniConsulta.HasValue)
-            Agregar("Consulta médica", iniConsulta, r.FinConsulta ?? r.FechaIngresoHosp, medico);
+            Agregar("En consulta", iniConsulta, r.FinConsulta ?? r.FechaIngresoHosp, medico);
 
-        // 5. Espera ingreso (fin consulta -> ingreso hosp)
+        // 5 / 8. Para cirugía / Para hospitalización (fin consulta -> ingreso hosp)
         if ((r.RequiereHospitalizacion || r.RequiereCirugia || r.FechaIngresoHosp.HasValue) && (r.FinConsulta ?? iniConsulta).HasValue)
         {
             var iniEsperaIng = r.FinConsulta ?? iniConsulta;
             if (r.FechaIngresoHosp.HasValue || (!finalizada && r.EtapaSistema is not "Consulta" and not "Triaje"))
-                Agregar("Espera ingreso (Hosp./Cir.)", iniEsperaIng, r.FechaIngresoHosp);
+            {
+                var etiquetaDestino = r.RequiereCirugia && !r.RequiereHospitalizacion
+                    ? "Para cirugía"
+                    : "Para hospitalización";
+                Agregar(etiquetaDestino, iniEsperaIng, r.FechaIngresoHosp);
+            }
         }
 
         // 6. Pre-cirugía (ingreso hosp -> inicio cirugía)
@@ -407,14 +474,17 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
 
         // 7. En cirugía
         if (r.InicioCirugia.HasValue)
-            Agregar("Cirugía", r.InicioCirugia, r.FinCirugia ?? r.FechaAlta, !string.IsNullOrWhiteSpace(r.Cirujano) ? r.Cirujano : medico);
+            Agregar("En cirugía", r.InicioCirugia, r.FinCirugia ?? r.FechaAlta, !string.IsNullOrWhiteSpace(r.Cirujano) ? r.Cirujano : medico);
 
-        // 8. Hospitalización 24h
+        // 9. En hospitalización 24h
         var iniHosp = r.FinCirugia ?? r.FechaIngresoHosp;
         if (iniHosp.HasValue && (r.RequiereHospitalizacion || r.FechaIngresoHosp.HasValue))
-            Agregar("Hospitalización 24h", iniHosp, r.FechaAlta ?? r.FechaFinOrden, medico);
+        {
+            var finHosp = r.FechaAlta ?? r.FechaFinOrden ?? (r.CierreHospi ? iniHosp : null);
+            Agregar("En hospitalización 24h", iniHosp, finHosp, medico);
+        }
 
-        // 9. Pre-alta / Cierre
+        // 10. Pre-alta / Alta
         if (r.FechaAlta.HasValue)
             Agregar("Pre-alta / Alta", r.FechaAlta, r.FechaFinOrden);
 
@@ -423,7 +493,7 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
 
     private static string ResolverSeccionActual(OrdenTiempoRaw r, List<EtapaTiempoItemDto> etapas, bool enCurso)
     {
-        if (!enCurso) return "Finalizada";
+        if (!enCurso) return "Finalizado";
         var activa = etapas.LastOrDefault(e => e.EnCurso);
         if (activa is not null) return activa.Etapa;
         return string.IsNullOrWhiteSpace(r.EtapaSistema) ? "En espera" : r.EtapaSistema;

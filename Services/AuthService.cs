@@ -744,7 +744,6 @@ public class AuthService : IAuthService
                 (1079, 'Reportes de intangibles', 10, 'contabilidad/activos-fijos/intangibles/reportes'),
                 (1052, 'Descargar compras SRI', 10, 'contabilidad/compras/descargar-sri'),
                 (1015, 'Reportes clínicos', 10, 'reportes/clinicos'),
-                (1016, 'Reportes internos', 10, 'reportes/tiempos-internos'),
                 (1101, 'Catálogos clínicos', 11, 'administracion/catalogos'),
                 (1102, 'Diagnósticos y laboratorio', 11, 'administracion/catalogos-operativos'),
                 (1103, 'Localidades y especialidades', 11, 'administracion/localidades'),
@@ -756,6 +755,7 @@ public class AuthService : IAuthService
                 
                 (1204, 'Asignar permisos', 12, 'administracion/roles-permisos'),
                 (1205, 'Bitácora de auditoría', 12, 'administracion/bitacora'),
+                (1206, 'Reportes internos', 12, 'reportes/tiempos-internos'),
                 (1401, 'Pisos y consultorios', 14, 'programacion/consultorios'),
                 (1402, 'Jaulas', 14, 'programacion/jaulas');
 
@@ -1542,6 +1542,7 @@ public class AuthService : IAuthService
                 return [];
 
             var menus = (System.Text.Json.JsonSerializer.Deserialize<List<MenuItemModel>>(json) ?? []).Where(MenuDisponible).ToList();
+            AsegurarReportesInternosEnSeguridad(menus);
             return NormalizarIdsMenu(menus)
                 .Where(m => m.Habilitado || menus.Any(hijo => hijo.Habilitado && hijo.PadreNuevoMenu == m.SecNuevoMenu && hijo.Id != m.Id))
                 .OrderBy(m => m.OrdenMenu > 0 ? m.OrdenMenu : int.TryParse(m.SecNuevoMenu, out var s) ? s : int.MaxValue)
@@ -1569,9 +1570,35 @@ public class AuthService : IAuthService
             var menus = string.IsNullOrWhiteSpace(json)
                 ? ConstruirItemsPlantillaClasica()
                 : (System.Text.Json.JsonSerializer.Deserialize<List<MenuItemModel>>(json) ?? ConstruirItemsPlantillaClasica());
+            AsegurarReportesInternosEnSeguridad(menus);
             return NormalizarIdsMenu(menus.Where(MenuDisponible).ToList());
         }
         catch { return []; }
+    }
+
+    private static void AsegurarReportesInternosEnSeguridad(List<MenuItemModel> menus)
+    {
+        if (menus.Any(m => string.Equals(m.Url?.Trim().Trim('~', '/'), "reportes/tiempos-internos", StringComparison.OrdinalIgnoreCase)))
+            return;
+
+        var segPadre = menus.FirstOrDefault(m =>
+            string.IsNullOrWhiteSpace(m.Url) &&
+            string.Equals(m.Descripcion?.Trim(), "Seguridad", StringComparison.OrdinalIgnoreCase));
+        if (segPadre is null)
+            return;
+
+        var sec = (menus.Select(m => int.TryParse(m.SecNuevoMenu, out var n) ? n : 0).DefaultIfEmpty(0).Max() + 1).ToString();
+        var orden = (menus.Where(m => m.PadreNuevoMenu == segPadre.SecNuevoMenu).Select(m => m.OrdenMenu).DefaultIfEmpty(0).Max()) + 1;
+        menus.Add(new MenuItemModel
+        {
+            Id = int.TryParse(sec, out var idNum) ? idNum : 0,
+            SecNuevoMenu = sec,
+            PadreNuevoMenu = segPadre.SecNuevoMenu,
+            Descripcion = "Reportes internos",
+            Url = "reportes/tiempos-internos",
+            OrdenMenu = orden,
+            Habilitado = true
+        });
     }
 
     private static bool MenuDisponible(MenuItemModel menu) =>
@@ -1804,7 +1831,6 @@ public class AuthService : IAuthService
         AddItem("Reportes de intangibles", "contabilidad/activos-fijos/intangibles/reportes", contActivos);
 
         AddItem("Reportes clínicos", "reportes/clinicos", "0");
-        AddItem("Reportes internos", "reportes/tiempos-internos", "0");
 
         // Sistema
         AddItem("SISTEMA", "seccion", "0");
@@ -1827,6 +1853,7 @@ public class AuthService : IAuthService
         AddItem("Asignar permisos", "administracion/roles-permisos", sisSeg);
         AddItem("Configuración contable", "contabilidad/configuracion/general", sisSeg);
         AddItem("Bitácora de auditoría", "administracion/bitacora", sisSeg);
+        AddItem("Reportes internos", "reportes/tiempos-internos", sisSeg);
 
         return items;
     }

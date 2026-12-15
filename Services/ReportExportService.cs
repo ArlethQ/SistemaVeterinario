@@ -64,6 +64,10 @@ public interface IReportExportService
     Task<byte[]> GenerarIStatPdfAsync(PacienteHeaderDto paciente, IStatDto istat, string? nombreMedico = null);
     Task<byte[]> GenerarFichasMedicasLotePdfAsync(PacienteHeaderDto paciente, List<FichaLoteItemDto> lote);
     byte[] GenerarCodigoQrPng(string texto);
+    Task<byte[]> GenerarReporteTiemposResumenPdfAsync(ReporteTiemposResultadoDto datos, DateTime desde, DateTime hasta, string sucursalTexto, string? profesionalTexto = null);
+    Task<byte[]> GenerarReporteTiemposSeccionPdfAsync(ResumenEtapaDto seccion, IReadOnlyList<(OrdenTiempoInternoDto Orden, DateTime? Inicio, DateTime? Fin, TimeSpan Duracion, bool EnCurso, string Responsable)> filas, DateTime desde, DateTime hasta, string sucursalTexto);
+    Task<byte[]> GenerarReporteTiemposProfesionalPdfAsync(ResumenProfesionalDto profesional, IReadOnlyList<OrdenTiempoInternoDto> ordenes, DateTime desde, DateTime hasta, string sucursalTexto);
+    Task<byte[]> GenerarReporteTiemposOrdenPdfAsync(OrdenTiempoInternoDto orden);
 }
 
 public class ReportExportService : IReportExportService
@@ -3973,6 +3977,418 @@ public class ReportExportService : IReportExportService
                 });
             }
         }).GeneratePdf();
+    }
+
+    private static string FormatearDuracionPdf(TimeSpan d)
+    {
+        if (d <= TimeSpan.Zero) return "0s";
+        if (d.TotalDays >= 1) return $"{(int)d.TotalDays}d {d.Hours}h {d.Minutes}m";
+        if (d.TotalHours >= 1) return $"{(int)d.TotalHours}h {d.Minutes}m";
+        if (d.TotalMinutes >= 1) return $"{(int)d.TotalMinutes}m {d.Seconds}s";
+        return $"{d.Seconds}s";
+    }
+
+    private static void ComponerFooterTiempos(PageDescriptor page)
+    {
+        page.Footer().Row(row =>
+        {
+            row.RelativeItem().Text($"Generado por e-ForVets · {DateTime.Now:dd/MM/yyyy HH:mm}")
+                .FontSize(7.5f).FontColor(Colors.Grey.Darken1);
+            row.RelativeItem().AlignRight().Text(t =>
+            {
+                t.DefaultTextStyle(s => s.FontSize(7.5f).FontColor(Colors.Grey.Darken1));
+                t.Span("Página ");
+                t.CurrentPageNumber();
+                t.Span(" de ");
+                t.TotalPages();
+            });
+        });
+    }
+
+    public async Task<byte[]> GenerarReporteTiemposResumenPdfAsync(
+        ReporteTiemposResultadoDto datos, DateTime desde, DateTime hasta, string sucursalTexto, string? profesionalTexto = null)
+    {
+        var identidad = await _identidad.ObtenerAsync();
+        var filtroProf = string.IsNullOrWhiteSpace(profesionalTexto) ? "Todos" : profesionalTexto;
+
+        return Document.Create(doc => doc.Page(page =>
+        {
+            page.Size(PageSizes.A4.Landscape());
+            page.Margin(22);
+            page.DefaultTextStyle(x => x.FontSize(8.5f));
+
+            page.Header().Column(col =>
+            {
+                AgregarIdentidad(col, identidad);
+                col.Item().Text("REPORTE INTERNO DE TIEMPOS POR SECCIÓN Y ATENCIÓN")
+                    .Bold().FontSize(13).FontColor(Colors.Blue.Darken3);
+                col.Item().Text($"Período: {desde:dd/MM/yyyy} al {hasta:dd/MM/yyyy} · Sucursal: {sucursalTexto} · Profesional: {filtroProf}")
+                    .FontSize(8.5f).FontColor(Colors.Grey.Darken2);
+            });
+
+            page.Content().PaddingTop(10).Column(col =>
+            {
+                col.Spacing(10);
+
+                // KPIs
+                col.Item().Row(row =>
+                {
+                    row.Spacing(8);
+                    void Kpi(string titulo, string valor, string detalle, string bgHex, string borderHex)
+                    {
+                        row.RelativeItem().Background(bgHex).Border(0.75f).BorderColor(borderHex).Padding(7).Column(k =>
+                        {
+                            k.Item().Text(titulo).FontSize(7).Bold().FontColor(Colors.Grey.Darken2);
+                            k.Item().PaddingTop(2).Text(valor).FontSize(12).Bold().FontColor(Colors.Blue.Darken4);
+                            k.Item().Text(detalle).FontSize(7).FontColor(Colors.Grey.Darken1);
+                        });
+                    }
+
+                    Kpi("ÓRDENES ANALIZADAS", datos.TotalOrdenes.ToString(), $"{datos.OrdenesFinalizadas} finalizadas · {datos.OrdenesEnCurso} en curso", "#EFF6FF", "#BFDBFE");
+                    Kpi("SECCIÓN CON MAYOR DEMORA", datos.CuelloDeBotella, $"Promedio: {FormatearDuracionPdf(datos.PromedioCuelloDeBotella)}", "#FFFBEB", "#FDE68A");
+                    Kpi("TIEMPO PROMEDIO POR ORDEN", FormatearDuracionPdf(datos.PromedioTotal), "Desde creación hasta cierre / actual", "#ECFDF5", "#A7F3D0");
+                    Kpi("MAYOR VOLUMEN DE ATENCIÓN", datos.ProfesionalDestacado, $"{datos.OrdenesProfesionalDestacado} órdenes atendidas", "#F8FAFC", "#CBD5E1");
+                });
+
+                // Tabla por sección
+                col.Item().Text("Resumen de permanencia por sección").Bold().FontSize(10).FontColor(Colors.Blue.Darken3);
+                col.Item().Table(table =>
+                {
+                    table.ColumnsDefinition(c =>
+                    {
+                        c.RelativeColumn(2.2f);
+                        c.ConstantColumn(52);
+                        c.ConstantColumn(52);
+                        c.ConstantColumn(70);
+                        c.ConstantColumn(65);
+                        c.ConstantColumn(65);
+                        c.ConstantColumn(75);
+                        c.ConstantColumn(55);
+                    });
+                    table.Header(h =>
+                    {
+                        foreach (var titulo in new[] { "Sección / Etapa", "Órdenes", "En curso", "Promedio", "Mínimo", "Máximo", "Acumulado", "Peso %" })
+                            h.Cell().Background(Colors.Blue.Lighten4).Padding(5).Text(titulo).Bold().FontSize(8);
+                    });
+
+                    var idx = 0;
+                    foreach (var s in datos.ResumenEtapas)
+                    {
+                        var bg = idx++ % 2 == 1 ? "#F8FAFC" : "#FFFFFF";
+                        var valores = new[]
+                        {
+                            s.Etapa,
+                            s.CantidadOrdenes.ToString(),
+                            s.OrdenesEnCurso.ToString(),
+                            FormatearDuracionPdf(s.Promedio),
+                            FormatearDuracionPdf(s.Minimo),
+                            FormatearDuracionPdf(s.Maximo),
+                            FormatearDuracionPdf(s.Acumulado),
+                            $"{s.PorcentajeDelTotal:0.0}%"
+                        };
+                        foreach (var val in valores)
+                            table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4.5f).Text(val);
+                    }
+                });
+
+                // Resumen por profesional
+                if (datos.ResumenProfesionales.Count > 0)
+                {
+                    col.Item().PaddingTop(4).Text("Resumen de tiempos por profesional").Bold().FontSize(10).FontColor(Colors.Blue.Darken3);
+                    col.Item().Table(table =>
+                    {
+                        table.ColumnsDefinition(c =>
+                        {
+                            c.RelativeColumn(2.2f);
+                            c.RelativeColumn(1.5f);
+                            c.ConstantColumn(58);
+                            c.ConstantColumn(65);
+                            c.ConstantColumn(80);
+                            c.ConstantColumn(80);
+                            c.ConstantColumn(75);
+                        });
+                        table.Header(h =>
+                        {
+                            foreach (var titulo in new[] { "Profesional", "Especialidad", "Órdenes", "Finalizadas", "Prom. etapa", "Prom. orden", "Máx. etapa" })
+                                h.Cell().Background(Colors.Blue.Lighten4).Padding(5).Text(titulo).Bold().FontSize(8);
+                        });
+
+                        var idx = 0;
+                        foreach (var p in datos.ResumenProfesionales)
+                        {
+                            var bg = idx++ % 2 == 1 ? "#F8FAFC" : "#FFFFFF";
+                            var valores = new[]
+                            {
+                                p.Profesional,
+                                p.Especialidad,
+                                p.OrdenesAtendidas.ToString(),
+                                p.OrdenesFinalizadas.ToString(),
+                                FormatearDuracionPdf(p.PromedioAtencion),
+                                FormatearDuracionPdf(p.PromedioTotalOrden),
+                                FormatearDuracionPdf(p.MaximoAtencion)
+                            };
+                            foreach (var val in valores)
+                                table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4.5f).Text(val);
+                        }
+                    });
+                }
+            });
+
+            ComponerFooterTiempos(page);
+        })).GeneratePdf();
+    }
+
+    public async Task<byte[]> GenerarReporteTiemposSeccionPdfAsync(
+        ResumenEtapaDto seccion,
+        IReadOnlyList<(OrdenTiempoInternoDto Orden, DateTime? Inicio, DateTime? Fin, TimeSpan Duracion, bool EnCurso, string Responsable)> filas,
+        DateTime desde, DateTime hasta, string sucursalTexto)
+    {
+        var Numero = await ResolverFoliosAsync(filas.SelectMany(x => new (string, int?)[] { ("ORDEN", x.Orden.IdOrden), ("NHCL", x.Orden.Nhcl) }));
+        var identidad = await _identidad.ObtenerAsync();
+
+        return Document.Create(doc => doc.Page(page =>
+        {
+            page.Size(PageSizes.A4.Landscape());
+            page.Margin(22);
+            page.DefaultTextStyle(x => x.FontSize(8f));
+
+            page.Header().Column(col =>
+            {
+                AgregarIdentidad(col, identidad);
+                col.Item().Text($"DETALLE DE SECCIÓN — {seccion.Etapa.ToUpperInvariant()}")
+                    .Bold().FontSize(13).FontColor(Colors.Blue.Darken3);
+                col.Item().Text($"Período: {desde:dd/MM/yyyy} al {hasta:dd/MM/yyyy} · Sucursal: {sucursalTexto} · {filas.Count} orden(es)")
+                    .FontSize(8.5f).FontColor(Colors.Grey.Darken2);
+            });
+
+            page.Content().PaddingTop(10).Column(col =>
+            {
+                col.Spacing(8);
+
+                col.Item().Background("#F8FAFC").Border(0.75f).BorderColor("#CBD5E1").Padding(7).Row(row =>
+                {
+                    row.RelativeItem().Text(t => { t.Span("Órdenes: ").Bold(); t.Span(seccion.CantidadOrdenes.ToString()); });
+                    row.RelativeItem().Text(t => { t.Span("En curso: ").Bold(); t.Span(seccion.OrdenesEnCurso.ToString()); });
+                    row.RelativeItem().Text(t => { t.Span("Promedio: ").Bold(); t.Span(FormatearDuracionPdf(seccion.Promedio)); });
+                    row.RelativeItem().Text(t => { t.Span("Mínimo: ").Bold(); t.Span(FormatearDuracionPdf(seccion.Minimo)); });
+                    row.RelativeItem().Text(t => { t.Span("Máximo: ").Bold(); t.Span(FormatearDuracionPdf(seccion.Maximo)); });
+                    row.RelativeItem().Text(t => { t.Span("Acumulado: ").Bold(); t.Span(FormatearDuracionPdf(seccion.Acumulado)); });
+                });
+
+                if (filas.Count == 0)
+                {
+                    col.Item().PaddingTop(12).Text("No hay órdenes registradas en esta sección para los filtros seleccionados.")
+                        .Italic().FontColor(Colors.Grey.Darken1);
+                }
+                else
+                {
+                    col.Item().Table(table =>
+                    {
+                        table.ColumnsDefinition(c =>
+                        {
+                            c.ConstantColumn(72);
+                            c.RelativeColumn(1.4f);
+                            c.RelativeColumn(1.5f);
+                            c.RelativeColumn(1.3f);
+                            c.ConstantColumn(78);
+                            c.ConstantColumn(78);
+                            c.ConstantColumn(65);
+                            c.RelativeColumn(1.1f);
+                        });
+                        table.Header(h =>
+                        {
+                            foreach (var titulo in new[] { "Orden / NHCL", "Paciente", "Propietario", "Responsable", "Inicio", "Fin / Estado", "Duración", "Estado actual" })
+                                h.Cell().Background(Colors.Blue.Lighten4).Padding(4.5f).Text(titulo).Bold().FontSize(7.8f);
+                        });
+
+                        var idx = 0;
+                        foreach (var item in filas)
+                        {
+                            var bg = idx++ % 2 == 1 ? "#F8FAFC" : "#FFFFFF";
+                            var valores = new[]
+                            {
+                                $"#{Numero("ORDEN", item.Orden.IdOrden)}\nNHCL {Numero("NHCL", item.Orden.Nhcl)}",
+                                $"{item.Orden.Paciente}\n{item.Orden.Especie}",
+                                item.Orden.Propietario,
+                                string.IsNullOrWhiteSpace(item.Responsable) ? "Sin asignar" : item.Responsable,
+                                item.Inicio.HasValue ? item.Inicio.Value.ToString("dd/MM/yyyy HH:mm") : "—",
+                                item.EnCurso ? "En curso" : (item.Fin.HasValue ? item.Fin.Value.ToString("dd/MM/yyyy HH:mm") : "—"),
+                                FormatearDuracionPdf(item.Duracion),
+                                item.Orden.SeccionActual
+                            };
+                            foreach (var val in valores)
+                                table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(val ?? "—");
+                        }
+                    });
+                }
+            });
+
+            ComponerFooterTiempos(page);
+        })).GeneratePdf();
+    }
+
+    public async Task<byte[]> GenerarReporteTiemposProfesionalPdfAsync(
+        ResumenProfesionalDto profesional,
+        IReadOnlyList<OrdenTiempoInternoDto> ordenes,
+        DateTime desde, DateTime hasta, string sucursalTexto)
+    {
+        var Numero = await ResolverFoliosAsync(ordenes.SelectMany(x => new (string, int?)[] { ("ORDEN", x.IdOrden), ("NHCL", x.Nhcl) }));
+        var identidad = await _identidad.ObtenerAsync();
+
+        return Document.Create(doc => doc.Page(page =>
+        {
+            page.Size(PageSizes.A4.Landscape());
+            page.Margin(22);
+            page.DefaultTextStyle(x => x.FontSize(8f));
+
+            page.Header().Column(col =>
+            {
+                AgregarIdentidad(col, identidad);
+                col.Item().Text($"REPORTE DE ATENCIÓN — {profesional.Profesional.ToUpperInvariant()}")
+                    .Bold().FontSize(13).FontColor(Colors.Blue.Darken3);
+                col.Item().Text($"Especialidad: {profesional.Especialidad} · Período: {desde:dd/MM/yyyy} al {hasta:dd/MM/yyyy} · Sucursal: {sucursalTexto}")
+                    .FontSize(8.5f).FontColor(Colors.Grey.Darken2);
+            });
+
+            page.Content().PaddingTop(10).Column(col =>
+            {
+                col.Spacing(8);
+
+                col.Item().Background("#F8FAFC").Border(0.75f).BorderColor("#CBD5E1").Padding(7).Row(row =>
+                {
+                    row.RelativeItem().Text(t => { t.Span("Órdenes atendidas: ").Bold(); t.Span(profesional.OrdenesAtendidas.ToString()); });
+                    row.RelativeItem().Text(t => { t.Span("Finalizadas: ").Bold(); t.Span(profesional.OrdenesFinalizadas.ToString()); });
+                    row.RelativeItem().Text(t => { t.Span("Prom. etapa: ").Bold(); t.Span(FormatearDuracionPdf(profesional.PromedioAtencion)); });
+                    row.RelativeItem().Text(t => { t.Span("Prom. total orden: ").Bold(); t.Span(FormatearDuracionPdf(profesional.PromedioTotalOrden)); });
+                    row.RelativeItem().Text(t => { t.Span("Máx. etapa: ").Bold(); t.Span(FormatearDuracionPdf(profesional.MaximoAtencion)); });
+                });
+
+                col.Item().Table(table =>
+                {
+                    table.ColumnsDefinition(c =>
+                    {
+                        c.ConstantColumn(72);
+                        c.RelativeColumn(1.4f);
+                        c.RelativeColumn(1.4f);
+                        c.RelativeColumn(1f);
+                        c.RelativeColumn(1.1f);
+                        c.ConstantColumn(78);
+                        c.ConstantColumn(68);
+                        c.RelativeColumn(1.2f);
+                    });
+                    table.Header(h =>
+                    {
+                        foreach (var titulo in new[] { "Orden / NHCL", "Paciente", "Propietario", "Sede", "Sección actual", "Ingreso", "Tiempo total", "Mayor demora" })
+                            h.Cell().Background(Colors.Blue.Lighten4).Padding(4.5f).Text(titulo).Bold().FontSize(7.8f);
+                    });
+
+                    var idx = 0;
+                    foreach (var o in ordenes)
+                    {
+                        var bg = idx++ % 2 == 1 ? "#F8FAFC" : "#FFFFFF";
+                        var valores = new[]
+                        {
+                            $"#{Numero("ORDEN", o.IdOrden)}\nNHCL {Numero("NHCL", o.Nhcl)}",
+                            $"{o.Paciente}\n{o.Especie}",
+                            o.Propietario,
+                            o.Localidad,
+                            o.SeccionActual,
+                            o.FechaCreacion?.ToString("dd/MM/yyyy HH:mm") ?? "—",
+                            FormatearDuracionPdf(o.TiempoTotal),
+                            $"{o.EtapaMayorDemora} ({FormatearDuracionPdf(o.DuracionMayorDemora)})"
+                        };
+                        foreach (var val in valores)
+                            table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(val ?? "—");
+                    }
+                });
+            });
+
+            ComponerFooterTiempos(page);
+        })).GeneratePdf();
+    }
+
+    public async Task<byte[]> GenerarReporteTiemposOrdenPdfAsync(OrdenTiempoInternoDto orden)
+    {
+        var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", orden.IdOrden), ("NHCL", orden.Nhcl) });
+        var identidad = await _identidad.ObtenerAsync();
+
+        return Document.Create(doc => doc.Page(page =>
+        {
+            page.Size(PageSizes.A4);
+            page.Margin(24);
+            page.DefaultTextStyle(x => x.FontSize(8.5f));
+
+            page.Header().Column(col =>
+            {
+                AgregarIdentidad(col, identidad);
+                col.Item().Text($"TRAZABILIDAD DE TIEMPOS — ORDEN #{Numero("ORDEN", orden.IdOrden)}")
+                    .Bold().FontSize(13).FontColor(Colors.Blue.Darken3);
+                col.Item().Text($"NHCL: {Numero("NHCL", orden.Nhcl)} · Ingreso: {orden.FechaCreacion?.ToString("dd/MM/yyyy HH:mm") ?? "—"} · Sede: {orden.Localidad}")
+                    .FontSize(8.5f).FontColor(Colors.Grey.Darken2);
+            });
+
+            page.Content().PaddingTop(12).Column(col =>
+            {
+                col.Spacing(10);
+
+                col.Item().Background("#F8FAFC").Border(0.75f).BorderColor("#CBD5E1").Padding(8).Column(info =>
+                {
+                    info.Spacing(4);
+                    info.Item().Row(r =>
+                    {
+                        r.RelativeItem().Text(t => { t.Span("Paciente: ").Bold(); t.Span($"{orden.Paciente} ({orden.Especie})"); });
+                        r.RelativeItem().Text(t => { t.Span("Propietario: ").Bold(); t.Span(orden.Propietario); });
+                    });
+                    info.Item().Row(r =>
+                    {
+                        r.RelativeItem().Text(t => { t.Span("Médico: ").Bold(); t.Span($"{orden.Medico} · {orden.Especialidad}"); });
+                        r.RelativeItem().Text(t => { t.Span("Estado actual: ").Bold(); t.Span(orden.SeccionActual); });
+                    });
+                    info.Item().Row(r =>
+                    {
+                        r.RelativeItem().Text(t => { t.Span("Tiempo total: ").Bold(); t.Span(FormatearDuracionPdf(orden.TiempoTotal)); });
+                        r.RelativeItem().Text(t => { t.Span("Mayor demora: ").Bold(); t.Span($"{orden.EtapaMayorDemora} ({FormatearDuracionPdf(orden.DuracionMayorDemora)})"); });
+                    });
+                });
+
+                col.Item().Text("Detalle de secciones recorridas").Bold().FontSize(10).FontColor(Colors.Blue.Darken3);
+
+                col.Item().Table(table =>
+                {
+                    table.ColumnsDefinition(c =>
+                    {
+                        c.RelativeColumn(1.8f);
+                        c.RelativeColumn(1.6f);
+                        c.ConstantColumn(85);
+                        c.ConstantColumn(85);
+                        c.ConstantColumn(70);
+                    });
+                    table.Header(h =>
+                    {
+                        foreach (var titulo in new[] { "Sección / Etapa", "Responsable", "Inicio", "Fin / Estado", "Duración" })
+                            h.Cell().Background(Colors.Blue.Lighten4).Padding(5).Text(titulo).Bold().FontSize(8);
+                    });
+
+                    var idx = 0;
+                    foreach (var e in orden.Etapas)
+                    {
+                        var bg = idx++ % 2 == 1 ? "#F8FAFC" : "#FFFFFF";
+                        var valores = new[]
+                        {
+                            e.Etapa,
+                            string.IsNullOrWhiteSpace(e.Responsable) ? "Sin asignar" : e.Responsable,
+                            e.Inicio.HasValue ? e.Inicio.Value.ToString("dd/MM/yyyy HH:mm") : "—",
+                            e.EnCurso ? "En curso" : (e.Fin.HasValue ? e.Fin.Value.ToString("dd/MM/yyyy HH:mm") : "—"),
+                            FormatearDuracionPdf(e.Duracion)
+                        };
+                        foreach (var val in valores)
+                            table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4.5f).Text(val);
+                    }
+                });
+            });
+
+            ComponerFooterTiempos(page);
+        })).GeneratePdf();
     }
 
 }
