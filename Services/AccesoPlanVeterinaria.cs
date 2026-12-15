@@ -23,7 +23,7 @@ public static class AccesoPlanVeterinaria
     private static readonly HashSet<string> Consultorio = new(StringComparer.OrdinalIgnoreCase)
     {
         "seguimiento/clinico","admision/triaje","diagnostico/laboratorio","diagnostico/imagenologia","diagnostico/bandeja",
-        "programacion/consultorios","programacion/clinica","reportes/clinicos"
+        "programacion/consultorios","programacion/clinica","reportes/clinicos","reportes/tiempos-internos"
     };
     private static readonly HashSet<string> Clinica = new(StringComparer.OrdinalIgnoreCase)
     {

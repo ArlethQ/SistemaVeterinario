@@ -565,6 +565,11 @@
                 {
                     <NavLink class="menu-link" href="reportes/clinicos"><MenuIcon Name="diagnostic" /><span>Reportes clínicos</span></NavLink>
                 }
+
+                @if (TienePermiso("reportes/tiempos-internos"))
+                {
+                    <NavLink class="menu-link" href="reportes/tiempos-internos"><MenuIcon Name="diagnostic" /><span>Reportes internos</span></NavLink>
+                }
             }
 
             @if (TieneAlguno(RutasSistema))
@@ -900,7 +905,8 @@
     [
         ..RutasFacturacion,
         ..RutasContabilidad,
-        "reportes/clinicos"
+        "reportes/clinicos",
+        "reportes/tiempos-internos"
     ];
 
     private static readonly string[] RutasConfiguracionClinica =

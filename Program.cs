@@ -137,6 +137,7 @@ builder.Services.AddScoped<IFacturacionIntegradaService, FacturacionIntegradaSer
 builder.Services.AddScoped<FacturacionPageAccessService>();
 builder.Services.AddScoped<IAdministracionClinicaService, AdministracionClinicaService>();
 builder.Services.AddScoped<IGestionMigradaService, GestionMigradaService>();
+builder.Services.AddScoped<IReporteTiemposInternosService, ReporteTiemposInternosService>();
 builder.Services.AddScoped<IEFactCatalogService, EFactCatalogService>();
 builder.Services.AddScoped<IdentidadDocumentosService>();
 builder.Services.AddScoped<Simetric.Services.IIdentidadComprobantes, IdentidadComprobantesService>();

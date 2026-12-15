@@ -744,6 +744,7 @@ public class AuthService : IAuthService
                 (1079, 'Reportes de intangibles', 10, 'contabilidad/activos-fijos/intangibles/reportes'),
                 (1052, 'Descargar compras SRI', 10, 'contabilidad/compras/descargar-sri'),
                 (1015, 'Reportes clínicos', 10, 'reportes/clinicos'),
+                (1016, 'Reportes internos', 10, 'reportes/tiempos-internos'),
                 (1101, 'Catálogos clínicos', 11, 'administracion/catalogos'),
                 (1102, 'Diagnósticos y laboratorio', 11, 'administracion/catalogos-operativos'),
                 (1103, 'Localidades y especialidades', 11, 'administracion/localidades'),
@@ -1803,6 +1804,7 @@ public class AuthService : IAuthService
         AddItem("Reportes de intangibles", "contabilidad/activos-fijos/intangibles/reportes", contActivos);
 
         AddItem("Reportes clínicos", "reportes/clinicos", "0");
+        AddItem("Reportes internos", "reportes/tiempos-internos", "0");
 
         // Sistema
         AddItem("SISTEMA", "seccion", "0");

@@ -1,0 +1,452 @@
+@page "/reportes/tiempos-internos"
+@using System.Text
+@using HosvetKardex.Web.Models
+@using HosvetKardex.Web.Services
+@inject IReporteTiemposInternosService ReporteService
+@inject SessionStateService Session
+@inject IJSRuntime JS
+
+<PageTitle>e-ForVets — Reportes Internos de Tiempos</PageTitle>
+
+<div class="container-fluid py-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <span class="text-uppercase fw-bold text-primary" style="font-size: .72rem; letter-spacing: .08em;">Reportes internos</span>
+            <h4 class="mb-0 fw-bold text-dark">
+                <i class="bi bi-stopwatch me-2 text-primary"></i>Tiempos por Sección y Atención
+            </h4>
+            <small class="text-muted">Analiza quién atendió, cuánto tardó cada etapa y en qué sección permanecen más tiempo los pacientes.</small>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => AplicarRangoRapidoAsync(0)" disabled="@_cargando">Hoy</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => AplicarRangoRapidoAsync(6)" disabled="@_cargando">Últimos 7 días</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="AplicarMesActualAsync" disabled="@_cargando">Mes actual</button>
+            <button type="button" class="btn btn-sm btn-success" @onclick="ExportarCsvAsync" disabled="@(_cargando || OrdenesFiltradas.Count == 0)">
+                <i class="bi bi-file-earmark-excel me-1"></i>Exportar CSV
+            </button>
+        </div>
+    </div>
+
+    <!-- FILTROS -->
+    <div class="card shadow-sm border-0 mb-3">
+        <div class="card-body py-2 px-3">
+            <div class="row g-2 align-items-end">
+                <div class="col-6 col-md-2">
+                    <label class="form-label small fw-bold mb-1">Desde</label>
+                    <input type="date" class="form-control form-control-sm" @bind="_desde" />
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small fw-bold mb-1">Hasta</label>
+                    <input type="date" class="form-control form-control-sm" @bind="_hasta" />
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small fw-bold mb-1">Sucursal</label>
+                    <select class="form-select form-select-sm" @bind="_idLocalidad">
+                        <option value="0">Todas las sucursales</option>
+                        @foreach (var loc in _localidades)
+                        {
+                            <option value="@loc.Id">@loc.Descripcion</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label small fw-bold mb-1">Profesional</label>
+                    <select class="form-select form-select-sm" @bind="_idMedico">
+                        <option value="0">Todos</option>
+                        @foreach (var med in _profesionales)
+                        {
+                            <option value="@med.Id">@med.Descripcion</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-8 col-md-3">
+                    <label class="form-label small fw-bold mb-1">Buscar orden / paciente / etapa</label>
+                    <input type="text" class="form-control form-control-sm" placeholder="Orden, NHCL, mascota, tutor o etapa..."
+                           @bind="_filtroTexto" @bind:event="oninput" />
+                </div>
+                <div class="col-4 col-md-1">
+                    <button type="button" class="btn btn-sm btn-primary w-100" @onclick="CargarAsync" disabled="@_cargando">
+                        <i class="bi bi-search me-1"></i>Ver
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <div class="alert alert-danger py-2 px-3 small">@Simetric.Services.AlertMessage.ForDisplay(_error)</div>
+    }
+
+    <!-- TARJETAS KPI -->
+    <div class="row g-3 mb-3">
+        <div class="col-6 col-lg-3">
+            <div class="card app-kpi blue h-100">
+                <i class="bi bi-clipboard2-pulse app-kpi-icon" aria-hidden="true"></i>
+                <div class="card-body py-2 px-3">
+                    <div class="text-uppercase text-muted fw-bold" style="font-size: .7rem;">Órdenes analizadas</div>
+                    <h3 class="mb-0 fw-bold text-primary mt-1">@_datos.TotalOrdenes</h3>
+                    <small class="text-muted">@_datos.OrdenesFinalizadas finalizadas · @_datos.OrdenesEnCurso en curso</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card app-kpi amber h-100">
+                <i class="bi bi-hourglass-split app-kpi-icon" aria-hidden="true"></i>
+                <div class="card-body py-2 px-3">
+                    <div class="text-uppercase text-muted fw-bold" style="font-size: .7rem;">Sección con mayor demora</div>
+                    <h5 class="mb-0 fw-bold text-warning-emphasis mt-1 text-truncate" title="@_datos.CuelloDeBotella">@_datos.CuelloDeBotella</h5>
+                    <small class="text-muted">Promedio: <strong>@FormatearDuracion(_datos.PromedioCuelloDeBotella)</strong></small>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card app-kpi teal h-100">
+                <i class="bi bi-clock-history app-kpi-icon" aria-hidden="true"></i>
+                <div class="card-body py-2 px-3">
+                    <div class="text-uppercase text-muted fw-bold" style="font-size: .7rem;">Tiempo promedio por orden</div>
+                    <h3 class="mb-0 fw-bold text-info-emphasis mt-1">@FormatearDuracion(_datos.PromedioTotal)</h3>
+                    <small class="text-muted">Desde creación hasta cierre / actual</small>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-lg-3">
+            <div class="card app-kpi green h-100">
+                <i class="bi bi-person-badge app-kpi-icon" aria-hidden="true"></i>
+                <div class="card-body py-2 px-3">
+                    <div class="text-uppercase text-muted fw-bold" style="font-size: .7rem;">Mayor volumen de atención</div>
+                    <h6 class="mb-0 fw-bold text-success mt-1 text-truncate" title="@_datos.ProfesionalDestacado">@_datos.ProfesionalDestacado</h6>
+                    <small class="text-muted">@_datos.OrdenesProfesionalDestacado órdenes atendidas</small>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- PESTAÑAS -->
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-sm @(_tab == "etapas" ? "btn-primary fw-bold" : "btn-outline-secondary bg-white")"
+                    @onclick='() => _tab = "etapas"'>
+                <i class="bi bi-bar-chart-steps me-1"></i>Tiempos por sección (@_datos.ResumenEtapas.Count)
+            </button>
+            <button type="button" class="btn btn-sm @(_tab == "profesionales" ? "btn-primary fw-bold" : "btn-outline-secondary bg-white")"
+                    @onclick='() => _tab = "profesionales"'>
+                <i class="bi bi-people me-1"></i>Por profesional (@_datos.ResumenProfesionales.Count)
+            </button>
+            <button type="button" class="btn btn-sm @(_tab == "ordenes" ? "btn-primary fw-bold" : "btn-outline-secondary bg-white")"
+                    @onclick='() => _tab = "ordenes"'>
+                <i class="bi bi-list-ul me-1"></i>Detalle por orden (@OrdenesFiltradas.Count)
+            </button>
+        </div>
+
+        @if (_tab == "ordenes")
+        {
+            <div class="d-flex gap-2 align-items-center">
+                <select class="form-select form-select-sm" style="width: auto;" @bind="_filtroEstado">
+                    <option value="TODAS">Todas las órdenes</option>
+                    <option value="CURSO">Solo en curso</option>
+                    <option value="FINALIZADA">Solo finalizadas</option>
+                </select>
+            </div>
+        }
+    </div>
+
+    @if (_cargando)
+    {
+        <div class="card shadow-sm border-0 p-4 text-center text-primary">
+            <div class="spinner-border spinner-border-sm me-2" role="status"></div>
+            Calculando tiempos de atención por sección...
+        </div>
+    }
+    else if (_tab == "etapas")
+    {
+        <div class="card shadow-sm border-0">
+            <div class="card-header bg-white py-2 px-3 fw-bold small text-dark">
+                Resumen de permanencia por sección (ordenadas de mayor a menor tiempo promedio)
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small">
+                    <thead class="table-light">
+                        <tr>
+                            <th class="ps-3">Sección / Etapa</th>
+                            <th class="text-center">Órdenes</th>
+                            <th class="text-center">En curso</th>
+                            <th class="text-center">Promedio</th>
+                            <th class="text-center">Mínimo</th>
+                            <th class="text-center">Máximo</th>
+                            <th class="text-center">Acumulado</th>
+                            <th style="min-width: 190px;" class="pe-3">Peso del tiempo total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (_datos.ResumenEtapas.Count == 0)
+                        {
+                            <tr><td colspan="8" class="text-center py-4 text-muted">No hay registros de tiempos para el rango seleccionado.</td></tr>
+                        }
+                        else
+                        {
+                            @foreach (var e in _datos.ResumenEtapas)
+                            {
+                                <tr>
+                                    <td class="ps-3 fw-semibold text-dark">@e.Etapa</td>
+                                    <td class="text-center"><span class="badge bg-light text-dark border">@e.CantidadOrdenes</span></td>
+                                    <td class="text-center">
+                                        @if (e.OrdenesEnCurso > 0)
+                                        {
+                                            <span class="badge bg-warning text-dark">@e.OrdenesEnCurso</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">0</span>
+                                        }
+                                    </td>
+                                    <td class="text-center fw-bold text-primary">@FormatearDuracion(e.Promedio)</td>
+                                    <td class="text-center text-muted">@FormatearDuracion(e.Minimo)</td>
+                                    <td class="text-center text-danger fw-semibold">@FormatearDuracion(e.Maximo)</td>
+                                    <td class="text-center">@FormatearDuracion(e.Acumulado)</td>
+                                    <td class="pe-3">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <div class="progress flex-grow-1" style="height: 8px;">
+                                                <div class="progress-bar bg-primary" style="width: @($"{Math.Min(100, e.PorcentajeDelTotal):0.#}%")"></div>
+                                            </div>
+                                            <span class="fw-semibold text-muted" style="min-width: 42px;">@e.PorcentajeDelTotal.ToString("0.0")%</span>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+    else if (_tab == "profesionales")
+    {
+        <div class="card shadow-sm border-0">
+            <div class="card-header bg-white py-2 px-3 fw-bold small text-dark">
+                Atenciones y tiempos por profesional
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small">
+                    <thead class="table-light">
+                        <tr>
+                            <th class="ps-3">Profesional</th>
+                            <th>Especialidad</th>
+                            <th class="text-center">Órdenes atendidas</th>
+                            <th class="text-center">Finalizadas</th>
+                            <th class="text-center">Promedio en consulta</th>
+                            <th class="text-center">Máximo en consulta</th>
+                            <th class="text-center pe-3">Promedio total de orden</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (_datos.ResumenProfesionales.Count == 0)
+                        {
+                            <tr><td colspan="7" class="text-center py-4 text-muted">No hay atenciones registradas en el rango seleccionado.</td></tr>
+                        }
+                        else
+                        {
+                            @foreach (var p in _datos.ResumenProfesionales)
+                            {
+                                <tr>
+                                    <td class="ps-3 fw-semibold text-dark">@p.Profesional</td>
+                                    <td><span class="badge bg-info-subtle text-dark border">@p.Especialidad</span></td>
+                                    <td class="text-center fw-bold">@p.OrdenesAtendidas</td>
+                                    <td class="text-center">@p.OrdenesFinalizadas</td>
+                                    <td class="text-center fw-bold text-primary">@FormatearDuracion(p.PromedioAtencion)</td>
+                                    <td class="text-center text-danger">@FormatearDuracion(p.MaximoAtencion)</td>
+                                    <td class="text-center pe-3">@FormatearDuracion(p.PromedioTotalOrden)</td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="card shadow-sm border-0">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0 small">
+                    <thead class="table-light">
+                        <tr>
+                            <th class="ps-3">Orden / Fecha</th>
+                            <th>Paciente / Tutor</th>
+                            <th>Quién atendió</th>
+                            <th>Sección actual</th>
+                            <th>Mayor demora</th>
+                            <th class="text-center">Tiempo total</th>
+                            <th class="pe-3" style="min-width: 280px;">Recorrido de etapas</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (OrdenesFiltradas.Count == 0)
+                        {
+                            <tr><td colspan="7" class="text-center py-4 text-muted">No hay órdenes que coincidan con el filtro.</td></tr>
+                        }
+                        else
+                        {
+                            @foreach (var o in OrdenesFiltradas)
+                            {
+                                <tr>
+                                    <td class="ps-3">
+                                        <div class="fw-bold text-primary">#<FolioEmpresa Entidad="ORDEN" Id="@o.IdOrden" /></div>
+                                        <small class="text-muted">@(o.FechaCreacion?.ToString("dd/MM HH:mm") ?? "—") · @o.Localidad</small>
+                                    </td>
+                                    <td>
+                                        <div class="fw-semibold text-dark">@o.Paciente <span class="text-muted fw-normal">(@o.Especie)</span></div>
+                                        <small class="text-muted">Tutor: @o.Propietario</small>
+                                    </td>
+                                    <td>
+                                        <div class="fw-semibold">@o.Medico</div>
+                                        <small class="text-muted">@o.Especialidad</small>
+                                    </td>
+                                    <td>
+                                        <span class="badge @(o.EnCurso ? "bg-warning text-dark" : "bg-success-subtle text-success-emphasis border")">
+                                            @o.SeccionActual
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <div class="fw-semibold text-danger">@o.EtapaMayorDemora</div>
+                                        <small class="text-muted">@FormatearDuracion(o.DuracionMayorDemora)</small>
+                                    </td>
+                                    <td class="text-center fw-bold text-dark">@FormatearDuracion(o.TiempoTotal)</td>
+                                    <td class="pe-3">
+                                        <div class="d-flex flex-wrap gap-1">
+                                            @foreach (var et in o.Etapas)
+                                            {
+                                                <span class="badge @(et.EnCurso ? "bg-primary-subtle text-primary border border-primary-subtle" : "bg-light text-dark border")"
+                                                      title="@($"{et.Etapa}: {FormatearDuracion(et.Duracion)}")">
+                                                    @et.Etapa: <strong>@FormatearDuracion(et.Duracion)</strong>@(et.EnCurso ? " ●" : "")
+                                                </span>
+                                            }
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private DateTime _desde = DateTime.UtcNow.AddHours(-5).Date.AddDays(-6);
+    private DateTime _hasta = DateTime.UtcNow.AddHours(-5).Date;
+    private int _idLocalidad;
+    private int _idMedico;
+    private string _filtroTexto = string.Empty;
+    private string _filtroEstado = "TODAS";
+    private string _tab = "etapas";
+    private bool _cargando;
+    private string? _error;
+
+    private List<CatalogoItemGenericoDto> _localidades = [];
+    private List<CatalogoItemGenericoDto> _profesionales = [];
+    private ReporteTiemposResultadoDto _datos = new();
+
+    private List<OrdenTiempoInternoDto> OrdenesFiltradas => _datos.Ordenes
+        .Where(o =>
+            (_filtroEstado == "TODAS" ||
+             (_filtroEstado == "CURSO" && o.EnCurso) ||
+             (_filtroEstado == "FINALIZADA" && !o.EnCurso)) &&
+            (string.IsNullOrWhiteSpace(_filtroTexto) ||
+             o.IdOrden.ToString().Contains(_filtroTexto.Trim(), StringComparison.OrdinalIgnoreCase) ||
+             o.Nhcl.ToString().Contains(_filtroTexto.Trim(), StringComparison.OrdinalIgnoreCase) ||
+             o.Paciente.Contains(_filtroTexto.Trim(), StringComparison.OrdinalIgnoreCase) ||
+             o.Propietario.Contains(_filtroTexto.Trim(), StringComparison.OrdinalIgnoreCase) ||
+             o.Medico.Contains(_filtroTexto.Trim(), StringComparison.OrdinalIgnoreCase) ||
+             o.SeccionActual.Contains(_filtroTexto.Trim(), StringComparison.OrdinalIgnoreCase) ||
+             o.EtapaMayorDemora.Contains(_filtroTexto.Trim(), StringComparison.OrdinalIgnoreCase)))
+        .ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _localidades = await ReporteService.ObtenerLocalidadesAsync();
+            _profesionales = await ReporteService.ObtenerProfesionalesAsync();
+            if (Session.Localidad > 0 && _localidades.Any(l => l.Id == Session.Localidad))
+                _idLocalidad = Session.Localidad;
+        }
+        catch { }
+
+        await CargarAsync();
+    }
+
+    private async Task AplicarRangoRapidoAsync(int diasAtras)
+    {
+        var hoy = DateTime.UtcNow.AddHours(-5).Date;
+        _desde = hoy.AddDays(-diasAtras);
+        _hasta = hoy;
+        await CargarAsync();
+    }
+
+    private async Task AplicarMesActualAsync()
+    {
+        var hoy = DateTime.UtcNow.AddHours(-5).Date;
+        _desde = new DateTime(hoy.Year, hoy.Month, 1);
+        _hasta = hoy;
+        await CargarAsync();
+    }
+
+    private async Task CargarAsync()
+    {
+        _cargando = true;
+        _error = null;
+        try
+        {
+            _datos = await ReporteService.ObtenerReporteAsync(_desde, _hasta, _idLocalidad, _idMedico);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _datos = new();
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private async Task ExportarCsvAsync()
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("Orden;FechaCreacion;Sucursal;Paciente;Tutor;AtendidoPor;Especialidad;SeccionActual;EtapaMayorDemora;TiempoMayorDemora;TiempoTotal;DetalleEtapas");
+        foreach (var o in OrdenesFiltradas)
+        {
+            var detalle = string.Join(" | ", o.Etapas.Select(e => $"{e.Etapa}: {FormatearDuracion(e.Duracion)}"));
+            sb.AppendLine(string.Join(";",
+                o.IdOrden,
+                o.FechaCreacion?.ToString("yyyy-MM-dd HH:mm") ?? "",
+                LimpiarCsv(o.Localidad),
+                LimpiarCsv(o.Paciente),
+                LimpiarCsv(o.Propietario),
+                LimpiarCsv(o.Medico),
+                LimpiarCsv(o.Especialidad),
+                LimpiarCsv(o.SeccionActual),
+                LimpiarCsv(o.EtapaMayorDemora),
+                FormatearDuracion(o.DuracionMayorDemora),
+                FormatearDuracion(o.TiempoTotal),
+                LimpiarCsv(detalle)));
+        }
+
+        var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
+        var base64 = Convert.ToBase64String(bytes);
+        await JS.InvokeVoidAsync("eval",
+            $"{{const a=document.createElement('a');a.href='data:text/csv;base64,{base64}';a.download='reporte_tiempos_internos_{_desde:yyyyMMdd}_{_hasta:yyyyMMdd}.csv';a.click();}}");
+    }
+
+    private static string LimpiarCsv(string? val) => (val ?? string.Empty).Replace(";", ",").Replace("\r", " ").Replace("\n", " ").Trim();
+
+    private static string FormatearDuracion(TimeSpan dur)
+    {
+        if (dur.TotalSeconds < 60) return $"{Math.Max(0, (int)dur.TotalSeconds)}s";
+        if (dur.TotalMinutes < 60) return $"{(int)dur.TotalMinutes}m";
+        if (dur.TotalHours < 24) return $"{(int)dur.TotalHours}h {dur.Minutes}m";
+        return $"{(int)dur.TotalDays}d {dur.Hours}h";
+    }
+}

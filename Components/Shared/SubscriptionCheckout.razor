@@ -11,7 +11,7 @@
         <p>Enviaremos la confirmación y los avisos de tu suscripción al correo registrado: <strong>@_modelo.Correo</strong>.</p>
         @if (_estado == "Pendiente")
         {
-            <a class="checkout-submit" href="@($"/api/pagomedios/notificacion-suscripcion?purchase={compra:N}")">Verificar pago</a>
+            <a class="checkout-submit" data-enhance-nav="false" href="@($"/api/pagomedios/notificacion-suscripcion?purchase={compra:N}")">Verificar pago</a>
         }
         @if (OnClose.HasDelegate)
         {
@@ -99,13 +99,14 @@ else
 
 @code {
     [Parameter] public string? PlanInicial { get; set; }
+    [Parameter] public Guid? CompraEditar { get; set; }
     [Parameter] public bool Compacto { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public EventCallback<bool> OnBusyChanged { get; set; }
 
     private CompraSuscripcion _modelo = new() { Plan = "gratuito" };
     private string? _estado, _error;
-    private Guid? _compra;
+    private Guid? _compra, _compraEditada;
     private bool _guardando;
     private string _clave = "", _confirmacion = "";
     private PlanVeterinaria Plan => CatalogoSuscripciones.Obtener(_modelo.Plan);
@@ -115,6 +116,34 @@ else
     {
         if (CatalogoSuscripciones.Planes.Any(p => p.Codigo == PlanInicial)) _modelo.Plan = PlanInicial!;
         CambiarPlan();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (CompraEditar is Guid idEdit && idEdit != Guid.Empty && _compraEditada != idEdit)
+        {
+            _compraEditada = idEdit;
+            var previa = await Servicio.ObtenerPublicoAsync(idEdit);
+            if (previa is not null)
+            {
+                _modelo = new CompraSuscripcion
+                {
+                    Plan = previa.Plan,
+                    Empresa = previa.Empresa,
+                    Ruc = previa.Ruc,
+                    Contacto = previa.Contacto,
+                    Correo = previa.Correo,
+                    Telefono = previa.Telefono,
+                    Documento = previa.Documento,
+                    Direccion = previa.Direccion,
+                    Extras = previa.Extras,
+                    Petshop = previa.Petshop,
+                    Contax = previa.Contax,
+                    UsuarioAdministrador = previa.UsuarioAdministrador
+                };
+                CambiarPlan();
+            }
+        }
     }
 
     private void CambiarPlan()

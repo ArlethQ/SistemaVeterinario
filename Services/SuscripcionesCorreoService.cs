@@ -96,12 +96,26 @@ public sealed class SuscripcionesCorreoService(
         if (compra.Contax) extras += "<li>e-Bravus</li>";
         if (compra.Petshop) extras += "<li>Petshop</li>";
         var complementos = extras.Length > 0 ? $"<ul style='margin:8px 0 0;padding-left:20px'>{extras}</ul>" : "";
+        var botonContinuar = "";
+        if (tipo == 1 && compra.Total > 0)
+        {
+            var baseUrl = string.IsNullOrWhiteSpace(compra.OrigenUrl) ? "https://e-forvets.com" : compra.OrigenUrl.TrimEnd('/');
+            var expTicks = DateTimeOffset.UtcNow.AddMinutes(30).UtcTicks;
+            var urlContinuar = $"{baseUrl}/registro?compra={compra.Id:N}&exp={expTicks}";
+            botonContinuar = $"""
+                <div style="margin:20px 0">
+                    <a href="{urlContinuar}" style="display:inline-block;padding:12px 22px;background:#082868;color:#fff;text-decoration:none;border-radius:8px;font-weight:bold">Continuar con el registro y pago</a>
+                    <div style="font-size:12px;color:#60758a;margin-top:8px">Este enlace es válido por 30 minutos por si se cerró tu pantalla.</div>
+                </div>
+                """;
+        }
         var html = $"""
             <!doctype html><html lang="es"><body style="margin:0;background:#f2f6fa;font-family:Arial,sans-serif;color:#253c53">
             <div style="max-width:600px;margin:24px auto;background:#fff;border:1px solid #dce8ef;border-radius:12px;overflow:hidden">
                 <div style="padding:24px;background:#082868;color:#fff"><strong style="font-size:23px">e-ForVets</strong><div style="font-size:12px;margin-top:6px">GESTIÓN VETERINARIA</div></div>
                 <div style="padding:24px"><h1 style="color:#082868;font-size:23px;margin:0 0 16px">{titulo}</h1>
                     <p>Hola, {nombre}.</p><p style="line-height:1.6">{texto}</p>
+                    {botonContinuar}
                     <div style="padding:16px;background:#f3f9fc;border-radius:8px;line-height:1.6">
                         <strong>Resumen de la suscripción</strong><br>
                         Veterinaria: {empresa}<br>Plan: {nombrePlan}<br>

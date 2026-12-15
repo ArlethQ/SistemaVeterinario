@@ -21,6 +21,13 @@
             <tfoot><tr><th></th>@foreach (var plan in Plans) { <td class="@(plan.Highlight ? "highlight" : null)"><button type="button" class="plan-action" @onclick="() => AbrirPlan(plan)">@ActionText</button></td> }</tr></tfoot>
         </table>
     </div>
+    <div class="plans-detail-trigger">
+        <button type="button" class="plans-detail-btn" @onclick="AbrirDetalleCompleto">
+            <i class="bi bi-layout-text-window-reverse" aria-hidden="true"></i>
+            <span>Ver detalle completo por módulo</span>
+            <i class="bi bi-chevron-right" aria-hidden="true"></i>
+        </button>
+    </div>
     <div class="addons">
         <div class="addons-copy"><span>Complementos opcionales</span><strong>Amplía tu plan según tu operación</strong></div>
         @if (CatalogoSuscripciones.PetshopDisponible)
@@ -33,6 +40,118 @@
     <p class="plans-note">* Condiciones de uso comercial aplicables. Los valores mostrados son los totales mensuales.</p>
 </section>
 
+@if (_mostrarDetalleCompleto)
+{
+    <div class="plans-detail-backdrop" role="presentation" @onclick="CerrarDetalleCompleto">
+        <section class="plans-detail-modal" role="dialog" aria-modal="true" aria-labelledby="plans-detail-title" @onclick:stopPropagation="true">
+            <header class="plans-detail-header">
+                <div>
+                    <span class="plans-detail-eyebrow">Comparativa detallada</span>
+                    <h3 id="plans-detail-title">Todos los módulos y vistas por plan</h3>
+                </div>
+                <div class="plans-detail-tools">
+                    <div class="plans-detail-search">
+                        <i class="bi bi-search" aria-hidden="true"></i>
+                        <input type="search" placeholder="Buscar módulo o vista..." @bind="_filtroModulo" @bind:event="oninput" />
+                    </div>
+                    <button type="button" class="plans-detail-toggle-all" @onclick="AlternarTodasCategorias">
+                        @(_categoriasColapsadas.Count == 0 ? "Colapsar" : "Expandir") todo
+                    </button>
+                    <button type="button" class="plans-detail-close" aria-label="Cerrar" @onclick="CerrarDetalleCompleto">
+                        <i class="bi bi-x-lg" aria-hidden="true"></i>
+                    </button>
+                </div>
+            </header>
+
+            <div class="plans-detail-body">
+                <table class="plans-table plans-detail-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Módulo / Vista</th>
+                            @foreach (var plan in Plans)
+                            {
+                                <th scope="col" class="@(plan.Highlight ? "highlight" : null)">
+                                    @if (plan.Highlight)
+                                    {
+                                        <span class="recommended">Más completo</span>
+                                    }
+                                    <strong>@plan.Name</strong>
+                                    <span class="price">@plan.Price</span>
+                                    <small>@plan.PriceCaption</small>
+                                </th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var cat in CategoriasFiltradas)
+                        {
+                            var colapsada = string.IsNullOrWhiteSpace(_filtroModulo) && _categoriasColapsadas.Contains(cat.Nombre);
+                            <tr class="category-row" @onclick="() => AlternarCategoria(cat.Nombre)">
+                                <th colspan="5" scope="colgroup">
+                                    <span class="category-toggle">
+                                        <i class="bi @(colapsada ? "bi-chevron-right" : "bi-chevron-down")" aria-hidden="true"></i>
+                                        <span>@cat.Nombre</span>
+                                        <small>@cat.Items.Count</small>
+                                    </span>
+                                </th>
+                            </tr>
+                            @if (!colapsada)
+                            {
+                                @foreach (var item in cat.Items)
+                                {
+                                    <tr>
+                                        <th scope="row" class="detail-module-name">@item.Modulo</th>
+                                        @for (var i = 0; i < item.Valores.Length; i++)
+                                        {
+                                            var val = item.Valores[i];
+                                            <td class="@(Plans[i].Highlight ? "highlight" : null)">
+                                                @if (val == "✓")
+                                                {
+                                                    <span class="detail-check" title="Incluido" aria-label="Incluido">
+                                                        <i class="bi bi-check-lg" aria-hidden="true"></i>
+                                                    </span>
+                                                }
+                                                else if (val == "—")
+                                                {
+                                                    <span class="feature-value unavailable" title="No incluido">—</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="feature-value">@val</span>
+                                                }
+                                            </td>
+                                        }
+                                    </tr>
+                                }
+                            }
+                        }
+                        <tr class="detail-price-row">
+                            <th scope="row">PRECIO MENSUAL</th>
+                            @foreach (var plan in Plans)
+                            {
+                                <td class="@(plan.Highlight ? "highlight" : null)">
+                                    <strong>@plan.Price</strong>
+                                </td>
+                            }
+                        </tr>
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <th></th>
+                            @foreach (var plan in Plans)
+                            {
+                                <td class="@(plan.Highlight ? "highlight" : null)">
+                                    <button type="button" class="plan-action" @onclick="() => SeleccionarDesdeDetalle(plan)">@ActionText</button>
+                                </td>
+                            }
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </section>
+    </div>
+}
+
 @if (_planSeleccionado is not null)
 {
     <SubscriptionCheckoutModal @key="_planSeleccionado" PlanInicial="@_planSeleccionado" OnClose="CerrarPlan" />
@@ -42,11 +161,160 @@
     [Parameter] public bool ShowHeading { get; set; } = true;
     [Parameter] public string ActionText { get; set; } = "Seleccionar";
     private string? _planSeleccionado;
+    private bool _mostrarDetalleCompleto;
+    private string _filtroModulo = string.Empty;
+    private readonly HashSet<string> _categoriasColapsadas = new(StringComparer.OrdinalIgnoreCase);
+
     private void AbrirPlan(Plan plan) => _planSeleccionado = CatalogoSuscripciones.Planes.First(p => p.Nombre == plan.Name).Codigo;
     private void CerrarPlan() => _planSeleccionado = null;
+    private void AbrirDetalleCompleto() => _mostrarDetalleCompleto = true;
+    private void CerrarDetalleCompleto() => _mostrarDetalleCompleto = false;
+
+    private void SeleccionarDesdeDetalle(Plan plan)
+    {
+        _mostrarDetalleCompleto = false;
+        AbrirPlan(plan);
+    }
+
+    private void AlternarCategoria(string nombre)
+    {
+        if (!_categoriasColapsadas.Add(nombre))
+            _categoriasColapsadas.Remove(nombre);
+    }
+
+    private void AlternarTodasCategorias()
+    {
+        if (_categoriasColapsadas.Count == 0)
+        {
+            foreach (var c in CategoriasDetalle)
+                _categoriasColapsadas.Add(c.Nombre);
+        }
+        else
+        {
+            _categoriasColapsadas.Clear();
+        }
+    }
+
+    private IEnumerable<DetalleCategoria> CategoriasFiltradas
+    {
+        get
+        {
+            var term = _filtroModulo?.Trim() ?? string.Empty;
+            foreach (var cat in CategoriasDetalle)
+            {
+                var visibles = cat.Items
+                    .Where(i => (CatalogoSuscripciones.PetshopDisponible || i.Modulo != "Petshop")
+                                && (string.IsNullOrEmpty(term)
+                                    || i.Modulo.Contains(term, StringComparison.OrdinalIgnoreCase)
+                                    || cat.Nombre.Contains(term, StringComparison.OrdinalIgnoreCase)))
+                    .ToList();
+                if (visibles.Count > 0)
+                    yield return cat with { Items = visibles };
+            }
+        }
+    }
+
     private const string HeadingId = "planes-eforvets-title";
     private sealed record Plan(string Name, string Price, string PriceCaption, bool Highlight = false);
     private sealed record Feature(string Icon, string Name, string[] Values);
+    private sealed record DetalleItem(string Modulo, string[] Valores);
+    private sealed record DetalleCategoria(string Nombre, List<DetalleItem> Items);
+
+    private static readonly DetalleCategoria[] CategoriasDetalle =
+    [
+        new("General", [
+            new("Dashboard", ["✓", "✓", "✓", "✓"]),
+            new("Mi perfil", ["✓", "✓", "✓", "✓"]),
+            new("Mi suscripción", ["✓", "✓", "✓", "✓"])
+        ]),
+        new("Admisión y gestión", [
+            new("Clientes, tutores y mascotas", ["✓", "✓", "✓", "✓"]),
+            new("Recepción de órdenes", ["✓", "✓", "✓", "✓"]),
+            new("Agenda de citas", ["✓", "✓", "✓", "✓"]),
+            new("Vacunas y desparasitación", ["✓", "✓", "✓", "✓"]),
+            new("Recordatorios", ["✓", "✓", "✓", "✓"]),
+            new("Seguimiento clínico", ["—", "✓", "✓", "✓"]),
+            new("Triaje de ingreso", ["—", "✓", "✓", "✓"])
+        ]),
+        new("Consulta médica", [
+            new("Anamnesis", ["✓", "✓", "✓", "✓"]),
+            new("Historia clínica completa", ["✓", "✓", "✓", "✓"]),
+            new("Apuntes a historias", ["✓", "✓", "✓", "✓"]),
+            new("Recetario médico", ["✓", "✓", "✓", "✓"]),
+            new("Curvas de crecimiento", ["✓", "✓", "✓", "✓"]),
+            new("Expediente clínico e impresión", ["✓", "✓", "✓", "✓"]),
+            new("Consentimientos y alta", ["—", "—", "✓", "✓"]),
+            new("Firma electrónica clínica", ["—", "—", "✓", "✓"]),
+            new("Reportes médicos avanzados + IA", ["—", "✓", "✓", "✓"])
+        ]),
+        new("Laboratorio e imagen", [
+            new("Órdenes de diagnóstico", ["—", "✓", "✓", "✓"]),
+            new("Órdenes de laboratorio", ["—", "✓", "✓", "✓"]),
+            new("Rayos X y ecografía", ["—", "✓", "✓", "✓"]),
+            new("Bandeja de resultados", ["—", "✓", "✓", "✓"])
+        ]),
+        new("Hospitalización", [
+            new("Bandeja de órdenes", ["—", "—", "✓", "✓"]),
+            new("Signos y balance hídrico", ["—", "—", "✓", "✓"]),
+            new("Evoluciones médicas", ["—", "—", "✓", "✓"]),
+            new("Ficha de hospitalización 24h", ["—", "—", "✓", "✓"]),
+            new("Kardex de auxiliares", ["—", "—", "✓", "✓"]),
+            new("Calculadora de infusiones", ["—", "—", "✓", "✓"]),
+            new("Rondas médicas", ["—", "—", "✓", "✓"]),
+            new("Transfusiones sanguíneas", ["—", "—", "—", "✓"])
+        ]),
+        new("Quirófano y anestesia", [
+            new("Programación de cirugías", ["—", "—", "✓", "✓"]),
+            new("Pausa de seguridad", ["—", "—", "✓", "✓"]),
+            new("Monitorización de anestesia", ["—", "—", "✓", "✓"]),
+            new("Protocolo quirúrgico", ["—", "—", "✓", "✓"]),
+            new("Sala de recuperación", ["—", "—", "✓", "✓"])
+        ]),
+        new("Configuración operativa", [
+            new("Catálogos clínicos", ["✓", "✓", "✓", "✓"]),
+            new("Diagnósticos", ["✓", "✓", "✓", "✓"]),
+            new("Productos y servicios para facturar", ["✓", "✓", "✓", "✓"]),
+            new("Consultorios", ["—", "✓", "✓", "✓"]),
+            new("Turnos del personal", ["—", "—", "✓", "✓"]),
+            new("Jaulas y pisos", ["—", "—", "✓", "✓"]),
+            new("Salas de quirófano", ["—", "—", "✓", "✓"])
+        ]),
+        new("Facturación electrónica e-Fact", [
+            new("Prefacturación", ["✓", "✓", "✓", "✓"]),
+            new("Emisión de facturas", ["✓", "✓", "✓", "✓"]),
+            new("Facturas generadas", ["✓", "✓", "✓", "✓"]),
+            new("Notas de crédito y débito", ["✓", "✓", "✓", "✓"]),
+            new("Configuración de emisor y firma", ["✓", "✓", "✓", "✓"]),
+            new("Compra de documentos", ["✓", "✓", "—", "—"]),
+            new("Saldo de documentos", ["✓", "✓", "✓", "✓"]),
+            new("Documentos incluidos", ["5", "5/mes", "Ilimitados", "Ilimitados"])
+        ]),
+        new("e-Contax", [
+            new("Inventario y stock", ["—", "—", "—", "✓"]),
+            new("Bodegas y lotes", ["—", "—", "—", "✓"]),
+            new("Farmacia y despacho con inventario", ["—", "—", "—", "✓"]),
+            new("Kardex de inventario", ["—", "—", "—", "✓"]),
+            new("Caja y cierres", ["—", "—", "—", "✓"]),
+            new("Proveedores", ["—", "—", "—", "✓"]),
+            new("Órdenes de compra", ["—", "—", "—", "✓"]),
+            new("Recepción de compras", ["—", "—", "—", "✓"]),
+            new("Compras y retenciones", ["—", "—", "—", "✓"]),
+            new("Cuentas por cobrar y pagar", ["—", "—", "—", "✓"]),
+            new("Bancos", ["—", "—", "—", "✓"]),
+            new("Libros contables", ["—", "—", "—", "✓"]),
+            new("Estados financieros", ["—", "—", "—", "✓"]),
+            new("Activos fijos", ["—", "—", "—", "✓"])
+        ]),
+        new("Seguridad", [
+            new("Usuarios", ["✓", "✓", "✓", "✓"]),
+            new("Roles y permisos", ["✓", "✓", "✓", "✓"]),
+            new("Auditoría por empresa", ["✓", "✓", "✓", "✓"])
+        ]),
+        new("Servicios adicionales", [
+            new("e-ForPets", ["✓", "✓", "✓", "✓"]),
+            new("Petshop", ["—", "—", "—", "✓"])
+        ])
+    ];
     private static readonly Plan[] Plans = [new("Gratuito", "$0", "Para comenzar"), new("Consultorio", "$29", "por mes"), new("Clínica", "$69", "por mes"), new("Hospital", "$120", "por mes", true)];
     private static readonly Feature[] Features =
     [

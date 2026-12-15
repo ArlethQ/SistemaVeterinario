@@ -32,6 +32,8 @@ public sealed class CompraSuscripcion
     public DateTime Fecha { get; set; }
     public DateTime? PagadaUtc { get; set; }
     public DateTime? VigenciaHasta { get; set; }
+    public string? OrigenUrl { get; set; }
+    public string? PaymentUrl { get; set; }
     public int? IdEmpresa { get; set; }
     public bool BackOfficeRegistrado { get; set; }
     public bool TieneClaveAdministrador { get; set; }
@@ -77,6 +79,10 @@ public sealed class SuscripcionesService(ISqlDataService db, PagoService pagos,
                     ALTER TABLE dbo.VT_SUSCRIPCION_COMPRA ADD ClaveAdministradorHash nvarchar(512) NULL;
                 IF COL_LENGTH(N'dbo.VT_SUSCRIPCION_COMPRA', N'UsuarioAdministrador') IS NULL
                     ALTER TABLE dbo.VT_SUSCRIPCION_COMPRA ADD UsuarioAdministrador nvarchar(200) NULL;
+                IF COL_LENGTH(N'dbo.VT_SUSCRIPCION_COMPRA', N'OrigenUrl') IS NULL
+                    ALTER TABLE dbo.VT_SUSCRIPCION_COMPRA ADD OrigenUrl nvarchar(300) NULL;
+                IF COL_LENGTH(N'dbo.VT_SUSCRIPCION_COMPRA', N'PaymentUrl') IS NULL
+                    ALTER TABLE dbo.VT_SUSCRIPCION_COMPRA ADD PaymentUrl nvarchar(500) NULL;
                 IF COL_LENGTH(N'dbo.vt_usuarios', N'user_login_solo') IS NULL
                     ALTER TABLE dbo.vt_usuarios ADD user_login_solo bit NULL;
                 IF OBJECT_ID(N'dbo.VT_SUSCRIPCION_CORREO', N'U') IS NULL
@@ -125,6 +131,7 @@ public sealed class SuscripcionesService(ISqlDataService db, PagoService pagos,
         compra.Direccion = compra.Total > 0 ? Validar(compra.Direccion, 200, "dirección de facturación") : "";
         compra.Id = Guid.NewGuid();
         compra.Fecha = DateTime.UtcNow;
+        compra.OrigenUrl = origen.GetLeftPart(UriPartial.Authority);
         compra.Estado = compra.Total == 0 ? "Solicitada" : "Pendiente";
         await AsegurarAsync();
         var parametros = new DynamicParameters(compra);
@@ -133,8 +140,8 @@ public sealed class SuscripcionesService(ISqlDataService db, PagoService pagos,
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;
             INSERT dbo.VT_SUSCRIPCION_COMPRA
-            (Id,[Plan],Empresa,Ruc,Contacto,Correo,Telefono,Documento,Direccion,Extras,Petshop,Contax,Total,Estado,Fecha,ClaveAdministradorHash,UsuarioAdministrador)
-            VALUES (@Id,@Plan,@Empresa,@Ruc,@Contacto,@Correo,@Telefono,@Documento,@Direccion,@Extras,@Petshop,@Contax,@Total,@Estado,@Fecha,@HashAdministrador,@UsuarioAdministrador)
+            (Id,[Plan],Empresa,Ruc,Contacto,Correo,Telefono,Documento,Direccion,Extras,Petshop,Contax,Total,Estado,Fecha,ClaveAdministradorHash,UsuarioAdministrador,OrigenUrl)
+            VALUES (@Id,@Plan,@Empresa,@Ruc,@Contacto,@Correo,@Telefono,@Documento,@Direccion,@Extras,@Petshop,@Contax,@Total,@Estado,@Fecha,@HashAdministrador,@UsuarioAdministrador,@OrigenUrl)
             INSERT dbo.VT_SUSCRIPCION_CORREO(IdCompra,Tipo) VALUES(@Id,1);
             COMMIT;
             """, parametros);
@@ -150,9 +157,18 @@ public sealed class SuscripcionesService(ISqlDataService db, PagoService pagos,
             TaxValue = EFactDocumentPricing.CalcularIvaDesdeTotal(compra.Total),
             NotifyUrl = new Uri(origen, $"/api/pagomedios/notificacion-suscripcion?purchase={compra.Id:N}").AbsoluteUri
         });
-        return (compra.Id, resultado.IsSuccess && Uri.TryCreate(resultado.PaymentUrl, UriKind.Absolute, out var url)
-            && url.Scheme == Uri.UriSchemeHttps ? url.AbsoluteUri : null);
+        var paymentUrl = resultado.IsSuccess && Uri.TryCreate(resultado.PaymentUrl, UriKind.Absolute, out var url)
+            && url.Scheme == Uri.UriSchemeHttps ? url.AbsoluteUri : null;
+        if (!string.IsNullOrWhiteSpace(paymentUrl))
+        {
+            await db.ExecuteAsync("UPDATE dbo.VT_SUSCRIPCION_COMPRA SET PaymentUrl=@paymentUrl WHERE Id=@Id", new { paymentUrl, compra.Id });
+        }
+        return (compra.Id, paymentUrl);
     }
+
+    public Task<CompraSuscripcion?> ObtenerPublicoAsync(Guid id) => ObtenerAsync(id);
+
+    public Task<bool> ConfirmarPublicoAsync(Guid id) => ConfirmarAsync(id);
 
     internal async Task<CompraSuscripcion?> ObtenerAsync(Guid id)
     {
