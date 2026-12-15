@@ -323,6 +323,7 @@ public class ItemFacturableProformaDto
     public string OrigenModulo { get; set; } = string.Empty; // HOSPITALIZACION, QUIROFANO, LABORATORIO, IMAGEN, CONSULTA
     public string CodigoItemBc { get; set; } = string.Empty;
     public string DescripcionItem { get; set; } = string.Empty;
+    public string UnidadMedida { get; set; } = "UNIDAD";
     public decimal Cantidad { get; set; } = 1;
     public decimal PrecioUnitario { get; set; }
     public decimal Subtotal => Math.Round(Cantidad * PrecioUnitario, 2);

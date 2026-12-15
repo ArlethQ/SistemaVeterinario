@@ -49,22 +49,31 @@
             <div class="anesthesia-actions">
             @if (!_soloLectura)
             {
-                @if (!_operacionEnCurso)
+                @if (CirugiaFinalizada)
                 {
-                    <button type="button" class="btn btn-sm btn-success fw-semibold" disabled="@(_guardando || _descargandoStock)" @onclick="IniciarOperacionAsync">
-                        <i class="bi bi-play-fill me-1" aria-hidden="true"></i>Iniciar operación
-                    </button>
+                    <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-2" title="Esta cirugía ya fue finalizada">
+                        <i class="bi bi-check2-circle me-1" aria-hidden="true"></i>Cirugía finalizada
+                    </span>
                 }
                 else
                 {
-                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-2 font-monospace" title="Tiempo transcurrido de la operación">
-                        <i class="bi bi-stopwatch me-1" aria-hidden="true"></i>@_tiempoOperacionTexto
-                    </span>
+                    @if (!_operacionEnCurso)
+                    {
+                        <button type="button" class="btn btn-sm btn-success fw-semibold" disabled="@(_guardando || _descargandoStock)" @onclick="IniciarOperacionAsync">
+                            <i class="bi bi-play-fill me-1" aria-hidden="true"></i>Iniciar operación
+                        </button>
+                    }
+                    else
+                    {
+                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-2 font-monospace" title="Tiempo transcurrido de la operación">
+                            <i class="bi bi-stopwatch me-1" aria-hidden="true"></i>@_tiempoOperacionTexto
+                        </span>
+                    }
+                    <SaveButton class="btn btn-sm btn-danger fw-semibold" OnClick="FinalizarCirugiaAsync"
+                                Disabled="@(_guardando || _descargandoStock || (!_operacionEnCurso && !HayConsumosPendientesMonitorizacion))">
+                        <i class="bi bi-check2-circle me-1" aria-hidden="true"></i>@(_descargandoStock ? "Finalizando..." : "Finalizar cirugía")
+                    </SaveButton>
                 }
-                <SaveButton class="btn btn-sm btn-danger fw-semibold" OnClick="FinalizarCirugiaAsync"
-                            Disabled="@(_guardando || _descargandoStock || (!_operacionEnCurso && !HayConsumosPendientesTotales))">
-                    <i class="bi bi-check2-circle me-1" aria-hidden="true"></i>@(_descargandoStock ? "Finalizando..." : "Finalizar cirugía")
-                </SaveButton>
             }
             <button type="button" class="btn btn-sm btn-outline-secondary app-doc-action app-doc-print" @onclick="ImprimirHojaAsync">
                 <i class="bi bi-printer" aria-hidden="true"></i>Imprimir
@@ -2252,8 +2261,15 @@ else
     private string ClaveReservaItem(string prefijo, Guid id) => $"{prefijo}-{_idCirugiaActiva}-{id.ToString("N")[..12]}";
     private string ClaveReservaExtra(string clave) => $"EXTRA-{_idCirugiaActiva}-{clave}";
 
+    private bool CirugiaFinalizada => !string.IsNullOrWhiteSpace(_protDto.HoraFin);
+
+    private bool HayConsumosPendientesMonitorizacion =>
+        ConsumosPendientesMonitorizacion().Any() ||
+        (!_descargadoCateter && _stockCateter is not null && _cantCateter > 0) ||
+        _reservasActivasQuirofano.Any(k => !k.StartsWith("PROT-", StringComparison.OrdinalIgnoreCase));
+
     private bool HayConsumosPendientesTotales =>
-        ConsumosPendientesMonitorizacion().Any() || HayConsumosProtocolo || _reservasActivasQuirofano.Count > 0;
+        HayConsumosPendientesMonitorizacion || HayConsumosProtocolo || _reservasActivasQuirofano.Count > 0;
 
     private void IniciarCronometroOperacionDesde(DateTime inicio)
     {
@@ -2302,6 +2318,7 @@ else
     {
         if (_soloLectura || _paciente == null || _guardando || _descargandoStock) return;
         _guardando = true;
+        _silenciarAlertasExito = true;
         try
         {
             // 1. Descargar todos los consumos reservados de Monitorización (Premedicación, Inducción, Fluidos, ATB, AINE, BLOQ, ANTAG)
@@ -2311,43 +2328,18 @@ else
                 if (!confirmado()) return;
             }
 
-            // 2. Descargar / registrar todos los consumos de Catéter IV y Protocolo (con inventario o sin inventario)
+            // 2. Descargar / registrar Catéter IV (sección superior de Monitorización; los insumos de Sección 7 se descargan al Guardar Protocolo)
             if (!_descargadoCateter && _stockCateter is not null && _cantCateter > 0)
             {
                 await DescargarCateterAsync();
                 if (!_descargadoCateter) return;
-            }
-            if (!_descargadoAntisepsia && _stockAntisepsia is not null && _cantAntisepsia > 0)
-            {
-                await DescargarAntisepsiaProtAsync();
-                if (!_descargadoAntisepsia) return;
-            }
-            if (!_descargadoGasas && _stockGasas is not null && _cantGasas > 0m)
-            {
-                await DescargarGasasProtAsync();
-                if (!_descargadoGasas) return;
-            }
-            if (!_descargadoCompresas && _stockCompresas is not null && _cantCompresas > 0)
-            {
-                await DescargarCompresasProtAsync();
-                if (!_descargadoCompresas) return;
-            }
-            if (!_descargadoDrenaje && _protDto.Drenaje != 0 && _stockDrenaje is not null && _cantDrenaje > 0)
-            {
-                await DescargarDrenajeProtAsync();
-                if (!_descargadoDrenaje) return;
-            }
-            if (!_descargadoSutura && _stockSutura is not null && _cantSutura > 0)
-            {
-                await DescargarSuturaProtAsync();
-                if (!_descargadoSutura) return;
             }
 
             // 3. Detener cronómetro y registrar hora de fin
             DetenerCronometroOperacion();
             _protDto.HoraFin = DateTime.Now.ToString("HH:mm");
             CalcularDuracionCirugiaProtocolo();
-            _reservasActivasQuirofano.Clear();
+            _reservasActivasQuirofano.RemoveWhere(k => !k.StartsWith("PROT-", StringComparison.OrdinalIgnoreCase));
 
             // 4. Guardar tanto Monitorización como Protocolo
             await GuardarAsync();
@@ -2355,11 +2347,13 @@ else
 
             if (!_esError && !_esErrorProtocolo)
             {
-                _mensajeAlerta = "Cirugía finalizada: todos los productos reservados fueron descargados del inventario y la hoja quedó guardada.";
+                _mensajeProtocolo = string.Empty;
+                _mensajeAlerta = "Cirugía finalizada con éxito. Todos los productos reservados fueron descargados del inventario y la hoja quedó guardada.";
             }
         }
         finally
         {
+            _silenciarAlertasExito = false;
             _guardando = false;
         }
     }
@@ -2374,6 +2368,7 @@ else
     private string _jsonInicial = string.Empty;
     private string _mensajeAlerta = string.Empty;
     private bool _esError;
+    private bool _silenciarAlertasExito;
 
     private string ClaveBorrador => $"monitorizacion/{IdOrden}/{_idCirugiaActiva}";
 
@@ -2765,9 +2760,10 @@ else
 
         _guardando = false;
         _esError = !res.Ok;
-        _mensajeAlerta = res.Ok
-            ? "Hoja de Monitorización de Anestesia guardada correctamente."
-            : $"Error al guardar: {res.Mensaje}";
+        if (!res.Ok)
+            _mensajeAlerta = $"Error al guardar: {res.Mensaje}";
+        else if (!_silenciarAlertasExito)
+            _mensajeAlerta = "Hoja de Monitorización de Anestesia guardada correctamente.";
 
         if (res.Ok)
         {
@@ -3546,7 +3542,8 @@ else
 
             await AsegurarCatalogoStockAsync(forzar: true);
             _esError = false;
-            _mensajeAlerta = $"{nombreProd} ({cant:0.##} {prodQui.MedMedida}) aplicado y descargado del inventario.";
+            if (!_silenciarAlertasExito)
+                _mensajeAlerta = $"{nombreProd} ({cant:0.##} {prodQui.MedMedida}) aplicado y descargado del inventario.";
             return true;
         }
         catch (Exception ex)
@@ -4080,12 +4077,15 @@ else
     private bool HayConsumosProtocolo =>
         (!_descargadoAntisepsia && _stockAntisepsia is not null && _cantAntisepsia > 0) ||
         (!_descargadoGasas && _stockGasas is not null && _cantGasas > 0) ||
-        (!_descargadoCompresas && _stockCompresas is not null && _cantCompresas > 0);
+        (!_descargadoCompresas && _stockCompresas is not null && _cantCompresas > 0) ||
+        (!_descargadoDrenaje && _protDto.Drenaje != 0 && _stockDrenaje is not null && _cantDrenaje > 0) ||
+        (!_descargadoSutura && _stockSutura is not null && _cantSutura > 0);
 
     private async Task GuardarYConfirmarProtocoloAsync()
     {
         if (_guardandoProtocolo || _descargandoStock) return;
         _guardandoProtocolo = true;
+        _silenciarAlertasExito = true;
         try
         {
             if (!_descargadoAntisepsia && _stockAntisepsia is not null && _cantAntisepsia > 0)
@@ -4103,9 +4103,25 @@ else
                 await DescargarCompresasProtAsync();
                 if (!_descargadoCompresas) return;
             }
+            if (!_descargadoDrenaje && _protDto.Drenaje != 0 && _stockDrenaje is not null && _cantDrenaje > 0)
+            {
+                await DescargarDrenajeProtAsync();
+                if (!_descargadoDrenaje) return;
+            }
+            if (!_descargadoSutura && _stockSutura is not null && _cantSutura > 0)
+            {
+                await DescargarSuturaProtAsync();
+                if (!_descargadoSutura) return;
+            }
+            _reservasActivasQuirofano.RemoveWhere(k => k.StartsWith("PROT-", StringComparison.OrdinalIgnoreCase));
+            _silenciarAlertasExito = false;
             await GuardarProtocoloAsync();
         }
-        finally { _guardandoProtocolo = false; }
+        finally
+        {
+            _silenciarAlertasExito = false;
+            _guardandoProtocolo = false;
+        }
     }
 
     private async Task GuardarProtocoloAsync()
@@ -4114,17 +4130,6 @@ else
 
         SincronizarProtocoloDesdeMonitorizacion();
         CalcularDuracionCirugiaProtocolo();
-
-        if (!_soloLectura && !string.IsNullOrWhiteSpace(_protDto.HoraInicio) && string.IsNullOrWhiteSpace(_protDto.HoraFin)
-            && TimeSpan.TryParse(_protDto.HoraInicio.Trim(), out var tsInicioOp))
-        {
-            var fechaBase = _protDto.Fecha != default ? _protDto.Fecha.Date : DateTime.Today;
-            IniciarCronometroOperacionDesde(fechaBase.Add(tsInicioOp));
-        }
-        else
-        {
-            DetenerCronometroOperacion();
-        }
         if (_errorHorarioCirugia)
         {
             _esErrorProtocolo = true;
@@ -4150,9 +4155,10 @@ else
 
         _guardandoProtocolo = false;
         _esErrorProtocolo = !result.Ok;
-        _mensajeProtocolo = result.Ok
-            ? "Protocolo Operatorio y Chequeo Quirúrgico guardados exitosamente."
-            : $"Error al guardar el Protocolo Quirúrgico: {result.Mensaje}";
+        if (!result.Ok)
+            _mensajeProtocolo = $"Error al guardar el Protocolo Quirúrgico: {result.Mensaje}";
+        else if (!_silenciarAlertasExito)
+            _mensajeProtocolo = "Protocolo Operatorio y Chequeo Quirúrgico guardados exitosamente.";
         if (result.Ok)
             _cirugiasOrden = await QuirofanoService.ObtenerResumenCirugiasOrdenAsync(IdOrden, Nhcl);
     }
@@ -4458,7 +4464,8 @@ else
                     return false;
                 }
                 _esErrorProtocolo = false;
-                _mensajeProtocolo = $"{item.DisplayName} ({cantidad:0.##} {item.BaseUnitOfMeasureCode}) registrado en prefacturación (sin inventario).";
+                if (!_silenciarAlertasExito)
+                    _mensajeProtocolo = $"{item.DisplayName} ({cantidad:0.##} {item.BaseUnitOfMeasureCode}) registrado en prefacturación (sin inventario).";
                 return true;
             }
 
@@ -4500,7 +4507,8 @@ else
             }
             await AsegurarCatalogoStockAsync(forzar: true);
             _esErrorProtocolo = false;
-            _mensajeProtocolo = $"{item.DisplayName} ({cantidad:0.##} {actual.BaseUnitOfMeasureCode}) aplicado y descargado del inventario.";
+            if (!_silenciarAlertasExito)
+                _mensajeProtocolo = $"{item.DisplayName} ({cantidad:0.##} {actual.BaseUnitOfMeasureCode}) aplicado y descargado del inventario.";
             return true;
         }
         catch (Exception ex)

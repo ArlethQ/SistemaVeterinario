@@ -3282,7 +3282,73 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 ORDER BY IdRegistro;
             """, new { IdOrden = idOrden }));
 
-        orden.Items = items.Where(item => item.Cantidad > 0).ToList();
+        var agrupados = items
+            .Where(item => item.Cantidad > 0)
+            .GroupBy(item => new
+            {
+                Modulo = (item.OrigenModulo ?? string.Empty).Trim().ToUpperInvariant(),
+                Codigo = (item.CodigoItemBc ?? string.Empty).Trim().ToUpperInvariant(),
+                Desc = (item.DescripcionItem ?? string.Empty).Trim().ToUpperInvariant(),
+                item.PrecioUnitario
+            })
+            .Select(g =>
+            {
+                var primero = g.First();
+                return new ItemFacturableProformaDto
+                {
+                    IdRegistro = primero.IdRegistro,
+                    IdOrden = primero.IdOrden,
+                    OrigenModulo = primero.OrigenModulo,
+                    CodigoItemBc = primero.CodigoItemBc,
+                    DescripcionItem = primero.DescripcionItem,
+                    Cantidad = g.Sum(x => x.Cantidad),
+                    PrecioUnitario = primero.PrecioUnitario,
+                    FechaCargo = g.Max(x => x.FechaCargo),
+                    EstadoFacturacion = primero.EstadoFacturacion,
+                    Seleccionado = true
+                };
+            })
+            .ToList();
+
+        var codigos = agrupados
+            .Select(x => x.CodigoItemBc?.Trim())
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (codigos.Length > 0)
+        {
+            var unidades = await _db.QueryAsync<(string Codigo, string Unidad)>("""
+                SELECT DISTINCT
+                    RTRIM(CAST(p.CODIGO AS varchar(50))) AS Codigo,
+                    ISNULL(NULLIF(LTRIM(RTRIM(p.UNIDAD_MEDIDA)), ''), 'UNIDAD') AS Unidad
+                FROM dbo.PRODUCTO p
+                WHERE CAST(p.CODIGO AS varchar(50)) IN @Codigos
+                   OR RTRIM(ISNULL(p.CODIGO_PRINCIPAL, '')) IN @Codigos
+                UNION
+                SELECT DISTINCT
+                    RTRIM(ISNULL(p.CODIGO_PRINCIPAL, '')) AS Codigo,
+                    ISNULL(NULLIF(LTRIM(RTRIM(p.UNIDAD_MEDIDA)), ''), 'UNIDAD') AS Unidad
+                FROM dbo.PRODUCTO p
+                WHERE RTRIM(ISNULL(p.CODIGO_PRINCIPAL, '')) IN @Codigos;
+                """, new { Codigos = codigos });
+
+            var mapaUnidades = unidades
+                .Where(u => !string.IsNullOrWhiteSpace(u.Codigo))
+                .GroupBy(u => u.Codigo.Trim(), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First().Unidad, StringComparer.OrdinalIgnoreCase);
+
+            foreach (var item in agrupados)
+            {
+                if (!string.IsNullOrWhiteSpace(item.CodigoItemBc) &&
+                    mapaUnidades.TryGetValue(item.CodigoItemBc.Trim(), out var unidad))
+                {
+                    item.UnidadMedida = unidad;
+                }
+            }
+        }
+
+        orden.Items = agrupados;
         orden.ConsumoHospitalizacion = orden.TotalHospitalizacion;
         orden.ConsumoCirugia = orden.TotalQuirofano;
         return orden;

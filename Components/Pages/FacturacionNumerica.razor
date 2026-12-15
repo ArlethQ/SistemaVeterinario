@@ -7251,17 +7251,10 @@
 
             bool SinSalidaDirectaEnFactura(DetalleFacturaDto d)
             {
-                if (EsConsumoClinico(d)) return true;
-                if (origenesDetalleOrden.TryGetValue(d, out var org))
-                {
-                    if (string.Equals(org.Origen, "FARMACIA", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(org.Origen, "CONSULTA_INSUMO", StringComparison.OrdinalIgnoreCase))
-                        return true;
-                }
-                else if (ordenFactura is not null && d.Codproducto > 0 && codigosRecetaPendiente.Contains(d.Codproducto))
-                {
+                if (EsConsumoClinico(d) || origenesDetalleOrden.ContainsKey(d))
                     return true;
-                }
+                if (ordenFactura is not null && d.Codproducto > 0 && codigosRecetaPendiente.Contains(d.Codproducto))
+                    return true;
                 return false;
             }
 

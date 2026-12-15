@@ -1057,6 +1057,118 @@ public class ConsultaExternaService : IConsultaExternaService
             }
         }
 
+        // Truncar cadenas para evitar "String or binary data would be truncated"
+        var observacion = string.IsNullOrEmpty(dto.ObservacionVacuna)
+            ? string.Empty
+            : dto.ObservacionVacuna.Length > 500 ? dto.ObservacionVacuna.Substring(0, 500) : dto.ObservacionVacuna;
+        var tipo = string.IsNullOrEmpty(dto.Tipo)
+            ? "Vacunación"
+            : dto.Tipo.Length > 50 ? dto.Tipo.Substring(0, 50) : dto.Tipo;
+
+        var idProdInt = dto.IdProducto;
+        if (idProdInt > 0)
+        {
+            var sedeDescarga = _session.Localidad > 0 ? _session.Localidad : 1;
+            if (dto.Orden > 0)
+            {
+                var locOrden = await _db.ExecuteScalarAsync<int?>(
+                    "SELECT TOP 1 NULLIF(ordenAten_idlocalidad, 0) FROM dbo.vt_ordenAtencion WITH (NOLOCK) WHERE ordenAten_id = @Orden;",
+                    new { dto.Orden });
+                if (locOrden is > 0) sedeDescarga = locOrden.Value;
+            }
+
+            string sqlConInventario = $@"
+                SET XACT_ABORT ON;
+                BEGIN TRANSACTION;
+
+                DECLARE @IdEmpresa INT = NULL;
+                DECLARE @ControlaInv BIT = 0;
+                DECLARE @Requerido DECIMAL(18,4) = 1;
+                SELECT TOP 1
+                    @IdEmpresa = p.IDEMPRESA,
+                    @ControlaInv = CAST(CASE WHEN UPPER(LTRIM(RTRIM(ISNULL(p.TIPOCOMPRAVENA, 'B')))) IN ('S', 'SERVICIO') OR ISNULL(p.INVENTARIO, 1) = 0 THEN 0 ELSE 1 END AS BIT),
+                    @Requerido = CAST(CASE WHEN ISNULL(p.FACTOR_CONVERSION_INVENTARIO, 1) > 1 THEN ISNULL(p.FACTOR_CONVERSION_INVENTARIO, 1) ELSE 1 END AS DECIMAL(18,4))
+                FROM dbo.PRODUCTO p WITH (NOLOCK)
+                WHERE p.CODIGO = @IdProducto
+                  AND p.IDEMPRESA IN ({AlcanceEmpresaClinica.Empresa});
+
+                IF @ControlaInv = 1 AND @IdEmpresa IS NOT NULL
+                BEGIN
+                    DECLARE @SucursalInv INT = ISNULL(NULLIF((SELECT TOP 1 l.idSucursal FROM dbo.vt_localidades l WHERE l.loc_id = @IdLocalidad), 0), @IdLocalidad);
+                    DECLARE @StockActual DECIMAL(18,4) = 0;
+                    DECLARE @StockReservado DECIMAL(18,4) = 0;
+                    DECLARE @CostoProm DECIMAL(18,4) = 0;
+                    DECLARE @ExisteInv BIT = 0;
+
+                    SELECT TOP 1
+                        @ExisteInv = 1,
+                        @StockActual = CAST(ISNULL(e.stock_actual, 0) AS DECIMAL(18,4)),
+                        @StockReservado = CAST(ISNULL(e.stock_reservado, 0) AS DECIMAL(18,4)),
+                        @CostoProm = CAST(ISNULL(e.costo_promedio, 0) AS DECIMAL(18,4))
+                    FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
+                    WHERE e.codigo_producto = @IdProducto
+                      AND e.id_empresa = @IdEmpresa
+                      AND e.id_sucursal = @SucursalInv;
+
+                    IF @ExisteInv = 0 OR (@StockActual - @StockReservado) < @Requerido
+                    BEGIN
+                        ROLLBACK TRANSACTION;
+                        SELECT -1;
+                        RETURN;
+                    END
+
+                    DECLARE @NuevoSaldo DECIMAL(18,4) = @StockActual - @Requerido;
+                    UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
+                    SET stock_actual = @NuevoSaldo,
+                        fecha_actualizacion = SYSUTCDATETIME()
+                    WHERE codigo_producto = @IdProducto
+                      AND id_empresa = @IdEmpresa
+                      AND id_sucursal = @SucursalInv;
+
+                    INSERT INTO dbo.ECONTAX_INVENTARIO_MOVIMIENTO (
+                        codigo_producto, id_empresa, id_sucursal, tipo_movimiento,
+                        cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
+                        metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
+                    ) VALUES (
+                        @IdProducto, @IdEmpresa, @SucursalInv, 'SALIDA_CLINICA',
+                        @Requerido, @CostoProm, ROUND(@Requerido * @CostoProm, 4), @NuevoSaldo, ROUND(@NuevoSaldo * @CostoProm, 4),
+                        'PROMEDIO', 'VACUNACION',
+                        CASE WHEN @Orden > 0 THEN 'ORDEN:' + CAST(@Orden AS VARCHAR(20)) ELSE 'NHCL:' + CAST(@Nhcl AS VARCHAR(20)) END,
+                        @IdUser, SYSUTCDATETIME(),
+                        LEFT('Aplicación en consulta (' + @Tipo + ')', 200)
+                    );
+                END
+
+                INSERT INTO vt_vacunas (
+                    vacuna_nhcl, vacuna_fecha, vacuna_revacunacion, vacuna_iduser,
+                    vacuna_cliente, vacuna_estado, vacuna_observacion, vacuna_orden, vacuna_tipo, vacuna_idprod
+                ) VALUES (
+                    @Nhcl, @Fecha, @FechaRevacunacion, @IdUser,
+                    @IdCliente, 'A', @ObservacionVacuna, @Orden, @Tipo, @IdProducto
+                );
+
+                COMMIT TRANSACTION;
+                SELECT 1;";
+
+            var res = await _db.ExecuteScalarAsync<int>(sqlConInventario, new
+            {
+                dto.Nhcl,
+                dto.Fecha,
+                dto.FechaRevacunacion,
+                IdUser = idUsuario,
+                IdCliente = idCliente,
+                ObservacionVacuna = observacion,
+                dto.Orden,
+                Tipo = tipo,
+                IdProducto = idProdInt,
+                IdLocalidad = sedeDescarga,
+                UsuarioEmpresa = _session.IdUser
+            });
+            if (res == -1)
+                throw new InvalidOperationException("No hay stock disponible para aplicar este producto en esta sucursal.");
+            return true;
+        }
+
         const string sql = @"
             INSERT INTO vt_vacunas (
                 vacuna_nhcl, vacuna_fecha, vacuna_revacunacion, vacuna_iduser,
@@ -1067,14 +1179,6 @@ public class ConsultaExternaService : IConsultaExternaService
                 @IdCliente, 'A', @ObservacionVacuna, @Orden, @Tipo
                 , @IdProducto
             )";
-
-        // Truncar cadenas para evitar "String or binary data would be truncated"
-        var observacion = string.IsNullOrEmpty(dto.ObservacionVacuna)
-            ? string.Empty
-            : dto.ObservacionVacuna.Length > 500 ? dto.ObservacionVacuna.Substring(0, 500) : dto.ObservacionVacuna;
-        var tipo = string.IsNullOrEmpty(dto.Tipo)
-            ? "VacunaciÃ³n"
-            : dto.Tipo.Length > 50 ? dto.Tipo.Substring(0, 50) : dto.Tipo;
 
         await _db.ExecuteAsync(sql, new
         {
