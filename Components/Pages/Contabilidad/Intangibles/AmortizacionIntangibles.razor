@@ -4,7 +4,7 @@
 
 <PageTitle>Amortización mensual | e-ForVets</PageTitle>
 
-<div class="container-fluid py-3">
+<div class="container-fluid py-3 contabilidad-shell">
     <h4>Amortización mensual</h4>
     <AfMensajes Error="@Error" Aviso="@Aviso" />
     @if (!Ocupado && Permisos.HasFlag(EContaxAccion.Ver) && !Permisos.HasFlag(EContaxAccion.Crear))

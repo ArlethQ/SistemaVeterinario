@@ -451,7 +451,7 @@
                                 </details>
                             }
 
-                            @if (TieneAlguno("contabilidad/libros/plan-cuentas", "contabilidad/libros/asientos", "contabilidad/libros/libro-diario", "contabilidad/libros/libro-mayor", "contabilidad/libros/balance-comprobacion", "contabilidad/libros/balance-general", "contabilidad/libros/estado-resultados", "contabilidad/libros/flujo-efectivo"))
+                            @if (TieneAlguno("contabilidad/libros/plan-cuentas", "contabilidad/libros/asientos", "contabilidad/libros/asientos-pendientes", "contabilidad/libros/libro-diario", "contabilidad/libros/libro-mayor", "contabilidad/libros/balance-comprobacion", "contabilidad/libros/balance-general", "contabilidad/libros/estado-resultados", "contabilidad/libros/flujo-efectivo"))
                             {
                                 <details class="submenu-group">
                                     <summary><span>Libros y estados financieros</span><i>⌄</i></summary>
@@ -463,6 +463,10 @@
                                         @if (TienePermiso("contabilidad/libros/asientos"))
                                         {
                                             <NavLink href="contabilidad/libros/asientos">Asientos contables</NavLink>
+                                        }
+                                        @if (TienePermiso("contabilidad/libros/asientos-pendientes") || TienePermiso("contabilidad/libros/asientos"))
+                                        {
+                                            <NavLink href="contabilidad/libros/asientos-pendientes">Asientos pendientes</NavLink>
                                         }
                                         @if (TienePermiso("contabilidad/libros/libro-diario"))
                                         {
@@ -553,6 +557,27 @@
                                         @if (TienePermiso("contabilidad/activos-fijos/intangibles/reportes"))
                                         {
                                             <NavLink href="contabilidad/activos-fijos/intangibles/reportes">Reportes de intangibles</NavLink>
+                                        }
+                                    </div>
+                                </details>
+                            }
+
+                            @if (TieneAlguno("contabilidad/nomina/empleados", "contabilidad/nomina/rubros-anticipos", "contabilidad/nomina/roles", "contabilidad/libros/asientos"))
+                            {
+                                <details class="submenu-group">
+                                    <summary><span>Nómina</span><i>⌄</i></summary>
+                                    <div class="submenu">
+                                        @if (TienePermiso("contabilidad/nomina/empleados") || TienePermiso("contabilidad/libros/asientos"))
+                                        {
+                                            <NavLink href="contabilidad/nomina/empleados">Empleados y contratos</NavLink>
+                                        }
+                                        @if (TienePermiso("contabilidad/nomina/rubros-anticipos") || TienePermiso("contabilidad/libros/asientos"))
+                                        {
+                                            <NavLink href="contabilidad/nomina/rubros-anticipos">Rubros y anticipos</NavLink>
+                                        }
+                                        @if (TienePermiso("contabilidad/nomina/roles") || TienePermiso("contabilidad/libros/asientos"))
+                                        {
+                                            <NavLink href="contabilidad/nomina/roles">Roles de pago</NavLink>
                                         }
                                     </div>
                                 </details>
@@ -880,6 +905,7 @@
         "contabilidad/inventarios/fiscalizacion",
         "contabilidad/libros/plan-cuentas",
         "contabilidad/libros/asientos",
+        "contabilidad/libros/asientos-pendientes",
         "contabilidad/libros/libro-diario",
         "contabilidad/libros/libro-mayor",
         "contabilidad/libros/balance-comprobacion",
@@ -888,6 +914,9 @@
         "contabilidad/libros/flujo-efectivo",
         "contabilidad/bancos",
         "contabilidad/anticipos",
+        "contabilidad/nomina/empleados",
+        "contabilidad/nomina/rubros-anticipos",
+        "contabilidad/nomina/roles",
         "contabilidad/activos-fijos/registro",
         "contabilidad/activos-fijos/categorias",
         "contabilidad/activos-fijos/movimientos",

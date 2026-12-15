@@ -244,6 +244,8 @@ builder.Services.AddHttpClient<CedulaLookupService>(client =>
 builder.Services.AddScoped<ComisionesService>();
 builder.Services.AddScoped<EContaxErpSchemaService>();
 builder.Services.AddScoped<EContaxContabilidadService>();
+builder.Services.AddScoped<EContaxAsientosPendientesService>();
+builder.Services.AddScoped<EContaxNominaService>();
 builder.Services.AddScoped<EContaxBancoService>();
 builder.Services.AddScoped<EContaxAnticipoService>();
 builder.Services.AddScoped<EContaxActivosFijosService>();

@@ -1,0 +1,412 @@
+@page "/contabilidad/nomina/roles"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Simetric.Models.EContax
+@using Simetric.Services
+@using Simetric.Services.EContax
+@attribute [Authorize]
+@inject EContaxNominaService NominaService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+@inject SweetAlertService AlertService
+@inject IJSRuntime JS
+
+<PageTitle>Roles de Pago | e-ForVets</PageTitle>
+
+<div class="container-fluid py-3 contabilidad-shell">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2 contabilidad-header no-print">
+        <div>
+            <h4 class="mb-1 fw-bold"><i class="bi bi-receipt-cutoff me-2 text-primary"></i>Nómina — Roles de Pago Mensuales</h4>
+            <p class="text-muted mb-0">Calcula sueldos, IESS (9.45% / 11.15%), décimos, fondos de reserva, imprime comprobantes y contabiliza automáticamente.</p>
+        </div>
+        <div class="d-flex gap-2">
+            <a class="btn btn-outline-secondary" href="/contabilidad/nomina/empleados"><i class="bi bi-people me-1"></i>Empleados</a>
+            <a class="btn btn-outline-secondary" href="/contabilidad/nomina/rubros-anticipos"><i class="bi bi-sliders me-1"></i>Rubros / Anticipos</a>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0 mb-3 no-print">
+        <div class="card-body">
+            <div class="row g-3 align-items-end">
+                <div class="col-md-2">
+                    <label class="form-label fw-semibold">Año</label>
+                    <input type="number" class="form-control" @bind="nuevoAnio" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label fw-semibold">Mes</label>
+                    <select class="form-select" @bind="nuevoMes">
+                        @for (int m = 1; m <= 12; m++)
+                        {
+                            var mesNum = m;
+                            <option value="@mesNum">@(new DateTime(2026, mesNum, 1).ToString("MMMM"))</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label fw-semibold">SBU Vigente ($)</label>
+                    <input type="number" step="0.01" class="form-control text-end" @bind="sbuVigente" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label fw-semibold">Observación</label>
+                    <input class="form-control" @bind="nuevaObservacion" placeholder="Ej. Rol mensual regular" />
+                </div>
+                <div class="col-md-3 d-grid">
+                    <button class="btn btn-primary" disabled="@ocupado" @onclick="GenerarRolAsync">
+                        <i class="bi bi-plus-circle me-1"></i>Generar Rol del Periodo
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (rolActivo is not null)
+    {
+        <div class="card shadow-sm border-primary mb-4 no-print">
+            <div class="card-header bg-primary text-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div>
+                    <strong>Rol de Pagos Periodo @rolActivo.Periodo</strong>
+                    <span class="badge bg-light text-dark ms-2">@rolActivo.Estado</span>
+                    @if (!string.IsNullOrWhiteSpace(rolActivo.NumeroAsiento))
+                    {
+                        <span class="badge bg-success ms-2">Asiento: @rolActivo.NumeroAsiento</span>
+                    }
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    @if (rolActivo.Estado == "BORRADOR")
+                    {
+                        <button class="btn btn-light btn-sm" disabled="@ocupado" @onclick="GuardarCambiosRolAsync">
+                            <i class="bi bi-save me-1"></i>Guardar Cambios
+                        </button>
+                        <button class="btn btn-success btn-sm" disabled="@ocupado" @onclick="ContabilizarRolAsync">
+                            <i class="bi bi-check2-circle me-1"></i>Aprobar y Contabilizar
+                        </button>
+                    }
+                    @if (rolActivo.Estado != "ANULADO")
+                    {
+                        <button class="btn btn-outline-light btn-sm" disabled="@ocupado" @onclick="AnularRolAsync">Anular</button>
+                    }
+                    <button class="btn btn-light btn-sm" @onclick="() => rolActivo = null">Cerrar</button>
+                </div>
+            </div>
+
+            <div class="card-body">
+                <div class="row g-3 mb-3">
+                    <div class="col-md-3"><div class="p-3 rounded bg-light"><div class="text-muted small">Total Ingresos</div><div class="fs-5 fw-bold text-primary">$@rolActivo.Detalles.Sum(x => x.TotalIngresos).ToString("N2")</div></div></div>
+                    <div class="col-md-3"><div class="p-3 rounded bg-light"><div class="text-muted small">Total Descuentos</div><div class="fs-5 fw-bold text-danger">$@rolActivo.Detalles.Sum(x => x.TotalDescuentos).ToString("N2")</div></div></div>
+                    <div class="col-md-3"><div class="p-3 rounded bg-light"><div class="text-muted small">Aporte Patr. + Prov.</div><div class="fs-5 fw-bold text-warning-emphasis">$@rolActivo.Detalles.Sum(x => x.AportePatronalIess + x.DecimoTerceroProv + x.DecimoCuartoProv + x.FondoReservaProv).ToString("N2")</div></div></div>
+                    <div class="col-md-3"><div class="p-3 rounded bg-light"><div class="text-muted small">Neto Total a Pagar</div><div class="fs-5 fw-bold text-success">$@rolActivo.Detalles.Sum(x => x.NetoPagar).ToString("N2")</div></div></div>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="table table-bordered align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Empleado</th>
+                                <th style="width:75px" class="text-center">Días</th>
+                                <th class="text-end">Sueldo</th>
+                                <th style="width:105px" class="text-end">H. Extras</th>
+                                <th style="width:105px" class="text-end">Otros Ing.</th>
+                                <th class="text-end">Benef. Mens.</th>
+                                <th class="text-end">IESS 9.45%</th>
+                                <th style="width:105px" class="text-end">Anticipos</th>
+                                <th style="width:105px" class="text-end">Otros Desc.</th>
+                                <th class="text-end">Neto Pagar</th>
+                                <th class="text-center">Rol PDF</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var d in rolActivo.Detalles)
+                            {
+                                var editable = rolActivo.Estado == "BORRADOR";
+                                <tr>
+                                    <td>
+                                        <div class="fw-semibold">@d.NombreEmpleado</div>
+                                        <small class="text-muted">@d.Identificacion — @d.Cargo</small>
+                                    </td>
+                                    <td>
+                                        @if (editable)
+                                        {
+                                            <input type="number" min="0" max="30" class="form-control text-center" @bind="d.DiasTrabajados" @bind:after="() => Recalcular(d)" />
+                                        }
+                                        else { <div class="text-center">@d.DiasTrabajados</div> }
+                                    </td>
+                                    <td class="text-end">$@d.SueldoGanado.ToString("N2")</td>
+                                    <td>
+                                        @if (editable)
+                                        {
+                                            <input type="number" step="0.01" class="form-control text-end" @bind="d.HorasExtras" @bind:after="() => Recalcular(d)" />
+                                        }
+                                        else { <div class="text-end">$@d.HorasExtras.ToString("N2")</div> }
+                                    </td>
+                                    <td>
+                                        @if (editable)
+                                        {
+                                            <input type="number" step="0.01" class="form-control text-end" @bind="d.OtrosIngresosGravables" @bind:after="() => Recalcular(d)" />
+                                        }
+                                        else { <div class="text-end">$@d.OtrosIngresosGravables.ToString("N2")</div> }
+                                    </td>
+                                    <td class="text-end">$@((d.DecimoTerceroMensual + d.DecimoCuartoMensual + d.FondoReservaMensual).ToString("N2"))</td>
+                                    <td class="text-end text-danger">$@d.AportePersonalIess.ToString("N2")</td>
+                                    <td>
+                                        @if (editable)
+                                        {
+                                            <input type="number" step="0.01" class="form-control text-end" @bind="d.AnticiposDescontados" @bind:after="() => Recalcular(d)" />
+                                        }
+                                        else { <div class="text-end">$@d.AnticiposDescontados.ToString("N2")</div> }
+                                    </td>
+                                    <td>
+                                        @if (editable)
+                                        {
+                                            <input type="number" step="0.01" class="form-control text-end" @bind="d.OtrosDescuentos" @bind:after="() => Recalcular(d)" />
+                                        }
+                                        else { <div class="text-end">$@d.OtrosDescuentos.ToString("N2")</div> }
+                                    </td>
+                                    <td class="text-end fw-bold text-success">$@d.NetoPagar.ToString("N2")</td>
+                                    <td class="text-center">
+                                        <button class="btn btn-outline-primary btn-sm" @onclick="() => AbrirComprobante(d)" title="Imprimir / PDF Rol Individual">
+                                            <i class="bi bi-printer"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (detalleComprobante is not null && rolActivo is not null)
+    {
+        <div class="card shadow border-0 mb-4 p-4 rol-imprimible">
+            <div class="d-flex justify-content-between align-items-start border-bottom pb-3 mb-3">
+                <div>
+                    <h4 class="fw-bold mb-1">ROL DE PAGOS INDIVIDUAL — PERIODO @rolActivo.Periodo</h4>
+                    <div class="text-muted">Empleado: <strong>@detalleComprobante.NombreEmpleado</strong> | C.I.: @detalleComprobante.Identificacion | Cargo: @detalleComprobante.Cargo</div>
+                    <div class="text-muted">Días trabajados: @detalleComprobante.DiasTrabajados | Fecha emisión: @rolActivo.FechaGeneracion.ToString("dd/MM/yyyy")</div>
+                </div>
+                <div class="d-flex gap-2 no-print">
+                    <button class="btn btn-primary btn-sm" @onclick="ImprimirComprobanteAsync"><i class="bi bi-printer me-1"></i>Imprimir / Guardar PDF</button>
+                    <button class="btn btn-outline-secondary btn-sm" @onclick="() => detalleComprobante = null">Cerrar</button>
+                </div>
+            </div>
+            <div class="row g-4">
+                <div class="col-md-6">
+                    <h6 class="fw-bold text-primary">INGRESOS</h6>
+                    <table class="table table-bordered">
+                        <tbody>
+                            <tr><td>Sueldo ganado</td><td class="text-end">$@detalleComprobante.SueldoGanado.ToString("N2")</td></tr>
+                            <tr><td>Horas extras / suplementarias</td><td class="text-end">$@detalleComprobante.HorasExtras.ToString("N2")</td></tr>
+                            <tr><td>Otros ingresos gravables</td><td class="text-end">$@detalleComprobante.OtrosIngresosGravables.ToString("N2")</td></tr>
+                            <tr><td>Décimo tercer sueldo (mensualizado)</td><td class="text-end">$@detalleComprobante.DecimoTerceroMensual.ToString("N2")</td></tr>
+                            <tr><td>Décimo cuarto sueldo (mensualizado)</td><td class="text-end">$@detalleComprobante.DecimoCuartoMensual.ToString("N2")</td></tr>
+                            <tr><td>Fondos de reserva (mensualizado)</td><td class="text-end">$@detalleComprobante.FondoReservaMensual.ToString("N2")</td></tr>
+                        </tbody>
+                        <tfoot class="table-light fw-bold">
+                            <tr><td>TOTAL INGRESOS</td><td class="text-end">$@detalleComprobante.TotalIngresos.ToString("N2")</td></tr>
+                        </tfoot>
+                    </table>
+                </div>
+                <div class="col-md-6">
+                    <h6 class="fw-bold text-danger">EGRESOS / DESCUENTOS</h6>
+                    <table class="table table-bordered">
+                        <tbody>
+                            <tr><td>Aporte personal IESS (9.45%)</td><td class="text-end">$@detalleComprobante.AportePersonalIess.ToString("N2")</td></tr>
+                            <tr><td>Anticipos / Préstamos descontados</td><td class="text-end">$@detalleComprobante.AnticiposDescontados.ToString("N2")</td></tr>
+                            <tr><td>Otros descuentos</td><td class="text-end">$@detalleComprobante.OtrosDescuentos.ToString("N2")</td></tr>
+                        </tbody>
+                        <tfoot class="table-light fw-bold">
+                            <tr><td>TOTAL DESCUENTOS</td><td class="text-end">$@detalleComprobante.TotalDescuentos.ToString("N2")</td></tr>
+                        </tfoot>
+                    </table>
+                    <div class="alert alert-success d-flex justify-content-between align-items-center fw-bold fs-5 mb-0">
+                        <span>NETO A RECIBIR:</span>
+                        <span>$@detalleComprobante.NetoPagar.ToString("N2")</span>
+                    </div>
+                </div>
+            </div>
+            <div class="row mt-5 pt-4 text-center">
+                <div class="col-6"><div class="border-top pt-2 mx-4">Firma Empleador / Administración</div></div>
+                <div class="col-6"><div class="border-top pt-2 mx-4">Recibí Conforme — @detalleComprobante.NombreEmpleado</div></div>
+            </div>
+        </div>
+    }
+
+    <div class="card shadow-sm border-0 no-print">
+        <div class="card-header bg-white fw-bold">Historial de Roles de Pago (@roles.Count)</div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Periodo</th>
+                        <th>Fecha</th>
+                        <th class="text-end">Total Ingresos</th>
+                        <th class="text-end">Total Descuentos</th>
+                        <th class="text-end">Aporte Patr.</th>
+                        <th class="text-end">Neto a Pagar</th>
+                        <th>Estado</th>
+                        <th>Asiento</th>
+                        <th class="text-end">Acción</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (roles.Count == 0)
+                    {
+                        <tr><td colspan="9" class="text-center py-4 text-muted">Aún no se han generado roles de pago.</td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var r in roles)
+                        {
+                            <tr>
+                                <td class="fw-bold">@r.Periodo</td>
+                                <td>@r.FechaGeneracion.ToString("dd/MM/yyyy")</td>
+                                <td class="text-end">$@r.TotalIngresos.ToString("N2")</td>
+                                <td class="text-end">$@r.TotalDescuentos.ToString("N2")</td>
+                                <td class="text-end">$@r.TotalAportePatronal.ToString("N2")</td>
+                                <td class="text-end fw-bold text-success">$@r.TotalNetoPagar.ToString("N2")</td>
+                                <td>
+                                    <span class="badge @(r.Estado == "CONTABILIZADO" ? "bg-success" : r.Estado == "BORRADOR" ? "bg-warning text-dark" : "bg-secondary")">@r.Estado</span>
+                                </td>
+                                <td><code>@(r.NumeroAsiento ?? "—")</code></td>
+                                <td class="text-end">
+                                    <button class="btn btn-outline-primary btn-sm" @onclick="() => AbrirRolAsync(r.IdRol)">Abrir</button>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@code {
+    private int currentUserId;
+    private int nuevoAnio = DateTime.Today.Year;
+    private int nuevoMes = DateTime.Today.Month;
+    private decimal sbuVigente = 470m;
+    private string? nuevaObservacion;
+    private bool ocupado;
+    private List<EContaxNominaRol> roles = [];
+    private EContaxNominaRol? rolActivo;
+    private EContaxNominaRolDetalle? detalleComprobante;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+        if (!int.TryParse(auth.User.FindFirst("IdUsuario")?.Value, out currentUserId) || currentUserId <= 0)
+        {
+            Navigation.NavigateTo("/login", true);
+            return;
+        }
+        await CargarListaAsync();
+    }
+
+    private async Task CargarListaAsync()
+    {
+        roles = await NominaService.ListarRolesAsync(currentUserId);
+    }
+
+    private async Task GenerarRolAsync()
+    {
+        ocupado = true;
+        try
+        {
+            rolActivo = await NominaService.GenerarRolBorradorAsync(currentUserId, nuevoAnio, nuevoMes, sbuVigente, nuevaObservacion);
+            detalleComprobante = null;
+            await CargarListaAsync();
+            await AlertService.ShowSuccessAsync($"Se generó el borrador del rol para {rolActivo.Periodo}. Revisa los valores y contabiliza.", "Rol generado");
+        }
+        catch (Exception ex)
+        {
+            await AlertService.ShowErrorAsync(ex.Message, "Error");
+        }
+        finally
+        {
+            ocupado = false;
+        }
+    }
+
+    private async Task AbrirRolAsync(int idRol)
+    {
+        rolActivo = await NominaService.ObtenerRolAsync(currentUserId, idRol);
+        detalleComprobante = null;
+    }
+
+    private void Recalcular(EContaxNominaRolDetalle d)
+    {
+        if (rolActivo is not null)
+            EContaxNominaService.RecalcularDetalle(d, rolActivo.SbuVigente);
+    }
+
+    private async Task GuardarCambiosRolAsync()
+    {
+        if (rolActivo is null) return;
+        ocupado = true;
+        try
+        {
+            await NominaService.ActualizarDetallesRolAsync(currentUserId, rolActivo);
+            await CargarListaAsync();
+            await AlertService.ShowSuccessAsync("Cambios del rol guardados.", "Guardado");
+        }
+        catch (Exception ex)
+        {
+            await AlertService.ShowErrorAsync(ex.Message, "Error");
+        }
+        finally
+        {
+            ocupado = false;
+        }
+    }
+
+    private async Task ContabilizarRolAsync()
+    {
+        if (rolActivo is null) return;
+        ocupado = true;
+        try
+        {
+            await NominaService.ActualizarDetallesRolAsync(currentUserId, rolActivo);
+            var asiento = await NominaService.AprobarYContabilizarRolAsync(currentUserId, rolActivo.IdRol);
+            rolActivo = await NominaService.ObtenerRolAsync(currentUserId, rolActivo.IdRol);
+            await CargarListaAsync();
+            await AlertService.ShowSuccessAsync($"Rol aprobado y contabilizado con el asiento {asiento.NumeroAsiento}.", "Rol contabilizado");
+        }
+        catch (Exception ex)
+        {
+            await AlertService.ShowErrorAsync(ex.Message, "Error");
+        }
+        finally
+        {
+            ocupado = false;
+        }
+    }
+
+    private async Task AnularRolAsync()
+    {
+        if (rolActivo is null) return;
+        ocupado = true;
+        try
+        {
+            await NominaService.AnularRolAsync(currentUserId, rolActivo.IdRol);
+            rolActivo = await NominaService.ObtenerRolAsync(currentUserId, rolActivo.IdRol);
+            await CargarListaAsync();
+            await AlertService.ShowSuccessAsync("El rol de pagos fue anulado y su asiento reversado.", "Anulado");
+        }
+        catch (Exception ex)
+        {
+            await AlertService.ShowErrorAsync(ex.Message, "Error");
+        }
+        finally
+        {
+            ocupado = false;
+        }
+    }
+
+    private void AbrirComprobante(EContaxNominaRolDetalle d) => detalleComprobante = d;
+
+    private async Task ImprimirComprobanteAsync()
+    {
+        await JS.InvokeVoidAsync("window.print");
+    }
+}

@@ -57,12 +57,16 @@ public static class EContaxRoutes
     public const string Bancos = "/contabilidad/bancos";
     public const string ContabilidadPlanCuentas = "/contabilidad/libros/plan-cuentas";
     public const string ContabilidadAsientos = "/contabilidad/libros/asientos";
+    public const string ContabilidadAsientosPendientes = "/contabilidad/libros/asientos-pendientes";
     public const string ContabilidadLibroDiario = "/contabilidad/libros/libro-diario";
     public const string ContabilidadLibroMayor = "/contabilidad/libros/libro-mayor";
     public const string ContabilidadBalanceComprobacion = "/contabilidad/libros/balance-comprobacion";
     public const string ContabilidadBalanceGeneral = "/contabilidad/libros/balance-general";
     public const string ContabilidadEstadoResultados = "/contabilidad/libros/estado-resultados";
     public const string ContabilidadFlujoEfectivo = "/contabilidad/libros/flujo-efectivo";
+    public const string NominaEmpleados = "/contabilidad/nomina/empleados";
+    public const string NominaRubrosAnticipos = "/contabilidad/nomina/rubros-anticipos";
+    public const string NominaRoles = "/contabilidad/nomina/roles";
     public const string Proveedores = "/contabilidad/proveedores";
     public const string Parametrizacion = "/contabilidad/parametrizacion";
     public const string SolicitudNueva = "/contabilidad/solicitud/nueva";

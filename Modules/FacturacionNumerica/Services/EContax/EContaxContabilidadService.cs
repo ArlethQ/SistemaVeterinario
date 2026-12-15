@@ -489,6 +489,26 @@ public sealed class EContaxContabilidadService
     {
         await EnsurePlanCuentasEmpresaAsync(db, actor.IdEmpresa);
 
+        var moduloNormalizado = string.IsNullOrWhiteSpace(dto.ModuloOrigen)
+            ? "MANUAL"
+            : dto.ModuloOrigen.Trim().ToUpperInvariant();
+
+        if (dto.IdDocumentoOrigen is > 0 &&
+            !string.Equals(moduloNormalizado, "MANUAL", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(moduloNormalizado, "REVERSO", StringComparison.OrdinalIgnoreCase))
+        {
+            var existente = await db.EContaxAsientosContables
+                .Include(x => x.Detalles)
+                .FirstOrDefaultAsync(x =>
+                    x.IdEmpresa == actor.IdEmpresa &&
+                    x.ModuloOrigen == moduloNormalizado &&
+                    x.IdDocumentoOrigen == dto.IdDocumentoOrigen &&
+                    x.Estado != "REVERSADO");
+
+            if (existente is not null)
+                return existente;
+        }
+
         ValidarYResolverDetalles(db, actor.IdEmpresa, dto.Detalles, out var totalDebe, out var totalHaber);
 
         var prefijo = $"ASI-{dto.Fecha:yyyyMM}-";
@@ -877,6 +897,100 @@ public sealed class EContaxContabilidadService
                 new() { IdCuenta = ctaCxp.IdCuenta, CodigoCuenta = ctaCxp.Codigo, NombreCuenta = ctaCxp.Nombre, Detalle = $"Pago CxP {referencia}", Debe = Math.Round(monto, 2), TipoTercero = "PROVEEDOR", IdentificacionTercero = identificacionProveedor, NombreTercero = nombreProveedor },
                 new() { IdCuenta = ctaCajaBanco.IdCuenta, CodigoCuenta = ctaCajaBanco.Codigo, NombreCuenta = ctaCajaBanco.Nombre, Detalle = $"Salida pago {referencia}", Haber = Math.Round(monto, 2) }
             ]
+        });
+    }
+
+    public async Task<EContaxAsientoContable?> RegistrarAsientoNominaAsync(
+        int userId,
+        int idRol,
+        string periodo,
+        DateTime fecha,
+        decimal totalIngresosGravables,
+        decimal totalAportePersonal,
+        decimal totalAportePatronal,
+        decimal totalDecimoTerceroMensual,
+        decimal totalDecimoTerceroProv,
+        decimal totalDecimoCuartoMensual,
+        decimal totalDecimoCuartoProv,
+        decimal totalFondoReservaMensual,
+        decimal totalFondoReservaProv,
+        decimal totalAnticipos,
+        decimal totalOtrosDescuentos,
+        decimal totalNetoPagar,
+        string? observacion = null)
+    {
+        var gastoSueldos = Math.Round(totalIngresosGravables, 2);
+        var gastoPatronal = Math.Round(totalAportePatronal, 2);
+        var gastoD3 = Math.Round(totalDecimoTerceroMensual + totalDecimoTerceroProv, 2);
+        var gastoD4 = Math.Round(totalDecimoCuartoMensual + totalDecimoCuartoProv, 2);
+        var gastoFr = Math.Round(totalFondoReservaMensual + totalFondoReservaProv, 2);
+
+        if (gastoSueldos + gastoPatronal + gastoD3 + gastoD4 + gastoFr <= 0)
+            return null;
+
+        var actor = await EnsureInicializadoAsync(userId);
+        await using var db = await _dbFactory.CreateDbContextAsync();
+
+        var ctaSueldosGasto = await ResolverCuentaConfigAsync(db, actor.IdEmpresa, "SUELDOS_GASTO", "5.2.1.2.1");
+        var ctaPatronalGasto = await ResolverCuentaConfigAsync(db, actor.IdEmpresa, "APORTE_PATRONAL_GASTO", "5.2.1.2.5");
+        var ctaD3Gasto = await ResolverCuentaConfigAsync(db, actor.IdEmpresa, "DECIMO_TERCERO_GASTO", "5.2.1.2.8");
+        var ctaD4Gasto = await ResolverCuentaConfigAsync(db, actor.IdEmpresa, "DECIMO_CUARTO_GASTO", "5.2.1.2.9");
+        var ctaFrGasto = await ResolverCuentaConfigAsync(db, actor.IdEmpresa, "FONDO_RESERVA_GASTO", "5.2.1.2.7");
+
+        var ctaSueldosPagar = await ResolverCuentaConfigAsync(db, actor.IdEmpresa, "SUELDOS_PAGAR", "2.1.7.7.1");
+        var ctaIessPagar = await ResolverCuentaConfigAsync(db, actor.IdEmpresa, "IESS_PAGAR", "2.1.7.1");
+        var ctaD3Pagar = await ResolverCuentaConfigAsync(db, actor.IdEmpresa, "DECIMO_TERCERO_PAGAR", "2.1.7.6.1");
+        var ctaD4Pagar = await ResolverCuentaConfigAsync(db, actor.IdEmpresa, "DECIMO_CUARTO_PAGAR", "2.1.7.6.2");
+        var ctaFrPagar = await ResolverCuentaConfigAsync(db, actor.IdEmpresa, "FONDO_RESERVA_PAGAR", "2.1.7.6.6");
+        var ctaAnticiposEmp = await ResolverCuentaConfigAsync(db, actor.IdEmpresa, "ANTICIPO_EMPLEADOS", "1.1.2.5.4.1");
+
+        var detalles = new List<EContaxAsientoDetalle>();
+
+        // DEBE (Gastos de personal y beneficios sociales)
+        if (gastoSueldos > 0)
+            detalles.Add(new() { IdCuenta = ctaSueldosGasto.IdCuenta, CodigoCuenta = ctaSueldosGasto.Codigo, NombreCuenta = ctaSueldosGasto.Nombre, Detalle = $"Sueldos y remuneraciones {periodo}", Debe = gastoSueldos });
+        if (gastoPatronal > 0)
+            detalles.Add(new() { IdCuenta = ctaPatronalGasto.IdCuenta, CodigoCuenta = ctaPatronalGasto.Codigo, NombreCuenta = ctaPatronalGasto.Nombre, Detalle = $"Aporte patronal IESS {periodo}", Debe = gastoPatronal });
+        if (gastoD3 > 0)
+            detalles.Add(new() { IdCuenta = ctaD3Gasto.IdCuenta, CodigoCuenta = ctaD3Gasto.Codigo, NombreCuenta = ctaD3Gasto.Nombre, Detalle = $"Décimo tercer sueldo {periodo}", Debe = gastoD3 });
+        if (gastoD4 > 0)
+            detalles.Add(new() { IdCuenta = ctaD4Gasto.IdCuenta, CodigoCuenta = ctaD4Gasto.Codigo, NombreCuenta = ctaD4Gasto.Nombre, Detalle = $"Décimo cuarto sueldo {periodo}", Debe = gastoD4 });
+        if (gastoFr > 0)
+            detalles.Add(new() { IdCuenta = ctaFrGasto.IdCuenta, CodigoCuenta = ctaFrGasto.Codigo, NombreCuenta = ctaFrGasto.Nombre, Detalle = $"Fondos de reserva {periodo}", Debe = gastoFr });
+
+        // HABER (Obligaciones IESS, provisiones acumuladas, descuentos y neto a pagar)
+        var iessTotal = Math.Round(totalAportePersonal + totalAportePatronal, 2);
+        if (iessTotal > 0)
+            detalles.Add(new() { IdCuenta = ctaIessPagar.IdCuenta, CodigoCuenta = ctaIessPagar.Codigo, NombreCuenta = ctaIessPagar.Nombre, Detalle = $"Aportes IESS por pagar (Pers.+Patr.) {periodo}", Haber = iessTotal });
+        if (totalDecimoTerceroProv > 0)
+            detalles.Add(new() { IdCuenta = ctaD3Pagar.IdCuenta, CodigoCuenta = ctaD3Pagar.Codigo, NombreCuenta = ctaD3Pagar.Nombre, Detalle = $"Provisión décimo tercero {periodo}", Haber = Math.Round(totalDecimoTerceroProv, 2) });
+        if (totalDecimoCuartoProv > 0)
+            detalles.Add(new() { IdCuenta = ctaD4Pagar.IdCuenta, CodigoCuenta = ctaD4Pagar.Codigo, NombreCuenta = ctaD4Pagar.Nombre, Detalle = $"Provisión décimo cuarto {periodo}", Haber = Math.Round(totalDecimoCuartoProv, 2) });
+        if (totalFondoReservaProv > 0)
+            detalles.Add(new() { IdCuenta = ctaFrPagar.IdCuenta, CodigoCuenta = ctaFrPagar.Codigo, NombreCuenta = ctaFrPagar.Nombre, Detalle = $"Provisión fondos de reserva {periodo}", Haber = Math.Round(totalFondoReservaProv, 2) });
+
+        var descuentosEmp = Math.Round(totalAnticipos + totalOtrosDescuentos, 2);
+        if (descuentosEmp > 0)
+            detalles.Add(new() { IdCuenta = ctaAnticiposEmp.IdCuenta, CodigoCuenta = ctaAnticiposEmp.Codigo, NombreCuenta = ctaAnticiposEmp.Nombre, Detalle = $"Descuentos y anticipos empleados {periodo}", Haber = descuentosEmp });
+
+        var totalDebe = Math.Round(detalles.Sum(x => x.Debe), 2);
+        var haberParcial = Math.Round(detalles.Sum(x => x.Haber), 2);
+        var netoAjustado = Math.Round(totalDebe - haberParcial, 2);
+        if (netoAjustado <= 0)
+            netoAjustado = Math.Round(totalNetoPagar, 2);
+
+        if (netoAjustado > 0)
+            detalles.Add(new() { IdCuenta = ctaSueldosPagar.IdCuenta, CodigoCuenta = ctaSueldosPagar.Codigo, NombreCuenta = ctaSueldosPagar.Nombre, Detalle = $"Sueldos netos por pagar {periodo}", Haber = netoAjustado });
+
+        return await CrearAsientoInternoAsync(db, actor, new EContaxAsientoContable
+        {
+            Fecha = fecha,
+            TipoAsiento = "NOMINA",
+            ModuloOrigen = "NOMINA",
+            IdDocumentoOrigen = idRol,
+            ReferenciaDocumento = $"ROL-{periodo}",
+            Glosa = string.IsNullOrWhiteSpace(observacion) ? $"Rol de pagos nómina {periodo}" : $"Rol de pagos nómina {periodo} - {observacion}",
+            Detalles = detalles
         });
     }
 

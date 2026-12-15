@@ -22,6 +22,7 @@ public class NotaDebitoService
     private readonly ComprobanteCorreoEstadoService _comprobanteCorreoEstadoService;
     private readonly InitialSequencePromptService _initialSequencePromptService;
     private readonly SriXmlProcessorService _sriXmlProcessorService;
+    private readonly Simetric.Services.EContax.EContaxContabilidadService? _contabilidadService;
 
     public NotaDebitoService(
         IDbContextFactory<AppDbContext> dbFactory,
@@ -32,7 +33,8 @@ public class NotaDebitoService
         IEmailService emailService,
         ComprobanteCorreoEstadoService comprobanteCorreoEstadoService,
         InitialSequencePromptService initialSequencePromptService,
-        SriXmlProcessorService sriXmlProcessorService)
+        SriXmlProcessorService sriXmlProcessorService,
+        Simetric.Services.EContax.EContaxContabilidadService? contabilidadService = null)
     {
         _dbFactory = dbFactory;
         _env = env;
@@ -43,6 +45,7 @@ public class NotaDebitoService
         _comprobanteCorreoEstadoService = comprobanteCorreoEstadoService;
         _initialSequencePromptService = initialSequencePromptService;
         _sriXmlProcessorService = sriXmlProcessorService;
+        _contabilidadService = contabilidadService;
     }
 
     private async Task<CajaSerieResolucion> ResolverSerieNotaDebitoAsync(int userId, string? serieRaw = null)
@@ -445,6 +448,30 @@ public class NotaDebitoService
                     await _emisionControlService.ConsumirDocumentoAsync(db, notaDebito.Usuario.Value);
                 }
                 await tx.CommitAsync();
+
+                if (_contabilidadService is not null && notaDebito.Usuario is > 0)
+                {
+                    try
+                    {
+                        var cliNd = notaDebito.CodClientes is > 0
+                            ? await db.Clientes.AsNoTracking().FirstOrDefaultAsync(c => c.Codcliente == notaDebito.CodClientes.Value)
+                            : null;
+                        var nombreCli = !string.IsNullOrWhiteSpace(cliNd?.Nombrerazonsocial)
+                            ? cliNd.Nombrerazonsocial
+                            : $"{cliNd?.Nombres} {cliNd?.Apellidos}".Trim();
+                        await _contabilidadService.RegistrarAsientoNotaDebitoAsync(
+                            notaDebito.Usuario.Value,
+                            notaDebito.Sec,
+                            notaDebito.NumNotaDebito ?? $"ND-{notaDebito.Sec}",
+                            notaDebito.FchAutorizacion ?? DateTime.Today,
+                            notaDebito.Subtotal ?? ((notaDebito.Subtotal12 ?? 0m) + (notaDebito.Subtotal0 ?? 0m)),
+                            notaDebito.Iva ?? 0m,
+                            notaDebito.ValorTotal ?? 0m,
+                            cliNd?.Numeroidentificacion,
+                            string.IsNullOrWhiteSpace(nombreCli) ? "Cliente" : nombreCli);
+                    }
+                    catch { }
+                }
 
                 return notaDebito.Sec;
             }

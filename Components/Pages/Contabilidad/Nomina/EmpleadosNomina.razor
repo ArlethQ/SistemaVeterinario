@@ -1,0 +1,273 @@
+@page "/contabilidad/nomina/empleados"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Simetric.Models.EContax
+@using Simetric.Services
+@using Simetric.Services.EContax
+@attribute [Authorize]
+@inject EContaxNominaService NominaService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+@inject SweetAlertService AlertService
+
+<PageTitle>Empleados y Contratos | e-ForVets</PageTitle>
+
+<div class="container-fluid py-3 contabilidad-shell">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2 contabilidad-header">
+        <div>
+            <h4 class="mb-1 fw-bold"><i class="bi bi-people-fill me-2 text-primary"></i>Nómina — Empleados y Contratos</h4>
+            <p class="text-muted mb-0">Gestiona la ficha laboral, sueldo base, afiliación IESS y mensualización de beneficios de ley.</p>
+        </div>
+        <div class="d-flex gap-2">
+            <a class="btn btn-outline-secondary" href="/contabilidad/nomina/roles"><i class="bi bi-receipt-cutoff me-1"></i>Roles de Pago</a>
+            <button class="btn btn-primary" @onclick="Nuevo"><i class="bi bi-person-plus me-1"></i>Nuevo Empleado</button>
+        </div>
+    </div>
+
+    <div class="row g-3">
+        <div class="col-xl-4">
+            <div class="card shadow-sm border-0">
+                <div class="card-header bg-white fw-bold">
+                    @(edit.IdEmpleado == 0 ? "Registrar Empleado" : $"Editar: {edit.NombreCompleto}")
+                </div>
+                <div class="card-body">
+                    <div class="row g-2">
+                        <div class="col-md-6">
+                            <label class="form-label">Cédula / RUC *</label>
+                            <input class="form-control" maxlength="20" @bind="edit.Identificacion" placeholder="1712345678" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Fecha de Ingreso *</label>
+                            <input type="date" class="form-control" @bind="edit.FechaIngreso" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Nombres *</label>
+                            <input class="form-control" @bind="edit.Nombres" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Apellidos *</label>
+                            <input class="form-control" @bind="edit.Apellidos" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Cargo *</label>
+                            <input class="form-control" @bind="edit.Cargo" placeholder="Ej. Médico Veterinario" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Departamento</label>
+                            <input class="form-control" @bind="edit.Departamento" placeholder="Ej. Clínica / Admisión" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Tipo de Contrato</label>
+                            <select class="form-select" @bind="edit.TipoContrato">
+                                <option value="INDEFINIDO">Indefinido</option>
+                                <option value="PLAZO_FIJO">Plazo Fijo / Eventual</option>
+                                <option value="SERVICIOS_PROFESIONALES">Servicios Profesionales</option>
+                                <option value="PASANTIA">Pasantía</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Sueldo Base ($) *</label>
+                            <input type="number" step="0.01" class="form-control text-end fw-bold" @bind="edit.SueldoBase" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Correo</label>
+                            <input type="email" class="form-control" @bind="edit.Correo" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Teléfono</label>
+                            <input class="form-control" @bind="edit.Telefono" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Banco</label>
+                            <input class="form-control" @bind="edit.Banco" placeholder="Ej. Pichincha" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Cuenta Bancaria</label>
+                            <input class="form-control" @bind="edit.NumeroCuenta" />
+                        </div>
+                    </div>
+
+                    <hr class="my-3" />
+                    <div class="fw-semibold mb-2">Beneficios de Ley (Ecuador)</div>
+                    <div class="form-check form-switch mb-1">
+                        <input class="form-check-input" type="checkbox" id="chkIess" @bind="edit.AfiliadoIess" />
+                        <label class="form-check-label" for="chkIess">Afiliado al IESS (9.45% pers. / 11.15% patr.)</label>
+                    </div>
+                    <div class="form-check form-switch mb-1">
+                        <input class="form-check-input" type="checkbox" id="chkD3" @bind="edit.MensualizaDecimoTercero" />
+                        <label class="form-check-label" for="chkD3">Mensualiza Décimo Tercero</label>
+                    </div>
+                    <div class="form-check form-switch mb-1">
+                        <input class="form-check-input" type="checkbox" id="chkD4" @bind="edit.MensualizaDecimoCuarto" />
+                        <label class="form-check-label" for="chkD4">Mensualiza Décimo Cuarto</label>
+                    </div>
+                    <div class="form-check form-switch mb-1">
+                        <input class="form-check-input" type="checkbox" id="chkAplicaFr" @bind="edit.AplicaFondoReserva" />
+                        <label class="form-check-label" for="chkAplicaFr">Aplica Fondos de Reserva (8.33%)</label>
+                    </div>
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" id="chkMensFr" @bind="edit.MensualizaFondoReserva" />
+                        <label class="form-check-label" for="chkMensFr">Mensualiza Fondos de Reserva</label>
+                    </div>
+                    <div class="form-check form-switch mb-3">
+                        <input class="form-check-input" type="checkbox" id="chkActivoEmp" @bind="edit.Activo" />
+                        <label class="form-check-label" for="chkActivoEmp">Empleado activo</label>
+                    </div>
+
+                    <div class="d-flex gap-2">
+                        <button class="btn btn-primary" disabled="@guardando" @onclick="GuardarAsync">
+                            <i class="bi bi-save me-1"></i>@(guardando ? "Guardando..." : "Guardar Empleado")
+                        </button>
+                        @if (edit.IdEmpleado > 0)
+                        {
+                            <button class="btn btn-outline-secondary" @onclick="Nuevo">Cancelar</button>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-xl-8">
+            <div class="card shadow-sm border-0">
+                <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <span class="fw-bold">Colaboradores Registrados (@empleadosFiltrados.Count)</span>
+                    <input class="form-control" style="max-width:280px" placeholder="Buscar por cédula, nombre o cargo..." @bind="busqueda" @bind:event="oninput" />
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Identificación</th>
+                                <th>Empleado</th>
+                                <th>Cargo / Depto.</th>
+                                <th>Ingreso</th>
+                                <th class="text-end">Sueldo Base</th>
+                                <th>IESS / Benef.</th>
+                                <th>Estado</th>
+                                <th class="text-end">Acción</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @if (empleadosFiltrados.Count == 0)
+                            {
+                                <tr><td colspan="8" class="text-center py-4 text-muted">No hay empleados registrados todavía.</td></tr>
+                            }
+                            else
+                            {
+                                @foreach (var e in empleadosFiltrados)
+                                {
+                                    <tr>
+                                        <td><code>@e.Identificacion</code></td>
+                                        <td class="fw-semibold">@e.NombreCompleto</td>
+                                        <td>
+                                            <div>@e.Cargo</div>
+                                            @if (!string.IsNullOrWhiteSpace(e.Departamento))
+                                            {
+                                                <small class="text-muted">@e.Departamento</small>
+                                            }
+                                        </td>
+                                        <td>@e.FechaIngreso.ToString("dd/MM/yyyy")</td>
+                                        <td class="text-end fw-bold">$@e.SueldoBase.ToString("N2")</td>
+                                        <td>
+                                            @if (e.AfiliadoIess) { <span class="badge bg-primary me-1">IESS</span> }
+                                            @if (e.MensualizaDecimoTercero) { <span class="badge bg-info text-dark me-1">13ro</span> }
+                                            @if (e.MensualizaDecimoCuarto) { <span class="badge bg-info text-dark">14to</span> }
+                                        </td>
+                                        <td>
+                                            <span class="badge @(e.Activo ? "bg-success" : "bg-secondary")">@(e.Activo ? "Activo" : "Inactivo")</span>
+                                        </td>
+                                        <td class="text-end">
+                                            <button class="btn btn-outline-primary btn-sm" @onclick="() => Editar(e)">Editar</button>
+                                        </td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private int currentUserId;
+    private bool guardando;
+    private string busqueda = "";
+    private List<EContaxNominaEmpleado> empleados = [];
+    private EContaxNominaEmpleado edit = new();
+
+    private List<EContaxNominaEmpleado> empleadosFiltrados => string.IsNullOrWhiteSpace(busqueda)
+        ? empleados
+        : empleados.Where(e =>
+            e.Identificacion.Contains(busqueda, StringComparison.OrdinalIgnoreCase) ||
+            e.NombreCompleto.Contains(busqueda, StringComparison.OrdinalIgnoreCase) ||
+            e.Cargo.Contains(busqueda, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+        if (!int.TryParse(auth.User.FindFirst("IdUsuario")?.Value, out currentUserId) || currentUserId <= 0)
+        {
+            Navigation.NavigateTo("/login", true);
+            return;
+        }
+        await CargarAsync();
+    }
+
+    private async Task CargarAsync()
+    {
+        empleados = await NominaService.ListarEmpleadosAsync(currentUserId);
+    }
+
+    private void Nuevo() => edit = new EContaxNominaEmpleado();
+
+    private void Editar(EContaxNominaEmpleado e)
+    {
+        edit = new EContaxNominaEmpleado
+        {
+            IdEmpleado = e.IdEmpleado,
+            IdEmpresa = e.IdEmpresa,
+            IdSucursal = e.IdSucursal,
+            Identificacion = e.Identificacion,
+            Nombres = e.Nombres,
+            Apellidos = e.Apellidos,
+            Cargo = e.Cargo,
+            Departamento = e.Departamento,
+            Correo = e.Correo,
+            Telefono = e.Telefono,
+            FechaIngreso = e.FechaIngreso,
+            FechaSalida = e.FechaSalida,
+            TipoContrato = e.TipoContrato,
+            SueldoBase = e.SueldoBase,
+            AfiliadoIess = e.AfiliadoIess,
+            MensualizaDecimoTercero = e.MensualizaDecimoTercero,
+            MensualizaDecimoCuarto = e.MensualizaDecimoCuarto,
+            AplicaFondoReserva = e.AplicaFondoReserva,
+            MensualizaFondoReserva = e.MensualizaFondoReserva,
+            Banco = e.Banco,
+            NumeroCuenta = e.NumeroCuenta,
+            Activo = e.Activo
+        };
+    }
+
+    private async Task GuardarAsync()
+    {
+        guardando = true;
+        try
+        {
+            await NominaService.GuardarEmpleadoAsync(currentUserId, edit);
+            await AlertService.ShowSuccessAsync("Empleado guardado correctamente.", "Guardado");
+            Nuevo();
+            await CargarAsync();
+        }
+        catch (Exception ex)
+        {
+            await AlertService.ShowErrorAsync(ex.Message, "Error");
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+}

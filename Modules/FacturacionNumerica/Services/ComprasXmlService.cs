@@ -24,6 +24,7 @@ public class ComprasXmlService
     private readonly InitialSequencePromptService _initialSequencePromptService;
     private readonly EContaxTenantService _tenantService;
     private readonly IEmpresaVeterinariaActual _empresaActual;
+    private readonly EContaxContabilidadService? _contabilidadService;
 
     public ComprasXmlService(
         AppDbContext context,
@@ -33,7 +34,8 @@ public class ComprasXmlService
         RetencionGeneradaService retencionGeneradaService,
         EmisionControlService emisionControlService,
         InitialSequencePromptService initialSequencePromptService,
-        EContaxTenantService tenantService, IEmpresaVeterinariaActual empresaActual)
+        EContaxTenantService tenantService, IEmpresaVeterinariaActual empresaActual,
+        EContaxContabilidadService? contabilidadService = null)
     {
         _context = context;
         _dbFactory = dbFactory;
@@ -44,6 +46,7 @@ public class ComprasXmlService
         _initialSequencePromptService = initialSequencePromptService;
         _tenantService = tenantService;
         _empresaActual = empresaActual;
+        _contabilidadService = contabilidadService;
     }
 
     private async Task<int> ExigirEmpresaAsync()
@@ -1569,6 +1572,49 @@ public class ComprasXmlService
 
         if (retencionInfo != null)
             await GenerarArchivosRetencionAsync(preview, retencionInfo);
+
+        if (_contabilidadService is not null && preview.Usuario is > 0 && compra is not null)
+        {
+            try
+            {
+                var uidCompra = preview.Usuario.Value;
+                await _contabilidadService.RegistrarAsientoCompraAsync(
+                    uidCompra,
+                    "COMPRAS",
+                    compra.CodFactura,
+                    compra.NumFactura ?? $"COMP-{compra.CodFactura}",
+                    compra.FchAutorizacion ?? preview.FechaEmision ?? DateTime.Today,
+                    compra.Subtotal ?? preview.TotalSinImpuestos,
+                    compra.Iva ?? preview.Iva,
+                    compra.ValorTotal ?? preview.ImporteTotal,
+                    esInventario: false,
+                    identificacionProveedor: preview.RucProveedor,
+                    nombreProveedor: preview.RazonSocialProveedor);
+
+                if (retencionInfo != null && preview.Retenciones.Count > 0)
+                {
+                    var retRenta = preview.Retenciones
+                        .Where(r => string.Equals(r.Tipo, "RENTA", StringComparison.OrdinalIgnoreCase) || string.Equals(r.Tipo, "1", StringComparison.OrdinalIgnoreCase))
+                        .Sum(r => r.ValorRetenido ?? 0m);
+                    var retIva = preview.Retenciones
+                        .Where(r => string.Equals(r.Tipo, "IVA", StringComparison.OrdinalIgnoreCase) || string.Equals(r.Tipo, "2", StringComparison.OrdinalIgnoreCase))
+                        .Sum(r => r.ValorRetenido ?? 0m);
+                    if (retRenta + retIva > 0)
+                    {
+                        await _contabilidadService.RegistrarAsientoRetencionAsync(
+                            uidCompra,
+                            retencionInfo.Sec,
+                            retencionInfo.NumRetencion ?? $"RET-{retencionInfo.Sec}",
+                            retencionInfo.Fecha ?? DateTime.Today,
+                            retRenta,
+                            retIva,
+                            identificacionProveedor: preview.RucProveedor,
+                            nombreProveedor: preview.RazonSocialProveedor);
+                    }
+                }
+            }
+            catch { }
+        }
 
         return compra!.CodFactura;
     }

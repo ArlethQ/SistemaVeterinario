@@ -21,6 +21,7 @@ public class LiquidacionCompraService
     private readonly InitialSequencePromptService _initialSequencePromptService;
     private readonly SriXmlProcessorService _sriXmlProcessorService;
     private readonly EmisorSistemaService _emisorSistemaService;
+    private readonly Simetric.Services.EContax.EContaxContabilidadService? _contabilidadService;
 
     public LiquidacionCompraService(
         IDbContextFactory<AppDbContext> dbFactory,
@@ -32,7 +33,8 @@ public class LiquidacionCompraService
         ComprobanteCorreoEstadoService comprobanteCorreoEstadoService,
         InitialSequencePromptService initialSequencePromptService,
         SriXmlProcessorService sriXmlProcessorService,
-        EmisorSistemaService emisorSistemaService)
+        EmisorSistemaService emisorSistemaService,
+        Simetric.Services.EContax.EContaxContabilidadService? contabilidadService = null)
     {
         _dbFactory = dbFactory;
         _xmlGenerator = xmlGenerator;
@@ -44,6 +46,7 @@ public class LiquidacionCompraService
         _initialSequencePromptService = initialSequencePromptService;
         _sriXmlProcessorService = sriXmlProcessorService;
         _emisorSistemaService = emisorSistemaService;
+        _contabilidadService = contabilidadService;
     }
 
     private async Task<CajaSerieResolucion> ResolverSerieLiquidacionAsync(int userId)
@@ -775,6 +778,25 @@ public class LiquidacionCompraService
                 await context.SaveChangesAsync();
                 await _emisionControlService.ConsumirDocumentoAsync(context, persistible.Usuario);
                 await transaction.CommitAsync();
+                if (_contabilidadService is not null && persistible.Usuario is > 0)
+                {
+                    try
+                    {
+                        await _contabilidadService.RegistrarAsientoCompraAsync(
+                            persistible.Usuario.Value,
+                            "LIQUIDACION_COMPRA",
+                            compra.CodFactura,
+                            compra.NumFactura ?? $"LIQ-{compra.CodFactura}",
+                            compra.FchAutorizacion ?? persistible.FechaEmision ?? DateTime.Today,
+                            compra.Subtotal ?? persistible.TotalSinImpuestos,
+                            compra.Iva ?? persistible.IvaTotal,
+                            compra.ValorTotal ?? persistible.ImporteTotal,
+                            esInventario: false,
+                            identificacionProveedor: persistible.IdentificacionProveedor,
+                            nombreProveedor: persistible.RazonSocialProveedor);
+                    }
+                    catch { }
+                }
                 return compra.CodFactura;
             }
             catch

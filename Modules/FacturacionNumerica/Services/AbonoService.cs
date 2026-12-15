@@ -14,10 +14,14 @@ namespace Simetric.Services
     public class AbonoService
     {
         private readonly IDbContextFactory<AppDbContext> _dbFactory;
+        private readonly Simetric.Services.EContax.EContaxContabilidadService? _contabilidadService;
 
-        public AbonoService(IDbContextFactory<AppDbContext> dbFactory)
+        public AbonoService(
+            IDbContextFactory<AppDbContext> dbFactory,
+            Simetric.Services.EContax.EContaxContabilidadService? contabilidadService = null)
         {
             _dbFactory = dbFactory;
+            _contabilidadService = contabilidadService;
         }
 
         /// <summary>
@@ -396,6 +400,28 @@ namespace Simetric.Services
 
                     await context.SaveChangesAsync();
                     await transaction.CommitAsync();
+
+                    if (_contabilidadService is not null && montoRecibido > 0)
+                    {
+                        try
+                        {
+                            var cli = await context.Clientes.AsNoTracking().FirstOrDefaultAsync(c => c.Codcliente == idCliente);
+                            var nomCli = !string.IsNullOrWhiteSpace(cli?.Nombrerazonsocial)
+                                ? cli.Nombrerazonsocial
+                                : $"{cli?.Nombres} {cli?.Apellidos}".Trim();
+                            await _contabilidadService.RegistrarAsientoCobroAsync(
+                                idUsuario,
+                                maestro.sec,
+                                $"ABONO-{maestro.sec}",
+                                DateTime.Today,
+                                montoRecibido,
+                                codigoCuentaCajaOBanco: null,
+                                identificacionCliente: cli?.Numeroidentificacion,
+                                nombreCliente: string.IsNullOrWhiteSpace(nomCli) ? $"Cliente #{idCliente}" : nomCli);
+                        }
+                        catch { }
+                    }
+
                     return true;
                 }
                 catch (Exception)
@@ -502,6 +528,28 @@ namespace Simetric.Services
 
                     await context.SaveChangesAsync();
                     await transaction.CommitAsync();
+
+                    if (_contabilidadService is not null && montoRecibido > 0)
+                    {
+                        try
+                        {
+                            var cli = await context.Clientes.AsNoTracking().FirstOrDefaultAsync(c => c.Codcliente == idCliente);
+                            var nomCli = !string.IsNullOrWhiteSpace(cli?.Nombrerazonsocial)
+                                ? cli.Nombrerazonsocial
+                                : $"{cli?.Nombres} {cli?.Apellidos}".Trim();
+                            await _contabilidadService.RegistrarAsientoCobroAsync(
+                                idUsuario,
+                                maestro.sec,
+                                $"ABONO-{maestro.sec}",
+                                DateTime.Today,
+                                montoRecibido,
+                                codigoCuentaCajaOBanco: null,
+                                identificacionCliente: cli?.Numeroidentificacion,
+                                nombreCliente: string.IsNullOrWhiteSpace(nomCli) ? $"Cliente #{idCliente}" : nomCli);
+                        }
+                        catch { }
+                    }
+
                     return true;
                 }
                 catch

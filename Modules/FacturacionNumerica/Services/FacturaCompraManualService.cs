@@ -11,11 +11,16 @@ public sealed class FacturaCompraManualService
 {
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
     private readonly EContaxTenantService _tenantService;
+    private readonly EContaxContabilidadService? _contabilidadService;
 
-    public FacturaCompraManualService(IDbContextFactory<AppDbContext> dbFactory, EContaxTenantService tenantService)
+    public FacturaCompraManualService(
+        IDbContextFactory<AppDbContext> dbFactory,
+        EContaxTenantService tenantService,
+        EContaxContabilidadService? contabilidadService = null)
     {
         _dbFactory = dbFactory;
         _tenantService = tenantService;
+        _contabilidadService = contabilidadService;
     }
 
     public async Task<int> GuardarAsync(int idUsuario, FacturaCompraManualVM modelo, bool registrarProveedor = false)
@@ -74,6 +79,27 @@ public sealed class FacturaCompraManualService
 
             var id = await GuardarManualAsync(intento, idUsuario, modelo, ruc, clave, registrarProveedor);
             await transaccion.CommitAsync();
+
+            if (_contabilidadService is not null)
+            {
+                try
+                {
+                    await _contabilidadService.RegistrarAsientoCompraAsync(
+                        idUsuario,
+                        "COMPRAS",
+                        id,
+                        $"COMP-{id}",
+                        modelo.FechaEmision,
+                        modelo.Subtotal,
+                        modelo.Iva,
+                        modelo.Total,
+                        esInventario: false,
+                        identificacionProveedor: ruc,
+                        nombreProveedor: modelo.Proveedor);
+                }
+                catch { }
+            }
+
             return id;
         });
     }
@@ -424,6 +450,27 @@ public sealed class FacturaCompraManualService
         }
 
         await context.SaveChangesAsync();
+
+        if (_contabilidadService is not null)
+        {
+            try
+            {
+                await _contabilidadService.RegistrarAsientoCompraAsync(
+                    idUsuario,
+                    "COMPRAS",
+                    compra.CodFactura,
+                    compra.NumFactura ?? $"COMP-{compra.CodFactura}",
+                    compra.FchAutorizacion ?? modelo.FechaEmision,
+                    compra.Subtotal ?? modelo.Subtotal,
+                    compra.Iva ?? modelo.Iva,
+                    compra.ValorTotal ?? modelo.Total,
+                    esInventario: false,
+                    identificacionProveedor: ruc,
+                    nombreProveedor: modelo.Proveedor);
+            }
+            catch { }
+        }
+
         return compra.CodFactura;
     }
 

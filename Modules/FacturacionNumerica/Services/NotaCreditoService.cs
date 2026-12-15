@@ -27,6 +27,7 @@ public class NotaCreditoService
     private readonly EmisorSistemaService _emisorSistemaService;
     private readonly ComisionesService _comisionesService;
     private readonly EContaxInventarioService _eContaxInventarioService;
+    private readonly EContaxContabilidadService? _contabilidadService;
 
     public NotaCreditoService(
         IDbContextFactory<AppDbContext> dbFactory,
@@ -41,7 +42,8 @@ public class NotaCreditoService
         FirmaPathResolver firmaPathResolver,
         EmisorSistemaService emisorSistemaService,
         ComisionesService comisionesService,
-        EContaxInventarioService eContaxInventarioService)
+        EContaxInventarioService eContaxInventarioService,
+        EContaxContabilidadService? contabilidadService = null)
     {
         _dbFactory = dbFactory;
         _env = env;
@@ -56,6 +58,7 @@ public class NotaCreditoService
         _emisorSistemaService = emisorSistemaService;
         _comisionesService = comisionesService;
         _eContaxInventarioService = eContaxInventarioService;
+        _contabilidadService = contabilidadService;
     }
 
     private async Task<CajaSerieResolucion> ResolverSerieNotaCreditoAsync(int userId, string? serieSolicitadaRaw = null)
@@ -642,6 +645,27 @@ public class NotaCreditoService
                 nc.IdDocModificado.Value,
                 $"Nota de crédito {nc.NumNotaCredito ?? nc.Sec.ToString()}",
                 nc.Usuario.Value);
+
+        if (_contabilidadService is not null && nc.Usuario is > 0)
+        {
+            try
+            {
+                var nombreCli = !string.IsNullOrWhiteSpace(cliente?.Nombrerazonsocial)
+                    ? cliente.Nombrerazonsocial
+                    : $"{cliente?.Nombres} {cliente?.Apellidos}".Trim();
+                await _contabilidadService.RegistrarAsientoNotaCreditoAsync(
+                    nc.Usuario.Value,
+                    nc.Sec,
+                    nc.NumNotaCredito ?? $"NC-{nc.Sec}",
+                    nc.FchAutorizacion ?? DateTime.Today,
+                    nc.Subtotal ?? 0m,
+                    nc.Iva ?? 0m,
+                    nc.ValorTotal ?? 0m,
+                    cliente?.Numeroidentificacion,
+                    string.IsNullOrWhiteSpace(nombreCli) ? "Cliente" : nombreCli);
+            }
+            catch { }
+        }
 
         return nc.Sec;
     }

@@ -1,0 +1,281 @@
+@page "/contabilidad/nomina/rubros-anticipos"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Simetric.Models.EContax
+@using Simetric.Services
+@using Simetric.Services.EContax
+@attribute [Authorize]
+@inject EContaxNominaService NominaService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+@inject SweetAlertService AlertService
+
+<PageTitle>Rubros y Anticipos de Nómina | e-ForVets</PageTitle>
+
+<div class="container-fluid py-3 contabilidad-shell">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2 contabilidad-header">
+        <div>
+            <h4 class="mb-1 fw-bold"><i class="bi bi-sliders me-2 text-primary"></i>Nómina — Rubros y Anticipos</h4>
+            <p class="text-muted mb-0">Configura rubros de ingresos/descuentos y registra anticipos o préstamos descontables en el rol.</p>
+        </div>
+        <ul class="nav nav-pills">
+            <li class="nav-item"><button class="nav-link @(tab == "anticipos" ? "active" : "")" @onclick='() => tab = "anticipos"'>Anticipos y Préstamos</button></li>
+            <li class="nav-item"><button class="nav-link @(tab == "rubros" ? "active" : "")" @onclick='() => tab = "rubros"'>Catálogo de Rubros</button></li>
+        </ul>
+    </div>
+
+    @if (tab == "anticipos")
+    {
+        <div class="row g-3">
+            <div class="col-lg-4">
+                <div class="card shadow-sm border-0">
+                    <div class="card-header bg-white fw-bold">Registrar Anticipo / Préstamo</div>
+                    <div class="card-body">
+                        <div class="mb-2">
+                            <label class="form-label">Empleado *</label>
+                            <select class="form-select" @bind="nuevoAnticipo.IdEmpleado">
+                                <option value="0">-- Seleccione --</option>
+                                @foreach (var e in empleados)
+                                {
+                                    <option value="@e.IdEmpleado">@e.NombreCompleto (@e.Identificacion)</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="row g-2 mb-2">
+                            <div class="col-6">
+                                <label class="form-label">Fecha</label>
+                                <input type="date" class="form-control" @bind="nuevoAnticipo.Fecha" />
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label">Monto ($)</label>
+                                <input type="number" step="0.01" class="form-control text-end" @bind="nuevoAnticipo.Monto" />
+                            </div>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label">Número de Cuotas</label>
+                            <input type="number" min="1" max="36" class="form-control" @bind="nuevoAnticipo.NumeroCuotas" />
+                            @if (nuevoAnticipo.Monto > 0 && nuevoAnticipo.NumeroCuotas > 0)
+                            {
+                                <small class="text-muted">Cuota mensual estimada: <strong>$@((nuevoAnticipo.Monto / nuevoAnticipo.NumeroCuotas).ToString("N2"))</strong></small>
+                            }
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Motivo / Observación</label>
+                            <input class="form-control" @bind="nuevoAnticipo.Motivo" placeholder="Ej. Quincena / Préstamo personal" />
+                        </div>
+                        <button class="btn btn-primary w-100" @onclick="GuardarAnticipoAsync"><i class="bi bi-cash-coin me-1"></i>Registrar Anticipo</button>
+                    </div>
+                </div>
+            </div>
+            <div class="col-lg-8">
+                <div class="card shadow-sm border-0">
+                    <div class="card-header bg-white fw-bold">Historial de Anticipos y Préstamos (@anticipos.Count)</div>
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Fecha</th>
+                                    <th>Empleado</th>
+                                    <th>Motivo</th>
+                                    <th class="text-end">Monto</th>
+                                    <th class="text-end">Cuota</th>
+                                    <th class="text-end">Saldo</th>
+                                    <th>Estado</th>
+                                    <th class="text-end">Acción</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @if (anticipos.Count == 0)
+                                {
+                                    <tr><td colspan="8" class="text-center py-4 text-muted">Sin anticipos registrados.</td></tr>
+                                }
+                                else
+                                {
+                                    @foreach (var a in anticipos)
+                                    {
+                                        <tr>
+                                            <td>@a.Fecha.ToString("dd/MM/yyyy")</td>
+                                            <td class="fw-semibold">@a.NombreEmpleado</td>
+                                            <td>@a.Motivo</td>
+                                            <td class="text-end">$@a.Monto.ToString("N2")</td>
+                                            <td class="text-end">$@a.ValorCuota.ToString("N2") (@a.NumeroCuotas)</td>
+                                            <td class="text-end fw-bold">$@a.SaldoPendiente.ToString("N2")</td>
+                                            <td><span class="badge @(a.Estado == "ACTIVO" ? "bg-warning text-dark" : a.Estado == "PAGADO" ? "bg-success" : "bg-secondary")">@a.Estado</span></td>
+                                            <td class="text-end">
+                                                @if (a.Estado == "ACTIVO")
+                                                {
+                                                    <button class="btn btn-outline-danger btn-sm" @onclick="() => AnularAnticipoAsync(a.IdAnticipo)">Anular</button>
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="row g-3">
+            <div class="col-lg-4">
+                <div class="card shadow-sm border-0">
+                    <div class="card-header bg-white fw-bold">@(editRubro.IdRubro == 0 ? "Nuevo Rubro" : $"Editar {editRubro.Codigo}")</div>
+                    <div class="card-body">
+                        <div class="mb-2">
+                            <label class="form-label">Código *</label>
+                            <input class="form-control" @bind="editRubro.Codigo" placeholder="Ej. BONO1" />
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label">Nombre *</label>
+                            <input class="form-control" @bind="editRubro.Nombre" placeholder="Ej. Bono de Productividad" />
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label">Tipo</label>
+                            <select class="form-select" @bind="editRubro.Tipo">
+                                <option value="INGRESO">INGRESO</option>
+                                <option value="DESCUENTO">DESCUENTO</option>
+                            </select>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label">Valor Predeterminado ($)</label>
+                            <input type="number" step="0.01" class="form-control text-end" @bind="editRubro.ValorDefault" />
+                        </div>
+                        <div class="form-check form-switch mb-1">
+                            <input class="form-check-input" type="checkbox" id="chkAportaIess" @bind="editRubro.AportaIess" />
+                            <label class="form-check-label" for="chkAportaIess">Gravable / Aporta al IESS</label>
+                        </div>
+                        <div class="form-check form-switch mb-3">
+                            <input class="form-check-input" type="checkbox" id="chkRubroActivo" @bind="editRubro.Activo" />
+                            <label class="form-check-label" for="chkRubroActivo">Activo</label>
+                        </div>
+                        <div class="d-flex gap-2">
+                            <button class="btn btn-primary" @onclick="GuardarRubroAsync">Guardar Rubro</button>
+                            @if (editRubro.IdRubro > 0)
+                            {
+                                <button class="btn btn-outline-secondary" @onclick="() => editRubro = new()">Cancelar</button>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-lg-8">
+                <div class="card shadow-sm border-0">
+                    <div class="card-header bg-white fw-bold">Rubros Configurados (@rubros.Count)</div>
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Código</th>
+                                    <th>Nombre</th>
+                                    <th>Tipo</th>
+                                    <th>Aporta IESS</th>
+                                    <th class="text-end">Valor Default</th>
+                                    <th>Estado</th>
+                                    <th class="text-end">Acción</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var r in rubros)
+                                {
+                                    <tr>
+                                        <td><code>@r.Codigo</code></td>
+                                        <td class="fw-semibold">@r.Nombre</td>
+                                        <td><span class="badge @(r.Tipo == "INGRESO" ? "bg-success" : "bg-danger")">@r.Tipo</span></td>
+                                        <td>@(r.AportaIess ? "Sí" : "No")</td>
+                                        <td class="text-end">$@r.ValorDefault.ToString("N2")</td>
+                                        <td><span class="badge @(r.Activo ? "bg-primary" : "bg-secondary")">@(r.Activo ? "Activo" : "Inactivo")</span></td>
+                                        <td class="text-end">
+                                            <button class="btn btn-outline-primary btn-sm" @onclick="() => EditarRubro(r)">Editar</button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private int currentUserId;
+    private string tab = "anticipos";
+    private List<EContaxNominaEmpleado> empleados = [];
+    private List<EContaxNominaRubro> rubros = [];
+    private List<EContaxNominaAnticipo> anticipos = [];
+    private EContaxNominaAnticipo nuevoAnticipo = new();
+    private EContaxNominaRubro editRubro = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+        if (!int.TryParse(auth.User.FindFirst("IdUsuario")?.Value, out currentUserId) || currentUserId <= 0)
+        {
+            Navigation.NavigateTo("/login", true);
+            return;
+        }
+        await CargarAsync();
+    }
+
+    private async Task CargarAsync()
+    {
+        empleados = await NominaService.ListarEmpleadosAsync(currentUserId, soloActivos: true);
+        rubros = await NominaService.ListarRubrosAsync(currentUserId);
+        anticipos = await NominaService.ListarAnticiposAsync(currentUserId);
+    }
+
+    private async Task GuardarAnticipoAsync()
+    {
+        try
+        {
+            await NominaService.RegistrarAnticipoAsync(currentUserId, nuevoAnticipo);
+            nuevoAnticipo = new();
+            await AlertService.ShowSuccessAsync("Anticipo/préstamo registrado. Se descontará automáticamente al generar el rol.", "Registrado");
+            await CargarAsync();
+        }
+        catch (Exception ex)
+        {
+            await AlertService.ShowErrorAsync(ex.Message, "Error");
+        }
+    }
+
+    private async Task AnularAnticipoAsync(int id)
+    {
+        await NominaService.AnularAnticipoAsync(currentUserId, id);
+        await CargarAsync();
+    }
+
+    private void EditarRubro(EContaxNominaRubro r)
+    {
+        editRubro = new EContaxNominaRubro
+        {
+            IdRubro = r.IdRubro,
+            Codigo = r.Codigo,
+            Nombre = r.Nombre,
+            Tipo = r.Tipo,
+            AportaIess = r.AportaIess,
+            EsFijo = r.EsFijo,
+            ValorDefault = r.ValorDefault,
+            Activo = r.Activo
+        };
+    }
+
+    private async Task GuardarRubroAsync()
+    {
+        try
+        {
+            await NominaService.GuardarRubroAsync(currentUserId, editRubro);
+            editRubro = new();
+            await AlertService.ShowSuccessAsync("Rubro guardado correctamente.", "Guardado");
+            await CargarAsync();
+        }
+        catch (Exception ex)
+        {
+            await AlertService.ShowErrorAsync(ex.Message, "Error");
+        }
+    }
+}

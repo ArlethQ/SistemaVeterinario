@@ -51,6 +51,7 @@ namespace Simetric.Services
         private readonly EmisorCertificadoProtector _certificadoProtector;
         private readonly FirmaPathResolver _firmaPathResolver;
         private readonly EContaxInventarioService _eContaxInventarioService;
+        private readonly EContaxContabilidadService? _contabilidadService;
         private readonly IWebHostEnvironment _entorno;
         public string? UltimoErrorGuardarFactura { get; private set; }
 
@@ -72,7 +73,8 @@ namespace Simetric.Services
             EmisorCertificadoProtector certificadoProtector,
             FirmaPathResolver firmaPathResolver,
             EContaxInventarioService eContaxInventarioService,
-            IWebHostEnvironment entorno)
+            IWebHostEnvironment entorno,
+            EContaxContabilidadService? contabilidadService = null)
         {
             _dbFactory = dbFactory;
             _emailService = emailService;
@@ -92,6 +94,7 @@ namespace Simetric.Services
             _firmaPathResolver = firmaPathResolver;
             _eContaxInventarioService = eContaxInventarioService;
             _entorno = entorno;
+            _contabilidadService = contabilidadService;
         }
 
         private static object SnapshotCliente(Cliente c) => new
@@ -1708,6 +1711,34 @@ namespace Simetric.Services
                             stopwatch.ElapsedMilliseconds);
 
                         await transaction.CommitAsync();
+
+                        if (_contabilidadService is not null)
+                        {
+                            try
+                            {
+                                var esContado = !(factura.Tiempocredito is > 0)
+                                    && !string.Equals(factura.Estadopago, "PENDIENTE", StringComparison.OrdinalIgnoreCase);
+                                var nombreCli = !string.IsNullOrWhiteSpace(clienteDb.Nombrerazonsocial)
+                                    ? clienteDb.Nombrerazonsocial
+                                    : $"{clienteDb.Nombres} {clienteDb.Apellidos}".Trim();
+                                await _contabilidadService.RegistrarAsientoFacturaVentaAsync(
+                                    idUsuario,
+                                    factura.Codfactura,
+                                    factura.Numfactura ?? $"FAC-{factura.Codfactura}",
+                                    factura.Fchautorizacion ?? DateTime.Today,
+                                    factura.Subtotal ?? ((factura.Subtotal12 ?? 0m) + (factura.Subtotal0 ?? 0m)),
+                                    factura.Descuentos ?? 0m,
+                                    factura.Iva ?? 0m,
+                                    factura.Valortotal ?? 0m,
+                                    esContado,
+                                    clienteDb.Numeroidentificacion,
+                                    string.IsNullOrWhiteSpace(nombreCli) ? "Consumidor Final" : nombreCli);
+                            }
+                            catch (Exception exContab)
+                            {
+                                _logger.LogWarning(exContab, "No se pudo generar el asiento automático para la factura {FacturaId}.", factura.Codfactura);
+                            }
+                        }
 
                         _logger.LogInformation(
                             "Factura stage commit completado. Factura {FacturaId}. Tiempo total guardado: {ElapsedMs} ms",

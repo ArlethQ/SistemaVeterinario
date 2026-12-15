@@ -1,0 +1,276 @@
+@page "/contabilidad/libros/asientos-pendientes"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Simetric.Services
+@using Simetric.Services.EContax
+@attribute [Authorize]
+@inject EContaxAsientosPendientesService PendientesService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+@inject SweetAlertService AlertService
+
+<PageTitle>Asientos Pendientes | e-ForVets</PageTitle>
+
+<div class="container-fluid py-3 contabilidad-shell">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2 contabilidad-header">
+        <div>
+            <h4 class="mb-1 fw-bold"><i class="bi bi-arrow-repeat me-2 text-primary"></i>Generar Asientos Contables Pendientes</h4>
+            <p class="text-muted mb-0">Detecta comprobantes y pagos emitidos que aún no tienen asiento contable y contabilízalos individualmente o en lote.</p>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-outline-secondary" href="/contabilidad/libros/asientos">
+                <i class="bi bi-journal-text me-1"></i>Ver Asientos Contables
+            </a>
+            <button class="btn btn-success" disabled="@(procesando || seleccionados.Count == 0)" @onclick="GenerarSeleccionadosAsync">
+                <i class="bi bi-lightning-charge me-1"></i>
+                @(procesando ? "Contabilizando..." : $"Generar Seleccionados ({seleccionados.Count})")
+            </button>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0 mb-3">
+        <div class="card-body">
+            <div class="row g-3 align-items-end">
+                <div class="col-md-3">
+                    <label class="form-label fw-semibold">Desde</label>
+                    <input type="date" class="form-control" @bind="desde" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label fw-semibold">Hasta</label>
+                    <input type="date" class="form-control" @bind="hasta" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label fw-semibold">Tipo de documento</label>
+                    <select class="form-select" @bind="filtroModulo">
+                        <option value="">Todos los documentos</option>
+                        <option value="FACTURACION">Facturas de Venta</option>
+                        <option value="NOTA_CREDITO">Notas de Crédito</option>
+                        <option value="NOTA_DEBITO">Notas de Débito</option>
+                        <option value="COMPRAS">Facturas de Compra</option>
+                        <option value="LIQUIDACION_COMPRA">Liquidaciones de Compra</option>
+                        <option value="RETENCION">Retenciones</option>
+                        <option value="COBRO">Cobros / Abonos CxC</option>
+                        <option value="PAGO">Pagos CxP</option>
+                    </select>
+                </div>
+                <div class="col-md-3 d-grid">
+                    <button class="btn btn-primary" disabled="@cargando" @onclick="CargarAsync">
+                        <i class="bi bi-search me-1"></i>@(cargando ? "Buscando..." : "Buscar Pendientes")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-3">
+        <div class="col-md-4">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body">
+                    <div class="text-muted">Documentos sin asiento</div>
+                    <div class="fs-3 fw-bold text-primary">@pendientes.Count</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body">
+                    <div class="text-muted">Monto total pendiente</div>
+                    <div class="fs-3 fw-bold text-dark">$@pendientes.Sum(x => x.Total).ToString("N2")</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-body">
+                    <div class="text-muted">Seleccionados para contabilizar</div>
+                    <div class="fs-3 fw-bold text-success">@seleccionados.Count</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (ultimoResultado is not null)
+    {
+        <div class="alert @(ultimoResultado.Errores.Count == 0 ? "alert-success" : "alert-warning") shadow-sm">
+            <strong>Resultado del proceso:</strong>
+            @ultimoResultado.Generados asiento(s) generado(s), @ultimoResultado.Omitidos omitido(s).
+            @if (ultimoResultado.Errores.Count > 0)
+            {
+                <ul class="mb-0 mt-2">
+                    @foreach (var err in ultimoResultado.Errores.Take(10))
+                    {
+                        <li>@err</li>
+                    }
+                </ul>
+            }
+        </div>
+    }
+
+    <div class="card shadow-sm border-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th style="width:42px" class="text-center">
+                            <input type="checkbox" class="form-check-input" checked="@TodosSeleccionados" @onchange="ToggleTodos" />
+                        </th>
+                        <th>Fecha</th>
+                        <th>Tipo</th>
+                        <th>Documento / Referencia</th>
+                        <th>Cliente / Proveedor</th>
+                        <th class="text-end">Subtotal</th>
+                        <th class="text-end">IVA</th>
+                        <th class="text-end">Total</th>
+                        <th class="text-end">Acción</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (cargando)
+                    {
+                        <tr><td colspan="9" class="text-center py-4 text-muted">Consultando documentos pendientes...</td></tr>
+                    }
+                    else if (pendientes.Count == 0)
+                    {
+                        <tr>
+                            <td colspan="9" class="text-center py-5 text-muted">
+                                <i class="bi bi-check-circle text-success fs-3 d-block mb-2"></i>
+                                Todos los documentos en este rango de fechas ya cuentan con asiento contable.
+                            </td>
+                        </tr>
+                    }
+                    else
+                    {
+                        @foreach (var doc in pendientes)
+                        {
+                            var key = Clave(doc);
+                            <tr>
+                                <td class="text-center">
+                                    <input type="checkbox" class="form-check-input" checked="@seleccionados.Contains(key)" @onchange="() => ToggleSeleccion(key)" />
+                                </td>
+                                <td>@doc.Fecha.ToString("dd/MM/yyyy")</td>
+                                <td><span class="badge bg-info text-dark">@doc.TipoEtiqueta</span></td>
+                                <td class="fw-semibold"><code>@doc.Referencia</code></td>
+                                <td>
+                                    <div>@doc.NombreTercero</div>
+                                    @if (!string.IsNullOrWhiteSpace(doc.IdentificacionTercero))
+                                    {
+                                        <small class="text-muted">@doc.IdentificacionTercero</small>
+                                    }
+                                </td>
+                                <td class="text-end">$@doc.Subtotal.ToString("N2")</td>
+                                <td class="text-end">$@doc.Iva.ToString("N2")</td>
+                                <td class="text-end fw-bold">$@doc.Total.ToString("N2")</td>
+                                <td class="text-end">
+                                    <button class="btn btn-outline-primary btn-sm" disabled="@procesando" @onclick="() => GenerarUnoAsync(doc)">
+                                        <i class="bi bi-play-fill me-1"></i>Generar
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@code {
+    private int currentUserId;
+    private DateTime desde = new(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime hasta = DateTime.Today;
+    private string filtroModulo = "";
+    private bool cargando;
+    private bool procesando;
+    private List<DocumentoPendienteAsientoDto> pendientes = [];
+    private HashSet<string> seleccionados = [];
+    private ResultadoGeneracionPendientesDto? ultimoResultado;
+
+    private bool TodosSeleccionados => pendientes.Count > 0 && seleccionados.Count == pendientes.Count;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+        var idStr = auth.User.FindFirst("IdUsuario")?.Value;
+        if (!int.TryParse(idStr, out currentUserId) || currentUserId <= 0)
+        {
+            Navigation.NavigateTo("/login", true);
+            return;
+        }
+        await CargarAsync();
+    }
+
+    private static string Clave(DocumentoPendienteAsientoDto d) => $"{d.ModuloOrigen}:{d.IdDocumento}";
+
+    private async Task CargarAsync()
+    {
+        cargando = true;
+        try
+        {
+            pendientes = await PendientesService.ListarPendientesAsync(currentUserId, desde, hasta, filtroModulo);
+            seleccionados = pendientes.Select(Clave).ToHashSet();
+        }
+        catch (Exception ex)
+        {
+            await AlertService.ShowErrorAsync(ex.Message, "Error");
+        }
+        finally
+        {
+            cargando = false;
+        }
+    }
+
+    private void ToggleSeleccion(string key)
+    {
+        if (!seleccionados.Add(key))
+            seleccionados.Remove(key);
+    }
+
+    private void ToggleTodos(ChangeEventArgs e)
+    {
+        var marcar = e.Value is bool b && b;
+        seleccionados = marcar ? pendientes.Select(Clave).ToHashSet() : [];
+    }
+
+    private async Task GenerarUnoAsync(DocumentoPendienteAsientoDto doc)
+    {
+        procesando = true;
+        try
+        {
+            ultimoResultado = await PendientesService.GenerarPendientesAsync(currentUserId, [doc]);
+            if (ultimoResultado.Errores.Count == 0)
+                await AlertService.ShowSuccessAsync($"Se contabilizó {doc.TipoEtiqueta} {doc.Referencia}.", "Asiento generado");
+            await CargarAsync();
+        }
+        catch (Exception ex)
+        {
+            await AlertService.ShowErrorAsync(ex.Message, "Error");
+        }
+        finally
+        {
+            procesando = false;
+        }
+    }
+
+    private async Task GenerarSeleccionadosAsync()
+    {
+        var lista = pendientes.Where(d => seleccionados.Contains(Clave(d))).ToList();
+        if (lista.Count == 0) return;
+
+        procesando = true;
+        try
+        {
+            ultimoResultado = await PendientesService.GenerarPendientesAsync(currentUserId, lista);
+            if (ultimoResultado.Errores.Count == 0)
+                await AlertService.ShowSuccessAsync($"Se generaron {ultimoResultado.Generados} asiento(s) contable(s).", "Contabilización completada");
+            await CargarAsync();
+        }
+        catch (Exception ex)
+        {
+            await AlertService.ShowErrorAsync(ex.Message, "Error");
+        }
+        finally
+        {
+            procesando = false;
+        }
+    }
+}

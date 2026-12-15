@@ -8,10 +8,14 @@ namespace Simetric.Services;
 public sealed class CuentasPagarService
 {
     private readonly IDbContextFactory<AppDbContext> _dbFactory;
+    private readonly Simetric.Services.EContax.EContaxContabilidadService? _contabilidadService;
 
-    public CuentasPagarService(IDbContextFactory<AppDbContext> dbFactory)
+    public CuentasPagarService(
+        IDbContextFactory<AppDbContext> dbFactory,
+        Simetric.Services.EContax.EContaxContabilidadService? contabilidadService = null)
     {
         _dbFactory = dbFactory;
+        _contabilidadService = contabilidadService;
     }
 
     public async Task<List<CuentaPorPagarVM>> ListarAsync(int idUsuario, bool incluirPagadas = false, int? codEmisor = null)
@@ -73,6 +77,7 @@ public sealed class CuentasPagarService
             }
 
             await using var transaction = await context.Database.BeginTransactionAsync();
+            var pagosCreados = new List<(CuentaPorPagarPago Pago, ComprasFactura Compra)>();
             foreach (var item in nuevosPagos)
             {
                 var total = ObtenerTotal(item.Compra, totalesDetalle.GetValueOrDefault(item.Compra.CodFactura));
@@ -81,7 +86,7 @@ public sealed class CuentasPagarService
                 item.Compra.ValorApagar = saldoNuevo;
                 item.Compra.EstadoPago = saldoNuevo <= 0m ? "PAGADO" : "ABONO";
                 item.Compra.FechaCancelado = saldoNuevo <= 0m ? DateOnly.FromDateTime(DateTime.Today) : null;
-                context.CuentasPorPagarPagos.Add(new CuentaPorPagarPago
+                var pagoEntity = new CuentaPorPagarPago
                 {
                     CodFactura = item.Compra.CodFactura,
                     Monto = item.Monto,
@@ -91,11 +96,36 @@ public sealed class CuentasPagarService
                     IdUsuario = idUsuario,
                     Observacion = observacion,
                     Estado = true
-                });
+                };
+                context.CuentasPorPagarPagos.Add(pagoEntity);
+                pagosCreados.Add((pagoEntity, item.Compra));
             }
 
             await context.SaveChangesAsync();
             await transaction.CommitAsync();
+
+            if (_contabilidadService is not null)
+            {
+                foreach (var (pagoEntity, compra) in pagosCreados)
+                {
+                    try
+                    {
+                        var esEfectivo = string.Equals(formaPago, "EFECTIVO", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(formaPago, "01", StringComparison.OrdinalIgnoreCase);
+                        await _contabilidadService.RegistrarAsientoPagoAsync(
+                            idUsuario,
+                            pagoEntity.IdPago,
+                            !string.IsNullOrWhiteSpace(referencia) ? referencia : FormatearDocumento(compra),
+                            pagoEntity.FechaPago,
+                            pagoEntity.Monto,
+                            codigoCuentaCajaOBanco: esEfectivo ? "1.1.1.1.1" : null,
+                            identificacionProveedor: null,
+                            nombreProveedor: FormatearDocumento(compra));
+                    }
+                    catch { }
+                }
+            }
+
             return true;
         });
     }
