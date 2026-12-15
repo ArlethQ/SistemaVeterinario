@@ -16,6 +16,7 @@ public interface IQuirofanoService
         int idOrden, int nhcl, string claveReserva, int codigoProducto, string codigoPrincipal,
         string nombreProducto, string unidad, string bodega, decimal precioUnitario, decimal cantidad,
         int idUsuario, int idLocalidad, string funcionario);
+    Task<int> LiberarTodasReservasQuirofanoOrdenAsync(int idOrden);
 
     // 2. Hoja de Anestesia Intraoperatoria (qvt_RegistroAnestesia + 10 tablas vinculadas)
     Task<HojaAnestesiaCompletaDto> ObtenerHojaAnestesiaAsync(int idOrden, int nhcl, int numFormulario = 1, int idCirugia = 0);
@@ -597,7 +598,7 @@ public class QuirofanoService : IQuirofanoService
             DECLARE @SucursalInventario INT = @Localidad;
             SELECT TOP 1
                 @EmpresaOrden = NULLIF(ISNULL(NULLIF(o.idEmpresa, 0), l.idEmpresa), 0),
-                @SucursalInventario = ISNULL(NULLIF((SELECT TOP 1 s.idSucursal FROM dbo.SUCURSAL s WHERE s.idEmpresa = ISNULL(NULLIF(o.idEmpresa, 0), l.idEmpresa) AND s.estado = 1 AND s.loc_id = o.ordenAten_idlocalidad), 0), @Localidad)
+                @SucursalInventario = ISNULL(NULLIF(l.idSucursal, 0), @Localidad)
             FROM dbo.vt_ordenAtencion o
             LEFT JOIN dbo.vt_localidades l ON l.loc_id = o.ordenAten_idlocalidad
             WHERE o.ordenAten_id = @IdOrden;
@@ -617,20 +618,16 @@ public class QuirofanoService : IQuirofanoService
               AND m.modulo = 'Monitoreo'
               AND ISNULL(m.estado, 'A') = 'A'
               AND ISNULL(m.grupo, '') = 'PENDIENTE'
-              AND ISNULL(m.observaciones, '') = @Tag
+              AND ISNULL(m.observaciones, '') = LEFT(@Tag, 40)
             ORDER BY m.id DESC;
 
             IF @OldId IS NOT NULL AND @OldCant > 0 AND @OldCodProd > 0
             BEGIN
-                UPDATE e
-                SET stock_reservado = CASE WHEN ISNULL(e.stock_reservado, 0) <= @OldCant THEN 0 ELSE ISNULL(e.stock_reservado, 0) - @OldCant END
-                FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
-                WHERE e.id_existencia = (
-                    SELECT TOP 1 e2.id_existencia
-                    FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e2
-                    WHERE e2.codigo_producto = @OldCodProd AND e2.id_empresa = @EmpresaOrden AND e2.id_sucursal = @SucursalInventario
-                    ORDER BY e2.stock_reservado DESC, e2.stock_actual DESC
-                );
+                DECLARE @OldSucursal INT = ISNULL(NULLIF((SELECT TOP 1 l2.idSucursal FROM dbo.vt_localidades l2 WHERE l2.loc_id = @OldLoc), 0), @SucursalInventario);
+                UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
+                SET stock_reservado = CASE WHEN ISNULL(stock_reservado, 0) <= @OldCant THEN 0 ELSE ISNULL(stock_reservado, 0) - @OldCant END,
+                    fecha_actualizacion = SYSUTCDATETIME()
+                WHERE codigo_producto = @OldCodProd AND id_empresa = @EmpresaOrden AND id_sucursal = @OldSucursal;
 
                 UPDATE dbo.hvt_cabMonitoreoMedBC
                 SET estado = 'I', cantprod = 0
@@ -644,12 +641,12 @@ public class QuirofanoService : IQuirofanoService
                 RETURN;
             END
 
-            DECLARE @IdExistencia INT = NULL;
+            DECLARE @ExisteRow INT = NULL;
             DECLARE @StockActual DECIMAL(18,4) = 0;
             DECLARE @StockReservado DECIMAL(18,4) = 0;
 
             SELECT TOP 1
-                @IdExistencia = e.id_existencia,
+                @ExisteRow = 1,
                 @StockActual = CAST(ISNULL(e.stock_actual, 0) AS DECIMAL(18,4)),
                 @StockReservado = CAST(ISNULL(e.stock_reservado, 0) AS DECIMAL(18,4))
             FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
@@ -658,7 +655,7 @@ public class QuirofanoService : IQuirofanoService
 
             DECLARE @Libre DECIMAL(18,4) = CASE WHEN @StockActual - @StockReservado > 0 THEN @StockActual - @StockReservado ELSE 0 END;
 
-            IF @IdExistencia IS NULL OR @Libre < @Cantidad
+            IF @ExisteRow IS NULL OR @Libre < @Cantidad
             BEGIN
                 ROLLBACK TRANSACTION;
                 SELECT CAST(0 AS INT) AS Estado, @Libre AS Libre;
@@ -666,8 +663,9 @@ public class QuirofanoService : IQuirofanoService
             END
 
             UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
-            SET stock_reservado = ISNULL(stock_reservado, 0) + @Cantidad
-            WHERE id_existencia = @IdExistencia;
+            SET stock_reservado = ISNULL(stock_reservado, 0) + @Cantidad,
+                fecha_actualizacion = SYSUTCDATETIME()
+            WHERE codigo_producto = @CodigoProducto AND id_empresa = @EmpresaOrden AND id_sucursal = @SucursalInventario;
 
             INSERT INTO dbo.hvt_cabMonitoreoMedBC (
                 ordenId, nhcl, hora, fecha, codigoprod, precioprod, stockprod,
@@ -676,11 +674,12 @@ public class QuirofanoService : IQuirofanoService
                 med_iva, med_iddinamics, med_medida, med_bodega, observaciones
             ) VALUES (
                 @IdOrden, @Nhcl, CONVERT(VARCHAR(5), DATEADD(HOUR, -5, SYSUTCDATETIME()), 108),
-                CAST(DATEADD(HOUR, -5, SYSUTCDATETIME()) AS date), @CodigoPrincipal, @PrecioUnitario,
-                CAST(@StockActual AS INT), 'Reserva intraoperatoria (Quirófano)', @Cantidad, @IdUsuario,
-                @Localidad, @NombreProducto, 'IV', 'Q', 'QX', 'Quirófano', @Funcionario,
+                CAST(DATEADD(HOUR, -5, SYSUTCDATETIME()) AS date), LEFT(@CodigoPrincipal, 50), @PrecioUnitario,
+                CAST(CASE WHEN @StockActual > 2147483647 THEN 2147483647 ELSE @StockActual END AS INT),
+                'Reserva intraoperatoria (QX)', @Cantidad, @IdUsuario,
+                @Localidad, LEFT(@NombreProducto, 100), 'IV', 'Q', 'QX', 'Quirófano', LEFT(@Funcionario, 50),
                 'A', 'PENDIENTE', 'Monitoreo', 'IVA0', CAST(@CodigoProducto AS VARCHAR(50)),
-                @Unidad, @Bodega, @Tag
+                LEFT(@Unidad, 20), LEFT(@Bodega, 50), LEFT(@Tag, 40)
             );
 
             COMMIT TRANSACTION;
@@ -688,7 +687,7 @@ public class QuirofanoService : IQuirofanoService
 
         try
         {
-            var res = await _db.QueryFirstOrDefaultAsync<(int Estado, decimal Libre)>(sql, new
+            var res = await _db.QueryFirstOrDefaultAsync<ReservaQuirofanoResult>(sql, new
             {
                 IdOrden = idOrden,
                 Nhcl = nhcl,
@@ -705,15 +704,94 @@ public class QuirofanoService : IQuirofanoService
                 Funcionario = string.IsNullOrWhiteSpace(funcionario) ? "Quirófano" : funcionario
             });
 
-            if (res.Estado == 1)
+            if (res is not null && res.Estado == 1)
                 return (true, cantFinal > 0 ? "Reservado correctamente." : "Reserva liberada.", res.Libre);
 
-            return (false, $"Stock insuficiente para {nombreProducto}. Disponible libre: {res.Libre:0.##} {unidad}.", res.Libre);
+            var libre = res?.Libre ?? 0m;
+            return (false, $"Stock insuficiente para {nombreProducto}. Disponible libre: {libre:0.##} {unidad}.", libre);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error sincronizando reserva quirúrgica {Clave} en Orden {OrdenId}", claveReserva, idOrden);
             return (false, $"Error al reservar inventario: {ex.Message}", 0m);
+        }
+    }
+
+    private sealed class ReservaQuirofanoResult
+    {
+        public int Estado { get; set; }
+        public decimal Libre { get; set; }
+    }
+
+    public async Task<int> LiberarTodasReservasQuirofanoOrdenAsync(int idOrden)
+    {
+        if (idOrden <= 0 || !_session.IsAuthenticated) return 0;
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
+
+        const string sql = @"
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+
+            DECLARE @EmpresaOrden INT = NULL;
+            DECLARE @SucursalDefault INT = 1;
+            SELECT TOP 1
+                @EmpresaOrden = NULLIF(ISNULL(NULLIF(o.idEmpresa, 0), l.idEmpresa), 0),
+                @SucursalDefault = ISNULL(NULLIF(l.idSucursal, 0), 1)
+            FROM dbo.vt_ordenAtencion o
+            LEFT JOIN dbo.vt_localidades l ON l.loc_id = o.ordenAten_idlocalidad
+            WHERE o.ordenAten_id = @IdOrden;
+
+            DECLARE @Liberar TABLE (
+                id INT,
+                cod_prod INT,
+                id_sucursal INT,
+                cant DECIMAL(18,4)
+            );
+
+            INSERT INTO @Liberar (id, cod_prod, id_sucursal, cant)
+            SELECT
+                m.id,
+                ISNULL(TRY_CAST(m.med_iddinamics AS INT), 0),
+                ISNULL(NULLIF(l2.idSucursal, 0), @SucursalDefault),
+                CAST(ISNULL(m.cantprod, 0) AS DECIMAL(18,4))
+            FROM dbo.hvt_cabMonitoreoMedBC m WITH (UPDLOCK, HOLDLOCK)
+            LEFT JOIN dbo.vt_localidades l2 ON l2.loc_id = m.localidad
+            WHERE m.ordenId = @IdOrden
+              AND m.modulo = 'Monitoreo'
+              AND ISNULL(m.estado, 'A') = 'A'
+              AND ISNULL(m.grupo, '') = 'PENDIENTE'
+              AND ISNULL(m.observaciones, '') LIKE '[[]RES-QUI:%';
+
+            ;WITH Totales AS (
+                SELECT cod_prod, id_sucursal, SUM(cant) AS TotalCant
+                FROM @Liberar
+                WHERE cod_prod > 0 AND cant > 0
+                GROUP BY cod_prod, id_sucursal
+            )
+            UPDATE e
+            SET stock_reservado = CASE WHEN ISNULL(e.stock_reservado, 0) <= t.TotalCant THEN 0 ELSE ISNULL(e.stock_reservado, 0) - t.TotalCant END,
+                fecha_actualizacion = SYSUTCDATETIME()
+            FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e
+            INNER JOIN Totales t ON t.cod_prod = e.codigo_producto AND t.id_sucursal = e.id_sucursal
+            WHERE e.id_empresa = @EmpresaOrden;
+
+            UPDATE m
+            SET estado = 'I', cantprod = 0
+            FROM dbo.hvt_cabMonitoreoMedBC m
+            INNER JOIN @Liberar x ON x.id = m.id;
+
+            DECLARE @Count INT = (SELECT COUNT(*) FROM @Liberar);
+            COMMIT TRANSACTION;
+            SELECT @Count;";
+
+        try
+        {
+            return await _db.ExecuteScalarAsync<int>(sql, new { IdOrden = idOrden });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error liberando reservas de quirófano al descartar borrador en Orden {OrdenId}", idOrden);
+            return 0;
         }
     }
 

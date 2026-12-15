@@ -1506,10 +1506,15 @@ namespace Simetric.Services
                             var preciosConsultaDb = await context.Database
                                 .SqlQuery<ConsultaPrecioRow>($"SELECT NombreConsulta, Precio FROM dbo.CONSULTA_PRECIO_EMPRESA WHERE IdEmpresa = {empresaEmisora}")
                                 .ToListAsync();
+                            var preciosConsultaPersonalizados = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
                             foreach (var pc in preciosConsultaDb)
                             {
                                 if (!string.IsNullOrWhiteSpace(pc.NombreConsulta))
-                                    preciosConsulta[pc.NombreConsulta.Trim()] = pc.Precio;
+                                {
+                                    var nom = pc.NombreConsulta.Trim();
+                                    preciosConsulta[nom] = pc.Precio;
+                                    preciosConsultaPersonalizados[nom] = pc.Precio;
+                                }
                             }
                             foreach (var servicio in servicios)
                             {
@@ -1519,7 +1524,12 @@ namespace Simetric.Services
                                 var general = servicio.ServicioPredeterminado ||
                                     (servicio.Idempresa == null && servicio.Idusuario == null);
                                 decimal? baseEmpresa = propio ? servicio.ValorUnitario : general ? tarifa?.Precio : null;
-                                if (!baseEmpresa.HasValue && !string.IsNullOrWhiteSpace(servicio.Nombre) &&
+                                if (!string.IsNullOrWhiteSpace(servicio.Nombre) &&
+                                    preciosConsultaPersonalizados.TryGetValue(servicio.Nombre.Trim(), out var precioPersonalizado))
+                                {
+                                    baseEmpresa = precioPersonalizado;
+                                }
+                                else if (!baseEmpresa.HasValue && !string.IsNullOrWhiteSpace(servicio.Nombre) &&
                                     preciosConsulta.TryGetValue(servicio.Nombre.Trim(), out var precioConsulta))
                                 {
                                     baseEmpresa = precioConsulta;

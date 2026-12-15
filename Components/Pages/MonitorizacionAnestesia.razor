@@ -1932,11 +1932,6 @@ else
                                                    placeholder="Buscar gasas en stock / sin inv...." />
                                             @if (_stockGasas != null)
                                             {
-                                                <input type="number" step="0.01" min="0" max="@(_stockGasas.ManejaInventario ? _stockGasas.DisponibleParaOrden : (decimal?)null)"
-                                                       class="form-control text-center @(GasasExcedenStockProt ? "is-invalid" : "")"
-                                                       style="max-width:75px;" disabled="@_descargadoGasas"
-                                                       value="@_cantGasas" @onchange="OnCantGasasProtChangedAsync"
-                                                       title="Cantidad a descargar / cobrar" />
                                                 @if (_stockGasas.ManejaInventario)
                                                 {
                                                     <span class="input-group-text bg-light text-secondary fw-semibold" style="font-size:11px;">
@@ -1995,17 +1990,19 @@ else
                                         <label class="form-label mb-0 fw-bold text-primary">Gasas Iniciales</label>
                                         <input type="number" min="0"
                                                class="form-control form-control-sm"
-                                               value="@_protDto.GasasIniciales" @onchange="OnGasasInicialesProtChanged" />
+                                               value="@_protDto.GasasIniciales" @onchange="OnGasasInicialesProtChangedAsync" />
                                     </div>
                                     <div class="col-md-4">
                                         <label class="form-label mb-0 fw-bold text-primary">Gasas Adicionales</label>
                                         <input type="number" min="0"
                                                class="form-control form-control-sm"
-                                               value="@_protDto.GasasAdicionales" @onchange="OnGasasAdicionalesProtChanged" />
+                                               value="@_protDto.GasasAdicionales" @onchange="OnGasasAdicionalesProtChangedAsync" />
                                     </div>
                                     <div class="col-md-4">
                                         <label class="form-label mb-0 fw-bold text-success">Recuento Final</label>
-                                        <input type="text" class="form-control form-control-sm" @bind="_protDto.GasasRecuentoFinal" />
+                                        <input type="number" min="0" class="form-control form-control-sm"
+                                               value="@_protDto.GasasRecuentoFinal" @onchange="OnGasasRecuentoFinalProtChangedAsync"
+                                               title="Suma de Iniciales + Adicionales; se reserva y descarga esta cantidad" />
                                     </div>
 
                                     <div class="col-md-6 position-relative">
@@ -2252,21 +2249,19 @@ else
     private string _tiempoOperacionTexto = "00:00:00";
     private readonly HashSet<string> _reservasActivasQuirofano = new(StringComparer.OrdinalIgnoreCase);
 
-    private string ClaveReservaItem(string prefijo, Guid id) => $"{prefijo}-{_idCirugiaActiva}-{id:N}";
+    private string ClaveReservaItem(string prefijo, Guid id) => $"{prefijo}-{_idCirugiaActiva}-{id.ToString("N")[..12]}";
     private string ClaveReservaExtra(string clave) => $"EXTRA-{_idCirugiaActiva}-{clave}";
 
     private bool HayConsumosPendientesTotales =>
         ConsumosPendientesMonitorizacion().Any() || HayConsumosProtocolo || _reservasActivasQuirofano.Count > 0;
 
-    private async Task IniciarOperacionAsync()
+    private void IniciarCronometroOperacionDesde(DateTime inicio)
     {
-        if (_soloLectura || _paciente == null || _operacionEnCurso) return;
         _operacionEnCurso = true;
-        _inicioOperacion = DateTime.Now;
-        _tiempoOperacionTexto = "00:00:00";
-
-        if (string.IsNullOrWhiteSpace(_protDto.HoraInicio))
-            _protDto.HoraInicio = _inicioOperacion.Value.ToString("HH:mm");
+        _inicioOperacion = inicio;
+        var transcurridoInicial = DateTime.Now - inicio;
+        if (transcurridoInicial < TimeSpan.Zero) transcurridoInicial = TimeSpan.Zero;
+        _tiempoOperacionTexto = $"{(int)transcurridoInicial.TotalHours:00}:{transcurridoInicial.Minutes:00}:{transcurridoInicial.Seconds:00}";
 
         _timerOperacion?.Dispose();
         _timerOperacion = new System.Threading.Timer(_ =>
@@ -2274,10 +2269,23 @@ else
             if (_inicioOperacion.HasValue)
             {
                 var transcurrido = DateTime.Now - _inicioOperacion.Value;
+                if (transcurrido < TimeSpan.Zero) transcurrido = TimeSpan.Zero;
                 _tiempoOperacionTexto = $"{(int)transcurrido.TotalHours:00}:{transcurrido.Minutes:00}:{transcurrido.Seconds:00}";
                 _ = InvokeAsync(StateHasChanged);
             }
         }, null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+    }
+
+    private async Task IniciarOperacionAsync()
+    {
+        if (_soloLectura || _paciente == null || _operacionEnCurso) return;
+        var ahora = DateTime.Now;
+        IniciarCronometroOperacionDesde(ahora);
+
+        if (_protDto.Fecha == default)
+            _protDto.Fecha = ahora.Date;
+        if (string.IsNullOrWhiteSpace(_protDto.HoraInicio))
+            _protDto.HoraInicio = ahora.ToString("HH:mm");
 
         await GuardarBorradorAutoAsync();
         await GuardarProtocoloAsync();
@@ -2528,6 +2536,17 @@ else
         if (cirProtActiva?.IdSala is > 0)
             _protDto.Sala = cirProtActiva.IdSala.Value;
         CalcularDuracionCirugiaProtocolo();
+
+        if (!_soloLectura && !string.IsNullOrWhiteSpace(_protDto.HoraInicio) && string.IsNullOrWhiteSpace(_protDto.HoraFin)
+            && TimeSpan.TryParse(_protDto.HoraInicio.Trim(), out var tsInicioOp))
+        {
+            var fechaBase = _protDto.Fecha != default ? _protDto.Fecha.Date : DateTime.Today;
+            IniciarCronometroOperacionDesde(fechaBase.Add(tsInicioOp));
+        }
+        else
+        {
+            DetenerCronometroOperacion();
+        }
 
         // Autocompletar datos ya guardados del paciente y de la cirugía programada (si aplica)
         if (!loaded.FechaNacimiento.HasValue && p.FechaNacimiento.HasValue)
@@ -2811,6 +2830,12 @@ else
         {
             try { await BorradoresPersistentes.EliminarActualAsync(clave); } catch { }
             if (clave != ClaveBorrador) return;
+            if (IdOrden > 0)
+            {
+                await QuirofanoService.LiberarTodasReservasQuirofanoOrdenAsync(IdOrden);
+                _reservasActivasQuirofano.Clear();
+                await AsegurarCatalogoStockAsync(forzar: true);
+            }
             _borradorRecuperado = false;
             await CargarDatosAsync(navegar: false);
         }
@@ -3978,12 +4003,34 @@ else
     {
         _protDto.HoraInicio = e.Value?.ToString() ?? string.Empty;
         CalcularDuracionCirugiaProtocolo();
+
+        if (!_soloLectura && !string.IsNullOrWhiteSpace(_protDto.HoraInicio) && string.IsNullOrWhiteSpace(_protDto.HoraFin)
+            && TimeSpan.TryParse(_protDto.HoraInicio.Trim(), out var tsInicioOp))
+        {
+            var fechaBase = _protDto.Fecha != default ? _protDto.Fecha.Date : DateTime.Today;
+            IniciarCronometroOperacionDesde(fechaBase.Add(tsInicioOp));
+        }
+        else
+        {
+            DetenerCronometroOperacion();
+        }
     }
 
     private void OnHoraFinProtChanged(ChangeEventArgs e)
     {
         _protDto.HoraFin = e.Value?.ToString() ?? string.Empty;
         CalcularDuracionCirugiaProtocolo();
+
+        if (!_soloLectura && !string.IsNullOrWhiteSpace(_protDto.HoraInicio) && string.IsNullOrWhiteSpace(_protDto.HoraFin)
+            && TimeSpan.TryParse(_protDto.HoraInicio.Trim(), out var tsInicioOp))
+        {
+            var fechaBase = _protDto.Fecha != default ? _protDto.Fecha.Date : DateTime.Today;
+            IniciarCronometroOperacionDesde(fechaBase.Add(tsInicioOp));
+        }
+        else
+        {
+            DetenerCronometroOperacion();
+        }
     }
 
     private void CalcularDuracionCirugiaProtocolo()
@@ -4067,6 +4114,17 @@ else
 
         SincronizarProtocoloDesdeMonitorizacion();
         CalcularDuracionCirugiaProtocolo();
+
+        if (!_soloLectura && !string.IsNullOrWhiteSpace(_protDto.HoraInicio) && string.IsNullOrWhiteSpace(_protDto.HoraFin)
+            && TimeSpan.TryParse(_protDto.HoraInicio.Trim(), out var tsInicioOp))
+        {
+            var fechaBase = _protDto.Fecha != default ? _protDto.Fecha.Date : DateTime.Today;
+            IniciarCronometroOperacionDesde(fechaBase.Add(tsInicioOp));
+        }
+        else
+        {
+            DetenerCronometroOperacion();
+        }
         if (_errorHorarioCirugia)
         {
             _esErrorProtocolo = true;
@@ -4136,7 +4194,8 @@ else
         _filtroGasasStock = prod.DisplayName;
         _descargadoGasas = false;
         _sugStockProtTipo = 0;
-        var baseCant = TotalGasasUsadasProt > 0 ? TotalGasasUsadasProt : 1m;
+        var recuento = ParseEnteroProt(_protDto.GasasRecuentoFinal);
+        var baseCant = recuento > 0 ? recuento : TotalGasasUsadasProt;
         if (prod.ManejaInventario)
         {
             _cantGasas = Math.Min(baseCant, prod.DisponibleParaOrden);
@@ -4168,21 +4227,40 @@ else
         _cantCompresas = await CambiarCantidadReservaCampoAsync(e, "PROT-COMPRESAS", _stockCompresas, _descargadoCompresas);
     }
 
-    private async Task OnCantGasasProtChangedAsync(ChangeEventArgs e)
-    {
-        _cantGasas = await CambiarCantidadReservaCampoAsync(e, "PROT-GASAS", _stockGasas, _descargadoGasas);
-    }
-
-    private void OnGasasInicialesProtChanged(ChangeEventArgs e)
+    private async Task OnGasasInicialesProtChangedAsync(ChangeEventArgs e)
     {
         var val = int.TryParse(e.Value?.ToString(), out var n) && n >= 0 ? n : 0;
         _protDto.GasasIniciales = val.ToString();
+        await SincronizarRecuentoFinalGasasAsync(recalcularSuma: true);
     }
 
-    private void OnGasasAdicionalesProtChanged(ChangeEventArgs e)
+    private async Task OnGasasAdicionalesProtChangedAsync(ChangeEventArgs e)
     {
         var val = int.TryParse(e.Value?.ToString(), out var n) && n >= 0 ? n : 0;
         _protDto.GasasAdicionales = val.ToString();
+        await SincronizarRecuentoFinalGasasAsync(recalcularSuma: true);
+    }
+
+    private async Task OnGasasRecuentoFinalProtChangedAsync(ChangeEventArgs e)
+    {
+        var val = int.TryParse(e.Value?.ToString(), out var n) && n >= 0 ? n : 0;
+        _protDto.GasasRecuentoFinal = val.ToString();
+        await SincronizarRecuentoFinalGasasAsync(recalcularSuma: false);
+    }
+
+    private async Task SincronizarRecuentoFinalGasasAsync(bool recalcularSuma)
+    {
+        var total = recalcularSuma ? TotalGasasUsadasProt : ParseEnteroProt(_protDto.GasasRecuentoFinal);
+        if (recalcularSuma)
+            _protDto.GasasRecuentoFinal = total.ToString();
+
+        _cantGasas = total;
+        if (_stockGasas is { ManejaInventario: true } && !_descargadoGasas)
+        {
+            if (_cantGasas > _stockGasas.DisponibleParaOrden)
+                _cantGasas = _stockGasas.DisponibleParaOrden;
+            await ReservarGasasProtAsync();
+        }
     }
 
     private async Task ReservarGasasProtAsync()
