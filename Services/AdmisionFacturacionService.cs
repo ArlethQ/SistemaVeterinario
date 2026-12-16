@@ -3158,16 +3158,18 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
               AND (@SoloProcesos = 1 OR @IdOrden IS NOT NULL OR @Filtro <> '' OR {exprNoFacturada} = 0)
               AND (@Desde IS NULL OR o.ordenAten_fecha >= @Desde)
               AND (@Hasta IS NULL OR o.ordenAten_fecha < @Hasta)
-              AND (@Filtro = '' OR (@Numero IS NOT NULL AND (o.ordenAten_id = @Numero OR o.ordenAten_nhcl = @Numero))
-                   OR (@SoloProcesos = 0 AND (
-                       (@Numero IS NOT NULL AND (CHARINDEX(@Filtro, CONVERT(varchar(20), o.ordenAten_id)) > 0
-                                                 OR CHARINDEX(@Filtro, CONVERT(varchar(20), o.ordenAten_nhcl)) > 0))
-                       OR CHARINDEX(@Filtro, LTRIM(RTRIM(ISNULL(c.pa_cedula, '')))) > 0
-                       OR (LEN(@Filtro) = 13 AND RIGHT(@Filtro, 3) = '001'
-                           AND LTRIM(RTRIM(ISNULL(c.pa_cedula, ''))) = LEFT(@Filtro, 10))))
-                   OR p.mas_nombre LIKE '%' + @Filtro + '%' OR c.pa_cedula = @Filtro
-                   OR CONCAT(RTRIM(c.pa_apellidos), ' ', RTRIM(c.pa_nombres)) LIKE '%' + @Filtro + '%'
-                   OR CONCAT(RTRIM(c.pa_nombres), ' ', RTRIM(c.pa_apellidos)) LIKE '%' + @Filtro + '%')
+              AND (@Filtro = ''
+                   OR LTRIM(RTRIM(ISNULL(c.pa_cedula, ''))) = @Filtro
+                   OR (LEN(@Filtro) >= 6 AND LTRIM(RTRIM(ISNULL(c.pa_cedula, ''))) LIKE @Filtro + '%')
+                   OR (LEN(@Filtro) = 13 AND RIGHT(@Filtro, 3) = '001'
+                       AND LTRIM(RTRIM(ISNULL(c.pa_cedula, ''))) = LEFT(@Filtro, 10))
+                   OR (@Numero IS NOT NULL AND (
+                       (o.ordenAten_folioEmpresa = @Numero OR (o.ordenAten_folioEmpresa IS NULL AND o.ordenAten_id = @Numero))
+                       OR (p.mas_folioEmpresa = @Numero OR (p.mas_folioEmpresa IS NULL AND o.ordenAten_nhcl = @Numero))))
+                   OR (@Numero IS NULL AND (
+                       p.mas_nombre LIKE '%' + @Filtro + '%'
+                       OR CONCAT(RTRIM(c.pa_apellidos), ' ', RTRIM(c.pa_nombres)) LIKE '%' + @Filtro + '%'
+                       OR CONCAT(RTRIM(c.pa_nombres), ' ', RTRIM(c.pa_apellidos)) LIKE '%' + @Filtro + '%')))
             ORDER BY CASE WHEN @SoloProcesos = 0 AND o.ordenAten_id = @Numero THEN 0 ELSE 1 END,
                      CASE WHEN @SoloProcesos = 0 THEN (CASE WHEN o.ordenAten_idlocalidad = @LocalidadSesion THEN 0 ELSE 1 END) ELSE 0 END,
                      CASE WHEN @SoloProcesos = 0 THEN {exprNoFacturada} ELSE 0 END,
