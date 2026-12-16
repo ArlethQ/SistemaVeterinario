@@ -52,6 +52,8 @@ public sealed class CompraSuscripcion
 public sealed class SuscripcionesService(ISqlDataService db, PagoService pagos,
     NumericaBackOfficeService backOffice, ILogger<SuscripcionesService> logger)
 {
+    internal static bool PagoEnLineaHabilitado { get; } = false;
+
     private static readonly SemaphoreSlim SchemaLock = new(1,1);
     private static bool schemaReady;
     internal async Task AsegurarAsync()
@@ -167,6 +169,9 @@ public sealed class SuscripcionesService(ISqlDataService db, PagoService pagos,
 
     public async Task<(string? Url, string? Error)> GenerarEnlacePagomediosAsync(Guid id, Uri origen)
     {
+        if (!PagoEnLineaHabilitado)
+            return (null, "Las suscripciones se pagan por transferencia bancaria.");
+
         var compra = await ObtenerAsync(id);
         if (compra is null || compra.Total <= 0 || compra.Estado != "Pendiente")
             return (null, "La solicitud ya no está pendiente de pago en línea.");
@@ -224,6 +229,13 @@ public sealed class SuscripcionesService(ISqlDataService db, PagoService pagos,
         {
             logger.LogWarning("No se inició la solicitud Deuna {Id}. Revisa la URL HTTPS y el token de PagoMedios.", compra.Id);
             return (null, "El pago con Deuna no está configurado en este servidor. Puedes elegir transferencia bancaria.");
+        }
+
+        if (resultado.StatusCode is 401 or 403)
+        {
+            logger.LogWarning("PagoMedios rechazó la autorización para la suscripción {Id}. Estado HTTP: {EstadoHttp}. Revisa la credencial de recargas del servidor.",
+                compra.Id, resultado.StatusCode);
+            return (null, "PagoMedios no autorizó el pago con Deuna. Puedes elegir transferencia bancaria o contactar a soporte.");
         }
 
         logger.LogWarning("PagoMedios no devolvió un enlace HTTPS para la suscripción {Id}. Estado HTTP: {EstadoHttp}.",

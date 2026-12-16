@@ -37,11 +37,11 @@
                                     <small class="d-block text-muted mb-1">Ref: @c.Referencia</small>
                                 }
                                 <div class="d-flex flex-wrap gap-1">
-                                    @if (c.Estado == "Pendiente")
+                                    @if (c.Estado == "Pendiente" && !string.IsNullOrWhiteSpace(c.PaymentUrl))
                                     {
                                         <button class="btn btn-sm btn-outline-primary" disabled="@_ocupado" @onclick="()=>VerificarAsync(c.Id)">Verificar DeUna</button>
                                     }
-                                    else
+                                    else if (c.Estado == "Transferencia")
                                     {
                                         <button class="btn btn-sm btn-outline-primary" disabled="@_ocupado" @onclick="()=>VerificarAsync(c.Id)">Consultar BackOffice</button>
                                     }

@@ -1,0 +1,81 @@
+@inject IConsultaExternaService ConsultaService
+@inject ILogger<CarnetVacunasPaciente> Logger
+
+@if (_cargando)
+{
+    <p class="text-muted small mb-0 p-3" role="status">Cargando vacunas…</p>
+}
+else if (_error)
+{
+    <div class="d-flex flex-wrap align-items-center gap-2 p-3">
+        <span class="text-danger small" role="alert">No se pudo cargar el carnet de vacunas.</span>
+        <button type="button" class="btn btn-sm btn-outline-primary" @onclick="CargarAsync">Reintentar</button>
+    </div>
+}
+else if (_vacunas.Count == 0)
+{
+    <p class="text-muted small mb-0 p-3">Esta mascota aún no tiene vacunas registradas.</p>
+}
+else
+{
+    <div class="table-responsive" tabindex="0" role="region" aria-label="Vacunas aplicadas">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light">
+                <tr>
+                    <th scope="col">Vacuna</th>
+                    <th scope="col">Fecha de aplicación</th>
+                    <th scope="col">Próximo refuerzo</th>
+                    <th scope="col">Registrado por</th>
+                    <th scope="col">Observaciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var vacuna in _vacunas)
+                {
+                    <tr @key="vacuna.VacunaId">
+                        <td class="fw-semibold">@(string.IsNullOrWhiteSpace(vacuna.NombreVacuna) ? "Vacuna sin nombre registrado" : vacuna.NombreVacuna)</td>
+                        <td class="text-nowrap">@vacuna.Fecha.ToString("dd/MM/yyyy")</td>
+                        <td class="text-nowrap">@(vacuna.FechaRevacunacion?.ToString("dd/MM/yyyy") ?? "Sin fecha")</td>
+                        <td>@vacuna.NombreMedico</td>
+                        <td class="text-break">@vacuna.ObservacionVacuna</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public int Nhcl { get; set; }
+
+    private bool _cargando;
+    private bool _error;
+    private List<VacunaPacienteDto> _vacunas = [];
+
+    protected override Task OnInitializedAsync() => CargarAsync();
+
+    private async Task CargarAsync()
+    {
+        _cargando = true;
+        _error = false;
+        try
+        {
+            var registros = await ConsultaService.ObtenerVacunasPacienteAsync(Nhcl);
+            _vacunas = registros
+                .Where(registro => string.IsNullOrWhiteSpace(registro.Tipo)
+                    || registro.Tipo.TrimStart().StartsWith("vacun", StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(registro => registro.Fecha)
+                .ThenByDescending(registro => registro.VacunaId)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "No se pudo cargar el carnet de vacunas del paciente {Nhcl}.", Nhcl);
+            _error = true;
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+}

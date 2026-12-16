@@ -208,21 +208,28 @@ namespace Simetric.Services
             }
         }
 
-        public Task<PagomediosApiResult> CrearSolicitudRecargaAsync(PagomediosRequest solicitud)
+        public async Task<PagomediosApiResult> CrearSolicitudRecargaAsync(PagomediosRequest solicitud)
         {
             const string ruta = "/payment-requests";
-            var token = ResolverTokenRecargas();
+            var (token, origenToken) = ResolverTokenRecargas();
             if (token is null)
-                return Task.FromResult(new PagomediosApiResult { ErrorMessage = "Las recargas en línea requieren la URL HTTPS y el token de Pagomedios." });
+                return new PagomediosApiResult { ErrorMessage = "Las recargas en línea requieren la URL HTTPS y el token de Pagomedios." };
 
             var json = NormalizeHasCardsForPaymentRequest(ruta, JsonSerializer.Serialize(solicitud, JsonOptions));
-            return SendRawAsync(HttpMethod.Post.Method, ruta, json, bearerTokenOverride: token);
+            var resultado = await SendRawAsync(HttpMethod.Post.Method, ruta, json, bearerTokenOverride: token);
+            if (resultado.StatusCode is 401 or 403)
+            {
+                _logger.LogWarning("PagoMedios rechazó la autorización de la solicitud de pago (HTTP {Estado}). Origen de la credencial: {Origen}.",
+                    resultado.StatusCode, origenToken);
+                resultado.ErrorMessage = "PagoMedios no autorizó el pago con Deuna. Puedes elegir transferencia bancaria o contactar a soporte.";
+            }
+            return resultado;
         }
 
         public async Task<PagomediosPaymentStatusResult?> ConfirmarRecargaAsync(
             string descripcion, string valorPersonalizado, decimal monto)
         {
-            var token = ResolverTokenRecargas();
+            var (token, _) = ResolverTokenRecargas();
             if (token is null || string.IsNullOrWhiteSpace(descripcion) || string.IsNullOrWhiteSpace(valorPersonalizado) || monto <= 0)
                 return null;
 
@@ -442,10 +449,26 @@ namespace Simetric.Services
             return new Uri(url, UriKind.Absolute);
         }
 
-        private string? ResolverTokenRecargas() =>
-            Uri.TryCreate(BaseUrl, UriKind.Absolute, out var baseUri) && baseUri.Scheme == Uri.UriSchemeHttps
-                ? ResolveBearerToken(allowDevelopmentFallback: false)
-                : null;
+        private (string? Token, string? Origen) ResolverTokenRecargas()
+        {
+            if (!Uri.TryCreate(BaseUrl, UriKind.Absolute, out var baseUri) || baseUri.Scheme != Uri.UriSchemeHttps)
+                return (null, null);
+
+            (string Nombre, string? Valor)[] opciones =
+            [
+                ("Pagomedios__BearerToken", Environment.GetEnvironmentVariable("Pagomedios__BearerToken")),
+                ("PAGOMEDIOS_BEARER_TOKEN", Environment.GetEnvironmentVariable("PAGOMEDIOS_BEARER_TOKEN")),
+                ("Pagomedios__Token", Environment.GetEnvironmentVariable("Pagomedios__Token")),
+                ("Pagomedios:BearerToken", _configuration["Pagomedios:BearerToken"]),
+                ("Pagomedios:Token", _configuration["Pagomedios:Token"])
+            ];
+            var (origen, valor) = opciones.FirstOrDefault(opcion => !string.IsNullOrWhiteSpace(opcion.Valor));
+            if (valor is null)
+                return (null, null);
+
+            var token = ResolveBearerToken(valor, allowDevelopmentFallback: false);
+            return string.IsNullOrWhiteSpace(token) ? (null, origen) : (token, origen);
+        }
 
         private string? ResolveBearerToken(string? bearerTokenOverride = null, bool allowDevelopmentFallback = true)
         {

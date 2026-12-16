@@ -12,7 +12,7 @@
         <p>Enviaremos la confirmación y los avisos de tu suscripción al correo registrado: <strong>@_modelo.Correo</strong>.</p>
         @if (_estado == "Pendiente")
         {
-            <button type="button" class="checkout-submit" @onclick="() => _pasoPago = true">Elegir método de pago / Pagar</button>
+            <button type="button" class="checkout-submit" @onclick="() => _pasoPago = true">Continuar al pago</button>
         }
         @if (_estado == "Transferencia")
         {
@@ -39,18 +39,21 @@ else if (_compra is Guid compraPago && _pasoPago)
             <strong>@_modelo.Empresa</strong> · Plan @Plan.Nombre
         </p>
 
-        <div class="d-flex gap-2 mb-3">
-            <button type="button" class="btn btn-sm flex-fill @(_metodoPago == "pagomedios" ? "btn-primary" : "btn-outline-primary")"
-                    disabled="@_guardando"
-                    @onclick="AbrirPagoDeUnaAsync">
-                <i class="bi bi-phone me-1" aria-hidden="true"></i>@(_abriendoDeUna ? "Abriendo DeUna…" : "DeUna")
-            </button>
-            <button type="button" class="btn btn-sm flex-fill @(_metodoPago == "transferencia" ? "btn-primary" : "btn-outline-primary")"
-                    disabled="@(_guardando || !string.IsNullOrWhiteSpace(_paymentUrl))"
-                    @onclick='() => { _metodoPago = "transferencia"; _avisoPago = null; }'>
-                <i class="bi bi-bank me-1" aria-hidden="true"></i>Transferencia bancaria
-            </button>
-        </div>
+        @if (SuscripcionesService.PagoEnLineaHabilitado)
+        {
+            <div class="d-flex gap-2 mb-3">
+                <button type="button" class="btn btn-sm flex-fill @(_metodoPago == "pagomedios" ? "btn-primary" : "btn-outline-primary")"
+                        disabled="@_guardando"
+                        @onclick="AbrirPagoDeUnaAsync">
+                    <i class="bi bi-phone me-1" aria-hidden="true"></i>@(_abriendoDeUna ? "Abriendo DeUna…" : "DeUna")
+                </button>
+                <button type="button" class="btn btn-sm flex-fill @(_metodoPago == "transferencia" ? "btn-primary" : "btn-outline-primary")"
+                        disabled="@(_guardando || !string.IsNullOrWhiteSpace(_paymentUrl))"
+                        @onclick='() => { _metodoPago = "transferencia"; _avisoPago = null; }'>
+                    <i class="bi bi-bank me-1" aria-hidden="true"></i>Transferencia bancaria
+                </button>
+            </div>
+        }
 
         @if (!string.IsNullOrWhiteSpace(_avisoPago))
         {
@@ -59,11 +62,15 @@ else if (_compra is Guid compraPago && _pasoPago)
 
         @if (_metodoPago == "pagomedios" && !string.IsNullOrWhiteSpace(_paymentUrl))
         {
-            if (!_guardando)
+            if (SuscripcionesService.PagoEnLineaHabilitado && !_guardando)
             {
                 <a class="checkout-submit text-center d-block text-decoration-none mb-2" href="@_paymentUrl" data-enhance-nav="false">
                     Abrir pago con Deuna
                 </a>
+            }
+            if (!SuscripcionesService.PagoEnLineaHabilitado)
+            {
+                <p class="small">Esta solicitud ya tiene un pago en línea iniciado. Si ya pagaste, verifica el estado. Si necesitas cambiar a transferencia, contacta a soporte.</p>
             }
             <button type="button" class="btn btn-outline-primary w-100 mb-2" disabled="@_guardando" @onclick="VerificarPagoModalAsync">
                 @(_guardando && !_abriendoDeUna ? "Verificando..." : "Ya pagué - Verificar pago")
@@ -173,7 +180,7 @@ else
             {
                 <button class="checkout-secondary" type="button" disabled="@_guardando" @onclick="OnClose">Cancelar</button>
             }
-            <p class="checkout-note"><i class="bi bi-shield-check" aria-hidden="true"></i> @(Plan.Nivel == 0 ? "Sin pago ni tarjeta requerida." : "Paga con DeUna o transferencia bancaria.")</p>
+            <p class="checkout-note"><i class="bi bi-shield-check" aria-hidden="true"></i> @(Plan.Nivel == 0 ? "Sin pago ni tarjeta requerida." : SuscripcionesService.PagoEnLineaHabilitado ? "Paga con DeUna o transferencia bancaria." : "Paga por transferencia bancaria.")</p>
         </aside>
     </form>
 }
@@ -216,7 +223,7 @@ else
                 _estado = compra.Estado;
                 _paymentUrl = Uri.TryCreate(compra.PaymentUrl, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps
                     ? url.AbsoluteUri : null;
-                _metodoPago = string.IsNullOrWhiteSpace(_paymentUrl) ? null : "pagomedios";
+                _metodoPago = !string.IsNullOrWhiteSpace(_paymentUrl) ? "pagomedios" : SuscripcionesService.PagoEnLineaHabilitado ? null : "transferencia";
                 _pasoPago = true;
             }
         }
@@ -273,6 +280,7 @@ else
             {
                 _estado = "Pendiente";
                 _pasoPago = true;
+                _metodoPago = SuscripcionesService.PagoEnLineaHabilitado ? null : "transferencia";
             }
         }
         catch (InvalidOperationException ex) { _error = ex.Message; }
