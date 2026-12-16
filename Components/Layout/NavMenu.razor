@@ -335,252 +335,253 @@
                     </details>
                 }
 
-                @if (TieneAlguno(RutasContabilidad))
+                @if (TieneAlguno("contabilidad/proveedores", "contabilidad/mis-compras", "contabilidad/compras/nueva-factura", "contabilidad/compras/importar-xml", "contabilidad/compras/ordenes", "contabilidad/compras/recepciones", "contabilidad/facturacion/retenciones-generadas", "contabilidad/compras/nueva-liquidacion", "contabilidad/compras/liquidaciones-generadas", "contabilidad/compras/descargar-sri"))
                 {
                     <details>
-                        <summary><MenuIcon Name="billing" /><span>Contabilidad</span><i>⌄</i></summary>
+                        <summary><span class="menu-icon" aria-hidden="true"><i class="bi bi-bag-check"></i></span><span>Compras</span><i>⌄</i></summary>
                         <div class="submenu">
-                            @if (TieneAlguno("contabilidad/cuentas-por-cobrar", "contabilidad/cuentas-por-pagar", "contabilidad/cuentas-por-pagar/registrar", "contabilidad/cuentas-por-pagar/estado-cuenta", "contabilidad/clientes"))
+                            @if (TienePermiso("contabilidad/proveedores"))
                             {
-                                <details class="submenu-group" open>
-                                    <summary><span>Abonos</span><i>⌄</i></summary>
-                                    <div class="submenu">
-                                        @if (TienePermiso("contabilidad/cuentas-por-cobrar"))
-                                        {
-                                            <NavLink href="contabilidad/cuentas-por-cobrar">Cuentas Por Cobrar</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/cuentas-por-pagar") || TienePermiso("contabilidad/cuentas-por-cobrar"))
-                                        {
-                                            <NavLink href="contabilidad/cuentas-por-pagar">Cuentas Por Pagar</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/cuentas-por-pagar/registrar") || TienePermiso("contabilidad/cuentas-por-pagar") || TienePermiso("contabilidad/cuentas-por-cobrar"))
-                                        {
-                                            <NavLink href="contabilidad/cuentas-por-pagar/registrar">Registrar pago</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/cuentas-por-pagar/estado-cuenta") || TienePermiso("contabilidad/cuentas-por-pagar") || TienePermiso("contabilidad/proveedores"))
-                                        {
-                                            <NavLink href="contabilidad/cuentas-por-pagar/estado-cuenta">Estado de cuenta proveedores</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/clientes"))
-                                        {
-                                            <NavLink href="contabilidad/clientes">Clientes / Terceros</NavLink>
-                                        }
-                                    </div>
-                                </details>
+                                <NavLink href="contabilidad/proveedores">Proveedores</NavLink>
                             }
-
-                            @if (TieneAlguno("contabilidad/proveedores", "contabilidad/mis-compras", "contabilidad/compras/nueva-factura", "contabilidad/compras/importar-xml", "contabilidad/compras/ordenes", "contabilidad/compras/recepciones", "contabilidad/facturacion/retenciones-generadas", "contabilidad/compras/nueva-liquidacion", "contabilidad/compras/liquidaciones-generadas", "contabilidad/compras/descargar-sri"))
+                            @if (TienePermiso("contabilidad/compras/ordenes"))
                             {
-                                <details class="submenu-group">
-                                    <summary><span>Compras</span><i>⌄</i></summary>
-                                    <div class="submenu">
-                                        @if (TienePermiso("contabilidad/proveedores"))
-                                        {
-                                            <NavLink href="contabilidad/proveedores">Proveedores</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/compras/ordenes"))
-                                        {
-                                            <NavLink href="contabilidad/compras/ordenes">Órdenes de compra</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/compras/nueva-factura"))
-                                        {
-                                            <NavLink href="contabilidad/compras/nueva-factura">Registrar la compra</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/compras/recepciones"))
-                                        {
-                                            <NavLink href="contabilidad/compras/recepciones">Recepción de compra</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/mis-compras"))
-                                        {
-                                            <NavLink href="contabilidad/mis-compras">Mis compras</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/compras/descargar-sri"))
-                                        {
-                                            <NavLink href="contabilidad/compras/descargar-sri">Descargar compras SRI</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/compras/importar-xml"))
-                                        {
-                                            <NavLink href="contabilidad/compras/importar-xml">Retenciones de compra</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/facturacion/retenciones-generadas"))
-                                        {
-                                            <NavLink href="contabilidad/facturacion/retenciones-generadas">Mis Retenciones</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/compras/nueva-liquidacion"))
-                                        {
-                                            <NavLink href="contabilidad/compras/nueva-liquidacion">Liquidación de Compra</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/compras/liquidaciones-generadas"))
-                                        {
-                                            <NavLink href="contabilidad/compras/liquidaciones-generadas">Mis Liquidaciones Compras</NavLink>
-                                        }
-                                    </div>
-                                </details>
+                                <NavLink href="contabilidad/compras/ordenes">Órdenes de compra</NavLink>
                             }
-
-                            @if (TieneAlguno("contabilidad/inventarios", "contabilidad/inventarios/asignar-stock", "contabilidad/inventarios/bodegas", "contabilidad/inventarios/operaciones", "contabilidad/inventarios/reportes"))
+                            @if (TienePermiso("contabilidad/compras/nueva-factura"))
                             {
-                                <details class="submenu-group">
-                                    <summary><span>Inventarios</span><i>⌄</i></summary>
-                                    <div class="submenu">
-                                        @if (TienePermiso("contabilidad/inventarios"))
-                                        {
-                                            <NavLink href="contabilidad/inventarios" Match="NavLinkMatch.All">Inventarios / Kardex</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/inventarios/asignar-stock") || TienePermiso("contabilidad/inventarios"))
-                                        {
-                                            <NavLink href="contabilidad/inventarios/asignar-stock">Asignar stock a productos</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/inventarios/bodegas"))
-                                        {
-                                            <NavLink href="contabilidad/inventarios/bodegas">Bodegas</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/inventarios/operaciones"))
-                                        {
-                                            <NavLink href="contabilidad/inventarios/operaciones">Operaciones de inventario</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/inventarios/reportes"))
-                                        {
-                                            <NavLink href="contabilidad/inventarios/reportes">Reportes de inventario</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/inventarios/fiscalizacion") || TienePermiso("contabilidad/inventarios"))
-                                        {
-                                            <NavLink href="contabilidad/inventarios/fiscalizacion">Productos sujetos a fiscalización</NavLink>
-                                        }
-                                    </div>
-                                </details>
+                                <NavLink href="contabilidad/compras/nueva-factura">Registrar la compra</NavLink>
                             }
-
-                            @if (TieneAlguno("contabilidad/libros/plan-cuentas", "contabilidad/libros/asientos", "contabilidad/libros/asientos-pendientes", "contabilidad/libros/libro-diario", "contabilidad/libros/libro-mayor", "contabilidad/libros/balance-comprobacion", "contabilidad/libros/balance-general", "contabilidad/libros/estado-resultados", "contabilidad/libros/flujo-efectivo"))
+                            @if (TienePermiso("contabilidad/compras/recepciones"))
                             {
-                                <details class="submenu-group">
-                                    <summary><span>Libros y estados financieros</span><i>⌄</i></summary>
-                                    <div class="submenu">
-                                        @if (TienePermiso("contabilidad/libros/plan-cuentas"))
-                                        {
-                                            <NavLink href="contabilidad/libros/plan-cuentas">Plan de cuentas</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/libros/asientos"))
-                                        {
-                                            <NavLink href="contabilidad/libros/asientos">Asientos contables</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/libros/asientos-pendientes") || TienePermiso("contabilidad/libros/asientos"))
-                                        {
-                                            <NavLink href="contabilidad/libros/asientos-pendientes">Asientos pendientes</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/libros/libro-diario"))
-                                        {
-                                            <NavLink href="contabilidad/libros/libro-diario">Libro diario</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/libros/libro-mayor"))
-                                        {
-                                            <NavLink href="contabilidad/libros/libro-mayor">Libro mayor</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/libros/balance-comprobacion"))
-                                        {
-                                            <NavLink href="contabilidad/libros/balance-comprobacion">Balance de comprobación</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/libros/balance-general"))
-                                        {
-                                            <NavLink href="contabilidad/libros/balance-general">Balance general</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/libros/estado-resultados"))
-                                        {
-                                            <NavLink href="contabilidad/libros/estado-resultados">Estado de resultados</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/libros/flujo-efectivo"))
-                                        {
-                                            <NavLink href="contabilidad/libros/flujo-efectivo">Flujo de efectivo</NavLink>
-                                        }
-                                    </div>
-                                </details>
+                                <NavLink href="contabilidad/compras/recepciones">Recepción de compra</NavLink>
                             }
-
-                            @if (TieneAlguno("contabilidad/bancos", "contabilidad/anticipos"))
+                            @if (TienePermiso("contabilidad/mis-compras"))
                             {
-                                <details class="submenu-group">
-                                    <summary><span>Bancos y anticipos</span><i>⌄</i></summary>
-                                    <div class="submenu">
-                                        @if (TienePermiso("contabilidad/bancos"))
-                                        {
-                                            <NavLink href="contabilidad/bancos">Bancos y conciliación</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/anticipos"))
-                                        {
-                                            <NavLink href="contabilidad/anticipos">Anticipos</NavLink>
-                                        }
-                                    </div>
-                                </details>
+                                <NavLink href="contabilidad/mis-compras">Mis compras</NavLink>
                             }
-
-                            @if (TieneAlguno("contabilidad/activos-fijos/registro", "contabilidad/activos-fijos/categorias", "contabilidad/activos-fijos/movimientos", "contabilidad/activos-fijos/depreciacion", "contabilidad/activos-fijos/reportes", "contabilidad/activos-fijos/intangibles/registro", "contabilidad/activos-fijos/intangibles/categorias", "contabilidad/activos-fijos/intangibles/movimientos", "contabilidad/activos-fijos/intangibles/amortizacion", "contabilidad/activos-fijos/intangibles/reportes"))
+                            @if (TienePermiso("contabilidad/compras/descargar-sri"))
                             {
-                                <details class="submenu-group">
-                                    <summary><span>Activos fijos e intangibles</span><i>⌄</i></summary>
-                                    <div class="submenu">
-                                        @if (TienePermiso("contabilidad/activos-fijos/registro"))
-                                        {
-                                            <NavLink href="contabilidad/activos-fijos/registro">Registro de activos</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/activos-fijos/categorias"))
-                                        {
-                                            <NavLink href="contabilidad/activos-fijos/categorias">Categorías de activos</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/activos-fijos/movimientos"))
-                                        {
-                                            <NavLink href="contabilidad/activos-fijos/movimientos">Movimientos de activos</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/activos-fijos/depreciacion"))
-                                        {
-                                            <NavLink href="contabilidad/activos-fijos/depreciacion">Depreciación mensual</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/activos-fijos/reportes"))
-                                        {
-                                            <NavLink href="contabilidad/activos-fijos/reportes">Reportes de activos</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/activos-fijos/intangibles/registro"))
-                                        {
-                                            <NavLink href="contabilidad/activos-fijos/intangibles/registro">Registro de intangibles</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/activos-fijos/intangibles/categorias"))
-                                        {
-                                            <NavLink href="contabilidad/activos-fijos/intangibles/categorias">Categorías de intangibles</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/activos-fijos/intangibles/movimientos"))
-                                        {
-                                            <NavLink href="contabilidad/activos-fijos/intangibles/movimientos">Movimientos de intangibles</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/activos-fijos/intangibles/amortizacion"))
-                                        {
-                                            <NavLink href="contabilidad/activos-fijos/intangibles/amortizacion">Amortización mensual</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/activos-fijos/intangibles/reportes"))
-                                        {
-                                            <NavLink href="contabilidad/activos-fijos/intangibles/reportes">Reportes de intangibles</NavLink>
-                                        }
-                                    </div>
-                                </details>
+                                <NavLink href="contabilidad/compras/descargar-sri">Descargar compras SRI</NavLink>
                             }
-
-                            @if (TieneAlguno("contabilidad/nomina/empleados", "contabilidad/nomina/rubros-anticipos", "contabilidad/nomina/roles", "contabilidad/libros/asientos"))
+                            @if (TienePermiso("contabilidad/compras/importar-xml"))
                             {
-                                <details class="submenu-group">
-                                    <summary><span>Nómina</span><i>⌄</i></summary>
-                                    <div class="submenu">
-                                        @if (TienePermiso("contabilidad/nomina/empleados") || TienePermiso("contabilidad/libros/asientos"))
-                                        {
-                                            <NavLink href="contabilidad/nomina/empleados">Empleados y contratos</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/nomina/rubros-anticipos") || TienePermiso("contabilidad/libros/asientos"))
-                                        {
-                                            <NavLink href="contabilidad/nomina/rubros-anticipos">Rubros y anticipos</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/nomina/roles") || TienePermiso("contabilidad/libros/asientos"))
-                                        {
-                                            <NavLink href="contabilidad/nomina/roles">Roles de pago</NavLink>
-                                        }
-                                    </div>
-                                </details>
+                                <NavLink href="contabilidad/compras/importar-xml">Retenciones de compra</NavLink>
+                            }
+                            @if (TienePermiso("contabilidad/facturacion/retenciones-generadas"))
+                            {
+                                <NavLink href="contabilidad/facturacion/retenciones-generadas">Mis Retenciones</NavLink>
+                            }
+                            @if (TienePermiso("contabilidad/compras/nueva-liquidacion"))
+                            {
+                                <NavLink href="contabilidad/compras/nueva-liquidacion">Liquidación de Compra</NavLink>
+                            }
+                            @if (TienePermiso("contabilidad/compras/liquidaciones-generadas"))
+                            {
+                                <NavLink href="contabilidad/compras/liquidaciones-generadas">Mis Liquidaciones Compras</NavLink>
+                            }
+                        </div>
+                    </details>
+                }
+
+                @if (TieneAlguno("contabilidad/cuentas-por-cobrar", "contabilidad/cuentas-por-pagar", "contabilidad/cuentas-por-pagar/registrar", "contabilidad/cuentas-por-pagar/estado-cuenta", "contabilidad/clientes"))
+                {
+                    <details>
+                        <summary><span class="menu-icon" aria-hidden="true"><i class="bi bi-wallet2"></i></span><span>Abonos</span><i>⌄</i></summary>
+                        <div class="submenu">
+                            @if (TienePermiso("contabilidad/cuentas-por-cobrar"))
+                            {
+                                <NavLink href="contabilidad/cuentas-por-cobrar">Cuentas Por Cobrar</NavLink>
+                            }
+                            @if (TienePermiso("contabilidad/cuentas-por-pagar") || TienePermiso("contabilidad/cuentas-por-cobrar"))
+                            {
+                                <NavLink href="contabilidad/cuentas-por-pagar">Cuentas Por Pagar</NavLink>
+                            }
+                            @if (TienePermiso("contabilidad/cuentas-por-pagar/registrar") || TienePermiso("contabilidad/cuentas-por-pagar") || TienePermiso("contabilidad/cuentas-por-cobrar"))
+                            {
+                                <NavLink href="contabilidad/cuentas-por-pagar/registrar">Registrar pago</NavLink>
+                            }
+                            @if (TienePermiso("contabilidad/cuentas-por-pagar/estado-cuenta") || TienePermiso("contabilidad/cuentas-por-pagar") || TienePermiso("contabilidad/proveedores"))
+                            {
+                                <NavLink href="contabilidad/cuentas-por-pagar/estado-cuenta">Estado de cuenta proveedores</NavLink>
+                            }
+                            @if (TienePermiso("contabilidad/clientes"))
+                            {
+                                <NavLink href="contabilidad/clientes">Clientes / Terceros</NavLink>
+                            }
+                        </div>
+                    </details>
+                }
+
+                @if (TieneAlguno("contabilidad/inventarios", "contabilidad/inventarios/asignar-stock", "contabilidad/inventarios/bodegas", "contabilidad/inventarios/operaciones", "contabilidad/inventarios/reportes", "contabilidad/inventarios/fiscalizacion"))
+                {
+                    <details>
+                        <summary><span class="menu-icon" aria-hidden="true"><i class="bi bi-box-seam"></i></span><span>Inventarios</span><i>⌄</i></summary>
+                        <div class="submenu">
+                            @if (TienePermiso("contabilidad/inventarios"))
+                            {
+                                <NavLink href="contabilidad/inventarios" Match="NavLinkMatch.All">Inventarios / Kardex</NavLink>
+                            }
+                            @if (TienePermiso("contabilidad/inventarios/asignar-stock") || TienePermiso("contabilidad/inventarios"))
+                            {
+                                <NavLink href="contabilidad/inventarios/asignar-stock">Asignar stock a productos</NavLink>
+                            }
+                            @if (TienePermiso("contabilidad/inventarios/bodegas"))
+                            {
+                                <NavLink href="contabilidad/inventarios/bodegas">Bodegas</NavLink>
+                            }
+                            @if (TienePermiso("contabilidad/inventarios/operaciones"))
+                            {
+                                <NavLink href="contabilidad/inventarios/operaciones">Operaciones de inventario</NavLink>
+                            }
+                            @if (TienePermiso("contabilidad/inventarios/reportes"))
+                            {
+                                <NavLink href="contabilidad/inventarios/reportes">Reportes de inventario</NavLink>
+                            }
+                            @if (TienePermiso("contabilidad/inventarios/fiscalizacion") || TienePermiso("contabilidad/inventarios"))
+                            {
+                                <NavLink href="contabilidad/inventarios/fiscalizacion">Productos sujetos a fiscalización</NavLink>
+                            }
+                        </div>
+                    </details>
+                }
+
+                @if (TieneAlguno("contabilidad/libros/plan-cuentas", "contabilidad/libros/configuracion-asientos", "contabilidad/libros/asientos", "contabilidad/libros/asientos-pendientes", "contabilidad/libros/libro-diario", "contabilidad/libros/libro-mayor", "contabilidad/libros/balance-comprobacion", "contabilidad/libros/balance-general", "contabilidad/libros/estado-resultados", "contabilidad/libros/flujo-efectivo"))
+                {
+                    <details>
+                        <summary><span class="menu-icon" aria-hidden="true"><i class="bi bi-journal-bookmark"></i></span><span>Contabilidad</span><i>⌄</i></summary>
+                        <div class="submenu">
+                            <details class="submenu-group" open>
+                                <summary><span>Libros y estados financieros</span><i>⌄</i></summary>
+                                <div class="submenu">
+                                    @if (TienePermiso("contabilidad/libros/plan-cuentas"))
+                                    {
+                                        <NavLink href="contabilidad/libros/plan-cuentas">Plan de cuentas</NavLink>
+                                    }
+                                    @if (TienePermiso("contabilidad/libros/configuracion-asientos") || TienePermiso("contabilidad/libros/asientos"))
+                                    {
+                                        <NavLink href="contabilidad/libros/configuracion-asientos">Configuración de asientos</NavLink>
+                                    }
+                                    @if (TienePermiso("contabilidad/libros/asientos"))
+                                    {
+                                        <NavLink href="contabilidad/libros/asientos">Asientos contables</NavLink>
+                                    }
+                                    @if (TienePermiso("contabilidad/libros/asientos-pendientes") || TienePermiso("contabilidad/libros/asientos"))
+                                    {
+                                        <NavLink href="contabilidad/libros/asientos-pendientes">Asientos pendientes</NavLink>
+                                    }
+                                    @if (TienePermiso("contabilidad/libros/libro-diario"))
+                                    {
+                                        <NavLink href="contabilidad/libros/libro-diario">Libro diario</NavLink>
+                                    }
+                                    @if (TienePermiso("contabilidad/libros/libro-mayor"))
+                                    {
+                                        <NavLink href="contabilidad/libros/libro-mayor">Libro mayor</NavLink>
+                                    }
+                                    @if (TienePermiso("contabilidad/libros/balance-comprobacion"))
+                                    {
+                                        <NavLink href="contabilidad/libros/balance-comprobacion">Balance de comprobación</NavLink>
+                                    }
+                                    @if (TienePermiso("contabilidad/libros/balance-general"))
+                                    {
+                                        <NavLink href="contabilidad/libros/balance-general">Balance general</NavLink>
+                                    }
+                                    @if (TienePermiso("contabilidad/libros/estado-resultados"))
+                                    {
+                                        <NavLink href="contabilidad/libros/estado-resultados">Estado de resultados</NavLink>
+                                    }
+                                    @if (TienePermiso("contabilidad/libros/flujo-efectivo"))
+                                    {
+                                        <NavLink href="contabilidad/libros/flujo-efectivo">Flujo de efectivo</NavLink>
+                                    }
+                                </div>
+                            </details>
+                        </div>
+                    </details>
+                }
+
+                @if (TieneAlguno("contabilidad/bancos", "contabilidad/anticipos"))
+                {
+                    <details>
+                        <summary><span class="menu-icon" aria-hidden="true"><i class="bi bi-bank"></i></span><span>Bancos y anticipos</span><i>⌄</i></summary>
+                        <div class="submenu">
+                            @if (TienePermiso("contabilidad/bancos"))
+                            {
+                                <NavLink href="contabilidad/bancos">Bancos y conciliación</NavLink>
+                            }
+                            @if (TienePermiso("contabilidad/anticipos"))
+                            {
+                                <NavLink href="contabilidad/anticipos">Anticipos</NavLink>
+                            }
+                        </div>
+                    </details>
+                }
+
+                @if (TieneAlguno("contabilidad/activos-fijos/registro", "contabilidad/activos-fijos/categorias", "contabilidad/activos-fijos/movimientos", "contabilidad/activos-fijos/depreciacion", "contabilidad/activos-fijos/reportes", "contabilidad/activos-fijos/intangibles/registro", "contabilidad/activos-fijos/intangibles/categorias", "contabilidad/activos-fijos/intangibles/movimientos", "contabilidad/activos-fijos/intangibles/amortizacion", "contabilidad/activos-fijos/intangibles/reportes"))
+                {
+                    <details>
+                        <summary><span class="menu-icon" aria-hidden="true"><i class="bi bi-building"></i></span><span>Activos fijos e intangibles</span><i>⌄</i></summary>
+                        <div class="submenu">
+                            @if (TienePermiso("contabilidad/activos-fijos/registro"))
+                            {
+                                <NavLink href="contabilidad/activos-fijos/registro">Registro de activos</NavLink>
+                            }
+                            @if (TienePermiso("contabilidad/activos-fijos/categorias"))
+                            {
+                                <NavLink href="contabilidad/activos-fijos/categorias">Categorías de activos</NavLink>
+                            }
+                            @if (TienePermiso("contabilidad/activos-fijos/movimientos"))
+                            {
+                                <NavLink href="contabilidad/activos-fijos/movimientos">Movimientos de activos</NavLink>
+                            }
+                            @if (TienePermiso("contabilidad/activos-fijos/depreciacion"))
+                            {
+                                <NavLink href="contabilidad/activos-fijos/depreciacion">Depreciación mensual</NavLink>
+                            }
+                            @if (TienePermiso("contabilidad/activos-fijos/reportes"))
+                            {
+                                <NavLink href="contabilidad/activos-fijos/reportes">Reportes de activos</NavLink>
+                            }
+                            @if (TienePermiso("contabilidad/activos-fijos/intangibles/registro"))
+                            {
+                                <NavLink href="contabilidad/activos-fijos/intangibles/registro">Registro de intangibles</NavLink>
+                            }
+                            @if (TienePermiso("contabilidad/activos-fijos/intangibles/categorias"))
+                            {
+                                <NavLink href="contabilidad/activos-fijos/intangibles/categorias">Categorías de intangibles</NavLink>
+                            }
+                            @if (TienePermiso("contabilidad/activos-fijos/intangibles/movimientos"))
+                            {
+                                <NavLink href="contabilidad/activos-fijos/intangibles/movimientos">Movimientos de intangibles</NavLink>
+                            }
+                            @if (TienePermiso("contabilidad/activos-fijos/intangibles/amortizacion"))
+                            {
+                                <NavLink href="contabilidad/activos-fijos/intangibles/amortizacion">Amortización mensual</NavLink>
+                            }
+                            @if (TienePermiso("contabilidad/activos-fijos/intangibles/reportes"))
+                            {
+                                <NavLink href="contabilidad/activos-fijos/intangibles/reportes">Reportes de intangibles</NavLink>
+                            }
+                        </div>
+                    </details>
+                }
+
+                @if (TieneAlguno("contabilidad/nomina/empleados", "contabilidad/nomina/rubros-anticipos", "contabilidad/nomina/roles", "contabilidad/libros/asientos"))
+                {
+                    <details>
+                        <summary><span class="menu-icon" aria-hidden="true"><i class="bi bi-people"></i></span><span>Nómina</span><i>⌄</i></summary>
+                        <div class="submenu">
+                            @if (TienePermiso("contabilidad/nomina/empleados") || TienePermiso("contabilidad/libros/asientos"))
+                            {
+                                <NavLink href="contabilidad/nomina/empleados">Empleados y contratos</NavLink>
+                            }
+                            @if (TienePermiso("contabilidad/nomina/rubros-anticipos") || TienePermiso("contabilidad/libros/asientos"))
+                            {
+                                <NavLink href="contabilidad/nomina/rubros-anticipos">Rubros y anticipos</NavLink>
+                            }
+                            @if (TienePermiso("contabilidad/nomina/roles") || TienePermiso("contabilidad/libros/asientos"))
+                            {
+                                <NavLink href="contabilidad/nomina/roles">Roles de pago</NavLink>
                             }
                         </div>
                     </details>
@@ -904,6 +905,7 @@
         "contabilidad/inventarios/reportes",
         "contabilidad/inventarios/fiscalizacion",
         "contabilidad/libros/plan-cuentas",
+        "contabilidad/libros/configuracion-asientos",
         "contabilidad/libros/asientos",
         "contabilidad/libros/asientos-pendientes",
         "contabilidad/libros/libro-diario",

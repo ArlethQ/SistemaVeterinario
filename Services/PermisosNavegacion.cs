@@ -29,7 +29,14 @@ public sealed class PermisosNavegacion(int rol, IEnumerable<MenuItemModel> menus
         ["quirofano/protocolo"] = ["quirofano/pausa-seguridad", "quirofano/recuperacion"],
         ["quirofano/recuperacion"] = ["hospitalizacion/ficha", "kardex/enfermeria"],
         ["consulta/historial"] = ["consulta/imprimir-fichas", "admision/clientes-pacientes", "consulta/fichamedica"],
-        ["consulta/recetario"] = ["consulta/recetario/sin-orden"]
+        ["consulta/recetario"] = ["consulta/recetario/sin-orden"],
+        ["contabilidad/libros/asientos"] = [
+            "contabilidad/libros/configuracion-asientos",
+            "contabilidad/libros/asientos-pendientes",
+            "contabilidad/nomina/empleados",
+            "contabilidad/nomina/rubros-anticipos",
+            "contabilidad/nomina/roles"
+        ]
     };
 
     public sealed record DependenciaVista(string VistaPrincipal, IReadOnlyList<string> VistasIncluidas);

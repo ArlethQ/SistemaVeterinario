@@ -723,7 +723,9 @@ public class AuthService : IAuthService
                 (1050, 'Usuarios de la empresa', 10, 'contabilidad/usuarios'),
                 (1051, 'Asignar stock a productos', 10, 'contabilidad/inventarios/asignar-stock'),
                 (1060, 'Plan de cuentas', 10, 'contabilidad/libros/plan-cuentas'),
+                (1080, 'Configuración de asientos', 10, 'contabilidad/libros/configuracion-asientos'),
                 (1061, 'Asientos contables', 10, 'contabilidad/libros/asientos'),
+                (1081, 'Asientos pendientes', 10, 'contabilidad/libros/asientos-pendientes'),
                 (1062, 'Libro diario', 10, 'contabilidad/libros/libro-diario'),
                 (1063, 'Libro mayor', 10, 'contabilidad/libros/libro-mayor'),
                 (1064, 'Balance de comprobación', 10, 'contabilidad/libros/balance-comprobacion'),
@@ -742,6 +744,9 @@ public class AuthService : IAuthService
                 (1077, 'Movimientos de intangibles', 10, 'contabilidad/activos-fijos/intangibles/movimientos'),
                 (1078, 'Amortización mensual', 10, 'contabilidad/activos-fijos/intangibles/amortizacion'),
                 (1079, 'Reportes de intangibles', 10, 'contabilidad/activos-fijos/intangibles/reportes'),
+                (1082, 'Empleados y contratos', 10, 'contabilidad/nomina/empleados'),
+                (1083, 'Rubros y anticipos', 10, 'contabilidad/nomina/rubros-anticipos'),
+                (1084, 'Roles de pago', 10, 'contabilidad/nomina/roles'),
                 (1052, 'Descargar compras SRI', 10, 'contabilidad/compras/descargar-sri'),
                 (1015, 'Reportes clínicos', 10, 'reportes/clinicos'),
                 (1101, 'Catálogos clínicos', 11, 'administracion/catalogos'),
@@ -1543,6 +1548,7 @@ public class AuthService : IAuthService
 
             var menus = (System.Text.Json.JsonSerializer.Deserialize<List<MenuItemModel>>(json) ?? []).Where(MenuDisponible).ToList();
             AsegurarReportesInternosEnSeguridad(menus);
+            AsegurarJerarquiaAdministracionYContabilidad(menus);
             return NormalizarIdsMenu(menus)
                 .Where(m => m.Habilitado || menus.Any(hijo => hijo.Habilitado && hijo.PadreNuevoMenu == m.SecNuevoMenu && hijo.Id != m.Id))
                 .OrderBy(m => m.OrdenMenu > 0 ? m.OrdenMenu : int.TryParse(m.SecNuevoMenu, out var s) ? s : int.MaxValue)
@@ -1571,6 +1577,7 @@ public class AuthService : IAuthService
                 ? ConstruirItemsPlantillaClasica()
                 : (System.Text.Json.JsonSerializer.Deserialize<List<MenuItemModel>>(json) ?? ConstruirItemsPlantillaClasica());
             AsegurarReportesInternosEnSeguridad(menus);
+            AsegurarJerarquiaAdministracionYContabilidad(menus);
             return NormalizarIdsMenu(menus.Where(MenuDisponible).ToList());
         }
         catch { return []; }
@@ -1599,6 +1606,141 @@ public class AuthService : IAuthService
             OrdenMenu = orden,
             Habilitado = true
         });
+    }
+
+    private static void AsegurarJerarquiaAdministracionYContabilidad(List<MenuItemModel> menus)
+    {
+        var contabilidad = menus.FirstOrDefault(m =>
+            string.IsNullOrWhiteSpace(m.Url) &&
+            string.Equals(m.Descripcion?.Trim(), "Contabilidad", StringComparison.OrdinalIgnoreCase));
+        if (contabilidad is null)
+            return;
+
+        int NextSec() => menus.Select(m => int.TryParse(m.SecNuevoMenu, out var n) ? n : 0).DefaultIfEmpty(9500).Max() + 1;
+        bool ExisteUrl(string url) => menus.Any(m => string.Equals(m.Url?.Trim().Trim('~', '/'), url, StringComparison.OrdinalIgnoreCase));
+
+        // 1. Promover Compras, Abonos, Inventarios y Activos fijos e intangibles al mismo nivel que Facturación y Contabilidad
+        var gruposPromover = new[] { "Compras", "Abonos", "Inventarios", "Activos fijos e intangibles" };
+        var ordenBase = contabilidad.OrdenMenu > 0 ? contabilidad.OrdenMenu : 100;
+
+        var compras = menus.FirstOrDefault(m => m.PadreNuevoMenu == contabilidad.SecNuevoMenu && string.Equals(m.Descripcion?.Trim(), "Compras", StringComparison.OrdinalIgnoreCase));
+        var abonos = menus.FirstOrDefault(m => m.PadreNuevoMenu == contabilidad.SecNuevoMenu && string.Equals(m.Descripcion?.Trim(), "Abonos", StringComparison.OrdinalIgnoreCase));
+        var inventarios = menus.FirstOrDefault(m => m.PadreNuevoMenu == contabilidad.SecNuevoMenu && string.Equals(m.Descripcion?.Trim(), "Inventarios", StringComparison.OrdinalIgnoreCase));
+        var bancos = menus.FirstOrDefault(m => m.PadreNuevoMenu == contabilidad.SecNuevoMenu && string.Equals(m.Descripcion?.Trim(), "Bancos y anticipos", StringComparison.OrdinalIgnoreCase));
+        var activos = menus.FirstOrDefault(m => m.PadreNuevoMenu == contabilidad.SecNuevoMenu && string.Equals(m.Descripcion?.Trim(), "Activos fijos e intangibles", StringComparison.OrdinalIgnoreCase));
+
+        if (compras is not null) compras.PadreNuevoMenu = "0";
+        if (abonos is not null) abonos.PadreNuevoMenu = "0";
+        if (inventarios is not null) inventarios.PadreNuevoMenu = "0";
+        if (bancos is not null) bancos.PadreNuevoMenu = "0";
+        if (activos is not null) activos.PadreNuevoMenu = "0";
+
+        // 2. Asegurar Configuración de asientos y Asientos pendientes dentro de Libros y estados financieros
+        var libros = menus.FirstOrDefault(m =>
+            string.IsNullOrWhiteSpace(m.Url) &&
+            string.Equals(m.Descripcion?.Trim(), "Libros y estados financieros", StringComparison.OrdinalIgnoreCase));
+        if (libros is not null)
+        {
+            if (!ExisteUrl("contabilidad/libros/configuracion-asientos"))
+            {
+                var sec = NextSec().ToString();
+                menus.Add(new MenuItemModel
+                {
+                    Id = int.Parse(sec),
+                    SecNuevoMenu = sec,
+                    PadreNuevoMenu = libros.SecNuevoMenu,
+                    Descripcion = "Configuración de asientos",
+                    Url = "contabilidad/libros/configuracion-asientos",
+                    OrdenMenu = 2,
+                    Habilitado = true
+                });
+            }
+            if (!ExisteUrl("contabilidad/libros/asientos-pendientes"))
+            {
+                var sec = NextSec().ToString();
+                menus.Add(new MenuItemModel
+                {
+                    Id = int.Parse(sec),
+                    SecNuevoMenu = sec,
+                    PadreNuevoMenu = libros.SecNuevoMenu,
+                    Descripcion = "Asientos pendientes",
+                    Url = "contabilidad/libros/asientos-pendientes",
+                    OrdenMenu = 4,
+                    Habilitado = true
+                });
+            }
+        }
+
+        // 3. Asegurar grupo Nómina en el nivel raíz bajo Administración
+        var nomina = menus.FirstOrDefault(m =>
+            string.IsNullOrWhiteSpace(m.Url) &&
+            (string.Equals(m.Descripcion?.Trim(), "Nómina", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(m.Descripcion?.Trim(), "Nomina", StringComparison.OrdinalIgnoreCase)));
+        if (nomina is null)
+        {
+            var secNom = NextSec().ToString();
+            nomina = new MenuItemModel
+            {
+                Id = int.Parse(secNom),
+                SecNuevoMenu = secNom,
+                PadreNuevoMenu = "0",
+                Descripcion = "Nómina",
+                Url = "",
+                OrdenMenu = ordenBase + 1,
+                Habilitado = true
+            };
+            menus.Add(nomina);
+        }
+        else if (nomina.PadreNuevoMenu == contabilidad.SecNuevoMenu)
+        {
+            nomina.PadreNuevoMenu = "0";
+        }
+
+        if (!ExisteUrl("contabilidad/nomina/empleados"))
+        {
+            var sec = NextSec().ToString();
+            menus.Add(new MenuItemModel { Id = int.Parse(sec), SecNuevoMenu = sec, PadreNuevoMenu = nomina.SecNuevoMenu, Descripcion = "Empleados y contratos", Url = "contabilidad/nomina/empleados", OrdenMenu = 1, Habilitado = true });
+        }
+        if (!ExisteUrl("contabilidad/nomina/rubros-anticipos"))
+        {
+            var sec = NextSec().ToString();
+            menus.Add(new MenuItemModel { Id = int.Parse(sec), SecNuevoMenu = sec, PadreNuevoMenu = nomina.SecNuevoMenu, Descripcion = "Rubros y anticipos", Url = "contabilidad/nomina/rubros-anticipos", OrdenMenu = 2, Habilitado = true });
+        }
+        if (!ExisteUrl("contabilidad/nomina/roles"))
+        {
+            var sec = NextSec().ToString();
+            menus.Add(new MenuItemModel { Id = int.Parse(sec), SecNuevoMenu = sec, PadreNuevoMenu = nomina.SecNuevoMenu, Descripcion = "Roles de pago", Url = "contabilidad/nomina/roles", OrdenMenu = 3, Habilitado = true });
+        }
+
+        // 4. Reordenar los módulos raíz de Administración para que aparezcan en orden limpio entre Facturación y Reportes clínicos / SISTEMA
+        var facturacion = menus.FirstOrDefault(m => string.IsNullOrWhiteSpace(m.Url) && string.Equals(m.Descripcion?.Trim(), "Facturación", StringComparison.OrdinalIgnoreCase));
+        if (facturacion is not null)
+        {
+            var ordenFact = facturacion.OrdenMenu;
+            var ordenables = new List<MenuItemModel>();
+            if (compras is not null) ordenables.Add(compras);
+            if (abonos is not null) ordenables.Add(abonos);
+            if (inventarios is not null) ordenables.Add(inventarios);
+            ordenables.Add(contabilidad);
+            if (bancos is not null) ordenables.Add(bancos);
+            if (activos is not null) ordenables.Add(activos);
+            ordenables.Add(nomina);
+
+            // Desplazar los ítems raíz que venían después de Contabilidad (como Reportes clínicos y SISTEMA) para hacer espacio
+            var desplazamiento = ordenables.Count + 2;
+            var setOrdenables = ordenables.Select(x => x.SecNuevoMenu).ToHashSet();
+            foreach (var raiz in menus.Where(m => m.PadreNuevoMenu == "0" && m.OrdenMenu > ordenFact && !setOrdenables.Contains(m.SecNuevoMenu)))
+            {
+                raiz.OrdenMenu += desplazamiento;
+            }
+
+            var cursor = ordenFact + 1;
+            foreach (var mod in ordenables)
+            {
+                mod.OrdenMenu = cursor++;
+            }
+        }
+        _ = gruposPromover;
     }
 
     private static bool MenuDisponible(MenuItemModel menu) =>
@@ -1775,16 +1917,8 @@ public class AuthService : IAuthService
         AddItem("Recargar documentos", "contabilidad/compra-documentos", factConf);
         AddItem("Ver saldo de documentos", "contabilidad/saldo-documentos", factConf);
 
-        // Administración: Contabilidad
-        var contabilidad = AddItem("Contabilidad", "", "0");
-        var contAbonos = AddItem("Abonos", "", contabilidad);
-        AddItem("Cuentas Por Cobrar", "contabilidad/cuentas-por-cobrar", contAbonos);
-        AddItem("Cuentas Por Pagar", "contabilidad/cuentas-por-pagar", contAbonos);
-        AddItem("Registrar pago", "contabilidad/cuentas-por-pagar/registrar", contAbonos);
-        AddItem("Estado de cuenta proveedores", "contabilidad/cuentas-por-pagar/estado-cuenta", contAbonos);
-        AddItem("Clientes / Terceros", "contabilidad/clientes", contAbonos);
-
-        var contCompras = AddItem("Compras", "", contabilidad);
+        // Administración: Compras, Abonos, Inventarios, Contabilidad, Activos Fijos y Nómina al mismo nivel
+        var contCompras = AddItem("Compras", "", "0");
         AddItem("Proveedores", "contabilidad/proveedores", contCompras);
         AddItem("Órdenes de compra", "contabilidad/compras/ordenes", contCompras);
         AddItem("Registrar la compra", "contabilidad/compras/nueva-factura", contCompras);
@@ -1796,7 +1930,14 @@ public class AuthService : IAuthService
         AddItem("Liquidación de Compra", "contabilidad/compras/nueva-liquidacion", contCompras);
         AddItem("Mis Liquidaciones Compras", "contabilidad/compras/liquidaciones-generadas", contCompras);
 
-        var contInv = AddItem("Inventarios", "", contabilidad);
+        var contAbonos = AddItem("Abonos", "", "0");
+        AddItem("Cuentas Por Cobrar", "contabilidad/cuentas-por-cobrar", contAbonos);
+        AddItem("Cuentas Por Pagar", "contabilidad/cuentas-por-pagar", contAbonos);
+        AddItem("Registrar pago", "contabilidad/cuentas-por-pagar/registrar", contAbonos);
+        AddItem("Estado de cuenta proveedores", "contabilidad/cuentas-por-pagar/estado-cuenta", contAbonos);
+        AddItem("Clientes / Terceros", "contabilidad/clientes", contAbonos);
+
+        var contInv = AddItem("Inventarios", "", "0");
         AddItem("Inventarios / Kardex", "contabilidad/inventarios", contInv);
         AddItem("Asignar stock a productos", "contabilidad/inventarios/asignar-stock", contInv);
         AddItem("Bodegas", "contabilidad/inventarios/bodegas", contInv);
@@ -1804,9 +1945,12 @@ public class AuthService : IAuthService
         AddItem("Reportes de inventario", "contabilidad/inventarios/reportes", contInv);
         AddItem("Productos sujetos a fiscalización", "contabilidad/inventarios/fiscalizacion", contInv);
 
+        var contabilidad = AddItem("Contabilidad", "", "0");
         var contLibros = AddItem("Libros y estados financieros", "", contabilidad);
         AddItem("Plan de cuentas", "contabilidad/libros/plan-cuentas", contLibros);
+        AddItem("Configuración de asientos", "contabilidad/libros/configuracion-asientos", contLibros);
         AddItem("Asientos contables", "contabilidad/libros/asientos", contLibros);
+        AddItem("Asientos pendientes", "contabilidad/libros/asientos-pendientes", contLibros);
         AddItem("Libro diario", "contabilidad/libros/libro-diario", contLibros);
         AddItem("Libro mayor", "contabilidad/libros/libro-mayor", contLibros);
         AddItem("Balance de comprobación", "contabilidad/libros/balance-comprobacion", contLibros);
@@ -1814,11 +1958,11 @@ public class AuthService : IAuthService
         AddItem("Estado de resultados", "contabilidad/libros/estado-resultados", contLibros);
         AddItem("Flujo de efectivo", "contabilidad/libros/flujo-efectivo", contLibros);
 
-        var contBancos = AddItem("Bancos y anticipos", "", contabilidad);
+        var contBancos = AddItem("Bancos y anticipos", "", "0");
         AddItem("Bancos y conciliación", "contabilidad/bancos", contBancos);
         AddItem("Anticipos", "contabilidad/anticipos", contBancos);
 
-        var contActivos = AddItem("Activos fijos e intangibles", "", contabilidad);
+        var contActivos = AddItem("Activos fijos e intangibles", "", "0");
         AddItem("Registro de activos", "contabilidad/activos-fijos/registro", contActivos);
         AddItem("Categorías de activos", "contabilidad/activos-fijos/categorias", contActivos);
         AddItem("Movimientos de activos", "contabilidad/activos-fijos/movimientos", contActivos);
@@ -1829,6 +1973,11 @@ public class AuthService : IAuthService
         AddItem("Movimientos de intangibles", "contabilidad/activos-fijos/intangibles/movimientos", contActivos);
         AddItem("Amortización mensual", "contabilidad/activos-fijos/intangibles/amortizacion", contActivos);
         AddItem("Reportes de intangibles", "contabilidad/activos-fijos/intangibles/reportes", contActivos);
+
+        var contNomina = AddItem("Nómina", "", "0");
+        AddItem("Empleados y contratos", "contabilidad/nomina/empleados", contNomina);
+        AddItem("Rubros y anticipos", "contabilidad/nomina/rubros-anticipos", contNomina);
+        AddItem("Roles de pago", "contabilidad/nomina/roles", contNomina);
 
         AddItem("Reportes clínicos", "reportes/clinicos", "0");
 

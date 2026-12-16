@@ -373,37 +373,37 @@ public sealed class EContaxAsientosPendientesService
                     "FACTURACION" => await _contabilidad.RegistrarAsientoFacturaVentaAsync(
                         userId, doc.IdDocumento, doc.Referencia, doc.Fecha,
                         doc.Subtotal, doc.Descuento, doc.Iva, doc.Total,
-                        doc.EsContado, doc.IdentificacionTercero, doc.NombreTercero),
+                        doc.EsContado, doc.IdentificacionTercero, doc.NombreTercero, forzarGeneracion: true),
 
                     "NOTA_CREDITO" => await _contabilidad.RegistrarAsientoNotaCreditoAsync(
                         userId, doc.IdDocumento, doc.Referencia, doc.Fecha,
                         doc.Subtotal, doc.Iva, doc.Total,
-                        doc.IdentificacionTercero, doc.NombreTercero),
+                        doc.IdentificacionTercero, doc.NombreTercero, forzarGeneracion: true),
 
                     "NOTA_DEBITO" => await _contabilidad.RegistrarAsientoNotaDebitoAsync(
                         userId, doc.IdDocumento, doc.Referencia, doc.Fecha,
                         doc.Subtotal, doc.Iva, doc.Total,
-                        doc.IdentificacionTercero, doc.NombreTercero),
+                        doc.IdentificacionTercero, doc.NombreTercero, forzarGeneracion: true),
 
                     "COMPRAS" or "LIQUIDACION_COMPRA" => await _contabilidad.RegistrarAsientoCompraAsync(
                         userId, doc.ModuloOrigen, doc.IdDocumento, doc.Referencia, doc.Fecha,
                         doc.Subtotal, doc.Iva, doc.Total,
-                        esInventario: false, doc.IdentificacionTercero, doc.NombreTercero),
+                        esInventario: false, doc.IdentificacionTercero, doc.NombreTercero, forzarGeneracion: true),
 
                     "RETENCION" => await _contabilidad.RegistrarAsientoRetencionAsync(
                         userId, doc.IdDocumento, doc.Referencia, doc.Fecha,
                         doc.RetencionRenta, doc.RetencionIva,
-                        doc.IdentificacionTercero, doc.NombreTercero),
+                        doc.IdentificacionTercero, doc.NombreTercero, forzarGeneracion: true),
 
                     "COBRO" => await _contabilidad.RegistrarAsientoCobroAsync(
                         userId, doc.IdDocumento, doc.Referencia, doc.Fecha,
-                        doc.Total, null, doc.IdentificacionTercero, doc.NombreTercero),
+                        doc.Total, null, doc.IdentificacionTercero, doc.NombreTercero, forzarGeneracion: true),
 
                     "PAGO" => await _contabilidad.RegistrarAsientoPagoAsync(
                         userId, doc.IdDocumento, doc.Referencia, doc.Fecha,
                         doc.Total,
                         string.Equals(doc.FormaPago, "EFECTIVO", StringComparison.OrdinalIgnoreCase) ? "1.1.1.1.1" : null,
-                        doc.IdentificacionTercero, doc.NombreTercero),
+                        doc.IdentificacionTercero, doc.NombreTercero, forzarGeneracion: true),
 
                     _ => null
                 };
