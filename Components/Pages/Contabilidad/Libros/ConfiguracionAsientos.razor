@@ -1,0 +1,392 @@
+@page "/contabilidad/libros/configuracion-asientos"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Simetric.Models.EContax
+@using Simetric.Services
+@using Simetric.Services.EContax
+@attribute [Authorize]
+@inject EContaxReglaAsientoService ReglaService
+@inject EContaxContabilidadService ContabilidadService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+@inject SweetAlertService AlertService
+
+<PageTitle>Configuración de Asientos Contables | e-ForVets</PageTitle>
+
+<div class="container-fluid py-3 contabilidad-shell">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2 contabilidad-header">
+        <div>
+            <h4 class="mb-1 fw-bold"><i class="bi bi-gear-wide-connected me-2 text-primary"></i>Configuración de Asientos Automáticos</h4>
+            <p class="text-muted mb-0">Define cómo se comportan los asientos que genera el sistema en cada transacción (cuentas Debe/Haber, tipo, estado inicial y glosa).</p>
+        </div>
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+            <ul class="nav nav-pills">
+                <li class="nav-item"><button class="nav-link @(tab == "reglas" ? "active" : "")" @onclick='() => tab = "reglas"'>Reglas por Transacción</button></li>
+                <li class="nav-item"><button class="nav-link @(tab == "auxiliares" ? "active" : "")" @onclick='() => tab = "auxiliares"'>Cuentas Auxiliares</button></li>
+            </ul>
+            <a class="btn btn-outline-secondary" href="/contabilidad/libros/asientos-pendientes">
+                <i class="bi bi-arrow-repeat me-1"></i>Asientos Pendientes
+            </a>
+        </div>
+    </div>
+
+    @if (tab == "reglas")
+    {
+        <div class="row g-3">
+            <div class="col-xl-4">
+                <div class="card shadow-sm border-0">
+                    <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                        <span class="fw-bold">Transacciones (@reglas.Count)</span>
+                        <button class="btn btn-outline-secondary btn-sm" disabled="@ocupado" @onclick="RestablecerTodasAsync" title="Restaurar todas las reglas estándar">
+                            <i class="bi bi-arrow-counterclockwise me-1"></i>Estándar
+                        </button>
+                    </div>
+                    <div class="list-group list-group-flush">
+                        @foreach (var r in reglas)
+                        {
+                            var activa = seleccionada?.IdRegla == r.IdRegla;
+                            <button type="button"
+                                    class="list-group-item list-group-item-action d-flex justify-content-between align-items-center @(activa ? "active" : "")"
+                                    @onclick="() => Seleccionar(r)">
+                                <div class="text-start">
+                                    <div class="fw-semibold">@r.NombreEvento</div>
+                                    <small class="@(activa ? "text-white-50" : "text-muted")">@r.Modulo · @r.TipoAsiento</small>
+                                </div>
+                                <span class="badge @(r.GenerarAutomaticamente ? (activa ? "bg-light text-dark" : "bg-success") : "bg-secondary")">
+                                    @(r.GenerarAutomaticamente ? "Auto" : "Manual")
+                                </span>
+                            </button>
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-xl-8">
+                @if (seleccionada is not null)
+                {
+                    <div class="card shadow-sm border-0 mb-3">
+                        <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+                            <div>
+                                <span class="fw-bold text-primary">@seleccionada.NombreEvento</span>
+                                <span class="badge bg-info text-dark ms-2">@seleccionada.CodigoEvento</span>
+                            </div>
+                            <button class="btn btn-outline-secondary btn-sm" disabled="@ocupado" @onclick="RestablecerUnaAsync">
+                                <i class="bi bi-arrow-counterclockwise me-1"></i>Restablecer regla
+                            </button>
+                        </div>
+                        <div class="card-body">
+                            <p class="text-muted mb-3">@seleccionada.Descripcion</p>
+
+                            <div class="p-3 rounded bg-light border mb-3">
+                                <div class="form-check form-switch mb-0">
+                                    <input class="form-check-input" type="checkbox" id="chkAutoAsiento" @bind="seleccionada.GenerarAutomaticamente" />
+                                    <label class="form-check-label fw-bold" for="chkAutoAsiento">
+                                        Generar asiento automáticamente al emitir o registrar esta transacción
+                                    </label>
+                                </div>
+                                <small class="text-muted d-block mt-1">
+                                    Si lo desactivas, los documentos no crearán asiento al instante y quedarán disponibles en <strong>Asientos Pendientes</strong> para contabilización manual.
+                                </small>
+                            </div>
+
+                            <div class="row g-3 mb-3">
+                                <div class="col-md-4">
+                                    <label class="form-label">Tipo de Asiento</label>
+                                    <select class="form-select" @bind="seleccionada.TipoAsiento">
+                                        <option value="DIARIO">DIARIO</option>
+                                        <option value="INGRESO">INGRESO</option>
+                                        <option value="EGRESO">EGRESO</option>
+                                        <option value="AJUSTE">AJUSTE</option>
+                                        <option value="NOMINA">NOMINA</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label">Estado Inicial del Asiento</label>
+                                    <select class="form-select" @bind="seleccionada.EstadoInicial">
+                                        <option value="CONTABILIZADO">CONTABILIZADO (Aprobado directo)</option>
+                                        <option value="BORRADOR">BORRADOR (Revisión del contador)</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label">Módulo Origen</label>
+                                    <input class="form-control" value="@seleccionada.Modulo" disabled />
+                                </div>
+                            </div>
+
+                            <div class="row g-3 mb-3">
+                                <div class="col-md-6">
+                                    <label class="form-label">@seleccionada.EtiquetaDebito</label>
+                                    <select class="form-select" @bind="seleccionada.CuentaDebitoCodigo">
+                                        @foreach (var c in cuentasMovimiento)
+                                        {
+                                            <option value="@c.Codigo">@c.Codigo — @c.Nombre</option>
+                                        }
+                                    </select>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">@seleccionada.EtiquetaCredito</label>
+                                    <select class="form-select" @bind="seleccionada.CuentaCreditoCodigo">
+                                        @foreach (var c in cuentasMovimiento)
+                                        {
+                                            <option value="@c.Codigo">@c.Codigo — @c.Nombre</option>
+                                        }
+                                    </select>
+                                </div>
+                                @if (!string.IsNullOrWhiteSpace(seleccionada.EtiquetaImpuesto))
+                                {
+                                    <div class="col-md-6">
+                                        <label class="form-label">@seleccionada.EtiquetaImpuesto</label>
+                                        <select class="form-select" @bind="seleccionada.CuentaImpuestoCodigo">
+                                            @foreach (var c in cuentasMovimiento)
+                                            {
+                                                <option value="@c.Codigo">@c.Codigo — @c.Nombre</option>
+                                            }
+                                        </select>
+                                    </div>
+                                }
+                                <div class="col-md-@(string.IsNullOrWhiteSpace(seleccionada.EtiquetaImpuesto) ? "12" : "6")">
+                                    <label class="form-label">Plantilla de Glosa</label>
+                                    <input class="form-control" @bind="seleccionada.PlantillaGlosa" placeholder="Ej. Factura {Referencia} - {Tercero}" />
+                                    <small class="text-muted">Variables disponibles: <code>{Referencia}</code> y <code>{Tercero}</code>.</small>
+                                </div>
+                            </div>
+
+                            <div class="border rounded p-3 bg-white mb-3">
+                                <div class="fw-bold mb-2 text-secondary"><i class="bi bi-eye me-1"></i>Vista previa del comportamiento del asiento</div>
+                                <div class="small text-muted mb-2">
+                                    <strong>Glosa ejemplo:</strong> @EContaxReglaAsientoService.FormatearGlosa(seleccionada.PlantillaGlosa, "001-001-000000123", "Cliente / Proveedor Demo")
+                                </div>
+                                <div class="table-responsive">
+                                    <table class="table table-bordered mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>Cuenta Contable</th>
+                                                <th>Concepto</th>
+                                                <th class="text-end" style="width:130px">Debe</th>
+                                                <th class="text-end" style="width:130px">Haber</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach (var fila in ConstruirVistaPrevia(seleccionada))
+                                            {
+                                                <tr>
+                                                    <td><code>@fila.Codigo</code> — @NombreCuenta(fila.Codigo)</td>
+                                                    <td>@fila.Concepto</td>
+                                                    <td class="text-end fw-semibold">@(fila.Debe > 0 ? $"${fila.Debe:N2}" : "")</td>
+                                                    <td class="text-end fw-semibold">@(fila.Haber > 0 ? $"${fila.Haber:N2}" : "")</td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <div class="d-flex justify-content-end gap-2">
+                                <button class="btn btn-primary" disabled="@ocupado" @onclick="GuardarReglaAsync">
+                                    <i class="bi bi-save me-1"></i>@(ocupado ? "Guardando..." : "Guardar Configuración")
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="card shadow-sm border-0">
+            <div class="card-header bg-white fw-bold">Cuentas Auxiliares del Sistema (Nómina, Anticipos, Bancos e Inventarios)</div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Clave</th>
+                            <th>Descripción</th>
+                            <th style="width:45%">Cuenta Contable Asignada</th>
+                            <th class="text-end">Acción</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var cfg in configsAuxiliares)
+                        {
+                            <tr>
+                                <td><code>@cfg.Clave</code></td>
+                                <td>@cfg.Descripcion</td>
+                                <td>
+                                    <select class="form-select" @bind="cfg.CodigoCuenta">
+                                        @foreach (var c in cuentasMovimiento)
+                                        {
+                                            <option value="@c.Codigo">@c.Codigo — @c.Nombre</option>
+                                        }
+                                    </select>
+                                </td>
+                                <td class="text-end">
+                                    <button class="btn btn-outline-primary btn-sm" disabled="@ocupado" @onclick="() => GuardarAuxiliarAsync(cfg)">
+                                        <i class="bi bi-save me-1"></i>Guardar
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private int currentUserId;
+    private string tab = "reglas";
+    private bool ocupado;
+    private List<EContaxReglaAsiento> reglas = [];
+    private List<EContaxCuentaContable> cuentasMovimiento = [];
+    private List<EContaxConfigCuentaContable> configsAuxiliares = [];
+    private EContaxReglaAsiento? seleccionada;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+        if (!int.TryParse(auth.User.FindFirst("IdUsuario")?.Value, out currentUserId) || currentUserId <= 0)
+        {
+            Navigation.NavigateTo("/login", true);
+            return;
+        }
+        await CargarAsync();
+    }
+
+    private async Task CargarAsync()
+    {
+        await ContabilidadService.EnsureInicializadoAsync(currentUserId);
+        cuentasMovimiento = await ContabilidadService.ListarPlanCuentasAsync(currentUserId, soloMovimiento: true, soloActivas: true);
+        reglas = await ReglaService.ListarReglasAsync(currentUserId);
+        configsAuxiliares = await ContabilidadService.ListarConfigCuentasAsync(currentUserId);
+
+        if (seleccionada is not null)
+            seleccionada = reglas.FirstOrDefault(x => x.CodigoEvento == seleccionada.CodigoEvento) ?? reglas.FirstOrDefault();
+        else
+            seleccionada = reglas.FirstOrDefault();
+    }
+
+    private void Seleccionar(EContaxReglaAsiento r) => seleccionada = r;
+
+    private string NombreCuenta(string? codigo)
+    {
+        if (string.IsNullOrWhiteSpace(codigo)) return "Sin asignar";
+        return cuentasMovimiento.FirstOrDefault(x => string.Equals(x.Codigo, codigo, StringComparison.OrdinalIgnoreCase))?.Nombre ?? "Cuenta personalizada";
+    }
+
+    private sealed record FilaPreview(string Codigo, string Concepto, decimal Debe, decimal Haber);
+
+    private static List<FilaPreview> ConstruirVistaPrevia(EContaxReglaAsiento r)
+    {
+        return r.CodigoEvento switch
+        {
+            "FACTURA_VENTA_CONTADO" or "FACTURA_VENTA_CREDITO" or "NOTA_DEBITO" =>
+            [
+                new(r.CuentaDebitoCodigo, r.EtiquetaDebito, 115m, 0m),
+                new(r.CuentaCreditoCodigo, r.EtiquetaCredito, 0m, 100m),
+                new(r.CuentaImpuestoCodigo ?? "", r.EtiquetaImpuesto ?? "IVA", 0m, 15m)
+            ],
+            "NOTA_CREDITO" or "COMPRA_GASTO" or "COMPRA_INVENTARIO" or "LIQUIDACION_COMPRA" =>
+            [
+                new(r.CuentaDebitoCodigo, r.EtiquetaDebito, 100m, 0m),
+                new(r.CuentaImpuestoCodigo ?? "", r.EtiquetaImpuesto ?? "IVA", 15m, 0m),
+                new(r.CuentaCreditoCodigo, r.EtiquetaCredito, 0m, 115m)
+            ],
+            "RETENCION_COMPRA" =>
+            [
+                new(r.CuentaDebitoCodigo, r.EtiquetaDebito, 12m, 0m),
+                new(r.CuentaCreditoCodigo, r.EtiquetaCredito, 0m, 2m),
+                new(r.CuentaImpuestoCodigo ?? "", r.EtiquetaImpuesto ?? "Ret. IVA", 0m, 10m)
+            ],
+            "NOMINA" =>
+            [
+                new(r.CuentaDebitoCodigo, r.EtiquetaDebito, 1000m, 0m),
+                new(r.CuentaImpuestoCodigo ?? "", r.EtiquetaImpuesto ?? "IESS", 0m, 94.50m),
+                new(r.CuentaCreditoCodigo, r.EtiquetaCredito, 0m, 905.50m)
+            ],
+            _ =>
+            [
+                new(r.CuentaDebitoCodigo, r.EtiquetaDebito, 100m, 0m),
+                new(r.CuentaCreditoCodigo, r.EtiquetaCredito, 0m, 100m)
+            ]
+        };
+    }
+
+    private async Task GuardarReglaAsync()
+    {
+        if (seleccionada is null) return;
+        ocupado = true;
+        try
+        {
+            await ReglaService.GuardarReglaAsync(currentUserId, seleccionada);
+            await AlertService.ShowSuccessAsync($"Se actualizó la regla para {seleccionada.NombreEvento}.", "Regla guardada");
+            await CargarAsync();
+        }
+        catch (Exception ex)
+        {
+            await AlertService.ShowErrorAsync(ex.Message, "Error");
+        }
+        finally
+        {
+            ocupado = false;
+        }
+    }
+
+    private async Task RestablecerUnaAsync()
+    {
+        if (seleccionada is null) return;
+        ocupado = true;
+        try
+        {
+            await ReglaService.RestablecerDefaultAsync(currentUserId, seleccionada.CodigoEvento);
+            await CargarAsync();
+            await AlertService.ShowSuccessAsync("La regla volvió a su configuración contable estándar.", "Restablecida");
+        }
+        catch (Exception ex)
+        {
+            await AlertService.ShowErrorAsync(ex.Message, "Error");
+        }
+        finally
+        {
+            ocupado = false;
+        }
+    }
+
+    private async Task RestablecerTodasAsync()
+    {
+        ocupado = true;
+        try
+        {
+            await ReglaService.RestablecerDefaultAsync(currentUserId);
+            await CargarAsync();
+            await AlertService.ShowSuccessAsync("Todas las reglas contables fueron restablecidas a sus valores estándar.", "Restablecidas");
+        }
+        catch (Exception ex)
+        {
+            await AlertService.ShowErrorAsync(ex.Message, "Error");
+        }
+        finally
+        {
+            ocupado = false;
+        }
+    }
+
+    private async Task GuardarAuxiliarAsync(EContaxConfigCuentaContable cfg)
+    {
+        ocupado = true;
+        try
+        {
+            await ContabilidadService.GuardarConfigCuentaAsync(currentUserId, cfg.Clave, cfg.CodigoCuenta);
+            await AlertService.ShowSuccessAsync($"Cuenta auxiliar '{cfg.Descripcion}' actualizada.", "Guardado");
+        }
+        catch (Exception ex)
+        {
+            await AlertService.ShowErrorAsync(ex.Message, "Error");
+        }
+        finally
+        {
+            ocupado = false;
+        }
+    }
+}
