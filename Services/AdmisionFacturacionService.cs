@@ -319,14 +319,15 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             }
 
             string emailDup = cliente.PaEmail?.Trim() ?? string.Empty;
-            if (emailDup.Length > 0)
-            {
-                int idEmail = await _db.ExecuteScalarAsync<int>(
-                    "SELECT TOP 1 pa_codigo FROM vt_clientes WHERE LOWER(RTRIM(pa_email)) = LOWER(@Email) AND pa_codigo <> @Codigo AND " + AlcancePadron + ";",
-                    new { Email = emailDup, Codigo = cliente.PaCodigo, UsuarioPadron, LocalidadPadron = _session.Localidad });
-                if (idEmail > 0)
-                    throw new DocumentoDuplicadoException($"El correo {emailDup} ya está registrado en otro propietario.", "EMAIL");
-            }
+            if (!MovilAccesoService.EsCorreoValido(emailDup))
+                throw new DocumentoDuplicadoException("El correo electrónico es obligatorio y debe tener un formato válido.", "EMAIL");
+
+            cliente.PaEmail = emailDup;
+            int idEmail = await _db.ExecuteScalarAsync<int>(
+                "SELECT TOP 1 pa_codigo FROM vt_clientes WHERE LOWER(RTRIM(pa_email)) = LOWER(@Email) AND pa_codigo <> @Codigo AND " + AlcancePadron + ";",
+                new { Email = emailDup, Codigo = cliente.PaCodigo, UsuarioPadron, LocalidadPadron = _session.Localidad });
+            if (idEmail > 0)
+                throw new DocumentoDuplicadoException($"El correo {emailDup} ya está registrado en otro propietario.", "EMAIL");
 
             var columns = await ObtenerColumnasTablaAsync("vt_clientes");
             if (cliente.PaObligadoContabilidad.HasValue && !columns.Contains("pa_obligadocontabilidad"))

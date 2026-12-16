@@ -13,6 +13,7 @@
 @inject ISqlDataService SqlData
 @inject IConsultaExternaService ConsultaService
 @inject Simetric.Services.CedulaLookupService CedulaLookup
+@inject MovilAccesoService MovilAcceso
 
 <PageTitle>e-ForVets — Clientes y Pacientes</PageTitle>
 
@@ -1275,7 +1276,16 @@
         _clienteEditando.PaEmail = texto ?? string.Empty;
         string email = _clienteEditando.PaEmail?.Trim() ?? string.Empty;
         _errorEmail = null;
-        if (email.Length == 0) return;
+        if (email.Length == 0)
+        {
+            _errorEmail = "El correo electrónico es obligatorio.";
+            return;
+        }
+        if (!MovilAccesoService.EsCorreoValido(email))
+        {
+            _errorEmail = "Ingresa un correo electrónico válido.";
+            return;
+        }
         var cliente = _clienteEditando;
         var valorConsultado = email;
         int id = await AdmisionService.BuscarDuplicadoClienteAsync("EMAIL", valorConsultado, cliente.PaCodigo);
@@ -1453,6 +1463,18 @@
             return;
         }
 
+        string emailCliente = _clienteEditando.PaEmail?.Trim() ?? string.Empty;
+        if (!MovilAccesoService.EsCorreoValido(emailCliente))
+        {
+            _esError = true;
+            _errorEmail = string.IsNullOrEmpty(emailCliente)
+                ? "El correo electrónico es obligatorio."
+                : "Ingresa un correo electrónico válido.";
+            _mensajeAlerta = _errorEmail;
+            return;
+        }
+        _clienteEditando.PaEmail = emailCliente;
+
         if (!string.IsNullOrEmpty(_errorEmail))
         {
             _esError = true;
@@ -1477,10 +1499,15 @@
         try
         {
             int idUser = SessionState.UsuarioActual?.IdUsuario ?? 1;
+            bool eraNuevo = _clienteEditando.PaCodigo == 0;
             int idGuardado = await AdmisionService.GuardarClienteAsync(_clienteEditando, idUser);
             if (idGuardado > 0 && _borradorCliente is not null) await _borradorCliente.ConfirmarGuardadoAsync();
-            bool eraNuevo = _clienteEditando.PaCodigo == 0;
             _clienteEditando.PaCodigo = idGuardado;
+            var resMovil = await MovilAcceso.AprovisionarYEnviarCredencialesAsync(
+                idGuardado,
+                _clienteEditando.NombreCompleto,
+                emailCliente,
+                SessionState.EmpresaId);
             if (eraNuevo) _filtroClientes = string.Empty;
             await BuscarClientesAsync();
             _editandoClienteId = null;
@@ -1488,14 +1515,17 @@
             await CargarPacientesClienteAsync(idGuardado);
             _esError = false;
 
+            string avisoMovil = resMovil.CredencialGenerada
+                ? $" {resMovil.Mensaje}"
+                : string.Empty;
             if (_flujoRegistroCompleto)
             {
                 await NuevaMascotaAsync(idGuardado, "M");
-                _mensajeAlerta = $"Propietario guardado exitosamente. Ahora ingrese los datos del paciente.";
+                _mensajeAlerta = $"Propietario guardado exitosamente.{avisoMovil} Ahora ingrese los datos del paciente.";
             }
             else
             {
-                _mensajeAlerta = $"Propietario #{await Folios.MostrarAsync("CLIENTE", idGuardado)} ({_clienteEditando.NombreCompleto}) guardado exitosamente en la base de datos.";
+                _mensajeAlerta = $"Propietario #{await Folios.MostrarAsync("CLIENTE", idGuardado)} ({_clienteEditando.NombreCompleto}) guardado exitosamente en la base de datos.{avisoMovil}";
             }
         }
         catch (DocumentoDuplicadoException ex)
@@ -2157,8 +2187,8 @@
                                     }
                                 </div>
                                 <div class="col-md-12">
-                                    <label class="form-label small fw-bold">Correo Electrónico</label>
-                                    <input type="text" class="@ClaseEmail" @bind:get="_clienteEditando.PaEmail" @bind:set="OnCambiarEmailAsync" />
+                                    <label class="form-label small fw-bold">Correo Electrónico *</label>
+                                    <input type="email" class="@ClaseEmail" placeholder="ejemplo@correo.com" @bind:get="_clienteEditando.PaEmail" @bind:set="OnCambiarEmailAsync" />
                                     @if (!string.IsNullOrEmpty(_errorEmail))
                                     {
                                         <div class="text-danger small mt-1 fw-semibold">

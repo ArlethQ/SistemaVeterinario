@@ -6,6 +6,7 @@
 @inject IAdministracionClinicaService AdminService
 @inject SessionStateService SessionState
 @inject IWebHostEnvironment Env
+@inject MovilAccesoService MovilAcceso
 
 @if (_pasoActual == PasoModal.SeleccionModalidad)
 {
@@ -203,8 +204,8 @@ else if (_pasoActual == PasoModal.FormularioCliente)
                         }
                     </div>
                     <div class="col-md-12">
-                        <label class="form-label small fw-bold">Correo Electrónico</label>
-                        <input type="text" class="@ClaseEmail" value="@_clienteEditando.PaEmail" @oninput="OnInputEmailAsync" />
+                        <label class="form-label small fw-bold">Correo Electrónico *</label>
+                        <input type="email" class="@ClaseEmail" placeholder="ejemplo@correo.com" value="@_clienteEditando.PaEmail" @oninput="OnInputEmailAsync" />
                         @if (!string.IsNullOrEmpty(_errorEmail))
                         {
                             <div class="text-danger small mt-1 fw-semibold">
@@ -901,7 +902,16 @@ else if (_pasoActual == PasoModal.FormularioMascota)
         _clienteEditando.PaEmail = e.Value?.ToString() ?? string.Empty;
         string email = _clienteEditando.PaEmail?.Trim() ?? string.Empty;
         _errorEmail = null;
-        if (email.Length == 0) return;
+        if (email.Length == 0)
+        {
+            _errorEmail = "El correo electrónico es obligatorio.";
+            return;
+        }
+        if (!MovilAccesoService.EsCorreoValido(email))
+        {
+            _errorEmail = "Ingresa un correo electrónico válido.";
+            return;
+        }
         int id = await AdmisionService.BuscarDuplicadoClienteAsync("EMAIL", email, _clienteEditando.PaCodigo);
         if (id > 0)
             _errorEmail = $"El correo {email} ya está registrado en el propietario #{await Folios.MostrarAsync("CLIENTE", id)}.";
@@ -953,6 +963,18 @@ else if (_pasoActual == PasoModal.FormularioMascota)
             return;
         }
 
+        string emailCliente = _clienteEditando.PaEmail?.Trim() ?? string.Empty;
+        if (!MovilAccesoService.EsCorreoValido(emailCliente))
+        {
+            _esError = true;
+            _errorEmail = string.IsNullOrEmpty(emailCliente)
+                ? "El correo electrónico es obligatorio."
+                : "Ingresa un correo electrónico válido.";
+            _mensajeAlerta = _errorEmail;
+            return;
+        }
+        _clienteEditando.PaEmail = emailCliente;
+
         if (!string.IsNullOrEmpty(_errorEmail))
         {
             _esError = true;
@@ -991,6 +1013,11 @@ else if (_pasoActual == PasoModal.FormularioMascota)
             if (idGuardado > 0 && _borradorCliente is not null) await _borradorCliente.ConfirmarGuardadoAsync();
             _clienteEditando.PaCodigo = idGuardado;
             _clienteGuardado = _clienteEditando;
+            await MovilAcceso.AprovisionarYEnviarCredencialesAsync(
+                idGuardado,
+                _clienteEditando.NombreCompleto,
+                emailCliente,
+                SessionState.EmpresaId);
 
             // Recargar lista de clientes
             _clientes = await AdmisionService.BuscarClientesAsync(string.Empty);

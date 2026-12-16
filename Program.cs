@@ -133,6 +133,7 @@ builder.Services.AddScoped<IQuirofanoService, QuirofanoService>();
 builder.Services.AddScoped<IConsultaExternaService, ConsultaExternaService>();
 builder.Services.AddScoped<ILaboratorioImagenService, LaboratorioImagenService>();
 builder.Services.AddScoped<IAdmisionFacturacionService, AdmisionFacturacionService>();
+builder.Services.AddScoped<MovilAccesoService>();
 builder.Services.AddScoped<IFacturacionIntegradaService, FacturacionIntegradaService>();
 builder.Services.AddScoped<FacturacionPageAccessService>();
 builder.Services.AddScoped<IAdministracionClinicaService, AdministracionClinicaService>();
@@ -416,7 +417,9 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
 }
 
-app.UseHttpsRedirection();
+app.UseWhen(
+    ctx => !app.Environment.IsDevelopment() || !ctx.Request.Path.StartsWithSegments("/api/movil"),
+    branch => branch.UseHttpsRedirection());
 app.UseAntiforgery();
 app.UseAuthentication();
 app.UseAuthorization();
