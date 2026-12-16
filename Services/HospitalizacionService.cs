@@ -59,6 +59,11 @@ public interface IHospitalizacionService
     Task<(bool TienePreanestesia, bool TienePausaSeguridad)> ObtenerEstadoFlujoCirugiaAsync(int idOrden);
     Task<bool> ActualizarIndicacionesModalAsync(int idOrden, int nhcl, bool requiereCirugia, bool requiereHospitalizacion, int idUsuario);
     Task<bool> OrdenRequiereCirugiaAsync(int idOrden);
+
+    // 5. Epicrisis
+    Task<List<OrdenHospitalizacionColaDto>> ObtenerOrdenesParaEpicrisisAsync(int? idLocalidad = null);
+    Task<EpicrisisResumenCompletoDto> ObtenerEpicrisisCompletaAsync(int idOrden, int nhcl);
+    Task<bool> GuardarEpicrisisAsync(EpicrisisDto dto, int idUsuario);
 }
 
 public partial class HospitalizacionService : IHospitalizacionService
@@ -2407,5 +2412,589 @@ public partial class HospitalizacionService : IHospitalizacionService
             ) AS BIT)",
             new { IdOrden = idOrden });
         return req;
+    }
+
+    public async Task<List<OrdenHospitalizacionColaDto>> ObtenerOrdenesParaEpicrisisAsync(int? idLocalidad = null)
+    {
+        if (!_session.IsAuthenticated) return [];
+        await AsegurarTablaIngresoHospitalizacionAsync();
+        var loc = idLocalidad is > 0 ? idLocalidad.Value : (_session.Localidad > 0 ? _session.Localidad : 1);
+
+        var sql = $@"
+            SELECT TOP (150)
+                o.ordenAten_id AS OrdenAtencionId,
+                p.mas_nhcl AS Nhcl,
+                RTRIM(ISNULL(p.mas_nombre, '')) AS Paciente,
+                LTRIM(RTRIM(ISNULL(c.pa_apellidos, '') + ' ' + ISNULL(c.pa_nombres, ''))) AS Cliente,
+                RTRIM(ISNULL(e.especie_descripcion, 'No Definida')) AS Especie,
+                RTRIM(ISNULL(p.mas_sexo, '')) AS Sexo,
+                RTRIM(ISNULL(u.user_nombre, '')) AS Medico,
+                COALESCE(ing.fechaIngreso, o.ordenAten_fecha, GETDATE()) AS FechaOrden,
+                RTRIM(ISNULL(o.ordenAten_estado, 'A')) AS Estado,
+                RTRIM(ISNULL(o.ordenAten_etapa, 'Hospitalización')) AS Etapa,
+                ing.idJaula AS JaulaId,
+                ISNULL(ing.ubicacionJaula, '') AS JaulaCodigo,
+                CAST(CASE WHEN ing.id IS NOT NULL THEN 1 ELSE 0 END AS BIT) AS YaIngresado,
+                CAST(1 AS BIT) AS RequiereHospitalizacion,
+                CAST(CASE WHEN ISNULL(o.cierrehospi, 'N') = 'S'
+                            OR EXISTS (SELECT 1 FROM dbo.qvt_formulario_alta fa WHERE fa.idOrden = o.ordenAten_id)
+                            OR EXISTS (SELECT 1 FROM dbo.vt_epicrisis ep WHERE ep.IdOrden = o.ordenAten_id AND ep.FechaEgreso IS NOT NULL)
+                          THEN 1 ELSE 0 END AS BIT) AS TieneAlta
+            FROM dbo.vt_ordenAtencion o
+            INNER JOIN dbo.vt_localidades loc ON loc.loc_id = o.ordenAten_idlocalidad
+                AND loc.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})
+            INNER JOIN dbo.vt_pacientes p ON p.mas_nhcl = o.ordenAten_nhcl
+            LEFT JOIN dbo.vt_clientes c ON c.pa_codigo = p.mas_idcliente
+            LEFT JOIN dbo.vt_especie e ON e.especie_id = p.mas_especie
+            LEFT JOIN dbo.vt_usuarios u ON u.user_numero = o.ordenAten_idMedico
+            OUTER APPLY (
+                SELECT TOP 1 h.id, h.idJaula, h.ubicacionJaula, h.fechaIngreso
+                FROM dbo.hvt_ingresoHospitalizacion h
+                WHERE h.idOrden = o.ordenAten_id
+                ORDER BY h.id DESC
+            ) ing
+            WHERE o.ordenAten_idlocalidad = @Loc
+              AND (
+                  ing.id IS NOT NULL
+                  OR EXISTS (SELECT 1 FROM dbo.vt_fichamedica fm WHERE fm.med_orden = o.ordenAten_id AND ISNULL(fm.med_requiereHospitalizacion, 0) = 1)
+                  OR EXISTS (SELECT 1 FROM dbo.vt_epicrisis ep WHERE ep.IdOrden = o.ordenAten_id)
+              )
+            ORDER BY
+                CASE WHEN ISNULL(o.cierrehospi, 'N') = 'S'
+                          OR EXISTS (SELECT 1 FROM dbo.qvt_formulario_alta fa WHERE fa.idOrden = o.ordenAten_id)
+                     THEN 1 ELSE 0 END,
+                COALESCE(ing.fechaIngreso, o.ordenAten_fecha) DESC,
+                o.ordenAten_id DESC";
+
+        return (await _db.QueryAsync<OrdenHospitalizacionColaDto>(sql, new
+        {
+            Loc = loc,
+            UsuarioEmpresa = _session.IdUser
+        })).ToList();
+    }
+
+    public async Task<EpicrisisResumenCompletoDto> ObtenerEpicrisisCompletaAsync(int idOrden, int nhcl)
+    {
+        var resumen = new EpicrisisResumenCompletoDto { IdOrden = idOrden, Nhcl = nhcl };
+        if (idOrden <= 0) return resumen;
+
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
+        var p = new { IdOrden = idOrden };
+
+        // Cada bloque se lee por separado: un dato con formato inesperado en una
+        // sección no debe impedir que el médico vea el resto de la hospitalización.
+        async Task<List<T>> LeerAsync<T>(string seccion, string sql, object? parametros = null)
+        {
+            try { return (await _db.QueryAsync<T>(sql, parametros ?? p)).ToList(); }
+            catch (Exception ex)
+            {
+                _logger?.LogError(ex, "Epicrisis orden {IdOrden}: no se pudo leer {Seccion}.", idOrden, seccion);
+                resumen.Advertencias.Add(seccion);
+                return [];
+            }
+        }
+
+        // 1. Cabecera paciente + orden
+        var cab = await _db.QueryFirstOrDefaultAsync<dynamic>(@"
+            SELECT TOP 1
+                o.ordenAten_id AS IdOrden,
+                o.ordenAten_nhcl AS Nhcl,
+                o.ordenAten_fecha AS FechaOrden,
+                RTRIM(ISNULL(p.mas_nombre, '')) AS PacienteNombre,
+                RTRIM(ISNULL(esp.especie_descripcion, '')) AS Especie,
+                RTRIM(ISNULL(r.des_raza, '')) AS Raza,
+                CASE RTRIM(ISNULL(p.mas_sexo, '')) WHEN 'M' THEN 'Macho' WHEN 'H' THEN 'Hembra' ELSE RTRIM(ISNULL(p.mas_sexo, '')) END AS Sexo,
+                LTRIM(RTRIM(ISNULL(c.pa_apellidos, '') + ' ' + ISNULL(c.pa_nombres, ''))) AS PropietarioNombre,
+                RTRIM(ISNULL(c.pa_cedula, '')) AS PropietarioCedula,
+                COALESCE(NULLIF(LTRIM(RTRIM(c.pa_movil)), ''), NULLIF(LTRIM(RTRIM(c.pa_telefono)), ''), '') AS PropietarioTelefono,
+                RTRIM(ISNULL(u.user_nombre, '')) AS MedicoTratante
+            FROM dbo.vt_ordenAtencion o
+            LEFT JOIN dbo.vt_pacientes p ON p.mas_nhcl = o.ordenAten_nhcl
+            LEFT JOIN dbo.vt_especie esp ON esp.especie_id = p.mas_especie
+            LEFT JOIN dbo.vt_razas r ON r.id_raza = p.mas_raza
+            LEFT JOIN dbo.vt_clientes c ON c.pa_codigo = p.mas_idcliente
+            LEFT JOIN dbo.vt_usuarios u ON u.user_numero = o.ordenAten_idMedico
+            WHERE o.ordenAten_id = @IdOrden", p);
+
+        if (cab != null)
+        {
+            resumen.Nhcl = cab.Nhcl ?? nhcl;
+            resumen.FechaOrden = cab.FechaOrden;
+            resumen.PacienteNombre = cab.PacienteNombre ?? string.Empty;
+            resumen.Especie = cab.Especie ?? string.Empty;
+            resumen.Raza = cab.Raza ?? string.Empty;
+            resumen.Sexo = cab.Sexo ?? string.Empty;
+            resumen.PropietarioNombre = cab.PropietarioNombre ?? string.Empty;
+            resumen.PropietarioCedula = cab.PropietarioCedula ?? string.Empty;
+            resumen.PropietarioTelefono = cab.PropietarioTelefono ?? string.Empty;
+            resumen.MedicoTratante = cab.MedicoTratante ?? string.Empty;
+        }
+
+        var nhclReal = resumen.Nhcl > 0 ? resumen.Nhcl : nhcl;
+
+        // 2. Ingreso a hospitalización (jaula, indicaciones, fluidoterapia y dieta de ingreso)
+        try { resumen.Ingreso = await ObtenerIngresoHospitalizacionAsync(idOrden, nhclReal); }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Epicrisis orden {IdOrden}: no se pudo leer el ingreso.", idOrden);
+            resumen.Advertencias.Add("Ingreso a hospitalización");
+        }
+
+        // 3. Anamnesis / Ficha médica de ingreso
+        resumen.Anamnesis = (await LeerAsync<EpicrisisAnamnesisResumenDto>("Ficha médica de ingreso", @"
+            SELECT TOP 1
+                med_fecha AS Fecha,
+                ISNULL(med_motivo, '') AS Motivo,
+                ISNULL(med_anamnesis, '') AS Anamnesis,
+                ISNULL(med_objetivo, '') AS Objetivo,
+                ISNULL(med_analisis, '') AS Analisis,
+                ISNULL(med_plan, '') AS [Plan],
+                ISNULL(tratamiento, '') AS Tratamiento,
+                ISNULL(observacionesyrecomendaciones, '') AS Recomendaciones,
+                CAST(ISNULL(peso, 0) AS decimal(18,2)) AS Peso,
+                CAST(ISNULL(temperatura, 0) AS decimal(18,2)) AS Temperatura,
+                CAST(ISNULL(frecuenciacardiaca, 0) AS int) AS FrecuenciaCardiaca,
+                CAST(ISNULL(frecuenciarespiratoria, 0) AS int) AS FrecuenciaRespiratoria,
+                ISNULL(pronosticotueri, '') AS Pronostico
+            FROM dbo.vt_fichamedica
+            WHERE med_orden = @IdOrden
+            ORDER BY sec DESC")).FirstOrDefault();
+
+        // 4. Diagnósticos (dig_descripcion es TEXT y cie_codigo es INT: se convierten antes de comparar o recortar)
+        resumen.Diagnosticos = await LeerAsync<EpicrisisDiagnosticoDto>("Diagnósticos", @"
+            SELECT
+                RTRIM(ISNULL(d.dig_codigoDiag, '')) AS Codigo,
+                COALESCE(NULLIF(LTRIM(RTRIM(c.cie_diagnostico)), ''),
+                         NULLIF(LTRIM(RTRIM(CAST(d.dig_descripcion AS varchar(max)))), ''),
+                         N'Diagnóstico registrado') AS Descripcion,
+                CASE WHEN RTRIM(ISNULL(d.dig_tipo, 'D')) = 'P' THEN 'Presuntivo' ELSE 'Definitivo' END AS Tipo
+            FROM dbo.vt_diagnosticos d
+            LEFT JOIN dbo.vt_cie10 c ON CAST(c.cie_codigo AS varchar(20)) = RTRIM(d.dig_codigoDiag)
+            WHERE d.dig_id_orden = @IdOrden
+            ORDER BY d.sec");
+
+        // 5. Evoluciones médicas
+        resumen.Evoluciones = await LeerAsync<EpicrisisEvolucionDto>("Evoluciones médicas", @"
+            SELECT
+                e.idEvolucion AS Numero,
+                CASE WHEN e.fecha IS NOT NULL AND TRY_CAST(e.hora AS time) IS NOT NULL
+                     THEN CAST(CAST(e.fecha AS date) AS datetime) + CAST(TRY_CAST(e.hora AS time) AS datetime)
+                     ELSE COALESCE(e.fecha, e.fechaRegistro, GETDATE()) END AS Fecha,
+                RTRIM(ISNULL(u.user_nombre, N'Médico')) AS Medico,
+                ISNULL(e.descripcion, '') AS Descripcion,
+                ISNULL(e.estadoEvolucion, 'A') AS Estado
+            FROM dbo.vt_EvolucionMedico e
+            LEFT JOIN dbo.vt_usuarios u ON u.user_numero = e.idUser
+            WHERE e.idOrden = @IdOrden
+            ORDER BY e.fecha, TRY_CAST(e.hora AS time), e.idEvolucion");
+
+        // 6. Signos vitales de enfermería
+        resumen.SignosVitales = await LeerAsync<EpicrisisSignoDto>("Signos vitales", @"
+            SELECT
+                ISNULL(fecha, GETDATE()) AS FechaHora,
+                ISNULL(CAST(temp AS varchar(20)), '') AS Temperatura,
+                ISNULL(CAST(pulso AS varchar(20)), '') AS FrecuenciaCardiaca,
+                ISNULL(resp, '') AS FrecuenciaRespiratoria,
+                CASE WHEN NULLIF(sistolica, '') IS NOT NULL OR NULLIF(diastolica, '') IS NOT NULL
+                     THEN CONCAT(ISNULL(sistolica, ''), '/', ISNULL(diastolica, ''))
+                     ELSE '' END AS Presion,
+                '' AS Peso,
+                LTRIM(CONCAT(ISNULL(hora, ''), ' ', ISNULL(tipo, ''))) AS Observacion
+            FROM dbo.qvt_enfSignosVitales
+            WHERE idOrdenAtencion = @IdOrden
+              -- El formulario de enfermería crea filas vacías de plantilla: solo se listan las tomas con algún valor.
+              AND (temp IS NOT NULL OR ISNULL(pulso, 0) > 0 OR NULLIF(LTRIM(RTRIM(resp)), '') IS NOT NULL
+                   OR NULLIF(LTRIM(RTRIM(sistolica)), '') IS NOT NULL OR NULLIF(LTRIM(RTRIM(diastolica)), '') IS NOT NULL)
+            ORDER BY fecha, sec");
+
+        // 7. Balance hídrico de enfermería
+        resumen.BalanceHidrico = await LeerAsync<EpicrisisBalanceDto>("Balance hídrico", @"
+            SELECT fecha AS Fecha,
+                   ISNULL(totalIng, '') AS Ingresos,
+                   ISNULL(totalElm, '') AS Egresos,
+                   ISNULL(tipo, '') AS Tipo
+            FROM dbo.qvt_enfBalanceHidrico
+            WHERE idOrdenAtencion = @IdOrden
+              AND (ISNULL(TRY_CAST(totalIng AS decimal(18,2)), 0) <> 0 OR ISNULL(TRY_CAST(totalElm AS decimal(18,2)), 0) <> 0)
+            ORDER BY fecha, sec");
+
+        // 8. Ficha de hospitalización: medicación, alimentación y fluidoterapia indicadas por hoja/día
+        static string HorasMarcadas(string alias) => string.Join(" + ",
+            Enumerable.Range(1, 24).Select(h => $"CASE WHEN NULLIF(LTRIM(RTRIM({alias}.txt{h})), '') IS NOT NULL THEN 1 ELSE 0 END"));
+
+        resumen.FichaHospitalizacion = await LeerAsync<EpicrisisFichaItemDto>("Ficha de hospitalización", $@"
+            SELECT N'Medicación' AS Bloque, ISNULL(b.hoja, 1) AS Hoja, ISNULL(b.dia, 1) AS Dia, b.fecha AS Fecha,
+                   LTRIM(RTRIM(b.medicacion)) AS Descripcion,
+                   LTRIM(CONCAT(
+                       CASE WHEN b.mgkg IS NOT NULL THEN CONCAT(CAST(CAST(b.mgkg AS decimal(18,2)) AS varchar(20)), ' mg/kg  ') ELSE '' END,
+                       CASE WHEN b.ml IS NOT NULL THEN CONCAT(CAST(CAST(b.ml AS decimal(18,2)) AS varchar(20)), ' ml') ELSE '' END)) AS Detalle,
+                   RTRIM(ISNULL(v.via, '')) AS Via,
+                   RTRIM(ISNULL(r.des_ritmo, '')) AS Ritmo,
+                   {HorasMarcadas("b")} AS HorasMarcadas,
+                   RTRIM(ISNULL(u.user_nombre, '')) AS Responsable
+            FROM dbo.hvt_bloque1ficha b
+            LEFT JOIN dbo.qvt_via v ON v.id = b.via
+            LEFT JOIN dbo.hvt_ritmo r ON r.id = b.ritmo
+            LEFT JOIN dbo.vt_usuarios u ON u.user_numero = b.responsable
+            WHERE b.idorden = @IdOrden AND NULLIF(LTRIM(RTRIM(b.medicacion)), '') IS NOT NULL
+            UNION ALL
+            SELECT N'Alimentación', ISNULL(b.hoja, 1), ISNULL(b.dia, 1), b.fecha,
+                   LTRIM(RTRIM(b.alimentacion)),
+                   LTRIM(CONCAT(
+                       CASE WHEN NULLIF(LTRIM(RTRIM(b.gr)), '') IS NOT NULL THEN CONCAT(LTRIM(RTRIM(b.gr)), '  ') ELSE '' END,
+                       CASE WHEN b.cald IS NOT NULL THEN CONCAT(CAST(CAST(b.cald AS decimal(18,2)) AS varchar(20)), ' kcal/día  ') ELSE '' END)),
+                   '',
+                   RTRIM(ISNULL(r.des_ritmo, '')),
+                   {HorasMarcadas("b")},
+                   RTRIM(ISNULL(u.user_nombre, ''))
+            FROM dbo.hvt_bloque2ficha b
+            LEFT JOIN dbo.hvt_ritmo r ON r.id = b.ritmo
+            LEFT JOIN dbo.vt_usuarios u ON u.user_numero = b.responsable
+            WHERE b.idorden = @IdOrden AND NULLIF(LTRIM(RTRIM(b.alimentacion)), '') IS NOT NULL
+            UNION ALL
+            SELECT N'Fluidoterapia', ISNULL(b.hoja, 1), ISNULL(b.dia, 1), b.fecha,
+                   LTRIM(RTRIM(b.fluidoterapia)),
+                   LTRIM(CONCAT(
+                       CASE WHEN b.mldia IS NOT NULL THEN CONCAT(CAST(CAST(b.mldia AS decimal(18,2)) AS varchar(20)), ' ml/día  ') ELSE '' END,
+                       CASE WHEN b.mlh IS NOT NULL THEN CONCAT(CAST(CAST(b.mlh AS decimal(18,2)) AS varchar(20)), ' ml/h  ') ELSE '' END,
+                       CASE WHEN b.gotas IS NOT NULL THEN CONCAT(CAST(CAST(b.gotas AS decimal(18,2)) AS varchar(20)), ' gotas/min') ELSE '' END)),
+                   '',
+                   '',
+                   {HorasMarcadas("b")},
+                   RTRIM(ISNULL(u.user_nombre, ''))
+            FROM dbo.hvt_bloque3ficha b
+            LEFT JOIN dbo.vt_usuarios u ON u.user_numero = b.responsable
+            WHERE b.idorden = @IdOrden AND NULLIF(LTRIM(RTRIM(b.fluidoterapia)), '') IS NOT NULL
+            ORDER BY Hoja, Bloque, Descripcion");
+
+        // 9. Medicación aplicada en hospitalización y quirófano (registro de aplicaciones)
+        resumen.Medicaciones = await LeerAsync<AplicacionClinicaOrdenDto>("Medicación aplicada", @"
+            SELECT
+                ISNULL(m.modulo, 'HOSPITALIZACION') AS Origen,
+                m.id AS IdRegistro,
+                ISNULL(RTRIM(m.codigoprod), '') AS CodigoProducto,
+                ISNULL(m.proddescripcion, '') AS NombreProducto,
+                CAST(ISNULL(m.cantprod, 0) AS decimal(18,4)) AS Cantidad,
+                ISNULL(NULLIF(LTRIM(RTRIM(m.med_medida)), ''), 'UNIDAD') AS UnidadMedida,
+                ISNULL(m.via, '') AS Via,
+                ISNULL(m.indicacionesprod, '') AS Indicaciones,
+                COALESCE(NULLIF(LTRIM(RTRIM(m.funcionario)), ''), 'Personal clínico') AS Responsable,
+                ISNULL(m.fecha, GETDATE()) AS FechaHora,
+                ISNULL(m.hora, '') AS HoraAplicacion
+            FROM dbo.hvt_cabMonitoreoMedBC m
+            WHERE m.ordenId = @IdOrden
+              AND ISNULL(m.estado, 'A') = 'A'
+              AND ISNULL(m.grupo, '') <> 'PENDIENTE'
+              AND ISNULL(m.cantprod, 0) > 0
+            ORDER BY m.fecha, m.hora, m.id");
+
+        // 10. Notas importantes y observaciones por hora del personal
+        var notas = await LeerAsync<EpicrisisNotaDto>("Notas importantes", @"
+            SELECT i.fecha AS Fecha, ISNULL(i.hora, '') AS Hora,
+                   CASE ISNULL(i.tipo, 'I') WHEN 'I' THEN N'Importante' WHEN 'O' THEN N'Observación' WHEN 'N' THEN N'Nota' ELSE i.tipo END AS Tipo,
+                   ISNULL(i.observacion, '') AS Texto,
+                   RTRIM(ISNULL(u.user_nombre, '')) AS Responsable
+            FROM dbo.hvt_importante i
+            LEFT JOIN dbo.vt_usuarios u ON u.user_numero = i.usuario
+            WHERE i.idOrden = @IdOrden AND ISNULL(i.estado, 'A') = 'A'
+              AND NULLIF(LTRIM(RTRIM(i.observacion)), '') IS NOT NULL");
+        notas.AddRange(await LeerAsync<EpicrisisNotaDto>("Observaciones por hora", @"
+            SELECT h.hora AS Fecha, ISNULL(CONVERT(varchar(5), h.hora, 108), '') AS Hora,
+                   N'Observación horaria' AS Tipo,
+                   ISNULL(h.observacion, '') AS Texto,
+                   RTRIM(ISNULL(u.user_nombre, '')) AS Responsable
+            FROM dbo.hvt_observacioneshoras h
+            LEFT JOIN dbo.vt_usuarios u ON u.user_numero = h.responsable
+            WHERE h.idOrden = @IdOrden AND ISNULL(h.estado, 'A') = 'A'
+              AND NULLIF(LTRIM(RTRIM(h.observacion)), '') IS NOT NULL"));
+        resumen.Notas = notas.OrderBy(n => n.Fecha ?? DateTime.MaxValue).ThenBy(n => n.Hora).ToList();
+
+        // 11. Exámenes de laboratorio e imagenología (el catálogo de productos es por empresa)
+        var idEmpresa = 0;
+        try { idEmpresa = await _db.ExecuteScalarAsync<int>(AlcanceEmpresaClinica.Empresa, new { UsuarioEmpresa = _session.IdUser }); }
+        catch (Exception ex) { _logger?.LogWarning(ex, "Epicrisis orden {IdOrden}: no se pudo resolver la empresa.", idOrden); }
+
+        resumen.Examenes = await LeerAsync<EpicrisisExamenDto>("Exámenes", @"
+            SELECT N'Laboratorio' AS Area, ISNULL(l.labO_fecha, GETDATE()) AS Fecha,
+                   COALESCE(NULLIF(RTRIM(pr.NOMBRE), ''), NULLIF(LTRIM(RTRIM(l.labO_observaciones)), ''), N'Examen de laboratorio') AS Nombre,
+                   ISNULL(l.labO_estado, 'Pendiente') AS Estado,
+                   ISNULL(l.labO_observaciones, '') AS Observacion
+            FROM dbo.vt_labOrdenes l
+            LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO pr ON pr.CODIGO = l.labO_idProdu AND pr.IDEMPRESA = @IdEmpresa
+            WHERE l.labO_id_orden = @IdOrden
+              AND UPPER(LTRIM(RTRIM(ISNULL(l.labO_estado, '')))) NOT IN ('ANULADO', 'ELIMINADO', 'CANCELADO')
+            UNION ALL
+            SELECT N'Imagenología' AS Area, ISNULL(r.rxO_fecha, GETDATE()) AS Fecha,
+                   COALESCE(NULLIF(RTRIM(pr.NOMBRE), ''), NULLIF(LTRIM(RTRIM(r.rxO_observaciones)), ''), N'Estudio de imagen') AS Nombre,
+                   ISNULL(r.rxO_estado, 'Pendiente') AS Estado,
+                   ISNULL(r.rxO_observaciones, '') AS Observacion
+            FROM dbo.vt_rxOrdenes r
+            LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO pr ON pr.CODIGO = r.rxO_idProdu AND pr.IDEMPRESA = @IdEmpresa
+            WHERE r.rxO_id_orden = @IdOrden
+              AND UPPER(LTRIM(RTRIM(ISNULL(r.rxO_estado, '')))) NOT IN ('ANULADO', 'ELIMINADO', 'CANCELADO')
+            ORDER BY Fecha", new { IdOrden = idOrden, IdEmpresa = idEmpresa });
+
+        // 12. Cirugías agendadas y protocolo quirúrgico
+        resumen.Cirugias = await LeerAsync<EpicrisisCirugiaDto>("Cirugías", @"
+            SELECT
+                q.fechacirugia AS Fecha,
+                ISNULL(q.nomprocedimiento, 'Cirugía') AS Procedimiento,
+                RTRIM(ISNULL(q.nommedico, '')) AS Cirujano,
+                RTRIM(ISNULL(q.nomanestesiologo, '')) AS Anestesiologo,
+                '' AS Hallazgos,
+                ISNULL(q.estado, 'A') AS Estado
+            FROM dbo.qvt_calendario_cirugias q
+            WHERE q.id_orden = @IdOrden
+            ORDER BY q.fechacirugia");
+
+        resumen.Protocolos = await LeerAsync<EpicrisisProtocoloDto>("Protocolo quirúrgico", @"
+            SELECT p.fecha AS Fecha,
+                   ISNULL(p.tipoCirugia, '') AS TipoCirugia,
+                   COALESCE(NULLIF(LTRIM(RTRIM(p.procedimientoQuir)), ''), NULLIF(LTRIM(RTRIM(p.principal)), ''), '') AS Procedimiento,
+                   ISNULL(p.hallazgos, '') AS Hallazgos,
+                   ISNULL(p.complicaciones, '') AS Complicaciones,
+                   ISNULL(p.sintesis, '') AS Sintesis,
+                   p.duracionMinutos AS DuracionMinutos
+            FROM dbo.qvt_Protocolo p
+            WHERE p.idOrden = @IdOrden
+            ORDER BY p.fecha, p.id");
+
+        // 13. Receta de alta (vt_medicinas)
+        resumen.RecetaAlta = await LeerAsync<string>("Receta de alta", @"
+            SELECT CONCAT(
+                COALESCE(NULLIF(LTRIM(RTRIM(p.NOMBRE)), ''), NULLIF(LTRIM(RTRIM(m.med_otroMedicamento)), ''), 'Medicamento'),
+                ' — Cant: ', CAST(CAST(COALESCE(NULLIF(m.med_cantidad1, 0), m.med_cantidad, 0) AS decimal(18,2)) AS varchar(20)),
+                CASE WHEN ISNULL(m.med_indicaciones, '') <> '' THEN ' · ' + m.med_indicaciones ELSE '' END
+            )
+            FROM dbo.vt_medicinas m
+            LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO p ON p.CODIGO = m.med_idProdu AND p.IDEMPRESA = @IdEmpresa
+            WHERE m.med_id_orden = @IdOrden
+              AND ISNULL(m.med_tipo, 'M') IN ('M', 'I')
+            ORDER BY m.sec", new { IdOrden = idOrden, IdEmpresa = idEmpresa });
+
+        // 14. Formulario de alta (cuidados, dieta, medicación y, si aplica, fallecimiento)
+        resumen.Alta = (await LeerAsync<EpicrisisAltaDto>("Formulario de alta", @"
+            SELECT TOP 1
+                a.fecha_ing AS Fecha,
+                ISNULL(a.cuidadosgenerales, '') AS CuidadosGenerales,
+                ISNULL(a.permitido, '') AS Permitido,
+                ISNULL(a.nopermitido, '') AS NoPermitido,
+                ISNULL(a.dieta, '') AS Dieta,
+                ISNULL(a.medicacion, '') AS Medicacion,
+                CAST(ISNULL(a.fallecio, 0) AS bit) AS Fallecio,
+                a.fecha_fallecimiento AS FechaFallecimiento,
+                ISNULL(a.causa_fallecimiento, '') AS CausaFallecimiento,
+                ISNULL(a.observaciones_fallecimiento, '') AS ObservacionesFallecimiento
+            FROM dbo.qvt_formulario_alta a
+            WHERE a.idOrden = @IdOrden
+            ORDER BY a.id DESC")).FirstOrDefault();
+
+        var inicioEstancia = resumen.Ingreso?.FechaIngreso ?? resumen.FechaOrden;
+
+        // 15. Datos guardados de Epicrisis
+        EpicrisisDto? ep = null;
+        try
+        {
+            ep = await _db.QueryFirstOrDefaultAsync<EpicrisisDto>(@"
+                SELECT Id, IdOrden, Nhcl,
+                       ISNULL(ResumenIngreso, '') AS ResumenIngreso, ISNULL(EvolucionHospitalaria, '') AS EvolucionHospitalaria,
+                       ISNULL(ProcedimientosRealizados, '') AS ProcedimientosRealizados,
+                       ISNULL(TratamientoIntrahospitalario, '') AS TratamientoIntrahospitalario,
+                       ISNULL(Complicaciones, '') AS Complicaciones, ISNULL(CondicionEgreso, 'Estable') AS CondicionEgreso,
+                       ISNULL(IndicacionesAlta, '') AS IndicacionesAlta, ISNULL(RecomendacionesDieta, '') AS RecomendacionesDieta,
+                       ProximoControl, ISNULL(MedicoResponsable, '') AS MedicoResponsable, FechaEgreso,
+                       ISNULL(ObservacionesAdicionales, '') AS ObservacionesAdicionales
+                FROM dbo.vt_epicrisis WHERE IdOrden = @IdOrden", p);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Epicrisis orden {IdOrden}: no se pudo leer la epicrisis guardada.", idOrden);
+            resumen.Advertencias.Add("Epicrisis guardada");
+        }
+
+        resumen.Registrado = ConstruirRegistrado(resumen);
+        if (ep is null)
+        {
+            var alta = resumen.Alta;
+            ep = new EpicrisisDto
+            {
+                IdOrden = idOrden,
+                Nhcl = nhclReal,
+                CondicionEgreso = alta?.Fallecio == true ? "Fallecido" : "Estable",
+                MedicoResponsable = string.IsNullOrWhiteSpace(resumen.MedicoTratante) ? _session.NombreUsuario : resumen.MedicoTratante,
+                // Sin formulario de alta el paciente sigue hospitalizado: no se propone fecha de egreso,
+                // porque guardarla lo movería a la lista de egresados.
+                FechaEgreso = alta?.Fallecio == true ? alta.FechaFallecimiento ?? alta.Fecha : alta?.Fecha
+            };
+        }
+        resumen.Epicrisis = ep;
+        if (resumen.Epicrisis.IdOrden <= 0) resumen.Epicrisis.IdOrden = idOrden;
+        if (resumen.Epicrisis.Nhcl <= 0) resumen.Epicrisis.Nhcl = nhclReal;
+
+        var finEstancia = resumen.Epicrisis.FechaEgreso ?? resumen.Alta?.Fecha ?? DateTime.Now;
+        if (inicioEstancia is DateTime inicio && finEstancia >= inicio)
+            resumen.DiasEstancia = Math.Max(1, (int)Math.Ceiling((finEstancia.Date - inicio.Date).TotalDays) + 1);
+
+        return resumen;
+    }
+
+    /// <summary>
+    /// Agrupa por campo de la epicrisis lo que ya registraron los demás módulos (ficha médica, evoluciones,
+    /// ficha de hospitalización, quirófano, exámenes y alta). Se recalcula en cada lectura y es de solo
+    /// lectura: corregirlo corresponde al módulo de origen.
+    /// </summary>
+    private static EpicrisisRegistradoDto ConstruirRegistrado(EpicrisisResumenCompletoDto r)
+    {
+        var reg = new EpicrisisRegistradoDto();
+
+        static void Agregar(List<EpicrisisDatoRegistradoDto> lista, string fuente, string? texto)
+        {
+            texto = texto?.Trim();
+            if (string.IsNullOrWhiteSpace(texto)) return;
+            if (lista.Any(x => x.Fuente == fuente && string.Equals(x.Texto, texto, StringComparison.OrdinalIgnoreCase))) return;
+            lista.Add(new EpicrisisDatoRegistradoDto { Fuente = fuente, Texto = texto });
+        }
+        static string Unir(params string?[] partes) =>
+            string.Join(" · ", partes.Select(x => x?.Trim()).Where(x => !string.IsNullOrWhiteSpace(x)));
+        static string Fecha(DateTime? f) => f is not DateTime d ? string.Empty
+            : d.TimeOfDay == TimeSpan.Zero ? d.ToString("dd/MM/yyyy") : d.ToString("dd/MM/yyyy HH:mm");
+        static string Hojas(IEnumerable<int> hojas)
+        {
+            var lista = hojas.Distinct().Order().ToList();
+            return lista.Count == 1 ? $"hoja {lista[0]}" : $"hojas {string.Join(", ", lista)}";
+        }
+
+        // Ingreso: ficha médica, diagnósticos e indicaciones de ingreso
+        if (r.Anamnesis is { } a)
+        {
+            Agregar(reg.ResumenIngreso, "Motivo de consulta", a.Motivo);
+            Agregar(reg.ResumenIngreso, "Anamnesis", a.Anamnesis);
+            Agregar(reg.ResumenIngreso, "Examen objetivo", a.Objetivo);
+            Agregar(reg.ResumenIngreso, "Análisis", a.Analisis);
+            Agregar(reg.ResumenIngreso, "Plan", a.Plan);
+            Agregar(reg.ResumenIngreso, "Constantes de ingreso", Unir(
+                a.Peso > 0 ? $"Peso {a.Peso:0.##} kg" : null,
+                a.Temperatura > 0 ? $"T° {a.Temperatura:0.#} °C" : null,
+                a.FrecuenciaCardiaca > 0 ? $"FC {a.FrecuenciaCardiaca} lpm" : null,
+                a.FrecuenciaRespiratoria > 0 ? $"FR {a.FrecuenciaRespiratoria} rpm" : null,
+                string.IsNullOrWhiteSpace(a.Pronostico) ? null : $"Pronóstico {a.Pronostico}"));
+        }
+        foreach (var d in r.Diagnosticos)
+            Agregar(reg.ResumenIngreso, $"Diagnóstico {d.Tipo.ToLowerInvariant()}", Unir(d.Codigo, d.Descripcion));
+        Agregar(reg.ResumenIngreso, "Indicaciones de ingreso", r.Ingreso?.Indicaciones);
+
+        // Evolución: evoluciones médicas y notas marcadas como importantes
+        foreach (var e in r.Evoluciones)
+            Agregar(reg.EvolucionHospitalaria, Unir("Evolución", Fecha(e.Fecha), e.Medico), e.Descripcion);
+        foreach (var n in r.Notas.Where(n => n.Tipo == "Importante"))
+            Agregar(reg.EvolucionHospitalaria, Unir("Nota importante", Fecha(n.Fecha), n.Hora, n.Responsable), n.Texto);
+
+        // Procedimientos: protocolo quirúrgico, cirugías agendadas y exámenes
+        foreach (var pq in r.Protocolos)
+            Agregar(reg.ProcedimientosRealizados, Unir("Protocolo quirúrgico", Fecha(pq.Fecha)),
+                Unir(pq.TipoCirugia, pq.Procedimiento, pq.DuracionMinutos is int min ? $"{min} min" : null));
+        foreach (var c in r.Cirugias)
+            Agregar(reg.ProcedimientosRealizados, Unir("Cirugía", Fecha(c.Fecha)),
+                Unir(c.Procedimiento, string.IsNullOrWhiteSpace(c.Cirujano) ? null : $"Cirujano: {c.Cirujano}",
+                    string.IsNullOrWhiteSpace(c.Anestesiologo) ? null : $"Anestesiólogo: {c.Anestesiologo}"));
+        foreach (var ex in r.Examenes)
+            Agregar(reg.ProcedimientosRealizados, Unir(ex.Area, Fecha(ex.Fecha)), Unir(ex.Nombre, ex.Estado));
+
+        // Tratamiento: ficha de hospitalización (agrupada por indicación) y medicación aplicada
+        foreach (var g in r.FichaHospitalizacion.Where(f => f.Bloque is "Medicación" or "Fluidoterapia")
+                     .GroupBy(f => (f.Bloque, Texto: Unir(f.Descripcion, f.Detalle, f.Via, f.Ritmo))))
+            Agregar(reg.TratamientoIntrahospitalario, $"{g.Key.Bloque} · ficha {Hojas(g.Select(f => f.Hoja))}", g.Key.Texto);
+        Agregar(reg.TratamientoIntrahospitalario, "Fluidoterapia de ingreso", r.Ingreso?.HidratacionFluidoterapia);
+        foreach (var g in r.Medicaciones.GroupBy(m => (Nombre: m.NombreProducto.Trim(), Unidad: m.UnidadMedida.Trim())))
+            Agregar(reg.TratamientoIntrahospitalario, "Aplicado",
+                $"{g.Key.Nombre} — {g.Sum(m => m.Cantidad):0.##} {g.Key.Unidad} en {g.Count()} aplicación(es)");
+
+        // Complicaciones registradas en quirófano
+        foreach (var pq in r.Protocolos)
+            Agregar(reg.Complicaciones, Unir("Protocolo quirúrgico", Fecha(pq.Fecha)), pq.Complicaciones);
+
+        // Alta: formulario de alta y receta
+        if (r.Alta is { } alta)
+        {
+            if (alta.Fallecio)
+                Agregar(reg.IndicacionesAlta, "Fallecimiento", Unir(Fecha(alta.FechaFallecimiento), alta.CausaFallecimiento, alta.ObservacionesFallecimiento));
+            Agregar(reg.IndicacionesAlta, "Cuidados generales", alta.CuidadosGenerales);
+            Agregar(reg.IndicacionesAlta, "Permitido", alta.Permitido);
+            Agregar(reg.IndicacionesAlta, "No permitido", alta.NoPermitido);
+            Agregar(reg.IndicacionesAlta, "Medicación al alta", alta.Medicacion);
+            Agregar(reg.RecomendacionesDieta, "Formulario de alta", alta.Dieta);
+        }
+        foreach (var receta in r.RecetaAlta)
+            Agregar(reg.IndicacionesAlta, "Receta", receta);
+
+        // Dieta: ingreso y alimentación de la ficha
+        Agregar(reg.RecomendacionesDieta, "Dieta de ingreso", r.Ingreso?.DietaCuidados);
+        foreach (var g in r.FichaHospitalizacion.Where(f => f.Bloque == "Alimentación")
+                     .GroupBy(f => Unir(f.Descripcion, f.Detalle, f.Ritmo)))
+            Agregar(reg.RecomendacionesDieta, $"Alimentación · ficha {Hojas(g.Select(f => f.Hoja))}", g.Key);
+
+        return reg;
+    }
+
+    public async Task<bool> GuardarEpicrisisAsync(EpicrisisDto dto, int idUsuario)
+    {
+        if (dto.IdOrden <= 0) return false;
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, dto.IdOrden);
+
+        const string sql = @"
+            MERGE dbo.vt_epicrisis WITH (HOLDLOCK) AS destino
+            USING (SELECT @IdOrden AS IdOrden) AS origen
+            ON destino.IdOrden = origen.IdOrden
+            WHEN MATCHED THEN
+                UPDATE SET
+                    Nhcl = @Nhcl,
+                    IdEmpresa = @IdEmpresa,
+                    ResumenIngreso = @ResumenIngreso,
+                    EvolucionHospitalaria = @EvolucionHospitalaria,
+                    ProcedimientosRealizados = @ProcedimientosRealizados,
+                    TratamientoIntrahospitalario = @TratamientoIntrahospitalario,
+                    Complicaciones = @Complicaciones,
+                    CondicionEgreso = @CondicionEgreso,
+                    IndicacionesAlta = @IndicacionesAlta,
+                    RecomendacionesDieta = @RecomendacionesDieta,
+                    ProximoControl = @ProximoControl,
+                    MedicoResponsable = @MedicoResponsable,
+                    FechaEgreso = @FechaEgreso,
+                    ObservacionesAdicionales = @ObservacionesAdicionales,
+                    IdUsuario = @IdUsuario,
+                    FechaActualizacion = SYSUTCDATETIME()
+            WHEN NOT MATCHED THEN
+                INSERT (
+                    IdOrden, Nhcl, IdEmpresa, ResumenIngreso, EvolucionHospitalaria,
+                    ProcedimientosRealizados, TratamientoIntrahospitalario, Complicaciones,
+                    CondicionEgreso, IndicacionesAlta, RecomendacionesDieta, ProximoControl,
+                    MedicoResponsable, FechaEgreso, ObservacionesAdicionales, IdUsuario
+                ) VALUES (
+                    @IdOrden, @Nhcl, @IdEmpresa, @ResumenIngreso, @EvolucionHospitalaria,
+                    @ProcedimientosRealizados, @TratamientoIntrahospitalario, @Complicaciones,
+                    @CondicionEgreso, @IndicacionesAlta, @RecomendacionesDieta, @ProximoControl,
+                    @MedicoResponsable, @FechaEgreso, @ObservacionesAdicionales, @IdUsuario
+                );";
+
+        await _db.ExecuteAsync(sql, new
+        {
+            dto.IdOrden,
+            dto.Nhcl,
+            IdEmpresa = _session.EmpresaId,
+            dto.ResumenIngreso,
+            dto.EvolucionHospitalaria,
+            dto.ProcedimientosRealizados,
+            dto.TratamientoIntrahospitalario,
+            dto.Complicaciones,
+            dto.CondicionEgreso,
+            dto.IndicacionesAlta,
+            dto.RecomendacionesDieta,
+            dto.ProximoControl,
+            dto.MedicoResponsable,
+            dto.FechaEgreso,
+            dto.ObservacionesAdicionales,
+            IdUsuario = idUsuario
+        });
+        return true;
     }
 }

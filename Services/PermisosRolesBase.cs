@@ -1,12 +1,12 @@
 namespace HosvetKardex.Web.Services;
 
-/// <summary>Permisos de arranque por perfil. No incluye administración, configuración financiera ni compras de saldo.</summary>
+/// <summary>Permisos de arranque por perfil predeterminado.</summary>
 internal static class PermisosRolesBase
 {
     private static readonly string[] General = ["dashboard", "gestion/recordatorios"];
     private static readonly string[] Gestion = ["admision/clientes-pacientes", "admision/ordenes", "admision/citas"];
     private static readonly string[] Hospital = ["kardex/ordenes", "kardex/enfermeria", "kardex/signos",
-        "hospitalizacion/ficha", "hospitalizacion/fichas-complementarias", "hospitalizacion/calculadora-infusiones"];
+        "hospitalizacion/ficha", "hospitalizacion/fichas-complementarias", "hospitalizacion/epicrisis", "hospitalizacion/calculadora-infusiones"];
     private static readonly string[] Quirofano = ["quirofano/pausa-seguridad", "quirofano/monitorizacion-anestesia",
         "quirofano/protocolo", "quirofano/recuperacion"];
 
@@ -31,6 +31,13 @@ internal static class PermisosRolesBase
             WHEN r.tipuser_numero = 4 OR {Nombre} LIKE '%CAJER%' OR {Nombre} = 'CAJA'
                 THEN CASE WHEN {EnRutas([.. General, .. Gestion, "facturacion/proformas", "facturacion/nueva",
                     "facturas", "contabilidad/cuentas-por-cobrar", "contabilidad/cuentas-por-cobrar/estado-cuenta"])}
+                    THEN 1 ELSE 0 END
+            WHEN r.tipuser_numero = 14 OR {Nombre} LIKE '%CONTADOR%'
+                THEN CASE WHEN ({Ruta} = 'dashboard'
+                    OR {Ruta} LIKE 'facturacion%'
+                    OR {Ruta} = 'facturas'
+                    OR {Ruta} LIKE 'compras%'
+                    OR {Ruta} LIKE 'contabilidad%')
                     THEN 1 ELSE 0 END
             ELSE 0
         END = 1)

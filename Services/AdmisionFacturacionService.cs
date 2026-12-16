@@ -3284,6 +3284,47 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 ORDER BY IdRegistro;
             """, new { IdOrden = idOrden }));
 
+        var colsCirProf = await ObtenerColumnasTablaAsync("qvt_calendario_cirugias");
+        if (colsCirProf.Contains("id_orden"))
+        {
+            var tieneIdCirProt = (await ObtenerColumnasTablaAsync("qvt_Protocolo")).Contains("id_cirugia");
+            var filtroCirProt = tieneIdCirProt
+                ? "AND (qp.id_cirugia = q.sec OR (ISNULL(qp.id_cirugia, 0) = 0 AND q.id_orden = @IdOrden))"
+                : "AND q.id_orden = @IdOrden";
+
+            items.AddRange(await _db.QueryAsync<ItemFacturableProformaDto>($"""
+                DECLARE @IdEmpresaOrden INT = (
+                    SELECT TOP (1) NULLIF(ISNULL(NULLIF(o.idEmpresa, 0), l.idEmpresa), 0)
+                    FROM dbo.vt_ordenAtencion o WITH (NOLOCK)
+                    LEFT JOIN dbo.vt_localidades l WITH (NOLOCK) ON l.loc_id = o.ordenAten_idlocalidad
+                    WHERE o.ordenAten_id = @IdOrden
+                );
+
+                SELECT
+                    q.sec AS IdRegistro,
+                    @IdOrden AS IdOrden,
+                    'QUIROFANO' AS OrigenModulo,
+                    COALESCE(NULLIF(RTRIM(pr.CODIGO_PRINCIPAL), ''), NULLIF(RTRIM(CONVERT(varchar(50), q.codprocedimiento)), ''), 'CIR-' + CONVERT(varchar(20), q.sec)) AS CodigoItemBc,
+                    COALESCE(NULLIF(RTRIM(pr.NOMBRE), ''), NULLIF(RTRIM(q.nomprocedimiento), ''), 'Procedimiento quirúrgico') AS DescripcionItem,
+                    CAST(1 AS decimal(18,4)) AS Cantidad,
+                    CAST(ISNULL(pr.VALOR_UNITARIO, 0) AS decimal(18,4)) AS PrecioUnitario,
+                    COALESCE(q.fechacirugia, GETDATE()) AS FechaCargo
+                FROM dbo.qvt_calendario_cirugias q WITH (NOLOCK)
+                LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO pr WITH (NOLOCK)
+                    ON pr.CODIGO = q.codprocedimiento
+                   AND (@IdEmpresaOrden IS NULL OR pr.IDEMPRESA = @IdEmpresaOrden)
+                WHERE q.estado = 'A'
+                  AND EXISTS (
+                      SELECT 1
+                      FROM dbo.qvt_Protocolo qp WITH (NOLOCK)
+                      WHERE qp.idOrden = @IdOrden
+                        {filtroCirProt}
+                        AND NULLIF(LTRIM(RTRIM(ISNULL(qp.horaFin, ''))), '') IS NOT NULL
+                  )
+                ORDER BY q.sec;
+                """, new { IdOrden = idOrden }));
+        }
+
         var agrupados = items
             .Where(item => item.Cantidad > 0)
             .GroupBy(item => new
@@ -3858,7 +3899,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             ORDER BY v.vacuna_id;
             """, new { IdOrden = idOrden, IdEmpresaOrden = idEmpresaOrden })).ToList();
 
-        if (colsCirFact.Contains("id_orden"))
+        var colsCirProf = await ObtenerColumnasTablaAsync("qvt_calendario_cirugias");
+        if (colsCirProf.Contains("id_orden"))
         {
             var cirugiasAgendadas = await _db.QueryAsync<OrdenProductoQueryRow>("""
                 SELECT

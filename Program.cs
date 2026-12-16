@@ -103,7 +103,9 @@ builder.Services.AddAuthentication(InternalApiAuthenticationHandler.SchemeName)
         InternalApiAuthenticationHandler.SchemeName, _ => { });
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddControllers(options => options.Filters.Add<AlcanceApiFacturacionFilter>())
-    .AddApplicationPart(typeof(Simetric.Controllers.FacturasController).Assembly);
+    .AddApplicationPart(typeof(Simetric.Controllers.FacturasController).Assembly)
+    .ConfigureApplicationPartManager(partes =>
+        partes.FeatureProviders.Add(new ControladoresHeredadosExcluidos()));
 
 // Servicios de datos, negocio, inventario y reportería PDF/Excel
 builder.Services.AddScoped<ISqlDataService, SqlDataService>();

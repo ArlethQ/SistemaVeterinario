@@ -63,9 +63,10 @@ public class RolUsuarioModel
     private string _descripcion = string.Empty;
     public string Descripcion { get => RotulosPersonal.Normalizar(_descripcion); set => _descripcion = value; }
     public bool EsCajero => !string.IsNullOrWhiteSpace(Descripcion) && (Descripcion.Contains("Cajer", StringComparison.OrdinalIgnoreCase) || Descripcion.Trim().Equals("Caja", StringComparison.OrdinalIgnoreCase));
+    public bool EsContador => Id == 14 || (!string.IsNullOrWhiteSpace(Descripcion) && Descripcion.Contains("Contador", StringComparison.OrdinalIgnoreCase));
     public bool EsRecepcionista => Id == 12 || (!string.IsNullOrWhiteSpace(Descripcion) && Descripcion.Contains("Recep", StringComparison.OrdinalIgnoreCase));
-    public bool EsPredeterminado => Id is 1 or 2 or 4 or 11 or 12 || (IdEmpresa is null &&
-        (EsCajero || EsRecepcionista || Descripcion.Contains("Auxiliar", StringComparison.OrdinalIgnoreCase) ||
+    public bool EsPredeterminado => Id is 1 or 2 or 4 or 11 or 12 or 14 || (IdEmpresa is null &&
+        (EsCajero || EsContador || EsRecepcionista || Descripcion.Contains("Auxiliar", StringComparison.OrdinalIgnoreCase) ||
          Descripcion.Contains("Enfermer", StringComparison.OrdinalIgnoreCase)));
 }
 
