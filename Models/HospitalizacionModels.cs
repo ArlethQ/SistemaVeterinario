@@ -517,3 +517,198 @@ public sealed class AplicacionClinicaOrdenDto
     public DateTime FechaHora { get; set; }
     public string? HoraAplicacion { get; set; }
 }
+
+public sealed class EpicrisisDto
+{
+    public int Id { get; set; }
+    public int IdOrden { get; set; }
+    public int Nhcl { get; set; }
+    public string ResumenIngreso { get; set; } = string.Empty;
+    public string EvolucionHospitalaria { get; set; } = string.Empty;
+    public string ProcedimientosRealizados { get; set; } = string.Empty;
+    public string TratamientoIntrahospitalario { get; set; } = string.Empty;
+    public string Complicaciones { get; set; } = string.Empty;
+    public string CondicionEgreso { get; set; } = "Estable";
+    public string IndicacionesAlta { get; set; } = string.Empty;
+    public string RecomendacionesDieta { get; set; } = string.Empty;
+    public DateTime? ProximoControl { get; set; }
+    public string MedicoResponsable { get; set; } = string.Empty;
+    public DateTime? FechaEgreso { get; set; }
+    public string ObservacionesAdicionales { get; set; } = string.Empty;
+}
+
+public sealed class EpicrisisAnamnesisResumenDto
+{
+    public DateTime? Fecha { get; set; }
+    public string Motivo { get; set; } = string.Empty;
+    public string Anamnesis { get; set; } = string.Empty;
+    public string Objetivo { get; set; } = string.Empty;
+    public string Analisis { get; set; } = string.Empty;
+    public string Plan { get; set; } = string.Empty;
+    public string Tratamiento { get; set; } = string.Empty;
+    public string Recomendaciones { get; set; } = string.Empty;
+    public decimal Peso { get; set; }
+    public decimal Temperatura { get; set; }
+    public int FrecuenciaCardiaca { get; set; }
+    public int FrecuenciaRespiratoria { get; set; }
+    public string Pronostico { get; set; } = string.Empty;
+}
+
+public sealed class EpicrisisDiagnosticoDto
+{
+    public string Codigo { get; set; } = string.Empty;
+    public string Descripcion { get; set; } = string.Empty;
+    public string Tipo { get; set; } = string.Empty;
+}
+
+public sealed class EpicrisisEvolucionDto
+{
+    public int Numero { get; set; }
+    public DateTime Fecha { get; set; }
+    public string Medico { get; set; } = string.Empty;
+    public string Descripcion { get; set; } = string.Empty;
+    public string Estado { get; set; } = string.Empty;
+}
+
+public sealed class EpicrisisSignoDto
+{
+    public DateTime FechaHora { get; set; }
+    public string Temperatura { get; set; } = string.Empty;
+    public string FrecuenciaCardiaca { get; set; } = string.Empty;
+    public string FrecuenciaRespiratoria { get; set; } = string.Empty;
+    public string Presion { get; set; } = string.Empty;
+    public string Peso { get; set; } = string.Empty;
+    public string Observacion { get; set; } = string.Empty;
+}
+
+public sealed class EpicrisisExamenDto
+{
+    public string Area { get; set; } = string.Empty;
+    public DateTime Fecha { get; set; }
+    public string Nombre { get; set; } = string.Empty;
+    public string Estado { get; set; } = string.Empty;
+    public string Observacion { get; set; } = string.Empty;
+}
+
+public sealed class EpicrisisCirugiaDto
+{
+    public DateTime? Fecha { get; set; }
+    public string Procedimiento { get; set; } = string.Empty;
+    public string Cirujano { get; set; } = string.Empty;
+    public string Anestesiologo { get; set; } = string.Empty;
+    public string Hallazgos { get; set; } = string.Empty;
+    public string Estado { get; set; } = string.Empty;
+}
+
+public sealed class EpicrisisResumenCompletoDto
+{
+    public int IdOrden { get; set; }
+    public int Nhcl { get; set; }
+    public string PacienteNombre { get; set; } = string.Empty;
+    public string Especie { get; set; } = string.Empty;
+    public string Raza { get; set; } = string.Empty;
+    public string Sexo { get; set; } = string.Empty;
+    public string PropietarioNombre { get; set; } = string.Empty;
+    public string PropietarioCedula { get; set; } = string.Empty;
+    public string PropietarioTelefono { get; set; } = string.Empty;
+    public DateTime? FechaOrden { get; set; }
+    public IngresoHospitalizacionDto? Ingreso { get; set; }
+    public EpicrisisAnamnesisResumenDto? Anamnesis { get; set; }
+    public List<EpicrisisDiagnosticoDto> Diagnosticos { get; set; } = [];
+    public List<EpicrisisEvolucionDto> Evoluciones { get; set; } = [];
+    public List<EpicrisisSignoDto> SignosVitales { get; set; } = [];
+    public List<AplicacionClinicaOrdenDto> Medicaciones { get; set; } = [];
+    public List<EpicrisisExamenDto> Examenes { get; set; } = [];
+    public List<EpicrisisCirugiaDto> Cirugias { get; set; } = [];
+    public List<string> RecetaAlta { get; set; } = [];
+    public List<EpicrisisFichaItemDto> FichaHospitalizacion { get; set; } = [];
+    public List<EpicrisisNotaDto> Notas { get; set; } = [];
+    public List<EpicrisisBalanceDto> BalanceHidrico { get; set; } = [];
+    public List<EpicrisisProtocoloDto> Protocolos { get; set; } = [];
+    public EpicrisisAltaDto? Alta { get; set; }
+    public string MedicoTratante { get; set; } = string.Empty;
+    public int? DiasEstancia { get; set; }
+    /// <summary>Secciones que no se pudieron leer; el resto de la epicrisis se muestra igual.</summary>
+    public List<string> Advertencias { get; set; } = [];
+    /// <summary>
+    /// Lo registrado en los demás módulos, agrupado por campo de la epicrisis. Se calcula al leer y
+    /// no se guarda en vt_epicrisis, por eso no se puede borrar desde aquí: los campos de
+    /// <see cref="Epicrisis"/> solo guardan las notas que el médico agrega.
+    /// </summary>
+    public EpicrisisRegistradoDto Registrado { get; set; } = new();
+    public EpicrisisDto Epicrisis { get; set; } = new();
+}
+
+public sealed class EpicrisisDatoRegistradoDto
+{
+    public string Fuente { get; set; } = string.Empty;
+    public string Texto { get; set; } = string.Empty;
+}
+
+public sealed class EpicrisisRegistradoDto
+{
+    public List<EpicrisisDatoRegistradoDto> ResumenIngreso { get; set; } = [];
+    public List<EpicrisisDatoRegistradoDto> EvolucionHospitalaria { get; set; } = [];
+    public List<EpicrisisDatoRegistradoDto> ProcedimientosRealizados { get; set; } = [];
+    public List<EpicrisisDatoRegistradoDto> TratamientoIntrahospitalario { get; set; } = [];
+    public List<EpicrisisDatoRegistradoDto> Complicaciones { get; set; } = [];
+    public List<EpicrisisDatoRegistradoDto> IndicacionesAlta { get; set; } = [];
+    public List<EpicrisisDatoRegistradoDto> RecomendacionesDieta { get; set; } = [];
+}
+
+/// <summary>Fila con contenido de la ficha de hospitalización (medicación, alimentación o fluidoterapia).</summary>
+public sealed class EpicrisisFichaItemDto
+{
+    public string Bloque { get; set; } = string.Empty;
+    public int Hoja { get; set; }
+    public int Dia { get; set; }
+    public DateTime? Fecha { get; set; }
+    public string Descripcion { get; set; } = string.Empty;
+    public string Detalle { get; set; } = string.Empty;
+    public string Via { get; set; } = string.Empty;
+    public string Ritmo { get; set; } = string.Empty;
+    public int HorasMarcadas { get; set; }
+    public string Responsable { get; set; } = string.Empty;
+}
+
+public sealed class EpicrisisNotaDto
+{
+    public DateTime? Fecha { get; set; }
+    public string Hora { get; set; } = string.Empty;
+    public string Tipo { get; set; } = string.Empty;
+    public string Texto { get; set; } = string.Empty;
+    public string Responsable { get; set; } = string.Empty;
+}
+
+public sealed class EpicrisisBalanceDto
+{
+    public DateTime? Fecha { get; set; }
+    public string Ingresos { get; set; } = string.Empty;
+    public string Egresos { get; set; } = string.Empty;
+    public string Tipo { get; set; } = string.Empty;
+}
+
+public sealed class EpicrisisProtocoloDto
+{
+    public DateTime? Fecha { get; set; }
+    public string TipoCirugia { get; set; } = string.Empty;
+    public string Procedimiento { get; set; } = string.Empty;
+    public string Hallazgos { get; set; } = string.Empty;
+    public string Complicaciones { get; set; } = string.Empty;
+    public string Sintesis { get; set; } = string.Empty;
+    public int? DuracionMinutos { get; set; }
+}
+
+public sealed class EpicrisisAltaDto
+{
+    public DateTime? Fecha { get; set; }
+    public string CuidadosGenerales { get; set; } = string.Empty;
+    public string Permitido { get; set; } = string.Empty;
+    public string NoPermitido { get; set; } = string.Empty;
+    public string Dieta { get; set; } = string.Empty;
+    public string Medicacion { get; set; } = string.Empty;
+    public bool Fallecio { get; set; }
+    public DateTime? FechaFallecimiento { get; set; }
+    public string CausaFallecimiento { get; set; } = string.Empty;
+    public string ObservacionesFallecimiento { get; set; } = string.Empty;
+}

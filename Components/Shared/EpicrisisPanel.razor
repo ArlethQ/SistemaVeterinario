@@ -1,0 +1,386 @@
+@inject IHospitalizacionService HospitalizacionService
+@inject IReportExportService ReportService
+@inject FoliosEmpresaService Folios
+@inject SessionStateService Session
+@inject IJSRuntime JS
+
+@if (!string.IsNullOrWhiteSpace(_mensaje))
+{
+    <div class="alert @(_error ? "alert-danger" : "alert-success") py-2 small mb-3" role="status">@_mensaje</div>
+}
+
+@if (_cargando)
+{
+    <div class="d-flex align-items-center gap-2 text-primary py-3">
+        <div class="spinner-border spinner-border-sm" role="status"></div>
+        <span class="small fw-semibold">Recopilando historial completo de hospitalización...</span>
+    </div>
+}
+else if (_data is not null)
+{
+
+    <div class="ep-cabecera mb-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+            <div>
+                <div class="ep-titulo"><i class="bi bi-journal-medical me-2"></i>Epicrisis de hospitalización</div>
+                <div class="ep-paciente">@_data.PacienteNombre</div>
+                <div class="d-flex flex-wrap gap-1 mt-1">
+                    <span class="ep-chip">Orden #@_folioOrden</span>
+                    <span class="ep-chip">NHCL #@_folioNhcl</span>
+                    @foreach (var dato in new[] { _data.Especie, _data.Raza, _data.Sexo }.Where(x => !string.IsNullOrWhiteSpace(x)))
+                    {
+                        <span class="ep-chip">@dato</span>
+                    }
+                </div>
+                <div class="small text-muted mt-2">
+                    <i class="bi bi-person me-1"></i>@_data.PropietarioNombre
+                    @if (!string.IsNullOrWhiteSpace(_data.PropietarioCedula)) { <span> · @_data.PropietarioCedula</span> }
+                    @if (!string.IsNullOrWhiteSpace(_data.PropietarioTelefono)) { <span> · <i class="bi bi-telephone"></i> @_data.PropietarioTelefono</span> }
+                </div>
+            </div>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CargarAsync" disabled="@_guardando">
+                    <i class="bi bi-arrow-clockwise me-1"></i>Actualizar
+                </button>
+                <button type="button" class="btn btn-sm btn-danger app-doc-action app-doc-pdf" @onclick="DescargarPdfAsync" disabled="@_generandoPdf">
+                    <i class="bi bi-file-earmark-pdf me-1"></i>@(_generandoPdf ? "Generando PDF..." : "Descargar PDF")
+                </button>
+            </div>
+        </div>
+        <div class="ep-indicadores mt-3">
+            <div><span>Ingreso</span><strong>@((_data.Ingreso?.FechaIngreso ?? _data.FechaOrden)?.ToString("dd/MM/yyyy HH:mm") ?? "—")</strong></div>
+            <div><span>Días de estancia</span><strong>@(_data.DiasEstancia?.ToString() ?? "—")</strong></div>
+            <div><span>Jaula</span><strong>@(string.IsNullOrWhiteSpace(_data.Ingreso?.UbicacionJaula) ? "—" : _data.Ingreso!.UbicacionJaula)</strong></div>
+            <div><span>Médico tratante</span><strong>@(string.IsNullOrWhiteSpace(_data.MedicoTratante) ? "—" : _data.MedicoTratante)</strong></div>
+            <div><span>Alta</span><strong>@(_data.Alta is null ? "Sin formulario" : _data.Alta.Fallecio ? "Fallecido" : $"{_data.Alta.Fecha:dd/MM/yyyy}")</strong></div>
+        </div>
+    </div>
+
+    @if (_data.Advertencias.Count > 0)
+    {
+        <div class="alert alert-warning py-2 small mb-3">
+            <i class="bi bi-exclamation-triangle me-1"></i>
+            No se pudieron leer estas secciones: <strong>@string.Join(", ", _data.Advertencias)</strong>. El resto de la epicrisis está completo.
+        </div>
+    }
+
+    <div class="ep-aviso mb-3">
+        <i class="bi bi-lock-fill"></i>
+        <div>
+            Los recuadros grises muestran lo registrado en los demás módulos (ficha médica, hospitalización, quirófano, exámenes y alta).
+            Son <strong>solo lectura</strong> y se actualizan solos; si algo está mal, se corrige en su módulo. Aquí solo se agregan las notas del médico.
+        </div>
+    </div>
+
+    <div class="card border-0 shadow-sm mb-3">
+        <div class="card-body">
+            <div class="ep-seccion-titulo mb-2"><i class="bi bi-box-arrow-right me-1"></i>Datos de egreso</div>
+            <div class="row g-3">
+                <div class="col-md-6 col-xl-3">
+                    <label class="form-label small fw-semibold">Condición de egreso</label>
+                    <select class="form-select form-select-sm ep-condicion ep-condicion-@ClaseCondicion" @bind="_data.Epicrisis.CondicionEgreso">
+                        <option value="Estable">Estable</option>
+                        <option value="Mejorado">Mejorado</option>
+                        <option value="Reservado">Pronóstico reservado</option>
+                        <option value="Crítico">Crítico</option>
+                        <option value="Alta voluntaria">Alta voluntaria</option>
+                        <option value="Fallecido">Fallecido</option>
+                    </select>
+                </div>
+                <div class="col-md-6 col-xl-3">
+                    <label class="form-label small fw-semibold">Fecha y hora de egreso</label>
+                    <input type="datetime-local" class="form-control form-control-sm" @bind="_data.Epicrisis.FechaEgreso" />
+                    @if (_data.Epicrisis.FechaEgreso is null)
+                    {
+                        <div class="form-text">Vacío mientras el paciente sigue hospitalizado.</div>
+                    }
+                </div>
+                <div class="col-md-6 col-xl-3">
+                    <label class="form-label small fw-semibold">Próximo control</label>
+                    <input type="datetime-local" class="form-control form-control-sm" @bind="_data.Epicrisis.ProximoControl" />
+                </div>
+                <div class="col-md-6 col-xl-3">
+                    <label class="form-label small fw-semibold">Médico responsable</label>
+                    <input type="text" class="form-control form-control-sm" maxlength="150" @bind="_data.Epicrisis.MedicoResponsable" />
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-3">
+        @foreach (var s in Secciones())
+        {
+            <div class="col-xl-6">
+                <div class="ep-seccion h-100">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <div class="ep-seccion-titulo"><span class="ep-numero">@s.Numero</span>@s.Titulo</div>
+                        @if (s.Registrado is not null)
+                        {
+                            <span class="badge rounded-pill @(s.Registrado.Count > 0 ? "text-bg-primary" : "text-bg-light border")">@s.Registrado.Count registro(s)</span>
+                        }
+                    </div>
+
+                    @if (s.Registrado is not null)
+                    {
+                        <div class="ep-registrado">
+                            <div class="ep-registrado-etiqueta"><i class="bi bi-lock-fill me-1"></i>Registrado en el sistema · solo lectura</div>
+                            @if (s.Registrado.Count == 0)
+                            {
+                                <div class="text-muted fst-italic">Sin registros en los demás módulos.</div>
+                            }
+                            else
+                            {
+                                <ul class="ep-lista">
+                                    @foreach (var item in s.Registrado)
+                                    {
+                                        <li><span class="ep-fuente">@item.Fuente</span><span class="ep-texto">@item.Texto</span></li>
+                                    }
+                                </ul>
+                            }
+                        </div>
+                    }
+
+                    <label class="form-label small fw-semibold mt-2 mb-1"><i class="bi bi-pencil-square me-1"></i>@(s.Registrado is null ? "Texto del médico" : "Notas del médico (opcional)")</label>
+                    <textarea class="form-control form-control-sm" rows="3" placeholder="@s.Ayuda"
+                              value="@s.Obtener()" @oninput="e => s.Asignar(e.Value?.ToString() ?? string.Empty)"></textarea>
+                </div>
+            </div>
+        }
+    </div>
+
+    <div class="ep-acciones mb-3">
+        <span class="small text-muted"><i class="bi bi-info-circle me-1"></i>Se guardan los datos de egreso y las notas del médico.</span>
+        <SaveButton class="btn btn-primary px-4" Disabled="@_guardando" OnClick="GuardarAsync">
+            @(_guardando ? "Guardando..." : "Guardar epicrisis")
+        </SaveButton>
+    </div>
+
+    <div class="card border-0 shadow-sm mb-3">
+        <div class="card-header bg-white fw-bold small text-secondary">
+            <i class="bi bi-hospital me-1"></i> Detalle de la hospitalización
+        </div>
+        <div class="card-body small">
+            <h6 class="fw-bold text-primary small mb-1">Ficha de hospitalización (@_data.FichaHospitalizacion.Count)</h6>
+            @if (_data.FichaHospitalizacion.Count == 0)
+            {
+                <p class="text-muted mb-0">Sin medicación, alimentación ni fluidoterapia registradas en la ficha.</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-sm table-bordered align-middle mb-0">
+                        <thead class="table-light">
+                            <tr><th>Hoja / día</th><th>Tipo</th><th>Indicación</th><th>Dosis / volumen</th><th>Vía</th><th>Frecuencia</th><th class="text-center">Horas marcadas</th><th>Responsable</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var f in _data.FichaHospitalizacion)
+                            {
+                                <tr>
+                                    <td class="text-nowrap">Hoja @f.Hoja · Día @f.Dia @(f.Fecha is DateTime fd ? $"({fd:dd/MM})" : "")</td>
+                                    <td>@f.Bloque</td>
+                                    <td>@f.Descripcion</td>
+                                    <td>@f.Detalle</td>
+                                    <td>@f.Via</td>
+                                    <td>@f.Ritmo</td>
+                                    <td class="text-center">@f.HorasMarcadas</td>
+                                    <td>@f.Responsable</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+
+            <div class="row g-3 mt-1">
+                <div class="col-md-6">
+                    <h6 class="fw-bold text-primary small mb-1">Notas y observaciones del personal (@_data.Notas.Count)</h6>
+                    @if (_data.Notas.Count == 0) { <p class="text-muted mb-0">Sin notas registradas.</p> }
+                    else
+                    {
+                        <ul class="mb-0 ps-3" style="max-height:220px;overflow:auto">
+                            @foreach (var n in _data.Notas)
+                            {
+                                <li><strong>@n.Fecha?.ToString("dd/MM") @n.Hora</strong> <span class="badge bg-light text-dark border">@n.Tipo</span> @n.Texto @(string.IsNullOrWhiteSpace(n.Responsable) ? "" : $"({n.Responsable})")</li>
+                            }
+                        </ul>
+                    }
+                </div>
+                <div class="col-md-6">
+                    <h6 class="fw-bold text-primary small mb-1">Formulario de alta</h6>
+                    @if (_data.Alta is null) { <p class="text-muted mb-0">Aún no se ha llenado el formulario de alta.</p> }
+                    else
+                    {
+                        <div style="white-space:pre-line">
+                            @if (_data.Alta.Fallecio)
+                            {
+                                <div class="text-danger fw-semibold">Paciente fallecido @_data.Alta.FechaFallecimiento?.ToString("dd/MM/yyyy HH:mm") @(string.IsNullOrWhiteSpace(_data.Alta.CausaFallecimiento) ? "" : $"· Causa: {_data.Alta.CausaFallecimiento}")</div>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(_data.Alta.CuidadosGenerales)) { <div><strong>Cuidados:</strong> @_data.Alta.CuidadosGenerales</div> }
+                            @if (!string.IsNullOrWhiteSpace(_data.Alta.Permitido)) { <div><strong>Permitido:</strong> @_data.Alta.Permitido</div> }
+                            @if (!string.IsNullOrWhiteSpace(_data.Alta.NoPermitido)) { <div><strong>No permitido:</strong> @_data.Alta.NoPermitido</div> }
+                            @if (!string.IsNullOrWhiteSpace(_data.Alta.Dieta)) { <div><strong>Dieta:</strong> @_data.Alta.Dieta</div> }
+                            @if (!string.IsNullOrWhiteSpace(_data.Alta.Medicacion)) { <div><strong>Medicación:</strong> @_data.Alta.Medicacion</div> }
+                        </div>
+                    }
+                </div>
+                @if (_data.Protocolos.Count > 0)
+                {
+                    <div class="col-md-6">
+                        <h6 class="fw-bold text-primary small mb-1">Protocolo quirúrgico (@_data.Protocolos.Count)</h6>
+                        <ul class="mb-0 ps-3">
+                            @foreach (var pq in _data.Protocolos)
+                            {
+                                <li>
+                                    <strong>@pq.Fecha?.ToString("dd/MM/yyyy")</strong> @pq.TipoCirugia @pq.Procedimiento
+                                    @(pq.DuracionMinutos is int min ? $"({min} min)" : "")
+                                    @if (!string.IsNullOrWhiteSpace(pq.Hallazgos)) { <div class="text-muted">Hallazgos: @pq.Hallazgos</div> }
+                                    @if (!string.IsNullOrWhiteSpace(pq.Complicaciones)) { <div class="text-muted">Complicaciones: @pq.Complicaciones</div> }
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                }
+                @if (_data.BalanceHidrico.Count > 0 || _data.SignosVitales.Count > 0)
+                {
+                    <div class="col-md-6">
+                        <h6 class="fw-bold text-primary small mb-1">Enfermería: signos vitales y balance hídrico</h6>
+                        <ul class="mb-0 ps-3" style="max-height:220px;overflow:auto">
+                            @foreach (var s in _data.SignosVitales.TakeLast(8).Reverse())
+                            {
+                                <li><strong>@s.FechaHora.ToString("dd/MM HH:mm")</strong> T° @s.Temperatura · FC @s.FrecuenciaCardiaca · FR @s.FrecuenciaRespiratoria @(string.IsNullOrWhiteSpace(s.Presion) ? "" : $"· PA {s.Presion}")</li>
+                            }
+                            @foreach (var b in _data.BalanceHidrico)
+                            {
+                                <li><strong>@b.Fecha?.ToString("dd/MM")</strong> Balance: ingresos @b.Ingresos · egresos @b.Egresos @b.Tipo</li>
+                            }
+                        </ul>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public int IdOrden { get; set; }
+    [Parameter] public int Nhcl { get; set; }
+
+    /// <summary>Campo de la epicrisis: lo registrado en otros módulos (fijo) y la nota editable del médico.</summary>
+    private sealed record SeccionEpicrisis(int Numero, string Titulo, string Ayuda,
+        List<EpicrisisDatoRegistradoDto>? Registrado, Func<string> Obtener, Action<string> Asignar);
+
+    private IEnumerable<SeccionEpicrisis> Secciones()
+    {
+        var ep = _data!.Epicrisis;
+        var reg = _data.Registrado;
+        yield return new(1, "Resumen de ingreso", "Estado clínico al ingresar, hallazgos que no constan arriba...",
+            reg.ResumenIngreso, () => ep.ResumenIngreso, v => ep.ResumenIngreso = v);
+        yield return new(2, "Evolución hospitalaria", "Síntesis de la respuesta clínica durante la estancia...",
+            reg.EvolucionHospitalaria, () => ep.EvolucionHospitalaria, v => ep.EvolucionHospitalaria = v);
+        yield return new(3, "Procedimientos realizados", "Cateterismo, sondajes, curaciones u otros procedimientos...",
+            reg.ProcedimientosRealizados, () => ep.ProcedimientosRealizados, v => ep.ProcedimientosRealizados = v);
+        yield return new(4, "Tratamiento intrahospitalario", "Resumen terapéutico o ajustes de dosis...",
+            reg.TratamientoIntrahospitalario, () => ep.TratamientoIntrahospitalario, v => ep.TratamientoIntrahospitalario = v);
+        yield return new(5, "Complicaciones y eventos", "Ninguna / detalle de complicaciones durante la estancia...",
+            reg.Complicaciones, () => ep.Complicaciones, v => ep.Complicaciones = v);
+        yield return new(6, "Indicaciones al alta", "Reposo, cuidados de herida, signos de alarma...",
+            reg.IndicacionesAlta, () => ep.IndicacionesAlta, v => ep.IndicacionesAlta = v);
+        yield return new(7, "Dieta y cuidados en casa", "Tipo de alimento, cantidades, restricciones...",
+            reg.RecomendacionesDieta, () => ep.RecomendacionesDieta, v => ep.RecomendacionesDieta = v);
+        yield return new(8, "Observaciones adicionales", "Cualquier otra información para el tutor o el próximo control...",
+            null, () => ep.ObservacionesAdicionales, v => ep.ObservacionesAdicionales = v);
+    }
+
+    private string ClaseCondicion => _data?.Epicrisis.CondicionEgreso switch
+    {
+        "Estable" or "Mejorado" => "ok",
+        "Reservado" or "Alta voluntaria" => "alerta",
+        "Crítico" or "Fallecido" => "grave",
+        _ => "ok"
+    };
+
+    private EpicrisisResumenCompletoDto? _data;
+    private bool _cargando, _guardando, _generandoPdf, _error;
+    private string? _mensaje;
+    private string _folioOrden = string.Empty;
+    private string _folioNhcl = string.Empty;
+    private int _ultimoOrdenCargado;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (IdOrden > 0 && IdOrden != _ultimoOrdenCargado)
+        {
+            _ultimoOrdenCargado = IdOrden;
+            await CargarAsync();
+        }
+    }
+
+    private async Task CargarAsync()
+    {
+        if (IdOrden <= 0) return;
+        _cargando = true;
+        _mensaje = null;
+        _error = false;
+        try
+        {
+            _data = await HospitalizacionService.ObtenerEpicrisisCompletaAsync(IdOrden, Nhcl);
+            _folioOrden = await Folios.MostrarAsync("ORDEN", IdOrden);
+            _folioNhcl = await Folios.MostrarAsync("NHCL", _data.Nhcl > 0 ? _data.Nhcl : Nhcl);
+        }
+        catch (Exception ex)
+        {
+            _error = true;
+            _mensaje = $"No se pudo cargar la epicrisis: {ex.Message}";
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private async Task GuardarAsync()
+    {
+        if (_data is null || _guardando) return;
+        _guardando = true;
+        _mensaje = null;
+        _error = false;
+        try
+        {
+            var ok = await HospitalizacionService.GuardarEpicrisisAsync(_data.Epicrisis, Session.IdUser);
+            _error = !ok;
+            _mensaje = ok ? "Epicrisis guardada correctamente." : "No se pudo guardar la epicrisis.";
+        }
+        catch (Exception ex)
+        {
+            _error = true;
+            _mensaje = $"Error al guardar epicrisis: {ex.Message}";
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+
+    private async Task DescargarPdfAsync()
+    {
+        if (_data is null || _generandoPdf) return;
+        _generandoPdf = true;
+        _mensaje = null;
+        try
+        {
+            await HospitalizacionService.GuardarEpicrisisAsync(_data.Epicrisis, Session.IdUser);
+            _data = await HospitalizacionService.ObtenerEpicrisisCompletaAsync(IdOrden, Nhcl);
+            var pdfBytes = await ReportService.GenerarEpicrisisPdfAsync(_data);
+            await JS.InvokeVoidAsync("descargarArchivoBase64", $"Epicrisis_Orden_{_folioOrden}.pdf", "application/pdf", Convert.ToBase64String(pdfBytes));
+        }
+        catch (Exception ex)
+        {
+            _error = true;
+            _mensaje = $"Error al generar PDF de epicrisis: {ex.Message}";
+        }
+        finally
+        {
+            _generandoPdf = false;
+        }
+    }
+}

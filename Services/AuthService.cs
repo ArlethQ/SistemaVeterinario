@@ -635,6 +635,7 @@ public class AuthService : IAuthService
                 (303, 'Signos y balance hídrico', 4, 'kardex/signos'),
                 (401, 'Ficha de hospitalización', 4, 'hospitalizacion/ficha'),
                 (403, 'Transfusiones sanguíneas', 4, 'hospitalizacion/fichas-complementarias'),
+                (404, 'Epicrisis', 4, 'hospitalizacion/epicrisis'),
                 (404, 'Calculadora de infusiones', 4, 'hospitalizacion/calculadora-infusiones'),
                 (503, 'Pausa de seguridad', 5, 'quirofano/pausa-seguridad'),
                 (504, 'Monitorización de anestesia', 5, 'quirofano/monitorizacion-anestesia'),
@@ -645,7 +646,7 @@ public class AuthService : IAuthService
                 (604, 'Evolución médica', 4, 'consulta/evoluciones'),
                 (605, 'Recetario médico', 6, 'consulta/recetario'),
                 (606, 'Recetas sin orden', 6, 'consulta/recetario/sin-orden'),
-                (607, 'Consentimientos y alta', 6, 'consulta/autorizaciones'),
+                (607, 'Consentimientos y alta', 4, 'consulta/autorizaciones'),
                 (608, 'Seguimiento clínico', 6, 'seguimiento/clinico'),
                 (609, 'Expediente / Lotes fichas', 6, 'consulta/imprimir-fichas'),
                 (610, 'Historial del paciente', 6, 'consulta/historial'),
@@ -957,10 +958,11 @@ public class AuthService : IAuthService
     private const int EmpresaRolesHistoricos = 1_000_001;
 
     private const string RolPredeterminadoSql = """
-        (ISNULL(r.tipuser_es_superadmin, 0) = 1 OR r.tipuser_numero IN (1, 2, 4, 11, 12)
+        (ISNULL(r.tipuser_es_superadmin, 0) = 1 OR r.tipuser_numero IN (1, 2, 4, 11, 12, 14)
          OR (r.idEmpresa IS NULL AND (
          UPPER(r.tipuser_descripcion) LIKE '%CAJER%'
          OR UPPER(RTRIM(r.tipuser_descripcion)) = 'CAJA'
+         OR UPPER(r.tipuser_descripcion) LIKE '%CONTADOR%'
          OR UPPER(r.tipuser_descripcion) LIKE '%AUXILIAR%'
          OR UPPER(r.tipuser_descripcion) LIKE '%ENFERMER%'
          OR UPPER(r.tipuser_descripcion) LIKE '%RECEP%')))
@@ -1858,25 +1860,26 @@ public class AuthService : IAuthService
 
         // Atención clínica
         AddItem("ATENCIÓN CLÍNICA", "seccion", "0");
+        var consulta = AddItem("Consulta e historia", "", "0");
+        AddItem("Anamnesis", "consulta/fichamedica", consulta);
+        AddItem("Apuntes a historias", "consulta/historial/apuntes", consulta);
+        AddItem("Recetario médico", "consulta/recetario", consulta);
+        AddItem("Expediente / Lotes fichas", "consulta/imprimir-fichas", consulta);
+
         var hosp = AddItem("Hospitalización 24h", "", "0");
         AddItem("Bandeja de órdenes", "kardex/ordenes", hosp);
         AddItem("Signos y balance hídrico", "kardex/signos", hosp);
         AddItem("Evolución médica", "consulta/evoluciones", hosp);
         AddItem("Ficha de hospitalización y Monitoreo", "hospitalizacion/ficha-actualizada", hosp);
         AddItem("Transfusiones sanguíneas", "hospitalizacion/fichas-complementarias", hosp);
+        AddItem("Epicrisis", "hospitalizacion/epicrisis", hosp);
+        AddItem("Consentimientos y alta", "consulta/autorizaciones", hosp);
 
         var quirofano = AddItem("Quirófano y anestesia", "", "0");
         AddItem("Pausa de seguridad", "quirofano/pausa-seguridad", quirofano);
         AddItem("Monitorización de anestesia", "quirofano/monitorizacion-anestesia", quirofano);
         AddItem("Protocolo quirúrgico", "quirofano/protocolo", quirofano);
         AddItem("Recuperación postanestésica", "quirofano/recuperacion", quirofano);
-
-        var consulta = AddItem("Consulta e historia", "", "0");
-        AddItem("Anamnesis", "consulta/fichamedica", consulta);
-        AddItem("Apuntes a historias", "consulta/historial/apuntes", consulta);
-        AddItem("Recetario médico", "consulta/recetario", consulta);
-        AddItem("Consentimientos y alta", "consulta/autorizaciones", consulta);
-        AddItem("Expediente / Lotes fichas", "consulta/imprimir-fichas", consulta);
 
         AddItem("Farmacia y despacho", "farmacia", "0");
         // AddItem("Operaciones clínicas", "operaciones/clinicas", "0");

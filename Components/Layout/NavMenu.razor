@@ -96,6 +96,31 @@
             {
                 <span class="menu-section-label">Atención clínica</span>
 
+                @if (TieneAlguno(RutasConsulta))
+                {
+                    <details>
+                        <summary><MenuIcon Name="consultation" /><span>Consulta e historia</span><i>⌄</i></summary>
+                        <div class="submenu">
+                            @if (TienePermiso("consulta/fichamedica"))
+                            {
+                                <NavLink href="consulta/fichamedica">Anamnesis</NavLink>
+                            }
+                            @if (TienePermiso("consulta/historial/apuntes"))
+                            {
+                                <NavLink href="consulta/historial/apuntes">Apuntes a historias</NavLink>
+                            }
+                            @if (TienePermiso("consulta/recetario") || TienePermiso("consulta/recetario/sin-orden"))
+                            {
+                                <NavLink href="@(TienePermiso("consulta/recetario") ? "consulta/recetario" : "consulta/recetario/sin-orden")">Recetario médico</NavLink>
+                            }
+                            @if (TienePermiso("consulta/imprimir-fichas"))
+                            {
+                                <NavLink href="consulta/imprimir-fichas">Expediente / Lotes fichas</NavLink>
+                            }
+                        </div>
+                    </details>
+                }
+
                 @if (TieneAlguno(RutasHospitalizacion))
                 {
                     <details>
@@ -121,6 +146,14 @@
                             {
                                 <NavLink href="hospitalizacion/fichas-complementarias">Transfusiones sanguíneas</NavLink>
                             }
+                            @if (TienePermiso("hospitalizacion/epicrisis"))
+                            {
+                                <NavLink href="hospitalizacion/epicrisis">Epicrisis</NavLink>
+                            }
+                            @if (TienePermiso("consulta/autorizaciones"))
+                            {
+                                <NavLink href="consulta/autorizaciones">Consentimientos y alta</NavLink>
+                            }
                         </div>
                     </details>
                 }
@@ -145,35 +178,6 @@
                             @if (TienePermiso("quirofano/recuperacion"))
                             {
                                 <NavLink href="quirofano/recuperacion">Sala de recuperación</NavLink>
-                            }
-                        </div>
-                    </details>
-                }
-
-                @if (TieneAlguno(RutasConsulta))
-                {
-                    <details>
-                        <summary><MenuIcon Name="consultation" /><span>Consulta e historia</span><i>⌄</i></summary>
-                        <div class="submenu">
-                            @if (TienePermiso("consulta/fichamedica"))
-                            {
-                                <NavLink href="consulta/fichamedica">Anamnesis</NavLink>
-                            }
-                        @if (TienePermiso("consulta/historial/apuntes"))
-                            {
-                                <NavLink href="consulta/historial/apuntes">Apuntes a historias</NavLink>
-                            }
-                            @if (TienePermiso("consulta/recetario") || TienePermiso("consulta/recetario/sin-orden"))
-                            {
-                                <NavLink href="@(TienePermiso("consulta/recetario") ? "consulta/recetario" : "consulta/recetario/sin-orden")">Recetario médico</NavLink>
-                            }
-                            @if (TienePermiso("consulta/autorizaciones"))
-                            {
-                                <NavLink href="consulta/autorizaciones">Consentimientos y alta</NavLink>
-                            }
-                            @if (TienePermiso("consulta/imprimir-fichas"))
-                            {
-                                <NavLink href="consulta/imprimir-fichas">Expediente / Lotes fichas</NavLink>
                             }
                         </div>
                     </details>
@@ -820,7 +824,9 @@
         "kardex/signos",
         "consulta/evoluciones",
         "hospitalizacion/ficha",
-        "hospitalizacion/fichas-complementarias"
+        "hospitalizacion/fichas-complementarias",
+        "hospitalizacion/epicrisis",
+        "consulta/autorizaciones"
     ];
 
     private static readonly string[] RutasQuirofano =
@@ -837,7 +843,6 @@
         "consulta/historial/apuntes",
         "consulta/recetario",
         "consulta/recetario/sin-orden",
-        "consulta/autorizaciones",
         "consulta/imprimir-fichas"
     ];
 
