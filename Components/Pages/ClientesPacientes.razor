@@ -337,6 +337,7 @@
                                 <button type="button"
                                         title="@tab.Titulo"
                                         class="summary-sidebar-item @(activa ? "active" : "")"
+                                        aria-pressed="@(activa ? "true" : "false")"
                                         @onclick="() => CambiarPestanaResumenAsync(tab.Id)">
                                     <i class="bi @tab.Icono summary-sidebar-icon"></i>
                                     <span class="summary-sidebar-label">@tab.Titulo</span>
@@ -439,16 +440,6 @@
                                                 <i class="bi bi-telephone-fill me-1 text-success"></i> @(string.IsNullOrWhiteSpace(tutor?.PaMovil) ? (tutor?.PaTelefono ?? _mascotaResumen.ClienteTelefono) : tutor.PaMovil)
                                             </div>
                                         </div>
-                                    </div>
-
-                                    <div class="resumen-card mt-3">
-                                        <div class="resumen-card-header">
-                                            <span class="card-icon-bubble text-success bg-success-subtle">
-                                                <i class="bi bi-shield-check" aria-hidden="true"></i>
-                                            </span>
-                                            <h6 class="mb-0 fw-bold">Carnet de vacunas</h6>
-                                        </div>
-                                        <CarnetVacunasPaciente @key="_mascotaResumen.MasNhcl" Nhcl="@_mascotaResumen.MasNhcl" />
                                     </div>
 
                                     <!-- CUADRÍCULA DE 2 COLUMNAS: INFORMACIÓN GENERAL Y RECORDATORIOS -->
@@ -709,6 +700,12 @@
                                         </div>
                                     </div>
                                 </div>
+                    }
+                    else if (_pestanaResumenActiva == "carnet")
+                    {
+                        <CarnetVacunasPaciente @key="_mascotaResumen.MasNhcl"
+                                               Nhcl="@_mascotaResumen.MasNhcl"
+                                               NombrePaciente="@_mascotaResumen.MasNombre" />
                     }
                     else if (_pestanaResumenActiva is "resumen-clinico" or "crecimiento" or "apuntes" or "archivos" or "seguimiento")
                     {
@@ -1586,6 +1583,7 @@
     private readonly (string Id, string Icono, string Titulo, string Grupo)[] _pestanasResumen =
     [
         ("resumen", "bi-house", "Resumen", ""),
+        ("carnet", "bi-shield-check", "Carnet preventivo", ""),
         ("resumen-clinico", "bi-clipboard2-pulse", "Resumen Clínico", "HISTORIA CLÍNICA"),
         ("historial-ordenes", "bi-clock-history", "Historial de Órdenes", "HISTORIA CLÍNICA"),
         ("crecimiento", "bi-graph-up-arrow", "Curva de Crecimiento", "HISTORIA CLÍNICA"),

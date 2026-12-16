@@ -1,56 +1,125 @@
 @inject IConsultaExternaService ConsultaService
 @inject ILogger<CarnetVacunasPaciente> Logger
 
-@if (_cargando)
-{
-    <p class="text-muted small mb-0 p-3" role="status">Cargando vacunas…</p>
-}
-else if (_error)
-{
-    <div class="d-flex flex-wrap align-items-center gap-2 p-3">
-        <span class="text-danger small" role="alert">No se pudo cargar el carnet de vacunas.</span>
-        <button type="button" class="btn btn-sm btn-outline-primary" @onclick="CargarAsync">Reintentar</button>
-    </div>
-}
-else if (_vacunas.Count == 0)
-{
-    <p class="text-muted small mb-0 p-3">Esta mascota aún no tiene vacunas registradas.</p>
-}
-else
-{
-    <div class="table-responsive" tabindex="0" role="region" aria-label="Vacunas aplicadas">
-        <table class="table table-hover align-middle mb-0 small">
-            <thead class="table-light">
-                <tr>
-                    <th scope="col">Vacuna</th>
-                    <th scope="col">Fecha de aplicación</th>
-                    <th scope="col">Próximo refuerzo</th>
-                    <th scope="col">Registrado por</th>
-                    <th scope="col">Observaciones</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var vacuna in _vacunas)
+<section class="carnet" aria-labelledby="carnet-titulo">
+    <header class="carnet-cabecera">
+        <span class="carnet-sello"><i class="bi bi-shield-check" aria-hidden="true"></i></span>
+        <div>
+            <h2 id="carnet-titulo">Carnet preventivo</h2>
+            <p>@NombrePaciente</p>
+        </div>
+    </header>
+
+    @if (_cargando)
+    {
+        <p class="carnet-estado" role="status">Cargando el carnet preventivo…</p>
+    }
+    else if (_error)
+    {
+        <div class="carnet-estado carnet-error">
+            <p role="alert">No se pudo cargar el carnet preventivo.</p>
+            <button type="button" class="btn btn-outline-primary btn-sm" @onclick="CargarAsync">Reintentar</button>
+        </div>
+    }
+    else if (_aplicaciones.Count == 0)
+    {
+        <p class="carnet-estado">Esta mascota aún no tiene aplicaciones preventivas registradas.</p>
+    }
+    else
+    {
+        var visibles = _filtro is TipoCarnet tipo
+            ? _aplicaciones.Where(a => a.Categoria == tipo).ToList()
+            : _aplicaciones;
+
+        <div class="carnet-filtros" role="group" aria-label="Filtrar aplicaciones">
+            <button type="button" class="carnet-filtro" aria-pressed="@(_filtro is null ? "true" : "false")" @onclick="() => _filtro = null">
+                Todas <span>@_aplicaciones.Count</span>
+            </button>
+            @foreach (var categoria in Categorias)
+            {
+                var cantidad = _aplicaciones.Count(a => a.Categoria == categoria.Tipo);
+                if (categoria.Tipo == TipoCarnet.Otro && cantidad == 0)
+                    continue;
+
+                <button type="button" class="carnet-filtro" aria-pressed="@(_filtro == categoria.Tipo ? "true" : "false")" @onclick="() => _filtro = categoria.Tipo">
+                    @categoria.Filtro <span>@cantidad</span>
+                </button>
+            }
+        </div>
+
+        @if (visibles.Count == 0)
+        {
+            <p class="carnet-estado" role="status">No hay aplicaciones registradas de este tipo.</p>
+        }
+        else
+        {
+            <ul class="carnet-historial" aria-label="Historial de aplicaciones preventivas">
+                @foreach (var aplicacion in visibles)
                 {
-                    <tr @key="vacuna.VacunaId">
-                        <td class="fw-semibold">@(string.IsNullOrWhiteSpace(vacuna.NombreVacuna) ? "Vacuna sin nombre registrado" : vacuna.NombreVacuna)</td>
-                        <td class="text-nowrap">@vacuna.Fecha.ToString("dd/MM/yyyy")</td>
-                        <td class="text-nowrap">@(vacuna.FechaRevacunacion?.ToString("dd/MM/yyyy") ?? "Sin fecha")</td>
-                        <td>@vacuna.NombreMedico</td>
-                        <td class="text-break">@vacuna.ObservacionVacuna</td>
-                    </tr>
+                    var registro = aplicacion.Registro;
+                    var categoria = Categorias.First(c => c.Tipo == aplicacion.Categoria);
+                    <li class="carnet-registro" @key="registro.VacunaId">
+                        <div class="carnet-aplicacion">
+                            <span class="carnet-icono @categoria.Clase"><i class="bi @categoria.Icono" aria-hidden="true"></i></span>
+                            <div class="carnet-producto">
+                                <span class="carnet-tipo">
+                                    @(aplicacion.Categoria == TipoCarnet.Otro ? registro.Tipo.Trim() : categoria.Nombre)
+                                </span>
+                                <h3>@(string.IsNullOrWhiteSpace(registro.NombreVacuna) ? "Producto sin nombre registrado" : registro.NombreVacuna)</h3>
+                            </div>
+                        </div>
+
+                        <dl class="carnet-fechas">
+                            <div>
+                                <dt>Aplicación</dt>
+                                <dd>@registro.Fecha.ToString("dd/MM/yyyy")</dd>
+                            </div>
+                            <div>
+                                <dt>@(aplicacion.Categoria == TipoCarnet.Vacuna ? "Próximo refuerzo" : "Próxima aplicación")</dt>
+                                <dd class="@(registro.FechaRevacunacion.HasValue ? "carnet-fecha-programada" : "")">
+                                    @(registro.FechaRevacunacion?.ToString("dd/MM/yyyy") ?? "Sin fecha registrada")
+                                </dd>
+                            </div>
+                        </dl>
+
+                        @if (!string.IsNullOrWhiteSpace(registro.NombreMedico) || !string.IsNullOrWhiteSpace(registro.ObservacionVacuna))
+                        {
+                            <div class="carnet-detalles">
+                                @if (!string.IsNullOrWhiteSpace(registro.NombreMedico))
+                                {
+                                    <p><span>Registrado por</span> @registro.NombreMedico</p>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(registro.ObservacionVacuna))
+                                {
+                                    <p><span>Observaciones</span> @registro.ObservacionVacuna</p>
+                                }
+                            </div>
+                        }
+                    </li>
                 }
-            </tbody>
-        </table>
-    </div>
-}
+            </ul>
+        }
+    }
+</section>
 
 @code {
     [Parameter, EditorRequired] public int Nhcl { get; set; }
+    [Parameter, EditorRequired] public string NombrePaciente { get; set; } = string.Empty;
+
+    private enum TipoCarnet { Vacuna, Desparasitacion, AntiparasitarioExterno, Otro }
+
+    private static readonly (TipoCarnet Tipo, string Nombre, string Filtro, string Icono, string Clase)[] Categorias =
+    [
+        (TipoCarnet.Vacuna, "Vacunación", "Vacunas", "bi-shield-check", "es-vacuna"),
+        (TipoCarnet.Desparasitacion, "Desparasitación", "Desparasitación", "bi-capsule", "es-desparasitacion"),
+        (TipoCarnet.AntiparasitarioExterno, "Antiparasitario externo", "Antiparasitarios externos", "bi-droplet", "es-externo"),
+        (TipoCarnet.Otro, "Otro", "Otros", "bi-clipboard2-pulse", "es-otro")
+    ];
 
     private bool _cargando;
     private bool _error;
-    private List<VacunaPacienteDto> _vacunas = [];
+    private TipoCarnet? _filtro;
+    private List<(VacunaPacienteDto Registro, TipoCarnet Categoria)> _aplicaciones = [];
 
     protected override Task OnInitializedAsync() => CargarAsync();
 
@@ -58,24 +127,38 @@ else
     {
         _cargando = true;
         _error = false;
+
         try
         {
             var registros = await ConsultaService.ObtenerVacunasPacienteAsync(Nhcl);
-            _vacunas = registros
-                .Where(registro => string.IsNullOrWhiteSpace(registro.Tipo)
-                    || registro.Tipo.TrimStart().StartsWith("vacun", StringComparison.OrdinalIgnoreCase))
+            _aplicaciones = registros
                 .OrderByDescending(registro => registro.Fecha)
                 .ThenByDescending(registro => registro.VacunaId)
+                .Select(registro => (registro, Clasificar(registro.Tipo)))
                 .ToList();
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "No se pudo cargar el carnet de vacunas del paciente {Nhcl}.", Nhcl);
+            Logger.LogWarning(ex, "No se pudo cargar el carnet preventivo del paciente {Nhcl}.", Nhcl);
             _error = true;
         }
         finally
         {
             _cargando = false;
         }
+    }
+
+    private static TipoCarnet Clasificar(string? tipo)
+    {
+        var nombre = tipo?.Trim() ?? string.Empty;
+        if (nombre.Length == 0 || nombre.StartsWith("vacun", StringComparison.OrdinalIgnoreCase))
+            return TipoCarnet.Vacuna;
+        if (nombre.Contains("extern", StringComparison.OrdinalIgnoreCase))
+            return TipoCarnet.AntiparasitarioExterno;
+        if (nombre.StartsWith("desparasit", StringComparison.OrdinalIgnoreCase) ||
+            nombre.StartsWith("antiparasit", StringComparison.OrdinalIgnoreCase))
+            return TipoCarnet.Desparasitacion;
+
+        return TipoCarnet.Otro;
     }
 }
