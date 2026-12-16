@@ -89,7 +89,7 @@ public class PacienteMascotaDto
     public int MasRaza { get; set; } = 1;
     public string RazaDescripcion { get; set; } = string.Empty;
 
-    public int MasColor { get; set; } = 1;
+    public int MasColor { get; set; } = 1; 
     public string ColorDescripcion { get; set; } = string.Empty;
 
     public string MasOtros { get; set; } = string.Empty;
