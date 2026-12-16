@@ -37,23 +37,58 @@
                 else
                 {
                     <div class="roles-list-scroll">
-                        @foreach (var rol in RolesFiltrados)
+                        @{
+                            var rolesPredeterminados = RolesFiltrados.Where(r => r.EsPredeterminado).ToList();
+                            var rolesPersonalizados = RolesFiltrados.Where(r => !r.EsPredeterminado).ToList();
+                        }
+                        @if (rolesPredeterminados.Count > 0)
                         {
-                            <button type="button"
-                                    class="catalog-row @(rol.Id == _edit.Id ? "active" : "")"
-                                    disabled="@(_guardando || _cargando || _cargandoSeleccion)" @onclick="() => EditarAsync(rol)">
-                                <span>
-                                    <strong>@rol.Descripcion</strong>
-                                    <small>
-                                        @(rol.EsPredeterminado ? "Predeterminado" : "Eliminable")
-                                        @(rol.Id == 1 ? " · Acceso total" : "")
-                                        @(rol.Id == 2 ? " · Con especialidad médica" : "")
-                                        @(rol.Id == 11 || rol.Descripcion.Contains("Auxiliar", StringComparison.OrdinalIgnoreCase) || rol.Descripcion.Contains("Enfermer", StringComparison.OrdinalIgnoreCase) ? " · Rol clínico predeterminado" : "")
-                                        @(rol.EsCajero ? " · Rol financiero predeterminado" : "")
-                                    </small>
-                                </span>
-                                <i>@(rol.Id == _edit.Id ? "Seleccionado" : "Configurar")</i>
-                            </button>
+                            <div class="px-2 py-1 text-uppercase fw-bold text-primary" style="font-size: 0.72rem; letter-spacing: 0.06em;">
+                                Roles predeterminados (@rolesPredeterminados.Count)
+                            </div>
+                            @foreach (var rol in rolesPredeterminados)
+                            {
+                                <button type="button"
+                                        class="catalog-row @(rol.Id == _edit.Id ? "active" : "")"
+                                        disabled="@(_guardando || _cargando || _cargandoSeleccion)" @onclick="() => EditarAsync(rol)">
+                                    <span>
+                                        <strong>@rol.Descripcion</strong>
+                                        <small>
+                                            Predeterminado
+                                            @(rol.Id == 1 ? " · Acceso total" : "")
+                                            @(rol.Id == 2 ? " · Con especialidad médica" : "")
+                                            @(rol.Id == 11 || rol.Descripcion.Contains("Auxiliar", StringComparison.OrdinalIgnoreCase) || rol.Descripcion.Contains("Enfermer", StringComparison.OrdinalIgnoreCase) ? " · Rol clínico predeterminado" : "")
+                                            @(rol.EsCajero ? " · Rol financiero predeterminado" : "")
+                                            @(rol.EsContador ? " · Rol contable predeterminado" : "")
+                                        </small>
+                                    </span>
+                                    <i>@(rol.Id == _edit.Id ? "Seleccionado" : "Configurar")</i>
+                                </button>
+                            }
+                        }
+
+                        @if (rolesPredeterminados.Count > 0 && rolesPersonalizados.Count > 0)
+                        {
+                            <hr class="my-2" style="border-color: #cbd5e1;" />
+                        }
+
+                        @if (rolesPersonalizados.Count > 0)
+                        {
+                            <div class="px-2 py-1 text-uppercase fw-bold text-muted" style="font-size: 0.72rem; letter-spacing: 0.06em;">
+                                Roles personalizados (@rolesPersonalizados.Count)
+                            </div>
+                            @foreach (var rol in rolesPersonalizados)
+                            {
+                                <button type="button"
+                                        class="catalog-row @(rol.Id == _edit.Id ? "active" : "")"
+                                        disabled="@(_guardando || _cargando || _cargandoSeleccion)" @onclick="() => EditarAsync(rol)">
+                                    <span>
+                                        <strong>@rol.Descripcion</strong>
+                                        <small>Eliminable</small>
+                                    </span>
+                                    <i>@(rol.Id == _edit.Id ? "Seleccionado" : "Configurar")</i>
+                                </button>
+                            }
                         }
                     </div>
                 }
@@ -216,7 +251,10 @@
     private RolUsuarioModel _edit = new();
 
     private IEnumerable<RolUsuarioModel> RolesFiltrados =>
-        _roles.Where(r => string.IsNullOrWhiteSpace(_filtroRol) || r.Descripcion.Contains(_filtroRol, StringComparison.OrdinalIgnoreCase));
+        _roles
+            .Where(r => string.IsNullOrWhiteSpace(_filtroRol) || r.Descripcion.Contains(_filtroRol, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(r => r.EsPredeterminado)
+            .ThenBy(r => r.Id);
 
     private IReadOnlyList<PermisosNavegacion.DependenciaVista> DependenciasActivas =>
         PermisosNavegacion.ObtenerDependenciasSeleccionadas(_menus, _seleccionRolDirecta);

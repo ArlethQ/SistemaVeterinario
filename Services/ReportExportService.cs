@@ -63,6 +63,7 @@ public interface IReportExportService
     Task<byte[]> GenerarFallecidosExcel(List<PacienteFallecidoDto> fallecidos, DateTime desde, DateTime hasta);
     Task<byte[]> GenerarIStatPdfAsync(PacienteHeaderDto paciente, IStatDto istat, string? nombreMedico = null);
     Task<byte[]> GenerarFichasMedicasLotePdfAsync(PacienteHeaderDto paciente, List<FichaLoteItemDto> lote);
+    Task<byte[]> GenerarEpicrisisPdfAsync(EpicrisisResumenCompletoDto data);
     byte[] GenerarCodigoQrPng(string texto);
     Task<byte[]> GenerarReporteTiemposResumenPdfAsync(ReporteTiemposResultadoDto datos, DateTime desde, DateTime hasta, string sucursalTexto, string? profesionalTexto = null);
     Task<byte[]> GenerarReporteTiemposSeccionPdfAsync(ResumenEtapaDto seccion, IReadOnlyList<(OrdenTiempoInternoDto Orden, DateTime? Inicio, DateTime? Fin, TimeSpan Duracion, bool EnCurso, string Responsable)> filas, DateTime desde, DateTime hasta, string sucursalTexto);
@@ -4391,4 +4392,293 @@ public class ReportExportService : IReportExportService
         })).GeneratePdf();
     }
 
+    public async Task<byte[]> GenerarEpicrisisPdfAsync(EpicrisisResumenCompletoDto data)
+    {
+        var empresaNombre = "e-ForVets · Gestión Veterinaria";
+        var folioOrden = await _folios.MostrarAsync("ORDEN", data.IdOrden);
+        var folioNhcl = await _folios.MostrarAsync("NHCL", data.Nhcl);
+
+        return Document.Create(container => container.Page(page =>
+        {
+            page.Size(PageSizes.A4);
+            page.Margin(24);
+            page.DefaultTextStyle(x => x.FontSize(8.5f).FontColor("#1E293B"));
+
+            page.Header().Column(h =>
+            {
+                h.Item().Row(r =>
+                {
+                    r.RelativeItem().Column(c =>
+                    {
+                        c.Item().Text(empresaNombre).Bold().FontSize(13).FontColor("#0F172A");
+                        c.Item().Text("EPICRISIS CLÍNICA DE HOSPITALIZACIÓN").Bold().FontSize(10).FontColor("#0369A1");
+                    });
+                    r.ConstantItem(170).AlignRight().Column(c =>
+                    {
+                        c.Item().Text($"Orden #{folioOrden} · NHCL #{folioNhcl}").Bold().FontSize(9);
+                        c.Item().Text($"Emisión: {DateTime.Now:dd/MM/yyyy HH:mm}").FontSize(8).FontColor("#64748B");
+                    });
+                });
+                h.Item().PaddingTop(4).LineHorizontal(1).LineColor("#CBD5E1");
+            });
+
+            page.Content().PaddingTop(8).Column(col =>
+            {
+                col.Spacing(8);
+
+                void SeccionTitulo(string titulo)
+                {
+                    col.Item().Background("#E0F2FE").PaddingVertical(3).PaddingHorizontal(6)
+                        .Text(titulo).Bold().FontSize(9).FontColor("#0369A1");
+                }
+
+                // 1. Paciente y Propietario
+                SeccionTitulo("1. IDENTIFICACIÓN DEL PACIENTE Y PROPIETARIO");
+                col.Item().Border(0.5f).BorderColor("#CBD5E1").Padding(6).Column(c =>
+                {
+                    c.Item().Text($"Paciente: {data.PacienteNombre}   |   Especie/Raza: {data.Especie} / {data.Raza}   |   Sexo: {data.Sexo}");
+                    c.Item().Text($"Propietario: {data.PropietarioNombre}   |   Cédula/RUC: {data.PropietarioCedula}   |   Teléfono: {data.PropietarioTelefono}");
+                    var fechaIng = (data.Ingreso?.FechaIngreso is DateTime fi ? fi.ToString("dd/MM/yyyy HH:mm") : null)
+                        ?? data.FechaOrden?.ToString("dd/MM/yyyy HH:mm") ?? "—";
+                    var fechaEgr = data.Epicrisis.FechaEgreso?.ToString("dd/MM/yyyy HH:mm") ?? "En curso / Alta actual";
+                    c.Item().Text($"Ingreso: {fechaIng}   |   Egreso: {fechaEgr}   |   Condición de egreso: {data.Epicrisis.CondicionEgreso}");
+                    c.Item().Text($"Días de estancia: {data.DiasEstancia?.ToString() ?? "—"}   |   Jaula: {(string.IsNullOrWhiteSpace(data.Ingreso?.UbicacionJaula) ? "—" : data.Ingreso!.UbicacionJaula)}   |   Médico tratante: {(string.IsNullOrWhiteSpace(data.MedicoTratante) ? "—" : data.MedicoTratante)}");
+                    if (!string.IsNullOrWhiteSpace(data.Ingreso?.Indicaciones))
+                        c.Item().Text($"Indicaciones de ingreso: {data.Ingreso!.Indicaciones}");
+                    if (!string.IsNullOrWhiteSpace(data.Ingreso?.HidratacionFluidoterapia))
+                        c.Item().Text($"Hidratación / fluidoterapia de ingreso: {data.Ingreso!.HidratacionFluidoterapia}");
+                    if (!string.IsNullOrWhiteSpace(data.Ingreso?.DietaCuidados))
+                        c.Item().Text($"Dieta y cuidados de ingreso: {data.Ingreso!.DietaCuidados}");
+                });
+
+                // 2. Anamnesis e Ingreso
+                if (data.Anamnesis is not null || !string.IsNullOrWhiteSpace(data.Epicrisis.ResumenIngreso))
+                {
+                    SeccionTitulo("2. MOTIVO DE INGRESO Y ANAMNESIS INICIAL");
+                    col.Item().Border(0.5f).BorderColor("#CBD5E1").Padding(6).Column(c =>
+                    {
+                        c.Spacing(2);
+                        if (!string.IsNullOrWhiteSpace(data.Epicrisis.ResumenIngreso))
+                            c.Item().Text($"Nota del médico: {data.Epicrisis.ResumenIngreso}");
+                        if (data.Anamnesis is not null)
+                        {
+                            if (!string.IsNullOrWhiteSpace(data.Anamnesis.Motivo)) c.Item().Text($"Motivo principal: {data.Anamnesis.Motivo}");
+                            if (!string.IsNullOrWhiteSpace(data.Anamnesis.Anamnesis)) c.Item().Text($"Subjetivo (S): {data.Anamnesis.Anamnesis}");
+                            if (!string.IsNullOrWhiteSpace(data.Anamnesis.Objetivo)) c.Item().Text($"Objetivo (O): {data.Anamnesis.Objetivo}");
+                            if (!string.IsNullOrWhiteSpace(data.Anamnesis.Analisis)) c.Item().Text($"Análisis (A): {data.Anamnesis.Analisis}");
+                            if (!string.IsNullOrWhiteSpace(data.Anamnesis.Plan)) c.Item().Text($"Plan (P): {data.Anamnesis.Plan}");
+                            c.Item().Text($"Constantes de ingreso: Peso {data.Anamnesis.Peso} kg | T° {data.Anamnesis.Temperatura} °C | FC {data.Anamnesis.FrecuenciaCardiaca} lpm | FR {data.Anamnesis.FrecuenciaRespiratoria} rpm | Pronóstico: {data.Anamnesis.Pronostico}");
+                        }
+                    });
+                }
+
+                // 3. Diagnósticos
+                if (data.Diagnosticos.Count > 0)
+                {
+                    SeccionTitulo($"3. DIAGNÓSTICOS ({data.Diagnosticos.Count})");
+                    col.Item().Table(t =>
+                    {
+                        t.ColumnsDefinition(c => { c.ConstantColumn(65); c.RelativeColumn(); c.ConstantColumn(80); });
+                        t.Header(h =>
+                        {
+                            h.Cell().Background("#F1F5F9").Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text("Código").Bold();
+                            h.Cell().Background("#F1F5F9").Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text("Descripción").Bold();
+                            h.Cell().Background("#F1F5F9").Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text("Tipo").Bold();
+                        });
+                        foreach (var d in data.Diagnosticos)
+                        {
+                            t.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text(string.IsNullOrWhiteSpace(d.Codigo) ? "—" : d.Codigo);
+                            t.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text(d.Descripcion);
+                            t.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text(d.Tipo);
+                        }
+                    });
+                }
+
+                // 4. Evoluciones médicas
+                if (data.Evoluciones.Count > 0 || !string.IsNullOrWhiteSpace(data.Epicrisis.EvolucionHospitalaria))
+                {
+                    SeccionTitulo($"4. EVOLUCIÓN HOSPITALARIA ({data.Evoluciones.Count})");
+                    if (!string.IsNullOrWhiteSpace(data.Epicrisis.EvolucionHospitalaria))
+                        col.Item().Border(0.5f).BorderColor("#CBD5E1").Padding(6).Text($"Nota del médico: {data.Epicrisis.EvolucionHospitalaria}");
+                    if (data.Evoluciones.Count > 0)
+                    {
+                        col.Item().Table(t =>
+                        {
+                            t.ColumnsDefinition(c => { c.ConstantColumn(85); c.ConstantColumn(95); c.RelativeColumn(); });
+                            t.Header(h =>
+                            {
+                                h.Cell().Background("#F1F5F9").Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text("Fecha").Bold();
+                                h.Cell().Background("#F1F5F9").Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text("Médico").Bold();
+                                h.Cell().Background("#F1F5F9").Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text("Detalle clínico").Bold();
+                            });
+                            foreach (var ev in data.Evoluciones)
+                            {
+                                t.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text($"{ev.Fecha:dd/MM/yyyy HH:mm}");
+                                t.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text(ev.Medico);
+                                t.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text(ev.Descripcion);
+                            }
+                        });
+                    }
+                }
+
+                // 5. Signos Vitales
+                if (data.SignosVitales.Count > 0)
+                {
+                    SeccionTitulo($"5. MONITOREO DE SIGNOS VITALES ({data.SignosVitales.Count})");
+                    col.Item().Table(t =>
+                    {
+                        t.ColumnsDefinition(c =>
+                        {
+                            c.ConstantColumn(80); c.ConstantColumn(45); c.ConstantColumn(40);
+                            c.ConstantColumn(40); c.ConstantColumn(55); c.ConstantColumn(45); c.RelativeColumn();
+                        });
+                        t.Header(h =>
+                        {
+                            foreach (var lbl in new[] { "Fecha/Hora", "T°", "FC", "FR", "PAS", "Peso", "Observación" })
+                                h.Cell().Background("#F1F5F9").Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text(lbl).Bold().FontSize(7.5f);
+                        });
+                        foreach (var s in data.SignosVitales)
+                        {
+                            t.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text($"{s.FechaHora:dd/MM HH:mm}").FontSize(7.5f);
+                            t.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text(s.Temperatura).FontSize(7.5f);
+                            t.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text(s.FrecuenciaCardiaca).FontSize(7.5f);
+                            t.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text(s.FrecuenciaRespiratoria).FontSize(7.5f);
+                            t.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text(s.Presion).FontSize(7.5f);
+                            t.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text(s.Peso).FontSize(7.5f);
+                            t.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text(s.Observacion).FontSize(7.5f);
+                        }
+                    });
+                }
+
+                // 6. Medicación y Tratamiento Aplicado
+                if (data.Medicaciones.Count > 0 || !string.IsNullOrWhiteSpace(data.Epicrisis.TratamientoIntrahospitalario))
+                {
+                    SeccionTitulo($"6. MEDICACIÓN Y TRATAMIENTO INTRAHOSPITALARIO ({data.Medicaciones.Count})");
+                    if (!string.IsNullOrWhiteSpace(data.Epicrisis.TratamientoIntrahospitalario))
+                        col.Item().Border(0.5f).BorderColor("#CBD5E1").Padding(6).Text($"Nota del médico: {data.Epicrisis.TratamientoIntrahospitalario}");
+                    if (data.Medicaciones.Count > 0)
+                    {
+                        col.Item().Table(t =>
+                        {
+                            t.ColumnsDefinition(c => { c.ConstantColumn(75); c.RelativeColumn(2f); c.ConstantColumn(65); c.ConstantColumn(45); c.RelativeColumn(1.5f); });
+                            t.Header(h =>
+                            {
+                                foreach (var lbl in new[] { "Fecha/Hora", "Medicamento / Insumo", "Cantidad", "Vía", "Indicaciones / Responsable" })
+                                    h.Cell().Background("#F1F5F9").Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text(lbl).Bold().FontSize(7.5f);
+                            });
+                            foreach (var m in data.Medicaciones)
+                            {
+                                t.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text($"{m.FechaHora:dd/MM} {m.HoraAplicacion}").FontSize(7.5f);
+                                t.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text(m.NombreProducto).FontSize(7.5f);
+                                t.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text($"{m.Cantidad:0.##} {m.UnidadMedida}").FontSize(7.5f);
+                                t.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text(m.Via).FontSize(7.5f);
+                                t.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text($"{m.Indicaciones} ({m.Responsable})").FontSize(7.5f);
+                            }
+                        });
+                    }
+                }
+
+                // 6.1 Ficha de hospitalización (medicación, alimentación y fluidoterapia indicadas)
+                if (data.FichaHospitalizacion.Count > 0)
+                {
+                    SeccionTitulo($"FICHA DE HOSPITALIZACIÓN — INDICACIONES POR HOJA ({data.FichaHospitalizacion.Count})");
+                    col.Item().Table(t =>
+                    {
+                        t.ColumnsDefinition(c => { c.ConstantColumn(62); c.ConstantColumn(58); c.RelativeColumn(2f); c.RelativeColumn(1.3f); c.ConstantColumn(45); c.ConstantColumn(50); c.ConstantColumn(32); });
+                        t.Header(h =>
+                        {
+                            foreach (var lbl in new[] { "Hoja / día", "Tipo", "Indicación", "Dosis / volumen", "Vía", "Frecuencia", "Horas" })
+                                h.Cell().Background("#F1F5F9").Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text(lbl).Bold().FontSize(7.5f);
+                        });
+                        foreach (var f in data.FichaHospitalizacion)
+                        {
+                            t.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text($"H{f.Hoja} · D{f.Dia} {(f.Fecha is DateTime fd ? fd.ToString("dd/MM") : "")}").FontSize(7.5f);
+                            t.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text(f.Bloque).FontSize(7.5f);
+                            t.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text(f.Descripcion).FontSize(7.5f);
+                            t.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text(f.Detalle).FontSize(7.5f);
+                            t.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text(f.Via).FontSize(7.5f);
+                            t.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(3).Text(f.Ritmo).FontSize(7.5f);
+                            t.Cell().Border(0.5f).BorderColor("#CBD5E1").Padding(3).AlignCenter().Text(f.HorasMarcadas.ToString()).FontSize(7.5f);
+                        }
+                    });
+                }
+
+                // 6.2 Notas y observaciones del personal
+                if (data.Notas.Count > 0)
+                {
+                    SeccionTitulo($"NOTAS Y OBSERVACIONES DEL PERSONAL ({data.Notas.Count})");
+                    foreach (var n in data.Notas)
+                        col.Item().Text($"• {n.Fecha:dd/MM/yyyy} {n.Hora} [{n.Tipo}] {n.Texto}{(string.IsNullOrWhiteSpace(n.Responsable) ? "" : $" ({n.Responsable})")}").FontSize(8);
+                }
+
+                // 6.3 Balance hídrico
+                if (data.BalanceHidrico.Count > 0)
+                {
+                    SeccionTitulo($"BALANCE HÍDRICO ({data.BalanceHidrico.Count})");
+                    foreach (var b in data.BalanceHidrico)
+                        col.Item().Text($"• {b.Fecha:dd/MM/yyyy} — Ingresos: {b.Ingresos} | Egresos: {b.Egresos} {b.Tipo}").FontSize(8);
+                }
+
+                // 7. Exámenes y Cirugías
+                if (data.Examenes.Count > 0 || data.Cirugias.Count > 0 || data.Protocolos.Count > 0 || !string.IsNullOrWhiteSpace(data.Epicrisis.ProcedimientosRealizados))
+                {
+                    SeccionTitulo("7. EXÁMENES COMPLEMENTARIOS Y PROCEDIMIENTOS / CIRUGÍAS");
+                    if (!string.IsNullOrWhiteSpace(data.Epicrisis.ProcedimientosRealizados))
+                        col.Item().Border(0.5f).BorderColor("#CBD5E1").Padding(6).Text($"Nota del médico: {data.Epicrisis.ProcedimientosRealizados}");
+                    foreach (var ex in data.Examenes)
+                        col.Item().Text($"• [{ex.Area}] {ex.Fecha:dd/MM/yyyy} — {ex.Nombre} ({ex.Estado}) {ex.Observacion}").FontSize(8);
+                    foreach (var cir in data.Cirugias)
+                        col.Item().Text($"• [Cirugía] {cir.Fecha:dd/MM/yyyy} — {cir.Procedimiento} | Cirujano: {cir.Cirujano} | Anestesiólogo: {cir.Anestesiologo}").FontSize(8);
+                    foreach (var pq in data.Protocolos)
+                    {
+                        col.Item().Text($"• [Protocolo] {pq.Fecha:dd/MM/yyyy} — {pq.TipoCirugia} {pq.Procedimiento}{(pq.DuracionMinutos is int min ? $" ({min} min)" : "")}").FontSize(8);
+                        if (!string.IsNullOrWhiteSpace(pq.Hallazgos)) col.Item().PaddingLeft(10).Text($"Hallazgos: {pq.Hallazgos}").FontSize(8);
+                        if (!string.IsNullOrWhiteSpace(pq.Complicaciones)) col.Item().PaddingLeft(10).Text($"Complicaciones: {pq.Complicaciones}").FontSize(8);
+                    }
+                }
+
+                // 8. Indicaciones de Alta y Egreso
+                SeccionTitulo("8. CONDICIÓN DE EGRESO, INDICACIONES DE ALTA Y FIRMA");
+                col.Item().Border(0.5f).BorderColor("#CBD5E1").Padding(6).Column(c =>
+                {
+                    c.Spacing(3);
+                    if (!string.IsNullOrWhiteSpace(data.Epicrisis.Complicaciones))
+                        c.Item().Text($"Complicaciones (nota del médico): {data.Epicrisis.Complicaciones}");
+                    if (!string.IsNullOrWhiteSpace(data.Epicrisis.IndicacionesAlta))
+                        c.Item().Text($"Indicaciones al alta (nota del médico): {data.Epicrisis.IndicacionesAlta}");
+                    if (!string.IsNullOrWhiteSpace(data.Epicrisis.RecomendacionesDieta))
+                        c.Item().Text($"Dieta y cuidados en casa (nota del médico): {data.Epicrisis.RecomendacionesDieta}");
+                    if (data.Alta is { } alta)
+                    {
+                        if (alta.Fallecio)
+                            c.Item().Text($"Fallecimiento: {alta.FechaFallecimiento:dd/MM/yyyy HH:mm} {(string.IsNullOrWhiteSpace(alta.CausaFallecimiento) ? "" : $"— Causa: {alta.CausaFallecimiento}")}").Bold();
+                        if (!string.IsNullOrWhiteSpace(alta.CuidadosGenerales)) c.Item().Text($"Cuidados generales (formulario de alta): {alta.CuidadosGenerales}");
+                        if (!string.IsNullOrWhiteSpace(alta.Permitido)) c.Item().Text($"Permitido: {alta.Permitido}");
+                        if (!string.IsNullOrWhiteSpace(alta.NoPermitido)) c.Item().Text($"No permitido: {alta.NoPermitido}");
+                        if (!string.IsNullOrWhiteSpace(alta.Dieta)) c.Item().Text($"Dieta (formulario de alta): {alta.Dieta}");
+                        if (!string.IsNullOrWhiteSpace(alta.Medicacion)) c.Item().Text($"Medicación al alta (formulario): {alta.Medicacion}");
+                    }
+                    if (data.Epicrisis.ProximoControl.HasValue)
+                        c.Item().Text($"Próximo control sugerido: {data.Epicrisis.ProximoControl.Value:dd/MM/yyyy HH:mm}");
+                    if (data.RecetaAlta.Count > 0)
+                    {
+                        c.Item().PaddingTop(2).Text("Medicación prescrita al alta:").Bold();
+                        foreach (var r in data.RecetaAlta)
+                            c.Item().Text($"  - {r}").FontSize(8);
+                    }
+                    if (!string.IsNullOrWhiteSpace(data.Epicrisis.ObservacionesAdicionales))
+                        c.Item().Text($"Observaciones adicionales: {data.Epicrisis.ObservacionesAdicionales}");
+                    c.Item().PaddingTop(14).Text($"Médico responsable: {data.Epicrisis.MedicoResponsable}     |     Firma: _____________________________");
+                });
+            });
+
+            page.Footer().AlignCenter().Text(t =>
+            {
+                t.Span("Página ");
+                t.CurrentPageNumber();
+                t.Span(" de ");
+                t.TotalPages();
+            });
+        })).GeneratePdf();
+    }
 }
