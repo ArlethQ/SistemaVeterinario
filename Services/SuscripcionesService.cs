@@ -52,7 +52,7 @@ public sealed class CompraSuscripcion
 public sealed class SuscripcionesService(ISqlDataService db, PagoService pagos,
     NumericaBackOfficeService backOffice, ILogger<SuscripcionesService> logger)
 {
-    internal static bool PagoEnLineaHabilitado { get; } = false;
+    internal static bool PagoEnLineaHabilitado { get; } = true;
 
     private static readonly SemaphoreSlim SchemaLock = new(1,1);
     private static bool schemaReady;
