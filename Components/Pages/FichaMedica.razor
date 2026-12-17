@@ -109,6 +109,11 @@
         <p class="small text-primary" role="status">Historial seleccionado: @_mascotaConsultada.Descripcion</p>
     }
 
+    @if (FichaEditable && Ficha.MedOrden > 0 && Ficha.MedNhcl > 0)
+    {
+        <BorradorRegistro T="FichaMedicaCompletaDto" @ref="_borradorAnamnesis" @bind-Modelo="Ficha" Clave="@($"anamnesis/{Ficha.MedOrden}/{Ficha.MedNhcl}")" />
+    }
+
     @if (!ModoModal)
     {
         <div class="soap-orders" hidden="@(!_verHistorial)">
@@ -1609,6 +1614,7 @@
     private List<OrdenPacienteResumenDto> _historialOrdenes = [];
     private bool _errorHistorialOrdenes;
     private FichaMedicaCompletaDto Ficha { get; set; } = new();
+    private BorradorRegistro<FichaMedicaCompletaDto>? _borradorAnamnesis;
     private List<DiagnosticoCie10Dto> Diagnosticos { get; set; } = new();
     private List<CatalogoCie10ItemDto> ResultadosCie10 { get; set; } = new();
     private List<RecetaMedicamentoItemDto> RecetaItems { get; set; } = new();
@@ -2219,6 +2225,12 @@
     {
         if (!FichaEditable || Guardando)
             return;
+        if (_borradorAnamnesis?.PendientePorResolver == true)
+        {
+            EsError = true;
+            MensajeAlerta = "Hay un borrador pendiente: continúalo o descártalo antes de guardar.";
+            return;
+        }
 
         if (!await AdmisionService.PuedeConsultarOrdenAsync(IdOrden, Nhcl))
         {
@@ -2282,6 +2294,7 @@
         string msgDescarga = string.Empty;
         if (ok)
         {
+            if (_borradorAnamnesis is not null) await _borradorAnamnesis.ConfirmarGuardadoAsync();
             var resDesc = await ConsultaService.ConfirmarAplicadosConsultaAsync(ordenCerrada, idUser, Session.Localidad);
             if (!string.IsNullOrWhiteSpace(resDesc.Mensaje))
                 msgDescarga = $" {resDesc.Mensaje}";

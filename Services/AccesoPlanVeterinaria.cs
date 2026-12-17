@@ -7,7 +7,7 @@ public static class AccesoPlanVeterinaria
         "dashboard","mi-perfil","suscripciones","admision/clientes-pacientes","admision/ordenes","admision/citas",
         "gestion/recordatorios","consulta/fichamedica","consulta/historial","consulta/historial/apuntes",
         "consulta/recetario","consulta/recetario/sin-orden","consulta/imprimir-fichas","reportes/imprimir-fichas",
-        "administracion/catalogos","administracion/diagnosticos","administracion/productos","facturacion/productos",
+        "administracion/catalogos","administracion/diagnosticos","administracion/productos","administracion/servicios","facturacion/productos",
         "administracion/usuarios","administracion/roles","administracion/roles-permisos","administracion/bitacora",
         "administracion/localidades","facturacion/proformas","facturacion/nueva","facturas",
         "facturacion/configuracion/emisor","facturacion/configuracion/firma","emisor","firma",

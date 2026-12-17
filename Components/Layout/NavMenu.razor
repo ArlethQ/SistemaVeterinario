@@ -618,6 +618,10 @@
                             {
                                 <NavLink href="administracion/productos">Productos de la veterinaria</NavLink>
                             }
+                            @if (TienePermiso("administracion/servicios"))
+                            {
+                                <NavLink href="administracion/servicios">Servicios de la veterinaria</NavLink>
+                            }
                             @if (TienePermiso("administracion/localidades"))
                             {
                                 <NavLink href="administracion/localidades">Localidades y especialidades</NavLink>
@@ -965,6 +969,7 @@
         "administracion/catalogos-operativos",
         "administracion/diagnosticos",
         "administracion/productos",
+        "administracion/servicios",
         "administracion/localidades",
         "administracion/menus"
     ];

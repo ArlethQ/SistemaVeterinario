@@ -270,3 +270,26 @@
     font-size: .68rem;
     vertical-align: middle;
 }
+
+.rp-ordenable {
+    cursor: pointer;
+    user-select: none;
+}
+
+.rp-ordenable i {
+    font-size: .75rem;
+    opacity: .35;
+    margin-left: .2rem;
+}
+
+.rp-ordenable:hover {
+    color: #1d4ed8;
+}
+
+.rp-ordenable.activa {
+    color: #1d4ed8;
+}
+
+.rp-ordenable.activa i {
+    opacity: 1;
+}

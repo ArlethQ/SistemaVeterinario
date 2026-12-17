@@ -3681,7 +3681,7 @@ public class ReportExportService : IReportExportService
                     {
                         row.RelativeItem().Column(c =>
                         {
-                            c.Item().Text("REPORTE OFICIAL DE GASOMETRÍA Y ELECTROLITOS CLÍNICOS (i-STAT)").Bold().FontSize(10.5f).FontColor(Colors.Grey.Darken3);
+                            c.Item().Text("REPORTE OFICIAL DE GASOMETRÍA Y ELECTROLITOS CLÍNICOS").Bold().FontSize(10.5f).FontColor(Colors.Grey.Darken3);
                             c.Item().Text($"Fecha / Hora del Análisis: {istat.Fecha:dd/MM/yyyy HH:mm}   |   Registro #{Numero("ISTAT", istat.Id)}").FontSize(8.5f).FontColor(Colors.Grey.Darken2);
                         });
                         row.ConstantItem(50).Image(qrBytes);
@@ -3762,7 +3762,7 @@ public class ReportExportService : IReportExportService
                         r.RelativeItem(1.4f).Border(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(5).Column(c =>
                         {
                             c.Item().Text("NOTAS METODOLÓGICAS:").Bold().FontSize(7.5f);
-                            c.Item().Text("• Cartucho Point-of-Care i-STAT (Abbott).").FontSize(7f).FontColor(Colors.Grey.Darken2);
+                            c.Item().Text("• Análisis realizado en analizador de gasometría point-of-care.").FontSize(7f).FontColor(Colors.Grey.Darken2);
                             c.Item().Text("• Los rangos fisiológicos de referencia aplican a pacientes caninos y felinos en reposo normotérmico a nivel de mar/moderada altitud.").FontSize(7f).FontColor(Colors.Grey.Darken2);
                             c.Item().Text("• Todo valor anómalo debe interpretarse en conjunción con el cuadro clínico y signos vitales del paciente.").FontSize(7f).FontColor(Colors.Grey.Darken2);
                         });
@@ -3781,7 +3781,7 @@ public class ReportExportService : IReportExportService
 
                 page.Footer().Row(r =>
                 {
-                    r.RelativeItem().Text("Sistema de Gestión e-ForVets • Reporte Oficial i-STAT").FontSize(7.5f).FontColor(Colors.Grey.Darken1);
+                    r.RelativeItem().Text("Sistema de Gestión e-ForVets • Reporte Oficial de Gasometría").FontSize(7.5f).FontColor(Colors.Grey.Darken1);
                     r.RelativeItem().AlignRight().Text(t =>
                     {
                         t.Span("Página ");

@@ -756,6 +756,7 @@ public class AuthService : IAuthService
                 (1104, 'Organización de menús', 11, 'administracion/menus'),
                 (1105, 'Diagnósticos', 11, 'administracion/diagnosticos'),
                 (1106, 'Productos de la veterinaria', 11, 'administracion/productos'),
+                (1109, 'Servicios de la veterinaria', 11, 'administracion/servicios'),
                 (1201, 'Usuarios', 12, 'administracion/usuarios'),
                 (1202, 'Roles', 12, 'administracion/roles'),
                 
@@ -1550,6 +1551,7 @@ public class AuthService : IAuthService
 
             var menus = (System.Text.Json.JsonSerializer.Deserialize<List<MenuItemModel>>(json) ?? []).Where(MenuDisponible).ToList();
             AsegurarReportesInternosEnSeguridad(menus);
+            AsegurarServiciosEnConfiguracionClinica(menus);
             AsegurarJerarquiaAdministracionYContabilidad(menus);
             return NormalizarIdsMenu(menus)
                 .Where(m => m.Habilitado || menus.Any(hijo => hijo.Habilitado && hijo.PadreNuevoMenu == m.SecNuevoMenu && hijo.Id != m.Id))
@@ -1579,10 +1581,45 @@ public class AuthService : IAuthService
                 ? ConstruirItemsPlantillaClasica()
                 : (System.Text.Json.JsonSerializer.Deserialize<List<MenuItemModel>>(json) ?? ConstruirItemsPlantillaClasica());
             AsegurarReportesInternosEnSeguridad(menus);
+            AsegurarServiciosEnConfiguracionClinica(menus);
             AsegurarJerarquiaAdministracionYContabilidad(menus);
             return NormalizarIdsMenu(menus.Where(MenuDisponible).ToList());
         }
         catch { return []; }
+    }
+
+    private static void AsegurarServiciosEnConfiguracionClinica(List<MenuItemModel> menus)
+    {
+        if (menus.Any(m => string.Equals(m.Url?.Trim().Trim('~', '/'), "administracion/servicios", StringComparison.OrdinalIgnoreCase)))
+            return;
+
+        var configPadre = menus.FirstOrDefault(m =>
+            string.IsNullOrWhiteSpace(m.Url) &&
+            string.Equals(m.Descripcion?.Trim(), "Configuración clínica", StringComparison.OrdinalIgnoreCase));
+        if (configPadre is null)
+            return;
+
+        var secPadre = string.IsNullOrWhiteSpace(configPadre.SecNuevoMenu) ? configPadre.Id.ToString() : configPadre.SecNuevoMenu;
+        var hermanoProd = menus.FirstOrDefault(m =>
+            string.Equals(m.Url?.Trim().Trim('~', '/'), "administracion/productos", StringComparison.OrdinalIgnoreCase));
+        var orden = hermanoProd is not null ? hermanoProd.OrdenMenu : 0;
+
+        var nuevo = new MenuItemModel
+        {
+            Id = 1109,
+            Descripcion = "Servicios de la veterinaria",
+            Url = "administracion/servicios",
+            Habilitado = true,
+            PadreNuevoMenu = secPadre,
+            SecNuevoMenu = "1109",
+            OrdenMenu = orden
+        };
+
+        var idxProd = hermanoProd is not null ? menus.IndexOf(hermanoProd) : -1;
+        if (idxProd >= 0)
+            menus.Insert(idxProd + 1, nuevo);
+        else
+            menus.Add(nuevo);
     }
 
     private static void AsegurarReportesInternosEnSeguridad(List<MenuItemModel> menus)
@@ -1991,6 +2028,7 @@ public class AuthService : IAuthService
         AddItem("Catálogos clínicos", "administracion/catalogos", sisConfig);
         AddItem("Diagnósticos", "administracion/diagnosticos", sisConfig);
         AddItem("Productos de la veterinaria", "administracion/productos", sisConfig);
+        AddItem("Servicios de la veterinaria", "administracion/servicios", sisConfig);
         AddItem("Localidades y especialidades", "administracion/localidades", sisConfig);
         AddItem("Organización de menús", "administracion/menus", sisConfig);
 

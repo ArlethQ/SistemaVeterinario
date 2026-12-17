@@ -80,7 +80,7 @@
 }
 else if (_vista == Vista.Historial)
 {
-    var productos = ProductosFiltrados.ToList();
+    var productos = Ordenar(ProductosFiltrados).ToList();
     var lineas = productos.SelectMany(p => p.Compras).ToList();
 
     <div class="rp-indicadores">
@@ -104,14 +104,14 @@ else if (_vista == Vista.Historial)
                 <thead>
                     <tr>
                         <th style="width:2rem"></th>
-                        <th>Producto</th>
-                        <th class="text-center">Veces comprado</th>
-                        <th class="text-end">Cantidad total</th>
-                        <th class="text-end">Último precio</th>
-                        <th class="text-end">Mínimo</th>
-                        <th class="text-end">Máximo</th>
-                        <th class="text-end">Promedio</th>
-                        <th class="text-center">Variación</th>
+                        @Encabezado(Columna.Producto, "Producto", null)
+                        @Encabezado(Columna.Veces, "Veces comprado", "text-center")
+                        @Encabezado(Columna.Cantidad, "Cantidad total", "text-end")
+                        @Encabezado(Columna.Ultimo, "Último precio", "text-end")
+                        @Encabezado(Columna.Minimo, "Mínimo", "text-end")
+                        @Encabezado(Columna.Maximo, "Máximo", "text-end")
+                        @Encabezado(Columna.Promedio, "Promedio", "text-end")
+                        @Encabezado(Columna.Variacion, "Variación", "text-center")
                     </tr>
                 </thead>
                 <tbody>
@@ -328,6 +328,63 @@ else
 
 @code {
     private enum Vista { Historial, Comparativa }
+    private enum Columna { Ninguna, Producto, Veces, Cantidad, Ultimo, Minimo, Maximo, Promedio, Variacion }
+
+    // Sin columna elegida se muestra lo comprado más recientemente primero.
+    private Columna _orden = Columna.Ninguna;
+    private bool _descendente = true;
+
+    // Primer clic: de más a menos (en Producto, de la A a la Z). Otro clic en la misma columna invierte el orden.
+    private void OrdenarPor(Columna columna)
+    {
+        if (_orden == columna)
+        {
+            _descendente = !_descendente;
+            return;
+        }
+        _orden = columna;
+        _descendente = columna != Columna.Producto;
+    }
+
+    private IEnumerable<ProductoCompradoResumen> Ordenar(IEnumerable<ProductoCompradoResumen> productos)
+    {
+        if (_orden == Columna.Producto)
+            return _descendente
+                ? productos.OrderByDescending(p => p.Producto, StringComparer.CurrentCultureIgnoreCase)
+                : productos.OrderBy(p => p.Producto, StringComparer.CurrentCultureIgnoreCase);
+
+        Func<ProductoCompradoResumen, decimal>? valor = _orden switch
+        {
+            Columna.Veces => p => p.VecesComprado,
+            Columna.Cantidad => p => p.CantidadTotal,
+            Columna.Ultimo => p => p.Ultima.PrecioNeto,
+            Columna.Minimo => p => p.PrecioMinimo,
+            Columna.Maximo => p => p.PrecioMaximo,
+            Columna.Promedio => p => p.PrecioPromedio,
+            _ => null
+        };
+
+        if (_orden == Columna.Variacion)
+        {
+            // Los productos de una sola compra no tienen variación: siempre van al final.
+            var conVariacion = productos.Where(p => p.Variacion.HasValue);
+            var ordenados = _descendente ? conVariacion.OrderByDescending(p => p.Variacion) : conVariacion.OrderBy(p => p.Variacion);
+            return ordenados.ThenBy(p => p.Producto).Concat(productos.Where(p => !p.Variacion.HasValue));
+        }
+
+        if (valor is null) return productos;
+        return (_descendente ? productos.OrderByDescending(valor) : productos.OrderBy(valor)).ThenBy(p => p.Producto);
+    }
+
+    private RenderFragment Encabezado(Columna columna, string titulo, string? alineacion) => __builder =>
+    {
+        var activa = _orden == columna;
+        var icono = !activa ? "bi-arrow-down-up" : _descendente ? "bi-sort-down" : "bi-sort-up";
+        <th class="@alineacion rp-ordenable @(activa ? "activa" : null)" @onclick="() => OrdenarPor(columna)"
+            title="Ordenar por @titulo.ToLowerInvariant()" aria-sort="@(activa ? (_descendente ? "descending" : "ascending") : "none")">
+            @titulo <i class="bi @icono"></i>
+        </th>
+    };
 
     private Vista _vista = Vista.Historial;
     private DateTime? _desde = DateTime.Today.AddMonths(-12);

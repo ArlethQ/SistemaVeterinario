@@ -309,6 +309,10 @@
                     </SaveButton>
                 </div>
                 <div class="card-body">
+                    @if (IdOrden > 0 && Nhcl > 0 && Paciente is not null)
+                    {
+                        <BorradorRegistro T="FormularioAltaMedicaDto" @ref="_borradorAlta" @bind-Modelo="AltaForm" Clave="@($"alta/{IdOrden}/{Nhcl}")" />
+                    }
                     <!-- Interruptor de Fallecimiento -->
                     <div class="d-flex justify-content-between align-items-center gap-2 rounded border px-3 py-2 mb-3 @(AltaForm.Fallecio ? "bg-danger-subtle border-danger-subtle" : "bg-light")">
                         <div class="small">
@@ -756,6 +760,14 @@
     private List<AutorizacionClinicaDto> AutorizacionesEmitidas { get; set; } = new();
     private AutorizacionClinicaDto NuevaAutorizacion { get; set; } = new();
     private FormularioAltaMedicaDto AltaForm { get; set; } = new();
+    private BorradorRegistro<FormularioAltaMedicaDto>? _borradorAlta;
+    private bool BorradorAltaSinResolver()
+    {
+        if (_borradorAlta?.PendientePorResolver != true) return false;
+        MensajeAlerta = "Hay un borrador pendiente del plan de alta: continúalo o descártalo antes de guardar.";
+        EsErrorAlerta = true;
+        return true;
+    }
 
     protected override async Task OnParametersSetAsync()
     {
@@ -1196,10 +1208,12 @@
                 return;
             }
 
+            if (BorradorAltaSinResolver()) return;
             AltaForm.IdOrden = IdOrden;
             AltaForm.Nhcl = Nhcl;
             int idUser = Session.CurrentUser?.UserNumero ?? 1;
             await ConsultaService.GuardarFormularioAltaAsync(AltaForm, idUser);
+            if (_borradorAlta is not null) await _borradorAlta.ConfirmarGuardadoAsync();
             MensajeAlerta = AltaForm.Fallecio
                 ? "Registro de fallecimiento guardado correctamente."
                 : "Plan de Alta Hospitalaria guardado correctamente.";
@@ -1214,7 +1228,7 @@
 
     private async Task SolicitarAltaAsync()
     {
-        if (_procesandoAlta) return;
+        if (_procesandoAlta || BorradorAltaSinResolver()) return;
         var orden = IdOrden;
         var fallecio = AltaForm.Fallecio;
         var paciente = Paciente?.PacienteNombre ?? "el paciente seleccionado";
@@ -1251,6 +1265,7 @@
             var res = await ConsultaService.DarDeAltaOrdenAsync(AltaForm, idUser);
             MensajeAlerta = res.Mensaje;
             EsErrorAlerta = !res.Ok;
+            if (res.Ok && _borradorAlta is not null) await _borradorAlta.ConfirmarGuardadoAsync();
 
             if (res.Ok && OnAltaCompletada.HasDelegate)
             {

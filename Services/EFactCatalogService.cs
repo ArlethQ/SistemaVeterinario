@@ -474,7 +474,24 @@ public sealed class EFactCatalogService(
         await using var db = await dbFactory.CreateDbContextAsync();
         var categorias = db.Productotipos.Where(c => c.Estado != false);
         var subcategorias = db.Productosubtipos.Where(s => s.Estado != "I" && categorias.Any(c => c.Idtipoproducto == s.Idtipoproducto));
-        return await db.Productos.AsNoTracking()
+        var existenciasEmpresa = await db.EContaxInventarioExistencias.AsNoTracking()
+            .Where(e => e.IdEmpresa == empresa && (e.StockActual > 0 || e.CostoPromedio > 0))
+            .Select(e => new { e.CodigoProducto, e.StockActual, e.CostoPromedio })
+            .ToListAsync();
+        var costoPorProducto = existenciasEmpresa
+            .GroupBy(e => e.CodigoProducto)
+            .ToDictionary(g => g.Key, g =>
+            {
+                var conStock = g.Where(x => x.StockActual > 0).ToList();
+                if (conStock.Count > 0)
+                {
+                    var totalStk = conStock.Sum(x => x.StockActual);
+                    return totalStk > 0 ? Math.Round(conStock.Sum(x => x.StockActual * x.CostoPromedio) / totalStk, 4) : 0m;
+                }
+                return g.Max(x => x.CostoPromedio);
+            });
+
+        var lista = await db.Productos.AsNoTracking()
                 .Where(x => (x.Idempresa == empresa ||
                 (x.Idempresa == null && x.Idusuario != null && titulares.Contains(x.Idusuario.Value))) &&
                 (x.Nombre == null || !TiposConsultaPredeterminados.Contains(x.Nombre.Trim())) &&
@@ -489,6 +506,8 @@ public sealed class EFactCatalogService(
                 Precio = x.ValorUnitario,
                 Precio2 = x.Precio2,
                 Precio3 = x.Precio3,
+                PrecioAutomatico = x.PrecioAutomatico,
+                PorcentajeGanancia = x.PorcentajeGanancia,
                 IdGrupo = categorias.Any(c => c.Idtipoproducto == x.TipoProducto) ? x.TipoProducto : null,
                 Grupo = categorias.Where(c => c.Idtipoproducto == x.TipoProducto).Select(c => c.Descripcion).FirstOrDefault() ?? string.Empty,
                 IdSubgrupo = subcategorias.Any(s => s.Idsubtipo == x.Idsubtipo) ? x.Idsubtipo : null,
@@ -503,6 +522,16 @@ public sealed class EFactCatalogService(
                 Estado = x.Estado == false ? "I" : "A"
             })
             .ToListAsync();
+
+        foreach (var item in lista)
+        {
+            if (!item.EsServicio && costoPorProducto.TryGetValue(item.Id, out var costoBase) && costoBase > 0)
+            {
+                var factor = item.FactorConversion > 0 ? item.FactorConversion : 1m;
+                item.CostoPromedio = Math.Round(costoBase * factor, 4);
+            }
+        }
+        return lista;
     }
 
     public async Task<List<TarifaIvaDto>> ObtenerTarifasIvaAsync()
@@ -711,9 +740,6 @@ public sealed class EFactCatalogService(
                     .ToUpper(cultura);
             }
             entity.CodigoPrincipal = string.IsNullOrWhiteSpace(item.Codigo) ? null : item.Codigo.Trim();
-            entity.ValorUnitario = item.Precio;
-            entity.Precio2 = item.Precio2;
-            entity.Precio3 = item.Precio3;
             bool esServicio = esConsultaPredeterminada
                 || item.Tipo == "S"
                 || string.Equals(item.Tipo, "SERVICIO", StringComparison.OrdinalIgnoreCase);
@@ -729,6 +755,44 @@ public sealed class EFactCatalogService(
                 if (esSubcategoriaSoloProducto)
                     esServicio = false;
             }
+
+            entity.PrecioAutomatico = !esServicio && item.PrecioAutomatico;
+            entity.PorcentajeGanancia = entity.PrecioAutomatico
+                ? Math.Max(0m, Math.Round(item.PorcentajeGanancia ?? 0m, 4))
+                : null;
+
+            decimal? precioFinal = item.Precio;
+            if (entity.PrecioAutomatico && entity.Codigo > 0)
+            {
+                var existencias = await db.EContaxInventarioExistencias.AsNoTracking()
+                    .Where(e => e.IdEmpresa == empresa && e.CodigoProducto == entity.Codigo && (e.StockActual > 0 || e.CostoPromedio > 0))
+                    .Select(e => new { e.StockActual, e.CostoPromedio })
+                    .ToListAsync();
+                decimal costoBase = 0m;
+                var conStock = existencias.Where(e => e.StockActual > 0).ToList();
+                if (conStock.Count > 0)
+                {
+                    var totalStk = conStock.Sum(e => e.StockActual);
+                    if (totalStk > 0) costoBase = conStock.Sum(e => e.StockActual * e.CostoPromedio) / totalStk;
+                }
+                else if (existencias.Count > 0)
+                {
+                    costoBase = existencias.Max(e => e.CostoPromedio);
+                }
+
+                if (costoBase > 0)
+                {
+                    var factor = item.FactorConversion > 0 ? item.FactorConversion : 1m;
+                    var costoVenta = costoBase * factor;
+                    item.CostoPromedio = Math.Round(costoVenta, 4);
+                    precioFinal = Math.Round(costoVenta * (1m + (entity.PorcentajeGanancia ?? 0m) / 100m), 2, MidpointRounding.AwayFromZero);
+                    item.Precio = precioFinal;
+                }
+            }
+
+            entity.ValorUnitario = precioFinal;
+            entity.Precio2 = item.Precio2;
+            entity.Precio3 = item.Precio3;
 
             if (!esConsultaPredeterminada)
             {

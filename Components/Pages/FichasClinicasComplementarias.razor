@@ -113,6 +113,10 @@
     </nav>
     <fieldset disabled="@(_paciente is null || _guardandoCuadricula || _soloLectura)">
         <div id="panel-trans-ficha" hidden="@_mostrarHistorial">
+        @if (_paciente is not null && !_soloLectura && IdOrden > 0)
+        {
+            <BorradorRegistro T="TransfusionDto" @ref="_borradorTrans" Modelo="_trans" ModeloChanged="RestaurarTransBorrador" Clave="@($"transfusion/{IdOrden}/{_trans.Id}")" />
+        }
         <div class="alert alert-warning small"><strong>Seguridad:</strong> verifique identidad del paciente, unidad, vencimiento, consentimiento, tipificación y compatibilidad conforme al protocolo institucional antes de iniciar.</div>
         <div class="card border-0 shadow-sm clinical-card"><div class="card-header section-header section-transfusion"><i class="bi bi-clipboard2-pulse" aria-hidden="true"></i><span><strong>Ficha de monitoreo transfusional de hemoderivados</strong></span></div><div class="card-body hoja-transfusion"><div class="row g-2 trans-formulario">
             <h2 class="col-12 banda-transfusion">Producto sanguíneo</h2>
@@ -864,6 +868,15 @@
     private List<TransfusionDto> _transfusiones = [];
     private List<string> _productos = [];
     private TransfusionDto _trans = new(); private TransfusionMonitoreoDto _mon = new();
+    private BorradorRegistro<TransfusionDto>? _borradorTrans;
+
+    // Los adjuntos subidos y aún sin guardar no viajan en el borrador: se conservan al continuarlo o descartarlo.
+    private void RestaurarTransBorrador(TransfusionDto modelo)
+    {
+        foreach (var (tipo, adjunto) in _trans.AdjuntosPendientes)
+            modelo.AdjuntosPendientes[tipo] = adjunto;
+        _trans = modelo;
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -952,7 +965,16 @@
     }
     private void SeleccionarMomento(string momento) => _mon.Momento = momento;
     private void EditarTrans(TransfusionDto x){_mostrarHistorial=false;_controlesEditados.Clear();_trans=x;_mon=new(){IdTransfusion=x.Id,FechaHora=DateTime.Now};}
-    private async Task GuardarTransAsync()=>await EjecutarAsync(async()=>{_trans.Id=await FichasService.GuardarTransfusionAsync(_trans,Session.IdUser);await GuardarControlesPendientesAsync();await RecargarAsync();_trans=_transfusiones.First(x=>x.Id==_trans.Id);_mon=new(){IdTransfusion=_trans.Id,FechaHora=DateTime.Now};},"Transfusión guardada.");
+    private async Task GuardarTransAsync()
+    {
+        if (_borradorTrans?.PendientePorResolver == true)
+        {
+            _error = true; _mensaje = "Hay un borrador pendiente: continúalo o descártalo antes de guardar.";
+            return;
+        }
+        await GuardarTransConfirmadoAsync();
+    }
+    private async Task GuardarTransConfirmadoAsync()=>await EjecutarAsync(async()=>{var idGuardado=await FichasService.GuardarTransfusionAsync(_trans,Session.IdUser);if(_borradorTrans is not null)await _borradorTrans.ConfirmarGuardadoAsync();_trans.Id=idGuardado;await GuardarControlesPendientesAsync();await RecargarAsync();_trans=_transfusiones.First(x=>x.Id==_trans.Id);_mon=new(){IdTransfusion=_trans.Id,FechaHora=DateTime.Now};},"Transfusión guardada.");
     private async Task AgregarMonAsync()=>await EjecutarAsync(async()=>{_mon.IdTransfusion=_trans.Id;await FichasService.AgregarMonitoreoAsync(_mon,IdOrden,Session.IdUser);await RecargarAsync();_trans=_transfusiones.First(x=>x.Id==_trans.Id);_mon=new(){IdTransfusion=_trans.Id,FechaHora=DateTime.Now};},"Control agregado.");
     private async Task EliminarTransAsync(int id)=>await EjecutarAsync(async()=>{await FichasService.EliminarTransfusionAsync(id,IdOrden);await RecargarAsync();NuevaTrans();},"Registro eliminado.");
     private string? _claveEditandoComentarioTrans;

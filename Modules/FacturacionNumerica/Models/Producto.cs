@@ -81,6 +81,12 @@ public partial class Producto
     [Column("SUJETO_FISCALIZACION")]
     public bool SujetoFiscalizacion { get; set; }
 
+    [Column("PRECIO_AUTOMATICO")]
+    public bool PrecioAutomatico { get; set; }
+
+    [Column("PORCENTAJE_GANANCIA", TypeName = "decimal(9,4)")]
+    public decimal? PorcentajeGanancia { get; set; }
+
     public bool? Inventario { get; set; }
 
     [Column("IDSUBTIPO")]
