@@ -314,6 +314,10 @@ else if (_pasoActual == PasoModal.FormularioMascota)
             <BorradorRegistro T="PacienteMascotaDto" @ref="_borradorMascota" Modelo="_mascotaEditando" ModeloChanged="RestaurarMascotaBorradorAsync" Clave="@($"paciente/{_mascotaEditando.MasIdCliente}/{_mascotaEditando.MasNhcl}/{_mascotaEditando.MasOrigen}")" />
 <SaveForm @key="_mascotaEditando" Model="_mascotaEditando" OnValidSubmit="GuardarMascotaAsync">
                 <DataAnnotationsValidator />
+                @if (!string.IsNullOrEmpty(_invitacionMovil?.Mensaje))
+                {
+                    <SweetFeedback Text="@_invitacionMovil.Mensaje" Icon='@(_invitacionMovil.Enviada ? "success" : "warning")' OnDismiss="() => _invitacionMovil = null" />
+                }
                 @if (!string.IsNullOrEmpty(_mensajeAlerta) && _esError)
                 {
                     <SweetFeedback Text="@_mensajeAlerta" Icon="error" OnDismiss="() => _mensajeAlerta = string.Empty" />
@@ -556,6 +560,7 @@ else if (_pasoActual == PasoModal.FormularioMascota)
     private bool _esConDueno;
     private bool _esError;
     private string? _mensajeAlerta;
+    private ResultadoInvitacionMovil? _invitacionMovil;
 
     // Catálogos
     private List<ClienteDto> _clientes = new();
@@ -1013,11 +1018,10 @@ else if (_pasoActual == PasoModal.FormularioMascota)
             if (idGuardado > 0 && _borradorCliente is not null) await _borradorCliente.ConfirmarGuardadoAsync();
             _clienteEditando.PaCodigo = idGuardado;
             _clienteGuardado = _clienteEditando;
-            await MovilAcceso.AprovisionarYEnviarCredencialesAsync(
+            _invitacionMovil = await MovilAcceso.InvitarPropietarioAsync(
                 idGuardado,
                 _clienteEditando.NombreCompleto,
-                emailCliente,
-                SessionState.EmpresaId);
+                emailCliente);
 
             // Recargar lista de clientes
             _clientes = await AdmisionService.BuscarClientesAsync(string.Empty);

@@ -792,6 +792,7 @@
     private string? _errorDocumento;
     private bool _esDocValido;
     private bool _consultandoIdentificacion;
+    private bool _guardandoCliente;
     private string? _mensajeIdentificacion;
     private bool _errorIdentificacion;
     private bool EsPersonaJuridica => _clienteEditando.PaTipoPersona == "JURIDICA";
@@ -1417,7 +1418,12 @@
     }
     private async Task GuardarClienteAsync()
     {
-        if (_borradorCliente?.PendientePorResolver == true) return;
+        if (_borradorCliente?.PendientePorResolver == true)
+        {
+            _esError = true;
+            _mensajeAlerta = "Hay un borrador pendiente. Elige Continuar o Descartar en la parte superior del formulario y vuelve a guardar.";
+            return;
+        }
         if (_consultandoIdentificacion) return;
 
         var resVal = EcuadorDocumentoValidador.Validar(_clienteEditando.PaDocumento, _clienteEditando.PaCedula);
@@ -1496,6 +1502,7 @@
         }
 
 
+        _guardandoCliente = true;
         try
         {
             int idUser = SessionState.UsuarioActual?.IdUsuario ?? 1;
@@ -1503,11 +1510,10 @@
             int idGuardado = await AdmisionService.GuardarClienteAsync(_clienteEditando, idUser);
             if (idGuardado > 0 && _borradorCliente is not null) await _borradorCliente.ConfirmarGuardadoAsync();
             _clienteEditando.PaCodigo = idGuardado;
-            var resMovil = await MovilAcceso.AprovisionarYEnviarCredencialesAsync(
+            var resMovil = await MovilAcceso.InvitarPropietarioAsync(
                 idGuardado,
                 _clienteEditando.NombreCompleto,
-                emailCliente,
-                SessionState.EmpresaId);
+                emailCliente);
             if (eraNuevo) _filtroClientes = string.Empty;
             await BuscarClientesAsync();
             _editandoClienteId = null;
@@ -1515,9 +1521,9 @@
             await CargarPacientesClienteAsync(idGuardado);
             _esError = false;
 
-            string avisoMovil = resMovil.CredencialGenerada
-                ? $" {resMovil.Mensaje}"
-                : string.Empty;
+            string avisoMovil = string.IsNullOrEmpty(resMovil.Mensaje)
+                ? string.Empty
+                : $" {resMovil.Mensaje}";
             if (_flujoRegistroCompleto)
             {
                 await NuevaMascotaAsync(idGuardado, "M");
@@ -1540,6 +1546,10 @@
         {
             _esError = true;
             _mensajeAlerta = Simetric.Services.AlertMessage.ForException(ex, "No se pudo guardar el propietario.");
+        }
+        finally
+        {
+            _guardandoCliente = false;
         }
     }
 
@@ -2221,7 +2231,11 @@
                             <div class="d-flex justify-content-end gap-2 mt-3">
                                 <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="CancelarEdicionCliente">Cancelar</button>
                                 <SaveButton Type="submit" Disabled="@_consultandoIdentificacion" class="btn btn-primary btn-sm">
-                                    @if (_flujoRegistroCompleto)
+                                    @if (_guardandoCliente)
+                                    {
+                                        <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span><span>Guardando, espera un momento...</span>
+                                    }
+                                    else if (_flujoRegistroCompleto)
                                     {
                                         <span>Siguiente: Registrar Paciente</span><i class="bi bi-arrow-right-circle-fill ms-1"></i>
                                     }
@@ -2238,9 +2252,9 @@
 <BorradorRegistro T="PacienteMascotaDto" @ref="_borradorMascota" Modelo="_mascotaEditando" ModeloChanged="RestaurarMascotaBorradorAsync" Clave="@($"paciente/{_mascotaEditando.MasIdCliente}/{_mascotaEditando.MasNhcl}/{_mascotaEditando.MasOrigen}")" />
 <SaveForm @key="_mascotaEditando" Model="_mascotaEditando" OnValidSubmit="GuardarMascotaAsync">
                             <DataAnnotationsValidator />
-                            @if (!string.IsNullOrEmpty(_mensajeAlerta) && _esError)
+                            @if (!string.IsNullOrEmpty(_mensajeAlerta))
                             {
-                                <SweetFeedback Text="@_mensajeAlerta" Icon="error" OnDismiss="() => _mensajeAlerta = string.Empty" />
+                                <SweetFeedback Text="@_mensajeAlerta" Icon='@(_esError ? "error" : "success")' OnDismiss="() => _mensajeAlerta = string.Empty" />
                             }
                             <div class="row g-2">
                                 <div class="col-12">

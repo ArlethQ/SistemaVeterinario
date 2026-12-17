@@ -58,7 +58,9 @@ public sealed class EFactCatalogService(
     [
         (-1001, "CONSULTA DE PLANTA", 30.00m),
         (-1002, "CONSULTA ESPECIALISTA DE LLAMADA", 50.00m),
-        (-1003, "PROCEDIMIENTO", 5.00m)
+        (-1003, "PROCEDIMIENTO", 5.00m),
+        (-1004, "CONSULTA EN LINEA", 5.00m),
+        (-1005, "CONSULTA A DOMICILIO", 10.00m)
     ];
 
     public Task<List<ServicioCompartidoDto>> ObtenerServiciosCompartidosAsync()
@@ -174,7 +176,9 @@ public sealed class EFactCatalogService(
     {
         "CONSULTA DE PLANTA",
         "CONSULTA ESPECIALISTA DE LLAMADA",
-        "PROCEDIMIENTO"
+        "PROCEDIMIENTO",
+        "CONSULTA EN LINEA",
+        "CONSULTA A DOMICILIO"
     };
 
     public static bool EsTipoConsultaPredeterminado(string? nombre, string? subcategoria = null)

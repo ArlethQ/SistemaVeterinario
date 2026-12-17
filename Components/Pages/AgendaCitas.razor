@@ -448,6 +448,14 @@
                     }
                     <h6>2. Detalles de la cita</h6>
                     <div class="row g-2">
+                        <div class="col-12">
+                            <label>Modalidad de atención</label>
+                            <select class="form-select" @bind="_nuevaCita.CiModalidad">
+                                <option value="PRESENCIAL">Consultorio físico</option>
+                                <option value="ONLINE">En línea (Online)</option>
+                                <option value="DOMICILIO">A domicilio</option>
+                            </select>
+                        </div>
                         <div class="col-12"><label>Motivo / Observaciones</label><InputTextArea class="form-control" rows="3" @bind-Value="_nuevaCita.CiObservacion" /></div>
                     </div>
                     <div class="drawer-actions"><button type="button" class="btn btn-secondary" @onclick="CerrarFormularioCita">Cancelar</button><SaveButton Type="submit" Disabled="_guardandoCita" class="btn btn-primary">@(_guardandoCita ? "Guardando..." : "Guardar cita")</SaveButton></div>
@@ -496,6 +504,7 @@
                 <div><small>Tipo de consulta</small><strong>@TextoTipoConsultaCita(_citaDetalle)</strong></div>
                 <div><small>Teléfono</small><strong>@(string.IsNullOrWhiteSpace(_citaDetalle.CiTelefono) ? "No registrado" : _citaDetalle.CiTelefono)</strong></div>
                 <div><small>Correo electrónico</small><strong>@(string.IsNullOrWhiteSpace(_citaDetalle.CiEmail) ? "No registrado" : _citaDetalle.CiEmail)</strong></div>
+                <div class="detail-observation"><small>Modalidad</small><strong>@(_citaDetalle.CiModalidad == "ONLINE" ? "En línea (Online)" : _citaDetalle.CiModalidad == "DOMICILIO" ? "A domicilio" : "Consultorio físico")</strong></div>
                 <div class="detail-observation"><small>Motivo / Observaciones</small><strong>@(string.IsNullOrWhiteSpace(_citaDetalle.CiObservacion) ? "Sin observaciones" : _citaDetalle.CiObservacion)</strong></div>
             </div>
             <footer>
@@ -1287,7 +1296,7 @@
         string fechaNorm = (cita.CiFecha == default ? DateTime.Today : cita.CiFecha).ToString("yyyy-MM-dd");
         
         int idEsp = ResolverEspecialidadCita(cita);
-        NavManager.NavigateTo($"/admision/ordenes?nhcl={cita.CiNhcl}&idMedico={cita.CiUsuario}&idEspecialidad={idEsp}&tipoConsulta={cita.CiTipoConsulta}&idCita={cita.CiId}&hora={Uri.EscapeDataString(horaNorm)}&fecha={fechaNorm}");
+        NavManager.NavigateTo($"/admision/ordenes?nhcl={cita.CiNhcl}&idMedico={cita.CiUsuario}&idEspecialidad={idEsp}&tipoConsulta={cita.CiTipoConsulta}&idCita={cita.CiId}&hora={Uri.EscapeDataString(horaNorm)}&fecha={fechaNorm}&modalidad={Uri.EscapeDataString(string.IsNullOrWhiteSpace(cita.CiModalidad) ? "PRESENCIAL" : cita.CiModalidad)}");
     }
 
     private void AbrirCancelarDesdeDetalle(CitaMedicaDto cita)

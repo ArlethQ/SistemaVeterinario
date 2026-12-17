@@ -44,7 +44,6 @@ public sealed class MovilAccesoService(
                         FechaUltimoCambio DATETIME2 NULL,
                         FechaUltimoIngreso DATETIME2 NULL
                     );
-                    CREATE UNIQUE INDEX UQ_vt_clientes_acceso_movil_PaCodigo ON dbo.vt_clientes_acceso_movil (PaCodigo);
                     CREATE UNIQUE INDEX UQ_vt_clientes_acceso_movil_Correo ON dbo.vt_clientes_acceso_movil (Correo);
                 END;
                 """;
@@ -73,104 +72,137 @@ public sealed class MovilAccesoService(
         }
     }
 
-    public async Task<ResultadoAprovisionamientoMovil> AprovisionarYEnviarCredencialesAsync(
+    /// <summary>
+    /// Vincula la ficha del propietario con su cuenta de e-ForPets. Un correo sin cuenta recibe una
+    /// clave temporal; uno que ya la tiene recibe solo la invitación de esta clínica. La clínica ve el
+    /// mismo mensaje en ambos casos para no revelar que el propietario ya usa otra.
+    /// No lanza excepciones: cuando se llama, el propietario ya quedó guardado.
+    /// </summary>
+    public async Task<ResultadoInvitacionMovil> InvitarPropietarioAsync(
         int paCodigo,
         string nombreCliente,
         string correo,
-        int? idEmpresa,
-        bool forzarNuevaClave = false,
         CancellationToken cancellationToken = default)
     {
-        await EnsureSchemaAsync();
-
-        string correoNormalizado = correo.Trim().ToLowerInvariant();
-        if (!EsCorreoValido(correoNormalizado))
-            return new ResultadoAprovisionamientoMovil(false, false, "El correo electrónico no tiene un formato válido.");
-
-        var existente = await db.QueryFirstOrDefaultAsync<AccesoMovilRegistro>(
-            """
-            SELECT TOP 1 IdAcceso, PaCodigo, IdEmpresa, Correo, ClaveHash, DebeCambiarClave, Activo
-            FROM dbo.vt_clientes_acceso_movil
-            WHERE PaCodigo = @PaCodigo;
-            """,
-            new { PaCodigo = paCodigo });
-
-        if (existente is not null && !forzarNuevaClave)
+        string correoNormalizado = (correo ?? string.Empty).Trim().ToLowerInvariant();
+        string mensajeFallo = $"No se pudo enviar la invitación a {correoNormalizado}. Vuelve a guardar el propietario para reintentar.";
+        RegistroVinculo? registro = null;
+        try
         {
-            if (!string.Equals(existente.Correo, correoNormalizado, StringComparison.OrdinalIgnoreCase))
-            {
-                await db.ExecuteAsync(
-                    """
-                    UPDATE dbo.vt_clientes_acceso_movil
-                    SET Correo = @Correo
-                    WHERE IdAcceso = @IdAcceso;
-                    """,
-                    new { Correo = correoNormalizado, existente.IdAcceso });
-            }
-            return new ResultadoAprovisionamientoMovil(false, false, "El propietario ya cuenta con acceso móvil activo.");
-        }
+            if (!EsCorreoValido(correoNormalizado))
+                return new ResultadoInvitacionMovil(false, "El correo electrónico no tiene un formato válido.");
 
-        string claveTemporal = GenerarClaveTemporal();
-        string claveHash = Hasher.HashPassword(correoNormalizado, claveTemporal);
+            await EnsureSchemaAsync();
 
-        if (existente is null)
-        {
-            await db.ExecuteAsync(
-                """
-                INSERT INTO dbo.vt_clientes_acceso_movil
-                    (PaCodigo, IdEmpresa, Correo, ClaveHash, DebeCambiarClave, Activo, FechaCreacion)
-                VALUES
-                    (@PaCodigo, @IdEmpresa, @Correo, @ClaveHash, 1, 1, GETDATE());
-                """,
+            string claveTemporal = GenerarClaveTemporal();
+            registro = await db.QueryFirstOrDefaultAsync<RegistroVinculo>(
+                RegistrarVinculoSql,
                 new
                 {
                     PaCodigo = paCodigo,
-                    IdEmpresa = idEmpresa,
                     Correo = correoNormalizado,
-                    ClaveHash = claveHash
+                    ClaveHash = Hasher.HashPassword(correoNormalizado, claveTemporal)
                 });
-        }
-        else
-        {
-            await db.ExecuteAsync(
-                """
-                UPDATE dbo.vt_clientes_acceso_movil
-                SET Correo = @Correo,
-                    ClaveHash = @ClaveHash,
-                    DebeCambiarClave = 1,
-                    Activo = 1,
-                    FechaUltimoCambio = NULL
-                WHERE IdAcceso = @IdAcceso;
-                """,
-                new
-                {
-                    existente.IdAcceso,
-                    Correo = correoNormalizado,
-                    ClaveHash = claveHash
-                });
-        }
 
-        string nombreMostrar = string.IsNullOrWhiteSpace(nombreCliente) ? "Tutor" : nombreCliente.Trim();
-        string asunto = "Tus credenciales de acceso a e-ForPets";
-        string cuerpoHtml = ConstruirCorreoCredenciales(nombreMostrar, correoNormalizado, claveTemporal);
+            if (registro is null)
+                return new ResultadoInvitacionMovil(false, mensajeFallo);
+            if (registro.IdVinculo == 0)
+                return new ResultadoInvitacionMovil(false, string.Empty);
 
-        try
-        {
-            await emailService.EnviarAsync(correoNormalizado, asunto, cuerpoHtml, cancellationToken);
-            return new ResultadoAprovisionamientoMovil(
-                true,
-                true,
-                $"Se enviaron las credenciales de acceso móvil a {correoNormalizado}.");
+            string nombreMostrar = string.IsNullOrWhiteSpace(nombreCliente) ? "Tutor" : nombreCliente.Trim();
+            string clinica = string.IsNullOrWhiteSpace(registro.Clinica) ? "Tu clínica veterinaria" : registro.Clinica.Trim();
+            if (registro.CuentaNueva)
+                await emailService.EnviarAsync(correoNormalizado, "Tus credenciales de acceso a e-ForPets",
+                    ConstruirCorreoCredenciales(nombreMostrar, clinica, correoNormalizado, claveTemporal), cancellationToken);
+            else
+                await emailService.EnviarAsync(correoNormalizado, $"{clinica} te invita a conectarte en e-ForPets",
+                    ConstruirCorreoInvitacion(nombreMostrar, clinica), cancellationToken);
+
+            return new ResultadoInvitacionMovil(true, $"Invitación enviada a {correoNormalizado}.");
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Se creó el acceso móvil para PaCodigo={PaCodigo}, pero falló el envío SMTP a {Correo}.", paCodigo, correoNormalizado);
-            return new ResultadoAprovisionamientoMovil(
-                true,
-                false,
-                $"Se generó el acceso móvil, pero no se pudo enviar el correo a {correoNormalizado}: {ex.Message}");
+            logger.LogError(ex, "No se pudo invitar a e-ForPets al propietario {PaCodigo}.", paCodigo);
+            if (registro is { IdVinculo: > 0 })
+                await DeshacerVinculoAsync(registro);
+            return new ResultadoInvitacionMovil(false, mensajeFallo);
         }
     }
+
+    // Sin correo entregado no debe quedar el vínculo: así, al volver a guardar, se reintenta.
+    private async Task DeshacerVinculoAsync(RegistroVinculo registro)
+    {
+        try
+        {
+            await db.ExecuteAsync(
+                """
+                SET XACT_ABORT ON;
+                BEGIN TRANSACTION;
+                DELETE FROM dbo.vt_clientes_movil_vinculo WHERE IdVinculo = @IdVinculo;
+                IF @CuentaNueva = 1
+                    DELETE a FROM dbo.vt_clientes_acceso_movil a
+                    WHERE a.IdAcceso = @IdAcceso AND a.FechaUltimoIngreso IS NULL
+                      AND NOT EXISTS (SELECT 1 FROM dbo.vt_clientes_movil_vinculo v WHERE v.IdAcceso = a.IdAcceso);
+                COMMIT TRANSACTION;
+                """,
+                new { registro.IdVinculo, registro.IdAcceso, registro.CuentaNueva });
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "No se pudo deshacer el vínculo móvil {IdVinculo}.", registro.IdVinculo);
+        }
+    }
+
+    // Si la clínica cambia el correo de la ficha, esta se desvincula de la cuenta anterior: pudo ser un
+    // error de digitación y esa cuenta sería de otra persona. La cuenta en sí nunca la modifica la clínica.
+    // IdVinculo = 0 indica que la ficha ya estaba vinculada a ese correo y no hay nada que enviar.
+    private const string RegistrarVinculoSql = """
+        SET NOCOUNT ON;
+        SET XACT_ABORT ON;
+        BEGIN TRANSACTION;
+
+        DECLARE @IdAcceso int, @IdVinculo int = 0, @CuentaNueva bit = 0, @CorreoActual nvarchar(180);
+        DECLARE @IdEmpresa int = (SELECT idEmpresa FROM dbo.vt_clientes WHERE pa_codigo = @PaCodigo);
+
+        SELECT @IdAcceso = a.IdAcceso, @CorreoActual = a.Correo
+        FROM dbo.vt_clientes_movil_vinculo v WITH (UPDLOCK, HOLDLOCK)
+        JOIN dbo.vt_clientes_acceso_movil a ON a.IdAcceso = v.IdAcceso
+        WHERE v.PaCodigo = @PaCodigo;
+
+        IF @CorreoActual IS NULL OR @CorreoActual <> @Correo
+        BEGIN
+            IF @CorreoActual IS NOT NULL
+            BEGIN
+                DELETE FROM dbo.vt_clientes_movil_vinculo WHERE PaCodigo = @PaCodigo;
+                DELETE a FROM dbo.vt_clientes_acceso_movil a
+                WHERE a.IdAcceso = @IdAcceso AND a.FechaUltimoIngreso IS NULL
+                  AND NOT EXISTS (SELECT 1 FROM dbo.vt_clientes_movil_vinculo v WHERE v.IdAcceso = a.IdAcceso);
+                SET @IdAcceso = NULL;
+            END;
+
+            SELECT @IdAcceso = IdAcceso
+            FROM dbo.vt_clientes_acceso_movil WITH (UPDLOCK, HOLDLOCK)
+            WHERE Correo = @Correo;
+
+            IF @IdAcceso IS NULL
+            BEGIN
+                INSERT INTO dbo.vt_clientes_acceso_movil (PaCodigo, IdEmpresa, Correo, ClaveHash)
+                VALUES (@PaCodigo, @IdEmpresa, @Correo, @ClaveHash);
+                SELECT @IdAcceso = CAST(SCOPE_IDENTITY() AS int), @CuentaNueva = 1;
+            END;
+
+            INSERT INTO dbo.vt_clientes_movil_vinculo (IdAcceso, PaCodigo, IdEmpresa, Estado, FechaRespuesta)
+            VALUES (@IdAcceso, @PaCodigo, @IdEmpresa,
+                    CASE WHEN @CuentaNueva = 1 THEN 'A' ELSE 'P' END,
+                    CASE WHEN @CuentaNueva = 1 THEN GETDATE() END);
+            SET @IdVinculo = CAST(SCOPE_IDENTITY() AS int);
+        END;
+
+        COMMIT TRANSACTION;
+
+        SELECT @IdVinculo AS IdVinculo, @IdAcceso AS IdAcceso, @CuentaNueva AS CuentaNueva,
+               (SELECT nombre FROM dbo.EMPRESA WHERE idEmpresa = @IdEmpresa) AS Clinica;
+        """;
 
     public async Task<ResultadoLoginMovil> LoginMovilAsync(string correo, string password)
     {
@@ -184,7 +216,7 @@ public sealed class MovilAccesoService(
             """
             SELECT TOP 1
                 m.IdAcceso,
-                m.PaCodigo,
+                ISNULL(c.pa_codigo, 0) AS PaCodigo,
                 m.IdEmpresa,
                 m.Correo,
                 m.ClaveHash,
@@ -195,7 +227,13 @@ public sealed class MovilAccesoService(
                 RTRIM(ISNULL(c.pa_cedula, '')) AS Cedula,
                 RTRIM(ISNULL(c.pa_movil, '')) AS Movil
             FROM dbo.vt_clientes_acceso_movil m
-            INNER JOIN dbo.vt_clientes c ON c.pa_codigo = m.PaCodigo
+            OUTER APPLY (
+                SELECT TOP 1 f.pa_codigo, f.pa_nombres, f.pa_apellidos, f.pa_cedula, f.pa_movil
+                FROM dbo.vt_clientes_movil_vinculo v
+                JOIN dbo.vt_clientes f ON f.pa_codigo = v.PaCodigo
+                WHERE v.IdAcceso = m.IdAcceso AND v.Estado = 'A'
+                ORDER BY v.IdVinculo
+            ) c
             WHERE LOWER(RTRIM(m.Correo)) = @Correo;
             """,
             new { Correo = correoNormalizado });
@@ -278,6 +316,110 @@ public sealed class MovilAccesoService(
         return (true, "Contraseña actualizada correctamente.");
     }
 
+    /// <summary>Clínicas aceptadas e invitaciones pendientes de la cuenta. Null si la sesión no es válida.</summary>
+    public async Task<List<ClinicaMovilDto>?> ObtenerClinicasAsync(string token)
+    {
+        if (await ObtenerCuentaAutorizadaAsync(token) is not int idAcceso) return null;
+
+        return (await db.QueryAsync<ClinicaMovilDto>(
+            """
+            SELECT v.IdVinculo, RTRIM(ISNULL(e.nombre, 'Clínica veterinaria')) AS Nombre,
+                   CAST(CASE WHEN v.Estado = 'A' THEN 1 ELSE 0 END AS bit) AS Aceptada
+            FROM dbo.vt_clientes_movil_vinculo v
+            JOIN dbo.vt_clientes c ON c.pa_codigo = v.PaCodigo AND ISNULL(c.pa_estado, 'A') = 'A'
+            LEFT JOIN dbo.EMPRESA e ON e.idEmpresa = v.IdEmpresa
+            WHERE v.IdAcceso = @IdAcceso AND v.Estado IN ('A', 'P')
+            ORDER BY v.Estado DESC, e.nombre, v.IdVinculo;
+            """,
+            new { IdAcceso = idAcceso })).ToList();
+    }
+
+    /// <summary>Acepta o rechaza una invitación pendiente de la propia cuenta. Null si la sesión no es válida.</summary>
+    public async Task<bool?> ResponderInvitacionAsync(string token, int idVinculo, bool aceptar)
+    {
+        if (await ObtenerCuentaAutorizadaAsync(token) is not int idAcceso) return null;
+
+        return await db.ExecuteAsync(
+            """
+            UPDATE dbo.vt_clientes_movil_vinculo
+            SET Estado = @Estado, FechaRespuesta = GETDATE()
+            WHERE IdVinculo = @IdVinculo AND IdAcceso = @IdAcceso AND Estado = 'P';
+            """,
+            new { Estado = aceptar ? "A" : "R", IdVinculo = idVinculo, IdAcceso = idAcceso }) == 1;
+    }
+
+    /// <summary>
+    /// Propietario y mascotas de un hospital aceptado por la propia cuenta. Ficha es null si el vínculo
+    /// no es de esta cuenta o no está aceptado.
+    /// </summary>
+    public async Task<(bool SesionValida, FichaMovilDto? Ficha)> ObtenerFichaAsync(string token, int idVinculo)
+    {
+        if (await ObtenerCuentaAutorizadaAsync(token) is not int idAcceso) return (false, null);
+
+        var propietario = await db.QueryFirstOrDefaultAsync<PropietarioMovilDto>(
+            """
+            SELECT LTRIM(RTRIM(CONCAT(RTRIM(c.pa_nombres), ' ', RTRIM(c.pa_apellidos)))) AS Nombre,
+                   RTRIM(ISNULL(c.pa_cedula, '')) AS Cedula, RTRIM(ISNULL(c.pa_movil, '')) AS Movil
+            FROM dbo.vt_clientes_movil_vinculo v
+            JOIN dbo.vt_clientes c ON c.pa_codigo = v.PaCodigo AND ISNULL(c.pa_estado, 'A') = 'A'
+            WHERE v.IdVinculo = @IdVinculo AND v.IdAcceso = @IdAcceso AND v.Estado = 'A';
+            """,
+            new { IdVinculo = idVinculo, IdAcceso = idAcceso });
+        if (propietario is null) return (true, null);
+
+        var mascotas = await db.QueryAsync<MascotaMovilDto>(
+            """
+            SELECT p.mas_nhcl AS Id, RTRIM(ISNULL(p.mas_nombre, '')) AS Nombre,
+                   RTRIM(ISNULL(e.especie_descripcion, '')) AS Especie, RTRIM(ISNULL(r.des_raza, '')) AS Raza,
+                   CASE RTRIM(ISNULL(p.mas_sexo, '')) WHEN 'H' THEN 'Hembra' WHEN 'M' THEN 'Macho' ELSE 'Indeterminado' END AS Sexo,
+                   RTRIM(ISNULL(k.color, '')) AS Color, RTRIM(ISNULL(p.mas_microchip, '')) AS Microchip,
+                   ISNULL(CONVERT(varchar(10), p.mas_fechanace, 23), '') AS FechaNacimiento,
+                   ISNULL(p.mas_folioEmpresa, p.mas_nhcl) AS Folio,
+                   CASE RTRIM(ISNULL(p.mas_origen, 'M')) WHEN 'T' THEN 'Fauna silvestre' ELSE 'Mascota doméstica' END AS Origen,
+                   CAST(CASE WHEN RTRIM(ISNULL(p.mas_castrado, 'N')) = 'S' THEN 1 ELSE 0 END AS bit) AS Castrado,
+                   RTRIM(ISNULL(p.mas_tipo_sangre, '')) AS TipoSangre,
+                   CASE RTRIM(ISNULL(p.mas_colortriaje, 'green')) WHEN 'red' THEN 'Agresivo' WHEN 'yellow' THEN 'Defensivo'
+                        WHEN 'nervous' THEN 'Tímido' ELSE 'Sociable' END AS Temperamento,
+                   RTRIM(ISNULL(p.mas_observacion, '')) AS Observaciones
+            FROM dbo.vt_clientes_movil_vinculo v
+            JOIN dbo.vt_pacientes p ON p.mas_idcliente = v.PaCodigo AND (p.idEmpresa IS NULL OR p.idEmpresa = v.IdEmpresa)
+            LEFT JOIN dbo.vt_especie e ON e.especie_id = p.mas_especie
+            LEFT JOIN dbo.vt_razas r ON r.id_raza = p.mas_raza
+            LEFT JOIN dbo.vt_color k ON k.id = p.mas_color
+            WHERE v.IdVinculo = @IdVinculo AND v.IdAcceso = @IdAcceso AND v.Estado = 'A'
+              AND p.mas_estado = 'A' AND ISNULL(p.fallecido, 0) = 0
+            ORDER BY p.mas_nombre, p.mas_nhcl;
+            """,
+            new { IdVinculo = idVinculo, IdAcceso = idAcceso });
+        return (true, new FichaMovilDto(propietario, mascotas.ToList()));
+    }
+
+    /// <summary>Si la mascota pertenece a un hospital aceptado por la propia cuenta. Null si la sesión no es válida.</summary>
+    public async Task<bool?> PuedeVerMascotaAsync(string token, int idVinculo, int idMascota)
+    {
+        if (await ObtenerCuentaAutorizadaAsync(token) is not int idAcceso) return null;
+        return await db.ExecuteScalarAsync<int>(
+            """
+            SELECT COUNT(*)
+            FROM dbo.vt_clientes_movil_vinculo v
+            JOIN dbo.vt_clientes c ON c.pa_codigo = v.PaCodigo AND ISNULL(c.pa_estado, 'A') = 'A'
+            JOIN dbo.vt_pacientes p ON p.mas_idcliente = v.PaCodigo AND (p.idEmpresa IS NULL OR p.idEmpresa = v.IdEmpresa)
+            WHERE v.IdVinculo = @IdVinculo AND v.IdAcceso = @IdAcceso AND v.Estado = 'A'
+              AND p.mas_nhcl = @IdMascota AND p.mas_estado = 'A' AND ISNULL(p.fallecido, 0) = 0;
+            """,
+            new { IdVinculo = idVinculo, IdAcceso = idAcceso, IdMascota = idMascota }) > 0;
+    }
+
+    // Mientras siga vigente la clave temporal, la sesión solo sirve para cambiarla.
+    private async Task<int?> ObtenerCuentaAutorizadaAsync(string token)
+    {
+        if (ValidarToken(token) is not { } payload) return null;
+        int id = await db.ExecuteScalarAsync<int>(
+            "SELECT IdAcceso FROM dbo.vt_clientes_acceso_movil WHERE IdAcceso = @IdAcceso AND Activo = 1 AND DebeCambiarClave = 0;",
+            new { payload.IdAcceso });
+        return id > 0 ? id : null;
+    }
+
     private string CrearToken(int idAcceso, int paCodigo, string correo)
     {
         var payload = new TokenMovilPayload(idAcceso, paCodigo, correo);
@@ -320,9 +462,10 @@ public sealed class MovilAccesoService(
         return new string(chars);
     }
 
-    private static string ConstruirCorreoCredenciales(string nombre, string correo, string claveTemporal)
+    private static string ConstruirCorreoCredenciales(string nombre, string clinica, string correo, string claveTemporal)
     {
         string nombreSeguro = System.Net.WebUtility.HtmlEncode(nombre);
+        string clinicaSegura = System.Net.WebUtility.HtmlEncode(clinica);
         string correoSeguro = System.Net.WebUtility.HtmlEncode(correo);
         string claveSegura = System.Net.WebUtility.HtmlEncode(claveTemporal);
 
@@ -330,7 +473,7 @@ public sealed class MovilAccesoService(
             <div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e5e7eb;border-radius:12px;color:#1f2937;">
               <h2 style="margin:0 0 12px;color:#0f2942;">Bienvenido a e-ForPets</h2>
               <p style="margin:0 0 12px;">Hola <strong>{nombreSeguro}</strong>,</p>
-              <p style="margin:0 0 16px;">Tu clínica veterinaria ha creado tu acceso para consultar la información de tus mascotas desde la aplicación móvil <strong>e-ForPets</strong>.</p>
+              <p style="margin:0 0 16px;"><strong>{clinicaSegura}</strong> ha creado tu acceso para consultar la información de tus mascotas desde la aplicación móvil <strong>e-ForPets</strong>.</p>
               <div style="background:#f8fafc;border:1px solid #dbeafe;border-radius:10px;padding:16px;margin:16px 0;">
                 <p style="margin:0 0 8px;"><strong>Correo de acceso:</strong> {correoSeguro}</p>
                 <p style="margin:0;"><strong>Clave temporal:</strong> <code style="font-size:16px;background:#e0f2fe;padding:3px 8px;border-radius:6px;color:#0c4a6e;">{claveSegura}</code></p>
@@ -341,7 +484,31 @@ public sealed class MovilAccesoService(
             """;
     }
 
+    private static string ConstruirCorreoInvitacion(string nombre, string clinica)
+    {
+        string nombreSeguro = System.Net.WebUtility.HtmlEncode(nombre);
+        string clinicaSegura = System.Net.WebUtility.HtmlEncode(clinica);
+
+        return $"""
+            <div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e5e7eb;border-radius:12px;color:#1f2937;">
+              <h2 style="margin:0 0 12px;color:#0f2942;">Nueva invitación en e-ForPets</h2>
+              <p style="margin:0 0 12px;">Hola <strong>{nombreSeguro}</strong>,</p>
+              <p style="margin:0 0 16px;"><strong>{clinicaSegura}</strong> quiere conectarse contigo en la aplicación móvil <strong>e-ForPets</strong> para compartirte la información de tus mascotas.</p>
+              <p style="margin:0 0 10px;">Ingresa a la aplicación con tu correo y tu contraseña de siempre para aceptar o rechazar la invitación. Tu contraseña no ha cambiado.</p>
+              <p style="margin:0;color:#6b7280;font-size:12px;">Si no reconoces a esta clínica, ignora este correo: no verá nada de tu cuenta.</p>
+            </div>
+            """;
+    }
+
     private sealed record TokenMovilPayload(int IdAcceso, int PaCodigo, string Correo);
+
+    private sealed class RegistroVinculo
+    {
+        public int IdVinculo { get; set; }
+        public int IdAcceso { get; set; }
+        public bool CuentaNueva { get; set; }
+        public string? Clinica { get; set; }
+    }
 
     private sealed class AccesoMovilRegistro
     {
@@ -370,6 +537,11 @@ public sealed class MovilAccesoService(
     }
 }
 
-public sealed record ResultadoAprovisionamientoMovil(bool CredencialGenerada, bool CorreoEnviado, string Mensaje);
+public sealed record ResultadoInvitacionMovil(bool Enviada, string Mensaje);
+public sealed record ClinicaMovilDto(int IdVinculo, string Nombre, bool Aceptada);
+public sealed record PropietarioMovilDto(string Nombre, string Cedula, string Movil);
+public sealed record MascotaMovilDto(int Id, string Nombre, string Especie, string Raza, string Sexo, string Color, string Microchip, string FechaNacimiento,
+    long Folio, string Origen, bool Castrado, string TipoSangre, string Temperamento, string Observaciones);
+public sealed record FichaMovilDto(PropietarioMovilDto Propietario, List<MascotaMovilDto> Mascotas);
 public sealed record ClienteMovilDto(int PaCodigo, string Nombre, string Correo, string Cedula, string Movil);
 public sealed record ResultadoLoginMovil(bool Exito, string Mensaje, string? Token, bool RequiereCambioClave, ClienteMovilDto? Cliente);
