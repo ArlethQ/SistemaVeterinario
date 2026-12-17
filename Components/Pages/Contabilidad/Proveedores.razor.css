@@ -1,0 +1,30 @@
+.prov-pestanas {
+    display: flex;
+    gap: .35rem;
+    border-bottom: 1px solid #e2e8f0;
+    margin: 0 0 1rem;
+    padding: 0 .25rem;
+}
+
+.prov-pestana {
+    border: 0;
+    background: transparent;
+    padding: .6rem 1rem;
+    font-weight: 600;
+    font-size: .9rem;
+    color: #64748b;
+    border-bottom: 3px solid transparent;
+    margin-bottom: -1px;
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+}
+
+.prov-pestana:hover {
+    color: #1d4ed8;
+}
+
+.prov-pestana.activa {
+    color: #1d4ed8;
+    border-bottom-color: #1d4ed8;
+}

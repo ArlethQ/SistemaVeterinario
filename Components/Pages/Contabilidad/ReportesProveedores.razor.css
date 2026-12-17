@@ -1,0 +1,272 @@
+.rp-encabezado {
+    background: linear-gradient(135deg, #eff6ff 0%, #ffffff 75%);
+    border: 1px solid #dbeafe;
+    border-radius: 14px;
+    padding: 1rem 1.25rem;
+    margin-bottom: 1rem;
+}
+
+.rp-encabezado h2 {
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: #0f172a;
+    margin: 0;
+}
+
+.rp-encabezado p {
+    margin: .25rem 0 0;
+    color: #475569;
+    font-size: .9rem;
+}
+
+.rp-filtros {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .75rem;
+    align-items: flex-end;
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: .8rem 1rem;
+    margin-bottom: 1rem;
+}
+
+.rp-filtro {
+    display: flex;
+    flex-direction: column;
+    min-width: 140px;
+}
+
+.rp-filtro-ancho {
+    flex: 1 1 240px;
+}
+
+.rp-filtro label {
+    font-size: .72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .03em;
+    color: #64748b;
+    margin-bottom: .2rem;
+}
+
+.rp-subpestanas {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    margin-bottom: 1rem;
+}
+
+.rp-subpestanas button {
+    border: 1px solid #cbd5e1;
+    background: #fff;
+    color: #334155;
+    border-radius: 999px;
+    padding: .4rem 1rem;
+    font-size: .85rem;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+}
+
+.rp-subpestanas button.activa {
+    background: #1d4ed8;
+    border-color: #1d4ed8;
+    color: #fff;
+}
+
+.rp-indicadores {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: .75rem;
+    margin-bottom: 1rem;
+}
+
+.rp-indicadores > div {
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: .65rem .9rem;
+}
+
+.rp-indicadores span {
+    display: block;
+    font-size: .72rem;
+    color: #64748b;
+    text-transform: uppercase;
+    letter-spacing: .03em;
+}
+
+.rp-indicadores strong {
+    font-size: 1.25rem;
+    color: #0f172a;
+}
+
+.rp-tabla-contenedor {
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    overflow-x: auto;
+}
+
+.rp-tabla th {
+    font-size: .74rem;
+    text-transform: uppercase;
+    letter-spacing: .02em;
+    color: #64748b;
+    background: #f8fafc;
+    white-space: nowrap;
+}
+
+.rp-fila-producto {
+    cursor: pointer;
+}
+
+.rp-fila-producto:hover,
+.rp-fila-producto.abierta {
+    background: #f1f5f9;
+}
+
+.rp-detalle > td {
+    background: #f8fafc;
+    padding-top: 0;
+}
+
+.rp-detalle table {
+    font-size: .82rem;
+    background: #fff;
+    border: 1px solid #e2e8f0;
+}
+
+.rp-variacion {
+    display: inline-flex;
+    align-items: center;
+    gap: .15rem;
+    border-radius: 999px;
+    padding: .1rem .5rem;
+    font-size: .75rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.rp-variacion.sube {
+    background: #fef2f2;
+    color: #b91c1c;
+}
+
+.rp-variacion.baja {
+    background: #f0fdf4;
+    color: #15803d;
+}
+
+.rp-variacion.igual {
+    background: #f1f5f9;
+    color: #475569;
+}
+
+.rp-comparativas {
+    display: grid;
+    gap: 1rem;
+}
+
+.rp-comparativa {
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+.rp-comparativa header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: .75rem;
+    padding: .8rem 1rem;
+    border-bottom: 1px solid #e2e8f0;
+    background: #f8fafc;
+}
+
+.rp-comparativa h3 {
+    font-size: 1rem;
+    font-weight: 700;
+    margin: 0;
+    color: #0f172a;
+}
+
+.rp-comparativa table {
+    font-size: .85rem;
+}
+
+.rp-comparativa th {
+    font-size: .72rem;
+    text-transform: uppercase;
+    color: #64748b;
+    white-space: nowrap;
+}
+
+.rp-mejor {
+    color: #15803d;
+    font-weight: 700;
+}
+
+.rp-fila-mejor td {
+    background: #f0fdf4;
+}
+
+.rp-fila-seleccionada td:first-child {
+    box-shadow: inset 3px 0 0 #1d4ed8;
+}
+
+.rp-barra {
+    flex: 1;
+    height: .5rem;
+    background: #e2e8f0;
+    border-radius: 999px;
+    min-width: 60px;
+}
+
+.rp-barra > div {
+    height: 100%;
+    border-radius: 999px;
+    background: #60a5fa;
+}
+
+.rp-fila-mejor .rp-barra > div {
+    background: #22c55e;
+}
+
+.rp-vacio {
+    text-align: center;
+    background: #fff;
+    border: 1px dashed #cbd5e1;
+    border-radius: 12px;
+    padding: 2rem 1rem;
+    color: #64748b;
+}
+
+.rp-vacio i {
+    font-size: 2rem;
+    color: #94a3b8;
+}
+
+.rp-vacio p {
+    margin: .5rem 0 .25rem;
+    font-weight: 600;
+    color: #334155;
+}
+
+.rp-nota {
+    font-size: .78rem;
+    color: #64748b;
+    margin-top: 1rem;
+}
+
+.rp-sin-homologar {
+    background: #fff7ed;
+    color: #c2410c;
+    border: 1px solid #fed7aa;
+    font-weight: 600;
+    font-size: .68rem;
+    vertical-align: middle;
+}

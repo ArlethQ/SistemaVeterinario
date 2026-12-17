@@ -1,3 +1,30 @@
 @page "/contabilidad/proveedores"
+@inject NavigationManager Nav
 
-<HosvetKardex.Web.Components.Pages.Contabilidad.Clientes EsModoProveedores="true" />
+<nav class="prov-pestanas" aria-label="Secciones de proveedores">
+    <button type="button" class="prov-pestana @(EsReportes ? null : "activa")" @onclick='() => Cambiar(null)'>
+        <i class="bi bi-people"></i> Proveedores
+    </button>
+    <button type="button" class="prov-pestana @(EsReportes ? "activa" : null)" @onclick='() => Cambiar("reportes")'>
+        <i class="bi bi-graph-up"></i> Reportes de compras
+    </button>
+</nav>
+
+@if (EsReportes)
+{
+    <ReportesProveedores />
+}
+else
+{
+    <HosvetKardex.Web.Components.Pages.Contabilidad.Clientes EsModoProveedores="true" />
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "vista")] public string? Vista { get; set; }
+
+    private bool EsReportes => string.Equals(Vista, "reportes", StringComparison.OrdinalIgnoreCase);
+
+    // La pestaña va en la dirección para poder volver a ella o compartirla.
+    private void Cambiar(string? vista) =>
+        Nav.NavigateTo(Nav.GetUriWithQueryParameter("vista", vista));
+}

@@ -145,6 +145,7 @@ builder.Services.AddScoped<IEFactCatalogService, EFactCatalogService>();
 builder.Services.AddScoped<IdentidadDocumentosService>();
 builder.Services.AddScoped<Simetric.Services.IIdentidadComprobantes, IdentidadComprobantesService>();
 builder.Services.AddScoped<IReportExportService, ReportExportService>();
+builder.Services.AddScoped<ReportesProveedoresService>();
 builder.Services.AddSingleton<NumericaBackOfficeService>();
 
 // Módulo original de Numerica: utiliza la misma base integrada y la sesión veterinaria.
