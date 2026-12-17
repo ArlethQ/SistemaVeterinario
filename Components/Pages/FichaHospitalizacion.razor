@@ -149,7 +149,7 @@
         }
         @if (_borradorRestaurado)
         {
-            <div class="no-print"><AvisoClinico Tipo="advertencia" Icono="bi-file-earmark-text" Etiqueta="Registro pendiente" Titulo="Borrador recuperado" Mensaje="Confirma los cambios para guardarlos en el expediente o descarta el borrador."><Acciones>
+            <div class="no-print"><AvisoClinico Compacto="true" Tipo="advertencia" Icono="bi-file-earmark-text" Titulo="Borrador recuperado" Mensaje="Confirma los cambios para guardarlos en el expediente o descarta el borrador."><Acciones>
                     <button type="button" class="btn btn-xs btn-dark py-0 px-2 fw-semibold" disabled="@(_guardando || _descartandoBorrador)" @onclick="GuardarFichaAsync">Confirmar y guardar</button>
                     <button type="button" class="btn btn-xs btn-outline-dark py-0 px-2" disabled="@(_guardando || _descartandoBorrador)" @onclick="DescartarBorradorAsync">Descartar borrador</button>
                 </Acciones></AvisoClinico></div>

@@ -17,8 +17,9 @@
 
 @if (_autorizado)
 {
-    <div class="container-fluid py-3">
-        <h2>@TituloSeccion</h2>
+    <div class="container-fluid py-3 consulta-clinica">
+        <EncabezadoVeterinario Titulo="@TituloSeccion" Icono="bi-grid-3x3-gap"
+            Descripcion="Selecciona un catálogo para consultar y gestionar sus registros." />
         <div class="card mb-3 shadow-sm">
             <div class="card-body py-3">
                 <div class="row g-2 align-items-end">
@@ -181,7 +182,7 @@
         <div class="row g-3">
             <div class="col-12">
                 <div class="card shadow-sm">
-                    <div class="card-header bg-light py-2 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <div class="card-body border-bottom py-2 d-flex flex-wrap align-items-center justify-content-between gap-2">
                         <span class="small text-muted">
                             @if (TotalFiltrados == 0)
                             {
@@ -548,7 +549,7 @@
         }
         @if (_vista is not null)
         {
-            <div class="card mt-3 border-info"><div class="card-header d-flex justify-content-between"><strong>Detalle del producto</strong><button class="btn-close" @onclick="CerrarVista"></button></div><div class="card-body"><div class="row g-3"><div class="col-md-4"><small class="text-muted d-block">Nombre</small><strong>@_vista.Descripcion</strong></div><div class="col-md-2"><small class="text-muted d-block">Código</small><strong>@(string.IsNullOrWhiteSpace(_vista.Codigo) ? $"#{_vista.Id}" : _vista.Codigo)</strong></div><div class="col-md-2"><small class="text-muted d-block">Tipo</small><strong>@(_vista.Tipo == "S" || _vista.Tipo == "SERVICIO" ? "Servicio (S)" : "Bien (B)")</strong></div>@if (_vista.Tipo != "S" && _vista.Tipo != "SERVICIO"){<div class="col-md-2"><small class="text-muted d-block">Inventario</small><strong>@(_vista.Inventario ? "Sí va al inventario" : "No va al inventario")</strong></div><div class="col-md-2"><small class="text-muted d-block">Unidad / Factor</small><strong>@_vista.UnidadMedida × @_vista.FactorConversion.ToString("G29")</strong></div><div class="col-md-2"><small class="text-muted d-block">Fiscalización</small><strong>@(_vista.SujetoFiscalizacion ? "Sí (Controlado)" : "No")</strong></div>}<div class="col-md-2"><small class="text-muted d-block">Precio base</small><strong>@_vista.Precio?.ToString("C2")</strong></div><div class="col-md-2"><small class="text-muted d-block">IVA</small><strong>@TarifaDescripcion(_vista)</strong></div><div class="col-md-4"><small class="text-muted d-block">Categoría</small><strong>@(string.IsNullOrWhiteSpace(_vista.Grupo) ? "Sin categoría" : _vista.Grupo)</strong></div><div class="col-md-4"><small class="text-muted d-block">Subcategoría</small><strong>@(string.IsNullOrWhiteSpace(_vista.Subgrupo) ? "Sin subcategoría" : _vista.Subgrupo)</strong></div><div class="col-md-2"><small class="text-muted d-block">Precio 2</small><strong>@(_vista.Precio2?.ToString("C2") ?? "—")</strong></div><div class="col-md-2"><small class="text-muted d-block">Precio 3</small><strong>@(_vista.Precio3?.ToString("C2") ?? "—")</strong></div><div class="col-md-2"><small class="text-muted d-block">Estado</small><strong>@(_vista.Estado == "I" ? "Inactivo" : "Activo")</strong></div></div></div></div>
+            <div class="card mt-3 border-info"><div class="card-header d-flex justify-content-between"><strong>Detalle del producto</strong><button type="button" class="btn-close btn-close-white" aria-label="Cerrar detalle" @onclick="CerrarVista"></button></div><div class="card-body"><div class="row g-3"><div class="col-md-4"><small class="text-muted d-block">Nombre</small><strong>@_vista.Descripcion</strong></div><div class="col-md-2"><small class="text-muted d-block">Código</small><strong>@(string.IsNullOrWhiteSpace(_vista.Codigo) ? $"#{_vista.Id}" : _vista.Codigo)</strong></div><div class="col-md-2"><small class="text-muted d-block">Tipo</small><strong>@(_vista.Tipo == "S" || _vista.Tipo == "SERVICIO" ? "Servicio (S)" : "Bien (B)")</strong></div>@if (_vista.Tipo != "S" && _vista.Tipo != "SERVICIO"){<div class="col-md-2"><small class="text-muted d-block">Inventario</small><strong>@(_vista.Inventario ? "Sí va al inventario" : "No va al inventario")</strong></div><div class="col-md-2"><small class="text-muted d-block">Unidad / Factor</small><strong>@_vista.UnidadMedida × @_vista.FactorConversion.ToString("G29")</strong></div><div class="col-md-2"><small class="text-muted d-block">Fiscalización</small><strong>@(_vista.SujetoFiscalizacion ? "Sí (Controlado)" : "No")</strong></div>}<div class="col-md-2"><small class="text-muted d-block">Precio base</small><strong>@_vista.Precio?.ToString("C2")</strong></div><div class="col-md-2"><small class="text-muted d-block">IVA</small><strong>@TarifaDescripcion(_vista)</strong></div><div class="col-md-4"><small class="text-muted d-block">Categoría</small><strong>@(string.IsNullOrWhiteSpace(_vista.Grupo) ? "Sin categoría" : _vista.Grupo)</strong></div><div class="col-md-4"><small class="text-muted d-block">Subcategoría</small><strong>@(string.IsNullOrWhiteSpace(_vista.Subgrupo) ? "Sin subcategoría" : _vista.Subgrupo)</strong></div><div class="col-md-2"><small class="text-muted d-block">Precio 2</small><strong>@(_vista.Precio2?.ToString("C2") ?? "—")</strong></div><div class="col-md-2"><small class="text-muted d-block">Precio 3</small><strong>@(_vista.Precio3?.ToString("C2") ?? "—")</strong></div><div class="col-md-2"><small class="text-muted d-block">Estado</small><strong>@(_vista.Estado == "I" ? "Inactivo" : "Activo")</strong></div></div></div></div>
         }
     </div>
 }

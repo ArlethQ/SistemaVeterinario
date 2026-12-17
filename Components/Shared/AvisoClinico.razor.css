@@ -97,9 +97,29 @@
     box-shadow: 0 14px 38px rgba(23,53,79,.07);
 }
 .aviso-restringido.aviso-centrado .aviso-titulo { font-size: 1.45rem; }
+.aviso-compacto {
+    flex-wrap: wrap;
+    gap: .5rem .7rem;
+    margin-bottom: .65rem;
+    padding: .55rem .75rem;
+    border-radius: 10px;
+}
+.aviso-compacto .aviso-icono {
+    flex-basis: 32px;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    font-size: 1rem;
+}
+.aviso-compacto .aviso-contenido { flex: 1 1 12rem; }
+.aviso-compacto .aviso-titulo { margin-bottom: .1rem; font-size: .94rem; }
+.aviso-compacto .aviso-contenido p { font-size: .82rem; line-height: 1.35; }
+.aviso-compacto .aviso-acciones { margin-inline-start: auto; gap: .4rem; max-width: 100%; }
+.aviso-compacto .aviso-acciones ::deep .btn { min-height: 32px; }
 @media (max-width: 650px) {
-    .aviso-clinico:not(.aviso-centrado) { align-items: flex-start; flex-wrap: wrap; padding: 1rem; }
-    .aviso-clinico:not(.aviso-centrado) .aviso-contenido { flex-basis: calc(100% - 62px); }
-    .aviso-clinico:not(.aviso-centrado) .aviso-acciones { width: 100%; justify-content: flex-start; }
+    .aviso-clinico:not(.aviso-centrado, .aviso-compacto) { align-items: flex-start; flex-wrap: wrap; padding: 1rem; }
+    .aviso-clinico:not(.aviso-centrado, .aviso-compacto) .aviso-contenido { flex-basis: calc(100% - 62px); }
+    .aviso-clinico:not(.aviso-centrado, .aviso-compacto) .aviso-acciones { width: 100%; justify-content: flex-start; }
+    .aviso-compacto .aviso-acciones { width: 100%; justify-content: flex-start; }
     .aviso-restringido.aviso-centrado { margin-inline: .75rem; padding: 1.8rem 1.15rem; }
 }

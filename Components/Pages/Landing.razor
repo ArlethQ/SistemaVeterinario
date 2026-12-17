@@ -4,50 +4,112 @@
 
 <div class="landing-page">
     <header class="public-header">
-        <a class="brand" href="/" aria-label="e-ForVets, inicio"><img src="/favicon.png" alt="" /><span><strong>e-ForVets</strong><small>Gestión veterinaria</small></span></a>
-        <nav aria-label="Navegación principal"><a href="#inicio">Inicio</a><a href="#funcionalidades">Funcionalidades</a><a href="#beneficios">Beneficios</a><a href="#planes">Planes</a><a href="#contacto">Contacto</a></nav>
-        <div class="header-actions"><a class="login-link" href="/login">Iniciar sesión</a></div>
+        <div class="landing-container header-inner">
+            <a class="brand" href="/" aria-label="e-ForVets, inicio">
+                <img src="/favicon.png" alt="" width="42" height="42" />
+                <span><strong>e-ForVets</strong><small>Gestión veterinaria</small></span>
+            </a>
+            <nav aria-label="Navegación principal">
+                <a href="#funcionalidades">Funcionalidades</a>
+                <a href="#e-bravus">e-Bravus</a>
+                <a href="#planes">Planes</a>
+            </nav>
+            <a class="landing-button button-outline" href="/login">Iniciar sesión <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+        </div>
     </header>
 
-    <main>
-        <section id="inicio" class="hero">
+    <div class="landing-container">
+        <section class="hero" aria-labelledby="landing-title">
             <div class="hero-copy">
                 <span class="eyebrow">Software de gestión veterinaria</span>
-                <h1>Cuida de ellos. <span>Nosotros te ayudamos</span> a gestionar todo.</h1>
-                <p>Organiza la operación de tu clínica, centraliza la información de tus pacientes y acompaña cada atención desde una plataforma clara y segura.</p>
-                <div class="hero-actions"><a class="secondary-button" href="#funcionalidades">Explorar funcionalidades</a></div>
-                <p class="hero-note"><span>✓</span> Diseñado para equipos veterinarios</p>
+                <h1 id="landing-title">Tú cuidas de ellos. <em>e-ForVets te ayuda a cuidar de tu clínica.</em></h1>
+                <p>Organiza las citas, el historial de tus pacientes y el trabajo de tu equipo desde una sola plataforma.</p>
+                <div class="hero-actions">
+                    <a class="landing-button button-primary" href="#planes">Ver planes <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+                    <a class="text-link" href="#funcionalidades">Explorar funcionalidades</a>
+                </div>
             </div>
-            <div class="hero-visual" aria-label="Vista conceptual del software e-ForVets">
-                <div class="software-preview"><div class="preview-sidebar"><img src="/favicon.png" alt="" /><i></i><i></i><i></i><i></i></div><div class="preview-content"><div class="preview-top"></div><div class="preview-title"></div><div class="preview-cards"><i></i><i></i><i></i></div><div class="preview-chart"><span></span><span></span><span></span><span></span><span></span></div></div></div>
-                <div class="pet-badge dog">🐶</div><div class="pet-badge cat">🐱</div><div class="floating-note"><span>✚</span><div><strong>Información organizada</strong><small>Para una atención más ágil</small></div></div>
+            <div class="hero-visual">
+                <img src="/imagenes/landing-mascotas.webp" alt="Un perro golden retriever junto a un gato" fetchpriority="high" />
             </div>
         </section>
 
-        <section id="funcionalidades" class="section features">
-            <div class="section-heading"><span class="eyebrow">Funcionalidades</span><h2>Una plataforma para organizar tu veterinaria</h2><p>Presentación de las áreas que e-ForVets puede centralizar según la configuración y módulos disponibles.</p></div>
+        <section id="e-bravus" class="bravus-strip" aria-labelledby="bravus-title">
+            <span class="bravus-icon"><i class="bi bi-bar-chart-line" aria-hidden="true"></i></span>
+            <div>
+                <h2 id="bravus-title">e-Bravus</h2>
+                <p>Gestiona el inventario, la caja y la contabilidad de tu veterinaria.</p>
+            </div>
+            <a class="text-link" href="#planes">Ver disponibilidad por plan <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </section>
+
+        <section id="funcionalidades" class="landing-section" aria-labelledby="features-title">
+            <div class="section-heading">
+                <h2 id="features-title">Todo lo que tu equipo necesita para atender mejor</h2>
+                <p>Desde agendar una cita hasta registrar el alta del paciente.</p>
+            </div>
             <div class="feature-grid">
-                @foreach (var feature in Features) { <article><span class="feature-icon">@feature.Icon</span><h3>@feature.Title</h3><p>@feature.Description</p></article> }
+                @foreach (var feature in Features)
+                {
+                    <article class="feature-card">
+                        <span class="feature-icon"><i class="bi @feature.Icon" aria-hidden="true"></i></span>
+                        <h3>@feature.Title</h3>
+                        <p>@feature.Description</p>
+                    </article>
+                }
             </div>
         </section>
 
-        <section id="beneficios" class="section benefits">
-            <div class="benefit-visual"><div class="rings"><img src="/favicon.png" alt="Icono de e-ForVets" /></div></div>
-            <div class="benefit-copy"><span class="eyebrow">Beneficios</span><h2>Más orden para dedicar más tiempo a tus pacientes</h2><div class="benefit-list"><div><b>01</b><span><strong>Información centralizada</strong><small>Consulta datos clínicos y administrativos desde un mismo entorno.</small></span></div><div><b>02</b><span><strong>Procesos conectados</strong><small>Facilita la coordinación entre recepción, consulta y atención clínica.</small></span></div><div><b>03</b><span><strong>Seguimiento claro</strong><small>Mantén el contexto de cada paciente disponible para tu equipo.</small></span></div></div></div>
+        <section class="workflow" aria-labelledby="workflow-title">
+            <div>
+                <span class="eyebrow">Trabajo en equipo</span>
+                <h2 id="workflow-title">Cada atención, conectada de principio a fin</h2>
+                <p>Recepción, médicos y auxiliares pueden seguir el avance de cada paciente según su rol y los módulos habilitados.</p>
+            </div>
+            <ol class="workflow-list">
+                <li><i class="bi bi-calendar2-check" aria-hidden="true"></i><span><strong>Recepción</strong><small>Agenda y registra la llegada.</small></span></li>
+                <li><i class="bi bi-heart-pulse" aria-hidden="true"></i><span><strong>Consulta</strong><small>Registra el triaje y la anamnesis.</small></span></li>
+                <li><i class="bi bi-clipboard2-check" aria-hidden="true"></i><span><strong>Seguimiento</strong><small>Consulta las evoluciones y el alta.</small></span></li>
+            </ol>
         </section>
 
-        <section class="section steps"><div class="section-heading centered"><span class="eyebrow">Cómo funciona</span><h2>Empieza de forma simple</h2></div><div class="steps-grid"><article><b>1</b><h3>Registra tu clínica</h3><p>Solicita el acceso inicial para tu organización.</p></article><article><b>2</b><h3>Organiza la información</h3><p>Configura los datos necesarios para tu operación.</p></article><article><b>3</b><h3>Gestiona la atención</h3><p>Trabaja con los módulos habilitados para tu equipo.</p></article></div></section>
+        <div id="planes" class="landing-section plans-section">
+            <SubscriptionPlansTable />
+        </div>
 
-        <section id="planes" class="section plans-section"><SubscriptionPlansTable /></section>
+        <section class="final-cta" aria-labelledby="cta-title">
+            <div>
+                <h2 id="cta-title">Dale a tu equipo un solo lugar para trabajar</h2>
+                <p>Encuentra el plan para tu consultorio, clínica u hospital veterinario.</p>
+            </div>
+            <a class="landing-button button-accent" href="#planes">Comparar planes <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </section>
+    </div>
 
-        <section class="final-cta"><div><span>Todo tu equipo, mejor conectado</span><h2>Da el siguiente paso con e-ForVets.</h2><p>Una experiencia moderna para la gestión diaria de tu veterinaria.</p></div></section>
-    </main>
-
-    <footer id="contacto"><div class="brand footer-brand"><img src="/favicon.png" alt="" /><span><strong>e-ForVets</strong><small>Gestión veterinaria</small></span></div><nav aria-label="Enlaces del pie"><a href="#funcionalidades">Funcionalidades</a><a href="#beneficios">Beneficios</a><a href="/login">Iniciar sesión</a></nav><small>© @DateTime.Now.Year e-ForVets.</small></footer>
+    <footer class="public-footer">
+        <div class="landing-container footer-inner">
+            <a class="brand" href="/" aria-label="e-ForVets, inicio">
+                <img src="/favicon.png" alt="" width="42" height="42" />
+                <span><strong>e-ForVets</strong><small>Gestión veterinaria</small></span>
+            </a>
+            <nav aria-label="Enlaces del pie de página">
+                <a href="#funcionalidades">Funcionalidades</a>
+                <a href="#planes">Planes</a>
+                <a href="/login">Iniciar sesión</a>
+            </nav>
+            <small>© @DateTime.Now.Year e-ForVets</small>
+        </div>
+    </footer>
 </div>
 
 @code {
-    private static readonly (string Icon, string Title, string Description)[] Features = [
-        ("🐾", "Gestión de mascotas", "Organiza la información principal de cada paciente."), ("▣", "Agenda de citas", "Visualiza y coordina la atención programada."), ("♡", "Historial clínico", "Mantén el contexto clínico disponible para el equipo."), ("✚", "Vacunación", "Presentación para el seguimiento preventivo."), ("♙", "Tutores", "Relaciona pacientes con sus responsables."), ("▦", "Inventario", "Presentación para el control de insumos y productos."), ("▥", "Reportes", "Presentación para consultar información de gestión.")
+    private static readonly (string Icon, string Title, string Description)[] Features =
+    [
+        ("bi-calendar2-week", "Agenda y recordatorios", "Programa consultas y organiza los recordatorios de citas, vacunas y desparasitación."),
+        ("bi-journal-medical", "Pacientes e historia clínica", "Reúne los datos del tutor, la anamnesis, las recetas y las evoluciones de cada mascota."),
+        ("bi-heart-pulse", "Hospitalización y cirugía", "Organiza la internación, el kardex, los procedimientos y el seguimiento del paciente."),
+        ("bi-shield-check", "Vacunación y desparasitación", "Registra cada aplicación y consulta el carnet con el historial de la mascota."),
+        ("bi-file-earmark-medical", "Documentos clínicos", "Prepara consentimientos, recetas y altas con las opciones de firma clínica."),
+        ("bi-graph-up", "Reportes", "Consulta la información clínica y de gestión disponible para tu equipo.")
     ];
 }

@@ -6,11 +6,15 @@
 @inject ILogger<SuscripcionesAdministracion> Logger
 
 <PageTitle>Suscripciones | Superadministración</PageTitle>
-<div class="container-fluid py-3">
-    <div class="d-flex align-items-center justify-content-between mb-3">
-        <div><small class="text-primary fw-bold">ADMINISTRACIÓN COMERCIAL</small><h1 class="h3">Suscripciones nuevas</h1><p class="text-muted">Revisa las contrataciones y crea únicamente empresas nuevas.</p></div>
-        <button class="btn btn-outline-primary" @onclick="CargarAsync" disabled="@_ocupado">Actualizar</button>
-    </div>
+<div class="container-fluid py-3 consulta-clinica">
+    <EncabezadoVeterinario Titulo="Suscripciones nuevas" Icono="bi-clipboard-check"
+        Descripcion="Revisa las solicitudes y activa las nuevas veterinarias.">
+        <Acciones>
+            <button type="button" class="btn btn-outline-primary" @onclick="CargarAsync" disabled="@_ocupado">
+                <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Actualizar
+            </button>
+        </Acciones>
+    </EncabezadoVeterinario>
     @if (_mensaje is not null) { <div class="alert @(_error ? "alert-danger" : "alert-success")" role="status">@_mensaje</div> }
     @if (_autorizado)
     {
