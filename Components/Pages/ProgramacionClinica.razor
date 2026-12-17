@@ -7,10 +7,22 @@
 @inject NavigationManager Nav
 <PageTitle>Programación clínica | e-ForVets</PageTitle>
 @if(_autorizado){
-<div class="@(ModoModal ? "py-2" : "container-fluid py-3")">
+<div class="@(ModoModal ? "py-2" : "container-fluid py-3 consulta-clinica")">
 @if(!ModoModal){
-<div class="d-flex justify-content-between"><h2>Horarios clínicos y programación quirúrgica</h2>@if (Permisos.Permite("programacion/consultorios")) { <a class="btn btn-outline-primary" href="/programacion/consultorios">Gestionar pisos y consultorios</a> }</div>
-<ul class="nav nav-tabs my-3"><li class="nav-item"><button class="nav-link @(_tab=="horarios"?"active":"")" @onclick='()=>Cambiar("horarios")'>Horarios semanales</button></li><li class="nav-item"><button class="nav-link @(_tab=="excepciones"?"active":"")" @onclick='()=>Cambiar("excepciones")'>Bloqueos y excepciones</button></li><li class="nav-item"><button class="nav-link @(_tab=="cirugias"?"active":"")" @onclick='()=>Cambiar("cirugias")'>Cirugías</button></li></ul>
+<EncabezadoVeterinario Titulo="Programación clínica" Icono="bi-calendar-week"
+    Descripcion="Consulta horarios semanales, bloqueos y cirugías.">
+    <Acciones>
+        @if (Permisos.Permite("programacion/consultorios"))
+        {
+            <a class="btn btn-outline-primary" href="/programacion/consultorios"><i class="bi bi-building" aria-hidden="true"></i> Gestionar pisos y consultorios</a>
+        }
+    </Acciones>
+</EncabezadoVeterinario>
+<nav class="nav nav-tabs mb-3" aria-label="Secciones de programación clínica">
+    <button type="button" class="nav-link @(_tab == "horarios" ? "active" : null)" aria-pressed="@(_tab == "horarios")" @onclick='() => Cambiar("horarios")'>Horarios semanales</button>
+    <button type="button" class="nav-link @(_tab == "excepciones" ? "active" : null)" aria-pressed="@(_tab == "excepciones")" @onclick='() => Cambiar("excepciones")'>Bloqueos y excepciones</button>
+    <button type="button" class="nav-link @(_tab == "cirugias" ? "active" : null)" aria-pressed="@(_tab == "cirugias")" @onclick='() => Cambiar("cirugias")'>Cirugías</button>
+</nav>
 }
 @if(!string.IsNullOrEmpty(_mensaje)){<div class="alert @(_error?"alert-danger":"alert-success")">@_mensaje</div>}
 @if(_tab=="horarios"){
@@ -37,19 +49,21 @@
     }
 }
 <BorradorRegistro T="HorarioMedicoDto" @ref="_borradorHorario" Modelo="_horario" ModeloChanged="RestaurarHorarioBorrador" Clave="@($"turnos/{_horario.Id}")" />
-<div class="card mb-3"><div class="card-body">@if(_horario.Id>0){<div class="alert alert-info py-2">Editando horario</div>}<div class="row g-2">
+<div class="card mb-3">
+    <div class="card-header fw-semibold">@(_horario.Id > 0 ? "Editar horario semanal" : "Asignar horario semanal")</div>
+    <div class="card-body"><div class="row g-3 align-items-end">
 <div class="col-md-3"><label>Profesional (Médico / Auxiliar)</label><select class="form-select" value="@_horario.IdMedico" @onchange="SeleccionarProfesionalHorario"><option value="0">Seleccione</option>@foreach(var x in _medicos){<option value="@x.Id">@x.Descripcion</option>}</select></div>
 <div class="col-md-2"><label>Día</label><select class="form-select" @bind="_horario.Dia">@foreach(var d in Dias.Keys){<option value="@d">@d</option>}</select></div>
-<div class="col-md-1"><label>Desde</label><input type="time" class="form-control" value="@_horario.Desde" @onchange="e => _horario.Desde = e.Value?.ToString() ?? string.Empty"/></div><div class="col-md-1"><label>Hasta</label><input type="time" class="form-control" value="@_horario.Hasta" @onchange="e => _horario.Hasta = e.Value?.ToString() ?? string.Empty"/></div><div class="col-md-1"><label>Minutos</label><input type="number" min="5" class="form-control" @bind="_horario.Intervalo"/></div>
+<div class="col-6 col-sm-4 col-xl-2"><label>Desde</label><input type="time" class="form-control" value="@_horario.Desde" @onchange="e => _horario.Desde = e.Value?.ToString() ?? string.Empty"/></div><div class="col-6 col-sm-4 col-xl-2"><label>Hasta</label><input type="time" class="form-control" value="@_horario.Hasta" @onchange="e => _horario.Hasta = e.Value?.ToString() ?? string.Empty"/></div><div class="col-6 col-sm-4 col-xl-2"><label>Minutos</label><input type="number" min="5" class="form-control" @bind="_horario.Intervalo"/></div>
 <div class="col-md-2"><label>Localidad</label><select class="form-select @(_horario.IdMedico > 0 && !LocalidadesDisponibles.Any() ? "is-invalid" : "")" value="@_horario.IdLocalidad" @onchange="CambiarLocalidad"><option value="0">@(_horario.IdMedico > 0 && !LocalidadesDisponibles.Any() ? "Sin sucursal asignada" : "Seleccione")</option>@foreach(var x in LocalidadesDisponibles){<option value="@x.Id">@x.Descripcion</option>}</select></div>
 @if(EsProfesionalEnfermero(_horario.IdMedico)){
 <div class="col-md-4"><label>Ubicación / Consultorio</label><input class="form-control text-muted bg-light" value="Área General (Sin consultorio asignado)" readonly title="Los auxiliares no tienen consultorio ni piso asignado"/></div>
 }else{
 <div class="col-md-3"><label>Consultorio</label><select class="form-select" value="@_consultorioId" @onchange="SeleccionarConsultorio"><option value="0">Seleccione</option>@foreach(var x in ConsultoriosDisponibles){<option value="@x.Id">@x.Piso · @x.Nombre</option>}</select></div>
-<div class="col-md-1"><label>Piso</label><input class="form-control" value="@_horario.Piso" readonly/></div>
+<div class="col-6 col-sm-4 col-xl-2"><label>Piso</label><input class="form-control" value="@_horario.Piso" readonly/></div>
 }
-<div class="col-md-2"><label>Vigente desde</label><input type="date" class="form-control" @bind="_horario.VigenciaDesde"/></div><div class="col-md-2"><label>Vigente hasta <small>(vacío = permanente)</small></label><input type="date" class="form-control" @bind="_horario.VigenciaHasta"/></div>
-<div class="col-md-3 align-self-end d-flex gap-2"><SaveButton class="btn btn-primary" OnClick="GuardarHorario">@(_horario.Id>0?"Actualizar":"Guardar")</SaveButton>@if(_horario.Id>0){<button class="btn btn-outline-secondary" @onclick="CancelarHorario">Cancelar</button>}</div>
+<div class="col-sm-6 col-lg-3"><label>Vigente desde</label><input type="date" class="form-control" @bind="_horario.VigenciaDesde"/></div><div class="col-sm-6 col-lg-3"><label>Vigente hasta <small>(vacío = permanente)</small></label><input type="date" class="form-control" @bind="_horario.VigenciaHasta"/></div>
+<div class="col-12 d-flex flex-wrap justify-content-end gap-2"><SaveButton class="btn btn-primary" OnClick="GuardarHorario">@(_horario.Id>0?"Actualizar":"Guardar")</SaveButton>@if(_horario.Id>0){<button class="btn btn-outline-secondary" @onclick="CancelarHorario">Cancelar</button>}</div>
 </div></div></div>
 }
 @if (PuedeAdministrarTurnos && _horario.IdMedico <= 0)
@@ -62,14 +76,16 @@ else if (!HorariosProfesionalSeleccionado.Any())
 }
 else
 {
-<div class="table-responsive"><table class="table table-hover"><thead><tr><th>Día</th><th>Horario</th><th>Consultorio</th><th>Vigencia</th><th>Localidad</th>@if(PuedeAdministrarTurnos){<th>Acciones</th>}</tr></thead><tbody>@foreach(var x in HorariosProfesionalSeleccionado){<tr><td>@x.Dia</td><td>@x.Desde - @x.Hasta</td><td>@(string.IsNullOrWhiteSpace(x.Consultorio)?"Sin consultorio":(x.Consultorio.Contains("General", StringComparison.OrdinalIgnoreCase)?x.Consultorio:$"Piso {x.Piso} · {x.Consultorio}"))</td><td>@(x.VigenciaDesde?.ToString("dd/MM/yyyy")??"Inmediata") — @(x.VigenciaHasta?.ToString("dd/MM/yyyy")??"Permanente")</td><td>@x.Localidad</td>@if(PuedeAdministrarTurnos){<td><button class="btn btn-sm btn-outline-primary" @onclick="()=>Editar(x)">Editar</button> <button class="btn btn-sm btn-outline-danger" @onclick="()=>EliminarHorario(x.Id)">Eliminar</button></td>}</tr>}</tbody></table></div>
+<div class="card table-responsive"><table class="table table-hover align-middle mb-0"><thead><tr><th>Día</th><th>Horario</th><th>Consultorio</th><th>Vigencia</th><th>Localidad</th>@if(PuedeAdministrarTurnos){<th>Acciones</th>}</tr></thead><tbody>@foreach(var x in HorariosProfesionalSeleccionado){<tr><td>@x.Dia</td><td>@x.Desde - @x.Hasta</td><td>@(string.IsNullOrWhiteSpace(x.Consultorio)?"Sin consultorio":(x.Consultorio.Contains("General", StringComparison.OrdinalIgnoreCase)?x.Consultorio:$"Piso {x.Piso} · {x.Consultorio}"))</td><td>@(x.VigenciaDesde?.ToString("dd/MM/yyyy")??"Inmediata") — @(x.VigenciaHasta?.ToString("dd/MM/yyyy")??"Permanente")</td><td>@x.Localidad</td>@if(PuedeAdministrarTurnos){<td><button class="btn btn-sm btn-outline-primary" @onclick="()=>Editar(x)">Editar</button> <button class="btn btn-sm btn-outline-danger" @onclick="()=>EliminarHorario(x.Id)">Eliminar</button></td>}</tr>}</tbody></table></div>
 }
 }else if(_tab=="excepciones"){
 @if(PuedeAdministrarTurnos){
 <BorradorRegistro T="ExcepcionHorarioDto" @ref="_borradorExcepcion" @bind-Modelo="_excepcion" Clave="@($"bloqueos/{_excepcion.Id}")" />
-<div class="card mb-3"><div class="card-body row g-2"><div class="col-md-3"><label>Profesional (Médico / Auxiliar)</label><select class="form-select" value="@_excepcion.IdMedico" @onchange="SeleccionarProfesionalExcepcion"><option value="0">Seleccione</option>@foreach(var x in _medicos){<option value="@x.Id">@x.Descripcion</option>}</select></div><div class="col-md-3"><label>Motivo</label><input class="form-control" @bind="_excepcion.Motivo" @bind:event="oninput"/></div><div class="col-md-2"><label>Fecha</label><input type="date" class="form-control" @bind="_excepcion.Fecha"/></div><div class="col-md-1"><label>Desde</label><input class="form-control" @bind="_excepcion.Desde" @bind:event="oninput"/></div><div class="col-md-1"><label>Hasta</label><input class="form-control" @bind="_excepcion.Hasta" @bind:event="oninput"/></div><div class="col-md-2"><label>Localidad</label><select class="form-select @(_excepcion.IdMedico > 0 && !LocalidadesExcepcionDisponibles.Any() ? "is-invalid" : "")" @bind="_excepcion.IdLocalidad"><option value="0">@(_excepcion.IdMedico > 0 && !LocalidadesExcepcionDisponibles.Any() ? "Sin sucursal asignada" : "Seleccione")</option>@foreach(var x in LocalidadesExcepcionDisponibles){<option value="@x.Id">@x.Descripcion</option>}</select></div><div><SaveButton class="btn btn-primary" OnClick="GuardarExcepcion">Guardar bloqueo</SaveButton></div></div></div>
+<div class="card mb-3">
+    <div class="card-header fw-semibold">Registrar bloqueo</div>
+    <div class="card-body"><div class="row g-3 align-items-end"><div class="col-md-3"><label>Profesional (Médico / Auxiliar)</label><select class="form-select" value="@_excepcion.IdMedico" @onchange="SeleccionarProfesionalExcepcion"><option value="0">Seleccione</option>@foreach(var x in _medicos){<option value="@x.Id">@x.Descripcion</option>}</select></div><div class="col-md-3"><label>Motivo</label><input class="form-control" @bind="_excepcion.Motivo" @bind:event="oninput"/></div><div class="col-md-2"><label>Fecha</label><input type="date" class="form-control" @bind="_excepcion.Fecha"/></div><div class="col-6 col-sm-4 col-xl-2"><label>Desde</label><input class="form-control" @bind="_excepcion.Desde" @bind:event="oninput"/></div><div class="col-6 col-sm-4 col-xl-2"><label>Hasta</label><input class="form-control" @bind="_excepcion.Hasta" @bind:event="oninput"/></div><div class="col-md-2"><label>Localidad</label><select class="form-select @(_excepcion.IdMedico > 0 && !LocalidadesExcepcionDisponibles.Any() ? "is-invalid" : "")" @bind="_excepcion.IdLocalidad"><option value="0">@(_excepcion.IdMedico > 0 && !LocalidadesExcepcionDisponibles.Any() ? "Sin sucursal asignada" : "Seleccione")</option>@foreach(var x in LocalidadesExcepcionDisponibles){<option value="@x.Id">@x.Descripcion</option>}</select></div><div class="col-12 d-flex justify-content-end"><SaveButton class="btn btn-primary" OnClick="GuardarExcepcion">Guardar bloqueo</SaveButton></div></div></div></div>
 }else{<AvisoClinico Icono="bi-calendar2-x" Titulo="Bloqueos y excepciones" Mensaje="Consulta los bloqueos y excepciones asignados por tu administrador." />}
-<table class="table"><thead><tr><th>Fecha</th><th>Profesional</th><th>Motivo</th><th>Horario</th>@if(PuedeAdministrarTurnos){<th>Acciones</th>}</tr></thead><tbody>@foreach(var x in _excepciones.Where(x=>x.Estado=="A" && (PuedeAdministrarTurnos || x.IdMedico==Session.IdUser))){<tr><td>@x.Fecha.ToString("yyyy-MM-dd")</td><td>@x.Medico</td><td>@x.Motivo</td><td>@x.Desde - @x.Hasta</td>@if(PuedeAdministrarTurnos){<td><button class="btn btn-sm btn-outline-danger" @onclick="()=>DesactivarExcepcion(x.Id)">Desactivar</button></td>}</tr>}</tbody></table>
+<div class="card table-responsive"><table class="table mb-0"><thead><tr><th>Fecha</th><th>Profesional</th><th>Motivo</th><th>Horario</th>@if(PuedeAdministrarTurnos){<th>Acciones</th>}</tr></thead><tbody>@foreach(var x in _excepciones.Where(x=>x.Estado=="A" && (PuedeAdministrarTurnos || x.IdMedico==Session.IdUser))){<tr><td>@x.Fecha.ToString("yyyy-MM-dd")</td><td>@x.Medico</td><td>@x.Motivo</td><td>@x.Desde - @x.Hasta</td>@if(PuedeAdministrarTurnos){<td><button class="btn btn-sm btn-outline-danger" @onclick="()=>DesactivarExcepcion(x.Id)">Desactivar</button></td>}</tr>}</tbody></table></div>
 }else if(ModoModal && FiltrarPorMedicoEnModal){
 <div class="card border-0 shadow-sm rounded-3 mb-4">
     <div class="card-header bg-white border-bottom py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
@@ -504,7 +520,7 @@ var cirugiasVisibles = _cirugias.Where(x =>
         }
     </div>
 }
-<table class="table"><thead><tr><th>Fecha</th><th>Cirujano / Equipo</th><th>Anestesiólogo</th><th>Paciente</th><th>Procedimiento</th><th>Horario</th><th></th></tr></thead><tbody>
+<div class="card table-responsive"><table class="table mb-0"><thead><tr><th>Fecha</th><th>Cirujano / Equipo</th><th>Anestesiólogo</th><th>Paciente</th><th>Procedimiento</th><th>Horario</th><th></th></tr></thead><tbody>
 @if (ModoModal && FiltrarPorMedicoEnModal && _cirugia.IdMedico <= 0)
 {
     <tr><td colspan="7" class="text-center text-muted small py-3">Seleccione un médico para ver sus cirugías pendientes.</td></tr>
@@ -517,7 +533,7 @@ else
 {
     @foreach(var x in cirugiasVisibles){<tr><td>@x.Fecha.ToString("yyyy-MM-dd")</td><td><div>@x.Medico</div>@if(!string.IsNullOrWhiteSpace(x.CirujanosAdicionalesNombres)){<small class="text-primary d-block">+ @x.CirujanosAdicionalesNombres</small>}@if(!string.IsNullOrWhiteSpace(x.Ayudante)){<small class="text-secondary d-block"><strong>Ayudante:</strong> @x.Ayudante</small>}@if(!string.IsNullOrWhiteSpace(x.Circulante)){<small class="text-muted d-block">Circulante: @x.Circulante</small>}@if(!string.IsNullOrWhiteSpace(x.Intermitentes)){<small class="text-muted d-block">Intermitentes: @x.Intermitentes</small>}</td><td>@(string.IsNullOrWhiteSpace(x.Anestesiologo) ? "-" : x.Anestesiologo)</td><td>@x.Paciente</td><td>@x.Procedimiento</td><td>@x.HoraInicio - @x.HoraFin<small class="d-block text-muted">@x.Sala</small></td><td><button class="btn btn-sm btn-outline-danger" @onclick="()=>CancelarCirugia(x.Id)">Cancelar</button></td></tr>}
 }
-</tbody></table>
+</tbody></table></div>
 }</div>}
 @code {
     private RenderFragment SelectorSala => @<div class="col-md-3">

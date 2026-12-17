@@ -6,16 +6,16 @@
 
 @if (_error)
 {
-    <AvisoClinico Tipo="advertencia" Icono="bi-exclamation-circle" Titulo="No se pudo guardar el borrador"
+    <AvisoClinico Compacto="true" Tipo="advertencia" Icono="bi-exclamation-circle" Titulo="No se pudo guardar el borrador"
                   Mensaje="Tus cambios siguen en el formulario. Intenta nuevamente antes de salir.">
         <Acciones><button type="button" class="btn btn-sm btn-outline-primary" @onclick="ReintentarAsync">Reintentar</button></Acciones>
     </AvisoClinico>
 }
 else if (_pendiente is not null)
 {
-    <AvisoClinico Tipo="advertencia" Icono="bi-file-earmark-text" Etiqueta="Registro pendiente"
-                  Titulo="Tienes un borrador sin finalizar"
-                  Mensaje="@($"Guardado el {_pendiente.FechaUtc.AddHours(-5):dd/MM/yyyy a las HH:mm}. Puedes continuar con tus cambios o descartarlos.")">
+    var guardado = _pendiente.FechaUtc.AddHours(-5);
+    <AvisoClinico Compacto="true" Tipo="advertencia" Icono="bi-file-earmark-text" Titulo="Borrador pendiente"
+                  Mensaje="@($"Guardado el {guardado:dd/MM/yyyy} a las {guardado:HH:mm}.")">
         <Acciones>
             <button type="button" class="btn btn-sm btn-primary" @onclick="ContinuarAsync">Continuar borrador</button>
             <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="DescartarAsync">Descartar</button>

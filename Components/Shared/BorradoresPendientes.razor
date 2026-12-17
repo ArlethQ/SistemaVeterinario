@@ -3,7 +3,7 @@
 
 @if (_grupos.Count > 0)
 {
-    <AvisoClinico Tipo="advertencia" Icono="bi-file-earmark-text" Etiqueta="Registros por completar"
+    <AvisoClinico Compacto="true" Tipo="advertencia" Icono="bi-file-earmark-text"
                   Titulo="@($"Tienes {_grupos.Sum(x => x.Total)} borrador(es) pendiente(s)")"
                   Mensaje="Vuelve al módulo y al formulario donde estabas trabajando para continuar o descartar los cambios.">
         <Acciones>
