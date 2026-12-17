@@ -109,9 +109,9 @@
                             {
                                 <NavLink href="consulta/historial/apuntes">Apuntes a historias</NavLink>
                             }
-                            @if (TienePermiso("consulta/recetario") || TienePermiso("consulta/recetario/sin-orden"))
+                            @if (TienePermiso("consulta/recetario"))
                             {
-                                <NavLink href="@(TienePermiso("consulta/recetario") ? "consulta/recetario" : "consulta/recetario/sin-orden")">Recetario médico</NavLink>
+                                <NavLink href="consulta/recetario">Recetario médico</NavLink>
                             }
                             @if (TienePermiso("consulta/imprimir-fichas"))
                             {
@@ -861,7 +861,6 @@
         "consulta/fichamedica",
         "consulta/historial/apuntes",
         "consulta/recetario",
-        "consulta/recetario/sin-orden",
         "consulta/imprimir-fichas"
     ];
 

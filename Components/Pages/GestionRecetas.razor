@@ -4,22 +4,6 @@
 @page "/consulta/recetario/sin-orden/{IdFicha:int}/{Nhcl:int}"
 @inject NavigationManager Navigation
 
-@if (PuedeRecetarConOrden && PuedeRecetarSinOrden)
-{
-    <div class="container-fluid consulta-clinica pt-3">
-        <nav class="nav nav-tabs" aria-label="Tipo de receta">
-            <a class="nav-link @(!SinOrden ? "active" : null)"
-               aria-current="@(!SinOrden ? "page" : null)" href="/consulta/recetario">
-                <i class="bi bi-clipboard-check me-1" aria-hidden="true"></i>Recetas con orden
-            </a>
-            <a class="nav-link @(SinOrden ? "active" : null)"
-               aria-current="@(SinOrden ? "page" : null)" href="/consulta/recetario/sin-orden">
-                <i class="bi bi-prescription2 me-1" aria-hidden="true"></i>Recetas sin orden
-            </a>
-        </nav>
-    </div>
-}
-
 @if (SinOrden && PuedeRecetarSinOrden)
 {
     <RecetaSinOrden IdFicha="IdFicha" Nhcl="Nhcl" />
