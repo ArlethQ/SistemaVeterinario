@@ -236,7 +236,10 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 {Optional("pa_estadocivil", "CONVERT(VARCHAR(10), ISNULL(pa_estadocivil, 1))", "CAST('1' AS VARCHAR(10))")} AS PaEstadoCivil
             FROM vt_clientes
             WHERE pa_estado = 'A' AND {AlcancePadron}
-              AND (@Filtro = '' OR pa_apellidos LIKE '%' + @Filtro + '%' OR pa_nombres LIKE '%' + @Filtro + '%' OR pa_cedula LIKE '%' + @Filtro + '%')
+              AND (@Filtro = ''
+                OR (RTRIM(ISNULL(pa_apellidos, '')) + ' ' + RTRIM(ISNULL(pa_nombres, ''))) COLLATE Latin1_General_CI_AI LIKE '%' + @Filtro + '%'
+                OR (RTRIM(ISNULL(pa_nombres, '')) + ' ' + RTRIM(ISNULL(pa_apellidos, ''))) COLLATE Latin1_General_CI_AI LIKE '%' + @Filtro + '%'
+                OR pa_cedula LIKE '%' + @Filtro + '%')
             ORDER BY pa_apellidos, pa_nombres;";
 
         try
@@ -652,7 +655,11 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         var origenLimpio = origen?.Trim() ?? string.Empty;
         var filtroWhere = string.IsNullOrEmpty(filtroLimpio)
             ? string.Empty
-            : "AND (p.mas_nombre LIKE '%' + @Filtro + '%' OR c.pa_apellidos LIKE '%' + @Filtro + '%' OR c.pa_cedula LIKE '%' + @Filtro + '%' OR CAST(p.mas_folioEmpresa AS VARCHAR) = @Filtro)";
+            // COLLATE ..._CI_AI: la búsqueda ignora mayúsculas y tildes (Cerón = Ceron).
+            : @"AND (p.mas_nombre COLLATE Latin1_General_CI_AI LIKE '%' + @Filtro + '%'
+                OR (RTRIM(ISNULL(c.pa_apellidos, '')) + ' ' + RTRIM(ISNULL(c.pa_nombres, ''))) COLLATE Latin1_General_CI_AI LIKE '%' + @Filtro + '%'
+                OR (RTRIM(ISNULL(c.pa_nombres, '')) + ' ' + RTRIM(ISNULL(c.pa_apellidos, ''))) COLLATE Latin1_General_CI_AI LIKE '%' + @Filtro + '%'
+                OR c.pa_cedula LIKE '%' + @Filtro + '%' OR CAST(p.mas_folioEmpresa AS VARCHAR) = @Filtro)";
         var origenWhere = string.IsNullOrEmpty(origenLimpio)
             ? string.Empty
             : "AND p.mas_origen = @Origen";

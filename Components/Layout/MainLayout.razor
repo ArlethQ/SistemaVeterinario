@@ -215,6 +215,11 @@
     </div>
 }
 
+@if (!EsSuperadministracion && Session.IsAuthenticated && Session.EmpresaId is > 0)
+{
+    <AsistenteIaWidget RutaActual="@Nav.Uri" />
+}
+
 <div id="blazor-error-ui" data-nosnippet>Ha ocurrido un error inesperado. <a href="." class="reload">Recargar</a><span class="dismiss">🗙</span></div>
 
 @code {

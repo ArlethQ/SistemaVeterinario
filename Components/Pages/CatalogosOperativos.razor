@@ -1536,6 +1536,14 @@
         await InvokeAsync(StateHasChanged);
         try
         {
+            if (tipo == "productos" && editado.Estado != "I" &&
+                await EFactCatalog.ObtenerProductoConMismoNombreAsync(editado.Descripcion, editado.Id) is { } repetido)
+            {
+                if (tipo != _tipo || version != _versionCarga) return;
+                _error = true;
+                _mensaje = $"Ya existe un registro con el nombre '{repetido.Descripcion}' (código interno {repetido.Id}). Usa un nombre diferente o edita el existente.";
+                return;
+            }
             var ok = await Service.GuardarCatalogoAsync(tipo, editado, Session.IdUser);
             if (tipo != _tipo || version != _versionCarga) return;
             _error = !ok;
@@ -1721,9 +1729,11 @@
                 try
                 {
                     var item = LeerProductoExcel(valores, grupos, subgrupos, tarifas);
-                    bool duplicado = productos.Any(p => item.Codigo.Length > 0
-                        ? p.Codigo.Equals(item.Codigo, StringComparison.OrdinalIgnoreCase)
-                        : p.Tipo == item.Tipo && p.Descripcion.Equals(item.Descripcion, StringComparison.OrdinalIgnoreCase));
+                    var nombreFila = string.Join(" ", item.Descripcion.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+                    bool duplicado = productos.Any(p => p.Estado != "I" &&
+                        ((item.Codigo.Length > 0 && p.Codigo.Equals(item.Codigo, StringComparison.OrdinalIgnoreCase)) ||
+                         string.Join(" ", p.Descripcion.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                             .Equals(nombreFila, StringComparison.OrdinalIgnoreCase)));
                     if (duplicado)
                         throw new InvalidOperationException("Ya existe un registro con ese código o descripción.");
                     if (!await EFactCatalog.GuardarProductoAsync(item))

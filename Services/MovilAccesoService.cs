@@ -573,19 +573,40 @@ public sealed class MovilAccesoService(
         string correoSeguro = System.Net.WebUtility.HtmlEncode(correo);
         string claveSegura = System.Net.WebUtility.HtmlEncode(claveTemporal);
 
-        return $"""
-            <div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e5e7eb;border-radius:12px;color:#1f2937;">
-              <h2 style="margin:0 0 12px;color:#0f2942;">Bienvenido a e-ForPets</h2>
-              <p style="margin:0 0 12px;">Hola <strong>{nombreSeguro}</strong>,</p>
-              <p style="margin:0 0 16px;"><strong>{clinicaSegura}</strong> ha creado tu acceso para consultar la información de tus mascotas desde la aplicación móvil <strong>e-ForPets</strong>.</p>
-              <div style="background:#f8fafc;border:1px solid #dbeafe;border-radius:10px;padding:16px;margin:16px 0;">
-                <p style="margin:0 0 8px;"><strong>Correo de acceso:</strong> {correoSeguro}</p>
-                <p style="margin:0;"><strong>Clave temporal:</strong> <code style="font-size:16px;background:#e0f2fe;padding:3px 8px;border-radius:6px;color:#0c4a6e;">{claveSegura}</code></p>
-              </div>
-              <p style="margin:0 0 10px;">Al ingresar por primera vez en la aplicación, el sistema te solicitará cambiar esta clave temporal por una contraseña personal.</p>
-              <p style="margin:0;color:#6b7280;font-size:12px;">Si no esperabas este correo, comunícate con tu clínica veterinaria.</p>
+        string contenido = $"""
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;">Hola <strong>{nombreSeguro}</strong>,</p>
+            <p style="margin:0 0 18px;font-size:15px;line-height:1.6;">
+                <strong>{clinicaSegura}</strong> ha creado tu cuenta en la aplicación móvil <strong>e-ForPets</strong> para que puedas consultar vacunas, historial clínico, citas y novedades de tus mascotas.
+            </p>
+            <div style="background:#f3f9fc;border:1px solid #cfe3f2;border-radius:10px;padding:18px 20px;margin:0 0 20px;">
+                <div style="font-size:12px;font-weight:bold;text-transform:uppercase;letter-spacing:0.6px;color:#0b4f8c;margin-bottom:12px;">
+                    Tus credenciales de acceso
+                </div>
+                <table role="presentation" style="width:100%;border-collapse:collapse;">
+                    <tr>
+                        <td style="padding:6px 0;font-size:14px;color:#52677d;width:140px;">Correo:</td>
+                        <td style="padding:6px 0;font-size:14px;font-weight:bold;color:#082868;">{correoSeguro}</td>
+                    </tr>
+                    <tr>
+                        <td style="padding:10px 0 4px;font-size:14px;color:#52677d;vertical-align:middle;">Clave temporal:</td>
+                        <td style="padding:10px 0 4px;">
+                            <span style="display:inline-block;font-family:Consolas,Monaco,monospace;font-size:18px;font-weight:bold;letter-spacing:1.5px;background:#082868;color:#ffffff;padding:7px 14px;border-radius:8px;">
+                                {claveSegura}
+                            </span>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+            <div style="background:#fffbeb;border-left:4px solid #f59e0b;border-radius:6px;padding:12px 14px;margin:0 0 12px;font-size:13px;line-height:1.5;color:#78350f;">
+                <strong>Importante:</strong> Al iniciar sesión por primera vez en <strong>e-ForPets</strong>, el sistema te pedirá cambiar esta clave temporal por una contraseña personal.
             </div>
             """;
+
+        return ConstruirPlantillaCorreo(
+            badge: "ACCESO CREADO",
+            titulo: "Bienvenido a e-ForPets",
+            contenidoHtml: contenido,
+            notaPie: "Si no esperabas este correo o tienes problemas para ingresar, comunícate directamente con tu clínica veterinaria.");
     }
 
     private static string ConstruirCorreoInvitacion(string nombre, string clinica)
@@ -593,14 +614,62 @@ public sealed class MovilAccesoService(
         string nombreSeguro = System.Net.WebUtility.HtmlEncode(nombre);
         string clinicaSegura = System.Net.WebUtility.HtmlEncode(clinica);
 
-        return $"""
-            <div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e5e7eb;border-radius:12px;color:#1f2937;">
-              <h2 style="margin:0 0 12px;color:#0f2942;">Nueva invitación en e-ForPets</h2>
-              <p style="margin:0 0 12px;">Hola <strong>{nombreSeguro}</strong>,</p>
-              <p style="margin:0 0 16px;"><strong>{clinicaSegura}</strong> quiere conectarse contigo en la aplicación móvil <strong>e-ForPets</strong> para compartirte la información de tus mascotas.</p>
-              <p style="margin:0 0 10px;">Ingresa a la aplicación con tu correo y tu contraseña de siempre para aceptar o rechazar la invitación. Tu contraseña no ha cambiado.</p>
-              <p style="margin:0;color:#6b7280;font-size:12px;">Si no reconoces a esta clínica, ignora este correo: no verá nada de tu cuenta.</p>
+        string contenido = $"""
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;">Hola <strong>{nombreSeguro}</strong>,</p>
+            <p style="margin:0 0 18px;font-size:15px;line-height:1.6;">
+                <strong>{clinicaSegura}</strong> quiere conectarse contigo en la aplicación móvil <strong>e-ForPets</strong> para compartirte el historial, controles y recordatorios de tus mascotas.
+            </p>
+            <div style="background:#f3f9fc;border:1px solid #cfe3f2;border-radius:10px;padding:18px 20px;margin:0 0 20px;">
+                <div style="font-size:12px;font-weight:bold;text-transform:uppercase;letter-spacing:0.6px;color:#0b4f8c;margin-bottom:10px;">
+                    ¿Cómo aceptar la invitación?
+                </div>
+                <ol style="margin:0;padding-left:18px;font-size:14px;line-height:1.7;color:#253c53;">
+                    <li>Abre la aplicación móvil <strong>e-ForPets</strong>.</li>
+                    <li>Inicia sesión con tu correo y tu contraseña habitual (<strong>no ha cambiado</strong>).</li>
+                    <li>Revisa la notificación pendiente y elige <strong>Aceptar</strong> o <strong>Rechazar</strong>.</li>
+                </ol>
             </div>
+            """;
+
+        return ConstruirPlantillaCorreo(
+            badge: "VINCULACIÓN DE CLÍNICA",
+            titulo: "Nueva invitación en e-ForPets",
+            contenidoHtml: contenido,
+            notaPie: "Si no reconoces a esta clínica veterinaria, simplemente ignora este mensaje: no tendrá acceso a ningún dato de tu cuenta.");
+    }
+
+    private static string ConstruirPlantillaCorreo(string badge, string titulo, string contenidoHtml, string notaPie)
+    {
+        string badgeSeguro = System.Net.WebUtility.HtmlEncode(badge);
+        string tituloSeguro = System.Net.WebUtility.HtmlEncode(titulo);
+        string notaPieSegura = System.Net.WebUtility.HtmlEncode(notaPie);
+
+        return $"""
+            <!doctype html>
+            <html lang="es">
+            <body style="margin:0;padding:24px 12px;background:#f2f6fa;font-family:'Segoe UI',Arial,sans-serif;color:#253c53;">
+              <div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #dce8ef;border-radius:14px;overflow:hidden;box-shadow:0 4px 16px rgba(8,40,104,0.06);">
+                <div style="padding:24px 28px;background-color:#082868;background-image:linear-gradient(135deg,#082868 0%,#13509e 100%);color:#ffffff;">
+                  <div style="font-size:24px;font-weight:bold;letter-spacing:-0.3px;">e-ForPets</div>
+                  <div style="font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#bfdbfe;margin-top:4px;">
+                    Portal móvil de mascotas · e-ForVets
+                  </div>
+                </div>
+                <div style="padding:28px;">
+                  <span style="display:inline-block;background:#e0f2fe;color:#0369a1;font-size:11px;font-weight:bold;letter-spacing:0.7px;padding:4px 10px;border-radius:999px;margin-bottom:12px;">
+                    {badgeSeguro}
+                  </span>
+                  <h1 style="margin:0 0 18px;font-size:22px;line-height:1.3;color:#082868;">
+                    {tituloSeguro}
+                  </h1>
+                  {contenidoHtml}
+                </div>
+                <div style="padding:16px 28px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:12px;line-height:1.5;color:#64748b;">
+                  {notaPieSegura}
+                </div>
+              </div>
+            </body>
+            </html>
             """;
     }
 

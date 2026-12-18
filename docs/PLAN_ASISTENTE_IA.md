@@ -173,23 +173,23 @@ END
 > **Instrucción para Antigravity / Claude Code / Codex:** Marcar cada paso con `[x]` conforme se complete y verifique con `dotnet build`.
 
 ### Fase 1 — Infraestructura, Seguridad y MVP de Chat (3–5 horas)
-- [ ] **Paso 1.1 (BD):** Crear `scripts/sql/010-asistente-ia.sql` y ejecutarlo en la base `VeterinariaFacturacion` para crear `vt_ia_conversaciones` y `vt_ia_mensajes`.
-- [ ] **Paso 1.2 (Config & Modelos):** Agregar sección `OpenAI` en `appsettings.json` (sin clave) y crear `Models/AsistenteIaModels.cs`.
-- [ ] **Paso 1.3 (Cliente OpenAI):** Implementar `Services/AsistenteIa/OpenAiClientService.cs` usando `HttpClient` + `System.Text.Json` (soporte `messages`, `tools`, `tool_calls`, `usage`, manejo de errores HTTP 401/429/500 con mensajes amigables en español).
-- [ ] **Paso 1.4 (Catálogo de Conocimiento):** Implementar `Services/AsistenteIa/AsistenteIaKnowledgeCatalog.cs` con descripciones claras de cada módulo de e-ForVets y filtrado por `Permisos.Permite(...)`.
-- [ ] **Paso 1.5 (Tools Solo Lectura):** Implementar `Services/AsistenteIa/AsistenteIaToolsService.cs` con las 5 herramientas de Fase 1 (todas filtradas por `IdEmpresa`).
-- [ ] **Paso 1.6 (Orquestador):** Implementar `Services/AsistenteIa/AsistenteIaService.cs` (system prompt en español veterinario/e-ForVets, loop de tools máx. 4 pasos, persistencia en SQL, control de cuota diaria por empresa).
-- [ ] **Paso 1.7 (DI & UI):** Registrar servicios en `Program.cs`, crear `Components/Shared/AsistenteIaWidget.razor` + `.css` e integrarlo en `Components/Layout/MainLayout.razor`.
-- [ ] **Paso 1.8 (Verificación Fase 1):** Compilar con `dotnet build`, probar con la `ApiKey` en `appsettings.Local.json`:
+- [x] **Paso 1.1 (BD):** Crear `scripts/sql/010-asistente-ia.sql` y ejecutarlo en la base `VeterinariaFacturacion` para crear `vt_ia_conversaciones` y `vt_ia_mensajes`.
+- [x] **Paso 1.2 (Config & Modelos):** Agregar sección `OpenAI` en `appsettings.json` (sin clave) y crear `Models/AsistenteIaModels.cs`.
+- [x] **Paso 1.3 (Cliente OpenAI):** Implementar `Services/AsistenteIa/OpenAiClientService.cs` usando `HttpClient` + `System.Text.Json` (soporte `messages`, `tools`, `tool_calls`, `usage`, manejo de errores HTTP 401/429/500 con mensajes amigables en español).
+- [x] **Paso 1.4 (Catálogo de Conocimiento):** Implementar `Services/AsistenteIa/AsistenteIaKnowledgeCatalog.cs` con descripciones claras de cada módulo de e-ForVets y filtrado por `Permisos.Permite(...)`.
+- [x] **Paso 1.5 (Tools Solo Lectura):** Implementar `Services/AsistenteIa/AsistenteIaToolsService.cs` con las 5 herramientas de Fase 1 (todas filtradas por `IdEmpresa`).
+- [x] **Paso 1.6 (Orquestador):** Implementar `Services/AsistenteIa/AsistenteIaService.cs` (system prompt en español veterinario/e-ForVets, loop de tools máx. 4 pasos, persistencia en SQL, control de cuota diaria por empresa).
+- [x] **Paso 1.7 (DI & UI):** Registrar servicios en `Program.cs`, crear `Components/Shared/AsistenteIaWidget.razor` + `.css` e integrarlo en `Components/Layout/MainLayout.razor`.
+- [x] **Paso 1.8 (Verificación Fase 1):** Compilar con `dotnet build`, probar con la `ApiKey` en `appsettings.Local.json`:
   - Preguntar *"¿Dónde configuro los precios de consulta?"* -> debe responder y mostrar botón clicable a `/administracion/servicios`.
   - Preguntar *"¿Cuánto stock tenemos de [producto]?"* -> debe consultar solo la empresa actual.
   - Verificar que un usuario sin permiso a un módulo no reciba enlaces a ese módulo.
 
 ### Fase 2 — Acciones Guiadas con Confirmación (4–6 horas)
-- [ ] **Paso 2.1 (Crear Producto):** Implementar `proponer_crear_producto` + ejecución confirmada vía `EFactCatalogService` (respetando `IdEmpresa`, categorías/subcategorías de Bienes y cálculo opcional de precio por margen).
-- [ ] **Paso 2.2 (Crear Servicio):** Implementar `proponer_crear_servicio` + ejecución confirmada vía `EFactCatalogService`.
-- [ ] **Paso 2.3 (Agendar Cita):** Implementar `proponer_agendar_cita` (con soporte de `PRESENCIAL` / `ONLINE` / `DOMICILIO`) + ejecución confirmada vía `AdmisionFacturacionService`.
-- [ ] **Paso 2.4 (UI de Confirmación):** En `AsistenteIaWidget.razor`, renderizar tarjeta visual con los campos propuestos, botón **Confirmar y guardar** y botón **Cancelar**, actualizando `AccionEstado` en `vt_ia_mensajes`.
+- [x] **Paso 2.1 (Crear Producto):** Implementar `proponer_crear_producto` + ejecución confirmada vía `EFactCatalogService` (respetando `IdEmpresa`, categorías/subcategorías de Bienes y cálculo opcional de precio por margen).
+- [x] **Paso 2.2 (Crear Servicio):** Implementar `proponer_crear_servicio` + ejecución confirmada vía `EFactCatalogService`.
+- [x] **Paso 2.3 (Agendar Cita):** Implementar `proponer_agendar_cita` (con soporte de `PRESENCIAL` / `ONLINE` / `DOMICILIO`) + ejecución confirmada vía `AdmisionFacturacionService`.
+- [x] **Paso 2.4 (UI de Confirmación):** En `AsistenteIaWidget.razor`, renderizar tarjeta visual con los campos propuestos, botón **Confirmar y guardar** y botón **Cancelar**, actualizando `AccionEstado` en `vt_ia_mensajes`.
 - [ ] **Paso 2.5 (Verificación Fase 2):** Compilar y probar flujo completo de creación de producto, cancelación y confirmación, verificando que el registro aparezca solo en la empresa activa.
 
 ### Fase 3 — Contexto Clínico y Control Comercial (1–2 días)

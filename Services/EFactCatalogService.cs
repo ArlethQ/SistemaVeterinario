@@ -24,6 +24,8 @@ public interface IEFactCatalogService
     Task<(bool ok, string mensaje)> EliminarSubcategoriaAsync(int id);
     Task<bool> GuardarProductoAsync(CatalogoOperativoDto item);
     Task<bool> EliminarProductoAsync(int codigo);
+    /// <summary>Registro activo de la empresa con exactamente el mismo nombre (excluyendo <paramref name="idExcluir"/>), o null.</summary>
+    Task<CatalogoOperativoDto?> ObtenerProductoConMismoNombreAsync(string descripcion, int idExcluir = 0);
 }
 
 public sealed record ServicioCompartidoDto(int Codigo, string Nombre, string? CodigoPrincipal, decimal? Precio,
@@ -829,6 +831,19 @@ public sealed class EFactCatalogService(
             entity.Codigoimpuesto = item.CodigoImpuesto == "2" ? "2" : null;
             entity.Porcentajeimpuesto = entity.Codigoimpuesto == "2" ? item.PorcentajeImpuesto : null;
             entity.Estado = esConsultaPredeterminada || item.Estado != "I";
+
+            // Nombres únicos: no puede haber dos productos/servicios activos de la empresa con el mismo nombre.
+            if (!esConsultaPredeterminada && entity.Estado == true && !string.IsNullOrWhiteSpace(entity.Nombre))
+            {
+                var repetido = await BuscarMismoNombreAsync(db, entity.Nombre, empresa, titulares,
+                    entity.Codigo, codigoCompartidoAClonar ?? 0);
+                if (repetido is not null)
+                {
+                    logger.LogWarning("Se rechazó guardar '{Nombre}': ya existe el producto {Codigo} con el mismo nombre.", entity.Nombre, repetido.Codigo);
+                    return false;
+                }
+            }
+
             await db.SaveChangesAsync();
             if (codigoCompartidoAClonar.HasValue)
             {
@@ -852,6 +867,46 @@ public sealed class EFactCatalogService(
             logger.LogError(ex, "No se pudo guardar el producto local de la veterinaria {Localidad}.", session.Localidad);
             return false;
         }
+    }
+
+    public async Task<CatalogoOperativoDto?> ObtenerProductoConMismoNombreAsync(string descripcion, int idExcluir = 0)
+    {
+        var titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(clinica, session);
+        if (!titulares.Contains(UsuarioFacturacion) || string.IsNullOrWhiteSpace(descripcion)) return null;
+        var empresa = await ObtenerEmpresaAsync();
+        if (empresa <= 0) return null;
+        var nombre = NormalizarNombreProducto(descripcion);
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var repetido = await BuscarMismoNombreAsync(db, nombre, empresa, titulares, idExcluir, 0);
+        return repetido is null ? null : new CatalogoOperativoDto
+        {
+            Id = repetido.Codigo,
+            Descripcion = repetido.Nombre ?? string.Empty,
+            Codigo = repetido.CodigoPrincipal ?? string.Empty,
+            Tipo = (repetido.Tipocompravena == "S" || repetido.Tipocompravena == "SERVICIO") ? "S" : "B"
+        };
+    }
+
+    /// <summary>Mismo formato con el que GuardarProductoAsync guarda el nombre (espacios simples, mayúsculas es-EC).</summary>
+    private static string NormalizarNombreProducto(string descripcion) =>
+        string.Join(" ", descripcion.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .ToUpper(System.Globalization.CultureInfo.GetCultureInfo("es-EC"));
+
+    // Misma visibilidad que ObtenerProductosAsync: los productos de "Transfusiones sanguíneas" son
+    // copias por sucursal (cada cuenta de facturación ve solo los suyos), así que solo chocan con
+    // los de la propia sucursal.
+    private Task<Producto?> BuscarMismoNombreAsync(AppDbContext db, string nombre, int empresa, int[] titulares,
+        int codigoExcluir, int codigoCompartidoExcluir)
+    {
+        var usuario = UsuarioFacturacion;
+        return db.Productos.AsNoTracking()
+            .Where(x => x.Estado != false && x.Nombre == nombre &&
+                x.Codigo != codigoExcluir && x.Codigo != codigoCompartidoExcluir &&
+                (x.Idempresa == empresa ||
+                 (x.Idempresa == null && x.Idusuario != null && titulares.Contains(x.Idusuario.Value))) &&
+                (x.TipoProductoNavigation == null ||
+                 x.TipoProductoNavigation.Descripcion != CategoriaTransfusiones || x.Idusuario == usuario))
+            .FirstOrDefaultAsync();
     }
 
     public async Task<bool> EliminarProductoAsync(int codigo)

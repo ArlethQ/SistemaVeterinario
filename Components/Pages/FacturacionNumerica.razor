@@ -6741,6 +6741,12 @@
                 Estado = "A"
             };
 
+            if (await CatalogoProductosLocal.ObtenerProductoConMismoNombreAsync(productoLocal.Descripcion, productoLocal.Id) is { } repetido)
+            {
+                errorModalProducto = $"Ya existe un producto con el nombre '{repetido.Descripcion}' (código interno {repetido.Id}). Usa un nombre diferente.";
+                return;
+            }
+
             if (!await CatalogoProductosLocal.GuardarProductoAsync(productoLocal))
             {
                 errorModalProducto = "No se pudo guardar el producto en la base integrada de esta veterinaria.";

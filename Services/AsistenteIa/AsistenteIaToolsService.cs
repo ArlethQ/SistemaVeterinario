@@ -1,0 +1,2046 @@
+using System.Globalization;
+using System.Text.Json;
+using HosvetKardex.Web.Data;
+using HosvetKardex.Web.Models;
+using Microsoft.EntityFrameworkCore;
+using Simetric.Data;
+using Simetric.Services;
+
+namespace HosvetKardex.Web.Services.AsistenteIa;
+
+public sealed record ResultadoEjecucionToolIa(
+    string JsonParaModelo,
+    List<EnlaceNavegacionIaDto> Enlaces,
+    AccionPendienteIaDto? AccionPendiente = null);
+
+public sealed class AsistenteIaToolsService(
+    IEFactCatalogService catalogoService,
+    IAdmisionFacturacionService admisionService,
+    ISqlDataService sql,
+    IDbContextFactory<AppDbContext> dbFactory,
+    IEmpresaVeterinariaActual empresaActual,
+    SessionStateService session,
+    AsistenteIaKnowledgeCatalog knowledgeCatalog,
+    ILogger<AsistenteIaToolsService> logger)
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private const int MaxEnlacesPacientes = 10;
+
+    private static readonly string[] SubcategoriasProtegidasBienes =
+    [
+        "vacunacion",
+        "desparasitacion",
+        "antiparasitario externo"
+    ];
+
+    private static readonly IReadOnlyList<OpenAiToolDefinition> ToolDefinitions =
+    [
+        // ======================= FASE 1 — SOLO LECTURA =======================
+        new OpenAiToolDefinition
+        {
+            Name = "buscar_modulo_sistema",
+            Description = "Busca pantallas, rutas y módulos de e-ForVets permitidos para el usuario actual para guiarlo sobre dónde realizar una tarea (ej. configurar precios de consulta, crear productos, agendar citas, facturar, inventario).",
+            ParametersSchema = OpenAiClientService.ParseSchema("""
+                {
+                  "type": "object",
+                  "properties": {
+                    "consulta": {
+                      "type": "string",
+                      "description": "Texto o intención del usuario, por ejemplo 'precios de consulta', 'crear producto', 'inventario', 'citas', 'factura'."
+                    }
+                  },
+                  "required": ["consulta"]
+                }
+                """)
+        },
+        new OpenAiToolDefinition
+        {
+            Name = "buscar_paciente_o_tutor",
+            Description = "Busca pacientes (mascotas) y tutores (propietarios) registrados únicamente en la empresa activa por nombre, apellido, cédula o número de historia clínica (NHCL).",
+            ParametersSchema = OpenAiClientService.ParseSchema("""
+                {
+                  "type": "object",
+                  "properties": {
+                    "texto": {
+                      "type": "string",
+                      "description": "Nombre de la mascota, nombre/apellido del tutor, cédula/RUC o folio NHCL."
+                    }
+                  },
+                  "required": ["texto"]
+                }
+                """)
+        },
+        new OpenAiToolDefinition
+        {
+            Name = "consultar_catalogo_productos_servicios",
+            Description = "Consulta productos (bienes), medicamentos, vacunas, servicios y tarifas de consulta predeterminadas de la empresa actual, incluyendo precio, IVA, categoría y stock disponible.",
+            ParametersSchema = OpenAiClientService.ParseSchema("""
+                {
+                  "type": "object",
+                  "properties": {
+                    "texto": {
+                      "type": "string",
+                      "description": "Nombre, código o palabra clave del producto o servicio (puede estar vacío para listar los primeros). Para buscar varias alternativas a la vez, sepáralas con comas (ej. 'maropitant, ondansetron, metronidazol, ampicilina, lactato ringer'). Busca por principio activo o nombre comercial, no por enfermedad."
+                    },
+                    "tipo": {
+                      "type": "string",
+                      "enum": ["B", "S", "TODOS"],
+                      "description": "'B' para bienes/productos con inventario, 'S' para servicios y consultas, 'TODOS' para ambos."
+                    }
+                  },
+                  "required": ["texto"]
+                }
+                """)
+        },
+        new OpenAiToolDefinition
+        {
+            Name = "consultar_citas_agenda",
+            Description = "Consulta las citas médicas agendadas en la empresa y sucursal activa dentro de un rango de fechas, incluyendo modalidad (Presencial, En línea, A domicilio), médico y estado.",
+            ParametersSchema = OpenAiClientService.ParseSchema("""
+                {
+                  "type": "object",
+                  "properties": {
+                    "fechaInicio": {
+                      "type": "string",
+                      "description": "Fecha inicial en formato YYYY-MM-DD. Si se omite, usa la fecha de hoy."
+                    },
+                    "fechaFin": {
+                      "type": "string",
+                      "description": "Fecha final en formato YYYY-MM-DD. Si se omite, usa la misma fecha inicial."
+                    }
+                  }
+                }
+                """)
+        },
+        new OpenAiToolDefinition
+        {
+            Name = "consultar_ordenes_activas",
+            Description = "Consulta las órdenes de atención recientes o activas de la empresa y sucursal activa, con su etapa actual, médico, especialidad y estado de hospitalización.",
+            ParametersSchema = OpenAiClientService.ParseSchema("""
+                {
+                  "type": "object",
+                  "properties": {
+                    "filtro": {
+                      "type": "string",
+                      "description": "Texto opcional para filtrar por nombre de mascota, propietario, turno o folio."
+                    }
+                  }
+                }
+                """)
+        },
+
+        // ============== FASE 2 — PROPUESTAS CON CONFIRMACIÓN ==============
+        new OpenAiToolDefinition
+        {
+            Name = "proponer_crear_producto",
+            Description = "Prepara una tarjeta de confirmación para crear un PRODUCTO (Bien) en el catálogo de la empresa actual. NO guarda nada en la base de datos hasta que el usuario pulse 'Confirmar y guardar'. En la categoría Procedimientos solo Vacunación, Desparasitación y Antiparasitario externo son bienes.",
+            ParametersSchema = OpenAiClientService.ParseSchema("""
+                {
+                  "type": "object",
+                  "properties": {
+                    "descripcion": {
+                      "type": "string",
+                      "description": "Nombre o descripción del producto/bien (ej. 'Amoxicilina 500mg tableta', 'Vacuna Polivalente')."
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "description": "Código principal opcional del producto."
+                    },
+                    "categoria": {
+                      "type": "string",
+                      "description": "Solo el nombre de la CATEGORÍA de Bienes. Si el usuario escribe 'Categoría / Subcategoría' (ej. 'Farmacia / Fármacos'), envía aquí solo la parte antes de '/' ('Farmacia')."
+                    },
+                    "subcategoria": {
+                      "type": "string",
+                      "description": "Solo el nombre de la SUBCATEGORÍA. Si el usuario escribe 'Categoría / Subcategoría', envía aquí la parte después de '/' (ej. 'Fármacos')."
+                    },
+                    "precio": {
+                      "type": "number",
+                      "description": "Precio unitario de venta sin IVA. Puede omitirse si se envían costoPromedio y porcentajeGanancia."
+                    },
+                    "ivaPorcentaje": {
+                      "type": "number",
+                      "description": "Porcentaje de IVA (0, 5, 15, etc.). Por defecto 0 si no se indica."
+                    },
+                    "controlaInventario": {
+                      "type": "boolean",
+                      "description": "Si el producto controla stock/inventario. Por defecto true."
+                    },
+                    "unidad": {
+                      "type": "string",
+                      "description": "Unidad de medida (ej. 'UNIDAD', 'FRASCO', 'CAJA', 'DOSIS', 'ML'). Por defecto 'UNIDAD'."
+                    },
+                    "factorConversion": {
+                      "type": "number",
+                      "description": "Presentación / contenido por envase: cuántas unidades de medida trae 1 envase (ej. 'presentación de 20 unidades' = 20). Por defecto 1."
+                    },
+                    "costoPromedio": {
+                      "type": "number",
+                      "description": "Costo unitario opcional para calcular precio automáticamente con porcentajeGanancia."
+                    },
+                    "porcentajeGanancia": {
+                      "type": "number",
+                      "description": "Porcentaje de margen/ganancia opcional (ej. 30 para 30%)."
+                    }
+                  },
+                  "required": ["descripcion"]
+                }
+                """)
+        },
+        new OpenAiToolDefinition
+        {
+            Name = "proponer_crear_servicio",
+            Description = "Prepara una tarjeta de confirmación para crear un SERVICIO en el catálogo de la empresa actual. NO guarda nada en la base de datos hasta que el usuario pulse 'Confirmar y guardar'.",
+            ParametersSchema = OpenAiClientService.ParseSchema("""
+                {
+                  "type": "object",
+                  "properties": {
+                    "descripcion": {
+                      "type": "string",
+                      "description": "Nombre o descripción del servicio (ej. 'Baño medicado canino', 'Limpieza dental')."
+                    },
+                    "codigo": {
+                      "type": "string",
+                      "description": "Código principal opcional del servicio."
+                    },
+                    "categoria": {
+                      "type": "string",
+                      "description": "Solo el nombre de la CATEGORÍA de Servicios. Si el usuario escribe 'Categoría / Subcategoría', envía aquí la parte antes de '/'."
+                    },
+                    "subcategoria": {
+                      "type": "string",
+                      "description": "Solo el nombre de la SUBCATEGORÍA de Servicios. Si el usuario escribe 'Categoría / Subcategoría', envía aquí la parte después de '/'."
+                    },
+                    "precio": {
+                      "type": "number",
+                      "description": "Precio unitario del servicio sin IVA."
+                    },
+                    "ivaPorcentaje": {
+                      "type": "number",
+                      "description": "Porcentaje de IVA (0, 5, 15, etc.). Por defecto 15 si no se indica."
+                    }
+                  },
+                  "required": ["descripcion", "precio"]
+                }
+                """)
+        },
+        new OpenAiToolDefinition
+        {
+            Name = "proponer_editar_producto",
+            Description = "Prepara una tarjeta de confirmación para MODIFICAR un producto o servicio que YA EXISTE en el catálogo de la empresa actual (precio, presentación, unidad, IVA, categoría, nombre, etc.). Úsala siempre que el usuario pida editar, cambiar o corregir un registro existente; NUNCA crees uno nuevo para eso. Envía solo los campos que cambian. NO guarda nada hasta que el usuario pulse 'Confirmar y guardar'.",
+            ParametersSchema = OpenAiClientService.ParseSchema("""
+                {
+                  "type": "object",
+                  "properties": {
+                    "idProducto": {
+                      "type": "integer",
+                      "description": "Código interno del producto/servicio (ej. 36140). Úsalo si lo conoces."
+                    },
+                    "buscar": {
+                      "type": "string",
+                      "description": "Nombre o código principal del registro a modificar, si no conoces el idProducto."
+                    },
+                    "descripcion": { "type": "string", "description": "Nuevo nombre/descripción." },
+                    "codigo": { "type": "string", "description": "Nuevo código principal." },
+                    "categoria": { "type": "string", "description": "Nueva categoría (solo el nombre de la categoría)." },
+                    "subcategoria": { "type": "string", "description": "Nueva subcategoría." },
+                    "precio": { "type": "number", "description": "Nuevo precio unitario sin IVA." },
+                    "ivaPorcentaje": { "type": "number", "description": "Nuevo porcentaje de IVA (0, 5, 15, etc.)." },
+                    "unidad": { "type": "string", "description": "Nueva unidad de medida (solo productos)." },
+                    "factorConversion": { "type": "number", "description": "Nueva presentación / contenido por envase (solo productos, ej. 20)." },
+                    "controlaInventario": { "type": "boolean", "description": "Si controla inventario (solo productos)." }
+                  }
+                }
+                """)
+        },
+        new OpenAiToolDefinition
+        {
+            Name = "proponer_agendar_cita",
+            Description = "Prepara una tarjeta de confirmación para agendar una cita médica en la empresa y sucursal activas. NO guarda nada hasta que el usuario pulse 'Confirmar y guardar'. Primero busca al paciente con buscar_paciente_o_tutor si no tienes su NHCL.",
+            ParametersSchema = OpenAiClientService.ParseSchema("""
+                {
+                  "type": "object",
+                  "properties": {
+                    "nhcl": {
+                      "type": "integer",
+                      "description": "Número de historia clínica (NHCL) interno del paciente (mas_nhcl)."
+                    },
+                    "fechaHora": {
+                      "type": "string",
+                      "description": "Fecha y hora de la cita en formato 'YYYY-MM-DD HH:mm' (hora local clínica UTC-5)."
+                    },
+                    "motivo": {
+                      "type": "string",
+                      "description": "Motivo u observación breve de la cita."
+                    },
+                    "modalidad": {
+                      "type": "string",
+                      "enum": ["PRESENCIAL", "ONLINE", "DOMICILIO"],
+                      "description": "Modalidad de atención: PRESENCIAL, ONLINE o DOMICILIO."
+                    }
+                  },
+                  "required": ["nhcl", "fechaHora", "motivo"]
+                }
+                """)
+        }
+    ];
+
+    public IReadOnlyList<OpenAiToolDefinition> ObtenerDefinicionesFase1() => ToolDefinitions;
+
+    public IReadOnlyList<OpenAiToolDefinition> ObtenerDefiniciones() => ToolDefinitions;
+
+    public async Task<ResultadoEjecucionToolIa> EjecutarToolAsync(
+        string toolName,
+        string argumentsJson,
+        PermisosNavegacion permisos,
+        CancellationToken cancellationToken = default)
+    {
+        if (!session.IsAuthenticated || session.IdUser <= 0)
+        {
+            return RespuestaError("La sesión del usuario no está autenticada.");
+        }
+
+        int idEmpresa = await empresaActual.ObtenerAsync();
+        if (idEmpresa <= 0 || (session.EmpresaId.HasValue && session.EmpresaId.Value > 0 && session.EmpresaId.Value != idEmpresa))
+        {
+            return RespuestaError("No se pudo verificar la empresa activa de la sesión.");
+        }
+
+        try
+        {
+            using var argsDoc = string.IsNullOrWhiteSpace(argumentsJson)
+                ? JsonDocument.Parse("{}")
+                : JsonDocument.Parse(argumentsJson);
+            var root = argsDoc.RootElement;
+
+            return toolName switch
+            {
+                "buscar_modulo_sistema" => await EjecutarBuscarModuloAsync(root, permisos),
+                "buscar_paciente_o_tutor" => await EjecutarBuscarPacienteOTutorAsync(root, permisos),
+                "consultar_catalogo_productos_servicios" => await EjecutarConsultarCatalogoAsync(root, idEmpresa, permisos, cancellationToken),
+                "consultar_citas_agenda" => await EjecutarConsultarCitasAsync(root, permisos),
+                "consultar_ordenes_activas" => await EjecutarConsultarOrdenesAsync(root, idEmpresa, permisos),
+                "proponer_crear_producto" => await ProponerCrearProductoAsync(root, permisos),
+                "proponer_crear_servicio" => await ProponerCrearServicioAsync(root, permisos),
+                "proponer_editar_producto" => await ProponerEditarProductoAsync(root, permisos),
+                "proponer_agendar_cita" => await ProponerAgendarCitaAsync(root, idEmpresa, permisos),
+                _ => RespuestaError($"La herramienta '{toolName}' no está disponible en esta versión.")
+            };
+        }
+        catch (JsonException)
+        {
+            return RespuestaError("Los parámetros recibidos para la herramienta no tienen un formato JSON válido.");
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error ejecutando tool {ToolName} para empresa {Empresa}.", toolName, idEmpresa);
+            return RespuestaError("Ocurrió un error al consultar los datos de la empresa en este momento.");
+        }
+    }
+
+    public async Task<ResultadoAccionIaDto> EjecutarAccionConfirmadaAsync(
+        string toolName,
+        string payloadJson,
+        PermisosNavegacion permisos)
+    {
+        if (!session.IsAuthenticated || session.IdUser <= 0)
+        {
+            return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = "La sesión no está autenticada." };
+        }
+
+        int idEmpresa = await empresaActual.ObtenerAsync();
+        if (idEmpresa <= 0 || (session.EmpresaId.HasValue && session.EmpresaId.Value > 0 && session.EmpresaId.Value != idEmpresa))
+        {
+            return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = "No se pudo verificar la empresa activa de la sesión." };
+        }
+
+        try
+        {
+            return toolName switch
+            {
+                "proponer_crear_producto" => await ConfirmarCrearProductoAsync(payloadJson, permisos),
+                "proponer_crear_servicio" => await ConfirmarCrearServicioAsync(payloadJson, permisos),
+                "proponer_editar_producto" => await ConfirmarEditarProductoAsync(payloadJson, permisos),
+                "proponer_agendar_cita" => await ConfirmarAgendarCitaAsync(payloadJson, idEmpresa, permisos),
+                _ => new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = $"Acción '{toolName}' no soportada." }
+            };
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Error ejecutando acción confirmada {ToolName} para empresa {Empresa}.", toolName, idEmpresa);
+            return new ResultadoAccionIaDto
+            {
+                Exito = false,
+                Estado = "ERROR",
+                Mensaje = ex is InvalidOperationException or UnauthorizedAccessException
+                    ? ex.Message
+                    : "Ocurrió un error al guardar la acción confirmada."
+            };
+        }
+    }
+
+    // =========================================================================
+    // FASE 2 — PROPUESTAS (VALIDACIÓN + TARJETA DE CONFIRMACIÓN)
+    // =========================================================================
+
+    private async Task<ResultadoEjecucionToolIa> ProponerCrearProductoAsync(JsonElement args, PermisosNavegacion permisos)
+    {
+        if (!knowledgeCatalog.PermiteRuta(permisos, "administracion/productos"))
+            return RespuestaSinPermiso("Tu rol actual no tiene permiso para crear productos en /administracion/productos.");
+
+        var descripcion = LeerTexto(args, "descripcion");
+        if (string.IsNullOrWhiteSpace(descripcion))
+            return RespuestaError("Debes indicar la descripción o nombre del producto.");
+
+        var codigo = LeerTexto(args, "codigo");
+        var catTexto = LeerTexto(args, "categoria");
+        var subTexto = LeerTexto(args, "subcategoria");
+        var unidad = LeerTexto(args, "unidad");
+        if (string.IsNullOrWhiteSpace(unidad)) unidad = "UNIDAD";
+        unidad = unidad.Trim().ToUpperInvariant();
+
+        bool controlaInventario = LeerBool(args, "controlaInventario") ?? true;
+        decimal factorConversion = LeerDecimal(args, "factorConversion") ?? 1m;
+        if (factorConversion <= 0 || decimal.Round(factorConversion, 4) != factorConversion)
+            return RespuestaError("La presentación (contenido por envase) debe ser mayor que cero y tener hasta cuatro decimales.");
+        decimal? costoPromedio = LeerDecimal(args, "costoPromedio");
+        decimal? porcentajeGanancia = LeerDecimal(args, "porcentajeGanancia");
+        decimal? precio = LeerDecimal(args, "precio");
+        decimal ivaPct = Math.Max(0m, LeerDecimal(args, "ivaPorcentaje") ?? 0m);
+
+        if (costoPromedio is < 0)
+            return RespuestaError("El costo promedio no puede ser negativo.");
+        if (porcentajeGanancia is < 0 or > 1000)
+            return RespuestaError("El porcentaje de ganancia debe estar entre 0 y 1000.");
+
+        bool precioAutomatico = false;
+        if (costoPromedio is > 0 && porcentajeGanancia is >= 0)
+        {
+            precio = Math.Round(costoPromedio.Value * (1m + porcentajeGanancia.Value / 100m), 2, MidpointRounding.AwayFromZero);
+            precioAutomatico = true;
+        }
+        else if (precio is null or <= 0)
+        {
+            return RespuestaError("Indica un precio de venta válido mayor a 0 (o costoPromedio y porcentajeGanancia para calcularlo).");
+        }
+
+        precio = Math.Round(precio.Value, 2, MidpointRounding.AwayFromZero);
+
+        var duplicadoProducto = await BuscarDuplicadoAsync(descripcion, codigo, esServicio: false);
+        if (duplicadoProducto is not null)
+            return RespuestaError(duplicadoProducto);
+
+        var (idGrupo, nombreGrupo, idSubgrupo, nombreSubgrupo, errorCat) =
+            await ResolverCategoriaYSubcategoriaAsync(catTexto, subTexto, esServicio: false);
+        if (!string.IsNullOrWhiteSpace(errorCat))
+            return RespuestaError(errorCat);
+
+        var (codigoImpuesto, porcentajeImpuesto, ivaEtiqueta, errorIva) = await ResolverIvaAsync(ivaPct);
+        if (!string.IsNullOrWhiteSpace(errorIva))
+            return RespuestaError(errorIva);
+
+        var payload = new PropuestaProductoPayload
+        {
+            Descripcion = descripcion.Trim(),
+            Codigo = codigo.Trim(),
+            IdGrupo = idGrupo,
+            Grupo = nombreGrupo,
+            IdSubgrupo = idSubgrupo,
+            Subgrupo = nombreSubgrupo,
+            Precio = precio.Value,
+            CodigoImpuesto = codigoImpuesto,
+            PorcentajeImpuesto = porcentajeImpuesto,
+            ControlaInventario = controlaInventario,
+            UnidadMedida = unidad,
+            FactorConversion = factorConversion,
+            CostoPromedio = costoPromedio,
+            PorcentajeGanancia = porcentajeGanancia,
+            PrecioAutomatico = precioAutomatico
+        };
+
+        var campos = new List<CampoAccionIaDto>
+        {
+            new() { Etiqueta = "Tipo", Valor = "Producto (Bien)" },
+            new() { Etiqueta = "Descripción", Valor = payload.Descripcion.ToUpperInvariant() },
+            new() { Etiqueta = "Código", Valor = string.IsNullOrWhiteSpace(payload.Codigo) ? "(automático / opcional)" : payload.Codigo },
+            new() { Etiqueta = "Categoría", Valor = string.IsNullOrWhiteSpace(payload.Grupo) ? "Sin categoría" : payload.Grupo },
+            new() { Etiqueta = "Subcategoría", Valor = string.IsNullOrWhiteSpace(payload.Subgrupo) ? "Sin subcategoría" : payload.Subgrupo },
+            new() { Etiqueta = "Precio unitario", Valor = $"${payload.Precio:F2} (sin IVA)" },
+            new() { Etiqueta = "IVA", Valor = ivaEtiqueta },
+            new() { Etiqueta = "Presentación", Valor = $"{payload.FactorConversion:0.####} {payload.UnidadMedida}" },
+            new() { Etiqueta = "Controla inventario", Valor = payload.ControlaInventario ? "Sí" : "No" }
+        };
+
+        if (payload.CostoPromedio is > 0)
+            campos.Add(new CampoAccionIaDto { Etiqueta = "Costo base", Valor = $"${payload.CostoPromedio.Value:F4}" });
+        if (payload.PorcentajeGanancia is >= 0 && payload.PrecioAutomatico)
+            campos.Add(new CampoAccionIaDto { Etiqueta = "Margen aplicado", Valor = $"{payload.PorcentajeGanancia.Value:0.##}%" });
+
+        var accion = new AccionPendienteIaDto
+        {
+            ToolName = "proponer_crear_producto",
+            Titulo = "Confirmar nuevo producto (Bien)",
+            Resumen = "Revisa los datos antes de guardar en el catálogo de tu empresa.",
+            Campos = campos,
+            PayloadJson = JsonSerializer.Serialize(payload, JsonOptions),
+            Estado = "PENDIENTE"
+        };
+
+        var enlaces = new List<EnlaceNavegacionIaDto>();
+        var mod = knowledgeCatalog.ObtenerPorRutaPermitida("administracion/productos", permisos);
+        if (mod is not null) enlaces.Add(AsistenteIaKnowledgeCatalog.CrearEnlace(mod));
+
+        var jsonModelo = JsonSerializer.Serialize(new
+        {
+            estado = "PENDIENTE_CONFIRMACION",
+            mensaje = "Se generó una tarjeta de confirmación para crear el producto. Pide al usuario que revise los datos y pulse 'Confirmar y guardar'. NO afirmes que ya fue creado.",
+            resumen = payload
+        }, JsonOptions);
+
+        return new ResultadoEjecucionToolIa(jsonModelo, enlaces, accion);
+    }
+
+    private async Task<ResultadoAccionIaDto> ConfirmarCrearProductoAsync(string payloadJson, PermisosNavegacion permisos)
+    {
+        if (!knowledgeCatalog.PermiteRuta(permisos, "administracion/productos"))
+        {
+            return new ResultadoAccionIaDto
+            {
+                Exito = false,
+                Estado = "ERROR",
+                Mensaje = "Tu rol ya no tiene permiso para crear productos en /administracion/productos."
+            };
+        }
+
+        var payload = JsonSerializer.Deserialize<PropuestaProductoPayload>(payloadJson, JsonOptions);
+        if (payload is null || string.IsNullOrWhiteSpace(payload.Descripcion) || payload.Precio <= 0)
+        {
+            return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = "Datos del producto inválidos." };
+        }
+
+        var duplicado = await BuscarDuplicadoAsync(payload.Descripcion, payload.Codigo, esServicio: false);
+        if (duplicado is not null)
+            return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = duplicado };
+
+        var dto = new CatalogoOperativoDto
+        {
+            Descripcion = payload.Descripcion,
+            Codigo = payload.Codigo ?? string.Empty,
+            IdGrupo = payload.IdGrupo,
+            Grupo = payload.Grupo ?? string.Empty,
+            IdSubgrupo = payload.IdSubgrupo,
+            Subgrupo = payload.Subgrupo ?? string.Empty,
+            Precio = payload.Precio,
+            PrecioAutomatico = payload.PrecioAutomatico,
+            PorcentajeGanancia = payload.PorcentajeGanancia,
+            CostoPromedio = payload.CostoPromedio ?? 0m,
+            Tipo = "B",
+            Inventario = payload.ControlaInventario,
+            UnidadMedida = string.IsNullOrWhiteSpace(payload.UnidadMedida) ? "UNIDAD" : payload.UnidadMedida,
+            FactorConversion = payload.FactorConversion > 0 ? payload.FactorConversion : 1m,
+            CodigoImpuesto = payload.CodigoImpuesto ?? string.Empty,
+            PorcentajeImpuesto = payload.PorcentajeImpuesto ?? string.Empty,
+            Estado = "A"
+        };
+
+        bool ok = await catalogoService.GuardarProductoAsync(dto);
+        if (!ok || dto.Id <= 0)
+        {
+            return new ResultadoAccionIaDto
+            {
+                Exito = false,
+                Estado = "ERROR",
+                Mensaje = "No se pudo guardar el producto en el catálogo de la empresa."
+            };
+        }
+
+        await sql.RegistrarBitacoraAsync($"Asistente IA: Producto creado '{dto.Descripcion}' (ID {dto.Id})", session.IdUser);
+        var mod = knowledgeCatalog.ObtenerPorRutaPermitida("administracion/productos", permisos);
+        return new ResultadoAccionIaDto
+        {
+            Exito = true,
+            Estado = "CONFIRMADA",
+            Mensaje = $"Producto '{dto.Descripcion}' creado correctamente (Código interno: {dto.Id}).",
+            Enlace = mod is not null ? AsistenteIaKnowledgeCatalog.CrearEnlace(mod) : null
+        };
+    }
+
+    private async Task<ResultadoEjecucionToolIa> ProponerCrearServicioAsync(JsonElement args, PermisosNavegacion permisos)
+    {
+        if (!knowledgeCatalog.PermiteRuta(permisos, "administracion/servicios"))
+            return RespuestaSinPermiso("Tu rol actual no tiene permiso para crear servicios en /administracion/servicios.");
+
+        var descripcion = LeerTexto(args, "descripcion");
+        if (string.IsNullOrWhiteSpace(descripcion))
+            return RespuestaError("Debes indicar la descripción o nombre del servicio.");
+
+        var codigo = LeerTexto(args, "codigo");
+        var catTexto = LeerTexto(args, "categoria");
+        var subTexto = LeerTexto(args, "subcategoria");
+        decimal? precio = LeerDecimal(args, "precio");
+        decimal ivaPct = Math.Max(0m, LeerDecimal(args, "ivaPorcentaje") ?? 15m);
+
+        if (precio is null or <= 0)
+            return RespuestaError("Indica un precio unitario válido mayor a 0 para el servicio.");
+
+        precio = Math.Round(precio.Value, 2, MidpointRounding.AwayFromZero);
+
+        var duplicadoServicio = await BuscarDuplicadoAsync(descripcion, codigo, esServicio: true);
+        if (duplicadoServicio is not null)
+            return RespuestaError(duplicadoServicio);
+
+        var (idGrupo, nombreGrupo, idSubgrupo, nombreSubgrupo, errorCat) =
+            await ResolverCategoriaYSubcategoriaAsync(catTexto, subTexto, esServicio: true);
+        if (!string.IsNullOrWhiteSpace(errorCat))
+            return RespuestaError(errorCat);
+
+        var (codigoImpuesto, porcentajeImpuesto, ivaEtiqueta, errorIva) = await ResolverIvaAsync(ivaPct);
+        if (!string.IsNullOrWhiteSpace(errorIva))
+            return RespuestaError(errorIva);
+
+        var payload = new PropuestaServicioPayload
+        {
+            Descripcion = descripcion.Trim(),
+            Codigo = codigo.Trim(),
+            IdGrupo = idGrupo,
+            Grupo = nombreGrupo,
+            IdSubgrupo = idSubgrupo,
+            Subgrupo = nombreSubgrupo,
+            Precio = precio.Value,
+            CodigoImpuesto = codigoImpuesto,
+            PorcentajeImpuesto = porcentajeImpuesto
+        };
+
+        var accion = new AccionPendienteIaDto
+        {
+            ToolName = "proponer_crear_servicio",
+            Titulo = "Confirmar nuevo servicio",
+            Resumen = "Revisa los datos antes de guardar en el catálogo de servicios de tu empresa.",
+            Campos =
+            [
+                new() { Etiqueta = "Tipo", Valor = "Servicio" },
+                new() { Etiqueta = "Descripción", Valor = payload.Descripcion.ToUpperInvariant() },
+                new() { Etiqueta = "Código", Valor = string.IsNullOrWhiteSpace(payload.Codigo) ? "(automático / opcional)" : payload.Codigo },
+                new() { Etiqueta = "Categoría", Valor = string.IsNullOrWhiteSpace(payload.Grupo) ? "Sin categoría" : payload.Grupo },
+                new() { Etiqueta = "Subcategoría", Valor = string.IsNullOrWhiteSpace(payload.Subgrupo) ? "Sin subcategoría" : payload.Subgrupo },
+                new() { Etiqueta = "Precio unitario", Valor = $"${payload.Precio:F2} (sin IVA)" },
+                new() { Etiqueta = "IVA", Valor = ivaEtiqueta }
+            ],
+            PayloadJson = JsonSerializer.Serialize(payload, JsonOptions),
+            Estado = "PENDIENTE"
+        };
+
+        var enlaces = new List<EnlaceNavegacionIaDto>();
+        var mod = knowledgeCatalog.ObtenerPorRutaPermitida("administracion/servicios", permisos);
+        if (mod is not null) enlaces.Add(AsistenteIaKnowledgeCatalog.CrearEnlace(mod));
+
+        var jsonModelo = JsonSerializer.Serialize(new
+        {
+            estado = "PENDIENTE_CONFIRMACION",
+            mensaje = "Se generó una tarjeta de confirmación para crear el servicio. Pide al usuario que revise los datos y pulse 'Confirmar y guardar'. NO afirmes que ya fue creado.",
+            resumen = payload
+        }, JsonOptions);
+
+        return new ResultadoEjecucionToolIa(jsonModelo, enlaces, accion);
+    }
+
+    private async Task<ResultadoAccionIaDto> ConfirmarCrearServicioAsync(string payloadJson, PermisosNavegacion permisos)
+    {
+        if (!knowledgeCatalog.PermiteRuta(permisos, "administracion/servicios"))
+        {
+            return new ResultadoAccionIaDto
+            {
+                Exito = false,
+                Estado = "ERROR",
+                Mensaje = "Tu rol ya no tiene permiso para crear servicios en /administracion/servicios."
+            };
+        }
+
+        var payload = JsonSerializer.Deserialize<PropuestaServicioPayload>(payloadJson, JsonOptions);
+        if (payload is null || string.IsNullOrWhiteSpace(payload.Descripcion) || payload.Precio <= 0)
+        {
+            return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = "Datos del servicio inválidos." };
+        }
+
+        var duplicado = await BuscarDuplicadoAsync(payload.Descripcion, payload.Codigo, esServicio: true);
+        if (duplicado is not null)
+            return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = duplicado };
+
+        var dto = new CatalogoOperativoDto
+        {
+            Descripcion = payload.Descripcion,
+            Codigo = payload.Codigo ?? string.Empty,
+            IdGrupo = payload.IdGrupo,
+            Grupo = payload.Grupo ?? string.Empty,
+            IdSubgrupo = payload.IdSubgrupo,
+            Subgrupo = payload.Subgrupo ?? string.Empty,
+            Precio = payload.Precio,
+            Tipo = "S",
+            Inventario = false,
+            SujetoFiscalizacion = false,
+            UnidadMedida = "UNIDAD",
+            FactorConversion = 1m,
+            CodigoImpuesto = payload.CodigoImpuesto ?? string.Empty,
+            PorcentajeImpuesto = payload.PorcentajeImpuesto ?? string.Empty,
+            Estado = "A"
+        };
+
+        bool ok = await catalogoService.GuardarProductoAsync(dto);
+        if (!ok || dto.Id <= 0)
+        {
+            return new ResultadoAccionIaDto
+            {
+                Exito = false,
+                Estado = "ERROR",
+                Mensaje = "No se pudo guardar el servicio en el catálogo de la empresa."
+            };
+        }
+
+        await sql.RegistrarBitacoraAsync($"Asistente IA: Servicio creado '{dto.Descripcion}' (ID {dto.Id})", session.IdUser);
+        var mod = knowledgeCatalog.ObtenerPorRutaPermitida("administracion/servicios", permisos);
+        return new ResultadoAccionIaDto
+        {
+            Exito = true,
+            Estado = "CONFIRMADA",
+            Mensaje = $"Servicio '{dto.Descripcion}' creado correctamente (Código interno: {dto.Id}).",
+            Enlace = mod is not null ? AsistenteIaKnowledgeCatalog.CrearEnlace(mod) : null
+        };
+    }
+
+    private async Task<ResultadoEjecucionToolIa> ProponerAgendarCitaAsync(JsonElement args, int idEmpresa, PermisosNavegacion permisos)
+    {
+        if (!knowledgeCatalog.PermiteRuta(permisos, "admision/citas"))
+            return RespuestaSinPermiso("Tu rol actual no tiene permiso para agendar citas en /admision/citas.");
+
+        if (session.Localidad <= 0)
+            return RespuestaError("No hay una sucursal activa seleccionada en la sesión.");
+
+        int? nhcl = LeerInt(args, "nhcl");
+        if (nhcl is null or <= 0)
+            return RespuestaError("Debes indicar el NHCL del paciente (búscalo primero con buscar_paciente_o_tutor).");
+
+        var fechaHoraTexto = LeerTexto(args, "fechaHora");
+        var fechaHora = ParsearFechaHora(fechaHoraTexto);
+        if (fechaHora is null)
+            return RespuestaError("Indica una fecha y hora válida en formato YYYY-MM-DD HH:mm.");
+
+        var ahoraClinica = DateTime.UtcNow.AddHours(-5);
+        if (fechaHora.Value < ahoraClinica.AddMinutes(-5))
+            return RespuestaError($"La fecha y hora ({fechaHora.Value:yyyy-MM-dd HH:mm}) está en el pasado.");
+
+        var motivo = LeerTexto(args, "motivo");
+        if (string.IsNullOrWhiteSpace(motivo))
+            return RespuestaError("Indica el motivo u observación de la cita.");
+
+        var modalidadRaw = LeerTexto(args, "modalidad").ToUpperInvariant();
+        string modalidad = modalidadRaw is "ONLINE" or "DOMICILIO" ? modalidadRaw : "PRESENCIAL";
+
+        bool pacienteValido = await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(sql, session, nhcl.Value);
+        if (!pacienteValido)
+            return RespuestaError("El paciente indicado no pertenece a la empresa activa de tu sesión.");
+
+        var paciente = await sql.QueryFirstOrDefaultAsync<PacienteCitaRow>("""
+            SELECT TOP (1)
+                p.mas_nhcl AS Nhcl,
+                RTRIM(ISNULL(p.mas_nombre, '')) AS Mascota,
+                RTRIM(ISNULL(p.mas_origen, 'M')) AS Origen,
+                RTRIM(ISNULL(c.pa_apellidos, '') + ' ' + ISNULL(c.pa_nombres, '')) AS Tutor,
+                RTRIM(ISNULL(c.pa_movil, '')) AS Telefono,
+                RTRIM(ISNULL(c.pa_email, '')) AS Email
+            FROM dbo.vt_pacientes p
+            INNER JOIN dbo.vt_clientes c ON c.pa_codigo = p.mas_idcliente
+            WHERE p.mas_nhcl = @Nhcl
+              AND (p.idEmpresa IS NULL OR p.idEmpresa = @IdEmpresa)
+              AND (c.idEmpresa = @IdEmpresa OR c.idEmpresa IS NULL);
+            """, new { Nhcl = nhcl.Value, IdEmpresa = idEmpresa });
+
+        if (paciente is null)
+            return RespuestaError("No se encontraron los datos del paciente en la empresa activa.");
+
+        var medicos = await admisionService.ObtenerMedicosAgendaAsync(session.Localidad);
+        string horaFmt = fechaHora.Value.ToString("HH:mm", CultureInfo.InvariantCulture);
+
+        int idMedicoSeleccionado = 0;
+        string nombreMedicoSeleccionado = string.Empty;
+        int idEspecialidadSeleccionada = 0;
+
+        if (session.TipoUser == 2 && !session.EsAdministrador)
+        {
+            var propio = medicos.FirstOrDefault(m => m.Id == session.IdUser);
+            if (propio is null)
+                return RespuestaError("No tienes agenda médica habilitada en la sucursal activa.");
+
+            var slots = await admisionService.ObtenerSlotsHorarioMedicoAsync(propio.Id, fechaHora.Value.Date, session.Localidad);
+            if (!slots.Any(s => s.Disponible && s.Hora == horaFmt))
+                return RespuestaError($"No tienes turno disponible el {fechaHora.Value:yyyy-MM-dd} a las {horaFmt}. Verifica tu horario en /admision/citas.");
+
+            idMedicoSeleccionado = propio.Id;
+            nombreMedicoSeleccionado = propio.Descripcion;
+            idEspecialidadSeleccionada = propio.IdPadre ?? 0;
+        }
+        else
+        {
+            foreach (var med in medicos)
+            {
+                var slots = await admisionService.ObtenerSlotsHorarioMedicoAsync(med.Id, fechaHora.Value.Date, session.Localidad);
+                if (slots.Any(s => s.Disponible && s.Hora == horaFmt))
+                {
+                    idMedicoSeleccionado = med.Id;
+                    nombreMedicoSeleccionado = med.Descripcion;
+                    idEspecialidadSeleccionada = med.IdPadre ?? 0;
+                    break;
+                }
+            }
+
+            if (idMedicoSeleccionado == 0 && session.EsAdministrador)
+            {
+                idMedicoSeleccionado = session.IdUser;
+                nombreMedicoSeleccionado = session.NombreUsuario;
+            }
+        }
+
+        if (idMedicoSeleccionado <= 0)
+            return RespuestaError($"No hay médicos con turno disponible el {fechaHora.Value:yyyy-MM-dd} a las {horaFmt} en {session.LocalidadDescripcion}.");
+
+        var payload = new PropuestaCitaPayload
+        {
+            Nhcl = paciente.Nhcl,
+            Mascota = paciente.Mascota,
+            Tutor = paciente.Tutor,
+            Telefono = paciente.Telefono,
+            Email = paciente.Email,
+            Origen = string.IsNullOrWhiteSpace(paciente.Origen) ? "M" : paciente.Origen,
+            Fecha = fechaHora.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            Hora = horaFmt,
+            Motivo = motivo.Trim(),
+            Modalidad = modalidad,
+            IdMedico = idMedicoSeleccionado,
+            NombreMedico = nombreMedicoSeleccionado,
+            IdEspecialidad = idEspecialidadSeleccionada
+        };
+
+        var accion = new AccionPendienteIaDto
+        {
+            ToolName = "proponer_agendar_cita",
+            Titulo = "Confirmar nueva cita médica",
+            Resumen = $"Sucursal: {session.LocalidadDescripcion}",
+            Campos =
+            [
+                new() { Etiqueta = "Paciente", Valor = $"{payload.Mascota} (NHCL {payload.Nhcl})" },
+                new() { Etiqueta = "Tutor", Valor = payload.Tutor },
+                new() { Etiqueta = "Fecha y hora", Valor = $"{payload.Fecha} {payload.Hora}" },
+                new() { Etiqueta = "Modalidad", Valor = FormatearModalidad(payload.Modalidad) },
+                new() { Etiqueta = "Médico", Valor = payload.NombreMedico },
+                new() { Etiqueta = "Motivo", Valor = payload.Motivo }
+            ],
+            PayloadJson = JsonSerializer.Serialize(payload, JsonOptions),
+            Estado = "PENDIENTE"
+        };
+
+        var enlaces = new List<EnlaceNavegacionIaDto>();
+        var mod = knowledgeCatalog.ObtenerPorRutaPermitida("admision/citas", permisos);
+        if (mod is not null) enlaces.Add(AsistenteIaKnowledgeCatalog.CrearEnlace(mod));
+
+        var jsonModelo = JsonSerializer.Serialize(new
+        {
+            estado = "PENDIENTE_CONFIRMACION",
+            mensaje = "Se generó una tarjeta de confirmación para agendar la cita. Pide al usuario que revise los datos y pulse 'Confirmar y guardar'. NO afirmes que la cita ya fue agendada.",
+            resumen = payload
+        }, JsonOptions);
+
+        return new ResultadoEjecucionToolIa(jsonModelo, enlaces, accion);
+    }
+
+    private async Task<ResultadoAccionIaDto> ConfirmarAgendarCitaAsync(string payloadJson, int idEmpresa, PermisosNavegacion permisos)
+    {
+        if (!knowledgeCatalog.PermiteRuta(permisos, "admision/citas"))
+        {
+            return new ResultadoAccionIaDto
+            {
+                Exito = false,
+                Estado = "ERROR",
+                Mensaje = "Tu rol ya no tiene permiso para agendar citas en /admision/citas."
+            };
+        }
+
+        var payload = JsonSerializer.Deserialize<PropuestaCitaPayload>(payloadJson, JsonOptions);
+        if (payload is null || payload.Nhcl <= 0 || string.IsNullOrWhiteSpace(payload.Fecha) || string.IsNullOrWhiteSpace(payload.Hora))
+        {
+            return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = "Datos de la cita inválidos." };
+        }
+
+        var fecha = ParsearFecha(payload.Fecha);
+        if (fecha is null)
+            return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = "Fecha de la cita inválida." };
+
+        if (!await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(sql, session, payload.Nhcl))
+        {
+            return new ResultadoAccionIaDto
+            {
+                Exito = false,
+                Estado = "ERROR",
+                Mensaje = "El paciente no pertenece a la empresa activa de la sesión."
+            };
+        }
+
+        var cita = new CitaMedicaDto
+        {
+            CiNhcl = payload.Nhcl,
+            CiNombreMas = payload.Mascota,
+            CiNombre = payload.Tutor,
+            CiTelefono = payload.Telefono ?? string.Empty,
+            CiEmail = payload.Email ?? string.Empty,
+            CiTipo = string.IsNullOrWhiteSpace(payload.Origen) ? "M" : payload.Origen,
+            CiFecha = fecha.Value,
+            CiHora = payload.Hora,
+            CiObservacion = payload.Motivo,
+            CiModalidad = string.IsNullOrWhiteSpace(payload.Modalidad) ? "PRESENCIAL" : payload.Modalidad,
+            CiEstadoCita = "N",
+            CiEstado = "A",
+            CiTipoConsulta = 1,
+            CiLocalidad = session.Localidad,
+            CiUsuario = payload.IdMedico,
+            CiEspecialidad = payload.IdEspecialidad,
+            CiUsuarioEjecuta = session.IdUser
+        };
+
+        int idCita = await admisionService.AgendarCitaAsync(cita, session.IdUser);
+        if (idCita <= 0)
+        {
+            return new ResultadoAccionIaDto
+            {
+                Exito = false,
+                Estado = "ERROR",
+                Mensaje = "No se pudo agendar la cita en la agenda."
+            };
+        }
+
+        await sql.RegistrarBitacoraAsync(
+            $"Asistente IA: Cita #{idCita} agendada para '{payload.Mascota}' (NHCL {payload.Nhcl}) el {payload.Fecha} {payload.Hora} ({payload.Modalidad})",
+            session.IdUser);
+
+        var mod = knowledgeCatalog.ObtenerPorRutaPermitida("admision/citas", permisos);
+        return new ResultadoAccionIaDto
+        {
+            Exito = true,
+            Estado = "CONFIRMADA",
+            Mensaje = $"Cita #{idCita} agendada para {payload.Mascota} el {payload.Fecha} a las {payload.Hora} ({FormatearModalidad(payload.Modalidad)}).",
+            Enlace = mod is not null ? AsistenteIaKnowledgeCatalog.CrearEnlace(mod) : null
+        };
+    }
+
+    private static string NormalizarNombreProducto(string? texto) =>
+        string.Join(' ', AsistenteIaKnowledgeCatalog.Normalizar(texto).Split(' ', StringSplitOptions.RemoveEmptyEntries));
+
+    /// <summary>Devuelve un mensaje si ya existe un registro activo con el mismo nombre o código.</summary>
+    private async Task<string?> BuscarDuplicadoAsync(string descripcion, string? codigo, bool esServicio, int? excluirId = null)
+    {
+        var nombre = NormalizarNombreProducto(descripcion);
+        var cod = (codigo ?? string.Empty).Trim();
+        var productos = await catalogoService.ObtenerProductosAsync();
+        var dup = productos.FirstOrDefault(p =>
+            p.Estado != "I" && p.Id != excluirId &&
+            ((nombre.Length > 0 && NormalizarNombreProducto(p.Descripcion) == nombre) ||
+             (cod.Length > 0 && string.Equals(p.Codigo.Trim(), cod, StringComparison.OrdinalIgnoreCase))));
+        if (dup is null) return null;
+        var tipo = dup.EsServicio ? "el servicio" : "el producto";
+        return excluirId is null
+            ? $"Ya existe {tipo} '{dup.Descripcion}' (código interno {dup.Id}). No crees otro: si el usuario quiere cambiar sus datos, usa proponer_editar_producto con idProducto {dup.Id}."
+            : $"Ya existe otro registro con ese nombre o código: '{dup.Descripcion}' (código interno {dup.Id}).";
+    }
+
+    private async Task<string> EtiquetaIvaActualAsync(CatalogoOperativoDto producto)
+    {
+        if (producto.CodigoImpuesto != "2" || string.IsNullOrWhiteSpace(producto.PorcentajeImpuesto)) return "0%";
+        var tarifas = await catalogoService.ObtenerTarifasIvaAsync();
+        var valor = ValorTarifa(tarifas.FirstOrDefault(t => t.Codigo.Trim() == producto.PorcentajeImpuesto.Trim())?.Valor);
+        return valor is null ? producto.PorcentajeImpuesto : $"{valor.Value:0.##}%";
+    }
+
+    private async Task<ResultadoEjecucionToolIa> ProponerEditarProductoAsync(JsonElement args, PermisosNavegacion permisos)
+    {
+        var productos = await catalogoService.ObtenerProductosAsync();
+        int? idProducto = LeerInt(args, "idProducto");
+        var buscar = LeerTexto(args, "buscar");
+
+        CatalogoOperativoDto? actual;
+        if (idProducto is > 0)
+        {
+            actual = productos.FirstOrDefault(p => p.Id == idProducto.Value);
+        }
+        else if (!string.IsNullOrWhiteSpace(buscar))
+        {
+            var norm = NormalizarNombreProducto(buscar);
+            var exactos = productos.Where(p => p.Estado != "I" &&
+                (NormalizarNombreProducto(p.Descripcion) == norm ||
+                 string.Equals(p.Codigo.Trim(), buscar.Trim(), StringComparison.OrdinalIgnoreCase))).ToList();
+            var candidatos = exactos.Count > 0
+                ? exactos
+                : productos.Where(p => p.Estado != "I" && NormalizarNombreProducto(p.Descripcion).Contains(norm, StringComparison.Ordinal)).ToList();
+            if (candidatos.Count > 1)
+            {
+                var lista = string.Join("; ", candidatos.Take(8).Select(p =>
+                    $"{p.Descripcion} (código interno {p.Id}, {(p.EsServicio ? "servicio" : "producto")}, {p.FactorConversion:0.####} {p.UnidadMedida}, ${p.Precio:F2})"));
+                return RespuestaError($"Hay varios registros que coinciden: {lista}. Pregunta al usuario cuál modificar y usa su idProducto.");
+            }
+            actual = candidatos.FirstOrDefault();
+        }
+        else
+        {
+            return RespuestaError("Indica el código interno (idProducto) o el nombre del producto a modificar.");
+        }
+
+        if (actual is null)
+            return RespuestaError("No se encontró ese producto o servicio en el catálogo de la empresa activa.");
+
+        var ruta = actual.EsServicio ? "administracion/servicios" : "administracion/productos";
+        if (!knowledgeCatalog.PermiteRuta(permisos, ruta))
+            return RespuestaSinPermiso($"Tu rol actual no tiene permiso para modificar registros en /{ruta}.");
+
+        var cambios = new EdicionProductoPayload { Id = actual.Id, EsServicio = actual.EsServicio, NombreActual = actual.Descripcion };
+        var campos = new List<CampoAccionIaDto>
+        {
+            new() { Etiqueta = actual.EsServicio ? "Servicio" : "Producto", Valor = actual.Descripcion },
+            new() { Etiqueta = "Código interno", Valor = actual.Id.ToString(CultureInfo.InvariantCulture) }
+        };
+        static string Flecha(string antes, string despues) => $"{antes} → {despues}";
+
+        var nuevaDescripcion = LeerTexto(args, "descripcion");
+        if (nuevaDescripcion.Length > 0 && NormalizarNombreProducto(nuevaDescripcion) != NormalizarNombreProducto(actual.Descripcion))
+        {
+            var dup = await BuscarDuplicadoAsync(nuevaDescripcion, null, actual.EsServicio, actual.Id);
+            if (dup is not null) return RespuestaError(dup);
+            cambios.Descripcion = nuevaDescripcion;
+            campos.Add(new() { Etiqueta = "Descripción", Valor = Flecha(actual.Descripcion, nuevaDescripcion.ToUpperInvariant()) });
+        }
+
+        var nuevoCodigo = LeerTexto(args, "codigo");
+        if (nuevoCodigo.Length > 0 && !string.Equals(nuevoCodigo, actual.Codigo.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            var dup = await BuscarDuplicadoAsync(string.Empty, nuevoCodigo, actual.EsServicio, actual.Id);
+            if (dup is not null) return RespuestaError(dup);
+            cambios.Codigo = nuevoCodigo;
+            campos.Add(new() { Etiqueta = "Código", Valor = Flecha(string.IsNullOrWhiteSpace(actual.Codigo) ? "(sin código)" : actual.Codigo, nuevoCodigo) });
+        }
+
+        var catTexto = LeerTexto(args, "categoria");
+        var subTexto = LeerTexto(args, "subcategoria");
+        if (catTexto.Length > 0 || subTexto.Length > 0)
+        {
+            var (idGrupo, grupo, idSubgrupo, subgrupo, errorCat) =
+                await ResolverCategoriaYSubcategoriaAsync(catTexto, subTexto, actual.EsServicio, asignarCategoriaPorDefecto: false);
+            if (!string.IsNullOrWhiteSpace(errorCat)) return RespuestaError(errorCat);
+            if (idGrupo != actual.IdGrupo || idSubgrupo != actual.IdSubgrupo)
+            {
+                cambios.CambiarCategoria = true;
+                cambios.IdGrupo = idGrupo;
+                cambios.IdSubgrupo = idSubgrupo;
+                static string Cat(string g, string s) => string.IsNullOrWhiteSpace(g) ? "Sin categoría" : string.IsNullOrWhiteSpace(s) ? g : $"{g} / {s}";
+                campos.Add(new() { Etiqueta = "Categoría", Valor = Flecha(Cat(actual.Grupo, actual.Subgrupo), Cat(grupo, subgrupo)) });
+            }
+        }
+
+        var precio = LeerDecimal(args, "precio");
+        if (precio is not null)
+        {
+            if (precio <= 0) return RespuestaError("El precio debe ser mayor a 0.");
+            var nuevoPrecio = Math.Round(precio.Value, 2, MidpointRounding.AwayFromZero);
+            if (nuevoPrecio != actual.Precio)
+            {
+                cambios.Precio = nuevoPrecio;
+                campos.Add(new() { Etiqueta = "Precio unitario", Valor = Flecha($"${actual.Precio:F2}", $"${nuevoPrecio:F2} (sin IVA)") });
+                if (actual.PrecioAutomatico)
+                    campos.Add(new() { Etiqueta = "Precio automático", Valor = "Se desactiva (precio fijo)" });
+            }
+        }
+
+        var iva = LeerDecimal(args, "ivaPorcentaje");
+        if (iva is not null)
+        {
+            var (codImp, pctImp, etiqueta, errorIva) = await ResolverIvaAsync(Math.Max(0m, iva.Value));
+            if (!string.IsNullOrWhiteSpace(errorIva)) return RespuestaError(errorIva);
+            bool igual = (actual.CodigoImpuesto == "2" ? actual.PorcentajeImpuesto.Trim() : string.Empty) == pctImp;
+            if (!igual)
+            {
+                cambios.CambiarIva = true;
+                cambios.CodigoImpuesto = codImp;
+                cambios.PorcentajeImpuesto = pctImp;
+                campos.Add(new() { Etiqueta = "IVA", Valor = Flecha(await EtiquetaIvaActualAsync(actual), etiqueta) });
+            }
+        }
+
+        var unidad = LeerTexto(args, "unidad").ToUpperInvariant();
+        var factor = LeerDecimal(args, "factorConversion");
+        var inventario = LeerBool(args, "controlaInventario");
+        if (actual.EsServicio && (unidad.Length > 0 || factor is not null || inventario is not null))
+            return RespuestaError("Los servicios no manejan unidad, presentación ni inventario.");
+
+        if (unidad.Length > 0 && !string.Equals(unidad, actual.UnidadMedida, StringComparison.OrdinalIgnoreCase))
+            cambios.UnidadMedida = unidad;
+        if (factor is not null)
+        {
+            if (factor <= 0 || decimal.Round(factor.Value, 4) != factor.Value)
+                return RespuestaError("La presentación (contenido por envase) debe ser mayor que cero y tener hasta cuatro decimales.");
+            if (factor.Value != actual.FactorConversion)
+                cambios.FactorConversion = factor.Value;
+        }
+        if (cambios.UnidadMedida is not null || cambios.FactorConversion is not null)
+        {
+            campos.Add(new()
+            {
+                Etiqueta = "Presentación",
+                Valor = Flecha($"{actual.FactorConversion:0.####} {actual.UnidadMedida}",
+                    $"{cambios.FactorConversion ?? actual.FactorConversion:0.####} {cambios.UnidadMedida ?? actual.UnidadMedida}")
+            });
+        }
+        if (inventario is not null && inventario.Value != actual.Inventario)
+        {
+            cambios.ControlaInventario = inventario.Value;
+            campos.Add(new() { Etiqueta = "Controla inventario", Valor = Flecha(actual.Inventario ? "Sí" : "No", inventario.Value ? "Sí" : "No") });
+        }
+
+        if (campos.Count <= 2)
+            return RespuestaError("Los datos indicados son iguales a los actuales; no hay cambios que guardar.");
+
+        var accion = new AccionPendienteIaDto
+        {
+            ToolName = "proponer_editar_producto",
+            Titulo = actual.EsServicio ? "Confirmar cambios del servicio" : "Confirmar cambios del producto",
+            Resumen = "Solo se modificarán los campos indicados; el resto se mantiene igual.",
+            Campos = campos,
+            PayloadJson = JsonSerializer.Serialize(cambios, JsonOptions),
+            Estado = "PENDIENTE"
+        };
+
+        var enlaces = new List<EnlaceNavegacionIaDto>();
+        var mod = knowledgeCatalog.ObtenerPorRutaPermitida(ruta, permisos);
+        if (mod is not null) enlaces.Add(AsistenteIaKnowledgeCatalog.CrearEnlace(mod));
+
+        var jsonModelo = JsonSerializer.Serialize(new
+        {
+            estado = "PENDIENTE_CONFIRMACION",
+            mensaje = "Se generó una tarjeta con los cambios. Pide al usuario que la revise y pulse 'Confirmar y guardar'. NO afirmes que ya se modificó.",
+            cambios = campos.Skip(2).Select(c => $"{c.Etiqueta}: {c.Valor}")
+        }, JsonOptions);
+
+        return new ResultadoEjecucionToolIa(jsonModelo, enlaces, accion);
+    }
+
+    private async Task<ResultadoAccionIaDto> ConfirmarEditarProductoAsync(string payloadJson, PermisosNavegacion permisos)
+    {
+        var cambios = JsonSerializer.Deserialize<EdicionProductoPayload>(payloadJson, JsonOptions);
+        if (cambios is null || cambios.Id <= 0)
+            return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = "Datos de la modificación inválidos." };
+
+        // Recargar el registro actual de la empresa activa y aplicar solo los cambios.
+        var dto = (await catalogoService.ObtenerProductosAsync()).FirstOrDefault(p => p.Id == cambios.Id);
+        if (dto is null)
+            return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = "El registro ya no existe en el catálogo de la empresa activa." };
+
+        var ruta = dto.EsServicio ? "administracion/servicios" : "administracion/productos";
+        if (!knowledgeCatalog.PermiteRuta(permisos, ruta))
+            return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = $"Tu rol ya no tiene permiso para modificar registros en /{ruta}." };
+
+        if (cambios.Descripcion is not null)
+        {
+            var dup = await BuscarDuplicadoAsync(cambios.Descripcion, null, dto.EsServicio, dto.Id);
+            if (dup is not null) return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = dup };
+            dto.Descripcion = cambios.Descripcion;
+        }
+        if (cambios.Codigo is not null) dto.Codigo = cambios.Codigo;
+        if (cambios.CambiarCategoria)
+        {
+            dto.IdGrupo = cambios.IdGrupo;
+            dto.IdSubgrupo = cambios.IdSubgrupo;
+        }
+        if (cambios.Precio is not null)
+        {
+            dto.Precio = cambios.Precio;
+            dto.PrecioAutomatico = false;
+            dto.PorcentajeGanancia = null;
+        }
+        if (cambios.CambiarIva)
+        {
+            dto.CodigoImpuesto = cambios.CodigoImpuesto ?? string.Empty;
+            dto.PorcentajeImpuesto = cambios.PorcentajeImpuesto ?? string.Empty;
+        }
+        if (cambios.UnidadMedida is not null) dto.UnidadMedida = cambios.UnidadMedida;
+        if (cambios.FactorConversion is not null) dto.FactorConversion = cambios.FactorConversion.Value;
+        if (cambios.ControlaInventario is not null) dto.Inventario = cambios.ControlaInventario.Value;
+
+        bool ok = await catalogoService.GuardarProductoAsync(dto);
+        if (!ok)
+            return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = "No se pudieron guardar los cambios en el catálogo de la empresa." };
+
+        await sql.RegistrarBitacoraAsync($"Asistente IA: Registro modificado '{dto.Descripcion}' (ID {dto.Id})", session.IdUser);
+        var mod = knowledgeCatalog.ObtenerPorRutaPermitida(ruta, permisos);
+        return new ResultadoAccionIaDto
+        {
+            Exito = true,
+            Estado = "CONFIRMADA",
+            Mensaje = $"'{dto.Descripcion}' (código interno {dto.Id}) se actualizó correctamente.",
+            Enlace = mod is not null ? AsistenteIaKnowledgeCatalog.CrearEnlace(mod) : null
+        };
+    }
+
+    private async Task<(int? IdGrupo, string Grupo, int? IdSubgrupo, string Subgrupo, string? Error)>
+        ResolverCategoriaYSubcategoriaAsync(string catTexto, string subTexto, bool esServicio, bool asignarCategoriaPorDefecto = true)
+    {
+        var categorias = await catalogoService.ObtenerCategoriasAsync();
+        var subcategorias = await catalogoService.ObtenerSubcategoriasAsync();
+
+        // "Farmacia / Fármacos" o "Farmacia > Fármacos" en un solo campo = categoría / subcategoría.
+        if (string.IsNullOrWhiteSpace(subTexto))
+        {
+            var partes = catTexto.Split(['/', '>', '|'], 2, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            if (partes.Length == 2)
+            {
+                catTexto = partes[0];
+                subTexto = partes[1];
+            }
+        }
+
+        var subNorm = AsistenteIaKnowledgeCatalog.Normalizar(subTexto);
+        var catNorm = AsistenteIaKnowledgeCatalog.Normalizar(catTexto);
+
+        bool EsDelTipo(CatalogoOperativoDto c) => esServicio ? c.Tipo == "S" : c.Tipo != "S";
+
+        // Coincidencia exacta primero (ignorando tildes/mayúsculas) y luego parcial,
+        // para que "Fármacos" no termine en "Farmacología".
+        static CatalogoOperativoDto? Buscar(IEnumerable<CatalogoOperativoDto> lista, string norm)
+        {
+            var items = lista.ToList();
+            return items.FirstOrDefault(x => AsistenteIaKnowledgeCatalog.Normalizar(x.Descripcion) == norm)
+                ?? items.FirstOrDefault(x => AsistenteIaKnowledgeCatalog.Normalizar(x.Descripcion).Contains(norm, StringComparison.Ordinal));
+        }
+
+        // Si la "categoría" indicada no existe como categoría pero sí como subcategoría
+        // (ej. "Fármacos"), tratarla como subcategoría y deducir su categoría padre.
+        if (!string.IsNullOrWhiteSpace(catNorm) && string.IsNullOrWhiteSpace(subNorm) &&
+            Buscar(categorias.Where(EsDelTipo), catNorm) is null)
+        {
+            var comoSub = Buscar(subcategorias.Where(s => categorias.Any(c => c.Id == s.IdGrupo && EsDelTipo(c))), catNorm);
+            if (comoSub is not null)
+            {
+                subTexto = catTexto;
+                subNorm = catNorm;
+                catTexto = string.Empty;
+                catNorm = string.Empty;
+            }
+        }
+
+        // Validar regla de subcategorías protegidas en Procedimientos (solo bienes)
+        if (!string.IsNullOrWhiteSpace(subNorm))
+        {
+            bool esProtegidaBien = SubcategoriasProtegidasBienes.Any(p => subNorm.Contains(p, StringComparison.Ordinal) || p.Contains(subNorm, StringComparison.Ordinal));
+            if (esServicio && esProtegidaBien)
+            {
+                return (null, string.Empty, null, string.Empty,
+                    $"La subcategoría '{subTexto}' corresponde a un Bien (producto con inventario), no a un Servicio. Usa la opción de crear producto.");
+            }
+        }
+
+        CatalogoOperativoDto? catElegida = null;
+        CatalogoOperativoDto? subElegida = null;
+
+        if (!string.IsNullOrWhiteSpace(catNorm))
+        {
+            catElegida = Buscar(categorias.Where(EsDelTipo), catNorm);
+
+            if (catElegida is null && !esServicio && catNorm.Contains("procedimiento", StringComparison.Ordinal))
+            {
+                catElegida = categorias.FirstOrDefault(c =>
+                    AsistenteIaKnowledgeCatalog.Normalizar(c.Descripcion).Contains("procedimiento", StringComparison.Ordinal));
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(subNorm))
+        {
+            var candidatas = subcategorias.Where(s =>
+                AsistenteIaKnowledgeCatalog.Normalizar(s.Descripcion).Contains(subNorm, StringComparison.Ordinal)).ToList();
+
+            if (catElegida is not null)
+                subElegida = Buscar(candidatas.Where(s => s.IdGrupo == catElegida.Id), subNorm);
+            candidatas = candidatas
+                .OrderBy(s => AsistenteIaKnowledgeCatalog.Normalizar(s.Descripcion) == subNorm ? 0 : 1)
+                .ToList();
+
+            subElegida ??= candidatas.FirstOrDefault(s =>
+            {
+                var catPadre = categorias.FirstOrDefault(c => c.Id == s.IdGrupo);
+                if (catPadre is null) return false;
+                if (!esServicio && SubcategoriasProtegidasBienes.Any(p => AsistenteIaKnowledgeCatalog.Normalizar(s.Descripcion).Contains(p, StringComparison.Ordinal)))
+                    return true;
+                return esServicio ? catPadre.Tipo == "S" : catPadre.Tipo != "S";
+            });
+
+            if (subElegida is not null && catElegida is null)
+            {
+                catElegida = categorias.FirstOrDefault(c => c.Id == subElegida.IdGrupo);
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(subNorm) && subElegida is null)
+        {
+            var disponibles = subcategorias
+                .Where(sc => catElegida is not null
+                    ? sc.IdGrupo == catElegida.Id
+                    : categorias.Any(c => c.Id == sc.IdGrupo && EsDelTipo(c)))
+                .Select(sc => catElegida is not null ? sc.Descripcion : $"{sc.Grupo} / {sc.Descripcion}")
+                .Take(20)
+                .ToList();
+            return (null, string.Empty, null, string.Empty,
+                $"No existe la subcategoría '{subTexto}'" + (catElegida is not null ? $" en la categoría '{catElegida.Descripcion}'." : ".") +
+                (disponibles.Count > 0 ? $" Subcategorías disponibles: {string.Join(", ", disponibles)}. Pregunta al usuario cuál usar." : string.Empty));
+        }
+
+        if (catElegida is null && string.IsNullOrWhiteSpace(catNorm) && asignarCategoriaPorDefecto)
+        {
+            catElegida = categorias.FirstOrDefault(c => esServicio ? c.Tipo == "S" : c.Tipo != "S");
+        }
+
+        // Categoría pedida que no existe: no guardar "Sin categoría" en silencio.
+        if (catElegida is null && !string.IsNullOrWhiteSpace(catNorm))
+        {
+            var disponibles = categorias
+                .Where(c => esServicio ? c.Tipo == "S" : c.Tipo != "S")
+                .Select(c => c.Descripcion)
+                .Take(20)
+                .ToList();
+            return (null, string.Empty, null, string.Empty,
+                $"No existe la categoría '{catTexto}' para {(esServicio ? "servicios" : "productos")}." +
+                (disponibles.Count > 0
+                    ? $" Categorías disponibles: {string.Join(", ", disponibles)}. Pregunta al usuario cuál usar."
+                    : " La empresa no tiene categorías configuradas para este tipo."));
+        }
+
+        // Validar con las mismas reglas que aplica EFactCatalogService.GuardarProductoAsync,
+        // para que la tarjeta nunca muestre una categoría/subcategoría que luego se descarte.
+        if (catElegida is not null && subElegida is not null && subElegida.IdGrupo != catElegida.Id)
+        {
+            var disponibles = subcategorias.Where(s => s.IdGrupo == catElegida.Id).Select(s => s.Descripcion).Take(15).ToList();
+            return (null, string.Empty, null, string.Empty,
+                $"La subcategoría '{subElegida.Descripcion}' no pertenece a la categoría '{catElegida.Descripcion}'." +
+                (disponibles.Count > 0 ? $" Subcategorías válidas: {string.Join(", ", disponibles)}." : string.Empty));
+        }
+
+        if (!esServicio && catElegida is not null && catElegida.Tipo == "S" &&
+            !(subElegida is not null && EsSubcategoriaProtegidaBien(subElegida.Descripcion)))
+        {
+            return (null, string.Empty, null, string.Empty,
+                $"La categoría '{catElegida.Descripcion}' es de Servicios. Como producto (Bien) solo se permiten sus subcategorías Vacunación, Desparasitación y Antiparasitario externo.");
+        }
+
+        return (catElegida?.Id, catElegida?.Descripcion ?? string.Empty, subElegida?.Id, subElegida?.Descripcion ?? string.Empty, null);
+    }
+
+    private static bool EsSubcategoriaProtegidaBien(string? descripcion)
+    {
+        var norm = AsistenteIaKnowledgeCatalog.Normalizar(descripcion);
+        return SubcategoriasProtegidasBienes.Any(p => string.Equals(norm, p, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Resuelve la tarifa de IVA igual que la pantalla de Productos: PRODUCTO.Porcentajeimpuesto es
+    /// una clave foránea a PORCENTAJEIVA.Codigo (código SRI), no el porcentaje en sí.
+    /// </summary>
+    private async Task<(string CodigoImpuesto, string PorcentajeImpuesto, string Etiqueta, string? Error)> ResolverIvaAsync(decimal ivaPct)
+    {
+        if (ivaPct <= 0m)
+            return (string.Empty, string.Empty, "0%", null);
+
+        var tarifas = await catalogoService.ObtenerTarifasIvaAsync();
+        var match = tarifas.FirstOrDefault(t => ValorTarifa(t.Valor) == ivaPct);
+        if (match is not null && !string.IsNullOrWhiteSpace(match.Codigo))
+        {
+            var pct = ivaPct.ToString("0.##", CultureInfo.InvariantCulture);
+            return ("2", match.Codigo.Trim(), $"{pct}%", null);
+        }
+
+        var disponibles = tarifas
+            .Select(t => ValorTarifa(t.Valor))
+            .Where(v => v is > 0m)
+            .Distinct()
+            .Select(v => v!.Value.ToString("0.##", CultureInfo.InvariantCulture) + "%")
+            .ToList();
+        return (string.Empty, string.Empty, string.Empty,
+            $"No existe una tarifa de IVA del {ivaPct:0.##}% configurada." +
+            (disponibles.Count > 0 ? $" Tarifas disponibles: 0%, {string.Join(", ", disponibles)}." : string.Empty));
+    }
+
+    private static decimal? ValorTarifa(string? valor)
+    {
+        var limpio = (valor ?? string.Empty).Replace("%", string.Empty).Replace(',', '.').Trim();
+        return decimal.TryParse(limpio, NumberStyles.Number, CultureInfo.InvariantCulture, out var v) ? v : null;
+    }
+
+    // =========================================================================
+    // FASE 1 — SOLO LECTURA
+    // =========================================================================
+
+    private Task<ResultadoEjecucionToolIa> EjecutarBuscarModuloAsync(JsonElement args, PermisosNavegacion permisos)
+    {
+        var consulta = LeerTexto(args, "consulta");
+        var modulos = knowledgeCatalog.BuscarModulosPermitidos(consulta, permisos, maxResultados: 5);
+
+        if (modulos.Count == 0)
+        {
+            var payloadVacio = JsonSerializer.Serialize(new
+            {
+                encontrado = false,
+                mensaje = "No se encontró un módulo coincidente al que tu rol actual tenga acceso. Indica al usuario que puede solicitar el permiso al administrador si necesita esa pantalla.",
+                modulos = Array.Empty<object>()
+            }, JsonOptions);
+
+            return Task.FromResult(new ResultadoEjecucionToolIa(payloadVacio, []));
+        }
+
+        var enlaces = modulos
+            .Take(3)
+            .Select(m => AsistenteIaKnowledgeCatalog.CrearEnlace(m))
+            .ToList();
+
+        var payload = JsonSerializer.Serialize(new
+        {
+            encontrado = true,
+            modulos = modulos.Select(m => new
+            {
+                m.Nombre,
+                m.Categoria,
+                m.Ruta,
+                m.Descripcion,
+                m.ComoUsarlo
+            })
+        }, JsonOptions);
+
+        return Task.FromResult(new ResultadoEjecucionToolIa(payload, enlaces));
+    }
+
+    private async Task<ResultadoEjecucionToolIa> EjecutarBuscarPacienteOTutorAsync(JsonElement args, PermisosNavegacion permisos)
+    {
+        bool permitido = TieneAlgunPermiso(permisos,
+            "admision/clientes-pacientes", "admision/ordenes", "admision/citas",
+            "consulta/fichamedica", "consulta/historial", "consulta/imprimir-fichas", "kardex/ordenes");
+
+        if (!permitido)
+            return RespuestaSinPermiso("Tu rol actual no tiene permiso para consultar pacientes o tutores.");
+
+        var texto = LeerTexto(args, "texto");
+        if (string.IsNullOrWhiteSpace(texto))
+            return RespuestaError("Indica el nombre de la mascota, apellido del tutor, cédula o NHCL para realizar la búsqueda.");
+
+        var mascotas = (await admisionService.BuscarMascotasAsync(texto)).Take(10).ToList();
+        var tutores = mascotas.Count < 5
+            ? (await admisionService.BuscarClientesAsync(texto)).Take(5).ToList()
+            : [];
+
+        var enlaces = new List<EnlaceNavegacionIaDto>();
+        bool puedeHistorial = knowledgeCatalog.PermiteRuta(permisos, "consulta/historial");
+        bool puedeFicha = knowledgeCatalog.PermiteRuta(permisos, "consulta/fichamedica");
+        bool puedeClientes = knowledgeCatalog.PermiteRuta(permisos, "admision/clientes-pacientes");
+
+        var pacientesDto = mascotas.Select(m =>
+        {
+            string? rutaPaciente = puedeHistorial
+                ? $"/consulta/historial/{m.MasNhcl}"
+                : puedeFicha
+                    ? $"/consulta/fichamedica/paciente/{m.MasNhcl}"
+                    : puedeClientes
+                        ? "/admision/clientes-pacientes"
+                        : null;
+
+            if (!string.IsNullOrWhiteSpace(rutaPaciente) && enlaces.Count < MaxEnlacesPacientes &&
+                enlaces.All(e => !string.Equals(e.Ruta, rutaPaciente, StringComparison.OrdinalIgnoreCase)))
+            {
+                bool esExpediente = puedeHistorial || puedeFicha;
+                enlaces.Add(new EnlaceNavegacionIaDto
+                {
+                    Titulo = esExpediente ? m.MasNombre : "Ir a Clientes, tutores y mascotas",
+                    NombreModulo = puedeHistorial ? "Expediente clínico" : "Clientes y pacientes",
+                    Ruta = rutaPaciente,
+                    Descripcion = $"Tutor: {m.ClienteNombre}",
+                    Detalle = esExpediente
+                        ? string.Join(" · ", new[] { m.EspecieDescripcion, $"NHCL {m.MasNhcl}" }.Where(x => !string.IsNullOrWhiteSpace(x)))
+                        : string.Empty,
+                    Icono = esExpediente ? "bi-journal-medical" : "bi-people"
+                });
+            }
+
+            return new
+            {
+                nhcl = m.MasNhcl,
+                folio = m.MasFolioEmpresa,
+                mascota = m.MasNombre,
+                especie = m.EspecieDescripcion,
+                raza = m.RazaDescripcion,
+                edad = m.EdadCalculada,
+                tutor = m.ClienteNombre,
+                cedulaTutor = m.ClienteCedula,
+                telefonoTutor = m.ClienteTelefono,
+                estadoTriaje = m.MasColorTriaje
+            };
+        }).ToList();
+
+        if (enlaces.Count == 0 && puedeClientes)
+        {
+            var mod = knowledgeCatalog.ObtenerPorRutaPermitida("admision/clientes-pacientes", permisos);
+            if (mod is not null)
+                enlaces.Add(AsistenteIaKnowledgeCatalog.CrearEnlace(mod));
+        }
+
+        var payload = JsonSerializer.Serialize(new
+        {
+            nota = enlaces.Count > 0
+                ? "La interfaz ya muestra un botón por cada paciente para abrir su expediente. No escribas URLs ni enlaces."
+                : null,
+            totalPacientes = pacientesDto.Count,
+            pacientes = pacientesDto,
+            tutores = tutores.Select(t => new
+            {
+                idCliente = t.PaCodigo,
+                nombre = t.NombreCompleto,
+                documento = t.PaCedula,
+                movil = t.PaMovil,
+                email = t.PaEmail
+            })
+        }, JsonOptions);
+
+        return new ResultadoEjecucionToolIa(payload, enlaces);
+    }
+
+    private async Task<ResultadoEjecucionToolIa> EjecutarConsultarCatalogoAsync(
+        JsonElement args,
+        int idEmpresa,
+        PermisosNavegacion permisos,
+        CancellationToken cancellationToken)
+    {
+        bool permitido = TieneAlgunPermiso(permisos,
+            "administracion/productos", "administracion/servicios", "administracion/catalogos-operativos",
+            "contabilidad/inventarios", "farmacia", "facturacion/nueva", "facturacion/proformas",
+            "consulta/recetario", "consulta/fichamedica", "admision/ordenes");
+
+        if (!permitido)
+            return RespuestaSinPermiso("Tu rol actual no tiene permiso para consultar el catálogo de productos, servicios o inventario.");
+
+        var texto = LeerTexto(args, "texto");
+        var tipoRaw = LeerTexto(args, "tipo").Trim().ToUpperInvariant();
+        string tipoFiltro = tipoRaw is "B" or "S" ? tipoRaw : "TODOS";
+
+        var productos = await catalogoService.ObtenerProductosAsync();
+        var itemsFiltrados = productos
+            .Where(p => p.Estado == "A")
+            .Where(p => tipoFiltro == "TODOS" || (tipoFiltro == "S" ? p.EsServicio : !p.EsServicio))
+            .ToList();
+
+        List<ServicioCompartidoDto> consultasDefault = tipoFiltro != "B"
+            ? await catalogoService.ObtenerConsultasDefaultAsync()
+            : [];
+
+        // Varias alternativas separadas por coma/punto y coma/barra: coincide si cumple cualquiera
+        // (dentro de cada alternativa deben estar todas sus palabras).
+        var alternativas = texto
+            .Split([',', ';', '|'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(TokenizarFiltro)
+            .Where(t => t.Count > 0)
+            .ToList();
+
+        bool Coincide(string? nombre, string? codigo, string? grupo, string? subgrupo)
+        {
+            if (alternativas.Count == 0) return true;
+            var combinado = AsistenteIaKnowledgeCatalog.Normalizar($"{nombre} {codigo} {grupo} {subgrupo}");
+            return alternativas.Any(tokens => tokens.All(t => combinado.Contains(t, StringComparison.Ordinal)));
+        }
+
+        var bienesYServicios = itemsFiltrados
+            .Where(p => Coincide(p.Descripcion, p.Codigo, p.Grupo, p.Subgrupo))
+            .Take(alternativas.Count > 1 ? 30 : 15)
+            .ToList();
+
+        var consultasCoincidentes = consultasDefault
+            .Where(c => Coincide(c.Nombre, c.CodigoPrincipal, c.Grupo, c.Subgrupo))
+            .Take(10)
+            .ToList();
+
+        var codigosBienes = bienesYServicios.Where(p => !p.EsServicio).Select(p => p.Id).Distinct().ToArray();
+        Dictionary<int, (decimal StockSucursalActual, decimal StockTotalEmpresa)> stockPorProducto = [];
+
+        if (codigosBienes.Length > 0)
+        {
+            int? idSucursalActiva = session.Localidad > 0
+                ? await sql.QueryFirstOrDefaultAsync<int?>(
+                    "SELECT idSucursal FROM dbo.vt_localidades WHERE loc_id = @Loc AND idEmpresa = @Empresa",
+                    new { Loc = session.Localidad, Empresa = idEmpresa })
+                : null;
+
+            await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+            var existencias = await db.EContaxInventarioExistencias.AsNoTracking()
+                .Where(e => e.IdEmpresa == idEmpresa && codigosBienes.Contains(e.CodigoProducto))
+                .Select(e => new { e.CodigoProducto, e.IdSucursal, e.StockActual, e.StockReservado })
+                .ToListAsync(cancellationToken);
+
+            stockPorProducto = existencias
+                .GroupBy(e => e.CodigoProducto)
+                .ToDictionary(g => g.Key, g =>
+                {
+                    decimal totalEmpresa = g.Sum(x => Math.Max(0m, x.StockActual - x.StockReservado));
+                    decimal sucursalActual = idSucursalActiva is > 0
+                        ? g.Where(x => x.IdSucursal == idSucursalActiva.Value)
+                            .Sum(x => Math.Max(0m, x.StockActual - x.StockReservado))
+                        : totalEmpresa;
+                    return (Math.Round(sucursalActual, 2), Math.Round(totalEmpresa, 2));
+                });
+        }
+
+        var resultados = new List<object>();
+
+        foreach (var c in consultasCoincidentes)
+        {
+            resultados.Add(new
+            {
+                codigo = c.CodigoPrincipal ?? "CONS",
+                descripcion = c.Nombre,
+                tipo = "Servicio (Consulta)",
+                precio = c.Precio ?? 0m,
+                ivaPorcentaje = c.PorcentajeImpuesto ?? "15",
+                categoria = c.Grupo ?? "Servicios",
+                subcategoria = c.Subgrupo ?? "Consultas",
+                unidadMedida = "SERVICIO",
+                controlaInventario = false,
+                stockSucursalActual = (decimal?)null,
+                stockTotalEmpresa = (decimal?)null
+            });
+        }
+
+        foreach (var p in bienesYServicios)
+        {
+            var stock = !p.EsServicio && stockPorProducto.TryGetValue(p.Id, out var s)
+                ? s
+                : (0m, 0m);
+
+            resultados.Add(new
+            {
+                codigo = string.IsNullOrWhiteSpace(p.Codigo) ? p.Id.ToString(CultureInfo.InvariantCulture) : p.Codigo,
+                descripcion = p.Descripcion,
+                tipo = p.EsServicio ? "Servicio" : "Producto / Bien",
+                precio = p.Precio ?? 0m,
+                ivaPorcentaje = p.PorcentajeImpuesto,
+                categoria = p.Grupo,
+                subcategoria = p.Subgrupo,
+                unidadMedida = p.UnidadMedida,
+                controlaInventario = !p.EsServicio && p.Inventario,
+                stockSucursalActual = p.EsServicio ? (decimal?)null : stock.Item1,
+                stockTotalEmpresa = p.EsServicio ? (decimal?)null : stock.Item2
+            });
+        }
+
+        var enlaces = new List<EnlaceNavegacionIaDto>();
+        void AgregarSiPermitido(string ruta)
+        {
+            if (enlaces.Count >= 2) return;
+            var mod = knowledgeCatalog.ObtenerPorRutaPermitida(ruta, permisos);
+            if (mod is not null && enlaces.All(e => e.Ruta != mod.Ruta))
+                enlaces.Add(AsistenteIaKnowledgeCatalog.CrearEnlace(mod));
+        }
+
+        if (consultasCoincidentes.Count > 0 || tipoFiltro == "S")
+            AgregarSiPermitido("administracion/servicios");
+        if (bienesYServicios.Any(b => !b.EsServicio) || tipoFiltro == "B")
+        {
+            AgregarSiPermitido("contabilidad/inventarios");
+            AgregarSiPermitido("administracion/productos");
+            AgregarSiPermitido("farmacia");
+        }
+        if (enlaces.Count == 0)
+        {
+            AgregarSiPermitido("administracion/servicios");
+            AgregarSiPermitido("administracion/productos");
+            AgregarSiPermitido("contabilidad/inventarios");
+        }
+
+        var payload = JsonSerializer.Serialize(new
+        {
+            sucursalActiva = session.LocalidadDescripcion,
+            totalResultados = resultados.Count,
+            items = resultados.Take(15)
+        }, JsonOptions);
+
+        return new ResultadoEjecucionToolIa(payload, enlaces);
+    }
+
+    private async Task<ResultadoEjecucionToolIa> EjecutarConsultarCitasAsync(JsonElement args, PermisosNavegacion permisos)
+    {
+        if (!TieneAlgunPermiso(permisos, "admision/citas", "programacion/clinica"))
+            return RespuestaSinPermiso("Tu rol actual no tiene permiso para consultar la agenda de citas.");
+
+        var hoyClinica = DateTime.UtcNow.AddHours(-5).Date;
+        var desde = ParsearFecha(LeerTexto(args, "fechaInicio")) ?? hoyClinica;
+        var hasta = ParsearFecha(LeerTexto(args, "fechaFin")) ?? desde;
+
+        if (hasta < desde) (desde, hasta) = (hasta, desde);
+        if ((hasta - desde).TotalDays > 31)
+            hasta = desde.AddDays(31);
+
+        int? localidadFiltro = session.Localidad > 0 ? session.Localidad : null;
+        var citas = await admisionService.ObtenerCitasPorFechaAsync(desde, hasta, idMedico: 0, idLocalidad: localidadFiltro);
+
+        var items = citas
+            .Where(c => c.CiEstado != "I")
+            .Take(25)
+            .Select(c => new
+            {
+                idCita = c.CiId,
+                fecha = c.CiFecha.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                hora = c.CiHora,
+                mascota = c.CiNombreMas,
+                nhcl = c.CiNhcl,
+                tutor = c.CiNombre,
+                medico = c.NombreMedico,
+                especialidad = c.Especialidad,
+                modalidad = FormatearModalidad(c.CiModalidad),
+                estado = FormatearEstadoCita(c.CiEstadoCita),
+                observacion = c.CiObservacion
+            })
+            .ToList();
+
+        var enlaces = new List<EnlaceNavegacionIaDto>();
+        var modCitas = knowledgeCatalog.ObtenerPorRutaPermitida("admision/citas", permisos);
+        if (modCitas is not null)
+            enlaces.Add(AsistenteIaKnowledgeCatalog.CrearEnlace(modCitas));
+
+        var payload = JsonSerializer.Serialize(new
+        {
+            fechaInicio = desde.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            fechaFin = hasta.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            sucursalActiva = session.LocalidadDescripcion,
+            totalCitas = items.Count,
+            citas = items
+        }, JsonOptions);
+
+        return new ResultadoEjecucionToolIa(payload, enlaces);
+    }
+
+    private async Task<ResultadoEjecucionToolIa> EjecutarConsultarOrdenesAsync(
+        JsonElement args,
+        int idEmpresa,
+        PermisosNavegacion permisos)
+    {
+        bool permitido = TieneAlgunPermiso(permisos,
+            "admision/ordenes", "kardex/ordenes", "admision/triaje",
+            "consulta/fichamedica", "hospitalizacion/ficha", "facturacion/proformas");
+
+        if (!permitido)
+            return RespuestaSinPermiso("Tu rol actual no tiene permiso para consultar órdenes de atención.");
+
+        var filtro = LeerTexto(args, "filtro");
+        var hoyClinica = DateTime.UtcNow.AddHours(-5).Date;
+
+        var ordenesDia = await admisionService.ObtenerOrdenesDelDiaAsync(hoyClinica, filtro);
+
+        var recientesActivas = (await sql.QueryAsync<OrdenActivaResumenRow>("""
+            SELECT TOP 20
+                o.ordenAten_id AS IdOrden,
+                ISNULL(o.ordenAten_folioEmpresa, 0) AS FolioEmpresa,
+                ISNULL(NULLIF(RTRIM(o.ordenAten_turno), ''), 'GEN') AS Turno,
+                o.ordenAten_nhcl AS Nhcl,
+                ISNULL(p.mas_nombre, '') AS Mascota,
+                ISNULL(o.ordenAten_nombre, '') AS Propietario,
+                ISNULL(u.user_nombre, '') AS Medico,
+                CASE WHEN ISNULL(o.ordenAten_esProcedimiento, 0) = 1 THEN 'Procedimiento' ELSE ISNULL(es.es_descripcion, 'General') END AS Especialidad,
+                o.ordenAten_fecha AS Fecha,
+                ISNULL(o.ordenAten_hora, '') AS Hora,
+                ISNULL(o.ordenAten_etapa, 'Consulta') AS Etapa,
+                ISNULL(o.ordenAten_estado, 'A') AS Estado,
+                ISNULL(o.ordenAten_Despacho, 0) AS TipoDespacho,
+                CAST(CASE WHEN EXISTS (
+                    SELECT 1 FROM dbo.hvt_cabFicha hf WITH (NOLOCK)
+                    WHERE hf.idOrden = o.ordenAten_id AND ISNULL(hf.estado, 'A') = 'A'
+                ) OR EXISTS (
+                    SELECT 1 FROM dbo.hvt_cabMonitoreo hm WITH (NOLOCK)
+                    WHERE hm.idOrden = o.ordenAten_id AND ISNULL(hm.cierre, 'N') = 'N'
+                ) THEN 1 ELSE 0 END AS BIT) AS TieneHospitalizacionActiva
+            FROM dbo.vt_ordenAtencion o WITH (NOLOCK)
+            INNER JOIN dbo.vt_localidades l WITH (NOLOCK) ON l.loc_id = o.ordenAten_idlocalidad AND l.idEmpresa = @IdEmpresa
+            LEFT JOIN dbo.vt_pacientes p WITH (NOLOCK) ON p.mas_nhcl = o.ordenAten_nhcl
+            LEFT JOIN dbo.vt_especialidades es WITH (NOLOCK) ON es.es_id = o.ordenAten_esp_numero
+            LEFT JOIN dbo.vt_usuarios u WITH (NOLOCK) ON u.user_numero = o.ordenAten_idMedico
+            WHERE o.ordenAten_idlocalidad = @Localidad
+              AND (o.idEmpresa IS NULL OR o.idEmpresa = @IdEmpresa)
+              AND o.ordenAten_fecha >= DATEADD(day, -14, @Hoy)
+              AND ISNULL(o.ordenAten_estado, 'A') IN ('A', 'E', 'P')
+              AND (@SoloMedico = 0 OR o.ordenAten_idMedico = @Usuario OR ISNULL(o.ordenAten_esProcedimiento, 0) = 1)
+              AND (@Filtro = '' OR o.ordenAten_nombre LIKE '%' + @Filtro + '%' OR p.mas_nombre LIKE '%' + @Filtro + '%' OR ISNULL(o.ordenAten_turno, '') LIKE '%' + @Filtro + '%' OR CAST(o.ordenAten_folioEmpresa AS VARCHAR(20)) = @Filtro)
+            ORDER BY o.ordenAten_id DESC;
+            """, new
+        {
+            IdEmpresa = idEmpresa,
+            Localidad = session.Localidad,
+            Hoy = hoyClinica,
+            SoloMedico = (session.TipoUser == 2 && !session.EsAdministrador) ? 1 : 0,
+            Usuario = session.IdUser,
+            Filtro = filtro
+        })).ToList();
+
+        var mapa = new Dictionary<int, object>();
+        foreach (var o in ordenesDia.Take(20))
+        {
+            mapa[o.IdOrden] = new
+            {
+                idOrden = o.IdOrden,
+                folio = o.FolioEmpresa,
+                turno = o.Turno,
+                fecha = o.Fecha.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                hora = o.Hora,
+                mascota = o.Mascota,
+                nhcl = o.Nhcl,
+                tutor = o.Propietario,
+                medico = o.Medico,
+                especialidad = o.Especialidad,
+                etapa = o.Etapa,
+                estado = FormatearEstadoOrden(o.Estado),
+                despacho = o.DespachoDescripcion,
+                tieneHospitalizacionActiva = o.TieneHospitalizacionActiva
+            };
+        }
+
+        foreach (var o in recientesActivas)
+        {
+            if (mapa.Count >= 20) break;
+            if (mapa.ContainsKey(o.IdOrden)) continue;
+
+            mapa[o.IdOrden] = new
+            {
+                idOrden = o.IdOrden,
+                folio = o.FolioEmpresa,
+                turno = o.Turno,
+                fecha = o.Fecha.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                hora = o.Hora,
+                mascota = o.Mascota,
+                nhcl = o.Nhcl,
+                tutor = o.Propietario,
+                medico = o.Medico,
+                especialidad = o.Especialidad,
+                etapa = o.Etapa,
+                estado = FormatearEstadoOrden(o.Estado),
+                despacho = o.TipoDespacho switch
+                {
+                    1 => "Despacho Imagen",
+                    2 => "Despacho Laboratorio",
+                    3 => "Hospitalización",
+                    4 => "Quirófano",
+                    _ => "Ambulatorio / Consulta"
+                },
+                tieneHospitalizacionActiva = o.TieneHospitalizacionActiva
+            };
+        }
+
+        var enlaces = new List<EnlaceNavegacionIaDto>();
+        var modKardex = knowledgeCatalog.ObtenerPorRutaPermitida("kardex/ordenes", permisos);
+        var modAdmision = knowledgeCatalog.ObtenerPorRutaPermitida("admision/ordenes", permisos);
+        if (modKardex is not null) enlaces.Add(AsistenteIaKnowledgeCatalog.CrearEnlace(modKardex));
+        if (modAdmision is not null && enlaces.Count < 2) enlaces.Add(AsistenteIaKnowledgeCatalog.CrearEnlace(modAdmision));
+
+        var payload = JsonSerializer.Serialize(new
+        {
+            sucursalActiva = session.LocalidadDescripcion,
+            totalOrdenes = mapa.Count,
+            ordenes = mapa.Values
+        }, JsonOptions);
+
+        return new ResultadoEjecucionToolIa(payload, enlaces);
+    }
+
+    private bool TieneAlgunPermiso(PermisosNavegacion permisos, params string[] rutas) =>
+        rutas.Any(r => knowledgeCatalog.PermiteRuta(permisos, r));
+
+    private ResultadoEjecucionToolIa RespuestaError(string mensaje) =>
+        new(JsonSerializer.Serialize(new { error = true, mensaje }, JsonOptions), []);
+
+    private ResultadoEjecucionToolIa RespuestaSinPermiso(string mensaje) =>
+        new(JsonSerializer.Serialize(new { permitido = false, mensaje }, JsonOptions), []);
+
+    private static string LeerTexto(JsonElement root, string propiedad) =>
+        root.ValueKind == JsonValueKind.Object &&
+        root.TryGetProperty(propiedad, out var el) &&
+        el.ValueKind == JsonValueKind.String
+            ? (el.GetString() ?? string.Empty).Trim()
+            : string.Empty;
+
+    private static int? LeerInt(JsonElement root, string propiedad)
+    {
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty(propiedad, out var el))
+            return null;
+        if (el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out var val)) return val;
+        if (el.ValueKind == JsonValueKind.String && int.TryParse(el.GetString(), out var parsed)) return parsed;
+        return null;
+    }
+
+    private static decimal? LeerDecimal(JsonElement root, string propiedad)
+    {
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty(propiedad, out var el))
+            return null;
+        if (el.ValueKind == JsonValueKind.Number && el.TryGetDecimal(out var val)) return val;
+        if (el.ValueKind == JsonValueKind.String && decimal.TryParse(el.GetString(), NumberStyles.Any, CultureInfo.InvariantCulture, out var parsed)) return parsed;
+        return null;
+    }
+
+    private static bool? LeerBool(JsonElement root, string propiedad)
+    {
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty(propiedad, out var el))
+            return null;
+        if (el.ValueKind is JsonValueKind.True) return true;
+        if (el.ValueKind is JsonValueKind.False) return false;
+        if (el.ValueKind == JsonValueKind.String && bool.TryParse(el.GetString(), out var parsed)) return parsed;
+        return null;
+    }
+
+    private static DateTime? ParsearFecha(string texto) =>
+        DateTime.TryParseExact(texto, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt)
+            ? dt.Date
+            : null;
+
+    private static DateTime? ParsearFechaHora(string texto)
+    {
+        if (string.IsNullOrWhiteSpace(texto)) return null;
+        string[] formatos =
+        [
+            "yyyy-MM-dd HH:mm",
+            "yyyy-MM-ddTHH:mm",
+            "yyyy-MM-dd HH:mm:ss",
+            "yyyy-MM-ddTHH:mm:ss"
+        ];
+        if (DateTime.TryParseExact(texto.Trim(), formatos, CultureInfo.InvariantCulture, DateTimeStyles.None, out var exact))
+            return exact;
+        if (DateTime.TryParse(texto.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+            return parsed;
+        return null;
+    }
+
+    private static List<string> TokenizarFiltro(string? texto)
+    {
+        var norm = AsistenteIaKnowledgeCatalog.Normalizar(texto);
+        if (string.IsNullOrWhiteSpace(norm)) return [];
+        return norm.Split([' ', ',', ';', '-'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+    }
+
+    private static string FormatearModalidad(string? modalidad) => (modalidad ?? string.Empty).Trim().ToUpperInvariant() switch
+    {
+        "ONLINE" => "En línea",
+        "DOMICILIO" => "A domicilio",
+        _ => "Presencial"
+    };
+
+    private static string FormatearEstadoCita(string? estado) => (estado ?? string.Empty).Trim().ToUpperInvariant() switch
+    {
+        "C" => "Confirmada",
+        "A" => "Atendida",
+        "X" => "Cancelada",
+        _ => "Agendada"
+    };
+
+    private static string FormatearEstadoOrden(string? estado) => (estado ?? string.Empty).Trim().ToUpperInvariant() switch
+    {
+        "T" => "Terminada",
+        "P" => "Pre-alta",
+        "E" => "En atención",
+        "I" => "Anulada",
+        _ => "Activa / En espera"
+    };
+
+    private sealed class OrdenActivaResumenRow
+    {
+        public int IdOrden { get; set; }
+        public long FolioEmpresa { get; set; }
+        public string Turno { get; set; } = string.Empty;
+        public int Nhcl { get; set; }
+        public string Mascota { get; set; } = string.Empty;
+        public string Propietario { get; set; } = string.Empty;
+        public string Medico { get; set; } = string.Empty;
+        public string Especialidad { get; set; } = string.Empty;
+        public DateTime Fecha { get; set; }
+        public string Hora { get; set; } = string.Empty;
+        public string Etapa { get; set; } = string.Empty;
+        public string Estado { get; set; } = string.Empty;
+        public int TipoDespacho { get; set; }
+        public bool TieneHospitalizacionActiva { get; set; }
+    }
+
+    private sealed class PacienteCitaRow
+    {
+        public int Nhcl { get; set; }
+        public string Mascota { get; set; } = string.Empty;
+        public string Origen { get; set; } = "M";
+        public string Tutor { get; set; } = string.Empty;
+        public string Telefono { get; set; } = string.Empty;
+        public string Email { get; set; } = string.Empty;
+    }
+
+    private sealed class PropuestaProductoPayload
+    {
+        public string Descripcion { get; set; } = string.Empty;
+        public string? Codigo { get; set; }
+        public int? IdGrupo { get; set; }
+        public string? Grupo { get; set; }
+        public int? IdSubgrupo { get; set; }
+        public string? Subgrupo { get; set; }
+        public decimal Precio { get; set; }
+        public string? CodigoImpuesto { get; set; }
+        public string? PorcentajeImpuesto { get; set; }
+        public bool ControlaInventario { get; set; } = true;
+        public string UnidadMedida { get; set; } = "UNIDAD";
+        public decimal FactorConversion { get; set; } = 1m;
+        public decimal? CostoPromedio { get; set; }
+        public decimal? PorcentajeGanancia { get; set; }
+        public bool PrecioAutomatico { get; set; }
+    }
+
+    private sealed class PropuestaServicioPayload
+    {
+        public string Descripcion { get; set; } = string.Empty;
+        public string? Codigo { get; set; }
+        public int? IdGrupo { get; set; }
+        public string? Grupo { get; set; }
+        public int? IdSubgrupo { get; set; }
+        public string? Subgrupo { get; set; }
+        public decimal Precio { get; set; }
+        public string? CodigoImpuesto { get; set; }
+        public string? PorcentajeImpuesto { get; set; }
+    }
+
+    private sealed class EdicionProductoPayload
+    {
+        public int Id { get; set; }
+        public bool EsServicio { get; set; }
+        public string NombreActual { get; set; } = string.Empty;
+        public string? Descripcion { get; set; }
+        public string? Codigo { get; set; }
+        public bool CambiarCategoria { get; set; }
+        public int? IdGrupo { get; set; }
+        public int? IdSubgrupo { get; set; }
+        public decimal? Precio { get; set; }
+        public bool CambiarIva { get; set; }
+        public string? CodigoImpuesto { get; set; }
+        public string? PorcentajeImpuesto { get; set; }
+        public string? UnidadMedida { get; set; }
+        public decimal? FactorConversion { get; set; }
+        public bool? ControlaInventario { get; set; }
+    }
+
+    private sealed class PropuestaCitaPayload
+    {
+        public int Nhcl { get; set; }
+        public string Mascota { get; set; } = string.Empty;
+        public string Tutor { get; set; } = string.Empty;
+        public string? Telefono { get; set; }
+        public string? Email { get; set; }
+        public string Origen { get; set; } = "M";
+        public string Fecha { get; set; } = string.Empty;
+        public string Hora { get; set; } = string.Empty;
+        public string Motivo { get; set; } = string.Empty;
+        public string Modalidad { get; set; } = "PRESENCIAL";
+        public int IdMedico { get; set; }
+        public string NombreMedico { get; set; } = string.Empty;
+        public int IdEspecialidad { get; set; }
+    }
+}

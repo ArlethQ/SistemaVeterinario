@@ -643,13 +643,17 @@ SET c.[APELLIDOS] = 'Final',
 FROM [dbo].[CLIENTES] c
 INNER JOIN ConsumidoresFinales cf ON cf.[CODCLIENTE] = c.[CODCLIENTE];
 
+-- Solo completa datos faltantes: nunca reasigna la empresa de un producto que ya la tiene
+-- (los productos de la veterinaria se guardan sin IDSUCURSAL y antes se movían de empresa
+-- en cada arranque según el contexto contable del usuario de facturación).
 UPDATE p
-SET p.[IDEMPRESA] = uc.[id_empresa],
+SET p.[IDEMPRESA] = COALESCE(p.[IDEMPRESA], uc.[id_empresa]),
     p.[IDSUCURSAL] = COALESCE(p.[IDSUCURSAL], uc.[id_sucursal])
 FROM [dbo].[PRODUCTO] p
 INNER JOIN [dbo].[Usuarios] u ON u.[IdUsuario] = p.[IDUSUARIO]
 INNER JOIN [dbo].[ECONTAX_USUARIO_CONTEXTO] uc ON uc.[id_usuario] = COALESCE(u.[idJefe], u.[IdUsuario])
-WHERE p.[IDEMPRESA] IS NULL OR p.[IDSUCURSAL] IS NULL;
+WHERE p.[IDEMPRESA] IS NULL
+   OR (p.[IDSUCURSAL] IS NULL AND p.[IDEMPRESA] = uc.[id_empresa]);
 
 IF OBJECT_ID(N'[dbo].[FK_ECONTAX_USUARIO_CONTEXTO_SUCURSAL]', N'F') IS NULL
    AND OBJECT_ID(N'[dbo].[ECONTAX_USUARIO_CONTEXTO]', N'U') IS NOT NULL

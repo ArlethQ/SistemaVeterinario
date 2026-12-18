@@ -254,6 +254,15 @@
                                 </div>
                             }
 
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold">Modalidad de atención</label>
+                                <select class="form-select form-select-sm" @bind="_nuevaOrden.Modalidad">
+                                    <option value="PRESENCIAL">Consultorio físico</option>
+                                    <option value="ONLINE">En línea (Online)</option>
+                                    <option value="DOMICILIO">A domicilio</option>
+                                </select>
+                            </div>
+
                         </div>
 
                         <SaveButton Type="submit" class="btn btn-success w-100 mt-3 fw-bold" Disabled="@(_nuevaOrden.Nhcl == 0)">
@@ -1803,6 +1812,7 @@
         _mensajeAlerta = $"Orden #{folioOrden}{asignacionTexto} generada para {_nuevaOrden.NombreMascota} (NHCL #{folioNhcl}){vinculoCita}.";
         _nuevaOrden.EsProcedimiento = false;
         _nuevaOrden.IdResponsableProcedimiento = null;
+        _nuevaOrden.Modalidad = "PRESENCIAL";
         _mostrarFormularioOrden = false;
         CitaOrigenId = null;
     }

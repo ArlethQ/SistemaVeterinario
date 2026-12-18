@@ -1,0 +1,552 @@
+@using System.Net
+@using System.Text.RegularExpressions
+@using HosvetKardex.Web.Services.AsistenteIa
+@implements IDisposable
+@inject AsistenteIaService Asistente
+@inject SessionStateService Session
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<button type="button"
+        class="ia-fab"
+        @onclick="AbrirDrawerAsync"
+        aria-label="Abrir Asistente IA"
+        title="Asistente IA de e-ForVets">
+    <i class="bi bi-stars" aria-hidden="true"></i>
+    <span>Asistente IA</span>
+</button>
+
+@if (_abierto)
+{
+    <div class="ia-backdrop" @onclick="CerrarDrawer"></div>
+    <aside class="ia-drawer" role="dialog" aria-label="Asistente IA e-ForVets">
+        <header class="ia-header">
+            <div class="ia-header-title">
+                <span class="ia-header-avatar" aria-hidden="true"><i class="bi bi-stars"></i></span>
+                <div class="ia-header-copy">
+                    <strong>Asistente IA e-ForVets</strong>
+                    <small>@(string.IsNullOrWhiteSpace(Session.LocalidadDescripcion) ? "Sucursal activa" : Session.LocalidadDescripcion)</small>
+                </div>
+            </div>
+            <div class="ia-header-actions">
+                <button type="button"
+                        class="ia-icon-btn"
+                        title="Nueva conversación"
+                        aria-label="Nueva conversación"
+                        disabled="@_enviando"
+                        @onclick="NuevaConversacionAsync">
+                    <i class="bi bi-plus-lg"></i>
+                </button>
+                <button type="button"
+                        class="ia-icon-btn"
+                        title="Cerrar asistente"
+                        aria-label="Cerrar asistente"
+                        @onclick="CerrarDrawer">
+                    <i class="bi bi-x-lg"></i>
+                </button>
+            </div>
+        </header>
+
+        <div class="ia-body" @ref="_cuerpo">
+            @if (_cargandoHistorial)
+            {
+                <div class="ia-typing">
+                    <span class="spinner-border spinner-border-sm text-primary" role="status"></span>
+                    <span>Cargando conversación...</span>
+                </div>
+            }
+            else if (_mensajes.Count == 0)
+            {
+                <div class="ia-welcome">
+                    <span class="ia-welcome-badge"><i class="bi bi-shield-check"></i> Confirmación obligatoria · Empresa activa</span>
+                    <h6>Hola, @PrimerNombreUsuario</h6>
+                    <p>
+                        Puedo indicarte en qué pantalla realizar cada proceso según tus permisos, consultar pacientes, precios,
+                        stock, citas y órdenes, y preparar propuestas para crear productos, servicios o agendar citas (siempre con tu confirmación).
+                    </p>
+                    @if (ChipsRapidos.Count > 0)
+                    {
+                        <div class="ia-chips">
+                            @foreach (var chip in ChipsRapidos)
+                            {
+                                <button type="button"
+                                        class="ia-chip"
+                                        disabled="@(_enviando || !_habilitado)"
+                                        @onclick="() => EnviarPreguntaAsync(chip)">
+                                    @chip
+                                </button>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+
+            @foreach (var msg in _mensajes)
+            {
+                <div class="ia-msg @msg.Rol @(msg.EsError ? "error" : "")">
+                    <div class="ia-bubble">
+                        @if (ReferenceEquals(msg, _escribiendo))
+                        {
+                            @FormatearContenidoSeguro(_textoVisible)<span class="ia-cursor" aria-hidden="true"></span>
+                        }
+                        else
+                        {
+                            @FormatearContenidoSeguro(msg.Contenido)
+                        }
+                    </div>
+
+                    @* Botones y tarjeta de acción aparecen cuando termina de escribirse la respuesta. *@
+                    @if (msg.Rol == "assistant" && msg.Enlaces.Count > 0 && !ReferenceEquals(msg, _escribiendo))
+                    {
+                        var enlacesPermitidos = msg.Enlaces.Where(e => TienePermisoEnlace(e.Ruta)).ToList();
+                        @if (enlacesPermitidos.Count > 0)
+                        {
+                            <div class="ia-links">
+                                @foreach (var enlace in enlacesPermitidos)
+                                {
+                                    <button type="button"
+                                            class="ia-nav-btn"
+                                            title="@enlace.Ruta"
+                                            @onclick="() => IrAModulo(enlace.Ruta)">
+                                        <i class="bi @(string.IsNullOrWhiteSpace(enlace.Icono) ? "bi-arrow-right-circle" : enlace.Icono)" aria-hidden="true"></i>
+                                        <span class="ia-nav-btn-text">
+                                            <span>@enlace.Titulo</span>
+                                            @if (!string.IsNullOrWhiteSpace(enlace.Detalle))
+                                            {
+                                                <small>@enlace.Detalle</small>
+                                            }
+                                        </span>
+                                    </button>
+                                }
+                            </div>
+                        }
+                    }
+
+                    @if (msg.AccionPendiente is { } accion && !ReferenceEquals(msg, _escribiendo))
+                    {
+                        var procesandoEsta = _procesandoAccionId == accion.IdMensaje && accion.IdMensaje > 0;
+                        <div class="ia-action-card">
+                            <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
+                                <div class="ia-action-card-title mb-0">@accion.Titulo</div>
+                                <span class="badge @ClaseBadgeEstado(accion.Estado)">@EtiquetaEstado(accion.Estado)</span>
+                            </div>
+                            @if (!string.IsNullOrWhiteSpace(accion.Resumen))
+                            {
+                                <div class="text-muted">@accion.Resumen</div>
+                            }
+                            @if (accion.Campos.Count > 0)
+                            {
+                                <div class="ia-action-fields">
+                                    @foreach (var campo in accion.Campos)
+                                    {
+                                        <div class="ia-action-field">
+                                            <span>@campo.Etiqueta</span>
+                                            <strong>@campo.Valor</strong>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                            @if (accion.Estado == "PENDIENTE")
+                            {
+                                <div class="ia-action-buttons">
+                                    <button type="button" class="btn btn-sm btn-primary" disabled="@(_enviando || procesandoEsta)" @onclick="() => ConfirmarAccionAsync(accion)">
+                                        @if (procesandoEsta)
+                                        {
+                                            <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                                        }
+                                        Confirmar y guardar
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(_enviando || procesandoEsta)" @onclick="() => CancelarAccionAsync(accion)">
+                                        Cancelar
+                                    </button>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+
+            @if (_enviando && _escribiendo is null)
+            {
+                <div class="ia-typing">
+                    <span class="spinner-border spinner-border-sm text-primary" role="status"></span>
+                    <span>Consultando en tu hospital...</span>
+                </div>
+            }
+        </div>
+
+        <footer class="ia-footer">
+            <div class="ia-input-wrap">
+                <textarea rows="2"
+                          placeholder="@(_habilitado ? "Pregunta dónde configurar algo, busca un paciente, stock o citas..." : "Asistente deshabilitado en configuración")"
+                          disabled="@(_enviando || !_habilitado)"
+                          @bind="_entrada"
+                          @bind:event="oninput"
+                          @onkeydown="ManejarTeclaAsync"></textarea>
+                <button type="button"
+                        class="ia-send-btn"
+                        aria-label="Enviar consulta"
+                        title="Enviar"
+                        disabled="@(_enviando || !_habilitado || string.IsNullOrWhiteSpace(_entrada))"
+                        @onclick="EnviarActualAsync">
+                    <i class="bi bi-send-fill"></i>
+                </button>
+            </div>
+            <div class="ia-meta">
+                <span>Solo datos de tu empresa y módulos autorizados</span>
+                @if (_cuotaRestante is >= 0 and < int.MaxValue)
+                {
+                    <span>Consultas hoy disp.: @_cuotaRestante</span>
+                }
+            </div>
+        </footer>
+    </aside>
+}
+
+@code {
+    [Parameter] public string? RutaActual { get; set; }
+    [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
+
+    private bool _abierto;
+    private bool _cargandoHistorial;
+    private bool _enviando;
+    private long _procesandoAccionId;
+    private bool _habilitado = true;
+    private long _idConversacion;
+    private int _cuotaRestante = -1;
+    private string _entrada = string.Empty;
+    private List<MensajeChatIaDto> _mensajes = [];
+    private ElementReference _cuerpo;
+    private MensajeChatIaDto? _escribiendo;
+    private string _textoVisible = string.Empty;
+    private bool _scrollPendiente;
+    private bool _scrollForzado;
+    private readonly CancellationTokenSource _cts = new();
+    private (int? Empresa, int Localidad, int Usuario) _contextoCargado;
+
+    private static readonly Regex RegexNegrita = new(@"\*\*(.+?)\*\*", RegexOptions.Compiled);
+    private static readonly Regex RegexCodigo = new(@"`([^`]+)`", RegexOptions.Compiled);
+
+    private string PrimerNombreUsuario =>
+        string.IsNullOrWhiteSpace(Session.NombreUsuario)
+            ? "doctor(a)"
+            : Session.NombreUsuario.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? Session.NombreUsuario;
+
+    private List<string> ChipsRapidos
+    {
+        get
+        {
+            var chips = new List<string>();
+            if (Permisos.Permite("administracion/servicios"))
+                chips.Add("¿Dónde configuro los precios de consulta?");
+            if (Permisos.Permite("admision/citas"))
+                chips.Add("¿Qué citas tenemos hoy?");
+            if (Permisos.Permite("contabilidad/inventarios") || Permisos.Permite("administracion/productos") || Permisos.Permite("farmacia"))
+                chips.Add("Consultar stock o precios del catálogo");
+            if (Permisos.Permite("kardex/ordenes") || Permisos.Permite("admision/ordenes"))
+                chips.Add("¿Qué órdenes están activas?");
+            chips.Add("¿Qué módulos tengo disponibles?");
+            return chips;
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        Session.OnChange += ManejarCambioContexto;
+    }
+
+    private void ManejarCambioContexto()
+    {
+        var actual = (Session.EmpresaId, Session.Localidad, Session.IdUser);
+        if (actual != _contextoCargado)
+        {
+            _idConversacion = 0;
+            _mensajes = [];
+            if (_abierto)
+            {
+                _ = InvokeAsync(async () =>
+                {
+                    await CargarConversacionAsync();
+                    StateHasChanged();
+                });
+            }
+        }
+    }
+
+    private async Task AbrirDrawerAsync()
+    {
+        _abierto = true;
+        var actual = (Session.EmpresaId, Session.Localidad, Session.IdUser);
+        if (_contextoCargado != actual || (_idConversacion == 0 && _mensajes.Count == 0))
+        {
+            await CargarConversacionAsync();
+        }
+    }
+
+    private void CerrarDrawer() => _abierto = false;
+
+    private async Task CargarConversacionAsync()
+    {
+        _cargandoHistorial = true;
+        try
+        {
+            var dto = await Asistente.ObtenerConversacionActivaAsync();
+            _contextoCargado = (Session.EmpresaId, Session.Localidad, Session.IdUser);
+            _idConversacion = dto.IdConversacion;
+            _mensajes = dto.Mensajes;
+            _cuotaRestante = dto.CuotaRestanteHoy;
+            _habilitado = dto.AsistenteHabilitado;
+        }
+        finally
+        {
+            _cargandoHistorial = false;
+        }
+    }
+
+    private async Task NuevaConversacionAsync()
+    {
+        if (_enviando) return;
+        await Asistente.IniciarNuevaConversacionAsync();
+        _idConversacion = 0;
+        _mensajes = [];
+    }
+
+    private async Task ManejarTeclaAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !e.ShiftKey)
+        {
+            await EnviarActualAsync();
+        }
+    }
+
+    private Task EnviarActualAsync() => EnviarPreguntaAsync(_entrada);
+
+    private async Task EnviarPreguntaAsync(string texto)
+    {
+        var pregunta = (texto ?? string.Empty).Trim();
+        if (_enviando || !_habilitado || string.IsNullOrWhiteSpace(pregunta))
+            return;
+
+        _entrada = string.Empty;
+        _enviando = true;
+        _mensajes.Add(new MensajeChatIaDto
+        {
+            Rol = "user",
+            Contenido = pregunta,
+            FechaCreacion = DateTime.UtcNow
+        });
+        SolicitarScroll(forzado: true);
+        StateHasChanged();
+
+        try
+        {
+            var respuesta = await Asistente.EnviarMensajeAsync(
+                pregunta,
+                _idConversacion > 0 ? _idConversacion : null,
+                RutaActual);
+
+            if (respuesta.IdConversacion > 0)
+                _idConversacion = respuesta.IdConversacion;
+
+            _cuotaRestante = respuesta.CuotaRestanteHoy;
+
+            var mensajeAsistente = new MensajeChatIaDto
+            {
+                IdMensaje = respuesta.IdMensaje,
+                IdConversacion = respuesta.IdConversacion,
+                Rol = "assistant",
+                Contenido = respuesta.Exito ? respuesta.Respuesta : (respuesta.MensajeError ?? "No se pudo completar la consulta."),
+                Enlaces = respuesta.Enlaces,
+                AccionPendiente = respuesta.AccionPendiente,
+                EsError = !respuesta.Exito,
+                FechaCreacion = DateTime.UtcNow
+            };
+            _mensajes.Add(mensajeAsistente);
+            if (respuesta.Exito)
+                await EscribirProgresivamenteAsync(mensajeAsistente);
+            else
+                SolicitarScroll(forzado: true);
+        }
+        catch
+        {
+            _mensajes.Add(new MensajeChatIaDto
+            {
+                Rol = "assistant",
+                Contenido = "Ocurrió un error inesperado al consultar el asistente. Intenta nuevamente.",
+                EsError = true,
+                FechaCreacion = DateTime.UtcNow
+            });
+        }
+        finally
+        {
+            _escribiendo = null;
+            _enviando = false;
+            SolicitarScroll(forzado: false);
+        }
+    }
+
+    /// <summary>
+    /// Muestra la respuesta palabra por palabra (efecto de escritura en tiempo real).
+    /// La duración se ajusta a la longitud para que las respuestas largas no tarden demasiado.
+    /// </summary>
+    private async Task EscribirProgresivamenteAsync(MensajeChatIaDto mensaje)
+    {
+        var texto = mensaje.Contenido ?? string.Empty;
+        if (texto.Length == 0) return;
+
+        const int intervaloMs = 35;
+        var duracionMs = Math.Clamp(texto.Length * 12, 500, 3500);
+        var pasos = Math.Max(1, duracionMs / intervaloMs);
+        var avancePorPaso = Math.Max(1, (int)Math.Ceiling(texto.Length / (double)pasos));
+
+        _escribiendo = mensaje;
+        _textoVisible = string.Empty;
+        int posicion = 0;
+        try
+        {
+            while (posicion < texto.Length)
+            {
+                posicion = Math.Min(texto.Length, posicion + avancePorPaso);
+                // Cortar en un límite de palabra para no mostrar palabras a medias.
+                while (posicion < texto.Length && !char.IsWhiteSpace(texto[posicion]))
+                    posicion++;
+
+                _textoVisible = texto[..posicion];
+                SolicitarScroll(forzado: false);
+                StateHasChanged();
+                await Task.Delay(intervaloMs, _cts.Token);
+            }
+        }
+        catch (TaskCanceledException)
+        {
+            // El componente se destruyó: no hay nada más que pintar.
+        }
+        finally
+        {
+            _escribiendo = null;
+        }
+    }
+
+    private void SolicitarScroll(bool forzado)
+    {
+        _scrollPendiente = true;
+        _scrollForzado |= forzado;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_scrollPendiente || !_abierto) return;
+        var forzado = _scrollForzado;
+        _scrollPendiente = false;
+        _scrollForzado = false;
+        try
+        {
+            await JS.InvokeVoidAsync("hosvetIaScroll", _cuerpo, forzado);
+        }
+        catch (JSDisconnectedException) { }
+        catch (InvalidOperationException) { }
+    }
+
+    private void IrAModulo(string ruta)
+    {
+        if (string.IsNullOrWhiteSpace(ruta) || !TienePermisoEnlace(ruta))
+            return;
+
+        _abierto = false;
+        Nav.NavigateTo(ruta.StartsWith('/') ? ruta : "/" + ruta);
+    }
+
+    private async Task ConfirmarAccionAsync(AccionPendienteIaDto accion)
+    {
+        if (_procesandoAccionId > 0 || accion.Estado != "PENDIENTE") return;
+        _procesandoAccionId = accion.IdMensaje;
+        try
+        {
+            var res = await Asistente.ConfirmarAccionAsync(accion.IdMensaje);
+            accion.Estado = string.IsNullOrWhiteSpace(res.Estado) ? "ERROR" : res.Estado;
+            _mensajes.Add(new MensajeChatIaDto
+            {
+                Rol = "assistant",
+                Contenido = res.Mensaje,
+                Enlaces = res.Enlace is not null ? [res.Enlace] : [],
+                EsError = !res.Exito,
+                FechaCreacion = DateTime.UtcNow
+            });
+        }
+        finally
+        {
+            _procesandoAccionId = 0;
+        }
+    }
+
+    private async Task CancelarAccionAsync(AccionPendienteIaDto accion)
+    {
+        if (_procesandoAccionId > 0 || accion.Estado != "PENDIENTE") return;
+        _procesandoAccionId = accion.IdMensaje;
+        try
+        {
+            var res = await Asistente.CancelarAccionAsync(accion.IdMensaje);
+            accion.Estado = string.IsNullOrWhiteSpace(res.Estado) ? "ERROR" : res.Estado;
+            _mensajes.Add(new MensajeChatIaDto
+            {
+                Rol = "assistant",
+                Contenido = res.Mensaje,
+                EsError = !res.Exito,
+                FechaCreacion = DateTime.UtcNow
+            });
+        }
+        finally
+        {
+            _procesandoAccionId = 0;
+        }
+    }
+
+    private static string ClaseBadgeEstado(string? estado) => (estado ?? string.Empty).ToUpperInvariant() switch
+    {
+        "CONFIRMADA" => "bg-success",
+        "CANCELADA" => "bg-secondary",
+        "ERROR" => "bg-danger",
+        _ => "bg-warning text-dark"
+    };
+
+    private static string EtiquetaEstado(string? estado) => (estado ?? string.Empty).ToUpperInvariant() switch
+    {
+        "CONFIRMADA" => "Confirmada",
+        "CANCELADA" => "Cancelada",
+        "ERROR" => "Error",
+        "PROCESANDO" => "Procesando",
+        _ => "Pendiente"
+    };
+
+    private bool TienePermisoEnlace(string? ruta)
+    {
+        if (string.IsNullOrWhiteSpace(ruta)) return false;
+        var norm = PermisosNavegacion.Normalizar(ruta);
+        if (norm == "administracion/empresas" && !Session.EsSuperadministrador)
+            return false;
+        if (norm.StartsWith("consulta/historial/", StringComparison.OrdinalIgnoreCase))
+            return Permisos.Permite("consulta/historial");
+        if (norm.StartsWith("consulta/fichamedica/paciente/", StringComparison.OrdinalIgnoreCase))
+            return Permisos.Permite("consulta/fichamedica");
+        return Permisos.Permite(norm);
+    }
+
+    private static MarkupString FormatearContenidoSeguro(string? contenido)
+    {
+        if (string.IsNullOrWhiteSpace(contenido))
+            return new MarkupString(string.Empty);
+
+        var encoded = WebUtility.HtmlEncode(contenido);
+        encoded = RegexNegrita.Replace(encoded, "<strong>$1</strong>");
+        encoded = RegexCodigo.Replace(encoded, "<code>$1</code>");
+        encoded = encoded.Replace("\r\n", "<br />").Replace("\n", "<br />");
+        return new MarkupString(encoded);
+    }
+
+    public void Dispose()
+    {
+        Session.OnChange -= ManejarCambioContexto;
+        _cts.Cancel();
+        _cts.Dispose();
+    }
+}

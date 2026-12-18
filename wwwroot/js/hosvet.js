@@ -1504,3 +1504,11 @@ window.hosvetTransfusionAdjunto = {
         if (url) URL.revokeObjectURL(url);
     }
 };
+
+// Asistente IA: baja al último mensaje. Sin "forzado" solo baja si el usuario ya está
+// cerca del final, para no interrumpirlo si subió a leer mensajes anteriores.
+window.hosvetIaScroll = (el, forzado) => {
+    if (!el) return;
+    const cercaDelFinal = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+    if (forzado || cercaDelFinal) el.scrollTop = el.scrollHeight;
+};

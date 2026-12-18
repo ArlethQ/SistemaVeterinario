@@ -1,6 +1,8 @@
 using HosvetKardex.Web.Components;
 using HosvetKardex.Web.Data;
+using HosvetKardex.Web.Models;
 using HosvetKardex.Web.Services;
+using HosvetKardex.Web.Services.AsistenteIa;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Authentication;
@@ -284,6 +286,14 @@ builder.Services.AddScoped<TutorialStateService>();
 builder.Services.AddScoped<MenuStateService>();
 builder.Services.AddScoped<AppAccessService>();
 builder.Services.AddScoped<SelectedAppServiceStateService>();
+builder.Services.Configure<OpenAiOptions>(builder.Configuration.GetSection(OpenAiOptions.SectionName));
+builder.Services.AddHttpClient<OpenAiClientService>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(40);
+});
+builder.Services.AddScoped<AsistenteIaKnowledgeCatalog>();
+builder.Services.AddScoped<AsistenteIaToolsService>();
+builder.Services.AddScoped<AsistenteIaService>();
 builder.Services.AddHttpClient<FirmaInfoApiService>(client => client.Timeout = TimeSpan.FromSeconds(20));
 var directorioDatosConfigurado = builder.Configuration["FirmaClinica:DirectorioDatos"];
 var directorioFirmasClinicas = directorioDatosConfigurado;
