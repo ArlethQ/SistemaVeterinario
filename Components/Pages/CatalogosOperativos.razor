@@ -1,6 +1,7 @@
 @page "/administracion/catalogos-operativos"
 @page "/administracion/diagnosticos"
 @page "/administracion/productos"
+@page "/administracion/servicios"
 @page "/facturacion/productos"
 @using ClosedXML.Excel
 @using Microsoft.AspNetCore.Components.Forms
@@ -17,24 +18,42 @@
 
 @if (_autorizado)
 {
-    <div class="container-fluid py-3">
-        <h2>@TituloSeccion</h2>
+    <div class="container-fluid py-3 consulta-clinica">
+        <EncabezadoVeterinario Titulo="@TituloSeccion" Icono="bi-grid-3x3-gap"
+            Descripcion="Selecciona un catálogo para consultar y gestionar sus registros." />
         <div class="card mb-3 shadow-sm">
             <div class="card-body py-3">
                 <div class="row g-2 align-items-end">
                     <div class="col-md-3">
                         <label class="form-label small text-muted mb-1">Catálogo</label>
                         <select class="form-select form-select-sm" @bind="_tipo" @bind:after="AlCambiarCatalogo">
-                            @if (_seccion != "productos")
+                            @if (_seccion != "productos" && _seccion != "servicios")
                             {
                                 <optgroup label="Diagnósticos">
                                     <option value="diagnosticos">Diagnósticos</option>
                                     <option value="grupos-diagnosticos">Grupos diagnósticos</option>
                                 </optgroup>
                             }
-                            @if (_seccion != "diagnosticos")
+                            @if (_seccion == "productos")
                             {
                                 <optgroup label="Productos de la veterinaria">
+                                    <option value="productos">Productos e insumos</option>
+                                    <option value="grupos-productos">Categorías de productos</option>
+                                    <option value="subgrupos-productos">Subcategorías de productos</option>
+                                </optgroup>
+                            }
+                            else if (_seccion == "servicios")
+                            {
+                                <optgroup label="Servicios de la veterinaria">
+                                    <option value="productos">Servicios</option>
+                                    <option value="consultas">Precios de consulta (Default)</option>
+                                    <option value="grupos-productos">Categorías de servicios</option>
+                                    <option value="subgrupos-productos">Subcategorías de servicios</option>
+                                </optgroup>
+                            }
+                            else if (_seccion != "diagnosticos")
+                            {
+                                <optgroup label="Productos y servicios">
                                     <option value="productos">Productos e insumos</option>
                                     <option value="consultas">Precios de consulta (Default)</option>
                                     <option value="grupos-productos">Categorías de productos</option>
@@ -81,7 +100,7 @@
                 @if (_tipo is "productos" or "grupos-productos" or "subgrupos-productos" or "diagnosticos")
                 {
                     <div class="row g-2 mt-1 pt-2 border-top align-items-end">
-                        @if (_tipo is "productos" or "grupos-productos")
+                        @if (_tipo is "productos" or "grupos-productos" && _seccion is not ("productos" or "servicios"))
                         {
                             <div class="col-md-2">
                                 <label class="form-label small text-muted mb-1">Bien / Servicio</label>
@@ -119,14 +138,17 @@
                                     }
                                 </select>
                             </div>
-                            <div class="col-md-2">
-                                <label class="form-label small text-muted mb-1">Inventario</label>
-                                <select class="form-select form-select-sm" @bind="_filtroInventario" @bind:after="ReiniciarPagina">
-                                    <option value="">Todos</option>
-                                    <option value="1">Va al inventario</option>
-                                    <option value="0">Sin inventario</option>
-                                </select>
-                            </div>
+                            @if (_seccion != "servicios")
+                            {
+                                <div class="col-md-2">
+                                    <label class="form-label small text-muted mb-1">Inventario</label>
+                                    <select class="form-select form-select-sm" @bind="_filtroInventario" @bind:after="ReiniciarPagina">
+                                        <option value="">Todos</option>
+                                        <option value="1">Va al inventario</option>
+                                        <option value="0">Sin inventario</option>
+                                    </select>
+                                </div>
+                            }
                             <div class="col-md-2">
                                 <label class="form-label small text-muted mb-1">Impuesto (IVA)</label>
                                 <select class="form-select form-select-sm" @bind="_filtroIva" @bind:after="ReiniciarPagina">
@@ -154,14 +176,13 @@
                 </label>
                 <button type="button" class="btn btn-sm btn-outline-primary" @onclick="DescargarPlantillaExcelAsync">Descargar plantilla</button>
                 <button type="button" class="btn btn-sm btn-outline-primary app-doc-action app-doc-excel" @onclick="ExportarProductosExcelAsync" disabled="@_importandoExcel"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i> Exportar Excel</button>
-                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="RegistrarProductosFichaAsync"
-                        disabled="@(_registrandoProductosFicha || _importandoExcel || _cargando)">
-                    @(_registrandoProductosFicha ? "Registrando…" : "Registrar productos de Ficha 24 h")
-                </button>
-                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="IrAPreciosConsultaAsync"
-                        disabled="@_cargando">
-                    <i class="bi bi-tag me-1" aria-hidden="true"></i>Precios de consulta
-                </button>
+                @if (_seccion != "productos")
+                {
+                    <button type="button" class="btn btn-sm btn-outline-primary" @onclick="IrAPreciosConsultaAsync"
+                            disabled="@_cargando">
+                        <i class="bi bi-tag me-1" aria-hidden="true"></i>Precios de consulta
+                    </button>
+                }
             </div>
             @if (_importandoExcel)
             {
@@ -181,7 +202,7 @@
         <div class="row g-3">
             <div class="col-12">
                 <div class="card shadow-sm">
-                    <div class="card-header bg-light py-2 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <div class="card-body border-bottom py-2 d-flex flex-wrap align-items-center justify-content-between gap-2">
                         <span class="small text-muted">
                             @if (TotalFiltrados == 0)
                             {
@@ -202,25 +223,89 @@
                             </select>
                         </div>
                     </div>
-                    <div class="table-responsive">
-                        <table class="table table-hover align-middle mb-0">
-                            <thead><tr><th>Código</th><th>Descripción</th>@if (MuestraGrupo){<th>@EtiquetaGrupo</th>}@if (_tipo == "grupos-productos"){<th>Aplica para</th>}@if (_tipo == "productos"){<th>Subcategoría</th><th>Tipo</th><th>Unidad</th><th class="text-end">Conversión</th><th>IVA</th><th class="text-end">Precio</th>}@if (_tipo == "consultas"){<th class="text-end">Precio</th>}<th>Estado</th><th>Acciones</th></tr></thead>
+                    <div class="table-responsive" style="overflow-y: visible;">
+                        <table class="table table-sm table-hover align-middle mb-0 small">
+                            <thead class="table-light">
+                                <tr>
+                                    <th class="text-nowrap">Código</th>
+                                    <th>Descripción</th>
+                                    @if (MuestraGrupo)
+                                    {
+                                        <th>@(_tipo == "productos" ? "Categoría / Subcat." : EtiquetaGrupo)</th>
+                                    }
+                                    @if (_tipo == "grupos-productos")
+                                    {
+                                        <th>Aplica para</th>
+                                    }
+                                    @if (_tipo == "productos")
+                                    {
+                                        @if (_seccion != "servicios")
+                                        {
+                                            <th class="text-nowrap">Presentación</th>
+                                        }
+                                        <th class="text-end text-nowrap">Precio / IVA</th>
+                                    }
+                                    @if (_tipo == "consultas")
+                                    {
+                                        <th class="text-end">Precio</th>
+                                    }
+                                    <th class="text-center">Estado</th>
+                                    <th class="text-end text-nowrap">Acciones</th>
+                                </tr>
+                            </thead>
                             <tbody>
                                 @if (Paginados.Any())
                                 {
                                     @foreach (var x in Paginados)
                                     {
+                                        var item = x;
                                         <tr>
-                                            <td>@(_tipo == "productos" && !string.IsNullOrWhiteSpace(x.Codigo) ? x.Codigo : x.Id)</td>
-                                            <td>@x.Descripcion</td>
+                                            <td class="text-nowrap font-monospace text-muted">@(_tipo == "productos" && !string.IsNullOrWhiteSpace(item.Codigo) ? item.Codigo : item.Id)</td>
+                                            <td>
+                                                <div class="fw-semibold text-dark">@item.Descripcion</div>
+                                                @if (_tipo == "productos")
+                                                {
+                                                    <div class="d-flex flex-wrap gap-1 mt-1">
+                                                        @if (_seccion is not ("productos" or "servicios"))
+                                                        {
+                                                            <span class="badge @(item.EsServicio ? "text-bg-secondary" : "text-bg-primary")" style="font-size: 0.68rem;">@(item.EsServicio ? "Servicio" : "Bien")</span>
+                                                        }
+                                                        @if (!item.EsServicio)
+                                                        {
+                                                            @if (item.Inventario)
+                                                            {
+                                                                <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle" style="font-size: 0.68rem;" title="Va al inventario">Inventario</span>
+                                                            }
+                                                            else
+                                                            {
+                                                                <span class="badge bg-light text-secondary border" style="font-size: 0.68rem;" title="No va al inventario">Sin inv.</span>
+                                                            }
+                                                            @if (item.SujetoFiscalizacion)
+                                                            {
+                                                                <span class="badge text-bg-warning text-dark" style="font-size: 0.68rem;" title="Medicamento sujeto a fiscalización ARCSA"><i class="bi bi-shield-lock-fill me-1"></i>Fiscalización</span>
+                                                            }
+                                                            @if (item.PrecioAutomatico)
+                                                            {
+                                                                <span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.68rem;" title="Precio automático: costo promedio $@item.CostoPromedio.ToString("N2") + @(item.PorcentajeGanancia?.ToString("0.##") ?? "0")%">Auto +@(item.PorcentajeGanancia?.ToString("0.##") ?? "0")%</span>
+                                                            }
+                                                        }
+                                                    </div>
+                                                }
+                                            </td>
                                             @if (MuestraGrupo)
                                             {
-                                                <td>@(string.IsNullOrWhiteSpace(x.Grupo) ? "Sin categoría" : x.Grupo)</td>
+                                                <td>
+                                                    <div class="fw-medium">@(string.IsNullOrWhiteSpace(item.Grupo) ? "Sin categoría" : item.Grupo)</div>
+                                                    @if (_tipo == "productos")
+                                                    {
+                                                        <div class="text-muted" style="font-size: 0.74rem;">@(string.IsNullOrWhiteSpace(item.Subgrupo) ? "Sin subcategoría" : item.Subgrupo)</div>
+                                                    }
+                                                </td>
                                             }
                                             @if (_tipo == "grupos-productos")
                                             {
                                                 <td>
-                                                    @if (x.Tipo == "S")
+                                                    @if (item.Tipo == "S")
                                                     {
                                                         <span class="badge text-bg-secondary">Servicios (0)</span>
                                                     }
@@ -232,99 +317,139 @@
                                             }
                                             @if (_tipo == "productos")
                                             {
-                                                <td>@(string.IsNullOrWhiteSpace(x.Subgrupo) ? "Sin subcategoría" : x.Subgrupo)</td>
-                                                <td>
-                                                    @if (x.Tipo == "S" || x.Tipo == "SERVICIO")
-                                                    {
-                                                        <span class="badge text-bg-secondary">Servicio (S)</span>
-                                                    }
-                                                    else
-                                                    {
-                                                        <span class="badge text-bg-primary">Bien (B)</span>
-                                                        @if (x.Inventario)
+                                                @if (_seccion != "servicios")
+                                                {
+                                                    <td class="text-nowrap">
+                                                        @if (item.EsServicio)
                                                         {
-                                                            <span class="badge text-bg-info ms-1" title="Va al inventario">Inventario</span>
+                                                            <span class="text-muted">—</span>
                                                         }
                                                         else
                                                         {
-                                                            <span class="badge text-bg-light border ms-1" title="No va al inventario">Sin inv.</span>
+                                                            <span class="badge bg-secondary-subtle text-dark border">
+                                                                @item.FactorConversion.ToString("G29") @(string.IsNullOrWhiteSpace(item.UnidadMedida) ? "UNIDAD" : item.UnidadMedida)
+                                                            </span>
                                                         }
-                                                        @if (x.SujetoFiscalizacion)
+                                                    </td>
+                                                }
+                                                <td class="text-end text-nowrap">
+                                                    <div class="fw-bold text-dark">@(item.Precio?.ToString("C2") ?? (EsCompartido(item) ? "Sin precio" : "—"))</div>
+                                                    <div class="text-muted" style="font-size: 0.72rem;">@TarifaDescripcion(item)</div>
+                                                    @if (!item.EsServicio && item.CostoPromedio > 0 && item.Precio.HasValue)
+                                                    {
+                                                        var util = item.Precio.Value - item.CostoPromedio;
+                                                        var pctReal = Math.Round((util / item.CostoPromedio) * 100m, 1);
+                                                        if (util > 0)
                                                         {
-                                                            <span class="badge text-bg-warning text-dark ms-1" title="Medicamento sujeto a fiscalización ARCSA"><i class="bi bi-shield-lock-fill me-1"></i>Fiscalización</span>
+                                                            <div class="text-success fw-semibold" style="font-size: 0.71rem;" title="Costo promedio: $@item.CostoPromedio.ToString("N2")">
+                                                                +$@util.ToString("N2") (+@pctReal.ToString("0.#")%)
+                                                            </div>
+                                                        }
+                                                        else if (util < 0)
+                                                        {
+                                                            <div class="text-danger fw-semibold" style="font-size: 0.71rem;" title="Costo promedio: $@item.CostoPromedio.ToString("N2")">
+                                                                Pérdida -$@Math.Abs(util).ToString("N2") (@pctReal.ToString("0.#")%)
+                                                            </div>
+                                                        }
+                                                        else
+                                                        {
+                                                            <div class="text-muted" style="font-size: 0.71rem;" title="Costo promedio: $@item.CostoPromedio.ToString("N2")">
+                                                                Sin ganancia ($0.00)
+                                                            </div>
                                                         }
                                                     }
                                                 </td>
-                                                <td>
-                                                    @if (x.Tipo == "S" || x.Tipo == "SERVICIO")
-                                                    {
-                                                        <span class="text-muted">—</span>
-                                                    }
-                                                    else
-                                                    {
-                                                        <span class="badge bg-secondary-subtle text-dark border">@(string.IsNullOrWhiteSpace(x.UnidadMedida) ? "UNIDAD" : x.UnidadMedida)</span>
-                                                    }
-                                                </td>
-                                                <td class="text-end fw-semibold">
-                                                    @if (x.Tipo == "S" || x.Tipo == "SERVICIO")
-                                                    {
-                                                        <span class="text-muted fw-normal">—</span>
-                                                    }
-                                                    else
-                                                    {
-                                                        @x.FactorConversion.ToString("G29")
-                                                    }
-                                                </td>
-                                                <td>@TarifaDescripcion(x)</td>
-                                                <td class="text-end">@(x.Precio?.ToString("C2") ?? (EsCompartido(x) ? "Sin precio configurado" : ""))</td>
                                             }
                                             @if (_tipo == "consultas")
                                             {
-                                                <td class="text-end">@(x.Precio?.ToString("C2") ?? "")</td>
+                                                <td class="text-end fw-bold text-nowrap">@(item.Precio?.ToString("C2") ?? "")</td>
                                             }
-                                            <td>@(x.Estado == "I" ? "Inactivo" : "Activo")</td>
-                                            <td>
-                                                <div class="btn-group btn-group-sm">
-                                                    @if (_tipo == "productos")
-                                                    {
-                                                        <button class="btn btn-outline-info" title="Ver" @onclick="() => Ver(x)">Ver</button>
-                                                        @if (PuedeEditarCatalogo && x.Tipo != "S" && x.Tipo != "SERVICIO")
-                                                        {
-                                                            <button class="btn btn-outline-success" title="Asignar stock" @onclick='() => Nav.NavigateTo($"/contabilidad/inventarios/asignar-stock?productoId={x.Id}")'>Stock</button>
-                                                        }
-                                                    }
-                                                    @if (EsCompartido(x) || _tipo == "consultas")
-                                                    {
-                                                        @if (PuedeEditarCatalogo)
-                                                        {
-                                                            <button class="btn btn-outline-primary" @onclick="() => EditarTarifa(x)">Editar precio</button>
-                                                        }
-                                                    }
-                                                    else if (PuedeEditarCatalogo && x.PuedeEditar)
-                                                    {
-                                                        <button class="btn btn-outline-primary" title="Editar" @onclick="() => Editar(x)">Editar</button>
-                                                    }
-                                                    @if (PuedeEditarCatalogo && _tipo == "diagnosticos")
-                                                    {
-                                                        <button class="btn btn-outline-secondary" disabled="@_guardando"
-                                                                @onclick="() => CambiarVisibilidadDiagnosticoAsync(x)">
-                                                            @(x.Estado == "I" ? "Mostrar" : "Ocultar")
+                                            <td class="text-center text-nowrap">
+                                                <span class="badge @(item.Estado == "I" ? "bg-secondary-subtle text-secondary border" : "bg-success-subtle text-success border border-success-subtle")">
+                                                    @(item.Estado == "I" ? "Inactivo" : "Activo")
+                                                </span>
+                                            </td>
+                                            <td class="text-end text-nowrap">
+                                                @if (_tipo == "productos")
+                                                {
+                                                    <div class="dropdown d-inline-block position-relative">
+                                                        <button type="button"
+                                                                class="btn btn-sm btn-outline-primary dropdown-toggle py-0 px-2"
+                                                                @onclick="() => ToggleMenuAcciones(item.Id)"
+                                                                @onclick:stopPropagation="true">
+                                                            Acciones
                                                         </button>
-                                                    }
-                                                    @if (PuedeEditarCatalogo && _tipo == "productos")
-                                                    {
-                                                        @if (EsCompartido(x) || EsProductoConsultaPredeterminado(x))
+                                                        @if (_menuAccionesId == item.Id)
                                                         {
-                                                            <button class="btn btn-outline-secondary" disabled title="Tipo de consulta predeterminado del sistema (no se puede eliminar)">
-                                                                <i class="bi bi-lock-fill me-1"></i>Default
+                                                            <div class="dropdown-menu dropdown-menu-end show shadow-sm py-1"
+                                                                 style="position: absolute; right: 0; top: 100%; z-index: 1050; min-width: 155px;">
+                                                                <button type="button" class="dropdown-item small py-1" @onclick="() => { CerrarMenuAcciones(); Ver(item); }">
+                                                                    <i class="bi bi-eye me-2 text-info"></i>Ver detalle
+                                                                </button>
+                                                                @if (PuedeEditarCatalogo && !item.EsServicio)
+                                                                {
+                                                                    <button type="button" class="dropdown-item small py-1" @onclick='() => { CerrarMenuAcciones(); Nav.NavigateTo($"/contabilidad/inventarios/asignar-stock?productoId={item.Id}"); }'>
+                                                                        <i class="bi bi-box-seam me-2 text-success"></i>Asignar stock
+                                                                    </button>
+                                                                }
+                                                                @if (EsCompartido(item))
+                                                                {
+                                                                    @if (PuedeEditarCatalogo)
+                                                                    {
+                                                                        <button type="button" class="dropdown-item small py-1" @onclick="() => { CerrarMenuAcciones(); EditarTarifa(item); }">
+                                                                            <i class="bi bi-tag me-2 text-primary"></i>Editar precio
+                                                                        </button>
+                                                                    }
+                                                                }
+                                                                else if (PuedeEditarCatalogo && item.PuedeEditar)
+                                                                {
+                                                                    <button type="button" class="dropdown-item small py-1" @onclick="() => { CerrarMenuAcciones(); Editar(item); }">
+                                                                        <i class="bi bi-pencil-square me-2 text-primary"></i>Editar
+                                                                    </button>
+                                                                }
+                                                                @if (PuedeEditarCatalogo)
+                                                                {
+                                                                    <li><hr class="dropdown-divider my-1" /></li>
+                                                                    @if (EsCompartido(item) || EsProductoConsultaPredeterminado(item))
+                                                                    {
+                                                                        <span class="dropdown-item-text small text-muted py-1">
+                                                                            <i class="bi bi-lock-fill me-2"></i>Default (no eliminable)
+                                                                        </span>
+                                                                    }
+                                                                    else
+                                                                    {
+                                                                        <button type="button" class="dropdown-item small py-1 text-danger" @onclick="async () => { CerrarMenuAcciones(); await SolicitarDesactivarAsync(item); }">
+                                                                            <i class="bi bi-trash me-2"></i>Eliminar
+                                                                        </button>
+                                                                    }
+                                                                }
+                                                            </div>
+                                                        }
+                                                    </div>
+                                                }
+                                                else
+                                                {
+                                                    <div class="btn-group btn-group-sm">
+                                                        @if (EsCompartido(item) || _tipo == "consultas")
+                                                        {
+                                                            @if (PuedeEditarCatalogo)
+                                                            {
+                                                                <button class="btn btn-outline-primary" @onclick="() => EditarTarifa(item)">Editar precio</button>
+                                                            }
+                                                        }
+                                                        else if (PuedeEditarCatalogo && item.PuedeEditar)
+                                                        {
+                                                            <button class="btn btn-outline-primary" title="Editar" @onclick="() => Editar(item)">Editar</button>
+                                                        }
+                                                        @if (PuedeEditarCatalogo && _tipo == "diagnosticos")
+                                                        {
+                                                            <button class="btn btn-outline-secondary" disabled="@_guardando"
+                                                                    @onclick="() => CambiarVisibilidadDiagnosticoAsync(item)">
+                                                                @(item.Estado == "I" ? "Mostrar" : "Ocultar")
                                                             </button>
                                                         }
-                                                        else
-                                                        {
-                                                            <button class="btn btn-outline-danger" title="Eliminar" @onclick="() => SolicitarDesactivarAsync(x)">Eliminar</button>
-                                                        }
-                                                    }
-                                                </div>
+                                                    </div>
+                                                }
                                             </td>
                                         </tr>
                                     }
@@ -332,7 +457,7 @@
                                 else
                                 {
                                     <tr>
-                                        <td colspan="11" class="text-center text-muted py-4">No hay registros que coincidan con los filtros seleccionados.</td>
+                                        <td colspan="8" class="text-center text-muted py-4">No hay registros que coincidan con los filtros seleccionados.</td>
                                     </tr>
                                 }
                             </tbody>
@@ -385,7 +510,7 @@
                                 <div class="row g-2 mb-2">
                                     <div class="col-md-6">
                                         <label class="form-label small fw-semibold">Tipo</label>
-                                        <select class="form-select" @bind="_edit.Tipo" @bind:after="CambiarTipoProducto" disabled="@esConsultaDefaultEdit">
+                                        <select class="form-select" @bind="_edit.Tipo" @bind:after="CambiarTipoProducto" disabled="@(esConsultaDefaultEdit || _seccion is "productos" or "servicios")">
                                             <option value="B">Bien (B)</option>
                                             <option value="S">Servicio (S)</option>
                                         </select>
@@ -450,10 +575,87 @@
                                         <input class="form-control" maxlength="50" @bind="_edit.Codigo" @bind:event="oninput" />
                                     </div>
                                 </div>
+                                @if (_edit.Tipo != "S" && _edit.Tipo != "SERVICIO")
+                                {
+                                    <div class="bg-light border rounded p-2 mb-2">
+                                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                            <div class="form-check form-switch mb-0">
+                                                <input class="form-check-input" type="checkbox" id="chkPrecioAutomatico"
+                                                       @bind="_edit.PrecioAutomatico" @bind:after="RecalcularPrecioAutomaticoUi" />
+                                                <label class="form-check-label small fw-semibold" for="chkPrecioAutomatico">
+                                                    Calcular precio automáticamente desde costo promedio de compra
+                                                </label>
+                                            </div>
+                                            <span class="badge bg-white text-dark border">
+                                                Costo promedio: <strong>@(_edit.CostoPromedio > 0 ? $"${_edit.CostoPromedio:N2}" : "Sin compras aún")</strong>
+                                            </span>
+                                        </div>
+                                        @if (_edit.PrecioAutomatico)
+                                        {
+                                            <div class="row g-2 mt-2 align-items-end">
+                                                <div class="col-md-5">
+                                                    <label class="form-label small fw-semibold mb-1">% de ganancia sobre costo promedio</label>
+                                                    <div class="input-group input-group-sm">
+                                                        <input class="form-control" type="number" min="0" max="10000" step="0.01"
+                                                               @bind="_edit.PorcentajeGanancia" @bind:event="oninput" @bind:after="RecalcularPrecioAutomaticoUi"
+                                                               placeholder="Ej: 50" />
+                                                        <span class="input-group-text">%</span>
+                                                    </div>
+                                                </div>
+                                                <div class="col-md-7">
+                                                    @if (_edit.CostoPromedio > 0)
+                                                    {
+                                                        var pct = _edit.PorcentajeGanancia ?? 0m;
+                                                        var calc = Math.Round(_edit.CostoPromedio * (1m + pct / 100m), 2, MidpointRounding.AwayFromZero);
+                                                        <div class="small text-success fw-semibold">
+                                                            <i class="bi bi-calculator me-1"></i>
+                                                            Precio calculado: $@calc.ToString("N2") ($@_edit.CostoPromedio.ToString("N2") + @pct.ToString("0.##")%). Se actualizará automáticamente en cada compra.
+                                                        </div>
+                                                    }
+                                                    else
+                                                    {
+                                                        <div class="small text-muted">
+                                                            <i class="bi bi-info-circle me-1"></i>
+                                                            Aún no hay compras registradas para este producto en esta empresa. Se usará el precio base hasta la primera compra a proveedor.
+                                                        </div>
+                                                    }
+                                                </div>
+                                            </div>
+                                        }
+                                        @if (_edit.CostoPromedio > 0 && _edit.Precio.HasValue)
+                                        {
+                                            var utilidadModal = _edit.Precio.Value - _edit.CostoPromedio;
+                                            var pctModal = Math.Round((utilidadModal / _edit.CostoPromedio) * 100m, 1);
+                                            <div class="mt-2 pt-2 border-top d-flex flex-wrap justify-content-between align-items-center gap-2 small">
+                                                <span class="text-muted">Utilidad estimada por unidad:</span>
+                                                @if (utilidadModal > 0)
+                                                {
+                                                    <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
+                                                        <i class="bi bi-graph-up-arrow me-1"></i>Ganancia: +$@utilidadModal.ToString("N2") (+@pctModal.ToString("0.#")%)
+                                                    </span>
+                                                }
+                                                else if (utilidadModal < 0)
+                                                {
+                                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1">
+                                                        <i class="bi bi-graph-down-arrow me-1"></i>Pérdida: -$@Math.Abs(utilidadModal).ToString("N2") (@pctModal.ToString("0.#")%)
+                                                    </span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="badge bg-secondary-subtle text-secondary border px-2 py-1">
+                                                        Sin ganancia ($0.00 · 0%)
+                                                    </span>
+                                                }
+                                            </div>
+                                        }
+                                    </div>
+                                }
                                 <div class="row g-2 mb-2">
                                     <div class="col-md-4">
-                                        <label class="form-label small fw-semibold">Precio base</label>
-                                        <input class="form-control" type="number" min="0" max="99999999.99" step="0.01" @bind="_edit.Precio" />
+                                        <label class="form-label small fw-semibold">Precio base @(_edit.PrecioAutomatico && _edit.CostoPromedio > 0 ? "(automático)" : "")</label>
+                                        <input class="form-control" type="number" min="0" max="99999999.99" step="0.01"
+                                               @bind="_edit.Precio" @bind:event="oninput"
+                                               disabled="@(_edit.PrecioAutomatico && _edit.CostoPromedio > 0 && _edit.Tipo != "S" && _edit.Tipo != "SERVICIO")" />
                                     </div>
                                     <div class="col-md-4">
                                         <label class="form-label small fw-semibold">Precio 2 (opcional)</label>
@@ -480,7 +682,7 @@
                             else if (_tipo == "grupos-productos")
                             {
                                 <label class="form-label small fw-semibold">Aplica para</label>
-                                <select class="form-select mb-2" @bind="_edit.Tipo" disabled="@(_edit.Id > 0)">
+                                <select class="form-select mb-2" @bind="_edit.Tipo" disabled="@(_edit.Id > 0 || _seccion is "productos" or "servicios")">
                                     <option value="B">Bienes (1)</option>
                                     <option value="S">Servicios (0)</option>
                                 </select>
@@ -548,7 +750,7 @@
         }
         @if (_vista is not null)
         {
-            <div class="card mt-3 border-info"><div class="card-header d-flex justify-content-between"><strong>Detalle del producto</strong><button class="btn-close" @onclick="CerrarVista"></button></div><div class="card-body"><div class="row g-3"><div class="col-md-4"><small class="text-muted d-block">Nombre</small><strong>@_vista.Descripcion</strong></div><div class="col-md-2"><small class="text-muted d-block">Código</small><strong>@(string.IsNullOrWhiteSpace(_vista.Codigo) ? $"#{_vista.Id}" : _vista.Codigo)</strong></div><div class="col-md-2"><small class="text-muted d-block">Tipo</small><strong>@(_vista.Tipo == "S" || _vista.Tipo == "SERVICIO" ? "Servicio (S)" : "Bien (B)")</strong></div>@if (_vista.Tipo != "S" && _vista.Tipo != "SERVICIO"){<div class="col-md-2"><small class="text-muted d-block">Inventario</small><strong>@(_vista.Inventario ? "Sí va al inventario" : "No va al inventario")</strong></div><div class="col-md-2"><small class="text-muted d-block">Unidad / Factor</small><strong>@_vista.UnidadMedida × @_vista.FactorConversion.ToString("G29")</strong></div><div class="col-md-2"><small class="text-muted d-block">Fiscalización</small><strong>@(_vista.SujetoFiscalizacion ? "Sí (Controlado)" : "No")</strong></div>}<div class="col-md-2"><small class="text-muted d-block">Precio base</small><strong>@_vista.Precio?.ToString("C2")</strong></div><div class="col-md-2"><small class="text-muted d-block">IVA</small><strong>@TarifaDescripcion(_vista)</strong></div><div class="col-md-4"><small class="text-muted d-block">Categoría</small><strong>@(string.IsNullOrWhiteSpace(_vista.Grupo) ? "Sin categoría" : _vista.Grupo)</strong></div><div class="col-md-4"><small class="text-muted d-block">Subcategoría</small><strong>@(string.IsNullOrWhiteSpace(_vista.Subgrupo) ? "Sin subcategoría" : _vista.Subgrupo)</strong></div><div class="col-md-2"><small class="text-muted d-block">Precio 2</small><strong>@(_vista.Precio2?.ToString("C2") ?? "—")</strong></div><div class="col-md-2"><small class="text-muted d-block">Precio 3</small><strong>@(_vista.Precio3?.ToString("C2") ?? "—")</strong></div><div class="col-md-2"><small class="text-muted d-block">Estado</small><strong>@(_vista.Estado == "I" ? "Inactivo" : "Activo")</strong></div></div></div></div>
+            <div class="card mt-3 border-info"><div class="card-header d-flex justify-content-between"><strong>Detalle del producto</strong><button type="button" class="btn-close btn-close-white" aria-label="Cerrar detalle" @onclick="CerrarVista"></button></div><div class="card-body"><div class="row g-3"><div class="col-md-4"><small class="text-muted d-block">Nombre</small><strong>@_vista.Descripcion</strong></div><div class="col-md-2"><small class="text-muted d-block">Código</small><strong>@(string.IsNullOrWhiteSpace(_vista.Codigo) ? $"#{_vista.Id}" : _vista.Codigo)</strong></div><div class="col-md-2"><small class="text-muted d-block">Tipo</small><strong>@(_vista.Tipo == "S" || _vista.Tipo == "SERVICIO" ? "Servicio (S)" : "Bien (B)")</strong></div>@if (_vista.Tipo != "S" && _vista.Tipo != "SERVICIO"){<div class="col-md-2"><small class="text-muted d-block">Inventario</small><strong>@(_vista.Inventario ? "Sí va al inventario" : "No va al inventario")</strong></div><div class="col-md-2"><small class="text-muted d-block">Unidad / Factor</small><strong>@_vista.UnidadMedida × @_vista.FactorConversion.ToString("G29")</strong></div><div class="col-md-2"><small class="text-muted d-block">Fiscalización</small><strong>@(_vista.SujetoFiscalizacion ? "Sí (Controlado)" : "No")</strong></div>}<div class="col-md-2"><small class="text-muted d-block">Precio base</small><strong>@_vista.Precio?.ToString("C2")</strong></div><div class="col-md-2"><small class="text-muted d-block">IVA</small><strong>@TarifaDescripcion(_vista)</strong></div><div class="col-md-4"><small class="text-muted d-block">Categoría</small><strong>@(string.IsNullOrWhiteSpace(_vista.Grupo) ? "Sin categoría" : _vista.Grupo)</strong></div><div class="col-md-4"><small class="text-muted d-block">Subcategoría</small><strong>@(string.IsNullOrWhiteSpace(_vista.Subgrupo) ? "Sin subcategoría" : _vista.Subgrupo)</strong></div><div class="col-md-2"><small class="text-muted d-block">Precio 2</small><strong>@(_vista.Precio2?.ToString("C2") ?? "—")</strong></div><div class="col-md-2"><small class="text-muted d-block">Precio 3</small><strong>@(_vista.Precio3?.ToString("C2") ?? "—")</strong></div><div class="col-md-2"><small class="text-muted d-block">Estado</small><strong>@(_vista.Estado == "I" ? "Inactivo" : "Activo")</strong></div></div></div></div>
         }
     </div>
 }
@@ -570,11 +772,16 @@
     private string _tipo = "diagnosticos", _filtro = "", _mensaje = "", _seccion = "general", _ultimaRutaCargada = "";
     private string _filtroTipo = "", _filtroGrupo = "", _filtroSubgrupo = "", _filtroInventario = "", _filtroIva = "", _filtroEstado = "";
     private int _paginaActual = 1, _tamanoPagina = 20;
+    private int? _menuAccionesId;
+
+    private void ToggleMenuAcciones(int id) => _menuAccionesId = _menuAccionesId == id ? null : id;
+    private void CerrarMenuAcciones() => _menuAccionesId = null;
 
     private string TituloSeccion => _seccion switch
     {
         "diagnosticos" => "Diagnósticos",
-        "productos" => "Productos y servicios de la veterinaria",
+        "productos" => "Productos de la veterinaria",
+        "servicios" => "Servicios de la veterinaria",
         _ => "Diagnósticos y productos"
     };
     private List<CatalogoOperativoDto> _items = [], _grupos = [], _subgrupos = [];
@@ -588,7 +795,7 @@
 
     private bool TieneFiltrosActivos =>
         !string.IsNullOrWhiteSpace(_filtro) ||
-        !string.IsNullOrWhiteSpace(_filtroTipo) ||
+        (_seccion is not ("productos" or "servicios") && !string.IsNullOrWhiteSpace(_filtroTipo)) ||
         !string.IsNullOrWhiteSpace(_filtroGrupo) ||
         !string.IsNullOrWhiteSpace(_filtroSubgrupo) ||
         !string.IsNullOrWhiteSpace(_filtroInventario) ||
@@ -597,6 +804,25 @@
 
     private static bool EsCategoriaMixta(CatalogoOperativoDto g) =>
         g.Descripcion.Equals("Procedimientos", StringComparison.OrdinalIgnoreCase);
+
+    private static bool EsSubcategoriaProcedimientoSoloBien(string? descripcion)
+    {
+        if (string.IsNullOrWhiteSpace(descripcion)) return false;
+        var d = descripcion.Trim().ToUpperInvariant();
+        return d.Contains("VACUN") || d.Contains("DESPARASIT") || d.Contains("ANTIPARASIT");
+    }
+
+    private bool SubcategoriaCompatibleConTipo(CatalogoOperativoDto sub, string tipo)
+    {
+        if (string.IsNullOrWhiteSpace(tipo)) return true;
+        var cat = sub.IdGrupo.HasValue ? _grupos.FirstOrDefault(g => g.Id == sub.IdGrupo.Value) : null;
+        if (cat is not null && EsCategoriaMixta(cat))
+        {
+            var soloBien = EsSubcategoriaProcedimientoSoloBien(sub.Descripcion);
+            return tipo == "B" ? soloBien : !soloBien;
+        }
+        return true;
+    }
 
     private IEnumerable<CatalogoOperativoDto> GruposParaFiltro =>
         _tipo == "productos" && !string.IsNullOrWhiteSpace(_filtroTipo)
@@ -611,14 +837,20 @@
     {
         get
         {
+            IEnumerable<CatalogoOperativoDto> baseLista;
             if (int.TryParse(_filtroGrupo, out var idGrupo) && idGrupo > 0)
-                return _subgrupos.Where(s => s.IdGrupo == idGrupo);
-            if (!string.IsNullOrWhiteSpace(_filtroTipo))
+                baseLista = _subgrupos.Where(s => s.IdGrupo == idGrupo);
+            else if (!string.IsNullOrWhiteSpace(_filtroTipo))
             {
                 var idsCategorias = GruposParaFiltro.Select(g => g.Id).ToHashSet();
-                return _subgrupos.Where(s => s.IdGrupo.HasValue && idsCategorias.Contains(s.IdGrupo.Value));
+                baseLista = _subgrupos.Where(s => s.IdGrupo.HasValue && idsCategorias.Contains(s.IdGrupo.Value));
             }
-            return _subgrupos;
+            else
+                baseLista = _subgrupos;
+
+            return string.IsNullOrWhiteSpace(_filtroTipo)
+                ? baseLista
+                : baseLista.Where(s => SubcategoriaCompatibleConTipo(s, _filtroTipo));
         }
     }
 
@@ -628,7 +860,10 @@
                 EsCategoriaMixta(g) ||
                 (_edit.Tipo == "S" ? g.Tipo == "S" : (g.Tipo == "B" || string.IsNullOrEmpty(g.Tipo))))
             : _grupos;
-    private IEnumerable<CatalogoOperativoDto> SubcategoriasDisponibles => _subgrupos.Where(x => x.IdGrupo == _edit.IdGrupo);
+    private IEnumerable<CatalogoOperativoDto> SubcategoriasDisponibles =>
+        _subgrupos
+            .Where(x => x.IdGrupo == _edit.IdGrupo)
+            .Where(x => _tipo != "productos" || SubcategoriaCompatibleConTipo(x, _edit.Tipo));
 
     private List<CatalogoOperativoDto> Filtrados
     {
@@ -765,7 +1000,7 @@
     private void LimpiarFiltros()
     {
         _filtro = "";
-        _filtroTipo = "";
+        _filtroTipo = _seccion == "productos" ? "B" : (_seccion == "servicios" ? "S" : "");
         _filtroGrupo = "";
         _filtroSubgrupo = "";
         _filtroInventario = "";
@@ -923,12 +1158,20 @@
             if (_tipo is not ("diagnosticos" or "grupos-diagnosticos"))
                 _tipo = "diagnosticos";
         }
+        else if (uri.Contains("/administracion/servicios", StringComparison.OrdinalIgnoreCase))
+        {
+            _seccion = "servicios";
+            if (_tipo is not ("productos" or "consultas" or "grupos-productos" or "subgrupos-productos"))
+                _tipo = "productos";
+            _filtroTipo = "S";
+        }
         else if (uri.Contains("/administracion/productos", StringComparison.OrdinalIgnoreCase) ||
                  uri.Contains("/facturacion/productos", StringComparison.OrdinalIgnoreCase))
         {
             _seccion = "productos";
             if (_tipo is not ("productos" or "grupos-productos" or "subgrupos-productos"))
                 _tipo = "productos";
+            _filtroTipo = "B";
         }
         else
         {
@@ -1054,6 +1297,17 @@
             _edit.Inventario = true;
         }
     }
+    private void RecalcularPrecioAutomaticoUi()
+    {
+        if (!_edit.PrecioAutomatico || _edit.EsServicio) return;
+        if (_edit.PorcentajeGanancia is null) _edit.PorcentajeGanancia = 0m;
+        if (_edit.PorcentajeGanancia < 0m) _edit.PorcentajeGanancia = 0m;
+        if (_edit.CostoPromedio > 0m)
+        {
+            _edit.Precio = Math.Round(_edit.CostoPromedio * (1m + _edit.PorcentajeGanancia.Value / 100m), 2, MidpointRounding.AwayFromZero);
+        }
+    }
+
     private void CambiarIva() { _edit.CodigoImpuesto = _aplicaIva ? "2" : ""; if (!_aplicaIva) _edit.PorcentajeImpuesto = ""; }
     private string TarifaDescripcion(CatalogoOperativoDto x) => x.CodigoImpuesto == "2" ? _tarifas.FirstOrDefault(t => t.Codigo == x.PorcentajeImpuesto)?.Descripcion ?? "IVA" : "Sin IVA";
     private void AbrirNuevoModal()
@@ -1153,6 +1407,9 @@
             Precio = x.Precio,
             Precio2 = x.Precio2,
             Precio3 = x.Precio3,
+            PrecioAutomatico = x.PrecioAutomatico,
+            PorcentajeGanancia = x.PorcentajeGanancia,
+            CostoPromedio = x.CostoPromedio,
             IdGrupo = idGrupoValido,
             Grupo = idGrupoValido.HasValue ? x.Grupo : string.Empty,
             IdSubgrupo = idSubgrupoValido,
@@ -1270,8 +1527,6 @@
 
     private async Task Guardar()
     {
-        if (_borradorCatalogo?.PendientePorResolver == true) return;
-
         if (!PuedeEditarCatalogo) return;
         if (_guardando) return;
         var tipo = _tipo;
@@ -1326,6 +1581,9 @@
             Precio = guardado.Precio,
             Precio2 = guardado.Precio2,
             Precio3 = guardado.Precio3,
+            PrecioAutomatico = !esServicio && guardado.PrecioAutomatico,
+            PorcentajeGanancia = !esServicio && guardado.PrecioAutomatico ? guardado.PorcentajeGanancia : null,
+            CostoPromedio = !esServicio ? guardado.CostoPromedio : 0m,
             IdGrupo = guardado.IdGrupo,
             Grupo = grupo,
             IdSubgrupo = guardado.IdSubgrupo,

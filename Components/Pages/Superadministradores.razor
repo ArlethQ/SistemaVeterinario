@@ -5,9 +5,9 @@
 
 <PageTitle>Superadministradores | e-ForVets</PageTitle>
 
-<div class="container-fluid py-4">
-    <h1 class="h2">Superadministradores</h1>
-    <p class="text-muted">Cada cuenta tiene acceso a todos los hospitales y sus sucursales activas.</p>
+<div class="container-fluid py-3 consulta-clinica">
+    <EncabezadoVeterinario Titulo="Superadministradores" Icono="bi-person-gear"
+        Descripcion="Cada cuenta tiene acceso a todos los hospitales y sus sucursales activas." />
 
     @if (_mensaje is not null)
     {
@@ -16,48 +16,54 @@
 
     <div class="row g-4">
         <section class="col-lg-5" aria-labelledby="nueva-cuenta">
-            <h2 class="h5" id="nueva-cuenta">Crear superadministrador</h2>
-            <EditForm Model="_cuenta" OnValidSubmit="CrearAsync">
-                <DataAnnotationsValidator />
-                <ValidationSummary />
-                <fieldset disabled="@_guardando">
-                    <div class="mb-3">
-                        <label class="form-label" for="superadmin-nombre">Nombre completo</label>
-                        <InputText class="form-control" id="superadmin-nombre" @bind-Value="_cuenta.Nombre" autocomplete="name" />
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label" for="superadmin-correo">Correo electrónico</label>
-                        <InputText class="form-control" id="superadmin-correo" type="email" @bind-Value="_cuenta.Correo" autocomplete="off" />
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label" for="superadmin-clave">Contraseña inicial</label>
-                        <InputText class="form-control" id="superadmin-clave" type="password" @bind-Value="_cuenta.Clave" autocomplete="new-password" aria-describedby="superadmin-clave-ayuda" />
-                        <div class="form-text" id="superadmin-clave-ayuda">Usa al menos 12 caracteres.</div>
-                    </div>
-                    <button type="submit" class="btn btn-primary">Crear superadministrador</button>
-                </fieldset>
-            </EditForm>
+            <div class="card h-100">
+                <div class="card-header"><h2 class="h6 mb-0" id="nueva-cuenta">Crear superadministrador</h2></div>
+                <div class="card-body">
+                    <EditForm Model="_cuenta" OnValidSubmit="CrearAsync">
+                        <DataAnnotationsValidator />
+                        <ValidationSummary />
+                        <fieldset disabled="@_guardando">
+                            <div class="mb-3">
+                                <label class="form-label" for="superadmin-nombre">Nombre completo</label>
+                                <InputText class="form-control" id="superadmin-nombre" @bind-Value="_cuenta.Nombre" autocomplete="name" />
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label" for="superadmin-correo">Correo electrónico</label>
+                                <InputText class="form-control" id="superadmin-correo" type="email" @bind-Value="_cuenta.Correo" autocomplete="off" />
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label" for="superadmin-clave">Contraseña inicial</label>
+                                <InputText class="form-control" id="superadmin-clave" type="password" @bind-Value="_cuenta.Clave" autocomplete="new-password" aria-describedby="superadmin-clave-ayuda" />
+                                <div class="form-text" id="superadmin-clave-ayuda">Usa al menos 12 caracteres.</div>
+                            </div>
+                            <button type="submit" class="btn btn-primary">Crear superadministrador</button>
+                        </fieldset>
+                    </EditForm>
+                </div>
+            </div>
         </section>
         <section class="col-lg-7" aria-labelledby="cuentas-activas">
-            <h2 class="h5" id="cuentas-activas">Cuentas activas</h2>
-            @if (_cargando)
-            {
-                <p role="status">Cargando cuentas…</p>
-            }
-            else
-            {
-                <div class="table-responsive">
-                    <table class="table align-middle">
-                        <thead><tr><th scope="col">Nombre</th><th scope="col">Correo</th></tr></thead>
-                        <tbody>
-                            @foreach (var cuenta in _cuentas)
-                            {
-                                <tr @key="cuenta.Id"><td>@cuenta.Nombre</td><td>@cuenta.Correo</td></tr>
-                            }
-                        </tbody>
-                    </table>
-                </div>
-            }
+            <div class="card h-100">
+                <div class="card-header"><h2 class="h6 mb-0" id="cuentas-activas">Cuentas activas</h2></div>
+                @if (_cargando)
+                {
+                    <p class="card-body mb-0" role="status">Cargando cuentas…</p>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table align-middle mb-0">
+                            <thead><tr><th scope="col">Nombre</th><th scope="col">Correo</th></tr></thead>
+                            <tbody>
+                                @foreach (var cuenta in _cuentas)
+                                {
+                                    <tr @key="cuenta.Id"><td>@cuenta.Nombre</td><td>@cuenta.Correo</td></tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
         </section>
     </div>
 </div>

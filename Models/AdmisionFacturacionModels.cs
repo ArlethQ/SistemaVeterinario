@@ -175,6 +175,7 @@ public class NuevaOrdenAtencionDto
     public string NombreMascota { get; set; } = string.Empty;
 
     public int TipoConsulta { get; set; } = 1; // 1=Consulta General, 2=Especialidad, 3=Cirugía Programada, 4=Control / Revisión, 5=Imagen / Ecografía
+    public string Modalidad { get; set; } = "PRESENCIAL"; // PRESENCIAL, ONLINE, DOMICILIO
 
     public int IdEspecialidad { get; set; }
 
@@ -299,6 +300,7 @@ public class CitaMedicaDto
     public int CiUsuarioEjecuta { get; set; }
     public string CiEstado { get; set; } = "A";
     public int CiTipoConsulta { get; set; } = 1; // 1=Consulta General, 2=Especialidad, 3=Cirugía, 4=Control, 5=Imagen
+    public string CiModalidad { get; set; } = "PRESENCIAL"; // PRESENCIAL, ONLINE, DOMICILIO
     public string CiTipo { get; set; } = "M"; // M=Mascota, T=TUERI
 }
 

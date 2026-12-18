@@ -1,0 +1,25 @@
+<header class="consulta-encabezado mb-3">
+    <div class="consulta-titulo">
+        <i class="bi @Icono" aria-hidden="true"></i>
+        <div>
+            <h1>@Titulo</h1>
+            @if (!string.IsNullOrWhiteSpace(Descripcion))
+            {
+                <p>@Descripcion</p>
+            }
+        </div>
+    </div>
+    @if (Acciones is not null)
+    {
+        <div class="consulta-acciones">
+            @Acciones
+        </div>
+    }
+</header>
+
+@code {
+    [Parameter, EditorRequired] public string Titulo { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string Icono { get; set; } = string.Empty;
+    [Parameter] public string? Descripcion { get; set; }
+    [Parameter] public RenderFragment? Acciones { get; set; }
+}

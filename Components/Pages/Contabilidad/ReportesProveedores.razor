@@ -1,0 +1,480 @@
+@using HosvetKardex.Web.Services
+@inject ReportesProveedoresService Reportes
+@inject ILogger<ReportesProveedores> Logger
+
+<PageTitle>Reportes de proveedores</PageTitle>
+
+<section class="rp-encabezado">
+    <div>
+        <h2><i class="bi bi-graph-up me-2"></i>Reportes de compras a proveedores</h2>
+        <p>Qué productos has comprado, a qué precio en cada compra y qué proveedor te vende más barato.</p>
+    </div>
+</section>
+
+<section class="rp-filtros">
+    <div class="rp-filtro">
+        <label>Desde</label>
+        <input type="date" class="form-control form-control-sm" @bind="_desde" />
+    </div>
+    <div class="rp-filtro">
+        <label>Hasta</label>
+        <input type="date" class="form-control form-control-sm" @bind="_hasta" />
+    </div>
+    @if (_sucursales.Count > 1)
+    {
+        <div class="rp-filtro">
+            <label>Sucursal</label>
+            <select class="form-select form-select-sm" @bind="_idSucursal">
+                <option value="0">Todas mis sucursales</option>
+                @foreach (var s in _sucursales)
+                {
+                    <option value="@s.Id">@s.Nombre</option>
+                }
+            </select>
+        </div>
+    }
+    <div class="rp-filtro">
+        <label>&nbsp;</label>
+        <button type="button" class="btn btn-sm btn-primary" @onclick="ConsultarAsync" disabled="@_cargando">
+            <i class="bi bi-search me-1"></i>@(_cargando ? "Consultando..." : "Consultar")
+        </button>
+    </div>
+    <div class="rp-filtro rp-filtro-ancho">
+        <label>Proveedor</label>
+        <select class="form-select form-select-sm" @bind="_idProveedor">
+            <option value="0">Todos los proveedores</option>
+            @foreach (var p in _proveedores)
+            {
+                <option value="@p.Id">@p.Nombre</option>
+            }
+        </select>
+    </div>
+    <div class="rp-filtro rp-filtro-ancho">
+        <label>Producto</label>
+        <input type="search" class="form-control form-control-sm" placeholder="Buscar por nombre o código..."
+               @bind="_busqueda" @bind:event="oninput" />
+    </div>
+</section>
+
+@if (!string.IsNullOrWhiteSpace(_error))
+{
+    <div class="alert alert-danger py-2 small">@_error</div>
+}
+
+<nav class="rp-subpestanas">
+    <button type="button" class="@(_vista == Vista.Historial ? "activa" : null)" @onclick="() => _vista = Vista.Historial">
+        <i class="bi bi-clock-history"></i> Historial de precios por producto
+    </button>
+    <button type="button" class="@(_vista == Vista.Comparativa ? "activa" : null)" @onclick="() => _vista = Vista.Comparativa">
+        <i class="bi bi-bar-chart-line"></i> Comparar proveedores
+        @if (_comparativa.Count > 0) { <span class="badge rounded-pill text-bg-primary ms-1">@_comparativa.Count</span> }
+    </button>
+</nav>
+
+@if (_cargando)
+{
+    <div class="d-flex align-items-center gap-2 text-primary py-4">
+        <div class="spinner-border spinner-border-sm" role="status"></div>
+        <span class="small fw-semibold">Cargando compras...</span>
+    </div>
+}
+else if (_vista == Vista.Historial)
+{
+    var productos = Ordenar(ProductosFiltrados).ToList();
+    var lineas = productos.SelectMany(p => p.Compras).ToList();
+
+    <div class="rp-indicadores">
+        <div><span>Productos distintos</span><strong>@productos.Count</strong></div>
+        <div><span>Compras</span><strong>@lineas.Select(l => l.IdCompra).Distinct().Count()</strong></div>
+        <div><span>Proveedores</span><strong>@lineas.Select(l => l.IdProveedor).Distinct().Count()</strong></div>
+        <div><span>Total comprado (sin IVA)</span><strong>$ @lineas.Sum(l => l.Subtotal).ToString("N2")</strong></div>
+    </div>
+
+    @if (productos.Count == 0)
+    {
+        <div class="rp-vacio">
+            <i class="bi bi-inbox"></i>
+            <p>No hay compras de productos con estos filtros.</p>
+        </div>
+    }
+    else
+    {
+        <div class="rp-tabla-contenedor">
+            <table class="table table-sm align-middle rp-tabla mb-0">
+                <thead>
+                    <tr>
+                        <th style="width:2rem"></th>
+                        @Encabezado(Columna.Producto, "Producto", null)
+                        @Encabezado(Columna.Veces, "Veces comprado", "text-center")
+                        @Encabezado(Columna.Cantidad, "Cantidad total", "text-end")
+                        @Encabezado(Columna.Ultimo, "Último precio", "text-end")
+                        @Encabezado(Columna.Minimo, "Mínimo", "text-end")
+                        @Encabezado(Columna.Maximo, "Máximo", "text-end")
+                        @Encabezado(Columna.Promedio, "Promedio", "text-end")
+                        @Encabezado(Columna.Variacion, "Variación", "text-center")
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var p in productos.Take(_mostrarProductos))
+                    {
+                        var abierto = _abiertos.Contains(p.Clave);
+                        <tr class="rp-fila-producto @(abierto ? "abierta" : null)" @onclick="() => Alternar(p.Clave)">
+                            <td><i class="bi @(abierto ? "bi-chevron-down" : "bi-chevron-right")"></i></td>
+                            <td>
+                                <div class="fw-semibold">
+                                    @p.Producto
+                                    @if (!p.Homologado) { <span class="badge rp-sin-homologar ms-1" title="Aún no se ingresó a inventario con un producto propio; se agrupa por el texto de la factura.">Sin homologar</span> }
+                                </div>
+                                <div class="small text-muted">
+                                    Última compra @p.Ultima.Fecha?.ToString("dd/MM/yyyy") a @p.Ultima.Proveedor
+                                    @if (p.Proveedores > 1) { <span class="badge text-bg-info ms-1">@p.Proveedores proveedores</span> }
+                                </div>
+                            </td>
+                            <td class="text-center">@p.VecesComprado</td>
+                            <td class="text-end">@Cantidad(p.CantidadTotal)</td>
+                            <td class="text-end fw-semibold">$ @Precio(p.Ultima.PrecioNeto)</td>
+                            <td class="text-end">$ @Precio(p.PrecioMinimo)</td>
+                            <td class="text-end">$ @Precio(p.PrecioMaximo)</td>
+                            <td class="text-end">$ @Precio(p.PrecioPromedio)</td>
+                            <td class="text-center">
+                                @if (p.Variacion is decimal v)
+                                {
+                                    <span class="rp-variacion @(v > 0 ? "sube" : v < 0 ? "baja" : "igual")">
+                                        <i class="bi @(v > 0 ? "bi-arrow-up" : v < 0 ? "bi-arrow-down" : "bi-dash")"></i> @Math.Abs(v).ToString("0.#")%
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted small">Única compra</span>
+                                }
+                            </td>
+                        </tr>
+                        @if (abierto)
+                        {
+                            <tr class="rp-detalle">
+                                <td></td>
+                                <td colspan="8">
+                                    <table class="table table-sm mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>Fecha</th>
+                                                <th>Proveedor</th>
+                                                <th>Documento</th>
+                                                <th>Como vino en la factura</th>
+                                                @if (_sucursales.Count > 1) { <th>Sucursal</th> }
+                                                <th class="text-end">Cantidad</th>
+                                                <th class="text-end">Precio unitario</th>
+                                                <th class="text-end">Descuento</th>
+                                                <th class="text-end">Precio neto</th>
+                                                <th class="text-end">Subtotal</th>
+                                                <th class="text-center">Vs. compra anterior</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @for (var i = 0; i < p.Compras.Count; i++)
+                                            {
+                                                var c = p.Compras[i];
+                                                var anterior = i + 1 < p.Compras.Count ? p.Compras[i + 1] : null;
+                                                <tr>
+                                                    <td>@c.Fecha?.ToString("dd/MM/yyyy")</td>
+                                                    <td>@c.Proveedor <span class="text-muted small">@c.RucProveedor</span></td>
+                                                    <td>@c.TipoDocumento @c.Documento</td>
+                                                    <td class="text-muted">@c.Descripcion @if (!string.IsNullOrWhiteSpace(c.CodigoProveedor)) { <span class="small">(@c.CodigoProveedor)</span> }</td>
+                                                    @if (_sucursales.Count > 1) { <td>@c.Sucursal</td> }
+                                                    <td class="text-end">@Cantidad(c.Cantidad)</td>
+                                                    <td class="text-end">$ @Precio(c.PrecioUnitario)</td>
+                                                    <td class="text-end">@(c.Descuento > 0 ? $"$ {c.Descuento:N2}" : "—")</td>
+                                                    <td class="text-end fw-semibold">$ @Precio(c.PrecioNeto)</td>
+                                                    <td class="text-end">$ @c.Subtotal.ToString("N2")</td>
+                                                    <td class="text-center">
+                                                        @if (anterior is null)
+                                                        {
+                                                            <span class="text-muted small">Primera</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            var dif = c.PrecioNeto - anterior.PrecioNeto;
+                                                            <span class="rp-variacion @(dif > 0 ? "sube" : dif < 0 ? "baja" : "igual")">
+                                                                @(dif == 0 ? "Igual" : $"{(dif > 0 ? "+" : "−")}$ {Precio(Math.Abs(dif))}")
+                                                            </span>
+                                                        }
+                                                    </td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (productos.Count > _mostrarProductos)
+        {
+            <div class="text-center mt-2">
+                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => _mostrarProductos += 50">
+                    Mostrar más (@(productos.Count - _mostrarProductos) restantes)
+                </button>
+            </div>
+        }
+    }
+}
+else
+{
+    var comparativa = ComparativaFiltrada.ToList();
+
+    <div class="rp-indicadores">
+        <div><span>Productos con varios proveedores</span><strong>@comparativa.Count</strong></div>
+        <div><span>Proveedores comparados</span><strong>@comparativa.SelectMany(c => c.Proveedores).Select(p => p.IdProveedor).Distinct().Count()</strong></div>
+        <div><span>Mayor diferencia de precio</span><strong>@(comparativa.Count == 0 ? "—" : $"{comparativa.Max(c => c.AhorroPorcentaje):0.#}%")</strong></div>
+    </div>
+
+    @if (comparativa.Count == 0)
+    {
+        <div class="rp-vacio">
+            <i class="bi bi-bar-chart-line"></i>
+            <p>Aún no hay productos comprados a más de un proveedor con estos filtros.</p>
+            <small>La comparación aparece cuando el mismo producto de tu inventario se compró a dos o más proveedores.</small>
+        </div>
+    }
+    else
+    {
+        <div class="rp-comparativas">
+            @foreach (var c in comparativa.Take(_mostrarComparativas))
+            {
+                var maximo = c.Peor.UltimoPrecio;
+                <article class="rp-comparativa">
+                    <header>
+                        <div>
+                            <h3>
+                                @c.Producto
+                                @if (!c.Homologado) { <span class="badge rp-sin-homologar ms-1">Sin homologar</span> }
+                            </h3>
+                            <div class="small text-muted">@c.Proveedores.Count proveedores · ordenados por su último precio</div>
+                        </div>
+                        <div class="text-end">
+                            <div class="rp-mejor"><i class="bi bi-trophy-fill me-1"></i>@c.Mejor.Proveedor</div>
+                            @if (c.AhorroPorUnidad > 0)
+                            {
+                                <div class="small text-success fw-semibold">Ahorro de hasta $ @Precio(c.AhorroPorUnidad) por unidad (@c.AhorroPorcentaje.ToString("0.#")%)</div>
+                            }
+                        </div>
+                    </header>
+                    <table class="table table-sm align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Proveedor</th>
+                                <th style="min-width:180px">Último precio</th>
+                                <th class="text-center">Fecha</th>
+                                <th class="text-end">Promedio</th>
+                                <th class="text-end">Mínimo</th>
+                                <th class="text-center">Compras</th>
+                                <th class="text-center">Vs. mejor</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var p in c.Proveedores)
+                            {
+                                <tr class="@(p.EsMejorPrecio ? "rp-fila-mejor" : null) @(p.IdProveedor == _idProveedor ? "rp-fila-seleccionada" : null)">
+                                    <td>
+                                        <div class="fw-semibold">@p.Proveedor</div>
+                                        <div class="small text-muted">@p.Ruc</div>
+                                    </td>
+                                    <td>
+                                        <div class="d-flex align-items-center gap-2">
+                                            <span class="fw-semibold text-nowrap">$ @Precio(p.UltimoPrecio)</span>
+                                            <div class="rp-barra"><div style="width:@Porcentaje(p.UltimoPrecio, maximo)%"></div></div>
+                                        </div>
+                                    </td>
+                                    <td class="text-center">@p.UltimaFecha?.ToString("dd/MM/yyyy")</td>
+                                    <td class="text-end">$ @Precio(p.PrecioPromedio)</td>
+                                    <td class="text-end">$ @Precio(p.PrecioMinimo)</td>
+                                    <td class="text-center">@p.VecesComprado</td>
+                                    <td class="text-center">
+                                        @if (p.EsMejorPrecio)
+                                        {
+                                            <span class="badge text-bg-success">Mejor precio</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="rp-variacion sube">+@p.DiferenciaVsMejor.ToString("0.#")%</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </article>
+            }
+        </div>
+        @if (comparativa.Count > _mostrarComparativas)
+        {
+            <div class="text-center mt-2">
+                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => _mostrarComparativas += 20">
+                    Mostrar más (@(comparativa.Count - _mostrarComparativas) restantes)
+                </button>
+            </div>
+        }
+    }
+}
+
+<p class="rp-nota">
+    <i class="bi bi-info-circle me-1"></i>
+    Se consideran facturas y liquidaciones de compra activas. El precio neto es el precio por unidad después del descuento, sin IVA.
+    Los productos se agrupan con el nombre con el que se homologaron al ingresarlos a inventario (Recepción de compra),
+    aunque cada proveedor lo haya escrito distinto en su factura. Las líneas aún sin homologar se agrupan por el texto de la factura.
+</p>
+
+@code {
+    private enum Vista { Historial, Comparativa }
+    private enum Columna { Ninguna, Producto, Veces, Cantidad, Ultimo, Minimo, Maximo, Promedio, Variacion }
+
+    // Sin columna elegida se muestra lo comprado más recientemente primero.
+    private Columna _orden = Columna.Ninguna;
+    private bool _descendente = true;
+
+    // Primer clic: de más a menos (en Producto, de la A a la Z). Otro clic en la misma columna invierte el orden.
+    private void OrdenarPor(Columna columna)
+    {
+        if (_orden == columna)
+        {
+            _descendente = !_descendente;
+            return;
+        }
+        _orden = columna;
+        _descendente = columna != Columna.Producto;
+    }
+
+    private IEnumerable<ProductoCompradoResumen> Ordenar(IEnumerable<ProductoCompradoResumen> productos)
+    {
+        if (_orden == Columna.Producto)
+            return _descendente
+                ? productos.OrderByDescending(p => p.Producto, StringComparer.CurrentCultureIgnoreCase)
+                : productos.OrderBy(p => p.Producto, StringComparer.CurrentCultureIgnoreCase);
+
+        Func<ProductoCompradoResumen, decimal>? valor = _orden switch
+        {
+            Columna.Veces => p => p.VecesComprado,
+            Columna.Cantidad => p => p.CantidadTotal,
+            Columna.Ultimo => p => p.Ultima.PrecioNeto,
+            Columna.Minimo => p => p.PrecioMinimo,
+            Columna.Maximo => p => p.PrecioMaximo,
+            Columna.Promedio => p => p.PrecioPromedio,
+            _ => null
+        };
+
+        if (_orden == Columna.Variacion)
+        {
+            // Los productos de una sola compra no tienen variación: siempre van al final.
+            var conVariacion = productos.Where(p => p.Variacion.HasValue);
+            var ordenados = _descendente ? conVariacion.OrderByDescending(p => p.Variacion) : conVariacion.OrderBy(p => p.Variacion);
+            return ordenados.ThenBy(p => p.Producto).Concat(productos.Where(p => !p.Variacion.HasValue));
+        }
+
+        if (valor is null) return productos;
+        return (_descendente ? productos.OrderByDescending(valor) : productos.OrderBy(valor)).ThenBy(p => p.Producto);
+    }
+
+    private RenderFragment Encabezado(Columna columna, string titulo, string? alineacion) => __builder =>
+    {
+        var activa = _orden == columna;
+        var icono = !activa ? "bi-arrow-down-up" : _descendente ? "bi-sort-down" : "bi-sort-up";
+        <th class="@alineacion rp-ordenable @(activa ? "activa" : null)" @onclick="() => OrdenarPor(columna)"
+            title="Ordenar por @titulo.ToLowerInvariant()" aria-sort="@(activa ? (_descendente ? "descending" : "ascending") : "none")">
+            @titulo <i class="bi @icono"></i>
+        </th>
+    };
+
+    private Vista _vista = Vista.Historial;
+    private DateTime? _desde = DateTime.Today.AddMonths(-12);
+    private DateTime? _hasta = DateTime.Today;
+    private int _idSucursal;
+    private int _idProveedor;
+    private string _busqueda = string.Empty;
+    private bool _cargando;
+    private string? _error;
+    private int _mostrarProductos = 50;
+    private int _mostrarComparativas = 20;
+    private readonly HashSet<string> _abiertos = [];
+
+    private List<SucursalCompras> _sucursales = [];
+    private List<CompraProductoLinea> _lineas = [];
+    private List<ProductoCompradoResumen> _productos = [];
+    private List<ComparativaProducto> _comparativa = [];
+    private List<(int Id, string Nombre)> _proveedores = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _sucursales = await Reportes.ObtenerSucursalesAsync(); }
+        catch (Exception ex) { Logger.LogError(ex, "No se pudieron cargar las sucursales de compras."); }
+        await ConsultarAsync();
+    }
+
+    private async Task ConsultarAsync()
+    {
+        if (_desde is DateTime d && _hasta is DateTime h && d > h)
+        {
+            _error = "La fecha inicial no puede ser posterior a la final.";
+            return;
+        }
+
+        _cargando = true;
+        _error = null;
+        try
+        {
+            _lineas = await Reportes.ObtenerLineasAsync(_desde, _hasta, _idSucursal > 0 ? _idSucursal : null);
+            _productos = ReportesProveedoresService.AgruparPorProducto(_lineas);
+            _comparativa = ReportesProveedoresService.CompararProveedores(_lineas);
+            _proveedores = _lineas.GroupBy(l => l.IdProveedor)
+                .Select(g => (g.Key, g.First().Proveedor))
+                .OrderBy(p => p.Item2)
+                .ToList();
+            if (_idProveedor > 0 && _proveedores.All(p => p.Id != _idProveedor)) _idProveedor = 0;
+            _abiertos.Clear();
+            _mostrarProductos = 50;
+            _mostrarComparativas = 20;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudieron cargar los reportes de proveedores.");
+            _error = "No se pudieron cargar las compras. Intenta nuevamente.";
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private bool CoincideBusqueda(string producto, IEnumerable<CompraProductoLinea> compras)
+    {
+        if (string.IsNullOrWhiteSpace(_busqueda)) return true;
+        var texto = ReportesProveedoresService.NormalizarProducto(_busqueda);
+        return ReportesProveedoresService.NormalizarProducto(producto).Contains(texto, StringComparison.Ordinal) ||
+               compras.Any(c => ReportesProveedoresService.NormalizarProducto(c.Descripcion).Contains(texto, StringComparison.Ordinal) ||
+                                c.CodigoProveedor.Contains(_busqueda.Trim(), StringComparison.OrdinalIgnoreCase));
+    }
+
+    // En el historial, el filtro de proveedor muestra solo sus compras.
+    private IEnumerable<ProductoCompradoResumen> ProductosFiltrados =>
+        (_idProveedor > 0
+            ? ReportesProveedoresService.AgruparPorProducto(_lineas.Where(l => l.IdProveedor == _idProveedor))
+            : _productos)
+        .Where(p => CoincideBusqueda(p.Producto, p.Compras));
+
+    // En la comparativa, el filtro de proveedor muestra los productos que ese proveedor vende, frente a los demás.
+    private IEnumerable<ComparativaProducto> ComparativaFiltrada =>
+        _comparativa.Where(c =>
+            (_idProveedor <= 0 || c.Proveedores.Any(p => p.IdProveedor == _idProveedor)) &&
+            CoincideBusqueda(c.Producto, _lineas.Where(l => l.ClaveProducto == c.Clave)));
+
+    private void Alternar(string clave)
+    {
+        if (!_abiertos.Remove(clave)) _abiertos.Add(clave);
+    }
+
+    private static string Precio(decimal valor) => valor is > 0 and < 1 ? valor.ToString("N4") : valor.ToString("N2");
+    private static string Cantidad(decimal valor) => valor == Math.Truncate(valor) ? valor.ToString("N0") : valor.ToString("N2");
+    private static string Porcentaje(decimal valor, decimal maximo) =>
+        (maximo <= 0 ? 0 : Math.Max(4, Math.Round(valor / maximo * 100m, 1))).ToString(System.Globalization.CultureInfo.InvariantCulture);
+}

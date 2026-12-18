@@ -4,95 +4,88 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace HosvetKardex.Web.Controller;
 
+// La sesión móvil se valida en MovilAccesoService con el token Bearer, igual que en MovilAuthController.
 [ApiController]
 [AllowAnonymous]
 [Route("api/movil/clinicas")]
-public sealed class MovilClinicasController(MovilAccesoService movilAcceso) : ControllerBase
+public sealed class MovilClinicasController(MovilAccesoService movilAcceso, IWebHostEnvironment entorno) : ControllerBase
 {
-    public sealed record ResponderInvitacionRequest(bool Aceptar);
+    public sealed record RespuestaInvitacion(bool Aceptar);
 
     [HttpGet]
-    public async Task<IActionResult> ObtenerClinicas()
+    public async Task<IActionResult> Listar()
     {
-        var sesion = movilAcceso.ValidarTokenBearer(Request.Headers.Authorization.FirstOrDefault());
-        if (sesion is null)
-            return Unauthorized(new { exito = false, mensaje = "Tu sesión ha expirado. Inicia sesión nuevamente." });
-
-        var clinicas = await movilAcceso.ObtenerClinicasMovilAsync(sesion.PaCodigo, sesion.Correo);
-        return Ok(new
-        {
-            exito = true,
-            mensaje = "OK",
-            clinicas
-        });
-    }
-
-    [HttpPost("{idVinculo:int}/responder")]
-    public async Task<IActionResult> ResponderInvitacion(int idVinculo, [FromBody] ResponderInvitacionRequest request)
-    {
-        var sesion = movilAcceso.ValidarTokenBearer(Request.Headers.Authorization.FirstOrDefault());
-        if (sesion is null)
-            return Unauthorized(new { exito = false, mensaje = "Tu sesión ha expirado. Inicia sesión nuevamente." });
-
-        var (exito, mensaje) = await movilAcceso.ResponderVinculoClinicaAsync(
-            sesion.PaCodigo,
-            sesion.Correo,
-            idVinculo,
-            request.Aceptar);
-
-        if (!exito)
-            return BadRequest(new { exito = false, mensaje });
-
-        return Ok(new { exito = true, mensaje });
+        var clinicas = await movilAcceso.ObtenerClinicasAsync(LeerToken());
+        return clinicas is null ? SesionInvalida() : Ok(new { exito = true, mensaje = string.Empty, clinicas });
     }
 
     [HttpGet("{idVinculo:int}/mascotas")]
-    public async Task<IActionResult> ObtenerMascotas(int idVinculo)
+    public async Task<IActionResult> Mascotas(int idVinculo)
     {
-        var sesion = movilAcceso.ValidarTokenBearer(Request.Headers.Authorization.FirstOrDefault());
-        if (sesion is null)
-            return Unauthorized(new { exito = false, mensaje = "Tu sesión ha expirado. Inicia sesión nuevamente." });
-
-        var resultado = await movilAcceso.ObtenerMascotasPorVinculoAsync(sesion.PaCodigo, sesion.Correo, idVinculo);
-        if (!resultado.Exito)
-            return BadRequest(new { exito = false, mensaje = resultado.Mensaje });
-
-        return Ok(new
-        {
-            exito = true,
-            mensaje = resultado.Mensaje,
-            propietario = resultado.Propietario,
-            mascotas = resultado.Mascotas
-        });
+        var (sesionValida, ficha) = await movilAcceso.ObtenerFichaAsync(LeerToken(), idVinculo);
+        if (!sesionValida) return SesionInvalida();
+        if (ficha is null)
+            return NotFound(new { exito = false, mensaje = "Ya no tienes acceso a este hospital." });
+        return Ok(new { exito = true, mensaje = string.Empty, propietario = ficha.Propietario, mascotas = ficha.Mascotas });
     }
 
     [HttpGet("{idVinculo:int}/mascotas/{nhcl:int}/vacunas")]
-    public async Task<IActionResult> ObtenerVacunasMascota(int idVinculo, int nhcl)
+    public async Task<IActionResult> Vacunas(int idVinculo, int nhcl)
     {
-        var sesion = movilAcceso.ValidarTokenBearer(Request.Headers.Authorization.FirstOrDefault());
-        if (sesion is null)
-            return Unauthorized(new { exito = false, mensaje = "Tu sesión ha expirado. Inicia sesión nuevamente." });
-
-        var resultado = await movilAcceso.ObtenerVacunasMascotaPorVinculoAsync(sesion.PaCodigo, sesion.Correo, idVinculo, nhcl);
-        if (!resultado.Exito)
-            return BadRequest(new { exito = false, mensaje = resultado.Mensaje });
-
-        return Ok(new
-        {
-            exito = true,
-            mensaje = resultado.Mensaje,
-            vacunas = resultado.Vacunas
-        });
+        var (sesionValida, vacunas) = await movilAcceso.ObtenerVacunasMascotaAsync(LeerToken(), idVinculo, nhcl);
+        if (!sesionValida) return SesionInvalida();
+        if (vacunas is null)
+            return NotFound(new { exito = false, mensaje = "No tienes acceso a esta mascota." });
+        return Ok(new { exito = true, mensaje = "OK", vacunas });
     }
 
-    [HttpGet("{idVinculo:int}/mascotas/{nhcl:int}/foto")]
-    public IActionResult ObtenerFotoMascota(int idVinculo, int nhcl, [FromQuery] string? t)
+    // Mismo directorio que usa /pacientes-fotos en la web, con token firmado o sesión móvil.
+    [HttpGet("{idVinculo:int}/mascotas/{idMascota:int}/foto")]
+    public async Task<IActionResult> Foto(int idVinculo, int idMascota, [FromQuery] string? t)
     {
-        var foto = movilAcceso.ObtenerFotoMascotaAutorizada(idVinculo, nhcl, t);
-        if (foto is null)
-            return Unauthorized();
-
         Response.Headers.CacheControl = "private, no-store";
-        return PhysicalFile(foto.Value.Ruta, foto.Value.ContentType);
+
+        if (!string.IsNullOrWhiteSpace(t))
+        {
+            var foto = movilAcceso.ObtenerFotoMascotaAutorizada(idVinculo, idMascota, t);
+            if (foto is null) return Unauthorized();
+            return PhysicalFile(foto.Value.Ruta, foto.Value.ContentType);
+        }
+
+        var permitido = await movilAcceso.PuedeVerMascotaAsync(LeerToken(), idVinculo, idMascota);
+        if (permitido is null) return SesionInvalida();
+        if (permitido == false) return NotFound();
+
+        string directorio = Path.Combine(entorno.WebRootPath, "PacientesFotos");
+        string? archivo = Directory.Exists(directorio)
+            ? Directory.EnumerateFiles(directorio, $"{idMascota}.*").FirstOrDefault()
+            : null;
+        if (archivo is null) return NotFound();
+        string tipo = Path.GetExtension(archivo).ToLowerInvariant() switch
+        {
+            ".png" => "image/png",
+            ".webp" => "image/webp",
+            _ => "image/jpeg"
+        };
+        return PhysicalFile(archivo, tipo);
+    }
+
+    [HttpPost("{idVinculo:int}/responder")]
+    public async Task<IActionResult> Responder(int idVinculo, [FromBody] RespuestaInvitacion respuesta)
+    {
+        var actualizada = await movilAcceso.ResponderInvitacionAsync(LeerToken(), idVinculo, respuesta.Aceptar);
+        if (actualizada is null) return SesionInvalida();
+        if (actualizada == false)
+            return NotFound(new { exito = false, mensaje = "La invitación ya no está pendiente." });
+        return Ok(new { exito = true, mensaje = respuesta.Aceptar ? "Invitación aceptada." : "Invitación rechazada." });
+    }
+
+    private IActionResult SesionInvalida() =>
+        Unauthorized(new { exito = false, mensaje = "Tu sesión ha expirado. Inicia sesión nuevamente." });
+
+    private string LeerToken()
+    {
+        string cabecera = Request.Headers.Authorization.ToString();
+        return cabecera.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? cabecera["Bearer ".Length..].Trim() : string.Empty;
     }
 }

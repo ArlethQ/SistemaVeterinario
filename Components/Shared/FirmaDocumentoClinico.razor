@@ -27,19 +27,28 @@
                         <div class="alert alert-info" role="status">@_mensaje</div>
                     }
                     <div @ref="_visor" inert="@_ocupado"></div>
-                    @if (!_tieneCertificado)
+                    @if (_vista is { EsCopiaFirmada: false })
                     {
-                        <p class="my-3">Si ya guardaste tu certificado en otra sesión, verifica su estado aquí. También puedes registrarlo en <a href="/mi-perfil">Mi perfil</a>.</p>
-                        <button type="button" class="btn btn-outline-secondary" disabled="@_ocupado" @onclick="ConsultarCertificadoAsync">Verificar certificado guardado</button>
+                        @if (_certificado is not null)
+                        {
+                            <p class="my-2">Certificado de <strong>@_certificado.Titular</strong> (@_certificado.Vigencia)</p>
+                        }
+                        @if (_certificado?.PuedeFirmar != true)
+                        {
+                            <p class="my-2">Puedes registrar un certificado vigente en <a href="/mi-perfil">Mi perfil</a>.</p>
+                        }
+                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_ocupado" @onclick="ConsultarCertificadoAsync">Actualizar certificado</button>
                     }
                 </div>
                 <div class="modal-footer">
-                    @if (_vista is { Version: not null, NuevaRevision: false })
+                    @if (_vista is { Version: not null } or { EsCopiaFirmada: true })
                     {
                         <button type="button" class="btn btn-outline-primary" disabled="@_ocupado" @onclick="DescargarAsync">Descargar PDF firmado</button>
-                        <button type="button" class="btn btn-outline-secondary" disabled="@_ocupado" @onclick="PrepararRevisionAsync">Preparar nueva revisión</button>
                     }
-                    <button type="button" class="btn btn-primary" disabled="@(_ocupado || !_tieneCertificado || _vista is null)" @onclick="FirmarAsync">Confirmar firma</button>
+                    @if (_vista is { EsCopiaFirmada: false })
+                    {
+                        <button type="button" class="btn btn-primary" disabled="@(_ocupado || _certificado?.PuedeFirmar != true)" @onclick="FirmarAsync">Confirmar firma</button>
+                    }
                 </div>
             </div>
         </div>
@@ -58,7 +67,8 @@
     [Parameter] public string TextoBoton { get; set; } = "Firmar PDF";
     [Parameter] public EventCallback OnFirmado { get; set; }
 
-    private bool _mostrar, _ocupado, _tieneCertificado;
+    private bool _mostrar, _ocupado;
+    private EstadoCertificadoPersonal? _certificado;
     private const double AnchoFirma = 50.3;
     private string? _url, _mensaje;
     private AltaParaFirma? _vista;
@@ -71,38 +81,30 @@
         await EjecutarAsync(async () =>
         {
             var documentoId = RegistrarDocumento is null ? DocumentoId : await RegistrarDocumento();
+            _certificado = null;
             _vista = await Firma.PrepararAsync(Orden, Nhcl, PrepararPdf!, Tipo, documentoId);
-            _tieneCertificado = await Firma.TieneCertificadoAsync();
             await MostrarPdfAsync();
             _mostrar = true;
+            _certificado = await Firma.ConsultarCertificadoAsync(_vista);
         });
     }
 
-    private Task PrepararRevisionAsync() => EjecutarAsync(async () =>
-    {
-        if (_vista is null) return;
-        _vista = await Firma.PrepararAsync(Orden, Nhcl, PrepararPdf!, Tipo, _vista.DocumentoId, nuevaRevision: true);
-        await MostrarPdfAsync();
-        _mensaje = "Al firmar esta revisión se conservará también el PDF firmado anterior.";
-    });
-
     private Task ConsultarCertificadoAsync() => EjecutarAsync(async () =>
     {
-        _tieneCertificado = await Firma.TieneCertificadoAsync();
-        _dibujarVisor = _tieneCertificado;
+        _certificado = null;
+        _dibujarVisor = true;
+        _certificado = await Firma.ConsultarCertificadoAsync(_vista);
     });
 
     private Task FirmarAsync() => EjecutarAsync(async () =>
     {
-        if (_vista is null) return;
+        if (_vista is not { EsCopiaFirmada: false } || _certificado is not { PuedeFirmar: true } certificado) return;
         var posicion = _modulo is null ? null : await _modulo.InvokeAsync<PosicionFirma?>("tomarPosicion", _visor);
-        _tieneCertificado = await Firma.TieneCertificadoAsync();
-        if (!_tieneCertificado) return;
         if (posicion is null)
             throw new InvalidOperationException("Haz clic sobre el PDF para ubicar tu firma.");
         var documentoId = _vista.DocumentoId;
-        var firmado = await Firma.FirmarAsync(Orden, Nhcl, _vista, posicion.Pagina, posicion.X, posicion.Y, AnchoFirma, Tipo, documentoId);
-        _vista = await Firma.PrepararAsync(Orden, Nhcl, () => Task.FromResult(firmado), Tipo, documentoId);
+        var firmado = await Firma.FirmarAsync(Orden, Nhcl, _vista, posicion.Pagina, posicion.X, posicion.Y, AnchoFirma, certificado.Huella, Tipo, documentoId);
+        _vista = _vista with { Pdf = firmado, EsCopiaFirmada = true };
         await MostrarPdfAsync();
         _mensaje = "El PDF firmado quedó guardado.";
         if (OnFirmado.HasDelegate)
@@ -127,7 +129,8 @@
         try
         {
             _modulo ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/firma-clinica.js");
-            await _modulo.InvokeVoidAsync("mostrarPdf", _visor, _url, AnchoFirma, _tieneCertificado);
+            await _modulo.InvokeVoidAsync("mostrarPdf", _visor, _url, AnchoFirma,
+                _vista is { EsCopiaFirmada: false } && _certificado?.PuedeFirmar == true);
         }
         catch (JSException ex)
         {
@@ -139,11 +142,12 @@
 
     private sealed record PosicionFirma(int Pagina, double X, double Y);
 
-    private async Task DescargarAsync()
+    private Task DescargarAsync() => EjecutarAsync(async () =>
     {
-        if (_vista is { Version: not null, NuevaRevision: false })
-            await JS.InvokeVoidAsync("descargarArchivoBase64", $"{Tipo}_firmado.pdf", "application/pdf", Convert.ToBase64String(_vista.Pdf));
-    }
+        if (_vista is null) return;
+        var pdf = await Firma.DescargarCopiaFirmadaAsync(_vista);
+        await JS.InvokeVoidAsync("descargarArchivoBase64", $"{Tipo}_firmado.pdf", "application/pdf", Convert.ToBase64String(pdf));
+    });
 
     private async Task EjecutarAsync(Func<Task> accion)
     {
@@ -180,6 +184,7 @@
     {
         _mostrar = false;
         _vista = null;
+        _certificado = null;
         await LiberarPdfAsync();
     }
 

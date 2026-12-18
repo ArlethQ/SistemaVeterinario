@@ -1279,6 +1279,10 @@
             {
                 _nuevaOrden.FechaOrden = qFec;
             }
+            if (!string.IsNullOrWhiteSpace(q["modalidad"]))
+            {
+                _nuevaOrden.Modalidad = q["modalidad"]!.Trim().ToUpperInvariant();
+            }
         }
 
         var tEsp = AdmisionService.ObtenerEspecialidadesAsync();

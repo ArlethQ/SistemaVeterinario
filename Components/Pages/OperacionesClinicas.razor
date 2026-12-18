@@ -13,9 +13,12 @@
 {
     <div class="container-fluid py-3 clinical-kardex">
         <header class="clinical-kardex-header">
-            <div>
-                <h3 class="fw-bold mb-0 text-primary">Operaciones Clínicas y POCT</h3>
-                <small class="text-muted">Control de ingreso a quirófano, despachos de servicios, fisioterapia y gasometría i-STAT</small>
+            <div class="organizacion-heading">
+                <i class="bi bi-heart-pulse" aria-hidden="true"></i>
+                <div>
+                    <h1>Operaciones clínicas y POCT</h1>
+                    <small class="text-muted">Ingreso a quirófano, despachos, fisioterapia y gasometría.</small>
+                </div>
             </div>
             @if (_paciente != null)
             {
@@ -33,7 +36,7 @@
         }
 
         <ul class="nav nav-pills mb-3 gap-1">
-            @foreach (var t in new[] { ("ingreso", "Control de ingreso"), ("despacho", "Despachos"), ("fisio", "Fisioterapia"), ("istat", "Gasometría i-STAT") })
+            @foreach (var t in new[] { ("ingreso", "Control de ingreso"), ("despacho", "Despachos"), ("fisio", "Fisioterapia"), ("istat", "Gasometría") })
             {
                 <li class="nav-item">
                     <button class="nav-link @(_tab == t.Item1 ? "active" : "") fw-semibold" @onclick="() => Cambiar(t.Item1)">@t.Item2</button>
@@ -72,6 +75,10 @@
 
         @if (_tab == "ingreso")
         {
+            @if (IdOrden > 0 && Nhcl > 0)
+            {
+                <BorradorRegistro T="IngresoCirugiaDto" @ref="_borradorIngreso" @bind-Modelo="_ingreso" Clave="@($"ingreso-cirugia/{IdOrden}/{Nhcl}")" />
+            }
             <div class="card shadow-sm border-0">
                 <div class="card-header bg-white fw-bold">Registro de Ingreso a Quirófano</div>
                 <div class="card-body row g-3">
@@ -213,9 +220,13 @@
         else
         {
             <!-- i-STAT TAB -->
+            @if (Nhcl > 0)
+            {
+                <BorradorRegistro T="IStatDto" @ref="_borradorIStat" @bind-Modelo="_istatNuevo" Clave="@($"istat/{IdOrden}/{Nhcl}")" />
+            }
             <div class="card shadow-sm border-0 mb-3">
                 <div class="card-header bg-white d-flex justify-content-between align-items-center">
-                    <span class="fw-bold text-dark"><i class="bi bi-activity text-primary me-1"></i> Nuevo Análisis de Gasometría y Electrolitos (i-STAT®)</span>
+                    <span class="fw-bold text-dark"><i class="bi bi-activity text-primary me-1"></i> Nuevo Análisis de Gasometría y Electrolitos</span>
                     <div class="d-flex align-items-center gap-2">
                         <label class="small text-muted mb-0">Fecha Toma:</label>
                         <input class="form-control form-control-sm" type="datetime-local" @bind="_istatNuevo.Fecha" style="width: 210px;" />
@@ -338,7 +349,7 @@
 
                     <div class="mt-3 text-end">
                         <SaveButton class="btn btn-primary" OnClick="GuardarIStat">
-                            <i class="bi bi-save me-1"></i> Guardar Resultado i-STAT
+                            <i class="bi bi-save me-1"></i> Guardar Resultado de Gasometría
                         </SaveButton>
                     </div>
                 </div>
@@ -347,7 +358,7 @@
             <!-- TABLA DE HISTORIAL I-STAT -->
             <div class="card shadow-sm border-0">
                 <div class="card-header bg-white d-flex justify-content-between align-items-center">
-                    <span class="fw-bold">Historial de Registros i-STAT (NHCL: <FolioEmpresa Entidad="NHCL" Id="@(Nhcl)" />)</span>
+                    <span class="fw-bold">Historial de Gasometrías (NHCL: <FolioEmpresa Entidad="NHCL" Id="@(Nhcl)" />)</span>
                     <span class="badge bg-secondary">Total: @_istat.Count</span>
                 </div>
                 <div class="table-responsive">
@@ -375,7 +386,7 @@
                             @if (_istat.Count == 0)
                             {
                                 <tr>
-                                    <td colspan="15" class="text-center text-muted py-4">No hay análisis i-STAT registrados para esta historia clínica.</td>
+                                    <td colspan="15" class="text-center text-muted py-4">No hay análisis de gasometría registrados para esta historia clínica.</td>
                                 </tr>
                             }
                             else
@@ -425,6 +436,8 @@
     private PacienteHeaderDto? _paciente;
 
     private IngresoCirugiaDto _ingreso = new();
+    private BorradorRegistro<IngresoCirugiaDto>? _borradorIngreso;
+    private BorradorRegistro<IStatDto>? _borradorIStat;
     private List<DespachoClinicoDto> _despachos = [];
     private List<FisioterapiaOrdenDto> _catalogoFisio = [];
     private List<FisioterapiaOrdenDto> _fisio = [];
@@ -556,12 +569,18 @@
                 Mensaje(false, "Debe seleccionar un paciente y orden válidos antes de guardar.");
                 return;
             }
+            if (_borradorIngreso?.PendientePorResolver == true)
+            {
+                Mensaje(false, "Hay un borrador pendiente: continúalo o descártalo antes de guardar.");
+                return;
+            }
             _ingreso.IdOrden = IdOrden;
             _ingreso.Nhcl = Nhcl;
             var ok = await Service.GuardarIngresoCirugiaAsync(_ingreso, Session.IdUser);
             Mensaje(ok, ok ? "Ingreso quirúrgico guardado correctamente." : "No se pudo guardar el ingreso quirúrgico.");
             if (ok)
             {
+                if (_borradorIngreso is not null) await _borradorIngreso.ConfirmarGuardadoAsync();
                 await CargarModulo();
             }
         }
@@ -625,18 +644,24 @@
                 return;
             }
 
+            if (_borradorIStat?.PendientePorResolver == true)
+            {
+                Mensaje(false, "Hay un borrador pendiente: continúalo o descártalo antes de guardar.");
+                return;
+            }
             _istatNuevo.Nhcl = Nhcl;
             var ok = await Service.GuardarIStatAsync(_istatNuevo, Session.IdUser);
-            Mensaje(ok, ok ? "Análisis i-STAT guardado con éxito." : "No se pudo guardar el análisis i-STAT.");
+            Mensaje(ok, ok ? "Análisis de gasometría guardado con éxito." : "No se pudo guardar el análisis de gasometría.");
             if (ok)
             {
+                if (_borradorIStat is not null) await _borradorIStat.ConfirmarGuardadoAsync();
                 _istatNuevo = new();
                 await CargarModulo();
             }
         }
         catch (Exception ex)
         {
-            Mensaje(false, $"Error al guardar análisis i-STAT: {ex.Message}");
+            Mensaje(false, $"Error al guardar análisis de gasometría: {ex.Message}");
         }
     }
 
@@ -645,12 +670,12 @@
         try
         {
             var ok = await Service.EliminarIStatAsync(id, Session.IdUser);
-            Mensaje(ok, ok ? "Registro i-STAT eliminado correctamente." : "No se pudo eliminar el registro.");
+            Mensaje(ok, ok ? "Registro de gasometría eliminado correctamente." : "No se pudo eliminar el registro.");
             await CargarModulo();
         }
         catch (Exception ex)
         {
-            Mensaje(false, $"Error al eliminar análisis i-STAT: {ex.Message}");
+            Mensaje(false, $"Error al eliminar análisis de gasometría: {ex.Message}");
         }
     }
 

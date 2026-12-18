@@ -1,10 +1,12 @@
 @inject BorradorRegistroService Borradores
 @inject ILogger<BorradoresPendientes> Logger
+@inject ISqlDataService Db
+@inject SessionStateService Session
 
-@if (_grupos.Count > 0)
+@if (_items.Count > 0)
 {
-    <AvisoClinico Tipo="advertencia" Icono="bi-file-earmark-text" Etiqueta="Registros por completar"
-                  Titulo="@($"Tienes {_grupos.Sum(x => x.Total)} borrador(es) pendiente(s)")"
+    <AvisoClinico Compacto="true" Tipo="advertencia" Icono="bi-file-earmark-text"
+                  Titulo="@($"Tienes {_items.Count} borrador(es) pendiente(s)")"
                   Mensaje="Vuelve al módulo y al formulario donde estabas trabajando para continuar o descartar los cambios.">
         <Acciones>
             <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => _ver = !_ver"
@@ -13,26 +15,76 @@
     </AvisoClinico>
     @if (_ver)
     {
-        <div class="card mb-3"><div class="list-group list-group-flush rounded">
-            @foreach (var grupo in _grupos)
+        var pagina = Math.Clamp(_pagina, 1, TotalPaginas);
+        <div class="card mb-3">
+            <div class="list-group list-group-flush rounded-top">
+                @foreach (var item in _items.Skip((pagina - 1) * PorPagina).Take(PorPagina))
+                {
+                    <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center gap-2" href="@item.Ruta">
+                        <span><i class="bi bi-file-earmark-text text-primary me-2"></i>@item.Nombre
+                            @if (item.Orden > 0)
+                            {
+                                <span class="text-muted"> · Orden #<FolioEmpresa Entidad="ORDEN" Id="@item.Orden" /></span>
+                            }
+                            else if (!string.IsNullOrWhiteSpace(item.Detalle))
+                            {
+                                <span class="text-muted"> · @item.Detalle</span>
+                            }
+                            <small class="d-block text-muted">Último guardado: @item.Fecha.AddHours(-5).ToString("dd/MM/yyyy HH:mm")</small>
+                        </span>
+                        <i class="bi bi-arrow-right-short fs-5 text-muted"></i>
+                    </a>
+                }
+            </div>
+            @if (TotalPaginas > 1)
             {
-                <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center gap-2" href="@grupo.Ruta">
-                    <span><i class="bi bi-file-earmark-text text-primary me-2"></i>@grupo.Nombre
-                        <small class="d-block text-muted">Último guardado: @grupo.Fecha.AddHours(-5).ToString("dd/MM/yyyy HH:mm")</small>
-                    </span>
-                    <span class="badge text-bg-light">@grupo.Total <i class="bi bi-arrow-right-short"></i></span>
-                </a>
+                <div class="card-footer bg-white d-flex justify-content-between align-items-center small py-2">
+                    <span class="text-muted">@((pagina - 1) * PorPagina + 1)–@Math.Min(pagina * PorPagina, _items.Count) de @_items.Count</span>
+                    <div class="d-flex align-items-center gap-2">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(pagina <= 1)" @onclick="() => _pagina = pagina - 1" aria-label="Página anterior">
+                            <i class="bi bi-chevron-left"></i>
+                        </button>
+                        <span>Página @pagina de @TotalPaginas</span>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(pagina >= TotalPaginas)" @onclick="() => _pagina = pagina + 1" aria-label="Página siguiente">
+                            <i class="bi bi-chevron-right"></i>
+                        </button>
+                    </div>
+                </div>
             }
-        </div></div>
+        </div>
     }
 }
 
 @code {
     [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
+    private const int PorPagina = 4;
     private bool _ver;
-    private List<Grupo> _grupos = [];
+    private int _pagina = 1;
+    private List<Item> _items = [];
+    private int TotalPaginas => Math.Max(1, (int)Math.Ceiling(_items.Count / (double)PorPagina));
     private BorradorRegistroService.Alcance? _alcance;
-    private sealed record Grupo(string Nombre, string Ruta, int Total, DateTime Fecha);
+    private sealed record Item(string Nombre, string Ruta, DateTime Fecha, int Orden = 0, string Detalle = "");
+    private sealed class OrdenNhcl { public int Id { get; set; } public int Nhcl { get; set; } }
+
+    // Borradores de formularios clínicos que pertenecen a una orden: la pantalla solo los muestra
+    // cuando se abre esa orden, así que el enlace debe llevar la orden y el NHCL.
+    // Posición de la orden (y del NHCL, si viene en la clave) dentro de la clave del borrador.
+    private static readonly Dictionary<string, (int Orden, int Nhcl)> ClavesPorOrden = new()
+    {
+        ["monitorizacion"] = (1, -1),
+        ["pausa-seguridad"] = (1, -1),
+        ["signos"] = (1, -1),
+        ["hospitalizacion"] = (2, -1),
+        ["evolucion"] = (1, 2),
+        ["triaje"] = (1, 2),
+        ["anamnesis"] = (1, 2),
+        ["transfusion"] = (1, -1),
+        ["recuperacion"] = (1, -1),
+        ["alta"] = (1, 2),
+        ["informe"] = (1, -1),
+        ["ingreso-cirugia"] = (1, 2),
+        ["istat"] = (1, 2)
+    };
     private static readonly Dictionary<string, (string Nombre, string Ruta)> Modulos = new()
     {
         ["pisos"] = ("Pisos", "/programacion/consultorios"),
@@ -58,7 +110,15 @@
         ["inventario-operaciones"] = ("Operaciones de inventario", "/contabilidad/inventarios/operaciones"),
         ["homologacion"] = ("Homologación de compras", "/contabilidad/compras/recepciones"),
         ["orden-compra"] = ("Órdenes de compra", "/contabilidad/compras/ordenes"),
-        ["cotizacion"] = ("Proformas", "/contabilidad/cotizaciones")
+        ["cotizacion"] = ("Proformas", "/contabilidad/cotizaciones"),
+        ["anamnesis"] = ("Anamnesis", "/consulta/fichamedica"),
+        ["transfusion"] = ("Ficha de transfusión", "/hospitalizacion/fichas-complementarias"),
+        ["recuperacion"] = ("Sala de recuperación", "/quirofano/recuperacion"),
+        ["alta"] = ("Plan de alta", "/consulta/autorizaciones"),
+        ["informe"] = ("Informe de resultados", "/diagnostico/bandeja"),
+        ["gasometria"] = ("Gasometría (bandeja de resultados)", "/diagnostico/bandeja"),
+        ["ingreso-cirugia"] = ("Ingreso a quirófano", "/operaciones/clinicas"),
+        ["istat"] = ("Gasometría (operaciones clínicas)", "/operaciones/clinicas")
     };
 
     protected override async Task OnParametersSetAsync()
@@ -66,17 +126,83 @@
         var alcance = Borradores.Actual;
         if (alcance == _alcance) return;
         _alcance = alcance;
-        _grupos = [];
+        _items = [];
+        _pagina = 1;
         if (alcance is null) return;
         try
         {
             var registros = await Borradores.ListarAsync(alcance);
             if (Borradores.Actual != alcance) return;
-            _grupos = registros.GroupBy(x => x.Clave.Split('/')[0])
-                .Where(g => Modulos.TryGetValue(g.Key, out var modulo) && Permisos.Permite(modulo.Ruta))
-                .Select(g => new Grupo(Modulos[g.Key].Nombre, Modulos[g.Key].Ruta, g.Count(), g.Max(x => x.FechaUtc)))
-                .OrderByDescending(g => g.Fecha).ToList();
+            var visibles = registros
+                .Select(x => (Registro: x, Partes: x.Clave.Split('/')))
+                .Where(x => Modulos.TryGetValue(x.Partes[0], out var modulo) && Permisos.Permite(modulo.Ruta))
+                .ToList();
+
+            var porOrden = visibles.Where(x => DatosOrden(x.Partes).Orden > 0).ToList();
+            var nhclPorOrden = await NhclDeOrdenesAsync(porOrden
+                .Where(x => DatosOrden(x.Partes).Nhcl <= 0)
+                .Select(x => DatosOrden(x.Partes).Orden).Distinct().ToArray());
+            if (Borradores.Actual != alcance) return;
+
+            // Cada borrador se lista por separado.
+            var items = new List<Item>();
+            foreach (var (registro, partes) in visibles)
+            {
+                var modulo = Modulos[partes[0]];
+                var (orden, nhcl) = DatosOrden(partes);
+                if (orden > 0)
+                {
+                    if (nhcl <= 0 && !nhclPorOrden.TryGetValue(orden, out nhcl)) continue; // orden no disponible para la sesión
+                    items.Add(new Item(modulo.Nombre, $"{modulo.Ruta}/{orden}/{nhcl}", registro.FechaUtc, orden));
+                }
+                else if (partes[0] == "apuntes" && partes.Length > 1 && int.TryParse(partes[1], out var n) && n > 0)
+                    items.Add(new Item(modulo.Nombre, $"{modulo.Ruta}/{n}", registro.FechaUtc));
+                else
+                    items.Add(new Item(modulo.Nombre, modulo.Ruta, registro.FechaUtc, Detalle: Detalle(partes)));
+            }
+
+            _items = items.OrderByDescending(i => i.Fecha).ToList();
         }
         catch (Exception ex) { Logger.LogWarning(ex, "No se pudieron consultar los borradores pendientes."); }
+    }
+
+    // Texto corto para distinguir borradores del mismo módulo, armado con la clave.
+    // Ej.: catalogos-operativos/productos/0 → "Productos · Nuevo registro".
+    private static string Detalle(string[] partes)
+    {
+        if (partes[0] is "tutor" or "paciente") return "";
+        if (partes[0] == "homologacion")
+            return partes.Length > 1 && int.TryParse(partes[1], out var compra) && compra > 0 ? $"Compra #{compra}" : "";
+        var textos = new List<string>();
+        foreach (var parte in partes.Skip(1))
+        {
+            if (int.TryParse(parte, out var id))
+                textos.Add(id > 0 ? $"Registro #{id}" : "Nuevo registro");
+            else if (parte is "nuevo" or "nueva")
+                textos.Add("Nuevo registro");
+            else if (!string.IsNullOrWhiteSpace(parte) && parte != "registro")
+                textos.Add(char.ToUpperInvariant(parte[0]) + parte[1..].Replace('-', ' '));
+        }
+        return string.Join(" · ", textos);
+    }
+
+    private static (int Orden, int Nhcl) DatosOrden(string[] partes)
+    {
+        if (!ClavesPorOrden.TryGetValue(partes[0], out var posicion) || partes.Length <= posicion.Orden ||
+            !int.TryParse(partes[posicion.Orden], out var orden) || orden <= 0)
+            return (0, 0);
+        var nhcl = posicion.Nhcl > 0 && partes.Length > posicion.Nhcl && int.TryParse(partes[posicion.Nhcl], out var n) ? n : 0;
+        return (orden, nhcl);
+    }
+
+    // Solo devuelve órdenes de la empresa de la sesión.
+    private async Task<Dictionary<int, int>> NhclDeOrdenesAsync(int[] ordenes)
+    {
+        if (ordenes.Length == 0) return [];
+        var filas = await Db.QueryAsync<OrdenNhcl>(
+            "SELECT ordenAten_id AS Id, ordenAten_nhcl AS Nhcl FROM dbo.vt_ordenAtencion WHERE ordenAten_id IN @Ids AND ordenAten_nhcl > 0 AND ordenAten_id IN (" +
+            AlcanceEmpresaClinica.Ordenes + ")",
+            new { Ids = ordenes, UsuarioEmpresa = Session.IdUser });
+        return filas.GroupBy(f => f.Id).ToDictionary(g => g.Key, g => g.First().Nhcl);
     }
 }

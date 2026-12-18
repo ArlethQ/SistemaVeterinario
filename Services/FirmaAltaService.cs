@@ -39,35 +39,61 @@ public sealed class FirmaAltaService(
 
     public async Task ValidarOrdenParaFirmaAsync(int orden, int nhcl)
     {
-        await IdentidadAsync();
-        await ExigirOrdenAsync(orden, nhcl);
+        var (empresa, usuario) = await IdentidadAsync();
+        await ExigirOrdenAsync(orden, nhcl, empresa, usuario);
     }
 
-    public async Task<EstadoCertificadoPersonal?> ConsultarCertificadoAsync()
+    public async Task<EstadoCertificadoPersonal?> ConsultarCertificadoAsync(AltaParaFirma? vista = null)
     {
         var (empresa, usuario) = await IdentidadAsync();
+        if (vista is not null && (vista.Empresa, vista.Usuario) != (empresa, usuario))
+            throw new InvalidOperationException("La sesión cambió. Vuelve a abrir la vista previa.");
         var datos = await certificados.LeerAsync(empresa, usuario);
         if (datos is null) return null;
         try
         {
             using var cert = Abrir(datos.Archivo, datos.Clave, exigirVigencia: false);
-            return new(cert.GetNameInfo(X509NameType.SimpleName, false), cert.NotBefore, cert.NotAfter, cert.HasPrivateKey);
+            if ((empresa, usuario) != await IdentidadAsync())
+                throw new InvalidOperationException("La sesión cambió durante la consulta del certificado.");
+            return new(cert.GetNameInfo(X509NameType.SimpleName, false), cert.NotBefore, cert.NotAfter, cert.HasPrivateKey)
+            {
+                Huella = cert.GetCertHashString(HashAlgorithmName.SHA256)
+            };
         }
         finally { CryptographicOperations.ZeroMemory(datos.Archivo); }
     }
 
-    public async Task<AltaParaFirma> PrepararAsync(int orden, int nhcl, Func<Task<byte[]>> generarOriginal, TipoDocumentoFirma tipo = TipoDocumentoFirma.Alta, int documentoId = 0, bool nuevaRevision = false)
+    public async Task<AltaParaFirma> PrepararAsync(int orden, int nhcl, Func<Task<byte[]>> generarOriginal, TipoDocumentoFirma tipo = TipoDocumentoFirma.Alta, int documentoId = 0)
     {
         var (empresa, usuario) = await IdentidadAsync();
         await ExigirDocumentoAsync(orden, nhcl, tipo, documentoId, empresa, usuario);
         var ruta = RutaDocumento(empresa, orden, tipo, documentoId);
         var ultima = UltimaVersion(ruta);
-        var pdf = ultima is null || nuevaRevision
-            ? await generarOriginal()
-            : await File.ReadAllBytesAsync(ultima);
+        var pdf = await generarOriginal();
         if (await IdentidadAsync() != (empresa, usuario))
             throw new InvalidOperationException("La sesión cambió durante la preparación del documento.");
-        return new AltaParaFirma(pdf, Path.GetFileName(ultima), nuevaRevision, empresa, usuario, orden, nhcl, tipo, documentoId);
+        return new AltaParaFirma(pdf, Path.GetFileName(ultima), false, empresa, usuario, orden, nhcl, tipo, documentoId);
+    }
+
+    public async Task<byte[]> DescargarCopiaFirmadaAsync(AltaParaFirma vista)
+    {
+        var identidad = await IdentidadAsync();
+        if (identidad != (vista.Empresa, vista.Usuario))
+            throw new InvalidOperationException("La sesión cambió. Vuelve a abrir la vista previa.");
+
+        await ExigirDocumentoAsync(vista.Orden, vista.Nhcl, vista.Tipo, vista.DocumentoId, vista.Empresa, vista.Usuario);
+        var pdf = vista.Pdf;
+        if (!vista.EsCopiaFirmada)
+        {
+            var ultima = UltimaVersion(RutaDocumento(vista.Empresa, vista.Orden, vista.Tipo, vista.DocumentoId));
+            if (ultima is null)
+                throw new InvalidOperationException("No hay una copia firmada disponible para descargar.");
+            pdf = await File.ReadAllBytesAsync(ultima);
+        }
+
+        if (await IdentidadAsync() != identidad)
+            throw new InvalidOperationException("La sesión cambió durante la descarga del documento.");
+        return pdf;
     }
 
     public async Task<byte[]> ObtenerUltimoPdfFirmadoAsync(int orden, int nhcl, TipoDocumentoFirma tipo, int documentoId = 0)
@@ -88,13 +114,15 @@ public sealed class FirmaAltaService(
         return pdf;
     }
 
-    public async Task<byte[]> FirmarAsync(int orden, int nhcl, AltaParaFirma vista, int pagina, double x, double y, double ancho, TipoDocumentoFirma tipo = TipoDocumentoFirma.Alta, int documentoId = 0)
+    public async Task<byte[]> FirmarAsync(int orden, int nhcl, AltaParaFirma vista, int pagina, double x, double y, double ancho, string huellaCertificado, TipoDocumentoFirma tipo = TipoDocumentoFirma.Alta, int documentoId = 0)
     {
         var (empresa, usuario) = await IdentidadAsync();
         await ExigirDocumentoAsync(orden, nhcl, tipo, documentoId, empresa, usuario);
         if ((vista.Empresa, vista.Usuario, vista.Orden, vista.Nhcl, vista.Tipo, vista.DocumentoId) !=
             (empresa, usuario, orden, nhcl, tipo, documentoId))
             throw new InvalidOperationException("El documento o la sesión cambiaron. Vuelve a abrir la vista previa.");
+        if (vista.EsCopiaFirmada)
+            throw new InvalidOperationException("Abre el documento original para ubicar tu firma.");
         if (vista.Pdf.Length is 0 or > MaxPdf || pagina <= 0 ||
             !double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(ancho) ||
             x is < 0 or > 2000 || y is < 0 or > 2000 || ancho is < 40 or > 160)
@@ -112,12 +140,12 @@ public sealed class FirmaAltaService(
         try
         {
             using var certificado = Abrir(datos.Archivo, datos.Clave);
+            if (certificado.GetCertHashString(HashAlgorithmName.SHA256) != huellaCertificado)
+                throw new InvalidOperationException("El certificado de tu perfil cambió. Actualízalo en este visor antes de firmar.");
             using var formulario = new MultipartFormDataContent();
-            var usaOriginal = ultima is null || vista.NuevaRevision;
-            var fuente = usaOriginal ? vista.Pdf : await File.ReadAllBytesAsync(ultima!);
-            var firmasPrevias = usaOriginal && tipo != TipoDocumentoFirma.Consentimiento
-                ? 0 : (await ValidarPdfAsync(fuente)).CantidadFirmas;
-            AgregarPdf(formulario, fuente);
+            var firmasPrevias = tipo == TipoDocumentoFirma.Consentimiento
+                ? (await ValidarPdfAsync(vista.Pdf)).CantidadFirmas : 0;
+            AgregarPdf(formulario, vista.Pdf);
             formulario.Add(new ByteArrayContent(datos.Archivo), "certificado", "certificado.p12");
             formulario.Add(new StringContent(datos.Clave), "clave");
             formulario.Add(new StringContent(pagina.ToString(CultureInfo.InvariantCulture)), "pagina");
@@ -125,6 +153,8 @@ public sealed class FirmaAltaService(
             formulario.Add(new StringContent(y.ToString(CultureInfo.InvariantCulture)), "yMm");
             formulario.Add(new StringContent(ancho.ToString(CultureInfo.InvariantCulture)), "anchoMm");
             formulario.Add(new StringContent(tipo.ToString()), "razon");
+            if (await IdentidadAsync() != (empresa, usuario))
+                throw new InvalidOperationException("La sesión cambió durante la preparación de la firma.");
             using var respuesta = await EnviarAsync("estampar", formulario);
             if (respuesta.Content.Headers.ContentType?.MediaType != "application/pdf")
                 throw new InvalidOperationException("API Firma no devolvió un PDF firmado.");
@@ -141,6 +171,9 @@ public sealed class FirmaAltaService(
                 throw new InvalidOperationException("La última firma no cubre todo el PDF. El documento no se guardó.");
             if (!resultado.Valido)
                 throw new InvalidOperationException(MensajeValidacionFallida(resultado));
+            if (resultado.Firmas?.Any(firma => firma.CubreDocumentoCompleto &&
+                string.Equals(firma.HuellaDigital, certificado.Thumbprint, StringComparison.OrdinalIgnoreCase)) != true)
+                throw new InvalidOperationException("La firma final del PDF no coincide con el certificado de tu perfil. El documento no se guardó.");
 
             if (await IdentidadAsync() != (empresa, usuario))
                 throw new InvalidOperationException("La sesión cambió durante la firma.");
@@ -219,7 +252,7 @@ public sealed class FirmaAltaService(
             return;
         }
 
-        await ExigirOrdenAsync(orden, nhcl);
+        await ExigirOrdenAsync(orden, nhcl, empresa, usuario);
         if ((tipo is TipoDocumentoFirma.Consentimiento or TipoDocumentoFirma.ConsentimientoEditor) &&
             await db.QueryFirstOrDefaultAsync<int>("""
                 SELECT 1 FROM dbo.vt_autorizaciones
@@ -229,9 +262,9 @@ public sealed class FirmaAltaService(
             throw new InvalidOperationException("El consentimiento no pertenece a la orden seleccionada.");
     }
 
-    private async Task ExigirOrdenAsync(int orden, int nhcl)
+    private async Task ExigirOrdenAsync(int orden, int nhcl, int empresa, int usuario)
     {
-        if (orden <= 0 || nhcl <= 0 || !session.IsAuthenticated)
+        if (orden <= 0 || nhcl <= 0 || !session.IsAuthenticated || session.IdUser != usuario)
             throw new InvalidOperationException("Selecciona una orden autorizada para firmar.");
 
         const string sql = """
@@ -239,9 +272,9 @@ public sealed class FirmaAltaService(
             FROM dbo.vt_ordenAtencion o
             JOIN dbo.vt_localidades l ON l.loc_id = o.ordenAten_idlocalidad AND ISNULL(l.loc_estado, 'A') = 'A'
             JOIN dbo.vt_usuarios u ON u.user_numero = @usuario AND u.user_estado = 'A'
-            WHERE o.ordenAten_id = @orden AND o.ordenAten_nhcl = @nhcl AND
+            WHERE o.ordenAten_id = @orden AND o.ordenAten_nhcl = @nhcl AND l.idEmpresa = @empresa AND
             """ + " " + AuthService.AlcanceLocalidadUsuario;
-        if (await db.QueryFirstOrDefaultAsync<int>(sql, new { orden, nhcl, usuario = session.IdUser }) != 1)
+        if (await db.QueryFirstOrDefaultAsync<int>(sql, new { orden, nhcl, empresa, usuario }) != 1)
             throw new InvalidOperationException("Selecciona una orden autorizada para firmar.");
     }
 
@@ -347,24 +380,33 @@ public sealed class FirmaAltaService(
 
     private static string MensajeValidacionFallida(ValidacionFirma resultado)
     {
-        var motivos = resultado.Errores?.Select(error => error.Codigo switch
+        var motivos = resultado.Errores?.Select(error =>
         {
-            "INTEGRIDAD_INVALIDA" => "la firma no coincide con el contenido del PDF",
-            "CERTIFICADO_NO_VIGENTE" => "el certificado no estaba vigente en la fecha verificada",
-            "CERTIFICADO_REVOCADO" => "la autoridad certificadora reportó el certificado como revocado",
-            "REVOCACION_NO_COMPROBADA" => "no se pudo consultar el estado de revocación del certificado",
-            "CADENA_NO_CONFIABLE" => "el servidor no pudo verificar la cadena de confianza del certificado",
-            "SELLO_TIEMPO_INVALIDO" => "el sello de tiempo no superó la validación",
-            _ => null
+            var motivo = error.Codigo switch
+            {
+                "INTEGRIDAD_INVALIDA" => "la firma no coincide con el contenido del PDF",
+                "CERTIFICADO_NO_VIGENTE" => "el certificado no estaba vigente en la fecha verificada",
+                "CERTIFICADO_REVOCADO" => "la autoridad certificadora reportó el certificado como revocado",
+                "REVOCACION_NO_COMPROBADA" => "API Firma no pudo completar la consulta de revocación (OCSP o CRL)",
+                "CADENA_NO_CONFIABLE" => "API Firma no pudo construir la cadena hasta una autoridad de confianza",
+                "SELLO_TIEMPO_INVALIDO" => "el sello de tiempo no superó la validación",
+                _ => null
+            };
+            return motivo is not null && error.NumeroFirma is int numero ? $"En la firma {numero}, {motivo}" : motivo;
         }).OfType<string>().Distinct().ToArray();
 
-        return motivos is { Length: > 0 }
-            ? $"API Firma rechazó la validación del PDF por los siguientes motivos: {string.Join("; ", motivos)}. El documento no se guardó."
+        var mensaje = motivos is { Length: > 0 }
+            ? $"El PDF no se guardó. {string.Join(". ", motivos)}."
             : "API Firma devolvió el PDF, pero no confirmó la validez de sus firmas. El documento no se guardó.";
+        if (resultado.Errores?.Any(error => error.Codigo is "REVOCACION_NO_COMPROBADA" or "CADENA_NO_CONFIABLE") == true)
+            mensaje += " Solicita a soporte que revise la cadena de la autoridad emisora y el acceso a sus servicios de revocación desde el servidor de API Firma.";
+        return mensaje;
     }
 
-    private sealed record ValidacionFirma(bool Valido, int CantidadFirmas, bool DocumentoCompletoCubierto, IReadOnlyList<ErrorValidacionFirma>? Errores);
-    private sealed record ErrorValidacionFirma(string? Codigo);
+    private sealed record ValidacionFirma(bool Valido, int CantidadFirmas, bool DocumentoCompletoCubierto,
+        IReadOnlyList<ErrorValidacionFirma>? Errores, IReadOnlyList<DetalleValidacionFirma>? Firmas);
+    private sealed record ErrorValidacionFirma(string? Codigo, int? NumeroFirma);
+    private sealed record DetalleValidacionFirma(string? HuellaDigital, bool CubreDocumentoCompleto);
 }
 
 public sealed record DirectorioFirmaClinica(string Ruta);
@@ -379,11 +421,14 @@ public enum TipoDocumentoFirma
     EvolucionMedica, Recuperacion, Hospitalizacion, RecetaExterna, ConsentimientoEditor
 }
 
-public sealed record AltaParaFirma(byte[] Pdf, string? Version, bool NuevaRevision,
+public sealed record AltaParaFirma(byte[] Pdf, string? Version, bool EsCopiaFirmada,
     int Empresa, int Usuario, int Orden, int Nhcl, TipoDocumentoFirma Tipo, int DocumentoId);
 
 public sealed record EstadoCertificadoPersonal(string Titular, DateTime Desde, DateTime Hasta, bool TieneClavePrivada)
 {
+    internal string Huella { get; init; } = "";
+    public bool PuedeFirmar => TieneClavePrivada && DateTime.Now >= Desde && DateTime.Now <= Hasta;
+
     public string Vigencia => !TieneClavePrivada ? "Sin clave privada"
         : DateTime.Now < Desde ? "Aún no vigente"
         : DateTime.Now > Hasta ? "Vencido" : "Vigente";

@@ -125,6 +125,10 @@ else
             <span>Este paciente ya recibió el alta o su atención está cerrada. Vista en <strong>solo lectura</strong> (no se permiten ediciones).</span>
         </div>
     }
+    @if (!sinOrden && !soloLectura && IdOrden > 0)
+    {
+        <BorradorRegistro T="PostOperatorioChecklistDto" @ref="_borradorChecklist" @bind-Modelo="postChecklist" Clave="@($"recuperacion/{IdOrden}/{_idCirugiaActiva}")" />
+    }
     <fieldset class="border-0 p-0 m-0 w-100" disabled="@(sinOrden || soloLectura)" inert="@(sinOrden ? string.Empty : null)">
     @if (tabActiva == 1)
     {
@@ -601,6 +605,7 @@ else
     private RecuperacionSignoVitalDto nuevoSigno = new();
 
     private PostOperatorioChecklistDto postChecklist = new();
+    private BorradorRegistro<PostOperatorioChecklistDto>? _borradorChecklist;
     private List<LiquidoRecuperacionDto> liquidosIngresados = new();
     private List<LiquidoRecuperacionDto> liquidosEliminados = new();
     private LiquidoRecuperacionDto nuevoLiquido = new() { Tipo = "I" };
@@ -1131,6 +1136,12 @@ else
 
     private async Task GuardarChecklistPostOpAsync()
     {
+        if (_borradorChecklist?.PendientePorResolver == true)
+        {
+            esError = true;
+            mensajeAlerta = "Hay un borrador pendiente: continúalo o descártalo antes de guardar.";
+            return;
+        }
         postChecklist.IdOrden = IdOrden;
         postChecklist.IdCirugia = _idCirugiaActiva;
         postChecklist.Nhcl = Nhcl;
@@ -1146,6 +1157,7 @@ else
 
         if (ok)
         {
+            if (_borradorChecklist is not null) await _borradorChecklist.ConfirmarGuardadoAsync();
             postChecklist = await QuirofanoService.ObtenerPostOperatorioChecklistAsync(IdOrden, Nhcl, _idCirugiaActiva);
             _cirugiasOrden = await QuirofanoService.ObtenerResumenCirugiasOrdenAsync(IdOrden, Nhcl);
         }

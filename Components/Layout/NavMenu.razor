@@ -58,7 +58,7 @@
                 @if (TieneAlguno(RutasAdmision))
                 {
                     <details open>
-                        <summary><MenuIcon Name="admission" /><span>Admisión</span><i>⌄</i></summary>
+                        <summary><MenuIcon Name="admission" /><span>Admisión</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                         <div class="submenu">
                             @if (TienePermiso("admision/clientes-pacientes"))
                             {
@@ -78,7 +78,7 @@
                 @if (TienePermiso("admision/triaje"))
                 {
                     <details>
-                        <summary><MenuIcon Name="kardex" /><span>Auxiliares</span><i>⌄</i></summary>
+                        <summary><MenuIcon Name="kardex" /><span>Auxiliares</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                         <div class="submenu"><NavLink href="admision/triaje">Triaje de ingreso</NavLink></div>
                     </details>
                 }
@@ -99,7 +99,7 @@
                 @if (TieneAlguno(RutasConsulta))
                 {
                     <details>
-                        <summary><MenuIcon Name="consultation" /><span>Consulta e historia</span><i>⌄</i></summary>
+                        <summary><MenuIcon Name="consultation" /><span>Consulta e historia</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                         <div class="submenu">
                             @if (TienePermiso("consulta/fichamedica"))
                             {
@@ -109,9 +109,9 @@
                             {
                                 <NavLink href="consulta/historial/apuntes">Apuntes a historias</NavLink>
                             }
-                            @if (TienePermiso("consulta/recetario") || TienePermiso("consulta/recetario/sin-orden"))
+                            @if (TienePermiso("consulta/recetario"))
                             {
-                                <NavLink href="@(TienePermiso("consulta/recetario") ? "consulta/recetario" : "consulta/recetario/sin-orden")">Recetario médico</NavLink>
+                                <NavLink href="consulta/recetario">Recetario médico</NavLink>
                             }
                             @if (TienePermiso("consulta/imprimir-fichas"))
                             {
@@ -124,7 +124,7 @@
                 @if (TieneAlguno(RutasHospitalizacion))
                 {
                     <details>
-                        <summary><MenuIcon Name="hospital" /><span>Hospitalización 24h</span><i>⌄</i></summary>
+                        <summary><MenuIcon Name="hospital" /><span>Hospitalización 24h</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                         <div class="submenu">
                             @if (TienePermiso("kardex/ordenes"))
                             {
@@ -161,7 +161,7 @@
                 @if (TieneAlguno(RutasQuirofano))
                 {
                     <details>
-                        <summary><MenuIcon Name="surgery" /><span>Quirófano y anestesia</span><i>⌄</i></summary>
+                        <summary><MenuIcon Name="surgery" /><span>Quirófano y anestesia</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                         <div class="submenu">
                             @if (TienePermiso("quirofano/pausa-seguridad"))
                             {
@@ -198,7 +198,7 @@
                 @if (TieneAlguno(RutasLaboratorio))
                 {
                     <details>
-                        <summary><MenuIcon Name="diagnostic" /><span>Laboratorio e imagen</span><i>⌄</i></summary>
+                        <summary><MenuIcon Name="diagnostic" /><span>Laboratorio e imagen</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                         <div class="submenu">
                             @if (TieneAlguno("diagnostico/laboratorio", "diagnostico/imagenologia"))
                             {
@@ -220,12 +220,12 @@
                 @if (TieneAlguno(RutasFacturacion))
                 {
                     <details>
-                        <summary><MenuIcon Name="billing" /><span>Facturación</span><i>⌄</i></summary>
+                        <summary><MenuIcon Name="billing" /><span>Facturación</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                         <div class="submenu">
                             @if (TieneAlguno("facturacion/proformas", "facturacion/nueva", "facturas"))
                             {
                                 <details class="submenu-group" open>
-                                    <summary><span>Facturas</span><i>⌄</i></summary>
+                                    <summary><MenuIcon Name="bi-receipt" /><span>Facturas</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                                     <div class="submenu">
                                         @if (TienePermiso("facturacion/proformas"))
                                         {
@@ -246,7 +246,7 @@
                             @if (TieneAlguno("facturacion/guia-remision", "compras/nueva-liquidacion", "facturacion/nota-credito", "facturacion/nota-debito"))
                             {
                                 <details class="submenu-group">
-                                    <summary><span>Emisión de otros Documentos</span><i>⌄</i></summary>
+                                    <summary><MenuIcon Name="bi-file-earmark-plus" /><span>Emisión de otros Documentos</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                                     <div class="submenu">
                                         @if (TienePermiso("facturacion/guia-remision"))
                                         {
@@ -271,7 +271,7 @@
                             @if (TieneAlguno("facturacion/notas-credito-generadas", "facturacion/retenciones-generadas", "facturacion/guias-remision-generadas", "compras/liquidaciones-generadas", "facturacion/notas-debito-generadas"))
                             {
                                 <details class="submenu-group">
-                                    <summary><span>Documentos Generados</span><i>⌄</i></summary>
+                                    <summary><MenuIcon Name="bi-folder2-open" /><span>Documentos Generados</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                                     <div class="submenu">
                                         @if (TienePermiso("facturacion/notas-credito-generadas"))
                                         {
@@ -300,7 +300,7 @@
                             @if (TienePermiso("compras/importar-xml"))
                             {
                                 <details class="submenu-group">
-                                    <summary><span>Retención de compras</span><i>⌄</i></summary>
+                                    <summary><MenuIcon Name="bi-file-earmark-check" /><span>Retención de compras</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                                     <div class="submenu">
                                         <NavLink href="compras/importar-xml">Retención de compra</NavLink>
                                     </div>
@@ -310,7 +310,7 @@
                             @if (TieneAlguno("facturacion/configuracion/emisor", "facturacion/configuracion/firma", "facturacion/configuracion/caja", "contabilidad/compra-documentos", "contabilidad/saldo-documentos"))
                             {
                                 <details class="submenu-group">
-                                    <summary><span>Configuración</span><i>⌄</i></summary>
+                                    <summary><MenuIcon Name="bi-gear" /><span>Configuración</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                                     <div class="submenu">
                                         @if (TienePermiso("facturacion/configuracion/emisor"))
                                         {
@@ -342,7 +342,7 @@
                 @if (TieneAlguno("contabilidad/proveedores", "contabilidad/mis-compras", "contabilidad/compras/nueva-factura", "contabilidad/compras/importar-xml", "contabilidad/compras/ordenes", "contabilidad/compras/recepciones", "contabilidad/facturacion/retenciones-generadas", "contabilidad/compras/nueva-liquidacion", "contabilidad/compras/liquidaciones-generadas", "contabilidad/compras/descargar-sri"))
                 {
                     <details>
-                        <summary><span class="menu-icon" aria-hidden="true"><i class="bi bi-bag-check"></i></span><span>Compras</span><i>⌄</i></summary>
+                        <summary><MenuIcon Name="bi-bag-check" /><span>Compras</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                         <div class="submenu">
                             @if (TienePermiso("contabilidad/proveedores"))
                             {
@@ -391,7 +391,7 @@
                 @if (TieneAlguno("contabilidad/cuentas-por-cobrar", "contabilidad/cuentas-por-pagar", "contabilidad/cuentas-por-pagar/registrar", "contabilidad/cuentas-por-pagar/estado-cuenta", "contabilidad/clientes"))
                 {
                     <details>
-                        <summary><span class="menu-icon" aria-hidden="true"><i class="bi bi-wallet2"></i></span><span>Abonos</span><i>⌄</i></summary>
+                        <summary><MenuIcon Name="bi-wallet2" /><span>Abonos</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                         <div class="submenu">
                             @if (TienePermiso("contabilidad/cuentas-por-cobrar"))
                             {
@@ -420,7 +420,7 @@
                 @if (TieneAlguno("contabilidad/inventarios", "contabilidad/inventarios/asignar-stock", "contabilidad/inventarios/bodegas", "contabilidad/inventarios/operaciones", "contabilidad/inventarios/reportes", "contabilidad/inventarios/fiscalizacion"))
                 {
                     <details>
-                        <summary><span class="menu-icon" aria-hidden="true"><i class="bi bi-box-seam"></i></span><span>Inventarios</span><i>⌄</i></summary>
+                        <summary><MenuIcon Name="bi-box-seam" /><span>Inventarios</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                         <div class="submenu">
                             @if (TienePermiso("contabilidad/inventarios"))
                             {
@@ -453,10 +453,10 @@
                 @if (TieneAlguno("contabilidad/libros/plan-cuentas", "contabilidad/libros/configuracion-asientos", "contabilidad/libros/asientos", "contabilidad/libros/asientos-pendientes", "contabilidad/libros/libro-diario", "contabilidad/libros/libro-mayor", "contabilidad/libros/balance-comprobacion", "contabilidad/libros/balance-general", "contabilidad/libros/estado-resultados", "contabilidad/libros/flujo-efectivo"))
                 {
                     <details>
-                        <summary><span class="menu-icon" aria-hidden="true"><i class="bi bi-journal-bookmark"></i></span><span>Contabilidad</span><i>⌄</i></summary>
+                        <summary><MenuIcon Name="bi-journal-bookmark" /><span>Contabilidad</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                         <div class="submenu">
                             <details class="submenu-group" open>
-                                <summary><span>Libros y estados financieros</span><i>⌄</i></summary>
+                                <summary><MenuIcon Name="bi-book" /><span>Libros y estados financieros</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                                 <div class="submenu">
                                     @if (TienePermiso("contabilidad/libros/plan-cuentas"))
                                     {
@@ -507,7 +507,7 @@
                 @if (TieneAlguno("contabilidad/bancos", "contabilidad/anticipos"))
                 {
                     <details>
-                        <summary><span class="menu-icon" aria-hidden="true"><i class="bi bi-bank"></i></span><span>Bancos y anticipos</span><i>⌄</i></summary>
+                        <summary><MenuIcon Name="bi-bank" /><span>Bancos y anticipos</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                         <div class="submenu">
                             @if (TienePermiso("contabilidad/bancos"))
                             {
@@ -524,7 +524,7 @@
                 @if (TieneAlguno("contabilidad/activos-fijos/registro", "contabilidad/activos-fijos/categorias", "contabilidad/activos-fijos/movimientos", "contabilidad/activos-fijos/depreciacion", "contabilidad/activos-fijos/reportes", "contabilidad/activos-fijos/intangibles/registro", "contabilidad/activos-fijos/intangibles/categorias", "contabilidad/activos-fijos/intangibles/movimientos", "contabilidad/activos-fijos/intangibles/amortizacion", "contabilidad/activos-fijos/intangibles/reportes"))
                 {
                     <details>
-                        <summary><span class="menu-icon" aria-hidden="true"><i class="bi bi-building"></i></span><span>Activos fijos e intangibles</span><i>⌄</i></summary>
+                        <summary><MenuIcon Name="bi-building" /><span>Activos fijos e intangibles</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                         <div class="submenu">
                             @if (TienePermiso("contabilidad/activos-fijos/registro"))
                             {
@@ -573,7 +573,7 @@
                 @if (TieneAlguno("contabilidad/nomina/empleados", "contabilidad/nomina/rubros-anticipos", "contabilidad/nomina/roles", "contabilidad/libros/asientos"))
                 {
                     <details>
-                        <summary><span class="menu-icon" aria-hidden="true"><i class="bi bi-people"></i></span><span>Nómina</span><i>⌄</i></summary>
+                        <summary><MenuIcon Name="bi-people" /><span>Nómina</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                         <div class="submenu">
                             @if (TienePermiso("contabilidad/nomina/empleados") || TienePermiso("contabilidad/libros/asientos"))
                             {
@@ -604,7 +604,7 @@
                 @if (TieneAlguno(RutasConfiguracionClinica))
                 {
                     <details>
-                        <summary><MenuIcon Name="consultation" /><span>Configuración clínica</span><i>⌄</i></summary>
+                        <summary><MenuIcon Name="consultation" /><span>Configuración clínica</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                         <div class="submenu">
                             @if (TienePermiso("administracion/catalogos"))
                             {
@@ -617,6 +617,10 @@
                             @if (TienePermiso("administracion/productos"))
                             {
                                 <NavLink href="administracion/productos">Productos de la veterinaria</NavLink>
+                            }
+                            @if (TienePermiso("administracion/servicios"))
+                            {
+                                <NavLink href="administracion/servicios">Servicios de la veterinaria</NavLink>
                             }
                             @if (TienePermiso("administracion/localidades"))
                             {
@@ -633,7 +637,7 @@
                 @if (TieneAlguno(RutasOrganizacion))
                 {
                     <details>
-                        <summary><MenuIcon Name="hospital" /><span>Organización</span><i>⌄</i></summary>
+                        <summary><MenuIcon Name="hospital" /><span>Organización</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                         <div class="submenu">
                             @if (TienePermiso("programacion/consultorios"))
                             {
@@ -654,7 +658,7 @@
                 @if (TieneAlguno(RutasSeguridad))
                 {
                     <details>
-                        <summary><MenuIcon Name="security" /><span>Seguridad</span><i>⌄</i></summary>
+                        <summary><MenuIcon Name="security" /><span>Seguridad</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                         <div class="submenu">
                             @if (TienePermiso("administracion/usuarios"))
                             {
@@ -763,11 +767,8 @@
         {
             <details class="@(nivel > 0 ? "submenu-group" : "")">
                 <summary>
-                    @if (nivel == 0)
-                    {
-                        <MenuIcon Name="@ObtenerIconoMenu(item)" />
-                    }
-                    <span>@item.Descripcion</span><i>⌄</i>
+                    <MenuIcon Name="@ObtenerIconoMenu(item)" />
+                    <span>@item.Descripcion</span><span class="menu-chevron" aria-hidden="true"></span>
                 </summary>
                 <div class="submenu">
                     @if (!string.IsNullOrWhiteSpace(item.Url) && TienePermiso(item.Url))
@@ -798,7 +799,25 @@
     {
         if (!string.IsNullOrWhiteSpace(menu.Icono)) return menu.Icono;
         var url = (menu.Url ?? string.Empty).ToLowerInvariant();
-        var desc = (menu.Descripcion ?? string.Empty).ToLowerInvariant();
+        var desc = (menu.Descripcion ?? string.Empty).Trim().ToLowerInvariant();
+        var iconoGrupo = desc switch
+        {
+            "compras" => "bi-bag-check",
+            "abonos" => "bi-wallet2",
+            "inventarios" => "bi-box-seam",
+            "contabilidad" => "bi-journal-bookmark",
+            "bancos y anticipos" => "bi-bank",
+            "activos fijos e intangibles" => "bi-building",
+            "nómina" => "bi-people",
+            "facturas" => "bi-receipt",
+            "emisión de otros documentos" => "bi-file-earmark-plus",
+            "documentos generados" => "bi-folder2-open",
+            "retención de compras" => "bi-file-earmark-check",
+            "configuración" => "bi-gear",
+            "libros y estados financieros" => "bi-book",
+            _ => null
+        };
+        if (iconoGrupo is not null) return iconoGrupo;
         if (url.StartsWith("dashboard") || desc.Contains("dashboard")) return "dashboard";
         if (url.StartsWith("suscripciones") || url.StartsWith("contabilidad") || url.StartsWith("facturacion") || url.StartsWith("compras") || url == "facturas" || desc.Contains("facturaci") || desc.Contains("contabilidad")) return "billing";
         if (url.StartsWith("admision/triaje") || desc.Contains("auxiliar")) return "kardex";
@@ -842,7 +861,6 @@
         "consulta/fichamedica",
         "consulta/historial/apuntes",
         "consulta/recetario",
-        "consulta/recetario/sin-orden",
         "consulta/imprimir-fichas"
     ];
 
@@ -950,6 +968,7 @@
         "administracion/catalogos-operativos",
         "administracion/diagnosticos",
         "administracion/productos",
+        "administracion/servicios",
         "administracion/localidades",
         "administracion/menus"
     ];

@@ -278,7 +278,7 @@ h1:focus {
     .clinical-kardex-header { background: white; }
 }
 
-.organizacion-kardex .organizacion-heading {
+.clinical-kardex-header .organizacion-heading {
     display: flex;
     align-items: center;
     gap: 12px;
@@ -399,7 +399,7 @@ h1:focus {
     font-weight: 700;
 }
 
-.consulta-clinica .card:not(.consulta-clinica .modal .card) {
+.consulta-clinica .card:not(.app-kpi, .consulta-clinica .modal .card) {
     min-width: 0;
     border: 1px solid var(--consulta-border) !important;
     border-radius: 12px;
@@ -417,8 +417,18 @@ h1:focus {
     color: #fff !important;
 }
 
-.consulta-clinica .card-header:not(.consulta-clinica .modal .card-header) :is(h5, h6, .text-primary, .text-dark) {
+.consulta-clinica .card-header:not(.modal *) :is(h5, h6) {
     color: inherit !important;
+}
+
+.consulta-clinica .card-header:not(.consulta-registros, .modal *)
+    :is(.text-primary, .text-dark, .text-body, .text-body-emphasis):not(:where(.badge, .badge *, .btn, .btn *, .form-control, .form-select, .input-group-text, .input-group-text *)) {
+    color: inherit !important;
+}
+
+.consulta-clinica .card-header:not(.consulta-registros, .modal *)
+    :is(.text-muted, .text-secondary, .text-body-secondary, .text-black-50):not(:where(.badge, .badge *, .btn, .btn *, .form-control, .form-select, .input-group-text, .input-group-text *)) {
+    color: #e1efff !important;
 }
 
 .consulta-clinica .card-header .btn-outline-primary {

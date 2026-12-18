@@ -1518,7 +1518,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     ordenAten_hora, ordenAten_IdUsuario, ordenaten_IPOrigen, ordenAten_etapa,
                     ordenAten_Tipo, ordenAten_Despacho, ordenAten_turno, ordenAten_consultorio,
                     ordenAten_esProcedimiento, ordenAten_idEnfermero, ordenAten_triajeMedico,
-                    ordenAten_tipoConsulta, idEmpresa
+                    ordenAten_tipoConsulta, ordenAten_modalidad, idEmpresa
                 )
                 VALUES (
                     @NombrePropietario, @IdCliente, @Nhcl, @IdMedico,
@@ -1526,7 +1526,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     @HoraOrden, @IdUsuario, @IpOrigen, @Etapa,
                     @TipoOrigen, @TipoDespacho, @TurnoCodigo, @Consultorio,
                     @EsProcedimiento, @IdEnfermero, @TriajeMedico,
-                    @TipoConsulta, (SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id = @IdLocalidad)
+                    @TipoConsulta, @Modalidad, (SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id = @IdLocalidad)
                 );
                 DECLARE @NuevaOrden INT = CAST(SCOPE_IDENTITY() AS INT);
                 INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa, idLocalidad)
@@ -1552,6 +1552,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 orden.NombrePropietario,
                 orden.IdCliente,
                 orden.IdMedico,
+                Modalidad = string.IsNullOrWhiteSpace(orden.Modalidad) ? "PRESENCIAL" : orden.Modalidad.Trim().ToUpperInvariant(),
                 FechaOrden = orden.FechaOrden.Date,
                 orden.IdEspecialidad,
                 orden.IdLocalidad,
@@ -2762,6 +2763,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 ISNULL(RTRIM(e.es_descripcion), '') AS Especialidad,
                 ISNULL(c.ci_estado, 'A') AS CiEstado,
                 ISNULL(c.ci_tipoConsulta, 1) AS CiTipoConsulta,
+                ISNULL(NULLIF(LTRIM(RTRIM(c.ci_modalidad)), ''), 'PRESENCIAL') AS CiModalidad,
                 ISNULL(c.ci_tipo, 'M') AS CiTipo
             FROM vt_citas c
             LEFT JOIN vt_pacientes p ON p.mas_nhcl=c.ci_nhcl
@@ -2852,12 +2854,12 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 INSERT INTO vt_citas (
                     ci_nombre, ci_nombremas, ci_fecha, ci_hora, ci_estadocita,
                     ci_telefono, ci_observacion, ci_localidad, ci_usuario,
-                    ci_usuarioEjecuta, ci_nhcl, ci_estado, ci_tipoConsulta, ci_email, ci_tipo, idEmpresa{colEspInsert}
+                    ci_usuarioEjecuta, ci_nhcl, ci_estado, ci_tipoConsulta, ci_modalidad, ci_email, ci_tipo, idEmpresa{colEspInsert}
                 )
                 VALUES (
                     @CiNombre, @CiNombreMas, @CiFecha, @CiHora, @CiEstadoCita,
                     @CiTelefono, @CiObservacion, @CiLocalidad, @CiUsuario,
-                    @IdUsuario, @CiNhcl, 'A', @CiTipoConsulta, @CiEmail, @CiTipo,
+                    @IdUsuario, @CiNhcl, 'A', @CiTipoConsulta, @CiModalidad, @CiEmail, @CiTipo,
                     (SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id = @CiLocalidad){valEspInsert}
                 );
                 DECLARE @IdCita int = CAST(SCOPE_IDENTITY() AS INT);
@@ -2879,6 +2881,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 IdUsuario = idUsuario,
                 cita.CiNhcl,
                 cita.CiTipoConsulta,
+                CiModalidad = string.IsNullOrWhiteSpace(cita.CiModalidad) ? "PRESENCIAL" : cita.CiModalidad.Trim().ToUpperInvariant(),
                 cita.CiEmail,
                 cita.CiTipo,
                 CiEspecialidad = cita.CiEspecialidad > 0 ? (int?)cita.CiEspecialidad : null
@@ -3841,6 +3844,44 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 TipoProducto = prodConsulta?.TipoProducto,
                 SubtipoProducto = prodConsulta?.SubtipoProducto
             });
+
+            var modalidadOrden = (await _db.ExecuteScalarAsync<string?>(
+                "SELECT TOP (1) NULLIF(LTRIM(RTRIM(ordenAten_modalidad)), '') FROM dbo.vt_ordenAtencion WITH (NOLOCK) WHERE ordenAten_id = @IdOrden;",
+                new { IdOrden = idOrden }))?.Trim().ToUpperInvariant();
+
+            if (modalidadOrden is "ONLINE" or "DOMICILIO")
+            {
+                var nombreExtra = modalidadOrden == "ONLINE" ? "CONSULTA EN LINEA" : "CONSULTA A DOMICILIO";
+                var defaultExtra = modalidadOrden == "ONLINE" ? 5.00m : 10.00m;
+                var precioExtra = await _db.QueryFirstOrDefaultAsync<decimal?>(
+                    """
+                    SELECT TOP (1) cpe.Precio
+                    FROM dbo.CONSULTA_PRECIO_EMPRESA cpe WITH (NOLOCK)
+                    WHERE cpe.IdEmpresa = @IdEmpresaOrden
+                      AND UPPER(LTRIM(RTRIM(cpe.NombreConsulta))) = @NombreExtra;
+                    """,
+                    new { IdEmpresaOrden = idEmpresaOrden, NombreExtra = nombreExtra }) ?? defaultExtra;
+
+                if (precioExtra > 0m)
+                {
+                    resultado.Add(new ItemOrdenParaFacturaDto
+                    {
+                        Origen = "CONSULTA_MODALIDAD",
+                        SecOrigen = idOrden,
+                        CodProducto = 0,
+                        CodPrincipal = modalidadOrden == "ONLINE" ? "CONS-ONL" : "CONS-DOM",
+                        CodAuxiliar = string.Empty,
+                        Descripcion = modalidadOrden == "ONLINE" ? "Recargo Consulta en Línea" : "Recargo Consulta a Domicilio",
+                        Detalle = $"Orden #{folioOrden} · {(modalidadOrden == "ONLINE" ? "Modalidad Online" : "Modalidad Domicilio")}",
+                        Cantidad = 1m,
+                        PrecioUnitario = precioExtra,
+                        TarifaIva = NormalizarTarifaIvaProducto(prodConsulta?.PorcentajeImpuestoRaw),
+                        CodigoImpuestoSri = !string.IsNullOrWhiteSpace(prodConsulta?.CodigoImpuestoSri) ? prodConsulta.CodigoImpuestoSri : "2",
+                        TipoProducto = prodConsulta?.TipoProducto,
+                        SubtipoProducto = prodConsulta?.SubtipoProducto
+                    });
+                }
+            }
         }
 
         var colsProc = await ObtenerColumnasTablaAsync("vt_procedimientos");

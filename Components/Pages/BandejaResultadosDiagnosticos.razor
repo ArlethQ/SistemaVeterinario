@@ -323,6 +323,10 @@
             </div>
         }
 
+        @if (Nhcl > 0)
+        {
+            <BorradorRegistro T="IStatDto" @ref="_borradorGasometria" @bind-Modelo="_gasometriaNueva" Clave="@($"gasometria/{Nhcl}")" />
+        }
         <div class="card shadow-sm border-0 mb-3">
             <div class="card-header bg-white d-flex justify-content-between align-items-center">
                 <span class="fw-bold text-dark"><i class="bi bi-activity text-primary me-1"></i> Nuevo Análisis de Gasometría y Electrolitos</span>
@@ -524,6 +528,7 @@
     private string _tabBandeja = "ordenes";
     private List<IStatDto> _gasometria = new();
     private IStatDto _gasometriaNueva = new();
+    private BorradorRegistro<IStatDto>? _borradorGasometria;
     private string? _mensajeGasometria;
     private bool _okGasometria;
 
@@ -555,12 +560,19 @@
                 return;
             }
 
+            if (_borradorGasometria?.PendientePorResolver == true)
+            {
+                _okGasometria = false;
+                _mensajeGasometria = "Hay un borrador pendiente: continúalo o descártalo antes de guardar.";
+                return;
+            }
             _gasometriaNueva.Nhcl = Nhcl;
             var ok = await AdminService.GuardarIStatAsync(_gasometriaNueva, Session.IdUser);
             _okGasometria = ok;
             _mensajeGasometria = ok ? "Análisis de gasometría guardado con éxito." : "No se pudo guardar el análisis de gasometría.";
             if (ok)
             {
+                if (_borradorGasometria is not null) await _borradorGasometria.ConfirmarGuardadoAsync();
                 _gasometriaNueva = new();
                 await CargarGasometriaAsync();
             }
@@ -656,6 +668,11 @@
             </div>
         </div>
 
+        @if (_resultadoSeleccionado is not null)
+        {
+            <BorradorRegistro T="InformeDiagnosticoDto" @ref="_borradorInforme" Modelo="NuevoInforme" ModeloChanged="RestaurarInformeBorrador"
+                              Clave="@($"informe/{_resultadoSeleccionado.IdOrden}/{_resultadoSeleccionado.Secuencial}/{_resultadoSeleccionado.CodigoProd}")" />
+        }
         <div class="mb-3">
             <label class="form-label small fw-semibold" for="@(_editorInformeId + "-titulo")">Título del documento</label>
             <input id="@(_editorInformeId + "-titulo")" class="form-control form-control-sm"
@@ -708,7 +725,7 @@
                     }
                 </div>
             }
-            <div id="@_editorInformeId" class="results-editor" contenteditable="true" role="textbox"
+            <div id="@_editorInformeId" class="results-editor" contenteditable="true" role="textbox" @onfocusout="CapturarContenidoInformeAsync"
                  aria-multiline="true" aria-labelledby="@(_editorInformeId + "-label")"></div>
         </div>
         <!-- Adjuntos privados del informe. -->
@@ -838,6 +855,22 @@
     private List<BandejaTrabajoDiagnosticoDto> BandejaItems { get; set; } = new();
     private List<FormatoPlantillaDto> PlantillasDisponibles { get; set; } = new();
     private InformeDiagnosticoDto NuevoInforme { get; set; } = new();
+    private BorradorRegistro<InformeDiagnosticoDto>? _borradorInforme;
+
+    // El editor no avisa de cada cambio: el contenido se copia al modelo al salir del área de texto,
+    // y así el borrador lo guarda.
+    private async Task CapturarContenidoInformeAsync()
+    {
+        if (_resultadoSeleccionado is null || _guardandoInforme) return;
+        try { NuevoInforme.ContenidoHtml = await JS.InvokeAsync<string>("hosvetEditor.getContent", _editorInformeId); }
+        catch (JSDisconnectedException) { }
+    }
+
+    private void RestaurarInformeBorrador(InformeDiagnosticoDto modelo)
+    {
+        NuevoInforme = modelo;
+        _cargarContenidoEditor = true;
+    }
 
     protected override async Task OnParametersSetAsync()
     {
@@ -1089,6 +1122,12 @@
         NuevoInforme.IdUser = Session.CurrentUser?.UserNumero ?? 1;
         NuevoInforme.Localidad = Session.Localidad;
 
+        if (_borradorInforme?.PendientePorResolver == true)
+        {
+            MostrarAviso("Hay un borrador pendiente del informe: continúalo o descártalo antes de guardar.");
+            return;
+        }
+
         _guardandoInforme = true;
         try
         {
@@ -1098,6 +1137,7 @@
                 MostrarAviso("No se pudo guardar el informe.");
                 return;
             }
+            if (_borradorInforme is not null) await _borradorInforme.ConfirmarGuardadoAsync();
             if (_resultadoSeleccionado != null)
             {
                 await JS.InvokeVoidAsync("hosvetDialog.close", _dialogResultado);

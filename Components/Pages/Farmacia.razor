@@ -8,33 +8,18 @@
 
 <PageTitle>Módulo de Farmacia y Despacho — e-ForVets</PageTitle>
 
-<div class="container-fluid py-3">
-    <!-- CABECERA DEL MÓDULO DE FARMACIA -->
-    <div class="card shadow-sm border-0 mb-3" style="background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 100%); color: #fff; border-radius: 16px;">
-        <div class="card-body py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-3">
-            <div class="d-flex align-items-center gap-3">
-                <div class="d-inline-flex align-items-center justify-content-center rounded-4 bg-white bg-opacity-10" style="width:52px;height:52px;font-size:1.65rem;">
-                    <i class="ri-medicine-bottle-line text-info"></i>
-                </div>
-                <div>
-                    <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
-                        <span class="badge bg-info text-dark fw-bold">FARMACIA CENTRAL · DESPACHO Y MOSTRADOR</span>
-                        <span class="badge bg-light text-dark"><i class="ri-map-pin-2-line me-1 text-primary"></i>Sucursal activa: @NombreSucursalActiva</span>
-                    </div>
-                    <h4 class="mb-0 fw-bold text-white">Cola de Despacho de Medicamentos y Venta de Farmacia</h4>
-                    <small class="text-white-50">Consulte las salidas y devoluciones de Hospitalización y Quirófano.</small>
-                </div>
-            </div>
-            <div class="d-flex flex-wrap gap-2">
-                <button type="button" class="btn btn-sm btn-outline-light" @onclick="CargarTodoAsync" disabled="@_cargando">
-                    <i class="ri-refresh-line me-1"></i>Actualizar cola y stock
-                </button>
-                <a href="/contabilidad/inventarios" class="btn btn-sm btn-info fw-semibold text-dark">
-                    <i class="ri-archive-drawer-line me-1"></i>Ver Kardex / Inventarios
-                </a>
-            </div>
-        </div>
-    </div>
+<div class="container-fluid py-3 consulta-clinica">
+    <EncabezadoVeterinario Titulo="Farmacia y despacho" Icono="bi-capsule"
+        Descripcion="@($"Sucursal activa: {NombreSucursalActiva}")">
+        <Acciones>
+            <button type="button" class="btn btn-outline-primary" @onclick="CargarTodoAsync" disabled="@_cargando">
+                <i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Actualizar cola y stock
+            </button>
+            <a href="/contabilidad/inventarios" class="btn btn-primary">
+                <i class="bi bi-box-seam" aria-hidden="true"></i> Ver inventario
+            </a>
+        </Acciones>
+    </EncabezadoVeterinario>
 
     @if (!string.IsNullOrWhiteSpace(_mensajeAlerta))
     {
@@ -93,42 +78,41 @@
         </div>
     </div>
 
-    <!-- PESTAÑAS PRINCIPALES DEL MÓDULO -->
-    <div class="d-flex flex-wrap gap-2 mb-3">
+    <nav class="nav nav-tabs mb-3" aria-label="Secciones de farmacia">
         <button type="button"
-                class="btn @(_tabActiva == "recetas" ? "btn-primary fw-bold shadow-sm" : "btn-outline-secondary bg-white")"
+                class="nav-link @(_tabActiva == "recetas" ? "active" : null)" aria-pressed="@(_tabActiva == "recetas")"
                 @onclick='() => _tabActiva = "recetas"'>
-            <i class="ri-file-list-3-line me-1"></i>1. Recetas de anamnesis (Consulta Externa)
+            <i class="ri-file-list-3-line me-1"></i>Recetas de anamnesis
             <span class="badge @(_tabActiva == "recetas" ? "bg-white text-primary" : "bg-warning text-dark") ms-1">@TotalRecetasSoapPendientes</span>
         </button>
         <button type="button"
-                class="btn @(_tabActiva == "cola" ? "btn-primary fw-bold shadow-sm" : "btn-outline-secondary bg-white")"
+                class="nav-link @(_tabActiva == "cola" ? "active" : null)" aria-pressed="@(_tabActiva == "cola")"
                 @onclick='() => _tabActiva = "cola"'>
-            <i class="ri-list-check-2 me-1"></i>2. Hospitalización / Quirófano
+            <i class="ri-list-check-2 me-1"></i>Hospitalización y quirófano
             <span class="badge @(_tabActiva == "cola" ? "bg-white text-primary" : "bg-warning text-dark") ms-1">@TotalHospitalizacionQuirofanoPendientes</span>
         </button>
         <button type="button"
-                class="btn @(_tabActiva == "venta" ? "btn-primary fw-bold shadow-sm" : "btn-outline-secondary bg-white")"
+                class="nav-link @(_tabActiva == "venta" ? "active" : null)" aria-pressed="@(_tabActiva == "venta")"
                 @onclick='() => _tabActiva = "venta"'>
-            <i class="ri-shopping-bag-3-line me-1"></i>3. Venta Directa / Mostrador
+            <i class="ri-shopping-bag-3-line me-1"></i>Venta de mostrador
             @if (_lineasVenta.Count > 0)
             {
                 <span class="badge bg-danger ms-1">@_lineasVenta.Count en carrito</span>
             }
         </button>
         <button type="button"
-                class="btn @(_tabActiva == "stock" ? "btn-primary fw-bold shadow-sm" : "btn-outline-secondary bg-white")"
+                class="nav-link @(_tabActiva == "stock" ? "active" : null)" aria-pressed="@(_tabActiva == "stock")"
                 @onclick='() => _tabActiva = "stock"'>
-            <i class="ri-store-2-line me-1"></i>4. Stock Físico vs. Reservado (@NombreSucursalActiva)
+            <i class="ri-store-2-line me-1"></i>Stock físico y reservado
             <span class="badge @(_tabActiva == "stock" ? "bg-white text-primary" : "bg-secondary") ms-1">@_stockDetallado.Count</span>
         </button>
-    </div>
+    </nav>
 
     @if (_tabActiva == "recetas")
     {
         <!-- PESTAÑA 1: RECETAS SOAP (CONSULTA EXTERNA) -->
         <div class="card shadow-sm border-0 mb-3">
-            <div class="card-header bg-white py-3 px-3">
+            <div class="card-body border-bottom py-3 px-3">
                 <div class="row g-2 align-items-end">
                     <div class="col-md-6">
                         <label class="form-label small fw-bold mb-1">Buscar Receta emitida en la anamnesis (@NombreSucursalActiva):</label>
@@ -184,7 +168,7 @@
                         <i class="ri-file-list-3-line me-1"></i>Órdenes con receta de anamnesis
                         <span class="badge bg-primary-subtle text-primary border ms-1">@recetasLista.Count</span>
                     </h6>
-                    <small class="text-muted">Selecciona una orden para revisar sus medicamentos y mandarla a Facturación</small>
+                    <small>Selecciona una orden para revisar sus medicamentos y enviarla a facturación.</small>
                 </div>
                 <div class="table-responsive">
                     <table class="table table-sm table-hover align-middle mb-0 small">
@@ -259,7 +243,7 @@
     {
         <!-- PESTAÑA 1: COLA DE DESPACHO CLÍNICO -->
         <div class="card shadow-sm border-0">
-            <div class="card-header bg-white py-3 px-3">
+            <div class="card-body border-bottom py-3 px-3">
                 <div class="row g-2 align-items-end">
                     <div class="col-md-5">
                         @if (OrdenClinicaId is > 0)

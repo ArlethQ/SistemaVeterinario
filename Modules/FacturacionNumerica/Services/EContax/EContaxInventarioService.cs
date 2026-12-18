@@ -439,7 +439,7 @@ public sealed class EContaxInventarioService
             var costo = dto.CostoUnitario.HasValue ? dto.CostoUnitario.Value / factor : existencia.CostoPromedio;
             if (costo < 0) throw new InvalidOperationException("El costo unitario no puede ser negativo.");
             await ValidarEntradaConLoteAsync(context, existencia, cantidadMovimiento, dto.NumeroLote, dto.FechaVencimiento);
-            AgregarEntrada(context, existencia, cantidadMovimiento, costo, metodo, dto.NumeroLote, dto.FechaVencimiento);
+            await AgregarEntradaAsync(context, existencia, cantidadMovimiento, costo, metodo, dto.NumeroLote, dto.FechaVencimiento);
             costoMovimiento = costo;
             huboMovimiento = true;
         }
@@ -456,7 +456,7 @@ public sealed class EContaxInventarioService
                 var costo = dto.CostoUnitario ?? existencia.CostoPromedio;
                 if (costo < 0) throw new InvalidOperationException("El costo unitario no puede ser negativo.");
                 await ValidarEntradaConLoteAsync(context, existencia, diferencia, dto.NumeroLote, dto.FechaVencimiento);
-                AgregarEntrada(context, existencia, diferencia, costo, metodo, dto.NumeroLote, dto.FechaVencimiento);
+                await AgregarEntradaAsync(context, existencia, diferencia, costo, metodo, dto.NumeroLote, dto.FechaVencimiento);
                 tipoMovimientoLog = "AJUSTE_ENTRADA";
                 cantidadMovimiento = diferencia;
                 costoMovimiento = costo;
@@ -645,7 +645,7 @@ public sealed class EContaxInventarioService
                 var cantidadBase = item.Cantidad * factor;
                 var costoBase = item.CostoUnitarioSinImpuestos / factor;
                 await ValidarEntradaConLoteAsync(context, existencia, cantidadBase, item.NumeroLote, item.FechaVencimiento);
-                AgregarEntrada(context, existencia, cantidadBase, costoBase, metodo, item.NumeroLote, item.FechaVencimiento);
+                await AgregarEntradaAsync(context, existencia, cantidadBase, costoBase, metodo, item.NumeroLote, item.FechaVencimiento);
                 context.EContaxInventarioMovimientos.Add(CrearMovimiento(
                     existencia, userId, metodo, "ENTRADA", cantidadBase, observacionMovimiento, "RECEPCION", costoBase, referencia,
                     item.NumeroLote, item.FechaVencimiento));
@@ -741,7 +741,7 @@ public sealed class EContaxInventarioService
                 if (cantidadLote <= 0)
                     continue;
 
-                AgregarEntrada(context, existencia, cantidadLote, loteVenta.CostoUnitario, metodo, loteVenta.NumeroLote, loteVenta.FechaVencimiento);
+                await AgregarEntradaAsync(context, existencia, cantidadLote, loteVenta.CostoUnitario, metodo, loteVenta.NumeroLote, loteVenta.FechaVencimiento);
                 context.EContaxInventarioMovimientos.Add(CrearMovimiento(
                     existencia,
                     userId,
@@ -767,7 +767,7 @@ public sealed class EContaxInventarioService
                     costoComercial = existencia.CostoPromedio * factor;
 
                 var costoBase = Math.Max(0, costoComercial / factor);
-                AgregarEntrada(context, existencia, restante, costoBase, metodo);
+                await AgregarEntradaAsync(context, existencia, restante, costoBase, metodo);
                 context.EContaxInventarioMovimientos.Add(CrearMovimiento(
                     existencia,
                     userId,
@@ -985,7 +985,7 @@ public sealed class EContaxInventarioService
             var costo = await AplicarSalidaAsync(context, existenciaOrigen, cantidad, metodo, lotesSalida);
             var existenciaDestino = await ObtenerExistenciaAsync(context, actor.IdEmpresa, destino.IdSucursal, grupo.Key);
             foreach (var lote in lotesSalida)
-                AgregarEntrada(context, existenciaDestino, lote.Cantidad, lote.CostoUnitario, metodo, lote.NumeroLote, lote.FechaVencimiento);
+                await AgregarEntradaAsync(context, existenciaDestino, lote.Cantidad, lote.CostoUnitario, metodo, lote.NumeroLote, lote.FechaVencimiento);
             transferencia.Detalles.Add(new EContaxInventarioTransferenciaDetalle { CodigoProducto = grupo.Key, Cantidad = cantidad, CostoUnitario = costo });
             var loteMovimiento = lotesSalida.Count == 1 ? lotesSalida[0] : null;
             context.EContaxInventarioMovimientos.Add(CrearMovimiento(existenciaOrigen, userId, metodo, "TRANSFER_SALIDA", cantidad, dto.Observacion, "TRANSFERENCIA", costo, transferencia.NumeroTransferencia, loteMovimiento?.NumeroLote, loteMovimiento?.FechaVencimiento));
@@ -1072,7 +1072,7 @@ public sealed class EContaxInventarioService
             if (diferencia > 0)
             {
                 await ValidarEntradaConLoteAsync(context, existencia, diferencia, detalle.NumeroLote, detalle.FechaVencimiento);
-                AgregarEntrada(context, existencia, diferencia, costo, metodo, detalle.NumeroLote, detalle.FechaVencimiento);
+                await AgregarEntradaAsync(context, existencia, diferencia, costo, metodo, detalle.NumeroLote, detalle.FechaVencimiento);
             }
             else if (diferencia < 0) costo = await AplicarSalidaAsync(context, existencia, Math.Abs(diferencia), metodo);
             toma.Detalles.Add(new EContaxInventarioTomaFisicaDetalle { CodigoProducto = item.Key, StockSistema = sistema, StockContado = item.Stock, Diferencia = diferencia, CostoUnitario = costo });
@@ -1213,6 +1213,7 @@ public sealed class EContaxInventarioService
         var existencia = await ObtenerExistenciaAsync(context, actor.IdEmpresa, sucursal.IdSucursal, dto.CodigoProducto);
         var costoAnterior = existencia.CostoPromedio;
         existencia.CostoPromedio = Math.Round(dto.CostoUnitario, 4);
+        await ActualizarPrecioAutomaticoProductoAsync(context, existencia);
         var lotes = await context.EContaxInventarioLotes.Where(x => x.IdEmpresa == actor.IdEmpresa && x.IdSucursal == sucursal.IdSucursal && x.CodigoProducto == dto.CodigoProducto && x.CantidadDisponible > 0).ToListAsync();
         foreach (var lote in lotes) lote.CostoUnitario = existencia.CostoPromedio;
         context.EContaxInventarioMovimientos.Add(CrearMovimiento(existencia, userId, await ObtenerMetodoAsync(context, actor.IdEmpresa), "REVALORIZACION", 0, dto.Observacion, "REVALORIZACION", existencia.CostoPromedio));
@@ -1451,7 +1452,7 @@ public sealed class EContaxInventarioService
                 var existencia = await ObtenerExistenciaAsync(context, actor.IdEmpresa, sucursal.IdSucursal, grupo.Key.CodigoProducto);
                 if (dto.IdBodega is > 0) existencia.IdBodega = dto.IdBodega.Value;
                 var costo = detalle.UsarCostoReferencial ? detalle.CostoReferencial : existencia.CostoPromedio;
-                AgregarEntrada(context, existencia, cantidad, costo, metodo, detalle.NumeroLote, detalle.FechaVencimiento);
+                await AgregarEntradaAsync(context, existencia, cantidad, costo, metodo, detalle.NumeroLote, detalle.FechaVencimiento);
                 var obs = string.IsNullOrWhiteSpace(dto.Observacion)
                     ? "Ingreso externo sin factura ($0 crédito IVA)"
                     : $"Ingreso externo sin factura ($0 crédito IVA) · {dto.Observacion.Trim()}";
@@ -1610,7 +1611,7 @@ public sealed class EContaxInventarioService
             throw new InvalidOperationException("Este producto se maneja por lote. Indica el número de lote.");
     }
 
-    private static void AgregarEntrada(AppDbContext context, EContaxInventarioExistencia existencia, decimal cantidad, decimal costo, string metodo, string? numeroLote = null, DateTime? fechaVencimiento = null)
+    private static async Task AgregarEntradaAsync(AppDbContext context, EContaxInventarioExistencia existencia, decimal cantidad, decimal costo, string metodo, string? numeroLote = null, DateTime? fechaVencimiento = null)
     {
         var valorAnterior = existencia.StockActual * existencia.CostoPromedio;
         existencia.StockActual = Math.Round(existencia.StockActual + cantidad, 4);
@@ -1630,6 +1631,50 @@ public sealed class EContaxInventarioService
             NumeroLote = string.IsNullOrWhiteSpace(numeroLote) ? null : numeroLote.Trim(),
             FechaVencimiento = fechaVencimiento?.Date
         });
+        await ActualizarPrecioAutomaticoProductoAsync(context, existencia);
+    }
+
+    private static async Task ActualizarPrecioAutomaticoProductoAsync(AppDbContext context, EContaxInventarioExistencia existenciaActualizada)
+    {
+        if (existenciaActualizada.IdEmpresa <= 0 || existenciaActualizada.CodigoProducto <= 0)
+            return;
+
+        var prod = await context.Productos.FirstOrDefaultAsync(p =>
+            p.Codigo == existenciaActualizada.CodigoProducto && p.Idempresa == existenciaActualizada.IdEmpresa);
+        if (prod is null || !prod.PrecioAutomatico || prod.PorcentajeGanancia is null)
+            return;
+        if (string.Equals(prod.Tipocompravena, "S", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(prod.Tipocompravena, "SERVICIO", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        var otrasSucursales = await context.EContaxInventarioExistencias.AsNoTracking()
+            .Where(e => e.IdEmpresa == existenciaActualizada.IdEmpresa
+                     && e.CodigoProducto == existenciaActualizada.CodigoProducto
+                     && e.IdSucursal != existenciaActualizada.IdSucursal
+                     && e.StockActual > 0)
+            .Select(e => new { e.StockActual, e.CostoPromedio })
+            .ToListAsync();
+
+        var totalStock = (existenciaActualizada.StockActual > 0 ? existenciaActualizada.StockActual : 0m)
+            + otrasSucursales.Sum(x => x.StockActual);
+        decimal costoPromedioBase;
+        if (totalStock > 0)
+        {
+            var valorTotal = (existenciaActualizada.StockActual > 0 ? existenciaActualizada.StockActual * existenciaActualizada.CostoPromedio : 0m)
+                + otrasSucursales.Sum(x => x.StockActual * x.CostoPromedio);
+            costoPromedioBase = valorTotal / totalStock;
+        }
+        else
+        {
+            costoPromedioBase = existenciaActualizada.CostoPromedio;
+        }
+
+        if (costoPromedioBase <= 0)
+            return;
+
+        var factor = prod.FactorConversionInventario > 0 ? prod.FactorConversionInventario : 1m;
+        var costoUnidadVenta = costoPromedioBase * factor;
+        prod.ValorUnitario = Math.Round(costoUnidadVenta * (1m + prod.PorcentajeGanancia.Value / 100m), 2, MidpointRounding.AwayFromZero);
     }
 
     private static async Task ConsolidarLotesPromedioAsync(AppDbContext context, EContaxInventarioExistencia existencia)
@@ -1857,7 +1902,7 @@ public sealed class EContaxInventarioService
                     var costo = item.CostoUnitario ?? (existencia.CostoPromedio > 0 ? existencia.CostoPromedio : (producto.ValorUnitario ?? 0m));
                     if (costo < 0) throw new InvalidOperationException("El costo unitario no puede ser negativo.");
                     await ValidarEntradaConLoteAsync(context, existencia, item.Cantidad, item.NumeroLote, item.FechaVencimiento);
-                    AgregarEntrada(context, existencia, item.Cantidad, costo, metodo, item.NumeroLote, item.FechaVencimiento);
+                    await AgregarEntradaAsync(context, existencia, item.Cantidad, costo, metodo, item.NumeroLote, item.FechaVencimiento);
                     context.EContaxInventarioMovimientos.Add(CrearMovimiento(
                         existencia, userId, metodo, "ENTRADA",
                         item.Cantidad, string.IsNullOrWhiteSpace(item.Observacion) ? "Carga inicial de stock" : item.Observacion.Trim(),
@@ -2375,7 +2420,7 @@ public sealed class EContaxInventarioService
                 var costoBase = linea.PorEnvase && factor > 0 ? linea.CostoUnitario / factor : linea.CostoUnitario;
 
                 await ValidarEntradaConLoteAsync(context, existencia, cantidadBase, linea.NumeroLote, linea.FechaVencimiento);
-                AgregarEntrada(context, existencia, cantidadBase, costoBase, metodo, linea.NumeroLote, linea.FechaVencimiento);
+                await AgregarEntradaAsync(context, existencia, cantidadBase, costoBase, metodo, linea.NumeroLote, linea.FechaVencimiento);
                 var observacionMovimiento = bodegaTexto is not null
                     ? $"Recepción de compra {numeroDoc} · {bodegaTexto}"
                     : $"Recepción de compra {numeroDoc}";
