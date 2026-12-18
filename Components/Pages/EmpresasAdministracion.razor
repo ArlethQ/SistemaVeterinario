@@ -17,7 +17,7 @@
         <EncabezadoVeterinario Titulo="Empresas" Icono="bi-buildings"
             Descripcion="Administra los datos y el estado de cada empresa.">
             <Acciones>
-                <button type="button" class="btn btn-primary" @onclick="Nueva"><i class="bi bi-plus-lg" aria-hidden="true"></i> Nueva empresa</button>
+                <button type="button" data-vet-tutorial-open="empresa" class="btn btn-primary" @onclick="Nueva"><i class="bi bi-plus-lg" aria-hidden="true"></i> Nueva empresa</button>
             </Acciones>
         </EncabezadoVeterinario>
         @if (!string.IsNullOrWhiteSpace(_mensaje))
@@ -64,12 +64,12 @@
 
     @if (_mostrarEditor)
     {
-        <div class="modal fade show d-block" style="background:rgba(0,0,0,.5)" role="dialog" aria-modal="true" aria-labelledby="empresa-editor-titulo" @onclick="Cerrar">
+        <div class="modal fade show d-block" style="background:rgba(0,0,0,.5)" role="dialog" aria-modal="true" aria-labelledby="empresa-editor-titulo" data-vet-tutorial-panel="empresa" @onclick="Cerrar">
             <div class="modal-dialog modal-dialog-centered" @onclick:stopPropagation>
                 <div class="modal-content">
                     <div class="modal-header">
                         <h2 id="empresa-editor-titulo" class="h5 mb-0">@(_empresaEditada == 0 ? "Crear empresa" : "Editar empresa")</h2>
-                        <button type="button" class="btn-close" aria-label="Cerrar" @onclick="Cerrar"></button>
+                        <button type="button" data-vet-tutorial-close="empresa" class="btn-close" aria-label="Cerrar" @onclick="Cerrar"></button>
                     </div>
                     <div class="modal-body">
                         @if (_mensajeModal is not null)
@@ -109,7 +109,7 @@
                             <h2 id="empresa-admin-titulo" class="h5 mb-1">Crear administrador</h2>
                             <p class="text-muted small mb-0">@empresaAdmin.Nombre</p>
                         </div>
-                        <button type="button" class="btn-close" aria-label="Cerrar" @onclick="Cerrar"></button>
+                        <button type="button" data-vet-tutorial-close="empresa" class="btn-close" aria-label="Cerrar" @onclick="Cerrar"></button>
                     </div>
                     <div class="modal-body">
                         @if (_mensajeModal is not null)
@@ -152,7 +152,7 @@
                 <div class="modal-content">
                     <div class="modal-header">
                         <h2 id="empresa-estado-titulo" class="h5 mb-0">@(seleccionada.Estado ? "Eliminar empresa" : "Reactivar empresa")</h2>
-                        <button type="button" class="btn-close" aria-label="Cerrar" @onclick="Cerrar"></button>
+                        <button type="button" data-vet-tutorial-close="empresa" class="btn-close" aria-label="Cerrar" @onclick="Cerrar"></button>
                     </div>
                     <div class="modal-body">
                         @if (_mensajeModal is not null)

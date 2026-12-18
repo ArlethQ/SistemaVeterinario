@@ -29,16 +29,16 @@
     </header>
 
     <nav class="profile-nav" aria-label="Secciones de Mi perfil">
-        <button type="button" aria-pressed="@(_seccion == Seccion.Firma ? "true" : "false")" aria-controls="perfil-firma" @onclick="() => CambiarSeccion(Seccion.Firma)">
+        <button type="button" data-vet-tutorial-view="perfil-firma" aria-pressed="@(_seccion == Seccion.Firma ? "true" : "false")" aria-controls="perfil-firma" @onclick="() => CambiarSeccion(Seccion.Firma)">
             <i class="bi bi-pen" aria-hidden="true"></i> Firma electrónica
         </button>
-        <button type="button" aria-pressed="@(_seccion == Seccion.Datos ? "true" : "false")" aria-controls="perfil-datos" @onclick="() => CambiarSeccion(Seccion.Datos)">
+        <button type="button" data-vet-tutorial-view="perfil-datos" aria-pressed="@(_seccion == Seccion.Datos ? "true" : "false")" aria-controls="perfil-datos" @onclick="() => CambiarSeccion(Seccion.Datos)">
             <i class="bi bi-person" aria-hidden="true"></i> Datos personales
         </button>
-        <button type="button" aria-pressed="@(_seccion == Seccion.Seguridad ? "true" : "false")" aria-controls="perfil-seguridad" @onclick="() => CambiarSeccion(Seccion.Seguridad)">
+        <button type="button" data-vet-tutorial-view="perfil-seguridad" aria-pressed="@(_seccion == Seccion.Seguridad ? "true" : "false")" aria-controls="perfil-seguridad" @onclick="() => CambiarSeccion(Seccion.Seguridad)">
             <i class="bi bi-lock" aria-hidden="true"></i> Seguridad
         </button>
-        <button type="button" aria-pressed="@(_seccion == Seccion.Documentos ? "true" : "false")" aria-controls="perfil-documentos" @onclick="AbrirDocumentosAsync">
+        <button type="button" data-vet-tutorial-view="perfil-documentos" aria-pressed="@(_seccion == Seccion.Documentos ? "true" : "false")" aria-controls="perfil-documentos" @onclick="AbrirDocumentosAsync">
             <i class="bi bi-image" aria-hidden="true"></i> Documentos
         </button>
     </nav>
@@ -128,7 +128,7 @@
             @if (_disponible)
             {
                 <div class="signature-actions-end">
-                    <button type="button" class="profile-button button-outline" disabled="@Ocupado" aria-expanded="@(_mostrarEditor ? "true" : "false")" aria-controls="editor-certificado"
+                    <button type="button" class="profile-button button-outline" disabled="@Ocupado" aria-expanded="@(_mostrarEditor ? "true" : "false")" aria-controls="editor-certificado" data-vet-tutorial-open="certificado"
                             @onclick="AlternarEditor">
                         <i class="bi bi-upload" aria-hidden="true"></i> @(_tieneCertificado ? "Reemplazar certificado" : "Registrar certificado")
                     </button>
@@ -142,7 +142,7 @@
             }
         </footer>
 
-        <section id="editor-certificado" class="certificate-editor" hidden="@(!_mostrarEditor || !_disponible)" aria-labelledby="titulo-editor">
+        <section data-vet-tutorial-panel="certificado" id="editor-certificado" class="certificate-editor" hidden="@(!_mostrarEditor || !_disponible)" aria-labelledby="titulo-editor">
             <h3 id="titulo-editor" tabindex="-1" @ref="_tituloEditor">@(_tieneCertificado ? "Reemplazar certificado" : "Registrar certificado")</h3>
             @if (_tieneCertificado)
             {
@@ -163,7 +163,7 @@
                     </button>
                 </div>
                 <div class="editor-actions">
-                    <button type="button" class="profile-button" @onclick="CerrarEditor">Cancelar</button>
+                    <button type="button" data-vet-tutorial-close="certificado" class="profile-button" @onclick="CerrarEditor">Cancelar</button>
                     <button type="button" class="profile-button button-primary" disabled="@(_archivo is null || _clave.Length == 0)" @onclick="GuardarAsync">
                         <i class="bi bi-check2" aria-hidden="true"></i> @(_guardando ? "Guardando…" : "Guardar certificado")
                     </button>

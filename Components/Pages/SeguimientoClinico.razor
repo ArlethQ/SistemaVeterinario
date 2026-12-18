@@ -60,9 +60,9 @@
         </div>
 
         <ul class="nav nav-tabs mb-3">
-            <li class="nav-item"><button class="nav-link @(_tab == "recordatorios" ? "active" : "")" @onclick='() => CambiarTabAsync("recordatorios")'><i class="bi bi-bell me-1"></i> Recordatorios (@_recordatorios.Count)</button></li>
-            <li class="nav-item"><button class="nav-link @(_tab == "alertas" ? "active" : "")" @onclick='() => CambiarTabAsync("alertas")'>Alertas quirúrgicas (@_alertas.Count)</button></li>
-            <li class="nav-item"><button class="nav-link @(_tab == "fallecidos" ? "active" : "")" @onclick='() => CambiarTabAsync("fallecidos")'>Fallecidos (@_fallecidos.Count)</button></li>
+            <li class="nav-item"><button type="button" data-vet-tutorial-view="seguimiento-recordatorios" class="nav-link @(_tab == "recordatorios" ? "active" : "")" @onclick='() => CambiarTabAsync("recordatorios")'><i class="bi bi-bell me-1"></i> Recordatorios (@_recordatorios.Count)</button></li>
+            <li class="nav-item"><button type="button" data-vet-tutorial-view="seguimiento-alertas" class="nav-link @(_tab == "alertas" ? "active" : "")" @onclick='() => CambiarTabAsync("alertas")'>Alertas quirúrgicas (@_alertas.Count)</button></li>
+            <li class="nav-item"><button type="button" data-vet-tutorial-view="seguimiento-fallecidos" class="nav-link @(_tab == "fallecidos" ? "active" : "")" @onclick='() => CambiarTabAsync("fallecidos")'>Fallecidos (@_fallecidos.Count)</button></li>
         </ul>
 
         <div class="card border-0 shadow-sm"><div class="table-responsive"><table class="table table-hover align-middle mb-0">

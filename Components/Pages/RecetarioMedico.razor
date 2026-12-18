@@ -88,7 +88,7 @@
             <!-- Columna Izquierda: Buscador Histórico de Recetas Emitidas -->
             <div class="col-lg-4">
             <div class="card shadow-sm border-0 h-100">
-                <div class="card-header consulta-registros fw-bold">
+                <div data-vet-tutorial-field="recetas-historial" class="card-header consulta-registros fw-bold">
                     <i class="bi bi-search me-1"></i>Buscador de Recetas por Fechas
                 </div>
                 <div class="card-body">
@@ -166,7 +166,7 @@
 
                     @if (Paciente != null && Nhcl > 0)
                     {
-                        <section class="border rounded p-3 mb-3">
+                        <section class="border rounded p-3 mb-3" data-vet-tutorial-field="receta-advertencias">
                             <h6 class="fw-bold">Advertencias de medicamentos de @Paciente.PacienteNombre</h6>
                             @if (_errorAdvertencias != null)
                             {
@@ -241,7 +241,7 @@
 
                     <!-- Formulario para agregar ítem a la receta -->
                     <div class="row g-2 mb-3 p-2 bg-light rounded border">
-                        <div class="col-md-4">
+                        <div class="col-md-4" data-vet-tutorial-field="receta-medicamento">
                             <label class="form-label small fw-semibold">Medicamento / Principio Activo / Presentación *</label>
                             <BuscadorMedicamentos Value="@_busquedaMedicamento" ValueChanged="CambiarBusquedaMedicamento"
                                                   Productos="@_catalogoEFact" Selected="SeleccionarMedicamento" />
@@ -252,7 +252,7 @@
                         </div>
                         <div class="col-md-3">
                             <label class="form-label small fw-semibold">Cant. y Presentación</label>
-                            <div class="input-group input-group-sm">
+                            <div class="input-group input-group-sm" data-vet-tutorial-field="receta-cantidad">
                                 <input type="number" min="1" step="1" class="form-control" style="max-width: 72px;" onkeydown="return event.key !== '-'"
                                        @bind="NuevoItem.Cantidad" @bind:after="ActualizarCantidadLetras" />
                                 <select class="form-select"
@@ -286,7 +286,7 @@
                         </div>
                         <div class="col-md-9">
                             <label class="form-label small fw-semibold">Indicaciones Posológicas para el Propietario (Dosis, Frecuencia y Duración) *</label>
-                            <input type="text" class="form-control form-control-sm" @bind="NuevoItem.Indicaciones"
+                            <input type="text" class="form-control form-control-sm" data-vet-tutorial-field="receta-indicaciones" @bind="NuevoItem.Indicaciones"
                                    placeholder="Ej: Administrar 1 comprimido vía oral cada 12 horas con alimento durante 7 días." />
                         </div>
                         <div class="col-md-3 d-flex align-items-end">
@@ -356,7 +356,7 @@
                                     }
                                 </div>
                                 <label class="form-label small fw-bold text-secondary mb-1">Indicaciones Generales y Signos de Alarma</label>
-                                <textarea class="form-control form-control-sm mb-2" rows="3" @bind="IndicacionesGenerales"
+                                <textarea class="form-control form-control-sm mb-2" rows="3" data-vet-tutorial-field="receta-generales" @bind="IndicacionesGenerales"
                                           placeholder="Cuidados adicionales en casa, dieta, collar isabelino, signos de alarma..."></textarea>
                                 <SaveButton class="btn btn-sm btn-outline-primary w-100" OnClick="GuardarIndicacionesGeneralesAsync">
                                     <i class="bi bi-floppy me-1"></i>Guardar Indicaciones Generales

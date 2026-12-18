@@ -102,17 +102,17 @@ else
     <!-- Pestañas de Sala de Recuperación -->
     <ul class="nav nav-tabs recuperacion-tabs mb-3 fw-semibold">
         <li class="nav-item">
-            <button class="nav-link @(tabActiva == 1 ? "active" : "")" @onclick="() => CambiarTab(1)">
+            <button type="button" data-vet-tutorial-view="recuperacion-1" class="nav-link @(tabActiva == 1 ? "active" : "")" @onclick="() => CambiarTab(1)">
                 1. Curva y Signos Vitales en Recuperación (@signosRecuperacion.Count)
             </button>
         </li>
         <li class="nav-item">
-            <button class="nav-link @(tabActiva == 2 ? "active" : "")" @onclick="() => CambiarTab(2)">
+            <button type="button" data-vet-tutorial-view="recuperacion-2" class="nav-link @(tabActiva == 2 ? "active" : "")" @onclick="() => CambiarTab(2)">
                 2. Fármacos, Líquidos Administrados/Eliminados y Notas
             </button>
         </li>
         <li class="nav-item">
-            <button class="nav-link @(tabActiva == 3 ? "active" : "")" @onclick="() => CambiarTab(3)">
+            <button type="button" data-vet-tutorial-view="recuperacion-3" class="nav-link @(tabActiva == 3 ? "active" : "")" @onclick="() => CambiarTab(3)">
                 3. Checklist de Entrega Post-Operatoria
             </button>
         </li>

@@ -36,7 +36,7 @@
 .triage-register-card>.card-header small { display:block; margin:3px 0 0 23px; color:#d7f5e7; font-size:.58rem; font-weight:400; }
 .triage-register-card .card-body { padding:12px; }
 .step-dot { width:17px; height:17px; display:inline-grid; place-items:center; margin-right:5px; border-radius:50%; color:#fff; background:#089158; font-size:.6rem; }
-.patient-search-tabs { display:grid; grid-template-columns:repeat(3,1fr); margin-bottom:6px; border-bottom:1px solid #d9e5ef; }
+.patient-search-tabs { display:grid; grid-template-columns:1fr; margin-bottom:6px; border-bottom:1px solid #d9e5ef; }
 .patient-search-tabs span { padding:6px; color:#536b87; font-size:.59rem; text-align:center; }
 .patient-search-tabs .active { color:#075fcb; background:#eaf4ff; border-bottom:2px solid #1477dd; font-weight:700; }
 .triage-register-card .list-group-item { border-color:#e1eaf2; font-size:.66rem; }

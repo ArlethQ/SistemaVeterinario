@@ -32,7 +32,7 @@
                 {
                     <a class="btn btn-outline-primary btn-sm text-nowrap" href="@($"/programacion/clinica?medico={_medicoAgenda}")">Registrar turnos</a>
                 }
-                <button type="button" class="btn btn-primary btn-sm text-nowrap" @onclick="AbrirModalAgendamientoCirugia">
+                <button type="button" data-vet-tutorial-open="cirugia" class="btn btn-primary btn-sm text-nowrap" @onclick="AbrirModalAgendamientoCirugia">
                     <i class="bi bi-scissors me-1"></i>Agendamiento cirugía
                 </button>
                 <button class="btn btn-outline-danger btn-sm app-doc-action app-doc-pdf text-nowrap" @onclick="ExportarPdfAgendaAsync">
@@ -123,9 +123,9 @@
     </div>
 
     <nav class="agenda-tabs mb-3">
-        <button class="@(_vistaAgenda == "agenda" ? "active" : "")" @onclick='() => _vistaAgenda = "agenda"'>Agenda semanal</button>
-        <button class="@(_vistaAgenda == "tabla" ? "active" : "")" @onclick='() => _vistaAgenda = "tabla"'>Citas programadas <span>@_citas.Count</span></button>
-        <button class="@(_vistaAgenda == "historial" ? "active" : "")" @onclick="AbrirHistorialAsync">Historial y filtros</button>
+        <button type="button" data-vet-tutorial-view="agenda-semanal" class="@(_vistaAgenda == "agenda" ? "active" : "")" @onclick='() => _vistaAgenda = "agenda"'>Agenda semanal</button>
+        <button type="button" data-vet-tutorial-view="agenda-programadas" class="@(_vistaAgenda == "tabla" ? "active" : "")" @onclick='() => _vistaAgenda = "tabla"'>Citas programadas <span>@_citas.Count</span></button>
+        <button type="button" data-vet-tutorial-view="agenda-historial" class="@(_vistaAgenda == "historial" ? "active" : "")" @onclick="AbrirHistorialAsync">Historial y filtros</button>
     </nav>
 
     @if (_vistaAgenda == "agenda" && !_cargandoInicial)
@@ -410,11 +410,12 @@
         </section>
     }
 
+        <button type="button" hidden data-vet-tutorial-preview data-vet-tutorial-open="cita" @onclick="AbrirCitaTutorial"></button>
         @if (_mostrarFormularioCita)
     {
         <div class="appointment-drawer-backdrop" @onclick="CerrarFormularioCita"></div>
-        <aside class="appointment-drawer">
-            <header><div><small>NUEVA CITA</small><h5>Agendar cita médica</h5></div><button @onclick="CerrarFormularioCita">✕</button></header>
+        <aside data-vet-tutorial-panel="cita" class="appointment-drawer">
+            <header><div><small>NUEVA CITA</small><h5>Agendar cita médica</h5></div><button type="button" data-vet-tutorial-close="cita" @onclick="CerrarFormularioCita">✕</button></header>
             <div class="appointment-form">
                 @if (!string.IsNullOrEmpty(_errorFormulario))
                 {
@@ -430,7 +431,8 @@
                         </div>
                     </div>
                 }
-                <BorradorRegistro T="CitaMedicaDto" @ref="_borradorCita" Modelo="_nuevaCita" ModeloChanged="RestaurarCitaBorradorAsync" Clave="cita/nueva" />
+                @if (!_vistaPreviaCitaTutorial) { <BorradorRegistro T="CitaMedicaDto" @ref="_borradorCita" Modelo="_nuevaCita" ModeloChanged="RestaurarCitaBorradorAsync" Clave="cita/nueva" /> }
+                else { <div class="alert alert-info small">Vista previa del tutorial. No se reservará ningún horario.</div> }
 <SaveForm Model="_nuevaCita" OnValidSubmit="GuardarCitaAsync">
                     <DataAnnotationsValidator />
                     <div class="d-flex justify-content-between align-items-center mb-1">
@@ -441,7 +443,7 @@
                         </button>
                     </div>
                     <label>Paciente existente</label>
-                    <select class="form-select" value="@_nuevaCita.CiNhcl" @onchange="AutocompletarPacienteCita"><option value="0">Buscar por NHCL, nombre o propietario...</option>@foreach(var p in _pacientes){<option value="@p.MasNhcl">#<FolioEmpresa Entidad="NHCL" Id="@p.MasNhcl" /> — @p.MasNombre (@p.ClienteNombre)</option>}</select>
+                    <select class="form-select" data-vet-tutorial-field="paciente" value="@_nuevaCita.CiNhcl" @onchange="AutocompletarPacienteCita"><option value="0">Buscar por NHCL, nombre o propietario...</option>@foreach(var p in _pacientes){<option value="@p.MasNhcl">#<FolioEmpresa Entidad="NHCL" Id="@p.MasNhcl" /> — @p.MasNombre (@p.ClienteNombre)</option>}</select>
                     @if (_nuevaCita.CiNhcl > 0)
                     {
                         <div class="drawer-patient"><span class="appointment-photo">@if(!string.IsNullOrEmpty(ObtenerFotoPaciente(_nuevaCita.CiNhcl))){<img src="@ObtenerFotoPaciente(_nuevaCita.CiNhcl)" alt="Foto"/>}else{<b>@Iniciales(_nuevaCita.CiNombreMas)</b>}</span><div><strong>@_nuevaCita.CiNombreMas (#<FolioEmpresa Entidad="NHCL" Id="@(_nuevaCita.CiNhcl)" />)</strong><small>Propietario: @_nuevaCita.CiNombre</small></div></div>
@@ -450,7 +452,7 @@
                     <div class="row g-2">
                         <div class="col-12">
                             <label>Modalidad de atención</label>
-                            <select class="form-select" @bind="_nuevaCita.CiModalidad">
+                            <select class="form-select" data-vet-tutorial-field="modalidad" @bind="_nuevaCita.CiModalidad">
                                 <option value="PRESENCIAL">Consultorio físico</option>
                                 <option value="ONLINE">En línea (Online)</option>
                                 <option value="DOMICILIO">A domicilio</option>
@@ -458,7 +460,7 @@
                         </div>
                         <div class="col-12"><label>Motivo / Observaciones</label><InputTextArea class="form-control" rows="3" @bind-Value="_nuevaCita.CiObservacion" /></div>
                     </div>
-                    <div class="drawer-actions"><button type="button" class="btn btn-secondary" @onclick="CerrarFormularioCita">Cancelar</button><SaveButton Type="submit" Disabled="_guardandoCita" class="btn btn-primary">@(_guardandoCita ? "Guardando..." : "Guardar cita")</SaveButton></div>
+                    <div class="drawer-actions"><button type="button" class="btn btn-secondary" @onclick="CerrarFormularioCita">Cancelar</button><SaveButton Type="submit" Disabled="@(_guardandoCita || _vistaPreviaCitaTutorial)" class="btn btn-primary">@(_guardandoCita ? "Guardando..." : "Guardar cita")</SaveButton></div>
                 </SaveForm>
             </div>
         </aside>
@@ -705,7 +707,8 @@
                     <span class="badge bg-dark">Hora Seleccionada: @_nuevaCita.CiHora</span>
                 </div>
                 <div class="card-body">
-                    <BorradorRegistro T="CitaMedicaDto" @ref="_borradorCita" Modelo="_nuevaCita" ModeloChanged="RestaurarCitaBorradorAsync" Clave="cita/nueva" />
+                    @if (!_vistaPreviaCitaTutorial) { <BorradorRegistro T="CitaMedicaDto" @ref="_borradorCita" Modelo="_nuevaCita" ModeloChanged="RestaurarCitaBorradorAsync" Clave="cita/nueva" /> }
+                else { <div class="alert alert-info small">Vista previa del tutorial. No se reservará ningún horario.</div> }
 <SaveForm Model="_nuevaCita" OnValidSubmit="GuardarCitaAsync">
                         <DataAnnotationsValidator />
                         <div class="row g-2">
@@ -861,7 +864,7 @@
 @if (_mostrarModalAgendamientoCirugia)
 {
     <div class="modal-backdrop fade show" style="z-index: 1050;" @onclick="CerrarModalAgendamientoCirugia"></div>
-    <div class="modal fade show d-block" tabindex="-1" role="dialog" style="z-index: 1055;">
+    <div data-vet-tutorial-panel="cirugia" class="modal fade show d-block" tabindex="-1" role="dialog" style="z-index: 1055;">
         <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable" style="max-width: 1220px; width: 95vw;">
             <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
                 <div class="modal-header text-white py-3 px-4 border-0" style="background: linear-gradient(135deg, #0b5ed7 0%, #0a4299 100%);">
@@ -874,7 +877,7 @@
                             <small class="text-white-50">Elija la sucursal, médico, paciente y horario disponible para programar la cirugía.</small>
                         </div>
                     </div>
-                    <button type="button" class="btn-close btn-close-white" aria-label="Cerrar" @onclick="CerrarModalAgendamientoCirugia"></button>
+                    <button type="button" data-vet-tutorial-close="cirugia" class="btn-close btn-close-white" aria-label="Cerrar" @onclick="CerrarModalAgendamientoCirugia"></button>
                 </div>
                 <div class="modal-body p-4 bg-light">
                     <ProgramacionClinica ModoModal="true"
@@ -1159,6 +1162,14 @@
         }
     }
 
+    private bool _vistaPreviaCitaTutorial;
+    private void AbrirCitaTutorial()
+    {
+        if (_mostrarFormularioCita) return;
+        _vistaPreviaCitaTutorial = true;
+        PrepararFormularioCita(_fechaAgenda, "");
+    }
+
     private void AbrirFormularioCita()
     {
         if (_sucursalAgenda > 0 && _medicoAgenda > 0 && !_cargandoInicial)
@@ -1235,7 +1246,7 @@
         return 2;
     }
 
-    private void CerrarFormularioCita() => _mostrarFormularioCita = false;
+    private void CerrarFormularioCita() { _mostrarFormularioCita = false; _vistaPreviaCitaTutorial = false; }
     private void AbrirModalNuevoPaciente() => _mostrarModalNuevoPaciente = true;
     private void CerrarModalNuevoPaciente() => _mostrarModalNuevoPaciente = false;
 
@@ -1651,6 +1662,7 @@
 
     private async Task GuardarCitaAsync()
     {
+        if (_vistaPreviaCitaTutorial) return;
         if (_borradorCita?.PendientePorResolver == true) return;
         if (_guardandoCita)
             return;

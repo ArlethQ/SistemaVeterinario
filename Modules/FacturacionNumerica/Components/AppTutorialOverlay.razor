@@ -137,6 +137,7 @@
     [Parameter] public TutorialDefinition? Definition { get; set; }
     [Parameter] public bool Visible { get; set; }
     [Parameter] public EventCallback<TutorialCloseResult> OnClosed { get; set; }
+    [Parameter] public EventCallback<TutorialStep> OnPreparingStep { get; set; }
 
     private int _displayedStepIndex;
     private int _pendingStepIndex = -1;
@@ -208,11 +209,21 @@
         }
     }
 
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    public ValueTask DisposeAsync()
+    {
+        _measurementVersion++;
+        return ValueTask.CompletedTask;
+    }
 
     private async Task MedirPasoActualAsync(int stepIndex, TutorialStep step, long measurementVersion)
     {
         TutorialTargetMetrics? targetMetrics = null;
+
+        if (OnPreparingStep.HasDelegate)
+        {
+            await OnPreparingStep.InvokeAsync(step);
+            if (measurementVersion != _measurementVersion) return;
+        }
 
         if (!HasTargetSelector(step))
         {

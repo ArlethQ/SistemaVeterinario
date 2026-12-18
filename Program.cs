@@ -121,6 +121,7 @@ builder.Services.AddScoped<RecordatorioService>();
 builder.Services.AddScoped<BorradorRegistroService>();
 builder.Services.AddHostedService<RecordatorioCorreoWorker>();
 builder.Services.AddScoped<SessionStateService>();
+builder.Services.AddScoped<TutorialesVeterinariaService>();
 builder.Services.AddScoped<VeterinariaAuthenticationStateProvider>();
 builder.Services.AddScoped<AuthenticationStateProvider>(sp =>
     sp.GetRequiredService<VeterinariaAuthenticationStateProvider>());

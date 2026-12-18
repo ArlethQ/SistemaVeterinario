@@ -43,7 +43,7 @@
     {
         <div class="card shadow-sm border-0 mb-3">
             <div class="card-header bg-white d-flex justify-content-between align-items-center">
-                <h6 class="mb-0 fw-bold text-primary">1. Seleccionar paciente</h6>
+                <h6 data-vet-tutorial-field="receta-sin-paciente" class="mb-0 fw-bold text-primary">1. Seleccionar paciente</h6>
                 @if (cabecera.IdFicha > 0)
                 {
                     <span class="badge text-bg-success">Receta externa #<FolioEmpresa Entidad="RECETA" Id="@cabecera.IdFicha" /> · Serial @cabecera.Serial</span>
@@ -87,19 +87,23 @@
             </div>
         </div>
 
-        @if (paciente is not null || cabecera.Nhcl > 0)
+        <button type="button" hidden data-vet-tutorial-preview data-vet-tutorial-open="receta-sin" @onclick="AbrirRecetaTutorial"></button>
+        @if (paciente is not null || cabecera.Nhcl > 0 || _vistaPreviaTutorial)
         {
-            <ResumenPacienteClinico Nhcl="@cabecera.Nhcl" EtiquetaHistoria="Historia (NHCL)"
+            <div data-vet-tutorial-panel="receta-sin">
+            @if (_vistaPreviaTutorial) { <button type="button" hidden data-vet-tutorial-close="receta-sin" @onclick="CerrarRecetaTutorial"></button><div class="alert alert-info small">Vista previa del tutorial, sin paciente ni receta guardada.</div> }
+            <fieldset disabled="@_vistaPreviaTutorial" class="border-0 p-0 m-0 w-100">
+            @if (!_vistaPreviaTutorial) { <ResumenPacienteClinico Nhcl="@cabecera.Nhcl" EtiquetaHistoria="Historia (NHCL)"
                                    Propietario="@cabecera.Cliente" Paciente="@cabecera.Paciente" Especie="@paciente?.Especie"
                                    EtiquetaEstado="Origen" IconoEstado="bi-info-circle">
                 <DetallePropietario><small>Cédula: @cabecera.Cedula · Tel.: @cabecera.Telefonos</small></DetallePropietario>
                 <Estado><strong>@(paciente?.Tipo ?? "Sin registrar")</strong></Estado>
-            </ResumenPacienteClinico>
+            </ResumenPacienteClinico> }
 
             <div class="card shadow-sm border-0 mb-3">
                 <div class="card-header consulta-seccion-datos"><h6 class="mb-0 fw-bold text-primary">2. Encabezado de la receta</h6></div>
                 <div class="card-body row g-3">
-                    <BorradorRegistro T="RecetaExternaCabeceraDto" @ref="_borradorReceta" Modelo="cabecera" ModeloChanged="RestaurarCabeceraBorradorAsync" Clave="@($"receta-externa/{cabecera.IdFicha}")" />
+                    @if (!_vistaPreviaTutorial) { <BorradorRegistro T="RecetaExternaCabeceraDto" @ref="_borradorReceta" Modelo="cabecera" ModeloChanged="RestaurarCabeceraBorradorAsync" Clave="@($"receta-externa/{cabecera.IdFicha}")" /> }
                 <div class="col-md-3"><label class="form-label fw-semibold">Fecha de emisión *</label><input type="date" class="form-control" @bind="cabecera.Fecha" /></div>
                     <div class="col-md-9"><label class="form-label fw-semibold">Motivo de la receta *</label><input class="form-control" maxlength="500" @bind="cabecera.Motivo" @bind:event="oninput" /></div>
                     <div class="col-12"><label class="form-label fw-semibold">Indicaciones generales</label><textarea class="form-control" rows="3" maxlength="4000" @bind="cabecera.IndicacionesGenerales" @bind:event="oninput"></textarea></div>
@@ -107,7 +111,7 @@
                 <div class="card-footer bg-white text-end"><SaveButton class="btn btn-success fw-semibold" Disabled="@guardando" OnClick="GuardarCabeceraAsync">@(guardando ? "Guardando..." : cabecera.IdFicha > 0 ? "Actualizar encabezado" : "Crear receta")</SaveButton></div>
             </div>
 
-            @if (cabecera.IdFicha > 0)
+            @if (cabecera.IdFicha > 0 || _vistaPreviaTutorial)
             {
                 <div class="row g-3">
                     <div class="col-lg-5">
@@ -149,7 +153,7 @@
 
                     <div class="col-lg-7">
                         <div class="card shadow-sm border-0 h-100">
-                            <div class="card-header consulta-seccion-medicamentos d-flex justify-content-between align-items-center">
+                            <div data-vet-tutorial-field="receta-sin-medicamentos" class="card-header consulta-seccion-medicamentos d-flex justify-content-between align-items-center">
                                 <h6 class="mb-0 fw-bold text-primary">4. Medicamentos *</h6>
                                 @if (cabecera.IdOrden > 0)
                                 {
@@ -203,11 +207,16 @@
                     </div>
                 </div>
             }
+            </fieldset>
+            </div>
         }
     }
 </div>
 
 @code {
+    private bool _vistaPreviaTutorial;
+    private void AbrirRecetaTutorial(){ if (paciente is null && cabecera.Nhcl <= 0) _vistaPreviaTutorial = true; }
+    private void CerrarRecetaTutorial() => _vistaPreviaTutorial = false;
     private BorradorRegistro<RecetaExternaCabeceraDto>? _borradorReceta;
     private EnviarRecetaCorreo? _envioCorreoReceta;
 
@@ -341,6 +350,7 @@
 
     private async Task GuardarCabeceraAsync()
     {
+        if (_vistaPreviaTutorial) return;
         if (_borradorReceta?.PendientePorResolver == true) return;
 
         guardando = true;
@@ -395,6 +405,7 @@
 
     private async Task AgregarDiagnosticoAsync()
     {
+        if (_vistaPreviaTutorial) return;
         nuevoDiagnostico.Nhcl = cabecera.Nhcl;
         var r = await ConsultaService.AgregarDiagnosticoRecetaExternaAsync(cabecera.IdFicha, nuevoDiagnostico, cabecera.Serial);
         esError = !r.Ok; mensaje = r.Ok ? "Diagnóstico agregado." : r.Mensaje ?? "No se pudo agregar.";
@@ -422,6 +433,7 @@
 
     private async Task AgregarMedicamentoAsync()
     {
+        if (_vistaPreviaTutorial) return;
         if (!int.TryParse(nuevoMedicamento.CodigoProd, out var idProducto) || idProducto <= 0)
         {
             esError = true;

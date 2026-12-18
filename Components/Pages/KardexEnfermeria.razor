@@ -93,12 +93,12 @@
 <!-- PESTAÑAS: 1. INGRESOS Y REGISTRO | 2. SÁBANA DE IMPRESIÓN 5 DÍAS -->
 <ul class="nav nav-tabs kardex-tabs">
     <li class="nav-item">
-        <button class="nav-link @(_tabActiva == 0 ? "active fw-bold" : "")" @onclick="() => CambiarTabAsync(0)">
+        <button type="button" data-vet-tutorial-view="kardex-0" class="nav-link @(_tabActiva == 0 ? "active fw-bold" : "")" @onclick="() => CambiarTabAsync(0)">
             <i class="bi bi-capsule" aria-hidden="true"></i> 1. Ingresos y Administración de Medicamentos (@_registros.Count)
         </button>
     </li>
     <li class="nav-item">
-        <button class="nav-link @(_tabActiva == 1 ? "active fw-bold" : "")" @onclick="() => CambiarTabAsync(1)">
+        <button type="button" data-vet-tutorial-view="kardex-1" class="nav-link @(_tabActiva == 1 ? "active fw-bold" : "")" @onclick="() => CambiarTabAsync(1)">
             <i class="bi bi-calendar3" aria-hidden="true"></i> 2. Sábana Kardex 5 Días / Vista de Impresión (@_sabana.Count fármacos)
         </button>
     </li>

@@ -126,12 +126,12 @@
                     <!-- Selector de vista: áreas individuales y perfiles de laboratorio -->
                     <div class="btn-group btn-group-sm w-100 mb-2" role="group" aria-label="Modo de selección de laboratorio">
                         <button type="button"
-                                class="btn @(VistaCatalogo == "AREAS" ? "btn-primary fw-semibold" : "btn-outline-primary")"
+                                data-vet-tutorial-view="laboratorio-areas" aria-pressed="@(VistaCatalogo == "AREAS" ? "true" : "false")" class="btn @(VistaCatalogo == "AREAS" ? "btn-primary fw-semibold" : "btn-outline-primary")"
                                 @onclick='() => VistaCatalogo = "AREAS"'>
                             <i class="bi bi-grid-3x3-gap me-1"></i>Por Áreas
                         </button>
                         <button type="button"
-                                class="btn @(VistaCatalogo == "COMBOS" ? "btn-primary fw-semibold" : "btn-outline-primary")"
+                                data-vet-tutorial-view="laboratorio-combos" aria-pressed="@(VistaCatalogo == "COMBOS" ? "true" : "false")" class="btn @(VistaCatalogo == "COMBOS" ? "btn-primary fw-semibold" : "btn-outline-primary")"
                                 @onclick='() => VistaCatalogo = "COMBOS"'>
                             <i class="bi bi-collection me-1"></i>Perfiles (@PerfilesLaboratorio.Count)
                         </button>
@@ -188,7 +188,7 @@
                             }
                         </div>
 
-                        <button class="btn btn-sm btn-primary w-100" @onclick="AgregarPruebasSeleccionadasAsync" disabled="@(CargandoInicial || !CatalogoPruebas.Any(x => x.Seleccionado))">
+                        <button class="btn btn-sm btn-primary w-100" data-vet-tutorial-field="laboratorio-agregar" @onclick="AgregarPruebasSeleccionadasAsync" disabled="@(CargandoInicial || !CatalogoPruebas.Any(x => x.Seleccionado))">
                             <i class="bi bi-plus-circle-fill me-1"></i>Agregar Pruebas Seleccionadas a la Orden (@CatalogoPruebas.Count(x => x.Seleccionado))
                         </button>
                     }
@@ -201,7 +201,7 @@
                                 <input type="text" class="form-control" placeholder="Buscar perfil o examen..."
                                        @bind="FiltroCombo" @bind:event="oninput" />
                             </div>
-                            <button type="button" class="btn btn-sm btn-success text-nowrap fw-semibold" @onclick="AbrirModalNuevoComboAsync">
+                            <button type="button" data-vet-tutorial-open="laboratorio-perfil" class="btn btn-sm btn-success text-nowrap fw-semibold" @onclick="AbrirModalNuevoComboAsync">
                                 <i class="bi bi-plus-lg me-1"></i>Nuevo perfil
                             </button>
                         </div>
@@ -370,7 +370,7 @@
 
 @if (_mostrarModalCombo)
 {
-    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(15, 23, 42, 0.55); z-index: 1090;" role="dialog" aria-modal="true">
+    <div data-vet-tutorial-panel="laboratorio-perfil" class="modal fade show d-block" tabindex="-1" style="background-color: rgba(15, 23, 42, 0.55); z-index: 1090;" role="dialog" aria-modal="true">
         <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
             <div class="modal-content border-0 shadow-lg">
                 <div class="modal-header bg-primary text-white py-2 px-3">
@@ -378,7 +378,7 @@
                         <i class="bi bi-collection-fill me-2"></i>
                         @(_comboEditId > 0 ? "Editar perfil de laboratorio" : "Nuevo perfil de laboratorio")
                     </h6>
-                    <button type="button" class="btn-close btn-close-white btn-sm" disabled="@_guardandoCombo" @onclick="CerrarModalCombo" aria-label="Cerrar"></button>
+                    <button type="button" data-vet-tutorial-close="laboratorio-perfil" class="btn-close btn-close-white btn-sm" disabled="@_guardandoCombo" @onclick="CerrarModalCombo" aria-label="Cerrar"></button>
                 </div>
                 <div class="modal-body p-3">
                     @if (!string.IsNullOrEmpty(_errorModalCombo))
@@ -390,7 +390,7 @@
 
                     <div class="row g-2 mb-3">
                         <div class="col-md-6">
-                            <label class="form-label small fw-semibold mb-1">Nombre del perfil *</label>
+                            <label data-vet-tutorial-field="laboratorio-perfil-nombre" class="form-label small fw-semibold mb-1">Nombre del perfil *</label>
                             <input type="text" class="form-control form-control-sm" maxlength="150"
                                    @bind="_comboNombre" placeholder="Ej. Perfil preoperatorio, perfil renal" />
                         </div>

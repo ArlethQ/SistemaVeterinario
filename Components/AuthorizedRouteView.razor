@@ -15,7 +15,9 @@
 else if (_rutaVisible is { } rutaVisible)
 {
     <CascadingValue Value="_permisos">
-        <RouteView RouteData="rutaVisible" DefaultLayout="LayoutParaPagina(rutaVisible.PageType)" />
+        <CascadingValue Name="RutaTutorialVeterinaria" Value="@_rutaTutorial">
+            <RouteView RouteData="rutaVisible" DefaultLayout="LayoutParaPagina(rutaVisible.PageType)" />
+        </CascadingValue>
     </CascadingValue>
 }
 else if (!_autenticado)
@@ -53,6 +55,7 @@ else
     private bool _verificacionInicial = true;
     private RouteData? _rutaVisible;
     private bool _autenticado;
+    private string? _rutaTutorial;
     private bool _errorPermisos;
     private PermisosNavegacion _permisos = new(0, []);
     private DotNetObjectReference<AuthorizedRouteView>? _referenciaSesion;
@@ -136,6 +139,7 @@ else
         _rutaVisible = esPublica || (permisos.Permite(ruta) && CumpleRolesDePagina(destino.PageType))
             ? destino
             : null;
+        _rutaTutorial = _rutaVisible is not null && !esPublica ? ruta : null;
         _verificacionInicial = false;
     }
 

@@ -104,10 +104,10 @@
         </div>
     }
     <nav class="nav nav-tabs trans-pestanas" aria-label="Secciones de transfusiones">
-        <button type="button" class="nav-link @(!_mostrarHistorial ? "active" : "")"
+        <button type="button" data-vet-tutorial-view="transfusion-ficha" class="nav-link @(!_mostrarHistorial ? "active" : "")"
                 aria-pressed="@(!_mostrarHistorial ? "true" : "false")" aria-controls="panel-trans-ficha"
                 @onclick="() => _mostrarHistorial = false">Ficha de transfusión</button>
-        <button type="button" class="nav-link @(_mostrarHistorial ? "active" : "")"
+        <button type="button" data-vet-tutorial-view="transfusion-historial" class="nav-link @(_mostrarHistorial ? "active" : "")"
                 aria-pressed="@(_mostrarHistorial ? "true" : "false")" aria-controls="panel-trans-historial"
                 @onclick="() => _mostrarHistorial = true">Historial</button>
     </nav>

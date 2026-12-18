@@ -92,7 +92,7 @@
                         }
                         @if (PuedeEditarCatalogo)
                         {
-                            <button class="btn btn-sm btn-primary" @onclick="AbrirNuevoModal">+ Nuevo registro</button>
+                            <button type="button" data-vet-tutorial-open="catalogo" class="btn btn-sm btn-primary" @onclick="AbrirNuevoModal">+ Nuevo registro</button>
                         }
                     </div>
                 </div>
@@ -485,12 +485,12 @@
         }
         @if (_mostrarModalEdicion && PuedeEditarCatalogo)
         {
-            <div class="modal fade show d-block" style="background-color: rgba(0,0,0,0.5);" tabindex="-1" role="dialog" aria-modal="true">
+            <div data-vet-tutorial-panel="catalogo" class="modal fade show d-block" style="background-color: rgba(0,0,0,0.5);" tabindex="-1" role="dialog" aria-modal="true">
                 <div class="modal-dialog modal-lg modal-dialog-scrollable modal-dialog-centered">
                     <div class="modal-content shadow">
                         <div class="modal-header bg-light">
                             <h5 class="modal-title mb-0">@(_edit.Id > 0 ? "Editar registro" : "Nuevo registro")</h5>
-                            <button type="button" class="btn-close" @onclick="CerrarModalEdicion" disabled="@_guardando"></button>
+                            <button type="button" data-vet-tutorial-close="catalogo" class="btn-close" @onclick="CerrarModalEdicion" disabled="@_guardando"></button>
                         </div>
                         <div class="modal-body">
                             @{
@@ -504,7 +504,7 @@
                                 </div>
                             }
                             <label class="form-label small fw-semibold">Descripción</label>
-                            <input class="form-control mb-2" maxlength="300" @bind="_edit.Descripcion" @bind:event="oninput" disabled="@esConsultaDefaultEdit" />
+                            <input class="form-control mb-2" maxlength="300" data-vet-tutorial-field="descripcion" @bind="_edit.Descripcion" @bind:event="oninput" disabled="@esConsultaDefaultEdit" />
                             @if (_tipo == "productos")
                             {
                                 <div class="row g-2 mb-2">

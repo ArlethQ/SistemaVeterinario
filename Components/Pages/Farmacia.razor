@@ -80,19 +80,19 @@
 
     <nav class="nav nav-tabs mb-3" aria-label="Secciones de farmacia">
         <button type="button"
-                class="nav-link @(_tabActiva == "recetas" ? "active" : null)" aria-pressed="@(_tabActiva == "recetas")"
+                class="nav-link @(_tabActiva == "recetas" ? "active" : null)" data-vet-tutorial-view="farmacia-recetas" aria-pressed="@(_tabActiva == "recetas")"
                 @onclick='() => _tabActiva = "recetas"'>
             <i class="ri-file-list-3-line me-1"></i>Recetas de anamnesis
             <span class="badge @(_tabActiva == "recetas" ? "bg-white text-primary" : "bg-warning text-dark") ms-1">@TotalRecetasSoapPendientes</span>
         </button>
         <button type="button"
-                class="nav-link @(_tabActiva == "cola" ? "active" : null)" aria-pressed="@(_tabActiva == "cola")"
+                class="nav-link @(_tabActiva == "cola" ? "active" : null)" data-vet-tutorial-view="farmacia-cola" aria-pressed="@(_tabActiva == "cola")"
                 @onclick='() => _tabActiva = "cola"'>
             <i class="ri-list-check-2 me-1"></i>Hospitalización y quirófano
             <span class="badge @(_tabActiva == "cola" ? "bg-white text-primary" : "bg-warning text-dark") ms-1">@TotalHospitalizacionQuirofanoPendientes</span>
         </button>
         <button type="button"
-                class="nav-link @(_tabActiva == "venta" ? "active" : null)" aria-pressed="@(_tabActiva == "venta")"
+                class="nav-link @(_tabActiva == "venta" ? "active" : null)" data-vet-tutorial-view="farmacia-venta" aria-pressed="@(_tabActiva == "venta")"
                 @onclick='() => _tabActiva = "venta"'>
             <i class="ri-shopping-bag-3-line me-1"></i>Venta de mostrador
             @if (_lineasVenta.Count > 0)
@@ -101,7 +101,7 @@
             }
         </button>
         <button type="button"
-                class="nav-link @(_tabActiva == "stock" ? "active" : null)" aria-pressed="@(_tabActiva == "stock")"
+                class="nav-link @(_tabActiva == "stock" ? "active" : null)" data-vet-tutorial-view="farmacia-stock" aria-pressed="@(_tabActiva == "stock")"
                 @onclick='() => _tabActiva = "stock"'>
             <i class="ri-store-2-line me-1"></i>Stock físico y reservado
             <span class="badge @(_tabActiva == "stock" ? "bg-white text-primary" : "bg-secondary") ms-1">@_stockDetallado.Count</span>
@@ -119,7 +119,7 @@
                         <div class="input-group input-group-sm">
                             <span class="input-group-text bg-light"><i class="ri-search-line"></i></span>
                             <input type="text" class="form-control" placeholder="Orden, NHCL, paciente, propietario, médico o medicamento recetado..."
-                                   @bind="_filtroRecetasSoap" @bind:event="oninput" />
+                                   data-vet-tutorial-field="farmacia-receta-buscar" @bind="_filtroRecetasSoap" @bind:event="oninput" />
                             @if (!string.IsNullOrWhiteSpace(_filtroRecetasSoap))
                             {
                                 <button type="button" class="btn btn-outline-secondary" @onclick="() => _filtroRecetasSoap = string.Empty">×</button>
@@ -257,7 +257,7 @@
                         <div class="input-group input-group-sm">
                             <span class="input-group-text bg-light"><i class="ri-search-line"></i></span>
                             <input type="text" class="form-control" placeholder="Orden, NHCL, mascota, tutor, medicamento, bodega o veterinario..."
-                                   @bind="_filtroCola" @bind:event="oninput" />
+                                   data-vet-tutorial-field="farmacia-cola-buscar" @bind="_filtroCola" @bind:event="oninput" />
                             @if (!string.IsNullOrWhiteSpace(_filtroCola))
                             {
                                 <button type="button" class="btn btn-outline-secondary" @onclick="() => _filtroCola = string.Empty">×</button>
@@ -701,7 +701,7 @@
                 <div class="input-group input-group-sm" style="max-width: 340px;">
                     <span class="input-group-text bg-light"><i class="ri-search-line"></i></span>
                     <input type="text" class="form-control" placeholder="Filtrar producto, código o bodega..."
-                           @bind="_filtroStockSede" @bind:event="oninput" />
+                           data-vet-tutorial-field="farmacia-stock-buscar" @bind="_filtroStockSede" @bind:event="oninput" />
                 </div>
             </div>
             <div class="card-body p-0">

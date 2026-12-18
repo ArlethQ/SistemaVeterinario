@@ -258,7 +258,7 @@
             <!-- 1. MATRIZ DE FECHAS Y SIGNOS VITALES (9 DÍAS / 18 TURNOS) -->
             <div class="card signos-panel mb-3" @key="@($"signos_{_form.NumFormulario}")">
                 <div class="card-header signos-section">
-                    <span class="fw-bold small">1. CUADRO DE SIGNOS VITALES (HOJA #@_form.NumFormulario — 9 DÍAS AM/PM)</span>
+                    <span data-vet-tutorial-field="signos-vitales" class="fw-bold small">1. CUADRO DE SIGNOS VITALES (HOJA #@_form.NumFormulario — 9 DÍAS AM/PM)</span>
                 </div>
                 <div class="table-responsive">
                     <table class="table table-bordered table-sm align-middle mb-0 text-center" style="font-size: 0.78rem;">
@@ -370,7 +370,7 @@
                 <div class="col-lg-6">
                     <div class="card signos-panel h-100" @key="@($"balance_{_form.NumFormulario}")">
                         <div class="card-header signos-section">
-                            <span class="fw-bold small">2. BALANCE HÍDRICO DIARIO — HOJA #@_form.NumFormulario (cc / ml)</span>
+                            <span data-vet-tutorial-field="signos-balance" class="fw-bold small">2. BALANCE HÍDRICO DIARIO — HOJA #@_form.NumFormulario (cc / ml)</span>
                         </div>
                         <div class="table-responsive">
                             <table class="table table-bordered table-sm align-middle mb-0 text-center" style="font-size: 0.78rem;">
@@ -450,7 +450,7 @@
                 <div class="col-lg-6">
                     <div class="card signos-panel h-100" @key="@($"mediciones_{_form.NumFormulario}")">
                         <div class="card-header signos-section">
-                            <span class="fw-bold small">3. MEDICIONES Y CUIDADOS DIARIOS — HOJA #@_form.NumFormulario</span>
+                            <span data-vet-tutorial-field="signos-cuidados" class="fw-bold small">3. MEDICIONES Y CUIDADOS DIARIOS — HOJA #@_form.NumFormulario</span>
                         </div>
                         <div class="table-responsive">
                             <table class="table table-bordered table-sm align-middle mb-0 text-center" style="font-size: 0.78rem;">

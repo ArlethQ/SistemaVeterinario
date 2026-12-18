@@ -7,8 +7,10 @@
 @inject NotificacionClinicaHub NotificacionHub
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject TutorialesVeterinariaService Tutoriales
+@using Simetric.Components
 
-<div class="page @(_sidebarCollapsed ? "sidebar-collapsed" : "")">
+<div class="page @(_sidebarCollapsed ? "sidebar-collapsed" : "")" inert="@(_tutorialActual is not null)">
     <aside class="sidebar">
         <a class="sidebar-brand" href="@(EsSuperadministracion ? "/superadministracion" : "/dashboard")"><img class="brand-logo" src="/favicon.png" alt="" /><span><strong>e-ForVets</strong><small>@(EsSuperadministracion ? "Superadministración" : "Gestión veterinaria")</small></span></a>
         <NavMenu EsSuperadministracion="EsSuperadministracion" />
@@ -188,6 +190,12 @@
                         {
                             <a class="logout-button mb-2 text-decoration-none" href="/mi-perfil">Mi perfil</a>
                         }
+                        @if (RutaTutorial is not null)
+                        {
+                            <button type="button" class="logout-button tutorial-account-button mb-2" @onclick="MostrarTutorialAsync">
+                                <i class="bi bi-mortarboard" aria-hidden="true"></i> Tutoriales
+                            </button>
+                        }
                         <button type="button" class="logout-button" @onclick="CerrarSesion">Cerrar sesión</button>
                     </div>
                 </details>
@@ -196,6 +204,11 @@
         <article class="workspace-content">@Body</article>
     </main>
 </div>
+
+@if (_tutorialActual is not null)
+{
+    <div class="vet-tutorial-layer"><AppTutorialOverlay @key="_tutorialActual" Definition="_tutorialActual" Visible="true" OnPreparingStep="PrepararPasoTutorialAsync" OnClosed="CerrarTutorialAsync" /></div>
+}
 
 @if (_toastActivo is not null)
 {
@@ -225,6 +238,42 @@
 @code {
     [Parameter] public bool EsSuperadministracion { get; set; }
     [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
+    [CascadingParameter(Name = "RutaTutorialVeterinaria")] private string? RutaTutorial { get; set; }
+    private TutorialDefinition? _tutorialActual;
+    private string? _rutaTutorialAnterior;
+    private bool _enfocarTutorial;
+    private bool _devolverFocoTutorial;
+    private bool _reiniciarFormulariosTutorial;
+
+    protected override void OnParametersSet()
+    {
+        if (RutaTutorial == _rutaTutorialAnterior) return;
+        _rutaTutorialAnterior = RutaTutorial;
+        _reiniciarFormulariosTutorial = _tutorialActual is not null;
+        _tutorialActual = null;
+    }
+
+    private async Task MostrarTutorialAsync()
+    {
+        if (!Session.IsAuthenticated || string.IsNullOrWhiteSpace(RutaTutorial)) return;
+        try { await JS.InvokeVoidAsync("numericaUi.closeTutorialAccountMenu"); } catch (JSException) { }
+        _tutorialActual = Tutoriales.Obtener(RutaTutorial);
+        _enfocarTutorial = true;
+    }
+
+    private async Task PrepararPasoTutorialAsync(TutorialStep paso)
+    {
+        try { await JS.InvokeVoidAsync("numericaUi.prepareVeterinaryTutorialForm", paso.FormKey, paso.ViewKey); }
+        catch (JSException) { }
+    }
+
+    private async Task CerrarTutorialAsync(TutorialCloseResult resultado)
+    {
+        try { await JS.InvokeVoidAsync("numericaUi.finishVeterinaryTutorialForms", true); }
+        catch (JSException) { }
+        _tutorialActual = null;
+        _devolverFocoTutorial = true;
+    }
     private string _search = "";
     private static readonly (string Nombre, string Ruta)[] Destinos =
     [
@@ -471,6 +520,21 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (_reiniciarFormulariosTutorial)
+        {
+            _reiniciarFormulariosTutorial = false;
+            try { await JS.InvokeVoidAsync("numericaUi.finishVeterinaryTutorialForms", false); } catch (JSException) { }
+        }
+        if (_enfocarTutorial)
+        {
+            _enfocarTutorial = false;
+            try { await JS.InvokeVoidAsync("numericaUi.focusTutorial"); } catch (JSException) { }
+        }
+        if (_devolverFocoTutorial)
+        {
+            _devolverFocoTutorial = false;
+            try { await JS.InvokeVoidAsync("numericaUi.focusTutorialAccount"); } catch (JSException) { }
+        }
         if (firstRender && !EsSuperadministracion && Session.IsAuthenticated)
         {
             try

@@ -39,7 +39,7 @@
             @foreach (var t in new[] { ("ingreso", "Control de ingreso"), ("despacho", "Despachos"), ("fisio", "Fisioterapia"), ("istat", "Gasometría") })
             {
                 <li class="nav-item">
-                    <button class="nav-link @(_tab == t.Item1 ? "active" : "") fw-semibold" @onclick="() => Cambiar(t.Item1)">@t.Item2</button>
+                    <button type="button" data-vet-tutorial-view="@($"operaciones-{t.Item1}")" class="nav-link @(_tab == t.Item1 ? "active" : "") fw-semibold" @onclick="() => Cambiar(t.Item1)">@t.Item2</button>
                 </li>
             }
         </ul>

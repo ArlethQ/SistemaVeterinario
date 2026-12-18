@@ -21,13 +21,13 @@
         </div>
         <ul class="nav nav-pills">
             <li class="nav-item">
-                <button class="nav-link @(tab == "cuentas" ? "active" : "")" @onclick='() => tab = "cuentas"'>Cuentas Bancarias</button>
+                <button type="button" data-vet-tutorial-view="bancos-cuentas" class="nav-link @(tab == "cuentas" ? "active" : "")" @onclick='() => tab = "cuentas"'>Cuentas Bancarias</button>
             </li>
             <li class="nav-item">
-                <button class="nav-link @(tab == "movimientos" ? "active" : "")" @onclick='() => tab = "movimientos"'>Movimientos</button>
+                <button type="button" data-vet-tutorial-view="bancos-movimientos" class="nav-link @(tab == "movimientos" ? "active" : "")" @onclick='() => tab = "movimientos"'>Movimientos</button>
             </li>
             <li class="nav-item">
-                <button class="nav-link @(tab == "conciliacion" ? "active" : "")" @onclick='() => tab = "conciliacion"'>Conciliación</button>
+                <button type="button" data-vet-tutorial-view="bancos-conciliacion" class="nav-link @(tab == "conciliacion" ? "active" : "")" @onclick='() => tab = "conciliacion"'>Conciliación</button>
             </li>
         </ul>
     </div>
@@ -45,7 +45,7 @@
                     <div class="card-body">
                         <div class="mb-2">
                             <label class="form-label form-label-sm">Banco</label>
-                            <input class="form-control form-control-sm" @bind="editCuenta.Banco" placeholder="Ej. Banco Pichincha" />
+                            <input class="form-control form-control-sm" data-vet-tutorial-field="banco-nombre" @bind="editCuenta.Banco" placeholder="Ej. Banco Pichincha" />
                         </div>
                         <div class="mb-2">
                             <label class="form-label form-label-sm">Número de Cuenta</label>
@@ -132,7 +132,7 @@
         <div class="row g-3">
             <div class="col-lg-4">
                 <div class="card shadow-sm border-0">
-                    <div class="card-header bg-white fw-semibold">Registrar Movimiento Bancario</div>
+                    <div data-vet-tutorial-field="banco-movimiento" class="card-header bg-white fw-semibold">Registrar Movimiento Bancario</div>
                     <div class="card-body">
                         <div class="mb-2">
                             <label class="form-label form-label-sm">Cuenta Bancaria</label>
@@ -246,7 +246,7 @@
         <div class="row g-3">
             <div class="col-lg-4">
                 <div class="card shadow-sm border-0 mb-3">
-                    <div class="card-header bg-white fw-semibold">Nueva Conciliación Bancaria</div>
+                    <div data-vet-tutorial-field="banco-conciliacion" class="card-header bg-white fw-semibold">Nueva Conciliación Bancaria</div>
                     <div class="card-body">
                         <div class="mb-2">
                             <label class="form-label form-label-sm">Cuenta Bancaria</label>

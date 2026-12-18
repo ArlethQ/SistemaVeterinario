@@ -50,7 +50,7 @@
                 </div>
                 <div class="col-md-3"><label class="form-label fw-semibold">Volumen final (ml) *</label><input type="number" min="0.01" step="0.01" class="form-control" @bind="VolumenFinalMl" /></div>
                 <div class="col-md-3"><label class="form-label fw-semibold">Velocidad de infusión (ml/h) *</label><input type="number" min="0.01" step="0.01" class="form-control" @bind="VelocidadMlHora" /></div>
-                <div class="col-md-3"><label class="form-label fw-semibold">Dosis prescrita *</label><input type="number" min="0" step="0.0001" class="form-control" @bind="Dosis" /></div>
+                <div class="col-md-3"><label class="form-label fw-semibold">Dosis prescrita *</label><input type="number" min="0" step="0.0001" class="form-control" data-vet-tutorial-field="infusion-dosis" @bind="Dosis" /></div>
                 <div class="col-md-3"><label class="form-label fw-semibold">Unidad de dosis *</label><select class="form-select" @bind="UnidadDosis"><option value="mcg/kg/min">mcg/kg/min</option><option value="mcg/kg/h">mcg/kg/h</option><option value="mg/kg/h">mg/kg/h</option><option value="mg/kg/día">mg/kg/día</option><option value="mEq/kg/h">mEq/kg/h</option></select></div>
                 <div class="col-md-3"><label class="form-label fw-semibold">Concentración comercial *</label><input type="number" min="0" step="0.0001" class="form-control" @bind="Concentracion" /></div>
                 <div class="col-md-3"><label class="form-label fw-semibold">Unidad concentración *</label><select class="form-select" @bind="UnidadConcentracion"><option value="mcg/ml">mcg/ml</option><option value="mg/ml">mg/ml</option><option value="mEq/ml">mEq/ml</option></select></div>
@@ -106,7 +106,7 @@
                 </div>
                 <div class="col-md-4"><label class="form-label fw-semibold">Prescriptor</label><input class="form-control" @bind="Prescriptor" /></div>
             </div>
-            <div class="mt-3 d-flex gap-2"><button type="button" class="btn btn-danger" @onclick="Calcular">Calcular</button><button type="button" class="btn btn-outline-secondary" @onclick="Limpiar">Limpiar</button></div>
+            <div class="mt-3 d-flex gap-2"><button type="button" class="btn btn-danger" data-vet-tutorial-field="infusion-calcular" @onclick="Calcular">Calcular</button><button type="button" class="btn btn-outline-secondary" @onclick="Limpiar">Limpiar</button></div>
         </div>
     </div>
 

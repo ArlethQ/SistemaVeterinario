@@ -11,7 +11,7 @@ public interface IAdmisionFacturacionService
     Task<int> GuardarClienteAsync(ClienteDto cliente, int idUsuario);
     Task<int> BuscarDuplicadoClienteAsync(string campo, string valor, int codigoExcluir);
     Task<List<PacienteMascotaDto>> ObtenerMascotasPorClienteAsync(int idCliente);
-    Task<List<PacienteMascotaDto>> BuscarMascotasAsync(string filtro, string origen = "");
+    Task<List<PacienteMascotaDto>> BuscarMascotasAsync(string filtro, string origen = "", bool soloNombreNhcl = false);
     Task<int> GuardarMascotaAsync(PacienteMascotaDto mascota, int idUsuario);
     Task<string?> ObtenerTipoSangreMascotaAsync(int idOrden, int nhcl);
     Task<List<string>> ObtenerTiposSangrePorEspecieAsync(int especie);
@@ -648,18 +648,16 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         }
     }
 
-    public async Task<List<PacienteMascotaDto>> BuscarMascotasAsync(string filtro, string origen = "")
+    public async Task<List<PacienteMascotaDto>> BuscarMascotasAsync(string filtro, string origen = "", bool soloNombreNhcl = false)
     {
         await PrepararTipoSangreAsync();
         var filtroLimpio = filtro?.Trim() ?? string.Empty;
         var origenLimpio = origen?.Trim() ?? string.Empty;
         var filtroWhere = string.IsNullOrEmpty(filtroLimpio)
             ? string.Empty
-            // COLLATE ..._CI_AI: la búsqueda ignora mayúsculas y tildes (Cerón = Ceron).
-            : @"AND (p.mas_nombre COLLATE Latin1_General_CI_AI LIKE '%' + @Filtro + '%'
-                OR (RTRIM(ISNULL(c.pa_apellidos, '')) + ' ' + RTRIM(ISNULL(c.pa_nombres, ''))) COLLATE Latin1_General_CI_AI LIKE '%' + @Filtro + '%'
-                OR (RTRIM(ISNULL(c.pa_nombres, '')) + ' ' + RTRIM(ISNULL(c.pa_apellidos, ''))) COLLATE Latin1_General_CI_AI LIKE '%' + @Filtro + '%'
-                OR c.pa_cedula LIKE '%' + @Filtro + '%' OR CAST(p.mas_folioEmpresa AS VARCHAR) = @Filtro)";
+            : soloNombreNhcl
+                ? "AND (p.mas_nombre LIKE '%' + @Filtro + '%' OR c.pa_apellidos LIKE '%' + @Filtro + '%' OR c.pa_nombres LIKE '%' + @Filtro + '%' OR CAST(p.mas_folioEmpresa AS VARCHAR) = @Filtro)"
+                : "AND (p.mas_nombre LIKE '%' + @Filtro + '%' OR c.pa_apellidos LIKE '%' + @Filtro + '%' OR c.pa_cedula LIKE '%' + @Filtro + '%' OR CAST(p.mas_folioEmpresa AS VARCHAR) = @Filtro)";
         var origenWhere = string.IsNullOrEmpty(origenLimpio)
             ? string.Empty
             : "AND p.mas_origen = @Origen";
