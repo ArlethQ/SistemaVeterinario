@@ -347,7 +347,8 @@ public sealed class RecordatorioService(ISqlDataService db, SessionStateService 
         await Fuente("Administración","contabilidad/saldo-documentos",async()=>{
             var cuenta=await context.CuentasDocumentosEmpresa.AsNoTracking().FirstOrDefaultAsync(x=>x.IdEmpresa==a.Empresa);
             if(cuenta!=null&&cuenta.SaldoDocumentos<=10&&RecargasDocumentosService.ObtenerPlanVigente(RecargasDocumentosService.LeerHistorial(cuenta.HistorialComprasDocumentosJson),Ahora)==null)
-                Add($"SALDO:{hoy:yyyyMMdd}","Administración","Saldo de documentos bajo",$"{cuenta.SaldoDocumentos} documentos disponibles",hoy,"contabilidad/saldo-documentos");
+                Add($"SALDO:{hoy:yyyyMMdd}","Administración","Saldo de documentos bajo",$"{cuenta.SaldoDocumentos} documentos disponibles",hoy,
+                    permisos.Permite("contabilidad/compra-documentos") ? "contabilidad/compra-documentos" : "dashboard");
         });
         await Fuente("Administración","facturacion/configuracion/firma",async()=>{
             var emisores=await context.Emisores.AsNoTracking().Where(x=>x.IdEmpresa==a.Empresa&&x.Estado&&!x.EsEmisorSistema).Select(x=>x.Codigo).ToListAsync();

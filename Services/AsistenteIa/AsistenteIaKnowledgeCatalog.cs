@@ -34,8 +34,8 @@ public sealed class AsistenteIaKnowledgeCatalog(
         // General
         new("dashboard", "Dashboard", "General", "/dashboard", "bi-speedometer2",
             "Resumen general del hospital o clínica veterinaria con accesos rápidos e indicadores del día.",
-            "Ingresa desde el menú lateral > General > Dashboard.",
-            ["inicio", "panel", "resumen", "dashboard", "indicadores"]),
+            "Ingresa desde el menú lateral > General > Dashboard. Si tienes el permiso de consulta, allí también verás tus documentos electrónicos disponibles.",
+            ["inicio", "panel", "resumen", "dashboard", "indicadores", "saldo", "documentos disponibles"]),
         new("suscripciones", "Planes y suscripciones", "General", "/suscripciones", "bi-credit-card",
             "Consulta el plan activo de e-ForVets, límites, módulos incluidos y renovación de suscripción.",
             "Ve a General > Planes y suscripciones para revisar o actualizar el plan de la empresa.",
@@ -232,12 +232,8 @@ public sealed class AsistenteIaKnowledgeCatalog(
             ["caja", "secuencia", "secuencial", "punto", "emision", "establecimiento", "serie"]),
         new("contabilidad/compra-documentos", "Recargar documentos", "Facturación", "/contabilidad/compra-documentos", "bi-cart-plus",
             "Adquiere o recarga paquetes de documentos electrónicos para emisión SRI.",
-            "Selecciona un paquete de documentos y registra la recarga.",
-            ["recargar", "documentos", "paquete", "comprobantes", "comprar"]),
-        new("contabilidad/saldo-documentos", "Saldo de documentos", "Facturación", "/contabilidad/saldo-documentos", "bi-file-earmark-ruled",
-            "Consulta cuántos comprobantes electrónicos disponibles tiene tu empresa.",
-            "Revisa el saldo disponible y el historial de consumo/recargas.",
-            ["saldo", "documentos", "disponibles", "cupo"]),
+            "Consulta el saldo actual y, si necesitas más documentos, selecciona un paquete y registra la recarga.",
+            ["recargar", "documentos", "paquete", "comprobantes", "comprar", "saldo", "disponibles", "cupo"]),
 
         // Compras, Abonos e Inventarios
         new("contabilidad/proveedores", "Proveedores", "Compras y Abonos", "/contabilidad/proveedores", "bi-truck-flatbed",

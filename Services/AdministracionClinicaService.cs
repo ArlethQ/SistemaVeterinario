@@ -1013,12 +1013,13 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
                     BEGIN TRY
                         INSERT INTO dbo.Usuarios
                             (IdUsuario,Nombres,Apellidos,NombreEmpresa,Email,PasswordHash,
-                             CuentaBloqueada,FechaCreacion,Estado,ClaveTemporal,Identificacion,SaldoDocumentos)
+                             CuentaBloqueada,FechaCreacion,Estado,ClaveTemporal,Identificacion,SaldoDocumentos,idEmpresa)
                         VALUES
                             (@IdFiscal,@Localidad,N'',COALESCE(NULLIF(@Empresa,N''),@Localidad),
                              CONCAT('facturacion-localidad-',@Id,'@local.invalid'),
                              CONVERT(NVARCHAR(128),HASHBYTES('SHA2_512',CONVERT(NVARCHAR(36),NEWID())),2),
-                             1,GETDATE(),CASE WHEN @Estado='A' THEN 1 ELSE 0 END,1,NULLIF(@Ruc,N''),0);
+                             1,GETDATE(),CASE WHEN @Estado='A' THEN 1 ELSE 0 END,1,NULLIF(@Ruc,N''),0,
+                             (SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id=@Id));
                         SET IDENTITY_INSERT dbo.Usuarios OFF;
                     END TRY
                     BEGIN CATCH

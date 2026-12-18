@@ -1109,7 +1109,7 @@
         if (!user.IsInRole("1") || !int.TryParse(idClaim, out var id))
             return null;
 
-        var titular = await FacturacionPageAccess.ResolveBillingUserIdAsync(id);
+        var titular = await FacturacionPageAccess.ResolveConfigurationUserIdAsync(id);
         return titular > 0 ? titular : null;
     }
 

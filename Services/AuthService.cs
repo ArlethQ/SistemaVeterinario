@@ -668,7 +668,7 @@ public class AuthService : IAuthService
                 (911, 'Importar compra / retención', 9, 'compras/importar-xml'),
                 (912, 'Retenciones', 9, 'facturacion/retenciones-generadas'),
                 (913, 'Recargar documentos', 9, 'contabilidad/compra-documentos'),
-                (1217, 'Ver saldo de documentos', 9, 'contabilidad/saldo-documentos'),
+                (1217, 'Consultar saldo en panel principal', 9, 'contabilidad/saldo-documentos'),
                 (914, 'Liquidación de compra', 9, 'compras/nueva-liquidacion'),
                 (915, 'Liquidaciones emitidas', 9, 'compras/liquidaciones-generadas'),
                 (916, 'Configurar emisor', 9, 'facturacion/configuracion/emisor'),
@@ -786,6 +786,7 @@ public class AuthService : IAuthService
                                          OR dest.descripcion LIKE '%Ã%'
                                          OR dest.descripcion LIKE '%Â%'
                                          OR (src.Url = 'consulta/fichamedica' AND LTRIM(RTRIM(dest.descripcion)) = N'Historia clínica SOAP')
+                                         OR (src.Url = 'contabilidad/saldo-documentos' AND LTRIM(RTRIM(dest.descripcion)) = N'Ver saldo de documentos')
                                     THEN src.Descripcion ELSE dest.descripcion END,
                 dest.secNuevoMenu = CASE WHEN ISNULL(dest.secNuevoMenu, 0) = 0 THEN src.Sec ELSE dest.secNuevoMenu END
             FROM vt_menuDinamico dest
@@ -1549,7 +1550,7 @@ public class AuthService : IAuthService
             if (string.IsNullOrWhiteSpace(json))
                 return [];
 
-            var menus = (System.Text.Json.JsonSerializer.Deserialize<List<MenuItemModel>>(json) ?? []).Where(MenuDisponible).ToList();
+            var menus = (System.Text.Json.JsonSerializer.Deserialize<List<MenuItemModel>>(json) ?? []).Where(MenuVisibleEnNavegacion).ToList();
             AsegurarReportesInternosEnSeguridad(menus);
             AsegurarServiciosEnConfiguracionClinica(menus);
             AsegurarJerarquiaAdministracionYContabilidad(menus);
@@ -1583,7 +1584,7 @@ public class AuthService : IAuthService
             AsegurarReportesInternosEnSeguridad(menus);
             AsegurarServiciosEnConfiguracionClinica(menus);
             AsegurarJerarquiaAdministracionYContabilidad(menus);
-            return NormalizarIdsMenu(menus.Where(MenuDisponible).ToList());
+            return NormalizarIdsMenu(menus.Where(MenuVisibleEnNavegacion).ToList());
         }
         catch { return []; }
     }
@@ -1785,6 +1786,11 @@ public class AuthService : IAuthService
     private static bool MenuDisponible(MenuItemModel menu) =>
         !string.Equals(menu.Url?.Trim().Trim('~', '/'), "contabilidad/configuracion/seguridad", StringComparison.OrdinalIgnoreCase);
 
+    // Conservar el permiso asignable para ver el saldo en el dashboard,
+    // pero ya no mostrarlo como una vista independiente en las plantillas.
+    private static bool MenuVisibleEnNavegacion(MenuItemModel menu) =>
+        MenuDisponible(menu) && PermisosNavegacion.Normalizar(menu.Url ?? "") != "contabilidad/saldo-documentos";
+
     private static List<MenuItemModel> NormalizarIdsMenu(List<MenuItemModel> menus)
     {
         var nextId = menus.Select(m => m.Id).DefaultIfEmpty(0).Max() + 1;
@@ -1955,7 +1961,6 @@ public class AuthService : IAuthService
         AddItem("Firma", "facturacion/configuracion/firma", factConf);
         AddItem("Cajas y secuencias", "facturacion/configuracion/caja", factConf);
         AddItem("Recargar documentos", "contabilidad/compra-documentos", factConf);
-        AddItem("Ver saldo de documentos", "contabilidad/saldo-documentos", factConf);
 
         // Administración: Compras, Abonos, Inventarios, Contabilidad, Activos Fijos y Nómina al mismo nivel
         var contCompras = AddItem("Compras", "", "0");

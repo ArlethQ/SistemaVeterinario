@@ -61,10 +61,30 @@
     <div class="dashboard-metrics">
         @foreach (var indicador in Indicadores.Where(i => Puede(i.Ruta)))
         {
-            <a class="dashboard-panel metric @indicador.Color" href="@indicador.Ruta">
-                <i class="bi @indicador.Icono metric-icon" aria-hidden="true"></i>
-                <span><b>@indicador.Nombre</b><strong>@(_cargando ? "…" : indicador.Valor)</strong></span>
-            </a>
+            @if (indicador.Ruta == "/contabilidad/saldo-documentos")
+            {
+                @if (Puede("contabilidad/compra-documentos"))
+                {
+                    <a class="dashboard-panel metric @indicador.Color" href="/contabilidad/compra-documentos">
+                        <i class="bi @indicador.Icono metric-icon" aria-hidden="true"></i>
+                        <span><b>@indicador.Nombre</b><strong>@(_cargando ? "…" : _documentosIlimitados ? "Ilimitado" : indicador.Valor.ToString())</strong></span>
+                    </a>
+                }
+                else
+                {
+                    <div class="dashboard-panel metric @indicador.Color">
+                        <i class="bi @indicador.Icono metric-icon" aria-hidden="true"></i>
+                        <span><b>@indicador.Nombre</b><strong>@(_cargando ? "…" : _documentosIlimitados ? "Ilimitado" : indicador.Valor.ToString())</strong></span>
+                    </div>
+                }
+            }
+            else
+            {
+                <a class="dashboard-panel metric @indicador.Color" href="@indicador.Ruta">
+                    <i class="bi @indicador.Icono metric-icon" aria-hidden="true"></i>
+                    <span><b>@indicador.Nombre</b><strong>@(_cargando ? "…" : indicador.Valor)</strong></span>
+                </a>
+            }
         }
         @if (Puede("facturacion/configuracion/firma"))
         {

@@ -48,10 +48,10 @@ public static class MatrizEmpresa
                 BEGIN TRY
                     INSERT INTO dbo.Usuarios
                         (IdUsuario,Nombres,Apellidos,NombreEmpresa,Email,PasswordHash,CuentaBloqueada,
-                         FechaCreacion,Estado,ClaveTemporal,SaldoDocumentos)
+                         FechaCreacion,Estado,ClaveTemporal,SaldoDocumentos,idEmpresa)
                     SELECT @TitularContable,N'Matriz',N'',nombre,@CorreoTecnico,
                            CONVERT(nvarchar(128),HASHBYTES('SHA2_512',CONVERT(nvarchar(36),NEWID())),2),
-                           1,GETDATE(),1,1,0
+                           1,GETDATE(),1,1,0,idEmpresa
                     FROM dbo.EMPRESA WHERE idEmpresa=@EmpresaMatriz;
                     SET IDENTITY_INSERT dbo.Usuarios OFF;
                 END TRY

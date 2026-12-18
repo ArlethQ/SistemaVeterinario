@@ -36,6 +36,39 @@ public sealed class FacturacionPageAccessService
         _session = session;
     }
 
+    public async Task<int> ResolveConfigurationUserIdAsync(int requestedUserId)
+    {
+        if (!_session.IsAuthenticated || _session.Localidad <= 0 || requestedUserId <= 0)
+            return 0;
+
+        var empresa = await AlcanceFacturacionVeterinaria.ObtenerEmpresaAsync(_clinica, _session.IdUser, _session.Localidad);
+        var permitidos = await AlcanceFacturacionVeterinaria.ObtenerCuentasPermitidasAsync(_clinica, _session.IdUser, _session.Localidad);
+        if (empresa <= 0 || !permitidos.Contains(requestedUserId))
+            return 0;
+
+        await using var context = await _dbFactory.CreateDbContextAsync();
+        var cuentas = await context.EContaxUsuariosContexto.AsNoTracking()
+            .Where(x => x.IdEmpresa == empresa && x.Estado && !x.Suspendido && permitidos.Contains(x.IdUsuario)
+                && context.Usuarios.Any(u => u.IdUsuario == x.IdUsuario && u.Estado == true))
+            .Select(x => x.IdUsuario).ToArrayAsync();
+
+        // Emisor y firma pertenecen a la empresa, aunque se acceda desde otra sucursal.
+        var conEmisor = await context.Emisores.AsNoTracking()
+            .Where(e => e.IdEmpresa == empresa && e.Estado == true && !e.EsEmisorSistema
+                && e.IdUsuario.HasValue && cuentas.Contains(e.IdUsuario.Value))
+            .OrderByDescending(e => e.IdUsuario == requestedUserId)
+            .ThenByDescending(e => e.Codigo)
+            .Select(e => e.IdUsuario)
+            .FirstOrDefaultAsync();
+        if (conEmisor.HasValue)
+            return conEmisor.Value;
+
+        if (cuentas.Contains(requestedUserId))
+            return requestedUserId;
+
+        return cuentas.OrderBy(id => id).FirstOrDefault();
+    }
+
     public async Task<int> ResolveBillingUserIdAsync(int requestedUserId)
     {
         var titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(_clinica, _session);
@@ -45,6 +78,10 @@ public sealed class FacturacionPageAccessService
         if (!titulares.Contains(requestedUserId))
             return 0;
 
+        var empresa = await AlcanceFacturacionVeterinaria.ObtenerEmpresaAsync(_clinica, _session.IdUser, _session.Localidad);
+        if (empresa <= 0)
+            return 0;
+
         var pasoSolicitado = await _onboarding.RefreshRequirementAsync(requestedUserId);
         if (pasoSolicitado == InitialSetupStep.None)
             return requestedUserId;
@@ -52,7 +89,7 @@ public sealed class FacturacionPageAccessService
         await using var context = await _dbFactory.CreateDbContextAsync();
         var candidatos = await context.Caja
             .AsNoTracking()
-            .Where(c => c.IdUsuario.HasValue && titulares.Contains(c.IdUsuario.Value) && (c.Estado == true || c.Estado == null))
+            .Where(c => c.IdEmpresa == empresa && c.IdUsuario.HasValue && titulares.Contains(c.IdUsuario.Value) && (c.Estado == true || c.Estado == null))
             .Select(c => c.IdUsuario!.Value)
             .Distinct()
             .OrderBy(id => id)
@@ -69,7 +106,7 @@ public sealed class FacturacionPageAccessService
             // Permite consultar el emisor compartido aunque su punto de emisión aún esté pendiente.
             var titularConEmisor = await context.Emisores
                 .AsNoTracking()
-                .Where(e => e.IdUsuario.HasValue && titulares.Contains(e.IdUsuario.Value)
+                .Where(e => e.IdEmpresa == empresa && e.IdUsuario.HasValue && titulares.Contains(e.IdUsuario.Value)
                     && e.Estado == true && !e.EsEmisorSistema)
                 .OrderBy(e => e.IdUsuario)
                 .Select(e => e.IdUsuario)
