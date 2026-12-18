@@ -19,9 +19,9 @@
     </Acciones>
 </EncabezadoVeterinario>
 <nav class="nav nav-tabs mb-3" aria-label="Secciones de programación clínica">
-    <button type="button" class="nav-link @(_tab == "horarios" ? "active" : null)" aria-pressed="@(_tab == "horarios")" @onclick='() => Cambiar("horarios")'>Horarios semanales</button>
-    <button type="button" class="nav-link @(_tab == "excepciones" ? "active" : null)" aria-pressed="@(_tab == "excepciones")" @onclick='() => Cambiar("excepciones")'>Bloqueos y excepciones</button>
-    <button type="button" class="nav-link @(_tab == "cirugias" ? "active" : null)" aria-pressed="@(_tab == "cirugias")" @onclick='() => Cambiar("cirugias")'>Cirugías</button>
+    <button type="button" data-vet-tutorial-view="programacion-horarios" class="nav-link @(_tab == "horarios" ? "active" : null)" aria-pressed="@(_tab == "horarios")" @onclick='() => Cambiar("horarios")'>Horarios semanales</button>
+    <button type="button" data-vet-tutorial-view="programacion-excepciones" class="nav-link @(_tab == "excepciones" ? "active" : null)" aria-pressed="@(_tab == "excepciones")" @onclick='() => Cambiar("excepciones")'>Bloqueos y excepciones</button>
+    <button type="button" data-vet-tutorial-view="programacion-cirugias" class="nav-link @(_tab == "cirugias" ? "active" : null)" aria-pressed="@(_tab == "cirugias")" @onclick='() => Cambiar("cirugias")'>Cirugías</button>
 </nav>
 }
 @if(!string.IsNullOrEmpty(_mensaje)){<div class="alert @(_error?"alert-danger":"alert-success")">@_mensaje</div>}
@@ -52,7 +52,7 @@
 <div class="card mb-3">
     <div class="card-header fw-semibold">@(_horario.Id > 0 ? "Editar horario semanal" : "Asignar horario semanal")</div>
     <div class="card-body"><div class="row g-3 align-items-end">
-<div class="col-md-3"><label>Profesional (Médico / Auxiliar)</label><select class="form-select" value="@_horario.IdMedico" @onchange="SeleccionarProfesionalHorario"><option value="0">Seleccione</option>@foreach(var x in _medicos){<option value="@x.Id">@x.Descripcion</option>}</select></div>
+<div class="col-md-3"><label>Profesional (Médico / Auxiliar)</label><select class="form-select" data-vet-tutorial-field="horario-profesional" value="@_horario.IdMedico" @onchange="SeleccionarProfesionalHorario"><option value="0">Seleccione</option>@foreach(var x in _medicos){<option value="@x.Id">@x.Descripcion</option>}</select></div>
 <div class="col-md-2"><label>Día</label><select class="form-select" @bind="_horario.Dia">@foreach(var d in Dias.Keys){<option value="@d">@d</option>}</select></div>
 <div class="col-6 col-sm-4 col-xl-2"><label>Desde</label><input type="time" class="form-control" value="@_horario.Desde" @onchange="e => _horario.Desde = e.Value?.ToString() ?? string.Empty"/></div><div class="col-6 col-sm-4 col-xl-2"><label>Hasta</label><input type="time" class="form-control" value="@_horario.Hasta" @onchange="e => _horario.Hasta = e.Value?.ToString() ?? string.Empty"/></div><div class="col-6 col-sm-4 col-xl-2"><label>Minutos</label><input type="number" min="5" class="form-control" @bind="_horario.Intervalo"/></div>
 <div class="col-md-2"><label>Localidad</label><select class="form-select @(_horario.IdMedico > 0 && !LocalidadesDisponibles.Any() ? "is-invalid" : "")" value="@_horario.IdLocalidad" @onchange="CambiarLocalidad"><option value="0">@(_horario.IdMedico > 0 && !LocalidadesDisponibles.Any() ? "Sin sucursal asignada" : "Seleccione")</option>@foreach(var x in LocalidadesDisponibles){<option value="@x.Id">@x.Descripcion</option>}</select></div>
@@ -62,7 +62,7 @@
 <div class="col-md-3"><label>Consultorio</label><select class="form-select" value="@_consultorioId" @onchange="SeleccionarConsultorio"><option value="0">Seleccione</option>@foreach(var x in ConsultoriosDisponibles){<option value="@x.Id">@x.Piso · @x.Nombre</option>}</select></div>
 <div class="col-6 col-sm-4 col-xl-2"><label>Piso</label><input class="form-control" value="@_horario.Piso" readonly/></div>
 }
-<div class="col-sm-6 col-lg-3"><label>Vigente desde</label><input type="date" class="form-control" @bind="_horario.VigenciaDesde"/></div><div class="col-sm-6 col-lg-3"><label>Vigente hasta <small>(vacío = permanente)</small></label><input type="date" class="form-control" @bind="_horario.VigenciaHasta"/></div>
+<div class="col-sm-6 col-lg-3"><label>Vigente desde</label><input type="date" class="form-control" data-vet-tutorial-field="horario-vigencia" @bind="_horario.VigenciaDesde"/></div><div class="col-sm-6 col-lg-3"><label>Vigente hasta <small>(vacío = permanente)</small></label><input type="date" class="form-control" @bind="_horario.VigenciaHasta"/></div>
 <div class="col-12 d-flex flex-wrap justify-content-end gap-2"><SaveButton class="btn btn-primary" OnClick="GuardarHorario">@(_horario.Id>0?"Actualizar":"Guardar")</SaveButton>@if(_horario.Id>0){<button class="btn btn-outline-secondary" @onclick="CancelarHorario">Cancelar</button>}</div>
 </div></div></div>
 }

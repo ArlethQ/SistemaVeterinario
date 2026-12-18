@@ -196,7 +196,7 @@
                 </div>
                 <div class="table-head-actions">
                     <span class="table-badge">@filteredClientes.Count registros</span>
-                <button type="button" class="primary-btn" data-no-auto-loading="true" @onclick="AbrirNuevoClienteModal">
+                <button type="button" data-vet-tutorial-open="tercero" class="primary-btn" data-no-auto-loading="true" @onclick="AbrirNuevoClienteModal">
                         <i class="bi bi-plus-lg"></i>
                         <span>Nuevo @(EsModoProveedores ? "proveedor" : "cliente")</span>
                     </button>
@@ -500,6 +500,9 @@
         @if (EsModoCrudEmbebido)
         {
         <section class="editor-card entity-editor-card" data-tour="clientes.editor">
+        <button type="button" hidden data-vet-tutorial-preview data-vet-tutorial-view="tercero-basico" aria-pressed="@(informacionBasicaAbierta ? "true" : "false")" @onclick="() => informacionBasicaAbierta = true"></button>
+        <button type="button" hidden data-vet-tutorial-preview data-vet-tutorial-view="tercero-contacto" aria-pressed="@(contactoAbierto ? "true" : "false")" @onclick="() => contactoAbierto = true"></button>
+        <button type="button" hidden data-vet-tutorial-preview data-vet-tutorial-view="tercero-direccion" aria-pressed="@(direccionAbierta ? "true" : "false")" @onclick="() => direccionAbierta = true"></button>
             <div class="editor-head">
                 <div>
 
@@ -556,7 +559,7 @@
                                     <label class="form-label small fw-bold">Número Identificación *</label>
                                      <div class="@(EsModoProveedores ? "input-group input-group-sm" : null)">
                                          <input class="form-control form-control-sm"
-                                                @bind:get="model.Numeroidentificacion"
+                                                data-vet-tutorial-field="tercero-identificacion" @bind:get="model.Numeroidentificacion"
                                                 @bind:set="CambiarIdentificacion"
                                                 data-consultar-identificacion
                                                 data-consultar-ruc-automatico="@(EsModoProveedores ? "true" : "false")"
@@ -642,7 +645,7 @@
                                         <div class="email-primary-field">
                                             <label class="form-label small fw-bold">Correo Principal *</label>
                                             <InputText type="email"
-                                                       @bind-Value="model.Correo"
+                                                       data-vet-tutorial-field="tercero-correo" @bind-Value="model.Correo"
                                                        class="form-control form-control-sm"
                                                        placeholder="correo@empresa.com" />
                                             <ValidationMessage For="@(() => model.Correo)" class="text-danger small" />
@@ -767,7 +770,7 @@
                             }
 
                             <details class="form-accordion" open="@direccionAbierta">
-                            <summary class="form-section-heading" @onclick="() => direccionAbierta = !direccionAbierta" @onclick:preventDefault="true">
+                            <summary class="form-section-heading" data-vet-tutorial-field="tercero-direccion" @onclick="() => direccionAbierta = !direccionAbierta" @onclick:preventDefault="true">
                                 <span>@(EsModoProveedores ? 4 : 3)</span>
                                 <strong>Dirección</strong>
                                 <i class="bi bi-chevron-down"></i>
@@ -916,19 +919,22 @@
         else if (mostrarModalFormularioCliente)
         {
             <div class="detail-modal-backdrop" data-no-backdrop-dismiss="true" @onclick:stopPropagation="true" @onmousedown:stopPropagation="true" @onpointerdown:stopPropagation="true"></div>
-            <div class="detail-modal detail-modal-form" data-no-backdrop-dismiss="true" role="dialog" aria-modal="true" aria-labelledby="clienteFormularioTitulo" @onclick:stopPropagation="true" @onmousedown:stopPropagation="true" @onpointerdown:stopPropagation="true">
+            <div class="detail-modal detail-modal-form" data-vet-tutorial-panel="tercero" data-no-backdrop-dismiss="true" role="dialog" aria-modal="true" aria-labelledby="clienteFormularioTitulo" @onclick:stopPropagation="true" @onmousedown:stopPropagation="true" @onpointerdown:stopPropagation="true">
                 <div class="detail-modal-content detail-modal-form-content" @onclick:stopPropagation="true">
                     <div class="detail-modal-header">
                         <div>
                             <span class="detail-kicker">Catálogo comercial</span>
                             <h3 id="clienteFormularioTitulo">@(editando ? "Editar" : "Registrar") @(EsModoProveedores ? "proveedor" : "cliente")</h3>
                         </div>
-                        <button type="button" class="detail-close" @onclick="CerrarModalFormularioCliente" aria-label="Cerrar formulario" title="Cerrar">
+                        <button type="button" data-vet-tutorial-close="tercero" class="detail-close" @onclick="CerrarModalFormularioCliente" aria-label="Cerrar formulario" title="Cerrar">
                             <span aria-hidden="true">&times;</span>
                         </button>
                     </div>
                     <div class="detail-modal-body detail-modal-form-body">
                         <section class="editor-card entity-editor-card" data-tour="clientes.editor">
+        <button type="button" hidden data-vet-tutorial-preview data-vet-tutorial-view="tercero-basico" aria-pressed="@(informacionBasicaAbierta ? "true" : "false")" @onclick="() => informacionBasicaAbierta = true"></button>
+        <button type="button" hidden data-vet-tutorial-preview data-vet-tutorial-view="tercero-contacto" aria-pressed="@(contactoAbierto ? "true" : "false")" @onclick="() => contactoAbierto = true"></button>
+        <button type="button" hidden data-vet-tutorial-preview data-vet-tutorial-view="tercero-direccion" aria-pressed="@(direccionAbierta ? "true" : "false")" @onclick="() => direccionAbierta = true"></button>
                             <div class="editor-body entity-form-legacy">
                                 <SaveForm Model="@model" OnValidSubmit="Guardar" OnInvalidSubmit="OnFormularioClienteInvalido">
                                     <DataAnnotationsValidator />
@@ -976,7 +982,7 @@
                                                     <label class="form-label small fw-bold">Número Identificación *</label>
                                                      <div class="@(EsModoProveedores ? "input-group input-group-sm" : null)">
                                                          <input class="form-control form-control-sm"
-                                                                @bind:get="model.Numeroidentificacion"
+                                                                data-vet-tutorial-field="tercero-identificacion" @bind:get="model.Numeroidentificacion"
                                                                 @bind:set="CambiarIdentificacion"
                                                                 data-consultar-identificacion
                                                                 data-consultar-ruc-automatico="@(EsModoProveedores ? "true" : "false")"
@@ -1062,7 +1068,7 @@
                                                         <div class="email-primary-field">
                                                             <label class="form-label small fw-bold">Correo Principal *</label>
                                                             <InputText type="email"
-                                                                       @bind-Value="model.Correo"
+                                                                       data-vet-tutorial-field="tercero-correo" @bind-Value="model.Correo"
                                                                        class="form-control form-control-sm"
                                                                        placeholder="correo@empresa.com" />
                                                             <ValidationMessage For="@(() => model.Correo)" class="text-danger small" />
@@ -1187,7 +1193,7 @@
                                             }
 
                                             <details class="form-accordion" open="@direccionAbierta">
-                                            <summary class="form-section-heading" @onclick="() => direccionAbierta = !direccionAbierta" @onclick:preventDefault="true">
+                                            <summary class="form-section-heading" data-vet-tutorial-field="tercero-direccion" @onclick="() => direccionAbierta = !direccionAbierta" @onclick:preventDefault="true">
                                                 <span>@(EsModoProveedores ? 4 : 3)</span>
                                                 <strong>Dirección</strong>
                                                 <i class="bi bi-chevron-down"></i>

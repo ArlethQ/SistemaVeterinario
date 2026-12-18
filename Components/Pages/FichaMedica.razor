@@ -21,13 +21,21 @@
 <PageTitle>e-ForVets - Anamnesis y Ficha Médica</PageTitle>
 
 <div class="soap-view">
+    <button type="button" hidden data-vet-tutorial-preview data-vet-tutorial-view="anamnesis" aria-pressed="@(!_verHistorial && !_verArchivos ? "true" : "false")" @onclick="MostrarAnamnesis"></button>
+    <button type="button" hidden data-vet-tutorial-preview data-vet-tutorial-view="anamnesis-historial" aria-pressed="@(_verHistorial ? "true" : "false")" @onclick="MostrarHistorialTutorialAsync"></button>
+    <button type="button" hidden data-vet-tutorial-preview data-vet-tutorial-view="anamnesis-archivos" aria-pressed="@(_verArchivos ? "true" : "false")" @onclick="MostrarArchivos"></button>
+    @for (int i = 1; i <= 4; i++)
+    {
+        var tabTutorial = i;
+        <button type="button" hidden data-vet-tutorial-preview data-vet-tutorial-view="@($"anamnesis-{tabTutorial}")" aria-pressed="@(TabActiva == tabTutorial && !_verHistorial && !_verArchivos ? "true" : "false")" @onclick="() => SeleccionarTabTutorial(tabTutorial)"></button>
+    }
     <nav class="nav nav-tabs soap-tabs mb-3" aria-label="Vista de historia clínica">
-            <button type="button" class="nav-link @(!_verHistorial && !_verArchivos ? "active" : null)" aria-pressed="@(!_verHistorial && !_verArchivos)" @onclick="MostrarAnamnesis">Anamnesis</button>
+            <button type="button" class="nav-link @(!_verHistorial && !_verArchivos ? "active" : null)" aria-pressed="@(!_verHistorial && !_verArchivos)" data-vet-tutorial-field="anamnesis-inicio" @onclick="MostrarAnamnesis">Anamnesis</button>
         @if (!ModoModal)
         {
-            <button type="button" class="nav-link @(_verHistorial ? "active" : null)" aria-pressed="@_verHistorial" @onclick="VerHistorialAsync">Historial de órdenes</button>
+            <button type="button" class="nav-link @(_verHistorial ? "active" : null)" aria-pressed="@_verHistorial" data-vet-tutorial-field="anamnesis-historial" @onclick="VerHistorialAsync">Historial de órdenes</button>
         }
-        <button type="button" class="nav-link @(_verArchivos ? "active" : null)" aria-pressed="@_verArchivos" @onclick="MostrarArchivos">Archivos y seguimiento</button>
+        <button type="button" class="nav-link @(_verArchivos ? "active" : null)" aria-pressed="@_verArchivos" data-vet-tutorial-field="anamnesis-archivos" @onclick="MostrarArchivos">Archivos y seguimiento</button>
     </nav>
 
     <header class="soap-hero mb-3">
@@ -116,7 +124,7 @@
 
     @if (!ModoModal)
     {
-        <div class="soap-orders" hidden="@(!_verHistorial)">
+        <div class="soap-orders" data-vet-tutorial-field="historial-ordenes" hidden="@(!_verHistorial)">
             <HistorialOrdenesSoap @key="@(Paciente?.Nhcl ?? (HistorialNhcl ?? 0))" @ref="_historialSoap"
                                   NhclActual="@(Paciente?.Nhcl ?? (HistorialNhcl ?? 0))"
                                   NombreActual="@Paciente?.PacienteNombre"
@@ -303,7 +311,7 @@
                         <div class="row g-2">
                             <div class="col-4">
                                 <label class="form-label small fw-semibold">Peso (kg)</label>
-                                <input type="number" step="0.01" min="0" class="form-control form-control-sm fw-bold text-primary" @bind="Ficha.Peso" @bind:after="RegistrarCambioSoapAsync" />
+                                <input type="number" step="0.01" min="0" class="form-control form-control-sm fw-bold text-primary" data-vet-tutorial-field="peso" @bind="Ficha.Peso" @bind:after="RegistrarCambioSoapAsync" />
                             </div>
                             <div class="col-4">
                                 <label class="form-label small fw-semibold">Temp (°C)</label>
@@ -385,7 +393,7 @@
                             </div>
                             <div class="col-12">
                                 <label class="form-label small fw-semibold">Otros Hallazgos del Examen Físico</label>
-                                <textarea class="form-control form-control-sm" rows="2" @bind="Ficha.Otros" @bind:event="oninput" @bind:after="RegistrarCambioSoapAsync"></textarea>
+                                <textarea class="form-control form-control-sm" rows="2" data-vet-tutorial-field="examen" @bind="Ficha.Otros" @bind:event="oninput" @bind:after="RegistrarCambioSoapAsync"></textarea>
                             </div>
                         </div>
                     </div>
@@ -406,11 +414,11 @@
                 <div class="row g-3">
                     <div class="col-md-6">
                         <label class="form-label small fw-bold text-primary">Motivo Principal de Consulta *</label>
-                        <textarea class="form-control form-control-sm" rows="2" @bind="Ficha.MedMotivo" @bind:event="oninput" @bind:after="RegistrarCambioSoapAsync" placeholder="Motivo por el que acude el propietario..."></textarea>
+                        <textarea class="form-control form-control-sm" rows="2" data-vet-tutorial-field="motivo" @bind="Ficha.MedMotivo" @bind:event="oninput" @bind:after="RegistrarCambioSoapAsync" placeholder="Motivo por el que acude el propietario..."></textarea>
                     </div>
                     <div class="col-md-6">
                         <label class="form-label small fw-bold text-primary">Antecedentes Médicos Relevantes de la Consulta</label>
-                        <textarea class="form-control form-control-sm" rows="2" @bind="Ficha.MedAntecedente" @bind:event="oninput" @bind:after="RegistrarCambioSoapAsync" placeholder="Enfermedades previas, alergias, cirugías..."></textarea>
+                        <textarea class="form-control form-control-sm" rows="2" data-vet-tutorial-field="antecedente" @bind="Ficha.MedAntecedente" @bind:event="oninput" @bind:after="RegistrarCambioSoapAsync" placeholder="Enfermedades previas, alergias, cirugías..."></textarea>
                     </div>
 
                     <div class="col-md-6">
@@ -419,21 +427,21 @@
                     </div>
                     <div class="col-md-6">
                         <label class="form-label small fw-bold text-indigo">O — OBJETIVO (Hallazgos Clínicos y Lista de Problemas)</label>
-                        <textarea class="form-control form-control-sm" rows="4" @bind="Ficha.MedObjetivo" @bind:event="oninput" @bind:after="RegistrarCambioSoapAsync" placeholder="Alteraciones detectadas en el examen físico y lista depurada de problemas..."></textarea>
+                        <textarea class="form-control form-control-sm" rows="4" data-vet-tutorial-field="objetivo" @bind="Ficha.MedObjetivo" @bind:event="oninput" @bind:after="RegistrarCambioSoapAsync" placeholder="Alteraciones detectadas en el examen físico y lista depurada de problemas..."></textarea>
                     </div>
 
                     <div class="col-md-6">
                         <label class="form-label small fw-bold text-indigo">A — ANÁLISIS (Diagnósticos Diferenciales)</label>
-                        <textarea class="form-control form-control-sm" rows="4" @bind="Ficha.MedAnalisis" @bind:event="oninput" @bind:after="RegistrarCambioSoapAsync" placeholder="Diagnósticos diferenciales ordenados por probabilidad fisiopatológica..."></textarea>
+                        <textarea class="form-control form-control-sm" rows="4" data-vet-tutorial-field="analisis" @bind="Ficha.MedAnalisis" @bind:event="oninput" @bind:after="RegistrarCambioSoapAsync" placeholder="Diagnósticos diferenciales ordenados por probabilidad fisiopatológica..."></textarea>
                     </div>
                     <div class="col-md-6">
                         <label class="form-label small fw-bold text-indigo">P — PLAN DIAGNÓSTICO (Pruebas Complementarias)</label>
-                        <textarea class="form-control form-control-sm" rows="4" @bind="Ficha.MedPlan" @bind:event="oninput" @bind:after="RegistrarCambioSoapAsync" placeholder="Exámenes de laboratorio, citología, radiografía, ecografía, interconsultas..."></textarea>
+                        <textarea class="form-control form-control-sm" rows="4" data-vet-tutorial-field="plan" @bind="Ficha.MedPlan" @bind:event="oninput" @bind:after="RegistrarCambioSoapAsync" placeholder="Exámenes de laboratorio, citología, radiografía, ecografía, interconsultas..."></textarea>
                     </div>
 
                     <div class="col-md-6">
                         <label class="form-label small fw-bold text-success">PLAN TERAPÉUTICO / TRATAMIENTO INSTAURADO</label>
-                        <textarea class="form-control form-control-sm" rows="3" @bind="Ficha.Tratamiento" @bind:event="oninput" @bind:after="RegistrarCambioSoapAsync" placeholder="Terapia intrahospitalaria o ambulatoria..."></textarea>
+                        <textarea class="form-control form-control-sm" rows="3" data-vet-tutorial-field="tratamiento" @bind="Ficha.Tratamiento" @bind:event="oninput" @bind:after="RegistrarCambioSoapAsync" placeholder="Terapia intrahospitalaria o ambulatoria..."></textarea>
                     </div>
                     <div class="col-md-6">
                         <label class="form-label small fw-bold text-success">OBSERVACIONES, RECOMENDACIONES Y APUNTES</label>
@@ -638,7 +646,7 @@
                                 </select>
                             </div>
                             <div class="col-md-4">
-                                <label class="form-label small fw-semibold">Detalle / Observación</label>
+                                <label data-vet-tutorial-field="diagnostico" class="form-label small fw-semibold">Detalle / Observación</label>
                                 <input type="text" class="form-control form-control-sm" @bind="NuevoDiagnostico.DescripcionObservacion" />
                             </div>
                             <div class="col-md-2">
@@ -719,7 +727,7 @@
                         <!-- Formulario rápido para agregar prescripción médica -->
                         <div class="row g-2 mb-3 p-2 bg-light rounded border">
                             <div class="col-md-5 position-relative">
-                                <label class="form-label small fw-semibold">Medicamento / Producto *</label>
+                                <label data-vet-tutorial-field="prescripcion" class="form-label small fw-semibold">Medicamento / Producto *</label>
                                 <div class="input-group input-group-sm">
                                     <input type="text" class="form-control" autocomplete="off"
                                            @bind="NuevoMedicamento.Descripcionamento"
@@ -1022,7 +1030,7 @@
                         }
                         <div class="row g-2 mb-3 p-2 bg-light rounded border align-items-end">
                             <div class="col-md-3">
-                                <label class="form-label small fw-semibold">Categoría de Servicio *</label>
+                                <label data-vet-tutorial-field="procedimientos" class="form-label small fw-semibold">Categoría de Servicio *</label>
                                 <select class="form-select form-select-sm" @bind="_categoriaServicio" @bind:after="OnCategoriaServicioChangedAsync">
                                     <option value="Laboratorio">Laboratorio</option>
                                     <option value="Imagenología">Imagenología</option>
@@ -1365,7 +1373,7 @@
                                 <input type="text" class="form-control form-control-sm" @bind="NuevoAntecedente.ContactoMascotas" placeholder="Perros, gatos..." />
                             </div>
                             <div class="col-md-9">
-                                <label class="form-label small fw-semibold">Descripción de Antecedente</label>
+                                <label data-vet-tutorial-field="antecedentes" class="form-label small fw-semibold">Descripción de Antecedente</label>
                                 <input type="text" class="form-control form-control-sm" @bind="NuevoAntecedente.Descripcion" placeholder="Alergias, cirugías o patologías crónicas..." />
                             </div>
                             <div class="col-md-3 d-flex align-items-end">
@@ -1406,7 +1414,7 @@
             <div class="col-lg-6">
                 <div class="card shadow-sm border-0 h-100">
                     <div class="card-header soap-section">
-                        <i class="bi bi-eyedropper me-1"></i>Carnet de Vacunación e Inmunización
+                        <span data-vet-tutorial-field="carnet-vacunas"><i class="bi bi-eyedropper me-1"></i>Carnet de Vacunación e Inmunización</span>
                     </div>
                     <div class="card-body">
                         <div class="row g-2 mb-3">
@@ -1507,8 +1515,8 @@
     </div>
     @if (_verArchivos && !CargandoInicial)
     {
-        <ArchivosSeguimiento Orden="@(Paciente is null ? 0 : Ficha.MedOrden)" Nhcl="@(Paciente?.Nhcl ?? 0)"
-                            Origen="Anamnesis" Editable="@FichaEditable" />
+        <div data-vet-tutorial-field="archivos-anamnesis"><ArchivosSeguimiento Orden="@(Paciente is null ? 0 : Ficha.MedOrden)" Nhcl="@(Paciente?.Nhcl ?? 0)"
+                            Origen="Anamnesis" Editable="@FichaEditable" /></div>
     }
 </div>
 
@@ -1900,6 +1908,22 @@
 
         if (_mascotaConsultada is not null && _historialSoap is not null)
             await _historialSoap.VerOrdenesAsync(_mascotaConsultada);
+    }
+
+    // El recorrido visual cambia solo la pestaña. No llama a GuardarCambiosSoapAsync.
+    private void SeleccionarTabTutorial(int tab)
+    {
+        if (tab is < 1 or > 4) return;
+        MostrarAnamnesis();
+        TabActiva = tab;
+    }
+
+    private async Task MostrarHistorialTutorialAsync()
+    {
+        if (ModoModal) return;
+        _verArchivos = false;
+        _verHistorial = true;
+        await RefrescarHistorialTrasCambioColaAsync();
     }
 
     private async Task SeleccionarTabAsync(int tab)

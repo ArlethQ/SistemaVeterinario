@@ -32,7 +32,7 @@
         <div class="d-flex gap-2">
             <button class="btn btn-outline-danger btn-sm app-doc-action app-doc-pdf" @onclick="ExportarPdfAsync"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> PDF</button>
             <button class="btn btn-outline-success btn-sm app-doc-action app-doc-excel" @onclick="ExportarExcelAsync"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i> Excel</button>
-            <button type="button" class="btn btn-success btn-sm" @onclick="AbrirFormularioOrden">+ Nueva orden</button>
+            <button type="button" data-vet-tutorial-open="orden" class="btn btn-success btn-sm" @onclick="AbrirFormularioOrden">+ Nueva orden</button>
             @if (Permisos.Permite("admision/clientes-pacientes"))
             {
                 <a href="/admision/clientes-pacientes" class="btn btn-outline-primary btn-sm">
@@ -119,12 +119,12 @@
 
     <div class="row g-3">
         <!-- Columna Izquierda: Emisión de Nueva Orden de Atención -->
-        <div class="@(_mostrarFormularioOrden ? "order-drawer" : "d-none")" role="dialog" aria-modal="true" aria-label="Registrar nueva orden de atención">
+        <div data-vet-tutorial-panel="orden" class="@(_mostrarFormularioOrden ? "order-drawer" : "d-none")" role="dialog" aria-modal="true" aria-label="Registrar nueva orden de atención">
             <div class="card shadow-sm border-0 triage-register-card">
                 <div class="card-header text-white fw-bold">
                     <div><i class="bi bi-plus-circle me-1"></i><span>1.</span> Registrar Nueva Orden de Atención
                     <small>Busca al paciente, completa los datos y envíalo a sala de espera.</small></div>
-                    <button type="button" class="order-drawer-close" title="Cerrar" @onclick="CerrarFormularioOrden">×</button>
+                    <button type="button" data-vet-tutorial-close="orden" class="order-drawer-close" title="Cerrar" @onclick="CerrarFormularioOrden">×</button>
                 </div>
                 <div class="card-body">
                     @if (CitaOrigenId.HasValue && CitaOrigenId.Value > 0)
@@ -143,9 +143,9 @@
                     {
                         <div class="mb-3">
                             <label class="form-label small fw-bold"><span class="step-dot">1</span> Buscar paciente</label>
-                            <div class="patient-search-tabs"><span class="active">Por nombre / NHCL</span><span>Por cédula</span><span>Por código</span></div>
+                            <div class="patient-search-tabs"><span class="active">Por nombre / NHCL</span></div>
                             <div class="input-group input-group-sm">
-                                <input type="text" class="form-control" placeholder="Ej: 1, MAX, Mendoza..."
+                                <input type="text" class="form-control" data-vet-tutorial-field="buscar-paciente" aria-label="Buscar por nombre o NHCL" placeholder="Ej: 1, MAX, Mendoza..."
                                        @bind="_filtroPaciente" @bind:event="oninput" @onkeyup="BuscarPacientesAsync" />
                             </div>
 
@@ -184,7 +184,7 @@
                             {
                                 <div class="col-md-12">
                                     <label class="form-label small fw-bold">2. Tipo de consulta</label>
-                                    <select class="form-select form-select-sm" value="@_nuevaOrden.IdEspecialidad" @onchange="CambiarEspecialidadAsync" disabled="@EsDesdeCita">
+                                    <select class="form-select form-select-sm" data-vet-tutorial-field="especialidad" value="@_nuevaOrden.IdEspecialidad" @onchange="CambiarEspecialidadAsync" disabled="@EsDesdeCita">
                                         @foreach (var esp in _especialidades)
                                         {
                                             <option value="@esp.Id">[@(string.IsNullOrWhiteSpace(esp.Codigo) ? "GEN" : esp.Codigo)] @esp.Descripcion</option>
@@ -194,7 +194,7 @@
                             }
 
                             <div class="col-md-12 d-flex align-items-end">
-                                <label class="form-check mb-2"><InputCheckbox class="form-check-input" @bind-Value="_nuevaOrden.EsProcedimiento" disabled="@EsDesdeCita" /><span class="form-check-label ms-2 fw-bold">Procedimiento</span></label>
+                                <label class="form-check mb-2"><InputCheckbox class="form-check-input" data-vet-tutorial-field="procedimiento" @bind-Value="_nuevaOrden.EsProcedimiento" disabled="@EsDesdeCita" /><span class="form-check-label ms-2 fw-bold">Procedimiento</span></label>
                             </div>
                             @if (_nuevaOrden.EsProcedimiento)
                             {
@@ -230,7 +230,7 @@
                                     </select>
                                 </div>
                                 <div class="col-md-3 d-flex align-items-end">
-                                    <label class="form-check mb-2"><input type="checkbox" class="form-check-input" @bind="_nuevaOrden.TriajeMedico" /><span class="form-check-label ms-2 fw-bold">Triaje por el médico</span></label>
+                                    <label class="form-check mb-2"><input type="checkbox" class="form-check-input" data-vet-tutorial-field="triaje" @bind="_nuevaOrden.TriajeMedico" /><span class="form-check-label ms-2 fw-bold">Triaje por el médico</span></label>
                                 </div>
                             }
 
@@ -506,7 +506,7 @@
                     o.NhclFolio.ToString().Contains(_filtroTabEtapa.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
         }
 
-        <div class="d-flex flex-wrap gap-2 px-3 pt-3 pb-2 border-bottom bg-light bg-opacity-50">
+        <div class="d-flex flex-wrap gap-2 px-3 pt-3 pb-2 border-bottom bg-light bg-opacity-50" data-vet-tutorial-field="etapas-orden">
             @foreach (var etapa in etapasVisibles)
             {
                 var count = FiltrarPorEtapa(etapa.Clave).Count;
@@ -531,7 +531,7 @@
                 </div>
                 <div class="input-group input-group-sm" style="max-width: 360px;">
                     <span class="input-group-text bg-light"><i class="bi bi-search"></i></span>
-                    <input type="text" class="form-control" @bind="_filtroTabEtapa" @bind:event="oninput" placeholder="Buscar por nombre de mascota, tutor, # orden o médico..." />
+                    <input type="text" class="form-control" data-vet-tutorial-field="buscar-orden-etapa" @bind="_filtroTabEtapa" @bind:event="oninput" placeholder="Buscar por nombre de mascota, tutor, # orden o médico..." />
                     @if (!string.IsNullOrWhiteSpace(_filtroTabEtapa))
                     {
                         <button type="button" class="btn btn-outline-secondary" @onclick="() => _filtroTabEtapa = string.Empty" title="Limpiar búsqueda">×</button>
@@ -1361,7 +1361,7 @@
         if (NhclPreseleccionado.HasValue && NhclPreseleccionado.Value > 0)
         {
             _filtroPaciente = (await Folios.ObtenerAsync("NHCL", NhclPreseleccionado.Value))?.ToString() ?? string.Empty;
-            _pacientesEncontrados = await AdmisionService.BuscarMascotasAsync(_filtroPaciente);
+            _pacientesEncontrados = await AdmisionService.BuscarMascotasAsync(_filtroPaciente, soloNombreNhcl: true);
             var encontrado = _pacientesEncontrados.FirstOrDefault(p => p.MasNhcl == NhclPreseleccionado.Value);
             if (encontrado == null)
             {
@@ -1427,7 +1427,7 @@
 
     private async Task BuscarPacientesAsync()
     {
-        _pacientesEncontrados = await AdmisionService.BuscarMascotasAsync(_filtroPaciente);
+        _pacientesEncontrados = await AdmisionService.BuscarMascotasAsync(_filtroPaciente, soloNombreNhcl: true);
     }
 
     private async Task AbrirFormularioOrden()

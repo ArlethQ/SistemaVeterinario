@@ -2,10 +2,10 @@
 @inject NavigationManager Nav
 
 <nav class="prov-pestanas" aria-label="Secciones de proveedores">
-    <button type="button" class="prov-pestana @(EsReportes ? null : "activa")" @onclick='() => Cambiar(null)'>
+    <button type="button" data-vet-tutorial-view="proveedores-listado" aria-pressed="@(!EsReportes ? "true" : "false")" class="prov-pestana @(EsReportes ? null : "activa")" @onclick='() => Cambiar(null)'>
         <i class="bi bi-people"></i> Proveedores
     </button>
-    <button type="button" class="prov-pestana @(EsReportes ? "activa" : null)" @onclick='() => Cambiar("reportes")'>
+    <button type="button" data-vet-tutorial-view="proveedores-reportes" aria-pressed="@(EsReportes ? "true" : "false")" class="prov-pestana @(EsReportes ? "activa" : null)" @onclick='() => Cambiar("reportes")'>
         <i class="bi bi-graph-up"></i> Reportes de compras
     </button>
 </nav>

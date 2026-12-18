@@ -84,27 +84,27 @@
     <!-- PESTAÑAS -->
     <ul class="nav nav-tabs mb-3">
         <li class="nav-item">
-            <button class="nav-link @(_tab=="resumen"?"active fw-bold":"")" @onclick='()=>_tab="resumen"'>
+            <button type="button" data-vet-tutorial-view="historial-resumen" class="nav-link @(_tab=="resumen"?"active fw-bold":"")" @onclick='()=>_tab="resumen"'>
                 Resumen Clínico
             </button>
         </li>
         <li class="nav-item">
-            <button class="nav-link @(_tab=="crecimiento"?"active fw-bold text-primary":"")" @onclick='()=>_tab="crecimiento"'>
+            <button type="button" data-vet-tutorial-view="historial-crecimiento" class="nav-link @(_tab=="crecimiento"?"active fw-bold text-primary":"")" @onclick='()=>_tab="crecimiento"'>
                 📈 Curva de Crecimiento y Constantes (@_mediciones.Count)
             </button>
         </li>
         <li class="nav-item">
-            <button class="nav-link @(_tab=="apuntes"?"active fw-bold text-success":"")" @onclick='()=>_tab="apuntes"'>
+            <button type="button" data-vet-tutorial-view="historial-apuntes" class="nav-link @(_tab=="apuntes"?"active fw-bold text-success":"")" @onclick='()=>_tab="apuntes"'>
                 📝 Apuntes (@_apuntes.Count)
             </button>
         </li>
         <li class="nav-item">
-            <button class="nav-link @(_tab=="archivos"?"active fw-bold":"")" @onclick='()=>_tab="archivos"'>
+            <button type="button" data-vet-tutorial-view="historial-archivos" class="nav-link @(_tab=="archivos"?"active fw-bold":"")" @onclick='()=>_tab="archivos"'>
                 Archivos Adjuntos (@_archivos.Count)
             </button>
         </li>
         <li class="nav-item">
-            <button type="button" class="nav-link @(_tab == "seguimiento" ? "active" : null)" aria-pressed="@(_tab == "seguimiento")" @onclick='() => _tab = "seguimiento"'>Archivos y seguimiento</button>
+            <button type="button" data-vet-tutorial-view="historial-seguimiento" class="nav-link @(_tab == "seguimiento" ? "active" : null)" aria-pressed="@(_tab == "seguimiento")" @onclick='() => _tab = "seguimiento"'>Archivos y seguimiento</button>
         </li>
     </ul>
     }

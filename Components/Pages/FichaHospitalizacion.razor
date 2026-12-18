@@ -158,7 +158,7 @@
         <div id="area-impresion-ficha" @onfocusout="GuardarBorradorAutoAsync" @oninput="ProgramarBorradorAutoAsync">
             <!-- CABECERA DEL PACIENTE Y METADATOS DE LA HOJA -->
             <div class="card ficha-panel mb-3">
-                <div class="card-header ficha-section ficha-sheet-header @ClasePlegada("paciente")">
+                <div class="card-header ficha-section ficha-sheet-header @ClasePlegada("paciente")" data-vet-tutorial-field="hospital-paciente">
                     <div>
                         <span class="fw-bold"><i class="bi bi-clipboard2-pulse me-1" aria-hidden="true"></i> Ficha de hospitalización</span>
                         @if (_sheet.Cerrada)
@@ -293,7 +293,7 @@
 
             <!-- BLOQUE 1: MEDICACIÓN (12 FILAS X 24 HORAS: 07h..24h, 01h..06h) -->
             <div class="card ficha-panel mb-3">
-                <div class="card-header ficha-section @ClasePlegada("medicacion")">
+                <div class="card-header ficha-section @ClasePlegada("medicacion")" data-vet-tutorial-field="hospital-medicacion">
                     <span class="fw-bold small">1. MEDICACIÓN — PRINCIPIO ACTIVO, DOSIS@(SufijoMatriz)</span>
                     @ControlSeccion("medicacion", "medicacion")
                 </div>
@@ -400,7 +400,7 @@
 
             <!-- BLOQUE 2: ALIMENTACIÓN (5 FILAS X 24 HORAS) -->
             <div class="card ficha-panel mb-3">
-                <div class="card-header ficha-section @ClasePlegada("alimentacion")">
+                <div class="card-header ficha-section @ClasePlegada("alimentacion")" data-vet-tutorial-field="hospital-alimentacion">
                     <span class="fw-bold small">2. ALIMENTACIÓN — CÁLCULO CALÓRICO@(SufijoMatriz)</span>
                     @ControlSeccion("alimentacion", "alimentacion")
                 </div>
@@ -498,7 +498,7 @@
             {
                 <!-- BLOQUE 3: FLUIDOTERAPIA (7 FILAS X 24 HORAS) -->
                 <div class="card ficha-panel mb-3">
-                    <div class="card-header ficha-section @ClasePlegada("fluidoterapia")">
+                    <div class="card-header ficha-section @ClasePlegada("fluidoterapia")" data-vet-tutorial-field="hospital-fluidoterapia">
                         <span class="fw-bold small">3. FLUIDOTERAPIA — INFUSIÓN CONTINUA@(SufijoMatriz)</span>
                         @ControlSeccion("fluidoterapia", "fluidoterapia")
                 </div>
@@ -573,7 +573,7 @@
             <div class="row g-3">
                 <div class="col-md-6">
                     <div class="card ficha-panel h-100">
-                        <div class="card-header ficha-section @ClasePlegada("alertas")">
+                        <div class="card-header ficha-section @ClasePlegada("alertas")" data-vet-tutorial-field="hospital-alertas">
                             ⚠️ ALERTAS Y NOTAS IMPORTANTES
                             @ControlSeccion("alertas", "alertas")
                 </div>
@@ -612,7 +612,7 @@
 
                 <div class="col-md-6">
                     <div class="card ficha-panel h-100">
-                        <div class="card-header ficha-section @ClasePlegada("observaciones")">
+                        <div class="card-header ficha-section @ClasePlegada("observaciones")" data-vet-tutorial-field="hospital-observaciones">
                             📝 OBSERVACIONES CLÍNICAS DE LA FICHA
                             @ControlSeccion("observaciones", "observaciones")
                 </div>
@@ -953,6 +953,10 @@
     private string ClasePlegada(string clave) => _seccionesPlegadas.Contains(clave) ? "ficha-plegada" : "";
 
     private RenderFragment ControlSeccion(string clave, string titulo) => @<text>
+        @if (clave is "paciente" or "medicacion" or "alimentacion" or "fluidoterapia" or "alertas" or "observaciones")
+        {
+            <button type="button" hidden data-vet-tutorial-preview data-vet-tutorial-view="@($"hospital-{clave}")" aria-pressed="@(!_seccionesPlegadas.Contains(clave) ? "true" : "false")" @onclick="() => DesplegarSeccionTutorial(clave)"></button>
+        }
         @if (FormatoActualizado)
         {
             var plegada = _seccionesPlegadas.Contains(clave);
@@ -964,6 +968,8 @@
             </button>
         }
     </text>;
+
+    private void DesplegarSeccionTutorial(string clave) => _seccionesPlegadas.Remove(clave);
 
     private void AlternarSeccion(string clave)
     {

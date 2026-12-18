@@ -84,7 +84,7 @@
         <ul class="nav nav-tabs mb-3">
             @foreach (var t in new[] { ("atenciones", "Atenciones"), ("diagnosticos", "Reportes de diagnósticos"), ("partes", "Parte operatorio") })
             {
-                <li class="nav-item"><button type="button" class="nav-link @(_tab == t.Item1 ? "active" : "")" aria-pressed="@(_tab == t.Item1)" @onclick="() => CambiarAsync(t.Item1)">@t.Item2</button></li>
+                <li class="nav-item"><button type="button" data-vet-tutorial-view="@($"reportes-{t.Item1}")" class="nav-link @(_tab == t.Item1 ? "active" : "")" aria-pressed="@(_tab == t.Item1)" @onclick="() => CambiarAsync(t.Item1)">@t.Item2</button></li>
             }
         </ul>
 

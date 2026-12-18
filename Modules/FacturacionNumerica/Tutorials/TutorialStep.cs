@@ -7,6 +7,8 @@ public sealed class TutorialStep
     public required string Description { get; init; }
     public string? TargetSelector { get; init; }
     public string? FallbackTargetSelector { get; init; }
+    public string? FormKey { get; init; }
+    public string? ViewKey { get; init; }
     public string Shape { get; init; } = "rounded";
     public int Padding { get; init; } = 16;
     public string? CardPlacement { get; init; }

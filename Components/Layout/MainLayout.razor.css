@@ -62,6 +62,8 @@
 .account-chevron{width:16px;height:16px;color:#183963;margin-left:6px}
 .account-panel{position:absolute;right:0;top:calc(100% + 15px);width:210px;padding:16px;border:1px solid #dce8f6;border-radius:12px;background:#fff;box-shadow:0 10px 30px #10386a26}
 .account-panel .logout-button{display:block;width:100%;margin:0}
+.account-panel .tutorial-account-button{display:flex;align-items:center;justify-content:center;gap:.45rem}
+.account-panel .tutorial-account-button:hover,.account-panel .tutorial-account-button[aria-pressed="true"]{color:#075797;background:#eef7ff;border-color:#b6d8f1}
 @media(min-width:1500px){.header-search{max-width:460px}.workspace-header{gap:28px}}
 @media(max-width:1100px){.workspace-header{gap:12px;padding:9px 25px 9px 14px}.workspace-brand{flex-basis:185px;padding-left:10px}.user-copy{display:none}.header-account{padding-left:12px}.session-actions{gap:10px}}
 @media(max-width:800px){.workspace-header{height:auto;min-height:64px;flex-wrap:wrap}.workspace-brand{display:flex;flex:1}.header-search{order:4;flex-basis:100%;max-width:none;margin:0 0 3px}.workspace-header::after{display:none}.header-account{padding-left:8px}.account-chevron{margin:0}}
@@ -127,3 +129,5 @@
 .notif-item-icon.recordatorio{background:#dfedfb;color:var(--ef-primary,#076fa7)}
 .notif-dropdown{border-color:#d5e2ef;border-radius:12px}
 .notif-dropdown-body{max-height:min(420px,65vh)}
+
+.vet-tutorial-layer{position:fixed;inset:0;z-index:12000;pointer-events:none}

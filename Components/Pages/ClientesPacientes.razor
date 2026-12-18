@@ -30,7 +30,7 @@
             </div>
         </div>
         <div class="clients-hero-actions d-flex gap-2">
-            <button class="btn btn-sm action-register-all" @onclick="IniciarRegistroCompleto">
+            <button type="button" data-vet-tutorial-open="tutor" class="btn btn-sm action-register-all" @onclick="IniciarRegistroCompleto">
                 <i class="bi bi-person-plus-fill me-1" aria-hidden="true"></i>Registrar
             </button>
             @if (Permisos.Permite("admision/ordenes"))
@@ -205,10 +205,11 @@
         </div>
     }
 
+    <button type="button" hidden data-vet-tutorial-preview data-vet-tutorial-open="paciente" @onclick="AbrirPacienteTutorialAsync"></button>
     @if (_editandoClienteId.HasValue)
     {
         <div class="patient-modal-backdrop" @onclick="CancelarEdicionCliente"></div>
-        <section class="patient-modal" role="dialog" aria-modal="true" aria-label="Ficha del propietario">
+        <section data-vet-tutorial-panel="tutor" class="patient-modal" role="dialog" aria-modal="true" aria-label="Ficha del propietario">
             <header class="patient-modal-header">
                 <div>
                     <small>
@@ -233,7 +234,7 @@
                         }
                     </h5>
                 </div>
-                <button type="button" class="modal-close" title="Cerrar" @onclick="CancelarEdicionCliente">×</button>
+                <button type="button" data-vet-tutorial-close="tutor" class="modal-close" title="Cerrar" @onclick="CancelarEdicionCliente">×</button>
             </header>
             <div class="patient-modal-body">
                 @if (_flujoRegistroCompleto)
@@ -254,7 +255,7 @@
     @if (_editandoMascotaNhcl.HasValue)
     {
         <div class="patient-modal-backdrop" @onclick="CancelarEdicionMascota"></div>
-        <section class="patient-modal" role="dialog" aria-modal="true" aria-label="Ficha del paciente">
+        <section data-vet-tutorial-panel="paciente" class="patient-modal" role="dialog" aria-modal="true" aria-label="Ficha del paciente">
             <header class="patient-modal-header">
                 <div>
                     <small>
@@ -279,7 +280,7 @@
                         }
                     </h5>
                 </div>
-                <button type="button" class="modal-close" title="Cerrar" @onclick="CancelarEdicionMascota">×</button>
+                <button type="button" data-vet-tutorial-close="paciente" class="modal-close" title="Cerrar" @onclick="CancelarEdicionMascota">×</button>
             </header>
             <div class="patient-modal-body">@FormularioMascota</div>
         </section>
@@ -778,7 +779,7 @@
     private List<CatalogoItemGenericoDto> _provincias = new();
     private List<CatalogoItemGenericoDto> _ciudades = new();
 
-    private bool _flujoRegistroCompleto;
+    private bool _flujoRegistroCompleto, _vistaPreviaMascotaTutorial;
     private ClienteDto? _clienteSeleccionado;
     private ClienteDto _clienteEditando = new() { PaDocumento = "CEDULA" };
     private PacienteMascotaDto _mascotaEditando = new();
@@ -1553,6 +1554,14 @@
         }
     }
 
+    private async Task AbrirPacienteTutorialAsync()
+    {
+        if (_editandoClienteId.HasValue || _editandoMascotaNhcl.HasValue) return;
+        _flujoRegistroCompleto = false;
+        _vistaPreviaMascotaTutorial = true;
+        await NuevaMascotaAsync(0, "M");
+    }
+
     private async Task NuevaMascotaAsync(int idCliente, string origen)
     {
         _editandoClienteId = null;
@@ -1751,6 +1760,7 @@
 
     private async Task CancelarEdicionMascota()
     {
+        _vistaPreviaMascotaTutorial = false;
         if (_flujoRegistroCompleto)
         {
             _flujoRegistroCompleto = false;
@@ -1910,6 +1920,7 @@
 
     private async Task GuardarMascotaAsync()
     {
+        if (_vistaPreviaMascotaTutorial) return;
         if (_borradorMascota?.PendientePorResolver == true) return;
         if (_guardandoMascota || _leyendoFotoMascota) return;
         _guardandoMascota = true;
@@ -2076,7 +2087,7 @@
                                     <div class="input-group input-group-sm">
                                         <input type="text"
                                                class="form-control form-control-sm @(_errorDocumento != null ? (_esDocValido ? "is-valid border-success" : "is-invalid border-danger") : "")"
-                                               @bind:get="_clienteEditando.PaCedula" @bind:set="OnCambiarDocumento"
+                                               data-vet-tutorial-field="documento" @bind:get="_clienteEditando.PaCedula" @bind:set="OnCambiarDocumento"
                                                readonly="@_consultandoIdentificacion"
                                                data-consultar-identificacion="@(EsDocumentoNumerico ? "true" : null)"
                                                data-consultar-ruc-automatico="@(_clienteEditando.PaDocumento == "RUC" ? "true" : null)"
@@ -2139,7 +2150,7 @@
                                     <label class="form-label small fw-bold">@(EsPersonaJuridica ? "Razón social *" : "Nombres *")</label>
                                     <input type="text"
                                            class="form-control form-control-sm @(_errorNombres != null ? "is-invalid border-danger" : (!string.IsNullOrWhiteSpace(_clienteEditando.PaNombres) ? "is-valid border-success" : ""))"
-                                           @bind:get="_clienteEditando.PaNombres" @bind:set="OnCambiarNombres"
+                                           data-vet-tutorial-field="nombre" @bind:get="_clienteEditando.PaNombres" @bind:set="OnCambiarNombres"
                                            placeholder="@(EsPersonaJuridica ? "Razón social registrada" : "Ej: Juan Carlos")" />
                                     @if (!string.IsNullOrEmpty(_errorNombres))
                                     {
@@ -2155,7 +2166,7 @@
                                         <span class="input-group-text bg-light text-muted fw-bold border-end-0">+593</span>
                                         <input type="text"
                                                class="form-control form-control-sm @(_errorMovil != null ? "is-invalid border-danger" : (_esMovilValido ? "is-valid border-success" : ""))"
-                                               @bind:get="_clienteEditando.PaMovil" @bind:set="OnCambiarMovil"
+                                               data-vet-tutorial-field="contacto" @bind:get="_clienteEditando.PaMovil" @bind:set="OnCambiarMovil"
                                                maxlength="10"
                                                inputmode="numeric"
                                                placeholder="09XXXXXXXX (10 dígitos)" />
@@ -2249,7 +2260,14 @@
     </text>;
 
     private RenderFragment FormularioMascota => @<text>
-<BorradorRegistro T="PacienteMascotaDto" @ref="_borradorMascota" Modelo="_mascotaEditando" ModeloChanged="RestaurarMascotaBorradorAsync" Clave="@($"paciente/{_mascotaEditando.MasIdCliente}/{_mascotaEditando.MasNhcl}/{_mascotaEditando.MasOrigen}")" />
+@if (!_vistaPreviaMascotaTutorial)
+{
+    <BorradorRegistro T="PacienteMascotaDto" @ref="_borradorMascota" Modelo="_mascotaEditando" ModeloChanged="RestaurarMascotaBorradorAsync" Clave="@($"paciente/{_mascotaEditando.MasIdCliente}/{_mascotaEditando.MasNhcl}/{_mascotaEditando.MasOrigen}")" />
+}
+else
+{
+    <div class="alert alert-info small">Vista previa del tutorial. No se registrará ningún paciente.</div>
+}
 <SaveForm @key="_mascotaEditando" Model="_mascotaEditando" OnValidSubmit="GuardarMascotaAsync">
                             <DataAnnotationsValidator />
                             @if (!string.IsNullOrEmpty(_mensajeAlerta))
@@ -2284,12 +2302,12 @@
                                 </div>
                                 <div class="col-md-8">
                                     <label class="form-label small fw-bold">Nombre del Paciente / Ejemplar *</label>
-                                    <InputText class="form-control form-control-sm text-uppercase fw-bold" @bind-Value="_mascotaEditando.MasNombre" />
+                                    <InputText class="form-control form-control-sm text-uppercase fw-bold" data-vet-tutorial-field="nombre" @bind-Value="_mascotaEditando.MasNombre" />
                                     <ValidationMessage For="() => _mascotaEditando.MasNombre" />
                                 </div>
                                 <div class="col-md-4">
                                     <label class="form-label small fw-bold">Especie</label>
-                                    <select class="form-select form-select-sm" value="@_mascotaEditando.MasEspecie" @onchange="CambiarEspecieAsync">
+                                    <select class="form-select form-select-sm" data-vet-tutorial-field="especie" value="@_mascotaEditando.MasEspecie" @onchange="CambiarEspecieAsync">
                                         @foreach (var esp in _especies)
                                         {
                                             <option value="@esp.Id">@esp.Descripcion</option>
@@ -2395,7 +2413,7 @@
                                 <span class="small text-muted">Edad estimada: <strong>@_mascotaEditando.EdadCalculada</strong></span>
                                 <div class="d-flex gap-2">
                                     <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="CancelarEdicionMascota">Cancelar</button>
-                                    <SaveButton Type="submit" class="btn btn-primary btn-sm" Disabled="@(_guardandoMascota || _leyendoFotoMascota)">
+                                    <SaveButton Type="submit" class="btn btn-primary btn-sm" Disabled="@(_guardandoMascota || _leyendoFotoMascota || _vistaPreviaMascotaTutorial)">
                                         <i class="bi bi-save me-1"></i>@(_guardandoMascota ? "Guardando..." : "Guardar Paciente")
                                     </SaveButton>
                                 </div>

@@ -29,7 +29,7 @@
     @if (mostrarEditor)
     {
         <div class="quote-modal-backdrop" @onclick="CerrarEditor"></div>
-        <div @ref="modalRef" class="quote-modal-shell" role="dialog" aria-modal="true" aria-labelledby="quote-modal-title" tabindex="-1" @onkeydown="ManejarTeclaModal">
+        <div @ref="modalRef" data-vet-tutorial-panel="cotizacion" class="quote-modal-shell" role="dialog" aria-modal="true" aria-labelledby="quote-modal-title" tabindex="-1" @onkeydown="ManejarTeclaModal">
             <section class="quote-modal">
                 <header class="quote-modal-header">
                     <div class="quote-modal-header-main">
@@ -42,20 +42,20 @@
                     </div>
                     <div class="quote-modal-header-actions">
                         <span class="quote-modal-chip">@editor.Detalles.Count línea(s)</span>
-                        <button type="button" class="quote-modal-close" @onclick="CerrarEditor" aria-label="Cerrar">×</button>
+                        <button type="button" data-vet-tutorial-close="cotizacion" class="quote-modal-close" @onclick="CerrarEditor" aria-label="Cerrar">×</button>
                     </div>
                 </header>
 
                 <nav class="quote-stepper" aria-label="Pasos de la proforma">
-                    <button type="button" class="@(editorPaso == 1 ? "is-active" : string.Empty)" aria-current="@(editorPaso == 1 ? "step" : null)" @onclick="() => CambiarPaso(1)"><span>1</span><strong>Cliente</strong><small>Datos comerciales</small></button>
+                    <button type="button" data-vet-tutorial-view="cotizacion-1" class="@(editorPaso == 1 ? "is-active" : string.Empty)" aria-current="@(editorPaso == 1 ? "step" : null)" @onclick="() => CambiarPaso(1)"><span>1</span><strong>Cliente</strong><small>Datos comerciales</small></button>
                     <span class="quote-step-divider" aria-hidden="true"></span>
-                    <button type="button" class="@(editorPaso == 2 ? "is-active" : string.Empty)" aria-current="@(editorPaso == 2 ? "step" : null)" @onclick="() => CambiarPaso(2)"><span>2</span><strong>Productos</strong><small>Detalle e impuestos</small></button>
+                    <button type="button" data-vet-tutorial-view="cotizacion-2" class="@(editorPaso == 2 ? "is-active" : string.Empty)" aria-current="@(editorPaso == 2 ? "step" : null)" @onclick="() => CambiarPaso(2)"><span>2</span><strong>Productos</strong><small>Detalle e impuestos</small></button>
                     <span class="quote-step-divider" aria-hidden="true"></span>
-                    <button type="button" class="@(editorPaso == 3 ? "is-active" : string.Empty)" aria-current="@(editorPaso == 3 ? "step" : null)" @onclick="() => CambiarPaso(3)"><span>3</span><strong>Resumen</strong><small>Revisión final</small></button>
+                    <button type="button" data-vet-tutorial-view="cotizacion-3" class="@(editorPaso == 3 ? "is-active" : string.Empty)" aria-current="@(editorPaso == 3 ? "step" : null)" @onclick="() => CambiarPaso(3)"><span>3</span><strong>Resumen</strong><small>Revisión final</small></button>
                 </nav>
 
                 <div class="quote-modal-body">
-                    <BorradorRegistro T="EditorModel" @ref="_borradorCotizacion" @bind-Modelo="editor" Clave="@($"cotizacion/{editor.Id}")" />
+                    @if (!_vistaPreviaTutorial) { <BorradorRegistro T="EditorModel" @ref="_borradorCotizacion" @bind-Modelo="editor" Clave="@($"cotizacion/{editor.Id}")" /> } else { <div class="alert alert-info small">Vista previa del tutorial. No se generará ninguna proforma.</div> }
                     @if (editorPaso == 1)
                     {
                     <section class="quote-modal-card quote-step-panel">
@@ -132,7 +132,7 @@
                     }
                 </div>
 
-                <footer class="quote-modal-footer"><div class="quote-footer-note"><i class="bi bi-info-circle"></i><span>Revisa los datos antes de generar la proforma.</span></div><div class="quote-footer-actions"><button type="button" class="quote-secondary-btn" @onclick="CerrarEditor">Cancelar</button>@if (editorPaso > 1) { <button type="button" class="quote-secondary-btn" @onclick="PasoAnterior">Atrás</button> }@if (editorPaso < 3) { <button type="button" class="quote-primary-btn" @onclick="PasoSiguienteAsync">Continuar <i class="bi bi-arrow-right"></i></button> } else { <SaveButton Type="button" class="quote-primary-btn" OnClick="GuardarCotizacionAsync" Disabled="@guardando"><i class="bi bi-file-earmark-check"></i>@(guardando ? "Guardando..." : "Generar proforma")</SaveButton> }</div></footer>
+                <footer class="quote-modal-footer"><div class="quote-footer-note"><i class="bi bi-info-circle"></i><span>Revisa los datos antes de generar la proforma.</span></div><div class="quote-footer-actions"><button type="button" class="quote-secondary-btn" @onclick="CerrarEditor">Cancelar</button>@if (editorPaso > 1) { <button type="button" class="quote-secondary-btn" @onclick="PasoAnterior">Atrás</button> }@if (editorPaso < 3) { <button type="button" class="quote-primary-btn" @onclick="PasoSiguienteAsync">Continuar <i class="bi bi-arrow-right"></i></button> } else { <SaveButton Type="button" class="quote-primary-btn" OnClick="GuardarCotizacionAsync" Disabled="@(guardando || _vistaPreviaTutorial)"><i class="bi bi-file-earmark-check"></i>@(guardando ? "Guardando..." : "Generar proforma")</SaveButton> }</div></footer>
             </section>
         </div>
     }
@@ -162,7 +162,7 @@
 
     @{ var cotizacionesVisibles = CotizacionesVisibles; }
     <section class="quotes-card">
-        <header class="quotes-list-head"><div><span>LISTADO ACTIVO</span><h3>Cotizaciones registradas</h3></div><div class="quotes-list-actions"><span class="quotes-count">@cotizacionesVisibles.Count registro@(cotizacionesVisibles.Count == 1 ? string.Empty : "s")</span><button type="button" class="primary-btn" @onclick="NuevaCotizacion"><i class="bi bi-plus-lg"></i><span>Nueva cotización</span></button></div></header>
+        <header class="quotes-list-head"><div><span>LISTADO ACTIVO</span><h3>Cotizaciones registradas</h3></div><div class="quotes-list-actions"><span class="quotes-count">@cotizacionesVisibles.Count registro@(cotizacionesVisibles.Count == 1 ? string.Empty : "s")</span><button type="button" hidden data-vet-tutorial-preview data-vet-tutorial-open="cotizacion" @onclick="NuevaCotizacionTutorialAsync"></button><button type="button" class="primary-btn" @onclick="NuevaCotizacion"><i class="bi bi-plus-lg"></i><span>Nueva cotización</span></button></div></header>
         @if (cargando) { <p class="quotes-state">Cargando cotizaciones...</p> }
         else if (cotizaciones.Count == 0) { <div class="quotes-state"><i class="bi bi-file-earmark-text"></i><h3>Aún no tienes proformas</h3><p>Empieza con una nueva cotización para preparar tu primera propuesta.</p></div> }
         else if (cotizacionesVisibles.Count == 0) { <div class="quotes-state"><i class="bi bi-funnel"></i><h3>No hay resultados</h3><p>Prueba con otros filtros para encontrar una proforma.</p><button type="button" class="secondary-btn compact" @onclick="LimpiarFiltros">Limpiar filtros</button></div> }
@@ -305,6 +305,14 @@
         }
     }
 
+    private bool _vistaPreviaTutorial;
+    private async Task NuevaCotizacionTutorialAsync()
+    {
+        if (mostrarEditor) return;
+        _vistaPreviaTutorial = true;
+        await NuevaCotizacion();
+    }
+
     private async Task NuevaCotizacion()
     {
         editor = new EditorModel { Titulo = $"Proforma {DateTime.Now:yyyy-MM-dd}" };
@@ -318,6 +326,7 @@
     private void CerrarEditor()
     {
         mostrarEditor = false;
+        _vistaPreviaTutorial = false;
         editorTieneCambios = false;
         modalFocoAplicado = false;
     }
@@ -417,6 +426,7 @@
 
     private async Task GuardarCotizacionAsync()
     {
+        if (_vistaPreviaTutorial) return;
         if (_borradorCotizacion?.PendientePorResolver == true) return;
         if (editor.IdCliente <= 0 || string.IsNullOrWhiteSpace(editor.FormaPago) || editor.Detalles.Count == 0) { await AlertService.ShowWarningAsync("Selecciona cliente, forma de pago y al menos un producto."); return; }
         guardando = true;

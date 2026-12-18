@@ -111,12 +111,12 @@ else
     <!-- Pestañas del Módulo Quirúrgico -->
     <ul class="nav nav-tabs protocolo-tabs mb-3 fw-semibold">
         <li class="nav-item">
-            <button class="nav-link @(tabActiva == 2 ? "active" : "")" @onclick="() => CambiarTab(2)">
+            <button type="button" data-vet-tutorial-view="protocolo-2" class="nav-link @(tabActiva == 2 ? "active" : "")" @onclick="() => CambiarTab(2)">
                 1. Equipo Quirúrgico Interviniente (@protDto.Equipo.Count)
             </button>
         </li>
         <li class="nav-item">
-            <button class="nav-link @(tabActiva == 3 ? "active" : "")" @onclick="() => CambiarTab(3)">
+            <button type="button" data-vet-tutorial-view="protocolo-3" class="nav-link @(tabActiva == 3 ? "active" : "")" @onclick="() => CambiarTab(3)">
                 2. Archivos y seguimiento
             </button>
         </li>

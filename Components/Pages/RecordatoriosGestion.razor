@@ -10,7 +10,7 @@
         <div class="rec-title"><span class="rec-kicker">GESTIÓN · @Session.LocalidadDescripcion</span><h1><span class="rec-title-icon"><i class="bi bi-bell"></i></span> Recordatorios</h1><p>Organiza las tareas y los vencimientos. Hora de Ecuador.</p></div>
         <div class="d-flex gap-2 flex-wrap">
             <button class="btn btn-outline-secondary" disabled="@_cargando" @onclick="() => CargarAsync(true)"><i class="bi bi-arrow-clockwise"></i> Actualizar</button>
-            <button class="btn btn-primary" disabled="@(_nuevo || _cargando)" @onclick="AbrirNuevo"><i class="bi bi-plus-lg"></i> Nuevo recordatorio</button>
+            <button type="button" class="btn btn-primary" disabled="@(_nuevo || _cargando)" @onclick="AbrirNuevo"><i class="bi bi-plus-lg"></i> Nuevo recordatorio</button>
         </div>
     </header>
     @if (!string.IsNullOrWhiteSpace(_mensaje))
@@ -27,33 +27,34 @@
         <button class="rec-metric overdue @(_estado=="Vencidos"?"selected":"")" @onclick='() => _estado="Vencidos"'><span class="rec-metric-icon"><i class="bi bi-exclamation-circle"></i></span><span>Vencidos</span><strong>@Pendientes.Count(x=>x.EstaVencido)</strong><small>Pendientes de completar</small></button>
         <button class="rec-metric completed @(_estado=="Completados"?"selected":"")" @onclick='() => _estado="Completados"'><span class="rec-metric-icon"><i class="bi bi-check-circle"></i></span><span>Completados</span><strong>@_datos.Items.Count(x=>x.Completado)</strong><small>Registrados como listos</small></button>
     </div>
+    <button type="button" hidden data-vet-tutorial-preview data-vet-tutorial-open="recordatorio" disabled="@(_nuevo || _cargando)" @onclick="AbrirNuevoTutorial"></button>
     @if (_nuevo)
     {
-        <section class="rec-panel rec-form"><div class="rec-panel-heading"><div class="rec-form-title"><span class="rec-item-icon"><i class="bi bi-bell-plus"></i></span><div><h2>Nuevo recordatorio</h2><p>Programa un aviso y asigna un responsable.</p></div></div><button class="btn-close" aria-label="Cerrar formulario" disabled="@_guardando" @onclick="() => _nuevo=false"></button></div>
+        <section data-vet-tutorial-panel="recordatorio" class="rec-panel rec-form"><div class="rec-panel-heading"><div class="rec-form-title"><span class="rec-item-icon"><i class="bi bi-bell-plus"></i></span><div><h2>Nuevo recordatorio</h2><p>Programa un aviso y asigna un responsable.</p></div></div><button class="btn-close" aria-label="Cerrar formulario" disabled="@_guardando" @onclick="CerrarNuevo"></button></div>
             <div class="row g-3">
-                <div class="col-12"><BorradorRegistro T="RecordatorioNuevo" @ref="_borradorRecordatorio" @bind-Modelo="_form" Clave="recordatorios/nuevo" /></div>
-                <div class="col-md-6"><label class="form-label">Título *</label><input class="form-control" maxlength="160" @bind="_form.Titulo" @bind:event="oninput" placeholder="Ej. Control posquirúrgico"/></div>
-                <div class="col-md-3"><label class="form-label">Categoría</label><select class="form-select" @bind="_form.Categoria">
+                @if (!_vistaPreviaTutorial) { <div class="col-12"><BorradorRegistro T="RecordatorioNuevo" @ref="_borradorRecordatorio" @bind-Modelo="_form" Clave="recordatorios/nuevo" /></div> } else { <div class="col-12"><div class="alert alert-info small mb-0">Vista previa del tutorial. No se guardará ni enviará ningún recordatorio.</div></div> }
+                <div class="col-md-6"><label class="form-label">Título *</label><input class="form-control" maxlength="160" data-vet-tutorial-field="titulo" @bind="_form.Titulo" @bind:event="oninput" placeholder="Ej. Control posquirúrgico"/></div>
+                <div class="col-md-3"><label class="form-label">Categoría</label><select class="form-select" data-vet-tutorial-field="categoria" @bind="_form.Categoria">
                     @foreach(var cat in RecordatorioService.Categorias){<option value="@cat">@cat</option>}
                 </select></div>
-                <div class="col-md-3"><label class="form-label">Prioridad</label><select class="form-select" @bind="_form.Prioridad"><option>Normal</option><option>Alta</option></select></div>
-                <div class="col-md-6"><label class="form-label">Fecha y hora *</label><input class="form-control" type="datetime-local" @bind="_form.Fecha" @bind:format="yyyy-MM-ddTHH:mm"/></div>
-                <div class="col-md-6"><label class="form-label">Responsable</label><select class="form-select" @bind="_form.Responsable"><option value="0">Yo</option>
+                <div class="col-md-3"><label class="form-label">Prioridad</label><select class="form-select" data-vet-tutorial-field="prioridad" @bind="_form.Prioridad"><option>Normal</option><option>Alta</option></select></div>
+                <div class="col-md-6"><label class="form-label">Fecha y hora *</label><input class="form-control" type="datetime-local" data-vet-tutorial-field="fecha" @bind="_form.Fecha" @bind:format="yyyy-MM-ddTHH:mm"/></div>
+                <div class="col-md-6"><label class="form-label">Responsable</label><select class="form-select" data-vet-tutorial-field="responsable" @bind="_form.Responsable"><option value="0">Yo</option>
                     @foreach(var u in _usuarios){<option value="@u.Id">@u.Nombre</option>}
                 </select></div>
                 <div class="col-12"><label class="form-label">Detalle interno</label><textarea class="form-control" maxlength="1000" rows="3" @bind="_form.Detalle" @bind:event="oninput"></textarea></div>
                 @if (_form.Categoria is "Agenda" or "Vacunación" or "Seguimiento")
                 {
                     <div class="col-12"><div class="rec-mail-box"><div class="rec-mail-heading"><i class="bi bi-envelope-paper"></i> Aviso al tutor</div><div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="recCorreo" @bind="_form.EnviarCorreo" /><label class="form-check-label" for="recCorreo">Programar también un correo al tutor</label></div>
-                        @if (_form.EnviarCorreo)
+                        @if (_form.EnviarCorreo || _vistaPreviaTutorial)
                         {
-                            <div class="mt-2"><label class="form-label">Número de historia clínica del paciente</label><input type="number" min="1" class="form-control" @bind="_form.Nhcl"/>
+                            <div class="mt-2"><label class="form-label">Número de historia clínica del paciente</label><input type="number" min="1" class="form-control" data-vet-tutorial-field="nhcl" @bind="_form.Nhcl"/>
                             <small class="text-muted">Se enviará a la dirección registrada del tutor de esta empresa. El mensaje incluirá la categoría, paciente, fecha y nombre de la empresa; no las notas internas. Activa esta opción sólo si el tutor ha aceptado recibir el aviso.</small></div>
                         }
                     </div></div>
                 }
             </div>
-            <div class="rec-form-footer"><button class="btn btn-outline-secondary" disabled="@_guardando" @onclick="() => _nuevo=false">Cerrar</button><button class="btn btn-primary" disabled="@_guardando" @onclick="GuardarAsync">@if (_guardando) { <span class="spinner-border spinner-border-sm"></span> } else { <i class="bi bi-check-lg"></i> } Guardar recordatorio</button></div>
+            <div class="rec-form-footer"><button type="button" data-vet-tutorial-close="recordatorio" class="btn btn-outline-secondary" disabled="@_guardando" @onclick="CerrarNuevo">Cerrar</button><button class="btn btn-primary" disabled="@(_guardando || _vistaPreviaTutorial)" @onclick="GuardarAsync">@if (_guardando) { <span class="spinner-border spinner-border-sm"></span> } else { <i class="bi bi-check-lg"></i> } Guardar recordatorio</button></div>
         </section>
     }
     <section class="rec-panel">
@@ -109,9 +110,13 @@
         catch(Exception ex){Logger.LogWarning(ex,"No se pudo cargar recordatorios.");_error=true;_mensaje="No se pudieron cargar los recordatorios. Intenta actualizar.";}
         finally{_cargando=false;}
     }
-    private void AbrirNuevo(){_form=new(){Responsable=Session.IdUser};_nuevo=true;_mensaje="";}
+    private bool _vistaPreviaTutorial;
+    private void AbrirNuevoTutorial(){ if (_nuevo) return; AbrirNuevo(); _vistaPreviaTutorial=true; _form.Categoria="Agenda"; }
+    private void CerrarNuevo(){_nuevo=false;_vistaPreviaTutorial=false;}
+    private void AbrirNuevo(){_vistaPreviaTutorial=false;_form=new(){Responsable=Session.IdUser};_nuevo=true;_mensaje="";}
     private async Task GuardarAsync()
     {
+        if (_vistaPreviaTutorial) return;
         if (_borradorRecordatorio?.PendientePorResolver == true) return;
 
         if(_guardando)return;
