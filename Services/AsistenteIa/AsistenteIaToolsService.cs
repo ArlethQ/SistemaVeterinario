@@ -133,7 +133,7 @@ public sealed class AsistenteIaToolsService(
         new OpenAiToolDefinition
         {
             Name = "proponer_crear_producto",
-            Description = "Prepara una tarjeta de confirmación para crear un PRODUCTO (Bien) en el catálogo de la empresa actual. NO guarda nada en la base de datos hasta que el usuario pulse 'Confirmar y guardar'. En la categoría Procedimientos solo Vacunación, Desparasitación y Antiparasitario externo son bienes.",
+            Description = "Llámala en cuanto el usuario dé el nombre, aunque falten datos: primero comprueba si ya existe y después indica qué falta. Prepara una tarjeta de confirmación para crear un PRODUCTO (Bien) en el catálogo de la empresa actual. NO guarda nada en la base de datos hasta que el usuario pulse 'Confirmar y guardar'. En la categoría Procedimientos solo Vacunación, Desparasitación y Antiparasitario externo son bienes.",
             ParametersSchema = OpenAiClientService.ParseSchema("""
                 {
                   "type": "object",
@@ -190,7 +190,7 @@ public sealed class AsistenteIaToolsService(
         new OpenAiToolDefinition
         {
             Name = "proponer_crear_servicio",
-            Description = "Prepara una tarjeta de confirmación para crear un SERVICIO en el catálogo de la empresa actual. NO guarda nada en la base de datos hasta que el usuario pulse 'Confirmar y guardar'.",
+            Description = "Llámala en cuanto el usuario dé el nombre, aunque falten datos: primero comprueba si ya existe y después indica qué falta. Prepara una tarjeta de confirmación para crear un SERVICIO en el catálogo de la empresa actual. NO guarda nada en la base de datos hasta que el usuario pulse 'Confirmar y guardar'.",
             ParametersSchema = OpenAiClientService.ParseSchema("""
                 {
                   "type": "object",
@@ -220,7 +220,7 @@ public sealed class AsistenteIaToolsService(
                       "description": "Porcentaje de IVA (0, 5, 15, etc.). Por defecto 15 si no se indica."
                     }
                   },
-                  "required": ["descripcion", "precio"]
+                  "required": ["descripcion"]
                 }
                 """)
         },
@@ -249,6 +249,26 @@ public sealed class AsistenteIaToolsService(
                     "unidad": { "type": "string", "description": "Nueva unidad de medida (solo productos)." },
                     "factorConversion": { "type": "number", "description": "Nueva presentación / contenido por envase (solo productos, ej. 20)." },
                     "controlaInventario": { "type": "boolean", "description": "Si controla inventario (solo productos)." }
+                  }
+                }
+                """)
+        },
+        new OpenAiToolDefinition
+        {
+            Name = "proponer_desactivar_producto",
+            Description = "Prepara una tarjeta de confirmación para DESACTIVAR un producto o servicio existente del catálogo de la empresa actual. Úsala cuando el usuario pida eliminar, borrar, quitar o desactivar un registro: nunca se borra físicamente. Un registro por llamada. NO cambia nada hasta que el usuario pulse 'Sí, desactivar'.",
+            ParametersSchema = OpenAiClientService.ParseSchema("""
+                {
+                  "type": "object",
+                  "properties": {
+                    "idProducto": {
+                      "type": "integer",
+                      "description": "Código interno del producto/servicio (ej. 36140). Úsalo si lo conoces."
+                    },
+                    "buscar": {
+                      "type": "string",
+                      "description": "Nombre o código principal del registro a desactivar, si no conoces el idProducto."
+                    }
                   }
                 }
                 """)
@@ -323,6 +343,7 @@ public sealed class AsistenteIaToolsService(
                 "proponer_crear_producto" => await ProponerCrearProductoAsync(root, permisos),
                 "proponer_crear_servicio" => await ProponerCrearServicioAsync(root, permisos),
                 "proponer_editar_producto" => await ProponerEditarProductoAsync(root, permisos),
+                "proponer_desactivar_producto" => await ProponerDesactivarProductoAsync(root, idEmpresa, permisos),
                 "proponer_agendar_cita" => await ProponerAgendarCitaAsync(root, idEmpresa, permisos),
                 _ => RespuestaError($"La herramienta '{toolName}' no está disponible en esta versión.")
             };
@@ -361,6 +382,7 @@ public sealed class AsistenteIaToolsService(
                 "proponer_crear_producto" => await ConfirmarCrearProductoAsync(payloadJson, permisos),
                 "proponer_crear_servicio" => await ConfirmarCrearServicioAsync(payloadJson, permisos),
                 "proponer_editar_producto" => await ConfirmarEditarProductoAsync(payloadJson, permisos),
+                "proponer_desactivar_producto" => await ConfirmarDesactivarProductoAsync(payloadJson, permisos),
                 "proponer_agendar_cita" => await ConfirmarAgendarCitaAsync(payloadJson, idEmpresa, permisos),
                 _ => new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = $"Acción '{toolName}' no soportada." }
             };
@@ -383,9 +405,15 @@ public sealed class AsistenteIaToolsService(
     // FASE 2 — PROPUESTAS (VALIDACIÓN + TARJETA DE CONFIRMACIÓN)
     // =========================================================================
 
+    /// <summary>
+    /// Misma regla que CatalogosOperativos.razor: ver el módulo no basta, solo un administrador modifica el catálogo.
+    /// </summary>
+    private bool PuedeModificarCatalogo(PermisosNavegacion permisos, string ruta) =>
+        session.TipoUser == 1 && knowledgeCatalog.PermiteRuta(permisos, ruta);
+
     private async Task<ResultadoEjecucionToolIa> ProponerCrearProductoAsync(JsonElement args, PermisosNavegacion permisos)
     {
-        if (!knowledgeCatalog.PermiteRuta(permisos, "administracion/productos"))
+        if (!PuedeModificarCatalogo(permisos, "administracion/productos"))
             return RespuestaSinPermiso("Tu rol actual no tiene permiso para crear productos en /administracion/productos.");
 
         var descripcion = LeerTexto(args, "descripcion");
@@ -393,8 +421,17 @@ public sealed class AsistenteIaToolsService(
             return RespuestaError("Debes indicar la descripción o nombre del producto.");
 
         var codigo = LeerTexto(args, "codigo");
+
+        // Primero el nombre: no tiene sentido pedir más datos si el registro ya existe.
+        var duplicadoProducto = await BuscarDuplicadoAsync(descripcion, codigo, esServicio: false);
+        if (duplicadoProducto is not null)
+            return RespuestaError(duplicadoProducto);
+
         var catTexto = LeerTexto(args, "categoria");
         var subTexto = LeerTexto(args, "subcategoria");
+        if (string.IsNullOrWhiteSpace(catTexto) && string.IsNullOrWhiteSpace(subTexto))
+            return RespuestaError("El nombre está disponible, pero falta la categoría. Pregunta al usuario la categoría y subcategoría, junto con el precio si tampoco lo indicó. Si no sabe cuál, sugiérele una y espera su confirmación.");
+
         var unidad = LeerTexto(args, "unidad");
         if (string.IsNullOrWhiteSpace(unidad)) unidad = "UNIDAD";
         unidad = unidad.Trim().ToUpperInvariant();
@@ -425,10 +462,6 @@ public sealed class AsistenteIaToolsService(
         }
 
         precio = Math.Round(precio.Value, 2, MidpointRounding.AwayFromZero);
-
-        var duplicadoProducto = await BuscarDuplicadoAsync(descripcion, codigo, esServicio: false);
-        if (duplicadoProducto is not null)
-            return RespuestaError(duplicadoProducto);
 
         var (idGrupo, nombreGrupo, idSubgrupo, nombreSubgrupo, errorCat) =
             await ResolverCategoriaYSubcategoriaAsync(catTexto, subTexto, esServicio: false);
@@ -502,7 +535,7 @@ public sealed class AsistenteIaToolsService(
 
     private async Task<ResultadoAccionIaDto> ConfirmarCrearProductoAsync(string payloadJson, PermisosNavegacion permisos)
     {
-        if (!knowledgeCatalog.PermiteRuta(permisos, "administracion/productos"))
+        if (!PuedeModificarCatalogo(permisos, "administracion/productos"))
         {
             return new ResultadoAccionIaDto
             {
@@ -567,7 +600,7 @@ public sealed class AsistenteIaToolsService(
 
     private async Task<ResultadoEjecucionToolIa> ProponerCrearServicioAsync(JsonElement args, PermisosNavegacion permisos)
     {
-        if (!knowledgeCatalog.PermiteRuta(permisos, "administracion/servicios"))
+        if (!PuedeModificarCatalogo(permisos, "administracion/servicios"))
             return RespuestaSinPermiso("Tu rol actual no tiene permiso para crear servicios en /administracion/servicios.");
 
         var descripcion = LeerTexto(args, "descripcion");
@@ -575,8 +608,17 @@ public sealed class AsistenteIaToolsService(
             return RespuestaError("Debes indicar la descripción o nombre del servicio.");
 
         var codigo = LeerTexto(args, "codigo");
+
+        // Primero el nombre: no tiene sentido pedir más datos si el registro ya existe.
+        var duplicadoServicio = await BuscarDuplicadoAsync(descripcion, codigo, esServicio: true);
+        if (duplicadoServicio is not null)
+            return RespuestaError(duplicadoServicio);
+
         var catTexto = LeerTexto(args, "categoria");
         var subTexto = LeerTexto(args, "subcategoria");
+        if (string.IsNullOrWhiteSpace(catTexto) && string.IsNullOrWhiteSpace(subTexto))
+            return RespuestaError("El nombre está disponible, pero falta la categoría. Pregunta al usuario la categoría y subcategoría, junto con el precio si tampoco lo indicó. Si no sabe cuál, sugiérele una y espera su confirmación.");
+
         decimal? precio = LeerDecimal(args, "precio");
         decimal ivaPct = Math.Max(0m, LeerDecimal(args, "ivaPorcentaje") ?? 15m);
 
@@ -584,10 +626,6 @@ public sealed class AsistenteIaToolsService(
             return RespuestaError("Indica un precio unitario válido mayor a 0 para el servicio.");
 
         precio = Math.Round(precio.Value, 2, MidpointRounding.AwayFromZero);
-
-        var duplicadoServicio = await BuscarDuplicadoAsync(descripcion, codigo, esServicio: true);
-        if (duplicadoServicio is not null)
-            return RespuestaError(duplicadoServicio);
 
         var (idGrupo, nombreGrupo, idSubgrupo, nombreSubgrupo, errorCat) =
             await ResolverCategoriaYSubcategoriaAsync(catTexto, subTexto, esServicio: true);
@@ -646,7 +684,7 @@ public sealed class AsistenteIaToolsService(
 
     private async Task<ResultadoAccionIaDto> ConfirmarCrearServicioAsync(string payloadJson, PermisosNavegacion permisos)
     {
-        if (!knowledgeCatalog.PermiteRuta(permisos, "administracion/servicios"))
+        if (!PuedeModificarCatalogo(permisos, "administracion/servicios"))
         {
             return new ResultadoAccionIaDto
             {
@@ -957,16 +995,17 @@ public sealed class AsistenteIaToolsService(
         return valor is null ? producto.PorcentajeImpuesto : $"{valor.Value:0.##}%";
     }
 
-    private async Task<ResultadoEjecucionToolIa> ProponerEditarProductoAsync(JsonElement args, PermisosNavegacion permisos)
+    /// <summary>Localiza un registro del catálogo por idProducto o por nombre/código; si es ambiguo, devuelve las opciones.</summary>
+    private async Task<(CatalogoOperativoDto? Registro, string Error)> BuscarRegistroCatalogoAsync(JsonElement args, string accion)
     {
         var productos = await catalogoService.ObtenerProductosAsync();
         int? idProducto = LeerInt(args, "idProducto");
         var buscar = LeerTexto(args, "buscar");
 
-        CatalogoOperativoDto? actual;
+        CatalogoOperativoDto? registro;
         if (idProducto is > 0)
         {
-            actual = productos.FirstOrDefault(p => p.Id == idProducto.Value);
+            registro = productos.FirstOrDefault(p => p.Id == idProducto.Value);
         }
         else if (!string.IsNullOrWhiteSpace(buscar))
         {
@@ -981,20 +1020,119 @@ public sealed class AsistenteIaToolsService(
             {
                 var lista = string.Join("; ", candidatos.Take(8).Select(p =>
                     $"{p.Descripcion} (código interno {p.Id}, {(p.EsServicio ? "servicio" : "producto")}, {p.FactorConversion:0.####} {p.UnidadMedida}, ${p.Precio:F2})"));
-                return RespuestaError($"Hay varios registros que coinciden: {lista}. Pregunta al usuario cuál modificar y usa su idProducto.");
+                return (null, $"Hay varios registros que coinciden: {lista}. Pregunta al usuario cuál {accion} y usa su idProducto.");
             }
-            actual = candidatos.FirstOrDefault();
+            registro = candidatos.FirstOrDefault();
         }
         else
         {
-            return RespuestaError("Indica el código interno (idProducto) o el nombre del producto a modificar.");
+            return (null, $"Indica el código interno (idProducto) o el nombre del registro a {accion}.");
         }
 
+        return registro is null
+            ? (null, "No se encontró ese producto o servicio en el catálogo de la empresa activa.")
+            : (registro, string.Empty);
+    }
+
+    private async Task<ResultadoEjecucionToolIa> ProponerDesactivarProductoAsync(JsonElement args, int idEmpresa, PermisosNavegacion permisos)
+    {
+        var (actual, errorBusqueda) = await BuscarRegistroCatalogoAsync(args, "desactivar");
         if (actual is null)
-            return RespuestaError("No se encontró ese producto o servicio en el catálogo de la empresa activa.");
+            return RespuestaError(errorBusqueda);
 
         var ruta = actual.EsServicio ? "administracion/servicios" : "administracion/productos";
-        if (!knowledgeCatalog.PermiteRuta(permisos, ruta))
+        if (!PuedeModificarCatalogo(permisos, ruta))
+            return RespuestaSinPermiso($"Tu rol actual no tiene permiso para desactivar registros en /{ruta}.");
+        if (actual.Estado == "I")
+            return RespuestaError($"'{actual.Descripcion}' (código interno {actual.Id}) ya está inactivo.");
+        if (EFactCatalogService.EsTipoConsultaPredeterminado(actual.Descripcion, actual.Subgrupo))
+            return RespuestaError("Los tipos de consulta predeterminados del sistema no se pueden desactivar.");
+
+        var campos = new List<CampoAccionIaDto>
+        {
+            new() { Etiqueta = actual.EsServicio ? "Servicio" : "Producto", Valor = actual.Descripcion },
+            new() { Etiqueta = "Código interno", Valor = actual.Id.ToString(CultureInfo.InvariantCulture) },
+            new() { Etiqueta = "Precio unitario", Valor = $"${actual.Precio ?? 0m:F2}" }
+        };
+
+        decimal stock = 0m;
+        if (!actual.EsServicio)
+        {
+            await using var db = await dbFactory.CreateDbContextAsync();
+            stock = await db.EContaxInventarioExistencias.AsNoTracking()
+                .Where(e => e.IdEmpresa == idEmpresa && e.CodigoProducto == actual.Id)
+                .SumAsync(e => (decimal?)e.StockActual) ?? 0m;
+            campos.Add(new() { Etiqueta = "Stock en la empresa", Valor = $"{stock:0.##}" });
+        }
+
+        var resumen = "Dejará de estar disponible en todas las sucursales de la empresa. No se borra: un administrador puede reactivarlo.";
+        if (stock > 0)
+            resumen = $"ATENCIÓN: todavía tiene {stock:0.##} en stock. " + resumen;
+
+        var accion = new AccionPendienteIaDto
+        {
+            ToolName = "proponer_desactivar_producto",
+            Titulo = actual.EsServicio ? "Confirmar desactivación del servicio" : "Confirmar desactivación del producto",
+            Resumen = resumen,
+            Campos = campos,
+            PayloadJson = JsonSerializer.Serialize(new DesactivacionProductoPayload { Id = actual.Id, Descripcion = actual.Descripcion }, JsonOptions),
+            Estado = "PENDIENTE"
+        };
+
+        var jsonModelo = JsonSerializer.Serialize(new
+        {
+            estado = "PENDIENTE_CONFIRMACION",
+            mensaje = "Se generó la tarjeta. Pide al usuario que la revise y pulse 'Sí, desactivar' o 'Cancelar'. NO afirmes que ya se desactivó. Si tiene stock, adviértelo.",
+            registro = actual.Descripcion,
+            stock
+        }, JsonOptions);
+
+        return new ResultadoEjecucionToolIa(jsonModelo, [], accion);
+    }
+
+    private async Task<ResultadoAccionIaDto> ConfirmarDesactivarProductoAsync(string payloadJson, PermisosNavegacion permisos)
+    {
+        static ResultadoAccionIaDto Error(string mensaje) => new() { Exito = false, Estado = "ERROR", Mensaje = mensaje };
+
+        var payload = JsonSerializer.Deserialize<DesactivacionProductoPayload>(payloadJson, JsonOptions);
+        if (payload is null || payload.Id <= 0)
+            return Error("Datos de la desactivación inválidos.");
+
+        var actual = (await catalogoService.ObtenerProductosAsync()).FirstOrDefault(p => p.Id == payload.Id);
+        if (actual is null)
+            return Error("El registro ya no existe en el catálogo de la empresa activa.");
+
+        var ruta = actual.EsServicio ? "administracion/servicios" : "administracion/productos";
+        if (!PuedeModificarCatalogo(permisos, ruta))
+            return Error($"Tu rol ya no tiene permiso para desactivar registros en /{ruta}.");
+        if (actual.Estado == "I")
+            return Error($"'{actual.Descripcion}' ya estaba inactivo.");
+        // El usuario aprobó el nombre que vio en la tarjeta; si cambió, debe volver a revisarlo.
+        if (NormalizarNombreProducto(actual.Descripcion) != NormalizarNombreProducto(payload.Descripcion))
+            return Error($"El registro cambió de nombre a '{actual.Descripcion}' después de generar la tarjeta. Vuelve a pedir la desactivación.");
+
+        if (!await catalogoService.EliminarProductoAsync(actual.Id))
+            return Error("No se pudo desactivar el registro. Puede ser un servicio compartido o pertenecer a otra cuenta.");
+
+        await sql.RegistrarBitacoraAsync($"Asistente IA: Registro desactivado '{actual.Descripcion}' (ID {actual.Id})", session.IdUser);
+        var mod = knowledgeCatalog.ObtenerPorRutaPermitida(ruta, permisos);
+        return new ResultadoAccionIaDto
+        {
+            Exito = true,
+            Estado = "CONFIRMADA",
+            Mensaje = $"'{actual.Descripcion}' (código interno {actual.Id}) quedó desactivado.",
+            Enlace = mod is not null ? AsistenteIaKnowledgeCatalog.CrearEnlace(mod) : null
+        };
+    }
+
+    private async Task<ResultadoEjecucionToolIa> ProponerEditarProductoAsync(JsonElement args, PermisosNavegacion permisos)
+    {
+        var (actual, errorBusqueda) = await BuscarRegistroCatalogoAsync(args, "modificar");
+        if (actual is null)
+            return RespuestaError(errorBusqueda);
+
+        var ruta = actual.EsServicio ? "administracion/servicios" : "administracion/productos";
+        if (!PuedeModificarCatalogo(permisos, ruta))
             return RespuestaSinPermiso($"Tu rol actual no tiene permiso para modificar registros en /{ruta}.");
 
         var cambios = new EdicionProductoPayload { Id = actual.Id, EsServicio = actual.EsServicio, NombreActual = actual.Descripcion };
@@ -1138,7 +1276,7 @@ public sealed class AsistenteIaToolsService(
             return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = "El registro ya no existe en el catálogo de la empresa activa." };
 
         var ruta = dto.EsServicio ? "administracion/servicios" : "administracion/productos";
-        if (!knowledgeCatalog.PermiteRuta(permisos, ruta))
+        if (!PuedeModificarCatalogo(permisos, ruta))
             return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = $"Tu rol ya no tiene permiso para modificar registros en /{ruta}." };
 
         if (cambios.Descripcion is not null)
@@ -2006,6 +2144,12 @@ public sealed class AsistenteIaToolsService(
         public decimal Precio { get; set; }
         public string? CodigoImpuesto { get; set; }
         public string? PorcentajeImpuesto { get; set; }
+    }
+
+    private sealed class DesactivacionProductoPayload
+    {
+        public int Id { get; set; }
+        public string Descripcion { get; set; } = string.Empty;
     }
 
     private sealed class EdicionProductoPayload

@@ -227,6 +227,20 @@
     word-break: break-word;
 }
 
+.ia-aviso-dosis {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 6px;
+    padding: 8px 11px;
+    border: 1px solid #f0c36d;
+    border-left: 4px solid #d98200;
+    border-radius: 10px;
+    background: #fff8e6;
+    color: #6b4300;
+    font-size: .76rem;
+    line-height: 1.4;
+}
+
 .ia-msg.user .ia-bubble {
     background: linear-gradient(135deg, #073b68 0%, #076fa7 100%);
     color: #fff;

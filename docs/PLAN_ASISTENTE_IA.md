@@ -190,6 +190,7 @@ END
 - [x] **Paso 2.2 (Crear Servicio):** Implementar `proponer_crear_servicio` + ejecución confirmada vía `EFactCatalogService`.
 - [x] **Paso 2.3 (Agendar Cita):** Implementar `proponer_agendar_cita` (con soporte de `PRESENCIAL` / `ONLINE` / `DOMICILIO`) + ejecución confirmada vía `AdmisionFacturacionService`.
 - [x] **Paso 2.4 (UI de Confirmación):** En `AsistenteIaWidget.razor`, renderizar tarjeta visual con los campos propuestos, botón **Confirmar y guardar** y botón **Cancelar**, actualizando `AccionEstado` en `vt_ia_mensajes`.
+- [x] **Paso 2.4b (Editar y desactivar):** `proponer_editar_producto` y `proponer_desactivar_producto` (baja lógica vía `EFactCatalogService.EliminarProductoAsync`, con aviso de stock). Crear, editar y desactivar exigen administrador (`TipoUser == 1`), igual que la pantalla de catálogo.
 - [ ] **Paso 2.5 (Verificación Fase 2):** Compilar y probar flujo completo de creación de producto, cancelación y confirmación, verificando que el registro aparezca solo en la empresa activa.
 
 ### Fase 3 — Contexto Clínico y Control Comercial (1–2 días)

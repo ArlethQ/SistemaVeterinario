@@ -454,10 +454,21 @@ public sealed class AsistenteIaKnowledgeCatalog(
         return permisos;
     }
 
+    /// <summary>
+    /// Los permisos se guardan por página ("consulta/historial"), no por registro: "/consulta/historial/123" se evalúa sin el 123.
+    /// </summary>
+    private static string QuitarIdsFinales(string ruta)
+    {
+        var partes = ruta.Split('?', '#')[0].TrimEnd('/').Split('/').ToList();
+        while (partes.Count > 1 && partes[^1].Length > 0 && partes[^1].All(char.IsAsciiDigit))
+            partes.RemoveAt(partes.Count - 1);
+        return string.Join('/', partes);
+    }
+
     public bool PermiteRuta(PermisosNavegacion permisos, string ruta)
     {
         if (string.IsNullOrWhiteSpace(ruta)) return false;
-        var norm = PermisosNavegacion.Normalizar(ruta);
+        var norm = PermisosNavegacion.Normalizar(QuitarIdsFinales(ruta));
         if (norm == "administracion/empresas" && !session.EsSuperadministrador)
             return false;
         return permisos.Permite(norm);
