@@ -61,6 +61,7 @@ BEGIN
         [CuentaDebitoCodigo] NVARCHAR(40) NOT NULL,
         [EtiquetaCredito] NVARCHAR(100) NOT NULL,
         [CuentaCreditoCodigo] NVARCHAR(40) NOT NULL,
+        [CuentaCreditoServiciosCodigo] NVARCHAR(40) NULL,
         [EtiquetaImpuesto] NVARCHAR(100) NULL,
         [CuentaImpuestoCodigo] NVARCHAR(40) NULL,
         [PlantillaGlosa] NVARCHAR(250) NOT NULL,
@@ -68,6 +69,21 @@ BEGIN
         CONSTRAINT [UX_ECONTAX_REGLA_ASIENTO_EMP_EVT] UNIQUE ([IdEmpresa], [CodigoEvento])
     );
 END;
+
+IF COL_LENGTH(N'dbo.ECONTAX_REGLA_ASIENTO', N'CuentaCreditoServiciosCodigo') IS NULL
+BEGIN
+    ALTER TABLE [dbo].[ECONTAX_REGLA_ASIENTO] ADD [CuentaCreditoServiciosCodigo] NVARCHAR(40) NULL;
+END;
+""");
+            await conn.ExecuteAsync("""
+UPDATE [dbo].[ECONTAX_REGLA_ASIENTO]
+SET [CuentaCreditoServiciosCodigo] = '4.1.2.6',
+    [EtiquetaCredito] = 'Cuenta Crédito (Venta de Bienes)'
+WHERE [CodigoEvento] IN ('FACTURA_VENTA_CONTADO', 'FACTURA_VENTA_CREDITO')
+  AND ([CuentaCreditoServiciosCodigo] IS NULL OR LTRIM(RTRIM([CuentaCreditoServiciosCodigo])) = '');
+
+DELETE FROM [dbo].[ECONTAX_REGLA_ASIENTO]
+WHERE [CodigoEvento] IN ('FACTURA_VENTA_SERVICIO_CONTADO', 'FACTURA_VENTA_SERVICIO_CREDITO');
 """);
             _schemaEnsured = true;
         }
@@ -85,14 +101,15 @@ END;
             CodigoEvento = "FACTURA_VENTA_CONTADO",
             NombreEvento = "Factura de Venta (Contado)",
             Modulo = "FACTURACION",
-            Descripcion = "Asiento generado al emitir una factura cobrada al contado.",
+            Descripcion = "Asiento generado al emitir una factura al contado. Si el ítem no tiene cuenta propia, aplica la cuenta de Bienes o de Servicios según corresponda.",
             GenerarAutomaticamente = true,
             TipoAsiento = "INGRESO",
             EstadoInicial = "CONTABILIZADO",
             EtiquetaDebito = "Cuenta Débito (Caja / Cobro)",
             CuentaDebitoCodigo = "1.1.1.1.1",
-            EtiquetaCredito = "Cuenta Crédito (Ingresos por Ventas)",
+            EtiquetaCredito = "Cuenta Crédito (Venta de Bienes)",
             CuentaCreditoCodigo = "4.1.1",
+            CuentaCreditoServiciosCodigo = "4.1.2.6",
             EtiquetaImpuesto = "Cuenta Crédito (IVA en Ventas)",
             CuentaImpuestoCodigo = "2.1.7.4.1",
             PlantillaGlosa = "Factura de venta {Referencia} - {Tercero}"
@@ -103,17 +120,36 @@ END;
             CodigoEvento = "FACTURA_VENTA_CREDITO",
             NombreEvento = "Factura de Venta (Crédito)",
             Modulo = "FACTURACION",
-            Descripcion = "Asiento generado al emitir una factura a crédito (Cuentas por Cobrar).",
+            Descripcion = "Asiento generado al emitir una factura a crédito. Si el ítem/cliente no tiene cuenta propia, aplica la cuenta de Bienes o de Servicios según corresponda.",
             GenerarAutomaticamente = true,
             TipoAsiento = "DIARIO",
             EstadoInicial = "CONTABILIZADO",
             EtiquetaDebito = "Cuenta Débito (Clientes CxC)",
             CuentaDebitoCodigo = "1.1.2.5.1",
-            EtiquetaCredito = "Cuenta Crédito (Ingresos por Ventas)",
+            EtiquetaCredito = "Cuenta Crédito (Venta de Bienes)",
             CuentaCreditoCodigo = "4.1.1",
+            CuentaCreditoServiciosCodigo = "4.1.2.6",
             EtiquetaImpuesto = "Cuenta Crédito (IVA en Ventas)",
             CuentaImpuestoCodigo = "2.1.7.4.1",
             PlantillaGlosa = "Factura de venta a crédito {Referencia} - {Tercero}"
+        },
+        new()
+        {
+            IdEmpresa = idEmpresa,
+            CodigoEvento = "MERMA_INVENTARIO",
+            NombreEvento = "Merma / Baja de Inventario",
+            Modulo = "INVENTARIOS",
+            Descripcion = "Asiento para mermas generales de inventario (se usa si no se indica una cuenta en la operación).",
+            GenerarAutomaticamente = true,
+            TipoAsiento = "DIARIO",
+            EstadoInicial = "CONTABILIZADO",
+            EtiquetaDebito = "Cuenta Débito (Gasto por Mermas)",
+            CuentaDebitoCodigo = "5.2.1.2.73",
+            EtiquetaCredito = "Cuenta Crédito (Inventario de Mercadería)",
+            CuentaCreditoCodigo = "1.1.3.6",
+            EtiquetaImpuesto = null,
+            CuentaImpuestoCodigo = null,
+            PlantillaGlosa = "Merma de inventario {Referencia} - {Tercero}"
         },
         new()
         {
@@ -297,11 +333,11 @@ END;
             INSERT INTO dbo.ECONTAX_REGLA_ASIENTO
                 (IdEmpresa, CodigoEvento, NombreEvento, Modulo, Descripcion, GenerarAutomaticamente,
                  TipoAsiento, EstadoInicial, EtiquetaDebito, CuentaDebitoCodigo, EtiquetaCredito,
-                 CuentaCreditoCodigo, EtiquetaImpuesto, CuentaImpuestoCodigo, PlantillaGlosa)
+                 CuentaCreditoCodigo, CuentaCreditoServiciosCodigo, EtiquetaImpuesto, CuentaImpuestoCodigo, PlantillaGlosa)
             VALUES
                 (@IdEmpresa, @CodigoEvento, @NombreEvento, @Modulo, @Descripcion, @GenerarAutomaticamente,
                  @TipoAsiento, @EstadoInicial, @EtiquetaDebito, @CuentaDebitoCodigo, @EtiquetaCredito,
-                 @CuentaCreditoCodigo, @EtiquetaImpuesto, @CuentaImpuestoCodigo, @PlantillaGlosa)
+                 @CuentaCreditoCodigo, @CuentaCreditoServiciosCodigo, @EtiquetaImpuesto, @CuentaImpuestoCodigo, @PlantillaGlosa)
             """, defaults);
     }
 
@@ -344,6 +380,7 @@ END;
                 EstadoInicial = @EstadoInicial,
                 CuentaDebitoCodigo = @CuentaDebitoCodigo,
                 CuentaCreditoCodigo = @CuentaCreditoCodigo,
+                CuentaCreditoServiciosCodigo = @CuentaCreditoServiciosCodigo,
                 CuentaImpuestoCodigo = @CuentaImpuestoCodigo,
                 PlantillaGlosa = @PlantillaGlosa,
                 FechaActualizacion = SYSUTCDATETIME()
@@ -355,6 +392,7 @@ END;
             EstadoInicial = string.Equals(regla.EstadoInicial, "BORRADOR", StringComparison.OrdinalIgnoreCase) ? "BORRADOR" : "CONTABILIZADO",
             CuentaDebitoCodigo = regla.CuentaDebitoCodigo.Trim(),
             CuentaCreditoCodigo = regla.CuentaCreditoCodigo.Trim(),
+            CuentaCreditoServiciosCodigo = string.IsNullOrWhiteSpace(regla.CuentaCreditoServiciosCodigo) ? null : regla.CuentaCreditoServiciosCodigo.Trim(),
             CuentaImpuestoCodigo = string.IsNullOrWhiteSpace(regla.CuentaImpuestoCodigo) ? null : regla.CuentaImpuestoCodigo.Trim(),
             PlantillaGlosa = string.IsNullOrWhiteSpace(regla.PlantillaGlosa) ? regla.NombreEvento + " {Referencia}" : regla.PlantillaGlosa.Trim(),
             regla.IdRegla,
@@ -382,6 +420,7 @@ END;
                     EstadoInicial = @EstadoInicial,
                     CuentaDebitoCodigo = @CuentaDebitoCodigo,
                     CuentaCreditoCodigo = @CuentaCreditoCodigo,
+                    CuentaCreditoServiciosCodigo = @CuentaCreditoServiciosCodigo,
                     CuentaImpuestoCodigo = @CuentaImpuestoCodigo,
                     PlantillaGlosa = @PlantillaGlosa,
                     FechaActualizacion = SYSUTCDATETIME()

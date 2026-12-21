@@ -56,10 +56,7 @@
                     </select>
                 </label>
             }
-            @if (!EsKardexRuta && dashboard.PuedeEditar)
-            {
-                <button type="button" class="inventory-primary-btn inventory-method-button" @onclick="AbrirConfiguracion"><i class="ri-settings-3-line"></i> Cambiar método</button>
-            }
+            @* Método de valoración fijado en PROMEDIO; botón Cambiar método oculto por política operativa *@
         </div>
     </section>
 
@@ -89,10 +86,7 @@
                         </select></label>
                     }
                     <div class="inventory-stock-total"><span>Stock actual</span><strong>@kardex.StockActual.ToString("N2") <small style="font-size:0.75rem;font-weight:500;">@kardex.UnidadMedida</small></strong><small>@(kardex.FactorConversion > 1 ? $"{FormatearPaquetes(kardex.StockActual, kardex.FactorConversion)} · " : "")Costo promedio @CostoUnidadCompra(kardex.CostoPromedio, kardex.FactorConversion).ToString("C2")</small></div>
-                    @if (kardex.PuedeEditar)
-                    {
-                        <button type="button" class="inventory-icon-button" title="Configurar método" @onclick="AbrirConfiguracion"><i class="ri-settings-3-line"></i></button>
-                    }
+                    @* Botón configurar método oculto: solo se usa PROMEDIO *@
                 </div>
             </section>
 
@@ -317,7 +311,7 @@
     [SupplyParameterFromQuery(Name = "sucursalId")]
     public int? SucursalIdQuery { get; set; }
 
-    private readonly string[] Metodos = ["FIFO", "LIFO", "PROMEDIO"];
+    private readonly string[] Metodos = ["PROMEDIO"];
     private EContaxInventarioDashboardDto dashboard = new();
     private EContaxInventarioKardexDto? kardex;
     private EContaxInventarioMovimientoDto? movimientoSeleccionado;
@@ -354,7 +348,7 @@
     private int paginaUnificado = 1;
     private int registrosUnificadoPagina = 15;
     private bool EsKardexRuta => NavManager.Uri.Split('?', '#')[0].TrimEnd('/').EndsWith("/kardex", StringComparison.OrdinalIgnoreCase);
-    private string MetodoVisible => EsKardexRuta ? kardex?.MetodoValoracion ?? metodoSeleccionado : string.IsNullOrWhiteSpace(dashboard.MetodoValoracion) ? metodoSeleccionado : dashboard.MetodoValoracion;
+    private string MetodoVisible => "PROMEDIO";
     private string SucursalSeleccionadaTexto => (SucursalSeleccionada ?? (dashboard.PuedeConsultarTodasSucursales ? 0 : dashboard.Sucursales.FirstOrDefault()?.IdSucursal ?? kardex?.IdSucursal ?? 0)).ToString();
     private string? SucursalResumen => dashboard.PuedeConsultarTodasSucursales && (SucursalSeleccionada is null or 0) ? "Todas las sucursales" : dashboard.Sucursales.FirstOrDefault(x => x.IdSucursal == SucursalSeleccionada)?.Nombre ?? "Sucursal actual";
     private List<EContaxInventarioItemDto> ItemsFiltrados => dashboard.Items.Where(CoincideAlerta).ToList();

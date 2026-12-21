@@ -250,6 +250,9 @@ builder.Services.AddHttpClient<CedulaLookupService>(client =>
     // los portales comerciales de aliados ni el back-office de Numerica.
 builder.Services.AddScoped<ComisionesService>();
 builder.Services.AddScoped<EContaxErpSchemaService>();
+builder.Services.AddScoped<EContaxConfigContribuyenteService>();
+builder.Services.AddScoped<EContaxArqueoCajaService>();
+builder.Services.AddScoped<EContaxAlertasVencimientoService>();
 builder.Services.AddScoped<EContaxReglaAsientoService>();
 builder.Services.AddScoped<EContaxContabilidadService>();
 builder.Services.AddScoped<EContaxAsientosPendientesService>();

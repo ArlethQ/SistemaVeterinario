@@ -2180,6 +2180,23 @@ public partial class HospitalizacionService : IHospitalizacionService
             });
         }
 
+        var rec = await AdmisionFacturacionService.CalcularRecuperacionAsync(_db, idOrden, idEmpresaOrden);
+        if (rec.Aplica)
+        {
+            resumen.Items.Insert(estadia.Aplica ? 1 : 0, new PrefacturacionItemAcumuladoDto
+            {
+                CodigoProducto = EFactCatalogService.CodigoRecuperacionDefault,
+                CodigoPrincipal = "RECUP-HR",
+                NombreProducto = $"Recuperación ({rec.EtiquetaDuracion})",
+                UnidadMedida = "HORA",
+                CantidadTotal = rec.HorasCobrables,
+                VecesAplicado = 1,
+                Origenes = $"Recuperación ({rec.FechaInicio:dd/MM HH:mm} - {rec.FechaFin:dd/MM HH:mm})",
+                PrecioUnitario = rec.PrecioHora,
+                PorcentajeIva = 0m
+            });
+        }
+
         return resumen;
     }
 

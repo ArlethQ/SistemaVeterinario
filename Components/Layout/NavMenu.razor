@@ -2,6 +2,7 @@
 @inject IAuthService AuthService
 @inject SessionStateService Session
 @inject NavigationManager Navigation
+@inject Simetric.Services.EContax.EContaxConfigContribuyenteService ConfigContribuyente
 @implements IDisposable
 
 <div class="nav-shell">
@@ -384,10 +385,10 @@
                     </details>
                 }
 
-                @if (TieneAlguno("contabilidad/cuentas-por-cobrar", "contabilidad/cuentas-por-pagar", "contabilidad/cuentas-por-pagar/registrar", "contabilidad/cuentas-por-pagar/estado-cuenta", "contabilidad/clientes"))
+                @if (TieneAlguno("contabilidad/cuentas-por-cobrar", "contabilidad/cuentas-por-pagar", "contabilidad/cuentas-por-pagar/registrar", "contabilidad/cuentas-por-pagar/estado-cuenta", "contabilidad/clientes", "contabilidad/arqueo-caja"))
                 {
                     <details>
-                        <summary><MenuIcon Name="bi-wallet2" /><span>Abonos</span><span class="menu-chevron" aria-hidden="true"></span></summary>
+                        <summary><span class="menu-icon" aria-hidden="true"><i class="bi bi-wallet2"></i></span><span>Cartera</span><i>⌄</i></summary>
                         <div class="submenu">
                             @if (TienePermiso("contabilidad/cuentas-por-cobrar"))
                             {
@@ -408,6 +409,10 @@
                             @if (TienePermiso("contabilidad/clientes"))
                             {
                                 <NavLink href="contabilidad/clientes">Clientes / Terceros</NavLink>
+                            }
+                            @if (TienePermiso("contabilidad/arqueo-caja") || TienePermiso("contabilidad/cuentas-por-cobrar"))
+                            {
+                                <NavLink href="contabilidad/arqueo-caja">Arqueo de caja</NavLink>
                             }
                         </div>
                     </details>
@@ -705,10 +710,21 @@
     ];
 
     private List<MenuItemModel> _menusPersonalizados = [];
+    private bool _moduloContableActivo = true;
 
     protected override void OnInitialized()
     {
         Session.OnMenusActualizados += RecargarMenusPersonalizadosAsync;
+        ConfigContribuyente.OnConfigChanged += OnConfigContribuyenteChanged;
+    }
+
+    private void OnConfigContribuyenteChanged()
+    {
+        _ = InvokeAsync(async () =>
+        {
+            await CargarMenusPersonalizadosAsync();
+            StateHasChanged();
+        });
     }
 
     protected override async Task OnParametersSetAsync()
@@ -724,14 +740,33 @@
 
     private async Task CargarMenusPersonalizadosAsync()
     {
-        _menusPersonalizados = !EsSuperadministracion && Session.IsAuthenticated
-            ? await AuthService.ObtenerMenuLateralPersonalizadoAsync(Session.Localidad, Session.IdUser)
-            : [];
+        if (!EsSuperadministracion && Session.IsAuthenticated)
+        {
+            var cfg = await ConfigContribuyente.ObtenerAsync(Session.IdUser);
+            _moduloContableActivo = cfg.ModuloContableActivo;
+            var lista = await AuthService.ObtenerMenuLateralPersonalizadoAsync(Session.Localidad, Session.IdUser);
+            if (!_moduloContableActivo)
+            {
+                var ocultos = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Contabilidad", "Activos fijos e intangibles" };
+                var secOcultos = lista.Where(m => string.IsNullOrWhiteSpace(m.Url) && ocultos.Contains(m.Descripcion?.Trim() ?? "")).Select(m => m.SecNuevoMenu).ToHashSet();
+                lista = lista.Where(m =>
+                    !secOcultos.Contains(m.SecNuevoMenu) &&
+                    !secOcultos.Contains(m.PadreNuevoMenu) &&
+                    !(m.Url?.StartsWith("contabilidad/libros/", StringComparison.OrdinalIgnoreCase) == true) &&
+                    !(m.Url?.StartsWith("contabilidad/activos-fijos/", StringComparison.OrdinalIgnoreCase) == true)).ToList();
+            }
+            _menusPersonalizados = lista;
+        }
+        else
+        {
+            _menusPersonalizados = [];
+        }
     }
 
     public void Dispose()
     {
         Session.OnMenusActualizados -= RecargarMenusPersonalizadosAsync;
+        ConfigContribuyente.OnConfigChanged -= OnConfigContribuyenteChanged;
     }
 
     private bool TienePadreVisible(MenuItemModel menu) =>
@@ -1004,10 +1039,19 @@
             ? "diagnostico/imagenologia"
             : "diagnostico/laboratorio";
 
-    private bool TienePermiso(string ruta) =>
-        PermisosNavegacion.Normalizar(ruta) != "administracion/empresas" || Session.EsSuperadministrador
+    private bool TienePermiso(string ruta)
+    {
+        var norm = PermisosNavegacion.Normalizar(ruta);
+        if (!_moduloContableActivo &&
+            (norm.StartsWith("contabilidad/libros/", StringComparison.OrdinalIgnoreCase) ||
+             norm.StartsWith("contabilidad/activos-fijos/", StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+        return norm != "administracion/empresas" || Session.EsSuperadministrador
             ? Permisos.Permite(ruta)
             : false;
+    }
 
     private NavLinkMatch ObtenerMatchMenu(string? url)
     {

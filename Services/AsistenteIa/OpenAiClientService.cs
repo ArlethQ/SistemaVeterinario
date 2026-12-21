@@ -58,6 +58,8 @@ public sealed class OpenAiClientService(
         IReadOnlyList<OpenAiChatMessage> messages,
         IReadOnlyList<OpenAiToolDefinition>? tools = null,
         string? modelOverride = null,
+        int? maxTokens = null,
+        bool exigirHerramienta = false,
         CancellationToken cancellationToken = default)
     {
         var options = optionsMonitor.CurrentValue;
@@ -102,9 +104,9 @@ public sealed class OpenAiClientService(
             ? modelOverride.Trim()
             : (!string.IsNullOrWhiteSpace(options.DefaultModel) ? options.DefaultModel.Trim() : "gpt-4o-mini");
 
-        var maxTokens = options.MaxTokensPerResponse > 0 ? options.MaxTokensPerResponse : 900;
+        var limiteTokens = Math.Max(maxTokens ?? 0, options.MaxTokensPerResponse > 0 ? options.MaxTokensPerResponse : 900);
 
-        var payload = BuildRequestJson(modeloSolicitado, maxTokens, messages, tools);
+        var payload = BuildRequestJson(modeloSolicitado, limiteTokens, messages, tools, exigirHerramienta);
 
         using var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
@@ -162,7 +164,8 @@ public sealed class OpenAiClientService(
         string model,
         int maxTokens,
         IReadOnlyList<OpenAiChatMessage> messages,
-        IReadOnlyList<OpenAiToolDefinition>? tools)
+        IReadOnlyList<OpenAiToolDefinition>? tools,
+        bool exigirHerramienta)
     {
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
@@ -227,7 +230,7 @@ public sealed class OpenAiClientService(
                     writer.WriteEndObject();
                 }
                 writer.WriteEndArray();
-                writer.WriteString("tool_choice", "auto");
+                writer.WriteString("tool_choice", exigirHerramienta ? "required" : "auto");
             }
 
             writer.WriteEndObject();

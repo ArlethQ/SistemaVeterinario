@@ -16,6 +16,7 @@ public sealed partial class AsistenteIaService(
     OpenAiClientService openAi,
     AsistenteIaKnowledgeCatalog knowledgeCatalog,
     AsistenteIaToolsService toolsService,
+    FoliosEmpresaService folios,
     IOptionsMonitor<OpenAiOptions> optionsMonitor,
     ILogger<AsistenteIaService> logger)
 {
@@ -63,6 +64,9 @@ public sealed partial class AsistenteIaService(
 
     [GeneratedRegex(@"\(?https?://[^\s)]+\)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RegexUrlAbsoluta();
+
+    [GeneratedRegex(@"\b([oó]rden(es)?|citas?|nhcl|turnos?|cirug[ií]as?|horarios?|ag[eé]nd\w*|stock|existencias?|orders?|appointments?)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex RegexPreguntaPorDatos();
 
     [GeneratedRegex(@"\n{3,}")]
     private static partial Regex RegexSaltosMultiples();
@@ -252,7 +256,9 @@ public sealed partial class AsistenteIaService(
             new()
             {
                 Role = "system",
-                Content = ConstruirSystemPrompt(permisos, rutaLimpia)
+                Content = ConstruirSystemPrompt(permisos, rutaLimpia,
+                    await folios.ObtenerAsync("NHCL", AsistenteIaExpedienteService.NhclDesdeRuta(rutaActual)),
+                    await folios.ObtenerAsync("ORDEN", AsistenteIaExpedienteService.OrdenDesdeRuta(rutaActual)))
             }
         };
 
@@ -274,12 +280,17 @@ public sealed partial class AsistenteIaService(
         AccionPendienteIaDto? accionPendiente = null;
         int totalPromptTokens = 0;
         int totalCompletionTokens = 0;
+        int? maxTokens = null;
+        // La IA llegó a decir que una orden no existía sin haberla buscado: si preguntan por datos, la primera
+        // respuesta tiene que ser una consulta.
+        bool preguntaPorDatos = RegexPreguntaPorDatos().IsMatch(preguntaLimpia);
         string? modeloUsado = null;
         OpenAiCompletionResult? resultadoFinal = null;
 
         for (int iteracion = 0; iteracion < MaxIteracionesTools; iteracion++)
         {
-            var respuesta = await openAi.CompletarChatAsync(mensajesOpenAi, definicionesTools, cancellationToken: cancellationToken);
+            var respuesta = await openAi.CompletarChatAsync(mensajesOpenAi, definicionesTools, maxTokens: maxTokens,
+                exigirHerramienta: preguntaPorDatos && iteracion == 0, cancellationToken: cancellationToken);
             if (!respuesta.Exito)
             {
                 var errorMsg = respuesta.MensajeErrorUsuario ?? "No se pudo obtener respuesta del asistente de IA.";
@@ -306,6 +317,8 @@ public sealed partial class AsistenteIaService(
 
             foreach (var toolCall in respuesta.ToolCalls)
             {
+                // Una epicrisis completa no cabe en el límite de una respuesta normal y quedaría cortada.
+                if (toolCall.Function.Name == "preparar_borrador_alta") maxTokens = 2000;
                 // Solo una acción de escritura por turno: la tarjeta muestra una única propuesta,
                 // así que las siguientes se rechazan y el modelo lo sabe (no se pierden en silencio).
                 bool esPropuesta = toolCall.Function.Name.StartsWith("proponer_", StringComparison.Ordinal);
@@ -364,7 +377,7 @@ public sealed partial class AsistenteIaService(
 
         if (resultadoFinal is null)
         {
-            var cierre = await openAi.CompletarChatAsync(mensajesOpenAi, tools: null, cancellationToken: cancellationToken);
+            var cierre = await openAi.CompletarChatAsync(mensajesOpenAi, tools: null, maxTokens: maxTokens, cancellationToken: cancellationToken);
             if (!cierre.Exito)
             {
                 var errorMsg = cierre.MensajeErrorUsuario ?? "No se pudo completar la respuesta del asistente.";
@@ -711,7 +724,11 @@ public sealed partial class AsistenteIaService(
         ]);
     }
 
-    private string ConstruirSystemPrompt(PermisosNavegacion permisos, string rutaActual)
+    // Los números de la ruta son internos y no coinciden con los de pantalla: la IA no debe verlos.
+    [GeneratedRegex(@"/\d+(?=/|$)")]
+    private static partial Regex RegexNumeroRuta();
+
+    private string ConstruirSystemPrompt(PermisosNavegacion permisos, string rutaActual, long? nhclAbierto, long? ordenAbierta)
     {
         var ahoraLocal = DateTime.UtcNow.AddHours(-5);
         var sucursal = string.IsNullOrWhiteSpace(session.LocalidadDescripcion) ? "Sucursal activa" : session.LocalidadDescripcion;
@@ -765,15 +782,25 @@ public sealed partial class AsistenteIaService(
         sb.AppendLine("## Contexto de la sesión actual");
         sb.AppendLine($"- Usuario: {session.NombreUsuario}");
         sb.AppendLine($"- Sucursal activa: {sucursal}");
-        sb.AppendLine($"- Pantalla actual: /{rutaActual}");
+        sb.AppendLine(session.EsAdministrador
+            ? $"- Alcance: es administrador. Por defecto responde sobre la sucursal activa ({sucursal}). Usa `sucursal` = 'todas' cuando pregunte por la empresa, el sistema, todas las sucursales o cuántas órdenes van en total. Eso vale solo para esa pregunta: en la siguiente ('la última orden', 'la primera cita') vuelve a la sucursal activa. Si nombra una sucursal, envíala en el parámetro `sucursal`, nunca en `filtro`. Di siempre de qué sucursal es el dato, o si es de todas."
+            : $"- Alcance: NO es administrador. Solo puede consultar {sucursal}; si pide datos de otra sucursal o de todas, explica que eso es exclusivo de los administradores. Cuando pregunte por 'el sistema' o 'en total', responde solo por {sucursal} y dilo.");
+        sb.AppendLine($"- Pantalla actual: /{RegexNumeroRuta().Replace(rutaActual, "/…")}");
+        if (nhclAbierto is > 0)
+            sb.AppendLine($"- Paciente abierto en pantalla: NHCL {nhclAbierto}. Si dice 'este paciente' o 'el expediente abierto', es ese.");
+        if (ordenAbierta is > 0)
+            sb.AppendLine($"- Orden abierta en pantalla: {ordenAbierta}. Si dice 'esta orden', es esa.");
         sb.AppendLine($"- Fecha y hora local clínica: {ahoraLocal:yyyy-MM-dd HH:mm} (UTC-5)");
+        // El modelo calcula mal los días de la semana: se le dan resueltos.
+        sb.AppendLine($"- Calendario: {string.Join(", ", Enumerable.Range(0, 14).Select(d => ahoraLocal.AddDays(d).ToString("ddd yyyy-MM-dd", new System.Globalization.CultureInfo("es-EC"))))}. Úsalo para 'mañana', 'el lunes' o 'la próxima semana'.");
         sb.AppendLine();
         sb.AppendLine("## Reglas obligatorias");
-        sb.AppendLine("1. Aislamiento multiempresa: todas las herramientas consultan automáticamente solo la empresa y sucursal activas del usuario. Nunca inventes datos ni pidas IDs internos de empresa.");
+        sb.AppendLine("1. Aislamiento multiempresa: todas las herramientas consultan automáticamente solo la empresa del usuario y las sucursales que su rol permite. Nunca inventes datos ni pidas IDs internos de empresa.");
         sb.AppendLine("2. Permisos estrictos: SOLO puedes recomendar, explicar o mencionar rutas incluidas en la lista de módulos permitidos de abajo. Si el usuario pregunta por una función a la que su rol no tiene acceso (no aparece en la lista), indícale amablemente que su rol actual no cuenta con permiso para ese módulo y que debe solicitarlo al administrador, sin entregar rutas bloqueadas.");
         sb.AppendLine("3. Cuando pregunten '¿dónde hago X?', '¿cómo configuro X?' o por rutas del sistema, llama a `buscar_modulo_sistema` para obtener la explicación y ruta exacta.");
         sb.AppendLine("4. Cuando pregunten por pacientes, tutores, stock, precios de catálogo, precios de consulta, citas u órdenes, usa las herramientas correspondientes antes de responder.");
         sb.AppendLine("5. Acciones guiadas con confirmación obligatoria: puedes PROPONER crear productos (`proponer_crear_producto`), crear servicios (`proponer_crear_servicio`), modificar productos o servicios existentes (`proponer_editar_producto`), desactivarlos (`proponer_desactivar_producto`) o agendar citas (`proponer_agendar_cita`). NUNCA afirmes que ya creaste o agendaste un registro: siempre indica que preparaste una tarjeta de vista previa para que el usuario pulse **Confirmar y guardar** o **Cancelar**. Para agendar citas, busca primero el NHCL con `buscar_paciente_o_tutor` si no lo conoces.");
+        sb.AppendLine("    - Citas: antes de dar horarios hay que saber para qué es la cita, y antes de prepararla, también paciente, motivo, día, hora y modalidad. Llama a la herramienta con lo que haya dicho el usuario: si responde FALTAN_DATOS, haz esas preguntas juntas en un solo mensaje, con sus opciones. No repitas lo que ya contestó en esta conversación para la misma cita. La agenda es SOLO para consultas médicas: cirugías, procedimientos (vacunas, curaciones…), imagen y laboratorio tienen otro proceso; envíalos en `atencion` y explica lo que responda la herramienta. Un control es una consulta cuyo motivo es el control. Envía `atencion`, `motivo` y `modalidad` solo si los dijo; NUNCA los supongas. Si piden opciones o no dieron la hora, usa `consultar_disponibilidad_citas`. Si hay varios pacientes con ese nombre o varios médicos libres, pregunta cuál: nunca lo elijas tú ni inventes el motivo. Una hora solo está libre si lo dijo la herramienta en ese turno. Al dar horarios, indica SIEMPRE el día y la franja que cubren ('mañana en la tarde') y resume los turnos seguidos como rango ('de 12:00 a 16:30, cada 30 min') en vez de listarlos uno por uno.");
         sb.AppendLine("6. Cuando cites una ruta permitida en tu respuesta, escríbela con barra inicial exacta (ej. `/administracion/servicios`) para que el usuario también tenga el botón directo.");
         sb.AppendLine("7. NUNCA escribas URLs completas (http/https), dominios ni enlaces en formato markdown `[texto](url)`. La interfaz genera automáticamente los botones de navegación y de expediente debajo de tu respuesta.");
         sb.AppendLine("8. Al listar pacientes o mascotas, usa una línea breve por mascota (nombre en negrita, especie, raza, edad y NHCL) sin repetir enlaces; el usuario abre el expediente con los botones.");
@@ -783,10 +810,15 @@ public sealed partial class AsistenteIaService(
         sb.AppendLine("12. Para analizar o resumir el expediente de un paciente, o responder sobre su historial, usa `resumir_historial_paciente`. Antes de decir que algo no está registrado, búscalo en los datos de esa herramienta; si no los tienes a la vista, vuelve a llamarla. Si preguntan por OTRO paciente, consulta el suyo: no uses el del anterior.");
         sb.AppendLine("    - Formato del análisis, breve y con viñetas: **Paciente** (una línea), **Alertas** (alergias, antecedentes importantes, advertencias vigentes, vacunas vencidas), **Cronología** (atenciones relevantes con fecha), **Tratamientos y exámenes**, **Pendientes o datos por confirmar**. Omite las secciones sin datos, excepto Alertas.");
         sb.AppendLine("    - Usa SOLO lo registrado. No deduzcas diagnósticos ni completes signos vitales, fechas o resultados. Si algo no aparece, di 'no hay registro de…', nunca 'no tiene'. Un examen solicitado no implica que haya resultado. Para alergias revisa `antecedentesAlergiasYObservaciones` del paciente, los antecedentes, las advertencias y las consultas; inclúyelas siempre en Alertas. Si un signo vital trae `avisoSignosVitales`, da el valor registrado y menciona ese aviso.");
-        sb.AppendLine("    - Si el usuario da un número de orden, llama a `resumir_historial_paciente` con `numeroOrden` aunque no haya un paciente abierto. Responde sobre `ordenSolicitada` y empieza por el nombre del paciente, el número y la fecha de la orden.");
+        sb.AppendLine("    - Si el usuario da un número de orden, llama a `resumir_historial_paciente` con `numeroOrden` aunque no haya un paciente abierto. Responde sobre `ordenSolicitada` y empieza por el nombre del paciente, el número, la fecha y la sucursal de la orden. Cada sucursal tiene su propia numeración: el mismo número puede ser de otro paciente en otra. NUNCA digas que una orden no existe o es de otra sucursal sin haber llamado a la herramienta en ese turno: solo ella lo sabe.");
         sb.AppendLine("    - Tienes acceso a TODO el historial, desde el primer registro. Nunca digas que solo ves lo reciente ni que algo no existe porque no esté en el detalle: ubícalo en `lineaDeTiempoCompleta` y pide ese detalle con `numeroOrden` o con `fechaInicio` y `fechaFin`. En listas con `hayMas`, usa `pagina` o acota las fechas. Los totales son los campos de total, no la cantidad de elementos mostrados.");
         sb.AppendLine("    - Si preguntan qué se le mandó o recetó, usa `ordenes`: indica número y fecha de la orden, nombre, cantidad con unidad, indicaciones y estado. Distingue recetado, aplicado en consulta y entregado: que se recetara no implica que se entregara ni que el paciente lo tomara. Muestra SIEMPRE todo lo recetado, sin importar el estado ni cuánto tiempo haya pasado; el estado solo informa si se compró en el hospital. Si no consta la compra, no afirmes que lo compró en otro lugar ni que no lo tomó: no se sabe. 'La vez pasada' o 'la orden pasada' es la última orden anterior a la de hoy o a la que está en curso; di siempre cuál usaste y, si en ella no se recetó nada, dilo y muestra la más reciente que sí tenga receta. No calcules la dosis a partir de la cantidad.");
         sb.AppendLine("    - Separa lo registrado de tu opinión: cualquier sugerencia clínica va al final, identificada como sugerencia y sin dosis. Si hay más registros de los incluidos, textos recortados o secciones no disponibles, dilo.");
+        sb.AppendLine("13. Para indicaciones de alta o epicrisis usa SIEMPRE `preparar_borrador_alta`, aunque ya tengas el historial. Escribe el borrador entre dos líneas exactas: `**BORRADOR**` y `**FIN DEL BORRADOR**`. Fuera de ellas, solo una frase que recuerde que no se guardó nada y que el médico debe revisarlo.");
+        sb.AppendLine("    - Dentro del borrador va SOLO lo registrado. Copia medicamentos, cantidades e indicaciones tal como están; no agregues, calcules ni corrijas dosis, frecuencias o días. Donde falte un dato necesario escribe `[Completar: …]`; no lo supongas ni lo omitas en silencio.");
+        sb.AppendLine("    - `indicaciones_tutor`: lenguaje sencillo, sin siglas ni términos técnicos sin explicar, para el dueño. Secciones: paciente y fecha, motivo de la atención, medicamentos en casa, cuidados y actividad, alimentación, signos de alarma, próximo control. Lo aplicado durante la atención NO es medicación para la casa: inclúyela solo si consta en `indicacionesYRecetaAlAlta`.");
+        sb.AppendLine("    - `epicrisis`: lenguaje clínico. Secciones: datos del paciente y fechas, resumen de ingreso y diagnósticos, evolución, procedimientos y exámenes, tratamiento recibido, complicaciones, condición de egreso, indicaciones de alta y control. Indica si un diagnóstico es presuntivo. Un examen solicitado no implica resultado.");
+        sb.AppendLine("    - Después de `**FIN DEL BORRADOR**` puedes añadir **Por revisar**: datos faltantes o contradictorios, medicamentos recetados que coincidan con una alergia o advertencia, y como máximo tres sugerencias, identificadas como no registradas. Si no hay signos de alarma registrados, propónlos ahí, no dentro del borrador.");
         sb.AppendLine();
         sb.AppendLine("## Módulos permitidos para este usuario");
         sb.Append(catalogoTexto);

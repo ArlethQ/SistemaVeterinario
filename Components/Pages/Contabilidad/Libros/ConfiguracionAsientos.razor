@@ -124,7 +124,7 @@
                                     </select>
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">@seleccionada.EtiquetaCredito</label>
+                                    <label class="form-label">@(seleccionada.CodigoEvento is "FACTURA_VENTA_CONTADO" or "FACTURA_VENTA_CREDITO" ? "Cuenta Crédito (Venta de Bienes)" : seleccionada.EtiquetaCredito)</label>
                                     <select class="form-select" @bind="seleccionada.CuentaCreditoCodigo">
                                         @foreach (var c in cuentasMovimiento)
                                         {
@@ -132,6 +132,19 @@
                                         }
                                     </select>
                                 </div>
+                                @if (seleccionada.CodigoEvento is "FACTURA_VENTA_CONTADO" or "FACTURA_VENTA_CREDITO")
+                                {
+                                    <div class="col-md-6">
+                                        <label class="form-label">Cuenta Crédito (Venta de Servicios)</label>
+                                        <select class="form-select" @bind="seleccionada.CuentaCreditoServiciosCodigo">
+                                            @foreach (var c in cuentasMovimiento)
+                                            {
+                                                <option value="@c.Codigo">@c.Codigo — @c.Nombre</option>
+                                            }
+                                        </select>
+                                        <small class="text-muted">Se aplica automáticamente cuando el ítem vendido es tipo <strong>SERVICIO</strong> y no tiene cuenta propia.</small>
+                                    </div>
+                                }
                                 @if (!string.IsNullOrWhiteSpace(seleccionada.EtiquetaImpuesto))
                                 {
                                     <div class="col-md-6">
@@ -281,7 +294,14 @@
     {
         return r.CodigoEvento switch
         {
-            "FACTURA_VENTA_CONTADO" or "FACTURA_VENTA_CREDITO" or "NOTA_DEBITO" =>
+            "FACTURA_VENTA_CONTADO" or "FACTURA_VENTA_CREDITO" =>
+            [
+                new(r.CuentaDebitoCodigo, r.EtiquetaDebito, 115m, 0m),
+                new(r.CuentaCreditoCodigo, "Cuenta Crédito (Venta de Bienes)", 0m, 50m),
+                new(string.IsNullOrWhiteSpace(r.CuentaCreditoServiciosCodigo) ? "4.1.2.6" : r.CuentaCreditoServiciosCodigo, "Cuenta Crédito (Venta de Servicios)", 0m, 50m),
+                new(r.CuentaImpuestoCodigo ?? "", r.EtiquetaImpuesto ?? "IVA", 0m, 15m)
+            ],
+            "NOTA_DEBITO" =>
             [
                 new(r.CuentaDebitoCodigo, r.EtiquetaDebito, 115m, 0m),
                 new(r.CuentaCreditoCodigo, r.EtiquetaCredito, 0m, 100m),

@@ -1,0 +1,50 @@
+@using Microsoft.AspNetCore.Components.Authorization
+@using Simetric.Models.EContax
+@using Simetric.Services.EContax
+@inject EContaxContabilidadService ContabilidadService
+@inject AuthenticationStateProvider AuthStateProvider
+
+<div class="mb-2">
+    <label class="form-label fw-semibold">@Label</label>
+    <select class="form-select" value="@Value" @onchange="OnChangedAsync">
+        <option value="">@Placeholder</option>
+        @foreach (var c in _cuentas)
+        {
+            <option value="@c.Codigo">@c.Codigo — @c.Nombre</option>
+        }
+    </select>
+    @if (!string.IsNullOrWhiteSpace(HelpText))
+    {
+        <small class="text-muted">@HelpText</small>
+    }
+</div>
+
+@code {
+    [Parameter] public string Label { get; set; } = "Cuenta Contable Asociada (opcional)";
+    [Parameter] public string Placeholder { get; set; } = "-- Usar cuenta de Configuración de Asientos --";
+    [Parameter] public string? HelpText { get; set; } = "Si se deja vacío, se usará la cuenta definida en Configuración de Asientos.";
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+
+    private List<EContaxCuentaContable> _cuentas = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+            if (int.TryParse(auth.User.FindFirst("IdUsuario")?.Value, out var uid) && uid > 0)
+            {
+                _cuentas = await ContabilidadService.ListarPlanCuentasAsync(uid, soloMovimiento: true, soloActivas: true);
+            }
+        }
+        catch { }
+    }
+
+    private async Task OnChangedAsync(ChangeEventArgs e)
+    {
+        var val = e.Value?.ToString();
+        Value = string.IsNullOrWhiteSpace(val) ? null : val.Trim();
+        await ValueChanged.InvokeAsync(Value);
+    }
+}

@@ -4,6 +4,8 @@
 @inject FoliosEmpresaService Folios
 @inject IKardexService KardexService
 @inject IQuirofanoService QuirofanoService
+@inject IHospitalizacionService HospService
+@inject IGestionMigradaService GestionService
 @inject IInventarioService InventarioService
 @inject IReportExportService ReportService
 @inject NavigationManager Nav
@@ -136,6 +138,28 @@ else
                             <option value="Hospitalizacion">Enviar a Hospitalización 24h</option>
                             <option value="Alta">Listo para Alta / Egreso</option>
                         </select>
+                        @if (_destinoSalidaRecuperacion == "Hospitalizacion")
+                        {
+                            @if (_jaulaActualId is > 0 || !string.IsNullOrWhiteSpace(_jaulaActualTexto))
+                            {
+                                <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">
+                                    <i class="bi bi-grid-3x3-gap me-1"></i>Jaula: @_jaulaActualTexto
+                                </span>
+                            }
+                            else if (_jaulasDisponibles.Count > 0)
+                            {
+                                <select class="form-select form-select-sm border-danger" style="width:auto;" @bind="_idJaulaHospitalizacion" aria-label="Jaula obligatoria para Hospitalización 24h">
+                                    <option value="">-- Seleccionar jaula * --</option>
+                                    @foreach (var jaula in _jaulasDisponibles)
+                                    {
+                                        var etiqueta = string.IsNullOrWhiteSpace(jaula.Piso)
+                                            ? jaula.Codigo
+                                            : $"{jaula.Codigo} ({jaula.Piso} / {jaula.Consultorio})";
+                                        <option value="@jaula.Id">@etiqueta</option>
+                                    }
+                                </select>
+                            }
+                        }
                         <button type="button" class="btn btn-sm btn-success fw-semibold" disabled="@_cambiandoEstadoRecuperacion" @onclick="FinalizarRecuperacionAsync">
                             <i class="bi bi-box-arrow-right me-1"></i>@(_cambiandoEstadoRecuperacion ? "Guardando..." : "Sacar de recuperación")
                         </button>
@@ -674,6 +698,11 @@ else
     private string _etapaOrdenActual = string.Empty;
     private string _destinoSalidaRecuperacion = "Hospitalizacion";
     private bool _cambiandoEstadoRecuperacion;
+    private IngresoHospitalizacionDto _ingresoActual = new();
+    private int? _jaulaActualId;
+    private string _jaulaActualTexto = string.Empty;
+    private int? _idJaulaHospitalizacion;
+    private List<JaulaClinicaDto> _jaulasDisponibles = [];
 
     protected override async Task OnParametersSetAsync()
     {
@@ -810,6 +839,7 @@ else
             _inicioRecuperacion = estadoRec.Inicio;
             _finRecuperacion = estadoRec.Fin;
             _etapaOrdenActual = estadoRec.Etapa;
+            await CargarJaulaActualYDisponiblesAsync();
 
             _stockFluido = null;
             _cantFluido = 0m;
@@ -864,12 +894,67 @@ else
         }
     }
 
+    private async Task CargarJaulaActualYDisponiblesAsync()
+    {
+        try
+        {
+            var tIng = HospService.ObtenerIngresoHospitalizacionAsync(IdOrden, Nhcl);
+            var tJaulas = GestionService.ObtenerJaulasAsync(soloActivas: true, idLocalidad: Session.Localidad > 0 ? Session.Localidad : null);
+            await Task.WhenAll(tIng, tJaulas);
+
+            _ingresoActual = await tIng ?? new IngresoHospitalizacionDto { IdOrden = IdOrden, Nhcl = Nhcl };
+            _jaulaActualId = _ingresoActual.IdJaula;
+            _jaulaActualTexto = _ingresoActual.UbicacionJaula;
+            _idJaulaHospitalizacion = _ingresoActual.IdJaula;
+
+            var todas = await tJaulas ?? [];
+            _jaulasDisponibles = todas
+                .Where(j => !j.Ocupada || j.OrdenActual == IdOrden || j.Id == _ingresoActual.IdJaula)
+                .ToList();
+
+            if (string.IsNullOrWhiteSpace(_jaulaActualTexto) && _jaulaActualId is > 0)
+            {
+                _jaulaActualTexto = todas.FirstOrDefault(j => j.Id == _jaulaActualId.Value)?.Codigo ?? $"#{_jaulaActualId}";
+            }
+        }
+        catch
+        {
+            _jaulasDisponibles = [];
+        }
+    }
+
     private async Task FinalizarRecuperacionAsync()
     {
         if (soloLectura || IdOrden <= 0 || _cambiandoEstadoRecuperacion) return;
+
+        if (_destinoSalidaRecuperacion == "Hospitalizacion"
+            && !(_jaulaActualId is > 0)
+            && string.IsNullOrWhiteSpace(_jaulaActualTexto)
+            && _jaulasDisponibles.Count > 0)
+        {
+            if (!(_idJaulaHospitalizacion is > 0))
+            {
+                esError = true;
+                mensajeAlerta = "Selecciona una jaula disponible antes de enviar a Hospitalización 24h.";
+                return;
+            }
+        }
+
         _cambiandoEstadoRecuperacion = true;
         try
         {
+            if (_destinoSalidaRecuperacion == "Hospitalizacion" && _idJaulaHospitalizacion is > 0 && !(_jaulaActualId is > 0))
+            {
+                var jaulaElegida = _jaulasDisponibles.FirstOrDefault(j => j.Id == _idJaulaHospitalizacion.Value);
+                _ingresoActual.IdOrden = IdOrden;
+                _ingresoActual.Nhcl = Nhcl;
+                _ingresoActual.IdJaula = _idJaulaHospitalizacion.Value;
+                _ingresoActual.UbicacionJaula = jaulaElegida?.Codigo ?? string.Empty;
+                await HospService.GuardarIngresoHospitalizacionAsync(_ingresoActual, Session.IdUser);
+                _jaulaActualId = _ingresoActual.IdJaula;
+                _jaulaActualTexto = _ingresoActual.UbicacionJaula;
+            }
+
             var res = await QuirofanoService.FinalizarRecuperacionAsync(IdOrden, _destinoSalidaRecuperacion, Session.IdUser);
             esError = !res.Exito;
             mensajeAlerta = res.Mensaje;
@@ -880,6 +965,11 @@ else
                 _finRecuperacion = estado.Fin;
                 _etapaOrdenActual = estado.Etapa;
             }
+        }
+        catch (Exception ex)
+        {
+            esError = true;
+            mensajeAlerta = Simetric.Services.AlertMessage.ForException(ex, "No se pudo sacar al paciente de recuperación.");
         }
         finally
         {

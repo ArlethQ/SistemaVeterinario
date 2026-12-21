@@ -13,6 +13,7 @@ public sealed class EContaxContabilidadService
     private readonly EContaxTenantService _tenantService;
     private readonly EContaxErpSchemaService _schemaService;
     private readonly EContaxReglaAsientoService? _reglaService;
+    private readonly EContaxConfigContribuyenteService? _configContribuyente;
 
     private static readonly (string Clave, string Descripcion, string CodigoDefault)[] ConfigDefaults =
     [
@@ -29,7 +30,9 @@ public sealed class EContaxContabilidadService
         ("RET_IVA_PAGAR", "Retenciones de IVA por Pagar", "2.1.7.3"),
         ("RET_RENTA_COBRAR", "Retenciones en la Fuente por Cobrar", "1.1.5.3"),
         ("RET_IVA_COBRAR", "Retenciones de IVA por Cobrar", "1.1.5.2"),
-        ("VENTAS_BIENES", "Venta de Bienes / Servicios", "4.1.1"),
+        ("VENTAS_BIENES", "Venta de Bienes", "4.1.1"),
+        ("VENTAS_SERVICIOS", "Venta / Prestación de Servicios", "4.1.2.1"),
+        ("MERMAS_INVENTARIO", "Mermas y Bajas de Inventario", "5.2.1.2.73"),
         ("DEVOLUCIONES_VENTAS", "Devoluciones sobre Ventas", "4.1.12"),
         ("DESCUENTOS_VENTAS", "Descuentos sobre Ventas", "4.1.4"),
         ("COSTO_VENTAS", "Costo de Ventas", "5.1"),
@@ -52,12 +55,14 @@ public sealed class EContaxContabilidadService
         IDbContextFactory<AppDbContext> dbFactory,
         EContaxTenantService tenantService,
         EContaxErpSchemaService schemaService,
-        EContaxReglaAsientoService? reglaService = null)
+        EContaxReglaAsientoService? reglaService = null,
+        EContaxConfigContribuyenteService? configContribuyente = null)
     {
         _dbFactory = dbFactory;
         _tenantService = tenantService;
         _schemaService = schemaService;
         _reglaService = reglaService;
+        _configContribuyente = configContribuyente;
     }
 
     public async Task<EContaxUserContext> EnsureInicializadoAsync(int userId)
@@ -652,6 +657,46 @@ public sealed class EContaxContabilidadService
 
     // ==================== GENERADORES AUTOMÁTICOS DE ASIENTOS ====================
 
+    private async Task<bool> DebeGenerarAsientosAsync(int idEmpresa, bool forzarGeneracion)
+    {
+        if (forzarGeneracion || _configContribuyente is null) return true;
+        try
+        {
+            var cfg = await _configContribuyente.ObtenerPorEmpresaAsync(idEmpresa);
+            return cfg.ModuloContableActivo;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    private async Task<EContaxCuentaContable> ResolverCuentaEntidadOConfigAsync(
+        AppDbContext db,
+        int idEmpresa,
+        string tipoEntidad,
+        string? claveEntidad,
+        string? codigoRegla,
+        string claveConfig,
+        string fallbackCodigo)
+    {
+        if (!string.IsNullOrWhiteSpace(claveEntidad) && _configContribuyente is not null)
+        {
+            try
+            {
+                var codigoRaiz = await _configContribuyente.ObtenerCuentaPorEmpresaAsync(idEmpresa, tipoEntidad, claveEntidad.Trim());
+                if (!string.IsNullOrWhiteSpace(codigoRaiz))
+                {
+                    var ctaRaiz = await db.EContaxCuentasContables.AsNoTracking()
+                        .FirstOrDefaultAsync(x => x.IdEmpresa == idEmpresa && x.Codigo == codigoRaiz && x.Activa);
+                    if (ctaRaiz is not null) return ctaRaiz;
+                }
+            }
+            catch { }
+        }
+        return await ResolverCuentaReglaAsync(db, idEmpresa, codigoRegla, claveConfig, fallbackCodigo);
+    }
+
     public async Task<EContaxAsientoContable?> RegistrarAsientoFacturaVentaAsync(
         int userId,
         int? idDocumento,
@@ -668,22 +713,84 @@ public sealed class EContaxContabilidadService
     {
         if (total <= 0) return null;
         var actor = await EnsureInicializadoAsync(userId);
+        if (!await DebeGenerarAsientosAsync(actor.IdEmpresa, forzarGeneracion)) return null;
+
         var regla = await ObtenerReglaAsync(actor.IdEmpresa, esContado ? "FACTURA_VENTA_CONTADO" : "FACTURA_VENTA_CREDITO");
         if (!forzarGeneracion && regla is { GenerarAutomaticamente: false }) return null;
 
         await using var db = await _dbFactory.CreateDbContextAsync();
 
-        var ctaActivo = await ResolverCuentaReglaAsync(db, actor.IdEmpresa, regla?.CuentaDebitoCodigo, esContado ? "CAJA_GENERAL" : "CLIENTES_CXC", esContado ? "1.1.1.1.1" : "1.1.2.5.1");
-        var ctaVentas = await ResolverCuentaReglaAsync(db, actor.IdEmpresa, regla?.CuentaCreditoCodigo, "VENTAS_BIENES", "4.1.1");
+        var ctaActivo = esContado
+            ? await ResolverCuentaReglaAsync(db, actor.IdEmpresa, regla?.CuentaDebitoCodigo, "CAJA_GENERAL", "1.1.1.1.1")
+            : await ResolverCuentaEntidadOConfigAsync(db, actor.IdEmpresa, "CLIENTE", identificacionCliente, regla?.CuentaDebitoCodigo, "CLIENTES_CXC", "1.1.2.5.1");
+        var ctaVentasBienes = await ResolverCuentaReglaAsync(db, actor.IdEmpresa, regla?.CuentaCreditoCodigo, "VENTAS_BIENES", "4.1.1");
+        var ctaVentasServicios = await ResolverCuentaReglaAsync(db, actor.IdEmpresa, regla?.CuentaCreditoServiciosCodigo, "VENTAS_SERVICIOS", "4.1.2.6");
         var ctaIva = await ResolverCuentaReglaAsync(db, actor.IdEmpresa, regla?.CuentaImpuestoCodigo, "IVA_VENTAS", "2.1.7.4.1");
 
         var detalles = new List<EContaxAsientoDetalle>
         {
             new() { IdCuenta = ctaActivo.IdCuenta, CodigoCuenta = ctaActivo.Codigo, NombreCuenta = ctaActivo.Nombre, Detalle = $"Venta {referencia}", Debe = Math.Round(total, 2), TipoTercero = "CLIENTE", IdentificacionTercero = identificacionCliente, NombreTercero = nombreCliente },
         };
+
         var baseVenta = Math.Round(total - iva, 2);
         if (baseVenta > 0)
-            detalles.Add(new() { IdCuenta = ctaVentas.IdCuenta, CodigoCuenta = ctaVentas.Codigo, NombreCuenta = ctaVentas.Nombre, Detalle = $"Ingreso venta {referencia}", Haber = baseVenta });
+        {
+            var montosPorCuenta = new Dictionary<int, (EContaxCuentaContable Cuenta, decimal Monto)>();
+            if (idDocumento.HasValue && idDocumento.Value > 0)
+            {
+                var lineasDoc = await (from d in db.Detallefacturas.AsNoTracking()
+                                       join p in db.Productos.AsNoTracking() on d.Codproducto equals p.Codigo into pj
+                                       from prod in pj.DefaultIfEmpty()
+                                       where d.Codfactura == idDocumento.Value
+                                       select new
+                                       {
+                                           d.Codproducto,
+                                           Neto = d.Valortproducto,
+                                           Tipo = prod != null ? prod.Tipocompravena : null
+                                       }).ToListAsync();
+
+                var sumaLineas = lineasDoc.Sum(x => x.Neto);
+                if (lineasDoc.Count > 0 && sumaLineas > 0)
+                {
+                    foreach (var l in lineasDoc)
+                    {
+                        var esServicio = string.Equals(l.Tipo?.Trim(), "SERVICIO", StringComparison.OrdinalIgnoreCase);
+                        var fallbackCta = esServicio ? ctaVentasServicios : ctaVentasBienes;
+                        var ctaLinea = await ResolverCuentaEntidadOConfigAsync(
+                            db, actor.IdEmpresa, "PRODUCTO", l.Codproducto.ToString(),
+                            fallbackCta.Codigo,
+                            esServicio ? "VENTAS_SERVICIOS" : "VENTAS_BIENES",
+                            esServicio ? "4.1.2.1" : "4.1.1");
+
+                        var proporcion = Math.Round(baseVenta * (l.Neto / sumaLineas), 2);
+                        if (montosPorCuenta.TryGetValue(ctaLinea.IdCuenta, out var existente))
+                            montosPorCuenta[ctaLinea.IdCuenta] = (existente.Cuenta, existente.Monto + proporcion);
+                        else
+                            montosPorCuenta[ctaLinea.IdCuenta] = (ctaLinea, proporcion);
+                    }
+                    // Ajustar diferencia de redondeo en la primera cuenta
+                    var diff = baseVenta - montosPorCuenta.Values.Sum(x => x.Monto);
+                    if (diff != 0 && montosPorCuenta.Count > 0)
+                    {
+                        var firstKey = montosPorCuenta.Keys.First();
+                        var cur = montosPorCuenta[firstKey];
+                        montosPorCuenta[firstKey] = (cur.Cuenta, cur.Monto + diff);
+                    }
+                }
+            }
+
+            if (montosPorCuenta.Count > 0)
+            {
+                foreach (var item in montosPorCuenta.Values.Where(x => x.Monto > 0))
+                {
+                    detalles.Add(new() { IdCuenta = item.Cuenta.IdCuenta, CodigoCuenta = item.Cuenta.Codigo, NombreCuenta = item.Cuenta.Nombre, Detalle = $"Ingreso venta {referencia}", Haber = item.Monto });
+                }
+            }
+            else
+            {
+                detalles.Add(new() { IdCuenta = ctaVentasBienes.IdCuenta, CodigoCuenta = ctaVentasBienes.Codigo, NombreCuenta = ctaVentasBienes.Nombre, Detalle = $"Ingreso venta {referencia}", Haber = baseVenta });
+            }
+        }
         if (iva > 0)
             detalles.Add(new() { IdCuenta = ctaIva.IdCuenta, CodigoCuenta = ctaIva.Codigo, NombreCuenta = ctaIva.Nombre, Detalle = $"IVA ventas {referencia}", Haber = Math.Round(iva, 2) });
 
@@ -718,6 +825,7 @@ public sealed class EContaxContabilidadService
     {
         if (total <= 0) return null;
         var actor = await EnsureInicializadoAsync(userId);
+        if (!await DebeGenerarAsientosAsync(actor.IdEmpresa, forzarGeneracion)) return null;
         var regla = await ObtenerReglaAsync(actor.IdEmpresa, "NOTA_CREDITO");
         if (!forzarGeneracion && regla is { GenerarAutomaticamente: false }) return null;
 
@@ -725,7 +833,7 @@ public sealed class EContaxContabilidadService
 
         var ctaDev = await ResolverCuentaReglaAsync(db, actor.IdEmpresa, regla?.CuentaDebitoCodigo, "DEVOLUCIONES_VENTAS", "4.1.12");
         var ctaIva = await ResolverCuentaReglaAsync(db, actor.IdEmpresa, regla?.CuentaImpuestoCodigo, "IVA_VENTAS", "2.1.7.4.1");
-        var ctaCxc = await ResolverCuentaReglaAsync(db, actor.IdEmpresa, regla?.CuentaCreditoCodigo, "CLIENTES_CXC", "1.1.2.5.1");
+        var ctaCxc = await ResolverCuentaEntidadOConfigAsync(db, actor.IdEmpresa, "CLIENTE", identificacionCliente, regla?.CuentaCreditoCodigo, "CLIENTES_CXC", "1.1.2.5.1");
 
         var baseNc = Math.Round(total - iva, 2);
         var detalles = new List<EContaxAsientoDetalle>();
@@ -766,12 +874,13 @@ public sealed class EContaxContabilidadService
     {
         if (total <= 0) return null;
         var actor = await EnsureInicializadoAsync(userId);
+        if (!await DebeGenerarAsientosAsync(actor.IdEmpresa, forzarGeneracion)) return null;
         var regla = await ObtenerReglaAsync(actor.IdEmpresa, "NOTA_DEBITO");
         if (!forzarGeneracion && regla is { GenerarAutomaticamente: false }) return null;
 
         await using var db = await _dbFactory.CreateDbContextAsync();
 
-        var ctaCxc = await ResolverCuentaReglaAsync(db, actor.IdEmpresa, regla?.CuentaDebitoCodigo, "CLIENTES_CXC", "1.1.2.5.1");
+        var ctaCxc = await ResolverCuentaEntidadOConfigAsync(db, actor.IdEmpresa, "CLIENTE", identificacionCliente, regla?.CuentaDebitoCodigo, "CLIENTES_CXC", "1.1.2.5.1");
         var ctaIngreso = await ResolverCuentaReglaAsync(db, actor.IdEmpresa, regla?.CuentaCreditoCodigo, "VENTAS_BIENES", "4.1.1");
         var ctaIva = await ResolverCuentaReglaAsync(db, actor.IdEmpresa, regla?.CuentaImpuestoCodigo, "IVA_VENTAS", "2.1.7.4.1");
 
@@ -818,6 +927,7 @@ public sealed class EContaxContabilidadService
     {
         if (total <= 0) return null;
         var actor = await EnsureInicializadoAsync(userId);
+        if (!await DebeGenerarAsientosAsync(actor.IdEmpresa, forzarGeneracion)) return null;
         var codEvt = string.Equals(moduloOrigen, "LIQUIDACION_COMPRA", StringComparison.OrdinalIgnoreCase)
             ? "LIQUIDACION_COMPRA"
             : (esInventario ? "COMPRA_INVENTARIO" : "COMPRA_GASTO");
@@ -828,7 +938,7 @@ public sealed class EContaxContabilidadService
 
         var ctaDebito = await ResolverCuentaReglaAsync(db, actor.IdEmpresa, regla?.CuentaDebitoCodigo, esInventario ? "INVENTARIO_MERCADERIA" : "GASTOS_COMPRAS_DEFAULT", esInventario ? "1.1.3.6" : "5.2.1.2.73");
         var ctaIva = await ResolverCuentaReglaAsync(db, actor.IdEmpresa, regla?.CuentaImpuestoCodigo, "IVA_COMPRAS", "1.1.5.1.1");
-        var ctaCxp = await ResolverCuentaReglaAsync(db, actor.IdEmpresa, regla?.CuentaCreditoCodigo, "PROVEEDORES_CXP", "2.1.3.1.1");
+        var ctaCxp = await ResolverCuentaEntidadOConfigAsync(db, actor.IdEmpresa, "PROVEEDOR", identificacionProveedor, regla?.CuentaCreditoCodigo, "PROVEEDORES_CXP", "2.1.3.1.1");
 
         var baseCompra = Math.Round(total - iva, 2);
         var detalles = new List<EContaxAsientoDetalle>();
@@ -869,12 +979,13 @@ public sealed class EContaxContabilidadService
         var total = Math.Round(valorRetencionRenta + valorRetencionIva, 2);
         if (total <= 0) return null;
         var actor = await EnsureInicializadoAsync(userId);
+        if (!await DebeGenerarAsientosAsync(actor.IdEmpresa, forzarGeneracion)) return null;
         var regla = await ObtenerReglaAsync(actor.IdEmpresa, "RETENCION_COMPRA");
         if (!forzarGeneracion && regla is { GenerarAutomaticamente: false }) return null;
 
         await using var db = await _dbFactory.CreateDbContextAsync();
 
-        var ctaCxp = await ResolverCuentaReglaAsync(db, actor.IdEmpresa, regla?.CuentaDebitoCodigo, "PROVEEDORES_CXP", "2.1.3.1.1");
+        var ctaCxp = await ResolverCuentaEntidadOConfigAsync(db, actor.IdEmpresa, "PROVEEDOR", identificacionProveedor, regla?.CuentaDebitoCodigo, "PROVEEDORES_CXP", "2.1.3.1.1");
         var ctaRetRenta = await ResolverCuentaReglaAsync(db, actor.IdEmpresa, regla?.CuentaCreditoCodigo, "RET_RENTA_PAGAR", "2.1.7.2");
         var ctaRetIva = await ResolverCuentaReglaAsync(db, actor.IdEmpresa, regla?.CuentaImpuestoCodigo, "RET_IVA_PAGAR", "2.1.7.3");
 
@@ -917,6 +1028,7 @@ public sealed class EContaxContabilidadService
     {
         if (monto <= 0) return null;
         var actor = await EnsureInicializadoAsync(userId);
+        if (!await DebeGenerarAsientosAsync(actor.IdEmpresa, forzarGeneracion)) return null;
         var regla = await ObtenerReglaAsync(actor.IdEmpresa, "COBRO_CXC");
         if (!forzarGeneracion && regla is { GenerarAutomaticamente: false }) return null;
 
@@ -926,7 +1038,7 @@ public sealed class EContaxContabilidadService
             ? await db.EContaxCuentasContables.AsNoTracking().FirstOrDefaultAsync(x => x.IdEmpresa == actor.IdEmpresa && x.Codigo == codigoCuentaCajaOBanco)
               ?? await ResolverCuentaReglaAsync(db, actor.IdEmpresa, regla?.CuentaDebitoCodigo, "CAJA_GENERAL", "1.1.1.1.1")
             : await ResolverCuentaReglaAsync(db, actor.IdEmpresa, regla?.CuentaDebitoCodigo, "CAJA_GENERAL", "1.1.1.1.1");
-        var ctaCxc = await ResolverCuentaReglaAsync(db, actor.IdEmpresa, regla?.CuentaCreditoCodigo, "CLIENTES_CXC", "1.1.2.5.1");
+        var ctaCxc = await ResolverCuentaEntidadOConfigAsync(db, actor.IdEmpresa, "CLIENTE", identificacionCliente, regla?.CuentaCreditoCodigo, "CLIENTES_CXC", "1.1.2.5.1");
 
         var glosa = regla is not null
             ? EContaxReglaAsientoService.FormatearGlosa(regla.PlantillaGlosa, referencia, nombreCliente ?? "Cliente")
@@ -962,12 +1074,13 @@ public sealed class EContaxContabilidadService
     {
         if (monto <= 0) return null;
         var actor = await EnsureInicializadoAsync(userId);
+        if (!await DebeGenerarAsientosAsync(actor.IdEmpresa, forzarGeneracion)) return null;
         var regla = await ObtenerReglaAsync(actor.IdEmpresa, "PAGO_CXP");
         if (!forzarGeneracion && regla is { GenerarAutomaticamente: false }) return null;
 
         await using var db = await _dbFactory.CreateDbContextAsync();
 
-        var ctaCxp = await ResolverCuentaReglaAsync(db, actor.IdEmpresa, regla?.CuentaDebitoCodigo, "PROVEEDORES_CXP", "2.1.3.1.1");
+        var ctaCxp = await ResolverCuentaEntidadOConfigAsync(db, actor.IdEmpresa, "PROVEEDOR", identificacionProveedor, regla?.CuentaDebitoCodigo, "PROVEEDORES_CXP", "2.1.3.1.1");
         var ctaCajaBanco = !string.IsNullOrWhiteSpace(codigoCuentaCajaOBanco)
             ? await db.EContaxCuentasContables.AsNoTracking().FirstOrDefaultAsync(x => x.IdEmpresa == actor.IdEmpresa && x.Codigo == codigoCuentaCajaOBanco)
               ?? await ResolverCuentaReglaAsync(db, actor.IdEmpresa, regla?.CuentaCreditoCodigo, "BANCOS_DEFAULT", "1.1.1.3.1")
@@ -1091,6 +1204,42 @@ public sealed class EContaxContabilidadService
             ReferenciaDocumento = $"ROL-{periodo}",
             Glosa = glosaNom,
             Detalles = detalles
+        });
+    }
+
+    public async Task<EContaxAsientoContable?> RegistrarAsientoMermaAsync(
+        int userId,
+        string referencia,
+        DateTime fecha,
+        decimal valorCosto,
+        string? codigoCuentaMerma,
+        string? justificacion = null)
+    {
+        var monto = Math.Round(valorCosto, 2);
+        if (monto <= 0) return null;
+        var actor = await EnsureInicializadoAsync(userId);
+        if (_configContribuyente is not null)
+        {
+            var cfg = await _configContribuyente.ObtenerPorEmpresaAsync(actor.IdEmpresa);
+            if (!cfg.ModuloContableActivo) return null;
+        }
+
+        await using var db = await _dbFactory.CreateDbContextAsync();
+        var ctaMerma = await ResolverCuentaReglaAsync(db, actor.IdEmpresa, codigoCuentaMerma, "MERMAS_INVENTARIO", "5.2.1.2.73");
+        var ctaInv = await ResolverCuentaConfigAsync(db, actor.IdEmpresa, "INVENTARIO_MERCADERIA", "1.1.3.6");
+
+        return await CrearAsientoInternoAsync(db, actor, new EContaxAsientoContable
+        {
+            Fecha = fecha,
+            TipoAsiento = "AJUSTE",
+            ModuloOrigen = "INVENTARIO_MERMA",
+            ReferenciaDocumento = referencia,
+            Glosa = string.IsNullOrWhiteSpace(justificacion) ? $"Merma de inventario {referencia}" : $"Merma {referencia} - {justificacion}",
+            Detalles =
+            [
+                new() { IdCuenta = ctaMerma.IdCuenta, CodigoCuenta = ctaMerma.Codigo, NombreCuenta = ctaMerma.Nombre, Detalle = $"Gasto merma {referencia}", Debe = monto },
+                new() { IdCuenta = ctaInv.IdCuenta, CodigoCuenta = ctaInv.Codigo, NombreCuenta = ctaInv.Nombre, Detalle = $"Baja inventario {referencia}", Haber = monto }
+            ]
         });
     }
 
@@ -1345,6 +1494,91 @@ public sealed class EContaxContabilidadService
         var totGas = gastos.Sum(x => x.Saldo);
         var utilBruta = totIng - totCos;
         return new EstadoResultadosResultDto(ingresos, costos, gastos, totIng, totCos, utilBruta, totGas, utilBruta - totGas);
+    }
+
+    public sealed record EstadoResultadosMensualRowDto(string Codigo, string Nombre, string Tipo, decimal[] Meses, decimal Total);
+    public sealed record EstadoResultadosMensualResultDto(
+        int Anio,
+        List<EstadoResultadosMensualRowDto> Ingresos,
+        List<EstadoResultadosMensualRowDto> Costos,
+        List<EstadoResultadosMensualRowDto> Gastos,
+        decimal[] TotalIngresosMes,
+        decimal[] TotalCostosMes,
+        decimal[] TotalGastosMes,
+        decimal[] UtilidadNetaMes,
+        decimal TotalIngresos,
+        decimal TotalCostos,
+        decimal TotalGastos,
+        decimal UtilidadNeta);
+
+    public async Task<EstadoResultadosMensualResultDto> ObtenerEstadoResultadosMensualAsync(int userId, int anio)
+    {
+        var actor = await EnsureInicializadoAsync(userId);
+        await using var db = await _dbFactory.CreateDbContextAsync();
+        var inicio = new DateTime(anio, 1, 1);
+        var fin = new DateTime(anio + 1, 1, 1);
+
+        var movs = await (from d in db.EContaxAsientosDetalles.AsNoTracking()
+                          join a in db.EContaxAsientosContables.AsNoTracking() on d.IdAsiento equals a.IdAsiento
+                          join c in db.EContaxCuentasContables.AsNoTracking() on d.IdCuenta equals c.IdCuenta
+                          where a.IdEmpresa == actor.IdEmpresa && a.Estado != "ANULADO" && a.Fecha >= inicio && a.Fecha < fin
+                                && (c.TipoCuenta == "INGRESO" || c.TipoCuenta == "GASTO")
+                          group new { d.Debe, d.Haber } by new { c.Codigo, c.Nombre, c.TipoCuenta, c.Naturaleza, Mes = a.Fecha.Month } into g
+                          orderby g.Key.Codigo, g.Key.Mes
+                          select new
+                          {
+                              g.Key.Codigo,
+                              g.Key.Nombre,
+                              g.Key.TipoCuenta,
+                              g.Key.Naturaleza,
+                              g.Key.Mes,
+                              Debe = g.Sum(x => x.Debe),
+                              Haber = g.Sum(x => x.Haber)
+                          }).ToListAsync();
+
+        var ingresos = new List<EstadoResultadosMensualRowDto>();
+        var costos = new List<EstadoResultadosMensualRowDto>();
+        var gastos = new List<EstadoResultadosMensualRowDto>();
+
+        var totIngMes = new decimal[12];
+        var totCosMes = new decimal[12];
+        var totGasMes = new decimal[12];
+
+        foreach (var grp in movs.GroupBy(x => new { x.Codigo, x.Nombre, x.TipoCuenta, x.Naturaleza }).OrderBy(x => x.Key.Codigo))
+        {
+            var meses = new decimal[12];
+            foreach (var item in grp)
+            {
+                var neto = grp.Key.Naturaleza == "ACREEDORA" ? (item.Haber - item.Debe) : (item.Debe - item.Haber);
+                if (item.Mes is >= 1 and <= 12) meses[item.Mes - 1] += neto;
+            }
+            var total = meses.Sum();
+            if (total == 0 && meses.All(m => m == 0)) continue;
+
+            if (grp.Key.TipoCuenta == "INGRESO")
+            {
+                ingresos.Add(new(grp.Key.Codigo, grp.Key.Nombre, "INGRESO", meses, total));
+                for (int i = 0; i < 12; i++) totIngMes[i] += meses[i];
+            }
+            else if (grp.Key.Codigo.StartsWith("5.1"))
+            {
+                costos.Add(new(grp.Key.Codigo, grp.Key.Nombre, "COSTO", meses, total));
+                for (int i = 0; i < 12; i++) totCosMes[i] += meses[i];
+            }
+            else
+            {
+                gastos.Add(new(grp.Key.Codigo, grp.Key.Nombre, "GASTO", meses, total));
+                for (int i = 0; i < 12; i++) totGasMes[i] += meses[i];
+            }
+        }
+
+        var utilMes = new decimal[12];
+        for (int i = 0; i < 12; i++) utilMes[i] = totIngMes[i] - totCosMes[i] - totGasMes[i];
+
+        return new EstadoResultadosMensualResultDto(
+            anio, ingresos, costos, gastos,
+            totIngMes, totCosMes, totGasMes, utilMes,
+            totIngMes.Sum(), totCosMes.Sum(), totGasMes.Sum(), utilMes.Sum());
     }
 
     public sealed record FlujoEfectivoItemDto(string Concepto, string Categoria, decimal Monto);

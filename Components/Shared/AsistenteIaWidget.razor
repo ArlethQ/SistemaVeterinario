@@ -4,6 +4,7 @@
 @implements IDisposable
 @inject AsistenteIaService Asistente
 @inject SessionStateService Session
+@inject FoliosEmpresaService Folios
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 
@@ -102,6 +103,17 @@
                         }
                     </div>
 
+                    @if (msg.Rol == "assistant" && !msg.EsError && !ReferenceEquals(msg, _escribiendo) && ExtraerBorrador(msg.Contenido) is { } borrador)
+                    {
+                        <button type="button" class="ia-chip mt-2" @onclick="() => CopiarBorradorAsync(msg, borrador)">
+                            <i class="bi @(ReferenceEquals(msg, _copiado) ? "bi-check2" : "bi-clipboard") me-1" aria-hidden="true"></i>@(ReferenceEquals(msg, _copiado) ? "Copiado" : "Copiar borrador")
+                        </button>
+                        @if (ReferenceEquals(msg, _copiaFallida))
+                        {
+                            <small class="text-danger" role="alert">El navegador no permitió copiar. Selecciona el texto y cópialo a mano.</small>
+                        }
+                    }
+
                     @* Botones y tarjeta de acción aparecen cuando termina de escribirse la respuesta. *@
                     @if (msg.Rol == "assistant" && msg.Enlaces.Count > 0 && !ReferenceEquals(msg, _escribiendo))
                     {
@@ -190,8 +202,18 @@
                         class="ia-chip mb-2"
                         title="Resume el historial del paciente abierto en pantalla"
                         disabled="@(_enviando || !_habilitado)"
-                        @onclick='() => EnviarPreguntaAsync($"Analiza el expediente abierto (NHCL {nhclAbierto})")'>
+                        @onclick="() => AnalizarExpedienteAsync(nhclAbierto)">
                     <i class="bi bi-clipboard2-pulse me-1" aria-hidden="true"></i>Analizar expediente abierto
+                </button>
+            }
+            @if (OrdenPantalla is { } ordenAbierta)
+            {
+                <button type="button"
+                        class="ia-chip mb-2"
+                        title="Redacta un borrador con lo registrado en la orden abierta. No guarda nada."
+                        disabled="@(_enviando || !_habilitado)"
+                        @onclick="() => PrepararAltaAsync(ordenAbierta)">
+                    <i class="bi bi-house-heart me-1" aria-hidden="true"></i>Borrador de alta
                 </button>
             }
             <div class="ia-input-wrap">
@@ -255,6 +277,52 @@
         Permisos.Permite("consulta/historial") || Permisos.Permite("consulta/fichamedica")
             ? AsistenteIaExpedienteService.NhclDesdeRuta(RutaActual)
             : null;
+
+    // La ruta lleva el número interno; al usuario y a la IA se les muestra el NHCL de pantalla.
+    private async Task AnalizarExpedienteAsync(int nhcl)
+    {
+        var folio = await Folios.ObtenerAsync("NHCL", nhcl);
+        await EnviarPreguntaAsync(folio is > 0 ? $"Analiza el expediente abierto (NHCL {folio})" : "Analiza el expediente abierto");
+    }
+
+    private int? OrdenPantalla =>
+        Permisos.Permite("hospitalizacion/epicrisis") || Permisos.Permite("consulta/historial") || Permisos.Permite("consulta/fichamedica")
+            ? AsistenteIaExpedienteService.OrdenDesdeRuta(RutaActual)
+            : null;
+
+    private async Task PrepararAltaAsync(int idOrden)
+    {
+        var folio = await Folios.ObtenerAsync("ORDEN", idOrden);
+        if (folio is > 0)
+            await EnviarPreguntaAsync($"Prepara el borrador de indicaciones de alta para el tutor de la orden {folio}");
+    }
+
+    private MensajeChatIaDto? _copiado;
+    private MensajeChatIaDto? _copiaFallida;
+
+    private static readonly Regex RegexBorrador = new(@"^\W*BORRADOR\W*$(.+?)^\W*FIN DEL BORRADOR\W*$",
+        RegexOptions.Compiled | RegexOptions.Singleline | RegexOptions.Multiline | RegexOptions.IgnoreCase);
+
+    /// <summary>Texto entre las marcas del borrador, sin formato y sin los comentarios de la IA. Null si no hay borrador completo.</summary>
+    private static string? ExtraerBorrador(string? contenido)
+    {
+        var match = RegexBorrador.Match((contenido ?? string.Empty).Replace("\r\n", "\n"));
+        if (!match.Success) return null;
+        var texto = Regex.Replace(match.Groups[1].Value.Replace("**", string.Empty), @"^#+\s*", string.Empty, RegexOptions.Multiline).Trim();
+        return texto.Length > 0 ? texto : null;
+    }
+
+    private async Task CopiarBorradorAsync(MensajeChatIaDto mensaje, string borrador)
+    {
+        (_copiado, _copiaFallida) = (null, null);
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", borrador);
+            _copiado = mensaje;
+        }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { _copiaFallida = mensaje; }
+    }
 
     private List<string> ChipsRapidos
     {

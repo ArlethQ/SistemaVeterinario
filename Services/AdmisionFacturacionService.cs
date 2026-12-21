@@ -3422,6 +3422,25 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             });
         }
 
+        var recProforma = await CalcularRecuperacionAsync(_db, idOrden, idEmpresaProforma);
+        if (recProforma.Aplica)
+        {
+            agrupados.Insert(estadiaProforma.Aplica ? 1 : 0, new ItemFacturableProformaDto
+            {
+                IdRegistro = -(idOrden + 1000000),
+                IdOrden = idOrden,
+                OrigenModulo = "QUIROFANO",
+                CodigoItemBc = "RECUP-HR",
+                DescripcionItem = $"Recuperación ({recProforma.EtiquetaDuracion})",
+                UnidadMedida = "HORA",
+                Cantidad = recProforma.HorasCobrables,
+                PrecioUnitario = recProforma.PrecioHora,
+                FechaCargo = recProforma.FechaInicio,
+                EstadoFacturacion = "PENDIENTE",
+                Seleccionado = true
+            });
+        }
+
         orden.Items = agrupados;
         orden.ConsumoHospitalizacion = orden.TotalHospitalizacion;
         orden.ConsumoCirugia = orden.TotalQuirofano;
@@ -3484,6 +3503,51 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             ?? EFactCatalogService.PrecioHospitalizacionDefault;
 
         return (precioDia > 0m, diasProporcionales, horasCobrables, precioDia, fechaIni, fechaFin, etiqueta);
+    }
+
+    public static async Task<(bool Aplica, decimal HorasCobrables, decimal PrecioHora, DateTime FechaInicio, DateTime FechaFin, string EtiquetaDuracion)> CalcularRecuperacionAsync(
+        ISqlDataService db, int idOrden, int idEmpresaOrden)
+    {
+        var rec = await db.QueryFirstOrDefaultAsync<(DateTime? Inicio, DateTime? Fin)>(
+            """
+            SELECT TOP (1)
+                o.ordenAten_fechaInicioRecuperacion AS Inicio,
+                o.ordenAten_fechaFinRecuperacion AS Fin
+            FROM dbo.vt_ordenAtencion o WITH (NOLOCK)
+            WHERE o.ordenAten_id = @IdOrden;
+            """,
+            new { IdOrden = idOrden });
+
+        if (!rec.Inicio.HasValue)
+            return (false, 0m, 0m, default, default, string.Empty);
+
+        var precioHora = await db.QueryFirstOrDefaultAsync<decimal?>(
+            """
+            SELECT TOP (1) cpe.Precio
+            FROM dbo.CONSULTA_PRECIO_EMPRESA cpe WITH (NOLOCK)
+            WHERE cpe.IdEmpresa = @IdEmpresaOrden
+              AND UPPER(LTRIM(RTRIM(cpe.NombreConsulta))) = @NombreRec;
+            """,
+            new { IdEmpresaOrden = idEmpresaOrden, NombreRec = EFactCatalogService.NombreRecuperacionDefault })
+            ?? EFactCatalogService.PrecioRecuperacionDefault;
+
+        if (precioHora <= 0m)
+            return (false, 0m, 0m, default, default, string.Empty);
+
+        var fechaIni = rec.Inicio.Value;
+        var fechaFin = rec.Fin ?? DateTime.Now;
+        if (fechaFin < fechaIni) fechaFin = fechaIni;
+
+        var horasReales = (decimal)(fechaFin - fechaIni).TotalHours;
+        var horasCobrables = Math.Max(1m, Math.Round(horasReales, 2, MidpointRounding.AwayFromZero));
+
+        int diasEnteros = (int)Math.Floor(horasCobrables / 24m);
+        decimal horasRestantes = Math.Round(horasCobrables - (diasEnteros * 24m), 1);
+        string etiqueta = diasEnteros > 0
+            ? (horasRestantes > 0m ? $"{diasEnteros}d {horasRestantes:0.#}h" : $"{diasEnteros} {(diasEnteros == 1 ? "día" : "días")}")
+            : $"{horasCobrables:0.#}h";
+
+        return (true, horasCobrables, precioHora, fechaIni, fechaFin, etiqueta);
     }
 
     private async Task<List<ItemFacturableProformaDto>> ObtenerCargosHistoricosAsync(int idOrden, string modulo, string tabla)
@@ -3985,6 +4049,27 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 Detalle = $"Del {estadiaHosp.FechaInicio:dd/MM/yyyy HH:mm} al {estadiaHosp.FechaFin:dd/MM/yyyy HH:mm} · Orden #{folioOrdenHosp}",
                 Cantidad = estadiaHosp.DiasProporcionales,
                 PrecioUnitario = estadiaHosp.PrecioDia,
+                TarifaIva = 0m,
+                CodigoImpuestoSri = "2"
+            });
+        }
+
+        // Cobro automático de recuperación (solo si la clínica configuró un precio > $0.00)
+        var recFactura = await CalcularRecuperacionAsync(_db, idOrden, idEmpresaOrden);
+        if (recFactura.Aplica)
+        {
+            var folioOrdenRec = await _folios.MostrarAsync("ORDEN", idOrden);
+            resultado.Add(new ItemOrdenParaFacturaDto
+            {
+                Origen = "RECUPERACION_HORAS",
+                SecOrigen = idOrden,
+                CodProducto = 0,
+                CodPrincipal = "RECUP-HR",
+                CodAuxiliar = string.Empty,
+                Descripcion = $"Recuperación ({recFactura.EtiquetaDuracion})",
+                Detalle = $"Del {recFactura.FechaInicio:dd/MM/yyyy HH:mm} al {recFactura.FechaFin:dd/MM/yyyy HH:mm} · Orden #{folioOrdenRec}",
+                Cantidad = recFactura.HorasCobrables,
+                PrecioUnitario = recFactura.PrecioHora,
                 TarifaIva = 0m,
                 CodigoImpuestoSri = "2"
             });

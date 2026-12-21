@@ -22,6 +22,7 @@
 @inject EmisionControlService EmisionControlService
 @inject EmisorOnboardingService EmisorOnboardingService
 @inject NavigationManager NavManager
+@inject EContaxConfigContribuyenteService ContribuyenteService
 @attribute [AllowAnonymous]
 
 @{
@@ -833,6 +834,11 @@
                         </details>
 
                         <div class="row mb-3">
+                            <div class="col-md-12 mb-3">
+                                <SelectorCuentaContable Label="Cuenta contable del producto / servicio (opcional)"
+                                                        Placeholder="Usar cuenta por defecto (Configuración de Asientos: Bien o Servicio)"
+                                                        @bind-Value="cuentaContableProducto" />
+                            </div>
                             <div class="col-md-12">
                                 <label class="form-label small fw-bold">Sucursal(es) asignada(s) *</label>
                                 @if (contexto.EsJefeEmpresa)
@@ -1934,9 +1940,12 @@
         lineasCotizacion.Remove(linea);
     }
 
+    private string cuentaContableProducto = string.Empty;
+
     private void AbrirNuevoProductoModal()
     {
         Nuevo();
+        cuentaContableProducto = string.Empty;
         mostrarModalFormularioProducto = true;
     }
 
@@ -2698,6 +2707,7 @@
                 editando = true;
                 tipoProductoOriginalEdicion = item.TipoProducto;
                 subtipoOriginalEdicion = item.Idsubtipo;
+                cuentaContableProducto = await ContribuyenteService.ObtenerCuentaEntidadAsync(usuarioLogueadoId, "PRODUCTO", item.Codigo.ToString()) ?? string.Empty;
                 productEditContext = new EditContext(model);
                 SincronizarCamposPrecioVisibles();
                 var mensajeCarga = $"Los datos de {nombreProducto} se llevaron al formulario para su edición.";
@@ -2798,10 +2808,29 @@
 
             if (resp.IsSuccessStatusCode)
             {
+                var codigoGuardado = model.Codigo;
+                var codigoPrincipalGuardado = model.CodigoPrincipal;
+                var nombreGuardado = model.Nombre;
+                var esServicioGuardado = string.Equals(model.TipoCompravena, "SERVICIO", StringComparison.OrdinalIgnoreCase);
+                var cuentaGuardar = cuentaContableProducto;
+
                 await CargarTodo();
+                if (!estabaEditando)
+                {
+                    var creado = productos.FirstOrDefault(p =>
+                        (!string.IsNullOrWhiteSpace(codigoPrincipalGuardado) && string.Equals(p.CodigoPrincipal, codigoPrincipalGuardado, StringComparison.OrdinalIgnoreCase)) ||
+                        string.Equals(p.Nombre, nombreGuardado, StringComparison.OrdinalIgnoreCase));
+                    if (creado != null) codigoGuardado = creado.Codigo;
+                }
+                if (codigoGuardado > 0)
+                {
+                    await ContribuyenteService.GuardarCuentaEntidadAsync(usuarioLogueadoId, "PRODUCTO", codigoGuardado.ToString(), cuentaGuardar, esServicioGuardado);
+                }
+
                 EmisionControlService.NotifyChanged();
                 mostrarModalFormularioProducto = false;
                 Nuevo();
+                cuentaContableProducto = string.Empty;
                 mensaje = estabaEditando
                     ? "Producto actualizado correctamente."
                     : "Producto creado correctamente.";

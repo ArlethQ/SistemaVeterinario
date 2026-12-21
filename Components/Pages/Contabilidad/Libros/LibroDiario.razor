@@ -18,7 +18,10 @@
             <h4 class="mb-0 fw-bold"><i class="bi bi-journal-text me-2 text-primary"></i>Libro Diario General</h4>
             <small class="text-muted">Registro cronológico de asientos contables con sus partidas Debe y Haber.</small>
         </div>
-        <button class="btn btn-outline-success btn-sm app-doc-action app-doc-excel" @onclick="ExportarExcelAsync"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i>Exportar Excel</button>
+        <div class="d-flex gap-2 no-print">
+            <button class="btn btn-outline-dark btn-sm" @onclick="ImprimirAsync"><i class="bi bi-printer me-1"></i>Imprimir / PDF</button>
+            <button class="btn btn-outline-success btn-sm app-doc-action app-doc-excel" @onclick="ExportarExcelAsync"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i>Exportar Excel</button>
+        </div>
     </div>
 
     <div class="card shadow-sm border-0 mb-3">
@@ -100,6 +103,8 @@
     {
         asientos = await ContabilidadService.ListarAsientosAsync(currentUserId, desde, hasta);
     }
+
+    private async Task ImprimirAsync() => await JS.InvokeVoidAsync("window.print");
 
     private async Task ExportarExcelAsync()
     {
