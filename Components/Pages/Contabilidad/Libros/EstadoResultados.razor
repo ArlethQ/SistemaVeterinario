@@ -15,17 +15,145 @@
     <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
         <div>
             <h4 class="mb-0 fw-bold"><i class="bi bi-graph-up me-2 text-primary"></i>Estado de Resultados (Pérdidas y Ganancias)</h4>
-            <small class="text-muted">Ingresos operacionales, costos, gastos y utilidad neta del período.</small>
+            <small class="text-muted">Ingresos operacionales, costos, gastos y utilidad neta por rango de fechas o comparativo mensual (Ene–Dic en una sola hoja).</small>
         </div>
-        <div class="d-flex gap-2 align-items-center">
-            <input type="date" class="form-control form-control-sm" @bind="desde" />
-            <input type="date" class="form-control form-control-sm" @bind="hasta" />
-            <button class="btn btn-primary btn-sm" @onclick="CargarAsync">Consultar</button>
-            <button class="btn btn-outline-success btn-sm app-doc-action app-doc-excel" @onclick="ExportarExcelAsync"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i>Excel</button>
+        <div class="d-flex flex-wrap gap-2 align-items-center no-print">
+            <div class="btn-group btn-group-sm" role="group">
+                <button class="btn @(vistaMensual ? "btn-primary" : "btn-outline-primary")" @onclick="() => CambiarVistaAsync(true)">Mensual (Ene–Dic)</button>
+                <button class="btn @(!vistaMensual ? "btn-primary" : "btn-outline-primary")" @onclick="() => CambiarVistaAsync(false)">Por Fechas</button>
+            </div>
+
+            @if (vistaMensual)
+            {
+                <input type="number" class="form-control form-control-sm" style="width:95px" min="2020" max="2099" @bind="anioMensual" />
+                <button class="btn btn-primary btn-sm" @onclick="CargarAsync">Consultar</button>
+            }
+            else
+            {
+                <input type="date" class="form-control form-control-sm" @bind="desde" />
+                <input type="date" class="form-control form-control-sm" @bind="hasta" />
+                <button class="btn btn-primary btn-sm" @onclick="CargarAsync">Consultar</button>
+            }
+
+            <button class="btn btn-outline-dark btn-sm" @onclick="ImprimirAsync"><i class="bi bi-printer me-1"></i>Imprimir / PDF</button>
+            <button class="btn btn-outline-success btn-sm app-doc-action app-doc-excel" @onclick="ExportarExcelMensualAsync">
+                <i class="bi bi-file-earmark-spreadsheet me-1" aria-hidden="true"></i>Excel Mensual (1 Hoja)
+            </button>
         </div>
     </div>
 
-    @if (data is not null)
+    @if (vistaMensual && dataMensual is not null)
+    {
+        <div class="row g-3 mb-3">
+            <div class="col-md-3"><div class="card border-0 shadow-sm"><div class="card-body"><small class="text-muted">Ingresos @dataMensual.Anio</small><h5 class="mb-0 text-success fw-bold">$@dataMensual.TotalIngresos.ToString("N2")</h5></div></div></div>
+            <div class="col-md-3"><div class="card border-0 shadow-sm"><div class="card-body"><small class="text-muted">Costos @dataMensual.Anio</small><h5 class="mb-0 text-warning fw-bold">$@dataMensual.TotalCostos.ToString("N2")</h5></div></div></div>
+            <div class="col-md-3"><div class="card border-0 shadow-sm"><div class="card-body"><small class="text-muted">Gastos @dataMensual.Anio</small><h5 class="mb-0 text-danger fw-bold">$@dataMensual.TotalGastos.ToString("N2")</h5></div></div></div>
+            <div class="col-md-3"><div class="card border-0 shadow-sm"><div class="card-body"><small class="text-muted">Utilidad / Pérdida Neta @dataMensual.Anio</small><h5 class="mb-0 @(dataMensual.UtilidadNeta >= 0 ? "text-primary" : "text-danger") fw-bold">$@dataMensual.UtilidadNeta.ToString("N2")</h5></div></div></div>
+        </div>
+
+        <div class="card border-0 shadow-sm estado-mensual-sheet">
+            <div class="card-header bg-white fw-bold">
+                Estado de Resultados Mensual — Año @dataMensual.Anio (Consolidado en una hoja)
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered mb-0 align-middle" style="font-size:0.84rem;">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Tipo</th>
+                            <th>Código</th>
+                            <th>Cuenta</th>
+                            @foreach (var mes in NombresMeses)
+                            {
+                                <th class="text-end">@mes</th>
+                            }
+                            <th class="text-end fw-bold">Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var r in dataMensual.Ingresos)
+                        {
+                            <tr>
+                                <td><span class="badge bg-success-subtle text-success">INGRESO</span></td>
+                                <td><code>@r.Codigo</code></td>
+                                <td>@r.Nombre</td>
+                                @for (int i = 0; i < 12; i++)
+                                {
+                                    <td class="text-end">@(r.Meses[i] == 0 ? "—" : $"${r.Meses[i]:N2}")</td>
+                                }
+                                <td class="text-end fw-semibold">$@r.Total.ToString("N2")</td>
+                            </tr>
+                        }
+                        <tr class="table-success fw-bold">
+                            <td colspan="3">TOTAL INGRESOS</td>
+                            @for (int i = 0; i < 12; i++)
+                            {
+                                <td class="text-end">$@dataMensual.TotalIngresosMes[i].ToString("N2")</td>
+                            }
+                            <td class="text-end">$@dataMensual.TotalIngresos.ToString("N2")</td>
+                        </tr>
+
+                        @foreach (var r in dataMensual.Costos)
+                        {
+                            <tr>
+                                <td><span class="badge bg-warning-subtle text-warning">COSTO</span></td>
+                                <td><code>@r.Codigo</code></td>
+                                <td>@r.Nombre</td>
+                                @for (int i = 0; i < 12; i++)
+                                {
+                                    <td class="text-end">@(r.Meses[i] == 0 ? "—" : $"${r.Meses[i]:N2}")</td>
+                                }
+                                <td class="text-end fw-semibold">$@r.Total.ToString("N2")</td>
+                            </tr>
+                        }
+                        @if (dataMensual.Costos.Count > 0)
+                        {
+                            <tr class="table-warning fw-bold">
+                                <td colspan="3">TOTAL COSTOS</td>
+                                @for (int i = 0; i < 12; i++)
+                                {
+                                    <td class="text-end">$@dataMensual.TotalCostosMes[i].ToString("N2")</td>
+                                }
+                                <td class="text-end">$@dataMensual.TotalCostos.ToString("N2")</td>
+                            </tr>
+                        }
+
+                        @foreach (var r in dataMensual.Gastos)
+                        {
+                            <tr>
+                                <td><span class="badge bg-danger-subtle text-danger">GASTO</span></td>
+                                <td><code>@r.Codigo</code></td>
+                                <td>@r.Nombre</td>
+                                @for (int i = 0; i < 12; i++)
+                                {
+                                    <td class="text-end">@(r.Meses[i] == 0 ? "—" : $"${r.Meses[i]:N2}")</td>
+                                }
+                                <td class="text-end fw-semibold">$@r.Total.ToString("N2")</td>
+                            </tr>
+                        }
+                        <tr class="table-danger fw-bold">
+                            <td colspan="3">TOTAL GASTOS</td>
+                            @for (int i = 0; i < 12; i++)
+                            {
+                                <td class="text-end">$@dataMensual.TotalGastosMes[i].ToString("N2")</td>
+                            }
+                            <td class="text-end">$@dataMensual.TotalGastos.ToString("N2")</td>
+                        </tr>
+                    </tbody>
+                    <tfoot class="table-primary fw-bold">
+                        <tr>
+                            <td colspan="3">UTILIDAD / PÉRDIDA NETA</td>
+                            @for (int i = 0; i < 12; i++)
+                            {
+                                <td class="text-end @(dataMensual.UtilidadNetaMes[i] >= 0 ? "text-success" : "text-danger")">$@dataMensual.UtilidadNetaMes[i].ToString("N2")</td>
+                            }
+                            <td class="text-end @(dataMensual.UtilidadNeta >= 0 ? "text-success" : "text-danger")">$@dataMensual.UtilidadNeta.ToString("N2")</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+    }
+    else if (!vistaMensual && data is not null)
     {
         <div class="row g-3 mb-3">
             <div class="col-md-3"><div class="card border-0 shadow-sm"><div class="card-body"><small class="text-muted">Ingresos</small><h5 class="mb-0 text-success fw-bold">$@data.TotalIngresos.ToString("N2")</h5></div></div></div>
@@ -59,11 +187,25 @@
     }
 </div>
 
+<style>
+    @@media print {
+        @@page { size: landscape; margin: 8mm; }
+        .no-print, .sidebar, .top-row, nav { display: none !important; }
+        .estado-mensual-sheet { box-shadow: none !important; }
+        .estado-mensual-sheet table { font-size: 9px !important; width: 100% !important; }
+    }
+</style>
+
 @code {
+    private static readonly string[] NombresMeses = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+
     private int currentUserId;
+    private bool vistaMensual = true;
+    private int anioMensual = DateTime.Today.Year;
     private DateTime desde = new DateTime(DateTime.Today.Year, 1, 1);
     private DateTime hasta = DateTime.Today;
     private EContaxContabilidadService.EstadoResultadosResultDto? data;
+    private EContaxContabilidadService.EstadoResultadosMensualResultDto? dataMensual;
 
     protected override async Task OnInitializedAsync()
     {
@@ -73,17 +215,54 @@
         await CargarAsync();
     }
 
-    private async Task CargarAsync() => data = await ContabilidadService.ObtenerEstadoResultadosAsync(currentUserId, desde, hasta);
-
-    private async Task ExportarExcelAsync()
+    private async Task CambiarVistaAsync(bool mensual)
     {
-        if (data is null) return;
-        var filas = data.Ingresos.Concat(data.Costos).Concat(data.Gastos)
-            .Select(r => new Dictionary<string, object?> { ["Tipo"] = r.TipoCuenta, ["Codigo"] = r.Codigo, ["Cuenta"] = r.Nombre, ["Valor"] = r.Saldo })
-            .ToList();
-        filas.Add(new Dictionary<string, object?> { ["Tipo"] = "RESULTADO", ["Codigo"] = "NETO", ["Cuenta"] = "Utilidad / Pérdida Neta", ["Valor"] = data.UtilidadNeta });
+        vistaMensual = mensual;
+        await CargarAsync();
+    }
+
+    private async Task CargarAsync()
+    {
+        if (vistaMensual)
+            dataMensual = await ContabilidadService.ObtenerEstadoResultadosMensualAsync(currentUserId, anioMensual);
+        else
+            data = await ContabilidadService.ObtenerEstadoResultadosAsync(currentUserId, desde, hasta);
+    }
+
+    private async Task ImprimirAsync() => await JS.InvokeVoidAsync("window.print");
+
+    private async Task ExportarExcelMensualAsync()
+    {
+        var mensual = dataMensual ?? await ContabilidadService.ObtenerEstadoResultadosMensualAsync(currentUserId, anioMensual);
+        var filas = new List<Dictionary<string, object?>>();
+
+        void AgregarFila(string tipo, string codigo, string cuenta, decimal[] meses, decimal total)
+        {
+            var row = new Dictionary<string, object?>
+            {
+                ["Tipo"] = tipo,
+                ["Codigo"] = codigo,
+                ["Cuenta"] = cuenta
+            };
+            for (int i = 0; i < 12; i++) row[NombresMeses[i]] = Math.Round(meses[i], 2);
+            row["Total"] = Math.Round(total, 2);
+            filas.Add(row);
+        }
+
+        foreach (var r in mensual.Ingresos) AgregarFila("INGRESO", r.Codigo, r.Nombre, r.Meses, r.Total);
+        AgregarFila("SUBTOTAL", "", "TOTAL INGRESOS", mensual.TotalIngresosMes, mensual.TotalIngresos);
+
+        foreach (var r in mensual.Costos) AgregarFila("COSTO", r.Codigo, r.Nombre, r.Meses, r.Total);
+        if (mensual.Costos.Count > 0)
+            AgregarFila("SUBTOTAL", "", "TOTAL COSTOS", mensual.TotalCostosMes, mensual.TotalCostos);
+
+        foreach (var r in mensual.Gastos) AgregarFila("GASTO", r.Codigo, r.Nombre, r.Meses, r.Total);
+        AgregarFila("SUBTOTAL", "", "TOTAL GASTOS", mensual.TotalGastosMes, mensual.TotalGastos);
+
+        AgregarFila("RESULTADO", "NETO", "UTILIDAD / PÉRDIDA NETA", mensual.UtilidadNetaMes, mensual.UtilidadNeta);
+
         using var ms = new MemoryStream();
         await MiniExcelLibs.MiniExcel.SaveAsAsync(ms, filas);
-        await JS.InvokeVoidAsync("hosvetDownloadFile", $"EstadoResultados_{desde:yyyyMMdd}_{hasta:yyyyMMdd}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Convert.ToBase64String(ms.ToArray()));
+        await JS.InvokeVoidAsync("hosvetDownloadFile", $"EstadoResultados_Mensual_{mensual.Anio}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Convert.ToBase64String(ms.ToArray()));
     }
 }

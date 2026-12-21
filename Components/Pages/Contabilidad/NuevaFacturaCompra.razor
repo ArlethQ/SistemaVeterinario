@@ -358,10 +358,35 @@
                     </select>
                 </div>
             </div>
+            @if (ultimaCompraGuardadaId > 0)
+            {
+                <div class="alert alert-success d-flex flex-wrap justify-content-between align-items-center gap-2 mt-4 mb-0">
+                    <div>
+                        <i class="bi bi-check-circle-fill me-2"></i>
+                        <strong>Factura de compra @ultimaCompraNumero guardada</strong> · Proveedor: <strong>@ultimaCompraProveedor</strong> · Total: <strong>$@ultimaCompraTotal.ToString("N2")</strong>
+                    </div>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-warning btn-sm fw-semibold" @onclick="() => mostrarModalPagoCompra = true">
+                            <i class="bi bi-wallet2 me-1"></i>Registrar Pago (Formas de Pago)
+                        </button>
+                        <a class="btn btn-outline-secondary btn-sm" href="@EContaxRoutes.CuentasPorPagar">Ir a Cuentas por Pagar</a>
+                    </div>
+                </div>
+            }
+
             <div class="n-detail-actions-row"><a class="n-btn-link" href="@EContaxRoutes.CuentasPorPagar">Cancelar / volver</a><button type="button" class="n-btn-primary" @onclick="GuardarAsync" disabled="@guardando"><i class="bi bi-check2-circle fs-5 me-2"></i>@(guardando ? "Guardando..." : "Guardar factura de compra")</button></div>
         </div>
     </div>
 </div>
+
+<ModalCobroPagoMultipago @bind-Visible="mostrarModalPagoCompra"
+                         EsCompra="true"
+                         IdFactura="@ultimaCompraGuardadaId"
+                         NumeroDocumento="@ultimaCompraNumero"
+                         NombreTercero="@ultimaCompraProveedor"
+                         IdentificacionTercero="@ultimaCompraRuc"
+                         TotalFactura="@ultimaCompraTotal"
+                         OnRegistrado="@(() => Navigation.NavigateTo(EContaxRoutes.CuentasPorPagar))" />
 
 <DocumentWorkspaceModal Visible="@(proveedorPrefill is not null)"
                         Eyebrow="Proveedores"
@@ -476,6 +501,12 @@
 
     private bool consultandoRuc;
     private string? mensajeSri;
+    private bool mostrarModalPagoCompra;
+    private int ultimaCompraGuardadaId;
+    private string ultimaCompraNumero = string.Empty;
+    private string ultimaCompraProveedor = string.Empty;
+    private string? ultimaCompraRuc;
+    private decimal ultimaCompraTotal;
 
     private static bool EsRucCompleto(string valor) =>
         valor.Length == 13 && valor.All(c => c is >= '0' and <= '9');
@@ -959,8 +990,12 @@
             model.EsPersonaNatural = EsPersonaNatural;
             model.IdSucursal = Session.Localidad > 0 ? Session.Localidad : null;
             var id = await FacturaCompraService.GuardarAsync(currentUserId, model, continuarConProveedor);
-            await AlertService.ShowSuccessAsync($"Factura de compra guardada. Código interno: {id}");
-            Navigation.NavigateTo(EContaxRoutes.CuentasPorPagar);
+            ultimaCompraGuardadaId = id;
+            ultimaCompraNumero = string.IsNullOrWhiteSpace(model.NumeroFactura) ? $"COMP-{id}" : model.NumeroFactura.Trim();
+            ultimaCompraProveedor = NombreProveedorFactura;
+            ultimaCompraRuc = model.RucProveedor;
+            ultimaCompraTotal = model.Total;
+            await AlertService.ShowSuccessAsync($"Factura de compra guardada (#{id}). Ahora puedes registrar el pago con una o varias formas de pago.", "Compra guardada");
         }
         catch (ProveedorCompraNoRegistradoException)
         {

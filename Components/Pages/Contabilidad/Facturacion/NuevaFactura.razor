@@ -43,6 +43,32 @@
                            PdfUrl="@documentoGeneradoPdfUrl"
                            OnOpenPdf="AbrirDocumentoGeneradoAsync" />
 
+    @if (ultimaFacturaCobroId > 0)
+    {
+        <div class="alert alert-success d-flex flex-wrap justify-content-between align-items-center gap-2 shadow-sm mb-3">
+            <div>
+                <i class="bi bi-check-circle-fill me-2"></i>
+                <strong>Factura @ultimaFacturaCobroNumero generada</strong> · Cliente: <strong>@ultimaFacturaCobroNombre</strong> · Total: <strong>$@ultimaFacturaCobroTotal.ToString("N2")</strong>
+            </div>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-success btn-sm" @onclick="() => mostrarModalCobroFactura = true">
+                    <i class="bi bi-cash-coin me-1"></i>Registrar Cobro (Formas de Pago)
+                </button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => ultimaFacturaCobroId = 0">Ocultar</button>
+            </div>
+        </div>
+    }
+
+    <ModalCobroPagoMultipago @bind-Visible="mostrarModalCobroFactura"
+                             EsCompra="false"
+                             IdFactura="@ultimaFacturaCobroId"
+                             IdCliente="@ultimaFacturaCobroClienteId"
+                             NumeroDocumento="@ultimaFacturaCobroNumero"
+                             NombreTercero="@ultimaFacturaCobroNombre"
+                             IdentificacionTercero="@ultimaFacturaCobroIdentificacion"
+                             TotalFactura="@ultimaFacturaCobroTotal"
+                             OnRegistrado="() => ultimaFacturaCobroId = 0" />
+
     @if (!EsContextoBackOffice)
     {
         <div class="alert alert-warning border-0 rounded-3 mb-3">
@@ -2018,6 +2044,13 @@
     private string? mensajeRapidoEmision;
     private bool mensajeRapidoEsError;
     private string? documentoGeneradoPdfUrl;
+    private bool mostrarModalCobroFactura;
+    private int ultimaFacturaCobroId;
+    private int ultimaFacturaCobroClienteId;
+    private string ultimaFacturaCobroNumero = string.Empty;
+    private string ultimaFacturaCobroNombre = string.Empty;
+    private string? ultimaFacturaCobroIdentificacion;
+    private decimal ultimaFacturaCobroTotal;
 
     // ===================== SUGERENCIAS CLIENTE =====================
     private List<Simetric.Models.Cliente>? sugerencias;
@@ -5669,6 +5702,14 @@
             }
 
             facturaGuardada = true;
+            ultimaFacturaCobroId = factura.Codfactura;
+            ultimaFacturaCobroClienteId = factura.Codclientes ?? cliente.Codcliente;
+            ultimaFacturaCobroNumero = !string.IsNullOrWhiteSpace(factura.Numfactura) ? factura.Numfactura : $"FAC-{factura.Codfactura}";
+            ultimaFacturaCobroNombre = !string.IsNullOrWhiteSpace(cliente.Nombrerazonsocial)
+                ? cliente.Nombrerazonsocial
+                : $"{cliente.Nombres} {cliente.Apellidos}".Trim();
+            ultimaFacturaCobroIdentificacion = cliente.Numeroidentificacion;
+            ultimaFacturaCobroTotal = factura.Valortotal ?? 0m;
             var mensajeResultado = "";
             try
             {

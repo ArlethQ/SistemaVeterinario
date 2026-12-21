@@ -1,0 +1,264 @@
+@using Microsoft.AspNetCore.Components.Authorization
+@using Simetric.Services
+@using Simetric.Services.EContax
+@inject AbonoService AbonoService
+@inject CuentasPagarService CuentasPagarService
+@inject EContaxArqueoCajaService ArqueoService
+@inject EContaxContabilidadService ContabilidadService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject SweetAlertService AlertService
+
+@if (Visible)
+{
+    <div class="modal-backdrop fade show"></div>
+    <div class="modal fade show d-block" tabindex="-1" role="dialog" style="z-index:1060;">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content shadow border-0">
+                <div class="modal-header @(EsCompra ? "bg-warning text-dark" : "bg-success text-white")">
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0">
+                            <i class="bi @(EsCompra ? "bi-wallet2" : "bi-cash-coin") me-2"></i>
+                            @(EsCompra ? "Registrar Pago de Factura de Compra" : "Registrar Cobro de Factura de Venta")
+                        </h5>
+                        <small class="opacity-75">
+                            Documento: <strong>@NumeroDocumento</strong> · @(EsCompra ? "Proveedor" : "Cliente"): <strong>@NombreTercero</strong>
+                        </small>
+                    </div>
+                    <button type="button" class="btn-close @(EsCompra ? "" : "btn-close-white")" @onclick="CerrarAsync"></button>
+                </div>
+
+                <div class="modal-body">
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-4">
+                            <div class="p-2 rounded bg-light border text-center">
+                                <small class="text-muted d-block">Total Factura</small>
+                                <strong class="fs-5">$@TotalFactura.ToString("N2")</strong>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="p-2 rounded bg-light border text-center">
+                                <small class="text-muted d-block">Total Asignado</small>
+                                <strong class="fs-5 text-primary">$@TotalAsignado.ToString("N2")</strong>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="p-2 rounded bg-light border text-center">
+                                <small class="text-muted d-block">@(SaldoRestante >= 0 ? "Saldo Pendiente" : "Excedente")</small>
+                                <strong class="fs-5 @(SaldoRestante == 0 ? "text-success" : SaldoRestante > 0 ? "text-warning" : "text-danger")">
+                                    $@Math.Abs(SaldoRestante).ToString("N2")
+                                </strong>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <label class="fw-bold mb-0">Formas de Pago</label>
+                        <button type="button" class="btn btn-outline-primary btn-sm" @onclick="AgregarFormaPago">
+                            <i class="bi bi-plus-lg me-1"></i>Agregar otra forma de pago
+                        </button>
+                    </div>
+
+                    <div class="table-responsive mb-3">
+                        <table class="table table-sm table-bordered align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th style="width:32%">Forma de Pago</th>
+                                    <th style="width:22%" class="text-end">Monto ($)</th>
+                                    <th style="width:38%">Referencia / Comprobante</th>
+                                    <th style="width:8%"></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var linea in lineas)
+                                {
+                                    <tr>
+                                        <td>
+                                            <select class="form-select form-select-sm" @bind="linea.FormaPago">
+                                                <option value="EFECTIVO">Efectivo</option>
+                                                <option value="TRANSFERENCIA">Transferencia bancaria</option>
+                                                <option value="TARJETA_DEBITO">Tarjeta de débito</option>
+                                                <option value="TARJETA_CREDITO">Tarjeta de crédito</option>
+                                                <option value="CHEQUE">Cheque</option>
+                                                <option value="OTROS">Otros</option>
+                                            </select>
+                                        </td>
+                                        <td>
+                                            <input type="number" step="0.01" min="0.01" class="form-control form-control-sm text-end" @bind="linea.Monto" />
+                                        </td>
+                                        <td>
+                                            <input type="text" class="form-control form-control-sm" @bind="linea.Referencia" placeholder="Nro. voucher, transferencia, cheque..." />
+                                        </td>
+                                        <td class="text-center">
+                                            @if (lineas.Count > 1)
+                                            {
+                                                <button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => lineas.Remove(linea)">×</button>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div>
+                        <label class="form-label small fw-bold">Observación (opcional)</label>
+                        <input type="text" class="form-control form-control-sm" @bind="observacion" placeholder="Nota adicional del cobro/pago..." />
+                    </div>
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" disabled="@guardando" @onclick="CerrarAsync">Cancelar</button>
+                    <button type="button" class="btn @(EsCompra ? "btn-warning" : "btn-success")" disabled="@(guardando || TotalAsignado <= 0)" @onclick="GuardarAsync">
+                        <i class="bi bi-check-circle me-1"></i>
+                        @(guardando ? "Registrando..." : (EsCompra ? "Confirmar Pago" : "Confirmar Cobro"))
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
+    [Parameter] public bool EsCompra { get; set; }
+    [Parameter] public int IdFactura { get; set; }
+    [Parameter] public int IdCliente { get; set; }
+    [Parameter] public string NumeroDocumento { get; set; } = string.Empty;
+    [Parameter] public string NombreTercero { get; set; } = string.Empty;
+    [Parameter] public string? IdentificacionTercero { get; set; }
+    [Parameter] public decimal TotalFactura { get; set; }
+    [Parameter] public EventCallback OnRegistrado { get; set; }
+
+    private List<LineaPagoVm> lineas = [];
+    private string observacion = string.Empty;
+    private bool guardando;
+    private bool ultimoVisible;
+
+    private decimal TotalAsignado => Math.Round(lineas.Sum(x => Math.Max(0m, x.Monto)), 2);
+    private decimal SaldoRestante => Math.Round(TotalFactura - TotalAsignado, 2);
+
+    protected override void OnParametersSet()
+    {
+        if (Visible && !ultimoVisible)
+        {
+            lineas = [new LineaPagoVm { FormaPago = "EFECTIVO", Monto = Math.Round(TotalFactura, 2) }];
+            observacion = string.Empty;
+        }
+        ultimoVisible = Visible;
+    }
+
+    private void AgregarFormaPago()
+    {
+        var restante = Math.Max(0m, SaldoRestante);
+        lineas.Add(new LineaPagoVm { FormaPago = "TRANSFERENCIA", Monto = restante });
+    }
+
+    private async Task CerrarAsync()
+    {
+        Visible = false;
+        ultimoVisible = false;
+        await VisibleChanged.InvokeAsync(false);
+    }
+
+    private async Task GuardarAsync()
+    {
+        var validas = lineas.Where(x => x.Monto > 0m).ToList();
+        if (validas.Count == 0)
+        {
+            await AlertService.ShowErrorAsync("Ingresa al menos una forma de pago con monto mayor a cero.", "Validación");
+            return;
+        }
+
+        guardando = true;
+        try
+        {
+            var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+            var userId = int.TryParse(auth.User.FindFirst("IdUsuario")?.Value, out var id) ? id : 0;
+            if (userId <= 0) throw new InvalidOperationException("No se pudo identificar el usuario autenticado.");
+
+            var resumenFormas = string.Join(" + ", validas.Select(v =>
+                $"{v.FormaPago}: ${v.Monto:N2}{(string.IsNullOrWhiteSpace(v.Referencia) ? "" : $" ({v.Referencia.Trim()})")}"));
+            var obsCompleta = string.IsNullOrWhiteSpace(observacion)
+                ? $"Multipago [{resumenFormas}]"
+                : $"{observacion.Trim()} | Multipago [{resumenFormas}]";
+
+            if (EsCompra)
+            {
+                if (IdFactura > 0)
+                {
+                    foreach (var l in validas)
+                    {
+                        var registrado = await CuentasPagarService.RegistrarPagoAsync(
+                            userId,
+                            new Dictionary<int, decimal> { [IdFactura] = Math.Round(l.Monto, 2) },
+                            l.FormaPago,
+                            l.Referencia,
+                            obsCompleta);
+
+                        if (!registrado)
+                        {
+                            // Si la compra era al contado y no figura en CxP crédito, igual registramos el asiento de pago si aplica y el movimiento de caja
+                            await ContabilidadService.RegistrarAsientoPagoAsync(
+                                userId, IdFactura, $"{NumeroDocumento}-{l.FormaPago}", DateTime.Today,
+                                l.Monto,
+                                l.FormaPago == "EFECTIVO" ? "1.1.1.1.1" : "1.1.1.3.1",
+                                IdentificacionTercero, NombreTercero);
+                        }
+
+                        await ArqueoService.RegistrarMovimientoAsync(
+                            userId, "PAGO_COMPRA", l.FormaPago, l.Monto,
+                            NumeroDocumento, NombreTercero, l.Referencia, observacion);
+                    }
+                }
+            }
+            else
+            {
+                if (IdFactura > 0 && IdCliente > 0)
+                {
+                    var registrado = await AbonoService.RegistrarPagoManual(
+                        userId,
+                        IdCliente,
+                        TotalAsignado,
+                        new Dictionary<int, decimal> { [IdFactura] = Math.Min(TotalAsignado, TotalFactura) },
+                        obsCompleta);
+
+                    if (!registrado)
+                    {
+                        // Si la factura fue emitida al contado (no está en pendientes de crédito), registramos los movimientos en Arqueo de Caja igualmente
+                    }
+                }
+
+                foreach (var l in validas)
+                {
+                    await ArqueoService.RegistrarMovimientoAsync(
+                        userId, "COBRO_VENTA", l.FormaPago, l.Monto,
+                        NumeroDocumento, NombreTercero, l.Referencia, observacion);
+                }
+            }
+
+            await AlertService.ShowSuccessAsync(
+                $"{(EsCompra ? "Pago" : "Cobro")} registrado por ${TotalAsignado:N2} ({resumenFormas}).",
+                EsCompra ? "Pago registrado" : "Cobro registrado");
+
+            await CerrarAsync();
+            if (OnRegistrado.HasDelegate)
+                await OnRegistrado.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            await AlertService.ShowErrorAsync(ex.Message, "Error al registrar");
+        }
+        finally
+        {
+            guardando = false;
+        }
+    }
+
+    private sealed class LineaPagoVm
+    {
+        public string FormaPago { get; set; } = "EFECTIVO";
+        public decimal Monto { get; set; }
+        public string Referencia { get; set; } = string.Empty;
+    }
+}

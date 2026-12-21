@@ -651,3 +651,24 @@ h1:focus {
         padding: 0 !important;
     }
 }
+
+
+@media print {
+    .no-print,
+    .sidebar,
+    .app-sidebar,
+    .top-row,
+    .main-header,
+    nav.nav-scrollable {
+        display: none !important;
+    }
+    .contabilidad-shell {
+        max-width: 100% !important;
+        padding: 0 !important;
+        margin: 0 !important;
+    }
+    .card {
+        box-shadow: none !important;
+        border: 1px solid #dee2e6 !important;
+    }
+}

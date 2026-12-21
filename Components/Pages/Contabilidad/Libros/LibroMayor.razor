@@ -20,7 +20,10 @@
         </div>
         @if (resultados.Count > 0)
         {
-            <button class="btn btn-outline-success btn-sm app-doc-action app-doc-excel" @onclick="ExportarExcelAsync"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i>Exportar Excel</button>
+            <div class="d-flex gap-2 no-print">
+                <button class="btn btn-outline-dark btn-sm" @onclick="ImprimirAsync"><i class="bi bi-printer me-1"></i>Imprimir / PDF</button>
+                <button class="btn btn-outline-success btn-sm app-doc-action app-doc-excel" @onclick="ExportarExcelAsync"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i>Exportar Excel</button>
+            </div>
         }
     </div>
 
@@ -101,7 +104,7 @@
             <div class="table-responsive">
                 <table class="table table-sm table-hover mb-0">
                     <thead class="table-light">
-                        <tr><th>Fecha</th><th>Asiento</th><th>Glosa / Detalle</th><th class="text-end">Debe</th><th class="text-end">Haber</th><th class="text-end">Saldo</th></tr>
+                        <tr><th>Fecha</th><th>Asiento</th><th>Detalle</th><th class="text-end">Debe</th><th class="text-end">Haber</th><th class="text-end">Saldo</th></tr>
                     </thead>
                     <tbody>
                         @foreach (var m in item.Movimientos)
@@ -109,7 +112,7 @@
                             <tr>
                                 <td>@m.Fecha.ToString("dd/MM/yyyy")</td>
                                 <td><code>@m.NumeroAsiento</code></td>
-                                <td>@(string.IsNullOrWhiteSpace(m.Detalle) ? m.Glosa : $"{m.Glosa} - {m.Detalle}")</td>
+                                <td>@(string.IsNullOrWhiteSpace(m.Detalle) ? m.Glosa : m.Detalle)</td>
                                 <td class="text-end">$@m.Debe.ToString("N2")</td>
                                 <td class="text-end">$@m.Haber.ToString("N2")</td>
                                 <td class="text-end fw-semibold">$@m.SaldoAcumulado.ToString("N2")</td>
@@ -177,6 +180,8 @@
         }
     }
 
+    private async Task ImprimirAsync() => await JS.InvokeVoidAsync("window.print");
+
     private async Task ExportarExcelAsync()
     {
         if (resultados.Count == 0) return;
@@ -193,8 +198,7 @@
                     ["Naturaleza"] = item.Cuenta.Naturaleza,
                     ["Fecha"] = desde.ToString("yyyy-MM-dd"),
                     ["Asiento"] = "SALDO INICIAL",
-                    ["Glosa"] = "Saldo inicial del período",
-                    ["Detalle"] = "",
+                    ["Detalle"] = "Saldo inicial del período",
                     ["Debe"] = 0m,
                     ["Haber"] = 0m,
                     ["Saldo"] = item.SaldoInicial
@@ -211,8 +215,7 @@
                         ["Naturaleza"] = item.Cuenta.Naturaleza,
                         ["Fecha"] = m.Fecha.ToString("yyyy-MM-dd"),
                         ["Asiento"] = m.NumeroAsiento,
-                        ["Glosa"] = m.Glosa,
-                        ["Detalle"] = m.Detalle,
+                        ["Detalle"] = string.IsNullOrWhiteSpace(m.Detalle) ? m.Glosa : m.Detalle,
                         ["Debe"] = m.Debe,
                         ["Haber"] = m.Haber,
                         ["Saldo"] = m.SaldoAcumulado

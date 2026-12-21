@@ -25,6 +25,7 @@
 @inject EmisorOnboardingService EmisorOnboardingService
 @inject EContaxInventarioService InventarioService
 @inject IDbContextFactory<AppDbContext> DbFactory
+@inject EContaxConfigContribuyenteService ContribuyenteService
 @attribute [AllowAnonymous]
 
 @{
@@ -1319,6 +1320,12 @@
                                                     }
                                                 </div>
                                             </details>
+
+                                        <div class="mb-3 px-1">
+                                            <SelectorCuentaContable Label="@(EsModoProveedores ? "Cuenta contable del proveedor (opcional)" : "Cuenta contable del cliente (opcional)")"
+                                                                    Placeholder="@(EsModoProveedores ? "Usar cuenta por defecto (Configuración de Asientos: Proveedores)" : "Usar cuenta por defecto (Configuración de Asientos: Clientes)")"
+                                                                    @bind-Value="cuentaContableEntidad" />
+                                        </div>
 
                                         <div class="client-modal-save-feedback">
                                             @if (!string.IsNullOrWhiteSpace(mensajeFormulario))
@@ -3048,9 +3055,12 @@
         return ciudades.FirstOrDefault(x => x.IdCiudad == id)?.Descripcion ?? $"Ciudad#{id}";
     }
 
+    private string cuentaContableEntidad = string.Empty;
+
     private void AbrirNuevoClienteModal()
     {
         Nuevo();
+        cuentaContableEntidad = string.Empty;
         mensajeFormulario = null;
         debugErrorFormulario = null;
         mensajeFormularioEsError = false;
@@ -4067,6 +4077,10 @@
             mensajeConsultaCedula = null;
             consultaCedulaEsError = false;
             editando = true;
+            var tipoEntidad = EsModoProveedores ? "PROVEEDOR" : "CLIENTE";
+            var claveEntidad = !string.IsNullOrWhiteSpace(item.Numeroidentificacion) ? item.Numeroidentificacion.Trim() : item.Codcliente.ToString();
+            cuentaContableEntidad = await ContribuyenteService.ObtenerCuentaEntidadAsync(usuarioLogueadoId, tipoEntidad, claveEntidad)
+                ?? (EsModoProveedores ? (item.CuentaContableProveedor ?? string.Empty) : string.Empty);
             mensaje = (EsModoProveedores ? "Proveedor cargado para edición." : "Cliente cargado para edición.");
             mostrarModalFormularioCliente = true;
             StateHasChanged();
@@ -4213,6 +4227,12 @@
             }
 
             LimpiarMensajesFormularioOListado();
+
+            if (!string.IsNullOrWhiteSpace(identificacionGuardada))
+            {
+                var tipoEntidad = EsModoProveedores ? "PROVEEDOR" : "CLIENTE";
+                await ContribuyenteService.GuardarCuentaEntidadAsync(usuarioLogueadoId, tipoEntidad, identificacionGuardada, cuentaContableEntidad);
+            }
 
             await CargarTodo();
             EmisionControlService.NotifyChanged();

@@ -1,0 +1,442 @@
+@page "/contabilidad/arqueo-caja"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Text.Json
+@using Simetric.Services
+@using Simetric.Services.EContax
+@attribute [Authorize]
+@inject EContaxArqueoCajaService ArqueoService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+@inject SweetAlertService AlertService
+@inject IJSRuntime JS
+
+<PageTitle>Arqueo de Caja | e-ForVets</PageTitle>
+
+<div class="container-fluid py-3 contabilidad-shell">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div>
+            <h4 class="mb-1 fw-bold"><i class="bi bi-cash-stack me-2 text-primary"></i>Arqueo y Cierre de Caja</h4>
+            <p class="text-muted mb-0">Apertura de caja, control de cobros y pagos por forma de pago, conteo de efectivo (billetes y monedas) y cierre con sobrante/faltante.</p>
+        </div>
+        <div class="d-flex gap-2 no-print">
+            <button class="btn btn-outline-dark btn-sm" @onclick="ImprimirAsync"><i class="bi bi-printer me-1"></i>Imprimir / PDF</button>
+            <button class="btn btn-outline-secondary btn-sm" @onclick="CargarAsync"><i class="bi bi-arrow-clockwise me-1"></i>Actualizar</button>
+        </div>
+    </div>
+
+    @if (cargando)
+    {
+        <div class="card border-0 shadow-sm p-5 text-center text-muted">Cargando estado de caja...</div>
+    }
+    else if (resumen.Arqueo is null)
+    {
+        <div class="card border-0 shadow-sm mb-4">
+            <div class="card-header bg-white fw-bold">
+                <i class="bi bi-unlock me-2 text-success"></i>Apertura de Caja
+            </div>
+            <div class="card-body">
+                <p class="text-muted">No hay una caja abierta actualmente. Ingresa el saldo inicial de efectivo para comenzar el turno.</p>
+                <div class="row g-3 align-items-end">
+                    <div class="col-md-3">
+                        <label class="form-label fw-semibold">Saldo Inicial en Efectivo ($)</label>
+                        <input type="number" step="0.01" min="0" class="form-control" @bind="saldoInicialApertura" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">Observación de apertura (opcional)</label>
+                        <input type="text" class="form-control" @bind="observacionApertura" placeholder="Ej. Turno mañana - Caja principal" />
+                    </div>
+                    <div class="col-md-3 d-grid">
+                        <button class="btn btn-success" disabled="@procesando" @onclick="AbrirCajaAsync">
+                            <i class="bi bi-play-circle me-1"></i>@(procesando ? "Abriendo..." : "Abrir Caja")
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+    else
+    {
+        var arq = resumen.Arqueo;
+        <div class="alert alert-success d-flex flex-wrap justify-content-between align-items-center mb-3">
+            <div>
+                <i class="bi bi-check-circle-fill me-2"></i>
+                <strong>Caja Abierta #@arq.IdArqueo</strong> · Responsable: <strong>@arq.UsuarioApertura</strong> · Apertura: @arq.FechaApertura.ToString("dd/MM/yyyy HH:mm")
+            </div>
+            <span class="badge bg-success fs-6">ABIERTA</span>
+        </div>
+
+        <div class="row g-3 mb-3">
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-body">
+                        <small class="text-muted">Saldo Inicial</small>
+                        <h4 class="fw-bold mb-0">$@arq.SaldoInicial.ToString("N2")</h4>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-body">
+                        <small class="text-muted">Cobros de Ventas</small>
+                        <h4 class="fw-bold text-success mb-0">$@resumen.TotalCobrosVentas.ToString("N2")</h4>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-body">
+                        <small class="text-muted">Pagos / Egresos</small>
+                        <h4 class="fw-bold text-danger mb-0">$@((resumen.TotalPagosCompras + arq.TotalEgresosManuales).ToString("N2"))</h4>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card border-0 shadow-sm h-100 border-start border-primary border-4">
+                    <div class="card-body">
+                        <small class="text-muted">Efectivo Esperado en Caja</small>
+                        <h4 class="fw-bold text-primary mb-0">$@resumen.EfectivoEsperadoEnCaja.ToString("N2")</h4>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row g-3 mb-4">
+            <div class="col-lg-5">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-header bg-white fw-bold">Resumen por Forma de Pago</div>
+                    <div class="card-body p-0">
+                        <table class="table table-sm mb-0">
+                            <thead class="table-light">
+                                <tr><th>Forma de Pago</th><th class="text-end">Neto del Turno</th></tr>
+                            </thead>
+                            <tbody>
+                                <tr><td><i class="bi bi-cash me-2 text-success"></i>Efectivo (sin saldo inicial)</td><td class="text-end fw-semibold">$@arq.TotalEfectivoSistema.ToString("N2")</td></tr>
+                                <tr><td><i class="bi bi-bank me-2 text-primary"></i>Transferencias</td><td class="text-end fw-semibold">$@arq.TotalTransferenciaSistema.ToString("N2")</td></tr>
+                                <tr><td><i class="bi bi-credit-card me-2 text-info"></i>Tarjetas (Crédito / Débito)</td><td class="text-end fw-semibold">$@arq.TotalTarjetaSistema.ToString("N2")</td></tr>
+                                <tr><td><i class="bi bi-file-earmark-check me-2 text-secondary"></i>Cheques</td><td class="text-end fw-semibold">$@arq.TotalChequeSistema.ToString("N2")</td></tr>
+                                <tr><td><i class="bi bi-wallet2 me-2 text-muted"></i>Otros</td><td class="text-end fw-semibold">$@arq.TotalOtrosSistema.ToString("N2")</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="card-footer bg-white no-print">
+                        <h6 class="fw-bold mb-2">Registrar Ingreso / Egreso Manual</h6>
+                        <div class="row g-2">
+                            <div class="col-6">
+                                <select class="form-select form-select-sm" @bind="movTipo">
+                                    <option value="INGRESO_CAJA">Ingreso a Caja</option>
+                                    <option value="EGRESO_CAJA">Egreso / Retiro de Caja</option>
+                                </select>
+                            </div>
+                            <div class="col-6">
+                                <select class="form-select form-select-sm" @bind="movForma">
+                                    <option value="EFECTIVO">Efectivo</option>
+                                    <option value="TRANSFERENCIA">Transferencia</option>
+                                    <option value="TARJETA_DEBITO">Tarjeta Débito</option>
+                                    <option value="TARJETA_CREDITO">Tarjeta Crédito</option>
+                                    <option value="CHEQUE">Cheque</option>
+                                </select>
+                            </div>
+                            <div class="col-4">
+                                <input type="number" step="0.01" min="0.01" class="form-control form-control-sm" @bind="movMonto" placeholder="Monto" />
+                            </div>
+                            <div class="col-8">
+                                <input type="text" class="form-control form-control-sm" @bind="movConcepto" placeholder="Concepto / Motivo" />
+                            </div>
+                            <div class="col-12 d-grid">
+                                <button class="btn btn-outline-primary btn-sm" disabled="@procesando" @onclick="RegistrarMovimientoManualAsync">
+                                    <i class="bi bi-plus-circle me-1"></i>Registrar Movimiento
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-7">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                        <span><i class="bi bi-calculator me-2 text-primary"></i>Conteo Físico de Efectivo y Cierre</span>
+                        <span class="badge @(DiferenciaActual == 0 ? "bg-success" : DiferenciaActual > 0 ? "bg-info text-dark" : "bg-danger")">
+                            @(DiferenciaActual == 0 ? "CUADRADO" : DiferenciaActual > 0 ? $"SOBRANTE: +${DiferenciaActual:N2}" : $"FALTANTE: -${Math.Abs(DiferenciaActual):N2}")
+                        </span>
+                    </div>
+                    <div class="card-body">
+                        <div class="row g-2 mb-3">
+                            @foreach (var d in denominaciones)
+                            {
+                                <div class="col-6 col-md-4">
+                                    <div class="input-group input-group-sm">
+                                        <span class="input-group-text fw-semibold" style="min-width:68px;">@d.Etiqueta</span>
+                                        <input type="number" min="0" class="form-control text-end" @bind="d.Cantidad" @bind:event="oninput" />
+                                        <span class="input-group-text bg-light text-muted" style="min-width:68px;">$@((d.Valor * d.Cantidad).ToString("N2"))</span>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+
+                        <div class="row g-2 align-items-center p-2 rounded bg-light border mb-3">
+                            <div class="col-md-4">
+                                <small class="text-muted d-block">Esperado en Caja</small>
+                                <strong class="fs-5">$@resumen.EfectivoEsperadoEnCaja.ToString("N2")</strong>
+                            </div>
+                            <div class="col-md-4">
+                                <small class="text-muted d-block">Efectivo Contado</small>
+                                <strong class="fs-5 text-primary">$@TotalContado.ToString("N2")</strong>
+                            </div>
+                            <div class="col-md-4">
+                                <small class="text-muted d-block">Diferencia</small>
+                                <strong class="fs-5 @(DiferenciaActual == 0 ? "text-success" : DiferenciaActual > 0 ? "text-info" : "text-danger")">
+                                    @(DiferenciaActual >= 0 ? "+" : "-")$@Math.Abs(DiferenciaActual).ToString("N2")
+                                </strong>
+                            </div>
+                        </div>
+
+                        <div class="row g-2 align-items-end no-print">
+                            <div class="col-md-8">
+                                <label class="form-label small fw-semibold">Observación de cierre</label>
+                                <input type="text" class="form-control form-control-sm" @bind="observacionCierre" placeholder="Notas del cierre de caja..." />
+                            </div>
+                            <div class="col-md-4 d-grid">
+                                <button class="btn btn-danger btn-sm" disabled="@procesando" @onclick="CerrarCajaAsync">
+                                    <i class="bi bi-lock-fill me-1"></i>@(procesando ? "Cerrando..." : "Cerrar Caja")
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card border-0 shadow-sm mb-4">
+            <div class="card-header bg-white fw-bold">Movimientos del Turno (@resumen.Movimientos.Count)</div>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover mb-0 align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Hora</th>
+                            <th>Tipo</th>
+                            <th>Forma de Pago</th>
+                            <th>Documento</th>
+                            <th>Tercero / Concepto</th>
+                            <th>Referencia</th>
+                            <th class="text-end">Monto</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var m in resumen.Movimientos)
+                        {
+                            var esEntrada = m.TipoMovimiento is "COBRO_VENTA" or "INGRESO_CAJA";
+                            <tr>
+                                <td>@m.Fecha.ToString("HH:mm")</td>
+                                <td><span class="badge @(esEntrada ? "bg-success-subtle text-success" : "bg-danger-subtle text-danger")">@m.TipoMovimiento</span></td>
+                                <td><code>@m.FormaPago</code></td>
+                                <td>@(m.Documento ?? "—")</td>
+                                <td>@(string.IsNullOrWhiteSpace(m.Tercero) ? m.Observacion : m.Tercero)</td>
+                                <td>@(m.Referencia ?? "—")</td>
+                                <td class="text-end fw-semibold @(esEntrada ? "text-success" : "text-danger")">
+                                    @(esEntrada ? "+" : "-")$@m.Monto.ToString("N2")
+                                </td>
+                            </tr>
+                        }
+                        @if (resumen.Movimientos.Count == 0)
+                        {
+                            <tr><td colspan="7" class="text-center text-muted py-3">Sin movimientos registrados en este turno.</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+
+    <div class="card border-0 shadow-sm">
+        <div class="card-header bg-white fw-bold">Historial de Arqueos de Caja</div>
+        <div class="table-responsive">
+            <table class="table table-sm table-hover mb-0 align-middle">
+                <thead class="table-light">
+                    <tr>
+                        <th>#</th>
+                        <th>Responsable</th>
+                        <th>Apertura</th>
+                        <th>Cierre</th>
+                        <th class="text-end">Saldo Inicial</th>
+                        <th class="text-end">Efectivo Sist.</th>
+                        <th class="text-end">Contado</th>
+                        <th class="text-end">Diferencia</th>
+                        <th>Estado</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var h in historial)
+                    {
+                        <tr>
+                            <td>#@h.IdArqueo</td>
+                            <td>@h.UsuarioApertura</td>
+                            <td>@h.FechaApertura.ToString("dd/MM/yyyy HH:mm")</td>
+                            <td>@(h.FechaCierre?.ToString("dd/MM/yyyy HH:mm") ?? "—")</td>
+                            <td class="text-end">$@h.SaldoInicial.ToString("N2")</td>
+                            <td class="text-end">$@h.TotalEfectivoSistema.ToString("N2")</td>
+                            <td class="text-end">$@h.EfectivoContado.ToString("N2")</td>
+                            <td class="text-end fw-semibold @(h.DiferenciaEfectivo == 0 ? "text-success" : h.DiferenciaEfectivo > 0 ? "text-info" : "text-danger")">
+                                @(h.DiferenciaEfectivo >= 0 ? "+" : "-")$@Math.Abs(h.DiferenciaEfectivo).ToString("N2")
+                            </td>
+                            <td><span class="badge @(h.Estado == "ABIERTA" ? "bg-success" : "bg-secondary")">@h.Estado</span></td>
+                        </tr>
+                    }
+                    @if (historial.Count == 0)
+                    {
+                        <tr><td colspan="9" class="text-center text-muted py-3">No existen arqueos registrados aún.</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@code {
+    private int currentUserId;
+    private string currentUserName = string.Empty;
+    private bool cargando = true;
+    private bool procesando;
+
+    private ResumenArqueoActivoDto resumen = new();
+    private List<EContaxArqueoCaja> historial = [];
+
+    private decimal saldoInicialApertura = 0m;
+    private string observacionApertura = string.Empty;
+    private string observacionCierre = string.Empty;
+
+    private string movTipo = "INGRESO_CAJA";
+    private string movForma = "EFECTIVO";
+    private decimal movMonto = 0m;
+    private string movConcepto = string.Empty;
+
+    private List<DenominacionVm> denominaciones = CrearDenominaciones();
+
+    private decimal TotalContado => Math.Round(denominaciones.Sum(x => x.Valor * Math.Max(0, x.Cantidad)), 2);
+    private decimal DiferenciaActual => Math.Round(TotalContado - resumen.EfectivoEsperadoEnCaja, 2);
+
+    private static List<DenominacionVm> CrearDenominaciones() =>
+    [
+        new("$100", 100m),
+        new("$50", 50m),
+        new("$20", 20m),
+        new("$10", 10m),
+        new("$5", 5m),
+        new("$1", 1m),
+        new("$0.50", 0.50m),
+        new("$0.25", 0.25m),
+        new("$0.10", 0.10m),
+        new("$0.05", 0.05m),
+        new("$0.01", 0.01m)
+    ];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+        currentUserId = int.TryParse(auth.User.FindFirst("IdUsuario")?.Value, out var id) ? id : 0;
+        currentUserName = auth.User.Identity?.Name ?? $"Usuario #{currentUserId}";
+        if (currentUserId <= 0) { Navigation.NavigateTo("/login", true); return; }
+        await CargarAsync();
+    }
+
+    private async Task CargarAsync()
+    {
+        cargando = true;
+        try
+        {
+            resumen = await ArqueoService.ObtenerArqueoActivoAsync(currentUserId);
+            historial = await ArqueoService.ListarHistorialAsync(currentUserId);
+        }
+        catch (Exception ex)
+        {
+            await AlertService.ShowErrorAsync(ex.Message, "Error al cargar arqueo");
+        }
+        finally
+        {
+            cargando = false;
+        }
+    }
+
+    private async Task AbrirCajaAsync()
+    {
+        procesando = true;
+        try
+        {
+            await ArqueoService.AbrirCajaAsync(currentUserId, currentUserName, saldoInicialApertura, observacionApertura);
+            denominaciones = CrearDenominaciones();
+            await AlertService.ShowSuccessAsync("Caja abierta correctamente.", "Apertura exitosa");
+            await CargarAsync();
+        }
+        catch (Exception ex)
+        {
+            await AlertService.ShowErrorAsync(ex.Message, "Error al abrir caja");
+        }
+        finally
+        {
+            procesando = false;
+        }
+    }
+
+    private async Task RegistrarMovimientoManualAsync()
+    {
+        if (movMonto <= 0)
+        {
+            await AlertService.ShowErrorAsync("El monto debe ser mayor a cero.", "Validación");
+            return;
+        }
+
+        procesando = true;
+        try
+        {
+            await ArqueoService.RegistrarMovimientoAsync(
+                currentUserId, movTipo, movForma, movMonto,
+                "MANUAL", movConcepto, null, movConcepto);
+            movMonto = 0m;
+            movConcepto = string.Empty;
+            await CargarAsync();
+        }
+        catch (Exception ex)
+        {
+            await AlertService.ShowErrorAsync(ex.Message, "Error");
+        }
+        finally
+        {
+            procesando = false;
+        }
+    }
+
+    private async Task CerrarCajaAsync()
+    {
+        if (resumen.Arqueo is null) return;
+        procesando = true;
+        try
+        {
+            var json = JsonSerializer.Serialize(denominaciones.Where(d => d.Cantidad > 0));
+            var cerrado = await ArqueoService.CerrarCajaAsync(currentUserId, resumen.Arqueo.IdArqueo, TotalContado, observacionCierre, json);
+            observacionCierre = string.Empty;
+            denominaciones = CrearDenominaciones();
+            await AlertService.ShowSuccessAsync(
+                $"Caja #{cerrado.IdArqueo} cerrada. Efectivo contado: ${cerrado.EfectivoContado:N2} | Diferencia: {(cerrado.DiferenciaEfectivo >= 0 ? "+" : "-")}${Math.Abs(cerrado.DiferenciaEfectivo):N2}",
+                "Cierre de caja completado");
+            await CargarAsync();
+        }
+        catch (Exception ex)
+        {
+            await AlertService.ShowErrorAsync(ex.Message, "Error al cerrar caja");
+        }
+        finally
+        {
+            procesando = false;
+        }
+    }
+
+    private async Task ImprimirAsync() => await JS.InvokeVoidAsync("window.print");
+
+    private sealed class DenominacionVm(string etiqueta, decimal valor)
+    {
+        public string Etiqueta { get; } = etiqueta;
+        public decimal Valor { get; } = valor;
+        public int Cantidad { get; set; }
+    }
+}

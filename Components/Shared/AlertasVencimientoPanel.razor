@@ -1,0 +1,111 @@
+@using Microsoft.AspNetCore.Components.Authorization
+@using Simetric.Services.EContax
+@inject EContaxAlertasVencimientoService AlertasService
+@inject AuthenticationStateProvider AuthStateProvider
+
+@if (resumen is not null && resumen.TotalAlertas > 0)
+{
+    <section class="dashboard-panel border-start border-warning border-4 mb-3">
+        <header class="panel-heading">
+            <h2 class="text-warning-emphasis">
+                <i class="bi bi-alarm-fill me-2 text-warning" aria-hidden="true"></i>
+                Alertas de Vencimiento de Cartera (@resumen.TotalAlertas)
+                <small class="text-muted fw-normal ms-2">(próximos @resumen.DiasAnticipacion días o vencidas)</small>
+            </h2>
+            <div class="d-flex gap-2">
+                <a class="panel-link" href="/contabilidad/cuentas-por-cobrar">Ir a Cobros (CxC)</a>
+                <a class="panel-link" href="/contabilidad/cuentas-por-pagar">Ir a Pagos (CxP)</a>
+            </div>
+        </header>
+
+        <div class="row g-3 mt-1">
+            @if (resumen.VentasPorVencer.Count > 0)
+            {
+                <div class="col-lg-6">
+                    <div class="p-3 rounded bg-warning-subtle bg-opacity-25 border border-warning-subtle h-100">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <strong class="text-dark"><i class="bi bi-arrow-down-left-circle text-success me-1"></i>Por Cobrar (Ventas): @resumen.VentasPorVencer.Count</strong>
+                            <span class="badge bg-warning text-dark">Total: $@resumen.TotalMontoVentas.ToString("N2")</span>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-sm mb-0" style="font-size:0.86rem;">
+                                <thead>
+                                    <tr><th>Factura</th><th>Cliente</th><th>Vence</th><th class="text-end">Saldo</th></tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var v in resumen.VentasPorVencer.Take(6))
+                                    {
+                                        <tr>
+                                            <td><code>@v.NumeroDocumento</code></td>
+                                            <td>@v.Tercero</td>
+                                            <td>
+                                                <span class="badge @(v.EstaVencida ? "bg-danger" : "bg-warning text-dark")">
+                                                    @(v.EstaVencida ? $"Vencida ({Math.Abs(v.DiasRestantes)}d)" : v.DiasRestantes == 0 ? "Hoy" : $"En {v.DiasRestantes}d")
+                                                </span>
+                                            </td>
+                                            <td class="text-end fw-semibold">$@v.SaldoPendiente.ToString("N2")</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            }
+
+            @if (resumen.ComprasPorVencer.Count > 0)
+            {
+                <div class="col-lg-6">
+                    <div class="p-3 rounded bg-danger-subtle bg-opacity-25 border border-danger-subtle h-100">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <strong class="text-dark"><i class="bi bi-arrow-up-right-circle text-danger me-1"></i>Por Pagar (Compras): @resumen.ComprasPorVencer.Count</strong>
+                            <span class="badge bg-danger">Total: $@resumen.TotalMontoCompras.ToString("N2")</span>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-sm mb-0" style="font-size:0.86rem;">
+                                <thead>
+                                    <tr><th>Factura</th><th>Proveedor</th><th>Vence</th><th class="text-end">Saldo</th></tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var c in resumen.ComprasPorVencer.Take(6))
+                                    {
+                                        <tr>
+                                            <td><code>@c.NumeroDocumento</code></td>
+                                            <td>@c.Tercero</td>
+                                            <td>
+                                                <span class="badge @(c.EstaVencida ? "bg-danger" : "bg-warning text-dark")">
+                                                    @(c.EstaVencida ? $"Vencida ({Math.Abs(c.DiasRestantes)}d)" : c.DiasRestantes == 0 ? "Hoy" : $"En {c.DiasRestantes}d")
+                                                </span>
+                                            </td>
+                                            <td class="text-end fw-semibold">$@c.SaldoPendiente.ToString("N2")</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    private ResumenAlertasVencimientoDto? resumen;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+            if (int.TryParse(auth.User.FindFirst("IdUsuario")?.Value, out var userId) && userId > 0)
+            {
+                resumen = await AlertasService.ObtenerAlertasAsync(userId);
+            }
+        }
+        catch
+        {
+            resumen = null;
+        }
+    }
+}
