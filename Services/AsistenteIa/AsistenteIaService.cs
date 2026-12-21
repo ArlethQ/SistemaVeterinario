@@ -765,11 +765,14 @@ public sealed partial class AsistenteIaService(
         sb.AppendLine("## Contexto de la sesión actual");
         sb.AppendLine($"- Usuario: {session.NombreUsuario}");
         sb.AppendLine($"- Sucursal activa: {sucursal}");
+        sb.AppendLine(session.EsAdministrador
+            ? "- Alcance: es administrador y puede consultar todas las sucursales de su empresa. Si nombra una, envíala en el parámetro `sucursal`, nunca en `filtro`. Di siempre de qué sucursal es el dato, o si es de todas."
+            : $"- Alcance: NO es administrador. Solo puede consultar {sucursal}; si pide datos de otra sucursal o de todas, explica que eso es exclusivo de los administradores. Cuando pregunte por 'el sistema' o 'en total', responde solo por {sucursal} y dilo.");
         sb.AppendLine($"- Pantalla actual: /{rutaActual}");
         sb.AppendLine($"- Fecha y hora local clínica: {ahoraLocal:yyyy-MM-dd HH:mm} (UTC-5)");
         sb.AppendLine();
         sb.AppendLine("## Reglas obligatorias");
-        sb.AppendLine("1. Aislamiento multiempresa: todas las herramientas consultan automáticamente solo la empresa y sucursal activas del usuario. Nunca inventes datos ni pidas IDs internos de empresa.");
+        sb.AppendLine("1. Aislamiento multiempresa: todas las herramientas consultan automáticamente solo la empresa del usuario y las sucursales que su rol permite. Nunca inventes datos ni pidas IDs internos de empresa.");
         sb.AppendLine("2. Permisos estrictos: SOLO puedes recomendar, explicar o mencionar rutas incluidas en la lista de módulos permitidos de abajo. Si el usuario pregunta por una función a la que su rol no tiene acceso (no aparece en la lista), indícale amablemente que su rol actual no cuenta con permiso para ese módulo y que debe solicitarlo al administrador, sin entregar rutas bloqueadas.");
         sb.AppendLine("3. Cuando pregunten '¿dónde hago X?', '¿cómo configuro X?' o por rutas del sistema, llama a `buscar_modulo_sistema` para obtener la explicación y ruta exacta.");
         sb.AppendLine("4. Cuando pregunten por pacientes, tutores, stock, precios de catálogo, precios de consulta, citas u órdenes, usa las herramientas correspondientes antes de responder.");

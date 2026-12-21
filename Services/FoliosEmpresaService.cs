@@ -89,11 +89,19 @@ public sealed class FoliosEmpresaService(ISqlDataService db, SessionStateService
         if (session.EmpresaId is not int empresa) return 0;
         var e = FoliosEmpresaSchema.Entidades.Single(x => x.Nombre == entidad);
         var usuario = session.IdUser;
-        var id = await db.ExecuteScalarAsync<int>($"""
-            SELECT [{e.Id}] FROM dbo.[{e.Tabla}]
-            WHERE [{e.Folio}]=@Folio AND [{e.Empresa}]=@Empresa
-              AND @Empresa IN ({AlcanceEmpresaClinica.Empresa})
-            """, new { Folio = folio, Empresa = empresa, UsuarioEmpresa = usuario });
+        var sql = entidad == "ORDEN"
+            ? $"""
+                SELECT TOP (1) [ordenAten_id] FROM dbo.[vt_ordenAtencion]
+                WHERE [ordenAten_folioEmpresa]=@Folio AND [idEmpresa]=@Empresa
+                  AND @Empresa IN ({AlcanceEmpresaClinica.Empresa})
+                ORDER BY CASE WHEN ordenAten_idlocalidad=@Localidad THEN 0 ELSE 1 END, ordenAten_id DESC
+                """
+            : $"""
+                SELECT [{e.Id}] FROM dbo.[{e.Tabla}]
+                WHERE [{e.Folio}]=@Folio AND [{e.Empresa}]=@Empresa
+                  AND @Empresa IN ({AlcanceEmpresaClinica.Empresa})
+                """;
+        var id = await db.ExecuteScalarAsync<int>(sql, new { Folio = folio, Empresa = empresa, Localidad = session.Localidad, UsuarioEmpresa = usuario });
         return session.IdUser == usuario && session.EmpresaId == empresa ? id : 0;
     }
 

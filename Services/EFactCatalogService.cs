@@ -70,34 +70,56 @@ public sealed class EFactCatalogService(
     public const string NombreHospitalizacionDefault = "HOSPITALIZACION (POR DIA)";
     public const decimal PrecioHospitalizacionDefault = 10.00m;
 
+    public const int CodigoRecuperacionDefault = -1007;
+    public const string NombreRecuperacionDefault = "RECUPERACION (POR HORA)";
+    public const decimal PrecioRecuperacionDefault = 0.00m;
+
     public async Task<List<ServicioCompartidoDto>> ObtenerHospitalizacionDefaultAsync()
     {
         var empresa = await ObtenerEmpresaAsync();
         if (empresa <= 0) return [];
 
-        var precioEmpresa = await clinica.QueryFirstOrDefaultAsync<decimal?>(
+        var precios = (await clinica.QueryAsync<(string Nombre, decimal Precio)>(
             """
-            SELECT TOP (1) Precio
+            SELECT NombreConsulta AS Nombre, Precio
             FROM dbo.CONSULTA_PRECIO_EMPRESA
             WHERE IdEmpresa = @Empresa
-              AND UPPER(LTRIM(RTRIM(NombreConsulta))) = @Nombre;
+              AND UPPER(LTRIM(RTRIM(NombreConsulta))) IN (@NombreHosp, @NombreRec);
             """,
-            new { Empresa = empresa, Nombre = NombreHospitalizacionDefault });
+            new
+            {
+                Empresa = empresa,
+                NombreHosp = NombreHospitalizacionDefault,
+                NombreRec = NombreRecuperacionDefault
+            }))
+            .ToDictionary(x => x.Nombre.Trim(), x => x.Precio, StringComparer.OrdinalIgnoreCase);
 
-        var precio = precioEmpresa ?? PrecioHospitalizacionDefault;
+        var precioHosp = precios.TryGetValue(NombreHospitalizacionDefault, out var ph) ? ph : PrecioHospitalizacionDefault;
+        var precioRec = precios.TryGetValue(NombreRecuperacionDefault, out var pr) ? pr : PrecioRecuperacionDefault;
         return
         [
             new ServicioCompartidoDto(
                 CodigoHospitalizacionDefault,
                 NombreHospitalizacionDefault,
                 "HOSP-DIA",
-                precio,
+                precioHosp,
                 "2",
                 "0",
                 null,
                 "Hospitalización",
                 null,
-                "Por día")
+                "Por día"),
+            new ServicioCompartidoDto(
+                CodigoRecuperacionDefault,
+                NombreRecuperacionDefault,
+                "RECUP-HR",
+                precioRec,
+                "2",
+                "0",
+                null,
+                "Recuperación",
+                null,
+                "Por hora")
         ];
     }
 
@@ -176,6 +198,10 @@ public sealed class EFactCatalogService(
         if (codigo == CodigoHospitalizacionDefault)
         {
             nombreConsulta = NombreHospitalizacionDefault;
+        }
+        else if (codigo == CodigoRecuperacionDefault)
+        {
+            nombreConsulta = NombreRecuperacionDefault;
         }
         else
         {

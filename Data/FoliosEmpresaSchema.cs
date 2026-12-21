@@ -47,6 +47,13 @@ internal static class FoliosEmpresaSchema
                 CREATE TABLE dbo.vt_foliosEmpresa (
                     idEmpresa int NOT NULL REFERENCES dbo.EMPRESA(idEmpresa), entidad varchar(40) NOT NULL,
                     ultimoFolio bigint NOT NULL, PRIMARY KEY(idEmpresa, entidad));
+            IF OBJECT_ID(N'dbo.vt_foliosSucursal', N'U') IS NULL
+                CREATE TABLE dbo.vt_foliosSucursal (
+                    idEmpresa int NOT NULL REFERENCES dbo.EMPRESA(idEmpresa),
+                    idLocalidad int NOT NULL,
+                    entidad varchar(40) NOT NULL,
+                    ultimoFolio bigint NOT NULL,
+                    PRIMARY KEY(idEmpresa, idLocalidad, entidad));
             """);
 
         foreach (var e in Entidades)
@@ -71,7 +78,63 @@ internal static class FoliosEmpresaSchema
             if (e.Nombre == "NHCL")
                 await Ejecutar("UPDATE p SET idEmpresa=c.idEmpresa FROM dbo.vt_pacientes p JOIN dbo.vt_clientes c ON c.pa_codigo=p.mas_idcliente WHERE p.idEmpresa IS NULL AND c.idEmpresa IS NOT NULL;");
             if (e.Nombre == "ORDEN")
+            {
                 await Ejecutar("UPDATE o SET idEmpresa=l.idEmpresa FROM dbo.vt_ordenAtencion o JOIN dbo.vt_localidades l ON l.loc_id=o.ordenAten_idlocalidad WHERE o.idEmpresa IS NULL AND l.idEmpresa IS NOT NULL;");
+
+                string AsignarOrdenPorSucursal(string origen) => $"""
+                    DECLARE @Pendientes TABLE (Id int PRIMARY KEY, Empresa int NOT NULL, Localidad int NOT NULL);
+                    INSERT @Pendientes(Id,Empresa,Localidad)
+                    SELECT t.[ordenAten_id], COALESCE(t.[idEmpresa], l.idEmpresa), ISNULL(t.[ordenAten_idlocalidad], 0)
+                    FROM {origen} t
+                    LEFT JOIN dbo.vt_localidades l ON l.loc_id = t.[ordenAten_idlocalidad]
+                    WHERE t.[ordenAten_folioEmpresa] IS NULL AND COALESCE(t.[idEmpresa], l.idEmpresa) IS NOT NULL;
+                    IF EXISTS (SELECT 1 FROM @Pendientes)
+                    BEGIN
+                        DECLARE @Reservados TABLE (Empresa int NOT NULL, Localidad int NOT NULL, Ultimo bigint, Cantidad bigint, PRIMARY KEY (Empresa, Localidad));
+                        MERGE dbo.vt_foliosSucursal WITH (HOLDLOCK) AS f
+                        USING (SELECT Empresa, Localidad, COUNT_BIG(*) Cantidad FROM @Pendientes GROUP BY Empresa, Localidad) AS s
+                        ON f.idEmpresa=s.Empresa AND f.idLocalidad=s.Localidad AND f.entidad='ORDEN'
+                        WHEN MATCHED THEN UPDATE SET ultimoFolio=f.ultimoFolio+s.Cantidad
+                        WHEN NOT MATCHED THEN INSERT(idEmpresa,idLocalidad,entidad,ultimoFolio) VALUES(s.Empresa,s.Localidad,'ORDEN',s.Cantidad)
+                        OUTPUT inserted.idEmpresa, inserted.idLocalidad, inserted.ultimoFolio, s.Cantidad INTO @Reservados;
+                        ;WITH n AS (
+                            SELECT p.Id, p.Empresa, p.Localidad,
+                                   r.Ultimo - r.Cantidad + ROW_NUMBER() OVER(PARTITION BY p.Empresa, p.Localidad ORDER BY p.Id) Folio
+                            FROM @Pendientes p
+                            JOIN @Reservados r ON r.Empresa=p.Empresa AND r.Localidad=p.Localidad)
+                        UPDATE t SET t.[ordenAten_folioEmpresa]=n.Folio, t.[idEmpresa]=COALESCE(t.[idEmpresa], n.Empresa)
+                        FROM dbo.vt_ordenAtencion t JOIN n ON n.Id=t.[ordenAten_id];
+                    END;
+                    """;
+
+                await Ejecutar($"""
+                    IF EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.vt_ordenAtencion') AND name=N'UX_vt_ordenAtencion_folioEmpresa')
+                        DROP INDEX [UX_vt_ordenAtencion_folioEmpresa] ON dbo.vt_ordenAtencion;
+                    MERGE dbo.vt_foliosSucursal WITH (HOLDLOCK) AS f
+                    USING (SELECT idEmpresa Empresa, ISNULL(ordenAten_idlocalidad, 0) Localidad, MAX(ordenAten_folioEmpresa) Ultimo
+                           FROM dbo.vt_ordenAtencion WITH (TABLOCKX,HOLDLOCK)
+                           WHERE idEmpresa IS NOT NULL AND ordenAten_folioEmpresa IS NOT NULL
+                           GROUP BY idEmpresa, ISNULL(ordenAten_idlocalidad, 0)) AS s
+                    ON f.idEmpresa=s.Empresa AND f.idLocalidad=s.Localidad AND f.entidad='ORDEN'
+                    WHEN MATCHED AND f.ultimoFolio<s.Ultimo THEN UPDATE SET ultimoFolio=s.Ultimo
+                    WHEN NOT MATCHED THEN INSERT(idEmpresa,idLocalidad,entidad,ultimoFolio) VALUES(s.Empresa,s.Localidad,'ORDEN',s.Ultimo);
+                    {AsignarOrdenPorSucursal("dbo.vt_ordenAtencion")}
+                    """);
+                await Ejecutar("""
+                    IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.vt_ordenAtencion') AND name=N'UX_vt_ordenAtencion_folioSucursal')
+                        CREATE UNIQUE INDEX [UX_vt_ordenAtencion_folioSucursal]
+                        ON dbo.vt_ordenAtencion (idEmpresa, ordenAten_idlocalidad, ordenAten_folioEmpresa)
+                        WHERE ordenAten_folioEmpresa IS NOT NULL AND ordenAten_idlocalidad IS NOT NULL;
+                    """);
+                await Ejecutar($"""
+                    CREATE OR ALTER TRIGGER dbo.[TR_vt_ordenAtencion_FolioEmpresa] ON dbo.vt_ordenAtencion AFTER INSERT AS
+                    BEGIN
+                        SET NOCOUNT ON;
+                        {AsignarOrdenPorSucursal("inserted")}
+                    END;
+                    """);
+                continue;
+            }
             if (e.Nombre == "CITA")
                 await Ejecutar("UPDATE c SET idEmpresa=l.idEmpresa FROM dbo.vt_citas c JOIN dbo.vt_localidades l ON l.loc_id=c.ci_localidad WHERE c.idEmpresa IS NULL AND l.idEmpresa IS NOT NULL;");
 

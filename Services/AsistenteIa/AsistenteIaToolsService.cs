@@ -22,6 +22,8 @@ public sealed class AsistenteIaToolsService(
     SessionStateService session,
     AsistenteIaKnowledgeCatalog knowledgeCatalog,
     AsistenteIaExpedienteService expedienteService,
+    IKardexService kardexService,
+    IHospitalizacionService hospitalizacionService,
     ILogger<AsistenteIaToolsService> logger)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -101,7 +103,7 @@ public sealed class AsistenteIaToolsService(
         new OpenAiToolDefinition
         {
             Name = "consultar_citas_agenda",
-            Description = "Consulta las citas médicas de la sucursal activa, de cualquier época, incluyendo modalidad (Presencial, En línea, A domicilio), médico y estado.",
+            Description = "Consulta las citas médicas de una sucursal, de cualquier época, incluyendo modalidad (Presencial, En línea, A domicilio), médico y estado.",
             ParametersSchema = OpenAiClientService.ParseSchema("""
                 {
                   "type": "object",
@@ -117,7 +119,8 @@ public sealed class AsistenteIaToolsService(
                     "paciente": { "type": "string", "description": "Nombre de la mascota o del tutor, para ver solo sus citas." },
                     "todoElHistorial": { "type": "boolean", "description": "true para buscar en todas las fechas, por ejemplo la primera cita registrada o cuántas hay en total." },
                     "ordenarPor": { "type": "string", "enum": ["mas_antiguas", "mas_recientes"], "description": "Por defecto 'mas_antiguas' (orden cronológico)." },
-                    "pagina": { "type": "integer", "description": "Página de 25 citas, desde 1." }
+                    "pagina": { "type": "integer", "description": "Página de 25 citas, desde 1." },
+                    "sucursal": { "type": "string", "description": "Nombre de la sucursal si el usuario menciona una (ej. 'Quito'), o 'todas'. Por defecto, la sucursal activa. Solo los administradores pueden consultar otras sucursales." }
                   }
                 }
                 """)
@@ -125,15 +128,16 @@ public sealed class AsistenteIaToolsService(
         new OpenAiToolDefinition
         {
             Name = "consultar_ordenes_activas",
-            Description = "Lista las órdenes de atención recientes o activas de la sucursal activa, con su etapa actual, médico, especialidad y estado de hospitalización. NO sirve para ver una orden concreta por su número ni lo que se recetó en ella: para eso usa resumir_historial_paciente con numeroOrden.",
+            Description = "Cuenta y lista las órdenes activas (sin finalizar) de una sucursal, de cualquier fecha, con la cantidad por estado igual que en la pantalla Recepción de órdenes. NO sirve para ver una orden concreta por su número ni lo que se recetó en ella: para eso usa resumir_historial_paciente con numeroOrden.",
             ParametersSchema = OpenAiClientService.ParseSchema("""
                 {
                   "type": "object",
                   "properties": {
                     "filtro": {
                       "type": "string",
-                      "description": "Texto opcional para filtrar por nombre de mascota, propietario, turno o folio."
-                    }
+                      "description": "Texto opcional para filtrar por nombre de mascota, tutor, médico, turno o número de orden. NUNCA pongas aquí el nombre de una sucursal."
+                    },
+                    "sucursal": { "type": "string", "description": "Nombre de la sucursal si el usuario menciona una (ej. 'Quito'), o 'todas'. Por defecto, la sucursal activa. Solo los administradores pueden consultar otras sucursales." }
                   }
                 }
                 """)
@@ -142,7 +146,7 @@ public sealed class AsistenteIaToolsService(
         new OpenAiToolDefinition
         {
             Name = "buscar_ordenes",
-            Description = "Busca en TODO el historial de órdenes de atención de las sucursales del usuario, de cualquier paciente, fecha y estado: la primera o la última orden, cuántas hay, las de un período o las que registró o atendió el propio usuario. Úsala para preguntas generales sobre órdenes que no se limitan a un paciente.",
+            Description = "Busca en TODO el historial de órdenes de atención, de cualquier paciente, fecha y estado: la primera o la última orden, cuántas hay, las de un período o las que registró o atendió el propio usuario. Úsala para preguntas generales sobre órdenes que no se limitan a un paciente.",
             ParametersSchema = OpenAiClientService.ParseSchema("""
                 {
                   "type": "object",
@@ -162,7 +166,8 @@ public sealed class AsistenteIaToolsService(
                     "fechaFin": { "type": "string", "description": "Hasta esta fecha inclusive, YYYY-MM-DD. Opcional." },
                     "limite": { "type": "integer", "description": "Cuántas órdenes devolver, de 1 a 40. Por defecto 10; usa 1 para 'la primera' o 'la última'." },
                     "pagina": { "type": "integer", "description": "Página de resultados, desde 1. Úsala para seguir viendo más órdenes." },
-                    "soloAbiertas": { "type": "boolean", "description": "true para limitarla a órdenes sin terminar." }
+                    "soloAbiertas": { "type": "boolean", "description": "true para limitarla a órdenes sin terminar." },
+                    "sucursal": { "type": "string", "description": "Nombre de la sucursal si el usuario menciona una (ej. 'Quito'), o 'todas'. Por defecto, todas para un administrador y la sucursal activa para los demás. Solo los administradores pueden consultar otras sucursales." }
                   }
                 }
                 """)
@@ -1731,7 +1736,7 @@ public sealed class AsistenteIaToolsService(
         {
             // La orden manda: si el modelo envió además un NHCL, se usa el paciente real de la orden.
             if (await expedienteService.BuscarOrdenAsync(numeroOrden) is not { } orden)
-                return RespuestaError($"No existe la orden {numeroOrden} en las sucursales a las que tienes acceso.");
+                return RespuestaError($"No existe la orden {numeroOrden} {(session.EsAdministrador ? "en las sucursales a las que tienes acceso" : $"en la sucursal {session.LocalidadDescripcion}, donde está trabajando el usuario; solo los administradores consultan otras sucursales")}.");
             (idOrden, nhcl) = (orden.IdOrden, orden.Nhcl);
         }
         if (nhcl <= 0)
@@ -1933,13 +1938,13 @@ public sealed class AsistenteIaToolsService(
         var hasta = todoElHistorial ? new DateTime(2100, 1, 1) : fechaFin ?? desde;
         if (hasta < desde) (desde, hasta) = (hasta, desde);
 
-        int? localidadFiltro = session.Localidad > 0 ? session.Localidad : null;
-        var citas = await admisionService.ObtenerCitasPorFechaAsync(desde, hasta, idMedico: 0, idLocalidad: localidadFiltro);
+        var sucursales = await ObtenerSucursalesPermitidasAsync();
+        var sucursal = ResolverSucursal(LeerTexto(args, "sucursal"), sucursales, todasPorDefecto: false);
+        if (sucursal.Error is not null) return RespuestaError(sucursal.Error);
+        var citas = await admisionService.ObtenerCitasPorFechaAsync(desde, hasta, idMedico: 0, idLocalidad: sucursal.Id);
 
-        bool Contiene(string? valor) => CultureInfo.InvariantCulture.CompareInfo.IndexOf(
-            valor ?? string.Empty, paciente, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
         var filtradas = citas
-            .Where(c => c.CiEstado != "I" && (paciente.Length == 0 || Contiene(c.CiNombreMas) || Contiene(c.CiNombre)))
+            .Where(c => c.CiEstado != "I" && (paciente.Length == 0 || ContieneTexto(c.CiNombreMas, paciente) || ContieneTexto(c.CiNombre, paciente)))
             .ToList(); // El servicio ya las devuelve por fecha y hora.
         if (LeerTexto(args, "ordenarPor") == "mas_recientes") filtradas.Reverse();
 
@@ -1954,6 +1959,7 @@ public sealed class AsistenteIaToolsService(
                 mascota = c.CiNombreMas,
                 nhcl = c.CiNhcl,
                 tutor = c.CiNombre,
+                sucursal = sucursal.Id is null ? sucursales.FirstOrDefault(s => s.Id == c.CiLocalidad)?.Nombre : null,
                 medico = c.NombreMedico,
                 especialidad = c.Especialidad,
                 modalidad = FormatearModalidad(c.CiModalidad),
@@ -1971,7 +1977,7 @@ public sealed class AsistenteIaToolsService(
         {
             fechaInicio = todoElHistorial ? "todo el historial" : desde.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             fechaFin = todoElHistorial ? "todo el historial" : hasta.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            sucursalActiva = session.LocalidadDescripcion,
+            sucursal = sucursal.Nombre,
             nota = "No incluye citas anuladas; revisa el estado de cada una.",
             totalCitas = filtradas.Count,
             pagina,
@@ -1995,106 +2001,50 @@ public sealed class AsistenteIaToolsService(
         if (!permitido)
             return RespuestaSinPermiso("Tu rol actual no tiene permiso para consultar órdenes de atención.");
 
-        var filtro = LeerTexto(args, "filtro");
-        var hoyClinica = DateTime.UtcNow.AddHours(-5).Date;
+        var filtro = LeerTexto(args, "filtro").TrimStart('#');
+        var sucursales = await ObtenerSucursalesPermitidasAsync();
+        var sucursalPedida = LeerTexto(args, "sucursal");
+        // La IA a veces escribe la sucursal en el filtro de mascota o tutor y la búsqueda quedaba vacía.
+        if (sucursalPedida.Length == 0 && filtro.Length > 0 &&
+            (filtro.Equals("todas", StringComparison.OrdinalIgnoreCase) || MismoTexto(filtro, session.LocalidadDescripcion) ||
+             sucursales.Any(s => MismoTexto(s.Nombre, filtro))))
+            (sucursalPedida, filtro) = (filtro, string.Empty);
 
-        var ordenesDia = await admisionService.ObtenerOrdenesDelDiaAsync(hoyClinica, filtro);
+        var alcance = ResolverSucursal(sucursalPedida, sucursales, todasPorDefecto: false);
+        if (alcance.Error is not null) return RespuestaError(alcance.Error);
 
-        var recientesActivas = (await sql.QueryAsync<OrdenActivaResumenRow>("""
-            SELECT TOP 20
-                COUNT(*) OVER () AS Total,
-                o.ordenAten_id AS IdOrden,
-                ISNULL(o.ordenAten_folioEmpresa, 0) AS FolioEmpresa,
-                ISNULL(NULLIF(RTRIM(o.ordenAten_turno), ''), 'GEN') AS Turno,
-                o.ordenAten_nhcl AS Nhcl,
-                ISNULL(p.mas_nombre, '') AS Mascota,
-                ISNULL(o.ordenAten_nombre, '') AS Propietario,
-                ISNULL(u.user_nombre, '') AS Medico,
-                CASE WHEN ISNULL(o.ordenAten_esProcedimiento, 0) = 1 THEN 'Procedimiento' ELSE ISNULL(es.es_descripcion, 'General') END AS Especialidad,
-                o.ordenAten_fecha AS Fecha,
-                ISNULL(o.ordenAten_hora, '') AS Hora,
-                ISNULL(o.ordenAten_etapa, 'Consulta') AS Etapa,
-                ISNULL(o.ordenAten_estado, 'A') AS Estado,
-                ISNULL(o.ordenAten_Despacho, 0) AS TipoDespacho,
-                CAST(CASE WHEN EXISTS (
-                    SELECT 1 FROM dbo.hvt_cabFicha hf WITH (NOLOCK)
-                    WHERE hf.idOrden = o.ordenAten_id AND ISNULL(hf.estado, 'A') = 'A'
-                ) OR EXISTS (
-                    SELECT 1 FROM dbo.hvt_cabMonitoreo hm WITH (NOLOCK)
-                    WHERE hm.idOrden = o.ordenAten_id AND ISNULL(hm.cierre, 'N') = 'N'
-                ) THEN 1 ELSE 0 END AS BIT) AS TieneHospitalizacionActiva
-            FROM dbo.vt_ordenAtencion o WITH (NOLOCK)
-            INNER JOIN dbo.vt_localidades l WITH (NOLOCK) ON l.loc_id = o.ordenAten_idlocalidad AND l.idEmpresa = @IdEmpresa
-            LEFT JOIN dbo.vt_pacientes p WITH (NOLOCK) ON p.mas_nhcl = o.ordenAten_nhcl
-            LEFT JOIN dbo.vt_especialidades es WITH (NOLOCK) ON es.es_id = o.ordenAten_esp_numero
-            LEFT JOIN dbo.vt_usuarios u WITH (NOLOCK) ON u.user_numero = o.ordenAten_idMedico
-            WHERE o.ordenAten_idlocalidad = @Localidad
-              AND (o.idEmpresa IS NULL OR o.idEmpresa = @IdEmpresa)
-              AND ISNULL(o.ordenAten_estado, 'A') IN ('A', 'E', 'P')
-              AND (@SoloMedico = 0 OR o.ordenAten_idMedico = @Usuario OR ISNULL(o.ordenAten_esProcedimiento, 0) = 1)
-              AND (@Filtro = '' OR o.ordenAten_nombre LIKE '%' + @Filtro + '%' OR p.mas_nombre LIKE '%' + @Filtro + '%' OR ISNULL(o.ordenAten_turno, '') LIKE '%' + @Filtro + '%' OR CAST(o.ordenAten_folioEmpresa AS VARCHAR(20)) = @Filtro)
-            ORDER BY o.ordenAten_id DESC;
-            """, new
+        // Mismas fuentes y reglas que la pantalla Recepción de órdenes, para que las cantidades coincidan.
+        // La lista del día solo admite la sucursal de la sesión o todas; en otra sucursal bastan las dos colas.
+        var delDia = alcance.Id is null || alcance.Id == session.Localidad
+            ? await admisionService.ObtenerOrdenesDelDiaAsync(DateTime.UtcNow.AddHours(-5).Date, todasSucursales: alcance.Id is null)
+            : [];
+        var cola = await hospitalizacionService.ObtenerColaHospitalizacionAsync(null, alcance.Id);
+        var pendientes = await kardexService.ObtenerOrdenesPendientesAtencionAsync(null, alcance.Id);
+        bool soloPropias = session.TipoUser == 2 && !session.EsAdministrador;
+        if (soloPropias)
         {
-            IdEmpresa = idEmpresa,
-            Localidad = session.Localidad,
-            SoloMedico = (session.TipoUser == 2 && !session.EsAdministrador) ? 1 : 0,
-            Usuario = session.IdUser,
-            Filtro = filtro
-        })).ToList();
-
-        var mapa = new Dictionary<int, object>();
-        foreach (var o in ordenesDia.Take(20))
-        {
-            mapa[o.IdOrden] = new
-            {
-                idOrden = o.IdOrden,
-                folio = o.FolioEmpresa,
-                turno = o.Turno,
-                fecha = o.Fecha.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                hora = o.Hora,
-                mascota = o.Mascota,
-                nhcl = o.Nhcl,
-                tutor = o.Propietario,
-                medico = o.Medico,
-                especialidad = o.Especialidad,
-                etapa = o.Etapa,
-                estado = FormatearEstadoOrden(o.Estado),
-                despacho = o.DespachoDescripcion,
-                tieneHospitalizacionActiva = o.TieneHospitalizacionActiva
-            };
+            delDia = delDia.Where(o => o.IdMedico == session.IdUser || o.EsProcedimiento).ToList();
+            pendientes = pendientes.Where(o => o.IdMedico == session.IdUser).ToList();
         }
+        var ids = delDia.Select(o => o.IdOrden).Concat(cola.Select(o => o.OrdenAtencionId))
+            .Concat(pendientes.Select(o => o.OrdenAtencionId)).Distinct().ToList();
+        var clasificador = new ClasificadorEtapasOrden(delDia, cola, pendientes,
+            await hospitalizacionService.ObtenerTiemposEtapasOrdenesAsync(ids));
+        var folios = ids.Count == 0 ? [] : (await sql.QueryAsync<FolioOrdenRow>("""
+            SELECT ordenAten_id AS IdOrden, CAST(ISNULL(NULLIF(ordenAten_folioEmpresa, 0), ordenAten_id) AS bigint) AS Folio
+            FROM dbo.vt_ordenAtencion
+            WHERE ordenAten_id IN (SELECT CAST(value AS int) FROM STRING_SPLIT(@Ids, ','))
+            """, new { Ids = string.Join(',', ids) })).ToDictionary(f => f.IdOrden, f => f.Folio);
 
-        foreach (var o in recientesActivas)
-        {
-            if (mapa.Count >= 20) break;
-            if (mapa.ContainsKey(o.IdOrden)) continue;
-
-            mapa[o.IdOrden] = new
-            {
-                idOrden = o.IdOrden,
-                folio = o.FolioEmpresa,
-                turno = o.Turno,
-                fecha = o.Fecha.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-                hora = o.Hora,
-                mascota = o.Mascota,
-                nhcl = o.Nhcl,
-                tutor = o.Propietario,
-                medico = o.Medico,
-                especialidad = o.Especialidad,
-                etapa = o.Etapa,
-                estado = FormatearEstadoOrden(o.Estado),
-                despacho = o.TipoDespacho switch
-                {
-                    1 => "Despacho Imagen",
-                    2 => "Despacho Laboratorio",
-                    3 => "Hospitalización",
-                    4 => "Quirófano",
-                    _ => "Ambulatorio / Consulta"
-                },
-                tieneHospitalizacionActiva = o.TieneHospitalizacionActiva
-            };
-        }
+        var porEstado = EtapasActivas
+            .Select(e => (e.Titulo, Ordenes: clasificador.FiltrarPorEtapa(e.Clave)))
+            .Where(e => e.Ordenes.Count > 0)
+            .ToList();
+        var activas = porEstado.SelectMany(e => e.Ordenes.Select(o => (e.Titulo, Orden: o))).ToList();
+        var coincidentes = filtro.Length == 0 ? activas : activas.Where(a =>
+            ContieneTexto(a.Orden.Mascota, filtro) || ContieneTexto(a.Orden.Propietario, filtro) ||
+            ContieneTexto(a.Orden.Medico, filtro) || ContieneTexto(a.Orden.Turno, filtro) ||
+            folios.GetValueOrDefault(a.Orden.IdOrden).ToString(CultureInfo.InvariantCulture) == filtro).ToList();
 
         var enlaces = new List<EnlaceNavegacionIaDto>();
         var modKardex = knowledgeCatalog.ObtenerPorRutaPermitida("kardex/ordenes", permisos);
@@ -2102,17 +2052,32 @@ public sealed class AsistenteIaToolsService(
         if (modKardex is not null) enlaces.Add(AsistenteIaKnowledgeCatalog.CrearEnlace(modKardex));
         if (modAdmision is not null && enlaces.Count < 2) enlaces.Add(AsistenteIaKnowledgeCatalog.CrearEnlace(modAdmision));
 
+        const int maxMostradas = 40;
         var payload = JsonSerializer.Serialize(new
         {
-            sucursalActiva = session.LocalidadDescripcion,
-            nota = mapa.Count == 0 && int.TryParse(filtro.TrimStart('#'), out _)
-                ? "Esta lista solo incluye órdenes recientes o activas. No digas que la orden no existe: llama a resumir_historial_paciente con numeroOrden."
+            sucursal = alcance.Nombre,
+            alcance = soloPropias ? "El rol médico ve sus órdenes, los procedimientos y la cola de hospitalización y cirugía." : null,
+            totalOrdenesActivas = activas.Select(a => a.Orden.IdOrden).Distinct().Count(),
+            cantidadPorEstado = porEstado.ToDictionary(e => e.Titulo, e => e.Ordenes.Count),
+            filtro = filtro.Length > 0 ? filtro : null,
+            coincidenConElFiltro = filtro.Length > 0 ? coincidentes.Select(a => a.Orden.IdOrden).Distinct().Count() : (int?)null,
+            nota = filtro.Length > 0 && coincidentes.Count == 0
+                ? "Ninguna orden activa coincide con el filtro, pero eso NO significa que no haya órdenes activas ni que la orden no exista: si es un número de orden, usa resumir_historial_paciente con numeroOrden."
                 : null,
-            totalActivasEnLaSucursal = recientesActivas.FirstOrDefault()?.Total ?? 0,
-            mostradas = mapa.Count,
-            aclaracion = "La lista incluye las órdenes de hoy y las activas más recientes. Si hay más activas de las mostradas, usa buscar_ordenes con soloAbiertas.",
-            ordenes = mapa.Values
-        }, JsonOptions);
+            mostradas = Math.Min(coincidentes.Count, maxMostradas),
+            ordenes = coincidentes.OrderByDescending(a => a.Orden.IdOrden).Take(maxMostradas).Select(a => new
+            {
+                orden = folios.GetValueOrDefault(a.Orden.IdOrden),
+                estado = a.Titulo,
+                fecha = a.Orden.Fecha.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                hora = a.Orden.Hora,
+                mascota = a.Orden.Mascota,
+                nhcl = a.Orden.Nhcl,
+                tutor = a.Orden.Propietario,
+                medico = a.Orden.Medico,
+                especialidad = a.Orden.Especialidad
+            })
+        }, JsonExpediente);
 
         return new ResultadoEjecucionToolIa(payload, enlaces);
     }
@@ -2131,6 +2096,8 @@ public sealed class AsistenteIaToolsService(
         var paciente = LeerTexto(args, "paciente");
         // Misma restricción que consultar_ordenes_activas: un médico solo ve en listas sus propias órdenes.
         bool soloPropias = session.TipoUser == 2 && !session.EsAdministrador;
+        var sucursal = ResolverSucursal(LeerTexto(args, "sucursal"), await ObtenerSucursalesPermitidasAsync(), todasPorDefecto: true);
+        if (sucursal.Error is not null) return RespuestaError(sucursal.Error);
         var sentido = masAntiguas ? "ASC" : "DESC";
         int limite = Math.Clamp(LeerInt(args, "limite") ?? 10, 1, 40);
         int pagina = Math.Clamp(LeerInt(args, "pagina") ?? 1, 1, 100_000);
@@ -2148,6 +2115,7 @@ public sealed class AsistenteIaToolsService(
             LEFT JOIN dbo.vt_usuarios r ON r.user_numero = o.ordenAten_IdUsuario
             LEFT JOIN dbo.vt_localidades s ON s.loc_id = o.ordenAten_idlocalidad
             WHERE o.ordenAten_id IN ({AlcanceEmpresaClinica.Ordenes})
+              AND (@Sucursal IS NULL OR o.ordenAten_idlocalidad = @Sucursal)
               AND ISNULL(o.ordenAten_estado, 'A') <> 'I'
               AND (@SoloAbiertas = 0 OR ISNULL(o.ordenAten_estado, 'A') IN ('A', 'E', 'P'))
               AND (@Alcance <> 'registradas_por_mi' OR o.ordenAten_IdUsuario = @UsuarioEmpresa)
@@ -2166,6 +2134,7 @@ public sealed class AsistenteIaToolsService(
             Saltar = (pagina - 1) * limite,
             SoloAbiertas = LeerBool(args, "soloAbiertas") == true ? 1 : 0,
             UsuarioEmpresa = session.IdUser,
+            Sucursal = sucursal.Id,
             Alcance = alcance,
             SoloPropias = soloPropias ? 1 : 0,
             Desde = desde,
@@ -2178,7 +2147,8 @@ public sealed class AsistenteIaToolsService(
             alcance = soloPropias ? $"{alcance} (el rol médico solo ve sus propias órdenes y los procedimientos)" : alcance,
             paciente = paciente.Length > 0 ? paciente : "todos",
             orden = masAntiguas ? "de la más antigua a la más reciente" : "de la más reciente a la más antigua",
-            nota = "Incluye las sucursales a las que el usuario tiene acceso. No incluye órdenes anuladas.",
+            sucursalConsultada = sucursal.Nombre,
+            nota = "No incluye órdenes anuladas.",
             pagina,
             // Sin filas en una página posterior no se conoce el total: no debe leerse como "cero órdenes".
             totalEncontradas = filas.Count > 0 ? filas[0].Total : pagina > 1 ? (int?)null : 0,
@@ -2201,6 +2171,56 @@ public sealed class AsistenteIaToolsService(
         }, JsonExpediente);
 
         return new ResultadoEjecucionToolIa(payload, []);
+    }
+
+    // Títulos de las pestañas de Recepción de órdenes. "Finalizado" no cuenta como activa.
+    private static readonly (string Clave, string Titulo)[] EtapasActivas =
+    [
+        ("ESPERA", "En espera"), ("TRIAJE", "En triaje"), ("ESPERA_CONSULTA", "En espera de consulta"), ("CONSULTA", "En consulta"),
+        ("QUIROFANO_PENDIENTE", "Para cirugía"), ("PRE_CIRUGIA", "Pre-cirugía"), ("CIRUGIA", "En cirugía"), ("RECUPERACION", "En recuperación"),
+        ("HOSP_PENDIENTE", "Para hospitalización"), ("HOSPITALIZACION", "En hospitalización 24h"), ("PRE_ALTA", "Pre-alta / Alta")
+    ];
+
+    private static bool ContieneTexto(string? valor, string buscado) => CultureInfo.InvariantCulture.CompareInfo.IndexOf(
+        valor ?? string.Empty, buscado, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
+
+    private static bool MismoTexto(string? a, string? b) => string.Compare(
+        a?.Trim(), b?.Trim(), CultureInfo.InvariantCulture, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) == 0;
+
+    /// <summary>Sucursales que un administrador puede consultar. Vacía para los demás roles.</summary>
+    private async Task<List<SucursalRow>> ObtenerSucursalesPermitidasAsync() => !session.EsAdministrador ? [] :
+        (await sql.QueryAsync<SucursalRow>($"""
+            SELECT s.loc_id AS Id, RTRIM(ISNULL(s.loc_descripcion, '')) AS Nombre
+            FROM dbo.vt_localidades s
+            WHERE s.loc_id IN ({AlcanceEmpresaClinica.Localidades})
+            ORDER BY s.loc_descripcion
+            """, new { UsuarioEmpresa = session.IdUser })).ToList();
+
+    /// <summary>
+    /// Solo los administradores consultan otras sucursales (Id null = todas). El resto queda limitado
+    /// a la sucursal en la que está trabajando, sin importar lo que pida la IA.
+    /// </summary>
+    private (int? Id, string Nombre, string? Error) ResolverSucursal(string pedida, List<SucursalRow> sucursales, bool todasPorDefecto)
+    {
+        bool pideTodas = pedida.Equals("todas", StringComparison.OrdinalIgnoreCase);
+        if (!session.EsAdministrador)
+        {
+            if (session.Localidad <= 0) return (-1, string.Empty, "No hay una sucursal activa en la sesión.");
+            return pedida.Length == 0 || MismoTexto(pedida, session.LocalidadDescripcion)
+                ? (session.Localidad, session.LocalidadDescripcion, null)
+                : (-1, string.Empty, $"Solo los administradores pueden consultar otras sucursales. El usuario puede consultar únicamente {session.LocalidadDescripcion}, donde está trabajando.");
+        }
+
+        if (pideTodas || (pedida.Length == 0 && (todasPorDefecto || session.Localidad <= 0)))
+            return (null, "Todas las sucursales", null);
+        if (pedida.Length == 0 || MismoTexto(pedida, session.LocalidadDescripcion))
+            return session.Localidad > 0 ? (session.Localidad, session.LocalidadDescripcion, null) : (null, "Todas las sucursales", null);
+
+        var coincidencias = sucursales.Where(s => MismoTexto(s.Nombre, pedida)).ToList();
+        if (coincidencias.Count == 0) coincidencias = sucursales.Where(s => ContieneTexto(s.Nombre, pedida)).ToList();
+        return coincidencias.Count == 1
+            ? (coincidencias[0].Id, coincidencias[0].Nombre, null)
+            : (-1, string.Empty, $"No se identificó la sucursal '{pedida}'. Disponibles: {string.Join(", ", sucursales.Select(s => s.Nombre))}.");
     }
 
     private bool TieneAlgunPermiso(PermisosNavegacion permisos, params string[] rutas) =>
@@ -2328,23 +2348,16 @@ public sealed class AsistenteIaToolsService(
         public string? Etapa { get; set; }
     }
 
-    private sealed class OrdenActivaResumenRow
+    private sealed class FolioOrdenRow
     {
-        public int Total { get; set; }
         public int IdOrden { get; set; }
-        public long FolioEmpresa { get; set; }
-        public string Turno { get; set; } = string.Empty;
-        public int Nhcl { get; set; }
-        public string Mascota { get; set; } = string.Empty;
-        public string Propietario { get; set; } = string.Empty;
-        public string Medico { get; set; } = string.Empty;
-        public string Especialidad { get; set; } = string.Empty;
-        public DateTime Fecha { get; set; }
-        public string Hora { get; set; } = string.Empty;
-        public string Etapa { get; set; } = string.Empty;
-        public string Estado { get; set; } = string.Empty;
-        public int TipoDespacho { get; set; }
-        public bool TieneHospitalizacionActiva { get; set; }
+        public long Folio { get; set; }
+    }
+
+    private sealed class SucursalRow
+    {
+        public int Id { get; set; }
+        public string Nombre { get; set; } = string.Empty;
     }
 
     private sealed class PacienteCitaRow
