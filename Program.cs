@@ -433,7 +433,7 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseWhen(
-    ctx => !app.Environment.IsDevelopment() || !ctx.Request.Path.StartsWithSegments("/api/movil"),
+    ctx => !ctx.Request.Path.StartsWithSegments("/api/movil"),
     branch => branch.UseHttpsRedirection());
 app.UseAntiforgery();
 app.UseAuthentication();
