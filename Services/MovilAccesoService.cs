@@ -680,14 +680,14 @@ public sealed class MovilAccesoService(
         string exprFechaPre = BuildCoalesce(
             tieneHosp ? "(SELECT TOP 1 i.fechaIngreso FROM dbo.hvt_ingresoHospitalizacion i WHERE i.idOrden = o.ordenAten_id AND ISNULL(i.estado, 'A') = 'A' ORDER BY i.id ASC)" : null,
             tienePreanestesia ? "(SELECT TOP 1 pr.fechaingreso FROM dbo.qvt_preanestesia pr WHERE pr.orden = o.ordenAten_id ORDER BY pr.idPreAnestesico DESC)" : null,
-            tieneCheckPre ? "(SELECT TOP 1 cp.fecha FROM dbo.qvt_checkpreoperatorio cp WHERE cp.idOrden = o.ordenAten_id ORDER BY cp.id DESC)" : null,
-            tieneVerif ? "(SELECT TOP 1 v.fecha FROM dbo.qvt_verificacion v WHERE v.fichamedr = o.ordenAten_id ORDER BY v.sec DESC)" : null
+            tieneCheckPre ? "(SELECT TOP 1 cp.fechar FROM dbo.qvt_checkpreoperatorio cp WHERE cp.fichamedr = o.ordenAten_id ORDER BY cp.id DESC)" : null,
+            tieneVerif ? "(SELECT TOP 1 v.fechar FROM dbo.qvt_verificacion v WHERE v.fichamedr = o.ordenAten_id ORDER BY v.id DESC)" : null
         );
 
         string exprFechaEnCir = BuildCoalesce(
             tieneProtocolo ? "(SELECT TOP 1 TRY_CAST(CONCAT(CONVERT(varchar(10), COALESCE(qp.fecha, o.ordenAten_fecha), 23), ' ', NULLIF(LTRIM(RTRIM(qp.horaInicio)), '')) AS datetime) FROM dbo.qvt_Protocolo qp WHERE qp.idOrden = o.ordenAten_id AND NULLIF(LTRIM(RTRIM(ISNULL(qp.horaInicio, ''))), '') IS NOT NULL ORDER BY qp.id DESC)" : null,
-            tieneMonAnest ? "(SELECT TOP 1 m.fecha_creacion FROM dbo.qvt_monitorizacion_anestesia m WHERE m.id_orden = o.ordenAten_id ORDER BY m.id DESC)" : null,
-            tieneRegAnest ? "(SELECT TOP 1 ra.fecha FROM dbo.qvt_RegistroAnestesia ra WHERE ra.idOrden = o.ordenAten_id ORDER BY ra.id DESC)" : null
+            tieneMonAnest ? "(SELECT TOP 1 m.fecha_actualizacion FROM dbo.qvt_monitorizacion_anestesia m WHERE m.id_orden = o.ordenAten_id ORDER BY m.id DESC)" : null,
+            tieneRegAnest ? "(SELECT TOP 1 COALESCE(ra.fechaRegistro, ra.fecha) FROM dbo.qvt_RegistroAnestesia ra WHERE ra.idOrden = o.ordenAten_id ORDER BY ra.idRegistro DESC)" : null
         );
 
         string exprFechaRec = BuildCoalesce(
