@@ -63,6 +63,22 @@ public sealed class MovilAccesoService(
                     CREATE UNIQUE INDEX UQ_vt_clientes_clinica_vinculo_ClienteEmpresa
                         ON dbo.vt_clientes_clinica_vinculo (PaCodigo, IdEmpresa);
                 END;
+                IF OBJECT_ID('dbo.vt_clientes_movil_notificaciones', 'U') IS NULL
+                BEGIN
+                    CREATE TABLE dbo.vt_clientes_movil_notificaciones (
+                        IdNotificacion INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                        IdVinculo INT NOT NULL,
+                        Nhcl INT NOT NULL,
+                        IdReferencia INT NOT NULL,
+                        ClaveEstado NVARCHAR(80) NOT NULL,
+                        Titulo NVARCHAR(160) NOT NULL,
+                        Mensaje NVARCHAR(400) NOT NULL,
+                        Leida BIT NOT NULL CONSTRAINT DF_vt_clientes_movil_notif_Leida DEFAULT (0),
+                        FechaCreacion DATETIME2 NOT NULL CONSTRAINT DF_vt_clientes_movil_notif_Fecha DEFAULT (GETDATE())
+                    );
+                    CREATE UNIQUE INDEX UQ_vt_clientes_movil_notificaciones_Estado
+                        ON dbo.vt_clientes_movil_notificaciones (IdVinculo, Nhcl, ClaveEstado);
+                END;
                 """;
             await db.ExecuteAsync(sql);
             _schemaListo = true;
@@ -458,6 +474,452 @@ public sealed class MovilAccesoService(
         return (true, vacunas);
     }
 
+    public async Task<(bool SesionValida, CirugiaSeguimientoMovilDto? Cirugia)> ObtenerCirugiaActivaMascotaAsync(
+        string token,
+        int idVinculo,
+        int nhcl)
+    {
+        var permitido = await PuedeVerMascotaAsync(token, idVinculo, nhcl);
+        if (permitido is null) return (false, null);
+        if (permitido == false) return (true, null);
+
+        await EnsureSchemaAsync();
+
+        int idEmpresa = await db.ExecuteScalarAsync<int>(
+            "SELECT ISNULL(IdEmpresa, 0) FROM dbo.vt_clientes_movil_vinculo WHERE IdVinculo = @IdVinculo AND Estado = 'A';",
+            new { IdVinculo = idVinculo });
+        if (idEmpresa <= 0) return (true, null);
+
+        var row = await ConsultarCirugiaActivaAsync(nhcl, idEmpresa);
+        if (row is null)
+        {
+            await RegistrarFinalizacionCirugiaSiAplicaAsync(idVinculo, nhcl, idEmpresa);
+            return (true, null);
+        }
+
+        string estadoClave;
+        string estadoEtiqueta;
+        if (string.Equals(row.EtapaOrden, "Recuperacion", StringComparison.OrdinalIgnoreCase)
+            || row.FechaEnRecuperacion.HasValue)
+        {
+            estadoClave = "EN_RECUPERACION";
+            estadoEtiqueta = "En recuperación";
+        }
+        else if (row.FechaEnCirugia.HasValue)
+        {
+            estadoClave = "EN_CIRUGIA";
+            estadoEtiqueta = "En cirugía";
+        }
+        else if (row.FechaPreCirugia.HasValue)
+        {
+            estadoClave = "PRE_CIRUGIA";
+            estadoEtiqueta = "Pre cirugía";
+        }
+        else
+        {
+            estadoClave = "PARA_CIRUGIA";
+            estadoEtiqueta = "Para cirugía";
+        }
+
+        var fechaPara = row.FechaParaCirugia ?? row.FechaCirugia;
+        var fechaPre = row.FechaPreCirugia;
+        var fechaEn = row.FechaEnCirugia;
+        var fechaRec = row.FechaEnRecuperacion;
+
+        var etapas = new List<EtapaCirugiaMovilDto>
+        {
+            new(
+                "PARA_CIRUGIA",
+                "Para cirugía",
+                "Preparación y confirmación de la cirugía.",
+                estadoClave == "PARA_CIRUGIA" ? "en_proceso" : "completado",
+                FormatearFechaHoraCorta(fechaPara)),
+            new(
+                "PRE_CIRUGIA",
+                "Pre cirugía",
+                "Evaluación preoperatoria y alistamiento.",
+                estadoClave == "PRE_CIRUGIA"
+                    ? "en_proceso"
+                    : (estadoClave is "EN_CIRUGIA" or "EN_RECUPERACION" ? "completado" : "pendiente"),
+                estadoClave is "EN_CIRUGIA" or "EN_RECUPERACION" ? FormatearFechaHoraCorta(fechaPre ?? fechaPara) : FormatearFechaHoraCorta(fechaPre)),
+            new(
+                "EN_CIRUGIA",
+                "En cirugía",
+                "Procedimiento en curso.",
+                estadoClave == "EN_CIRUGIA"
+                    ? "en_proceso"
+                    : (estadoClave == "EN_RECUPERACION" ? "completado" : "pendiente"),
+                estadoClave == "EN_RECUPERACION" ? FormatearFechaHoraCorta(fechaEn ?? fechaPre ?? fechaPara) : FormatearFechaHoraCorta(fechaEn)),
+            new(
+                "EN_RECUPERACION",
+                "En recuperación",
+                "Cuidados postoperatorios y observación.",
+                estadoClave == "EN_RECUPERACION" ? "en_proceso" : "pendiente",
+                FormatearFechaHoraCorta(fechaRec))
+        };
+
+        int idRef = row.IdCirugia > 0 ? row.IdCirugia : row.IdOrden;
+        string nombreMascota = string.IsNullOrWhiteSpace(row.NombreMascota) ? "Tu mascota" : row.NombreMascota.Trim();
+        string procedimiento = string.IsNullOrWhiteSpace(row.Procedimiento) ? "Procedimiento quirúrgico" : row.Procedimiento.Trim();
+        string medico = string.IsNullOrWhiteSpace(row.Medico) ? "Por asignar" : row.Medico.Trim();
+        string tiempoEstimado = FormatearTiempoEstimado(row.HoraInicio, row.HoraFin, row.DuracionMinutos);
+        string fechaCirugiaTexto = FormatearFechaCorta(row.FechaCirugia ?? fechaPara ?? DateTime.Today);
+
+        await RegistrarNotificacionCirugiaAsync(
+            idVinculo,
+            nhcl,
+            idRef,
+            $"CIR_{idRef}_{estadoClave}",
+            $"Cirugía · {estadoEtiqueta}",
+            $"{nombreMascota} ({procedimiento}) se encuentra en estado: {estadoEtiqueta}.");
+
+        var dto = new CirugiaSeguimientoMovilDto(
+            row.IdCirugia,
+            row.IdOrden,
+            estadoClave,
+            estadoEtiqueta,
+            fechaCirugiaTexto,
+            procedimiento,
+            medico,
+            tiempoEstimado,
+            row.Observaciones.Trim(),
+            etapas);
+
+        return (true, dto);
+    }
+
+    public async Task<(bool SesionValida, List<NotificacionMovilDto>? Notificaciones)> ObtenerNotificacionesAsync(
+        string token,
+        int idVinculo)
+    {
+        if (await ObtenerCuentaAutorizadaAsync(token) is not int idAcceso) return (false, null);
+        await EnsureSchemaAsync();
+
+        bool vinculoValido = await db.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*) FROM dbo.vt_clientes_movil_vinculo WHERE IdVinculo = @IdVinculo AND IdAcceso = @IdAcceso AND Estado = 'A';",
+            new { IdVinculo = idVinculo, IdAcceso = idAcceso }) > 0;
+        if (!vinculoValido) return (true, null);
+
+        var items = (await db.QueryAsync<NotificacionMovilDto>(
+            """
+            SELECT TOP (40)
+                n.IdNotificacion AS Id,
+                n.Nhcl,
+                n.IdReferencia,
+                n.ClaveEstado,
+                n.Titulo,
+                n.Mensaje,
+                n.Leida,
+                CONVERT(VARCHAR(16), n.FechaCreacion, 120) AS FechaTexto
+            FROM dbo.vt_clientes_movil_notificaciones n
+            WHERE n.IdVinculo = @IdVinculo
+            ORDER BY n.FechaCreacion DESC, n.IdNotificacion DESC;
+            """,
+            new { IdVinculo = idVinculo })).ToList();
+
+        return (true, items);
+    }
+
+    public async Task<bool?> MarcarNotificacionLeidaAsync(string token, int idVinculo, int idNotificacion)
+    {
+        if (await ObtenerCuentaAutorizadaAsync(token) is not int idAcceso) return null;
+        await EnsureSchemaAsync();
+
+        bool vinculoValido = await db.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*) FROM dbo.vt_clientes_movil_vinculo WHERE IdVinculo = @IdVinculo AND IdAcceso = @IdAcceso AND Estado = 'A';",
+            new { IdVinculo = idVinculo, IdAcceso = idAcceso }) > 0;
+        if (!vinculoValido) return false;
+
+        await db.ExecuteAsync(
+            "UPDATE dbo.vt_clientes_movil_notificaciones SET Leida = 1 WHERE IdNotificacion = @IdNotificacion AND IdVinculo = @IdVinculo;",
+            new { IdNotificacion = idNotificacion, IdVinculo = idVinculo });
+        return true;
+    }
+
+    public async Task<bool?> MarcarTodasNotificacionesLeidasAsync(string token, int idVinculo)
+    {
+        if (await ObtenerCuentaAutorizadaAsync(token) is not int idAcceso) return null;
+        await EnsureSchemaAsync();
+
+        bool vinculoValido = await db.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*) FROM dbo.vt_clientes_movil_vinculo WHERE IdVinculo = @IdVinculo AND IdAcceso = @IdAcceso AND Estado = 'A';",
+            new { IdVinculo = idVinculo, IdAcceso = idAcceso }) > 0;
+        if (!vinculoValido) return false;
+
+        await db.ExecuteAsync(
+            "UPDATE dbo.vt_clientes_movil_notificaciones SET Leida = 1 WHERE IdVinculo = @IdVinculo AND Leida = 0;",
+            new { IdVinculo = idVinculo });
+        return true;
+    }
+
+    private async Task<CirugiaActivaRow?> ConsultarCirugiaActivaAsync(int nhcl, int idEmpresa)
+    {
+        bool tieneCalendario = await db.ExecuteScalarAsync<int>(
+            "SELECT CASE WHEN OBJECT_ID('dbo.qvt_calendario_cirugias', 'U') IS NOT NULL THEN 1 ELSE 0 END") == 1;
+        bool tienePreanestesia = await db.ExecuteScalarAsync<int>(
+            "SELECT CASE WHEN OBJECT_ID('dbo.qvt_preanestesia', 'U') IS NOT NULL THEN 1 ELSE 0 END") == 1;
+        bool tieneCheckPre = await db.ExecuteScalarAsync<int>(
+            "SELECT CASE WHEN OBJECT_ID('dbo.qvt_checkpreoperatorio', 'U') IS NOT NULL THEN 1 ELSE 0 END") == 1;
+        bool tieneVerif = await db.ExecuteScalarAsync<int>(
+            "SELECT CASE WHEN OBJECT_ID('dbo.qvt_verificacion', 'U') IS NOT NULL THEN 1 ELSE 0 END") == 1;
+        bool tieneProtocolo = await db.ExecuteScalarAsync<int>(
+            "SELECT CASE WHEN OBJECT_ID('dbo.qvt_Protocolo', 'U') IS NOT NULL THEN 1 ELSE 0 END") == 1;
+        bool tieneMonAnest = await db.ExecuteScalarAsync<int>(
+            "SELECT CASE WHEN OBJECT_ID('dbo.qvt_monitorizacion_anestesia', 'U') IS NOT NULL THEN 1 ELSE 0 END") == 1;
+        bool tieneRegAnest = await db.ExecuteScalarAsync<int>(
+            "SELECT CASE WHEN OBJECT_ID('dbo.qvt_RegistroAnestesia', 'U') IS NOT NULL THEN 1 ELSE 0 END") == 1;
+        bool tieneHosp = await db.ExecuteScalarAsync<int>(
+            "SELECT CASE WHEN OBJECT_ID('dbo.hvt_ingresoHospitalizacion', 'U') IS NOT NULL THEN 1 ELSE 0 END") == 1;
+        bool tieneAlta = await db.ExecuteScalarAsync<int>(
+            "SELECT CASE WHEN OBJECT_ID('dbo.qvt_formulario_alta', 'U') IS NOT NULL THEN 1 ELSE 0 END") == 1;
+        bool tieneObsRec = await db.ExecuteScalarAsync<int>(
+            "SELECT CASE WHEN OBJECT_ID('dbo.qvt_observaciones_recuperacion', 'U') IS NOT NULL THEN 1 ELSE 0 END") == 1;
+        bool tieneOrdenesCir = await db.ExecuteScalarAsync<int>(
+            "SELECT CASE WHEN OBJECT_ID('dbo.vt_cirugia_ordenes', 'U') IS NOT NULL THEN 1 ELSE 0 END") == 1;
+
+        string exprFechaPre = BuildCoalesce(
+            tieneHosp ? "(SELECT TOP 1 i.fechaIngreso FROM dbo.hvt_ingresoHospitalizacion i WHERE i.idOrden = o.ordenAten_id AND ISNULL(i.estado, 'A') = 'A' ORDER BY i.id ASC)" : null,
+            tienePreanestesia ? "(SELECT TOP 1 pr.fechaingreso FROM dbo.qvt_preanestesia pr WHERE pr.orden = o.ordenAten_id ORDER BY pr.idPreAnestesico DESC)" : null,
+            tieneCheckPre ? "(SELECT TOP 1 cp.fecha FROM dbo.qvt_checkpreoperatorio cp WHERE cp.idOrden = o.ordenAten_id ORDER BY cp.id DESC)" : null,
+            tieneVerif ? "(SELECT TOP 1 v.fecha FROM dbo.qvt_verificacion v WHERE v.fichamedr = o.ordenAten_id ORDER BY v.sec DESC)" : null
+        );
+
+        string exprFechaEnCir = BuildCoalesce(
+            tieneProtocolo ? "(SELECT TOP 1 TRY_CAST(CONCAT(CONVERT(varchar(10), COALESCE(qp.fecha, o.ordenAten_fecha), 23), ' ', NULLIF(LTRIM(RTRIM(qp.horaInicio)), '')) AS datetime) FROM dbo.qvt_Protocolo qp WHERE qp.idOrden = o.ordenAten_id AND NULLIF(LTRIM(RTRIM(ISNULL(qp.horaInicio, ''))), '') IS NOT NULL ORDER BY qp.id DESC)" : null,
+            tieneMonAnest ? "(SELECT TOP 1 m.fecha_creacion FROM dbo.qvt_monitorizacion_anestesia m WHERE m.id_orden = o.ordenAten_id ORDER BY m.id DESC)" : null,
+            tieneRegAnest ? "(SELECT TOP 1 ra.fecha FROM dbo.qvt_RegistroAnestesia ra WHERE ra.idOrden = o.ordenAten_id ORDER BY ra.id DESC)" : null
+        );
+
+        string exprFechaRec = BuildCoalesce(
+            "o.ordenAten_fechaInicioRecuperacion",
+            tieneProtocolo ? "(SELECT TOP 1 TRY_CAST(CONCAT(CONVERT(varchar(10), COALESCE(qp.fecha, o.ordenAten_fecha), 23), ' ', NULLIF(LTRIM(RTRIM(qp.horaFin)), '')) AS datetime) FROM dbo.qvt_Protocolo qp WHERE qp.idOrden = o.ordenAten_id AND NULLIF(LTRIM(RTRIM(ISNULL(qp.horaFin, ''))), '') IS NOT NULL ORDER BY qp.id DESC)" : null
+        );
+
+        string exprDuracion = tieneProtocolo
+            ? "(SELECT TOP 1 ISNULL(qp.duracionMinutos, 0) FROM dbo.qvt_Protocolo qp WHERE qp.idOrden = o.ordenAten_id ORDER BY qp.id DESC)"
+            : "0";
+
+        string exprObs = BuildCoalesce(
+            tieneObsRec ? "(SELECT TOP 1 RTRIM(ISNULL(ob.observacion, '')) FROM dbo.qvt_observaciones_recuperacion ob WHERE ob.idOrden = o.ordenAten_id AND ISNULL(ob.estado, 'A') = 'A' AND NULLIF(LTRIM(RTRIM(ob.observacion)), '') IS NOT NULL ORDER BY ob.id DESC)" : null,
+            tieneOrdenesCir ? "(SELECT TOP 1 RTRIM(ISNULL(co.cirO_observaciones, '')) FROM dbo.vt_cirugia_ordenes co WHERE co.cirO_id_orden = o.ordenAten_id AND ISNULL(co.cirO_estado, '') <> 'ANULADA' AND NULLIF(LTRIM(RTRIM(co.cirO_observaciones)), '') IS NOT NULL ORDER BY co.sec DESC)" : null,
+            "''"
+        );
+
+        string filtroNoAlta = tieneAlta
+            ? "AND NOT EXISTS (SELECT 1 FROM dbo.qvt_formulario_alta fa WHERE fa.idOrden = o.ordenAten_id)"
+            : string.Empty;
+
+        if (tieneCalendario)
+        {
+            string sqlCal = $"""
+                SELECT TOP (1)
+                    c.sec AS IdCirugia,
+                    ISNULL(c.id_orden, 0) AS IdOrden,
+                    RTRIM(ISNULL(p.mas_nombre, c.nompaciente)) AS NombreMascota,
+                    RTRIM(ISNULL(c.nomprocedimiento, '')) AS Procedimiento,
+                    RTRIM(ISNULL(NULLIF(c.nommedico, ''), ISNULL(u.user_nombre, ''))) AS Medico,
+                    c.fechacirugia AS FechaCirugia,
+                    RTRIM(ISNULL(c.horainicio, '')) AS HoraInicio,
+                    RTRIM(ISNULL(c.horafinalizacion, '')) AS HoraFin,
+                    ISNULL({exprDuracion}, 0) AS DuracionMinutos,
+                    RTRIM(ISNULL(o.ordenAten_etapa, '')) AS EtapaOrden,
+                    COALESCE(
+                        TRY_CAST(CONCAT(CONVERT(varchar(10), o.ordenAten_fecha, 23), ' ', NULLIF(LTRIM(RTRIM(CONVERT(varchar(20), o.ordenAten_hora))), '')) AS datetime),
+                        o.ordenAten_fecha,
+                        TRY_CAST(CONCAT(CONVERT(varchar(10), c.fechacirugia, 23), ' ', NULLIF(LTRIM(RTRIM(c.horainicio)), '')) AS datetime),
+                        c.fechacirugia
+                    ) AS FechaParaCirugia,
+                    CASE WHEN ISNULL(c.id_orden, 0) > 0 THEN {exprFechaPre} ELSE NULL END AS FechaPreCirugia,
+                    CASE WHEN ISNULL(c.id_orden, 0) > 0 THEN {exprFechaEnCir} ELSE NULL END AS FechaEnCirugia,
+                    CASE WHEN ISNULL(c.id_orden, 0) > 0 THEN {exprFechaRec} ELSE NULL END AS FechaEnRecuperacion,
+                    CASE WHEN ISNULL(c.id_orden, 0) > 0 THEN ISNULL({exprObs}, '') ELSE '' END AS Observaciones
+                FROM dbo.qvt_calendario_cirugias c
+                INNER JOIN dbo.vt_pacientes p ON p.mas_nhcl = c.nhcl
+                LEFT JOIN dbo.vt_localidades loc ON loc.loc_id = c.localidad
+                LEFT JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id = c.id_orden
+                LEFT JOIN dbo.vt_usuarios u ON u.user_numero = COALESCE(NULLIF(c.codmed, 0), o.ordenAten_idMedico)
+                WHERE c.nhcl = @Nhcl
+                  AND ISNULL(c.estado, 'A') = 'A'
+                  AND (loc.idEmpresa = @IdEmpresa OR o.idEmpresa = @IdEmpresa OR (loc.idEmpresa IS NULL AND p.idEmpresa = @IdEmpresa))
+                  AND (
+                      (ISNULL(c.id_orden, 0) = 0 AND CAST(c.fechacirugia AS DATE) >= DATEADD(day, -7, CAST(GETDATE() AS DATE)))
+                      OR (
+                          ISNULL(c.id_orden, 0) > 0
+                          AND ISNULL(o.ordenAten_estado, 'A') NOT IN ('I', 'T')
+                          AND ISNULL(o.cierrehospi, 'N') <> 'S'
+                          AND o.ordenAten_fechaFinRecuperacion IS NULL
+                          {filtroNoAlta}
+                      )
+                  )
+                ORDER BY c.fechacirugia DESC, c.sec DESC;
+                """;
+
+            var calRow = await db.QueryFirstOrDefaultAsync<CirugiaActivaRow>(sqlCal, new { Nhcl = nhcl, IdEmpresa = idEmpresa });
+            if (calRow is not null) return calRow;
+        }
+
+        string condReqCirHosp = tieneHosp
+            ? "OR EXISTS (SELECT 1 FROM dbo.hvt_ingresoHospitalizacion ing WHERE ing.idOrden = o.ordenAten_id AND ISNULL(ing.estado, 'A') = 'A' AND ISNULL(ing.reqCirugiaOverride, 0) = 1)"
+            : string.Empty;
+
+        string exprProcOrden = tieneOrdenesCir
+            ? "COALESCE((SELECT TOP 1 NULLIF(RTRIM(co.cirO_descripcion), '') FROM dbo.vt_cirugia_ordenes co WHERE co.cirO_id_orden = o.ordenAten_id AND ISNULL(co.cirO_estado, '') <> 'ANULADA' ORDER BY co.sec DESC), 'Procedimiento quirúrgico')"
+            : "'Procedimiento quirúrgico'";
+
+        string sqlOrden = $"""
+            SELECT TOP (1)
+                0 AS IdCirugia,
+                o.ordenAten_id AS IdOrden,
+                RTRIM(ISNULL(p.mas_nombre, '')) AS NombreMascota,
+                {exprProcOrden} AS Procedimiento,
+                RTRIM(ISNULL(u.user_nombre, '')) AS Medico,
+                o.ordenAten_fecha AS FechaCirugia,
+                '' AS HoraInicio,
+                '' AS HoraFin,
+                ISNULL({exprDuracion}, 0) AS DuracionMinutos,
+                RTRIM(ISNULL(o.ordenAten_etapa, '')) AS EtapaOrden,
+                COALESCE(
+                    TRY_CAST(CONCAT(CONVERT(varchar(10), o.ordenAten_fecha, 23), ' ', NULLIF(LTRIM(RTRIM(CONVERT(varchar(20), o.ordenAten_hora))), '')) AS datetime),
+                    o.ordenAten_fecha
+                ) AS FechaParaCirugia,
+                {exprFechaPre} AS FechaPreCirugia,
+                {exprFechaEnCir} AS FechaEnCirugia,
+                {exprFechaRec} AS FechaEnRecuperacion,
+                ISNULL({exprObs}, '') AS Observaciones
+            FROM dbo.vt_ordenAtencion o
+            INNER JOIN dbo.vt_pacientes p ON p.mas_nhcl = o.ordenAten_nhcl
+            LEFT JOIN dbo.vt_usuarios u ON u.user_numero = o.ordenAten_idMedico
+            WHERE o.ordenAten_nhcl = @Nhcl
+              AND ISNULL(o.ordenAten_estado, 'A') NOT IN ('I', 'T')
+              AND ISNULL(o.cierrehospi, 'N') <> 'S'
+              AND o.ordenAten_fechaFinRecuperacion IS NULL
+              {filtroNoAlta}
+              AND (o.idEmpresa = @IdEmpresa
+                   OR EXISTS (SELECT 1 FROM dbo.vt_localidades l WHERE l.loc_id = o.ordenAten_idlocalidad AND l.idEmpresa = @IdEmpresa))
+              AND (
+                  RTRIM(ISNULL(o.ordenAten_etapa, '')) IN ('Quirófano', 'Recuperacion')
+                  OR ISNULL(o.ordenAten_tipoConsulta, 0) = 3
+                  OR ISNULL(o.ordenAten_Despacho, 0) = 4
+                  OR EXISTS (SELECT 1 FROM dbo.vt_fichamedica fm WHERE fm.med_orden = o.ordenAten_id AND UPPER(RTRIM(ISNULL(fm.med_pregunta, 'N'))) = 'S')
+                  {condReqCirHosp}
+              )
+            ORDER BY o.ordenAten_id DESC;
+            """;
+
+        return await db.QueryFirstOrDefaultAsync<CirugiaActivaRow>(sqlOrden, new { Nhcl = nhcl, IdEmpresa = idEmpresa });
+    }
+
+    private async Task RegistrarNotificacionCirugiaAsync(
+        int idVinculo,
+        int nhcl,
+        int idReferencia,
+        string claveEstado,
+        string titulo,
+        string mensaje)
+    {
+        try
+        {
+            await db.ExecuteAsync(
+                """
+                IF NOT EXISTS (
+                    SELECT 1 FROM dbo.vt_clientes_movil_notificaciones
+                    WHERE IdVinculo = @IdVinculo AND Nhcl = @Nhcl AND ClaveEstado = @ClaveEstado
+                )
+                BEGIN
+                    INSERT INTO dbo.vt_clientes_movil_notificaciones (IdVinculo, Nhcl, IdReferencia, ClaveEstado, Titulo, Mensaje)
+                    VALUES (@IdVinculo, @Nhcl, @IdReferencia, @ClaveEstado, @Titulo, @Mensaje);
+                END;
+                """,
+                new { IdVinculo = idVinculo, Nhcl = nhcl, IdReferencia = idReferencia, ClaveEstado = claveEstado, Titulo = titulo, Mensaje = mensaje });
+        }
+        catch
+        {
+            // No bloquear la consulta de seguimiento si falla el registro de notificación.
+        }
+    }
+
+    private async Task RegistrarFinalizacionCirugiaSiAplicaAsync(int idVinculo, int nhcl, int idEmpresa)
+    {
+        try
+        {
+            var ultima = await db.QueryFirstOrDefaultAsync<(int IdOrden, string NombreMascota)?>(
+                """
+                SELECT TOP (1) o.ordenAten_id AS IdOrden, RTRIM(ISNULL(p.mas_nombre, 'Tu mascota')) AS NombreMascota
+                FROM dbo.vt_ordenAtencion o
+                INNER JOIN dbo.vt_pacientes p ON p.mas_nhcl = o.ordenAten_nhcl
+                WHERE o.ordenAten_nhcl = @Nhcl
+                  AND (o.idEmpresa = @IdEmpresa
+                       OR EXISTS (SELECT 1 FROM dbo.vt_localidades l WHERE l.loc_id = o.ordenAten_idlocalidad AND l.idEmpresa = @IdEmpresa))
+                  AND (o.ordenAten_fechaFinRecuperacion >= DATEADD(day, -2, GETDATE())
+                       OR o.ordenAten_fechaProcesado >= DATEADD(day, -2, GETDATE()))
+                  AND EXISTS (
+                      SELECT 1 FROM dbo.vt_clientes_movil_notificaciones n
+                      WHERE n.IdVinculo = @IdVinculo AND n.Nhcl = @Nhcl
+                        AND n.ClaveEstado LIKE 'CIR_%'
+                  )
+                ORDER BY o.ordenAten_id DESC;
+                """,
+                new { IdVinculo = idVinculo, Nhcl = nhcl, IdEmpresa = idEmpresa });
+
+            if (ultima is { IdOrden: > 0 } fin)
+            {
+                await RegistrarNotificacionCirugiaAsync(
+                    idVinculo,
+                    nhcl,
+                    fin.IdOrden,
+                    $"CIR_{fin.IdOrden}_FINALIZADA",
+                    "Cirugía · Proceso finalizado",
+                    $"{fin.NombreMascota} finalizó su proceso quirúrgico y de recuperación.");
+            }
+        }
+        catch { }
+    }
+
+    private static string BuildCoalesce(params string?[] candidates)
+    {
+        var valid = candidates.Where(c => !string.IsNullOrWhiteSpace(c)).ToArray();
+        return valid.Length switch
+        {
+            0 => "NULL",
+            1 => valid[0]!,
+            _ => $"COALESCE({string.Join(", ", valid)})"
+        };
+    }
+
+    private static string FormatearFechaCorta(DateTime fecha)
+    {
+        string[] meses = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+        return $"{fecha.Day:00} {meses[fecha.Month - 1]} {fecha.Year}";
+    }
+
+    private static string FormatearFechaHoraCorta(DateTime? fecha)
+    {
+        if (!fecha.HasValue) return string.Empty;
+        string[] meses = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+        return $"{fecha.Value.Day:00} {meses[fecha.Value.Month - 1]} · {fecha.Value:HH:mm}";
+    }
+
+    private static string FormatearTiempoEstimado(string? horaInicio, string? horaFin, int duracionMinutos)
+    {
+        int totalMin = duracionMinutos;
+        if (totalMin <= 0
+            && TimeSpan.TryParse(horaInicio, out var ini)
+            && TimeSpan.TryParse(horaFin, out var fin)
+            && fin > ini)
+        {
+            totalMin = (int)Math.Round((fin - ini).TotalMinutes);
+        }
+
+        if (totalMin <= 0) return "Por definir";
+        int horas = totalMin / 60;
+        int mins = totalMin % 60;
+        if (horas > 0 && mins > 0)
+            return $"{horas} {(horas == 1 ? "hora" : "horas")} {mins} minutos";
+        if (horas > 0)
+            return $"{horas} {(horas == 1 ? "hora" : "horas")}";
+        return $"{mins} minutos";
+    }
+
     public (string Ruta, string ContentType)? ObtenerFotoMascotaAutorizada(int idVinculo, int nhcl, string? tokenFoto)
     {
         if (string.IsNullOrWhiteSpace(tokenFoto)) return null;
@@ -704,6 +1166,25 @@ public sealed class MovilAccesoService(
         public bool Activo { get; set; }
     }
 
+    private sealed class CirugiaActivaRow
+    {
+        public int IdCirugia { get; set; }
+        public int IdOrden { get; set; }
+        public string NombreMascota { get; set; } = string.Empty;
+        public string Procedimiento { get; set; } = string.Empty;
+        public string Medico { get; set; } = string.Empty;
+        public DateTime? FechaCirugia { get; set; }
+        public string HoraInicio { get; set; } = string.Empty;
+        public string HoraFin { get; set; } = string.Empty;
+        public int DuracionMinutos { get; set; }
+        public string EtapaOrden { get; set; } = string.Empty;
+        public DateTime? FechaParaCirugia { get; set; }
+        public DateTime? FechaPreCirugia { get; set; }
+        public DateTime? FechaEnCirugia { get; set; }
+        public DateTime? FechaEnRecuperacion { get; set; }
+        public string Observaciones { get; set; } = string.Empty;
+    }
+
     private sealed class CuentaMovilConCliente
     {
         public int IdAcceso { get; set; }
@@ -729,3 +1210,24 @@ public sealed record FichaMovilDto(PropietarioMovilDto Propietario, List<Mascota
 public sealed record ClienteMovilDto(int PaCodigo, string Nombre, string Correo, string Cedula, string Movil);
 public sealed record ResultadoLoginMovil(bool Exito, string Mensaje, string? Token, bool RequiereCambioClave, ClienteMovilDto? Cliente);
 public sealed record VacunaMovilDto(int Id, string Nombre, string Tipo, string Fecha, string FechaRevacunacion, string Medico, string Observacion);
+public sealed record EtapaCirugiaMovilDto(string Clave, string Titulo, string Descripcion, string Estado, string FechaHoraTexto);
+public sealed record CirugiaSeguimientoMovilDto(
+    int IdCirugia,
+    int IdOrden,
+    string EstadoClave,
+    string EstadoEtiqueta,
+    string FechaCirugia,
+    string Procedimiento,
+    string MedicoResponsable,
+    string TiempoEstimado,
+    string Observaciones,
+    List<EtapaCirugiaMovilDto> Etapas);
+public sealed record NotificacionMovilDto(
+    int Id,
+    int Nhcl,
+    int IdReferencia,
+    string ClaveEstado,
+    string Titulo,
+    string Mensaje,
+    bool Leida,
+    string FechaTexto);

@@ -39,6 +39,42 @@ public sealed class MovilClinicasController(MovilAccesoService movilAcceso, IWeb
         return Ok(new { exito = true, mensaje = "OK", vacunas });
     }
 
+    [HttpGet("{idVinculo:int}/mascotas/{nhcl:int}/cirugia-activa")]
+    public async Task<IActionResult> CirugiaActiva(int idVinculo, int nhcl)
+    {
+        var (sesionValida, cirugia) = await movilAcceso.ObtenerCirugiaActivaMascotaAsync(LeerToken(), idVinculo, nhcl);
+        if (!sesionValida) return SesionInvalida();
+        return Ok(new { exito = true, mensaje = "OK", cirugia });
+    }
+
+    [HttpGet("{idVinculo:int}/notificaciones")]
+    public async Task<IActionResult> Notificaciones(int idVinculo)
+    {
+        var (sesionValida, notificaciones) = await movilAcceso.ObtenerNotificacionesAsync(LeerToken(), idVinculo);
+        if (!sesionValida) return SesionInvalida();
+        if (notificaciones is null)
+            return NotFound(new { exito = false, mensaje = "Ya no tienes acceso a este hospital." });
+        return Ok(new { exito = true, mensaje = "OK", notificaciones });
+    }
+
+    [HttpPost("{idVinculo:int}/notificaciones/{idNotificacion:int}/leer")]
+    public async Task<IActionResult> MarcarNotificacionLeida(int idVinculo, int idNotificacion)
+    {
+        var ok = await movilAcceso.MarcarNotificacionLeidaAsync(LeerToken(), idVinculo, idNotificacion);
+        if (ok is null) return SesionInvalida();
+        if (ok == false) return NotFound(new { exito = false, mensaje = "No tienes acceso a este hospital." });
+        return Ok(new { exito = true, mensaje = "OK" });
+    }
+
+    [HttpPost("{idVinculo:int}/notificaciones/leer-todas")]
+    public async Task<IActionResult> MarcarTodasNotificacionesLeidas(int idVinculo)
+    {
+        var ok = await movilAcceso.MarcarTodasNotificacionesLeidasAsync(LeerToken(), idVinculo);
+        if (ok is null) return SesionInvalida();
+        if (ok == false) return NotFound(new { exito = false, mensaje = "No tienes acceso a este hospital." });
+        return Ok(new { exito = true, mensaje = "OK" });
+    }
+
     // Mismo directorio que usa /pacientes-fotos en la web, con token firmado o sesión móvil.
     [HttpGet("{idVinculo:int}/mascotas/{idMascota:int}/foto")]
     public async Task<IActionResult> Foto(int idVinculo, int idMascota, [FromQuery] string? t)
