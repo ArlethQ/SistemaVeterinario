@@ -101,19 +101,23 @@ public sealed class AsistenteIaToolsService(
         new OpenAiToolDefinition
         {
             Name = "consultar_citas_agenda",
-            Description = "Consulta las citas médicas agendadas en la empresa y sucursal activa dentro de un rango de fechas, incluyendo modalidad (Presencial, En línea, A domicilio), médico y estado.",
+            Description = "Consulta las citas médicas de la sucursal activa, de cualquier época, incluyendo modalidad (Presencial, En línea, A domicilio), médico y estado.",
             ParametersSchema = OpenAiClientService.ParseSchema("""
                 {
                   "type": "object",
                   "properties": {
                     "fechaInicio": {
                       "type": "string",
-                      "description": "Fecha inicial en formato YYYY-MM-DD. Si se omite, usa la fecha de hoy."
+                      "description": "Fecha inicial en formato YYYY-MM-DD. Si se omiten ambas fechas, usa hoy, o todo el historial si envías paciente o todoElHistorial."
                     },
                     "fechaFin": {
                       "type": "string",
                       "description": "Fecha final en formato YYYY-MM-DD. Si se omite, usa la misma fecha inicial."
-                    }
+                    },
+                    "paciente": { "type": "string", "description": "Nombre de la mascota o del tutor, para ver solo sus citas." },
+                    "todoElHistorial": { "type": "boolean", "description": "true para buscar en todas las fechas, por ejemplo la primera cita registrada o cuántas hay en total." },
+                    "ordenarPor": { "type": "string", "enum": ["mas_antiguas", "mas_recientes"], "description": "Por defecto 'mas_antiguas' (orden cronológico)." },
+                    "pagina": { "type": "integer", "description": "Página de 25 citas, desde 1." }
                   }
                 }
                 """)
@@ -121,7 +125,7 @@ public sealed class AsistenteIaToolsService(
         new OpenAiToolDefinition
         {
             Name = "consultar_ordenes_activas",
-            Description = "Consulta las órdenes de atención recientes o activas de la empresa y sucursal activa, con su etapa actual, médico, especialidad y estado de hospitalización.",
+            Description = "Lista las órdenes de atención recientes o activas de la sucursal activa, con su etapa actual, médico, especialidad y estado de hospitalización. NO sirve para ver una orden concreta por su número ni lo que se recetó en ella: para eso usa resumir_historial_paciente con numeroOrden.",
             ParametersSchema = OpenAiClientService.ParseSchema("""
                 {
                   "type": "object",
@@ -137,18 +141,57 @@ public sealed class AsistenteIaToolsService(
 
         new OpenAiToolDefinition
         {
+            Name = "buscar_ordenes",
+            Description = "Busca en TODO el historial de órdenes de atención de las sucursales del usuario, de cualquier paciente, fecha y estado: la primera o la última orden, cuántas hay, las de un período o las que registró o atendió el propio usuario. Úsala para preguntas generales sobre órdenes que no se limitan a un paciente.",
+            ParametersSchema = OpenAiClientService.ParseSchema("""
+                {
+                  "type": "object",
+                  "properties": {
+                    "alcance": {
+                      "type": "string",
+                      "enum": ["todas", "registradas_por_mi", "atendidas_por_mi"],
+                      "description": "'registradas_por_mi': las que creó el usuario ('que registré', 'que creé'). 'atendidas_por_mi': en las que es el médico ('que atendí'). 'todas': cualquiera. Por defecto 'todas'."
+                    },
+                    "ordenarPor": {
+                      "type": "string",
+                      "enum": ["mas_antiguas", "mas_recientes"],
+                      "description": "'mas_antiguas' para la primera orden; 'mas_recientes' para la última. Por defecto 'mas_recientes'."
+                    },
+                    "paciente": { "type": "string", "description": "Nombre de la mascota o del tutor, solo si el usuario quiere limitarlo a uno." },
+                    "fechaInicio": { "type": "string", "description": "Desde esta fecha, YYYY-MM-DD. Opcional." },
+                    "fechaFin": { "type": "string", "description": "Hasta esta fecha inclusive, YYYY-MM-DD. Opcional." },
+                    "limite": { "type": "integer", "description": "Cuántas órdenes devolver, de 1 a 40. Por defecto 10; usa 1 para 'la primera' o 'la última'." },
+                    "pagina": { "type": "integer", "description": "Página de resultados, desde 1. Úsala para seguir viendo más órdenes." },
+                    "soloAbiertas": { "type": "boolean", "description": "true para limitarla a órdenes sin terminar." }
+                  }
+                }
+                """)
+        },
+        new OpenAiToolDefinition
+        {
             Name = "resumir_historial_paciente",
-            Description = "Obtiene el expediente clínico registrado de UN paciente (consultas, evoluciones, diagnósticos, medicamentos, vacunas, exámenes, antecedentes y advertencias) para resumirlo o responder preguntas sobre su historial. Solo lectura. Necesita el NHCL: si no lo conoces, búscalo antes con buscar_paciente_o_tutor.",
+            Description = "Obtiene el expediente clínico registrado de UN paciente (consultas, órdenes con lo recetado, cantidades, indicaciones, entrega, exámenes y procedimientos solicitados, evoluciones, diagnósticos, vacunas, antecedentes y advertencias) para resumirlo o responder preguntas sobre su historial. Solo lectura. Si el usuario menciona un NÚMERO DE ORDEN (ej. 'qué le mandé en la orden 53526'), envía numeroOrden directamente: encuentra cualquier orden, antigua o ya procesada, sin necesitar el paciente. Incluye una línea de tiempo con todas sus órdenes desde la primera; el detalle es de las más recientes, salvo que pidas un período con fechaInicio y fechaFin. Si no hay número de orden, envía el NHCL; si no lo conoces, búscalo antes con buscar_paciente_o_tutor.",
             ParametersSchema = OpenAiClientService.ParseSchema("""
                 {
                   "type": "object",
                   "properties": {
                     "nhcl": {
                       "type": "integer",
-                      "description": "Número de historia clínica (NHCL) del paciente."
+                      "description": "Número de historia clínica (NHCL) del paciente. No hace falta si envías numeroOrden."
+                    },
+                    "numeroOrden": {
+                      "type": "integer",
+                      "description": "Número de la orden de atención tal como aparece en pantalla, sin '#' (ej. 53526)."
+                    },
+                    "fechaInicio": {
+                      "type": "string",
+                      "description": "Opcional, YYYY-MM-DD. Trae el detalle desde esta fecha; úsala para épocas antiguas del historial."
+                    },
+                    "fechaFin": {
+                      "type": "string",
+                      "description": "Opcional, YYYY-MM-DD. Trae el detalle hasta esta fecha inclusive."
                     }
-                  },
-                  "required": ["nhcl"]
+                  }
                 }
                 """)
         },
@@ -364,6 +407,7 @@ public sealed class AsistenteIaToolsService(
                 "consultar_catalogo_productos_servicios" => await EjecutarConsultarCatalogoAsync(root, idEmpresa, permisos, cancellationToken),
                 "consultar_citas_agenda" => await EjecutarConsultarCitasAsync(root, permisos),
                 "consultar_ordenes_activas" => await EjecutarConsultarOrdenesAsync(root, idEmpresa, permisos),
+                "buscar_ordenes" => await EjecutarBuscarOrdenesAsync(root, permisos),
                 "resumir_historial_paciente" => await EjecutarResumirHistorialAsync(root, permisos),
                 "proponer_crear_producto" => await ProponerCrearProductoAsync(root, permisos),
                 "proponer_crear_servicio" => await ProponerCrearServicioAsync(root, permisos),
@@ -1592,7 +1636,8 @@ public sealed class AsistenteIaToolsService(
         if (string.IsNullOrWhiteSpace(texto))
             return RespuestaError("Indica el nombre de la mascota, apellido del tutor, cédula o NHCL para realizar la búsqueda.");
 
-        var mascotas = (await admisionService.BuscarMascotasAsync(texto)).Take(10).ToList();
+        var coincidencias = await admisionService.BuscarMascotasAsync(texto);
+        var mascotas = coincidencias.Take(10).ToList();
         var tutores = mascotas.Count < 5
             ? (await admisionService.BuscarClientesAsync(texto)).Take(5).ToList()
             : [];
@@ -1656,7 +1701,10 @@ public sealed class AsistenteIaToolsService(
             nota = enlaces.Count > 0
                 ? "La interfaz ya muestra un botón por cada paciente para abrir su expediente. No escribas URLs ni enlaces."
                 : null,
-            totalPacientes = pacientesDto.Count,
+            totalPacientes = coincidencias.Count >= 100 ? "100 o más" : coincidencias.Count.ToString(CultureInfo.InvariantCulture),
+            aclaracion = coincidencias.Count > pacientesDto.Count
+                ? "Se muestran los 10 pacientes registrados más recientemente. Para llegar a uno anterior, busca por nombre más exacto, tutor, cédula o NHCL."
+                : null,
             pacientes = pacientesDto,
             tutores = tutores.Select(t => new
             {
@@ -1678,10 +1726,22 @@ public sealed class AsistenteIaToolsService(
             return RespuestaSinPermiso("Tu rol actual no tiene permiso para consultar el historial clínico de los pacientes.");
 
         var nhcl = LeerInt(args, "nhcl") ?? 0;
+        int? idOrden = null;
+        if (LeerInt(args, "numeroOrden") is > 0 and var numeroOrden)
+        {
+            // La orden manda: si el modelo envió además un NHCL, se usa el paciente real de la orden.
+            if (await expedienteService.BuscarOrdenAsync(numeroOrden) is not { } orden)
+                return RespuestaError($"No existe la orden {numeroOrden} en las sucursales a las que tienes acceso.");
+            (idOrden, nhcl) = (orden.IdOrden, orden.Nhcl);
+        }
         if (nhcl <= 0)
-            return RespuestaError("Indica el NHCL del paciente.");
+            return RespuestaError("Indica el NHCL del paciente o el número de la orden.");
 
-        var expediente = await expedienteService.ObtenerAsync(nhcl);
+        if (!LeerFecha(LeerTexto(args, "fechaInicio"), out var desde) || !LeerFecha(LeerTexto(args, "fechaFin"), out var hasta))
+            return RespuestaError("Las fechas deben tener el formato YYYY-MM-DD.");
+        if (hasta < desde) (desde, hasta) = (hasta, desde);
+
+        var expediente = await expedienteService.ObtenerAsync(nhcl, idOrden, desde, hasta);
         if (expediente is not { } exp)
             return RespuestaError("No se encontró ese paciente en la empresa activa.");
 
@@ -1861,19 +1921,31 @@ public sealed class AsistenteIaToolsService(
             return RespuestaSinPermiso("Tu rol actual no tiene permiso para consultar la agenda de citas.");
 
         var hoyClinica = DateTime.UtcNow.AddHours(-5).Date;
-        var desde = ParsearFecha(LeerTexto(args, "fechaInicio")) ?? hoyClinica;
-        var hasta = ParsearFecha(LeerTexto(args, "fechaFin")) ?? desde;
+        if (!LeerFecha(LeerTexto(args, "fechaInicio"), out var fechaInicio) || !LeerFecha(LeerTexto(args, "fechaFin"), out var fechaFin))
+            return RespuestaError("Las fechas deben tener el formato YYYY-MM-DD.");
 
+        const int citasPorPagina = 25;
+        var paciente = LeerTexto(args, "paciente");
+        int pagina = Math.Clamp(LeerInt(args, "pagina") ?? 1, 1, 100_000);
+        bool sinFechas = fechaInicio is null && fechaFin is null;
+        bool todoElHistorial = sinFechas && (paciente.Length > 0 || LeerBool(args, "todoElHistorial") == true);
+        var desde = todoElHistorial ? new DateTime(1900, 1, 1) : fechaInicio ?? fechaFin ?? hoyClinica;
+        var hasta = todoElHistorial ? new DateTime(2100, 1, 1) : fechaFin ?? desde;
         if (hasta < desde) (desde, hasta) = (hasta, desde);
-        if ((hasta - desde).TotalDays > 31)
-            hasta = desde.AddDays(31);
 
         int? localidadFiltro = session.Localidad > 0 ? session.Localidad : null;
         var citas = await admisionService.ObtenerCitasPorFechaAsync(desde, hasta, idMedico: 0, idLocalidad: localidadFiltro);
 
-        var items = citas
-            .Where(c => c.CiEstado != "I")
-            .Take(25)
+        bool Contiene(string? valor) => CultureInfo.InvariantCulture.CompareInfo.IndexOf(
+            valor ?? string.Empty, paciente, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
+        var filtradas = citas
+            .Where(c => c.CiEstado != "I" && (paciente.Length == 0 || Contiene(c.CiNombreMas) || Contiene(c.CiNombre)))
+            .ToList(); // El servicio ya las devuelve por fecha y hora.
+        if (LeerTexto(args, "ordenarPor") == "mas_recientes") filtradas.Reverse();
+
+        var items = filtradas
+            .Skip((pagina - 1) * citasPorPagina)
+            .Take(citasPorPagina)
             .Select(c => new
             {
                 idCita = c.CiId,
@@ -1897,10 +1969,14 @@ public sealed class AsistenteIaToolsService(
 
         var payload = JsonSerializer.Serialize(new
         {
-            fechaInicio = desde.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            fechaFin = hasta.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            fechaInicio = todoElHistorial ? "todo el historial" : desde.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            fechaFin = todoElHistorial ? "todo el historial" : hasta.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             sucursalActiva = session.LocalidadDescripcion,
-            totalCitas = items.Count,
+            nota = "No incluye citas anuladas; revisa el estado de cada una.",
+            totalCitas = filtradas.Count,
+            pagina,
+            mostradas = items.Count,
+            hayMas = filtradas.Count > pagina * citasPorPagina,
             citas = items
         }, JsonOptions);
 
@@ -1926,6 +2002,7 @@ public sealed class AsistenteIaToolsService(
 
         var recientesActivas = (await sql.QueryAsync<OrdenActivaResumenRow>("""
             SELECT TOP 20
+                COUNT(*) OVER () AS Total,
                 o.ordenAten_id AS IdOrden,
                 ISNULL(o.ordenAten_folioEmpresa, 0) AS FolioEmpresa,
                 ISNULL(NULLIF(RTRIM(o.ordenAten_turno), ''), 'GEN') AS Turno,
@@ -1953,7 +2030,6 @@ public sealed class AsistenteIaToolsService(
             LEFT JOIN dbo.vt_usuarios u WITH (NOLOCK) ON u.user_numero = o.ordenAten_idMedico
             WHERE o.ordenAten_idlocalidad = @Localidad
               AND (o.idEmpresa IS NULL OR o.idEmpresa = @IdEmpresa)
-              AND o.ordenAten_fecha >= DATEADD(day, -14, @Hoy)
               AND ISNULL(o.ordenAten_estado, 'A') IN ('A', 'E', 'P')
               AND (@SoloMedico = 0 OR o.ordenAten_idMedico = @Usuario OR ISNULL(o.ordenAten_esProcedimiento, 0) = 1)
               AND (@Filtro = '' OR o.ordenAten_nombre LIKE '%' + @Filtro + '%' OR p.mas_nombre LIKE '%' + @Filtro + '%' OR ISNULL(o.ordenAten_turno, '') LIKE '%' + @Filtro + '%' OR CAST(o.ordenAten_folioEmpresa AS VARCHAR(20)) = @Filtro)
@@ -1962,7 +2038,6 @@ public sealed class AsistenteIaToolsService(
         {
             IdEmpresa = idEmpresa,
             Localidad = session.Localidad,
-            Hoy = hoyClinica,
             SoloMedico = (session.TipoUser == 2 && !session.EsAdministrador) ? 1 : 0,
             Usuario = session.IdUser,
             Filtro = filtro
@@ -2030,11 +2105,102 @@ public sealed class AsistenteIaToolsService(
         var payload = JsonSerializer.Serialize(new
         {
             sucursalActiva = session.LocalidadDescripcion,
-            totalOrdenes = mapa.Count,
+            nota = mapa.Count == 0 && int.TryParse(filtro.TrimStart('#'), out _)
+                ? "Esta lista solo incluye órdenes recientes o activas. No digas que la orden no existe: llama a resumir_historial_paciente con numeroOrden."
+                : null,
+            totalActivasEnLaSucursal = recientesActivas.FirstOrDefault()?.Total ?? 0,
+            mostradas = mapa.Count,
+            aclaracion = "La lista incluye las órdenes de hoy y las activas más recientes. Si hay más activas de las mostradas, usa buscar_ordenes con soloAbiertas.",
             ordenes = mapa.Values
         }, JsonOptions);
 
         return new ResultadoEjecucionToolIa(payload, enlaces);
+    }
+
+    private async Task<ResultadoEjecucionToolIa> EjecutarBuscarOrdenesAsync(JsonElement args, PermisosNavegacion permisos)
+    {
+        if (!TieneAlgunPermiso(permisos, "admision/ordenes", "kardex/ordenes", "admision/triaje",
+                "consulta/fichamedica", "hospitalizacion/ficha", "facturacion/proformas"))
+            return RespuestaSinPermiso("Tu rol actual no tiene permiso para consultar órdenes de atención.");
+
+        if (!LeerFecha(LeerTexto(args, "fechaInicio"), out var desde) || !LeerFecha(LeerTexto(args, "fechaFin"), out var hasta))
+            return RespuestaError("Las fechas deben tener el formato YYYY-MM-DD.");
+
+        var alcance = LeerTexto(args, "alcance") is "registradas_por_mi" or "atendidas_por_mi" ? LeerTexto(args, "alcance") : "todas";
+        bool masAntiguas = LeerTexto(args, "ordenarPor") == "mas_antiguas";
+        var paciente = LeerTexto(args, "paciente");
+        // Misma restricción que consultar_ordenes_activas: un médico solo ve en listas sus propias órdenes.
+        bool soloPropias = session.TipoUser == 2 && !session.EsAdministrador;
+        var sentido = masAntiguas ? "ASC" : "DESC";
+        int limite = Math.Clamp(LeerInt(args, "limite") ?? 10, 1, 40);
+        int pagina = Math.Clamp(LeerInt(args, "pagina") ?? 1, 1, 100_000);
+
+        var filas = (await sql.QueryAsync<OrdenHistoricaRow>($"""
+            SELECT COUNT(*) OVER () AS Total,
+                CAST(ISNULL(NULLIF(o.ordenAten_folioEmpresa, 0), o.ordenAten_id) AS bigint) AS Folio,
+                o.ordenAten_fecha AS Fecha, RTRIM(ISNULL(o.ordenAten_hora, '')) AS Hora, o.ordenAten_nhcl AS Nhcl,
+                RTRIM(ISNULL(p.mas_nombre, '')) AS Mascota, RTRIM(ISNULL(o.ordenAten_nombre, '')) AS Tutor,
+                RTRIM(ISNULL(m.user_nombre, '')) AS Medico, RTRIM(ISNULL(r.user_nombre, '')) AS RegistradaPor,
+                RTRIM(ISNULL(s.loc_descripcion, '')) AS Sucursal, o.ordenAten_estado AS Estado, RTRIM(ISNULL(o.ordenAten_etapa, '')) AS Etapa
+            FROM dbo.vt_ordenAtencion o
+            LEFT JOIN dbo.vt_pacientes p ON p.mas_nhcl = o.ordenAten_nhcl
+            LEFT JOIN dbo.vt_usuarios m ON m.user_numero = o.ordenAten_idMedico
+            LEFT JOIN dbo.vt_usuarios r ON r.user_numero = o.ordenAten_IdUsuario
+            LEFT JOIN dbo.vt_localidades s ON s.loc_id = o.ordenAten_idlocalidad
+            WHERE o.ordenAten_id IN ({AlcanceEmpresaClinica.Ordenes})
+              AND ISNULL(o.ordenAten_estado, 'A') <> 'I'
+              AND (@SoloAbiertas = 0 OR ISNULL(o.ordenAten_estado, 'A') IN ('A', 'E', 'P'))
+              AND (@Alcance <> 'registradas_por_mi' OR o.ordenAten_IdUsuario = @UsuarioEmpresa)
+              AND (@Alcance <> 'atendidas_por_mi' OR o.ordenAten_idMedico = @UsuarioEmpresa)
+              AND (@SoloPropias = 0 OR o.ordenAten_idMedico = @UsuarioEmpresa OR o.ordenAten_IdUsuario = @UsuarioEmpresa
+                   OR ISNULL(o.ordenAten_esProcedimiento, 0) = 1)
+              AND (@Desde IS NULL OR o.ordenAten_fecha >= @Desde)
+              AND (@Hasta IS NULL OR o.ordenAten_fecha < DATEADD(day, 1, @Hasta))
+              AND (@Paciente = '' OR p.mas_nombre COLLATE Latin1_General_CI_AI LIKE '%' + @Paciente + '%'
+                   OR o.ordenAten_nombre COLLATE Latin1_General_CI_AI LIKE '%' + @Paciente + '%')
+            ORDER BY o.ordenAten_fecha {sentido}, o.ordenAten_id {sentido}
+            OFFSET @Saltar ROWS FETCH NEXT @Limite ROWS ONLY
+            """, new
+        {
+            Limite = limite,
+            Saltar = (pagina - 1) * limite,
+            SoloAbiertas = LeerBool(args, "soloAbiertas") == true ? 1 : 0,
+            UsuarioEmpresa = session.IdUser,
+            Alcance = alcance,
+            SoloPropias = soloPropias ? 1 : 0,
+            Desde = desde,
+            Hasta = hasta,
+            Paciente = paciente
+        })).ToList();
+
+        var payload = JsonSerializer.Serialize(new
+        {
+            alcance = soloPropias ? $"{alcance} (el rol médico solo ve sus propias órdenes y los procedimientos)" : alcance,
+            paciente = paciente.Length > 0 ? paciente : "todos",
+            orden = masAntiguas ? "de la más antigua a la más reciente" : "de la más reciente a la más antigua",
+            nota = "Incluye las sucursales a las que el usuario tiene acceso. No incluye órdenes anuladas.",
+            pagina,
+            // Sin filas en una página posterior no se conoce el total: no debe leerse como "cero órdenes".
+            totalEncontradas = filas.Count > 0 ? filas[0].Total : pagina > 1 ? (int?)null : 0,
+            hayMas = filas.Count > 0 && filas[0].Total > pagina * limite,
+            mostradas = filas.Count,
+            ordenes = filas.Select(f => new
+            {
+                orden = f.Folio,
+                fecha = f.Fecha?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                hora = f.Hora,
+                mascota = f.Mascota,
+                nhcl = f.Nhcl,
+                tutor = f.Tutor,
+                medico = f.Medico,
+                registradaPor = f.RegistradaPor,
+                sucursal = f.Sucursal,
+                estado = FormatearEstadoOrden(f.Estado),
+                etapa = f.Etapa
+            })
+        }, JsonExpediente);
+
+        return new ResultadoEjecucionToolIa(payload, []);
     }
 
     private bool TieneAlgunPermiso(PermisosNavegacion permisos, params string[] rutas) =>
@@ -2086,6 +2252,16 @@ public sealed class AsistenteIaToolsService(
             ? dt.Date
             : null;
 
+    private static bool LeerFecha(string texto, out DateTime? fecha)
+    {
+        fecha = null;
+        if (texto.Length == 0) return true;
+        if (!DateTime.TryParseExact(texto, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var valor) || valor.Year < 1900)
+            return false;
+        fecha = valor;
+        return true;
+    }
+
     private static DateTime? ParsearFechaHora(string texto)
     {
         if (string.IsNullOrWhiteSpace(texto)) return null;
@@ -2136,8 +2312,25 @@ public sealed class AsistenteIaToolsService(
         _ => "Activa / En espera"
     };
 
+    private sealed class OrdenHistoricaRow
+    {
+        public int Total { get; set; }
+        public long Folio { get; set; }
+        public DateTime? Fecha { get; set; }
+        public string? Hora { get; set; }
+        public int? Nhcl { get; set; }
+        public string? Mascota { get; set; }
+        public string? Tutor { get; set; }
+        public string? Medico { get; set; }
+        public string? RegistradaPor { get; set; }
+        public string? Sucursal { get; set; }
+        public string? Estado { get; set; }
+        public string? Etapa { get; set; }
+    }
+
     private sealed class OrdenActivaResumenRow
     {
+        public int Total { get; set; }
         public int IdOrden { get; set; }
         public long FolioEmpresa { get; set; }
         public string Turno { get; set; } = string.Empty;

@@ -47,6 +47,7 @@
                                 <optgroup label="Servicios de la veterinaria">
                                     <option value="productos">Servicios</option>
                                     <option value="consultas">Precios de consulta (Default)</option>
+                                    <option value="hospitalizacion">Precio de hospitalización (Default)</option>
                                     <option value="grupos-productos">Categorías de servicios</option>
                                     <option value="subgrupos-productos">Subcategorías de servicios</option>
                                 </optgroup>
@@ -56,6 +57,7 @@
                                 <optgroup label="Productos y servicios">
                                     <option value="productos">Productos e insumos</option>
                                     <option value="consultas">Precios de consulta (Default)</option>
+                                    <option value="hospitalizacion">Precio de hospitalización (Default)</option>
                                     <option value="grupos-productos">Categorías de productos</option>
                                     <option value="subgrupos-productos">Subcategorías de productos</option>
                                 </optgroup>
@@ -90,7 +92,7 @@
                         {
                             <button class="btn btn-sm btn-outline-secondary" @onclick="LimpiarFiltros">Limpiar filtros</button>
                         }
-                        @if (PuedeEditarCatalogo)
+                        @if (PuedeEditarCatalogo && !EsTarifaFijaDefault)
                         {
                             <button type="button" data-vet-tutorial-open="catalogo" class="btn btn-sm btn-primary" @onclick="AbrirNuevoModal">+ Nuevo registro</button>
                         }
@@ -182,6 +184,10 @@
                             disabled="@_cargando">
                         <i class="bi bi-tag me-1" aria-hidden="true"></i>Precios de consulta
                     </button>
+                    <button type="button" class="btn btn-sm btn-outline-primary" @onclick="IrAPrecioHospitalizacionAsync"
+                            disabled="@_cargando">
+                        <i class="bi bi-hospital me-1" aria-hidden="true"></i>Precio de hospitalización
+                    </button>
                 }
             </div>
             @if (_importandoExcel)
@@ -245,7 +251,7 @@
                                         }
                                         <th class="text-end text-nowrap">Precio / IVA</th>
                                     }
-                                    @if (_tipo == "consultas")
+                                    @if (EsTarifaFijaDefault)
                                     {
                                         <th class="text-end">Precio</th>
                                     }
@@ -360,7 +366,7 @@
                                                     }
                                                 </td>
                                             }
-                                            @if (_tipo == "consultas")
+                                            @if (EsTarifaFijaDefault)
                                             {
                                                 <td class="text-end fw-bold text-nowrap">@(item.Precio?.ToString("C2") ?? "")</td>
                                             }
@@ -430,7 +436,7 @@
                                                 else
                                                 {
                                                     <div class="btn-group btn-group-sm">
-                                                        @if (EsCompartido(item) || _tipo == "consultas")
+                                                        @if (EsCompartido(item) || EsTarifaFijaDefault)
                                                         {
                                                             @if (PuedeEditarCatalogo)
                                                             {
@@ -789,7 +795,8 @@
     private CatalogoOperativoDto _edit = new();
     private CatalogoOperativoDto? _vista;
     private bool EsGrupo => _tipo.StartsWith("grupos-", StringComparison.Ordinal);
-    private bool MuestraGrupo => !EsGrupo && _tipo != "grupos-productos" && _tipo != "consultas";
+    private bool EsTarifaFijaDefault => _tipo is "consultas" or "hospitalizacion";
+    private bool MuestraGrupo => !EsGrupo && _tipo != "grupos-productos" && !EsTarifaFijaDefault;
     private string EtiquetaGrupo => _tipo is "productos" or "subgrupos-productos" ? "Categoría" : "Grupo";
     private string TipoGrupo => _tipo switch { "diagnosticos" => "grupos-diagnosticos", "productos" or "subgrupos-productos" => "grupos-productos", "laboratorio" => "grupos-laboratorio", _ => "" };
 
@@ -1161,7 +1168,7 @@
         else if (uri.Contains("/administracion/servicios", StringComparison.OrdinalIgnoreCase))
         {
             _seccion = "servicios";
-            if (_tipo is not ("productos" or "consultas" or "grupos-productos" or "subgrupos-productos"))
+            if (_tipo is not ("productos" or "consultas" or "hospitalizacion" or "grupos-productos" or "subgrupos-productos"))
                 _tipo = "productos";
             _filtroTipo = "S";
         }
@@ -1195,8 +1202,10 @@
 
     private async Task CargarCatalogoAsync(string tipo, int carga)
     {
-        var tItems = tipo == "consultas" ? Task.FromResult(new List<CatalogoOperativoDto>()) : Service.ObtenerCatalogoAsync(tipo);
+        var esTarifaFija = tipo is "consultas" or "hospitalizacion";
+        var tItems = esTarifaFija ? Task.FromResult(new List<CatalogoOperativoDto>()) : Service.ObtenerCatalogoAsync(tipo);
         var tCompartidos = tipo == "consultas" ? EFactCatalog.ObtenerConsultasDefaultAsync() :
+            tipo == "hospitalizacion" ? EFactCatalog.ObtenerHospitalizacionDefaultAsync() :
             Task.FromResult(new List<ServicioCompartidoDto>());
         var tGrupos = MuestraGrupo ? Service.ObtenerCatalogoAsync(TipoGrupo) : Task.FromResult(new List<CatalogoOperativoDto>());
         var tSubgrupos = tipo == "productos" ? Service.ObtenerCatalogoAsync("subgrupos-productos") : Task.FromResult(new List<CatalogoOperativoDto>());
@@ -1215,7 +1224,7 @@
             Inventario = false, Precio = s.Precio, CodigoImpuesto = s.CodigoImpuesto ?? "",
             PorcentajeImpuesto = s.PorcentajeImpuesto ?? ""
         });
-        if (tipo == "consultas")
+        if (esTarifaFija)
             _items = _serviciosCompartidos.Values.ToList();
         _grupos = await tGrupos;
         _subgrupos = await tSubgrupos;
@@ -1493,6 +1502,12 @@
     private Task IrAPreciosConsultaAsync()
     {
         _tipo = "consultas";
+        return Cargar();
+    }
+
+    private Task IrAPrecioHospitalizacionAsync()
+    {
+        _tipo = "hospitalizacion";
         return Cargar();
     }
 

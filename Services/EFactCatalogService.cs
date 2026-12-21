@@ -11,6 +11,7 @@ public interface IEFactCatalogService
 {
     Task<List<ServicioCompartidoDto>> ObtenerServiciosCompartidosAsync();
     Task<List<ServicioCompartidoDto>> ObtenerConsultasDefaultAsync();
+    Task<List<ServicioCompartidoDto>> ObtenerHospitalizacionDefaultAsync();
     Task GuardarTarifaCompartidaAsync(int codigo, decimal? precio);
     Task OcultarServicioCompartidoAsync(int codigo);
     Task<List<CatalogoOperativoDto>> ObtenerCategoriasAsync();
@@ -64,6 +65,41 @@ public sealed class EFactCatalogService(
         (-1004, "CONSULTA EN LINEA", 5.00m),
         (-1005, "CONSULTA A DOMICILIO", 10.00m)
     ];
+
+    public const int CodigoHospitalizacionDefault = -1006;
+    public const string NombreHospitalizacionDefault = "HOSPITALIZACION (POR DIA)";
+    public const decimal PrecioHospitalizacionDefault = 10.00m;
+
+    public async Task<List<ServicioCompartidoDto>> ObtenerHospitalizacionDefaultAsync()
+    {
+        var empresa = await ObtenerEmpresaAsync();
+        if (empresa <= 0) return [];
+
+        var precioEmpresa = await clinica.QueryFirstOrDefaultAsync<decimal?>(
+            """
+            SELECT TOP (1) Precio
+            FROM dbo.CONSULTA_PRECIO_EMPRESA
+            WHERE IdEmpresa = @Empresa
+              AND UPPER(LTRIM(RTRIM(NombreConsulta))) = @Nombre;
+            """,
+            new { Empresa = empresa, Nombre = NombreHospitalizacionDefault });
+
+        var precio = precioEmpresa ?? PrecioHospitalizacionDefault;
+        return
+        [
+            new ServicioCompartidoDto(
+                CodigoHospitalizacionDefault,
+                NombreHospitalizacionDefault,
+                "HOSP-DIA",
+                precio,
+                "2",
+                "0",
+                null,
+                "Hospitalización",
+                null,
+                "Por día")
+        ];
+    }
 
     public Task<List<ServicioCompartidoDto>> ObtenerServiciosCompartidosAsync()
         => Task.FromResult(new List<ServicioCompartidoDto>());
@@ -136,8 +172,16 @@ public sealed class EFactCatalogService(
         if (empresa <= 0)
             throw new InvalidOperationException("Se requiere acceso al catálogo de la empresa.");
 
-        var consulta = ConsultasPredeterminadas.FirstOrDefault(c => c.Codigo == codigo);
-        string nombreConsulta = consulta.Nombre;
+        string nombreConsulta;
+        if (codigo == CodigoHospitalizacionDefault)
+        {
+            nombreConsulta = NombreHospitalizacionDefault;
+        }
+        else
+        {
+            var consulta = ConsultasPredeterminadas.FirstOrDefault(c => c.Codigo == codigo);
+            nombreConsulta = consulta.Nombre;
+        }
         await using var db = await dbFactory.CreateDbContextAsync();
         if (string.IsNullOrWhiteSpace(nombreConsulta))
         {
@@ -236,6 +280,7 @@ public sealed class EFactCatalogService(
         if (empresa <= 0) return [];
         var usuario = UsuarioFacturacion;
         await using var db = await dbFactory.CreateDbContextAsync();
+        await AsegurarCategoriaCirugiasAsync(db, (int)empresa, (int)usuario);
         var categorias = await db.Productotipos.AsNoTracking()
             .Where(x => x.Estado != false &&
                 x.Idempresa == empresa &&
@@ -280,6 +325,74 @@ public sealed class EFactCatalogService(
                 Estado = x.Estado
             })
             .ToList();
+    }
+
+    private static bool EsCategoriaCirugias(string? descripcion)
+    {
+        var d = (descripcion ?? string.Empty).Trim();
+        return d.Equals("Cirugías", StringComparison.OrdinalIgnoreCase)
+            || d.Equals("Cirugias", StringComparison.OrdinalIgnoreCase)
+            || d.Equals("Cirugía", StringComparison.OrdinalIgnoreCase)
+            || d.Equals("Cirugia", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task AsegurarCategoriaCirugiasAsync(AppDbContext db, int empresa, int usuario)
+    {
+        if (empresa <= 0) return;
+        var catCirugia = await db.Productotipos
+            .FirstOrDefaultAsync(t => t.Idempresa == empresa
+                && t.Descripcion != null
+                && (t.Descripcion == "Cirugías" || t.Descripcion == "Cirugias"
+                    || t.Descripcion == "Cirugía y Quirófano" || t.Descripcion == "Cirugia y Quirofano"));
+
+        bool cambios = false;
+        if (catCirugia is null)
+        {
+            catCirugia = new Productotipo
+            {
+                Descripcion = "Cirugías",
+                Perecible = false,
+                Estado = true,
+                Idempresa = empresa,
+                Idusuario = usuario > 0 ? usuario : null
+            };
+            db.Productotipos.Add(catCirugia);
+            await db.SaveChangesAsync();
+        }
+        else
+        {
+            if (!EsCategoriaCirugias(catCirugia.Descripcion))
+            {
+                catCirugia.Descripcion = "Cirugías";
+                cambios = true;
+            }
+            if (catCirugia.Perecible != false)
+            {
+                catCirugia.Perecible = false;
+                cambios = true;
+            }
+            if (catCirugia.Estado == false)
+            {
+                catCirugia.Estado = true;
+                cambios = true;
+            }
+            if (cambios)
+                await db.SaveChangesAsync();
+        }
+
+        var tieneSub = await db.Productosubtipos
+            .AnyAsync(s => s.Idtipoproducto == catCirugia.Idtipoproducto && s.Estado != "I");
+        if (!tieneSub)
+        {
+            db.Productosubtipos.Add(new Productosubtipo
+            {
+                Idtipoproducto = catCirugia.Idtipoproducto,
+                Descripcion = "Cirugías Generales",
+                Estado = "A",
+                Idusuario = catCirugia.Idusuario ?? (usuario > 0 ? usuario : null)
+            });
+            await db.SaveChangesAsync();
+        }
     }
 
     private static readonly string[] SubcategoriasProcedimientosProtegidas =

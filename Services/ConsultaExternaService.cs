@@ -3640,7 +3640,16 @@ public class ConsultaExternaService : IConsultaExternaService
     public async Task<List<OrdenCirugiaItemDto>> ObtenerCatalogoCirugiasAsync(string filtro = "")
     {
         const string sql = @"
-            SELECT TOP (60)
+            DECLARE @TieneCatCirugias BIT = CASE WHEN EXISTS (
+                SELECT 1
+                FROM VeterinariaFacturacion.dbo.PRODUCTO p0
+                INNER JOIN VeterinariaFacturacion.dbo.PRODUCTOTIPO t0 ON t0.IDTIPOPRODUCTO = p0.TIPO_PRODUCTO
+                WHERE ISNULL(p0.ESTADO, 1) = 1
+                  AND p0.IDUSUARIO IN @Titulares
+                  AND UPPER(LTRIM(RTRIM(ISNULL(t0.DESCRIPCION, '')))) IN (N'CIRUGÍAS', N'CIRUGIAS', N'CIRUGÍA', N'CIRUGIA')
+            ) THEN 1 ELSE 0 END;
+
+            SELECT TOP (100)
                 p.CODIGO AS IdProducto,
                 ISNULL(NULLIF(LTRIM(RTRIM(p.CODIGO_PRINCIPAL)), ''), CAST(p.CODIGO AS VARCHAR(50))) AS CodigoPrincipal,
                 RTRIM(ISNULL(p.NOMBRE, '')) AS DescripcionCirugia,
@@ -3649,15 +3658,16 @@ public class ConsultaExternaService : IConsultaExternaService
             LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTOTIPO t ON t.IDTIPOPRODUCTO = p.TIPO_PRODUCTO
             WHERE ISNULL(p.ESTADO, 1) = 1
               AND p.IDUSUARIO IN @Titulares
-              AND (UPPER(LTRIM(RTRIM(ISNULL(p.TIPOCOMPRAVENA, '')))) IN ('S', 'SERVICIO')
-                   OR UPPER(LTRIM(RTRIM(ISNULL(t.DESCRIPCION, '')))) IN ('SERVICIOS', 'PROCEDIMIENTOS'))
+              AND (
+                    (@TieneCatCirugias = 1 AND UPPER(LTRIM(RTRIM(ISNULL(t.DESCRIPCION, '')))) IN (N'CIRUGÍAS', N'CIRUGIAS', N'CIRUGÍA', N'CIRUGIA'))
+                    OR
+                    (@TieneCatCirugias = 0 AND (
+                        UPPER(LTRIM(RTRIM(ISNULL(p.TIPOCOMPRAVENA, '')))) IN ('S', 'SERVICIO')
+                        OR UPPER(LTRIM(RTRIM(ISNULL(t.DESCRIPCION, '')))) IN ('SERVICIOS', 'PROCEDIMIENTOS', N'CIRUGÍAS', N'CIRUGIAS')
+                    ))
+                  )
               AND (@Filtro = '' OR p.NOMBRE LIKE '%' + @Filtro + '%' OR ISNULL(p.CODIGO_PRINCIPAL, '') LIKE '%' + @Filtro + '%' OR CAST(p.CODIGO AS VARCHAR(20)) LIKE '%' + @Filtro + '%')
-            ORDER BY CASE
-                WHEN UPPER(ISNULL(p.NOMBRE, '')) LIKE '%CASTRAC%'
-                  OR UPPER(ISNULL(p.NOMBRE, '')) LIKE '%PROFILAX%'
-                  OR UPPER(ISNULL(p.NOMBRE, '')) LIKE '%ESTERIL%'
-                  OR UPPER(ISNULL(p.NOMBRE, '')) LIKE '%CIRUG%'
-                  OR UPPER(ISNULL(p.NOMBRE, '')) LIKE '%OVARIO%' THEN 0 ELSE 1 END, p.NOMBRE;";
+            ORDER BY p.NOMBRE;";
 
         var lista = await _db.QueryAsync<OrdenCirugiaItemDto>(sql, new { Filtro = (filtro ?? string.Empty).Trim(), Titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(_db, _session) });
         return lista.ToList();

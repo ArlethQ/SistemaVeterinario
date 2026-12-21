@@ -236,7 +236,7 @@ public sealed partial class AsistenteIaService(
 
         int maxContexto = options.MaxMessagesInContext > 0 ? options.MaxMessagesInContext : 16;
         var historial = (await sql.QueryAsync<HistorialMensajeRow>("""
-            SELECT TOP (@Limite) Rol, Contenido
+            SELECT TOP (@Limite) IdMensaje, Rol, Contenido
             FROM dbo.vt_ia_mensajes
             WHERE IdConversacion = @IdConversacion
               AND IdEmpresa = @IdEmpresa
@@ -265,6 +265,9 @@ public sealed partial class AsistenteIaService(
                 Content = item.Contenido
             });
         }
+
+        await AdjuntarExpedienteEnCursoAsync(mensajesOpenAi, convId, ctx.Value.IdEmpresa,
+            historial.Count > 0 ? historial[0].IdMensaje : 0, permisos, cancellationToken);
 
         var definicionesTools = toolsService.ObtenerDefiniciones();
         var enlacesAcumulados = new List<EnlaceNavegacionIaDto>();
@@ -660,6 +663,54 @@ public sealed partial class AsistenteIaService(
         return Math.Max(0, limiteDiario - usados);
     }
 
+    /// <summary>
+    /// El historial solo guarda los textos del chat, no los datos de las herramientas. Sin esto, tras analizar un
+    /// expediente la IA respondía "no hay registro" a las preguntas siguientes sin volver a consultarlo.
+    /// Se consulta de nuevo (datos y permisos actuales) y se coloca justo antes de la última pregunta.
+    /// </summary>
+    private async Task AdjuntarExpedienteEnCursoAsync(
+        List<OpenAiChatMessage> mensajes, long idConversacion, int idEmpresa, long desdeIdMensaje,
+        PermisosNavegacion permisos, CancellationToken cancellationToken)
+    {
+        const string herramienta = "resumir_historial_paciente";
+        if (mensajes.Count == 0 || mensajes[^1].Role != "user") return;
+
+        var payload = await sql.QueryFirstOrDefaultAsync<string>("""
+            SELECT TOP (1) ToolPayloadJson
+            FROM dbo.vt_ia_mensajes
+            WHERE IdConversacion = @IdConversacion AND IdEmpresa = @IdEmpresa
+              AND Rol = 'tool' AND ToolName = @Herramienta AND IdMensaje >= @Desde
+            ORDER BY IdMensaje DESC;
+            """, new { IdConversacion = idConversacion, IdEmpresa = idEmpresa, Herramienta = herramienta, Desde = desdeIdMensaje });
+        if (string.IsNullOrWhiteSpace(payload)) return;
+
+        string? argumentos;
+        try
+        {
+            using var doc = JsonDocument.Parse(payload);
+            argumentos = doc.RootElement.TryGetProperty("arguments", out var valor) ? valor.GetString() : null;
+        }
+        catch (JsonException)
+        {
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(argumentos)) return;
+
+        var expediente = await toolsService.EjecutarToolAsync(herramienta, argumentos, permisos, cancellationToken);
+        if (expediente.Enlaces.Count == 0) return; // Sin permiso, paciente no encontrado o error.
+
+        const string idLlamada = "call_expediente_en_curso";
+        mensajes.InsertRange(mensajes.Count - 1,
+        [
+            new OpenAiChatMessage
+            {
+                Role = "assistant",
+                ToolCalls = [new OpenAiToolCall { Id = idLlamada, Function = new OpenAiFunctionCall { Name = herramienta, Arguments = argumentos } }]
+            },
+            new OpenAiChatMessage { Role = "tool", ToolCallId = idLlamada, Content = expediente.JsonParaModelo }
+        ]);
+    }
+
     private string ConstruirSystemPrompt(PermisosNavegacion permisos, string rutaActual)
     {
         var ahoraLocal = DateTime.UtcNow.AddHours(-5);
@@ -691,6 +742,8 @@ public sealed partial class AsistenteIaService(
         sb.AppendLine("- Si el usuario insiste sin aportar datos nuevos, mantén la respuesta en dos o tres frases, sin repetir toda la explicación anterior.");
         sb.AppendLine("- Si falta un dato que cambia la respuesta (peso, edad, función renal, presentación del producto), da la dosis por kg y pide ese dato en una sola pregunta concreta. No supongas el peso a partir de la raza.");
         sb.AppendLine("- Si el usuario cambia de tema, responde lo nuevo sin arrastrar el caso anterior.");
+        sb.AppendLine("- Cuando diga 'en general', 'de todos', 'no solo de ese' o 'todas mis…', AMPLÍA la búsqueda: deja de limitarla al paciente en curso y vuelve a consultar con la herramienta adecuada (para órdenes, `buscar_ordenes` sin paciente). El expediente adjunto no responde preguntas generales.");
+        sb.AppendLine("- Si el usuario corrige o aclara su pregunta, la respuesta anterior no le sirvió: no la repitas. Si una pregunta puede referirse al paciente en curso o a todo el sistema, responde lo más probable e indica en una frase qué alcance usaste.");
         sb.AppendLine();
         sb.AppendLine("## Nombres de fármacos");
         sb.AppendLine("- No sustituyas en silencio un nombre que no reconozcas por otro parecido. Si es ambiguo o puede estar mal escrito, dilo y pregunta a cuál se refiere; no des dosis de un fármaco supuesto.");
@@ -727,9 +780,12 @@ public sealed partial class AsistenteIaService(
         sb.AppendLine("9. Para MODIFICAR un producto o servicio existente (precio, presentación, unidad, IVA, categoría, nombre) usa `proponer_editar_producto` enviando solo los campos que cambian. NUNCA uses `proponer_crear_producto` o `proponer_crear_servicio` para editar: eso crearía un duplicado. 'Presentación de N unidades' corresponde a factorConversion = N.");
         sb.AppendLine("10. Al pedirte crear un producto o servicio, llama de inmediato a la herramienta `proponer_crear_...` con los datos que tengas, ANTES de pedir categoría, precio u otros datos. No supongas los que falten: omítelos. Si ya existe, dilo y ofrece editarlo, sin pedir nada más.");
         sb.AppendLine("11. Si piden eliminar, borrar o quitar un producto o servicio, usa `proponer_desactivar_producto` y aclara que se desactiva, no se borra. Solo uno a la vez y solo si el usuario lo pide expresamente. Para reactivarlo, se hace desde la pantalla del catálogo: filtrar inactivos, editar y cambiar el estado a Activo.");
-        sb.AppendLine("12. Para analizar o resumir el expediente de un paciente, o responder sobre su historial, usa `resumir_historial_paciente`. Vuelve a llamarla si necesitas datos que no estén en la conversación; no los recuerdes de memoria.");
+        sb.AppendLine("12. Para analizar o resumir el expediente de un paciente, o responder sobre su historial, usa `resumir_historial_paciente`. Antes de decir que algo no está registrado, búscalo en los datos de esa herramienta; si no los tienes a la vista, vuelve a llamarla. Si preguntan por OTRO paciente, consulta el suyo: no uses el del anterior.");
         sb.AppendLine("    - Formato del análisis, breve y con viñetas: **Paciente** (una línea), **Alertas** (alergias, antecedentes importantes, advertencias vigentes, vacunas vencidas), **Cronología** (atenciones relevantes con fecha), **Tratamientos y exámenes**, **Pendientes o datos por confirmar**. Omite las secciones sin datos, excepto Alertas.");
-        sb.AppendLine("    - Usa SOLO lo registrado. No deduzcas diagnósticos ni completes signos vitales, fechas o resultados. Si algo no aparece, di 'no hay registro de…', nunca 'no tiene'. Un examen solicitado no implica que haya resultado.");
+        sb.AppendLine("    - Usa SOLO lo registrado. No deduzcas diagnósticos ni completes signos vitales, fechas o resultados. Si algo no aparece, di 'no hay registro de…', nunca 'no tiene'. Un examen solicitado no implica que haya resultado. Para alergias revisa `antecedentesAlergiasYObservaciones` del paciente, los antecedentes, las advertencias y las consultas; inclúyelas siempre en Alertas. Si un signo vital trae `avisoSignosVitales`, da el valor registrado y menciona ese aviso.");
+        sb.AppendLine("    - Si el usuario da un número de orden, llama a `resumir_historial_paciente` con `numeroOrden` aunque no haya un paciente abierto. Responde sobre `ordenSolicitada` y empieza por el nombre del paciente, el número y la fecha de la orden.");
+        sb.AppendLine("    - Tienes acceso a TODO el historial, desde el primer registro. Nunca digas que solo ves lo reciente ni que algo no existe porque no esté en el detalle: ubícalo en `lineaDeTiempoCompleta` y pide ese detalle con `numeroOrden` o con `fechaInicio` y `fechaFin`. En listas con `hayMas`, usa `pagina` o acota las fechas. Los totales son los campos de total, no la cantidad de elementos mostrados.");
+        sb.AppendLine("    - Si preguntan qué se le mandó o recetó, usa `ordenes`: indica número y fecha de la orden, nombre, cantidad con unidad, indicaciones y estado. Distingue recetado, aplicado en consulta y entregado: que se recetara no implica que se entregara ni que el paciente lo tomara. Muestra SIEMPRE todo lo recetado, sin importar el estado ni cuánto tiempo haya pasado; el estado solo informa si se compró en el hospital. Si no consta la compra, no afirmes que lo compró en otro lugar ni que no lo tomó: no se sabe. 'La vez pasada' o 'la orden pasada' es la última orden anterior a la de hoy o a la que está en curso; di siempre cuál usaste y, si en ella no se recetó nada, dilo y muestra la más reciente que sí tenga receta. No calcules la dosis a partir de la cantidad.");
         sb.AppendLine("    - Separa lo registrado de tu opinión: cualquier sugerencia clínica va al final, identificada como sugerencia y sin dosis. Si hay más registros de los incluidos, textos recortados o secciones no disponibles, dilo.");
         sb.AppendLine();
         sb.AppendLine("## Módulos permitidos para este usuario");
@@ -885,6 +941,7 @@ public sealed partial class AsistenteIaService(
 
     private sealed class HistorialMensajeRow
     {
+        public long IdMensaje { get; set; }
         public string Rol { get; set; } = string.Empty;
         public string? Contenido { get; set; }
     }

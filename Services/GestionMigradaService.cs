@@ -953,6 +953,15 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
     public async Task<List<SelectorClinicoDto>> BuscarPacientesAsync(string filtro)=>(await db.QueryAsync<SelectorClinicoDto>("SELECT TOP 100 mas_nhcl Id,RTRIM(mas_nombre)+' · NHCL '+CAST(mas_folioEmpresa AS varchar(20)) Descripcion,mas_idcliente IdRelacionado FROM vt_pacientes WHERE mas_estado='A' AND EXISTS (SELECT 1 FROM dbo.vt_clientes c JOIN dbo.vt_usuarioContexto actor ON actor.idEmpresa=c.idEmpresa JOIN dbo.EMPRESA empresa ON empresa.idEmpresa=actor.idEmpresa AND empresa.estado=1 WHERE c.pa_codigo=vt_pacientes.mas_idcliente AND actor.user_numero=@UsuarioEmpresa AND actor.user_estado='A') AND (@Filtro='' OR mas_nombre LIKE '%'+@Filtro+'%' OR CAST(mas_folioEmpresa AS varchar(20)) LIKE '%'+@Filtro+'%') ORDER BY mas_nombre",new{Filtro=filtro?.Trim()??"", UsuarioEmpresa=session.IsAuthenticated ? session.IdUser : 0})).ToList();
     public async Task<List<SelectorClinicoDto>> BuscarProcedimientosAsync(string filtro) =>
         (await db.QueryAsync<SelectorClinicoDto>(@"
+            DECLARE @TieneCatCirugias BIT = CASE WHEN EXISTS (
+                SELECT 1
+                FROM VeterinariaFacturacion.dbo.PRODUCTO p0
+                INNER JOIN VeterinariaFacturacion.dbo.PRODUCTOTIPO t0 ON t0.IDTIPOPRODUCTO = p0.TIPO_PRODUCTO
+                WHERE ISNULL(p0.ESTADO, 1) = 1
+                  AND p0.IDUSUARIO IN @Titulares
+                  AND UPPER(LTRIM(RTRIM(ISNULL(t0.DESCRIPCION, '')))) IN (N'CIRUGÍAS', N'CIRUGIAS', N'CIRUGÍA', N'CIRUGIA')
+            ) THEN 1 ELSE 0 END;
+
             SELECT TOP 100
                 p.CODIGO AS Id,
                 RTRIM(ISNULL(p.NOMBRE, '')) AS Descripcion,
@@ -961,7 +970,11 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
             INNER JOIN VeterinariaFacturacion.dbo.PRODUCTOTIPO t ON t.IDTIPOPRODUCTO = p.TIPO_PRODUCTO
             WHERE ISNULL(p.ESTADO, 1) = 1
               AND p.IDUSUARIO IN @Titulares
-              AND UPPER(LTRIM(RTRIM(ISNULL(t.DESCRIPCION, '')))) = 'SERVICIOS'
+              AND (
+                    (@TieneCatCirugias = 1 AND UPPER(LTRIM(RTRIM(ISNULL(t.DESCRIPCION, '')))) IN (N'CIRUGÍAS', N'CIRUGIAS', N'CIRUGÍA', N'CIRUGIA'))
+                    OR
+                    (@TieneCatCirugias = 0 AND UPPER(LTRIM(RTRIM(ISNULL(t.DESCRIPCION, '')))) IN ('SERVICIOS', N'CIRUGÍAS', N'CIRUGIAS', N'CIRUGÍA', N'CIRUGIA'))
+                  )
               AND (@Filtro = '' OR p.NOMBRE LIKE '%' + @Filtro + '%' OR CAST(p.CODIGO AS VARCHAR(20)) LIKE '%' + @Filtro + '%' OR ISNULL(p.CODIGO_PRINCIPAL, '') LIKE '%' + @Filtro + '%')
             ORDER BY p.NOMBRE", new { Filtro = filtro?.Trim() ?? "", Titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(db, session) })).ToList();
 
