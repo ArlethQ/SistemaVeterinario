@@ -24,6 +24,7 @@ public sealed class AsistenteIaToolsService(
     AsistenteIaExpedienteService expedienteService,
     IKardexService kardexService,
     IHospitalizacionService hospitalizacionService,
+    FoliosEmpresaService folios,
     ILogger<AsistenteIaToolsService> logger)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -167,7 +168,7 @@ public sealed class AsistenteIaToolsService(
                     "limite": { "type": "integer", "description": "Cuántas órdenes devolver, de 1 a 40. Por defecto 10; usa 1 para 'la primera' o 'la última'." },
                     "pagina": { "type": "integer", "description": "Página de resultados, desde 1. Úsala para seguir viendo más órdenes." },
                     "soloAbiertas": { "type": "boolean", "description": "true para limitarla a órdenes sin terminar." },
-                    "sucursal": { "type": "string", "description": "Nombre de la sucursal si el usuario menciona una (ej. 'Quito'), o 'todas'. Por defecto, todas para un administrador y la sucursal activa para los demás. Solo los administradores pueden consultar otras sucursales." }
+                    "sucursal": { "type": "string", "description": "Nombre de la sucursal si el usuario menciona una (ej. 'Quito'), o 'todas'. Por defecto, la sucursal activa. Usa 'todas' si pregunta por la empresa completa, el sistema o el total de todas las sucursales; no lo arrastres de una pregunta anterior. Solo los administradores pueden consultar otras sucursales." }
                   }
                 }
                 """)
@@ -186,7 +187,11 @@ public sealed class AsistenteIaToolsService(
                     },
                     "numeroOrden": {
                       "type": "integer",
-                      "description": "Número de la orden de atención tal como aparece en pantalla, sin '#' (ej. 53526)."
+                      "description": "Número de la orden de atención tal como aparece en pantalla, sin '#' (ej. 53526). Cada sucursal tiene su propia numeración."
+                    },
+                    "sucursal": {
+                      "type": "string",
+                      "description": "Solo con numeroOrden: sucursal de la orden, si el usuario nombró una o si la orden es de otra sucursal. Por defecto, la activa."
                     },
                     "fechaInicio": {
                       "type": "string",
@@ -197,6 +202,27 @@ public sealed class AsistenteIaToolsService(
                       "description": "Opcional, YYYY-MM-DD. Trae el detalle hasta esta fecha inclusive."
                     }
                   }
+                }
+                """)
+        },
+
+        new OpenAiToolDefinition
+        {
+            Name = "preparar_borrador_alta",
+            Description = "Reúne lo registrado en UNA orden para redactar un borrador de alta: indicaciones para el tutor o epicrisis clínica. Úsala cuando pidan 'indicaciones de alta', 'qué le digo al dueño para la casa', 'epicrisis' o 'resumen de egreso'. No guarda nada: el médico revisa y copia el texto. Si no conoces el número de la orden, búscalo con buscar_ordenes.",
+            ParametersSchema = OpenAiClientService.ParseSchema("""
+                {
+                  "type": "object",
+                  "properties": {
+                    "numeroOrden": { "type": "integer", "description": "Número de la orden tal como aparece en pantalla, sin '#'." },
+                    "sucursal": { "type": "string", "description": "Sucursal de la orden, solo si el usuario nombró una distinta de la activa." },
+                    "tipo": {
+                      "type": "string",
+                      "enum": ["indicaciones_tutor", "epicrisis"],
+                      "description": "'indicaciones_tutor': hoja sencilla para la casa. 'epicrisis': resumen clínico de egreso. Por defecto 'indicaciones_tutor'."
+                    }
+                  },
+                  "required": ["numeroOrden"]
                 }
                 """)
         },
@@ -347,15 +373,38 @@ public sealed class AsistenteIaToolsService(
         },
         new OpenAiToolDefinition
         {
+            Name = "consultar_disponibilidad_citas",
+            Description = "Muestra los turnos LIBRES de los médicos en la sucursal activa. Úsala cuando pregunten qué horarios o médicos hay disponibles, o cuando quieran una cita sin haber dicho la hora. Llámala aunque falten datos: indica qué preguntar. Las citas ya agendadas se consultan con consultar_citas_agenda.",
+            ParametersSchema = OpenAiClientService.ParseSchema("""
+                {
+                  "type": "object",
+                  "properties": {
+                    "fechaInicio": { "type": "string", "description": "YYYY-MM-DD. Si no se indica ninguna fecha, revisa los próximos 7 días." },
+                    "fechaFin": { "type": "string", "description": "YYYY-MM-DD inclusive. Máximo 14 días por consulta." },
+                    "medico": { "type": "string", "description": "Nombre del médico, solo si el usuario lo menciona." },
+                    "especialidad": { "type": "string", "description": "Especialidad, solo si el usuario la menciona (ej. 'cardiología')." },
+                    "atencion": {
+                      "type": "string",
+                      "enum": ["medicina_general", "especialidad", "cirugia", "procedimiento", "imagen", "laboratorio"],
+                      "description": "Qué necesita el paciente, SOLO si el usuario lo dijo; si no, omítelo y la herramienta te indicará qué preguntar. Un control o revisión NO va aquí: es el motivo. 'procedimiento': vacuna, desparasitación, curación, etc."
+                    },
+                    "desdeHora": { "type": "string", "description": "HH:mm. Para 'en la tarde' usa 12:00." },
+                    "hastaHora": { "type": "string", "description": "HH:mm. Para 'en la mañana' usa 11:59." }
+                  }
+                }
+                """)
+        },
+        new OpenAiToolDefinition
+        {
             Name = "proponer_agendar_cita",
-            Description = "Prepara una tarjeta de confirmación para agendar una cita médica en la empresa y sucursal activas. NO guarda nada hasta que el usuario pulse 'Confirmar y guardar'. Primero busca al paciente con buscar_paciente_o_tutor si no tienes su NHCL.",
+            Description = "Prepara una tarjeta de confirmación para agendar una cita médica en la empresa y sucursal activas. NO guarda nada hasta que el usuario pulse 'Confirmar y guardar'. Llámala aunque falten datos: responde qué preguntar. Envía solo lo que dijo el usuario; no completes tipo, motivo, modalidad ni médico por tu cuenta. Si dio el nombre del paciente, busca antes su NHCL con buscar_paciente_o_tutor.",
             ParametersSchema = OpenAiClientService.ParseSchema("""
                 {
                   "type": "object",
                   "properties": {
                     "nhcl": {
                       "type": "integer",
-                      "description": "Número de historia clínica (NHCL) interno del paciente (mas_nhcl)."
+                      "description": "Número de historia clínica (NHCL) del paciente, el que se ve en pantalla."
                     },
                     "fechaHora": {
                       "type": "string",
@@ -365,13 +414,26 @@ public sealed class AsistenteIaToolsService(
                       "type": "string",
                       "description": "Motivo u observación breve de la cita."
                     },
+                    "medico": {
+                      "type": "string",
+                      "description": "Nombre del médico que pidió el usuario. Omítelo si no lo dijo: no elijas uno."
+                    },
+                    "especialidad": {
+                      "type": "string",
+                      "description": "Especialidad que pidió el usuario (ej. 'cardiología'). Opcional."
+                    },
+                    "atencion": {
+                      "type": "string",
+                      "enum": ["medicina_general", "especialidad", "cirugia", "procedimiento", "imagen", "laboratorio"],
+                      "description": "Qué necesita el paciente, SOLO si el usuario lo dijo; si no, omítelo y la herramienta te indicará qué preguntar. Un control o revisión NO va aquí: es el motivo. 'procedimiento': vacuna, desparasitación, curación, etc."
+                    },
                     "modalidad": {
                       "type": "string",
                       "enum": ["PRESENCIAL", "ONLINE", "DOMICILIO"],
-                      "description": "Modalidad de atención: PRESENCIAL, ONLINE o DOMICILIO."
+                      "description": "Modalidad de atención, solo si el usuario la dijo."
                     }
                   },
-                  "required": ["nhcl", "fechaHora", "motivo"]
+                  "required": []
                 }
                 """)
         }
@@ -414,10 +476,12 @@ public sealed class AsistenteIaToolsService(
                 "consultar_ordenes_activas" => await EjecutarConsultarOrdenesAsync(root, idEmpresa, permisos),
                 "buscar_ordenes" => await EjecutarBuscarOrdenesAsync(root, permisos),
                 "resumir_historial_paciente" => await EjecutarResumirHistorialAsync(root, permisos),
+                "preparar_borrador_alta" => await EjecutarBorradorAltaAsync(root, permisos),
                 "proponer_crear_producto" => await ProponerCrearProductoAsync(root, permisos),
                 "proponer_crear_servicio" => await ProponerCrearServicioAsync(root, permisos),
                 "proponer_editar_producto" => await ProponerEditarProductoAsync(root, permisos),
                 "proponer_desactivar_producto" => await ProponerDesactivarProductoAsync(root, idEmpresa, permisos),
+                "consultar_disponibilidad_citas" => await EjecutarDisponibilidadCitasAsync(root, permisos),
                 "proponer_agendar_cita" => await ProponerAgendarCitaAsync(root, idEmpresa, permisos),
                 _ => RespuestaError($"La herramienta '{toolName}' no está disponible en esta versión.")
             };
@@ -819,6 +883,218 @@ public sealed class AsistenteIaToolsService(
         };
     }
 
+    private static bool EsMedicinaGeneral(CatalogoItemGenericoDto e) =>
+        e.Codigo.Equals("MG", StringComparison.OrdinalIgnoreCase) || ContieneTexto(e.Descripcion, "medicina general");
+
+    private static bool EsCirugia(CatalogoItemGenericoDto e) =>
+        e.Codigo.Equals("CIR", StringComparison.OrdinalIgnoreCase) || ContieneTexto(e.Descripcion, "cirugia");
+
+    /// <summary>
+    /// La Agenda solo registra consultas. Cirugías, procedimientos y exámenes tienen su propio proceso y no deben
+    /// guardarse como cita: aquí se indica dónde se hacen y qué piden.
+    /// </summary>
+    private ResultadoEjecucionToolIa? DerivarSiNoEsConsulta(JsonElement args, PermisosNavegacion permisos)
+    {
+        var atencion = LeerTexto(args, "atencion").ToLowerInvariant();
+        if (ContieneTexto(LeerTexto(args, "especialidad"), "cirug")) atencion = "cirugia";
+        (string Ruta, string Explicacion)? destino = atencion switch
+        {
+            "cirugia" => ("programacion/clinica",
+                "Una cirugía NO se agenda como cita: se programa en Programación clínica. Allí se pide: paciente, procedimiento quirúrgico, cirujano, ayudante (obligatorio y distinto del cirujano), sala de quirófano si la sucursal tiene, fecha, hora de inicio y hora de fin. Son opcionales el anestesiólogo, otros cirujanos y el circulante. El sistema comprueba que el equipo y la sala estén libres. Si el paciente aún no ha sido valorado, puede agendarse antes una consulta."),
+            "procedimiento" => ("admision/ordenes",
+                "Un procedimiento (vacuna, desparasitación, curación…) NO se agenda como cita: se registra en Recepción de órdenes marcando la opción de procedimiento cuando llega el paciente. El responsable puede ser un médico o un auxiliar, o quedar sin asignar."),
+            "imagen" => ("diagnostico/imagenologia",
+                "Las radiografías y ecografías NO se agendan como cita: se piden como orden de imagen dentro de una atención. Si el paciente aún no ha sido atendido, puede agendarse una consulta."),
+            "laboratorio" => ("diagnostico/laboratorio",
+                "Los exámenes de laboratorio NO se agendan como cita: se piden como orden de laboratorio dentro de una atención. Si el paciente aún no ha sido atendido, puede agendarse una consulta."),
+            _ => null
+        };
+        if (destino is not { } d) return null;
+        var modulo = knowledgeCatalog.ObtenerPorRutaPermitida(d.Ruta, permisos);
+        return new ResultadoEjecucionToolIa(JsonSerializer.Serialize(new
+        {
+            estado = "NO_ES_CITA",
+            mensaje = d.Explicacion + " Explícalo brevemente al usuario. No prepares una cita en su lugar ni digas que ya se programó.",
+            acceso = modulo is null ? "Su rol no tiene permiso para esa pantalla: debe hacerlo alguien con acceso." : "La interfaz muestra un botón a esa pantalla."
+        }, JsonOptions), modulo is null ? [] : [AsistenteIaKnowledgeCatalog.CrearEnlace(modulo)]);
+    }
+
+    /// <summary>
+    /// Resuelve la especialidad de la consulta y los médicos que la atienden en la sucursal. Igual que en la Agenda, la
+    /// especialidad siempre es una que el médico tiene: Recepción la usa después para crear la orden.
+    /// </summary>
+    private static (CatalogoItemGenericoDto? Especialidad, List<CatalogoItemGenericoDto> Medicos, string? Pregunta, string? Error) ResolverConsulta(
+        JsonElement args, List<CatalogoItemGenericoDto> agenda, List<CatalogoItemGenericoDto> especialidades)
+    {
+        var (medicos, error) = FiltrarMedicosAgenda(agenda, especialidades, LeerTexto(args, "medico"));
+        if (error is not null) return (null, [], null, error);
+
+        var opciones = especialidades.Where(e => !EsCirugia(e) && medicos.Any(m => EspecialidadesMedico(m).Contains(e.Id))).ToList();
+        string Lista(IEnumerable<CatalogoItemGenericoDto> items) => string.Join(", ", items.Select(e => e.Descripcion));
+        if (opciones.Count == 0)
+            return (null, [], null, "Ese médico no tiene una especialidad de consulta registrada en esta sucursal. La cita debe hacerse desde la pantalla Agenda de citas.");
+
+        var pedida = LeerTexto(args, "especialidad");
+        var atencion = LeerTexto(args, "atencion").ToLowerInvariant();
+        List<CatalogoItemGenericoDto> elegidas;
+        if (atencion == "medicina_general" || ContieneTexto(pedida, "general"))
+            elegidas = opciones.Where(EsMedicinaGeneral).ToList();
+        else if (pedida.Length > 0)
+        {
+            elegidas = opciones.Where(e => ContieneTexto(e.Descripcion, pedida)).ToList();
+            // "cardiólogo" debe encontrar CARDIOLOGIA.
+            if (elegidas.Count == 0 && pedida.Length > 6)
+                elegidas = opciones.Where(e => ContieneTexto(e.Descripcion, pedida[..6])).ToList();
+        }
+        else
+        {
+            if (atencion == "especialidad") opciones = opciones.Where(e => !EsMedicinaGeneral(e)).ToList();
+            if (opciones.Count == 0) return (null, [], null, "En esta sucursal no hay médicos especialistas con agenda; solo medicina general.");
+            if (opciones.Count > 1 || LeerTexto(args, "medico").Length == 0)
+                return (null, [], atencion == "especialidad"
+                    ? $"¿Qué especialidad necesita? Con agenda en esta sucursal: {Lista(opciones)}."
+                    : $"¿Para qué tipo de consulta es? Con agenda en esta sucursal: {Lista(opciones)}.", null);
+            elegidas = opciones;
+        }
+
+        if (elegidas.Count == 0)
+            return (null, [], null, $"No hay médicos con agenda para esa consulta en esta sucursal. Disponibles: {Lista(opciones)}. Díselo al usuario y pregunta cuál prefiere.");
+        if (elegidas.Count > 1)
+            return (null, [], $"¿Cuál de estas especialidades? {Lista(elegidas)}.", null);
+        var especialidad = elegidas[0];
+        return (especialidad, medicos.Where(m => EspecialidadesMedico(m).Contains(especialidad.Id)).ToList(), null, null);
+    }
+
+    private ResultadoEjecucionToolIa RespuestaFaltanDatos(List<string> preguntas) =>
+        new(JsonSerializer.Serialize(new
+        {
+            estado = "FALTAN_DATOS",
+            mensaje = "Todavía no hay resultado. Haz estas preguntas al usuario, juntas y en lenguaje natural, mostrando sus opciones. No supongas ninguna respuesta. Cuando conteste, vuelve a llamar a la herramienta con todos los datos.",
+            preguntas
+        }, JsonOptions), []);
+
+    /// <summary>Horas libres de un día que todavía no han pasado.</summary>
+    private static List<string> HorasLibres(IEnumerable<SlotHorarioMedicoDto> slots, DateTime fecha, DateTime ahora) => slots
+        .Where(s => s.Disponible && TimeSpan.TryParse(s.Hora, CultureInfo.InvariantCulture, out var h) && fecha.Date.Add(h) >= ahora)
+        .Select(s => s.Hora).ToList();
+
+    private static string FechaConDia(DateTime fecha) => fecha.ToString("dddd yyyy-MM-dd", new CultureInfo("es-EC"));
+
+    private static HashSet<int> EspecialidadesMedico(CatalogoItemGenericoDto medico)
+    {
+        var ids = medico.Codigo.Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(x => int.TryParse(x, out var id) ? id : 0).Where(id => id > 0).ToHashSet();
+        if (medico.IdPadre is > 0) ids.Add(medico.IdPadre.Value);
+        return ids;
+    }
+
+    private static string DescribirMedico(CatalogoItemGenericoDto medico, List<CatalogoItemGenericoDto> especialidades)
+    {
+        var ids = EspecialidadesMedico(medico);
+        var nombres = especialidades.Where(e => ids.Contains(e.Id)).Select(e => e.Descripcion).ToList();
+        return nombres.Count > 0 ? $"{medico.Descripcion} ({string.Join(", ", nombres)})" : medico.Descripcion;
+    }
+
+    /// <summary>Médicos con agenda en la sucursal que coinciden con el nombre pedido. Sin nombre, todos.</summary>
+    private static (List<CatalogoItemGenericoDto> Medicos, string? Error) FiltrarMedicosAgenda(
+        List<CatalogoItemGenericoDto> medicos, List<CatalogoItemGenericoDto> especialidades, string nombre)
+    {
+        if (medicos.Count == 0) return ([], "No hay médicos con agenda habilitada en la sucursal activa.");
+        var resultado = medicos;
+        var palabras = nombre.Split([' ', '.', ','], StringSplitOptions.RemoveEmptyEntries)
+            .Where(p => p.ToLowerInvariant() is not ("dr" or "dra" or "doctor" or "doctora" or "médico" or "medico")).ToArray();
+        if (palabras.Length > 0)
+        {
+            var exactos = resultado.Where(m => MismoTexto(m.Descripcion, string.Join(' ', palabras))).ToList();
+            resultado = exactos.Count > 0 ? exactos : resultado.Where(m => palabras.All(p => ContieneTexto(m.Descripcion, p))).ToList();
+        }
+        return resultado.Count > 0
+            ? (resultado, null)
+            : ([], $"Ningún médico con agenda en esta sucursal coincide con lo pedido. Disponibles: {string.Join(", ", medicos.Select(m => DescribirMedico(m, especialidades)))}. Díselo al usuario y pregunta con cuál quiere la cita.");
+    }
+
+    private async Task<ResultadoEjecucionToolIa> EjecutarDisponibilidadCitasAsync(JsonElement args, PermisosNavegacion permisos)
+    {
+        if (!knowledgeCatalog.PermiteRuta(permisos, "admision/citas"))
+            return RespuestaSinPermiso("Tu rol actual no tiene permiso para consultar la agenda de citas.");
+        if (session.Localidad <= 0)
+            return RespuestaError("No hay una sucursal activa seleccionada en la sesión.");
+        if (DerivarSiNoEsConsulta(args, permisos) is { } derivacion) return derivacion;
+        if (!LeerFecha(LeerTexto(args, "fechaInicio"), out var inicio) || !LeerFecha(LeerTexto(args, "fechaFin"), out var fin))
+            return RespuestaError("Las fechas deben tener el formato YYYY-MM-DD.");
+
+        const int maxDias = 14;
+        var ahora = DateTime.UtcNow.AddHours(-5);
+        var desde = inicio ?? ahora.Date;
+        var hasta = fin ?? (inicio is null ? desde.AddDays(6) : desde);
+        if (hasta < desde) (desde, hasta) = (hasta, desde);
+        if (hasta < ahora.Date) return RespuestaError("Esas fechas ya pasaron. Consulta desde hoy en adelante.");
+        if (desde < ahora.Date) desde = ahora.Date;
+        bool recortado = (hasta - desde).Days >= maxDias;
+        if (recortado) hasta = desde.AddDays(maxDias - 1);
+
+        TimeSpan? Hora(string campo) => TimeSpan.TryParse(LeerTexto(args, campo), CultureInfo.InvariantCulture, out var h) ? h : null;
+        var (desdeHora, hastaHora) = (Hora("desdeHora"), Hora("hastaHora"));
+
+        var especialidades = await admisionService.ObtenerEspecialidadesAsync();
+        var (especialidadCita, medicos, pregunta, error) = ResolverConsulta(args, await admisionService.ObtenerMedicosAgendaAsync(session.Localidad), especialidades);
+        if (error is not null) return RespuestaError(error);
+        if (pregunta is not null) return RespuestaFaltanDatos([pregunta]);
+
+        int maxPorDia = (hasta - desde).Days >= 3 ? 8 : 40;
+        var resultado = new List<object>();
+        var sinTurnos = new List<string>();
+        int libresFueraDeFranja = 0;
+        foreach (var med in medicos)
+        {
+            var dias = (await admisionService.ObtenerSlotsHorarioMedicoPorRangoAsync(med.Id, desde, hasta, session.Localidad))
+                .OrderBy(d => d.Key)
+                .Select(d => (Fecha: d.Key, Horas: HorasLibres(d.Value, d.Key, ahora).Where(h =>
+                {
+                    var hora = TimeSpan.Parse(h, CultureInfo.InvariantCulture);
+                    bool enFranja = (desdeHora is null || hora >= desdeHora) && (hastaHora is null || hora <= hastaHora);
+                    if (!enFranja) libresFueraDeFranja++;
+                    return enFranja;
+                }).ToList()))
+                .Where(d => d.Horas.Count > 0).ToList();
+            if (dias.Count == 0)
+            {
+                // El administrador figura en la agenda aunque no sea médico: no se menciona.
+                if (med.Id != session.IdUser || !session.EsAdministrador) sinTurnos.Add(med.Descripcion);
+                continue;
+            }
+            resultado.Add(new
+            {
+                medico = med.Descripcion,
+                especialidad = DescribirMedico(med, especialidades),
+                dias = dias.Select(d => new
+                {
+                    fecha = FechaConDia(d.Fecha),
+                    turnosLibres = d.Horas.Count,
+                    horas = string.Join(", ", d.Horas.Take(maxPorDia)) + (d.Horas.Count > maxPorDia ? " y más" : string.Empty)
+                })
+            });
+        }
+
+        var enlaces = new List<EnlaceNavegacionIaDto>();
+        if (knowledgeCatalog.ObtenerPorRutaPermitida("admision/citas", permisos) is { } mod) enlaces.Add(AsistenteIaKnowledgeCatalog.CrearEnlace(mod));
+        return new ResultadoEjecucionToolIa(JsonSerializer.Serialize(new
+        {
+            sucursal = session.LocalidadDescripcion,
+            tipoDeConsulta = especialidadCita!.Descripcion,
+            desde = FechaConDia(desde),
+            hasta = FechaConDia(hasta),
+            nota = recortado ? $"Solo se revisan {maxDias} días por consulta." : null,
+            franjaConsultada = desdeHora is null && hastaHora is null ? "todo el día"
+                : $"solo de {LeerTexto(args, "desdeHora") switch { "" => "la primera hora", var h => h }} a {LeerTexto(args, "hastaHora") switch { "" => "la última hora", var h => h }}",
+            avisoFranja = libresFueraDeFranja > 0
+                ? "Hay más turnos libres FUERA de esta franja y no están en la lista. Di qué franja muestras y que también hay turnos a otras horas del día."
+                : null,
+            medicosConTurnosLibres = resultado,
+            sinTurnosLibresUHorarioEnEsasFechas = sinTurnos.Count > 0 ? sinTurnos : null
+        }, JsonExpediente), enlaces);
+    }
+
     private async Task<ResultadoEjecucionToolIa> ProponerAgendarCitaAsync(JsonElement args, int idEmpresa, PermisosNavegacion permisos)
     {
         if (!knowledgeCatalog.PermiteRuta(permisos, "admision/citas"))
@@ -827,9 +1103,30 @@ public sealed class AsistenteIaToolsService(
         if (session.Localidad <= 0)
             return RespuestaError("No hay una sucursal activa seleccionada en la sesión.");
 
-        int? nhcl = LeerInt(args, "nhcl");
-        if (nhcl is null or <= 0)
+        int folioNhcl = LeerInt(args, "nhcl") ?? 0;
+        if (DerivarSiNoEsConsulta(args, permisos) is { } derivacion) return derivacion;
+        var especialidades = await admisionService.ObtenerEspecialidadesAsync();
+        var (especialidadCita, candidatos, preguntaTipo, errorConsulta) =
+            ResolverConsulta(args, await admisionService.ObtenerMedicosAgendaAsync(session.Localidad), especialidades);
+        if (errorConsulta is not null) return RespuestaError(errorConsulta);
+
+        var preguntas = new List<string>();
+        if (folioNhcl <= 0) preguntas.Add("¿Para qué mascota es la cita?");
+        if (preguntaTipo is not null) preguntas.Add(preguntaTipo);
+        if (LeerTexto(args, "fechaHora").Length == 0) preguntas.Add("¿Qué día y a qué hora?");
+        var motivoDado = LeerTexto(args, "motivo");
+        if (motivoDado.Length == 0 || new[] { "especialidad", "consulta", "consulta general", "medicina general", "cita" }.Any(g => MismoTexto(motivoDado, g)))
+            preguntas.Add("¿Cuál es el motivo de la consulta?");
+        else if (new[] { "control", "revision", "chequeo" }.Any(g => MismoTexto(motivoDado, g)))
+            preguntas.Add("¿De qué es el control?");
+        if (LeerTexto(args, "modalidad").Length == 0) preguntas.Add("¿Será presencial, en línea o a domicilio?");
+        if (preguntas.Count > 0) return RespuestaFaltanDatos(preguntas);
+        if (folioNhcl <= 0)
             return RespuestaError("Debes indicar el NHCL del paciente (búscalo primero con buscar_paciente_o_tutor).");
+        // La IA solo conoce el NHCL de pantalla (folio de la empresa); el interno no sale de aquí.
+        int nhcl = await folios.ResolverIdAsync("NHCL", folioNhcl);
+        if (nhcl <= 0)
+            return RespuestaError($"No existe un paciente con NHCL {folioNhcl} en la empresa activa. Búscalo por nombre con buscar_paciente_o_tutor.");
 
         var fechaHoraTexto = LeerTexto(args, "fechaHora");
         var fechaHora = ParsearFechaHora(fechaHoraTexto);
@@ -847,7 +1144,7 @@ public sealed class AsistenteIaToolsService(
         var modalidadRaw = LeerTexto(args, "modalidad").ToUpperInvariant();
         string modalidad = modalidadRaw is "ONLINE" or "DOMICILIO" ? modalidadRaw : "PRESENCIAL";
 
-        bool pacienteValido = await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(sql, session, nhcl.Value);
+        bool pacienteValido = await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(sql, session, nhcl);
         if (!pacienteValido)
             return RespuestaError("El paciente indicado no pertenece a la empresa activa de tu sesión.");
 
@@ -855,7 +1152,7 @@ public sealed class AsistenteIaToolsService(
             SELECT TOP (1)
                 p.mas_nhcl AS Nhcl,
                 RTRIM(ISNULL(p.mas_nombre, '')) AS Mascota,
-                RTRIM(ISNULL(p.mas_origen, 'M')) AS Origen,
+                RTRIM(ISNULL(p.mas_origen, 'M')) AS Origen, ISNULL(p.fallecido, 0) AS Fallecido,
                 RTRIM(ISNULL(c.pa_apellidos, '') + ' ' + ISNULL(c.pa_nombres, '')) AS Tutor,
                 RTRIM(ISNULL(c.pa_movil, '')) AS Telefono,
                 RTRIM(ISNULL(c.pa_email, '')) AS Email
@@ -864,55 +1161,41 @@ public sealed class AsistenteIaToolsService(
             WHERE p.mas_nhcl = @Nhcl
               AND (p.idEmpresa IS NULL OR p.idEmpresa = @IdEmpresa)
               AND (c.idEmpresa = @IdEmpresa OR c.idEmpresa IS NULL);
-            """, new { Nhcl = nhcl.Value, IdEmpresa = idEmpresa });
+            """, new { Nhcl = nhcl, IdEmpresa = idEmpresa });
 
         if (paciente is null)
             return RespuestaError("No se encontraron los datos del paciente en la empresa activa.");
+        if (paciente.Fallecido)
+            return RespuestaError($"{paciente.Mascota} consta como fallecido en el sistema: no se puede agendar una cita.");
 
-        var medicos = await admisionService.ObtenerMedicosAgendaAsync(session.Localidad);
         string horaFmt = fechaHora.Value.ToString("HH:mm", CultureInfo.InvariantCulture);
-
-        int idMedicoSeleccionado = 0;
-        string nombreMedicoSeleccionado = string.Empty;
-        int idEspecialidadSeleccionada = 0;
-
-        if (session.TipoUser == 2 && !session.EsAdministrador)
+        var libresPorMedico = new List<(CatalogoItemGenericoDto Medico, List<string> Horas)>();
+        foreach (var med in candidatos)
         {
-            var propio = medicos.FirstOrDefault(m => m.Id == session.IdUser);
-            if (propio is null)
-                return RespuestaError("No tienes agenda médica habilitada en la sucursal activa.");
-
-            var slots = await admisionService.ObtenerSlotsHorarioMedicoAsync(propio.Id, fechaHora.Value.Date, session.Localidad);
-            if (!slots.Any(s => s.Disponible && s.Hora == horaFmt))
-                return RespuestaError($"No tienes turno disponible el {fechaHora.Value:yyyy-MM-dd} a las {horaFmt}. Verifica tu horario en /admision/citas.");
-
-            idMedicoSeleccionado = propio.Id;
-            nombreMedicoSeleccionado = propio.Descripcion;
-            idEspecialidadSeleccionada = propio.IdPadre ?? 0;
-        }
-        else
-        {
-            foreach (var med in medicos)
-            {
-                var slots = await admisionService.ObtenerSlotsHorarioMedicoAsync(med.Id, fechaHora.Value.Date, session.Localidad);
-                if (slots.Any(s => s.Disponible && s.Hora == horaFmt))
-                {
-                    idMedicoSeleccionado = med.Id;
-                    nombreMedicoSeleccionado = med.Descripcion;
-                    idEspecialidadSeleccionada = med.IdPadre ?? 0;
-                    break;
-                }
-            }
-
-            if (idMedicoSeleccionado == 0 && session.EsAdministrador)
-            {
-                idMedicoSeleccionado = session.IdUser;
-                nombreMedicoSeleccionado = session.NombreUsuario;
-            }
+            var slots = await admisionService.ObtenerSlotsHorarioMedicoAsync(med.Id, fechaHora.Value.Date, session.Localidad);
+            libresPorMedico.Add((med, HorasLibres(slots, fechaHora.Value.Date, ahoraClinica)));
         }
 
-        if (idMedicoSeleccionado <= 0)
-            return RespuestaError($"No hay médicos con turno disponible el {fechaHora.Value:yyyy-MM-dd} a las {horaFmt} en {session.LocalidadDescripcion}.");
+        var disponibles = libresPorMedico.Where(m => m.Horas.Contains(horaFmt)).Select(m => m.Medico).ToList();
+        if (disponibles.Count == 0)
+        {
+            var alternativas = libresPorMedico.Where(m => m.Horas.Count > 0).Select(m =>
+                $"{m.Medico.Descripcion}: {string.Join(", ", m.Horas.OrderBy(h => Math.Abs((TimeSpan.Parse(h, CultureInfo.InvariantCulture) - fechaHora.Value.TimeOfDay).TotalMinutes)).Take(4).Order())}").ToList();
+            return RespuestaError($"No hay turno libre el {FechaConDia(fechaHora.Value)} a las {horaFmt} en {session.LocalidadDescripcion}. " + (alternativas.Count > 0
+                ? $"Horas libres más cercanas ese día: {string.Join("; ", alternativas)}. Ofrécelas al usuario."
+                : "Ese día no queda ninguna hora libre: usa consultar_disponibilidad_citas para ofrecer otros días."));
+        }
+        // Elegir médico es decisión del usuario: nunca se asigna uno en silencio.
+        if (disponibles.Count > 1)
+            return RespuestaError($"A esa hora hay varios médicos libres: {string.Join(", ", disponibles.Select(m => DescribirMedico(m, especialidades)))}. Pregunta al usuario con cuál quiere la cita.");
+
+        var medicoCita = disponibles[0];
+        // La Agenda deduce el tipo de la especialidad: medicina general o especialidad.
+        int tipoConsulta = EsMedicinaGeneral(especialidadCita!) ? 1 : 2;
+
+        var otrasCitas = (await admisionService.ObtenerCitasPorFechaAsync(ahoraClinica.Date, ahoraClinica.Date.AddYears(1), 0, session.Localidad))
+            .Where(c => c.CiNhcl == nhcl && c.CiEstado != "I" && c.CiEstadoCita is not ("X" or "A"))
+            .Select(c => $"{c.CiFecha:yyyy-MM-dd} {c.CiHora} con {c.NombreMedico}").Take(3).ToList();
 
         var payload = new PropuestaCitaPayload
         {
@@ -926,9 +1209,10 @@ public sealed class AsistenteIaToolsService(
             Hora = horaFmt,
             Motivo = motivo.Trim(),
             Modalidad = modalidad,
-            IdMedico = idMedicoSeleccionado,
-            NombreMedico = nombreMedicoSeleccionado,
-            IdEspecialidad = idEspecialidadSeleccionada
+            IdMedico = medicoCita.Id,
+            NombreMedico = medicoCita.Descripcion,
+            TipoConsulta = tipoConsulta,
+            IdEspecialidad = especialidadCita!.Id
         };
 
         var accion = new AccionPendienteIaDto
@@ -938,12 +1222,15 @@ public sealed class AsistenteIaToolsService(
             Resumen = $"Sucursal: {session.LocalidadDescripcion}",
             Campos =
             [
-                new() { Etiqueta = "Paciente", Valor = $"{payload.Mascota} (NHCL {payload.Nhcl})" },
+                new() { Etiqueta = "Paciente", Valor = $"{payload.Mascota} (NHCL {folioNhcl})" },
                 new() { Etiqueta = "Tutor", Valor = payload.Tutor },
-                new() { Etiqueta = "Fecha y hora", Valor = $"{payload.Fecha} {payload.Hora}" },
+                new() { Etiqueta = "Fecha y hora", Valor = $"{FechaConDia(fechaHora.Value)} {payload.Hora}" },
+                new() { Etiqueta = "Tipo de consulta", Valor = especialidadCita.Descripcion },
                 new() { Etiqueta = "Modalidad", Valor = FormatearModalidad(payload.Modalidad) },
-                new() { Etiqueta = "Médico", Valor = payload.NombreMedico },
-                new() { Etiqueta = "Motivo", Valor = payload.Motivo }
+                new() { Etiqueta = "Médico", Valor = medicoCita.Descripcion },
+                new() { Etiqueta = "Motivo", Valor = payload.Motivo },
+                .. otrasCitas.Count > 0 ? new CampoAccionIaDto[] { new() { Etiqueta = "Ya tiene cita", Valor = string.Join("; ", otrasCitas) } } : [],
+                new() { Etiqueta = "Correo al tutor", Valor = string.IsNullOrWhiteSpace(payload.Email) ? "No tiene correo registrado" : $"Al guardar se programa una confirmación a {payload.Email}" }
             ],
             PayloadJson = JsonSerializer.Serialize(payload, JsonOptions),
             Estado = "PENDIENTE"
@@ -957,7 +1244,7 @@ public sealed class AsistenteIaToolsService(
         {
             estado = "PENDIENTE_CONFIRMACION",
             mensaje = "Se generó una tarjeta de confirmación para agendar la cita. Pide al usuario que revise los datos y pulse 'Confirmar y guardar'. NO afirmes que la cita ya fue agendada.",
-            resumen = payload
+            tarjeta = accion.Campos
         }, JsonOptions);
 
         return new ResultadoEjecucionToolIa(jsonModelo, enlaces, accion);
@@ -1009,7 +1296,7 @@ public sealed class AsistenteIaToolsService(
             CiModalidad = string.IsNullOrWhiteSpace(payload.Modalidad) ? "PRESENCIAL" : payload.Modalidad,
             CiEstadoCita = "N",
             CiEstado = "A",
-            CiTipoConsulta = 1,
+            CiTipoConsulta = payload.TipoConsulta is 1 or 2 ? payload.TipoConsulta : 1,
             CiLocalidad = session.Localidad,
             CiUsuario = payload.IdMedico,
             CiEspecialidad = payload.IdEspecialidad,
@@ -1673,7 +1960,7 @@ public sealed class AsistenteIaToolsService(
                     Ruta = rutaPaciente,
                     Descripcion = $"Tutor: {m.ClienteNombre}",
                     Detalle = esExpediente
-                        ? string.Join(" · ", new[] { m.EspecieDescripcion, $"NHCL {m.MasNhcl}" }.Where(x => !string.IsNullOrWhiteSpace(x)))
+                        ? string.Join(" · ", new[] { m.EspecieDescripcion, m.MasFolioEmpresa > 0 ? $"NHCL {m.MasFolioEmpresa}" : null }.Where(x => !string.IsNullOrWhiteSpace(x)))
                         : string.Empty,
                     Icono = esExpediente ? "bi-journal-medical" : "bi-people"
                 });
@@ -1681,8 +1968,7 @@ public sealed class AsistenteIaToolsService(
 
             return new
             {
-                nhcl = m.MasNhcl,
-                folio = m.MasFolioEmpresa,
+                nhcl = m.MasFolioEmpresa,
                 mascota = m.MasNombre,
                 especie = m.EspecieDescripcion,
                 raza = m.RazaDescripcion,
@@ -1724,20 +2010,76 @@ public sealed class AsistenteIaToolsService(
         return new ResultadoEjecucionToolIa(payload, enlaces);
     }
 
+    /// <summary>Busca la orden en la sucursal pedida (la activa por defecto). Si no la encuentra, devuelve el motivo.</summary>
+    private async Task<(AsistenteIaExpedienteService.OrdenEncontrada? Orden, string Error)> ResolverOrdenAsync(JsonElement args, int numeroOrden)
+    {
+        var sucursal = ResolverSucursal(LeerTexto(args, "sucursal"), await ObtenerSucursalesPermitidasAsync());
+        if (sucursal.Error is not null) return (null, sucursal.Error);
+        // El mismo número puede existir en varias sucursales: nunca se elige una distinta a la pedida en silencio.
+        var encontradas = await expedienteService.BuscarOrdenAsync(numeroOrden);
+        var enSucursal = encontradas.Where(o => sucursal.Id is null || o.IdSucursal == sucursal.Id).ToList();
+        if (enSucursal.Count == 0)
+            return (null, encontradas.Count > 0
+                ? $"La orden {numeroOrden} no existe en {sucursal.Nombre}, pero sí en: {string.Join(", ", encontradas.Select(o => o.Sucursal).Distinct())}. Díselo al usuario y pregúntale si quiere ver esa; si acepta, repite la consulta con esa sucursal."
+                : $"No existe la orden {numeroOrden} en {(session.EsAdministrador ? "ninguna de las sucursales a las que tiene acceso" : $"la sucursal {session.LocalidadDescripcion}, donde está trabajando el usuario; solo los administradores consultan otras sucursales")}.");
+        if (enSucursal.Select(o => o.IdSucursal).Distinct().Count() > 1)
+            return (null, $"Hay órdenes con el número {numeroOrden} en varias sucursales: {string.Join(", ", enSucursal.Select(o => o.Sucursal).Distinct())}. Pregunta al usuario de cuál se trata.");
+        return enSucursal[0].Nhcl > 0 ? (enSucursal[0], string.Empty) : (null, $"La orden {numeroOrden} no tiene un paciente asociado.");
+    }
+
+    private async Task<ResultadoEjecucionToolIa> EjecutarBorradorAltaAsync(JsonElement args, PermisosNavegacion permisos)
+    {
+        bool puedeEpicrisis = knowledgeCatalog.PermiteRuta(permisos, "hospitalizacion/epicrisis");
+        if (!puedeEpicrisis && !TieneAlgunPermiso(permisos, "consulta/historial", "consulta/fichamedica"))
+            return RespuestaSinPermiso("Tu rol actual no tiene permiso para preparar indicaciones de alta ni epicrisis.");
+        if (LeerInt(args, "numeroOrden") is not (> 0 and var numeroOrden))
+            return RespuestaError("Indica el número de la orden. Si no lo conoces, búscalo con buscar_ordenes.");
+
+        var (orden, error) = await ResolverOrdenAsync(args, numeroOrden);
+        if (orden is null) return RespuestaError(error);
+
+        var tipo = LeerTexto(args, "tipo") == "epicrisis" ? "epicrisis" : "indicaciones_tutor";
+        var alta = await expedienteService.ObtenerParaAltaAsync(orden.IdOrden, orden.Nhcl);
+        List<EnlaceNavegacionIaDto> enlaces = puedeEpicrisis
+            ? [new EnlaceNavegacionIaDto
+              {
+                  Titulo = $"Epicrisis de {alta.Paciente}",
+                  NombreModulo = "Epicrisis",
+                  Ruta = $"/hospitalizacion/epicrisis/{orden.IdOrden}/{orden.Nhcl}",
+                  Detalle = string.Join(" · ", new[] { alta.Especie, $"Orden {numeroOrden}" }.Where(t => !string.IsNullOrWhiteSpace(t))),
+                  Icono = "bi-file-earmark-medical"
+              }]
+            : [];
+        return new ResultadoEjecucionToolIa(JsonSerializer.Serialize(new
+        {
+            tipoDeBorrador = tipo,
+            orden = numeroOrden,
+            sucursal = orden.Sucursal,
+            registrado = alta.Datos
+        }, JsonExpediente), enlaces);
+    }
+
     private async Task<ResultadoEjecucionToolIa> EjecutarResumirHistorialAsync(JsonElement args, PermisosNavegacion permisos)
     {
         bool puedeHistorial = knowledgeCatalog.PermiteRuta(permisos, "consulta/historial");
         if (!puedeHistorial && !knowledgeCatalog.PermiteRuta(permisos, "consulta/fichamedica"))
             return RespuestaSinPermiso("Tu rol actual no tiene permiso para consultar el historial clínico de los pacientes.");
 
-        var nhcl = LeerInt(args, "nhcl") ?? 0;
+        int folioNhcl = LeerInt(args, "nhcl") ?? 0;
+        int nhcl = 0;
         int? idOrden = null;
         if (LeerInt(args, "numeroOrden") is > 0 and var numeroOrden)
         {
             // La orden manda: si el modelo envió además un NHCL, se usa el paciente real de la orden.
-            if (await expedienteService.BuscarOrdenAsync(numeroOrden) is not { } orden)
-                return RespuestaError($"No existe la orden {numeroOrden} {(session.EsAdministrador ? "en las sucursales a las que tienes acceso" : $"en la sucursal {session.LocalidadDescripcion}, donde está trabajando el usuario; solo los administradores consultan otras sucursales")}.");
+            var (orden, error) = await ResolverOrdenAsync(args, numeroOrden);
+            if (orden is null) return RespuestaError(error);
             (idOrden, nhcl) = (orden.IdOrden, orden.Nhcl);
+        }
+        else if (folioNhcl > 0)
+        {
+            nhcl = await folios.ResolverIdAsync("NHCL", folioNhcl);
+            if (nhcl <= 0)
+                return RespuestaError($"No existe un paciente con NHCL {folioNhcl} en la empresa activa. Búscalo por nombre con buscar_paciente_o_tutor.");
         }
         if (nhcl <= 0)
             return RespuestaError("Indica el NHCL del paciente o el número de la orden.");
@@ -1755,7 +2097,7 @@ public sealed class AsistenteIaToolsService(
             Titulo = exp.Nombre,
             NombreModulo = "Expediente clínico",
             Ruta = puedeHistorial ? $"/consulta/historial/{nhcl}" : $"/consulta/fichamedica/paciente/{nhcl}",
-            Detalle = string.Join(" · ", new[] { exp.Especie, $"NHCL {nhcl}" }.Where(t => !string.IsNullOrWhiteSpace(t))),
+            Detalle = string.Join(" · ", new[] { exp.Especie, exp.Folio is > 0 ? $"NHCL {exp.Folio}" : null }.Where(t => !string.IsNullOrWhiteSpace(t))),
             Icono = "bi-journal-medical"
         };
         return new ResultadoEjecucionToolIa(JsonSerializer.Serialize(exp.Datos, JsonExpediente), [enlace]);
@@ -1939,7 +2281,7 @@ public sealed class AsistenteIaToolsService(
         if (hasta < desde) (desde, hasta) = (hasta, desde);
 
         var sucursales = await ObtenerSucursalesPermitidasAsync();
-        var sucursal = ResolverSucursal(LeerTexto(args, "sucursal"), sucursales, todasPorDefecto: false);
+        var sucursal = ResolverSucursal(LeerTexto(args, "sucursal"), sucursales);
         if (sucursal.Error is not null) return RespuestaError(sucursal.Error);
         var citas = await admisionService.ObtenerCitasPorFechaAsync(desde, hasta, idMedico: 0, idLocalidad: sucursal.Id);
 
@@ -1957,7 +2299,7 @@ public sealed class AsistenteIaToolsService(
                 fecha = c.CiFecha.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 hora = c.CiHora,
                 mascota = c.CiNombreMas,
-                nhcl = c.CiNhcl,
+                nhcl = c.CiNhclFolio,
                 tutor = c.CiNombre,
                 sucursal = sucursal.Id is null ? sucursales.FirstOrDefault(s => s.Id == c.CiLocalidad)?.Nombre : null,
                 medico = c.NombreMedico,
@@ -2010,7 +2352,7 @@ public sealed class AsistenteIaToolsService(
              sucursales.Any(s => MismoTexto(s.Nombre, filtro))))
             (sucursalPedida, filtro) = (filtro, string.Empty);
 
-        var alcance = ResolverSucursal(sucursalPedida, sucursales, todasPorDefecto: false);
+        var alcance = ResolverSucursal(sucursalPedida, sucursales);
         if (alcance.Error is not null) return RespuestaError(alcance.Error);
 
         // Mismas fuentes y reglas que la pantalla Recepción de órdenes, para que las cantidades coincidan.
@@ -2030,11 +2372,12 @@ public sealed class AsistenteIaToolsService(
             .Concat(pendientes.Select(o => o.OrdenAtencionId)).Distinct().ToList();
         var clasificador = new ClasificadorEtapasOrden(delDia, cola, pendientes,
             await hospitalizacionService.ObtenerTiemposEtapasOrdenesAsync(ids));
-        var folios = ids.Count == 0 ? [] : (await sql.QueryAsync<FolioOrdenRow>("""
-            SELECT ordenAten_id AS IdOrden, CAST(ISNULL(NULLIF(ordenAten_folioEmpresa, 0), ordenAten_id) AS bigint) AS Folio
+        var foliosOrden = ids.Count == 0 ? [] : (await sql.QueryAsync<FolioOrdenRow>("""
+            SELECT ordenAten_id AS IdOrden, CAST(ISNULL(NULLIF(ordenAten_folioEmpresa, 0), ordenAten_id) AS bigint) AS Folio,
+                (SELECT CAST(NULLIF(p.mas_folioEmpresa, 0) AS bigint) FROM dbo.vt_pacientes p WHERE p.mas_nhcl = ordenAten_nhcl) AS NhclFolio
             FROM dbo.vt_ordenAtencion
             WHERE ordenAten_id IN (SELECT CAST(value AS int) FROM STRING_SPLIT(@Ids, ','))
-            """, new { Ids = string.Join(',', ids) })).ToDictionary(f => f.IdOrden, f => f.Folio);
+            """, new { Ids = string.Join(',', ids) })).ToDictionary(f => f.IdOrden);
 
         var porEstado = EtapasActivas
             .Select(e => (e.Titulo, Ordenes: clasificador.FiltrarPorEtapa(e.Clave)))
@@ -2044,7 +2387,7 @@ public sealed class AsistenteIaToolsService(
         var coincidentes = filtro.Length == 0 ? activas : activas.Where(a =>
             ContieneTexto(a.Orden.Mascota, filtro) || ContieneTexto(a.Orden.Propietario, filtro) ||
             ContieneTexto(a.Orden.Medico, filtro) || ContieneTexto(a.Orden.Turno, filtro) ||
-            folios.GetValueOrDefault(a.Orden.IdOrden).ToString(CultureInfo.InvariantCulture) == filtro).ToList();
+            foliosOrden.GetValueOrDefault(a.Orden.IdOrden)?.Folio.ToString(CultureInfo.InvariantCulture) == filtro).ToList();
 
         var enlaces = new List<EnlaceNavegacionIaDto>();
         var modKardex = knowledgeCatalog.ObtenerPorRutaPermitida("kardex/ordenes", permisos);
@@ -2067,12 +2410,12 @@ public sealed class AsistenteIaToolsService(
             mostradas = Math.Min(coincidentes.Count, maxMostradas),
             ordenes = coincidentes.OrderByDescending(a => a.Orden.IdOrden).Take(maxMostradas).Select(a => new
             {
-                orden = folios.GetValueOrDefault(a.Orden.IdOrden),
+                orden = foliosOrden.GetValueOrDefault(a.Orden.IdOrden)?.Folio,
                 estado = a.Titulo,
                 fecha = a.Orden.Fecha.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 hora = a.Orden.Hora,
                 mascota = a.Orden.Mascota,
-                nhcl = a.Orden.Nhcl,
+                nhcl = foliosOrden.GetValueOrDefault(a.Orden.IdOrden)?.NhclFolio,
                 tutor = a.Orden.Propietario,
                 medico = a.Orden.Medico,
                 especialidad = a.Orden.Especialidad
@@ -2096,7 +2439,7 @@ public sealed class AsistenteIaToolsService(
         var paciente = LeerTexto(args, "paciente");
         // Misma restricción que consultar_ordenes_activas: un médico solo ve en listas sus propias órdenes.
         bool soloPropias = session.TipoUser == 2 && !session.EsAdministrador;
-        var sucursal = ResolverSucursal(LeerTexto(args, "sucursal"), await ObtenerSucursalesPermitidasAsync(), todasPorDefecto: true);
+        var sucursal = ResolverSucursal(LeerTexto(args, "sucursal"), await ObtenerSucursalesPermitidasAsync());
         if (sucursal.Error is not null) return RespuestaError(sucursal.Error);
         var sentido = masAntiguas ? "ASC" : "DESC";
         int limite = Math.Clamp(LeerInt(args, "limite") ?? 10, 1, 40);
@@ -2105,7 +2448,7 @@ public sealed class AsistenteIaToolsService(
         var filas = (await sql.QueryAsync<OrdenHistoricaRow>($"""
             SELECT COUNT(*) OVER () AS Total,
                 CAST(ISNULL(NULLIF(o.ordenAten_folioEmpresa, 0), o.ordenAten_id) AS bigint) AS Folio,
-                o.ordenAten_fecha AS Fecha, RTRIM(ISNULL(o.ordenAten_hora, '')) AS Hora, o.ordenAten_nhcl AS Nhcl,
+                o.ordenAten_fecha AS Fecha, RTRIM(ISNULL(o.ordenAten_hora, '')) AS Hora, CAST(NULLIF(p.mas_folioEmpresa, 0) AS bigint) AS Nhcl,
                 RTRIM(ISNULL(p.mas_nombre, '')) AS Mascota, RTRIM(ISNULL(o.ordenAten_nombre, '')) AS Tutor,
                 RTRIM(ISNULL(m.user_nombre, '')) AS Medico, RTRIM(ISNULL(r.user_nombre, '')) AS RegistradaPor,
                 RTRIM(ISNULL(s.loc_descripcion, '')) AS Sucursal, o.ordenAten_estado AS Estado, RTRIM(ISNULL(o.ordenAten_etapa, '')) AS Etapa
@@ -2148,7 +2491,8 @@ public sealed class AsistenteIaToolsService(
             paciente = paciente.Length > 0 ? paciente : "todos",
             orden = masAntiguas ? "de la más antigua a la más reciente" : "de la más reciente a la más antigua",
             sucursalConsultada = sucursal.Nombre,
-            nota = "No incluye órdenes anuladas.",
+            nota = "No incluye órdenes anuladas." + (session.EsAdministrador && sucursal.Id is not null
+                ? " Los totales son solo de esta sucursal; para toda la empresa, repite con sucursal 'todas'." : string.Empty),
             pagina,
             // Sin filas en una página posterior no se conoce el total: no debe leerse como "cero órdenes".
             totalEncontradas = filas.Count > 0 ? filas[0].Total : pagina > 1 ? (int?)null : 0,
@@ -2200,7 +2544,7 @@ public sealed class AsistenteIaToolsService(
     /// Solo los administradores consultan otras sucursales (Id null = todas). El resto queda limitado
     /// a la sucursal en la que está trabajando, sin importar lo que pida la IA.
     /// </summary>
-    private (int? Id, string Nombre, string? Error) ResolverSucursal(string pedida, List<SucursalRow> sucursales, bool todasPorDefecto)
+    private (int? Id, string Nombre, string? Error) ResolverSucursal(string pedida, List<SucursalRow> sucursales)
     {
         bool pideTodas = pedida.Equals("todas", StringComparison.OrdinalIgnoreCase);
         if (!session.EsAdministrador)
@@ -2211,7 +2555,7 @@ public sealed class AsistenteIaToolsService(
                 : (-1, string.Empty, $"Solo los administradores pueden consultar otras sucursales. El usuario puede consultar únicamente {session.LocalidadDescripcion}, donde está trabajando.");
         }
 
-        if (pideTodas || (pedida.Length == 0 && (todasPorDefecto || session.Localidad <= 0)))
+        if (pideTodas || (pedida.Length == 0 && session.Localidad <= 0))
             return (null, "Todas las sucursales", null);
         if (pedida.Length == 0 || MismoTexto(pedida, session.LocalidadDescripcion))
             return session.Localidad > 0 ? (session.Localidad, session.LocalidadDescripcion, null) : (null, "Todas las sucursales", null);
@@ -2338,7 +2682,7 @@ public sealed class AsistenteIaToolsService(
         public long Folio { get; set; }
         public DateTime? Fecha { get; set; }
         public string? Hora { get; set; }
-        public int? Nhcl { get; set; }
+        public long? Nhcl { get; set; }
         public string? Mascota { get; set; }
         public string? Tutor { get; set; }
         public string? Medico { get; set; }
@@ -2350,6 +2694,7 @@ public sealed class AsistenteIaToolsService(
 
     private sealed class FolioOrdenRow
     {
+        public long? NhclFolio { get; set; }
         public int IdOrden { get; set; }
         public long Folio { get; set; }
     }
@@ -2362,6 +2707,7 @@ public sealed class AsistenteIaToolsService(
 
     private sealed class PacienteCitaRow
     {
+        public bool Fallecido { get; set; }
         public int Nhcl { get; set; }
         public string Mascota { get; set; } = string.Empty;
         public string Origen { get; set; } = "M";
@@ -2442,5 +2788,6 @@ public sealed class AsistenteIaToolsService(
         public int IdMedico { get; set; }
         public string NombreMedico { get; set; } = string.Empty;
         public int IdEspecialidad { get; set; }
+        public int TipoConsulta { get; set; } = 1;
     }
 }

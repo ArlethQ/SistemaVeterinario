@@ -195,7 +195,7 @@ END
 
 ### Fase 3 — Contexto Clínico y Control Comercial (1–2 días)
 - [x] **Paso 3.1:** Botón contextual *"Analizar expediente abierto"* con resumen de historial del paciente (`resumir_historial_paciente`, `AsistenteIaExpedienteService`; solo lectura, exige `consulta/historial` o `consulta/fichamedica`). Implementado y compilado; pendiente de probar en la app.
-- [ ] **Paso 3.2:** Borrador asistido de recomendaciones de alta / epicrisis (copiar al portapapeles o insertar en borrador).
+- [ ] **Paso 3.2:** Borrador asistido de recomendaciones de alta / epicrisis (`preparar_borrador_alta`; solo lectura, con botón para copiar y sin insertar ni guardar en la epicrisis). Implementado y compilado; pendiente de probar en la app.
 - [ ] **Paso 3.3:** Dashboard de consumo de tokens por empresa y activación por plan de suscripción.
 - [ ] **Paso 3.4 (en espera del PDF):** Tabla de dosis aprobadas por una veterinaria, con fuente y página. El asistente solo daría dosis de esa tabla; si el fármaco no está, no responde con cifras.
 
