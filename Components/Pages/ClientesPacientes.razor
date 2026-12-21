@@ -1933,6 +1933,12 @@
                 _mensajeAlerta = "La sesión expiró. Inicia sesión nuevamente.";
                 return;
             }
+            if (string.IsNullOrWhiteSpace(_mascotaEditando.MasNombre))
+            {
+                _esError = true;
+                _mensajeAlerta = "Ingrese el nombre del paciente.";
+                return;
+            }
             if (_mascotaEditando.Fallecido && (!_mascotaEditando.FechaFallecido.HasValue || !_mascotaEditando.MotivoFallece.HasValue))
             {
                 _esError = true;
@@ -2405,7 +2411,7 @@ else
 
                                 <div class="col-md-12">
                                     <label class="form-label small fw-bold">Antecedentes / Alergias / Observaciones del Paciente</label>
-                                    <InputTextArea class="form-control form-control-sm" rows="2" @bind-Value="_mascotaEditando.MasObservacion" />
+                                    <textarea class="form-control form-control-sm" rows="2" @bind="_mascotaEditando.MasObservacion" @bind:event="oninput"></textarea>
                                 </div>
                             </div>
 
@@ -2413,7 +2419,7 @@ else
                                 <span class="small text-muted">Edad estimada: <strong>@_mascotaEditando.EdadCalculada</strong></span>
                                 <div class="d-flex gap-2">
                                     <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="CancelarEdicionMascota">Cancelar</button>
-                                    <SaveButton Type="submit" class="btn btn-primary btn-sm" Disabled="@(_guardandoMascota || _leyendoFotoMascota || _vistaPreviaMascotaTutorial)">
+                                    <SaveButton Type="button" OnClick="GuardarMascotaAsync" class="btn btn-primary btn-sm" Disabled="@(_guardandoMascota || _leyendoFotoMascota || _vistaPreviaMascotaTutorial)">
                                         <i class="bi bi-save me-1"></i>@(_guardandoMascota ? "Guardando..." : "Guardar Paciente")
                                     </SaveButton>
                                 </div>

@@ -293,6 +293,7 @@ builder.Services.AddHttpClient<OpenAiClientService>(client =>
     client.Timeout = TimeSpan.FromSeconds(40);
 });
 builder.Services.AddScoped<AsistenteIaKnowledgeCatalog>();
+builder.Services.AddScoped<AsistenteIaExpedienteService>();
 builder.Services.AddScoped<AsistenteIaToolsService>();
 builder.Services.AddScoped<AsistenteIaService>();
 builder.Services.AddHttpClient<FirmaInfoApiService>(client => client.Timeout = TimeSpan.FromSeconds(20));

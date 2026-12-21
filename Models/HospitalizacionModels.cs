@@ -473,6 +473,8 @@ public sealed class TiemposEtapasOrdenDto
     public DateTime? FechaIngresoHosp { get; set; }
     public DateTime? InicioCirugia { get; set; }
     public DateTime? FinCirugia { get; set; }
+    public DateTime? InicioRecuperacion { get; set; }
+    public DateTime? FinRecuperacion { get; set; }
     public DateTime? FechaAlta { get; set; }
     public DateTime? FechaFinOrden { get; set; }
 }

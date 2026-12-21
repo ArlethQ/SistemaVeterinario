@@ -21,9 +21,15 @@ public sealed class AsistenteIaToolsService(
     IEmpresaVeterinariaActual empresaActual,
     SessionStateService session,
     AsistenteIaKnowledgeCatalog knowledgeCatalog,
+    AsistenteIaExpedienteService expedienteService,
     ILogger<AsistenteIaToolsService> logger)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    // Omite los campos vacíos del expediente: menos tokens y sin "null" que la IA pueda interpretar.
+    private static readonly JsonSerializerOptions JsonExpediente = new(JsonOptions)
+    {
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+    };
     private const int MaxEnlacesPacientes = 10;
 
     private static readonly string[] SubcategoriasProtegidasBienes =
@@ -125,6 +131,24 @@ public sealed class AsistenteIaToolsService(
                       "description": "Texto opcional para filtrar por nombre de mascota, propietario, turno o folio."
                     }
                   }
+                }
+                """)
+        },
+
+        new OpenAiToolDefinition
+        {
+            Name = "resumir_historial_paciente",
+            Description = "Obtiene el expediente clínico registrado de UN paciente (consultas, evoluciones, diagnósticos, medicamentos, vacunas, exámenes, antecedentes y advertencias) para resumirlo o responder preguntas sobre su historial. Solo lectura. Necesita el NHCL: si no lo conoces, búscalo antes con buscar_paciente_o_tutor.",
+            ParametersSchema = OpenAiClientService.ParseSchema("""
+                {
+                  "type": "object",
+                  "properties": {
+                    "nhcl": {
+                      "type": "integer",
+                      "description": "Número de historia clínica (NHCL) del paciente."
+                    }
+                  },
+                  "required": ["nhcl"]
                 }
                 """)
         },
@@ -340,6 +364,7 @@ public sealed class AsistenteIaToolsService(
                 "consultar_catalogo_productos_servicios" => await EjecutarConsultarCatalogoAsync(root, idEmpresa, permisos, cancellationToken),
                 "consultar_citas_agenda" => await EjecutarConsultarCitasAsync(root, permisos),
                 "consultar_ordenes_activas" => await EjecutarConsultarOrdenesAsync(root, idEmpresa, permisos),
+                "resumir_historial_paciente" => await EjecutarResumirHistorialAsync(root, permisos),
                 "proponer_crear_producto" => await ProponerCrearProductoAsync(root, permisos),
                 "proponer_crear_servicio" => await ProponerCrearServicioAsync(root, permisos),
                 "proponer_editar_producto" => await ProponerEditarProductoAsync(root, permisos),
@@ -1644,6 +1669,31 @@ public sealed class AsistenteIaToolsService(
         }, JsonOptions);
 
         return new ResultadoEjecucionToolIa(payload, enlaces);
+    }
+
+    private async Task<ResultadoEjecucionToolIa> EjecutarResumirHistorialAsync(JsonElement args, PermisosNavegacion permisos)
+    {
+        bool puedeHistorial = knowledgeCatalog.PermiteRuta(permisos, "consulta/historial");
+        if (!puedeHistorial && !knowledgeCatalog.PermiteRuta(permisos, "consulta/fichamedica"))
+            return RespuestaSinPermiso("Tu rol actual no tiene permiso para consultar el historial clínico de los pacientes.");
+
+        var nhcl = LeerInt(args, "nhcl") ?? 0;
+        if (nhcl <= 0)
+            return RespuestaError("Indica el NHCL del paciente.");
+
+        var expediente = await expedienteService.ObtenerAsync(nhcl);
+        if (expediente is not { } exp)
+            return RespuestaError("No se encontró ese paciente en la empresa activa.");
+
+        var enlace = new EnlaceNavegacionIaDto
+        {
+            Titulo = exp.Nombre,
+            NombreModulo = "Expediente clínico",
+            Ruta = puedeHistorial ? $"/consulta/historial/{nhcl}" : $"/consulta/fichamedica/paciente/{nhcl}",
+            Detalle = string.Join(" · ", new[] { exp.Especie, $"NHCL {nhcl}" }.Where(t => !string.IsNullOrWhiteSpace(t))),
+            Icono = "bi-journal-medical"
+        };
+        return new ResultadoEjecucionToolIa(JsonSerializer.Serialize(exp.Datos, JsonExpediente), [enlace]);
     }
 
     private async Task<ResultadoEjecucionToolIa> EjecutarConsultarCatalogoAsync(

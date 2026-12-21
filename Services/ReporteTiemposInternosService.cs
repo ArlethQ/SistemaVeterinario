@@ -140,6 +140,8 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
         public DateTime? FechaIngresoHosp { get; set; }
         public DateTime? InicioCirugia { get; set; }
         public DateTime? FinCirugia { get; set; }
+        public DateTime? InicioRecuperacion { get; set; }
+        public DateTime? FinRecuperacion { get; set; }
         public DateTime? FechaAlta { get; set; }
         public DateTime? FechaFinOrden { get; set; }
     }
@@ -181,6 +183,8 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
                 hosp.FechaIngresoHosp,
                 prot.InicioCirugia,
                 prot.FinCirugia,
+                o.ordenAten_fechaInicioRecuperacion AS InicioRecuperacion,
+                o.ordenAten_fechaFinRecuperacion AS FinRecuperacion,
                 alta.FechaAlta,
                 CASE WHEN o.ordenAten_estado = 'T' THEN o.ordenAten_fechaProcesado END AS FechaFinOrden
             FROM dbo.vt_ordenAtencion o WITH (NOLOCK)
@@ -307,6 +311,7 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
             "Para cirugía",
             "Pre-cirugía",
             "En cirugía",
+            "En recuperación",
             "Para hospitalización",
             "En hospitalización 24h",
             "Pre-alta / Alta",
@@ -474,10 +479,14 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
 
         // 7. En cirugía
         if (r.InicioCirugia.HasValue)
-            Agregar("En cirugía", r.InicioCirugia, r.FinCirugia ?? r.FechaAlta, !string.IsNullOrWhiteSpace(r.Cirujano) ? r.Cirujano : medico);
+            Agregar("En cirugía", r.InicioCirugia, r.FinCirugia ?? r.InicioRecuperacion ?? r.FechaAlta, !string.IsNullOrWhiteSpace(r.Cirujano) ? r.Cirujano : medico);
+
+        // 8. En recuperación (postoperatorio)
+        if (r.InicioRecuperacion.HasValue)
+            Agregar("En recuperación", r.InicioRecuperacion, r.FinRecuperacion ?? r.FechaAlta ?? r.FechaFinOrden, medico);
 
         // 9. En hospitalización 24h
-        var iniHosp = r.FinCirugia ?? r.FechaIngresoHosp;
+        var iniHosp = r.FinRecuperacion ?? r.FinCirugia ?? r.FechaIngresoHosp;
         if (iniHosp.HasValue && (r.RequiereHospitalizacion || r.FechaIngresoHosp.HasValue))
         {
             var finHosp = r.FechaAlta ?? r.FechaFinOrden ?? (r.CierreHospi ? iniHosp : null);

@@ -58,6 +58,9 @@ public interface IQuirofanoService
     Task<List<ObservacionRecuperacionDto>> ObtenerObservacionesRecuperacionAsync(int idOrden);
     Task<bool> AgregarObservacionRecuperacionAsync(int idOrden, int nhcl, string observacion, int idUsuario, int idLocalidad);
     Task<bool> EliminarObservacionRecuperacionAsync(int id);
+    Task<(DateTime? Inicio, DateTime? Fin, string Etapa)> ObtenerEstadoRecuperacionAsync(int idOrden);
+    Task<(bool Exito, string Mensaje)> IniciarRecuperacionAsync(int idOrden, int idUsuario = 0);
+    Task<(bool Exito, string Mensaje)> FinalizarRecuperacionAsync(int idOrden, string destino = "Hospitalizacion", int idUsuario = 0);
 }
 
 public class QuirofanoService : IQuirofanoService
@@ -2714,6 +2717,63 @@ public class QuirofanoService : IQuirofanoService
         {
             _logger.LogWarning(ex, "No se pudo sincronizar el cargo de anestesia inhalatoria en Orden {IdOrden}", dto.IdOrden);
         }
+    }
+
+    public async Task<(DateTime? Inicio, DateTime? Fin, string Etapa)> ObtenerEstadoRecuperacionAsync(int idOrden)
+    {
+        if (idOrden <= 0) return (null, null, string.Empty);
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
+        var row = await _db.QueryFirstOrDefaultAsync<dynamic>(@"
+            SELECT ordenAten_fechaInicioRecuperacion AS Inicio,
+                   ordenAten_fechaFinRecuperacion AS Fin,
+                   RTRIM(ISNULL(ordenAten_etapa, '')) AS Etapa
+            FROM dbo.vt_ordenAtencion
+            WHERE ordenAten_id = @IdOrden", new { IdOrden = idOrden });
+        if (row is null) return (null, null, string.Empty);
+        DateTime? inicio = row.Inicio is DateTime di ? di : null;
+        DateTime? fin = row.Fin is DateTime df ? df : null;
+        string etapa = Convert.ToString(row.Etapa) ?? string.Empty;
+        return (inicio, fin, etapa);
+    }
+
+    public async Task<(bool Exito, string Mensaje)> IniciarRecuperacionAsync(int idOrden, int idUsuario = 0)
+    {
+        if (idOrden <= 0) return (false, "Orden inválida.");
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
+        var actualizado = await _db.ExecuteAsync(@"
+            UPDATE dbo.vt_ordenAtencion
+            SET ordenAten_etapa = 'Recuperacion',
+                ordenAten_fechaInicioRecuperacion = COALESCE(ordenAten_fechaInicioRecuperacion, GETDATE()),
+                ordenAten_fechaFinRecuperacion = NULL
+            WHERE ordenAten_id = @IdOrden
+              AND ISNULL(ordenAten_estado, 'A') <> 'I'", new { IdOrden = idOrden });
+        if (actualizado <= 0) return (false, "No se pudo actualizar el estado de recuperación.");
+        var userLog = idUsuario > 0 ? idUsuario : _session.IdUser;
+        await _db.RegistrarBitacoraAsync($"Inicio de recuperación Orden #{idOrden}", userLog);
+        _notificacionHub?.NotificarCambio();
+        return (true, "Paciente marcado en estado Recuperación.");
+    }
+
+    public async Task<(bool Exito, string Mensaje)> FinalizarRecuperacionAsync(int idOrden, string destino = "Hospitalizacion", int idUsuario = 0)
+    {
+        if (idOrden <= 0) return (false, "Orden inválida.");
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
+        var nuevaEtapa = string.Equals(destino, "Alta", StringComparison.OrdinalIgnoreCase)
+            ? "Pre-alta"
+            : "Hospitalizacion";
+        var actualizado = await _db.ExecuteAsync(@"
+            UPDATE dbo.vt_ordenAtencion
+            SET ordenAten_etapa = @NuevaEtapa,
+                ordenAten_fechaInicioRecuperacion = COALESCE(ordenAten_fechaInicioRecuperacion, GETDATE()),
+                ordenAten_fechaFinRecuperacion = GETDATE()
+            WHERE ordenAten_id = @IdOrden
+              AND ISNULL(ordenAten_estado, 'A') <> 'I'", new { IdOrden = idOrden, NuevaEtapa = nuevaEtapa });
+        if (actualizado <= 0) return (false, "No se pudo finalizar el estado de recuperación.");
+        var userLog = idUsuario > 0 ? idUsuario : _session.IdUser;
+        var etiquetaDestino = nuevaEtapa == "Pre-alta" ? "Alta / Egreso" : "Hospitalización 24h";
+        await _db.RegistrarBitacoraAsync($"Salida de recuperación Orden #{idOrden} hacia {etiquetaDestino}", userLog);
+        _notificacionHub?.NotificarCambio();
+        return (true, $"Paciente retirado de Recuperación y enviado a {etiquetaDestino}.");
     }
 
     private static string NormalizarHora(string? hora)

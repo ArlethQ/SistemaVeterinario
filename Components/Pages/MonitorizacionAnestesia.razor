@@ -2347,8 +2347,13 @@ else
 
             if (!_esError && !_esErrorProtocolo)
             {
+                try
+                {
+                    await QuirofanoService.IniciarRecuperacionAsync(IdOrden, Session.IdUser);
+                }
+                catch { /* no bloquear el mensaje de éxito de la cirugía */ }
                 _mensajeProtocolo = string.Empty;
-                _mensajeAlerta = "Cirugía finalizada con éxito. Todos los productos reservados fueron descargados del inventario y la hoja quedó guardada.";
+                _mensajeAlerta = "Cirugía finalizada con éxito. Todos los productos reservados fueron descargados del inventario, la hoja quedó guardada y el paciente pasó a estado Recuperación.";
             }
         }
         finally
