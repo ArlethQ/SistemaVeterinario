@@ -2045,7 +2045,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 OR (p.IDEMPRESA IS NULL AND p.IDUSUARIO IN (SELECT IdUsuario FROM @Titulares)))
                 AND (p.IDEMPRESA IS NULL OR @IdEmpresa IS NULL OR p.IDEMPRESA = @IdEmpresa)
                 AND ISNULL(p.ESTADO, 1) = 1
-                AND UPPER(LTRIM(RTRIM(t.DESCRIPCION))) IN ('PROCEDIMIENTO', 'PROCEDIMIENTOS', 'SERVICIOS')
+                AND UPPER(LTRIM(RTRIM(t.DESCRIPCION))) IN ('PROCEDIMIENTO', 'PROCEDIMIENTOS', 'SERVICIOS', N'CIRUGÍAS', N'CIRUGIAS', N'CIRUGÍA', N'CIRUGIA')
                 AND UPPER(LTRIM(RTRIM(ISNULL(s.DESCRIPCION, '')))) NOT IN ('CONSULTA', 'CONSULTAS')
                 AND (@IdProducto IS NULL OR p.CODIGO = @IdProducto)
             ORDER BY Descripcion
@@ -3400,10 +3400,90 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             }
         }
 
+        var idEmpresaProforma = await _db.ExecuteScalarAsync<int?>(
+            "SELECT TOP (1) idEmpresa FROM dbo.vt_ordenAtencion WITH (NOLOCK) WHERE ordenAten_id = @IdOrden;",
+            new { IdOrden = idOrden }) ?? 0;
+        var estadiaProforma = await CalcularEstadiaHospitalizacionAsync(_db, idOrden, idEmpresaProforma);
+        if (estadiaProforma.Aplica)
+        {
+            agrupados.Insert(0, new ItemFacturableProformaDto
+            {
+                IdRegistro = -idOrden,
+                IdOrden = idOrden,
+                OrigenModulo = "HOSPITALIZACION",
+                CodigoItemBc = "HOSP-DIA",
+                DescripcionItem = $"Hospitalización ({estadiaProforma.EtiquetaDuracion})",
+                UnidadMedida = "DIA",
+                Cantidad = estadiaProforma.DiasProporcionales,
+                PrecioUnitario = estadiaProforma.PrecioDia,
+                FechaCargo = estadiaProforma.FechaInicio,
+                EstadoFacturacion = "PENDIENTE",
+                Seleccionado = true
+            });
+        }
+
         orden.Items = agrupados;
         orden.ConsumoHospitalizacion = orden.TotalHospitalizacion;
         orden.ConsumoCirugia = orden.TotalQuirofano;
         return orden;
+    }
+
+    public static async Task<(bool Aplica, decimal DiasProporcionales, decimal HorasTotales, decimal PrecioDia, DateTime FechaInicio, DateTime FechaFin, string EtiquetaDuracion)> CalcularEstadiaHospitalizacionAsync(
+        ISqlDataService db, int idOrden, int idEmpresaOrden)
+    {
+        var hospEstadia = await db.QueryFirstOrDefaultAsync<(bool TieneHospitalizacion, DateTime? FechaInicio, DateTime? FechaFin)>(
+            """
+            SELECT
+                CAST(CASE WHEN
+                    EXISTS (SELECT 1 FROM dbo.hvt_ingresoHospitalizacion i WITH (NOLOCK) WHERE i.idOrden = o.ordenAten_id AND ISNULL(i.estado, 'A') = 'A')
+                    OR EXISTS (SELECT 1 FROM dbo.vt_fichamedica fm WITH (NOLOCK) WHERE fm.med_orden = o.ordenAten_id AND ISNULL(fm.med_requiereHospitalizacion, 0) = 1)
+                    OR EXISTS (SELECT 1 FROM dbo.hvt_bloque1ficha b1 WITH (NOLOCK) WHERE b1.idorden = o.ordenAten_id)
+                    OR EXISTS (SELECT 1 FROM dbo.hvt_bloqueMonitoreo bm WITH (NOLOCK) WHERE bm.idorden = o.ordenAten_id)
+                THEN 1 ELSE 0 END AS bit) AS TieneHospitalizacion,
+                COALESCE(
+                    (SELECT MIN(i.fechaIngreso) FROM dbo.hvt_ingresoHospitalizacion i WITH (NOLOCK) WHERE i.idOrden = o.ordenAten_id AND ISNULL(i.estado, 'A') = 'A'),
+                    (SELECT MIN(b1.fecha) FROM dbo.hvt_bloque1ficha b1 WITH (NOLOCK) WHERE b1.idorden = o.ordenAten_id),
+                    (SELECT MIN(bm.fecha) FROM dbo.hvt_bloqueMonitoreo bm WITH (NOLOCK) WHERE bm.idorden = o.ordenAten_id),
+                    (SELECT MIN(fm.med_fecha) FROM dbo.vt_fichamedica fm WITH (NOLOCK) WHERE fm.med_orden = o.ordenAten_id AND ISNULL(fm.med_requiereHospitalizacion, 0) = 1),
+                    o.ordenAten_fecha
+                ) AS FechaInicio,
+                COALESCE(
+                    (SELECT MAX(fa.fecha_ing) FROM dbo.qvt_formulario_alta fa WITH (NOLOCK) WHERE fa.idOrden = o.ordenAten_id),
+                    CASE WHEN UPPER(LTRIM(RTRIM(ISNULL(o.cierrehospi, 'N')))) = 'S' THEN o.ordenAten_fechaProcesado END
+                ) AS FechaFin
+            FROM dbo.vt_ordenAtencion o WITH (NOLOCK)
+            WHERE o.ordenAten_id = @IdOrden;
+            """,
+            new { IdOrden = idOrden });
+
+        if (!hospEstadia.TieneHospitalizacion || !hospEstadia.FechaInicio.HasValue)
+            return (false, 0m, 0m, 0m, default, default, string.Empty);
+
+        var fechaIni = hospEstadia.FechaInicio.Value;
+        var fechaFin = hospEstadia.FechaFin ?? DateTime.Now;
+        if (fechaFin < fechaIni) fechaFin = fechaIni;
+
+        var horasReales = (decimal)(fechaFin - fechaIni).TotalHours;
+        var horasCobrables = Math.Max(1m, Math.Round(horasReales, 2, MidpointRounding.AwayFromZero));
+        var diasProporcionales = Math.Round(horasCobrables / 24m, 4, MidpointRounding.AwayFromZero);
+
+        int diasEnteros = (int)Math.Floor(horasCobrables / 24m);
+        decimal horasRestantes = Math.Round(horasCobrables - (diasEnteros * 24m), 1);
+        string etiqueta = diasEnteros > 0
+            ? (horasRestantes > 0m ? $"{diasEnteros}d {horasRestantes:0.#}h" : $"{diasEnteros} {(diasEnteros == 1 ? "día" : "días")}")
+            : $"{horasCobrables:0.#}h";
+
+        var precioDia = await db.QueryFirstOrDefaultAsync<decimal?>(
+            """
+            SELECT TOP (1) cpe.Precio
+            FROM dbo.CONSULTA_PRECIO_EMPRESA cpe WITH (NOLOCK)
+            WHERE cpe.IdEmpresa = @IdEmpresaOrden
+              AND UPPER(LTRIM(RTRIM(cpe.NombreConsulta))) = @NombreHosp;
+            """,
+            new { IdEmpresaOrden = idEmpresaOrden, NombreHosp = EFactCatalogService.NombreHospitalizacionDefault })
+            ?? EFactCatalogService.PrecioHospitalizacionDefault;
+
+        return (precioDia > 0m, diasProporcionales, horasCobrables, precioDia, fechaIni, fechaFin, etiqueta);
     }
 
     private async Task<List<ItemFacturableProformaDto>> ObtenerCargosHistoricosAsync(int idOrden, string modulo, string tabla)
@@ -3887,6 +3967,27 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     });
                 }
             }
+        }
+
+        // Cobro automático proporcional por horas de hospitalización (hospitalización sola o cirugía con hospitalización)
+        var estadiaHosp = await CalcularEstadiaHospitalizacionAsync(_db, idOrden, idEmpresaOrden);
+        if (estadiaHosp.Aplica)
+        {
+            var folioOrdenHosp = await _folios.MostrarAsync("ORDEN", idOrden);
+            resultado.Add(new ItemOrdenParaFacturaDto
+            {
+                Origen = "HOSPITALIZACION_DIAS",
+                SecOrigen = idOrden,
+                CodProducto = 0,
+                CodPrincipal = "HOSP-DIA",
+                CodAuxiliar = string.Empty,
+                Descripcion = $"Hospitalización ({estadiaHosp.EtiquetaDuracion})",
+                Detalle = $"Del {estadiaHosp.FechaInicio:dd/MM/yyyy HH:mm} al {estadiaHosp.FechaFin:dd/MM/yyyy HH:mm} · Orden #{folioOrdenHosp}",
+                Cantidad = estadiaHosp.DiasProporcionales,
+                PrecioUnitario = estadiaHosp.PrecioDia,
+                TarifaIva = 0m,
+                CodigoImpuestoSri = "2"
+            });
         }
 
         var colsProc = await ObtenerColumnasTablaAsync("vt_procedimientos");

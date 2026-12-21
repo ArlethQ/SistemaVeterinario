@@ -2163,6 +2163,23 @@ public partial class HospitalizacionService : IHospitalizacionService
             .OrderBy(x => x.NombreProducto)
             .ToList();
 
+        var estadia = await AdmisionFacturacionService.CalcularEstadiaHospitalizacionAsync(_db, idOrden, idEmpresaOrden);
+        if (estadia.Aplica)
+        {
+            resumen.Items.Insert(0, new PrefacturacionItemAcumuladoDto
+            {
+                CodigoProducto = EFactCatalogService.CodigoHospitalizacionDefault,
+                CodigoPrincipal = "HOSP-DIA",
+                NombreProducto = $"Hospitalización ({estadia.EtiquetaDuracion})",
+                UnidadMedida = "DIA",
+                CantidadTotal = estadia.DiasProporcionales,
+                VecesAplicado = 1,
+                Origenes = $"Estadía ({estadia.FechaInicio:dd/MM HH:mm} - {estadia.FechaFin:dd/MM HH:mm})",
+                PrecioUnitario = estadia.PrecioDia,
+                PorcentajeIva = 0m
+            });
+        }
+
         return resumen;
     }
 
