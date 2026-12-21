@@ -113,6 +113,15 @@
                     <label><span>Vencimiento (opcional)</span><input type="date" @bind="Merma.FechaVencimiento" /></label>
                     <label><span>Presentación</span><select @bind="UnidadMerma" @bind:after="OnCambioUnidadMerma"><option value="UNIDAD">@EtiquetaUnidad(Merma.CodigoProducto)</option>@if (FactorProducto(Merma.CodigoProducto) > 1m){<option value="PAQUETE">@EtiquetaPaquete(Merma.CodigoProducto)</option>}</select></label>
                     <label><span>Cantidad perdida/dañada <b class="text-danger">*</b></span><input type="number" min="0" max="@MaximoDisponibleModo(Merma.CodigoProducto, Merma.IdSucursal > 0 ? Merma.IdSucursal : SucursalToma, UnidadMerma)" step="1" @bind="Merma.Cantidad" @bind:after="OnCambioCantidadMerma" /></label>
+                    <label><span>Cuenta contable (Merma)</span>
+                        <select @bind="CuentaContableMerma">
+                            <option value="">Usar cuenta configurada (Mermas)</option>
+                            @foreach (var cta in CuentasContablesMovimiento)
+                            {
+                                <option value="@cta.Codigo">@cta.Codigo — @cta.Nombre</option>
+                            }
+                        </select>
+                    </label>
                     <label class="is-wide"><span>Justificación <b class="text-danger">*</b></span><input @bind="Merma.Justificacion" @bind:after="GuardarBorradorLocalAsync" maxlength="500" placeholder="Ej. Producto roto, caducado, pérdida" /></label>
                     <label class="is-wide"><span>Foto de evidencia (opcional)</span><InputFile @key="_mermaFileKey" accept="image/*" OnChange="OnFotoMermaSeleccionadaAsync" /></label>
                     @if (!string.IsNullOrWhiteSpace(Merma.EvidenciaBase64))
@@ -211,14 +220,30 @@
             <section class="inventory-operation-card">
                 <div class="inventory-operation-title"><i class="ri-arrow-left-right-line"></i><div><h3>Transferir entre sucursales</h3><span>La salida y la entrada se confirman en una sola transacción.</span></div></div>
                 <div class="inventory-form-grid">
-                    <label><span>Origen <b class="text-danger">*</b></span><select @bind="Transferencia.IdSucursalOrigen"><option value="">Seleccione</option>@foreach (var sucursal in Sucursales){<option value="@sucursal.IdSucursal">@sucursal.Nombre</option>}</select></label>
-                    <label><span>Destino <b class="text-danger">*</b></span><select @bind="Transferencia.IdSucursalDestino"><option value="">Seleccione</option>@foreach (var sucursal in Sucursales){<option value="@sucursal.IdSucursal">@sucursal.Nombre</option>}</select></label>
+                    <label><span>Sucursal Origen <b class="text-danger">*</b></span><select @bind="Transferencia.IdSucursalOrigen" @bind:after="AsegurarBodegasTransferencia"><option value="">Seleccione</option>@foreach (var sucursal in Sucursales){<option value="@sucursal.IdSucursal">@sucursal.Nombre</option>}</select></label>
+                    <label><span>Bodega Origen <b class="text-danger">*</b></span>
+                        <select @bind="IdBodegaOrigenTransferencia" disabled="@(!(Transferencia.IdSucursalOrigen > 0))">
+                            @{ var bodsOrig = BodegasDeSucursal(Transferencia.IdSucursalOrigen); }
+                            @if (!(Transferencia.IdSucursalOrigen > 0)) { <option value="">Seleccione sucursal origen</option> }
+                            else if (bodsOrig.Count == 0) { <option value="">Sin bodegas</option> }
+                            @foreach (var b in bodsOrig) { <option value="@b.IdBodega">@b.Nombre (@b.Codigo)</option> }
+                        </select>
+                    </label>
+                    <label><span>Sucursal Destino <b class="text-danger">*</b></span><select @bind="Transferencia.IdSucursalDestino" @bind:after="AsegurarBodegasTransferencia"><option value="">Seleccione</option>@foreach (var sucursal in Sucursales){<option value="@sucursal.IdSucursal">@sucursal.Nombre</option>}</select></label>
+                    <label><span>Bodega Destino <b class="text-danger">*</b></span>
+                        <select @bind="IdBodegaDestinoTransferencia" disabled="@(!(Transferencia.IdSucursalDestino > 0))">
+                            @{ var bodsDest = BodegasDeSucursal(Transferencia.IdSucursalDestino); }
+                            @if (!(Transferencia.IdSucursalDestino > 0)) { <option value="">Seleccione sucursal destino</option> }
+                            else if (bodsDest.Count == 0) { <option value="">Sin bodegas</option> }
+                            @foreach (var b in bodsDest) { <option value="@b.IdBodega">@b.Nombre (@b.Codigo)</option> }
+                        </select>
+                    </label>
                     <label><span>Producto <b class="text-danger">*</b></span>
                         <div class="inventory-combo">
                             <input class="inventory-combo-input" placeholder="Seleccione o escriba para buscar..." @bind="TextoProductoTransferencia" @bind:event="oninput" @bind:after='() => AbrirCombo("TRANSFERENCIA")' @onfocus='() => AbrirCombo("TRANSFERENCIA")' @onblur='() => CerrarComboAsync("TRANSFERENCIA")' />
                             @if (ComboAbierto == "TRANSFERENCIA")
                             {
-                                var lista = FiltrarListaCombo(ProductosConStock(Transferencia.IdSucursalOrigen), TextoProductoTransferencia).ToList();
+                                var lista = FiltrarListaCombo(ProductosConStock(Transferencia.IdSucursalOrigen, IdBodegaOrigenTransferencia), TextoProductoTransferencia).ToList();
                                 <div class="inventory-combo-menu">
                                     @if (lista.Count == 0) { <div class="inventory-combo-empty">Sin coincidencias</div> }
                                     else { @foreach (var p in lista) { <button type="button" class="inventory-combo-item @(p.CodigoProducto == ProductoTransferenciaAgregar ? "is-selected" : "")" @onmousedown:preventDefault @onclick='() => SeleccionarComboProducto("TRANSFERENCIA", p)'><span>@p.NombreProducto</span><small>@p.StockDisponible.ToString("0.##") @p.UnidadMedida</small></button> } }

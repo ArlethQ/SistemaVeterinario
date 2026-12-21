@@ -17,6 +17,25 @@ public class InventarioOperacionesBase : ComponentBase
     [Inject] protected NavigationManager NavManager { get; set; } = default!;
     [Inject] protected IJSRuntime JS { get; set; } = default!;
     [Inject] protected HosvetKardex.Web.Services.BorradorRegistroService BorradoresPersistentes { get; set; } = default!;
+    [Inject] protected EContaxContabilidadService ContabilidadService { get; set; } = default!;
+
+    protected List<Simetric.Models.EContax.EContaxCuentaContable> CuentasContablesMovimiento { get; private set; } = [];
+    protected string CuentaContableMerma { get; set; } = string.Empty;
+    protected int? IdBodegaOrigenTransferencia { get; set; }
+    protected int? IdBodegaDestinoTransferencia { get; set; }
+
+    protected void AsegurarBodegasTransferencia()
+    {
+        var bodsOrig = BodegasDeSucursal(Transferencia.IdSucursalOrigen);
+        IdBodegaOrigenTransferencia = bodsOrig.Any(b => b.IdBodega == IdBodegaOrigenTransferencia)
+            ? IdBodegaOrigenTransferencia
+            : bodsOrig.FirstOrDefault()?.IdBodega;
+
+        var bodsDest = BodegasDeSucursal(Transferencia.IdSucursalDestino);
+        IdBodegaDestinoTransferencia = bodsDest.Any(b => b.IdBodega == IdBodegaDestinoTransferencia)
+            ? IdBodegaDestinoTransferencia
+            : bodsDest.FirstOrDefault()?.IdBodega;
+    }
 
     protected EContaxInventarioDashboardDto Dashboard { get; private set; } = new();
     protected string PestanaActiva { get; set; } = "AUTOCONSUMO";
@@ -511,7 +530,13 @@ public class InventarioOperacionesBase : ComponentBase
                 ? sucursalAnterior
                 : Dashboard.Sucursales.FirstOrDefault()?.IdSucursal ?? 0;
             AsegurarBodegasPredeterminadas();
+            AsegurarBodegasTransferencia();
             PrepararToma();
+            if (_usuarioId > 0 && CuentasContablesMovimiento.Count == 0)
+            {
+                try { CuentasContablesMovimiento = await ContabilidadService.ListarPlanCuentasAsync(_usuarioId, soloMovimiento: true, soloActivas: true); }
+                catch { }
+            }
         }
         catch (Exception ex) { Error = ex.Message; }
         finally { Cargando = false; }
@@ -562,7 +587,16 @@ public class InventarioOperacionesBase : ComponentBase
             await MostrarSwalAsync("warning", "Sin productos", "Agrega al menos un producto a la lista antes de transferir.");
             return;
         }
-        if (!await ConfirmarSwalAsync("¿Confirmar transferencia?", $"Se transferirán <strong>{LineasTransferencia.Count}</strong> producto(s) entre sucursales.", "Sí, transferir")) return;
+        var bodOrigNombre = Dashboard.Bodegas.FirstOrDefault(b => b.IdBodega == IdBodegaOrigenTransferencia)?.Nombre;
+        var bodDestNombre = Dashboard.Bodegas.FirstOrDefault(b => b.IdBodega == IdBodegaDestinoTransferencia)?.Nombre;
+        var detalleBodegas = (!string.IsNullOrWhiteSpace(bodOrigNombre) || !string.IsNullOrWhiteSpace(bodDestNombre))
+            ? $"[Bodega origen: {bodOrigNombre ?? "General"} → Bodega destino: {bodDestNombre ?? "General"}]"
+            : string.Empty;
+        if (!await ConfirmarSwalAsync("¿Confirmar transferencia?", $"Se transferirán <strong>{LineasTransferencia.Count}</strong> producto(s).<br/>{detalleBodegas}", "Sí, transferir")) return;
+        if (!string.IsNullOrWhiteSpace(detalleBodegas))
+            Transferencia.Observacion = string.IsNullOrWhiteSpace(Transferencia.Observacion)
+                ? detalleBodegas
+                : $"{detalleBodegas} {Transferencia.Observacion}".Trim();
         Transferencia.Detalles = LineasTransferencia.Select(x => new EContaxInventarioOperacionDetalleDto { CodigoProducto = x.CodigoProducto, Cantidad = x.Cantidad }).ToList();
         await EjecutarAsync($"api/e-contax/inventarios/transferencias?userId={_usuarioId}", Transferencia);
         if (string.IsNullOrWhiteSpace(Error))
@@ -772,10 +806,27 @@ public class InventarioOperacionesBase : ComponentBase
         if (!await ConfirmarSwalAsync("¿Confirmar merma?", $"Se dará de baja <strong>{Merma.Cantidad:0.##}</strong> ({(UnidadMerma == "PAQUETE" ? "paquetes" : "unidades")}) de <strong>{System.Net.WebUtility.HtmlEncode(NombreProducto(Merma.CodigoProducto))}</strong>.", "Sí, registrar merma")) return;
         if (Merma.IdSucursal <= 0) Merma.IdSucursal = SucursalToma;
         var cantidadOriginal = Merma.Cantidad;
+        var costoUnitarioMerma = CostoProducto(Merma.CodigoProducto);
+        var nombreProdMerma = NombreProducto(Merma.CodigoProducto);
+        var justifMerma = Merma.Justificacion;
         Merma.Cantidad = ConvertirCantidadBase(Merma.CodigoProducto, Merma.Cantidad, UnidadMerma);
         await EjecutarAsync($"api/e-contax/inventarios/mermas?userId={_usuarioId}", Merma);
         if (string.IsNullOrWhiteSpace(Error))
         {
+            if (_usuarioId > 0 && Merma.Cantidad * costoUnitarioMerma > 0)
+            {
+                try
+                {
+                    await ContabilidadService.RegistrarAsientoMermaAsync(
+                        _usuarioId,
+                        $"MERMA-{Merma.CodigoProducto}-{DateTime.Now:yyyyMMddHHmm}",
+                        DateTime.Today,
+                        Math.Round(Merma.Cantidad * costoUnitarioMerma, 2),
+                        CuentaContableMerma,
+                        $"{nombreProdMerma}: {justifMerma}");
+                }
+                catch { }
+            }
             Merma.CodigoProducto = 0;
             Merma.NumeroLote = null;
             Merma.FechaVencimiento = null;

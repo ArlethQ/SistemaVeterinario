@@ -15,6 +15,7 @@ public sealed class EContaxReglaAsiento
     public string CuentaDebitoCodigo { get; set; } = string.Empty;
     public string EtiquetaCredito { get; set; } = "Cuenta Crédito";
     public string CuentaCreditoCodigo { get; set; } = string.Empty;
+    public string? CuentaCreditoServiciosCodigo { get; set; }
     public string? EtiquetaImpuesto { get; set; }
     public string? CuentaImpuestoCodigo { get; set; }
     public string PlantillaGlosa { get; set; } = string.Empty;

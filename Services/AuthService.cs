@@ -1664,13 +1664,34 @@ public class AuthService : IAuthService
         var ordenBase = contabilidad.OrdenMenu > 0 ? contabilidad.OrdenMenu : 100;
 
         var compras = menus.FirstOrDefault(m => m.PadreNuevoMenu == contabilidad.SecNuevoMenu && string.Equals(m.Descripcion?.Trim(), "Compras", StringComparison.OrdinalIgnoreCase));
-        var abonos = menus.FirstOrDefault(m => m.PadreNuevoMenu == contabilidad.SecNuevoMenu && string.Equals(m.Descripcion?.Trim(), "Abonos", StringComparison.OrdinalIgnoreCase));
+        var abonos = menus.FirstOrDefault(m =>
+            (m.PadreNuevoMenu == contabilidad.SecNuevoMenu || m.PadreNuevoMenu == "0") &&
+            (string.Equals(m.Descripcion?.Trim(), "Abonos", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(m.Descripcion?.Trim(), "Cartera", StringComparison.OrdinalIgnoreCase)));
         var inventarios = menus.FirstOrDefault(m => m.PadreNuevoMenu == contabilidad.SecNuevoMenu && string.Equals(m.Descripcion?.Trim(), "Inventarios", StringComparison.OrdinalIgnoreCase));
         var bancos = menus.FirstOrDefault(m => m.PadreNuevoMenu == contabilidad.SecNuevoMenu && string.Equals(m.Descripcion?.Trim(), "Bancos y anticipos", StringComparison.OrdinalIgnoreCase));
         var activos = menus.FirstOrDefault(m => m.PadreNuevoMenu == contabilidad.SecNuevoMenu && string.Equals(m.Descripcion?.Trim(), "Activos fijos e intangibles", StringComparison.OrdinalIgnoreCase));
 
         if (compras is not null) compras.PadreNuevoMenu = "0";
-        if (abonos is not null) abonos.PadreNuevoMenu = "0";
+        if (abonos is not null)
+        {
+            abonos.PadreNuevoMenu = "0";
+            abonos.Descripcion = "Cartera";
+            if (!ExisteUrl("contabilidad/arqueo-caja"))
+            {
+                var secArq = NextSec().ToString();
+                menus.Add(new MenuItemModel
+                {
+                    Id = int.Parse(secArq),
+                    SecNuevoMenu = secArq,
+                    PadreNuevoMenu = abonos.SecNuevoMenu,
+                    Descripcion = "Arqueo de caja",
+                    Url = "contabilidad/arqueo-caja",
+                    OrdenMenu = 6,
+                    Habilitado = true
+                });
+            }
+        }
         if (inventarios is not null) inventarios.PadreNuevoMenu = "0";
         if (bancos is not null) bancos.PadreNuevoMenu = "0";
         if (activos is not null) activos.PadreNuevoMenu = "0";
@@ -1975,12 +1996,13 @@ public class AuthService : IAuthService
         AddItem("Liquidación de Compra", "contabilidad/compras/nueva-liquidacion", contCompras);
         AddItem("Mis Liquidaciones Compras", "contabilidad/compras/liquidaciones-generadas", contCompras);
 
-        var contAbonos = AddItem("Abonos", "", "0");
+        var contAbonos = AddItem("Cartera", "", "0");
         AddItem("Cuentas Por Cobrar", "contabilidad/cuentas-por-cobrar", contAbonos);
         AddItem("Cuentas Por Pagar", "contabilidad/cuentas-por-pagar", contAbonos);
         AddItem("Registrar pago", "contabilidad/cuentas-por-pagar/registrar", contAbonos);
         AddItem("Estado de cuenta proveedores", "contabilidad/cuentas-por-pagar/estado-cuenta", contAbonos);
         AddItem("Clientes / Terceros", "contabilidad/clientes", contAbonos);
+        AddItem("Arqueo de caja", "contabilidad/arqueo-caja", contAbonos);
 
         var contInv = AddItem("Inventarios", "", "0");
         AddItem("Inventarios / Kardex", "contabilidad/inventarios", contInv);

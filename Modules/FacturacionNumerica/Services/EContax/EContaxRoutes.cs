@@ -55,6 +55,7 @@ public static class EContaxRoutes
     public const string AfReportes = "/contabilidad/activos-fijos/reportes";
     public const string Anticipos = "/contabilidad/anticipos";
     public const string Bancos = "/contabilidad/bancos";
+    public const string ArqueoCaja = "/contabilidad/arqueo-caja";
     public const string ContabilidadPlanCuentas = "/contabilidad/libros/plan-cuentas";
     public const string ContabilidadConfiguracionAsientos = "/contabilidad/libros/configuracion-asientos";
     public const string ContabilidadAsientos = "/contabilidad/libros/asientos";

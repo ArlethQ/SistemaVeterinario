@@ -974,8 +974,12 @@
         }
         _flujoRegistroCompleto = false;
         CargarClienteEnFormulario(cli);
+        var claveCuenta = !string.IsNullOrWhiteSpace(cli.PaCedula) ? cli.PaCedula.Trim() : cli.PaCodigo.ToString();
+        _cuentaContableCliente = await ContribuyenteService.ObtenerCuentaEntidadAsync(SessionState.UsuarioActual?.IdUsuario ?? 1, "CLIENTE", claveCuenta) ?? string.Empty;
         _editandoClienteId = cli.PaCodigo;
     }
+
+    private string _cuentaContableCliente = string.Empty;
 
     private void CancelarEdicionCliente()
     {
@@ -1067,6 +1071,7 @@
         _mensajeIdentificacion = null;
         _clienteSeleccionado = null;
         _clienteEditando = new ClienteDto { PaDocumento = "CEDULA" };
+        _cuentaContableCliente = string.Empty;
         _errorDocumento = null;
         _errorApellidos = null;
         _errorNombres = null;
@@ -1509,6 +1514,11 @@
             int idUser = SessionState.UsuarioActual?.IdUsuario ?? 1;
             bool eraNuevo = _clienteEditando.PaCodigo == 0;
             int idGuardado = await AdmisionService.GuardarClienteAsync(_clienteEditando, idUser);
+            if (idGuardado > 0)
+            {
+                var claveCuenta = !string.IsNullOrWhiteSpace(_clienteEditando.PaCedula) ? _clienteEditando.PaCedula.Trim() : idGuardado.ToString();
+                await ContribuyenteService.GuardarCuentaEntidadAsync(idUser, "CLIENTE", claveCuenta, _cuentaContableCliente);
+            }
             if (idGuardado > 0 && _borradorCliente is not null) await _borradorCliente.ConfirmarGuardadoAsync();
             _clienteEditando.PaCodigo = idGuardado;
             var resMovil = await MovilAcceso.InvitarPropietarioAsync(
@@ -2236,6 +2246,11 @@
                                 <div class="col-md-12">
                                     <label class="form-label small fw-bold">Observaciones</label>
                                     <InputTextArea class="form-control form-control-sm" rows="2" @bind-Value="_clienteEditando.PaObservaciones" />
+                                </div>
+                                <div class="col-md-12">
+                                    <SelectorCuentaContable Label="Cuenta contable del cliente / paciente (opcional)"
+                                                            Placeholder="Usar cuenta por defecto (Configuración de Asientos)"
+                                                            @bind-Value="_cuentaContableCliente" />
                                 </div>
                             </div>
 

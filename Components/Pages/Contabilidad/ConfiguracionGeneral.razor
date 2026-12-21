@@ -3,7 +3,10 @@
 @using Simetric.Models
 @using FormasPagoModel = Simetric.Models.FormasPago
 @using Simetric.Services
+@using Simetric.Services.EContax
 @inject ConfiguracionService ConfigService
+@inject Simetric.Services.EContax.EContaxConfigContribuyenteService ContribuyenteService
+@inject SweetAlertService AlertService
 @inject AuthenticationStateProvider AuthStateProvider
 @inject IJSRuntime JS
 
@@ -33,6 +36,11 @@
 
 <div class="config-shell" data-tour="config.page">
     <section class="tabs-shell" data-tour="config.tabs">
+        <button class="tab-pill @(activeTab == "contribuyente" ? "is-active" : string.Empty)" @onclick='() => CambiarTab("contribuyente")'>
+            <i class="bi bi-building-gear"></i>
+            <span>Contribuyente y Contabilidad</span>
+        </button>
+
         <button class="tab-pill @(activeTab == "pagos" ? "is-active" : string.Empty)" @onclick='() => CambiarTab("pagos")'>
             <i class="bi bi-credit-card-2-back"></i>
             <span>Formas de Pago</span>
@@ -44,7 +52,69 @@
         </button>
     </section>
 
-    @if (false && isLoading)
+    @if (activeTab == "contribuyente")
+    {
+        <section class="config-card contabilidad-shell p-4">
+            <div class="mb-3">
+                <span class="section-kicker">Régimen tributario y comportamiento contable</span>
+                <h3 class="fw-bold mb-1">Tipo de Contribuyente y Módulo Contable</h3>
+                <p class="text-muted mb-0">Indica si quien usa el sistema es Empresa o Persona Natural y si lleva contabilidad. Esta configuración controla la generación automática de asientos y la visibilidad del menú contable.</p>
+            </div>
+
+            <div class="row g-4 mt-1">
+                <div class="col-md-6">
+                    <label class="form-label fw-bold">Tipo de Contribuyente</label>
+                    <select class="form-select" @bind="configContribuyente.TipoContribuyente">
+                        <option value="EMPRESA">Empresa / Sociedad</option>
+                        <option value="PERSONA_NATURAL">Persona Natural</option>
+                    </select>
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label fw-bold">Días de anticipación para alertas de cobro/pago</label>
+                    <input type="number" min="1" max="60" class="form-control" @bind="configContribuyente.DiasAlertaVencimiento" />
+                    <small class="text-muted">Muestra alertas cuando facturas de venta o compra estén a estos días o menos de vencer.</small>
+                </div>
+
+                <div class="col-12">
+                    <div class="p-3 rounded border bg-light">
+                        <div class="form-check form-switch mb-2">
+                            <input class="form-check-input" type="checkbox" id="chkLlevaContab" @bind="configContribuyente.LlevaContabilidad" />
+                            <label class="form-check-label fw-bold" for="chkLlevaContab">
+                                Obligado / Lleva Contabilidad
+                            </label>
+                        </div>
+                        <small class="text-muted d-block">Si está activado, el sistema habilita todo el módulo contable (Plan de cuentas, Libros, Estados financieros, Activos fijos) y genera asientos según las reglas configuradas.</small>
+
+                        @if (!configContribuyente.LlevaContabilidad)
+                        {
+                            <hr class="my-3" />
+                            <div class="form-check form-switch mb-2">
+                                <input class="form-check-input" type="checkbox" id="chkGenSinContab" @bind="configContribuyente.GenerarAsientosSinContabilidad" />
+                                <label class="form-check-label fw-bold text-primary" for="chkGenSinContab">
+                                    ¿Desea que el sistema siga generando asientos contables aunque no lleve contabilidad?
+                                </label>
+                            </div>
+                            @if (!configContribuyente.GenerarAsientosSinContabilidad)
+                            {
+                                <div class="alert alert-warning mb-0 mt-2">
+                                    <i class="bi bi-eye-slash me-1"></i>
+                                    Al guardar con esta opción desactivada, <strong>no se generarán asientos contables</strong> y <strong>toda la sección de Contabilidad y Activos Fijos se ocultará del menú lateral</strong>. Puedes volver a activarla aquí cuando desees.
+                                </div>
+                            }
+                        }
+                    </div>
+                </div>
+
+                <div class="col-12 d-flex justify-content-end">
+                    <button class="btn btn-primary" disabled="@guardandoContribuyente" @onclick="GuardarConfigContribuyenteAsync">
+                        <i class="bi bi-save me-1"></i>@(guardandoContribuyente ? "Guardando..." : "Guardar Configuración")
+                    </button>
+                </div>
+            </div>
+        </section>
+    }
+    else if (false && isLoading)
     {
         <section class="config-state-card">
             <div class="state-icon">
@@ -528,7 +598,9 @@
 }
 
 @code {
-    private string activeTab = "pagos";
+    private string activeTab = "contribuyente";
+    private EContaxConfigContribuyente configContribuyente = new();
+    private bool guardandoContribuyente;
     private bool showModal;
     private bool isReadOnly;
     private bool isLoading = true;
@@ -577,6 +649,10 @@
         {
             listaPagos = await ConfigService.GetFormasPagoActiveAsync() ?? new List<FormasPagoModel>();
             listaDocs = await ConfigService.GetTipoDocumentoAsync() ?? new List<TipoDocumento>();
+            if (idUsuarioActual > 0)
+            {
+                configContribuyente = await ContribuyenteService.ObtenerAsync(idUsuarioActual);
+            }
         }
         catch (Exception ex)
         {
@@ -586,6 +662,28 @@
         {
             isLoading = false;
             AjustarPaginaActual();
+        }
+    }
+
+    private async Task GuardarConfigContribuyenteAsync()
+    {
+        if (idUsuarioActual <= 0) return;
+        guardandoContribuyente = true;
+        try
+        {
+            await ContribuyenteService.GuardarAsync(idUsuarioActual, configContribuyente);
+            var msg = configContribuyente.ModuloContableActivo
+                ? "Configuración guardada correctamente."
+                : "Configuración guardada. El módulo contable ha sido ocultado y los asientos automáticos desactivados.";
+            await AlertService.ShowSuccessAsync(msg, "Configuración actualizada");
+        }
+        catch (Exception ex)
+        {
+            await AlertService.ShowErrorAsync(ex.Message, "Error al guardar configuración");
+        }
+        finally
+        {
+            guardandoContribuyente = false;
         }
     }
 

@@ -35,8 +35,10 @@ public sealed class PermisosNavegacion(int rol, IEnumerable<MenuItemModel> menus
             "contabilidad/libros/asientos-pendientes",
             "contabilidad/nomina/empleados",
             "contabilidad/nomina/rubros-anticipos",
-            "contabilidad/nomina/roles"
-        ]
+            "contabilidad/nomina/roles",
+            "contabilidad/arqueo-caja"
+        ],
+        ["contabilidad/cuentas-por-cobrar"] = ["contabilidad/arqueo-caja"]
     };
 
     public sealed record DependenciaVista(string VistaPrincipal, IReadOnlyList<string> VistasIncluidas);
