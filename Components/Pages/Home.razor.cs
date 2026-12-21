@@ -213,6 +213,7 @@ public partial class Home : IDisposable
     private int _totalOrdenesActivas;
     private int _totalHospitalizados;
     private int _saldoDocumentos;
+    private bool _documentosIlimitados;
     private string _firmaResumen = "No configurada";
     private string? _firmaError;
     private DateTime? _firmaExpiracion;
@@ -278,6 +279,7 @@ public partial class Home : IDisposable
     private async Task CargarSaldoDocumentosAsync()
     {
         _saldoDocumentos = 0;
+        _documentosIlimitados = false;
         if (!Puede("contabilidad/saldo-documentos") || !Session.IsAuthenticated) return;
 
         var usuario = Session.IdUser;
@@ -288,9 +290,13 @@ public partial class Home : IDisposable
 
         var saldo = await context.CuentasDocumentosEmpresa.AsNoTracking()
             .Where(x => x.IdEmpresa == cuenta.Empresa)
-            .Select(x => x.SaldoDocumentos).FirstOrDefaultAsync();
+            .Select(x => new { x.SaldoDocumentos, x.HistorialComprasDocumentosJson }).FirstOrDefaultAsync();
         if (Session.IsAuthenticated && Session.IdUser == usuario && Session.Localidad == localidad)
-            _saldoDocumentos = Math.Max(0, saldo);
+        {
+            _saldoDocumentos = Math.Max(0, saldo?.SaldoDocumentos ?? 0);
+            _documentosIlimitados = RecargasDocumentosService.ObtenerPlanVigente(
+                RecargasDocumentosService.LeerHistorial(saldo?.HistorialComprasDocumentosJson), DateTime.Now) is not null;
+        }
     }
 
     private async Task CargarIndicadorFirmaAsync()
@@ -353,6 +359,7 @@ public partial class Home : IDisposable
         {
             _inventario = null;
             _saldoDocumentos = 0;
+            _documentosIlimitados = false;
             if (!Session.IsAuthenticated) { StateHasChanged(); return; }
             await CargarSaldoDocumentosAsync();
             if (Puede("contabilidad/inventarios")) await CargarAlertasInventarioAsync();

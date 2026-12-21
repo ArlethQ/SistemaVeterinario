@@ -14,6 +14,7 @@
 @inject NavigationManager NavManager
 @inject EmisorOnboardingService EmisorOnboardingService
 @inject EmisionControlService EmisionControlService
+@inject FacturacionPageAccessService FacturacionPageAccess
 @inject SweetAlertService AlertService
 
 
@@ -895,7 +896,9 @@
         var idClaim = user.FindFirst("IdUsuario")?.Value
             ?? user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
 
-        return int.TryParse(idClaim, out var id) ? id : null;
+        if (!int.TryParse(idClaim, out var id)) return null;
+        var titular = await FacturacionPageAccess.ResolveConfigurationUserIdAsync(id);
+        return titular > 0 ? titular : null;
     }
 
     private void TogglePasswordVisibility()

@@ -322,12 +322,12 @@ namespace Simetric.Controllers
             if (!validacionCertificado.IsValid && validacionCertificado.TieneConfiguracion)
                 return BadRequest(validacionCertificado.Message);
 
-            // Solo se permite un emisor activo por cuenta principal.
+            // La configuración fiscal se comparte entre sucursales, no entre empresas.
             var existeEmisor = await _context.Emisores
-                .AnyAsync(e => e.IdUsuario == idCuenta.Value && e.IdEmpresa == EmpresaActual && e.Estado == true && !e.EsEmisorSistema);
+                .AnyAsync(e => e.IdEmpresa == EmpresaActual && e.Estado == true && !e.EsEmisorSistema);
 
             if (existeEmisor)
-                return BadRequest("Solo se permite registrar un emisor activo por cuenta.");
+                return BadRequest("La empresa ya tiene un emisor activo. Puedes editarlo desde el listado.");
 
             model.Codigo = 0;
             model.Estado = true;
@@ -534,17 +534,40 @@ namespace Simetric.Controllers
             if (EmpresaActual <= 0 || !UsuarioApiControllerBase.UsuarioPermitidoEnToken(User, idUsuario, out var idPermitido))
                 return null;
 
-            var usuario = await _context.Usuarios
+            // La empresa activa de una cuenta técnica se determina por su contexto
+            // contable autorizado, no por Usuarios.idEmpresa (que puede ser nulo).
+            var cuentasPermitidas = User.FindAll("CuentaPermitida")
+                .Select(c => int.TryParse(c.Value, out var id) ? id : 0)
+                .Where(id => id > 0)
+                .ToArray();
+            var cuentasEmpresa = _context.Usuarios.AsNoTracking()
+                .Where(u => u.Estado == true && cuentasPermitidas.Contains(u.IdUsuario) &&
+                    _context.EContaxUsuariosContexto.Any(x => x.IdUsuario == u.IdUsuario &&
+                        x.IdEmpresa == EmpresaActual && x.Estado && !x.Suspendido));
+
+            var usuario = await cuentasEmpresa
                 .AsNoTracking()
-                .Where(u => u.IdUsuario == idPermitido && u.IdEmpresa == EmpresaActual)
+                .Where(u => u.IdUsuario == idPermitido)
                 .Select(u => new { u.IdUsuario, u.idJefe, u.estadoAsociado })
                 .FirstOrDefaultAsync();
 
             if (usuario is null)
                 return null;
 
+            // Si otra sucursal autorizada ya registró el emisor de esta empresa,
+            // utilizar ese mismo registro también para consultar o editar su firma.
+            var cuentaConEmisor = await _context.Emisores.AsNoTracking()
+                .Where(e => e.IdEmpresa == EmpresaActual && e.Estado == true && !e.EsEmisorSistema &&
+                    cuentasEmpresa.Any(u => u.IdUsuario == e.IdUsuario))
+                .OrderByDescending(e => e.IdUsuario == idPermitido)
+                .ThenByDescending(e => e.Codigo)
+                .Select(e => e.IdUsuario)
+                .FirstOrDefaultAsync();
+            if (cuentaConEmisor.HasValue)
+                return cuentaConEmisor.Value;
+
             var cuenta = usuario.estadoAsociado == true && usuario.idJefe is > 0 ? usuario.idJefe.Value : usuario.IdUsuario;
-            return User.FindAll("CuentaPermitida").Any(c => c.Value == cuenta.ToString()) ? cuenta : idPermitido;
+            return await cuentasEmpresa.AnyAsync(u => u.IdUsuario == cuenta) ? cuenta : idPermitido;
         }
 
         private async Task<bool> EsUsuarioAsociado(int idUsuario)

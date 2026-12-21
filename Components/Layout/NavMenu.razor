@@ -307,7 +307,7 @@
                                 </details>
                             }
 
-                            @if (TieneAlguno("facturacion/configuracion/emisor", "facturacion/configuracion/firma", "facturacion/configuracion/caja", "contabilidad/compra-documentos", "contabilidad/saldo-documentos"))
+                            @if (TieneAlguno("facturacion/configuracion/emisor", "facturacion/configuracion/firma", "facturacion/configuracion/caja", "contabilidad/compra-documentos"))
                             {
                                 <details class="submenu-group">
                                     <summary><MenuIcon Name="bi-gear" /><span>Configuración</span><span class="menu-chevron" aria-hidden="true"></span></summary>
@@ -327,10 +327,6 @@
                                         @if (TienePermiso("contabilidad/compra-documentos"))
                                         {
                                             <NavLink href="contabilidad/compra-documentos">Recargar documentos</NavLink>
-                                        }
-                                        @if (TienePermiso("contabilidad/saldo-documentos"))
-                                        {
-                                            <NavLink href="contabilidad/saldo-documentos">Ver saldo de documentos</NavLink>
                                         }
                                     </div>
                                 </details>
@@ -895,7 +891,6 @@
         "compras/importar-xml",
         "facturacion/retenciones-generadas",
         "contabilidad/compra-documentos",
-        "contabilidad/saldo-documentos",
         "compras/nueva-liquidacion",
         "compras/liquidaciones-generadas",
         "facturacion/configuracion/emisor",
