@@ -1,0 +1,88 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using HosvetKardex.Web.Services;
+
+namespace HosvetKardex.Web.Controller;
+
+[ApiController]
+[AllowAnonymous]
+[Route("api/movil/clinicas/{idVinculo:int}")]
+public sealed class MovilConsultasController(MovilAccesoService servicio) : ControllerBase
+{
+    private string Token => Request.Headers.Authorization.ToString() is string h &&
+        h.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? h["Bearer ".Length..].Trim() : "";
+
+    private async Task<IActionResult> Ejecutar(int idVinculo, int? nhcl,
+        Func<MovilAccesoService.AlcanceMovil, Task<IActionResult>> accion)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        var (sesion, alcance) = await servicio.AutorizarConsultaAsync(Token, idVinculo, nhcl);
+        if (!sesion) return Unauthorized(new { exito = false, mensaje = "Tu sesión ha expirado. Inicia sesión nuevamente." });
+        if (alcance is null) return NotFound(new { exito = false, mensaje = "No tienes acceso a estos datos." });
+        return await accion(alcance);
+    }
+
+    [HttpGet("mascotas/{nhcl:int}/desparasitaciones")]
+    public Task<IActionResult> Desparasitaciones(int idVinculo, int nhcl) => Ejecutar(idVinculo, nhcl, async a =>
+        Ok(new { exito = true, mensaje = "OK", desparasitaciones = await servicio.DesparasitacionesAsync(a, nhcl) }));
+
+    [HttpGet("mascotas/{nhcl:int}/medicamentos")]
+    public Task<IActionResult> Medicamentos(int idVinculo, int nhcl) => Ejecutar(idVinculo, nhcl, async a =>
+        Ok(new { exito = true, mensaje = "OK", medicamentos = await servicio.MedicamentosAsync(a, nhcl) }));
+
+    [HttpGet("mascotas/{nhcl:int}/historial")]
+    public Task<IActionResult> Historial(int idVinculo, int nhcl) => Ejecutar(idVinculo, nhcl, async a =>
+        Ok(new { exito = true, mensaje = "OK", historial = await servicio.HistorialAsync(a, nhcl) }));
+
+    [HttpGet("mascotas/{nhcl:int}/citas")]
+    public Task<IActionResult> Citas(int idVinculo, int nhcl) => Ejecutar(idVinculo, nhcl, async a =>
+        Ok(new { exito = true, mensaje = "OK", citas = await servicio.CitasMovilAsync(a, nhcl), recordatorios = await servicio.RecordatoriosMovilAsync(a, nhcl) }));
+
+    [HttpGet("citas-disponibilidad")]
+    public Task<IActionResult> Disponibilidad(int idVinculo, int? idLocalidad, int? idMedico, DateTime? fecha) =>
+        Ejecutar(idVinculo, null, async a => Ok(new {
+            exito = true, mensaje = "OK", localidades = await servicio.LocalidadesMovilAsync(a),
+            medicos = await servicio.MedicosMovilAsync(a, idLocalidad),
+            slots = idLocalidad > 0 && idMedico > 0 && fecha.HasValue
+                ? await servicio.SlotsMovilAsync(a, idLocalidad.Value, idMedico.Value, fecha.Value) : []
+        }));
+
+    public sealed record NuevaCita(int IdLocalidad, int IdMedico, DateTime Fecha, string Hora, string? Observacion);
+    public sealed record EstadoCita(bool Confirmar);
+
+    [HttpPost("mascotas/{nhcl:int}/citas")]
+    public Task<IActionResult> Agendar(int idVinculo, int nhcl, [FromBody] NuevaCita solicitud) =>
+        Ejecutar(idVinculo, nhcl, async a =>
+        {
+            int id = await servicio.AgendarMovilAsync(a, nhcl, solicitud.IdLocalidad, solicitud.IdMedico, solicitud.Fecha, solicitud.Hora, solicitud.Observacion);
+            return id > 0 ? Ok(new { exito = true, mensaje = "Cita agendada.", idCita = id })
+                : Conflict(new { exito = false, mensaje = "El horario seleccionado no está disponible." });
+        });
+
+    [HttpPost("mascotas/{nhcl:int}/citas/{idCita:int}/estado")]
+    public Task<IActionResult> CambiarEstado(int idVinculo, int nhcl, int idCita, [FromBody] EstadoCita solicitud) =>
+        Ejecutar(idVinculo, nhcl, async a => await servicio.EstadoCitaMovilAsync(a, nhcl, idCita, solicitud.Confirmar)
+            ? Ok(new { exito = true, mensaje = solicitud.Confirmar ? "Cita confirmada." : "Cita cancelada." })
+            : Conflict(new { exito = false, mensaje = "La cita no está disponible para modificarla." }));
+
+    [HttpGet("mascotas/{nhcl:int}/cirugia-activa")]
+    public Task<IActionResult> Cirugia(int idVinculo, int nhcl) => Ejecutar(idVinculo, nhcl, async a =>
+        Ok(new { exito = true, mensaje = "OK", cirugia = await servicio.CirugiaMovilAsync(a, nhcl) }));
+
+    [HttpGet("notificaciones")]
+    public Task<IActionResult> Notificaciones(int idVinculo) => Ejecutar(idVinculo, null, async a =>
+        Ok(new { exito = true, mensaje = "OK", notificaciones = await servicio.NotificacionesMovilAsync(a) }));
+
+    [HttpPost("notificaciones/{idNotificacion:int}/leer")]
+    public Task<IActionResult> Leer(int idVinculo, int idNotificacion) => Ejecutar(idVinculo, null, async a =>
+        await servicio.LeerNotificacionesMovilAsync(a, idNotificacion)
+            ? Ok(new { exito = true, mensaje = "Notificación leída." })
+            : NotFound(new { exito = false, mensaje = "Notificación no disponible." }));
+
+    [HttpPost("notificaciones/leer-todas")]
+    public Task<IActionResult> LeerTodas(int idVinculo) => Ejecutar(idVinculo, null, async a =>
+    {
+        await servicio.LeerNotificacionesMovilAsync(a, null);
+        return Ok(new { exito = true, mensaje = "Notificaciones leídas." });
+    });
+}

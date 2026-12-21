@@ -418,7 +418,7 @@ public sealed partial class MovilAccesoService(
             FROM dbo.vt_clientes_movil_vinculo v
             JOIN dbo.vt_clientes c ON c.pa_codigo=v.PaCodigo AND c.idEmpresa=v.IdEmpresa AND c.pa_estado='A'
             JOIN dbo.vt_clientes_acceso_movil a ON a.IdAcceso=v.IdAcceso AND a.Activo=1 AND LOWER(RTRIM(a.Correo))=LOWER(LTRIM(RTRIM(c.pa_email)))
-            JOIN dbo.vt_pacientes p ON p.mas_idcliente = v.PaCodigo AND (p.idEmpresa IS NULL OR p.idEmpresa = v.IdEmpresa)
+            JOIN dbo.vt_pacientes p ON p.mas_idcliente = v.PaCodigo AND (p.idEmpresa = v.IdEmpresa OR (p.idEmpresa IS NULL AND v.IdEmpresa = 1000001))
             LEFT JOIN dbo.vt_especie e ON e.especie_id = p.mas_especie
             LEFT JOIN dbo.vt_razas r ON r.id_raza = p.mas_raza
             LEFT JOIN dbo.vt_color k ON k.id = p.mas_color
@@ -449,29 +449,22 @@ public sealed partial class MovilAccesoService(
         int idVinculo,
         int nhcl)
     {
-        var permitido = await PuedeVerMascotaAsync(token, idVinculo, nhcl);
-        if (permitido is null) return (false, null);
-        if (permitido == false) return (true, null);
+        var (sesionValida, alcance) = await AutorizarConsultaAsync(token, idVinculo, nhcl);
+        if (!sesionValida) return (false, null);
+        if (alcance is null) return (true, null);
 
-        var vacunas = (await db.QueryAsync<VacunaMovilDto>(
-            """
-            SELECT
-                v.vacuna_id AS Id,
-                UPPER(REPLACE(REPLACE(RTRIM(ISNULL(p.NOMBRE COLLATE DATABASE_DEFAULT, '')), CHAR(13), ''), CHAR(10), '')) AS Nombre,
+        var vacunas = (await db.QueryAsync<VacunaMovilDto>($"""
+            SELECT v.vacuna_id AS Id,
+                COALESCE(NULLIF(RTRIM(p.NOMBRE COLLATE DATABASE_DEFAULT), ''), RTRIM(ISNULL(v.vacuna_tipo, 'Vacunación'))) AS Nombre,
                 RTRIM(ISNULL(v.vacuna_tipo, 'Vacunación')) AS Tipo,
-                CASE WHEN v.vacuna_fecha IS NULL THEN '' ELSE CONVERT(VARCHAR(10), v.vacuna_fecha, 23) END AS Fecha,
-                CASE WHEN v.vacuna_revacunacion IS NULL THEN '' ELSE CONVERT(VARCHAR(10), v.vacuna_revacunacion, 23) END AS FechaRevacunacion,
-                RTRIM(ISNULL(u.user_nombre, 'Médico')) AS Medico,
+                ISNULL(CONVERT(varchar(10), v.vacuna_fecha, 23), '') AS Fecha,
+                ISNULL(CONVERT(varchar(10), v.vacuna_revacunacion, 23), '') AS FechaRevacunacion,
+                RTRIM(ISNULL(u.user_nombre, '')) AS Medico,
                 RTRIM(ISNULL(v.vacuna_observacion, '')) AS Observacion
-            FROM dbo.vt_vacunas v
-            LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO p ON v.vacuna_idprod = p.CODIGO
-            LEFT JOIN dbo.vt_usuarios u ON v.vacuna_iduser = u.user_numero
-            WHERE v.vacuna_nhcl = @Nhcl
-              AND ISNULL(v.vacuna_estado, 'A') = 'A'
+            {VacunasConsultaSql}
+            WHERE {OrdenMovilSql} AND ISNULL(v.vacuna_estado, 'A')='A' AND NOT {TipoDesparasitacion}
             ORDER BY v.vacuna_fecha DESC, v.vacuna_id DESC;
-            """,
-            new { Nhcl = nhcl })).ToList();
-
+            """, ParametrosMovil(alcance, nhcl))).ToList();
         return (true, vacunas);
     }
 
@@ -490,7 +483,7 @@ public sealed partial class MovilAccesoService(
                 SELECT COUNT(*) FROM dbo.vt_clientes_movil_vinculo v
                 JOIN dbo.vt_clientes c ON c.pa_codigo=v.PaCodigo AND c.idEmpresa=v.IdEmpresa AND c.pa_estado='A'
                 JOIN dbo.vt_clientes_acceso_movil a ON a.IdAcceso=v.IdAcceso AND a.Activo=1 AND a.DebeCambiarClave=0 AND LOWER(RTRIM(a.Correo))=LOWER(LTRIM(RTRIM(c.pa_email)))
-                JOIN dbo.vt_pacientes p ON p.mas_idcliente=v.PaCodigo AND (p.idEmpresa IS NULL OR p.idEmpresa=v.IdEmpresa)
+                JOIN dbo.vt_pacientes p ON p.mas_idcliente=v.PaCodigo AND (p.idEmpresa=v.IdEmpresa OR (p.idEmpresa IS NULL AND v.IdEmpresa=1000001))
                 WHERE v.IdVinculo=@Vinculo AND v.Estado='A' AND p.mas_nhcl=@Nhcl AND p.mas_estado='A' AND ISNULL(p.fallecido,0)=0;
                 """, new { Vinculo = idVinculo, Nhcl = nhcl }) == 0) return null;
 
@@ -535,7 +528,7 @@ public sealed partial class MovilAccesoService(
             FROM dbo.vt_clientes_movil_vinculo v
             JOIN dbo.vt_clientes c ON c.pa_codigo = v.PaCodigo AND c.idEmpresa=v.IdEmpresa AND ISNULL(c.pa_estado, 'A') = 'A'
             JOIN dbo.vt_clientes_acceso_movil a ON a.IdAcceso=v.IdAcceso AND a.Activo=1 AND LOWER(RTRIM(a.Correo))=LOWER(LTRIM(RTRIM(c.pa_email)))
-            JOIN dbo.vt_pacientes p ON p.mas_idcliente = v.PaCodigo AND (p.idEmpresa IS NULL OR p.idEmpresa = v.IdEmpresa)
+            JOIN dbo.vt_pacientes p ON p.mas_idcliente = v.PaCodigo AND (p.idEmpresa = v.IdEmpresa OR (p.idEmpresa IS NULL AND v.IdEmpresa = 1000001))
             WHERE v.IdVinculo = @IdVinculo AND v.IdAcceso = @IdAcceso AND v.Estado = 'A'
               AND p.mas_nhcl = @IdMascota AND p.mas_estado = 'A' AND ISNULL(p.fallecido, 0) = 0;
             """,
