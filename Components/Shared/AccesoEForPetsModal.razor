@@ -1,0 +1,77 @@
+@inject MovilAccesoService Movil
+@inject SessionStateService Session
+
+<div class="efp-backdrop" @onclick="CerrarAsync"></div>
+<section class="efp-modal" role="dialog" aria-modal="true" aria-labelledby="efp-title">
+    <header class="efp-header">
+        <div><small>APLICACIÓN MÓVIL</small><h5 id="efp-title"><i class="bi bi-phone me-2"></i>Acceso a e-ForPets</h5></div>
+        <button class="btn-close" aria-label="Cerrar" disabled="@_ocupado" @onclick="CerrarAsync"></button>
+    </header>
+    <div class="p-3 p-md-4">
+        @if (_cargando) { <LoadingState Title="Consultando acceso" Message="Verificando la vinculación del propietario." /> }
+        else if (_ficha is not null)
+        {
+            <div class="efp-details">
+                <div><small>Propietario</small><strong>@_ficha.Nombre</strong></div>
+                <div><small>Veterinaria</small><strong>@_ficha.Empresa</strong></div>
+                <div><small>Correo electrónico</small><strong>@(string.IsNullOrWhiteSpace(_ficha.Correo) ? "No registrado" : _ficha.Correo)</strong></div>
+                <div><small>Estado</small><strong>@_ficha.EstadoVisible</strong></div>
+                <div><small>Último envío / registro</small><strong>@(_ficha.IdAcceso == 0 ? "—" : _ficha.FechaInvitacion?.ToString("dd/MM/yyyy HH:mm") ?? "—")</strong></div>
+                @if (Global) { <div><small>Último ingreso</small><strong>@(_ficha.UltimoIngreso?.ToString("dd/MM/yyyy HH:mm") ?? "—")</strong></div> }
+            </div>
+            @if (_ficha.IdAcceso == 0) { <p class="small text-muted mt-3 mb-0">Se enviará un correo de acceso. Si el cliente ya tiene cuenta, recibirá únicamente la invitación.</p> }
+            @if (!MovilAccesoService.EsCorreoValido(_ficha.Correo)) { <p class="small text-danger mt-3 mb-0">Actualiza el correo desde la ficha del propietario.</p> }
+            @if (_confirmacion is not null)
+            {
+                <div class="alert alert-warning mt-3 mb-0" role="alert">
+                    @(_confirmacion == "vinculo" ? "¿Retirar el acceso de esta veterinaria? Las demás vinculaciones se mantienen." : "¿Cambiar el bloqueo de esta cuenta? Afectará a todas sus veterinarias.")
+                    <div class="d-flex gap-2 mt-2"><button class="btn btn-sm btn-outline-secondary" disabled="@_ocupado" @onclick="() => _confirmacion = null">Cancelar</button><button class="btn btn-sm btn-danger" disabled="@_ocupado" @onclick="ConfirmarAsync">Confirmar</button></div>
+                </div>
+            }
+        }
+        @if (!string.IsNullOrEmpty(_mensaje)) { <div class="mt-3"><SweetFeedback Text="@_mensaje" Icon='@(_error ? "warning" : "success")' OnDismiss="() => _mensaje = null" /></div> }
+    </div>
+    @if (_ficha is not null)
+    {
+        <footer class="efp-footer">
+            @if ((Session.EsSuperadministrador || (!Global && Session.TipoUser == 1)) && Session.IsAuthenticated && _ficha.IdAcceso > 0 && (_ficha.Estado is "A" or "P"))
+            { <button class="btn btn-sm btn-outline-danger" disabled="@_ocupado" @onclick='() => _confirmacion = "vinculo"'>Desvincular</button> }
+            @if (Global && _ficha.IdAcceso > 0)
+            { <button class="btn btn-sm btn-outline-secondary" disabled="@_ocupado" @onclick='() => _confirmacion = "bloqueo"'>@(_ficha.Bloqueada ? "Desbloquear cuenta" : "Bloquear cuenta")</button> }
+            @if (_ficha.PuedeEnviar)
+            { <button class="btn btn-sm btn-primary" disabled="@_ocupado" @onclick="EnviarAsync"><i class="bi bi-envelope me-1"></i>@_ficha.AccionEnvio</button> }
+        </footer>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public int PaCodigo { get; set; }
+    [Parameter] public bool Global { get; set; }
+    [Parameter] public EventCallback OnCerrar { get; set; }
+    private AccesoMovilGestion? _ficha;
+    private bool _cargando = true, _ocupado, _error;
+    private string? _mensaje, _confirmacion;
+
+    protected override async Task OnInitializedAsync() { await CargarAsync(); _cargando = false; }
+    private async Task CargarAsync()
+    {
+        try { _ficha = await Movil.ObtenerGestionAsync(PaCodigo, Global); if (_ficha is null) { _error = true; _mensaje = "No se encontró el propietario."; } }
+        catch { _ficha = null; _error = true; _mensaje = "No se pudo consultar el acceso móvil."; }
+    }
+    private Task CerrarAsync() => _ocupado ? Task.CompletedTask : OnCerrar.InvokeAsync();
+    private Task EnviarAsync() => EjecutarAsync(async () => await Movil.EnviarGestionAsync(PaCodigo, Global));
+    private Task ConfirmarAsync() => EjecutarAsync(async () =>
+    {
+        bool ok = _confirmacion == "vinculo" ? await Movil.DesvincularGestionAsync(PaCodigo, Global) :
+            Global && _ficha is not null && await Movil.CambiarBloqueoGestionAsync(_ficha.IdAcceso, !_ficha.Bloqueada);
+        return new ResultadoInvitacionMovil(ok, ok ? "Acceso actualizado." : "No se pudo actualizar el acceso.");
+    });
+    private async Task EjecutarAsync(Func<Task<ResultadoInvitacionMovil>> accion)
+    {
+        if (_ocupado) return;
+        _ocupado = true;
+        try { var resultado = await accion(); _mensaje = resultado.Mensaje; _error = !resultado.Enviada; await CargarAsync(); }
+        catch { _error = true; _mensaje = "No se pudo completar la operación. Actualiza e intenta de nuevo."; }
+        finally { _ocupado = false; _confirmacion = null; }
+    }
+}

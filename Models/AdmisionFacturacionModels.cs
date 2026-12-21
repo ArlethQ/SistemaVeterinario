@@ -10,6 +10,7 @@ namespace HosvetKardex.Web.Models;
 public class ClienteDto : IValidatableObject
 {
     public int PaCodigo { get; set; }
+    public bool EnviarAccesoMovil { get; set; } = true;
 
     [Required(ErrorMessage = "Los nombres del propietario son obligatorios.")]
     public string PaNombres { get; set; } = string.Empty;

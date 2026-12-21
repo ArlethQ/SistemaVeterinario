@@ -76,6 +76,7 @@
         </div>
     </div>
 
+    <div class="owner-directory">
     <div class="owner-list-head"><span>Propietario</span><span>Contacto</span><span>Pacientes</span><span>Dirección</span><span>Acciones</span></div>
     <!-- Propietarios y pacientes -->
     @foreach (var cli in _clientes)
@@ -101,6 +102,7 @@
                     <button class="btn btn-sm action-patients" @onclick="() => AlternarClienteAsync(cli)">@(expandido ? "Ocultar" : "Ver pacientes")</button>
                     <button class="btn btn-sm action-add" @onclick='() => AgregarMascotaDesdeFilaAsync(cli)'>Agregar mascota</button>
                     <button class="btn btn-sm action-owner-edit" @onclick="() => EditarClienteAsync(cli)">Editar</button>
+                    <button class="btn btn-sm action-mobile" title="Acceso a e-ForPets" aria-label="Acceso a e-ForPets" @onclick="() => _accesoMovilCliente = cli.PaCodigo"><i class="bi bi-phone"></i> App</button>
                 </div>
             </div>
 
@@ -205,6 +207,12 @@
         </div>
     }
 
+    </div>
+
+    @if (_accesoMovilCliente is int idAccesoCliente)
+    {
+        <AccesoEForPetsModal @key="idAccesoCliente" PaCodigo="idAccesoCliente" OnCerrar="() => _accesoMovilCliente = null" />
+    }
     <button type="button" hidden data-vet-tutorial-preview data-vet-tutorial-open="paciente" @onclick="AbrirPacienteTutorialAsync"></button>
     @if (_editandoClienteId.HasValue)
     {
@@ -762,6 +770,7 @@
     private List<ClienteDto> _clientes = new();
     private readonly Dictionary<int, List<PacienteMascotaDto>> _mascotasPorCliente = new();
     private int? _clienteExpandido;
+    private int? _accesoMovilCliente;
     private int? _editandoClienteId;
     private int? _editandoMascotaNhcl;
     private int? _viendoClienteId;
@@ -1031,6 +1040,7 @@
         _clienteEditando = new ClienteDto
         {
             PaCodigo = cli.PaCodigo,
+            EnviarAccesoMovil = false,
             PaNombres = cli.PaNombres,
             PaApellidos = cli.PaApellidos,
             PaCedula = cli.PaCedula,
@@ -1521,10 +1531,10 @@
             }
             if (idGuardado > 0 && _borradorCliente is not null) await _borradorCliente.ConfirmarGuardadoAsync();
             _clienteEditando.PaCodigo = idGuardado;
-            var resMovil = await MovilAcceso.InvitarPropietarioAsync(
+            var resMovil = _clienteEditando.EnviarAccesoMovil ? await MovilAcceso.InvitarPropietarioAsync(
                 idGuardado,
                 _clienteEditando.NombreCompleto,
-                emailCliente);
+                emailCliente) : new ResultadoInvitacionMovil(false, string.Empty);
             if (eraNuevo) _filtroClientes = string.Empty;
             await BuscarClientesAsync();
             _editandoClienteId = null;
@@ -2254,6 +2264,7 @@
                                 </div>
                             </div>
 
+                            <label class="form-check mt-3 mb-2"><InputCheckbox class="form-check-input" @bind-Value="_clienteEditando.EnviarAccesoMovil" /><span class="form-check-label small">Enviar acceso a e-ForPets al guardar</span></label>
                             <ValidationSummary class="text-danger mb-2" />
                             @if (_esError && !string.IsNullOrWhiteSpace(_mensajeAlerta))
                             {

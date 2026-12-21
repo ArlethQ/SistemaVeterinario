@@ -8,12 +8,12 @@ using Microsoft.AspNetCore.Identity;
 
 namespace HosvetKardex.Web.Services;
 
-public sealed class MovilAccesoService(
+public sealed partial class MovilAccesoService(
     ISqlDataService db,
     IEmailService emailService,
     IDataProtectionProvider dataProtection,
     IWebHostEnvironment env,
-    ILogger<MovilAccesoService> logger)
+    ILogger<MovilAccesoService> logger, SessionStateService session, IAuthService auth)
 {
     private const string AlfabetoClaveTemporal = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static readonly PasswordHasher<string> Hasher = new();
@@ -49,19 +49,23 @@ public sealed class MovilAccesoService(
                     );
                     CREATE UNIQUE INDEX UQ_vt_clientes_acceso_movil_Correo ON dbo.vt_clientes_acceso_movil (Correo);
                 END;
-                IF OBJECT_ID('dbo.vt_clientes_clinica_vinculo', 'U') IS NULL
+                IF OBJECT_ID('dbo.vt_clientes_movil_vinculo', 'U') IS NULL
                 BEGIN
-                    CREATE TABLE dbo.vt_clientes_clinica_vinculo (
+                    CREATE TABLE dbo.vt_clientes_movil_vinculo (
                         IdVinculo INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+                        IdAcceso INT NOT NULL REFERENCES dbo.vt_clientes_acceso_movil(IdAcceso),
                         PaCodigo INT NOT NULL,
-                        IdEmpresa INT NOT NULL,
-                        Aceptada BIT NOT NULL CONSTRAINT DF_vt_clientes_clinica_vinculo_Aceptada DEFAULT (0),
-                        Rechazada BIT NOT NULL CONSTRAINT DF_vt_clientes_clinica_vinculo_Rechazada DEFAULT (0),
-                        FechaCreacion DATETIME2 NOT NULL CONSTRAINT DF_vt_clientes_clinica_vinculo_FechaCreacion DEFAULT (GETDATE()),
+                        IdEmpresa INT NULL,
+                        Estado CHAR(1) NOT NULL CHECK (Estado IN ('P', 'A', 'R')),
+                        FechaCreacion DATETIME2 NOT NULL DEFAULT (GETDATE()),
                         FechaRespuesta DATETIME2 NULL
                     );
-                    CREATE UNIQUE INDEX UQ_vt_clientes_clinica_vinculo_ClienteEmpresa
-                        ON dbo.vt_clientes_clinica_vinculo (PaCodigo, IdEmpresa);
+                    CREATE UNIQUE INDEX UQ_vt_clientes_movil_vinculo_PaCodigo ON dbo.vt_clientes_movil_vinculo(PaCodigo);
+                    CREATE INDEX IX_vt_clientes_movil_vinculo_IdAcceso ON dbo.vt_clientes_movil_vinculo(IdAcceso, Estado);
+                    EXEC sys.sp_executesql N'INSERT dbo.vt_clientes_movil_vinculo (IdAcceso,PaCodigo,IdEmpresa,Estado,FechaCreacion,FechaRespuesta)
+                        SELECT a.IdAcceso,a.PaCodigo,c.idEmpresa,''A'',a.FechaCreacion,a.FechaCreacion
+                        FROM dbo.vt_clientes_acceso_movil a JOIN dbo.vt_clientes c ON c.pa_codigo=a.PaCodigo
+                        WHERE c.idEmpresa IS NOT NULL';
                 END;
                 """;
             await db.ExecuteAsync(sql);
@@ -99,7 +103,7 @@ public sealed class MovilAccesoService(
         int paCodigo,
         string nombreCliente,
         string correo,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, bool gestionGlobal = false)
     {
         string correoNormalizado = (correo ?? string.Empty).Trim().ToLowerInvariant();
         string mensajeFallo = $"No se pudo enviar la invitación a {correoNormalizado}. Vuelve a guardar el propietario para reintentar.";
@@ -109,6 +113,7 @@ public sealed class MovilAccesoService(
             if (!EsCorreoValido(correoNormalizado))
                 return new ResultadoInvitacionMovil(false, "El correo electrónico no tiene un formato válido.");
 
+            var alcance = await AlcanceGestionAsync(gestionGlobal);
             await EnsureSchemaAsync();
 
             string claveTemporal = GenerarClaveTemporal();
@@ -117,6 +122,7 @@ public sealed class MovilAccesoService(
                 new
                 {
                     PaCodigo = paCodigo,
+                    Empresa = alcance,
                     Correo = correoNormalizado,
                     ClaveHash = Hasher.HashPassword(correoNormalizado, claveTemporal)
                 });
@@ -179,7 +185,13 @@ public sealed class MovilAccesoService(
         BEGIN TRANSACTION;
 
         DECLARE @IdAcceso int, @IdVinculo int = 0, @CuentaNueva bit = 0, @CorreoActual nvarchar(180);
-        DECLARE @IdEmpresa int = (SELECT idEmpresa FROM dbo.vt_clientes WHERE pa_codigo = @PaCodigo);
+        DECLARE @IdEmpresa int = (SELECT idEmpresa FROM dbo.vt_clientes WHERE pa_codigo = @PaCodigo
+            AND pa_estado = 'A' AND LOWER(LTRIM(RTRIM(pa_email))) = @Correo AND (@Empresa IS NULL OR idEmpresa = @Empresa));
+        IF @IdEmpresa IS NULL
+        BEGIN
+            ROLLBACK TRANSACTION;
+            RETURN;
+        END;
 
         SELECT @IdAcceso = a.IdAcceso, @CorreoActual = a.Correo
         FROM dbo.vt_clientes_movil_vinculo v WITH (UPDLOCK, HOLDLOCK)
@@ -247,7 +259,8 @@ public sealed class MovilAccesoService(
             OUTER APPLY (
                 SELECT TOP 1 f.pa_codigo, f.pa_nombres, f.pa_apellidos, f.pa_cedula, f.pa_movil
                 FROM dbo.vt_clientes_movil_vinculo v
-                JOIN dbo.vt_clientes f ON f.pa_codigo = v.PaCodigo
+                JOIN dbo.vt_clientes f ON f.pa_codigo = v.PaCodigo AND f.idEmpresa=v.IdEmpresa AND f.pa_estado='A'
+                    AND LOWER(LTRIM(RTRIM(f.pa_email)))=LOWER(RTRIM(m.Correo))
                 WHERE v.IdAcceso = m.IdAcceso AND v.Estado = 'A'
                 ORDER BY v.IdVinculo
             ) c
@@ -343,7 +356,8 @@ public sealed class MovilAccesoService(
             SELECT v.IdVinculo, RTRIM(ISNULL(e.nombre, 'Clínica veterinaria')) AS Nombre,
                    CAST(CASE WHEN v.Estado = 'A' THEN 1 ELSE 0 END AS bit) AS Aceptada
             FROM dbo.vt_clientes_movil_vinculo v
-            JOIN dbo.vt_clientes c ON c.pa_codigo = v.PaCodigo AND ISNULL(c.pa_estado, 'A') = 'A'
+            JOIN dbo.vt_clientes c ON c.pa_codigo = v.PaCodigo AND c.idEmpresa=v.IdEmpresa AND ISNULL(c.pa_estado, 'A') = 'A'
+            JOIN dbo.vt_clientes_acceso_movil a ON a.IdAcceso=v.IdAcceso AND a.Activo=1 AND LOWER(RTRIM(a.Correo))=LOWER(LTRIM(RTRIM(c.pa_email)))
             LEFT JOIN dbo.EMPRESA e ON e.idEmpresa = v.IdEmpresa
             WHERE v.IdAcceso = @IdAcceso AND v.Estado IN ('A', 'P')
             ORDER BY v.Estado DESC, e.nombre, v.IdVinculo;
@@ -379,7 +393,8 @@ public sealed class MovilAccesoService(
                    RTRIM(ISNULL(c.pa_cedula, '')) AS Cedula, RTRIM(ISNULL(c.pa_movil, '')) AS Movil,
                    RTRIM(ISNULL(c.pa_email, '')) AS Correo, RTRIM(ISNULL(c.pa_direccion, '')) AS Direccion
             FROM dbo.vt_clientes_movil_vinculo v
-            JOIN dbo.vt_clientes c ON c.pa_codigo = v.PaCodigo AND ISNULL(c.pa_estado, 'A') = 'A'
+            JOIN dbo.vt_clientes c ON c.pa_codigo = v.PaCodigo AND c.idEmpresa=v.IdEmpresa AND ISNULL(c.pa_estado, 'A') = 'A'
+            JOIN dbo.vt_clientes_acceso_movil a ON a.IdAcceso=v.IdAcceso AND a.Activo=1 AND LOWER(RTRIM(a.Correo))=LOWER(LTRIM(RTRIM(c.pa_email)))
             WHERE v.IdVinculo = @IdVinculo AND v.IdAcceso = @IdAcceso AND v.Estado = 'A';
             """,
             new { IdVinculo = idVinculo, IdAcceso = idAcceso });
@@ -401,6 +416,8 @@ public sealed class MovilAccesoService(
                    RTRIM(ISNULL(p.mas_observacion, '')) AS Observaciones,
                    CAST('' AS NVARCHAR(300)) AS FotoPath
             FROM dbo.vt_clientes_movil_vinculo v
+            JOIN dbo.vt_clientes c ON c.pa_codigo=v.PaCodigo AND c.idEmpresa=v.IdEmpresa AND c.pa_estado='A'
+            JOIN dbo.vt_clientes_acceso_movil a ON a.IdAcceso=v.IdAcceso AND a.Activo=1 AND LOWER(RTRIM(a.Correo))=LOWER(LTRIM(RTRIM(c.pa_email)))
             JOIN dbo.vt_pacientes p ON p.mas_idcliente = v.PaCodigo AND (p.idEmpresa IS NULL OR p.idEmpresa = v.IdEmpresa)
             LEFT JOIN dbo.vt_especie e ON e.especie_id = p.mas_especie
             LEFT JOIN dbo.vt_razas r ON r.id_raza = p.mas_raza
@@ -458,7 +475,7 @@ public sealed class MovilAccesoService(
         return (true, vacunas);
     }
 
-    public (string Ruta, string ContentType)? ObtenerFotoMascotaAutorizada(int idVinculo, int nhcl, string? tokenFoto)
+    public async Task<(string Ruta, string ContentType)?> ObtenerFotoMascotaAutorizadaAsync(int idVinculo, int nhcl, string? tokenFoto)
     {
         if (string.IsNullOrWhiteSpace(tokenFoto)) return null;
         try
@@ -467,6 +484,15 @@ public sealed class MovilAccesoService(
             var payload = JsonSerializer.Deserialize<TokenFotoPayload>(json);
             if (payload is null || payload.IdVinculo != idVinculo || payload.Nhcl != nhcl)
                 return null;
+
+            await EnsureSchemaAsync();
+            if (await db.ExecuteScalarAsync<int>("""
+                SELECT COUNT(*) FROM dbo.vt_clientes_movil_vinculo v
+                JOIN dbo.vt_clientes c ON c.pa_codigo=v.PaCodigo AND c.idEmpresa=v.IdEmpresa AND c.pa_estado='A'
+                JOIN dbo.vt_clientes_acceso_movil a ON a.IdAcceso=v.IdAcceso AND a.Activo=1 AND a.DebeCambiarClave=0 AND LOWER(RTRIM(a.Correo))=LOWER(LTRIM(RTRIM(c.pa_email)))
+                JOIN dbo.vt_pacientes p ON p.mas_idcliente=v.PaCodigo AND (p.idEmpresa IS NULL OR p.idEmpresa=v.IdEmpresa)
+                WHERE v.IdVinculo=@Vinculo AND v.Estado='A' AND p.mas_nhcl=@Nhcl AND p.mas_estado='A' AND ISNULL(p.fallecido,0)=0;
+                """, new { Vinculo = idVinculo, Nhcl = nhcl }) == 0) return null;
 
             string? archivo = BuscarArchivoFotoPaciente(nhcl);
             if (archivo is null) return null;
@@ -507,7 +533,8 @@ public sealed class MovilAccesoService(
             """
             SELECT COUNT(*)
             FROM dbo.vt_clientes_movil_vinculo v
-            JOIN dbo.vt_clientes c ON c.pa_codigo = v.PaCodigo AND ISNULL(c.pa_estado, 'A') = 'A'
+            JOIN dbo.vt_clientes c ON c.pa_codigo = v.PaCodigo AND c.idEmpresa=v.IdEmpresa AND ISNULL(c.pa_estado, 'A') = 'A'
+            JOIN dbo.vt_clientes_acceso_movil a ON a.IdAcceso=v.IdAcceso AND a.Activo=1 AND LOWER(RTRIM(a.Correo))=LOWER(LTRIM(RTRIM(c.pa_email)))
             JOIN dbo.vt_pacientes p ON p.mas_idcliente = v.PaCodigo AND (p.idEmpresa IS NULL OR p.idEmpresa = v.IdEmpresa)
             WHERE v.IdVinculo = @IdVinculo AND v.IdAcceso = @IdAcceso AND v.Estado = 'A'
               AND p.mas_nhcl = @IdMascota AND p.mas_estado = 'A' AND ISNULL(p.fallecido, 0) = 0;

@@ -1,0 +1,6 @@
+.efp-backdrop{position:fixed;inset:0;z-index:1050;background:rgba(10,29,57,.5);backdrop-filter:blur(2px)}
+.efp-modal{position:fixed;z-index:1055;top:50%;left:50%;transform:translate(-50%,-50%);width:min(580px,calc(100vw - 24px));max-height:calc(100vh - 32px);overflow:auto;background:#fff;border:1px solid #d7e3ef;border-radius:13px;box-shadow:0 24px 70px rgba(4,24,55,.28)}
+.efp-header{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid #dfe8f1;background:#f8fbff;color:#0a2048}.efp-header small{font-size:.68rem;font-weight:700;color:#1875da}.efp-header h5{margin:2px 0 0;font-weight:700}
+.efp-details{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:16px;background:#f8fbff;border:1px solid #dfe8f1;border-radius:9px}.efp-details small{display:block;color:#526b89;font-size:.75rem}.efp-details strong{font-size:.88rem;color:#0a2048;overflow-wrap:anywhere}
+.efp-footer{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding:14px 20px;border-top:1px solid #dfe8f1}
+@media(max-width:480px){.efp-details{grid-template-columns:1fr}}

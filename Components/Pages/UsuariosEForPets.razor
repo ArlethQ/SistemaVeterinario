@@ -1,0 +1,51 @@
+@page "/administracion/usuarios-eforpets"
+@inject MovilAccesoService Movil
+
+<PageTitle>Usuarios e-ForPets | e-ForVets</PageTitle>
+<div class="container-fluid py-3 consulta-clinica">
+    <EncabezadoVeterinario Titulo="Usuarios e-ForPets" Icono="bi-phone" Descripcion="Gestiona las invitaciones y los accesos móviles de todas las veterinarias." />
+    <div class="card mb-3">
+        <div class="card-body d-flex gap-2 flex-wrap align-items-end">
+            <div class="flex-grow-1"><label class="form-label small fw-semibold" for="efp-buscar">Buscar propietario, correo o veterinaria</label><input id="efp-buscar" class="form-control" @bind="_filtro" @onkeydown="BuscarTeclaAsync" placeholder="Nombre, correo o veterinaria" /></div>
+            <button class="btn btn-primary" disabled="@_cargando" @onclick="CargarAsync"><i class="bi bi-search me-1"></i>Buscar</button>
+            <button class="btn btn-outline-secondary" disabled="@_cargando" @onclick="LimpiarAsync">Limpiar</button>
+        </div>
+    </div>
+    @if (_error) { <SweetFeedback Text="No se pudieron consultar los accesos móviles." Icon="warning" OnDismiss="() => _error = false" /> }
+    @if (_cargando) { <LoadingState Title="Cargando usuarios" Message="Consultando propietarios y vinculaciones." /> }
+    else
+    {
+        <div class="card"><div class="card-header d-flex justify-content-between"><strong>Propietarios y vinculaciones</strong><small>@_filas.Count resultados @(_filas.Count == 200 ? "(afina la búsqueda para ver otros resultados)" : "")</small></div>
+            <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+                <thead><tr><th>Propietario</th><th>Correo</th><th>Veterinaria</th><th>Estado del vínculo</th><th>Último ingreso</th><th>Acción</th></tr></thead>
+                <tbody>
+                    @foreach (var fila in _filas)
+                    {
+                        <tr @key="fila.PaCodigo"><td class="fw-semibold">@fila.Nombre</td><td>@fila.Correo</td><td>@fila.Empresa</td><td><span class="badge @(fila.Bloqueada ? "bg-danger" : fila.IdAcceso == 0 || fila.Estado == "R" ? "bg-secondary" : fila.Estado == "P" || fila.CredencialesPendientes ? "bg-warning text-dark" : "bg-success")">@fila.EstadoVisible</span></td><td>@(fila.UltimoIngreso?.ToString("dd/MM/yyyy HH:mm") ?? "—")</td><td><button class="btn btn-sm btn-outline-primary" @onclick="() => _seleccion = fila.PaCodigo"><i class="bi bi-phone me-1"></i>Gestionar</button></td></tr>
+                    }
+                    @if (_filas.Count == 0) { <tr><td colspan="6" class="text-center text-muted py-4">No se encontraron propietarios.</td></tr> }
+                </tbody>
+            </table></div>
+        </div>
+    }
+</div>
+@if (_seleccion is int id) { <AccesoEForPetsModal @key="id" PaCodigo="id" Global="true" OnCerrar="CerrarAsync" /> }
+
+@code {
+    private IReadOnlyList<AccesoMovilGestion> _filas = [];
+    private string _filtro = "";
+    private bool _cargando, _error;
+    private int? _seleccion;
+    protected override Task OnInitializedAsync() => CargarAsync();
+    private async Task CargarAsync()
+    {
+        if (_cargando) return;
+        _cargando = true; _error = false;
+        try { _filas = await Movil.ListarGestionAsync(_filtro); }
+        catch { _filas = []; _error = true; }
+        finally { _cargando = false; }
+    }
+    private async Task LimpiarAsync() { _filtro = ""; await CargarAsync(); }
+    private Task BuscarTeclaAsync(KeyboardEventArgs args) => args.Key == "Enter" ? CargarAsync() : Task.CompletedTask;
+    private async Task CerrarAsync() { _seleccion = null; await CargarAsync(); }
+}

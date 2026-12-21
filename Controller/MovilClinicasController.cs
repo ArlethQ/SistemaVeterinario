@@ -47,7 +47,7 @@ public sealed class MovilClinicasController(MovilAccesoService movilAcceso, IWeb
 
         if (!string.IsNullOrWhiteSpace(t))
         {
-            var foto = movilAcceso.ObtenerFotoMascotaAutorizada(idVinculo, idMascota, t);
+            var foto = await movilAcceso.ObtenerFotoMascotaAutorizadaAsync(idVinculo, idMascota, t);
             if (foto is null) return Unauthorized();
             return PhysicalFile(foto.Value.Ruta, foto.Value.ContentType);
         }

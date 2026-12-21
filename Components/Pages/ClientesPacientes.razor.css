@@ -63,6 +63,8 @@
 .search-card .form-control, .search-card .input-group-text { border-color: #d8e2ef; }
 .search-feedback { padding: 7px 3px 0; color: #526b89; font-size: .72rem; font-weight: 600; }
 
+.owner-directory { container: owner-directory / inline-size; min-width: 0; }
+
 .owner-header {
     cursor: pointer;
     transition: background-color .15s ease;
@@ -71,9 +73,10 @@
 .owner-list-head,
 .owner-header {
     display: grid !important;
-    grid-template-columns: minmax(220px, 1.35fr) minmax(190px, 1.15fr) minmax(110px, .6fr) minmax(135px, .75fr) minmax(260px, 1.35fr);
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.15fr) minmax(80px, .6fr) minmax(0, .75fr) minmax(23rem, 1.8fr);
     align-items: center;
-    column-gap: 14px;
+    gap: 12px !important;
+    padding-inline: 16px !important;
 }
 
 .owner-list-head {
@@ -90,12 +93,12 @@
 .owner-card { margin-bottom: 0 !important; border-radius: 0; overflow: hidden; box-shadow: none !important; border-width: 0 0 1px !important; }
 .owner-card:nth-child(even) { background: #f5f9fe; }
 .owner-card:last-of-type { border-radius: 0 0 10px 10px; }
-.owner-identity { min-width: 0; }
+.owner-identity { min-width: 0; overflow-wrap: anywhere; }
 .owner-profile { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.owner-contact { min-width: 0; line-height: 1.65; overflow: hidden; }
+.owner-contact { min-width: 0; line-height: 1.65; overflow-wrap: anywhere; }
 .owner-address { color: #253d62; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.owner-actions { display: flex; justify-content: flex-end; gap: 6px; min-width: 0; }
-.owner-actions .btn { white-space: nowrap; font-size: .7rem; }
+.owner-actions { display: grid; grid-template-columns: 1.15fr 1.4fr .7fr .65fr; gap: 5px; min-width: 0; align-items: stretch; }
+.owner-actions .btn { display: flex; align-items: center; justify-content: center; gap: 3px; width: 100%; min-width: 0; min-height: 34px; padding: 5px 7px !important; white-space: normal; font-size: .72rem !important; line-height: 1.2; }
 .owner-actions .btn,
 .pet-card-actions .btn { border: 0; color: #fff; box-shadow: 0 2px 5px rgba(20, 48, 85, .14); transition: transform .15s ease, filter .15s ease, box-shadow .15s ease; }
 .owner-actions .btn:hover,
@@ -105,6 +108,7 @@
 .action-patients { background: #1673d1; }
 .action-add { background: #7453d6; }
 .action-owner-edit { background: #526b89; }
+.action-mobile { background: #076b85; }
 .action-record { background: #0869df; }
 .action-history { background: #078d9f; }
 .action-order { background: #168552; }
@@ -171,7 +175,7 @@
     font-weight: 600;
     border-radius: 999px;
     padding: .2rem .65rem;
-    white-space: nowrap;
+    white-space: normal;
 }
 
 .pets-expanded { padding: 12px 14px 14px; background: linear-gradient(120deg, #e8f6ff, #f4fbff); }
@@ -430,22 +434,39 @@
 .editor-form form > .d-flex:last-child { position: sticky; bottom: -18px; margin: 20px -18px -18px !important; padding: 15px 18px; background: #fff; border-top: 1px solid #dfe7f0; box-shadow: 0 -5px 16px rgba(20,45,80,.05); }
 .editor-form form > .d-flex:last-child .btn { min-height: 40px; padding-inline: 18px; font-weight: 600; }
 
-@media (max-width: 900px) {
+/* Use the actual directory width, including when the desktop sidebar is open. */
+@container owner-directory (max-width: 71rem) {
+    .owner-list-head, .owner-header {
+        grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.05fr) minmax(76px, .55fr) minmax(0, .65fr) minmax(13.5rem, 1.1fr);
+        gap: 10px !important;
+    }
+    .owner-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@container owner-directory (max-width: 53rem) {
     .owner-list-head { display: none !important; }
-    .owner-header { grid-template-columns: minmax(150px, 1fr) auto auto !important; }
-    .owner-contact, .owner-address { display: none; }
-    .pet-cards-grid { grid-template-columns: repeat(2, minmax(220px, 1fr)); }
+    .owner-header { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .owner-profile { grid-column: 1; grid-row: 1; }
+    .owner-header .count-pill { grid-column: 2; grid-row: 1; justify-self: end; }
+    .owner-contact { grid-column: 1; grid-row: 2; }
+    .owner-address { grid-column: 2; grid-row: 2; white-space: normal; overflow-wrap: anywhere; }
+    .owner-actions { grid-column: 1 / -1; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .owner-actions .btn { min-height: 36px; }
+    .pet-cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@container owner-directory (max-width: 35rem) {
+    .owner-header { grid-template-columns: minmax(0, 1fr) auto; padding: 12px !important; }
+    .owner-contact, .owner-address { grid-column: 1 / -1; grid-row: auto; }
+    .owner-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .owner-actions .btn { min-height: 40px; white-space: normal; font-size: .78rem !important; }
+    .pet-cards-grid { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 576px) {
     .clients-hero .d-flex.gap-2 { width: 100%; margin-top: 12px; flex-wrap: wrap; }
     .stats-row .stat-card { padding: 10px; gap: 8px; }
     .stat-card small { font-size: .68rem; }
-    .owner-header { gap: 8px !important; }
-    .owner-header .count-pill { display: none; }
-    .owner-header .btn { font-size: 0; }
-    .owner-header .btn i { margin: 0 !important; font-size: .9rem; }
-    .pet-cards-grid { grid-template-columns: 1fr; }
     .patient-modal { width: calc(100vw - 16px); max-height: calc(100vh - 16px); }
     .patient-modal-body { max-height: calc(100vh - 88px); padding: 14px; }
     .pet-photo-upload { align-items: flex-start; }
