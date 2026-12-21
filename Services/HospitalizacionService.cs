@@ -1936,6 +1936,8 @@ public partial class HospitalizacionService : IHospitalizacionService
                 ing.fechaIngreso AS FechaIngresoHosp,
                 prot.InicioCirugia,
                 prot.FinCirugia,
+                o.ordenAten_fechaInicioRecuperacion AS InicioRecuperacion,
+                o.ordenAten_fechaFinRecuperacion AS FinRecuperacion,
                 alta.FechaAlta,
                 CASE WHEN o.ordenAten_estado = 'T' THEN o.ordenAten_fechaProcesado END AS FechaFinOrden
             FROM vt_ordenAtencion o WITH (NOLOCK)

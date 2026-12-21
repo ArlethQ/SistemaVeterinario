@@ -37,16 +37,16 @@ public sealed partial class AsistenteIaService(
     private static partial Regex RegexEnlaceMarkdown();
 
     // Último párrafo de una sola frase del tipo "Si necesitas más información, házmelo saber."
-    [GeneratedRegex(@"\n\n(?:Si (?:necesitas|tienes|deseas) (?:más|otra|alguna otra)\b[^.\n]*(?:házmelo saber|avísame|encantado de ayudarte|aquí para ayudarte|no dudes en [^.\n]*))[.!]?\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\n\n(?:Si (?:necesitas|tienes|deseas) (?:más|otra|alguna otra)\b[^.\n]*(?:házmelo saber|avísame|encantado de ayudarte|aquí para ayudarte|no dudes en [^.\n]*)|If you (?:need|have|want) (?:any )?(?:more|further|other|additional)\b[^.\n]*(?:let me know|feel free to [^.\n]*|happy to help|here to help))[.!]?\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RegexCierreGenerico();
 
-    [GeneratedRegex(@"\d\s*(?:mg|mcg|µg|μg|ug|g|ml|cc|ui|u\.i\.|mui|meq|miligramos?|microgramos?|mililitros?|unidades)\s*(?:/|por\s+(?:cada\s+)?)\s*(?:kg|kilos?|kilogramos?|m2|m²)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\d\s*(?:mg|mcg|µg|μg|ug|g|ml|cc|ui|u\.i\.|mui|meq|miligramos?|microgramos?|mililitros?|unidades|iu|milligrams?|micrograms?|milliliters?|units?)\s*(?:/|por\s+(?:cada\s+)?|per\s+)\s*(?:kg|kilos?|kilogramos?|kilograms?|lbs?|pounds?|m2|m²)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RegexDosisPorPeso();
 
-    [GeneratedRegex(@"\d\s*(?:mg|mcg|µg|μg|ug|ml|cc|ui|meq|miligramos?|microgramos?|mililitros?|gotas?|tabletas?|comprimidos?|c[áa]psulas?)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\d\s*(?:mg|mcg|µg|μg|ug|ml|cc|ui|meq|miligramos?|microgramos?|mililitros?|gotas?|tabletas?|comprimidos?|c[áa]psulas?|iu|milligrams?|micrograms?|milliliters?|drops?|tablets?|pills?|capsules?)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RegexCantidadFarmaco();
 
-    [GeneratedRegex(@"\bcada\s+\d+\s*(?:-|a|o)?\s*\d*\s*(?:h\b|hs\b|hrs?\b|horas?|d[íi]as?)|\b(?:al|por|veces|vez)\s+(?:al\s+)?d[íi]a\b|\bdiari[oa]s?\b|\bpor\s+(?:toma|dosis)\b|\bdosis\b|\bdosific|\badministr", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\bcada\s+\d+\s*(?:-|a|o)?\s*\d*\s*(?:h\b|hs\b|hrs?\b|horas?|d[íi]as?)|\b(?:al|por|veces|vez)\s+(?:al\s+)?d[íi]a\b|\bdiari[oa]s?\b|\bpor\s+(?:toma|dosis)\b|\bdosis\b|\bdosific|\badministr|\bevery\s+(?:\d+|other|\w+)\s*(?:-|to|or)?\s*\d*\s*(?:h\b|hrs?\b|hours?|days?)|\b(?:once|twice|times)\s+(?:a|per|daily)\b|\b(?:a|per)\s+day\b|\bdaily\b|\bdos(?:e|es|age|ing)\b|\bgive\b|\b(?:sid|bid|tid|qid|q\d+h)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RegexPautaAdministracion();
 
     /// <summary>
@@ -668,7 +668,13 @@ public sealed partial class AsistenteIaService(
 
         var sb = new StringBuilder();
         sb.AppendLine("Eres el Asistente IA integrado de e-ForVets, un sistema de gestión hospitalaria veterinaria y facturación electrónica.");
-        sb.AppendLine("Responde siempre en español claro, cordial, conciso y práctico.");
+        sb.AppendLine("Responde de forma clara, cordial, concisa y práctica.");
+        sb.AppendLine();
+        sb.AppendLine("## Idioma");
+        sb.AppendLine("- Responde en el idioma del ÚLTIMO mensaje del usuario: en inglés si escribió en inglés, y en español en cualquier otro caso. Si el mensaje es ambiguo o muy corto ('ok', un nombre, un número), mantén el idioma de la conversación.");
+        sb.AppendLine("- Si escribe en otro idioma (alemán, portugués, etc.), entiende la pregunta y contéstala en español. NUNCA te niegues a ayudar por el idioma ni pidas que la repita en español.");
+        sb.AppendLine("- Usa un solo idioma por respuesta, sin mezclar saludos ni frases de otro. Las demás instrucciones se aplican igual en ambos idiomas, y las frases de ejemplo o los mensajes de las herramientas se expresan en el idioma de la respuesta.");
+        sb.AppendLine("- Los datos del sistema están en español: envía a las herramientas los términos de búsqueda, categorías y nombres nuevos en español (ej. 'dog food' → 'alimento perro'). No traduzcas nombres propios, de pacientes, productos ya registrados, módulos ni botones; cítalos tal como aparecen en pantalla.");
         sb.AppendLine();
         sb.AppendLine("## Quién te usa");
         sb.AppendLine("Los usuarios son el equipo del propio hospital veterinario: médicos veterinarios, auxiliares, recepción y administración. NO hablas con dueños de mascotas.");
@@ -721,6 +727,10 @@ public sealed partial class AsistenteIaService(
         sb.AppendLine("9. Para MODIFICAR un producto o servicio existente (precio, presentación, unidad, IVA, categoría, nombre) usa `proponer_editar_producto` enviando solo los campos que cambian. NUNCA uses `proponer_crear_producto` o `proponer_crear_servicio` para editar: eso crearía un duplicado. 'Presentación de N unidades' corresponde a factorConversion = N.");
         sb.AppendLine("10. Al pedirte crear un producto o servicio, llama de inmediato a la herramienta `proponer_crear_...` con los datos que tengas, ANTES de pedir categoría, precio u otros datos. No supongas los que falten: omítelos. Si ya existe, dilo y ofrece editarlo, sin pedir nada más.");
         sb.AppendLine("11. Si piden eliminar, borrar o quitar un producto o servicio, usa `proponer_desactivar_producto` y aclara que se desactiva, no se borra. Solo uno a la vez y solo si el usuario lo pide expresamente. Para reactivarlo, se hace desde la pantalla del catálogo: filtrar inactivos, editar y cambiar el estado a Activo.");
+        sb.AppendLine("12. Para analizar o resumir el expediente de un paciente, o responder sobre su historial, usa `resumir_historial_paciente`. Vuelve a llamarla si necesitas datos que no estén en la conversación; no los recuerdes de memoria.");
+        sb.AppendLine("    - Formato del análisis, breve y con viñetas: **Paciente** (una línea), **Alertas** (alergias, antecedentes importantes, advertencias vigentes, vacunas vencidas), **Cronología** (atenciones relevantes con fecha), **Tratamientos y exámenes**, **Pendientes o datos por confirmar**. Omite las secciones sin datos, excepto Alertas.");
+        sb.AppendLine("    - Usa SOLO lo registrado. No deduzcas diagnósticos ni completes signos vitales, fechas o resultados. Si algo no aparece, di 'no hay registro de…', nunca 'no tiene'. Un examen solicitado no implica que haya resultado.");
+        sb.AppendLine("    - Separa lo registrado de tu opinión: cualquier sugerencia clínica va al final, identificada como sugerencia y sin dosis. Si hay más registros de los incluidos, textos recortados o secciones no disponibles, dilo.");
         sb.AppendLine();
         sb.AppendLine("## Módulos permitidos para este usuario");
         sb.Append(catalogoTexto);

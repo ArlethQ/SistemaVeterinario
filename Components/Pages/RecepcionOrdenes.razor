@@ -783,7 +783,8 @@
             "QUIROFANO_PENDIENTE" or "HOSP_PENDIENTE" => t?.FinConsulta ?? t?.InicioConsulta ?? creacion,
             "PRE_CIRUGIA" => t?.FechaIngresoHosp ?? t?.FinConsulta ?? creacion,
             "CIRUGIA" => t?.InicioCirugia ?? t?.FechaIngresoHosp ?? creacion,
-            "HOSPITALIZACION" => t?.FinCirugia ?? t?.FechaIngresoHosp ?? t?.FinConsulta ?? creacion,
+            "RECUPERACION" => t?.InicioRecuperacion ?? t?.FinCirugia ?? t?.FechaIngresoHosp ?? creacion,
+            "HOSPITALIZACION" => t?.FinRecuperacion ?? t?.FinCirugia ?? t?.FechaIngresoHosp ?? t?.FinConsulta ?? creacion,
             "PRE_ALTA" => t?.FechaAlta ?? t?.FinCirugia ?? t?.FechaIngresoHosp ?? creacion,
             "FINALIZADO" => t?.FechaFinOrden ?? t?.FechaAlta ?? creacion,
             _ => creacion
@@ -871,17 +872,27 @@
         }
         else if (iniCir.HasValue)
         {
-            AgregarPaso("En cirugía", iniCir, finCir ?? alta ?? ahora, false);
+            AgregarPaso("En cirugía", iniCir, finCir ?? t?.InicioRecuperacion ?? alta ?? ahora, false);
         }
 
-        // 8. En hospitalización 24h
+        // 8. En recuperación
+        if (etapaActual == "RECUPERACION")
+        {
+            AgregarPaso("En recuperación", t?.InicioRecuperacion ?? finCir ?? ingHosp ?? creacion, null, true);
+        }
+        else if (t?.InicioRecuperacion.HasValue == true)
+        {
+            AgregarPaso("En recuperación", t.InicioRecuperacion, t.FinRecuperacion ?? alta ?? t.FechaFinOrden, false);
+        }
+
+        // 9. En hospitalización 24h
         if (etapaActual == "HOSPITALIZACION")
         {
-            AgregarPaso("Hospitalización 24h", finCir ?? ingHosp ?? finCons ?? creacion, null, true);
+            AgregarPaso("Hospitalización 24h", t?.FinRecuperacion ?? finCir ?? ingHosp ?? finCons ?? creacion, null, true);
         }
         else if (ingHosp.HasValue && (cola?.RequiereHospitalizacion == true) && (alta.HasValue || t?.FechaFinOrden.HasValue == true))
         {
-            AgregarPaso("Hospitalización 24h", finCir ?? ingHosp, alta ?? t?.FechaFinOrden, false);
+            AgregarPaso("Hospitalización 24h", t?.FinRecuperacion ?? finCir ?? ingHosp, alta ?? t?.FechaFinOrden, false);
         }
 
         // 9. Pre-alta / Alta
@@ -903,6 +914,7 @@
         ("QUIROFANO_PENDIENTE", "Para cirugía", "waiting", "🔪", "bg-danger-subtle text-danger border border-danger-subtle"),
         ("PRE_CIRUGIA", "Pre-cirugía", "attention", "📋", "bg-warning-subtle text-dark border border-warning"),
         ("CIRUGIA", "En cirugía", "attention", "🩺", "bg-danger"),
+        ("RECUPERACION", "En recuperación", "attention", "💓", "bg-warning text-dark"),
         ("HOSP_PENDIENTE", "Para hospitalización", "waiting", "🏥", "bg-info-subtle text-info-emphasis border border-info-subtle"),
         ("HOSPITALIZACION", "En hospitalización 24h", "pending", "🛏️", "bg-info text-dark"),
         ("PRE_ALTA", "Pre-alta / Alta", "finished", "📄", "bg-success-subtle text-success border border-success-subtle"),
@@ -914,6 +926,11 @@
     {
         if (orden.Estado == "T") return "FINALIZADO";
         if (orden.Estado == "P" || orden.TieneAlta) return "PRE_ALTA";
+
+        _tiemposEtapas.TryGetValue(orden.IdOrden, out var tiempoRec);
+        if (string.Equals(orden.Etapa, "Recuperacion", StringComparison.OrdinalIgnoreCase)
+            || (tiempoRec?.InicioRecuperacion.HasValue == true && !tiempoRec.FinRecuperacion.HasValue))
+            return "RECUPERACION";
 
         var cola = _colaHospCirugia.FirstOrDefault(c => c.OrdenAtencionId == orden.IdOrden);
         if (cola != null)

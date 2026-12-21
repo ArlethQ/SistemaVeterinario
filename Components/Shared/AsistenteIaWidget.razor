@@ -184,6 +184,16 @@
         </div>
 
         <footer class="ia-footer">
+            @if (NhclPantalla is { } nhclAbierto)
+            {
+                <button type="button"
+                        class="ia-chip mb-2"
+                        title="Resume el historial del paciente abierto en pantalla"
+                        disabled="@(_enviando || !_habilitado)"
+                        @onclick='() => EnviarPreguntaAsync($"Analiza el expediente abierto (NHCL {nhclAbierto})")'>
+                    <i class="bi bi-clipboard2-pulse me-1" aria-hidden="true"></i>Analizar expediente abierto
+                </button>
+            }
             <div class="ia-input-wrap">
                 <textarea rows="2"
                           placeholder="@(_habilitado ? "Pregunta dónde configurar algo, busca un paciente, stock o citas..." : "Asistente deshabilitado en configuración")"
@@ -239,6 +249,12 @@
         string.IsNullOrWhiteSpace(Session.NombreUsuario)
             ? "doctor(a)"
             : Session.NombreUsuario.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? Session.NombreUsuario;
+
+    // Solo ofrece el análisis; el expediente no se consulta ni se envía a la IA hasta que el usuario lo pide.
+    private int? NhclPantalla =>
+        Permisos.Permite("consulta/historial") || Permisos.Permite("consulta/fichamedica")
+            ? AsistenteIaExpedienteService.NhclDesdeRuta(RutaActual)
+            : null;
 
     private List<string> ChipsRapidos
     {

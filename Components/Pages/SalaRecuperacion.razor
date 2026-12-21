@@ -99,6 +99,58 @@ else
         </div></div>
     </section>
 
+    @if (!sinOrden)
+    {
+        var enRecuperacionActiva = _inicioRecuperacion.HasValue && !_finRecuperacion.HasValue;
+        var recuperacionTerminada = _inicioRecuperacion.HasValue && _finRecuperacion.HasValue;
+        var duracionRecMin = _inicioRecuperacion.HasValue
+            ? (int)Math.Max(0, ((_finRecuperacion ?? DateTime.Now) - _inicioRecuperacion.Value).TotalMinutes)
+            : 0;
+        <div class="alert @(enRecuperacionActiva ? "alert-warning border-warning" : recuperacionTerminada ? "alert-success border-success" : "alert-light border") d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 px-3 mb-3">
+            <div class="d-flex align-items-center gap-2">
+                <i class="bi @(enRecuperacionActiva ? "bi-heart-pulse-fill text-warning" : recuperacionTerminada ? "bi-check-circle-fill text-success" : "bi-clock text-secondary") fs-5"></i>
+                <div>
+                    @if (enRecuperacionActiva)
+                    {
+                        <strong class="d-block">Paciente en Recuperación</strong>
+                        <small class="text-muted">Ingresó a las @_inicioRecuperacion!.Value.ToString("HH:mm") (@_inicioRecuperacion.Value.ToString("dd/MM/yyyy")) · Tiempo transcurrido: <strong>@duracionRecMin min</strong></small>
+                    }
+                    else if (recuperacionTerminada)
+                    {
+                        <strong class="d-block">Recuperación finalizada</strong>
+                        <small class="text-muted">@_inicioRecuperacion!.Value.ToString("HH:mm") → @_finRecuperacion!.Value.ToString("HH:mm") · Duración total: <strong>@duracionRecMin min</strong> · Etapa actual: <strong>@(string.IsNullOrWhiteSpace(_etapaOrdenActual) ? "Hospitalizacion" : _etapaOrdenActual)</strong></small>
+                    }
+                    else
+                    {
+                        <strong class="d-block">Recuperación aún no iniciada</strong>
+                        <small class="text-muted">Inicia el estado para comenzar a medir el tiempo en sala de recuperación.</small>
+                    }
+                </div>
+            </div>
+            @if (!soloLectura)
+            {
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    @if (enRecuperacionActiva)
+                    {
+                        <select class="form-select form-select-sm" style="width:auto;" @bind="_destinoSalidaRecuperacion" aria-label="Destino al salir de recuperación">
+                            <option value="Hospitalizacion">Enviar a Hospitalización 24h</option>
+                            <option value="Alta">Listo para Alta / Egreso</option>
+                        </select>
+                        <button type="button" class="btn btn-sm btn-success fw-semibold" disabled="@_cambiandoEstadoRecuperacion" @onclick="FinalizarRecuperacionAsync">
+                            <i class="bi bi-box-arrow-right me-1"></i>@(_cambiandoEstadoRecuperacion ? "Guardando..." : "Sacar de recuperación")
+                        </button>
+                    }
+                    else
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" disabled="@_cambiandoEstadoRecuperacion" @onclick="IniciarRecuperacionManualAsync">
+                            <i class="bi bi-play-circle me-1"></i>@(_cambiandoEstadoRecuperacion ? "Guardando..." : (recuperacionTerminada ? "Reingresar a recuperación" : "Iniciar recuperación"))
+                        </button>
+                    }
+                </div>
+            }
+        </div>
+    }
+
     <!-- Pestañas de Sala de Recuperación -->
     <ul class="nav nav-tabs recuperacion-tabs mb-3 fw-semibold">
         <li class="nav-item">
@@ -617,6 +669,11 @@ else
     private bool soloLectura;
     private string mensajeAlerta = string.Empty;
     private bool esError;
+    private DateTime? _inicioRecuperacion;
+    private DateTime? _finRecuperacion;
+    private string _etapaOrdenActual = string.Empty;
+    private string _destinoSalidaRecuperacion = "Hospitalizacion";
+    private bool _cambiandoEstadoRecuperacion;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -741,13 +798,18 @@ else
             var tLiqI = QuirofanoService.ObtenerLiquidosRecuperacionAsync(IdOrden, "I");
             var tLiqE = QuirofanoService.ObtenerLiquidosRecuperacionAsync(IdOrden, "E");
             var tObs = QuirofanoService.ObtenerObservacionesRecuperacionAsync(IdOrden);
-            await Task.WhenAll(tSig, tPost, tLiqI, tLiqE, tObs);
+            var tEstadoRec = QuirofanoService.ObtenerEstadoRecuperacionAsync(IdOrden);
+            await Task.WhenAll(tSig, tPost, tLiqI, tLiqE, tObs, tEstadoRec);
 
             signosRecuperacion = await tSig;
             postChecklist = await tPost;
             liquidosIngresados = await tLiqI;
             liquidosEliminados = await tLiqE;
             observacionesRecuperacion = await tObs;
+            var estadoRec = await tEstadoRec;
+            _inicioRecuperacion = estadoRec.Inicio;
+            _finRecuperacion = estadoRec.Fin;
+            _etapaOrdenActual = estadoRec.Etapa;
 
             _stockFluido = null;
             _cantFluido = 0m;
@@ -776,6 +838,52 @@ else
         if (nuevoSigno.Sistolica > 0 && nuevoSigno.Diastolica > 0)
         {
             nuevoSigno.PresionMedia = (nuevoSigno.Sistolica + 2 * nuevoSigno.Diastolica) / 3;
+        }
+    }
+
+    private async Task IniciarRecuperacionManualAsync()
+    {
+        if (soloLectura || IdOrden <= 0 || _cambiandoEstadoRecuperacion) return;
+        _cambiandoEstadoRecuperacion = true;
+        try
+        {
+            var res = await QuirofanoService.IniciarRecuperacionAsync(IdOrden, Session.IdUser);
+            esError = !res.Exito;
+            mensajeAlerta = res.Mensaje;
+            if (res.Exito)
+            {
+                var estado = await QuirofanoService.ObtenerEstadoRecuperacionAsync(IdOrden);
+                _inicioRecuperacion = estado.Inicio;
+                _finRecuperacion = estado.Fin;
+                _etapaOrdenActual = estado.Etapa;
+            }
+        }
+        finally
+        {
+            _cambiandoEstadoRecuperacion = false;
+        }
+    }
+
+    private async Task FinalizarRecuperacionAsync()
+    {
+        if (soloLectura || IdOrden <= 0 || _cambiandoEstadoRecuperacion) return;
+        _cambiandoEstadoRecuperacion = true;
+        try
+        {
+            var res = await QuirofanoService.FinalizarRecuperacionAsync(IdOrden, _destinoSalidaRecuperacion, Session.IdUser);
+            esError = !res.Exito;
+            mensajeAlerta = res.Mensaje;
+            if (res.Exito)
+            {
+                var estado = await QuirofanoService.ObtenerEstadoRecuperacionAsync(IdOrden);
+                _inicioRecuperacion = estado.Inicio;
+                _finRecuperacion = estado.Fin;
+                _etapaOrdenActual = estado.Etapa;
+            }
+        }
+        finally
+        {
+            _cambiandoEstadoRecuperacion = false;
         }
     }
 
