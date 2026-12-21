@@ -11,6 +11,7 @@ namespace HosvetKardex.Web.Controller;
 public sealed class MovilClinicasController(MovilAccesoService movilAcceso, IWebHostEnvironment entorno) : ControllerBase
 {
     public sealed record RespuestaInvitacion(bool Aceptar);
+    public sealed record EstadoCitaMovilRequest(bool Confirmar);
 
     [HttpGet]
     public async Task<IActionResult> Listar()
@@ -37,6 +38,78 @@ public sealed class MovilClinicasController(MovilAccesoService movilAcceso, IWeb
         if (vacunas is null)
             return NotFound(new { exito = false, mensaje = "No tienes acceso a esta mascota." });
         return Ok(new { exito = true, mensaje = "OK", vacunas });
+    }
+
+    [HttpGet("{idVinculo:int}/mascotas/{nhcl:int}/desparasitaciones")]
+    public async Task<IActionResult> Desparasitaciones(int idVinculo, int nhcl)
+    {
+        var (sesionValida, desparasitaciones) = await movilAcceso.ObtenerDesparasitacionesMascotaAsync(LeerToken(), idVinculo, nhcl);
+        if (!sesionValida) return SesionInvalida();
+        if (desparasitaciones is null)
+            return NotFound(new { exito = false, mensaje = "No tienes acceso a esta mascota." });
+        return Ok(new { exito = true, mensaje = "OK", desparasitaciones });
+    }
+
+    [HttpGet("{idVinculo:int}/mascotas/{nhcl:int}/medicamentos")]
+    public async Task<IActionResult> Medicamentos(int idVinculo, int nhcl)
+    {
+        var (sesionValida, medicamentos) = await movilAcceso.ObtenerMedicamentosMascotaAsync(LeerToken(), idVinculo, nhcl);
+        if (!sesionValida) return SesionInvalida();
+        if (medicamentos is null)
+            return NotFound(new { exito = false, mensaje = "No tienes acceso a esta mascota." });
+        return Ok(new { exito = true, mensaje = "OK", medicamentos });
+    }
+
+    [HttpGet("{idVinculo:int}/mascotas/{nhcl:int}/historial")]
+    public async Task<IActionResult> Historial(int idVinculo, int nhcl)
+    {
+        var (sesionValida, historial) = await movilAcceso.ObtenerHistorialClinicoMascotaAsync(LeerToken(), idVinculo, nhcl);
+        if (!sesionValida) return SesionInvalida();
+        if (historial is null)
+            return NotFound(new { exito = false, mensaje = "No tienes acceso a esta mascota." });
+        return Ok(new { exito = true, mensaje = "OK", historial });
+    }
+
+    [HttpGet("{idVinculo:int}/mascotas/{nhcl:int}/citas")]
+    public async Task<IActionResult> Citas(int idVinculo, int nhcl)
+    {
+        var (sesionValida, datos) = await movilAcceso.ObtenerCitasMascotaAsync(LeerToken(), idVinculo, nhcl);
+        if (!sesionValida) return SesionInvalida();
+        if (datos is null)
+            return NotFound(new { exito = false, mensaje = "No tienes acceso a esta mascota." });
+        return Ok(new { exito = true, mensaje = "OK", citas = datos.Citas, recordatorios = datos.Recordatorios });
+    }
+
+    [HttpGet("{idVinculo:int}/citas-disponibilidad")]
+    public async Task<IActionResult> CitasDisponibilidad(
+        int idVinculo,
+        [FromQuery] int? idLocalidad,
+        [FromQuery] int? idMedico,
+        [FromQuery] string? fecha)
+    {
+        var (sesionValida, agenda) = await movilAcceso.ObtenerAgendaDisponibleAsync(LeerToken(), idVinculo, idLocalidad, idMedico, fecha);
+        if (!sesionValida) return SesionInvalida();
+        if (agenda is null)
+            return NotFound(new { exito = false, mensaje = "Ya no tienes acceso a este hospital." });
+        return Ok(new { exito = true, mensaje = "OK", localidades = agenda.Localidades, medicos = agenda.Medicos, slots = agenda.Slots });
+    }
+
+    [HttpPost("{idVinculo:int}/mascotas/{nhcl:int}/citas")]
+    public async Task<IActionResult> AgendarCita(int idVinculo, int nhcl, [FromBody] AgendarCitaMovilRequest request)
+    {
+        var (sesionValida, exito, mensaje, idCita) = await movilAcceso.AgendarCitaMovilAsync(LeerToken(), idVinculo, nhcl, request);
+        if (!sesionValida) return SesionInvalida();
+        if (!exito) return BadRequest(new { exito = false, mensaje });
+        return Ok(new { exito = true, mensaje, idCita });
+    }
+
+    [HttpPost("{idVinculo:int}/mascotas/{nhcl:int}/citas/{idCita:int}/estado")]
+    public async Task<IActionResult> ActualizarEstadoCita(int idVinculo, int nhcl, int idCita, [FromBody] EstadoCitaMovilRequest request)
+    {
+        var (sesionValida, exito, mensaje) = await movilAcceso.ActualizarEstadoCitaMovilAsync(LeerToken(), idVinculo, nhcl, idCita, request.Confirmar);
+        if (!sesionValida) return SesionInvalida();
+        if (!exito) return BadRequest(new { exito = false, mensaje });
+        return Ok(new { exito = true, mensaje });
     }
 
     [HttpGet("{idVinculo:int}/mascotas/{nhcl:int}/cirugia-activa")]

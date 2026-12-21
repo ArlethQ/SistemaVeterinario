@@ -13,7 +13,8 @@ public sealed class MovilAccesoService(
     IEmailService emailService,
     IDataProtectionProvider dataProtection,
     IWebHostEnvironment env,
-    ILogger<MovilAccesoService> logger)
+    ILogger<MovilAccesoService> logger,
+    NotificacionClinicaHub notificacionHub)
 {
     private const string AlfabetoClaveTemporal = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static readonly PasswordHasher<string> Hasher = new();
@@ -414,7 +415,7 @@ public sealed class MovilAccesoService(
                    RTRIM(ISNULL(p.mas_tipo_sangre, '')) AS TipoSangre,
                    CASE RTRIM(ISNULL(p.mas_colortriaje, 'green')) WHEN 'red' THEN 'Agresivo' WHEN 'yellow' THEN 'Defensivo'
                         WHEN 'nervous' THEN 'Tímido' ELSE 'Sociable' END AS Temperamento,
-                   RTRIM(ISNULL(p.mas_observacion, '')) AS Observaciones,
+                   RTRIM(ISNULL(CAST(p.mas_observacion AS NVARCHAR(MAX)), '')) AS Observaciones,
                    CAST('' AS NVARCHAR(300)) AS FotoPath
             FROM dbo.vt_clientes_movil_vinculo v
             JOIN dbo.vt_pacientes p ON p.mas_idcliente = v.PaCodigo AND (p.idEmpresa IS NULL OR p.idEmpresa = v.IdEmpresa)
@@ -461,7 +462,7 @@ public sealed class MovilAccesoService(
                 CASE WHEN v.vacuna_fecha IS NULL THEN '' ELSE CONVERT(VARCHAR(10), v.vacuna_fecha, 23) END AS Fecha,
                 CASE WHEN v.vacuna_revacunacion IS NULL THEN '' ELSE CONVERT(VARCHAR(10), v.vacuna_revacunacion, 23) END AS FechaRevacunacion,
                 RTRIM(ISNULL(u.user_nombre, 'Médico')) AS Medico,
-                RTRIM(ISNULL(v.vacuna_observacion, '')) AS Observacion
+                RTRIM(ISNULL(CAST(v.vacuna_observacion AS NVARCHAR(MAX)), '')) AS Observacion
             FROM dbo.vt_vacunas v
             LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO p ON v.vacuna_idprod = p.CODIGO
             LEFT JOIN dbo.vt_usuarios u ON v.vacuna_iduser = u.user_numero
@@ -472,6 +473,531 @@ public sealed class MovilAccesoService(
             new { Nhcl = nhcl })).ToList();
 
         return (true, vacunas);
+    }
+
+    public async Task<(bool SesionValida, List<DesparasitacionMovilDto>? Desparasitaciones)> ObtenerDesparasitacionesMascotaAsync(
+        string token,
+        int idVinculo,
+        int nhcl)
+    {
+        var permitido = await PuedeVerMascotaAsync(token, idVinculo, nhcl);
+        if (permitido is null) return (false, null);
+        if (permitido == false) return (true, null);
+
+        var items = (await db.QueryAsync<DesparasitacionMovilDto>(
+            """
+            SELECT
+                v.vacuna_id AS Id,
+                UPPER(REPLACE(REPLACE(RTRIM(ISNULL(p.NOMBRE COLLATE DATABASE_DEFAULT, '')), CHAR(13), ''), CHAR(10), '')) AS Nombre,
+                RTRIM(ISNULL(v.vacuna_tipo, 'Desparasitación')) AS Tipo,
+                CASE WHEN v.vacuna_fecha IS NULL THEN '' ELSE CONVERT(VARCHAR(10), v.vacuna_fecha, 23) END AS Fecha,
+                CASE WHEN v.vacuna_revacunacion IS NULL THEN '' ELSE CONVERT(VARCHAR(10), v.vacuna_revacunacion, 23) END AS ProximaFecha,
+                RTRIM(ISNULL(u.user_nombre, 'Médico')) AS Medico,
+                RTRIM(ISNULL(CAST(v.vacuna_observacion AS NVARCHAR(MAX)), '')) AS Observacion
+            FROM dbo.vt_vacunas v
+            LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO p ON v.vacuna_idprod = p.CODIGO
+            LEFT JOIN dbo.vt_usuarios u ON v.vacuna_iduser = u.user_numero
+            WHERE v.vacuna_nhcl = @Nhcl
+              AND ISNULL(v.vacuna_estado, 'A') = 'A'
+              AND (
+                  UPPER(ISNULL(CAST(v.vacuna_tipo AS NVARCHAR(100)), '')) LIKE '%DESPARASIT%'
+                  OR UPPER(ISNULL(CAST(v.vacuna_tipo AS NVARCHAR(100)), '')) LIKE '%ANTIPARASIT%'
+                  OR UPPER(ISNULL(CAST(v.vacuna_tipo AS NVARCHAR(100)), '')) LIKE '%EXTERNO%'
+              )
+            ORDER BY v.vacuna_fecha DESC, v.vacuna_id DESC;
+            """,
+            new { Nhcl = nhcl })).ToList();
+
+        return (true, items);
+    }
+
+    public async Task<(bool SesionValida, CitasYRecordatoriosMovilDto? Datos)> ObtenerCitasMascotaAsync(
+        string token,
+        int idVinculo,
+        int nhcl)
+    {
+        var permitido = await PuedeVerMascotaAsync(token, idVinculo, nhcl);
+        if (permitido is null) return (false, null);
+        if (permitido == false) return (true, null);
+
+        int idEmpresa = await db.ExecuteScalarAsync<int>(
+            "SELECT ISNULL(IdEmpresa, 0) FROM dbo.vt_clientes_movil_vinculo WHERE IdVinculo = @IdVinculo AND Estado = 'A';",
+            new { IdVinculo = idVinculo });
+        if (idEmpresa <= 0) return (true, null);
+
+        var citas = (await db.QueryAsync<CitaMovilDto>(
+            """
+            SELECT
+                CAST(c.ci_id AS INT) AS Id,
+                CONVERT(VARCHAR(10), c.ci_fecha, 23) AS Fecha,
+                ISNULL(LEFT(RTRIM(CAST(c.ci_hora AS NVARCHAR(50))), 5), '08:00') AS Hora,
+                CASE WHEN ISNULL(CAST(c.ci_estado AS NVARCHAR(20)), 'A') = 'I' THEN 'X'
+                     WHEN UPPER(ISNULL(CAST(c.ci_estadocita AS NVARCHAR(50)), '')) LIKE 'CONFIRM%' OR UPPER(ISNULL(CAST(c.ci_estadocita AS NVARCHAR(50)), '')) = 'C' THEN 'C'
+                     WHEN UPPER(ISNULL(CAST(c.ci_estadocita AS NVARCHAR(50)), '')) LIKE 'ATEND%' OR UPPER(ISNULL(CAST(c.ci_estadocita AS NVARCHAR(50)), '')) = 'A' THEN 'A'
+                     WHEN UPPER(ISNULL(CAST(c.ci_estadocita AS NVARCHAR(50)), '')) LIKE 'CANCEL%' OR UPPER(ISNULL(CAST(c.ci_estadocita AS NVARCHAR(50)), '')) = 'X' THEN 'X'
+                     ELSE 'N' END AS Estado,
+                CASE WHEN ISNULL(CAST(c.ci_estado AS NVARCHAR(20)), 'A') = 'I' OR UPPER(ISNULL(CAST(c.ci_estadocita AS NVARCHAR(50)), '')) LIKE 'CANCEL%' OR UPPER(ISNULL(CAST(c.ci_estadocita AS NVARCHAR(50)), '')) = 'X' THEN 'Cancelada'
+                     WHEN UPPER(ISNULL(CAST(c.ci_estadocita AS NVARCHAR(50)), '')) LIKE 'CONFIRM%' OR UPPER(ISNULL(CAST(c.ci_estadocita AS NVARCHAR(50)), '')) = 'C' THEN 'Confirmada'
+                     WHEN UPPER(ISNULL(CAST(c.ci_estadocita AS NVARCHAR(50)), '')) LIKE 'ATEND%' OR UPPER(ISNULL(CAST(c.ci_estadocita AS NVARCHAR(50)), '')) = 'A' THEN 'Atendida'
+                     ELSE 'Pendiente' END AS EstadoTexto,
+                CASE WHEN ISNULL(c.ci_tipoConsulta, 1) = 3 THEN 'Cirugía' ELSE 'Cita veterinaria' END AS Tipo,
+                RTRIM(ISNULL(CAST(c.ci_observacion AS NVARCHAR(MAX)), '')) AS Observacion,
+                RTRIM(ISNULL(u.user_nombre, 'Médico por asignar')) AS Medico,
+                RTRIM(ISNULL(e.es_descripcion, 'Medicina general')) AS Especialidad,
+                RTRIM(ISNULL(l.loc_descripcion, '')) AS Localidad,
+                ISNULL(CAST(c.ci_localidad AS INT), 0) AS IdLocalidad,
+                ISNULL(CAST(c.ci_usuario AS INT), 0) AS IdMedico
+            FROM dbo.vt_citas c
+            LEFT JOIN dbo.vt_usuarios u ON c.ci_usuario = u.user_numero
+            LEFT JOIN dbo.vt_especialidades e ON u.user_esp_numero = e.es_id
+            LEFT JOIN dbo.vt_localidades l ON c.ci_localidad = l.loc_id
+            WHERE c.ci_nhcl = @Nhcl
+              AND (c.idEmpresa = @IdEmpresa OR l.idEmpresa = @IdEmpresa)
+              AND ISNULL(CAST(c.ci_estado AS NVARCHAR(20)), 'A') <> 'I'
+            ORDER BY c.ci_fecha DESC, c.ci_id DESC;
+            """,
+            new { Nhcl = nhcl, IdEmpresa = idEmpresa })).ToList();
+
+        var recordatorios = (await db.QueryAsync<RecordatorioMovilDto>(
+            """
+            SELECT
+                v.vacuna_id AS Id,
+                CONVERT(VARCHAR(10), v.vacuna_revacunacion, 23) AS Fecha,
+                UPPER(REPLACE(REPLACE(RTRIM(ISNULL(p.NOMBRE COLLATE DATABASE_DEFAULT, 'Control preventivo')), CHAR(13), ''), CHAR(10), '')) AS Titulo,
+                RTRIM(ISNULL(v.vacuna_tipo, 'Preventivo')) AS Tipo,
+                RTRIM(ISNULL(u.user_nombre, 'Médico')) AS Medico,
+                RTRIM(ISNULL(CAST(v.vacuna_observacion AS NVARCHAR(MAX)), '')) AS Observacion
+            FROM dbo.vt_vacunas v
+            LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO p ON v.vacuna_idprod = p.CODIGO
+            LEFT JOIN dbo.vt_usuarios u ON v.vacuna_iduser = u.user_numero
+            WHERE v.vacuna_nhcl = @Nhcl
+              AND ISNULL(v.vacuna_estado, 'A') = 'A'
+              AND v.vacuna_revacunacion IS NOT NULL
+              AND v.vacuna_revacunacion >= CAST(DATEADD(day, -7, GETDATE()) AS DATE)
+            ORDER BY v.vacuna_revacunacion ASC;
+            """,
+            new { Nhcl = nhcl })).ToList();
+
+        return (true, new CitasYRecordatoriosMovilDto(citas, recordatorios));
+    }
+
+    public async Task<(bool SesionValida, AgendaDisponibleMovilDto? Agenda)> ObtenerAgendaDisponibleAsync(
+        string token,
+        int idVinculo,
+        int? idLocalidad,
+        int? idMedico,
+        string? fecha)
+    {
+        if (await ObtenerCuentaAutorizadaAsync(token) is not int idAcceso) return (false, null);
+
+        int idEmpresa = await db.ExecuteScalarAsync<int>(
+            """
+            SELECT ISNULL(v.IdEmpresa, 0)
+            FROM dbo.vt_clientes_movil_vinculo v
+            WHERE v.IdVinculo = @IdVinculo AND v.IdAcceso = @IdAcceso AND v.Estado = 'A';
+            """,
+            new { IdVinculo = idVinculo, IdAcceso = idAcceso });
+        if (idEmpresa <= 0) return (true, null);
+
+        var localidades = (await db.QueryAsync<LocalidadMovilDto>(
+            """
+            SELECT CAST(loc_id AS INT) AS Id, RTRIM(ISNULL(loc_descripcion, '')) AS Nombre
+            FROM dbo.vt_localidades
+            WHERE idEmpresa = @IdEmpresa AND ISNULL(loc_estado, 'A') = 'A'
+            ORDER BY loc_descripcion;
+            """,
+            new { IdEmpresa = idEmpresa })).ToList();
+
+        int locElegida = idLocalidad is > 0 && localidades.Any(l => l.Id == idLocalidad.Value)
+            ? idLocalidad.Value
+            : (localidades.FirstOrDefault()?.Id ?? 0);
+
+        var medicos = (await db.QueryAsync<MedicoAgendaMovilDto>(
+            """
+            SELECT DISTINCT
+                CAST(u.user_numero AS INT) AS Id,
+                RTRIM(ISNULL(u.user_nombre, '')) AS Nombre,
+                RTRIM(ISNULL(e.es_descripcion, 'Medicina general')) AS Especialidad,
+                ISNULL(CAST(u.user_esp_numero AS INT), 0) AS IdEspecialidad
+            FROM dbo.vt_usuarios u
+            LEFT JOIN dbo.vt_especialidades e ON u.user_esp_numero = e.es_id
+            WHERE u.user_estado = 'A'
+              AND u.idEmpresa = @IdEmpresa
+              AND (
+                  EXISTS (
+                      SELECT 1 FROM dbo.vt_horariosMedicos h
+                      WHERE h.hr_iduser = u.user_numero
+                        AND (@IdLocalidad <= 0 OR h.hr_localidad = @IdLocalidad)
+                  )
+                  OR (
+                      (u.user_tipouser_numero = 2 OR UPPER(LTRIM(RTRIM(ISNULL(u.user_tipomedico, '')))) IN ('P', 'L', 'E'))
+                      AND (
+                          @IdLocalidad <= 0
+                          OR EXISTS (
+                              SELECT 1 FROM dbo.vt_usuarioLocalidades ul
+                              WHERE ul.ul_idUsuario = u.user_numero
+                                AND ul.ul_idLocalidad = @IdLocalidad
+                                AND ISNULL(ul.ul_estado, 'A') = 'A'
+                          )
+                      )
+                  )
+              )
+            ORDER BY Nombre;
+            """,
+            new { IdEmpresa = idEmpresa, IdLocalidad = locElegida })).ToList();
+
+        List<string> slots = [];
+        if (idMedico is > 0 && locElegida > 0 && DateTime.TryParseExact(
+                fecha?.Trim(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var fechaCita))
+        {
+            slots = await CalcularSlotsDisponiblesMedicoAsync(idMedico.Value, locElegida, fechaCita.Date);
+        }
+
+        return (true, new AgendaDisponibleMovilDto(localidades, medicos, slots));
+    }
+
+    public async Task<(bool SesionValida, bool Exito, string Mensaje, int IdCita)> AgendarCitaMovilAsync(
+        string token,
+        int idVinculo,
+        int nhcl,
+        AgendarCitaMovilRequest req)
+    {
+        var permitido = await PuedeVerMascotaAsync(token, idVinculo, nhcl);
+        if (permitido is null) return (false, false, "Tu sesión ha expirado.", 0);
+        if (permitido == false) return (true, false, "No tienes acceso a esta mascota.", 0);
+
+        if (req.IdMedico <= 0 || req.IdLocalidad <= 0)
+            return (true, false, "Selecciona una sucursal y un médico.", 0);
+
+        if (!DateTime.TryParseExact(req.Fecha?.Trim(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var fechaCita))
+            return (true, false, "La fecha debe tener formato AAAA-MM-DD.", 0);
+
+        if (!TimeSpan.TryParse(req.Hora?.Trim(), out var horaTs))
+            return (true, false, "Selecciona un horario válido.", 0);
+
+        string horaNorm = $"{horaTs.Hours:D2}:{horaTs.Minutes:D2}";
+        var ahoraClinica = DateTime.UtcNow.AddHours(-5);
+        if (fechaCita.Date.Add(horaTs) < ahoraClinica.AddMinutes(-5))
+            return (true, false, "No puedes agendar una cita en un horario que ya pasó.", 0);
+
+        string observacion = (req.Observacion ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(observacion))
+            return (true, false, "Escribe el motivo u observación de la cita.", 0);
+
+        int idEmpresa = await db.ExecuteScalarAsync<int>(
+            "SELECT ISNULL(IdEmpresa, 0) FROM dbo.vt_clientes_movil_vinculo WHERE IdVinculo = @IdVinculo AND Estado = 'A';",
+            new { IdVinculo = idVinculo });
+        if (idEmpresa <= 0) return (true, false, "Hospital no válido.", 0);
+
+        bool locValida = await db.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*) FROM dbo.vt_localidades WHERE loc_id = @IdLocalidad AND idEmpresa = @IdEmpresa AND ISNULL(loc_estado, 'A') = 'A';",
+            new { req.IdLocalidad, IdEmpresa = idEmpresa }) > 0;
+        if (!locValida) return (true, false, "La sucursal seleccionada no pertenece a este hospital.", 0);
+
+        var slotsDisponibles = await CalcularSlotsDisponiblesMedicoAsync(req.IdMedico, req.IdLocalidad, fechaCita.Date);
+        if (!slotsDisponibles.Contains(horaNorm))
+            return (true, false, "Ese horario ya no está disponible para el médico seleccionado.", 0);
+
+        var info = await db.QueryFirstOrDefaultAsync<(string NombreCliente, string Telefono, string Email, string NombreMascota, int IdEspecialidad)?>(
+            """
+            SELECT
+                LTRIM(RTRIM(CONCAT(RTRIM(ISNULL(c.pa_nombres, '')), ' ', RTRIM(ISNULL(c.pa_apellidos, ''))))) AS NombreCliente,
+                RTRIM(ISNULL(c.pa_movil, '')) AS Telefono,
+                RTRIM(ISNULL(c.pa_email, '')) AS Email,
+                RTRIM(ISNULL(p.mas_nombre, '')) AS NombreMascota,
+                ISNULL((SELECT TOP 1 u.user_esp_numero FROM dbo.vt_usuarios u WHERE u.user_numero = @IdMedico), 0) AS IdEspecialidad
+            FROM dbo.vt_pacientes p
+            INNER JOIN dbo.vt_clientes c ON c.pa_codigo = p.mas_idcliente
+            WHERE p.mas_nhcl = @Nhcl;
+            """,
+            new { Nhcl = nhcl, req.IdMedico });
+        if (info is null) return (true, false, "No se encontraron los datos del paciente.", 0);
+
+        int idCita = await db.ExecuteScalarAsync<int>(
+            $"""
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+            INSERT INTO dbo.vt_citas (
+                ci_nombre, ci_nombremas, ci_fecha, ci_hora, ci_estadocita,
+                ci_telefono, ci_observacion, ci_localidad, ci_usuario,
+                ci_usuarioEjecuta, ci_nhcl, ci_estado, ci_tipoConsulta, ci_modalidad, ci_email, ci_tipo, idEmpresa
+            )
+            VALUES (
+                @NombreCliente, @NombreMascota, @Fecha, @Hora, 'N',
+                @Telefono, @Observacion, @IdLocalidad, @IdMedico,
+                @IdMedico, @Nhcl, 'A', 1, 'PRESENCIAL', @Email, 'M', @IdEmpresa
+            );
+            DECLARE @IdCita INT = CAST(SCOPE_IDENTITY() AS INT);
+            COMMIT TRANSACTION;
+            SELECT @IdCita;
+            """,
+            new
+            {
+                NombreCliente = info.Value.NombreCliente.Length > 100 ? info.Value.NombreCliente[..100] : info.Value.NombreCliente,
+                NombreMascota = info.Value.NombreMascota.Length > 100 ? info.Value.NombreMascota[..100] : info.Value.NombreMascota,
+                Fecha = fechaCita.Date,
+                Hora = horaNorm,
+                Telefono = info.Value.Telefono.Length > 30 ? info.Value.Telefono[..30] : info.Value.Telefono,
+                Observacion = observacion.Length > 300 ? observacion[..300] : observacion,
+                req.IdLocalidad,
+                req.IdMedico,
+                Nhcl = nhcl,
+                Email = info.Value.Email.Length > 120 ? info.Value.Email[..120] : info.Value.Email,
+                IdEmpresa = idEmpresa
+            });
+
+        if (idCita <= 0)
+            return (true, false, "No se pudo registrar la cita.", 0);
+
+        notificacionHub.NotificarCambio(req.IdMedico);
+        return (true, true, "Cita registrada correctamente.", idCita);
+    }
+
+    public async Task<(bool SesionValida, bool Exito, string Mensaje)> ActualizarEstadoCitaMovilAsync(
+        string token,
+        int idVinculo,
+        int nhcl,
+        int idCita,
+        bool confirmar)
+    {
+        var permitido = await PuedeVerMascotaAsync(token, idVinculo, nhcl);
+        if (permitido is null) return (false, false, "Tu sesión ha expirado.");
+        if (permitido == false) return (true, false, "No tienes acceso a esta mascota.");
+
+        int idEmpresa = await db.ExecuteScalarAsync<int>(
+            "SELECT ISNULL(IdEmpresa, 0) FROM dbo.vt_clientes_movil_vinculo WHERE IdVinculo = @IdVinculo AND Estado = 'A';",
+            new { IdVinculo = idVinculo });
+        if (idEmpresa <= 0) return (true, false, "Hospital no válido.");
+
+        var idMedico = await db.QueryFirstOrDefaultAsync<int?>(
+            """
+            SELECT TOP (1) ci_usuario
+            FROM dbo.vt_citas
+            WHERE ci_id = @IdCita AND ci_nhcl = @Nhcl AND idEmpresa = @IdEmpresa AND ISNULL(ci_estado, 'A') = 'A';
+            """,
+            new { IdCita = idCita, Nhcl = nhcl, IdEmpresa = idEmpresa });
+        if (!idMedico.HasValue)
+            return (true, false, "La cita no existe o ya no está activa.");
+
+        if (confirmar)
+        {
+            await db.ExecuteAsync(
+                "UPDATE dbo.vt_citas SET ci_estadocita = 'C' WHERE ci_id = @IdCita;",
+                new { IdCita = idCita });
+        }
+        else
+        {
+            await db.ExecuteAsync(
+                "UPDATE dbo.vt_citas SET ci_estadocita = 'X', ci_estado = 'I' WHERE ci_id = @IdCita;",
+                new { IdCita = idCita });
+        }
+
+        if (idMedico.Value > 0)
+            notificacionHub.NotificarCambio(idMedico.Value);
+
+        return (true, true, confirmar ? "Asistencia confirmada." : "Cita cancelada.");
+    }
+
+    private async Task<List<string>> CalcularSlotsDisponiblesMedicoAsync(int idMedico, int idLocalidad, DateTime fecha)
+    {
+        var ahoraClinica = DateTime.UtcNow.AddHours(-5);
+        if (fecha.Date < ahoraClinica.Date) return [];
+
+        string diaEs = fecha.DayOfWeek switch
+        {
+            DayOfWeek.Monday => "LUNES",
+            DayOfWeek.Tuesday => "MARTES",
+            DayOfWeek.Wednesday => "MIÉRCOLES",
+            DayOfWeek.Thursday => "JUEVES",
+            DayOfWeek.Friday => "VIERNES",
+            DayOfWeek.Saturday => "SÁBADO",
+            DayOfWeek.Sunday => "DOMINGO",
+            _ => ""
+        };
+        string diaSinTilde = diaEs.Replace("É", "E").Replace("Á", "A");
+
+        var bloques = (await db.QueryAsync<(string Dia, string Desde, string Hasta, int Intervalo, DateTime? Inicio, DateTime? Fin)>(
+            """
+            SELECT RTRIM(COALESCE(NULLIF(LTRIM(RTRIM(hr_dia2)), ''), hr_dia)) AS Dia,
+                   RTRIM(hr_desde) AS Desde,
+                   RTRIM(hr_hasta) AS Hasta,
+                   ISNULL(hr_intervalo, 30) AS Intervalo,
+                   hr_vigencia_desde AS Inicio,
+                   hr_vigencia_hasta AS Fin
+            FROM dbo.vt_horariosMedicos
+            WHERE hr_iduser = @IdMedico AND hr_localidad = @IdLocalidad;
+            """,
+            new { IdMedico = idMedico, IdLocalidad = idLocalidad })).ToList();
+
+        var todosLosBloques = new List<(TimeSpan Desde, TimeSpan Hasta, int Intervalo)>();
+        if (bloques.Count == 0)
+        {
+            todosLosBloques.Add((new TimeSpan(8, 0, 0), new TimeSpan(17, 0, 0), 30));
+        }
+        else
+        {
+            foreach (var b in bloques)
+            {
+                string dNorm = (b.Dia ?? string.Empty).Trim().ToUpperInvariant().Replace("É", "E").Replace("Á", "A");
+                if (dNorm != diaSinTilde) continue;
+                if (b.Inicio.HasValue && fecha.Date < b.Inicio.Value.Date) continue;
+                if (b.Fin.HasValue && fecha.Date > b.Fin.Value.Date) continue;
+                if (TimeSpan.TryParse(b.Desde, out var tIni) && TimeSpan.TryParse(b.Hasta, out var tFin) && tFin > tIni)
+                {
+                    todosLosBloques.Add((tIni, tFin, b.Intervalo > 0 ? b.Intervalo : 30));
+                }
+            }
+        }
+
+        if (todosLosBloques.Count == 0) return [];
+
+        var ocupadas = (await db.QueryAsync<string>(
+            """
+            SELECT LEFT(RTRIM(CAST(ci_hora AS NVARCHAR(50))), 5)
+            FROM dbo.vt_citas
+            WHERE ci_usuario = @IdMedico
+              AND ci_localidad = @IdLocalidad
+              AND CAST(ci_fecha AS DATE) = @Fecha
+              AND ISNULL(CAST(ci_estado AS NVARCHAR(20)), 'A') = 'A'
+              AND ISNULL(CAST(ci_estadocita AS NVARCHAR(50)), 'N') NOT IN ('X', 'CANCELADA');
+            """,
+            new { IdMedico = idMedico, IdLocalidad = idLocalidad, Fecha = fecha.Date }))
+            .Select(h => TimeSpan.TryParse(h, out var ts) ? $"{ts.Hours:D2}:{ts.Minutes:D2}" : h.Trim())
+            .ToHashSet();
+
+        var bloqueos = new List<(TimeSpan Desde, TimeSpan Hasta)>();
+        try
+        {
+            var exRows = await db.QueryAsync<(string Desde, string Hasta)>(
+                """
+                SELECT RTRIM(cal_desde) AS Desde, RTRIM(cal_hasta) AS Hasta
+                FROM dbo.vt_calendarizacionHorariosMedicos
+                WHERE cal_idmedico = @IdMedico AND cal_localidad = @IdLocalidad
+                  AND CAST(cal_fecha AS DATE) = @Fecha AND ISNULL(cal_estado, 'A') = 'A';
+                """,
+                new { IdMedico = idMedico, IdLocalidad = idLocalidad, Fecha = fecha.Date });
+            foreach (var r in exRows)
+            {
+                if (TimeSpan.TryParse(r.Desde, out var d) && TimeSpan.TryParse(r.Hasta, out var h))
+                    bloqueos.Add((d, h));
+            }
+        }
+        catch { }
+
+        try
+        {
+            var cirRows = await db.QueryAsync<(string Inicio, string Fin)>(
+                """
+                SELECT RTRIM(horainicio) AS Inicio, RTRIM(horafinalizacion) AS Fin
+                FROM dbo.qvt_calendario_cirugias
+                WHERE ISNULL(estado, 'A') = 'A'
+                  AND codmed = @IdMedico
+                  AND CAST(fechacirugia AS DATE) = @Fecha;
+                """,
+                new { IdMedico = idMedico, Fecha = fecha.Date });
+            foreach (var r in cirRows)
+            {
+                if (TimeSpan.TryParse(r.Inicio, out var d) && TimeSpan.TryParse(r.Fin, out var h))
+                    bloqueos.Add((d, h));
+            }
+        }
+        catch { }
+
+        var resultado = new SortedSet<string>();
+        foreach (var (desde, hasta, intervalo) in todosLosBloques)
+        {
+            for (var t = desde; t < hasta; t = t.Add(TimeSpan.FromMinutes(intervalo)))
+            {
+                if (fecha.Date == ahoraClinica.Date && fecha.Date.Add(t) <= ahoraClinica)
+                    continue;
+
+                bool bloqueado = bloqueos.Any(b => t >= b.Desde && t < b.Hasta);
+                if (bloqueado) continue;
+
+                string horaTxt = $"{t.Hours:D2}:{t.Minutes:D2}";
+                if (!ocupadas.Contains(horaTxt))
+                    resultado.Add(horaTxt);
+            }
+        }
+
+        return [.. resultado];
+    }
+
+    public async Task<(bool SesionValida, List<MedicamentoMovilDto>? Medicamentos)> ObtenerMedicamentosMascotaAsync(
+        string token,
+        int idVinculo,
+        int nhcl)
+    {
+        var permitido = await PuedeVerMascotaAsync(token, idVinculo, nhcl);
+        if (permitido is null) return (false, null);
+        if (permitido == false) return (true, null);
+
+        var items = (await db.QueryAsync<MedicamentoMovilDto>(
+            """
+            SELECT
+                m.sec AS Id,
+                COALESCE(
+                    NULLIF(REPLACE(REPLACE(RTRIM(ISNULL(CAST(m.med_otroMedicamento AS NVARCHAR(MAX)), '')), CHAR(13), ''), CHAR(10), ''), ''),
+                    NULLIF(REPLACE(REPLACE(RTRIM(ISNULL(p.NOMBRE COLLATE DATABASE_DEFAULT, '')), CHAR(13), ''), CHAR(10), ''), ''),
+                    'Medicamento'
+                ) AS Nombre,
+                CAST(ISNULL(m.med_cantidad, 1) AS DECIMAL(18,2)) AS Cantidad,
+                RTRIM(ISNULL(CAST(m.med_indicaciones AS NVARCHAR(MAX)), '')) AS Indicaciones,
+                RTRIM(ISNULL(CAST(m.med_observaciones AS NVARCHAR(MAX)), '')) AS Observaciones,
+                CASE WHEN m.med_fecha IS NULL THEN '' ELSE CONVERT(VARCHAR(10), m.med_fecha, 23) END AS Fecha,
+                RTRIM(ISNULL(u.user_nombre, 'Médico')) AS Medico
+            FROM dbo.vt_medicinas m
+            LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO p ON m.med_idProdu = p.CODIGO
+            LEFT JOIN dbo.vt_ordenAtencion o ON m.med_id_orden = o.ordenAten_id
+            LEFT JOIN dbo.vt_usuarios u ON o.ordenAten_idMedico = u.user_numero
+            WHERE m.med_nhcl = @Nhcl
+              AND ISNULL(NULLIF(LTRIM(RTRIM(CAST(m.med_tipo AS NVARCHAR(20)))), ''), 'M') IN ('M', 'I')
+            ORDER BY m.med_fecha DESC, m.sec DESC;
+            """,
+            new { Nhcl = nhcl })).ToList();
+
+        return (true, items);
+    }
+
+    public async Task<(bool SesionValida, List<HistorialClinicoMovilDto>? Historial)> ObtenerHistorialClinicoMascotaAsync(
+        string token,
+        int idVinculo,
+        int nhcl)
+    {
+        var permitido = await PuedeVerMascotaAsync(token, idVinculo, nhcl);
+        if (permitido is null) return (false, null);
+        if (permitido == false) return (true, null);
+
+        var items = (await db.QueryAsync<HistorialClinicoMovilDto>(
+            """
+            SELECT
+                f.sec AS Id,
+                ISNULL(f.med_orden, 0) AS IdOrden,
+                CASE WHEN f.med_fecha IS NULL THEN '' ELSE CONVERT(VARCHAR(10), f.med_fecha, 23) END AS Fecha,
+                RTRIM(ISNULL(u.user_nombre, 'Médico')) AS Medico,
+                RTRIM(ISNULL(e.es_descripcion, 'Consulta general')) AS Especialidad,
+                RTRIM(ISNULL(CAST(f.med_motivo AS NVARCHAR(MAX)), '')) AS Motivo,
+                ISNULL((
+                    SELECT STUFF((
+                        SELECT ', ' + RTRIM(CAST(dig_descripcion AS nvarchar(max)))
+                        FROM dbo.vt_diagnosticos
+                        WHERE dig_id_orden = f.med_orden
+                        FOR XML PATH ('')
+                    ), 1, 2, '')
+                ), '') AS Diagnosticos,
+                RTRIM(ISNULL(CAST(f.peso AS NVARCHAR(30)), '')) AS Peso,
+                RTRIM(ISNULL(CAST(f.temperatura AS NVARCHAR(30)), '')) AS Temperatura
+            FROM dbo.vt_fichamedica f
+            LEFT JOIN dbo.vt_usuarios u ON f.med_iduser = u.user_numero
+            LEFT JOIN dbo.vt_especialidades e ON f.med_especialidad = e.es_id
+            WHERE f.med_nhcl = @Nhcl
+            ORDER BY f.med_fecha DESC, f.sec DESC;
+            """,
+            new { Nhcl = nhcl })).ToList();
+
+        return (true, items);
     }
 
     public async Task<(bool SesionValida, CirugiaSeguimientoMovilDto? Cirugia)> ObtenerCirugiaActivaMascotaAsync(
@@ -700,8 +1226,8 @@ public sealed class MovilAccesoService(
             : "0";
 
         string exprObs = BuildCoalesce(
-            tieneObsRec ? "(SELECT TOP 1 RTRIM(ISNULL(ob.observacion, '')) FROM dbo.qvt_observaciones_recuperacion ob WHERE ob.idOrden = o.ordenAten_id AND ISNULL(ob.estado, 'A') = 'A' AND NULLIF(LTRIM(RTRIM(ob.observacion)), '') IS NOT NULL ORDER BY ob.id DESC)" : null,
-            tieneOrdenesCir ? "(SELECT TOP 1 RTRIM(ISNULL(co.cirO_observaciones, '')) FROM dbo.vt_cirugia_ordenes co WHERE co.cirO_id_orden = o.ordenAten_id AND ISNULL(co.cirO_estado, '') <> 'ANULADA' AND NULLIF(LTRIM(RTRIM(co.cirO_observaciones)), '') IS NOT NULL ORDER BY co.sec DESC)" : null,
+            tieneObsRec ? "(SELECT TOP 1 RTRIM(ISNULL(CAST(ob.observacion AS NVARCHAR(MAX)), '')) FROM dbo.qvt_observaciones_recuperacion ob WHERE ob.idOrden = o.ordenAten_id AND ISNULL(ob.estado, 'A') = 'A' AND NULLIF(LTRIM(RTRIM(CAST(ob.observacion AS NVARCHAR(MAX)))), '') IS NOT NULL ORDER BY ob.id DESC)" : null,
+            tieneOrdenesCir ? "(SELECT TOP 1 RTRIM(ISNULL(CAST(co.cirO_observaciones AS NVARCHAR(MAX)), '')) FROM dbo.vt_cirugia_ordenes co WHERE co.cirO_id_orden = o.ordenAten_id AND ISNULL(co.cirO_estado, '') <> 'ANULADA' AND NULLIF(LTRIM(RTRIM(CAST(co.cirO_observaciones AS NVARCHAR(MAX)))), '') IS NOT NULL ORDER BY co.sec DESC)" : null,
             "''"
         );
 
@@ -1210,6 +1736,28 @@ public sealed record FichaMovilDto(PropietarioMovilDto Propietario, List<Mascota
 public sealed record ClienteMovilDto(int PaCodigo, string Nombre, string Correo, string Cedula, string Movil);
 public sealed record ResultadoLoginMovil(bool Exito, string Mensaje, string? Token, bool RequiereCambioClave, ClienteMovilDto? Cliente);
 public sealed record VacunaMovilDto(int Id, string Nombre, string Tipo, string Fecha, string FechaRevacunacion, string Medico, string Observacion);
+public sealed record DesparasitacionMovilDto(int Id, string Nombre, string Tipo, string Fecha, string ProximaFecha, string Medico, string Observacion);
+public sealed record MedicamentoMovilDto(int Id, string Nombre, decimal Cantidad, string Indicaciones, string Observaciones, string Fecha, string Medico);
+public sealed record HistorialClinicoMovilDto(int Id, int IdOrden, string Fecha, string Medico, string Especialidad, string Motivo, string Diagnosticos, string Peso, string Temperatura);
+public sealed record CitaMovilDto(
+    int Id,
+    string Fecha,
+    string Hora,
+    string Estado,
+    string EstadoTexto,
+    string Tipo,
+    string Observacion,
+    string Medico,
+    string Especialidad,
+    string Localidad,
+    int IdLocalidad,
+    int IdMedico);
+public sealed record RecordatorioMovilDto(int Id, string Fecha, string Titulo, string Tipo, string Medico, string Observacion);
+public sealed record CitasYRecordatoriosMovilDto(List<CitaMovilDto> Citas, List<RecordatorioMovilDto> Recordatorios);
+public sealed record LocalidadMovilDto(int Id, string Nombre);
+public sealed record MedicoAgendaMovilDto(int Id, string Nombre, string Especialidad, int IdEspecialidad);
+public sealed record AgendaDisponibleMovilDto(List<LocalidadMovilDto> Localidades, List<MedicoAgendaMovilDto> Medicos, List<string> Slots);
+public sealed record AgendarCitaMovilRequest(int IdLocalidad, int IdMedico, string Fecha, string Hora, string Observacion);
 public sealed record EtapaCirugiaMovilDto(string Clave, string Titulo, string Descripcion, string Estado, string FechaHoraTexto);
 public sealed record CirugiaSeguimientoMovilDto(
     int IdCirugia,
