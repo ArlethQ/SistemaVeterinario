@@ -1,7 +1,6 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @using Simetric.Services
 @using Simetric.Services.EContax
-@inject AbonoService AbonoService
 @inject CuentasPagarService CuentasPagarService
 @inject EContaxArqueoCajaService ArqueoService
 @inject EContaxContabilidadService ContabilidadService
@@ -31,7 +30,7 @@
                     <div class="row g-2 mb-3">
                         <div class="col-md-4">
                             <div class="p-2 rounded bg-light border text-center">
-                                <small class="text-muted d-block">Total Factura</small>
+                                <small class="text-muted d-block">@(EsCompra ? "Total factura" : "Saldo por cobrar")</small>
                                 <strong class="fs-5">$@TotalFactura.ToString("N2")</strong>
                             </div>
                         </div>
@@ -74,6 +73,7 @@
                                     <tr>
                                         <td>
                                             <select class="form-select form-select-sm" @bind="linea.FormaPago">
+                                                <option value="">Seleccionar</option>
                                                 <option value="EFECTIVO">Efectivo</option>
                                                 <option value="TRANSFERENCIA">Transferencia bancaria</option>
                                                 <option value="TARJETA_DEBITO">Tarjeta de débito</option>
@@ -130,6 +130,7 @@
     [Parameter] public string? IdentificacionTercero { get; set; }
     [Parameter] public decimal TotalFactura { get; set; }
     [Parameter] public EventCallback OnRegistrado { get; set; }
+    [Parameter] public string FormaPagoInicial { get; set; } = "EFECTIVO";
 
     private List<LineaPagoVm> lineas = [];
     private string observacion = string.Empty;
@@ -143,7 +144,7 @@
     {
         if (Visible && !ultimoVisible)
         {
-            lineas = [new LineaPagoVm { FormaPago = "EFECTIVO", Monto = Math.Round(TotalFactura, 2) }];
+            lineas = [new LineaPagoVm { FormaPago = FormaPagoInicial, Monto = Math.Round(TotalFactura, 2) }];
             observacion = string.Empty;
         }
         ultimoVisible = Visible;
@@ -168,6 +169,14 @@
         if (validas.Count == 0)
         {
             await AlertService.ShowErrorAsync("Ingresa al menos una forma de pago con monto mayor a cero.", "Validación");
+            return;
+        }
+
+        if (guardando) return;
+        if (!EsCompra && (TotalAsignado > TotalFactura || validas.Any(x => string.IsNullOrWhiteSpace(x.FormaPago)) ||
+            !validas.Any(x => x.FormaPago != "CREDITO")))
+        {
+            await AlertService.ShowErrorAsync("Selecciona las formas de cobro realmente recibidas sin superar el saldo pendiente.", "Validación");
             return;
         }
 
@@ -215,32 +224,13 @@
             }
             else
             {
-                var cobroEfectivo = Math.Round(validas.Where(x => !string.Equals(x.FormaPago, "CREDITO", StringComparison.OrdinalIgnoreCase)).Sum(x => x.Monto), 2);
-                if (IdFactura > 0 && IdCliente > 0 && cobroEfectivo > 0)
-                {
-                    var registrado = await AbonoService.RegistrarPagoManual(
-                        userId,
-                        IdCliente,
-                        cobroEfectivo,
-                        new Dictionary<int, decimal> { [IdFactura] = Math.Min(cobroEfectivo, TotalFactura) },
-                        obsCompleta);
-
-                    if (!registrado)
-                    {
-                        // Si la factura fue emitida al contado (no está en pendientes de crédito), registramos los movimientos en Arqueo de Caja igualmente
-                    }
-                }
-
-                foreach (var l in validas.Where(x => !string.Equals(x.FormaPago, "CREDITO", StringComparison.OrdinalIgnoreCase)))
-                {
-                    await ArqueoService.RegistrarMovimientoAsync(
-                        userId, "COBRO_VENTA", l.FormaPago, l.Monto,
-                        NumeroDocumento, NombreTercero, l.Referencia, observacion);
-                }
+                var recibidos = validas.Where(x => x.FormaPago != "CREDITO")
+                    .Select(x => new LineaCobroFactura(x.FormaPago, Math.Round(x.Monto, 2), x.Referencia)).ToList();
+                await ArqueoService.RegistrarCobroFacturaAsync(userId, IdFactura, recibidos, observacion);
             }
 
             await AlertService.ShowSuccessAsync(
-                $"{(EsCompra ? "Pago" : "Cobro")} registrado por ${TotalAsignado:N2} ({resumenFormas}).",
+                $"{(EsCompra ? "Pago" : "Cobro")} registrado por ${validas.Where(x => x.FormaPago != "CREDITO").Sum(x => x.Monto):N2}.",
                 EsCompra ? "Pago registrado" : "Cobro registrado");
 
             await CerrarAsync();
