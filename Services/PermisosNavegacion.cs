@@ -118,7 +118,7 @@ public sealed class PermisosNavegacion(int rol, IEnumerable<MenuItemModel> menus
     }
 
     public static bool EsVistaAsignable(string ruta) => Normalizar(ruta) is not
-        ("seleccionar-contexto" or "superadministracion" or "administracion/superadministradores" or "administracion/empresas" or "administracion/usuarios" or "administracion/roles" or
+        ("seleccionar-contexto" or "superadministracion" or "administracion/superadministradores" or "administracion/usuarios-eforpets" or "administracion/empresas" or "administracion/usuarios" or "administracion/roles" or
          "administracion/roles-permisos" or "administracion/bitacora" or "administracion/catalogos-operativos" or "facturacion/productos");
 
     public static string Normalizar(string ruta)

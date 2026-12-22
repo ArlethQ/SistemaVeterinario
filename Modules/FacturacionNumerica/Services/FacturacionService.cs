@@ -1458,9 +1458,15 @@ namespace Simetric.Services
                             factura.Tiempocredito = null;
                         }
                         else if ((factura.Tiempocredito == null || factura.Tiempocredito <= 0) &&
-                                 factura.Tipopago == "19")
+                                 (factura.Tipopago == "20" || factura.Tipopago == "19"))
                         {
                             factura.Tiempocredito = clienteDb.DiasCredito;
+                        }
+                        if (factura.Tiempocredito is > 0)
+                        {
+                            factura.Tipopago = "20";
+                            if (string.IsNullOrWhiteSpace(factura.Estadopago))
+                                factura.Estadopago = "PENDIENTE";
                         }
                         factura.Coddocumento = (factura.Coddocumento <= 0) ? 1 : factura.Coddocumento;
                         factura.Fechaentrega ??= DateTime.Now;
@@ -4420,7 +4426,9 @@ IF @resultado < 0
                 factura.Valortotal = Math.Round((factura.Subtotal ?? 0m) + (factura.Iva ?? 0m), 2, MidpointRounding.AwayFromZero);
             }
 
-            string formaPago = !string.IsNullOrWhiteSpace(factura.Tipopago) ? factura.Tipopago : "01";
+            string formaPago = factura.Tiempocredito is > 0
+                ? "20"
+                : (!string.IsNullOrWhiteSpace(factura.Tipopago) ? factura.Tipopago : "01");
             string xmlContenido = GenerarXmlFactura(
                 factura,
                 detallesFactura,

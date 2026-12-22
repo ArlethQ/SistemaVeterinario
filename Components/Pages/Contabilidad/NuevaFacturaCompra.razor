@@ -72,6 +72,16 @@
                     <span class="badge bg-warning-subtle text-warning-emphasis border">Duplicados: @xmlLote.Count(x => x.Estado == EstadoLoteXml.Duplicado)</span>
                     <span class="badge bg-danger-subtle text-danger border">Errores: @xmlLote.Count(x => x.Estado == EstadoLoteXml.Error)</span>
                     <span class="badge bg-primary-subtle text-primary border">Total selec.: $@TotalLoteSeleccionado.ToString("N2")</span>
+                    <div class="input-group input-group-sm" style="width:auto;">
+                        <select class="form-select form-select-sm" @bind="formaPagoLoteMasiva" disabled="@importandoLoteXml" title="Forma de pago para aplicar a todo el lote">
+                            <option value="CREDITO">Crédito - Cartera CxP (SRI 20)</option>
+                            <option value="01">Efectivo (SRI 01)</option>
+                            <option value="20">Transferencia / Cheque (SRI 20)</option>
+                            <option value="19">Tarjeta de Crédito (SRI 19)</option>
+                            <option value="16">Tarjeta de Débito (SRI 16)</option>
+                        </select>
+                        <button type="button" class="btn btn-outline-primary btn-sm" @onclick="AplicarFormaPagoATodoElLote" disabled="@importandoLoteXml">Aplicar a todas</button>
+                    </div>
                     <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="LimpiarLoteXml" disabled="@importandoLoteXml">
                         <i class="bi bi-trash me-1"></i>Limpiar lista
                     </button>
@@ -105,6 +115,7 @@
                                 <th class="text-end">IVA</th>
                                 <th class="text-end">Total</th>
                                 <th>¿Es deducible?</th>
+                                <th>Forma de pago</th>
                                 <th>Estado</th>
                                 <th style="width:48px;"></th>
                             </tr>
@@ -137,6 +148,17 @@
                                             <option value="">Seleccione</option>
                                             <option value="true">Sí</option>
                                             <option value="false">No</option>
+                                        </select>
+                                    </td>
+                                    <td>
+                                        <select class="form-select form-select-sm"
+                                                @bind="item.FormaPagoSeleccionada"
+                                                disabled="@(!item.PuedeImportar || importandoLoteXml)">
+                                            <option value="CREDITO">Crédito → Cartera (20)</option>
+                                            <option value="01">Efectivo (01)</option>
+                                            <option value="20">Transferencia / Cheque (20)</option>
+                                            <option value="19">Tarjeta Crédito (19)</option>
+                                            <option value="16">Tarjeta Débito (16)</option>
                                         </select>
                                     </td>
                                     <td>
@@ -828,11 +850,15 @@
             {
                 try
                 {
+                    var esCredItem = string.Equals(item.FormaPagoSeleccionada, "CREDITO", StringComparison.OrdinalIgnoreCase);
+                    var fpSriItem = esCredItem ? "20" : item.FormaPagoSeleccionada;
                     var (codFactura, duplicada) = await FacturaCompraService.ImportarFacturaXmlEContaxAsync(
                         currentUserId,
                         item.Preview!,
                         idSucursal: Session.Localidad > 0 ? Session.Localidad : null,
-                        esDeducible: item.EsDeducible);
+                        esDeducible: item.EsDeducible,
+                        formaPagoOverride: fpSriItem,
+                        esCreditoOverride: esCredItem);
                     item.Seleccionado = false;
                     if (duplicada)
                     {
@@ -1020,6 +1046,14 @@
         Error
     }
 
+    private string formaPagoLoteMasiva = "CREDITO";
+
+    private void AplicarFormaPagoATodoElLote()
+    {
+        foreach (var item in xmlLote.Where(x => x.PuedeImportar))
+            item.FormaPagoSeleccionada = formaPagoLoteMasiva;
+    }
+
     private sealed class ItemLoteXml
     {
         public Guid Id { get; } = Guid.NewGuid();
@@ -1034,6 +1068,7 @@
         public decimal Total { get; set; }
         public bool Seleccionado { get; set; }
         public bool? EsDeducible { get; set; }
+        public string FormaPagoSeleccionada { get; set; } = "CREDITO";
         public EstadoLoteXml Estado { get; set; } = EstadoLoteXml.Listo;
         public string DetalleEstado { get; set; } = "";
         public CompraXmlPreviewDto? Preview { get; set; }

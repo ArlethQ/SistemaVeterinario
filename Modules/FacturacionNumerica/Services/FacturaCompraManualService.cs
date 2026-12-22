@@ -151,7 +151,7 @@ public sealed class FacturaCompraManualService
                 ? "Factura de compra registrada manualmente; no se envía al SRI."
                 : modelo.Observacion.Trim(),
             Serie = serie,
-            TipoPago = string.IsNullOrWhiteSpace(modelo.FormaPago) ? "20" : modelo.FormaPago,
+            TipoPago = esCredito ? "20" : (string.IsNullOrWhiteSpace(modelo.FormaPago) ? "20" : modelo.FormaPago),
             TiempoCredito = esCredito ? Math.Max(modelo.PlazoCredito, 1) : 0,
             Estado = true,
             TipoDocumento = "COM",
@@ -410,7 +410,7 @@ public sealed class FacturaCompraManualService
                 ? "Factura de compra registrada en e-ForVets."
                 : modelo.Observacion.Trim(),
             Serie = serieDigitos,
-            TipoPago = string.IsNullOrWhiteSpace(modelo.FormaPago) ? "20" : modelo.FormaPago,
+            TipoPago = esCredito ? "20" : (string.IsNullOrWhiteSpace(modelo.FormaPago) ? "20" : modelo.FormaPago),
             TiempoCredito = esCredito ? Math.Max(modelo.PlazoCredito, 1) : 0,
             Estado = true,
             TipoDocumento = "COM",
@@ -479,7 +479,9 @@ public sealed class FacturaCompraManualService
         CompraXmlPreviewDto preview,
         int? idEmpresa = null,
         int? idSucursal = null,
-        bool? esDeducible = null)
+        bool? esDeducible = null,
+        string? formaPagoOverride = null,
+        bool? esCreditoOverride = null)
     {
         if (preview == null)
             throw new InvalidOperationException("No hay datos del XML para importar.");
@@ -529,8 +531,12 @@ public sealed class FacturaCompraManualService
             Telefono = string.IsNullOrWhiteSpace(preview.TelefonoProveedor) ? preview.TelefonoFijoProveedor : preview.TelefonoProveedor,
             Correo = preview.EmailProveedor,
             FechaEmision = preview.FechaEmision?.Date ?? DateTime.Today,
-            FormaPago = string.IsNullOrWhiteSpace(preview.FormaPago) ? "20" : preview.FormaPago,
-            PlazoCredito = preview.FormaPago == "19" ? 30 : 0,
+            FormaPago = esCreditoOverride == true
+                ? "20"
+                : (!string.IsNullOrWhiteSpace(formaPagoOverride)
+                    ? formaPagoOverride.Trim()
+                    : (string.IsNullOrWhiteSpace(preview.FormaPago) ? "20" : preview.FormaPago)),
+            PlazoCredito = esCreditoOverride == true ? 30 : (esCreditoOverride == false ? 0 : (preview.FormaPago == "20" ? 30 : 0)),
             Observacion = $"Importada desde XML {serieDigitos[..3]}-{serieDigitos[3..]}-{numeroNormalizado}",
             Detalles = (preview.Detalles ?? new List<CompraXmlDetalleDto>())
                 .Select(d => new FacturaCompraManualDetalleVM

@@ -54,7 +54,7 @@ public sealed class CuentasPagarService
             var compras = await context.ComprasFacturas
                 .Where(x => importes.Keys.Contains(x.CodFactura) && x.Estado == true &&
                     ((x.CodDocumento == "03" && x.TipoDocumento == "LIQ") || (x.CodDocumento == "01" && (x.TipoDocumento == "COM" || x.TipoDocumento == "COMPRA"))) &&
-                    (x.TipoPago == "19" || (x.TiempoCredito ?? 0) > 0) &&
+                    (x.TipoPago == "20" || x.TipoPago == "19" || (x.TiempoCredito ?? 0) > 0) &&
                     (codEmisor.HasValue ? x.CodEmisor == codEmisor.Value : x.Usuario == idUsuario))
                 .ToListAsync();
             var pagosRegistrados = await CargarPagosAsync(context, compras.Select(x => x.CodFactura));
