@@ -1,9 +1,9 @@
 @if (!ocultado && !string.IsNullOrWhiteSpace(Message))
 {
     <SweetFeedback Text="@Message" Icon='@(IsError ? "error" : "success")' />
-    @if (TienePdf || AdditionalActions is not null)
+    @if (Inline || TienePdf || AdditionalActions is not null)
     {
-        <div class="documento-emision-toast @(IsError ? "is-error" : "is-ok")">
+        <div class="documento-emision-toast @(Inline ? "is-inline" : "") @(IsError ? "is-error" : "is-ok")" role="status">
             <i class="bi @(IsError ? "bi-exclamation-triangle" : "bi-check-circle")"></i>
             <span class="documento-emision-mensaje">@Simetric.Services.AlertMessage.ForDisplay(Message)</span>
             @if (TienePdf)
@@ -26,6 +26,7 @@
 @code {
     [Parameter] public string? Message { get; set; }
     [Parameter] public bool IsError { get; set; }
+    [Parameter] public bool Inline { get; set; }
     [Parameter] public string? PdfUrl { get; set; }
     [Parameter] public EventCallback OnOpenPdf { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }

@@ -146,7 +146,7 @@
     <div hidden="@(_verHistorial || _verArchivos)">
     @if (!ModoModal)
     {
-        <div class="soap-orders">
+        <div class="soap-orders" id="listado-anamnesis" tabindex="-1" aria-label="Listado de órdenes clínicas">
             <ColaOrdenesClinicas @ref="_colaOrdenes" OrdenSeleccionada="@IdOrden" UnificarConTriaje="true" OnColaModificada="RefrescarHistorialTrasCambioColaAsync" OnReabrirOrdenActual="VolverALaConsultaAbierta" />
         </div>
     }
@@ -1748,6 +1748,7 @@
 
     private bool _ordenActualCerrada;
     private bool _desplazarAConsulta;
+    private bool _desplazarAListado;
 
     private void VolverALaConsultaAbierta()
     {
@@ -1757,6 +1758,15 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (_desplazarAListado && !ModoModal && !CargandoInicial && IdOrden <= 0)
+        {
+            _desplazarAListado = false;
+            try { await JS.InvokeVoidAsync("hosvetIrAAtencion", "listado-anamnesis"); }
+            catch (JSDisconnectedException) { }
+            catch (JSException) { }
+            return;
+        }
+
         if (!_desplazarAConsulta || ModoModal || CargandoInicial) return;
         _desplazarAConsulta = false;
         if (!FichaCargada || _verHistorial || _verArchivos) return;
@@ -2319,38 +2329,57 @@
         }
 
         Guardando = true;
-        if (!await GuardarCambiosSoapAsync())
-        {
-            Guardando = false;
-            return;
-        }
-
         int idUser = Session.IdUser;
         int ordenCerrada = Ficha.MedOrden;
-        bool ok = await ConsultaService.GuardarFichaMedicaAsync(Ficha, idUser);
+        bool ok = false;
         string msgDescarga = string.Empty;
-        if (ok)
+        try
         {
-            if (_borradorAnamnesis is not null) await _borradorAnamnesis.ConfirmarGuardadoAsync();
-            var resDesc = await ConsultaService.ConfirmarAplicadosConsultaAsync(ordenCerrada, idUser, Session.Localidad);
-            if (!string.IsNullOrWhiteSpace(resDesc.Mensaje))
-                msgDescarga = $" {resDesc.Mensaje}";
-            AplicadosConsultaItems = await ConsultaService.ObtenerAplicadosConsultaOrdenAsync(ordenCerrada);
-            await RecargarStockAplicadoSedeAsync();
+            if (!await GuardarCambiosSoapAsync()) return;
+            ok = await ConsultaService.GuardarFichaMedicaAsync(Ficha, idUser, cerrarOrden: true);
+            if (!ok)
+            {
+                EsError = true;
+                MensajeAlerta = "No se pudo guardar la anamnesis. Revisa los datos e inténtalo nuevamente.";
+                return;
+            }
 
+            _estadoOrden = "T";
+            _versionGuardada = _versionCambios;
+            _finConsultaUtc = DateTime.UtcNow;
+            _finEsperaUtc ??= _inicioConsultaUtc ?? _finConsultaUtc;
+            _ordenActualCerrada = true;
             KardexService.InvalidarCacheOrdenesActivas();
             if (Session.OrdenActiva == ordenCerrada)
                 Session.LimpiarOrdenActiva();
 
-            if (_colaOrdenes is not null)
+            if (_borradorAnamnesis is not null)
             {
-                await _colaOrdenes.RefrescarAsync();
+                try { await _borradorAnamnesis.ConfirmarGuardadoAsync(); }
+                catch (Exception ex)
+                {
+                    Logger.LogWarning(ex, "No se pudo limpiar el borrador de la orden {Orden}", ordenCerrada);
+                    msgDescarga += " No se pudo limpiar el borrador local.";
+                }
             }
 
-            _estadoOrden = "T";
-            _finConsultaUtc = DateTime.UtcNow;
-            _finEsperaUtc ??= _inicioConsultaUtc ?? _finConsultaUtc;
-            _ordenActualCerrada = true;
+            try
+            {
+                var resDesc = await ConsultaService.ConfirmarAplicadosConsultaAsync(ordenCerrada, idUser, Session.Localidad);
+                if (!string.IsNullOrWhiteSpace(resDesc.Mensaje))
+                    msgDescarga += $" {resDesc.Mensaje}";
+                if (ModoModal)
+                {
+                    AplicadosConsultaItems = await ConsultaService.ObtenerAplicadosConsultaOrdenAsync(ordenCerrada);
+                    await RecargarStockAplicadoSedeAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError(ex, "Error al confirmar los consumos de la orden {Orden}", ordenCerrada);
+                msgDescarga += " Revisa la descarga de inventario de esta orden.";
+            }
+
             var ordenGuardada = _historialOrdenes.FirstOrDefault(orden => orden.IdOrden == ordenCerrada);
             if (ordenGuardada != null)
             {
@@ -2359,16 +2388,33 @@
                 ordenGuardada.FinEsperaUtc ??= _finEsperaUtc;
                 ordenGuardada.FinConsultaUtc = _finConsultaUtc;
             }
+
+            if (_colaOrdenes is not null)
+                await _colaOrdenes.RefrescarAsync();
         }
-        Guardando = false;
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error al finalizar la anamnesis de la orden {Orden}", ordenCerrada);
+            if (!ok)
+            {
+                EsError = true;
+                MensajeAlerta = "Ocurrió un error al guardar la anamnesis. Inténtalo nuevamente.";
+                return;
+            }
+            msgDescarga += " No se pudo actualizar toda la información del listado.";
+        }
+        finally { Guardando = false; }
 
-        EsError = !ok;
-        MensajeAlerta = ok
-            ? $"Anamnesis de la orden #{ordenCerrada} guardada y cerrada exitosamente.{msgDescarga}"
-            : "Ocurrió un error al guardar la Ficha Médica.";
+        EsError = false;
+        MensajeAlerta = $"Anamnesis de la orden #{ordenCerrada} guardada y cerrada exitosamente.{msgDescarga}";
 
-        if (ok && !ModoModal)
+        if (!ModoModal)
+        {
+            MostrarAnamnesis();
+            _mascotaConsultada = null;
+            _desplazarAListado = true;
             Nav.NavigateTo("/consulta/fichamedica", replace: true);
+        }
     }
 
     private async Task BuscarCie10AutoAsync()
