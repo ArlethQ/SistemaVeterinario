@@ -1,4 +1,4 @@
-@if (!string.IsNullOrWhiteSpace(Message))
+@if (!ocultado && !string.IsNullOrWhiteSpace(Message))
 {
     <SweetFeedback Text="@Message" Icon='@(IsError ? "error" : "success")' />
     @if (TienePdf || AdditionalActions is not null)
@@ -8,11 +8,17 @@
             <span class="documento-emision-mensaje">@Simetric.Services.AlertMessage.ForDisplay(Message)</span>
             @if (TienePdf)
             {
-                <button type="button" class="documento-emision-accion is-primary" @onclick="OnOpenPdf">
+                <button type="button" class="documento-emision-accion is-primary" @onclick="AbrirPdfYOcultarAsync">
                     Ver PDF
                 </button>
             }
             @AdditionalActions
+            <button type="button"
+                    class="btn-close ms-2"
+                    style="font-size:0.75rem;"
+                    aria-label="Cerrar notificación"
+                    title="Cerrar"
+                    @onclick="CerrarToast"></button>
         </div>
     }
 }
@@ -22,7 +28,37 @@
     [Parameter] public bool IsError { get; set; }
     [Parameter] public string? PdfUrl { get; set; }
     [Parameter] public EventCallback OnOpenPdf { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public RenderFragment? AdditionalActions { get; set; }
 
+    private bool ocultado;
+    private string? ultimoMensaje;
+    private string? ultimoPdfUrl;
+
     private bool TienePdf => !IsError && !string.IsNullOrWhiteSpace(PdfUrl);
+
+    protected override void OnParametersSet()
+    {
+        if (!string.Equals(Message, ultimoMensaje, StringComparison.Ordinal) ||
+            !string.Equals(PdfUrl, ultimoPdfUrl, StringComparison.Ordinal))
+        {
+            ultimoMensaje = Message;
+            ultimoPdfUrl = PdfUrl;
+            ocultado = false;
+        }
+    }
+
+    private async Task AbrirPdfYOcultarAsync()
+    {
+        if (OnOpenPdf.HasDelegate)
+            await OnOpenPdf.InvokeAsync();
+        await CerrarToast();
+    }
+
+    private async Task CerrarToast()
+    {
+        ocultado = true;
+        if (OnClose.HasDelegate)
+            await OnClose.InvokeAsync();
+    }
 }
