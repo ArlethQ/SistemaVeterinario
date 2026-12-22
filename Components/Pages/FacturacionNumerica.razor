@@ -512,6 +512,100 @@
                                    placeholder="Av. Principal y Calle Secundaria..." />
                         </div>
 
+                        <div class="n-payment-card n-payment-card-inline" data-tour="invoice.payment-section">
+                            <div class="n-card-body">
+                                <div class="n-payment-layout">
+                                    <div class="n-payment-copy">
+                                        <span class="n-payment-kicker">Cierre de cobro</span>
+                                        <h6>Forma de cobro del comprobante</h6>
+                                        <p>
+                                            Selecciona como se registra esta factura ante el SRI.
+                                        </p>
+                                    </div>
+
+                                    <div class="n-payment-control">
+                                        <label class="n-label">
+                                            <i class="bi bi-credit-card me-2"></i>Forma de cobro (SRI)
+                                        </label>
+                                        <select @bind="formaPagoSeleccionada" @bind:after="OnPaymentMethodChanged" class="n-select n-payment-select">
+                                            @if (!FormasPagoVisibles.Any())
+                                            {
+                                                <option value="">Cargando formas de pago...</option>
+                                            }
+                                            else
+                                            {
+                                                <option value="">-- Seleccione --</option>
+                                                @foreach (var fp in FormasPagoVisibles)
+                                                {
+                                                    <option value="@fp.Codigo">@GetFormaPagoNombre(fp)</option>
+                                                }
+                                            }
+                                        </select>
+
+                                        <div class="mt-2">
+                                            <label class="n-label d-flex align-items-center gap-2">
+                                                <input type="checkbox"
+                                                       class="form-check-input mt-0"
+                                                       @bind="facturaEsCredito"
+                                                       @bind:after="OnCreditoFacturaChanged" />
+                                                <span>Es una factura a crédito</span>
+                                            </label>
+                                        </div>
+
+                                        @if (facturaEsCredito)
+                                        {
+                                            <div class="mt-2">
+                                                <label class="n-label">
+                                                    <i class="bi bi-calendar3 me-2"></i>Días de crédito
+                                                </label>
+                                                <input type="number" @bind="factura.Tiempocredito" class="n-input" min="0" placeholder="Ej. 30" />
+                                                <small class="text-muted d-block mt-1">
+                                                    @(cliente?.DiasCredito is > 0
+                                                        ? $"Este cliente tiene asignado {cliente.DiasCredito} día(s). Si no cambias el valor, se usa ese plazo por defecto."
+                                                        : "Puedes definir aquí el plazo de crédito para esta factura.")
+                                                </small>
+                                            </div>
+                                        }
+
+                                        @if (false && formaPagoSeleccionada == "19")
+                                        {
+                                            <div class="mt-2">
+                                                <label class="n-label">
+                                                    <i class="bi bi-calendar3 me-2"></i>Días de crédito
+                                                </label>
+                                                <input type="number" @bind="factura.Tiempocredito" class="n-input" min="0" placeholder="Ej. 30" />
+                                            </div>
+                                        }
+                                    </div>
+
+                                    @if (EsContextoEDeclara)
+                                    {
+                                        <div class="n-commission-control">
+                                            <div class="n-commission-head">
+                                                <label class="n-label mb-0"><i class="bi bi-people me-2"></i>Involucrados y comisiones</label>
+                                                <button type="button" class="n-commission-select-all" @onclick="AlternarTodosInvolucrados" disabled="@(!involucradosFactura.Any())">@(TodosInvolucradosSeleccionados ? "Quitar todos" : "Seleccionar todos")</button>
+                                            </div>
+                                            @if (cargandoInvolucradosFactura)
+                                            { <small class="text-muted">Cargando involucrados...</small> }
+                                            else if (!involucradosFactura.Any())
+                                            { <small class="text-muted">No hay involucrados activos configurados.</small> }
+                                            else
+                                            {
+                                                <div class="n-commission-list">
+                                                    @foreach (var involucrado in involucradosFactura)
+                                                    {
+                                                        <label class="n-commission-row">
+                                                            <input type="checkbox" checked="@involucradosSeleccionados.Contains(involucrado.Id)" @onchange="e => CambiarInvolucrado(involucrado.Id, e)" />
+                                                            <span><strong>@involucrado.Nombre</strong><small>@involucrado.Tipo · @involucrado.PorcentajePredeterminado.ToString("0.##")%</small></span>
+                                                        </label>
+                                                    }
+                                                </div>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        </div>
 
                     </div>
 
@@ -1312,107 +1406,15 @@
 
                         </div>
 
-                        <div class="n-payment-card n-payment-card-bottom" data-tour="invoice.payment-section">
-                            <div class="n-card-body">
-                                <div class="n-payment-layout">
-                                    <div class="n-payment-copy">
-                                        <span class="n-payment-kicker">Cierre de cobro</span>
-                                        <h6>Forma de cobro del comprobante</h6>
-                                        <p>
-                                            Selecciona como se registra esta factura ante el SRI.
-                                        </p>
-                                    </div>
-
-                                    <div class="n-payment-control">
-                                        <label class="n-label">
-                                            <i class="bi bi-credit-card me-2"></i>Forma de cobro (SRI)
-                                        </label>
-                                        <select @bind="formaPagoSeleccionada" @bind:after="OnPaymentMethodChanged" class="n-select n-payment-select">
-                                            @if (!FormasPagoVisibles.Any())
-                                            {
-                                                <option value="">Cargando formas de pago...</option>
-                                            }
-                                            else
-                                            {
-                                                <option value="">-- Seleccione --</option>
-                                                @foreach (var fp in FormasPagoVisibles)
-                                                {
-                                                    <option value="@fp.Codigo">@GetFormaPagoNombre(fp)</option>
-                                                }
-                                            }
-                                        </select>
-
-                                        <div class="mt-2">
-                                            <label class="n-label d-flex align-items-center gap-2">
-                                                <input type="checkbox"
-                                                       class="form-check-input mt-0"
-                                                       @bind="facturaEsCredito"
-                                                       @bind:after="OnCreditoFacturaChanged" />
-                                                <span>Es una factura a crédito</span>
-                                            </label>
-                                        </div>
-
-                                        @if (facturaEsCredito)
-                                        {
-                                            <div class="mt-2">
-                                                <label class="n-label">
-                                                    <i class="bi bi-calendar3 me-2"></i>Días de crédito
-                                                </label>
-                                                <input type="number" @bind="factura.Tiempocredito" class="n-input" min="0" placeholder="Ej. 30" />
-                                                <small class="text-muted d-block mt-1">
-                                                    @(cliente?.DiasCredito is > 0
-                                                        ? $"Este cliente tiene asignado {cliente.DiasCredito} día(s). Si no cambias el valor, se usa ese plazo por defecto."
-                                                        : "Puedes definir aquí el plazo de crédito para esta factura.")
-                                                </small>
-                                            </div>
-                                        }
-
-                                        @if (false && formaPagoSeleccionada == "19")
-                                        {
-                                            <div class="mt-2">
-                                                <label class="n-label">
-                                                    <i class="bi bi-calendar3 me-2"></i>Días de crédito
-                                                </label>
-                                                <input type="number" @bind="factura.Tiempocredito" class="n-input" min="0" placeholder="Ej. 30" />
-                                            </div>
-                                        }
-                                    </div>
-
-                                    @if (EsContextoEDeclara)
-                                    {
-                                        <div class="n-commission-control">
-                                            <div class="n-commission-head">
-                                                <label class="n-label mb-0"><i class="bi bi-people me-2"></i>Involucrados y comisiones</label>
-                                                <button type="button" class="n-commission-select-all" @onclick="AlternarTodosInvolucrados" disabled="@(!involucradosFactura.Any())">@(TodosInvolucradosSeleccionados ? "Quitar todos" : "Seleccionar todos")</button>
-                                            </div>
-                                            @if (cargandoInvolucradosFactura)
-                                            { <small class="text-muted">Cargando involucrados...</small> }
-                                            else if (!involucradosFactura.Any())
-                                            { <small class="text-muted">No hay involucrados activos configurados.</small> }
-                                            else
-                                            {
-                                                <div class="n-commission-list">
-                                                    @foreach (var involucrado in involucradosFactura)
-                                                    {
-                                                        <label class="n-commission-row">
-                                                            <input type="checkbox" checked="@involucradosSeleccionados.Contains(involucrado.Id)" @onchange="e => CambiarInvolucrado(involucrado.Id, e)" />
-                                                            <span><strong>@involucrado.Nombre</strong><small>@involucrado.Tipo · @involucrado.PorcentajePredeterminado.ToString("0.##")%</small></span>
-                                                        </label>
-                                                    }
-                                                </div>
-                                            }
-                                        </div>
-                                    }
-                                </div>
-                            </div>
-                        </div>
-
-                        <DocumentoEmisionToast Message="@mensajeRapidoEmision"
-                                               IsError="@mensajeRapidoEsError"
-                                               PdfUrl="@documentoGeneradoPdfUrl"
-                                               OnOpenPdf="AbrirDocumentoGeneradoAsync"
-                                               OnClose="CerrarAvisoEmision"
-                                               Inline="true" />
+                        @if (!mostrarModalCobroFactura)
+                        {
+                            <DocumentoEmisionToast Message="@mensajeRapidoEmision"
+                                                   IsError="@mensajeRapidoEsError"
+                                                   PdfUrl="@documentoGeneradoPdfUrl"
+                                                   OnOpenPdf="AbrirDocumentoGeneradoAsync"
+                                                   OnClose="CerrarAvisoEmision"
+                                                   Inline="true" />
+                        }
 
                         @if (ultimaFacturaCobroId > 0)
                         {

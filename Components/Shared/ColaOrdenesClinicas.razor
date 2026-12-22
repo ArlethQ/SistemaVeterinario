@@ -9,9 +9,9 @@
 <section class="card shadow-sm border-0 mb-3" aria-label="Cola de órdenes">
     <div class="card-header bg-white d-flex flex-wrap gap-2 justify-content-between align-items-center">
         <h5 class="mb-0">@(UnificarConTriaje ? "Cola de órdenes" : Triaje ? "Cola de triaje" : "Cola de consulta") <span class="badge text-bg-secondary">@_ordenes.Count</span></h5>
-        <button type="button" class="btn btn-sm btn-outline-primary" @onclick="CambiarSonidoAsync" aria-pressed="@(_sonidoActivo ? "true" : "false")">
+        @if(!EsDemo){<button type="button" class="btn btn-sm btn-outline-primary" @onclick="CambiarSonidoAsync" aria-pressed="@(_sonidoActivo ? "true" : "false")">
             @(_sonidoActivo ? "Silenciar emergencias" : "Activar sonido de emergencias")
-        </button>
+        </button>}
     </div>
     @if (_error is not null)
     {
@@ -64,8 +64,8 @@
                                         }
                                         <span>@fechaCola.ToString("HH:mm:ss")</span>
                                     </td>
-                                    <td>#<FolioEmpresa Entidad="ORDEN" Id="@(orden.IdOrden)" /> @orden.Turno</td>
-                                    <td>@orden.Mascota <small class="text-muted">NHCL #<FolioEmpresa Entidad="NHCL" Id="@(orden.Nhcl)" /></small></td>
+                                    <td>#@if(EsDemo){<text>@FolioDemo(orden.IdOrden)</text>}else{<FolioEmpresa Entidad="ORDEN" Id="@(orden.IdOrden)" />} @orden.Turno</td>
+                                    <td>@orden.Mascota <small class="text-muted">NHCL #@if(EsDemo){<text>@FolioDemo(orden.Nhcl)</text>}else{<FolioEmpresa Entidad="NHCL" Id="@(orden.Nhcl)" />}</small></td>
                                     @if (Triaje) { <td>@orden.Especie</td><td>@orden.Especialidad</td> }
                                     <td>@(orden.EsProcedimiento ? orden.ResponsableProcedimiento : EsTriaje(orden) && !orden.TriajeMedico ? (string.IsNullOrWhiteSpace(orden.Enfermero) ? "Disponible" : orden.Enfermero) : orden.Medico)</td>
                                     <td>
@@ -98,7 +98,7 @@
                                                         class="btn btn-sm btn-outline-primary"
                                                         disabled="@_procesandoCola"
                                                         @onclick="() => IntentarAbrirOrdenAsync(orden)">
-                                                    @(TextoAccion(orden)) <span class="visually-hidden">orden #<FolioEmpresa Entidad="ORDEN" Id="@(orden.IdOrden)" /></span>
+                                                    @(TextoAccion(orden)) <span class="visually-hidden">orden #@if(EsDemo){<text>@FolioDemo(orden.IdOrden)</text>}else{<FolioEmpresa Entidad="ORDEN" Id="@(orden.IdOrden)" />}</span>
                                                 </button>
                                                 @if (!Triaje && orden.InicioConsulta is not null)
                                                 {
@@ -154,8 +154,8 @@
                         No puedes iniciar la consulta de la orden <strong>#@_idOrdenIntentada</strong> mientras tengas una anamnesis abierta sin guardar.
                     </p>
                     <div class="alert alert-light border small mb-0">
-                        <div><strong>Orden abierta:</strong> #<FolioEmpresa Entidad="ORDEN" Id="@(abiertaModal.IdOrden)" /></div>
-                        <div><strong>Paciente:</strong> @abiertaModal.Mascota (NHCL #<FolioEmpresa Entidad="NHCL" Id="@(abiertaModal.Nhcl)" />)</div>
+                        <div><strong>Orden abierta:</strong> #@if(EsDemo){<text>@FolioDemo(abiertaModal.IdOrden)</text>}else{<FolioEmpresa Entidad="ORDEN" Id="@(abiertaModal.IdOrden)" />}</div>
+                        <div><strong>Paciente:</strong> @abiertaModal.Mascota (NHCL #@if(EsDemo){<text>@FolioDemo(abiertaModal.Nhcl)</text>}else{<FolioEmpresa Entidad="NHCL" Id="@(abiertaModal.Nhcl)" />})</div>
                         <div class="text-muted mt-1">
                             Guarda la anamnesis de esa orden (o pásala a <strong>En espera</strong> / anúlala) para poder abrir otra consulta.
                         </div>
@@ -166,7 +166,7 @@
                         Entendido
                     </button>
                     <button type="button" class="btn btn-primary btn-sm" @onclick="IrAConsultaAbierta">
-                        Ir a la consulta abierta (#<FolioEmpresa Entidad="ORDEN" Id="@(abiertaModal.IdOrden)" />)
+                        Ir a la consulta abierta (#@if(EsDemo){<text>@FolioDemo(abiertaModal.IdOrden)</text>}else{<FolioEmpresa Entidad="ORDEN" Id="@(abiertaModal.IdOrden)" />})
                     </button>
                 </div>
             </div>
@@ -175,6 +175,23 @@
 }
 
 @code {
+    // En la demo se utiliza exactamente la misma cola visual. Los datos y acciones
+    // vienen del circuito aislado; nunca se consulta AdmirisionService ni Folios.
+    [Parameter] public IReadOnlyList<OrdenAtencionResumenDto>? DemoOrdenes { get; set; }
+    [Parameter] public EventCallback<int> DemoAbrir { get; set; }
+    [Parameter] public EventCallback<int> DemoEspera { get; set; }
+    [Parameter] public EventCallback<int> DemoAnular { get; set; }
+    private bool EsDemo => DemoOrdenes is not null;
+    private static string FolioDemo(int id) => $"DEMO-{id:000}";
+    protected override void OnParametersSet()
+    {
+        if (!EsDemo) return;
+        _ordenes = DemoOrdenes!.ToList();
+        _dia = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(-5)).Date;
+        _cargada = true;
+        _error = null;
+    }
+
     [Parameter] public bool Triaje { get; set; }
     [Parameter] public bool AbrirEnSoap { get; set; }
     [Parameter] public bool UnificarConTriaje { get; set; }
@@ -301,6 +318,7 @@
 
     private async Task IntentarAbrirOrdenAsync(OrdenAtencionResumenDto orden)
     {
+        if (EsDemo) { await DemoAbrir.InvokeAsync(orden.IdOrden); return; }
         if (!Triaje && orden.InicioConsulta is null && ObtenerConsultaAbierta(orden.IdOrden) is { } abierta)
         {
             _ordenAbiertaBloqueo = abierta;
@@ -337,6 +355,7 @@
 
     private async Task PasarOrdenAEsperaAsync(OrdenAtencionResumenDto orden)
     {
+        if (EsDemo) { await DemoEspera.InvokeAsync(orden.IdOrden); return; }
         if (_procesandoCola || _disposed) return;
         _procesandoCola = true;
         try
@@ -366,6 +385,7 @@
 
     private async Task AnularOrdenColaAsync(OrdenAtencionResumenDto orden)
     {
+        if (EsDemo) { await DemoAnular.InvokeAsync(orden.IdOrden); return; }
         if (_procesandoCola || _disposed) return;
         var confirm = await JS.InvokeAsync<System.Text.Json.JsonElement>("Swal.fire", new
         {
@@ -433,12 +453,14 @@
 
     protected override async Task OnInitializedAsync()
     {
+        if (EsDemo) return;
         if (_disposed) return;
         await ActualizarAsync(_cancelacion.Token, permitirSonido: false);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (EsDemo) return;
         if (!firstRender || _disposed) return;
 
         CancellationToken token;
@@ -548,6 +570,7 @@
 
     private async Task CambiarSonidoAsync()
     {
+        if (EsDemo) { _sonidoActivo = !_sonidoActivo; return; }
         if (_sonidoActivo)
         {
             _sonidoActivo = false;

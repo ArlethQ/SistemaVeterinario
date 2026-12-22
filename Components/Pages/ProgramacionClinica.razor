@@ -59,10 +59,69 @@
 @if(EsProfesionalEnfermero(_horario.IdMedico)){
 <div class="col-md-4"><label>Ubicación / Consultorio</label><input class="form-control text-muted bg-light" value="Área General (Sin consultorio asignado)" readonly title="Los auxiliares no tienen consultorio ni piso asignado"/></div>
 }else{
-<div class="col-md-3"><label>Consultorio</label><select class="form-select" value="@_consultorioId" @onchange="SeleccionarConsultorio"><option value="0">Seleccione</option>@foreach(var x in ConsultoriosDisponibles){<option value="@x.Id">@x.Piso · @x.Nombre</option>}</select></div>
+<div class="col-md-3">
+    <label>Consultorio</label>
+    <select class="form-select" value="@_consultorioId" @onchange="SeleccionarConsultorio">
+        <option value="0">Seleccione</option>
+        @foreach(var x in ConsultoriosDisponibles)
+        {
+            <option value="@x.Id">@EtiquetaConsultorio(x)</option>
+        }
+    </select>
+    <small class="text-muted">Según día, horas y vigencia.</small>
+</div>
 <div class="col-6 col-sm-4 col-xl-2"><label>Piso</label><input class="form-control" value="@_horario.Piso" readonly/></div>
 }
 <div class="col-sm-6 col-lg-3"><label>Vigente desde</label><input type="date" class="form-control" data-vet-tutorial-field="horario-vigencia" @bind="_horario.VigenciaDesde"/></div><div class="col-sm-6 col-lg-3"><label>Vigente hasta <small>(vacío = permanente)</small></label><input type="date" class="form-control" @bind="_horario.VigenciaHasta"/></div>
+@if (!EsProfesionalEnfermero(_horario.IdMedico) && _consultorioId > 0)
+{
+    var consultorioElegido = ConsultoriosDisponibles.FirstOrDefault(c => c.Id == _consultorioId);
+    if (consultorioElegido is not null)
+    {
+        <div class="col-12">
+            <div class="border rounded-3 p-3 bg-white">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <span class="fw-semibold"><i class="bi bi-calendar-check me-2"></i>Disponibilidad del consultorio: @consultorioElegido.Nombre</span>
+                    <button class="btn btn-sm btn-outline-primary" type="button" @onclick="Cargar"><i class="bi bi-arrow-clockwise me-1"></i>Actualizar</button>
+                </div>
+                @if (!PuedeComprobarConsultorio)
+                {
+                    <p class="small text-muted mb-0 mt-2">Selecciona localidad, día y un rango válido. Si acabas de abrir la vista, espera a que carguen los turnos.</p>
+                }
+                else
+                {
+                    var ocupaciones = OcupacionesConsultorio(consultorioElegido);
+                    @if (ocupaciones.Count == 0)
+                    {
+                        <p class="small text-success mb-0 mt-2"><i class="bi bi-check-circle me-1"></i>Disponible: no hay turnos asignados que se crucen con esta franja.</p>
+                    }
+                    else
+                    {
+                        <div class="mt-2 text-warning-emphasis fw-semibold small"><i class="bi bi-exclamation-triangle me-1"></i>El consultorio tiene asignaciones en esta franja:</div>
+                        <div class="table-responsive mt-2">
+                            <table class="table table-sm align-middle mb-1">
+                                <thead><tr><th>Profesional</th><th>Día</th><th>Horario</th><th>Vigencia</th></tr></thead>
+                                <tbody>
+                                    @foreach (var turno in ocupaciones)
+                                    {
+                                        <tr>
+                                            <td>@(string.IsNullOrWhiteSpace(turno.Medico) ? "Profesional asignado" : turno.Medico)</td>
+                                            <td>@turno.Dia</td>
+                                            <td>@turno.Desde - @turno.Hasta</td>
+                                            <td>@(turno.VigenciaDesde?.ToString("dd/MM/yyyy") ?? "Sin inicio") - @(turno.VigenciaHasta?.ToString("dd/MM/yyyy") ?? "Permanente")</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                        <p class="small text-muted mb-0">Puedes elegir otro consultorio disponible. Si lo compartes, comprueba que puedan trabajar al mismo tiempo.</p>
+                    }
+                }
+                <small class="text-muted">La disponibilidad se basa en turnos programados, no en presencia en tiempo real.</small>
+            </div>
+        </div>
+    }
+}
 <div class="col-12 d-flex flex-wrap justify-content-end gap-2"><SaveButton class="btn btn-primary" OnClick="GuardarHorario">@(_horario.Id>0?"Actualizar":"Guardar")</SaveButton>@if(_horario.Id>0){<button class="btn btn-outline-secondary" @onclick="CancelarHorario">Cancelar</button>}</div>
 </div></div></div>
 }
@@ -667,6 +726,47 @@ IEnumerable<SelectorClinicoDto> LocalidadesDisponibles =>
         : (_localidadesAsignadas.TryGetValue(_horario.IdMedico, out var ids) && ids.Count > 0
             ? _localidades.Where(l => ids.Contains(l.Id))
             : Enumerable.Empty<SelectorClinicoDto>());
+private bool _horariosCargados;
+private bool PuedeComprobarConsultorio =>
+    _horariosCargados && _horario.IdLocalidad > 0 && Dias.ContainsKey(_horario.Dia) &&
+    TimeSpan.TryParse(_horario.Desde, out var inicio) &&
+    TimeSpan.TryParse(_horario.Hasta, out var fin) && inicio >= TimeSpan.Zero && fin > inicio && fin < TimeSpan.FromDays(1) &&
+    !(_horario.VigenciaHasta < _horario.VigenciaDesde);
+
+private List<HorarioMedicoDto> OcupacionesConsultorio(ConsultorioClinicoDto consultorio)
+{
+    if (!PuedeComprobarConsultorio) return [];
+    var inicio = TimeSpan.Parse(_horario.Desde);
+    var fin = TimeSpan.Parse(_horario.Hasta);
+    var desde = _horario.VigenciaDesde?.Date ?? (_horario.Id == 0 ? DateTime.Today : (DateTime?)null);
+    var hasta = _horario.VigenciaHasta?.Date;
+    var diaIngles = Dias[_horario.Dia];
+    return _horarios.Where(h =>
+        h.Id != _horario.Id && h.IdLocalidad == _horario.IdLocalidad &&
+        string.Equals(h.Piso?.Trim(), consultorio.Piso?.Trim(), StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(h.Consultorio?.Trim(), consultorio.Nombre?.Trim(), StringComparison.OrdinalIgnoreCase) &&
+        (string.Equals(string.IsNullOrWhiteSpace(h.DiaIngles) ? h.Dia?.Trim() : h.DiaIngles.Trim(), diaIngles, StringComparison.OrdinalIgnoreCase) ||
+         string.Equals(string.IsNullOrWhiteSpace(h.DiaIngles) ? h.Dia?.Trim() : h.DiaIngles.Trim(), _horario.Dia, StringComparison.OrdinalIgnoreCase)) &&
+        (h.VigenciaHasta is null || desde is null || h.VigenciaHasta.Value.Date >= desde.Value) &&
+        (hasta is null || h.VigenciaDesde is null || h.VigenciaDesde.Value.Date <= hasta.Value) &&
+        TimeSpan.TryParse(h.Desde, out var inicioOcupado) && TimeSpan.TryParse(h.Hasta, out var finOcupado) &&
+        inicioOcupado < fin && finOcupado > inicio)
+        .OrderBy(h => h.Desde).ThenBy(h => h.Medico).ToList();
+}
+
+private string EtiquetaConsultorio(ConsultorioClinicoDto consultorio)
+{
+    var nombre = $"{consultorio.Piso} · {consultorio.Nombre}";
+    if (!PuedeComprobarConsultorio) return nombre;
+    var ocupaciones = OcupacionesConsultorio(consultorio);
+    return ocupaciones.Count switch
+    {
+        0 => $"{nombre} — Disponible",
+        1 => $"{nombre} — Ocupado: {(string.IsNullOrWhiteSpace(ocupaciones[0].Medico) ? "Profesional asignado" : ocupaciones[0].Medico)}",
+        _ => $"{nombre} — Ocupado ({ocupaciones.Count} turnos)"
+    };
+}
+
 IEnumerable<HorarioMedicoDto> HorariosProfesionalSeleccionado =>
     _horarios.Where(h => h.IdMedico == (PuedeAdministrarTurnos ? _horario.IdMedico : Session.IdUser));
 
@@ -932,7 +1032,7 @@ void RecalcularHorasFinDisponibles()
         }
     }
     if(_horasFinDisponibles.Count>0)_cirugia.HoraFin=_horasFinDisponibles[0].Hora;
-}async Task Cargar(){try{if(_tab=="horarios")_horarios=await Service.ObtenerHorariosAsync();else if(_tab=="excepciones")_excepciones=await Service.ObtenerExcepcionesAsync(DateTime.Today,DateTime.Today.AddMonths(6));else{_salasQuirofano=await Service.ObtenerSalasQuirofanoAsync();_cirugias=await Service.ObtenerCirugiasAsync(ModoModal?DateTime.Today.AddMonths(-6):DateTime.Today.AddDays(-30),DateTime.Today.AddMonths(6));if(MostrarSelectorPacienteEnModal)_ordenesCirugiaPendientes=await ConsultaService.ObtenerOrdenesCirugiaPendientesAsync();}}catch(Exception ex){Mensaje(false,ex.Message);}}
+}async Task Cargar(){try{if(_tab=="horarios"){_horariosCargados=false;_horarios=await Service.ObtenerHorariosAsync();_horariosCargados=true;}else if(_tab=="excepciones")_excepciones=await Service.ObtenerExcepcionesAsync(DateTime.Today,DateTime.Today.AddMonths(6));else{_salasQuirofano=await Service.ObtenerSalasQuirofanoAsync();_cirugias=await Service.ObtenerCirugiasAsync(ModoModal?DateTime.Today.AddMonths(-6):DateTime.Today.AddDays(-30),DateTime.Today.AddMonths(6));if(MostrarSelectorPacienteEnModal)_ordenesCirugiaPendientes=await ConsultaService.ObtenerOrdenesCirugiaPendientesAsync();}}catch(Exception ex){Mensaje(false,ex.Message);}}
 void CambiarLocalidad(ChangeEventArgs e){_horario.IdLocalidad=int.TryParse(e.Value?.ToString(),out var id)?id:0;if(!EsProfesionalEnfermero(_horario.IdMedico)){_consultorioId=0;_horario.Piso=_horario.Consultorio="";}}void SeleccionarConsultorio(ChangeEventArgs e){_consultorioId=int.TryParse(e.Value?.ToString(),out var id)?id:0;var c=_consultorios.FirstOrDefault(x=>x.Id==_consultorioId);_horario.Piso=c?.Piso??"";_horario.Consultorio=c?.Nombre??"";}
 private BorradorRegistro<HorarioMedicoDto>? _borradorHorario;
 private BorradorRegistro<ExcepcionHorarioDto>? _borradorExcepcion;
@@ -942,7 +1042,7 @@ private void RestaurarHorarioBorrador(HorarioMedicoDto x)
     _consultorioId = ConsultoriosDisponibles.FirstOrDefault(c => c.Nombre.Equals(x.Consultorio, StringComparison.OrdinalIgnoreCase) && c.Piso.Equals(x.Piso, StringComparison.OrdinalIgnoreCase))?.Id ?? 0;
 }
 void Editar(HorarioMedicoDto x){_horario=new(){Id=x.Id,IdMedico=x.IdMedico,Dia=x.Dia,DiaIngles=x.DiaIngles,Desde=x.Desde,Hasta=x.Hasta,Intervalo=x.Intervalo,IdLocalidad=x.IdLocalidad,Piso=x.Piso,Consultorio=x.Consultorio,VigenciaDesde=x.VigenciaDesde,VigenciaHasta=x.VigenciaHasta};if(EsProfesionalEnfermero(x.IdMedico)){_consultorioId=0;_horario.Piso="General";_horario.Consultorio="Área General";}else{_consultorioId=_consultorios.FirstOrDefault(c=>c.Nombre.Equals(x.Consultorio,StringComparison.OrdinalIgnoreCase)&&c.Piso.Equals(x.Piso,StringComparison.OrdinalIgnoreCase))?.Id??0;}_mensaje="";}void CancelarHorario(){_horario=new();_consultorioId=0;_mensaje="";}
-async Task GuardarHorario(){if(_borradorHorario?.PendientePorResolver == true)return;if(!PuedeAdministrarTurnos){Mensaje(false,"Solo el administrador puede asignar turnos.");return;}try{if(_horario.IdMedico<=0){Mensaje(false,"Seleccione un profesional.");return;}var disponibles=LocalidadesDisponibles.ToList();if(disponibles.Count==0){Mensaje(false,"El profesional no tiene ninguna sucursal asignada en Usuarios.");return;}if(_horario.IdLocalidad<=0||!disponibles.Any(l=>l.Id==_horario.IdLocalidad)){Mensaje(false,"Seleccione una sucursal asignada al profesional.");return;}bool esEnf=EsProfesionalEnfermero(_horario.IdMedico);if(!esEnf&&_consultorioId<=0){Mensaje(false,"Seleccione un consultorio del catálogo.");return;}if(esEnf){_horario.Piso="General";_horario.Consultorio="Área General";}_horario.DiaIngles=Dias[_horario.Dia];var ok=await Service.GuardarHorarioAsync(_horario,Session.IdUser);Mensaje(ok,ok?"Horario guardado.":"No se guardó: el profesional o consultorio ya tiene un turno que se cruza, o hay datos inválidos.");if(ok){if(_borradorHorario is not null)await _borradorHorario.ConfirmarGuardadoAsync();_horario.Id=0;await Cargar();}}catch(Exception ex){Mensaje(false,$"No se pudo guardar el horario: {ex.Message}");}}async Task EliminarHorario(int id){if(!PuedeAdministrarTurnos)return;var ok=await Service.EliminarHorarioAsync(id,Session.IdUser);Mensaje(ok,ok?"Horario eliminado.":"No se pudo eliminar el horario.");await Cargar();}
+async Task GuardarHorario(){if(_borradorHorario?.PendientePorResolver == true)return;if(!PuedeAdministrarTurnos){Mensaje(false,"Solo el administrador puede asignar turnos.");return;}try{if(_horario.IdMedico<=0){Mensaje(false,"Seleccione un profesional.");return;}var disponibles=LocalidadesDisponibles.ToList();if(disponibles.Count==0){Mensaje(false,"El profesional no tiene ninguna sucursal asignada en Usuarios.");return;}if(_horario.IdLocalidad<=0||!disponibles.Any(l=>l.Id==_horario.IdLocalidad)){Mensaje(false,"Seleccione una sucursal asignada al profesional.");return;}bool esEnf=EsProfesionalEnfermero(_horario.IdMedico);if(!esEnf&&_consultorioId<=0){Mensaje(false,"Seleccione un consultorio del catálogo.");return;}if(esEnf){_horario.Piso="General";_horario.Consultorio="Área General";}_horario.DiaIngles=Dias[_horario.Dia];var resultado=await Service.GuardarHorarioAsync(_horario,Session.IdUser);Mensaje(resultado.Exito,resultado.Mensaje);if(resultado.Exito){if(_borradorHorario is not null)await _borradorHorario.ConfirmarGuardadoAsync();_horario.Id=0;await Cargar();}}catch(Exception ex){Mensaje(false,$"No se pudo guardar el horario: {ex.Message}");}}async Task EliminarHorario(int id){if(!PuedeAdministrarTurnos)return;var ok=await Service.EliminarHorarioAsync(id,Session.IdUser);Mensaje(ok,ok?"Horario eliminado.":"No se pudo eliminar el horario.");await Cargar();}
 async Task BuscarPacientes()=>_pacientes=await Service.BuscarPacientesAsync(_filtroPaciente);async Task BuscarProcedimientos()=>_procedimientos=await Service.BuscarProcedimientosAsync(_filtroProcedimiento);async Task BuscarPacientesAutoAsync(){await BuscarPacientes();_mostrarPacientesSugeridos=!string.IsNullOrWhiteSpace(_filtroPaciente)&&_pacientes.Count>0;if(_pacientes.Count>0){_cirugia.Nhcl=_pacientes[0].Id;PreseleccionarProcedimientoOrdenSoap(_cirugia.Nhcl);}}async Task BuscarProcedimientosAutoAsync(){await BuscarProcedimientos();_mostrarProcedimientosSugeridos=!string.IsNullOrWhiteSpace(_filtroProcedimiento)&&_procedimientos.Count>0;if(_procedimientos.Count>0)_cirugia.IdProcedimiento=_procedimientos[0].Id;}void SeleccionarPacienteCirugia(SelectorClinicoDto x){_cirugia.Nhcl=x.Id;_filtroPaciente=x.Descripcion;_mostrarPacientesSugeridos=false;PreseleccionarProcedimientoOrdenSoap(x.Id);}void PreseleccionarProcedimientoOrdenSoap(int nhcl){var pend=_ordenesCirugiaPendientes.FirstOrDefault(o=>o.Nhcl==nhcl&&o.IdProducto>0);if(pend!=null){if(!_procedimientos.Any(p=>p.Id==pend.IdProducto))_procedimientos.Insert(0,new(){Id=pend.IdProducto,Descripcion=pend.DescripcionCirugia});_cirugia.IdProcedimiento=pend.IdProducto;_filtroProcedimiento=pend.DescripcionCirugia;}}async Task AplicarOrdenCirugiaPendiente(OrdenCirugiaItemDto ord){if(!_pacientes.Any(p=>p.Id==ord.Nhcl)){var buscados=await Service.BuscarPacientesAsync(ord.Nhcl.ToString());foreach(var b in buscados)if(!_pacientes.Any(p=>p.Id==b.Id))_pacientes.Insert(0,b);if(!_pacientes.Any(p=>p.Id==ord.Nhcl))_pacientes.Insert(0,new(){Id=ord.Nhcl,Descripcion=$"{ord.PacienteNombre} · NHCL {ord.Nhcl}"});}_cirugia.Nhcl=ord.Nhcl;_filtroPaciente=$"{ord.PacienteNombre} · NHCL {ord.Nhcl}";_mostrarPacientesSugeridos=false;if(ord.IdProducto>0){if(!_procedimientos.Any(p=>p.Id==ord.IdProducto))_procedimientos.Insert(0,new(){Id=ord.IdProducto,Descripcion=ord.DescripcionCirugia});_cirugia.IdProcedimiento=ord.IdProducto;_filtroProcedimiento=ord.DescripcionCirugia;}_mostrarProcedimientosSugeridos=false;}void SeleccionarProcedimientoCirugia(SelectorClinicoDto x){_cirugia.IdProcedimiento=x.Id;_filtroProcedimiento=x.Descripcion;_mostrarProcedimientosSugeridos=false;}async Task CerrarPacientesSugeridosAsync(){await Task.Delay(180);_mostrarPacientesSugeridos=false;}async Task CerrarProcedimientosSugeridosAsync(){await Task.Delay(180);_mostrarProcedimientosSugeridos=false;}async Task GuardarExcepcion(){if(_borradorExcepcion?.PendientePorResolver == true)return;if(!PuedeAdministrarTurnos){Mensaje(false,"Solo el administrador puede asignar bloqueos.");return;}if(_excepcion.IdMedico>0){var disp=LocalidadesExcepcionDisponibles.ToList();if(disp.Count==0){Mensaje(false,"El profesional no tiene ninguna sucursal asignada en Usuarios.");return;}if(_excepcion.IdLocalidad>0&&!disp.Any(l=>l.Id==_excepcion.IdLocalidad)){Mensaje(false,"Seleccione una sucursal asignada al profesional.");return;}}var ok=await Service.GuardarExcepcionAsync(_excepcion,Session.IdUser);Mensaje(ok,ok?"Bloqueo guardado.":"Datos inválidos o bloqueo superpuesto.");if(ok){if(_borradorExcepcion is not null)await _borradorExcepcion.ConfirmarGuardadoAsync();_excepcion=new();await Cargar();}}async Task DesactivarExcepcion(int id){if(!PuedeAdministrarTurnos)return;var ok=await Service.DesactivarExcepcionAsync(id,Session.IdUser);Mensaje(ok,ok?"Bloqueo desactivado.":"No se pudo desactivar el bloqueo.");await Cargar();}
 async Task GuardarCirugia()
 {

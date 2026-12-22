@@ -1,6 +1,9 @@
 @if (!ocultado && !string.IsNullOrWhiteSpace(Message))
 {
-    <SweetFeedback Text="@Message" Icon='@(IsError ? "error" : "success")' />
+    @if (!Inline)
+    {
+        <SweetFeedback Text="@Message" Icon='@(IsError ? "error" : "success")' />
+    }
     @if (Inline || TienePdf || AdditionalActions is not null)
     {
         <div class="documento-emision-toast @(Inline ? "is-inline" : "") @(IsError ? "is-error" : "is-ok")" role="status">

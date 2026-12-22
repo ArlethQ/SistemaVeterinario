@@ -5711,20 +5711,7 @@ td {
     }
 }
 
-/* Cierre de factura: pago, avisos y acciones sin superposiciones. */
-.n-payment-card-bottom {
-    min-width: 0;
-}
-
-.n-payment-card-bottom .n-payment-control {
-    padding: .65rem 0 0;
-    border: 0;
-    border-top: 1px solid #d9e8f5;
-    border-radius: 0;
-    box-shadow: none;
-    min-width: 0;
-}
-
+/* Avisos y acciones inferiores de la factura. */
 .n-invoice-validation-hint {
     grid-column: 1 / -1;
     order: -1;

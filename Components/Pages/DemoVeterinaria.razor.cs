@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
+using HosvetKardex.Web.Models;
 
 namespace HosvetKardex.Web.Components.Pages;
 
@@ -116,10 +117,10 @@ public partial class DemoVeterinaria
 
     private record PacienteDemo { public int Id; public string Nombre = ""; public string Especie = "Canino"; public string Tutor = ""; public string Raza = ""; public string Sexo = "Hembra"; public string Documento = ""; public string Email = ""; public string Telefono = ""; public string Direccion = ""; public string Esterilizado = "No"; public DateTime Nacimiento = DateTime.Today.AddYears(-3); public string Microchip = ""; public bool InvitarMovil; }
     private record CitaDemo { public int Id; public int PacienteId; public DateTime Fecha = DateTime.Today; public DateTime Hora = DateTime.Today.AddHours(11); public string Motivo = ""; public string Medico = "Dra. Demo"; public string Estado = "Agendada"; public string TipoConsulta = "Consulta general"; public string Modalidad = "Presencial"; public string Especialidad = "Medicina general"; }
-    private class OrdenDemo { public int Id; public int PacienteId; public string Motivo = ""; public string Medico = "Dra. Demo"; public string Estado = "Triaje"; public string Prioridad = "Estándar"; public DateTime Fecha = DateTime.Now; public decimal Peso; public decimal Temperatura; public int Frecuencia; public int Respiratoria; public string Temperamento = "Tranquilo"; public string Evaluacion = ""; public string Diagnostico = ""; public string Indicaciones = ""; public string Antecedentes = ""; public string TipoConsulta = "Consulta general"; public string Modalidad = "Presencial"; public string Especialidad = "Medicina general"; public bool TriajeMedico; public bool Procedimiento; public decimal Tllc; public int Deshidratacion; public int Icc = 5; public string Pulso = ""; public string ObservacionTriaje = ""; public string Esterilizado = "No"; public string Mucosas = ""; public string Auscultacion = ""; public string Palpacion = ""; public string Hallazgos = ""; public string Subjetivo = ""; public string Objetivo = ""; public string Analisis = ""; public string Plan = ""; public string DiagnosticoTipo = "Presuntivo"; public DateTime? ProximoControl; public bool RequiereHospitalizacion; public bool RequiereCirugia; public string Alimentacion = ""; public string Convivencia = ""; public List<DetalleClinico> Detalles = []; }
-    private record Registro { public int Id; public int PacienteId; public string Detalle = ""; public string Responsable = ""; public DateTime Fecha = DateTime.Today; public string Estado = ""; public decimal Valor; public int Cantidad = 1; public string Notas = ""; public int OrdenId; public string Categoria = "Control"; public string Prioridad = "Normal"; public bool AvisoTutor; public decimal Temperatura; public int Fc; public int Fr; public decimal Medicion; public bool Verificado1; public bool Verificado2; public bool Verificado3; }
+    private class OrdenDemo { public int Id; public int PacienteId; public string Motivo = ""; public string Medico = "Dra. Demo"; public string Estado = "Triaje"; public string Prioridad = "Estándar"; public DateTime Fecha = DateTime.Now; public DateTime? InicioTriaje; public DateTime? FinTriaje; public DateTime? InicioConsulta; public decimal Peso; public decimal Temperatura; public int Frecuencia; public int Respiratoria; public string Temperamento = "Tranquilo"; public string Evaluacion = ""; public string Diagnostico = ""; public string Indicaciones = ""; public string Antecedentes = ""; public string TipoConsulta = "Consulta general"; public string Modalidad = "Presencial"; public string Especialidad = "Medicina general"; public bool TriajeMedico; public bool Procedimiento; public decimal Tllc; public int Deshidratacion; public int Icc = 5; public string Pulso = ""; public string ObservacionTriaje = ""; public string Esterilizado = "No"; public string Mucosas = ""; public string Auscultacion = ""; public string Palpacion = ""; public string Hallazgos = ""; public string ReflejoTusigeno = ""; public string Linfonodos = ""; public string Tiroides = ""; public string Piel = ""; public string CavidadOral = ""; public string Pronostico = "Bueno"; public string EstadoParte = "PENDIENTE"; public string PlanTerapeutico = ""; public string Recomendaciones = ""; public string CodigoDiagnostico = ""; public string Subjetivo = ""; public string Objetivo = ""; public string Analisis = ""; public string Plan = ""; public string DiagnosticoTipo = "Presuntivo"; public DateTime? ProximoControl; public bool RequiereHospitalizacion; public bool RequiereCirugia; public string Alimentacion = ""; public string Convivencia = ""; public List<DetalleClinico> Detalles = []; }
+    private record Registro { public int Id; public int PacienteId; public string Detalle = ""; public string Responsable = ""; public DateTime Fecha = DateTime.Today; public string Estado = ""; public decimal Valor; public decimal Cantidad = 1; public string Notas = ""; public int OrdenId; public string Categoria = "Control"; public string Prioridad = "Normal"; public bool AvisoTutor; public decimal Temperatura; public int Fc; public int Fr; public decimal Medicion; public bool Verificado1; public bool Verificado2; public bool Verificado3; }
     private record DetalleClinico(string Tipo, string Nombre, int Cantidad, string Notas);
-    private class Producto { public int Id; public string Nombre = ""; public string Categoria = ""; public int Stock; public decimal Precio; }
+    private class Producto { public int Id; public string Nombre = ""; public string Categoria = ""; public decimal Stock; public decimal Precio; }
     private class SucursalDemo {
         public List<PacienteDemo> Pacientes = [];
         public List<CitaDemo> Citas = [];
@@ -145,7 +146,7 @@ public partial class DemoVeterinaria
     private OrdenDemo EditOrden = new();
     private Registro EditRegistro = new();
     private Producto EditProducto = new();
-    private int Tab; private PacienteDemo? ResumenPaciente; private int TabResumen; private string MedicoAgenda = ""; private DateTime FechaAgenda = DateTime.Today; private bool TodasFechas; private string TipoDetalle = "Receta", NombreDetalle = "", NotasDetalle = ""; private int CantidadDetalle = 1;
+    private int Tab; private PacienteDemo? ResumenPaciente; private int TabResumen; private string MedicoAgenda = ""; private DateTime FechaAgenda = DateTime.Today; private bool TodasFechas; private string TipoDetalle = "Receta", NombreDetalle = "", NotasDetalle = ""; private int CantidadDetalle = 1; private string MedicamentoDemo = "", PosologiaDemo = "", ServicioDemo = "", CategoriaServicioDemo = "Laboratorio", PrioridadServicioDemo = "Rutina", ObservacionServicioDemo = "", InsumoDemo = "", ViaDemo = ""; private int CantidadRecetaDemo = 1, CantidadInsumoDemo = 1;
     private static readonly string[] TiposConsulta = ["Consulta general","Control","Vacunación","Urgencia","Procedimiento"];
     private static readonly string[] Especialidades = ["Medicina general","Cirugía","Medicina interna"];
     private static readonly string[] Pestanas = ["1. Examen físico, constantes y temperamento","2. Evaluación clínica y plan","3. Diagnósticos y prescripción","4. Antecedentes y carnet vacunas"];
@@ -168,7 +169,7 @@ public partial class DemoVeterinaria
         ["anamnesis"]="consulta/fichamedica",["historial"]="consulta/fichamedica/historial",["apuntes"]="consulta/historial/apuntes",["recetas"]="consulta/recetario",["expediente"]="consulta/imprimir-fichas",["vacunas"]="consulta/carnet",
         ["hospital"]="kardex/ordenes",["signos"]="kardex/signos",["monitoreo"]="hospitalizacion/ficha-actualizada",["evoluciones"]="consulta/evoluciones",["transfusion"]="hospitalizacion/fichas-complementarias",["epicrisis"]="hospitalizacion/epicrisis",["documentos"]="consulta/autorizaciones",
         ["cirugias"]="programacion/clinica",["pausa"]="quirofano/pausa-seguridad",["anestesia"]="quirofano/monitorizacion-anestesia",["protocolo"]="quirofano/protocolo",["recuperacion"]="quirofano/recuperacion",["farmacia"]="farmacia",["laboratorio"]="diagnostico/laboratorio",["resultados"]="diagnostico/bandeja",
-        ["prefactura"]="facturacion/proformas",["nuevafactura"]="facturacion/nueva",["facturas"]="facturas",["caja"]="facturacion/configuracion/caja",["emisor"]="facturacion/configuracion/emisor",["firma"]="facturacion/configuracion/firma",
+        ["prefactura"]="facturacion/proformas",["nuevafactura"]="facturacion/nueva",["facturas"]="facturas",["caja"]="contabilidad/arqueo-caja",["emisor"]="facturacion/configuracion/emisor",["firma"]="facturacion/configuracion/firma",
         ["proveedores"]="contabilidad/proveedores",["compras"]="contabilidad/compras/ordenes",["cartera"]="contabilidad/cuentas-por-cobrar",["asientos"]="contabilidad/libros/asientos",["inventario"]="contabilidad/inventarios",["bodegas"]="contabilidad/inventarios/bodegas",["movimientos"]="contabilidad/inventarios/operaciones",["reportes"]="reportes/clinicos",["productos"]="administracion/productos",["servicios"]="administracion/servicios",["diagnosticos"]="administracion/diagnosticos",["catalogos"]="administracion/catalogos",["localidades"]="administracion/localidades",["consultorios"]="programacion/consultorios",["salas"]="programacion/salas-quirofano",["jaulas"]="programacion/jaulas",["usuarios"]="administracion/usuarios",["roles"]="administracion/roles",["permisos"]="administracion/roles-permisos",["auditoria"]="administracion/bitacora",["movil"]="administracion/usuarios-eforpets",["perfil"]="mi-perfil"
     };
     private void NavegarDemo(string vista,int? orden=null)
@@ -186,7 +187,7 @@ public partial class DemoVeterinaria
         if(destino.Key is "triaje" or "anamnesis" or "historial")
         {
             var resto=ruta.Length>destino.Value.Length?ruta[(destino.Value.Length+1)..]:"";
-            if(int.TryParse(resto,out var id)){var o=Ordenes.FirstOrDefault(o=>o.Id==id);if(o is not null&&Seleccionada?.Id!=o.Id){Seleccionada=o;Tab=0;DesplazarA="atencion-demo-abierta";}}
+            if(int.TryParse(resto,out var id)){var o=Ordenes.FirstOrDefault(o=>o.Id==id);if(o is not null&&Seleccionada?.Id!=o.Id){Seleccionada=o;FichaTriajeDemo=o.Estado=="Triaje"?CrearFichaTriaje(o):null;Tab=0;DesplazarA="atencion-demo-abierta";}}
             else if(Seleccionada is not null){Seleccionada=null;DesplazarA="listado-demo";}
         }
     }
@@ -198,7 +199,88 @@ public partial class DemoVeterinaria
     private Modulo? ModuloActual => Modulos.FirstOrDefault(m=>m.Id==Vista);
     private IEnumerable<Destino> DestinosBusqueda => Menu.Where(m=>Coincide(m.Nombre+" "+m.Grupo,BuscarMenu));
     private IEnumerable<CitaDemo> CitasVisibles => Citas.Where(c=>(TodasFechas || c.Fecha.Date==FechaAgenda.Date) && (MedicoAgenda==""||c.Medico==MedicoAgenda) && Coincide(PacienteNombre(c.PacienteId)+" "+TutorNombre(c.PacienteId)+" "+c.Motivo+" "+c.Medico,Filtro) && (EstadoFiltro=="" || c.Estado==EstadoFiltro)).OrderBy(c=>c.Fecha).ThenBy(c=>c.Hora);
-    private IEnumerable<OrdenDemo> OrdenesVisibles => Ordenes.Where(o=>(Vista switch {"triaje"=>o.Estado=="Triaje","anamnesis"=>o.Estado=="Consulta","historial"=>o.Estado=="Finalizada",_=>true}) && Coincide(PacienteNombre(o.PacienteId)+" "+TutorNombre(o.PacienteId)+" "+o.Motivo+" "+o.Id,Filtro) && (EstadoFiltro==""||o.Estado==EstadoFiltro)).OrderBy(o=>o.Prioridad=="Emergencia"?0:o.Prioridad=="Prioritario"?1:2).ThenBy(o=>o.Fecha);
+    private IEnumerable<OrdenDemo> OrdenesVisibles => Ordenes.Where(o=>(Vista switch {"triaje"=>o.Estado=="Triaje","anamnesis"=>o.Estado is "Consulta" or "Triaje","historial"=>o.Estado=="Finalizada",_=>true}) && Coincide(PacienteNombre(o.PacienteId)+" "+TutorNombre(o.PacienteId)+" "+o.Motivo+" "+o.Id,Filtro) && (EstadoFiltro==""||o.Estado==EstadoFiltro)).OrderBy(o=>o.Prioridad=="Emergencia"?0:o.Prioridad=="Prioritario"?1:2).ThenBy(o=>o.Fecha);
+    // Adaptador en memoria para el componente real de la cola clínica.
+    private IReadOnlyList<OrdenAtencionResumenDto> ColaDemo => OrdenesVisibles.Select(o => new OrdenAtencionResumenDto
+    {
+        IdOrden=o.Id, Nhcl=o.PacienteId, Mascota=PacienteNombre(o.PacienteId),
+        Propietario=TutorNombre(o.PacienteId), Especie=Pacientes.FirstOrDefault(p=>p.Id==o.PacienteId)?.Especie??"",
+        Especialidad=o.Especialidad, Medico=o.Medico, Enfermero="Auxiliar Demo",
+        TriajeMedico=o.TriajeMedico, EsProcedimiento=o.Procedimiento, PuedeAbrirCola=true,
+        Fecha=o.Fecha, FechaAsignacion=o.Fecha, FechaLlegada=o.Fecha, FechaRecepcion=o.Fecha,
+        RecibidaPor="Recepción Demo", InicioTriaje=o.InicioTriaje,
+        FinTriaje=o.Estado=="Consulta"?(o.FinTriaje??o.Fecha):o.FinTriaje, InicioConsulta=o.InicioConsulta,
+        ColorTriaje=o.Prioridad=="Emergencia"?"red":o.Prioridad=="Prioritario"?"yellow":"green"
+    }).ToList();
+    private FichaMedicaCompletaDto? FichaTriajeDemo;
+    private FichaMedicaCompletaDto CrearFichaTriaje(OrdenDemo o)=>new()
+    {
+        MedOrden=o.Id,MedNhcl=o.PacienteId,MedTipoConsulta=o.TipoConsulta,MedMotivo=o.Motivo,
+        MedEspecie=Pacientes.FirstOrDefault(p=>p.Id==o.PacienteId)?.Especie??"",
+        Esterilizado=o.Esterilizado=="Sí"?"S":"N",Temperamento=o.Temperamento.ToUpperInvariant(),
+        Peso=o.Peso,Temperatura=o.Temperatura,FrecuenciaCardiaca=o.Frecuencia,FrecuenciaRespiratoria=o.Respiratoria,
+        TiempoLlenadoCapilar=(int)o.Tllc,Deshidratacion=o.Deshidratacion,IndiceCondicionCorporal=o.Icc,Cp=o.Pulso,MedApuntes=o.ObservacionTriaje,
+        ColorTriaje=o.Temperamento=="Agresivo"?"imagenes/temperamento/rojo.png":o.Temperamento=="A la defensiva"?"imagenes/temperamento/amarillo.png":"imagenes/temperamento/blanco.png"
+    };
+    private PacienteHeaderDto PacienteTriaje(OrdenDemo o)
+    {
+        var p=Pacientes.First(x=>x.Id==o.PacienteId);
+        return new(){Nhcl=p.Id,OrdenAtencionId=o.Id,PacienteNombre=p.Nombre,ClienteNombre=p.Tutor,Especie=p.Especie,
+          Raza=p.Raza,Sexo=p.Sexo,FechaNacimiento=p.Nacimiento,EdadAnios=Math.Max(0,DateTime.Today.Year-p.Nacimiento.Year),MedicoResponsable=o.Medico};
+    }
+    private IReadOnlyList<FarmacoStockDto> StockTriajeDemo=>Productos.Select(p=>new FarmacoStockDto{Id=p.Id.ToString(),Number=p.Id.ToString(),DisplayName=p.Nombre,Inventory=p.Stock,Available=p.Stock,UnitPrice=p.Precio,BaseUnitOfMeasureCode="UNIDAD",Location="Bodega principal",ManejaInventario=true}).ToList();
+    private bool AplicarInsumoTriajeDemo(string codigo,decimal cantidad)
+    {
+        if(Seleccionada is not { } o||cantidad<=0||!int.TryParse(codigo,out int id))return false;
+        var prod=Productos.FirstOrDefault(x=>x.Id==id);
+        if(prod is null||prod.Stock<cantidad)return false;
+        prod.Stock-=cantidad;
+        var mov=AgregarRegistro("movimientos",0,prod.Nombre,"Salida",cantidad:cantidad);mov.Estado="Aplicado";
+        var pre=AgregarRegistro("prefactura",o.PacienteId,prod.Nombre,"Triaje",valor:prod.Precio*cantidad,cantidad:cantidad);pre.OrdenId=o.Id;
+        Registrar($"Insumo aplicado en triaje {Folio(o.Id)}");
+        return true;
+    }
+    private void GuardarFichaTriajeDemo(FichaMedicaCompletaDto f)
+    {
+        if(Seleccionada is not { } o)return;
+        o.Peso=f.Peso;o.Temperatura=f.Temperatura;o.Frecuencia=(int)f.FrecuenciaCardiaca;o.Respiratoria=(int)f.FrecuenciaRespiratoria;
+        o.Tllc=f.TiempoLlenadoCapilar;o.Deshidratacion=f.Deshidratacion;o.Icc=f.IndiceCondicionCorporal;o.Pulso=f.Cp;o.ObservacionTriaje=f.MedApuntes;
+        o.Esterilizado=f.Esterilizado=="S"?"Sí":"No";o.Temperamento=System.Globalization.CultureInfo.CurrentCulture.TextInfo.ToTitleCase(f.Temperamento.ToLowerInvariant());
+        GuardarAtencion();
+    }
+    private void AbrirDesdeCola(int id)
+    {
+        var orden=Ordenes.FirstOrDefault(o=>o.Id==id);
+        if(orden is null)return;
+        if(orden.Estado=="Triaje")orden.InicioTriaje??=DateTime.Now;
+        else if(orden.Estado=="Consulta")
+        {
+            if(Ordenes.Any(o=>o.Id!=id&&o.Estado=="Consulta"&&o.InicioConsulta.HasValue)){
+                Error="Existe una consulta abierta. Guarda la anamnesis o vuelve a dejarla en espera.";
+                return;
+            }
+            orden.InicioConsulta??=DateTime.Now;
+        }
+        Abrir(orden);
+    }
+    private void OrdenEnEsperaDemo(int id)
+    {
+        var orden=Ordenes.FirstOrDefault(o=>o.Id==id);
+        if(orden is null)return;
+        orden.InicioConsulta=null;
+        if(Seleccionada?.Id==id)CerrarAtencion();
+        Aviso("Orden en espera.");
+    }
+    private async Task AnularOrdenDemo(int id)
+    {
+        var orden=Ordenes.FirstOrDefault(o=>o.Id==id);
+        if(orden is null)return;
+        var respuesta=await JS.InvokeAsync<System.Text.Json.JsonElement>("Swal.fire",new {title="¿Anular la orden?",text="La orden saldrá de la cola clínica de demostración.",icon="warning",showCancelButton=true,confirmButtonText="Anular",cancelButtonText="Cancelar"});
+        if(!respuesta.TryGetProperty("isConfirmed",out var confirmar)||!confirmar.GetBoolean())return;
+        orden.Estado="Anulada";
+        if(Seleccionada?.Id==id)CerrarAtencion();
+        Aviso("Orden anulada.");
+    }
     private static bool Coincide(string texto,string filtro) => texto.Contains(filtro.Trim(),StringComparison.CurrentCultureIgnoreCase);
     private static int Siguiente(IEnumerable<int> ids) => ids.DefaultIfEmpty(0).Max()+1;
     private string PacienteNombre(int id) => Pacientes.FirstOrDefault(p=>p.Id==id)?.Nombre ?? "—";
@@ -227,7 +309,7 @@ public partial class DemoVeterinaria
             d.Citas=[new(){Id=1,PacienteId=1,Hora=DateTime.Today.AddHours(9),Motivo="Control general",Estado="Recibida"},new(){Id=2,PacienteId=2,Hora=DateTime.Today.AddHours(9.5),Motivo="Revisión de rutina",Estado="Recibida"},new(){Id=3,PacienteId=3,Hora=DateTime.Today.AddHours(10),Motivo="Control preventivo"}];
             d.Ordenes=[new(){Id=1,PacienteId=1,Motivo="Control general"},new(){Id=2,PacienteId=2,Motivo="Revisión de rutina",Estado="Consulta",Peso=4.2m,Temperatura=38.4m},new(){Id=3,PacienteId=4,Motivo="Consulta de ejemplo",Estado="Finalizada",Evaluacion="Revisión ficticia",Diagnostico="Control de ejemplo"}];
         }
-        void Seed(string id,string detalle,string responsable,int paciente=0,decimal valor=0,int cantidad=1) {
+        void Seed(string id,string detalle,string responsable,int paciente=0,decimal valor=0,decimal cantidad=1) {
             var m=Modulos.First(x=>x.Id==id); var l=d.Registros[id];
             l.Add(new(){Id=l.Count+1,PacienteId=paciente,Detalle=detalle,Responsable=responsable,Estado=m.Inicial,Valor=valor,Cantidad=cantidad});
         }
@@ -271,11 +353,11 @@ public partial class DemoVeterinaria
     private void CancelarCita(CitaDemo c){if(c.Estado=="Recibida")return;c.Estado="Cancelada";Registrar("Cita cancelada");Aviso("Cita cancelada.");}
     private void NuevaOrden(int paciente=0) { EditOrden=new(){PacienteId=paciente>0?paciente:Pacientes.FirstOrDefault()?.Id??0};Modal="orden";Error=""; }
     private void GuardarOrden(){if(!Pacientes.Any(p=>p.Id==EditOrden.PacienteId)||string.IsNullOrWhiteSpace(EditOrden.Motivo)){Error="Completa el paciente y el motivo.";return;}EditOrden.Id=Siguiente(Ordenes.Select(o=>o.Id));Ordenes.Add(EditOrden);Registrar("Orden creada "+Folio(EditOrden.Id));CerrarModal();Aviso("Orden creada y enviada a triaje.");}
-    private void Abrir(OrdenDemo o) { if(Vista is "ordenes" or "seguimiento") CambiarVista(o.Estado=="Triaje"?"triaje":o.Estado=="Consulta"?"anamnesis":"historial",false);Seleccionada=o;Tab=0;NombreDetalle=NotasDetalle="";CantidadDetalle=1;TipoDetalle="Receta";Mensaje=Error="";DesplazarA="atencion-demo-abierta"; NavegarDemo(Vista,o.Id); }
+    private void Abrir(OrdenDemo o) { var destino=o.Estado=="Triaje"?"triaje":o.Estado=="Consulta"?"anamnesis":"historial";if(Vista!=destino) CambiarVista(destino,false); if(o.Estado=="Triaje")o.InicioTriaje??=DateTime.Now; else if(o.Estado=="Consulta")o.InicioConsulta??=DateTime.Now;Seleccionada=o;FichaTriajeDemo=o.Estado=="Triaje"?CrearFichaTriaje(o):null;Tab=0;NombreDetalle=NotasDetalle=MedicamentoDemo=PosologiaDemo=ServicioDemo=ObservacionServicioDemo=InsumoDemo=ViaDemo="";CantidadDetalle=CantidadRecetaDemo=CantidadInsumoDemo=1;TipoDetalle="Receta";Mensaje=Error="";DesplazarA="atencion-demo-abierta"; NavegarDemo(Vista,o.Id); }
     private void AbrirPacienteModulo(string vista,int paciente){CambiarVista(vista);Filtro=PacienteNombre(paciente);}
     private void CerrarAtencion(){Seleccionada=null;DesplazarA="listado-demo";NavegarDemo(Vista);}
-    private void GuardarAtencion(){if(Seleccionada is not { } o||o.Estado=="Finalizada")return;if(o.Estado=="Triaje"){if(o.Procedimiento){o.Estado="Finalizada";AgregarRegistro("prefactura",o.PacienteId,"Procedimiento "+Folio(o.Id),"Caja Demo",25).OrdenId=o.Id;Aviso("Procedimiento finalizado y enviado a pre-facturación.");}else{o.Estado="Consulta";Aviso("Triaje finalizado. La orden pasó a anamnesis.");}}else{if(string.IsNullOrWhiteSpace(o.Motivo)||string.IsNullOrWhiteSpace(o.TipoConsulta)){Error="Completa el motivo y tipo de consulta.";Tab=1;return;}if(string.IsNullOrWhiteSpace(o.Diagnostico)){Error="Registra el diagnóstico antes de finalizar.";Tab=2;return;}o.Estado="Finalizada";AgregarRegistro("prefactura",o.PacienteId,"Consulta "+Folio(o.Id),"Caja Demo",25).OrdenId=o.Id; foreach(var d in o.Detalles){var modulo=d.Tipo switch {"Receta"=>"recetas","Laboratorio"=>"laboratorio","Imagenología"=>"laboratorio",_=>"vacunas"};var r=AgregarRegistro(modulo,o.PacienteId,d.Nombre,o.Medico,cantidad:d.Cantidad);r.OrdenId=o.Id;r.Notas=d.Notas;r.Categoria=d.Tipo;} if(o.RequiereHospitalizacion)AgregarRegistro("hospital",o.PacienteId,"Ingreso desde anamnesis",o.Medico).OrdenId=o.Id; if(o.RequiereCirugia)AgregarRegistro("cirugias",o.PacienteId,"Cirugía solicitada",o.Medico).OrdenId=o.Id; if(o.ProximoControl is DateTime control)AgregarRegistro("recordatorios",o.PacienteId,"Próximo control",o.Medico).Fecha=control;Aviso("Anamnesis guardada. Disponible en historial y pre-facturación.");}Registrar("Atención guardada "+Folio(o.Id));CerrarAtencion();}
-    private Registro AgregarRegistro(string id,int paciente,string detalle,string responsable,decimal valor=0,int cantidad=1){var l=Registros(id);var r=new Registro(){Id=Siguiente(l.Select(r=>r.Id)),PacienteId=paciente,Detalle=detalle,Responsable=responsable,Estado=Modulos.First(m=>m.Id==id).Inicial,Valor=valor,Cantidad=cantidad};l.Add(r);return r;}
+    private void GuardarAtencion(){if(Seleccionada is not { } o||o.Estado=="Finalizada")return;if(o.Estado=="Triaje"){if(o.Procedimiento){o.Estado="Finalizada";AgregarRegistro("prefactura",o.PacienteId,"Procedimiento "+Folio(o.Id),"Caja Demo",25).OrdenId=o.Id;Aviso("Procedimiento finalizado y enviado a pre-facturación.");}else{o.FinTriaje=DateTime.Now;o.Estado="Consulta";Aviso("Triaje finalizado. La orden pasó a anamnesis.");}}else{if(string.IsNullOrWhiteSpace(o.Motivo)||string.IsNullOrWhiteSpace(o.TipoConsulta)){Error="Completa el motivo y tipo de consulta.";Tab=1;return;}if(string.IsNullOrWhiteSpace(o.Diagnostico)){Error="Registra el diagnóstico antes de finalizar.";Tab=2;return;}o.Estado="Finalizada";AgregarRegistro("prefactura",o.PacienteId,"Consulta "+Folio(o.Id),"Caja Demo",25).OrdenId=o.Id; foreach(var d in o.Detalles){var modulo=d.Tipo switch {"Receta"=>"recetas","Laboratorio"=>"laboratorio","Imagenología"=>"laboratorio","Fisioterapia"=>"laboratorio","Aplicado"=>"prefactura",_=>"vacunas"}; if(d.Tipo=="Aplicado")continue;var r=AgregarRegistro(modulo,o.PacienteId,d.Nombre,o.Medico,cantidad:d.Cantidad);r.OrdenId=o.Id;r.Notas=d.Notas;r.Categoria=d.Tipo;} if(o.RequiereHospitalizacion)AgregarRegistro("hospital",o.PacienteId,"Ingreso desde anamnesis",o.Medico).OrdenId=o.Id; if(o.RequiereCirugia)AgregarRegistro("cirugias",o.PacienteId,"Cirugía solicitada",o.Medico).OrdenId=o.Id; if(o.ProximoControl is DateTime control)AgregarRegistro("recordatorios",o.PacienteId,"Próximo control",o.Medico).Fecha=control;Aviso("Anamnesis guardada. Disponible en historial y pre-facturación.");}Registrar("Atención guardada "+Folio(o.Id));CerrarAtencion();}
+    private Registro AgregarRegistro(string id,int paciente,string detalle,string responsable,decimal valor=0,decimal cantidad=1){var l=Registros(id);var r=new Registro(){Id=Siguiente(l.Select(r=>r.Id)),PacienteId=paciente,Detalle=detalle,Responsable=responsable,Estado=Modulos.First(m=>m.Id==id).Inicial,Valor=valor,Cantidad=cantidad};l.Add(r);return r;}
     private void NuevoRegistro(Modulo m,Registro? r=null){EditRegistro=r is null?new(){PacienteId=m.Paciente?Pacientes.FirstOrDefault()?.Id??0:0,Estado=m.Inicial,Categoria=m.Id is "laboratorio" or "resultados"?"Laboratorio":"Control"}:r with { };Modal="registro";Error="";}
     private void GuardarRegistro(){var m=ModuloActual;if(m is null||m.SoloLectura)return;if(string.IsNullOrWhiteSpace(EditRegistro.Detalle)|| (m.Paciente&&!Pacientes.Any(p=>p.Id==EditRegistro.PacienteId)) || EditRegistro.Valor<0 || EditRegistro.Cantidad<1){Error="Completa los datos requeridos.";return;}var l=Registros(m.Id);var idx=l.FindIndex(r=>r.Id==EditRegistro.Id);if(idx>=0)l[idx]=EditRegistro;else{EditRegistro.Id=Siguiente(l.Select(r=>r.Id));l.Add(EditRegistro);}Registrar(m.NombreRegistro+" guardado");CerrarModal();Aviso("Registro guardado correctamente.");}
     private void EjecutarAccion(Modulo m,Registro r) {
@@ -283,7 +365,7 @@ public partial class DemoVeterinaria
         if(m.Id is "farmacia" or "compras" or "movimientos") {
             var p=Productos.FirstOrDefault(p=>string.Equals(p.Nombre,r.Detalle,StringComparison.OrdinalIgnoreCase));
             if(p is null){Error="Selecciona un producto registrado en inventario (edita el registro).";return;}
-            int cambio=m.Id=="farmacia"|| (m.Id=="movimientos" && r.Responsable.Equals("Salida",StringComparison.OrdinalIgnoreCase))?-r.Cantidad:r.Cantidad;
+            decimal cambio=m.Id=="farmacia"|| (m.Id=="movimientos" && r.Responsable.Equals("Salida",StringComparison.OrdinalIgnoreCase))?-r.Cantidad:r.Cantidad;
             if(m.Id=="movimientos" && !r.Responsable.Equals("Salida",StringComparison.OrdinalIgnoreCase)&&!r.Responsable.Equals("Entrada",StringComparison.OrdinalIgnoreCase)){Error="El tipo debe ser Entrada o Salida.";return;}
             if(p.Stock+cambio<0){Error="Existencias insuficientes.";return;}p.Stock+=cambio;
             if(m.Id!="movimientos"){var mov=AgregarRegistro("movimientos",0,p.Nombre,cambio<0?"Salida":"Entrada",cantidad:r.Cantidad);mov.Estado="Aplicado";}
@@ -303,6 +385,26 @@ public partial class DemoVeterinaria
     private IEnumerable<DateTime> HorariosCita => Enumerable.Range(0,16).Select(i=>EditCita.Fecha.Date.AddHours(9).AddMinutes(i*30)).Where(h=>!Citas.Any(c=>c.Id!=EditCita.Id && c.Estado!="Cancelada" && c.Fecha.Date==EditCita.Fecha.Date && c.Medico==EditCita.Medico && c.Hora.TimeOfDay==h.TimeOfDay));
     private void ConfirmarCita(CitaDemo c){ if(c.Estado!="Agendada")return;c.Estado="Confirmada";Registrar("Cita confirmada "+Folio(c.Id));Aviso("Cita confirmada."); }
     private void VerResumen(PacienteDemo p){ResumenPaciente=p;TabResumen=0;Modal="resumen";Error="";}
+    private void AgregarRecetaDemo(OrdenDemo o)
+    {
+        if(string.IsNullOrWhiteSpace(MedicamentoDemo)||CantidadRecetaDemo<=0){Error="Registra el medicamento y la cantidad.";return;}
+        o.Detalles.Add(new("Receta",MedicamentoDemo.Trim(),CantidadRecetaDemo,PosologiaDemo));MedicamentoDemo=PosologiaDemo="";CantidadRecetaDemo=1;Error="";
+    }
+    private void AgregarServicioDemo(OrdenDemo o)
+    {
+        if(string.IsNullOrWhiteSpace(ServicioDemo)){Error="Selecciona el servicio.";return;}
+        o.Detalles.Add(new(CategoriaServicioDemo,ServicioDemo,1,PrioridadServicioDemo+" · "+ObservacionServicioDemo));ServicioDemo=ObservacionServicioDemo="";Error="";
+    }
+    private void AgregarInsumoConsultaDemo(OrdenDemo o)
+    {
+        if(!int.TryParse(InsumoDemo,out int id)||CantidadInsumoDemo<=0){Error="Selecciona un insumo y la cantidad.";return;}
+        var producto=Productos.FirstOrDefault(x=>x.Id==id);
+        if(producto is null||producto.Stock<CantidadInsumoDemo){Error="Stock insuficiente.";return;}
+        producto.Stock-=CantidadInsumoDemo;
+        var mov=AgregarRegistro("movimientos",0,producto.Nombre,"Salida",cantidad:CantidadInsumoDemo);mov.Estado="Aplicado";
+        var pre=AgregarRegistro("prefactura",o.PacienteId,producto.Nombre,"Consulta",valor:producto.Precio*CantidadInsumoDemo,cantidad:CantidadInsumoDemo);pre.OrdenId=o.Id;
+        o.Detalles.Add(new("Aplicado",producto.Nombre,CantidadInsumoDemo,ViaDemo));InsumoDemo=ViaDemo="";CantidadInsumoDemo=1;Error="";
+    }
     private void AgregarDetalle(OrdenDemo o){if(string.IsNullOrWhiteSpace(NombreDetalle)||CantidadDetalle<1){Error="Selecciona el producto o registra el examen.";return;}o.Detalles.Add(new(TipoDetalle,NombreDetalle,CantidadDetalle,NotasDetalle));NombreDetalle=NotasDetalle="";CantidadDetalle=1;Error="";}
     private async Task DesplazarAsync(){var id=DesplazarA;DesplazarA=null;if(id is null)return;try { await JS.InvokeVoidAsync("hosvetIrAAtencion",id); } catch(JSDisconnectedException){} catch(JSException){} }
     protected override Task OnAfterRenderAsync(bool firstRender)=>DesplazarAsync();
