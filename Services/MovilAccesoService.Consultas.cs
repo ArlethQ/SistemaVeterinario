@@ -70,7 +70,7 @@ public sealed partial class MovilAccesoService
         """, ParametrosMovil(a,nhcl));
 
     public Task<List<Dictionary<string, object?>>> MedicamentosAsync(AlcanceMovil a, int nhcl) => FilasMovilAsync($"""
-        SELECT m.sec AS id, COALESCE(NULLIF(RTRIM(m.med_otroMedicamento),''),NULLIF(RTRIM(p.NOMBRE COLLATE DATABASE_DEFAULT),''),'Medicamento') AS nombre,
+        SELECT m.sec AS id, COALESCE(NULLIF(RTRIM(CAST(m.med_otroMedicamento AS NVARCHAR(MAX))),''),NULLIF(RTRIM(p.NOMBRE COLLATE DATABASE_DEFAULT),''),'Medicamento') AS nombre,
           CAST(ISNULL(m.med_cantidad,0) AS decimal(18,4)) AS cantidad, ISNULL(CONVERT(nvarchar(max),m.med_indicaciones),'') AS indicaciones,
           ISNULL(CONVERT(nvarchar(max),m.med_observaciones),'') AS observaciones, ISNULL(CONVERT(varchar(10),m.med_fecha,23),'') AS fecha,
           RTRIM(ISNULL(u.user_nombre,'')) AS medico
@@ -100,13 +100,13 @@ public sealed partial class MovilAccesoService
         """, ParametrosMovil(a,nhcl));
 
     private const string CitaEstadoSql = """
-        CASE WHEN ISNULL(c.ci_estado,'A')='I' OR UPPER(ISNULL(c.ci_estadocita,'')) LIKE 'CANCEL%' OR c.ci_estadocita='X' THEN 'X'
-             WHEN UPPER(ISNULL(c.ci_estadocita,'')) LIKE 'CONFIRM%' OR c.ci_estadocita='C' THEN 'C'
-             WHEN UPPER(ISNULL(c.ci_estadocita,'')) LIKE 'ATEND%' OR c.ci_estadocita='A' THEN 'A' ELSE 'N' END
+        CASE WHEN ISNULL(CAST(c.ci_estado AS NVARCHAR(20)),'A')='I' OR UPPER(ISNULL(CAST(c.ci_estadocita AS NVARCHAR(50)),'')) LIKE 'CANCEL%' OR CAST(c.ci_estadocita AS NVARCHAR(50))='X' THEN 'X'
+             WHEN UPPER(ISNULL(CAST(c.ci_estadocita AS NVARCHAR(50)),'')) LIKE 'CONFIRM%' OR CAST(c.ci_estadocita AS NVARCHAR(50))='C' THEN 'C'
+             WHEN UPPER(ISNULL(CAST(c.ci_estadocita AS NVARCHAR(50)),'')) LIKE 'ATEND%' OR CAST(c.ci_estadocita AS NVARCHAR(50))='A' THEN 'A' ELSE 'N' END
         """;
 
     public Task<List<Dictionary<string, object?>>> CitasMovilAsync(AlcanceMovil a,int nhcl) => FilasMovilAsync($"""
-        SELECT c.ci_id AS id,CONVERT(varchar(10),c.ci_fecha,23) AS fecha,LEFT(RTRIM(ISNULL(c.ci_hora,'')),5) AS hora,
+        SELECT c.ci_id AS id,CONVERT(varchar(10),c.ci_fecha,23) AS fecha,LEFT(RTRIM(ISNULL(CAST(c.ci_hora AS NVARCHAR(50)),'')),5) AS hora,
           estado.valor AS estado,CASE estado.valor WHEN 'X' THEN 'Cancelada' WHEN 'C' THEN 'Confirmada' WHEN 'A' THEN 'Atendida' ELSE 'Pendiente' END AS estadoTexto,
           CASE TRY_CONVERT(int,c.ci_tipoConsulta) WHEN 3 THEN 'Cirugía' WHEN 4 THEN 'Control' ELSE 'Consulta' END AS tipo,
           RTRIM(ISNULL(CONVERT(nvarchar(max),c.ci_observacion),N'')) AS observacion,RTRIM(ISNULL(u.user_nombre,'')) AS medico,
@@ -117,7 +117,7 @@ public sealed partial class MovilAccesoService
         LEFT JOIN dbo.vt_especialidades e ON e.es_id=u.user_esp_numero
         CROSS APPLY(VALUES({CitaEstadoSql})) estado(valor)
         WHERE c.ci_nhcl=@Nhcl AND (c.idEmpresa=@IdEmpresa OR c.idEmpresa IS NULL)
-        ORDER BY c.ci_fecha DESC,c.ci_hora DESC
+        ORDER BY c.ci_fecha DESC,c.ci_id DESC
         """,ParametrosMovil(a,nhcl));
 
     public Task<List<Dictionary<string, object?>>> RecordatoriosMovilAsync(AlcanceMovil a,int nhcl) => FilasMovilAsync($"""
@@ -185,7 +185,7 @@ public sealed partial class MovilAccesoService
               {filtroInicio} {filtroFin}
             """,args);
         var ocupados=await db.QueryAsync<string>($"""
-            SELECT RTRIM(c.ci_hora) FROM dbo.vt_citas c JOIN dbo.vt_localidades l ON l.loc_id=c.ci_localidad AND l.idEmpresa=@IdEmpresa
+            SELECT RTRIM(CAST(c.ci_hora AS NVARCHAR(50))) FROM dbo.vt_citas c JOIN dbo.vt_localidades l ON l.loc_id=c.ci_localidad AND l.idEmpresa=@IdEmpresa
             WHERE c.ci_usuario=@IdMedico AND c.ci_fecha>=@Fecha AND c.ci_fecha<DATEADD(day,1,@Fecha) AND (c.idEmpresa=@IdEmpresa OR c.idEmpresa IS NULL)
               AND ({CitaEstadoSql})<>'X'
             """,args);

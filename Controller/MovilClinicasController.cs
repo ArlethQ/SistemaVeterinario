@@ -11,6 +11,7 @@ namespace HosvetKardex.Web.Controller;
 public sealed class MovilClinicasController(MovilAccesoService movilAcceso, IWebHostEnvironment entorno) : ControllerBase
 {
     public sealed record RespuestaInvitacion(bool Aceptar);
+    public sealed record EstadoCitaMovilRequest(bool Confirmar);
 
     [HttpGet]
     public async Task<IActionResult> Listar()

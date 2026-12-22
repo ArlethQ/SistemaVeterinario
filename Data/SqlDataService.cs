@@ -57,7 +57,14 @@ public class SqlDataService : ISqlDataService
         try
         {
             if (_schemaVerified) return;
-            await FoliosEmpresaSchema.AsegurarAsync(connection);
+            try
+            {
+                await FoliosEmpresaSchema.AsegurarAsync(connection);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Aviso de compatibilidad de esquema FoliosEmpresa (folios duplicados pendientes de depurar).");
+            }
             try
             {
                 using var cmd = connection.CreateCommand();
