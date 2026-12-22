@@ -320,7 +320,11 @@ public class ConsultaExternaService : IConsultaExternaService
 
             dto.IndicacionesGeneralesReceta = await ObtenerIndicacionesGeneralesAsync(idOrden);
 
-            if (string.IsNullOrWhiteSpace(dto.MedTipoConsulta) ||
+            if (await EsOrdenControlAsync(idOrden))
+            {
+                dto.MedTipoConsulta = EFactCatalogService.NombreControlRevisionDefault;
+            }
+            else if (string.IsNullOrWhiteSpace(dto.MedTipoConsulta) ||
                 string.Equals(dto.MedTipoConsulta.Trim(), "Consulta Externa", StringComparison.OrdinalIgnoreCase))
             {
                 dto.MedTipoConsulta = await ResolverTipoConsultaPredeterminadoOrdenAsync(idOrden);
@@ -382,6 +386,11 @@ public class ConsultaExternaService : IConsultaExternaService
             return [];
         }
     }
+
+    private async Task<bool> EsOrdenControlAsync(int idOrden) =>
+        idOrden > 0 && await _db.ExecuteScalarAsync<int?>(
+            "SELECT ordenAten_tipoConsulta FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @IdOrden",
+            new { IdOrden = idOrden }) == 4;
 
     private sealed class OrdenTipoConsultaInfo
     {
@@ -604,6 +613,10 @@ public class ConsultaExternaService : IConsultaExternaService
                         THROW 50001, 'La orden ya no permite editar la anamnesis (fuera de las 24 horas posteriores al cierre o no asignada al mÃ©dico).', 1;
                     """, new { dto.MedOrden, dto.MedNhcl, EsAdmin = _session.TipoUser == 1 ? 1 : 0, IdUsuarioSesion = _session.IdUser }));
             }
+
+            // En Control / Revisión el tipo lo define la orden: no se cambia desde la ficha.
+            if (await EsOrdenControlAsync(dto.MedOrden))
+                dto.MedTipoConsulta = EFactCatalogService.NombreControlRevisionDefault;
 
             var existeSec = await _db.ExecuteScalarAsync<int?>(
                 "SELECT TOP 1 sec FROM vt_fichamedica WHERE med_orden = @MedOrden AND med_nhcl = @MedNhcl ORDER BY sec DESC",

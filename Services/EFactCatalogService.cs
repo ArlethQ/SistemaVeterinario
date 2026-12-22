@@ -79,6 +79,14 @@ public sealed class EFactCatalogService(
     public const string NombreRecuperacionDefault = "RECUPERACION (POR HORA)";
     public const decimal PrecioRecuperacionDefault = 0.00m;
 
+    /// <summary>Precio que rige cuando la empresa no configuró uno propio.</summary>
+    public static decimal PrecioInicial(int codigo) => codigo switch
+    {
+        CodigoHospitalizacionDefault => PrecioHospitalizacionDefault,
+        CodigoRecuperacionDefault => PrecioRecuperacionDefault,
+        _ => ConsultasPredeterminadas.FirstOrDefault(c => c.Codigo == codigo).PrecioDefault
+    };
+
     public async Task<List<ServicioCompartidoDto>> ObtenerHospitalizacionDefaultAsync()
     {
         var empresa = await ObtenerEmpresaAsync();
