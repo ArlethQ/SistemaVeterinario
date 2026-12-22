@@ -63,11 +63,7 @@ public sealed partial class MovilAccesoService
         SELECT v.vacuna_id AS id, COALESCE(NULLIF(RTRIM(p.NOMBRE COLLATE DATABASE_DEFAULT),''),RTRIM(ISNULL(v.vacuna_tipo,'Desparasitación'))) AS nombre,
           RTRIM(ISNULL(v.vacuna_tipo,'')) AS tipo, ISNULL(CONVERT(varchar(10),v.vacuna_fecha,23),'') AS fecha,
           ISNULL(CONVERT(varchar(10),v.vacuna_revacunacion,23),'') AS proximaFecha,
-<<<<<<< HEAD
-          RTRIM(ISNULL(u.user_nombre,'')) AS medico, RTRIM(ISNULL(CAST(v.vacuna_observacion AS NVARCHAR(MAX)),'')) AS observacion
-=======
           RTRIM(ISNULL(u.user_nombre,'')) AS medico, RTRIM(ISNULL(CONVERT(nvarchar(max),v.vacuna_observacion),N'')) AS observacion
->>>>>>> 2fc82c032e1344684fdb18a2512765a8ae298496
         {VacunasConsultaSql}
         WHERE {OrdenMovilSql} AND ISNULL(v.vacuna_estado,'A')='A' AND {TipoDesparasitacion}
         ORDER BY v.vacuna_fecha DESC,v.vacuna_id DESC
@@ -112,13 +108,8 @@ public sealed partial class MovilAccesoService
     public Task<List<Dictionary<string, object?>>> CitasMovilAsync(AlcanceMovil a,int nhcl) => FilasMovilAsync($"""
         SELECT c.ci_id AS id,CONVERT(varchar(10),c.ci_fecha,23) AS fecha,LEFT(RTRIM(ISNULL(CAST(c.ci_hora AS NVARCHAR(50)),'')),5) AS hora,
           estado.valor AS estado,CASE estado.valor WHEN 'X' THEN 'Cancelada' WHEN 'C' THEN 'Confirmada' WHEN 'A' THEN 'Atendida' ELSE 'Pendiente' END AS estadoTexto,
-<<<<<<< HEAD
-          CASE c.ci_tipoConsulta WHEN 3 THEN 'Cirugía' WHEN 4 THEN 'Control' ELSE 'Consulta' END AS tipo,
-          RTRIM(ISNULL(CAST(c.ci_observacion AS NVARCHAR(MAX)),'')) AS observacion,RTRIM(ISNULL(u.user_nombre,'')) AS medico,
-=======
           CASE TRY_CONVERT(int,c.ci_tipoConsulta) WHEN 3 THEN 'Cirugía' WHEN 4 THEN 'Control' ELSE 'Consulta' END AS tipo,
           RTRIM(ISNULL(CONVERT(nvarchar(max),c.ci_observacion),N'')) AS observacion,RTRIM(ISNULL(u.user_nombre,'')) AS medico,
->>>>>>> 2fc82c032e1344684fdb18a2512765a8ae298496
           RTRIM(ISNULL(e.es_descripcion,'')) AS especialidad,RTRIM(ISNULL(l.loc_descripcion,'')) AS localidad,
           c.ci_localidad AS idLocalidad,ISNULL(c.ci_usuario,0) AS idMedico
         FROM dbo.vt_citas c JOIN dbo.vt_localidades l ON l.loc_id=c.ci_localidad AND l.idEmpresa=@IdEmpresa
@@ -133,11 +124,7 @@ public sealed partial class MovilAccesoService
         SELECT v.vacuna_id AS id,CONVERT(varchar(10),v.vacuna_revacunacion,23) AS fecha,
           COALESCE(NULLIF(RTRIM(p.NOMBRE COLLATE DATABASE_DEFAULT),''),RTRIM(ISNULL(v.vacuna_tipo,'Vacunación'))) AS titulo,
           RTRIM(ISNULL(v.vacuna_tipo,'Vacunación')) AS tipo,RTRIM(ISNULL(u.user_nombre,'')) AS medico,
-<<<<<<< HEAD
-          RTRIM(ISNULL(CAST(v.vacuna_observacion AS NVARCHAR(MAX)),'')) AS observacion
-=======
           RTRIM(ISNULL(CONVERT(nvarchar(max),v.vacuna_observacion),N'')) AS observacion
->>>>>>> 2fc82c032e1344684fdb18a2512765a8ae298496
         {VacunasConsultaSql}
         WHERE {OrdenMovilSql} AND ISNULL(v.vacuna_estado,'A')='A' AND v.vacuna_revacunacion>=CAST(DATEADD(hour,-5,SYSUTCDATETIME()) AS date)
           AND NOT EXISTS(SELECT 1 FROM dbo.vt_vacunas x WHERE x.vacuna_nhcl=v.vacuna_nhcl AND x.vacuna_idprod=v.vacuna_idprod
@@ -198,13 +185,8 @@ public sealed partial class MovilAccesoService
               {filtroInicio} {filtroFin}
             """,args);
         var ocupados=await db.QueryAsync<string>($"""
-<<<<<<< HEAD
             SELECT RTRIM(CAST(c.ci_hora AS NVARCHAR(50))) FROM dbo.vt_citas c JOIN dbo.vt_localidades l ON l.loc_id=c.ci_localidad AND l.idEmpresa=@IdEmpresa
-            WHERE c.ci_usuario=@IdMedico AND CAST(c.ci_fecha AS date)=@Fecha AND (c.idEmpresa=@IdEmpresa OR c.idEmpresa IS NULL)
-=======
-            SELECT RTRIM(c.ci_hora) FROM dbo.vt_citas c JOIN dbo.vt_localidades l ON l.loc_id=c.ci_localidad AND l.idEmpresa=@IdEmpresa
             WHERE c.ci_usuario=@IdMedico AND c.ci_fecha>=@Fecha AND c.ci_fecha<DATEADD(day,1,@Fecha) AND (c.idEmpresa=@IdEmpresa OR c.idEmpresa IS NULL)
->>>>>>> 2fc82c032e1344684fdb18a2512765a8ae298496
               AND ({CitaEstadoSql})<>'X'
             """,args);
         var bloqueos=new List<BloqueMovil>();
