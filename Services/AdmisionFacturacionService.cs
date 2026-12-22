@@ -66,6 +66,7 @@ public interface IAdmisionFacturacionService
     Task<List<ItemOrdenParaFacturaDto>> ObtenerItemsParaFacturaOrdenAsync(int idOrden, int idLocalidad);
     Task<string?> ValidarCierreParaFacturarAsync(OrdenProformaResumenDto orden);
     Task<bool> MarcarOrdenFacturadaAsync(int idOrden, string numeroFactura);
+    Task<bool> CerrarOrdenSinFacturarAsync(int idOrden, string motivo = "SIN-FACTURA");
     Task<(ItemFacturableProformaDto? Cargo, string Mensaje)> AgregarCargoProformaManualAsync(ItemFacturableProformaDto cargo);
     Task<(bool Exito, string NumeroProforma, string Mensaje)> EmitirProformaAsync(int idOrden, List<ItemFacturableProformaDto> itemsSeleccionados, int idUsuario);
 
@@ -1618,6 +1619,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 ISNULL(u.user_nombre, '') AS Medico,
                 CAST(ISNULL(o.ordenAten_triajeMedico, CASE WHEN o.ordenAten_esp_numero > 0 THEN 1 ELSE 0 END) AS BIT) AS TriajeMedico,
                 CAST(ISNULL(o.ordenAten_esProcedimiento,0) AS BIT) AS EsProcedimiento,
+                ISNULL(o.ordenAten_tipoConsulta, 0) AS TipoConsulta,
                 o.ordenAten_idEnfermero AS IdEnfermero,
                 ISNULL(enf.user_nombre,'') AS Enfermero,
                 o.ordenAten_fecha AS Fecha,
@@ -1723,6 +1725,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                    ISNULL(u.user_nombre, 'Médico') AS Medico,
                    ISNULL(o.ordenAten_estado, 'A') AS Estado,
                    CAST(ISNULL(o.ordenAten_esProcedimiento, 0) AS bit) AS EsProcedimiento,
+                ISNULL(o.ordenAten_tipoConsulta, 0) AS TipoConsulta,
                    CAST(CASE
                        WHEN ISNULL(o.ordenAten_estado, 'A') IN ('A', 'E') THEN 1
                        WHEN ISNULL(o.ordenAten_estado, 'A') = 'T'
@@ -2226,6 +2229,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                    ) THEN 1 ELSE 0 END AS bit) AS PuedeAbrirCola,
                    ISNULL(o.ordenAten_estado, 'A') AS Estado,
                    CAST(ISNULL(o.ordenAten_esProcedimiento, 0) AS bit) AS EsProcedimiento,
+                ISNULL(o.ordenAten_tipoConsulta, 0) AS TipoConsulta,
                    fases.InicioTriaje,
                    fases.FinTriaje,
                    CASE
@@ -3090,6 +3094,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             """;
         string columnasOrden = $@"
                 o.ordenAten_id AS IdOrden,
+                ISNULL(o.ordenAten_tipoConsulta, 0) AS TipoConsulta,
                 CAST(COALESCE(ing.ReqHospOverride, CAST(ISNULL(f.med_requiereHospitalizacion, 0) AS bit), 0) AS bit) AS RequiereHospitalizacion,
                 CAST(COALESCE(
                     ing.ReqCirOverride,
@@ -3137,6 +3142,26 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 ORDER BY f.sec DESC
             ) f
             {ingApplySql}";
+        string filtroControlConCargos = $@"
+                  AND (
+                      ISNULL(o.ordenAten_tipoConsulta, 0) <> 4
+                      OR EXISTS (SELECT 1 FROM dbo.vt_procedimientos p WHERE p.proc_idOrden = o.ordenAten_id AND UPPER(LTRIM(RTRIM(ISNULL(p.proc_estado, '')))) NOT IN ('ANULADO', 'ELIMINADO', 'CANCELADO'))
+                      OR EXISTS (SELECT 1 FROM dbo.vt_vacunas v WHERE v.vacuna_orden = o.ordenAten_id AND ISNULL(v.vacuna_estado, 'A') = 'A' AND ISNULL(v.vacuna_idprod, 0) > 0)
+                      OR EXISTS (SELECT 1 FROM dbo.vt_medicinas m WHERE m.med_id_orden = o.ordenAten_id AND (
+                            (LTRIM(RTRIM(ISNULL(m.med_tipo, ''))) = 'C' AND CAST(ISNULL(m.med_cantidad, 0) AS decimal(18,4)) > 0)
+                            OR (ISNULL(NULLIF(LTRIM(RTRIM(m.med_tipo)), ''), 'M') <> 'C'
+                                AND ISNULL(NULLIF(LTRIM(RTRIM(m.med_estado)), ''), 'Por Entregar') IN ('Por Entregar', 'Por Facturar')
+                                AND (CAST(ISNULL(m.med_cantidad1, 0) AS decimal(18,4)) > 0 OR CAST(ISNULL(m.med_cantidad, 0) AS decimal(18,4)) > 0))))
+                      OR EXISTS (SELECT 1 FROM dbo.vt_labOrdenes l WHERE l.labO_id_orden = o.ordenAten_id AND UPPER(LTRIM(RTRIM(ISNULL(l.labO_estado, '')))) NOT IN ('ANULADO', 'ELIMINADO', 'CANCELADO'))
+                      OR EXISTS (SELECT 1 FROM dbo.vt_rxOrdenes r WHERE r.rxO_id_orden = o.ordenAten_id AND UPPER(LTRIM(RTRIM(ISNULL(r.rxO_estado, '')))) NOT IN ('ANULADO', 'ELIMINADO', 'CANCELADO'))
+                      OR EXISTS (SELECT 1 FROM dbo.vt_fisioterapia_ordenes fi WHERE fi.fisioO_id_orden = o.ordenAten_id AND ISNULL(fi.fisioO_estado, 'A') = 'A')
+                      OR EXISTS (SELECT 1 FROM dbo.hvt_cabMonitoreoMedBC hm WHERE hm.ordenId = o.ordenAten_id AND hm.modulo = 'Monitoreo' AND ISNULL(hm.estado, 'A') = 'A' AND hm.grupo IN ('ENTREGADO', 'PENDIENTE'))
+                      OR EXISTS (SELECT 1 FROM dbo.vt_proformaCargosManuales cm WHERE cm.IdOrden = o.ordenAten_id)
+                      OR EXISTS (SELECT 1 FROM dbo.vt_fichamedica fm WHERE fm.med_orden = o.ordenAten_id AND ISNULL(fm.med_requiereHospitalizacion, 0) = 1)
+                      OR EXISTS (SELECT 1 FROM dbo.hvt_ingresoHospitalizacion hi WHERE hi.idOrden = o.ordenAten_id AND ISNULL(hi.estado, 'A') = 'A')
+                      OR EXISTS (SELECT 1 FROM dbo.CONSULTA_PRECIO_EMPRESA cpe WHERE cpe.IdEmpresa = COALESCE(o.idEmpresa, (SELECT TOP 1 l.idEmpresa FROM dbo.vt_localidades l WHERE l.loc_id = o.ordenAten_idlocalidad)) AND UPPER(LTRIM(RTRIM(cpe.NombreConsulta))) = N'CONTROL / REVISION' AND ISNULL(cpe.Precio, 0) > 0)
+                      {(colsCir.Contains("id_orden") ? "OR EXISTS (SELECT 1 FROM dbo.qvt_calendario_cirugias q WHERE q.id_orden = o.ordenAten_id AND q.estado = 'A')" : string.Empty)}
+                  )";
         string sqlOrden = esColaFactura
             ? $@"
             WITH Cola AS (
@@ -3145,6 +3170,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 WHERE (o.ordenAten_estado IN ('A', 'E', 'T') OR o.ordenAten_estado IS NULL)
                   AND {AlcanceOrden}
                   AND {exprNoFacturada} = 0
+                  {filtroControlConCargos}
                 ORDER BY {ordenColaFactura}
             )
             SELECT {columnasOrden}
@@ -3844,6 +3870,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 o.ordenAten_nhcl AS Nhcl,
                 ISNULL(NULLIF(o.ordenAten_idlocalidad, 0), 1) AS IdLocalidad,
                 CAST(ISNULL(o.ordenAten_esProcedimiento, 0) AS bit) AS EsProcedimiento,
+                ISNULL(o.ordenAten_tipoConsulta, 0) AS TipoConsulta,
                 ISNULL(o.ordenAten_esp_numero, 0) AS IdEspecialidad,
                 RTRIM(ISNULL(e.es_codigo, '')) AS CodigoEspecialidad,
                 RTRIM(ISNULL(e.es_descripcion, '')) AS Especialidad,
@@ -3879,7 +3906,38 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                         THEN 1 ELSE 0 END AS bit)
             """, new { IdOrden = idOrden });
 
-        if (!esCitaCirugiaSinSoap)
+        if (!esCitaCirugiaSinSoap && header.TipoConsulta == 4)
+        {
+            var precioControl = await _db.QueryFirstOrDefaultAsync<decimal?>(
+                """
+                SELECT TOP (1) cpe.Precio
+                FROM dbo.CONSULTA_PRECIO_EMPRESA cpe WITH (NOLOCK)
+                WHERE cpe.IdEmpresa = @IdEmpresaOrden
+                  AND UPPER(LTRIM(RTRIM(cpe.NombreConsulta))) = @NombreControl;
+                """,
+                new { IdEmpresaOrden = idEmpresaOrden, NombreControl = EFactCatalogService.NombreControlRevisionDefault })
+                ?? EFactCatalogService.PrecioControlRevisionDefault;
+
+            if (precioControl > 0m)
+            {
+                var folioOrdenCtrl = await _folios.MostrarAsync("ORDEN", idOrden);
+                resultado.Add(new ItemOrdenParaFacturaDto
+                {
+                    Origen = "CONSULTA",
+                    SecOrigen = idOrden,
+                    CodProducto = 0,
+                    CodPrincipal = "CTRL",
+                    CodAuxiliar = string.Empty,
+                    Descripcion = EFactCatalogService.NombreControlRevisionDefault,
+                    Detalle = $"Orden #{folioOrdenCtrl} · Control / Revisión",
+                    Cantidad = 1m,
+                    PrecioUnitario = precioControl,
+                    TarifaIva = 0m,
+                    CodigoImpuestoSri = "2"
+                });
+            }
+        }
+        else if (!esCitaCirugiaSinSoap)
         {
             string tipoConsultaObjetivo;
             decimal precioFallback;
@@ -3951,19 +4009,19 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     """, new { IdUsuario = idUsuarioCatalogo, IdEmpresaOrden = idEmpresaOrden });
             }
 
-            if (prodConsulta is not null)
+            var precioEmpresa = await _db.QueryFirstOrDefaultAsync<decimal?>(
+                """
+                SELECT TOP (1) cpe.Precio
+                FROM dbo.CONSULTA_PRECIO_EMPRESA cpe WITH (NOLOCK)
+                WHERE cpe.IdEmpresa = @IdEmpresaOrden
+                  AND UPPER(LTRIM(RTRIM(cpe.NombreConsulta))) = UPPER(LTRIM(RTRIM(@NombreConsulta)));
+                """,
+                new { IdEmpresaOrden = idEmpresaOrden, NombreConsulta = tipoConsultaObjetivo });
+            if (precioEmpresa.HasValue)
             {
-                var precioEmpresa = await _db.QueryFirstOrDefaultAsync<decimal?>(
-                    """
-                    SELECT TOP (1) cpe.Precio
-                    FROM dbo.CONSULTA_PRECIO_EMPRESA cpe
-                    CROSS JOIN (SELECT idEmpresa FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @IdOrden) o
-                    WHERE cpe.IdEmpresa = o.idEmpresa
-                      AND UPPER(LTRIM(RTRIM(cpe.NombreConsulta))) = UPPER(LTRIM(RTRIM(@NombreConsulta)));
-                    """,
-                    new { IdOrden = header.IdOrden, NombreConsulta = tipoConsultaObjetivo });
-                if (precioEmpresa.HasValue)
+                if (prodConsulta is not null)
                     prodConsulta.PrecioUnitario = precioEmpresa.Value;
+                precioFallback = precioEmpresa.Value;
             }
 
             var descConsulta = !string.IsNullOrWhiteSpace(prodConsulta?.Descripcion)
@@ -3977,22 +4035,25 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 ? prodConsulta.PrecioUnitario
                 : precioFallback;
 
-            resultado.Add(new ItemOrdenParaFacturaDto
+            if (precioConsulta > 0m)
             {
-                Origen = "CONSULTA",
-                SecOrigen = idOrden,
-                CodProducto = prodConsulta?.CodProducto ?? 0,
-                CodPrincipal = !string.IsNullOrWhiteSpace(prodConsulta?.CodPrincipal) ? prodConsulta.CodPrincipal : "CONS",
-                CodAuxiliar = prodConsulta?.CodAuxiliar ?? string.Empty,
-                Descripcion = descConsulta,
-                Detalle = detalleConsulta,
-                Cantidad = 1m,
-                PrecioUnitario = precioConsulta,
-                TarifaIva = NormalizarTarifaIvaProducto(prodConsulta?.PorcentajeImpuestoRaw),
-                CodigoImpuestoSri = !string.IsNullOrWhiteSpace(prodConsulta?.CodigoImpuestoSri) ? prodConsulta.CodigoImpuestoSri : "2",
-                TipoProducto = prodConsulta?.TipoProducto,
-                SubtipoProducto = prodConsulta?.SubtipoProducto
-            });
+                resultado.Add(new ItemOrdenParaFacturaDto
+                {
+                    Origen = "CONSULTA",
+                    SecOrigen = idOrden,
+                    CodProducto = prodConsulta?.CodProducto ?? 0,
+                    CodPrincipal = !string.IsNullOrWhiteSpace(prodConsulta?.CodPrincipal) ? prodConsulta.CodPrincipal : "CONS",
+                    CodAuxiliar = prodConsulta?.CodAuxiliar ?? string.Empty,
+                    Descripcion = descConsulta,
+                    Detalle = detalleConsulta,
+                    Cantidad = 1m,
+                    PrecioUnitario = precioConsulta,
+                    TarifaIva = NormalizarTarifaIvaProducto(prodConsulta?.PorcentajeImpuestoRaw),
+                    CodigoImpuestoSri = !string.IsNullOrWhiteSpace(prodConsulta?.CodigoImpuestoSri) ? prodConsulta.CodigoImpuestoSri : "2",
+                    TipoProducto = prodConsulta?.TipoProducto,
+                    SubtipoProducto = prodConsulta?.SubtipoProducto
+                });
+            }
 
             var modalidadOrden = (await _db.ExecuteScalarAsync<string?>(
                 "SELECT TOP (1) NULLIF(LTRIM(RTRIM(ordenAten_modalidad)), '') FROM dbo.vt_ordenAtencion WITH (NOLOCK) WHERE ordenAten_id = @IdOrden;",
@@ -4362,6 +4423,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             });
         }
 
+        resultado.RemoveAll(i => i.PrecioUnitario <= 0m);
         return resultado;
     }
 
@@ -4407,6 +4469,12 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             3 => "Resuelva las salidas pendientes en Farmacia antes de emitir la factura.",
             _ => null
         };
+    }
+
+    public async Task<bool> CerrarOrdenSinFacturarAsync(int idOrden, string motivo = "SIN-FACTURA")
+    {
+        var etiqueta = string.IsNullOrWhiteSpace(motivo) ? "SIN-FACTURA" : motivo.Trim();
+        return await MarcarOrdenFacturadaAsync(idOrden, etiqueta);
     }
 
     public async Task<bool> MarcarOrdenFacturadaAsync(int idOrden, string numeroFactura)
@@ -4480,6 +4548,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         public int Nhcl { get; set; }
         public int IdLocalidad { get; set; }
         public bool EsProcedimiento { get; set; }
+        public int TipoConsulta { get; set; }
         public int IdEspecialidad { get; set; }
         public string CodigoEspecialidad { get; set; } = string.Empty;
         public string Especialidad { get; set; } = string.Empty;

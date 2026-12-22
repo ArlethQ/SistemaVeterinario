@@ -18,6 +18,10 @@
 
 @if (_autorizado)
 {
+    @if (_menuAccionesId is not null)
+    {
+        <div class="row-menu-backdrop" @onclick="CerrarMenuAcciones"></div>
+    }
     <div class="container-fluid py-3 consulta-clinica">
         <EncabezadoVeterinario Titulo="@TituloSeccion" Icono="bi-grid-3x3-gap"
             Descripcion="Selecciona un catálogo para consultar y gestionar sus registros." />
@@ -262,7 +266,8 @@
                             <tbody>
                                 @if (Paginados.Any())
                                 {
-                                    @foreach (var x in Paginados)
+                                    var filasPagina = Paginados.Count();
+                                    foreach (var (x, indiceFila) in Paginados.Select((x, i) => (x, i)))
                                     {
                                         var item = x;
                                         <tr>
@@ -378,54 +383,55 @@
                                             <td class="text-end text-nowrap">
                                                 @if (_tipo == "productos")
                                                 {
-                                                    <div class="dropdown d-inline-block position-relative">
+                                                    @* Las últimas filas abren hacia arriba para que la tabla no corte el menú. *@
+                                                    <div class="row-actions-dropdown @(indiceFila >= 4 && indiceFila >= filasPagina - 3 ? "dropdown-open-up" : "")">
                                                         <button type="button"
-                                                                class="btn btn-sm btn-outline-primary dropdown-toggle py-0 px-2"
+                                                                class="btn btn-sm btn-outline-primary dropdown-toggle"
+                                                                aria-haspopup="menu" aria-expanded="@(_menuAccionesId == item.Id ? "true" : "false")"
                                                                 @onclick="() => ToggleMenuAcciones(item.Id)"
                                                                 @onclick:stopPropagation="true">
                                                             Acciones
                                                         </button>
                                                         @if (_menuAccionesId == item.Id)
                                                         {
-                                                            <div class="dropdown-menu dropdown-menu-end show shadow-sm py-1"
-                                                                 style="position: absolute; right: 0; top: 100%; z-index: 1050; min-width: 155px;">
-                                                                <button type="button" class="dropdown-item small py-1" @onclick="() => { CerrarMenuAcciones(); Ver(item); }">
-                                                                    <i class="bi bi-eye me-2 text-info"></i>Ver detalle
+                                                            <div class="action-dropdown-menu">
+                                                                <button type="button" class="action-dropdown-item item-view" @onclick="() => { CerrarMenuAcciones(); Ver(item); }">
+                                                                    <i class="bi bi-eye"></i>Ver detalle
                                                                 </button>
                                                                 @if (PuedeEditarCatalogo && !item.EsServicio)
                                                                 {
-                                                                    <button type="button" class="dropdown-item small py-1" @onclick='() => { CerrarMenuAcciones(); Nav.NavigateTo($"/contabilidad/inventarios/asignar-stock?productoId={item.Id}"); }'>
-                                                                        <i class="bi bi-box-seam me-2 text-success"></i>Asignar stock
+                                                                    <button type="button" class="action-dropdown-item item-xml" @onclick='() => { CerrarMenuAcciones(); Nav.NavigateTo($"/contabilidad/inventarios/asignar-stock?productoId={item.Id}"); }'>
+                                                                        <i class="bi bi-box-seam"></i>Asignar stock
                                                                     </button>
                                                                 }
                                                                 @if (EsCompartido(item))
                                                                 {
                                                                     @if (PuedeEditarCatalogo)
                                                                     {
-                                                                        <button type="button" class="dropdown-item small py-1" @onclick="() => { CerrarMenuAcciones(); EditarTarifa(item); }">
-                                                                            <i class="bi bi-tag me-2 text-primary"></i>Editar precio
+                                                                        <button type="button" class="action-dropdown-item item-mail" @onclick="() => { CerrarMenuAcciones(); EditarTarifa(item); }">
+                                                                            <i class="bi bi-tag"></i>Editar precio
                                                                         </button>
                                                                     }
                                                                 }
                                                                 else if (PuedeEditarCatalogo && item.PuedeEditar)
                                                                 {
-                                                                    <button type="button" class="dropdown-item small py-1" @onclick="() => { CerrarMenuAcciones(); Editar(item); }">
-                                                                        <i class="bi bi-pencil-square me-2 text-primary"></i>Editar
+                                                                    <button type="button" class="action-dropdown-item item-mail" @onclick="() => { CerrarMenuAcciones(); Editar(item); }">
+                                                                        <i class="bi bi-pencil-square"></i>Editar
                                                                     </button>
                                                                 }
                                                                 @if (PuedeEditarCatalogo)
                                                                 {
-                                                                    <li><hr class="dropdown-divider my-1" /></li>
+                                                                    <hr class="dropdown-divider my-1" />
                                                                     @if (EsCompartido(item) || EsProductoConsultaPredeterminado(item))
                                                                     {
-                                                                        <span class="dropdown-item-text small text-muted py-1">
-                                                                            <i class="bi bi-lock-fill me-2"></i>Default (no eliminable)
+                                                                        <span class="action-dropdown-item text-muted" style="cursor: default;">
+                                                                            <i class="bi bi-lock-fill"></i>Default (no eliminable)
                                                                         </span>
                                                                     }
                                                                     else
                                                                     {
-                                                                        <button type="button" class="dropdown-item small py-1 text-danger" @onclick="async () => { CerrarMenuAcciones(); await SolicitarDesactivarAsync(item); }">
-                                                                            <i class="bi bi-trash me-2"></i>Eliminar
+                                                                        <button type="button" class="action-dropdown-item item-cancel" @onclick="async () => { CerrarMenuAcciones(); await SolicitarDesactivarAsync(item); }">
+                                                                            <i class="bi bi-trash"></i>Eliminar
                                                                         </button>
                                                                     }
                                                                 }

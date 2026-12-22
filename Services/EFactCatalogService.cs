@@ -63,8 +63,13 @@ public sealed class EFactCatalogService(
         (-1002, "CONSULTA ESPECIALISTA DE LLAMADA", 50.00m),
         (-1003, "PROCEDIMIENTO", 5.00m),
         (-1004, "CONSULTA EN LINEA", 5.00m),
-        (-1005, "CONSULTA A DOMICILIO", 10.00m)
+        (-1005, "CONSULTA A DOMICILIO", 10.00m),
+        (CodigoControlRevisionDefault, NombreControlRevisionDefault, PrecioControlRevisionDefault)
     ];
+
+    public const int CodigoControlRevisionDefault = -1008;
+    public const string NombreControlRevisionDefault = "CONTROL / REVISION";
+    public const decimal PrecioControlRevisionDefault = 0.00m;
 
     public const int CodigoHospitalizacionDefault = -1006;
     public const string NombreHospitalizacionDefault = "HOSPITALIZACION (POR DIA)";
@@ -250,7 +255,8 @@ public sealed class EFactCatalogService(
         "CONSULTA ESPECIALISTA DE LLAMADA",
         "PROCEDIMIENTO",
         "CONSULTA EN LINEA",
-        "CONSULTA A DOMICILIO"
+        "CONSULTA A DOMICILIO",
+        "CONTROL / REVISION"
     };
 
     public static bool EsTipoConsultaPredeterminado(string? nombre, string? subcategoria = null)

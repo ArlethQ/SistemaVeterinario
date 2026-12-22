@@ -16,6 +16,7 @@ public interface IFarmaciaService
     Task<List<ReservaActivaOrdenDto>> ObtenerReservasActivasOrdenAsync(int idOrden, int idLocalidad);
     Task<List<AplicacionClinicaOrdenDto>> ObtenerAplicacionesOrdenAsync(int idOrden);
     Task<int> LiberarReservasSobrantesOrdenAsync(int idOrden, int idLocalidad, int idUsuario, string motivo);
+    Task<int> LiberarReservasRecetaOrdenAsync(int idOrden, int idLocalidad, int idUsuario, string motivo);
     Task<int> LiberarReservasHospitalizacionDiariasAsync(DateTime corteLocal);
     Task<int> LiberarReservasRecetasExpiradasAsync(int horasExpiracion = 6);
     Task<bool> RevertirSalidaClinicaDirectaAsync(string origenTabla, int idRegistro, int idOrden, int idLocalidad, int idUsuario, string motivo);
@@ -1529,6 +1530,100 @@ public class FarmaciaService : IFarmaciaService
             _logger.LogError(ex, "Error en liberación automática de reservas de recetas expiradas (>{Horas}h)", horasExpiracion);
             return 0;
         }
+    }
+
+    public async Task<int> LiberarReservasRecetaOrdenAsync(int idOrden, int idLocalidad, int idUsuario, string motivo)
+    {
+        if (idOrden <= 0 || !_session.IsAuthenticated || _session.IdUser != idUsuario)
+            return 0;
+
+        string motivoLimpio = string.IsNullOrWhiteSpace(motivo) ? "Orden cerrada sin factura" : motivo.Trim();
+        const string sql = @"
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;" + LocalidadDesdeOrden + ResolverSedeInventario + ValidarOrdenInventario + @"
+
+            DECLARE @Liberadas INT = 0;
+            DECLARE @Sec INT, @CodProd INT, @CantRes DECIMAL(18,4), @ObsRow NVARCHAR(300);
+            DECLARE curRecetaCerrar CURSOR LOCAL FAST_FORWARD FOR
+                SELECT sec, ISNULL(med_idProdu, 0), CAST(ISNULL(med_cantidad1, 0) AS DECIMAL(18,4)), ISNULL(med_observaciones, N'')
+                FROM dbo.vt_medicinas WITH (UPDLOCK, HOLDLOCK)
+                WHERE med_id_orden = @IdOrden
+                  AND ISNULL(NULLIF(LTRIM(RTRIM(med_tipo)), ''), 'M') IN ('M', 'I')
+                  AND ISNULL(NULLIF(LTRIM(RTRIM(med_estado)), ''), 'Por Entregar') IN ('Por Entregar', 'Por Facturar');
+
+            OPEN curRecetaCerrar;
+            FETCH NEXT FROM curRecetaCerrar INTO @Sec, @CodProd, @CantRes, @ObsRow;
+            WHILE @@FETCH_STATUS = 0
+            BEGIN
+                DECLARE @ResPos INT = CHARINDEX('[RES:', @ObsRow);
+                IF @ResPos > 0
+                BEGIN
+                    DECLARE @ResFin INT = CHARINDEX(']', @ObsRow, @ResPos);
+                    IF @ResFin > @ResPos + 5
+                    BEGIN
+                        DECLARE @ResVal DECIMAL(18,4) = TRY_CAST(SUBSTRING(@ObsRow, @ResPos + 5, @ResFin - @ResPos - 5) AS DECIMAL(18,4));
+                        IF @ResVal IS NOT NULL AND @ResVal > 0
+                            SET @CantRes = @ResVal;
+                    END
+                END
+
+                IF @CodProd > 0 AND @CantRes > 0
+                BEGIN
+                    DECLARE @IdEmpR INT = NULL, @StkActR DECIMAL(18,4) = 0, @StkResR DECIMAL(18,4) = 0, @CostoR DECIMAL(18,4) = 0;
+                    SELECT TOP 1
+                        @IdEmpR = e.id_empresa,
+                        @StkActR = e.stock_actual,
+                        @StkResR = ISNULL(e.stock_reservado, 0),
+                        @CostoR = ISNULL(e.costo_promedio, 0)
+                    FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
+                    WHERE e.codigo_producto = @CodProd
+                      AND e.id_sucursal = @SucursalInventario
+                      AND e.id_empresa = @IdEmpresa;
+
+                    IF @IdEmpR IS NOT NULL
+                    BEGIN
+                        UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
+                        SET stock_reservado = CASE WHEN @StkResR <= @CantRes THEN 0 ELSE @StkResR - @CantRes END,
+                            fecha_actualizacion = SYSUTCDATETIME()
+                        WHERE codigo_producto = @CodProd AND id_sucursal = @SucursalInventario AND id_empresa = @IdEmpR;
+
+                        INSERT INTO dbo.ECONTAX_INVENTARIO_MOVIMIENTO (
+                            codigo_producto, id_empresa, id_sucursal, tipo_movimiento,
+                            cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
+                            metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
+                        ) VALUES (
+                            @CodProd, @IdEmpR, @SucursalInventario, 'RESERVA_LIBERADA',
+                            @CantRes, @CostoR, ROUND(@CantRes * @CostoR, 4), @StkActR, ROUND(@StkActR * @CostoR, 4),
+                            'PROMEDIO', 'CIERRE_SIN_FACTURA', 'ORDEN:' + CAST(@IdOrden AS VARCHAR(20)), @IdUsuario, SYSUTCDATETIME(),
+                            LEFT(@Motivo + ' · Orden #' + CAST(@IdOrden AS VARCHAR(20)), 280)
+                        );
+                    END
+                END
+
+                UPDATE dbo.vt_medicinas
+                SET med_cantidad1 = 0,
+                    med_estado = 'No Comprado',
+                    med_observaciones = LEFT(ISNULL(med_observaciones + ' · ', '') + @Motivo, 240)
+                WHERE sec = @Sec;
+
+                SET @Liberadas = @Liberadas + 1;
+                FETCH NEXT FROM curRecetaCerrar INTO @Sec, @CodProd, @CantRes, @ObsRow;
+            END
+            CLOSE curRecetaCerrar;
+            DEALLOCATE curRecetaCerrar;
+
+            COMMIT TRANSACTION;
+            SELECT @Liberadas;";
+
+        var total = await _db.ExecuteScalarAsync<int>(sql, new
+        {
+            IdOrden = idOrden,
+            IdLocalidad = idLocalidad,
+            IdUsuario = idUsuario,
+            Motivo = motivoLimpio
+        });
+        if (total > 0) _inventarioService.InvalidarCacheCatalogo();
+        return total;
     }
 
     public async Task<int> LiberarReservasSobrantesOrdenAsync(int idOrden, int idLocalidad, int idUsuario, string motivo)

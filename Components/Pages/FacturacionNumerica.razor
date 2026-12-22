@@ -238,6 +238,12 @@
                         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
                             <div>
                                 <strong>Orden #<FolioEmpresa Entidad="ORDEN" Id="@(ordenActiva.IdOrden)" /> · @ordenActiva.MascotaNombre</strong>
+                                @if (ordenActiva.EsControlGratuito)
+                                {
+                                    <span class="badge bg-success-subtle text-success border border-success-subtle ms-2">
+                                        <i class="bi bi-clipboard2-check me-1"></i>Control / Revisión
+                                    </span>
+                                }
                                 @if (ordenActiva.ProximaCitaSugerida.HasValue)
                                 {
                                     <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-2">
@@ -1132,7 +1138,8 @@
                                                        min="0"
                                                        max="@(GetModoDescuentoDetalle(d) == ModoDescuento.Porcentaje ? "100" : null)"
                                                        value="@GetDescuentoDetalleVisual(d)"
-                                                       @oninput="@((ChangeEventArgs e) => OnDescuentoDetalleInput(d, e.Value?.ToString()))" />
+                                                       @oninput="@((ChangeEventArgs e) => OnDescuentoDetalleInput(d, e.Value?.ToString()))"
+                                                       @onblur="@(() => OnDescuentoDetalleBlur(d))" />
                                                 <span>@(GetModoDescuentoDetalle(d) == ModoDescuento.Porcentaje ? "%" : "$")</span>
                                             </div>
                                         </div>
@@ -1265,7 +1272,8 @@
                                        max="@(modoDescuentoGlobalTipo == ModoDescuento.Porcentaje ? "100" : null)"
                                        disabled="@BloquearDescuentoGlobal"
                                        value="@GetDescuentoGlobalVisual()"
-                                       @oninput="OnDescuentoGlobalInput" />
+                                       @oninput="OnDescuentoGlobalInput"
+                                       @onblur="OnDescuentoGlobalBlur" />
                                 <span>@(modoDescuentoGlobalTipo == ModoDescuento.Porcentaje ? "%" : "$")</span>
                             </div>
                         </div>
@@ -1434,6 +1442,16 @@
                                 </button>
                             }
 
+                            @if (EsOrdenEnCeroSinFacturar)
+                            {
+                                <button type="button"
+                                        class="btn btn-warning fw-semibold"
+                                        disabled="@(cargandoOrdenFactura || cerrandoOrdenSinFacturar)"
+                                        @onclick="CerrarOrdenSinFacturarAsync">
+                                    <i class="bi bi-check2-square me-1"></i>@(cerrandoOrdenSinFacturar ? "Cerrando..." : "Cerrar orden sin facturar")
+                                </button>
+                            }
+
                             @if (!string.IsNullOrWhiteSpace(MotivoBotonFacturaDeshabilitado))
                             {
                                 <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2 py-1 small">
@@ -1448,7 +1466,7 @@
 
                             <SaveButton Type="submit"
                                     class="@("n-btn-primary " + (mostrarPantallaCargaEmision ? "n-auto-loading" : null))"
-                                    Disabled="@(ConsumidorFinalExcedeLimite || !PuedeIntentarGuardarFactura || cargandoOrdenFactura || mostrarPantallaCargaEmision || facturaSecuenciaPendiente != null)">
+                                    Disabled="@(EsOrdenEnCeroSinFacturar || ConsumidorFinalExcedeLimite || !PuedeIntentarGuardarFactura || cargandoOrdenFactura || cerrandoOrdenSinFacturar || mostrarPantallaCargaEmision || facturaSecuenciaPendiente != null)">
                                 @if (!mostrarPantallaCargaEmision)
                                 {
                                     <i class="bi bi-check2-circle fs-5 me-2"></i>
@@ -2242,6 +2260,7 @@
     // ===================== UI =====================
     private decimal descuentoGlobalPorcentaje = 0;
     private decimal descuentoGlobalValor = 0;
+    private string? valorTemporalDescuentoGlobal;
     private ModoDescuento modoDescuentoGlobalTipo = ModoDescuento.Porcentaje;
     private string? textoBusqueda;
     private string serieVisual = "001-001";
@@ -2563,6 +2582,7 @@
         {
             if (mostrarPantallaCargaEmision || cargandoOrdenFactura) return null;
             if (isDemoMode) return "Modo demo: emisión bloqueada.";
+            if (EsOrdenEnCeroSinFacturar) return "Total en $0.00: usa 'Cerrar orden sin facturar'.";
             if (sinCaja) return "Falta configurar una caja/serie activa.";
             if (BloqueadoPorSaldoDocumentos) return MensajeBloqueoDocumentos;
             if (facturaSecuenciaPendiente != null) return $"Secuencia pendiente: {facturaSecuenciaPendiente.NumeroCompleto}.";
@@ -3224,6 +3244,66 @@
         finally
         {
             cargandoOrdenFactura = false;
+        }
+    }
+
+    private bool cerrandoOrdenSinFacturar;
+
+    private bool EsOrdenEnCeroSinFacturar =>
+        !EsContextoBackOffice &&
+        ordenFactura is not null &&
+        !cargandoOrdenFactura &&
+        Math.Round(factura.Valortotal ?? 0m, 2, MidpointRounding.AwayFromZero) <= 0m;
+
+    private async Task CerrarOrdenSinFacturarAsync()
+    {
+        if (ordenFactura is not { } orden || cerrandoOrdenSinFacturar)
+            return;
+
+        var detalleTexto = orden.EsControlGratuito
+            ? "Esta orden es un Control / Revisión sin costo y quedó en $0.00. Al cerrarla sin facturar se liberarán las reservas de medicamentos no comprados (la receta clínica se conserva) y saldrá de la cola de Facturación sin emitir documento al SRI."
+            : "Esta orden quedó en $0.00. Al cerrarla sin facturar se liberarán las reservas de medicamentos no comprados (la receta clínica se conserva) y saldrá de la cola de Facturación sin emitir documento al SRI.";
+
+        var confirmar = await AlertService.ConfirmAsync(
+            detalleTexto,
+            "¿Cerrar orden sin facturar?",
+            "Sí, cerrar sin facturar",
+            "Cancelar",
+            "question");
+        if (!confirmar) return;
+
+        cerrandoOrdenSinFacturar = true;
+        try
+        {
+            var idLoc = orden.IdLocalidad > 0 ? orden.IdLocalidad : Session.Localidad;
+            var liberadas = await FarmaciaService.LiberarReservasRecetaOrdenAsync(
+                orden.IdOrden,
+                idLoc,
+                Session.IdUser,
+                "Orden cerrada sin factura desde Facturación");
+
+            var motivoCierre = orden.EsControlGratuito ? "CONTROL-SIN-COSTO" : "SIN-FACTURA";
+            var cerrada = await AdmisionFacturacion.CerrarOrdenSinFacturarAsync(orden.IdOrden, motivoCierre);
+            if (!cerrada)
+            {
+                await AlertService.ShowErrorAsync("No se pudo cerrar la orden sin facturar. Intenta nuevamente.");
+                return;
+            }
+
+            QuitarOrdenFactura();
+            var textoStock = liberadas > 0
+                ? $" Se liberaron {liberadas} reserva(s) de medicamentos."
+                : string.Empty;
+            await AlertService.ShowSuccessAsync($"Orden cerrada sin factura.{textoStock}", "Orden cerrada");
+        }
+        catch (Exception ex)
+        {
+            LoggerOrdenFactura.LogWarning(ex, "Error al cerrar orden sin facturar #{IdOrden}.", orden.IdOrden);
+            await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex, "No se pudo cerrar la orden sin facturar."));
+        }
+        finally
+        {
+            cerrandoOrdenSinFacturar = false;
         }
     }
 
@@ -4451,13 +4531,12 @@
     {
         if (GetModoDescuentoDetalle(d) == ModoDescuento.Moneda)
         {
-            valoresTemporalesDescuentoMoneda[d] = v ?? "0";
+            valoresTemporalesDescuentoMoneda[d] = v ?? string.Empty;
 
             if (TryParseDecimalFlexible(v, out var monto))
             {
                 d.PorcentajeDescuento = 0m;
                 d.Descuento = Math.Clamp(Red2(monto), 0m, GetSubtotalBrutoDetalle(d));
-                valoresTemporalesDescuentoMoneda[d] = d.Descuento.ToString("0.##", CultureInfo.InvariantCulture);
             }
             else
             {
@@ -4472,6 +4551,20 @@
 
         AsegurarFilaVaciaDetalle();
         CalcularTotalesFactura();
+        StateHasChanged();
+    }
+
+    private void OnDescuentoDetalleBlur(DetalleFacturaDto d)
+    {
+        if (GetModoDescuentoDetalle(d) == ModoDescuento.Moneda)
+        {
+            valoresTemporalesDescuentoMoneda[d] = d.Descuento.ToString("0.##", CultureInfo.InvariantCulture);
+        }
+        else
+        {
+            valoresTemporalesPorcentaje[d] = NormalizarPorcentajeEntero(d.PorcentajeDescuento).ToString("0.##", CultureInfo.InvariantCulture);
+        }
+
         StateHasChanged();
     }
 
@@ -4573,14 +4666,13 @@
     private void OnPorcentajeDescuentoDetalleInput(DetalleFacturaDto d, string? v)
     {
         modosDescuentoDetalle[d] = ModoDescuento.Porcentaje;
-        valoresTemporalesPorcentaje[d] = v ?? "0";
+        valoresTemporalesPorcentaje[d] = v ?? string.Empty;
         valoresTemporalesDescuentoMoneda.Remove(d);
 
         if (TryParseDecimalFlexible(v, out var porc))
         {
             porc = NormalizarPorcentajeEntero(porc);
             d.PorcentajeDescuento = porc;
-            valoresTemporalesPorcentaje[d] = porc.ToString("0", CultureInfo.InvariantCulture);
 
             var subtotalBruto = d.Cantidad * d.Precio;
             d.Descuento = Math.Round(subtotalBruto * (porc / 100m), 2);
@@ -4598,9 +4690,12 @@
 
     private string GetDescuentoGlobalVisual()
     {
+        if (valorTemporalDescuentoGlobal is not null)
+            return valorTemporalDescuentoGlobal;
+
         return modoDescuentoGlobalTipo == ModoDescuento.Moneda
             ? descuentoGlobalValor.ToString("0.##", CultureInfo.InvariantCulture)
-            : NormalizarPorcentajeEntero(descuentoGlobalPorcentaje).ToString("0", CultureInfo.InvariantCulture);
+            : NormalizarPorcentajeEntero(descuentoGlobalPorcentaje).ToString("0.##", CultureInfo.InvariantCulture);
     }
 
     private void CambiarModoDescuentoGlobal(ModoDescuento modo)
@@ -4608,6 +4703,7 @@
         if (modoDescuentoGlobalTipo == modo)
             return;
 
+        valorTemporalDescuentoGlobal = null;
         var subtotalBruto = detallesDto.Sum(GetSubtotalBrutoDetalle);
 
         if (modo == ModoDescuento.Moneda)
@@ -4633,6 +4729,7 @@
     private void OnDescuentoGlobalInput(ChangeEventArgs e)
     {
         var s = e.Value?.ToString();
+        valorTemporalDescuentoGlobal = s ?? string.Empty;
 
         if (TryParseDecimalFlexible(s, out var v) && modoDescuentoGlobalTipo == ModoDescuento.Moneda)
         {
@@ -4654,6 +4751,12 @@
         StateHasChanged();
     }
 
+    private void OnDescuentoGlobalBlur()
+    {
+        valorTemporalDescuentoGlobal = null;
+        StateHasChanged();
+    }
+
     private static decimal NormalizarPorcentajeEntero(decimal valor) =>
         Math.Clamp(Math.Round(valor, 2, MidpointRounding.AwayFromZero), 0m, 100m);
 
@@ -4667,6 +4770,7 @@
 
         descuentoGlobalPorcentaje = 0;
         descuentoGlobalValor = 0;
+        valorTemporalDescuentoGlobal = null;
         modoDescuentoGlobalTipo = ModoDescuento.Porcentaje;
         modoDescuentoGlobal = false;
         valoresTemporalesPorcentaje.Clear();
@@ -7112,6 +7216,14 @@
         if (isDemoMode)
         {
             await AlertService.ShowInfoAsync("Modo demo: la emision esta bloqueada para invitados.");
+            return;
+        }
+
+        if (EsOrdenEnCeroSinFacturar)
+        {
+            await AlertService.ShowWarningAsync(
+                "No se puede emitir una factura en $0.00. Usa el botón 'Cerrar orden sin facturar' para liberar reservas y sacar la orden de la cola.",
+                "Factura en $0.00");
             return;
         }
 

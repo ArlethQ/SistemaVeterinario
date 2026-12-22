@@ -38,14 +38,41 @@ public static class TarifasServicio
 
     internal static async Task AplicarAsync(AppDbContext db, int empresa, List<Producto> productos)
     {
+        if (productos.Count == 0) return;
+
         var ids = productos.Select(p => p.Codigo).ToArray();
         var generales = CatalogoGeneral(db).Select(p => p.Codigo);
         var precios = await db.ServiciosPreciosEmpresa.Where(t => t.IdEmpresa == empresa && !t.Oculto &&
                 ids.Contains(t.CodigoProducto) && generales.Contains(t.CodigoProducto) &&
                 db.Productos.Any(p => p.Codigo == t.CodigoProducto && (p.Idempresa == null || p.Idempresa != empresa)))
             .ToDictionaryAsync(t => t.CodigoProducto, t => t.Precio);
+
+        var preciosConsultaDb = await db.Database
+            .SqlQuery<ConsultaPrecioEmpresaRow>($"SELECT NombreConsulta, Precio FROM dbo.CONSULTA_PRECIO_EMPRESA WHERE IdEmpresa = {empresa}")
+            .ToListAsync();
+        var preciosConsulta = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pc in preciosConsultaDb)
+        {
+            if (!string.IsNullOrWhiteSpace(pc.NombreConsulta))
+                preciosConsulta[pc.NombreConsulta.Trim()] = pc.Precio;
+        }
+
         foreach (var p in productos)
+        {
             if (precios.TryGetValue(p.Codigo, out var precio))
                 p.ValorUnitario = precio;
+            if (p.Tipocompravena is "S" or "SERVICIO" &&
+                !string.IsNullOrWhiteSpace(p.Nombre) &&
+                preciosConsulta.TryGetValue(p.Nombre.Trim(), out var precioConsulta))
+            {
+                p.ValorUnitario = precioConsulta;
+            }
+        }
+    }
+
+    private sealed class ConsultaPrecioEmpresaRow
+    {
+        public string? NombreConsulta { get; set; }
+        public decimal Precio { get; set; }
     }
 }

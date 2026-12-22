@@ -19,7 +19,7 @@
 @inject SessionStateService Session
 
 <PageTitle>Órdenes de compra | e-ForVets</PageTitle>
-<link rel="stylesheet" href="/_content/Simetric/css/econtax-compras.css?v=20261023-compras-buttons" />
+<link rel="stylesheet" href="/_content/Simetric/css/econtax-compras.css?v=20261222-modal-colores" />
 
 <div class="container-fluid purchase-orders-page purchase-flow-shell">
     <header class="purchase-hero">
@@ -204,10 +204,6 @@
 
             <div class="purchase-modal-body p-4 overflow-auto">
 <BorradorRegistro T="EditorModel" @ref="_borradorOrden" @bind-Modelo="editor" Clave="@($"orden-compra/{editor.Id}")" />
-                @if (!string.IsNullOrWhiteSpace(error))
-                {
-                    <div class="alert alert-danger" role="alert">@Simetric.Services.AlertMessage.ForDisplay(error)</div>
-                }
                 <div class="purchase-editor-card mb-3">
                     <div class="purchase-section-heading"><div><span>DATOS DEL DOCUMENTO</span><h3>Información de la orden</h3></div><i class="ri-file-list-3-line"></i></div>
                     <div class="row g-3 p-3">
@@ -354,14 +350,19 @@
                 </div>
             </div>
 
+            @* Fuera del área con scroll: el error se ve aunque se guarde desde el final del formulario. *@
+            @if (!string.IsNullOrWhiteSpace(error))
+            {
+                <div class="alert alert-danger mx-3 my-2 flex-shrink-0" role="alert">@Simetric.Services.AlertMessage.ForDisplay(error)</div>
+            }
             <footer class="purchase-modal-footer">
-                <span><i class="ri-information-line"></i>Documento interno; se guardará inicialmente como borrador.</span>
+                <span><i class="ri-information-line"></i>Al guardar, la orden aparece en «Órdenes registradas».</span>
                 <div>
                     @if (editor.Id > 0)
                     {
                         <button type="button" class="purchase-secondary-btn app-doc-action app-doc-print" @onclick="ImprimirAsync" disabled="@guardando"><i class="bi bi-printer" aria-hidden="true"></i> Imprimir / PDF</button>
                     }
-                    <button type="button" class="purchase-secondary-btn" @onclick="CerrarEditorAsync" disabled="@guardando">Cerrar</button><SaveButton Type="button" class="purchase-primary-btn" OnClick="GuardarAsync" Disabled="@guardando">@(guardando ? "Guardando..." : "Guardar borrador")</SaveButton>
+                    <button type="button" class="purchase-secondary-btn" @onclick="CerrarEditorAsync" disabled="@guardando">Cerrar</button><SaveButton Type="button" class="purchase-primary-btn" OnClick="GuardarAsync" Disabled="@guardando">@(guardando ? "Guardando..." : "Guardar")</SaveButton>
                 </div>
             </footer>
         </section>
@@ -690,7 +691,11 @@
 
     private async Task GuardarAsync()
     {
-        if (_borradorOrden?.PendientePorResolver == true) return;
+        if (_borradorOrden?.PendientePorResolver == true)
+        {
+            error = "Hay un borrador pendiente al inicio del formulario: elige «Continuar borrador» o «Descartar» antes de guardar.";
+            return;
+        }
         mostrarErrores = true;
         if (editor.IdProveedor <= 0 || editor.Detalles.Count == 0)
         {
@@ -734,9 +739,18 @@
                     : mensaje.Trim('"'));
             }
             if (_borradorOrden is not null) await _borradorOrden.ConfirmarGuardadoAsync();
+            var esNueva = editor.Id == 0;
             mostrarEditor = false;
             editorSnapshot = null;
+            if (esNueva)
+            {
+                // Un filtro activo ocultaría la orden recién creada.
+                filtro = estadoFiltro = string.Empty;
+                fechaDesde = fechaHasta = null;
+                ordenListado = "fecha-desc";
+            }
             await CargarAsync();
+            await JS.ShowToastAsync(esNueva ? "Orden de compra guardada" : "Orden de compra actualizada");
         }
         catch (Exception ex)
         {
