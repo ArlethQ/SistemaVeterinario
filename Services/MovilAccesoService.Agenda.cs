@@ -60,8 +60,8 @@ public sealed partial class MovilAccesoService
             IF NOT ({VinculoVigenteSql}) OR NOT EXISTS(SELECT 1 FROM dbo.vt_usuarios u WHERE u.user_numero=@IdMedico AND {MedicoHorarioSql})
               OR DATEADD(minute,DATEDIFF(minute,CAST('00:00' AS time),TRY_CONVERT(time,@Hora)),CAST(@Fecha AS datetime))<=DATEADD(hour,-5,SYSUTCDATETIME())
               OR EXISTS(SELECT 1 FROM dbo.vt_citas c WITH(UPDLOCK,HOLDLOCK)
-                 WHERE c.ci_usuario=@IdMedico AND c.ci_fecha>=@Fecha AND c.ci_fecha<DATEADD(day,1,@Fecha)
-                   AND TRY_CONVERT(time,c.ci_hora)=TRY_CONVERT(time,@Hora) AND ({CitaEstadoSql})<>'X')
+                 WHERE c.ci_usuario=@IdMedico AND (c.idEmpresa=@IdEmpresa OR (c.idEmpresa IS NULL AND EXISTS(SELECT 1 FROM dbo.vt_localidades loc WHERE loc.loc_id=c.ci_localidad AND loc.idEmpresa=@IdEmpresa))) AND c.ci_fecha>=@Fecha AND c.ci_fecha<DATEADD(day,1,@Fecha)
+                   AND DATEDIFF(minute,TRY_CONVERT(time,@Hora),TRY_CONVERT(time,c.ci_hora))=0 AND ({CitaEstadoSql})<>'X')
             BEGIN
                 ROLLBACK; SELECT 0; RETURN;
             END;
@@ -70,7 +70,7 @@ public sealed partial class MovilAccesoService
             SELECT LTRIM(RTRIM(CONCAT(c.pa_nombres,' ',c.pa_apellidos))),p.mas_nombre,@Fecha,@Hora,'N',c.pa_movil,@Observacion,
               @IdLocalidad,@IdMedico,0,@Nhcl,'A',1,'PRESENCIAL',c.pa_email,'M',@IdEmpresa
             FROM dbo.vt_clientes c JOIN dbo.vt_pacientes p ON p.mas_idcliente=c.pa_codigo
-            WHERE c.pa_codigo=@PaCodigo AND c.idEmpresa=@IdEmpresa AND p.mas_nhcl=@Nhcl;
+            WHERE c.pa_codigo=@PaCodigo AND c.idEmpresa=@IdEmpresa AND p.mas_nhcl=@Nhcl AND (p.idEmpresa=@IdEmpresa OR (p.idEmpresa IS NULL AND @IdEmpresa=1000001));
             DECLARE @IdCita int=CAST(SCOPE_IDENTITY() AS int);
             INSERT dbo.vt_movil_cita_accion(IdCita,IdVinculo,IdAcceso,IdEmpresa,Accion)
             VALUES(@IdCita,@IdVinculo,@IdAcceso,@IdEmpresa,'AGENDAR');

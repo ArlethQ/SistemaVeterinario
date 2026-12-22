@@ -35,7 +35,10 @@
         {
             <button type="button" class="nav-link @(_verHistorial ? "active" : null)" aria-pressed="@_verHistorial" data-vet-tutorial-field="anamnesis-historial" @onclick="VerHistorialAsync">Historial de órdenes</button>
         }
+        @if (FichaCargada)
+        {
         <button type="button" class="nav-link @(_verArchivos ? "active" : null)" aria-pressed="@_verArchivos" data-vet-tutorial-field="anamnesis-archivos" @onclick="MostrarArchivos">Archivos y seguimiento</button>
+        }
     </nav>
 
     <header class="soap-hero mb-3">
@@ -94,6 +97,8 @@
                     }
                 </div>
             }
+            @if (FichaCargada)
+            {
             <SaveButton class="btn btn-sm btn-success" OnClick="GuardarFichaCompletaAsync" Disabled="@(Guardando || !FichaEditable)">
                 <i class="bi bi-floppy-fill me-1"></i>@(Guardando ? "Guardando..." : "Guardar anamnesis")
             </SaveButton>
@@ -108,6 +113,7 @@
                 <button class="btn app-doc-action app-prescription-action" disabled="@(!FichaCargada)" @onclick='() => Nav.NavigateTo($"/consulta/recetario/{Ficha.MedOrden}/{Ficha.MedNhcl}")'>
                     <i class="bi bi-prescription2 me-1"></i>Ir a Recetario
                 </button>
+            }
             }
         </div>
     </header>
@@ -125,24 +131,24 @@
     @if (!ModoModal)
     {
         <div class="soap-orders" data-vet-tutorial-field="historial-ordenes" hidden="@(!_verHistorial)">
-            <HistorialOrdenesSoap @key="@(Paciente?.Nhcl ?? (HistorialNhcl ?? 0))" @ref="_historialSoap"
-                                  NhclActual="@(Paciente?.Nhcl ?? (HistorialNhcl ?? 0))"
+            <HistorialOrdenesSoap @key="@(Paciente?.Nhcl ?? (Nhcl > 0 ? Nhcl : HistorialNhcl ?? 0))" @ref="_historialSoap"
+                                  NhclActual="@(Paciente?.Nhcl ?? (Nhcl > 0 ? Nhcl : HistorialNhcl ?? 0))"
                                   NombreActual="@Paciente?.PacienteNombre"
                                   OrdenActual="@IdOrden" OrdenActualCerrada="@_ordenActualCerrada" OrdenesActuales="@_historialOrdenes" ErrorActual="@_errorHistorialOrdenes" RolUsuario="@Session.TipoUser" IdUsuario="@Session.IdUser" AbrirOrden="AbrirOrdenHistorialAsync" />
-        </div>
-    }
-
-    <div hidden="@(_verHistorial || _verArchivos)">
-    @if (!ModoModal)
-    {
-        <div class="soap-orders">
-            <ColaOrdenesClinicas @ref="_colaOrdenes" OrdenSeleccionada="@IdOrden" UnificarConTriaje="true" OnColaModificada="RefrescarHistorialTrasCambioColaAsync" />
         </div>
     }
 
     @if (!string.IsNullOrEmpty(MensajeAlerta))
     {
         <SweetFeedback Text="@MensajeAlerta" Icon='@(EsError ? "error" : "success")' OnDismiss="() => MensajeAlerta = null" />
+    }
+
+    <div hidden="@(_verHistorial || _verArchivos)">
+    @if (!ModoModal)
+    {
+        <div class="soap-orders">
+            <ColaOrdenesClinicas @ref="_colaOrdenes" OrdenSeleccionada="@IdOrden" UnificarConTriaje="true" OnColaModificada="RefrescarHistorialTrasCambioColaAsync" OnReabrirOrdenActual="VolverALaConsultaAbierta" />
+        </div>
     }
 
     @if (CargandoInicial)
@@ -154,7 +160,7 @@
     }
 
     <!-- Cinta de Identificación del Paciente y Semáforo de Temperamento + 4 Pestañas Clínicas -->
-    @if (Paciente == null && !CargandoInicial)
+    @if (IdOrden > 0 && Paciente == null && !CargandoInicial)
     {
         <div class="card shadow-sm border-0 py-4 text-center text-muted mb-3">
             <div class="card-body">
@@ -169,6 +175,7 @@
 
     @if (Paciente != null && !CargandoInicial)
     {
+        <div id="atencion-consulta-abierta" tabindex="-1" aria-label="Consulta seleccionada">
         <ResumenPacienteClinico Orden="@Ficha.MedOrden" Nhcl="@Paciente.Nhcl"
                                Propietario="@Paciente.PropietarioNombre" Paciente="@Paciente.PacienteNombre" Especie="@Paciente.Especie">
             <DetallePropietario><small>C.I.: @Paciente.ClienteCedula</small></DetallePropietario>
@@ -189,10 +196,11 @@
                 }
             </Estado>
         </ResumenPacienteClinico>
+        </div>
 
     }
 
-    @if (!CargandoInicial)
+    @if (FichaCargada)
     {
         <!-- Navegación por Pestañas Clínicas -->
         <ul class="nav nav-tabs soap-tabs soap-clinical-tabs mb-3 fw-semibold">
@@ -1519,7 +1527,7 @@
                 PrepararPdf="GenerarFichaParaFirmaAsync" />
         }
     </div>
-    @if (_verArchivos && !CargandoInicial)
+    @if (_verArchivos && FichaCargada)
     {
         <div data-vet-tutorial-field="archivos-anamnesis"><ArchivosSeguimiento Orden="@(Paciente is null ? 0 : Ficha.MedOrden)" Nhcl="@(Paciente?.Nhcl ?? 0)"
                             Origen="Anamnesis" Editable="@FichaEditable" /></div>
@@ -1535,7 +1543,6 @@
     [SupplyParameterFromQuery(Name = "historialNhcl")] public int? HistorialNhcl { get; set; }
     private bool SoloVer => Ver == true || SoloLectura;
 
-    private List<OrdenActivaResumenDto> _ordenesActivas = new();
     private HistorialOrdenesSoap? _historialSoap;
     private SelectorClinicoDto? _mascotaConsultada;
     private string _nombreMascotaHistorial = "";
@@ -1740,9 +1747,28 @@
     private bool _agregandoCirugia;
 
     private bool _ordenActualCerrada;
+    private bool _desplazarAConsulta;
+
+    private void VolverALaConsultaAbierta()
+    {
+        MostrarAnamnesis();
+        _desplazarAConsulta = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_desplazarAConsulta || ModoModal || CargandoInicial) return;
+        _desplazarAConsulta = false;
+        if (!FichaCargada || _verHistorial || _verArchivos) return;
+
+        try { await JS.InvokeVoidAsync("hosvetIrAAtencion", "atencion-consulta-abierta"); }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { }
+    }
 
     protected override async Task OnParametersSetAsync()
     {
+        _desplazarAConsulta = !ModoModal && IdOrden > 0;
         _ordenActualCerrada = false;
         _estadoOrden = null;
         _versionCambios = _versionGuardada = 0;
@@ -1774,62 +1800,29 @@
             _cantidadServicio = 1;
             _mostrarSugerenciasServicio = false;
         }
-        if (TabActiva == 3)
-            TabActiva = 1;
+        TabActiva = 1;
+        _verHistorial = false;
+        _verArchivos = false;
 
         await Task.Yield();
 
         try
         {
-            _perfilesLaboratorio = await LabImagenService.ObtenerPerfilesLaboratorioAsync();
-            if (_ordenesActivas.Count == 0)
+            if (IdOrden > 0)
             {
-                _ordenesActivas = (await KardexService.ObtenerOrdenesActivasAsync(top: 50))
-                    .Where(o => o.Estado.Trim() != "T" && o.Estado.Trim() != "I")
-                    .ToList();
-                if (Session.TipoUser == 2)
-                {
-                    _ordenesActivas = _ordenesActivas.Where(o => o.IdMedico == Session.IdUser).ToList();
-                }
-            }
-
-            if (IdOrden <= 0 && Nhcl <= 0 && Session.OrdenActiva.HasValue && Session.OrdenActiva.Value > 0)
-            {
-                var activa = _ordenesActivas.FirstOrDefault(o => o.IdOrdenAtencion == Session.OrdenActiva.Value);
-                if (activa != null)
-                {
-                    IdOrden = activa.IdOrdenAtencion;
-                    Nhcl = activa.Nhcl;
-                }
-                else
-                {
-                    Session.LimpiarOrdenActiva();
-                }
-            }
-
-            if (IdOrden > 0 || Nhcl > 0)
-            {
+                _perfilesLaboratorio = await LabImagenService.ObtenerPerfilesLaboratorioAsync();
                 await CargarDatosCompletosAsync();
-
-                if (Paciente != null && !_ordenesActivas.Any(o => o.IdOrdenAtencion == IdOrden))
-                {
-                    _ordenesActivas.Insert(0, new OrdenActivaResumenDto
-                    {
-                        OrdenAtencionId = IdOrden,
-                        Nhcl = Nhcl,
-                        Paciente = Paciente.PacienteNombre,
-                        Cliente = Paciente.PropietarioNombre,
-                        Especie = Paciente.Especie,
-                        Sexo = Paciente.Sexo
-                    });
-                }
             }
             else
             {
                 Paciente = null;
                 _historialOrdenes = [];
                 _errorHistorialOrdenes = false;
-                if (HistorialNhcl is int nhclHist && nhclHist > 0)
+                _inicioEsperaUtc = _finEsperaUtc = _inicioConsultaUtc = _finConsultaUtc = null;
+                _verArchivos = false;
+                _verHistorial = Nhcl > 0;
+                var nhclHist = Nhcl > 0 ? Nhcl : HistorialNhcl.GetValueOrDefault();
+                if (nhclHist > 0)
                 {
                     try
                     {
@@ -1881,8 +1874,15 @@
 
         if (!await GuardarCambiosSoapAsync()) return;
 
-        _verHistorial = false;
-        Nav.NavigateTo($"/consulta/fichamedica/{orden.IdOrden}/{orden.Nhcl}" + (orden.Editar ? "" : "?ver=true"));
+        var ruta = $"/consulta/fichamedica/{orden.IdOrden}/{orden.Nhcl}" + (orden.Editar ? "" : "?ver=true");
+        if (string.Equals(Nav.Uri, Nav.ToAbsoluteUri(ruta).AbsoluteUri, StringComparison.OrdinalIgnoreCase))
+        {
+            VolverALaConsultaAbierta();
+            return;
+        }
+
+        MostrarAnamnesis();
+        Nav.NavigateTo(ruta);
     }
 
     private async Task VerHistorialAsync()
@@ -2026,6 +2026,13 @@
                 {
                     await _colaOrdenes.RefrescarAsync();
                 }
+            }
+            else
+            {
+                Paciente = null;
+                EsError = true;
+                MensajeAlerta = "No se pudo iniciar la consulta. Verifica que la orden esté disponible en la cola.";
+                return;
             }
         }
 
@@ -2334,7 +2341,6 @@
             KardexService.InvalidarCacheOrdenesActivas();
             if (Session.OrdenActiva == ordenCerrada)
                 Session.LimpiarOrdenActiva();
-            _ordenesActivas.RemoveAll(o => o.IdOrdenAtencion == ordenCerrada);
 
             if (_colaOrdenes is not null)
             {
@@ -2360,6 +2366,9 @@
         MensajeAlerta = ok
             ? $"Anamnesis de la orden #{ordenCerrada} guardada y cerrada exitosamente.{msgDescarga}"
             : "Ocurrió un error al guardar la Ficha Médica.";
+
+        if (ok && !ModoModal)
+            Nav.NavigateTo("/consulta/fichamedica", replace: true);
     }
 
     private async Task BuscarCie10AutoAsync()

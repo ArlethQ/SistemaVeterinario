@@ -180,6 +180,7 @@
     [Parameter] public bool UnificarConTriaje { get; set; }
     [Parameter] public int OrdenSeleccionada { get; set; }
     [Parameter] public EventCallback OnColaModificada { get; set; }
+    [Parameter] public EventCallback OnReabrirOrdenActual { get; set; }
 
     private readonly CancellationTokenSource _cancelacion = new();
     private readonly HashSet<(int Id, DateTime Asignacion)> _vistas = [];
@@ -288,17 +289,17 @@
         _idOrdenIntentada = 0;
     }
 
-    private void IrAConsultaAbierta()
+    private async Task IrAConsultaAbierta()
     {
         if (_ordenAbiertaBloqueo is not { } abierta)
             return;
 
         var ruta = RutaOrden(abierta);
         CerrarModalConsultaAbierta();
-        Nav.NavigateTo(ruta);
+        await AbrirRutaOrdenAsync(ruta);
     }
 
-    private void IntentarAbrirOrdenAsync(OrdenAtencionResumenDto orden)
+    private async Task IntentarAbrirOrdenAsync(OrdenAtencionResumenDto orden)
     {
         if (!Triaje && orden.InicioConsulta is null && ObtenerConsultaAbierta(orden.IdOrden) is { } abierta)
         {
@@ -307,7 +308,31 @@
             return;
         }
 
-        Nav.NavigateTo(RutaOrden(orden));
+        await AbrirRutaOrdenAsync(RutaOrden(orden));
+    }
+
+    private async Task AbrirRutaOrdenAsync(string ruta)
+    {
+        // Si la orden ya está abierta, volver a llevar al usuario a su formulario.
+        if (string.Equals(Nav.Uri, Nav.ToAbsoluteUri(ruta).AbsoluteUri, StringComparison.OrdinalIgnoreCase))
+        {
+            // La página puede estar mostrando el historial en lugar de su formulario.
+            if (OnReabrirOrdenActual.HasDelegate)
+            {
+                await OnReabrirOrdenActual.InvokeAsync();
+                return;
+            }
+
+            try
+            {
+                var destino = Triaje && !AbrirEnSoap ? "atencion-triaje-abierto" : "atencion-consulta-abierta";
+                if (await JS.InvokeAsync<bool>("hosvetIrAAtencion", destino)) return;
+            }
+            catch (JSDisconnectedException) { }
+            catch (JSException) { }
+        }
+
+        Nav.NavigateTo(ruta);
     }
 
     private async Task PasarOrdenAEsperaAsync(OrdenAtencionResumenDto orden)

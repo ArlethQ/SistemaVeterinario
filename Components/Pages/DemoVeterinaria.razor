@@ -1,0 +1,252 @@
+@page "/demo"
+@layout Layout.PublicLayout
+@inject IJSRuntime JS
+<PageTitle>Demo | e-ForVets</PageTitle>
+
+<div class="demo-app">
+    <header class="demo-header">
+        <a href="/" class="demo-brand"><img src="/favicon.png" alt="" /><strong>e-ForVets</strong></a>
+        <div class="demo-header-actions">
+            <button type="button" class="btn btn-sm btn-outline-light" @onclick="Reiniciar"><i class="bi bi-arrow-counterclockwise me-1"></i>Reiniciar demo</button>
+            <a href="/" class="btn btn-sm btn-light">Salir de la demo</a>
+        </div>
+    </header>
+    <div class="demo-notice"><i class="bi bi-info-circle"></i> Entorno de demostración · Datos ficticios. Los cambios se mantienen mientras usas esta página y no afectan a ninguna veterinaria real.</div>
+    <div class="demo-workspace">
+        <aside class="demo-menu">
+            <div class="demo-clinic"><i class="bi bi-hospital"></i><div><strong>Veterinaria Demo</strong><small>Matriz de prueba</small></div></div>
+            @foreach (var item in Menu)
+            {
+                <button type="button" class="demo-nav @(Vista == item.Id ? "active" : "")" @onclick="() => CambiarVista(item.Id)">
+                    <i class="bi @item.Icono" aria-hidden="true"></i>@item.Nombre
+                </button>
+            }
+        </aside>
+        <section class="demo-content" aria-label="Área de trabajo de la demo">
+            @if (!string.IsNullOrEmpty(Mensaje))
+            {
+                <div class="alert alert-success py-2" role="status">@Mensaje</div>
+            }
+            @if (Vista == "inicio")
+            {
+                <h1>Panel de gestión</h1>
+                <p class="text-muted">Conoce el flujo de atención con pacientes de ejemplo.</p>
+                <div class="demo-cards">
+                    <button class="demo-card" @onclick='() => CambiarVista("pacientes")'><i class="bi bi-person-vcard"></i><strong>@Pacientes.Count</strong><span>Pacientes</span></button>
+                    <button class="demo-card" @onclick='() => CambiarVista("agenda")'><i class="bi bi-calendar-check"></i><strong>@Citas.Count</strong><span>Citas de hoy</span></button>
+                    <button class="demo-card" @onclick='() => CambiarVista("clinica")'><i class="bi bi-heart-pulse"></i><strong>@Ordenes.Count(x => x.Estado != "Finalizada")</strong><span>Órdenes pendientes</span></button>
+                    <button class="demo-card" @onclick='() => CambiarVista("historial")'><i class="bi bi-journal-medical"></i><strong>@Ordenes.Count(x => x.Estado == "Finalizada")</strong><span>Consultas finalizadas</span></button>
+                </div>
+                <section class="demo-panel mt-3">
+                    <h2>Actividad clínica</h2>
+                    @TablaOrdenes(Ordenes, false)
+                </section>
+            }
+            else if (Vista == "pacientes")
+            {
+                <div class="demo-title"><h1>Pacientes</h1><button type="button" class="btn btn-primary" @onclick="() => NuevoPaciente = !NuevoPaciente"><i class="bi bi-plus-lg me-1"></i>Nuevo paciente</button></div>
+                @if (NuevoPaciente)
+                {
+                    <form class="demo-panel mb-3" @onsubmit="AgregarPaciente" @onsubmit:preventDefault>
+                        <h2>Registro de paciente ficticio</h2>
+                        <div class="demo-fields">
+                            <label>Nombre de mascota<input class="form-control" @bind="Nombre" required maxlength="60" /></label>
+                            <label>Especie<select class="form-select" @bind="Especie"><option>Canino</option><option>Felino</option><option>Otro</option></select></label>
+                            <label>Tutor ficticio<input class="form-control" @bind="Tutor" required maxlength="80" /></label>
+                        </div>
+                        <button type="submit" class="btn btn-primary mt-3">Guardar paciente</button>
+                    </form>
+                }
+                <section class="demo-panel table-responsive">
+                    <table class="table table-sm align-middle"><thead><tr><th>Historia clínica</th><th>Paciente</th><th>Especie</th><th>Tutor</th></tr></thead>
+                        <tbody>@foreach (var p in Pacientes) { <tr><td>DEMO-@p.Id.ToString("000")</td><td class="fw-semibold">@p.Nombre</td><td>@p.Especie</td><td>@p.Tutor</td></tr> }</tbody>
+                    </table>
+                </section>
+            }
+            else if (Vista == "agenda")
+            {
+                <div class="demo-title"><h1>Agenda de hoy</h1><button type="button" class="btn btn-primary" @onclick="() => NuevaCita = !NuevaCita"><i class="bi bi-plus-lg me-1"></i>Agendar cita</button></div>
+                @if (NuevaCita)
+                {
+                    <form class="demo-panel mb-3" @onsubmit="AgregarCita" @onsubmit:preventDefault>
+                        <div class="demo-fields">
+                            <label>Paciente<select class="form-select" @bind="PacienteCita">@foreach (var p in Pacientes) { <option value="@p.Id">@p.Nombre</option> }</select></label>
+                            <label>Hora<input type="time" class="form-control" @bind="HoraCita" required /></label>
+                            <label>Motivo<input class="form-control" @bind="MotivoCita" required maxlength="100" /></label>
+                        </div>
+                        <button type="submit" class="btn btn-primary mt-3">Guardar cita</button>
+                    </form>
+                }
+                <section class="demo-panel table-responsive">
+                    <table class="table table-sm align-middle"><thead><tr><th>Hora</th><th>Paciente</th><th>Motivo</th><th>Estado</th><th>Acción</th></tr></thead>
+                        <tbody>@foreach (var cita in Citas.OrderBy(c => c.Hora)) {
+                            <tr><td>@cita.Hora.ToString("HH:mm")</td><td>@Paciente(cita.PacienteId).Nombre</td><td>@cita.Motivo</td><td>@(cita.Recibida ? "Recibida" : "Agendada")</td>
+                            <td><button type="button" class="btn btn-sm btn-outline-primary" disabled="@cita.Recibida" @onclick="() => Recibir(cita)">Registrar llegada</button></td></tr>
+                        }</tbody>
+                    </table>
+                </section>
+            }
+            else if (Vista == "clinica")
+            {
+                <h1>Triaje y consulta</h1>
+                <section class="demo-panel mb-3">
+                    <h2>Cola de triaje</h2>
+                    @TablaOrdenes(Ordenes.Where(x => x.Estado == "Triaje"), true)
+                </section>
+                <section class="demo-panel">
+                    <h2>Cola de consultas</h2>
+                    @TablaOrdenes(Ordenes.Where(x => x.Estado == "Consulta"), true)
+                </section>
+                @if (Seleccionada is { } orden)
+                {
+                    <section class="demo-panel mt-3" id="atencion-demo-abierta" tabindex="-1" aria-label="Atención de demostración seleccionada">
+                        <div class="demo-title"><h2>@(orden.Estado == "Triaje" ? "Triaje de ingreso" : "Anamnesis") · @Paciente(orden.PacienteId).Nombre</h2><button class="btn btn-sm btn-outline-secondary" @onclick="() => Seleccionada = null">Cerrar</button></div>
+                        @if (orden.Estado == "Consulta")
+                        {
+                            <div class="nav nav-tabs mb-3 demo-tabs">
+                                @for (var i = 0; i < Pestanas.Length; i++)
+                                {
+                                    var tab = i;
+                                    <button type="button" class="nav-link @(Tab == tab ? "active" : "")" @onclick="() => Tab = tab">@Pestanas[tab]</button>
+                                }
+                            </div>
+                        }
+                        <form @onsubmit="GuardarAtencion" @onsubmit:preventDefault>
+                            @if (orden.Estado == "Triaje" || Tab == 0)
+                            {
+                                <div class="demo-fields">
+                                    <label>Peso (kg)<input class="form-control" type="number" min="0" step="0.1" @bind="orden.Peso" /></label>
+                                    <label>Temperatura (°C)<input class="form-control" type="number" min="0" step="0.1" @bind="orden.Temperatura" /></label>
+                                    <label>Temperamento<select class="form-select" @bind="orden.Temperamento"><option>Tranquilo</option><option>Nervioso</option><option>Reactivo</option></select></label>
+                                </div>
+                            }
+                            else if (Tab == 1)
+                            {
+                                <label class="w-100">Evaluación clínica<textarea class="form-control" rows="4" @bind="orden.Evaluacion" maxlength="500"></textarea></label>
+                            }
+                            else if (Tab == 2)
+                            {
+                                <label class="w-100 mb-2">Diagnóstico de ejemplo<input class="form-control" @bind="orden.Diagnostico" maxlength="100" /></label>
+                                <label class="w-100">Indicaciones de ejemplo<textarea class="form-control" @bind="orden.Indicaciones" rows="3" maxlength="500"></textarea></label>
+                            }
+                            else
+                            {
+                                <label class="w-100">Antecedentes y carnet<textarea class="form-control" rows="4" @bind="orden.Antecedentes" maxlength="500"></textarea></label>
+                            }
+                            <button type="submit" class="btn btn-primary mt-3">@(orden.Estado == "Triaje" ? "Guardar triaje" : "Guardar anamnesis")</button>
+                        </form>
+                    </section>
+                }
+            }
+            else if (Vista == "historial")
+            {
+                <h1>Historial de consultas</h1>
+                <section class="demo-panel">
+                    @TablaOrdenes(Ordenes.Where(x => x.Estado == "Finalizada"), false)
+                    @foreach (var orden in Ordenes.Where(x => x.Estado == "Finalizada"))
+                    {
+                        <details class="demo-history"><summary>@Paciente(orden.PacienteId).Nombre · Consulta #@orden.Id</summary>
+                            <p class="mb-1"><strong>Motivo:</strong> @orden.Motivo</p><p class="mb-1"><strong>Evaluación:</strong> @orden.Evaluacion</p><p class="mb-1"><strong>Diagnóstico:</strong> @orden.Diagnostico</p><p class="mb-0"><strong>Indicaciones:</strong> @orden.Indicaciones</p>
+                        </details>
+                    }
+                </section>
+            }
+        </section>
+    </div>
+</div>
+
+@code {
+    // Estado local a esta instancia: sin servicios, sesión, tablas, correo ni facturación.
+    private static readonly (string Id, string Nombre, string Icono)[] Menu = [
+        ("inicio", "Panel principal", "bi-grid"),
+        ("pacientes", "Pacientes", "bi-person-vcard"),
+        ("agenda", "Agenda", "bi-calendar-check"),
+        ("clinica", "Triaje y anamnesis", "bi-heart-pulse"),
+        ("historial", "Historial clínico", "bi-journal-medical")
+    ];
+    private static readonly string[] Pestanas = ["Examen físico y constantes", "Evaluación clínica y plan", "Diagnósticos y prescripción", "Antecedentes y carnet"];
+    private string Vista = "inicio", Mensaje = "", Nombre = "", Especie = "Canino", Tutor = "", MotivoCita = "";
+    private bool NuevoPaciente, NuevaCita;
+    private int PacienteCita = 1, Tab;
+    private DateTime HoraCita = DateTime.Today.AddHours(11);
+    private OrdenDemo? Seleccionada;
+    private List<PacienteDemo> Pacientes = [];
+    private List<CitaDemo> Citas = [];
+    private List<OrdenDemo> Ordenes = [];
+    protected override void OnInitialized() => Reiniciar();
+    private void Reiniciar()
+    {
+        Pacientes = [new(1, "Luna", "Canino", "Tutor Demo A"), new(2, "Milo", "Felino", "Tutor Demo B"), new(3, "Nala", "Canino", "Tutor Demo C"), new(4, "Simba", "Felino", "Tutor Demo D")];
+        Citas = [new(1, 1, DateTime.Today.AddHours(9), "Control general", true), new(2, 2, DateTime.Today.AddHours(9.5), "Revisión de rutina", true), new(3, 3, DateTime.Today.AddHours(10), "Control preventivo", false)];
+        Ordenes = [new(1, 1, "Control general", "Triaje"), new(2, 2, "Revisión de rutina", "Consulta") { Peso = 4.2m, Temperatura = 38.4m }, new(3, 4, "Consulta de ejemplo", "Finalizada") { Evaluacion = "Registro ficticio de revisión", Diagnostico = "Control de ejemplo", Indicaciones = "Sin indicaciones reales." }];
+        Vista = "inicio"; Mensaje = ""; Seleccionada = null; Tab = 0;
+        NuevoPaciente = NuevaCita = false; Nombre = Tutor = MotivoCita = ""; Especie = "Canino"; PacienteCita = 1; HoraCita = DateTime.Today.AddHours(11);
+    }
+    private PacienteDemo Paciente(int id) => Pacientes.First(p => p.Id == id);
+    private void CambiarVista(string vista) { Vista = vista; Seleccionada = null; Mensaje = ""; }
+    private void AgregarPaciente()
+    {
+        if (string.IsNullOrWhiteSpace(Nombre) || string.IsNullOrWhiteSpace(Tutor)) return;
+        Pacientes.Add(new(Pacientes.Max(x => x.Id) + 1, Nombre.Trim(), Especie, Tutor.Trim()));
+        Nombre = Tutor = ""; NuevoPaciente = false; Mensaje = "Paciente de prueba registrado.";
+    }
+    private void AgregarCita()
+    {
+        if (string.IsNullOrWhiteSpace(MotivoCita) || !Pacientes.Any(x => x.Id == PacienteCita)) return;
+        Citas.Add(new(Citas.Max(x => x.Id) + 1, PacienteCita, HoraCita, MotivoCita.Trim(), false));
+        MotivoCita = ""; NuevaCita = false; Mensaje = "Cita de prueba agendada.";
+    }
+    private void Recibir(CitaDemo cita)
+    {
+        if (cita.Recibida) return;
+        cita.Recibida = true;
+        Ordenes.Add(new(Ordenes.Max(x => x.Id) + 1, cita.PacienteId, cita.Motivo, "Triaje"));
+        Mensaje = "Llegada registrada. La orden ya está en la cola de triaje.";
+    }
+    private bool _desplazarAAtencion;
+
+    private void Abrir(OrdenDemo orden) { Seleccionada = orden; Tab = 0; Mensaje = ""; _desplazarAAtencion = true; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_desplazarAAtencion) return;
+        _desplazarAAtencion = false;
+        if (Seleccionada is null || Vista != "clinica") return;
+
+        try { await JS.InvokeVoidAsync("hosvetIrAAtencion", "atencion-demo-abierta"); }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { }
+    }
+    private void GuardarAtencion()
+    {
+        if (Seleccionada is not { } orden) return;
+        if (orden.Estado == "Triaje") { orden.Estado = "Consulta"; Mensaje = "Triaje guardado. La orden pasó a consultas."; }
+        else { orden.Estado = "Finalizada"; Mensaje = "Anamnesis guardada. Disponible en el historial clínico."; }
+        Seleccionada = null;
+    }
+    private RenderFragment TablaOrdenes(IEnumerable<OrdenDemo> ordenes, bool acciones) => @<div class="table-responsive">
+        <table class="table table-sm align-middle mb-0"><thead><tr><th>Orden</th><th>Paciente</th><th>Motivo</th><th>Estado</th>@if (acciones) { <th>Acción</th> }</tr></thead>
+            <tbody>
+                @foreach (var o in ordenes)
+                {
+                    <tr><td>DEMO-@o.Id.ToString("000")</td><td class="fw-semibold">@Paciente(o.PacienteId).Nombre</td><td>@o.Motivo</td><td><span class="demo-status">@o.Estado</span></td>
+                    @if (acciones) { <td><button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => Abrir(o)">@(o.Estado == "Triaje" ? "Iniciar triaje" : "Iniciar consulta")</button></td> }</tr>
+                }
+                @if (!ordenes.Any()) { <tr><td colspan="@(acciones ? 5 : 4)" class="text-muted">No hay órdenes en esta sección.</td></tr> }
+            </tbody>
+        </table>
+    </div>;
+    private record PacienteDemo(int Id, string Nombre, string Especie, string Tutor);
+    private class CitaDemo(int id, int pacienteId, DateTime hora, string motivo, bool recibida)
+    {
+        public int Id { get; } = id; public int PacienteId { get; } = pacienteId; public DateTime Hora { get; } = hora;
+        public string Motivo { get; } = motivo; public bool Recibida { get; set; } = recibida;
+    }
+    private class OrdenDemo(int id, int pacienteId, string motivo, string estado)
+    {
+        public int Id { get; } = id; public int PacienteId { get; } = pacienteId; public string Motivo { get; } = motivo;
+        public string Estado { get; set; } = estado; public decimal Peso { get; set; } public decimal Temperatura { get; set; }
+        public string Temperamento { get; set; } = "Tranquilo"; public string Evaluacion { get; set; } = "";
+        public string Diagnostico { get; set; } = ""; public string Indicaciones { get; set; } = ""; public string Antecedentes { get; set; } = "";
+    }
+}

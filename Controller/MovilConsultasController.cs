@@ -36,7 +36,13 @@ public sealed class MovilConsultasController(MovilAccesoService servicio) : Cont
 
     [HttpGet("mascotas/{nhcl:int}/citas")]
     public Task<IActionResult> Citas(int idVinculo, int nhcl) => Ejecutar(idVinculo, nhcl, async a =>
-        Ok(new { exito = true, mensaje = "OK", citas = await servicio.CitasMovilAsync(a, nhcl), recordatorios = await servicio.RecordatoriosMovilAsync(a, nhcl) }));
+        {
+            HttpContext.Items[ErrorApiMovil.Operacion] = "MOVIL_CITAS";
+            var citas = await servicio.CitasMovilAsync(a, nhcl);
+            HttpContext.Items[ErrorApiMovil.Operacion] = "MOVIL_RECORDATORIOS";
+            var recordatorios = await servicio.RecordatoriosMovilAsync(a, nhcl);
+            return Ok(new { exito = true, mensaje = "OK", citas, recordatorios });
+        });
 
     [HttpGet("citas-disponibilidad")]
     public Task<IActionResult> Disponibilidad(int idVinculo, int? idLocalidad, int? idMedico, DateTime? fecha) =>

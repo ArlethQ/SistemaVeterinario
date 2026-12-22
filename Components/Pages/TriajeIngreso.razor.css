@@ -884,3 +884,13 @@
         width: 100%
     }
 }
+
+.triaje-workspace.triaje-solo-cola {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.triaje-solo-cola .triaje-listado {
+    width: 100%;
+}
+
+.triaje-listado { min-width: 0; }

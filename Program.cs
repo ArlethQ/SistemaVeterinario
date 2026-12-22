@@ -104,7 +104,11 @@ builder.Services.AddAuthentication(InternalApiAuthenticationHandler.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, InternalApiAuthenticationHandler>(
         InternalApiAuthenticationHandler.SchemeName, _ => { });
 builder.Services.AddCascadingAuthenticationState();
-builder.Services.AddControllers(options => options.Filters.Add<AlcanceApiFacturacionFilter>())
+builder.Services.AddControllers(options =>
+{
+    options.Filters.Add<AlcanceApiFacturacionFilter>();
+    options.Filters.Add<HosvetKardex.Web.Controller.ErrorApiMovilFilter>();
+})
     .AddApplicationPart(typeof(Simetric.Controllers.FacturasController).Assembly)
     .ConfigureApplicationPartManager(partes =>
         partes.FeatureProviders.Add(new ControladoresHeredadosExcluidos()));
@@ -438,6 +442,7 @@ if (!app.Environment.IsDevelopment())
 app.UseWhen(
     ctx => !ctx.Request.Path.StartsWithSegments("/api/movil"),
     branch => branch.UseHttpsRedirection());
+app.UseMiddleware<HosvetKardex.Web.Controller.ErrorApiMovil>();
 app.UseAntiforgery();
 app.UseAuthentication();
 app.UseAuthorization();
