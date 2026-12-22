@@ -67,6 +67,7 @@ public interface IAdmisionFacturacionService
     Task<string?> ValidarCierreParaFacturarAsync(OrdenProformaResumenDto orden);
     Task<bool> MarcarOrdenFacturadaAsync(int idOrden, string numeroFactura);
     Task<bool> CerrarOrdenSinFacturarAsync(int idOrden, string motivo = "SIN-FACTURA");
+    Task<decimal> ObtenerPrecioControlRevisionAsync();
     Task<(ItemFacturableProformaDto? Cargo, string Mensaje)> AgregarCargoProformaManualAsync(ItemFacturableProformaDto cargo);
     Task<(bool Exito, string NumeroProforma, string Mensaje)> EmitirProformaAsync(int idOrden, List<ItemFacturableProformaDto> itemsSeleccionados, int idUsuario);
 
@@ -2192,7 +2193,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                        o.ordenAten_id, o.ordenAten_nhcl, o.ordenAten_turno,
                        o.ordenAten_esp_numero, o.ordenAten_idMedico, o.ordenAten_idEnfermero,
                        o.ordenAten_triajeMedico, o.ordenAten_estado, o.ordenAten_esProcedimiento,
-                       o.ordenAten_hora, o.ordenAten_fecha, o.ordenAten_idlocalidad
+                       o.ordenAten_hora, o.ordenAten_fecha, o.ordenAten_idlocalidad,
+                       o.ordenAten_tipoConsulta
                 FROM vt_ordenAtencion o
                 WHERE ((@IdOrden IS NOT NULL AND o.ordenAten_id = @IdOrden)
                     OR (@IdOrden IS NULL
@@ -3054,7 +3056,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
     // =========================================================================
 
     public Task<List<OrdenProformaResumenDto>> BuscarOrdenesParaProformaAsync(DateTime desde, DateTime hasta, string filtro = "") =>
-        ConsultarOrdenesCerradasAsync(filtro, soloProcesos: true,
+        ConsultarOrdenesCerradasAsync(filtro, soloProcesos: false,
             desde: string.IsNullOrWhiteSpace(filtro) ? desde.Date : null,
             hasta: hasta.Date.AddDays(1));
 
@@ -3270,7 +3272,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
     public async Task<OrdenProformaResumenDto?> ObtenerDetalleProformaOrdenAsync(int idOrden)
     {
-        var orden = (await ConsultarOrdenesCerradasAsync("", soloProcesos: true, idOrden: idOrden)).SingleOrDefault();
+        var orden = (await ConsultarOrdenesCerradasAsync("", soloProcesos: false, idOrden: idOrden)).SingleOrDefault();
         if (orden is null)
             return null;
 
@@ -3360,8 +3362,60 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 """, new { IdOrden = idOrden }));
         }
 
+        var itemsOrden = await ObtenerItemsParaFacturaOrdenAsync(idOrden, orden.IdLocalidad);
+        foreach (var itemOrden in itemsOrden)
+        {
+            if (itemOrden.Cantidad <= 0 || itemOrden.PrecioUnitario <= 0)
+                continue;
+            var origenUpper = (itemOrden.Origen ?? string.Empty).Trim().ToUpperInvariant();
+            if (origenUpper is "HOSPITALIZACION_DIAS" or "RECUPERACION_HORAS" or "CARGO_CLINICO" ||
+                origenUpper.StartsWith("CONSUMO_", StringComparison.Ordinal))
+            {
+                continue;
+            }
+            if (origenUpper == "CIRUGIA_PROGRAMADA" && items.Any(x =>
+                string.Equals(x.OrigenModulo, "QUIROFANO", StringComparison.OrdinalIgnoreCase) &&
+                ((!string.IsNullOrWhiteSpace(itemOrden.CodPrincipal) &&
+                  string.Equals(x.CodigoItemBc?.Trim(), itemOrden.CodPrincipal.Trim(), StringComparison.OrdinalIgnoreCase)) ||
+                 (!string.IsNullOrWhiteSpace(itemOrden.Descripcion) &&
+                  string.Equals(x.DescripcionItem?.Trim(), itemOrden.Descripcion.Trim(), StringComparison.OrdinalIgnoreCase)))))
+            {
+                continue;
+            }
+
+            var moduloMapeado = origenUpper switch
+            {
+                "CONSULTA" or "CONSULTA_MODALIDAD" => "CONSULTA",
+                "PROCEDIMIENTO" => "PROCEDIMIENTO",
+                "VACUNACION" => "VACUNACION",
+                "CONSULTA_INSUMO" or "FARMACIA" => "FARMACIA",
+                "LABORATORIO" => "LABORATORIO",
+                "IMAGEN" => "IMAGEN",
+                "FISIOTERAPIA" => "FISIOTERAPIA",
+                "CIRUGIA_PROGRAMADA" => "QUIROFANO",
+                _ => "CONSULTA"
+            };
+
+            items.Add(new ItemFacturableProformaDto
+            {
+                IdRegistro = itemOrden.SecOrigen,
+                IdOrden = idOrden,
+                OrigenModulo = moduloMapeado,
+                CodigoItemBc = !string.IsNullOrWhiteSpace(itemOrden.CodPrincipal)
+                    ? itemOrden.CodPrincipal
+                    : (itemOrden.CodProducto > 0 ? itemOrden.CodProducto.ToString() : string.Empty),
+                DescripcionItem = itemOrden.Descripcion,
+                UnidadMedida = itemOrden.UnidadMedida ?? string.Empty,
+                Cantidad = itemOrden.Cantidad,
+                PrecioUnitario = itemOrden.PrecioUnitario,
+                FechaCargo = orden.FechaOrden,
+                EstadoFacturacion = "PENDIENTE",
+                Seleccionado = true
+            });
+        }
+
         var agrupados = items
-            .Where(item => item.Cantidad > 0)
+            .Where(item => item.Cantidad > 0 && item.PrecioUnitario > 0)
             .GroupBy(item => new
             {
                 Modulo = (item.OrigenModulo ?? string.Empty).Trim().ToUpperInvariant(),
@@ -3379,6 +3433,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     OrigenModulo = primero.OrigenModulo,
                     CodigoItemBc = primero.CodigoItemBc,
                     DescripcionItem = primero.DescripcionItem,
+                    UnidadMedida = primero.UnidadMedida,
                     Cantidad = g.Sum(x => x.Cantidad),
                     PrecioUnitario = primero.PrecioUnitario,
                     FechaCargo = g.Max(x => x.FechaCargo),
@@ -3608,7 +3663,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
         try
         {
-            var orden = (await ConsultarOrdenesCerradasAsync("", soloProcesos: true, idOrden: cargo.IdOrden)).SingleOrDefault();
+            var orden = (await ConsultarOrdenesCerradasAsync("", soloProcesos: false, idOrden: cargo.IdOrden)).SingleOrDefault();
             if (orden is null)
                 return (null, "La orden ya no está disponible para prefacturación.");
 
@@ -3648,8 +3703,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
     public async Task<(bool Exito, string NumeroProforma, string Mensaje)> EmitirProformaAsync(
         int idOrden, List<ItemFacturableProformaDto> itemsSeleccionados, int idUsuario)
     {
-        if ((await ConsultarOrdenesCerradasAsync("", soloProcesos: true, idOrden: idOrden)).Count == 0)
-            return (false, string.Empty, "La orden debe tener la anamnesis finalizada y una indicación de hospitalización o cirugía.");
+        if ((await ConsultarOrdenesCerradasAsync("", soloProcesos: false, idOrden: idOrden)).Count == 0)
+            return (false, string.Empty, "La orden seleccionada no está disponible para emitir proforma.");
 
         string numeroGenerado = $"PROF-{DateTime.Now:yyyyMMdd}-{idOrden}";
 
@@ -4469,6 +4524,17 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             3 => "Resuelva las salidas pendientes en Farmacia antes de emitir la factura.",
             _ => null
         };
+    }
+
+    public async Task<decimal> ObtenerPrecioControlRevisionAsync()
+    {
+        if (!_session.IsAuthenticated || _session.IdUser <= 0)
+            return 0m;
+
+        var sql = "SELECT TOP (1) cpe.Precio FROM dbo.CONSULTA_PRECIO_EMPRESA cpe WITH (NOLOCK) WHERE cpe.IdEmpresa IN (" +
+            AlcanceEmpresaClinica.Empresa +
+            ") AND UPPER(LTRIM(RTRIM(cpe.NombreConsulta))) = N'CONTROL / REVISION';";
+        return await _db.QueryFirstOrDefaultAsync<decimal?>(sql, new { UsuarioEmpresa = _session.IdUser }) ?? 0m;
     }
 
     public async Task<bool> CerrarOrdenSinFacturarAsync(int idOrden, string motivo = "SIN-FACTURA")

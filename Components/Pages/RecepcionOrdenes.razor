@@ -203,14 +203,14 @@
                                            disabled="@EsDesdeCita" />
                                     <span class="form-check-label ms-2 fw-bold">Procedimiento</span>
                                 </label>
-                                <label class="form-check mb-2" title="Orden de seguimiento sin cobro de consulta (solo se factura si se agregan insumos, vacunas, recetas o procedimientos)">
+                                <label class="form-check mb-2" title="@(_precioControlRevision > 0m ? $"Orden de seguimiento (tarifa configurada: ${_precioControlRevision:N2})" : "Orden de seguimiento sin cobro de consulta (solo se factura si se agregan insumos, vacunas, recetas o procedimientos)")">
                                     <input type="checkbox"
                                            class="form-check-input"
                                            data-vet-tutorial-field="control-revision"
                                            checked="@_esControlRevision"
                                            @onchange="OnEsControlRevisionChanged"
                                            disabled="@EsDesdeCita" />
-                                    <span class="form-check-label ms-2 fw-bold text-success">Control / Revisión (sin costo)</span>
+                                    <span class="form-check-label ms-2 fw-bold text-success">@(_precioControlRevision > 0m ? "Control / Revisión" : "Control / Revisión (sin costo)")</span>
                                 </label>
                             </div>
                             @if (_nuevaOrden.EsProcedimiento)
@@ -247,7 +247,7 @@
                                     </select>
                                 </div>
                                 <div class="col-md-3 d-flex align-items-end">
-                                    <label class="form-check mb-2"><input type="checkbox" class="form-check-input" data-vet-tutorial-field="triaje" @bind="_nuevaOrden.TriajeMedico" /><span class="form-check-label ms-2 fw-bold">Triaje por el médico</span></label>
+                                    <label class="form-check mb-2" title="@(_esControlRevision ? "En Control / Revisión el triaje siempre lo realiza el médico." : null)"><input type="checkbox" class="form-check-input" data-vet-tutorial-field="triaje" @bind="_nuevaOrden.TriajeMedico" disabled="@_esControlRevision" /><span class="form-check-label ms-2 fw-bold">Triaje por el médico</span></label>
                                 </div>
                             }
 
@@ -708,6 +708,7 @@
     private List<CatalogoItemGenericoDto> _medicosDisponibles = new();
     private int _tipoConsulta = 2;
     private bool _esControlRevision;
+    private decimal _precioControlRevision;
     private bool EsTipoConsultaEspecialidad => _tipoConsulta == 2;
     private List<CatalogoItemGenericoDto> _enfermeros = new();
     private List<ConteoMedicoEsperaDto> _conteoMedicos = new();
@@ -1159,6 +1160,12 @@
             {
                 _tipoConsulta = qTipoCons;
                 _esControlRevision = qTipoCons == 4;
+                if (_esControlRevision)
+                {
+                    _nuevaOrden.TriajeMedico = true;
+                    if (string.IsNullOrWhiteSpace(_nuevaOrden.ColorTriaje))
+                        _nuevaOrden.ColorTriaje = "green";
+                }
                 TipoDespachoPreseleccionado = qTipoCons switch
                 {
                     3 => 4, // Cirugía programada -> Quirófano
@@ -1193,7 +1200,9 @@
         var tEnfermeros = AdmisionService.ObtenerEnfermerosAsync();
         var tPac = BuscarPacientesAsync();
         var tOrd = CargarOrdenesAsync();
-        await Task.WhenAll(tEsp, tMedicosTodos, tEnfermeros, tPac, tOrd);
+        var tPrecioControl = AdmisionService.ObtenerPrecioControlRevisionAsync();
+        await Task.WhenAll(tEsp, tMedicosTodos, tEnfermeros, tPac, tOrd, tPrecioControl);
+        _precioControlRevision = await tPrecioControl;
 
         _especialidades = await tEsp;
         if (SessionState.TipoUser == 2 && SessionState.EspUser > 0)
@@ -1436,6 +1445,9 @@
         {
             _nuevaOrden.EsProcedimiento = false;
             _nuevaOrden.IdResponsableProcedimiento = null;
+            _nuevaOrden.TriajeMedico = true;
+            if (string.IsNullOrWhiteSpace(_nuevaOrden.ColorTriaje))
+                _nuevaOrden.ColorTriaje = "green";
             _tipoConsulta = 4;
             _nuevaOrden.TipoConsulta = 4;
             _nuevaOrden.TipoDespacho = 0;
@@ -1680,6 +1692,9 @@
                 _tipoConsulta = 4;
                 _nuevaOrden.TipoConsulta = 4;
                 _nuevaOrden.TipoDespacho = 0;
+                _nuevaOrden.TriajeMedico = true;
+                if (string.IsNullOrWhiteSpace(_nuevaOrden.ColorTriaje))
+                    _nuevaOrden.ColorTriaje = "green";
             }
             if (EsTipoConsultaEspecialidad && _nuevaOrden.IdEspecialidad <= 0)
             {
@@ -1702,7 +1717,7 @@
                 _nuevaOrden.IdEspecialidad = ResolverEspecialidadPorTipo(_tipoConsulta, _nuevaOrden.IdMedico);
             }
 
-            var medicosEnHorario = EsTipoConsultaEspecialidad && _nuevaOrden.IdEspecialidad > 0
+            var medicosEnHorario = _nuevaOrden.IdEspecialidad > 0
                 ? await ObtenerMedicosEnHorarioAsync(_nuevaOrden.IdEspecialidad)
                 : await ObtenerMedicosEnHorarioAsync(0);
 

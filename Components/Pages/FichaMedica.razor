@@ -99,6 +99,9 @@
             }
             @if (FichaCargada)
             {
+            <button type="button" class="btn btn-sm btn-outline-warning text-dark fw-semibold" @onclick="() => _mostrarPrefacturacionModal = true" title="Ver pre-facturación y gasto acumulado de esta orden">
+                <i class="bi bi-receipt-cutoff me-1"></i>Pre-facturación
+            </button>
             <SaveButton class="btn btn-sm btn-success" OnClick="GuardarFichaCompletaAsync" Disabled="@(Guardando || !FichaEditable)">
                 <i class="bi bi-floppy-fill me-1"></i>@(Guardando ? "Guardando..." : "Guardar anamnesis")
             </SaveButton>
@@ -191,7 +194,7 @@
                 @if (OrdenActualResumen?.EsControlGratuito == true)
                 {
                     <span class="badge bg-success-subtle text-success border border-success-subtle mt-1">
-                        <i class="bi bi-clipboard2-check me-1"></i>Control / Revisión (consulta sin costo)
+                        <i class="bi bi-clipboard2-check me-1"></i>@(_precioControlRevision > 0m ? "Control / Revisión" : "Control / Revisión (consulta sin costo)")
                     </span>
                 }
             </Estado>
@@ -1532,10 +1535,15 @@
         <div data-vet-tutorial-field="archivos-anamnesis"><ArchivosSeguimiento Orden="@(Paciente is null ? 0 : Ficha.MedOrden)" Nhcl="@(Paciente?.Nhcl ?? 0)"
                             Origen="Anamnesis" Editable="@FichaEditable" /></div>
     }
+    <ModalPrefacturacionOrden Visible="_mostrarPrefacturacionModal"
+                              IdOrden="@(Ficha.MedOrden > 0 ? Ficha.MedOrden : IdOrden)"
+                              OnCerrar="() => _mostrarPrefacturacionModal = false" />
 </div>
 
 @code {
     [Parameter] public int IdOrden { get; set; }
+    private bool _mostrarPrefacturacionModal;
+    private decimal _precioControlRevision;
     [Parameter] public int Nhcl { get; set; }
     [Parameter] public bool ModoModal { get; set; }
     [Parameter] public bool SoloLectura { get; set; }
@@ -1805,6 +1813,7 @@
         _verArchivos = false;
 
         await Task.Yield();
+        _precioControlRevision = await AdmisionService.ObtenerPrecioControlRevisionAsync();
 
         try
         {

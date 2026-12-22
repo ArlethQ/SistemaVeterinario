@@ -593,6 +593,12 @@
                     </div>
                 </div>
 
+                <button type="button"
+                        class="btn btn-sm btn-warning fw-semibold"
+                        @onclick="() => _mostrarPrefacturacionModal = true"
+                        title="Ver pre-facturación y gasto acumulado de esta orden">
+                    <i class="bi bi-receipt-cutoff me-1"></i>Pre-facturación
+                </button>
                 <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-2">
                     <i class="bi bi-file-earmark-medical me-1"></i>Orden #<FolioEmpresa Entidad="ORDEN" Id="@(_ordenModal.OrdenAtencionId)" />
                 </span>
@@ -1072,6 +1078,10 @@
         </div>
     </section>
 
+    <ModalPrefacturacionOrden Visible="_mostrarPrefacturacionModal"
+                              IdOrden="@_ordenModal.OrdenAtencionId"
+                              OnCerrar="() => _mostrarPrefacturacionModal = false" />
+
 }
 
 <style>
@@ -1404,6 +1414,7 @@
     private List<JaulaClinicaDto> _jaulas = [];
     private OrdenHospitalizacionColaDto? _ordenSeleccionada;
     private OrdenHospitalizacionColaDto? _ordenModal;
+    private bool _mostrarPrefacturacionModal;
     private string _pestanaModuloActiva = "resumen";
     private int _idCirugiaActivaModal;
     private IngresoHospitalizacionDto _ingreso = new();
@@ -1939,6 +1950,7 @@
 
     private async Task CerrarModalModulos()
     {
+        _mostrarPrefacturacionModal = false;
         _ordenModal = null;
         _mensajeModal = null;
         await CargarColaAsync();

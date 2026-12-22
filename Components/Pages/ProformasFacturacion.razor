@@ -21,7 +21,7 @@
                 <i class="bi bi-receipt-cutoff me-2 text-warning"></i>Pre-Facturación, Usuarios y Auditoría
             </h4>
             <small class="text-muted">
-                Consolidación de cargos hospitalarios, liquidación de proformas, gestión de usuarios y auditoría.
+                Consolidación de cargos de todas las órdenes de atención, liquidación de proformas, gestión de usuarios y auditoría.
             </small>
         </div>
         <div class="btn-group btn-group-sm">
@@ -84,7 +84,7 @@
                         </div>
                         @if (!_cargandoInicial && _ordenesProforma.Count == 0)
                         {
-                            <p class="small text-muted mb-0">No hay órdenes con anamnesis finalizada e indicación de hospitalización o cirugía.</p>
+                            <p class="small text-muted mb-0">No se encontraron órdenes de atención para el filtro seleccionado.</p>
                         }
 
                         <div class="list-group" style="max-height: 480px; overflow-y: auto;">
@@ -118,23 +118,26 @@
                 @if (_proformaActual != null)
                 {
                     <!-- Resumen KPIs por Área -->
+                    var consumoConsultaOtros = _proformaActual.Items
+                        .Where(i => i.Seleccionado && i.OrigenModulo != "HOSPITALIZACION" && i.OrigenModulo != "QUIROFANO")
+                        .Sum(i => i.Subtotal);
                     <div class="row g-2 mb-3">
                         <div class="col-md-3">
+                            <div class="p-2 rounded bg-white shadow-sm border-start border-4 border-primary">
+                                <div class="small text-muted">Consulta / Servicios / Farmacia</div>
+                                <div class="fs-5 fw-bold text-dark">$@consumoConsultaOtros.ToString("N2")</div>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
                             <div class="p-2 rounded bg-white shadow-sm border-start border-4 border-info">
-                                <div class="small text-muted">Consumo de hospitalización</div>
+                                <div class="small text-muted">Hospitalización</div>
                                 <div class="fs-5 fw-bold text-dark">$@_proformaActual.ConsumoHospitalizacion.ToString("N2")</div>
                             </div>
                         </div>
                         <div class="col-md-3">
                             <div class="p-2 rounded bg-white shadow-sm border-start border-4 border-danger">
-                                <div class="small text-muted">Consumo de cirugía</div>
+                                <div class="small text-muted">Cirugía / Quirófano</div>
                                 <div class="fs-5 fw-bold text-dark">$@_proformaActual.ConsumoCirugia.ToString("N2")</div>
-                            </div>
-                        </div>
-                        <div class="col-md-3">
-                            <div class="p-2 rounded bg-white shadow-sm border-start border-4 border-primary">
-                                <div class="small text-muted">Consumo total registrado</div>
-                                <div class="fs-5 fw-bold text-dark">$@((_proformaActual.ConsumoHospitalizacion + _proformaActual.ConsumoCirugia).ToString("N2"))</div>
                             </div>
                         </div>
                         <div class="col-md-3">

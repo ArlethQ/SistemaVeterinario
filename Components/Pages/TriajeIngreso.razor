@@ -68,6 +68,12 @@
                             <div class="triaje-patient-name"><strong>@_paciente.PacienteNombre</strong><small>@_paciente.Especie · @_paciente.Raza · @_paciente.Sexo · @_paciente.EdadTexto</small><span>HC: <FolioEmpresa Entidad="NHCL" Id="@_paciente.Nhcl" /></span></div>
                             <div class="triaje-patient-meta"><i class="bi bi-calendar2-check"></i><span><small>Orden</small><strong>#<FolioEmpresa Entidad="ORDEN" Id="@(_ficha.MedOrden)" /></strong></span></div>
                             <div class="triaje-patient-meta"><i class="bi bi-person-fill"></i><span><small>Propietario</small><strong>@_paciente.PropietarioNombre</strong></span></div>
+                            @if (_ficha.MedOrden > 0)
+                            {
+                                <button type="button" class="btn btn-sm btn-warning fw-semibold ms-auto" @onclick="() => _mostrarPrefacturacionModal = true" title="Ver pre-facturación y gasto acumulado de esta orden">
+                                    <i class="bi bi-receipt-cutoff me-1"></i>Pre-facturación
+                                </button>
+                            }
                         </div>
                     </div>
                 </div>
@@ -78,6 +84,9 @@
             </div>
         </div>
     </div>
+    <ModalPrefacturacionOrden Visible="_mostrarPrefacturacionModal"
+                              IdOrden="@(_ficha.MedOrden > 0 ? _ficha.MedOrden : IdOrden.GetValueOrDefault())"
+                              OnCerrar="() => _mostrarPrefacturacionModal = false" />
 }
 else
 {
@@ -365,6 +374,7 @@ else
 
 @code {
     [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
+    private bool _mostrarPrefacturacionModal;
     [Parameter] public int? IdOrden { get; set; }
     [Parameter] public int? Nhcl { get; set; }
     [Parameter] public bool ModoModal { get; set; }

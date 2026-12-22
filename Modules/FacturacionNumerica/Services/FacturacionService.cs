@@ -1645,6 +1645,18 @@ namespace Simetric.Services
                             }
                         }
 
+                        // Congela en la línea lo que cuesta hoy cada examen enviado a un laboratorio externo.
+                        var codigosLineas = detalles.Select(d => d.Codproducto).Distinct().ToList();
+                        var costosServicio = await context.Productos.AsNoTracking()
+                            .Where(p => codigosLineas.Contains(p.Codigo) && p.CostoServicio > 0 &&
+                                (p.Tipocompravena == "S" || p.Tipocompravena == "SERVICIO"))
+                            .ToDictionaryAsync(p => p.Codigo, p => p.CostoServicio);
+                        foreach (var d in detalles)
+                        {
+                            if (costosServicio.TryGetValue(d.Codproducto, out var costoServicio))
+                                d.Costo = costoServicio;
+                        }
+
                         decimal base12 = Math.Round(detalles.Where(d => d.Tarifa > 0).Sum(d => d.Valortproducto), 2);
                         decimal base0 = Math.Round(detalles.Where(d => d.Tarifa == 0).Sum(d => d.Valortproducto), 2);
                         decimal ivaAntes = Math.Round(detalles.Sum(d => d.Valoriva), 2);

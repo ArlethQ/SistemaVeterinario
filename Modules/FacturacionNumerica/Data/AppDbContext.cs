@@ -112,6 +112,7 @@ namespace Simetric.Data
         public DbSet<EContaxProductoSucursal> EContaxProductosSucursales { get; set; }
         public DbSet<EContaxProductoProveedor> EContaxProductosProveedores { get; set; }
         public DbSet<ServicioPrecioEmpresa> ServiciosPreciosEmpresa => Set<ServicioPrecioEmpresa>();
+        public DbSet<CompraExamenExterno> ComprasExamenesExternos => Set<CompraExamenExterno>();
         public DbSet<EContaxOrdenCompra> EContaxOrdenesCompra { get; set; }
         public DbSet<EContaxOrdenCompraDetalle> EContaxOrdenesCompraDetalles { get; set; }
         public DbSet<EContaxOrdenCompraEstadoHistorial> EContaxOrdenesCompraHistorial { get; set; }
@@ -164,6 +165,38 @@ namespace Simetric.Data
             return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
         }
 
+        private void ProtegerCategoriaSistema(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry)
+        {
+            if (entry.State == EntityState.Added) return;
+            if (entry.Entity is Productotipo tipo)
+            {
+                var original = entry.OriginalValues.GetValue<string?>(nameof(Productotipo.Descripcion));
+                if (!Simetric.Services.CategoriasSistema.EsCategoria(original)) return;
+                var clase = entry.OriginalValues.GetValue<bool?>(nameof(Productotipo.Perecible));
+                var cambiaClase = clase.HasValue && tipo.Perecible != clase &&
+                    // Cirugías se corrige sola a servicio al abrir el catálogo.
+                    !(tipo.Perecible == false && Simetric.Services.CategoriasSistema.MismoNombre(original, "Cirugías"));
+                if (entry.State == EntityState.Deleted || cambiaClase ||
+                    !Simetric.Services.CategoriasSistema.MismoNombre(original, tipo.Descripcion) ||
+                    (tipo.Estado == false && entry.OriginalValues.GetValue<bool?>(nameof(Productotipo.Estado)) != false))
+                    throw new InvalidOperationException($"«{original?.Trim()}» es una categoría del sistema y no se puede modificar ni eliminar.");
+            }
+            else if (entry.Entity is Productosubtipo sub)
+            {
+                var original = entry.OriginalValues.GetValue<string?>(nameof(Productosubtipo.Descripcion));
+                if (!Simetric.Services.CategoriasSistema.PuedeSerSubcategoria(original)) return;
+                var idCategoria = entry.OriginalValues.GetValue<int>(nameof(Productosubtipo.Idtipoproducto));
+                if (entry.State != EntityState.Deleted && sub.Idtipoproducto == idCategoria &&
+                    Simetric.Services.CategoriasSistema.MismoNombre(original, sub.Descripcion) &&
+                    (sub.Estado != "I" || entry.OriginalValues.GetValue<string?>(nameof(Productosubtipo.Estado)) == "I"))
+                    return;
+                var categoria = Productotipos.AsNoTracking().Where(t => t.Idtipoproducto == idCategoria)
+                    .Select(t => t.Descripcion).FirstOrDefault();
+                if (Simetric.Services.CategoriasSistema.EsSubcategoria(categoria, original))
+                    throw new InvalidOperationException($"«{original?.Trim()}» es una subcategoría del sistema y no se puede modificar ni eliminar.");
+            }
+        }
+
         private void PrepararCatalogo()
         {
             foreach (var entry in ChangeTracker.Entries()
@@ -175,6 +208,7 @@ namespace Simetric.Data
                     scope.CurrentValue = CatalogoEmisorId;
                 else if (!Equals(scope.OriginalValue, CatalogoEmisorId) || !Equals(scope.CurrentValue, CatalogoEmisorId))
                     throw new InvalidOperationException("El registro no pertenece al catálogo activo.");
+                ProtegerCategoriaSistema(entry);
             }
         }
 

@@ -1,0 +1,194 @@
+@using Simetric.Services
+@inject ExamenesExternosService Examenes
+
+<div class="purchase-modal-backdrop">
+    <section class="purchase-modal" role="dialog" aria-modal="true" aria-labelledby="examenes-externos-titulo">
+        <header class="purchase-modal-header">
+            <div class="purchase-modal-brand">
+                <div class="purchase-document-icon"><i class="bi bi-eyedropper"></i></div>
+                <div>
+                    <span class="purchase-eyebrow">LABORATORIO E IMAGENOLOGÍA</span>
+                    <h2 id="examenes-externos-titulo">Exámenes de la factura @NumeroDocumento</h2>
+                    <p>@Proveedor · Marca los exámenes vendidos que te está cobrando este laboratorio.</p>
+                </div>
+            </div>
+            <button type="button" class="purchase-modal-close" aria-label="Cerrar" @onclick="OnCerrar"><i class="bi bi-x-lg"></i></button>
+        </header>
+
+        <div class="purchase-modal-body p-3 overflow-auto">
+            @if (!string.IsNullOrWhiteSpace(_error))
+            {
+                <div class="alert alert-danger py-2" role="alert">@_error</div>
+            }
+            @if (_datos is null)
+            {
+                @if (string.IsNullOrWhiteSpace(_error))
+                {
+                    <div class="py-4 text-center text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Cargando exámenes...</div>
+                }
+            }
+            else if (_datos.Examenes.Count == 0)
+            {
+                <div class="alert alert-info mb-0">
+                    No hay exámenes pendientes. Aquí aparecen los de Laboratorio e Imagenología que se facturaron
+                    después de registrar cuánto te cuestan en <strong>Administración → Servicios</strong>.
+                </div>
+            }
+            else
+            {
+                <div class="row g-2 mb-2">
+                    <div class="col-md-6">
+                        <label class="form-label" for="examenes-buscar">Buscar</label>
+                        <input id="examenes-buscar" class="form-control" @bind="_filtro" @bind:event="oninput" placeholder="Examen o número de factura" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="examenes-desde">Vendidos desde</label>
+                        <input id="examenes-desde" type="date" class="form-control" @bind="_desde" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="examenes-hasta">Hasta</label>
+                        <input id="examenes-hasta" type="date" class="form-control" @bind="_hasta" />
+                    </div>
+                </div>
+                <div class="table-responsive" style="max-height: 340px;">
+                    <table class="table table-sm table-hover align-middle mb-0">
+                        <thead class="table-light sticky-top">
+                            <tr>
+                                <th style="width: 36px;"><input type="checkbox" class="form-check-input" aria-label="Marcar todos los visibles" checked="@TodosVisibles" @onchange="MarcarVisibles" /></th>
+                                <th>Fecha</th><th>Factura</th><th>Examen</th>
+                                <th class="text-end">Cant.</th><th class="text-end">Cobrado al cliente</th><th class="text-end">Costo estimado</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var x in Visibles)
+                            {
+                                <tr @key="x.CodLinea" class="@(x.Seleccionado ? "table-primary" : null)">
+                                    <td><input type="checkbox" class="form-check-input" aria-label="@($"Marcar {x.Examen}")" @bind="x.Seleccionado" @bind:after="AlSeleccionar" /></td>
+                                    <td class="text-nowrap">@(x.Fecha?.ToString("dd/MM/yyyy") ?? "—")</td>
+                                    <td class="text-nowrap">@x.Factura</td>
+                                    <td>@x.Examen</td>
+                                    <td class="text-end">@x.Cantidad.ToString("0.##")</td>
+                                    <td class="text-end">$@x.Vendido.ToString("N2")</td>
+                                    <td class="text-end">$@x.CostoEstimado.ToString("N2")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="row g-3 align-items-end mt-1">
+                    <div class="col-md-5">
+                        <label class="form-label" for="examenes-real">Cuánto te cobraron por estos exámenes (sin IVA)</label>
+                        <div class="input-group">
+                            <span class="input-group-text">$</span>
+                            <input id="examenes-real" type="number" min="0" step="0.01" class="form-control" @bind="_costoReal" @bind:event="oninput" />
+                        </div>
+                        <small class="text-muted">Subtotal de la factura: $@_datos.Subtotal.ToString("N2"). Cámbialo solo si incluye otras cosas.</small>
+                    </div>
+                    <div class="col-md-7">
+                        <div class="border rounded-3 p-2 bg-white small" aria-live="polite">
+                            <div class="d-flex justify-content-between"><span>Cobraste al cliente (@Marcados.Count)</span><strong>$@Vendido.ToString("N2")</strong></div>
+                            <div class="d-flex justify-content-between"><span>Costo estimado</span><strong>$@Estimado.ToString("N2")</strong></div>
+                            <div class="d-flex justify-content-between"><span>Costo real</span><strong>$@Real.ToString("N2")</strong></div>
+                            <div class="d-flex justify-content-between border-top mt-1 pt-1">
+                                <span>@(Vendido - Real < 0 ? "Pérdida real" : "Ganancia real")</span>
+                                <strong class="@(Vendido - Real < 0 ? "text-danger" : "text-success")">$@Math.Abs(Vendido - Real).ToString("N2")</strong>
+                            </div>
+                            @if (Marcados.Count > 0 && Estimado != Real)
+                            {
+                                <div class="fw-semibold @(Estimado > Real ? "text-success" : "text-danger")">
+                                    @(Estimado > Real ? $"Ganas ${Estimado - Real:N2} más de lo esperado" : $"Ganas ${Real - Estimado:N2} menos de lo esperado")
+                                </div>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+
+        <footer class="purchase-modal-footer d-flex align-items-center">
+            <span>@(Marcados.Count == 0 ? "Ningún examen marcado" : $"{Marcados.Count} marcado(s)")</span>
+            <div class="d-flex">
+                <button type="button" class="purchase-secondary-btn" @onclick="OnCerrar" disabled="@_guardando">Cancelar</button>
+                <button type="button" class="purchase-primary-btn" @onclick="GuardarAsync" disabled="@(_guardando || !PuedeGuardar)">
+                    <i class="bi bi-check2"></i><span>@(_guardando ? "Guardando..." : "Guardar")</span>
+                </button>
+            </div>
+        </footer>
+    </section>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public int IdUsuario { get; set; }
+    [Parameter, EditorRequired] public int CodCompra { get; set; }
+    [Parameter] public string NumeroDocumento { get; set; } = "";
+    [Parameter] public string Proveedor { get; set; } = "";
+    [Parameter] public EventCallback OnCerrar { get; set; }
+    [Parameter] public EventCallback OnGuardado { get; set; }
+
+    private ExamenesCompraVM? _datos;
+    private string _filtro = "", _error = "";
+    private DateTime? _desde, _hasta;
+    private decimal? _costoReal;
+    private bool _guardando, _teniaExamenes;
+
+    private List<ExamenExternoVM> Marcados => _datos?.Examenes.Where(x => x.Seleccionado).ToList() ?? [];
+    private decimal Vendido => Marcados.Sum(x => x.Vendido);
+    private decimal Estimado => Marcados.Sum(x => x.CostoEstimado);
+    private decimal Real => Marcados.Count == 0 ? 0m : _costoReal ?? 0m;
+    // Sin marcados solo tiene sentido guardar para quitar los que ya estaban.
+    private bool PuedeGuardar => _datos is not null &&
+        (Marcados.Count > 0 ? _costoReal is >= 0m : _teniaExamenes);
+
+    private List<ExamenExternoVM> Visibles => _datos?.Examenes.Where(x =>
+        (!_desde.HasValue || x.Fecha >= _desde.Value.Date) &&
+        (!_hasta.HasValue || x.Fecha < _hasta.Value.Date.AddDays(1)) &&
+        (string.IsNullOrWhiteSpace(_filtro) ||
+         x.Examen.Contains(_filtro.Trim(), StringComparison.OrdinalIgnoreCase) ||
+         x.Factura.Contains(_filtro.Trim(), StringComparison.OrdinalIgnoreCase))).ToList() ?? [];
+
+    private bool TodosVisibles => Visibles.Count > 0 && Visibles.All(x => x.Seleccionado);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _datos = await Examenes.ObtenerAsync(IdUsuario, CodCompra);
+            _teniaExamenes = _datos.Examenes.Any(x => x.Seleccionado);
+            _costoReal = _datos.CostoReal ?? _datos.Subtotal;
+        }
+        catch (Exception ex)
+        {
+            _error = AlertMessage.ForException(ex);
+        }
+    }
+
+    private void AlSeleccionar() => _error = "";
+
+    private void MarcarVisibles(ChangeEventArgs e)
+    {
+        var marcar = e.Value is true;
+        foreach (var x in Visibles) x.Seleccionado = marcar;
+        _error = "";
+    }
+
+    private async Task GuardarAsync()
+    {
+        if (_guardando || !PuedeGuardar) return;
+        _guardando = true;
+        _error = "";
+        try
+        {
+            await Examenes.GuardarAsync(IdUsuario, CodCompra, Marcados.Select(x => x.CodLinea).ToList(), Real);
+            await OnGuardado.InvokeAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = AlertMessage.ForException(ex);
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+}

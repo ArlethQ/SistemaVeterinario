@@ -73,7 +73,7 @@ public class LaboratorioImagenService : ILaboratorioImagenService
         var lista = new List<GrupoLaboratorioCatalogoDto>();
         try
         {
-            const string sql = @"
+            var sql = $@"
                 SELECT
                     CAST(s.IDSUBTIPO AS INT) AS GrupoId,
                     RTRIM(ISNULL(s.DESCRIPCION, '')) AS NombreGrupo,
@@ -83,10 +83,11 @@ public class LaboratorioImagenService : ILaboratorioImagenService
                 WHERE ISNULL(s.ESTADO, 'A') = 'A'
                   AND ISNULL(t.ESTADO, 1) = 1
                   AND s.IDUSUARIO IN @Titulares
+                  AND (t.IDEMPRESA IS NULL OR t.IDEMPRESA IN ({AlcanceEmpresaClinica.Empresa}))
                   AND UPPER(LTRIM(RTRIM(t.DESCRIPCION))) = 'LABORATORIO'
                 ORDER BY s.IDSUBTIPO ASC";
 
-            var filas = await _db.QueryAsync<GrupoLaboratorioCatalogoDto>(sql, new { Titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(_db, _session) });
+            var filas = await _db.QueryAsync<GrupoLaboratorioCatalogoDto>(sql, new { UsuarioEmpresa = _session.IdUser, Titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(_db, _session) });
             int idx = 1;
             foreach (var f in filas)
             {
@@ -115,7 +116,7 @@ public class LaboratorioImagenService : ILaboratorioImagenService
         var lista = new List<GrupoLaboratorioCatalogoDto>();
         try
         {
-            const string sql = @"
+            var sql = $@"
                 SELECT
                     CAST(s.IDSUBTIPO AS INT) AS GrupoId,
                     RTRIM(ISNULL(s.DESCRIPCION, '')) AS NombreGrupo,
@@ -125,10 +126,11 @@ public class LaboratorioImagenService : ILaboratorioImagenService
                 WHERE ISNULL(s.ESTADO, 'A') = 'A'
                   AND ISNULL(t.ESTADO, 1) = 1
                   AND s.IDUSUARIO IN @Titulares
+                  AND (t.IDEMPRESA IS NULL OR t.IDEMPRESA IN ({AlcanceEmpresaClinica.Empresa}))
                   AND UPPER(LTRIM(RTRIM(t.DESCRIPCION))) LIKE 'IMAGENOLOG%'
                 ORDER BY s.IDSUBTIPO ASC";
 
-            var filas = await _db.QueryAsync<GrupoLaboratorioCatalogoDto>(sql, new { Titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(_db, _session) });
+            var filas = await _db.QueryAsync<GrupoLaboratorioCatalogoDto>(sql, new { UsuarioEmpresa = _session.IdUser, Titulares = await AlcanceFacturacionVeterinaria.ObtenerTitularesAsync(_db, _session) });
             lista.AddRange(filas);
         }
         catch (Exception ex)

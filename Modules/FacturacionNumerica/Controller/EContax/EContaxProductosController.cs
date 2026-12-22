@@ -39,14 +39,14 @@ public sealed class EContaxProductosController : EContaxApiControllerBase
 
             var tipos = await _db.Productotipos
                 .AsNoTracking()
-                .Where(x => x.Idusuario == userContext.IdUsuarioTitular && x.Estado == true)
+                .Where(x => x.Idusuario == userContext.IdUsuarioTitular && x.Idempresa == userContext.IdEmpresa && x.Estado == true)
                 .OrderBy(x => x.Descripcion)
                 .Select(x => new { x.Idtipoproducto, x.Descripcion })
                 .ToListAsync();
 
             var subtipos = await _db.Productosubtipos
                 .AsNoTracking()
-                .Where(x => x.Idusuario == userContext.IdUsuarioTitular && x.Estado == "A")
+                .Where(x => x.Idusuario == userContext.IdUsuarioTitular && x.IdtipoproductoNavigation.Idempresa == userContext.IdEmpresa && x.Estado == "A")
                 .OrderBy(x => x.Descripcion)
                 .Select(x => new { x.Idsubtipo, x.Descripcion, x.Idtipoproducto })
                 .ToListAsync();
