@@ -788,7 +788,8 @@
                         <div class="modal-body">
                             <label class="form-label" for="precio-compartido">Precio de esta empresa</label>
                             <input id="precio-compartido" class="form-control" type="number" min="0" step="0.01" @bind="_precioTarifa" disabled="@_guardando" />
-                            <small>Deje el precio vacío para retirar el servicio de facturación en esta empresa.</small>
+                            <small class="d-block mt-1">Con <strong>0</strong> no se cobra. Si lo deja <strong>vacío</strong>, vuelve al precio inicial (@EFactCatalogService.PrecioInicial(servicioTarifa.Id).ToString("C2")).</small>
+                            <small class="d-block text-muted">Solo cambia en esta empresa.</small>
                             @if (_errorTarifa is not null) { <p role="alert" class="text-danger mt-2 mb-0">@_errorTarifa</p> }
                         </div>
                         <div class="modal-footer">
@@ -1455,7 +1456,7 @@
         try
         {
             await EFactCatalog.GuardarTarifaCompartidaAsync(servicio.Id, _precioTarifa);
-            servicio.Precio = _precioTarifa;
+            servicio.Precio = _precioTarifa ?? EFactCatalogService.PrecioInicial(servicio.Id);
             _servicioTarifa = null;
             _mensaje = "Precio guardado para esta empresa.";
             _error = false;

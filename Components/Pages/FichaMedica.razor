@@ -496,13 +496,21 @@
                     </div>
                     <div class="col-md-4">
                         <label class="form-label small fw-semibold">Tipo de Consulta *</label>
-                        <select class="form-select form-select-sm" @bind="Ficha.MedTipoConsulta" @bind:after="RegistrarCambioSoapAsync">
-                            <option value="">-- Seleccione tipo de consulta --</option>
-                            @foreach (var tipo in TiposConsultaDisponibles)
-                            {
-                                <option value="@tipo">@tipo</option>
-                            }
-                        </select>
+                        @if (OrdenActualResumen?.EsControlGratuito == true)
+                        {
+                            <input class="form-control form-control-sm" value="@EFactCatalogService.NombreControlRevisionDefault" disabled
+                                   aria-label="Tipo de consulta" title="Lo define la orden de Control / Revisión y no se puede cambiar" />
+                        }
+                        else
+                        {
+                            <select class="form-select form-select-sm" @bind="Ficha.MedTipoConsulta" @bind:after="RegistrarCambioSoapAsync">
+                                <option value="">-- Seleccione tipo de consulta --</option>
+                                @foreach (var tipo in TiposConsultaDisponibles)
+                                {
+                                    <option value="@tipo">@tipo</option>
+                                }
+                            </select>
+                        }
                     </div>
                     <div class="col-md-4 d-flex align-items-end">
                         <div class="form-check mb-1">
@@ -2304,7 +2312,7 @@
             faltantes.Add("Motivo principal de consulta");
         if (Diagnosticos.Count == 0)
             faltantes.Add("al menos un diagnóstico (pestaña 3. Diagnósticos & Receta)");
-        if (string.IsNullOrWhiteSpace(Ficha.MedTipoConsulta))
+        if (string.IsNullOrWhiteSpace(Ficha.MedTipoConsulta) && OrdenActualResumen?.EsControlGratuito != true)
             faltantes.Add("Tipo de consulta");
 
         if (!_ordenActualCerrada && faltantes.Count > 0)

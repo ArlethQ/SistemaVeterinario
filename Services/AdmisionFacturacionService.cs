@@ -1440,7 +1440,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         }
 
         var filtroEspecialidad = FiltroCatalogoClinico("especialidades", "e", "es_id");
-        if (!orden.EsProcedimiento && orden.TipoConsulta != 3 && orden.IdEspecialidad > 0)
+        // Cirugía (3) y Control / Revisión (4) los elige recepción: la especialidad no los reemplaza.
+        if (!orden.EsProcedimiento && orden.TipoConsulta is not (3 or 4) && orden.IdEspecialidad > 0)
         {
             var especialidad = await _db.QueryFirstOrDefaultAsync<(string Codigo, string Descripcion)?>($"""
                 SELECT RTRIM(ISNULL(e.es_codigo, '')), RTRIM(ISNULL(e.es_descripcion, ''))
