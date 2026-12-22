@@ -217,7 +217,8 @@
                 </button>
             }
             <div class="ia-input-wrap">
-                <textarea rows="2"
+                @* writingsuggestions: Edge/Chrome autocompletan con texto gris ("Tab") y meten palabras en inglés. *@
+                <textarea rows="2" writingsuggestions="false" autocomplete="off" autocorrect="off"
                           placeholder="@(_habilitado ? "Pregunta dónde configurar algo, busca un paciente, stock o citas..." : "Asistente deshabilitado en configuración")"
                           disabled="@(_enviando || !_habilitado)"
                           @bind="_entrada"
