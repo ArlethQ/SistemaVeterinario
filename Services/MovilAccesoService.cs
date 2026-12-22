@@ -16,7 +16,11 @@ public sealed partial class MovilAccesoService(
     ILogger<MovilAccesoService> logger,
     NotificacionClinicaHub notificacionHub,
     SessionStateService session,
-    IAuthService auth)
+    IAuthService auth,
+    IReportExportService reportExport,
+    IConfiguration configuration,
+    IHttpClientFactory httpClientFactory,
+    DirectorioFirmaClinica directorioFirmaClinica)
 {
     private const string AlfabetoClaveTemporal = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static readonly PasswordHasher<string> Hasher = new();
@@ -1483,10 +1487,24 @@ public sealed partial class MovilAccesoService(
 
     private string? BuscarArchivoFotoPaciente(int nhcl)
     {
-        if (string.IsNullOrWhiteSpace(env.WebRootPath)) return null;
-        string directorio = Path.Combine(env.WebRootPath, "PacientesFotos");
-        if (!Directory.Exists(directorio)) return null;
-        return Directory.EnumerateFiles(directorio, $"{nhcl}.*").FirstOrDefault();
+        string?[] raices =
+        [
+            env.WebRootPath,
+            Path.Combine(env.ContentRootPath, "wwwroot"),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "wwwroot"))
+        ];
+
+        foreach (string? raiz in raices.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (string.IsNullOrWhiteSpace(raiz)) continue;
+            string directorio = Path.Combine(raiz, "PacientesFotos");
+            if (!Directory.Exists(directorio)) continue;
+            string? encontrado = Directory.EnumerateFiles(directorio, $"{nhcl}.*")
+                .FirstOrDefault(f => new FileInfo(f).Length > 0);
+            if (encontrado is not null) return encontrado;
+        }
+
+        return null;
     }
 
     private string CrearTokenFoto(int idVinculo, int nhcl)

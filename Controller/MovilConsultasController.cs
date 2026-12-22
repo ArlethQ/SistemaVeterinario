@@ -85,4 +85,69 @@ public sealed class MovilConsultasController(MovilAccesoService servicio) : Cont
         await servicio.LeerNotificacionesMovilAsync(a, null);
         return Ok(new { exito = true, mensaje = "Notificaciones leídas." });
     });
+
+    [HttpGet("mascotas/{nhcl:int}/recetas")]
+    public Task<IActionResult> Recetas(int idVinculo, int nhcl) => Ejecutar(idVinculo, nhcl, async a =>
+        Ok(new { exito = true, mensaje = "OK", recetas = await servicio.RecetasMovilAsync(a, nhcl) }));
+
+    [HttpGet("mascotas/{nhcl:int}/recetas/{idOrden:int}/pdf")]
+    public Task<IActionResult> RecetaPdf(int idVinculo, int nhcl, int idOrden) => Ejecutar(idVinculo, nhcl, async a =>
+    {
+        var doc = await servicio.ObtenerRecetaPdfAsync(a, nhcl, idOrden);
+        if (doc is null) return NotFound(new { exito = false, mensaje = "No se encontró la receta." });
+        return File(doc.Value.Pdf, "application/pdf", doc.Value.NombreArchivo);
+    });
+
+    [HttpGet("mascotas/{nhcl:int}/autorizaciones")]
+    public Task<IActionResult> Autorizaciones(int idVinculo, int nhcl) => Ejecutar(idVinculo, nhcl, async a =>
+    {
+        var datos = await servicio.AutorizacionesMovilAsync(a, nhcl);
+        return Ok(new { exito = true, mensaje = "OK", datos });
+    });
+
+    [HttpGet("mascotas/{nhcl:int}/autorizaciones/{tipo}/{id:int}/preview")]
+    public Task<IActionResult> AutorizacionPreview(int idVinculo, int nhcl, string tipo, int id) => Ejecutar(idVinculo, nhcl, async a =>
+    {
+        var preview = await servicio.ObtenerAutorizacionPreviewAsync(a, nhcl, tipo, id);
+        if (preview is null) return NotFound(new { exito = false, mensaje = "No se encontró el documento." });
+        return Ok(new { exito = true, mensaje = "OK", preview });
+    });
+
+    [HttpGet("mascotas/{nhcl:int}/autorizaciones/{tipo}/{id:int}/pdf")]
+    public Task<IActionResult> AutorizacionPdf(int idVinculo, int nhcl, string tipo, int id) => Ejecutar(idVinculo, nhcl, async a =>
+    {
+        var archivo = await servicio.ObtenerAutorizacionArchivoAsync(a, nhcl, tipo, id);
+        if (archivo is null) return NotFound(new { exito = false, mensaje = "No se encontró el documento." });
+        return File(archivo.Value.Bytes, archivo.Value.ContentType, archivo.Value.NombreArchivo);
+    });
+
+    public sealed record FirmarAutorizacionRequest(int Pagina, double XNorm, double YNorm);
+    public sealed record SubirEscaneadoRequest(string NombreArchivo, string Base64);
+
+    [HttpPost("mascotas/{nhcl:int}/autorizaciones/{tipo}/{id:int}/firmar")]
+    public Task<IActionResult> FirmarAutorizacion(int idVinculo, int nhcl, string tipo, int id, [FromBody] FirmarAutorizacionRequest req) =>
+        Ejecutar(idVinculo, nhcl, async a =>
+        {
+            var (ok, mensaje, _) = await servicio.FirmarAutorizacionElectronicaMovilAsync(a, nhcl, tipo, id, req.Pagina, req.XNorm, req.YNorm);
+            return ok ? Ok(new { exito = true, mensaje }) : BadRequest(new { exito = false, mensaje });
+        });
+
+    [HttpPost("mascotas/{nhcl:int}/autorizaciones/{tipo}/{id:int}/subir-escaneado")]
+    public Task<IActionResult> SubirEscaneado(int idVinculo, int nhcl, string tipo, int id, [FromBody] SubirEscaneadoRequest req) =>
+        Ejecutar(idVinculo, nhcl, async a =>
+        {
+            byte[] bytes;
+            try
+            {
+                string limpio = req.Base64.Contains(',') ? req.Base64[(req.Base64.IndexOf(',') + 1)..] : req.Base64;
+                bytes = Convert.FromBase64String(limpio);
+            }
+            catch
+            {
+                return BadRequest(new { exito = false, mensaje = "El archivo enviado no es válido." });
+            }
+
+            var (ok, mensaje) = await servicio.SubirAutorizacionEscaneadaMovilAsync(a, nhcl, tipo, id, req.NombreArchivo, bytes);
+            return ok ? Ok(new { exito = true, mensaje }) : BadRequest(new { exito = false, mensaje });
+        });
 }
