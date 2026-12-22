@@ -143,7 +143,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
     private readonly ILogger<AdmisionFacturacionService> _logger;
     private readonly FoliosEmpresaService _folios;
     private readonly NotificacionClinicaHub? _notificacionHub;
-    private readonly Dictionary<string, HashSet<string>> _columnCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, HashSet<string>> _columnCache = new(StringComparer.OrdinalIgnoreCase);
 
     public AdmisionFacturacionService(ISqlDataService db, ILogger<AdmisionFacturacionService> logger, SessionStateService session, FoliosEmpresaService folios, NotificacionClinicaHub? notificacionHub = null)
     {
@@ -3070,6 +3070,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         if (_session.IdUser <= 0)
             return [];
 
+        await Task.WhenAll(new[] { "vt_ordenAtencion", "hvt_ingresoHospitalizacion", "qvt_calendario_cirugias" }
+            .Select(ObtenerColumnasTablaAsync));
         var cols = await ObtenerColumnasTablaAsync("vt_ordenAtencion");
         var colsIng = await ObtenerColumnasTablaAsync("hvt_ingresoHospitalizacion");
         var colsCir = await ObtenerColumnasTablaAsync("qvt_calendario_cirugias");
@@ -3273,7 +3275,11 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
     public async Task<OrdenProformaResumenDto?> ObtenerDetalleProformaOrdenAsync(int idOrden)
     {
-        var orden = (await ConsultarOrdenesCerradasAsync("", soloProcesos: false, idOrden: idOrden)).SingleOrDefault();
+        // La base es remota: cada consulta cuesta un viaje. Las que no dependen entre sí se lanzan a la vez.
+        var ordenTask = ConsultarOrdenesCerradasAsync("", soloProcesos: false, idOrden: idOrden);
+        var itemsOrdenTask = ObtenerItemsParaFacturaOrdenAsync(idOrden, 0); // 0 = usa la sucursal de la orden
+        var estadiasTask = CalcularEstadiasAsync();
+        var orden = (await ordenTask).SingleOrDefault();
         if (orden is null)
             return null;
 
@@ -3302,30 +3308,35 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             """;
 
         var parametros = new { IdOrden = idOrden, orden.RequiereCirugia, orden.RequiereHospitalizacion };
-        var items = (await _db.QueryAsync<ItemFacturableProformaDto>(ConsumosClinicosSql + "\nSELECT * FROM ConsumosClinicos;", parametros)).ToList();
-        items.AddRange(await _db.QueryAsync<ItemFacturableProformaDto>(sqlConsumos,
-            parametros));
-        var cargosHospital = await ObtenerCargosHistoricosAsync(idOrden, "HOSPITALIZACION", "vt_facturasBChospi");
-        var cargosCirugia = await ObtenerCargosHistoricosAsync(idOrden, "QUIROFANO", "vt_facturasBCquirofano");
-        foreach (var cargos in new[] { cargosHospital, cargosCirugia })
-        {
-            if (cargos.Count > 0 && !items.Any(item => item.OrigenModulo == cargos[0].OrigenModulo))
-                items.AddRange(cargos);
-        }
-
-        items.AddRange(await _db.QueryAsync<ItemFacturableProformaDto>("""
+        var clinicosTask = _db.QueryAsync<ItemFacturableProformaDto>(ConsumosClinicosSql + "\nSELECT * FROM ConsumosClinicos;", parametros);
+        var consumosTask = _db.QueryAsync<ItemFacturableProformaDto>(sqlConsumos, parametros);
+        var hospitalTask = ObtenerCargosHistoricosAsync(idOrden, "HOSPITALIZACION", "vt_facturasBChospi");
+        var cirugiaTask = ObtenerCargosHistoricosAsync(idOrden, "QUIROFANO", "vt_facturasBCquirofano");
+        var protocoloTask = ObtenerColumnasTablaAsync("qvt_Protocolo");
+        var manualesTask = _db.QueryAsync<ItemFacturableProformaDto>("""
             IF OBJECT_ID(N'dbo.vt_proformaCargosManuales', N'U') IS NOT NULL
                 SELECT IdRegistro, IdOrden, OrigenModulo, CodigoItemBc, DescripcionItem,
                        Cantidad, PrecioUnitario, FechaCargo
                 FROM dbo.vt_proformaCargosManuales
                 WHERE IdOrden = @IdOrden
                 ORDER BY IdRegistro;
-            """, new { IdOrden = idOrden }));
+            """, new { IdOrden = idOrden });
+        var items = (await clinicosTask).ToList();
+        items.AddRange(await consumosTask);
+        var cargosHospital = await hospitalTask;
+        var cargosCirugia = await cirugiaTask;
+        foreach (var cargos in new[] { cargosHospital, cargosCirugia })
+        {
+            if (cargos.Count > 0 && !items.Any(item => item.OrigenModulo == cargos[0].OrigenModulo))
+                items.AddRange(cargos);
+        }
+
+        items.AddRange(await manualesTask);
 
         var colsCirProf = await ObtenerColumnasTablaAsync("qvt_calendario_cirugias");
         if (colsCirProf.Contains("id_orden"))
         {
-            var tieneIdCirProt = (await ObtenerColumnasTablaAsync("qvt_Protocolo")).Contains("id_cirugia");
+            var tieneIdCirProt = (await protocoloTask).Contains("id_cirugia");
             var filtroCirProt = tieneIdCirProt
                 ? "AND (qp.id_cirugia = q.sec OR (ISNULL(qp.id_cirugia, 0) = 0 AND q.id_orden = @IdOrden))"
                 : "AND q.id_orden = @IdOrden";
@@ -3363,7 +3374,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 """, new { IdOrden = idOrden }));
         }
 
-        var itemsOrden = await ObtenerItemsParaFacturaOrdenAsync(idOrden, orden.IdLocalidad);
+        var itemsOrden = await itemsOrdenTask;
         foreach (var itemOrden in itemsOrden)
         {
             if (itemOrden.Cantidad <= 0 || itemOrden.PrecioUnitario <= 0)
@@ -3482,10 +3493,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             }
         }
 
-        var idEmpresaProforma = await _db.ExecuteScalarAsync<int?>(
-            "SELECT TOP (1) idEmpresa FROM dbo.vt_ordenAtencion WITH (NOLOCK) WHERE ordenAten_id = @IdOrden;",
-            new { IdOrden = idOrden }) ?? 0;
-        var estadiaProforma = await CalcularEstadiaHospitalizacionAsync(_db, idOrden, idEmpresaProforma);
+        var (estadiaProforma, recProforma) = await estadiasTask;
         if (estadiaProforma.Aplica)
         {
             agrupados.Insert(0, new ItemFacturableProformaDto
@@ -3504,7 +3512,6 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             });
         }
 
-        var recProforma = await CalcularRecuperacionAsync(_db, idOrden, idEmpresaProforma);
         if (recProforma.Aplica)
         {
             agrupados.Insert(estadiaProforma.Aplica ? 1 : 0, new ItemFacturableProformaDto
@@ -3527,32 +3534,77 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         orden.ConsumoHospitalizacion = orden.TotalHospitalizacion;
         orden.ConsumoCirugia = orden.TotalQuirofano;
         return orden;
+
+        async Task<((bool Aplica, decimal DiasProporcionales, decimal HorasTotales, decimal PrecioDia, DateTime FechaInicio, DateTime FechaFin, string EtiquetaDuracion) Estadia,
+            (bool Aplica, decimal HorasCobrables, decimal PrecioHora, DateTime FechaInicio, DateTime FechaFin, string EtiquetaDuracion) Recuperacion)> CalcularEstadiasAsync()
+        {
+            var idEmpresa = await _db.ExecuteScalarAsync<int?>(
+                "SELECT TOP (1) idEmpresa FROM dbo.vt_ordenAtencion WITH (NOLOCK) WHERE ordenAten_id = @IdOrden;",
+                new { IdOrden = idOrden }) ?? 0;
+            var estadia = CalcularEstadiaHospitalizacionAsync(_db, idOrden, idEmpresa);
+            var recuperacion = CalcularRecuperacionAsync(_db, idOrden, idEmpresa);
+            return (await estadia, await recuperacion);
+        }
     }
 
     public static async Task<(bool Aplica, decimal DiasProporcionales, decimal HorasTotales, decimal PrecioDia, DateTime FechaInicio, DateTime FechaFin, string EtiquetaDuracion)> CalcularEstadiaHospitalizacionAsync(
         ISqlDataService db, int idOrden, int idEmpresaOrden)
     {
-        var hospEstadia = await db.QueryFirstOrDefaultAsync<(bool TieneHospitalizacion, DateTime? FechaInicio, DateTime? FechaFin)>(
-            """
+        // Abrir la ficha o el monitoreo crea filas vacías: solo cuentan como hospitalización si tienen datos.
+        // Las fechas guardadas con GETDATE() se pasan a hora de Ecuador para restarlas con un mismo reloj.
+        var hospEstadia = await db.QueryFirstOrDefaultAsync<(bool TieneHospitalizacion, DateTime? FechaInicio, DateTime? FechaFin, DateTime Ahora)>(
+            $"""
             SELECT
-                CAST(CASE WHEN
-                    EXISTS (SELECT 1 FROM dbo.hvt_ingresoHospitalizacion i WITH (NOLOCK) WHERE i.idOrden = o.ordenAten_id AND ISNULL(i.estado, 'A') = 'A')
-                    OR EXISTS (SELECT 1 FROM dbo.vt_fichamedica fm WITH (NOLOCK) WHERE fm.med_orden = o.ordenAten_id AND ISNULL(fm.med_requiereHospitalizacion, 0) = 1)
-                    OR EXISTS (SELECT 1 FROM dbo.hvt_bloque1ficha b1 WITH (NOLOCK) WHERE b1.idorden = o.ordenAten_id)
-                    OR EXISTS (SELECT 1 FROM dbo.hvt_bloqueMonitoreo bm WITH (NOLOCK) WHERE bm.idorden = o.ordenAten_id)
-                THEN 1 ELSE 0 END AS bit) AS TieneHospitalizacion,
+                CAST(CASE WHEN COALESCE(ing.ReqHosp, CASE WHEN ing.FechaIngreso IS NOT NULL OR ficha.FechaIndicacion IS NOT NULL THEN 1 ELSE 0 END) = 1
+                            OR datos.TieneDatos = 1
+                     THEN 1 ELSE 0 END AS bit) AS TieneHospitalizacion,
                 COALESCE(
-                    (SELECT MIN(i.fechaIngreso) FROM dbo.hvt_ingresoHospitalizacion i WITH (NOLOCK) WHERE i.idOrden = o.ordenAten_id AND ISNULL(i.estado, 'A') = 'A'),
-                    (SELECT MIN(b1.fecha) FROM dbo.hvt_bloque1ficha b1 WITH (NOLOCK) WHERE b1.idorden = o.ordenAten_id),
-                    (SELECT MIN(bm.fecha) FROM dbo.hvt_bloqueMonitoreo bm WITH (NOLOCK) WHERE bm.idorden = o.ordenAten_id),
-                    (SELECT MIN(fm.med_fecha) FROM dbo.vt_fichamedica fm WITH (NOLOCK) WHERE fm.med_orden = o.ordenAten_id AND ISNULL(fm.med_requiereHospitalizacion, 0) = 1),
-                    o.ordenAten_fecha
+                    DATEADD(minute, reloj.Ajuste, ing.FechaIngreso),
+                    DATEADD(minute, reloj.Ajuste, ficha.FechaIndicacion),
+                    (SELECT MAX(x.Fecha) FROM (VALUES
+                        (COALESCE(
+                            (SELECT MIN(v.vit_idFechaMod) FROM dbo.vt_vitacora v WITH (NOLOCK)
+                             WHERE v.vit_detalle IN (CONCAT('Guardó Ficha Hospitalización Orden=', o.ordenAten_id, ' Hoja=1'),
+                                                     CONCAT('Guardó Monitoreo Hospitalario Orden=', o.ordenAten_id, ' Hoja=1'))),
+                            (SELECT MIN(f.fecha) FROM (
+                                SELECT b1.fecha FROM dbo.hvt_bloque1ficha b1 WITH (NOLOCK) WHERE b1.idorden = o.ordenAten_id
+                                UNION ALL
+                                SELECT bm.fecha FROM dbo.hvt_bloqueMonitoreo bm WITH (NOLOCK) WHERE bm.idorden = o.ordenAten_id) f))),
+                        (COALESCE(
+                            TRY_CAST(CONCAT(CONVERT(varchar(10), o.ordenAten_fecha, 23), ' ', NULLIF(LTRIM(RTRIM(CONVERT(varchar(20), o.ordenAten_hora))), '')) AS datetime),
+                            o.ordenAten_fecha))) x(Fecha))
                 ) AS FechaInicio,
                 COALESCE(
-                    (SELECT MAX(fa.fecha_ing) FROM dbo.qvt_formulario_alta fa WITH (NOLOCK) WHERE fa.idOrden = o.ordenAten_id),
-                    CASE WHEN UPPER(LTRIM(RTRIM(ISNULL(o.cierrehospi, 'N')))) = 'S' THEN o.ordenAten_fechaProcesado END
-                ) AS FechaFin
+                    DATEADD(minute, reloj.Ajuste, (SELECT MAX(fa.fecha_ing) FROM dbo.qvt_formulario_alta fa WITH (NOLOCK) WHERE fa.idOrden = o.ordenAten_id)),
+                    CASE WHEN UPPER(LTRIM(RTRIM(ISNULL(o.cierrehospi, 'N')))) = 'S' THEN COALESCE(
+                        (SELECT MIN(v.vit_idFechaMod) FROM dbo.vt_vitacora v WITH (NOLOCK) WHERE v.vit_detalle = CONCAT('{HospitalizacionService.BitacoraCierreFicha}', o.ordenAten_id)),
+                        DATEADD(minute, reloj.Ajuste, o.ordenAten_fechaProcesado)) END
+                ) AS FechaFin,
+                DATEADD(minute, reloj.Ajuste, GETDATE()) AS Ahora
             FROM dbo.vt_ordenAtencion o WITH (NOLOCK)
+            CROSS JOIN (SELECT -300 - DATEPART(TZOFFSET, SYSDATETIMEOFFSET()) AS Ajuste) reloj
+            OUTER APPLY (
+                -- El alta deja el ingreso en estado 'I', pero la estadía igual se cobra.
+                SELECT MIN(i.fechaIngreso) AS FechaIngreso, MAX(CAST(i.reqHospitalizacionOverride AS int)) AS ReqHosp
+                FROM dbo.hvt_ingresoHospitalizacion i WITH (NOLOCK)
+                WHERE i.idOrden = o.ordenAten_id
+            ) ing
+            OUTER APPLY (
+                SELECT MIN(fm.med_fecha) AS FechaIndicacion
+                FROM dbo.vt_fichamedica fm WITH (NOLOCK)
+                WHERE fm.med_orden = o.ordenAten_id AND ISNULL(fm.med_requiereHospitalizacion, 0) = 1
+            ) ficha
+            CROSS APPLY (
+                SELECT CASE WHEN
+                    EXISTS (SELECT 1 FROM dbo.hvt_ficha_hospitalizacion_detalle d WITH (NOLOCK) WHERE d.idorden = o.ordenAten_id)
+                    OR EXISTS (SELECT 1 FROM dbo.hvt_bloque1ficha b1 WITH (NOLOCK) WHERE b1.idorden = o.ordenAten_id AND LTRIM(ISNULL(b1.medicacion, '')) <> '')
+                    OR EXISTS (SELECT 1 FROM dbo.hvt_bloque2ficha b2 WITH (NOLOCK) WHERE b2.idorden = o.ordenAten_id AND LTRIM(ISNULL(b2.alimentacion, '')) <> '')
+                    OR EXISTS (SELECT 1 FROM dbo.hvt_bloque3ficha b3 WITH (NOLOCK) WHERE b3.idorden = o.ordenAten_id AND LTRIM(ISNULL(b3.fluidoterapia, '')) <> '')
+                    OR EXISTS (SELECT 1 FROM dbo.hvt_bloqueMonitoreo bm WITH (NOLOCK) WHERE bm.idorden = o.ordenAten_id AND LTRIM(CONCAT(
+                        bm.txt1, bm.txt2, bm.txt3, bm.txt4, bm.txt5, bm.txt6, bm.txt7, bm.txt8, bm.txt9, bm.txt10, bm.txt11, bm.txt12,
+                        bm.txt13, bm.txt14, bm.txt15, bm.txt16, bm.txt17, bm.txt18, bm.txt19, bm.txt20, bm.txt21, bm.txt22, bm.txt23, bm.txt24)) <> '')
+                THEN 1 ELSE 0 END AS TieneDatos
+            ) datos
             WHERE o.ordenAten_id = @IdOrden;
             """,
             new { IdOrden = idOrden });
@@ -3561,7 +3613,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             return (false, 0m, 0m, 0m, default, default, string.Empty);
 
         var fechaIni = hospEstadia.FechaInicio.Value;
-        var fechaFin = hospEstadia.FechaFin ?? DateTime.Now;
+        var fechaFin = hospEstadia.FechaFin ?? hospEstadia.Ahora;
         if (fechaFin < fechaIni) fechaFin = fechaIni;
 
         var horasReales = (decimal)(fechaFin - fechaIni).TotalHours;
@@ -3590,12 +3642,13 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
     public static async Task<(bool Aplica, decimal HorasCobrables, decimal PrecioHora, DateTime FechaInicio, DateTime FechaFin, string EtiquetaDuracion)> CalcularRecuperacionAsync(
         ISqlDataService db, int idOrden, int idEmpresaOrden)
     {
-        var rec = await db.QueryFirstOrDefaultAsync<(DateTime? Inicio, DateTime? Fin)>(
+        var rec = await db.QueryFirstOrDefaultAsync<(DateTime? Inicio, DateTime Fin)>(
             """
             SELECT TOP (1)
-                o.ordenAten_fechaInicioRecuperacion AS Inicio,
-                o.ordenAten_fechaFinRecuperacion AS Fin
+                DATEADD(minute, reloj.Ajuste, o.ordenAten_fechaInicioRecuperacion) AS Inicio,
+                DATEADD(minute, reloj.Ajuste, ISNULL(o.ordenAten_fechaFinRecuperacion, GETDATE())) AS Fin
             FROM dbo.vt_ordenAtencion o WITH (NOLOCK)
+            CROSS JOIN (SELECT -300 - DATEPART(TZOFFSET, SYSDATETIMEOFFSET()) AS Ajuste) reloj
             WHERE o.ordenAten_id = @IdOrden;
             """,
             new { IdOrden = idOrden });
@@ -3617,7 +3670,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             return (false, 0m, 0m, default, default, string.Empty);
 
         var fechaIni = rec.Inicio.Value;
-        var fechaFin = rec.Fin ?? DateTime.Now;
+        var fechaFin = rec.Fin;
         if (fechaFin < fechaIni) fechaFin = fechaIni;
 
         var horasReales = (decimal)(fechaFin - fechaIni).TotalHours;
@@ -3948,6 +4001,14 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
         var resultado = new List<ItemOrdenParaFacturaDto>();
         int idUsuarioCatalogo = 1_000_000 + (idLocalidad > 0 ? idLocalidad : header.IdLocalidad);
+        // La base es remota: lo que no depende entre sí se consulta a la vez.
+        var cargosTask = ObtenerCargosClinicosOrdenAsync(idOrden, idEmpresaOrden, idUsuarioCatalogo);
+        var estadiaTask = CalcularEstadiaHospitalizacionAsync(_db, idOrden, idEmpresaOrden);
+        var recuperacionTask = CalcularRecuperacionAsync(_db, idOrden, idEmpresaOrden);
+        var folioTask = _folios.MostrarAsync("ORDEN", idOrden);
+        var modalidadTask = _db.ExecuteScalarAsync<string?>(
+            "SELECT TOP (1) NULLIF(LTRIM(RTRIM(ordenAten_modalidad)), '') FROM dbo.vt_ordenAtencion WITH (NOLOCK) WHERE ordenAten_id = @IdOrden;",
+            new { IdOrden = idOrden });
         var colsCirFact = await ObtenerColumnasTablaAsync("qvt_calendario_cirugias");
         bool esCitaCirugiaSinSoap = await _db.ExecuteScalarAsync<bool>($"""
             SELECT CAST(CASE WHEN NOT EXISTS (SELECT 1 FROM dbo.vt_fichamedica WHERE med_orden = @IdOrden)
@@ -3976,7 +4037,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
             if (precioControl > 0m)
             {
-                var folioOrdenCtrl = await _folios.MostrarAsync("ORDEN", idOrden);
+                var folioOrdenCtrl = await folioTask;
                 resultado.Add(new ItemOrdenParaFacturaDto
                 {
                     Origen = "CONSULTA",
@@ -4018,6 +4079,14 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 precioFallback = esMedGeneral ? 30.00m : 50.00m;
             }
 
+            var precioEmpresaTask = _db.QueryFirstOrDefaultAsync<decimal?>(
+                """
+                SELECT TOP (1) cpe.Precio
+                FROM dbo.CONSULTA_PRECIO_EMPRESA cpe WITH (NOLOCK)
+                WHERE cpe.IdEmpresa = @IdEmpresaOrden
+                  AND UPPER(LTRIM(RTRIM(cpe.NombreConsulta))) = UPPER(LTRIM(RTRIM(@NombreConsulta)));
+                """,
+                new { IdEmpresaOrden = idEmpresaOrden, NombreConsulta = tipoConsultaObjetivo });
             var prodConsulta = await _db.QueryFirstOrDefaultAsync<OrdenProductoQueryRow>("""
                 SELECT TOP (1)
                     p.CODIGO AS CodProducto,
@@ -4065,14 +4134,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     """, new { IdUsuario = idUsuarioCatalogo, IdEmpresaOrden = idEmpresaOrden });
             }
 
-            var precioEmpresa = await _db.QueryFirstOrDefaultAsync<decimal?>(
-                """
-                SELECT TOP (1) cpe.Precio
-                FROM dbo.CONSULTA_PRECIO_EMPRESA cpe WITH (NOLOCK)
-                WHERE cpe.IdEmpresa = @IdEmpresaOrden
-                  AND UPPER(LTRIM(RTRIM(cpe.NombreConsulta))) = UPPER(LTRIM(RTRIM(@NombreConsulta)));
-                """,
-                new { IdEmpresaOrden = idEmpresaOrden, NombreConsulta = tipoConsultaObjetivo });
+            var precioEmpresa = await precioEmpresaTask;
             if (precioEmpresa.HasValue)
             {
                 if (prodConsulta is not null)
@@ -4083,7 +4145,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             var descConsulta = !string.IsNullOrWhiteSpace(prodConsulta?.Descripcion)
                 ? prodConsulta.Descripcion
                 : tipoConsultaObjetivo;
-            var folioOrden = await _folios.MostrarAsync("ORDEN", idOrden);
+            var folioOrden = await folioTask;
             var detalleConsulta = !header.EsProcedimiento && !string.IsNullOrWhiteSpace(header.Especialidad)
                 ? $"Orden #{folioOrden} · {header.Especialidad}"
                 : $"Orden #{folioOrden}";
@@ -4111,9 +4173,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 });
             }
 
-            var modalidadOrden = (await _db.ExecuteScalarAsync<string?>(
-                "SELECT TOP (1) NULLIF(LTRIM(RTRIM(ordenAten_modalidad)), '') FROM dbo.vt_ordenAtencion WITH (NOLOCK) WHERE ordenAten_id = @IdOrden;",
-                new { IdOrden = idOrden }))?.Trim().ToUpperInvariant();
+            var modalidadOrden = (await modalidadTask)?.Trim().ToUpperInvariant();
 
             if (modalidadOrden is "ONLINE" or "DOMICILIO")
             {
@@ -4151,10 +4211,10 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         }
 
         // Cobro automático proporcional por horas de hospitalización (hospitalización sola o cirugía con hospitalización)
-        var estadiaHosp = await CalcularEstadiaHospitalizacionAsync(_db, idOrden, idEmpresaOrden);
+        var estadiaHosp = await estadiaTask;
         if (estadiaHosp.Aplica)
         {
-            var folioOrdenHosp = await _folios.MostrarAsync("ORDEN", idOrden);
+            var folioOrdenHosp = await folioTask;
             resultado.Add(new ItemOrdenParaFacturaDto
             {
                 Origen = "HOSPITALIZACION_DIAS",
@@ -4172,10 +4232,10 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         }
 
         // Cobro automático de recuperación (solo si la clínica configuró un precio > $0.00)
-        var recFactura = await CalcularRecuperacionAsync(_db, idOrden, idEmpresaOrden);
+        var recFactura = await recuperacionTask;
         if (recFactura.Aplica)
         {
-            var folioOrdenRec = await _folios.MostrarAsync("ORDEN", idOrden);
+            var folioOrdenRec = await folioTask;
             resultado.Add(new ItemOrdenParaFacturaDto
             {
                 Origen = "RECUPERACION_HORAS",
@@ -4192,6 +4252,36 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             });
         }
 
+        foreach (var row in await cargosTask)
+        {
+            resultado.Add(new ItemOrdenParaFacturaDto
+            {
+                Origen = row.Origen,
+                SecOrigen = row.SecOrigen,
+                CodProducto = row.CodProducto,
+                CodPrincipal = row.CodPrincipal,
+                CodAuxiliar = row.CodAuxiliar,
+                Descripcion = row.Descripcion,
+                Detalle = row.Detalle,
+                Cantidad = row.Cantidad > 0 ? row.Cantidad : 1m,
+                PrecioUnitario = row.PrecioUnitario,
+                TarifaIva = NormalizarTarifaIvaProducto(row.PorcentajeImpuestoRaw),
+                CodigoImpuestoSri = !string.IsNullOrWhiteSpace(row.CodigoImpuestoSri) ? row.CodigoImpuestoSri : "2",
+                TipoProducto = row.TipoProducto,
+                SubtipoProducto = row.SubtipoProducto,
+                EsBien = row.EsBien,
+                UnidadMedida = string.IsNullOrWhiteSpace(row.UnidadMedida) ? "UNIDAD" : row.UnidadMedida.Trim().ToUpperInvariant(),
+                FactorConversion = row.FactorConversion > 0m ? row.FactorConversion : 1m
+            });
+        }
+
+        resultado.RemoveAll(i => i.PrecioUnitario <= 0m);
+        return resultado;
+    }
+
+    /// <summary>Procedimientos, vacunas, insumos, exámenes, recetas y consumos clínicos de la orden, en el orden en que se facturan.</summary>
+    private async Task<List<OrdenProductoQueryRow>> ObtenerCargosClinicosOrdenAsync(int idOrden, int idEmpresaOrden, int idUsuarioCatalogo)
+    {
         var colsProc = await ObtenerColumnasTablaAsync("vt_procedimientos");
         string secProcCol = colsProc.Contains("sec") ? "p.sec" : "0";
         string cantProcCol = colsProc.Contains("proc_cantidad") ? "CAST(ISNULL(NULLIF(p.proc_cantidad, 0), 1) AS decimal(18,4))" : "CAST(1 AS decimal(18,4))";
@@ -4204,7 +4294,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             ? "AND UPPER(LTRIM(RTRIM(ISNULL(p.proc_estado, '')))) NOT IN ('ANULADO', 'ELIMINADO', 'CANCELADO')"
             : string.Empty;
 
-        var procedimientos = (await _db.QueryAsync<OrdenProductoQueryRow>($"""
+        var procedimientosTask = _db.QueryAsync<OrdenProductoQueryRow>($"""
             SELECT
                 'PROCEDIMIENTO' AS Origen,
                 {secProcCol} AS SecOrigen,
@@ -4224,9 +4314,9 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             WHERE p.proc_idOrden = @IdOrden
               {estadoProcFilter}
             ORDER BY p.proc_fecha, p.proc_idProdu;
-            """, new { IdOrden = idOrden, IdEmpresaOrden = idEmpresaOrden })).ToList();
+            """, new { IdOrden = idOrden, IdEmpresaOrden = idEmpresaOrden });
 
-        var vacunasOrden = (await _db.QueryAsync<OrdenProductoQueryRow>("""
+        var vacunasTask = _db.QueryAsync<OrdenProductoQueryRow>("""
             SELECT
                 'VACUNACION' AS Origen,
                 v.vacuna_id AS SecOrigen,
@@ -4247,12 +4337,13 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
               AND ISNULL(v.vacuna_estado, 'A') = 'A'
               AND ISNULL(v.vacuna_idprod, 0) > 0
             ORDER BY v.vacuna_id;
-            """, new { IdOrden = idOrden, IdEmpresaOrden = idEmpresaOrden })).ToList();
+            """, new { IdOrden = idOrden, IdEmpresaOrden = idEmpresaOrden });
 
         var colsCirProf = await ObtenerColumnasTablaAsync("qvt_calendario_cirugias");
+        Task<IEnumerable<OrdenProductoQueryRow>>? cirugiasTask = null;
         if (colsCirProf.Contains("id_orden"))
         {
-            var cirugiasAgendadas = await _db.QueryAsync<OrdenProductoQueryRow>("""
+            cirugiasTask = _db.QueryAsync<OrdenProductoQueryRow>("""
                 SELECT
                     'CIRUGIA_PROGRAMADA' AS Origen,
                     q.sec AS SecOrigen,
@@ -4272,17 +4363,9 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 WHERE q.id_orden = @IdOrden AND q.estado = 'A'
                 ORDER BY q.sec;
                 """, new { IdOrden = idOrden, IdEmpresaOrden = idEmpresaOrden });
-
-            foreach (var cir in cirugiasAgendadas)
-            {
-                if (!procedimientos.Any(p => p.CodProducto > 0 && p.CodProducto == cir.CodProducto))
-                {
-                    procedimientos.Add(cir);
-                }
-            }
         }
 
-        var laboratorios = await _db.QueryAsync<OrdenProductoQueryRow>("""
+        var laboratoriosTask = _db.QueryAsync<OrdenProductoQueryRow>("""
             SELECT
                 'LABORATORIO' AS Origen,
                 l.sec AS SecOrigen,
@@ -4304,7 +4387,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             ORDER BY l.sec;
             """, new { IdOrden = idOrden, IdEmpresaOrden = idEmpresaOrden });
 
-        var imagenes = await _db.QueryAsync<OrdenProductoQueryRow>("""
+        var imagenesTask = _db.QueryAsync<OrdenProductoQueryRow>("""
             SELECT
                 'IMAGEN' AS Origen,
                 r.sec AS SecOrigen,
@@ -4326,7 +4409,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             ORDER BY r.sec;
             """, new { IdOrden = idOrden, IdEmpresaOrden = idEmpresaOrden });
 
-        var fisioterapias = await _db.QueryAsync<OrdenProductoQueryRow>("""
+        var fisioterapiasTask = _db.QueryAsync<OrdenProductoQueryRow>("""
             SELECT
                 'FISIOTERAPIA' AS Origen,
                 f.sec AS SecOrigen,
@@ -4348,7 +4431,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             ORDER BY f.sec;
             """, new { IdOrden = idOrden, IdEmpresaOrden = idEmpresaOrden });
 
-        var medicinas = await _db.QueryAsync<OrdenProductoQueryRow>("""
+        var medicinasTask = _db.QueryAsync<OrdenProductoQueryRow>("""
             SELECT
                 'FARMACIA' AS Origen,
                 m.sec AS SecOrigen,
@@ -4393,7 +4476,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             ORDER BY m.sec;
             """, new { IdOrden = idOrden, IdEmpresaOrden = idEmpresaOrden });
 
-        var aplicadosConsulta = await _db.QueryAsync<OrdenProductoQueryRow>("""
+        var aplicadosConsultaTask = _db.QueryAsync<OrdenProductoQueryRow>("""
             SELECT
                 'CONSULTA_INSUMO' AS Origen,
                 m.sec AS SecOrigen,
@@ -4423,8 +4506,22 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             ORDER BY m.sec;
             """, new { IdOrden = idOrden, IdEmpresa = idEmpresaOrden });
 
-        var proceso = (await ConsultarOrdenesCerradasAsync("", soloProcesos: true, idOrden: idOrden)).SingleOrDefault();
-        IEnumerable<OrdenProductoQueryRow> clinicos = proceso is null ? [] : await _db.QueryAsync<OrdenProductoQueryRow>(ConsumosClinicosSql + """
+        var clinicosTask = ObtenerClinicosAsync();
+
+        var procedimientos = (await procedimientosTask).ToList();
+        foreach (var cir in cirugiasTask is null ? [] : await cirugiasTask)
+        {
+            if (!procedimientos.Any(p => p.CodProducto > 0 && p.CodProducto == cir.CodProducto))
+                procedimientos.Add(cir);
+        }
+
+        return [.. procedimientos, .. await vacunasTask, .. await aplicadosConsultaTask, .. await laboratoriosTask,
+            .. await imagenesTask, .. await fisioterapiasTask, .. await medicinasTask, .. await clinicosTask];
+
+        async Task<IEnumerable<OrdenProductoQueryRow>> ObtenerClinicosAsync()
+        {
+            var proceso = (await ConsultarOrdenesCerradasAsync("", soloProcesos: true, idOrden: idOrden)).SingleOrDefault();
+            return proceso is null ? [] : await _db.QueryAsync<OrdenProductoQueryRow>(ConsumosClinicosSql + """
 
             SELECT CASE WHEN c.OrigenModulo = 'HOSPITALIZACION' AND c.OrigenRegistro = 'QUI' THEN 'CONSUMO_FICHA_HOSPITAL'
                         ELSE CONCAT('CONSUMO_', c.OrigenModulo) END AS Origen, c.IdRegistro AS SecOrigen,
@@ -4455,32 +4552,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             ) p
             WHERE c.IdOrden = @IdOrden;
             """, new { IdOrden = idOrden, proceso.RequiereHospitalizacion, proceso.RequiereCirugia, IdUsuario = idUsuarioCatalogo, IdEmpresa = idEmpresaOrden });
-
-        foreach (var row in procedimientos.Concat(vacunasOrden).Concat(aplicadosConsulta).Concat(laboratorios).Concat(imagenes).Concat(fisioterapias).Concat(medicinas).Concat(clinicos))
-        {
-            resultado.Add(new ItemOrdenParaFacturaDto
-            {
-                Origen = row.Origen,
-                SecOrigen = row.SecOrigen,
-                CodProducto = row.CodProducto,
-                CodPrincipal = row.CodPrincipal,
-                CodAuxiliar = row.CodAuxiliar,
-                Descripcion = row.Descripcion,
-                Detalle = row.Detalle,
-                Cantidad = row.Cantidad > 0 ? row.Cantidad : 1m,
-                PrecioUnitario = row.PrecioUnitario,
-                TarifaIva = NormalizarTarifaIvaProducto(row.PorcentajeImpuestoRaw),
-                CodigoImpuestoSri = !string.IsNullOrWhiteSpace(row.CodigoImpuestoSri) ? row.CodigoImpuestoSri : "2",
-                TipoProducto = row.TipoProducto,
-                SubtipoProducto = row.SubtipoProducto,
-                EsBien = row.EsBien,
-                UnidadMedida = string.IsNullOrWhiteSpace(row.UnidadMedida) ? "UNIDAD" : row.UnidadMedida.Trim().ToUpperInvariant(),
-                FactorConversion = row.FactorConversion > 0m ? row.FactorConversion : 1m
-            });
         }
-
-        resultado.RemoveAll(i => i.PrecioUnitario <= 0m);
-        return resultado;
     }
 
     public async Task<string?> ValidarCierreParaFacturarAsync(OrdenProformaResumenDto orden)

@@ -888,10 +888,19 @@ public partial class HospitalizacionService : IHospitalizacionService
             .Append(" THROW 50001, 'La ficha tiene filas incompletas en SQL Server.', 1;");
     }
 
+    // Marca la hora de cierre de la ficha; el cobro de hospitalización la usa como fin de la estadía.
+    internal const string BitacoraCierreFicha = "Cerró Ficha Hospitalización Orden=";
+
     public async Task CerrarFichaHospitalizacionAsync(int idOrden)
     {
-        if (!_session.IsAuthenticated || await _db.ExecuteAsync(
-            "UPDATE vt_ordenAtencion SET cierrehospi = 'S' WHERE ordenAten_id = @IdOrden AND ordenAten_id IN (" + AlcanceEmpresaClinica.Ordenes + ")",
+        if (!_session.IsAuthenticated || await _db.ExecuteAsync($"""
+            UPDATE vt_ordenAtencion SET cierrehospi = 'S' WHERE ordenAten_id = @IdOrden AND ordenAten_id IN ({AlcanceEmpresaClinica.Ordenes});
+            IF @@ROWCOUNT > 0
+                INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa, idLocalidad)
+                SELECT CONCAT('{BitacoraCierreFicha}', o.ordenAten_id), @UsuarioEmpresa, DATEADD(hour, -5, SYSUTCDATETIME()),
+                       '127.0.0.1', 'BlazorClient', o.idEmpresa, o.ordenAten_idlocalidad
+                FROM dbo.vt_ordenAtencion o WHERE o.ordenAten_id = @IdOrden;
+            """,
             new { IdOrden = idOrden, UsuarioEmpresa = _session.IdUser }) == 0)
             throw new InvalidOperationException("La orden no está disponible para la empresa de la sesión.");
 

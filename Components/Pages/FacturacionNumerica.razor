@@ -915,8 +915,9 @@
                                                                class="form-control text-center fw-bold text-primary px-1"
                                                                style="min-width: 56px;"
                                                                inputmode="decimal"
-                                                               value="@GetCantidadVisual(d)"
-                                                               @oninput="@((ChangeEventArgs e) => OnCantidadDetalleInput(d, e.Value?.ToString()))"
+                                                               @bind:get="GetCantidadVisual(d)"
+                                                               @bind:set="@((string? v) => OnCantidadDetalleInput(d, v))"
+                                                               @bind:event="oninput"
                                                                @onblur="@(() => OnCantidadDetalleBlur(d))" />
                                                         <select class="form-select ps-2 pe-4"
                                                                 style="min-width: 86px; width: auto; font-size: .75rem;"
@@ -958,8 +959,9 @@
                                                                class="form-control text-center fw-bold text-primary bg-white px-1"
                                                                style="min-width: 52px;"
                                                                inputmode="decimal"
-                                                               value="@GetCantidadVisual(d)"
-                                                               @oninput="@((ChangeEventArgs e) => OnCantidadDetalleInput(d, e.Value?.ToString()))"
+                                                               @bind:get="GetCantidadVisual(d)"
+                                                               @bind:set="@((string? v) => OnCantidadDetalleInput(d, v))"
+                                                               @bind:event="oninput"
                                                                @onblur="@(() => OnCantidadDetalleBlur(d))" />
                                                         <button type="button"
                                                                 class="btn btn-outline-secondary px-1"
@@ -996,9 +998,9 @@
                                     <td>
                                         <input type="text"
                                                class="n-input-sm text-end bg-white border-0 fw-medium"
-                                               disabled="@EsDetalleBloqueadoOrden(d)"
-                                               value="@GetPrecioVisual(d)"
-                                               @oninput="@((ChangeEventArgs e) => OnPrecioDetalleInput(d, e.Value?.ToString()))" />
+                                               title="El precio no se puede modificar en la factura"
+                                               disabled
+                                               value="@GetPrecioVisual(d)" />
                                     </td>
 
                                     <td>
@@ -1023,8 +1025,9 @@
                                                        step="@(GetModoDescuentoDetalle(d) == ModoDescuento.Porcentaje ? "1" : "0.01")"
                                                        min="0"
                                                        max="@(GetModoDescuentoDetalle(d) == ModoDescuento.Porcentaje ? "100" : null)"
-                                                       value="@GetDescuentoDetalleVisual(d)"
-                                                       @oninput="@((ChangeEventArgs e) => OnDescuentoDetalleInput(d, e.Value?.ToString()))"
+                                                       @bind:get="GetDescuentoDetalleVisual(d)"
+                                                       @bind:set="@((string? v) => OnDescuentoDetalleInput(d, v))"
+                                                       @bind:event="oninput"
                                                        @onblur="@(() => OnDescuentoDetalleBlur(d))" />
                                                 <span>@(GetModoDescuentoDetalle(d) == ModoDescuento.Porcentaje ? "%" : "$")</span>
                                             </div>
@@ -4643,31 +4646,6 @@
         StateHasChanged();
     }
 
-    private void OnPrecioDetalleInput(DetalleFacturaDto d, string? v)
-    {
-        valoresTemporalesPrecio[d] = v ?? "0";
-
-        if (!TryParseDecimalFlexible(v, out var precio))
-            return;
-
-        d.Precio = Math.Max(0.01m, precio);
-
-        if (d.PorcentajeDescuento > 0)
-        {
-            var bruto = d.Cantidad * d.Precio;
-            d.Descuento = Math.Round(bruto * (d.PorcentajeDescuento / 100m), 2);
-        }
-        else if (GetModoDescuentoDetalle(d) == ModoDescuento.Moneda && d.Descuento > 0)
-        {
-            d.Descuento = Math.Min(d.Descuento, GetSubtotalBrutoDetalle(d));
-            valoresTemporalesDescuentoMoneda[d] = d.Descuento.ToString("0.##", CultureInfo.InvariantCulture);
-        }
-
-        AsegurarFilaVaciaDetalle();
-        CalcularTotalesFactura();
-        StateHasChanged();
-    }
-
     private void OnPorcentajeDescuentoDetalleInput(DetalleFacturaDto d, string? v)
     {
         modosDescuentoDetalle[d] = ModoDescuento.Porcentaje;
@@ -6487,7 +6465,9 @@
          || string.Equals(org.Origen, "CONSULTA", StringComparison.OrdinalIgnoreCase)
          || string.Equals(org.Origen, "CONSULTA_INSUMO", StringComparison.OrdinalIgnoreCase)
          || string.Equals(org.Origen, "PROCEDIMIENTO", StringComparison.OrdinalIgnoreCase)
-         || string.Equals(org.Origen, "VACUNACION", StringComparison.OrdinalIgnoreCase));
+         || string.Equals(org.Origen, "VACUNACION", StringComparison.OrdinalIgnoreCase)
+         || string.Equals(org.Origen, "HOSPITALIZACION_DIAS", StringComparison.OrdinalIgnoreCase)
+         || string.Equals(org.Origen, "RECUPERACION_HORAS", StringComparison.OrdinalIgnoreCase));
 
     private void QuitarDetalle(int index)
     {
