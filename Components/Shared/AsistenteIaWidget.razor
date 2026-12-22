@@ -9,10 +9,10 @@
 @inject IJSRuntime JS
 
 <button type="button"
-        class="ia-fab"
+        class="ia-fab" @ref="_botonFlotante"
         @onclick="AbrirDrawerAsync"
         aria-label="Abrir Asistente IA"
-        title="Asistente IA de e-ForVets">
+        title="Asistente IA de e-ForVets (arrastra para mover o pulsa para abrir)">
     <i class="bi bi-stars" aria-hidden="true"></i>
     <span>Asistente IA</span>
 </button>
@@ -248,6 +248,7 @@
     [Parameter] public string? RutaActual { get; set; }
     [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
 
+    private ElementReference _botonFlotante;
     private bool _abierto;
     private bool _cargandoHistorial;
     private bool _enviando;
@@ -528,6 +529,12 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (firstRender)
+        {
+            try { await JS.InvokeVoidAsync("hosvetIaMover", _botonFlotante); }
+            catch (JSDisconnectedException) { }
+            catch (JSException) { }
+        }
         if (!_scrollPendiente || !_abierto) return;
         var forzado = _scrollForzado;
         _scrollPendiente = false;

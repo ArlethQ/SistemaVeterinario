@@ -1,0 +1,250 @@
+.demo-app {
+    min-height: 100vh;
+    background: #f3f7fc;
+    color: #18324d;
+}
+
+.demo-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 14px clamp(16px,4vw,48px);
+    background: #073b68;
+    color: white;
+}
+
+.demo-brand {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    color: white;
+    text-decoration: none;
+    font-size: 1.2rem;
+}
+
+    .demo-brand img {
+        width: 36px;
+        height: 36px;
+        object-fit: contain;
+    }
+
+.demo-header-actions, .demo-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.demo-notice {
+    background: #e7f5ff;
+    border-bottom: 1px solid #c5e2f4;
+    color: #174b72;
+    padding: 10px clamp(16px,4vw,48px);
+    font-size: .85rem;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+}
+
+.demo-workspace {
+    display: grid;
+    grid-template-columns: 230px minmax(0,1fr);
+    min-height: calc(100vh - 112px);
+}
+
+.demo-menu {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    background: white;
+    border-right: 1px solid #dce6ef;
+    padding: 22px 14px;
+}
+
+.demo-clinic {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 20px;
+    padding: 8px;
+}
+
+    .demo-clinic i {
+        font-size: 1.4rem;
+        color: #076fa7;
+    }
+
+    .demo-clinic small {
+        display: block;
+        color: #62768b;
+        font-size: .78rem;
+    }
+
+.demo-nav {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    border: 0;
+    background: transparent;
+    border-radius: 8px;
+    padding: 11px;
+    color: #314c69;
+    font-size: .9rem;
+    text-align: left;
+}
+
+    .demo-nav.active, .demo-nav:hover {
+        background: #e8f3fc;
+        color: #075b95;
+        font-weight: 600;
+    }
+
+.demo-content {
+    padding: clamp(16px,3vw,32px);
+    min-width: 0;
+}
+
+    .demo-content h1 {
+        font-size: clamp(1.45rem,3vw,1.9rem);
+        font-weight: 700;
+        margin-bottom: 18px;
+    }
+
+    .demo-content h2 {
+        font-size: 1.08rem;
+        font-weight: 700;
+        margin-bottom: 14px;
+    }
+
+.demo-title {
+    margin-bottom: 14px;
+}
+
+    .demo-title h1, .demo-title h2 {
+        margin: 0;
+    }
+
+.demo-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit,minmax(150px,1fr));
+    gap: 14px;
+}
+
+.demo-card, .demo-panel {
+    background: white;
+    border: 1px solid #dce6ef;
+    border-radius: 12px;
+    padding: 18px;
+    box-shadow: 0 3px 10px #183a6110;
+}
+
+.demo-card {
+    display: grid;
+    gap: 7px;
+    text-align: left;
+    color: #18324d;
+}
+
+    .demo-card:hover {
+        border-color: #0879b8;
+    }
+
+    .demo-card i {
+        color: #0879b8;
+        font-size: 1.25rem;
+    }
+
+    .demo-card strong {
+        font-size: 2rem;
+        line-height: 1;
+    }
+
+    .demo-card span {
+        color: #62768b;
+        font-size: .86rem;
+    }
+
+.demo-panel table {
+    font-size: .86rem;
+}
+
+.demo-panel th, .demo-panel td {
+    padding: 10px;
+    white-space: nowrap;
+}
+
+.demo-panel th {
+    background: #eef5fb;
+    color: #2d4d6b;
+}
+
+.demo-status {
+    color: #075b95;
+    background: #e6f2fb;
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: .76rem;
+}
+
+.demo-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit,minmax(150px,1fr));
+    gap: 12px;
+}
+
+.demo-panel label {
+    font-size: .86rem;
+    font-weight: 600;
+}
+
+    .demo-panel label input, .demo-panel label select, .demo-panel label textarea {
+        margin-top: 5px;
+        font-weight: 400;
+    }
+
+.demo-tabs .nav-link {
+    font-size: .85rem;
+}
+
+.demo-history {
+    margin-top: 14px;
+    border: 1px solid #dce6ef;
+    padding: 12px;
+    border-radius: 8px;
+}
+
+    .demo-history summary {
+        font-weight: 600;
+        cursor: pointer;
+        margin-bottom: 6px;
+    }
+
+@media(max-width:760px) {
+    .demo-workspace {
+        grid-template-columns: minmax(0,1fr);
+    }
+
+    .demo-menu {
+        flex-direction: row;
+        overflow-x: auto;
+        padding: 8px;
+        border-right: 0;
+        border-bottom: 1px solid #dce6ef;
+    }
+
+    .demo-clinic {
+        display: none;
+    }
+
+    .demo-nav {
+        flex-shrink: 0;
+        white-space: nowrap;
+    }
+
+    .demo-cards {
+        grid-template-columns: repeat(2,minmax(0,1fr));
+    }
+}

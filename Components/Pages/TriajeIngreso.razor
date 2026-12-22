@@ -7,6 +7,7 @@
 @inject IQuirofanoService QuirofanoService
 @inject SessionStateService Session
 @inject NavigationManager Nav
+@inject IJSRuntime JS
 @inject SessionControlService SessionControl
 
 @if (!ModoModal)
@@ -32,8 +33,8 @@
             </div>
         </div>
 
-        <div class="triaje-workspace">
-            <aside class="triaje-queue"><ColaOrdenesClinicas @key="IdOrden" Triaje="true" OrdenSeleccionada="@(IdOrden ?? 0)" /></aside>
+        <div class="triaje-workspace @(_paciente is null ? "triaje-solo-cola" : "")">
+            <aside class="@(_paciente is null ? "triaje-listado" : "triaje-queue")"><ColaOrdenesClinicas @key="IdOrden" Triaje="true" OrdenSeleccionada="@(IdOrden ?? 0)" OnReabrirOrdenActual="VolverAlTriajeAbierto" /></aside>
             <div class="triaje-content">
 
         <!-- Mensajes de feedback -->
@@ -51,14 +52,14 @@
         }
         else if (_paciente is null)
         {
-            <div class="alert alert-info" role="status">Selecciona una orden para habilitar la edición del triaje.</div>
-            <fieldset class="border-0 p-0 m-0 w-100" disabled inert>
-                @RenderTarjetaTriaje()
-            </fieldset>
+            @if (IdOrden.GetValueOrDefault() > 0 && string.IsNullOrEmpty(_mensajeAlerta))
+            {
+                <div class="alert alert-info" role="status">Selecciona una orden disponible para continuar.</div>
+            }
         }
         else
         {
-            <div class="triaje-detail">
+            <div class="triaje-detail" id="atencion-triaje-abierto" tabindex="-1" aria-label="Triaje seleccionado">
                 <!-- BANNER DEL PACIENTE SELECCIONADO (modo página completa) -->
                 <div class="card shadow-sm border-0 mb-3 bg-primary bg-opacity-10 triaje-patient">
                     <div class="card-body py-2 px-3">
@@ -96,10 +97,10 @@ else
         }
         else if (_paciente is null)
         {
-            <div class="alert alert-info" role="status">Selecciona una orden para habilitar la edición del triaje.</div>
-            <fieldset class="border-0 p-0 m-0 w-100" disabled inert>
-                @RenderTarjetaTriaje()
-            </fieldset>
+            @if (IdOrden.GetValueOrDefault() > 0 && string.IsNullOrEmpty(_mensajeAlerta))
+            {
+                <div class="alert alert-info" role="status">Selecciona una orden disponible para continuar.</div>
+            }
         }
         else
         {
@@ -493,11 +494,31 @@ else
 
     private (int? Orden, int? Paciente, bool Modal)? _parametrosCargados;
 
+    private bool _desplazarATriaje;
+
+    private void VolverAlTriajeAbierto()
+    {
+        _verHistorial = false;
+        _desplazarATriaje = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_desplazarATriaje || ModoModal || _cargando) return;
+        _desplazarATriaje = false;
+        if (_paciente is null) return;
+
+        try { await JS.InvokeVoidAsync("hosvetIrAAtencion", "atencion-triaje-abierto"); }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { }
+    }
+
     protected override async Task OnParametersSetAsync()
     {
         var parametros = (IdOrden, Nhcl, ModoModal);
         if (_parametrosCargados == parametros) return;
         _parametrosCargados = parametros;
+        _desplazarATriaje = !ModoModal && IdOrden.GetValueOrDefault() > 0;
         _verHistorial = false;
         _inicioTriajeUtc = null;
         _finTriajeUtc = null;
@@ -646,7 +667,7 @@ else
                     }
                 }
                 if (!ModoModal && !DesdeHistorial && !_esOrdenProcedimiento && Session.TipoUser is (1 or 2))
-                    Nav.NavigateTo($"/consulta/fichamedica/{_ficha.MedOrden}/{_ficha.MedNhcl}");
+                    Nav.NavigateTo("/consulta/fichamedica", replace: true);
                 else if (!ModoModal)
                     Nav.NavigateTo("/admision/triaje");
                 if (OnGuardado.HasDelegate)

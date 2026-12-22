@@ -63,7 +63,7 @@ public sealed partial class MovilAccesoService
         SELECT v.vacuna_id AS id, COALESCE(NULLIF(RTRIM(p.NOMBRE COLLATE DATABASE_DEFAULT),''),RTRIM(ISNULL(v.vacuna_tipo,'Desparasitación'))) AS nombre,
           RTRIM(ISNULL(v.vacuna_tipo,'')) AS tipo, ISNULL(CONVERT(varchar(10),v.vacuna_fecha,23),'') AS fecha,
           ISNULL(CONVERT(varchar(10),v.vacuna_revacunacion,23),'') AS proximaFecha,
-          RTRIM(ISNULL(u.user_nombre,'')) AS medico, RTRIM(ISNULL(v.vacuna_observacion,'')) AS observacion
+          RTRIM(ISNULL(u.user_nombre,'')) AS medico, RTRIM(ISNULL(CONVERT(nvarchar(max),v.vacuna_observacion),N'')) AS observacion
         {VacunasConsultaSql}
         WHERE {OrdenMovilSql} AND ISNULL(v.vacuna_estado,'A')='A' AND {TipoDesparasitacion}
         ORDER BY v.vacuna_fecha DESC,v.vacuna_id DESC
@@ -108,8 +108,8 @@ public sealed partial class MovilAccesoService
     public Task<List<Dictionary<string, object?>>> CitasMovilAsync(AlcanceMovil a,int nhcl) => FilasMovilAsync($"""
         SELECT c.ci_id AS id,CONVERT(varchar(10),c.ci_fecha,23) AS fecha,LEFT(RTRIM(ISNULL(c.ci_hora,'')),5) AS hora,
           estado.valor AS estado,CASE estado.valor WHEN 'X' THEN 'Cancelada' WHEN 'C' THEN 'Confirmada' WHEN 'A' THEN 'Atendida' ELSE 'Pendiente' END AS estadoTexto,
-          CASE c.ci_tipoConsulta WHEN 3 THEN 'Cirugía' WHEN 4 THEN 'Control' ELSE 'Consulta' END AS tipo,
-          RTRIM(ISNULL(c.ci_observacion,'')) AS observacion,RTRIM(ISNULL(u.user_nombre,'')) AS medico,
+          CASE TRY_CONVERT(int,c.ci_tipoConsulta) WHEN 3 THEN 'Cirugía' WHEN 4 THEN 'Control' ELSE 'Consulta' END AS tipo,
+          RTRIM(ISNULL(CONVERT(nvarchar(max),c.ci_observacion),N'')) AS observacion,RTRIM(ISNULL(u.user_nombre,'')) AS medico,
           RTRIM(ISNULL(e.es_descripcion,'')) AS especialidad,RTRIM(ISNULL(l.loc_descripcion,'')) AS localidad,
           c.ci_localidad AS idLocalidad,ISNULL(c.ci_usuario,0) AS idMedico
         FROM dbo.vt_citas c JOIN dbo.vt_localidades l ON l.loc_id=c.ci_localidad AND l.idEmpresa=@IdEmpresa
@@ -124,11 +124,15 @@ public sealed partial class MovilAccesoService
         SELECT v.vacuna_id AS id,CONVERT(varchar(10),v.vacuna_revacunacion,23) AS fecha,
           COALESCE(NULLIF(RTRIM(p.NOMBRE COLLATE DATABASE_DEFAULT),''),RTRIM(ISNULL(v.vacuna_tipo,'Vacunación'))) AS titulo,
           RTRIM(ISNULL(v.vacuna_tipo,'Vacunación')) AS tipo,RTRIM(ISNULL(u.user_nombre,'')) AS medico,
-          RTRIM(ISNULL(v.vacuna_observacion,'')) AS observacion
+          RTRIM(ISNULL(CONVERT(nvarchar(max),v.vacuna_observacion),N'')) AS observacion
         {VacunasConsultaSql}
         WHERE {OrdenMovilSql} AND ISNULL(v.vacuna_estado,'A')='A' AND v.vacuna_revacunacion>=CAST(DATEADD(hour,-5,SYSUTCDATETIME()) AS date)
           AND NOT EXISTS(SELECT 1 FROM dbo.vt_vacunas x WHERE x.vacuna_nhcl=v.vacuna_nhcl AND x.vacuna_idprod=v.vacuna_idprod
-            AND ISNULL(x.vacuna_estado,'A')='A' AND x.vacuna_fecha>v.vacuna_fecha)
+            AND ISNULL(x.vacuna_estado,'A')='A' AND x.vacuna_fecha>v.vacuna_fecha
+            AND EXISTS(SELECT 1 FROM dbo.vt_ordenAtencion ox WHERE ox.ordenAten_id=x.vacuna_orden
+              AND ox.ordenAten_nhcl=x.vacuna_nhcl AND ISNULL(ox.ordenAten_estado,'A')<>'I'
+              AND (ox.idEmpresa=@IdEmpresa OR (ox.idEmpresa IS NULL AND EXISTS(
+                SELECT 1 FROM dbo.vt_localidades lx WHERE lx.loc_id=ox.ordenAten_idlocalidad AND lx.idEmpresa=@IdEmpresa)))))
         ORDER BY v.vacuna_revacunacion
         """,ParametrosMovil(a,nhcl));
 
@@ -182,7 +186,7 @@ public sealed partial class MovilAccesoService
             """,args);
         var ocupados=await db.QueryAsync<string>($"""
             SELECT RTRIM(c.ci_hora) FROM dbo.vt_citas c JOIN dbo.vt_localidades l ON l.loc_id=c.ci_localidad AND l.idEmpresa=@IdEmpresa
-            WHERE c.ci_usuario=@IdMedico AND CAST(c.ci_fecha AS date)=@Fecha AND (c.idEmpresa=@IdEmpresa OR c.idEmpresa IS NULL)
+            WHERE c.ci_usuario=@IdMedico AND c.ci_fecha>=@Fecha AND c.ci_fecha<DATEADD(day,1,@Fecha) AND (c.idEmpresa=@IdEmpresa OR c.idEmpresa IS NULL)
               AND ({CitaEstadoSql})<>'X'
             """,args);
         var bloqueos=new List<BloqueMovil>();
@@ -215,7 +219,7 @@ public sealed partial class MovilAccesoService
             if(!TimeSpan.TryParse(h.Desde,out var inicio) || !HoraFin(h.Hasta,out var fin) || inicio<TimeSpan.Zero || fin>TimeSpan.FromDays(1)) continue;
             var intervalo=TimeSpan.FromMinutes(h.Intervalo is >=5 and <=240?h.Intervalo:30);
             for(var t=inicio;t+intervalo<=fin;t+=intervalo)
-                if(fecha.Date+t>=ahora && !ocupados.Any(x=>TimeSpan.TryParse(x,out var hora)&&hora==t)
+                if(fecha.Date+t>ahora && !ocupados.Any(x=>TimeSpan.TryParse(x,out var hora) && hora>=t && hora<t+intervalo)
                    && !bloqueos.Any(b=>TimeSpan.TryParse(b.Desde,out var d)&&HoraFin(b.Hasta,out var f)&&t<f&&t+intervalo>d))
                     slots.Add(t.ToString(@"hh\:mm"));
         }
