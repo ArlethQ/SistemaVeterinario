@@ -9,6 +9,7 @@
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @inject SessionControlService SessionControl
+@inject ILogger<TriajeIngreso> Logger
 
 @if (!ModoModal)
 {
@@ -34,7 +35,7 @@
         </div>
 
         <div class="triaje-workspace @(_paciente is null ? "triaje-solo-cola" : "")">
-            <aside class="@(_paciente is null ? "triaje-listado" : "triaje-queue")"><ColaOrdenesClinicas @key="IdOrden" Triaje="true" OrdenSeleccionada="@(IdOrden ?? 0)" OnReabrirOrdenActual="VolverAlTriajeAbierto" /></aside>
+            <aside class="@(_paciente is null ? "triaje-listado" : "triaje-queue")" id="listado-triaje" tabindex="-1" aria-label="Listado de triajes"><ColaOrdenesClinicas @key="IdOrden" Triaje="true" OrdenSeleccionada="@(IdOrden ?? 0)" OnReabrirOrdenActual="VolverAlTriajeAbierto" /></aside>
             <div class="triaje-content">
 
         <!-- Mensajes de feedback -->
@@ -505,6 +506,7 @@ else
     private (int? Orden, int? Paciente, bool Modal)? _parametrosCargados;
 
     private bool _desplazarATriaje;
+    private bool _desplazarAListado;
 
     private void VolverAlTriajeAbierto()
     {
@@ -514,6 +516,15 @@ else
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (_desplazarAListado && !ModoModal && !_cargando && IdOrden.GetValueOrDefault() <= 0)
+        {
+            _desplazarAListado = false;
+            try { await JS.InvokeVoidAsync("hosvetIrAAtencion", "listado-triaje"); }
+            catch (JSDisconnectedException) { }
+            catch (JSException) { }
+            return;
+        }
+
         if (!_desplazarATriaje || ModoModal || _cargando) return;
         _desplazarATriaje = false;
         if (_paciente is null) return;
@@ -536,7 +547,7 @@ else
         _cargando = true;
         _paciente = null;
         _esOrdenProcedimiento = false;
-        _mensajeAlerta = null;
+        if (!_desplazarAListado) _mensajeAlerta = null;
         if ((IdOrden ?? 0) > 0 || (ModoModal && (Nhcl ?? 0) > 0))
             await CargarDatosAsync();
         _cargando = false;
@@ -661,7 +672,15 @@ else
 
             if (exito)
             {
-                if (_borradorTriaje is not null) await _borradorTriaje.ConfirmarGuardadoAsync();
+                if (_borradorTriaje is not null)
+                {
+                    try { await _borradorTriaje.ConfirmarGuardadoAsync(); }
+                    catch (Exception ex)
+                    {
+                        Logger.LogWarning(ex, "No se pudo limpiar el borrador de triaje de la orden {Orden}", ord);
+                        _mensajeAlerta += " No se pudo limpiar el borrador local.";
+                    }
+                }
                 _finTriajeUtc = DateTime.UtcNow;
                 if (!DesdeHistorial)
                 {
@@ -676,10 +695,11 @@ else
                         Session.SeleccionarOrden(_ficha.MedOrden, _ficha.MedNhcl, _paciente?.PacienteNombre);
                     }
                 }
-                if (!ModoModal && !DesdeHistorial && !_esOrdenProcedimiento && Session.TipoUser is (1 or 2))
-                    Nav.NavigateTo("/consulta/fichamedica", replace: true);
-                else if (!ModoModal)
-                    Nav.NavigateTo("/admision/triaje");
+                if (!ModoModal)
+                {
+                    _desplazarAListado = true;
+                    Nav.NavigateTo("/admision/triaje", replace: true);
+                }
                 if (OnGuardado.HasDelegate)
                 {
                     await OnGuardado.InvokeAsync(_ficha);

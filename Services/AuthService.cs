@@ -1554,6 +1554,7 @@ public class AuthService : IAuthService
             AsegurarReportesInternosEnSeguridad(menus);
             AsegurarServiciosEnConfiguracionClinica(menus);
             AsegurarJerarquiaAdministracionYContabilidad(menus);
+            UbicarArqueoEnFacturas(menus);
             return NormalizarIdsMenu(menus)
                 .Where(m => m.Habilitado || menus.Any(hijo => hijo.Habilitado && hijo.PadreNuevoMenu == m.SecNuevoMenu && hijo.Id != m.Id))
                 .OrderBy(m => m.OrdenMenu > 0 ? m.OrdenMenu : int.TryParse(m.SecNuevoMenu, out var s) ? s : int.MaxValue)
@@ -1584,6 +1585,7 @@ public class AuthService : IAuthService
             AsegurarReportesInternosEnSeguridad(menus);
             AsegurarServiciosEnConfiguracionClinica(menus);
             AsegurarJerarquiaAdministracionYContabilidad(menus);
+            UbicarArqueoEnFacturas(menus);
             return NormalizarIdsMenu(menus.Where(MenuVisibleEnNavegacion).ToList());
         }
         catch { return []; }
@@ -1643,6 +1645,42 @@ public class AuthService : IAuthService
             PadreNuevoMenu = segPadre.SecNuevoMenu,
             Descripcion = "Reportes internos",
             Url = "reportes/tiempos-internos",
+            OrdenMenu = orden,
+            Habilitado = true
+        });
+    }
+
+    private static void UbicarArqueoEnFacturas(List<MenuItemModel> menus)
+    {
+        var facturacion = menus.FirstOrDefault(m => string.IsNullOrWhiteSpace(m.Url) &&
+            string.Equals(m.Descripcion?.Trim(), "Facturación", StringComparison.OrdinalIgnoreCase));
+        if (facturacion is null) return;
+
+        var facturas = menus.FirstOrDefault(m => m.PadreNuevoMenu == facturacion.SecNuevoMenu &&
+            string.IsNullOrWhiteSpace(m.Url) &&
+            string.Equals(m.Descripcion?.Trim(), "Facturas", StringComparison.OrdinalIgnoreCase));
+        var padre = facturas ?? facturacion;
+        var arqueo = menus.FirstOrDefault(m => PermisosNavegacion.Normalizar(m.Url ?? "") == "contabilidad/arqueo-caja");
+        if (arqueo is not null && arqueo.PadreNuevoMenu == padre.SecNuevoMenu) return;
+
+        var orden = menus.Where(m => m.PadreNuevoMenu == padre.SecNuevoMenu)
+            .Select(m => m.OrdenMenu).DefaultIfEmpty(0).Max() + 1;
+        if (arqueo is not null)
+        {
+            // Conservar el ID, la ruta y la asignación de permisos existentes.
+            arqueo.PadreNuevoMenu = padre.SecNuevoMenu;
+            arqueo.OrdenMenu = orden;
+            return;
+        }
+
+        var id = menus.Select(m => int.TryParse(m.SecNuevoMenu, out var n) ? n : 0).DefaultIfEmpty(9500).Max() + 1;
+        menus.Add(new MenuItemModel
+        {
+            Id = id,
+            SecNuevoMenu = id.ToString(),
+            PadreNuevoMenu = padre.SecNuevoMenu,
+            Descripcion = "Arqueo de caja",
+            Url = "contabilidad/arqueo-caja",
             OrdenMenu = orden,
             Habilitado = true
         });
@@ -2002,7 +2040,7 @@ public class AuthService : IAuthService
         AddItem("Registrar pago", "contabilidad/cuentas-por-pagar/registrar", contAbonos);
         AddItem("Estado de cuenta proveedores", "contabilidad/cuentas-por-pagar/estado-cuenta", contAbonos);
         AddItem("Clientes / Terceros", "contabilidad/clientes", contAbonos);
-        AddItem("Arqueo de caja", "contabilidad/arqueo-caja", contAbonos);
+        AddItem("Arqueo de caja", "contabilidad/arqueo-caja", factFacturas);
 
         var contInv = AddItem("Inventarios", "", "0");
         AddItem("Inventarios / Kardex", "contabilidad/inventarios", contInv);
