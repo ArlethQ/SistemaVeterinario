@@ -221,6 +221,8 @@ public class OrdenAtencionResumenDto
     public bool PuedeAbrirCola { get; set; }
     public bool TriajeMedico { get; set; }
     public bool EsProcedimiento { get; set; }
+    public int TipoConsulta { get; set; }
+    public bool EsControlGratuito => TipoConsulta == 4;
     public int? IdEnfermero { get; set; }
     public string Enfermero { get; set; } = string.Empty;
     public string ResponsableProcedimiento => !string.IsNullOrWhiteSpace(Medico) ? Medico : !string.IsNullOrWhiteSpace(Enfermero) ? Enfermero : "Sin asignar";
@@ -338,6 +340,8 @@ public class ItemFacturableProformaDto
 public class OrdenProformaResumenDto
 {
     public int IdOrden { get; set; }
+    public int TipoConsulta { get; set; }
+    public bool EsControlGratuito => TipoConsulta == 4;
     public bool RequiereHospitalizacion { get; set; }
     public bool RequiereCirugia { get; set; }
     public int Nhcl { get; set; }
@@ -413,6 +417,8 @@ public class BitacoraAuditoriaDto
 public sealed class OrdenPacienteResumenDto
 {
     public bool EsProcedimiento { get; set; }
+    public int TipoConsulta { get; set; }
+    public bool EsControlGratuito => TipoConsulta == 4;
     public int IdOrden { get; set; }
     public int IdMedico { get; set; }
     public DateTime Fecha { get; set; }

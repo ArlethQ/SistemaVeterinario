@@ -44,27 +44,6 @@
 <PageTitle>@(EsContextoBackOffice ? "Nueva Factura BackOffice | Numerica" : "Nueva Factura | Numerica e-fact")</PageTitle>
 
 <div class="container-fluid py-3 px-3 px-md-4 bg-light-modern docs-unified-page @(EsContextoBackOffice ? "backoffice-invoice-page" : string.Empty)" data-tour="invoice.page">
-    <DocumentoEmisionToast Message="@mensajeRapidoEmision"
-                           IsError="@mensajeRapidoEsError"
-                           PdfUrl="@documentoGeneradoPdfUrl"
-                           OnOpenPdf="AbrirDocumentoGeneradoAsync" />
-
-    @if (ultimaFacturaCobroId > 0)
-    {
-        <div class="alert alert-success d-flex flex-wrap justify-content-between align-items-center gap-2 shadow mb-3" style="position: sticky; top: 12px; z-index: 1055;">
-            <div>
-                <i class="bi bi-check-circle-fill me-2"></i>
-                <strong>Factura @ultimaFacturaCobroNumero generada</strong> · Cliente: <strong>@ultimaFacturaCobroNombre</strong> · Total: <strong>$@ultimaFacturaCobroTotal.ToString("N2")</strong>
-            </div>
-            <div class="d-flex gap-2">
-                <button type="button" class="btn btn-success btn-sm fw-bold" @onclick="() => mostrarModalCobroFactura = true">
-                    <i class="bi bi-cash-coin me-1"></i>Registrar Cobro (Formas de Cobro)
-                </button>
-                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => ultimaFacturaCobroId = 0">Ocultar</button>
-            </div>
-        </div>
-    }
-
     <ModalCobroPagoMultipago @bind-Visible="mostrarModalCobroFactura"
                              EsCompra="false"
                              IdFactura="@ultimaFacturaCobroId"
@@ -238,6 +217,12 @@
                         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
                             <div>
                                 <strong>Orden #<FolioEmpresa Entidad="ORDEN" Id="@(ordenActiva.IdOrden)" /> · @ordenActiva.MascotaNombre</strong>
+                                @if (ordenActiva.EsControlGratuito)
+                                {
+                                    <span class="badge bg-success-subtle text-success border border-success-subtle ms-2">
+                                        <i class="bi bi-clipboard2-check me-1"></i>Control / Revisión
+                                    </span>
+                                }
                                 @if (ordenActiva.ProximaCitaSugerida.HasValue)
                                 {
                                     <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-2">
@@ -527,100 +512,7 @@
                                    placeholder="Av. Principal y Calle Secundaria..." />
                         </div>
 
-                        <div class="n-payment-card n-payment-card-inline" data-tour="invoice.payment-section">
-                            <div class="n-card-body">
-                                <div class="n-payment-layout">
-                                    <div class="n-payment-copy">
-                                        <span class="n-payment-kicker">Cierre de cobro</span>
-                                        <h6>Forma de cobro del comprobante</h6>
-                                        <p>
-                                            Selecciona como se registra esta factura ante el SRI.
-                                        </p>
-                                    </div>
 
-                                    <div class="n-payment-control">
-                                        <label class="n-label">
-                                            <i class="bi bi-credit-card me-2"></i>Forma de cobro (SRI)
-                                        </label>
-                                        <select @bind="formaPagoSeleccionada" @bind:after="OnPaymentMethodChanged" class="n-select n-payment-select">
-                                            @if (!FormasPagoVisibles.Any())
-                                            {
-                                                <option value="">Cargando formas de pago...</option>
-                                            }
-                                            else
-                                            {
-                                                <option value="">-- Seleccione --</option>
-                                                @foreach (var fp in FormasPagoVisibles)
-                                                {
-                                                    <option value="@fp.Codigo">@GetFormaPagoNombre(fp)</option>
-                                                }
-                                            }
-                                        </select>
-
-                                        <div class="mt-2">
-                                            <label class="n-label d-flex align-items-center gap-2">
-                                                <input type="checkbox"
-                                                       class="form-check-input mt-0"
-                                                       @bind="facturaEsCredito"
-                                                       @bind:after="OnCreditoFacturaChanged" />
-                                                <span>Es una factura a crédito</span>
-                                            </label>
-                                        </div>
-
-                                        @if (facturaEsCredito)
-                                        {
-                                            <div class="mt-2">
-                                                <label class="n-label">
-                                                    <i class="bi bi-calendar3 me-2"></i>Días de crédito
-                                                </label>
-                                                <input type="number" @bind="factura.Tiempocredito" class="n-input" min="0" placeholder="Ej. 30" />
-                                                <small class="text-muted d-block mt-1">
-                                                    @(cliente?.DiasCredito is > 0
-                                                        ? $"Este cliente tiene asignado {cliente.DiasCredito} día(s). Si no cambias el valor, se usa ese plazo por defecto."
-                                                        : "Puedes definir aquí el plazo de crédito para esta factura.")
-                                                </small>
-                                            </div>
-                                        }
-
-                                        @if (false && formaPagoSeleccionada == "19")
-                                        {
-                                            <div class="mt-2">
-                                                <label class="n-label">
-                                                    <i class="bi bi-calendar3 me-2"></i>Días de crédito
-                                                </label>
-                                                <input type="number" @bind="factura.Tiempocredito" class="n-input" min="0" placeholder="Ej. 30" />
-                                            </div>
-                                        }
-                                    </div>
-
-                                    @if (EsContextoEDeclara)
-                                    {
-                                        <div class="n-commission-control">
-                                            <div class="n-commission-head">
-                                                <label class="n-label mb-0"><i class="bi bi-people me-2"></i>Involucrados y comisiones</label>
-                                                <button type="button" class="n-commission-select-all" @onclick="AlternarTodosInvolucrados" disabled="@(!involucradosFactura.Any())">@(TodosInvolucradosSeleccionados ? "Quitar todos" : "Seleccionar todos")</button>
-                                            </div>
-                                            @if (cargandoInvolucradosFactura)
-                                            { <small class="text-muted">Cargando involucrados...</small> }
-                                            else if (!involucradosFactura.Any())
-                                            { <small class="text-muted">No hay involucrados activos configurados.</small> }
-                                            else
-                                            {
-                                                <div class="n-commission-list">
-                                                    @foreach (var involucrado in involucradosFactura)
-                                                    {
-                                                        <label class="n-commission-row">
-                                                            <input type="checkbox" checked="@involucradosSeleccionados.Contains(involucrado.Id)" @onchange="e => CambiarInvolucrado(involucrado.Id, e)" />
-                                                            <span><strong>@involucrado.Nombre</strong><small>@involucrado.Tipo · @involucrado.PorcentajePredeterminado.ToString("0.##")%</small></span>
-                                                        </label>
-                                                    }
-                                                </div>
-                                            }
-                                        </div>
-                                    }
-                                </div>
-                            </div>
-                        </div>
                     </div>
 
                     <div class="n-contact-field n-contact-phone-field">
@@ -1132,7 +1024,8 @@
                                                        min="0"
                                                        max="@(GetModoDescuentoDetalle(d) == ModoDescuento.Porcentaje ? "100" : null)"
                                                        value="@GetDescuentoDetalleVisual(d)"
-                                                       @oninput="@((ChangeEventArgs e) => OnDescuentoDetalleInput(d, e.Value?.ToString()))" />
+                                                       @oninput="@((ChangeEventArgs e) => OnDescuentoDetalleInput(d, e.Value?.ToString()))"
+                                                       @onblur="@(() => OnDescuentoDetalleBlur(d))" />
                                                 <span>@(GetModoDescuentoDetalle(d) == ModoDescuento.Porcentaje ? "%" : "$")</span>
                                             </div>
                                         </div>
@@ -1265,7 +1158,8 @@
                                        max="@(modoDescuentoGlobalTipo == ModoDescuento.Porcentaje ? "100" : null)"
                                        disabled="@BloquearDescuentoGlobal"
                                        value="@GetDescuentoGlobalVisual()"
-                                       @oninput="OnDescuentoGlobalInput" />
+                                       @oninput="OnDescuentoGlobalInput"
+                                       @onblur="OnDescuentoGlobalBlur" />
                                 <span>@(modoDescuentoGlobalTipo == ModoDescuento.Porcentaje ? "%" : "$")</span>
                             </div>
                         </div>
@@ -1415,6 +1309,125 @@
 
                         </div>
 
+                        <div class="n-payment-card n-payment-card-bottom" data-tour="invoice.payment-section">
+                            <div class="n-card-body">
+                                <div class="n-payment-layout">
+                                    <div class="n-payment-copy">
+                                        <span class="n-payment-kicker">Cierre de cobro</span>
+                                        <h6>Forma de cobro del comprobante</h6>
+                                        <p>
+                                            Selecciona como se registra esta factura ante el SRI.
+                                        </p>
+                                    </div>
+
+                                    <div class="n-payment-control">
+                                        <label class="n-label">
+                                            <i class="bi bi-credit-card me-2"></i>Forma de cobro (SRI)
+                                        </label>
+                                        <select @bind="formaPagoSeleccionada" @bind:after="OnPaymentMethodChanged" class="n-select n-payment-select">
+                                            @if (!FormasPagoVisibles.Any())
+                                            {
+                                                <option value="">Cargando formas de pago...</option>
+                                            }
+                                            else
+                                            {
+                                                <option value="">-- Seleccione --</option>
+                                                @foreach (var fp in FormasPagoVisibles)
+                                                {
+                                                    <option value="@fp.Codigo">@GetFormaPagoNombre(fp)</option>
+                                                }
+                                            }
+                                        </select>
+
+                                        <div class="mt-2">
+                                            <label class="n-label d-flex align-items-center gap-2">
+                                                <input type="checkbox"
+                                                       class="form-check-input mt-0"
+                                                       @bind="facturaEsCredito"
+                                                       @bind:after="OnCreditoFacturaChanged" />
+                                                <span>Es una factura a crédito</span>
+                                            </label>
+                                        </div>
+
+                                        @if (facturaEsCredito)
+                                        {
+                                            <div class="mt-2">
+                                                <label class="n-label">
+                                                    <i class="bi bi-calendar3 me-2"></i>Días de crédito
+                                                </label>
+                                                <input type="number" @bind="factura.Tiempocredito" class="n-input" min="0" placeholder="Ej. 30" />
+                                                <small class="text-muted d-block mt-1">
+                                                    @(cliente?.DiasCredito is > 0
+                                                        ? $"Este cliente tiene asignado {cliente.DiasCredito} día(s). Si no cambias el valor, se usa ese plazo por defecto."
+                                                        : "Puedes definir aquí el plazo de crédito para esta factura.")
+                                                </small>
+                                            </div>
+                                        }
+
+                                        @if (false && formaPagoSeleccionada == "19")
+                                        {
+                                            <div class="mt-2">
+                                                <label class="n-label">
+                                                    <i class="bi bi-calendar3 me-2"></i>Días de crédito
+                                                </label>
+                                                <input type="number" @bind="factura.Tiempocredito" class="n-input" min="0" placeholder="Ej. 30" />
+                                            </div>
+                                        }
+                                    </div>
+
+                                    @if (EsContextoEDeclara)
+                                    {
+                                        <div class="n-commission-control">
+                                            <div class="n-commission-head">
+                                                <label class="n-label mb-0"><i class="bi bi-people me-2"></i>Involucrados y comisiones</label>
+                                                <button type="button" class="n-commission-select-all" @onclick="AlternarTodosInvolucrados" disabled="@(!involucradosFactura.Any())">@(TodosInvolucradosSeleccionados ? "Quitar todos" : "Seleccionar todos")</button>
+                                            </div>
+                                            @if (cargandoInvolucradosFactura)
+                                            { <small class="text-muted">Cargando involucrados...</small> }
+                                            else if (!involucradosFactura.Any())
+                                            { <small class="text-muted">No hay involucrados activos configurados.</small> }
+                                            else
+                                            {
+                                                <div class="n-commission-list">
+                                                    @foreach (var involucrado in involucradosFactura)
+                                                    {
+                                                        <label class="n-commission-row">
+                                                            <input type="checkbox" checked="@involucradosSeleccionados.Contains(involucrado.Id)" @onchange="e => CambiarInvolucrado(involucrado.Id, e)" />
+                                                            <span><strong>@involucrado.Nombre</strong><small>@involucrado.Tipo · @involucrado.PorcentajePredeterminado.ToString("0.##")%</small></span>
+                                                        </label>
+                                                    }
+                                                </div>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+
+                        <DocumentoEmisionToast Message="@mensajeRapidoEmision"
+                                               IsError="@mensajeRapidoEsError"
+                                               PdfUrl="@documentoGeneradoPdfUrl"
+                                               OnOpenPdf="AbrirDocumentoGeneradoAsync"
+                                               OnClose="CerrarAvisoEmision"
+                                               Inline="true" />
+
+                        @if (ultimaFacturaCobroId > 0)
+                        {
+                            <div class="n-invoice-cobro-notice">
+                                <div>
+                                    <i class="bi bi-check-circle-fill me-2" aria-hidden="true"></i>
+                                    <strong>Factura @ultimaFacturaCobroNumero generada</strong>
+                                    <span> · Cliente: @ultimaFacturaCobroNombre · Total: $@ultimaFacturaCobroTotal.ToString("N2")</span>
+                                </div>
+                                <div class="d-flex flex-wrap gap-2">
+                                    <button type="button" class="btn btn-outline-primary btn-sm fw-semibold" @onclick="() => mostrarModalCobroFactura = true">
+                                        <i class="bi bi-cash-coin me-1"></i>Registrar cobro
+                                    </button>
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => ultimaFacturaCobroId = 0">Ocultar</button>
+                                </div>
+                            </div>
+                        }
+
                         <div class="n-detail-actions-row">
                             <button type="button" class="n-btn n-btn-secondary" @onclick="AbrirVistaPreviaPdfTemporalAsync">
                                 <i class="bi bi-file-earmark-pdf me-2"></i> Previsualizar PDF
@@ -1434,21 +1447,31 @@
                                 </button>
                             }
 
-                            @if (!string.IsNullOrWhiteSpace(MotivoBotonFacturaDeshabilitado))
+                            @if (EsOrdenEnCeroSinFacturar)
                             {
-                                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2 py-1 small">
-                                    <i class="bi bi-info-circle me-1"></i>@MotivoBotonFacturaDeshabilitado
+                                <button type="button"
+                                        class="btn btn-warning fw-semibold"
+                                        disabled="@(cargandoOrdenFactura || cerrandoOrdenSinFacturar)"
+                                        @onclick="CerrarOrdenSinFacturarAsync">
+                                    <i class="bi bi-check2-square me-1"></i>@(cerrandoOrdenSinFacturar ? "Cerrando..." : "Cerrar orden sin facturar")
+                                </button>
+                            }
+
+                            @if (string.IsNullOrWhiteSpace(mensajeRapidoEmision) && !string.IsNullOrWhiteSpace(MotivoBotonFacturaDeshabilitado))
+                            {
+                                <span class="n-invoice-validation-hint" role="status">
+                                    <i class="bi bi-info-circle" aria-hidden="true"></i><span>@MotivoBotonFacturaDeshabilitado</span>
                                 </span>
                             }
 
                             @if (ConsumidorFinalExcedeLimite)
                             {
-                                <span class="text-danger small" role="status">@Simetric.Services.LimiteConsumidorFinal.Mensaje</span>
+                                <span class="n-invoice-validation-hint is-danger" role="status">@Simetric.Services.LimiteConsumidorFinal.Mensaje</span>
                             }
 
                             <SaveButton Type="submit"
                                     class="@("n-btn-primary " + (mostrarPantallaCargaEmision ? "n-auto-loading" : null))"
-                                    Disabled="@(ConsumidorFinalExcedeLimite || !PuedeIntentarGuardarFactura || cargandoOrdenFactura || mostrarPantallaCargaEmision || facturaSecuenciaPendiente != null)">
+                                    Disabled="@(EsOrdenEnCeroSinFacturar || ConsumidorFinalExcedeLimite || !PuedeIntentarGuardarFactura || cargandoOrdenFactura || cerrandoOrdenSinFacturar || mostrarPantallaCargaEmision || facturaSecuenciaPendiente != null)">
                                 @if (!mostrarPantallaCargaEmision)
                                 {
                                     <i class="bi bi-check2-circle fs-5 me-2"></i>
@@ -2242,6 +2265,7 @@
     // ===================== UI =====================
     private decimal descuentoGlobalPorcentaje = 0;
     private decimal descuentoGlobalValor = 0;
+    private string? valorTemporalDescuentoGlobal;
     private ModoDescuento modoDescuentoGlobalTipo = ModoDescuento.Porcentaje;
     private string? textoBusqueda;
     private string serieVisual = "001-001";
@@ -2563,6 +2587,7 @@
         {
             if (mostrarPantallaCargaEmision || cargandoOrdenFactura) return null;
             if (isDemoMode) return "Modo demo: emisión bloqueada.";
+            if (EsOrdenEnCeroSinFacturar) return "Total en $0.00: usa 'Cerrar orden sin facturar'.";
             if (sinCaja) return "Falta configurar una caja/serie activa.";
             if (BloqueadoPorSaldoDocumentos) return MensajeBloqueoDocumentos;
             if (facturaSecuenciaPendiente != null) return $"Secuencia pendiente: {facturaSecuenciaPendiente.NumeroCompleto}.";
@@ -3224,6 +3249,66 @@
         finally
         {
             cargandoOrdenFactura = false;
+        }
+    }
+
+    private bool cerrandoOrdenSinFacturar;
+
+    private bool EsOrdenEnCeroSinFacturar =>
+        !EsContextoBackOffice &&
+        ordenFactura is not null &&
+        !cargandoOrdenFactura &&
+        Math.Round(factura.Valortotal ?? 0m, 2, MidpointRounding.AwayFromZero) <= 0m;
+
+    private async Task CerrarOrdenSinFacturarAsync()
+    {
+        if (ordenFactura is not { } orden || cerrandoOrdenSinFacturar)
+            return;
+
+        var detalleTexto = orden.EsControlGratuito
+            ? "Esta orden es un Control / Revisión sin costo y quedó en $0.00. Al cerrarla sin facturar se liberarán las reservas de medicamentos no comprados (la receta clínica se conserva) y saldrá de la cola de Facturación sin emitir documento al SRI."
+            : "Esta orden quedó en $0.00. Al cerrarla sin facturar se liberarán las reservas de medicamentos no comprados (la receta clínica se conserva) y saldrá de la cola de Facturación sin emitir documento al SRI.";
+
+        var confirmar = await AlertService.ConfirmAsync(
+            detalleTexto,
+            "¿Cerrar orden sin facturar?",
+            "Sí, cerrar sin facturar",
+            "Cancelar",
+            "question");
+        if (!confirmar) return;
+
+        cerrandoOrdenSinFacturar = true;
+        try
+        {
+            var idLoc = orden.IdLocalidad > 0 ? orden.IdLocalidad : Session.Localidad;
+            var liberadas = await FarmaciaService.LiberarReservasRecetaOrdenAsync(
+                orden.IdOrden,
+                idLoc,
+                Session.IdUser,
+                "Orden cerrada sin factura desde Facturación");
+
+            var motivoCierre = orden.EsControlGratuito ? "CONTROL-SIN-COSTO" : "SIN-FACTURA";
+            var cerrada = await AdmisionFacturacion.CerrarOrdenSinFacturarAsync(orden.IdOrden, motivoCierre);
+            if (!cerrada)
+            {
+                await AlertService.ShowErrorAsync("No se pudo cerrar la orden sin facturar. Intenta nuevamente.");
+                return;
+            }
+
+            QuitarOrdenFactura();
+            var textoStock = liberadas > 0
+                ? $" Se liberaron {liberadas} reserva(s) de medicamentos."
+                : string.Empty;
+            await AlertService.ShowSuccessAsync($"Orden cerrada sin factura.{textoStock}", "Orden cerrada");
+        }
+        catch (Exception ex)
+        {
+            LoggerOrdenFactura.LogWarning(ex, "Error al cerrar orden sin facturar #{IdOrden}.", orden.IdOrden);
+            await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex, "No se pudo cerrar la orden sin facturar."));
+        }
+        finally
+        {
+            cerrandoOrdenSinFacturar = false;
         }
     }
 
@@ -4451,13 +4536,12 @@
     {
         if (GetModoDescuentoDetalle(d) == ModoDescuento.Moneda)
         {
-            valoresTemporalesDescuentoMoneda[d] = v ?? "0";
+            valoresTemporalesDescuentoMoneda[d] = v ?? string.Empty;
 
             if (TryParseDecimalFlexible(v, out var monto))
             {
                 d.PorcentajeDescuento = 0m;
                 d.Descuento = Math.Clamp(Red2(monto), 0m, GetSubtotalBrutoDetalle(d));
-                valoresTemporalesDescuentoMoneda[d] = d.Descuento.ToString("0.##", CultureInfo.InvariantCulture);
             }
             else
             {
@@ -4472,6 +4556,20 @@
 
         AsegurarFilaVaciaDetalle();
         CalcularTotalesFactura();
+        StateHasChanged();
+    }
+
+    private void OnDescuentoDetalleBlur(DetalleFacturaDto d)
+    {
+        if (GetModoDescuentoDetalle(d) == ModoDescuento.Moneda)
+        {
+            valoresTemporalesDescuentoMoneda[d] = d.Descuento.ToString("0.##", CultureInfo.InvariantCulture);
+        }
+        else
+        {
+            valoresTemporalesPorcentaje[d] = NormalizarPorcentajeEntero(d.PorcentajeDescuento).ToString("0.##", CultureInfo.InvariantCulture);
+        }
+
         StateHasChanged();
     }
 
@@ -4573,14 +4671,13 @@
     private void OnPorcentajeDescuentoDetalleInput(DetalleFacturaDto d, string? v)
     {
         modosDescuentoDetalle[d] = ModoDescuento.Porcentaje;
-        valoresTemporalesPorcentaje[d] = v ?? "0";
+        valoresTemporalesPorcentaje[d] = v ?? string.Empty;
         valoresTemporalesDescuentoMoneda.Remove(d);
 
         if (TryParseDecimalFlexible(v, out var porc))
         {
             porc = NormalizarPorcentajeEntero(porc);
             d.PorcentajeDescuento = porc;
-            valoresTemporalesPorcentaje[d] = porc.ToString("0", CultureInfo.InvariantCulture);
 
             var subtotalBruto = d.Cantidad * d.Precio;
             d.Descuento = Math.Round(subtotalBruto * (porc / 100m), 2);
@@ -4598,9 +4695,12 @@
 
     private string GetDescuentoGlobalVisual()
     {
+        if (valorTemporalDescuentoGlobal is not null)
+            return valorTemporalDescuentoGlobal;
+
         return modoDescuentoGlobalTipo == ModoDescuento.Moneda
             ? descuentoGlobalValor.ToString("0.##", CultureInfo.InvariantCulture)
-            : NormalizarPorcentajeEntero(descuentoGlobalPorcentaje).ToString("0", CultureInfo.InvariantCulture);
+            : NormalizarPorcentajeEntero(descuentoGlobalPorcentaje).ToString("0.##", CultureInfo.InvariantCulture);
     }
 
     private void CambiarModoDescuentoGlobal(ModoDescuento modo)
@@ -4608,6 +4708,7 @@
         if (modoDescuentoGlobalTipo == modo)
             return;
 
+        valorTemporalDescuentoGlobal = null;
         var subtotalBruto = detallesDto.Sum(GetSubtotalBrutoDetalle);
 
         if (modo == ModoDescuento.Moneda)
@@ -4633,6 +4734,7 @@
     private void OnDescuentoGlobalInput(ChangeEventArgs e)
     {
         var s = e.Value?.ToString();
+        valorTemporalDescuentoGlobal = s ?? string.Empty;
 
         if (TryParseDecimalFlexible(s, out var v) && modoDescuentoGlobalTipo == ModoDescuento.Moneda)
         {
@@ -4654,6 +4756,12 @@
         StateHasChanged();
     }
 
+    private void OnDescuentoGlobalBlur()
+    {
+        valorTemporalDescuentoGlobal = null;
+        StateHasChanged();
+    }
+
     private static decimal NormalizarPorcentajeEntero(decimal valor) =>
         Math.Clamp(Math.Round(valor, 2, MidpointRounding.AwayFromZero), 0m, 100m);
 
@@ -4667,6 +4775,7 @@
 
         descuentoGlobalPorcentaje = 0;
         descuentoGlobalValor = 0;
+        valorTemporalDescuentoGlobal = null;
         modoDescuentoGlobalTipo = ModoDescuento.Porcentaje;
         modoDescuentoGlobal = false;
         valoresTemporalesPorcentaje.Clear();
@@ -5689,6 +5798,13 @@
     {
         if (!string.IsNullOrWhiteSpace(documentoGeneradoPdfUrl))
             await JS.InvokeVoidAsync("open", documentoGeneradoPdfUrl, "_blank");
+    }
+
+    private void CerrarAvisoEmision()
+    {
+        mensajeRapidoEmision = null;
+        mensajeRapidoEsError = false;
+        documentoGeneradoPdfUrl = null;
     }
 
     private static string? AgregarVersionPdf(string? pdfUrl) =>
@@ -7112,6 +7228,14 @@
         if (isDemoMode)
         {
             await AlertService.ShowInfoAsync("Modo demo: la emision esta bloqueada para invitados.");
+            return;
+        }
+
+        if (EsOrdenEnCeroSinFacturar)
+        {
+            await AlertService.ShowWarningAsync(
+                "No se puede emitir una factura en $0.00. Usa el botón 'Cerrar orden sin facturar' para liberar reservas y sacar la orden de la cola.",
+                "Factura en $0.00");
             return;
         }
 

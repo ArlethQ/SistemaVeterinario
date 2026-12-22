@@ -63,8 +63,13 @@ public sealed class EFactCatalogService(
         (-1002, "CONSULTA ESPECIALISTA DE LLAMADA", 50.00m),
         (-1003, "PROCEDIMIENTO", 5.00m),
         (-1004, "CONSULTA EN LINEA", 5.00m),
-        (-1005, "CONSULTA A DOMICILIO", 10.00m)
+        (-1005, "CONSULTA A DOMICILIO", 10.00m),
+        (CodigoControlRevisionDefault, NombreControlRevisionDefault, PrecioControlRevisionDefault)
     ];
+
+    public const int CodigoControlRevisionDefault = -1008;
+    public const string NombreControlRevisionDefault = "CONTROL / REVISION";
+    public const decimal PrecioControlRevisionDefault = 0.00m;
 
     public const int CodigoHospitalizacionDefault = -1006;
     public const string NombreHospitalizacionDefault = "HOSPITALIZACION (POR DIA)";
@@ -250,7 +255,8 @@ public sealed class EFactCatalogService(
         "CONSULTA ESPECIALISTA DE LLAMADA",
         "PROCEDIMIENTO",
         "CONSULTA EN LINEA",
-        "CONSULTA A DOMICILIO"
+        "CONSULTA A DOMICILIO",
+        "CONTROL / REVISION"
     };
 
     public static bool EsTipoConsultaPredeterminado(string? nombre, string? subcategoria = null)
@@ -345,7 +351,7 @@ public sealed class EFactCatalogService(
             .Select(x => new CatalogoOperativoDto
             {
                 Id = x.Id,
-                PuedeEditar = x.PuedeEditar,
+                PuedeEditar = !CategoriasSistema.EsCategoria(x.Descripcion),
                 Descripcion = FormatearNombreCatalogo(x.Descripcion),
                 Tipo = x.Tipo,
                 Estado = x.Estado
@@ -541,6 +547,7 @@ public sealed class EFactCatalogService(
 
         foreach (var s in subcategorias)
         {
+            s.PuedeEditar = !CategoriasSistema.EsSubcategoria(s.Grupo, s.Descripcion);
             s.Descripcion = FormatearNombreCatalogo(s.Descripcion);
             s.Grupo = FormatearNombreCatalogo(s.Grupo);
         }
@@ -560,9 +567,10 @@ public sealed class EFactCatalogService(
 
     private static async Task ClonarCategoriasBaseAsync(AppDbContext db, int empresa, int usuario)
     {
-        var baseTipos = await db.Productotipos.AsNoTracking()
+        // Solo se copian las del sistema: las que cree la empresa base son suyas y no pasan a las demás.
+        var baseTipos = (await db.Productotipos.AsNoTracking()
             .Where(x => x.Estado != false && x.Idempresa == 1000001 && x.Descripcion != CategoriaTransfusiones)
-            .ToListAsync();
+            .ToListAsync()).Where(x => CategoriasSistema.EsCategoria(x.Descripcion)).ToList();
         if (baseTipos.Count == 0) return;
 
         var baseIds = baseTipos.Select(x => x.Idtipoproducto).ToList();
@@ -598,6 +606,7 @@ public sealed class EFactCatalogService(
         foreach (var sub in baseSubs)
         {
             if (!mapaTipos.TryGetValue(sub.Idtipoproducto, out var parent)) continue;
+            if (!CategoriasSistema.EsSubcategoria(parent.Descripcion, sub.Descripcion)) continue;
             db.Productosubtipos.Add(new Productosubtipo
             {
                 Idtipoproducto = parent.Idtipoproducto,
@@ -608,6 +617,14 @@ public sealed class EFactCatalogService(
         }
         await db.SaveChangesAsync();
     }
+
+    /// <summary>Categorías cuyos servicios se pueden mandar a un laboratorio externo.</summary>
+    public static bool EsCategoriaExamen(string? categoria) =>
+        EsCategoriaLaboratorio(categoria) || EsCategoriaImagen(categoria);
+    public static bool EsCategoriaLaboratorio(string? categoria) =>
+        (categoria ?? "").Trim().Equals("LABORATORIO", StringComparison.OrdinalIgnoreCase);
+    public static bool EsCategoriaImagen(string? categoria) =>
+        (categoria ?? "").Trim().StartsWith("IMAGENOLOG", StringComparison.OrdinalIgnoreCase);
 
     public async Task<List<CatalogoOperativoDto>> ObtenerProductosAsync()
     {
@@ -653,6 +670,7 @@ public sealed class EFactCatalogService(
                 Precio3 = x.Precio3,
                 PrecioAutomatico = x.PrecioAutomatico,
                 PorcentajeGanancia = x.PorcentajeGanancia,
+                CostoServicio = x.CostoServicio,
                 IdGrupo = categorias.Any(c => c.Idtipoproducto == x.TipoProducto) ? x.TipoProducto : null,
                 Grupo = categorias.Where(c => c.Idtipoproducto == x.TipoProducto).Select(c => c.Descripcion).FirstOrDefault() ?? string.Empty,
                 IdSubgrupo = subcategorias.Any(s => s.Idsubtipo == x.Idsubtipo) ? x.Idsubtipo : null,
@@ -670,7 +688,9 @@ public sealed class EFactCatalogService(
 
         foreach (var item in lista)
         {
-            if (!item.EsServicio && costoPorProducto.TryGetValue(item.Id, out var costoBase) && costoBase > 0)
+            if (item.EsServicio)
+                item.CostoPromedio = EsCategoriaExamen(item.Grupo) ? item.CostoServicio ?? 0m : 0m;
+            else if (costoPorProducto.TryGetValue(item.Id, out var costoBase) && costoBase > 0)
             {
                 var factor = item.FactorConversion > 0 ? item.FactorConversion : 1m;
                 item.CostoPromedio = Math.Round(costoBase * factor, 4);
@@ -719,6 +739,12 @@ public sealed class EFactCatalogService(
                 db.Productotipos.Add(entity);
             }
 
+            // Evita una segunda "Laboratorio", "Vacunación"…: los módulos no sabrían cuál usar.
+            if (CategoriasSistema.EsCategoria(descripcion) &&
+                (await db.Productotipos.AsNoTracking().Where(x => x.Idempresa == empresa && x.Idtipoproducto != item.Id && x.Estado != false)
+                    .Select(x => x.Descripcion).ToListAsync()).Any(x => CategoriasSistema.MismoNombre(x, descripcion)))
+                throw new InvalidOperationException("Ya existe esa categoría del sistema.");
+
             entity.Descripcion = descripcion;
             if (item.Id <= 0)
             {
@@ -747,10 +773,7 @@ public sealed class EFactCatalogService(
         if (cat == null)
             return (false, "Categoría no encontrada.");
 
-        var descNorm = (cat.Descripcion ?? string.Empty).Trim().ToUpper();
-        var esDefault = await db.Productotipos.AsNoTracking()
-            .AnyAsync(x => x.Idempresa == 1000001 && x.Estado != false && x.Descripcion != null && x.Descripcion.Trim().ToUpper() == descNorm);
-        if (esDefault)
+        if (CategoriasSistema.EsCategoria(cat.Descripcion))
             return (false, "No se pueden eliminar las categorías predeterminadas del sistema.");
 
         var tieneProductos = await db.Productos.AsNoTracking()
@@ -778,6 +801,8 @@ public sealed class EFactCatalogService(
             .FirstOrDefaultAsync(x => x.Idsubtipo == id && x.IdtipoproductoNavigation.Idempresa == empresa);
         if (sub == null)
             return (false, "Subcategoría no encontrada.");
+        if (CategoriasSistema.EsSubcategoria(sub.IdtipoproductoNavigation.Descripcion, sub.Descripcion))
+            return (false, "No se pueden eliminar las subcategorías predeterminadas del sistema.");
 
         var tieneProductos = await db.Productos.AsNoTracking()
             .AnyAsync(p => p.Estado != false && p.Idsubtipo == id);
@@ -821,6 +846,13 @@ public sealed class EFactCatalogService(
                 entity = new Productosubtipo { Idusuario = UsuarioFacturacion };
                 db.Productosubtipos.Add(entity);
             }
+
+            var nombreCategoria = await db.Productotipos.AsNoTracking().Where(x => x.Idtipoproducto == item.IdGrupo.Value)
+                .Select(x => x.Descripcion).FirstOrDefaultAsync();
+            if (CategoriasSistema.EsSubcategoria(nombreCategoria, item.Descripcion) &&
+                (await db.Productosubtipos.AsNoTracking().Where(x => x.Idtipoproducto == item.IdGrupo.Value && x.Idsubtipo != item.Id && x.Estado != "I")
+                    .Select(x => x.Descripcion).ToListAsync()).Any(x => CategoriasSistema.MismoNombre(x, item.Descripcion)))
+                throw new InvalidOperationException("Ya existe esa subcategoría del sistema.");
 
             entity.Descripcion = item.Descripcion.Trim();
             entity.Idtipoproducto = item.IdGrupo.Value;
@@ -901,13 +933,27 @@ public sealed class EFactCatalogService(
                     esServicio = false;
             }
 
-            entity.PrecioAutomatico = !esServicio && item.PrecioAutomatico;
+            // Laboratorio e imagenología pueden enviarse a terceros: tienen costo propio, sin inventario.
+            var admiteCosto = esServicio && item.IdGrupo is > 0 && EsCategoriaExamen(await db.Productotipos.AsNoTracking()
+                .Where(c => c.Idtipoproducto == item.IdGrupo.Value).Select(c => c.Descripcion).FirstOrDefaultAsync());
+            if (admiteCosto && item.CostoServicio is < 0m or > 99999999.99m)
+                throw new InvalidOperationException("Ingrese un costo válido.");
+            entity.CostoServicio = !admiteCosto ? 0m
+                : item.CostoServicio is decimal costoIngresado ? Math.Round(costoIngresado, 2, MidpointRounding.AwayFromZero)
+                : entity.CostoServicio;
+
+            entity.PrecioAutomatico = (!esServicio || admiteCosto) && item.PrecioAutomatico;
             entity.PorcentajeGanancia = entity.PrecioAutomatico
                 ? Math.Max(0m, Math.Round(item.PorcentajeGanancia ?? 0m, 4))
                 : null;
 
             decimal? precioFinal = item.Precio;
-            if (entity.PrecioAutomatico && entity.Codigo > 0)
+            if (entity.PrecioAutomatico && admiteCosto && entity.CostoServicio > 0m)
+            {
+                precioFinal = Math.Round(entity.CostoServicio * (1m + (entity.PorcentajeGanancia ?? 0m) / 100m), 2, MidpointRounding.AwayFromZero);
+                item.Precio = precioFinal;
+            }
+            else if (entity.PrecioAutomatico && !esServicio && entity.Codigo > 0)
             {
                 var existencias = await db.EContaxInventarioExistencias.AsNoTracking()
                     .Where(e => e.IdEmpresa == empresa && e.CodigoProducto == entity.Codigo && (e.StockActual > 0 || e.CostoPromedio > 0))

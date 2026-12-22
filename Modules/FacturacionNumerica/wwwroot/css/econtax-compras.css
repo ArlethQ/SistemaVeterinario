@@ -1,3 +1,14 @@
+/* Los modales se dibujan fuera de .purchase-flow-shell: sin estos colores, sus títulos quedan blancos sobre blanco. */
+.purchase-modal-backdrop {
+    --purchase-teal: #00a896;
+    --purchase-teal-dark: #007c73;
+    --purchase-blue: #178ed1;
+    --purchase-ink: #17324a;
+    --purchase-muted: #54697c;
+    --purchase-border: #cfe4f5;
+    --purchase-bg: #eef4fb;
+}
+
 .purchase-flow-shell {
     --purchase-teal: #00a896;
     --purchase-teal-dark: #007c73;
@@ -196,8 +207,9 @@
 .purchase-modal-body .form-select { min-height: 40px; border: 1px solid #76add6; border-radius: 10px; background: linear-gradient(180deg, #fff, #f4faff); color: #0f172a; font-size: .8rem; font-weight: 650; }
 .purchase-modal-body .form-control:focus,
 .purchase-modal-body .form-select:focus { border-color: var(--purchase-teal); box-shadow: 0 0 0 3px rgba(0, 168, 150, .13); }
-.purchase-section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding: .85rem 1rem; background: linear-gradient(135deg, var(--purchase-teal), var(--purchase-blue)); color: #fff; }
-.purchase-section-heading > div > span { color: #d8efff; }
+.purchase-section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding: .85rem 1rem; background: linear-gradient(135deg, var(--purchase-teal-dark), #0f6fa8); color: #fff; }
+.purchase-section-heading > div > span { color: #fff; }
+.purchase-section-heading .purchase-count { background: #fff; color: var(--purchase-teal-dark); }
 .purchase-section-heading h3 { margin: .15rem 0 0; color: #fff; font-size: 1rem; font-weight: 850; }
 .purchase-section-heading > i { color: #fff; font-size: 1.25rem; }
 .purchase-section-heading-actions { display: flex; align-items: center; gap: .55rem; }

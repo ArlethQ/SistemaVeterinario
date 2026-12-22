@@ -104,7 +104,11 @@ builder.Services.AddAuthentication(InternalApiAuthenticationHandler.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, InternalApiAuthenticationHandler>(
         InternalApiAuthenticationHandler.SchemeName, _ => { });
 builder.Services.AddCascadingAuthenticationState();
-builder.Services.AddControllers(options => options.Filters.Add<AlcanceApiFacturacionFilter>())
+builder.Services.AddControllers(options =>
+{
+    options.Filters.Add<AlcanceApiFacturacionFilter>();
+    options.Filters.Add<HosvetKardex.Web.Controller.ErrorApiMovilFilter>();
+})
     .AddApplicationPart(typeof(Simetric.Controllers.FacturasController).Assembly)
     .ConfigureApplicationPartManager(partes =>
         partes.FeatureProviders.Add(new ControladoresHeredadosExcluidos()));
@@ -207,6 +211,7 @@ builder.Services.AddScoped<IProveedorService, ProveedorService>();
 builder.Services.AddScoped<AbonoService>();
 builder.Services.AddScoped<CuentasPagarService>();
 builder.Services.AddScoped<FacturaCompraManualService>();
+builder.Services.AddScoped<ExamenesExternosService>();
 builder.Services.AddScoped<GuiaRemisionService>();
 builder.Services.AddScoped<NotaCreditoService>();
 builder.Services.AddScoped<NotaDebitoService>();
@@ -424,6 +429,26 @@ using (var scopeInit = app.Services.CreateScope())
                 ALTER TABLE dbo.PRODUCTO
                 ADD SUJETO_FISCALIZACION BIT NOT NULL
                     CONSTRAINT DF_PRODUCTO_SUJETO_FISCALIZACION DEFAULT (0);");
+        // Mismo contenido que Data/Migrations/20261222_CostoServiciosExternos.sql
+        await ctxInit.Database.ExecuteSqlRawAsync(@"
+            IF OBJECT_ID('dbo.PRODUCTO', 'U') IS NOT NULL
+               AND COL_LENGTH('dbo.PRODUCTO', 'COSTO_SERVICIO') IS NULL
+                ALTER TABLE dbo.PRODUCTO
+                ADD COSTO_SERVICIO DECIMAL(18,2) NOT NULL
+                    CONSTRAINT DF_PRODUCTO_COSTO_SERVICIO DEFAULT (0);
+            IF OBJECT_ID('dbo.COMPRA_EXAMEN_EXTERNO', 'U') IS NULL
+            BEGIN
+                CREATE TABLE dbo.COMPRA_EXAMEN_EXTERNO (
+                    CodLinea INT NOT NULL CONSTRAINT PK_COMPRA_EXAMEN_EXTERNO PRIMARY KEY,
+                    CodCompra INT NOT NULL,
+                    IdEmpresa INT NOT NULL,
+                    CostoEstimado DECIMAL(18,2) NOT NULL,
+                    CostoReal DECIMAL(18,2) NOT NULL,
+                    IdUsuario INT NOT NULL,
+                    Fecha DATETIME2 NOT NULL CONSTRAINT DF_COMPRA_EXAMEN_EXTERNO_Fecha DEFAULT (SYSDATETIME())
+                );
+                CREATE INDEX IX_COMPRA_EXAMEN_EXTERNO_Compra ON dbo.COMPRA_EXAMEN_EXTERNO (CodCompra);
+            END;");
     }
     catch { }
 }
@@ -438,6 +463,7 @@ if (!app.Environment.IsDevelopment())
 app.UseWhen(
     ctx => !ctx.Request.Path.StartsWithSegments("/api/movil"),
     branch => branch.UseHttpsRedirection());
+app.UseMiddleware<HosvetKardex.Web.Controller.ErrorApiMovil>();
 app.UseAntiforgery();
 app.UseAuthentication();
 app.UseAuthorization();

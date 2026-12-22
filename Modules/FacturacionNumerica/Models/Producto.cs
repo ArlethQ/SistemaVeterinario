@@ -87,6 +87,10 @@ public partial class Producto
     [Column("PORCENTAJE_GANANCIA", TypeName = "decimal(9,4)")]
     public decimal? PorcentajeGanancia { get; set; }
 
+    /// <summary>Lo que cobra el laboratorio externo por un examen (sin IVA). Cero si se hace en la clínica.</summary>
+    [Column("COSTO_SERVICIO", TypeName = "decimal(18,2)")]
+    public decimal CostoServicio { get; set; }
+
     public bool? Inventario { get; set; }
 
     [Column("IDSUBTIPO")]

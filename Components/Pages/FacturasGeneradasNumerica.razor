@@ -15,6 +15,7 @@
 @inject IJSRuntime JS
 @inject FirmaPathResolver FirmaPathResolver
 @inject FacturacionPageAccessService FacturacionPageAccess
+@inject Simetric.Services.EContax.EContaxArqueoCajaService ArqueoService
 @using System.Text
 @using Simetric.Models.Glogales
 <PageTitle>Facturas | Numerica e-fact</PageTitle>
@@ -149,6 +150,16 @@
                 </select>
             </label>
 
+            <label class="date-filter-box">
+                <span>Estado de cobro</span>
+                <select class="date-filter-input" @bind="filtroCobro" @bind:after="() => paginaActual = 1">
+                    <option value="">Todos</option>
+                    <option value="pendiente">Pendientes / parciales</option>
+                    <option value="cobrada">Saldadas</option>
+                    <option value="revision">Por revisar</option>
+                </select>
+            </label>
+
             <div class="date-filter-group">
                 <label class="date-filter-box">
                     <span>Desde</span>
@@ -239,6 +250,7 @@
                             <th style="width: 230px;">Autorizacion</th>
                             <th class="text-center" style="width: 110px;">Total</th>
                             <th style="width: 150px;">Estado SRI</th>
+                            <th style="width: 145px;">Cobro</th>
                             <th class="text-end actions-header-facturas">Acciones</th>
                         </tr>
                     </thead>
@@ -332,6 +344,36 @@
                                             </span>
                                         }
                                     </div>
+                                </td>
+
+                                <td data-label="Cobro">
+                                    @if (!esAnulada && cobrosDisponibles && cobrosCaja.ContainsKey(f.Codfactura))
+                                    {
+                                        var saldoCobro = SaldoCobro(f);
+                                        <div class="d-flex flex-column align-items-start gap-1">
+                                            @if (saldoCobro <= 0 && !RequiereConciliarCobro(f))
+                                            {
+                                                <span class="status-pill status-pill-success">COBRADA / SALDADA</span>
+                                            }
+                                            else if (RequiereConciliarCobro(f))
+                                            {
+                                                <span class="status-pill status-pill-warning">REVISAR COBRO</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="status-pill status-pill-warning text-dark">@(saldoCobro < (f.Total ?? 0m) ? "PARCIAL" : "PENDIENTE")</span>
+                                                <button type="button" class="btn btn-sm btn-outline-primary factura-cobro-btn"
+                                                        disabled="@procesandoCobro" @onclick="() => AbrirCobroPendienteAsync(f)">
+                                                    <i class="bi bi-cash-coin me-1"></i>Registrar cobro
+                                                </button>
+                                                <small class="text-muted">$ @saldoCobro.ToString("N2") pendiente</small>
+                                            }
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted small">@(esAnulada ? "No aplica" : "No disponible")</span>
+                                    }
                                 </td>
 
                                  <td class="text-end" data-label="Acciones">
@@ -563,6 +605,20 @@
     }
 </div>
 
+@if (facturaParaCobrar is not null)
+{
+    <ModalCobroPagoMultipago @bind-Visible="mostrarCobroPendiente"
+                             EsCompra="false"
+                             IdFactura="@facturaParaCobrar.Codfactura"
+                             IdCliente="@clienteParaCobrar"
+                             NumeroDocumento="@facturaParaCobrar.NumeroCompleto"
+                             NombreTercero="@(facturaParaCobrar.Cliente ?? string.Empty)"
+                             IdentificacionTercero="@facturaParaCobrar.IdentificacionCliente"
+                             TotalFactura="@SaldoCobro(facturaParaCobrar)"
+                             FormaPagoInicial=""
+                             OnRegistrado="RecargarDespuesCobroAsync" />
+}
+
 @if (mostrarModal && facturaSeleccionada != null)
 {
     <div class="factura-modal-backdrop" @onclick="CerrarModal"></div>
@@ -634,6 +690,12 @@
     private bool procesandoReenvio = false; // Bandera para evitar doble clic en el proceso del SRI
     private bool procesandoNotaCreditoAutomatica = false;
     private bool procesandoCobro;
+    private int usuarioSesionCobro;
+    private bool cobrosDisponibles;
+    private Dictionary<int, decimal> cobrosCaja = new();
+    private FacturaListDto? facturaParaCobrar;
+    private int clienteParaCobrar;
+    private bool mostrarCobroPendiente;
     private readonly List<FacturaListDto> facturas = new();
     private readonly List<NotaCreditoListDto> notasCredito = new();
     private readonly int[] pageSizeOptions = new[] { 5, 10, 20, 50 };
@@ -641,6 +703,7 @@
     private FacturaViewDto? facturaSeleccionada;
     private string filtro = "";
     private string estadoFiltro = DocumentoEstadoFiltroHelper.Todos;
+    private string filtroCobro = string.Empty;
     private DateTime? fechaDesde;
     private DateTime? fechaHasta;
     private int paginaActual = 1;
@@ -702,7 +765,7 @@
     }
 
     private bool HayFiltrosActivos =>
-        !string.IsNullOrWhiteSpace(Filtro) || estadoFiltro != DocumentoEstadoFiltroHelper.Todos || FechaDesde.HasValue || FechaHasta.HasValue;
+        !string.IsNullOrWhiteSpace(Filtro) || estadoFiltro != DocumentoEstadoFiltroHelper.Todos || !string.IsNullOrEmpty(filtroCobro) || FechaDesde.HasValue || FechaHasta.HasValue;
 
     private string ResumenRangoFechas
     {
@@ -788,12 +851,24 @@
             return;
         }
 
+        usuarioSesionCobro = currentUserId;
         currentUserId = await FacturacionPageAccess.ResolveBillingUserIdAsync(currentUserId);
 
         facturas.Clear();
         facturas.AddRange(await FacturacionService.ListarFacturasUsuarioAsync(currentUserId, 0));
         notasCredito.Clear();
         notasCredito.AddRange(await NotaCreditoService.ListarNotasCreditoUsuarioAsync(currentUserId));
+        cobrosDisponibles = false;
+        try
+        {
+            cobrosCaja = await ArqueoService.ObtenerCobrosFacturasAsync(usuarioSesionCobro, facturas);
+            cobrosDisponibles = true;
+        }
+        catch
+        {
+            cobrosCaja.Clear();
+            await AlertService.ShowErrorAsync("No se pudo consultar el estado de los cobros. Refresca el listado antes de registrar un pago.");
+        }
         paginaActual = 1;
         cargando = false;
     }
@@ -802,6 +877,11 @@
     {
         if (factura == null)
             return false;
+
+        if (!string.IsNullOrEmpty(filtroCobro) && (!cobrosDisponibles || !cobrosCaja.ContainsKey(factura.Codfactura) || factura.Estado == false ||
+            (filtroCobro == "pendiente" && (SaldoCobro(factura) <= 0 || RequiereConciliarCobro(factura))) ||
+            (filtroCobro == "cobrada" && (SaldoCobro(factura) > 0 || RequiereConciliarCobro(factura))) ||
+            (filtroCobro == "revision" && !RequiereConciliarCobro(factura)))) return false;
 
         if (!DocumentoEstadoFiltroHelper.Cumple(estadoFiltro, ObtenerEstadoSriTexto(factura.EstadoSri)))
             return false;
@@ -848,7 +928,57 @@
         return (factura.Total ?? 0m) - totalNotasCredito > 0.005m;
     }
 
-    private static bool PuedeGestionarCobro(FacturaListDto factura) =>
+    private decimal SaldoCobro(FacturaListDto factura)
+    {
+        var notas = notasCredito.Where(n => n.Estado && n.DocumentoModificadoId == factura.Codfactura &&
+            n.Autorizado == DocumentoAutorizacionHelper.EstadoAutorizado).Sum(n => n.Total);
+        return Math.Max(0m, (factura.Total ?? 0m) - notas -
+            Math.Max(factura.TotalAbonado, cobrosCaja.GetValueOrDefault(factura.Codfactura)));
+    }
+
+    private bool RequiereConciliarCobro(FacturaListDto factura) =>
+        cobrosCaja.GetValueOrDefault(factura.Codfactura) > factura.TotalAbonado;
+
+    private async Task AbrirCobroPendienteAsync(FacturaListDto factura)
+    {
+        if (procesandoCobro || !cobrosDisponibles || factura.Estado == false ||
+            SaldoCobro(factura) <= 0 || RequiereConciliarCobro(factura)) return;
+        procesandoCobro = true;
+        try
+        {
+            cobrosCaja = await ArqueoService.ObtenerCobrosFacturasAsync(usuarioSesionCobro, facturas);
+            if (SaldoCobro(factura) <= 0 || RequiereConciliarCobro(factura))
+            {
+                await Recargar();
+                await AlertService.ShowErrorAsync("El estado del cobro cambió. Revisa el listado actualizado.");
+                return;
+            }
+            var detalle = await FacturacionService.GetFacturaCompletaUsuarioAsync(factura.Codfactura, currentUserId);
+            if (detalle?.Factura.Codclientes is not > 0)
+            {
+                await AlertService.ShowErrorAsync("No se encontró el cliente de la factura.");
+                return;
+            }
+            clienteParaCobrar = detalle.Factura.Codclientes.Value;
+            facturaParaCobrar = factura;
+            mostrarCobroPendiente = true;
+        }
+        catch
+        {
+            await AlertService.ShowErrorAsync("No se pudo consultar la factura para cobrarla.");
+        }
+        finally { procesandoCobro = false; }
+    }
+
+    private async Task RecargarDespuesCobroAsync()
+    {
+        mostrarCobroPendiente = false;
+        facturaParaCobrar = null;
+        await Recargar();
+    }
+
+    private bool PuedeGestionarCobro(FacturaListDto factura) =>
+        cobrosDisponibles && cobrosCaja.ContainsKey(factura.Codfactura) && !RequiereConciliarCobro(factura) && SaldoCobro(factura) > 0m &&
         factura.Estado == true &&
         factura.SaldoPendiente > 0m &&
         DocumentoAutorizacionHelper.EstaAutorizado(factura.Autorizado, factura.EstadoSri);
@@ -1003,6 +1133,7 @@
     {
         Filtro = string.Empty;
         estadoFiltro = DocumentoEstadoFiltroHelper.Todos;
+        filtroCobro = string.Empty;
         FechaDesde = null;
         FechaHasta = null;
     }

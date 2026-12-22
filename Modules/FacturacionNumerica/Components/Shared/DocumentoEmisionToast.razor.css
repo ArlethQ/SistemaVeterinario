@@ -77,3 +77,29 @@
         text-align: center;
     }
 }
+
+.documento-emision-toast.is-inline {
+    position: static;
+    transform: none;
+    animation: none;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    border-radius: 10px;
+    padding: .75rem;
+    box-shadow: none;
+    font-size: .85rem;
+    font-weight: 600;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.documento-emision-toast.is-inline .documento-emision-mensaje {
+    flex: 1 1 10rem;
+    overflow-wrap: anywhere;
+}
+
+.documento-emision-toast.is-inline .documento-emision-accion,
+.documento-emision-toast.is-inline .btn-close {
+    flex: 0 0 auto;
+}

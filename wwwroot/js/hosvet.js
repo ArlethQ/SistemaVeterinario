@@ -1512,3 +1512,96 @@ window.hosvetIaScroll = (el, forzado) => {
     const cercaDelFinal = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
     if (forzado || cercaDelFinal) el.scrollTop = el.scrollHeight;
 };
+
+// Posición del asistente: solo una preferencia visual local, sin datos de sesión.
+(() => {
+    const clave = "hosvet.ia.posicion.v1";
+    let botonActual, posicion;
+    function limites(el) {
+        return { x: Math.max(0, window.innerWidth - el.offsetWidth - 8),
+                 y: Math.max(0, window.innerHeight - el.offsetHeight - 8) };
+    }
+    function colocar(el, x, y) {
+        const max = limites(el);
+        x = Math.max(Math.min(8, max.x), Math.min(x, max.x));
+        y = Math.max(Math.min(8, max.y), Math.min(y, max.y));
+        el.style.left = x + "px";
+        el.style.top = y + "px";
+        el.style.right = "auto";
+        el.style.bottom = "auto";
+        return { x: max.x ? x / max.x : 0, y: max.y ? y / max.y : 0 };
+    }
+    function restaurar() {
+        if (!botonActual?.isConnected || !posicion) return;
+        const max = limites(botonActual);
+        colocar(botonActual, posicion.x * max.x, posicion.y * max.y);
+    }
+    window.addEventListener("resize", restaurar);
+    window.hosvetIaMover = (el) => {
+        if (!el || el === botonActual) return;
+        botonActual = el;
+        posicion = null;
+        try {
+            const valor = JSON.parse(localStorage.getItem(clave));
+            if (valor && Number.isFinite(valor.x) && Number.isFinite(valor.y)) posicion = valor;
+        } catch { }
+        restaurar();
+        let gesto = null, bloquearClick = false;
+        el.addEventListener("pointerdown", e => {
+            if (!e.isPrimary || e.button !== 0) return;
+            bloquearClick = false;
+            const rect = el.getBoundingClientRect();
+            gesto = { id: e.pointerId, x: e.clientX, y: e.clientY,
+                      left: rect.left, top: rect.top, movido: false };
+            el.setPointerCapture(e.pointerId);
+        });
+        el.addEventListener("pointermove", e => {
+            if (!gesto || gesto.id !== e.pointerId) return;
+            const dx = e.clientX - gesto.x, dy = e.clientY - gesto.y;
+            if (!gesto.movido && Math.hypot(dx, dy) < 7) return;
+            gesto.movido = true;
+            el.classList.add("ia-arrastrando");
+            posicion = colocar(el, gesto.left + dx, gesto.top + dy);
+        });
+        function terminar(e) {
+            if (!gesto || gesto.id !== e.pointerId) return;
+            bloquearClick = gesto.movido;
+            gesto = null;
+            el.classList.remove("ia-arrastrando");
+            if (bloquearClick && posicion) {
+                try { localStorage.setItem(clave, JSON.stringify(posicion)); } catch { }
+            }
+        }
+        el.addEventListener("pointerup", terminar);
+        el.addEventListener("pointercancel", terminar);
+        el.addEventListener("lostpointercapture", terminar);
+        el.addEventListener("click", e => {
+            if (!bloquearClick || e.detail === 0) return;
+            bloquearClick = false;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+        }, true);
+    };
+})();
+
+// Lleva a la ficha clínica ya renderizada, dejando libre la cabecera fija.
+window.hosvetIrAAtencion = (id) => {
+    const destino = document.getElementById(id);
+    if (!destino || !destino.getClientRects().length) return false;
+
+    // Esperar a que el navegador termine el cambio de ruta y el enfoque del encabezado.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (!destino.isConnected || !destino.getClientRects().length) return;
+        const cabecera = destino.closest(".workspace")?.querySelector(".workspace-header");
+        const altura = cabecera && ["sticky", "fixed"].includes(getComputedStyle(cabecera).position)
+            ? cabecera.getBoundingClientRect().height : 0;
+        destino.style.scrollMarginTop = (altura + 16) + "px";
+        destino.focus({ preventScroll: true });
+        destino.scrollIntoView({
+            block: "start",
+            inline: "nearest",
+            behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"
+        });
+    }));
+    return true;
+};

@@ -468,3 +468,20 @@
 @keyframes ia-cursor-blink {
     50% { opacity: 0; }
 }
+
+.ia-fab {
+    touch-action: none;
+    user-select: none;
+    cursor: grab;
+}
+
+.ia-fab.ia-arrastrando {
+    cursor: grabbing;
+    transform: none;
+    transition: none;
+}
+
+.ia-fab:focus-visible {
+    outline: 3px solid #70d8ff;
+    outline-offset: 3px;
+}

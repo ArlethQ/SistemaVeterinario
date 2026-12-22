@@ -223,7 +223,7 @@
                     <details>
                         <summary><MenuIcon Name="billing" /><span>Facturación</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                         <div class="submenu">
-                            @if (TieneAlguno("facturacion/proformas", "facturacion/nueva", "facturas"))
+                            @if (TieneAlguno("facturacion/proformas", "facturacion/nueva", "facturas", "contabilidad/arqueo-caja", "contabilidad/cuentas-por-cobrar"))
                             {
                                 <details class="submenu-group" open>
                                     <summary><MenuIcon Name="bi-receipt" /><span>Facturas</span><span class="menu-chevron" aria-hidden="true"></span></summary>
@@ -239,6 +239,10 @@
                                         @if (TienePermiso("facturas"))
                                         {
                                             <NavLink href="facturas">Mis Facturas</NavLink>
+                                        }
+                                        @if (TienePermiso("contabilidad/arqueo-caja") || TienePermiso("contabilidad/cuentas-por-cobrar"))
+                                        {
+                                            <NavLink href="contabilidad/arqueo-caja">Arqueo de caja</NavLink>
                                         }
                                     </div>
                                 </details>
@@ -385,7 +389,7 @@
                     </details>
                 }
 
-                @if (TieneAlguno("contabilidad/cuentas-por-cobrar", "contabilidad/cuentas-por-pagar", "contabilidad/cuentas-por-pagar/registrar", "contabilidad/cuentas-por-pagar/estado-cuenta", "contabilidad/clientes", "contabilidad/arqueo-caja"))
+                @if (TieneAlguno("contabilidad/cuentas-por-cobrar", "contabilidad/cuentas-por-pagar", "contabilidad/cuentas-por-pagar/registrar", "contabilidad/cuentas-por-pagar/estado-cuenta", "contabilidad/clientes"))
                 {
                     <details>
                         <summary><span class="menu-icon" aria-hidden="true"><i class="bi bi-wallet2"></i></span><span>Cartera</span><i>⌄</i></summary>
@@ -409,10 +413,6 @@
                             @if (TienePermiso("contabilidad/clientes"))
                             {
                                 <NavLink href="contabilidad/clientes">Clientes / Terceros</NavLink>
-                            }
-                            @if (TienePermiso("contabilidad/arqueo-caja") || TienePermiso("contabilidad/cuentas-por-cobrar"))
-                            {
-                                <NavLink href="contabilidad/arqueo-caja">Arqueo de caja</NavLink>
                             }
                         </div>
                     </details>
@@ -918,6 +918,8 @@
         "facturacion/proformas",
         "facturacion/nueva",
         "facturas",
+        "contabilidad/arqueo-caja",
+        "contabilidad/cuentas-por-cobrar",
         "facturacion/nota-credito",
         "facturacion/notas-credito-generadas",
         "facturacion/nota-debito",

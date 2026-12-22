@@ -1,0 +1,580 @@
+@page "/demo"
+@page "/demo/{*RutaDemo}"
+@layout Layout.PublicLayout
+@using HosvetKardex.Web.Components.Layout
+@inject IJSRuntime JS
+@inject NavigationManager NavegacionDemo
+<HeadContent><link rel="stylesheet" href="demo-vistas-originales.css" /></HeadContent>
+<PageTitle>e-ForVets - Demostración</PageTitle>
+
+<div class="demo-app page @(MenuCerrado ? "menu-cerrado sidebar-collapsed" : "")">
+    <aside class="demo-sidebar sidebar">
+        <button class="sidebar-brand" type="button" @onclick='() => CambiarVista("inicio")'><img class="brand-logo" src="/favicon.png" alt="" /><span><strong>e-ForVets</strong><small>Gestión veterinaria</small></span></button>
+        <div class="nav-shell"><div class="nav-scrollable"><nav class="menu-tree" aria-label="Menú de demostración">
+            @foreach(var seccion in Menu.Where(m=>m.Id is not ("historial" or "vacunas" or "perfil")).GroupBy(m=>m.Seccion))
+            {
+                <span class="menu-section-label">@seccion.Key</span>
+                @foreach(var grupo in seccion.GroupBy(m=>m.Grupo))
+                {
+                    if(grupo.Key=="")
+                    {
+                        @foreach(var item in grupo)
+                        {
+                            <a class="menu-link @(Vista==item.Id?"active":"")" href="@("/demo/"+RutasDemo[item.Id])" @onclick:preventDefault @onclick="()=>AbrirMenu(item.Id)" aria-current="@(Vista==item.Id?"page":null)"><MenuIcon Name="@(item.Id=="inicio"?"dashboard":item.Id=="planes"?"billing":item.Icono)"/><span>@item.Nombre</span></a>
+                        }
+                    }
+                    else
+                    {
+                        <details open="@GruposAbiertos.Contains(grupo.Key)"><summary @onclick:preventDefault @onclick="()=>AlternarGrupo(grupo.Key)"><MenuIcon Name="@IconoGrupo(grupo.Key)" /><span>@grupo.Key</span><span class="menu-chevron" aria-hidden="true"></span></summary>
+                            <div class="submenu">
+                            @if(grupo.Key=="Facturación"){
+                                @foreach(var sub in grupo.GroupBy(item=>item.Id is "prefactura" or "nuevafactura" or "facturas"?"Facturas":"Configuración")){
+                                    <details class="submenu-group" open><summary><MenuIcon Name="@(sub.Key=="Facturas"?"bi-receipt":"bi-gear")"/><span>@sub.Key</span><span class="menu-chevron"></span></summary><div class="submenu">@foreach(var item in sub){<a href="@("/demo/"+RutasDemo[item.Id])" class="@(Vista==item.Id?"active":"")" @onclick:preventDefault @onclick="()=>AbrirMenu(item.Id)">@item.Nombre</a>}</div></details>
+                                }
+                            }else{
+                                @foreach(var item in grupo)
+                                {
+                                    <a href="@("/demo/"+RutasDemo[item.Id])" class="@(Vista==item.Id?"active":"")" @onclick:preventDefault @onclick="()=>AbrirMenu(item.Id)" aria-current="@(Vista==item.Id?"page":null)">@item.Nombre</a>
+                                }
+                            }
+                            </div>
+                        </details>
+                    }
+                }
+            }
+        </nav></div></div></aside>
+    <div class="workspace demo-workspace">
+        <header class="workspace-header">
+            <button class="sidebar-toggle" type="button" title="Menú lateral" aria-label="Abrir o cerrar menú lateral" aria-expanded="@(!MenuCerrado)" @onclick="()=>MenuCerrado=!MenuCerrado"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg></button>
+            <div class="workspace-brand"><span class="mobile-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M8 21V3h10v18M8 8H3v13h18M11 7h4M11 11h4M12 21v-3h2v3" /></svg></span><div><small>Veterinaria Demo</small><select class="branch-select" aria-label="Sucursal de demostración" value="@Sucursal" @onchange="CambiarSucursal">@foreach(var s in Sucursales.Keys){<option value="@s">@s</option>}</select></div></div>
+            <div class="header-search"><i class="bi bi-search"></i><input placeholder="Buscar sección del sistema..." aria-label="Buscar sección del sistema" @bind="BuscarMenu" @bind:event="oninput"/>
+                @if(!string.IsNullOrWhiteSpace(BuscarMenu))
+                {
+                    <div class="header-search-results">
+                        @foreach(var item in DestinosBusqueda){<button type="button" @onclick="()=>CambiarVista(item.Id)">@item.Nombre</button>}
+                        @if(!DestinosBusqueda.Any()){<span>No se encontraron secciones.</span>}
+                    </div>
+                }
+            </div>
+            <div class="session-actions"><div class="header-clock"><RelojSistema Compacto="true" /></div>
+                <button type="button" class="header-icon position-relative" title="Recordatorios" @onclick='()=>CambiarVista("recordatorios")' aria-label="Recordatorios"><i class="bi bi-bell"></i>@if(Pendientes("recordatorios")>0){<span class="notification-count">@Pendientes("recordatorios")</span>}</button>
+                <details class="header-account"><summary><span class="user-avatar">AD</span><span class="user-copy"><strong>Administrador Demo</strong><small>Administrador</small></span><i class="bi bi-chevron-down"></i></summary>
+                    <div class="account-panel"><button type="button" @onclick='()=>CambiarVista("perfil")'><i class="bi bi-person-circle"></i> Mi perfil</button><button type="button" @onclick="()=>ConfirmarReinicio=true"><i class="bi bi-arrow-clockwise"></i> Reiniciar demo</button><a href="/"><i class="bi bi-box-arrow-right"></i> Salir de la demo</a></div>
+                </details>
+            </div>
+        </header>
+        <div class="demo-notice"><i class="bi bi-info-circle"></i><span><strong>Modo demostración.</strong> Datos ficticios; las operaciones no afectan tu sistema real.</span><button type="button" class="btn btn-sm btn-outline-primary ms-auto" @onclick="()=>ConfirmarReinicio=true"><i class="bi bi-arrow-counterclockwise"></i> Reiniciar</button><a class="btn btn-sm btn-outline-secondary" href="/">Salir</a></div>
+        <main class="workspace-content demo-vista-@Vista @ClaseVista" id="demo-vista" tabindex="-1">
+            @if(!string.IsNullOrEmpty(Mensaje)){<div class="alert alert-success py-2 d-flex align-items-center gap-2" role="status"><i class="bi bi-check-circle"></i><span>@Mensaje</span><button class="btn-close ms-auto" type="button" aria-label="Cerrar aviso" @onclick='()=>Mensaje=""'></button></div>}
+            @if(!string.IsNullOrEmpty(Error) && Modal is null){<div class="alert alert-warning py-2" role="alert">@Error</div>}
+            @if(Vista=="inicio")
+            {
+                <div class="vet-dashboard"><div class="dashboard-top">
+                    <section class="dashboard-hero"><i class="bi bi-heart-pulse hero-decoration"></i><div class="hero-copy"><span>Bienvenido/a</span><h1>Panel Principal <strong>e-ForVets</strong></h1><p>Gestiona la atención, hospitalización, quirófano, inventario y facturación veterinaria.</p></div></section>
+                    <section class="dashboard-panel shortcuts"><header class="panel-heading"><h2><i class="bi bi-rocket-takeoff-fill"></i> Accesos Rápidos</h2></header><div class="shortcut-grid">
+                        @foreach(var acceso in Menu.Where(x=>new[]{"pacientes","agenda","ordenes","anamnesis","hospital","laboratorio","farmacia","prefactura"}.Contains(x.Id)))
+                        {<button class="shortcut" type="button" @onclick="()=>CambiarVista(acceso.Id)"><i class="bi @acceso.Icono"></i><span>@acceso.Nombre</span></button>}
+                    </div></section>
+                </div>
+                <div class="dashboard-metrics">
+                    @Metric("Pacientes",Pacientes.Count,"bi-people","pacientes","blue")
+                    @Metric("Citas agendadas",Citas.Count(c=>c.Estado=="Agendada"),"bi-calendar-check","agenda","teal")
+                    @Metric("Triajes pendientes",Ordenes.Count(o=>o.Estado=="Triaje"),"bi-heart-pulse","triaje","orange")
+                    @Metric("Consultas pendientes",Ordenes.Count(o=>o.Estado=="Consulta"),"bi-clipboard2-pulse","anamnesis","violet")
+                    @Metric("Hospitalizados",Pendientes("hospital"),"bi-hospital","hospital","blue")
+                    @Metric("Resultados pendientes",Pendientes("resultados"),"bi-file-earmark-medical","resultados","teal")
+                    @Metric("Pre-facturas pendientes",Pendientes("prefactura"),"bi-receipt","prefactura","orange")
+                    @Metric("Productos en stock",Productos.Count(p=>p.Stock>0),"bi-box-seam","inventario","violet")
+                </div>
+                <div class="dashboard-middle">
+                    <section class="demo-panel"><div class="panel-heading"><h2><i class="bi bi-activity"></i> Actividad clínica</h2><button class="btn btn-sm btn-outline-primary" @onclick='()=>CambiarVista("seguimiento")'>Ver seguimiento</button></div>@TablaOrdenes(Ordenes.Take(5),false)</section>
+                    <section class="demo-panel"><div class="panel-heading"><h2><i class="bi bi-bell"></i> Recordatorios</h2><button class="btn btn-sm btn-outline-primary" @onclick='()=>CambiarVista("recordatorios")'>Ver todos</button></div>
+                        @foreach(var r in Registros("recordatorios").Take(5)){<div class="reminder-row"><i class="bi bi-calendar-event"></i><div><strong>@r.Detalle</strong><small>@PacienteNombre(r.PacienteId) · @r.Fecha.ToString("dd/MM/yyyy")</small></div><span class="demo-status">@r.Estado</span></div>}
+                    </section>
+                </div>
+</div>
+            }
+            else
+            {
+                @if(Vista is not ("pacientes" or "recordatorios" or "triaje" or "anamnesis" or "historial" or "perfil" or "planes")){<header class="view-hero @ClaseEncabezado">
+                    <span class="view-icon @ClaseIcono"><i class="bi @Actual.Icono"></i></span>
+                    <div><h1>@Actual.Nombre</h1></div>
+                    <div class="view-actions">
+                        @if(Vista=="agenda"){<button class="btn btn-primary btn-sm" @onclick="()=>NuevaCita()"><i class="bi bi-calendar-plus"></i> Agendar cita</button>}
+                        else if(Vista=="ordenes"){<button class="btn btn-primary btn-sm" @onclick="()=>NuevaOrden()"><i class="bi bi-plus-lg"></i> Nueva orden</button>}
+                        else if(Vista=="productos"){<button class="btn btn-primary btn-sm" @onclick="()=>NuevoProducto()"><i class="bi bi-plus-lg"></i> Nuevo producto</button>}
+                        else if(ModuloActual is {SoloLectura:false} moduloAccion){<button class="btn btn-primary btn-sm" @onclick="()=>NuevoRegistro(moduloAccion)"><i class="bi bi-plus-lg"></i> @(Vista=="recordatorios"?"Nuevo recordatorio":Vista=="resultados"?"Registrar resultado":"Registrar "+moduloAccion.NombreRegistro.ToLowerInvariant())</button>}
+                    </div>
+                </header>}
+                @if(Vista=="pacientes")
+                {
+                    <div class="container-fluid py-3 clients-page">
+                        <header class="clients-hero d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3"><div class="d-flex align-items-center gap-3"><div class="hero-icon"><i class="bi bi-people-fill"></i></div><div><h1 class="mb-0">Clientes, tutores y mascotas</h1><small class="text-muted">Gestión integral de propietarios, mascotas domésticas y fauna silvestre</small></div></div><div class="clients-hero-actions d-flex gap-2"><button class="btn btn-sm action-register-all" @onclick="()=>NuevoPaciente()"><i class="bi bi-person-plus-fill me-1"></i>Registrar</button><button class="btn btn-outline-secondary btn-sm" @onclick='()=>CambiarVista("ordenes")'>Ir a Recepción / Órdenes</button></div></header>
+                        <div class="row g-3 mb-3 stats-row">
+                            @foreach(var stat in new[]{("Total propietarios",Pacientes.Select(p=>p.Tutor).Distinct().Count(),"blue","bi-person"),("Pacientes registrados",Pacientes.Count,"violet","bi-heart-fill"),("Con pacientes",Pacientes.Select(p=>p.Tutor).Distinct().Count(),"teal","bi-person-check"),("Sin pacientes",0,"slate","bi-person-dash")}){<div class="col-6 col-xl-3"><div class="stat-card"><span class="stat-icon @stat.Item3"><i class="bi @stat.Item4"></i></span><div><small>@stat.Item1</small><strong>@stat.Item2</strong></div></div></div>}
+                        </div>
+                        <div class="card search-card border-0 mb-3"><div class="card-body py-2"><div class="input-group"><span class="input-group-text bg-white border-end-0"><i class="bi bi-search"></i></span><input class="form-control border-start-0" placeholder="Buscar por nombre del animal, dueño o Cédula/RUC..." @bind="Filtro" @bind:event="oninput"/></div></div></div>
+                        <div class="owner-directory"><div class="owner-list-head"><span>Propietario</span><span>Contacto</span><span>Pacientes</span><span>Dirección</span><span>Acciones</span></div>
+                        @foreach(var grupo in Pacientes.Where(p=>Coincide(p.Nombre+" "+p.Tutor+" "+p.Especie+" "+p.Documento,Filtro)).GroupBy(p=>p.Tutor)){
+                            var cli=grupo.First(); var expandido=TutorAbierto==grupo.Key;
+                            <div class="card shadow-sm border-0 mb-2 owner-card @(expandido?"owner-open":"")"><div class="owner-header d-flex align-items-center gap-3 p-3" @onclick="()=>TutorAbierto=expandido?null:grupo.Key">
+                            <div class="owner-identity"><strong>@cli.Tutor</strong><small class="d-block text-muted">@cli.Documento</small></div><div class="owner-contact"><span>@cli.Telefono</span><small class="d-block text-muted">@cli.Email</small></div><div class="owner-count"><span class="badge bg-primary">@grupo.Count()</span></div><div class="owner-address">@cli.Direccion</div>
+                            <div class="owner-actions" @onclick:stopPropagation><button class="btn btn-sm action-owner-edit" @onclick="()=>NuevoPaciente(cli)">Editar</button><button class="btn btn-sm action-mobile" @onclick='()=>{CambiarVista("movil");NuevoRegistro(ModuloActual!);EditRegistro.PacienteId=cli.Id;EditRegistro.Detalle=cli.Email;}'><i class="bi bi-phone"></i> App</button><button class="btn btn-sm btn-outline-primary" @onclick="()=>TutorAbierto=expandido?null:grupo.Key"><i class="bi @(expandido?"bi-chevron-up":"bi-chevron-down")"></i></button></div>
+                            </div>
+                            @if(expandido){<div class="pets-expanded border-top"><div class="pets-expanded-head"><strong>Mascotas de este propietario <span>(@grupo.Count())</span></strong></div><div class="pet-cards-grid">
+                            @foreach(var mas in grupo){<article class="pet-card"><div class="pet-card-main"><div class="pet-avatar"><span>@mas.Nombre.Substring(0,1)</span></div><div class="pet-card-info"><div class="pet-name">@mas.Nombre <span class="pet-kind domestic">Doméstico</span></div><small>NHCL #@Folio(mas.Id)</small><div>@mas.Raza · @mas.Especie</div><small>@mas.Sexo · @Math.Max(0,DateTime.Today.Year-mas.Nacimiento.Year) años</small></div></div><div class="pet-card-actions"><button class="btn btn-sm btn-outline-info" @onclick="()=>VerResumen(mas)">Resumen</button><button class="btn btn-sm btn-outline-primary" @onclick="()=>NuevoPaciente(mas)">Editar</button><button class="btn btn-sm btn-outline-success" @onclick='()=>{CambiarVista("ordenes");NuevaOrden(mas.Id);}'>Nueva orden</button></div></article>}
+                            </div></div>}
+                            </div>
+                        }
+                        </div>
+                    </div>
+                }
+                else if(Vista=="agenda")
+                {
+                    <div class="metrics-grid three">@Metric("Agendadas",Citas.Count(c=>c.Estado=="Agendada"),"bi-calendar","agenda","blue") @Metric("Confirmadas",Citas.Count(c=>c.Estado=="Confirmada"),"bi-check2-circle","agenda","teal") @Metric("Recibidas",Citas.Count(c=>c.Estado=="Recibida"),"bi-person-check","agenda","orange")</div>
+                    <section class="demo-panel agenda-filters">
+                        <div class="agenda-filter-grid">
+                            <label>Sucursal<input class="form-control" value="@Sucursal" readonly/></label>
+                            <label>Médico<select class="form-select" @bind="MedicoAgenda"><option value="">Todos los médicos</option><option>Dra. Demo</option><option>Dr. Demo</option></select></label>
+                            <label>Fecha<input class="form-control" type="date" @bind="FechaAgenda"/></label>
+                            <label class="form-check"><input class="form-check-input" type="checkbox" @bind="TodasFechas"/> Consultar todas las fechas</label>
+                        </div>
+                        <div class="agenda-date-nav"><button class="btn btn-sm btn-outline-primary" @onclick="()=>FechaAgenda=FechaAgenda.AddDays(-1)"><i class="bi bi-chevron-left"></i></button><button class="btn btn-sm btn-outline-primary" @onclick="()=>FechaAgenda=DateTime.Today">Hoy</button><button class="btn btn-sm btn-outline-primary" @onclick="()=>FechaAgenda=FechaAgenda.AddDays(1)"><i class="bi bi-chevron-right"></i></button><strong>@FechaAgenda.ToString("dddd, dd MMMM",System.Globalization.CultureInfo.GetCultureInfo("es-EC"))</strong></div>
+                    </section>
+                    @BarraFiltro("Buscar por paciente, propietario, médico o motivo...",Citas.Select(c=>c.Estado).Distinct())
+                    <section class="demo-panel"><div class="panel-heading"><h2><i class="bi bi-calendar2-week"></i> @(TodasFechas?"Historial de citas":"Citas programadas")</h2><span class="badge text-bg-primary">@CitasVisibles.Count() citas</span></div><div class="table-responsive"><table class="table table-sm table-hover align-middle"><thead><tr><th>Fecha / Hora</th><th>Paciente (NHCL)</th><th>Propietario / Contacto</th><th>Médico</th><th>Sucursal</th><th>Tipo / Motivo</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>
+                        @foreach(var c in CitasVisibles){<tr><td>@c.Fecha.ToString("dd/MM/yyyy")<strong class="d-block">@c.Hora.ToString("HH:mm")</strong></td><td><strong>@PacienteNombre(c.PacienteId)</strong><small class="d-block text-muted">NHCL @Folio(c.PacienteId)</small></td><td>@TutorNombre(c.PacienteId)</td><td>@c.Medico</td><td>@Sucursal</td><td>@c.TipoConsulta<small class="d-block text-muted">@c.Motivo</small></td><td><span class="demo-status">@c.Estado</span></td><td>
+                            @if(c.Estado is "Agendada" or "Confirmada"){<div class="d-flex flex-wrap gap-1"><button class="btn btn-sm btn-outline-primary" @onclick="()=>NuevaCita(c)">Reagendar</button>@if(c.Estado=="Agendada"){<button class="btn btn-sm btn-outline-success" @onclick="()=>ConfirmarCita(c)">Confirmar</button>}<button class="btn btn-sm btn-success" @onclick="()=>Recibir(c)">Registrar llegada</button><button class="btn btn-sm btn-outline-danger" @onclick="()=>CancelarCita(c)">Cancelar</button></div>}
+                        </td></tr>}
+                        @if(!CitasVisibles.Any()){<tr><td colspan="8" class="text-muted text-center py-3">No hay citas con estos filtros.</td></tr>}
+                    </tbody></table></div></section>
+                }
+                else if(Vista=="seguimiento")
+                {
+                    @BarraFiltro("Buscar paciente, orden o responsable...")
+                    <div class="demo-board">
+                        @foreach(var estado in new[]{"Triaje","Consulta","Finalizada"})
+                        {
+                            <section class="demo-panel board-column"><div class="panel-heading"><h2>@estado</h2><span class="badge text-bg-secondary">@OrdenesVisibles.Count(o=>o.Estado==estado)</span></div>
+                            @foreach(var o in OrdenesVisibles.Where(o=>o.Estado==estado))
+                            {<article class="demo-board-item"><small>@Folio(o.Id) · @o.Fecha.ToString("HH:mm")</small><strong>@PacienteNombre(o.PacienteId)</strong><span>@o.Motivo</span><small>@o.Medico</small><button class="btn btn-sm btn-outline-primary" @onclick="()=>Abrir(o)">@(estado=="Finalizada"?"Ver historia":"Abrir atención")</button></article>}
+                            </section>
+                        }
+                    </div>
+                }
+                else if(Vista=="ordenes")
+                {
+                    @BarraFiltro("Buscar por orden, paciente o tutor...",Ordenes.Select(o=>o.Estado).Distinct())
+                    <section class="demo-panel"><h2>Recepción de órdenes</h2><div class="table-responsive"><table class="table table-sm align-middle table-hover"><thead><tr><th>Orden / ingreso</th><th>Paciente</th><th>Propietario</th><th>Tipo de atención</th><th>Médico asignado</th><th>Estado</th><th></th></tr></thead><tbody>
+                    @foreach(var o in OrdenesVisibles){<tr><td><strong>@Folio(o.Id)</strong><small class="d-block text-muted">@o.Fecha.ToString("dd/MM HH:mm")</small></td><td>@PacienteNombre(o.PacienteId)</td><td>@TutorNombre(o.PacienteId)</td><td>@o.TipoConsulta<small class="d-block text-muted">@o.Motivo</small></td><td>@o.Medico</td><td><span class="demo-status">@o.Estado</span></td><td><button class="btn btn-sm btn-outline-primary" @onclick="()=>Abrir(o)">Abrir</button></td></tr>}
+                    </tbody></table></div></section>
+                }
+                else if(Vista is "triaje" or "anamnesis" or "historial")
+                {
+                    @if(Vista!="triaje"){<div class="nav nav-tabs soap-tabs mb-3"><button class="nav-link @(Vista=="anamnesis"?"active":"")" @onclick='()=>CambiarVista("anamnesis")'>Anamnesis</button><button class="nav-link @(Vista=="historial"?"active":"")" @onclick='()=>CambiarVista("historial")'>Historial de órdenes</button></div>}
+                    @if(Vista=="triaje"){<div class="card shadow-sm border-0 mb-3 bg-white triaje-heading"><div class="card-body py-2 px-3"><div class="d-flex align-items-center gap-2"><span class="fs-4 text-warning"><i class="bi bi-heart-pulse"></i></span><div><h1 class="mb-0 fw-bold text-dark">Triaje de Ingreso y Constantes</h1><small class="text-muted">Registro de signos vitales y evaluación inicial del paciente.</small></div></div></div></div>}
+                    else{<header class="soap-hero mb-3"><div class="soap-heading"><i class="bi bi-clipboard2-pulse-fill"></i><div><h1>Anamnesis</h1><p>Examen físico, evaluación clínica, diagnósticos y antecedentes</p></div></div><div class="soap-actions">@if(Seleccionada is { Estado:"Consulta" }){<button class="btn btn-sm btn-success" @onclick="GuardarAtencion"><i class="bi bi-floppy-fill"></i> Guardar anamnesis</button>}@if(Seleccionada is not null){<button class="btn btn-sm btn-outline-secondary" @onclick="CerrarAtencion">Cerrar</button>}</div></header>}
+                    @if(Seleccionada is null){@BarraFiltro("Buscar por orden o paciente...")}
+                    @if(Seleccionada is null){<section class="demo-panel" id="listado-demo" tabindex="-1"><h2>@(Vista=="triaje"?"Cola de triaje":Vista=="anamnesis"?"Cola de consulta":"Listado de órdenes") <span class="badge text-bg-secondary">@OrdenesVisibles.Count()</span></h2>@TablaOrdenes(OrdenesVisibles,true)</section>}
+                    @if(Seleccionada is { } o)
+                    {
+                        <section class="demo-panel @(Vista=="triaje"?"triaje-detail":"soap-form")" id="atencion-demo-abierta" tabindex="-1">
+                            <div class="panel-heading"><h2>@(o.Estado=="Triaje"?"Triaje de ingreso":o.Estado=="Finalizada"?"Historia clínica":"Anamnesis")</h2><button class="btn btn-sm btn-outline-secondary" @onclick="CerrarAtencion">Cerrar</button></div>
+                            <div class="patient-ribbon @(Vista=="triaje"?"triaje-patient-info":"soap-patient")"><i class="bi bi-heart-pulse"></i><span><small>Paciente</small><strong>@PacienteNombre(o.PacienteId)</strong></span><span><small>Propietario</small><strong>@TutorNombre(o.PacienteId)</strong></span><span><small>Orden</small><strong>@Folio(o.Id)</strong></span><span><small>Motivo</small><strong>@o.Motivo</strong></span></div>
+                            @if(o.Estado!="Triaje"){<div class="nav nav-tabs soap-tabs demo-tabs mb-3">@for(int i=0;i<Pestanas.Length;i++){var t=i;<button type="button" class="nav-link @(Tab==t?"active":"")" @onclick="()=>Tab=t">@Pestanas[t]</button>}</div>}
+                            <form @onsubmit="GuardarAtencion" @onsubmit:preventDefault>
+                                <fieldset disabled="@(o.Estado=="Finalizada")">
+                                    @if(o.Estado=="Triaje"||Tab==0)
+                                    {
+                                        <div class="clinical-section"><h3><i class="bi bi-person-vcard"></i> Información del triaje</h3>
+                                            <div class="demo-fields"><label>Esterilizado<select class="form-select" @bind="o.Esterilizado"><option>No</option><option>Sí</option><option>No determinado</option></select></label><label>Tipo<input class="form-control" value="Doméstico (Mascotas)" readonly/></label></div>
+                                            <h3 class="mt-3"><i class="bi bi-heart-pulse"></i> Semáforo de temperamento del paciente</h3>
+                                            <div class="temperamento-grid">
+                                                @foreach(var t in new[]{("Tranquilo","Sociable","sociable"),("Nervioso","Tímido","timido"),("A la defensiva","Defensivo","defensivo"),("Agresivo","Agresivo","agresivo")}){<button type="button" class="temperamento @t.Item3 @(o.Temperamento==t.Item1?"seleccionado":"")" @onclick="()=>o.Temperamento=t.Item1"><i class="bi @(o.Temperamento==t.Item1?"bi-check-circle-fill":"bi-circle")"></i> @t.Item2</button>}
+                                            </div>
+                                            <h3 class="mt-3"><i class="bi bi-activity"></i> Constantes fisiológicas</h3>
+                                            <div class="demo-fields clinical-fields"><label>Peso (kg)<input class="form-control" type="number" min="0" step="0.1" @bind="o.Peso"/></label><label>Temp (°C)<input class="form-control" min="0" type="number" step="0.1" @bind="o.Temperatura"/></label><label>FC (lpm)<input type="number" min="0" class="form-control" @bind="o.Frecuencia"/></label><label>FR (rpm)<input type="number" min="0" class="form-control" @bind="o.Respiratoria"/></label><label>TLLC (seg)<input class="form-control" type="number" min="0" step="0.1" @bind="o.Tllc"/></label><label>Deshidratación (%)<input type="number" min="0" max="100" class="form-control" @bind="o.Deshidratacion"/></label><label>Condición corporal (ICC @o.Icc / 9)<input type="range" min="1" max="9" class="form-range mt-2" @bind="o.Icc"/></label><label>Pulso / CP<input class="form-control" placeholder="Normal" @bind="o.Pulso"/></label><label>Prioridad<select class="form-select" @bind="o.Prioridad"><option>Estándar</option><option>Prioritario</option><option>Emergencia</option></select></label><label class="full-width">Observaciones de triaje<textarea class="form-control" rows="2" @bind="o.ObservacionTriaje"></textarea></label></div>
+                                        </div>
+                                        @if(o.Estado!="Triaje"){<div class="clinical-section mt-3"><h3><i class="bi bi-clipboard2-pulse"></i> Examen físico general</h3><div class="demo-fields"><label>Membranas mucosas<input class="form-control" @bind="o.Mucosas"/></label><label>Auscultación cardiopulmonar<input class="form-control" @bind="o.Auscultacion"/></label><label>Palpación abdominal<input class="form-control" @bind="o.Palpacion"/></label><label>Otros hallazgos<input class="form-control" @bind="o.Hallazgos"/></label></div></div>}
+                                    }
+                                    else if(Tab==1)
+                                    {
+                                        <div class="clinical-section"><h3>Motivo principal y evaluación clínica</h3><div class="demo-fields"><label class="full-width">Motivo principal de consulta *<input class="form-control" @bind="o.Motivo"/></label><label>Tipo de consulta *<select class="form-select" @bind="o.TipoConsulta">@foreach(var tipo in TiposConsulta){<option>@tipo</option>}</select></label><label>Próximo control sugerido<input class="form-control" type="date" @bind="o.ProximoControl"/></label><label class="full-width">Antecedentes médicos relevantes<textarea class="form-control" rows="2" @bind="o.Evaluacion"></textarea></label><label>Subjetivo / Anamnesis<textarea class="form-control" rows="3" @bind="o.Subjetivo"></textarea></label><label>Objetivo / Hallazgos clínicos<textarea class="form-control" rows="3" @bind="o.Objetivo"></textarea></label><label>Análisis / Diagnósticos diferenciales<textarea class="form-control" rows="3" @bind="o.Analisis"></textarea></label><label>Plan / Indicaciones<textarea class="form-control" rows="3" @bind="o.Plan"></textarea></label></div>
+                                            <div class="d-flex flex-wrap gap-3 mt-3"><label class="form-check"><input type="checkbox" class="form-check-input" @bind="o.RequiereHospitalizacion"/> Requiere hospitalización</label><label class="form-check"><input type="checkbox" class="form-check-input" @bind="o.RequiereCirugia"/> Requiere cirugía</label></div>
+                                        </div>
+                                    }
+                                    else if(Tab==2)
+                                    {
+                                        <div class="clinical-section"><h3><i class="bi bi-tags-fill"></i> Diagnósticos</h3><div class="demo-fields"><label>Diagnóstico de ejemplo *<input class="form-control" @bind="o.Diagnostico"/></label><label>Tipo<select class="form-select" @bind="o.DiagnosticoTipo"><option>Presuntivo</option><option>Definitivo</option></select></label><label class="full-width">Indicaciones generales<textarea class="form-control" rows="2" @bind="o.Indicaciones"></textarea></label></div></div>
+                                        <div class="clinical-section mt-3"><h3><i class="bi bi-prescription2"></i> Prescripción, servicios y órdenes de diagnóstico</h3>
+                                            @if(o.Estado!="Finalizada"){<div class="demo-fields clinical-fields">
+                                                <label>Tipo<select class="form-select" @bind="TipoDetalle" @bind:after='()=>NombreDetalle=""'><option>Receta</option><option>Laboratorio</option><option>Imagenología</option><option>Vacuna</option></select></label>
+                                                <label>Producto / examen @if(TipoDetalle=="Receta"){<select class="form-select" @bind="NombreDetalle"><option value="">Selecciona producto</option>@foreach(var prod in Productos){<option value="@prod.Nombre">@prod.Nombre (stock @prod.Stock)</option>}</select>}else{<input class="form-control" placeholder="Nombre del examen o biológico" @bind="NombreDetalle"/>}</label>
+                                                <label>Cantidad<input min="1" type="number" class="form-control" @bind="CantidadDetalle"/></label>
+                                                <label class="full-width">Indicaciones / Observaciones<textarea class="form-control" rows="2" @bind="NotasDetalle"></textarea></label>
+                                            </div><button type="button" class="btn btn-sm btn-primary mt-2" @onclick="()=>AgregarDetalle(o)"><i class="bi bi-plus-lg"></i> Agregar</button>}
+                                            <div class="table-responsive mt-3"><table class="table table-sm"><thead><tr><th>Tipo</th><th>Producto / Examen</th><th>Cant.</th><th>Indicaciones</th><th></th></tr></thead><tbody>@foreach(var d in o.Detalles){<tr><td>@d.Tipo</td><td>@d.Nombre</td><td>@d.Cantidad</td><td>@d.Notas</td><td>@if(o.Estado!="Finalizada"){<button type="button" class="btn btn-sm btn-outline-danger" @onclick="()=>o.Detalles.Remove(d)" aria-label="Quitar"><i class="bi bi-trash"></i></button>}</td></tr>}@if(o.Detalles.Count==0){<tr><td colspan="5" class="text-muted text-center">No hay registros agregados.</td></tr>}</tbody></table></div>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <div class="clinical-section"><h3>Antecedentes médicos</h3><div class="demo-fields"><label>Alimentación habitual<input class="form-control" @bind="o.Alimentacion"/></label><label>Convivencia con otras mascotas<input class="form-control" @bind="o.Convivencia"/></label><label class="full-width">Descripción de antecedentes<textarea class="form-control" rows="3" @bind="o.Antecedentes"></textarea></label></div></div>
+                                        <div class="clinical-section mt-3"><h3><i class="bi bi-shield-plus"></i> Carnet de vacunas y desparasitación</h3>@CarnetPaciente(o.PacienteId)</div>
+                                    }
+                                </fieldset>
+                                @if(o.Estado!="Finalizada"){<div class="d-flex justify-content-end mt-3"><button type="submit" class="btn btn-success"><i class="bi bi-floppy-fill"></i> @(o.Estado=="Triaje"?"Finalizar triaje":"Guardar anamnesis")</button></div>}
+                            </form>
+                        </section>
+                    }
+                }
+                else if(Vista=="productos")
+                {
+                    @BarraFiltro("Buscar producto o categoría...")
+                    <section class="demo-panel"><h2>Catálogo de productos e insumos</h2><div class="table-responsive"><table class="table table-sm table-hover align-middle"><thead><tr><th>Código</th><th>Producto / insumo</th><th>Categoría</th><th>Precio de venta</th><th>Acción</th></tr></thead><tbody>
+                        @foreach(var p in Productos.Where(p=>Coincide(p.Nombre+" "+p.Categoria,Filtro))){<tr><td>@Folio(p.Id)</td><td><strong>@p.Nombre</strong></td><td>@p.Categoria</td><td>@Moneda(p.Precio)</td><td><button class="btn btn-sm btn-outline-primary" @onclick="()=>NuevoProducto(p)">Editar</button></td></tr>}
+                    </tbody></table></div></section>
+                }
+                else if(Vista=="inventario")
+                {
+                    <div class="metrics-grid three">@Metric("Productos en bodega",Productos.Count,"bi-box-seam","inventario","blue") @Metric("Unidades en stock",Productos.Sum(p=>p.Stock),"bi-boxes","inventario","teal") @Metric("Stock bajo",Productos.Count(p=>p.Stock<10),"bi-exclamation-circle","inventario","orange")</div>
+                    @BarraFiltro("Buscar existencias...")
+                    <section class="demo-panel"><div class="panel-heading"><h2>Existencias por sucursal — @Sucursal</h2><button class="btn btn-sm btn-outline-primary" @onclick='()=>CambiarVista("movimientos")'>Entradas y salidas</button></div><div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Producto</th><th>Bodega</th><th>Existencias</th><th>Disponibilidad</th><th>Valor referencial</th></tr></thead><tbody>
+                    @foreach(var p in Productos.Where(p=>Coincide(p.Nombre+" "+p.Categoria,Filtro))){<tr><td>@p.Nombre</td><td>Bodega principal</td><td><strong>@p.Stock</strong></td><td><span class="badge @(p.Stock<10?"text-bg-warning":"text-bg-success")">@(p.Stock<10?"Stock bajo":"Disponible")</span></td><td>@Moneda(p.Stock*p.Precio)</td></tr>}
+                    </tbody></table></div></section>
+                    <section class="demo-panel"><h2>Últimos movimientos</h2>@foreach(var r in Registros("movimientos").OrderByDescending(r=>r.Id).Take(5)){<div class="demo-movement"><span>@r.Fecha.ToString("dd/MM")</span><strong>@r.Detalle</strong><span>@r.Responsable · @r.Cantidad unidades</span><span class="demo-status">@r.Estado</span></div>}</section>
+                }
+                else if(Vista=="reportes")
+                {
+                    <div class="metrics-grid three">@Metric("Consultas finalizadas",Ordenes.Count(o=>o.Estado=="Finalizada"),"bi-clipboard2-check","historial","blue") @Metric("Resultados entregados",Registros("resultados").Count(r=>r.Estado=="Entregado"),"bi-file-earmark-check","resultados","teal") @Metric("Facturas",Registros("facturas").Count,"bi-receipt","facturas","violet")</div>
+                    <div class="dashboard-middle"><section class="demo-panel"><h2>Atenciones por estado</h2>@foreach(var estado in new[]{"Triaje","Consulta","Finalizada"}){var n=Ordenes.Count(o=>o.Estado==estado);<div class="report-row"><span>@estado</span><div class="progress" role="progressbar" aria-valuenow="@n" aria-valuemin="0" aria-valuemax="@Math.Max(1,Ordenes.Count)"><div class="progress-bar" style="width:@(100*n/Math.Max(1,Ordenes.Count))%"></div></div><strong>@n</strong></div>}</section><section class="demo-panel"><h2>Resumen financiero simulado</h2><div class="report-total"><small>Facturación de demostración</small><strong>@Moneda(Registros("facturas").Sum(r=>r.Valor))</strong><small>Cobros registrados</small><strong>@Moneda(Registros("facturas").Where(r=>r.Estado=="Pagada (demo)").Sum(r=>r.Valor))</strong></div></section></div>
+                }
+                else if(Vista=="hospital" && ModuloActual is { } hospital)
+                {
+                    @BarraFiltro("Buscar paciente u orden de hospitalización...")
+                    <section class="card shadow-sm border-0 p-3"><div class="panel-heading"><h2>Pacientes en Hospitalización / Cirugía</h2><span class="badge bg-primary">@Pendientes("hospital") hospitalizados</span></div><div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Paciente</th><th>Orden</th><th>NHCL</th><th>Especie</th><th>Jaula / motivo</th><th>Médico</th><th>Estado</th><th>Acción</th></tr></thead><tbody>
+                    @foreach(var r in RegistrosVisibles(hospital)){<tr><td><strong>@PacienteNombre(r.PacienteId)</strong><small class="d-block">@TutorNombre(r.PacienteId)</small></td><td>@Folio(r.OrdenId>0?r.OrdenId:r.Id)</td><td>@Folio(r.PacienteId)</td><td>@Pacientes.FirstOrDefault(p=>p.Id==r.PacienteId)?.Especie</td><td>@r.Detalle</td><td>@r.Responsable</td><td>@r.Estado</td><td><div class="demo-links"><button class="btn btn-sm btn-primary" @onclick='()=>AbrirPacienteModulo("monitoreo",r.PacienteId)'>Ficha 24 h</button><button class="btn btn-sm btn-outline-primary" @onclick='()=>AbrirPacienteModulo("evoluciones",r.PacienteId)'>Evoluciones</button>@AccionesRegistro(hospital,r)</div></td></tr>}
+                    </tbody></table></div></section>
+                }
+                else if(Vista=="consultorios" && ModuloActual is { } consultorio)
+                {
+                    @BarraFiltro("Buscar por piso o consultorio...")
+                    @foreach(var grupo in RegistrosVisibles(consultorio).GroupBy(r=>r.Responsable)){<section class="card shadow-sm border-0 p-3"><h2><i class="bi bi-building"></i> @Sucursal · @grupo.Key</h2><table class="table table-sm"><thead><tr><th>Consultorio</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>@foreach(var r in grupo){<tr><td>@r.Detalle</td><td>@r.Estado</td><td>@AccionesRegistro(consultorio,r)</td></tr>}</tbody></table></section>}
+                }
+                else if(Vista=="salas" && ModuloActual is { } sala)
+                {
+                    @BarraFiltro("Buscar sala de quirófano...")
+                    @foreach(var grupo in RegistrosVisibles(sala).GroupBy(r=>r.Responsable)){<section class="card border-0 shadow-sm p-3"><h2>@Sucursal · @grupo.Key</h2><div class="demo-resource-grid">@foreach(var r in grupo){<article class="card border p-3"><div class="panel-heading"><i class="bi bi-hospital fs-3 text-primary"></i><span class="badge bg-info">@r.Estado</span></div><h5>@r.Detalle</h5>@AccionesRegistro(sala,r)</article>}</div></section>}
+                }
+                else if(Vista=="jaulas" && ModuloActual is { } jaula)
+                {
+                    <div class="metrics-grid three">@Metric("Total jaulas",Registros("jaulas").Count,"bi-grid","jaulas","blue") @Metric("Disponibles",Registros("jaulas").Count(r=>r.Estado=="Disponible"),"bi-check-circle","jaulas","teal") @Metric("Ocupadas",Registros("jaulas").Count(r=>r.Estado=="Ocupada"),"bi-hospital","jaulas","orange")</div>
+                    @BarraFiltro("Buscar jaula o área...")
+                    <div class="demo-resource-grid">@foreach(var r in RegistrosVisibles(jaula)){<section class="card shadow-sm border-0 p-3"><div class="panel-heading"><i class="bi bi-grid-3x3-gap-fill fs-4 text-primary"></i><span class="badge @(r.Estado=="Disponible"?"bg-success":"bg-warning")">@r.Estado</span></div><h5>@r.Detalle</h5><small>@r.Responsable</small>@AccionesRegistro(jaula,r)</section>}</div>
+                }
+                else if(Vista=="monitoreo" && ModuloActual is { } control)
+                {
+                    @BarraFiltro("Buscar paciente hospitalizado...")
+                    @foreach(var grupo in RegistrosVisibles(control).GroupBy(r=>r.PacienteId)){
+                        <section class="card border-0 shadow-sm p-3"><div class="panel-heading"><h2>Ficha de hospitalización 24 h — @PacienteNombre(grupo.Key)</h2><button class="btn btn-sm btn-outline-primary" @onclick="()=>{NuevoRegistro(control);EditRegistro.PacienteId=grupo.Key;}">Registrar control</button></div>
+                        <div class="table-responsive"><table class="table table-bordered table-sm text-center align-middle"><thead><tr><th>Parámetro / hora</th>@foreach(var r in grupo.OrderBy(r=>r.Fecha)){<th>@r.Fecha.ToString("HH:mm")</th>}</tr></thead><tbody><tr><th>Temperatura °C</th>@foreach(var r in grupo.OrderBy(r=>r.Fecha)){<td>@r.Temperatura</td>}</tr><tr><th>Frecuencia cardíaca</th>@foreach(var r in grupo.OrderBy(r=>r.Fecha)){<td>@r.Fc</td>}</tr><tr><th>Frecuencia respiratoria</th>@foreach(var r in grupo.OrderBy(r=>r.Fecha)){<td>@r.Fr</td>}</tr><tr><th>Balance neto (ml)</th>@foreach(var r in grupo.OrderBy(r=>r.Fecha)){<td>@r.Medicion</td>}</tr><tr><th>Responsable</th>@foreach(var r in grupo.OrderBy(r=>r.Fecha)){<td>@r.Responsable</td>}</tr><tr><th>Acciones</th>@foreach(var r in grupo.OrderBy(r=>r.Fecha)){<td>@AccionesRegistro(control,r)</td>}</tr></tbody></table></div>
+                        <h5>Indicaciones y observaciones</h5>@foreach(var r in grupo){<p class="text-muted">@r.Fecha.ToString("HH:mm") — @r.Detalle @r.Notas</p>}
+                        </section>
+                    }
+                }
+                else if(Vista=="anestesia" && ModuloActual is { } anestesia)
+                {
+                    @BarraFiltro("Buscar paciente o orden de cirugía...")
+                    @foreach(var grupo in RegistrosVisibles(anestesia).GroupBy(r=>r.PacienteId)){
+                        <section class="card border-0 shadow-sm p-3"><div class="panel-heading"><h2>Monitorización de Anestesia — @PacienteNombre(grupo.Key)</h2><button class="btn btn-sm btn-primary" @onclick="()=>{NuevoRegistro(anestesia);EditRegistro.PacienteId=grupo.Key;}">Nuevo control</button></div>
+                        <h5>Monitorización intraoperatoria</h5><div class="table-responsive"><table class="table table-bordered table-sm text-center"><thead><tr><th>Parámetro / Hora</th>@foreach(var r in grupo.OrderBy(r=>r.Fecha)){<th>@r.Fecha.ToString("HH:mm")</th>}</tr></thead><tbody><tr><th>FC</th>@foreach(var r in grupo){<td>@r.Fc</td>}</tr><tr><th>FR</th>@foreach(var r in grupo){<td>@r.Fr</td>}</tr><tr><th>SpO₂</th>@foreach(var r in grupo){<td>@r.Medicion</td>}</tr><tr><th>Temperatura</th>@foreach(var r in grupo){<td>@r.Temperatura</td>}</tr><tr><th>Registro</th>@foreach(var r in grupo){<td>@AccionesRegistro(anestesia,r)</td>}</tr></tbody></table></div><h5>Observaciones anestésicas</h5>@foreach(var r in grupo){<p class="text-muted">@r.Responsable — @r.Detalle @r.Notas</p>}</section>
+                    }
+                }
+                else if(Vista=="evoluciones" && ModuloActual is { } evo)
+                {
+                    @BarraFiltro("Buscar paciente hospitalizado...")
+                    @foreach(var grupo in RegistrosVisibles(evo).GroupBy(r=>r.PacienteId)){<section class="card shadow-sm border-0 p-3 mb-3"><div class="panel-heading"><h2>@PacienteNombre(grupo.Key)</h2><button class="btn btn-sm btn-primary" @onclick="()=>{NuevoRegistro(evo);EditRegistro.PacienteId=grupo.Key;}">Nueva evolución</button></div><div class="border-start border-3 ps-3">
+                    @foreach(var r in grupo.OrderByDescending(r=>r.Fecha)){<article class="border-bottom pb-3 mb-3"><small class="text-muted">@r.Fecha.ToString("dd/MM/yyyy HH:mm") · @r.Responsable</small><h5>@r.Detalle</h5><p>@(r.Notas==""?"Evolución pendiente de completar.":r.Notas)</p><span class="badge bg-secondary">@r.Estado</span>@AccionesRegistro(evo,r)</article>}
+                    </div></section>}
+                }
+                else if(Vista=="pausa" && ModuloActual is { } pausa)
+                {
+                    @foreach(var r in RegistrosVisibles(pausa)){<section class="card shadow-sm border-0 p-3"><div class="patient-ribbon"><i class="bi bi-heart-pulse"></i><span><small>Paciente</small><strong>@PacienteNombre(r.PacienteId)</strong></span><span><small>Responsable</small><strong>@r.Responsable</strong></span><span class="demo-status">@r.Estado</span></div>
+                    <div class="row g-3 mt-2">
+                        <div class="col-md-4"><section class="card h-100 p-3"><h5>Antes de la inducción de anestesia</h5><label class="form-check"><input class="form-check-input" type="checkbox" @bind="r.Verificado1" disabled="@(r.Estado!=pausa.Inicial)"/> Identidad del paciente y procedimiento confirmados</label></section></div>
+                        <div class="col-md-4"><section class="card h-100 p-3"><h5>Antes de la incisión cutánea</h5><label class="form-check"><input class="form-check-input" type="checkbox" @bind="r.Verificado2" disabled="@(r.Estado!=pausa.Inicial)"/> Equipo y material preparados</label></section></div>
+                        <div class="col-md-4"><section class="card h-100 p-3"><h5>Antes de salir de quirófano</h5><label class="form-check"><input class="form-check-input" type="checkbox" @bind="r.Verificado3" disabled="@(r.Estado!=pausa.Inicial)"/> Confirmación del equipo</label></section></div>
+                    </div>@if(r.Estado==pausa.Inicial){<div class="text-end mt-3"><button class="btn btn-success" @onclick="()=>EjecutarAccion(pausa,r)">Guardar pausa de seguridad</button></div>}</section>}
+                }
+                else if(Vista=="protocolo" && ModuloActual is { } protocolo)
+                {
+                    @BarraFiltro("Buscar orden quirúrgica...")
+                    @foreach(var r in RegistrosVisibles(protocolo)){<section class="card shadow-sm border-0 p-3"><div class="panel-heading"><h2>@PacienteNombre(r.PacienteId) — @r.Detalle</h2><span class="badge bg-secondary">@r.Estado</span></div><h5>Equipo quirúrgico</h5><table class="table table-bordered table-sm"><thead><tr><th>Rol en quirófano</th><th>Profesional</th><th>Condición</th></tr></thead><tbody><tr><td>Cirujano</td><td>@r.Responsable</td><td>Principal</td></tr><tr><td>Anestesiólogo</td><td>Equipo Demo</td><td>Asignado</td></tr></tbody></table><h5>Descripción del procedimiento</h5><textarea class="form-control" rows="4" @bind="r.Notas" disabled="@(r.Estado!=protocolo.Inicial)"></textarea><div class="text-end mt-3">@if(r.Estado==protocolo.Inicial){<button class="btn btn-success" @onclick="()=>EjecutarAccion(protocolo,r)">Finalizar protocolo</button>}</div></section>}
+                }
+                else if(Vista=="recuperacion" && ModuloActual is { } recu)
+                {
+                    @foreach(var r in RegistrosVisibles(recu)){<section class="card shadow-sm border-0 p-3"><div class="panel-heading"><h2>@PacienteNombre(r.PacienteId)</h2><span class="badge bg-info">@r.Estado</span></div><div class="row g-2 mb-3"><div class="col"><label>Pulso<input class="form-control" type="number" @bind="r.Fc"/></label></div><div class="col"><label>PAM<input class="form-control" type="number" @bind="r.Fr"/></label></div><div class="col"><label>Temp.<input class="form-control" type="number" step="0.1" @bind="r.Temperatura"/></label></div><div class="col"><label>SpO₂<input class="form-control" type="number" @bind="r.Medicion"/></label></div></div><label>Observaciones de recuperación<textarea class="form-control" rows="3" @bind="r.Notas"></textarea></label><div class="text-end mt-3">@if(r.Estado==recu.Inicial){<button class="btn btn-success" @onclick="()=>EjecutarAccion(recu,r)">Dar alta de recuperación</button>}</div></section>}
+                }
+                else if(Vista=="documentos" && ModuloActual is { } doc)
+                {
+                    @BarraFiltro("Buscar autorización o consentimiento...")
+                    <section class="card border-0 shadow-sm p-3"><h2>Documentos emitidos</h2><table class="table table-sm align-middle"><thead><tr><th>ID</th><th>Fecha y hora</th><th>Médico emisor</th><th>Orden / Tipo</th><th>Paciente</th><th>Documento firmado</th><th>Acciones</th></tr></thead><tbody>@foreach(var r in RegistrosVisibles(doc)){<tr><td>@Folio(r.Id)</td><td>@r.Fecha.ToString("dd/MM/yyyy HH:mm")</td><td>@r.Responsable</td><td>@r.Detalle</td><td>@PacienteNombre(r.PacienteId)</td><td>@r.Estado</td><td>@AccionesRegistro(doc,r)</td></tr>}</tbody></table></section>
+                }
+                else if(Vista=="recetas" && ModuloActual is { } receta)
+                {
+                    @BarraFiltro("Buscar orden, paciente o cliente...")
+                    <section class="card border-0 shadow-sm p-3"><h2>Recetario médico</h2><table class="table table-sm align-middle"><thead><tr><th>Orden</th><th>Fecha</th><th>Paciente / cliente</th><th>Medicamento</th><th>Cant.</th><th>Indicaciones</th><th>Estado</th><th></th></tr></thead><tbody>@foreach(var r in RegistrosVisibles(receta)){<tr><td>@Folio(r.OrdenId>0?r.OrdenId:r.Id)</td><td>@r.Fecha.ToString("dd/MM/yyyy")</td><td><strong>@PacienteNombre(r.PacienteId)</strong><small class="d-block">@TutorNombre(r.PacienteId)</small></td><td>@r.Detalle</td><td>@r.Cantidad</td><td>@r.Notas</td><td>@r.Estado</td><td>@AccionesRegistro(receta,r)</td></tr>}</tbody></table></section>
+                }
+                else if(Vista=="resultados" && ModuloActual is { } resultado)
+                {
+                    <section class="card border-0 shadow-sm p-3"><h2><i class="bi bi-funnel"></i> Filtros de órdenes</h2>@BarraFiltro("Buscar paciente, examen o médico...",Registros(resultado.Id).Select(r=>r.Estado).Distinct())</section>
+                    <section class="card border-0 shadow-sm p-3"><h2><i class="bi bi-inbox"></i> Órdenes diagnósticas</h2><div class="table-responsive"><table class="table align-middle"><thead><tr><th>Fecha</th><th>Orden / NHCL</th><th>Paciente / Propietario</th><th>Examen / Estudio Solicitado</th><th>Médico Solicitante</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>@foreach(var r in RegistrosVisibles(resultado)){<tr><td>@r.Fecha.ToString("dd/MM/yyyy")</td><td>@Folio(r.OrdenId>0?r.OrdenId:r.Id) · @Folio(r.PacienteId)</td><td>@PacienteNombre(r.PacienteId)<small class="d-block">@TutorNombre(r.PacienteId)</small></td><td>@r.Detalle<small class="d-block text-muted">@r.Categoria</small></td><td>@r.Responsable</td><td><span class="demo-status">@r.Estado</span></td><td>@AccionesRegistro(resultado,r)</td></tr>}</tbody></table></div></section>
+                }
+                else if(Vista=="farmacia" && ModuloActual is { } farmacia)
+                {
+                    <div class="metrics-grid three">@Metric("Pendientes de despacho",Pendientes("farmacia"),"bi-capsule","farmacia","orange") @Metric("Entregados",Registros("farmacia").Count(r=>r.Estado=="Despachado"),"bi-check-circle","farmacia","teal") @Metric("Productos con stock",Productos.Count(p=>p.Stock>0),"bi-box-seam","inventario","blue")</div>
+                    @BarraFiltro("Buscar paciente, orden o medicamento...",Registros("farmacia").Select(r=>r.Estado).Distinct())
+                    <section class="demo-panel"><h2>Cola de farmacia y despacho</h2><div class="table-responsive"><table class="table table-sm table-hover align-middle"><thead><tr><th>Orden</th><th>Paciente / tutor</th><th>Producto</th><th>Cantidad</th><th>Stock</th><th>Estado</th><th>Acción</th></tr></thead><tbody>
+                    @foreach(var r in RegistrosVisibles(farmacia)){<tr><td>@Folio(r.OrdenId>0?r.OrdenId:r.Id)</td><td><strong>@PacienteNombre(r.PacienteId)</strong><small class="d-block text-muted">@TutorNombre(r.PacienteId)</small></td><td>@r.Detalle</td><td>@r.Cantidad</td><td>@(Productos.FirstOrDefault(p=>p.Nombre==r.Detalle)?.Stock??0)</td><td><span class="demo-status">@r.Estado</span></td><td>@AccionesRegistro(farmacia,r)</td></tr>}
+                    </tbody></table></div></section>
+                }
+                else if(Vista=="prefactura" && ModuloActual is { } pre)
+                {
+                    @BarraFiltro("Buscar orden o paciente...",Registros(pre.Id).Select(r=>r.Estado).Distinct())
+                    @foreach(var grupo in RegistrosVisibles(pre).GroupBy(r=>(r.PacienteId,r.OrdenId))){
+                        <section class="demo-panel"><div class="panel-heading"><div><h2>@PacienteNombre(grupo.Key.PacienteId)</h2><small class="text-muted">@TutorNombre(grupo.Key.PacienteId) · @(grupo.Key.OrdenId>0?Folio(grupo.Key.OrdenId):"Orden de prueba")</small></div><strong class="demo-money">@Moneda(grupo.Sum(r=>r.Valor))</strong></div>
+                        <div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Descripción del cargo</th><th>Cantidad</th><th>P. unitario</th><th>Subtotal</th><th>Estado</th><th></th></tr></thead><tbody>@foreach(var r in grupo){<tr><td>@r.Detalle</td><td>@r.Cantidad</td><td>@Moneda(r.Valor/Math.Max(1,r.Cantidad))</td><td>@Moneda(r.Valor)</td><td><span class="demo-status">@r.Estado</span></td><td>@AccionesRegistro(pre,r)</td></tr>}</tbody></table></div></section>
+                    }
+                }
+                else if(Vista=="facturas" && ModuloActual is { } fact)
+                {
+                    @BarraFiltro("Buscar factura, cliente o concepto...",Registros(fact.Id).Select(r=>r.Estado).Distinct())
+                    <section class="demo-panel"><div class="panel-heading"><h2>Facturas generadas</h2><strong>Total: @Moneda(RegistrosVisibles(fact).Sum(r=>r.Valor))</strong></div><div class="table-responsive"><table class="table table-sm table-hover align-middle"><thead><tr><th>Fecha</th><th>Número</th><th>Cliente</th><th>Total</th><th>Estado de cobro</th><th>Acciones</th></tr></thead><tbody>
+                    @foreach(var r in RegistrosVisibles(fact)){<tr><td>@r.Fecha.ToString("dd/MM/yyyy")</td><td>@Folio(r.Id)</td><td><strong>@TutorNombre(r.PacienteId)</strong><small class="d-block text-muted">@r.Detalle</small></td><td>@Moneda(r.Valor)</td><td><span class="demo-status">@r.Estado</span></td><td>@AccionesRegistro(fact,r)</td></tr>}
+                    </tbody></table></div></section>
+                }
+                else if(Vista=="laboratorio" && ModuloActual is { } laboratorio)
+                {
+                    @BarraFiltro("Buscar orden, prueba o paciente...",Registros(laboratorio.Id).Select(r=>r.Estado).Distinct())
+                    <section class="card border-0 shadow-sm p-3"><h2>Órdenes y despacho de laboratorio clínico</h2><div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Orden / paciente</th><th>Prueba de laboratorio / estudio</th><th>Prioridad</th><th>Observación / muestra</th><th>Médico</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>@foreach(var r in RegistrosVisibles(laboratorio)){<tr><td>@Folio(r.OrdenId>0?r.OrdenId:r.Id)<small class="d-block">@PacienteNombre(r.PacienteId)</small></td><td>@r.Detalle<small class="d-block">@r.Categoria</small></td><td>@r.Prioridad</td><td>@r.Notas</td><td>@r.Responsable</td><td><span class="badge bg-info">@r.Estado</span></td><td>@AccionesRegistro(laboratorio,r)</td></tr>}</tbody></table></div></section>
+                }
+                else if(Vista=="cirugias" && ModuloActual is { } cirugia)
+                {
+                    @BarraFiltro("Buscar paciente o cirujano...")
+                    <div class="nav nav-tabs"><button class="nav-link active">Programación quirúrgica</button></div>
+                    <section class="card border-0 shadow-sm p-3"><h2>Cirugías programadas</h2><div class="table-responsive"><table class="table align-middle"><thead><tr><th>Fecha</th><th>Horario</th><th>Paciente</th><th>Cirujano / Equipo</th><th>Procedimiento</th><th>Estado</th><th>Acción</th></tr></thead><tbody>@foreach(var r in RegistrosVisibles(cirugia)){<tr><td>@r.Fecha.ToString("dd/MM/yyyy")</td><td>@r.Fecha.ToString("HH:mm")</td><td>@PacienteNombre(r.PacienteId)</td><td>@r.Responsable</td><td>@r.Detalle</td><td>@r.Estado</td><td>@AccionesRegistro(cirugia,r)</td></tr>}</tbody></table></div></section>
+                }
+                else if(Vista=="recordatorios" && ModuloActual is { } recordatorio)
+                {
+                    <div class="rec-page"><header class="rec-header"><div class="rec-title"><span class="rec-kicker">GESTIÓN · @Sucursal</span><h1><span class="rec-title-icon"><i class="bi bi-bell"></i></span> Recordatorios</h1><p>Organiza las tareas y los vencimientos. Hora de Ecuador.</p></div><button class="btn btn-primary" @onclick="()=>NuevoRegistro(recordatorio)"><i class="bi bi-plus-lg"></i> Nuevo recordatorio</button></header>
+                    <div class="rec-metrics">
+                    @foreach(var item in new[]{("Para hoy","today","bi-calendar-event","Hoy"),("Próximos","upcoming","bi-clock","Próximos"),("Vencidos","overdue","bi-exclamation-circle","Vencidos"),("Completados","completed","bi-check-circle","Completados")}){
+                    <button class="rec-metric @item.Item2 @(FiltroRecordatorio==item.Item4?"selected":"")" @onclick='()=>FiltroRecordatorio=FiltroRecordatorio==item.Item4?"":item.Item4'><span class="rec-metric-icon"><i class="bi @item.Item3"></i></span><span>@item.Item1</span><strong>@Registros("recordatorios").Count(r=>CoincideRecordatorio(r,item.Item4))</strong></button>}
+                    </div><section class="rec-panel"><div class="rec-panel-heading"><div><span class="rec-kicker">SEGUIMIENTO</span><h2><i class="bi bi-list-task"></i> Bandeja de recordatorios</h2></div><span class="rec-resultados">@RegistrosVisibles(recordatorio).Count(r=>CoincideRecordatorio(r,FiltroRecordatorio)) resultados</span></div><div class="rec-filter-title"><i class="bi bi-funnel"></i> Filtros de búsqueda</div><div class="rec-filtros"><div class="rec-search"><i class="bi bi-search"></i><input class="form-control" placeholder="Buscar por título, paciente o detalle" @bind="Filtro" @bind:event="oninput"/></div><select class="form-select" @bind="FiltroCategoria"><option value="">Todas las categorías</option>@foreach(var cat in Registros("recordatorios").Select(r=>r.Categoria).Distinct()){<option>@cat</option>}</select><select class="form-select" @bind="FiltroRecordatorio"><option value="">Todos</option><option>Hoy</option><option>Próximos</option><option>Vencidos</option><option>Completados</option></select></div>
+                    <div class="table-responsive"><table class="table align-middle rec-table"><thead><tr><th>Recordatorio</th><th>Fecha y hora</th><th>Responsable</th><th>Estado</th><th>Correo</th><th>Acciones</th></tr></thead><tbody>@foreach(var r in RegistrosVisibles(recordatorio).Where(r=>CoincideRecordatorio(r,FiltroRecordatorio)&&(FiltroCategoria==""||r.Categoria==FiltroCategoria))){<tr><td><div class="rec-item-title"><span class="rec-item-icon"><i class="bi bi-calendar-check"></i></span><div><span class="rec-category">@r.Categoria</span><strong class="d-block">@r.Detalle</strong><small class="text-muted">@PacienteNombre(r.PacienteId)</small></div></div></td><td>@r.Fecha.ToString("dd/MM/yyyy")</td><td>@r.Responsable</td><td><span class="badge rec-state">@r.Estado</span></td><td>@(r.AvisoTutor?"Programado (demo)":"—")</td><td>@AccionesRegistro(recordatorio,r)</td></tr>}</tbody></table></div></section></div>
+                }
+                else if(Vista=="perfil" && ModuloActual is { } perfil)
+                {
+                    var r=Registros("perfil").First();
+                    <div class="card border-0 shadow-sm p-4"><div class="d-flex gap-3 align-items-center"><span class="user-avatar">AD</span><div><h1>Mi perfil</h1><strong>@r.Detalle</strong><small class="d-block text-muted">@r.Responsable</small></div></div></div>
+                    <div class="row g-3"><div class="col-lg-7"><section class="card border-0 shadow-sm p-4"><h2>Datos personales</h2><div class="demo-fields"><label>Nombre<input class="form-control" @bind="r.Detalle"/></label><label>Rol<input class="form-control" readonly value="@r.Responsable"/></label><label class="full-width">Correo<input class="form-control" type="email" @bind="r.Notas"/></label></div><button class="btn btn-success align-self-end mt-3" @onclick='()=>Aviso("Datos del perfil guardados en la demo.")'>Guardar cambios</button></section></div><div class="col-lg-5"><section class="card border-0 shadow-sm p-4"><h2>Mi firma electrónica</h2><p class="text-muted">Certificado de demostración, sin firma real.</p><span class="badge bg-secondary align-self-start">Sin certificado</span><button class="btn btn-outline-primary mt-3" @onclick='()=>Aviso("La carga de certificados reales está deshabilitada en la demo.")'>Cargar certificado</button></section></div></div>
+                }
+                else if(Vista=="planes" && ModuloActual is { } plan)
+                {
+                    <header class="card border-0 shadow-sm p-3"><h1>Planes y suscripciones</h1><p>Selecciona un plan para tu veterinaria. La selección es de demostración.</p></header><div class="row g-3">@foreach(var nombre in new[]{"Gratuito","Consultorio","Clínica","Hospital"}){<div class="col-md-6 col-xl-3"><section class="card border-0 shadow-sm h-100 p-4"><h2>@nombre</h2><p>@(nombre=="Gratuito"?"Hasta 20 pacientes":"Pacientes sin límite comercial")</p><ul><li>Agendamiento de citas</li><li>Historia clínica</li><li>Vacunas y recordatorios</li>@if(nombre is "Clínica" or "Hospital"){<li>Hospitalización y cirugías</li>}</ul><button class="btn btn-outline-primary mt-auto" @onclick="()=>SeleccionarPlan(nombre)">@(PlanDemo==nombre?"Plan seleccionado":"Seleccionar plan")</button></section></div>}</div>
+                }
+                else if(Vista=="apuntes" && ModuloActual is { } apunte)
+                {
+                    @BarraFiltro("Buscar apuntes por paciente...")
+                    <section class="card border-0 shadow-sm p-3"><h2>Apuntes de la historia clínica</h2>@foreach(var r in RegistrosVisibles(apunte)){<article class="border-bottom py-3"><strong>@PacienteNombre(r.PacienteId) — @r.Detalle</strong><small class="d-block text-muted">@r.Responsable · @r.Fecha.ToString("dd/MM/yyyy HH:mm")</small><p>@r.Notas</p>@AccionesRegistro(apunte,r)</article>}</section>
+                }
+                else if(Vista=="expediente")
+                {
+                    <section class="card border-0 shadow-sm p-3"><div class="demo-fields"><label>Paciente<select class="form-select" @bind="PacienteExpediente">@foreach(var p in Pacientes){<option value="@p.Id">@p.Nombre · @p.Tutor</option>}</select></label></div><h2 class="mt-3">Fichas clínicas del paciente</h2>@foreach(var o in Ordenes.Where(o=>o.PacienteId==PacienteExpediente)){<div class="border-bottom py-2 d-flex justify-content-between align-items-center"><span>@Folio(o.Id) · @o.Fecha.ToString("dd/MM/yyyy") · @o.Motivo</span><button class="btn btn-sm btn-outline-primary" @onclick='()=>{CambiarVista(o.Estado=="Finalizada"?"historial":o.Estado=="Triaje"?"triaje":"anamnesis");Abrir(o);}'>Ver ficha</button></div>}</section>
+                }
+                else if(Vista=="signos" && ModuloActual is { } signos)
+                {
+                    @BarraFiltro("Buscar paciente internado...")
+                    @foreach(var r in RegistrosVisibles(signos)){<section class="card border-0 shadow-sm p-3"><div class="panel-heading"><h2>Signos vitales y balance hídrico — @PacienteNombre(r.PacienteId)</h2><span>@r.Fecha.ToString("dd/MM/yyyy")</span></div><table class="table table-bordered table-sm"><thead><tr><th>Concepto</th><th>Turno registrado</th></tr></thead><tbody><tr><td>Temperatura</td><td>@r.Temperatura °C</td></tr><tr><td>Frecuencia cardíaca</td><td>@r.Fc</td></tr><tr><td>Frecuencia respiratoria</td><td>@r.Fr</td></tr><tr class="table-primary"><td>Balance neto</td><td>@r.Medicion ml</td></tr></tbody></table>@AccionesRegistro(signos,r)</section>}
+                }
+                else if(Vista=="transfusion" && ModuloActual is { } transfusion)
+                {
+                    @foreach(var r in RegistrosVisibles(transfusion)){<section class="card border-0 shadow-sm p-3"><h2>Ficha de transfusión — @PacienteNombre(r.PacienteId)</h2><div class="demo-fields"><label>Componente sanguíneo<input class="form-control" @bind="r.Detalle"/></label><label>Médico responsable<input class="form-control" @bind="r.Responsable"/></label><label>Volumen registrado (ml)<input type="number" class="form-control" @bind="r.Medicion"/></label><label>Fecha<input class="form-control" type="date" @bind="r.Fecha"/></label><label class="full-width">Observación del registro<textarea class="form-control" @bind="r.Notas"></textarea></label></div>@AccionesRegistro(transfusion,r)</section>}
+                }
+                else if(Vista=="epicrisis" && ModuloActual is { } epicrisis)
+                {
+                    @foreach(var r in RegistrosVisibles(epicrisis)){<section class="card border-0 shadow-sm p-3"><h2>Epicrisis de hospitalización — @PacienteNombre(r.PacienteId)</h2><div class="demo-fields"><label>Motivo de ingreso<input class="form-control" @bind="r.Detalle"/></label><label>Médico tratante<input class="form-control" @bind="r.Responsable"/></label><label class="full-width">Resumen de hospitalización, evolución y egreso<textarea class="form-control" rows="6" @bind="r.Notas"></textarea></label></div>@AccionesRegistro(epicrisis,r)</section>}
+                }
+                else if(Vista=="nuevafactura")
+                {
+                    <section class="card border-0 shadow-sm p-3"><h2>Datos del cliente</h2><label>Cliente / tutor<select class="form-select" @bind="PacienteFactura">@foreach(var p in Pacientes){<option value="@p.Id">@p.Tutor — @p.Documento</option>}</select></label><h2 class="mt-3">Detalle de factura</h2><div class="row g-2 align-items-end"><div class="col-md-7"><label>Producto<select class="form-select" @bind="ProductoFactura">@foreach(var p in Productos){<option value="@p.Id">@p.Nombre — @Moneda(p.Precio)</option>}</select></label></div><div class="col-md-3"><label>Cantidad<input class="form-control" type="number" min="1" @bind="CantidadFactura"/></label></div><div class="col-md-2"><button class="btn btn-primary w-100" @onclick="AgregarLineaFactura">Agregar</button></div></div>
+                    <table class="table table-sm mt-3"><thead><tr><th>Descripción</th><th>Cantidad</th><th>P. unitario</th><th>Subtotal</th><th></th></tr></thead><tbody>@foreach(var l in LineasFactura){var prod=Productos.First(p=>p.Id==l.ProductoId);<tr><td>@prod.Nombre</td><td>@l.Cantidad</td><td>@Moneda(prod.Precio)</td><td>@Moneda(prod.Precio*l.Cantidad)</td><td><button class="btn btn-sm btn-outline-danger" @onclick="()=>LineasFactura.Remove(l)">Quitar</button></td></tr>}</tbody></table><div class="text-end"><h3>Total: @Moneda(TotalFactura)</h3><button class="btn btn-success" @onclick="EmitirFacturaDemo">Guardar factura de prueba</button></div></section>
+                }
+                else if(Vista=="firma")
+                {
+                    <section class="card border-0 shadow-sm p-4"><h2>Certificado de firma electrónica</h2><p class="text-muted">No se cargan certificados ni contraseñas reales en la demostración.</p><div class="border rounded p-4 text-center"><i class="bi bi-file-earmark-lock fs-1 text-primary"></i><h5>Firma electrónica de demostración</h5><span class="badge bg-secondary">Sin certificado</span><div class="mt-3"><button class="btn btn-outline-primary" @onclick='()=>Aviso("Validación de firma simulada. No se conecta ningún certificado real.")'>Validar firma simulada</button></div></div></section>
+                }
+                else if(Vista=="permisos")
+                {
+                    <section class="card border-0 shadow-sm p-3"><h2>Roles y permisos</h2><label>Usuario<select class="form-select" @bind="UsuarioPermisos">@foreach(var u in Registros("usuarios")){<option>@u.Detalle</option>}</select></label><div class="row g-3 mt-2">@foreach(var grupo in Menu.Where(x=>x.Id is not ("historial" or "vacunas" or "perfil")).GroupBy(x=>x.Seccion)){<div class="col-md-6"><section class="card p-3"><h5>@grupo.Key</h5>@foreach(var enlace in grupo){<label class="form-check"><input type="checkbox" class="form-check-input" checked="@PermisosDemo.Contains(enlace.Id)" @onchange="e=>CambiarPermiso(enlace.Id,(bool)(e.Value??false))"/> @enlace.Nombre</label>}</section></div>}</div><div class="text-end mt-3"><button class="btn btn-success" @onclick='()=>Aviso("Permisos guardados únicamente en la demo.")'>Guardar permisos</button></div></section>
+                }
+                else if(Vista=="emisor" && ModuloActual is { } emisor)
+                {
+                    @foreach(var r in RegistrosVisibles(emisor)){<section class="card border-0 shadow-sm p-4"><div class="panel-heading"><h2>Datos del emisor</h2><span class="badge bg-secondary">@r.Estado</span></div><div class="demo-fields"><label>Razón social<input class="form-control" @bind="r.Detalle"/></label><label>RUC de demostración<input class="form-control" readonly value="DEMO-RUC"/></label><label>Contacto<input class="form-control" @bind="r.Responsable"/></label><label>Dirección matriz<input class="form-control" @bind="r.Notas"/></label></div>@AccionesRegistro(emisor,r)</section>}
+                }
+                else if(Vista=="caja" && ModuloActual is { } caja)
+                {
+                    <div class="metrics-grid three">@Metric("Cajas abiertas",Registros("caja").Count(r=>r.Estado=="Abierto"),"bi-unlock","caja","blue") @Metric("Cajas cerradas",Registros("caja").Count(r=>r.Estado=="Cerrado"),"bi-lock","caja","teal")</div>
+                    <section class="card border-0 shadow-sm p-3"><div class="panel-heading"><h2>Arqueo de caja</h2><strong class="demo-money">@Moneda(Registros("caja").Sum(r=>r.Valor))</strong></div><table class="table align-middle"><thead><tr><th>Apertura / concepto</th><th>Cajero</th><th>Fecha</th><th>Valor</th><th>Estado</th><th></th></tr></thead><tbody>@foreach(var r in RegistrosVisibles(caja)){<tr><td>@r.Detalle</td><td>@r.Responsable</td><td>@r.Fecha.ToString("dd/MM/yyyy")</td><td>@Moneda(r.Valor)</td><td>@r.Estado</td><td>@AccionesRegistro(caja,r)</td></tr>}</tbody></table></section>
+                }
+                else if(Vista=="compras" && ModuloActual is { } compra)
+                {
+                    @BarraFiltro("Buscar orden o proveedor...")
+                    <section class="card border-0 shadow-sm p-3"><h2>Órdenes de compra</h2><table class="table align-middle"><thead><tr><th>Orden</th><th>Proveedor</th><th>Fecha</th><th>Producto solicitado</th><th>Cantidad</th><th>Total</th><th>Estado</th><th></th></tr></thead><tbody>@foreach(var r in RegistrosVisibles(compra)){<tr><td>@Folio(r.Id)</td><td>@r.Responsable</td><td>@r.Fecha.ToString("dd/MM/yyyy")</td><td>@r.Detalle</td><td>@r.Cantidad</td><td>@Moneda(r.Valor)</td><td>@r.Estado</td><td>@AccionesRegistro(compra,r)</td></tr>}</tbody></table></section>
+                }
+                else if(Vista=="cartera" && ModuloActual is { } cartera)
+                {
+                    @BarraFiltro("Buscar cliente o documento...")
+                    <section class="card border-0 shadow-sm p-3"><div class="panel-heading"><h2>Cuentas pendientes</h2><strong class="demo-money">@Moneda(Registros("cartera").Where(r=>r.Estado=="Pendiente").Sum(r=>r.Valor))</strong></div><table class="table table-sm"><thead><tr><th>Tercero</th><th>Documento / concepto</th><th>Fecha</th><th>Saldo</th><th>Estado</th><th>Acción</th></tr></thead><tbody>@foreach(var r in RegistrosVisibles(cartera)){<tr><td>@r.Responsable</td><td>@r.Detalle</td><td>@r.Fecha.ToString("dd/MM/yyyy")</td><td>@Moneda(r.Estado==cartera.Final?0:r.Valor)</td><td>@r.Estado</td><td>@AccionesRegistro(cartera,r)</td></tr>}</tbody></table></section>
+                }
+                else if(Vista=="asientos" && ModuloActual is { } asiento)
+                {
+                    @BarraFiltro("Buscar asiento o cuenta...")
+                    @foreach(var r in RegistrosVisibles(asiento)){<section class="card border-0 shadow-sm p-3"><div class="panel-heading"><h2>Asiento @Folio(r.Id) — @r.Detalle</h2><span>@r.Estado</span></div><small>@r.Fecha.ToString("dd/MM/yyyy")</small><table class="table table-bordered table-sm"><thead><tr><th>Cuenta contable</th><th>Debe</th><th>Haber</th></tr></thead><tbody><tr><td>@r.Responsable</td><td>@Moneda(r.Valor)</td><td>—</td></tr><tr><td>Contrapartida de demostración</td><td>—</td><td>@Moneda(r.Valor)</td></tr><tr class="table-light fw-bold"><td>Total</td><td>@Moneda(r.Valor)</td><td>@Moneda(r.Valor)</td></tr></tbody></table>@AccionesRegistro(asiento,r)</section>}
+                }
+                else if(Vista=="movimientos" && ModuloActual is { } mov)
+                {
+                    @BarraFiltro("Buscar producto o tipo de movimiento...")
+                    <section class="card border-0 shadow-sm p-3"><h2>Operaciones de inventario — @Sucursal</h2><table class="table table-sm"><thead><tr><th>Fecha</th><th>Producto</th><th>Entrada</th><th>Salida</th><th>Estado</th><th></th></tr></thead><tbody>@foreach(var r in RegistrosVisibles(mov)){<tr><td>@r.Fecha.ToString("dd/MM/yyyy")</td><td>@r.Detalle</td><td>@(r.Responsable=="Entrada"?r.Cantidad.ToString():"—")</td><td>@(r.Responsable=="Salida"?r.Cantidad.ToString():"—")</td><td>@r.Estado</td><td>@AccionesRegistro(mov,r)</td></tr>}</tbody></table></section>
+                }
+                else if(Vista=="bodegas" && ModuloActual is { } bodega)
+                {
+                    @BarraFiltro("Buscar bodega...")
+                    <div class="demo-resource-grid">@foreach(var r in RegistrosVisibles(bodega)){<section class="card border-0 shadow-sm p-3"><div class="panel-heading"><i class="bi bi-box-seam fs-3 text-primary"></i><span class="badge bg-secondary">@r.Estado</span></div><h5>@r.Detalle</h5><span>@Sucursal · @r.Responsable</span><button class="btn btn-sm btn-outline-primary mt-2" @onclick='()=>CambiarVista("inventario")'>Ver existencias</button>@AccionesRegistro(bodega,r)</section>}</div>
+                }
+                else if(Vista=="usuarios" && ModuloActual is { } usuario)
+                {
+                    @BarraFiltro("Buscar usuario o perfil...")
+                    <section class="card border-0 shadow-sm p-3"><h2>Usuarios de la empresa</h2><table class="table align-middle"><thead><tr><th>Usuario</th><th>Rol / perfil</th><th>Sucursal</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>@foreach(var r in RegistrosVisibles(usuario)){<tr><td><div class="d-flex align-items-center gap-2"><span class="user-avatar">@r.Detalle.Substring(0,1)</span><strong>@r.Detalle</strong></div></td><td>@r.Responsable</td><td>@Sucursal</td><td>@r.Estado</td><td>@AccionesRegistro(usuario,r)</td></tr>}</tbody></table></section>
+                }
+                else if(Vista=="roles" && ModuloActual is { } rol)
+                {
+                    <div class="row g-3"><div class="col-lg-5"><section class="card border-0 shadow-sm p-3"><h2>Roles disponibles (@Registros("roles").Count)</h2>@foreach(var r in RegistrosVisibles(rol)){<div class="border-bottom py-3"><strong>@r.Detalle</strong><p>@r.Responsable</p>@AccionesRegistro(rol,r)</div>}</section></div><div class="col-lg-7"><section class="card border-0 shadow-sm p-3"><h2>Permisos por módulo</h2><p>Define las vistas disponibles para los perfiles de demostración.</p><button class="btn btn-primary" @onclick='()=>CambiarVista("permisos")'>Asignar permisos</button></section></div></div>
+                }
+                else if(Vista=="auditoria" && ModuloActual is { } audit)
+                {
+                    <div class="metrics-grid three">@Metric("Total de registros",Registros("auditoria").Count,"bi-list-check","auditoria","blue") @Metric("Inicios de sesión",Registros("auditoria").Count(r=>r.Detalle.Contains("Inicio")),"bi-person-check","auditoria","teal")</div>@BarraFiltro("Buscar actividad o usuario...")
+                    <section class="card border-0 shadow-sm p-3"><h2>Actividad de @Sucursal</h2><table class="table table-sm align-middle"><thead><tr><th>Fecha y hora</th><th>Usuario</th><th>Actividad</th><th>Sucursal</th><th>Estado</th></tr></thead><tbody>@foreach(var r in RegistrosVisibles(audit)){<tr><td>@r.Fecha.ToString("dd/MM/yyyy HH:mm")</td><td>@r.Responsable</td><td>@r.Detalle</td><td>@Sucursal</td><td>@r.Estado</td></tr>}</tbody></table></section>
+                }
+                else if(Vista=="movil" && ModuloActual is { } movil)
+                {
+                    @BarraFiltro("Buscar tutor o correo...")
+                    <section class="card border-0 shadow-sm p-3"><h2>Usuarios E-ForPets</h2><table class="table table-sm align-middle"><thead><tr><th>Cliente / tutor</th><th>Correo</th><th>Paciente vinculado</th><th>Estado del vínculo</th><th>Acción</th></tr></thead><tbody>@foreach(var r in RegistrosVisibles(movil)){<tr><td>@TutorNombre(r.PacienteId)</td><td>@r.Detalle</td><td>@PacienteNombre(r.PacienteId)</td><td>@r.Estado</td><td>@AccionesRegistro(movil,r)</td></tr>}</tbody></table></section>
+                }
+                else if(Vista=="proveedores" && ModuloActual is { } prov)
+                {
+                    @BarraFiltro("Buscar proveedor por nombre o contacto...")
+                    <section class="card border-0 shadow-sm p-3"><h2>Directorio de proveedores</h2><table class="table align-middle"><thead><tr><th>Código</th><th>Nombre comercial</th><th>Contacto</th><th>Observación</th><th>Estado</th><th></th></tr></thead><tbody>@foreach(var r in RegistrosVisibles(prov)){<tr><td>@Folio(r.Id)</td><td>@r.Detalle</td><td>@r.Responsable</td><td>@r.Notas</td><td>@r.Estado</td><td>@AccionesRegistro(prov,r)</td></tr>}</tbody></table></section>
+                }
+                else if(Vista=="localidades" && ModuloActual is { } localidad)
+                {
+                    <div class="row g-3"><div class="col-lg-6"><section class="card border-0 shadow-sm p-3"><h2>Localidades</h2>@foreach(var r in RegistrosVisibles(localidad)){<div class="border-bottom py-3"><strong>@r.Detalle</strong><small class="d-block">@r.Estado</small>@AccionesRegistro(localidad,r)</div>}</section></div><div class="col-lg-6"><section class="card border-0 shadow-sm p-3"><h2>Especialidades</h2>@foreach(var item in Especialidades){<p class="border-bottom py-2">@item</p>}</section></div></div>
+                }
+                else if(Vista=="vacunas")
+                {
+                    <section class="card border-0 shadow-sm p-3"><h2>Carnet de vacunas y desparasitación</h2><label>Paciente<select class="form-select" @bind="PacienteExpediente">@foreach(var p in Pacientes){<option value="@p.Id">@p.Nombre</option>}</select></label>@CarnetPaciente(PacienteExpediente)</section>
+                }
+                else if(Vista is "servicios" or "diagnosticos" or "catalogos" && ModuloActual is { } catalogo)
+                {
+                    @BarraFiltro("Buscar por descripción o categoría...")
+                    <section class="card border-0 shadow-sm p-3"><div class="panel-heading"><h2>@Actual.Nombre</h2><span class="badge bg-secondary">@RegistrosVisibles(catalogo).Count() registros</span></div><table class="table table-sm align-middle"><thead><tr><th>Código</th><th>Descripción</th><th>@(Vista=="diagnosticos"?"Código clínico":"Categoría / tipo")</th>@if(Vista=="servicios"){<th>Precio</th>}<th>Estado</th><th>Acciones</th></tr></thead><tbody>@foreach(var r in RegistrosVisibles(catalogo)){<tr><td>@Folio(r.Id)</td><td>@r.Detalle</td><td>@r.Responsable</td>@if(Vista=="servicios"){<td>@Moneda(r.Valor)</td>}<td>@r.Estado</td><td>@AccionesRegistro(catalogo,r)</td></tr>}</tbody></table></section>
+                }
+            }
+        </main>
+    </div>
+</div>
+
+@if(Modal is not null && Modal!="resumen")
+{
+    <div class="demo-modal-backdrop" role="presentation"><section class="demo-modal" role="dialog" aria-modal="true" aria-label="Formulario de demostración">
+        <div class="modal-header"><h2>@(Modal switch {"paciente"=>"Registro de paciente","cita"=>"Agendar cita","orden"=>"Registrar orden","producto"=>"Producto de la veterinaria",_=>ModuloActual?.NombreRegistro??"Registro"})</h2><button class="btn-close" aria-label="Cerrar" @onclick="CerrarModal"></button></div>
+        <form @onsubmit="GuardarFormulario" @onsubmit:preventDefault>
+            <div class="modal-body">
+                @if(Error!=""){<div class="alert alert-warning py-2" role="alert">@Error</div>}
+                <div class="demo-fields">
+                    @if(Modal=="paciente"){
+                        <h3 class="form-section-heading full-width"><i class="bi bi-person-vcard"></i> Datos del propietario</h3>
+                        <label>Nombre del tutor ficticio *<input class="form-control" required @bind="EditPaciente.Tutor"/></label><label>Número de documento demo<input class="form-control" @bind="EditPaciente.Documento"/></label><label>Teléfono móvil<input class="form-control" @bind="EditPaciente.Telefono"/></label><label>Correo ficticio<input class="form-control" type="email" placeholder="tutor@example.invalid" @bind="EditPaciente.Email"/></label><label class="full-width">Dirección domiciliaria<input class="form-control" @bind="EditPaciente.Direccion"/></label>
+                        <h3 class="form-section-heading full-width"><i class="bi bi-heart-pulse"></i> Datos de la mascota</h3>
+                        <label>Nombre del paciente *<input class="form-control" required @bind="EditPaciente.Nombre"/></label><label>Especie<select class="form-select" @bind="EditPaciente.Especie"><option>Canino</option><option>Felino</option><option>Otro</option></select></label><label>Raza / familia<input class="form-control" @bind="EditPaciente.Raza"/></label><label>Sexo<select class="form-select" @bind="EditPaciente.Sexo"><option>Hembra</option><option>Macho</option></select></label><label>Esterilizado / castrado<select class="form-select" @bind="EditPaciente.Esterilizado"><option>No</option><option>Sí</option><option>No determinado</option></select></label><label>Fecha de nacimiento aproximada<input class="form-control" type="date" @bind="EditPaciente.Nacimiento"/></label><label>Microchip / identificación<input class="form-control" @bind="EditPaciente.Microchip"/></label><label class="form-check full-width"><input class="form-check-input" type="checkbox" @bind="EditPaciente.InvitarMovil"/> Simular invitación a E-ForPets al guardar</label>
+                    }
+                    else if(Modal=="cita"){
+                        <label>Paciente existente<select class="form-select" @bind="EditCita.PacienteId">@foreach(var p in Pacientes){<option value="@p.Id">@p.Nombre · @p.Tutor</option>}</select></label><label>Fecha<input type="date" class="form-control" required @bind="EditCita.Fecha"/></label><label>Especialidad<select class="form-select" @bind="EditCita.Especialidad">@foreach(var especialidad in Especialidades){<option>@especialidad</option>}</select></label><label>Médico veterinario<select class="form-select" @bind="EditCita.Medico"><option>Dra. Demo</option><option>Dr. Demo</option></select></label><label>Tipo de consulta<select class="form-select" @bind="EditCita.TipoConsulta">@foreach(var tipo in TiposConsulta){<option>@tipo</option>}</select></label><label>Modalidad de atención<select class="form-select" @bind="EditCita.Modalidad"><option>Presencial</option><option>Teleconsulta</option></select></label>
+                        <div class="full-width"><h3 class="form-section-heading">Horarios disponibles · @EditCita.Hora.ToString("HH:mm")</h3><div class="slot-grid">@foreach(var h in HorariosCita){<button type="button" class="btn btn-sm @(EditCita.Hora.TimeOfDay==h.TimeOfDay?"btn-primary":"btn-outline-primary")" @onclick="()=>EditCita.Hora=h">@h.ToString("HH:mm")</button>}</div>@if(!HorariosCita.Any()){<span class="text-muted">No hay horarios disponibles.</span>}</div>
+                        <label class="full-width">Motivo / observaciones<textarea class="form-control" required rows="2" @bind="EditCita.Motivo"></textarea></label>
+                    }
+                    else if(Modal=="orden"){
+                        <label class="full-width">Buscar paciente (NHCL)<select class="form-select" @bind="EditOrden.PacienteId">@foreach(var p in Pacientes){<option value="@p.Id">@Folio(p.Id) · @p.Nombre · @p.Tutor</option>}</select></label><label>Tipo de consulta<select class="form-select" @bind="EditOrden.TipoConsulta">@foreach(var tipo in TiposConsulta){<option>@tipo</option>}</select></label><label>Especialidad<select class="form-select" @bind="EditOrden.Especialidad">@foreach(var especialidad in Especialidades){<option>@especialidad</option>}</select></label><label>Médico tratante asignado<select class="form-select" @bind="EditOrden.Medico"><option>Dra. Demo</option><option>Dr. Demo</option><option>Administrador Demo</option></select></label><label>Modalidad de atención<select class="form-select" @bind="EditOrden.Modalidad"><option>Presencial</option><option>Teleconsulta</option></select></label><label class="form-check"><input type="checkbox" class="form-check-input" @bind="EditOrden.TriajeMedico"/> Triaje por el médico</label><label class="form-check"><input type="checkbox" class="form-check-input" @bind="EditOrden.Procedimiento"/> Procedimiento</label><label>Semáforo triaje<select class="form-select" @bind="EditOrden.Prioridad"><option>Estándar</option><option>Prioritario</option><option>Emergencia</option></select></label><label class="full-width">Motivo principal *<input class="form-control" required @bind="EditOrden.Motivo"/></label>
+                    }
+                    else if(Modal=="producto"){<label>Nombre<input class="form-control" required @bind="EditProducto.Nombre"/></label><label>Categoría<input class="form-control" @bind="EditProducto.Categoria"/></label><label>Existencias<input type="number" min="0" class="form-control" @bind="EditProducto.Stock"/></label><label>Precio demo<input type="number" min="0" step="0.01" class="form-control" @bind="EditProducto.Precio"/></label>}
+                    else if(ModuloActual is { } m){
+                        @if(m.Paciente){<label>Paciente<select class="form-select" @bind="EditRegistro.PacienteId">@foreach(var p in Pacientes){<option value="@p.Id">@p.Nombre</option>}</select></label>}
+                        <label>@m.Detalle @if(m.Id is "farmacia" or "recetas" or "movimientos" or "compras"){<select class="form-select" required @bind="EditRegistro.Detalle"><option value="">Seleccionar producto</option>@foreach(var p in Productos){<option>@p.Nombre</option>}</select>}else{<input class="form-control" required @bind="EditRegistro.Detalle"/>}</label>
+                        <label>@m.Responsable @if(m.Id=="movimientos"){<select class="form-select" @bind="EditRegistro.Responsable"><option value="">Seleccionar tipo</option><option>Entrada</option><option>Salida</option></select>}else{<input class="form-control" @bind="EditRegistro.Responsable"/>}</label>
+                        @if(m.Id is not ("monitoreo" or "anestesia" or "signos")){<label>Fecha<input type="date" class="form-control" @bind="EditRegistro.Fecha"/></label>}@if(m.Id=="recordatorios"){<label>Categoría<select class="form-select" @bind="EditRegistro.Categoria"><option>Control</option><option>Vacuna</option><option>Desparasitación</option><option>Cita</option><option>Tarea interna</option></select></label><label>Prioridad<select class="form-select" @bind="EditRegistro.Prioridad"><option>Normal</option><option>Alta</option></select></label><label class="form-check full-width"><input type="checkbox" class="form-check-input" @bind="EditRegistro.AvisoTutor"/> Programar aviso al tutor (simulado)</label>} @if(m.Id=="laboratorio"||m.Id=="resultados"){<label>Área diagnóstica<select class="form-select" @bind="EditRegistro.Categoria"><option>Laboratorio</option><option>Imagenología</option></select></label>}
+                        @if(m.Id is "monitoreo" or "anestesia" or "signos"){
+                            <label>Hora del registro<input class="form-control" type="datetime-local" @bind="EditRegistro.Fecha"/></label>
+                            <label>Temperatura (°C)<input class="form-control" type="number" step="0.1" @bind="EditRegistro.Temperatura"/></label>
+                            <label>Frecuencia cardíaca<input class="form-control" type="number" min="0" @bind="EditRegistro.Fc"/></label>
+                            <label>Frecuencia respiratoria<input class="form-control" type="number" min="0" @bind="EditRegistro.Fr"/></label>
+                            <label>@(m.Id=="anestesia"?"SpO₂ (%)":"Balance hídrico (ml)")<input class="form-control" type="number" @bind="EditRegistro.Medicion"/></label>
+                        }
+                        @if(m.Id=="pausa"){
+                            <label class="form-check full-width"><input class="form-check-input" type="checkbox" @bind="EditRegistro.Verificado1"/> Identidad del paciente y procedimiento confirmados</label>
+                            <label class="form-check full-width"><input class="form-check-input" type="checkbox" @bind="EditRegistro.Verificado2"/> Equipo y material preparados</label>
+                            <label class="form-check full-width"><input class="form-check-input" type="checkbox" @bind="EditRegistro.Verificado3"/> Confirmación del equipo</label>
+                        }
+                        @if(m.Cantidad){<label>Cantidad<input type="number" min="1" class="form-control" @bind="EditRegistro.Cantidad"/></label>}
+                        @if(m.Importe){<label>Valor USD<input type="number" min="0" step="0.01" class="form-control" @bind="EditRegistro.Valor"/></label>}
+                        <label class="full-width">@(m.Id=="resultados"?"Informe / resultado ficticio":"Observaciones")<textarea class="form-control" rows="3" @bind="EditRegistro.Notas"></textarea></label>
+                    }
+                </div>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" @onclick="CerrarModal">Cancelar</button><button type="submit" class="btn btn-success"><i class="bi bi-floppy-fill"></i> Guardar</button></div>
+        </form>
+    </section></div>
+}
+@if(Modal=="resumen" && ResumenPaciente is { } paciente)
+{
+    <div class="demo-modal-backdrop"><section class="demo-modal resumen-modal" role="dialog" aria-modal="true" aria-label="Resumen del paciente">
+        <div class="modal-header"><h2>Resumen / Historia: @paciente.Nombre</h2><button type="button" class="btn-close" aria-label="Cerrar" @onclick="CerrarModal"></button></div>
+        <div class="modal-body resumen-workspace">
+            <aside class="resumen-sidebar"><div class="resumen-avatar"><i class="bi bi-heart-pulse"></i></div><strong>@paciente.Nombre</strong><small>NHCL @Folio(paciente.Id)</small>@foreach(var t in new[]{(0,"Resumen","bi-card-list"),(1,"Historial de órdenes","bi-journal-medical"),(2,"Carnet de vacunas","bi-shield-plus"),(3,"Resultados","bi-file-earmark-medical")}){<button type="button" class="@(TabResumen==t.Item1?"active":"")" @onclick="()=>TabResumen=t.Item1"><i class="bi @t.Item3"></i> @t.Item2</button>}</aside>
+            <div class="resumen-body">
+                @if(TabResumen==0){<h3>Información del paciente</h3><dl class="resumen-datos"><dt>Especie / raza</dt><dd>@paciente.Especie / @paciente.Raza</dd><dt>Sexo</dt><dd>@paciente.Sexo</dd><dt>Esterilizado</dt><dd>@paciente.Esterilizado</dd><dt>Fecha de nacimiento</dt><dd>@paciente.Nacimiento.ToString("dd/MM/yyyy")</dd><dt>Propietario</dt><dd>@paciente.Tutor</dd><dt>Contacto</dt><dd>@paciente.Telefono · @paciente.Email</dd></dl>}
+                else if(TabResumen==1){<h3>Historial de órdenes</h3>@TablaOrdenes(Ordenes.Where(o=>o.PacienteId==paciente.Id),false)}
+                else if(TabResumen==2){<h3>Carnet de vacunas y desparasitación</h3>@CarnetPaciente(paciente.Id)}
+                else{<h3>Resultados de laboratorio e imagen</h3>@foreach(var r in Registros("resultados").Where(r=>r.PacienteId==paciente.Id && r.Estado=="Entregado")){<div class="clinical-section mb-2"><strong>@r.Detalle</strong><p class="mb-0">@r.Notas</p></div>}@if(!Registros("resultados").Any(r=>r.PacienteId==paciente.Id&&r.Estado=="Entregado")){<p class="text-muted">No hay resultados entregados.</p>}}
+            </div>
+        </div>
+        <div class="modal-footer"><button class="btn btn-outline-secondary" @onclick="CerrarModal">Cerrar</button></div>
+    </section></div>
+}
+@if(ConfirmarReinicio)
+{
+    <div class="demo-modal-backdrop"><section class="demo-modal small-modal" role="dialog" aria-modal="true" aria-label="Reiniciar demo"><div class="modal-header"><h2>Reiniciar demo</h2></div><div class="modal-body">Se descartarán todos los cambios ficticios de esta sesión. ¿Continuar?</div><div class="modal-footer"><button class="btn btn-outline-secondary" @onclick="()=>ConfirmarReinicio=false">Cancelar</button><button class="btn btn-primary" @onclick="()=>Reiniciar()">Reiniciar</button></div></section></div>
+}
+
+@code {
+    private void GuardarFormulario(){switch(Modal){case "paciente":GuardarPaciente();break;case "cita":GuardarCita();break;case "orden":GuardarOrden();break;case "producto":GuardarProducto();break;case "registro":GuardarRegistro();break;}}
+    private RenderFragment AccionesRegistro(Modulo m,Registro r)=>@<div class="demo-links">
+        @if(r.Estado==m.Inicial || m.Accion==""){<button class="btn btn-sm btn-outline-primary" @onclick="()=>NuevoRegistro(m,r)">@(m.Id is "pausa" or "resultados" or "documentos"?"Abrir":"Editar")</button>}
+        @if(r.Estado==m.Inicial && m.Accion!=""){<button class="btn btn-sm btn-success" @onclick="()=>EjecutarAccion(m,r)">@m.Accion</button>}
+    </div>;
+    private RenderFragment Metric(string titulo,int valor,string icono,string destino,string color)=>@<button type="button" class="@(Vista=="inicio"?"dashboard-panel ":"")metric @color" @onclick="()=>CambiarVista(destino)"><span class="metric-icon"><i class="bi @icono"></i></span><span><small>@titulo</small><strong>@valor</strong></span></button>;
+    private RenderFragment BarraFiltro(string placeholder,IEnumerable<string>? estados=null)=>@<div class="filter-card"><div class="input-group"><span class="input-group-text"><i class="bi bi-search"></i></span><input class="form-control" placeholder="@placeholder" aria-label="@placeholder" @bind="Filtro" @bind:event="oninput"/></div>@if(estados is not null){<select class="form-select" aria-label="Filtrar estado" @bind="EstadoFiltro"><option value="">Todos los estados</option>@foreach(var estado in estados){<option>@estado</option>}</select>}<button class="btn btn-sm btn-outline-secondary" @onclick='()=>{Filtro="";EstadoFiltro="";}'>Ver todos</button></div>;
+    private RenderFragment CarnetPaciente(int paciente)=>@<div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Biológico / Producto</th><th>Fecha aplicación</th><th>Médico</th><th>Estado</th></tr></thead><tbody>@foreach(var r in Registros("vacunas").Where(r=>r.PacienteId==paciente)){<tr><td>@r.Detalle</td><td>@r.Fecha.ToString("dd/MM/yyyy")</td><td>@r.Responsable</td><td><span class="demo-status">@r.Estado</span></td></tr>}@if(!Registros("vacunas").Any(r=>r.PacienteId==paciente)){<tr><td colspan="4" class="text-muted">No hay aplicaciones registradas.</td></tr>}</tbody></table></div>;
+    private RenderFragment TablaOrdenes(IEnumerable<OrdenDemo> ordenes,bool acciones)=>@<div class="table-responsive"><table class="table table-sm align-middle table-hover"><thead><tr><th>Hora de llegada</th><th>Orden</th><th>Paciente (NHCL)</th><th>Propietario</th><th>Motivo / Tipo</th><th>Especialidad / Médico</th><th>Prioridad</th><th>Estado</th>@if(acciones){<th>Acción</th>}</tr></thead><tbody>
+        @foreach(var o in ordenes){<tr><td>@o.Fecha.ToString("HH:mm")</td><td>@Folio(o.Id)</td><td><strong>@PacienteNombre(o.PacienteId)</strong><small class="d-block text-muted">NHCL @Folio(o.PacienteId)</small></td><td>@TutorNombre(o.PacienteId)</td><td>@o.Motivo<small class="d-block text-muted">@o.TipoConsulta</small></td><td>@o.Especialidad<small class="d-block text-muted">@o.Medico</small></td><td><span class="badge @(o.Prioridad=="Emergencia"?"text-bg-danger":o.Prioridad=="Prioritario"?"text-bg-warning":"text-bg-success")">@o.Prioridad</span></td><td><span class="demo-status @(o.Estado=="Finalizada"?"final":"")">@o.Estado</span></td>@if(acciones){<td><button class="btn btn-sm btn-outline-primary" @onclick="()=>Abrir(o)">@(o.Estado=="Finalizada"?"Ver":"Abrir")</button></td>}</tr>}
+        @if(!ordenes.Any()){<tr><td colspan="9" class="text-center text-muted py-3">No hay órdenes en este listado.</td></tr>}
+    </tbody></table></div>;
+}

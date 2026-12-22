@@ -13,6 +13,7 @@
 @inject NavigationManager NavManager
 @inject FacturaCompraManualService FacturaCompraService
 @inject ComprasXmlService ComprasXmlService
+@inject ExamenesExternosService ExamenesExternos
 @inject EContaxFacturacionService EContaxFacturacionService
 @inject ISimpleExcelExportService ExcelExportService
 @inject SweetAlertService AlertService
@@ -20,7 +21,7 @@
 @inject SessionStateService Session
 
 <PageTitle>Compras | e-ForVets</PageTitle>
-<link rel="stylesheet" href="/_content/Simetric/css/econtax-compras.css?v=20261023-compras-buttons" />
+<link rel="stylesheet" href="/_content/Simetric/css/econtax-compras.css?v=20261222-modal-colores" />
 
 <div class="container-fluid py-3 purchase-flow-shell">
     <header class="purchase-hero">
@@ -186,6 +187,14 @@
                                 <td>
                                     <strong>@item.Proveedor</strong>
                                     <small class="d-block text-muted">@item.IdentificacionProveedor</small>
+                                    @if (item.Estado == "ACTIVA" && resumenExamenes.TryGetValue(item.IdFactura, out var examenes))
+                                    {
+                                        var ganancia = examenes.Vendido - examenes.CostoReal;
+                                        <small class="d-block fw-semibold @(ganancia < 0 ? "text-danger" : "text-success")"
+                                               title="@($"Cobrado al cliente ${examenes.Vendido:N2} · costo estimado ${examenes.CostoEstimado:N2} · costo real ${examenes.CostoReal:N2}")">
+                                            @examenes.Cantidad examen(es) · @(ganancia < 0 ? "Pérdida" : "Ganancia") $@Math.Abs(ganancia).ToString("N2")
+                                        </small>
+                                    }
                                 </td>
                                 <td>@(item.FechaEmision?.ToString("dd/MM/yyyy") ?? "—")</td>
                                 <td>
@@ -225,6 +234,14 @@
                                     <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => VerDetalleAsync(item.IdFactura)">
                                         <i class="bi bi-eye me-1"></i>Detalle
                                     </button>
+                                    @if (item.Estado == "ACTIVA")
+                                    {
+                                        <button type="button" class="btn btn-sm btn-outline-primary ms-1"
+                                                title="Indicar qué exámenes de laboratorio o imagenología cobra esta factura"
+                                                @onclick="() => compraExamenes = item">
+                                            <i class="bi bi-eyedropper me-1"></i>Exámenes
+                                        </button>
+                                    }
                                     @if (item.Estado == "ACTIVA" && !item.TieneRetencion)
                                     {
                                         <button type="button" class="btn btn-sm btn-outline-danger ms-1" @onclick="() => AnularAsync(item)">
@@ -282,7 +299,25 @@
 
 </div>
 
+@if (compraExamenes is not null)
+{
+    <HosvetKardex.Web.Components.Shared.ExamenesExternosModal @key="compraExamenes.IdFactura"
+        IdUsuario="@currentUserId" CodCompra="@compraExamenes.IdFactura"
+        NumeroDocumento="@compraExamenes.NumeroDocumento" Proveedor="@compraExamenes.Proveedor"
+        OnCerrar="@(() => compraExamenes = null)" OnGuardado="ExamenesGuardadosAsync" />
+}
+
 @code {
+    private CompraManualVM? compraExamenes;
+    private Dictionary<int, ResumenExamenesCompra> resumenExamenes = new();
+
+    private async Task ExamenesGuardadosAsync()
+    {
+        compraExamenes = null;
+        await CargarAsync();
+        await AlertService.ShowSuccessAsync("Exámenes de la factura guardados.");
+    }
+
     private int currentUserId;
     private int? idEmpresa;
     private int? idSucursal;
@@ -349,6 +384,7 @@
                 currentUserId,
                 incluirAnuladas: true,
                 sucursalId: sucursalActiva);
+            resumenExamenes = await ExamenesExternos.ResumirAsync(compras.Select(x => x.IdFactura).ToList());
         }
         catch (Exception ex)
         {

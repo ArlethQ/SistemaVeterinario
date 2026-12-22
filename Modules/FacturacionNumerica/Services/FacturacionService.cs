@@ -1502,6 +1502,8 @@ namespace Simetric.Services
                                 !(p.ServicioPredeterminado && (p.Tipocompravena == "S" || p.Tipocompravena == "SERVICIO"))))
                                 throw new InvalidOperationException("La factura contiene registros de otra empresa.");
                             var servicios = await TarifasServicio.Catalogo(context).AsNoTracking()
+                                .Include(p => p.TipoProductoNavigation)
+                                .Include(p => p.IdsubtipoNavigation)
                                 .Where(p => codigosCatalogo.Contains(p.Codigo)).ToListAsync();
                             var tarifas = await context.ServiciosPreciosEmpresa.AsNoTracking()
                                 .Where(t => t.IdEmpresa == empresaEmisora && codigosCatalogo.Contains(t.CodigoProducto))
@@ -1510,7 +1512,12 @@ namespace Simetric.Services
                             {
                                 ["CONSULTA DE PLANTA"] = 30.00m,
                                 ["CONSULTA ESPECIALISTA DE LLAMADA"] = 50.00m,
-                                ["PROCEDIMIENTO"] = 5.00m
+                                ["PROCEDIMIENTO"] = 5.00m,
+                                ["CONSULTA EN LINEA"] = 5.00m,
+                                ["CONSULTA A DOMICILIO"] = 10.00m,
+                                ["HOSPITALIZACION (POR DIA)"] = 10.00m,
+                                ["RECUPERACION (POR HORA)"] = 0.00m,
+                                ["CONTROL / REVISION"] = 0.00m
                             };
                             var preciosConsultaDb = await context.Database
                                 .SqlQuery<ConsultaPrecioRow>($"SELECT NombreConsulta, Precio FROM dbo.CONSULTA_PRECIO_EMPRESA WHERE IdEmpresa = {empresaEmisora}")
@@ -1527,25 +1534,43 @@ namespace Simetric.Services
                             }
                             foreach (var servicio in servicios)
                             {
+                                var nombreServicio = servicio.Nombre?.Trim() ?? string.Empty;
+                                var nombreTipo = servicio.TipoProductoNavigation?.Descripcion ?? string.Empty;
+                                var nombreSubtipo = servicio.IdsubtipoNavigation?.Descripcion ?? string.Empty;
+                                var esServicioClinicoPrecioFlexible =
+                                    (!string.IsNullOrEmpty(nombreServicio) &&
+                                        (preciosConsulta.ContainsKey(nombreServicio) ||
+                                         preciosConsultaPersonalizados.ContainsKey(nombreServicio) ||
+                                         nombreServicio.Contains("CONSULTA", StringComparison.OrdinalIgnoreCase) ||
+                                         nombreServicio.Contains("HOSPITALIZ", StringComparison.OrdinalIgnoreCase) ||
+                                         nombreServicio.Contains("RECUPERACION", StringComparison.OrdinalIgnoreCase) ||
+                                         nombreServicio.Contains("CIRUG", StringComparison.OrdinalIgnoreCase) ||
+                                         nombreServicio.Contains("CONTROL", StringComparison.OrdinalIgnoreCase))) ||
+                                    nombreTipo.Contains("CONSULTA", StringComparison.OrdinalIgnoreCase) ||
+                                    nombreTipo.Contains("HOSPITALIZ", StringComparison.OrdinalIgnoreCase) ||
+                                    nombreTipo.Contains("CIRUG", StringComparison.OrdinalIgnoreCase) ||
+                                    nombreSubtipo.Contains("CONSULTA", StringComparison.OrdinalIgnoreCase) ||
+                                    nombreSubtipo.Contains("HOSPITALIZ", StringComparison.OrdinalIgnoreCase) ||
+                                    nombreSubtipo.Contains("CIRUG", StringComparison.OrdinalIgnoreCase);
                                 var propio = servicio.Idempresa.HasValue ? servicio.Idempresa == empresaEmisora :
                                     titulares.Contains(servicio.Idusuario ?? 0);
                                 tarifas.TryGetValue(servicio.Codigo, out var tarifa);
                                 var general = servicio.ServicioPredeterminado ||
                                     (servicio.Idempresa == null && servicio.Idusuario == null);
                                 decimal? baseEmpresa = propio ? servicio.ValorUnitario : general ? tarifa?.Precio : null;
-                                if (!string.IsNullOrWhiteSpace(servicio.Nombre) &&
-                                    preciosConsultaPersonalizados.TryGetValue(servicio.Nombre.Trim(), out var precioPersonalizado))
+                                if (!string.IsNullOrEmpty(nombreServicio) &&
+                                    preciosConsultaPersonalizados.TryGetValue(nombreServicio, out var precioPersonalizado))
                                 {
                                     baseEmpresa = precioPersonalizado;
                                 }
-                                else if (!baseEmpresa.HasValue && !string.IsNullOrWhiteSpace(servicio.Nombre) &&
-                                    preciosConsulta.TryGetValue(servicio.Nombre.Trim(), out var precioConsulta))
+                                else if (!baseEmpresa.HasValue && !string.IsNullOrEmpty(nombreServicio) &&
+                                    preciosConsulta.TryGetValue(nombreServicio, out var precioConsulta))
                                 {
                                     baseEmpresa = precioConsulta;
                                 }
                                 if (servicio.Estado == false || !baseEmpresa.HasValue)
                                     throw new InvalidOperationException($"Configure el precio de {servicio.Nombre} para la empresa emisora.");
-                                if (detalles.Where(d => d.Codproducto == servicio.Codigo).Any(d =>
+                                if (!esServicioClinicoPrecioFlexible && detalles.Where(d => d.Codproducto == servicio.Codigo).Any(d =>
                                     d.Precioproducto != baseEmpresa && !(propio &&
                                     (d.Precioproducto == servicio.Precio2 || d.Precioproducto == servicio.Precio3))))
                                     throw new InvalidOperationException($"El precio de {servicio.Nombre} cambió. Seleccione nuevamente el servicio.");
@@ -1618,6 +1643,18 @@ namespace Simetric.Services
                                     factura.Codfactura.ToString(CultureInfo.InvariantCulture),
                                     detallesPorUnidadBase);
                             }
+                        }
+
+                        // Congela en la línea lo que cuesta hoy cada examen enviado a un laboratorio externo.
+                        var codigosLineas = detalles.Select(d => d.Codproducto).Distinct().ToList();
+                        var costosServicio = await context.Productos.AsNoTracking()
+                            .Where(p => codigosLineas.Contains(p.Codigo) && p.CostoServicio > 0 &&
+                                (p.Tipocompravena == "S" || p.Tipocompravena == "SERVICIO"))
+                            .ToDictionaryAsync(p => p.Codigo, p => p.CostoServicio);
+                        foreach (var d in detalles)
+                        {
+                            if (costosServicio.TryGetValue(d.Codproducto, out var costoServicio))
+                                d.Costo = costoServicio;
                         }
 
                         decimal base12 = Math.Round(detalles.Where(d => d.Tarifa > 0).Sum(d => d.Valortproducto), 2);

@@ -17,15 +17,21 @@ namespace Simetric.Services
             await ProductoCatalogoScope.ResolverAsync(context, idUsuario, backOffice)
             ?? throw new InvalidOperationException("No tiene acceso al catálogo solicitado o falta configurar el emisor maestro.");
 
+        // Una misma cuenta puede haber trabajado en varias empresas: cada una ve y edita solo lo suyo.
+        private static Task<int> GetEmpresaAsync(AppDbContext context, int idUsuario, bool backOffice) =>
+            backOffice ? Task.FromResult(0) : TarifasServicio.EmpresaUsuarioAsync(context, idUsuario);
+
         #region Producto Tipo (Categorías)
 
         public async Task<List<Productotipo>> GetTiposAsync(int idUsuario, bool backOffice = false)
         {
             using var context = await _dbFactory.CreateDbContextAsync();
             int idOwner = await GetOwnerIdAsync(context, idUsuario, backOffice);
+            int empresa = await GetEmpresaAsync(context, idUsuario, backOffice);
 
             return await context.Productotipos
-                .Where(x => x.Idusuario == idOwner && x.Estado == true)
+                .Where(x => x.Idusuario == idOwner && x.Estado == true &&
+                    (empresa <= 0 || x.Idempresa == null || x.Idempresa == empresa))
                 .OrderBy(x => x.Descripcion)
                 .ToListAsync();
         }
@@ -34,6 +40,7 @@ namespace Simetric.Services
         {
             using var context = await _dbFactory.CreateDbContextAsync();
             int idOwner = await GetOwnerIdAsync(context, idUsuario, backOffice);
+            int empresa = await GetEmpresaAsync(context, idUsuario, backOffice);
             var descripcion = NormalizarDescripcion(model.Descripcion);
 
             if (string.IsNullOrWhiteSpace(descripcion))
@@ -44,6 +51,7 @@ namespace Simetric.Services
                 var existente = await context.Productotipos
                     .FirstOrDefaultAsync(x =>
                         x.Idusuario == idOwner &&
+                        (empresa <= 0 || x.Idempresa == null || x.Idempresa == empresa) &&
                         x.Descripcion != null &&
                         x.Descripcion.Trim().ToUpper() == descripcion.ToUpper());
 
@@ -60,13 +68,15 @@ namespace Simetric.Services
                     model.Descripcion = descripcion;
                     model.Estado = true;
                     model.Idusuario = idOwner;
+                    model.Idempresa = empresa > 0 ? empresa : null;
                     context.Productotipos.Add(model);
                 }
             }
             else
             {
                 var actual = await context.Productotipos
-                    .FirstOrDefaultAsync(x => x.Idtipoproducto == model.Idtipoproducto && x.Idusuario == idOwner);
+                    .FirstOrDefaultAsync(x => x.Idtipoproducto == model.Idtipoproducto && x.Idusuario == idOwner &&
+                        (empresa <= 0 || x.Idempresa == null || x.Idempresa == empresa));
 
                 if (actual == null)
                     throw new InvalidOperationException("No tiene permisos para editar esta categoría.");
@@ -74,6 +84,7 @@ namespace Simetric.Services
                 var duplicado = await context.Productotipos
                     .AnyAsync(x =>
                         x.Idusuario == idOwner &&
+                        (empresa <= 0 || x.Idempresa == null || x.Idempresa == empresa) &&
                         x.Idtipoproducto != model.Idtipoproducto &&
                         x.Estado == true &&
                         x.Descripcion != null &&
@@ -96,9 +107,11 @@ namespace Simetric.Services
         {
             using var context = await _dbFactory.CreateDbContextAsync();
             int idOwner = await GetOwnerIdAsync(context, idUsuario, backOffice);
+            int empresa = await GetEmpresaAsync(context, idUsuario, backOffice);
 
             var item = await context.Productotipos
-                .FirstOrDefaultAsync(x => x.Idtipoproducto == id && x.Idusuario == idOwner);
+                .FirstOrDefaultAsync(x => x.Idtipoproducto == id && x.Idusuario == idOwner &&
+                    (empresa <= 0 || x.Idempresa == null || x.Idempresa == empresa));
 
             if (item == null)
                 throw new InvalidOperationException("No tiene permisos para desactivar esta categoría.");
@@ -115,9 +128,11 @@ namespace Simetric.Services
         {
             using var context = await _dbFactory.CreateDbContextAsync();
             int idOwner = await GetOwnerIdAsync(context, idUsuario, backOffice);
+            int empresa = await GetEmpresaAsync(context, idUsuario, backOffice);
 
             return await context.Productosubtipos
-                .Where(x => x.Idusuario == idOwner && x.Estado == "A")
+                .Where(x => x.Idusuario == idOwner && x.Estado == "A" &&
+                    (empresa <= 0 || x.IdtipoproductoNavigation.Idempresa == null || x.IdtipoproductoNavigation.Idempresa == empresa))
                 .Include(x => x.IdtipoproductoNavigation)
                 .OrderBy(x => x.Descripcion)
                 .ToListAsync();
@@ -127,6 +142,7 @@ namespace Simetric.Services
         {
             using var context = await _dbFactory.CreateDbContextAsync();
             int idOwner = await GetOwnerIdAsync(context, idUsuario, backOffice);
+            int empresa = await GetEmpresaAsync(context, idUsuario, backOffice);
             var descripcion = NormalizarDescripcion(model.Descripcion);
 
             if (string.IsNullOrWhiteSpace(descripcion))
@@ -135,6 +151,7 @@ namespace Simetric.Services
             var tipoOk = await context.Productotipos
                 .AnyAsync(t => t.Idtipoproducto == model.Idtipoproducto &&
                                t.Idusuario == idOwner &&
+                               (empresa <= 0 || t.Idempresa == null || t.Idempresa == empresa) &&
                                t.Estado == true);
 
             if (!tipoOk)
@@ -166,7 +183,8 @@ namespace Simetric.Services
             else
             {
                 var actual = await context.Productosubtipos
-                    .FirstOrDefaultAsync(x => x.Idsubtipo == model.Idsubtipo && x.Idusuario == idOwner);
+                    .FirstOrDefaultAsync(x => x.Idsubtipo == model.Idsubtipo && x.Idusuario == idOwner &&
+                        (empresa <= 0 || x.IdtipoproductoNavigation.Idempresa == null || x.IdtipoproductoNavigation.Idempresa == empresa));
 
                 if (actual == null)
                     throw new InvalidOperationException("No tiene permisos para editar esta subcategoria.");
@@ -195,9 +213,11 @@ namespace Simetric.Services
         {
             using var context = await _dbFactory.CreateDbContextAsync();
             int idOwner = await GetOwnerIdAsync(context, idUsuario, backOffice);
+            int empresa = await GetEmpresaAsync(context, idUsuario, backOffice);
 
             var item = await context.Productosubtipos
-                .FirstOrDefaultAsync(x => x.Idsubtipo == id && x.Idusuario == idOwner);
+                .FirstOrDefaultAsync(x => x.Idsubtipo == id && x.Idusuario == idOwner &&
+                    (empresa <= 0 || x.IdtipoproductoNavigation.Idempresa == null || x.IdtipoproductoNavigation.Idempresa == empresa));
 
             if (item == null)
                 throw new InvalidOperationException("No tiene permisos para desactivar esta subcategoria.");
