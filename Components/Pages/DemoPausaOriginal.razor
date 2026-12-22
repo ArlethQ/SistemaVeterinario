@@ -1,0 +1,395 @@
+@using System.Text.Json
+
+<PageTitle>Pausa de Seguridad Quirúrgica - e-ForVets</PageTitle>
+
+<div class="pausa-view @(ModoModal ? "pausa-embedded" : "")">
+    <header class="pausa-hero">
+        <div class="pausa-heading">
+            <i class="bi bi-shield-check" aria-hidden="true"></i>
+            <div>
+                <h1>Pausa de seguridad quirúrgica</h1>
+                <p>Checklist OMS · Entrada, pausa quirúrgica y salida.</p>
+            </div>
+        </div>
+    </header>
+
+    <div class="pausa-panel pausa-toolbar">
+        @if (!ModoModal)
+        {
+            <div class="pausa-order">
+                <select class="form-select form-select-sm" aria-label="Orden activa" value="@IdOrden" @onchange="OnOrdenSelectChangedAsync">
+                    <option value="0">-- Seleccionar Orden Activa --</option>
+                    @foreach (var ord in ordenesActivas)
+                    {
+                        <option value="@ord.IdOrdenAtencion"> #@Folio(ord.IdOrdenAtencion) | NHCL:@Folio(ord.Nhcl) - @ord.Paciente (@ord.Cliente) </option>
+                    }
+                </select>
+
+                <div class="input-group input-group-sm"><input type="number" class="form-control" placeholder="Orden" @bind="ordenInput"/><input type="number" class="form-control" placeholder="NHCL" @bind="nhclInput"/><button class="btn btn-outline-primary" @onclick="CargarPorInputAsync">Buscar</button></div>
+            </div>
+        }
+
+        @if (paciente != null)
+        {
+            <div class="pausa-actions" role="group" aria-label="Acciones de la pausa de seguridad">
+                <SaveButton class="app-workflow-action app-workflow-save" OnClick="GuardarPausaAsync" Disabled="@(guardando || soloLectura)">
+                    <i class="bi bi-floppy" aria-hidden="true"></i> @(guardando ? "Guardando..." : "Guardar pausa")
+                </SaveButton>
+                @if (!ModoModal)
+                {
+                    @if (IdOrden>0)
+                    {
+                        <a class="app-workflow-action app-workflow-anesthesia" href="/demo/quirofano/monitorizacion-anestesia/@IdOrden/@Nhcl"><i class="bi bi-activity" aria-hidden="true"></i> Monitorización de Anestesia</a>
+                    }
+                    @if (IdOrden>0)
+                    {
+                        <a class="app-workflow-action app-workflow-protocol" href="/demo/quirofano/protocolo/@IdOrden/@Nhcl"><i class="bi bi-journal-text" aria-hidden="true"></i> Protocolo</a>
+                    }
+                    @if (IdOrden>0)
+                    {
+                        <a class="app-workflow-action app-workflow-recovery" href="/demo/quirofano/recuperacion/@IdOrden/@Nhcl"><i class="bi bi-heart-pulse" aria-hidden="true"></i> Recuperación</a>
+                    }
+                }
+            </div>
+        }
+    </div>
+
+@if (_borradorRecuperado)
+{
+    <div class="no-print"><AvisoClinico Compacto="true" Tipo="advertencia" Icono="bi-file-earmark-text" Titulo="Borrador recuperado" Mensaje="Confirma los cambios para guardarlos en el expediente o descarta el borrador."><Acciones>
+            <button type="button" class="btn btn-sm btn-dark py-0 fw-semibold" disabled="@(guardando || _descartandoBorrador)" @onclick="GuardarPausaAsync">Confirmar y guardar</button>
+            <button type="button" class="btn btn-sm btn-outline-dark py-0" disabled="@(guardando || _descartandoBorrador)" @onclick="DescartarBorradorAsync">Descartar borrador</button>
+        </Acciones></AvisoClinico></div>
+}
+
+@if (!string.IsNullOrEmpty(mensajeAlerta))
+{
+    <SweetFeedback Text="@mensajeAlerta" Icon='@(esError ? "error" : "success")' OnDismiss="() => mensajeAlerta = string.Empty" />
+}
+
+@if (cargandoInicial)
+{
+    <div class="d-flex align-items-center gap-2 text-primary py-3 px-2">
+        <div class="spinner-border spinner-border-sm" role="status"></div>
+        <span class="fw-semibold small">Cargando verificación de pausa de seguridad quirúrgica...</span>
+    </div>
+}
+else
+{
+    var pacienteVista = paciente ?? new PacienteHeaderDto { PacienteNombre = "—", ClienteNombre = "—", ClienteCedula = "—", Especie = "—", Raza = "—", Sexo = "—", MedicoResponsable = "—" };
+    var sinOrden = paciente is null;
+    @if (sinOrden)
+    {
+        <div class="alert alert-info" role="status">Selecciona una orden para habilitar la edición.</div>
+    }
+    @if (!sinOrden && soloLectura)
+    {
+        <div class="alert alert-warning py-2 px-3 small fw-semibold d-flex align-items-center gap-2">
+            <i class="bi bi-lock-fill"></i>
+            <span>Este paciente ya recibió el alta o su atención está cerrada. Vista en <strong>solo lectura</strong> (no se permiten ediciones).</span>
+        </div>
+    }
+    <fieldset class="border-0 p-0 m-0 w-100" disabled="@(sinOrden || soloLectura)" inert="@(sinOrden ? string.Empty : null)">
+    <SelectorCirugiaOperacion Cirugias="_cirugiasOrden"
+                              IdCirugiaSeleccionada="_idCirugiaActiva"
+                              ModuloClave="pausa"
+                              OnCirugiaCambiada="CambiarCirugiaActivaAsync" />
+
+    <section class="pausa-panel pausa-patient" aria-label="Datos del paciente">
+        <div>
+            <i class="bi bi-clipboard" aria-hidden="true"></i>
+            <div><small>Orden / Historia (NHCL)</small><strong>@if (sinOrden) { <text>—</text> } else { <text>#@Folio(pacienteVista.OrdenAtencionId) / @Folio(pacienteVista.Nhcl)</text> }</strong></div>
+        </div>
+        <div>
+            <i class="bi bi-heart-pulse" aria-hidden="true"></i>
+            <div>
+                <small>Paciente / Especie</small>
+                <strong class="pausa-name">@pacienteVista.PacienteNombre</strong>
+                <span class="pausa-chip">@pacienteVista.Especie</span>
+                <small>@pacienteVista.Raza</small>
+            </div>
+        </div>
+        <div>
+            <i class="bi bi-gender-ambiguous" aria-hidden="true"></i>
+            <div>
+                <small>Edad / Sexo</small>
+                <strong>@(pacienteVista.FechaNacimiento.HasValue ? pacienteVista.EdadTexto : "Sin registrar") / @pacienteVista.Sexo</strong>
+            </div>
+        </div>
+        <div>
+            <i class="bi bi-person" aria-hidden="true"></i>
+            <div><small>Propietario</small><strong>@pacienteVista.PropietarioNombre</strong></div>
+        </div>
+    </section>
+
+    <!-- 3 FASES DE LA PAUSA DE SEGURIDAD (OMS) -->
+    <div class="row g-3">
+        <!-- FASE 1: ENTRADA (Antes de la inducción) -->
+        <div class="col-lg-4">
+            <div class="card pausa-panel pausa-step pausa-step-entry h-100">
+                <div class="card-header pausa-section">
+                    <span class="badge bg-primary mb-1">1. ENTRADA</span>
+                    <h2 data-vet-tutorial-field="pausa-entrada">Antes de la Inducción de Anestesia</h2>
+                    <small>Con el auxiliar y el anestesista, como mínimo</small>
+                </div>
+                <div class="card-body small d-flex flex-column gap-3">
+                    <div>
+                        <label class="form-label mb-1 fw-semibold">1. ¿Ha confirmado la identidad del paciente, sitio quirúrgico, procedimiento y consentimiento?</label>
+                        <select class="form-select form-select-sm" @bind="pausaDto.Rpta1" @bind:after="GuardarBorradorAutoAsync">
+                            <option value="S">SÍ</option>
+                            <option value="N">NO</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="form-label mb-1 fw-semibold">2. ¿Se ha marcado el sitio quirúrgico?</label>
+                        <select class="form-select form-select-sm" @bind="pausaDto.Rpta2" @bind:after="GuardarBorradorAutoAsync">
+                            <option value="S">SÍ</option>
+                            <option value="N">NO PROCEDE</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="form-label mb-1 fw-semibold">3. ¿Se ha completado la comprobación de los aparatos y la medicación anestésica?</label>
+                        <select class="form-select form-select-sm" @bind="pausaDto.Rpta3" @bind:after="GuardarBorradorAutoAsync">
+                            <option value="S">SÍ</option>
+                            <option value="N">NO</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="form-label mb-1 fw-semibold">4. ¿Se ha colocado el pulsioxímetro al paciente y funciona?</label>
+                        <select class="form-select form-select-sm" @bind="pausaDto.Rpta4" @bind:after="GuardarBorradorAutoAsync">
+                            <option value="S">SÍ</option>
+                            <option value="N">NO</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="form-label mb-1 fw-semibold">5. ¿Tiene el paciente alergias conocidas?</label>
+                        <select class="form-select form-select-sm" @bind="pausaDto.Rpta5" @bind:after="GuardarBorradorAutoAsync">
+                            <option value="N">NO</option>
+                            <option value="S">SÍ</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="form-label mb-1 fw-semibold">6. ¿Vía aérea difícil / riesgo de aspiración?</label>
+                        <select class="form-select form-select-sm" @bind="pausaDto.Rpta6" @bind:after="GuardarBorradorAutoAsync">
+                            <option value="N">NO</option>
+                            <option value="S">SÍ (Equipos y ayuda disponible)</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="form-label mb-1 fw-semibold">7. ¿Riesgo de hemorragia > 500 ml (7 ml/kg)?</label>
+                        <select class="form-select form-select-sm" @bind="pausaDto.Rpta7" @bind:after="GuardarBorradorAutoAsync">
+                            <option value="N">NO</option>
+                            <option value="S">SÍ (Líquidos y accesos previstos)</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- FASE 2: PAUSA QUIRÚRGICA (Antes de la incisión) -->
+        <div class="col-lg-4">
+            <div class="card pausa-panel pausa-step pausa-step-pause h-100">
+                <div class="card-header pausa-section">
+                    <span class="badge bg-warning text-dark mb-1">2. PAUSA QUIRÚRGICA</span>
+                    <h2 data-vet-tutorial-field="pausa-incision">Antes de la Incisión Cutánea</h2>
+                    <small>Con el auxiliar, el anestesista y el cirujano</small>
+                </div>
+                <div class="card-body small d-flex flex-column gap-2">
+                    <div>
+                        <label class="form-label mb-1 fw-semibold">8. ¿Todos los miembros se han presentado por nombre y función?</label>
+                        <select class="form-select form-select-sm" @bind="pausaDto.Rpta8" @bind:after="GuardarBorradorAutoAsync">
+                            <option value="S">SÍ</option>
+                            <option value="N">NO</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="form-label mb-1 fw-semibold">9. ¿Confirmar identidad, sitio quirúrgico y procedimiento?</label>
+                        <select class="form-select form-select-sm" @bind="pausaDto.Rpta9" @bind:after="GuardarBorradorAutoAsync">
+                            <option value="S">SÍ</option>
+                            <option value="N">NO</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="form-label mb-1 fw-semibold">10. ¿Profilaxis antibiótica en los últimos 60 minutos?</label>
+                        <select class="form-select form-select-sm" @bind="pausaDto.Rpta10" @bind:after="GuardarBorradorAutoAsync">
+                            <option value="S">SÍ</option>
+                            <option value="N">NO PROCEDE</option>
+                        </select>
+                    </div>
+
+                    <div class="bg-light p-2 rounded">
+                        <strong class="text-primary d-block mb-1">Previsión de Eventos Críticos - Cirujano:</strong>
+                        <div class="mb-1">
+                            <label class="form-label mb-0">Pasos críticos o imprevistos:</label>
+                            <input type="text" class="form-control form-control-sm" @bind="pausaDto.EventosCriticos" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" placeholder="Descripción pasos críticos..." />
+                        </div>
+                        <div class="row g-1">
+                            <div class="col-6">
+                                <label class="form-label mb-0">Duración estimada:</label>
+                                <input type="text" class="form-control form-control-sm" @bind="pausaDto.TiempoOperacion" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" placeholder="Ej: 90 min" />
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label mb-0">Pérdida sangre:</label>
+                                <input type="text" class="form-control form-control-sm" @bind="pausaDto.PerdidaSangre" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" placeholder="Ej: 50 ml" />
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-light p-2 rounded">
+                        <strong class="text-primary d-block mb-1">Equipo de Anestesia:</strong>
+                        <div class="row g-1 align-items-center">
+                            <div class="col-5">
+                                <label class="form-label mb-0">¿Problema específico?</label>
+                                <select class="form-select form-select-sm" @bind="pausaDto.Rpta14" @bind:after="GuardarBorradorAutoAsync">
+                                    <option value="N">NO</option>
+                                    <option value="S">SÍ</option>
+                                </select>
+                            </div>
+                            <div class="col-7">
+                                <label class="form-label mb-0">Detalle:</label>
+                                <input type="text" class="form-control form-control-sm" @bind="pausaDto.ProblemaEspecifico" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" placeholder="Detalle problema..." />
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-light p-2 rounded">
+                        <strong class="text-primary d-block mb-1">Equipo de Enfermería:</strong>
+                        <div class="mb-1">
+                            <label class="form-label mb-0">¿Esterilidad confirmada (indicadores)?</label>
+                            <select class="form-select form-select-sm" @bind="pausaDto.Rpta15" @bind:after="GuardarBorradorAutoAsync">
+                                <option value="S">SÍ</option>
+                                <option value="N">NO</option>
+                            </select>
+                        </div>
+                        <div class="row g-1 align-items-center">
+                            <div class="col-5">
+                                <label class="form-label mb-0">¿Dudas instrumental?</label>
+                                <select class="form-select form-select-sm" @bind="pausaDto.Rpta16" @bind:after="GuardarBorradorAutoAsync">
+                                    <option value="N">NO</option>
+                                    <option value="S">SÍ</option>
+                                </select>
+                            </div>
+                            <div class="col-7">
+                                <label class="form-label mb-0">Detalle dudas:</label>
+                                <input type="text" class="form-control form-control-sm" @bind="pausaDto.ProblemasInstrumental" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" placeholder="Detalle dudas..." />
+                            </div>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="form-label mb-1 fw-semibold">17. ¿Imágenes diagnósticas esenciales visualizables?</label>
+                        <select class="form-select form-select-sm" @bind="pausaDto.Rpta17" @bind:after="GuardarBorradorAutoAsync">
+                            <option value="S">SÍ</option>
+                            <option value="N">NO PROCEDE</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- FASE 3: SALIDA (Antes de salir de quirófano) -->
+        <div class="col-lg-4">
+            <div class="card pausa-panel pausa-step pausa-step-exit h-100">
+                <div class="card-header pausa-section">
+                    <span class="badge bg-success mb-1">3. SALIDA</span>
+                    <h2 data-vet-tutorial-field="pausa-salida">Antes de Salir de Quirófano</h2>
+                    <small>Con el auxiliar, el anestesista y el cirujano</small>
+                </div>
+                <div class="card-body small d-flex flex-column gap-3">
+                    <div class="bg-light p-2 rounded">
+                        <strong class="text-success d-block mb-2">El auxiliar confirma verbalmente:</strong>
+
+                        <div class="mb-2">
+                            <label class="form-label mb-1 fw-semibold">18. Nombre del procedimiento realizado:</label>
+                            <select class="form-select form-select-sm" @bind="pausaDto.Rpta18" @bind:after="GuardarBorradorAutoAsync">
+                                <option value="S">SÍ (Confirmado)</option>
+                                <option value="N">NO</option>
+                            </select>
+                        </div>
+
+                        <div class="mb-2">
+                            <label class="form-label mb-1 fw-semibold">19. Recuento de instrumentos, gasas y agujas:</label>
+                            <select class="form-select form-select-sm" @bind="pausaDto.Rpta19" @bind:after="GuardarBorradorAutoAsync">
+                                <option value="S">SÍ (Completo)</option>
+                                <option value="N">NO / DISCREPANCIA</option>
+                            </select>
+                        </div>
+
+                        <div class="mb-2">
+                            <label class="form-label mb-1 fw-semibold">20. Etiquetado de muestras en voz alta:</label>
+                            <select class="form-select form-select-sm" @bind="pausaDto.Rpta20" @bind:after="GuardarBorradorAutoAsync">
+                                <option value="S">SÍ (Correcto)</option>
+                                <option value="N">NO PROCEDE / NO</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="form-label mb-1 fw-semibold">21. Problemas de instrumental a resolver:</label>
+                            <select class="form-select form-select-sm" @bind="pausaDto.Rpta21" @bind:after="GuardarBorradorAutoAsync">
+                                <option value="N">NO</option>
+                                <option value="S">SÍ</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="bg-light p-2 rounded">
+                        <strong class="text-success d-block mb-1">Cirujano, Anestesista y Auxiliar:</strong>
+                        <label class="form-label mb-1 fw-semibold">Aspectos críticos de recuperación y tratamiento:</label>
+                        <textarea class="form-control form-control-sm" rows="4" @bind="pausaDto.AspectosRecuperacion" @bind:event="oninput" @bind:after="GuardarBorradorAutoAsync" placeholder="Detalle analgesia post-op, fluidos, monitoreo, posición..."></textarea>
+                    </div>
+
+                    <div class="mt-auto d-grid">
+                        <SaveButton class="app-workflow-action app-workflow-save" OnClick="GuardarPausaAsync" Disabled="@guardando">
+                            <i class="bi bi-floppy" aria-hidden="true"></i> @(guardando ? "Guardando..." : "✓ Registrar Pausa de Seguridad")
+                        </SaveButton>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    </fieldset>
+}
+
+</div>
+
+@code {
+    [Parameter] public int IdOrden {get;set;}
+    [Parameter] public int Nhcl {get;set;}
+    [Parameter] public bool ModoModal {get;set;}
+    [Parameter] public IReadOnlyList<OrdenActivaResumenDto> DemoOrdenes {get;set;}=[];
+    [Parameter] public Func<int,PacienteHeaderDto?> DemoPaciente {get;set;}=_=>null;
+    [Parameter] public Func<int,List<CirugiaOperacionResumenDto>> DemoCirugias {get;set;}=_=>[];
+    [Parameter] public Func<int,int,PausaSeguridadDto> DemoCargar {get;set;}=(_,_)=>new();
+    [Parameter] public Action<PausaSeguridadDto> DemoGuardar {get;set;}=_=>{};
+    [Parameter] public EventCallback<int> DemoSeleccion {get;set;}
+    private IReadOnlyList<OrdenActivaResumenDto> ordenesActivas=>DemoOrdenes;
+    private List<CirugiaOperacionResumenDto> _cirugiasOrden=[];
+    private int _idCirugiaActiva,ordenInput,nhclInput,_ultimoOrden=-1;
+    private PacienteHeaderDto? paciente;
+    private PausaSeguridadDto pausaDto=new();
+    private bool guardando=false,cargandoInicial=false,soloLectura=false,_borradorRecuperado=false,_descartandoBorrador=false,esError=false;
+    private string mensajeAlerta="";
+    private static string Folio(int id)=>$"DEMO-{id:000}";
+    protected override void OnParametersSet(){if(_ultimoOrden!=IdOrden)Cargar(IdOrden);}
+    private void Cargar(int id)
+    {
+        _ultimoOrden=IdOrden=id;ordenInput=id;var o=DemoOrdenes.FirstOrDefault(x=>x.IdOrdenAtencion==id);
+        Nhcl=nhclInput=o?.Nhcl??0;paciente=Nhcl>0?DemoPaciente(Nhcl):null;if(paciente is not null)paciente.OrdenAtencionId=id;
+        _cirugiasOrden=DemoCirugias(id);_idCirugiaActiva=_cirugiasOrden.FirstOrDefault()?.IdCirugia??0;
+        pausaDto=DemoCargar(id,_idCirugiaActiva);mensajeAlerta="";
+    }
+    private async Task OnOrdenSelectChangedAsync(ChangeEventArgs e){if(int.TryParse(e.Value?.ToString(),out int id)){Cargar(id);await DemoSeleccion.InvokeAsync(id);}}
+    private async Task CargarPorInputAsync(){var o=DemoOrdenes.FirstOrDefault(x=>x.IdOrdenAtencion==ordenInput&&(nhclInput==0||x.Nhcl==nhclInput));if(o is null){esError=true;mensajeAlerta="No se encontró la orden quirúrgica.";return;}Cargar(o.IdOrdenAtencion);await DemoSeleccion.InvokeAsync(o.IdOrdenAtencion);}
+    private Task CambiarCirugiaActivaAsync(int id){_idCirugiaActiva=id;pausaDto=DemoCargar(IdOrden,id);return Task.CompletedTask;}
+    private Task GuardarBorradorAutoAsync()=>Task.CompletedTask;
+    private Task DescartarBorradorAsync(){pausaDto=DemoCargar(IdOrden,_idCirugiaActiva);_borradorRecuperado=false;return Task.CompletedTask;}
+    private Task GuardarPausaAsync(){if(paciente is null)return Task.CompletedTask;pausaDto.IdOrden=IdOrden;pausaDto.Nhcl=Nhcl;pausaDto.IdCirugia=_idCirugiaActiva;DemoGuardar(pausaDto);mensajeAlerta="Pausa de seguridad quirúrgica guardada correctamente.";esError=false;return Task.CompletedTask;}
+}
