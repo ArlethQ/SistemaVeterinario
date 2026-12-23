@@ -36,12 +36,13 @@ public interface IAdmisionFacturacionService
     Task<List<OrdenPacienteResumenDto>> ObtenerOrdenesPacienteAsync(int nhcl);
     Task<bool> PuedeConsultarOrdenAsync(int idOrden, int nhcl);
     Task<DateTime?> IniciarAtencionClinicaAsync(int idOrden, int nhcl, bool triaje);
+    Task<(int IdUsuario, string Nombre)?> ObtenerTomadorProcedimientoAsync(int idOrden);
     Task<List<ProcedimientoTriajeDto>> ObtenerProcedimientosTriajeAsync(int idOrden, int nhcl);
     Task<List<CatalogoOperativoDto>> ObtenerCatalogoProcedimientosTriajeAsync(int idOrden, int nhcl, int? idProducto = null);
     Task<bool> AgregarProcedimientoTriajeAsync(int idOrden, int nhcl, int idProducto, int cantidad, string observaciones, bool desdeHistorial, bool desdeSoap);
     Task<List<SelectorClinicoDto>> BuscarMascotasConOrdenesVisiblesAsync(string filtro);
     Task<List<OrdenAtencionResumenDto>> ObtenerColaClinicaAsync(bool triaje, int? idOrden = null);
-    Task<bool> PasarOrdenAEsperaAsync(int idOrden);
+    Task<bool> PasarOrdenAEsperaAsync(int idOrden, string origen = "cola");
     Task<bool> CambiarEstadoOrdenAsync(int idOrden, string nuevoEstado, string nuevaEtapa);
     Task<bool> CambiarAsignacionOrdenAsync(int idOrden, int idMedico, int idEspecialidad, int idUsuario);
     Task<bool> AnularOrdenAsync(int idOrden, int idUsuario);
@@ -55,7 +56,8 @@ public interface IAdmisionFacturacionService
     Task<List<CitaMedicaDto>> ObtenerCitasPorFechaAsync(DateTime fechaDesde, DateTime fechaHasta, int idMedico = 0, int? idLocalidad = null);
     Task<int> AgendarCitaAsync(CitaMedicaDto cita, int idUsuario);
     Task<bool> ActualizarEstadoCitaAsync(int idCita, string nuevoEstado);
-    Task<bool> ReagendarCitaAsync(int idCita, DateTime fecha, string hora, int idMedico, int idLocalidad, int idUsuario);
+    Task<bool> ReagendarCitaAsync(int idCita, DateTime fecha, string hora, int idMedico, int idLocalidad, int idUsuario, string? observacion = null, string? modalidad = null);
+    Task<bool> ActualizarDatosCitaAsync(int idCita, string? observacion, string? modalidad);
     Task<bool> CancelarCitaAsync(int idCita, string motivo, int idUsuario);
     Task<bool> BloquearHorarioMedicoAsync(int idMedico, DateTime fecha, string horaDesde, string horaHasta, int idLocalidad);
 
@@ -1526,7 +1528,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     ordenAten_hora, ordenAten_IdUsuario, ordenaten_IPOrigen, ordenAten_etapa,
                     ordenAten_Tipo, ordenAten_Despacho, ordenAten_turno, ordenAten_consultorio,
                     ordenAten_esProcedimiento, ordenAten_idEnfermero, ordenAten_triajeMedico,
-                    ordenAten_tipoConsulta, ordenAten_modalidad, idEmpresa
+                    ordenAten_tipoConsulta, ordenAten_modalidad, ordenAten_idCita, idEmpresa
                 )
                 VALUES (
                     @NombrePropietario, @IdCliente, @Nhcl, @IdMedico,
@@ -1534,7 +1536,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     @HoraOrden, @IdUsuario, @IpOrigen, @Etapa,
                     @TipoOrigen, @TipoDespacho, @TurnoCodigo, @Consultorio,
                     @EsProcedimiento, @IdEnfermero, @TriajeMedico,
-                    @TipoConsulta, @Modalidad, (SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id = @IdLocalidad)
+                    @TipoConsulta, @Modalidad, @IdCitaOrigen, (SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id = @IdLocalidad)
                 );
                 DECLARE @NuevaOrden INT = CAST(SCOPE_IDENTITY() AS INT);
                 INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa, idLocalidad)
@@ -1577,7 +1579,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 orden.EsProcedimiento,
                 orden.IdEnfermero,
                 orden.TriajeMedico,
-                orden.TipoConsulta
+                orden.TipoConsulta,
+                IdCitaOrigen = orden.IdCitaOrigen is > 0 ? orden.IdCitaOrigen : null
             });
 
             if (idNueva > 0)
@@ -1851,29 +1854,69 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             }) > 0;
     }
 
+    public async Task<(int IdUsuario, string Nombre)?> ObtenerTomadorProcedimientoAsync(int idOrden)
+    {
+        if (!_session.IsAuthenticated || idOrden <= 0) return null;
+        var row = await _db.QueryFirstOrDefaultAsync<(int IdUsuario, string Nombre)>($"""
+            SELECT TOP (1)
+                ISNULL(o.ordenAten_usuarioTomadoProcedimiento, 0) AS IdUsuario,
+                RTRIM(ISNULL(u.user_nombre, 'Otro usuario')) AS Nombre
+            FROM dbo.vt_ordenAtencion o WITH (NOLOCK)
+            LEFT JOIN dbo.vt_usuarios u WITH (NOLOCK) ON u.user_numero = o.ordenAten_usuarioTomadoProcedimiento
+            WHERE o.ordenAten_id = @IdOrden
+              AND o.ordenAten_usuarioTomadoProcedimiento IS NOT NULL
+              AND {AlcanceOrden};
+            """, new
+        {
+            IdOrden = idOrden,
+            Rol = _session.TipoUser,
+            VeTodasSucursales = EsRolSinRestriccionSucursal(_session.TipoUser) ? 1 : 0,
+            LocalidadSesion = _session.Localidad,
+            UsuarioSesion = _session.IdUser
+        });
+        return row.IdUsuario > 0 ? row : null;
+    }
+
     public async Task<DateTime?> IniciarAtencionClinicaAsync(int idOrden, int nhcl, bool triaje)
     {
         if (!_session.IsAuthenticated || idOrden <= 0 || nhcl <= 0)
             return null;
 
-        return await _db.ExecuteScalarAsync<DateTime?>($"""
+        bool esProcTomado = false;
+        var inicio = await _db.ExecuteScalarAsync<DateTime?>($"""
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;
             DECLARE @Inicio datetime, @Ahora datetime = DATEADD(hour, -5, SYSUTCDATETIME());
             UPDATE o SET ordenAten_estado = CASE WHEN o.ordenAten_estado = 'T' THEN 'T' ELSE 'E' END,
                 ordenAten_idEnfermero = CASE WHEN @Triaje = 1 AND @Rol NOT IN (1, 2) THEN @UsuarioSesion ELSE o.ordenAten_idEnfermero END,
+                ordenAten_usuarioTomadoProcedimiento = CASE
+                    WHEN @Triaje = 1 AND ISNULL(o.ordenAten_esProcedimiento, 0) = 1 AND o.ordenAten_usuarioTomadoProcedimiento IS NULL
+                        THEN @UsuarioSesion
+                    ELSE o.ordenAten_usuarioTomadoProcedimiento
+                END,
+                ordenAten_fechaTomadoProcedimiento = CASE
+                    WHEN @Triaje = 1 AND ISNULL(o.ordenAten_esProcedimiento, 0) = 1 AND o.ordenAten_fechaTomadoProcedimiento IS NULL
+                        THEN @Ahora
+                    ELSE o.ordenAten_fechaTomadoProcedimiento
+                END,
                 ordenAten_fechaenAtencion = CASE
                     WHEN ISNULL(o.ordenAten_estado, 'A') = 'A' OR o.ordenAten_fechaenAtencion IS NULL THEN @Ahora
                     WHEN @Triaje = 0 AND NOT EXISTS (SELECT 1 FROM vt_vitacora WHERE vit_detalle = @Marca) THEN @Ahora
                     ELSE o.ordenAten_fechaenAtencion
                 END
-            FROM vt_ordenAtencion o
+            FROM vt_ordenAtencion o WITH (UPDLOCK, HOLDLOCK)
             WHERE o.ordenAten_id = @IdOrden AND o.ordenAten_nhcl = @Nhcl
               AND (ISNULL(o.ordenAten_estado, 'A') IN ('A', 'E')
                 OR (@Triaje = 1 AND o.ordenAten_estado = 'T' AND EXISTS (
                     SELECT 1 FROM vt_vitacora v
                     WHERE v.vit_detalle = CONCAT('Ficha Médica SOAP guardada Orden #', o.ordenAten_id, ' NHCL #', o.ordenAten_nhcl))))
               AND {AlcanceOrden}
+              AND (
+                  @Triaje = 0
+                  OR ISNULL(o.ordenAten_esProcedimiento, 0) = 0
+                  OR o.ordenAten_usuarioTomadoProcedimiento IS NULL
+                  OR o.ordenAten_usuarioTomadoProcedimiento = @UsuarioSesion
+              )
               AND EXISTS (
                   SELECT 1 FROM vt_usuarios u
                   LEFT JOIN vt_tipos_usuarios t ON t.tipuser_numero = u.user_tipouser_numero
@@ -1896,11 +1939,11 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
                     IF @MedicoOrden > 0
                     BEGIN
-                        DECLARE @OtrasAbiertas TABLE (IdOrden int);
-                        UPDATE otra
-                        SET ordenAten_estado = 'A',
-                            ordenAten_fechaenAtencion = NULL
-                        OUTPUT inserted.ordenAten_id INTO @OtrasAbiertas(IdOrden)
+                        DECLARE @OtrasAbiertas TABLE (IdOrden int, IdLocalidad int, InicioPrevio datetime);
+                        INSERT INTO @OtrasAbiertas (IdOrden, IdLocalidad, InicioPrevio)
+                        SELECT otra.ordenAten_id,
+                               ISNULL(otra.ordenAten_idlocalidad, 0),
+                               (SELECT MIN(v.vit_idFechaMod) FROM vt_vitacora v WHERE v.vit_detalle = CONCAT('Inicio de consulta Orden #', otra.ordenAten_id))
                         FROM vt_ordenAtencion otra
                         WHERE otra.ordenAten_id <> @IdOrden
                           AND otra.ordenAten_idMedico = @MedicoOrden
@@ -1910,6 +1953,20 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
                         IF EXISTS (SELECT 1 FROM @OtrasAbiertas)
                         BEGIN
+                            UPDATE otra
+                            SET ordenAten_estado = 'A',
+                                ordenAten_fechaenAtencion = NULL
+                            FROM vt_ordenAtencion otra
+                            INNER JOIN @OtrasAbiertas oa ON oa.IdOrden = otra.ordenAten_id;
+
+                            INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa, idLocalidad)
+                            SELECT CONCAT('Orden devuelta a espera Orden #', oa.IdOrden, ' (auto al abrir otra, abierta ',
+                                          CASE WHEN oa.InicioPrevio IS NOT NULL AND @Ahora >= oa.InicioPrevio THEN DATEDIFF(second, oa.InicioPrevio, @Ahora) ELSE 0 END, 's)'),
+                                   @UsuarioSesion, @Ahora, '127.0.0.1', 'BlazorClient',
+                                   (SELECT idEmpresa FROM dbo.vt_usuarioContexto WHERE user_numero = @UsuarioSesion),
+                                   oa.IdLocalidad
+                            FROM @OtrasAbiertas oa;
+
                             DELETE v
                             FROM vt_vitacora v
                             INNER JOIN @OtrasAbiertas oa
@@ -1934,6 +1991,12 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     VALUES (@Marca, @UsuarioSesion, @Inicio, '127.0.0.1', 'BlazorClient',
                         (SELECT idEmpresa FROM dbo.vt_usuarioContexto WHERE user_numero = @UsuarioSesion),
                         (SELECT ordenAten_idlocalidad FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @IdOrden));
+
+                    IF @Triaje = 0
+                        INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa, idLocalidad)
+                        VALUES (CONCAT('Apertura de consulta Orden #', @IdOrden), @UsuarioSesion, @Inicio, '127.0.0.1', 'BlazorClient',
+                            (SELECT idEmpresa FROM dbo.vt_usuarioContexto WHERE user_numero = @UsuarioSesion),
+                            (SELECT ordenAten_idlocalidad FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @IdOrden));
                 END
 
                 IF @Triaje = 0 AND NOT EXISTS (SELECT 1 FROM vt_vitacora WHERE vit_detalle LIKE CONCAT('Tiempo en espera Orden #', @IdOrden, ':%'))
@@ -1989,6 +2052,20 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             LocalidadSesion = _session.Localidad,
             UsuarioSesion = _session.IdUser
         });
+
+        if (inicio.HasValue && triaje)
+        {
+            esProcTomado = await _db.ExecuteScalarAsync<bool>(
+                "SELECT CAST(CASE WHEN ISNULL(ordenAten_esProcedimiento, 0) = 1 AND ordenAten_usuarioTomadoProcedimiento = @U THEN 1 ELSE 0 END AS bit) FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @IdOrden;",
+                new { IdOrden = idOrden, U = _session.IdUser });
+            if (esProcTomado)
+            {
+                var nombreTomador = _session.CurrentUser?.NombreCompleto ?? _session.NombreUsuario ?? "Otro usuario";
+                _notificacionHub?.NotificarProcedimientoTomado(idOrden, _session.IdUser, nombreTomador);
+                _notificacionHub?.NotificarCambio(null);
+            }
+        }
+        return inicio;
     }
 
     public async Task<List<CatalogoOperativoDto>> ObtenerCatalogoProcedimientosTriajeAsync(int idOrden, int nhcl, int? idProducto = null)
@@ -2209,7 +2286,10 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                                   AND (@Rol <> 2 OR o.ordenAten_idMedico = @Usuario))
                              OR (@Triaje = 1 AND (
                                   ISNULL(o.ordenAten_estado, 'A') IN ('A', 'E')
-                                  OR (o.ordenAten_estado = 'T' AND o.ordenAten_fecha >= @Hoy)))
+                                  OR (o.ordenAten_estado = 'T' AND o.ordenAten_fecha >= @Hoy))
+                                  AND (ISNULL(o.ordenAten_esProcedimiento, 0) = 0
+                                       OR o.ordenAten_usuarioTomadoProcedimiento IS NULL
+                                       OR o.ordenAten_usuarioTomadoProcedimiento = @Usuario)))
                         )))
                   AND {AlcanceOrden}
                 ORDER BY o.ordenAten_id DESC
@@ -2312,25 +2392,64 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         })).ToList();
     }
 
-    public async Task<bool> PasarOrdenAEsperaAsync(int idOrden)
+    public async Task<bool> PasarOrdenAEsperaAsync(int idOrden, string origen = "cola")
     {
         if (!await PuedeConsultarOrdenAsync(idOrden, 0)) return false;
 
+        bool esRecepcion = string.Equals(origen, "recepcion", StringComparison.OrdinalIgnoreCase);
         int rows = await _db.ExecuteAsync(@"
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;
+            DECLARE @EstadoPrevio varchar(5) = '', @IdLocalidad int = 0, @EsProc bit = 0;
+            DECLARE @InicioPrevio datetime = NULL, @Ahora datetime = DATEADD(hour, -5, SYSUTCDATETIME());
+
+            SELECT @EstadoPrevio = ISNULL(NULLIF(RTRIM(ordenAten_estado), ''), 'A'),
+                   @IdLocalidad = ISNULL(ordenAten_idlocalidad, 0),
+                   @EsProc = CAST(ISNULL(ordenAten_esProcedimiento, 0) AS bit)
+            FROM vt_ordenAtencion WITH (UPDLOCK, HOLDLOCK)
+            WHERE ordenAten_id = @IdOrden;
+
+            SELECT @InicioPrevio = MIN(vit_idFechaMod)
+            FROM vt_vitacora
+            WHERE vit_detalle = CONCAT('Inicio de consulta Orden #', @IdOrden);
+
             UPDATE vt_ordenAtencion
             SET ordenAten_estado = 'A',
-                ordenAten_fechaenAtencion = NULL
+                ordenAten_fechaenAtencion = NULL,
+                ordenAten_usuarioTomadoProcedimiento = CASE WHEN ISNULL(ordenAten_esProcedimiento, 0) = 1 THEN NULL ELSE ordenAten_usuarioTomadoProcedimiento END,
+                ordenAten_fechaTomadoProcedimiento = CASE WHEN ISNULL(ordenAten_esProcedimiento, 0) = 1 THEN NULL ELSE ordenAten_fechaTomadoProcedimiento END
             WHERE ordenAten_id = @IdOrden
               AND ISNULL(ordenAten_estado, 'A') NOT IN ('I', 'X', 'N');
+
+            DECLARE @Actualizadas int = @@ROWCOUNT;
+            IF @Actualizadas > 0 AND (@EstadoPrevio IN ('E', 'T') OR @InicioPrevio IS NOT NULL)
+            BEGIN
+                DECLARE @SegAbierta int = CASE WHEN @InicioPrevio IS NOT NULL AND @Ahora >= @InicioPrevio THEN DATEDIFF(second, @InicioPrevio, @Ahora) ELSE 0 END;
+                DECLARE @MotivoFinal varchar(40) = CASE
+                    WHEN @EsRecepcion = 1 AND @EstadoPrevio = 'T' THEN 'reapertura'
+                    WHEN @EsRecepcion = 1 THEN 'recepción'
+                    ELSE 'manual'
+                END;
+
+                INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa, idLocalidad)
+                VALUES (
+                    CONCAT('Orden devuelta a espera Orden #', @IdOrden, ' (', @MotivoFinal, ', abierta ', @SegAbierta, 's)'),
+                    @UsuarioSesion, @Ahora, '127.0.0.1', 'BlazorClient',
+                    (SELECT idEmpresa FROM dbo.vt_usuarioContexto WHERE user_numero = @UsuarioSesion),
+                    @IdLocalidad
+                );
+            END
 
             DELETE FROM vt_vitacora
             WHERE vit_detalle = CONCAT('Inicio de consulta Orden #', @IdOrden)
                OR vit_detalle = CONCAT(@PrefijoRecepcion, @IdOrden)
                OR vit_detalle LIKE CONCAT('Tiempo en espera Orden #', @IdOrden, ':%');
             COMMIT TRANSACTION;",
-            new { IdOrden = idOrden, PrefijoRecepcion });
+            new { IdOrden = idOrden, PrefijoRecepcion, EsRecepcion = esRecepcion ? 1 : 0, UsuarioSesion = _session.IdUser });
+
+        if (rows > 0)
+            _notificacionHub?.NotificarCambio(null);
+
         return rows > 0;
     }
 
@@ -2344,8 +2463,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 UPDATE vt_ordenAtencion 
                 SET ordenAten_estado = @Estado, 
                     ordenAten_etapa = @Etapa,
-                    ordenAten_fechaenAtencion = CASE WHEN @Estado = 'E' THEN GETDATE() ELSE ordenAten_fechaenAtencion END,
-                    ordenAten_fechaProcesado = CASE WHEN @Estado = 'T' THEN GETDATE() ELSE ordenAten_fechaProcesado END
+                    ordenAten_fechaenAtencion = CASE WHEN @Estado = 'E' THEN DATEADD(hour, -5, SYSUTCDATETIME()) ELSE ordenAten_fechaenAtencion END,
+                    ordenAten_fechaProcesado = CASE WHEN @Estado = 'T' THEN DATEADD(hour, -5, SYSUTCDATETIME()) ELSE ordenAten_fechaProcesado END
                 WHERE ordenAten_id = @IdOrden
                   AND (@Estado <> 'T' OR (
                       ISNULL(ordenAten_estado, 'A') IN ('A', 'E')
@@ -2945,7 +3064,24 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         }
     }
 
-    public async Task<bool> ReagendarCitaAsync(int idCita, DateTime fecha, string hora, int idMedico, int idLocalidad, int idUsuario)
+    /// <summary>Cambia el motivo o la modalidad sin mover el turno ni su estado. Los valores nulos no se tocan.</summary>
+    public async Task<bool> ActualizarDatosCitaAsync(int idCita, string? observacion, string? modalidad)
+    {
+        if (!_session.IsAuthenticated || idCita <= 0 || (observacion is null && modalidad is null)) return false;
+        var columnas = await ObtenerColumnasTablaAsync("vt_citas");
+        var cambios = new List<string>();
+        if (observacion is not null) cambios.Add("ci_observacion=@Observacion");
+        if (modalidad is not null) cambios.Add("ci_modalidad=@Modalidad");
+        if (columnas.Contains("ci_HoraModificacion")) cambios.Add("ci_HoraModificacion=GETDATE()");
+        return await _db.ExecuteAsync($@"
+            UPDATE vt_citas SET {string.Join(',', cambios)}
+            WHERE ci_id=@IdCita AND ISNULL(ci_estado,'A')='A'
+              AND ISNULL(ci_estadocita,'N') NOT IN ('A','X')
+              AND ISNULL(ci_estadocita,'N') NOT LIKE 'ATEND%' AND ISNULL(ci_estadocita,'N') NOT LIKE 'CANCEL%'{PermisoEditarCita}",
+            new { IdCita = idCita, Observacion = observacion, Modalidad = modalidad, MedicoDestino = (int?)null, UsuarioSesion = _session.IdUser, AgendaCompleta = await PuedeVerAgendaCompletaAsync(), EsAdmin = EsRolSinRestriccionSucursal(_session.TipoUser) }) > 0;
+    }
+
+    public async Task<bool> ReagendarCitaAsync(int idCita, DateTime fecha, string hora, int idMedico, int idLocalidad, int idUsuario, string? observacion = null, string? modalidad = null)
     {
         if (_session.IdUser != idUsuario || !await PuedeUsarSucursalAgendaAsync(idLocalidad) ||
             (idMedico != _session.IdUser && !await PuedeVerAgendaCompletaAsync()))
@@ -2962,6 +3098,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         var adicionales = new List<string> { "ci_estadocita='N'" };
         if (columnas.Contains("ci_HoraModificacion")) adicionales.Add("ci_HoraModificacion=GETDATE()");
         if (columnas.Contains("ci_usuarioPrincipal")) adicionales.Add("ci_usuarioPrincipal=@IdUsuario");
+        if (observacion is not null) adicionales.Add("ci_observacion=@Observacion");
+        if (modalidad is not null) adicionales.Add("ci_modalidad=@Modalidad");
         string extra = "," + string.Join(',', adicionales);
         await CitaCorreoAutomatico.AsegurarEsquemaAsync(_db);
         int rows = await _db.ExecuteScalarAsync<int>($@"
@@ -2977,7 +3115,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             END;
             COMMIT TRANSACTION;
             SELECT @Filas;",
-            new { IdCita = idCita, Fecha = fecha.Date, Hora = horaNormalizada, IdMedico = idMedico, IdLocalidad = idLocalidad, IdUsuario = idUsuario, MedicoDestino = idMedico, UsuarioSesion = _session.IdUser, AgendaCompleta = await PuedeVerAgendaCompletaAsync(), EsAdmin = EsRolSinRestriccionSucursal(_session.TipoUser) });
+            new { IdCita = idCita, Fecha = fecha.Date, Hora = horaNormalizada, IdMedico = idMedico, IdLocalidad = idLocalidad, IdUsuario = idUsuario, Observacion = observacion, Modalidad = modalidad, MedicoDestino = idMedico, UsuarioSesion = _session.IdUser, AgendaCompleta = await PuedeVerAgendaCompletaAsync(), EsAdmin = EsRolSinRestriccionSucursal(_session.TipoUser) });
         if (rows <= 0) return false;
 
         var confirmacion = await _db.QueryFirstOrDefaultAsync<CitaMedicaDto>(@"

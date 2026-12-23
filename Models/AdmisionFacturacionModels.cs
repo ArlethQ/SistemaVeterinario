@@ -177,6 +177,7 @@ public class NuevaOrdenAtencionDto
 
     public int TipoConsulta { get; set; } = 1; // 1=Consulta General, 2=Especialidad, 3=Cirugía Programada, 4=Control / Revisión, 5=Imagen / Ecografía
     public string Modalidad { get; set; } = "PRESENCIAL"; // PRESENCIAL, ONLINE, DOMICILIO
+    public int? IdCitaOrigen { get; set; }
 
     public int IdEspecialidad { get; set; }
 

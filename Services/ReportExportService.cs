@@ -68,6 +68,8 @@ public interface IReportExportService
     Task<byte[]> GenerarReporteTiemposResumenPdfAsync(ReporteTiemposResultadoDto datos, DateTime desde, DateTime hasta, string sucursalTexto, string? profesionalTexto = null);
     Task<byte[]> GenerarReporteTiemposSeccionPdfAsync(ResumenEtapaDto seccion, IReadOnlyList<(OrdenTiempoInternoDto Orden, DateTime? Inicio, DateTime? Fin, TimeSpan Duracion, bool EnCurso, string Responsable)> filas, DateTime desde, DateTime hasta, string sucursalTexto);
     Task<byte[]> GenerarReporteTiemposProfesionalPdfAsync(ResumenProfesionalDto profesional, IReadOnlyList<OrdenTiempoInternoDto> ordenes, DateTime desde, DateTime hasta, string sucursalTexto);
+    Task<byte[]> GenerarReporteRendimientoGlobalPdfAsync(ReporteTiemposResultadoDto datos, DateTime desde, DateTime hasta, string sucursalTexto, bool excluirAtipicas);
+    Task<byte[]> GenerarReporteRendimientoProfesionalPdfAsync(RendimientoProfesionalExtensoDto profesional, ReporteTiemposResultadoDto datos, DateTime desde, DateTime hasta, string sucursalTexto);
     Task<byte[]> GenerarReporteTiemposOrdenPdfAsync(OrdenTiempoInternoDto orden);
 }
 
@@ -4308,6 +4310,307 @@ public class ReportExportService : IReportExportService
         })).GeneratePdf();
     }
 
+    public async Task<byte[]> GenerarReporteRendimientoGlobalPdfAsync(
+        ReporteTiemposResultadoDto datos, DateTime desde, DateTime hasta, string sucursalTexto, bool excluirAtipicas)
+    {
+        var identidad = await _identidad.ObtenerAsync();
+        var idsOrdenes = datos.IntervencionesTerceros.Select(x => ("ORDEN", (int?)x.IdOrden))
+            .Concat(datos.DevolucionesAEspera.Select(x => ("ORDEN", (int?)x.IdOrden)));
+        var Numero = await ResolverFoliosAsync(idsOrdenes);
+
+        return Document.Create(doc => doc.Page(page =>
+        {
+            page.Size(PageSizes.A4.Landscape());
+            page.Margin(22);
+            page.DefaultTextStyle(x => x.FontSize(7.6f));
+
+            page.Header().Column(col =>
+            {
+                AgregarIdentidad(col, identidad);
+                col.Item().Text("REPORTE EXTENSO DE RENDIMIENTO MÉDICO Y AUDITORÍA DE AUTORÍA")
+                    .Bold().FontSize(13).FontColor(Colors.Blue.Darken3);
+                col.Item().Text($"Período: {desde:dd/MM/yyyy} al {hasta:dd/MM/yyyy} · Sucursal: {sucursalTexto} · Atípicas (>2h): {(excluirAtipicas ? "Excluidas del promedio" : "Incluidas")}")
+                    .FontSize(8.2f).FontColor(Colors.Grey.Darken2);
+            });
+
+            page.Content().PaddingTop(10).Column(col =>
+            {
+                col.Spacing(8);
+
+                col.Item().Background("#F8FAFC").Border(0.75f).BorderColor("#CBD5E1").Padding(7).Row(row =>
+                {
+                    row.RelativeItem().Text(t => { t.Span("Prom. Anamnesis propia: ").Bold(); t.Span(FormatearDuracionPdf(datos.PromedioGlobalAnamnesisPropia)); });
+                    row.RelativeItem().Text(t => { t.Span("Mediana: ").Bold(); t.Span(FormatearDuracionPdf(datos.MedianaGlobalAnamnesisPropia)); });
+                    row.RelativeItem().Text(t => { t.Span("Cirugías individuales: ").Bold(); t.Span(datos.TotalCirugiasIndividuales.ToString()); });
+                    row.RelativeItem().Text(t => { t.Span("Interv. 3ros/admins: ").Bold(); t.Span(datos.TotalIntervencionesTerceros.ToString()); });
+                    row.RelativeItem().Text(t => { t.Span("Dev. a espera: ").Bold(); t.Span(datos.TotalDevolucionesAEspera.ToString()); });
+                });
+
+                col.Item().Text("Resumen por Profesional").Bold().FontSize(9.5f).FontColor(Colors.Blue.Darken3);
+                col.Item().Table(table =>
+                {
+                    table.ColumnsDefinition(c =>
+                    {
+                        c.RelativeColumn(1.6f);
+                        c.RelativeColumn(0.9f);
+                        c.ConstantColumn(44);
+                        c.ConstantColumn(44);
+                        c.ConstantColumn(44);
+                        c.ConstantColumn(62);
+                        c.ConstantColumn(48);
+                        c.ConstantColumn(44);
+                        c.ConstantColumn(50);
+                        c.ConstantColumn(42);
+                        c.ConstantColumn(50);
+                    });
+                    table.Header(h =>
+                    {
+                        foreach (var titulo in new[] { "Profesional", "Rol", "Propias", "Interv.", "Ajenas", "Prom. Anam.", "Mediana", "Cirugías", "Prom. Cir.", "Procs.", "Ap./Dev." })
+                            h.Cell().Background(Colors.Blue.Lighten4).Padding(3.5f).Text(titulo).Bold().FontSize(7.0f);
+                    });
+                    var idx = 0;
+                    foreach (var p in datos.RendimientoMedicos)
+                    {
+                        var bg = idx++ % 2 == 1 ? "#F8FAFC" : "#FFFFFF";
+                        var usaAjenas = p.AnamnesisPropias == 0 && p.AnamnesisEjecutadas > 0;
+                        var prom = usaAjenas
+                            ? (excluirAtipicas ? p.PromedioAnamnesisEjecutadaSinAtipicas : p.PromedioAnamnesisEjecutada)
+                            : (excluirAtipicas ? p.PromedioAnamnesisSinAtipicas : p.PromedioAnamnesisPropia);
+                        var med = usaAjenas ? p.MedianaAnamnesisEjecutada : p.MedianaAnamnesisPropia;
+                        var vals = new[]
+                        {
+                            $"{p.Profesional}\n{p.Especialidad}",
+                            p.Rol,
+                            p.AnamnesisPropias.ToString(),
+                            p.AnamnesisIntervenidasPorTercero.ToString(),
+                            p.AnamnesisDeOtrosAtendidas.ToString(),
+                            usaAjenas ? $"{FormatearDuracionPdf(prom)} (aj.)" : FormatearDuracionPdf(prom),
+                            FormatearDuracionPdf(med),
+                            p.CirugiasComoPrincipal.ToString(),
+                            FormatearDuracionPdf(p.PromedioCirugia),
+                            p.ProcedimientosAtendidos.ToString(),
+                            $"{p.VecesAbrioConsultas}/{p.VecesDevolvioAEspera}"
+                        };
+                        foreach (var v in vals)
+                            table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(3.5f).Text(v);
+                    }
+                });
+
+                if (datos.IntervencionesTerceros.Count > 0)
+                {
+                    col.Item().PaddingTop(6).Text($"Intervenciones de Administradores / Terceros ({datos.IntervencionesTerceros.Count})").Bold().FontSize(9.5f).FontColor(Colors.Orange.Darken3);
+                    col.Item().Table(table =>
+                    {
+                        table.ColumnsDefinition(c =>
+                        {
+                            c.ConstantColumn(62);
+                            c.ConstantColumn(52);
+                            c.RelativeColumn(1.1f);
+                            c.RelativeColumn(1.2f);
+                            c.RelativeColumn(1.3f);
+                            c.ConstantColumn(68);
+                            c.ConstantColumn(55);
+                        });
+                        table.Header(h =>
+                        {
+                            foreach (var titulo in new[] { "Módulo", "Orden", "Paciente", "Asignado a", "Intervino (Rol)", "Acción", "Duración" })
+                                h.Cell().Background(Colors.Orange.Lighten4).Padding(3.5f).Text(titulo).Bold().FontSize(7.2f);
+                        });
+                        var idx = 0;
+                        foreach (var it in datos.IntervencionesTerceros.Take(100))
+                        {
+                            var bg = idx++ % 2 == 1 ? "#FFFBEB" : "#FFFFFF";
+                            var vals = new[]
+                            {
+                                it.Modulo,
+                                it.IdCirugia is > 0 ? $"#{Numero("ORDEN", it.IdOrden)}\n(Cir #{it.IdCirugia})" : $"#{Numero("ORDEN", it.IdOrden)}",
+                                it.Paciente,
+                                it.ProfesionalAsignado,
+                                $"{it.UsuarioInterviniente} ({it.RolInterviniente})",
+                                it.Accion,
+                                FormatearDuracionPdf(it.Duracion)
+                            };
+                            foreach (var v in vals)
+                                table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(3f).Text(v);
+                        }
+                    });
+                }
+
+                if (datos.DevolucionesAEspera.Count > 0)
+                {
+                    col.Item().PaddingTop(6).Text($"Devoluciones a espera ({datos.DevolucionesAEspera.Count})").Bold().FontSize(9.5f).FontColor(Colors.Red.Darken3);
+                    col.Item().Table(table =>
+                    {
+                        table.ColumnsDefinition(c =>
+                        {
+                            c.ConstantColumn(50);
+                            c.RelativeColumn(1.1f);
+                            c.RelativeColumn(1.1f);
+                            c.RelativeColumn(1.2f);
+                            c.ConstantColumn(80);
+                            c.ConstantColumn(55);
+                            c.ConstantColumn(78);
+                        });
+                        table.Header(h =>
+                        {
+                            foreach (var titulo in new[] { "Orden", "Paciente", "Asignado", "Devolvió (Rol)", "Origen", "Abierta", "Fecha" })
+                                h.Cell().Background(Colors.Red.Lighten4).Padding(3.5f).Text(titulo).Bold().FontSize(7.2f);
+                        });
+                        var idx = 0;
+                        foreach (var d in datos.DevolucionesAEspera.Take(80))
+                        {
+                            var bg = idx++ % 2 == 1 ? "#FEF2F2" : "#FFFFFF";
+                            var vals = new[]
+                            {
+                                $"#{Numero("ORDEN", d.IdOrden)}",
+                                d.Paciente,
+                                d.MedicoAsignado,
+                                $"{d.Usuario} ({d.RolUsuario})",
+                                d.Origen,
+                                FormatearDuracionPdf(d.DuracionAntesDeDevolver),
+                                d.Fecha?.ToString("dd/MM/yyyy HH:mm") ?? "—"
+                            };
+                            foreach (var v in vals)
+                                table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(3f).Text(v);
+                        }
+                    });
+                }
+            });
+
+            ComponerFooterTiempos(page);
+        })).GeneratePdf();
+    }
+
+    public async Task<byte[]> GenerarReporteRendimientoProfesionalPdfAsync(
+        RendimientoProfesionalExtensoDto p, ReporteTiemposResultadoDto datos, DateTime desde, DateTime hasta, string sucursalTexto)
+    {
+        var identidad = await _identidad.ObtenerAsync();
+        var anam = datos.DetalleAnamnesis.Where(a => a.IdMedicoAsignado == p.IdUsuario || a.IdUsuarioAbrio == p.IdUsuario || a.IdUsuarioCerro == p.IdUsuario).ToList();
+        var cirs = datos.DetalleCirugias.Where(c => c.IdCirujanoPrincipal == p.IdUsuario || c.IdAnestesiologo == p.IdUsuario || c.IdUsuarioInicio == p.IdUsuario || c.IdUsuarioFin == p.IdUsuario).ToList();
+        var Numero = await ResolverFoliosAsync(
+            anam.Select(x => ("ORDEN", (int?)x.IdOrden))
+                .Concat(cirs.Select(x => ("ORDEN", (int?)x.IdOrden))));
+        var usaAjenas = p.AnamnesisPropias == 0 && p.AnamnesisEjecutadas > 0;
+        var promPdf = usaAjenas ? p.PromedioAnamnesisEjecutadaSinAtipicas : p.PromedioAnamnesisSinAtipicas;
+        var medPdf = usaAjenas ? p.MedianaAnamnesisEjecutada : p.MedianaAnamnesisPropia;
+
+        return Document.Create(doc => doc.Page(page =>
+        {
+            page.Size(PageSizes.A4.Landscape());
+            page.Margin(22);
+            page.DefaultTextStyle(x => x.FontSize(7.6f));
+
+            page.Header().Column(col =>
+            {
+                AgregarIdentidad(col, identidad);
+                col.Item().Text($"EXPEDIENTE DE RENDIMIENTO — {p.Profesional.ToUpperInvariant()} ({p.Rol})")
+                    .Bold().FontSize(13).FontColor(Colors.Blue.Darken3);
+                col.Item().Text($"Especialidad: {p.Especialidad} · Período: {desde:dd/MM/yyyy} al {hasta:dd/MM/yyyy} · Sucursal: {sucursalTexto}")
+                    .FontSize(8.2f).FontColor(Colors.Grey.Darken2);
+            });
+
+            page.Content().PaddingTop(10).Column(col =>
+            {
+                col.Spacing(8);
+                col.Item().Background("#F8FAFC").Border(0.75f).BorderColor("#CBD5E1").Padding(7).Row(row =>
+                {
+                    row.RelativeItem().Text(t => { t.Span("Atendidas: ").Bold(); t.Span($"{p.AnamnesisEjecutadas} ({p.AnamnesisPropias} prop. · {p.AnamnesisDeOtrosAtendidas} aj.)"); });
+                    row.RelativeItem().Text(t => { t.Span("Prom. (sin atípicas): ").Bold(); t.Span(usaAjenas ? $"{FormatearDuracionPdf(promPdf)} (aj.)" : FormatearDuracionPdf(promPdf)); });
+                    row.RelativeItem().Text(t => { t.Span("Mediana: ").Bold(); t.Span(FormatearDuracionPdf(medPdf)); });
+                    row.RelativeItem().Text(t => { t.Span("Interv. por 3ro: ").Bold(); t.Span(p.AnamnesisIntervenidasPorTercero.ToString()); });
+                    row.RelativeItem().Text(t => { t.Span("Ap. / Dev. espera: ").Bold(); t.Span($"{p.VecesAbrioConsultas} / {p.VecesDevolvioAEspera}"); });
+                    row.RelativeItem().Text(t => { t.Span("Cirugías: ").Bold(); t.Span($"{p.CirugiasComoPrincipal} (Prom. {FormatearDuracionPdf(p.PromedioCirugia)})"); });
+                });
+
+                if (anam.Count > 0)
+                {
+                    col.Item().Text($"Anamnesis / Consultas ({anam.Count})").Bold().FontSize(9.5f).FontColor(Colors.Blue.Darken3);
+                    col.Item().Table(table =>
+                    {
+                        table.ColumnsDefinition(c =>
+                        {
+                            c.ConstantColumn(50);
+                            c.RelativeColumn(1f);
+                            c.RelativeColumn(1f);
+                            c.RelativeColumn(1.2f);
+                            c.RelativeColumn(1.2f);
+                            c.ConstantColumn(78);
+                            c.ConstantColumn(48);
+                            c.ConstantColumn(42);
+                            c.RelativeColumn(1.1f);
+                        });
+                        table.Header(h =>
+                        {
+                            foreach (var titulo in new[] { "Orden", "Paciente", "Asignado a", "Abrió (Rol)", "Guardó (Rol)", "Inicio → Fin", "Duración", "Ap./Dv.", "Autoría" })
+                                h.Cell().Background(Colors.Blue.Lighten4).Padding(3.5f).Text(titulo).Bold().FontSize(7.0f);
+                        });
+                        var idx = 0;
+                        foreach (var a in anam.Take(120))
+                        {
+                            var bg = a.TipoAutoria == "Propia" ? (idx++ % 2 == 1 ? "#F8FAFC" : "#FFFFFF") : "#FFFBEB";
+                            var rango = $"{a.InicioApertura?.ToString("dd/MM HH:mm") ?? "—"} → {(a.EnCurso ? "En curso" : (a.FinGuardado?.ToString("HH:mm") ?? "—"))}";
+                            var vals = new[]
+                            {
+                                $"#{Numero("ORDEN", a.IdOrden)}",
+                                a.Paciente,
+                                a.MedicoAsignado,
+                                string.IsNullOrWhiteSpace(a.UsuarioAbrio) ? "—" : $"{a.UsuarioAbrio} ({a.RolUsuarioAbrio})",
+                                string.IsNullOrWhiteSpace(a.UsuarioCerro) ? "—" : $"{a.UsuarioCerro} ({a.RolUsuarioCerro})",
+                                rango,
+                                FormatearDuracionPdf(a.DuracionReal),
+                                $"{a.VecesAbierta}/{a.VecesDevueltaAEspera}",
+                                a.EsAtipica ? $"{a.TipoAutoria} [>2h]" : a.TipoAutoria
+                            };
+                            foreach (var v in vals)
+                                table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(3f).Text(v);
+                        }
+                    });
+                }
+
+                if (cirs.Count > 0)
+                {
+                    col.Item().PaddingTop(6).Text($"Cirugías individuales ({cirs.Count})").Bold().FontSize(9.5f).FontColor(Colors.Blue.Darken3);
+                    col.Item().Table(table =>
+                    {
+                        table.ColumnsDefinition(c =>
+                        {
+                            c.ConstantColumn(58);
+                            c.RelativeColumn(1.4f);
+                            c.RelativeColumn(1f);
+                            c.RelativeColumn(1f);
+                            c.RelativeColumn(1.2f);
+                            c.ConstantColumn(55);
+                        });
+                        table.Header(h =>
+                        {
+                            foreach (var titulo in new[] { "Orden / Cir.", "Procedimiento", "Paciente", "Cirujano", "Inició / Finalizó", "Duración" })
+                                h.Cell().Background(Colors.Blue.Lighten4).Padding(3.5f).Text(titulo).Bold().FontSize(7.1f);
+                        });
+                        var idx = 0;
+                        foreach (var cItem in cirs.Take(80))
+                        {
+                            var bg = cItem.IntervenidaPorTercero ? "#FFFBEB" : (idx++ % 2 == 1 ? "#F8FAFC" : "#FFFFFF");
+                            var ctrl = $"{(string.IsNullOrWhiteSpace(cItem.UsuarioInicio) ? "—" : cItem.UsuarioInicio)} / {(string.IsNullOrWhiteSpace(cItem.UsuarioFin) ? "—" : cItem.UsuarioFin)}";
+                            var vals = new[]
+                            {
+                                $"#{Numero("ORDEN", cItem.IdOrden)}\nCir #{cItem.IdCirugia}",
+                                cItem.Procedimiento,
+                                cItem.Paciente,
+                                cItem.CirujanoPrincipal,
+                                ctrl,
+                                FormatearDuracionPdf(cItem.Duracion)
+                            };
+                            foreach (var v in vals)
+                                table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(3f).Text(v);
+                        }
+                    });
+                }
+            });
+
+            ComponerFooterTiempos(page);
+        })).GeneratePdf();
+    }
+
     public async Task<byte[]> GenerarReporteTiemposOrdenPdfAsync(OrdenTiempoInternoDto orden)
     {
         var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", orden.IdOrden), ("NHCL", orden.Nhcl) });
@@ -4350,6 +4653,47 @@ public class ReportExportService : IReportExportService
                         r.RelativeItem().Text(t => { t.Span("Tiempo total: ").Bold(); t.Span(FormatearDuracionPdf(orden.TiempoTotal)); });
                         r.RelativeItem().Text(t => { t.Span("Mayor demora: ").Bold(); t.Span($"{orden.EtapaMayorDemora} ({FormatearDuracionPdf(orden.DuracionMayorDemora)})"); });
                     });
+                    info.Item().PaddingTop(4).LineHorizontal(0.5f).LineColor("#CBD5E1");
+                    info.Item().PaddingTop(3).Text("Cadena de responsables y auditoría").Bold().FontSize(8.2f).FontColor(Colors.Blue.Darken3);
+                    info.Item().Row(r =>
+                    {
+                        r.RelativeItem().Text(t => { t.Span("Creó cita: ").Bold(); t.Span(string.IsNullOrWhiteSpace(orden.UsuarioCreoCita) ? "Sin cita vinculada" : $"{orden.UsuarioCreoCita} ({orden.RolUsuarioCreoCita})"); });
+                        r.RelativeItem().Text(t => { t.Span("Creó orden: ").Bold(); t.Span(string.IsNullOrWhiteSpace(orden.UsuarioCreoOrden) ? "—" : $"{orden.UsuarioCreoOrden} ({orden.RolUsuarioCreoOrden})"); });
+                    });
+                    if (!orden.EsProcedimiento)
+                    {
+                        info.Item().Row(r =>
+                        {
+                            r.RelativeItem().Text(t => { t.Span("Abrió anamnesis: ").Bold(); t.Span(string.IsNullOrWhiteSpace(orden.UsuarioAbrioConsulta) ? "—" : $"{orden.UsuarioAbrioConsulta} ({orden.RolUsuarioAbrioConsulta})"); });
+                            r.RelativeItem().Text(t => { t.Span("Guardó anamnesis: ").Bold(); t.Span(string.IsNullOrWhiteSpace(orden.UsuarioCerroConsulta) ? "—" : $"{orden.UsuarioCerroConsulta} ({orden.RolUsuarioCerroConsulta})"); });
+                        });
+                        info.Item().Text(t => { t.Span("Aperturas consulta: ").Bold(); t.Span($"{orden.VecesAbiertaConsulta} · Devuelta a espera: {orden.VecesDevueltaAEspera}"); });
+                        var devsOrd = orden.EventosEspera.Where(e => e.Tipo == "Devuelta a espera").ToList();
+                        if (devsOrd.Count > 0)
+                        {
+                            foreach (var dv in devsOrd.Take(5))
+                            {
+                                info.Item().Text($"• Devuelta ({dv.Origen}) por {dv.Usuario} ({dv.RolUsuario}) el {dv.Fecha:dd/MM HH:mm} tras {FormatearDuracionPdf(dv.DuracionAntesDeDevolver)}")
+                                    .FontSize(7.6f).FontColor(Colors.Red.Darken2);
+                            }
+                        }
+                        if (orden.TipoAutoriaConsulta is "AbiertaPorTercero" or "CerradaPorTercero" or "AtendidaPorTercero")
+                        {
+                            info.Item().Text(t => { t.Span("Aviso de autoría: ").Bold().FontColor(Colors.Orange.Darken3); t.Span(orden.DetalleAutoriaConsulta).FontColor(Colors.Orange.Darken3); });
+                        }
+                    }
+                    else
+                    {
+                        info.Item().Text(t => { t.Span("Tomó procedimiento: ").Bold(); t.Span(string.IsNullOrWhiteSpace(orden.UsuarioTomoProcedimiento) ? "—" : $"{orden.UsuarioTomoProcedimiento} ({orden.RolUsuarioTomoProcedimiento})"); });
+                    }
+                    if (!string.IsNullOrWhiteSpace(orden.UsuarioIngresoHosp) || !string.IsNullOrWhiteSpace(orden.UsuarioAlta))
+                    {
+                        info.Item().Row(r =>
+                        {
+                            r.RelativeItem().Text(t => { t.Span("Ingresó hospitalización: ").Bold(); t.Span(string.IsNullOrWhiteSpace(orden.UsuarioIngresoHosp) ? "—" : orden.UsuarioIngresoHosp); });
+                            r.RelativeItem().Text(t => { t.Span("Emitió alta: ").Bold(); t.Span(string.IsNullOrWhiteSpace(orden.UsuarioAlta) ? "—" : orden.UsuarioAlta); });
+                        });
+                    }
                 });
 
                 col.Item().Text("Detalle de secciones recorridas").Bold().FontSize(10).FontColor(Colors.Blue.Darken3);

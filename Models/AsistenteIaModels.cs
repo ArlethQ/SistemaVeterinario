@@ -39,7 +39,11 @@ public sealed class AccionPendienteIaDto
     public string Resumen { get; set; } = string.Empty;
     public List<CampoAccionIaDto> Campos { get; set; } = [];
     public string PayloadJson { get; set; } = string.Empty;
-    public string Estado { get; set; } = "PENDIENTE"; // PENDIENTE | CONFIRMADA | CANCELADA | ERROR
+    public string Estado { get; set; } = "PENDIENTE"; // PENDIENTE | PROCESANDO | CONFIRMADA | CANCELADA | REEMPLAZADA | ERROR
+    /// <summary>Identifica qué se va a cambiar. Una tarjeta nueva con la misma clave reemplaza a la anterior sin confirmar.</summary>
+    public string Clave { get; set; } = string.Empty;
+    /// <summary>Botones del mensaje, para que sigan ahí al recargar la página.</summary>
+    public List<EnlaceNavegacionIaDto> Enlaces { get; set; } = [];
 }
 
 public sealed class ResultadoAccionIaDto

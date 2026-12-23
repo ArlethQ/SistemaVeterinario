@@ -1,10 +1,12 @@
 @page "/admision/triaje"
 @page "/admision/triaje/{IdOrden:int}/{Nhcl:int}"
+@implements IDisposable
 @inject IConsultaExternaService ConsultaService
 @inject IKardexService KardexService
 @inject IAdmisionFacturacionService AdmisionService
 @inject IInventarioService InventarioService
 @inject IQuirofanoService QuirofanoService
+@inject NotificacionClinicaHub NotificacionHub
 @inject SessionStateService Session
 @inject NavigationManager Nav
 @inject IJSRuntime JS
@@ -44,7 +46,19 @@
             <SweetFeedback Text="@_mensajeAlerta" Icon='@(_esError ? "error" : "success")' OnDismiss="() => _mensajeAlerta = null" />
         }
 
-        @if (_cargando)
+        @if (_bloqueadoPorOtroUsuario)
+        {
+            <div class="alert alert-danger d-flex flex-wrap justify-content-between align-items-center gap-2 shadow-sm">
+                <div>
+                    <i class="bi bi-lock-fill me-2"></i>
+                    <strong>Procedimiento no disponible:</strong> @(_mensajeAlerta ?? "Otro usuario tomó este procedimiento.")
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-danger" @onclick='() => Nav.NavigateTo("/admision/triaje")'>
+                    <i class="bi bi-arrow-left me-1"></i>Volver al listado
+                </button>
+            </div>
+        }
+        else if (_cargando)
         {
             <div class="d-flex align-items-center justify-content-center gap-2 text-primary py-4 px-2">
                 <div class="spinner-border spinner-border-sm" role="status"></div>
@@ -98,7 +112,14 @@ else
             <SweetFeedback Text="@_mensajeAlerta" Icon='@(_esError ? "error" : "success")' OnDismiss="() => _mensajeAlerta = null" />
         }
 
-        @if (_cargando)
+        @if (_bloqueadoPorOtroUsuario)
+        {
+            <div class="alert alert-danger py-2 px-3 small">
+                <i class="bi bi-lock-fill me-2"></i>
+                <strong>Procedimiento no disponible:</strong> @(_mensajeAlerta ?? "Otro usuario tomó este procedimiento.")
+            </div>
+        }
+        else if (_cargando)
         {
             <div class="d-flex align-items-center justify-content-center gap-2 text-primary py-5">
                 <div class="spinner-border spinner-border-sm" role="status"></div>
@@ -513,6 +534,7 @@ else
     }
     private int _especialidad;
     private bool _esOrdenProcedimiento;
+    private bool _bloqueadoPorOtroUsuario;
     private BorradorRegistro<FichaMedicaCompletaDto>? _borradorTriaje;
     private FichaMedicaCompletaDto _ficha = new();
     private DateTime? _inicioTriajeUtc;
@@ -533,6 +555,31 @@ else
     {
         _verHistorial = false;
         _desplazarATriaje = true;
+    }
+
+    protected override void OnInitialized()
+    {
+        NotificacionHub.OnProcedimientoTomado += ManejarProcedimientoTomadoExternamente;
+    }
+
+    private void ManejarProcedimientoTomadoExternamente(int idOrdenTomada, int idUsuarioTomador, string nombreTomador)
+    {
+        if (EsDemo || DesdeHistorial || !_esOrdenProcedimiento) return;
+        if ((IdOrden ?? 0) != idOrdenTomada || idUsuarioTomador == Session.IdUser) return;
+
+        _ = InvokeAsync(() =>
+        {
+            _bloqueadoPorOtroUsuario = true;
+            _esError = true;
+            _mensajeAlerta = $"Este procedimiento acaba de ser tomado por {nombreTomador} y se cerró automáticamente para evitar duplicidad.";
+            _paciente = null;
+            StateHasChanged();
+        });
+    }
+
+    public void Dispose()
+    {
+        NotificacionHub.OnProcedimientoTomado -= ManejarProcedimientoTomadoExternamente;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -578,6 +625,7 @@ else
         _cargando = true;
         _paciente = null;
         _esOrdenProcedimiento = false;
+        _bloqueadoPorOtroUsuario = false;
         if (!_desplazarAListado) _mensajeAlerta = null;
         if ((IdOrden ?? 0) > 0 || (ModoModal && (Nhcl ?? 0) > 0))
             await CargarDatosAsync();
@@ -610,6 +658,14 @@ else
             var orden = (await AdmisionService.ObtenerColaClinicaAsync(triaje: true, idOrden: ord)).FirstOrDefault();
             if (orden is null)
             {
+                var tomador = await AdmisionService.ObtenerTomadorProcedimientoAsync(ord);
+                if (tomador.HasValue && tomador.Value.IdUsuario != Session.IdUser)
+                {
+                    _bloqueadoPorOtroUsuario = true;
+                    _esError = true;
+                    _mensajeAlerta = $"Este procedimiento ya fue tomado por {tomador.Value.Nombre} y se cerró automáticamente.";
+                    return;
+                }
                 _esError = true;
                 _mensajeAlerta = "Esta orden ya no está disponible para triaje.";
                 return;
@@ -632,6 +688,15 @@ else
                 _inicioTriajeUtc = await AdmisionService.IniciarAtencionClinicaAsync(ord, _paciente.Nhcl, triaje: true);
                 if (!_inicioTriajeUtc.HasValue)
                 {
+                    var tomador = _esOrdenProcedimiento ? await AdmisionService.ObtenerTomadorProcedimientoAsync(ord) : null;
+                    if (tomador.HasValue && tomador.Value.IdUsuario != Session.IdUser)
+                    {
+                        _bloqueadoPorOtroUsuario = true;
+                        _esError = true;
+                        _mensajeAlerta = $"Este procedimiento ya fue tomado por {tomador.Value.Nombre} y se cerró automáticamente.";
+                        _paciente = null;
+                        return;
+                    }
                     _esError = true;
                     _mensajeAlerta = "Esta orden ya no está disponible para triaje.";
                 }
@@ -667,7 +732,7 @@ else
     {
         if (EsDemo) { if (!SoloLectura) await OnGuardado.InvokeAsync(_ficha); return; }
         if (_borradorTriaje?.PendientePorResolver == true) return;
-        if (SoloLectura) return;
+        if (SoloLectura || _bloqueadoPorOtroUsuario) return;
         int ord = IdOrden ?? _ficha.MedOrden;
         if (ord <= 0)
         {

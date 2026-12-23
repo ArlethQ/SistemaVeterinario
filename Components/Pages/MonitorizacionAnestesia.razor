@@ -2305,6 +2305,7 @@ else
 
         await GuardarBorradorAutoAsync();
         await GuardarProtocoloAsync();
+        try { await QuirofanoService.RegistrarInicioCirugiaTrazabilidadAsync(IdOrden, _idCirugiaActiva, Session.IdUser); } catch { }
     }
 
     private void DetenerCronometroOperacion()
@@ -2347,6 +2348,11 @@ else
 
             if (!_esError && !_esErrorProtocolo)
             {
+                try
+                {
+                    await QuirofanoService.RegistrarFinCirugiaTrazabilidadAsync(IdOrden, _idCirugiaActiva, Session.IdUser);
+                }
+                catch { /* no bloquear el mensaje de éxito de la cirugía */ }
                 try
                 {
                     await QuirofanoService.IniciarRecuperacionAsync(IdOrden, Session.IdUser);

@@ -11,6 +11,9 @@ public class SessionStateService
 {
     private const string StorageKey = "hosvet.session";
     private static readonly TimeSpan SessionTimeout = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan RememberMeTimeout = TimeSpan.FromDays(7);
+    private bool _recordarme;
+    private TimeSpan ActiveSessionTimeout => _recordarme ? RememberMeTimeout : SessionTimeout;
     private readonly ProtectedLocalStorage _storage;
     private readonly SessionControlService _control;
     private readonly ISqlDataService _sql;
@@ -45,7 +48,7 @@ public class SessionStateService
     public bool IsAuthenticated =>
         IdUser > 0 &&
         _lastActivityUtc.HasValue &&
-        DateTimeOffset.UtcNow - _lastActivityUtc.Value < SessionTimeout &&
+        DateTimeOffset.UtcNow - _lastActivityUtc.Value < ActiveSessionTimeout &&
         !_control.IsUserRevoked(IdUser, _sessionIssuedUtc);
     public bool EsAdministrador => TipoUser == 1 || (!string.IsNullOrWhiteSpace(LoginUser) && LoginUser.Equals("admin", StringComparison.OrdinalIgnoreCase));
     public bool EsSuperadministrador => IsAuthenticated && _esSuperadministrador;
@@ -92,12 +95,13 @@ public class SessionStateService
     public Task NotificarMenusActualizadosAsync() =>
         OnMenusActualizados?.Invoke() ?? Task.CompletedTask;
 
-    public async Task SetSessionAsync(UsuarioModel user, int localidad = 1, string localidadDesc = "HOSPITAL DE ESPECIALIDADES VETERINARIAS")
+    public async Task SetSessionAsync(UsuarioModel user, int localidad = 1, string localidadDesc = "HOSPITAL DE ESPECIALIDADES VETERINARIAS", bool recordarme = false)
     {
         var sedeUsuario = user.EsSuperadministrador ? null : await ObtenerSedeUsuarioAsync(user.UserNumero, localidad);
         if (!user.EsSuperadministrador && sedeUsuario is null)
             throw new UnauthorizedAccessException("El usuario no tiene acceso a la sucursal seleccionada.");
 
+        _recordarme = recordarme;
         IdUser = user.UserNumero;
         _esSuperadministrador = user.EsSuperadministrador;
         TipoUser = _esSuperadministrador ? 1 : user.UserTipoUserNumero;
@@ -255,7 +259,8 @@ public class SessionStateService
                 LocalidadDescripcion = sede?.Nombre ?? string.Empty;
                 if (sede is null) Apostrofe = string.Empty;
             }
-            _lastActivityUtc = saved.ExpiresUtc - SessionTimeout;
+            _recordarme = saved.Recordarme;
+            _lastActivityUtc = saved.ExpiresUtc - ActiveSessionTimeout;
             _sessionIssuedUtc = saved.IssuedUtc ?? _lastActivityUtc.Value;
             _sesionDocumentos = saved.SesionDocumentos;
             if (_control.IsUserRevoked(IdUser, _sessionIssuedUtc))
@@ -340,14 +345,14 @@ public class SessionStateService
     private async Task SaveAsync()
     {
         if (_sesionDocumentos == Guid.Empty) _sesionDocumentos = Guid.NewGuid();
-        var expiracion = _lastActivityUtc!.Value.Add(SessionTimeout);
+        var expiracion = _lastActivityUtc!.Value.Add(ActiveSessionTimeout);
         _documentos.Guardar(_sesionDocumentos,
             new SesionDocumento(IdUser, Localidad, EmpresaId, _esSuperadministrador, _sessionIssuedUtc), expiracion);
         _lastPersistedUtc = DateTimeOffset.UtcNow;
         await _storage.SetAsync(StorageKey, new PersistedSession(
             IdUser, TipoUser, EspUser, Localidad, LocalidadDescripcion, Apostrofe,
             LoginUser, NombreUsuario, Iniciales, expiracion, _sessionIssuedUtc,
-            _control.ServerInstanceId, _esSuperadministrador, EmpresaId, _sesionDocumentos));
+            _control.ServerInstanceId, _esSuperadministrador, EmpresaId, _sesionDocumentos, _recordarme));
         await _js.InvokeVoidAsync("hosvetDocumentos.iniciarSesion", _sesionDocumentos.ToString("N"));
     }
 
@@ -384,6 +389,7 @@ public class SessionStateService
         Localidad = 0;
         EmpresaId = null;
         _esSuperadministrador = false;
+        _recordarme = false;
         EspUser = 0;
         LoginUser = string.Empty;
         NombreUsuario = string.Empty;
@@ -405,12 +411,13 @@ public class SessionStateService
         int IdUser, int TipoUser, int EspUser, int Localidad, string LocalidadDescripcion,
         string Apostrofe, string LoginUser, string NombreUsuario, string Iniciales,
         DateTimeOffset ExpiresUtc, DateTimeOffset? IssuedUtc = null, string? ServerInstanceId = null,
-        bool EsSuperadministrador = false, int? EmpresaId = null, Guid SesionDocumentos = default);
+        bool EsSuperadministrador = false, int? EmpresaId = null, Guid SesionDocumentos = default,
+        bool Recordarme = false);
 }
 
 public interface IAuthService
 {
-    Task<(bool Exito, string Mensaje, UsuarioModel? Usuario, IReadOnlyList<CatalogoItemGenericoDto>? Sucursales)> LoginAsync(string username, string password, int localidad);
+    Task<(bool Exito, string Mensaje, UsuarioModel? Usuario, IReadOnlyList<CatalogoItemGenericoDto>? Sucursales)> LoginAsync(string username, string password, int localidad, bool recordarme = false);
     Task<List<MenuItemModel>> ObtenerMenuUsuarioAsync(int idUser, int tipoUser);
     Task<List<RolUsuarioModel>> ObtenerRolesAsync();
     Task<List<UsuarioModel>> ObtenerUsuariosParaPermisosAsync();
@@ -461,7 +468,7 @@ public class AuthService : IAuthService
         _session = session;
     }
 
-    public async Task<(bool Exito, string Mensaje, UsuarioModel? Usuario, IReadOnlyList<CatalogoItemGenericoDto>? Sucursales)> LoginAsync(string username, string password, int localidad)
+    public async Task<(bool Exito, string Mensaje, UsuarioModel? Usuario, IReadOnlyList<CatalogoItemGenericoDto>? Sucursales)> LoginAsync(string username, string password, int localidad, bool recordarme = false)
     {
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
             return (false, "Los datos introducidos no son válidos.", null, null);
@@ -532,7 +539,7 @@ public class AuthService : IAuthService
         {
             LoginAttempts.TryRemove(loginKey, out _);
             await _sql.RegistrarBitacoraAsync($"Ingresa como superadministrador: {user.UserNombre}", user.UserNumero);
-            await _session.SetSessionAsync(user, 0, string.Empty);
+            await _session.SetSessionAsync(user, 0, string.Empty, recordarme);
             return (true, "Bienvenido", user, null);
         }
 
@@ -563,7 +570,7 @@ public class AuthService : IAuthService
 
         LoginAttempts.TryRemove(loginKey, out _);
         await _sql.RegistrarBitacoraAsync($"Ingresa al Sistema: {user.UserNombre}", user.UserNumero, idLocalidad: localidadAutorizada.Id);
-        await _session.SetSessionAsync(user, localidadAutorizada.Id, localidadAutorizada.Descripcion);
+        await _session.SetSessionAsync(user, localidadAutorizada.Id, localidadAutorizada.Descripcion, recordarme);
 
         return (true, "Bienvenido", user, null);
     }

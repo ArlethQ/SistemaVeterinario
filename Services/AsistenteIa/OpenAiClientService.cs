@@ -45,6 +45,8 @@ public sealed class OpenAiCompletionResult
     public int? CompletionTokens { get; init; }
     public string? MensajeErrorUsuario { get; init; }
     public int? CodigoHttp { get; init; }
+    /// <summary>Se llegó al máximo de texto por respuesta.</summary>
+    public bool Cortada { get; init; }
 }
 
 public sealed class OpenAiClientService(
@@ -59,7 +61,8 @@ public sealed class OpenAiClientService(
         IReadOnlyList<OpenAiToolDefinition>? tools = null,
         string? modelOverride = null,
         int? maxTokens = null,
-        bool exigirHerramienta = false,
+        string eleccionHerramienta = "auto",
+        bool unaHerramienta = false,
         CancellationToken cancellationToken = default)
     {
         var options = optionsMonitor.CurrentValue;
@@ -106,16 +109,33 @@ public sealed class OpenAiClientService(
 
         var limiteTokens = Math.Max(maxTokens ?? 0, options.MaxTokensPerResponse > 0 ? options.MaxTokensPerResponse : 900);
 
-        var payload = BuildRequestJson(modeloSolicitado, limiteTokens, messages, tools, exigirHerramienta);
+        var payload = BuildRequestJson(modeloSolicitado, limiteTokens, messages, tools, eleccionHerramienta, unaHerramienta);
 
+        // Un segundo intento cuando el fallo es pasajero: el usuario no debería tener que repetir la pregunta.
+        var resultado = await IntentarAsync(endpoint, apiKey, payload, modeloSolicitado, limiteTokens, cancellationToken);
+        if (!resultado.Exito && resultado.CodigoHttp is null or 408 or 429 or >= 500 && !cancellationToken.IsCancellationRequested)
+        {
+            // Con el límite por minuto agotado, reintentar enseguida vuelve a fallar.
+            await Task.Delay(TimeSpan.FromMilliseconds(resultado.CodigoHttp == 429 ? 2500 : 800), cancellationToken);
+            resultado = await IntentarAsync(endpoint, apiKey, payload, modeloSolicitado, limiteTokens, cancellationToken);
+        }
+        return resultado;
+    }
+
+    private async Task<OpenAiCompletionResult> IntentarAsync(
+        Uri endpoint, string apiKey, string payload, string modeloSolicitado, int limiteTokens, CancellationToken cancellationToken)
+    {
         using var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
         request.Content = new StringContent(payload, Encoding.UTF8, "application/json");
+        // Una respuesta normal tarda de 2 a 8 s. Si se queda colgada, es mejor reintentar que agotar la paciencia del usuario.
+        using var espera = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        espera.CancelAfter(TimeSpan.FromSeconds(limiteTokens > 1000 ? 38 : 22));
 
         try
         {
-            using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
+            using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, espera.Token);
+            var responseBody = await response.Content.ReadAsStringAsync(espera.Token);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -165,7 +185,7 @@ public sealed class OpenAiClientService(
         int maxTokens,
         IReadOnlyList<OpenAiChatMessage> messages,
         IReadOnlyList<OpenAiToolDefinition>? tools,
-        bool exigirHerramienta)
+        string eleccionHerramienta, bool unaHerramienta)
     {
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
@@ -230,7 +250,20 @@ public sealed class OpenAiClientService(
                     writer.WriteEndObject();
                 }
                 writer.WriteEndArray();
-                writer.WriteString("tool_choice", exigirHerramienta ? "required" : "auto");
+                // Un trámite por mensaje: a veces repetía el anterior junto con el nuevo.
+                if (unaHerramienta) writer.WriteBoolean("parallel_tool_calls", false);
+                if (eleccionHerramienta is "auto" or "required" or "none")
+                    writer.WriteString("tool_choice", eleccionHerramienta);
+                else
+                {
+                    // El nombre de una herramienta: tiene que ser esa.
+                    writer.WriteStartObject("tool_choice");
+                    writer.WriteString("type", "function");
+                    writer.WriteStartObject("function");
+                    writer.WriteString("name", eleccionHerramienta);
+                    writer.WriteEndObject();
+                    writer.WriteEndObject();
+                }
             }
 
             writer.WriteEndObject();
@@ -313,7 +346,8 @@ public sealed class OpenAiClientService(
             ToolCalls = toolCalls,
             Modelo = modelo,
             PromptTokens = promptTokens,
-            CompletionTokens = completionTokens
+            CompletionTokens = completionTokens,
+            Cortada = choicesEl[0].TryGetProperty("finish_reason", out var finEl) && finEl.ValueKind == JsonValueKind.String && finEl.GetString() == "length"
         };
     }
 

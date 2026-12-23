@@ -1,0 +1,24 @@
+/* Los estilos de Home.razor.css no alcanzan a este componente: aquí se repite el aspecto de sus paneles. */
+.dashboard-panel {
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid #d5e5fc;
+    border-left: 4px solid #ffc107;
+    border-radius: 14px;
+    background: linear-gradient(130deg, #fff, #f5f8ff);
+    box-shadow: 0 2px 2px #163a7410, 0 7px 14px #26549614;
+}
+
+.panel-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+}
+
+.panel-heading h2 { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 7px; margin: 0; font-size: .98rem; font-weight: 800; }
+.panel-heading h2 i { margin: 0 !important; font-size: 1.22rem; }
+.panel-heading h2 small { margin: 0 !important; font-size: .78rem; }
+.panel-link { color: #064afa; text-decoration: none; font-weight: 650; font-size: .72rem; }
+.panel-link:hover { text-decoration: underline; }

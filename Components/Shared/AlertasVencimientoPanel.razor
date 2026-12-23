@@ -2,10 +2,12 @@
 @using Simetric.Services.EContax
 @inject EContaxAlertasVencimientoService AlertasService
 @inject AuthenticationStateProvider AuthStateProvider
+@inject HosvetKardex.Web.Services.SessionStateService Session
+@inject HosvetKardex.Web.Data.ISqlDataService Sql
 
 @if (resumen is not null && resumen.TotalAlertas > 0)
 {
-    <section class="dashboard-panel border-start border-warning border-4 mb-3">
+    <section class="dashboard-panel mb-3">
         <header class="panel-heading">
             <h2 class="text-warning-emphasis">
                 <i class="bi bi-alarm-fill me-2 text-warning" aria-hidden="true"></i>
@@ -97,6 +99,8 @@
     {
         try
         {
+            if (!await PuedeVerMontosAsync()) return;
+
             var auth = await AuthStateProvider.GetAuthenticationStateAsync();
             if (int.TryParse(auth.User.FindFirst("IdUsuario")?.Value, out var userId) && userId > 0)
             {
@@ -107,5 +111,16 @@
         {
             resumen = null;
         }
+    }
+
+    // Lo que se debe y se cobra solo lo ven el administrador y el contador.
+    private async Task<bool> PuedeVerMontosAsync()
+    {
+        if (!Session.IsAuthenticated) return false;
+        if (Session.EsAdministrador || Session.EsSuperadministrador) return true;
+
+        const string sql = "SELECT COUNT(1) FROM vt_tipos_usuarios WHERE tipuser_numero = @Rol AND (tipuser_numero = 14 OR UPPER(tipuser_descripcion) LIKE '%CONTADOR%')";
+        var contador = await Sql.ExecuteScalarAsync<int>(sql, new { Rol = Session.TipoUser });
+        return contador > 0;
     }
 }

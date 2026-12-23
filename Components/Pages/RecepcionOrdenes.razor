@@ -972,14 +972,13 @@
 
     private async Task DevolverAEsperaAsync(OrdenAtencionResumenDto orden)
     {
-        bool ok = await AdmisionService.CambiarEstadoOrdenAsync(orden.IdOrden, "A", orden.Etapa);
+        bool ok = await AdmisionService.PasarOrdenAEsperaAsync(orden.IdOrden, "recepcion");
         if (ok)
         {
             _esError = false;
             _mensajeAlerta = $"⏳ Orden #{await Folios.MostrarAsync("ORDEN", orden.IdOrden)} ({orden.Mascota}) devuelta a sala de espera.";
             KardexService.InvalidarCacheOrdenesActivas();
-            KardexService.InvalidarCacheOrdenesActivas();
-        await CargarOrdenesAsync();
+            await CargarOrdenesAsync();
         }
     }
 
@@ -1746,6 +1745,7 @@
         }
 
         _nuevaOrden.IdLocalidad = SessionState.Localidad;
+        _nuevaOrden.IdCitaOrigen = CitaOrigenId is > 0 ? CitaOrigenId : null;
         int idUsuario = SessionState.UsuarioActual?.IdUsuario ?? 1;
         int idCreada = await AdmisionService.CrearOrdenAtencionAsync(_nuevaOrden, idUsuario, "127.0.0.1");
 
@@ -1781,6 +1781,7 @@
         _esControlRevision = false;
         _nuevaOrden.IdResponsableProcedimiento = null;
         _nuevaOrden.Modalidad = "PRESENCIAL";
+        _nuevaOrden.IdCitaOrigen = null;
         _tipoConsulta = 2;
         _nuevaOrden.TipoConsulta = 2;
         _mostrarFormularioOrden = false;

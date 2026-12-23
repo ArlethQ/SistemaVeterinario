@@ -18,8 +18,8 @@
                     Usuario o correo electrónico
                     <span class="field-control"><i class="bi bi-person field-icon" aria-hidden="true"></i><input autocomplete="username" readonly="@_cargando" @bind="_username" @bind:event="oninput" @bind:after="OnUsuarioCambiadoAsync" placeholder="Ingresa tu usuario" /></span>
                 </label>
-                <label>Contraseña<span class="field-control password-control"><i class="bi bi-lock field-icon" aria-hidden="true"></i><input type="password" autocomplete="current-password" @bind="_password" placeholder="Ingresa tu contraseña" /><button class="password-toggle" type="button" aria-label="Mostrar contraseña" aria-pressed="false" data-login-password-toggle><i class="bi bi-eye" aria-hidden="true"></i></button></span></label>
-                <div class="form-options"><span></span><a href="/olvide-contrasena">¿Olvidaste tu contraseña?</a></div>
+                <label>Contraseña<span class="field-control password-control"><i class="bi bi-lock field-icon" aria-hidden="true"></i><input type="password" autocomplete="current-password" data-login-password-input @bind="_password" placeholder="Ingresa tu contraseña" /><button class="password-toggle" type="button" aria-label="Mostrar contraseña" aria-pressed="false" data-login-password-toggle><i class="bi bi-eye" aria-hidden="true"></i></button></span><span class="caps-lock-warning" data-caps-lock-warning role="alert" hidden><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i><span>Bloq Mayús está activado</span></span></label>
+                <div class="form-options"><label class="remember"><input type="checkbox" @bind="_recordarme" disabled="@_cargando" /><span>Recuérdame</span></label><a href="/olvide-contrasena">¿Olvidaste tu contraseña?</a></div>
                 @if (_buscandoLocalidades)
                 {
                     <div class="login-branch-status" role="status"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Buscando tus sucursales...</div>
@@ -59,6 +59,8 @@
     private string _username = string.Empty;
     private string _password = string.Empty;
     private int _localidad;
+    private bool _recordarme;
+    private int _localidadRecordada;
     private List<CatalogoItemGenericoDto> _localidades = [];
     private string? _mensajeError;
     private bool _cargando;
@@ -71,7 +73,15 @@
         && !string.IsNullOrWhiteSpace(_username)
         && (_esSuperadministrador || (_localidad > 0 && _localidades.Any(l => l.Id == _localidad)));
 
-    private async Task OnUsuarioCambiadoAsync()
+    private sealed class LoginRecordado
+    {
+        public string? Username { get; set; }
+        public int Localidad { get; set; }
+    }
+
+    private Task OnUsuarioCambiadoAsync() => CargarSucursalesUsuarioAsync(sinDebounce: false);
+
+    private async Task CargarSucursalesUsuarioAsync(bool sinDebounce)
     {
         _mensajeError = null;
         _ctsDebounce?.Cancel();
@@ -94,12 +104,18 @@
         try
         {
             _buscandoLocalidades = true;
-            await Task.Delay(450, token);
+            if (!sinDebounce)
+                await Task.Delay(450, token);
             var locs = await AuthService.ObtenerLocalidadesPorUsuarioAsync(usuarioActual, token);
             if (!token.IsCancellationRequested)
             {
                 _esSuperadministrador = locs.Any(l => l.Id == 0);
                 _localidades = locs.Where(l => l.Id > 0).ToList();
+                if (_localidadRecordada > 0 && _localidades.Any(l => l.Id == _localidadRecordada))
+                {
+                    _localidad = _localidadRecordada;
+                    _localidadRecordada = 0;
+                }
                 _consultaCompletada = true;
             }
         }
@@ -131,6 +147,18 @@
         try
         {
             await JS.InvokeAsync<bool>("hosvetSessionWatcher.existe");
+            if (string.IsNullOrWhiteSpace(_username))
+            {
+                var recordado = await JS.InvokeAsync<LoginRecordado?>("hosvetRememberLogin.cargar");
+                if (recordado is not null && !string.IsNullOrWhiteSpace(recordado.Username))
+                {
+                    _recordarme = true;
+                    _username = recordado.Username;
+                    _localidadRecordada = recordado.Localidad;
+                    StateHasChanged();
+                    await CargarSucursalesUsuarioAsync(sinDebounce: true);
+                }
+            }
         }
         catch (Exception ex) when (ex is JSException or JSDisconnectedException) { }
     }
@@ -142,7 +170,9 @@
         try
         {
             var usuario = _username;
-            var resultado = await AuthService.LoginAsync(usuario, _password, _localidad);
+            var recordarme = _recordarme;
+            var localidadSeleccionada = _localidad;
+            var resultado = await AuthService.LoginAsync(usuario, _password, localidadSeleccionada, recordarme);
             if (!resultado.Exito)
             {
                 if (!string.Equals(usuario, _username, StringComparison.Ordinal))
@@ -157,7 +187,14 @@
                 _mensajeError = resultado.Mensaje;
                 return;
             }
-            try { await JS.InvokeVoidAsync("hosvetSessionWatcher.marcarActiva"); }
+            try
+            {
+                if (recordarme)
+                    await JS.InvokeVoidAsync("hosvetRememberLogin.guardar", usuario.Trim(), localidadSeleccionada);
+                else
+                    await JS.InvokeVoidAsync("hosvetRememberLogin.limpiar");
+                await JS.InvokeVoidAsync("hosvetSessionWatcher.marcarActiva", recordarme);
+            }
             catch (Exception ex) when (ex is JSException or JSDisconnectedException) { }
             _password = string.Empty;
             var destino = EsRutaLocalSegura(ReturnUrl) ? ReturnUrl! : "/dashboard";

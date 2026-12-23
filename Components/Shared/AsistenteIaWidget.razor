@@ -7,6 +7,7 @@
 @inject FoliosEmpresaService Folios
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject ILogger<AsistenteIaWidget> Logger
 
 <button type="button"
         class="ia-fab" @ref="_botonFlotante"
@@ -62,8 +63,9 @@
                     <span class="ia-welcome-badge"><i class="bi bi-shield-check"></i> Confirmación obligatoria · Empresa activa</span>
                     <h6>Hola, @PrimerNombreUsuario</h6>
                     <p>
-                        Puedo indicarte en qué pantalla realizar cada proceso según tus permisos, consultar pacientes, precios,
-                        stock, citas y órdenes, y preparar propuestas para crear productos, servicios o agendar citas (siempre con tu confirmación).
+                        Escríbeme como le hablarías a un compañero. Consulto pacientes, historiales, citas, órdenes, precios y stock,
+                        te digo en qué pantalla se hace cada cosa y preparo citas, cirugías, productos y servicios.
+                        No guardo nada hasta que tú lo confirmas.
                     </p>
                     @if (ChipsRapidos.Count > 0)
                     {
@@ -143,6 +145,7 @@
 
                     @if (msg.AccionPendiente is { } accion && !ReferenceEquals(msg, _escribiendo))
                     {
+                        var esCancelarCita = accion.ToolName == "proponer_cancelar_cita";
                         var esDesactivacion = accion.ToolName == "proponer_desactivar_producto";
                         var procesandoEsta = _procesandoAccionId == accion.IdMensaje && accion.IdMensaje > 0;
                         <div class="ia-action-card">
@@ -169,15 +172,15 @@
                             @if (accion.Estado == "PENDIENTE")
                             {
                                 <div class="ia-action-buttons">
-                                    <button type="button" class="btn btn-sm @(esDesactivacion ? "btn-danger" : "btn-primary")" disabled="@(_enviando || procesandoEsta)" @onclick="() => ConfirmarAccionAsync(accion)">
+                                    <button type="button" class="btn btn-sm @(esDesactivacion || esCancelarCita ? "btn-danger" : "btn-primary")" disabled="@(_enviando || procesandoEsta)" @onclick="() => ConfirmarAccionAsync(accion)">
                                         @if (procesandoEsta)
                                         {
                                             <span class="spinner-border spinner-border-sm me-1" role="status"></span>
                                         }
-                                        @(esDesactivacion ? "Sí, desactivar" : "Confirmar y guardar")
+                                        @(esCancelarCita ? "Sí, cancelar la cita" : esDesactivacion ? "Sí, desactivar" : "Confirmar y guardar")
                                     </button>
                                     <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(_enviando || procesandoEsta)" @onclick="() => CancelarAccionAsync(accion)">
-                                        Cancelar
+                                        @(esCancelarCita ? "No, mantenerla" : "Cancelar")
                                     </button>
                                 </div>
                             }
@@ -216,10 +219,11 @@
                     <i class="bi bi-house-heart me-1" aria-hidden="true"></i>Borrador de alta
                 </button>
             }
-            <div class="ia-input-wrap">
+            @* Enter envía el mensaje: sin esto el salto de línea quedaba escrito en el cuadro ya vacío. *@
+            <div class="ia-input-wrap" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&event.target.tagName==='TEXTAREA')event.preventDefault()">
                 @* writingsuggestions: Edge/Chrome autocompletan con texto gris ("Tab") y meten palabras en inglés. *@
                 <textarea rows="2" writingsuggestions="false" autocomplete="off" autocorrect="off"
-                          placeholder="@(_habilitado ? "Pregunta dónde configurar algo, busca un paciente, stock o citas..." : "Asistente deshabilitado en configuración")"
+                          placeholder="@(_habilitado ? "Escribe tu pregunta o lo que necesitas hacer..." : "Asistente deshabilitado en configuración")"
                           disabled="@(_enviando || !_habilitado)"
                           @bind="_entrada"
                           @bind:event="oninput"
@@ -330,16 +334,18 @@
     {
         get
         {
-            var chips = new List<string>();
-            if (Permisos.Permite("administracion/servicios"))
-                chips.Add("¿Dónde configuro los precios de consulta?");
+            var chips = new List<string> { "¿Qué puedes hacer?" };
             if (Permisos.Permite("admision/citas"))
+            {
                 chips.Add("¿Qué citas tenemos hoy?");
-            if (Permisos.Permite("contabilidad/inventarios") || Permisos.Permite("administracion/productos") || Permisos.Permite("farmacia"))
-                chips.Add("Consultar stock o precios del catálogo");
+                chips.Add("Quiero agendar una cita");
+            }
+            if (Permisos.Permite("programacion/clinica"))
+                chips.Add("Quiero programar una cirugía");
             if (Permisos.Permite("kardex/ordenes") || Permisos.Permite("admision/ordenes"))
                 chips.Add("¿Qué órdenes están activas?");
-            chips.Add("¿Qué módulos tengo disponibles?");
+            if (Permisos.Permite("administracion/servicios"))
+                chips.Add("¿Dónde configuro los precios de consulta?");
             return chips;
         }
     }
@@ -390,6 +396,13 @@
             _mensajes = dto.Mensajes;
             _cuotaRestante = dto.CuotaRestanteHoy;
             _habilitado = dto.AsistenteHabilitado;
+            SolicitarScroll(forzado: true);
+        }
+        catch (Exception ex)
+        {
+            // Sin capturarlo se cae toda la página, no solo el asistente.
+            Logger.LogError(ex, "No se pudo cargar la conversación del Asistente IA.");
+            AgregarError("No se pudo cargar tu conversación anterior. Puedes escribir tu consulta igualmente.");
         }
         finally
         {
@@ -400,9 +413,23 @@
     private async Task NuevaConversacionAsync()
     {
         if (_enviando) return;
-        await Asistente.IniciarNuevaConversacionAsync();
-        _idConversacion = 0;
-        _mensajes = [];
+        try
+        {
+            await Asistente.IniciarNuevaConversacionAsync();
+            _idConversacion = 0;
+            _mensajes = [];
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudo iniciar una conversación nueva del Asistente IA.");
+            AgregarError("No se pudo iniciar una conversación nueva. Inténtalo otra vez.");
+        }
+    }
+
+    private void AgregarError(string texto)
+    {
+        _mensajes.Add(new MensajeChatIaDto { Rol = "assistant", Contenido = texto, EsError = true, FechaCreacion = DateTime.UtcNow });
+        SolicitarScroll(forzado: true);
     }
 
     private async Task ManejarTeclaAsync(KeyboardEventArgs e)
@@ -455,21 +482,20 @@
                 EsError = !respuesta.Exito,
                 FechaCreacion = DateTime.UtcNow
             };
+            // La tarjeta nueva sustituye a la anterior del mismo trámite, igual que en la base.
+            if (respuesta.AccionPendiente is { Clave.Length: > 0 } nueva)
+                foreach (var anterior in _mensajes.Select(m => m.AccionPendiente).Where(a => a is { Estado: "PENDIENTE" } && a.Clave == nueva.Clave))
+                    anterior!.Estado = "REEMPLAZADA";
             _mensajes.Add(mensajeAsistente);
             if (respuesta.Exito)
                 await EscribirProgresivamenteAsync(mensajeAsistente);
             else
                 SolicitarScroll(forzado: true);
         }
-        catch
+        catch (Exception ex)
         {
-            _mensajes.Add(new MensajeChatIaDto
-            {
-                Rol = "assistant",
-                Contenido = "Ocurrió un error inesperado al consultar el asistente. Intenta nuevamente.",
-                EsError = true,
-                FechaCreacion = DateTime.UtcNow
-            });
+            Logger.LogError(ex, "Error al consultar el Asistente IA.");
+            AgregarError("Ocurrió un error inesperado al consultar el asistente. Intenta nuevamente.");
         }
         finally
         {
@@ -544,6 +570,7 @@
             await JS.InvokeVoidAsync("hosvetIaScroll", _cuerpo, forzado);
         }
         catch (JSDisconnectedException) { }
+        catch (JSException) { }
         catch (InvalidOperationException) { }
     }
 
@@ -573,9 +600,15 @@
                 FechaCreacion = DateTime.UtcNow
             });
         }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error al confirmar la acción {IdMensaje} del Asistente IA.", accion.IdMensaje);
+            AgregarError("No se pudo confirmar si se guardó. Revísalo en su pantalla antes de volver a intentarlo.");
+        }
         finally
         {
             _procesandoAccionId = 0;
+            SolicitarScroll(forzado: true);
         }
     }
 
@@ -595,16 +628,22 @@
                 FechaCreacion = DateTime.UtcNow
             });
         }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error al descartar la acción {IdMensaje} del Asistente IA.", accion.IdMensaje);
+            AgregarError("No se pudo descartar la tarjeta. No se guardó nada; inténtalo otra vez.");
+        }
         finally
         {
             _procesandoAccionId = 0;
+            SolicitarScroll(forzado: true);
         }
     }
 
     private static string ClaseBadgeEstado(string? estado) => (estado ?? string.Empty).ToUpperInvariant() switch
     {
         "CONFIRMADA" => "bg-success",
-        "CANCELADA" => "bg-secondary",
+        "CANCELADA" or "REEMPLAZADA" => "bg-secondary",
         "ERROR" => "bg-danger",
         _ => "bg-warning text-dark"
     };
@@ -612,7 +651,8 @@
     private static string EtiquetaEstado(string? estado) => (estado ?? string.Empty).ToUpperInvariant() switch
     {
         "CONFIRMADA" => "Confirmada",
-        "CANCELADA" => "Cancelada",
+        "CANCELADA" => "Descartada",
+        "REEMPLAZADA" => "Reemplazada",
         "ERROR" => "Error",
         "PROCESANDO" => "Procesando",
         _ => "Pendiente"
@@ -631,16 +671,80 @@
         return Permisos.Permite(norm);
     }
 
+    private static readonly Regex RegexTitulo = new(@"^#{1,6}\s+(.+?)\s*#*$", RegexOptions.Compiled);
+    private static readonly Regex RegexVineta = new(@"^(\s*)[-*•]\s+(.+)$", RegexOptions.Compiled);
+    private static readonly Regex RegexNumeral = new(@"^(\s*)(\d{1,2})[.)]\s+(.+)$", RegexOptions.Compiled);
+    private static readonly Regex RegexSeparadorTabla = new(@"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Convierte títulos, listas, tablas, negritas y código en HTML. Primero se codifica TODO el texto: lo que escriba la IA o
+    /// venga de la base nunca se interpreta como HTML; las únicas etiquetas son las que se añaden aquí.
+    /// </summary>
     private static MarkupString FormatearContenidoSeguro(string? contenido)
     {
         if (string.IsNullOrWhiteSpace(contenido))
             return new MarkupString(string.Empty);
 
-        var encoded = WebUtility.HtmlEncode(contenido);
-        encoded = RegexNegrita.Replace(encoded, "<strong>$1</strong>");
-        encoded = RegexCodigo.Replace(encoded, "<code>$1</code>");
-        encoded = encoded.Replace("\r\n", "<br />").Replace("\n", "<br />");
-        return new MarkupString(encoded);
+        static string EnLinea(string codificado) =>
+            RegexCodigo.Replace(RegexNegrita.Replace(codificado, "<strong>$1</strong>"), "<code>$1</code>");
+
+        var lineas = WebUtility.HtmlEncode(contenido.Replace("\r\n", "\n").Trim('\n')).Split('\n');
+        var html = new System.Text.StringBuilder();
+        bool enLista = false;
+        void CerrarLista()
+        {
+            if (enLista) html.Append("</ul>");
+            enLista = false;
+        }
+
+        for (int i = 0; i < lineas.Length; i++)
+        {
+            var linea = lineas[i];
+            if (string.IsNullOrWhiteSpace(linea))
+            {
+                // Una línea en blanco entre dos viñetas no parte la lista.
+                if (enLista && i + 1 < lineas.Length && RegexVineta.IsMatch(lineas[i + 1])) continue;
+                CerrarLista();
+                if (html.Length > 0) html.Append("<div class=\"ia-espacio\"></div>");
+                continue;
+            }
+
+            if (linea.Contains('|') && i + 1 < lineas.Length && lineas[i + 1].Contains('|') && RegexSeparadorTabla.IsMatch(lineas[i + 1]))
+            {
+                CerrarLista();
+                static string[] Celdas(string fila) => fila.Trim().Trim('|').Split('|', StringSplitOptions.TrimEntries);
+                html.Append("<div class=\"ia-tabla\"><table><thead><tr>");
+                foreach (var celda in Celdas(linea)) html.Append("<th>").Append(EnLinea(celda)).Append("</th>");
+                html.Append("</tr></thead><tbody>");
+                for (i += 2; i < lineas.Length && lineas[i].Contains('|'); i++)
+                {
+                    html.Append("<tr>");
+                    foreach (var celda in Celdas(lineas[i])) html.Append("<td>").Append(EnLinea(celda)).Append("</td>");
+                    html.Append("</tr>");
+                }
+                i--;
+                html.Append("</tbody></table></div>");
+                continue;
+            }
+
+            if (RegexVineta.Match(linea) is { Success: true } vineta)
+            {
+                if (!enLista) html.Append("<ul>");
+                enLista = true;
+                html.Append(vineta.Groups[1].Length >= 2 ? "<li class=\"ia-sub\">" : "<li>").Append(EnLinea(vineta.Groups[2].Value)).Append("</li>");
+                continue;
+            }
+
+            CerrarLista();
+            if (RegexTitulo.Match(linea) is { Success: true } titulo)
+                html.Append("<div class=\"ia-titulo\">").Append(EnLinea(titulo.Groups[1].Value.Replace("**", string.Empty))).Append("</div>");
+            else if (RegexNumeral.Match(linea) is { Success: true } numeral)
+                html.Append("<div class=\"ia-numeral\"><span>").Append(numeral.Groups[2].Value).Append(".</span><div>").Append(EnLinea(numeral.Groups[3].Value)).Append("</div></div>");
+            else
+                html.Append("<div>").Append(EnLinea(linea)).Append("</div>");
+        }
+        CerrarLista();
+        return new MarkupString(html.ToString());
     }
 
     public void Dispose()

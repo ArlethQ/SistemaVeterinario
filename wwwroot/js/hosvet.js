@@ -12,6 +12,34 @@ document.addEventListener("click", (event) => {
     if (icon) icon.className = visible ? "bi bi-eye-slash" : "bi bi-eye";
 });
 
+// Detección inmediata de Bloq Mayús en el campo de contraseña del login.
+(() => {
+    function obtenerAviso(input) {
+        return input.closest("label")?.querySelector("[data-caps-lock-warning]")
+            ?? input.closest("form")?.querySelector("[data-caps-lock-warning]");
+    }
+
+    function actualizarBloqMayus(event) {
+        const input = event.target;
+        if (!input?.matches?.("[data-login-password-input]")) return;
+        const aviso = obtenerAviso(input);
+        if (!aviso) return;
+        const activo = typeof event.getModifierState === "function" && event.getModifierState("CapsLock");
+        aviso.hidden = !activo;
+    }
+
+    document.addEventListener("keydown", actualizarBloqMayus);
+    document.addEventListener("keyup", actualizarBloqMayus);
+    document.addEventListener("click", actualizarBloqMayus);
+    document.addEventListener("mousedown", actualizarBloqMayus);
+    document.addEventListener("focusout", (event) => {
+        const input = event.target;
+        if (!input?.matches?.("[data-login-password-input]")) return;
+        const aviso = obtenerAviso(input);
+        if (aviso) aviso.hidden = true;
+    });
+})();
+
 window.hosvetDocumentos = {
     async iniciarSesion(clave) {
         const response = await fetch(new URL('sesion/documentos', document.baseURI), {
@@ -1253,6 +1281,7 @@ window.hosvetColaClinica = (() => {
 window.hosvetSessionWatcher = (() => {
     const STORAGE_KEY = 'hosvet.session';
     const TAB_KEY = 'hosvet.tab_alive';
+    const PERSISTENT_KEY = 'hosvet.session_persist';
     const CHANNEL_NAME = 'hosvet_tabs';
     let ref = null;
     let handlersAttached = false;
@@ -1277,8 +1306,12 @@ window.hosvetSessionWatcher = (() => {
     }
 
     return {
-        marcarActiva() {
+        marcarActiva(recordarme) {
             try { sessionStorage.setItem(TAB_KEY, '1'); } catch { }
+            try {
+                if (recordarme) localStorage.setItem(PERSISTENT_KEY, '1');
+                else localStorage.removeItem(PERSISTENT_KEY);
+            } catch { }
             asegurarCanal();
         },
         async verificarYVigilar(dotNetRef) {
@@ -1301,6 +1334,12 @@ window.hosvetSessionWatcher = (() => {
                 try { sessionStorage.removeItem(TAB_KEY); } catch { }
                 return Promise.resolve(false);
             }
+            try {
+                if (localStorage.getItem(PERSISTENT_KEY) === '1') {
+                    sessionStorage.setItem(TAB_KEY, '1');
+                    return Promise.resolve(true);
+                }
+            } catch { }
             try {
                 if (sessionStorage.getItem(TAB_KEY) === '1') {
                     return Promise.resolve(true);
@@ -1337,9 +1376,38 @@ window.hosvetSessionWatcher = (() => {
         detener() {
             ref = null;
             try { sessionStorage.removeItem(TAB_KEY); } catch { }
+            try { localStorage.removeItem(PERSISTENT_KEY); } catch { }
         }
     };
 })();
+
+window.hosvetRememberLogin = {
+    guardar(username, localidad) {
+        try {
+            localStorage.setItem('hosvet.remember_login', JSON.stringify({
+                username: String(username ?? '').trim(),
+                localidad: Number(localidad ?? 0)
+            }));
+        } catch { }
+    },
+    cargar() {
+        try {
+            const raw = localStorage.getItem('hosvet.remember_login');
+            if (!raw) return null;
+            const data = JSON.parse(raw);
+            if (!data || typeof data.username !== 'string' || !data.username.trim()) return null;
+            return {
+                username: data.username.trim(),
+                localidad: Number(data.localidad ?? 0) || 0
+            };
+        } catch {
+            return null;
+        }
+    },
+    limpiar() {
+        try { localStorage.removeItem('hosvet.remember_login'); } catch { }
+    }
+};
 
 window.hosvetDraft = {
     save(key, value) {

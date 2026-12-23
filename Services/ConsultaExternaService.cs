@@ -579,12 +579,12 @@ public class ConsultaExternaService : IConsultaExternaService
                     SET ordenAten_idEnfermero = CASE WHEN EXISTS (SELECT 1 FROM vt_usuarios WHERE user_numero = @MedIdUser AND user_tipouser_numero IN (1, 2)) THEN ordenAten_idEnfermero ELSE @MedIdUser END,
                         ordenAten_estado = CASE WHEN ordenAten_esProcedimiento = 1 OR ordenAten_estado = 'T' THEN 'T' ELSE 'E' END,
                         ordenAten_etapa = CASE WHEN ordenAten_esProcedimiento = 1 THEN 'Procesado' ELSE ordenAten_etapa END,
-                        ordenAten_fechaProcesado = CASE WHEN ordenAten_esProcedimiento = 1 THEN GETDATE() ELSE ordenAten_fechaProcesado END
+                        ordenAten_fechaProcesado = CASE WHEN ordenAten_esProcedimiento = 1 THEN DATEADD(hour, -5, SYSUTCDATETIME()) ELSE ordenAten_fechaProcesado END
                     WHERE ordenAten_id = @MedOrden;
 
                     INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa, idLocalidad)
                     VALUES (CONCAT('Triaje de ingreso completado Orden #', @MedOrden),
-                        @MedIdUser, GETDATE(), '127.0.0.1', 'BlazorClient',
+                        @MedIdUser, DATEADD(hour, -5, SYSUTCDATETIME()), '127.0.0.1', 'BlazorClient',
                         (SELECT idEmpresa FROM dbo.vt_usuarioContexto WHERE user_numero = @MedIdUser),
                         (SELECT ordenAten_idlocalidad FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @MedOrden));", dto));
             }
@@ -739,7 +739,7 @@ public class ConsultaExternaService : IConsultaExternaService
                 comandos.Add(("""
                     INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa, idLocalidad)
                     SELECT CONCAT(@Actividad, ' Orden #', @MedOrden, ' NHCL #', @MedNhcl),
-                        @MedIdUser, GETDATE(), '127.0.0.1', 'BlazorClient', sede.idEmpresa, o.ordenAten_idlocalidad
+                        @MedIdUser, DATEADD(hour, -5, SYSUTCDATETIME()), '127.0.0.1', 'BlazorClient', sede.idEmpresa, o.ordenAten_idlocalidad
                     FROM dbo.vt_ordenAtencion o
                     JOIN dbo.vt_localidades sede ON sede.loc_id = o.ordenAten_idlocalidad
                     WHERE o.ordenAten_id = @MedOrden AND o.ordenAten_nhcl = @MedNhcl;
@@ -762,14 +762,21 @@ public class ConsultaExternaService : IConsultaExternaService
                     UPDATE vt_ordenAtencion
                     SET ordenAten_estado = 'T',
                         ordenAten_etapa = 'Procesado',
-                        ordenAten_fechaProcesado = ISNULL(ordenAten_fechaProcesado, GETDATE())
+                        ordenAten_fechaProcesado = ISNULL(ordenAten_fechaProcesado, DATEADD(hour, -5, SYSUTCDATETIME()))
                     WHERE ordenAten_id = @MedOrden
                       AND ISNULL(ordenAten_estado, 'A') IN ('A', 'E');", dto));
 
                 comandos.Add((@"
+                    IF NOT EXISTS (SELECT 1 FROM dbo.vt_vitacora WHERE vit_detalle = CONCAT('Fin de consulta Orden #', @MedOrden))
+                        INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa, idLocalidad)
+                        VALUES (CONCAT('Fin de consulta Orden #', @MedOrden),
+                            @MedIdUser, DATEADD(hour, -5, SYSUTCDATETIME()), '127.0.0.1', 'BlazorClient',
+                            (SELECT idEmpresa FROM dbo.vt_usuarioContexto WHERE user_numero = @MedIdUser),
+                            (SELECT ordenAten_idlocalidad FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @MedOrden));
+
                     INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa, idLocalidad)
                     VALUES (CONCAT('Ficha MÃ©dica SOAP guardada Orden #', @MedOrden, ' NHCL #', @MedNhcl),
-                        @MedIdUser, GETDATE(), '127.0.0.1', 'BlazorClient',
+                        @MedIdUser, DATEADD(hour, -5, SYSUTCDATETIME()), '127.0.0.1', 'BlazorClient',
                         (SELECT idEmpresa FROM dbo.vt_usuarioContexto WHERE user_numero = @MedIdUser),
                         (SELECT ordenAten_idlocalidad FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @MedOrden));", dto));
             }

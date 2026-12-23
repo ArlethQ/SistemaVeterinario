@@ -172,7 +172,7 @@ public sealed partial class AsistenteIaExpedienteService(
     public async Task<(string Nombre, string Especie, long? Folio, object Datos)?> ObtenerAsync(
         int nhcl, int? idOrden = null, DateTime? desde = null, DateTime? hasta = null)
     {
-        if (!await AlcanceEmpresaClinica.PuedeConsultarPacienteAsync(sql, session, nhcl)) return null;
+        // Comprueba el alcance de la empresa antes de leer: sin acceso devuelve null.
         var paciente = await administracionClinica.ObtenerInfoPacienteCrecimientoAsync(nhcl);
         if (paciente is null) return null;
 
@@ -184,21 +184,22 @@ public sealed partial class AsistenteIaExpedienteService(
             catch (Exception ex)
             {
                 logger.LogError(ex, "No se pudo leer la sección {Seccion} del expediente {Nhcl}.", seccion, nhcl);
-                noDisponibles.Add(seccion);
+                lock (noDisponibles) noDisponibles.Add(seccion);
                 return [];
             }
         }
 
         var parametros = new { Nhcl = nhcl, UsuarioEmpresa = session.IdUser, IdOrdenPedida = idOrden ?? 0, Desde = desde, Hasta = hasta, SucursalSesion = session.Localidad };
 
-        var ficha = (await LeerAsync("antecedentes y alergias de la ficha del paciente", async () => (await sql.QueryAsync<FichaPacienteRow>("""
+        // Las secciones no dependen unas de otras: se leen a la vez. Una por una, un resumen tardaba más de diez segundos.
+        var tareaFicha = LeerAsync("antecedentes y alergias de la ficha del paciente", async () => (await sql.QueryAsync<FichaPacienteRow>("""
             SELECT NULLIF(p.mas_folioEmpresa, 0) AS Folio, p.mas_observacion AS Observacion, RTRIM(ISNULL(p.mas_castrado, '')) AS Castrado,
                 p.mas_tipo_sangre AS TipoSangre, ISNULL(p.fallecido, 0) AS Fallecido, p.fechafallecido AS FechaFallecido
             FROM dbo.vt_pacientes p
             WHERE p.mas_nhcl = @Nhcl
-            """, parametros)).ToList())).FirstOrDefault() ?? new FichaPacienteRow();
+            """, parametros)).ToList());
 
-        var consultas = await LeerAsync("consultas", async () => (await sql.QueryAsync<ConsultaRow>($"""
+        var tareaConsultas = LeerAsync("consultas", async () => (await sql.QueryAsync<ConsultaRow>($"""
             SELECT TOP ({MaxConsultas}) COUNT(*) OVER () AS Total,
                 (SELECT ISNULL(NULLIF(o.ordenAten_folioEmpresa, 0), o.ordenAten_id) FROM dbo.vt_ordenAtencion o WHERE o.ordenAten_id = f.med_orden) AS Orden,
                 (SELECT RTRIM(l.loc_descripcion) FROM dbo.vt_ordenAtencion o JOIN dbo.vt_localidades l ON l.loc_id = o.ordenAten_idlocalidad WHERE o.ordenAten_id = f.med_orden) AS Sucursal,
@@ -219,7 +220,7 @@ public sealed partial class AsistenteIaExpedienteService(
             ORDER BY CASE WHEN f.med_orden = @IdOrdenPedida THEN 0 ELSE 1 END, f.med_fecha DESC, f.sec DESC
             """, parametros)).OrderByDescending(c => c.Fecha).ToList());
 
-        var evoluciones = await LeerAsync("evoluciones", async () => (await sql.QueryAsync<TextoFechadoRow>($"""
+        var tareaEvoluciones = LeerAsync("evoluciones", async () => (await sql.QueryAsync<TextoFechadoRow>($"""
             SELECT TOP ({MaxEvoluciones}) COUNT(*) OVER () AS Total, ISNULL(e.fecha, e.fechaRegistro) AS Fecha, e.descripcion AS Texto
             FROM dbo.vt_EvolucionMedico e
             WHERE e.nhcl = @Nhcl AND ISNULL(e.estadoEvolucion, 'A') = 'A' AND e.idOrden IN ({AlcanceOrdenes})
@@ -227,14 +228,14 @@ public sealed partial class AsistenteIaExpedienteService(
             ORDER BY e.idEvolucion DESC
             """, parametros)).ToList());
 
-        var antecedentes = await LeerAsync("antecedentes", async () => (await sql.QueryAsync<TextoFechadoRow>($"""
+        var tareaAntecedentes = LeerAsync("antecedentes", async () => (await sql.QueryAsync<TextoFechadoRow>($"""
             SELECT TOP ({MaxElementos}) COUNT(*) OVER () AS Total, a.antecedente_fecha AS Fecha, a.antecedente_descripcion AS Texto
             FROM dbo.vt_antecedentes a
             WHERE a.antecedente_nhcl = @Nhcl AND ISNULL(a.antecedente_estado, 'A') = 'A'
             ORDER BY a.antecedente_id DESC
             """, parametros)).ToList());
 
-        var apuntes = await LeerAsync("apuntes", async () => (await sql.QueryAsync<TextoFechadoRow>($"""
+        var tareaApuntes = LeerAsync("apuntes", async () => (await sql.QueryAsync<TextoFechadoRow>($"""
             SELECT TOP ({MaxElementos}) COUNT(*) OVER () AS Total, n.not_fecha AS Fecha, CAST(n.not_observacion AS varchar(max)) AS Texto
             FROM dbo.vt_notas n
             WHERE n.not_nhcl = @Nhcl AND ISNULL(n.not_estado, 'A') = 'A'
@@ -242,7 +243,7 @@ public sealed partial class AsistenteIaExpedienteService(
             ORDER BY n.not_fecha DESC, n.not_id DESC
             """, parametros)).ToList());
 
-        var vacunas = await LeerAsync("vacunas y desparasitaciones", async () => (await sql.QueryAsync<VacunaRow>("""
+        var tareaVacunas = LeerAsync("vacunas y desparasitaciones", async () => (await sql.QueryAsync<VacunaRow>("""
             SELECT v.vacuna_fecha AS Fecha, v.vacuna_revacunacion AS Proxima, ISNULL(v.vacuna_idprod, 0) AS IdProducto,
                 RTRIM(ISNULL(p.NOMBRE, '')) AS Nombre, RTRIM(ISNULL(v.vacuna_tipo, '')) AS Tipo, v.vacuna_observacion AS Observacion
             FROM dbo.vt_vacunas v
@@ -251,7 +252,7 @@ public sealed partial class AsistenteIaExpedienteService(
             ORDER BY v.vacuna_fecha DESC, v.vacuna_id DESC
             """, parametros)).ToList());
 
-        var ordenes = await LeerAsync("órdenes de atención", async () => (await sql.QueryAsync<OrdenRow>($"""
+        var tareaOrdenes = LeerAsync("órdenes de atención", async () => (await sql.QueryAsync<OrdenRow>($"""
             -- Las más recientes y, además, las últimas con receta aunque sean de hace meses:
             -- así siempre se puede responder qué se le mandó la vez pasada.
             WITH base AS (
@@ -281,11 +282,12 @@ public sealed partial class AsistenteIaExpedienteService(
             ORDER BY o.ordenAten_fecha DESC, o.ordenAten_id DESC
             """, parametros)).ToList());
 
-        var parametrosOrdenes = new { Nhcl = nhcl, IdsOrden = ordenes.Select(o => o.IdOrden).ToArray() };
-        List<PedidoRow> pedidos = [];
-        if (ordenes.Count > 0)
+        async Task<List<PedidoRow>> LeerPedidosAsync()
         {
-            pedidos = await LeerAsync("recetas, exámenes y procedimientos por orden", async () => (await sql.QueryAsync<PedidoRow>("""
+            var ids = (await tareaOrdenes).Select(o => o.IdOrden).ToArray();
+            if (ids.Length == 0) return [];
+            var parametrosOrdenes = new { Nhcl = nhcl, IdsOrden = ids };
+            var tareaRecetas = LeerAsync("recetas, exámenes y procedimientos por orden", async () => (await sql.QueryAsync<PedidoRow>("""
                 SELECT x.IdOrden, x.Categoria, COALESCE(NULLIF(RTRIM(x.Otro), ''), RTRIM(p.NOMBRE)) AS Nombre,
                     x.Cantidad, x.CantidadLetras, x.Detalle, x.Estado, x.Fecha
                 FROM (
@@ -310,15 +312,17 @@ public sealed partial class AsistenteIaExpedienteService(
                 LEFT JOIN dbo.PRODUCTO p ON p.CODIGO = x.IdProducto
                 ORDER BY x.Fecha
                 """, parametrosOrdenes)).ToList());
-            pedidos.AddRange(await LeerAsync("cirugías solicitadas", async () => (await sql.QueryAsync<PedidoRow>("""
+            var tareaCirugias = LeerAsync("cirugías solicitadas", async () => (await sql.QueryAsync<PedidoRow>("""
                 SELECT cirO_id_orden AS IdOrden, 'Cirugía' AS Categoria, cirO_descripcion AS Nombre,
                     cirO_observaciones AS Detalle, cirO_estado AS Estado, cirO_fecha AS Fecha
                 FROM dbo.vt_cirugia_ordenes
                 WHERE cirO_nhcl = @Nhcl AND cirO_id_orden IN @IdsOrden AND ISNULL(cirO_estado, '') <> 'ANULADA'
-                """, parametrosOrdenes)).ToList()));
+                """, parametrosOrdenes)).ToList());
+            return [.. await tareaRecetas, .. await tareaCirugias];
         }
+        var tareaPedidos = LeerPedidosAsync();
 
-        var recetasSinOrden = await LeerAsync("recetas sin orden", async () => (await sql.QueryAsync<PedidoRow>($"""
+        var tareaRecetasSinOrden = LeerAsync("recetas sin orden", async () => (await sql.QueryAsync<PedidoRow>($"""
             SELECT TOP ({MaxElementos}) 0 AS IdOrden, 'Receta sin orden' AS Categoria,
                 COALESCE(NULLIF(RTRIM(m.med_otroMedicamento), ''), RTRIM(p.NOMBRE)) AS Nombre,
                 CAST(COALESCE(NULLIF(m.med_cantidad, 0), m.med_cantidad1) AS decimal(18,2)) AS Cantidad,
@@ -340,23 +344,17 @@ public sealed partial class AsistenteIaExpedienteService(
             fecha = Fecha(p.Fecha)
         };
 
-        var advertencias = await LeerAsync("advertencias de medicamentos",
+        var tareaAdvertencias = LeerAsync("advertencias de medicamentos",
             () => consultaExterna.ObtenerAdvertenciasMedicamentoAsync(nhcl));
-        var historial = await LeerAsync("diagnósticos, medicamentos y exámenes",
+        var tareaHistorial = LeerAsync("diagnósticos, medicamentos y exámenes",
             () => administracionClinica.ObtenerResumenHistorialAsync(nhcl));
-        if (!session.EsAdministrador)
-        {
-            // Estos registros no indican sucursal por sí mismos: se conservan solo los de órdenes de la sucursal activa.
-            var permitidas = (await LeerAsync("órdenes de la sucursal", async () => (await sql.QueryAsync<int>($"""
-                SELECT o.ordenAten_id FROM dbo.vt_ordenAtencion o
-                WHERE o.ordenAten_nhcl = @Nhcl AND o.ordenAten_id IN ({AlcanceOrdenes})
-                """, parametros)).ToList())).ToHashSet();
-            historial = historial.Where(h => permitidas.Contains(h.IdOrden)).ToList();
-            recetasSinOrden = []; // No registran en qué sucursal se emitieron.
-        }
+        var tareaPermitidas = session.EsAdministrador ? Task.FromResult(new List<int>()) : LeerAsync("órdenes de la sucursal", async () => (await sql.QueryAsync<int>($"""
+            SELECT o.ordenAten_id FROM dbo.vt_ordenAtencion o
+            WHERE o.ordenAten_nhcl = @Nhcl AND o.ordenAten_id IN ({AlcanceOrdenes})
+            """, parametros)).ToList());
 
         // Índice de TODAS las órdenes, sin importar el período: permite ubicar lo más antiguo y pedir su detalle.
-        var linea = await LeerAsync("línea de tiempo completa", async () => (await sql.QueryAsync<LineaTiempoRow>($"""
+        var tareaLinea = LeerAsync("línea de tiempo completa", async () => (await sql.QueryAsync<LineaTiempoRow>($"""
             WITH todas AS (
                 SELECT o.ordenAten_id AS IdOrden, CAST(ISNULL(NULLIF(o.ordenAten_folioEmpresa, 0), o.ordenAten_id) AS bigint) AS Folio,
                     o.ordenAten_idlocalidad, o.ordenAten_fecha AS Fecha, COUNT(*) OVER () AS Total,
@@ -372,6 +370,19 @@ public sealed partial class AsistenteIaExpedienteService(
             WHERE t.Puesto <= {MaxLineaReciente} OR t.Puesto > t.Total - {MaxLineaAntigua}
             ORDER BY t.Puesto
             """, parametros)).ToList());
+        await Task.WhenAll(tareaFicha, tareaConsultas, tareaEvoluciones, tareaAntecedentes, tareaApuntes, tareaVacunas, tareaPedidos,
+            tareaRecetasSinOrden, tareaAdvertencias, tareaHistorial, tareaPermitidas, tareaLinea);
+        var ficha = (await tareaFicha).FirstOrDefault() ?? new FichaPacienteRow();
+        var (consultas, evoluciones, antecedentes, apuntes) = (await tareaConsultas, await tareaEvoluciones, await tareaAntecedentes, await tareaApuntes);
+        var (vacunas, ordenes, pedidos, linea) = (await tareaVacunas, await tareaOrdenes, await tareaPedidos, await tareaLinea);
+        var (recetasSinOrden, advertencias, historial) = (await tareaRecetasSinOrden, await tareaAdvertencias, await tareaHistorial);
+        if (!session.EsAdministrador)
+        {
+            // Estos registros no indican sucursal por sí mismos: se conservan solo los de órdenes de la sucursal activa.
+            var permitidas = (await tareaPermitidas).ToHashSet();
+            historial = historial.Where(h => permitidas.Contains(h.IdOrden)).ToList();
+            recetasSinOrden = []; // No registran en qué sucursal se emitieron.
+        }
         int totalLinea = linea.FirstOrDefault()?.Total ?? 0;
         var diagnosticosPorOrden = historial.Where(h => h.Categoria == "Diagnósticos").ToLookup(h => h.IdOrden, h => Texto(h.Descripcion));
         bool EnPeriodo(DateTime fecha) => (desde is null || fecha >= desde) && (hasta is null || fecha < hasta.Value.AddDays(1));

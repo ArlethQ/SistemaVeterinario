@@ -61,6 +61,8 @@ public interface IQuirofanoService
     Task<(DateTime? Inicio, DateTime? Fin, string Etapa)> ObtenerEstadoRecuperacionAsync(int idOrden);
     Task<(bool Exito, string Mensaje)> IniciarRecuperacionAsync(int idOrden, int idUsuario = 0);
     Task<(bool Exito, string Mensaje)> FinalizarRecuperacionAsync(int idOrden, string destino = "Hospitalizacion", int idUsuario = 0);
+    Task RegistrarInicioCirugiaTrazabilidadAsync(int idOrden, int idCirugia, int idUsuario);
+    Task RegistrarFinCirugiaTrazabilidadAsync(int idOrden, int idCirugia, int idUsuario);
 }
 
 public class QuirofanoService : IQuirofanoService
@@ -2736,6 +2738,69 @@ public class QuirofanoService : IQuirofanoService
         return (inicio, fin, etapa);
     }
 
+    private async Task AsegurarColumnasTrazabilidadProtocoloAsync()
+    {
+        await _db.ExecuteAsync(@"
+            IF OBJECT_ID('dbo.qvt_Protocolo', 'U') IS NOT NULL
+            BEGIN
+                IF COL_LENGTH('dbo.qvt_Protocolo', 'idUsuarioInicio') IS NULL
+                    ALTER TABLE dbo.qvt_Protocolo ADD idUsuarioInicio INT NULL;
+                IF COL_LENGTH('dbo.qvt_Protocolo', 'idUsuarioFin') IS NULL
+                    ALTER TABLE dbo.qvt_Protocolo ADD idUsuarioFin INT NULL;
+                IF COL_LENGTH('dbo.qvt_Protocolo', 'fechaInicioReal') IS NULL
+                    ALTER TABLE dbo.qvt_Protocolo ADD fechaInicioReal DATETIME NULL;
+                IF COL_LENGTH('dbo.qvt_Protocolo', 'fechaFinReal') IS NULL
+                    ALTER TABLE dbo.qvt_Protocolo ADD fechaFinReal DATETIME NULL;
+            END");
+    }
+
+    public async Task RegistrarInicioCirugiaTrazabilidadAsync(int idOrden, int idCirugia, int idUsuario)
+    {
+        if (idOrden <= 0 || idUsuario <= 0) return;
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
+        await AsegurarColumnasTrazabilidadProtocoloAsync();
+
+        await _db.ExecuteAsync(@"
+            UPDATE dbo.qvt_Protocolo
+            SET idUsuarioInicio = COALESCE(idUsuarioInicio, @IdUsuario),
+                fechaInicioReal = COALESCE(fechaInicioReal, DATEADD(hour, -5, SYSUTCDATETIME()))
+            WHERE idOrden = @IdOrden AND ISNULL(id_cirugia, 0) = @IdCirugia;
+
+            IF NOT EXISTS (SELECT 1 FROM dbo.vt_vitacora WHERE vit_detalle = CONCAT('Inicio de cirugía Orden #', @IdOrden, ' Cirugía #', @IdCirugia))
+                INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa, idLocalidad)
+                VALUES (CONCAT('Inicio de cirugía Orden #', @IdOrden, ' Cirugía #', @IdCirugia),
+                    @IdUsuario, DATEADD(hour, -5, SYSUTCDATETIME()), '127.0.0.1', 'BlazorClient',
+                    (SELECT idEmpresa FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @IdOrden),
+                    (SELECT ordenAten_idlocalidad FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @IdOrden));",
+            new { IdOrden = idOrden, IdCirugia = idCirugia, IdUsuario = idUsuario });
+    }
+
+    public async Task RegistrarFinCirugiaTrazabilidadAsync(int idOrden, int idCirugia, int idUsuario)
+    {
+        if (idOrden <= 0 || idUsuario <= 0) return;
+        await AlcanceEmpresaClinica.ExigirOrdenAsync(_db, _session, idOrden);
+        await AsegurarColumnasTrazabilidadProtocoloAsync();
+
+        await _db.ExecuteAsync(@"
+            DECLARE @Ahora DATETIME = DATEADD(hour, -5, SYSUTCDATETIME());
+            UPDATE dbo.qvt_Protocolo
+            SET idUsuarioFin = @IdUsuario,
+                fechaFinReal = @Ahora,
+                duracionMinutos = CASE
+                    WHEN fechaInicioReal IS NOT NULL AND @Ahora >= fechaInicioReal
+                        THEN DATEDIFF(minute, fechaInicioReal, @Ahora)
+                    ELSE duracionMinutos
+                END
+            WHERE idOrden = @IdOrden AND ISNULL(id_cirugia, 0) = @IdCirugia;
+
+            INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa, idLocalidad)
+            VALUES (CONCAT('Fin de cirugía Orden #', @IdOrden, ' Cirugía #', @IdCirugia),
+                @IdUsuario, @Ahora, '127.0.0.1', 'BlazorClient',
+                (SELECT idEmpresa FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @IdOrden),
+                (SELECT ordenAten_idlocalidad FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @IdOrden));",
+            new { IdOrden = idOrden, IdCirugia = idCirugia, IdUsuario = idUsuario });
+    }
+
     public async Task<(bool Exito, string Mensaje)> IniciarRecuperacionAsync(int idOrden, int idUsuario = 0)
     {
         if (idOrden <= 0) return (false, "Orden inválida.");
@@ -2743,7 +2808,7 @@ public class QuirofanoService : IQuirofanoService
         var actualizado = await _db.ExecuteAsync(@"
             UPDATE dbo.vt_ordenAtencion
             SET ordenAten_etapa = 'Recuperacion',
-                ordenAten_fechaInicioRecuperacion = COALESCE(ordenAten_fechaInicioRecuperacion, GETDATE()),
+                ordenAten_fechaInicioRecuperacion = COALESCE(ordenAten_fechaInicioRecuperacion, DATEADD(hour, -5, SYSUTCDATETIME())),
                 ordenAten_fechaFinRecuperacion = NULL
             WHERE ordenAten_id = @IdOrden
               AND ISNULL(ordenAten_estado, 'A') <> 'I'", new { IdOrden = idOrden });
@@ -2764,8 +2829,8 @@ public class QuirofanoService : IQuirofanoService
         var actualizado = await _db.ExecuteAsync(@"
             UPDATE dbo.vt_ordenAtencion
             SET ordenAten_etapa = @NuevaEtapa,
-                ordenAten_fechaInicioRecuperacion = COALESCE(ordenAten_fechaInicioRecuperacion, GETDATE()),
-                ordenAten_fechaFinRecuperacion = GETDATE()
+                ordenAten_fechaInicioRecuperacion = COALESCE(ordenAten_fechaInicioRecuperacion, DATEADD(hour, -5, SYSUTCDATETIME())),
+                ordenAten_fechaFinRecuperacion = DATEADD(hour, -5, SYSUTCDATETIME())
             WHERE ordenAten_id = @IdOrden
               AND ISNULL(ordenAten_estado, 'A') <> 'I'", new { IdOrden = idOrden, NuevaEtapa = nuevaEtapa });
         if (actualizado <= 0) return (false, "No se pudo finalizar el estado de recuperación.");

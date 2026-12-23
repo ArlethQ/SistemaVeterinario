@@ -8,6 +8,19 @@ public sealed class NotificacionClinicaHub
     private readonly ConcurrentDictionary<int, string> _prioridadesRecientes = new();
 
     public event Action<int?>? OnNuevaActividad;
+    public event Action<int, int, string>? OnProcedimientoTomado;
+
+    public void NotificarProcedimientoTomado(int idOrden, int idUsuarioTomador, string nombreTomador)
+    {
+        try
+        {
+            OnProcedimientoTomado?.Invoke(idOrden, idUsuarioTomador, nombreTomador);
+        }
+        catch
+        {
+            // Evitar que un suscriptor desconectado interrumpa el flujo principal.
+        }
+    }
 
     public void RegistrarPrioridadOrden(int idOrden, string? colorTriaje)
     {
