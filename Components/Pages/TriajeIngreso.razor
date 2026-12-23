@@ -173,7 +173,7 @@ else
             </div>
             @if (!DesdeHistorial)
             {
-                <span class="small text-muted">Responsable: @(EsDemo ? "Auxiliar Demo" : Session.NombreUsuario)</span>
+                <span class="small text-muted">Responsable: @(EsDemo ? (DemoResponsable ?? "Auxiliar Demo") : Session.NombreUsuario)</span>
             }
         </div>
         <div class="card-body p-3 triaje-form-layout">
@@ -400,6 +400,7 @@ else
     // Las ramas de demo nunca llaman servicios clínicos, inventario ni borradores.
     [Parameter] public FichaMedicaCompletaDto? DemoFicha { get; set; }
     [Parameter] public PacienteHeaderDto? DemoPaciente { get; set; }
+    [Parameter] public string? DemoResponsable { get; set; }
     [Parameter] public IReadOnlyList<FarmacoStockDto>? DemoCatalogo { get; set; }
     [Parameter] public Func<string, decimal, bool>? DemoAplicarInsumo { get; set; }
     private bool EsDemo => DemoFicha is not null;

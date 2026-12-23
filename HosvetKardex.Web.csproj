@@ -8,7 +8,7 @@
     <CompressionEnabled>false</CompressionEnabled>
     <!-- El modulo se compila mediante su ProjectReference; no debe compilarse
          nuevamente como parte del proyecto web principal. -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);Modules\FacturacionNumerica\**;publish\**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Modules\FacturacionNumerica\**;publish\**;bin\**;obj\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
@@ -33,6 +33,12 @@
     <Content Remove="wwwroot\FacturasGeneradas\**;wwwroot\archivosPacientes\**;wwwroot\InformesUpload\**;wwwroot\imagenes\documentos\**;wwwroot\notas_de_credito\**;wwwroot\notas_de_debito\**;wwwroot\retenciones\**;wwwroot\comprobantes\**;wwwroot\ProformasGeneradas\**;wwwroot\reportes_documentos\**;wwwroot\uploads\mermas\**;wwwroot\PacientesFotos\**" />
     <Content Update="App_Data\DocumentosPrivados\**" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
     <None Update="App_Data\DocumentosPrivados\**" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+
+  <!-- La demo se publica en otra carpeta, sin datos, certificados ni configuración de producción. -->
+  <ItemGroup Condition="'$(DemoComercialPublish)' == 'true'">
+    <Content Remove="App_Data\**;appsettings*.json;wwwroot\uploads\**;bin\**;obj\**;artifacts\**;outputs\**;cronograma-work\**;.vs\**;**\*.Local.json" />
+    <None Remove="App_Data\**;appsettings*.json;wwwroot\uploads\**;bin\**;obj\**;artifacts\**;outputs\**;cronograma-work\**;.vs\**;**\*.Local.json" />
   </ItemGroup>
 
   <Target Name="IncluirDirectoriosDeFirmaEnPublicacion" AfterTargets="ComputeFilesToPublish">

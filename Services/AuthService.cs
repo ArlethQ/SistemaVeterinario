@@ -23,15 +23,19 @@ public class SessionStateService
     private DateTimeOffset? _lastActivityUtc;
     private DateTimeOffset _sessionIssuedUtc;
     private bool _esSuperadministrador;
+    private readonly DemoComercialEntorno _entornoDemo;
+    public DemoAcceso? AccesoDemo { get; private set; }
+    internal bool EsEntornoDemo => _entornoDemo.Activo;
 
     public SessionStateService(ProtectedLocalStorage storage, SessionControlService control, ISqlDataService sql,
-        SesionesDocumentos documentos, IJSRuntime js)
+        SesionesDocumentos documentos, IJSRuntime js, DemoComercialEntorno entornoDemo)
     {
         _storage = storage;
         _control = control;
         _sql = sql;
         _documentos = documentos;
         _js = js;
+        _entornoDemo = entornoDemo;
     }
 
     public int IdUser { get; private set; }
@@ -47,6 +51,7 @@ public class SessionStateService
     public List<FarmaciaVentaLineaInputDto>? VentaMostradorPendiente { get; set; }
     public bool IsAuthenticated =>
         IdUser > 0 &&
+        (!_entornoDemo.Activo || _esSuperadministrador || AccesoDemo?.VenceUtc > DateTimeOffset.UtcNow) &&
         _lastActivityUtc.HasValue &&
         DateTimeOffset.UtcNow - _lastActivityUtc.Value < ActiveSessionTimeout &&
         !_control.IsUserRevoked(IdUser, _sessionIssuedUtc);
@@ -101,6 +106,10 @@ public class SessionStateService
         if (!user.EsSuperadministrador && sedeUsuario is null)
             throw new UnauthorizedAccessException("El usuario no tiene acceso a la sucursal seleccionada.");
 
+        AccesoDemo = _entornoDemo.Activo && !user.EsSuperadministrador
+            ? await DemoComercialEntorno.ObtenerAccesoAsync(_sql, user.UserNumero) : null;
+        if (_entornoDemo.Activo && !user.EsSuperadministrador && AccesoDemo is null)
+            throw new UnauthorizedAccessException("Cuenta de demostración vencida o desactivada.");
         _recordarme = recordarme;
         IdUser = user.UserNumero;
         _esSuperadministrador = user.EsSuperadministrador;
@@ -240,6 +249,12 @@ public class SessionStateService
                 await _storage.DeleteAsync(StorageKey);
                 return false;
             }
+            AccesoDemo = _entornoDemo.Activo && !saved.EsSuperadministrador
+                ? await DemoComercialEntorno.ObtenerAccesoAsync(_sql, saved.IdUser) : null;
+            if (_entornoDemo.Activo && !saved.EsSuperadministrador && AccesoDemo is null)
+            {
+                ClearSession(); await _storage.DeleteAsync(StorageKey); return false;
+            }
             IdUser = saved.IdUser;
             _esSuperadministrador = saved.EsSuperadministrador;
             TipoUser = saved.TipoUser;
@@ -326,6 +341,11 @@ public class SessionStateService
             return false;
         }
 
+        if (_entornoDemo.Activo && !EsSuperadministrador)
+        {
+            AccesoDemo = await DemoComercialEntorno.ObtenerAccesoAsync(_sql, IdUser);
+            if (AccesoDemo is null) { await LogoutAsync(); return false; }
+        }
         var ahora = DateTimeOffset.UtcNow;
         _lastActivityUtc = ahora;
         if (!_lastPersistedUtc.HasValue || (ahora - _lastPersistedUtc.Value) >= TimeSpan.FromSeconds(60))
@@ -371,6 +391,9 @@ public class SessionStateService
             sesion = sesion with { Empresa = sede.IdEmpresa };
         }
 
+        AccesoDemo = _entornoDemo.Activo && !sesion.Superadministrador
+            ? await DemoComercialEntorno.ObtenerAccesoAsync(_sql, sesion.Usuario) : null;
+        if (_entornoDemo.Activo && !sesion.Superadministrador && AccesoDemo is null) return false;
         IdUser = sesion.Usuario;
         Localidad = sesion.Localidad;
         EmpresaId = sesion.Empresa;
@@ -389,7 +412,6 @@ public class SessionStateService
         Localidad = 0;
         EmpresaId = null;
         _esSuperadministrador = false;
-        _recordarme = false;
         EspUser = 0;
         LoginUser = string.Empty;
         NombreUsuario = string.Empty;
@@ -527,6 +549,8 @@ public class AuthService : IAuthService
         }
 
         user.ClaveSegura = null;
+        if (_session.EsEntornoDemo && !user.EsSuperadministrador && await DemoComercialEntorno.ObtenerAccesoAsync(_sql, user.UserNumero) is null)
+            return (false, "Tu cuenta de demostración no está activa o ha vencido. Solicita un nuevo acceso.", null, null);
         if (await _session.RestoreAsync() && _session.IsAuthenticated && _session.IdUser != user.UserNumero)
         {
             await _sql.RegistrarBitacoraAsync(
@@ -1250,6 +1274,7 @@ public class AuthService : IAuthService
             SELECT COUNT(*) FROM vt_tipos_usuarios
             WHERE tipuser_numero = @Rol AND (tipuser_numero = 11 OR UPPER(tipuser_descripcion) LIKE '%AUXILIAR%' OR UPPER(tipuser_descripcion) LIKE '%ENFERMER%')", new { Rol = rol }) > 0;
         var permisos = new PermisosNavegacion(rol, menus, esEnfermeria);
+        if (_session.AccesoDemo is { } accesoDemo) permisos = permisos.ConDemo(accesoDemo);
         _session.GuardarPermisosCache(usuario, permisos);
         if (ruta is not null && !permisos.Permite(ruta))
             await _sql.RegistrarBitacoraAsync($"Acceso denegado a ruta: {ruta}", usuario);

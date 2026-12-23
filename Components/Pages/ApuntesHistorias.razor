@@ -19,7 +19,8 @@
         <div class="consulta-acciones">
             @if (paciente is not null)
             {
-                @if (Permisos.Permite("consulta/historial"))
+                @if (EsDemo && DemoHistoriaPermitida && DemoHistoria.HasDelegate) { <button class="btn btn-outline-primary btn-sm" @onclick="()=>DemoHistoria.InvokeAsync(paciente.Nhcl)">Ver historia completa</button> }
+                else if (!EsDemo && Permisos.Permite("consulta/historial"))
                 {
                     <a class="btn btn-outline-primary btn-sm" href="/consulta/historial/@paciente.Nhcl">Ver historia completa</a>
                 }
@@ -65,7 +66,7 @@
                             @foreach (var item in ResultadosPagina)
                             {
                                 <tr class="@(paciente?.Nhcl == item.Nhcl ? "table-primary" : "")">
-                                    <td class="fw-semibold"><FolioEmpresa Entidad="NHCL" Id="@item.Nhcl" /></td>
+                                    <td class="fw-semibold"><FolioEmpresa EsDemo="@EsDemo" Entidad="NHCL" Id="@item.Nhcl" /></td>
                                     <td>@item.Paciente</td>
                                     <td>@item.Propietario</td>
                                     <td>@item.Cedula</td>
@@ -105,7 +106,7 @@
         }
         @if (paciente is not null)
         {
-        <ResumenPacienteClinico Nhcl="@paciente.Nhcl" EtiquetaHistoria="Historia (NHCL)"
+        <ResumenPacienteClinico EsDemo="@EsDemo" Nhcl="@paciente.Nhcl" EtiquetaHistoria="Historia (NHCL)"
                                Propietario="@paciente.Propietario" Paciente="@paciente.Paciente" Especie="@paciente.Especie">
             <DetallePropietario><small>@paciente.Celular</small></DetallePropietario>
             <DetallePaciente><small>@paciente.Raza · Edad: @paciente.EdadTexto</small></DetallePaciente>
@@ -119,7 +120,7 @@
                 <div class="card shadow-sm border-0 h-100">
                     <div class="card-header bg-white"><h6 class="mb-0 fw-bold text-primary">Nuevo apunte</h6></div>
                     <div class="card-body">
-                        @if (paciente is not null) { <BorradorRegistro T="ApunteHistoriaClinicaDto" @ref="_borradorApunte" @bind-Modelo="nuevoApunte" Clave="@($"apuntes/{paciente?.Nhcl}")" /> }
+                        @if (paciente is not null && !EsDemo) { <BorradorRegistro T="ApunteHistoriaClinicaDto" @ref="_borradorApunte" @bind-Modelo="nuevoApunte" Clave="@($"apuntes/{paciente?.Nhcl}")" /> }
                 <div class="mb-3">
                             <label class="form-label fw-semibold">Fecha *</label>
                             <input type="date" class="form-control" @bind="nuevoApunte.Fecha" />
@@ -197,6 +198,15 @@
 </div>
 
 @code {
+    [Parameter] public IReadOnlyList<PacienteApunteHistoriaDto>? DemoPacientes { get; set; }
+    [Parameter] public Func<int,List<ApunteHistoriaClinicaDto>>? DemoConsultar { get; set; }
+    [Parameter] public Action<ApunteHistoriaClinicaDto>? DemoGuardar { get; set; }
+    [Parameter] public Action<int>? DemoAnular { get; set; }
+    [Parameter] public bool DemoHistoriaPermitida { get; set; }
+    [Parameter] public EventCallback<int> DemoHistoria { get; set; }
+    [Parameter] public EventCallback<int> DemoSeleccion { get; set; }
+    private bool EsDemo => DemoPacientes is not null;
+    private static string FolioDemo(int id) => $"DEMO-{id:000}";
     private BorradorRegistro<ApunteHistoriaClinicaDto>? _borradorApunte;
 
     [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
@@ -230,13 +240,13 @@
 
     protected override async Task OnParametersSetAsync()
     {
-        if (!Session.IsAuthenticated)
+        if (!EsDemo && !Session.IsAuthenticated)
         {
             Nav.NavigateTo("/login");
             return;
         }
 
-        var nhclInicial = Nhcl > 0 ? Nhcl : Session.NhclActivo ?? 0;
+        var nhclInicial = Nhcl > 0 ? Nhcl : EsDemo ? 0 : Session.NhclActivo ?? 0;
         if (nhclInicial > 0 && paciente?.Nhcl != nhclInicial)
         {
             await CargarPacientePorNhclAsync(nhclInicial);
@@ -287,7 +297,7 @@
         buscando = true;
         try
         {
-            resultados = await ConsultaService.BuscarPacientesParaApuntesAsync(filtroBusqueda, criterioBusqueda);
+            resultados = EsDemo ? DemoPacientes!.Where(x => (criterioBusqueda switch {"nhcl"=>FolioDemo(x.Nhcl),"cedula"=>x.Cedula,"paciente"=>x.Paciente,_=>x.Propietario}).Contains(filtroBusqueda.Trim(),StringComparison.OrdinalIgnoreCase)).ToList() : await ConsultaService.BuscarPacientesParaApuntesAsync(filtroBusqueda, criterioBusqueda);
             paginaResultados = 1;
             busquedaEjecutada = true;
             esError = false;
@@ -308,7 +318,7 @@
         paciente = seleccionado;
         Nhcl = seleccionado.Nhcl;
         await CargarApuntesAsync();
-        Nav.NavigateTo($"/consulta/historial/apuntes/{seleccionado.Nhcl}", false);
+        if (EsDemo) await DemoSeleccion.InvokeAsync(seleccionado.Nhcl); else Nav.NavigateTo($"/consulta/historial/apuntes/{seleccionado.Nhcl}", false);
     }
 
     private async Task CargarPacientePorNhclAsync(int nhcl)
@@ -317,13 +327,13 @@
         mensaje = string.Empty;
         try
         {
-            var encontrados = await ConsultaService.BuscarPacientesParaApuntesAsync(nhcl.ToString(), "nhcl");
+            var encontrados = EsDemo ? DemoPacientes!.Where(x=>x.Nhcl==nhcl).ToList() : await ConsultaService.BuscarPacientesParaApuntesAsync(nhcl.ToString(), "nhcl");
             paciente = encontrados.FirstOrDefault();
             if (paciente is null)
             {
                 apuntes = [];
                 esError = true;
-                mensaje = $"No se encontró un paciente activo con NHCL #{await Folios.MostrarAsync("NHCL", nhcl)}.";
+                mensaje = $"No se encontró un paciente activo con NHCL #{(EsDemo ? FolioDemo(nhcl) : await Folios.MostrarAsync("NHCL", nhcl))}.";
                 return;
             }
             Nhcl = paciente.Nhcl;
@@ -344,7 +354,7 @@
     private async Task CargarApuntesAsync()
     {
         if (paciente is null) return;
-        apuntes = await ConsultaService.ObtenerApuntesHistoriaAsync(paciente.Nhcl);
+        apuntes = EsDemo ? DemoConsultar?.Invoke(paciente.Nhcl) ?? [] : await ConsultaService.ObtenerApuntesHistoriaAsync(paciente.Nhcl);
         paginaApuntes = 1;
         idApunteAAnular = 0;
         nuevoApunte = new ApunteHistoriaClinicaDto
@@ -367,6 +377,12 @@
             nuevoApunte.Nhcl = paciente.Nhcl;
             nuevoApunte.IdCliente = paciente.IdCliente;
             nuevoApunte.Tipo = paciente.Tipo;
+            if (EsDemo)
+            {
+                if (DemoGuardar is null || string.IsNullOrWhiteSpace(nuevoApunte.Observacion)) { esError=true; mensaje="Registre la observación clínica."; return; }
+                nuevoApunte.Observacion=nuevoApunte.Observacion.Trim().ToUpperInvariant();
+                DemoGuardar(nuevoApunte); esError=false; mensaje="Apunte registrado correctamente."; await CargarApuntesAsync(); return;
+            }
             var resultado = await ConsultaService.AgregarApunteHistoriaAsync(nuevoApunte, Session.IdUser);
             esError = !resultado.Ok;
             mensaje = resultado.Ok ? "Apunte registrado correctamente." : resultado.Mensaje ?? "No se pudo guardar el apunte.";
@@ -389,6 +405,11 @@
         anulando = true;
         try
         {
+            if (EsDemo)
+            {
+                if (DemoAnular is null || !apuntes.Any(a=>a.Id==id)) return;
+                DemoAnular(id); esError=false; mensaje="Apunte anulado correctamente."; await CargarApuntesAsync(); return;
+            }
             var resultado = await ConsultaService.AnularApunteHistoriaAsync(id, Session.IdUser);
             esError = !resultado.Ok;
             mensaje = resultado.Ok ? "Apunte anulado correctamente." : resultado.Mensaje ?? "No se pudo anular el apunte.";

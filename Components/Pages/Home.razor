@@ -41,7 +41,7 @@
             <div class="shortcut-grid">
                 @foreach (var acceso in Accesos.Where(a => Puede(a.Ruta) && !_accesosOcultos.Contains(a.Ruta)))
                 {
-                    <a class="shortcut" href="@acceso.Ruta">
+                    <a class="shortcut" href="@Enlace(acceso.Ruta)">
                         <i class="bi @acceso.Icono" aria-hidden="true"></i><span>@acceso.Nombre</span>
                     </a>
                 }
@@ -65,7 +65,7 @@
             {
                 @if (Puede("contabilidad/compra-documentos"))
                 {
-                    <a class="dashboard-panel metric @indicador.Color" href="/contabilidad/compra-documentos">
+                    <a class="dashboard-panel metric @indicador.Color" href="@Enlace("/contabilidad/compra-documentos")">
                         <i class="bi @indicador.Icono metric-icon" aria-hidden="true"></i>
                         <span><b>@indicador.Nombre</b><strong>@(_cargando ? "…" : _documentosIlimitados ? "Ilimitado" : indicador.Valor.ToString())</strong></span>
                     </a>
@@ -80,7 +80,7 @@
             }
             else
             {
-                <a class="dashboard-panel metric @indicador.Color" href="@indicador.Ruta">
+                <a class="dashboard-panel metric @indicador.Color" href="@Enlace(indicador.Ruta)">
                     <i class="bi @indicador.Icono metric-icon" aria-hidden="true"></i>
                     <span><b>@indicador.Nombre</b><strong>@(_cargando ? "…" : indicador.Valor)</strong></span>
                 </a>
@@ -88,7 +88,7 @@
         }
         @if (Puede("facturacion/configuracion/firma"))
         {
-            <a class="dashboard-panel metric signature orange" href="/facturacion/configuracion/firma" title="@_firmaError">
+            <a class="dashboard-panel metric signature orange" href="@Enlace("/facturacion/configuracion/firma")" title="@_firmaError">
                 <i class="bi bi-pen-fill metric-icon" aria-hidden="true"></i>
                 <span><b>Vigencia de Firma</b><strong>@(_cargando ? "…" : _firmaResumen)</strong>
                     @if (_firmaExpiracion is DateTime fecha)
@@ -101,9 +101,8 @@
         }
     </div>
 
-    <BorradoresPendientes />
-    <RecordatoriosResumen />
-    <AlertasVencimientoPanel />
+    @if (!EsDemo) { <BorradoresPendientes /> <RecordatoriosResumen /> <AlertasVencimientoPanel /> }
+    else if (Puede("gestion/recordatorios")) { <RecordatoriosResumen DemoDatos="@(DemoRecordatorios ?? new RecordatorioResumen())" /> }
     <div class="dashboard-middle">
         @if (Puede("kardex/ordenes"))
         {
@@ -181,7 +180,7 @@
             <section class="dashboard-panel">
                 <header class="panel-heading">
                     <h2><i class="bi bi-calendar3" aria-hidden="true"></i> Agenda de Hoy</h2>
-                    <a class="panel-link" href="/admision/citas">Ver agenda completa <i class="bi bi-arrow-right"></i></a>
+                    <a class="panel-link" href="@Enlace("/admision/citas")">Ver agenda completa <i class="bi bi-arrow-right"></i></a>
                 </header>
                 <div class="agenda-list">
                     @foreach (var cita in _citasHoy.Take(3))
@@ -221,7 +220,7 @@
                     </h2>
                     @if (Puede("admision/ordenes"))
                     {
-                        <a class="panel-link" href="/admision/ordenes">Ver recepción <i class="bi bi-arrow-right"></i></a>
+                        <a class="panel-link" href="@Enlace("/admision/ordenes")">Ver recepción <i class="bi bi-arrow-right"></i></a>
                     }
                 </header>
                 @if (ordenesAsignadas.Count > 0)
@@ -257,7 +256,7 @@
                                 }
                                 else
                                 {
-                                    <a class="assigned-order-cta @(ord.EsEmergencia ? "emergency" : "")" href="@ord.RutaDestino">
+                                    <a class="assigned-order-cta @(ord.EsEmergencia ? "emergency" : "")" href="@Enlace(ord.RutaDestino)">
                                         <i class="bi bi-journal-medical" aria-hidden="true"></i> @ord.TextoAccion
                                     </a>
                                 }
@@ -276,7 +275,7 @@
             <section class="dashboard-panel">
                 <header class="panel-heading">
                     <h2><i class="bi bi-clipboard2-pulse" aria-hidden="true"></i> Órdenes Recientes en Atención</h2>
-                    <a class="panel-link" href="/kardex/ordenes">Ver todas las órdenes <i class="bi bi-arrow-right"></i></a>
+                    <a class="panel-link" href="@Enlace("/kardex/ordenes")">Ver todas las órdenes <i class="bi bi-arrow-right"></i></a>
                 </header>
                 @if (_pacientesRecientes.Count > 0)
                 {
@@ -287,13 +286,13 @@
                                 @foreach (var paciente in _pacientesRecientes.Take(3))
                                 {
                                     <tr>
-                                        <td><b><FolioEmpresa Entidad="ORDEN" Id="@paciente.OrdenAtencionId" /></b></td>
+                                        <td><b><FolioEmpresa EsDemo="@EsDemo" Entidad="ORDEN" Id="@paciente.OrdenAtencionId" /></b></td>
                                         <td><span class="table-patient"><span class="pet-icon"><i class="bi bi-heart-fill"></i></span><b>@paciente.Paciente</b></span></td>
                                         <td>@paciente.Especie / @paciente.Sexo</td>
                                         <td>@paciente.Cliente</td>
                                         <td>@(string.IsNullOrWhiteSpace(paciente.Especialidad) ? paciente.Etapa : paciente.Especialidad)</td>
                                         <td><span class="dashboard-pill @(paciente.Estado == "E" ? "green" : "purple")">@EstadoOrden(paciente)</span></td>
-                                        <td><a class="order-link" href="@UrlOrden(paciente)" aria-label="Ver orden"><i class="bi bi-eye"></i></a></td>
+                                        <td><a class="order-link" href="@Enlace(UrlOrden(paciente))" aria-label="Ver orden"><i class="bi bi-eye"></i></a></td>
                                     </tr>
                                 }
                             </tbody>
@@ -321,13 +320,13 @@
                     </h2>
                     @if (Puede("admision/citas"))
                     {
-                        <a class="panel-link" href="/admision/citas">Agenda <i class="bi bi-arrow-right"></i></a>
+                        <a class="panel-link" href="@Enlace("/admision/citas")">Agenda <i class="bi bi-arrow-right"></i></a>
                     }
                 </header>
                 <div class="reminder-list">
                     @foreach (var aviso in Alertas.Where(a => Puede(a.Ruta)))
                     {
-                        <a class="reminder @aviso.Color" href="@aviso.Ruta">
+                        <a class="reminder @aviso.Color" href="@Enlace(aviso.Ruta)">
                             <i class="bi @aviso.Icono reminder-icon" aria-hidden="true"></i>
                             <span><b>@aviso.Nombre</b><small>@aviso.Detalle</small></span>
                             <i class="bi bi-chevron-right ms-auto" aria-hidden="true"></i>
@@ -348,7 +347,7 @@
                         }
                         else
                         {
-                            <a class="reminder @(cita.EsEmergencia ? "red notif-emergency-card" : "orange")" href="@cita.RutaDestino">
+                            <a class="reminder @(cita.EsEmergencia ? "red notif-emergency-card" : "orange")" href="@Enlace(cita.RutaDestino)">
                                 <i class="bi bi-calendar2-check-fill reminder-icon" aria-hidden="true"></i>
                                 <span>
                                     <b>@cita.Titulo</b>
@@ -408,7 +407,7 @@
                         @if (Puede("/admision/clientes-pacientes"))
                         {
                             <li>
-                                <a href="/admision/clientes-pacientes" class="module-link">
+                                <a href="@Enlace("/admision/clientes-pacientes")" class="module-link">
                                     <span>Registro de Clientes y Pacientes</span>
                                     <i class="bi bi-chevron-right" aria-hidden="true"></i>
                                 </a>
@@ -417,7 +416,7 @@
                         @if (Puede("/admision/ordenes"))
                         {
                             <li>
-                                <a href="/admision/ordenes" class="module-link">
+                                <a href="@Enlace("/admision/ordenes")" class="module-link">
                                     <span>Recepción y Nuevas Órdenes</span>
                                     <i class="bi bi-chevron-right" aria-hidden="true"></i>
                                 </a>
@@ -426,7 +425,7 @@
                         @if (Puede("/admision/citas"))
                         {
                             <li>
-                                <a href="/admision/citas" class="module-link">
+                                <a href="@Enlace("/admision/citas")" class="module-link">
                                     <span>Agenda y Programación de Citas</span>
                                     <i class="bi bi-chevron-right" aria-hidden="true"></i>
                                 </a>
@@ -457,7 +456,7 @@
                         @if (Puede("/kardex/ordenes"))
                         {
                             <li>
-                                <a href="/kardex/ordenes" class="module-link">
+                                <a href="@Enlace("/kardex/ordenes")" class="module-link">
                                     <span>Bandeja de Órdenes Clínicas</span>
                                     <i class="bi bi-chevron-right" aria-hidden="true"></i>
                                 </a>
@@ -466,7 +465,7 @@
                         @if (Puede("/kardex/enfermeria"))
                         {
                             <li>
-                                <a href="/kardex/enfermeria" class="module-link">
+                                <a href="@Enlace("/kardex/enfermeria")" class="module-link">
                                     <span>Sábana de Kardex (5 Días)</span>
                                     <i class="bi bi-chevron-right" aria-hidden="true"></i>
                                 </a>
@@ -475,7 +474,7 @@
                         @if (Puede("/kardex/signos"))
                         {
                             <li>
-                                <a href="/kardex/signos" class="module-link">
+                                <a href="@Enlace("/kardex/signos")" class="module-link">
                                     <span>Signos Vitales y Balance Hídrico</span>
                                     <i class="bi bi-chevron-right" aria-hidden="true"></i>
                                 </a>
@@ -504,7 +503,7 @@
                 <div class="card-body p-3">
                     <ul class="list-unstyled mb-0 d-flex flex-column gap-2 small">
                         <li>
-                            <a href="/hospitalizacion/ficha-actualizada" class="module-link">
+                            <a href="@Enlace("/hospitalizacion/ficha-actualizada")" class="module-link">
                                 <span>Ficha de Hospitalización y Monitoreo</span>
                                 <i class="bi bi-chevron-right" aria-hidden="true"></i>
                             </a>
@@ -534,7 +533,7 @@
                         @if (Puede("/quirofano/monitorizacion-anestesia"))
                         {
                             <li>
-                                <a href="/quirofano/monitorizacion-anestesia" class="module-link">
+                                <a href="@Enlace("/quirofano/monitorizacion-anestesia")" class="module-link">
                                     <span>Monitorización de Anestesia</span>
                                     <i class="bi bi-chevron-right" aria-hidden="true"></i>
                                 </a>
@@ -543,7 +542,7 @@
                         @if (Puede("/quirofano/protocolo"))
                         {
                             <li>
-                                <a href="/quirofano/protocolo" class="module-link">
+                                <a href="@Enlace("/quirofano/protocolo")" class="module-link">
                                     <span>Protocolo y Reporte Quirúrgico</span>
                                     <i class="bi bi-chevron-right" aria-hidden="true"></i>
                                 </a>
@@ -552,7 +551,7 @@
                         @if (Puede("/quirofano/recuperacion"))
                         {
                             <li>
-                                <a href="/quirofano/recuperacion" class="module-link">
+                                <a href="@Enlace("/quirofano/recuperacion")" class="module-link">
                                     <span>Sala de Recuperación Post-Quirúrgica</span>
                                     <i class="bi bi-chevron-right" aria-hidden="true"></i>
                                 </a>
@@ -583,7 +582,7 @@
                         @if (Puede("/consulta/fichamedica"))
                         {
                             <li>
-                                <a href="/consulta/fichamedica" class="module-link">
+                                <a href="@Enlace("/consulta/fichamedica")" class="module-link">
                                     <span>Anamnesis</span>
                                     <i class="bi bi-chevron-right" aria-hidden="true"></i>
                                 </a>
@@ -592,7 +591,7 @@
                         @if (Puede("/consulta/evoluciones"))
                         {
                             <li>
-                                <a href="/consulta/evoluciones" class="module-link">
+                                <a href="@Enlace("/consulta/evoluciones")" class="module-link">
                                     <span>Notas de Evolución Médica</span>
                                     <i class="bi bi-chevron-right" aria-hidden="true"></i>
                                 </a>
@@ -601,7 +600,7 @@
                         @if (Puede("/consulta/recetario"))
                         {
                             <li>
-                                <a href="/consulta/recetario" class="module-link">
+                                <a href="@Enlace("/consulta/recetario")" class="module-link">
                                     <span>Recetario Médico Electrónico</span>
                                     <i class="bi bi-chevron-right" aria-hidden="true"></i>
                                 </a>
@@ -610,7 +609,7 @@
                         @if (Puede("/consulta/autorizaciones"))
                         {
                             <li>
-                                <a href="/consulta/autorizaciones" class="module-link">
+                                <a href="@Enlace("/consulta/autorizaciones")" class="module-link">
                                     <span>Consentimientos y Plan de Alta</span>
                                     <i class="bi bi-chevron-right" aria-hidden="true"></i>
                                 </a>
@@ -641,7 +640,7 @@
                         @if (Puede("/diagnostico/laboratorio"))
                         {
                             <li>
-                                <a href="/diagnostico/laboratorio" class="module-link">
+                                <a href="@Enlace("/diagnostico/laboratorio")" class="module-link">
                                     <span>Órdenes de Laboratorio Clínico</span>
                                     <i class="bi bi-chevron-right" aria-hidden="true"></i>
                                 </a>
@@ -650,7 +649,7 @@
                         @if (Puede("/diagnostico/imagenologia"))
                         {
                             <li>
-                                <a href="/diagnostico/imagenologia" class="module-link">
+                                <a href="@Enlace("/diagnostico/imagenologia")" class="module-link">
                                     <span>Órdenes de Rayos X y Ecografía</span>
                                     <i class="bi bi-chevron-right" aria-hidden="true"></i>
                                 </a>
@@ -659,7 +658,7 @@
                         @if (Puede("/diagnostico/bandeja"))
                         {
                             <li>
-                                <a href="/diagnostico/bandeja" class="module-link">
+                                <a href="@Enlace("/diagnostico/bandeja")" class="module-link">
                                     <span>Bandeja de Resultados e Informes</span>
                                     <i class="bi bi-chevron-right" aria-hidden="true"></i>
                                 </a>
@@ -668,7 +667,7 @@
                         @if (Puede("/facturacion/proformas"))
                         {
                             <li>
-                                <a href="/facturacion/proformas" class="module-link">
+                                <a href="@Enlace("/facturacion/proformas")" class="module-link">
                                     <span>Proformas</span>
                                     <i class="bi bi-chevron-right" aria-hidden="true"></i>
                                 </a>

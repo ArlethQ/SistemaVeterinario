@@ -9,6 +9,8 @@ public sealed class NumericaBackOfficeService(IConfiguration configuration)
     {
         get
         {
+            if (configuration.GetValue<bool>("DemoComercial:Enabled"))
+                throw new InvalidOperationException("BackOffice no disponible en la demostración.");
             var dedicada = configuration.GetConnectionString("NumericaBackOfficeConnection");
             if (!string.IsNullOrWhiteSpace(dedicada)) return dedicada;
 

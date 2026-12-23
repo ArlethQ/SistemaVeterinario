@@ -14,7 +14,7 @@
                         Seleccionar sección
                     </button>
                     <button type="button" class="btn btn-sm btn-outline-secondary py-0"
-                            disabled="@(Deshabilitado || !grupo.Any(m => SeleccionDirecta.Contains(m.Id)))"
+                            disabled="@(Deshabilitado || !grupo.Any(m => (PermitirQuitarIncluidas ? Seleccion : SeleccionDirecta).Contains(m.Id)))"
                             @onclick="() => CambiarGrupo.InvokeAsync((grupo.Select(m => m.Id).ToArray(), false))">
                         Quitar sección
                     </button>
@@ -26,9 +26,9 @@
                     bool marcado = AccesoTotal || Seleccion.Contains(menu.Id);
                     bool incluida = marcado && !AccesoTotal && !SeleccionDirecta.Contains(menu.Id);
                     <label class="module-option @(marcado ? "is-checked" : "")" @key="menu.Id" title="@(incluida ? "Incluida como dependencia de otra vista seleccionada" : menu.Descripcion)">
-                        <input type="checkbox" checked="@marcado" disabled="@(Deshabilitado || incluida)"
+                        <input type="checkbox" checked="@marcado" disabled="@(Deshabilitado || (incluida && !PermitirQuitarIncluidas))"
                                @onchange="e => Cambiar.InvokeAsync((menu.Id, e.Value as bool? == true))" />
-                        <span><strong>@menu.Descripcion</strong>@if (incluida){<small class="d-block text-primary">Incluida automáticamente</small>}</span>
+                        <span><strong>@menu.Descripcion</strong>@if (incluida){<small class="d-block text-primary">Incluida automáticamente</small>}else if(Excluidas.Contains(menu.Id)){<small class="d-block text-muted">Excluida manualmente</small>}</span>
                     </label>
                 }
             </div>
@@ -44,6 +44,9 @@
     [Parameter, EditorRequired] public IReadOnlyCollection<MenuItemModel> Menus { get; set; } = [];
     [Parameter, EditorRequired] public IReadOnlySet<int> Seleccion { get; set; } = new HashSet<int>();
     [Parameter] public IReadOnlySet<int> SeleccionDirecta { get; set; } = new HashSet<int>();
+    [Parameter] public bool AgruparDemo { get; set; }
+    [Parameter] public bool PermitirQuitarIncluidas { get; set; }
+    [Parameter] public IReadOnlySet<int> Excluidas { get; set; } = new HashSet<int>();
     [Parameter] public string Filtro { get; set; } = "";
     [Parameter] public bool AccesoTotal { get; set; }
     [Parameter] public bool Deshabilitado { get; set; }
@@ -57,8 +60,14 @@
             || Grupo(m).Nombre.Contains(Filtro, StringComparison.OrdinalIgnoreCase))
             .GroupBy(Grupo).OrderBy(g => g.Key.Orden);
 
-    private static (int Orden, string Nombre) Grupo(MenuItemModel m)
+    private (int Orden, string Nombre) Grupo(MenuItemModel m)
     {
+        if(AgruparDemo && DemoCatalogoVistas.ClaveEditor(m.Id) is { } id && DemoCatalogoVistas.Menu.FirstOrDefault(v=>v.Id==id) is { } vista)
+        {
+            var clave=string.IsNullOrWhiteSpace(vista.Grupo)?vista.Nombre:vista.Grupo;
+            var orden=Array.FindIndex(DemoCatalogoVistas.Menu,v=>(string.IsNullOrWhiteSpace(v.Grupo)?v.Nombre:v.Grupo)==clave);
+            return (orden,clave);
+        }
         var ruta = PermisosNavegacion.Normalizar(m.Url ?? "");
         var raiz = ruta.Split('/')[0];
         return ruta switch

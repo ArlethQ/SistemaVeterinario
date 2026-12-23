@@ -1,16 +1,18 @@
 @inject FoliosEmpresaService Folios
 @inject SessionStateService Sesion
 
-@(_folio?.ToString() ?? "—")
+@(EsDemo ? (Id is > 0 ? $"DEMO-{Id:000}" : "—") : (_folio?.ToString() ?? "—"))
 
 @code {
     [Parameter, EditorRequired] public string Entidad { get; set; } = "";
     [Parameter] public int? Id { get; set; }
+    [Parameter] public bool EsDemo { get; set; }
     private long? _folio;
     private (string Entidad, int? Id, int Usuario, int? Empresa)? _consulta;
 
     protected override async Task OnParametersSetAsync()
     {
+        if (EsDemo) { _consulta=null; _folio=null; return; }
         var consulta = (Entidad, Id, Sesion.IdUser, Sesion.EmpresaId);
         if (_consulta == consulta) return;
         _consulta = consulta;

@@ -41,9 +41,9 @@
                         }
                     </button>
                 }
-                @if (!ModoModal)
+                @if (!ModoModal && (!EsDemo || DemoAnamnesisPermitida))
                 {
-                    <a class="btn btn-outline-secondary btn-sm d-flex align-items-center gap-1" href="/consulta/fichamedica">
+                    <a class="btn btn-outline-secondary btn-sm d-flex align-items-center gap-1" href="@(EsDemo ? "/demo/consulta/fichamedica" : "/consulta/fichamedica")">
                         <i class="bi bi-journal-medical"></i>
                         <span>Ir a Anamnesis</span>
                     </a>
@@ -71,7 +71,7 @@
                                 <option value="0">-- Seleccione una mascota (@_listaMascotas.Count registradas) --</option>
                                 @foreach (var m in _listaMascotas)
                                 {
-                                    <option value="@m.MasNhcl">@m.MasNombre (NHCL: #<FolioEmpresa Entidad="NHCL" Id="@(m.MasNhcl)" />) · Tutor: @m.ClienteNombre (@m.EspecieDescripcion)</option>
+                                    <option value="@m.MasNhcl">@m.MasNombre (NHCL: #<FolioEmpresa EsDemo="@EsDemo" Entidad="NHCL" Id="@(m.MasNhcl)" />) · Tutor: @m.ClienteNombre (@m.EspecieDescripcion)</option>
                                 }
                             </select>
                         </div>
@@ -89,7 +89,7 @@
                             <option value="0">-- Todas las órdenes de @(_paciente?.PacienteNombre ?? "la mascota") (@_atenciones.Count) --</option>
                             @foreach (var atenc in _atenciones.OrderByDescending(x => x.Fecha))
                             {
-                                <option value="@atenc.Orden">Orden #<FolioEmpresa Entidad="ORDEN" Id="@(atenc.Orden)" /> · @atenc.Fecha.ToString("dd/MM/yyyy HH:mm") · @(string.IsNullOrWhiteSpace(atenc.Motivo) ? "Sin motivo" : atenc.Motivo)</option>
+                                <option value="@atenc.Orden">Orden #<FolioEmpresa EsDemo="@EsDemo" Entidad="ORDEN" Id="@(atenc.Orden)" /> · @atenc.Fecha.ToString("dd/MM/yyyy HH:mm") · @(string.IsNullOrWhiteSpace(atenc.Motivo) ? "Sin motivo" : atenc.Motivo)</option>
                             }
                         </select>
                     </div>
@@ -116,7 +116,7 @@
         <!-- TARJETA INFORMATIVA DEL ANIMAL SELECCIONADO -->
         @if (_paciente != null)
         {
-            <ResumenPacienteClinico Orden="@_ordenFiltro" Nhcl="@_paciente.Nhcl" EtiquetaHistoria="@(_ordenFiltro > 0 ? "Orden / Historia (NHCL)" : "Historia (NHCL)")"
+            <ResumenPacienteClinico EsDemo="@EsDemo" Orden="@_ordenFiltro" Nhcl="@_paciente.Nhcl" EtiquetaHistoria="@(_ordenFiltro > 0 ? "Orden / Historia (NHCL)" : "Historia (NHCL)")"
                                    Propietario="@_paciente.PropietarioNombre" Paciente="@_paciente.PacienteNombre" Especie="@_paciente.Especie">
                 <DetalleHistoria>
                     @if (_ordenFiltro > 0)
@@ -149,7 +149,7 @@
                         </span>
                         @if (_ordenFiltro > 0)
                         {
-                            <span class="badge bg-primary">Orden #<FolioEmpresa Entidad="ORDEN" Id="@(_ordenFiltro)" /></span>
+                            <span class="badge bg-primary">Orden #<FolioEmpresa EsDemo="@EsDemo" Entidad="ORDEN" Id="@(_ordenFiltro)" /></span>
                             <button class="btn btn-xs btn-outline-secondary py-0 px-2" @onclick="() => _ordenFiltro = 0">
                                 <i class="bi bi-arrow-repeat me-1"></i> Ver todas las órdenes (@_atenciones.Count)
                             </button>
@@ -279,7 +279,7 @@
                                         <small class="text-muted">@item.Fecha.ToString("HH:mm")</small>
                                     </td>
                                     <td class="text-center">
-                                        <span class="badge @(_ordenFiltro == item.Orden ? "bg-primary" : "bg-secondary") fw-bold">#<FolioEmpresa Entidad="ORDEN" Id="@(item.Orden)" /></span>
+                                        <span class="badge @(_ordenFiltro == item.Orden ? "bg-primary" : "bg-secondary") fw-bold">#<FolioEmpresa EsDemo="@EsDemo" Entidad="ORDEN" Id="@(item.Orden)" /></span>
                                     </td>
                                     <td>
                                         <div class="fw-semibold text-dark">@(string.IsNullOrWhiteSpace(item.Medico) ? "Médico Tratante" : item.Medico)</div>
@@ -316,11 +316,11 @@
                                                 @onclick="() => DescargarFichaIndividualPdfAsync(item)">
                                             <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> PDF
                                         </button>
-                                        <a class="btn btn-xs btn-outline-primary py-1 px-2"
+                                        @if (!EsDemo || DemoAnamnesisPermitida) { <a class="btn btn-xs btn-outline-primary py-1 px-2"
                                            title="Ver y editar la anamnesis"
-                                           href="/consulta/fichamedica/@item.Orden/@item.Nhcl">
+                                           href="@($"{(EsDemo ? "/demo" : "")}/consulta/fichamedica/{item.Orden}/{item.Nhcl}")">
                                            <i class="bi bi-pencil-square"></i>
-                                        </a>
+                                        </a> }
                                     </td>
                                 </tr>
                             }
@@ -336,7 +336,7 @@
                         Mostrando <strong>@AtencionesFiltradas.Count()</strong> de <strong>@_atenciones.Count</strong> órdenes registradas bajo <strong>@(_paciente?.PacienteNombre ?? "el animal")</strong>.
                         @if (_ordenFiltro > 0)
                         {
-                            <span class="text-primary fw-bold ms-1">(Filtrado a la Orden #<FolioEmpresa Entidad="ORDEN" Id="@(_ordenFiltro)" />)</span>
+                            <span class="text-primary fw-bold ms-1">(Filtrado a la Orden #<FolioEmpresa EsDemo="@EsDemo" Entidad="ORDEN" Id="@(_ordenFiltro)" />)</span>
                         }
                         @if (_filtroFechaEspecifica.HasValue)
                         {
@@ -362,6 +362,11 @@
     [Parameter] public int NhclParam { get; set; }
     [Parameter] public bool ModoModal { get; set; }
 
+    [Parameter] public IReadOnlyList<PacienteMascotaDto>? DemoMascotas { get; set; }
+    [Parameter] public Func<int,PacienteHeaderDto?>? DemoCabecera { get; set; }
+    [Parameter] public Func<int,List<FichaMedicaResumenLoteDto>>? DemoAtenciones { get; set; }
+    [Parameter] public bool DemoAnamnesisPermitida { get; set; }
+    private bool EsDemo => DemoMascotas is not null;
     private bool _autorizado;
     private bool _cargando;
     private bool _generandoPdf;
@@ -443,6 +448,13 @@
 
     protected override async Task OnInitializedAsync()
     {
+        if (EsDemo)
+        {
+            _autorizado=true; _listaMascotas=DemoMascotas!.ToList();
+            _nhclInput=NhclParam > 0 ? NhclParam : _listaMascotas.FirstOrDefault()?.MasNhcl;
+            if (_nhclInput > 0) await ConsultarAtencionesAsync();
+            return;
+        }
         if (!Session.IsAuthenticated)
         {
             Nav.NavigateTo("/login");
@@ -531,6 +543,12 @@
 
         try
         {
+            if (EsDemo)
+            {
+                _paciente=DemoCabecera?.Invoke(nhclConsultar);
+                _atenciones=DemoAtenciones?.Invoke(nhclConsultar) ?? [];
+                return;
+            }
             var tPac = KardexService.ObtenerCabeceraPacienteAsync(0, nhclConsultar);
             var tAtenc = ConsultaService.ObtenerAtencionesParaImpresionLoteAsync(nhclConsultar);
             await Task.WhenAll(tPac, tAtenc);
@@ -641,10 +659,13 @@
         _ordenFiltro = 0;
     }
 
+    private Task ExportarDemo(IEnumerable<FichaMedicaResumenLoteDto> itens) => DemoExportaciones.DescargarAsync(JS,"Expediente_clinico",["Orden","Fecha","Paciente","Médico","Motivo","Diagnóstico"],itens.Select(x=>new[]{$"DEMO-{x.Orden:000}",x.Fecha.ToString("dd/MM/yyyy HH:mm"),x.Paciente??"",x.Medico??"",x.Motivo??"",x.Diagnosticos??""}),false);
+
     private async Task DescargarFichaIndividualPdfAsync(FichaMedicaResumenLoteDto item)
     {
         try
         {
+            if (EsDemo) { await ExportarDemo([item]); return; }
             var pac = _paciente ?? await KardexService.ObtenerCabeceraPacienteAsync(item.Orden, item.Nhcl);
             if (pac == null) return;
 
@@ -689,6 +710,7 @@
 
         try
         {
+            if (EsDemo) { await ExportarDemo(seleccionadas); return; }
             var lote = new List<FichaLoteItemDto>();
 
             foreach (var item in seleccionadas)

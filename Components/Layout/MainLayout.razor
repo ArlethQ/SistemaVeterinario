@@ -1,6 +1,7 @@
 @inherits LayoutComponentBase
 @implements IAsyncDisposable
 @inject SessionStateService Session
+@inject DemoComercialEntorno EntornoDemo
 @inject IAuthService Auth
 @inject INotificacionClinicaService NotificacionService
 @inject RecordatorioService Recordatorios
@@ -201,6 +202,17 @@
                 </details>
             </div>
         </header>
+        <article class="workspace-content">
+            @if (EntornoDemo.Activo)
+            {
+                <div class="alert alert-warning d-flex flex-wrap justify-content-between gap-2 mb-3" role="status">
+                    <span><strong>Modo demostración</strong> · Datos ficticios. Sin envíos al SRI ni cobros reales.</span>
+                    @if (Session.AccesoDemo is { } acceso)
+                    { <span>Disponible hasta @acceso.VenceUtc.ToOffset(TimeSpan.FromHours(-5)).ToString("dd/MM/yyyy HH:mm")</span> }
+                </div>
+            }
+            @Body
+        </article>
         <article class="workspace-content"><CascadingValue Name="NombreClinica" Value="@NombreEmpresaActual">@Body</CascadingValue></article>
     </main>
 </div>

@@ -23,6 +23,21 @@ builder.Host.UseDefaultServiceProvider(options =>
 // Configuración local no versionada para credenciales y secretos de desarrollo.
 builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
 
+var entornoDemo = await DemoComercialEntorno.ConfigurarAsync(builder.Configuration);
+builder.Services.AddSingleton(entornoDemo);
+builder.Services.AddScoped<DemoComercialService>();
+builder.Services.AddScoped<DemoCuentasService>();
+builder.Services.AddScoped<DemoSesionService>();
+builder.Services.AddScoped<Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage.ProtectedSessionStorage>();
+builder.Services.AddScoped<Microsoft.AspNetCore.Components.Server.Circuits.CircuitHandler, DemoCuentaCircuitHandler>();
+if (entornoDemo.Activo)
+{
+    builder.Services.AddTransient<DemoSinRedExternaHandler>();
+    builder.Services.AddScoped<Microsoft.AspNetCore.Components.Server.Circuits.CircuitHandler, DemoCircuitHandler>();
+    builder.Services.ConfigureHttpClientDefaults(http => http.AddHttpMessageHandler<DemoSinRedExternaHandler>());
+    builder.Services.AddDataProtection().SetApplicationName("EForVets.DemoComercial");
+}
+
 if (aprovisionarSuperadministrador)
 {
     if (args.Length != 3)
@@ -39,7 +54,7 @@ if (aprovisionarSuperadministrador)
     return await AprovisionamientoSuperadministrador.EjecutarAsync(builder.Configuration, args[1], args[2]);
 }
 
-if (string.IsNullOrWhiteSpace(builder.Configuration["FirmaClinicaApi:ApiKey"]) &&
+if (!entornoDemo.Activo && string.IsNullOrWhiteSpace(builder.Configuration["FirmaClinicaApi:ApiKey"]) &&
     Uri.TryCreate(builder.Configuration["FirmaClinicaApi:Url"], UriKind.Absolute, out var urlFirmaConfigurada))
 {
     var secretosFirma = new ConfigurationBuilder()
@@ -51,7 +66,7 @@ if (string.IsNullOrWhiteSpace(builder.Configuration["FirmaClinicaApi:ApiKey"]) &
         builder.Configuration["FirmaClinicaApi:ApiKey"] = secretosFirma["ApiKey"];
 }
 
-if (builder.Environment.IsDevelopment() &&
+if (!entornoDemo.Activo && builder.Environment.IsDevelopment() &&
     string.IsNullOrWhiteSpace(builder.Configuration["FirmaClinicaApi:ApiKey"]) &&
     Uri.TryCreate(builder.Configuration["FirmaClinicaApi:Url"], UriKind.Absolute, out var urlFirmaLocal) &&
     urlFirmaLocal == new Uri("https://localhost:7165/"))
@@ -72,7 +87,7 @@ if (builder.Environment.IsDevelopment() &&
 // reutilizamos su clave sin copiarla ni exponerla en este codigo fuente.
 builder.Configuration["FirmaInfoApi:Url"] ??= "http://68.178.204.190:8090/api/firma/info";
 builder.Configuration["FirmaInfoApi:RutaFirmasBase"] ??= "App_Data";
-if (string.IsNullOrWhiteSpace(builder.Configuration["FirmaInfoApi:ApiKey"]))
+if (!entornoDemo.Activo && string.IsNullOrWhiteSpace(builder.Configuration["FirmaInfoApi:ApiKey"]))
 {
     var eFactDirectory = Path.GetFullPath(Path.Combine(
         builder.Environment.ContentRootPath,
@@ -123,7 +138,7 @@ builder.Services.AddSingleton<NotificacionClinicaHub>();
 builder.Services.AddScoped<INotificacionClinicaService, NotificacionClinicaService>();
 builder.Services.AddScoped<RecordatorioService>();
 builder.Services.AddScoped<BorradorRegistroService>();
-builder.Services.AddHostedService<RecordatorioCorreoWorker>();
+if (!entornoDemo.Activo) builder.Services.AddHostedService<RecordatorioCorreoWorker>();
 builder.Services.AddScoped<SessionStateService>();
 builder.Services.AddScoped<TutorialesVeterinariaService>();
 builder.Services.AddScoped<VeterinariaAuthenticationStateProvider>();
@@ -202,9 +217,9 @@ builder.Services.AddHttpClient<PagoService>(client => client.Timeout = TimeSpan.
 builder.Services.AddScoped<RecargasDocumentosService>();
 builder.Services.AddScoped<SuscripcionesService>();
 builder.Services.AddScoped<SuscripcionesCorreoService>();
-builder.Services.AddHostedService<SuscripcionesCorreoWorker>();
-builder.Services.AddHostedService<SuscripcionesBackOfficeWorker>();
-builder.Services.AddHostedService<ConciliacionTransferenciasDocumentos>();
+if (!entornoDemo.Activo) builder.Services.AddHostedService<SuscripcionesCorreoWorker>();
+if (!entornoDemo.Activo) builder.Services.AddHostedService<SuscripcionesBackOfficeWorker>();
+if (!entornoDemo.Activo) builder.Services.AddHostedService<ConciliacionTransferenciasDocumentos>();
 builder.Services.AddScoped<IUsuarioService, UsuarioService>();
 builder.Services.AddScoped<IEmpresaVeterinariaActual, EmpresaVeterinariaActual>();
 builder.Services.AddScoped<IProveedorService, ProveedorService>();
@@ -405,6 +420,22 @@ builder.Services.AddHttpClient<FirmaAltaService>(client =>
 builder.Services.AddHttpClient<SriXmlProcessorService>(client => client.Timeout = TimeSpan.FromSeconds(90));
 
 var app = builder.Build();
+
+if (entornoDemo.Activo)
+{
+    app.Use(async (context, next) =>
+    {
+        context.Response.Headers["Referrer-Policy"] = "no-referrer";
+        if (context.Request.Path.StartsWithSegments("/api/movil") ||
+            context.Request.Path.StartsWithSegments("/api/pagos") ||
+            context.Request.Path.StartsWithSegments("/api/pagomedios"))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+        await next();
+    });
+}
 
 // Asegurar columna SUJETO_FISCALIZACION en dbo.PRODUCTO antes de cualquier consulta EF
 using (var scopeInit = app.Services.CreateScope())

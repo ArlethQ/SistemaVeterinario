@@ -1,0 +1,41 @@
+@page "/activar-demo"
+@layout Layout.PublicLayout
+
+@inject DemoCuentasService Servicio
+<PageTitle>Activar cuenta demo | e-ForVets</PageTitle>
+<div class="container py-5" style="max-width:650px">
+    <div class="card shadow-sm border-0 p-4 p-md-5">
+        <h1 class="h3">Activa tu demostración</h1>
+        @if (_usuario is not null)
+        {
+            <div class="alert alert-success">Tu cuenta quedó activada. Tu usuario es: <strong>@_usuario</strong>. También puedes ingresar con tu correo registrado. Usa la contraseña que acabas de definir.</div>
+            <a href="/demo-acceso" class="btn btn-primary">Ingresar a e-ForVets</a>
+        }
+        else
+        {
+            <p class="text-muted">Crea tu contraseña. El período de prueba comienza al activar el acceso.</p>
+            <label for="demo-clave" class="form-label">Contraseña (mínimo 12 caracteres)</label>
+            <input id="demo-clave" type="password" autocomplete="new-password" class="form-control" @bind="_clave" />
+            <label for="demo-confirmar" class="form-label mt-3">Confirmar contraseña</label>
+            <input id="demo-confirmar" type="password" autocomplete="new-password" class="form-control" @bind="_confirmar" />
+            <button class="btn btn-primary mt-4" disabled="@_ocupado" @onclick="ActivarAsync">Activar cuenta</button>
+            @if(_mensaje is not null){<div class="alert alert-warning mt-3">@_mensaje</div>}
+        }
+    </div>
+</div>
+@code {
+    [SupplyParameterFromQuery] public string? Token {get;set;}
+    private string _clave="",_confirmar="";
+    private string? _usuario,_mensaje;
+    private bool _ocupado;
+    private async Task ActivarAsync()
+    {
+        if(_ocupado)return;
+        if(_clave!=_confirmar){_mensaje="Las contraseñas no coinciden.";return;}
+        _ocupado=true;
+        try {_usuario=await Servicio.ActivarAsync(Token??"",_clave);if(_usuario is null)_mensaje="El enlace ha vencido o ya fue utilizado.";}
+        catch(InvalidOperationException e){_mensaje=e.Message;}
+        catch{_mensaje="No se pudo activar la cuenta.";}
+        finally{_clave=_confirmar="";_ocupado=false;}
+    }
+}

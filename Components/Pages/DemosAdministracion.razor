@@ -1,0 +1,180 @@
+@page "/administracion/demos"
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+@using QRCoder
+@inject DemoCuentasService Servicio
+@inject SessionStateService Session
+@inject ILogger<DemosAdministracion> Logger
+<PageTitle>Cuentas demo | e-ForVets</PageTitle>
+<div class="container-fluid py-3 consulta-clinica">
+    <EncabezadoVeterinario Titulo="Cuentas demo" Icono="bi-person-check" Descripcion="Personaliza las vistas, duración e invitaciones de las demostraciones." />
+    <div class="alert alert-info">Crea accesos temporales con las vistas que necesitas mostrar. Las operaciones utilizan exclusivamente información ficticia.</div>
+    @if(Session.EsSuperadministrador)
+    {
+        @if(_mensaje is not null){<div class="alert @(_error?"alert-warning":"alert-success")" role="status">@_mensaje</div>}
+        <div class="card p-3 mb-3">
+            <h2 class="h6">@(_editarId.HasValue?"Editar configuración de la cuenta":"Configurar nueva cuenta demo")</h2>
+            @if(_editarId.HasValue){<div class="alert alert-info py-2">Editando: @_editarNombre. Si la cuenta ya está activa, el vencimiento se calcula desde su activación original.</div>}
+            <div class="row g-3 align-items-end">
+                <div class="col-sm-3 col-lg-2"><label for="demo-dias" class="form-label">Días</label><input id="demo-dias" class="form-control" type="number" min="0" max="30" @bind="_dias" /></div>
+                <div class="col-sm-3 col-lg-2"><label for="demo-horas" class="form-label">Horas</label><input id="demo-horas" class="form-control" type="number" min="0" max="23" @bind="_horas" /></div>
+                <div class="col-sm-3 col-lg-2"><label for="demo-minutos" class="form-label">Minutos</label><input id="demo-minutos" class="form-control" type="number" min="0" max="59" @bind="_minutos" /></div>
+                <div class="col-sm-3 col-lg-6"><span class="badge bg-primary fs-6">@DemoCatalogoVistas.DuracionTexto(Duracion)</span><div class="text-muted small mt-1">El tiempo comienza cuando el interesado activa su cuenta.</div></div>
+            </div>
+            <hr/>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <h3 class="h6 mb-0">Vistas permitidas <span class="badge bg-primary">@_efectivas.Count</span> <small class="text-muted fw-normal ms-1">(@_seleccion.Count seleccionadas)</small></h3>
+                <input class="form-control form-control-sm" style="max-width:270px" placeholder="Buscar una vista..." aria-label="Buscar una vista" @bind="_busqueda" @bind:event="oninput"/>
+            </div>
+            <p class="text-muted small my-2">Al marcar una vista se incluyen sus vistas complementarias. Puedes desmarcar cualquiera para excluirla expresamente; algunas acciones del flujo podrían quedar limitadas. Inicio siempre está disponible.</p>
+            <div class="d-flex flex-wrap gap-2 mb-3">
+                <button type="button" class="btn btn-sm btn-outline-primary" @onclick='()=>Predeterminado("gratuito")'>Plan Gratuito</button>
+                <button type="button" class="btn btn-sm btn-outline-primary" @onclick='()=>Predeterminado("clinica")'>Clínica básica</button>
+                <button type="button" class="btn btn-sm btn-outline-primary" @onclick='()=>Predeterminado("factura")'>Facturación</button>
+                <button type="button" class="btn btn-sm btn-outline-primary" @onclick='()=>Predeterminado("contabilidad")'>Contabilidad</button>
+                <button type="button" class="btn btn-sm btn-outline-primary" @onclick='()=>Predeterminado("todas")'>Todas las vistas demo</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick='()=>Predeterminado("ninguna")'>Limpiar selección</button>
+            </div>
+            <div class="alert alert-light border py-2 mb-2"><i class="bi bi-grid me-1"></i> Dashboard — siempre habilitado</div>
+            <PermisosPorModulo Menus="@MenusEditor" Seleccion="@EfectivasEditor" SeleccionDirecta="@SeleccionEditor" Excluidas="@ExcluidasEditor" PermitirQuitarIncluidas="true" AgruparDemo="true" Filtro="@_busqueda"
+                               Deshabilitado="@_ocupado" Cambiar="CambiarEditor" CambiarGrupo="CambiarGrupoEditor" />
+            @if(_editarId.HasValue)
+            {
+                <div class="d-flex gap-2 mt-3"><button class="btn btn-primary" disabled="@_ocupado" @onclick="GuardarCambiosAsync">Guardar cambios</button><button class="btn btn-outline-secondary" @onclick="CancelarEdicion">Salir de edición</button></div>
+            }
+        </div>
+        @if(!_editarId.HasValue)
+        {
+            <div class="card mb-3 p-3">
+                <h2 class="h6">Crear cuenta demo</h2>
+                <div class="row g-2 align-items-end">
+                    <div class="col-md-3"><label for="demo-nombre" class="form-label">Nombre</label><input id="demo-nombre" class="form-control" @bind="_nombre" /></div>
+                    <div class="col-md-3"><label for="demo-correo" class="form-label">Correo</label><input id="demo-correo" type="email" class="form-control" @bind="_correo" /></div>
+                    <div class="col-md-3"><label for="demo-usuario" class="form-label">Nombre de usuario (opcional)</label><input id="demo-usuario" class="form-control" maxlength="50" placeholder="Si lo dejas vacío, usa su correo" @bind="_usuarioCliente" /></div>
+                    <div class="col-md-3"><label for="demo-veterinaria" class="form-label">Veterinaria</label><input id="demo-veterinaria" class="form-control" @bind="_veterinaria" /></div>
+                    <div class="col-12 d-flex justify-content-end"><button class="btn btn-primary" disabled="@_ocupado" @onclick="CrearAsync">Crear cuenta</button></div>
+                </div>
+            </div>
+        }
+        @if(_enlace is not null)
+        {
+            <section class="card shadow-sm border-success p-3 mb-3">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3"><div><h2 class="h6 mb-1">Compartir invitación demo</h2><small class="text-muted">Un solo uso, válida por 48 horas. El enlace y el QR activan la misma cuenta.</small></div><button class="btn btn-sm btn-outline-secondary" @onclick="OcultarEnlace">Cerrar invitación</button></div>
+                <div class="row g-3 align-items-center">
+                    <div class="col-12 col-md-8"><label class="form-label" for="demo-enlace">Enlace de activación</label><input id="demo-enlace" readonly class="form-control" value="@_enlace" />
+                        <div class="d-flex flex-wrap gap-2 mt-2"><button class="btn btn-outline-primary btn-sm" @onclick="CopiarEnlaceAsync"><i class="bi bi-copy me-1"></i> Copiar enlace</button><button disabled="@_ocupado" class="btn btn-outline-primary btn-sm" @onclick="EnviarAsync"><i class="bi bi-envelope me-1"></i> Enviar por correo</button></div>
+                    </div>
+                    <div class="col-12 col-md-4 text-center">
+                        @if(_qr is not null){<img src="@($"data:image/png;base64,{_qr}")" class="img-fluid border rounded bg-white p-2" style="max-width:200px" alt="Código QR para activar la misma invitación demo"/><div class="mt-2"><button class="btn btn-sm btn-outline-primary" @onclick="DescargarQrAsync"><i class="bi bi-download me-1"></i> Descargar QR</button></div>}
+                    </div>
+                </div>
+            </section>
+        }
+        <div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0">
+            <thead><tr><th>Interesado</th><th>Veterinaria</th><th>Estado</th><th>Usuario</th><th>Duración</th><th>Vistas</th><th>Vence (Ecuador)</th><th>Acciones</th></tr></thead>
+            <tbody>
+            @foreach(var d in _solicitudes)
+            {
+                <tr @key="d.Id"><td>@d.Nombre<br/><small class="text-muted">@d.Correo</small></td><td>@d.Veterinaria</td>
+                    <td><span class="badge bg-secondary">@d.Estado</span></td><td>@(d.Usuario??d.Correo)</td>
+                    <td>@DemoCatalogoVistas.DuracionTexto(d.Minutos)</td><td><button type="button" class="btn btn-sm btn-outline-primary" @onclick="()=>_verAcceso=d.Id">@d.VistasPermitidas.Count vistas</button></td>
+                    <td>@(d.VenceUtc?.ToOffset(TimeSpan.FromHours(-5)).ToString("dd/MM/yyyy HH:mm")??"—")</td>
+                    <td><div class="d-flex flex-wrap gap-1">
+                        @if(d.Estado=="PENDIENTE"){<button disabled="@(_ocupado||_editarId.HasValue)" class="btn btn-sm btn-primary" @onclick="()=>AprobarAsync(d.Id)">Aprobar</button>}
+                        @if(d.Estado is "ACTIVA" or "INVITADA" or "INVITACIÓN VENCIDA"){<button disabled="@_ocupado" class="btn btn-sm btn-outline-primary" @onclick="()=>Editar(d)">Configurar vistas y tiempo</button>}
+                        @if(d.Estado is "INVITADA" or "INVITACIÓN VENCIDA"){<button disabled="@_ocupado" class="btn btn-sm btn-outline-primary" @onclick="()=>RenovarAsync(d.Id)">Generar enlace / QR</button>}
+                        @if(d.Estado is "ACTIVA" or "INVITADA" or "PENDIENTE" or "INVITACIÓN VENCIDA"){<button disabled="@_ocupado" class="btn btn-sm btn-outline-danger" @onclick="()=>DesactivarAsync(d.Id)">Desactivar</button>}
+                    </div></td>
+                </tr>
+            }
+            @if(_solicitudes.Count==0){<tr><td colspan="8" class="text-muted text-center p-4">No hay solicitudes.</td></tr>}
+            </tbody>
+        </table></div></div>
+        @if(_verAcceso is Guid idAcceso && _solicitudes.FirstOrDefault(d=>d.Id==idAcceso) is { } acceso)
+        {
+            var directas=DemoCatalogoVistas.Seleccion(acceso);
+            <div class="card p-3 mt-3 border-primary">
+                <div class="d-flex justify-content-between align-items-center gap-2"><h2 class="h6">Vistas guardadas: @acceso.Nombre · @acceso.Veterinaria</h2><button class="btn btn-sm btn-outline-secondary" @onclick="()=>_verAcceso=null">Cerrar</button></div>
+                <p class="small text-muted">Este listado muestra el permiso guardado en la cuenta, no los cambios del formulario que todavía no has guardado.</p>
+                <div class="row g-2">@foreach(var grupo in DemoCatalogoVistas.Disponibles.Where(v=>acceso.VistasPermitidas.Contains(v.Id)).GroupBy(v=>v.Seccion)){
+                    <div class="col-md-6 col-xl-4"><div class="border rounded p-2"><strong>@grupo.Key</strong>@foreach(var v in grupo){<div class="d-flex align-items-center justify-content-between gap-2 py-1"><span>@v.Nombre</span><small class="badge @(v.Id=="inicio"?"bg-secondary":directas.Contains(v.Id)?"bg-success":"bg-primary")">@(v.Id=="inicio"?"Inicio":directas.Contains(v.Id)?"Directa":"Relacionada")</small></div>}</div></div>
+                }</div>
+            </div>
+        }
+    }
+</div>
+@code {
+    private IReadOnlyList<SolicitudDemo> _solicitudes=[];
+    private int _dias=7,_horas,_minutos;
+    private int Duracion=>_dias*1440+_horas*60+_minutos;
+    private bool _ocupado,_error;
+    private string _nombre="",_correo="",_veterinaria="",_busqueda="",_usuarioCliente="";
+    private string? _mensaje,_enlace,_token,_editarNombre,_qr;
+    private Guid _solicitudEnlace;
+    private Guid? _editarId,_verAcceso;
+    private HashSet<string> _seleccion=new(StringComparer.OrdinalIgnoreCase),_efectivas=new(StringComparer.OrdinalIgnoreCase),_excluidas=new(StringComparer.OrdinalIgnoreCase);
+    private IReadOnlyCollection<HosvetKardex.Web.Models.MenuItemModel> MenusEditor=>DemoCatalogoVistas.MenuEditor(DemoCatalogoVistas.Disponibles);
+    private HashSet<int> SeleccionEditor=>_seleccion.Select(DemoCatalogoVistas.IdEditor).ToHashSet();
+    private HashSet<int> EfectivasEditor=>_efectivas.Select(DemoCatalogoVistas.IdEditor).ToHashSet();
+    private HashSet<int> ExcluidasEditor=>_excluidas.Select(DemoCatalogoVistas.IdEditor).ToHashSet();
+    private void CambiarEditor((int Id,bool Marcado) p){if(DemoCatalogoVistas.ClaveEditor(p.Id) is { } id)CambiarVista(id,p.Marcado);}
+    private void CambiarGrupoEditor((int[] Ids,bool Marcado) p)=>SeleccionarGrupo(p.Ids.Select(DemoCatalogoVistas.ClaveEditor).OfType<string>(),p.Marcado);
+    protected override async Task OnInitializedAsync()
+    {
+        Predeterminado("gratuito");
+        if(Session.EsSuperadministrador)await EjecutarAsync(async()=>{_solicitudes=await Servicio.ListarAsync();});
+    }
+    private void ActualizarSeleccion()
+    {
+        _seleccion.Remove("inicio");
+        _efectivas=DemoCatalogoVistas.Expandir(_seleccion,_excluidas);
+    }
+    private void CambiarVista(string id,bool marcar){if(id=="inicio")return;if(marcar){_seleccion.Add(id);_excluidas.Remove(id);}else{_seleccion.Remove(id);_excluidas.Add(id);}ActualizarSeleccion();}
+    private void SeleccionarGrupo(IEnumerable<string> ids,bool marcar){foreach(var id in ids){if(marcar){_seleccion.Add(id);_excluidas.Remove(id);}else{_seleccion.Remove(id);_excluidas.Add(id);}}ActualizarSeleccion();}
+    private void Predeterminado(string tipo)
+    {
+        _seleccion=new HashSet<string>(tipo switch
+        {
+            "gratuito"=>DemoCatalogoVistas.PlanGratuito.Select(v=>v.Id),
+            "clinica"=>new[]{"pacientes","agenda","ordenes","anamnesis","historial","recetas","apuntes","expediente","recordatorios","seguimiento"},
+            "factura"=>new[]{"nuevafactura","prefactura","facturas","cartera","caja","pacientes","productos","servicios","terceros"},
+            "contabilidad"=>new[]{"nuevafactura","cartera","asientos","plancuentas","diario","mayor","balancecomprobacion","balancegeneral","estadoresultados","flujoefectivo"},
+            "todas"=>DemoCatalogoVistas.Disponibles.Select(v=>v.Id),
+            _=>Array.Empty<string>()
+        },StringComparer.OrdinalIgnoreCase);
+        _excluidas=tipo=="gratuito"?DemoCatalogoVistas.Disponibles.Select(v=>v.Id).Where(id=>!_seleccion.Contains(id)).ToHashSet(StringComparer.OrdinalIgnoreCase):new(StringComparer.OrdinalIgnoreCase);
+        ActualizarSeleccion();
+    }
+    private void ValidarDuracion(){if(_dias is <0 or >30||_horas is <0 or >23||_minutos is <0 or >59||Duracion<=0)throw new InvalidOperationException("Ingresa una duración válida (al menos 1 minuto).");}
+    private void Editar(SolicitudDemo d)
+    {
+        _editarId=d.Id;_editarNombre=d.Nombre+" · "+d.Veterinaria;
+        _dias=d.Minutos/1440;_horas=d.Minutos%1440/60;_minutos=d.Minutos%60;
+        _seleccion=DemoCatalogoVistas.Seleccion(d);_excluidas=DemoCatalogoVistas.Exclusiones(d);ActualizarSeleccion();
+        _mensaje=DemoCatalogoVistas.UsaDependencias(d)?"Configuración cargada. Ajusta las vistas y guarda.":"Configuración anterior: revisa las vistas complementarias propuestas antes de guardar. Los permisos de la cuenta no cambiarán hasta guardar.";
+        _error=false;
+    }
+    private void CancelarEdicion(){_editarId=null;_editarNombre=null;_dias=7;_horas=_minutos=0;Predeterminado("gratuito");}
+    private async Task EjecutarAsync(Func<Task> accion)
+    {
+        if(_ocupado)return;_ocupado=true;_mensaje=null;_error=false;
+        try{await accion();_solicitudes=await Servicio.ListarAsync();}
+        catch(Exception ex){Logger.LogWarning(ex,"Operación de cuenta demo no completada.");_error=true;_mensaje=ex is InvalidOperationException?ex.Message:ex is Microsoft.Data.SqlClient.SqlException {Number:51000}?ex.Message:"No se pudo completar la operación. Verifica la configuración demo.";}
+        finally{_ocupado=false;}
+    }
+    private Task CrearAsync()=>EjecutarAsync(async()=>{ValidarDuracion();var creada=await Servicio.CrearAsync(_nombre,_correo,_veterinaria,Duracion,_seleccion,_excluidas,_usuarioCliente);ActualizarEnlace(creada.Id,creada.Token);_nombre=_correo=_veterinaria=_usuarioCliente="";_mensaje="Cuenta creada. Comparte la invitación para activarla.";});
+    private Task AprobarAsync(Guid id)=>EjecutarAsync(async()=>{ValidarDuracion();ActualizarEnlace(id,await Servicio.AprobarAsync(id,Duracion,_seleccion,_excluidas));_mensaje="Cuenta preparada. Comparte la invitación para activarla.";});
+    private Task GuardarCambiosAsync()=>EjecutarAsync(async()=>{if(_editarId is not Guid id)return;ValidarDuracion();await Servicio.ActualizarAsync(id,Duracion,_seleccion,_excluidas);_verAcceso=id;_mensaje="Configuración guardada. Las vistas desmarcadas ya no se conceden; la sesión demo se actualizará automáticamente.";});
+    private Task RenovarAsync(Guid id)=>EjecutarAsync(async()=>{ActualizarEnlace(id,await Servicio.RenovarInvitacionAsync(id));});
+    private Task EnviarAsync()=>EjecutarAsync(async()=>{if(_enlace is not null && _token is not null)await Servicio.EnviarInvitacionAsync(_solicitudEnlace,_token,_enlace);_mensaje="Invitación enviada.";});
+    private Task DesactivarAsync(Guid id)=>EjecutarAsync(async()=>{await Servicio.DesactivarAsync(id);if(_editarId==id)CancelarEdicion();OcultarEnlace();_mensaje="Cuenta desactivada.";});
+    private void ActualizarEnlace(Guid id,string token)
+    {
+        _solicitudEnlace=id;_token=token;_enlace=Navigation.ToAbsoluteUri("activar-demo?token="+token).AbsoluteUri;
+        using var generador=new QRCodeGenerator();using var datos=generador.CreateQrCode(_enlace,QRCodeGenerator.ECCLevel.Q);using var imagen=new PngByteQRCode(datos);_qr=Convert.ToBase64String(imagen.GetGraphic(8));
+    }
+    private async Task CopiarEnlaceAsync(){if(_enlace is null)return;try{await JS.InvokeVoidAsync("navigator.clipboard.writeText",_enlace);_mensaje="Enlace copiado.";_error=false;}catch(JSException){_mensaje="Selecciona y copia el enlace manualmente.";_error=true;}}
+    private async Task DescargarQrAsync(){if(_qr is not null)await JS.InvokeVoidAsync("descargarArchivoBase64","invitacion-demo.png","image/png",_qr); }
+    private void OcultarEnlace(){_enlace=_token=_qr=null;_solicitudEnlace=Guid.Empty;}
+}
+

@@ -106,6 +106,8 @@
     [Parameter, EditorRequired] public int Nhcl { get; set; }
     [Parameter, EditorRequired] public string NombrePaciente { get; set; } = string.Empty;
 
+    [Parameter] public IReadOnlyList<VacunaPacienteDto>? DemoRegistros { get; set; }
+
     private enum TipoCarnet { Vacuna, Desparasitacion, AntiparasitarioExterno, Otro }
 
     private static readonly (TipoCarnet Tipo, string Nombre, string Filtro, string Icono, string Clase)[] Categorias =
@@ -121,7 +123,14 @@
     private TipoCarnet? _filtro;
     private List<(VacunaPacienteDto Registro, TipoCarnet Categoria)> _aplicaciones = [];
 
-    protected override Task OnInitializedAsync() => CargarAsync();
+    private int? _nhclCargado;
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (DemoRegistros is null && _nhclCargado == Nhcl) return Task.CompletedTask;
+        _nhclCargado = Nhcl;
+        return CargarAsync();
+    }
 
     private async Task CargarAsync()
     {
@@ -130,7 +139,7 @@
 
         try
         {
-            var registros = await ConsultaService.ObtenerVacunasPacienteAsync(Nhcl);
+            var registros = DemoRegistros ?? await ConsultaService.ObtenerVacunasPacienteAsync(Nhcl);
             _aplicaciones = registros
                 .OrderByDescending(registro => registro.Fecha)
                 .ThenByDescending(registro => registro.VacunaId)

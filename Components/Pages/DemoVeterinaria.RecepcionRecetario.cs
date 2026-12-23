@@ -50,8 +50,8 @@ public partial class DemoVeterinaria
     {
         switch(e.Value?.ToString())
         {
-            case "triaje": if(o.Estado=="Triaje")AbrirDesdeCola(o.Id);break;
-            case "soap": if(o.Estado=="Triaje"){Error="Finaliza el triaje antes de abrir la anamnesis.";return;}AbrirDesdeCola(o.Id);break;
+            case "triaje": if(VistaPermitidaDemo("triaje")&&o.Estado=="Triaje")AbrirDesdeCola(o.Id);break;
+            case "soap": AbrirDesdeCola(o.Id);break;
             case "hosp": AbrirModuloOrdenDemo("monitoreo",o);break;
             case "kardex": AbrirModuloOrdenDemo("signos",o);break;
             case "quir": AbrirModuloOrdenDemo("anestesia",o);break;

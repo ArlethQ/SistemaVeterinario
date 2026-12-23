@@ -7,7 +7,7 @@
 
 <main class="rec-page" aria-busy="@_cargando">
     <header class="rec-header">
-        <div class="rec-title"><span class="rec-kicker">GESTIÓN · @Session.LocalidadDescripcion</span><h1><span class="rec-title-icon"><i class="bi bi-bell"></i></span> Recordatorios</h1><p>Organiza las tareas y los vencimientos. Hora de Ecuador.</p></div>
+        <div class="rec-title"><span class="rec-kicker">GESTIÓN · @(EsDemo ? Sucursal : Session.LocalidadDescripcion)</span><h1><span class="rec-title-icon"><i class="bi bi-bell"></i></span> Recordatorios</h1><p>Organiza las tareas y los vencimientos. Hora de Ecuador.</p></div>
         <div class="d-flex gap-2 flex-wrap">
             <button class="btn btn-outline-secondary" disabled="@_cargando" @onclick="() => CargarAsync(true)"><i class="bi bi-arrow-clockwise"></i> Actualizar</button>
             <button type="button" class="btn btn-primary" disabled="@(_nuevo || _cargando)" @onclick="AbrirNuevo"><i class="bi bi-plus-lg"></i> Nuevo recordatorio</button>
@@ -32,10 +32,10 @@
     {
         <section data-vet-tutorial-panel="recordatorio" class="rec-panel rec-form"><div class="rec-panel-heading"><div class="rec-form-title"><span class="rec-item-icon"><i class="bi bi-bell-plus"></i></span><div><h2>Nuevo recordatorio</h2><p>Programa un aviso y asigna un responsable.</p></div></div><button class="btn-close" aria-label="Cerrar formulario" disabled="@_guardando" @onclick="CerrarNuevo"></button></div>
             <div class="row g-3">
-                @if (!_vistaPreviaTutorial) { <div class="col-12"><BorradorRegistro T="RecordatorioNuevo" @ref="_borradorRecordatorio" @bind-Modelo="_form" Clave="recordatorios/nuevo" /></div> } else { <div class="col-12"><div class="alert alert-info small mb-0">Vista previa del tutorial. No se guardará ni enviará ningún recordatorio.</div></div> }
+                @if (!_vistaPreviaTutorial && !EsDemo) { <div class="col-12"><BorradorRegistro T="RecordatorioNuevo" @ref="_borradorRecordatorio" @bind-Modelo="_form" Clave="recordatorios/nuevo" /></div> } else if (_vistaPreviaTutorial) { <div class="col-12"><div class="alert alert-info small mb-0">Vista previa del tutorial. No se guardará ni enviará ningún recordatorio.</div></div> }
                 <div class="col-md-6"><label class="form-label">Título *</label><input class="form-control" maxlength="160" data-vet-tutorial-field="titulo" @bind="_form.Titulo" @bind:event="oninput" placeholder="Ej. Control posquirúrgico"/></div>
                 <div class="col-md-3"><label class="form-label">Categoría</label><select class="form-select" data-vet-tutorial-field="categoria" @bind="_form.Categoria">
-                    @foreach(var cat in RecordatorioService.Categorias){<option value="@cat">@cat</option>}
+                    @foreach(var cat in Categorias){<option value="@cat">@cat</option>}
                 </select></div>
                 <div class="col-md-3"><label class="form-label">Prioridad</label><select class="form-select" data-vet-tutorial-field="prioridad" @bind="_form.Prioridad"><option>Normal</option><option>Alta</option></select></div>
                 <div class="col-md-6"><label class="form-label">Fecha y hora *</label><input class="form-control" type="datetime-local" data-vet-tutorial-field="fecha" @bind="_form.Fecha" @bind:format="yyyy-MM-ddTHH:mm"/></div>
@@ -49,7 +49,7 @@
                         @if (_form.EnviarCorreo || _vistaPreviaTutorial)
                         {
                             <div class="mt-2"><label class="form-label">Número de historia clínica del paciente</label><input type="number" min="1" class="form-control" data-vet-tutorial-field="nhcl" @bind="_form.Nhcl"/>
-                            <small class="text-muted">Se enviará a la dirección registrada del tutor de esta empresa. El mensaje incluirá la categoría, paciente, fecha y nombre de la empresa; no las notas internas. Activa esta opción sólo si el tutor ha aceptado recibir el aviso.</small></div>
+                            <small class="text-muted">@if (EsDemo) { <text>El aviso al tutor se simula; no se enviará ningún correo.</text> } else { <text>Se enviará a la dirección registrada del tutor de esta empresa. El mensaje incluirá la categoría, paciente, fecha y nombre de la empresa; no las notas internas. Activa esta opción sólo si el tutor ha aceptado recibir el aviso.</text> }</small></div>
                         }
                     </div></div>
                 }
@@ -62,7 +62,7 @@
         <p class="small text-muted">Los controles y vacunas se muestran para los próximos 7 días y los últimos 30 días pendientes. Los recordatorios de hospitalización son avisos de revisión de ficha; no sustituyen las indicaciones médicas.</p>
         <div class="rec-filter-title"><i class="bi bi-funnel"></i> Filtros de búsqueda</div><div class="rec-filtros">
             <div class="rec-search"><i class="bi bi-search"></i><input class="form-control" aria-label="Buscar recordatorios" placeholder="Buscar por título, paciente o detalle" @bind="_buscar" @bind:event="oninput"/></div>
-            <select class="form-select" @bind="_categoria" aria-label="Categoría"><option value="">Todas las categorías</option>@foreach(var c in RecordatorioService.Categorias){<option>@c</option>}</select>
+            <select class="form-select" @bind="_categoria" aria-label="Categoría"><option value="">Todas las categorías</option>@foreach(var c in Categorias){<option>@c</option>}</select>
             <select class="form-select" @bind="_estado" aria-label="Estado"><option>Pendientes</option><option>Hoy</option><option>Próximos</option><option>Vencidos</option><option>Completados</option><option>Todos</option></select>
             <button class="btn btn-outline-secondary" disabled="@_cargando" @onclick="MarcarLeidosAsync"><i class="bi bi-envelope-check"></i> Marcar leídos</button>
         </div>
@@ -80,7 +80,7 @@
                         <td><div class="rec-actions">
                             @if(!item.Leido&&!item.Completado){<button class="btn btn-sm btn-outline-secondary" title="Marcar leído" aria-label="Marcar leído" @onclick="() => LeerAsync(item)"><i class="bi bi-envelope-check"></i></button>}
                             @if(item.EsManual&&!item.Completado){<button class="btn btn-sm btn-outline-success" title="Completar" @onclick="() => CompletarAsync(item)"><i class="bi bi-check-lg"></i> Completar</button>}
-                            @if(!item.EsManual){<a class="btn btn-sm btn-outline-primary" href="@item.Ruta" @onclick="() => LeerAsync(item)"><i class="bi bi-box-arrow-up-right"></i> Ir al módulo</a>}
+                            @if(!EsDemo && !item.EsManual){<a class="btn btn-sm btn-outline-primary" href="@item.Ruta" @onclick="() => LeerAsync(item)"><i class="bi bi-box-arrow-up-right"></i> Ir al módulo</a>}
                         </div></td></tr>
                 }</tbody></table></div>
         }
@@ -88,6 +88,14 @@
 </main>
 
 @code {
+    [Parameter] public string Sucursal { get; set; } = "";
+    [Parameter] public Func<RecordatorioResumen>? DemoDatos { get; set; }
+    [Parameter] public IReadOnlyList<UsuarioRecordatorio> DemoUsuarios { get; set; } = [];
+    [Parameter] public Func<RecordatorioNuevo,string?>? DemoGuardar { get; set; }
+    [Parameter] public Action<int>? DemoCompletar { get; set; }
+    [Parameter] public Action<IEnumerable<int>>? DemoLeer { get; set; }
+    private bool EsDemo => DemoDatos is not null;
+    private IEnumerable<string> Categorias => EsDemo ? new[]{"General","Agenda","Vacunación","Seguimiento","Facturación","Administración"} : RecordatorioService.Categorias;
     private BorradorRegistro<RecordatorioNuevo>? _borradorRecordatorio;
 
     private RecordatorioResumen _datos=new();
@@ -105,7 +113,7 @@
     private async Task CargarAsync(bool recargar)
     {
         _cargando=true;
-        try { _datos=await Recordatorios.ObtenerAsync(recargar); _usuarios=await Recordatorios.UsuariosAsync(); if (_error) { _error=false; _mensaje=""; } }
+        try { if (EsDemo) { _datos=DemoDatos!(); _usuarios=DemoUsuarios.ToList(); return; } _datos=await Recordatorios.ObtenerAsync(recargar); _usuarios=await Recordatorios.UsuariosAsync(); if (_error) { _error=false; _mensaje=""; } }
         catch(UnauthorizedAccessException ex){Logger.LogWarning(ex,"Contexto de recordatorios no autorizado.");_datos=new();_usuarios=[];_error=true;_mensaje="No se pudo validar tu empresa y sucursal. Vuelve a ingresar o selecciona una sucursal autorizada.";}
         catch(Exception ex){Logger.LogWarning(ex,"No se pudo cargar recordatorios.");_error=true;_mensaje="No se pudieron cargar los recordatorios. Intenta actualizar.";}
         finally{_cargando=false;}
@@ -113,12 +121,20 @@
     private bool _vistaPreviaTutorial;
     private void AbrirNuevoTutorial(){ if (_nuevo) return; AbrirNuevo(); _vistaPreviaTutorial=true; _form.Categoria="Agenda"; }
     private void CerrarNuevo(){_nuevo=false;_vistaPreviaTutorial=false;}
-    private void AbrirNuevo(){_vistaPreviaTutorial=false;_form=new(){Responsable=Session.IdUser};_nuevo=true;_mensaje="";}
+    private void AbrirNuevo(){_vistaPreviaTutorial=false;_form=new(){Responsable=EsDemo ? 0 : Session.IdUser};_nuevo=true;_mensaje="";}
     private async Task GuardarAsync()
     {
         if (_vistaPreviaTutorial) return;
         if (_borradorRecordatorio?.PendientePorResolver == true) return;
 
+        if (EsDemo)
+        {
+            if (_form.Categoria is not ("Agenda" or "Vacunación" or "Seguimiento")) _form.EnviarCorreo=false;
+            _mensaje=DemoGuardar?.Invoke(_form) ?? (DemoGuardar is null ? "Operación no disponible." : "");
+            _error=_mensaje.Length>0;
+            if (!_error) { _nuevo=false; _mensaje="Recordatorio guardado."; await CargarAsync(false); }
+            return;
+        }
         if(_guardando)return;
         _guardando=true;_mensaje="";
         try{if(_form.Categoria is not ("Agenda" or "Vacunación" or "Seguimiento"))_form.EnviarCorreo=false;await Recordatorios.CrearAsync(_form);if (_borradorRecordatorio is not null) await _borradorRecordatorio.ConfirmarGuardadoAsync(); _nuevo=false;_error=false;_mensaje="Recordatorio guardado.";await CargarAsync(false);}
@@ -127,11 +143,11 @@
         finally{_guardando=false;}
     }
     private async Task CompletarAsync(RecordatorioItem item)
-    {try{await Recordatorios.CompletarAsync(item.Id);await CargarAsync(false);}catch(Exception ex){Logger.LogWarning(ex,"Recordatorio no completado.");_error=true;_mensaje="No se pudo completar el recordatorio.";}}
+    {if (EsDemo) { DemoCompletar?.Invoke(item.Id); await CargarAsync(false); return; } try{await Recordatorios.CompletarAsync(item.Id);await CargarAsync(false);}catch(Exception ex){Logger.LogWarning(ex,"Recordatorio no completado.");_error=true;_mensaje="No se pudo completar el recordatorio.";}}
     private async Task LeerAsync(RecordatorioItem item)
-    {try{await Recordatorios.MarcarLeidosAsync([item.Clave]);item.Leido=true;}catch(Exception ex){Logger.LogWarning(ex,"Recordatorio no marcado.");}}
+    {if (EsDemo) { DemoLeer?.Invoke([item.Id]); await CargarAsync(false); return; } try{await Recordatorios.MarcarLeidosAsync([item.Clave]);item.Leido=true;}catch(Exception ex){Logger.LogWarning(ex,"Recordatorio no marcado.");}}
     private async Task MarcarLeidosAsync()
-    {try{await Recordatorios.MarcarLeidosAsync(Filtrados.Where(x=>!x.Leido).Select(x=>x.Clave));await CargarAsync(false);}catch(Exception ex){Logger.LogWarning(ex,"Recordatorios no marcados.");_error=true;_mensaje="No se pudieron marcar los recordatorios.";} }
+    {if (EsDemo) { DemoLeer?.Invoke(Filtrados.Where(x=>!x.Leido).Select(x=>x.Id).ToArray()); await CargarAsync(false); return; } try{await Recordatorios.MarcarLeidosAsync(Filtrados.Where(x=>!x.Leido).Select(x=>x.Clave));await CargarAsync(false);}catch(Exception ex){Logger.LogWarning(ex,"Recordatorios no marcados.");_error=true;_mensaje="No se pudieron marcar los recordatorios.";} }
     private static string EstadoTexto(RecordatorioItem x)=>x.Completado?"Completado":x.EstaVencido?"Vencido":x.Leido?"Leído":"Pendiente";
     private static string EstadoClase(RecordatorioItem x)=>x.Completado?"rec-state-success":x.EstaVencido?"rec-state-danger":x.Leido?"rec-state-neutral":"rec-state-blue";
     private static string IconoCategoria(string categoria)=>categoria switch { "Agenda"=>"bi-calendar2-check", "Vacunación"=>"bi-eyedropper", "Seguimiento"=>"bi-heart-pulse", "Hospitalización"=>"bi-hospital", "Facturación"=>"bi-receipt", "Laboratorio"=>"bi-eyedropper", _=>"bi-bell" };

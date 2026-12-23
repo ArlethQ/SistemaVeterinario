@@ -1,6 +1,7 @@
 @page "/login"
 @layout Layout.PublicLayout
 @inject IAuthService AuthService
+@inject DemoComercialEntorno EntornoDemo
 @inject Microsoft.Extensions.Logging.ILogger<Login> Logger
 @inject NavigationManager Nav
 @inject IJSRuntime JS
@@ -18,6 +19,11 @@
                     Usuario o correo electrónico
                     <span class="field-control"><i class="bi bi-person field-icon" aria-hidden="true"></i><input autocomplete="username" readonly="@_cargando" @bind="_username" @bind:event="oninput" @bind:after="OnUsuarioCambiadoAsync" placeholder="Ingresa tu usuario" /></span>
                 </label>
+                <label>Contraseña<span class="field-control password-control"><i class="bi bi-lock field-icon" aria-hidden="true"></i><input type="password" autocomplete="current-password" @bind="_password" placeholder="Ingresa tu contraseña" /><button class="password-toggle" type="button" aria-label="Mostrar contraseña" aria-pressed="false" data-login-password-toggle><i class="bi bi-eye" aria-hidden="true"></i></button></span></label>
+                <div class="form-options"><span></span>
+                    @if(EntornoDemo.Activo){<a href="/demo-finalizada">¿Venció tu demo?</a>}
+                    else{<a href="/olvide-contrasena">¿Olvidaste tu contraseña?</a>}
+                </div>
                 <label>Contraseña<span class="field-control password-control"><i class="bi bi-lock field-icon" aria-hidden="true"></i><input type="password" autocomplete="current-password" data-login-password-input @bind="_password" placeholder="Ingresa tu contraseña" /><button class="password-toggle" type="button" aria-label="Mostrar contraseña" aria-pressed="false" data-login-password-toggle><i class="bi bi-eye" aria-hidden="true"></i></button></span><span class="caps-lock-warning" data-caps-lock-warning role="alert" hidden><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i><span>Bloq Mayús está activado</span></span></label>
                 <div class="form-options"><label class="remember"><input type="checkbox" @bind="_recordarme" disabled="@_cargando" /><span>Recuérdame</span></label><a href="/olvide-contrasena">¿Olvidaste tu contraseña?</a></div>
                 @if (_buscandoLocalidades)
@@ -51,6 +57,7 @@
                 <button type="submit" disabled="@(!PuedeIngresar)">@(_cargando ? "Validando credenciales..." : "Ingresar")</button>
             </form>
             <p class="register-prompt"><i class="bi bi-shield-check" aria-hidden="true"></i>Las cuentas son administradas por personal autorizado.</p>
+            <p class="register-prompt"><a href="/demo-acceso">Ingresar con una cuenta demo</a></p>
 </AuthPageShell>
 @code {
     [SupplyParameterFromQuery(Name = "returnUrl")]

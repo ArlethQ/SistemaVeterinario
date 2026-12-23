@@ -62,3 +62,33 @@
 .demo-order-drawer .selected-patient span,.demo-order-drawer .selected-patient strong,.demo-order-drawer .selected-patient small{display:block}
 .demo-order-drawer .selected-patient-avatar{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:#dceafa;color:#1768a8}
 .demo-order-drawer .patient-search-tabs{margin-bottom:.4rem;color:#1768a8;font-size:.78rem;font-weight:600}
+/* Facturación: misma jerarquía visual que las tarjetas de Nueva factura del sistema. */
+.demo-invoice-hero{display:flex;justify-content:space-between;align-items:center;gap:1rem;background:linear-gradient(125deg,#fff,#eaf3fc);border:1px solid #dbe8f6;border-radius:14px;padding:1.25rem 1.5rem;color:#103c68}.demo-invoice-hero h2{font-size:1.55rem;font-weight:750;margin:.4rem 0}.demo-invoice-hero p{margin:0;color:#54708d}.demo-invoice-kicker{font-size:.74rem;text-transform:uppercase;font-weight:700;letter-spacing:.05em;color:#1768a8}.demo-invoice-meta{display:flex;flex-direction:column;gap:.25rem;border-left:3px solid #1768a8;padding:.5rem 1rem;background:#ffffffc4;border-radius:8px;min-width:190px}.demo-invoice-meta small{color:#64748b}.demo-invoice-card{background:#fff;border:1px solid #dbe5f0;border-radius:12px;box-shadow:0 2px 8px #152e4810;overflow:hidden}.demo-invoice-card>header{background:#1768a8;color:white;font-weight:650;padding:.8rem 1rem}.demo-invoice-card .form-label{font-size:.76rem;color:#536a86;font-weight:650}.demo-invoice-cierre{display:flex;align-items:center;justify-content:space-between;gap:1rem;background:#edf5fd;border:1px solid #cfe1f3;padding:.85rem;border-radius:9px}.demo-invoice-cierre strong,.demo-invoice-cierre small{display:block}.demo-invoice-cierre small{color:#64748b}.demo-invoice-total{border:1px solid #d6e2f0;border-radius:10px;padding:.9rem 1rem;background:#f8fafc}.demo-invoice-total h6{font-weight:700;color:#174b7a}.demo-invoice-total>div{display:flex;justify-content:space-between;padding:.4rem 0;border-bottom:1px solid #e1e8f0;font-size:.84rem}.demo-invoice-total-final{font-size:1.15rem!important;color:#154e83;font-weight:750;border-bottom:0!important}@media(max-width:600px){.demo-invoice-hero,.demo-invoice-cierre{align-items:stretch;flex-direction:column}}
+
+/* Align demo adapters to the real page structures without changing production CSS. */
+.demo-clinical-header {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.75rem;min-width:0}
+.demo-clinical-header > div:first-child {display:flex;align-items:center;gap:.7rem;min-width:0;flex:1 1 260px}
+.demo-clinical-header > div:last-child {display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}
+.demo-clinical-header h1 {margin:0;font-size:clamp(1.1rem,1rem + .5vw,1.55rem);font-weight:750}
+.demo-clinical-header p {margin:0;font-size:.82rem}
+.demo-extra > .docs-form-hero,.demo-extra > .purchase-hero,.demo-extra > .payable-hero {margin-bottom:1rem}
+.demo-extra .docs-form-toolbar {display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:.5rem}
+.demo-extra .payable-hero-actions {display:flex;flex-wrap:wrap;gap:.5rem}
+.demo-extra .contabilidad-header h4 {line-height:1.3}
+.demo-vista-registrarpago .payable-board,.demo-vista-estadoproveedor .payable-board {min-width:0}
+.demo-vista-signos table th,.demo-vista-monitoreo table th,.demo-vista-recuperacion table th {white-space:nowrap}
+.demo-vista-signos table td input,.demo-vista-monitoreo table td input,.demo-vista-recuperacion table td input {min-width:3.75rem}
+.workspace-content :is(section,div).card:has(> table) {min-width:0;overflow-x:auto}
+.workspace-content :is(section,div).card:has(> table) > table {margin-bottom:0}
+@media(max-width:800px){
+    .demo-clinical-header,.demo-extra .purchase-hero,.demo-extra .payable-hero {flex-wrap:wrap}
+    .demo-extra .docs-form-toolbar {justify-content:flex-start}
+    .workspace-content :is(section,div).card:has(> table) > table {min-width:540px}
+    .demo-extra .contabilidad-header {padding:.8rem}
+    .demo-extra .contabilidad-header .btn {white-space:normal}
+}
+.demo-accounting-split{display:grid;grid-template-columns:minmax(240px,1fr) minmax(0,2fr);gap:1rem;align-items:start}
+.demo-accounting-split .demo-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
+.demo-accounting-split > section{min-width:0}
+@media(max-width:1000px){.demo-accounting-split{grid-template-columns:1fr}}
+@media(max-width:480px){.demo-accounting-split .demo-fields{grid-template-columns:1fr}}

@@ -52,7 +52,7 @@ public partial class DemoVeterinaria
         public List<EmpleadoPrueba> Empleados=[];
         public List<AnticipoNomina> AnticiposNomina=[];
         public List<RolNomina> RolesNomina=[];
-        public int DocumentosDisponibles=10, DiasAviso=7;
+        public int DocumentosDisponibles=5, DiasAviso=7;
         public bool LlevaContabilidad=true;
         public string Contribuyente="Sociedad";
     }
@@ -128,6 +128,7 @@ public partial class DemoVeterinaria
     }
     private void GuardarDocumentoExtra()
     {
+        if(!VistaPermitidaDemo(Vista)||!TieneSaldoDocumentoDemo())return;
         var d=DocumentoNuevo;
         if(string.IsNullOrWhiteSpace(d.Tercero)||string.IsNullOrWhiteSpace(d.Motivo)){Error="Completa el tercero y el motivo del documento.";return;}
         if(Vista is "notacredito" or "notadebito" && FacturaSustento<=0){Error="Selecciona la factura de sustento.";return;}
@@ -135,7 +136,7 @@ public partial class DemoVeterinaria
         if(Vista=="guia" && (string.IsNullOrWhiteSpace(d.Placa)||string.IsNullOrWhiteSpace(d.Origen)||string.IsNullOrWhiteSpace(d.Destino)||d.Fin<d.Inicio)){Error="Completa el transportista, las direcciones y las fechas del traslado.";return;}
         if(d.Cantidad<=0||d.Precio<0||d.Impuesto<0||d.Porcentaje<0||d.Porcentaje>100){Error="Revisa los importes y cantidades.";return;}
         if(Vista=="notacredito" && Registros("facturas").FirstOrDefault(f=>f.Id==FacturaSustento) is { } f && d.Total>f.Valor){Error="El importe no puede superar la factura de sustento.";return;}
-        d.Tipo=Vista;d.Id=Siguiente(Extra.Documentos.Select(x=>x.Id));Extra.Documentos.Add(d);Registrar("Documento de demostración "+d.Numero);
+        d.Tipo=Vista;d.Id=Siguiente(Extra.Documentos.Select(x=>x.Id));Extra.Documentos.Add(d);Extra.DocumentosDisponibles--;Registrar("Documento de demostración "+d.Numero);
         var lista=ListaDocumento(Vista);CambiarVista(lista);Aviso("Documento guardado en la demo. No fue emitido al SRI.");
     }
     private IEnumerable<ComprobantePrueba> DocumentosExtra=>Extra.Documentos.Where(d=>d.Tipo==TipoDocumento(Vista)&&d.Fecha.Date>=FechaDesdeExtra.Date&&d.Fecha.Date<=FechaHastaExtra.Date&&Coincide(d.Numero+" "+d.Tercero+" "+d.Sustento,Filtro));

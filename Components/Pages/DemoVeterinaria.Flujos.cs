@@ -38,30 +38,28 @@ public partial class DemoVeterinaria
     }
     private void AbrirFacturaOrdenDemo(int orden,int paciente)
     {
+        if(!PuedeAccederDemo("nuevafactura"))return;
         if(orden<=0||!Registros("prefactura").Any(r=>r.OrdenId==orden&&r.PacienteId==paciente&&r.Estado=="Pendiente")){Error="Selecciona una orden con cargos pendientes.";return;}
         CambiarVista("nuevafactura",false);FacturaOrdenDemo=orden;PacienteFactura=paciente;NavegarDemo("nuevafactura",orden);
     }
     private void EmitirFacturaFlujoDemo()
     {
+        if(!PuedeAccederDemo("nuevafactura")||!TieneSaldoDocumentoDemo())return;
         var cargos=CargosFacturaDemo.ToList();
         if(cargos.Count==0&&LineasFactura.Count==0||!Pacientes.Any(p=>p.Id==PacienteFactura)){Error="Selecciona un cliente y agrega al menos un cargo o producto.";return;}
         foreach(var grupo in LineasFactura.GroupBy(l=>l.ProductoId))
         {
             var p=Productos.FirstOrDefault(x=>x.Id==grupo.Key);
-            if(p is null||grupo.Sum(l=>l.Cantidad)>LibreDemo(p)){Error="No hay existencias libres suficientes para la factura.";return;}
+            if(p is null||grupo.Sum(l=>l.Cantidad)<=0){Error="Revisa el producto y la cantidad.";return;}
         }
         var total=TotalFactura;
         var factura=AgregarRegistro("facturas",PacienteFactura,FacturaOrdenDemo>0?"Orden "+Folio(FacturaOrdenDemo):"Factura de productos","Caja Demo",total);
         factura.OrdenId=FacturaOrdenDemo;
-        foreach(var r in cargos){r.Estado="Facturada";r.OrigenId=factura.Id;}
-        foreach(var l in LineasFactura)
-        {
-            var p=Productos.First(x=>x.Id==l.ProductoId);p.Stock-=l.Cantidad;
-            var m=AgregarRegistro("movimientos",0,p.Nombre,"Salida",p.Precio,l.Cantidad);m.Estado="Aplicado";m.Notas="Venta "+Folio(factura.Id);
-        }
         Extra.Libro.Add(new(DateTime.Today,"Factura "+Folio(factura.Id),"1.01.03","4.01.01",total));
-        CambiarVista("facturas");Aviso("Factura guardada. Registra el cobro ahora o más tarde desde Mis facturas.");
-        AbrirCobroFacturaDemo(factura);
+        foreach(var r in cargos){r.Estado="Facturada";r.OrigenId=factura.Id;}
+        Extra.DocumentosDisponibles--;
+        if(VistaPermitidaDemo("facturas")){CambiarVista("facturas");AbrirCobroFacturaDemo(factura);Aviso("Factura guardada. Registra el cobro ahora o más tarde desde Mis facturas.");}
+        else{LineasFactura.Clear();Aviso("Factura guardada en la demo.");}
     }
     private void AbrirCobroFacturaDemo(Registro factura)
     {
@@ -79,60 +77,48 @@ public partial class DemoVeterinaria
         if(PagosCobroDemo.Count==0){AgregarMedioCobroDemo();if(PagosCobroDemo.Count==0)return;}
         decimal total=PagosCobroDemo.Sum(p=>p.Importe);
         if(total<=0||total>SaldoFacturaDemo(factura)){Error="Revisa el valor del cobro.";return;}
-        if(!Registros("caja").Any(r=>r.Estado=="Abierto")){Error="Abre una caja de demostración antes de registrar el cobro.";return;}
+        factura.Cobrado+=total;factura.Estado=SaldoFacturaDemo(factura)==0?"Pagada (demo)":"Parcial";
         foreach(var pago in PagosCobroDemo)
         {
-            var caja=AgregarRegistro("caja",factura.PacienteId,"Cobro "+Folio(factura.Id),"Caja Demo",pago.Importe);caja.Categoria=pago.Medio;caja.OrigenId=factura.Id;caja.Estado="Registrado";caja.Notas=pago.Referencia;caja.Fecha=DateTime.Now;
-            Extra.Libro.Add(new(DateTime.Today,"Cobro "+Folio(factura.Id),pago.Medio=="Efectivo"?"1.01.01":"1.01.02","1.01.03",pago.Importe));
+            var movimiento=AgregarRegistro("caja",factura.PacienteId,"Cobro "+Folio(factura.Id),"Administrador Demo",pago.Importe);
+            movimiento.OrigenId=factura.Id;movimiento.Categoria=pago.Medio;movimiento.Estado="Cobrado (demo)";movimiento.Notas=pago.Referencia;
+            Extra.Libro.Add(new(DateTime.Today,"Cobro "+Folio(factura.Id)+" · "+pago.Medio,pago.Medio=="Efectivo"?"1.01.01":"1.01.02","1.01.03",pago.Importe));
         }
-        factura.Cobrado+=total;factura.Estado=SaldoFacturaDemo(factura)==0?"Pagada (demo)":"Parcial";
-        FacturaCobroDemo=null;PagosCobroDemo.Clear();Registrar("Cobro registrado "+Folio(factura.Id));Aviso("Cobro registrado. Disponible en arqueo de caja.");
+        FacturaCobroDemo=null;PagosCobroDemo.Clear();Registrar("Cobro registrado "+Folio(factura.Id));Aviso("Cobro de demostración registrado en la factura.");
     }
     private void RegistrarRecetaFlujoDemo(OrdenDemo o)
     {
         if(string.IsNullOrWhiteSpace(MedicamentoDemo)||string.IsNullOrWhiteSpace(PosologiaDemo)||CantidadRecetaDemo<=0){Error="Registra el medicamento, la cantidad y sus indicaciones posológicas.";return;}
         var prod=Productos.FirstOrDefault(p=>p.Nombre.Equals(MedicamentoDemo.Trim(),StringComparison.OrdinalIgnoreCase));
         var receta=AgregarRegistro("recetas",o.PacienteId,prod?.Nombre??MedicamentoDemo.Trim(),o.Medico,cantidad:CantidadRecetaDemo);receta.OrdenId=o.Id;receta.Notas=PosologiaDemo;
-        receta.Estado=prod is null?"Solo receta":"En farmacia";
-        if(prod is not null)
-        {
-            var despacho=AgregarRegistro("farmacia",o.PacienteId,prod.Nombre,"Auxiliar Demo",cantidad:CantidadRecetaDemo);despacho.OrdenId=o.Id;despacho.OrigenId=receta.Id;despacho.Notas=PosologiaDemo;
-            despacho.Categoria="Receta";
-        }
+        receta.Estado="Emitida";
         o.Detalles.Add(new("Receta",receta.Detalle,CantidadRecetaDemo,PosologiaDemo){RegistroId=receta.Id,ProductoId=prod?.Id??0});MedicamentoDemo=PosologiaDemo="";CantidadRecetaDemo=1;Error="";
     }
     private void RegistrarServicioFlujoDemo(OrdenDemo o)
     {
         var servicio=Registros("servicios").FirstOrDefault(s=>s.Detalle==ServicioDemo&&s.Responsable==CategoriaServicioDemo&&s.Estado=="Activo");
         if(servicio is null){Error="Selecciona un servicio activo del catálogo.";return;}
-        var r=AgregarRegistro("laboratorio",o.PacienteId,servicio.Detalle,o.Medico,servicio.Valor,CantidadServicioDemo);r.OrdenId=o.Id;r.Categoria=CategoriaServicioDemo;r.Prioridad=PrioridadServicioDemo;r.Notas=ObservacionServicioDemo;
-        if(CategoriaServicioDemo is "Laboratorio" or "Imagenología")
-        {
-            var informe=AgregarRegistro("resultados",o.PacienteId,r.Detalle,o.Medico);informe.OrdenId=o.Id;informe.OrigenId=r.Id;informe.Categoria=r.Categoria;informe.Prioridad=r.Prioridad;
-        }
-        var cargo=AgregarRegistro("prefactura",o.PacienteId,r.Detalle,o.Medico,r.Valor*r.Cantidad,r.Cantidad);cargo.OrdenId=o.Id;cargo.OrigenId=r.Id;cargo.Categoria="Servicio";
-        o.Detalles.Add(new(CategoriaServicioDemo,r.Detalle,CantidadServicioDemo,ObservacionServicioDemo){RegistroId=r.Id});ServicioDemo=ObservacionServicioDemo="";CantidadServicioDemo=1;Error="";
+        if(CategoriaServicioDemo is "Laboratorio" or "Imagenología"){Error="Las órdenes diagnósticas no están incluidas en esta demo.";return;}
+        if(CantidadServicioDemo<=0){Error="Selecciona una cantidad válida.";return;}
+        var cargo=AgregarRegistro("prefactura",o.PacienteId,servicio.Detalle,o.Medico,servicio.Valor*CantidadServicioDemo,CantidadServicioDemo);
+        cargo.OrdenId=o.Id;cargo.Categoria="Servicio";
+        o.Detalles.Add(new(CategoriaServicioDemo,servicio.Detalle,CantidadServicioDemo,ObservacionServicioDemo){RegistroId=cargo.Id});ServicioDemo=ObservacionServicioDemo="";CantidadServicioDemo=1;Error="";
     }
     private int CantidadServicioDemo=1;
     private void RegistrarAplicadoFlujoDemo(OrdenDemo o)
     {
         if(!int.TryParse(InsumoDemo,out int id)||CantidadInsumoDemo<=0){Error="Selecciona un insumo y cantidad.";return;}
         var producto=Productos.FirstOrDefault(p=>p.Id==id);
-        if(producto is null||LibreDemo(producto)<CantidadInsumoDemo){Error="Existencias libres insuficientes.";return;}
+        if(producto is null){Error="Selecciona un producto válido.";return;}
         o.Detalles.Add(new("Aplicado",producto.Nombre,CantidadInsumoDemo,ViaDemo){ProductoId=producto.Id});InsumoDemo=ViaDemo="";CantidadInsumoDemo=1;Error="";
     }
     private bool ConfirmarAplicadosFlujoDemo(OrdenDemo o)
     {
         var aplicados=o.Detalles.Where(d=>d.Tipo=="Aplicado"&&!d.Confirmado).ToList();
-        foreach(var g in aplicados.GroupBy(d=>d.ProductoId))
-        {
-            var prod=Productos.FirstOrDefault(p=>p.Id==g.Key);
-            if(prod is null||prod.Stock<g.Sum(d=>d.Cantidad)){Error="No hay stock suficiente para confirmar los insumos aplicados.";return false;}
-        }
+        if(aplicados.Any(d=>!Productos.Any(p=>p.Id==d.ProductoId))){Error="Revisa los productos aplicados.";return false;}
         foreach(var d in aplicados)
         {
-            var p=Productos.First(x=>x.Id==d.ProductoId);p.Stock-=d.Cantidad;d.Confirmado=true;
-            var mov=AgregarRegistro("movimientos",0,p.Nombre,"Salida",p.Precio,d.Cantidad);mov.Estado="Aplicado";mov.Notas=Folio(o.Id);
+            var p=Productos.First(x=>x.Id==d.ProductoId);d.Confirmado=true;
             var pre=AgregarRegistro("prefactura",o.PacienteId,p.Nombre,"Consulta",p.Precio*d.Cantidad,d.Cantidad);pre.OrdenId=o.Id;pre.Categoria="Aplicado";
         }
         return true;
@@ -147,8 +133,9 @@ public partial class DemoVeterinaria
         }
         else if(d.Tipo!="Aplicado")
         {
-            if(Registros("resultados").Any(r=>r.OrigenId==d.RegistroId&&r.Estado=="REALIZADO")||Registros("prefactura").Any(r=>r.Categoria=="Servicio"&&r.OrigenId==d.RegistroId&&r.Estado=="Facturada")){Error="El servicio ya tiene resultado o está facturado.";return;}
-            Registros("resultados").RemoveAll(r=>r.OrigenId==d.RegistroId);Registros("laboratorio").RemoveAll(r=>r.Id==d.RegistroId);Registros("prefactura").RemoveAll(r=>r.Categoria=="Servicio"&&r.OrigenId==d.RegistroId);
+            var cargo=Registros("prefactura").FirstOrDefault(r=>r.Id==d.RegistroId&&r.OrdenId==o.Id&&r.Categoria=="Servicio");
+            if(cargo?.Estado=="Facturada"){Error="El servicio ya fue facturado.";return;}
+            if(cargo is not null)Registros("prefactura").Remove(cargo);
         }
         o.Detalles.Remove(d);Error="";
     }
@@ -188,6 +175,7 @@ public partial class DemoVeterinaria
     private void VerRecetaFlujoDemo(Registro r)=>RecetaDetalleDemo=r;
     private void AbrirModuloOrdenDemo(string vista,OrdenDemo orden)
     {
+        if(!PuedeAccederDemo(vista))return;
         CambiarVista(vista,false);FiltroOrdenModulo=orden.Id;PacienteOrdenModulo=orden.PacienteId;Filtro=PacienteNombre(orden.PacienteId);if(vista=="recetas")SeleccionarOrdenRecetaDemo(orden.Id);else NavegarDemo(vista,orden.Id);
     }
     private void VolverAnamnesisFlujoDemo()
@@ -252,6 +240,7 @@ public partial class DemoVeterinaria
     }
     private void AbrirFichaHospitalFlujoDemo(string vista,Registro r)
     {
+        if(!PuedeAccederDemo(vista))return;
         CambiarVista(vista,false);FiltroOrdenModulo=r.OrdenId;PacienteOrdenModulo=r.PacienteId;IdCirugiaClinicaDemo=CirugiasClinicasDemo.FirstOrDefault(c=>c.OrdenId==r.OrdenId)?.Id??0;NavegarDemo(vista,r.OrdenId);
         Filtro=PacienteNombre(r.PacienteId);
     }

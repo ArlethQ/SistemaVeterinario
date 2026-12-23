@@ -20,6 +20,12 @@ public partial class Home : IDisposable
 
     [Inject] private EContaxSeguridadService SeguridadContable { get; set; } = default!;
 
+    [Parameter] public IReadOnlyList<CitaMedicaDto>? DemoCitas { get; set; }
+    [Parameter] public int DemoSaldo { get; set; }
+    [Parameter] public RecordatorioResumen? DemoRecordatorios { get; set; }
+    [Parameter] public Func<string,bool>? DemoPermite { get; set; }
+    private bool EsDemo => DemoCitas is not null;
+    private string Enlace(string ruta) => EsDemo ? "/demo/" + ruta.TrimStart('/') : ruta;
     private static readonly System.Globalization.CultureInfo Ecuador = new("es-EC");
     private static readonly (string Nombre, string Color)[] Areas =
         [("Consultas", "#1769ff"), ("Hospitalización", "#00b9de"), ("Cirugías", "#9259f5"), ("Otros servicios", "#ffbc49")];
@@ -79,7 +85,7 @@ public partial class Home : IDisposable
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender) return;
+        if (!firstRender || EsDemo) return;
 
         var estado = await AuthStateProvider.GetAuthenticationStateAsync();
         var usuario = estado.User.FindFirst("IdUsuario")?.Value;
@@ -192,7 +198,7 @@ public partial class Home : IDisposable
     }
 
     [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
-    private bool Puede(string ruta) => Permisos.Permite(ruta);
+    private bool Puede(string ruta) => EsDemo ? DemoPermite?.Invoke(ruta) == true : Permisos.Permite(ruta);
     private bool PuedeAlguno(params string[] rutas) => rutas.Any(Puede);
     private bool TieneModulosAdicionales => PuedeAlguno(
         "admision/clientes-pacientes", "admision/ordenes", "admision/citas", "kardex/ordenes",
@@ -226,6 +232,7 @@ public partial class Home : IDisposable
 
     protected override async Task OnInitializedAsync()
     {
+        if (EsDemo) { ActualizarDemo(); return; }
         Session.OnChange += OnSesionCambiada;
         NotificacionHub.OnNuevaActividad += OnNotificacionHubActividad;
         _cargando = true;
@@ -274,6 +281,18 @@ public partial class Home : IDisposable
         {
             _cargando = false;
         }
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (EsDemo) ActualizarDemo();
+    }
+
+    private void ActualizarDemo()
+    {
+        _citasHoy = DemoCitas!.Where(c => c.CiFecha.Date == _hoy && c.CiEstadoCita != "X").OrderBy(c=>c.CiHora).ToList();
+        _saldoDocumentos = DemoSaldo;
+        _cargando = false;
     }
 
     private async Task CargarSaldoDocumentosAsync()
@@ -350,7 +369,7 @@ public partial class Home : IDisposable
             _ => $"/kardex/enfermeria?orden={ord}&nhcl={nhcl}"
         };
 
-        Nav.NavigateTo(url);
+        Nav.NavigateTo(Enlace(url));
     }
 
     private void OnSesionCambiada()

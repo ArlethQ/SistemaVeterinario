@@ -41,7 +41,7 @@ public sealed class InternalApiAuthenticationHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
     ILoggerFactory logger,
     UrlEncoder encoder,
-    InternalApiToken token, ISqlDataService db)
+    InternalApiToken token, ISqlDataService db, DemoComercialEntorno entornoDemo)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
     public const string SchemeName = "VeterinariaInternalApi";
@@ -58,6 +58,12 @@ public sealed class InternalApiAuthenticationHandler(
             !int.TryParse(Request.Headers["X-Vet-Localidad"], out var localidad) || localidad <= 0)
             return AuthenticateResult.Fail("Sesión veterinaria requerida.");
 
+        var accesoDemo = entornoDemo.Activo ? await DemoComercialEntorno.ObtenerAccesoAsync(db, actor) : null;
+        if (accesoDemo is { Facturacion: false })
+            return AuthenticateResult.Fail("Facturación no habilitada en esta cuenta demo.");
+        if (entornoDemo.Activo && accesoDemo is null &&
+            await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.vt_usuarios u JOIN dbo.vt_tipos_usuarios r ON r.tipuser_numero=u.user_tipouser_numero WHERE u.user_numero=@Actor AND u.user_estado='A' AND r.tipuser_es_superadmin=1", new {Actor=actor}) == 0)
+            return AuthenticateResult.Fail("Cuenta demo vencida o inactiva.");
         var empresa = await AlcanceFacturacionVeterinaria.ObtenerEmpresaAsync(db, actor, localidad);
         var permitidos = await AlcanceFacturacionVeterinaria.ObtenerCuentasPermitidasAsync(db, actor, localidad);
         if (empresa <= 0 || permitidos.Length == 0)

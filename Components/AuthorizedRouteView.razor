@@ -1,6 +1,8 @@
 @using System.Reflection
 @using Microsoft.AspNetCore.Authorization
 @inject SessionStateService Session
+@inject DemoComercialEntorno EntornoDemo
+@inject DemoSesionService DemoSesion
 @inject IAuthService AuthService
 @inject SuscripcionesService Suscripciones
 @inject NavigationManager Navigation
@@ -79,6 +81,20 @@ else
     {
         var revision = ++_revision;
         var destino = RouteData;
+        if (destino.PageType == typeof(Pages.DemoVeterinaria))
+        {
+            if (!_navegadorDisponible) { _verificacionInicial=true; return; }
+            if (!await DemoSesion.RestaurarAsync())
+            {
+                Navigation.NavigateTo("/demo-acceso", replace:true);
+                return;
+            }
+        }
+        if (EntornoDemo.Activo && (destino.PageType == typeof(Pages.Registro) || destino.PageType == typeof(Pages.OlvideContrasena) || destino.PageType == typeof(Pages.RecuperarContrasena)))
+        {
+            Navigation.NavigateTo("/solicitar-demo", replace: true);
+            return;
+        }
         var esPublica = EsPaginaPublica(destino.PageType);
         var ruta = RutaDePermiso();
         var autenticado = esPublica || (await Session.RestoreAsync() && await Session.ValidateAndTouchAsync());
@@ -171,7 +187,7 @@ else
     private static bool EsPaginaDeSuperadministracion(Type pageType) =>
         pageType == typeof(Pages.SeleccionarContexto) || pageType == typeof(Pages.InicioSuperadministracion) ||
         pageType == typeof(Pages.EmpresasAdministracion) || pageType == typeof(Pages.SuscripcionesAdministracion) ||
-        pageType == typeof(Pages.Superadministradores) || pageType == typeof(Pages.UsuariosEForPets);
+        pageType == typeof(Pages.Superadministradores) || pageType == typeof(Pages.UsuariosEForPets) || pageType == typeof(Pages.DemosAdministracion);
 
     private string RutaDePermiso()
     {
@@ -191,7 +207,7 @@ else
     }
 
     private static bool EsPaginaPublica(Type pageType) => pageType == typeof(Pages.Landing)
-        || pageType == typeof(Pages.DemoVeterinaria)
+        || pageType == typeof(Pages.DemoVeterinaria) || pageType == typeof(Pages.SolicitarDemo) || pageType == typeof(Pages.ActivarDemo) || pageType == typeof(Pages.DemoFinalizada) || pageType == typeof(Pages.DemoAccesoLogin)
         || pageType == typeof(Pages.Login)
         || pageType == typeof(Pages.OlvideContrasena)
         || pageType == typeof(Pages.RecuperarContrasena)

@@ -1,0 +1,53 @@
+@page "/solicitar-demo"
+@layout Layout.PublicLayout
+
+@inject DemoCuentasService Servicio
+@inject NavigationManager Navigation
+<PageTitle>Solicitar demo | e-ForVets</PageTitle>
+
+<div class="container py-5" style="max-width:720px">
+    <a href="/" class="text-decoration-none"><i class="bi bi-arrow-left"></i> Volver al inicio</a>
+    <div class="card shadow-sm border-0 mt-4 p-4 p-md-5">
+        <h1 class="h3 fw-bold">Solicita una demo de e-ForVets</h1><p><a href="/demo-acceso">Ya tengo cuenta demo</a></p>
+        <p class="text-muted">Prueba las vistas reales de tu clínica, incluyendo facturación simulada y contabilidad. No se generan comprobantes válidos ni se envían al SRI.</p>
+        @if (_enviada)
+        {
+            <div class="alert alert-success">Solicitud recibida. El equipo revisará tu solicitud y te enviará la invitación de acceso.</div>
+        }
+        else
+        {
+            <EditForm Model="_form" OnValidSubmit="SolicitarAsync">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+                <label class="form-label mt-2">Nombre completo</label>
+                <InputText class="form-control" @bind-Value="_form.Nombre" />
+                <label class="form-label mt-3">Correo electrónico</label>
+                <InputText class="form-control" type="email" @bind-Value="_form.Correo" />
+                <label class="form-label mt-3">Nombre de tu veterinaria</label>
+                <InputText class="form-control" @bind-Value="_form.Veterinaria" />
+                <button disabled="@_ocupado" type="submit" class="btn btn-primary mt-4 w-100">Solicitar acceso</button>
+            </EditForm>
+            @if (_mensaje is not null) { <div class="alert alert-warning mt-3">@_mensaje</div> }
+        }
+    </div>
+</div>
+@code {
+    private Formulario _form=new();
+    private bool _enviada,_ocupado;
+    private string? _mensaje;
+    private async Task SolicitarAsync()
+    {
+        if (_ocupado) return;
+        _ocupado=true; _mensaje=null;
+        try { await Servicio.SolicitarAsync(_form.Nombre,_form.Correo,_form.Veterinaria); _enviada=true; }
+        catch(InvalidOperationException e) { _mensaje=e.Message; }
+        catch { _mensaje="No se pudo registrar la solicitud. Intenta nuevamente."; }
+        finally { _ocupado=false; }
+    }
+    private sealed class Formulario
+    {
+        [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.StringLength(100)] public string Nombre {get;set;}="";
+        [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.EmailAddress, System.ComponentModel.DataAnnotations.StringLength(150)] public string Correo {get;set;}="";
+        [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.StringLength(120)] public string Veterinaria {get;set;}="";
+    }
+}

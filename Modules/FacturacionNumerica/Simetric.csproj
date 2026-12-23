@@ -6,7 +6,7 @@
     <AddRazorSupportForMvc>true</AddRazorSupportForMvc>
     <AssemblyName>Simetric</AssemblyName>
     <RootNamespace>Simetric</RootNamespace>
-    <DefaultItemExcludes>$(DefaultItemExcludes);artifacts\**;build-validation\**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);artifacts\**;build-validation\**;bin\**;obj\**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />

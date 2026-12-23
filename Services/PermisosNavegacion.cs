@@ -2,7 +2,7 @@ using HosvetKardex.Web.Models;
 
 namespace HosvetKardex.Web.Services;
 
-public sealed class PermisosNavegacion(int rol, IEnumerable<MenuItemModel> menus, bool esEnfermeria = false, CompraSuscripcion? suscripcion = null)
+public sealed class PermisosNavegacion(int rol, IEnumerable<MenuItemModel> menus, bool esEnfermeria = false, CompraSuscripcion? suscripcion = null, DemoAcceso? accesoDemo = null)
 {
     public IReadOnlyList<MenuItemModel> Menus { get; } = menus.ToList();
     private readonly HashSet<string> _rutas = ExpandirRutas(menus.Select(m => Normalizar(m.Url ?? ""))
@@ -96,12 +96,14 @@ public sealed class PermisosNavegacion(int rol, IEnumerable<MenuItemModel> menus
         return rutas;
     }
 
-    public PermisosNavegacion ConSuscripcion(CompraSuscripcion compra) => new(rol, Menus, esEnfermeria, compra);
+    public PermisosNavegacion ConSuscripcion(CompraSuscripcion compra) => new(rol, Menus, esEnfermeria, compra, accesoDemo);
+    public PermisosNavegacion ConDemo(DemoAcceso acceso) => new(rol, Menus, esEnfermeria, suscripcion, acceso);
 
     public bool Permite(string ruta)
     {
         if (rol <= 0) return false;
         var clave = Normalizar(ruta);
+        if (accesoDemo is not null && !accesoDemo.Permite(clave)) return false;
         if (suscripcion is not null && !AccesoPlanVeterinaria.Permite(suscripcion, clave)) return false;
         if (clave == "admision/triaje" && (rol is 1 or 2 || esEnfermeria)) return true;
         if (rol == 1 || (rol == 2 && clave == "admision/citas")) return true;

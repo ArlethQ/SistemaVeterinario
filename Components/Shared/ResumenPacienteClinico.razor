@@ -6,9 +6,9 @@
             <div class="resumen-paciente-identificadores">
                 @if (Orden > 0)
                 {
-                    <span>Ord:</span><strong><FolioEmpresa Entidad="ORDEN" Id="@Orden" /></strong>
+                    <span>Ord:</span><strong><FolioEmpresa EsDemo="@EsDemo" Entidad="ORDEN" Id="@Orden" /></strong>
                 }
-                <span>NHCL:</span><strong><FolioEmpresa Entidad="NHCL" Id="@Nhcl" /></strong>
+                <span>NHCL:</span><strong><FolioEmpresa EsDemo="@EsDemo" Entidad="NHCL" Id="@Nhcl" /></strong>
             </div>
             @DetalleHistoria
         </div>
@@ -46,6 +46,7 @@
 </section>
 
 @code {
+    [Parameter] public bool EsDemo { get; set; }
     [Parameter] public int Orden { get; set; }
     [Parameter] public int Nhcl { get; set; }
     [Parameter] public string EtiquetaHistoria { get; set; } = "Orden / Historia (NHCL)";

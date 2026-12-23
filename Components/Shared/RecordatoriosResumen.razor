@@ -6,9 +6,9 @@
 <section class="dashboard-panel rec-summary">
     <div class="rec-summary-header">
         <div class="rec-summary-title"><span class="rec-summary-icon"><i class="bi bi-bell"></i></span><div><h2>Recordatorios</h2><small>Actividad pendiente</small></div></div>
-        <a href="/gestion/recordatorios" class="btn btn-sm btn-outline-primary">Ver todos <i class="bi bi-arrow-right"></i></a>
+        <a href="@(EsDemo ? "/demo/gestion/recordatorios" : "/gestion/recordatorios")" class="btn btn-sm btn-outline-primary">Ver todos <i class="bi bi-arrow-right"></i></a>
     </div>
-    @if (!Session.IsAuthenticated || Session.EmpresaId is not > 0 || Session.Localidad <= 0){<small class="text-muted">Selecciona una empresa y sucursal para ver los recordatorios.</small>}
+    @if (!EsDemo && (!Session.IsAuthenticated || Session.EmpresaId is not > 0 || Session.Localidad <= 0)){<small class="text-muted">Selecciona una empresa y sucursal para ver los recordatorios.</small>}
     else if (_cargando){<small class="text-muted">Cargando recordatorios...</small>}
     else if (_error){<small class="text-muted">No se pudo consultar el resumen. Abre Recordatorios para actualizarlo.</small>}
     else
@@ -27,14 +27,21 @@
     }
 </section>
 @code{
+    [Parameter] public RecordatorioResumen? DemoDatos { get; set; }
+    private bool EsDemo => DemoDatos is not null;
     private RecordatorioResumen _datos=new();
     private bool _cargando=true,_error;
     private static DateTime Hoy=>RecordatorioService.Ahora.Date;
     private IEnumerable<RecordatorioItem> Pendientes=>_datos.Items.Where(x=>!x.Completado);
     protected override void OnInitialized()
     {
+        if (EsDemo) return;
         Session.OnChange += SesionCambiada;
         _ = CargarAsync();
+    }
+    protected override void OnParametersSet()
+    {
+        if (EsDemo) { _datos=DemoDatos!; _cargando=false; _error=false; }
     }
     private void SesionCambiada() => _ = InvokeAsync(CargarAsync);
     private async Task CargarAsync()
