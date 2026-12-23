@@ -46,7 +46,7 @@
                         <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
                             <div class="form-label mb-0">1. Productos de la factura</div>
                             <button type="button" class="purchase-table-btn is-success" @onclick="UnirPorNombre"
-                                    title="Une los productos que se llaman igual que tus exámenes pendientes, empezando por los más antiguos">
+                                    title="Une los productos que se llaman igual que tus exámenes pendientes o que ya uniste antes con este laboratorio, empezando por los más antiguos">
                                 <i class="bi bi-magic"></i><span>Unir todo por nombre</span>
                             </button>
                         </div>
@@ -74,6 +74,13 @@
                                         </span>
                                         <small class="fw-semibold @(unidos.Count == 0 ? "text-muted" : _h.Cuadra(linea) ? "text-success" : "text-danger")">@Estado(linea)</small>
                                     </button>
+                                    @if (activa && linea.Cantidad > 1m)
+                                    {
+                                        <label class="d-flex align-items-center gap-2 small px-2 py-1">
+                                            <input type="checkbox" class="form-check-input mt-0" checked="@_h.EsPerfil(linea)"
+                                                   @onchange="() => _h.CambiarPerfil(linea, !_h.EsPerfil(linea))" />Es un perfil: contar pacientes, no exámenes
+                                        </label>
+                                    }
                                     @foreach (var u in activa ? unidos : [])
                                     {
                                         <div class="d-flex justify-content-between align-items-center px-2 pb-1 small">
@@ -82,14 +89,12 @@
                                                     @onclick="() => _h.Quitar(linea.CodLinea, u.Examen.CodLinea)"><i class="bi bi-x-lg"></i></button>
                                         </div>
                                     }
-                                    @if (_h.Candidatos(linea) is { Count: > 0 } sugeridos)
+                                    @if (_h.Sugerir(linea) is { } sugerencia)
                                     {
                                         <div class="px-2 pb-2">
-                                            <button type="button" class="purchase-table-btn is-success text-start" @onclick="() => UnirSugeridos(linea, sugeridos)">
+                                            <button type="button" class="purchase-table-btn is-success text-start" @onclick="() => UnirSugeridos(linea, sugerencia)">
                                                 <i class="bi bi-magic"></i>
-                                                <span>@(sugeridos.Count == 1
-                                                    ? $"¿Es {HomologacionExamenes.NombreBase(sugeridos[0].Examen)} de {Paciente(sugeridos[0])}? Unir"
-                                                    : $"Unir {sugeridos.Count} de {HomologacionExamenes.NombreBase(sugeridos[0].Examen)}: {string.Join(", ", sugeridos.Take(3).Select(Paciente))}{(sugeridos.Count > 3 ? "…" : "")}")</span>
+                                                <span>@TextoSugerencia(sugerencia)</span>
                                             </button>
                                         </div>
                                     }
@@ -225,6 +230,12 @@
         var unido = _h.UnidoALinea(linea.CodLinea);
         if (unido == 0m) return $"Cantidad {linea.Cantidad:0.##} · Sin unir";
         if (linea.Cantidad <= 1m) return $"Cantidad {linea.Cantidad:0.##} · Unido con {unido:0.##} examen(es)";
+        if (_h.EsPerfil(linea))
+        {
+            var perfiles = _h.Progreso(linea);
+            return $"{perfiles:0.##} de {linea.Cantidad:0.##} perfiles ({unido:0.##} exámenes) · " +
+                (perfiles == linea.Cantidad ? "Cuadra" : perfiles < linea.Cantidad ? $"Faltan {linea.Cantidad - perfiles:0.##}" : $"Sobran {perfiles - linea.Cantidad:0.##}");
+        }
         return unido == linea.Cantidad ? $"{unido:0.##} de {linea.Cantidad:0.##} · Cuadra"
             : unido < linea.Cantidad ? $"{unido:0.##} de {linea.Cantidad:0.##} · Faltan {linea.Cantidad - unido:0.##}"
             : $"Uniste {unido:0.##} y la factura cobra {linea.Cantidad:0.##}";
@@ -272,14 +283,24 @@
         var unidos = _h.UnirPorNombre();
         _aviso = unidos > 0m
             ? $"Se unieron {unidos:0.##} examen(es). Revisa que los pacientes sean los de la factura antes de guardar."
-            : "No hay productos que se llamen igual que un examen pendiente. Únelos a mano o con las sugerencias.";
+            : "No hay productos que se llamen igual que un examen pendiente ni que hayas unido antes. Únelos a mano o con las sugerencias.";
     }
 
-    private void UnirSugeridos(LineaCompraVM linea, List<ExamenExternoVM> sugeridos)
+    private static string TextoSugerencia(SugerenciaExamenes s)
+    {
+        var pacientes = s.Examenes.DistinctBy(x => x.CodFactura).Select(Paciente).ToList();
+        var nombres = string.Join(", ", pacientes.Take(3)) + (pacientes.Count > 3 ? "…" : "");
+        var antes = s.Recordada ? "Como la vez anterior: " : "";
+        if (s.Perfil) return $"{(s.Recordada ? antes : "El mismo perfil: ")}unir los exámenes de {nombres}";
+        var examen = HomologacionExamenes.NombreBase(s.Examenes[0].Examen);
+        return s.Examenes.Count == 1 ? $"{antes}¿Es {examen} de {nombres}? Unir" : $"{antes}Unir {s.Examenes.Count} de {examen}: {nombres}";
+    }
+
+    private void UnirSugeridos(LineaCompraVM linea, SugerenciaExamenes sugerencia)
     {
         _activa = linea.CodLinea;
         _error = "";
-        foreach (var x in sugeridos) _h.Unir(linea, x);
+        _h.UnirGrupo(linea, sugerencia.Examenes);
     }
 
     private void Alternar(ExamenExternoVM x)
@@ -292,7 +313,7 @@
 
     // Con 8 hemoglobinas pendientes y 5 cobradas, el grupo se da por marcado al completar las 5.
     private bool GrupoMarcado(IEnumerable<ExamenExternoVM> grupo) =>
-        grupo.All(EstaUnido) || (LineaActiva is { Cantidad: > 1m } linea && _h.Falta(linea) <= 0m && grupo.Any(EstaUnido));
+        grupo.All(EstaUnido) || (LineaActiva is { Cantidad: > 1m } linea && (_porExamen || !_h.EsPerfil(linea)) && _h.Falta(linea) <= 0m && grupo.Any(EstaUnido));
 
     private void MarcarGrupo(IEnumerable<ExamenExternoVM> grupo, bool marcar)
     {

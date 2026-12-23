@@ -28,11 +28,15 @@ public sealed record UnionExamen(int CodLineaCompra, int CodLinea, decimal Canti
 /// <summary>Avance de una venta: exámenes que tiene y los que ya cobraron otras facturas de laboratorio.</summary>
 public sealed record AvanceVenta(decimal Total, decimal Homologados);
 
+/// <summary>Examen que ya se unió con un producto de otra factura del mismo laboratorio.</summary>
+public sealed record UnionAnterior(int CodCompra, int CodLineaCompra, string Producto, int CodFactura, string Examen, string Mascota);
+
 public sealed record ExamenesCompraVM(
     List<LineaCompraVM> Lineas,
     List<ExamenExternoVM> Examenes,
     List<UnionExamen> Uniones,
-    Dictionary<int, AvanceVenta> Ventas);
+    Dictionary<int, AvanceVenta> Ventas,
+    List<UnionAnterior> Anteriores);
 
 /// <param name="CubreTodaLaCompra">Todas las líneas son exámenes: no queda mercadería por ingresar a bodega.</param>
 public sealed record ResumenExamenesCompra(
@@ -94,7 +98,36 @@ public sealed class ExamenesExternosService(IDbContextFactory<AppDbContext> dbFa
                 CostoUnitario = x.Costo
             }).ToList(),
             uniones,
-            ventas);
+            ventas,
+            await ObtenerAnterioresAsync(db, empresa, codCompra));
+    }
+
+    /// <summary>Lo unido en las últimas facturas del mismo laboratorio, para sugerirlo cuando repite el nombre del producto.</summary>
+    private static async Task<List<UnionAnterior>> ObtenerAnterioresAsync(AppDbContext db, int empresa, int codCompra)
+    {
+        var ruc = await (
+            from c in db.ComprasFacturas.AsNoTracking()
+            join p in db.Clientes.AsNoTracking() on c.CodClientes equals p.Codcliente
+            where c.CodFactura == codCompra
+            select p.Numeroidentificacion).FirstOrDefaultAsync();
+        if (string.IsNullOrWhiteSpace(ruc)) return [];
+
+        var filas = await (
+            from v in db.ComprasExamenesLineas.AsNoTracking()
+            join c in db.ComprasFacturas.AsNoTracking() on v.CodCompra equals c.CodFactura
+            join p in db.Clientes.AsNoTracking() on c.CodClientes equals p.Codcliente
+            join l in db.ComprasDetalleFac.AsNoTracking() on v.CodLineaCompra equals l.CodLinea
+            join d in db.Detallefacturas.AsNoTracking() on v.CodLinea equals d.Codlinea
+            where v.IdEmpresa == empresa && v.CodCompra != codCompra && c.Estado == true &&
+                d.Descripproducto != null && p.Numeroidentificacion == ruc
+            orderby v.CodCompra descending, v.Id
+            select new { v.CodCompra, v.CodLineaCompra, l.DescripProducto, CodFactura = d.Codfactura, d.Descripproducto })
+            .Take(500).ToListAsync();
+        if (filas.Count == 0) return [];
+
+        var mascotas = await ObtenerMascotasAsync(db, filas.Select(x => x.CodFactura).Distinct().ToList());
+        return filas.Select(x => new UnionAnterior(x.CodCompra, x.CodLineaCompra, x.DescripProducto ?? "",
+            x.CodFactura, x.Descripproducto ?? "", mascotas.GetValueOrDefault(x.CodFactura, ""))).ToList();
     }
 
     public async Task GuardarAsync(int idUsuario, int codCompra, IReadOnlyCollection<UnionExamen> uniones)

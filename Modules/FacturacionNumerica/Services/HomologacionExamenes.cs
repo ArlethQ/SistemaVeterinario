@@ -4,6 +4,10 @@ using System.Text.RegularExpressions;
 
 namespace Simetric.Services;
 
+/// <param name="Perfil">Propone el mismo grupo de exámenes para cada paciente.</param>
+/// <param name="Recordada">Sale de lo unido antes con ese laboratorio, no del parecido del nombre.</param>
+public sealed record SugerenciaExamenes(List<ExamenExternoVM> Examenes, bool Perfil, bool Recordada);
+
 /// <summary>
 /// Uniones en edición entre los productos de una factura de laboratorio y los exámenes vendidos.
 /// Un producto puede cobrar exámenes de varios pacientes, y un examen vendido se descuenta por cantidad.
@@ -14,6 +18,8 @@ public sealed class HomologacionExamenes
     private readonly Dictionary<int, ExamenExternoVM> _examenes;
     private readonly Dictionary<int, (string Completo, string Base, string Busqueda, string Mascota)> _nombres;
     private readonly Dictionary<int, string> _nombresLinea;
+    private readonly Dictionary<int, (List<string> Claves, bool EsPerfil)> _recuerdos = new();
+    private readonly HashSet<int> _perfiles = new();
 
     public HomologacionExamenes(ExamenesCompraVM datos)
     {
@@ -23,6 +29,18 @@ public sealed class HomologacionExamenes
             Normalizar($"{x.Examen} {x.Mascota} {x.Cliente} {x.Factura}"), Normalizar(x.Mascota)));
         _nombresLinea = datos.Lineas.ToDictionary(x => x.CodLinea, x => Normalizar(x.Descripcion));
         foreach (var u in datos.Uniones) _uniones[(u.CodLineaCompra, u.CodLinea)] = u.Cantidad;
+
+        var recuerdos = Recordar(datos.Anteriores);
+        var mascotas = datos.Examenes.Select(x => x.Mascota).Distinct().ToList();
+        foreach (var linea in datos.Lineas)
+        {
+            var hayRecuerdo = recuerdos.TryGetValue(NombreProducto(linea.Descripcion, mascotas), out var recuerdo);
+            if (hayRecuerdo) _recuerdos[linea.CodLinea] = recuerdo;
+            // "Es un perfil" no se guarda: se deduce de lo unido, de lo recordado o del nombre.
+            if (UnidosA(linea.CodLinea).GroupBy(x => x.Examen.CodFactura).Any(g => g.Select(x => Clave(x.Examen)).Distinct().Count() > 1) ||
+                (hayRecuerdo ? recuerdo.EsPerfil : Regex.IsMatch(_nombresLinea[linea.CodLinea], @"\b(perfil|panel|combo|paquete)")))
+                _perfiles.Add(linea.CodLinea);
+        }
     }
 
     public ExamenesCompraVM Datos { get; }
@@ -35,10 +53,27 @@ public sealed class HomologacionExamenes
     public decimal UnidoALinea(int linea) => _uniones.Where(x => x.Key.Linea == linea).Sum(x => x.Value);
     public decimal Restante(ExamenExternoVM x) => x.Disponible - _uniones.Where(u => u.Key.Examen == x.CodLinea).Sum(u => u.Value);
 
-    /// <summary>Exámenes que la factura cobra en esa línea y aún no se unen. Un perfil (cantidad 1) queda cubierto con el primero.</summary>
-    public decimal Falta(LineaCompraVM linea) => Math.Max(0m, Math.Max(1m, linea.Cantidad) - UnidoALinea(linea.CodLinea));
+    /// <summary>La línea cobra varios perfiles: se cuentan pacientes y no exámenes. Con cantidad 1 no hace falta distinguirlo.</summary>
+    public bool EsPerfil(LineaCompraVM linea) => linea.Cantidad > 1m && _perfiles.Contains(linea.CodLinea);
+    public void CambiarPerfil(LineaCompraVM linea, bool esPerfil)
+    {
+        if (esPerfil) _perfiles.Add(linea.CodLinea);
+        else _perfiles.Remove(linea.CodLinea);
+    }
+
+    /// <summary>Lo unido en la misma unidad que cobra la factura: perfiles o exámenes.</summary>
+    public decimal Progreso(LineaCompraVM linea) => EsPerfil(linea)
+        ? UnidosA(linea.CodLinea).GroupBy(x => x.Examen.CodFactura).Sum(PerfilesDe)
+        : UnidoALinea(linea.CodLinea);
+
+    // Si a un paciente se le hizo dos veces el perfil, cada examen está dos veces en su factura.
+    private decimal PerfilesDe(IEnumerable<(ExamenExternoVM Examen, decimal Cantidad)> venta) =>
+        venta.GroupBy(x => Clave(x.Examen)).Select(g => g.Sum(x => x.Cantidad)).DefaultIfEmpty().Max();
+
+    /// <summary>Lo que la factura cobra en esa línea y aún no se une. Un perfil suelto (cantidad 1) queda cubierto con el primer examen.</summary>
+    public decimal Falta(LineaCompraVM linea) => Math.Max(0m, Math.Max(1m, linea.Cantidad) - Progreso(linea));
     /// <summary>Con cantidad 1 puede ser un perfil con varios exámenes; con más, la cantidad debe coincidir.</summary>
-    public bool Cuadra(LineaCompraVM linea) => UnidoALinea(linea.CodLinea) is > 0m and var unido &&
+    public bool Cuadra(LineaCompraVM linea) => Progreso(linea) is > 0m and var unido &&
         (linea.Cantidad <= 1m || unido == linea.Cantidad);
 
     public AvanceVenta Avance(int codFactura)
@@ -55,11 +90,21 @@ public sealed class HomologacionExamenes
     public decimal Real => Datos.Lineas.Where(l => _uniones.Keys.Any(k => k.Linea == l.CodLinea)).Sum(l => l.Valor);
 
     /// <summary>Une lo que falta en la línea: si vendiste "x3" y el laboratorio cobra 1, quedan 2 para otras facturas.</summary>
-    public void Unir(LineaCompraVM linea, ExamenExternoVM x)
+    public void Unir(LineaCompraVM linea, ExamenExternoVM x) => Unir(linea, x, Math.Max(1m, Tope(linea, x)));
+
+    private void Unir(LineaCompraVM linea, ExamenExternoVM x, decimal tope)
     {
         if (_uniones.ContainsKey((linea.CodLinea, x.CodLinea))) return;
-        var cantidad = Math.Min(Restante(x), Math.Max(1m, Falta(linea)));
+        var cantidad = Math.Min(Restante(x), tope);
         if (cantidad > 0m) _uniones[(linea.CodLinea, x.CodLinea)] = cantidad;
+    }
+
+    /// <summary>Cuánto de ese examen cabe sin pasarse. En un perfil, los demás exámenes del mismo paciente no suman otro perfil.</summary>
+    private decimal Tope(LineaCompraVM linea, ExamenExternoVM x)
+    {
+        if (!EsPerfil(linea)) return Falta(linea);
+        var delPaciente = UnidosA(linea.CodLinea).Where(u => u.Examen.CodFactura == x.CodFactura).ToList();
+        return Falta(linea) + PerfilesDe(delPaciente) - delPaciente.Where(u => Clave(u.Examen) == Clave(x)).Sum(u => u.Cantidad);
     }
 
     public void Quitar(int linea, int examen) => _uniones.Remove((linea, examen));
@@ -70,8 +115,8 @@ public sealed class HomologacionExamenes
         var limitar = linea.Cantidad > 1m && Falta(linea) > 0m;
         foreach (var x in Ordenar(linea, grupo))
         {
-            if (limitar && Falta(linea) <= 0m) break;
-            Unir(linea, x);
+            if (limitar) Unir(linea, x, Tope(linea, x));
+            else Unir(linea, x);
         }
     }
 
@@ -86,34 +131,64 @@ public sealed class HomologacionExamenes
         return cantidad > maximo ? maximo : null;
     }
 
-    /// <summary>Une todas las líneas cuyo nombre es igual al de exámenes pendientes. Devuelve cuántos exámenes unió.</summary>
+    /// <summary>
+    /// Une todas las líneas que se llaman igual que exámenes pendientes y luego las que ya se unieron antes
+    /// con ese laboratorio. Devuelve cuántos exámenes unió.
+    /// </summary>
     public decimal UnirPorNombre()
     {
         var antes = _uniones.Values.Sum();
         foreach (var linea in Datos.Lineas)
-            foreach (var x in Candidatos(linea, soloIguales: true)) Unir(linea, x);
+            foreach (var x in PorNombre(linea, exacto: true)) Unir(linea, x);
+        foreach (var linea in Datos.Lineas)
+            if (Sugerir(linea) is { Recordada: true } sugerencia) UnirGrupo(linea, sugerencia.Examenes);
         return _uniones.Values.Sum() - antes;
     }
 
     /// <summary>
-    /// Exámenes pendientes que completan la línea por nombre: primero los de la mascota que menciona la factura
-    /// y luego los más antiguos.
+    /// Exámenes pendientes que completan la línea: el mismo perfil para otros pacientes, los que se llaman igual,
+    /// los que se unieron antes con ese laboratorio o, al final, los de nombre parecido.
     /// </summary>
-    public List<ExamenExternoVM> Candidatos(LineaCompraVM linea, bool soloIguales = false)
+    public SugerenciaExamenes? Sugerir(LineaCompraVM linea)
     {
-        var falta = Falta(linea);
-        if (falta <= 0m) return [];
-        var libres = Datos.Examenes.Where(x => Restante(x) > 0m && Unido(linea.CodLinea, x.CodLinea) == 0m).ToList();
-        var parecidos = libres.Where(x => Coincide(linea, x, exacto: true)).ToList();
-        if (parecidos.Count == 0 && !soloIguales)
+        if (Falta(linea) <= 0m) return null;
+        var hayRecuerdo = _recuerdos.TryGetValue(linea.CodLinea, out var recuerdo);
+        var recordarPerfil = hayRecuerdo && recuerdo.EsPerfil;
+
+        if (EsPerfil(linea) || (linea.Cantidad <= 1m && recordarPerfil))
         {
-            // Solo parecidos: se propone un único tipo de examen, no una mezcla.
-            var primero = Ordenar(linea, libres.Where(x => Coincide(linea, x, exacto: false))).FirstOrDefault();
-            if (primero is not null) parecidos = libres.Where(x => Clave(x) == Clave(primero)).ToList();
+            var yaUnido = UnidosA(linea.CodLinea).GroupBy(x => x.Examen.CodFactura)
+                .Select(g => g.Select(x => Clave(x.Examen)).Distinct().ToList()).MaxBy(x => x.Count);
+            var claves = yaUnido ?? (recordarPerfil ? recuerdo.Claves : null);
+            if (claves is not null)
+                return MismoPerfil(linea, claves) is { Count: > 0 } perfil ? new(perfil, true, yaUnido is null) : null;
         }
 
+        if (PorNombre(linea, exacto: true) is { Count: > 0 } iguales) return new(iguales, false, false);
+        if (hayRecuerdo && !recuerdo.EsPerfil &&
+            Completar(linea, Libres(linea).Where(x => recuerdo.Claves.Contains(Clave(x)))) is { Count: > 0 } recordados)
+            return new(recordados, false, true);
+        return PorNombre(linea, exacto: false) is { Count: > 0 } parecidos ? new(parecidos, false, false) : null;
+    }
+
+    private List<ExamenExternoVM> Libres(LineaCompraVM linea) =>
+        Datos.Examenes.Where(x => Restante(x) > 0m && Unido(linea.CodLinea, x.CodLinea) == 0m).ToList();
+
+    private List<ExamenExternoVM> PorNombre(LineaCompraVM linea, bool exacto)
+    {
+        if (Falta(linea) <= 0m) return [];
+        var libres = Libres(linea).Where(x => Coincide(linea, x, exacto)).ToList();
+        // Solo parecidos: se propone un único tipo de examen, no una mezcla.
+        if (!exacto && Ordenar(linea, libres).FirstOrDefault() is { } primero)
+            libres = libres.Where(x => Clave(x) == Clave(primero)).ToList();
+        return Completar(linea, libres);
+    }
+
+    private List<ExamenExternoVM> Completar(LineaCompraVM linea, IEnumerable<ExamenExternoVM> examenes)
+    {
+        var falta = Falta(linea);
         var elegidos = new List<ExamenExternoVM>();
-        foreach (var x in Ordenar(linea, parecidos))
+        foreach (var x in Ordenar(linea, examenes))
         {
             if (falta <= 0m) break;
             elegidos.Add(x);
@@ -121,6 +196,51 @@ public sealed class HomologacionExamenes
         }
         return elegidos;
     }
+
+    /// <summary>Pacientes que tienen pendientes todos los exámenes del perfil y todavía no están en la línea.</summary>
+    private List<ExamenExternoVM> MismoPerfil(LineaCompraVM linea, List<string> claves)
+    {
+        var enLinea = UnidosA(linea.CodLinea).Select(x => x.Examen.CodFactura).ToHashSet();
+        var falta = Falta(linea);
+        var elegidos = new List<ExamenExternoVM>();
+        foreach (var venta in Ordenar(linea, Libres(linea).Where(x => !enLinea.Contains(x.CodFactura) && claves.Contains(Clave(x))))
+                     .GroupBy(x => x.CodFactura))
+        {
+            if (falta <= 0m) break;
+            var porExamen = venta.GroupBy(Clave).Select(g => g.Sum(Restante)).ToList();
+            if (porExamen.Count < claves.Count) continue;
+            elegidos.AddRange(venta);
+            falta -= porExamen.Max();
+        }
+        return elegidos;
+    }
+
+    /// <summary>Con qué se unió cada producto la última vez. En un perfil se recuerda el grupo de exámenes de un paciente.</summary>
+    private static Dictionary<string, (List<string> Claves, bool EsPerfil)> Recordar(List<UnionAnterior> anteriores)
+    {
+        var recuerdos = new Dictionary<string, (List<string>, bool)>();
+        foreach (var linea in anteriores.GroupBy(x => (x.CodCompra, x.CodLineaCompra)).OrderByDescending(g => g.Key.CodCompra))
+        {
+            var producto = NombreProducto(linea.First().Producto, linea.Select(x => x.Mascota));
+            var porPaciente = linea.GroupBy(x => x.CodFactura)
+                .Select(g => g.Select(x => Normalizar(NombreBase(x.Examen))).Distinct().ToList()).ToList();
+            var completo = porPaciente.MaxBy(x => x.Count)!;
+            if (producto.Length > 0)
+                recuerdos.TryAdd(producto, completo.Count > 1 ? (completo, true) : (porPaciente.SelectMany(x => x).Distinct().ToList(), false));
+        }
+        return recuerdos;
+    }
+
+    // "PERFIL RENAL LUNA" y "Perfil renal - Rocky" son el mismo producto para pacientes distintos.
+    private static string NombreProducto(string descripcion, IEnumerable<string> mascotas)
+    {
+        var nombre = Palabras(descripcion);
+        foreach (var mascota in mascotas.Select(Palabras).Where(x => x.Length >= 5).Distinct())
+            nombre = nombre.Replace(mascota, " ");
+        return nombre.Trim();
+    }
+
+    private static string Palabras(string texto) => $" {Regex.Replace(Normalizar(texto), @"[\W_]+", " ").Trim()} ";
 
     public bool Coincide(LineaCompraVM linea, ExamenExternoVM x, bool exacto)
     {
