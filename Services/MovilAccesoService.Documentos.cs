@@ -6,6 +6,7 @@ using HosvetKardex.Web.Models;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
+using QRCoder;
 
 namespace HosvetKardex.Web.Services;
 
@@ -779,4 +780,118 @@ public sealed partial class MovilAccesoService
     }
 
     private sealed record SelloFirmaTutor(string Nombre, string Cedula, DateTime Fecha, int Pagina, double XNorm, double YNorm, string Codigo);
+
+    public async Task<object?> CarnetDigitalMovilAsync(AlcanceMovil a, int nhcl)
+    {
+        var fila = await db.QueryFirstOrDefaultAsync<dynamic>(
+            """
+            SELECT TOP (1)
+                p.mas_nhcl AS Nhcl,
+                ISNULL(p.mas_folioEmpresa, p.mas_nhcl) AS Folio,
+                RTRIM(ISNULL(p.mas_nombre, '')) AS Nombre,
+                RTRIM(ISNULL(e.especie_descripcion, '')) AS Especie,
+                RTRIM(ISNULL(r.des_raza, '')) AS Raza,
+                CASE RTRIM(ISNULL(p.mas_sexo, '')) WHEN 'H' THEN 'Hembra' WHEN 'M' THEN 'Macho' ELSE 'Indeterminado' END AS Sexo,
+                RTRIM(ISNULL(k.color, '')) AS Color,
+                RTRIM(ISNULL(p.mas_microchip, '')) AS Microchip,
+                ISNULL(CONVERT(varchar(10), p.mas_fechanace, 23), '') AS FechaNacimiento,
+                CAST(CASE WHEN RTRIM(ISNULL(p.mas_castrado, 'N')) = 'S' THEN 1 ELSE 0 END AS bit) AS Castrado,
+                RTRIM(ISNULL(p.mas_tipo_sangre, '')) AS TipoSangre,
+                CASE RTRIM(ISNULL(p.mas_colortriaje, 'green'))
+                    WHEN 'red' THEN 'Agresivo'
+                    WHEN 'yellow' THEN 'Defensivo'
+                    WHEN 'nervous' THEN 'Tímido'
+                    ELSE 'Sociable'
+                END AS Temperamento,
+                LTRIM(RTRIM(CONCAT(RTRIM(ISNULL(c.pa_nombres, '')), ' ', RTRIM(ISNULL(c.pa_apellidos, ''))))) AS TutorNombre,
+                RTRIM(ISNULL(c.pa_cedula, '')) AS TutorCedula,
+                RTRIM(ISNULL(c.pa_movil, '')) AS TutorTelefono,
+                RTRIM(ISNULL(c.pa_email, '')) AS TutorCorreo,
+                RTRIM(ISNULL(emp.nombre, 'Clínica veterinaria')) AS HospitalNombre,
+                RTRIM(ISNULL(emp.ruc, '')) AS HospitalRuc
+            FROM dbo.vt_pacientes p
+            INNER JOIN dbo.vt_clientes c ON c.pa_codigo = p.mas_idcliente AND c.idEmpresa = @IdEmpresa
+            LEFT JOIN dbo.vt_especie e ON e.especie_id = p.mas_especie
+            LEFT JOIN dbo.vt_razas r ON r.id_raza = p.mas_raza
+            LEFT JOIN dbo.vt_color k ON k.id = p.mas_color
+            LEFT JOIN dbo.EMPRESA emp ON emp.idEmpresa = @IdEmpresa
+            WHERE p.mas_nhcl = @Nhcl
+              AND p.mas_idcliente = @PaCodigo
+              AND (p.idEmpresa = @IdEmpresa OR (p.idEmpresa IS NULL AND @IdEmpresa = 1000001))
+              AND p.mas_estado = 'A'
+              AND ISNULL(p.fallecido, 0) = 0;
+            """,
+            new { Nhcl = nhcl, a.PaCodigo, a.IdEmpresa });
+
+        if (fila is null) return null;
+
+        var vacunas = await FilasMovilAsync($"""
+            SELECT ISNULL(CONVERT(varchar(10), v.vacuna_fecha, 23), '') AS fecha
+            {VacunasConsultaSql}
+            WHERE {OrdenMovilSql} AND ISNULL(v.vacuna_estado, 'A') = 'A' AND NOT {TipoDesparasitacion}
+            ORDER BY v.vacuna_fecha DESC, v.vacuna_id DESC
+            """, ParametrosMovil(a, nhcl));
+        var desparasitaciones = await DesparasitacionesAsync(a, nhcl);
+        var recordatorios = await RecordatoriosMovilAsync(a, nhcl);
+
+        string ultimaVacuna = vacunas.FirstOrDefault()?["fecha"]?.ToString() ?? string.Empty;
+        string ultimaDesparasitacion = desparasitaciones.FirstOrDefault()?["fecha"]?.ToString() ?? string.Empty;
+
+        string estadoVacunas = vacunas.Count == 0
+            ? "Sin vacunas registradas"
+            : (recordatorios.Count > 0 ? $"Al día · Próx: {recordatorios.First()["fecha"]}" : $"Al día ({ultimaVacuna})");
+
+        string estadoDesparasitacion = desparasitaciones.Count == 0
+            ? "Sin registros"
+            : $"Registrada ({ultimaDesparasitacion})";
+
+        long folio = Convert.ToInt64(fila.Folio ?? nhcl);
+        string nombre = (string)(fila.Nombre ?? string.Empty);
+        string especie = (string)(fila.Especie ?? string.Empty);
+        string raza = (string)(fila.Raza ?? string.Empty);
+        string microchip = (string)(fila.Microchip ?? string.Empty);
+        string hospital = (string)(fila.HospitalNombre ?? string.Empty);
+        string tutorNombre = (string)(fila.TutorNombre ?? string.Empty);
+        string tutorTel = (string)(fila.TutorTelefono ?? string.Empty);
+
+        string textoQr =
+            $"e-ForPets Carné Digital\n" +
+            $"Mascota: {nombre} ({especie} - {raza})\n" +
+            $"NHCL/Folio: #{folio}\n" +
+            $"Microchip: {(string.IsNullOrWhiteSpace(microchip) ? "Sin registro" : microchip)}\n" +
+            $"Clínica: {hospital}\n" +
+            $"Tutor: {tutorNombre} · Tel: {tutorTel}";
+
+        using var qrGen = new QRCodeGenerator();
+        using var qrData = qrGen.CreateQrCode(textoQr, QRCodeGenerator.ECCLevel.M);
+        using var qrCode = new PngByteQRCode(qrData);
+        string qrBase64 = "data:image/png;base64," + Convert.ToBase64String(qrCode.GetGraphic(6));
+
+        return new
+        {
+            nhcl,
+            folio,
+            nombre,
+            especie,
+            raza,
+            sexo = (string)(fila.Sexo ?? string.Empty),
+            color = (string)(fila.Color ?? string.Empty),
+            microchip,
+            fechaNacimiento = (string)(fila.FechaNacimiento ?? string.Empty),
+            castrado = Convert.ToBoolean(fila.Castrado ?? false),
+            tipoSangre = (string)(fila.TipoSangre ?? string.Empty),
+            temperamento = (string)(fila.Temperamento ?? string.Empty),
+            estadoVacunas,
+            estadoDesparasitacion,
+            totalVacunas = vacunas.Count,
+            totalDesparasitaciones = desparasitaciones.Count,
+            tutorNombre,
+            tutorCedula = (string)(fila.TutorCedula ?? string.Empty),
+            tutorTelefono = tutorTel,
+            tutorCorreo = (string)(fila.TutorCorreo ?? string.Empty),
+            hospitalNombre = hospital,
+            hospitalRuc = (string)(fila.HospitalRuc ?? string.Empty),
+            qrBase64
+        };
+    }
 }

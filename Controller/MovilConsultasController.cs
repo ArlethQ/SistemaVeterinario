@@ -166,4 +166,14 @@ public sealed class MovilConsultasController(MovilAccesoService servicio) : Cont
             var (ok, mensaje) = await servicio.SubirAutorizacionEscaneadaMovilAsync(a, nhcl, tipo, id, req.NombreArchivo, bytes);
             return ok ? Ok(new { exito = true, mensaje }) : BadRequest(new { exito = false, mensaje });
         });
+
+    [HttpGet("mascotas/{nhcl:int}/carnet-movil")]
+    public Task<IActionResult> CarnetMovil(int idVinculo, int nhcl) =>
+        Ejecutar(idVinculo, nhcl, async a =>
+        {
+            var carnet = await servicio.CarnetDigitalMovilAsync(a, nhcl);
+            return carnet is null
+                ? NotFound(new { exito = false, mensaje = "No se encontró el carné de esta mascota." })
+                : Ok(new { exito = true, mensaje = "OK", carnet });
+        });
 }
