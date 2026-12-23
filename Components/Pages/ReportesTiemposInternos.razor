@@ -315,7 +315,7 @@
                             {
                                 <tr style="cursor: pointer;" @onclick="() => AbrirDetalleOrden(o)">
                                     <td class="ps-3">
-                                        <div class="fw-bold text-primary">#<FolioEmpresa Entidad="ORDEN" Id="@o.IdOrden" /></div>
+                                        <div class="fw-bold text-primary">#@if(DemoObtener is not null){<text>DEMO-@o.IdOrden.ToString("000")</text>}else{<FolioEmpresa Entidad="ORDEN" Id="@o.IdOrden" />}</div>
                                         <small class="text-muted">@(o.FechaCreacion?.ToString("dd/MM HH:mm") ?? "—") · @o.Localidad</small>
                                     </td>
                                     <td>
@@ -511,7 +511,7 @@
                                         @foreach (var item in ordenesSeccion)
                                         {
                                             <tr>
-                                                <td class="ps-3 fw-bold text-primary">#<FolioEmpresa Entidad="ORDEN" Id="@item.Orden.IdOrden" /></td>
+                                                <td class="ps-3 fw-bold text-primary">#@if(DemoObtener is not null){<text>DEMO-@item.Orden.IdOrden.ToString("000")</text>}else{<FolioEmpresa Entidad="ORDEN" Id="@item.Orden.IdOrden" />}</td>
                                                 <td>
                                                     <div class="fw-semibold text-dark">@item.Orden.Paciente</div>
                                                     <small class="text-muted">@item.Orden.Propietario · @item.Orden.Localidad</small>
@@ -564,7 +564,7 @@
                                         var durCons = o.Etapas.FirstOrDefault(e => e.Etapa == "En consulta")?.Duracion ?? TimeSpan.Zero;
                                         <tr>
                                             <td class="ps-3">
-                                                <div class="fw-bold text-primary">#<FolioEmpresa Entidad="ORDEN" Id="@o.IdOrden" /></div>
+                                                <div class="fw-bold text-primary">#@if(DemoObtener is not null){<text>DEMO-@o.IdOrden.ToString("000")</text>}else{<FolioEmpresa Entidad="ORDEN" Id="@o.IdOrden" />}</div>
                                                 <small class="text-muted">@(o.FechaCreacion?.ToString("dd/MM HH:mm") ?? "—")</small>
                                             </td>
                                             <td>
@@ -621,6 +621,8 @@
 }
 
 @code {
+    [Parameter] public Func<DateTime,DateTime,int,int,ReporteTiemposResultadoDto>? DemoObtener { get; set; }
+    [Parameter] public string DemoSucursal { get; set; } = "";
     private DateTime _desde = DateTime.UtcNow.AddHours(-5).Date.AddDays(-6);
     private DateTime _hasta = DateTime.UtcNow.AddHours(-5).Date;
     private int _idLocalidad;
@@ -700,6 +702,14 @@
 
     protected override async Task OnInitializedAsync()
     {
+        if (DemoObtener is not null)
+        {
+            _localidades = [new() { Id=1, Descripcion=DemoSucursal }];
+            _profesionales = [new() { Id=1, Descripcion="Dra. Demo" }, new() { Id=2, Descripcion="Dr. Demo" }];
+            _idLocalidad=1;
+            await CargarAsync();
+            return;
+        }
         try
         {
             _localidades = await ReporteService.ObtenerLocalidadesAsync();
@@ -734,7 +744,7 @@
         _error = null;
         try
         {
-            _datos = await ReporteService.ObtenerReporteAsync(_desde, _hasta, _idLocalidad, _idMedico);
+            _datos = DemoObtener is not null ? DemoObtener(_desde,_hasta,_idLocalidad,_idMedico) : await ReporteService.ObtenerReporteAsync(_desde, _hasta, _idLocalidad, _idMedico);
         }
         catch (Exception ex)
         {
@@ -759,6 +769,7 @@
 
     private async Task DescargarPdfAsync(string nombreArchivo, Func<Task<byte[]>> generador)
     {
+        if (DemoObtener is not null) { await JS.InvokeVoidAsync("print"); return; }
         if (_exportandoPdf) return;
         _exportandoPdf = true;
         _error = null;

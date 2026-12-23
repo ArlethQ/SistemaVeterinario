@@ -1,0 +1,224 @@
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Simetric.Models.EContax
+@using Simetric.Services
+@using Simetric.Services.EContax
+@inject IJSRuntime JS
+
+<PageTitle>Libro Mayor | e-ForVets</PageTitle>
+
+<div class="container-fluid py-3 contabilidad-shell">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div>
+            <h4 class="mb-0 fw-bold"><i class="bi bi-bookmark me-2 text-primary"></i>Libro Mayor por Cuenta</h4>
+            <small class="text-muted">Saldo inicial, movimientos detallados y saldo acumulado por cuenta contable o agrupado para todas las cuentas.</small>
+        </div>
+        @if (resultados.Count > 0)
+        {
+            <div class="d-flex gap-2 no-print">
+                <button class="btn btn-outline-dark btn-sm" @onclick="ImprimirAsync"><i class="bi bi-printer me-1"></i>Imprimir / PDF</button>
+                <button class="btn btn-outline-success btn-sm app-doc-action app-doc-excel" @onclick="ExportarExcelAsync"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i>Exportar Excel</button>
+            </div>
+        }
+    </div>
+
+    <div class="card shadow-sm border-0 mb-3">
+        <div class="card-body py-2 row g-2 align-items-end">
+            <div class="col-md-5">
+                <label class="form-label form-label-sm">Cuenta Contable</label>
+                <select class="form-select form-select-sm" @bind="idCuentaSeleccionada">
+                    <option value="0">-- Todas las cuentas (Agrupado) --</option>
+                    @foreach (var c in cuentas)
+                    {
+                        <option value="@c.IdCuenta">@c.Codigo - @c.Nombre</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label form-label-sm">Desde</label>
+                <input type="date" class="form-control form-control-sm" @bind="desde" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label form-label-sm">Hasta</label>
+                <input type="date" class="form-control form-control-sm" @bind="hasta" />
+            </div>
+            <div class="col-md-3">
+                <button class="btn btn-primary btn-sm" disabled="@cargando" @onclick="ConsultarAsync">
+                    @(cargando ? "Consultando..." : "Consultar Mayor")
+                </button>
+            </div>
+        </div>
+    </div>
+
+    @if (idCuentaSeleccionada == 0 && resultados.Count > 0)
+    {
+        <div class="row g-3 mb-3">
+            <div class="col-md-4">
+                <div class="card shadow-sm border-0">
+                    <div class="card-body">
+                        <small class="text-muted">Cuentas con movimiento / saldo</small>
+                        <div class="fs-4 fw-bold text-primary">@resultados.Count</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="card shadow-sm border-0">
+                    <div class="card-body">
+                        <small class="text-muted">Total Debe del período</small>
+                        <div class="fs-4 fw-bold text-dark">$@resultados.Sum(x => x.TotalDebe).ToString("N2")</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="card shadow-sm border-0">
+                    <div class="card-body">
+                        <small class="text-muted">Total Haber del período</small>
+                        <div class="fs-4 fw-bold text-dark">$@resultados.Sum(x => x.TotalHaber).ToString("N2")</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (!cargando && resultados.Count == 0 && consultado)
+    {
+        <div class="card shadow-sm border-0">
+            <div class="card-body text-center text-muted py-4">
+                No existen movimientos ni saldos en el período seleccionado.
+            </div>
+        </div>
+    }
+
+    @foreach (var item in resultados)
+    {
+        <div class="card shadow-sm border-0 mb-3">
+            <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div><strong>@item.Cuenta.Codigo - @item.Cuenta.Nombre</strong> <span class="text-muted">(@item.Cuenta.Naturaleza)</span></div>
+                <div>Saldo Inicial: <strong>$@item.SaldoInicial.ToString("N2")</strong> | Saldo Final: <strong class="text-primary">$@item.SaldoFinal.ToString("N2")</strong></div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover mb-0">
+                    <thead class="table-light">
+                        <tr><th>Fecha</th><th>Asiento</th><th>Detalle</th><th class="text-end">Debe</th><th class="text-end">Haber</th><th class="text-end">Saldo</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var m in item.Movimientos)
+                        {
+                            <tr>
+                                <td>@m.Fecha.ToString("dd/MM/yyyy")</td>
+                                <td><code>@m.NumeroAsiento</code></td>
+                                <td>@(string.IsNullOrWhiteSpace(m.Detalle) ? m.Glosa : m.Detalle)</td>
+                                <td class="text-end">$@m.Debe.ToString("N2")</td>
+                                <td class="text-end">$@m.Haber.ToString("N2")</td>
+                                <td class="text-end fw-semibold">$@m.SaldoAcumulado.ToString("N2")</td>
+                            </tr>
+                        }
+                        @if (!item.Movimientos.Any())
+                        {
+                            <tr><td colspan="6" class="text-center text-muted py-3">Sin movimientos en el período (mantiene saldo inicial).</td></tr>
+                        }
+                    </tbody>
+                    <tfoot class="table-light fw-bold">
+                        <tr>
+                            <td colspan="3" class="text-end">Totales del período:</td>
+                            <td class="text-end">$@item.TotalDebe.ToString("N2")</td>
+                            <td class="text-end">$@item.TotalHaber.ToString("N2")</td>
+                            <td class="text-end text-primary">$@item.SaldoFinal.ToString("N2")</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public List<EContaxCuentaContable> DemoCuentas {get;set;}=[]; [Parameter] public Func<DateTime,DateTime,List<EContaxContabilidadService.LibroMayorResultDto>> DemoCargar {get;set;}=default!;
+    private List<EContaxCuentaContable> cuentas = new();
+    private int idCuentaSeleccionada = 0;
+    private DateTime desde = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime hasta = DateTime.Today;
+    private bool cargando;
+    private bool consultado;
+    private List<EContaxContabilidadService.LibroMayorResultDto> resultados = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+
+        cuentas = DemoCuentas;
+        idCuentaSeleccionada = 0;
+        await ConsultarAsync();
+    }
+
+    private async Task ConsultarAsync()
+    {
+        cargando = true;
+        try
+        {
+            if (idCuentaSeleccionada <= 0)
+            {
+                resultados = DemoCargar(desde,hasta);
+            }
+            else
+            {
+                var unico = DemoCargar(desde,hasta).First(x=>x.Cuenta.IdCuenta==idCuentaSeleccionada);
+                resultados = [unico];
+            }
+            consultado = true;
+        }
+        finally
+        {
+            cargando = false;
+        }
+    }
+
+    private async Task ImprimirAsync() => await JS.InvokeVoidAsync("window.print");
+
+    private async Task ExportarExcelAsync()
+    {
+        if (resultados.Count == 0) return;
+
+        var filas = new List<Dictionary<string, object?>>();
+        foreach (var item in resultados)
+        {
+            if (item.Movimientos.Count == 0)
+            {
+                filas.Add(new Dictionary<string, object?>
+                {
+                    ["CodigoCuenta"] = item.Cuenta.Codigo,
+                    ["NombreCuenta"] = item.Cuenta.Nombre,
+                    ["Naturaleza"] = item.Cuenta.Naturaleza,
+                    ["Fecha"] = desde.ToString("yyyy-MM-dd"),
+                    ["Asiento"] = "SALDO INICIAL",
+                    ["Detalle"] = "Saldo inicial del período",
+                    ["Debe"] = 0m,
+                    ["Haber"] = 0m,
+                    ["Saldo"] = item.SaldoInicial
+                });
+            }
+            else
+            {
+                foreach (var m in item.Movimientos)
+                {
+                    filas.Add(new Dictionary<string, object?>
+                    {
+                        ["CodigoCuenta"] = item.Cuenta.Codigo,
+                        ["NombreCuenta"] = item.Cuenta.Nombre,
+                        ["Naturaleza"] = item.Cuenta.Naturaleza,
+                        ["Fecha"] = m.Fecha.ToString("yyyy-MM-dd"),
+                        ["Asiento"] = m.NumeroAsiento,
+                        ["Detalle"] = string.IsNullOrWhiteSpace(m.Detalle) ? m.Glosa : m.Detalle,
+                        ["Debe"] = m.Debe,
+                        ["Haber"] = m.Haber,
+                        ["Saldo"] = m.SaldoAcumulado
+                    });
+                }
+            }
+        }
+
+        using var ms = new MemoryStream();
+        await MiniExcelLibs.MiniExcel.SaveAsAsync(ms, filas);
+        var sufijo = idCuentaSeleccionada <= 0 ? "TodasLasCuentas" : resultados[0].Cuenta.Codigo;
+        await JS.InvokeVoidAsync("hosvetDownloadFile",  $"LibroMayor_{sufijo}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Convert.ToBase64String(ms.ToArray()));
+    }
+}

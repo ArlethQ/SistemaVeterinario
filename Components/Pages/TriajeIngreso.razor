@@ -11,7 +11,7 @@
 @inject SessionControlService SessionControl
 @inject ILogger<TriajeIngreso> Logger
 
-@if (!ModoModal)
+@if (!ModoModal && !EsDemo)
 {
     <PageTitle>Triaje de Ingreso y Constantes Fisiológicas — e-ForVets</PageTitle>
 
@@ -122,11 +122,11 @@ else
 @{
     RenderFragment RenderTarjetaTriaje() => @<div class="triaje-panel">
         <button type="button" hidden data-vet-tutorial-preview data-vet-tutorial-view="triaje-form" aria-pressed="@(!_verHistorial ? "true" : "false")" @onclick="() => _verHistorial = false"></button>
-        @if (!ModoModal && Nhcl.GetValueOrDefault() > 0)
+        @if (!EsDemo && !ModoModal && Nhcl.GetValueOrDefault() > 0)
         {
             <button type="button" hidden data-vet-tutorial-preview data-vet-tutorial-view="triaje-historial" aria-pressed="@(_verHistorial ? "true" : "false")" @onclick="() => _verHistorial = true"></button>
         }
-        @if (!ModoModal && Nhcl.GetValueOrDefault() > 0)
+        @if (!EsDemo && !ModoModal && Nhcl.GetValueOrDefault() > 0)
         {
             <button type="button" class="btn btn-sm btn-outline-primary mb-3" @onclick="() => _verHistorial = !_verHistorial">
                 @(_verHistorial ? "Volver al triaje" : "Historial de triajes")
@@ -146,13 +146,13 @@ else
                 @if (ModoModal && _ficha.MedOrden > 0)
                 {
                     <span class="badge bg-primary-subtle text-primary border border-primary-subtle small ms-2">
-                        Orden #<FolioEmpresa Entidad="ORDEN" Id="@(_ficha.MedOrden)" />
+                        Orden #@if(EsDemo){<text>DEMO-@_ficha.MedOrden.ToString("000")</text>}else{<FolioEmpresa Entidad="ORDEN" Id="@(_ficha.MedOrden)" />}
                     </span>
                 }
             </div>
             @if (!DesdeHistorial)
             {
-                <span class="small text-muted">Responsable: @Session.NombreUsuario</span>
+                <span class="small text-muted">Responsable: @(EsDemo ? "Auxiliar Demo" : Session.NombreUsuario)</span>
             }
         </div>
         <div class="card-body p-3 triaje-form-layout">
@@ -263,7 +263,7 @@ else
 
             </fieldset>
 
-            @if (_esOrdenProcedimiento && _ficha.MedOrden > 0 && _ficha.MedNhcl > 0)
+            @if (!EsDemo && _esOrdenProcedimiento && _ficha.MedOrden > 0 && _ficha.MedNhcl > 0)
             {
                 <ProcedimientosTriaje @key="(_ficha.MedOrden, _ficha.MedNhcl)"
                                       IdOrden="@_ficha.MedOrden" Nhcl="@_ficha.MedNhcl"
@@ -347,10 +347,10 @@ else
                 </div>
             }
 
-            @if (_ficha.MedOrden > 0 && _ficha.MedNhcl > 0 && !SoloLectura) { <BorradorRegistro T="FichaMedicaCompletaDto" @ref="_borradorTriaje" @bind-Modelo="_ficha" Clave="@($"triaje/{_ficha.MedOrden}/{_ficha.MedNhcl}")" /> }
+            @if (!EsDemo && _ficha.MedOrden > 0 && _ficha.MedNhcl > 0 && !SoloLectura) { <BorradorRegistro T="FichaMedicaCompletaDto" @ref="_borradorTriaje" @bind-Modelo="_ficha" Clave="@($"triaje/{_ficha.MedOrden}/{_ficha.MedNhcl}")" /> }
             <!-- Botones de Acción -->
             <div class="d-flex justify-content-between align-items-center mt-4 pt-2 border-top">
-                @if (Permisos.Permite("consulta/fichamedica"))
+                @if (!EsDemo && Permisos.Permite("consulta/fichamedica"))
                 {
                     <a href="/consulta/fichamedica/@_ficha.MedOrden/@_ficha.MedNhcl" class="btn btn-sm btn-outline-primary fw-semibold">
                     <i class="bi bi-file-medical me-1"></i>Ver anamnesis
@@ -375,6 +375,13 @@ else
 
 @code {
     [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
+    // Los datos de demostración se suministran desde el circuito de /demo.
+    // Las ramas de demo nunca llaman servicios clínicos, inventario ni borradores.
+    [Parameter] public FichaMedicaCompletaDto? DemoFicha { get; set; }
+    [Parameter] public PacienteHeaderDto? DemoPaciente { get; set; }
+    [Parameter] public IReadOnlyList<FarmacoStockDto>? DemoCatalogo { get; set; }
+    [Parameter] public Func<string, decimal, bool>? DemoAplicarInsumo { get; set; }
+    private bool EsDemo => DemoFicha is not null;
     private bool _mostrarPrefacturacionModal;
     [Parameter] public int? IdOrden { get; set; }
     [Parameter] public int? Nhcl { get; set; }
@@ -400,6 +407,7 @@ else
 
     private async Task AbrirSugerenciasTriajeAsync()
     {
+        if (EsDemo) { _mostrarSugTriaje = true; return; }
         if (_catalogoTriaje.Count == 0 && _ficha.MedOrden > 0)
         {
             var sede = Session.Localidad > 0 ? Session.Localidad : 1;
@@ -435,6 +443,19 @@ else
 
     private async Task RegistrarInsumoTriajeAsync()
     {
+        if (EsDemo)
+        {
+            if (_insumoTriajeSel is null || _cantInsumoTriaje <= 0 || DemoAplicarInsumo is null) return;
+            if (!DemoAplicarInsumo(_insumoTriajeSel.Number, _cantInsumoTriaje))
+            {
+                _esError = true; _mensajeAlerta = "Stock insuficiente."; return;
+            }
+            _consumosTriaje.Add($"{_insumoTriajeSel.DisplayName} ({_cantInsumoTriaje:0.##} {_insumoTriajeSel.BaseUnitOfMeasureCode})");
+            _insumoTriajeSel.Inventory -= _cantInsumoTriaje; _insumoTriajeSel.Available -= _cantInsumoTriaje;
+            _esError = false; _mensajeAlerta = "Insumo registrado en la orden de demostración.";
+            _insumoTriajeSel = null; _filtroInsumoTriaje = ""; _cantInsumoTriaje = 1;
+            return;
+        }
         if (_insumoTriajeSel == null || _cantInsumoTriaje <= 0m || _ficha.MedOrden <= 0 || _ficha.MedNhcl <= 0) return;
         if (_insumoTriajeSel.ManejaInventario && _cantInsumoTriaje > _insumoTriajeSel.DisponibleParaOrden)
         {
@@ -516,6 +537,7 @@ else
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (EsDemo) return;
         if (_desplazarAListado && !ModoModal && !_cargando && IdOrden.GetValueOrDefault() <= 0)
         {
             _desplazarAListado = false;
@@ -536,6 +558,15 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
+        if (EsDemo)
+        {
+            _ficha = DemoFicha!;
+            _paciente = DemoPaciente;
+            _catalogoTriaje = DemoCatalogo?.ToList() ?? [];
+            _inicioTriajeUtc ??= DateTime.UtcNow;
+            _cargando = false;
+            return;
+        }
         var parametros = (IdOrden, Nhcl, ModoModal);
         if (_parametrosCargados == parametros) return;
         _parametrosCargados = parametros;
@@ -634,6 +665,7 @@ else
 
     private async Task GuardarTriajeAsync()
     {
+        if (EsDemo) { if (!SoloLectura) await OnGuardado.InvokeAsync(_ficha); return; }
         if (_borradorTriaje?.PendientePorResolver == true) return;
         if (SoloLectura) return;
         int ord = IdOrden ?? _ficha.MedOrden;

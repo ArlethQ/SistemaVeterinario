@@ -1,7 +1,7 @@
 @namespace Simetric.Components.Shared
 @using Microsoft.AspNetCore.Components.Forms
 
-<EditForm Model="Model" EditContext="EditContext" FormName="@FormName"
+<EditForm EditContext="_contexto" FormName="@FormName"
           Enhance="Enhance" @attributes="Attributes" OnSubmit="HandleSubmitAsync">
     <CascadingValue Name="SaveFormBusy" Value="_saving">
         @ChildContent?.Invoke(context)
@@ -20,6 +20,19 @@
     [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object>? Attributes { get; set; }
 
     private bool _saving;
+    private EditContext? _contexto;
+
+    // EditForm recrea todos sus campos cuando cambia el EditContext, y pasarle uno nulo junto al Model
+    // hace que genere otro en cada render (el usuario pierde el foco al escribir). Se conserva mientras no cambie el Model.
+    protected override void OnParametersSet()
+    {
+        if (EditContext is not null)
+            _contexto = EditContext;
+        else if (Model is null)
+            _contexto = null;
+        else if (!ReferenceEquals(_contexto?.Model, Model))
+            _contexto = new EditContext(Model);
+    }
 
     private async Task HandleSubmitAsync(EditContext editContext)
     {

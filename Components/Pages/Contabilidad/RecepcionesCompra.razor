@@ -18,6 +18,7 @@
 @inject EContaxInventarioService InventarioService
 @inject EContaxBodegaService BodegaService
 @inject SessionStateService Session
+@inject ExamenesExternosService ExamenesExternos
 @inject BorradorRegistroService BorradoresPersistentes
 
 <PageTitle>Recepciones de compra | e-ForVets</PageTitle>
@@ -260,7 +261,7 @@
             <div>
                 <span class="purchase-eyebrow">ABASTECIMIENTO · e-ForVets · <strong class="text-primary">SUCURSAL: @NombreSucursalActiva.ToUpperInvariant()</strong></span>
                 <h1>Recepciones de compra</h1>
-                <p>Registra lo recibido, homologa facturas a tus productos y controla la bodega de ingreso en la sucursal activa.</p>
+                <p>Registra lo recibido, homologa facturas a tus productos y asigna las facturas de laboratorio a los exámenes que cobran.</p>
             </div>
         </div>
         <div class="purchase-hero-actions">
@@ -279,7 +280,8 @@
 
     <section class="purchase-kpis" aria-label="Resumen de recepciones">
         <article class="purchase-kpi"><span>Órdenes por recibir</span><strong>@ordenesDisponibles.Count</strong></article>
-        <article class="purchase-kpi"><span>Compras por homologar</span><strong>@comprasPendientes.Count</strong></article>
+        <article class="purchase-kpi"><span>Compras por homologar</span><strong>@comprasPendientes.Count(c => !EsSoloExamenes(c.CodFactura))</strong></article>
+        <article class="purchase-kpi purchase-kpi-success"><span>Facturas de laboratorio</span><strong>@comprasPendientes.Count(c => EsSoloExamenes(c.CodFactura))</strong></article>
         <article class="purchase-kpi purchase-kpi-success"><span>Compras ingresadas</span><strong>@comprasIngresadas.Count</strong></article>
     </section>
 
@@ -301,6 +303,7 @@
                         <option value="">Todos</option>
                         <option value="Orden">Órdenes</option>
                         <option value="Compra">Compras</option>
+                        <option value="Laboratorio">Laboratorio e imagen</option>
                     </select>
                 </div>
                 <div class="col-md-3 col-lg-2">
@@ -390,6 +393,13 @@
                                     {
                                         <small class="d-block text-warning-emphasis">Homologación en borrador</small>
                                     }
+                                    @if (fila.Pendiente is not null && resumenExamenes.TryGetValue(fila.Id, out var examenes))
+                                    {
+                                        var ganancia = examenes.Vendido - examenes.CostoReal;
+                                        <small class="d-block @(ganancia < 0 ? "text-danger" : "text-success")">
+                                            @examenes.Cantidad examen(es) · @(ganancia < 0 ? "Pérdida" : "Ganancia") $@Math.Abs(ganancia).ToString("N2")
+                                        </small>
+                                    }
                                 </td>
                                 <td>@fila.Proveedor</td>
                                 <td>@(fila.Fecha?.ToString("dd/MM/yyyy") ?? "—")</td>
@@ -403,7 +413,15 @@
                                         }
                                         @if (fila.Pendiente is { } pendiente)
                                         {
-                                            <button class="purchase-table-btn is-primary" type="button" @onclick="() => AbrirHomologacionAsync(pendiente)">Homologar e ingresar</button>
+                                            @if (!EsSoloExamenes(pendiente.CodFactura))
+                                            {
+                                                <button class="purchase-table-btn is-primary" type="button" @onclick="() => AbrirHomologacionAsync(pendiente)">Homologar e ingresar</button>
+                                            }
+                                            <button class="purchase-table-btn is-primary" type="button"
+                                                    title="Factura de un laboratorio externo: marca qué exámenes te está cobrando"
+                                                    @onclick="() => compraExamenes = pendiente">
+                                                <i class="bi bi-eyedropper"></i><span>@(resumenExamenes.ContainsKey(pendiente.CodFactura) ? "Ver exámenes" : "Es de laboratorio")</span>
+                                            </button>
                                         }
                                         @if (fila.Ingresada is { } ingresada)
                                         {
@@ -968,7 +986,29 @@
     </div>
 }
 
+@if (compraExamenes is not null)
+{
+    <HosvetKardex.Web.Components.Shared.ExamenesExternosModal @key="compraExamenes.CodFactura"
+        IdUsuario="@usuarioId" CodCompra="@compraExamenes.CodFactura"
+        NumeroDocumento="@compraExamenes.NumeroDocumento" Proveedor="@compraExamenes.Proveedor"
+        OnCerrar="@(() => compraExamenes = null)" OnGuardado="ExamenesGuardadosAsync" />
+}
+
 @code {
+    private EContaxInventarioService.CompraPendienteRecepcionDto? compraExamenes;
+    private Dictionary<int, ResumenExamenesCompra> resumenExamenes = new();
+
+    // La factura entera corresponde a exámenes: no hay productos que ingresar a bodega.
+    private bool EsSoloExamenes(int codFactura) =>
+        resumenExamenes.TryGetValue(codFactura, out var resumen) && resumen.CubreTodaLaCompra;
+
+    private async Task ExamenesGuardadosAsync()
+    {
+        compraExamenes = null;
+        await CargarAsync();
+        mensajeHomologacion = "Exámenes de la factura guardados.";
+    }
+
     private const string ApiUrl = "api/e-contax/compras/recepciones";
     private const string Borrador = "BORRADOR";
     private readonly List<EContaxRecepcionCompraListaDto> recepciones = new();
@@ -1056,8 +1096,11 @@
             Facturas = ReferenciasFactura([o.NumeroFacturaProveedor]),
             Claves = string.IsNullOrWhiteSpace(o.NumeroFacturaProveedor) ? ReferenciasFactura([o.ClaveAccesoProveedor]) : []
         }));
-        listado.AddRange(comprasPendientes.Select(c => new FilaRecepcion("Compra", c.CodFactura, c.NumeroDocumento,
-            c.Proveedor, c.RucProveedor, c.FechaEmision, "PENDIENTE", 0) { Pendiente = c }));
+        listado.AddRange(comprasPendientes.Select(c => new FilaRecepcion(
+            resumenExamenes.ContainsKey(c.CodFactura) ? "Laboratorio" : "Compra", c.CodFactura, c.NumeroDocumento,
+            c.Proveedor, c.RucProveedor, c.FechaEmision,
+            EsSoloExamenes(c.CodFactura) ? "RECIBIDA_COMPLETA" : "PENDIENTE",
+            resumenExamenes.TryGetValue(c.CodFactura, out var examenes) ? examenes.Cantidad : 0) { Pendiente = c }));
         listado.AddRange(comprasIngresadas.Select(c => new FilaRecepcion("Compra", c.CodFactura, c.NumeroDocumento,
             c.Proveedor, c.RucProveedor, c.FechaEmision, "RECIBIDA_COMPLETA", c.TotalCantidad) { Ingresada = c }));
 
@@ -1132,7 +1175,9 @@
 
             recepciones.Clear();
             recepciones.AddRange(await tRecepciones ?? new());
-            comprasPendientes.AddRange(await tPendientes);
+            var pendientes = await tPendientes;
+            resumenExamenes = await ExamenesExternos.ResumirAsync(pendientes.Select(c => c.CodFactura).ToList());
+            comprasPendientes.AddRange(pendientes);
             comprasIngresadas.AddRange(await tIngresadas);
         }
         catch (Exception ex)

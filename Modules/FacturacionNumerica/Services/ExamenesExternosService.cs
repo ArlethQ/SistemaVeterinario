@@ -18,7 +18,11 @@ public sealed class ExamenExternoVM
 }
 
 public sealed record ExamenesCompraVM(decimal Subtotal, decimal? CostoReal, List<ExamenExternoVM> Examenes);
-public sealed record ResumenExamenesCompra(int Cantidad, decimal Vendido, decimal CostoEstimado, decimal CostoReal);
+public sealed record ResumenExamenesCompra(int Cantidad, decimal Vendido, decimal CostoEstimado, decimal CostoReal, decimal SubtotalCompra)
+{
+    /// <summary>La factura no trae nada más que exámenes, así que no queda mercadería por ingresar a bodega.</summary>
+    public bool CubreTodaLaCompra => Cantidad > 0 && CostoReal >= SubtotalCompra;
+}
 
 /// <summary>
 /// Relaciona las facturas de compra de laboratorios externos con los exámenes vendidos que cubren,
@@ -109,6 +113,9 @@ public sealed class ExamenesExternosService(IDbContextFactory<AppDbContext> dbFa
     {
         if (compras.Count == 0) return [];
         await using var db = await dbFactory.CreateDbContextAsync();
+        var subtotales = await db.ComprasFacturas.AsNoTracking()
+            .Where(x => compras.Contains(x.CodFactura) && db.ComprasExamenesExternos.Any(v => v.CodCompra == x.CodFactura))
+            .ToDictionaryAsync(x => x.CodFactura, x => x.Subtotal ?? 0m);
         return await (
             from v in db.ComprasExamenesExternos.AsNoTracking()
             join d in db.Detallefacturas.AsNoTracking() on v.CodLinea equals d.Codlinea
@@ -121,7 +128,8 @@ public sealed class ExamenesExternosService(IDbContextFactory<AppDbContext> dbFa
                 Vendido = g.Sum(x => x.Valortproducto),
                 Estimado = g.Sum(x => x.CostoEstimado),
                 Real = g.Sum(x => x.CostoReal)
-            }).ToDictionaryAsync(x => x.Key, x => new ResumenExamenesCompra(x.Cantidad, x.Vendido, x.Estimado, x.Real));
+            }).ToDictionaryAsync(x => x.Key, x => new ResumenExamenesCompra(
+                x.Cantidad, x.Vendido, x.Estimado, x.Real, subtotales.GetValueOrDefault(x.Key)));
     }
 
     /// <summary>Reparte el total en proporción al costo estimado; los centavos sobrantes van a la última línea.</summary>
@@ -144,12 +152,15 @@ public sealed class ExamenesExternosService(IDbContextFactory<AppDbContext> dbFa
 
     private static async Task<(ComprasFactura Compra, int Empresa)> ObtenerCompraAsync(AppDbContext db, int idUsuario, int codCompra)
     {
+        // La compra pudo registrarla otra persona de la misma empresa.
+        var empresaUsuario = await AlcanceCuentaVeterinaria.ObtenerEmpresaDocumentosAsync(db, idUsuario);
         var compra = await db.ComprasFacturas.AsNoTracking().FirstOrDefaultAsync(x =>
-                x.CodFactura == codCompra && x.Usuario == idUsuario && x.Estado == true)
+                x.CodFactura == codCompra && x.Estado == true &&
+                (x.Usuario == idUsuario || (empresaUsuario > 0 && x.IdEmpresa == empresaUsuario)))
             ?? throw new InvalidOperationException("La factura de compra ya no está activa.");
         var empresa = compra.IdEmpresa is > 0
             ? compra.IdEmpresa.Value
-            : await AlcanceCuentaVeterinaria.ObtenerEmpresaDocumentosAsync(db, idUsuario);
+            : empresaUsuario;
         if (empresa <= 0)
             throw new InvalidOperationException("No se pudo identificar la empresa de esta compra.");
         return (compra, empresa);

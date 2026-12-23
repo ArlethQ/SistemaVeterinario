@@ -80,6 +80,8 @@
 
 .documento-emision-toast.is-inline {
     position: static;
+    inset: auto;
+    z-index: auto;
     transform: none;
     animation: none;
     width: 100%;

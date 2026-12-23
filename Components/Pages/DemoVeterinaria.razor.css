@@ -51,3 +51,14 @@
 
 /* El árbol usa la estructura details/summary y enlaces del menú real. */
 .demo-sidebar .nav-shell{min-height:0;flex:1}.demo-sidebar .nav-scrollable{overflow:auto;flex:1;min-height:0}.demo-sidebar .menu-tree{overflow:visible}.demo-sidebar .menu-link{text-decoration:none}.demo-app .workspace-content{min-width:0}.demo-vista-pacientes .owner-actions{display:flex;gap:5px;flex-wrap:wrap}.demo-vista-pacientes .pet-card-actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:10px}.demo-vista-pacientes .pet-card-actions .btn-outline-info{background:#1583ae}.demo-vista-pacientes .pet-card-actions .btn-outline-primary{background:#0069c7}.demo-vista-pacientes .pet-card-actions .btn-outline-success{background:#198754}.demo-notice{font-size:.72rem;min-height:32px;padding:5px 16px}
+
+.demo-order-backdrop{position:fixed;inset:0;background:rgba(15,23,42,.36);z-index:1050}
+.demo-order-drawer{position:fixed;top:0;bottom:0;right:0;width:min(520px,100vw);z-index:1051;background:#fff;overflow:auto;box-shadow:-8px 0 32px #0f172a26}
+.demo-order-drawer .triage-register-card{margin:0;min-height:100%;border-radius:0}
+.demo-order-drawer .triage-register-card>.card-header{background:#1768a8;display:flex;justify-content:space-between;align-items:center}
+.demo-order-drawer .triage-register-card>.card-header small{display:block;font-weight:400;font-size:.8rem}
+.demo-order-drawer .order-drawer-close{background:none;border:0;color:#fff;font-size:1.5rem}
+.demo-order-drawer .selected-patient{display:flex;gap:.65rem;align-items:center;background:#f1f5f9;padding:.65rem;border-radius:.5rem}
+.demo-order-drawer .selected-patient span,.demo-order-drawer .selected-patient strong,.demo-order-drawer .selected-patient small{display:block}
+.demo-order-drawer .selected-patient-avatar{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:#dceafa;color:#1768a8}
+.demo-order-drawer .patient-search-tabs{margin-bottom:.4rem;color:#1768a8;font-size:.78rem;font-weight:600}

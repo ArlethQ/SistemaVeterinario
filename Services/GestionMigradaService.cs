@@ -11,7 +11,7 @@ public interface IGestionMigradaService
     Task<List<ReporteDiagnosticoDto>> ObtenerDiagnosticosAsync(DateTime desde, DateTime hasta, int? idLocalidad = null, string? codigoDiagnostico = null);
     Task<List<ParteOperatorioResumenDto>> ObtenerPartesOperatoriosAsync(DateTime desde, DateTime hasta);
     Task<List<HorarioMedicoDto>> ObtenerHorariosAsync();
-    Task<bool> GuardarHorarioAsync(HorarioMedicoDto item, int idUsuario);
+    Task<(bool Exito, string Mensaje)> GuardarHorarioAsync(HorarioMedicoDto item, int idUsuario);
     Task<bool> EliminarHorarioAsync(int id, int idUsuario);
     Task<List<PisoClinicoDto>> ObtenerPisosAsync(bool soloActivos = false);
     Task<bool> GuardarPisoAsync(PisoClinicoDto item, int idUsuario);
@@ -162,14 +162,18 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         SELECT h.hr_id Id,h.hr_iduser IdMedico,RTRIM(ISNULL(u.user_nombre,'')) Medico,RTRIM(h.hr_dia) Dia,RTRIM(ISNULL(h.hr_dia2,'')) DiaIngles,
         RTRIM(h.hr_desde) Desde,RTRIM(h.hr_hasta) Hasta,h.hr_intervalo Intervalo,h.hr_localidad IdLocalidad,RTRIM(ISNULL(l.loc_descripcion,'')) Localidad,
         RTRIM(ISNULL(h.hr_piso,'')) Piso,RTRIM(ISNULL(h.hr_consultorio,'')) Consultorio,h.hr_vigencia_desde VigenciaDesde,h.hr_vigencia_hasta VigenciaHasta
-        FROM vt_horariosMedicos h LEFT JOIN vt_usuarios u ON u.user_numero=h.hr_iduser LEFT JOIN vt_localidades l ON l.loc_id=h.hr_localidad WHERE h.hr_localidad IN (" + AlcanceEmpresaClinica.Localidades + @") AND (h.hr_iduser=@UsuarioEmpresa OR " + AdministradorTurnosSql + @") ORDER BY u.user_nombre,h.hr_id", new { UsuarioEmpresa = session.IsAuthenticated ? session.IdUser : 0 })).ToList();
+        FROM vt_horariosMedicos h LEFT JOIN vt_usuarios u ON u.user_numero=h.hr_iduser LEFT JOIN vt_localidades l ON l.loc_id=h.hr_localidad WHERE (h.idEmpresa IS NULL OR h.idEmpresa=l.idEmpresa) AND h.hr_localidad IN (" + AlcanceEmpresaClinica.Localidades + @") AND (h.hr_iduser=@UsuarioEmpresa OR " + AdministradorTurnosSql + @") ORDER BY u.user_nombre,h.hr_id", new { UsuarioEmpresa = session.IsAuthenticated ? session.IdUser : 0 })).ToList();
     }
 
-    public async Task<bool> GuardarHorarioAsync(HorarioMedicoDto x,int idUsuario)
+    public async Task<(bool Exito, string Mensaje)> GuardarHorarioAsync(HorarioMedicoDto x, int idUsuario)
     {
-        if (!await PuedeAdministrarTurnosAsync(idUsuario) || !await PuedeProgramarMedicoAsync(idUsuario, x.IdMedico, x.IdLocalidad)) return false;
-        await VerificarColumnasAsync("vt_horariosMedicos", "hr_id", "hr_iduser", "hr_dia", "hr_dia2", "hr_desde", "hr_hasta", "hr_intervalo", "hr_localidad", "hr_piso", "hr_consultorio", "hr_vigencia_desde", "hr_vigencia_hasta");
-        
+        if (!await PuedeAdministrarTurnosAsync(idUsuario))
+            return (false, "Solo el administrador puede asignar turnos.");
+        if (!await PuedeProgramarMedicoAsync(idUsuario, x.IdMedico, x.IdLocalidad))
+            return (false, "El profesional o la sucursal no están habilitados para esta empresa.");
+
+        await VerificarColumnasAsync("vt_horariosMedicos", "hr_id", "hr_iduser", "hr_dia", "hr_dia2", "hr_desde", "hr_hasta", "hr_intervalo", "hr_localidad", "hr_piso", "hr_consultorio", "hr_vigencia_desde", "hr_vigencia_hasta", "idEmpresa");
+
         bool esEnfermero = await db.QueryFirstOrDefaultAsync<int>(@"
             SELECT COUNT(1) FROM vt_usuarios u
             LEFT JOIN vt_tipos_usuarios t ON t.tipuser_numero=u.user_tipouser_numero
@@ -183,37 +187,62 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
             x.Consultorio = "Área General";
         }
 
-        bool esAdministradorPropio = session.EsAdministrador && session.IdUser == idUsuario && session.IdUser == x.IdMedico;
-        bool tieneLocalidadAsignada = esAdministradorPropio || await db.QueryFirstOrDefaultAsync<int>(@"
-            SELECT COUNT(1) FROM vt_usuarioLocalidades ul
-            WHERE ul.ul_idUsuario = @IdMedico
-              AND ul.ul_idLocalidad = @IdLocalidad
-              AND ISNULL(ul.ul_estado, 'A') = 'A'",
-            new { x.IdMedico, x.IdLocalidad }) > 0;
-        if (!tieneLocalidadAsignada) return false;
+        if (x.Id == 0 && x.VigenciaDesde is null)
+            x.VigenciaDesde = DateTime.Today;
+        if (x.IdMedico <= 0 || x.IdLocalidad <= 0 ||
+            string.IsNullOrWhiteSpace(x.Piso) || string.IsNullOrWhiteSpace(x.Consultorio) ||
+            !HoraValida(x.Desde, x.Hasta) || x.Intervalo is < 5 or > 240 ||
+            x.VigenciaHasta < x.VigenciaDesde ||
+            !TimeSpan.TryParse(x.Desde, out var desde) || !TimeSpan.TryParse(x.Hasta, out var hasta))
+            return (false, "Revisa el horario, intervalo, consultorio y fechas de vigencia.");
 
-        if(x.IdMedico<=0||x.IdLocalidad<=0||string.IsNullOrWhiteSpace(x.Piso)||string.IsNullOrWhiteSpace(x.Consultorio)||!HoraValida(x.Desde,x.Hasta)||x.VigenciaHasta<x.VigenciaDesde) return false;
-        if(!TimeSpan.TryParse(x.Desde,out var desde)||!TimeSpan.TryParse(x.Hasta,out var hasta)) return false;
-        var parametros = new { x.Id, x.IdMedico, x.IdLocalidad, x.DiaIngles, Desde=desde, Hasta=hasta };
-        var repetido=await db.QueryFirstOrDefaultAsync<int>(@"
-            SELECT COUNT(1) FROM vt_horariosMedicos
-            WHERE hr_iduser=@IdMedico AND hr_localidad=@IdLocalidad AND hr_dia2=@DiaIngles AND hr_id<>@Id
-              AND TRY_CONVERT(time(0),hr_desde)<@Hasta
-              AND TRY_CONVERT(time(0),hr_hasta)>@Desde",parametros);
-        if(repetido>0)return false;
-        var consultorioOcupado = await db.QueryFirstOrDefaultAsync<int>(@"
-            SELECT COUNT(1) FROM vt_horariosMedicos
-            WHERE hr_id<>@Id AND hr_iduser<>@IdMedico AND hr_localidad=@IdLocalidad
-              AND hr_dia2=@DiaIngles
-              AND UPPER(LTRIM(RTRIM(ISNULL(hr_piso,''))))=UPPER(LTRIM(RTRIM(@Piso)))
-              AND UPPER(LTRIM(RTRIM(ISNULL(hr_consultorio,''))))=UPPER(LTRIM(RTRIM(@Consultorio)))
-              AND TRY_CONVERT(time(0),hr_desde)<@Hasta AND TRY_CONVERT(time(0),hr_hasta)>@Desde
-              AND (hr_vigencia_hasta IS NULL OR @VigenciaDesde IS NULL OR hr_vigencia_hasta>=@VigenciaDesde)
-              AND (@VigenciaHasta IS NULL OR hr_vigencia_desde IS NULL OR hr_vigencia_desde<=@VigenciaHasta)",
-            new { x.Id, x.IdMedico, x.IdLocalidad, x.DiaIngles, Desde=desde, Hasta=hasta, x.Piso, x.Consultorio, x.VigenciaDesde, x.VigenciaHasta });
-        if (consultorioOcupado > 0) return false;
-        var sql=x.Id>0?"UPDATE vt_horariosMedicos SET hr_iduser=@IdMedico,hr_dia=@Dia,hr_dia2=@DiaIngles,hr_desde=@Desde,hr_hasta=@Hasta,hr_intervalo=@Intervalo,hr_localidad=@IdLocalidad,hr_piso=@Piso,hr_consultorio=@Consultorio,hr_vigencia_desde=@VigenciaDesde,hr_vigencia_hasta=@VigenciaHasta WHERE hr_id=@Id AND hr_localidad IN (" + AlcanceEmpresaClinica.Localidades + ")":"INSERT INTO vt_horariosMedicos(hr_iduser,hr_dia,hr_dia2,hr_desde,hr_hasta,hr_intervalo,hr_localidad,hr_piso,hr_consultorio,hr_vigencia_desde,hr_vigencia_hasta) VALUES(@IdMedico,@Dia,@DiaIngles,@Desde,@Hasta,@Intervalo,@IdLocalidad,@Piso,@Consultorio,@VigenciaDesde,@VigenciaHasta)";
-        var ok=await db.ExecuteAsync(sql,new{x.Id,x.IdMedico,x.Dia,x.DiaIngles,Desde=desde,Hasta=hasta,x.Intervalo,x.IdLocalidad,x.Piso,x.Consultorio,x.VigenciaDesde,x.VigenciaHasta,UsuarioEmpresa=idUsuario})>0;if(ok)await db.RegistrarBitacoraAsync($"Horario médico: {x.IdMedico} {x.Dia}",idUsuario);return ok;
+        var parametros = new
+        {
+            x.Id, x.IdMedico, x.IdLocalidad, x.Dia, x.DiaIngles,
+            Desde = desde, Hasta = hasta, x.Intervalo, x.Piso, x.Consultorio,
+            VigenciaDesde = x.VigenciaDesde?.Date, VigenciaHasta = x.VigenciaHasta?.Date,
+            UsuarioEmpresa = idUsuario
+        };
+
+        // Un turno pertenece al profesional. Solo sus propios cruces de hora y
+        // vigencia en la misma empresa (incluidas otras sucursales) lo impiden.
+        const string franjaSolapada = """
+              AND h.hr_id<>@Id
+              AND UPPER(COALESCE(NULLIF(LTRIM(RTRIM(h.hr_dia2)),''),LTRIM(RTRIM(h.hr_dia)))) IN (UPPER(@DiaIngles),UPPER(@Dia))
+              AND TRY_CONVERT(time(0),h.hr_desde)<@Hasta
+              AND TRY_CONVERT(time(0),h.hr_hasta)>@Desde
+              AND (h.hr_vigencia_hasta IS NULL OR @VigenciaDesde IS NULL OR h.hr_vigencia_hasta>=@VigenciaDesde)
+              AND (@VigenciaHasta IS NULL OR h.hr_vigencia_desde IS NULL OR h.hr_vigencia_desde<=@VigenciaHasta)
+            """;
+        string alcanceHorario = """
+            FROM dbo.vt_horariosMedicos h
+            JOIN dbo.vt_localidades l ON l.loc_id=h.hr_localidad AND (h.idEmpresa IS NULL OR h.idEmpresa=l.idEmpresa)
+            WHERE l.idEmpresa IN (
+            """ + AlcanceEmpresaClinica.Empresa + ")";
+
+        var repetido = await db.QueryFirstOrDefaultAsync<int>(
+            "SELECT COUNT(1) " + alcanceHorario + " AND h.hr_iduser=@IdMedico " + franjaSolapada, parametros);
+        if (repetido > 0)
+            return (false, "Este profesional ya tiene un turno que se cruza en ese día, horario y vigencia. Revisa sus turnos de todas las sucursales.");
+
+        // Las asignaciones de otros profesionales no bloquean un horario semanal.
+        // Advertir si comparten un consultorio físico, sin ocultar el posible uso simultáneo.
+        var consultorioCompartido = !esEnfermero && await db.QueryFirstOrDefaultAsync<int>(
+            "SELECT COUNT(1) " + alcanceHorario + """
+             AND h.hr_iduser<>@IdMedico AND h.hr_localidad=@IdLocalidad
+             AND UPPER(LTRIM(RTRIM(ISNULL(h.hr_piso,''))))=UPPER(LTRIM(RTRIM(@Piso)))
+             AND UPPER(LTRIM(RTRIM(ISNULL(h.hr_consultorio,''))))=UPPER(LTRIM(RTRIM(@Consultorio)))
+            """ + franjaSolapada, parametros) > 0;
+
+        var sql = x.Id > 0
+            ? "UPDATE vt_horariosMedicos SET hr_iduser=@IdMedico,hr_dia=@Dia,hr_dia2=@DiaIngles,hr_desde=@Desde,hr_hasta=@Hasta,hr_intervalo=@Intervalo,hr_localidad=@IdLocalidad,hr_piso=@Piso,hr_consultorio=@Consultorio,hr_vigencia_desde=@VigenciaDesde,hr_vigencia_hasta=@VigenciaHasta,idEmpresa=(SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id=@IdLocalidad) WHERE hr_id=@Id AND hr_localidad IN (" + AlcanceEmpresaClinica.Localidades + ")"
+            : "INSERT INTO vt_horariosMedicos(hr_iduser,hr_dia,hr_dia2,hr_desde,hr_hasta,hr_intervalo,hr_localidad,hr_piso,hr_consultorio,hr_vigencia_desde,hr_vigencia_hasta,idEmpresa) SELECT @IdMedico,@Dia,@DiaIngles,@Desde,@Hasta,@Intervalo,@IdLocalidad,@Piso,@Consultorio,@VigenciaDesde,@VigenciaHasta,idEmpresa FROM dbo.vt_localidades WHERE loc_id=@IdLocalidad AND loc_id IN (" + AlcanceEmpresaClinica.Localidades + ")";
+        var ok = await db.ExecuteAsync(sql, parametros) > 0;
+        if (!ok) return (false, "No se pudo guardar el horario en la sucursal seleccionada.");
+        await db.RegistrarBitacoraAsync($"Horario médico: {x.IdMedico} {x.Dia}", idUsuario);
+        return (true, consultorioCompartido
+            ? "Horario guardado. Ten en cuenta que el consultorio también está asignado a otro profesional en esta franja."
+            : "Horario guardado.");
     }
     public async Task<bool> EliminarHorarioAsync(int id,int idUsuario){if (!await PuedeAdministrarTurnosAsync(idUsuario)) return false;var ok=await db.ExecuteAsync("DELETE FROM vt_horariosMedicos WHERE hr_id=@Id AND hr_localidad IN (" + AlcanceEmpresaClinica.Localidades + ")",new{Id=id,UsuarioEmpresa=session.IsAuthenticated && session.IdUser == idUsuario ? idUsuario : 0})>0;if(ok)await db.RegistrarBitacoraAsync($"Elimina horario médico {id}",idUsuario);return ok;}
 

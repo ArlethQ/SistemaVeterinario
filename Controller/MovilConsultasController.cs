@@ -22,6 +22,16 @@ public sealed class MovilConsultasController(MovilAccesoService servicio) : Cont
         return await accion(alcance);
     }
 
+    [HttpGet("mascotas/{nhcl:int}/carnet")]
+    public Task<IActionResult> Carnet(int idVinculo, int nhcl) => Ejecutar(idVinculo, nhcl, async a =>
+    {
+        HttpContext.Items[ErrorApiMovil.Operacion] = "MOVIL_CARNET";
+        var carnet = await servicio.CarnetDigitalAsync(a, nhcl);
+        if (carnet is null) return NotFound(new { exito = false, mensaje = "No tienes acceso a esta mascota." });
+        return Ok(new { exito = true, mensaje = "OK", carnet });
+    });
+
+
     [HttpGet("mascotas/{nhcl:int}/desparasitaciones")]
     public Task<IActionResult> Desparasitaciones(int idVinculo, int nhcl) => Ejecutar(idVinculo, nhcl, async a =>
         Ok(new { exito = true, mensaje = "OK", desparasitaciones = await servicio.DesparasitacionesAsync(a, nhcl) }));
