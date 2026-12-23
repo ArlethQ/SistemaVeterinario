@@ -167,8 +167,8 @@ public sealed class MovilConsultasController(MovilAccesoService servicio) : Cont
             return ok ? Ok(new { exito = true, mensaje }) : BadRequest(new { exito = false, mensaje });
         });
 
-    [HttpGet("mascotas/{nhcl:int}/carnet")]
-    public Task<IActionResult> Carnet(int idVinculo, int nhcl) =>
+    [HttpGet("mascotas/{nhcl:int}/carnet-movil")]
+    public Task<IActionResult> CarnetMovil(int idVinculo, int nhcl) =>
         Ejecutar(idVinculo, nhcl, async a =>
         {
             var carnet = await servicio.CarnetDigitalMovilAsync(a, nhcl);
