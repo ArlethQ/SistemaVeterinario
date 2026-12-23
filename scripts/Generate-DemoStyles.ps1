@@ -34,7 +34,7 @@ Append-Css ([IO.File]::ReadAllText((Join-Path $raiz 'Components/Layout/NavMenu.r
 [void]$css.AppendLine('}')
 foreach ($entrada in $map.GetEnumerator()) {
     # Estas vistas renderizan el componente de produccion; Blazor aplica su CSS aislado directamente.
-    if ($entrada.Key -in @('inicio','recordatorios','apuntes','expediente','vacunas')) { continue }
+    if ($entrada.Key -in @('inicio','recordatorios','apuntes','expediente','vacunas','seguimiento','pausa','diario','mayor','balancecomprobacion','balancegeneral','estadoresultados','flujoefectivo','activoscategorias','activosreportes','intangiblescategorias','intangiblesreportes','catalogos','auditoria')) { continue }
     $pagina = $entrada.Value
     $contenido = [IO.File]::ReadAllText($pagina)
     [void]$css.AppendLine("/* $($entrada.Key): $([IO.Path]::GetFileName($pagina)) */")

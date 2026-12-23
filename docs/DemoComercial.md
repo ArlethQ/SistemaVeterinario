@@ -49,3 +49,27 @@ alertas de producción y eventos de sesión real no se montan en estas vistas de
 
 Las demás vistas aún tienen adaptaciones de demo que deben migrarse de la misma
 forma. El generador CSS conserva los estilos de esas adaptaciones solamente.
+### Acceso e invitaciones
+
+El correo registrado es el identificador de acceso predeterminado, incluso para
+cuentas antiguas. El superadministrador puede asignar además un nombre de usuario
+único al crear la cuenta. Las cuentas anteriores conservan sus alias originales.
+El código QR se genera localmente (QRCoder) con el mismo enlace de activación:
+vence a las 48 horas, es de un solo uso y nunca contiene la contraseña.
+No se utiliza un proveedor externo para generar ni almacenar el QR.
+
+### Segunda migración de vistas originales
+
+Se reutilizan Seguimiento clínico, Pausa de seguridad, el buscador de órdenes
+clínicas, los catálogos clínicos y Bitácora de auditoría, así como Libro Diario,
+Libro Mayor, Balance de comprobación, Balance general, Estado de resultados,
+Flujo de efectivo, categorías y reportes de activos fijos e intangibles.
+Cada adaptador recibe datos en memoria y conserva los permisos de la cuenta demo.
+Las exportaciones contables se identifican como documentos de prueba.
+Se eliminan los componentes Demo*Original.razor que duplicaban esas vistas.
+
+Quedan adaptaciones inline y flujos por migrar en DemoVeterinaria.razor,
+especialmente Admisión, Agenda, Anamnesis, Recetario, farmacia, hospitalización,
+diagnóstico, facturación, inventario, compras, cartera y otros módulos contables.
+No se debe activar una vista original sin sustituir primero sus accesos de datos,
+archivos, identidad, integraciones, notificaciones y navegación.

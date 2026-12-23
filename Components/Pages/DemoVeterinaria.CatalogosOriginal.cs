@@ -1,3 +1,4 @@
+using HosvetKardex.Web.Models;
 namespace HosvetKardex.Web.Components.Pages;
 public partial class DemoVeterinaria
 {
@@ -32,4 +33,46 @@ public partial class DemoVeterinaria
     private void EditarClinicoDemo(Registro? r=null){if(!PuedeAccederDemo("catalogos"))return;EditorClinicoDemo=r is null?new(){Estado="Activo",Responsable=TipoClinicoOriginalDemo}:r with{};Error="";}
     private void GuardarClinicoDemo(){if(!PuedeAccederDemo("catalogos")||EditorClinicoDemo is not { } r)return;if(string.IsNullOrWhiteSpace(r.Detalle)||TipoClinicoOriginalDemo=="Raza"&&string.IsNullOrWhiteSpace(r.Notas)){Error="Completa los datos requeridos.";return;}var lista=Registros("catalogos");if(lista.Any(x=>x.Id!=r.Id&&x.Responsable==r.Responsable&&x.Detalle.Equals(r.Detalle,StringComparison.OrdinalIgnoreCase))){Error="Ya existe este registro.";return;}var idx=lista.FindIndex(x=>x.Id==r.Id);if(idx>=0)lista[idx]=r;else{r.Id=Siguiente(lista.Select(x=>x.Id));lista.Add(r);}EditorClinicoDemo=null;Registrar("Catálogo clínico guardado: "+r.Detalle);Aviso("Registro guardado.");}
     private void EliminarClinicoDemo(Registro r){if(!PuedeAccederDemo("catalogos"))return;if(r.Responsable=="Especie"&&Pacientes.Any(p=>p.Especie==r.Detalle)||r.Responsable=="Raza"&&Pacientes.Any(p=>p.Raza==r.Detalle)){Error="No se puede eliminar un catálogo utilizado por un paciente.";return;}Registros("catalogos").RemoveAll(x=>x.Id==r.Id);EditorClinicoDemo=null;Registrar("Catálogo clínico eliminado: "+r.Detalle);Aviso("Registro eliminado.");}
+    private static readonly Dictionary<string,string> ClavesCatalogosDemo=new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["especies"]="Especie",["razas"]="Raza",["especialidades"]="Especialidad",
+        ["clases"]="Clase de fauna y animales exóticos",["categorias-ingreso"]="Categoría de ingreso",["tipos-sangre"]="Tipo de sangre"
+    };
+    private static readonly TipoCatalogoAdministrativo[] TiposCatalogosCompartidosDemo=[
+        new("especies","Especies"),new("razas","Razas",true),new("especialidades","Especialidades"),
+        new("clases","Clases de fauna y animales exóticos"),new("categorias-ingreso","Categorías de ingreso"),new("tipos-sangre","Tipos de sangre")];
+    private List<CatalogoAdministrativoDto> ConsultarCatalogosCompartidosDemo(string tipo)
+    {
+        if(!ClavesCatalogosDemo.TryGetValue(tipo,out var clave))return [];
+        var lista=Registros("catalogos");
+        return lista.Where(r=>r.Responsable==clave&&!r.Categoria.StartsWith("operativo:")).Select(r=>new CatalogoAdministrativoDto
+        {
+            Id=r.Id,Descripcion=r.Detalle,Estado=r.Estado=="Activo"?"A":"I",
+            IdPadre=tipo=="razas"?lista.FirstOrDefault(e=>e.Responsable=="Especie"&&e.Detalle==r.Notas)?.Id:null,
+            PadreDescripcion=tipo=="razas"?r.Notas:""
+        }).OrderBy(r=>r.Descripcion).ToList();
+    }
+    private (bool Exito,string Mensaje) GuardarCatalogosCompartidosDemo(string tipo,CatalogoAdministrativoDto dto)
+    {
+        if(!VistaPermitidaDemo("catalogos")||!ClavesCatalogosDemo.TryGetValue(tipo,out var clave))return(false,"Vista no disponible.");
+        var texto=dto.Descripcion.Trim();var lista=Registros("catalogos");
+        var padre=tipo=="razas"?lista.FirstOrDefault(x=>x.Id==dto.IdPadre&&x.Responsable=="Especie"&&x.Estado=="Activo"):null;
+        if(texto.Length is <1 or >150 || tipo=="razas"&&padre is null)return(false,"Completa los datos requeridos.");
+        if(lista.Any(x=>x.Id!=dto.Id&&x.Responsable==clave&&x.Detalle.Equals(texto,StringComparison.OrdinalIgnoreCase)))return(false,"Ya existe ese registro.");
+        var r=lista.FirstOrDefault(x=>x.Id==dto.Id&&x.Responsable==clave&&!x.Categoria.StartsWith("operativo:"));
+        if(dto.Id>0&&r is null)return(false,"Registro no encontrado.");
+        if(r is null){r=new(){Id=Siguiente(lista.Select(x=>x.Id)),Responsable=clave};lista.Add(r);}
+        var anterior=r.Detalle;r.Detalle=texto;r.Estado=dto.Estado=="A"?"Activo":"Inactivo";r.Notas=padre?.Detalle??"";
+        if(tipo=="especies"&&anterior!=texto){foreach(var raza in lista.Where(x=>x.Responsable=="Raza"&&x.Notas==anterior))raza.Notas=texto;foreach(var pet in Pacientes.Where(x=>x.Especie==anterior))pet.Especie=texto;}
+        if(tipo=="razas"&&anterior!=texto){foreach(var pet in Pacientes.Where(x=>x.Raza==anterior))pet.Raza=texto;}
+        Registrar("Catálogo clínico guardado: "+texto);return(true,"Registro guardado.");
+    }
+    private (bool Exito,string Mensaje) EliminarCatalogosCompartidosDemo(string tipo,int id)
+    {
+        if(!VistaPermitidaDemo("catalogos")||!ClavesCatalogosDemo.TryGetValue(tipo,out var clave))return(false,"Vista no disponible.");
+        var lista=Registros("catalogos");var r=lista.FirstOrDefault(x=>x.Id==id&&x.Responsable==clave&&!x.Categoria.StartsWith("operativo:"));
+        if(r is null)return(false,"Registro no encontrado.");
+        if(tipo=="especies"&&(Pacientes.Any(p=>p.Especie==r.Detalle)||lista.Any(x=>x.Responsable=="Raza"&&x.Notas==r.Detalle))||tipo=="razas"&&Pacientes.Any(p=>p.Raza==r.Detalle))return(false,"El registro está relacionado con otros datos de prueba.");
+        lista.Remove(r);Registrar("Catálogo clínico eliminado: "+r.Detalle);return(true,"Registro eliminado.");
+    }
 }

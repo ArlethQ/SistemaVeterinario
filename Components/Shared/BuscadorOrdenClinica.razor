@@ -29,10 +29,10 @@
                     <div class="text-truncate me-2">
                         @if (item.OrdenAtencionId > 0)
                         {
-                            <strong class="text-primary">#<FolioEmpresa Entidad="ORDEN" Id="@(item.OrdenAtencionId)" /></strong>
+                            <strong class="text-primary">#<FolioEmpresa EsDemo="@EsDemo" Entidad="ORDEN" Id="@(item.OrdenAtencionId)" /></strong>
                             <span class="text-muted"> · </span>
                         }
-                        <span class="fw-semibold">NHCL #<FolioEmpresa Entidad="NHCL" Id="@(item.Nhcl)" /></span>
+                        <span class="fw-semibold">NHCL #<FolioEmpresa EsDemo="@EsDemo" Entidad="NHCL" Id="@(item.Nhcl)" /></span>
                         <span> — @item.Paciente</span>
                         @if (item.OrdenAtencionId == 0)
                         {
@@ -69,6 +69,9 @@
     [Parameter] public bool SoloHospitalizacionCirugia { get; set; }
     [Parameter] public string? ModalidadHospitalizacionCirugia { get; set; }
 
+    [Parameter] public IReadOnlyList<OrdenActivaResumenDto>? DemoOrdenes { get; set; }
+    private bool EsDemo => DemoOrdenes is not null;
+    private static string FolioDemo(int id) => id>0?$"DEMO-{id:000}":"";
     private string _textoOrden = string.Empty;
     private string _textoNhcl = string.Empty;
     private int _ultimoOrdenParam = -1;
@@ -83,25 +86,25 @@
         {
             _ultimoOrdenParam = Orden;
             var id = Orden;
-            var folio = await Folios.ObtenerAsync("ORDEN", id);
-            if (_ultimoOrdenParam == id) _textoOrden = folio?.ToString() ?? string.Empty;
+            var folio = EsDemo ? FolioDemo(id) : (await Folios.ObtenerAsync("ORDEN", id))?.ToString() ?? string.Empty;
+            if (_ultimoOrdenParam == id) _textoOrden = folio;
         }
 
         if (Nhcl != _ultimoNhclParam)
         {
             _ultimoNhclParam = Nhcl;
             var id = Nhcl;
-            var folio = await Folios.ObtenerAsync("NHCL", id);
-            if (_ultimoNhclParam == id) _textoNhcl = folio?.ToString() ?? string.Empty;
+            var folio = EsDemo ? FolioDemo(id) : (await Folios.ObtenerAsync("NHCL", id))?.ToString() ?? string.Empty;
+            if (_ultimoNhclParam == id) _textoNhcl = folio;
         }
     }
 
     private async Task OnOrdenInputAsync(string? texto)
     {
         _textoOrden = texto ?? string.Empty;
-        if (long.TryParse(_textoOrden, out long folio))
+        if (long.TryParse(EsDemo ? _textoOrden.Replace("DEMO-","",StringComparison.OrdinalIgnoreCase) : _textoOrden, out long folio))
         {
-            var ordenVal = await Folios.ResolverIdAsync("ORDEN", folio);
+            var ordenVal = EsDemo ? DemoOrdenes!.FirstOrDefault(x=>x.IdOrdenAtencion==folio)?.IdOrdenAtencion ?? 0 : await Folios.ResolverIdAsync("ORDEN", folio);
             if (_textoOrden != texto) return;
             _ultimoOrdenParam = ordenVal;
             await OrdenChanged.InvokeAsync(ordenVal);
@@ -118,9 +121,9 @@
     private async Task OnNhclInputAsync(string? texto)
     {
         _textoNhcl = texto ?? string.Empty;
-        if (long.TryParse(_textoNhcl, out long folio))
+        if (long.TryParse(EsDemo ? _textoNhcl.Replace("DEMO-","",StringComparison.OrdinalIgnoreCase) : _textoNhcl, out long folio))
         {
-            var nhclVal = await Folios.ResolverIdAsync("NHCL", folio);
+            var nhclVal = EsDemo ? DemoOrdenes!.FirstOrDefault(x=>x.Nhcl==folio)?.Nhcl ?? 0 : await Folios.ResolverIdAsync("NHCL", folio);
             if (_textoNhcl != texto) return;
             _ultimoNhclParam = nhclVal;
             await NhclChanged.InvokeAsync(nhclVal);
@@ -148,6 +151,7 @@
     {
         int version = ++_versionBusqueda;
         string termino = filtro?.Trim() ?? string.Empty;
+        if (EsDemo) { _sugerencias=DemoOrdenes!.Where(x=>($"{FolioDemo(x.IdOrdenAtencion)} {FolioDemo(x.Nhcl)} {x.Paciente} {x.Cliente}").Contains(termino,StringComparison.OrdinalIgnoreCase)).Take(25).ToList(); _mostrarSugerencias=_sugerencias.Count>0; return; }
         List<OrdenActivaResumenDto> lista = [];
 
         try
@@ -196,8 +200,8 @@
         Nhcl = item.Nhcl;
         _ultimoOrdenParam = Orden;
         _ultimoNhclParam = Nhcl;
-        _textoOrden = (await Folios.ObtenerAsync("ORDEN", Orden))?.ToString() ?? string.Empty;
-        _textoNhcl = (await Folios.ObtenerAsync("NHCL", Nhcl))?.ToString() ?? string.Empty;
+        _textoOrden = EsDemo ? FolioDemo(Orden) : (await Folios.ObtenerAsync("ORDEN", Orden))?.ToString() ?? string.Empty;
+        _textoNhcl = EsDemo ? FolioDemo(Nhcl) : (await Folios.ObtenerAsync("NHCL", Nhcl))?.ToString() ?? string.Empty;
 
         await OrdenChanged.InvokeAsync(Orden);
         await NhclChanged.InvokeAsync(Nhcl);

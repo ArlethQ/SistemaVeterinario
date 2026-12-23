@@ -1,3 +1,4 @@
+using HosvetKardex.Web.Models;
 using HosvetKardex.Web.Services;
 
 namespace HosvetKardex.Web.Components.Pages;
@@ -44,4 +45,14 @@ public partial class DemoVeterinaria
     private void AgregarCargoProformaOriginalDemo(int orden,int paciente){if(!PuedeAccederDemo("prefactura"))return;if(CantidadCargoProformaDemo<1||Productos.FirstOrDefault(x=>x.Id==ProductoCargoProformaDemo&&x.Estado=="Activo") is not { } p){Error="Selecciona un producto y cantidad válida.";return;}var r=AgregarRegistro("prefactura",paciente,p.Nombre,"Administrador Demo",p.Precio*CantidadCargoProformaDemo);r.OrdenId=orden;r.Cantidad=CantidadCargoProformaDemo;r.Categoria="Consulta";r.Notas="Cargo manual de prueba";ProductoCargoProformaDemo=0;CantidadCargoProformaDemo=1;Aviso("Cargo agregado a la proforma.");}
     private void QuitarCargoProformaOriginalDemo(Registro r){if(VistaPermitidaDemo("prefactura")&&r.Estado=="Pendiente"&&r.Notas=="Cargo manual de prueba")Registros("prefactura").Remove(r);}
     private void EmitirProformaOriginalDemo(int orden){if(!PuedeAccederDemo("prefactura")||!Registros("prefactura").Any(r=>r.OrdenId==orden&&r.Estado=="Pendiente")){Error="La orden no tiene cargos pendientes.";return;}Registrar("Proforma de prueba emitida: "+Folio(orden));Aviso("Proforma de prueba guardada. Aún no es una factura electrónica.");}
+    private List<BitacoraDto> AuditoriaCompartidaDemo()=>Registros("auditoria").Select(r=>new BitacoraDto
+    {
+        Id=r.Id,Fecha=r.Fecha,Usuario=r.Responsable,Sucursal=Sucursal,Detalle=r.Detalle,
+        Accion=TipoActividadDemo(r) switch {"Inicio"=>AccionBitacora.InicioSesion,"Guardado"=>AccionBitacora.Actualizacion,_=>AccionBitacora.OtraActividad}
+    }).ToList();
+    private int DepurarAuditoriaCompartidaDemo(DateTime fecha)
+    {
+        if(!VistaPermitidaDemo("auditoria"))return 0;
+        return Registros("auditoria").RemoveAll(r=>r.Fecha.Date<fecha.Date&&r.Fecha.Date<DateTime.Today&&!r.Detalle.Contains("orden",StringComparison.OrdinalIgnoreCase));
+    }
 }

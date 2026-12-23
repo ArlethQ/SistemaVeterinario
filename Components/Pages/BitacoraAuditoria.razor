@@ -294,6 +294,20 @@
 }
 
 @code {
+    [Parameter] public Func<List<BitacoraDto>>? DemoDatos { get; set; }
+    [Parameter] public string DemoSucursal { get; set; } = "";
+    [Parameter] public Func<DateTime,int>? DemoDepurar { get; set; }
+    private bool EsDemo => DemoDatos is not null;
+
+    private List<BitacoraDto> FiltrarDemo(FiltrosBitacora filtros)
+    {
+        var filas=DemoDatos!().Where(x=>x.Fecha.Date>=filtros.Desde.Date&&x.Fecha.Date<=filtros.Hasta.Date
+            &&(filtros.IdLocalidad is 0 or 1)&&(!filtros.Accion.HasValue||x.Accion==filtros.Accion)
+            &&($"{x.Usuario} {x.Detalle} {x.Sucursal}").Contains(filtros.Texto??"",StringComparison.OrdinalIgnoreCase));
+        Func<BitacoraDto,object> orden=filtros.Orden switch { ColumnaBitacora.Usuario=>x=>x.Usuario,ColumnaBitacora.Sucursal=>x=>x.Sucursal,ColumnaBitacora.Actividad=>x=>x.Detalle,_=>x=>x.Fecha };
+        return (filtros.Descendente?filas.OrderByDescending(orden):filas.OrderBy(orden)).ToList();
+    }
+    private static bool ProtegidoDemo(BitacoraDto item) => item.Fecha.Date>=DateTime.Today || item.Detalle.Contains("orden",StringComparison.OrdinalIgnoreCase);
     private static readonly (ColumnaBitacora Columna, string Titulo)[] ColumnasOrdenables =
     [
         (ColumnaBitacora.Fecha, "Fecha y hora"), (ColumnaBitacora.Usuario, "Usuario"),
@@ -350,7 +364,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        if (!Session.IsAuthenticated || Session.TipoUser != 1)
+        if (!EsDemo && (!Session.IsAuthenticated || Session.TipoUser != 1))
         {
             Nav.NavigateTo("/dashboard");
             return;
@@ -358,7 +372,7 @@
 
         _autorizado = true;
         _cargando = true;
-        _sucursales = await Auth.ObtenerLocalidadesUsuarioAsync(soloEmpresa: true);
+        _sucursales = EsDemo ? [new CatalogoItemGenericoDto{Id=1,Descripcion=DemoSucursal}] : await Auth.ObtenerLocalidadesUsuarioAsync(soloEmpresa: true);
         _cargando = false;
         await Cargar(_aplicados, 1);
     }
@@ -404,6 +418,12 @@
         _error = "";
         try
         {
+            if (EsDemo)
+            {
+                var registros=FiltrarDemo(filtros);
+                _resumen=new(registros.Count,registros.Count(x=>x.Accion==AccionBitacora.InicioSesion),registros.Select(x=>x.Usuario).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+                _pagina=Math.Clamp(pagina,1,TotalPaginas); _items=registros.Skip((_pagina-1)*_tamanoPagina).Take(_tamanoPagina).ToList(); _aplicados=filtros; return;
+            }
             (_items, _resumen, _pagina) = await Service.ObtenerBitacoraPaginadaAsync(filtros, pagina, _tamanoPagina);
             await Task.WhenAll(_items.Select(async item => item.Detalle = await Folios.MostrarDetalleAuditoriaAsync(item.Detalle)));
             _aplicados = filtros;
@@ -443,8 +463,8 @@
         var filtros = _aplicados;
         try
         {
-            var registros = await Service.ObtenerBitacoraParaExportarAsync(filtros);
-            await Task.WhenAll(registros.Select(async item => item.Detalle = await Folios.MostrarDetalleAuditoriaAsync(item.Detalle)));
+            var registros = EsDemo ? FiltrarDemo(filtros) : await Service.ObtenerBitacoraParaExportarAsync(filtros);
+            if (!EsDemo) await Task.WhenAll(registros.Select(async item => item.Detalle = await Folios.MostrarDetalleAuditoriaAsync(item.Detalle)));
             if (registros.Count == 0)
             {
                 _error = "No hay registros para exportar con los filtros seleccionados.";
@@ -456,6 +476,7 @@
                 item.Fecha.ToString("dd/MM/yyyy HH:mm:ss"), Valor(item.Usuario), Sucursal(item),
                 Presentacion(item.Accion).Etiqueta, item.Detalle, Valor(item.Ip), Valor(item.Equipo)
             }).ToList();
+            if (EsDemo) { await DemoExportaciones.DescargarAsync(JS,"Bitacora",["Fecha","Usuario","Sucursal","Actividad","Detalle","IP","Equipo"],filas,!pdf); return; }
             var bytes = pdf ? await Reports.GenerarBitacoraPdfAsync(filas, filtros.Desde, filtros.Hasta) : Reports.GenerarBitacoraExcel(filas);
             using var stream = new MemoryStream(bytes);
             using var reference = new DotNetStreamReference(stream);
@@ -501,6 +522,7 @@
 
         try
         {
+            if (EsDemo) { var anteriores=DemoDatos!().Where(x=>x.Fecha.Date<_fechaCorteDepuracion.Date).ToList(); _previewEliminables=anteriores.Count(x=>!ProtegidoDemo(x)); _previewProtegidos=anteriores.Count(x=>ProtegidoDemo(x)); return; }
             var (eliminables, protegidos) = await Service.PrevisualizarDepuracionBitacoraAsync(_fechaCorteDepuracion);
             _previewEliminables = eliminables;
             _previewProtegidos = protegidos;
@@ -530,14 +552,14 @@
         _mensajeExito = "";
         try
         {
-            int eliminados = await Service.DepurarBitacoraAsync(_fechaCorteDepuracion, _etiquetaDepuracion, Session.IdUser);
+            int eliminados = EsDemo ? DemoDepurar?.Invoke(_fechaCorteDepuracion) ?? 0 : await Service.DepurarBitacoraAsync(_fechaCorteDepuracion, _etiquetaDepuracion, Session.IdUser);
             _mostrarModalDepurar = false;
             _mensajeExito = $"Depuración completada con éxito: se eliminaron {eliminados:N0} registro(s) antiguos. Los registros de hoy y de órdenes activas permanecen intactos.";
             await Cargar(_aplicados, _pagina);
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "No se pudo completar la depuración de bitácora del usuario {IdUsuario}.", Session.IdUser);
+            Logger.LogError(ex, "No se pudo completar la depuración de bitácora del usuario {IdUsuario}.", EsDemo ? 0 : Session.IdUser);
             _error = "No se pudo completar la depuración de la bitácora. Actualiza el listado antes de volver a intentarlo.";
             _mostrarModalDepurar = false;
         }

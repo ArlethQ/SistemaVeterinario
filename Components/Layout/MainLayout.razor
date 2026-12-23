@@ -211,9 +211,10 @@
                     { <span>Disponible hasta @acceso.VenceUtc.ToOffset(TimeSpan.FromHours(-5)).ToString("dd/MM/yyyy HH:mm")</span> }
                 </div>
             }
-            @Body
+            <CascadingValue Name="NombreClinica" Value="@NombreEmpresaActual">
+                @Body
+            </CascadingValue>
         </article>
-        <article class="workspace-content"><CascadingValue Name="NombreClinica" Value="@NombreEmpresaActual">@Body</CascadingValue></article>
     </main>
 </div>
 

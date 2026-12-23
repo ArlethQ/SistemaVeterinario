@@ -45,6 +45,9 @@
 </div>
 
 @code {
+    [Parameter] public Func<DateTime,List<EContaxAfSaldo>>? DemoSaldos { get; set; }
+    [Parameter] public Func<DateTime,int,List<EContaxAfMovimiento>>? DemoHistorial { get; set; }
+    protected override bool EsDemo => DemoSaldos is not null;
     protected override string Ruta => EContaxRoutes.AmReportes;
     private DateTime corte = EContaxActivosFijosService.Hoy;
     private DateTime? consultado;
@@ -54,7 +57,7 @@
 
     protected override async Task CargarAsync()
     {
-        saldos = await Servicio.ConsultarSaldosAsync(Usuario, corte, Ruta);
+        saldos = EsDemo ? DemoSaldos!(corte) : await Servicio.ConsultarSaldosAsync(Usuario, corte, Ruta);
         consultado = corte;
         seleccion = null;
     }
@@ -64,7 +67,7 @@
     private Task VerHistorial(EContaxAfSaldo saldo) => EjecutarAsync(async () =>
     {
         if (consultado is not DateTime fecha) return;
-        historial = await Servicio.HistorialAsync(Usuario, fecha, Ruta, saldo.Activo.Id);
+        historial = EsDemo ? DemoHistorial?.Invoke(fecha,saldo.Activo.Id) ?? [] : await Servicio.HistorialAsync(Usuario, fecha, Ruta, saldo.Activo.Id);
         seleccion = saldo;
     });
 }

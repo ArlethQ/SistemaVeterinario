@@ -30,11 +30,11 @@
                     <option value="0">-- Seleccionar Orden Activa --</option>
                     @foreach (var ord in ordenesActivas)
                     {
-                        <option value="@ord.IdOrdenAtencion">@ord.IconoEstadoClinico #<FolioEmpresa Entidad="ORDEN" Id="@(ord.IdOrdenAtencion)" /> | NHCL:<FolioEmpresa Entidad="NHCL" Id="@(ord.Nhcl)" /> - @ord.Paciente (@ord.Cliente) [@ord.EtiquetaEstadoClinico]</option>
+                        <option value="@ord.IdOrdenAtencion">@ord.IconoEstadoClinico #<FolioEmpresa EsDemo="@EsDemo" Entidad="ORDEN" Id="@(ord.IdOrdenAtencion)" /> | NHCL:<FolioEmpresa EsDemo="@EsDemo" Entidad="NHCL" Id="@(ord.Nhcl)" /> - @ord.Paciente (@ord.Cliente) [@ord.EtiquetaEstadoClinico]</option>
                     }
                 </select>
 
-                <BuscadorOrdenClinica @bind-Orden="ordenInput" @bind-Nhcl="nhclInput" SoloHospitalizacionCirugia="true" ModalidadHospitalizacionCirugia="CIRUGIA" OnBuscar="CargarPorInputAsync" />
+                <BuscadorOrdenClinica DemoOrdenes="@DemoOrdenes" @bind-Orden="ordenInput" @bind-Nhcl="nhclInput" SoloHospitalizacionCirugia="true" ModalidadHospitalizacionCirugia="CIRUGIA" OnBuscar="CargarPorInputAsync" />
             </div>
         }
 
@@ -46,17 +46,17 @@
                 </SaveButton>
                 @if (!ModoModal)
                 {
-                    @if (Permisos.Permite("quirofano/monitorizacion-anestesia"))
+                    @if (Puede("quirofano/monitorizacion-anestesia"))
                     {
-                        <a class="app-workflow-action app-workflow-anesthesia" href="/quirofano/monitorizacion-anestesia/@IdOrden/@Nhcl"><i class="bi bi-activity" aria-hidden="true"></i> Monitorización de Anestesia</a>
+                        <a class="app-workflow-action app-workflow-anesthesia" href="@($"{(EsDemo ? "/demo" : "")}/quirofano/monitorizacion-anestesia/{IdOrden}/{Nhcl}")"><i class="bi bi-activity" aria-hidden="true"></i> Monitorización de Anestesia</a>
                     }
-                    @if (Permisos.Permite("quirofano/protocolo"))
+                    @if (Puede("quirofano/protocolo"))
                     {
-                        <a class="app-workflow-action app-workflow-protocol" href="/quirofano/protocolo/@IdOrden/@Nhcl"><i class="bi bi-journal-text" aria-hidden="true"></i> Protocolo</a>
+                        <a class="app-workflow-action app-workflow-protocol" href="@($"{(EsDemo ? "/demo" : "")}/quirofano/protocolo/{IdOrden}/{Nhcl}")"><i class="bi bi-journal-text" aria-hidden="true"></i> Protocolo</a>
                     }
-                    @if (Permisos.Permite("quirofano/recuperacion"))
+                    @if (Puede("quirofano/recuperacion"))
                     {
-                        <a class="app-workflow-action app-workflow-recovery" href="/quirofano/recuperacion/@IdOrden/@Nhcl"><i class="bi bi-heart-pulse" aria-hidden="true"></i> Recuperación</a>
+                        <a class="app-workflow-action app-workflow-recovery" href="@($"{(EsDemo ? "/demo" : "")}/quirofano/recuperacion/{IdOrden}/{Nhcl}")"><i class="bi bi-heart-pulse" aria-hidden="true"></i> Recuperación</a>
                     }
                 }
             </div>
@@ -107,7 +107,7 @@ else
     <section class="pausa-panel pausa-patient" aria-label="Datos del paciente">
         <div>
             <i class="bi bi-clipboard" aria-hidden="true"></i>
-            <div><small>Orden / Historia (NHCL)</small><strong>@if (sinOrden) { <text>—</text> } else { <text>#<FolioEmpresa Entidad="ORDEN" Id="@pacienteVista.OrdenAtencionId" /> / <FolioEmpresa Entidad="NHCL" Id="@pacienteVista.Nhcl" /></text> }</strong></div>
+            <div><small>Orden / Historia (NHCL)</small><strong>@if (sinOrden) { <text>—</text> } else { <text>#<FolioEmpresa EsDemo="@EsDemo" Entidad="ORDEN" Id="@pacienteVista.OrdenAtencionId" /> / <FolioEmpresa EsDemo="@EsDemo" Entidad="NHCL" Id="@pacienteVista.Nhcl" /></text> }</strong></div>
         </div>
         <div>
             <i class="bi bi-heart-pulse" aria-hidden="true"></i>
@@ -370,6 +370,16 @@ else
 </div>
 
 @code {
+    [Parameter] public IReadOnlyList<OrdenActivaResumenDto>? DemoOrdenes { get; set; }
+    [Parameter] public Func<int,PacienteHeaderDto?>? DemoPaciente { get; set; }
+    [Parameter] public Func<int,List<CirugiaOperacionResumenDto>>? DemoCirugias { get; set; }
+    [Parameter] public Func<int,int,PausaSeguridadDto>? DemoCargar { get; set; }
+    [Parameter] public Action<PausaSeguridadDto>? DemoGuardar { get; set; }
+    [Parameter] public EventCallback<int> DemoSeleccion { get; set; }
+    [Parameter] public Func<string,bool>? DemoPermite { get; set; }
+    private bool EsDemo => DemoOrdenes is not null;
+    private int _ordenDemoCargada=-1;
+    private bool Puede(string ruta)=>EsDemo ? DemoPermite?.Invoke(ruta)==true : Permisos.Permite(ruta);
     [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
     [Parameter] public int IdOrden { get; set; }
     [Parameter] public int Nhcl { get; set; }
@@ -400,6 +410,7 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
+        if (EsDemo) { ordenesActivas=DemoOrdenes!.ToList(); if (_ordenDemoCargada!=IdOrden) { ordenInput=IdOrden; nhclInput=Nhcl; await CargarDatosAsync(false); } cargandoInicial=false; return; }
         cargandoInicial = true;
         await Task.Yield();
 
@@ -506,6 +517,20 @@ else
 
     private async Task CargarDatosAsync(bool navegar = true)
     {
+        if (EsDemo)
+        {
+            _ordenDemoCargada=IdOrden;
+            var orden=DemoOrdenes!.FirstOrDefault(x=>x.IdOrdenAtencion==IdOrden);
+            paciente=orden is null?null:DemoPaciente?.Invoke(orden.Nhcl);
+            if (paciente is null) { _cirugiasOrden=[]; pausaDto=new(); return; }
+            Nhcl=nhclInput=orden!.Nhcl; ordenInput=IdOrden; paciente.OrdenAtencionId=IdOrden;
+            soloLectura=orden.EsAltaOCerrada;
+            _cirugiasOrden=DemoCirugias?.Invoke(IdOrden) ?? [];
+            _idCirugiaActiva=_cirugiasOrden.Any(c=>c.IdCirugia==IdCirugia)?IdCirugia:(_cirugiasOrden.FirstOrDefault()?.IdCirugia??0);
+            pausaDto=DemoCargar is null ? new() : JsonSerializer.Deserialize<PausaSeguridadDto>(JsonSerializer.Serialize(DemoCargar(IdOrden,_idCirugiaActiva))) ?? new();
+            if (navegar) await DemoSeleccion.InvokeAsync(IdOrden);
+            return;
+        }
         var tPac = KardexService.ObtenerCabeceraPacienteAsync(IdOrden, Nhcl);
         var tSolo = KardexService.OrdenEsSoloLecturaHospitalizacionAsync(IdOrden);
         await Task.WhenAll(tPac, tSolo);
@@ -544,7 +569,7 @@ else
 
     private async Task GuardarBorradorAutoAsync()
     {
-        if (_descartandoBorrador || IdOrden <= 0 || paciente == null) return;
+        if (EsDemo || _descartandoBorrador || IdOrden <= 0 || paciente == null) return;
         try
         {
             var json = JsonSerializer.Serialize(pausaDto);
@@ -560,7 +585,7 @@ else
 
     private async Task IntentarRestaurarBorradorAsync()
     {
-        if (IdOrden <= 0) return;
+        if (EsDemo || IdOrden <= 0) return;
         try
         {
             var json = await BorradoresPersistentes.LeerActualAsync(ClaveBorrador);
@@ -593,6 +618,7 @@ else
 
     private async Task DescartarBorradorAsync()
     {
+        if (EsDemo) { await CargarDatosAsync(false); return; }
         if (guardando || _descartandoBorrador) return;
         var clave = ClaveBorrador;
         if (!await JS.InvokeAsync<bool>("numericaUi.confirmDiscardDraft") ||
@@ -615,7 +641,8 @@ else
 
     private async Task GuardarPausaAsync()
     {
-        if (paciente == null) return;
+        if (paciente == null || soloLectura || guardando) return;
+        if (EsDemo) { if (DemoGuardar is null) return; pausaDto.IdOrden=IdOrden; pausaDto.Nhcl=Nhcl; pausaDto.IdCirugia=_idCirugiaActiva; DemoGuardar(pausaDto); esError=false; mensajeAlerta="Pausa de seguridad quirúrgica guardada correctamente."; _cirugiasOrden=DemoCirugias?.Invoke(IdOrden) ?? []; return; }
         guardando = true;
         pausaDto.IdOrden = IdOrden;
         pausaDto.IdCirugia = _idCirugiaActiva;

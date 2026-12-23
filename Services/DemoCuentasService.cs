@@ -165,7 +165,7 @@ public sealed class DemoCuentasService(ISqlDataService sql, SessionStateService 
         return await sql.ExecuteScalarAsync<string>("""
             SET XACT_ABORT ON;
             UPDATE dbo.VT_DEMO_CUENTA SET Estado='ACTIVA',ClaveHash=@Clave,VenceUtc=DATEADD(minute,COALESCE(DuracionMinutos,Dias*1440),SYSUTCDATETIME()),TokenHash=NULL
-            OUTPUT COALESCE(INSERTED.Usuario,INSERTED.Correo) WHERE Estado='INVITADA' AND TokenHash=@Token AND InvitacionVenceUtc>SYSUTCDATETIME();
+            OUTPUT CASE WHEN INSERTED.Usuario IS NULL OR INSERTED.Usuario LIKE 'demo-%' THEN INSERTED.Correo ELSE INSERTED.Usuario END WHERE Estado='INVITADA' AND TokenHash=@Token AND InvitacionVenceUtc>SYSUTCDATETIME();
             """,new{Token=Hash(token),Clave=hash});
     }
     private sealed class ClaveCuenta {public Guid Id{get;set;} public string ClaveHash{get;set;}="";}

@@ -13,6 +13,7 @@
 <PageTitle>Libro Diario | e-ForVets</PageTitle>
 
 <div class="container-fluid py-3 contabilidad-shell">
+    @if (EsDemo) { <div class="alert alert-info py-2">Demostración · Datos contables ficticios, sin validez tributaria.</div> }
     <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
         <div>
             <h4 class="mb-0 fw-bold"><i class="bi bi-journal-text me-2 text-primary"></i>Libro Diario General</h4>
@@ -86,6 +87,8 @@
 </div>
 
 @code {
+    [Parameter] public Func<DateTime,DateTime,List<EContaxAsientoContable>>? DemoCargar { get; set; }
+    private bool EsDemo => DemoCargar is not null;
     private int currentUserId;
     private DateTime desde = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
     private DateTime hasta = DateTime.Today;
@@ -93,6 +96,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        if (EsDemo) { await CargarAsync(); return; }
         var auth = await AuthStateProvider.GetAuthenticationStateAsync();
         currentUserId = int.TryParse(auth.User.FindFirst("IdUsuario")?.Value, out var id) ? id : 0;
         if (currentUserId <= 0) { Navigation.NavigateTo("/login", true); return; }
@@ -101,7 +105,7 @@
 
     private async Task CargarAsync()
     {
-        asientos = await ContabilidadService.ListarAsientosAsync(currentUserId, desde, hasta);
+        asientos = EsDemo ? DemoCargar!(desde,hasta) : await ContabilidadService.ListarAsientosAsync(currentUserId, desde, hasta);
     }
 
     private async Task ImprimirAsync() => await JS.InvokeVoidAsync("window.print");
@@ -120,8 +124,9 @@
             ["Debe"] = d.Debe,
             ["Haber"] = d.Haber
         })).ToList();
+        if (EsDemo) foreach (var fila in filas) fila["Documento de prueba"] = "DEMO - Datos ficticios";
         using var ms = new MemoryStream();
         await MiniExcelLibs.MiniExcel.SaveAsAsync(ms, filas);
-        await JS.InvokeVoidAsync("hosvetDownloadFile", $"LibroDiario_{desde:yyyyMMdd}_{hasta:yyyyMMdd}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Convert.ToBase64String(ms.ToArray()));
+        await JS.InvokeVoidAsync("hosvetDownloadFile", $"{(EsDemo ? "DEMO_" : "")}LibroDiario_{desde:yyyyMMdd}_{hasta:yyyyMMdd}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Convert.ToBase64String(ms.ToArray()));
     }
 }

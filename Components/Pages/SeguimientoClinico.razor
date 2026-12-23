@@ -76,7 +76,7 @@
                 {
                     @foreach (var x in _recordatorios)
                     {
-                        <tr><td><strong>@x.Paciente</strong><small class="d-block text-muted">NHCL <FolioEmpresa Entidad="NHCL" Id="@(x.Nhcl)" /></small></td><td>@x.Propietario</td><td>@x.QuienManda<small class="d-block text-muted">@x.Especialidad</small></td><td>@x.FechaEnvio.ToString("dd/MM/yyyy")</td><td>@x.ProximaRevision?.ToString("dd/MM/yyyy")</td><td>@x.Telefono<small class="d-block text-muted">@x.Movil</small><small class="d-block text-muted">@x.CorreoEnviado</small></td><td>@x.Direccion</td></tr>
+                        <tr><td><strong>@x.Paciente</strong><small class="d-block text-muted">NHCL <FolioEmpresa EsDemo="@EsDemo" Entidad="NHCL" Id="@(x.Nhcl)" /></small></td><td>@x.Propietario</td><td>@x.QuienManda<small class="d-block text-muted">@x.Especialidad</small></td><td>@x.FechaEnvio.ToString("dd/MM/yyyy")</td><td>@x.ProximaRevision?.ToString("dd/MM/yyyy")</td><td>@x.Telefono<small class="d-block text-muted">@x.Movil</small><small class="d-block text-muted">@x.CorreoEnviado</small></td><td>@x.Direccion</td></tr>
                     }
                     @if (!_cargando && !_recordatorios.Any()) { <tr><td colspan="7"><AvisoClinico Tipo="vacio" Centrado="true" Icono="bi-calendar-check" Titulo="Sin recordatorios" Mensaje="No existen recordatorios para los filtros seleccionados." /></td></tr> }
                 }
@@ -84,7 +84,7 @@
                 {
                     @foreach (var x in _alertas)
                     {
-                        <tr><td><strong>@x.Paciente</strong><small class="d-block text-muted">Orden <FolioEmpresa Entidad="ORDEN" Id="@(x.Orden)" /> · NHCL <FolioEmpresa Entidad="NHCL" Id="@(x.Nhcl)" /></small></td><td>@x.Cliente</td><td>@x.Medico<small class="d-block text-muted">@x.Especialidad</small></td><td>@x.FechaEnvio.ToString("dd/MM/yyyy")</td><td>@x.Especie<small class="d-block text-muted">@x.Anios año(s)</small></td><td>@x.Pronostico</td><td><span class="badge text-bg-secondary">@x.Estado</span></td><td>@x.Telefono<small class="d-block text-muted">@x.Movil</small><small class="d-block text-muted">@x.Email</small></td></tr>
+                        <tr><td><strong>@x.Paciente</strong><small class="d-block text-muted">Orden <FolioEmpresa EsDemo="@EsDemo" Entidad="ORDEN" Id="@(x.Orden)" /> · NHCL <FolioEmpresa EsDemo="@EsDemo" Entidad="NHCL" Id="@(x.Nhcl)" /></small></td><td>@x.Cliente</td><td>@x.Medico<small class="d-block text-muted">@x.Especialidad</small></td><td>@x.FechaEnvio.ToString("dd/MM/yyyy")</td><td>@x.Especie<small class="d-block text-muted">@x.Anios año(s)</small></td><td>@x.Pronostico</td><td><span class="badge text-bg-secondary">@x.Estado</span></td><td>@x.Telefono<small class="d-block text-muted">@x.Movil</small><small class="d-block text-muted">@x.Email</small></td></tr>
                     }
                     @if (!_cargando && !_alertas.Any()) { <tr><td colspan="8" class="text-center text-muted py-4">No existen alertas para los filtros seleccionados.</td></tr> }
                 }
@@ -99,6 +99,10 @@
 }
 
 @code {
+    [Parameter] public IReadOnlyList<RecordatorioVacunaDto>? DemoRecordatorios { get; set; }
+    [Parameter] public IReadOnlyList<AlertaClinicaDto> DemoAlertas { get; set; } = [];
+    [Parameter] public IReadOnlyList<PacienteFallecidoDto> DemoFallecidos { get; set; } = [];
+    private bool EsDemo => DemoRecordatorios is not null;
     private bool _autorizado, _cargando, _porRevision;
     private string _tab = "recordatorios", _estado = "Pendiente", _error = "";
     private DateTime _desde = new(DateTime.Today.Year, DateTime.Today.Month, 1);
@@ -114,7 +118,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        if (!Session.IsAuthenticated) { Nav.NavigateTo("/login"); return; }
+        if (!EsDemo && !Session.IsAuthenticated) { Nav.NavigateTo("/login"); return; }
         _autorizado = true; await CargarAsync();
     }
 
@@ -146,41 +150,55 @@
         _cargando = true; _error = "";
         try
         {
-            if (_tab == "recordatorios") _recordatorios = await AdminService.ObtenerRecordatoriosAsync(_desde, _hasta, _porRevision);
-            else if (_tab == "alertas") _alertas = await AdminService.ObtenerAlertasAsync(_desde, _hasta, _estado);
-            else _fallecidos = await AdminService.ObtenerFallecidosAsync(_desde, _hasta);
+            if (_tab == "recordatorios") _recordatorios = EsDemo ? DemoRecordatorios!.Where(x => (_porRevision ? x.ProximaRevision?.Date : x.FechaEnvio.Date) >= _desde.Date && (_porRevision ? x.ProximaRevision?.Date : x.FechaEnvio.Date) <= _hasta.Date).ToList() : await AdminService.ObtenerRecordatoriosAsync(_desde, _hasta, _porRevision);
+            else if (_tab == "alertas") _alertas = EsDemo ? DemoAlertas.Where(x => x.FechaEnvio.Date >= _desde.Date && x.FechaEnvio.Date <= _hasta.Date && (_estado == "" || x.Estado == _estado)).ToList() : await AdminService.ObtenerAlertasAsync(_desde, _hasta, _estado);
+            else _fallecidos = EsDemo ? DemoFallecidos.Where(x=>x.Fecha.Date>=_desde.Date&&x.Fecha.Date<=_hasta.Date).ToList() : await AdminService.ObtenerFallecidosAsync(_desde, _hasta);
         }
         catch (Exception ex) { _error = $"No se pudo consultar la información: {ex.Message}"; }
         finally { _cargando = false; }
     }
 
+    private Task ExportarDemo(bool excel)
+    {
+        string[] headers; IEnumerable<string[]> rows;
+        if(_tab=="recordatorios"){headers=["Paciente","Propietario","Enviado por","Envío","Próxima revisión","Contacto","Dirección"];rows=_recordatorios.Select(x=>new[]{x.Paciente,x.Propietario,x.QuienManda,x.FechaEnvio.ToString("dd/MM/yyyy"),x.ProximaRevision?.ToString("dd/MM/yyyy")??"",x.CorreoEnviado,x.Direccion});}
+        else if(_tab=="alertas"){headers=["Orden","Paciente","Propietario","Médico","Fecha","Pronóstico","Estado"];rows=_alertas.Select(x=>new[]{$"DEMO-{x.Orden:000}",x.Paciente,x.Cliente,x.Medico,x.FechaEnvio.ToString("dd/MM/yyyy"),x.Pronostico,x.Estado});}
+        else{headers=["Fecha","NHCL","Paciente","Propietario","Motivo"];rows=_fallecidos.Select(x=>new[]{x.Fecha.ToString("dd/MM/yyyy"),$"DEMO-{x.Nhcl:000}",x.Paciente,x.Propietario,x.Motivo});}
+        return DemoExportaciones.DescargarAsync(JS,"Seguimiento_"+_tab,headers,rows,excel);
+    }
     private async Task ExportarRecordatoriosPdfAsync()
     {
+        if (EsDemo) { await ExportarDemo(false); return; }
         var bytes = await ReportService.GenerarRecordatoriosSeguimientoPdfAsync(_recordatorios, _desde, _hasta, _porRevision);
         await JS.InvokeVoidAsync("descargarArchivoBase64", $"Recordatorios_{_desde:yyyyMMdd}_{_hasta:yyyyMMdd}.pdf", "application/pdf", Convert.ToBase64String(bytes));
     }
     private async Task ExportarRecordatoriosExcelAsync()
     {
+        if (EsDemo) { await ExportarDemo(true); return; }
         var bytes = await ReportService.GenerarRecordatoriosSeguimientoExcel(_recordatorios, _desde, _hasta, _porRevision);
         await JS.InvokeVoidAsync("descargarArchivoBase64", $"Recordatorios_{_desde:yyyyMMdd}_{_hasta:yyyyMMdd}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Convert.ToBase64String(bytes));
     }
     private async Task ExportarAlertasPdfAsync()
     {
+        if (EsDemo) { await ExportarDemo(false); return; }
         var bytes = await ReportService.GenerarAlertasSeguimientoPdfAsync(_alertas, _desde, _hasta, _estado);
         await JS.InvokeVoidAsync("descargarArchivoBase64", $"AlertasQuirurgicas_{_desde:yyyyMMdd}_{_hasta:yyyyMMdd}.pdf", "application/pdf", Convert.ToBase64String(bytes));
     }
     private async Task ExportarAlertasExcelAsync()
     {
+        if (EsDemo) { await ExportarDemo(true); return; }
         var bytes = await ReportService.GenerarAlertasSeguimientoExcel(_alertas, _desde, _hasta, _estado);
         await JS.InvokeVoidAsync("descargarArchivoBase64", $"AlertasQuirurgicas_{_desde:yyyyMMdd}_{_hasta:yyyyMMdd}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Convert.ToBase64String(bytes));
     }
     private async Task ExportarFallecidosPdfAsync()
     {
+        if (EsDemo) { await ExportarDemo(false); return; }
         var bytes = await ReportService.GenerarFallecidosPdfAsync(_fallecidos, _desde, _hasta);
         await JS.InvokeVoidAsync("descargarArchivoBase64", $"PacientesFallecidos_{_desde:yyyyMMdd}_{_hasta:yyyyMMdd}.pdf", "application/pdf", Convert.ToBase64String(bytes));
     }
     private async Task ExportarFallecidosExcelAsync()
     {
+        if (EsDemo) { await ExportarDemo(true); return; }
         var bytes = await ReportService.GenerarFallecidosExcel(_fallecidos, _desde, _hasta);
         await JS.InvokeVoidAsync("descargarArchivoBase64", $"PacientesFallecidos_{_desde:yyyyMMdd}_{_hasta:yyyyMMdd}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Convert.ToBase64String(bytes));
     }

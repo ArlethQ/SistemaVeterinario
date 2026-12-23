@@ -14,7 +14,7 @@
                 <h1>Catálogos clínicos</h1>
                 <p>Configura los catálogos maestros usados por admisión y la historia clínica.</p>
             </div>
-            @if (Session.TipoUser == 1)
+            @if (EsDemo || Session.TipoUser == 1)
             {
                 <button class="btn btn-primary" @onclick="Nuevo">+ Nuevo registro</button>
             }
@@ -69,7 +69,7 @@
                     }
                 }
             </section>
-            @if (Session.TipoUser == 1)
+            @if (EsDemo || Session.TipoUser == 1)
             {
             <aside>
                 <h2>@(_edit.Id > 0 ? (_edit.EsPredeterminado ? "Configurar registro" : "Editar registro") : "Nuevo registro")</h2>
@@ -81,7 +81,7 @@
                     </div>
                 }
 
-                @if (Session.TipoUser == 1) { <BorradorRegistro T="CatalogoAdministrativoDto" @ref="_borradorCatalogo" @bind-Modelo="_edit" Clave="@($"catalogos-clinicos/{_tipo}/{_edit.Id}")" /> }
+                @if (!EsDemo && Session.TipoUser == 1) { <BorradorRegistro T="CatalogoAdministrativoDto" @ref="_borradorCatalogo" @bind-Modelo="_edit" Clave="@($"catalogos-clinicos/{_tipo}/{_edit.Id}")" /> }
                 <label>
                     Descripción
                     <input maxlength="150" @bind="_edit.Descripcion" @bind:event="oninput" disabled="@_edit.EsPredeterminado" readonly="@_edit.EsPredeterminado" class="@(_edit.EsPredeterminado ? "bg-light" : "")" placeholder="Descripción del registro" />
@@ -139,6 +139,11 @@
 }
 
 @code {
+    [Parameter] public IReadOnlyList<TipoCatalogoAdministrativo>? DemoTipos { get; set; }
+    [Parameter] public Func<string,List<CatalogoAdministrativoDto>>? DemoConsultar { get; set; }
+    [Parameter] public Func<string,CatalogoAdministrativoDto,(bool Exito,string Mensaje)>? DemoGuardar { get; set; }
+    [Parameter] public Func<string,int,(bool Exito,string Mensaje)>? DemoEliminar { get; set; }
+    private bool EsDemo => DemoTipos is not null;
     private BorradorRegistro<CatalogoAdministrativoDto>? _borradorCatalogo;
 
     private bool _autorizado, _cargando = true, _guardando, _error, _confirmandoEliminar;
@@ -150,13 +155,13 @@
 
     protected override async Task OnInitializedAsync()
     {
-        if (!Session.IsAuthenticated)
+        if (!EsDemo && !Session.IsAuthenticated)
         {
             Nav.NavigateTo("/dashboard");
             return;
         }
         _autorizado = true;
-        _tipos = AdminService.ObtenerTiposCatalogo();
+        _tipos = DemoTipos ?? AdminService.ObtenerTiposCatalogo();
         await CargarAsync();
     }
 
@@ -171,6 +176,7 @@
         _cargando = true;
         try
         {
+            if (EsDemo) { _items=DemoConsultar?.Invoke(_tipo) ?? []; _especies=DemoConsultar?.Invoke("especies") ?? []; _error=false; return; }
             var tarea = AdminService.ObtenerCatalogoAsync(_tipo);
             if (TipoActual.RequierePadre || _especies.Count == 0)
                 _especies = await AdminService.ObtenerCatalogoAsync("especies");
@@ -220,7 +226,7 @@
     }
 
     private bool PuedeEditar(CatalogoAdministrativoDto item) =>
-        Session.TipoUser == 1 && (item.IdEmpresa.HasValue || Session.EsAdministradorPlataforma);
+        EsDemo || (Session.TipoUser == 1 && (item.IdEmpresa.HasValue || Session.EsAdministradorPlataforma));
 
     private void CambiarEstado(ChangeEventArgs e) => _edit.Estado = e.Value is true ? "A" : "I";
 
@@ -229,7 +235,7 @@
         if (_borradorCatalogo?.PendientePorResolver == true) return;
 
         _guardando = true;
-        var r = await AdminService.GuardarCatalogoAsync(_tipo, _edit, Session.IdUser);
+        var r = EsDemo ? DemoGuardar?.Invoke(_tipo,_edit) ?? (Exito:false,Mensaje:"Registro de prueba no disponible.") : await AdminService.GuardarCatalogoAsync(_tipo, _edit, Session.IdUser);
         _guardando = false;
         _error = !r.Exito;
         _mensaje = r.Mensaje;
@@ -246,7 +252,7 @@
         if (_edit.Id <= 0 || _edit.EsPredeterminado) return;
 
         _guardando = true;
-        var r = await AdminService.EliminarCatalogoAsync(_tipo, _edit.Id, Session.IdUser);
+        var r = EsDemo ? DemoEliminar?.Invoke(_tipo,_edit.Id) ?? (Exito:false,Mensaje:"Registro de prueba no disponible.") : await AdminService.EliminarCatalogoAsync(_tipo, _edit.Id, Session.IdUser);
         _guardando = false;
         _error = !r.Exito;
         _mensaje = r.Mensaje;

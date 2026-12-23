@@ -2,6 +2,9 @@
 @page "/demo/{*RutaDemo}"
 @layout Layout.PublicLayout
 @using HosvetKardex.Web.Components.Layout
+@using HosvetKardex.Web.Components.Pages.Contabilidad.Libros
+@using HosvetKardex.Web.Components.Pages.Contabilidad.ActivosFijos
+@using HosvetKardex.Web.Components.Pages.Contabilidad.Intangibles
 @inject IJSRuntime JS
 @inject NavigationManager NavegacionDemo
 @inject DemoSesionService DemoSesion
@@ -84,7 +87,7 @@
                         else if(Vista is not ("facturas" or "prefactura" or "farmacia" or "recetas" or "resultados" or "laboratorio" or "hospital") && ModuloActual is {SoloLectura:false} moduloAccion){<button class="btn btn-primary btn-sm" @onclick="()=>NuevoRegistro(moduloAccion)"><i class="bi bi-plus-lg"></i> @(Vista=="recordatorios"?"Nuevo recordatorio":Vista=="resultados"?"Registrar resultado":"Registrar "+moduloAccion.NombreRegistro.ToLowerInvariant())</button>}
                     </div>
                 </header>}
-                @if(EsVistaExtra){@RenderVistaExtra()} else if(Vista=="pacientes")
+                @if(Vista=="seguimiento"){<SeguimientoClinico @key="Sucursal" DemoRecordatorios="SeguimientoRecordatoriosDemo" DemoAlertas="SeguimientoAlertasDemo" DemoFallecidos="SeguimientoFallecidosDemo"/>} else if(EsVistaExtra){@RenderVistaExtra()} else if(Vista=="pacientes")
                 {
                     <div class="container-fluid py-3 clients-page">
                         <header class="clients-hero d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3"><div class="d-flex align-items-center gap-3"><div class="hero-icon"><i class="bi bi-people-fill"></i></div><div><h1 class="mb-0">Clientes, tutores y mascotas</h1><small class="text-muted">Gestión integral de propietarios, mascotas domésticas y fauna silvestre</small></div></div><div class="clients-hero-actions d-flex gap-2"><button class="btn btn-sm action-register-all" @onclick="()=>NuevoPaciente()"><i class="bi bi-person-plus-fill me-1"></i>Registrar</button>@if(VistaPermitidaDemo("ordenes")){@if(VistaPermitidaDemo("ordenes")){<button class="btn btn-outline-secondary btn-sm" @onclick='()=>CambiarVista("ordenes")'>Ir a Recepción / Órdenes</button>}}</div></header>
@@ -255,10 +258,7 @@
                     @if(EditorProductoOriginalDemo is { } pe){<div class="demo-modal-backdrop"><section class="demo-modal" role="dialog" aria-modal="true"><header class="modal-header bg-light"><h2>@(pe.Id>0?"Editar registro":"Nuevo registro")</h2><button class="btn-close" @onclick="()=>EditorProductoOriginalDemo=null"/></header><div class="modal-body"><div class="demo-fields"><label>Código<input class="form-control" @bind="pe.Codigo"/></label><label>Descripción<input class="form-control" @bind="pe.Nombre"/></label><label>Categoría<input class="form-control" @bind="pe.Categoria"/></label><label>Subcategoría<input class="form-control" @bind="pe.Subcategoria"/></label><label>Presentación<input class="form-control" @bind="pe.Presentacion"/></label><label>Precio de venta<input type="number" min="0" step="0.01" class="form-control" @bind="pe.Precio"/></label><label>Estado<select class="form-select" @bind="pe.Estado"><option>Activo</option><option>Inactivo</option></select></label></div>@if(Error.Length>0){<p class="text-danger">@Error</p>}</div><footer class="modal-footer"><button class="btn btn-outline-secondary" @onclick="()=>EditorProductoOriginalDemo=null">Cancelar</button><button class="btn btn-success" @onclick="GuardarProductoOriginalDemo">Guardar</button></footer></section></div>}
                     @if(EditorCatalogoOriginalDemo is { } ce){<div class="demo-modal-backdrop"><section class="demo-modal" role="dialog" aria-modal="true"><header class="modal-header bg-light"><h2>@(ce.Id>0?"Editar registro":"Nuevo registro")</h2><button class="btn-close" @onclick="()=>EditorCatalogoOriginalDemo=null"/></header><div class="modal-body"><div class="demo-fields"><label>Descripción<input class="form-control" @bind="ce.Detalle"/></label><label>@(tipo=="diagnosticos"?"Código":"Categoría / grupo")<input class="form-control" @bind="ce.Responsable"/></label>@if(tipo=="diagnosticos"){<label>Grupo diagnóstico<input class="form-control" @bind="ce.Categoria"/></label>}@if(tipo is "servicios" or "consultas" or "hospitalizacion"){<label>Precio de venta<input type="number" min="0" step="0.01" class="form-control" @bind="ce.Valor"/></label>}<label>Estado<select class="form-select" @bind="ce.Estado"><option>Activo</option><option>Inactivo</option></select></label></div>@if(Error.Length>0){<p class="text-danger">@Error</p>}</div><footer class="modal-footer"><button class="btn btn-outline-secondary" @onclick="()=>EditorCatalogoOriginalDemo=null">Cancelar</button><button class="btn btn-success" @onclick="GuardarCatalogoOriginalDemo">Guardar</button></footer></section></div>}
                 }
-                else if(Vista=="catalogos")
-                {
-                    <div class="catalog-page"><header><div><span>Administración</span><h1>Catálogos clínicos</h1><p>Configura los catálogos maestros usados por admisión y la historia clínica.</p></div><button class="btn btn-primary" @onclick="()=>EditarClinicoDemo()">+ Nuevo registro</button></header><div class="mb-3"><label class="form-label fw-semibold">Catálogo</label><select class="form-select" style="max-width:360px" @bind="TipoClinicoOriginalDemo" @bind:after="()=>EditorClinicoDemo=null">@foreach(var tipo in TiposClinicosDemo){<option>@tipo</option>}</select></div><div class="catalog-layout"><section><h2>@TipoClinicoOriginalDemo (@ClinicosFiltradosDemo.Count())</h2>@foreach(var r in ClinicosFiltradosDemo){<button class="catalog-row @(EditorClinicoDemo?.Id==r.Id?"active":"")" @onclick="()=>EditarClinicoDemo(r)"><span><strong>@r.Detalle</strong><small>@r.Estado</small></span><i>Editar</i></button>}@if(!ClinicosFiltradosDemo.Any()){<p>No existen registros.</p>}</section><aside>@if(EditorClinicoDemo is { } c){<h2>@(c.Id>0?"Editar registro":"Nuevo registro")</h2><label>Descripción<input maxlength="150" @bind="c.Detalle" placeholder="Descripción del registro"/></label>@if(TipoClinicoOriginalDemo=="Raza"){<label>Especie<select @bind="c.Notas"><option value="">Seleccione</option>@foreach(var e in Registros("catalogos").Where(r=>r.Responsable=="Especie"&&r.Estado=="Activo")){<option>@e.Detalle</option>}</select></label>}<label class="check"><input type="checkbox" checked="@(c.Estado=="Activo")" @onchange='e=>c.Estado=e.Value is true?"Activo":"Inactivo"'/> Registro activo</label><div class="d-flex gap-2 mt-3"><button class="save" @onclick="GuardarClinicoDemo">@(c.Id>0?"Actualizar":"Guardar")</button>@if(c.Id>0){<button class="btn btn-outline-danger" @onclick="()=>EliminarClinicoDemo(c)">Eliminar</button>}</div>}else{<h2>Nuevo registro</h2><button class="btn btn-primary" @onclick="()=>EditarClinicoDemo()">Crear registro</button>}</aside></div></div>
-                }
+                else if(Vista=="catalogos"){<CatalogosClinicos @key="Sucursal" DemoTipos="TiposCatalogosCompartidosDemo" DemoConsultar="ConsultarCatalogosCompartidosDemo" DemoGuardar="GuardarCatalogosCompartidosDemo" DemoEliminar="EliminarCatalogosCompartidosDemo"/>}
                 else if(Vista=="inventario")
                 {
                     <div class="metrics-grid three">@Metric("Productos en bodega",Productos.Count,"bi-box-seam","inventario","blue") @Metric("Unidades en stock",Productos.Sum(p=>p.Stock),"bi-boxes","inventario","teal") @Metric("Stock bajo",Productos.Count(p=>p.Stock<10),"bi-exclamation-circle","inventario","orange")</div>
@@ -510,14 +510,7 @@
                     <div class="catalog-layout"><section><div class="roles-list-header"><h2>Roles disponibles (@Registros("roles").Count)</h2><input type="search" @bind="Filtro" @bind:event="oninput" placeholder="Filtrar rol..."/></div><div class="roles-list-scroll">@foreach(var r in Registros("roles").Where(r=>Coincide(r.Detalle,Filtro))){<button class="catalog-row @(EditorRolDemo?.Id==r.Id?"active":"")" @onclick="()=>AbrirRolOriginalDemo(r)"><span><strong>@r.Detalle</strong><small>@(r.Responsable=="Predeterminado"?"Predeterminado":"Personalizado") · @r.Estado</small></span><i>Configurar</i></button>}</div></section>
                     <aside>@if(EditorRolDemo is { } rol){<div class="role-editor-head d-flex justify-content-between gap-2"><div><small class="role-badge">@(rol.Responsable=="Predeterminado"?"ROL PREDETERMINADO":"ROL PERSONALIZADO")</small><h2>@(rol.Id>0?"Configurando rol: "+rol.Detalle:"Crear nuevo rol y permisos")</h2></div><button class="save" @onclick="GuardarRolOriginalDemo" disabled="@(rol.Detalle=="Administrador")">Guardar rol</button></div><label>Descripción<input @bind="rol.Detalle" disabled="@(rol.Responsable=="Predeterminado")"/></label><label class="check"><input type="checkbox" checked="@(rol.Estado=="Activo")" disabled="@(rol.Responsable=="Predeterminado")" @onchange='e=>rol.Estado=e.Value is true?"Activo":"Inactivo"'/> Rol activo</label><label>Buscar módulo<input type="search" @bind="FiltroModuloRolDemo" @bind:event="oninput"/></label><PermisosPorModulo Menus="@MenusEditorDemo" Seleccion="@PermisosRolEfectivosEditorDemo" SeleccionDirecta="@PermisosRolEditorDemo" Excluidas="@PermisosRolExcluidosEditorDemo" PermitirQuitarIncluidas="true" AgruparDemo="true" Filtro="@FiltroModuloRolDemo" Deshabilitado="@(rol.Detalle=="Administrador")" Cambiar="CambiarPermisoRolEditorDemo" CambiarGrupo="CambiarGrupoRolEditorDemo"/>}else{<h2>Selecciona un rol</h2><p>Elige un perfil para configurar sus permisos o crea uno personalizado.</p>}</aside></div></div>
                 }
-                else if(Vista=="auditoria")
-                {
-                    var registros=AuditoriaFiltradaDemo.ToList();
-                    <main class="audit-page"><header class="audit-header"><span class="audit-icon audit-icon--hero"><i class="bi bi-shield-check"></i></span><div><small>SEGURIDAD / AUDITORÍA</small><h1>Bitácora de auditoría</h1><p>Control y seguimiento de la actividad de tu empresa.</p></div></header><div class="audit-summary">@foreach(var k in new[]{("Total de registros",registros.Count,"","bi-clipboard-check"),("Inicios de sesión",registros.Count(r=>r.Detalle.Contains("Inicio")),"audit-green","bi-box-arrow-in-right"),("Usuarios con actividad",registros.Select(r=>r.Responsable).Distinct().Count(),"audit-purple","bi-people"),("Sucursales",1,"audit-amber","bi-buildings")}){<article class="audit-stat @k.Item3"><span class="audit-icon"><i class="bi @k.Item4"></i></span><div><h2>@k.Item1</h2><strong>@k.Item2</strong><p>En el período seleccionado</p></div></article>}</div>
-                    <section class="audit-panel audit-filters"><h2><i class="bi bi-funnel"></i> Filtros de búsqueda</h2><div class="audit-filter-grid"><label>Desde<input type="date" @bind="DesdeAuditoriaDemo"/></label><label>Hasta<input type="date" @bind="HastaAuditoriaDemo"/></label><label>Sucursal<select><option>@Sucursal</option></select></label><label>Tipo de acción<select @bind="TipoAuditoriaDemo"><option value="">Todas las acciones</option><option>Inicio</option><option>Guardado</option><option>Otro</option></select></label></div><div class="audit-search"><label class="audit-search-field"><i class="bi bi-search"></i><input type="search" placeholder="Buscar usuario, módulo o detalle de la actividad..." @bind="Filtro" @bind:event="oninput"/></label><button class="audit-btn" @onclick="LimpiarAuditoriaDemo"><i class="bi bi-arrow-repeat"></i> Limpiar filtros</button></div></section>
-                    <div class="audit-list-heading"><span class="audit-icon"><i class="bi bi-clipboard-data"></i></span><div class="audit-list-title"><h2>Registro de actividades</h2><p>@registros.Count registros encontrados</p></div></div><div class="audit-panel"><div class="table-responsive"><table class="audit-table"><thead><tr><th>Fecha</th><th>Usuario</th><th>Sucursal</th><th>Actividad</th><th>IP</th><th>Equipo</th><th>Acciones</th></tr></thead><tbody>@foreach(var r in registros){<tr><td>@r.Fecha.ToString("dd/MM/yyyy HH:mm")</td><td><span class="audit-person"><i class="bi bi-person"></i></span><strong>@r.Responsable</strong></td><td><span class="audit-branch"><i class="bi bi-geo-alt"></i> @Sucursal</span></td><td><div class="audit-activity"><span class="audit-icon"><i class="bi bi-clipboard-check"></i></span><div><strong>@TipoActividadDemo(r)</strong><span class="audit-detail">@r.Detalle</span></div></div></td><td>—</td><td>Demo</td><td><button class="audit-btn audit-view" title="Ver detalle" @onclick="()=>RegistroAuditoriaDemo=r"><i class="bi bi-eye"></i></button></td></tr>}@if(registros.Count==0){<tr><td colspan="7" class="audit-empty">No se encontraron registros con los filtros seleccionados.</td></tr>}</tbody></table></div></div></main>
-                    @if(RegistroAuditoriaDemo is { } ra){<div class="demo-modal-backdrop"><section class="demo-modal" role="dialog" aria-modal="true"><header class="modal-header"><h2>Detalle de la actividad</h2><button class="btn-close" @onclick="()=>RegistroAuditoriaDemo=null"></button></header><div class="modal-body"><dl><dt>Usuario</dt><dd>@ra.Responsable</dd><dt>Fecha</dt><dd>@ra.Fecha.ToString("dd/MM/yyyy HH:mm")</dd><dt>Sucursal</dt><dd>@Sucursal</dd><dt>Detalle</dt><dd>@ra.Detalle</dd></dl></div><footer class="modal-footer"><button class="btn btn-secondary" @onclick="()=>RegistroAuditoriaDemo=null">Cerrar</button></footer></section></div>}
-                }
+                else if(Vista=="auditoria"){<BitacoraAuditoria @key="Sucursal" DemoSucursal="@Sucursal" DemoDatos="AuditoriaCompartidaDemo" DemoDepurar="DepurarAuditoriaCompartidaDemo"/>}
                 else if(Vista=="movil" && ModuloActual is { } movil)
                 {
                     @BarraFiltro("Buscar tutor o correo...")
@@ -690,7 +683,7 @@
     private RenderFragment RenderClinicaDemo()=>@<div class="consulta-clinica">
         @if(Vista=="pausa")
         {
-            <DemoPausaOriginal @key="Sucursal" IdOrden="FiltroOrdenModulo" Nhcl="PacienteOrdenModulo" DemoOrdenes="OrdenesPausaDemo" DemoPaciente="CabeceraExpedienteDemo" DemoCirugias="CirugiasPausaDemo" DemoCargar="CargarPausaDemo" DemoGuardar="GuardarPausaDemo" DemoSeleccion="SeleccionarOrdenClinicaDemo"/>
+            <PausaSeguridad DemoPermite="PermiteRutaDashboardDemo" @key="Sucursal" IdOrden="FiltroOrdenModulo" Nhcl="PacienteOrdenModulo" DemoOrdenes="OrdenesPausaDemo" DemoPaciente="CabeceraExpedienteDemo" DemoCirugias="CirugiasPausaDemo" DemoCargar="CargarPausaDemo" DemoGuardar="GuardarPausaDemo" DemoSeleccion="SeleccionarOrdenClinicaDemo"/>
         }
         else
         {
@@ -891,27 +884,27 @@
         }
         else if(Vista=="diario")
         {
-            <DemoLibroDiarioOriginal @key="Sucursal" DemoCargar="LibroDiarioOriginalDemo"/>
+            <LibroDiario @key="Sucursal" DemoCargar="LibroDiarioOriginalDemo"/>
         }
         else if(Vista=="mayor")
         {
-            <DemoLibroMayorOriginal @key="Sucursal" DemoCuentas="CuentasOriginalDemo" DemoCargar="LibroMayorOriginalDemo"/>
+            <LibroMayor @key="Sucursal" DemoCuentas="CuentasOriginalDemo" DemoCargar="LibroMayorOriginalDemo"/>
         }
         else if(Vista=="balancecomprobacion")
         {
-            <DemoBalanceComprobacionOriginal @key="Sucursal" DemoCargar="BalanceComprobacionOriginalDemo"/>
+            <BalanceComprobacion @key="Sucursal" DemoCargar="BalanceComprobacionOriginalDemo"/>
         }
         else if(Vista=="balancegeneral")
         {
-            <DemoBalanceGeneralOriginal @key="Sucursal" DemoCargar="BalanceGeneralOriginalDemo"/>
+            <BalanceGeneral @key="Sucursal" DemoCargar="BalanceGeneralOriginalDemo"/>
         }
         else if(Vista=="estadoresultados")
         {
-            <DemoEstadoResultadosOriginal @key="Sucursal" DemoCargar="EstadoResultadosOriginalDemo" DemoMensual="EstadoMensualOriginalDemo"/>
+            <EstadoResultados @key="Sucursal" DemoCargar="EstadoResultadosOriginalDemo" DemoMensual="EstadoMensualOriginalDemo"/>
         }
         else if(Vista=="flujoefectivo")
         {
-            <DemoFlujoEfectivoOriginal @key="Sucursal" DemoCargar="FlujoEfectivoOriginalDemo"/>
+            <FlujoEfectivo @key="Sucursal" DemoCargar="FlujoEfectivoOriginalDemo"/>
         }
         else if(Vista=="bancos")
         {
@@ -924,11 +917,11 @@
 
         else if(Vista=="activoscategorias")
         {
-            <DemoCategoriasActivosOriginal @key="Sucursal" DemoCuentas="CuentasOriginalDemo" DemoCargar="CategoriasBienOriginalDemo" DemoGuardar="GuardarCategoriaBienOriginalDemo"/>
+            <CategoriasActivos @key="Sucursal" DemoCuentas="CuentasOriginalDemo" DemoCargar="CategoriasBienOriginalDemo" DemoGuardar="GuardarCategoriaBienOriginalDemo"/>
         }
         else if(Vista=="intangiblescategorias")
         {
-            <DemoCategoriasIntangiblesOriginal @key="Sucursal" DemoCuentas="CuentasOriginalDemo" DemoCargar="CategoriasBienOriginalDemo" DemoGuardar="GuardarCategoriaBienOriginalDemo"/>
+            <CategoriasIntangibles @key="Sucursal" DemoCuentas="CuentasOriginalDemo" DemoCargar="CategoriasBienOriginalDemo" DemoGuardar="GuardarCategoriaBienOriginalDemo"/>
         }
         else if(Vista is "activosregistro" or "intangiblesregistro")
         {
@@ -944,11 +937,11 @@
         }
         else if(Vista=="activosreportes")
         {
-            <DemoReportesActivosOriginal @key="Sucursal" DemoSaldos="SaldosBienOriginalDemo" DemoHistorial="HistorialBienOriginalDemo"/>
+            <ReportesActivos @key="Sucursal" DemoSaldos="SaldosBienOriginalDemo" DemoHistorial="HistorialBienOriginalDemo"/>
         }
         else if(Vista=="intangiblesreportes")
         {
-            <DemoReportesIntangiblesOriginal @key="Sucursal" DemoSaldos="SaldosBienOriginalDemo" DemoHistorial="HistorialBienOriginalDemo"/>
+            <ReportesIntangibles @key="Sucursal" DemoSaldos="SaldosBienOriginalDemo" DemoHistorial="HistorialBienOriginalDemo"/>
         }
         else if(Vista=="nominaempleados")
         {

@@ -80,6 +80,10 @@
 </div>
 
 @code {
+    [Parameter] public Func<List<EContaxAfCategoria>>? DemoCargar { get; set; }
+    [Parameter] public Func<EContaxAfCategoria,string?>? DemoGuardar { get; set; }
+    [Parameter] public List<EContaxCuentaContable> DemoCuentas { get; set; } = [];
+    protected override bool EsDemo => DemoCargar is not null;
     protected override string Ruta => EContaxRoutes.AmCategorias;
     private EContaxAfCategoria modelo = new() { VidaUtilMeses = 1 };
     private List<EContaxAfCategoria> categorias = [];
@@ -87,6 +91,7 @@
 
     protected override async Task CargarAsync()
     {
+        if (EsDemo) { categorias=DemoCargar!(); cuentas=DemoCuentas.ToList(); return; }
         categorias = await Servicio.CategoriasAsync(Usuario, Ruta);
         cuentas = await Servicio.CuentasAsync(Usuario);
     }
@@ -107,7 +112,8 @@
 
     private Task Guardar() => EjecutarAsync(async () =>
     {
-        await Servicio.GuardarCategoriaAsync(Usuario, modelo);
+        if (EsDemo) { if (DemoGuardar is null) throw new InvalidOperationException("Registro de prueba no disponible."); var error=DemoGuardar(modelo); if (!string.IsNullOrWhiteSpace(error)) throw new InvalidOperationException(error); }
+        else await Servicio.GuardarCategoriaAsync(Usuario, modelo);
         Cancelar();
         await CargarAsync();
     }, "Categoría guardada.");
