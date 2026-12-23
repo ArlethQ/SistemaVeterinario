@@ -1,3 +1,4 @@
+@using System.Globalization
 @using Simetric.Services
 @inject ExamenesExternosService Examenes
 
@@ -8,8 +9,8 @@
                 <div class="purchase-document-icon"><i class="bi bi-eyedropper"></i></div>
                 <div>
                     <span class="purchase-eyebrow">LABORATORIO E IMAGENOLOGÍA</span>
-                    <h2 id="examenes-externos-titulo">Exámenes de la factura @NumeroDocumento</h2>
-                    <p>@Proveedor · Marca los exámenes vendidos que te está cobrando este laboratorio.</p>
+                    <h2 id="examenes-externos-titulo">Homologar exámenes de la factura @NumeroDocumento</h2>
+                    <p>@Proveedor · Elige un producto de la factura y marca los exámenes tuyos que cobra, aunque sean de varios pacientes.</p>
                 </div>
             </div>
             <button type="button" class="purchase-modal-close" aria-label="Cerrar" @onclick="OnCerrar"><i class="bi bi-x-lg"></i></button>
@@ -27,87 +28,164 @@
                     <div class="py-4 text-center text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Cargando exámenes...</div>
                 }
             }
+            else if (_datos.Lineas.Count == 0)
+            {
+                <div class="alert alert-info mb-0">Esta compra no tiene productos registrados para homologar.</div>
+            }
             else if (_datos.Examenes.Count == 0)
             {
                 <div class="alert alert-info mb-0">
-                    No hay exámenes pendientes. Aquí aparecen los de Laboratorio e Imagenología que se facturaron
-                    después de registrar cuánto te cuestan en <strong>Administración → Servicios</strong>.
+                    No hay exámenes pendientes. Aquí aparecen los de Laboratorio e Imagenología ya facturados al cliente
+                    que tienen registrado cuánto te cuestan en <strong>Administración → Servicios</strong>.
                 </div>
             }
             else
             {
-                <div class="row g-2 mb-2">
-                    <div class="col-md-6">
-                        <label class="form-label" for="examenes-buscar">Buscar</label>
-                        <input id="examenes-buscar" class="form-control" @bind="_filtro" @bind:event="oninput" placeholder="Examen o número de factura" />
-                    </div>
-                    <div class="col-md-3">
-                        <label class="form-label" for="examenes-desde">Vendidos desde</label>
-                        <input id="examenes-desde" type="date" class="form-control" @bind="_desde" />
-                    </div>
-                    <div class="col-md-3">
-                        <label class="form-label" for="examenes-hasta">Hasta</label>
-                        <input id="examenes-hasta" type="date" class="form-control" @bind="_hasta" />
-                    </div>
-                </div>
-                <div class="table-responsive" style="max-height: 340px;">
-                    <table class="table table-sm table-hover align-middle mb-0">
-                        <thead class="table-light sticky-top">
-                            <tr>
-                                <th style="width: 36px;"><input type="checkbox" class="form-check-input" aria-label="Marcar todos los visibles" checked="@TodosVisibles" @onchange="MarcarVisibles" /></th>
-                                <th>Fecha</th><th>Factura</th><th>Examen</th>
-                                <th class="text-end">Cant.</th><th class="text-end">Cobrado al cliente</th><th class="text-end">Costo estimado</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (var x in Visibles)
-                            {
-                                <tr @key="x.CodLinea" class="@(x.Seleccionado ? "table-primary" : null)">
-                                    <td><input type="checkbox" class="form-check-input" aria-label="@($"Marcar {x.Examen}")" @bind="x.Seleccionado" @bind:after="AlSeleccionar" /></td>
-                                    <td class="text-nowrap">@(x.Fecha?.ToString("dd/MM/yyyy") ?? "—")</td>
-                                    <td class="text-nowrap">@x.Factura</td>
-                                    <td>@x.Examen</td>
-                                    <td class="text-end">@x.Cantidad.ToString("0.##")</td>
-                                    <td class="text-end">$@x.Vendido.ToString("N2")</td>
-                                    <td class="text-end">$@x.CostoEstimado.ToString("N2")</td>
-                                </tr>
-                            }
-                        </tbody>
-                    </table>
-                </div>
-
-                <div class="row g-3 align-items-end mt-1">
-                    <div class="col-md-5">
-                        <label class="form-label" for="examenes-real">Cuánto te cobraron por estos exámenes (sin IVA)</label>
-                        <div class="input-group">
-                            <span class="input-group-text">$</span>
-                            <input id="examenes-real" type="number" min="0" step="0.01" class="form-control" @bind="_costoReal" @bind:event="oninput" />
+                <div class="row g-3">
+                    <div class="col-lg-5">
+                        <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
+                            <div class="form-label mb-0">1. Productos de la factura</div>
+                            <button type="button" class="purchase-table-btn is-success" @onclick="UnirPorNombre"
+                                    title="Une los productos que se llaman igual que tus exámenes pendientes o que ya uniste antes con este laboratorio, empezando por los más antiguos">
+                                <i class="bi bi-magic"></i><span>Unir todo por nombre</span>
+                            </button>
                         </div>
-                        <small class="text-muted">Subtotal de la factura: $@_datos.Subtotal.ToString("N2"). Cámbialo solo si incluye otras cosas.</small>
-                    </div>
-                    <div class="col-md-7">
-                        <div class="border rounded-3 p-2 bg-white small" aria-live="polite">
-                            <div class="d-flex justify-content-between"><span>Cobraste al cliente (@Marcados.Count)</span><strong>$@Vendido.ToString("N2")</strong></div>
-                            <div class="d-flex justify-content-between"><span>Costo estimado</span><strong>$@Estimado.ToString("N2")</strong></div>
-                            <div class="d-flex justify-content-between"><span>Costo real</span><strong>$@Real.ToString("N2")</strong></div>
-                            <div class="d-flex justify-content-between border-top mt-1 pt-1">
-                                <span>@(Vendido - Real < 0 ? "Pérdida real" : "Ganancia real")</span>
-                                <strong class="@(Vendido - Real < 0 ? "text-danger" : "text-success")">$@Math.Abs(Vendido - Real).ToString("N2")</strong>
-                            </div>
-                            @if (Marcados.Count > 0 && Estimado != Real)
+                        @if (!string.IsNullOrEmpty(_aviso))
+                        {
+                            <div class="alert alert-info py-1 px-2 small mb-2" role="status">@_aviso</div>
+                        }
+                        @if (_datos.Lineas.Count > 5)
+                        {
+                            <label class="d-flex align-items-center gap-2 small mb-1">
+                                <input type="checkbox" class="form-check-input mt-0" @bind="_soloPorCuadrar" />Ver solo los que faltan por cuadrar
+                            </label>
+                        }
+                        <div class="list-group overflow-auto" style="max-height: 400px;">
+                            @foreach (var linea in _datos.Lineas.Where(l => !_soloPorCuadrar || l.CodLinea == _activa || !_h.Cuadra(l)))
                             {
-                                <div class="fw-semibold @(Estimado > Real ? "text-success" : "text-danger")">
-                                    @(Estimado > Real ? $"Ganas ${Estimado - Real:N2} más de lo esperado" : $"Ganas ${Real - Estimado:N2} menos de lo esperado")
+                                var unidos = _h.UnidosA(linea.CodLinea);
+                                var activa = linea.CodLinea == _activa;
+                                <div @key="linea.CodLinea" class="list-group-item p-0 @(activa ? "border-start border-4 border-info" : null)">
+                                    <button type="button" class="btn w-100 text-start p-2 rounded-0 @(activa ? "bg-info-subtle" : null)"
+                                            aria-pressed="@(activa ? "true" : "false")" @onclick="() => _activa = linea.CodLinea">
+                                        <span class="d-flex justify-content-between gap-2">
+                                            <strong>@linea.Descripcion</strong>
+                                            <strong class="text-nowrap">$@linea.Valor.ToString("N2")</strong>
+                                        </span>
+                                        <small class="fw-semibold @(unidos.Count == 0 ? "text-muted" : _h.Cuadra(linea) ? "text-success" : "text-danger")">@Estado(linea)</small>
+                                    </button>
+                                    @if (activa && linea.Cantidad > 1m)
+                                    {
+                                        <label class="d-flex align-items-center gap-2 small px-2 py-1">
+                                            <input type="checkbox" class="form-check-input mt-0" checked="@_h.EsPerfil(linea)"
+                                                   @onchange="() => _h.CambiarPerfil(linea, !_h.EsPerfil(linea))" />Es un perfil: contar pacientes, no exámenes
+                                        </label>
+                                    }
+                                    @foreach (var u in activa ? unidos : [])
+                                    {
+                                        <div class="d-flex justify-content-between align-items-center px-2 pb-1 small">
+                                            <span><i class="bi bi-link-45deg"></i> @u.Examen.Examen@(u.Cantidad != 1m ? $" x{u.Cantidad:0.##}" : "") <span class="text-muted">· @Paciente(u.Examen)</span></span>
+                                            <button type="button" class="btn btn-sm btn-link text-danger p-0" aria-label="@($"Quitar {u.Examen.Examen} de {Paciente(u.Examen)}")"
+                                                    @onclick="() => _h.Quitar(linea.CodLinea, u.Examen.CodLinea)"><i class="bi bi-x-lg"></i></button>
+                                        </div>
+                                    }
+                                    @if (_h.Sugerir(linea) is { } sugerencia)
+                                    {
+                                        <div class="px-2 pb-2">
+                                            <button type="button" class="purchase-table-btn is-success text-start" @onclick="() => UnirSugeridos(linea, sugerencia)">
+                                                <i class="bi bi-magic"></i>
+                                                <span>@TextoSugerencia(sugerencia)</span>
+                                            </button>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                        <small class="text-muted d-block mt-1">Deja sin unir lo que no sea un examen: seguirá pendiente para ingresarlo a bodega.</small>
+                    </div>
+
+                    <div class="col-lg-7">
+                        <div class="form-label">2. Exámenes que cobra: @LineaActiva?.Descripcion</div>
+                        <div class="btn-group btn-group-sm mb-2" role="group" aria-label="Agrupar exámenes">
+                            <button type="button" class="btn @(_porExamen ? "btn-outline-primary" : "btn-primary")" aria-pressed="@(_porExamen ? "false" : "true")" @onclick="() => _porExamen = false">Por paciente</button>
+                            <button type="button" class="btn @(_porExamen ? "btn-primary" : "btn-outline-primary")" aria-pressed="@(_porExamen ? "true" : "false")" @onclick="() => _porExamen = true">Por examen</button>
+                        </div>
+                        <div class="row g-2 mb-2">
+                            <div class="col-md-6">
+                                <input class="form-control" aria-label="Buscar examen" @bind="_filtro" @bind:event="oninput" placeholder="Examen, mascota, cliente o factura" />
+                            </div>
+                            <div class="col-md-3"><input type="date" class="form-control" aria-label="Vendidos desde" title="Vendidos desde" @bind="_desde" /></div>
+                            <div class="col-md-3"><input type="date" class="form-control" aria-label="Vendidos hasta" title="Vendidos hasta" @bind="_hasta" /></div>
+                        </div>
+                        <div class="overflow-auto" style="max-height: 360px;">
+                            @if (Grupos.Count == 0)
+                            {
+                                <div class="text-muted text-center py-4">No quedan exámenes por unir con esta búsqueda.</div>
+                            }
+                            @foreach (var grupo in Grupos)
+                            {
+                                var primero = grupo.First();
+                                var marcado = GrupoMarcado(grupo);
+                                <div @key="grupo.Key" class="border rounded-3 bg-white mb-2">
+                                    <label class="d-flex align-items-center gap-2 px-2 py-1 bg-light border-bottom rounded-top-3 small">
+                                        <input type="checkbox" class="form-check-input mt-0" checked="@marcado" @onchange="() => MarcarGrupo(grupo, !marcado)" />
+                                        @if (_porExamen)
+                                        {
+                                            <strong class="flex-grow-1">@HomologacionExamenes.NombreBase(primero.Examen)</strong>
+                                            <span class="badge text-bg-secondary">@grupo.Sum(_h.Restante).ToString("0.##") pendiente(s)</span>
+                                        }
+                                        else
+                                        {
+                                            var avance = _h.Avance(primero.CodFactura);
+                                            <span class="flex-grow-1"><strong>@Paciente(primero)</strong> · @primero.Factura · @(primero.Fecha?.ToString("dd/MM/yyyy") ?? "—")</span>
+                                            <span class="badge @(avance.Homologados >= avance.Total ? "text-bg-success" : "text-bg-secondary")">@avance.Homologados.ToString("0.##") de @avance.Total.ToString("0.##") homologados</span>
+                                        }
+                                    </label>
+                                    @foreach (var x in grupo)
+                                    {
+                                        var unido = EstaUnido(x);
+                                        <div @key="x.CodLinea" class="d-flex align-items-center gap-2 px-2 py-1 small @(unido ? "bg-info-subtle" : null)">
+                                            <input type="checkbox" class="form-check-input mt-0" id="@($"examen-{x.CodLinea}")" checked="@unido" @onchange="() => Alternar(x)" />
+                                            <label class="flex-grow-1" for="@($"examen-{x.CodLinea}")">
+                                                @(_porExamen ? $"{Paciente(x)} · {x.Factura} · {x.Fecha:dd/MM/yyyy}" : x.Examen)
+                                                @if (x.Cantidad != 1m)
+                                                {
+                                                    <span class="text-muted">· quedan @_h.Restante(x).ToString("0.##") de @x.Cantidad.ToString("0.##")</span>
+                                                }
+                                            </label>
+                                            @if (unido && x.Disponible > 1m)
+                                            {
+                                                <input type="number" min="0" step="1" class="form-control form-control-sm" style="width: 80px;"
+                                                       aria-label="@($"Cantidad de {x.Examen}")" @bind:get="CantidadUnida(x)"
+                                                       @bind:set="@((string? v) => CambiarCantidad(x, v))" />
+                                            }
+                                            <span class="text-muted text-nowrap">Est. $@x.CostoUnitario.ToString("N2")</span>
+                                        </div>
+                                    }
                                 </div>
                             }
                         </div>
                     </div>
                 </div>
+
+                <div class="border rounded-3 p-2 bg-white small mt-3 d-flex flex-wrap justify-content-between gap-3" aria-live="polite">
+                    <span>Cobraste al cliente <strong>$@Vendido.ToString("N2")</strong></span>
+                    <span>Costo estimado <strong>$@Estimado.ToString("N2")</strong></span>
+                    <span>Costo real <strong>$@Real.ToString("N2")</strong></span>
+                    <span>@(Vendido - Real < 0 ? "Pérdida real" : "Ganancia real")
+                        <strong class="@(Vendido - Real < 0 ? "text-danger" : "text-success")">$@Math.Abs(Vendido - Real).ToString("N2")</strong></span>
+                    @if (_h.Total > 0 && Estimado != Real)
+                    {
+                        <strong class="@(Estimado > Real ? "text-success" : "text-danger")">
+                            @(Estimado > Real ? $"Ganas ${Estimado - Real:N2} más de lo esperado" : $"Ganas ${Real - Estimado:N2} menos de lo esperado")
+                        </strong>
+                    }
+                </div>
             }
         </div>
 
         <footer class="purchase-modal-footer d-flex align-items-center">
-            <span>@(Marcados.Count == 0 ? "Ningún examen marcado" : $"{Marcados.Count} marcado(s)")</span>
+            <span>@(_datos is null ? "" : $"{_datos.Lineas.Count(_h.Cuadra)} de {_datos.Lineas.Count} producto(s) cuadran{(PorRevisar > 0 ? $" · {PorRevisar} con cantidad distinta a la factura" : "")}")</span>
             <div class="d-flex">
                 <button type="button" class="purchase-secondary-btn" @onclick="OnCerrar" disabled="@_guardando">Cancelar</button>
                 <button type="button" class="purchase-primary-btn" @onclick="GuardarAsync" disabled="@(_guardando || !PuedeGuardar)">
@@ -127,35 +205,71 @@
     [Parameter] public EventCallback OnGuardado { get; set; }
 
     private ExamenesCompraVM? _datos;
-    private string _filtro = "", _error = "";
+    // Se crea junto con _datos; la vista solo lo usa cuando ya están cargados.
+    private HomologacionExamenes _h = null!;
+    private int _activa;
+    private string _filtro = "", _error = "", _aviso = "";
     private DateTime? _desde, _hasta;
-    private decimal? _costoReal;
-    private bool _guardando, _teniaExamenes;
+    private bool _guardando, _teniaUniones, _porExamen, _soloPorCuadrar;
 
-    private List<ExamenExternoVM> Marcados => _datos?.Examenes.Where(x => x.Seleccionado).ToList() ?? [];
-    private decimal Vendido => Marcados.Sum(x => x.Vendido);
-    private decimal Estimado => Marcados.Sum(x => x.CostoEstimado);
-    private decimal Real => Marcados.Count == 0 ? 0m : _costoReal ?? 0m;
-    // Sin marcados solo tiene sentido guardar para quitar los que ya estaban.
-    private bool PuedeGuardar => _datos is not null &&
-        (Marcados.Count > 0 ? _costoReal is >= 0m : _teniaExamenes);
+    private LineaCompraVM? LineaActiva => _datos?.Lineas.FirstOrDefault(x => x.CodLinea == _activa);
+    private bool EstaUnido(ExamenExternoVM x) => _h.Unido(_activa, x.CodLinea) > 0m;
+    private decimal Vendido => _h.Vendido;
+    private decimal Estimado => _h.Estimado;
+    private decimal Real => _h.Real;
+    private int PorRevisar => _datos!.Lineas.Count(x => _h.UnidoALinea(x.CodLinea) > 0m && !_h.Cuadra(x));
 
-    private List<ExamenExternoVM> Visibles => _datos?.Examenes.Where(x =>
-        (!_desde.HasValue || x.Fecha >= _desde.Value.Date) &&
-        (!_hasta.HasValue || x.Fecha < _hasta.Value.Date.AddDays(1)) &&
-        (string.IsNullOrWhiteSpace(_filtro) ||
-         x.Examen.Contains(_filtro.Trim(), StringComparison.OrdinalIgnoreCase) ||
-         x.Factura.Contains(_filtro.Trim(), StringComparison.OrdinalIgnoreCase))).ToList() ?? [];
+    // Sin uniones solo tiene sentido guardar para quitar las que ya estaban.
+    private bool PuedeGuardar => _datos is not null && (_h.Total > 0 || _teniaUniones);
 
-    private bool TodosVisibles => Visibles.Count > 0 && Visibles.All(x => x.Seleccionado);
+    private static string Paciente(ExamenExternoVM x) =>
+        x.Mascota.Length == 0 ? x.Cliente : x.Cliente.Length == 0 ? x.Mascota : $"{x.Mascota} ({x.Cliente})";
+
+    private string Estado(LineaCompraVM linea)
+    {
+        var unido = _h.UnidoALinea(linea.CodLinea);
+        if (unido == 0m) return $"Cantidad {linea.Cantidad:0.##} · Sin unir";
+        if (linea.Cantidad <= 1m) return $"Cantidad {linea.Cantidad:0.##} · Unido con {unido:0.##} examen(es)";
+        if (_h.EsPerfil(linea))
+        {
+            var perfiles = _h.Progreso(linea);
+            return $"{perfiles:0.##} de {linea.Cantidad:0.##} perfiles ({unido:0.##} exámenes) · " +
+                (perfiles == linea.Cantidad ? "Cuadra" : perfiles < linea.Cantidad ? $"Faltan {linea.Cantidad - perfiles:0.##}" : $"Sobran {perfiles - linea.Cantidad:0.##}");
+        }
+        return unido == linea.Cantidad ? $"{unido:0.##} de {linea.Cantidad:0.##} · Cuadra"
+            : unido < linea.Cantidad ? $"{unido:0.##} de {linea.Cantidad:0.##} · Faltan {linea.Cantidad - unido:0.##}"
+            : $"Uniste {unido:0.##} y la factura cobra {linea.Cantidad:0.##}";
+    }
+
+    private List<IGrouping<string, ExamenExternoVM>> Grupos
+    {
+        get
+        {
+            var texto = HomologacionExamenes.Normalizar(_filtro);
+            var visibles = _datos?.Examenes.Where(x =>
+                    (EstaUnido(x) || _h.Restante(x) > 0m) &&
+                    (!_desde.HasValue || x.Fecha >= _desde.Value.Date) &&
+                    (!_hasta.HasValue || x.Fecha < _hasta.Value.Date.AddDays(1)) &&
+                    (texto.Length == 0 || _h.Contiene(x, texto))) ?? [];
+            if (!_porExamen)
+                return visibles.OrderByDescending(x => x.Fecha).ThenByDescending(x => x.CodFactura).ThenBy(x => x.CodLinea)
+                    .GroupBy(x => x.CodFactura.ToString()).ToList();
+            // Primero el examen que se parece al producto elegido.
+            return visibles.OrderBy(x => x.Fecha).ThenBy(x => x.CodLinea).GroupBy(_h.Clave)
+                .OrderByDescending(g => LineaActiva is { } l && g.Any(x => _h.Coincide(l, x, exacto: false)))
+                .ThenBy(g => g.Key).ToList();
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
         try
         {
-            _datos = await Examenes.ObtenerAsync(IdUsuario, CodCompra);
-            _teniaExamenes = _datos.Examenes.Any(x => x.Seleccionado);
-            _costoReal = _datos.CostoReal ?? _datos.Subtotal;
+            var datos = await Examenes.ObtenerAsync(IdUsuario, CodCompra);
+            _h = new HomologacionExamenes(datos);
+            _datos = datos;
+            _teniaUniones = _h.Total > 0;
+            _activa = datos.Lineas.FirstOrDefault()?.CodLinea ?? 0;
         }
         catch (Exception ex)
         {
@@ -163,13 +277,62 @@
         }
     }
 
-    private void AlSeleccionar() => _error = "";
-
-    private void MarcarVisibles(ChangeEventArgs e)
+    private void UnirPorNombre()
     {
-        var marcar = e.Value is true;
-        foreach (var x in Visibles) x.Seleccionado = marcar;
         _error = "";
+        var unidos = _h.UnirPorNombre();
+        _aviso = unidos > 0m
+            ? $"Se unieron {unidos:0.##} examen(es). Revisa que los pacientes sean los de la factura antes de guardar."
+            : "No hay productos que se llamen igual que un examen pendiente ni que hayas unido antes. Únelos a mano o con las sugerencias.";
+    }
+
+    private static string TextoSugerencia(SugerenciaExamenes s)
+    {
+        var pacientes = s.Examenes.DistinctBy(x => x.CodFactura).Select(Paciente).ToList();
+        var nombres = string.Join(", ", pacientes.Take(3)) + (pacientes.Count > 3 ? "…" : "");
+        var antes = s.Recordada ? "Como la vez anterior: " : "";
+        if (s.Perfil) return $"{(s.Recordada ? antes : "El mismo perfil: ")}unir los exámenes de {nombres}";
+        var examen = HomologacionExamenes.NombreBase(s.Examenes[0].Examen);
+        return s.Examenes.Count == 1 ? $"{antes}¿Es {examen} de {nombres}? Unir" : $"{antes}Unir {s.Examenes.Count} de {examen}: {nombres}";
+    }
+
+    private void UnirSugeridos(LineaCompraVM linea, SugerenciaExamenes sugerencia)
+    {
+        _activa = linea.CodLinea;
+        _error = "";
+        _h.UnirGrupo(linea, sugerencia.Examenes);
+    }
+
+    private void Alternar(ExamenExternoVM x)
+    {
+        _error = "";
+        if (LineaActiva is not { } linea) return;
+        if (EstaUnido(x)) _h.Quitar(linea.CodLinea, x.CodLinea);
+        else _h.Unir(linea, x);
+    }
+
+    // Con 8 hemoglobinas pendientes y 5 cobradas, el grupo se da por marcado al completar las 5.
+    private bool GrupoMarcado(IEnumerable<ExamenExternoVM> grupo) =>
+        grupo.All(EstaUnido) || (LineaActiva is { Cantidad: > 1m } linea && (_porExamen || !_h.EsPerfil(linea)) && _h.Falta(linea) <= 0m && grupo.Any(EstaUnido));
+
+    private void MarcarGrupo(IEnumerable<ExamenExternoVM> grupo, bool marcar)
+    {
+        _error = "";
+        if (LineaActiva is not { } linea) return;
+        if (marcar) _h.UnirGrupo(linea, grupo);
+        else foreach (var x in grupo.ToList()) _h.Quitar(linea.CodLinea, x.CodLinea);
+    }
+
+    private string CantidadUnida(ExamenExternoVM x) => _h.Unido(_activa, x.CodLinea).ToString("0.####", CultureInfo.InvariantCulture);
+
+    private void CambiarCantidad(ExamenExternoVM x, string? valor)
+    {
+        _error = "";
+        if (LineaActiva is not { } linea ||
+            !decimal.TryParse(valor, NumberStyles.Number, CultureInfo.InvariantCulture, out var cantidad) || cantidad < 0m)
+            return;
+        if (_h.CambiarCantidad(linea, x, cantidad) is { } maximo)
+            _error = $"De \"{x.Examen}\" solo quedan {maximo:0.##} por homologar.";
     }
 
     private async Task GuardarAsync()
@@ -179,7 +342,7 @@
         _error = "";
         try
         {
-            await Examenes.GuardarAsync(IdUsuario, CodCompra, Marcados.Select(x => x.CodLinea).ToList(), Real);
+            await Examenes.GuardarAsync(IdUsuario, CodCompra, _h.Uniones);
             await OnGuardado.InvokeAsync();
         }
         catch (Exception ex)

@@ -1414,6 +1414,8 @@ public class FarmaciaService : IFarmaciaService
                       WHERE hi.idOrden = vm.med_id_orden
                         AND ISNULL(hi.estado, 'A') = 'A'
                   )
+                  -- Hospitalización y cirugía solo se facturan tras el alta: no caducan a las 6 horas.
+                  AND NOT " + AltaClinica.RequiereAlta + @"
                   AND ISNULL(vm.med_observaciones, '') NOT LIKE '%Evoluci%'
                   AND (
                       (vm.med_fecha IS NOT NULL

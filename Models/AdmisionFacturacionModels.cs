@@ -362,6 +362,8 @@ public class OrdenProformaResumenDto
     public string EtapaActual { get; set; } = string.Empty;
     public string FacturadoBc { get; set; } = "N";
     public string NumeroFacturaBc { get; set; } = string.Empty;
+    /// <summary>Hospitalizada o en cirugía y sin alta: se ve en pre-facturación, pero no se factura.</summary>
+    public bool PendienteAlta { get; set; }
     public string IdFacturaBc { get; set; } = string.Empty;
     public List<ItemFacturableProformaDto> Items { get; set; } = new();
     public decimal ConsumoHospitalizacion { get; set; }

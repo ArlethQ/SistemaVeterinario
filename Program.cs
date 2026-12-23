@@ -435,19 +435,26 @@ using (var scopeInit = app.Services.CreateScope())
                AND COL_LENGTH('dbo.PRODUCTO', 'COSTO_SERVICIO') IS NULL
                 ALTER TABLE dbo.PRODUCTO
                 ADD COSTO_SERVICIO DECIMAL(18,2) NOT NULL
-                    CONSTRAINT DF_PRODUCTO_COSTO_SERVICIO DEFAULT (0);
-            IF OBJECT_ID('dbo.COMPRA_EXAMEN_EXTERNO', 'U') IS NULL
+                    CONSTRAINT DF_PRODUCTO_COSTO_SERVICIO DEFAULT (0);");
+        // Misma tabla que Data/Migrations/20261223_ExamenesPorLineaDeCompra.sql
+        await ctxInit.Database.ExecuteSqlRawAsync(@"
+            IF OBJECT_ID('dbo.COMPRA_EXAMEN_LINEA', 'U') IS NULL
             BEGIN
-                CREATE TABLE dbo.COMPRA_EXAMEN_EXTERNO (
-                    CodLinea INT NOT NULL CONSTRAINT PK_COMPRA_EXAMEN_EXTERNO PRIMARY KEY,
+                CREATE TABLE dbo.COMPRA_EXAMEN_LINEA (
+                    Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_COMPRA_EXAMEN_LINEA PRIMARY KEY,
                     CodCompra INT NOT NULL,
+                    CodLineaCompra INT NOT NULL,
+                    CodLinea INT NOT NULL,
                     IdEmpresa INT NOT NULL,
+                    Cantidad DECIMAL(18,4) NOT NULL CONSTRAINT CK_COMPRA_EXAMEN_LINEA_Cantidad CHECK (Cantidad > 0),
                     CostoEstimado DECIMAL(18,2) NOT NULL,
                     CostoReal DECIMAL(18,2) NOT NULL,
                     IdUsuario INT NOT NULL,
-                    Fecha DATETIME2 NOT NULL CONSTRAINT DF_COMPRA_EXAMEN_EXTERNO_Fecha DEFAULT (SYSDATETIME())
+                    Fecha DATETIME2 NOT NULL CONSTRAINT DF_COMPRA_EXAMEN_LINEA_Fecha DEFAULT (SYSDATETIME()),
+                    CONSTRAINT UQ_COMPRA_EXAMEN_LINEA UNIQUE (CodLineaCompra, CodLinea)
                 );
-                CREATE INDEX IX_COMPRA_EXAMEN_EXTERNO_Compra ON dbo.COMPRA_EXAMEN_EXTERNO (CodCompra);
+                CREATE INDEX IX_COMPRA_EXAMEN_LINEA_Compra ON dbo.COMPRA_EXAMEN_LINEA (CodCompra);
+                CREATE INDEX IX_COMPRA_EXAMEN_LINEA_Examen ON dbo.COMPRA_EXAMEN_LINEA (CodLinea);
             END;");
     }
     catch { }

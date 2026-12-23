@@ -3134,7 +3134,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 ) AS FechaOrden,
                 RTRIM(ISNULL(o.ordenAten_etapa, '')) AS EtapaActual,
                 {colFactura} AS FacturadoBc,
-                {colNumFac} AS NumeroFacturaBc";
+                {colNumFac} AS NumeroFacturaBc,
+                CAST(CASE WHEN {exprNoFacturada} = 0 AND {AltaClinica.PendienteDeAlta} THEN 1 ELSE 0 END AS bit) AS PendienteAlta";
         string detalleOrden = $@"
             LEFT JOIN vt_pacientes p ON p.mas_nhcl = o.ordenAten_nhcl
             LEFT JOIN vt_clientes c ON c.pa_codigo = o.ordenAten_idcliente
@@ -3175,6 +3176,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 WHERE (o.ordenAten_estado IN ('A', 'E', 'T') OR o.ordenAten_estado IS NULL)
                   AND {AlcanceOrden}
                   AND {exprNoFacturada} = 0
+                  AND NOT {AltaClinica.PendienteDeAlta}
                   {filtroControlConCargos}
                 ORDER BY {ordenColaFactura}
             )
@@ -3574,12 +3576,14 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                             TRY_CAST(CONCAT(CONVERT(varchar(10), o.ordenAten_fecha, 23), ' ', NULLIF(LTRIM(RTRIM(CONVERT(varchar(20), o.ordenAten_hora))), '')) AS datetime),
                             o.ordenAten_fecha))) x(Fecha))
                 ) AS FechaInicio,
-                COALESCE(
-                    DATEADD(minute, reloj.Ajuste, (SELECT MAX(fa.fecha_ing) FROM dbo.qvt_formulario_alta fa WITH (NOLOCK) WHERE fa.idOrden = o.ordenAten_id)),
-                    CASE WHEN UPPER(LTRIM(RTRIM(ISNULL(o.cierrehospi, 'N')))) = 'S' THEN COALESCE(
+                -- El formulario puede guardarse antes como plan de alta: solo termina la estadía con la orden cerrada.
+                CASE WHEN UPPER(LTRIM(RTRIM(ISNULL(o.cierrehospi, 'N')))) = 'S' THEN COALESCE(
+                        (SELECT MAX(v.vit_idFechaMod) FROM dbo.vt_vitacora v WITH (NOLOCK)
+                         WHERE v.vit_detalle LIKE CONCAT('{AltaClinica.BitacoraAlta}', o.ordenAten_id, ' (%')
+                            OR v.vit_detalle LIKE CONCAT('{AltaClinica.BitacoraDefuncion}', o.ordenAten_id, ' (%')),
                         (SELECT MIN(v.vit_idFechaMod) FROM dbo.vt_vitacora v WITH (NOLOCK) WHERE v.vit_detalle = CONCAT('{HospitalizacionService.BitacoraCierreFicha}', o.ordenAten_id)),
-                        DATEADD(minute, reloj.Ajuste, o.ordenAten_fechaProcesado)) END
-                ) AS FechaFin,
+                        DATEADD(minute, reloj.Ajuste, (SELECT MAX(fa.fecha_ing) FROM dbo.qvt_formulario_alta fa WITH (NOLOCK) WHERE fa.idOrden = o.ordenAten_id)),
+                        DATEADD(minute, reloj.Ajuste, o.ordenAten_fechaProcesado)) END AS FechaFin,
                 DATEADD(minute, reloj.Ajuste, GETDATE()) AS Ahora
             FROM dbo.vt_ordenAtencion o WITH (NOLOCK)
             CROSS JOIN (SELECT -300 - DATEPART(TZOFFSET, SYSDATETIMEOFFSET()) AS Ajuste) reloj
@@ -4557,29 +4561,11 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
     public async Task<string?> ValidarCierreParaFacturarAsync(OrdenProformaResumenDto orden)
     {
-        if (!orden.RequiereHospitalizacion && !orden.RequiereCirugia)
-            return null;
-
-        var pendiente = await _db.ExecuteScalarAsync<int>("""
-            DECLARE @AltaRegistrada BIT = CASE WHEN EXISTS (
-                SELECT 1 FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @IdOrden AND ISNULL(cierrehospi, 'N') = 'S'
-            ) THEN 1 ELSE 0 END;
-
-            DECLARE @EsOrdenDeCirugiaReal BIT = CASE WHEN
-                EXISTS (SELECT 1 FROM dbo.vt_ordenAtencion WHERE ordenAten_id = @IdOrden AND (ISNULL(ordenAten_tipoConsulta, 0) = 3 OR ISNULL(ordenAten_Despacho, 0) = 4))
-                OR (OBJECT_ID('dbo.qvt_calendario_cirugias', 'U') IS NOT NULL
-                    AND COL_LENGTH('dbo.qvt_calendario_cirugias', 'id_orden') IS NOT NULL
-                    AND EXISTS (SELECT 1 FROM dbo.qvt_calendario_cirugias WHERE id_orden = @IdOrden AND ISNULL(estado, 'A') = 'A'))
-            THEN 1 ELSE 0 END;
-
+        // Al dar de alta ya se cierran el monitoreo y la verificación de recuperación.
+        var pendiente = await _db.ExecuteScalarAsync<int>($"""
             SELECT CASE
-                WHEN @AltaRegistrada = 0 AND @RequiereHospitalizacion = 1 AND NOT EXISTS (
-                    SELECT 1 FROM dbo.hvt_cabMonitoreo WHERE idOrden = @IdOrden AND cierre = 'S'
-                ) THEN 1
-                WHEN @AltaRegistrada = 0 AND @RequiereCirugia = 1 AND @EsOrdenDeCirugiaReal = 1 AND NOT EXISTS (
-                    SELECT 1 FROM dbo.qvt_verificacion WHERE fichamedr = @IdOrden AND cerrado = 'S'
-                ) THEN 2
-                WHEN EXISTS (
+                WHEN {AltaClinica.PendienteDeAlta} THEN 1
+                WHEN @EsHospitalOCirugia = 1 AND (EXISTS (
                     SELECT 1 FROM dbo.hvt_cabMonitoreoMedBC
                     WHERE ordenId = @IdOrden AND modulo = 'Monitoreo' AND ISNULL(estado, 'A') = 'A'
                       AND grupo = 'PENDIENTE' AND cantprod > 0
@@ -4587,13 +4573,13 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     SELECT 1 FROM dbo.qvt_productosUtilizados
                     WHERE ordenId = @IdOrden AND ISNULL(estado, 'Vigente') IN ('Vigente', 'A')
                       AND ISNULL(observaciones, '') NOT LIKE '%[[]FARMACIA:ENTREGADO]%' AND cantprod > 0
-                ) THEN 3 ELSE 0 END;
-            """, new { orden.IdOrden, orden.RequiereHospitalizacion, orden.RequiereCirugia });
+                )) THEN 3 ELSE 0 END
+            FROM dbo.vt_ordenAtencion o WHERE o.ordenAten_id = @IdOrden;
+            """, new { orden.IdOrden, EsHospitalOCirugia = orden.RequiereHospitalizacion || orden.RequiereCirugia });
 
         return pendiente switch
         {
-            1 => "Cierre el monitoreo de hospitalización antes de emitir la factura.",
-            2 => "Complete la verificación de recuperación de la cirugía antes de emitir la factura.",
+            1 => "El paciente sigue hospitalizado o en cirugía. Dale de alta antes de emitir la factura.",
             3 => "Resuelva las salidas pendientes en Farmacia antes de emitir la factura.",
             _ => null
         };

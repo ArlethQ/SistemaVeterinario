@@ -1,0 +1,6 @@
+@* Nombre de la empresa activa, el mismo que muestra el encabezado. *@
+@(string.IsNullOrWhiteSpace(Nombre) ? "Clínica" : Nombre)
+
+@code {
+    [CascadingParameter(Name = "NombreClinica")] private string? Nombre { get; set; }
+}

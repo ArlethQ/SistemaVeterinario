@@ -3409,8 +3409,8 @@ public class ConsultaExternaService : IConsultaExternaService
                 new { dto.IdOrden });
 
             var detalleBitacora = dto.Fallecio
-                ? $"Defunción y alta registrada Orden #{dto.IdOrden} (NHCL #{dto.Nhcl})"
-                : $"Alta médica registrada Orden #{dto.IdOrden} (NHCL #{dto.Nhcl})";
+                ? $"{AltaClinica.BitacoraDefuncion}{dto.IdOrden} (NHCL #{dto.Nhcl})"
+                : $"{AltaClinica.BitacoraAlta}{dto.IdOrden} (NHCL #{dto.Nhcl})";
             await _db.RegistrarBitacoraAsync(detalleBitacora, idUsuario);
 
             var msg = dto.Fallecio

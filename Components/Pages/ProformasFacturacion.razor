@@ -165,7 +165,11 @@
                                         @onclick="() => SeleccionarOrdenProforma(_proformaActual.IdOrden)">
                                     Actualizar consumos
                                 </button>
-                                @if (Permisos.Permite("facturacion/nueva"))
+                                @if (_proformaActual.PendienteAlta)
+                                {
+                                    <span class="badge text-bg-warning align-self-center">Sin alta: aún no se puede facturar</span>
+                                }
+                                else if (Permisos.Permite("facturacion/nueva"))
                                 {
                                     <a class="btn btn-outline-primary btn-sm" href="@($"/facturacion/nueva?ordenId={_proformaActual.IdOrden}")">
                                         Abrir factura electrónica

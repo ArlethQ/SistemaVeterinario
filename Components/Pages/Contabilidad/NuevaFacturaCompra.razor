@@ -33,7 +33,7 @@
             <div class="docs-form-hero-copy invoice-heading-card">
                 <div class="invoice-heading-head">
                     <span class="invoice-heading-icon"><i class="bi bi-bag-check"></i></span>
-                    <span class="docs-form-kicker">Compras · e-ForVets</span>
+                    <span class="docs-form-kicker">Compras · <HosvetKardex.Web.Components.Shared.NombreClinica /></span>
                 </div>
                 <h2 class="docs-form-title">Nueva factura de compra</h2>
                 <p class="docs-form-text">Registra el documento del proveedor con el mismo flujo de detalle, impuestos y pago de una factura.</p>
@@ -41,14 +41,14 @@
             </div>
             <div class="docs-form-toolbar">
                 <div class="n-invoice-id-strip">
-                    <div class="n-invoice-id-pill"><span>Documento</span><strong>Interno</strong></div>
-                    <div class="n-invoice-id-pill"><span>SRI</span><strong>No aplica</strong></div>
+                    <div class="n-invoice-id-pill"><span>Documento</span><strong>@(EsDesdeXml && xmlLote.Count == 0 ? NumeroXml : "Interno")</strong></div>
+                    <div class="n-invoice-id-pill"><span>SRI</span><strong>@(EsDesdeXml && xmlLote.Count == 0 ? "Desde XML" : "No aplica")</strong></div>
                 </div>
                 <label class="n-btn n-btn-secondary n-xml-upload-btn">
                     <i class="bi bi-filetype-xml me-2"></i>@(cargandoLoteXml ? "Leyendo XML..." : "Importar XML (1 o varios)")
                     <InputFile multiple OnChange="OnXmlSelected" accept=".xml,text/xml,application/xml" disabled="@(cargandoLoteXml || importandoLoteXml)" />
                 </label>
-                @if (xmlCargado)
+                @if (xmlCargado && xmlLote.Count == 0)
                 {
                     <span class="n-xml-loaded-badge"><i class="bi bi-check-circle me-1"></i>XML cargado</span>
                 }
@@ -190,8 +190,16 @@
                 </div>
             </div>
         </div>
+        <div class="alert alert-info border-0 rounded-3">
+            <i class="bi bi-info-circle me-2"></i>Mientras usas la lista, el formulario de una sola factura está oculto. Para volver a él, usa <strong>Limpiar lista</strong>.
+            @if (EsDesdeXml && ultimaCompraGuardadaId == 0)
+            {
+                <span>Ahí tienes <strong>sin guardar</strong> la factura @NumeroXml de @model.Proveedor.</span>
+            }
+        </div>
     }
-
+    else
+    {
     <section class="n-client-search-strip" data-tour="invoice.client-search">
         <div class="n-client-search-strip-copy">
             <span class="n-client-search-eyebrow">Buscador de proveedor</span>
@@ -399,6 +407,7 @@
             <div class="n-detail-actions-row"><a class="n-btn-link" href="@EContaxRoutes.CuentasPorPagar">Cancelar / volver</a><button type="button" class="n-btn-primary" @onclick="GuardarAsync" disabled="@guardando"><i class="bi bi-check2-circle fs-5 me-2"></i>@(guardando ? "Guardando..." : "Guardar factura de compra")</button></div>
         </div>
     </div>
+    }
 </div>
 
 <ModalCobroPagoMultipago @bind-Visible="mostrarModalPagoCompra"
@@ -646,6 +655,10 @@
         sugerencias.Clear();
     }
 
+    // El número solo viene en el modelo cuando se cargó de un XML; a mano no se escribe.
+    private bool EsDesdeXml => model.NumeroFactura.Length > 0;
+    private string NumeroXml => $"{model.Serie[..3]}-{model.Serie[3..]}-{model.NumeroFactura}";
+
     private int SeleccionadosLoteCount => xmlLote.Count(x => x.Seleccionado && x.PuedeImportar);
     private decimal TotalLoteSeleccionado => xmlLote.Where(x => x.Seleccionado && x.PuedeImportar).Sum(x => x.Total);
     private bool TodosLoteSeleccionados => xmlLote.Any(x => x.PuedeImportar) && xmlLote.Where(x => x.PuedeImportar).All(x => x.Seleccionado);
@@ -681,7 +694,6 @@
 
         if (archivos.Count == 1 && xmlLote.Count == 0)
         {
-            xmlCargado = false;
             try
             {
                 var file = archivos[0];
@@ -691,6 +703,12 @@
                 using var stream = file.OpenReadStream(10 * 1024 * 1024);
                 var xml = await ComprasXmlService.LeerContenidoXmlAsync(stream);
                 var preview = await ComprasXmlService.LeerCompraDesdeXmlAsync(xml, permitirFactura: true);
+                if (await FacturaCompraService.BuscarFacturaXmlRegistradaAsync(currentUserId, preview) is { } registrada)
+                {
+                    error = $"La factura {preview.Estab}-{preview.PtoEmi}-{preview.Secuencial} de {preview.RazonSocialProveedor} ya está registrada como la compra #{registrada}. No se volvió a cargar.";
+                    return;
+                }
+
                 CargarPreviewEnFormulario(preview);
                 await VerificarProveedorAsync();
                 if (mostrarOpcionesProveedor)
@@ -742,10 +760,10 @@
                     item.Total = preview.ImporteTotal;
                     item.Iva = Math.Max(0m, preview.ImporteTotal - preview.TotalSinImpuestos);
 
-                    if (preview.YaImportado)
+                    if (await FacturaCompraService.BuscarFacturaXmlRegistradaAsync(currentUserId, preview) is { } registrada)
                     {
                         item.Estado = EstadoLoteXml.Duplicado;
-                        item.DetalleEstado = "Ya registrada";
+                        item.DetalleEstado = $"Ya registrada (#{registrada})";
                         item.Seleccionado = false;
                     }
                     else if (!string.IsNullOrWhiteSpace(preview.ClaveAcceso) && !clavesEnLote.Add(preview.ClaveAcceso))
@@ -786,8 +804,16 @@
     private void CargarPreviewEnFormulario(CompraXmlPreviewDto preview)
     {
         var tarifasPermitidas = new[] { 0, 5, 8, 12, 15 };
+        var conNumero = preview.Serie.Length == 6 && preview.Secuencial.Length > 0;
+        ultimaCompraGuardadaId = 0;
         model = new FacturaCompraManualVM
         {
+            Serie = conNumero ? preview.Serie : "",
+            NumeroFactura = conNumero ? preview.Secuencial.PadLeft(9, '0') : "",
+            NumeroAutorizacion = preview.NumeroAutorizacion,
+            ClaveAcceso = preview.ClaveAcceso,
+            CodEmisor = preview.CodEmisor,
+            ObligadoContabilidad = preview.ObligadoContabilidad == "SI" ? "SI" : "NO",
             RucProveedor = preview.RucProveedor,
             Proveedor = preview.RazonSocialProveedor,
             TipoIdentificacion = preview.RucProveedor.Count(char.IsDigit) == 13 ? "04" : "05",
@@ -798,7 +824,7 @@
             FechaEmision = preview.FechaEmision?.Date ?? DateTime.Today,
             FormaPago = formasPago.Any(x => x.Codigo == preview.FormaPago) ? preview.FormaPago : "20",
             Referencia = $"Importada desde XML {preview.Estab}-{preview.PtoEmi}-{preview.Secuencial}".Trim('-'),
-            Observacion = "Factura de compra cargada desde XML.",
+            Observacion = $"Importada desde XML {preview.Estab}-{preview.PtoEmi}-{preview.Secuencial}",
             Detalles = preview.Detalles.Select(x => new FacturaCompraManualDetalleVM
             {
                 Codigo = string.IsNullOrWhiteSpace(x.CodPrincipal) ? x.CodAuxiliar : x.CodPrincipal,
@@ -933,6 +959,7 @@
         sugerencias.Clear();
         creditoSeleccionado = false;
         xmlCargado = false;
+        ultimaCompraGuardadaId = 0;
         LimpiarLoteXml();
     }
 
@@ -1015,9 +1042,11 @@
             model.Proveedor = NombreProveedorFactura;
             model.EsPersonaNatural = EsPersonaNatural;
             model.IdSucursal = Session.Localidad > 0 ? Session.Localidad : null;
-            var id = await FacturaCompraService.GuardarAsync(currentUserId, model, continuarConProveedor);
+            var id = EsDesdeXml
+                ? await FacturaCompraService.GuardarDesdeXmlAsync(currentUserId, model, continuarConProveedor)
+                : await FacturaCompraService.GuardarAsync(currentUserId, model, continuarConProveedor);
             ultimaCompraGuardadaId = id;
-            ultimaCompraNumero = string.IsNullOrWhiteSpace(model.NumeroFactura) ? $"COMP-{id}" : model.NumeroFactura.Trim();
+            ultimaCompraNumero = EsDesdeXml ? NumeroXml : $"COMP-{id}";
             ultimaCompraProveedor = NombreProveedorFactura;
             ultimaCompraRuc = model.RucProveedor;
             ultimaCompraTotal = model.Total;

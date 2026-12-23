@@ -353,103 +353,112 @@ public sealed class FacturaCompraManualService
         var tenant = await _tenantService.GetContextAsync(idUsuario);
         modelo.IdEmpresa = tenant.IdEmpresa;
         modelo.IdSucursal ??= tenant.IdSucursal;
-        await using var context = await _dbFactory.CreateDbContextAsync();
-        if (!await context.EContaxSucursales.AnyAsync(x => x.IdEmpresa == tenant.IdEmpresa && x.IdSucursal == modelo.IdSucursal && x.Estado))
+        await using var validacion = await _dbFactory.CreateDbContextAsync();
+        if (!await validacion.EContaxSucursales.AnyAsync(x => x.IdEmpresa == tenant.IdEmpresa && x.IdSucursal == modelo.IdSucursal && x.Estado))
             throw new UnauthorizedAccessException("Sucursal no autorizada.");
-        var cliente = await AsegurarProveedorYClienteAsync(context, idUsuario, ruc, modelo);
 
-        var duplicada = await context.ComprasFacturas.AnyAsync(x =>
-            x.Usuario == idUsuario &&
-            x.CodDocumento == "01" &&
-            (x.TipoDocumento == "COM" || x.TipoDocumento == "COMPRA") &&
-            x.Serie == serieDigitos &&
-            x.NumFactura == numeroNormalizado &&
-            x.CodClientes == cliente.Codcliente &&
-            x.Estado == true);
-        if (duplicada)
-            throw new InvalidOperationException($"La factura {serieDigitos[..3]}-{serieDigitos[3..]}-{numeroNormalizado} ya está registrada para este proveedor.");
-
-        var claveAcceso = !string.IsNullOrWhiteSpace(modelo.ClaveAcceso)
-            ? modelo.ClaveAcceso.Trim()
-            : $"MANUAL-COMPRA-{Guid.NewGuid():N}";
-
-        var total = modelo.Total;
-        var esCredito = modelo.EsCredito;
-        var subtotal5 = modelo.Detalles.Where(x => x.Tarifa == 5).Sum(x => x.Base);
-        var subtotal8 = modelo.Detalles.Where(x => x.Tarifa == 8).Sum(x => x.Base);
-        var subtotal12 = modelo.Detalles.Where(x => x.Tarifa is 12 or 15).Sum(x => x.Base);
-        var iva5 = modelo.Detalles.Where(x => x.Tarifa == 5).Sum(x => x.Iva);
-        var iva8 = modelo.Detalles.Where(x => x.Tarifa == 8).Sum(x => x.Iva);
-
-        var compra = new ComprasFactura
+        // Proveedor, compra y detalle se guardan juntos: si algo falla no queda una compra a medias.
+        var compra = await validacion.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
-            CodClave = claveAcceso,
-            CodClientes = cliente.Codcliente,
-            CodEmisor = modelo.CodEmisor is > 0 ? modelo.CodEmisor : null,
-            IdEmpresa = modelo.IdEmpresa is > 0 ? modelo.IdEmpresa : null,
-            IdSucursal = modelo.IdSucursal is > 0 ? modelo.IdSucursal : null,
-            FchAutorizacion = modelo.FechaEmision.Date,
-            NumFactura = numeroNormalizado,
-            NumAutorizacion = string.IsNullOrWhiteSpace(autorizacion) ? null : autorizacion,
-            CodDocumento = "01",
-            Subtotal = modelo.Subtotal,
-            Subtotal0 = modelo.Detalles.Where(x => x.Tarifa == 0).Sum(x => x.Base),
-            Subtotal5 = subtotal5,
-            Subtotal8 = subtotal8,
-            Subtotal12 = subtotal12,
-            Descuentos = modelo.Detalles.Sum(x => x.Descuento),
-            Iva = modelo.Iva,
-            Iva5 = iva5,
-            Iva8 = iva8,
-            ValorTotal = total,
-            FechaVence = esCredito ? modelo.FechaEmision.Date.AddDays(Math.Max(modelo.PlazoCredito, 1)) : modelo.FechaEmision.Date,
-            Usuario = idUsuario,
-            Autorizado = "1",
-            EsDeducible = modelo.EsDeducible,
-            Mensaje = string.IsNullOrWhiteSpace(modelo.Observacion)
-                ? "Factura de compra registrada en e-ForVets."
-                : modelo.Observacion.Trim(),
-            Serie = serieDigitos,
-            TipoPago = esCredito ? "20" : (string.IsNullOrWhiteSpace(modelo.FormaPago) ? "20" : modelo.FormaPago),
-            TiempoCredito = esCredito ? Math.Max(modelo.PlazoCredito, 1) : 0,
-            Estado = true,
-            TipoDocumento = "COM",
-            EstadoEnvioSRI = string.IsNullOrWhiteSpace(modelo.ClaveAcceso) ? "NO APLICA" : "RECIBIDO",
-            FechaRegistro = DateTime.Now,
-            ValorApagar = esCredito ? total : 0m,
-            EstadoPago = esCredito ? "PENDIENTE" : "PAGADO",
-            FechaCancelado = esCredito ? null : DateOnly.FromDateTime(DateTime.Today),
-            Contabilizado = false,
-            Inventario = false,
-            TieneRetencion = false
-        };
+            await using var context = await _dbFactory.CreateDbContextAsync();
+            await using var transaccion = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+            var cliente = await AsegurarProveedorYClienteAsync(context, idUsuario, ruc, modelo);
 
-        context.ComprasFacturas.Add(compra);
-        await context.SaveChangesAsync();
+            var duplicada = await context.ComprasFacturas.AnyAsync(x =>
+                x.Usuario == idUsuario &&
+                x.CodDocumento == "01" &&
+                (x.TipoDocumento == "COM" || x.TipoDocumento == "COMPRA") &&
+                x.Serie == serieDigitos &&
+                x.NumFactura == numeroNormalizado &&
+                x.CodClientes == cliente.Codcliente &&
+                x.Estado == true);
+            if (duplicada)
+                throw new InvalidOperationException($"La factura {serieDigitos[..3]}-{serieDigitos[3..]}-{numeroNormalizado} ya está registrada para este proveedor.");
 
-        foreach (var detalle in modelo.Detalles)
-        {
-            context.ComprasDetalleFac.Add(new ComprasDetalleFac
+            var claveAcceso = !string.IsNullOrWhiteSpace(modelo.ClaveAcceso)
+                ? modelo.ClaveAcceso.Trim()
+                : $"MANUAL-COMPRA-{Guid.NewGuid():N}";
+
+            var total = modelo.Total;
+            var esCredito = modelo.EsCredito;
+            var subtotal5 = modelo.Detalles.Where(x => x.Tarifa == 5).Sum(x => x.Base);
+            var subtotal8 = modelo.Detalles.Where(x => x.Tarifa == 8).Sum(x => x.Base);
+            var subtotal12 = modelo.Detalles.Where(x => x.Tarifa is 12 or 15).Sum(x => x.Base);
+            var iva5 = modelo.Detalles.Where(x => x.Tarifa == 5).Sum(x => x.Iva);
+            var iva8 = modelo.Detalles.Where(x => x.Tarifa == 8).Sum(x => x.Iva);
+
+            var nueva = new ComprasFactura
             {
-                CodFactura = compra.CodFactura,
-                CodProducto = 0,
-                CodPrincipal = detalle.Codigo.Trim(),
-                CantProducto = detalle.Cantidad,
-                DescripProducto = detalle.Descripcion.Trim(),
-                PrecioProducto = detalle.PrecioUnitario,
-                Descuento = detalle.Descuento,
-                ValorTProducto = detalle.Base,
-                ValorIVA = detalle.Iva,
-                ValorTotal = detalle.Base + detalle.Iva,
-                CodImp = 2,
-                PorImp = (int)detalle.Tarifa,
-                Tarifa = (int)detalle.Tarifa,
-                Inventariado = false,
-                Observacion = string.IsNullOrWhiteSpace(detalle.Detalle) ? "Factura de compra" : detalle.Detalle.Trim()
-            });
-        }
+                CodClave = claveAcceso,
+                CodClientes = cliente.Codcliente,
+                CodEmisor = modelo.CodEmisor is > 0 ? modelo.CodEmisor : null,
+                IdEmpresa = modelo.IdEmpresa is > 0 ? modelo.IdEmpresa : null,
+                IdSucursal = modelo.IdSucursal is > 0 ? modelo.IdSucursal : null,
+                FchAutorizacion = modelo.FechaEmision.Date,
+                NumFactura = numeroNormalizado,
+                NumAutorizacion = string.IsNullOrWhiteSpace(autorizacion) ? null : autorizacion,
+                CodDocumento = "01",
+                Subtotal = modelo.Subtotal,
+                Subtotal0 = modelo.Detalles.Where(x => x.Tarifa == 0).Sum(x => x.Base),
+                Subtotal5 = subtotal5,
+                Subtotal8 = subtotal8,
+                Subtotal12 = subtotal12,
+                Descuentos = modelo.Detalles.Sum(x => x.Descuento),
+                Iva = modelo.Iva,
+                Iva5 = iva5,
+                Iva8 = iva8,
+                ValorTotal = total,
+                FechaVence = esCredito ? modelo.FechaEmision.Date.AddDays(Math.Max(modelo.PlazoCredito, 1)) : modelo.FechaEmision.Date,
+                Usuario = idUsuario,
+                Autorizado = "1",
+                EsDeducible = modelo.EsDeducible,
+                Mensaje = string.IsNullOrWhiteSpace(modelo.Observacion)
+                    ? "Factura de compra registrada en e-ForVets."
+                    : modelo.Observacion.Trim(),
+                Serie = serieDigitos,
+                TipoPago = esCredito ? "20" : (string.IsNullOrWhiteSpace(modelo.FormaPago) ? "20" : modelo.FormaPago),
+                TiempoCredito = esCredito ? Math.Max(modelo.PlazoCredito, 1) : 0,
+                Estado = true,
+                TipoDocumento = "COM",
+                EstadoEnvioSRI = string.IsNullOrWhiteSpace(modelo.ClaveAcceso) ? "NO APLICA" : "RECIBIDO",
+                FechaRegistro = DateTime.Now,
+                ValorApagar = esCredito ? total : 0m,
+                EstadoPago = esCredito ? "PENDIENTE" : "PAGADO",
+                FechaCancelado = esCredito ? null : DateOnly.FromDateTime(DateTime.Today),
+                Contabilizado = false,
+                Inventario = false,
+                TieneRetencion = false
+            };
 
-        await context.SaveChangesAsync();
+            context.ComprasFacturas.Add(nueva);
+            await context.SaveChangesAsync();
+
+            foreach (var detalle in modelo.Detalles)
+            {
+                context.ComprasDetalleFac.Add(new ComprasDetalleFac
+                {
+                    CodFactura = nueva.CodFactura,
+                    CodProducto = 0,
+                    CodPrincipal = detalle.Codigo.Trim(),
+                    CantProducto = detalle.Cantidad,
+                    DescripProducto = detalle.Descripcion.Trim(),
+                    PrecioProducto = detalle.PrecioUnitario,
+                    Descuento = detalle.Descuento,
+                    ValorTProducto = detalle.Base,
+                    ValorIVA = detalle.Iva,
+                    ValorTotal = detalle.Base + detalle.Iva,
+                    CodImp = 2,
+                    PorImp = (int)detalle.Tarifa,
+                    Tarifa = (int)detalle.Tarifa,
+                    Inventariado = false,
+                    Observacion = string.IsNullOrWhiteSpace(detalle.Detalle) ? "Factura de compra" : detalle.Detalle.Trim()
+                });
+            }
+
+            await context.SaveChangesAsync();
+            await transaccion.CommitAsync();
+            return nueva;
+        });
 
         if (_contabilidadService is not null)
         {
@@ -472,6 +481,65 @@ public sealed class FacturaCompraManualService
         }
 
         return compra.CodFactura;
+    }
+
+    /// <summary>
+    /// Compra activa de la empresa que ya tiene esta factura de proveedor, aunque la haya registrado otro usuario.
+    /// Las anuladas no cuentan, para poder volver a registrarlas.
+    /// </summary>
+    public Task<int?> BuscarFacturaXmlRegistradaAsync(int idUsuario, CompraXmlPreviewDto preview) =>
+        BuscarFacturaRegistradaAsync(idUsuario, preview.ClaveAcceso, preview.RucProveedor, preview.Serie, preview.Secuencial);
+
+    private async Task<int?> BuscarFacturaRegistradaAsync(int idUsuario, string? claveAcceso, string? rucProveedor, string? serie, string? numero)
+    {
+        var tenant = await _tenantService.GetContextAsync(idUsuario);
+        var ruc = SoloDigitos(rucProveedor);
+        var serieDigitos = SoloDigitos(serie);
+        var numeroNormalizado = SoloDigitos(numero).PadLeft(9, '0');
+        var clave = (claveAcceso ?? "").Trim();
+
+        await using var context = await _dbFactory.CreateDbContextAsync();
+        return await context.ComprasFacturas.AsNoTracking()
+            .Where(x => x.Estado == true && x.CodDocumento == "01" &&
+                (x.TipoDocumento == "COM" || x.TipoDocumento == "COMPRA") &&
+                (x.IdEmpresa == tenant.IdEmpresa || (x.IdEmpresa == null && x.Usuario == idUsuario)) &&
+                ((clave != "" && x.CodClave == clave) ||
+                 (x.Serie == serieDigitos && x.NumFactura == numeroNormalizado &&
+                  context.Clientes.Any(c => c.Codcliente == x.CodClientes && c.Numeroidentificacion == ruc))))
+            .OrderBy(x => x.CodFactura)
+            .Select(x => (int?)x.CodFactura)
+            .FirstOrDefaultAsync();
+    }
+
+    /// <summary>
+    /// Guarda la factura de un XML revisado en el formulario con su número y clave reales,
+    /// igual que la importación de varias facturas.
+    /// </summary>
+    public async Task<int> GuardarDesdeXmlAsync(int idUsuario, FacturaCompraManualVM modelo, bool registrarProveedor = false)
+    {
+        if (!modelo.EsDeducible.HasValue)
+            throw new InvalidOperationException("Selecciona si la factura de compra es deducible.");
+
+        var ruc = SoloDigitos(modelo.RucProveedor);
+        var clave = SoloDigitos(modelo.ClaveAcceso);
+        // La clave de acceso lleva el RUC de quien emitió la factura.
+        if (clave.Length == 49 && clave.Substring(10, 13) != ruc)
+            throw new InvalidOperationException("El proveedor no es el que emitió el XML. Para registrar otra factura usa \"Limpiar pantalla\".");
+
+        if (await BuscarFacturaRegistradaAsync(idUsuario, modelo.ClaveAcceso, ruc, modelo.Serie, modelo.NumeroFactura) is { } registrada)
+            throw new InvalidOperationException($"Esta factura ya está registrada como la compra #{registrada}.");
+
+        var tenant = await _tenantService.GetContextAsync(idUsuario);
+        await using (var context = await _dbFactory.CreateDbContextAsync())
+        {
+            var proveedor = await BuscarProveedorPorRucAsync(context, idUsuario, tenant.IdEmpresa, ruc);
+            if (proveedor is not null && proveedor.estado != true)
+                throw new InvalidOperationException("El proveedor está inactivo. Actívalo en el catálogo de proveedores.");
+            if (proveedor is null && !registrarProveedor)
+                throw new ProveedorCompraNoRegistradoException();
+        }
+
+        return await GuardarFacturaEContaxAsync(idUsuario, modelo);
     }
 
     public async Task<(int CodFactura, bool Duplicada)> ImportarFacturaXmlEContaxAsync(
@@ -498,19 +566,8 @@ public sealed class FacturaCompraManualService
         if (serieDigitos.Length != 6 || numeroNormalizado.Length > 9)
             throw new InvalidOperationException("La serie o número de factura del XML no tiene el formato esperado.");
 
-        await using var context = await _dbFactory.CreateDbContextAsync();
-
-        if (!string.IsNullOrWhiteSpace(preview.ClaveAcceso))
-        {
-            var existentePorClave = await context.ComprasFacturas.AsNoTracking()
-                .FirstOrDefaultAsync(x =>
-                    x.Usuario == idUsuario &&
-                    x.CodDocumento == "01" &&
-                    x.CodClave == preview.ClaveAcceso &&
-                    x.Estado == true);
-            if (existentePorClave != null)
-                return (existentePorClave.CodFactura, true);
-        }
+        if (await BuscarFacturaXmlRegistradaAsync(idUsuario, preview) is { } registrada)
+            return (registrada, true);
 
         var vm = new FacturaCompraManualVM
         {
@@ -551,24 +608,6 @@ public sealed class FacturaCompraManualService
                 })
                 .ToList()
         };
-
-        var existentePorNumero = await context.ComprasFacturas.AsNoTracking()
-            .Where(x =>
-                x.Usuario == idUsuario &&
-                x.CodDocumento == "01" &&
-                (x.TipoDocumento == "COM" || x.TipoDocumento == "COMPRA") &&
-                x.Serie == serieDigitos &&
-                x.NumFactura == numeroNormalizado &&
-                x.Estado == true)
-            .Join(
-                context.Clientes.AsNoTracking().Where(c => c.Numeroidentificacion == ruc),
-                c => c.CodClientes,
-                cl => cl.Codcliente,
-                (c, _) => c.CodFactura)
-            .FirstOrDefaultAsync();
-
-        if (existentePorNumero > 0)
-            return (existentePorNumero, true);
 
         var codFactura = await GuardarFacturaEContaxAsync(idUsuario, vm);
         return (codFactura, false);

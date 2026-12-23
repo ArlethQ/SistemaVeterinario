@@ -6,7 +6,7 @@ namespace Simetric.Services;
 
 public static class AlcanceCuentaVeterinaria
 {
-    private const int BaseUsuario = 1_000_000;
+    internal const int BaseUsuario = 1_000_000;
 
     internal static async Task<int> ObtenerEmpresaDocumentosAsync(AppDbContext context, int usuario)
     {

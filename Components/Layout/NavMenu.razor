@@ -392,7 +392,7 @@
                 @if (TieneAlguno("contabilidad/cuentas-por-cobrar", "contabilidad/cuentas-por-pagar", "contabilidad/cuentas-por-pagar/registrar", "contabilidad/cuentas-por-pagar/estado-cuenta", "contabilidad/clientes"))
                 {
                     <details>
-                        <summary><span class="menu-icon" aria-hidden="true"><i class="bi bi-wallet2"></i></span><span>Cartera</span><i>⌄</i></summary>
+                        <summary><MenuIcon Name="bi-wallet2" /><span>Cartera</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                         <div class="submenu">
                             @if (TienePermiso("contabilidad/cuentas-por-cobrar"))
                             {

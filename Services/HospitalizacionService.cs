@@ -1908,7 +1908,8 @@ public partial class HospitalizacionService : IHospitalizacionService
                 )
             )
               AND ISNULL(o.ordenAten_estado, 'A') <> 'I'
-              AND ISNULL(o.cierrehospi, 'N') <> 'S'
+              -- Con la ficha cerrada sigue en la bandeja hasta que se le dé el alta, que desactiva el ingreso.
+              AND (ISNULL(o.cierrehospi, 'N') <> 'S' OR ing.estado = 'A')
               AND (o.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})
                    OR EXISTS (SELECT 1 FROM dbo.vt_localidades l WHERE l.loc_id = o.ordenAten_idlocalidad AND l.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})))
               AND (@IdLocalidad IS NULL OR @IdLocalidad <= 0 OR o.ordenAten_idlocalidad = @IdLocalidad)
