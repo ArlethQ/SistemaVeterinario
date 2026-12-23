@@ -112,7 +112,7 @@ namespace Simetric.Data
         public DbSet<EContaxProductoSucursal> EContaxProductosSucursales { get; set; }
         public DbSet<EContaxProductoProveedor> EContaxProductosProveedores { get; set; }
         public DbSet<ServicioPrecioEmpresa> ServiciosPreciosEmpresa => Set<ServicioPrecioEmpresa>();
-        public DbSet<CompraExamenExterno> ComprasExamenesExternos => Set<CompraExamenExterno>();
+        public DbSet<CompraExamenLinea> ComprasExamenesLineas => Set<CompraExamenLinea>();
         public DbSet<EContaxOrdenCompra> EContaxOrdenesCompra { get; set; }
         public DbSet<EContaxOrdenCompraDetalle> EContaxOrdenesCompraDetalles { get; set; }
         public DbSet<EContaxOrdenCompraEstadoHistorial> EContaxOrdenesCompraHistorial { get; set; }

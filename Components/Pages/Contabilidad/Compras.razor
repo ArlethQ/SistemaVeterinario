@@ -192,7 +192,7 @@
                                         var ganancia = examenes.Vendido - examenes.CostoReal;
                                         <small class="d-block fw-semibold @(ganancia < 0 ? "text-danger" : "text-success")"
                                                title="@($"Cobrado al cliente ${examenes.Vendido:N2} · costo estimado ${examenes.CostoEstimado:N2} · costo real ${examenes.CostoReal:N2}")">
-                                            @examenes.Cantidad examen(es) · @(ganancia < 0 ? "Pérdida" : "Ganancia") $@Math.Abs(ganancia).ToString("N2")
+                                            @examenes.Cantidad.ToString("0.##") examen(es) · @(ganancia < 0 ? "Pérdida" : "Ganancia") $@Math.Abs(ganancia).ToString("N2")
                                         </small>
                                     }
                                 </td>

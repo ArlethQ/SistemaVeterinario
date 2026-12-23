@@ -259,7 +259,7 @@
         <div class="purchase-hero-copy">
             <div class="purchase-hero-icon purchase-hero-icon-reception"><i class="ri-inbox-archive-line"></i></div>
             <div>
-                <span class="purchase-eyebrow">ABASTECIMIENTO · e-ForVets · <strong class="text-primary">SUCURSAL: @NombreSucursalActiva.ToUpperInvariant()</strong></span>
+                <span class="purchase-eyebrow">ABASTECIMIENTO · <HosvetKardex.Web.Components.Shared.NombreClinica /> · <strong class="text-primary">SUCURSAL: @NombreSucursalActiva.ToUpperInvariant()</strong></span>
                 <h1>Recepciones de compra</h1>
                 <p>Registra lo recibido, homologa facturas a tus productos y asigna las facturas de laboratorio a los exámenes que cobran.</p>
             </div>
@@ -397,7 +397,7 @@
                                     {
                                         var ganancia = examenes.Vendido - examenes.CostoReal;
                                         <small class="d-block @(ganancia < 0 ? "text-danger" : "text-success")">
-                                            @examenes.Cantidad examen(es) · @(ganancia < 0 ? "Pérdida" : "Ganancia") $@Math.Abs(ganancia).ToString("N2")
+                                            @examenes.Cantidad.ToString("0.##") examen(es) · @(ganancia < 0 ? "Pérdida" : "Ganancia") $@Math.Abs(ganancia).ToString("N2")
                                         </small>
                                     }
                                 </td>
@@ -418,7 +418,7 @@
                                                 <button class="purchase-table-btn is-primary" type="button" @onclick="() => AbrirHomologacionAsync(pendiente)">Homologar e ingresar</button>
                                             }
                                             <button class="purchase-table-btn is-primary" type="button"
-                                                    title="Factura de un laboratorio externo: marca qué exámenes te está cobrando"
+                                                    title="Factura de un laboratorio externo: une cada producto con los exámenes que te está cobrando"
                                                     @onclick="() => compraExamenes = pendiente">
                                                 <i class="bi bi-eyedropper"></i><span>@(resumenExamenes.ContainsKey(pendiente.CodFactura) ? "Ver exámenes" : "Es de laboratorio")</span>
                                             </button>
@@ -1373,7 +1373,9 @@
     {
         bodegaGeneralHomologacionId = bodegasSucursal.FirstOrDefault()?.IdBodega ?? 0;
 
-        lineasHomologacion = compra.Detalles.Select(d =>
+        // Lo que ya se unió con exámenes de laboratorio no es mercadería.
+        var deLaboratorio = resumenExamenes.GetValueOrDefault(compra.CodFactura)?.LineasUnidas ?? [];
+        lineasHomologacion = compra.Detalles.Where(d => !deLaboratorio.Contains(d.CodLinea)).Select(d =>
         {
             var match = productosInventario.FirstOrDefault(p =>
                 d.CodProductoActual > 0 && p.CodigoProducto == d.CodProductoActual)

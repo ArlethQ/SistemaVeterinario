@@ -3112,7 +3112,8 @@
             }
             AsegurarFilaVaciaDetalle();
             CalcularTotalesFactura();
-            mensajeOrdenFactura = $"Se cargaron {pendientesMostrador.Count} producto(s) desde Farmacia / Mostrador.";
+            var avisoOrden = ordenFactura is null && OrdenIdFactura is > 0 ? $" {mensajeOrdenFactura}" : "";
+            mensajeOrdenFactura = $"Se cargaron {pendientesMostrador.Count} producto(s) desde Farmacia / Mostrador.{avisoOrden}";
         }
     }
 
@@ -3183,9 +3184,11 @@
             if (revision != revisionBusquedaOrdenFactura)
                 return;
 
-            ordenesFactura = encontradas;
+            ordenesFactura = encontradas.Where(o => !o.PendienteAlta).ToList();
             if (encontradas.Count == 0)
                 mensajeOrdenFactura = "No se encontraron órdenes con anamnesis o procedimiento finalizado.";
+            else if (ordenesFactura.Count == 0)
+                mensajeOrdenFactura = await MensajeSinAltaAsync(encontradas[0]);
         }
         catch (Exception ex)
         {
@@ -3238,12 +3241,21 @@
         mensajeOrdenFactura = $"Cita agendada para el {cita.CiFecha:dd/MM/yyyy} a las {cita.CiHora}.";
     }
 
+    private async Task<string> MensajeSinAltaAsync(OrdenProformaResumenDto orden) =>
+        $"La orden #{await Folios.MostrarAsync("ORDEN", orden.IdOrden)} de {orden.MascotaNombre} sigue hospitalizada o en cirugía. " +
+        "Dale de alta en «Consentimientos y alta» para facturarla; mientras tanto puedes verla en pre-facturación.";
+
     private async Task SeleccionarOrdenFacturaAsync(OrdenProformaResumenDto orden)
     {
         QuitarOrdenFactura();
+        if (orden.PendienteAlta)
+        {
+            mensajeOrdenFactura = await MensajeSinAltaAsync(orden);
+            return;
+        }
         ordenFactura = orden;
         ordenesFactura = [];
-        textoBusquedaOrdenFactura = $"#{orden.IdOrden}";
+        textoBusquedaOrdenFactura = $"#{await Folios.MostrarAsync("ORDEN", orden.IdOrden)}";
         cargandoOrdenFactura = true;
         try
         {
@@ -5385,9 +5397,11 @@
                 if (string.Equals(cliente.Numeroidentificacion?.Trim(), identFiltro, StringComparison.OrdinalIgnoreCase) &&
                     ordenFactura is null)
                 {
-                    ordenesFactura = ordenesCliente;
-                    mensajeOrdenFactura = ordenesCliente.Count > 0
-                        ? $"Se encontraron {ordenesCliente.Count} orden(es) veterinaria(s) para este cliente. Elige una para cargar sus rubros."
+                    ordenesFactura = ordenesCliente.Where(o => !o.PendienteAlta).ToList();
+                    mensajeOrdenFactura = ordenesFactura.Count > 0
+                        ? $"Se encontraron {ordenesFactura.Count} orden(es) veterinaria(s) para este cliente. Elige una para cargar sus rubros."
+                        : ordenesCliente.Count > 0
+                        ? await MensajeSinAltaAsync(ordenesCliente[0])
                         : "Este cliente no tiene órdenes veterinarias disponibles en la sucursal.";
                 }
             }

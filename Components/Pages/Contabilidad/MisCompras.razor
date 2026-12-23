@@ -61,19 +61,19 @@
         <div class="card border-0 shadow-sm">
             <div class="card-body">
                 <div class="row g-2 mb-3">
-                    <div class="col-md-8"><input class="form-control" @bind="busqueda" @bind:event="oninput" placeholder="Buscar por proveedor, identificación o documento interno..." /></div>
+                    <div class="col-md-8"><input class="form-control" @bind="busqueda" @bind:event="oninput" placeholder="Buscar por proveedor, identificación o número de documento..." /></div>
                     <div class="col-md-4"><select class="form-select" @bind="filtroEstado"><option value="TODAS">Todas</option><option value="ACTIVA">Activas</option><option value="ANULADA">Anuladas</option></select></div>
                 </div>
 
                 @if (!ComprasFiltradas.Any())
                 {
-                    <div class="text-center text-muted py-5">No existen compras manuales con los filtros seleccionados.</div>
+                    <div class="text-center text-muted py-5">No existen compras con los filtros seleccionados.</div>
                 }
                 else
                 {
                     <div class="table-responsive">
                         <table class="table align-middle">
-                            <thead><tr><th>Documento interno</th><th>Proveedor</th><th>Emisión</th><th>Pago</th><th class="text-end">Total</th><th class="text-end">Saldo</th><th>Estado</th><th></th></tr></thead>
+                            <thead><tr><th>Documento</th><th>Proveedor</th><th>Emisión</th><th>Pago</th><th class="text-end">Total</th><th class="text-end">Saldo</th><th>Estado</th><th></th></tr></thead>
                             <tbody>
                                 @foreach (var compra in ComprasFiltradas)
                                 {
@@ -157,7 +157,7 @@
         error = "";
         try
         {
-            compras = await FacturaCompraService.ListarAsync(
+            compras = await FacturaCompraService.ListarComprasEContaxAsync(
                 currentUserId,
                 sucursalId: Session.Localidad > 0 ? Session.Localidad : null);
             if (seleccionadoId.HasValue && !compras.Any(x => x.IdFactura == seleccionadoId.Value))
@@ -187,7 +187,7 @@
         error = "";
         try
         {
-            seleccionada = await FacturaCompraService.ObtenerAsync(currentUserId, idFactura);
+            seleccionada = await FacturaCompraService.ObtenerCompraEContaxAsync(currentUserId, idFactura);
             if (seleccionada == null)
                 error = "La compra ya no está disponible.";
         }
@@ -217,7 +217,7 @@
         error = "";
         try
         {
-            if (!await FacturaCompraService.AnularAsync(currentUserId, compra.IdFactura))
+            if (!await FacturaCompraService.AnularCompraEContaxAsync(currentUserId, compra.IdFactura))
             {
                 await AlertService.ShowErrorAsync("La compra no está disponible o ya fue anulada.");
                 return;
