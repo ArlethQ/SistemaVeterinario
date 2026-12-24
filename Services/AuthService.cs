@@ -652,7 +652,7 @@ public class AuthService : IAuthService
                          (6, 'Consulta e historia'), (8, 'Laboratorio e imagen'),
                          (9, 'Facturación'), (10, 'Contabilidad'),
                          (11, 'Configuración clínica'), (12, 'Seguridad'), (13, 'Enfermería'),
-                         (14, 'Organización')) grupos(Sec, Descripcion)
+                         (14, 'Organización'), (16, 'Petshop'), (17, 'Peluquería')) grupos(Sec, Descripcion)
             WHERE NOT EXISTS (SELECT 1 FROM vt_menuDinamico m
                               WHERE m.secNuevoMenu = grupos.Sec AND ISNULL(LTRIM(RTRIM(m.url)), '') = '');
 
@@ -798,7 +798,12 @@ public class AuthService : IAuthService
                 (1205, 'Bitácora de auditoría', 12, 'administracion/bitacora'),
                 (1206, 'Reportes internos', 12, 'reportes/tiempos-internos'),
                 (1401, 'Pisos y consultorios', 14, 'programacion/consultorios'),
-                (1402, 'Jaulas', 14, 'programacion/jaulas');
+                (1402, 'Jaulas', 14, 'programacion/jaulas'),
+                (1601, 'Pedidos Petshop', 16, 'petshop/pedidos'),
+                (1602, 'Catálogo de productos', 16, 'petshop/catalogo'),
+                (1603, 'Configuración de tienda', 16, 'petshop/configuracion'),
+                (1701, 'Agenda de peluquería', 17, 'peluqueria/citas'),
+                (1702, 'Órdenes de peluquería', 17, 'peluqueria/ordenes');
 
             -- Migrar permiso heredado de Hoja de anestesia a Monitorización de operación y deshabilitar Pre-anestesia
             UPDATE vt_menuDinamico
@@ -919,6 +924,7 @@ public class AuthService : IAuthService
                                  WHEN tipuser_numero = 2 THEN 1 
                                  WHEN tipuser_numero = 11 OR UPPER(tipuser_descripcion) LIKE '%AUXILIAR%' OR UPPER(tipuser_descripcion) LIKE '%ENFERMER%' THEN 2 
                                  WHEN UPPER(tipuser_descripcion) LIKE '%CAJER%' OR UPPER(RTRIM(tipuser_descripcion)) = 'CAJA' THEN 3 
+                                 WHEN tipuser_numero = 15 OR UPPER(tipuser_descripcion) LIKE '%PELUQUER%' OR UPPER(tipuser_descripcion) LIKE '%GROOM%' THEN 3
                                  ELSE 4 
                              END, tipuser_numero, tipuser_descripcion";
         try { return (await _sql.QueryAsync<RolUsuarioModel>(sql, new { Actor = _session.IdUser, EmpresaRolesHistoricos })).ToList(); }
@@ -994,14 +1000,16 @@ public class AuthService : IAuthService
     private const int EmpresaRolesHistoricos = 1_000_001;
 
     private const string RolPredeterminadoSql = """
-        (ISNULL(r.tipuser_es_superadmin, 0) = 1 OR r.tipuser_numero IN (1, 2, 4, 11, 12, 14)
+        (ISNULL(r.tipuser_es_superadmin, 0) = 1 OR r.tipuser_numero IN (1, 2, 4, 11, 12, 14, 15)
          OR (r.idEmpresa IS NULL AND (
          UPPER(r.tipuser_descripcion) LIKE '%CAJER%'
          OR UPPER(RTRIM(r.tipuser_descripcion)) = 'CAJA'
          OR UPPER(r.tipuser_descripcion) LIKE '%CONTADOR%'
          OR UPPER(r.tipuser_descripcion) LIKE '%AUXILIAR%'
          OR UPPER(r.tipuser_descripcion) LIKE '%ENFERMER%'
-         OR UPPER(r.tipuser_descripcion) LIKE '%RECEP%')))
+         OR UPPER(r.tipuser_descripcion) LIKE '%RECEP%'
+         OR UPPER(r.tipuser_descripcion) LIKE '%PELUQUER%'
+         OR UPPER(r.tipuser_descripcion) LIKE '%GROOM%')))
         """;
 
     private const string RolDisponibleEmpresa = """
@@ -2031,6 +2039,11 @@ public class AuthService : IAuthService
         AddItem("Pedidos Petshop", "petshop/pedidos", "0");
         AddItem("Catálogo de productos", "petshop/catalogo", "0");
         AddItem("Configuración de tienda", "petshop/configuracion", "0");
+
+        // Peluquería (módulo opcional)
+        AddItem("PELUQUERÍA", "seccion", "0");
+        AddItem("Agenda de peluquería", "peluqueria/citas", "0");
+        AddItem("Órdenes de peluquería", "peluqueria/ordenes", "0");
 
         // Administración: Facturación
         AddItem("ADMINISTRACIÓN", "seccion", "0");

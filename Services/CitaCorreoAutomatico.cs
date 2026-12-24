@@ -62,6 +62,30 @@ internal static class CitaCorreoAutomatico
               AND q.FechaCita=fecha.FechaCita AND q.Tipo=envio.Tipo AND q.Estado<>'Cancelado');
         """;
 
+    // Aviso de cancelación. ActivaSql va antes de cancelar y CancelarSql después, en la misma transacción.
+    // Usa su propio estado de espera: 'Programado' se descarta solo cuando la cita deja de estar vigente.
+    internal const string ActivaSql = """
+        DECLARE @CitaActiva bit=CASE WHEN EXISTS(SELECT 1 FROM dbo.vt_citas WHERE ci_id=@IdCita
+            AND ISNULL(ci_estado,'A')='A' AND ISNULL(ci_estadocita,'N') IN ('N','C')) THEN 1 ELSE 0 END;
+        """;
+
+    internal static string CancelarSql => $"""
+        DECLARE @AhoraCorreo datetime2(0)=DATEADD(hour,-5,SYSUTCDATETIME());
+        UPDATE dbo.vt_cita_correo SET Estado='Cancelado' WHERE IdCita=@IdCita AND Estado='Programado';
+        IF @CitaActiva=1
+        INSERT dbo.vt_cita_correo(IdCita,idEmpresa,idLocalidad,idSucursal,Nhcl,IdTutor,FechaCita,Tipo,FechaEnvio,Estado)
+        SELECT c.ci_id,l.idEmpresa,l.loc_id,l.idSucursal,p.mas_nhcl,t.pa_codigo,fecha.FechaCita,'Cancelacion',@AhoraCorreo,'Por avisar'
+        FROM dbo.vt_citas c
+        JOIN dbo.vt_localidades l ON l.loc_id=c.ci_localidad AND l.idEmpresa=c.idEmpresa AND ISNULL(l.loc_estado,'A')='A'
+        JOIN dbo.EMPRESA e ON e.idEmpresa=l.idEmpresa AND e.estado=1
+        JOIN dbo.SUCURSAL s ON s.idEmpresa=l.idEmpresa AND s.idSucursal=l.idSucursal AND s.estado=1
+        JOIN dbo.vt_pacientes p ON p.mas_nhcl=c.ci_nhcl AND (p.idEmpresa=l.idEmpresa OR p.idEmpresa IS NULL)
+        JOIN dbo.vt_clientes t ON t.pa_codigo=p.mas_idcliente AND t.idEmpresa=l.idEmpresa AND ISNULL(t.pa_estado,'A')='A'
+        CROSS APPLY (VALUES ({FechaCitaSql})) fecha(FechaCita)
+        WHERE c.ci_id=@IdCita AND c.ci_estado='I' AND fecha.FechaCita>@AhoraCorreo
+          AND UPPER(CONVERT(varchar(10),ISNULL(p.fallecido,0))) NOT IN ('1','TRUE','S');
+        """;
+
     private sealed class Pendiente
     {
         public long Id { get; set; }
@@ -83,6 +107,13 @@ internal static class CitaCorreoAutomatico
         AND {FechaCitaSql}=q.FechaCita AND q.FechaCita>@Ahora
         """;
 
+    // El aviso de cancelación exige lo contrario: que la cita siga cancelada.
+    private static string CitaParaEnviarSql => $"""
+        ((q.Tipo<>'Cancelacion' AND {CitaVigenteSql})
+         OR (q.Tipo='Cancelacion' AND c.ci_id=q.IdCita AND c.idEmpresa=q.idEmpresa AND c.ci_nhcl=q.Nhcl
+             AND c.ci_estado='I' AND q.FechaCita>@Ahora))
+        """;
+
     internal static async Task ProcesarAsync(ISqlDataService db, IEmailService correo, ILogger logger, CancellationToken ct)
     {
         await AsegurarEsquemaAsync(db);
@@ -98,7 +129,7 @@ internal static class CitaCorreoAutomatico
             var p=await db.QueryFirstOrDefaultAsync<Pendiente>("""
                 ;WITH cola AS (
                     SELECT TOP 1 * FROM dbo.vt_cita_correo WITH(UPDLOCK,READPAST,READCOMMITTEDLOCK)
-                    WHERE Estado='Programado' AND FechaEnvio<=@Ahora ORDER BY FechaEnvio,Id)
+                    WHERE Estado IN ('Programado','Por avisar') AND FechaEnvio<=@Ahora ORDER BY FechaEnvio,Id)
                 UPDATE cola SET Estado='Enviando',IntentoUtc=SYSUTCDATETIME()
                 OUTPUT inserted.Id,inserted.Tipo,inserted.FechaCita;
                 """, new { Ahora=RecordatorioService.Ahora });
@@ -111,7 +142,7 @@ internal static class CitaCorreoAutomatico
                     SELECT RTRIM(ISNULL(t.pa_email,'')) Correo,
                            LTRIM(RTRIM(ISNULL(t.pa_nombres,'')+' '+ISNULL(t.pa_apellidos,''))) Tutor,
                            RTRIM(p.mas_nombre) Paciente,RTRIM(e.nombre) Empresa,RTRIM(l.loc_descripcion) Sucursal
-                    FROM dbo.vt_cita_correo q JOIN dbo.vt_citas c ON {CitaVigenteSql}
+                    FROM dbo.vt_cita_correo q JOIN dbo.vt_citas c ON {CitaParaEnviarSql}
                     JOIN dbo.EMPRESA e ON e.idEmpresa=q.idEmpresa AND e.estado=1
                     JOIN dbo.vt_localidades l ON l.loc_id=q.idLocalidad AND l.idEmpresa=q.idEmpresa AND l.idSucursal=q.idSucursal AND ISNULL(l.loc_estado,'A')='A'
                     JOIN dbo.SUCURSAL s ON s.idEmpresa=q.idEmpresa AND s.idSucursal=q.idSucursal AND s.estado=1
@@ -128,16 +159,19 @@ internal static class CitaCorreoAutomatico
                         empresa=WebUtility.HtmlEncode(d.Empresa), sede=WebUtility.HtmlEncode(d.Sucursal);
                     string fecha=p.FechaCita.ToString("dddd, dd 'de' MMMM 'de' yyyy",CultureInfo.GetCultureInfo("es-EC"));
                     string hora=p.FechaCita.ToString("HH:mm");
-                    bool confirmacion=p.Tipo=="Confirmacion";
-                    string asunto=confirmacion ? "Cita veterinaria agendada" : "Recordatorio de tu cita veterinaria";
-                    string titulo=confirmacion ? "Tu cita ha sido agendada" : "Te recordamos tu próxima cita";
+                    var (asunto,titulo,texto,cierre)=p.Tipo switch
+                    {
+                        "Cancelacion" => ("Cita veterinaria cancelada","Tu cita ha sido cancelada","Te informamos que se canceló la cita","Si deseas agendar otra cita, comunícate con tu veterinaria."),
+                        "Confirmacion" => ("Cita veterinaria agendada","Tu cita ha sido agendada","Hemos registrado una cita","Si necesitas cambiar la cita, comunícate con tu veterinaria."),
+                        _ => ("Recordatorio de tu cita veterinaria","Te recordamos tu próxima cita","Te esperamos en la cita programada","Si necesitas cambiar la cita, comunícate con tu veterinaria.")
+                    };
                     var html=$"""
                         <div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#18354f">
                           <div style="background:#07568c;color:#fff;padding:22px;border-radius:12px 12px 0 0"><strong>{empresa}</strong><h2 style="margin:10px 0 0">{titulo}</h2></div>
                           <div style="border:1px solid #dce8ef;padding:24px;border-radius:0 0 12px 12px">
-                            <p>Hola {tutor},</p><p>{(confirmacion ? "Hemos registrado una cita" : "Te esperamos en la cita programada")} para <strong>{mascota}</strong>.</p>
+                            <p>Hola {tutor},</p><p>{texto} para <strong>{mascota}</strong>.</p>
                             <p><strong>Fecha:</strong> {fecha}<br><strong>Hora:</strong> {hora} (Ecuador)<br><strong>Sucursal:</strong> {sede}</p>
-                            <p>Si necesitas cambiar la cita, comunícate con tu veterinaria.</p><p>Gracias por confiar en nosotros.</p>
+                            <p>{cierre}</p><p>Gracias por confiar en nosotros.</p>
                           </div>
                         </div>
                         """;

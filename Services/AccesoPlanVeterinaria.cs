@@ -42,6 +42,8 @@ public static class AccesoPlanVeterinaria
         if (plan.Nivel == 3 && clave == "hospitalizacion/fichas-complementarias") return true;
         if (clave == "petshop" || clave.StartsWith("petshop/", StringComparison.OrdinalIgnoreCase))
             return plan.Nivel == 3 || compra.Petshop;
+        if (clave == "peluqueria" || clave.StartsWith("peluqueria/", StringComparison.OrdinalIgnoreCase))
+            return plan.Nivel == 3 || compra.Peluqueria;
         if (plan.Nivel == 3 || compra.Contax)
             return clave == "contabilidad" || clave.StartsWith("contabilidad/") || clave.StartsWith("compras/") ||
                 clave is "farmacia" or "mi-caja" or "facturacion/configuracion/caja" or "facturacion/retenciones-generadas";

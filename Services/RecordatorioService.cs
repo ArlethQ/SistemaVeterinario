@@ -263,9 +263,9 @@ public sealed class RecordatorioService(ISqlDataService db, SessionStateService 
         await Consultar("Vacunación",permisos.Permite("seguimiento/clinico")?"seguimiento/clinico":"consulta/vacunas","""
             SELECT TOP 100 CONCAT('REC:V:',v.vacuna_id,':',CONVERT(char(10),v.vacuna_revacunacion,23)) Clave,
                 CONCAT(ISNULL(v.vacuna_tipo,'Vacunación'),' pendiente') Titulo,RTRIM(p.mas_nombre) Detalle,v.vacuna_revacunacion Fecha
-            FROM dbo.vt_vacunas v JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id=v.vacuna_orden AND o.ordenAten_nhcl=v.vacuna_nhcl
+            FROM dbo.vt_vacunas v LEFT JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id=v.vacuna_orden AND o.ordenAten_nhcl=v.vacuna_nhcl
             JOIN dbo.vt_pacientes p ON p.mas_nhcl=v.vacuna_nhcl AND (p.idEmpresa=@Empresa OR p.idEmpresa IS NULL) AND EXISTS(SELECT 1 FROM dbo.vt_clientes tutor WHERE tutor.pa_codigo=p.mas_idcliente AND tutor.idEmpresa=@Empresa)
-            WHERE o.ordenAten_idlocalidad=@Localidad AND (o.idEmpresa=@Empresa OR o.idEmpresa IS NULL)
+            WHERE ((o.ordenAten_idlocalidad=@Localidad AND (o.idEmpresa=@Empresa OR o.idEmpresa IS NULL)) OR (ISNULL(v.vacuna_orden,0)=0 AND v.idEmpresa=@Empresa))
              AND (@Medico=0 OR v.vacuna_iduser=@Usuario) AND ISNULL(v.vacuna_estado,'A')='A' AND UPPER(CONVERT(varchar(10),ISNULL(p.fallecido,0))) NOT IN ('1','TRUE','S')
              AND v.vacuna_revacunacion>=@Desde AND v.vacuna_revacunacion<@Hasta
              AND NOT EXISTS(SELECT 1 FROM dbo.vt_vacunas x WHERE x.vacuna_nhcl=v.vacuna_nhcl AND x.vacuna_idprod=v.vacuna_idprod

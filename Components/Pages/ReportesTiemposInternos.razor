@@ -213,6 +213,10 @@
                     @onclick='() => _tab = "ordenes"'>
                 <i class="bi bi-list-ul me-1"></i>Detalle por orden (@OrdenesFiltradas.Count)
             </button>
+            <button type="button" class="btn btn-sm @(_tab == "peluqueria" ? "btn-primary fw-bold" : "btn-outline-secondary bg-white")"
+                    @onclick='() => _tab = "peluqueria"'>
+                <i class="bi bi-scissors me-1"></i>Peluquería (@_datos.OrdenesPeluqueria.Count)
+            </button>
         </div>
 
         @if (_tab == "ordenes")
@@ -902,6 +906,69 @@
                                     </td>
                                 </tr>
                             }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+    @if (!_cargando && _tab == "peluqueria")
+    {
+        <div class="row g-2 mb-3">
+            <div class="col-6 col-md-3"><div class="card border-0 shadow-sm p-2 text-center"><div class="text-muted rti-sub">Espera promedio</div><div class="fw-bold fs-6 text-warning-emphasis">@FormatearDuracion(_datos.PromedioEsperaPeluqueria)</div></div></div>
+            <div class="col-6 col-md-3"><div class="card border-0 shadow-sm p-2 text-center"><div class="text-muted rti-sub">Baño promedio</div><div class="fw-bold fs-6 text-primary">@FormatearDuracion(_datos.PromedioBanoPeluqueria)</div></div></div>
+            <div class="col-6 col-md-3"><div class="card border-0 shadow-sm p-2 text-center"><div class="text-muted rti-sub">Corte/arreglo promedio</div><div class="fw-bold fs-6 text-info-emphasis">@FormatearDuracion(_datos.PromedioCortePeluqueria)</div></div></div>
+            <div class="col-6 col-md-3"><div class="card border-0 shadow-sm p-2 text-center"><div class="text-muted rti-sub">Atención total promedio</div><div class="fw-bold fs-6 text-success">@FormatearDuracion(_datos.PromedioTotalPeluqueria)</div></div></div>
+        </div>
+
+        <div class="card shadow-sm border-0 rti-card mb-3">
+            <div class="card-header bg-white py-2 px-3 fw-bold small">Rendimiento por peluquero / responsable (@_datos.RendimientoPeluqueria.Count)</div>
+            <div class="rti-table-wrap">
+                <table class="table table-hover align-middle rti-table">
+                    <thead class="table-light"><tr><th class="ps-2">Profesional</th><th class="text-center">Órdenes</th><th class="text-center">Finalizadas</th><th class="text-center">Prom. total</th><th class="text-center">Dev. espera</th><th class="text-end pe-2">Monto</th></tr></thead>
+                    <tbody>
+                        @if (_datos.RendimientoPeluqueria.Count == 0)
+                        {
+                            <tr><td colspan="6" class="text-center py-3 text-muted">Sin registros de peluquería en este rango.</td></tr>
+                        }
+                        else
+                        {
+                            @foreach (var rp in _datos.RendimientoPeluqueria)
+                            {
+                                <tr>
+                                    <td class="ps-2 fw-semibold">@rp.Profesional</td>
+                                    <td class="text-center">@rp.Ordenes</td>
+                                    <td class="text-center">@rp.Finalizadas</td>
+                                    <td class="text-center fw-bold text-primary">@FormatearDuracion(rp.PromedioTotal)</td>
+                                    <td class="text-center">@rp.VecesDevuelta</td>
+                                    <td class="text-end pe-2 fw-bold">$@rp.MontoTotal.ToString("0.00")</td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card shadow-sm border-0 rti-card">
+            <div class="card-header bg-white py-2 px-3 fw-bold small">Órdenes de Peluquería (@_datos.OrdenesPeluqueria.Count)</div>
+            <div class="rti-table-wrap">
+                <table class="table table-hover align-middle rti-table">
+                    <thead class="table-light"><tr><th class="ps-2">Folio</th><th>Mascota / Tutor</th><th>Responsable</th><th class="text-center">Espera</th><th class="text-center">Baño</th><th class="text-center">Corte</th><th class="text-center">Total</th><th class="text-center">Estado</th><th class="text-end pe-2">Valor</th></tr></thead>
+                    <tbody>
+                        @foreach (var op in _datos.OrdenesPeluqueria)
+                        {
+                            <tr>
+                                <td class="ps-2 fw-bold text-primary">@op.FolioTexto<div class="rti-sub text-muted">@op.FechaCreacion.ToString("dd/MM HH:mm")</div></td>
+                                <td><div class="fw-semibold">@op.Mascota</div><div class="rti-sub text-muted">@op.Propietario · @op.Localidad</div></td>
+                                <td>@op.Responsable</td>
+                                <td class="text-center">@FormatearDuracion(op.TiempoEspera)</td>
+                                <td class="text-center">@FormatearDuracion(op.TiempoBano)</td>
+                                <td class="text-center">@FormatearDuracion(op.TiempoCorte)</td>
+                                <td class="text-center fw-bold text-primary">@FormatearDuracion(op.TiempoTotal)</td>
+                                <td class="text-center"><span class="badge rti-badge-sm bg-light text-dark border">@PeluqueriaService.EtiquetaEstadoOrden(op.Estado)</span></td>
+                                <td class="text-end pe-2 fw-bold">$@op.Total.ToString("0.00")</td>
+                            </tr>
                         }
                     </tbody>
                 </table>

@@ -321,6 +321,7 @@ public sealed class EFactCatalogService(
         var usuario = UsuarioFacturacion;
         await using var db = await dbFactory.CreateDbContextAsync();
         await AsegurarCategoriaCirugiasAsync(db, (int)empresa, (int)usuario);
+        await AsegurarCategoriaPeluqueriaAsync(db, (int)empresa, (int)usuario);
         var categorias = await db.Productotipos.AsNoTracking()
             .Where(x => x.Estado != false &&
                 x.Idempresa == empresa &&
@@ -433,6 +434,91 @@ public sealed class EFactCatalogService(
             });
             await db.SaveChangesAsync();
         }
+    }
+
+    private static readonly string[] SubcategoriasPeluqueriaProtegidas =
+    [
+        "Baño",
+        "Corte",
+        "Uñas y oídos",
+        "Deslanado y cepillado",
+        "Spa e higiene",
+        "Paquetes completos",
+        "Extras y adicionales"
+    ];
+
+    public static bool EsCategoriaPeluqueria(string? descripcion)
+    {
+        var d = (descripcion ?? string.Empty).Trim();
+        return d.Equals("Peluquería", StringComparison.OrdinalIgnoreCase)
+            || d.Equals("Peluqueria", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task AsegurarCategoriaPeluqueriaAsync(AppDbContext db, int empresa, int usuario)
+    {
+        if (empresa <= 0) return;
+        var catPel = await db.Productotipos
+            .FirstOrDefaultAsync(t => t.Idempresa == empresa
+                && t.Descripcion != null
+                && (t.Descripcion == "Peluquería" || t.Descripcion == "Peluqueria"));
+
+        if (catPel is null)
+        {
+            catPel = new Productotipo
+            {
+                Descripcion = "Peluquería",
+                Perecible = false,
+                Estado = true,
+                Idempresa = empresa,
+                Idusuario = usuario > 0 ? usuario : null
+            };
+            db.Productotipos.Add(catPel);
+            await db.SaveChangesAsync();
+        }
+        else
+        {
+            bool cambios = false;
+            if (catPel.Perecible != false)
+            {
+                catPel.Perecible = false;
+                cambios = true;
+            }
+            if (catPel.Estado == false)
+            {
+                catPel.Estado = true;
+                cambios = true;
+            }
+            if (cambios)
+                await db.SaveChangesAsync();
+        }
+
+        var existentes = await db.Productosubtipos
+            .Where(s => s.Idtipoproducto == catPel.Idtipoproducto)
+            .ToListAsync();
+
+        bool cambiosSub = false;
+        foreach (var nombre in SubcategoriasPeluqueriaProtegidas)
+        {
+            var match = existentes.FirstOrDefault(e => CategoriasSistema.MismoNombre(e.Descripcion, nombre));
+            if (match is null)
+            {
+                db.Productosubtipos.Add(new Productosubtipo
+                {
+                    Idtipoproducto = catPel.Idtipoproducto,
+                    Descripcion = nombre,
+                    Estado = "A",
+                    Idusuario = catPel.Idusuario ?? (usuario > 0 ? usuario : null)
+                });
+                cambiosSub = true;
+            }
+            else if (match.Estado == "I")
+            {
+                match.Estado = "A";
+                cambiosSub = true;
+            }
+        }
+        if (cambiosSub)
+            await db.SaveChangesAsync();
     }
 
     private static readonly string[] SubcategoriasProcedimientosProtegidas =

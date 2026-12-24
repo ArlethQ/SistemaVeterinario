@@ -208,6 +208,14 @@
                             <i class="bi bi-file-medical me-1" aria-hidden="true"></i>Imagenología
                         </button>
                     }
+                    @if (GrupoPeluqueria is { } grupoPel && (Permisos.Permite("peluqueria") || Permisos.Permite("peluqueria/ordenes") || Permisos.Permite("peluqueria/citas")))
+                    {
+                        <button type="button" class="btn btn-sm @(FiltraGrupo(grupoPel) ? "btn-primary" : "btn-outline-primary")"
+                                aria-pressed="@(FiltraGrupo(grupoPel) ? "true" : "false")"
+                                @onclick="() => AlternarGrupo(grupoPel)" disabled="@_cargando">
+                            <i class="bi bi-scissors me-1" aria-hidden="true"></i>Peluquería
+                        </button>
+                    }
                 }
             </div>
             @if (_importandoExcel)
@@ -1126,6 +1134,7 @@
         }
     }
 
+    [SupplyParameterFromQuery(Name = "categoria")] public string? CategoriaInicial { get; set; }
     [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
 
     private bool PuedeEditarCatalogo => Session.TipoUser == 1;
@@ -1275,8 +1284,36 @@
         _grupos = await tGrupos;
         _subgrupos = await tSubgrupos;
         _tarifas = await tTarifas;
+        AplicarCategoriaInicialDesdeUrl();
         _paginaActual = Math.Clamp(_paginaActual, 1, TotalPaginas);
         Nuevo();
+    }
+
+    private string? _categoriaInicialAplicada;
+    private void AplicarCategoriaInicialDesdeUrl()
+    {
+        if (_seccion == "productos" || _tipo != "productos") return;
+        var catQuery = CategoriaInicial?.Trim();
+        if (string.IsNullOrWhiteSpace(catQuery))
+        {
+            _categoriaInicialAplicada = null;
+            return;
+        }
+        if (string.Equals(_categoriaInicialAplicada, catQuery, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        CatalogoOperativoDto? match = catQuery.ToLowerInvariant() switch
+        {
+            "peluqueria" or "peluquería" => GrupoPeluqueria,
+            "laboratorio" => GrupoLaboratorio,
+            "imagenologia" or "imagenología" or "imagen" => GrupoImagen,
+            _ => _grupos.FirstOrDefault(g => g.Descripcion.Equals(catQuery, StringComparison.OrdinalIgnoreCase))
+        };
+        if (match is not null)
+        {
+            _filtroGrupo = match.Id.ToString();
+            _categoriaInicialAplicada = catQuery;
+        }
     }
     private void Nuevo()
     {
@@ -1350,6 +1387,7 @@
 
     private CatalogoOperativoDto? GrupoLaboratorio => GrupoDeServicios(EFactCatalogService.EsCategoriaLaboratorio);
     private CatalogoOperativoDto? GrupoImagen => GrupoDeServicios(EFactCatalogService.EsCategoriaImagen);
+    private CatalogoOperativoDto? GrupoPeluqueria => GrupoDeServicios(EFactCatalogService.EsCategoriaPeluqueria);
     // Si hay categorías repetidas, se prefiere la que tiene servicios registrados.
     private CatalogoOperativoDto? GrupoDeServicios(Func<string?, bool> coincide) => _grupos
         .Where(g => coincide(g.Descripcion))

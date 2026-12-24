@@ -27,6 +27,7 @@
                         <td>@CatalogoSuscripciones.Obtener(c.Plan).Nombre
                             @if (c.Extras > 0) { <small class="d-block">+ @c.Extras usuarios</small> }
                             @if (c.Petshop) { <small class="d-block">+ Petshop</small> }
+                            @if (c.Peluqueria) { <small class="d-block">+ Peluquería</small> }
                             @if (c.Contax) { <small class="d-block">+ e-Bravus</small> }
                         </td><td>$@c.Total.ToString("0.00")</td><td>@c.Estado</td>
                         <td>@(c.Total == 0 ? "No aplica" : c.Estado == "Transferencia"

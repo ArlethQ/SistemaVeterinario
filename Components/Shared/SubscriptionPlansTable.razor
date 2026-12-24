@@ -34,6 +34,10 @@
         {
             <article><span class="addon-icon">🛍️</span><div><strong>Petshop</strong><small>Gestión para el área comercial.</small></div><b>$10<small>/mes</small></b></article>
         }
+        @if (CatalogoSuscripciones.PeluqueriaDisponible)
+        {
+            <article><span class="addon-icon">✂️</span><div><strong>Peluquería</strong><small>Agenda, órdenes, fotos y seguimiento.</small></div><b>$10<small>/mes</small></b></article>
+        }
         <article><div><strong>e-Bravus</strong><small>Inventario, caja y contabilidad.</small></div><b>$30<small>/mes</small></b></article>
         <article><div><strong>Usuario adicional</strong><small>Amplía tu equipo.</small></div><b>$5<small>/mes</small></b></article>
     </div>
@@ -312,7 +316,8 @@
         ]),
         new("Servicios adicionales", [
             new("e-ForPets", ["✓", "✓", "✓", "✓"]),
-            new("Petshop", ["—", "—", "—", "✓"])
+            new("Petshop", ["—", "—", "—", "✓"]),
+            new("Peluquería", ["—", "—", "—", "✓"])
         ])
     ];
     private static readonly Plan[] Plans = [new("Gratuito", "$0", "Para comenzar"), new("Consultorio", "$29", "por mes"), new("Clínica", "$69", "por mes"), new("Hospital", "$120", "por mes", true)];
@@ -329,6 +334,7 @@
         new("✦", "Reportes", ["—", "Sí", "Sí", "Sí"]),
         new("▧", "Facturación electrónica e-Fact", ["5 documentos", "5 documentos/mes", "Ilimitada", "Ilimitada"]),
         new("•", "Petshop", ["-", "-", "-", "Sí"]),
+        new("•", "Peluquería", ["-", "-", "-", "Sí"]),
         new("•", "e-Bravus (inventario, caja y contabilidad)", ["-", "-", "-", "Sí"])
     ];
 }

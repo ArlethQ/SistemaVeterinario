@@ -235,6 +235,23 @@
                 }
             }
 
+            @if (TieneAlguno(RutasPeluqueria))
+            {
+                <span class="menu-section-label">Peluquería</span>
+                @if (TienePermiso("peluqueria/citas") || TienePermiso("peluqueria"))
+                {
+                    <NavLink class="menu-link" href="peluqueria/citas"><MenuIcon Name="bi-calendar2-week" /><span>Agenda de peluquería</span></NavLink>
+                }
+                @if (TienePermiso("peluqueria/ordenes") || TienePermiso("peluqueria"))
+                {
+                    <NavLink class="menu-link" href="peluqueria/ordenes"><MenuIcon Name="bi-scissors" /><span>Órdenes de peluquería</span></NavLink>
+                }
+                @if (TienePermiso("administracion/servicios"))
+                {
+                    <NavLink class="menu-link" href="administracion/servicios?categoria=peluqueria"><MenuIcon Name="bi-tag" /><span>Servicios y precios</span></NavLink>
+                }
+            }
+
             @if (TieneAlguno(RutasAdministracion))
             {
                 <span class="menu-section-label">Administración</span>
@@ -889,6 +906,9 @@
         if (url == "petshop/catalogo") return "bi-box-seam";
         if (url == "petshop/configuracion") return "bi-shop";
         if (url.StartsWith("petshop") || desc.Contains("petshop")) return "bi-bag-heart";
+        if (url == "peluqueria/citas") return "bi-calendar2-week";
+        if (url == "peluqueria/ordenes") return "bi-scissors";
+        if (url.StartsWith("peluqueria") || desc.Contains("peluquer")) return "bi-scissors";
         if (url.StartsWith("suscripciones") || url.StartsWith("contabilidad") || url.StartsWith("facturacion") || url.StartsWith("compras") || url == "facturas" || desc.Contains("facturaci") || desc.Contains("contabilidad")) return "billing";
         if (url.StartsWith("admision/triaje") || desc.Contains("auxiliar")) return "kardex";
         if (url.StartsWith("admision") || desc.Contains("admisi")) return "admission";
@@ -1031,6 +1051,13 @@
         "petshop/pedidos",
         "petshop/catalogo",
         "petshop/configuracion"
+    ];
+
+    private static readonly string[] RutasPeluqueria =
+    [
+        "peluqueria",
+        "peluqueria/citas",
+        "peluqueria/ordenes"
     ];
 
     private static readonly string[] RutasAdministracion =

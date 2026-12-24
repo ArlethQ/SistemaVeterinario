@@ -64,7 +64,7 @@ public interface IAdmisionFacturacionService
     // 4. Facturación consolidada / proformas
     Task<List<OrdenProformaResumenDto>> BuscarOrdenesParaProformaAsync(DateTime desde, DateTime hasta, string filtro = "");
     Task<OrdenProformaResumenDto?> ObtenerDetalleProformaOrdenAsync(int idOrden);
-    Task<List<OrdenProformaResumenDto>> BuscarOrdenesParaFacturaAsync(string filtro, int? idOrden = null);
+    Task<List<OrdenProformaResumenDto>> BuscarOrdenesParaFacturaAsync(string filtro, int? idOrden = null, string? periodo = null);
     Task<List<ItemOrdenParaFacturaDto>> ObtenerItemsParaFacturaOrdenAsync(int idOrden, int idLocalidad);
     Task<string?> ValidarCierreParaFacturarAsync(OrdenProformaResumenDto orden);
     Task<bool> MarcarOrdenFacturadaAsync(int idOrden, string numeroFactura);
@@ -2760,7 +2760,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             .Where(c => c.CiLocalidad == idLocalidad && c.CiEstado != "I" && c.CiEstadoCita != "X")
             .ToLookup(c => c.CiFecha.Date);
 
-        var cirugias = new List<(DateTime Fecha, string Inicio, string Fin)>();
+        var cirugias = new List<(DateTime Fecha, string Inicio, string Fin, int Id, string Paciente, string Detalle)>();
         var tieneTablaCirugias = await _db.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID('dbo.qvt_calendario_cirugias', 'U') IS NOT NULL THEN 1 ELSE 0 END");
         if (tieneTablaCirugias == 1)
         {
@@ -2768,14 +2768,28 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             var tieneColAdic = await _db.ExecuteScalarAsync<int>("SELECT CASE WHEN COL_LENGTH('dbo.qvt_calendario_cirugias', 'cirujanos_adicionales_ids') IS NOT NULL THEN 1 ELSE 0 END");
             var filtroAnest = tieneColAnest == 1 ? " OR ISNULL(codanestesiologo, 0) = @IdMedico" : "";
             var filtroAdic = tieneColAdic == 1 ? " OR (',' + ISNULL(cirujanos_adicionales_ids, '') + ',' LIKE '%,' + CAST(@IdMedico AS VARCHAR(20)) + ',%')" : "";
-            cirugias = (await _db.QueryAsync<(DateTime Fecha, string Inicio, string Fin)>($@"
-                SELECT CAST(fechacirugia AS date), RTRIM(horainicio), RTRIM(horafinalizacion)
+            cirugias = (await _db.QueryAsync<(DateTime Fecha, string Inicio, string Fin, int Id, string Paciente, string Detalle)>($@"
+                SELECT CAST(fechacirugia AS date), RTRIM(horainicio), RTRIM(horafinalizacion),
+                       CAST(sec AS int), RTRIM(ISNULL(nompaciente, '')), RTRIM(ISNULL(nomprocedimiento, ''))
                 FROM qvt_calendario_cirugias
                 WHERE ISNULL(estado, 'A') = 'A'
                   AND (codmed = @IdMedico{filtroAnest}{filtroAdic})
                   AND fechacirugia >= @Desde AND fechacirugia < DATEADD(day, 1, @Hasta)", parametros)).ToList();
         }
         var cirugiasPorDia = cirugias.ToLookup(c => c.Fecha);
+
+        var peluquerias = new List<(DateTime Fecha, string Inicio, string Fin, int Id, string Paciente, string Detalle)>();
+        var tieneTablaPel = await _db.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID('dbo.vt_peluqueria_cita', 'U') IS NOT NULL THEN 1 ELSE 0 END");
+        if (tieneTablaPel == 1)
+        {
+            peluquerias = (await _db.QueryAsync<(DateTime Fecha, string Inicio, string Fin, int Id, string Paciente, string Detalle)>(@"
+                SELECT FechaCita, HoraInicio, HoraFin, IdCita, RTRIM(ISNULL(MascotaNombre, '')), RTRIM(ISNULL(ServiciosResumen, ''))
+                FROM dbo.vt_peluqueria_cita WITH (NOLOCK)
+                WHERE IdResponsable = @IdMedico
+                  AND Estado NOT IN ('CANCELADA', 'COMPLETADA')
+                  AND FechaCita >= @Desde AND FechaCita <= @Hasta", parametros)).ToList();
+        }
+        var peluqueriasPorDia = peluquerias.ToLookup(c => c.Fecha);
 
         var bloqueosPorDia = bloqueos.ToLookup(b => b.Fecha);
         for (var fecha = desde.Date; fecha <= hasta.Date; fecha = fecha.AddDays(1))
@@ -2800,14 +2814,18 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     var cita = citas[fecha].FirstOrDefault(c => TimeSpan.TryParse(c.CiHora, out var horaCita) &&
                         horaCita.Hours == hora.Hours && horaCita.Minutes == hora.Minutes);
                     bool bloqueado = bloqueosPorDia[fecha].Any(b => EstaEnRango(hora, b.Desde, b.Hasta));
-                    bool enCirugia = cirugiasPorDia[fecha].Any(c => EstaEnRango(hora, c.Inicio, c.Fin));
+                    var cirugia = cirugiasPorDia[fecha].FirstOrDefault(c => EstaEnRango(hora, c.Inicio, c.Fin));
+                    var peluqueria = peluqueriasPorDia[fecha].FirstOrDefault(c => EstaEnRango(hora, c.Inicio, c.Fin));
+                    bool enCirugia = cirugia.Id > 0;
+                    bool enPeluqueria = peluqueria.Id > 0;
                     slots.TryAdd(textoHora, new SlotHorarioMedicoDto
                     {
                         Hora = textoHora,
-                        Bloqueado = bloqueado || enCirugia,
-                        Disponible = !bloqueado && !enCirugia && cita == null,
+                        Bloqueado = bloqueado || enCirugia || enPeluqueria,
+                        Disponible = !bloqueado && !enCirugia && !enPeluqueria && cita == null,
                         CitaExistente = cita,
-                        MotivoEstado = bloqueado ? "Bloqueo / excepción" : enCirugia ? "Cirugía programada" : cita != null ? "Reservado" : "Disponible"
+                        Ocupacion = enCirugia ? new OcupacionTurnoDto(cirugia.Id, "Cirugía", cirugia.Paciente, cirugia.Detalle, cirugia.Inicio, cirugia.Fin) : enPeluqueria ? new OcupacionTurnoDto(peluqueria.Id, "Peluquería", peluqueria.Paciente, peluqueria.Detalle, peluqueria.Inicio, peluqueria.Fin) : null,
+                        MotivoEstado = bloqueado ? "Bloqueo / excepción" : enCirugia ? "Cirugía programada" : enPeluqueria ? "Peluquería programada" : cita != null ? "Reservado" : "Disponible"
                     });
                 }
             }
@@ -3151,7 +3169,19 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             if (columnas.Contains("ci_refeliminacion")) cambios.Add("ci_refeliminacion=@Motivo");
             if (columnas.Contains("ci_delete")) cambios.Add("ci_delete=@IdUsuario");
             if (columnas.Contains("ci_HoraModificacion")) cambios.Add("ci_HoraModificacion=GETDATE()");
-            int rows = await _db.ExecuteAsync($"UPDATE vt_citas SET {string.Join(',', cambios)} WHERE ci_id=@IdCita{PermisoEditarCita}", new { IdCita = idCita, Motivo = motivoNormalizado, IdUsuario = usuarioAuditoria, MedicoDestino = (int?)null, UsuarioSesion = _session.IdUser, AgendaCompleta = await PuedeVerAgendaCompletaAsync(), EsAdmin = EsRolSinRestriccionSucursal(_session.TipoUser) });
+            await CitaCorreoAutomatico.AsegurarEsquemaAsync(_db);
+            int rows = await _db.ExecuteScalarAsync<int>($@"
+                SET XACT_ABORT ON;
+                BEGIN TRANSACTION;
+                {CitaCorreoAutomatico.ActivaSql}
+                UPDATE vt_citas SET {string.Join(',', cambios)} WHERE ci_id=@IdCita{PermisoEditarCita};
+                DECLARE @Filas int=@@ROWCOUNT;
+                IF @Filas>0
+                BEGIN
+                    {CitaCorreoAutomatico.CancelarSql}
+                END;
+                COMMIT TRANSACTION;
+                SELECT @Filas;", new { IdCita = idCita, Motivo = motivoNormalizado, IdUsuario = usuarioAuditoria, MedicoDestino = (int?)null, UsuarioSesion = _session.IdUser, AgendaCompleta = await PuedeVerAgendaCompletaAsync(), EsAdmin = EsRolSinRestriccionSucursal(_session.TipoUser) });
             if (rows > 0)
             {
                 try
@@ -3199,11 +3229,38 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             desde: string.IsNullOrWhiteSpace(filtro) ? desde.Date : null,
             hasta: hasta.Date.AddDays(1));
 
-    public Task<List<OrdenProformaResumenDto>> BuscarOrdenesParaFacturaAsync(string filtro, int? idOrden = null) =>
-        ConsultarOrdenesCerradasAsync(filtro, soloProcesos: false, idOrden: idOrden);
+    public Task<List<OrdenProformaResumenDto>> BuscarOrdenesParaFacturaAsync(string filtro, int? idOrden = null, string? periodo = null)
+    {
+        DateTime? desde = null;
+        DateTime? hasta = null;
+        bool modoCola = idOrden is null && string.IsNullOrWhiteSpace(filtro);
+        if (modoCola && !string.IsNullOrWhiteSpace(periodo))
+        {
+            var hoy = DateTime.UtcNow.AddHours(-5).Date;
+            switch (periodo.Trim().ToUpperInvariant())
+            {
+                case "DIARIA":
+                    desde = hoy;
+                    hasta = hoy.AddDays(1);
+                    break;
+                case "SEMANAL":
+                    var offset = ((int)hoy.DayOfWeek + 6) % 7;
+                    desde = hoy.AddDays(-offset);
+                    hasta = hoy.AddDays(1);
+                    break;
+                case "MENSUAL":
+                    desde = new DateTime(hoy.Year, hoy.Month, 1);
+                    hasta = hoy.AddDays(1);
+                    break;
+                case "TOTAL":
+                    break;
+            }
+        }
+        return ConsultarOrdenesCerradasAsync(filtro, soloProcesos: false, idOrden: idOrden, desde: desde, hasta: hasta, modoColaFactura: modoCola);
+    }
 
     private async Task<List<OrdenProformaResumenDto>> ConsultarOrdenesCerradasAsync(
-        string filtro, bool soloProcesos, int? idOrden = null, DateTime? desde = null, DateTime? hasta = null)
+        string filtro, bool soloProcesos, int? idOrden = null, DateTime? desde = null, DateTime? hasta = null, bool modoColaFactura = false)
     {
         if (_session.IdUser <= 0)
             return [];
@@ -3228,7 +3285,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         string exprNoFacturada = $"CASE WHEN {colFactura} = 'S' THEN 1 ELSE 0 END";
         var texto = filtro.Trim().TrimStart('#').Trim();
         bool esColaFactura = !soloProcesos && idOrden is null && texto.Length == 0
-            && desde is null && hasta is null;
+            && (modoColaFactura || (desde is null && hasta is null));
         const string ordenColaFactura = """
             CASE WHEN o.ordenAten_idlocalidad = @LocalidadSesion THEN 0 ELSE 1 END,
             CASE WHEN o.ordenAten_fechaProcesado IS NOT NULL THEN 0 ELSE 1 END,
@@ -3309,12 +3366,14 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         string sqlOrden = esColaFactura
             ? $@"
             WITH Cola AS (
-                SELECT TOP (30) o.ordenAten_id
+                SELECT TOP (200) o.ordenAten_id
                 FROM vt_ordenAtencion o
                 WHERE (o.ordenAten_estado IN ('A', 'E', 'T') OR o.ordenAten_estado IS NULL)
                   AND {AlcanceOrden}
                   AND {exprNoFacturada} = 0
                   AND NOT {AltaClinica.PendienteDeAlta}
+                  AND (@Desde IS NULL OR o.ordenAten_fecha >= @Desde)
+                  AND (@Hasta IS NULL OR o.ordenAten_fecha < @Hasta)
                   {filtroControlConCargos}
                 ORDER BY {ordenColaFactura}
             )

@@ -174,14 +174,24 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
 
         await VerificarColumnasAsync("vt_horariosMedicos", "hr_id", "hr_iduser", "hr_dia", "hr_dia2", "hr_desde", "hr_hasta", "hr_intervalo", "hr_localidad", "hr_piso", "hr_consultorio", "hr_vigencia_desde", "hr_vigencia_hasta", "idEmpresa");
 
-        bool esEnfermero = await db.QueryFirstOrDefaultAsync<int>(@"
-            SELECT COUNT(1) FROM vt_usuarios u
+        var rolEspecial = await db.QueryFirstOrDefaultAsync<string?>(@"
+            SELECT TOP 1 CASE
+                WHEN ISNULL(u.user_tipouser_numero,0)=15 OR UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%PELUQUER%' OR UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%GROOM%' THEN 'PELUQUERO'
+                WHEN ISNULL(u.user_tipouser_numero,0)=11 OR UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%AUXILIAR%' OR UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%ENFERMER%' THEN 'ENFERMERO'
+                ELSE NULL
+            END
+            FROM vt_usuarios u
             LEFT JOIN vt_tipos_usuarios t ON t.tipuser_numero=u.user_tipouser_numero
-            WHERE u.user_numero=@IdMedico
-              AND (ISNULL(u.user_tipouser_numero,0)=11 OR UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%AUXILIAR%' OR UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%ENFERMER%')",
-            new { x.IdMedico }) > 0;
+            WHERE u.user_numero=@IdMedico",
+            new { x.IdMedico });
+        bool esEnfermero = rolEspecial is "ENFERMERO" or "PELUQUERO";
 
-        if (esEnfermero)
+        if (rolEspecial == "PELUQUERO")
+        {
+            x.Piso = "General";
+            x.Consultorio = "Área de Peluquería";
+        }
+        else if (rolEspecial == "ENFERMERO")
         {
             x.Piso = "General";
             x.Consultorio = "Área General";
@@ -943,12 +953,16 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
                RTRIM(u.user_nombre) + CASE 
                    WHEN UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%AUXILIAR%' OR UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%ENFERMER%' OR ISNULL(u.user_tipouser_numero,0)=11 
                        THEN ' (Auxiliar)' 
+                   WHEN UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%PELUQUER%' OR UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%GROOM%' OR ISNULL(u.user_tipouser_numero,0)=15
+                       THEN ' (Peluquero)'
                    ELSE ' (Médico)' 
                END Descripcion,
                CONVERT(int,ISNULL(u.user_esp_numero,0)) IdRelacionado,
                CASE 
                    WHEN UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%AUXILIAR%' OR UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%ENFERMER%' OR ISNULL(u.user_tipouser_numero,0)=11 
                        THEN 'Auxiliar' 
+                   WHEN UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%PELUQUER%' OR UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%GROOM%' OR ISNULL(u.user_tipouser_numero,0)=15
+                       THEN 'Peluquero'
                    ELSE 'Medico' 
                END Rol
         FROM vt_usuarios u
@@ -957,9 +971,11 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
           AND u.idEmpresa IN (" + AlcanceEmpresaClinica.Empresa + @")
           AND (
               u.user_numero = @UsuarioSesion
-              OR ISNULL(u.user_tipouser_numero,0) IN (2, 11)
+              OR ISNULL(u.user_tipouser_numero,0) IN (2, 11, 15)
               OR UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%AUXILIAR%'
               OR UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%ENFERMER%'
+              OR UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%PELUQUER%'
+              OR UPPER(ISNULL(t.tipuser_descripcion,'')) LIKE '%GROOM%'
               OR ISNULL(u.user_esp_numero,0)>0
               OR UPPER(LTRIM(RTRIM(ISNULL(u.user_tipomedico,'')))) IN ('P','L','E')
           )

@@ -39,6 +39,7 @@
 @inject HosvetKardex.Web.Services.SessionStateService Session
 @inject IFarmaciaService FarmaciaService
 @inject IPetshopService PetshopSvc
+@inject IPeluqueriaService PeluqueriaSvc
 @inject CedulaLookupService CedulaLookupService
 @attribute [AllowAnonymous]
 
@@ -181,24 +182,80 @@
             <div class="card-body">
                 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
                     <h3 class="h6 fw-bold mb-0" id="titulo-orden-factura">
-                        @(modoOrigenOrdenFactura == "PETSHOP" ? "Pedido Petshop" : "Orden veterinaria")
+                        @(modoOrigenOrdenFactura == "PETSHOP" ? "Pedido Petshop" : modoOrigenOrdenFactura == "PELUQUERIA" ? "Orden Peluquería" : "Orden veterinaria")
                     </h3>
-                    @if (!isDemoMode && !EsContextoBackOffice && ((PermisosFactura?.Permite("petshop") ?? true) || PetshopPedidoIdFactura is > 0))
+                    @if (!isDemoMode && !EsContextoBackOffice && (
+                        (PermisosFactura?.Permite("petshop") ?? true) || PetshopPedidoIdFactura is > 0 ||
+                        (PermisosFactura?.Permite("peluqueria") ?? true) || (PermisosFactura?.Permite("peluqueria/ordenes") ?? true) || PeluqueriaOrdenIdFactura is > 0))
                     {
                         <div class="btn-group btn-group-sm" role="group" aria-label="Tipo de origen a facturar">
                             <button type="button" class="btn @(modoOrigenOrdenFactura == "CLINICA" ? "btn-primary" : "btn-outline-primary")"
                                     @onclick='() => CambiarModoOrigenFactura("CLINICA")'>
                                 <i class="bi bi-clipboard2-pulse me-1"></i>Orden veterinaria
                             </button>
-                            <button type="button" class="btn @(modoOrigenOrdenFactura == "PETSHOP" ? "btn-primary" : "btn-outline-primary")"
-                                    @onclick='() => CambiarModoOrigenFactura("PETSHOP")'>
-                                <i class="bi bi-bag-heart me-1"></i>Pedido Petshop
-                            </button>
+                            @if ((PermisosFactura?.Permite("petshop") ?? true) || PetshopPedidoIdFactura is > 0)
+                            {
+                                <button type="button" class="btn @(modoOrigenOrdenFactura == "PETSHOP" ? "btn-primary" : "btn-outline-primary")"
+                                        @onclick='() => CambiarModoOrigenFactura("PETSHOP")'>
+                                    <i class="bi bi-bag-heart me-1"></i>Pedido Petshop
+                                </button>
+                            }
+                            @if ((PermisosFactura?.Permite("peluqueria") ?? true) || (PermisosFactura?.Permite("peluqueria/ordenes") ?? true) || PeluqueriaOrdenIdFactura is > 0)
+                            {
+                                <button type="button" class="btn @(modoOrigenOrdenFactura == "PELUQUERIA" ? "btn-primary" : "btn-outline-primary")"
+                                        @onclick='() => CambiarModoOrigenFactura("PELUQUERIA")'>
+                                    <i class="bi bi-scissors me-1"></i>Orden Peluquería
+                                </button>
+                            }
                         </div>
                     }
                 </div>
 
-                @if (modoOrigenOrdenFactura == "PETSHOP")
+                @if (modoOrigenOrdenFactura == "PELUQUERIA")
+                {
+                    <label class="visually-hidden" for="buscar-peluqueria-factura">Folio PEL-, mascota, cliente o cédula</label>
+                    <input type="text" id="buscar-peluqueria-factura" class="form-control form-control-sm"
+                           placeholder="Buscar orden por folio PEL-0001, mascota, cliente o cédula..." autocomplete="off"
+                           disabled="@(isDemoMode || EsContextoBackOffice)"
+                           @bind:get="textoBusquedaPeluqueriaFactura" @bind:set="BuscarOrdenesPeluqueriaFacturaAsync" @bind:event="oninput" />
+                    @if (!string.IsNullOrEmpty(mensajePeluqueriaFactura))
+                    {
+                        <p class="small mt-2 mb-0" role="status">@mensajePeluqueriaFactura</p>
+                    }
+                    @if (ordenesPeluqueriaFactura.Count > 0)
+                    {
+                        <div class="list-group mt-2 overflow-auto" style="max-height: 14rem">
+                            @foreach (var op in ordenesPeluqueriaFactura)
+                            {
+                                <button type="button" class="list-group-item list-group-item-action py-2"
+                                        disabled="@cargandoOrdenPeluqueria" @onclick="() => SeleccionarOrdenPeluqueriaAsync(op)">
+                                    <div class="d-flex justify-content-between align-items-center gap-2">
+                                        <strong>@op.FolioTexto · @op.MascotaNombre (@op.ClienteNombre)</strong>
+                                        <span class="badge bg-primary-subtle text-primary border">$@op.Total.ToString("0.00")</span>
+                                    </div>
+                                    <span class="d-block small text-muted">
+                                        @op.NombreSucursal · @op.ResponsableNombre · @PeluqueriaService.EtiquetaEstadoOrden(op.Estado) · @op.FechaCreacion.ToString("dd/MM/yyyy")
+                                    </span>
+                                </button>
+                            }
+                        </div>
+                    }
+                    @if (ordenPeluqueriaFactura is { } opActiva)
+                    {
+                        <div class="rounded border p-2 mt-2 bg-light">
+                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                                <div>
+                                    <strong>@opActiva.FolioTexto · @opActiva.MascotaNombre</strong>
+                                    <span class="badge bg-info-subtle text-info-emphasis border ms-2">@opActiva.ClienteNombre</span>
+                                    <span class="badge bg-success-subtle text-success border ms-1">@PeluqueriaService.EtiquetaEstadoOrden(opActiva.Estado)</span>
+                                </div>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@cargandoOrdenPeluqueria"
+                                        @onclick="QuitarOrdenPeluqueriaFactura">Quitar orden</button>
+                            </div>
+                        </div>
+                    }
+                }
+                else if (modoOrigenOrdenFactura == "PETSHOP")
                 {
                     <label class="visually-hidden" for="buscar-petshop-factura">Folio PET-, cliente o cédula</label>
                     <input type="text" id="buscar-petshop-factura" class="form-control form-control-sm"
@@ -257,14 +314,32 @@
                        placeholder="Número de orden, NHCL, mascota o propietario" autocomplete="off"
                        disabled="@(isDemoMode || EsContextoBackOffice)"
                        @bind:get="textoBusquedaOrdenFactura" @bind:set="BuscarOrdenesFacturaAsync" @bind:event="oninput" />
+                @if (ordenFactura is null && !isDemoMode && !EsContextoBackOffice && PuedeBuscarOrdenesFactura)
+                {
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2">
+                        <div class="btn-group btn-group-sm" role="group" aria-label="Filtrar órdenes sin facturar por período">
+                            @foreach (var (clave, etiqueta) in PeriodosColaFactura)
+                            {
+                                var clavePeriodo = clave;
+                                <button type="button"
+                                        class="btn @(filtroPeriodoOrdenesFactura == clavePeriodo ? "btn-primary" : "btn-outline-primary")"
+                                        disabled="@cargandoOrdenFactura"
+                                        @onclick="() => CambiarPeriodoOrdenesFacturaAsync(clavePeriodo)">
+                                    @etiqueta
+                                </button>
+                            }
+                        </div>
+                        <span class="badge bg-light text-secondary border">@ordenesFactura.Count orden(es)</span>
+                    </div>
+                }
                 @if (!string.IsNullOrEmpty(mensajeOrdenFactura))
                 {
                     <p class="small mt-2 mb-0" role="status">@mensajeOrdenFactura</p>
                 }
                 @if (ordenesFactura.Count > 0)
                 {
-                    <div class="list-group mt-2 overflow-auto" style="max-height: 14rem">
-                        @foreach (var orden in ordenesFactura)
+                    <div class="list-group mt-2">
+                        @foreach (var orden in OrdenesFacturaPaginadas)
                         {
                             <button type="button" class="list-group-item list-group-item-action py-2"
                                     disabled="@cargandoOrdenFactura" @onclick="() => SeleccionarOrdenFacturaAsync(orden)">
@@ -283,6 +358,24 @@
                             </button>
                         }
                     </div>
+                    @if (TotalPaginasOrdenesFactura > 1)
+                    {
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2">
+                            <button type="button" class="btn btn-sm btn-outline-secondary"
+                                    disabled="@(paginaOrdenesFactura <= 1)"
+                                    @onclick="() => CambiarPaginaOrdenesFactura(paginaOrdenesFactura - 1)">
+                                <i class="bi bi-chevron-left me-1"></i>Anterior
+                            </button>
+                            <small class="text-muted fw-semibold">
+                                Página @paginaOrdenesFactura de @TotalPaginasOrdenesFactura
+                            </small>
+                            <button type="button" class="btn btn-sm btn-outline-secondary"
+                                    disabled="@(paginaOrdenesFactura >= TotalPaginasOrdenesFactura)"
+                                    @onclick="() => CambiarPaginaOrdenesFactura(paginaOrdenesFactura + 1)">
+                                Siguiente<i class="bi bi-chevron-right ms-1"></i>
+                            </button>
+                        </div>
+                    }
                 }
                 @if (ordenFactura is { } ordenActiva)
                 {
@@ -2360,7 +2453,13 @@
     [CascadingParameter] private PermisosNavegacion? PermisosFactura { get; set; }
     [SupplyParameterFromQuery(Name = "ordenId")] public int? OrdenIdFactura { get; set; }
     [SupplyParameterFromQuery(Name = "petshopPedidoId")] public int? PetshopPedidoIdFactura { get; set; }
+    [SupplyParameterFromQuery(Name = "peluqueriaOrdenId")] public int? PeluqueriaOrdenIdFactura { get; set; }
     private string modoOrigenOrdenFactura = "CLINICA";
+    private string textoBusquedaPeluqueriaFactura = "";
+    private string? mensajePeluqueriaFactura;
+    private List<PeluqueriaOrdenResumenDto> ordenesPeluqueriaFactura = [];
+    private PeluqueriaOrdenResumenDto? ordenPeluqueriaFactura;
+    private bool cargandoOrdenPeluqueria;
     private string textoBusquedaPetshopFactura = "";
     private string? mensajePetshopFactura;
     private List<PetshopPedidoResumenDto> pedidosPetshopFactura = [];
@@ -3157,7 +3256,12 @@
 
         cliente.Usuario = currentUserId;
         cliente.Estado = true;
-        if (PetshopPedidoIdFactura is int idPedidoPet && idPedidoPet > 0 && !EsContextoBackOffice)
+        if (PeluqueriaOrdenIdFactura is int idOrdenPel && idOrdenPel > 0 && !EsContextoBackOffice)
+        {
+            modoOrigenOrdenFactura = "PELUQUERIA";
+            await CargarOrdenPeluqueriaPorIdAsync(idOrdenPel);
+        }
+        else if (PetshopPedidoIdFactura is int idPedidoPet && idPedidoPet > 0 && !EsContextoBackOffice)
         {
             modoOrigenOrdenFactura = "PETSHOP";
             await CargarPedidoPetshopPorIdAsync(idPedidoPet);
@@ -3218,19 +3322,58 @@
         });
     }
 
+    private static readonly (string Clave, string Etiqueta)[] PeriodosColaFactura =
+    [
+        ("DIARIA", "Diaria"),
+        ("SEMANAL", "Semanal"),
+        ("MENSUAL", "Mensual"),
+        ("TOTAL", "Total")
+    ];
+    private string filtroPeriodoOrdenesFactura = "DIARIA";
+    private int paginaOrdenesFactura = 1;
+    private const int OrdenesFacturaPorPagina = 5;
+    private int TotalPaginasOrdenesFactura => ordenesFactura.Count == 0
+        ? 1
+        : (int)Math.Ceiling(ordenesFactura.Count / (double)OrdenesFacturaPorPagina);
+    private IEnumerable<OrdenProformaResumenDto> OrdenesFacturaPaginadas =>
+        ordenesFactura.Skip((paginaOrdenesFactura - 1) * OrdenesFacturaPorPagina).Take(OrdenesFacturaPorPagina);
+
+    private async Task CambiarPeriodoOrdenesFacturaAsync(string periodo)
+    {
+        if (string.Equals(filtroPeriodoOrdenesFactura, periodo, StringComparison.OrdinalIgnoreCase) && ordenesFactura.Count > 0)
+            return;
+        filtroPeriodoOrdenesFactura = periodo;
+        paginaOrdenesFactura = 1;
+        textoBusquedaOrdenFactura = string.Empty;
+        await CargarOrdenesPendientesColaFacturaAsync();
+    }
+
+    private void CambiarPaginaOrdenesFactura(int nuevaPagina)
+    {
+        paginaOrdenesFactura = Math.Clamp(nuevaPagina, 1, TotalPaginasOrdenesFactura);
+    }
+
     private async Task CargarOrdenesPendientesColaFacturaAsync()
     {
         if (!PuedeBuscarOrdenesFactura || Session.IdUser <= 0) return;
         var revision = ++revisionBusquedaOrdenFactura;
         try
         {
-            var encontradas = await AdmisionFacturacion.BuscarOrdenesParaFacturaAsync("");
+            var encontradas = await AdmisionFacturacion.BuscarOrdenesParaFacturaAsync("", periodo: filtroPeriodoOrdenesFactura);
             if (revision != revisionBusquedaOrdenFactura || ordenFactura is not null)
                 return;
 
             ordenesFactura = encontradas;
+            paginaOrdenesFactura = 1;
+            var textoPeriodo = filtroPeriodoOrdenesFactura switch
+            {
+                "DIARIA" => "hoy",
+                "SEMANAL" => "esta semana",
+                "MENSUAL" => "este mes",
+                _ => "en total"
+            };
             mensajeOrdenFactura = encontradas.Count == 0
-                ? "No hay órdenes pendientes en cola para facturar."
+                ? $"No hay órdenes pendientes sin facturar para {textoPeriodo}."
                 : null;
             await InvokeAsync(StateHasChanged);
         }
@@ -3272,6 +3415,7 @@
                 return;
 
             ordenesFactura = encontradas.Where(o => !o.PendienteAlta).ToList();
+            paginaOrdenesFactura = 1;
             if (encontradas.Count == 0)
                 mensajeOrdenFactura = "No se encontraron órdenes con anamnesis o procedimiento finalizado.";
             else if (ordenesFactura.Count == 0)
@@ -3423,10 +3567,127 @@
         {
             await BuscarPedidosPetshopFacturaAsync(textoBusquedaPetshopFactura);
         }
+        else if (modo == "PELUQUERIA")
+        {
+            await BuscarOrdenesPeluqueriaFacturaAsync(textoBusquedaPeluqueriaFactura);
+        }
         else if (PuedeBuscarOrdenesFactura && ordenesFactura.Count == 0)
         {
             await CargarOrdenesPendientesColaFacturaAsync();
         }
+    }
+
+    private async Task BuscarOrdenesPeluqueriaFacturaAsync(string valor)
+    {
+        textoBusquedaPeluqueriaFactura = valor ?? string.Empty;
+        mensajePeluqueriaFactura = null;
+        if (isDemoMode || EsContextoBackOffice) return;
+        ordenesPeluqueriaFactura = await PeluqueriaSvc.ObtenerOrdenesParaFacturarAsync(textoBusquedaPeluqueriaFactura);
+        if (ordenesPeluqueriaFactura.Count == 0)
+            mensajePeluqueriaFactura = "No hay órdenes de Peluquería listas/pendientes de facturar.";
+    }
+
+    private async Task CargarOrdenPeluqueriaPorIdAsync(int idOrden)
+    {
+        cargandoOrdenPeluqueria = true;
+        mensajePeluqueriaFactura = null;
+        try
+        {
+            var encontradas = await PeluqueriaSvc.ObtenerOrdenesParaFacturarAsync(null, idOrden);
+            var ord = encontradas.FirstOrDefault();
+            if (ord is null)
+            {
+                mensajePeluqueriaFactura = "La orden de Peluquería no existe, está cancelada o ya fue facturada.";
+                return;
+            }
+            await SeleccionarOrdenPeluqueriaAsync(ord);
+        }
+        finally { cargandoOrdenPeluqueria = false; }
+    }
+
+    private async Task SeleccionarOrdenPeluqueriaAsync(PeluqueriaOrdenResumenDto ord)
+    {
+        cargandoOrdenPeluqueria = true;
+        try
+        {
+            ordenFactura = null;
+            pedidoPetshopFactura = null;
+            recetaOrdenFactura = null;
+            RemoverItemsOrigenOrden();
+            detallesDto.RemoveAll(EsDetalleFacturaVacio);
+
+            ordenPeluqueriaFactura = ord;
+            ordenesPeluqueriaFactura = [];
+            textoBusquedaPeluqueriaFactura = ord.FolioTexto;
+
+            esConsumidorFinal = false;
+            if (ord.IdCliente > 0 && !string.IsNullOrWhiteSpace(ord.ClienteIdentificacion))
+            {
+                var sync = await FacturacionIntegrada.SincronizarClienteAsync(ord.IdCliente, currentUserId);
+                if (sync.Exito && sync.CodClienteFacturacion is int codCli)
+                {
+                    var clientes = await FacturacionService.BuscarClientesFiltroAsync(currentUserId, ord.ClienteIdentificacion);
+                    var cliMatch = clientes.FirstOrDefault(c => c.Codcliente == codCli);
+                    if (cliMatch is not null) await SeleccionarCliente(cliMatch);
+                }
+            }
+            if (string.IsNullOrWhiteSpace(cliente.Numeroidentificacion))
+            {
+                var cedLimpia = new string((ord.ClienteIdentificacion ?? string.Empty).Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();
+                var (apCli, nomCli) = SepararNombreCompletoLookup(ord.ClienteNombre);
+                cliente = new Simetric.Models.Cliente
+                {
+                    Usuario = currentUserId, Estado = true, Numeroidentificacion = cedLimpia,
+                    Tipoidentificacion = InferirTipoIdentificacion(cedLimpia),
+                    TipoCliente = ObtenerCodigoTipoCliente(juridica: false), Oblgconta = "NO",
+                    Apellidos = apCli ?? string.Empty, Nombres = nomCli ?? string.Empty,
+                    Celular = ord.ClienteTelefono?.Trim(), Correo = ord.ClienteCorreo?.Trim()
+                };
+                continuarConClienteSinRegistro = true;
+            }
+
+            foreach (var it in ord.Items)
+            {
+                var tarifa = (int)Math.Max(0m, decimal.Round(it.TarifaIva, 0, MidpointRounding.AwayFromZero));
+                var codImp = string.IsNullOrWhiteSpace(it.CodigoImpuestoSri) ? "2" : it.CodigoImpuestoSri;
+                var detalle = new DetalleFacturaDto
+                {
+                    Codproducto = it.CodigoProducto,
+                    Codprincipal = string.IsNullOrWhiteSpace(it.CodigoPrincipal) ? null : it.CodigoPrincipal,
+                    Cantidad = it.Cantidad > 0 ? it.Cantidad : 1m,
+                    Descripcion = it.NombreItem,
+                    Detalle = $"Peluquería {ord.FolioTexto} · {ord.MascotaNombre}{(it.TipoLinea == "APLICACION" ? $" ({it.SubtipoAplicacion})" : "")}",
+                    PorcentajeDescuento = 0m,
+                    Precio = it.PrecioUnitario,
+                    Descuento = 0m,
+                    Tarifa = tarifa,
+                    TarifaPersonalizada = false,
+                    TarifaManual = null,
+                    CodigoImpuestoSri = codImp
+                };
+                detallesDto.Add(detalle);
+                modosDescuentoDetalle[detalle] = ModoDescuento.Porcentaje;
+                origenesDetalleOrden[detalle] = ("PELUQUERIA", it.IdDetalle);
+                metadataUnidadDetalle[detalle] = (it.ManejaInventario, it.UnidadMedida ?? "SERV", it.FactorConversion > 0 ? it.FactorConversion : 1m);
+                ventaPorPaqueteDetalleManual[detalle] = it.PorPaquete;
+                valoresTemporalesPrecio[detalle] = it.PrecioUnitario.ToString("0.00##", CultureInfo.InvariantCulture);
+            }
+
+            AsegurarFilaVaciaDetalle();
+            CalcularTotalesFactura();
+            mensajePeluqueriaFactura = $"Orden {ord.FolioTexto} cargada ({ord.Items.Count} ítem(s)). Los productos ya aplicados/descargados no se volverán a descontar.";
+        }
+        finally { cargandoOrdenPeluqueria = false; }
+    }
+
+    private void QuitarOrdenPeluqueriaFactura()
+    {
+        ordenPeluqueriaFactura = null;
+        textoBusquedaPeluqueriaFactura = "";
+        mensajePeluqueriaFactura = null;
+        RemoverItemsOrigenOrden();
+        AsegurarFilaVaciaDetalle();
+        CalcularTotalesFactura();
     }
 
     private async Task BuscarPedidosPetshopFacturaAsync(string valor)
@@ -4119,6 +4380,10 @@
         pedidosPetshopFactura = [];
         textoBusquedaPetshopFactura = "";
         mensajePetshopFactura = null;
+        ordenPeluqueriaFactura = null;
+        ordenesPeluqueriaFactura = [];
+        textoBusquedaPeluqueriaFactura = "";
+        mensajePeluqueriaFactura = null;
         recetaOrdenFactura = null;
         recetaOrdenModificadaEnPanel = false;
         mensajeRecetaOrdenFactura = null;
@@ -7799,6 +8064,24 @@
                 {
                     LoggerOrdenFactura.LogWarning(exPet, "Error liquidando pedido Petshop #{IdPedido} tras facturar.", pedFacturado.IdPedido);
                     advertenciaLiquidacion = $"Error al descargar inventario del pedido Petshop: {exPet.Message}";
+                }
+            }
+            if (ordenPeluqueriaFactura is { } ordPelFacturada)
+            {
+                try
+                {
+                    var numeroFacturaVisualPel = $"{serieVisual}-{factura.Numfactura}";
+                    var usuarioLiqPel = Session.IdUser > 0 ? Session.IdUser : 1;
+                    await PeluqueriaSvc.MarcarOrdenFacturadaAsync(
+                        ordPelFacturada.IdOrden,
+                        factura.Codfactura,
+                        numeroFacturaVisualPel,
+                        usuarioLiqPel,
+                        Session.NombreUsuario);
+                }
+                catch (Exception exPel)
+                {
+                    LoggerOrdenFactura.LogWarning(exPel, "Error marcando facturada orden de Peluquería #{IdOrden}.", ordPelFacturada.IdOrden);
                 }
             }
             var mensajeResultado = "";

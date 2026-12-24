@@ -39,6 +39,9 @@ internal static class PermisosRolesBase
                     OR {Ruta} LIKE 'compras%'
                     OR {Ruta} LIKE 'contabilidad%')
                     THEN 1 ELSE 0 END
+            WHEN r.tipuser_numero = 15 OR {Nombre} LIKE '%PELUQUER%' OR {Nombre} LIKE '%GROOM%'
+                THEN CASE WHEN {EnRutas([.. General, "admision/clientes-pacientes", "peluqueria", "peluqueria/citas", "peluqueria/ordenes"])}
+                    THEN 1 ELSE 0 END
             ELSE 0
         END = 1)
         """;

@@ -53,11 +53,11 @@ public sealed partial class MovilAccesoService
 
     private const string VacunasConsultaSql = """
         FROM dbo.vt_vacunas v
-        JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id=v.vacuna_orden AND o.ordenAten_nhcl=v.vacuna_nhcl
+        LEFT JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id=v.vacuna_orden AND o.ordenAten_nhcl=v.vacuna_nhcl
         LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO p ON p.CODIGO=v.vacuna_idprod AND p.IDEMPRESA=@IdEmpresa
         LEFT JOIN dbo.vt_usuarios u ON u.user_numero=v.vacuna_iduser AND u.idEmpresa=@IdEmpresa
         """;
-    private const string TipoDesparasitacion = "(UPPER(ISNULL(v.vacuna_tipo,'')) LIKE '%DESPARASIT%' OR UPPER(ISNULL(v.vacuna_tipo,'')) LIKE '%ANTIPARASIT%')";
+    private const string TipoDesparasitacion = "(UPPER(ISNULL(v.vacuna_tipo,'')) LIKE '%DESPARASIT%' OR UPPER(ISNULL(v.vacuna_tipo,'')) LIKE '%ANTIPARASIT%' OR UPPER(ISNULL(v.vacuna_tipo,'')) LIKE '%EXTERN%')";
 
     public Task<List<Dictionary<string, object?>>> DesparasitacionesAsync(AlcanceMovil a, int nhcl) => FilasMovilAsync($"""
         SELECT v.vacuna_id AS id, COALESCE(NULLIF(RTRIM(p.NOMBRE COLLATE DATABASE_DEFAULT),''),RTRIM(ISNULL(v.vacuna_tipo,'Desparasitación'))) AS nombre,
@@ -65,7 +65,9 @@ public sealed partial class MovilAccesoService
           ISNULL(CONVERT(varchar(10),v.vacuna_revacunacion,23),'') AS proximaFecha,
           RTRIM(ISNULL(u.user_nombre,'')) AS medico, RTRIM(ISNULL(CONVERT(nvarchar(max),v.vacuna_observacion),N'')) AS observacion
         {VacunasConsultaSql}
-        WHERE {OrdenMovilSql} AND ISNULL(v.vacuna_estado,'A')='A' AND {TipoDesparasitacion}
+        WHERE v.vacuna_nhcl=@Nhcl AND (o.ordenAten_id IS NULL OR ({OrdenMovilSql}))
+          AND (o.ordenAten_id IS NOT NULL OR (ISNULL(v.vacuna_orden,0)=0 AND v.idEmpresa=@IdEmpresa))
+          AND ISNULL(v.vacuna_estado,'A')='A' AND {TipoDesparasitacion}
         ORDER BY v.vacuna_fecha DESC,v.vacuna_id DESC
         """, ParametrosMovil(a,nhcl));
 
@@ -126,7 +128,9 @@ public sealed partial class MovilAccesoService
           RTRIM(ISNULL(v.vacuna_tipo,'Vacunación')) AS tipo,RTRIM(ISNULL(u.user_nombre,'')) AS medico,
           RTRIM(ISNULL(CONVERT(nvarchar(max),v.vacuna_observacion),N'')) AS observacion
         {VacunasConsultaSql}
-        WHERE {OrdenMovilSql} AND ISNULL(v.vacuna_estado,'A')='A' AND v.vacuna_revacunacion>=CAST(DATEADD(hour,-5,SYSUTCDATETIME()) AS date)
+        WHERE v.vacuna_nhcl=@Nhcl AND (o.ordenAten_id IS NULL OR ({OrdenMovilSql}))
+          AND (o.ordenAten_id IS NOT NULL OR (ISNULL(v.vacuna_orden,0)=0 AND v.idEmpresa=@IdEmpresa))
+          AND ISNULL(v.vacuna_estado,'A')='A' AND v.vacuna_revacunacion>=CAST(DATEADD(hour,-5,SYSUTCDATETIME()) AS date)
           AND NOT EXISTS(SELECT 1 FROM dbo.vt_vacunas x WHERE x.vacuna_nhcl=v.vacuna_nhcl AND x.vacuna_idprod=v.vacuna_idprod
             AND ISNULL(x.vacuna_estado,'A')='A' AND x.vacuna_fecha>v.vacuna_fecha
             AND EXISTS(SELECT 1 FROM dbo.vt_ordenAtencion ox WHERE ox.ordenAten_id=x.vacuna_orden
@@ -209,6 +213,16 @@ public sealed partial class MovilAccesoService
                 JOIN dbo.vt_localidades l ON l.loc_id=q.localidad AND l.idEmpresa=@IdEmpresa
                 WHERE CAST(q.fechacirugia AS date)=@Fecha AND ISNULL(q.estado,'A')='A'
                   AND (q.codmed=@IdMedico{filtroAnest}{filtroAdic})
+                """,args));
+        }
+        var colsPel=await ColumnasMovilAsync("vt_peluqueria_cita");
+        if(colsPel.Count>0)
+        {
+            bloqueos.AddRange(await db.QueryAsync<BloqueMovil>("""
+                SELECT RTRIM(pc.HoraInicio) AS Desde,RTRIM(pc.HoraFin) AS Hasta
+                FROM dbo.vt_peluqueria_cita pc WITH (NOLOCK)
+                WHERE pc.IdEmpresa=@IdEmpresa AND pc.IdResponsable=@IdMedico
+                  AND pc.FechaCita=@Fecha AND pc.Estado NOT IN ('CANCELADA','COMPLETADA')
                 """,args));
         }
         var slots=new SortedSet<string>(StringComparer.Ordinal);

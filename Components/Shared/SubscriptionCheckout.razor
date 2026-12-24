@@ -153,6 +153,10 @@ else
                             {
                                 <label class="checkout-addon"><input type="checkbox" @bind="_modelo.Petshop" /><span><strong>Petshop</strong><small>+$10/mes</small></span></label>
                             }
+                            @if (CatalogoSuscripciones.PeluqueriaDisponible)
+                            {
+                                <label class="checkout-addon"><input type="checkbox" @bind="_modelo.Peluqueria" /><span><strong>Peluquería</strong><small>+$10/mes</small></span></label>
+                            }
                             <label class="checkout-addon @(CatalogoSuscripciones.PetshopDisponible ? "" : "checkout-full")"><input type="checkbox" @bind="_modelo.Contax" /><span><strong>e-Bravus</strong><small>+$30/mes</small></span></label>
                         }
                     </div>
@@ -171,6 +175,7 @@ else
                 <div><dt>Plan @Plan.Nombre</dt><dd>$@Plan.Precio.ToString("0.00")</dd></div>
                 @if (_modelo.Extras > 0) { <div><dt>Usuarios adicionales (@_modelo.Extras)</dt><dd>$@((_modelo.Extras * 5m).ToString("0.00"))</dd></div> }
                 @if (CatalogoSuscripciones.PetshopDisponible && _modelo.Petshop) { <div><dt>Petshop</dt><dd>$10.00</dd></div> }
+                @if (CatalogoSuscripciones.PeluqueriaDisponible && _modelo.Peluqueria) { <div><dt>Peluquería</dt><dd>$10.00</dd></div> }
                 @if (_modelo.Contax) { <div><dt>e-Bravus</dt><dd>$30.00</dd></div> }
             </dl>
             <div class="checkout-total" aria-live="polite"><span>Total mensual</span><strong>$@Total.ToString("0.00")</strong><small>USD</small></div>
@@ -203,7 +208,7 @@ else
     private string _clave = "", _confirmacion = "";
     private PlanVeterinaria Plan => CatalogoSuscripciones.Obtener(_modelo.Plan);
     private decimal Total => _compra.HasValue ? _modelo.Total :
-        Plan.Precio + (_modelo.Extras * 5m) + (CatalogoSuscripciones.PetshopDisponible && _modelo.Petshop ? 10m : 0m) + (_modelo.Contax ? 30m : 0m);
+        Plan.Precio + (_modelo.Extras * 5m) + (CatalogoSuscripciones.PetshopDisponible && _modelo.Petshop ? 10m : 0m) + (CatalogoSuscripciones.PeluqueriaDisponible && _modelo.Peluqueria ? 10m : 0m) + (_modelo.Contax ? 30m : 0m);
 
     protected override void OnInitialized()
     {
@@ -246,6 +251,7 @@ else
                     Direccion = previa.Direccion,
                     Extras = previa.Extras,
                     Petshop = previa.Petshop,
+                    Peluqueria = previa.Peluqueria,
                     Contax = previa.Contax,
                     UsuarioAdministrador = previa.UsuarioAdministrador
                 };
@@ -257,8 +263,9 @@ else
     private void CambiarPlan()
     {
         if (!CatalogoSuscripciones.PetshopDisponible) _modelo.Petshop = false;
+        if (!CatalogoSuscripciones.PeluqueriaDisponible) _modelo.Peluqueria = false;
         if (Plan.Nivel == 0) _modelo.Extras = 0;
-        if (Plan.Nivel is 0 or 3) { _modelo.Petshop = false; _modelo.Contax = false; }
+        if (Plan.Nivel is 0 or 3) { _modelo.Petshop = false; _modelo.Peluqueria = false; _modelo.Contax = false; }
     }
 
     private async Task ComprarAsync()

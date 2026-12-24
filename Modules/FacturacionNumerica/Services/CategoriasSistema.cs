@@ -36,6 +36,11 @@ public static class CategoriasSistema
             "Quimica seca / Pruebas de emergencia", "Urianalisis"
         ],
         ["Nutrición hospitalaria"] = [],
+        ["Peluquería"] =
+        [
+            "Baño", "Corte", "Uñas y oídos", "Deslanado y cepillado",
+            "Spa e higiene", "Paquetes completos", "Extras y adicionales"
+        ],
         ["Procedimientos"] =
         [
             "Antiparasitario externo", "Curaciones, Vendajes e Higiene", "Desparasitación",

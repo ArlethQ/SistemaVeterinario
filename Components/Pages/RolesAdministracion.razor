@@ -60,6 +60,7 @@
                                             @(rol.Id == 11 || rol.Descripcion.Contains("Auxiliar", StringComparison.OrdinalIgnoreCase) || rol.Descripcion.Contains("Enfermer", StringComparison.OrdinalIgnoreCase) ? " · Rol clínico predeterminado" : "")
                                             @(rol.EsCajero ? " · Rol financiero predeterminado" : "")
                                             @(rol.EsContador ? " · Rol contable predeterminado" : "")
+                                            @(rol.EsPeluquero ? " · Rol de peluquería predeterminado" : "")
                                         </small>
                                     </span>
                                     <i>@(rol.Id == _edit.Id ? "Seleccionado" : "Configurar")</i>
@@ -183,6 +184,12 @@
                 {
                     <div class="role-info-note">
                         El rol <strong>Recepcionista</strong> es predeterminado del sistema (responsable de recepción, agenda y atención): su nombre viene predefinido y no se puede eliminar, pero puedes configurar sus permisos por módulo predeterminados.
+                    </div>
+                }
+                else if (_edit.EsPeluquero)
+                {
+                    <div class="role-info-note">
+                        El rol <strong>Peluquero</strong> es predeterminado del sistema (responsable de citas, órdenes, mini triaje, fotos y servicios de peluquería): su nombre viene predefinido y no se puede eliminar, pero puedes configurar sus permisos por módulo predeterminados.
                     </div>
                 }
                 else

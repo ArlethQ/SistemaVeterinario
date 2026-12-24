@@ -297,6 +297,42 @@ public sealed class ReporteTiemposResultadoDto
     public List<ProcedimientoRendimientoDto> DetalleProcedimientos { get; set; } = [];
     public List<IntervencionTerceroDto> IntervencionesTerceros { get; set; } = [];
     public List<EventoEsperaOrdenDto> DevolucionesAEspera { get; set; } = [];
+    public List<PeluqueriaTiempoOrdenDto> OrdenesPeluqueria { get; set; } = [];
+    public List<PeluqueriaRendimientoProfesionalDto> RendimientoPeluqueria { get; set; } = [];
+    public TimeSpan PromedioEsperaPeluqueria { get; set; }
+    public TimeSpan PromedioBanoPeluqueria { get; set; }
+    public TimeSpan PromedioCortePeluqueria { get; set; }
+    public TimeSpan PromedioTotalPeluqueria { get; set; }
+}
+
+public sealed class PeluqueriaTiempoOrdenDto
+{
+    public int IdOrden { get; set; }
+    public long FolioEmpresa { get; set; }
+    public string FolioTexto => $"PEL-{FolioEmpresa:0000}";
+    public string Mascota { get; set; } = string.Empty;
+    public string Propietario { get; set; } = string.Empty;
+    public string Localidad { get; set; } = string.Empty;
+    public string Responsable { get; set; } = string.Empty;
+    public string Estado { get; set; } = string.Empty;
+    public DateTime FechaCreacion { get; set; }
+    public TimeSpan TiempoEspera { get; set; }
+    public TimeSpan TiempoBano { get; set; }
+    public TimeSpan TiempoCorte { get; set; }
+    public TimeSpan TiempoTotal { get; set; }
+    public int VecesDevuelta { get; set; }
+    public decimal Total { get; set; }
+    public bool Facturado { get; set; }
+}
+
+public sealed class PeluqueriaRendimientoProfesionalDto
+{
+    public string Profesional { get; set; } = string.Empty;
+    public int Ordenes { get; set; }
+    public int Finalizadas { get; set; }
+    public TimeSpan PromedioTotal { get; set; }
+    public int VecesDevuelta { get; set; }
+    public decimal MontoTotal { get; set; }
 }
 
 public sealed class ReporteTiemposInternosService : IReporteTiemposInternosService
@@ -1369,6 +1405,76 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
         resultado.PromedioGlobalCirugia = Promedio(detalleCirugias.Where(c => c.Duracion > TimeSpan.Zero).Select(c => c.Duracion));
         resultado.TotalProcedimientos = detalleProcedimientos.Count;
         resultado.TotalIntervencionesTerceros = intervenciones.Count;
+
+        // 8b. Tiempos y rendimiento de Peluquería (si existe la tabla)
+        try
+        {
+            if (await _db.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID('dbo.vt_peluqueria_orden', 'U') IS NOT NULL THEN 1 ELSE 0 END") == 1)
+            {
+                var pelRows = (await _db.QueryAsync<(int IdOrden, long FolioEmpresa, string Mascota, string Propietario, string Localidad, int IdResp, string Responsable, string Estado, DateTime FechaCreacion, DateTime? FechaInicio, DateTime? FechaInicioBano, DateTime? FechaInicioCorte, DateTime? FechaListoRetiro, DateTime? FechaEntrega, decimal Total, bool Facturado, int VecesDevuelta)>(
+                    $"""
+                    SELECT
+                        o.IdOrden, o.FolioEmpresa,
+                        RTRIM(ISNULL(o.MascotaNombre, '')) AS Mascota,
+                        RTRIM(ISNULL(o.ClienteNombre, '')) AS Propietario,
+                        RTRIM(ISNULL(l.loc_descripcion, '')) AS Localidad,
+                        ISNULL(o.IdResponsableAsignado, 0) AS IdResp,
+                        RTRIM(ISNULL(u.user_nombre, 'Sin asignar')) AS Responsable,
+                        o.Estado, o.FechaCreacion, o.FechaInicio, o.FechaInicioBano, o.FechaInicioCorte,
+                        o.FechaListoRetiro, o.FechaEntrega, o.Total, o.Facturado,
+                        (SELECT COUNT(*) FROM dbo.vt_peluqueria_evento ev WITH (NOLOCK) WHERE ev.IdOrden = o.IdOrden AND ev.TipoEvento = 'DEVUELTA_ESPERA') AS VecesDevuelta
+                    FROM dbo.vt_peluqueria_orden o WITH (NOLOCK)
+                    LEFT JOIN dbo.vt_localidades l WITH (NOLOCK) ON CAST(l.loc_id AS int) = o.IdLocalidad
+                    LEFT JOIN dbo.vt_usuarios u WITH (NOLOCK) ON u.user_numero = o.IdResponsableAsignado
+                    WHERE o.IdEmpresa IN ({AlcanceEmpresaClinica.Empresa})
+                      AND o.FechaCreacion >= @Desde AND o.FechaCreacion < DATEADD(day, 1, @Hasta)
+                      AND (@IdLocalidad = 0 OR o.IdLocalidad = @IdLocalidad)
+                      AND (@IdMedico = 0 OR ISNULL(o.IdResponsableAsignado, 0) = @IdMedico OR ISNULL(o.IdUsuarioInicio, 0) = @IdMedico)
+                    ORDER BY o.FechaCreacion DESC;
+                    """,
+                    new { UsuarioEmpresa = _session.IdUser, Desde = desde.Date, Hasta = hasta.Date, IdLocalidad = idLocalidad ?? 0, IdMedico = idMedico ?? 0 })).ToList();
+
+                var pelItems = pelRows.Select(r =>
+                {
+                    var finTrabajo = r.FechaListoRetiro ?? r.FechaEntrega;
+                    var iniTrabajo = r.FechaInicio ?? r.FechaInicioBano ?? r.FechaInicioCorte;
+                    var espera = iniTrabajo.HasValue && iniTrabajo > r.FechaCreacion ? iniTrabajo.Value - r.FechaCreacion : TimeSpan.Zero;
+                    var bano = r.FechaInicioBano.HasValue && (r.FechaInicioCorte ?? finTrabajo) is DateTime fBano && fBano > r.FechaInicioBano
+                        ? fBano - r.FechaInicioBano.Value : TimeSpan.Zero;
+                    var corte = r.FechaInicioCorte.HasValue && finTrabajo is DateTime fCorte && fCorte > r.FechaInicioCorte
+                        ? fCorte - r.FechaInicioCorte.Value : TimeSpan.Zero;
+                    var total = iniTrabajo.HasValue && finTrabajo.HasValue && finTrabajo > iniTrabajo
+                        ? finTrabajo.Value - iniTrabajo.Value : TimeSpan.Zero;
+                    return new PeluqueriaTiempoOrdenDto
+                    {
+                        IdOrden = r.IdOrden, FolioEmpresa = r.FolioEmpresa, Mascota = r.Mascota,
+                        Propietario = r.Propietario, Localidad = r.Localidad, Responsable = r.Responsable,
+                        Estado = r.Estado, FechaCreacion = r.FechaCreacion,
+                        TiempoEspera = espera, TiempoBano = bano, TiempoCorte = corte, TiempoTotal = total,
+                        VecesDevuelta = r.VecesDevuelta, Total = r.Total, Facturado = r.Facturado
+                    };
+                }).ToList();
+
+                resultado.OrdenesPeluqueria = pelItems;
+                resultado.PromedioEsperaPeluqueria = Promedio(pelItems.Select(x => x.TiempoEspera).Where(t => t > TimeSpan.Zero));
+                resultado.PromedioBanoPeluqueria = Promedio(pelItems.Select(x => x.TiempoBano).Where(t => t > TimeSpan.Zero));
+                resultado.PromedioCortePeluqueria = Promedio(pelItems.Select(x => x.TiempoCorte).Where(t => t > TimeSpan.Zero));
+                resultado.PromedioTotalPeluqueria = Promedio(pelItems.Select(x => x.TiempoTotal).Where(t => t > TimeSpan.Zero));
+                resultado.RendimientoPeluqueria = pelItems
+                    .GroupBy(x => string.IsNullOrWhiteSpace(x.Responsable) ? "Sin asignar" : x.Responsable)
+                    .Select(g => new PeluqueriaRendimientoProfesionalDto
+                    {
+                        Profesional = g.Key,
+                        Ordenes = g.Count(),
+                        Finalizadas = g.Count(x => x.Estado is "LISTO_RETIRO" or "ENTREGADO"),
+                        PromedioTotal = Promedio(g.Select(x => x.TiempoTotal).Where(t => t > TimeSpan.Zero)),
+                        VecesDevuelta = g.Sum(x => x.VecesDevuelta),
+                        MontoTotal = g.Sum(x => x.Total)
+                    })
+                    .OrderByDescending(x => x.Ordenes).ToList();
+            }
+        }
+        catch { }
 
         var todasEtapas = ordenes.SelectMany(o => o.Etapas).Where(e => e.Duracion > TimeSpan.Zero).ToList();
         var totalAcumuladoTicks = todasEtapas.Sum(e => e.Duracion.Ticks);

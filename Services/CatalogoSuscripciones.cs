@@ -5,6 +5,7 @@ public static class CatalogoSuscripciones
 {
     // Petshop se conserva internamente, pero no se ofrece comercialmente por ahora.
     public static bool PetshopDisponible => true;
+    public static bool PeluqueriaDisponible => true;
     public static IReadOnlyList<PlanVeterinaria> Planes { get; } = [
         new("gratuito", "Gratuito", 0, 20, 1, 5, 0),
         new("consultorio", "Consultorio", 29, null, 1, 5, 1),
@@ -13,11 +14,12 @@ public static class CatalogoSuscripciones
     ];
     public static PlanVeterinaria Obtener(string codigo) => Planes.FirstOrDefault(p => p.Codigo == codigo)
         ?? throw new InvalidOperationException("Selecciona un plan válido.");
-    public static decimal Total(PlanVeterinaria plan, int extras, bool petshop, bool contax)
+    public static decimal Total(PlanVeterinaria plan, int extras, bool petshop, bool contax, bool peluqueria = false)
     {
-        if ((!PetshopDisponible && petshop) || extras is < 0 or > 100 || (plan.Nivel == 0 && (extras > 0 || petshop || contax)) ||
-            (plan.Nivel == 3 && (petshop || contax)))
+        if ((!PetshopDisponible && petshop) || (!PeluqueriaDisponible && peluqueria) || extras is < 0 or > 100 ||
+            (plan.Nivel == 0 && (extras > 0 || petshop || contax || peluqueria)) ||
+            (plan.Nivel == 3 && (petshop || contax || peluqueria)))
             throw new InvalidOperationException("Los complementos seleccionados no corresponden al plan.");
-        return plan.Precio + extras * 5 + (petshop ? 10 : 0) + (contax ? 30 : 0);
+        return plan.Precio + extras * 5 + (petshop ? 10 : 0) + (peluqueria ? 10 : 0) + (contax ? 30 : 0);
     }
 }

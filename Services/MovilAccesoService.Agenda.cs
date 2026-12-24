@@ -180,16 +180,46 @@ public sealed partial class MovilAccesoService
         foreach(var nhcl in mascotas)
         {
             var c=await BuscarCirugiaMovilAsync(a,nhcl);
-            if(c is null) continue;
-            var etapa=EtapaActual(c);
-            await db.ExecuteAsync($"""
-                INSERT dbo.vt_movil_notificacion(IdVinculo,IdEmpresa,Nhcl,IdReferencia,ClaveEstado,Titulo,Mensaje)
-                SELECT @IdVinculo,@IdEmpresa,@Nhcl,@IdReferencia,@Clave,@Titulo,@Mensaje
-                WHERE {VinculoVigenteSql}
-                  AND NOT EXISTS(SELECT 1 FROM dbo.vt_movil_notificacion WITH(UPDLOCK,HOLDLOCK)
-                    WHERE IdVinculo=@IdVinculo AND IdEmpresa=@IdEmpresa AND Nhcl=@Nhcl AND IdReferencia=@IdReferencia AND ClaveEstado=@Clave)
-                """,new { a.IdEmpresa,a.IdVinculo,a.IdAcceso,Nhcl=nhcl,IdReferencia=c.IdCirugia,Clave=ClavesCirugiaMovil[etapa],
-                    Titulo=TitulosCirugiaMovil[etapa],Mensaje=$"El estado de la cirugía de tu mascota es: {TitulosCirugiaMovil[etapa]}." });
+            if(c is not null)
+            {
+                var etapa=EtapaActual(c);
+                await db.ExecuteAsync($"""
+                    INSERT dbo.vt_movil_notificacion(IdVinculo,IdEmpresa,Nhcl,IdReferencia,ClaveEstado,Titulo,Mensaje)
+                    SELECT @IdVinculo,@IdEmpresa,@Nhcl,@IdReferencia,@Clave,@Titulo,@Mensaje
+                    WHERE {VinculoVigenteSql}
+                      AND NOT EXISTS(SELECT 1 FROM dbo.vt_movil_notificacion WITH(UPDLOCK,HOLDLOCK)
+                        WHERE IdVinculo=@IdVinculo AND IdEmpresa=@IdEmpresa AND Nhcl=@Nhcl AND IdReferencia=@IdReferencia AND ClaveEstado=@Clave)
+                    """,new { a.IdEmpresa,a.IdVinculo,a.IdAcceso,Nhcl=nhcl,IdReferencia=c.IdCirugia,Clave=ClavesCirugiaMovil[etapa],
+                        Titulo=TitulosCirugiaMovil[etapa],Mensaje=$"El estado de la cirugía de tu mascota es: {TitulosCirugiaMovil[etapa]}." });
+            }
+
+            // Notificaciones automáticas de Peluquería en vivo
+            if (await db.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID('dbo.vt_peluqueria_orden', 'U') IS NOT NULL THEN 1 ELSE 0 END") == 1)
+            {
+                var pel = await db.QueryFirstOrDefaultAsync<(int IdOrden, string Estado, string Mascota)?>(
+                    """
+                    SELECT TOP (1) IdOrden, Estado, MascotaNombre
+                    FROM dbo.vt_peluqueria_orden WITH (NOLOCK)
+                    WHERE IdEmpresa=@IdEmpresa AND Nhcl=@Nhcl AND Estado IN ('EN_BANO','EN_CORTE','LISTO_RETIRO')
+                    ORDER BY FechaActualizacion DESC, IdOrden DESC;
+                    """, new { a.IdEmpresa, Nhcl = nhcl });
+                if (pel is { } pAct)
+                {
+                    var (clavePel, tituloPel, msgPel) = pAct.Estado switch
+                    {
+                        "EN_BANO" => ("PELUQUERIA_EN_BANO", "Peluquería: En baño", $"{pAct.Mascota} ya está en baño."),
+                        "EN_CORTE" => ("PELUQUERIA_EN_CORTE", "Peluquería: En corte y arreglo", $"{pAct.Mascota} está en corte y arreglo."),
+                        _ => ("PELUQUERIA_LISTO_RETIRO", "Peluquería: ¡Listo para retirar!", $"{pAct.Mascota} está listo para ser retirado.")
+                    };
+                    await db.ExecuteAsync($"""
+                        INSERT dbo.vt_movil_notificacion(IdVinculo,IdEmpresa,Nhcl,IdReferencia,ClaveEstado,Titulo,Mensaje)
+                        SELECT @IdVinculo,@IdEmpresa,@Nhcl,@IdReferencia,@Clave,@Titulo,@Mensaje
+                        WHERE {VinculoVigenteSql}
+                          AND NOT EXISTS(SELECT 1 FROM dbo.vt_movil_notificacion WITH(UPDLOCK,HOLDLOCK)
+                            WHERE IdVinculo=@IdVinculo AND IdEmpresa=@IdEmpresa AND Nhcl=@Nhcl AND IdReferencia=@IdReferencia AND ClaveEstado=@Clave)
+                        """, new { a.IdEmpresa, a.IdVinculo, a.IdAcceso, Nhcl = nhcl, IdReferencia = pAct.IdOrden, Clave = clavePel, Titulo = tituloPel, Mensaje = msgPel });
+                }
+            }
         }
         return await FilasMovilAsync($"""
             SELECT n.Id AS id,n.Nhcl AS nhcl,n.IdReferencia AS idReferencia,n.ClaveEstado AS claveEstado,

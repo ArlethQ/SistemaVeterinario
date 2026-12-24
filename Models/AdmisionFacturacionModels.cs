@@ -315,7 +315,11 @@ public class SlotHorarioMedicoDto
     public bool Bloqueado { get; set; }
     public CitaMedicaDto? CitaExistente { get; set; }
     public string MotivoEstado { get; set; } = "Disponible";
+    /// <summary>Cirugía o peluquería que ocupa el turno; nulo si no hay ninguna.</summary>
+    public OcupacionTurnoDto? Ocupacion { get; set; }
 }
+
+public sealed record OcupacionTurnoDto(int Id, string Tipo, string Paciente, string Detalle, string Desde, string Hasta);
 
 // =========================================================================
 // 4. FACTURACIÓN CONSOLIDADA / PROFORMAS

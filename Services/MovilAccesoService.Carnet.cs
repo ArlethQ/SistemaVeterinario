@@ -45,9 +45,11 @@ public sealed partial class MovilAccesoService
                               OR LTRIM(RTRIM(ISNULL(v.vacuna_tipo,'')))='' THEN 'V'
                             ELSE 'O' END AS categoria
                 FROM dbo.vt_vacunas v
-                JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id=v.vacuna_orden
+                LEFT JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id=v.vacuna_orden
                     AND o.ordenAten_nhcl=v.vacuna_nhcl
-                WHERE {OrdenMovilSql}
+                WHERE v.vacuna_nhcl=@Nhcl
+                  AND (o.ordenAten_id IS NOT NULL OR (ISNULL(v.vacuna_orden,0)=0 AND v.idEmpresa=@IdEmpresa))
+                  AND (o.ordenAten_id IS NULL OR ({OrdenMovilSql}))
                   AND (v.idEmpresa=@IdEmpresa OR v.idEmpresa IS NULL)
                   AND ISNULL(v.vacuna_estado,'A')='A'
                   AND v.vacuna_fecha < DATEADD(day,1,CONVERT(date,DATEADD(hour,-5,SYSUTCDATETIME())))

@@ -270,6 +270,7 @@ public sealed partial class AsistenteIaToolsService
                 ["La canceló el cliente", "El paciente no puede asistir", "Está duplicada o se registró por error"],
                 "Si lo que quieres es cambiar la fecha, dímelo y la reagendo sin cancelarla.")], $"Cita {DescribirCita(cita)}.");
 
+        var correo = await CorreoParaAvisarAsync(cita);
         return RespuestaTarjeta(new AccionPendienteIaDto
         {
             ToolName = "proponer_cancelar_cita",
@@ -283,14 +284,29 @@ public sealed partial class AsistenteIaToolsService
                 new() { Etiqueta = "Fecha y hora", Valor = $"{FechaLarga(cita.CiFecha)}, {HoraCita(cita)}" },
                 new() { Etiqueta = "Médico", Valor = cita.NombreMedico.Trim() },
                 new() { Etiqueta = "Motivo de cancelación", Valor = motivo },
-                new() { Etiqueta = "Aviso al tutor", Valor = "No se envía correo de cancelación: hay que avisarle" }
+                new() { Etiqueta = "Correo al tutor", Valor = correo.Length > 0 ? $"Al cancelar se envía un aviso a {correo}" : "No se enviará: no hay un correo válido o la hora ya pasó. Hay que avisarle" }
             ],
             PayloadJson = JsonSerializer.Serialize(new CambioCitaPayload
             {
                 Original = OriginalCitaPayload.Desde(cita, session.Localidad),
                 Motivo = motivo
             }, JsonOptions)
-        }, $"Voy a cancelar la cita {NumeroCita(cita)} de **{cita.CiNombreMas.Trim()}** del {FechaLarga(cita.CiFecha)} a las {HoraCita(cita)}. Todavía no está cancelada: si es correcto, pulsa **Sí, cancelar la cita**. El sistema no avisa al tutor por correo.", "admision/citas", permisos);
+        }, $"Voy a cancelar la cita {NumeroCita(cita)} de **{cita.CiNombreMas.Trim()}** del {FechaLarga(cita.CiFecha)} a las {HoraCita(cita)}. Todavía no está cancelada: si es correcto, pulsa **Sí, cancelar la cita**.{(correo.Length > 0 ? " Al cancelarla se avisa al tutor por correo." : " No se puede avisar al tutor por correo: habrá que llamarle.")}", "admision/citas", permisos);
+    }
+
+    /// <summary>Correo al que saldrá el aviso de cancelación, con las mismas condiciones de la cola; vacío si no se enviará.</summary>
+    private async Task<string> CorreoParaAvisarAsync(CitaMedicaDto cita)
+    {
+        if (!TimeSpan.TryParse(HoraCita(cita), out var hora) || cita.CiFecha.Date.Add(hora) <= DateTime.UtcNow.AddHours(-5)) return "";
+        var correo = await sql.ExecuteScalarAsync<string>("""
+            SELECT TOP (1) RTRIM(ISNULL(t.pa_email, ''))
+            FROM dbo.vt_citas c
+            JOIN dbo.vt_localidades l ON l.loc_id = c.ci_localidad AND l.idEmpresa = c.idEmpresa
+            JOIN dbo.vt_pacientes p ON p.mas_nhcl = c.ci_nhcl AND (p.idEmpresa = l.idEmpresa OR p.idEmpresa IS NULL)
+            JOIN dbo.vt_clientes t ON t.pa_codigo = p.mas_idcliente AND t.idEmpresa = l.idEmpresa AND ISNULL(t.pa_estado, 'A') = 'A'
+            WHERE c.ci_id = @IdCita AND UPPER(CONVERT(varchar(10), ISNULL(p.fallecido, 0))) NOT IN ('1', 'TRUE', 'S');
+            """, new { IdCita = cita.CiId });
+        return System.Net.Mail.MailAddress.TryCreate(correo, out var direccion) ? direccion.Address : "";
     }
 
     /// <summary>Vuelve a leer la cita al confirmar: si cambió desde que se mostró la tarjeta, no se toca.</summary>
@@ -348,7 +364,8 @@ public sealed partial class AsistenteIaToolsService
             return ErrorCita("No se pudo cancelar la cita. Revísala en la agenda.");
 
         await sql.RegistrarBitacoraAsync($"Asistente IA: Cita #{cita.CiId} cancelada", session.IdUser);
-        return ExitoCita($"La cita {NumeroCita(cita)} de {cita.CiNombreMas.Trim()} del {FechaLarga(cita.CiFecha)} a las {HoraCita(cita)} quedó cancelada. Recuerda avisar al tutor.", permisos);
+        var aviso = (await CorreoParaAvisarAsync(cita)).Length > 0 ? "En un par de minutos sale el aviso al correo del tutor." : "Recuerda avisar al tutor: no se le envía correo.";
+        return ExitoCita($"La cita {NumeroCita(cita)} de {cita.CiNombreMas.Trim()} del {FechaLarga(cita.CiFecha)} a las {HoraCita(cita)} quedó cancelada. {aviso}", permisos);
     }
 
     private static ResultadoAccionIaDto ErrorCita(string mensaje) => new() { Exito = false, Estado = "ERROR", Mensaje = mensaje };

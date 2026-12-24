@@ -26,6 +26,7 @@ public sealed class CompraSuscripcion
     public string Direccion { get; set; } = "";
     public int Extras { get; set; }
     public bool Petshop { get; set; }
+    public bool Peluqueria { get; set; }
     public bool Contax { get; set; }
     public decimal Total { get; set; }
     public string Estado { get; set; } = "";
@@ -82,6 +83,8 @@ public sealed class SuscripcionesService(ISqlDataService db, PagoService pagos,
                     );
                     CREATE UNIQUE INDEX UX_VT_SUSCRIPCION_EMPRESA ON dbo.VT_SUSCRIPCION_COMPRA(IdEmpresa) WHERE IdEmpresa IS NOT NULL;
                 END
+                IF COL_LENGTH(N'dbo.VT_SUSCRIPCION_COMPRA', N'Peluqueria') IS NULL
+                    ALTER TABLE dbo.VT_SUSCRIPCION_COMPRA ADD Peluqueria BIT NOT NULL CONSTRAINT DF_VT_SUSCRIPCION_Peluqueria DEFAULT (0);
                 IF COL_LENGTH(N'dbo.VT_SUSCRIPCION_COMPRA', N'ClaveAdministradorHash') IS NULL
                     ALTER TABLE dbo.VT_SUSCRIPCION_COMPRA ADD ClaveAdministradorHash nvarchar(512) NULL;
                 IF COL_LENGTH(N'dbo.VT_SUSCRIPCION_COMPRA', N'UsuarioAdministrador') IS NULL
@@ -127,7 +130,7 @@ public sealed class SuscripcionesService(ISqlDataService db, PagoService pagos,
     public async Task<Guid> ComprarAsync(CompraSuscripcion compra, Uri origen, string clave, string confirmacion)
     {
         var plan = CatalogoSuscripciones.Obtener(compra.Plan);
-        compra.Total = CatalogoSuscripciones.Total(plan, compra.Extras, compra.Petshop, compra.Contax);
+        compra.Total = CatalogoSuscripciones.Total(plan, compra.Extras, compra.Petshop, compra.Contax, compra.Peluqueria);
         compra.Empresa = Validar(compra.Empresa, 200, "nombre de la veterinaria");
         compra.Contacto = Validar(compra.Contacto, 150, "nombre del contacto");
         compra.Correo = Validar(compra.Correo, 200, "correo");
@@ -159,8 +162,8 @@ public sealed class SuscripcionesService(ISqlDataService db, PagoService pagos,
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;
             INSERT dbo.VT_SUSCRIPCION_COMPRA
-            (Id,[Plan],Empresa,Ruc,Contacto,Correo,Telefono,Documento,Direccion,Extras,Petshop,Contax,Total,Estado,Fecha,ClaveAdministradorHash,UsuarioAdministrador,OrigenUrl)
-            VALUES (@Id,@Plan,@Empresa,@Ruc,@Contacto,@Correo,@Telefono,@Documento,@Direccion,@Extras,@Petshop,@Contax,@Total,@Estado,@Fecha,@HashAdministrador,@UsuarioAdministrador,@OrigenUrl)
+            (Id,[Plan],Empresa,Ruc,Contacto,Correo,Telefono,Documento,Direccion,Extras,Petshop,Peluqueria,Contax,Total,Estado,Fecha,ClaveAdministradorHash,UsuarioAdministrador,OrigenUrl)
+            VALUES (@Id,@Plan,@Empresa,@Ruc,@Contacto,@Correo,@Telefono,@Documento,@Direccion,@Extras,@Petshop,@Peluqueria,@Contax,@Total,@Estado,@Fecha,@HashAdministrador,@UsuarioAdministrador,@OrigenUrl)
             INSERT dbo.VT_SUSCRIPCION_CORREO(IdCompra,Tipo) VALUES(@Id,1);
             COMMIT;
             """, parametros);
