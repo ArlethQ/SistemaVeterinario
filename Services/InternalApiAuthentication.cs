@@ -23,6 +23,7 @@ public sealed class InternalApiHeaderHandler(InternalApiToken token, SessionStat
         HttpRequestMessage request,
         CancellationToken cancellationToken)
     {
+        DemoAislamiento.ExigirProduccion();
         request.Headers.Remove(HeaderName);
         request.Headers.Remove("X-Vet-Actor");
         request.Headers.Remove("X-Vet-Localidad");

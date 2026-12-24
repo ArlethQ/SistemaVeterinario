@@ -24,11 +24,12 @@ public class SessionStateService
     private DateTimeOffset _sessionIssuedUtc;
     private bool _esSuperadministrador;
     private readonly DemoComercialEntorno _entornoDemo;
+    private readonly DemoAislamiento _aislamientoDemo;
     public DemoAcceso? AccesoDemo { get; private set; }
     internal bool EsEntornoDemo => _entornoDemo.Activo;
 
     public SessionStateService(ProtectedLocalStorage storage, SessionControlService control, ISqlDataService sql,
-        SesionesDocumentos documentos, IJSRuntime js, DemoComercialEntorno entornoDemo)
+        SesionesDocumentos documentos, IJSRuntime js, DemoComercialEntorno entornoDemo, DemoAislamiento aislamientoDemo)
     {
         _storage = storage;
         _control = control;
@@ -36,6 +37,7 @@ public class SessionStateService
         _documentos = documentos;
         _js = js;
         _entornoDemo = entornoDemo;
+        _aislamientoDemo = aislamientoDemo;
     }
 
     public int IdUser { get; private set; }
@@ -50,7 +52,7 @@ public class SessionStateService
     public int? EmpresaId { get; private set; }
     public List<FarmaciaVentaLineaInputDto>? VentaMostradorPendiente { get; set; }
     public bool IsAuthenticated =>
-        IdUser > 0 &&
+        !_aislamientoDemo.Activo && IdUser > 0 &&
         (!_entornoDemo.Activo || _esSuperadministrador || AccesoDemo?.VenceUtc > DateTimeOffset.UtcNow) &&
         _lastActivityUtc.HasValue &&
         DateTimeOffset.UtcNow - _lastActivityUtc.Value < ActiveSessionTimeout &&
@@ -210,6 +212,7 @@ public class SessionStateService
 
     public async Task<bool> RestoreAsync()
     {
+        if (_aislamientoDemo.Activo || DemoAislamiento.EnActividadDemo) return false;
         if (IsAuthenticated)
         {
             // Recupera también las sesiones normales abiertas antes de guardar EmpresaId.

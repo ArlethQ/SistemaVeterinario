@@ -118,3 +118,42 @@ bien y consultar su historial, simular y revertir un lote; exportar datos
 ficticios; navegar con todas las variantes del menú; reiniciar y verificar
 que desaparezcan los datos de esa instancia. Validar también las mismas
 vistas en producción con una base de pruebas, sin datos reales.
+
+### Revisión de aislamiento de las demostraciones
+
+Las pantallas públicas usan AuthPageShell: solicitud, activación por invitación,
+inicio de sesión y finalización. Se conserva el diseño del acceso normal.
+
+Las cuentas demo no son usuarios operativos. La sesión usa un circuito separado
+al entrar y salir de /demo; el circuito demo no puede restaurar la identidad real.
+Los componentes reutilizados siguen necesitando adaptadores explícitos y los
+datos de trabajo se almacenan por instancia. El acceso a ISqlDataService
+(conexión y cadena), la apertura de conexiones EF, el cliente HTTP interno,
+los clientes registrados por IHttpClientFactory y el envío SMTP integrado
+se bloquean en el contexto de ejecución demo. No se suscribe triaje demo
+al evento de procedimientos reales. La invitación se envía únicamente desde
+la administración autorizada y su página tiene política no-referrer/no-store.
+
+El repositorio de cuentas demo accede exclusivamente a VT_DEMO_CUENTA y no
+ejecuta migraciones de esquema operativo. Por compatibilidad usa
+VeterinariaConnection si no existe DemoCuentasConnection. Si se requiere
+aislamiento físico, configurar DemoCuentasConnection con una base independiente
+(o una identidad SQL restringida a la tabla y su esquema), provisionar las
+cuentas vigentes antes del cambio y verificar permisos de la cuenta SQL.
+No hay separación física garantizada por defecto. No asumir que el bloqueo de
+los clientes registrados cubre conexiones directas, archivos o integraciones
+futuras que eludan estos servicios.
+
+Pruebas de aceptación antes de publicar (base de pruebas aislada):
+- Sin cuenta demo, /demo/dashboard y rutas directas deben redirigir al acceso.
+- Dos cuentas demo y dos navegadores: crear registros y comparar; no compartir datos.
+- Abrir demo desde sesión real, verificar identidad anónima en el circuito demo;
+  salir y verificar que se exige una sesión real válida para las rutas operativas.
+- Revocar, vencer y retirar permisos mientras una demo está abierta.
+- Probar todas las vistas habilitadas, importaciones/exportaciones y acciones de
+  factura, firma, correo y cobro sin datos reales. No debe haber consultas o
+  escrituras operativas ni conexión con SRI, SMTP o pasarelas desde la demo.
+- Intentar acceder a fotos, documentos privados y API operativa sin sesión real.
+- Verificar que VT_DEMO_CUENTA sea la única tabla consultada por el flujo de acceso;
+  comprobar auditoría SQL antes y después de los recorridos.
+Estas pruebas de integración no se sustituyen por una compilación exitosa.

@@ -2205,6 +2205,7 @@ Atentamente,
 
     private async Task SendMessageAsync(MimeMessage mensaje)
     {
+        Simetric.Services.DemoOperationScope.ThrowIfActive();
         if (string.IsNullOrWhiteSpace(_host))
             throw new InvalidOperationException("No se configuro el host SMTP para el envio de correos.");
 

@@ -3,6 +3,7 @@
 @inject SessionStateService Session
 @inject DemoComercialEntorno EntornoDemo
 @inject DemoSesionService DemoSesion
+@inject DemoAislamiento AislamientoDemo
 @inject IAuthService AuthService
 @inject SuscripcionesService Suscripciones
 @inject NavigationManager Navigation
@@ -81,12 +82,27 @@ else
     {
         var revision = ++_revision;
         var destino = RouteData;
+        if (AislamientoDemo.Activo && destino.PageType != typeof(Pages.DemoVeterinaria))
+        {
+            // An accidental link to an operational page must not open it, even
+            // when the browser also has a legitimate production login.
+            if (EsPaginaPublica(destino.PageType))
+                Navigation.NavigateTo(Navigation.Uri, forceLoad:true, replace:true);
+            else Navigation.NavigateTo("/demo/dashboard", replace:true);
+            return;
+        }
         if (destino.PageType == typeof(Pages.DemoVeterinaria))
         {
             if (!_navegadorDisponible) { _verificacionInicial=true; return; }
+            if (!AislamientoDemo.Activo && (Session.IdUser > 0 || _rutaVisible is not null))
+            {
+                Navigation.NavigateTo(Navigation.Uri, forceLoad:true, replace:true);
+                return;
+            }
+            AislamientoDemo.Activar();
             if (!await DemoSesion.RestaurarAsync())
             {
-                Navigation.NavigateTo("/demo-acceso", replace:true);
+                Navigation.NavigateTo("/demo-acceso", forceLoad:true, replace:true);
                 return;
             }
         }

@@ -44,7 +44,8 @@ public class SqlDataService : ISqlDataService
         _services = services;
     }
 
-    public string GetConnectionString() => _connectionString;
+    public string GetConnectionString() { ExigirProduccion(); return _connectionString; }
+    private void ExigirProduccion() => _services.GetRequiredService<DemoAislamiento>().ExigirCircuitoProduccion();
 
 
     private static volatile bool _schemaVerified = false;
@@ -288,6 +289,7 @@ public class SqlDataService : ISqlDataService
     }
     public async Task<SqlConnection> OpenConnectionAsync()
     {
+        ExigirProduccion();
         if (DateTime.UtcNow < _circuitOpenUntil)
         {
             throw new InvalidOperationException("Circuit breaker activo: SQL Server remoto no alcanzable.");

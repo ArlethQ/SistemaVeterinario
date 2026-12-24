@@ -106,3 +106,12 @@
 .auth-page .form-options .remember input[type=checkbox]{width:16px;height:16px;flex:0 0 16px;margin:0;padding:0;border-radius:4px;accent-color:#006d98;cursor:pointer}
 .auth-page .caps-lock-warning{display:flex;align-items:center;gap:6px;margin-top:6px;padding:6px 10px;border-radius:8px;border:1px solid #f5cf86;background:#fff8e6;color:#9a5b00;font-size:12.5px;font-weight:600;line-height:1.3}
 .auth-page .caps-lock-warning[hidden]{display:none!important}
+
+/* Acceso comercial: comparte diseño, tipografía y campos del inicio de sesión. */
+.auth-page .demo-auth-primary{display:flex;justify-content:center;align-items:center;gap:.6rem;min-height:52px;padding:.8rem 1rem;border-radius:12px;background:linear-gradient(105deg,#06437f,#006d98 52%,#00bfc3);color:white;font-weight:750;text-decoration:none;text-align:center}
+.auth-page .demo-auth-primary:hover{filter:brightness(1.06);color:white}
+.auth-page .demo-auth-status{display:flex;align-items:flex-start;gap:.8rem;line-height:1.5;border-radius:12px;margin-bottom:1rem}
+.auth-page .demo-auth-status>i{font-size:1.4rem;flex-shrink:0}
+.auth-page .validation-message{font-size:.8rem;color:#b32626;font-weight:500}
+.demo-auth-page .register-prompt{flex-wrap:wrap}
+.demo-auth-page .auth-form-panel button[type=submit]:disabled{opacity:.65}
