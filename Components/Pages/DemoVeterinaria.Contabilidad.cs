@@ -1,4 +1,5 @@
 using Simetric.Models.EContax;
+using HosvetKardex.Web.Services;
 using Simetric.Services.EContax;
 using Cont = Simetric.Services.EContax.EContaxContabilidadService;
 
@@ -9,7 +10,7 @@ public partial class DemoVeterinaria
     private List<EContaxCuentaContable> CuentasOriginalDemo => Extra.Cuentas.Select((c,i)=>new EContaxCuentaContable
     {
         IdCuenta=i+1,Codigo=c.Codigo,Nombre=c.Nombre,TipoCuenta=c.Grupo.ToUpperInvariant(),
-        Naturaleza=c.Grupo is "Activo" or "Gasto" or "Costo" ? "DEUDORA":"ACREEDORA"
+        Naturaleza=c.Naturaleza ?? (c.Grupo is "Activo" or "Gasto" or "Costo" ? "DEUDORA":"ACREEDORA"), CodigoPadre=c.Padre, Nivel=c.Nivel, EsMovimiento=c.Movimiento, AceptaAuxiliar=c.Auxiliar, ClasificacionFlujo=c.Flujo, Activa=c.Activa
     }).ToList();
     private IEnumerable<AsientoPrueba> PeriodoContableDemo(DateTime desde,DateTime hasta) =>
         Extra.Libro.Where(a=>a.Fecha.Date>=desde.Date&&a.Fecha.Date<=hasta.Date);
@@ -125,8 +126,46 @@ public partial class DemoVeterinaria
     {
         return BienesVista.Where(b=>b.Fecha.Date<=corte.Date).Select(b=>{
             var h=HistorialBienOriginalDemo(corte,b.Id);var ultimo=h.LastOrDefault();var categoria=Extra.CategoriasBien.FirstOrDefault(c=>c.Tipo==TipoBien&&c.Nombre==b.Categoria);
-            return new EContaxAfSaldo(new EContaxAfActivo{Id=b.Id,Codigo=b.Codigo,Nombre=b.Nombre,PuestaEnServicio=b.Fecha,ValorResidual=b.Residual,VidaUtilMeses=categoria?.Meses??0},
+            return new EContaxAfSaldo(new EContaxAfActivo{Id=b.Id,Codigo=b.Codigo,Nombre=b.Nombre,PuestaEnServicio=b.Fecha,ValorResidual=b.Residual,VidaUtilMeses=categoria?.Meses??0, IdCategoria=categoria is null ? 0 : Extra.CategoriasBien.IndexOf(categoria)+1, Referencia=b.Referencia},
                 h.Sum(m=>m.CambioCosto),h.Sum(m=>m.CambioDepreciacion),ultimo?.Ubicacion??b.Ubicacion,ultimo?.Responsable??b.Responsable,h.Any(m=>m.Tipo=="BAJA"));
         }).ToList();
+    }
+    private DemoBienesAdaptador BienesOriginalDemo => new()
+    {
+        Categorias = CategoriasBienOriginalDemo,
+        Saldos = SaldosBienOriginalDemo,
+        Historial = HistorialBienOriginalDemo,
+        Crear = CrearBienOriginalDemo,
+        Mover = MoverBienOriginalDemo
+    };
+    private void CrearBienOriginalDemo(EContaxAfActivo modelo, DateTime alta, decimal costo, decimal acumulada, bool saldoInicial, string ubicacion, string responsable)
+    {
+        if (!VistaPermitidaDemo(Vista) || Vista is not ("activosregistro" or "intangiblesregistro")) throw new UnauthorizedAccessException("Vista no autorizada.");
+        var cat = CategoriasBienOriginalDemo().FirstOrDefault(c => c.Id == modelo.IdCategoria);
+        if (cat is null || string.IsNullOrWhiteSpace(modelo.Codigo) || string.IsNullOrWhiteSpace(modelo.Nombre) || costo <= 0
+            || modelo.ValorResidual < 0 || modelo.ValorResidual > costo || acumulada < 0 || acumulada > costo - modelo.ValorResidual
+            || alta.Date < modelo.PuestaEnServicio.Date || alta.Date > DateTime.Today || BienesVista.Any(b => b.Codigo.Equals(modelo.Codigo.Trim(), StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("Revisa categoría, fechas, código, costo y saldo inicial.");
+        if (!saldoInicial && acumulada != 0) throw new InvalidOperationException("Marca saldo inicial para registrar depreciación acumulada.");
+        var b = new BienDemo { Id = Siguiente(Extra.Bienes.Select(x => x.Id)), Tipo = TipoBien, Codigo = modelo.Codigo.Trim(), Nombre = modelo.Nombre.Trim(),
+            Categoria = cat.Nombre, Fecha = modelo.PuestaEnServicio.Date, Costo = costo, Residual = modelo.ValorResidual, Acumulado = acumulada,
+            Ubicacion = ubicacion, Responsable = responsable, Referencia = modelo.Referencia ?? "" };
+        Extra.Bienes.Add(b);
+        RegistrarHistorialBienDemo(b, alta.Date, "ALTA", costo, acumulada, "Registro demo");
+        Registrar("Registro demo " + b.Codigo);
+    }
+    private void MoverBienOriginalDemo(int id, EContaxAfMovimiento m)
+    {
+        if (!VistaPermitidaDemo(Vista) || Vista is not ("activosmovimientos" or "intangiblesmovimientos")) throw new UnauthorizedAccessException("Vista no autorizada.");
+        var b = BienesVista.FirstOrDefault(x => x.Id == id);
+        if (b is null || b.Baja || string.IsNullOrWhiteSpace(m.Motivo) || m.Tipo is not ("AJUSTE" or "TRASLADO" or "BAJA")
+            || m.Fecha.Date > DateTime.Today || m.Fecha.Date < b.Fecha.Date || Extra.BienesHistorial.Any(h => h.IdActivo == id && h.Fecha.Date > m.Fecha.Date)
+            || (m.Tipo == "AJUSTE" && b.Costo + m.CambioCosto < b.Acumulado + b.Residual))
+            throw new InvalidOperationException("Verifica el bien, fecha, movimiento y motivo.");
+        if (m.Tipo == "TRASLADO") { b.Ubicacion = m.Ubicacion ?? ""; b.Responsable = m.Responsable ?? ""; }
+        if (m.Tipo == "AJUSTE") b.Costo += m.CambioCosto;
+        if (m.Tipo == "BAJA") b.Baja = true;
+        RegistrarHistorialBienDemo(b, m.Fecha, m.Tipo, m.Tipo == "AJUSTE" ? m.CambioCosto : 0, 0, m.Motivo);
+        Registrar("Movimiento demo " + b.Codigo);
     }
 }

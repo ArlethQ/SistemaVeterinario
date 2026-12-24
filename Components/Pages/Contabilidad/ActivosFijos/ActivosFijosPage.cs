@@ -29,7 +29,7 @@ public abstract class ActivosFijosPage : ComponentBase
         {
             await EjecutarAsync(async () =>
             {
-                if (EsDemo) { Permisos = EContaxAccion.Ver | EContaxAccion.Crear | EContaxAccion.Editar; await CargarAsync(); return; }
+                if (EsDemo) { Permisos = EContaxAccion.Ver | EContaxAccion.Crear | EContaxAccion.Editar | EContaxAccion.Eliminar; await CargarAsync(); return; }
                 var auth = await Auth.GetAuthenticationStateAsync();
                 if (!int.TryParse(auth.User.FindFirst("IdUsuario")?.Value, out var usuario) || usuario <= 0)
                     throw new UnauthorizedAccessException("Inicia sesión para acceder a Activos Fijos.");

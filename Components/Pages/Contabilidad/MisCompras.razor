@@ -25,17 +25,17 @@
             </div>
         </div>
         <div class="purchase-hero-actions flex-wrap">
-            @if (Permisos.Permite(EContaxRoutes.Compras))
+            @if (Demo is not null ? Demo.Ruta("compras") is not null : Permisos.Permite(EContaxRoutes.Compras))
             {
-                <a class="purchase-secondary-btn" href="@EContaxRoutes.Compras"><i class="bi bi-receipt"></i>Compras y retenciones</a>
+                <a class="purchase-secondary-btn" href="@RutaDemoCompra(EContaxRoutes.Compras, "compras")"><i class="bi bi-receipt"></i>Compras y retenciones</a>
             }
-            @if (Permisos.Permite(EContaxRoutes.CuentasPorPagarNuevaFactura))
+            @if (Demo is not null ? Demo.Ruta("registrarcompra") is not null : Permisos.Permite(EContaxRoutes.CuentasPorPagarNuevaFactura))
             {
-                <a class="purchase-primary-btn" href="@EContaxRoutes.CuentasPorPagarNuevaFactura"><i class="bi bi-plus-circle"></i>Nueva factura</a>
+                <a class="purchase-primary-btn" href="@RutaDemoCompra(EContaxRoutes.CuentasPorPagarNuevaFactura, "registrarcompra")"><i class="bi bi-plus-circle"></i>Nueva factura</a>
             }
-            @if (Permisos.Permite(EContaxRoutes.CuentasPorPagar))
+            @if (Demo is not null ? Demo.Ruta("pagar") is not null : Permisos.Permite(EContaxRoutes.CuentasPorPagar))
             {
-                <a class="purchase-secondary-btn" href="@EContaxRoutes.CuentasPorPagar"><i class="bi bi-wallet2"></i>Cuentas por pagar</a>
+                <a class="purchase-secondary-btn" href="@RutaDemoCompra(EContaxRoutes.CuentasPorPagar, "pagar")"><i class="bi bi-wallet2"></i>Cuentas por pagar</a>
             }
             <button type="button" class="purchase-secondary-btn" @onclick="CargarAsync" disabled="@cargando"><i class="bi bi-arrow-clockwise"></i>Actualizar</button>
         </div>
@@ -117,6 +117,8 @@
 </div>
 
 @code {
+    [Parameter] public DemoComprasAdaptador? Demo { get; set; }
+    private string? RutaDemoCompra(string ruta, string id) => Demo is null ? ruta : Demo.Ruta(id);
     [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
 
     private List<CompraManualVM> compras = new();
@@ -139,6 +141,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        if (Demo is not null) { await CargarAsync(); return; }
         var auth = await AuthStateProvider.GetAuthenticationStateAsync();
         currentUserId = int.TryParse(auth.User.FindFirst("IdUsuario")?.Value, out var id) ? id : 0;
         if (currentUserId <= 0)
@@ -152,12 +155,12 @@
 
     private async Task CargarAsync()
     {
-        if (currentUserId <= 0) return;
+        if (Demo is null && currentUserId <= 0) return;
         cargando = true;
         error = "";
         try
         {
-            compras = await FacturaCompraService.ListarComprasEContaxAsync(
+            compras = Demo is not null ? Demo.Compras() : await FacturaCompraService.ListarComprasEContaxAsync(
                 currentUserId,
                 sucursalId: Session.Localidad > 0 ? Session.Localidad : null);
             if (seleccionadoId.HasValue && !compras.Any(x => x.IdFactura == seleccionadoId.Value))
@@ -187,7 +190,7 @@
         error = "";
         try
         {
-            seleccionada = await FacturaCompraService.ObtenerCompraEContaxAsync(currentUserId, idFactura);
+            seleccionada = Demo is not null ? Demo.Compras().FirstOrDefault(x => x.IdFactura == idFactura) : await FacturaCompraService.ObtenerCompraEContaxAsync(currentUserId, idFactura);
             if (seleccionada == null)
                 error = "La compra ya no está disponible.";
         }
@@ -217,7 +220,7 @@
         error = "";
         try
         {
-            if (!await FacturaCompraService.AnularCompraEContaxAsync(currentUserId, compra.IdFactura))
+            if (!(Demo is not null ? Demo.Anular(compra.IdFactura) : await FacturaCompraService.AnularCompraEContaxAsync(currentUserId, compra.IdFactura)))
             {
                 await AlertService.ShowErrorAsync("La compra no está disponible o ya fue anulada.");
                 return;

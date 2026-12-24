@@ -66,6 +66,8 @@
 </div>
 
 @code {
+    [Parameter] public DemoBienesAdaptador? Demo { get; set; }
+    protected override bool EsDemo => Demo is not null;
     protected override string Ruta => EContaxRoutes.AmMovimientos;
     private int activo;
     private bool ActivoDisponible => activos.Any(x => x.Activo.Id == activo && !x.Baja);
@@ -78,8 +80,8 @@
 
     protected override async Task CargarAsync()
     {
-        activos = await Servicio.ConsultarSaldosAsync(Usuario, EContaxActivosFijosService.Hoy, Ruta);
-        historial = activo == 0 ? [] : await Servicio.HistorialAsync(Usuario, EContaxActivosFijosService.Hoy, Ruta, activo);
+        activos = Demo is not null ? Demo.Saldos(EContaxActivosFijosService.Hoy) : await Servicio.ConsultarSaldosAsync(Usuario, EContaxActivosFijosService.Hoy, Ruta);
+        historial = activo == 0 ? [] : Demo is not null ? Demo.Historial(EContaxActivosFijosService.Hoy, activo) : await Servicio.HistorialAsync(Usuario, EContaxActivosFijosService.Hoy, Ruta, activo);
     }
 
     private Task CambiarActivo(ChangeEventArgs args) => EjecutarAsync(async () =>
@@ -99,7 +101,8 @@
     {
         if (modelo.Tipo == "BAJA" && !confirmarBaja)
             throw new InvalidOperationException("Confirma la baja del intangible.");
-        await Servicio.RegistrarMovimientoAsync(Usuario, activo, modelo.Fecha, modelo.Tipo,
+        if (Demo is not null) Demo.Mover(activo, modelo);
+        else await Servicio.RegistrarMovimientoAsync(Usuario, activo, modelo.Fecha, modelo.Tipo,
             modelo.CambioCosto, modelo.Ubicacion, modelo.Responsable, modelo.Motivo);
         Restablecer();
         await CargarAsync();

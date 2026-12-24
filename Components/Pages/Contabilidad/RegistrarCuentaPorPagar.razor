@@ -48,6 +48,7 @@
 </div>
 
 @code {
+    [Parameter] public DemoComprasAdaptador? Demo { get; set; }
     private List<CuentaPorPagarVM> cuentas = new();
     private readonly Dictionary<int, decimal> pagos = new();
     private int currentUserId;
@@ -61,12 +62,13 @@
 
     private bool EsEContaxContext => EContaxRoutes.IsEContaxPath(Navigation, Navigation.Uri);
 
-    private string RutaCuentasPorPagar(string efact, string econtax) => EsEContaxContext ? econtax : efact;
+    private string? RutaCuentasPorPagar(string efact, string econtax) => Demo is not null ? Demo.Ruta("pagar") : EsEContaxContext ? econtax : efact;
 
     private IEnumerable<CuentaPorPagarVM> CuentasFiltradas => cuentas.Where(x => string.IsNullOrWhiteSpace(busqueda) || x.Proveedor.Contains(busqueda, StringComparison.OrdinalIgnoreCase) || x.IdentificacionProveedor.Contains(busqueda, StringComparison.OrdinalIgnoreCase) || x.NumeroDocumento.Contains(busqueda, StringComparison.OrdinalIgnoreCase));
 
     protected override async Task OnInitializedAsync()
     {
+        if (Demo is not null) { await CargarAsync(); return; }
         var auth = await AuthStateProvider.GetAuthenticationStateAsync();
         currentUserId = int.TryParse(auth.User.FindFirst("IdUsuario")?.Value, out var id) ? id : 0;
         if (currentUserId <= 0) { Navigation.NavigateTo("/login", true); return; }
@@ -79,7 +81,7 @@
         error = "";
         try
         {
-            cuentas = await CuentasPagarService.ListarAsync(currentUserId);
+            cuentas = Demo is not null ? Demo.Cuentas().Where(x => x.SaldoPendiente > 0).ToList() : await CuentasPagarService.ListarAsync(currentUserId);
             pagos.Clear();
         }
         catch (Exception ex)
@@ -106,7 +108,7 @@
         guardando = true;
         try
         {
-            if (await CuentasPagarService.RegistrarPagoAsync(currentUserId, pagos, formaPago, referencia, observacion))
+            if (Demo is not null ? Demo.Pagar(pagos, formaPago, referencia, observacion) : await CuentasPagarService.RegistrarPagoAsync(currentUserId, pagos, formaPago, referencia, observacion))
             {
                 await AlertService.ShowSuccessAsync("Pago registrado correctamente.");
                 await CargarAsync();

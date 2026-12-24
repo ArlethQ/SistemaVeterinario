@@ -22,7 +22,7 @@
         <div class="d-flex gap-2 align-items-center">
             <ul class="nav nav-pills">
                 <li class="nav-item"><button class="nav-link @(tab == "plan" ? "active" : "")" @onclick='() => tab = "plan"'>Cuentas</button></li>
-                <li class="nav-item"><button class="nav-link @(tab == "mapeo" ? "active" : "")" @onclick='() => tab = "mapeo"'>Mapeo Automático</button></li>
+                @if (Demo is null || configs.Count > 0) { <li class="nav-item"><button class="nav-link @(tab == "mapeo" ? "active" : "")" @onclick='() => tab = "mapeo"'>Mapeo Automático</button></li> }
             </ul>
             <label class="btn btn-outline-success btn-sm mb-0" style="cursor:pointer">
                 <i class="bi bi-file-earmark-excel me-1"></i>Importar Excel
@@ -176,6 +176,7 @@
 </div>
 
 @code {
+    [Parameter] public DemoPlanCuentasAdaptador? Demo { get; set; }
     private int currentUserId;
     private string tab = "plan";
     private List<EContaxCuentaContable> cuentas = new();
@@ -192,6 +193,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        if (Demo is not null) { await CargarAsync(); return; }
         var auth = await AuthStateProvider.GetAuthenticationStateAsync();
         currentUserId = int.TryParse(auth.User.FindFirst("IdUsuario")?.Value, out var id) ? id : 0;
         if (currentUserId <= 0) { Navigation.NavigateTo("/login", true); return; }
@@ -200,8 +202,8 @@
 
     private async Task CargarAsync()
     {
-        cuentas = await ContabilidadService.ListarPlanCuentasAsync(currentUserId);
-        configs = await ContabilidadService.ListarConfigCuentasAsync(currentUserId);
+        cuentas = Demo is not null ? Demo.Cuentas() : await ContabilidadService.ListarPlanCuentasAsync(currentUserId);
+        configs = Demo is not null ? Demo.Configuraciones() : await ContabilidadService.ListarConfigCuentasAsync(currentUserId);
     }
 
     private void NuevaCuenta() => edit = new() { Activa = true, EsMovimiento = true, TipoCuenta = "ACTIVO", Naturaleza = "DEUDORA", ClasificacionFlujo = "OPERACION" };
@@ -221,7 +223,7 @@
     {
         try
         {
-            await ContabilidadService.GuardarCuentaAsync(currentUserId, edit);
+            if (Demo is not null) Demo.Guardar(edit); else await ContabilidadService.GuardarCuentaAsync(currentUserId, edit);
             NuevaCuenta();
             await AlertService.ShowSuccessAsync("Cuenta contable guardada.");
             await CargarAsync();
@@ -237,7 +239,7 @@
             using var ms = new MemoryStream();
             await stream.CopyToAsync(ms);
             ms.Position = 0;
-            var (ins, upd) = await ContabilidadService.ImportarPlanCuentasExcelAsync(currentUserId, ms);
+            var (ins, upd) = Demo is not null ? Demo.Importar(ms) : await ContabilidadService.ImportarPlanCuentasExcelAsync(currentUserId, ms);
             await AlertService.ShowSuccessAsync($"Importación completada: {ins} nuevas, {upd} actualizadas.");
             await CargarAsync();
         }
@@ -248,7 +250,7 @@
     {
         try
         {
-            await ContabilidadService.GuardarConfigCuentaAsync(currentUserId, cfg.Clave, cfg.CodigoCuenta);
+            if (Demo is not null) Demo.Configurar(cfg.Clave, cfg.CodigoCuenta); else await ContabilidadService.GuardarConfigCuentaAsync(currentUserId, cfg.Clave, cfg.CodigoCuenta);
             await AlertService.ShowSuccessAsync($"Configuración {cfg.Clave} actualizada.");
         }
         catch (Exception ex) { await AlertService.ShowErrorAsync(Simetric.Services.AlertMessage.ForException(ex)); }

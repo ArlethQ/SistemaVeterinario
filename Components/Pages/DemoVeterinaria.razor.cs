@@ -64,6 +64,7 @@ public partial class DemoVeterinaria : IDisposable
     private class Producto { public int Id; public string Nombre = ""; public string Categoria = ""; public decimal Stock; public decimal Precio; public string Codigo="",Subcategoria="",Presentacion="Unidad",Estado="Activo"; }
     private class SucursalDemo {
         public List<PacienteDemo> Pacientes = [];
+        public List<PisoClinicoDto> PisosDemo = [];
         public List<CitaDemo> Citas = [];
         public List<OrdenDemo> Ordenes = [];
         public List<Producto> Productos = [];

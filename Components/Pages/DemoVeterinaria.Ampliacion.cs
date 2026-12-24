@@ -29,7 +29,7 @@ public partial class DemoVeterinaria
     }
     private sealed record PagoPrueba(int CompraId, DateTime Fecha, decimal Valor, string Metodo, string Referencia);
     private sealed record PuntoPrueba(string Establecimiento,string Punto,string Nombre);
-    private sealed record CuentaPrueba(string Codigo,string Nombre,string Grupo);
+    private sealed record CuentaPrueba(string Codigo,string Nombre,string Grupo, string? Padre=null, int Nivel=1, string? Naturaleza=null, bool Movimiento=true, bool Auxiliar=true, string Flujo="OPERACION", bool Activa=true);
     private sealed record AsientoPrueba(DateTime Fecha,string Concepto,string Debe,string Haber,decimal Valor);
     private sealed class DatosDemoExtra
     {
@@ -48,7 +48,7 @@ public partial class DemoVeterinaria
         public List<CategoriaBien> CategoriasBien=[new("Equipos","Activo",60),new("Licencias","Intangible",36)];
         public List<BienDemo> Bienes=[];
         public List<MovimientoBien> MovimientosBien=[]; public List<EContaxAfMovimiento> BienesHistorial=[];
-        public List<LoteBien> LotesBien=[];
+        public List<LoteBien> LotesBien=[]; public List<LoteBienOriginal> LotesOriginales=[];
         public List<EmpleadoPrueba> Empleados=[];
         public List<AnticipoNomina> AnticiposNomina=[];
         public List<RolNomina> RolesNomina=[];
@@ -85,7 +85,7 @@ public partial class DemoVeterinaria
     private sealed record CategoriaBien(string Nombre,string Tipo,int Meses,int CuentaActivo=0,int CuentaAcumulada=0,int CuentaGasto=0);
     private sealed class BienDemo
     {
-        public int Id; public string Tipo="",Codigo="",Nombre="",Categoria="",Ubicacion="",Responsable="";public DateTime Fecha=DateTime.Today;
+        public int Id; public string Tipo="",Codigo="",Nombre="",Categoria="",Ubicacion="",Responsable="",Referencia="";public DateTime Fecha=DateTime.Today;
         public decimal Costo,Residual,Acumulado;public bool Baja;public decimal Neto=>Costo-Acumulado;
     }
     private sealed record MovimientoBien(int Id,DateTime Fecha,string Tipo,string Motivo,decimal Cambio);
