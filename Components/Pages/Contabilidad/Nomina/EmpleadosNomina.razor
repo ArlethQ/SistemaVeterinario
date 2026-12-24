@@ -19,7 +19,7 @@
             <p class="text-muted mb-0">Gestiona la ficha laboral, sueldo base, afiliación IESS y mensualización de beneficios de ley.</p>
         </div>
         <div class="d-flex gap-2">
-            <a class="btn btn-outline-secondary" href="/contabilidad/nomina/roles"><i class="bi bi-receipt-cutoff me-1"></i>Roles de Pago</a>
+            @if (Demo is null || Demo.Permite("nominaroles")) { <a class="btn btn-outline-secondary" href="@(Demo is null ? "/contabilidad/nomina/roles" : "/demo/contabilidad/nomina/roles")"><i class="bi bi-receipt-cutoff me-1"></i>Roles de Pago</a> }
             <button class="btn btn-primary" @onclick="Nuevo"><i class="bi bi-person-plus me-1"></i>Nuevo Empleado</button>
         </div>
     </div>
@@ -191,6 +191,7 @@
 </div>
 
 @code {
+    [Parameter] public DemoNominaState? Demo { get; set; }
     private int currentUserId;
     private bool guardando;
     private string busqueda = "";
@@ -206,6 +207,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        if (Demo is not null) { await CargarAsync(); return; }
         var auth = await AuthStateProvider.GetAuthenticationStateAsync();
         if (!int.TryParse(auth.User.FindFirst("IdUsuario")?.Value, out currentUserId) || currentUserId <= 0)
         {
@@ -217,7 +219,7 @@
 
     private async Task CargarAsync()
     {
-        empleados = await NominaService.ListarEmpleadosAsync(currentUserId);
+        empleados = Demo is not null ? Demo.Empleados("nominaempleados") : await NominaService.ListarEmpleadosAsync(currentUserId);
     }
 
     private void Nuevo() => edit = new EContaxNominaEmpleado();
@@ -256,7 +258,7 @@
         guardando = true;
         try
         {
-            await NominaService.GuardarEmpleadoAsync(currentUserId, edit);
+            if (Demo is not null) Demo.GuardarEmpleado(edit); else await NominaService.GuardarEmpleadoAsync(currentUserId, edit);
             await AlertService.ShowSuccessAsync("Empleado guardado correctamente.", "Guardado");
             Nuevo();
             await CargarAsync();

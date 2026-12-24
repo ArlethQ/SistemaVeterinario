@@ -31,6 +31,7 @@ public partial class DemoVeterinaria
     private sealed record PuntoPrueba(string Establecimiento,string Punto,string Nombre);
     private sealed record CuentaPrueba(string Codigo,string Nombre,string Grupo, string? Padre=null, int Nivel=1, string? Naturaleza=null, bool Movimiento=true, bool Auxiliar=true, string Flujo="OPERACION", bool Activa=true);
     private sealed record AsientoPrueba(DateTime Fecha,string Concepto,string Debe,string Haber,decimal Valor);
+    private DemoNominaState NominaOriginalDemo { get { Extra.Nomina.Permite = VistaPermitidaDemo; return Extra.Nomina; } }
     private sealed class DatosDemoExtra
     {
         public List<ComprobantePrueba> Documentos=[];
@@ -49,6 +50,7 @@ public partial class DemoVeterinaria
         public List<BienDemo> Bienes=[];
         public List<MovimientoBien> MovimientosBien=[]; public List<EContaxAfMovimiento> BienesHistorial=[];
         public List<LoteBien> LotesBien=[]; public List<LoteBienOriginal> LotesOriginales=[];
+        public DemoNominaState Nomina = new();
         public List<EmpleadoPrueba> Empleados=[];
         public List<AnticipoNomina> AnticiposNomina=[];
         public List<RolNomina> RolesNomina=[];

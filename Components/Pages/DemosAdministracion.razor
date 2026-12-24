@@ -23,9 +23,10 @@
             </div>
             <hr/>
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
-                <h3 class="h6 mb-0">Vistas permitidas <span class="badge bg-primary">@_efectivas.Count</span> <small class="text-muted fw-normal ms-1">(@_seleccion.Count seleccionadas)</small></h3>
-                <input class="form-control form-control-sm" style="max-width:270px" placeholder="Buscar una vista..." aria-label="Buscar una vista" @bind="_busqueda" @bind:event="oninput"/>
+                <h3 class="h6 mb-0"><button type="button" class="btn btn-sm btn-link text-decoration-none fw-bold p-0 me-1" aria-expanded="@(!_vistasCerradas)" @onclick="()=>_vistasCerradas=!_vistasCerradas"><i class="bi @(_vistasCerradas?"bi-chevron-right":"bi-chevron-down") me-1"></i>Vistas permitidas</button> <span class="badge bg-primary">@_efectivas.Count</span> <small class="text-muted fw-normal ms-1">(@_seleccion.Count seleccionadas)</small></h3>
+                @if(!_vistasCerradas){<input class="form-control form-control-sm" style="max-width:270px" placeholder="Buscar una vista..." aria-label="Buscar una vista" @bind="_busqueda" @bind:event="oninput"/>}
             </div>
+            <div hidden="@_vistasCerradas">
             <p class="text-muted small my-2">Al marcar una vista se incluyen sus vistas complementarias. Puedes desmarcar cualquiera para excluirla expresamente; algunas acciones del flujo podrían quedar limitadas. Inicio siempre está disponible.</p>
             <div class="d-flex flex-wrap gap-2 mb-3">
                 <button type="button" class="btn btn-sm btn-outline-primary" @onclick='()=>Predeterminado("gratuito")'>Plan Gratuito</button>
@@ -38,6 +39,7 @@
             <div class="alert alert-light border py-2 mb-2"><i class="bi bi-grid me-1"></i> Dashboard — siempre habilitado</div>
             <PermisosPorModulo Menus="@MenusEditor" Seleccion="@EfectivasEditor" SeleccionDirecta="@SeleccionEditor" Excluidas="@ExcluidasEditor" PermitirQuitarIncluidas="true" AgruparDemo="true" Filtro="@_busqueda"
                                Deshabilitado="@_ocupado" Cambiar="CambiarEditor" CambiarGrupo="CambiarGrupoEditor" />
+            </div>
             @if(_editarId.HasValue)
             {
                 <div class="d-flex gap-2 mt-3"><button class="btn btn-primary" disabled="@_ocupado" @onclick="GuardarCambiosAsync">Guardar cambios</button><button class="btn btn-outline-secondary" @onclick="CancelarEdicion">Salir de edición</button></div>
@@ -56,23 +58,8 @@
                 </div>
             </div>
         }
-        @if(_enlace is not null)
-        {
-            <section class="card shadow-sm border-success p-3 mb-3">
-                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3"><div><h2 class="h6 mb-1">Compartir invitación demo</h2><small class="text-muted">Un solo uso, válida por 48 horas. El enlace y el QR activan la misma cuenta.</small></div><button class="btn btn-sm btn-outline-secondary" @onclick="OcultarEnlace">Cerrar invitación</button></div>
-                @if(Uri.TryCreate(_enlace,UriKind.Absolute,out var uriInvitacion)&&uriInvitacion.IsLoopback){<div class="alert alert-warning py-2 small">El enlace y QR apuntan a localhost; desde otro dispositivo utiliza la dirección publicada para generar la invitación.</div>}
-                <div class="row g-3 align-items-center">
-                    <div class="col-12 col-md-8"><label class="form-label" for="demo-enlace">Enlace de activación</label><input id="demo-enlace" readonly class="form-control" value="@_enlace" />
-                        <div class="d-flex flex-wrap gap-2 mt-2"><button class="btn btn-outline-primary btn-sm" @onclick="CopiarEnlaceAsync"><i class="bi bi-copy me-1"></i> Copiar enlace</button><button disabled="@_ocupado" class="btn btn-outline-primary btn-sm" @onclick="EnviarAsync"><i class="bi bi-envelope me-1"></i> Enviar por correo</button></div>
-                    </div>
-                    <div class="col-12 col-md-4 text-center">
-                        @if(_qr is not null){<img src="@($"data:image/png;base64,{_qr}")" class="img-fluid border rounded bg-white p-2" style="max-width:200px" alt="Código QR para activar la misma invitación demo"/><div class="mt-2"><button class="btn btn-sm btn-outline-primary" @onclick="DescargarQrAsync"><i class="bi bi-download me-1"></i> Descargar QR</button></div>}
-                    </div>
-                </div>
-            </section>
-        }
         <div class="card"><div class="table-responsive"><table class="table table-hover align-middle mb-0">
-            <thead><tr><th>Interesado</th><th>Veterinaria</th><th>Estado</th><th>Usuario</th><th>Duración</th><th>Vistas</th><th>Vence (Ecuador)</th><th>Acciones</th></tr></thead>
+            <thead><tr><th>Interesado</th><th>Veterinaria</th><th>Estado</th><th>Usuario</th><th>Duración</th><th>Vistas</th><th>Vence (Ecuador)</th><th>Invitación / QR</th><th>Acciones</th></tr></thead>
             <tbody>
             @foreach(var d in _solicitudes)
             {
@@ -80,15 +67,51 @@
                     <td><span class="badge bg-secondary">@d.Estado</span></td><td><strong>@d.Correo</strong>@if(!string.IsNullOrWhiteSpace(d.Usuario)&&!d.Usuario.StartsWith("demo-",StringComparison.OrdinalIgnoreCase)){<small class="d-block text-muted">@d.Usuario</small>}</td>
                     <td>@DemoCatalogoVistas.DuracionTexto(d.Minutos)</td><td><button type="button" class="btn btn-sm btn-outline-primary" @onclick="()=>_verAcceso=d.Id">@d.VistasPermitidas.Count vistas</button></td>
                     <td>@(d.VenceUtc?.ToOffset(TimeSpan.FromHours(-5)).ToString("dd/MM/yyyy HH:mm")??"—")</td>
+                    <td>
+                        @if(d.Estado=="INVITADA")
+                        {
+                            <div class="d-flex flex-wrap gap-1">
+                                @if(d.InvitacionRecuperable || (_solicitudEnlace==d.Id && _enlace is not null))
+                                {
+                                    <button type="button" disabled="@_ocupado" class="btn btn-sm btn-outline-primary text-nowrap" aria-expanded="@(_solicitudEnlace==d.Id && _enlace is not null)" @onclick="()=>VerInvitacionAsync(d.Id)"><i class="bi bi-qr-code me-1"></i>@(_solicitudEnlace==d.Id && _enlace is not null ? "Ocultar QR" : "Ver QR / enlace")</button>
+                                }
+                                <button type="button" disabled="@_ocupado" class="btn btn-sm btn-outline-secondary text-nowrap" @onclick="()=>RenovarAsync(d.Id)"><i class="bi bi-arrow-clockwise me-1"></i>@(d.InvitacionRecuperable ? "Renovar" : "Generar QR")</button>
+                            </div>
+                        }
+                        else if(d.Estado=="INVITACIÓN VENCIDA")
+                        {
+                            <button type="button" disabled="@_ocupado" class="btn btn-sm btn-outline-primary text-nowrap" @onclick="()=>RenovarAsync(d.Id)"><i class="bi bi-qr-code me-1"></i> Renovar QR</button>
+                        }
+                        else if(d.Estado=="ACTIVA")
+                        {
+                            <button type="button" disabled="@_ocupado" class="btn btn-sm btn-outline-primary text-nowrap" aria-expanded="@(_solicitudEnlace==d.Id && _enlace is not null && _token is null)" @onclick="()=>VerQrAcceso(d.Id)"><i class="bi bi-qr-code me-1"></i>@(_solicitudEnlace==d.Id && _enlace is not null && _token is null ? "Ocultar QR" : "Ver QR de acceso")</button>
+                        }
+                        else if(d.Estado=="VENCIDA"){<span class="text-muted small"><i class="bi bi-clock-history me-1"></i>Acceso vencido</span>}
+                        else{<span class="text-muted small">—</span>}
+                    </td>
                     <td><div class="d-flex flex-wrap gap-1">
                         @if(d.Estado=="PENDIENTE"){<button disabled="@(_ocupado||_editarId.HasValue)" class="btn btn-sm btn-primary" @onclick="()=>AprobarAsync(d.Id)">Aprobar</button>}
                         @if(d.Estado is "ACTIVA" or "INVITADA" or "INVITACIÓN VENCIDA"){<button disabled="@_ocupado" class="btn btn-sm btn-outline-primary" @onclick="()=>Editar(d)">Configurar vistas y tiempo</button>}
-                        @if(d.Estado is "INVITADA" or "INVITACIÓN VENCIDA"){<button disabled="@_ocupado" class="btn btn-sm btn-outline-primary" @onclick="()=>RenovarAsync(d.Id)">Generar enlace / QR</button>}
                         @if(d.Estado is "ACTIVA" or "INVITADA" or "PENDIENTE" or "INVITACIÓN VENCIDA"){<button disabled="@_ocupado" class="btn btn-sm btn-outline-danger" @onclick="()=>DesactivarAsync(d.Id)">Desactivar</button>}
                     </div></td>
                 </tr>
+        @if(_solicitudEnlace==d.Id && _enlace is not null && ((d.Estado=="INVITADA" && _token is not null) || (d.Estado=="ACTIVA" && _token is null)))
+        {
+            <tr @key="(d.Id, 1)"><td colspan="9" class="bg-light p-3"><section class="card border-primary p-3">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3"><div><h2 class="h6 mb-1">@(_token is null ? "Acceso demo" : "Invitación") de @d.Nombre</h2><small class="text-muted">@(_token is null ? "Ingresa con tu usuario y contraseña. Disponible hasta:" : "Un solo uso. Vence:") @((_token is null ? d.VenceUtc : d.InvitacionVenceUtc)?.ToOffset(TimeSpan.FromHours(-5)).ToString("dd/MM/yyyy HH:mm") ?? "-") (Ecuador).</small></div><button class="btn btn-sm btn-outline-secondary" @onclick="OcultarEnlace">Cerrar QR</button></div>
+                @if(Uri.TryCreate(_enlace,UriKind.Absolute,out var uriInvitacion)&&uriInvitacion.IsLoopback){<div class="alert alert-warning py-2 small">El enlace y QR apuntan a localhost; desde otro dispositivo utiliza la dirección publicada para generar la invitación.</div>}
+                <div class="row g-3 align-items-center">
+                    <div class="col-12 col-md-8"><label class="form-label" for="demo-enlace">@(_token is null ? "Enlace de acceso" : "Enlace de activación")</label><input id="demo-enlace" readonly class="form-control" value="@_enlace" />
+                        <div class="d-flex flex-wrap gap-2 mt-2"><button class="btn btn-outline-primary btn-sm" @onclick="CopiarEnlaceAsync"><i class="bi bi-copy me-1"></i> Copiar enlace</button>@if(_token is not null){<button disabled="@_ocupado" class="btn btn-outline-primary btn-sm" @onclick="EnviarAsync"><i class="bi bi-envelope me-1"></i> Enviar por correo</button>}</div>
+                    </div>
+                    <div class="col-12 col-md-4 text-center">
+                        @if(_qr is not null){<img src="@($"data:image/png;base64,{_qr}")" class="img-fluid border rounded bg-white p-2" style="max-width:200px" alt="@(_token is null ? "Código QR para ingresar a la cuenta demo" : "Código QR para activar la invitación demo")"/><div class="mt-2"><button class="btn btn-sm btn-outline-primary" @onclick="DescargarQrAsync"><i class="bi bi-download me-1"></i> Descargar QR</button></div>}
+                    </div>
+                </div>
+            </section></td></tr>
+        }
             }
-            @if(_solicitudes.Count==0){<tr><td colspan="8" class="text-muted text-center p-4">No hay solicitudes.</td></tr>}
+            @if(_solicitudes.Count==0){<tr><td colspan="9" class="text-muted text-center p-4">No hay solicitudes.</td></tr>}
             </tbody>
         </table></div></div>
         @if(_verAcceso is Guid idAcceso && _solicitudes.FirstOrDefault(d=>d.Id==idAcceso) is { } acceso)
@@ -108,7 +131,7 @@
     private IReadOnlyList<SolicitudDemo> _solicitudes=[];
     private int _dias=7,_horas,_minutos;
     private int Duracion=>_dias*1440+_horas*60+_minutos;
-    private bool _ocupado,_error;
+    private bool _ocupado,_error,_vistasCerradas;
     private string _nombre="",_correo="",_veterinaria="",_busqueda="",_usuarioCliente="";
     private string? _mensaje,_enlace,_token,_editarNombre,_qr;
     private Guid _solicitudEnlace;
@@ -149,7 +172,7 @@
     private void ValidarDuracion(){if(_dias is <0 or >30||_horas is <0 or >23||_minutos is <0 or >59||Duracion<=0)throw new InvalidOperationException("Ingresa una duración válida (al menos 1 minuto).");}
     private void Editar(SolicitudDemo d)
     {
-        _editarId=d.Id;_editarNombre=d.Nombre+" · "+d.Veterinaria;
+        _vistasCerradas=false;_editarId=d.Id;_editarNombre=d.Nombre+" · "+d.Veterinaria;
         _dias=d.Minutos/1440;_horas=d.Minutos%1440/60;_minutos=d.Minutos%60;
         _seleccion=DemoCatalogoVistas.Seleccion(d);_excluidas=DemoCatalogoVistas.Exclusiones(d);ActualizarSeleccion();
         _mensaje=DemoCatalogoVistas.UsaDependencias(d)?"Configuración cargada. Ajusta las vistas y guarda.":"Configuración anterior: revisa las vistas complementarias propuestas antes de guardar. Los permisos de la cuenta no cambiarán hasta guardar.";
@@ -166,16 +189,37 @@
     private Task CrearAsync()=>EjecutarAsync(async()=>{ValidarDuracion();var creada=await Servicio.CrearAsync(_nombre,_correo,_veterinaria,Duracion,_seleccion,_excluidas,_usuarioCliente);ActualizarEnlace(creada.Id,creada.Token);_nombre=_correo=_veterinaria=_usuarioCliente="";_mensaje="Cuenta creada. Comparte la invitación para activarla.";});
     private Task AprobarAsync(Guid id)=>EjecutarAsync(async()=>{ValidarDuracion();ActualizarEnlace(id,await Servicio.AprobarAsync(id,Duracion,_seleccion,_excluidas));_mensaje="Cuenta preparada. Comparte la invitación para activarla.";});
     private Task GuardarCambiosAsync()=>EjecutarAsync(async()=>{if(_editarId is not Guid id)return;ValidarDuracion();await Servicio.ActualizarAsync(id,Duracion,_seleccion,_excluidas);_verAcceso=id;_mensaje="Configuración guardada. Las vistas desmarcadas ya no se conceden; la sesión demo se actualizará automáticamente.";});
-    private Task RenovarAsync(Guid id)=>EjecutarAsync(async()=>{ActualizarEnlace(id,await Servicio.RenovarInvitacionAsync(id));});
+    private async Task VerInvitacionAsync(Guid id)
+    {
+        if(_solicitudEnlace==id && _enlace is not null){OcultarEnlace();return;}
+        await EjecutarAsync(async()=>{ActualizarEnlace(id,await Servicio.ObtenerInvitacionAsync(id));});
+    }
+    private async Task RenovarAsync(Guid id)
+    {
+        if(_ocupado || !await JS.InvokeAsync<bool>("numericaUi.confirm","Generar una nueva invitación invalidará el enlace y QR anteriores. ¿Continuar?"))return;
+        await EjecutarAsync(async()=>{ActualizarEnlace(id,await Servicio.RenovarInvitacionAsync(id));_mensaje="Nueva invitación generada. El enlace anterior ya no es válido.";});
+    }
     private Task EnviarAsync()=>EjecutarAsync(async()=>{if(_enlace is not null && _token is not null)await Servicio.EnviarInvitacionAsync(_solicitudEnlace,_token,_enlace);_mensaje="Invitación enviada.";});
     private Task DesactivarAsync(Guid id)=>EjecutarAsync(async()=>{await Servicio.DesactivarAsync(id);if(_editarId==id)CancelarEdicion();OcultarEnlace();_mensaje="Cuenta desactivada.";});
     private void ActualizarEnlace(Guid id,string token)
     {
-        _solicitudEnlace=id;_token=token;_enlace=Navigation.ToAbsoluteUri("activar-demo?token="+token).AbsoluteUri;
+        ActualizarQr(id,Navigation.ToAbsoluteUri("activar-demo?token="+token).AbsoluteUri,token);
+    }
+    private void VerQrAcceso(Guid id)
+    {
+        if(!Session.EsSuperadministrador)return;
+        if(!_solicitudes.Any(d=>d.Id==id && d.Estado=="ACTIVA" && d.VenceUtc>DateTimeOffset.UtcNow)){OcultarEnlace();_mensaje="La cuenta ya venció. Actualiza el listado para comprobar su estado.";_error=true;return;}
+        if(_solicitudEnlace==id && _enlace is not null && _token is null){OcultarEnlace();return;}
+        // El identificador no autentica ni contiene datos personales. Se exige la contraseña.
+        ActualizarQr(id,Navigation.ToAbsoluteUri("demo-acceso?cuenta="+id.ToString("N")).AbsoluteUri,null);
+    }
+    private void ActualizarQr(Guid id,string enlace,string? token)
+    {
+        _solicitudEnlace=id;_token=token;_enlace=enlace;
         using var generador=new QRCodeGenerator();using var datos=generador.CreateQrCode(_enlace,QRCodeGenerator.ECCLevel.Q);using var imagen=new PngByteQRCode(datos);_qr=Convert.ToBase64String(imagen.GetGraphic(8));
     }
     private async Task CopiarEnlaceAsync(){if(_enlace is null)return;try{await JS.InvokeVoidAsync("navigator.clipboard.writeText",_enlace);_mensaje="Enlace copiado.";_error=false;}catch(JSException){_mensaje="Selecciona y copia el enlace manualmente.";_error=true;}}
-    private async Task DescargarQrAsync(){if(_qr is not null)await JS.InvokeVoidAsync("descargarArchivoBase64","invitacion-demo.png","image/png",_qr); }
+    private async Task DescargarQrAsync(){if(_qr is not null)await JS.InvokeVoidAsync("descargarArchivoBase64",_token is null ? "acceso-demo.png" : "invitacion-demo.png","image/png",_qr); }
     private void OcultarEnlace(){_enlace=_token=_qr=null;_solicitudEnlace=Guid.Empty;}
 }
 

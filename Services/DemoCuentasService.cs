@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using HosvetKardex.Web.Data;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage;
 using Microsoft.AspNetCore.Components.Server.Circuits;
@@ -11,7 +12,7 @@ namespace HosvetKardex.Web.Services;
 
 // Las cuentas de demostración pertenecen a esta misma instalación; no son usuarios
 // de las tablas clínicas ni tienen empresa, sucursal, token de API o emisor real.
-public sealed class DemoCuentasService(DemoCuentaData sql, SessionStateService sesion, IEmailService correo)
+public sealed class DemoCuentasService(DemoCuentaData sql, SessionStateService sesion, IEmailService correo, IDataProtectionProvider proteccion)
 {
     internal const string Esquema = """
         SET XACT_ABORT ON; BEGIN TRAN;
@@ -28,7 +29,7 @@ public sealed class DemoCuentasService(DemoCuentaData sql, SessionStateService s
                 Dias int NOT NULL DEFAULT 7 CHECK(Dias IN (3,7,15)),
                 Facturacion bit NOT NULL DEFAULT 1, Contabilidad bit NOT NULL DEFAULT 1,
                 Usuario varchar(50) NULL, ClaveHash nvarchar(512) NULL,
-                TokenHash char(64) NULL, InvitacionVenceUtc datetimeoffset NULL, VenceUtc datetimeoffset NULL,
+                TokenHash char(64) NULL, TokenProtegido nvarchar(max) NULL, InvitacionVenceUtc datetimeoffset NULL, VenceUtc datetimeoffset NULL,
                 SesionHash char(64) NULL, Fallos int NOT NULL DEFAULT 0, BloqueadaHastaUtc datetimeoffset NULL
             );
             CREATE INDEX IX_DEMO_CUENTA_CORREO ON dbo.VT_DEMO_CUENTA(Correo);
@@ -40,11 +41,13 @@ public sealed class DemoCuentasService(DemoCuentaData sql, SessionStateService s
             ALTER TABLE dbo.VT_DEMO_CUENTA ADD DuracionMinutos int NULL CONSTRAINT CK_DEMO_DURACION_MINUTOS CHECK(DuracionMinutos BETWEEN 1 AND 44639);
         IF COL_LENGTH(N'dbo.VT_DEMO_CUENTA',N'VistasJson') IS NULL
             ALTER TABLE dbo.VT_DEMO_CUENTA ADD VistasJson nvarchar(max) NULL CONSTRAINT CK_DEMO_VISTAS_JSON CHECK(VistasJson IS NULL OR ISJSON(VistasJson)=1);
+        IF COL_LENGTH(N'dbo.VT_DEMO_CUENTA',N'TokenProtegido') IS NULL
+            ALTER TABLE dbo.VT_DEMO_CUENTA ADD TokenProtegido nvarchar(max) NULL;
         COMMIT;
         """;
     private async Task AsegurarAsync()
     {
-        if (await sql.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID(N'dbo.VT_DEMO_CUENTA',N'U') IS NULL OR COL_LENGTH(N'dbo.VT_DEMO_CUENTA',N'DuracionMinutos') IS NULL OR COL_LENGTH(N'dbo.VT_DEMO_CUENTA',N'VistasJson') IS NULL THEN 0 ELSE 1 END") == 0)
+        if (await sql.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID(N'dbo.VT_DEMO_CUENTA',N'U') IS NULL OR COL_LENGTH(N'dbo.VT_DEMO_CUENTA',N'DuracionMinutos') IS NULL OR COL_LENGTH(N'dbo.VT_DEMO_CUENTA',N'VistasJson') IS NULL OR COL_LENGTH(N'dbo.VT_DEMO_CUENTA',N'TokenProtegido') IS NULL THEN 0 ELSE 1 END") == 0)
             await sql.ExecuteAsync(Esquema);
     }
     private async Task AutorizarAsync()
@@ -52,6 +55,7 @@ public sealed class DemoCuentasService(DemoCuentaData sql, SessionStateService s
         if (!await sesion.PuedeAdministrarEmpresasAsync()) throw new UnauthorizedAccessException();
         await AsegurarAsync();
     }
+    private IDataProtector Protector(Guid id) => proteccion.CreateProtector("EForVets.DemoInvitacion.v1", id.ToString("N"));
     private static string Token()=>Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
     private static string Hash(string token)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
     private static bool TokenValido(string token)=>token.Length==64 && token.All(Uri.IsHexDigit);
@@ -78,7 +82,8 @@ public sealed class DemoCuentasService(DemoCuentaData sql, SessionStateService s
     {
         await AutorizarAsync();
         return (await sql.QueryAsync<SolicitudDemo>("""
-            SELECT Id,Nombre,Correo,Veterinaria,Dias,DuracionMinutos,VistasJson,Facturacion,Contabilidad,Usuario,VenceUtc,
+            SELECT Id,Nombre,Correo,Veterinaria,Dias,DuracionMinutos,VistasJson,Facturacion,Contabilidad,Usuario,VenceUtc,InvitacionVenceUtc,
+                CASE WHEN Estado='INVITADA' AND TokenProtegido IS NOT NULL AND InvitacionVenceUtc>SYSUTCDATETIME() THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END InvitacionRecuperable,
                 CASE WHEN Estado='ACTIVA' AND VenceUtc<=SYSUTCDATETIME() THEN 'VENCIDA'
                      WHEN Estado='INVITADA' AND InvitacionVenceUtc<=SYSUTCDATETIME() THEN 'INVITACIÓN VENCIDA' ELSE Estado END Estado
             FROM dbo.VT_DEMO_CUENTA ORDER BY CreadaUtc DESC
@@ -105,10 +110,10 @@ public sealed class DemoCuentasService(DemoCuentaData sql, SessionStateService s
                 THROW 51000,'Ya existe una cuenta o solicitud vigente para este correo.',1;
             IF @Usuario IS NOT NULL AND EXISTS(SELECT 1 FROM dbo.VT_DEMO_CUENTA WITH(UPDLOCK,HOLDLOCK) WHERE Usuario=@Usuario)
                 THROW 51000,'Ese nombre de usuario ya está registrado en otra cuenta demo.',1;
-            INSERT dbo.VT_DEMO_CUENTA(Id,Nombre,Correo,Veterinaria,Estado,Dias,DuracionMinutos,VistasJson,Facturacion,Contabilidad,Usuario,TokenHash,InvitacionVenceUtc)
-                VALUES(@Id,@Nombre,@Correo,@Veterinaria,'INVITADA',7,@Minutos,@VistasJson,0,0,@Usuario,@Hash,DATEADD(hour,48,SYSUTCDATETIME()));
+            INSERT dbo.VT_DEMO_CUENTA(Id,Nombre,Correo,Veterinaria,Estado,Dias,DuracionMinutos,VistasJson,Facturacion,Contabilidad,Usuario,TokenHash,TokenProtegido,InvitacionVenceUtc)
+                VALUES(@Id,@Nombre,@Correo,@Veterinaria,'INVITADA',7,@Minutos,@VistasJson,0,0,@Usuario,@Hash,@Protegido,DATEADD(hour,48,SYSUTCDATETIME()));
             COMMIT;
-            """,new{Id=id,Nombre=nombre,Correo=correo,Veterinaria=veterinaria,Minutos=minutos,VistasJson=vistasJson,Usuario=usuario,Hash=Hash(token)});
+            """,new{Id=id,Nombre=nombre,Correo=correo,Veterinaria=veterinaria,Minutos=minutos,VistasJson=vistasJson,Usuario=usuario,Hash=Hash(token),Protegido=Protector(id).Protect(token)});
         return (id,token);
     }
     public async Task<string> AprobarAsync(Guid id,int minutos,IEnumerable<string> vistas,IEnumerable<string>? excluidas=null)
@@ -117,8 +122,8 @@ public sealed class DemoCuentasService(DemoCuentaData sql, SessionStateService s
         var token=Token();
         var n=await sql.ExecuteAsync("""
             UPDATE dbo.VT_DEMO_CUENTA SET Estado='INVITADA',DuracionMinutos=@Minutos,VistasJson=@VistasJson,Facturacion=0,Contabilidad=0,
-            Usuario=NULL,TokenHash=@Hash,InvitacionVenceUtc=DATEADD(hour,48,SYSUTCDATETIME()) WHERE Id=@Id AND Estado='PENDIENTE';
-            """,new{Id=id,Minutos=minutos,VistasJson=vistasJson,Hash=Hash(token)});
+            Usuario=NULL,TokenHash=@Hash,TokenProtegido=@Protegido,InvitacionVenceUtc=DATEADD(hour,48,SYSUTCDATETIME()) WHERE Id=@Id AND Estado='PENDIENTE';
+            """,new{Id=id,Minutos=minutos,VistasJson=vistasJson,Hash=Hash(token),Protegido=Protector(id).Protect(token)});
         if(n!=1)throw new InvalidOperationException("La solicitud ya no está pendiente.");return token;
     }
     public async Task ActualizarAsync(Guid id,int minutos,IEnumerable<string> vistas,IEnumerable<string>? excluidas=null)
@@ -133,18 +138,40 @@ public sealed class DemoCuentasService(DemoCuentaData sql, SessionStateService s
             """,new{Id=id,Minutos=minutos,VistasJson=vistasJson});
         if(n!=1)throw new InvalidOperationException("Solo se pueden configurar invitaciones y cuentas activas.");
     }
+    private sealed class InvitacionGuardada
+    {
+        public string TokenProtegido { get; set; } = "";
+        public string TokenHash { get; set; } = "";
+    }
+
+    public async Task<string> ObtenerInvitacionAsync(Guid id)
+    {
+        await AutorizarAsync();
+        var invitacion = await sql.QueryFirstOrDefaultAsync<InvitacionGuardada>("""
+            SELECT TokenProtegido,TokenHash FROM dbo.VT_DEMO_CUENTA
+            WHERE Id=@Id AND Estado='INVITADA' AND InvitacionVenceUtc>SYSUTCDATETIME()
+              AND TokenProtegido IS NOT NULL AND TokenHash IS NOT NULL
+            """, new { Id=id });
+        if (invitacion is null) throw new InvalidOperationException("Esta invitación no se puede recuperar. Si aún no se ha activado, puedes generar una nueva desde la tabla.");
+        string token;
+        try { token = Protector(id).Unprotect(invitacion.TokenProtegido); }
+        catch (CryptographicException) { throw new InvalidOperationException("No se pudo recuperar el enlace guardado. Puedes renovar la invitación desde la tabla."); }
+        if (!TokenValido(token) || !string.Equals(Hash(token), invitacion.TokenHash.Trim(), StringComparison.Ordinal))
+            throw new InvalidOperationException("La invitación ya no coincide con el enlace guardado. Puedes renovarla desde la tabla.");
+        return token;
+    }
     public async Task<string> RenovarInvitacionAsync(Guid id)
     {
         await AutorizarAsync();var token=Token();
         var n=await sql.ExecuteAsync("""
-            UPDATE dbo.VT_DEMO_CUENTA SET TokenHash=@Hash,InvitacionVenceUtc=DATEADD(hour,48,SYSUTCDATETIME()) WHERE Id=@Id AND Estado='INVITADA'
-            """,new{Id=id,Hash=Hash(token)});
+            UPDATE dbo.VT_DEMO_CUENTA SET TokenHash=@Hash,TokenProtegido=@Protegido,InvitacionVenceUtc=DATEADD(hour,48,SYSUTCDATETIME()) WHERE Id=@Id AND Estado='INVITADA'
+            """,new{Id=id,Hash=Hash(token),Protegido=Protector(id).Protect(token)});
         if(n!=1)throw new InvalidOperationException("Solo se puede renovar una invitación sin activar.");return token;
     }
     public async Task DesactivarAsync(Guid id)
     {
         await AutorizarAsync();
-        await sql.ExecuteAsync("UPDATE dbo.VT_DEMO_CUENTA SET Estado='DESACTIVADA',TokenHash=NULL,SesionHash=NULL WHERE Id=@Id",new{Id=id});
+        await sql.ExecuteAsync("UPDATE dbo.VT_DEMO_CUENTA SET Estado='DESACTIVADA',TokenHash=NULL,TokenProtegido=NULL,SesionHash=NULL WHERE Id=@Id",new{Id=id});
     }
     public async Task EnviarInvitacionAsync(Guid id,string token,string url)
     {
@@ -176,12 +203,12 @@ public sealed class DemoCuentasService(DemoCuentaData sql, SessionStateService s
         var hash=new PasswordHasher<string>().HashPassword("",clave);
         return await sql.ExecuteScalarAsync<string>("""
             SET XACT_ABORT ON;
-            UPDATE dbo.VT_DEMO_CUENTA SET Estado='ACTIVA',ClaveHash=@Clave,VenceUtc=DATEADD(minute,COALESCE(DuracionMinutos,Dias*1440),SYSUTCDATETIME()),TokenHash=NULL
+            UPDATE dbo.VT_DEMO_CUENTA SET Estado='ACTIVA',ClaveHash=@Clave,VenceUtc=DATEADD(minute,COALESCE(DuracionMinutos,Dias*1440),SYSUTCDATETIME()),TokenHash=NULL,TokenProtegido=NULL
             OUTPUT CASE WHEN INSERTED.Usuario IS NULL OR INSERTED.Usuario LIKE 'demo-%' THEN INSERTED.Correo ELSE INSERTED.Usuario END WHERE Estado='INVITADA' AND TokenHash=@Token AND InvitacionVenceUtc>SYSUTCDATETIME();
             """,new{Token=Hash(token),Clave=hash});
     }
     private sealed class ClaveCuenta {public Guid Id{get;set;} public string ClaveHash{get;set;}="";}
-    public async Task<string?> IngresarAsync(string usuario,string clave)
+    public async Task<string?> IngresarAsync(string usuario,string clave,Guid? cuenta=null)
     {
         usuario=usuario.Trim().ToLowerInvariant();
         if(usuario.Length is <1 or >150||clave.Length is <12 or >128)return null;
@@ -189,7 +216,8 @@ public sealed class DemoCuentasService(DemoCuentaData sql, SessionStateService s
         var coincidencias=(await sql.QueryAsync<ClaveCuenta>("""
             SELECT TOP(2) Id,ClaveHash FROM dbo.VT_DEMO_CUENTA WHERE ((@EsCorreo=1 AND Correo=@Usuario) OR (@EsCorreo=0 AND Usuario=@Usuario)) AND Estado='ACTIVA'
             AND VenceUtc>SYSUTCDATETIME() AND (BloqueadaHastaUtc IS NULL OR BloqueadaHastaUtc<=SYSUTCDATETIME())
-            """,new{Usuario=usuario,EsCorreo=usuario.Contains('@')})).ToList();
+            AND (@Cuenta IS NULL OR Id=@Cuenta)
+            """,new{Usuario=usuario,EsCorreo=usuario.Contains('@'),Cuenta=cuenta})).ToList();
         if(coincidencias.Count!=1)return null;
         var d=coincidencias[0];
         var valido=new PasswordHasher<string>().VerifyHashedPassword("",d.ClaveHash,clave)!=PasswordVerificationResult.Failed;
@@ -227,9 +255,9 @@ public sealed class DemoSesionService(DemoCuentasService cuentas,ProtectedSessio
     private readonly SemaphoreSlim _restauracion = new(1,1);
     public SolicitudDemo? Cuenta {get;private set;}
     public bool TieneSesion=>_token is not null;
-    public async Task<bool> IngresarAsync(string usuario,string clave)
+    public async Task<bool> IngresarAsync(string usuario,string clave,Guid? cuenta=null)
     {
-        _token=await cuentas.IngresarAsync(usuario,clave);
+        _token=await cuentas.IngresarAsync(usuario,clave,cuenta);
         if(_token is null)return false;
         Cuenta=await cuentas.SesionAsync(_token);
         if(Cuenta is null)return false;

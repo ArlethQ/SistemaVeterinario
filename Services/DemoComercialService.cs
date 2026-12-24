@@ -28,6 +28,8 @@ public sealed class SolicitudDemo
     public bool Contabilidad { get; set; }
     public string? Usuario { get; set; }
     public DateTimeOffset? VenceUtc { get; set; }
+    public DateTimeOffset? InvitacionVenceUtc { get; set; }
+    public bool InvitacionRecuperable { get; set; }
     public int? IdUsuario { get; set; }
 }
 

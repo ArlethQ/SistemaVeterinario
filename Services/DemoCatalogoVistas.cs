@@ -282,13 +282,50 @@ public static class DemoCatalogoVistas
             AccesoPlanVeterinaria.Permite(new CompraSuscripcion{Plan="gratuito",Estado="Activa"},Rutas[m.Id]))
             .Select(m=>m.Id).Append("inicio").ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
+    // Demo aliases are explicit: production normalization can merge distinct views.
+    public static string? IdRutaMenu(string ruta)
+    {
+        ruta = ruta.Trim('/').ToLowerInvariant();
+        if (ruta.StartsWith("demo/")) ruta = ruta[5..];
+        ruta = ruta switch
+        {
+            "hospitalizacion/ficha" => "hospitalizacion/ficha-actualizada",
+            "consulta/fichamedica/historial" => "consulta/historial",
+            "diagnostico/imagenologia" => "diagnostico/laboratorio",
+            "contabilidad/facturacion/retenciones-generadas" => "facturacion/retenciones-generadas",
+            "contabilidad/compras/importar-xml" => "compras/importar-xml",
+            "contabilidad/compras/nueva-liquidacion" => "compras/nueva-liquidacion",
+            "contabilidad/compras/liquidaciones-generadas" => "compras/liquidaciones-generadas",
+            _ => ruta
+        };
+        var id = Rutas.FirstOrDefault(x => x.Value.Equals(ruta, StringComparison.OrdinalIgnoreCase)).Key;
+        return id is not null && Ids.Contains(id) ? id : null;
+    }
+
+    public static bool ContextoRutaPermitido(string id, string sufijo)
+    {
+        if (sufijo.Length == 0) return true;
+        var partes = sufijo.Split('/');
+        if (partes.Any(p => !int.TryParse(p, out var n) || n <= 0)) return false;
+        return id switch
+        {
+            "triaje" or "anamnesis" or "recetas" or "signos" or "monitoreo" or "evoluciones" or "transfusion" or "epicrisis" or "documentos" or "pausa" or "anestesia" or "protocolo" or "recuperacion" => partes.Length <= 2,
+            "historial" or "apuntes" or "expediente" or "nuevafactura" or "prefactura" or "farmacia" => partes.Length == 1,
+            _ => false
+        };
+    }
+
     public static string? IdRuta(string path)
     {
-        var ruta=path.Trim('/');if(ruta.Equals("demo",StringComparison.OrdinalIgnoreCase))return "inicio";
-        if(!ruta.StartsWith("demo/",StringComparison.OrdinalIgnoreCase))return null;
-        ruta=ruta[5..];if(ruta=="consulta/fichamedica/historial")ruta="consulta/historial";
-        return Rutas.OrderByDescending(x=>x.Value.Length).FirstOrDefault(x=>ruta.Equals(x.Value,StringComparison.OrdinalIgnoreCase)||ruta.StartsWith(x.Value+"/",StringComparison.OrdinalIgnoreCase)).Key;
+        var ruta = path.Trim('/').ToLowerInvariant();
+        if (ruta == "demo") return "inicio";
+        if (!ruta.StartsWith("demo/")) return null;
+        ruta = ruta[5..];
+        if (IdRutaMenu(ruta) is { } exacta) return exacta;
+        var destino = Rutas.OrderByDescending(x => x.Value.Length).FirstOrDefault(x => ruta.StartsWith(x.Value + "/", StringComparison.OrdinalIgnoreCase));
+        return destino.Key is not null && Ids.Contains(destino.Key) && ContextoRutaPermitido(destino.Key, ruta[(destino.Value.Length+1)..]) ? destino.Key : null;
     }
+
     public static string DuracionTexto(int minutos) => string.Join(" ",new[]{minutos/1440>0?$"{minutos/1440} d":null,minutos%1440/60>0?$"{minutos%1440/60} h":null,minutos%60>0?$"{minutos%60} min":null}.Where(x=>x is not null));
 }
 

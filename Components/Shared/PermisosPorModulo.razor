@@ -3,9 +3,19 @@
 <div class="permission-groups">
     @foreach (var grupo in Grupos)
     {
-        <section class="permission-group">
+        <section class="permission-group" @key="grupo.Key">
+            @{ var cerrado = AgruparDemo && _cerrados.Contains(grupo.Key); }
             <div class="group-heading">
-                <h4><i class="bi bi-folder2-open" aria-hidden="true"></i> @grupo.Key.Nombre</h4>
+                <h4>
+                    @if(AgruparDemo)
+                    {
+                        <button type="button" class="permission-toggle" aria-expanded="@(!cerrado)" title="@(cerrado ? "Expandir sección" : "Contraer sección")" @onclick="()=>AlternarGrupo(grupo.Key)">
+                            <i class="bi @(cerrado?"bi-chevron-right":"bi-chevron-down")" aria-hidden="true"></i>
+                            <i class="bi @(cerrado?"bi-folder":"bi-folder2-open")" aria-hidden="true"></i> @grupo.Key.Nombre
+                        </button>
+                    }
+                    else { <i class="bi bi-folder2-open" aria-hidden="true"></i> @grupo.Key.Nombre }
+                </h4>
                 <div class="d-flex align-items-center gap-2">
                     <span>@grupo.Count(m => AccesoTotal || Seleccion.Contains(m.Id)) de @grupo.Count() vistas</span>
                     <button type="button" class="btn btn-sm btn-outline-primary py-0"
@@ -20,7 +30,7 @@
                     </button>
                 </div>
             </div>
-            <div class="modules-grid">
+            @if(!cerrado){<div class="modules-grid">
                 @foreach (var menu in grupo)
                 {
                     bool marcado = AccesoTotal || Seleccion.Contains(menu.Id);
@@ -32,6 +42,7 @@
                     </label>
                 }
             </div>
+            }
         </section>
     }
     @if (!Grupos.Any())
@@ -53,6 +64,17 @@
     [Parameter] public EventCallback<(int Id, bool Marcado)> Cambiar { get; set; }
     [Parameter] public EventCallback<(int[] Ids, bool Marcado)> CambiarGrupo { get; set; }
 
+    private readonly HashSet<(int Orden, string Nombre)> _cerrados = [];
+    private string _filtroAnterior = "";
+    protected override void OnParametersSet()
+    {
+        if(AgruparDemo && !string.Equals(_filtroAnterior,Filtro,StringComparison.Ordinal))
+        {
+            _filtroAnterior=Filtro;
+            if(!string.IsNullOrWhiteSpace(Filtro)) _cerrados.Clear();
+        }
+    }
+    private void AlternarGrupo((int Orden, string Nombre) grupo) { if(!_cerrados.Add(grupo)) _cerrados.Remove(grupo); }
     private IEnumerable<IGrouping<(int Orden, string Nombre), MenuItemModel>> Grupos =>
         Menus.Where(m => string.IsNullOrWhiteSpace(Filtro)
             || m.Descripcion.Contains(Filtro, StringComparison.OrdinalIgnoreCase)

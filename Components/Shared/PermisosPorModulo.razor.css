@@ -14,3 +14,5 @@
 .module-option small{margin-top:.18rem;color:#61788b;font-size:.65rem;overflow-wrap:anywhere}
 .empty-groups{padding:1rem;color:#61788b;background:#f5f9fc;border-radius:10px}
 @media(max-width:1100px){.modules-grid{grid-template-columns:1fr}}
+.permission-toggle{display:inline-flex;align-items:center;gap:.46rem;background:none;border:0;padding:.2rem 0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.permission-toggle:focus-visible{outline:2px solid #0878b8;outline-offset:3px;border-radius:4px}

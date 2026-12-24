@@ -29,6 +29,7 @@ builder.Services.AddScoped<DemoComercialService>();
 builder.Services.AddScoped<DemoCuentasService>();
 builder.Services.AddScoped<DemoCuentaData>();
 builder.Services.AddScoped<DemoAislamiento>();
+builder.Services.AddScoped<DemoLayoutState>();
 builder.Services.AddTransient<DemoBloqueoHttp>();
 builder.Services.ConfigureHttpClientDefaults(http => http.AddHttpMessageHandler<DemoBloqueoHttp>());
 builder.Services.AddScoped<DemoSesionService>();
