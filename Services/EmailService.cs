@@ -41,6 +41,7 @@ public sealed class EmailService(
         CancellationToken cancellationToken = default,
         (string Nombre, byte[] Contenido)? pdf = null)
     {
+        DemoAislamiento.ExigirProduccion();
         ValidarConfiguracion();
 
         var mensaje = new MimeMessage();

@@ -5,32 +5,24 @@
 @inject NavigationManager Navigation
 <PageTitle>Solicitar demo | e-ForVets</PageTitle>
 
-<div class="container py-5" style="max-width:720px">
-    <a href="/" class="text-decoration-none"><i class="bi bi-arrow-left"></i> Volver al inicio</a>
-    <div class="card shadow-sm border-0 mt-4 p-4 p-md-5">
-        <h1 class="h3 fw-bold">Solicita una demo de e-ForVets</h1><p><a href="/demo-acceso">Ya tengo cuenta demo</a></p>
-        <p class="text-muted">Prueba las vistas reales de tu clínica, incluyendo facturación simulada y contabilidad. No se generan comprobantes válidos ni se envían al SRI.</p>
-        @if (_enviada)
-        {
-            <div class="alert alert-success">Solicitud recibida. El equipo revisará tu solicitud y te enviará la invitación de acceso.</div>
-        }
-        else
-        {
-            <EditForm Model="_form" OnValidSubmit="SolicitarAsync">
-                <DataAnnotationsValidator />
-                <ValidationSummary />
-                <label class="form-label mt-2">Nombre completo</label>
-                <InputText class="form-control" @bind-Value="_form.Nombre" />
-                <label class="form-label mt-3">Correo electrónico</label>
-                <InputText class="form-control" type="email" @bind-Value="_form.Correo" />
-                <label class="form-label mt-3">Nombre de tu veterinaria</label>
-                <InputText class="form-control" @bind-Value="_form.Veterinaria" />
-                <button disabled="@_ocupado" type="submit" class="btn btn-primary mt-4 w-100">Solicitar acceso</button>
-            </EditForm>
-            @if (_mensaje is not null) { <div class="alert alert-warning mt-3">@_mensaje</div> }
-        }
-    </div>
-</div>
+<AuthPageShell Demo="true" Title="Solicita tu demo" Description="Completa tus datos y recibe una invitación para conocer e-ForVets.">
+    @if (_enviada)
+    {
+        <div class="alert alert-success demo-auth-status" role="status"><i class="bi bi-check-circle-fill"></i><div><strong>Solicitud recibida</strong><p class="mb-0">Nuestro equipo revisará tu solicitud y te enviará la invitación al correo registrado.</p></div></div>
+    }
+    else
+    {
+        <EditForm Model="_form" OnValidSubmit="SolicitarAsync">
+            <DataAnnotationsValidator />
+            <label>Nombre completo<span class="field-control"><i class="bi bi-person field-icon" aria-hidden="true"></i><InputText @bind-Value="_form.Nombre" autocomplete="name" placeholder="Tu nombre completo" maxlength="100" /></span><ValidationMessage For="()=>_form.Nombre" /></label>
+            <label>Correo electrónico<span class="field-control"><i class="bi bi-envelope field-icon" aria-hidden="true"></i><InputText type="email" @bind-Value="_form.Correo" autocomplete="email" placeholder="correo@ejemplo.com" maxlength="150" /></span><ValidationMessage For="()=>_form.Correo" /></label>
+            <label>Nombre de tu veterinaria<span class="field-control"><i class="bi bi-shop field-icon" aria-hidden="true"></i><InputText @bind-Value="_form.Veterinaria" autocomplete="organization" placeholder="Nombre de la veterinaria" maxlength="120" /></span><ValidationMessage For="()=>_form.Veterinaria" /></label>
+            @if (_mensaje is not null) { <div class="auth-alert" role="alert">@_mensaje</div> }
+            <button disabled="@_ocupado" type="submit">@(_ocupado ? "Enviando solicitud..." : "Solicitar acceso")</button>
+        </EditForm>
+    }
+    <p class="register-prompt">¿Ya tienes una cuenta demo? <a href="/demo-acceso">Iniciar sesión</a></p>
+</AuthPageShell>
 @code {
     private Formulario _form=new();
     private bool _enviada,_ocupado;

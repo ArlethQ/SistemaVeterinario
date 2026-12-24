@@ -560,7 +560,7 @@ else
 
     protected override void OnInitialized()
     {
-        NotificacionHub.OnProcedimientoTomado += ManejarProcedimientoTomadoExternamente;
+        if (!EsDemo) NotificacionHub.OnProcedimientoTomado += ManejarProcedimientoTomadoExternamente;
     }
 
     private void ManejarProcedimientoTomadoExternamente(int idOrdenTomada, int idUsuarioTomador, string nombreTomador)

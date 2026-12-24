@@ -73,3 +73,87 @@ especialmente Admisión, Agenda, Anamnesis, Recetario, farmacia, hospitalizació
 diagnóstico, facturación, inventario, compras, cartera y otros módulos contables.
 No se debe activar una vista original sin sustituir primero sus accesos de datos,
 archivos, identidad, integraciones, notificaciones y navegación.
+### Tercera migración de componentes originales
+
+Se utilizan directamente las vistas de producción Mis compras, Cuentas por pagar,
+Registrar pago, Estado de cuenta por proveedor, Reportes de inventario, Bodegas,
+Plan de cuentas, Pisos y consultorios, Salas de quirófano, Jaulas, Registro y
+Movimientos de activos e intangibles y sus pantallas mensuales de depreciación
+y amortización. Los adaptadores DemoComprasAdaptador, DemoBienesAdaptador,
+DemoOrganizacionAdaptador, DemoPlanCuentasAdaptador, DemoBodegasAdaptador y
+DemoLotesBienesAdaptador operan sobre los registros de la instancia demo,
+sin invocar los servicios operativos. Se conservó el cálculo de infusiones
+y reportes internos ya conectados desde la demo.
+
+- Compras, pagos y estado del proveedor comparten la misma lista y libro contable
+  de prueba. La anulación requiere una compra sin recepción, pago ni documento
+  relacionado. El pago requiere el permiso de registrar pagos.
+- Inventario: el reporte filtra los movimientos ficticios y permite descargar
+  PDF, Excel y CSV de prueba. El catálogo de bodegas todavía no distribuye
+  las existencias ficticias entre bodegas; el stock permanece por sucursal.
+- Activos/intangibles: categorías, registros, movimientos, reportes y lotes
+  comparten el historial; el lote de prueba permite simular, aprobar,
+  contabilizar y revertir sin generar asientos de producción.
+- Organización: pisos, consultorios, salas y jaulas guardan relaciones
+  en memoria. Las jaulas ocupadas siguen vinculadas a las órdenes ficticias.
+- Plan de cuentas: edición e importación local de Excel; configurar el mapeo
+  requiere también el permiso de configuración de asientos.
+- Se eliminaron los estilos copiados para esas vistas, sus secciones de
+  marcado alternativas y algunos controles duplicados en el host demo.
+
+**Pendiente de migración completa:** el catálogo contiene 108 entradas,
+incluidas las excluidas por seguridad. Las pantallas compuestas más grandes
+(Admisión y agenda, anamnesis, historial, recetario, hospitalización y
+quirófano, farmacia, diagnóstico, emisión y listado de comprobantes,
+registro y recepción de compras, inventario operativo, cartera de clientes,
+asientos y configuración contable, nómina y otros catálogos) todavía
+requieren adaptar sus servicios y componentes anidados. No se debe
+presentar el proyecto como una demo completamente reutilizada.
+
+**Pruebas funcionales pendientes en un entorno autorizado:** crear una cuenta
+demo con permisos específicos; retirar individualmente cada permiso y comprobar
+menú, rutas y acciones; crear compra, recibir, pagar parcialmente y verificar
+saldo; crear piso, consultorio y jaula, probar ocupación y alta; registrar un
+bien y consultar su historial, simular y revertir un lote; exportar datos
+ficticios; navegar con todas las variantes del menú; reiniciar y verificar
+que desaparezcan los datos de esa instancia. Validar también las mismas
+vistas en producción con una base de pruebas, sin datos reales.
+
+### Revisión de aislamiento de las demostraciones
+
+Las pantallas públicas usan AuthPageShell: solicitud, activación por invitación,
+inicio de sesión y finalización. Se conserva el diseño del acceso normal.
+
+Las cuentas demo no son usuarios operativos. La sesión usa un circuito separado
+al entrar y salir de /demo; el circuito demo no puede restaurar la identidad real.
+Los componentes reutilizados siguen necesitando adaptadores explícitos y los
+datos de trabajo se almacenan por instancia. El acceso a ISqlDataService
+(conexión y cadena), la apertura de conexiones EF, el cliente HTTP interno,
+los clientes registrados por IHttpClientFactory y el envío SMTP integrado
+se bloquean en el contexto de ejecución demo. No se suscribe triaje demo
+al evento de procedimientos reales. La invitación se envía únicamente desde
+la administración autorizada y su página tiene política no-referrer/no-store.
+
+El repositorio de cuentas demo accede exclusivamente a VT_DEMO_CUENTA y no
+ejecuta migraciones de esquema operativo. Por compatibilidad usa
+VeterinariaConnection si no existe DemoCuentasConnection. Si se requiere
+aislamiento físico, configurar DemoCuentasConnection con una base independiente
+(o una identidad SQL restringida a la tabla y su esquema), provisionar las
+cuentas vigentes antes del cambio y verificar permisos de la cuenta SQL.
+No hay separación física garantizada por defecto. No asumir que el bloqueo de
+los clientes registrados cubre conexiones directas, archivos o integraciones
+futuras que eludan estos servicios.
+
+Pruebas de aceptación antes de publicar (base de pruebas aislada):
+- Sin cuenta demo, /demo/dashboard y rutas directas deben redirigir al acceso.
+- Dos cuentas demo y dos navegadores: crear registros y comparar; no compartir datos.
+- Abrir demo desde sesión real, verificar identidad anónima en el circuito demo;
+  salir y verificar que se exige una sesión real válida para las rutas operativas.
+- Revocar, vencer y retirar permisos mientras una demo está abierta.
+- Probar todas las vistas habilitadas, importaciones/exportaciones y acciones de
+  factura, firma, correo y cobro sin datos reales. No debe haber consultas o
+  escrituras operativas ni conexión con SRI, SMTP o pasarelas desde la demo.
+- Intentar acceder a fotos, documentos privados y API operativa sin sesión real.
+- Verificar que VT_DEMO_CUENTA sea la única tabla consultada por el flujo de acceso;
+  comprobar auditoría SQL antes y después de los recorridos.
+Estas pruebas de integración no se sustituyen por una compilación exitosa.

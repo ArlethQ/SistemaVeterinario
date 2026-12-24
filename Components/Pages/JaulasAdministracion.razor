@@ -15,15 +15,15 @@
             </div>
         </div>
         <div class="d-flex flex-wrap gap-2">
-            @if (Permisos.Permite("programacion/consultorios"))
+            @if (Demo is not null ? Demo.Ruta("consultorios") is not null : Permisos.Permite("programacion/consultorios"))
             {
-                <a class="btn btn-outline-secondary btn-sm" href="/programacion/consultorios">
+                <a class="btn btn-outline-secondary btn-sm" href="@(Demo is not null ? Demo.Ruta("consultorios") : "/programacion/consultorios")">
                     <i class="bi bi-building me-1"></i>Pisos y consultorios
                 </a>
             }
-            @if (Permisos.Permite("hospitalizacion/censo"))
+            @if (Demo is not null ? Demo.Ruta("hospital") is not null : Permisos.Permite("hospitalizacion/censo"))
             {
-                <a class="btn btn-outline-primary btn-sm" href="/hospitalizacion/censo">
+                <a class="btn btn-outline-primary btn-sm" href="@(Demo is not null ? Demo.Ruta("hospital") : "/hospitalizacion/censo")">
                     <i class="bi bi-hospital me-1"></i>Ir a hospitalización
                 </a>
             }
@@ -47,7 +47,7 @@
             </button>
         </div>
         <div class="card-body">
-            <BorradorRegistro T="JaulaClinicaDto" @ref="_borradorJaula" @bind-Modelo="_jaula" Clave="@($"jaulas/{_jaula.Id}")" />
+            @if (Demo is null) { <BorradorRegistro T="JaulaClinicaDto" @ref="_borradorJaula" @bind-Modelo="_jaula" Clave="@($"jaulas/{_jaula.Id}")" /> }
                 <div class="row g-2 align-items-end">
                 <div class="col-md-3">
                     <label class="form-label small fw-semibold">Sede *</label>
@@ -278,6 +278,7 @@
 </div>
 
 @code {
+    [Parameter] public DemoOrganizacionAdaptador? Demo { get; set; }
     private BorradorRegistro<JaulaClinicaDto>? _borradorJaula;
 
     [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
@@ -339,16 +340,16 @@
 
     protected override async Task OnInitializedAsync()
     {
-        if (!Session.IsAuthenticated)
+        if (Demo is null && !Session.IsAuthenticated)
         {
             Nav.NavigateTo("/login");
             return;
         }
 
-        var tLocalidades = Service.ObtenerLocalidadesSelectorAsync();
-        var tPisos = Service.ObtenerPisosAsync();
-        var tConsultorios = Service.ObtenerConsultoriosAsync();
-        var tJaulas = Service.ObtenerJaulasAsync();
+        var tLocalidades = (Demo is not null ? Task.FromResult(Demo.Localidades()) : Service.ObtenerLocalidadesSelectorAsync());
+        var tPisos = (Demo is not null ? Task.FromResult(Demo.Pisos()) : Service.ObtenerPisosAsync());
+        var tConsultorios = (Demo is not null ? Task.FromResult(Demo.Consultorios()) : Service.ObtenerConsultoriosAsync());
+        var tJaulas = (Demo is not null ? Task.FromResult(Demo.Jaulas()) : Service.ObtenerJaulasAsync());
 
         await Task.WhenAll(tLocalidades, tPisos, tConsultorios, tJaulas);
 
@@ -357,15 +358,15 @@
         _consultorios = await tConsultorios;
         _jaulas = await tJaulas;
 
-        if (Session.Localidad > 0 && _localidades.Any(l => l.Id == Session.Localidad))
+        if ((Demo is not null ? 1 : Session.Localidad) > 0 && _localidades.Any(l => l.Id == (Demo is not null ? 1 : Session.Localidad)))
         {
-            _jaula.IdLocalidad = Session.Localidad;
+            _jaula.IdLocalidad = (Demo is not null ? 1 : Session.Localidad);
         }
     }
 
     private async Task CargarJaulasAsync()
     {
-        _jaulas = await Service.ObtenerJaulasAsync();
+        _jaulas = await (Demo is not null ? Task.FromResult(Demo.Jaulas()) : Service.ObtenerJaulasAsync());
     }
 
     private void CambiarLocalidadFormulario(ChangeEventArgs e)
@@ -398,7 +399,7 @@
     {
         if (_borradorJaula?.PendientePorResolver == true) return;
 
-        bool ok = await Service.GuardarJaulaAsync(_jaula, Session.IdUser);
+        bool ok = (Demo is not null ? Demo.GuardarJaula(_jaula) : await Service.GuardarJaulaAsync(_jaula, Session.IdUser));
         Mensaje(ok, ok
             ? "Jaula guardada correctamente."
             : "Complete sede, piso, cuarto y código, y verifique que el código no esté duplicado en ese cuarto.");
@@ -427,6 +428,14 @@
             return;
         }
 
+        if (Demo is not null)
+        {
+            int creadasDemo = 0;
+            for (int i = _loteDesde; i <= _loteHasta; i++)
+                if (Demo.GuardarJaula(new() { Codigo = _lotePrefijo + i, IdLocalidad = _jaula.IdLocalidad, IdPiso = _jaula.IdPiso, IdConsultorio = _jaula.IdConsultorio, Observacion = _loteObservacion })) creadasDemo++;
+            Mensaje(creadasDemo > 0, $"Jaulas generadas: {creadasDemo}; omitidas: {_loteHasta - _loteDesde + 1 - creadasDemo}.");
+            await CargarJaulasAsync(); return;
+        }
         var (creadas, omitidas) = await Service.GuardarJaulasLoteAsync(
             _jaula.IdLocalidad, _jaula.IdPiso, _jaula.IdConsultorio,
             _lotePrefijo, _loteDesde, _loteHasta, _loteObservacion, Session.IdUser);
@@ -467,7 +476,7 @@
         }
 
         string nuevoEstado = j.Estado == "A" ? "I" : "A";
-        bool ok = await Service.CambiarEstadoJaulaAsync(j.Id, nuevoEstado, Session.IdUser);
+        bool ok = (Demo is not null ? Demo.Estado("jaulas", j.Id, nuevoEstado) : await Service.CambiarEstadoJaulaAsync(j.Id, nuevoEstado, Session.IdUser));
         if (ok) await CargarJaulasAsync();
     }
 

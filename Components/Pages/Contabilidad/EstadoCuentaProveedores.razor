@@ -46,6 +46,7 @@
 </div>
 
 @code {
+    [Parameter] public DemoComprasAdaptador? Demo { get; set; }
     private List<EstadoCuentaProveedorResumenVM> resumen = new();
     private EstadoCuentaProveedorDetalleVM? detalle;
     private int currentUserId;
@@ -56,13 +57,14 @@
 
     private bool EsEContaxContext => EContaxRoutes.IsEContaxPath(Navigation, Navigation.Uri);
 
-    private string RutaCuentasPorPagar(string efact, string econtax) => EsEContaxContext ? econtax : efact;
+    private string? RutaCuentasPorPagar(string efact, string econtax) => Demo is not null ? Demo.Ruta(efact.EndsWith("/registrar") ? "registrarpago" : "pagar") : EsEContaxContext ? econtax : efact;
     private IEnumerable<EstadoCuentaProveedorResumenVM> ResumenFiltrado => resumen.Where(x =>
         (string.IsNullOrWhiteSpace(busqueda) || x.Proveedor.Contains(busqueda, StringComparison.OrdinalIgnoreCase) || x.IdentificacionProveedor.Contains(busqueda, StringComparison.OrdinalIgnoreCase)) &&
         (saldoFiltro == "TODOS" || (saldoFiltro == "CON_SALDO" && x.SaldoActual > 0) || (saldoFiltro == "SALDADOS" && x.SaldoActual <= 0)));
 
     protected override async Task OnInitializedAsync()
     {
+        if (Demo is not null) { resumen = Demo.Proveedores(); cargando = false; return; }
         var auth = await AuthStateProvider.GetAuthenticationStateAsync();
         currentUserId = int.TryParse(auth.User.FindFirst("IdUsuario")?.Value, out var id) ? id : 0;
         if (currentUserId <= 0) { Navigation.NavigateTo("/login", true); return; }
@@ -85,7 +87,7 @@
         error = "";
         try
         {
-            detalle = await CuentasPagarService.ObtenerDetalleProveedorAsync(currentUserId, proveedor.IdentificacionProveedor);
+            detalle = Demo is not null ? Demo.DetalleProveedor(proveedor.IdentificacionProveedor) : await CuentasPagarService.ObtenerDetalleProveedorAsync(currentUserId, proveedor.IdentificacionProveedor);
         }
         catch (Exception ex)
         {

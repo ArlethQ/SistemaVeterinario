@@ -11,6 +11,8 @@ namespace HosvetKardex.Web.Components.Pages.Contabilidad;
 
 public partial class InventarioReportes
 {
+    [Parameter] public Func<EContaxInventarioReporteFiltroDto, EContaxInventarioReporteDto>? DemoCargar { get; set; }
+    private bool EsDemo => DemoCargar is not null;
     private static readonly string[] TiposMovimiento =
     [
         "ENTRADA", "SALIDA", "AUTOCONSUMO", "MERMA", "INGRESO_EXTERNO",
@@ -37,6 +39,7 @@ public partial class InventarioReportes
         if (!firstRender)
             return;
 
+        if (EsDemo) { await CargarAsync(); await InvokeAsync(StateHasChanged); return; }
         var user = (await AuthStateProvider.GetAuthenticationStateAsync()).User;
         usuarioId = int.TryParse(user.FindFirst("IdUsuario")?.Value ?? user.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : 0;
         if (usuarioId <= 0)
@@ -65,6 +68,7 @@ public partial class InventarioReportes
 
     private async Task CargarAsync()
     {
+        if (DemoCargar is not null) { reporte = DemoCargar(filtro); cargando = false; error = null; return; }
         if (usuarioId <= 0)
             return;
 
@@ -115,6 +119,7 @@ public partial class InventarioReportes
         if (reporte.Movimientos.Count == 0)
             return;
 
+        if (EsDemo) { await ExportarDemoAsync(true); return; }
         var resumen = ObtenerResumenExportacion();
         var rows = reporte.Movimientos.Select(x => (IReadOnlyList<string>)[
             x.FechaMovimiento.ToLocalTime().ToString("dd/MM/yyyy HH:mm"),
@@ -153,6 +158,7 @@ public partial class InventarioReportes
             return;
 
         var builder = new StringBuilder();
+        if (EsDemo) builder.AppendLine("DEMO - DATOS FICTICIOS");
         builder.AppendLine("Filtro;Valor");
         foreach (var item in ObtenerResumenExportacion())
             builder.AppendLine(string.Join(";", item.Select(EscapeCsv)));
@@ -181,7 +187,7 @@ public partial class InventarioReportes
         }
 
         await DescargarBytesAsync(
-            $"reporte_inventario_{DateTime.Now:yyyyMMdd_HHmm}.csv",
+            $"{(EsDemo ? "DEMO_" : "")}reporte_inventario_{DateTime.Now:yyyyMMdd_HHmm}.csv",
             Encoding.UTF8.GetBytes("\uFEFF" + builder));
     }
 
@@ -202,6 +208,7 @@ public partial class InventarioReportes
 
     private async Task ExportarPdfAsync()
     {
+        if (EsDemo) { await CargarAsync(); await ExportarDemoAsync(false); return; }
         if (reporte.Movimientos.Count == 0 || usuarioId <= 0)
             return;
 
@@ -252,6 +259,7 @@ public partial class InventarioReportes
         error = null;
         try
         {
+            if (EsDemo) { await ExportarDemoAsync(false, movimiento); return; }
             var bytes = ReportePdf.GenerarComprobanteMovimiento(movimiento, reporte.IdEmpresa);
             var nombre = string.IsNullOrWhiteSpace(movimiento.Referencia)
                 ? $"comprobante_{movimiento.TipoMovimiento.ToLowerInvariant()}.pdf"
@@ -263,4 +271,8 @@ public partial class InventarioReportes
             error = ex.Message;
         }
     }
+    private Task ExportarDemoAsync(bool excel, EContaxInventarioReporteMovimientoDto? movimiento = null)
+        => DemoExportaciones.DescargarAsync(JS, "reporte_inventario",
+            ["Fecha", "Producto", "Sucursal", "Tipo", "Cantidad", "Costo unitario", "Total", "Referencia"],
+            (movimiento is null ? reporte.Movimientos : [movimiento]).Select(x => new[] { x.FechaMovimiento.ToString("dd/MM/yyyy"), x.NombreProducto ?? "", x.NombreSucursal ?? "", x.TipoMovimiento, x.Cantidad.ToString("N2"), x.CostoUnitario.ToString("N2"), x.CostoTotal.ToString("N2"), x.Referencia ?? "" }), excel);
 }

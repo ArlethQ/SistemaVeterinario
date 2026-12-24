@@ -11,7 +11,7 @@ namespace HosvetKardex.Web.Services;
 
 // Las cuentas de demostración pertenecen a esta misma instalación; no son usuarios
 // de las tablas clínicas ni tienen empresa, sucursal, token de API o emisor real.
-public sealed class DemoCuentasService(ISqlDataService sql, SessionStateService sesion, IEmailService correo)
+public sealed class DemoCuentasService(DemoCuentaData sql, SessionStateService sesion, IEmailService correo)
 {
     internal const string Esquema = """
         SET XACT_ABORT ON; BEGIN TRAN;
@@ -154,8 +154,20 @@ public sealed class DemoCuentasService(ISqlDataService sql, SessionStateService 
             SELECT Id,Nombre,Correo,Veterinaria FROM dbo.VT_DEMO_CUENTA WHERE Id=@Id AND TokenHash=@Hash AND Estado='INVITADA' AND InvitacionVenceUtc>SYSUTCDATETIME()
             """,new{Id=id,Hash=Hash(token)});
         if(d is null)throw new InvalidOperationException("Invitación vencida.");
+        var enlace = System.Net.WebUtility.HtmlEncode(url);
         await correo.EnviarAsync(d.Correo,"Tu demostración de e-ForVets",
-            "<p>Tu acceso de prueba está listo. Activa tu cuenta y establece tu contraseña:</p><p><a href='"+System.Net.WebUtility.HtmlEncode(url)+"'>Activar demo</a></p><p>El enlace vence en 48 horas y solo se puede utilizar una vez.</p>");
+            $"""
+            <div style="background:#edf5ff;padding:24px;font-family:Arial,sans-serif;color:#082858">
+              <div style="max-width:560px;margin:auto;background:#fff;border-radius:16px;overflow:hidden;border:1px solid #dce8f4">
+                <div style="background:#06437f;color:white;padding:24px"><strong style="font-size:24px">e-ForVets</strong><br>Gestión veterinaria</div>
+                <div style="padding:28px"><h2 style="margin-top:0">Tu demo está lista</h2>
+                  <p>Activa tu cuenta y crea una contraseña para explorar las funciones habilitadas con datos de prueba.</p>
+                  <p style="margin:28px 0"><a href="{enlace}" style="display:inline-block;background:#006d98;color:white;padding:14px 24px;border-radius:10px;text-decoration:none;font-weight:bold">Activar mi demo</a></p>
+                  <p style="font-size:14px;color:#64728b">El enlace vence en 48 horas y solo se puede utilizar una vez. Si no solicitaste este acceso, puedes ignorar este mensaje.</p>
+                </div>
+              </div>
+            </div>
+            """);
     }
     public async Task<string?> ActivarAsync(string token,string clave)
     {
@@ -246,7 +258,7 @@ public sealed class DemoSesionService(DemoCuentasService cuentas,ProtectedSessio
     }
 }
 
-public sealed class DemoCuentaCircuitHandler(DemoSesionService sesion,NavigationManager nav):CircuitHandler
+public sealed class DemoCuentaCircuitHandler(DemoSesionService sesion,NavigationManager nav,DemoAislamiento aislamiento):CircuitHandler
 {
     public override Func<CircuitInboundActivityContext,Task> CreateInboundActivityHandler(Func<CircuitInboundActivityContext,Task> next)
         => async context =>
@@ -258,7 +270,9 @@ public sealed class DemoCuentaCircuitHandler(DemoSesionService sesion,Navigation
             if(sesion.TieneSesion && (path.Equals("/demo",StringComparison.OrdinalIgnoreCase)||path.StartsWith("/demo/",StringComparison.OrdinalIgnoreCase)) &&
                 (DemoCatalogoVistas.IdRuta(path) is not { } id || sesion.Cuenta?.VistasPermitidas.Contains(id)!=true))
             {nav.NavigateTo("/demo/dashboard",replace:true);return;}
-            await next(context);
+            if (aislamiento.Activo || DemoAislamiento.EsRuta(path))
+                await aislamiento.EjecutarAsync(() => next(context));
+            else await next(context);
         };
 }
 

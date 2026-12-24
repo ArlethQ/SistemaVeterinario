@@ -97,7 +97,7 @@
 
         <section class="bodega-editor-card">
             <div class="bodega-editor-head"><div><span class="bodega-section-kicker">Formulario</span><h3>@(editando ? "Editar bodega" : "Nueva bodega")</h3><p>La asignación de sucursal es obligatoria.</p></div><span class="bodega-editor-badge">@(editando ? "Edición" : "Alta")</span></div>
-            @if (PuedeAdministrar) { <BorradorRegistro T="EContaxBodegaUpsertDto" @ref="_borradorBodega" @bind-Modelo="modelo" Clave="@($"bodega/{modelo.IdBodega}")" /> }
+            @if (Demo is null && PuedeAdministrar) { <BorradorRegistro T="EContaxBodegaUpsertDto" @ref="_borradorBodega" @bind-Modelo="modelo" Clave="@($"bodega/{modelo.IdBodega}")" /> }
                 <div class="bodega-form-grid">
                 <label class="bodega-field is-wide"><span>Sucursal</span><select @bind="modelo.IdSucursal" disabled="@(guardando || !PuedeAdministrar || !EsJefeEmpresa)"><option value="0">Selecciona una sucursal</option>@foreach (var sucursal in SucursalesDisponibles){<option value="@sucursal.IdSucursal">@sucursal.Nombre (@sucursal.Codigo)</option>}</select></label>
                 <label class="bodega-field"><span>Nombre *</span><input @bind="modelo.Nombre" @bind:event="oninput" maxlength="200" disabled="@(guardando || !PuedeAdministrar)" placeholder="Bodega principal" /></label>
@@ -111,6 +111,7 @@
 </div>
 
 @code {
+    [Parameter] public DemoBodegasAdaptador? Demo { get; set; }
     private BorradorRegistro<EContaxBodegaUpsertDto>? _borradorBodega;
 
     private readonly List<EContaxBodegaDto> bodegas = new();
@@ -126,16 +127,17 @@
     private string? error;
     private string? mensaje;
 
-    private bool PuedeAdministrar => seguridad?.EsAdmin == true;
-    private bool EsJefeEmpresa => seguridad?.Contexto.EsJefeEmpresa == true;
+    private bool PuedeAdministrar => Demo is not null || seguridad?.EsAdmin == true;
+    private bool EsJefeEmpresa => Demo is not null || seguridad?.Contexto.EsJefeEmpresa == true;
     private string filtroSucursalTexto => filtroSucursal.ToString();
-    private IEnumerable<EContaxSucursal> SucursalesDisponibles => seguridad?.Sucursales.Where(x => x.Estado).OrderBy(x => x.Nombre) ?? Enumerable.Empty<EContaxSucursal>();
+    private IEnumerable<EContaxSucursal> SucursalesDisponibles => Demo is not null ? [new EContaxSucursal { IdSucursal=1, Nombre=Demo.Sucursal }] : seguridad?.Sucursales.Where(x => x.Estado).OrderBy(x => x.Nombre) ?? Enumerable.Empty<EContaxSucursal>();
     private IEnumerable<EContaxBodegaDto> BodegasVisibles => bodegas.Where(x =>
         (string.IsNullOrWhiteSpace(filtro) || $"{x.Nombre} {x.Codigo} {x.Direccion}".Contains(filtro.Trim(), StringComparison.OrdinalIgnoreCase)) &&
         (filtroEstado == "todos" || (filtroEstado == "activas" && x.Estado) || (filtroEstado == "inactivas" && !x.Estado)));
 
     protected override async Task OnInitializedAsync()
     {
+        if (Demo is not null) { filtroSucursal=1; Nueva(); await CargarAsync(); return; }
         var authState = await AuthStateProvider.GetAuthenticationStateAsync();
         var user = authState.User;
         if (!(user.Identity?.IsAuthenticated ?? false))
@@ -171,12 +173,12 @@
 
     private async Task CargarAsync()
     {
-        if (usuarioId <= 0) return;
+        if (Demo is null && usuarioId <= 0) return;
         cargando = true;
         error = null;
         try
         {
-            var registros = await BodegaService.ListarAsync(usuarioId, filtroSucursal > 0 ? filtroSucursal : null);
+            var registros = Demo is not null ? Demo.Listar() : await BodegaService.ListarAsync(usuarioId, filtroSucursal > 0 ? filtroSucursal : null);
             bodegas.Clear();
             bodegas.AddRange(registros);
         }
@@ -205,7 +207,7 @@
         guardando = true;
         try
         {
-            await BodegaService.GuardarAsync(usuarioId, modelo);
+            if (Demo is not null) Demo.Guardar(modelo); else await BodegaService.GuardarAsync(usuarioId, modelo);
             if (_borradorBodega is not null) await _borradorBodega.ConfirmarGuardadoAsync(); mensaje = editando ? "Bodega actualizada correctamente." : "Bodega creada correctamente.";
             Nueva();
             await CargarAsync();
@@ -225,7 +227,7 @@
         editando = false;
         modelo = new EContaxBodegaUpsertDto
         {
-            IdSucursal = EsJefeEmpresa && filtroSucursal > 0 ? filtroSucursal : seguridad?.Contexto.IdSucursal ?? 0
+            IdSucursal = Demo is not null ? 1 : EsJefeEmpresa && filtroSucursal > 0 ? filtroSucursal : seguridad?.Contexto.IdSucursal ?? 0
         };
     }
 
@@ -250,7 +252,7 @@
         mensaje = null;
         try
         {
-            await BodegaService.CambiarEstadoAsync(usuarioId, bodega.IdBodega, !bodega.Estado);
+            if (Demo is not null) Demo.Estado(bodega.IdBodega,!bodega.Estado); else await BodegaService.CambiarEstadoAsync(usuarioId, bodega.IdBodega, !bodega.Estado);
             mensaje = bodega.Estado ? "Bodega desactivada correctamente." : "Bodega activada correctamente.";
             await CargarAsync();
         }

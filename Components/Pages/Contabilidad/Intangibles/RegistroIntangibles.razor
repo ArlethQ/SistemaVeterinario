@@ -77,6 +77,8 @@
 </div>
 
 @code {
+    [Parameter] public DemoBienesAdaptador? Demo { get; set; }
+    protected override bool EsDemo => Demo is not null;
     protected override string Ruta => EContaxRoutes.AmActivos;
     private EContaxAfActivo modelo = Nuevo();
     private DateTime alta = EContaxActivosFijosService.Hoy;
@@ -92,14 +94,15 @@
 
     protected override async Task CargarAsync()
     {
-        categorias = await Servicio.CategoriasAsync(Usuario, Ruta);
-        activos = await Servicio.ConsultarSaldosAsync(Usuario, EContaxActivosFijosService.Hoy, Ruta);
+        categorias = Demo is not null ? Demo.Categorias() : await Servicio.CategoriasAsync(Usuario, Ruta);
+        activos = Demo is not null ? Demo.Saldos(EContaxActivosFijosService.Hoy) : await Servicio.ConsultarSaldosAsync(Usuario, EContaxActivosFijosService.Hoy, Ruta);
         ficha = null;
     }
 
     private Task Guardar() => EjecutarAsync(async () =>
     {
-        await Servicio.CrearActivoAsync(Usuario, modelo, alta, costo, acumulada, saldoInicial, ubicacion, responsable);
+        if (Demo is not null) Demo.Crear(modelo, alta, costo, acumulada, saldoInicial, ubicacion, responsable);
+        else await Servicio.CrearActivoAsync(Usuario, modelo, alta, costo, acumulada, saldoInicial, ubicacion, responsable);
         modelo = Nuevo();
         alta = EContaxActivosFijosService.Hoy;
         costo = acumulada = 0;
@@ -110,7 +113,7 @@
 
     private Task VerFicha(EContaxAfSaldo saldo) => EjecutarAsync(async () =>
     {
-        historial = await Servicio.HistorialAsync(Usuario, EContaxActivosFijosService.Hoy, Ruta, saldo.Activo.Id);
+        historial = Demo is not null ? Demo.Historial(EContaxActivosFijosService.Hoy, saldo.Activo.Id) : await Servicio.HistorialAsync(Usuario, EContaxActivosFijosService.Hoy, Ruta, saldo.Activo.Id);
         ficha = saldo;
     });
 }

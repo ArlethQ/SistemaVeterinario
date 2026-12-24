@@ -14,9 +14,9 @@
                 <small class="text-muted">Catálogo de espacios utilizados en la programación médica.</small>
             </div>
         </div>
-        @if (Permisos.Permite("programacion/clinica"))
+        @if (Demo is not null ? Demo.Ruta("cirugias") is not null : Permisos.Permite("programacion/clinica"))
         {
-            <a class="btn btn-outline-primary" href="/programacion/clinica">Volver a programación clínica</a>
+            <a class="btn btn-outline-primary" href="@(Demo is not null ? Demo.Ruta("cirugias") : "/programacion/clinica")">Volver a programación clínica</a>
         }
     </header>
 
@@ -28,7 +28,7 @@
     <div class="row g-3">
         <div class="col-12 col-lg-6">
             <div class="card shadow-sm"><div class="card-header bg-white fw-bold">Pisos</div><div class="card-body">
-                <BorradorRegistro T="PisoClinicoDto" @ref="_borradorPiso" @bind-Modelo="_piso" Clave="@($"pisos/{_piso.Id}")" />
+                @if (Demo is null) { <BorradorRegistro T="PisoClinicoDto" @ref="_borradorPiso" @bind-Modelo="_piso" Clave="@($"pisos/{_piso.Id}")" /> }
                 <div class="row g-3 mb-3 align-items-end">
                     <div class="col-sm-6"><label class="form-label" for="nombre-piso">Nombre</label><input id="nombre-piso" class="form-control" placeholder="Ej. Planta baja, Piso 2" @bind="_piso.Nombre" @bind:event="oninput" /></div>
                     <div class="col-sm-6"><label class="form-label" for="localidad-piso">Localidad</label><select id="localidad-piso" class="form-select" @bind="_piso.IdLocalidad"><option value="0">Seleccione</option>@foreach(var x in _localidades){<option value="@x.Id">@x.Descripcion</option>}</select></div>
@@ -51,7 +51,7 @@
         <div class="col-12 col-lg-6">
             <div class="card shadow-sm"><div class="card-header bg-white organizacion-secundaria fw-bold">Consultorios</div><div class="card-body">
                 <div class="row g-3 mb-3 align-items-end">
-                    <BorradorRegistro T="ConsultorioClinicoDto" @ref="_borradorConsultorio" @bind-Modelo="_consultorio" Clave="@($"consultorios/{_consultorio.Id}")" />
+                    @if (Demo is null) { <BorradorRegistro T="ConsultorioClinicoDto" @ref="_borradorConsultorio" @bind-Modelo="_consultorio" Clave="@($"consultorios/{_consultorio.Id}")" /> }
                 <div class="col-sm-6"><label class="form-label" for="nombre-consultorio">Nombre</label><input id="nombre-consultorio" class="form-control" placeholder="Ej. Consultorio 101" @bind="_consultorio.Nombre" @bind:event="oninput" /></div>
                     <div class="col-sm-6"><label class="form-label" for="piso-consultorio">Piso</label><select id="piso-consultorio" class="form-select" @bind="_consultorio.IdPiso"><option value="0">Seleccione</option>@foreach(var x in _pisos.Where(p=>p.Estado=="A")){<option value="@x.Id">@x.Localidad · @x.Nombre</option>}</select></div>
                     <div class="col-12 d-flex justify-content-end"><SaveButton class="btn btn-primary" OnClick="GuardarConsultorioAsync">Guardar consultorio</SaveButton></div>
@@ -73,6 +73,7 @@
 </div>
 
 @code {
+    [Parameter] public DemoOrganizacionAdaptador? Demo { get; set; }
     private BorradorRegistro<ConsultorioClinicoDto>? _borradorConsultorio;
 
     private BorradorRegistro<PisoClinicoDto>? _borradorPiso;
@@ -88,8 +89,8 @@
 
     protected override async Task OnInitializedAsync()
     {
-        if (!Session.IsAuthenticated) { Nav.NavigateTo("/login"); return; }
-        _localidades = await Service.ObtenerLocalidadesSelectorAsync();
+        if (Demo is null && !Session.IsAuthenticated) { Nav.NavigateTo("/login"); return; }
+        _localidades = await (Demo is not null ? Task.FromResult(Demo.Localidades()) : Service.ObtenerLocalidadesSelectorAsync());
         await CargarAsync();
     }
 
@@ -98,8 +99,8 @@
         _cargando = true;
         try
         {
-            var pisos = Service.ObtenerPisosAsync();
-            var consultorios = Service.ObtenerConsultoriosAsync();
+            var pisos = (Demo is not null ? Task.FromResult(Demo.Pisos()) : Service.ObtenerPisosAsync());
+            var consultorios = (Demo is not null ? Task.FromResult(Demo.Consultorios()) : Service.ObtenerConsultoriosAsync());
             await Task.WhenAll(pisos, consultorios);
             _pisos = await pisos;
             _consultorios = await consultorios;
@@ -111,7 +112,7 @@
     {
         if (_borradorPiso?.PendientePorResolver == true) return;
 
-        bool ok = await Service.GuardarPisoAsync(_piso, Session.IdUser);
+        bool ok = (Demo is not null ? Demo.GuardarPiso(_piso) : await Service.GuardarPisoAsync(_piso, Session.IdUser));
         Mensaje(ok, ok ? "Piso guardado." : "Complete los datos o verifique que el piso no esté duplicado.");
         if (ok) { if (_borradorPiso is not null) await _borradorPiso.ConfirmarGuardadoAsync(); _piso = new(); await CargarAsync(); }
     }
@@ -120,14 +121,14 @@
     {
         if (_borradorConsultorio?.PendientePorResolver == true) return;
 
-        bool ok = await Service.GuardarConsultorioAsync(_consultorio, Session.IdUser);
+        bool ok = (Demo is not null ? Demo.GuardarConsultorio(_consultorio) : await Service.GuardarConsultorioAsync(_consultorio, Session.IdUser));
         Mensaje(ok, ok ? "Consultorio guardado." : "Complete los datos o verifique que el consultorio no esté duplicado.");
         if (ok) { if (_borradorConsultorio is not null) await _borradorConsultorio.ConfirmarGuardadoAsync(); _consultorio = new(); await CargarAsync(); }
     }
 
     private void EditarPiso(PisoClinicoDto x) => _piso = new() { Id=x.Id, Nombre=x.Nombre, IdLocalidad=x.IdLocalidad, Estado=x.Estado };
     private void EditarConsultorio(ConsultorioClinicoDto x) => _consultorio = new() { Id=x.Id, Nombre=x.Nombre, IdPiso=x.IdPiso, Estado=x.Estado };
-    private async Task CambiarEstadoPisoAsync(PisoClinicoDto x) { await Service.CambiarEstadoPisoAsync(x.Id, x.Estado=="A"?"I":"A", Session.IdUser); await CargarAsync(); }
-    private async Task CambiarEstadoConsultorioAsync(ConsultorioClinicoDto x) { await Service.CambiarEstadoConsultorioAsync(x.Id, x.Estado=="A"?"I":"A", Session.IdUser); await CargarAsync(); }
+    private async Task CambiarEstadoPisoAsync(PisoClinicoDto x) { if (Demo is not null) Mensaje(Demo.Estado("pisos", x.Id, x.Estado=="A"?"I":"A"), "Cambio de estado: verifica que no existan espacios activos asociados."); else await Service.CambiarEstadoPisoAsync(x.Id, x.Estado=="A"?"I":"A", Session.IdUser); await CargarAsync(); }
+    private async Task CambiarEstadoConsultorioAsync(ConsultorioClinicoDto x) { if (Demo is not null) Mensaje(Demo.Estado("consultorios", x.Id, x.Estado=="A"?"I":"A"), "Cambio de estado: verifica las jaulas asociadas."); else await Service.CambiarEstadoConsultorioAsync(x.Id, x.Estado=="A"?"I":"A", Session.IdUser); await CargarAsync(); }
     private void Mensaje(bool ok,string texto) { _error=!ok; _mensaje=texto; }
 }

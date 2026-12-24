@@ -99,6 +99,8 @@
 </div>
 
 @code {
+    [Parameter] public DemoLotesBienesAdaptador? Demo { get; set; }
+    protected override bool EsDemo => Demo is not null;
     protected override string Ruta => EContaxRoutes.AmDepreciacion;
     private DateTime? periodo;
     private List<EContaxAfLoteResumen> lotes = [];
@@ -110,30 +112,30 @@
 
     protected override async Task CargarAsync()
     {
-        lotes = await Servicio.LotesAsync(Usuario);
-        periodo = await Servicio.SiguientePeriodoAsync(Usuario);
+        lotes = Demo is not null ? Demo.Lotes() : await Servicio.LotesAsync(Usuario);
+        periodo = Demo is not null ? Demo.Periodo() : await Servicio.SiguientePeriodoAsync(Usuario);
     }
 
     private Task Simular() => EjecutarAsync(async () =>
     {
         if (periodo is not DateTime fecha) return;
-        await Servicio.SimularAsync(Usuario, fecha);
+        if (Demo is not null) Demo.Simular(fecha); else await Servicio.SimularAsync(Usuario, fecha);
         await CargarAsync();
         var lote = lotes.First(x => x.Lote.Estado == "SIMULADO").Lote;
-        detalle = await Servicio.DetallesAsync(Usuario, lote.Id);
+        detalle = Demo is not null ? Demo.Detalle(lote.Id) : await Servicio.DetallesAsync(Usuario, lote.Id);
         seleccion = lote.Id;
     }, "Simulación guardada.");
 
     private Task Ver(int id) => EjecutarAsync(async () =>
     {
-        detalle = await Servicio.DetallesAsync(Usuario, id);
+        detalle = Demo is not null ? Demo.Detalle(id) : await Servicio.DetallesAsync(Usuario, id);
         seleccion = id;
     });
 
-    private Task Aprobar(int id) => Operar(id, Servicio.AprobarAsync, "Lote aprobado.");
-    private Task Contabilizar(int id) => Operar(id, Servicio.ContabilizarAsync, "Período contabilizado.");
-    private Task Descartar(int id) => Operar(id, Servicio.DescartarAsync, "Lote descartado.");
-    private Task Reversar(int id) => Operar(id, Servicio.ReversarAsync, "Período revertido.");
+    private Task Aprobar(int id) => Operar(id, Demo is not null ? (_, lote) => { Demo.Operar("Aprobar", lote); return Task.CompletedTask; } : Servicio.AprobarAsync, "Lote aprobado.");
+    private Task Contabilizar(int id) => Operar(id, Demo is not null ? (_, lote) => { Demo.Operar("Contabilizar", lote); return Task.CompletedTask; } : Servicio.ContabilizarAsync, "Período contabilizado.");
+    private Task Descartar(int id) => Operar(id, Demo is not null ? (_, lote) => { Demo.Operar("Descartar", lote); return Task.CompletedTask; } : Servicio.DescartarAsync, "Lote descartado.");
+    private Task Reversar(int id) => Operar(id, Demo is not null ? (_, lote) => { Demo.Operar("Reversar", lote); return Task.CompletedTask; } : Servicio.ReversarAsync, "Período revertido.");
 
     private Task Operar(int id, Func<int, int, Task> operacion, string aviso) => EjecutarAsync(async () =>
     {

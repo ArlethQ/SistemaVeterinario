@@ -27,6 +27,10 @@ var entornoDemo = await DemoComercialEntorno.ConfigurarAsync(builder.Configurati
 builder.Services.AddSingleton(entornoDemo);
 builder.Services.AddScoped<DemoComercialService>();
 builder.Services.AddScoped<DemoCuentasService>();
+builder.Services.AddScoped<DemoCuentaData>();
+builder.Services.AddScoped<DemoAislamiento>();
+builder.Services.AddTransient<DemoBloqueoHttp>();
+builder.Services.ConfigureHttpClientDefaults(http => http.AddHttpMessageHandler<DemoBloqueoHttp>());
 builder.Services.AddScoped<DemoSesionService>();
 builder.Services.AddScoped<Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage.ProtectedSessionStorage>();
 builder.Services.AddScoped<Microsoft.AspNetCore.Components.Server.Circuits.CircuitHandler, DemoCuentaCircuitHandler>();
@@ -179,7 +183,7 @@ builder.Configuration["ConnectionStrings:DefaultConnection"] = numericaConnectio
 builder.Configuration["Documentos:SaldoPorEmpresa"] = "true";
 
 builder.Services.AddDbContextFactory<AppDbContext>(options =>
-    options.UseSqlServer(numericaConnection, sql => sql.EnableRetryOnFailure(2)));
+    options.UseSqlServer(numericaConnection, sql => sql.EnableRetryOnFailure(2)).AddInterceptors(new DemoBloqueoEf()));
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<InternalApiToken>();
 builder.Services.AddScoped(sp => new HttpClient(new InternalApiHeaderHandler(
@@ -421,6 +425,15 @@ builder.Services.AddHttpClient<FirmaAltaService>(client =>
 builder.Services.AddHttpClient<SriXmlProcessorService>(client => client.Timeout = TimeSpan.FromSeconds(90));
 
 var app = builder.Build();
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/activar-demo"))
+    {
+        context.Response.Headers["Referrer-Policy"] = "no-referrer";
+        context.Response.Headers["Cache-Control"] = "no-store";
+    }
+    await next();
+});
 
 if (entornoDemo.Activo)
 {

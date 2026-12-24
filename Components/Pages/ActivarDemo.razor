@@ -3,36 +3,39 @@
 
 @inject DemoCuentasService Servicio
 <PageTitle>Activar cuenta demo | e-ForVets</PageTitle>
-<div class="container py-5" style="max-width:650px">
-    <div class="card shadow-sm border-0 p-4 p-md-5">
-        <h1 class="h3">Activa tu demostración</h1>
-        @if (_usuario is not null)
-        {
-            <div class="alert alert-success">Tu cuenta quedó activada. Tu usuario es: <strong>@_usuario</strong>. También puedes ingresar con tu correo registrado. Usa la contraseña que acabas de definir.</div>
-            <a href="/demo-acceso" class="btn btn-primary">Ingresar a e-ForVets</a>
-        }
-        else
-        {
-            <p class="text-muted">Crea tu contraseña. El período de prueba comienza al activar el acceso.</p>
-            <label for="demo-clave" class="form-label">Contraseña (mínimo 12 caracteres)</label>
-            <input id="demo-clave" type="password" autocomplete="new-password" class="form-control" @bind="_clave" />
-            <label for="demo-confirmar" class="form-label mt-3">Confirmar contraseña</label>
-            <input id="demo-confirmar" type="password" autocomplete="new-password" class="form-control" @bind="_confirmar" />
-            <button class="btn btn-primary mt-4" disabled="@_ocupado" @onclick="ActivarAsync">Activar cuenta</button>
-            @if(_mensaje is not null){<div class="alert alert-warning mt-3">@_mensaje</div>}
-        }
-    </div>
-</div>
+<HeadContent><meta name="referrer" content="no-referrer" /></HeadContent>
+<AuthPageShell Demo="true" Title="Activa tu cuenta demo" Description="Define una contraseña para acceder a tu demostración. El período de prueba comienza al activar la cuenta.">
+    @if (_usuario is not null)
+    {
+        <div class="alert alert-success demo-auth-status" role="status"><i class="bi bi-check-circle-fill"></i><div><strong>Cuenta activada</strong><p class="mb-0">Tu usuario es <strong>@_usuario</strong>. También puedes ingresar con tu correo registrado.</p></div></div>
+        <a href="/demo-acceso" class="demo-auth-primary">Ingresar a la demo <i class="bi bi-arrow-right"></i></a>
+    }
+    else if (string.IsNullOrWhiteSpace(Token) || Token.Length != 64 || !Token.All(Uri.IsHexDigit))
+    {
+        <div class="auth-alert" role="alert">El enlace de invitación no es válido. Solicita una nueva invitación.</div>
+        <a href="/solicitar-demo" class="demo-auth-primary">Solicitar demo</a>
+    }
+    else
+    {
+        <form @onsubmit="ActivarAsync" @onsubmit:preventDefault>
+            <label>Contraseña<span class="field-control"><i class="bi bi-lock field-icon" aria-hidden="true"></i><input type="@(_verClave ? "text" : "password")" autocomplete="new-password" placeholder="Mínimo 12 caracteres" @bind="_clave" minlength="12" maxlength="128" required /><button type="button" class="password-toggle" aria-label="@(_verClave ? "Ocultar contraseña" : "Mostrar contraseña")" aria-pressed="@_verClave" @onclick="()=>_verClave=!_verClave"><i class="bi @(_verClave ? "bi-eye-slash" : "bi-eye")" aria-hidden="true"></i></button></span></label>
+            <label>Confirmar contraseña<span class="field-control"><i class="bi bi-lock field-icon" aria-hidden="true"></i><input type="@(_verConfirmar ? "text" : "password")" autocomplete="new-password" placeholder="Repite tu contraseña" @bind="_confirmar" minlength="12" maxlength="128" required /><button type="button" class="password-toggle" aria-label="@(_verConfirmar ? "Ocultar contraseña" : "Mostrar contraseña")" aria-pressed="@_verConfirmar" @onclick="()=>_verConfirmar=!_verConfirmar"><i class="bi @(_verConfirmar ? "bi-eye-slash" : "bi-eye")" aria-hidden="true"></i></button></span></label>
+            @if (_mensaje is not null) { <div class="auth-alert" role="alert">@_mensaje</div> }
+            <button type="submit" disabled="@_ocupado">@(_ocupado ? "Activando cuenta..." : "Activar cuenta")</button>
+        </form>
+    }
+    <p class="register-prompt"><a href="/demo-acceso">Volver al acceso demo</a></p>
+</AuthPageShell>
 @code {
     [SupplyParameterFromQuery] public string? Token {get;set;}
     private string _clave="",_confirmar="";
     private string? _usuario,_mensaje;
-    private bool _ocupado;
+    private bool _ocupado,_verClave,_verConfirmar;
     private async Task ActivarAsync()
     {
         if(_ocupado)return;
         if(_clave!=_confirmar){_mensaje="Las contraseñas no coinciden.";return;}
-        _ocupado=true;
+        _ocupado=true;_mensaje=null;
         try {_usuario=await Servicio.ActivarAsync(Token??"",_clave);if(_usuario is null)_mensaje="El enlace ha vencido o ya fue utilizado.";}
         catch(InvalidOperationException e){_mensaje=e.Message;}
         catch{_mensaje="No se pudo activar la cuenta.";}

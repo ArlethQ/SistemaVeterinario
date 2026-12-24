@@ -98,7 +98,7 @@
                 <div class="payable-detail-metrics"><div><span>Total</span><strong>$@cuentaSeleccionada.Total.ToString("N2")</strong></div><div><span>Pagado</span><strong>$@cuentaSeleccionada.TotalPagado.ToString("N2")</strong></div><div><span>Saldo pendiente</span><strong class="@(cuentaSeleccionada.SaldoPendiente > 0 ? "is-danger" : "is-success")">$@cuentaSeleccionada.SaldoPendiente.ToString("N2")</strong></div><div><span>Vencimiento</span><strong>@cuentaSeleccionada.FechaVencimiento?.ToString("dd/MM/yyyy")</strong></div></div>
                 @if (cuentaSeleccionada.SaldoPendiente > 0)
                 {
-                    <div class="payable-detail-actions"><a class="payable-primary-btn" href="@RutaCuentasPorPagar("/cuentas-por-pagar/registrar", EContaxRoutes.CuentasPorPagarRegistrar)"><i class="ri-hand-coin-line"></i>Registrar abono</a><button type="button" class="payable-secondary-btn" @onclick="() => MarcarPagadaAsync(cuentaSeleccionada)"><i class="ri-check-double-line"></i>Pagar total</button></div>
+                    <div class="payable-detail-actions"><a class="payable-primary-btn" href="@RutaCuentasPorPagar("/cuentas-por-pagar/registrar", EContaxRoutes.CuentasPorPagarRegistrar)"><i class="ri-hand-coin-line"></i>Registrar abono</a><button type="button" class="payable-secondary-btn" disabled="@(Demo is not null && Demo.Ruta("registrarpago") is null)" @onclick="() => MarcarPagadaAsync(cuentaSeleccionada)"><i class="ri-check-double-line"></i>Pagar total</button></div>
                 }
             </section>
         }
@@ -106,6 +106,7 @@
 </div>
 
 @code {
+    [Parameter] public DemoComprasAdaptador? Demo { get; set; }
     private List<CuentaPorPagarVM> cuentas = new();
     private CuentaPorPagarVM? cuentaSeleccionada;
     private int currentUserId;
@@ -116,7 +117,9 @@
 
     private bool EsEContaxContext => EContaxRoutes.IsEContaxPath(Navigation, Navigation.Uri);
 
-    private string RutaCuentasPorPagar(string efact, string econtax) => EsEContaxContext ? econtax : efact;
+    private string? RutaCuentasPorPagar(string efact, string econtax) => Demo is not null
+        ? Demo.Ruta(efact switch { "/mis-compras" => "miscompras", "/cuentas-por-pagar/registrar" => "registrarpago", "/cuentas-por-pagar/estado-cuenta" => "estadoproveedor", _ => "pagar" })
+        : EsEContaxContext ? econtax : efact;
     private void SeleccionarCuenta(CuentaPorPagarVM cuenta) => cuentaSeleccionada = cuenta;
 
     private IEnumerable<CuentaPorPagarVM> CuentasFiltradas => cuentas.Where(x =>
@@ -125,6 +128,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        if (Demo is not null) { await CargarAsync(); return; }
         var auth = await AuthStateProvider.GetAuthenticationStateAsync();
         currentUserId = int.TryParse(auth.User.FindFirst("IdUsuario")?.Value, out var id) ? id : 0;
         if (currentUserId <= 0)
@@ -138,12 +142,12 @@
 
     private async Task CargarAsync()
     {
-        if (currentUserId <= 0) return;
+        if (Demo is null && currentUserId <= 0) return;
         cargando = true;
         error = "";
         try
         {
-            cuentas = await CuentasPagarService.ListarAsync(currentUserId, incluirPagadas: true);
+            cuentas = Demo is not null ? Demo.Cuentas() : await CuentasPagarService.ListarAsync(currentUserId, incluirPagadas: true);
             cuentaSeleccionada = null;
         }
         catch (Exception ex)
@@ -161,7 +165,7 @@
         if (!await AlertService.ConfirmAsync($"¿Marcar como pagado el documento {cuenta.NumeroDocumento}?", "Confirmar pago", "Sí, marcar pagada")) return;
         try
         {
-            if (await CuentasPagarService.MarcarPagadaAsync(currentUserId, cuenta.IdFactura))
+            if (Demo is not null ? Demo.Pagar(new Dictionary<int, decimal> { [cuenta.IdFactura] = cuenta.SaldoPendiente }, "Efectivo", "DEMO", "") : await CuentasPagarService.MarcarPagadaAsync(currentUserId, cuenta.IdFactura))
             {
                 await AlertService.ShowSuccessAsync("Cuenta por pagar actualizada.");
                 await CargarAsync();

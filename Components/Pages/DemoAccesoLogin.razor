@@ -3,24 +3,24 @@
 @inject DemoSesionService Demo
 @inject NavigationManager Navigation
 <PageTitle>Ingresar a la demo | e-ForVets</PageTitle>
-<AuthPageShell Title="Ingresa a tu cuenta demo" Description="Ingresa con tu correo o nombre de usuario y la contraseña que definiste al activar la invitación.">
+<AuthPageShell Demo="true" Title="Ingresa a tu cuenta demo" Description="Ingresa con tu correo o nombre de usuario y la contraseña que definiste al activar la invitación.">
     <form @onsubmit="IngresarAsync" @onsubmit:preventDefault>
-        <label>Correo o nombre de usuario <span class="field-control"><input autocomplete="username" @bind="_usuario" required /></span></label>
-        <label>Contraseña <span class="field-control"><input type="password" autocomplete="current-password" @bind="_clave" required /></span></label>
+        <label>Correo o nombre de usuario <span class="field-control"><i class="bi bi-person field-icon" aria-hidden="true"></i><input autocomplete="username" placeholder="Tu correo o usuario" @bind="_usuario" maxlength="150" required /></span></label>
+        <label>Contraseña <span class="field-control"><i class="bi bi-lock field-icon" aria-hidden="true"></i><input type="@(_verClave ? "text" : "password")" autocomplete="current-password" placeholder="Tu contraseña" @bind="_clave" maxlength="128" required /><button type="button" class="password-toggle" aria-label="@(_verClave ? "Ocultar contraseña" : "Mostrar contraseña")" aria-pressed="@_verClave" @onclick="()=>_verClave=!_verClave"><i class="bi @(_verClave ? "bi-eye-slash" : "bi-eye")" aria-hidden="true"></i></button></span></label>
         @if(_error is not null){<div class="alert alert-warning">@_error</div>}
-        <button type="submit" disabled="@_ocupado">Ingresar a la demo</button>
+        <button type="submit" disabled="@_ocupado">@(_ocupado ? "Validando acceso..." : "Ingresar a la demo")</button>
     </form>
     <p class="register-prompt"><a href="/solicitar-demo">Solicitar una demo</a> · <a href="/login">Inicio de sesión normal</a></p>
 </AuthPageShell>
 @code {
     private string _usuario="",_clave="";
-    private bool _ocupado;
+    private bool _ocupado,_verClave;
     private string? _error;
     private async Task IngresarAsync()
     {
         if(_ocupado)return;
         _ocupado=true;_error=null;
-        try{if(await Demo.IngresarAsync(_usuario,_clave))Navigation.NavigateTo("/demo/dashboard");else _error="Usuario o contraseña incorrectos, cuenta vencida o inactiva.";}
+        try{if(await Demo.IngresarAsync(_usuario,_clave))Navigation.NavigateTo("/demo/dashboard",forceLoad:true);else _error="Usuario o contraseña incorrectos, cuenta vencida o inactiva.";}
         catch{_error="No se pudo verificar la cuenta. Intenta nuevamente.";}
         finally{_clave="";_ocupado=false;}
     }
