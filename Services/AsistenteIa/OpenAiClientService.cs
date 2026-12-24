@@ -45,6 +45,8 @@ public sealed class OpenAiCompletionResult
     public int? CompletionTokens { get; init; }
     public string? MensajeErrorUsuario { get; init; }
     public int? CodigoHttp { get; init; }
+    /// <summary>Clave, saldo o modelo mal configurados: repetir la consulta no lo arregla.</summary>
+    public bool FalloConfiguracion { get; init; }
     /// <summary>Se llegó al máximo de texto por respuesta.</summary>
     public bool Cortada { get; init; }
 }
@@ -54,7 +56,23 @@ public sealed class OpenAiClientService(
     IOptionsMonitor<OpenAiOptions> optionsMonitor,
     ILogger<OpenAiClientService> logger)
 {
+    /// <summary>Lo que ve el usuario si el fallo es de configuración. La causa exacta va solo al registro del servidor.</summary>
+    public const string NoDisponible = "El asistente no está disponible en este momento. Inténtalo más tarde y, si sigue igual, avisa al administrador del sistema.";
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    private string LeerClave() => optionsMonitor.CurrentValue.ApiKey is { } propia && !string.IsNullOrWhiteSpace(propia)
+        ? propia.Trim()
+        : Environment.GetEnvironmentVariable("OPENAI_API_KEY")?.Trim() ?? string.Empty;
+
+    /// <summary>Activado y con clave. Se comprueba antes de guardar la pregunta: sin clave no puede responder ninguna.</summary>
+    public bool EstaDisponible()
+    {
+        if (!optionsMonitor.CurrentValue.Enabled) return false;
+        if (LeerClave().Length > 0) return true;
+        logger.LogError("El Asistente IA no puede responder: falta la clave de OpenAI. Configura OpenAI:ApiKey en appsettings.Local.json del servidor o la variable OpenAI__ApiKey.");
+        return false;
+    }
 
     public async Task<OpenAiCompletionResult> CompletarChatAsync(
         IReadOnlyList<OpenAiChatMessage> messages,
@@ -75,18 +93,9 @@ public sealed class OpenAiClientService(
             };
         }
 
-        var apiKey = !string.IsNullOrWhiteSpace(options.ApiKey)
-            ? options.ApiKey.Trim()
-            : Environment.GetEnvironmentVariable("OPENAI_API_KEY")?.Trim() ?? string.Empty;
-
-        if (string.IsNullOrWhiteSpace(apiKey))
-        {
-            return new OpenAiCompletionResult
-            {
-                Exito = false,
-                MensajeErrorUsuario = "Falta configurar la clave de OpenAI (OpenAI:ApiKey) en appsettings.Local.json del servidor."
-            };
-        }
+        if (!EstaDisponible())
+            return new OpenAiCompletionResult { FalloConfiguracion = true, MensajeErrorUsuario = NoDisponible };
+        var apiKey = LeerClave();
 
         var baseUrl = string.IsNullOrWhiteSpace(options.BaseUrl)
             ? "https://api.openai.com/v1/"
@@ -96,11 +105,8 @@ public sealed class OpenAiClientService(
 
         if (!Uri.TryCreate(baseUrl + "chat/completions", UriKind.Absolute, out var endpoint))
         {
-            return new OpenAiCompletionResult
-            {
-                Exito = false,
-                MensajeErrorUsuario = "La URL configurada para OpenAI no es válida."
-            };
+            logger.LogError("El Asistente IA no puede responder: la dirección de OpenAI (OpenAI:BaseUrl) no es válida.");
+            return new OpenAiCompletionResult { FalloConfiguracion = true, MensajeErrorUsuario = NoDisponible };
         }
 
         var modeloSolicitado = !string.IsNullOrWhiteSpace(modelOverride)
@@ -113,7 +119,7 @@ public sealed class OpenAiClientService(
 
         // Un segundo intento cuando el fallo es pasajero: el usuario no debería tener que repetir la pregunta.
         var resultado = await IntentarAsync(endpoint, apiKey, payload, modeloSolicitado, limiteTokens, cancellationToken);
-        if (!resultado.Exito && resultado.CodigoHttp is null or 408 or 429 or >= 500 && !cancellationToken.IsCancellationRequested)
+        if (!resultado.Exito && !resultado.FalloConfiguracion && resultado.CodigoHttp is null or 408 or 429 or >= 500 && !cancellationToken.IsCancellationRequested)
         {
             // Con el límite por minuto agotado, reintentar enseguida vuelve a fallar.
             await Task.Delay(TimeSpan.FromMilliseconds(resultado.CodigoHttp == 429 ? 2500 : 800), cancellationToken);
@@ -140,12 +146,20 @@ public sealed class OpenAiClientService(
             if (!response.IsSuccessStatusCode)
             {
                 var statusCode = (int)response.StatusCode;
-                logger.LogWarning("OpenAI respondió con código HTTP {StatusCode}.", statusCode);
+                var motivo = LeerMotivoError(responseBody);
+                // Sin saldo también responde 429, pero esperar no lo arregla.
+                bool sinSaldo = ((string[])["insufficient_quota", "credit_balance_exhausted", "billing"]).Any(m => motivo.Contains(m, StringComparison.OrdinalIgnoreCase));
+                bool configuracion = statusCode is 401 or 403 or 404 || sinSaldo;
+                logger.Log(configuracion ? LogLevel.Error : LogLevel.Warning,
+                    "OpenAI respondió con código HTTP {StatusCode} ({Motivo}).{Ayuda}", statusCode, motivo,
+                    sinSaldo ? " La cuenta de OpenAI se quedó sin créditos: el Asistente IA no responderá hasta que se recargue en platform.openai.com, sección Billing."
+                    : configuracion ? " Revisa la clave y el modelo configurado." : string.Empty);
                 return new OpenAiCompletionResult
                 {
                     Exito = false,
                     CodigoHttp = statusCode,
-                    MensajeErrorUsuario = MapearErrorHttp(response.StatusCode)
+                    FalloConfiguracion = configuracion,
+                    MensajeErrorUsuario = configuracion ? NoDisponible : MapearErrorHttp(response.StatusCode)
                 };
             }
 
@@ -166,7 +180,7 @@ public sealed class OpenAiClientService(
             return new OpenAiCompletionResult
             {
                 Exito = false,
-                MensajeErrorUsuario = "No se pudo conectar con el servicio de OpenAI. Verifica la conexión a internet del servidor."
+                MensajeErrorUsuario = "No se pudo conectar con el asistente. Inténtalo de nuevo en unos minutos."
             };
         }
         catch (JsonException ex)
@@ -351,18 +365,33 @@ public sealed class OpenAiClientService(
         };
     }
 
+    /// <summary>Solo el código del error: su mensaje puede incluir parte de la clave.</summary>
+    private static string LeerMotivoError(string cuerpo)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(cuerpo);
+            if (!doc.RootElement.TryGetProperty("error", out var error) || error.ValueKind != JsonValueKind.Object) return "sin detalle";
+            // Los dos: sin créditos el código es "credit_balance_exhausted" y el tipo, "insufficient_quota".
+            var motivos = ((string[])["code", "type"])
+                .Select(campo => error.TryGetProperty(campo, out var valor) && valor.ValueKind == JsonValueKind.String ? valor.GetString() : null)
+                .Where(texto => texto is { Length: > 0 and <= 60 }).Distinct().ToList();
+            if (motivos.Count > 0) return string.Join(", ", motivos);
+        }
+        catch (JsonException) { }
+        return "sin detalle";
+    }
+
     private static string MapearErrorHttp(HttpStatusCode statusCode) => statusCode switch
     {
-        HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden =>
-            "La clave de OpenAI configurada en el servidor no es válida o no tiene permisos para este modelo.",
         HttpStatusCode.TooManyRequests =>
-            "Se alcanzó temporalmente el límite de solicitudes o cuota de OpenAI. Intenta nuevamente en unos momentos.",
+            "Hay muchas consultas al asistente en este momento. Espera un minuto y vuelve a intentarlo.",
         HttpStatusCode.BadRequest =>
-            "No se pudo procesar la consulta enviada al asistente de IA. Intenta reformular tu pregunta.",
+            "No se pudo procesar la consulta. Intenta escribirla de otra forma.",
         >= HttpStatusCode.InternalServerError =>
-            "El servicio de OpenAI presenta una interrupción temporal. Por favor, intenta nuevamente en unos minutos.",
+            "El servicio de inteligencia artificial tiene una interrupción temporal. Inténtalo de nuevo en unos minutos.",
         _ =>
-            "Ocurrió un error al comunicarse con el asistente de IA. Intenta nuevamente."
+            "Ocurrió un error al comunicarse con el asistente. Inténtalo de nuevo."
     };
 
     internal static JsonElement ParseSchema(string schemaJson)

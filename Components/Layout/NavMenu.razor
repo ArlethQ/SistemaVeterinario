@@ -29,8 +29,12 @@
             }
             @if (_menusPersonalizados.Count > 0)
             {
-                @foreach (var grupo in _menusPersonalizados.Where(m => !TienePadreVisible(m)).OrderBy(OrdenMenuPersonalizado))
+                var raicesMenu = _menusPersonalizados.Where(m => !TienePadreVisible(m)).OrderBy(OrdenMenuPersonalizado).ToList();
+                for (var idxMenu = 0; idxMenu < raicesMenu.Count; idxMenu++)
                 {
+                    var grupo = raicesMenu[idxMenu];
+                    if (string.Equals(grupo.Url, "seccion", StringComparison.OrdinalIgnoreCase) && !SeccionPersonalizadaTieneVisibles(raicesMenu, idxMenu))
+                        continue;
                     @DibujarMenuPersonalizado(grupo)
                 }
                 @if (TienePermiso("gestion/recordatorios") && !_menusPersonalizados.Any(m=>PermisosNavegacion.Normalizar(m.Url??"")=="gestion/recordatorios"))
@@ -170,7 +174,7 @@
                             }
                             @if (TienePermiso("quirofano/monitorizacion-anestesia"))
                             {
-                                <NavLink href="quirofano/monitorizacion-anestesia">Monitorización de anestesia</NavLink>
+                                <NavLink href="quirofano/monitorizacion-anestesia">Monitorización de operación</NavLink>
                             }
                             @if (TienePermiso("quirofano/protocolo"))
                             {
@@ -211,6 +215,23 @@
                             }
                         </div>
                     </details>
+                }
+            }
+
+            @if (TieneAlguno(RutasPetshop))
+            {
+                <span class="menu-section-label">Petshop</span>
+                @if (TienePermiso("petshop/pedidos") || TienePermiso("petshop"))
+                {
+                    <NavLink class="menu-link" href="petshop/pedidos"><MenuIcon Name="bi-bag-check" /><span>Pedidos Petshop</span></NavLink>
+                }
+                @if (TienePermiso("petshop/catalogo") || TienePermiso("petshop"))
+                {
+                    <NavLink class="menu-link" href="petshop/catalogo"><MenuIcon Name="bi-box-seam" /><span>Catálogo de productos</span></NavLink>
+                }
+                @if (TienePermiso("petshop/configuracion") || TienePermiso("petshop"))
+                {
+                    <NavLink class="menu-link" href="petshop/configuracion"><MenuIcon Name="bi-shop" /><span>Configuración de tienda</span></NavLink>
                 }
             }
 
@@ -780,6 +801,18 @@
     private IEnumerable<MenuItemModel> HijosPersonalizados(MenuItemModel grupo) =>
         _menusPersonalizados.Where(m => m.PadreNuevoMenu == grupo.SecNuevoMenu && m.Id != grupo.Id).OrderBy(OrdenMenuPersonalizado);
 
+    private bool SeccionPersonalizadaTieneVisibles(List<MenuItemModel> raices, int indiceSeccion)
+    {
+        for (var j = indiceSeccion + 1; j < raices.Count; j++)
+        {
+            if (string.Equals(raices[j].Url, "seccion", StringComparison.OrdinalIgnoreCase))
+                break;
+            if (TieneAccesoEnSubarbol(raices[j]))
+                return true;
+        }
+        return false;
+    }
+
     private bool TieneAccesoEnSubarbol(MenuItemModel menu)
     {
         if (string.Equals(menu.Url, "seccion", StringComparison.OrdinalIgnoreCase)) return true;
@@ -852,6 +885,10 @@
         };
         if (iconoGrupo is not null) return iconoGrupo;
         if (url.StartsWith("dashboard") || desc.Contains("dashboard")) return "dashboard";
+        if (url == "petshop/pedidos") return "bi-bag-check";
+        if (url == "petshop/catalogo") return "bi-box-seam";
+        if (url == "petshop/configuracion") return "bi-shop";
+        if (url.StartsWith("petshop") || desc.Contains("petshop")) return "bi-bag-heart";
         if (url.StartsWith("suscripciones") || url.StartsWith("contabilidad") || url.StartsWith("facturacion") || url.StartsWith("compras") || url == "facturas" || desc.Contains("facturaci") || desc.Contains("contabilidad")) return "billing";
         if (url.StartsWith("admision/triaje") || desc.Contains("auxiliar")) return "kardex";
         if (url.StartsWith("admision") || desc.Contains("admisi")) return "admission";
@@ -986,6 +1023,14 @@
         "contabilidad/activos-fijos/intangibles/movimientos",
         "contabilidad/activos-fijos/intangibles/amortizacion",
         "contabilidad/activos-fijos/intangibles/reportes"
+    ];
+
+    private static readonly string[] RutasPetshop =
+    [
+        "petshop",
+        "petshop/pedidos",
+        "petshop/catalogo",
+        "petshop/configuracion"
     ];
 
     private static readonly string[] RutasAdministracion =

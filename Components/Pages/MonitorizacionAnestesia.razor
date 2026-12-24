@@ -18,13 +18,13 @@
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 
-<PageTitle>Monitorización de Anestesia - e-ForVets</PageTitle>
+<PageTitle>Monitorización de Operación - e-ForVets</PageTitle>
 
 <div class="anesthesia-view">
 <header class="anesthesia-hero no-print">
     <div class="anesthesia-title">
         <i class="bi bi-activity" aria-hidden="true"></i>
-        <div><h1>Monitorización de Anestesia</h1>
+        <div><h1>Monitorización de Operación</h1>
         <small class="text-muted">Evaluación preanestésica, chequeo de equipo, fármacos y monitoreo intra/postoperatorio.</small></div>
     </div>
 
@@ -103,7 +103,7 @@
 {
     <div class="d-flex align-items-center gap-2 text-primary py-3 px-2">
         <div class="spinner-border spinner-border-sm" role="status"></div>
-        <span class="fw-semibold small">Cargando hoja de monitorización de anestesia...</span>
+        <span class="fw-semibold small">Cargando hoja de monitorización de operación...</span>
     </div>
 }
 else
@@ -2774,7 +2774,7 @@ else
         if (!res.Ok)
             _mensajeAlerta = $"Error al guardar: {res.Mensaje}";
         else if (!_silenciarAlertasExito)
-            _mensajeAlerta = "Hoja de Monitorización de Anestesia guardada correctamente.";
+            _mensajeAlerta = "Hoja de Monitorización de Operación guardada correctamente.";
 
         if (res.Ok)
         {

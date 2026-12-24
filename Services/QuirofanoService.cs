@@ -38,7 +38,7 @@ public interface IQuirofanoService
     Task<PausaSeguridadDto> ObtenerPausaSeguridadAsync(int idOrden, int nhcl, int idCirugia = 0);
     Task<(bool Ok, string? Mensaje)> GuardarPausaSeguridadAsync(PausaSeguridadDto dto, int idUsuario, int idLocalidad);
 
-    // 6. Hoja de Monitorización de Anestesia Unificada (Modelo AVA - qvt_monitorizacion_anestesia)
+    // 6. Hoja de Monitorización de Operación Unificada (Modelo AVA - qvt_monitorizacion_anestesia)
     Task<MonitorizacionAnestesiaDto> ObtenerMonitorizacionAnestesiaAsync(int idOrden, int nhcl, int idCirugia = 0);
     Task<(bool Ok, string? Mensaje)> GuardarMonitorizacionAnestesiaAsync(MonitorizacionAnestesiaDto dto, int idUsuario, int idLocalidad);
     Task<List<ProductoAnestesiaInhalatoriaDto>> ObtenerProductosAnestesiaInhalatoriaAsync();
@@ -2502,7 +2502,7 @@ public class QuirofanoService : IQuirofanoService
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Error al obtener Monitorización de Anestesia para Orden {IdOrden} Cirugía {IdCirugia}", idOrden, idCirugia);
+            _logger.LogWarning(ex, "Error al obtener Monitorización de Operación para Orden {IdOrden} Cirugía {IdCirugia}", idOrden, idCirugia);
         }
 
         return dto;
@@ -2602,7 +2602,7 @@ public class QuirofanoService : IQuirofanoService
 
             try
             {
-                await _db.RegistrarBitacoraAsync($"Monitorización de Anestesia (AVA) guardada Orden {dto.IdOrden}", idUsuario);
+                await _db.RegistrarBitacoraAsync($"Monitorización de Operación (AVA) guardada Orden {dto.IdOrden}", idUsuario);
             }
             catch { }
 
@@ -2610,8 +2610,8 @@ public class QuirofanoService : IQuirofanoService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error al guardar Monitorización de Anestesia Orden {IdOrden}", dto.IdOrden);
-            return (false, "No se pudo guardar la Hoja de Monitorización de Anestesia.");
+            _logger.LogError(ex, "Error al guardar Monitorización de Operación Orden {IdOrden}", dto.IdOrden);
+            return (false, "No se pudo guardar la Hoja de Monitorización de Operación.");
         }
     }
 

@@ -157,6 +157,7 @@ builder.Services.AddScoped<IQuirofanoService, QuirofanoService>();
 builder.Services.AddScoped<IConsultaExternaService, ConsultaExternaService>();
 builder.Services.AddScoped<ILaboratorioImagenService, LaboratorioImagenService>();
 builder.Services.AddScoped<IAdmisionFacturacionService, AdmisionFacturacionService>();
+builder.Services.AddScoped<IPetshopService, PetshopService>();
 builder.Services.AddScoped<MovilAccesoService>();
 builder.Services.AddScoped<IFacturacionIntegradaService, FacturacionIntegradaService>();
 builder.Services.AddScoped<FacturacionPageAccessService>();
@@ -448,6 +449,16 @@ using (var scopeInit = app.Services.CreateScope())
     catch (Exception ex)
     {
         app.Logger.LogError(ex, "No se pudo preparar el esquema de organización e inventario EContax.");
+    }
+
+    try
+    {
+        var petshopService = scopeInit.ServiceProvider.GetRequiredService<IPetshopService>();
+        await petshopService.EnsureSchemaAsync();
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogError(ex, "No se pudo preparar el esquema del módulo Petshop.");
     }
 
     try

@@ -62,6 +62,7 @@ public sealed class CirugiaProgramadaDto
     public string HoraFin { get; set; } = "09:00";
     public int IdLocalidad { get; set; }
     public string Estado { get; set; } = "A";
+    public bool Realizada { get; set; }
 
     public bool IncluyeMedico(int idMedico)
     {

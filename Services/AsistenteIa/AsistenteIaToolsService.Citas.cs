@@ -114,18 +114,20 @@ public sealed partial class AsistenteIaToolsService
             fechaCita is { } pedida ? $"el {FechaLarga(pedida)}" : "desde hoy en adelante"
         });
         if (encontradas.Count > 0)
-            return (null, RespuestaError($"Esa cita ya está atendida o cancelada, así que no se puede cambiar: {string.Join("; ", encontradas.Take(3).Select(c => $"{DescribirCita(c)}, {FormatearEstadoCita(c.CiEstado == "I" ? "X" : c.CiEstadoCita)}"))}.") with { Enlaces = enlaces });
+            return (null, RespuestaAviso($"Esa cita ya está atendida o cancelada, así que no se puede cambiar: {string.Join("; ", encontradas.Take(3).Select(c => $"{DescribirCita(c)}, {FormatearEstadoCita(c.CiEstado == "I" ? "X" : c.CiEstadoCita)}"))}.", enlaces));
 
         var proximas = (fechaCita is null && numero <= 0 ? delPeriodo
             : await admisionService.ObtenerCitasPorFechaAsync(hoy, hoy.AddYears(2), 0, session.Localidad)).Where(EsCitaModificable).ToList();
         return (null, proximas.Count > 0
             ? Preguntar($"No encontré {buscada} en {session.LocalidadDescripcion}. {pregunta} Próximas citas:", proximas)
-            : RespuestaError($"No hay {buscada} en {session.LocalidadDescripcion}, ni otras citas próximas. Puede ser de otra sucursal o de otro médico: si es de otra sucursal, el usuario debe cambiarse a ella.") with { Enlaces = enlaces });
+            : RespuestaAviso(await admisionService.PuedeVerAgendaCompletaAsync()
+                ? $"No hay {buscada} en {session.LocalidadDescripcion}, ni otras citas próximas. Si es de otra sucursal, cámbiate a ella y pídemelo otra vez."
+                : $"No tienes {buscada} en {session.LocalidadDescripcion}, ni otras citas próximas. Con tu rol solo puedo ver tu propia agenda: las citas de otros médicos las cambia recepción o un administrador.", enlaces));
     }
 
     private ResultadoEjecucionToolIa? ValidarAccesoCitas(PermisosNavegacion permisos) =>
         !knowledgeCatalog.PermiteRuta(permisos, "admision/citas")
-            ? RespuestaSinPermiso("Tu rol actual no tiene permiso para modificar citas en /admision/citas.")
+            ? RespuestaSinPermiso("Tu rol actual no tiene permiso para modificar citas.")
             : session.Localidad <= 0
                 ? RespuestaError("No hay una sucursal activa seleccionada en la sesión.")
                 : null;
@@ -146,8 +148,10 @@ public sealed partial class AsistenteIaToolsService
         if (modalidadTexto is not ("" or "PRESENCIAL" or "ONLINE" or "DOMICILIO"))
             return RespuestaError("La modalidad debe ser PRESENCIAL, ONLINE o DOMICILIO.");
         string laCita = $"Cita {DescribirCita(cita)}.";
+        var franja = LeerFranja(horaTexto);
         if (nuevaFecha is null && horaTexto.Length == 0 && medicoTexto.Length == 0 && motivoTexto.Length == 0 && modalidadTexto.Length == 0)
             return RespuestaFaltanDatos(["¿Qué quieres cambiar: la fecha, la hora, el médico, el motivo o la modalidad? Escríbeme también el dato nuevo."], laCita);
+        if (franja is not null) horaTexto = string.Empty; // "En la tarde": falta la hora exacta.
         if (horaTexto.Length > 0 && horaPedida is null)
             return RespuestaFaltanDatos([$"No entendí la hora «{horaTexto}». ¿A qué hora se cambia?"], laCita);
 
@@ -156,7 +160,7 @@ public sealed partial class AsistenteIaToolsService
         {
             var especialidades = await admisionService.ObtenerEspecialidadesAsync();
             var agenda = await admisionService.ObtenerMedicosAgendaAsync(session.Localidad);
-            if (agenda.Count == 0) return RespuestaError(SinMedicosConAgenda);
+            if (agenda.Count == 0) return await SinMedicosConAgendaAsync(permisos);
             var (medicos, pregunta) = FiltrarMedicosAgenda(agenda, especialidades, medicoTexto);
             if (pregunta is not null) return RespuestaFaltanDatos([pregunta], laCita);
             if (medicos.Count > 1)
@@ -165,7 +169,9 @@ public sealed partial class AsistenteIaToolsService
             if (medicos[0].Id != cita.CiUsuario && cita.CiEspecialidad > 0 && !EspecialidadesMedico(medicos[0]).Contains(cita.CiEspecialidad))
             {
                 var otros = agenda.Where(m => m.Id != cita.CiUsuario && EspecialidadesMedico(m).Contains(cita.CiEspecialidad)).Select(m => m.Descripcion.Trim()).ToList();
-                return RespuestaError($"{medicos[0].Descripcion} no atiende {cita.Especialidad}, que es la especialidad de esta cita. {(otros.Count > 0 ? $"Pueden atenderla: {string.Join(", ", otros)}. Pregunta con cuál." : "Ningún otro médico de la sucursal la atiende.")} Si lo que cambia es el tipo de consulta, hay que cancelar esta cita y agendar una nueva.");
+                string noAtiende = $"{medicos[0].Descripcion.Trim()} no atiende {cita.Especialidad.Trim().ToLowerInvariant()}, que es la especialidad de esta cita.";
+                return otros.Count > 0 ? RespuestaFaltanDatos([ConOpciones($"{noAtiende} ¿Con cuál de estos la cambio?", otros)], laCita)
+                    : RespuestaAviso($"{noAtiende} Ningún otro médico de la sucursal la atiende. Para otro tipo de consulta hay que cancelar esta cita y agendar una nueva.");
             }
             (idMedico, nombreMedico) = (medicos[0].Id, medicos[0].Descripcion.Trim());
         }
@@ -180,7 +186,7 @@ public sealed partial class AsistenteIaToolsService
         bool cambiaModalidad = modalidadTexto.Length > 0 && !modalidadTexto.Equals(cita.CiModalidad.Trim(), StringComparison.OrdinalIgnoreCase);
         bool otroDia = fecha != cita.CiFecha.Date, otroMedico = idMedico != cita.CiUsuario;
         var hora = horaPedida is { } dada ? HoraTexto(dada) : horaActual;
-        if (otroDia || otroMedico || hora != horaActual)
+        if (otroDia || otroMedico || hora != horaActual || franja is not null)
         {
             var agendaCita = (await LeerAgendasAsync([new CatalogoItemGenericoDto { Id = idMedico, Descripcion = nombreMedico }], fecha, ahora))[0];
             var libres = agendaCita.HorasDe(fecha);
@@ -201,6 +207,10 @@ public sealed partial class AsistenteIaToolsService
                     : $"{explicacion} Tampoco hay turnos con otro médico que atienda {especialidadCita}. Puedo cancelar la cita, o cambiar su motivo o su modalidad."], laCita,
                     otros.Count > 0 ? [] : EnlaceA("programacion/clinica", permisos));
             }
+            if (franja is not null)
+                return RespuestaFaltanDatos([franja.De(libres) is { Count: > 0 } deLaFranja
+                    ? $"¿A qué hora el {FechaLarga(fecha)}? {nombreMedico} tiene libre {franja.Nombre}: {ResumirHoras(deLaFranja)}."
+                    : $"El {FechaLarga(fecha)} no hay turnos libres {franja.Nombre}. ¿A qué otra hora? {libresDia}"], laCita);
             if (otroDia && horaTexto.Length == 0)
                 return RespuestaFaltanDatos([$"¿A qué hora el {FechaLarga(fecha)}? {libresDia} " + (libres.Contains(horaActual)
                     ? $"La hora actual de la cita ({horaActual}) también está libre." : $"La hora actual de la cita ({horaActual}) no está libre.")], laCita);
@@ -210,7 +220,7 @@ public sealed partial class AsistenteIaToolsService
         bool cambiaFechaHora = otroDia || hora != horaActual;
         bool cambiaTurno = cambiaFechaHora || otroMedico;
         if (!cambiaTurno && !cambiaMotivo && !cambiaModalidad)
-            return RespuestaError($"La cita ya tiene esos datos, no hay nada que cambiar: {DescribirCita(cita)}, {FormatearModalidad(cita.CiModalidad)}.");
+            return RespuestaAviso($"La cita ya tiene esos datos, no hay nada que cambiar: {DescribirCita(cita)}, {FormatearModalidad(cita.CiModalidad)}.");
 
         var campos = new List<CampoAccionIaDto>
         {
@@ -218,7 +228,7 @@ public sealed partial class AsistenteIaToolsService
             new() { Etiqueta = "Tutor", Valor = cita.CiNombre.Trim() }
         };
         void Campo(string etiqueta, bool cambia, string antes, string despues) =>
-            campos.Add(new() { Etiqueta = etiqueta, Valor = cambia ? $"{(antes.Length == 0 ? "(vacío)" : antes)} → {despues}" : antes });
+            campos.Add(new() { Etiqueta = etiqueta, Valor = cambia ? $"{(antes.Length == 0 ? "(vacío)" : antes)} → {despues}" : antes.Length == 0 ? "(sin registrar)" : antes });
         Campo("Fecha y hora", cambiaFechaHora, $"{FechaLarga(cita.CiFecha)}, {horaActual}", $"{FechaLarga(fecha)}, {hora}");
         Campo("Médico", otroMedico, cita.NombreMedico.Trim(), nombreMedico);
         Campo("Motivo", cambiaMotivo, cita.CiObservacion.Trim(), motivoTexto);

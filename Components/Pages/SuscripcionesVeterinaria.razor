@@ -17,7 +17,7 @@
                 <div class="col-md-3"><small>Estado</small><h4>@(_actual.VigenciaHasta is DateTime fin && fin <= DateTime.UtcNow ? "Vencida" : _actual.Estado)</h4></div>
                 <div class="col-md-3"><small>Vigencia</small><h5>@(_actual.VigenciaHasta?.ToString("dd/MM/yyyy") ?? "Sin vencimiento")</h5></div>
             </div>
-            <p class="mb-0">Pacientes: @(plan.Pacientes?.ToString() ?? "Ilimitados") · Veterinarios incluidos: @plan.Veterinarios · Usuarios adicionales: @_actual.Extras · e-Bravus: @(plan.Nivel==3 || _actual.Contax ? "Incluido" : "No contratado")</p>
+            <p class="mb-0">Pacientes: @(plan.Pacientes?.ToString() ?? "Ilimitados") · Veterinarios incluidos: @plan.Veterinarios · Usuarios adicionales: @_actual.Extras · Petshop: @(plan.Nivel==3 || _actual.Petshop ? "Incluido" : "No contratado") · e-Bravus: @(plan.Nivel==3 || _actual.Contax ? "Incluido" : "No contratado")</p>
         </div>
     }
     else if (!_error)

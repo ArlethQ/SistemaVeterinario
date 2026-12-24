@@ -455,7 +455,7 @@ public class PausaSeguridadDto
 }
 
 // ============================================================================
-// 6. HOJA DE MONITORIZACIÓN DE ANESTESIA UNIFICADA (MODELO AVA)
+// 6. HOJA DE MONITORIZACIÓN DE OPERACIÓN UNIFICADA (MODELO AVA)
 // ============================================================================
 public class MonitorizacionAnestesiaDto
 {

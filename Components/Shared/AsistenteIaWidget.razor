@@ -62,19 +62,26 @@
                 <div class="ia-welcome">
                     <span class="ia-welcome-badge"><i class="bi bi-shield-check"></i> Confirmación obligatoria · Empresa activa</span>
                     <h6>Hola, @PrimerNombreUsuario</h6>
-                    <p>
-                        Escríbeme como le hablarías a un compañero. Consulto pacientes, historiales, citas, órdenes, precios y stock,
-                        te digo en qué pantalla se hace cada cosa y preparo citas, cirugías, productos y servicios.
-                        No guardo nada hasta que tú lo confirmas.
-                    </p>
-                    @if (ChipsRapidos.Count > 0)
+                    @if (_habilitado)
+                    {
+                        <p>
+                            Escríbeme como le hablarías a un compañero. Consulto pacientes, historiales, citas, órdenes, precios y stock,
+                            te digo en qué pantalla se hace cada cosa y preparo citas, cirugías, productos y servicios.
+                            No guardo nada hasta que tú lo confirmas.
+                        </p>
+                    }
+                    else
+                    {
+                        <p>@OpenAiClientService.NoDisponible</p>
+                    }
+                    @if (_habilitado && ChipsRapidos.Count > 0)
                     {
                         <div class="ia-chips">
                             @foreach (var chip in ChipsRapidos)
                             {
                                 <button type="button"
                                         class="ia-chip"
-                                        disabled="@(_enviando || !_habilitado)"
+                                        disabled="@_enviando"
                                         @onclick="() => EnviarPreguntaAsync(chip)">
                                     @chip
                                 </button>
@@ -223,7 +230,7 @@
             <div class="ia-input-wrap" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&event.target.tagName==='TEXTAREA')event.preventDefault()">
                 @* writingsuggestions: Edge/Chrome autocompletan con texto gris ("Tab") y meten palabras en inglés. *@
                 <textarea rows="2" writingsuggestions="false" autocomplete="off" autocorrect="off"
-                          placeholder="@(_habilitado ? "Escribe tu pregunta o lo que necesitas hacer..." : "Asistente deshabilitado en configuración")"
+                          placeholder="@(_habilitado ? "Escribe tu pregunta o lo que necesitas hacer..." : "El asistente no está disponible en este momento")"
                           disabled="@(_enviando || !_habilitado)"
                           @bind="_entrada"
                           @bind:event="oninput"
@@ -377,7 +384,10 @@
     {
         _abierto = true;
         var actual = (Session.EmpresaId, Session.Localidad, Session.IdUser);
-        if (_contextoCargado != actual || (_idConversacion == 0 && _mensajes.Count == 0))
+        // Con un aviso de error a la vista (o sin poder escribir) se vuelve a cargar: al reabrir, ese aviso ya no corresponde.
+        bool conAviso = !_habilitado || _mensajes.Any(m => m.EsError);
+        if (_contextoCargado != actual || (_idConversacion == 0 && _mensajes.Count == 0)
+            || (conAviso && !_enviando && _procesandoAccionId == 0))
         {
             await CargarConversacionAsync();
         }

@@ -38,7 +38,8 @@ public sealed class PermisosNavegacion(int rol, IEnumerable<MenuItemModel> menus
             "contabilidad/nomina/roles",
             "contabilidad/arqueo-caja"
         ],
-        ["contabilidad/cuentas-por-cobrar"] = ["contabilidad/arqueo-caja"]
+        ["contabilidad/cuentas-por-cobrar"] = ["contabilidad/arqueo-caja"],
+        ["petshop"] = ["petshop/pedidos", "petshop/catalogo", "petshop/configuracion"]
     };
 
     public sealed record DependenciaVista(string VistaPrincipal, IReadOnlyList<string> VistasIncluidas);
@@ -80,6 +81,9 @@ public sealed class PermisosNavegacion(int rol, IEnumerable<MenuItemModel> menus
         "hospitalizacion/calculadora-infusiones" => "Calculadora de infusiones",
         "kardex/enfermeria" => "Kardex de enfermería",
         "farmacia" => "Farmacia y despacho",
+        "petshop/pedidos" => "Pedidos Petshop",
+        "petshop/catalogo" => "Catálogo de productos",
+        "petshop/configuracion" => "Configuración de tienda",
         _ => ruta
     };
 

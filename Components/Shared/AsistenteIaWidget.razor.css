@@ -203,6 +203,11 @@
     border-color: #88bce9;
 }
 
+.ia-chip:disabled {
+    opacity: .55;
+    cursor: default;
+}
+
 .ia-msg {
     display: flex;
     flex-direction: column;
@@ -315,6 +320,7 @@
     border: 1px solid #d7e5f4;
     text-align: left;
     vertical-align: top;
+    word-break: normal;
 }
 
 .ia-bubble ::deep th {

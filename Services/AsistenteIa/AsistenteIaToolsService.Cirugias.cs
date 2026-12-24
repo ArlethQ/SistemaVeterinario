@@ -62,6 +62,48 @@ public sealed partial class AsistenteIaToolsService
         }).ToList();
     }
 
+    /// <summary>Como lo dice la gente y cómo empieza su nombre en el catálogo.</summary>
+    private static readonly (string[] Comunes, string[] Tecnicos)[] NombresTecnicos =
+    [
+        (["capar", "testicul"], ["castracion", "orquiectomia"]),
+        (["ovario", "utero", "matriz"], ["ovh", "ovariohisterectomia"]),
+        (["bazo"], ["esplenectomia"]),
+        (["mama", "teta"], ["mastectomia"]),
+        (["dental", "dient", "sarro", "muela"], ["profilaxis", "extraccion"]),
+        (["vejiga", "calculo", "piedra"], ["cistotomia", "cistectomia"]),
+        (["ojo"], ["enucleacion", "flap", "queratotomia"]),
+        (["oreja", "oido"], ["ablacion"]),
+        (["pata", "pierna"], ["amputacion"]),
+        (["ligamento", "rodilla"], ["tplo", "tta"]),
+        (["estomago"], ["gastropexia", "gastrotomia"])
+    ];
+
+    /// <summary>
+    /// "Sacarle el bazo" es una esplenectomía; "esterilizar", OVH en una hembra y castración en un macho. Son solo propuestas:
+    /// la elige el usuario.
+    /// </summary>
+    private static List<SelectorClinicoDto> BuscarPorNombreComun(List<SelectorClinicoDto> catalogo, string texto, PacientePadronRow? paciente = null)
+    {
+        var palabras = TokenizarFiltro(texto);
+        var tecnicos = NombresTecnicos.Where(n => palabras.Any(p => n.Comunes.Any(x => p.StartsWith(x, StringComparison.Ordinal)))).SelectMany(n => n.Tecnicos).ToHashSet();
+        if (palabras.Any(p => p.StartsWith("esteriliz", StringComparison.Ordinal)))
+        {
+            if (paciente?.Sexo != "M") tecnicos.UnionWith(["ovh", "ovariohisterectomia"]);
+            if (paciente?.Sexo != "H") tecnicos.UnionWith(["castracion", "orquiectomia"]);
+        }
+        var halladas = catalogo.Where(c => TokenizarFiltro(c.Descripcion).FirstOrDefault() is { } primera && tecnicos.Contains(primera)).ToList();
+        return paciente is null ? halladas : DeSuEspecie(halladas, paciente.Especie);
+    }
+
+    /// <summary>Quita las que son de otra especie ("CASTRACION GATOS" para un perro). Si no queda ninguna, las deja todas.</summary>
+    private static List<SelectorClinicoDto> DeSuEspecie(List<SelectorClinicoDto> cirugias, string especie)
+    {
+        string[] perro = ["perro", "perra"], gato = ["gato", "gata"];
+        string[] ajenas = RaizEspecie(especie) switch { "" => [], "canin" => gato, "felin" => perro, _ => [.. perro, .. gato] };
+        var suyas = cirugias.Where(c => !TokenizarFiltro(c.Descripcion).Any(p => ajenas.Any(a => p.StartsWith(a, StringComparison.Ordinal)))).ToList();
+        return suyas.Count > 0 ? suyas : cirugias;
+    }
+
     private List<EnlaceNavegacionIaDto> EnlaceCirugias(PermisosNavegacion permisos) =>
         (knowledgeCatalog.ObtenerPorRutaPermitida("administracion/servicios", permisos)
          ?? knowledgeCatalog.ObtenerPorRutaPermitida("programacion/clinica", permisos)) is { } modulo
@@ -82,6 +124,7 @@ public sealed partial class AsistenteIaToolsService
 
         var texto = LeerTexto(args, "texto");
         var halladas = texto.Length > 0 ? BuscarCirugias(catalogo, texto) : [];
+        if (texto.Length > 0 && halladas.Count == 0) halladas = BuscarPorNombreComun(catalogo, texto);
         var (ejemplos, notaCatalogo) = OpcionesCirugia(catalogo);
         var directo = halladas.Count > 0
             ? ConOpciones($"Cirugías que coinciden con «{texto}» ({halladas.Count}):", halladas.Take(15).Select(p => p.Descripcion),

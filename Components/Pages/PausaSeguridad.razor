@@ -48,7 +48,7 @@
                 {
                     @if (Puede("quirofano/monitorizacion-anestesia"))
                     {
-                        <a class="app-workflow-action app-workflow-anesthesia" href="@($"{(EsDemo ? "/demo" : "")}/quirofano/monitorizacion-anestesia/{IdOrden}/{Nhcl}")"><i class="bi bi-activity" aria-hidden="true"></i> Monitorización de Anestesia</a>
+                        <a class="app-workflow-action app-workflow-anesthesia" href="@($"{(EsDemo ? "/demo" : "")}/quirofano/monitorizacion-anestesia/{IdOrden}/{Nhcl}")"><i class="bi bi-activity" aria-hidden="true"></i> Monitorización de Operación</a>
                     }
                     @if (Puede("quirofano/protocolo"))
                     {

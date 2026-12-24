@@ -17,6 +17,8 @@ public sealed partial class AsistenteIaToolsService
         public string Mascota { get; set; } = string.Empty;
         public string Especie { get; set; } = string.Empty;
         public string Tutor { get; set; } = string.Empty;
+        /// <summary>H, M o vacío.</summary>
+        public string Sexo { get; set; } = string.Empty;
         public bool Fallecido { get; set; }
     }
 
@@ -27,6 +29,7 @@ public sealed partial class AsistenteIaToolsService
                    RTRIM(ISNULL(m.mas_nombre, '')) AS Mascota,
                    RTRIM(ISNULL(e.especie_descripcion, '')) AS Especie,
                    LTRIM(RTRIM(ISNULL(t.pa_apellidos, '')) + ' ' + RTRIM(ISNULL(t.pa_nombres, ''))) AS Tutor,
+                   RTRIM(ISNULL(m.mas_sexo, '')) AS Sexo,
                    CAST(CASE WHEN CONVERT(varchar(10), ISNULL(m.fallecido, 0)) IN ('1', 'True', 'TRUE') THEN 1 ELSE 0 END AS bit) AS Fallecido
             FROM dbo.vt_pacientes m
             INNER JOIN dbo.vt_clientes t ON t.pa_codigo = m.mas_idcliente
@@ -53,12 +56,79 @@ public sealed partial class AsistenteIaToolsService
     private static partial Regex RegexPalabras();
 
     private static readonly HashSet<string> PalabrasSinValor = ["de", "del", "la", "el", "los", "las", "un", "una", "con", "para", "por",
+        "su", "sus", "mi", "mis", "este", "esta", "ese", "esa",
         "mascota", "paciente", "perro", "perra", "perrito", "perrita", "gato", "gata", "gatito", "gatita", "tutor", "tutora", "dueno", "duena", "propietario", "propietaria", "nhcl"];
 
     internal static List<string> PalabrasNombre(string? texto) =>
         RegexPalabras().Matches(AsistenteIaKnowledgeCatalog.Normalizar(texto)).Select(m => m.Value).ToList();
 
     internal static List<string> PalabrasUtiles(string? texto) => PalabrasNombre(texto).Where(p => !PalabrasSinValor.Contains(p)).ToList();
+
+    private static readonly HashSet<string> AntesDeUnNombre = ["y", "e", "a", "al", "de", "del", "para", "con", "sobre"];
+
+    // "Alergia al pollo" no habla de una mascota llamada Pollo.
+    private static readonly string[] AntesDeUnAlimento = ["alerg", "intoler", "reacci", "sensib"];
+
+    // "En la última revisión" tampoco, de una llamada Revisión.
+    private static readonly HashSet<string> AntesDeUnaCosa = ["un", "una", "su", "sus", "en", "por", "ultima", "ultimo", "proxima", "proximo", "primera", "primer", "otra", "otro"];
+
+    /// <summary>Nombres que podría haber en el mensaje: lo que va tras "a", "de", "para"…, o el mensaje entero si es solo eso.</summary>
+    /// <param name="enLosExtremos">También al principio y al final: "Bruno tiene alergias", "cuánto pesa Bruno".</param>
+    private static HashSet<string> PosiblesNombres(string pregunta, bool enLosExtremos)
+    {
+        const int maxPalabras = 20, maxNombre = 3;
+        var palabras = PalabrasNombre(pregunta);
+        var nombres = new HashSet<string>();
+        if (palabras.Count > maxPalabras) return nombres;
+        int fin = palabras.Count;
+        for (int i = 1; i < fin; i++)
+        {
+            // "La mucosa está blanca" no habla de la gata Blanca.
+            int previa = i - 1;
+            while (previa > 0 && palabras[previa] is "el" or "la" or "los" or "las") previa--;
+            if (!AntesDeUnNombre.Contains(palabras[previa])) continue;
+            if (palabras[previa] is "a" or "al" && previa > 0 && AntesDeUnAlimento.Any(r => palabras[previa - 1].StartsWith(r, StringComparison.Ordinal)))
+            {
+                fin = previa;
+                break;
+            }
+            for (int n = 1; n <= maxNombre && i + n <= fin; n++) nombres.Add(string.Join(' ', palabras.Skip(i).Take(n)));
+        }
+        if (fin is > 0 and <= maxNombre) nombres.Add(string.Join(' ', palabras.Take(fin)));
+        if (enLosExtremos)
+            for (int n = 1; n <= maxNombre && n <= fin; n++)
+            {
+                nombres.Add(string.Join(' ', palabras.Take(n)));
+                if (fin != palabras.Count) continue;
+                int previa = fin - n - 1;
+                while (previa > 0 && palabras[previa] is "el" or "la" or "los" or "las") previa--;
+                if (previa < 0 || !AntesDeUnaCosa.Contains(palabras[previa])) nombres.Add(string.Join(' ', palabras.TakeLast(n)));
+            }
+        return nombres;
+    }
+
+    /// <summary>El mensaje es solo un nombre: "¿y a Luna?", "la de Bruno".</summary>
+    internal static bool SoloNombra(string pregunta, string nombre)
+    {
+        var suyas = PalabrasNombre(nombre);
+        return PalabrasNombre(pregunta).All(p => suyas.Contains(p) || AntesDeUnNombre.Contains(p) || p is "el" or "la" or "los" or "las");
+    }
+
+    /// <summary>Pacientes registrados que nombra el mensaje y no son el de la consulta anterior ("¿y a Bruno?"). Dos como mucho.</summary>
+    /// <param name="argumentosActual">Datos con los que se consultó al anterior.</param>
+    /// <param name="idActual">NHCL interno del anterior. Otro que se llame igual no cuenta: se sigue hablando del mismo.</param>
+    internal async Task<List<string>> OtrosPacientesNombradosAsync(string pregunta, bool enLosExtremos, string? argumentosActual, int? idActual)
+    {
+        var actuales = PalabrasNombre(argumentosActual).ToHashSet();
+        var nombres = PosiblesNombres(pregunta, enLosExtremos).Where(n => n.Length >= 3 && !n.Split(' ').All(actuales.Contains)).ToArray();
+        return nombres.Length == 0 ? [] : (await sql.QueryAsync<string>($"""
+            SELECT DISTINCT TOP (2) RTRIM(m.mas_nombre) FROM dbo.vt_pacientes m
+            WHERE m.mas_estado = 'A' AND RTRIM(m.mas_nombre) COLLATE Latin1_General_CI_AI IN @Nombres
+              AND m.mas_nhcl IN ({AlcanceEmpresaClinica.Pacientes})
+              AND NOT EXISTS (SELECT 1 FROM dbo.vt_pacientes a WHERE a.mas_nhcl = @IdActual
+                AND RTRIM(a.mas_nombre) COLLATE Latin1_General_CI_AI = RTRIM(m.mas_nombre) COLLATE Latin1_General_CI_AI);
+            """, new { Nombres = nombres, IdActual = idActual ?? 0, UsuarioEmpresa = session.IdUser })).ToList();
+    }
 
     /// <summary>
     /// Pacientes con ese nombre exacto; si no, los que tienen todas las palabras completas, en cualquier orden, entre

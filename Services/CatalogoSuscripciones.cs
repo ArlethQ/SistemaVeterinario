@@ -4,7 +4,7 @@ public sealed record PlanVeterinaria(string Codigo, string Nombre, decimal Preci
 public static class CatalogoSuscripciones
 {
     // Petshop se conserva internamente, pero no se ofrece comercialmente por ahora.
-    public static bool PetshopDisponible => false;
+    public static bool PetshopDisponible => true;
     public static IReadOnlyList<PlanVeterinaria> Planes { get; } = [
         new("gratuito", "Gratuito", 0, 20, 1, 5, 0),
         new("consultorio", "Consultorio", 29, null, 1, 5, 1),

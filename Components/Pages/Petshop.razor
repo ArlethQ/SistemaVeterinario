@@ -1,0 +1,1427 @@
+@page "/petshop"
+@page "/petshop/pedidos"
+@page "/petshop/catalogo"
+@page "/petshop/configuracion"
+@using HosvetKardex.Web.Models
+@using HosvetKardex.Web.Services
+@inject IPetshopService PetshopSvc
+@inject SessionStateService Session
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<PageTitle>e-ForVets — Petshop</PageTitle>
+
+<style>
+    .ps-page { padding-bottom: 5.5rem; }
+    .ps-card { overflow: hidden; }
+    .ps-table-wrap { width: 100%; overflow-x: auto; }
+    .ps-table { width: 100%; font-size: .8rem; margin-bottom: 0; }
+    .ps-table thead th { white-space: normal; font-size: .73rem; line-height: 1.15; padding: .5rem .45rem; vertical-align: middle; }
+    .ps-table tbody td { padding: .45rem; vertical-align: middle; overflow-wrap: anywhere; }
+    .ps-thumb { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; border: 1px solid #dbe4ee; background: #f8fafc; }
+    .ps-thumb-placeholder { width: 44px; height: 44px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; background: #f1f5f9; color: #64748b; border: 1px dashed #cbd5e1; font-size: 1.1rem; }
+    .ps-sub { font-size: .7rem; line-height: 1.2; }
+    .ps-badge-sm { font-size: .68rem; padding: .22em .5em; font-weight: 600; }
+    .ps-btn-xs { font-size: .74rem; padding: .2rem .48rem; line-height: 1.25; }
+    .ps-preview-img { max-height: 180px; width: auto; max-width: 100%; border-radius: 10px; border: 1px solid #cbd5e1; object-fit: contain; background: #f8fafc; }
+</style>
+
+<div class="container-fluid py-3 consulta-clinica ps-page">
+    @if (!TieneAccesoPetshop)
+    {
+        <div class="card border-0 shadow-sm p-4 text-center my-4">
+            <div class="mb-2 text-primary fs-1"><i class="bi bi-bag-heart"></i></div>
+            <h4 class="fw-bold mb-2">Módulo Petshop no activo</h4>
+            <p class="text-muted mb-3">
+                El módulo Petshop es un complemento opcional para gestionar catálogo por sucursal, reservas sin caducidad y pedidos desde la app móvil <strong>e-ForPets</strong>.
+            </p>
+            <div>
+                <a href="/suscripciones" class="btn btn-primary btn-sm">
+                    <i class="bi bi-credit-card me-1"></i>Ver planes y suscripciones
+                </a>
+            </div>
+        </div>
+    }
+    else
+    {
+        <EncabezadoVeterinario Titulo="Petshop por sucursal" Icono="bi-bag-heart"
+            Descripcion="Gestiona pedidos reservados (sin caducidad), productos publicados, disponibilidad manual (Out of Stock), fotos y métodos de pago por sucursal.">
+            <Acciones>
+                <div class="d-flex align-items-center gap-2">
+                    <select class="form-select form-select-sm" style="min-width: 190px;" value="@_idLocalidad" @onchange="CambiarSucursalAsync" disabled="@_cargando">
+                        @foreach (var loc in _sucursales)
+                        {
+                            <option value="@loc.Id">@loc.Descripcion</option>
+                        }
+                    </select>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="RecargarTodoAsync" disabled="@_cargando">
+                        <i class="bi bi-arrow-clockwise me-1"></i>Actualizar
+                    </button>
+                    @if (_tab == "pedidos")
+                    {
+                        <button type="button" class="btn btn-sm btn-primary" @onclick="AbrirModalNuevoPedidoAsync" disabled="@(_cargando || _idLocalidad <= 0 || !_config.Activo)">
+                            <i class="bi bi-plus-lg me-1"></i>Nuevo pedido
+                        </button>
+                    }
+                </div>
+            </Acciones>
+        </EncabezadoVeterinario>
+
+        @if (!string.IsNullOrWhiteSpace(_mensaje))
+        {
+            <div class="alert @(_esError ? "alert-danger" : "alert-success") alert-dismissible fade show py-2 px-3 small" role="status">
+                @_mensaje
+                <button type="button" class="btn-close btn-sm py-2" @onclick="() => _mensaje = null"></button>
+            </div>
+        }
+
+        @if (!_config.Activo && _idLocalidad > 0)
+        {
+            <div class="alert alert-warning py-2 px-3 small mb-3">
+                <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                El Petshop está <strong>desactivado</strong> en esta sucursal. No aparecerá en la app móvil hasta que lo actives en la pestaña <strong>Configuración</strong>.
+            </div>
+        }
+
+        <!-- PESTAÑAS PRINCIPALES -->
+        <div class="d-flex flex-wrap gap-2 mb-3">
+            <button type="button" class="btn btn-sm @(_tab == "pedidos" ? "btn-primary fw-bold" : "btn-outline-secondary bg-white")"
+                    @onclick='() => CambiarTabAsync("pedidos")'>
+                <i class="bi bi-bag-check me-1"></i>Pedidos (@_pedidos.Count)
+            </button>
+            <button type="button" class="btn btn-sm @(_tab == "catalogo" ? "btn-primary fw-bold" : "btn-outline-secondary bg-white")"
+                    @onclick='() => CambiarTabAsync("catalogo")'>
+                <i class="bi bi-box-seam me-1"></i>Catálogo de productos (@_productos.Count)
+            </button>
+            <button type="button" class="btn btn-sm @(_tab == "config" ? "btn-primary fw-bold" : "btn-outline-secondary bg-white")"
+                    @onclick='() => CambiarTabAsync("config")'>
+                <i class="bi bi-gear me-1"></i>Configuración de tienda
+            </button>
+        </div>
+
+        @if (_cargando)
+        {
+            <div class="card shadow-sm border-0 p-4 text-center text-primary">
+                <div class="spinner-border spinner-border-sm me-2"></div>Cargando Petshop...
+            </div>
+        }
+        else if (_tab == "pedidos")
+        {
+            var pendientes = _pedidos.Count(p => p.Estado == "RESERVADO");
+            var enProceso = _pedidos.Count(p => p.Estado is "EN_PREPARACION" or "LISTO_RETIRO" or "EN_CAMINO");
+            var facturados = _pedidos.Count(p => p.Estado == "FACTURADO");
+            var totalReservado = _pedidos.Where(p => p.Estado is not ("FACTURADO" or "CANCELADO")).Sum(p => p.Total);
+
+            <div class="row g-3 mb-3">
+                <div class="col-6 col-lg-3">
+                    <div class="card app-kpi amber h-100">
+                        <i class="bi bi-bookmark-check app-kpi-icon" aria-hidden="true"></i>
+                        <div class="card-body py-2 px-3">
+                            <div class="text-uppercase text-muted fw-bold" style="font-size: .7rem;">Reservados</div>
+                            <h3 class="mb-0 fw-bold text-warning-emphasis mt-1">@pendientes</h3>
+                            <small class="text-muted">Sin caducidad automática</small>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-lg-3">
+                    <div class="card app-kpi blue h-100">
+                        <i class="bi bi-truck app-kpi-icon" aria-hidden="true"></i>
+                        <div class="card-body py-2 px-3">
+                            <div class="text-uppercase text-muted fw-bold" style="font-size: .7rem;">En curso / Entrega</div>
+                            <h3 class="mb-0 fw-bold text-primary mt-1">@enProceso</h3>
+                            <small class="text-muted">Preparando, listos o en camino</small>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-lg-3">
+                    <div class="card app-kpi green h-100">
+                        <i class="bi bi-receipt-cutoff app-kpi-icon" aria-hidden="true"></i>
+                        <div class="card-body py-2 px-3">
+                            <div class="text-uppercase text-muted fw-bold" style="font-size: .7rem;">Facturados</div>
+                            <h3 class="mb-0 fw-bold text-success mt-1">@facturados</h3>
+                            <small class="text-muted">Stock descargado al facturar</small>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-lg-3">
+                    <div class="card app-kpi teal h-100">
+                        <i class="bi bi-currency-dollar app-kpi-icon" aria-hidden="true"></i>
+                        <div class="card-body py-2 px-3">
+                            <div class="text-uppercase text-muted fw-bold" style="font-size: .7rem;">Por cobrar (reservado)</div>
+                            <h3 class="mb-0 fw-bold text-info-emphasis mt-1">$@totalReservado.ToString("0.00")</h3>
+                            <small class="text-muted">Pedidos activos en esta sede</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card shadow-sm border-0 mb-3">
+                <div class="card-body py-2 px-3">
+                    <div class="row g-2 align-items-end">
+                        <div class="col-md-5">
+                            <label class="form-label small fw-bold mb-1">Buscar pedido</label>
+                            <input type="text" class="form-control form-control-sm" placeholder="Folio PET-0001, cliente o cédula..."
+                                   @bind="_buscarPedido" @bind:event="oninput" @onkeyup="BuscarPedidosKeyAsync" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold mb-1">Estado</label>
+                            <select class="form-select form-select-sm" @bind="_filtroEstadoPedido" @bind:after="CargarPedidosAsync">
+                                <option value="TODOS">Todos</option>
+                                <option value="RESERVADO">Reservados</option>
+                                <option value="EN_PREPARACION">En preparación</option>
+                                <option value="LISTO_RETIRO">Listos para retirar</option>
+                                <option value="EN_CAMINO">En camino</option>
+                                <option value="FACTURADO">Facturados</option>
+                                <option value="CANCELADO">Cancelados</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <button type="button" class="btn btn-sm btn-primary w-100" @onclick="CargarPedidosAsync">
+                                <i class="bi bi-search me-1"></i>Filtrar
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card shadow-sm border-0 ps-card">
+                <div class="ps-table-wrap">
+                    <table class="table table-hover align-middle ps-table">
+                        <thead class="table-light">
+                            <tr>
+                                <th class="ps-2">Pedido / Fecha</th>
+                                <th>Cliente</th>
+                                <th>Entrega / Pago</th>
+                                <th class="text-center">Ítems</th>
+                                <th class="text-end">Total</th>
+                                <th class="text-center">Estado</th>
+                                <th class="text-end pe-2">Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @if (_pedidos.Count == 0)
+                            {
+                                <tr><td colspan="7" class="text-center py-4 text-muted">No hay pedidos registrados en esta sucursal.</td></tr>
+                            }
+                            else
+                            {
+                                @foreach (var p in _pedidos)
+                                {
+                                    <tr>
+                                        <td class="ps-2">
+                                            <div class="fw-bold text-primary">@p.FolioTexto</div>
+                                            <div class="ps-sub text-muted">@p.FechaCreacion.ToString("dd/MM/yyyy HH:mm")</div>
+                                            <span class="badge ps-badge-sm @(p.Origen == "MOVIL" ? "bg-info-subtle text-info-emphasis border" : "bg-light text-secondary border")">
+                                                @(p.Origen == "MOVIL" ? "App e-ForPets" : "Web")
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <div class="fw-semibold text-dark">@p.ClienteNombre</div>
+                                            <div class="ps-sub text-muted">@p.ClienteIdentificacion @(!string.IsNullOrWhiteSpace(p.ClienteTelefono) ? $"· {p.ClienteTelefono}" : "")</div>
+                                        </td>
+                                        <td>
+                                            <div class="fw-semibold">
+                                                <i class="bi @(p.ModalidadEntrega == "DOMICILIO" ? "bi-house-door" : "bi-shop") me-1 text-primary"></i>
+                                                @(p.ModalidadEntrega == "DOMICILIO" ? "Domicilio" : "Retiro en tienda")
+                                            </div>
+                                            <div class="ps-sub text-muted">@PetshopService.EtiquetaMetodoPago(p.MetodoPago)</div>
+                                            @if (p.ModalidadEntrega == "DOMICILIO" && !string.IsNullOrWhiteSpace(p.DireccionEntrega))
+                                            {
+                                                <div class="ps-sub text-muted">@p.DireccionEntrega</div>
+                                            }
+                                        </td>
+                                        <td class="text-center"><span class="badge bg-light text-dark border ps-badge-sm">@p.CantidadItems</span></td>
+                                        <td class="text-end fw-bold">$@p.Total.ToString("0.00")</td>
+                                        <td class="text-center">
+                                            <span class="badge ps-badge-sm @ClaseEstadoBadge(p.Estado)">@PetshopService.EtiquetaEstado(p.Estado)</span>
+                                            @if (!string.IsNullOrWhiteSpace(p.NumeroFactura))
+                                            {
+                                                <div class="ps-sub text-success mt-1">@p.NumeroFactura</div>
+                                            }
+                                            @if (p.Estado == "CANCELADO" && !string.IsNullOrWhiteSpace(p.CanceladoPor))
+                                            {
+                                                <div class="ps-sub text-muted mt-1">Por @p.CanceladoPor.ToLowerInvariant()</div>
+                                            }
+                                        </td>
+                                        <td class="text-end pe-2 text-nowrap">
+                                            <button type="button" class="btn btn-outline-secondary ps-btn-xs" title="Ver detalle" @onclick="() => _pedidoDetalle = p">
+                                                <i class="bi bi-eye"></i>
+                                            </button>
+                                            @if (p.Estado is not ("FACTURADO" or "CANCELADO"))
+                                            {
+                                                @if (p.Estado == "RESERVADO")
+                                                {
+                                                    <button type="button" class="btn btn-outline-primary ps-btn-xs ms-1" title="Pasar a preparación"
+                                                            @onclick='() => CambiarEstadoPedidoAsync(p.IdPedido, "EN_PREPARACION")'>
+                                                        Preparar
+                                                    </button>
+                                                }
+                                                else if (p.Estado == "EN_PREPARACION" && p.ModalidadEntrega == "TIENDA")
+                                                {
+                                                    <button type="button" class="btn btn-outline-info ps-btn-xs ms-1" title="Marcar listo para retirar"
+                                                            @onclick='() => CambiarEstadoPedidoAsync(p.IdPedido, "LISTO_RETIRO")'>
+                                                        Listo
+                                                    </button>
+                                                }
+                                                else if (p.Estado == "EN_PREPARACION" && p.ModalidadEntrega == "DOMICILIO")
+                                                {
+                                                    <button type="button" class="btn btn-outline-info ps-btn-xs ms-1" title="Marcar en camino"
+                                                            @onclick='() => CambiarEstadoPedidoAsync(p.IdPedido, "EN_CAMINO")'>
+                                                        En camino
+                                                    </button>
+                                                }
+                                                <button type="button" class="btn btn-success ps-btn-xs ms-1" title="Enviar a Facturación"
+                                                        @onclick="() => IrAFacturar(p.IdPedido)">
+                                                    <i class="bi bi-receipt me-1"></i>Facturar
+                                                </button>
+                                                <button type="button" class="btn btn-outline-danger ps-btn-xs ms-1" title="Cancelar y devolver stock reservado"
+                                                        @onclick="() => AbrirModalCancelar(p)">
+                                                    <i class="bi bi-x-circle"></i>
+                                                </button>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+        else if (_tab == "catalogo")
+        {
+            <div class="card shadow-sm border-0 mb-3">
+                <div class="card-body py-2 px-3">
+                    <div class="row g-2 align-items-end">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold mb-1">Buscar producto</label>
+                            <input type="text" class="form-control form-control-sm" placeholder="Nombre o código..."
+                                   @bind="_buscarProducto" @bind:event="oninput" @onkeyup="BuscarProductosKeyAsync" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold mb-1">Categoría</label>
+                            <select class="form-select form-select-sm" @bind="_filtroCategoria" @bind:after="CargarCatalogoAsync">
+                                <option value="0">Todas las categorías</option>
+                                @foreach (var cat in _categorias)
+                                {
+                                    <option value="@cat.Id">@cat.Nombre</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold mb-1">Mostrar</label>
+                            <select class="form-select form-select-sm" @bind="_filtroEstadoProd" @bind:after="CargarCatalogoAsync">
+                                <option value="TODOS">Todos los bienes</option>
+                                <option value="PUBLICADOS">Solo publicados en Petshop</option>
+                                <option value="NO_PUBLICADOS">No publicados</option>
+                                <option value="OUT_OF_STOCK">Out of Stock (auto o manual)</option>
+                                <option value="AGOTADO_MANUAL">Solo Out of Stock manual</option>
+                                <option value="SIN_INVENTARIO">Solo sin inventariar</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <button type="button" class="btn btn-sm btn-primary w-100" @onclick="CargarCatalogoAsync">
+                                <i class="bi bi-search me-1"></i>Buscar
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card shadow-sm border-0 ps-card">
+                <div class="ps-table-wrap">
+                    <table class="table table-hover align-middle ps-table">
+                        <thead class="table-light">
+                            <tr>
+                                <th class="ps-2" style="width: 56px;">Foto</th>
+                                <th>Producto</th>
+                                <th class="text-end">Precio / IVA</th>
+                                <th class="text-center">Stock sede</th>
+                                <th class="text-center">Publicado</th>
+                                <th class="text-center">En stock / Disponible</th>
+                                <th class="text-center">Entrega</th>
+                                <th class="text-end pe-2">Ficha</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @if (_productos.Count == 0)
+                            {
+                                <tr><td colspan="8" class="text-center py-4 text-muted">No se encontraron productos para los filtros seleccionados.</td></tr>
+                            }
+                            else
+                            {
+                                @foreach (var prod in _productos)
+                                {
+                                    <tr class="@(prod.OutOfStock && prod.Publicado ? "table-warning-subtle" : "")">
+                                        <td class="ps-2">
+                                            @if (!string.IsNullOrWhiteSpace(prod.FotoUrl))
+                                            {
+                                                <img src="@($"{prod.FotoUrl}?v={_cacheBust}")" alt="@prod.Nombre" class="ps-thumb" />
+                                            }
+                                            else
+                                            {
+                                                <span class="ps-thumb-placeholder"><i class="bi bi-image"></i></span>
+                                            }
+                                        </td>
+                                        <td>
+                                            <div class="fw-semibold text-dark">@prod.Nombre</div>
+                                            <div class="ps-sub text-muted">@prod.CodigoPrincipal · @prod.Categoria @(!string.IsNullOrWhiteSpace(prod.Subcategoria) ? $"/ {prod.Subcategoria}" : "")</div>
+                                            @if (!string.IsNullOrWhiteSpace(prod.DescripcionPetshop))
+                                            {
+                                                <div class="ps-sub text-primary mt-1">@prod.DescripcionPetshop</div>
+                                            }
+                                        </td>
+                                        <td class="text-end text-nowrap">
+                                            @if (prod.TienePresentacionPaquete)
+                                            {
+                                                <div class="fw-bold">$@prod.PrecioUnitario.ToString("0.00") <span class="fw-normal text-muted">/ paq.</span></div>
+                                                <div class="ps-sub text-primary">$@prod.PrecioUnidadBase.ToString("0.00##") / @prod.UnidadMedida · 1 paq = @prod.FactorConversion.ToString("G29") @prod.UnidadMedida</div>
+                                            }
+                                            else
+                                            {
+                                                <div class="fw-bold">$@prod.PrecioUnitario.ToString("0.00") <span class="fw-normal text-muted">/ @prod.UnidadMedida</span></div>
+                                            }
+                                            <div class="ps-sub text-muted">@(prod.TarifaIva > 0 ? $"IVA {prod.TarifaIva:0.#}%" : "Sin IVA")</div>
+                                        </td>
+                                        <td class="text-center">
+                                            @if (prod.ManejaInventario)
+                                            {
+                                                <div class="fw-bold @(prod.StockDisponible <= 0 ? "text-danger" : "text-success")">@prod.StockDisponible.ToString("0.##") @prod.UnidadMedida disp.</div>
+                                                @if (prod.TienePresentacionPaquete)
+                                                {
+                                                    <div class="ps-sub text-muted">@prod.PaquetesDisponiblesEnteros.ToString("0") paq. (@prod.PaquetesDisponiblesExactos.ToString("0.##")) · Act: @prod.StockActual.ToString("0.##") · Res: @prod.StockReservado.ToString("0.##")</div>
+                                                }
+                                                else
+                                                {
+                                                    <div class="ps-sub text-muted">Act: @prod.StockActual.ToString("0.##") · Res: @prod.StockReservado.ToString("0.##")</div>
+                                                }
+                                            }
+                                            else
+                                            {
+                                                <span class="badge ps-badge-sm bg-light text-secondary border">Sin inventariar</span>
+                                            }
+                                        </td>
+                                        <td class="text-center">
+                                            <div class="form-check form-switch d-inline-block mb-0">
+                                                <input class="form-check-input" type="checkbox" checked="@prod.Publicado"
+                                                       @onchange="e => TogglePublicadoAsync(prod, e)" />
+                                            </div>
+                                        </td>
+                                        <td class="text-center">
+                                            @if (prod.SinStockAutomatico)
+                                            {
+                                                <div class="form-check form-switch d-inline-block mb-0" title="Sin stock disponible en esta sucursal. Ingresa inventario para habilitarlo.">
+                                                    <input class="form-check-input" type="checkbox" disabled />
+                                                </div>
+                                                <div class="ps-sub text-danger fw-semibold">Out of Stock (0 disp.)</div>
+                                            }
+                                            else
+                                            {
+                                                <div class="form-check form-switch d-inline-block mb-0" title="Activo = disponible en Petshop · Apagado = Out of Stock manual">
+                                                    <input class="form-check-input" type="checkbox" checked="@(!prod.AgotadoManual)"
+                                                           @onchange="e => ToggleDisponibleAsync(prod, e)" />
+                                                </div>
+                                                @if (prod.AgotadoManual)
+                                                {
+                                                    <div class="ps-sub text-danger fw-semibold">Out of Stock (manual)</div>
+                                                }
+                                                else
+                                                {
+                                                    <div class="ps-sub text-success fw-semibold">Disponible</div>
+                                                }
+                                            }
+                                        </td>
+                                        <td class="text-center">
+                                            <span class="badge ps-badge-sm bg-light text-dark border">@PetshopService.EtiquetaModalidad(prod.ModalidadEfectiva)</span>
+                                        </td>
+                                        <td class="text-end pe-2">
+                                            <button type="button" class="btn btn-outline-primary ps-btn-xs" @onclick="() => AbrirEditarProducto(prod)">
+                                                <i class="bi bi-pencil-square me-1"></i>Editar
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+        else if (_tab == "config")
+        {
+            <div class="card shadow-sm border-0">
+                <div class="card-header bg-white py-2 px-3 fw-bold small">
+                    Configuración de tienda Petshop — @_config.NombreSucursal
+                </div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-12">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="ps-activo" @bind="_config.Activo" />
+                                <label class="form-check-label fw-semibold" for="ps-activo">
+                                    Petshop habilitado en esta sucursal (visible para clientes en e-ForPets)
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="col-md-5">
+                            <label class="form-label small fw-bold">Modalidad de entrega</label>
+                            <select class="form-select form-select-sm" @bind="_config.ModalidadEntrega">
+                                <option value="TIENDA">Solo retiro en tienda</option>
+                                <option value="DOMICILIO">Solo entrega a domicilio</option>
+                                <option value="AMBAS">Ambas (retiro en tienda y domicilio)</option>
+                            </select>
+                        </div>
+
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">Costo de envío ($)</label>
+                            <input type="number" step="0.01" min="0" class="form-control form-control-sm"
+                                   disabled="@(_config.ModalidadEntrega == "TIENDA")" @bind="_config.CostoEnvio" />
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label small fw-bold d-block">Métodos de pago directos permitidos</label>
+                            <div class="d-flex flex-wrap gap-3">
+                                <label class="form-check">
+                                    <input class="form-check-input" type="checkbox" @bind="_config.PermiteEfectivo" />
+                                    <span class="form-check-label"><i class="bi bi-cash-coin me-1 text-success"></i>Efectivo</span>
+                                </label>
+                                <label class="form-check">
+                                    <input class="form-check-input" type="checkbox" @bind="_config.PermiteTarjeta" />
+                                    <span class="form-check-label"><i class="bi bi-credit-card me-1 text-primary"></i>Tarjeta</span>
+                                </label>
+                                <label class="form-check">
+                                    <input class="form-check-input" type="checkbox" @bind="_config.PermiteTransferencia" />
+                                    <span class="form-check-label"><i class="bi bi-bank me-1 text-info"></i>Transferencia</span>
+                                </label>
+                                <label class="form-check">
+                                    <input class="form-check-input" type="checkbox" @bind="_config.PermiteDeuna" />
+                                    <span class="form-check-label"><i class="bi bi-qr-code me-1 text-purple"></i>DeUna</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label small fw-bold">Notas / horarios de atención Petshop (opcional)</label>
+                            <textarea class="form-control form-control-sm" rows="2" maxlength="500"
+                                      placeholder="Ej. Entregas a domicilio de lunes a sábado de 9:00 a 18:00..." @bind="_config.ObservacionesTienda"></textarea>
+                        </div>
+
+                        <div class="col-12 d-flex justify-content-end gap-2">
+                            <button type="button" class="btn btn-primary btn-sm px-4" disabled="@_guardando" @onclick="GuardarConfigAsync">
+                                <i class="bi bi-check-lg me-1"></i>@(_guardando ? "Guardando..." : "Guardar configuración")
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+    }
+</div>
+
+<!-- MODAL: EDITAR FICHA PRODUCTO PETSHOP -->
+@if (_productoEditando is not null)
+{
+    <div class="modal-backdrop fade show" style="z-index: 1055;" @onclick="() => _productoEditando = null"></div>
+    <div class="modal fade show d-block" tabindex="-1" style="z-index: 1060;">
+        <div class="modal-dialog modal-dialog-centered modal-lg" @onclick:stopPropagation="true">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 14px;">
+                <div class="modal-header text-white py-2 px-3" style="background: linear-gradient(110deg, #082868, #0878b8 75%); border-radius: 14px 14px 0 0;">
+                    <h5 class="modal-title fs-6 fw-bold mb-0">
+                        <i class="bi bi-box-seam me-2"></i>Ficha Petshop — @_productoEditando.Nombre
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="() => _productoEditando = null"></button>
+                </div>
+                <div class="modal-body p-3 small">
+                    <div class="row g-3">
+                        <div class="col-md-5 text-center">
+                            @if (!string.IsNullOrWhiteSpace(_productoEditando.FotoUrl))
+                            {
+                                <img src="@($"{_productoEditando.FotoUrl}?v={_cacheBust}")" alt="Foto producto" class="ps-preview-img mb-2" />
+                                <div>
+                                    <button type="button" class="btn btn-outline-danger btn-sm" disabled="@_guardando" @onclick="EliminarFotoProductoAsync">
+                                        <i class="bi bi-trash me-1"></i>Quitar foto
+                                    </button>
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="border rounded-3 p-4 bg-light text-muted mb-2">
+                                    <i class="bi bi-image fs-1 d-block mb-1"></i>
+                                    Sin foto Petshop
+                                </div>
+                            }
+                            <div class="mt-2">
+                                <label class="form-label fw-bold small d-block mb-1">Subir foto exclusiva Petshop (PNG/JPG/WEBP, máx. 3 MB)</label>
+                                <InputFile class="form-control form-control-sm" accept=".png,.jpg,.jpeg,.webp" OnChange="SubirFotoProductoAsync" disabled="@_guardando" />
+                            </div>
+                        </div>
+                        <div class="col-md-7">
+                            <div class="d-flex flex-wrap gap-3 mb-3">
+                                <label class="form-check form-switch mb-0">
+                                    <input class="form-check-input" type="checkbox" @bind="_editProductoReq.Publicado" />
+                                    <span class="form-check-label fw-semibold">Publicado en Petshop</span>
+                                </label>
+                                <label class="form-check form-switch mb-0">
+                                    @if (_productoEditando.SinStockAutomatico)
+                                    {
+                                        <input class="form-check-input" type="checkbox" disabled />
+                                        <span class="form-check-label fw-semibold text-danger">Out of Stock (automático: 0 disp.)</span>
+                                    }
+                                    else
+                                    {
+                                        <input class="form-check-input" type="checkbox" checked="@(!_editProductoReq.AgotadoManual)"
+                                               @onchange="e => _editProductoReq.AgotadoManual = e.Value is not true" />
+                                        <span class="form-check-label fw-semibold @(_editProductoReq.AgotadoManual ? "text-danger" : "text-success")">
+                                            @(_editProductoReq.AgotadoManual ? "Out of Stock (manual)" : "Disponible (En stock)")
+                                        </span>
+                                    }
+                                </label>
+                            </div>
+                            @if (_productoEditando.SinStockAutomatico)
+                            {
+                                <div class="alert alert-warning py-1 px-2 small mb-3">
+                                    <i class="bi bi-lock-fill me-1"></i>Sin stock en esta sucursal (0 disp.): bloqueado como Out of Stock hasta ingresar inventario.
+                                </div>
+                            }
+                            <div class="mb-3">
+                                <label class="form-label fw-bold small">Modalidad de entrega para este producto</label>
+                                <select class="form-select form-select-sm" @bind="_editProductoReq.ModalidadOverride">
+                                    <option value="">Heredar de la sucursal (@PetshopService.EtiquetaModalidad(_config.ModalidadEntrega))</option>
+                                    <option value="TIENDA">Solo retiro en tienda</option>
+                                    <option value="DOMICILIO">Solo entrega a domicilio</option>
+                                    <option value="AMBAS">Ambas</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="form-label fw-bold small">Descripción corta para Petshop / App móvil</label>
+                                <textarea class="form-control form-control-sm" rows="4" maxlength="1000"
+                                          placeholder="Presentación, sabor, edad recomendada, beneficios..." @bind="_editProductoReq.DescripcionPetshop"></textarea>
+                            </div>
+                            <div class="text-muted mt-2" style="font-size: .72rem;">
+                                Estos datos solo se aplican al Petshop de esta sucursal; no modifican la tabla de productos principal.
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer py-2 px-3 bg-light">
+                    <button type="button" class="btn btn-sm btn-secondary" @onclick="() => _productoEditando = null">Cancelar</button>
+                    <button type="button" class="btn btn-sm btn-primary" disabled="@_guardando" @onclick="GuardarProductoEditadoAsync">
+                        <i class="bi bi-check-lg me-1"></i>Guardar ficha
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- MODAL: DETALLE PEDIDO -->
+@if (_pedidoDetalle is not null)
+{
+    <div class="modal-backdrop fade show" style="z-index: 1055;" @onclick="() => _pedidoDetalle = null"></div>
+    <div class="modal fade show d-block" tabindex="-1" style="z-index: 1060;">
+        <div class="modal-dialog modal-dialog-centered modal-lg" @onclick:stopPropagation="true">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 14px;">
+                <div class="modal-header text-white py-2 px-3" style="background: linear-gradient(110deg, #082868, #0878b8 75%); border-radius: 14px 14px 0 0;">
+                    <h5 class="modal-title fs-6 fw-bold mb-0">
+                        <i class="bi bi-bag-check me-2"></i>Pedido @_pedidoDetalle.FolioTexto — @_pedidoDetalle.ClienteNombre
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="() => _pedidoDetalle = null"></button>
+                </div>
+                <div class="modal-body p-3 small">
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <div class="bg-light border rounded-3 p-2 h-100">
+                                <div><strong>Cliente:</strong> @_pedidoDetalle.ClienteNombre</div>
+                                <div><strong>ID:</strong> @_pedidoDetalle.ClienteIdentificacion</div>
+                                <div><strong>Tel / Correo:</strong> @_pedidoDetalle.ClienteTelefono @(!string.IsNullOrWhiteSpace(_pedidoDetalle.ClienteCorreo) ? $"· {_pedidoDetalle.ClienteCorreo}" : "")</div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="bg-light border rounded-3 p-2 h-100">
+                                <div><strong>Sucursal:</strong> @_pedidoDetalle.NombreSucursal</div>
+                                <div><strong>Entrega:</strong> @(_pedidoDetalle.ModalidadEntrega == "DOMICILIO" ? $"Domicilio · {_pedidoDetalle.DireccionEntrega}" : "Retiro en tienda")</div>
+                                <div><strong>Pago:</strong> @PetshopService.EtiquetaMetodoPago(_pedidoDetalle.MetodoPago) · <strong>Estado:</strong> @PetshopService.EtiquetaEstado(_pedidoDetalle.Estado)</div>
+                            </div>
+                        </div>
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(_pedidoDetalle.ObservacionesCliente))
+                    {
+                        <div class="alert alert-info py-2 px-3 small mb-2"><strong>Observaciones:</strong> @_pedidoDetalle.ObservacionesCliente</div>
+                    }
+                    @if (_pedidoDetalle.Estado == "CANCELADO")
+                    {
+                        <div class="alert alert-danger py-2 px-3 small mb-2">
+                            <strong>Cancelado por @_pedidoDetalle.CanceladoPor:</strong> @_pedidoDetalle.MotivoCancelacion
+                        </div>
+                    }
+                    <div class="ps-table-wrap border rounded-3">
+                        <table class="table table-hover align-middle mb-0 ps-table">
+                            <thead class="table-light">
+                                <tr>
+                                    <th class="ps-2">Producto</th>
+                                    <th class="text-center">Cant.</th>
+                                    <th class="text-end">P. Unit.</th>
+                                    <th class="text-end">IVA</th>
+                                    <th class="text-end">Total</th>
+                                    <th class="text-center pe-2">Línea</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var det in _pedidoDetalle.Items)
+                                {
+                                    var uniDet = string.IsNullOrWhiteSpace(det.UnidadMedida) ? "UNIDAD" : det.UnidadMedida;
+                                    <tr>
+                                        <td class="ps-2">
+                                            <div class="fw-semibold">@det.NombreProducto</div>
+                                            <div class="ps-sub text-muted">@det.CodigoPrincipal · @(det.ManejaInventario ? $"Reservado: {det.CantidadReservada:0.##} {uniDet}" : "Sin inventariar")</div>
+                                        </td>
+                                        <td class="text-center">
+                                            @if (det.PorPaquete && det.FactorConversion > 1m)
+                                            {
+                                                <div class="fw-semibold">@det.Cantidad.ToString("0.##") paq.</div>
+                                                <div class="ps-sub text-primary">= @det.CantidadBase.ToString("0.##") @uniDet (1 paq = @det.FactorConversion.ToString("G29"))</div>
+                                            }
+                                            else
+                                            {
+                                                <div>@det.Cantidad.ToString("0.##") @uniDet</div>
+                                            }
+                                        </td>
+                                        <td class="text-end">$@det.PrecioUnitario.ToString("0.00##")</td>
+                                        <td class="text-end">$@det.ValorIva.ToString("0.00")</td>
+                                        <td class="text-end fw-bold">$@det.Total.ToString("0.00")</td>
+                                        <td class="text-center pe-2"><span class="badge ps-badge-sm bg-light text-dark border">@det.EstadoLinea</span></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="d-flex justify-content-end gap-4 mt-3">
+                        <div>Subtotal: <strong>$@_pedidoDetalle.Subtotal.ToString("0.00")</strong></div>
+                        <div>IVA: <strong>$@_pedidoDetalle.TotalIva.ToString("0.00")</strong></div>
+                        <div>Envío: <strong>$@_pedidoDetalle.CostoEnvio.ToString("0.00")</strong></div>
+                        <div class="fs-6">Total: <strong class="text-primary">$@_pedidoDetalle.Total.ToString("0.00")</strong></div>
+                    </div>
+                </div>
+                <div class="modal-footer py-2 px-3 bg-light">
+                    @if (_pedidoDetalle.Estado is not ("FACTURADO" or "CANCELADO"))
+                    {
+                        <button type="button" class="btn btn-sm btn-success" @onclick="() => IrAFacturar(_pedidoDetalle.IdPedido)">
+                            <i class="bi bi-receipt me-1"></i>Facturar pedido
+                        </button>
+                    }
+                    <button type="button" class="btn btn-sm btn-secondary" @onclick="() => _pedidoDetalle = null">Cerrar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- MODAL: CANCELAR PEDIDO -->
+@if (_pedidoCancelar is not null)
+{
+    <div class="modal-backdrop fade show" style="z-index: 1055;" @onclick="() => _pedidoCancelar = null"></div>
+    <div class="modal fade show d-block" tabindex="-1" style="z-index: 1060;">
+        <div class="modal-dialog modal-dialog-centered" @onclick:stopPropagation="true">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 14px;">
+                <div class="modal-header bg-danger text-white py-2 px-3" style="border-radius: 14px 14px 0 0;">
+                    <h5 class="modal-title fs-6 fw-bold mb-0">Cancelar pedido @_pedidoCancelar.FolioTexto</h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="() => _pedidoCancelar = null"></button>
+                </div>
+                <div class="modal-body p-3 small">
+                    <p class="mb-2">Al cancelar este pedido, todo el stock reservado de la sucursal se <strong>devolverá inmediatamente</strong> al inventario disponible.</p>
+                    <label class="form-label fw-bold small">Motivo de cancelación</label>
+                    <textarea class="form-control form-control-sm" rows="3" maxlength="300"
+                              placeholder="Ej. Cliente canceló / sin stock físico real / no retiró el pedido..." @bind="_motivoCancelacion"></textarea>
+                </div>
+                <div class="modal-footer py-2 px-3 bg-light">
+                    <button type="button" class="btn btn-sm btn-secondary" @onclick="() => _pedidoCancelar = null">Volver</button>
+                    <button type="button" class="btn btn-sm btn-danger" disabled="@_guardando" @onclick="ConfirmarCancelarPedidoAsync">
+                        Confirmar cancelación y devolver stock
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- MODAL: NUEVO PEDIDO DESDE WEB -->
+@if (_mostrarNuevoPedido)
+{
+    <div class="modal-backdrop fade show" style="z-index: 1055;" @onclick="() => _mostrarNuevoPedido = false"></div>
+    <div class="modal fade show d-block" tabindex="-1" style="z-index: 1060;">
+        <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable" @onclick:stopPropagation="true">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 14px;">
+                <div class="modal-header text-white py-2 px-3" style="background: linear-gradient(110deg, #082868, #0878b8 75%); border-radius: 14px 14px 0 0;">
+                    <h5 class="modal-title fs-6 fw-bold mb-0"><i class="bi bi-cart-plus me-2"></i>Nuevo pedido Petshop — @_config.NombreSucursal</h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="() => _mostrarNuevoPedido = false"></button>
+                </div>
+                <div class="modal-body p-3 small">
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-5">
+                            <label class="form-label fw-bold small">Cliente</label>
+                            <div class="input-group input-group-sm">
+                                <input type="text" class="form-control" placeholder="Buscar por nombre o cédula..." @bind="_buscarCliente" />
+                                <button type="button" class="btn btn-outline-primary" @onclick="BuscarClientesModalAsync">Buscar</button>
+                            </div>
+                            @if (_clientesModal.Count > 0)
+                            {
+                                <div class="list-group mt-1" style="max-height: 140px; overflow-y: auto;">
+                                    @foreach (var cli in _clientesModal)
+                                    {
+                                        <button type="button" class="list-group-item list-group-item-action py-1 px-2 small @(_nuevoPedido.IdCliente == cli.IdCliente ? "active" : "")"
+                                                @onclick="() => SeleccionarClienteNuevoPedido(cli)">
+                                            <strong>@cli.Nombre</strong> <span class="opacity-75">· @cli.Identificacion</span>
+                                        </button>
+                                    }
+                                </div>
+                            }
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-bold small">Entrega</label>
+                            <select class="form-select form-select-sm" @bind="_nuevoPedido.ModalidadEntrega">
+                                @if (_config.ModalidadEntrega is "TIENDA" or "AMBAS")
+                                {
+                                    <option value="TIENDA">Retiro en tienda</option>
+                                }
+                                @if (_config.ModalidadEntrega is "DOMICILIO" or "AMBAS")
+                                {
+                                    <option value="DOMICILIO">Domicilio (+$@_config.CostoEnvio.ToString("0.00"))</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold small">Método de pago</label>
+                            <select class="form-select form-select-sm" @bind="_nuevoPedido.MetodoPago">
+                                @if (_config.PermiteEfectivo) { <option value="EFECTIVO">Efectivo</option> }
+                                @if (_config.PermiteTarjeta) { <option value="TARJETA">Tarjeta</option> }
+                                @if (_config.PermiteTransferencia) { <option value="TRANSFERENCIA">Transferencia</option> }
+                                @if (_config.PermiteDeuna) { <option value="DEUNA">DeUna</option> }
+                            </select>
+                        </div>
+                        @if (_nuevoPedido.ModalidadEntrega == "DOMICILIO")
+                        {
+                            <div class="col-md-8">
+                                <label class="form-label fw-bold small">Dirección de entrega</label>
+                                <input type="text" class="form-control form-control-sm" @bind="_nuevoPedido.DireccionEntrega" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-bold small">Referencia</label>
+                                <input type="text" class="form-control form-control-sm" @bind="_nuevoPedido.ReferenciaEntrega" />
+                            </div>
+                        }
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(_errorModalNuevoPedido))
+                    {
+                        <div class="alert alert-danger py-1 px-2 small mb-2">
+                            <i class="bi bi-exclamation-circle me-1"></i>@_errorModalNuevoPedido
+                        </div>
+                    }
+
+                    <div class="border rounded-3 p-2 bg-light mb-2">
+                        <div class="row g-2 align-items-end">
+                            <div class="col-md-5">
+                                <label class="form-label fw-bold small mb-1">Producto publicado disponible</label>
+                                <select class="form-select form-select-sm" value="@_codigoProductoAgregar" @onchange="OnCambiarProductoAgregar">
+                                    <option value="0">-- Selecciona un producto --</option>
+                                    @foreach (var pr in _productosDisponiblesModal)
+                                    {
+                                        <option value="@pr.CodigoProducto">
+                                            @if (pr.TienePresentacionPaquete)
+                                            {
+                                                @($"{pr.Nombre} (${pr.PrecioUnitario:0.00}/paq · ${pr.PrecioUnidadBase:0.00##}/{pr.UnidadMedida}) — {(pr.ManejaInventario ? $"{pr.StockDisponible:0.##} {pr.UnidadMedida} ({pr.PaquetesDisponiblesEnteros:0} paq.)" : "Sin inv.")}")
+                                            }
+                                            else
+                                            {
+                                                @($"{pr.Nombre} (${pr.PrecioUnitario:0.00}) — {(pr.ManejaInventario ? $"{pr.StockDisponible:0.##} {pr.UnidadMedida} disp." : "Sin inventariar")}")
+                                            }
+                                        </option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label fw-bold small mb-1">Presentación</label>
+                                @if (ProductoSeleccionadoAgregar is { TienePresentacionPaquete: true } prodSel)
+                                {
+                                    <select class="form-select form-select-sm" value="@(_porPaqueteAgregar ? "PAQ" : "UNI")" @onchange="OnCambiarModoAgregar">
+                                        <option value="PAQ" disabled="@(prodSel.ManejaInventario && prodSel.PaquetesDisponiblesEnteros < 1m)">
+                                            Paquete (×@prodSel.FactorConversion.ToString("G29") @prodSel.UnidadMedida · $@prodSel.PrecioUnitario.ToString("0.00"))
+                                        </option>
+                                        <option value="UNI">
+                                            Por @prodSel.UnidadMedida ($@prodSel.PrecioUnidadBase.ToString("0.00##"))
+                                        </option>
+                                    </select>
+                                }
+                                else
+                                {
+                                    <input type="text" class="form-control form-control-sm bg-white" disabled
+                                           value="@($"Por {ProductoSeleccionadoAgregar?.UnidadMedida ?? "UNIDAD"}")" />
+                                }
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label fw-bold small mb-1">Cantidad</label>
+                                <input type="number" min="@(_porPaqueteAgregar ? "1" : "0.01")" step="@(_porPaqueteAgregar ? "1" : "0.01")"
+                                       class="form-control form-control-sm" @bind="_cantidadAgregar" @bind:event="oninput" />
+                            </div>
+                            <div class="col-md-2">
+                                <button type="button" class="btn btn-sm btn-outline-primary w-100" @onclick="AgregarProductoNuevoPedido">
+                                    <i class="bi bi-plus-lg me-1"></i>Agregar
+                                </button>
+                            </div>
+                        </div>
+                        @if (ProductoSeleccionadoAgregar is { } ps && _cantidadAgregar > 0m)
+                        {
+                            var esPaqPrev = ps.TienePresentacionPaquete && _porPaqueteAgregar;
+                            var cantBasePrev = esPaqPrev ? Math.Round(_cantidadAgregar * ps.FactorConversion, 4, MidpointRounding.AwayFromZero) : _cantidadAgregar;
+                            var precioPrev = esPaqPrev ? ps.PrecioUnitario : ps.PrecioUnidadBase;
+                            var subPrev = Math.Round(_cantidadAgregar * precioPrev, 2, MidpointRounding.AwayFromZero);
+                            <div class="d-flex flex-wrap justify-content-between align-items-center mt-2 pt-1 border-top ps-sub">
+                                <span class="text-muted">
+                                    @if (ps.ManejaInventario)
+                                    {
+                                        @($"Reservará {cantBasePrev:0.##} {ps.UnidadMedida} de {ps.StockDisponible:0.##} {ps.UnidadMedida} disponibles")
+                                    }
+                                    else
+                                    {
+                                        @($"Equivale a {cantBasePrev:0.##} {ps.UnidadMedida} (sin inventariar)")
+                                    }
+                                </span>
+                                <span class="fw-bold text-primary">
+                                    Subtotal estimado: $@subPrev.ToString("0.00") (@(_cantidadAgregar.ToString("0.##")) @(esPaqPrev ? "paq." : ps.UnidadMedida) × $@precioPrev.ToString("0.00##"))
+                                </span>
+                            </div>
+                        }
+                    </div>
+
+                    @if (_itemsNuevoPedido.Count > 0)
+                    {
+                        var subtotalModal = _itemsNuevoPedido.Sum(x => x.Subtotal);
+                        var envioModal = _nuevoPedido.ModalidadEntrega == "DOMICILIO" ? Math.Max(0m, _config.CostoEnvio) : 0m;
+                        <div class="ps-table-wrap border rounded-3">
+                            <table class="table table-sm align-middle mb-0 ps-table">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th class="ps-2">Producto</th>
+                                        <th class="text-center">Presentación</th>
+                                        <th class="text-center">Cant.</th>
+                                        <th class="text-end">P. Unit.</th>
+                                        <th class="text-end">Subtotal</th>
+                                        <th class="text-end pe-2">Quitar</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var it in _itemsNuevoPedido)
+                                    {
+                                        <tr>
+                                            <td class="ps-2">@it.Producto.Nombre</td>
+                                            <td class="text-center">
+                                                @if (it.PorPaquete && it.Producto.TienePresentacionPaquete)
+                                                {
+                                                    <span class="badge ps-badge-sm bg-primary-subtle text-primary border">Paq. ×@it.Producto.FactorConversion.ToString("G29") @it.Producto.UnidadMedida</span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="badge ps-badge-sm bg-light text-secondary border">@it.Producto.UnidadMedida</span>
+                                                }
+                                            </td>
+                                            <td class="text-center">
+                                                <div class="fw-semibold">@it.Cantidad.ToString("0.##") @(it.PorPaquete ? "paq." : it.Producto.UnidadMedida)</div>
+                                                @if (it.PorPaquete && it.Producto.TienePresentacionPaquete)
+                                                {
+                                                    <div class="ps-sub text-primary">= @it.CantidadBase.ToString("0.##") @it.Producto.UnidadMedida</div>
+                                                }
+                                            </td>
+                                            <td class="text-end">$@it.PrecioUnitarioVenta.ToString("0.00##")</td>
+                                            <td class="text-end fw-bold">$@it.Subtotal.ToString("0.00")</td>
+                                            <td class="text-end pe-2">
+                                                <button type="button" class="btn btn-outline-danger ps-btn-xs" @onclick="() => _itemsNuevoPedido.Remove(it)">
+                                                    <i class="bi bi-trash"></i>
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                                <tfoot class="table-light">
+                                    <tr>
+                                        <td colspan="4" class="text-end fw-semibold">Subtotal productos (sin IVA):</td>
+                                        <td class="text-end fw-bold">$@subtotalModal.ToString("0.00")</td>
+                                        <td></td>
+                                    </tr>
+                                    @if (envioModal > 0m)
+                                    {
+                                        <tr>
+                                            <td colspan="4" class="text-end fw-semibold">Envío a domicilio:</td>
+                                            <td class="text-end fw-bold">$@envioModal.ToString("0.00")</td>
+                                            <td></td>
+                                        </tr>
+                                    }
+                                </tfoot>
+                            </table>
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer py-2 px-3 bg-light">
+                    <button type="button" class="btn btn-sm btn-secondary" @onclick="() => _mostrarNuevoPedido = false">Cancelar</button>
+                    <button type="button" class="btn btn-sm btn-primary" disabled="@(_guardando || _nuevoPedido.IdCliente <= 0 || _itemsNuevoPedido.Count == 0)" @onclick="GuardarNuevoPedidoAsync">
+                        <i class="bi bi-check-lg me-1"></i>Crear y reservar pedido
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
+
+    private string _tab = "pedidos";
+    private int _idLocalidad;
+    private bool _cargando;
+    private bool _guardando;
+    private string? _mensaje;
+    private bool _esError;
+    private long _cacheBust = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+    private List<CatalogoItemGenericoDto> _sucursales = [];
+    private List<PetshopCategoriaDto> _categorias = [];
+    private PetshopConfigSucursalDto _config = new();
+    private List<PetshopPedidoResumenDto> _pedidos = [];
+    private List<PetshopProductoDto> _productos = [];
+
+    private string _buscarPedido = string.Empty;
+    private string _filtroEstadoPedido = "TODOS";
+    private string _buscarProducto = string.Empty;
+    private int _filtroCategoria;
+    private string _filtroEstadoProd = "TODOS";
+
+    private PetshopProductoDto? _productoEditando;
+    private PetshopProductoGuardarRequest _editProductoReq = new();
+    private PetshopPedidoResumenDto? _pedidoDetalle;
+    private PetshopPedidoResumenDto? _pedidoCancelar;
+    private string _motivoCancelacion = string.Empty;
+
+    private sealed class ItemNuevoPedidoVm
+    {
+        public required PetshopProductoDto Producto { get; init; }
+        public decimal Cantidad { get; set; }
+        public bool PorPaquete { get; init; }
+        public decimal PrecioUnitarioVenta => PorPaquete && Producto.TienePresentacionPaquete
+            ? Producto.PrecioUnitario
+            : Producto.PrecioUnidadBase;
+        public decimal CantidadBase => PorPaquete && Producto.TienePresentacionPaquete
+            ? Math.Round(Cantidad * Producto.FactorConversion, 4, MidpointRounding.AwayFromZero)
+            : Cantidad;
+        public decimal Subtotal => Math.Round(Cantidad * PrecioUnitarioVenta, 2, MidpointRounding.AwayFromZero);
+    }
+
+    private bool _mostrarNuevoPedido;
+    private PetshopCrearPedidoRequest _nuevoPedido = new();
+    private string _buscarCliente = string.Empty;
+    private List<PetshopClienteBusquedaDto> _clientesModal = [];
+    private List<PetshopProductoDto> _productosDisponiblesModal = [];
+    private int _codigoProductoAgregar;
+    private decimal _cantidadAgregar = 1m;
+    private bool _porPaqueteAgregar = true;
+    private string? _errorModalNuevoPedido;
+    private List<ItemNuevoPedidoVm> _itemsNuevoPedido = [];
+
+    private PetshopProductoDto? ProductoSeleccionadoAgregar =>
+        _productosDisponiblesModal.FirstOrDefault(p => p.CodigoProducto == _codigoProductoAgregar);
+
+    private bool _inicializado;
+    private bool _tabModificadaPorNavegacion;
+
+    private bool TieneAccesoPetshop =>
+        Permisos.Permite("petshop") ||
+        Permisos.Permite("petshop/pedidos") ||
+        Permisos.Permite("petshop/catalogo") ||
+        Permisos.Permite("petshop/configuracion");
+
+    private string ResolverTabDesdeUrl()
+    {
+        var rel = Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].Trim('/').ToLowerInvariant();
+        return rel switch
+        {
+            "petshop/catalogo" => "catalogo",
+            "petshop/configuracion" => "config",
+            _ => "pedidos"
+        };
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!TieneAccesoPetshop) return;
+        _tab = ResolverTabDesdeUrl();
+        await PetshopSvc.EnsureSchemaAsync();
+        _sucursales = await PetshopSvc.ObtenerSucursalesWebAsync();
+        _idLocalidad = Session.Localidad > 0 && _sucursales.Any(s => s.Id == Session.Localidad)
+            ? Session.Localidad
+            : _sucursales.FirstOrDefault()?.Id ?? 0;
+
+        if (_idLocalidad > 0)
+            await RecargarTodoAsync();
+        _inicializado = true;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!_inicializado || !TieneAccesoPetshop) return;
+        var tabUrl = ResolverTabDesdeUrl();
+        if (tabUrl != _tab)
+        {
+            _tab = tabUrl;
+            _tabModificadaPorNavegacion = true;
+            if (_idLocalidad > 0)
+            {
+                if (_tab == "pedidos") await CargarPedidosAsync();
+                else if (_tab == "catalogo") await CargarCatalogoAsync();
+                else if (_tab == "config") _config = await PetshopSvc.ObtenerConfigSucursalAsync(_idLocalidad);
+            }
+            _tabModificadaPorNavegacion = false;
+        }
+    }
+
+    private async Task CambiarSucursalAsync(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var loc) && loc > 0)
+        {
+            _idLocalidad = loc;
+            await RecargarTodoAsync();
+        }
+    }
+
+    private async Task CambiarTabAsync(string tab)
+    {
+        _tab = tab;
+        var destino = tab switch
+        {
+            "catalogo" => "/petshop/catalogo",
+            "config" => "/petshop/configuracion",
+            _ => "/petshop/pedidos"
+        };
+        var rel = "/" + Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].Trim('/').ToLowerInvariant();
+        if (!string.Equals(rel, destino, StringComparison.OrdinalIgnoreCase))
+        {
+            Nav.NavigateTo(destino);
+            return;
+        }
+        if (_idLocalidad <= 0 || _tabModificadaPorNavegacion) return;
+        if (tab == "pedidos") await CargarPedidosAsync();
+        else if (tab == "catalogo") await CargarCatalogoAsync();
+        else if (tab == "config") _config = await PetshopSvc.ObtenerConfigSucursalAsync(_idLocalidad);
+    }
+
+    private async Task RecargarTodoAsync()
+    {
+        if (_idLocalidad <= 0) return;
+        _cargando = true;
+        try
+        {
+            _config = await PetshopSvc.ObtenerConfigSucursalAsync(_idLocalidad);
+            _categorias = await PetshopSvc.ObtenerCategoriasAsync(_idLocalidad);
+            await CargarPedidosAsync();
+            await CargarCatalogoAsync();
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private async Task CargarPedidosAsync()
+    {
+        if (_idLocalidad <= 0) return;
+        _pedidos = await PetshopSvc.ObtenerPedidosWebAsync(_idLocalidad, _filtroEstadoPedido, _buscarPedido);
+    }
+
+    private async Task CargarCatalogoAsync()
+    {
+        if (_idLocalidad <= 0) return;
+        _productos = await PetshopSvc.ObtenerCatalogoAdminAsync(_idLocalidad, _buscarProducto, _filtroCategoria > 0 ? _filtroCategoria : null, _filtroEstadoProd);
+    }
+
+    private async Task BuscarPedidosKeyAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await CargarPedidosAsync();
+    }
+
+    private async Task BuscarProductosKeyAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await CargarCatalogoAsync();
+    }
+
+    private async Task GuardarConfigAsync()
+    {
+        _guardando = true;
+        try
+        {
+            var res = await PetshopSvc.GuardarConfigSucursalAsync(_config);
+            MostrarMensaje(res.Mensaje, !res.Exito);
+            if (res.Exito) _config = await PetshopSvc.ObtenerConfigSucursalAsync(_idLocalidad);
+        }
+        finally { _guardando = false; }
+    }
+
+    private async Task TogglePublicadoAsync(PetshopProductoDto prod, ChangeEventArgs e)
+    {
+        bool val = e.Value is true;
+        var res = await PetshopSvc.TogglePublicadoAsync(_idLocalidad, prod.CodigoProducto, val);
+        if (res.Exito) prod.Publicado = val;
+        MostrarMensaje(res.Mensaje, !res.Exito);
+    }
+
+    private async Task ToggleDisponibleAsync(PetshopProductoDto prod, ChangeEventArgs e)
+    {
+        bool disponible = e.Value is true;
+        bool agotado = !disponible;
+        var res = await PetshopSvc.ToggleAgotadoManualAsync(_idLocalidad, prod.CodigoProducto, agotado);
+        if (res.Exito) prod.AgotadoManual = agotado;
+        MostrarMensaje(res.Mensaje, !res.Exito);
+    }
+
+    private void AbrirEditarProducto(PetshopProductoDto prod)
+    {
+        _productoEditando = prod;
+        _editProductoReq = new PetshopProductoGuardarRequest
+        {
+            CodigoProducto = prod.CodigoProducto,
+            Publicado = prod.Publicado,
+            AgotadoManual = prod.AgotadoManual,
+            ModalidadOverride = prod.ModalidadOverride ?? string.Empty,
+            DescripcionPetshop = prod.DescripcionPetshop
+        };
+    }
+
+    private async Task GuardarProductoEditadoAsync()
+    {
+        if (_productoEditando is null) return;
+        _guardando = true;
+        try
+        {
+            var res = await PetshopSvc.GuardarProductoPetshopAsync(_idLocalidad, _editProductoReq);
+            MostrarMensaje(res.Mensaje, !res.Exito);
+            if (res.Exito)
+            {
+                _productoEditando = null;
+                await CargarCatalogoAsync();
+            }
+        }
+        finally { _guardando = false; }
+    }
+
+    private async Task SubirFotoProductoAsync(InputFileChangeEventArgs e)
+    {
+        if (_productoEditando is null) return;
+        var file = e.File;
+        if (file.Size > PetshopService.MaxFotoBytes)
+        {
+            MostrarMensaje("La imagen excede el tamaño máximo de 3 MB.", true);
+            return;
+        }
+        _guardando = true;
+        try
+        {
+            using var ms = new MemoryStream();
+            await file.OpenReadStream(PetshopService.MaxFotoBytes).CopyToAsync(ms);
+            var res = await PetshopSvc.GuardarFotoProductoAsync(_idLocalidad, _productoEditando.CodigoProducto, file.Name, ms.ToArray());
+            MostrarMensaje(res.Mensaje, !res.Exito);
+            if (res.Exito && !string.IsNullOrWhiteSpace(res.FotoNombre))
+            {
+                _cacheBust = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                _productoEditando.FotoNombre = res.FotoNombre;
+                _productoEditando.FotoUrl = $"/PetshopFotos/{Session.EmpresaId}/{res.FotoNombre}";
+                await CargarCatalogoAsync();
+            }
+        }
+        finally { _guardando = false; }
+    }
+
+    private async Task EliminarFotoProductoAsync()
+    {
+        if (_productoEditando is null) return;
+        _guardando = true;
+        try
+        {
+            var res = await PetshopSvc.EliminarFotoProductoAsync(_idLocalidad, _productoEditando.CodigoProducto);
+            MostrarMensaje(res.Mensaje, !res.Exito);
+            if (res.Exito)
+            {
+                _productoEditando.FotoNombre = null;
+                _productoEditando.FotoUrl = null;
+                await CargarCatalogoAsync();
+            }
+        }
+        finally { _guardando = false; }
+    }
+
+    private async Task CambiarEstadoPedidoAsync(int idPedido, string nuevoEstado)
+    {
+        var res = await PetshopSvc.ActualizarEstadoPedidoAsync(idPedido, nuevoEstado);
+        MostrarMensaje(res.Mensaje, !res.Exito);
+        if (res.Exito) await CargarPedidosAsync();
+    }
+
+    private void AbrirModalCancelar(PetshopPedidoResumenDto p)
+    {
+        _pedidoCancelar = p;
+        _motivoCancelacion = string.Empty;
+    }
+
+    private async Task ConfirmarCancelarPedidoAsync()
+    {
+        if (_pedidoCancelar is null) return;
+        _guardando = true;
+        try
+        {
+            var res = await PetshopSvc.CancelarPedidoAsync(_pedidoCancelar.IdPedido, "CLINICA", _motivoCancelacion);
+            MostrarMensaje(res.Mensaje, !res.Exito);
+            if (res.Exito)
+            {
+                _pedidoCancelar = null;
+                await CargarPedidosAsync();
+                await CargarCatalogoAsync();
+            }
+        }
+        finally { _guardando = false; }
+    }
+
+    private void IrAFacturar(int idPedido) => Nav.NavigateTo($"/facturacion/nueva?petshopPedidoId={idPedido}");
+
+    private async Task AbrirModalNuevoPedidoAsync()
+    {
+        _itemsNuevoPedido.Clear();
+        _clientesModal = await PetshopSvc.BuscarClientesWebAsync("");
+        var todos = await PetshopSvc.ObtenerCatalogoAdminAsync(_idLocalidad, filtroEstado: "PUBLICADOS");
+        _productosDisponiblesModal = todos.Where(p => !p.OutOfStock).ToList();
+        _nuevoPedido = new PetshopCrearPedidoRequest
+        {
+            IdLocalidad = _idLocalidad,
+            ModalidadEntrega = _config.ModalidadEntrega == "DOMICILIO" ? "DOMICILIO" : "TIENDA",
+            MetodoPago = _config.PermiteEfectivo ? "EFECTIVO" : _config.PermiteTarjeta ? "TARJETA" : _config.PermiteTransferencia ? "TRANSFERENCIA" : "DEUNA",
+            Origen = "WEB"
+        };
+        _codigoProductoAgregar = 0;
+        _cantidadAgregar = 1m;
+        _porPaqueteAgregar = true;
+        _errorModalNuevoPedido = null;
+        _mostrarNuevoPedido = true;
+    }
+
+    private void OnCambiarProductoAgregar(ChangeEventArgs e)
+    {
+        _errorModalNuevoPedido = null;
+        _codigoProductoAgregar = int.TryParse(e.Value?.ToString(), out var cod) ? cod : 0;
+        var prod = ProductoSeleccionadoAgregar;
+        _porPaqueteAgregar = prod is not null && prod.TienePresentacionPaquete && (!prod.ManejaInventario || prod.PaquetesDisponiblesEnteros >= 1m);
+        if (!_porPaqueteAgregar && prod is { ManejaInventario: true } && prod.StockDisponible > 0m && prod.StockDisponible < 1m)
+            _cantidadAgregar = prod.StockDisponible;
+        else
+            _cantidadAgregar = 1m;
+    }
+
+    private void OnCambiarModoAgregar(ChangeEventArgs e)
+    {
+        _errorModalNuevoPedido = null;
+        _porPaqueteAgregar = string.Equals(e.Value?.ToString(), "PAQ", StringComparison.OrdinalIgnoreCase);
+        if (_porPaqueteAgregar && _cantidadAgregar < 1m)
+            _cantidadAgregar = 1m;
+    }
+
+    private async Task BuscarClientesModalAsync()
+    {
+        _clientesModal = await PetshopSvc.BuscarClientesWebAsync(_buscarCliente);
+    }
+
+    private void SeleccionarClienteNuevoPedido(PetshopClienteBusquedaDto cli)
+    {
+        _nuevoPedido.IdCliente = cli.IdCliente;
+        if (string.IsNullOrWhiteSpace(_nuevoPedido.DireccionEntrega))
+            _nuevoPedido.DireccionEntrega = cli.Direccion;
+    }
+
+    private void AgregarProductoNuevoPedido()
+    {
+        _errorModalNuevoPedido = null;
+        if (_codigoProductoAgregar <= 0 || _cantidadAgregar <= 0m)
+        {
+            _errorModalNuevoPedido = "Selecciona un producto e ingresa una cantidad mayor a cero.";
+            return;
+        }
+        var prod = ProductoSeleccionadoAgregar;
+        if (prod is null) return;
+
+        var porPaq = prod.TienePresentacionPaquete && _porPaqueteAgregar;
+        var cantBaseNueva = porPaq
+            ? Math.Round(_cantidadAgregar * prod.FactorConversion, 4, MidpointRounding.AwayFromZero)
+            : _cantidadAgregar;
+
+        if (prod.ManejaInventario)
+        {
+            var yaEnCarritoBase = _itemsNuevoPedido
+                .Where(x => x.Producto.CodigoProducto == prod.CodigoProducto)
+                .Sum(x => x.CantidadBase);
+            if (yaEnCarritoBase + cantBaseNueva > prod.StockDisponible)
+            {
+                _errorModalNuevoPedido = $"Stock insuficiente para '{prod.Nombre}'. Disponible: {prod.StockDisponible:0.##} {prod.UnidadMedida}; requerido total: {(yaEnCarritoBase + cantBaseNueva):0.##} {prod.UnidadMedida}.";
+                return;
+            }
+        }
+
+        var idx = _itemsNuevoPedido.FindIndex(x => x.Producto.CodigoProducto == prod.CodigoProducto && x.PorPaquete == porPaq);
+        if (idx >= 0)
+            _itemsNuevoPedido[idx].Cantidad += _cantidadAgregar;
+        else
+            _itemsNuevoPedido.Add(new ItemNuevoPedidoVm
+            {
+                Producto = prod,
+                Cantidad = _cantidadAgregar,
+                PorPaquete = porPaq
+            });
+
+        _codigoProductoAgregar = 0;
+        _cantidadAgregar = 1m;
+        _porPaqueteAgregar = true;
+    }
+
+    private async Task GuardarNuevoPedidoAsync()
+    {
+        if (Session.EmpresaId is not int idEmp) return;
+        _guardando = true;
+        try
+        {
+            _nuevoPedido.Items = _itemsNuevoPedido.Select(x => new PetshopCrearPedidoItemRequest
+            {
+                CodigoProducto = x.Producto.CodigoProducto,
+                Cantidad = x.Cantidad,
+                PorPaquete = x.PorPaquete
+            }).ToList();
+            var res = await PetshopSvc.CrearPedidoAsync(idEmp, _nuevoPedido, Session.IdUser);
+            MostrarMensaje(res.Mensaje, !res.Exito);
+            if (res.Exito)
+            {
+                _mostrarNuevoPedido = false;
+                await CargarPedidosAsync();
+                await CargarCatalogoAsync();
+            }
+        }
+        finally { _guardando = false; }
+    }
+
+    private void MostrarMensaje(string msg, bool error)
+    {
+        _mensaje = msg;
+        _esError = error;
+    }
+
+    private static string ClaseEstadoBadge(string estado) => estado switch
+    {
+        "RESERVADO" => "bg-warning text-dark",
+        "EN_PREPARACION" => "bg-primary-subtle text-primary border",
+        "LISTO_RETIRO" => "bg-info-subtle text-info-emphasis border",
+        "EN_CAMINO" => "bg-info text-dark",
+        "FACTURADO" => "bg-success-subtle text-success border",
+        "CANCELADO" => "bg-danger-subtle text-danger border",
+        _ => "bg-light text-dark border"
+    };
+}

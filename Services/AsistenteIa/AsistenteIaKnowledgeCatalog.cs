@@ -132,7 +132,7 @@ public sealed class AsistenteIaKnowledgeCatalog(
             "Lista de verificación prequirúrgica (check-list de seguridad antes de la inducción e incisión).",
             "Completa el checklist de paciente, procedimiento y equipo antes de iniciar cirugía.",
             ["pausa", "seguridad", "checklist", "quirofano", "cirugia", "prequirurgico"]),
-        new("quirofano/monitorizacion-anestesia", "Monitorización de anestesia", "Quirófano y anestesia", "/quirofano/monitorizacion-anestesia", "bi-activity",
+        new("quirofano/monitorizacion-anestesia", "Monitorización de operación", "Quirófano y anestesia", "/quirofano/monitorizacion-anestesia", "bi-activity",
             "Registro transoperatorio de fármacos anestésicos, parámetros ventilatorios y constantes vitales.",
             "Documenta inducción, mantenimiento, signos cada intervalo y recuperación anestésica.",
             ["anestesia", "monitorizacion", "quirofano", "transoperatorio", "cirugia"]),

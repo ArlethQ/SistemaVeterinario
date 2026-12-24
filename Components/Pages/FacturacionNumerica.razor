@@ -38,6 +38,7 @@
 @inject ComisionesService ComisionesService
 @inject HosvetKardex.Web.Services.SessionStateService Session
 @inject IFarmaciaService FarmaciaService
+@inject IPetshopService PetshopSvc
 @inject CedulaLookupService CedulaLookupService
 @attribute [AllowAnonymous]
 
@@ -178,7 +179,79 @@
 
         <section class="card border-0 shadow-sm mb-3" aria-labelledby="titulo-orden-factura">
             <div class="card-body">
-                <h3 class="h6 fw-bold" id="titulo-orden-factura">Orden veterinaria</h3>
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                    <h3 class="h6 fw-bold mb-0" id="titulo-orden-factura">
+                        @(modoOrigenOrdenFactura == "PETSHOP" ? "Pedido Petshop" : "Orden veterinaria")
+                    </h3>
+                    @if (!isDemoMode && !EsContextoBackOffice && ((PermisosFactura?.Permite("petshop") ?? true) || PetshopPedidoIdFactura is > 0))
+                    {
+                        <div class="btn-group btn-group-sm" role="group" aria-label="Tipo de origen a facturar">
+                            <button type="button" class="btn @(modoOrigenOrdenFactura == "CLINICA" ? "btn-primary" : "btn-outline-primary")"
+                                    @onclick='() => CambiarModoOrigenFactura("CLINICA")'>
+                                <i class="bi bi-clipboard2-pulse me-1"></i>Orden veterinaria
+                            </button>
+                            <button type="button" class="btn @(modoOrigenOrdenFactura == "PETSHOP" ? "btn-primary" : "btn-outline-primary")"
+                                    @onclick='() => CambiarModoOrigenFactura("PETSHOP")'>
+                                <i class="bi bi-bag-heart me-1"></i>Pedido Petshop
+                            </button>
+                        </div>
+                    }
+                </div>
+
+                @if (modoOrigenOrdenFactura == "PETSHOP")
+                {
+                    <label class="visually-hidden" for="buscar-petshop-factura">Folio PET-, cliente o cédula</label>
+                    <input type="text" id="buscar-petshop-factura" class="form-control form-control-sm"
+                           placeholder="Buscar pedido por folio PET-0001, cliente o cédula..." autocomplete="off"
+                           disabled="@(isDemoMode || EsContextoBackOffice)"
+                           @bind:get="textoBusquedaPetshopFactura" @bind:set="BuscarPedidosPetshopFacturaAsync" @bind:event="oninput" />
+                    @if (!string.IsNullOrEmpty(mensajePetshopFactura))
+                    {
+                        <p class="small mt-2 mb-0" role="status">@mensajePetshopFactura</p>
+                    }
+                    @if (pedidosPetshopFactura.Count > 0)
+                    {
+                        <div class="list-group mt-2 overflow-auto" style="max-height: 14rem">
+                            @foreach (var ped in pedidosPetshopFactura)
+                            {
+                                <button type="button" class="list-group-item list-group-item-action py-2"
+                                        disabled="@cargandoPedidoPetshop" @onclick="() => SeleccionarPedidoPetshopAsync(ped)">
+                                    <div class="d-flex justify-content-between align-items-center gap-2">
+                                        <strong>@ped.FolioTexto · @ped.ClienteNombre</strong>
+                                        <span class="badge bg-primary-subtle text-primary border">$@ped.Total.ToString("0.00")</span>
+                                    </div>
+                                    <span class="d-block small text-muted">
+                                        @ped.NombreSucursal · @(ped.ModalidadEntrega == "DOMICILIO" ? "Domicilio" : "Tienda") · @PetshopService.EtiquetaMetodoPago(ped.MetodoPago) · @ped.FechaCreacion.ToString("dd/MM/yyyy")
+                                    </span>
+                                </button>
+                            }
+                        </div>
+                    }
+                    @if (pedidoPetshopFactura is { } pedActivo)
+                    {
+                        <div class="rounded border p-2 mt-2 bg-light">
+                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                                <div>
+                                    <strong>@pedActivo.FolioTexto · @pedActivo.ClienteNombre</strong>
+                                    <span class="badge bg-info-subtle text-info-emphasis border ms-2">
+                                        @(pedActivo.ModalidadEntrega == "DOMICILIO" ? "Domicilio" : "Retiro en tienda")
+                                    </span>
+                                    <span class="badge bg-success-subtle text-success border ms-1">
+                                        @PetshopService.EtiquetaMetodoPago(pedActivo.MetodoPago)
+                                    </span>
+                                    @if (pedActivo.ModalidadEntrega == "DOMICILIO" && !string.IsNullOrWhiteSpace(pedActivo.DireccionEntrega))
+                                    {
+                                        <div class="small text-muted mt-1"><i class="bi bi-geo-alt me-1"></i>@pedActivo.DireccionEntrega</div>
+                                    }
+                                </div>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@cargandoPedidoPetshop"
+                                        @onclick="QuitarPedidoPetshopFactura">Quitar pedido</button>
+                            </div>
+                        </div>
+                    }
+                }
+                else
+                {
                 <label class="visually-hidden" for="buscar-orden-factura">Número de orden, NHCL, mascota o propietario</label>
                 <input type="text" id="buscar-orden-factura" class="form-control form-control-sm"
                        placeholder="Número de orden, NHCL, mascota o propietario" autocomplete="off"
@@ -255,6 +328,7 @@
                             </div>
                         </div>
                     </div>
+                }
                 }
             </div>
         </section>
@@ -1073,7 +1147,7 @@
                                             }
                                             var etiquetaUnidad = ObtenerEtiquetaUnidadCantidadDetalle(d);
                                             @if (!string.IsNullOrWhiteSpace(etiquetaUnidad) &&
-                                                 !(metadataUnidadDetalle.TryGetValue(d, out var metaEtiq) && metaEtiq.EsBien && metaEtiq.FactorConversion > 1m))
+                                                 (cantidadBloqueada || !(metadataUnidadDetalle.TryGetValue(d, out var metaEtiq) && metaEtiq.EsBien && metaEtiq.FactorConversion > 1m)))
                                             {
                                                 <small class="d-block text-center fw-semibold mt-1 @(etiquetaUnidad.Contains("Paq", StringComparison.OrdinalIgnoreCase) ? "text-primary" : "text-muted")"
                                                        style="font-size:.7rem; line-height:1.1;">
@@ -2283,7 +2357,15 @@
     private string formaPagoSeleccionada = "";
     private bool facturaEsCredito;
     private int currentUserId;
+    [CascadingParameter] private PermisosNavegacion? PermisosFactura { get; set; }
     [SupplyParameterFromQuery(Name = "ordenId")] public int? OrdenIdFactura { get; set; }
+    [SupplyParameterFromQuery(Name = "petshopPedidoId")] public int? PetshopPedidoIdFactura { get; set; }
+    private string modoOrigenOrdenFactura = "CLINICA";
+    private string textoBusquedaPetshopFactura = "";
+    private string? mensajePetshopFactura;
+    private List<PetshopPedidoResumenDto> pedidosPetshopFactura = [];
+    private PetshopPedidoResumenDto? pedidoPetshopFactura;
+    private bool cargandoPedidoPetshop;
     private string textoBusquedaOrdenFactura = "";
     private bool PuedeBuscarOrdenesFactura => !isDemoMode && !EsContextoBackOffice && currentUserId > 0;
     private long revisionBusquedaOrdenFactura;
@@ -3075,7 +3157,12 @@
 
         cliente.Usuario = currentUserId;
         cliente.Estado = true;
-        if (OrdenIdFactura is int idOrden && idOrden > 0 && !EsContextoBackOffice)
+        if (PetshopPedidoIdFactura is int idPedidoPet && idPedidoPet > 0 && !EsContextoBackOffice)
+        {
+            modoOrigenOrdenFactura = "PETSHOP";
+            await CargarPedidoPetshopPorIdAsync(idPedidoPet);
+        }
+        else if (OrdenIdFactura is int idOrden && idOrden > 0 && !EsContextoBackOffice)
             await CargarOrdenesFacturaAsync(idOrden);
         else if (PuedeBuscarOrdenesFactura)
             await CargarOrdenesPendientesColaFacturaAsync();
@@ -3329,6 +3416,168 @@
         }
     }
 
+    private async Task CambiarModoOrigenFactura(string modo)
+    {
+        modoOrigenOrdenFactura = modo;
+        if (modo == "PETSHOP")
+        {
+            await BuscarPedidosPetshopFacturaAsync(textoBusquedaPetshopFactura);
+        }
+        else if (PuedeBuscarOrdenesFactura && ordenesFactura.Count == 0)
+        {
+            await CargarOrdenesPendientesColaFacturaAsync();
+        }
+    }
+
+    private async Task BuscarPedidosPetshopFacturaAsync(string valor)
+    {
+        textoBusquedaPetshopFactura = valor ?? string.Empty;
+        mensajePetshopFactura = null;
+        if (isDemoMode || EsContextoBackOffice) return;
+        pedidosPetshopFactura = await PetshopSvc.ObtenerPedidosParaFacturarAsync(textoBusquedaPetshopFactura);
+        if (pedidosPetshopFactura.Count == 0)
+            mensajePetshopFactura = "No hay pedidos Petshop pendientes que coincidan con la búsqueda.";
+    }
+
+    private async Task CargarPedidoPetshopPorIdAsync(int idPedido)
+    {
+        cargandoPedidoPetshop = true;
+        mensajePetshopFactura = null;
+        try
+        {
+            var encontrados = await PetshopSvc.ObtenerPedidosParaFacturarAsync(null, idPedido);
+            var ped = encontrados.FirstOrDefault();
+            if (ped is null)
+            {
+                mensajePetshopFactura = "El pedido Petshop no existe o ya fue facturado/cancelado.";
+                return;
+            }
+            await SeleccionarPedidoPetshopAsync(ped);
+        }
+        finally { cargandoPedidoPetshop = false; }
+    }
+
+    private async Task SeleccionarPedidoPetshopAsync(PetshopPedidoResumenDto ped)
+    {
+        cargandoPedidoPetshop = true;
+        try
+        {
+            ordenFactura = null;
+            recetaOrdenFactura = null;
+            RemoverItemsOrigenOrden();
+            detallesDto.RemoveAll(EsDetalleFacturaVacio);
+
+            pedidoPetshopFactura = ped;
+            pedidosPetshopFactura = [];
+            textoBusquedaPetshopFactura = ped.FolioTexto;
+
+            // Cargar cliente del pedido
+            esConsumidorFinal = false;
+            if (ped.IdCliente > 0 && !string.IsNullOrWhiteSpace(ped.ClienteIdentificacion))
+            {
+                var sync = await FacturacionIntegrada.SincronizarClienteAsync(ped.IdCliente, currentUserId);
+                if (sync.Exito && sync.CodClienteFacturacion is int codCli)
+                {
+                    var clientes = await FacturacionService.BuscarClientesFiltroAsync(currentUserId, ped.ClienteIdentificacion);
+                    var cliMatch = clientes.FirstOrDefault(c => c.Codcliente == codCli);
+                    if (cliMatch is not null)
+                        await SeleccionarCliente(cliMatch);
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(cliente.Numeroidentificacion))
+            {
+                var cedLimpia = new string((ped.ClienteIdentificacion ?? string.Empty).Where(char.IsLetterOrDigit).ToArray()).ToUpperInvariant();
+                var (apCli, nomCli) = SepararNombreCompletoLookup(ped.ClienteNombre);
+                cliente = new Simetric.Models.Cliente
+                {
+                    Usuario = currentUserId,
+                    Estado = true,
+                    Numeroidentificacion = cedLimpia,
+                    Tipoidentificacion = InferirTipoIdentificacion(cedLimpia),
+                    TipoCliente = ObtenerCodigoTipoCliente(juridica: false),
+                    Oblgconta = "NO",
+                    Apellidos = apCli ?? string.Empty,
+                    Nombres = nomCli ?? string.Empty,
+                    Direccion = ped.DireccionEntrega?.Trim(),
+                    Celular = ped.ClienteTelefono?.Trim(),
+                    Correo = ped.ClienteCorreo?.Trim()
+                };
+                continuarConClienteSinRegistro = true;
+            }
+
+            foreach (var it in ped.Items.Where(x => x.EstadoLinea == "RESERVADO"))
+            {
+                var tarifa = (int)Math.Max(0m, decimal.Round(it.TarifaIva, 0, MidpointRounding.AwayFromZero));
+                var codImp = string.IsNullOrWhiteSpace(it.CodigoImpuestoSri) ? "2" : it.CodigoImpuestoSri;
+                var unidadPet = string.IsNullOrWhiteSpace(it.UnidadMedida) ? "UNIDAD" : it.UnidadMedida.Trim().ToUpperInvariant();
+                var factorPet = it.FactorConversion > 0m ? it.FactorConversion : 1m;
+                var porPaqPet = it.PorPaquete && factorPet > 1m;
+                var detalleTextoPet = porPaqPet
+                    ? $"Pedido {ped.FolioTexto} · Por paquete (1 paq = {factorPet:G29} {unidadPet})"
+                    : (factorPet > 1m ? $"Pedido {ped.FolioTexto} · Por {unidadPet}" : $"Pedido {ped.FolioTexto}");
+                var detalle = new DetalleFacturaDto
+                {
+                    Codproducto = it.CodigoProducto,
+                    Codprincipal = string.IsNullOrWhiteSpace(it.CodigoPrincipal) ? null : it.CodigoPrincipal,
+                    Cantidad = it.Cantidad > 0 ? it.Cantidad : 1m,
+                    Descripcion = it.NombreProducto,
+                    Detalle = detalleTextoPet,
+                    PorcentajeDescuento = 0m,
+                    Precio = it.PrecioUnitario,
+                    Descuento = 0m,
+                    Tarifa = tarifa,
+                    TarifaPersonalizada = false,
+                    TarifaManual = null,
+                    CodigoImpuestoSri = codImp
+                };
+                detallesDto.Add(detalle);
+                modosDescuentoDetalle[detalle] = ModoDescuento.Porcentaje;
+                origenesDetalleOrden[detalle] = ("PETSHOP", it.IdDetalle);
+                metadataUnidadDetalle[detalle] = (it.ManejaInventario, unidadPet, factorPet);
+                ventaPorPaqueteDetalleManual[detalle] = porPaqPet;
+                valoresTemporalesPrecio[detalle] = it.PrecioUnitario.ToString("0.00##", CultureInfo.InvariantCulture);
+            }
+
+            if (ped.CostoEnvio > 0m)
+            {
+                var detEnvio = new DetalleFacturaDto
+                {
+                    Codproducto = 0,
+                    Codprincipal = "ENV-PET",
+                    Cantidad = 1m,
+                    Descripcion = $"Envío a domicilio Petshop ({ped.FolioTexto})",
+                    Detalle = ped.DireccionEntrega,
+                    PorcentajeDescuento = 0m,
+                    Precio = ped.CostoEnvio,
+                    Descuento = 0m,
+                    Tarifa = 0,
+                    TarifaPersonalizada = false,
+                    TarifaManual = null,
+                    CodigoImpuestoSri = "2"
+                };
+                detallesDto.Add(detEnvio);
+                modosDescuentoDetalle[detEnvio] = ModoDescuento.Porcentaje;
+                origenesDetalleOrden[detEnvio] = ("PETSHOP_ENVIO", ped.IdPedido);
+            }
+
+            AsegurarFilaVaciaDetalle();
+            CalcularTotalesFactura();
+            mensajePetshopFactura = $"Pedido {ped.FolioTexto} cargado ({ped.Items.Count} ítem(s)). El stock reservado se descargará al emitir la factura.";
+        }
+        finally { cargandoPedidoPetshop = false; }
+    }
+
+    private void QuitarPedidoPetshopFactura()
+    {
+        pedidoPetshopFactura = null;
+        textoBusquedaPetshopFactura = "";
+        mensajePetshopFactura = null;
+        RemoverItemsOrigenOrden();
+        AsegurarFilaVaciaDetalle();
+        CalcularTotalesFactura();
+    }
+
     private void QuitarOrdenFactura()
     {
         revisionBusquedaOrdenFactura++;
@@ -3414,6 +3663,19 @@
     {
         if (EsDetalleFacturaVacio(d))
             return null;
+
+        if (origenesDetalleOrden.TryGetValue(d, out var orgPet) &&
+            string.Equals(orgPet.Origen, "PETSHOP", StringComparison.OrdinalIgnoreCase))
+        {
+            var itemPet = pedidoPetshopFactura?.Items.FirstOrDefault(x => x.IdDetalle == orgPet.SecOrigen);
+            if (itemPet is not null)
+            {
+                var uni = string.IsNullOrWhiteSpace(itemPet.UnidadMedida) ? "UNIDAD" : itemPet.UnidadMedida.Trim().ToUpperInvariant();
+                if (itemPet.PorPaquete && itemPet.FactorConversion > 1m)
+                    return $"Paq. (×{itemPet.FactorConversion:G29} {uni} = {(d.Cantidad * itemPet.FactorConversion):0.##} {uni})";
+                return uni;
+            }
+        }
 
         if (origenesDetalleOrden.TryGetValue(d, out var org) &&
             string.Equals(org.Origen, "FARMACIA", StringComparison.OrdinalIgnoreCase))
@@ -3853,6 +4115,10 @@
         revisionBusquedaOrdenFactura++;
         ordenFactura = null;
         ordenesFactura = [];
+        pedidoPetshopFactura = null;
+        pedidosPetshopFactura = [];
+        textoBusquedaPetshopFactura = "";
+        mensajePetshopFactura = null;
         recetaOrdenFactura = null;
         recetaOrdenModificadaEnPanel = false;
         mensajeRecetaOrdenFactura = null;
@@ -7363,6 +7629,18 @@
                     return;
                 }
             }
+            if (pedidoPetshopFactura is { } pedSel)
+            {
+                var pedVigente = await PetshopSvc.ObtenerPedidoPorIdAsync(pedSel.IdPedido);
+                if (pedVigente is null || pedVigente.Estado is "FACTURADO" or "CANCELADO")
+                {
+                    mostrarPantallaCargaEmision = false;
+                    await InvokeAsync(StateHasChanged);
+                    await AlertService.CloseAsync();
+                    await AlertService.ShowErrorAsync("El pedido Petshop seleccionado ya fue facturado o cancelado.");
+                    return;
+                }
+            }
             if (ordenFactura is { } ordenClinica)
             {
                 var pendiente = await AdmisionFacturacion.ValidarCierreParaFacturarAsync(ordenClinica);
@@ -7492,6 +7770,35 @@
                 {
                     LoggerOrdenFactura.LogWarning(exLiq, "La factura fue guardada, pero hubo una observación al liquidar farmacia/estado de la orden #{IdOrden}.", ordenFacturada.IdOrden);
                     advertenciaLiquidacion = $"Hubo un error al descargar inventario de Farmacia: {exLiq.Message}";
+                }
+            }
+            if (pedidoPetshopFactura is { } pedFacturado)
+            {
+                try
+                {
+                    var itemsPetshopFact = detallesFacturables
+                        .Where(d => origenesDetalleOrden.TryGetValue(d, out var org) &&
+                                    string.Equals(org.Origen, "PETSHOP", StringComparison.OrdinalIgnoreCase))
+                        .Select(d => (origenesDetalleOrden[d].SecOrigen, d.Codproducto, d.Cantidad))
+                        .ToList();
+
+                    var numeroFacturaVisualPet = $"{serieVisual}-{factura.Numfactura}";
+                    var usuarioLiqPet = Session.IdUser > 0 ? Session.IdUser : 1;
+                    var (exitoPet, msgPet) = await PetshopSvc.LiquidarPedidoPorFacturaAsync(
+                        pedFacturado.IdPedido,
+                        itemsPetshopFact,
+                        factura.Codfactura,
+                        numeroFacturaVisualPet,
+                        usuarioLiqPet,
+                        Session.NombreUsuario);
+
+                    if (!exitoPet)
+                        advertenciaLiquidacion = $"No se descargó inventario del pedido Petshop: {msgPet}";
+                }
+                catch (Exception exPet)
+                {
+                    LoggerOrdenFactura.LogWarning(exPet, "Error liquidando pedido Petshop #{IdPedido} tras facturar.", pedFacturado.IdPedido);
+                    advertenciaLiquidacion = $"Error al descargar inventario del pedido Petshop: {exPet.Message}";
                 }
             }
             var mensajeResultado = "";

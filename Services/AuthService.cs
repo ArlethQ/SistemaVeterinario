@@ -669,7 +669,7 @@ public class AuthService : IAuthService
                 (404, 'Epicrisis', 4, 'hospitalizacion/epicrisis'),
                 (404, 'Calculadora de infusiones', 4, 'hospitalizacion/calculadora-infusiones'),
                 (503, 'Pausa de seguridad', 5, 'quirofano/pausa-seguridad'),
-                (504, 'Monitorización de anestesia', 5, 'quirofano/monitorizacion-anestesia'),
+                (504, 'Monitorización de operación', 5, 'quirofano/monitorizacion-anestesia'),
                 (505, 'Protocolo quirúrgico', 5, 'quirofano/protocolo'),
                 (506, 'Sala de recuperación', 5, 'quirofano/recuperacion'),
                 (601, 'Anamnesis', 6, 'consulta/fichamedica'),
@@ -797,10 +797,10 @@ public class AuthService : IAuthService
                 (1401, 'Pisos y consultorios', 14, 'programacion/consultorios'),
                 (1402, 'Jaulas', 14, 'programacion/jaulas');
 
-            -- Migrar permiso heredado de Hoja de anestesia a Monitorización de anestesia y deshabilitar Pre-anestesia
+            -- Migrar permiso heredado de Hoja de anestesia a Monitorización de operación y deshabilitar Pre-anestesia
             UPDATE vt_menuDinamico
             SET url = 'quirofano/monitorizacion-anestesia',
-                descripcion = N'Monitorización de anestesia',
+                descripcion = N'Monitorización de operación',
                 habilitado = 1
             WHERE LOWER(REPLACE(REPLACE(LTRIM(RTRIM(ISNULL(url, ''))), '~/', ''), '/', '')) = 'quirofanoanestesia'
               AND NOT EXISTS (
@@ -2011,7 +2011,7 @@ public class AuthService : IAuthService
 
         var quirofano = AddItem("Quirófano y anestesia", "", "0");
         AddItem("Pausa de seguridad", "quirofano/pausa-seguridad", quirofano);
-        AddItem("Monitorización de anestesia", "quirofano/monitorizacion-anestesia", quirofano);
+        AddItem("Monitorización de operación", "quirofano/monitorizacion-anestesia", quirofano);
         AddItem("Protocolo quirúrgico", "quirofano/protocolo", quirofano);
         AddItem("Recuperación postanestésica", "quirofano/recuperacion", quirofano);
 
@@ -2022,6 +2022,12 @@ public class AuthService : IAuthService
         var lab = AddItem("Laboratorio e imagen", "", "0");
         AddItem("Órdenes de diagnóstico", "diagnostico/laboratorio", lab);
         AddItem("Bandeja de resultados", "diagnostico/bandeja", lab);
+
+        // Petshop (módulo opcional)
+        AddItem("PETSHOP", "seccion", "0");
+        AddItem("Pedidos Petshop", "petshop/pedidos", "0");
+        AddItem("Catálogo de productos", "petshop/catalogo", "0");
+        AddItem("Configuración de tienda", "petshop/configuracion", "0");
 
         // Administración: Facturación
         AddItem("ADMINISTRACIÓN", "seccion", "0");

@@ -208,7 +208,7 @@ public sealed partial class TutorialesVeterinariaService
             Paso("Pausa quirúrgica", "Realiza las comprobaciones de la pausa antes de la incisión.", "[data-vet-tutorial-field='pausa-incision']"),
             Paso("Salida", "Comprueba las verificaciones antes de salir de quirófano.", "[data-vet-tutorial-field='pausa-salida']"),
             Paso("Confirmar ficha", "Revisa la información antes de guardar o imprimir la pausa registrada.", ".pausa-actions")),
-        "quirofano/monitorizacion-anestesia" => Guia(ruta, "Monitorización anestésica",
+        "quirofano/monitorizacion-anestesia" => Guia(ruta, "Monitorización de operación",
             Paso("Orden y paciente", "Selecciona la orden de cirugía y comprueba la identificación del paciente.", ".anesthesia-hero"),
             Paso("Valoración preanestésica", "Registra la evaluación profesional y clasificación ASA correspondiente.", "[data-vet-tutorial-field='anestesia-evaluacion']"),
             Paso("Comprobaciones y preparación", "Comprueba circuito respiratorio y material según lo realmente realizado.", "[data-vet-tutorial-field='anestesia-verificacion']"),

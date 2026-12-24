@@ -11,12 +11,14 @@ namespace HosvetKardex.Web.Services.AsistenteIa;
 
 /// <param name="TextoDirecto">Respuesta ya redactada para el usuario. Si viene, no hace falta otra llamada al modelo.</param>
 /// <param name="Tramite">Herramienta y datos con los que continúa, cuando lo pedido era de otro trámite (una cirugía pedida como cita).</param>
+/// <param name="EsAviso">El texto dice por qué no se puede hacer lo pedido.</param>
 public sealed record ResultadoEjecucionToolIa(
     string JsonParaModelo,
     List<EnlaceNavegacionIaDto> Enlaces,
     AccionPendienteIaDto? AccionPendiente = null,
     string? TextoDirecto = null,
-    (string Herramienta, string Argumentos)? Tramite = null);
+    (string Herramienta, string Argumentos)? Tramite = null,
+    bool EsAviso = false);
 
 public sealed partial class AsistenteIaToolsService(
     IEFactCatalogService catalogoService,
@@ -130,7 +132,7 @@ public sealed partial class AsistenteIaToolsService(
                       "type": "string",
                       "description": "Fecha final en formato YYYY-MM-DD. Si se omite, usa la misma fecha inicial."
                     },
-                    "paciente": { "type": "string", "description": "Nombre de la mascota o del tutor, para ver solo sus citas." },
+                    "paciente": { "type": "string", "description": "Nombre de la mascota, del tutor o del médico, para ver solo sus citas." },
                     "todoElHistorial": { "type": "boolean", "description": "true para buscar en todas las fechas, por ejemplo la primera cita registrada o cuántas hay en total." },
                     "ordenarPor": { "type": "string", "enum": ["mas_antiguas", "mas_recientes"], "description": "Por defecto 'mas_antiguas' (orden cronológico)." },
                     "pagina": { "type": "integer", "description": "Página de 10 citas, desde 1." },
@@ -410,13 +412,13 @@ public sealed partial class AsistenteIaToolsService(
         new OpenAiToolDefinition
         {
             Name = "proponer_programar_cirugia",
-            Description = "Programa una cirugía paso a paso en la sucursal activa (igual que Programación clínica) y prepara una tarjeta de confirmación; NO guarda nada hasta que el usuario confirme. Llámala con lo que el usuario haya dicho, aunque falte casi todo: responde FALTAN_DATOS con las preguntas del siguiente paso y sus opciones reales. Envía SOLO datos que el usuario dijo en esta conversación; nunca elijas tú cirujano, ayudante, sala ni horas. No busques antes al paciente: basta su nombre.",
+            Description = "Programa una cirugía paso a paso en la sucursal activa (igual que Programación clínica) y prepara una tarjeta de confirmación; NO guarda nada hasta que el usuario confirme. Llámala con lo que el usuario haya dicho, aunque falte casi todo: responde FALTAN_DATOS con las preguntas del siguiente paso y sus opciones reales. «Hay que castrar a X» o «sacarle el bazo» también es pedirla: no preguntes tú los detalles. Envía SOLO datos que el usuario dijo en esta conversación; nunca elijas tú cirujano, ayudante, sala ni horas. No busques antes al paciente: basta su nombre.",
             ParametersSchema = OpenAiClientService.ParseSchema("""
                 {
                   "type": "object",
                   "properties": {
                     "paciente": { "type": "string", "description": "Nombre de la mascota, SOLO si se dijo en la conversación; si no, omítelo. Si hay varias con ese nombre, añade el tutor o el NHCL que indicó el usuario." },
-                    "procedimiento": { "type": "string", "description": "Nombre de la cirugía, SOLO si el usuario la nombró o eligió una de la lista. La especialidad del cirujano ('cardiología') no es la cirugía." },
+                    "procedimiento": { "type": "string", "description": "Nombre de la cirugía, SOLO si el usuario la nombró o eligió una de la lista; si la describió ('sacarle el bazo'), eso mismo. La especialidad del cirujano ('cardiología') no es la cirugía." },
                     "fecha": { "type": "string", "description": "YYYY-MM-DD." },
                     "cirujano": { "type": "string", "description": "Nombre del cirujano principal." },
                     "horaInicio": { "type": "string", "description": "HH:mm. Si dijo mañana, tarde, madrugada, am o pm, añádelo ('3 de la tarde')." },
@@ -519,7 +521,7 @@ public sealed partial class AsistenteIaToolsService(
                 "consultar_citas_agenda" => await EjecutarConsultarCitasAsync(root, permisos),
                 "consultar_ordenes_activas" => await EjecutarConsultarOrdenesAsync(root, idEmpresa, permisos),
                 "buscar_ordenes" => await EjecutarBuscarOrdenesAsync(root, permisos),
-                "resumir_historial_paciente" => await EjecutarResumirHistorialAsync(root, permisos),
+                "resumir_historial_paciente" => RecordarExpediente(argumentsJson, await EjecutarResumirHistorialAsync(root, permisos)),
                 "preparar_borrador_alta" => await EjecutarBorradorAltaAsync(root, permisos),
                 "proponer_crear_producto" => await ProponerCrearProductoAsync(root, permisos),
                 "proponer_crear_servicio" => await ProponerCrearServicioAsync(root, permisos),
@@ -605,7 +607,7 @@ public sealed partial class AsistenteIaToolsService(
     private async Task<ResultadoEjecucionToolIa> ProponerCrearProductoAsync(JsonElement args, PermisosNavegacion permisos)
     {
         if (!PuedeModificarCatalogo(permisos, "administracion/productos"))
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para crear productos en /administracion/productos.");
+            return RespuestaSinPermiso("Tu rol actual no tiene permiso para crear productos.");
 
         var descripcion = LeerTexto(args, "descripcion");
         if (string.IsNullOrWhiteSpace(descripcion))
@@ -743,7 +745,7 @@ public sealed partial class AsistenteIaToolsService(
             var categorias = (await tareaCategorias).Where(c => (c.Tipo == "S") == esServicio && c.Estado != "I").ToList();
             preguntas.Add(ConOpciones("¿En qué categoría va?", categorias.Take(10).Select(c =>
             {
-                var propias = subcategorias[c.Id].Distinct().ToList();
+                var propias = subcategorias[c.Id].Where(s => !MismoTexto(s, c.Descripcion.Trim())).Distinct().ToList();
                 return $"**{c.Descripcion.Trim()}**{(propias.Count == 0 ? string.Empty : $": {string.Join(", ", propias.Take(6))}{(propias.Count > 6 ? "…" : string.Empty)}")}";
             }), categorias.Count > 10 ? $"Son 10 de {categorias.Count} categorías." : null));
         }
@@ -819,7 +821,7 @@ public sealed partial class AsistenteIaToolsService(
     private async Task<ResultadoEjecucionToolIa> ProponerCrearServicioAsync(JsonElement args, PermisosNavegacion permisos)
     {
         if (!PuedeModificarCatalogo(permisos, "administracion/servicios"))
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para crear servicios en /administracion/servicios.");
+            return RespuestaSinPermiso("Tu rol actual no tiene permiso para crear servicios.");
 
         var descripcion = LeerTexto(args, "descripcion");
         if (string.IsNullOrWhiteSpace(descripcion))
@@ -1034,7 +1036,6 @@ public sealed partial class AsistenteIaToolsService(
     private static ConsultaElegida ResolverConsulta(
         JsonElement args, List<CatalogoItemGenericoDto> agenda, List<CatalogoItemGenericoDto> especialidades)
     {
-        if (agenda.Count == 0) return new(null, [], Error: SinMedicosConAgenda);
         var (medicos, preguntaMedico) = FiltrarMedicosAgenda(agenda, especialidades, LeerTexto(args, "medico"));
         if (preguntaMedico is not null) return new(null, [], preguntaMedico);
 
@@ -1078,7 +1079,11 @@ public sealed partial class AsistenteIaToolsService(
         return new(especialidad, medicos.Where(m => EspecialidadesMedico(m).Contains(especialidad.Id)).ToList());
     }
 
-    private const string SinMedicosConAgenda = "No hay médicos con agenda habilitada en la sucursal activa.";
+    /// <summary>El sistema solo muestra la agenda de todos a administradores y recepción; los demás ven la suya.</summary>
+    private async Task<ResultadoEjecucionToolIa> SinMedicosConAgendaAsync(PermisosNavegacion permisos) =>
+        await admisionService.PuedeVerAgendaCompletaAsync()
+            ? RespuestaAviso($"No hay médicos con agenda en {session.LocalidadDescripcion}: primero hay que registrar sus horarios en Programación clínica.", EnlaceA("programacion/clinica", permisos))
+            : RespuestaAviso($"Con tu rol solo puedes ver y usar tu propia agenda, y no tienes horarios en {session.LocalidadDescripcion}. Las citas con otros médicos las agenda recepción o un administrador.");
 
     /// <summary>Una pregunta con sus opciones reales en lista y, si hace falta, una nota al final.</summary>
     private static string ConOpciones(string pregunta, IEnumerable<string> opciones, string? nota = null) =>
@@ -1124,7 +1129,7 @@ public sealed partial class AsistenteIaToolsService(
 
     /// <summary>Acepta "10:00", "10", "3 pm", "10 y media" o "a las 15h30". Null si no es una hora.</summary>
     /// <param name="conFranja">Dijo si es de mañana, tarde o madrugada: no hay que interpretarla.</param>
-    private static TimeSpan? LeerHora(string texto, out bool conFranja)
+    internal static TimeSpan? LeerHora(string texto, out bool conFranja)
     {
         var norm = AsistenteIaKnowledgeCatalog.Normalizar(texto);
         conFranja = norm.EndsWith("mediodia", StringComparison.Ordinal);
@@ -1147,7 +1152,25 @@ public sealed partial class AsistenteIaToolsService(
         return h <= 23 ? new TimeSpan(h, min, 0) : null;
     }
 
-    private static string HoraTexto(TimeSpan hora) => hora.ToString(@"hh\:mm", CultureInfo.InvariantCulture);
+    private sealed record Franja(string Nombre, TimeSpan Desde, TimeSpan Hasta)
+    {
+        public List<string> De(IEnumerable<string> horas) => horas.Where(h =>
+            TimeSpan.TryParse(h, CultureInfo.InvariantCulture, out var hora) && hora >= Desde && hora < Hasta).ToList();
+    }
+
+    /// <summary>"En la tarde" no es una hora, pero dice qué turnos ofrecer. Null si es una hora o no dice la franja.</summary>
+    private static Franja? LeerFranja(string texto)
+    {
+        var norm = AsistenteIaKnowledgeCatalog.Normalizar(texto);
+        if (norm.Length == 0 || norm.Any(char.IsDigit)) return null;
+        var (mediodia, noche) = (TimeSpan.FromHours(12), TimeSpan.FromHours(18));
+        return norm.EndsWith("tarde", StringComparison.Ordinal) ? new("en la tarde", mediodia, TimeSpan.FromHours(20))
+            : norm.EndsWith("noche", StringComparison.Ordinal) ? new("en la noche", noche, TimeSpan.FromHours(24))
+            : norm.EndsWith("la manana", StringComparison.Ordinal) || norm.Contains("tempran", StringComparison.Ordinal) || norm.Contains("primera hora", StringComparison.Ordinal)
+                ? new("en la mañana", TimeSpan.Zero, mediodia) : null;
+    }
+
+    internal static string HoraTexto(TimeSpan hora) => hora.ToString(@"hh\:mm", CultureInfo.InvariantCulture);
 
     /// <summary>"A las 3" en un hospital suele ser las 15:00: solo se cambia si a esa hora no se atiende y por la tarde sí.</summary>
     private static string HoraDeAtencion(TimeSpan hora, bool conFranja, IReadOnlyCollection<string> libres)
@@ -1155,6 +1178,15 @@ public sealed partial class AsistenteIaToolsService(
         if (conFranja) return HoraTexto(hora);
         var tarde = hora + TimeSpan.FromHours(12);
         return hora < TimeSpan.FromHours(7) && !libres.Contains(HoraTexto(hora)) && libres.Contains(HoraTexto(tarde)) ? HoraTexto(tarde) : HoraTexto(hora);
+    }
+
+    /// <summary>El horario tal como lo dijo, antes de mirar la agenda: "de 09:00 a 11:00", "desde las 15:00" o "en la tarde".</summary>
+    private static string HorarioDicho(string inicio, string fin)
+    {
+        static string? Hora(string texto) => LeerHora(texto, out var conFranja) is not { } hora ? null
+            : HoraTexto(!conFranja && hora < TimeSpan.FromHours(7) ? hora + TimeSpan.FromHours(12) : hora);
+        return Hora(inicio) is not { } desde ? LeerFranja(inicio)?.Nombre ?? string.Empty
+            : Hora(fin) is { } hasta ? $"de {desde} a {hasta}" : $"desde las {desde}";
     }
 
     private static HashSet<int> EspecialidadesMedico(CatalogoItemGenericoDto medico)
@@ -1214,6 +1246,7 @@ public sealed partial class AsistenteIaToolsService(
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(int Medico, int Sucursal, DateTime Desde, int Dias),
         (DateTime Leido, Task<Dictionary<DateTime, List<SlotHorarioMedicoDto>>> Tarea)> turnosLeidos = new();
     private (DateTime Leido, string Ambito, Task<List<CatalogoOperativoDto>> Tarea)? productosLeidos;
+    private (DateTime Leido, string Clave, ResultadoEjecucionToolIa Expediente)? expedienteLeido;
 
     private static bool Vigente(DateTime leido, Task tarea) => DateTime.UtcNow - leido < VigenciaLecturas && !tarea.IsFaulted && !tarea.IsCanceled;
 
@@ -1221,7 +1254,26 @@ public sealed partial class AsistenteIaToolsService(
     {
         turnosLeidos.Clear();
         productosLeidos = null;
+        expedienteLeido = null;
     }
+
+    private string ClaveExpediente(string argumentos) => $"{session.EmpresaId}|{session.Localidad}|{session.IdUser}|{argumentos}";
+
+    private ResultadoEjecucionToolIa RecordarExpediente(string argumentos, ResultadoEjecucionToolIa expediente)
+    {
+        expedienteLeido = (DateTime.UtcNow, ClaveExpediente(argumentos), expediente);
+        return expediente;
+    }
+
+    /// <summary>
+    /// El expediente del que se viene hablando, para las preguntas que siguen ("¿cuánto pesa?"): releerlo entero añadía de 2 a 3 s
+    /// a cada una. Cuando la IA lo pide por su cuenta se lee siempre de nuevo.
+    /// </summary>
+    internal async Task<ResultadoEjecucionToolIa> ExpedienteEnCursoAsync(string argumentos, PermisosNavegacion permisos, CancellationToken cancellationToken) =>
+        expedienteLeido is { } previo && previo.Clave == ClaveExpediente(argumentos) && DateTime.UtcNow - previo.Leido < VigenciaLecturas
+            && previo.Expediente.Enlaces.All(e => knowledgeCatalog.PermiteRuta(permisos, e.Ruta))
+            ? previo.Expediente
+            : await EjecutarToolAsync("resumir_historial_paciente", argumentos, permisos, cancellationToken);
 
     private Task<List<CatalogoOperativoDto>> LeerProductosAsync(bool deNuevo = false)
     {
@@ -1326,7 +1378,7 @@ public sealed partial class AsistenteIaToolsService(
         await Task.WhenAll(tareaEspecialidades, tareaAgenda);
         var especialidades = await tareaEspecialidades;
         var todos = await tareaAgenda;
-        if (todos.Count == 0) return RespuestaError(SinMedicosConAgenda);
+        if (todos.Count == 0) return await SinMedicosConAgendaAsync(permisos);
 
         // Sin decir para qué consulta es se muestran todos: preguntar solo servía para dar más vueltas.
         string? aviso = null;
@@ -1404,7 +1456,7 @@ public sealed partial class AsistenteIaToolsService(
     {
         if (PideCirugia(args)) return await SeguirComoCirugiaAsync(args, permisos);
         if (!knowledgeCatalog.PermiteRuta(permisos, "admision/citas"))
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para agendar citas en /admision/citas.");
+            return RespuestaSinPermiso("Tu rol actual no tiene permiso para agendar citas.");
         if (session.Localidad <= 0)
             return RespuestaError("No hay una sucursal activa seleccionada en la sesión.");
         if (DerivarSiNoEsConsulta(args, permisos) is { } derivacion) return derivacion;
@@ -1426,11 +1478,12 @@ public sealed partial class AsistenteIaToolsService(
 
         var (paciente, preguntaPaciente) = await tareaPaciente;
         if (paciente is { Fallecido: true })
-            return RespuestaError($"{paciente.Mascota} consta como fallecido en el sistema: no se puede agendar una cita.");
+            return RespuestaAviso($"{paciente.Mascota} consta como fallecido en el sistema: no se puede agendar una cita.");
         var especialidades = await tareaEspecialidades;
         var agendas = await tareaTurnos;
+        if ((await tareaMedicos).Count == 0) return await SinMedicosConAgendaAsync(permisos);
         var consulta = ResolverConsulta(args, await tareaMedicos, especialidades);
-        if (consulta.Error is not null) return RespuestaError(consulta.Error);
+        if (consulta.Error is not null) return RespuestaAviso(consulta.Error, EnlaceA("admision/citas", permisos));
         var especialidadCita = consulta.Especialidad;
         List<AgendaMedico> De(CatalogoItemGenericoDto e, bool soloPedidos = true) => agendas.Where(a => EspecialidadesMedico(a.Medico).Contains(e.Id)
             && (!soloPedidos || consulta.Medicos.Any(m => m.Id == a.Medico.Id))).ToList();
@@ -1446,6 +1499,7 @@ public sealed partial class AsistenteIaToolsService(
 
         // Día y hora: siempre con turnos reales cuando ya se sabe para qué consulta es.
         var hora = LeerHora(LeerTexto(args, "hora"), out var conFranja);
+        var franja = LeerFranja(LeerTexto(args, "hora"));
         CatalogoItemGenericoDto? medicoCita = null;
         string? horaCita = hora is { } dada ? HoraTexto(dada) : null;
         string? preguntaTurno = null;
@@ -1459,6 +1513,12 @@ public sealed partial class AsistenteIaToolsService(
         else
         {
             var candidatos = De(especialidadCita);
+            // "En la tarde": solo esos turnos. Si no hay ninguno, se dice y se muestran los demás.
+            var enFranja = franja is null ? [] : candidatos.Select(a => a with
+                { Libres = a.Libres.Select(d => (d.Fecha, Horas: franja.De(d.Horas))).Where(d => d.Horas.Count > 0).ToList() }).Where(a => a.Libres.Count > 0).ToList();
+            var aMostrar = enFranja.Count > 0 ? enFranja : candidatos;
+            string cuando = enFranja.Count > 0 ? $" {franja!.Nombre}" : string.Empty;
+            string sinFranja = franja is not null && enFranja.Count == 0 ? $"No hay turnos libres {franja.Nombre}. " : string.Empty;
             var libres = fecha is { } dia ? candidatos.Select(a => (a.Medico, Horas: a.HorasDe(dia))).Where(l => l.Horas.Count > 0).ToList() : [];
             if (candidatos.All(a => a.Libres.Count == 0))
             {
@@ -1474,14 +1534,20 @@ public sealed partial class AsistenteIaToolsService(
                 (fecha, horaCita) = (null, null);
             }
             else if (fecha is null)
-                preguntaTurno = ConOpciones(Aviso(hora is null ? "¿Qué día y a qué hora? Próximos turnos libres:" : "¿Qué día? Próximos turnos libres:"), OpcionesDias(candidatos));
+                preguntaTurno = ConOpciones(Aviso($"{sinFranja}{(hora is null ? "¿Qué día y a qué hora?" : "¿Qué día?")} Próximos turnos libres{cuando}:"), OpcionesDias(aMostrar));
             else if (libres.Count == 0)
             {
-                preguntaTurno = ConOpciones($"El {FechaLarga(fecha.Value)} no hay turnos libres. ¿Qué otro día y a qué hora? Próximos turnos libres:", OpcionesDias(candidatos));
+                preguntaTurno = ConOpciones($"El {FechaLarga(fecha.Value)} no hay turnos libres. ¿Qué otro día y a qué hora? Próximos turnos libres{cuando}:", OpcionesDias(aMostrar));
                 (fecha, horaCita) = (null, null);
             }
             else if (hora is null)
-                preguntaTurno = ConOpciones($"¿A qué hora el {FechaLarga(fecha.Value)}? Turnos libres:", OpcionesTurno(libres));
+            {
+                var deLaFranja = franja is null ? [] : libres.Select(l => (l.Medico, Horas: franja.De(l.Horas))).Where(l => l.Horas.Count > 0).ToList();
+                preguntaTurno = deLaFranja.Count > 0
+                    ? ConOpciones($"¿A qué hora el {FechaLarga(fecha.Value)}? Turnos libres {franja!.Nombre}:", OpcionesTurno(deLaFranja))
+                    : ConOpciones(franja is null ? $"¿A qué hora el {FechaLarga(fecha.Value)}? Turnos libres:"
+                        : $"El {FechaLarga(fecha.Value)} no hay turnos libres {franja.Nombre}. ¿A qué otra hora? Ese día hay:", OpcionesTurno(libres));
+            }
             else
             {
                 horaCita = HoraDeAtencion(hora.Value, conFranja, libres.SelectMany(l => l.Horas).ToHashSet());
@@ -1517,7 +1583,7 @@ public sealed partial class AsistenteIaToolsService(
             {
                 paciente is null ? null : $"**{paciente.Mascota}** (tutor {paciente.Tutor})",
                 especialidadCita?.Descripcion.ToLowerInvariant(),
-                fecha is null ? null : FechaLarga(fecha.Value) + (horaCita is null ? string.Empty : $", {horaCita}"),
+                fecha is null ? franja?.Nombre : FechaLarga(fecha.Value) + (horaCita is not null ? $", {horaCita}" : franja is null ? string.Empty : $" {franja.Nombre}"),
                 medicoCita?.Descripcion,
                 motivo.Length == 0 || motivoGenerico ? null : motivo,
                 modalidad is "PRESENCIAL" or "ONLINE" or "DOMICILIO" ? FormatearModalidad(modalidad).ToLowerInvariant() : null
@@ -1740,8 +1806,27 @@ public sealed partial class AsistenteIaToolsService(
         return valor is null ? producto.PorcentajeImpuesto : $"{valor.Value:0.##}%";
     }
 
+    /// <summary>
+    /// Las consultas y la hospitalización no son registros del catálogo: cada empresa fija su precio en otra parte de la pantalla.
+    /// Antes se contestaba que la «consulta general» no existía.
+    /// </summary>
+    private async Task<ResultadoEjecucionToolIa?> ExplicarTarifaFijaAsync(List<string> palabras, bool sinResultados, PermisosNavegacion permisos)
+    {
+        bool consulta = palabras.Any(p => p.StartsWith("consulta", StringComparison.Ordinal));
+        bool hospital = !consulta && palabras.Any(p => p.StartsWith("hospitaliza", StringComparison.Ordinal) || p.StartsWith("recupera", StringComparison.Ordinal));
+        if (!consulta && !hospital && !palabras.Any(p => p is "control" or "revision" or "procedimiento")) return null;
+        var tarifas = hospital ? await catalogoService.ObtenerHospitalizacionDefaultAsync() : await catalogoService.ObtenerConsultasDefaultAsync();
+        bool coincide = tarifas.Any(t => PalabrasNombre(t.Nombre) is var propias && palabras.All(p => propias.Any(x => x.StartsWith(p, StringComparison.Ordinal))));
+        if (tarifas.Count == 0 || !(coincide || (consulta && sinResultados))) return null;
+        var texto = ConOpciones($"{(hospital ? "La hospitalización y la recuperación tienen" : "Las consultas tienen")} una tarifa fija que no se cambia desde el chat, sino en **Servicios de la veterinaria**, con el botón **{(hospital ? "Hospitalización y recuperación" : "Precios de consulta")}**. Hoy cuestan, sin IVA:",
+            tarifas.Select(t => $"{t.Nombre}: ${t.Precio ?? 0m:F2}"));
+        return new ResultadoEjecucionToolIa(JsonSerializer.Serialize(new { estado = "TARIFA_FIJA", mensaje = texto }, JsonExpediente),
+            EnlaceA("administracion/servicios", permisos), null, texto);
+    }
+
     /// <summary>Registro del catálogo que se quiere cambiar. Si no es uno solo, devuelve la pregunta con los registros reales.</summary>
-    private async Task<(CatalogoOperativoDto? Registro, ResultadoEjecucionToolIa? Respuesta)> BuscarRegistroCatalogoAsync(JsonElement args, string accion)
+    private async Task<(CatalogoOperativoDto? Registro, ResultadoEjecucionToolIa? Respuesta)> BuscarRegistroCatalogoAsync(
+        JsonElement args, string accion, PermisosNavegacion permisos)
     {
         const int maxOpciones = 8;
         var activos = (await LeerProductosAsync()).Where(p => p.Estado != "I").ToList();
@@ -1768,6 +1853,7 @@ public sealed partial class AsistenteIaToolsService(
         var hallados = exactos.Count > 0 ? exactos : activos.Where(p => NormalizarNombreProducto(p.Descripcion).Contains(norm, StringComparison.Ordinal)).ToList();
         if (hallados.Count == 0 && palabras.Count > 0)
             hallados = activos.Where(p => PalabrasNombre(p.Descripcion) is var propias && palabras.All(w => propias.Any(x => x.StartsWith(w, StringComparison.Ordinal)))).ToList();
+        if (exactos.Count == 0 && await ExplicarTarifaFijaAsync(palabras, hallados.Count == 0, permisos) is { } tarifaFija) return (null, tarifaFija);
         if (hallados.Count == 1) return (hallados[0], null);
         if (hallados.Count > 1) return Preguntar($"Hay {hallados.Count} que coinciden con «{buscar}». ¿Cuál quieres {accion}?", hallados);
 
@@ -1790,12 +1876,12 @@ public sealed partial class AsistenteIaToolsService(
     private async Task<ResultadoEjecucionToolIa> ProponerDesactivarProductoAsync(JsonElement args, int idEmpresa, PermisosNavegacion permisos)
     {
         if (session.TipoUser != 1) return RespuestaSinPermiso("Solo un administrador puede desactivar productos o servicios.");
-        var (actual, respuesta) = await BuscarRegistroCatalogoAsync(args, "desactivar");
+        var (actual, respuesta) = await BuscarRegistroCatalogoAsync(args, "desactivar", permisos);
         if (actual is null) return respuesta!;
 
         var ruta = actual.EsServicio ? "administracion/servicios" : "administracion/productos";
         if (!PuedeModificarCatalogo(permisos, ruta))
-            return RespuestaSinPermiso($"Tu rol actual no tiene permiso para desactivar registros en /{ruta}.");
+            return RespuestaSinPermiso($"Tu rol actual no tiene permiso para desactivar productos o servicios.");
         if (EFactCatalogService.EsTipoConsultaPredeterminado(actual.Descripcion, actual.Subgrupo))
             return RespuestaError("Los tipos de consulta predeterminados del sistema no se pueden desactivar.");
 
@@ -1857,7 +1943,7 @@ public sealed partial class AsistenteIaToolsService(
 
         var ruta = actual.EsServicio ? "administracion/servicios" : "administracion/productos";
         if (!PuedeModificarCatalogo(permisos, ruta))
-            return Error($"Tu rol ya no tiene permiso para desactivar registros en /{ruta}.");
+            return Error($"Tu rol ya no tiene permiso para desactivar productos o servicios.");
         if (actual.Estado == "I")
             return Error($"'{actual.Descripcion}' ya estaba inactivo.");
         // El usuario aprobó el nombre que vio en la tarjeta; si cambió, debe volver a revisarlo.
@@ -1881,12 +1967,12 @@ public sealed partial class AsistenteIaToolsService(
     private async Task<ResultadoEjecucionToolIa> ProponerEditarProductoAsync(JsonElement args, PermisosNavegacion permisos)
     {
         if (session.TipoUser != 1) return RespuestaSinPermiso("Solo un administrador puede modificar productos o servicios.");
-        var (actual, respuesta) = await BuscarRegistroCatalogoAsync(args, "modificar");
+        var (actual, respuesta) = await BuscarRegistroCatalogoAsync(args, "modificar", permisos);
         if (actual is null) return respuesta!;
 
         var ruta = actual.EsServicio ? "administracion/servicios" : "administracion/productos";
         if (!PuedeModificarCatalogo(permisos, ruta))
-            return RespuestaSinPermiso($"Tu rol actual no tiene permiso para modificar registros en /{ruta}.");
+            return RespuestaSinPermiso($"Tu rol actual no tiene permiso para modificar productos o servicios.");
         string[] editables = ["descripcion", "codigo", "categoria", "subcategoria", "precio", "ivaPorcentaje", "unidad", "factorConversion", "controlaInventario"];
         if (!editables.Any(campo => args.TryGetProperty(campo, out _)))
             return RespuestaFaltanDatos([$"¿Qué quieres cambiar y por cuál valor? El nombre, el precio, el IVA{(actual.EsServicio ? " o la categoría" : ", la categoría o la presentación")}."],
@@ -1995,7 +2081,7 @@ public sealed partial class AsistenteIaToolsService(
         }
 
         if (campos.Count <= 2)
-            return RespuestaError("Los datos indicados son iguales a los actuales; no hay cambios que guardar.");
+            return RespuestaAviso("Esos datos son iguales a los que ya tiene: no hay nada que cambiar.");
 
         var accion = new AccionPendienteIaDto
         {
@@ -2036,7 +2122,7 @@ public sealed partial class AsistenteIaToolsService(
 
         var ruta = dto.EsServicio ? "administracion/servicios" : "administracion/productos";
         if (!PuedeModificarCatalogo(permisos, ruta))
-            return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = $"Tu rol ya no tiene permiso para modificar registros en /{ruta}." };
+            return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = $"Tu rol ya no tiene permiso para modificar productos o servicios." };
 
         if (cambios.Descripcion is not null)
         {
@@ -2561,6 +2647,7 @@ public sealed partial class AsistenteIaToolsService(
         List<CatalogoOperativoDto> mostrados;
         List<ServicioCompartidoDto> consultas = await tareaConsultas;
         List<string> sinCoincidencias = [];
+        bool soloParecidos = false;
         int totalCoincidencias;
         if (alternativas.Count == 0)
         {
@@ -2577,6 +2664,14 @@ public sealed partial class AsistenteIaToolsService(
             mostrados = porAlternativa.SelectMany(a => a.Items.Take(alternativas.Count > 1 ? 5 : 12)).DistinctBy(p => p.Id).ToList();
             if (alternativas.Count > 1 && consultas.Count == 0)
                 sinCoincidencias = porAlternativa.Where(a => a.Items.Count == 0).Select(a => a.Texto).ToList();
+            if (totalCoincidencias == 0 && consultas.Count == 0)
+            {
+                // No hay "amoxicilina con ácido clavulánico", pero sí amoxicilina sola.
+                var raices = alternativas.Select(a => RaizPrincipal(a.Palabras)).Where(r => r.Length > 0).ToList();
+                mostrados = Ordenar(delTipo.Where(p => TokenizarFiltro(p.Descripcion).Any(w => raices.Any(r => w.StartsWith(r, StringComparison.Ordinal)))), string.Empty).Take(5).ToList();
+                soloParecidos = mostrados.Count > 0;
+                if (soloParecidos) sinCoincidencias = alternativas.Select(a => a.Texto).ToList();
+            }
         }
 
         var resultados = new List<object>();
@@ -2654,6 +2749,11 @@ public sealed partial class AsistenteIaToolsService(
                 : null,
             conStockEnLaSucursal = alternativas.Count == 0 && tipoFiltro != "S" ? delTipo.Count(p => !p.EsServicio && stock.GetValueOrDefault(p.Id).Sucursal > 0) : (int?)null,
             noEstanEnElCatalogo = sinCoincidencias.Count > 0 ? sinCoincidencias : null,
+            // A "¿tenemos amoxicilina con clavulánico?" contestó solo que no, habiendo amoxicilina sola.
+            avisoFaltantes = sinCoincidencias.Count > 0 && resultados.Count > 0
+                ? "Lo de noEstanEnElCatalogo no está registrado con ese nombre: dilo así, no como agotado. "
+                    + (soloParecidos ? "Los items solo comparten la palabra principal: ofrécelos como parecidos, con su stock, aclarando que no son lo mismo."
+                        : "Menciona también lo que sí hay en items, con su stock.") : null,
             items = resultados
         }, JsonExpediente);
 
@@ -2704,9 +2804,11 @@ public sealed partial class AsistenteIaToolsService(
         if (sucursal.Error is not null) return RespuestaError(sucursal.Error);
         var citas = await admisionService.ObtenerCitasPorFechaAsync(desde, hasta, idMedico: 0, idLocalidad: sucursal.Id);
 
-        var filtradas = citas
-            .Where(c => c.CiEstado != "I" && (paciente.Length == 0 || ContieneTexto(c.CiNombreMas, paciente) || ContieneTexto(c.CiNombre, paciente)))
-            .ToList(); // El servicio ya las devuelve por fecha y hora.
+        var pedidas = citas.Where(c => paciente.Length == 0 || ContieneTexto(c.CiNombreMas, paciente)
+            || ContieneTexto(c.CiNombre, paciente) || ContieneTexto(c.NombreMedico, paciente)).ToList();
+        var filtradas = pedidas.Where(c => c.CiEstado != "I").ToList(); // El servicio ya las devuelve por fecha y hora.
+        // Un médico o un auxiliar solo ve las suyas: "no hay citas en la sucursal" podía ser falso.
+        bool soloPropias = !await admisionService.PuedeVerAgendaCompletaAsync();
         if (LeerTexto(args, "ordenarPor") == "mas_recientes") filtradas.Reverse();
 
         var items = filtradas
@@ -2739,6 +2841,7 @@ public sealed partial class AsistenteIaToolsService(
             fechaInicio = todoElHistorial ? "todo el historial" : desde.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             fechaFin = todoElHistorial ? "todo el historial" : hasta.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             sucursal = sucursal.Nombre,
+            alcance = soloPropias ? "SOLO la agenda de este usuario: su rol no ve las citas de otros médicos. Dilo y no afirmes nada sobre toda la sucursal." : null,
             nota = "No incluye citas anuladas; revisa el estado de cada una."
                 + (filtradas.Count > items.Count ? $" Son {items.Count} de {filtradas.Count}: muéstralas, di el total y que el resto se ve en la Agenda (botón de abajo) o pidiendo la página siguiente." : string.Empty),
             totalCitas = filtradas.Count,
@@ -2747,8 +2850,16 @@ public sealed partial class AsistenteIaToolsService(
             hayMas = filtradas.Count > pagina * citasPorPagina,
             citas = items
         }, JsonOptions);
+        // Con un nombre, que no aparezca puede ser que esté mal escrito: eso lo atiende la IA.
+        if (filtradas.Count > 0 || paciente.Length > 0) return new ResultadoEjecucionToolIa(payload, enlaces);
 
-        return new ResultadoEjecucionToolIa(payload, enlaces);
+        string cuando = todoElHistorial ? "registradas" : desde != hasta ? $"del {FechaLarga(desde)} al {FechaLarga(hasta)}"
+            : desde == hoyClinica ? "para hoy" : $"para el {FechaLarga(desde)}";
+        string donde = sucursal.Id is null ? "ninguna sucursal" : sucursal.Nombre;
+        string canceladas = pedidas.Count switch { 0 => string.Empty, 1 => " Hay una cancelada.", _ => $" Hay {pedidas.Count} canceladas." };
+        return new ResultadoEjecucionToolIa(payload, enlaces, null, soloPropias
+            ? $"No tienes citas {cuando} en {donde}.{canceladas} Con tu rol solo puedo ver tu propia agenda, no la de otros médicos."
+            : $"No hay citas {cuando} en {donde}.{canceladas}", EsAviso: true);
     }
 
     private async Task<ResultadoEjecucionToolIa> EjecutarConsultarOrdenesAsync(
@@ -2808,6 +2919,8 @@ public sealed partial class AsistenteIaToolsService(
             ContieneTexto(a.Orden.Mascota, filtro) || ContieneTexto(a.Orden.Propietario, filtro) ||
             ContieneTexto(a.Orden.Medico, filtro) || ContieneTexto(a.Orden.Turno, filtro) || ContieneTexto(a.Titulo, filtro) ||
             foliosOrden.GetValueOrDefault(a.Orden.IdOrden)?.Folio.ToString(CultureInfo.InvariantCulture) == filtro).ToList();
+        // Una orden puede estar en dos etapas a la vez: se cuenta una vez, en la más avanzada.
+        coincidentes = coincidentes.GroupBy(a => a.Orden.IdOrden).Select(g => g.Last()).ToList();
 
         var enlaces = EnlacesOrdenes(permisos);
         const int maxMostradas = 8;
@@ -2818,7 +2931,7 @@ public sealed partial class AsistenteIaToolsService(
             totalOrdenesActivas = activas.Select(a => a.Orden.IdOrden).Distinct().Count(),
             cantidadPorEstado = porEstado.ToDictionary(e => e.Titulo, e => e.Ordenes.Count),
             filtro = filtro.Length > 0 ? filtro : null,
-            coincidenConElFiltro = filtro.Length > 0 ? coincidentes.Select(a => a.Orden.IdOrden).Distinct().Count() : (int?)null,
+            coincidenConElFiltro = filtro.Length > 0 ? coincidentes.Count : (int?)null,
             nota = filtro.Length > 0 && coincidentes.Count == 0
                 ? "Ninguna orden activa coincide con el filtro, pero eso NO significa que no haya órdenes activas ni que la orden no exista: si es un número de orden, usa resumir_historial_paciente con numeroOrden."
                 : coincidentes.Count > maxMostradas ? $"Son las {maxMostradas} más recientes de {coincidentes.Count}. Muestra máximo 5, di el total y que el resto se ve en Recepción de órdenes (botón de abajo) o filtrando por estado." : null,
@@ -2992,8 +3105,15 @@ public sealed partial class AsistenteIaToolsService(
     private ResultadoEjecucionToolIa RespuestaError(string mensaje) =>
         new(JsonSerializer.Serialize(new { error = true, mensaje }, JsonOptions), []);
 
+    /// <summary>
+    /// Por qué no se puede, tal cual al usuario. Redactado por la IA tardaba más y a veces cambiaba el motivo: sin médicos
+    /// visibles para ese rol, sugería probar otro horario.
+    /// </summary>
+    private static ResultadoEjecucionToolIa RespuestaAviso(string mensaje, List<EnlaceNavegacionIaDto>? enlaces = null) =>
+        new(JsonSerializer.Serialize(new { error = true, mensaje }, JsonOptions), enlaces ?? [], null, mensaje, EsAviso: true);
+
     private ResultadoEjecucionToolIa RespuestaSinPermiso(string mensaje) =>
-        new(JsonSerializer.Serialize(new { permitido = false, mensaje }, JsonOptions), []);
+        new(JsonSerializer.Serialize(new { permitido = false, mensaje }, JsonOptions), [], null, $"{mensaje} Si lo necesitas, pídele el acceso al administrador.", EsAviso: true);
 
     private static string LeerTexto(JsonElement root, string propiedad) =>
         root.ValueKind == JsonValueKind.Object &&
@@ -3064,6 +3184,17 @@ public sealed partial class AsistenteIaToolsService(
         if (DateTime.TryParse(texto.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
             return parsed;
         return null;
+    }
+
+    private static readonly HashSet<string> PalabrasGenericas = ["examen", "examenes", "prueba", "pruebas", "cirugia", "cirugias", "operacion", "consulta", "consultas",
+        "producto", "productos", "servicio", "servicios", "medicamento", "medicamentos", "medicina", "medicinas", "farmaco", "farmacos", "pastilla", "pastillas", "tableta", "tabletas", "jarabe", "inyeccion", "inyectable"];
+
+    /// <summary>Comienzo de la primera palabra, que nombra el producto («collares isabelinos» → «collar»). Vacío si no dice nada por sí sola.</summary>
+    private static string RaizPrincipal(List<string> palabras)
+    {
+        const int minimo = 6;
+        return palabras.Count == 0 || palabras[0].Length < minimo || PalabrasGenericas.Contains(palabras[0]) ? string.Empty
+            : palabras[0][..Math.Max(minimo, palabras[0].Length - 2)];
     }
 
     private static List<string> TokenizarFiltro(string? texto)
@@ -3282,7 +3413,7 @@ public sealed partial class AsistenteIaToolsService(
         var enlacesPaso1 = new List<EnlaceNavegacionIaDto>();
         var (paciente, preguntaPaciente) = await tareaPaciente;
         if (paciente is { Fallecido: true })
-            return RespuestaError($"{paciente.Mascota} consta como fallecido: no se puede programar una cirugía.");
+            return RespuestaAviso($"{paciente.Mascota} consta como fallecido: no se puede programar una cirugía.");
         if (preguntaPaciente is not null)
         {
             preguntas.Add(preguntaPaciente);
@@ -3290,17 +3421,30 @@ public sealed partial class AsistenteIaToolsService(
         }
 
         var procTexto = LeerTexto(args, "procedimiento");
+        var procSugerido = LeerTexto(args, "procedimientoSugerido");
         var catalogo = await tareaCatalogo;
         SelectorClinicoDto? procedimiento = null;
         if (catalogo.Count == 0)
-            return RespuestaError("El catálogo no tiene cirugías registradas: primero hay que crearlas en Servicios de la veterinaria.") with { Enlaces = EnlaceCirugias(permisos) };
+            return RespuestaAviso("El catálogo no tiene cirugías registradas: primero hay que crearlas en Servicios de la veterinaria.", EnlaceCirugias(permisos));
         var (ejemplos, notaCatalogo) = OpcionesCirugia(catalogo);
+        List<SelectorClinicoDto> Buscar(string nombre)
+        {
+            var coinciden = BuscarCirugias(catalogo, nombre);
+            return coinciden.Count > 1 && paciente is not null ? DeSuEspecie(coinciden, paciente.Especie) : coinciden;
+        }
+        static string PreguntarCual(List<SelectorClinicoDto> cirugias) =>
+            ConOpciones(cirugias.Count == 1 ? "¿Es esta la cirugía?" : "¿Cuál de estas cirugías es?", cirugias.Take(15).Select(p => p.Descripcion));
         if (procTexto.Length == 0)
-            preguntas.Add(ConOpciones("¿Qué cirugía se le hará?", ejemplos, notaCatalogo));
+            // La IA la dedujo ("sacarle el bazo"): se propone, pero la elige el usuario.
+            preguntas.Add(procSugerido.Length > 0 && Buscar(procSugerido) is { Count: > 0 } posibles
+                ? PreguntarCual(posibles)
+                : ConOpciones("¿Qué cirugía se le hará?", ejemplos, notaCatalogo));
         else
         {
-            var halladas = BuscarCirugias(catalogo, procTexto);
+            var halladas = Buscar(procTexto);
+            var comunes = halladas.Count == 0 ? BuscarPorNombreComun(catalogo, procTexto, paciente) : [];
             if (halladas.Count == 1) procedimiento = halladas[0];
+            else if (comunes.Count > 0) preguntas.Add(PreguntarCual(comunes));
             else if (halladas.Count > 1)
                 preguntas.Add(ConOpciones("¿Cuál de estas cirugías es?", halladas.Take(15).Select(p => p.Descripcion),
                     halladas.Count > 15 ? $"Y {halladas.Count - 15} más: escribe otra palabra del nombre." : null));
@@ -3321,8 +3465,16 @@ public sealed partial class AsistenteIaToolsService(
         if (paciente is not null) reunido.Add($"**{paciente.Mascota}** (tutor {paciente.Tutor})");
         if (procedimiento is not null) reunido.Add(procedimiento.Descripcion);
         if (fecha is not null) reunido.Add(FechaLarga(fecha.Value));
-        string Reunido() => string.Join(" · ", reunido);
-        if (preguntas.Count > 0) return PreguntarPasoCirugia(1, Reunido(), preguntas, enlacesPaso1, faltaElegir: paciente is null);
+        // Lo que se revisa en un paso posterior también se muestra si ya lo dijo, para que sepa que quedó anotado.
+        string Dicho(string dato, string papel) => LeerTexto(args, dato) is { Length: > 0 } valor && !EsNinguno(valor) ? $"{papel} {valor}" : string.Empty;
+        string[][] anotado =
+        [
+            [Dicho("cirujano", "cirujano")],
+            [HorarioDicho(LeerTexto(args, "horaInicio"), LeerTexto(args, "horaFin"))],
+            [Dicho("ayudante", "ayudante"), Dicho("anestesiologo", "anestesiólogo"), Dicho("circulante", "circulante")]
+        ];
+        string Reunido(int paso) => string.Join(" · ", reunido.Concat(anotado.Skip(paso - 1).SelectMany(x => x)).Where(x => x.Length > 0));
+        if (preguntas.Count > 0) return PreguntarPasoCirugia(1, Reunido(1), preguntas, enlacesPaso1, faltaElegir: paciente is null);
         var dia = fecha!.Value.Date;
 
         // Quién puede participar: mismas reglas que Programación clínica.
@@ -3332,7 +3484,7 @@ public sealed partial class AsistenteIaToolsService(
             || p.Descripcion.Contains("Auxiliar", StringComparison.OrdinalIgnoreCase) || p.Descripcion.Contains("Enfermería", StringComparison.OrdinalIgnoreCase);
         var cirujanos = personal.Where(p => !EsAuxiliar(p) && asignadas.TryGetValue(p.Id, out var l) && l.Contains(loc)).ToList();
         var personalSucursal = personal.Where(p => !asignadas.TryGetValue(p.Id, out var l) || l.Count == 0 || l.Contains(loc)).ToList();
-        if (cirujanos.Count == 0) return RespuestaError("En esta sucursal no hay médicos asignados que puedan operar.");
+        if (cirujanos.Count == 0) return RespuestaAviso("En esta sucursal no hay médicos asignados que puedan operar.");
 
         // Se leen también los días siguientes: si ese día nadie puede, se ofrecen fechas reales.
         var turnos = (await Task.WhenAll(cirujanos.Select(async c =>
@@ -3347,6 +3499,9 @@ public sealed partial class AsistenteIaToolsService(
             personalSucursal.RemoveAll(p => p.Id == session.IdUser);
         }
         var conHoras = cirujanos.Where(c => libres[c.Id].Count > 0).ToList();
+        var franja = LeerFranja(LeerTexto(args, "horaInicio"));
+        string HorasDe(int idCirujano) => franja?.De(libres[idCirujano]) is { Count: > 0 } deLaFranja
+            ? $"libre {franja.Nombre}, {ResumirHoras(deLaFranja)}" : $"libre {ResumirHoras(libres[idCirujano])}";
 
         // Paso 2: cirujano.
         if (conHoras.Count == 0)
@@ -3356,11 +3511,11 @@ public sealed partial class AsistenteIaToolsService(
                 turnos[c.Id].OrderBy(d => d.Key).Select(d => (Fecha: d.Key, Horas: HorasLibres(d.Value, d.Key, ahora))).Where(d => d.Horas.Count > 0).ToList())).ToList();
             string sinHoras = $"El {FechaLarga(dia)} ningún cirujano de {session.LocalidadDescripcion} tiene horas libres.";
             return agendas.Any(a => a.Libres.Count > 0)
-                ? PreguntarPasoCirugia(1, Reunido(), [ConOpciones($"{sinHoras} ¿Qué otro día puede ser? Próximas horas libres:", OpcionesDias(agendas))])
-                : PreguntarPasoCirugia(1, Reunido(), [$"{sinHoras} {ExplicarSinTurnos(agendas, dia)} ¿Qué otro día puede ser?"], EnlaceA("programacion/clinica", permisos));
+                ? PreguntarPasoCirugia(1, Reunido(1), [ConOpciones($"{sinHoras} ¿Qué otro día puede ser? Próximas horas libres:", OpcionesDias(agendas))])
+                : PreguntarPasoCirugia(1, Reunido(1), [$"{sinHoras} {ExplicarSinTurnos(agendas, dia)} ¿Qué otro día puede ser?"], EnlaceA("programacion/clinica", permisos));
         }
-        ResultadoEjecucionToolIa PreguntarCirujano(string pregunta, IEnumerable<SelectorClinicoDto>? opciones = null) => PreguntarPasoCirugia(2, Reunido(),
-            [ConOpciones(pregunta, (opciones ?? conHoras).Select(c => libres[c.Id].Count > 0 ? $"{NombrePersona(c)}: libre {ResumirHoras(libres[c.Id])}" : $"{NombrePersona(c)}: sin horas libres"))]);
+        ResultadoEjecucionToolIa PreguntarCirujano(string pregunta, IEnumerable<SelectorClinicoDto>? opciones = null) => PreguntarPasoCirugia(2, Reunido(2),
+            [ConOpciones(pregunta, (opciones ?? conHoras).Select(c => libres[c.Id].Count > 0 ? $"{NombrePersona(c)}: {HorasDe(c.Id)}" : $"{NombrePersona(c)}: sin horas libres"))]);
         var cirujanoTexto = LeerTexto(args, "cirujano");
         if (cirujanoTexto.Length == 0) return PreguntarCirujano("¿Quién será el cirujano principal? Con horas libres ese día:");
         var halladosCir = BuscarPersona(cirujanos, cirujanoTexto);
@@ -3373,8 +3528,8 @@ public sealed partial class AsistenteIaToolsService(
         reunido.Add($"cirujano {NombrePersona(cirujano)}");
 
         // Paso 3: horario.
-        ResultadoEjecucionToolIa PreguntarHorario(string pregunta) => PreguntarPasoCirugia(3, Reunido(), [pregunta]);
-        string libreEse = $"{NombrePersona(cirujano)} está libre: {ResumirHoras(libresCirujano)}.";
+        ResultadoEjecucionToolIa PreguntarHorario(string pregunta) => PreguntarPasoCirugia(3, Reunido(3), [pregunta]);
+        string libreEse = $"{NombrePersona(cirujano)} está {HorasDe(cirujano.Id)}.";
         if (LeerHora(LeerTexto(args, "horaInicio"), out var franjaInicio) is not { } inicioPedido)
             return PreguntarHorario($"¿A qué hora empieza y a qué hora termina? {libreEse}");
         var inicio = HoraDeAtencion(inicioPedido, franjaInicio, libresCirujano);
@@ -3404,7 +3559,7 @@ public sealed partial class AsistenteIaToolsService(
         var ayudantes = personalSucursal.Where(p => p.Id != cirujano.Id).ToList();
         SelectorClinicoDto? ayudante = null;
         var ayudanteTexto = LeerTexto(args, "ayudante");
-        if (ayudantes.Count == 0) return RespuestaError("En esta sucursal no hay más personal que pueda ser ayudante, y es obligatorio.");
+        if (ayudantes.Count == 0) return RespuestaAviso("En esta sucursal no hay más personal que pueda ser ayudante, y es obligatorio.");
         if (ayudanteTexto.Length == 0)
             preguntas.Add(ConOpciones("¿Quién será el ayudante? Es obligatorio y distinto del cirujano:", ayudantes.Select(p => p.Descripcion)));
         else
@@ -3418,10 +3573,13 @@ public sealed partial class AsistenteIaToolsService(
         if (ayudante is not null) reunido.Add($"ayudante {NombrePersona(ayudante)}");
 
         SalaQuirofanoDto? sala = null;
+        bool salaUnica = false;
         if (salas.Count > 0)
         {
             var salaTexto = LeerTexto(args, "sala");
-            var hs = salaTexto.Length == 0 ? [] : salasLibres.Where(s => MismoTexto(s.Codigo, salaTexto)).ToList();
+            // Con una sola libre no hay nada que elegir: se ve en la tarjeta.
+            salaUnica = salaTexto.Length == 0 && salasLibres.Count == 1;
+            var hs = salaUnica ? salasLibres : salaTexto.Length == 0 ? [] : salasLibres.Where(s => MismoTexto(s.Codigo, salaTexto)).ToList();
             if (hs.Count == 0 && salaTexto.Length > 0)
                 hs = salasLibres.Where(s => ContieneTexto($"{s.Codigo} {s.Piso}", salaTexto) || (s.Codigo.Length > 0 && ContieneTexto(salaTexto, s.Codigo))).ToList();
             if (hs.Count == 1) sala = hs[0];
@@ -3465,7 +3623,7 @@ public sealed partial class AsistenteIaToolsService(
                 else preguntas.Add($"«{circTexto}» no puede ser circulante. Opciones: {NombresO(circulantes, "ninguna")}. ¿Quién será, o ninguno?");
             }
         }
-        if (preguntas.Count > 0) return PreguntarPasoCirugia(4, Reunido(), preguntas);
+        if (preguntas.Count > 0) return PreguntarPasoCirugia(4, Reunido(4), preguntas);
 
         var payload = new PropuestaCirugiaPayload
         {
@@ -3495,7 +3653,7 @@ public sealed partial class AsistenteIaToolsService(
                 new() { Etiqueta = "Anestesiólogo", Valor = anestesiologo is null ? "Sin asignar" : NombrePersona(anestesiologo) },
                 new() { Etiqueta = "Circulante", Valor = circulante is null ? "Sin asignar" : NombrePersona(circulante) },
                 new() { Etiqueta = "Intermitentes", Valor = payload.Intermitentes ?? "Ninguno" },
-                .. sala is not null ? new CampoAccionIaDto[] { new() { Etiqueta = "Sala", Valor = $"{sala.Codigo} ({sala.Piso})" } } : [],
+                .. sala is not null ? new CampoAccionIaDto[] { new() { Etiqueta = "Sala", Valor = $"{sala.Codigo} ({sala.Piso})" + (salaUnica ? ", la única libre en ese horario" : string.Empty) } } : [],
                 new() { Etiqueta = "Al guardar", Valor = "Se crea la orden de quirófano y pasa a la Bandeja de órdenes" }
             ],
             PayloadJson = JsonSerializer.Serialize(payload, JsonOptions)

@@ -653,6 +653,16 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         return guardada > 0;
     }
 
+    private const string CirugiaRealizadaCondicionSql = """
+        EXISTS (SELECT 1 FROM dbo.qvt_Protocolo p WHERE p.id_cirugia = c.sec OR (ISNULL(p.id_cirugia, 0) = 0 AND c.id_orden IS NOT NULL AND p.idOrden = c.id_orden))
+        OR EXISTS (SELECT 1 FROM dbo.qvt_RegistroAnestesia a WHERE a.id_cirugia = c.sec OR (ISNULL(a.id_cirugia, 0) = 0 AND c.id_orden IS NOT NULL AND a.idOrden = c.id_orden))
+        OR EXISTS (SELECT 1 FROM dbo.qvt_monitorizacion_anestesia ma WHERE ma.id_cirugia = c.sec)
+        OR EXISTS (SELECT 1 FROM dbo.qvt_ingresocirugia ic WHERE ic.id_cirugia = c.sec)
+        OR EXISTS (SELECT 1 FROM dbo.qvt_preanestesia pa WHERE pa.id_cirugia = c.sec)
+        OR EXISTS (SELECT 1 FROM dbo.qvt_post_operatorio po WHERE po.id_cirugia = c.sec)
+        OR EXISTS (SELECT 1 FROM dbo.qvt_verificacion v WHERE v.id_cirugia = c.sec OR (ISNULL(v.id_cirugia, 0) = 0 AND c.id_orden IS NOT NULL AND v.fichamedr = c.id_orden))
+        """;
+
     public async Task<List<CirugiaProgramadaDto>> ObtenerCirugiasAsync(DateTime desde, DateTime hasta, bool limitarASucursal = false)
     {
         await VerificarColumnasAsync("qvt_calendario_cirugias", "sec", "codmed", "nhcl", "codprocedimiento", "fechacirugia", "horainicio", "horafinalizacion", "localidad", "estado");
@@ -668,7 +678,9 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         RTRIM(ISNULL(intermitentes,'')) Intermitentes,
         nhcl Nhcl,RTRIM(ISNULL(nompaciente,'')) Paciente,
         codprocedimiento IdProcedimiento,RTRIM(ISNULL(nomprocedimiento,'')) Procedimiento,fechacirugia Fecha,RTRIM(horainicio) HoraInicio,
-        RTRIM(horafinalizacion) HoraFin,localidad IdLocalidad,estado Estado FROM qvt_calendario_cirugias c LEFT JOIN dbo.qvt_salas_quirofano s ON s.id=c.id_sala
+        RTRIM(horafinalizacion) HoraFin,localidad IdLocalidad,estado Estado,
+        CAST(CASE WHEN (" + CirugiaRealizadaCondicionSql + @") THEN 1 ELSE 0 END AS bit) Realizada
+        FROM qvt_calendario_cirugias c LEFT JOIN dbo.qvt_salas_quirofano s ON s.id=c.id_sala
         WHERE fechacirugia>=@Desde AND fechacirugia<DATEADD(day,1,@Hasta)
           AND c.localidad IN (" + AlcanceEmpresaClinica.Localidades + @")
           AND (@Sucursal IS NULL OR c.localidad=@Sucursal)
@@ -894,12 +906,12 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
     {
         if (!session.IsAuthenticated || session.IdUser != idUsuario) return false;
         await AsegurarColumnasAnestesiologoCirugiaAsync();
-        const string filtro = " WHERE sec=@Id AND estado='A' AND localidad IN (" + AlcanceEmpresaClinica.Localidades + ")";
+        const string filtro = " WHERE c.sec=@Id AND c.estado='A' AND c.localidad IN (" + AlcanceEmpresaClinica.Localidades + ") AND NOT (" + CirugiaRealizadaCondicionSql + ")";
         var parametros = new { Id = id, Usuario = idUsuario, UsuarioEmpresa = session.IdUser };
         var info = await db.QueryFirstOrDefaultAsync<(int? IdOrden, int Nhcl, int IdProcedimiento)?>(
-            "SELECT id_orden AS IdOrden, nhcl AS Nhcl, codprocedimiento AS IdProcedimiento FROM qvt_calendario_cirugias" + filtro,
+            "SELECT c.id_orden AS IdOrden, c.nhcl AS Nhcl, c.codprocedimiento AS IdProcedimiento FROM qvt_calendario_cirugias c" + filtro,
             parametros);
-        var ok=await db.ExecuteAsync("UPDATE qvt_calendario_cirugias SET estado='I',fechaelimina=GETDATE(),quienelimina=@Usuario" + filtro, parametros)>0;
+        var ok=await db.ExecuteAsync("UPDATE c SET c.estado='I',c.fechaelimina=GETDATE(),c.quienelimina=@Usuario FROM qvt_calendario_cirugias c" + filtro, parametros)>0;
         if(ok)
         {
             if (info is { IdOrden: > 0 } reg)

@@ -189,7 +189,8 @@ END
 - [x] **Paso 2.1 (Crear Producto):** Implementar `proponer_crear_producto` + ejecución confirmada vía `EFactCatalogService` (respetando `IdEmpresa`, categorías/subcategorías de Bienes y cálculo opcional de precio por margen).
 - [x] **Paso 2.2 (Crear Servicio):** Implementar `proponer_crear_servicio` + ejecución confirmada vía `EFactCatalogService`.
 - [x] **Paso 2.3 (Agendar Cita):** Implementar `proponer_agendar_cita` (con soporte de `PRESENCIAL` / `ONLINE` / `DOMICILIO`) + ejecución confirmada vía `AdmisionFacturacionService`.
-- [ ] **Paso 2.3b (Modificar y cancelar citas):** `proponer_modificar_cita` (fecha, hora, médico, motivo, modalidad) y `proponer_cancelar_cita` (con motivo; queda cancelada, no se borra), en `AsistenteIaToolsService.Citas.cs`. Implementado; pendiente de probar en la app.
+- [ ] **Paso 2.3b (Modificar y cancelar citas):** `proponer_modificar_cita` (fecha, hora, médico, motivo, modalidad) y `proponer_cancelar_cita` (con motivo; queda cancelada, no se borra), en `AsistenteIaToolsService.Citas.cs`. Probado con el modelo real y guardado simulado; falta guardar uno de verdad en la app.
+- [ ] **Paso 2.3c (Programar cirugía):** `proponer_programar_cirugia`, en 4 pasos (paciente, cirugía y fecha; cirujano; horario; equipo y sala), con las reglas de Programación clínica. Probado hasta la tarjeta; falta guardar una de verdad en la app.
 - [x] **Paso 2.4 (UI de Confirmación):** En `AsistenteIaWidget.razor`, renderizar tarjeta visual con los campos propuestos, botón **Confirmar y guardar** y botón **Cancelar**, actualizando `AccionEstado` en `vt_ia_mensajes`.
 - [x] **Paso 2.4b (Editar y desactivar):** `proponer_editar_producto` y `proponer_desactivar_producto` (baja lógica vía `EFactCatalogService.EliminarProductoAsync`, con aviso de stock). Crear, editar y desactivar exigen administrador (`TipoUser == 1`), igual que la pantalla de catálogo.
 - [ ] **Paso 2.5 (Verificación Fase 2):** Compilar y probar flujo completo de creación de producto, cancelación y confirmación, verificando que el registro aparezca solo en la empresa activa.
@@ -199,6 +200,16 @@ END
 - [ ] **Paso 3.2:** Borrador asistido de recomendaciones de alta / epicrisis (`preparar_borrador_alta`; solo lectura, con botón para copiar y sin insertar ni guardar en la epicrisis). Implementado y compilado; pendiente de probar en la app.
 - [ ] **Paso 3.3:** Dashboard de consumo de tokens por empresa y activación por plan de suscripción.
 - [ ] **Paso 3.4 (en espera del PDF):** Tabla de dosis aprobadas por una veterinaria, con fuente y página. El asistente solo daría dosis de esa tabla; si el fármaco no está, no responde con cifras.
+
+### Reglas de conversación (revisión del 2026-12-24)
+- **Errores de OpenAI:** nada técnico llega al chat. Clave, créditos o dirección mal configurados muestran `OpenAiClientService.NoDisponible` y la causa va al registro del servidor. Al reabrir la ventana ese aviso ya no aparece.
+- **Listas:** pocas opciones, el total y el botón a la pantalla. Si no hay coincidencias, solo se ofrece lo que comparte la palabra principal del nombre, diciendo que no es lo mismo.
+- **Trámites:** lo que ya se dijo se conserva y se muestra desde el primer paso, y lo que nadie dijo se descarta. «Sí», «no», «ninguna de esas», «no entiendo» y «olvídalo» se contestan sin llamar a la IA.
+- **Expediente:** el código decide de qué paciente es la pregunta: el que se nombra, el que se acaba de abrir en pantalla o el que se venía hablando. Su expediente se adjunta sin esperar a que la IA lo pida, y la misma lectura sirve 75 segundos.
+- **Precios:** siempre salen de una consulta. Si la IA escribe uno que no está en los datos ni en la conversación, no se muestra y se la obliga a buscarlo.
+- **Revisión de la respuesta** (`AsistenteIaService.Revision.cs`): antes de mostrarla se comprueba que nombre al paciente correcto, que no le atribuya signos que no constan y que no niegue un fármaco sin motivo. Si algo falla, la IA la reescribe una vez.
+- **Fármacos:** si lo registrado contraindica un antiinflamatorio (vómito, gastritis, daño renal, corticoides…), el servidor se lo señala a la IA para que mire la fecha y decida.
+- **Dosis:** las cifras las da el modelo y pueden estar mal: meloxicam en perros sale a veces a la mitad (0.1 y luego 0.05 mg/kg; la ficha indica 0.2 y luego 0.1). Se corrige con el paso 3.4.
 
 ---
 

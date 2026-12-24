@@ -464,7 +464,7 @@ var cirugiasVisiblesModal = _cirugias.Where(x =>
                             <td class="fw-semibold">@x.Paciente</td>
                             <td>@x.Procedimiento</td>
                             <td><span class="badge text-bg-light border text-dark">@x.HoraInicio - @x.HoraFin</span><small class="d-block text-muted">@x.Sala</small></td>
-                            <td class="text-end pe-4"><button class="btn btn-sm btn-outline-danger" @onclick="()=>CancelarCirugia(x.Id)">Cancelar</button></td>
+                            <td class="text-end pe-4">@if (x.Realizada) { <span class="badge bg-success-subtle text-success border border-success-subtle" title="Esta cirugía ya cuenta con registro en quirófano y no puede cancelarse"><i class="bi bi-check-circle-fill me-1"></i>Realizada</span> } else { <button class="btn btn-sm btn-outline-danger" @onclick="()=>CancelarCirugia(x.Id)">Cancelar</button> }</td>
                         </tr>
                     }
                 }
@@ -590,7 +590,7 @@ else if (ModoModal && FiltrarPorMedicoEnModal && cirugiasVisibles.Count == 0)
 }
 else
 {
-    @foreach(var x in cirugiasVisibles){<tr><td>@x.Fecha.ToString("yyyy-MM-dd")</td><td><div>@x.Medico</div>@if(!string.IsNullOrWhiteSpace(x.CirujanosAdicionalesNombres)){<small class="text-primary d-block">+ @x.CirujanosAdicionalesNombres</small>}@if(!string.IsNullOrWhiteSpace(x.Ayudante)){<small class="text-secondary d-block"><strong>Ayudante:</strong> @x.Ayudante</small>}@if(!string.IsNullOrWhiteSpace(x.Circulante)){<small class="text-muted d-block">Circulante: @x.Circulante</small>}@if(!string.IsNullOrWhiteSpace(x.Intermitentes)){<small class="text-muted d-block">Intermitentes: @x.Intermitentes</small>}</td><td>@(string.IsNullOrWhiteSpace(x.Anestesiologo) ? "-" : x.Anestesiologo)</td><td>@x.Paciente</td><td>@x.Procedimiento</td><td>@x.HoraInicio - @x.HoraFin<small class="d-block text-muted">@x.Sala</small></td><td><button class="btn btn-sm btn-outline-danger" @onclick="()=>CancelarCirugia(x.Id)">Cancelar</button></td></tr>}
+    @foreach(var x in cirugiasVisibles){<tr><td>@x.Fecha.ToString("yyyy-MM-dd")</td><td><div>@x.Medico</div>@if(!string.IsNullOrWhiteSpace(x.CirujanosAdicionalesNombres)){<small class="text-primary d-block">+ @x.CirujanosAdicionalesNombres</small>}@if(!string.IsNullOrWhiteSpace(x.Ayudante)){<small class="text-secondary d-block"><strong>Ayudante:</strong> @x.Ayudante</small>}@if(!string.IsNullOrWhiteSpace(x.Circulante)){<small class="text-muted d-block">Circulante: @x.Circulante</small>}@if(!string.IsNullOrWhiteSpace(x.Intermitentes)){<small class="text-muted d-block">Intermitentes: @x.Intermitentes</small>}</td><td>@(string.IsNullOrWhiteSpace(x.Anestesiologo) ? "-" : x.Anestesiologo)</td><td>@x.Paciente</td><td>@x.Procedimiento</td><td>@x.HoraInicio - @x.HoraFin<small class="d-block text-muted">@x.Sala</small></td><td>@if (x.Realizada) { <span class="badge bg-success-subtle text-success border border-success-subtle" title="Esta cirugía ya cuenta con registro en quirófano y no puede cancelarse"><i class="bi bi-check-circle-fill me-1"></i>Realizada</span> } else { <button class="btn btn-sm btn-outline-danger" @onclick="()=>CancelarCirugia(x.Id)">Cancelar</button> }</td></tr>}
 }
 </tbody></table></div>
 }</div>}
@@ -1112,5 +1112,5 @@ async Task GuardarCirugia()
         Mensaje(false, $"No se pudo completar la programación. {ex.Message}");
     }
 }
-async Task CancelarCirugia(int id){await Service.CancelarCirugiaAsync(id,Session.IdUser);await Cargar();await CargarDisponibilidadMedicosCirugiaAsync();await CargarSlotsDisponiblesCirugiaAsync();}void Mensaje(bool ok,string t){_error=!ok;_mensaje=t;}
+async Task CancelarCirugia(int id){var ok=await Service.CancelarCirugiaAsync(id,Session.IdUser);Mensaje(ok,ok?"Cirugía cancelada.":"No se puede cancelar una cirugía que ya fue realizada o iniciada en quirófano.");await Cargar();await CargarDisponibilidadMedicosCirugiaAsync();await CargarSlotsDisponiblesCirugiaAsync();}void Mensaje(bool ok,string t){_error=!ok;_mensaje=t;}
 }

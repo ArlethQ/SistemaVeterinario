@@ -31,7 +31,7 @@ public static class DemoCatalogoVistas
         new("documentos","Consentimientos y alta","bi-file-earmark-text","Hospitalización 24h","Atención clínica"),
         new("cirugias","Programación clínica","bi-calendar2-check","","Atención clínica"),
         new("pausa","Pausa de seguridad","bi-check2-square","Quirófano y anestesia","Atención clínica"),
-        new("anestesia","Monitorización de anestesia","bi-heart-pulse","Quirófano y anestesia","Atención clínica"),
+        new("anestesia","Monitorización de operación","bi-heart-pulse","Quirófano y anestesia","Atención clínica"),
         new("protocolo","Protocolo quirúrgico","bi-clipboard2-check","Quirófano y anestesia","Atención clínica"),
         new("recuperacion","Sala de recuperación","bi-hospital","Quirófano y anestesia","Atención clínica"),
         new("farmacia","Farmacia y despacho","bi-capsule","","Atención clínica"),

@@ -2264,7 +2264,7 @@
                                 <div class="ho-section-header">
                                     <div class="d-flex align-items-center gap-2">
                                         <span class="ho-icon-bubble tone-cir"><i class="bi bi-heart-pulse-fill"></i></span>
-                                        <span class="fw-bold text-dark small">Monitorización de Anestesia (AVA)</span>
+                                        <span class="fw-bold text-dark small">Monitorización de Operación (AVA)</span>
                                     </div>
                                     <span class="ho-mini-chip chip-cir">ASA @_monAnestesia.ClasificacionAsa@(_monAnestesia.EsEmergenciaAsa ? "E" : "")</span>
                                 </div>
@@ -3097,7 +3097,7 @@
                 return (TieneSoapReal ? "Anamnesis" : "Triaje de ingreso", items);
         }
 
-        // 2. Fallback: Monitorización de Anestesia AVA (examen preanestésico)
+        // 2. Fallback: Monitorización de Operación AVA (examen preanestésico)
         if (_monAnestesia is not null && _monAnestesia.Id > 0)
         {
             var ma = _monAnestesia;

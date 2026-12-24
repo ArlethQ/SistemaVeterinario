@@ -23,6 +23,7 @@ Claves esperadas:
 - `GraphMail__SenderEmail`
 - `Smtp__Usuario`
 - `Smtp__Password`
+- `OpenAI__ApiKey` (asistente IA). `appsettings.Local.json` no se publica: el servidor necesita su propia clave. Sin ella, o si es inválida o la cuenta no tiene saldo, el usuario solo ve que el asistente no está disponible; el motivo queda en el registro del servidor.
 - Configuración sensible de E-FACT según el ambiente autorizado.
 
 No copiar secretos del sistema legado. Usar credenciales nuevas después de completar la rotación.
