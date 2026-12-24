@@ -1,6 +1,8 @@
 
 @inject IAuthService AuthService
 @inject SessionStateService Session
+@inject DemoAislamiento AislamientoDemo
+@inject DemoLayoutState DemoLayout
 @inject NavigationManager Navigation
 @inject Simetric.Services.EContax.EContaxConfigContribuyenteService ConfigContribuyente
 @implements IDisposable
@@ -10,7 +12,7 @@
     <label for="menu-toggle" class="menu-toggle-label" aria-label="Abrir o cerrar menú">☰ <span>Menú</span></label>
     <div class="nav-scrollable">
         <nav class="menu-tree" aria-label="@(EsSuperadministracion ? "Menú de superadministración" : "Navegación del sistema")">
-            @if (EsSuperadministracion)
+            @if (!AislamientoDemo.Activo && EsSuperadministracion)
             {
                 <span class="menu-section-label">General</span>
                 @foreach (var destino in DestinosSuperadministracion)
@@ -23,11 +25,11 @@
             }
             else
             {
-            @if (Session.EsSuperadministrador)
+            @if (!AislamientoDemo.Activo && Session.EsSuperadministrador)
             {
                 <NavLink class="menu-link" href="/superadministracion"><MenuIcon Name="security" /><span>Superadministración</span></NavLink>
             }
-            @if (_menusPersonalizados.Count > 0)
+            @if (!AislamientoDemo.Activo && _menusPersonalizados.Count > 0)
             {
                 var raicesMenu = _menusPersonalizados.Where(m => !TienePadreVisible(m)).OrderBy(OrdenMenuPersonalizado).ToList();
                 for (var idxMenu = 0; idxMenu < raicesMenu.Count; idxMenu++)
@@ -49,11 +51,11 @@
                 <span class="menu-section-label">General</span>
                 @if (TienePermiso("dashboard"))
                 {
-                    <NavLink class="menu-link" href="dashboard"><MenuIcon Name="dashboard" /><span>Dashboard</span></NavLink>
+                    <NavLink class="menu-link" href="@UrlMenu("dashboard")"><MenuIcon Name="dashboard" /><span>Dashboard</span></NavLink>
                 }
                 @if (TienePermiso("suscripciones"))
                 {
-                    <NavLink class="menu-link" href="suscripciones"><MenuIcon Name="billing" /><span>Planes y suscripciones</span></NavLink>
+                    <NavLink class="menu-link" href="@UrlMenu("suscripciones")"><MenuIcon Name="billing" /><span>Planes y suscripciones</span></NavLink>
                 }
             }
 
@@ -67,15 +69,15 @@
                         <div class="submenu">
                             @if (TienePermiso("admision/clientes-pacientes"))
                             {
-                                <NavLink href="admision/clientes-pacientes">Clientes, tutores y mascotas</NavLink>
+                                <NavLink href="@UrlMenu("admision/clientes-pacientes")">Clientes, tutores y mascotas</NavLink>
                             }
                             @if (TienePermiso("admision/ordenes"))
                             {
-                                <NavLink href="admision/ordenes">Recepción de órdenes</NavLink>
+                                <NavLink href="@UrlMenu("admision/ordenes")">Recepción de órdenes</NavLink>
                             }
                             @if (TienePermiso("admision/citas"))
                             {
-                                <NavLink href="admision/citas">Agenda de citas</NavLink>
+                                <NavLink href="@UrlMenu("admision/citas")">Agenda de citas</NavLink>
                             }
                         </div>
                     </details>
@@ -84,16 +86,16 @@
                 {
                     <details>
                         <summary><MenuIcon Name="kardex" /><span>Auxiliares</span><span class="menu-chevron" aria-hidden="true"></span></summary>
-                        <div class="submenu"><NavLink href="admision/triaje">Triaje de ingreso</NavLink></div>
+                        <div class="submenu"><NavLink href="@UrlMenu("admision/triaje")">Triaje de ingreso</NavLink></div>
                     </details>
                 }
                 @if (TienePermiso("seguimiento/clinico"))
                 {
-                    <NavLink class="menu-link" href="seguimiento/clinico"><MenuIcon Name="consultation" /><span>Seguimiento clínico</span></NavLink>
+                    <NavLink class="menu-link" href="@UrlMenu("seguimiento/clinico")"><MenuIcon Name="consultation" /><span>Seguimiento clínico</span></NavLink>
                 }
                 @if (TienePermiso("gestion/recordatorios"))
                 {
-                    <NavLink class="menu-link" href="gestion/recordatorios"><span class="menu-icon"><i class="bi bi-bell"></i></span><span>Recordatorios</span></NavLink>
+                    <NavLink class="menu-link" href="@UrlMenu("gestion/recordatorios")"><span class="menu-icon"><i class="bi bi-bell"></i></span><span>Recordatorios</span></NavLink>
                 }
             }
 
@@ -108,19 +110,19 @@
                         <div class="submenu">
                             @if (TienePermiso("consulta/fichamedica"))
                             {
-                                <NavLink href="consulta/fichamedica">Anamnesis</NavLink>
+                                <NavLink href="@UrlMenu("consulta/fichamedica")">Anamnesis</NavLink>
                             }
                             @if (TienePermiso("consulta/historial/apuntes"))
                             {
-                                <NavLink href="consulta/historial/apuntes">Apuntes a historias</NavLink>
+                                <NavLink href="@UrlMenu("consulta/historial/apuntes")">Apuntes a historias</NavLink>
                             }
                             @if (TienePermiso("consulta/recetario"))
                             {
-                                <NavLink href="consulta/recetario">Recetario médico</NavLink>
+                                <NavLink href="@UrlMenu("consulta/recetario")">Recetario médico</NavLink>
                             }
                             @if (TienePermiso("consulta/imprimir-fichas"))
                             {
-                                <NavLink href="consulta/imprimir-fichas">Expediente / Lotes fichas</NavLink>
+                                <NavLink href="@UrlMenu("consulta/imprimir-fichas")">Expediente / Lotes fichas</NavLink>
                             }
                         </div>
                     </details>
@@ -133,31 +135,31 @@
                         <div class="submenu">
                             @if (TienePermiso("kardex/ordenes"))
                             {
-                                <NavLink href="kardex/ordenes">Bandeja de órdenes</NavLink>
+                                <NavLink href="@UrlMenu("kardex/ordenes")">Bandeja de órdenes</NavLink>
                             }
                             @if (TienePermiso("kardex/signos"))
                             {
-                                <NavLink href="kardex/signos">Signos y balance hídrico</NavLink>
+                                <NavLink href="@UrlMenu("kardex/signos")">Signos y balance hídrico</NavLink>
                             }
                             @if (TienePermiso("consulta/evoluciones"))
                             {
-                                <NavLink href="consulta/evoluciones">Evolución médica</NavLink>
+                                <NavLink href="@UrlMenu("consulta/evoluciones")">Evolución médica</NavLink>
                             }
                             @if (TienePermiso("hospitalizacion/ficha"))
                             {
-                                <NavLink href="hospitalizacion/ficha-actualizada">Ficha de hospitalización y Monitoreo</NavLink>
+                                <NavLink href="@UrlMenu("hospitalizacion/ficha-actualizada")">Ficha de hospitalización y Monitoreo</NavLink>
                             }
                             @if (TienePermiso("hospitalizacion/fichas-complementarias"))
                             {
-                                <NavLink href="hospitalizacion/fichas-complementarias">Transfusiones sanguíneas</NavLink>
+                                <NavLink href="@UrlMenu("hospitalizacion/fichas-complementarias")">Transfusiones sanguíneas</NavLink>
                             }
                             @if (TienePermiso("hospitalizacion/epicrisis"))
                             {
-                                <NavLink href="hospitalizacion/epicrisis">Epicrisis</NavLink>
+                                <NavLink href="@UrlMenu("hospitalizacion/epicrisis")">Epicrisis</NavLink>
                             }
                             @if (TienePermiso("consulta/autorizaciones"))
                             {
-                                <NavLink href="consulta/autorizaciones">Consentimientos y alta</NavLink>
+                                <NavLink href="@UrlMenu("consulta/autorizaciones")">Consentimientos y alta</NavLink>
                             }
                         </div>
                     </details>
@@ -170,7 +172,7 @@
                         <div class="submenu">
                             @if (TienePermiso("quirofano/pausa-seguridad"))
                             {
-                                <NavLink href="quirofano/pausa-seguridad">Pausa de seguridad</NavLink>
+                                <NavLink href="@UrlMenu("quirofano/pausa-seguridad")">Pausa de seguridad</NavLink>
                             }
                             @if (TienePermiso("quirofano/monitorizacion-anestesia"))
                             {
@@ -178,11 +180,11 @@
                             }
                             @if (TienePermiso("quirofano/protocolo"))
                             {
-                                <NavLink href="quirofano/protocolo">Protocolo quirúrgico</NavLink>
+                                <NavLink href="@UrlMenu("quirofano/protocolo")">Protocolo quirúrgico</NavLink>
                             }
                             @if (TienePermiso("quirofano/recuperacion"))
                             {
-                                <NavLink href="quirofano/recuperacion">Sala de recuperación</NavLink>
+                                <NavLink href="@UrlMenu("quirofano/recuperacion")">Sala de recuperación</NavLink>
                             }
                         </div>
                     </details>
@@ -190,14 +192,14 @@
 
                 @if (TienePermiso("farmacia"))
                 {
-                    <NavLink class="menu-link" href="farmacia"><MenuIcon Name="kardex" /><span>Farmacia y despacho</span></NavLink>
+                    <NavLink class="menu-link" href="@UrlMenu("farmacia")"><MenuIcon Name="kardex" /><span>Farmacia y despacho</span></NavLink>
                 }
 
                 @* Operaciones clínicas ocultado del menú tras mover Gasometría a Bandeja de resultados *@
 
                 @if (TienePermiso("programacion/clinica"))
                 {
-                    <NavLink class="menu-link" href="programacion/clinica"><MenuIcon Name="surgery" /><span>Programación clínica</span></NavLink>
+                    <NavLink class="menu-link" href="@UrlMenu("programacion/clinica")"><MenuIcon Name="surgery" /><span>Programación clínica</span></NavLink>
                 }
 
                 @if (TieneAlguno(RutasLaboratorio))
@@ -207,11 +209,11 @@
                         <div class="submenu">
                             @if (TieneAlguno("diagnostico/laboratorio", "diagnostico/imagenologia"))
                             {
-                                <NavLink href="@RutaOrdenesDiagnostico">Órdenes de diagnóstico</NavLink>
+                                <NavLink href="@UrlMenu(RutaOrdenesDiagnostico)">Órdenes de diagnóstico</NavLink>
                             }
                             @if (TienePermiso("diagnostico/bandeja"))
                             {
-                                <NavLink href="diagnostico/bandeja">Bandeja de resultados</NavLink>
+                                <NavLink href="@UrlMenu("diagnostico/bandeja")">Bandeja de resultados</NavLink>
                             }
                         </div>
                     </details>
@@ -256,31 +258,31 @@
             {
                 <span class="menu-section-label">Administración</span>
 
-                @if (TieneAlguno(RutasFacturacion))
+                @if (TieneAlguno(AislamientoDemo.Activo ? RutasFacturacion.Where(r => r != "contabilidad/cuentas-por-cobrar").ToArray() : RutasFacturacion))
                 {
                     <details>
                         <summary><MenuIcon Name="billing" /><span>Facturación</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                         <div class="submenu">
-                            @if (TieneAlguno("facturacion/proformas", "facturacion/nueva", "facturas", "contabilidad/arqueo-caja", "contabilidad/cuentas-por-cobrar"))
+                            @if (TieneAlguno("facturacion/proformas", "facturacion/nueva", "facturas", "contabilidad/arqueo-caja") || (!AislamientoDemo.Activo && TienePermiso("contabilidad/cuentas-por-cobrar")))
                             {
                                 <details class="submenu-group" open>
                                     <summary><MenuIcon Name="bi-receipt" /><span>Facturas</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                                     <div class="submenu">
                                         @if (TienePermiso("facturacion/proformas"))
                                         {
-                                            <NavLink href="facturacion/proformas">Pre-facturación veterinaria</NavLink>
+                                            <NavLink href="@UrlMenu("facturacion/proformas")">Pre-facturación veterinaria</NavLink>
                                         }
                                         @if (TienePermiso("facturacion/nueva"))
                                         {
-                                            <NavLink href="facturacion/nueva">Nueva Factura</NavLink>
+                                            <NavLink href="@UrlMenu("facturacion/nueva")">Nueva Factura</NavLink>
                                         }
                                         @if (TienePermiso("facturas"))
                                         {
-                                            <NavLink href="facturas">Mis Facturas</NavLink>
+                                            <NavLink href="@UrlMenu("facturas")">Mis Facturas</NavLink>
                                         }
-                                        @if (TienePermiso("contabilidad/arqueo-caja") || TienePermiso("contabilidad/cuentas-por-cobrar"))
+                                        @if (TienePermiso("contabilidad/arqueo-caja") || (!AislamientoDemo.Activo && (TienePermiso("contabilidad/cuentas-por-cobrar"))))
                                         {
-                                            <NavLink href="contabilidad/arqueo-caja">Arqueo de caja</NavLink>
+                                            <NavLink href="@UrlMenu("contabilidad/arqueo-caja")">Arqueo de caja</NavLink>
                                         }
                                     </div>
                                 </details>
@@ -293,19 +295,19 @@
                                     <div class="submenu">
                                         @if (TienePermiso("facturacion/guia-remision"))
                                         {
-                                            <NavLink href="facturacion/guia-remision">Guía de Remisión</NavLink>
+                                            <NavLink href="@UrlMenu("facturacion/guia-remision")">Guía de Remisión</NavLink>
                                         }
                                         @if (TienePermiso("compras/nueva-liquidacion"))
                                         {
-                                            <NavLink href="compras/nueva-liquidacion">Liquidación de Compra</NavLink>
+                                            <NavLink href="@UrlMenu("compras/nueva-liquidacion")">Liquidación de Compra</NavLink>
                                         }
                                         @if (TienePermiso("facturacion/nota-credito"))
                                         {
-                                            <NavLink href="facturacion/nota-credito">Nota de Crédito</NavLink>
+                                            <NavLink href="@UrlMenu("facturacion/nota-credito")">Nota de Crédito</NavLink>
                                         }
                                         @if (TienePermiso("facturacion/nota-debito"))
                                         {
-                                            <NavLink href="facturacion/nota-debito">Nota de Débito</NavLink>
+                                            <NavLink href="@UrlMenu("facturacion/nota-debito")">Nota de Débito</NavLink>
                                         }
                                     </div>
                                 </details>
@@ -318,23 +320,23 @@
                                     <div class="submenu">
                                         @if (TienePermiso("facturacion/notas-credito-generadas"))
                                         {
-                                            <NavLink href="facturacion/notas-credito-generadas">Mis Notas de Crédito</NavLink>
+                                            <NavLink href="@UrlMenu("facturacion/notas-credito-generadas")">Mis Notas de Crédito</NavLink>
                                         }
                                         @if (TienePermiso("facturacion/retenciones-generadas"))
                                         {
-                                            <NavLink href="facturacion/retenciones-generadas">Mis Retenciones</NavLink>
+                                            <NavLink href="@UrlMenu("facturacion/retenciones-generadas")">Mis Retenciones</NavLink>
                                         }
                                         @if (TienePermiso("facturacion/guias-remision-generadas"))
                                         {
-                                            <NavLink href="facturacion/guias-remision-generadas">Mis Guías de Remisión</NavLink>
+                                            <NavLink href="@UrlMenu("facturacion/guias-remision-generadas")">Mis Guías de Remisión</NavLink>
                                         }
                                         @if (TienePermiso("compras/liquidaciones-generadas"))
                                         {
-                                            <NavLink href="compras/liquidaciones-generadas">Mis Liquidaciones Compras</NavLink>
+                                            <NavLink href="@UrlMenu("compras/liquidaciones-generadas")">Mis Liquidaciones Compras</NavLink>
                                         }
                                         @if (TienePermiso("facturacion/notas-debito-generadas"))
                                         {
-                                            <NavLink href="facturacion/notas-debito-generadas">Mis Notas de Débito</NavLink>
+                                            <NavLink href="@UrlMenu("facturacion/notas-debito-generadas")">Mis Notas de Débito</NavLink>
                                         }
                                     </div>
                                 </details>
@@ -345,7 +347,7 @@
                                 <details class="submenu-group">
                                     <summary><MenuIcon Name="bi-file-earmark-check" /><span>Retención de compras</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                                     <div class="submenu">
-                                        <NavLink href="compras/importar-xml">Retención de compra</NavLink>
+                                        <NavLink href="@UrlMenu("compras/importar-xml")">Retención de compra</NavLink>
                                     </div>
                                 </details>
                             }
@@ -357,19 +359,19 @@
                                     <div class="submenu">
                                         @if (TienePermiso("facturacion/configuracion/emisor"))
                                         {
-                                            <NavLink href="facturacion/configuracion/emisor">Emisor</NavLink>
+                                            <NavLink href="@UrlMenu("facturacion/configuracion/emisor")">Emisor</NavLink>
                                         }
                                         @if (TienePermiso("facturacion/configuracion/firma"))
                                         {
-                                            <NavLink href="facturacion/configuracion/firma">Firma</NavLink>
+                                            <NavLink href="@UrlMenu("facturacion/configuracion/firma")">Firma</NavLink>
                                         }
                                         @if (TienePermiso("facturacion/configuracion/caja"))
                                         {
-                                            <NavLink href="facturacion/configuracion/caja">Cajas y secuencias</NavLink>
+                                            <NavLink href="@UrlMenu("facturacion/configuracion/caja")">Cajas y secuencias</NavLink>
                                         }
                                         @if (TienePermiso("contabilidad/compra-documentos"))
                                         {
-                                            <NavLink href="contabilidad/compra-documentos">Recargar documentos</NavLink>
+                                            <NavLink href="@UrlMenu("contabilidad/compra-documentos")">Recargar documentos</NavLink>
                                         }
                                     </div>
                                 </details>
@@ -385,43 +387,43 @@
                         <div class="submenu">
                             @if (TienePermiso("contabilidad/proveedores"))
                             {
-                                <NavLink href="contabilidad/proveedores">Proveedores</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/proveedores")">Proveedores</NavLink>
                             }
                             @if (TienePermiso("contabilidad/compras/ordenes"))
                             {
-                                <NavLink href="contabilidad/compras/ordenes">Órdenes de compra</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/compras/ordenes")">Órdenes de compra</NavLink>
                             }
                             @if (TienePermiso("contabilidad/compras/nueva-factura"))
                             {
-                                <NavLink href="contabilidad/compras/nueva-factura">Registrar la compra</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/compras/nueva-factura")">Registrar la compra</NavLink>
                             }
                             @if (TienePermiso("contabilidad/compras/recepciones"))
                             {
-                                <NavLink href="contabilidad/compras/recepciones">Recepción de compra</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/compras/recepciones")">Recepción de compra</NavLink>
                             }
                             @if (TienePermiso("contabilidad/mis-compras"))
                             {
-                                <NavLink href="contabilidad/mis-compras">Mis compras</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/mis-compras")">Mis compras</NavLink>
                             }
                             @if (TienePermiso("contabilidad/compras/descargar-sri"))
                             {
-                                <NavLink href="contabilidad/compras/descargar-sri">Descargar compras SRI</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/compras/descargar-sri")">Descargar compras SRI</NavLink>
                             }
                             @if (TienePermiso("contabilidad/compras/importar-xml"))
                             {
-                                <NavLink href="contabilidad/compras/importar-xml">Retenciones de compra</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/compras/importar-xml")">Retenciones de compra</NavLink>
                             }
                             @if (TienePermiso("contabilidad/facturacion/retenciones-generadas"))
                             {
-                                <NavLink href="contabilidad/facturacion/retenciones-generadas">Mis Retenciones</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/facturacion/retenciones-generadas")">Mis Retenciones</NavLink>
                             }
                             @if (TienePermiso("contabilidad/compras/nueva-liquidacion"))
                             {
-                                <NavLink href="contabilidad/compras/nueva-liquidacion">Liquidación de Compra</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/compras/nueva-liquidacion")">Liquidación de Compra</NavLink>
                             }
                             @if (TienePermiso("contabilidad/compras/liquidaciones-generadas"))
                             {
-                                <NavLink href="contabilidad/compras/liquidaciones-generadas">Mis Liquidaciones Compras</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/compras/liquidaciones-generadas")">Mis Liquidaciones Compras</NavLink>
                             }
                         </div>
                     </details>
@@ -434,23 +436,23 @@
                         <div class="submenu">
                             @if (TienePermiso("contabilidad/cuentas-por-cobrar"))
                             {
-                                <NavLink href="contabilidad/cuentas-por-cobrar">Cuentas Por Cobrar</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/cuentas-por-cobrar")">Cuentas Por Cobrar</NavLink>
                             }
-                            @if (TienePermiso("contabilidad/cuentas-por-pagar") || TienePermiso("contabilidad/cuentas-por-cobrar"))
+                            @if (TienePermiso("contabilidad/cuentas-por-pagar") || (!AislamientoDemo.Activo && (TienePermiso("contabilidad/cuentas-por-cobrar"))))
                             {
-                                <NavLink href="contabilidad/cuentas-por-pagar">Cuentas Por Pagar</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/cuentas-por-pagar")">Cuentas Por Pagar</NavLink>
                             }
-                            @if (TienePermiso("contabilidad/cuentas-por-pagar/registrar") || TienePermiso("contabilidad/cuentas-por-pagar") || TienePermiso("contabilidad/cuentas-por-cobrar"))
+                            @if (TienePermiso("contabilidad/cuentas-por-pagar/registrar") || (!AislamientoDemo.Activo && (TienePermiso("contabilidad/cuentas-por-pagar") || TienePermiso("contabilidad/cuentas-por-cobrar"))))
                             {
-                                <NavLink href="contabilidad/cuentas-por-pagar/registrar">Registrar pago</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/cuentas-por-pagar/registrar")">Registrar pago</NavLink>
                             }
-                            @if (TienePermiso("contabilidad/cuentas-por-pagar/estado-cuenta") || TienePermiso("contabilidad/cuentas-por-pagar") || TienePermiso("contabilidad/proveedores"))
+                            @if (TienePermiso("contabilidad/cuentas-por-pagar/estado-cuenta") || (!AislamientoDemo.Activo && (TienePermiso("contabilidad/cuentas-por-pagar") || TienePermiso("contabilidad/proveedores"))))
                             {
-                                <NavLink href="contabilidad/cuentas-por-pagar/estado-cuenta">Estado de cuenta proveedores</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/cuentas-por-pagar/estado-cuenta")">Estado de cuenta proveedores</NavLink>
                             }
                             @if (TienePermiso("contabilidad/clientes"))
                             {
-                                <NavLink href="contabilidad/clientes">Clientes / Terceros</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/clientes")">Clientes / Terceros</NavLink>
                             }
                         </div>
                     </details>
@@ -463,27 +465,27 @@
                         <div class="submenu">
                             @if (TienePermiso("contabilidad/inventarios"))
                             {
-                                <NavLink href="contabilidad/inventarios" Match="NavLinkMatch.All">Inventarios / Kardex</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/inventarios")" Match="NavLinkMatch.All">Inventarios / Kardex</NavLink>
                             }
-                            @if (TienePermiso("contabilidad/inventarios/asignar-stock") || TienePermiso("contabilidad/inventarios"))
+                            @if (TienePermiso("contabilidad/inventarios/asignar-stock") || (!AislamientoDemo.Activo && (TienePermiso("contabilidad/inventarios"))))
                             {
-                                <NavLink href="contabilidad/inventarios/asignar-stock">Asignar stock a productos</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/inventarios/asignar-stock")">Asignar stock a productos</NavLink>
                             }
                             @if (TienePermiso("contabilidad/inventarios/bodegas"))
                             {
-                                <NavLink href="contabilidad/inventarios/bodegas">Bodegas</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/inventarios/bodegas")">Bodegas</NavLink>
                             }
                             @if (TienePermiso("contabilidad/inventarios/operaciones"))
                             {
-                                <NavLink href="contabilidad/inventarios/operaciones">Operaciones de inventario</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/inventarios/operaciones")">Operaciones de inventario</NavLink>
                             }
                             @if (TienePermiso("contabilidad/inventarios/reportes"))
                             {
-                                <NavLink href="contabilidad/inventarios/reportes">Reportes de inventario</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/inventarios/reportes")">Reportes de inventario</NavLink>
                             }
-                            @if (TienePermiso("contabilidad/inventarios/fiscalizacion") || TienePermiso("contabilidad/inventarios"))
+                            @if (TienePermiso("contabilidad/inventarios/fiscalizacion") || (!AislamientoDemo.Activo && (TienePermiso("contabilidad/inventarios"))))
                             {
-                                <NavLink href="contabilidad/inventarios/fiscalizacion">Productos sujetos a fiscalización</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/inventarios/fiscalizacion")">Productos sujetos a fiscalización</NavLink>
                             }
                         </div>
                     </details>
@@ -499,43 +501,43 @@
                                 <div class="submenu">
                                     @if (TienePermiso("contabilidad/libros/plan-cuentas"))
                                     {
-                                        <NavLink href="contabilidad/libros/plan-cuentas">Plan de cuentas</NavLink>
+                                        <NavLink href="@UrlMenu("contabilidad/libros/plan-cuentas")">Plan de cuentas</NavLink>
                                     }
-                                    @if (TienePermiso("contabilidad/libros/configuracion-asientos") || TienePermiso("contabilidad/libros/asientos"))
+                                    @if (TienePermiso("contabilidad/libros/configuracion-asientos") || (!AislamientoDemo.Activo && (TienePermiso("contabilidad/libros/asientos"))))
                                     {
-                                        <NavLink href="contabilidad/libros/configuracion-asientos">Configuración de asientos</NavLink>
+                                        <NavLink href="@UrlMenu("contabilidad/libros/configuracion-asientos")">Configuración de asientos</NavLink>
                                     }
                                     @if (TienePermiso("contabilidad/libros/asientos"))
                                     {
-                                        <NavLink href="contabilidad/libros/asientos">Asientos contables</NavLink>
+                                        <NavLink href="@UrlMenu("contabilidad/libros/asientos")">Asientos contables</NavLink>
                                     }
-                                    @if (TienePermiso("contabilidad/libros/asientos-pendientes") || TienePermiso("contabilidad/libros/asientos"))
+                                    @if (TienePermiso("contabilidad/libros/asientos-pendientes") || (!AislamientoDemo.Activo && (TienePermiso("contabilidad/libros/asientos"))))
                                     {
-                                        <NavLink href="contabilidad/libros/asientos-pendientes">Asientos pendientes</NavLink>
+                                        <NavLink href="@UrlMenu("contabilidad/libros/asientos-pendientes")">Asientos pendientes</NavLink>
                                     }
                                     @if (TienePermiso("contabilidad/libros/libro-diario"))
                                     {
-                                        <NavLink href="contabilidad/libros/libro-diario">Libro diario</NavLink>
+                                        <NavLink href="@UrlMenu("contabilidad/libros/libro-diario")">Libro diario</NavLink>
                                     }
                                     @if (TienePermiso("contabilidad/libros/libro-mayor"))
                                     {
-                                        <NavLink href="contabilidad/libros/libro-mayor">Libro mayor</NavLink>
+                                        <NavLink href="@UrlMenu("contabilidad/libros/libro-mayor")">Libro mayor</NavLink>
                                     }
                                     @if (TienePermiso("contabilidad/libros/balance-comprobacion"))
                                     {
-                                        <NavLink href="contabilidad/libros/balance-comprobacion">Balance de comprobación</NavLink>
+                                        <NavLink href="@UrlMenu("contabilidad/libros/balance-comprobacion")">Balance de comprobación</NavLink>
                                     }
                                     @if (TienePermiso("contabilidad/libros/balance-general"))
                                     {
-                                        <NavLink href="contabilidad/libros/balance-general">Balance general</NavLink>
+                                        <NavLink href="@UrlMenu("contabilidad/libros/balance-general")">Balance general</NavLink>
                                     }
                                     @if (TienePermiso("contabilidad/libros/estado-resultados"))
                                     {
-                                        <NavLink href="contabilidad/libros/estado-resultados">Estado de resultados</NavLink>
+                                        <NavLink href="@UrlMenu("contabilidad/libros/estado-resultados")">Estado de resultados</NavLink>
                                     }
                                     @if (TienePermiso("contabilidad/libros/flujo-efectivo"))
                                     {
-                                        <NavLink href="contabilidad/libros/flujo-efectivo">Flujo de efectivo</NavLink>
+                                        <NavLink href="@UrlMenu("contabilidad/libros/flujo-efectivo")">Flujo de efectivo</NavLink>
                                     }
                                 </div>
                             </details>
@@ -550,11 +552,11 @@
                         <div class="submenu">
                             @if (TienePermiso("contabilidad/bancos"))
                             {
-                                <NavLink href="contabilidad/bancos">Bancos y conciliación</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/bancos")">Bancos y conciliación</NavLink>
                             }
                             @if (TienePermiso("contabilidad/anticipos"))
                             {
-                                <NavLink href="contabilidad/anticipos">Anticipos</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/anticipos")">Anticipos</NavLink>
                             }
                         </div>
                     </details>
@@ -567,64 +569,64 @@
                         <div class="submenu">
                             @if (TienePermiso("contabilidad/activos-fijos/registro"))
                             {
-                                <NavLink href="contabilidad/activos-fijos/registro">Registro de activos</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/activos-fijos/registro")">Registro de activos</NavLink>
                             }
                             @if (TienePermiso("contabilidad/activos-fijos/categorias"))
                             {
-                                <NavLink href="contabilidad/activos-fijos/categorias">Categorías de activos</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/activos-fijos/categorias")">Categorías de activos</NavLink>
                             }
                             @if (TienePermiso("contabilidad/activos-fijos/movimientos"))
                             {
-                                <NavLink href="contabilidad/activos-fijos/movimientos">Movimientos de activos</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/activos-fijos/movimientos")">Movimientos de activos</NavLink>
                             }
                             @if (TienePermiso("contabilidad/activos-fijos/depreciacion"))
                             {
-                                <NavLink href="contabilidad/activos-fijos/depreciacion">Depreciación mensual</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/activos-fijos/depreciacion")">Depreciación mensual</NavLink>
                             }
                             @if (TienePermiso("contabilidad/activos-fijos/reportes"))
                             {
-                                <NavLink href="contabilidad/activos-fijos/reportes">Reportes de activos</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/activos-fijos/reportes")">Reportes de activos</NavLink>
                             }
                             @if (TienePermiso("contabilidad/activos-fijos/intangibles/registro"))
                             {
-                                <NavLink href="contabilidad/activos-fijos/intangibles/registro">Registro de intangibles</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/activos-fijos/intangibles/registro")">Registro de intangibles</NavLink>
                             }
                             @if (TienePermiso("contabilidad/activos-fijos/intangibles/categorias"))
                             {
-                                <NavLink href="contabilidad/activos-fijos/intangibles/categorias">Categorías de intangibles</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/activos-fijos/intangibles/categorias")">Categorías de intangibles</NavLink>
                             }
                             @if (TienePermiso("contabilidad/activos-fijos/intangibles/movimientos"))
                             {
-                                <NavLink href="contabilidad/activos-fijos/intangibles/movimientos">Movimientos de intangibles</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/activos-fijos/intangibles/movimientos")">Movimientos de intangibles</NavLink>
                             }
                             @if (TienePermiso("contabilidad/activos-fijos/intangibles/amortizacion"))
                             {
-                                <NavLink href="contabilidad/activos-fijos/intangibles/amortizacion">Amortización mensual</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/activos-fijos/intangibles/amortizacion")">Amortización mensual</NavLink>
                             }
                             @if (TienePermiso("contabilidad/activos-fijos/intangibles/reportes"))
                             {
-                                <NavLink href="contabilidad/activos-fijos/intangibles/reportes">Reportes de intangibles</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/activos-fijos/intangibles/reportes")">Reportes de intangibles</NavLink>
                             }
                         </div>
                     </details>
                 }
 
-                @if (TieneAlguno("contabilidad/nomina/empleados", "contabilidad/nomina/rubros-anticipos", "contabilidad/nomina/roles", "contabilidad/libros/asientos"))
+                @if (TieneAlguno("contabilidad/nomina/empleados", "contabilidad/nomina/rubros-anticipos", "contabilidad/nomina/roles") || (!AislamientoDemo.Activo && TienePermiso("contabilidad/libros/asientos")))
                 {
                     <details>
                         <summary><MenuIcon Name="bi-people" /><span>Nómina</span><span class="menu-chevron" aria-hidden="true"></span></summary>
                         <div class="submenu">
-                            @if (TienePermiso("contabilidad/nomina/empleados") || TienePermiso("contabilidad/libros/asientos"))
+                            @if (TienePermiso("contabilidad/nomina/empleados") || (!AislamientoDemo.Activo && (TienePermiso("contabilidad/libros/asientos"))))
                             {
-                                <NavLink href="contabilidad/nomina/empleados">Empleados y contratos</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/nomina/empleados")">Empleados y contratos</NavLink>
                             }
-                            @if (TienePermiso("contabilidad/nomina/rubros-anticipos") || TienePermiso("contabilidad/libros/asientos"))
+                            @if (TienePermiso("contabilidad/nomina/rubros-anticipos") || (!AislamientoDemo.Activo && (TienePermiso("contabilidad/libros/asientos"))))
                             {
-                                <NavLink href="contabilidad/nomina/rubros-anticipos">Rubros y anticipos</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/nomina/rubros-anticipos")">Rubros y anticipos</NavLink>
                             }
-                            @if (TienePermiso("contabilidad/nomina/roles") || TienePermiso("contabilidad/libros/asientos"))
+                            @if (TienePermiso("contabilidad/nomina/roles") || (!AislamientoDemo.Activo && (TienePermiso("contabilidad/libros/asientos"))))
                             {
-                                <NavLink href="contabilidad/nomina/roles">Roles de pago</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/nomina/roles")">Roles de pago</NavLink>
                             }
                         </div>
                     </details>
@@ -632,7 +634,7 @@
 
                 @if (TienePermiso("reportes/clinicos"))
                 {
-                    <NavLink class="menu-link" href="reportes/clinicos"><MenuIcon Name="diagnostic" /><span>Reportes clínicos</span></NavLink>
+                    <NavLink class="menu-link" href="@UrlMenu("reportes/clinicos")"><MenuIcon Name="diagnostic" /><span>Reportes clínicos</span></NavLink>
                 }
             }
 
@@ -647,27 +649,27 @@
                         <div class="submenu">
                             @if (TienePermiso("administracion/catalogos"))
                             {
-                                <NavLink href="administracion/catalogos">Catálogos clínicos</NavLink>
+                                <NavLink href="@UrlMenu("administracion/catalogos")">Catálogos clínicos</NavLink>
                             }
                             @if (TienePermiso("administracion/diagnosticos"))
                             {
-                                <NavLink href="administracion/diagnosticos">Diagnósticos</NavLink>
+                                <NavLink href="@UrlMenu("administracion/diagnosticos")">Diagnósticos</NavLink>
                             }
                             @if (TienePermiso("administracion/productos"))
                             {
-                                <NavLink href="administracion/productos">Productos de la veterinaria</NavLink>
+                                <NavLink href="@UrlMenu("administracion/productos")">Productos de la veterinaria</NavLink>
                             }
                             @if (TienePermiso("administracion/servicios"))
                             {
-                                <NavLink href="administracion/servicios">Servicios de la veterinaria</NavLink>
+                                <NavLink href="@UrlMenu("administracion/servicios")">Servicios de la veterinaria</NavLink>
                             }
                             @if (TienePermiso("administracion/localidades"))
                             {
-                                <NavLink href="administracion/localidades">Localidades y especialidades</NavLink>
+                                <NavLink href="@UrlMenu("administracion/localidades")">Localidades y especialidades</NavLink>
                             }
                             @if (TienePermiso("administracion/menus"))
                             {
-                                <NavLink href="administracion/menus">Organización de menús</NavLink>
+                                <NavLink href="@UrlMenu("administracion/menus")">Organización de menús</NavLink>
                             }
                         </div>
                     </details>
@@ -680,15 +682,15 @@
                         <div class="submenu">
                             @if (TienePermiso("programacion/consultorios"))
                             {
-                                <NavLink href="programacion/consultorios">Pisos y consultorios</NavLink>
+                                <NavLink href="@UrlMenu("programacion/consultorios")">Pisos y consultorios</NavLink>
                             }
                             @if (TienePermiso("programacion/salas-quirofano"))
                             {
-                                <NavLink href="programacion/salas-quirofano">Salas de quirófano</NavLink>
+                                <NavLink href="@UrlMenu("programacion/salas-quirofano")">Salas de quirófano</NavLink>
                             }
                             @if (TienePermiso("programacion/jaulas"))
                             {
-                                <NavLink href="programacion/jaulas">Jaulas</NavLink>
+                                <NavLink href="@UrlMenu("programacion/jaulas")">Jaulas</NavLink>
                             }
                         </div>
                     </details>
@@ -701,29 +703,29 @@
                         <div class="submenu">
                             @if (TienePermiso("administracion/usuarios"))
                             {
-                                <NavLink href="administracion/usuarios">Usuarios</NavLink>
+                                <NavLink href="@UrlMenu("administracion/usuarios")">Usuarios</NavLink>
                             }
                             @if (TienePermiso("administracion/roles"))
                             {
-                                <NavLink href="administracion/roles">Roles</NavLink>
+                                <NavLink href="@UrlMenu("administracion/roles")">Roles</NavLink>
                             }
 
                             
                             @if (TienePermiso("administracion/roles-permisos"))
                             {
-                                <NavLink href="administracion/roles-permisos">Asignar permisos</NavLink>
+                                <NavLink href="@UrlMenu("administracion/roles-permisos")">Asignar permisos</NavLink>
                             }
                             @if (TienePermiso("contabilidad/configuracion/general"))
                             {
-                                <NavLink href="contabilidad/configuracion/general">Configuración contable</NavLink>
+                                <NavLink href="@UrlMenu("contabilidad/configuracion/general")">Configuración contable</NavLink>
                             }
                             @if (TienePermiso("administracion/bitacora"))
                             {
-                                <NavLink href="administracion/bitacora">Bitácora de auditoría</NavLink>
+                                <NavLink href="@UrlMenu("administracion/bitacora")">Bitácora de auditoría</NavLink>
                             }
                             @if (TienePermiso("reportes/tiempos-internos"))
                             {
-                                <NavLink href="reportes/tiempos-internos">Reportes internos</NavLink>
+                                <NavLink href="@UrlMenu("reportes/tiempos-internos")">Reportes internos</NavLink>
                             }
                         </div>
                     </details>
@@ -754,9 +756,16 @@
 
     protected override void OnInitialized()
     {
+        if (AislamientoDemo.Activo)
+        {
+            DemoLayout.OnStateChanged += ManejarCambioDemo;
+            return;
+        }
         Session.OnMenusActualizados += RecargarMenusPersonalizadosAsync;
         ConfigContribuyente.OnConfigChanged += OnConfigContribuyenteChanged;
     }
+
+    private void ManejarCambioDemo() => _ = InvokeAsync(StateHasChanged);
 
     private void OnConfigContribuyenteChanged()
     {
@@ -780,6 +789,12 @@
 
     private async Task CargarMenusPersonalizadosAsync()
     {
+        if (AislamientoDemo.Activo)
+        {
+            _moduloContableActivo = true;
+            _menusPersonalizados = [];
+            return;
+        }
         if (!EsSuperadministracion && Session.IsAuthenticated)
         {
             var cfg = await ConfigContribuyente.ObtenerAsync(Session.IdUser);
@@ -805,6 +820,7 @@
 
     public void Dispose()
     {
+        DemoLayout.OnStateChanged -= ManejarCambioDemo;
         Session.OnMenusActualizados -= RecargarMenusPersonalizadosAsync;
         ConfigContribuyente.OnConfigChanged -= OnConfigContribuyenteChanged;
     }
@@ -1106,17 +1122,26 @@
 
     [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
 
+    private string UrlMenu(string ruta) =>
+        AislamientoDemo.Activo ? "demo/" + (DemoCatalogoVistas.IdRutaMenu(ruta) is { } id ? DemoCatalogoVistas.Rutas[id] : "dashboard") : ruta;
+
     private string RutaOrdenesDiagnostico =>
         !TienePermiso("diagnostico/laboratorio") ||
         (TienePermiso("diagnostico/imagenologia") &&
-         Navigation.ToBaseRelativePath(Navigation.Uri).Split('/', '?', '#').ElementAtOrDefault(1)
+         Navigation.ToBaseRelativePath(Navigation.Uri).Split('/', '?', '#').ElementAtOrDefault(AislamientoDemo.Activo ? 2 : 1)
              ?.Equals("imagenologia", StringComparison.OrdinalIgnoreCase) == true &&
-         Navigation.ToBaseRelativePath(Navigation.Uri).StartsWith("diagnostico/", StringComparison.OrdinalIgnoreCase))
+         Navigation.ToBaseRelativePath(Navigation.Uri).StartsWith(AislamientoDemo.Activo ? "demo/diagnostico/" : "diagnostico/", StringComparison.OrdinalIgnoreCase))
             ? "diagnostico/imagenologia"
             : "diagnostico/laboratorio";
 
     private bool TienePermiso(string ruta)
     {
+        if (AislamientoDemo.Activo)
+        {
+            // These aliases are already represented in Facturación. Do not duplicate them in Compras.
+            if (ruta is "contabilidad/compras/importar-xml" or "contabilidad/facturacion/retenciones-generadas" or "contabilidad/compras/nueva-liquidacion" or "contabilidad/compras/liquidaciones-generadas") return false;
+            return DemoLayout.PermiteRuta?.Invoke(ruta) == true;
+        }
         var norm = PermisosNavegacion.Normalizar(ruta);
         if (!_moduloContableActivo &&
             (norm.StartsWith("contabilidad/libros/", StringComparison.OrdinalIgnoreCase) ||

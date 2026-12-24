@@ -20,23 +20,6 @@ public partial class DemoVeterinaria
         return false;
     }
 
-    // Solo se aceptan sufijos que representan identificadores de ejemplo de
-    // las pantallas que tienen navegación por paciente u orden. No se permite
-    // interpretar rutas arbitrarias como subrutas de una vista autorizada.
-    private static bool ContextoRutaPermitidoDemo(string id, string sufijo)
-    {
-        if (sufijo.Length == 0) return true;
-        var partes = sufijo.Split('/');
-        if (partes.Any(p => !int.TryParse(p, out var n) || n <= 0)) return false;
-        return id switch
-        {
-            "triaje" or "anamnesis" or "recetas" => partes.Length <= 2,
-            "historial" or "apuntes" or "expediente" or "nuevafactura" or "prefactura" or "farmacia" => partes.Length == 1,
-            _ when ModulosClinicaDemo.Contains(id) => partes.Length <= 2,
-            _ => false
-        };
-    }
-
     private IReadOnlyList<CitaMedicaDto> CitasDashboardOriginalDemo => Citas.Select(c => new CitaMedicaDto
     {
         CiId=c.Id, CiNhcl=c.PacienteId, CiNombre=TutorNombre(c.PacienteId), CiNombreMas=PacienteNombre(c.PacienteId),
@@ -47,7 +30,7 @@ public partial class DemoVeterinaria
     {
         var clave=ruta.Trim('/');
         if (clave=="contabilidad/saldo-documentos") return VistaPermitidaDemo("facturas");
-        var destino=DemoCatalogoVistas.Rutas.FirstOrDefault(x=>x.Value.Equals(clave,StringComparison.OrdinalIgnoreCase)).Key;
+        var destino=DemoCatalogoVistas.IdRutaMenu(clave);
         return destino is not null && VistaPermitidaDemo(destino);
     }
     private bool PersonalizarAccesosDemo;

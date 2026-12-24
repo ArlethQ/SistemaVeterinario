@@ -1,74 +1,19 @@
 @page "/demo"
 @page "/demo/{*RutaDemo}"
-@layout Layout.PublicLayout
+@layout Layout.MainLayout
 @using HosvetKardex.Web.Components.Layout
 @using HosvetKardex.Web.Components.Pages.Contabilidad.Libros
+@using HosvetKardex.Web.Components.Pages.Contabilidad.Nomina
 @using HosvetKardex.Web.Components.Pages.Contabilidad.ActivosFijos
 @using HosvetKardex.Web.Components.Pages.Contabilidad.Intangibles
 @inject IJSRuntime JS
 @inject NavigationManager NavegacionDemo
 @inject DemoSesionService DemoSesion
+@inject DemoLayoutState DemoLayout
 <HeadContent><link rel="stylesheet" href="demo-vistas-originales.css" /></HeadContent>
 <PageTitle>e-ForVets - Demostración</PageTitle>
 
-<div class="demo-app page @(MenuCerrado ? "menu-cerrado sidebar-collapsed" : "")">
-    <aside class="demo-sidebar sidebar">
-        <button class="sidebar-brand" type="button" @onclick='() => CambiarVista("inicio")'><img class="brand-logo" src="/favicon.png" alt="" /><span><strong>e-ForVets</strong><small>Gestión veterinaria</small></span></button>
-        <div class="nav-shell"><div class="nav-scrollable"><nav class="menu-tree" aria-label="Menú de demostración">
-            @foreach(var seccion in MenuVisibleDemo.GroupBy(m=>m.Seccion))
-            {
-                <span class="menu-section-label">@seccion.Key</span>
-                @foreach(var grupo in seccion.GroupBy(m=>m.Grupo))
-                {
-                    if(grupo.Key=="")
-                    {
-                        @foreach(var item in grupo)
-                        {
-                            <a class="menu-link @(Vista==item.Id?"active":"")" href="@("/demo/"+RutasDemo[item.Id])" @onclick:preventDefault @onclick="()=>AbrirMenu(item.Id)" aria-current="@(Vista==item.Id?"page":null)"><MenuIcon Name="@(item.Id=="inicio"?"dashboard":item.Id=="planes"?"billing":item.Icono)"/><span>@item.Nombre</span></a>
-                        }
-                    }
-                    else
-                    {
-                        <details open="@GruposAbiertos.Contains(grupo.Key)"><summary @onclick:preventDefault @onclick="()=>AlternarGrupo(grupo.Key)"><MenuIcon Name="@IconoGrupo(grupo.Key)" /><span>@grupo.Key</span><span class="menu-chevron" aria-hidden="true"></span></summary>
-                            <div class="submenu">
-                            @if(grupo.Key=="Facturación"){
-                                @foreach(var sub in grupo.GroupBy(item=>SubgrupoFactura(item.Id))){
-                                    <details class="submenu-group" open="@SubgruposFacturaDemo.Contains(sub.Key)"><summary @onclick:preventDefault @onclick="()=>AlternarSubgrupoFacturaDemo(sub.Key)"><MenuIcon Name="@(IconoSubgrupoFacturaDemo(sub.Key))"/><span>@sub.Key</span><span class="menu-chevron"></span></summary><div class="submenu">@foreach(var item in sub){<a href="@("/demo/"+RutasDemo[item.Id])" class="@(Vista==item.Id?"active":"")" @onclick:preventDefault @onclick="()=>AbrirMenu(item.Id)">@item.Nombre</a>}</div></details>
-                                }
-                            }else{
-                                @foreach(var item in grupo)
-                                {
-                                    <a href="@("/demo/"+RutasDemo[item.Id])" class="@(Vista==item.Id?"active":"")" @onclick:preventDefault @onclick="()=>AbrirMenu(item.Id)" aria-current="@(Vista==item.Id?"page":null)">@item.Nombre</a>
-                                }
-                            }
-                            </div>
-                        </details>
-                    }
-                }
-            }
-        </nav></div></div></aside>
-    <div class="workspace demo-workspace">
-        <header class="workspace-header">
-            <button class="sidebar-toggle" type="button" title="Menú lateral" aria-label="Abrir o cerrar menú lateral" aria-expanded="@(!MenuCerrado)" @onclick="()=>MenuCerrado=!MenuCerrado"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg></button>
-            <div class="workspace-brand"><span class="mobile-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M8 21V3h10v18M8 8H3v13h18M11 7h4M11 11h4M12 21v-3h2v3" /></svg></span><div><small>@(DemoSesion.Cuenta?.Veterinaria ?? "Veterinaria Demo")</small><select class="branch-select" aria-label="Sucursal de demostración" value="@Sucursal" @onchange="CambiarSucursal">@foreach(var s in Sucursales.Keys){<option value="@s">@s</option>}</select></div></div>
-            <div class="header-search"><i class="bi bi-search"></i><input placeholder="Buscar sección del sistema..." aria-label="Buscar sección del sistema" @bind="BuscarMenu" @bind:event="oninput"/>
-                @if(!string.IsNullOrWhiteSpace(BuscarMenu))
-                {
-                    <div class="header-search-results">
-                        @foreach(var item in DestinosBusqueda){<button type="button" @onclick="()=>CambiarVista(item.Id)">@item.Nombre</button>}
-                        @if(!DestinosBusqueda.Any()){<span>No se encontraron secciones.</span>}
-                    </div>
-                }
-            </div>
-            <div class="session-actions"><div class="header-clock"><RelojSistema Compacto="true" /></div>
-                @if(VistaPermitidaDemo("recordatorios")){<button type="button" class="header-icon position-relative" title="Recordatorios" @onclick='()=>CambiarVista("recordatorios")' aria-label="Recordatorios"><i class="bi bi-bell"></i>@if(Pendientes("recordatorios")>0){<span class="notification-count">@Pendientes("recordatorios")</span>}</button>}
-                <details class="header-account"><summary><span class="user-avatar">AD</span><span class="user-copy"><strong>@(UsuarioPruebaDemo?.Detalle??"Administrador Demo")</strong><small>@(UsuarioPruebaDemo?.Responsable??"Administrador")</small></span><i class="bi bi-chevron-down"></i></summary>
-                    <div class="account-panel">@if(UsuarioPruebaDemo is not null){<button @onclick="VolverAdministradorDemo"><i class="bi bi-person-check"></i> Volver al administrador</button>}@if(VistaPermitidaDemo("perfil")){<button type="button" @onclick='()=>CambiarVista("perfil")'><i class="bi bi-person-circle"></i> Mi perfil</button>}<button type="button" @onclick="()=>ConfirmarReinicio=true"><i class="bi bi-arrow-clockwise"></i> Reiniciar demo</button><button type="button" @onclick="CerrarSesionDemoAsync"><i class="bi bi-box-arrow-right"></i> Salir de la demo</button></div>
-                </details>
-            </div>
-        </header>
-        <div class="demo-notice"><i class="bi bi-info-circle"></i><span><strong>Cuenta de demostración. Vence @(DemoSesion.Cuenta?.VenceUtc?.ToOffset(TimeSpan.FromHours(-5)).ToString("dd/MM/yyyy HH:mm")).</strong> Utiliza únicamente datos de prueba. No se envían documentos, correos ni pagos reales.</span><button type="button" class="btn btn-sm btn-outline-primary ms-auto" @onclick="()=>ConfirmarReinicio=true"><i class="bi bi-arrow-counterclockwise"></i> Reiniciar</button><button class="btn btn-sm btn-outline-secondary" @onclick="CerrarSesionDemoAsync">Salir</button></div>
-        <main class="workspace-content demo-vista-@Vista @ClaseVista" id="demo-vista" tabindex="-1">
+<div class="demo-vista-@Vista @ClaseVista" id="demo-vista" tabindex="-1">
             @if(!string.IsNullOrEmpty(Mensaje)){<div class="alert alert-success py-2 d-flex align-items-center gap-2" role="status"><i class="bi bi-check-circle"></i><span>@Mensaje</span><button class="btn-close ms-auto" type="button" aria-label="Cerrar aviso" @onclick='()=>Mensaje=""'></button></div>}
             @if(!string.IsNullOrEmpty(Error) && Modal is null){<div class="alert alert-warning py-2" role="alert">@Error</div>}
             @if(Vista=="inicio")
@@ -518,8 +463,6 @@
                     <section class="card border-0 shadow-sm p-3"><div class="panel-heading"><h2>@Actual.Nombre</h2><span class="badge bg-secondary">@RegistrosVisibles(catalogo).Count() registros</span></div><table class="table table-sm align-middle"><thead><tr><th>Código</th><th>Descripción</th><th>@(Vista=="diagnosticos"?"Código clínico":"Categoría / tipo")</th>@if(Vista=="servicios"){<th>Precio</th>}<th>Estado</th><th>Acciones</th></tr></thead><tbody>@foreach(var r in RegistrosVisibles(catalogo)){<tr><td>@Folio(r.Id)</td><td>@r.Detalle</td><td>@r.Responsable</td>@if(Vista=="servicios"){<td>@Moneda(r.Valor)</td>}<td>@r.Estado</td><td>@AccionesRegistro(catalogo,r)</td></tr>}</tbody></table></section>
                 }
             }
-        </main>
-    </div>
 </div>
 
 @if(CirugiaProgramadaDemo is { } cirugiaAgendar)
@@ -893,15 +836,15 @@
         }
         else if(Vista=="nominaempleados")
         {
-            <div class="contabilidad-header d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3"><h4 class="mb-0 fw-bold"><i class="bi @Actual.Icono me-2 text-primary"></i>Nómina - Empleados y Contratos</h4><button class="btn btn-success" @onclick="GuardarEmpleado">Guardar empleado</button></div><div class="demo-accounting-split"><section class="card border-0 shadow-sm"><div class="card-header bg-white fw-bold">Registrar empleado</div><div class="card-body demo-fields"><label>Cédula / RUC de prueba<input class="form-control" @bind="EmpleadoNuevo.Documento"/></label><label>Fecha de ingreso<input class="form-control" type="date" @bind="EmpleadoNuevo.Ingreso"/></label><label>Nombres<input class="form-control" @bind="EmpleadoNuevo.Nombre"/></label><label>Apellidos<input class="form-control" @bind="EmpleadoNuevo.Apellido"/></label><label>Cargo<input class="form-control" @bind="EmpleadoNuevo.Cargo"/></label><label>Departamento<input class="form-control" @bind="EmpleadoNuevo.Departamento"/></label><label>Tipo de contrato<select class="form-select" @bind="EmpleadoNuevo.Contrato"><option>Indefinido</option><option>Temporal</option></select></label><label>Sueldo base de prueba<input class="form-control" type="number" min="0" step=".01" @bind="EmpleadoNuevo.Sueldo"/></label></div></section><section class="card border-0 shadow-sm"><div class="card-header bg-white fw-bold">Empleados y contratos</div><div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead><tr><th>Identificación</th><th>Empleado</th><th>Cargo</th><th>Contrato</th><th>Sueldo</th></tr></thead><tbody>@foreach(var e in Extra.Empleados){<tr><td>@e.Documento</td><td>@NombreEmpleado(e.Id)</td><td>@e.Cargo</td><td>@e.Contrato</td><td>@Moneda(e.Sueldo)</td></tr>}</tbody></table></div></section></div>
+            <EmpleadosNomina @key="Sucursal" Demo="NominaOriginalDemo" />
         }
         else if(Vista=="nominarubros")
         {
-            <div class="contabilidad-header mb-3"><h4 class="mb-0 fw-bold"><i class="bi @Actual.Icono me-2 text-primary"></i>Nómina - Rubros y Anticipos</h4></div><div class="demo-accounting-split"><section class="card border-0 shadow-sm"><div class="card-header bg-white fw-bold">Registrar anticipo / préstamo</div><div class="card-body"><div class="demo-fields"><label>Empleado<select class="form-select" @bind="EmpleadoSeleccionado"><option value="0">Seleccione</option>@foreach(var e in Extra.Empleados){<option value="@e.Id">@NombreEmpleado(e.Id)</option>}</select></label><label>Fecha<input class="form-control" type="date" @bind="PeriodoExtra"/></label><label>Monto<input class="form-control" type="number" min="0" step=".01" @bind="MontoNomina"/></label><label>Número de cuotas<input class="form-control" type="number" min="1" @bind="CuotasNomina"/></label><label>Motivo<input class="form-control" @bind="MotivoNomina"/></label></div><button class="btn btn-success mt-3" @onclick="GuardarAnticipoNomina">Guardar anticipo</button></div></section><section class="card border-0 shadow-sm"><div class="card-header bg-white fw-bold">Historial de anticipos y préstamos</div><div class="table-responsive"><table class="table table-hover align-middle mb-0"><thead><tr><th>Fecha</th><th>Empleado</th><th>Motivo</th><th>Monto</th><th>Cuotas</th></tr></thead><tbody>@foreach(var a in Extra.AnticiposNomina){<tr><td>@a.Fecha.ToString("dd/MM/yyyy")</td><td>@NombreEmpleado(a.Empleado)</td><td>@a.Motivo</td><td>@Moneda(a.Monto)</td><td>@a.Cuotas</td></tr>}</tbody></table></div></section></div>
+            <RubrosAnticiposNomina @key="Sucursal" Demo="NominaOriginalDemo" />
         }
         else if(Vista=="nominaroles")
         {
-            <div class="contabilidad-header d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3"><h4 class="mb-0 fw-bold"><i class="bi @Actual.Icono me-2 text-primary"></i>Nómina - Roles de Pago Mensuales</h4><button class="btn btn-success" @onclick="GenerarRolesNomina">Generar rol demo</button></div><div class="alert alert-info">Cálculo de ejemplo con sueldo y anticipos, sin aportes ni liquidación legal de nómina.</div><section class="card border-0 shadow-sm p-3 mb-3"><label>Período<input type="date" class="form-control" @bind="PeriodoExtra"/></label></section><section class="card border-0 shadow-sm p-3"><table class="table"><thead><tr><th>Período</th><th>Empleado</th><th>Sueldo</th><th>Anticipos</th><th>Neto demo</th></tr></thead><tbody>@foreach(var r in Extra.RolesNomina){<tr><td>@r.Periodo.ToString("MM/yyyy")</td><td>@NombreEmpleado(r.Empleado)</td><td>@Moneda(r.Sueldo)</td><td>@Moneda(r.Anticipo)</td><td>@Moneda(r.Neto)</td></tr>}</tbody></table></section>
+            <RolesPagoNomina @key="Sucursal" Demo="NominaOriginalDemo" />
         }
 
         else if(Vista=="menus")
@@ -923,7 +866,7 @@
     private void GuardarFormulario(){switch(Modal){case "paciente":GuardarPaciente();break;case "cita":GuardarCita();break;case "orden":GuardarOrden();break;case "producto":GuardarProducto();break;case "registro":GuardarRegistro();break;}}
     private RenderFragment AccionesRegistro(Modulo m,Registro r)=>@<div class="demo-links">
         @if(r.Estado==m.Inicial || m.Accion==""){<button class="btn btn-sm btn-outline-primary" @onclick="()=>NuevoRegistro(m,r)">@(m.Id is "pausa" or "resultados" or "documentos"?"Abrir":"Editar")</button>}
-        @if(r.Estado==m.Inicial && m.Accion!=""){<button class="btn btn-sm btn-success" @onclick="()=>EjecutarAccion(m,r)">@m.Accion</button>}
+        @if(r.Estado==m.Inicial && m.Accion!="" && (m.Id!="laboratorio" || VistaPermitidaDemo("resultados"))){<button class="btn btn-sm btn-success" @onclick="()=>EjecutarAccion(m,r)">@m.Accion</button>}
     </div>;
     private RenderFragment Metric(string titulo,decimal valor,string icono,string destino,string color)=>@<button type="button" class="@(Vista=="inicio"?"dashboard-panel ":"")metric @color" @onclick="()=>CambiarVista(destino)"><span class="metric-icon"><i class="bi @icono"></i></span><span><small>@titulo</small><strong>@valor</strong></span></button>;
     private RenderFragment BarraFiltro(string placeholder,IEnumerable<string>? estados=null)=>@<div class="filter-card"><div class="input-group"><span class="input-group-text"><i class="bi bi-search"></i></span><input class="form-control" placeholder="@placeholder" aria-label="@placeholder" @bind="Filtro" @bind:event="oninput"/></div>@if(estados is not null){<select class="form-select" aria-label="Filtrar estado" @bind="EstadoFiltro"><option value="">Todos los estados</option>@foreach(var estado in estados){<option>@estado</option>}</select>}<button class="btn btn-sm btn-outline-secondary" @onclick='()=>{Filtro="";EstadoFiltro="";}'>Ver todos</button></div>;

@@ -26,12 +26,7 @@ $css = [System.Text.StringBuilder]::new()
 function Append-Css([string]$contenido) {
     [void]$css.AppendLine(($contenido -replace '::deep\s*','' -replace '@@','@'))
 }
-[void]$css.AppendLine('@scope (.demo-app) {')
-Append-Css ([IO.File]::ReadAllText((Join-Path $raiz 'Components/Layout/MainLayout.razor.css')))
-[void]$css.AppendLine('}')
-[void]$css.AppendLine('@scope (.demo-sidebar) {')
-Append-Css ([IO.File]::ReadAllText((Join-Path $raiz 'Components/Layout/NavMenu.razor.css')))
-[void]$css.AppendLine('}')
+# MainLayout y NavMenu se renderizan directamente con su CSS aislado real.
 foreach ($entrada in $map.GetEnumerator()) {
     # Estas vistas renderizan el componente de produccion; Blazor aplica su CSS aislado directamente.
     if ($entrada.Key -in @('inicio','recordatorios','apuntes','expediente','vacunas','seguimiento','pausa','diario','mayor','balancecomprobacion','balancegeneral','estadoresultados','flujoefectivo','activoscategorias','activosreportes','intangiblescategorias','intangiblesreportes','catalogos','auditoria','miscompras','pagar','registrarpago','estadoproveedor','reportesinventario','plancuentas','activosregistro','intangiblesregistro','activosmovimientos','intangiblesmovimientos','consultorios','salas','jaulas','tiempos','infusiones','bodegas','activosdepreciacion','intangiblesamortizacion')) { continue }

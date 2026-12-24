@@ -202,6 +202,7 @@
 </div>
 
 @code {
+    [Parameter] public DemoNominaState? Demo { get; set; }
     private int currentUserId;
     private string tab = "anticipos";
     private List<EContaxNominaEmpleado> empleados = [];
@@ -212,6 +213,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        if (Demo is not null) { await CargarAsync(); return; }
         var auth = await AuthStateProvider.GetAuthenticationStateAsync();
         if (!int.TryParse(auth.User.FindFirst("IdUsuario")?.Value, out currentUserId) || currentUserId <= 0)
         {
@@ -223,16 +225,16 @@
 
     private async Task CargarAsync()
     {
-        empleados = await NominaService.ListarEmpleadosAsync(currentUserId, soloActivos: true);
-        rubros = await NominaService.ListarRubrosAsync(currentUserId);
-        anticipos = await NominaService.ListarAnticiposAsync(currentUserId);
+        empleados = Demo is not null ? Demo.Empleados("nominarubros", true) : await NominaService.ListarEmpleadosAsync(currentUserId, soloActivos: true);
+        rubros = Demo is not null ? Demo.Rubros() : await NominaService.ListarRubrosAsync(currentUserId);
+        anticipos = Demo is not null ? Demo.Anticipos() : await NominaService.ListarAnticiposAsync(currentUserId);
     }
 
     private async Task GuardarAnticipoAsync()
     {
         try
         {
-            await NominaService.RegistrarAnticipoAsync(currentUserId, nuevoAnticipo);
+            if (Demo is not null) Demo.RegistrarAnticipo(nuevoAnticipo); else await NominaService.RegistrarAnticipoAsync(currentUserId, nuevoAnticipo);
             nuevoAnticipo = new();
             await AlertService.ShowSuccessAsync("Anticipo/préstamo registrado. Se descontará automáticamente al generar el rol.", "Registrado");
             await CargarAsync();
@@ -245,7 +247,7 @@
 
     private async Task AnularAnticipoAsync(int id)
     {
-        await NominaService.AnularAnticipoAsync(currentUserId, id);
+        if (Demo is not null) Demo.AnularAnticipo(id); else await NominaService.AnularAnticipoAsync(currentUserId, id);
         await CargarAsync();
     }
 
@@ -268,7 +270,7 @@
     {
         try
         {
-            await NominaService.GuardarRubroAsync(currentUserId, editRubro);
+            if (Demo is not null) Demo.GuardarRubro(editRubro); else await NominaService.GuardarRubroAsync(currentUserId, editRubro);
             editRubro = new();
             await AlertService.ShowSuccessAsync("Rubro guardado correctamente.", "Guardado");
             await CargarAsync();

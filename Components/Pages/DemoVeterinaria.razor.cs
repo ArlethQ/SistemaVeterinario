@@ -145,14 +145,13 @@ public partial class DemoVeterinaria : IDisposable
     {
         var ruta=(RutaDemo??"").Trim('/');
         ruta=ruta.ToLowerInvariant();
-        if(ruta=="consulta/fichamedica/historial")ruta="consulta/historial";
+        if(DemoCatalogoVistas.IdRutaMenu(ruta) is { } idExacto)ruta=RutasDemo[idExacto];
         if(ruta.Length==0){if(Vista!="inicio")CambiarVista("inicio",false);return;}
         var destino=RutasDemo.OrderByDescending(x=>x.Value.Length).FirstOrDefault(x=>ruta==x.Value||ruta.StartsWith(x.Value+"/",StringComparison.Ordinal));
-        var sufijo=destino.Key is not null&&ruta.Length>destino.Value.Length? ruta[(destino.Value.Length+1)..] : "";
-        if(destino.Key is null||!VistaPermitidaDemo(destino.Key)||!ContextoRutaPermitidoDemo(destino.Key,sufijo))
+        if(destino.Key is null||DemoCatalogoVistas.IdRuta("/demo/"+ruta)!=destino.Key||!VistaPermitidaDemo(destino.Key))
         {
             CambiarVista("inicio",false);
-            Error="Esta sección no fue habilitada para tu cuenta demo.";
+            NavegacionDemo.NavigateTo("/demo/dashboard", replace: true);
             return;
         }
         if(Vista!=destino.Key)CambiarVista(destino.Key,false);
@@ -379,6 +378,61 @@ public partial class DemoVeterinaria : IDisposable
         Vista=vista; CatalogoTipoDemo="";GrupoCatalogoDemo="";EditorCatalogoOriginalDemo=null;EditorProductoOriginalDemo=null;EditorClinicoDemo=null; UsuarioClaveDemo=null;ClaveUsuarioDemo=""; EditorUsuarioOriginalDemo=null; EditorRolDemo=null; RegistroAuditoriaDemo=null; TabClinicoDemo=""; FiltroClinicoDemo=""; FechaHojaDemo=DateTime.Today; IdCirugiaClinicaDemo=0; NhclApuntesDemo=0; VerPrefacturaAnamnesisDemo=false; BuscarDiagnosticoDemo=""; ReiniciarFlujosDemo(); ReiniciarFormularioExtra(); Modal=null; ResumenPaciente=null; Seleccionada=null; Filtro=EstadoFiltro=BuscarMenu=Mensaje=Error=""; Tab=0;
         var grupo=Actual.Grupo; if(grupo!="") GruposAbiertos.Add(grupo); if(grupo=="Facturación") SubgruposFacturaDemo.Add(SubgrupoFactura(vista));
         DesplazarA="demo-vista"; if(navegar)NavegarDemo(vista);
+        SincronizarLayoutDemo();
+    }
+    private bool PermiteRutaMenuDemo(string ruta)
+    {
+        var id = DemoCatalogoVistas.IdRutaMenu(ruta);
+        return id is not null && VistaPermitidaDemo(id) && !Datos.Extra.Ocultos.Contains(id);
+    }
+    private static string InicialesDemo(string nombre)
+    {
+        var partes = nombre.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return partes.Length >= 2
+            ? $"{char.ToUpperInvariant(partes[0][0])}{char.ToUpperInvariant(partes[1][0])}"
+            : partes.Length == 1 && partes[0].Length > 0
+                ? partes[0][..Math.Min(2, partes[0].Length)].ToUpperInvariant()
+                : "AD";
+    }
+    private void SincronizarLayoutDemo()
+    {
+        var usuarioNombre = UsuarioPruebaDemo?.Detalle ?? "Administrador Demo";
+        var usuarioRol = UsuarioPruebaDemo?.Responsable ?? "Administrador";
+        var destinos = MenuVisibleDemo
+            .Select(m => (m.Nombre, "/demo/" + RutasDemo[m.Id]))
+            .ToArray();
+        DemoLayout.Actualizar(
+            veterinaria: DemoSesion.Cuenta?.Veterinaria ?? "Veterinaria Demo",
+            sucursales: Sucursales.Keys.ToArray(),
+            sucursal: Sucursal,
+            usuarioNombre: usuarioNombre,
+            usuarioRol: usuarioRol,
+            iniciales: InicialesDemo(usuarioNombre),
+            enUsuarioPrueba: UsuarioPruebaDemo is not null,
+            venceUtc: DemoSesion.Cuenta?.VenceUtc,
+            recordatoriosPendientes: Pendientes("recordatorios"),
+            puedeRecordatorios: VistaPermitidaDemo("recordatorios"),
+            puedeAgenda: VistaPermitidaDemo("agenda"),
+            puedePerfil: VistaPermitidaDemo("perfil"),
+            destinosBusqueda: destinos,
+            permiteRuta: PermiteRutaMenuDemo,
+            onCambiarSucursal: CambiarSucursalNombreAsync,
+            onVolverAdmin: () => _ = InvokeAsync(() => { VolverAdministradorDemo(); StateHasChanged(); }),
+            onSolicitarReinicio: () => _ = InvokeAsync(() => { ConfirmarReinicio = true; StateHasChanged(); }),
+            onSalir: CerrarSesionDemoAsync);
+    }
+    private Task CambiarSucursalNombreAsync(string s)
+    {
+        if (Sucursales.ContainsKey(s))
+        {
+            Sucursal = s;
+            TutorAbierto = null;
+            LineasFactura.Clear();
+            PacienteFactura = PacienteExpediente = Pacientes.FirstOrDefault()?.Id ?? 0;
+            CambiarVista(Vista);
+            StateHasChanged();
+        }
+        return Task.CompletedTask;
     }
     private void CambiarSucursal(ChangeEventArgs args) { if(args.Value is string s && Sucursales.ContainsKey(s)){Sucursal=s; TutorAbierto=null; LineasFactura.Clear(); PacienteFactura=PacienteExpediente=Pacientes.FirstOrDefault()?.Id??0; CambiarVista(Vista);} }
     private readonly HashSet<string> SubgruposFacturaDemo = ["Facturas"];
@@ -452,7 +506,7 @@ public partial class DemoVeterinaria : IDisposable
     private void GuardarRegistro(){var m=ModuloActual;if(m is null||m.SoloLectura||!VistaPermitidaDemo(m.Id))return;if(m.Id=="usuarios"&&EditRegistro.Responsable is not ("Administrador" or "Médico")){Error="Selecciona un perfil del plan.";return;}if(m.Id=="usuarios"&&EditRegistro.Responsable.Equals("Médico",StringComparison.OrdinalIgnoreCase)&&EditRegistro.Estado=="Activo"&&Registros("usuarios").Count(r=>r.Id!=EditRegistro.Id&&r.Estado=="Activo"&&r.Responsable.Equals("Médico",StringComparison.OrdinalIgnoreCase))>=PlanGratuitoDemo.Veterinarios){Error="El plan Gratuito incluye un veterinario.";return;}if(string.IsNullOrWhiteSpace(EditRegistro.Detalle)|| (m.Paciente&&!Pacientes.Any(p=>p.Id==EditRegistro.PacienteId)) || EditRegistro.Valor<0 || EditRegistro.Cantidad<1){Error="Completa los datos requeridos.";return;}var l=Registros(m.Id);var idx=l.FindIndex(r=>r.Id==EditRegistro.Id);if(idx>=0)l[idx]=EditRegistro;else{EditRegistro.Id=Siguiente(l.Select(r=>r.Id));l.Add(EditRegistro);}Registrar(m.NombreRegistro+" guardado");CerrarModal();Aviso("Registro guardado correctamente.");}
     private void EjecutarAccion(Modulo m,Registro r) {
         if(!VistaPermitidaDemo(m.Id)||r.Estado!=m.Inicial || m.Accion=="")return; if(m.Id=="pausa" && !(r.Verificado1 && r.Verificado2 && r.Verificado3)){Error="Abre la lista y confirma todas las verificaciones.";return;}
-        if(m.Id=="cirugias"){IniciarCirugiaFlujoDemo(r);return;} if(m.Id=="farmacia"){DespacharFlujoDemo(r);return;} if(m.Id=="facturas"){AbrirCobroFacturaDemo(r);return;} if(m.Id=="prefactura"){AbrirFacturaOrdenDemo(r.OrdenId,r.PacienteId);return;} if(m.Id=="resultados"){AbrirResultadoFlujoDemo(r);return;} if(m.Id=="laboratorio"){var informe=Registros("resultados").FirstOrDefault(x=>x.OrigenId==r.Id);if(informe is not null){CambiarVista("resultados");AbrirResultadoFlujoDemo(informe);}else{Error="Este servicio no requiere informe diagnóstico.";}return;} if(m.Id is "compras" or "movimientos") {
+        if(m.Id=="cirugias"){IniciarCirugiaFlujoDemo(r);return;} if(m.Id=="farmacia"){DespacharFlujoDemo(r);return;} if(m.Id=="facturas"){AbrirCobroFacturaDemo(r);return;} if(m.Id=="prefactura"){AbrirFacturaOrdenDemo(r.OrdenId,r.PacienteId);return;} if(m.Id=="resultados"){AbrirResultadoFlujoDemo(r);return;} if(m.Id=="laboratorio"){if(!VistaPermitidaDemo("resultados"))return;var informe=Registros("resultados").FirstOrDefault(x=>x.OrigenId==r.Id);if(informe is not null){CambiarVista("resultados");AbrirResultadoFlujoDemo(informe);}else{Error="Este servicio no requiere informe diagnóstico.";}return;} if(m.Id is "compras" or "movimientos") {
             var p=Productos.FirstOrDefault(p=>string.Equals(p.Nombre,r.Detalle,StringComparison.OrdinalIgnoreCase));
             if(p is null){Error="Selecciona un producto registrado en inventario (edita el registro).";return;}
             decimal cambio=m.Id=="farmacia"|| (m.Id=="movimientos" && r.Responsable.Equals("Salida",StringComparison.OrdinalIgnoreCase))?-r.Cantidad:r.Cantidad;
@@ -520,12 +574,13 @@ public partial class DemoVeterinaria : IDisposable
                         }
                     }
                     StateHasChanged();
+                    SincronizarLayoutDemo();
                 });
         }
         catch(OperationCanceledException) when(token.IsCancellationRequested) { }
         catch(ObjectDisposedException) { }
         catch(InvalidOperationException) when(token.IsCancellationRequested) { }
     }
-    public void Dispose(){_vidaDemo.Cancel();_vidaDemo.Dispose();}
+    public void Dispose(){DemoLayout.Reset();_vidaDemo.Cancel();_vidaDemo.Dispose();}
     private string DestinoAtencionDemo(OrdenDemo o)=>o.Estado=="Finalizada"?"historial":o.Estado=="Triaje"&&Vista=="triaje"?"triaje":"anamnesis";
 }

@@ -17,14 +17,15 @@
     <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2 contabilidad-header no-print">
         <div>
             <h4 class="mb-1 fw-bold"><i class="bi bi-receipt-cutoff me-2 text-primary"></i>Nómina — Roles de Pago Mensuales</h4>
-            <p class="text-muted mb-0">Calcula sueldos, IESS (9.45% / 11.15%), décimos, fondos de reserva, imprime comprobantes y contabiliza automáticamente.</p>
+            <p class="text-muted mb-0">@(Demo is null ? "Calcula sueldos, IESS (9.45% / 11.15%), décimos, fondos de reserva, imprime comprobantes y contabiliza automáticamente." : "Simula sueldos, beneficios y comprobantes con datos de prueba.")</p>
         </div>
         <div class="d-flex gap-2">
-            <a class="btn btn-outline-secondary" href="/contabilidad/nomina/empleados"><i class="bi bi-people me-1"></i>Empleados</a>
-            <a class="btn btn-outline-secondary" href="/contabilidad/nomina/rubros-anticipos"><i class="bi bi-sliders me-1"></i>Rubros / Anticipos</a>
+            @if (Demo is null || Demo.Permite("nominaempleados")) { <a class="btn btn-outline-secondary" href="@(Demo is null ? "/contabilidad/nomina/empleados" : "/demo/contabilidad/nomina/empleados")"><i class="bi bi-people me-1"></i>Empleados</a> }
+            @if (Demo is null || Demo.Permite("nominarubros")) { <a class="btn btn-outline-secondary" href="@(Demo is null ? "/contabilidad/nomina/rubros-anticipos" : "/demo/contabilidad/nomina/rubros-anticipos")"><i class="bi bi-sliders me-1"></i>Rubros / Anticipos</a> }
         </div>
     </div>
 
+    @if (Demo is not null) { <div class="alert alert-info py-2">Cálculo de demostración. No constituye un rol legal ni genera asientos reales.</div> }
     <div class="card shadow-sm border-0 mb-3 no-print">
         <div class="card-body">
             <div class="row g-3 align-items-end">
@@ -77,9 +78,9 @@
                         <button class="btn btn-light btn-sm" disabled="@ocupado" @onclick="GuardarCambiosRolAsync">
                             <i class="bi bi-save me-1"></i>Guardar Cambios
                         </button>
-                        <button class="btn btn-success btn-sm" disabled="@ocupado" @onclick="ContabilizarRolAsync">
+                        @if (Demo is null) { <button class="btn btn-success btn-sm" disabled="@ocupado" @onclick="ContabilizarRolAsync">
                             <i class="bi bi-check2-circle me-1"></i>Aprobar y Contabilizar
-                        </button>
+                        </button> }
                     }
                     @if (rolActivo.Estado != "ANULADO")
                     {
@@ -182,7 +183,8 @@
             <div class="d-flex justify-content-between align-items-start border-bottom pb-3 mb-3">
                 <div>
                     <h4 class="fw-bold mb-1">ROL DE PAGOS INDIVIDUAL — PERIODO @rolActivo.Periodo</h4>
-                    <div class="text-muted">Empleado: <strong>@detalleComprobante.NombreEmpleado</strong> | C.I.: @detalleComprobante.Identificacion | Cargo: @detalleComprobante.Cargo</div>
+                    @if (Demo is not null) { <div class="fw-bold text-danger">DEMOSTRACIÓN - SIN VALIDEZ LEGAL</div> }
+<div class="text-muted">Empleado: <strong>@detalleComprobante.NombreEmpleado</strong> | C.I.: @detalleComprobante.Identificacion | Cargo: @detalleComprobante.Cargo</div>
                     <div class="text-muted">Días trabajados: @detalleComprobante.DiasTrabajados | Fecha emisión: @rolActivo.FechaGeneracion.ToString("dd/MM/yyyy")</div>
                 </div>
                 <div class="d-flex gap-2 no-print">
@@ -282,6 +284,7 @@
 </div>
 
 @code {
+    [Parameter] public DemoNominaState? Demo { get; set; }
     private int currentUserId;
     private int nuevoAnio = DateTime.Today.Year;
     private int nuevoMes = DateTime.Today.Month;
@@ -294,6 +297,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        if (Demo is not null) { await CargarListaAsync(); return; }
         var auth = await AuthStateProvider.GetAuthenticationStateAsync();
         if (!int.TryParse(auth.User.FindFirst("IdUsuario")?.Value, out currentUserId) || currentUserId <= 0)
         {
@@ -305,7 +309,7 @@
 
     private async Task CargarListaAsync()
     {
-        roles = await NominaService.ListarRolesAsync(currentUserId);
+        roles = Demo is not null ? Demo.Roles() : await NominaService.ListarRolesAsync(currentUserId);
     }
 
     private async Task GenerarRolAsync()
@@ -313,10 +317,10 @@
         ocupado = true;
         try
         {
-            rolActivo = await NominaService.GenerarRolBorradorAsync(currentUserId, nuevoAnio, nuevoMes, sbuVigente, nuevaObservacion);
+            rolActivo = Demo is not null ? Demo.Generar(nuevoAnio, nuevoMes, sbuVigente, nuevaObservacion) : await NominaService.GenerarRolBorradorAsync(currentUserId, nuevoAnio, nuevoMes, sbuVigente, nuevaObservacion);
             detalleComprobante = null;
             await CargarListaAsync();
-            await AlertService.ShowSuccessAsync($"Se generó el borrador del rol para {rolActivo.Periodo}. Revisa los valores y contabiliza.", "Rol generado");
+            await AlertService.ShowSuccessAsync($"Se generó el borrador del rol para {rolActivo.Periodo}. Revisa los valores.", "Rol generado");
         }
         catch (Exception ex)
         {
@@ -330,7 +334,7 @@
 
     private async Task AbrirRolAsync(int idRol)
     {
-        rolActivo = await NominaService.ObtenerRolAsync(currentUserId, idRol);
+        rolActivo = Demo is not null ? Demo.Rol(idRol) : await NominaService.ObtenerRolAsync(currentUserId, idRol);
         detalleComprobante = null;
     }
 
@@ -346,7 +350,7 @@
         ocupado = true;
         try
         {
-            await NominaService.ActualizarDetallesRolAsync(currentUserId, rolActivo);
+            if (Demo is not null) Demo.GuardarRol(rolActivo); else await NominaService.ActualizarDetallesRolAsync(currentUserId, rolActivo);
             await CargarListaAsync();
             await AlertService.ShowSuccessAsync("Cambios del rol guardados.", "Guardado");
         }
@@ -362,13 +366,13 @@
 
     private async Task ContabilizarRolAsync()
     {
-        if (rolActivo is null) return;
+        if (Demo is not null || rolActivo is null) return;
         ocupado = true;
         try
         {
-            await NominaService.ActualizarDetallesRolAsync(currentUserId, rolActivo);
+            if (Demo is not null) Demo.GuardarRol(rolActivo); else await NominaService.ActualizarDetallesRolAsync(currentUserId, rolActivo);
             var asiento = await NominaService.AprobarYContabilizarRolAsync(currentUserId, rolActivo.IdRol);
-            rolActivo = await NominaService.ObtenerRolAsync(currentUserId, rolActivo.IdRol);
+            rolActivo = Demo is not null ? Demo.Rol(rolActivo.IdRol) : await NominaService.ObtenerRolAsync(currentUserId, rolActivo.IdRol);
             await CargarListaAsync();
             await AlertService.ShowSuccessAsync($"Rol aprobado y contabilizado con el asiento {asiento.NumeroAsiento}.", "Rol contabilizado");
         }
@@ -388,10 +392,10 @@
         ocupado = true;
         try
         {
-            await NominaService.AnularRolAsync(currentUserId, rolActivo.IdRol);
-            rolActivo = await NominaService.ObtenerRolAsync(currentUserId, rolActivo.IdRol);
+            if (Demo is not null) Demo.AnularRol(rolActivo.IdRol); else await NominaService.AnularRolAsync(currentUserId, rolActivo.IdRol);
+            rolActivo = Demo is not null ? Demo.Rol(rolActivo.IdRol) : await NominaService.ObtenerRolAsync(currentUserId, rolActivo.IdRol);
             await CargarListaAsync();
-            await AlertService.ShowSuccessAsync("El rol de pagos fue anulado y su asiento reversado.", "Anulado");
+            await AlertService.ShowSuccessAsync(Demo is null ? "El rol de pagos fue anulado y su asiento reversado." : "El rol de prueba fue anulado.", "Anulado");
         }
         catch (Exception ex)
         {

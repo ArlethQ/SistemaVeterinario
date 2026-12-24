@@ -157,3 +157,39 @@ Pruebas de aceptación antes de publicar (base de pruebas aislada):
 - Verificar que VT_DEMO_CUENTA sea la única tabla consultada por el flujo de acceso;
   comprobar auditoría SQL antes y después de los recorridos.
 Estas pruebas de integración no se sustituyen por una compilación exitosa.
+
+### Consulta de invitaciones desde el listado
+
+La columna Invitación / QR permite abrir y cerrar el enlace de activación,
+descargar su QR y reenviar el correo sin renovar una invitación vigente.
+La cuenta conserva TokenHash para validar la activación y TokenProtegido
+(cifrado con ASP.NET Core Data Protection) para recuperar el enlace solo
+desde la administración autorizada. Se agrega la columna de forma idempotente.
+Se elimina el valor recuperable al activar o desactivar la cuenta. Una
+invitación anterior a este cambio no permite recuperar su token a partir
+del hash: deberá renovarse expresamente, lo que invalida el QR anterior.
+Conservar las claves de Data Protection en el servidor para recuperar las
+invitaciones vigentes entre reinicios y publicaciones. Si no están disponibles,
+puede renovarse la invitación. Los grupos de permisos demo y la sección
+general pueden contraerse sin alterar la selección ni sus dependencias.
+
+Para cuentas ACTIVA se muestra Ver QR de acceso, que genera un enlace de
+inicio de sesión con el identificador opaco de la cuenta. No contiene el
+token de activación, correo, contraseña o sesión. El inicio de sesión exige
+las credenciales correctas de esa misma cuenta y verifica vigencia y bloqueo.
+No se renueva ni reactiva ninguna cuenta para mostrar este QR.
+
+### Consistencia de permisos y nómina
+- Menú demo: cada enlace exige la vista efectiva correspondiente; las excepciones
+  heredadas de producción (asientos, cartera e inventarios) no se aplican a demos.
+- Se distinguen consultorios y salas; las rutas alias se resuelven explícitamente.
+  Las rutas desconocidas o excluidas regresan al dashboard con reemplazo de URL.
+- La búsqueda y los accesos de nómina verifican el permiso efectivo. Se reutilizan
+  EmpleadosNomina, RubrosAnticiposNomina y RolesPagoNomina con DemoNominaState
+  (memoria por sucursal/cuenta). No se invoca el servicio de nómina operativo
+  salvo su cálculo estático puro. Los borradores pueden editarse, anularse e
+  imprimirse marcados como demo; la contabilización definitiva permanece oculta.
+- Prueba de regresión: habilitar solo asientos, excluir nómina y sus tres vistas,
+  verificar que no aparezca el grupo; habilitar exclusivamente una vista de
+  nómina con las relacionadas excluidas, verificar enlaces y acceso directo.
+  Repetir con cartera, fiscalización y configuración/asientos pendientes.

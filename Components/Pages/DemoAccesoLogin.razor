@@ -13,14 +13,21 @@
     <p class="register-prompt"><a href="/solicitar-demo">Solicitar una demo</a> · <a href="/login">Inicio de sesión normal</a></p>
 </AuthPageShell>
 @code {
+    [SupplyParameterFromQuery(Name="cuenta")] public string? CuentaQr { get; set; }
     private string _usuario="",_clave="";
     private bool _ocupado,_verClave;
     private string? _error;
     private async Task IngresarAsync()
     {
         if(_ocupado)return;
+        Guid? cuenta=null;
+        if(CuentaQr is not null)
+        {
+            if(!Guid.TryParse(CuentaQr,out var id) || id==Guid.Empty){_error="El enlace de acceso no es válido.";return;}
+            cuenta=id;
+        }
         _ocupado=true;_error=null;
-        try{if(await Demo.IngresarAsync(_usuario,_clave))Navigation.NavigateTo("/demo/dashboard",forceLoad:true);else _error="Usuario o contraseña incorrectos, cuenta vencida o inactiva.";}
+        try{if(await Demo.IngresarAsync(_usuario,_clave,cuenta))Navigation.NavigateTo("/demo/dashboard",forceLoad:true);else _error="Usuario o contraseña incorrectos, cuenta vencida o inactiva.";}
         catch{_error="No se pudo verificar la cuenta. Intenta nuevamente.";}
         finally{_clave="";_ocupado=false;}
     }
