@@ -113,7 +113,7 @@ public sealed partial class AsistenteIaToolsService
     private async Task<ResultadoEjecucionToolIa> ListarCirugiasAsync(JsonElement args, PermisosNavegacion permisos)
     {
         if (!knowledgeCatalog.PermiteRuta(permisos, "programacion/clinica"))
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para consultar cirugías (Programación clínica).");
+            return RespuestaSinPermiso("Tu usuario no tiene permiso para consultar cirugías (Programación clínica).");
         var catalogo = await gestionService.BuscarProcedimientosAsync(string.Empty);
         if (catalogo.Count == 0)
             return new ResultadoEjecucionToolIa(JsonSerializer.Serialize(new

@@ -177,6 +177,9 @@ public sealed class CirugiaRendimientoDto
     public bool EsAtipica { get; set; }
     public bool IntervenidaPorTercero { get; set; }
     public string DetalleAutoria { get; set; } = string.Empty;
+    public string EstadoCirugia { get; set; } = "Programada"; // Realizada | En curso | Programada
+    public bool SoloProgramada { get; set; }
+    public TimeSpan DuracionProgramada { get; set; }
 }
 
 public sealed class ProcedimientoRendimientoDto
@@ -262,7 +265,10 @@ public sealed class RendimientoProfesionalExtensoDto
     public int ProcedimientosAtendidos { get; set; }
     public TimeSpan PromedioProcedimiento { get; set; }
     public int TriajesRealizados { get; set; }
+    public int TriajesEnCurso { get; set; }
     public TimeSpan PromedioTriaje { get; set; }
+    public int PeluqueriasAtendidas { get; set; }
+    public TimeSpan PromedioPeluqueria { get; set; }
 
     // Auditoría administrativa
     public int CitasCreadas { get; set; }
@@ -284,10 +290,20 @@ public sealed class ReporteTiemposResultadoDto
     public List<OrdenTiempoInternoDto> Ordenes { get; set; } = [];
 
     // Nuevas colecciones y KPIs extensos
+    public int TotalAnamnesisAtendidas { get; set; }
+    public int TotalAnamnesisPropias { get; set; }
+    public int TotalAnamnesisPorTerceros { get; set; }
+    public TimeSpan PromedioGlobalAnamnesis { get; set; }
+    public TimeSpan MedianaGlobalAnamnesis { get; set; }
+    public TimeSpan PromedioGlobalAnamnesisConAtipicas { get; set; }
+    public TimeSpan MedianaGlobalAnamnesisConAtipicas { get; set; }
     public TimeSpan PromedioGlobalAnamnesisPropia { get; set; }
+    public TimeSpan PromedioGlobalAnamnesisPropiaConAtipicas { get; set; }
     public TimeSpan MedianaGlobalAnamnesisPropia { get; set; }
     public TimeSpan PromedioGlobalCirugia { get; set; }
     public int TotalCirugiasIndividuales { get; set; }
+    public int TotalCirugiasRealizadas { get; set; }
+    public int TotalCirugiasProgramadas { get; set; }
     public int TotalProcedimientos { get; set; }
     public int TotalIntervencionesTerceros { get; set; }
     public int TotalDevolucionesAEspera { get; set; }
@@ -314,12 +330,17 @@ public sealed class PeluqueriaTiempoOrdenDto
     public string Propietario { get; set; } = string.Empty;
     public string Localidad { get; set; } = string.Empty;
     public string Responsable { get; set; } = string.Empty;
+    public int IdResponsable { get; set; }
+    public int IdUsuarioAtendio { get; set; }
+    public string UsuarioAtendio { get; set; } = string.Empty;
     public string Estado { get; set; } = string.Empty;
+    public bool EnCurso { get; set; }
     public DateTime FechaCreacion { get; set; }
     public TimeSpan TiempoEspera { get; set; }
     public TimeSpan TiempoPreparacion { get; set; }
     public TimeSpan TiempoEnServicio { get; set; }
     public TimeSpan TiempoTotal { get; set; }
+    public TimeSpan TiempoTotalConEspera { get; set; }
     public int VecesDevuelta { get; set; }
     public decimal Total { get; set; }
     public bool Facturado { get; set; }
@@ -657,6 +678,12 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
                   OR (finTri.Fecha >= @Desde AND finTri.Fecha < @Hasta)
                   OR (hosp.FechaIngresoHosp >= @Desde AND hosp.FechaIngresoHosp < @Hasta)
                   OR EXISTS (SELECT 1 FROM dbo.hvt_bloqueMonitoreo bm WITH (NOLOCK) WHERE bm.idorden = o.ordenAten_id AND bm.fecha >= @Desde AND bm.fecha < @Hasta)
+                  OR EXISTS (
+                      SELECT 1 FROM dbo.vt_vitacora ve WITH (NOLOCK)
+                      WHERE (ve.vit_detalle = CONCAT('Apertura de consulta Orden #', o.ordenAten_id)
+                             OR ve.vit_detalle LIKE CONCAT('Orden devuelta a espera Orden #', o.ordenAten_id, '%'))
+                        AND ve.vit_idFechaMod >= @Desde AND ve.vit_idFechaMod < @Hasta
+                  )
               )
               AND ISNULL(o.ordenAten_estado, 'A') <> 'I'
               AND (o.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})
@@ -672,7 +699,10 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
                    OR finTri.IdUsuario = @IdMedico
                    OR fm.med_iduser = @IdMedico
                    OR fm.med_idmodifica = @IdMedico
-                   OR o.ordenAten_IdUsuario = @IdMedico)
+                   OR o.ordenAten_IdUsuario = @IdMedico
+                   OR cita.IdUsuarioCreoCita = @IdMedico
+                   OR hosp.IdUsuarioIngresoHosp = @IdMedico
+                   OR alta.IdUsuarioAlta = @IdMedico)
             ORDER BY o.ordenAten_id DESC;";
 
         var rows = (await _db.QueryAsync<OrdenTiempoRaw>(sqlOrdenes, new
@@ -713,14 +743,15 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
                 ISNULL(NULLIF(RTRIM(o.ordenAten_estado), ''), 'A') AS EstadoOrden
             FROM dbo.qvt_Protocolo qp WITH (NOLOCK)
             FULL OUTER JOIN dbo.qvt_calendario_cirugias cal WITH (NOLOCK)
-                ON cal.sec = qp.id_cirugia AND cal.id_orden = qp.idOrden AND ISNULL(cal.estado, 'A') <> 'E'
+                ON cal.sec = qp.id_cirugia AND cal.id_orden = qp.idOrden AND ISNULL(cal.estado, 'A') NOT IN ('E', 'I', 'C')
             LEFT JOIN dbo.vt_ordenAtencion o WITH (NOLOCK)
                 ON o.ordenAten_id = COALESCE(NULLIF(qp.idOrden, 0), cal.id_orden)
             LEFT JOIN dbo.vt_pacientes p WITH (NOLOCK)
                 ON p.mas_nhcl = COALESCE(NULLIF(qp.nhcl, 0), cal.nhcl, o.ordenAten_nhcl)
             LEFT JOIN dbo.vt_localidades loc WITH (NOLOCK)
                 ON loc.loc_id = COALESCE(o.ordenAten_idlocalidad, cal.localidad)
-            WHERE (qp.id IS NOT NULL OR (cal.sec IS NOT NULL AND ISNULL(cal.estado, 'A') <> 'E'))
+            WHERE (qp.id IS NOT NULL OR (cal.sec IS NOT NULL AND ISNULL(cal.estado, 'A') NOT IN ('E', 'I', 'C')))
+              AND (o.ordenAten_id IS NULL OR ISNULL(o.ordenAten_estado, 'A') <> 'I')
               AND COALESCE(qp.fechaInicioReal, qp.fecha, cal.fechacirugia, o.ordenAten_fecha) >= @Desde
               AND COALESCE(qp.fechaInicioReal, qp.fecha, cal.fechacirugia, o.ordenAten_fecha) < @Hasta
               AND (o.idEmpresa IN ({AlcanceEmpresaClinica.Empresa})
@@ -860,7 +891,8 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
             var devolucionesOrden = eventosOrden.Where(e => e.Tipo == "Devuelta a espera").ToList();
             var vecesDevuelta = devolucionesOrden.Count;
 
-            // Fin real de consulta con compensación histórica de +3h (GETDATE() UTC-8 vs UTC-5)
+            // Fin real de triaje y consulta con compensación histórica de +3h (GETDATE() UTC-8 vs UTC-5)
+            var finTriajeEfectivo = CompensarFechaRelativa(r.InicioTriaje, r.FinTriaje);
             var finConsultaEfectivo = ResolverFinConsultaConCompensacion(r);
             bool sinMarcaApertura = !r.EsProcedimiento && !r.InicioConsulta.HasValue && r.MedFecha.HasValue;
             DateTime? inicioConsultaEfectivo = r.InicioConsulta;
@@ -927,7 +959,7 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
             }
 
             // Construir etapas del flujo general (compatibilidad completa)
-            var etapas = ConstruirEtapas(r, finConsultaEfectivo, ahora);
+            var etapas = ConstruirEtapas(r, finTriajeEfectivo, finConsultaEfectivo, ahora);
             var finOrden = r.FechaFinOrden ?? (enCurso ? ahora : (etapas.LastOrDefault()?.Fin ?? r.FechaCreacion));
             var tiempoTotal = r.FechaCreacion.HasValue && finOrden.HasValue && finOrden.Value >= r.FechaCreacion.Value
                 ? finOrden.Value - r.FechaCreacion.Value
@@ -1009,7 +1041,7 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
                     duracion = finEfectivo - inicioConsultaEfectivo.Value;
                 }
 
-                var inicioEspera = r.FinTriaje ?? r.FechaCreacion;
+                var inicioEspera = finTriajeEfectivo ?? r.FechaCreacion;
                 var espera = inicioEspera.HasValue && inicioConsultaEfectivo.Value >= inicioEspera.Value
                     ? inicioConsultaEfectivo.Value - inicioEspera.Value
                     : TimeSpan.Zero;
@@ -1083,7 +1115,7 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
             if (r.EsProcedimiento)
             {
                 var iniProc = r.FechaTomadoProc ?? r.InicioTriaje;
-                var finProc = r.FinTriaje ?? (r.EstadoOrden == "T" ? r.FechaFinOrden : null);
+                var finProc = finTriajeEfectivo ?? (r.EstadoOrden == "T" ? CompensarFechaRelativa(iniProc, r.FechaFinOrden) : null);
                 var durProc = iniProc.HasValue && (finProc ?? (enCurso ? ahora : (DateTime?)null)) is DateTime fp && fp >= iniProc.Value
                     ? fp - iniProc.Value
                     : TimeSpan.Zero;
@@ -1166,25 +1198,43 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
             }
             if (string.IsNullOrWhiteSpace(nomCirujano)) nomCirujano = "Sin asignar";
 
-            DateTime? inicio = c.FechaInicioReal ?? ParsearFechaHora(c.FechaCirugia, c.HoraInicio);
-            DateTime? fin = c.FechaFinReal ?? ParsearFechaHora(c.FechaCirugia, c.HoraFin);
-            TimeSpan duracion = TimeSpan.Zero;
-            if (inicio.HasValue && fin.HasValue)
+            bool soloProgramada = c.IdProtocolo == 0 && !c.FechaInicioReal.HasValue && !c.FechaFinReal.HasValue;
+            DateTime? inicioProg = ParsearFechaHora(c.FechaCirugia, c.HoraInicio);
+            DateTime? finProg = ParsearFechaHora(c.FechaCirugia, c.HoraFin);
+            TimeSpan duracionProgramada = TimeSpan.Zero;
+            if (inicioProg.HasValue && finProg.HasValue)
             {
-                // Manejar cirugías que cruzan medianoche
-                var fAdj = fin.Value < inicio.Value && c.FechaFinReal is null ? fin.Value.AddDays(1) : fin.Value;
-                if (fAdj >= inicio.Value) duracion = fAdj - inicio.Value;
-            }
-            else if (c.DuracionMinutos > 0)
-            {
-                duracion = TimeSpan.FromMinutes(c.DuracionMinutos);
-            }
-            else if (inicio.HasValue && !string.Equals(c.EstadoOrden, "T", StringComparison.OrdinalIgnoreCase))
-            {
-                duracion = ahora > inicio.Value ? ahora - inicio.Value : TimeSpan.Zero;
+                var fProgAdj = finProg.Value < inicioProg.Value ? finProg.Value.AddDays(1) : finProg.Value;
+                if (fProgAdj > inicioProg.Value) duracionProgramada = fProgAdj - inicioProg.Value;
             }
 
-            bool enCursoCir = inicio.HasValue && !fin.HasValue && !string.Equals(c.EstadoOrden, "T", StringComparison.OrdinalIgnoreCase);
+            DateTime? inicio = c.FechaInicioReal ?? inicioProg;
+            DateTime? fin = c.FechaFinReal ?? finProg;
+            TimeSpan duracion = TimeSpan.Zero;
+            bool enCursoCir = false;
+            string estadoCirugia = "Programada";
+
+            if (!soloProgramada)
+            {
+                if (inicio.HasValue && fin.HasValue)
+                {
+                    // Manejar cirugías que cruzan medianoche
+                    var fAdj = fin.Value < inicio.Value && c.FechaFinReal is null ? fin.Value.AddDays(1) : fin.Value;
+                    if (fAdj >= inicio.Value) duracion = fAdj - inicio.Value;
+                }
+                else if (c.DuracionMinutos > 0)
+                {
+                    duracion = TimeSpan.FromMinutes(c.DuracionMinutos);
+                }
+                else if (inicio.HasValue && !string.Equals(c.EstadoOrden, "T", StringComparison.OrdinalIgnoreCase))
+                {
+                    duracion = ahora > inicio.Value ? ahora - inicio.Value : TimeSpan.Zero;
+                }
+
+                enCursoCir = inicio.HasValue && !fin.HasValue && !string.Equals(c.EstadoOrden, "T", StringComparison.OrdinalIgnoreCase);
+                estadoCirugia = enCursoCir ? "En curso" : "Realizada";
+            }
+
             bool iniDistinto = idCirujano > 0 && c.IdUsuarioInicio > 0 && c.IdUsuarioInicio != idCirujano;
             bool finDistinto = idCirujano > 0 && c.IdUsuarioFin > 0 && c.IdUsuarioFin != idCirujano;
             bool intervCir = iniDistinto || finDistinto;
@@ -1228,9 +1278,12 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
                 Fin = fin,
                 Duracion = duracion,
                 EnCurso = enCursoCir,
-                EsAtipica = duracion > TimeSpan.FromHours(8),
+                EsAtipica = !soloProgramada && duracion > TimeSpan.FromHours(8),
                 IntervenidaPorTercero = intervCir,
-                DetalleAutoria = detCir
+                DetalleAutoria = detCir,
+                EstadoCirugia = estadoCirugia,
+                SoloProgramada = soloProgramada,
+                DuracionProgramada = duracionProgramada
             });
 
             if (intervCir)
@@ -1255,7 +1308,168 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
             }
         }
 
-        // 7. Construir resumen extenso por profesional (médicos, auxiliares y admins con actividad)
+        // 6b. Cargar tiempos y responsables de Peluquería desde eventos reales (si existe la tabla)
+        var pelItems = new List<PeluqueriaTiempoOrdenDto>();
+        try
+        {
+            if (await _db.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID('dbo.vt_peluqueria_orden', 'U') IS NOT NULL THEN 1 ELSE 0 END") == 1)
+            {
+                var pelRows = (await _db.QueryAsync<(int IdOrden, long FolioEmpresa, string Mascota, string Propietario, string Localidad, int IdResp, string Responsable, int IdUsuarioInicio, int IdUsuarioFinalizo, string Estado, DateTime FechaCreacion, DateTime? FechaInicio, DateTime? FechaPreparando, DateTime? FechaEnServicio, DateTime? FechaInicioBano, DateTime? FechaInicioCorte, DateTime? FechaListoRetiro, DateTime? FechaEntrega, decimal Total, bool Facturado, int VecesDevuelta)>(
+                    $"""
+                    SELECT
+                        o.IdOrden, o.FolioEmpresa,
+                        RTRIM(ISNULL(o.MascotaNombre, '')) AS Mascota,
+                        RTRIM(ISNULL(o.ClienteNombre, '')) AS Propietario,
+                        RTRIM(ISNULL(l.loc_descripcion, '')) AS Localidad,
+                        ISNULL(o.IdResponsableAsignado, 0) AS IdResp,
+                        RTRIM(ISNULL(u.user_nombre, 'Sin asignar')) AS Responsable,
+                        ISNULL(o.IdUsuarioInicio, 0) AS IdUsuarioInicio,
+                        ISNULL(o.IdUsuarioFinalizo, 0) AS IdUsuarioFinalizo,
+                        o.Estado, o.FechaCreacion, o.FechaInicio,
+                        o.FechaPreparando, o.FechaEnServicio, o.FechaInicioBano, o.FechaInicioCorte,
+                        o.FechaListoRetiro, o.FechaEntrega, o.Total, o.Facturado,
+                        (SELECT COUNT(*) FROM dbo.vt_peluqueria_evento ev WITH (NOLOCK) WHERE ev.IdOrden = o.IdOrden AND ev.TipoEvento = 'DEVUELTA_ESPERA') AS VecesDevuelta
+                    FROM dbo.vt_peluqueria_orden o WITH (NOLOCK)
+                    LEFT JOIN dbo.vt_localidades l WITH (NOLOCK) ON CAST(l.loc_id AS int) = o.IdLocalidad
+                    LEFT JOIN dbo.vt_usuarios u WITH (NOLOCK) ON u.user_numero = o.IdResponsableAsignado
+                    WHERE o.IdEmpresa IN ({AlcanceEmpresaClinica.Empresa})
+                      AND o.Estado <> 'CANCELADO'
+                      AND o.FechaCreacion >= @Desde AND o.FechaCreacion < DATEADD(day, 1, @Hasta)
+                      AND (@IdLocalidad = 0 OR o.IdLocalidad = @IdLocalidad)
+                      AND (@IdMedico = 0 OR ISNULL(o.IdResponsableAsignado, 0) = @IdMedico OR ISNULL(o.IdUsuarioInicio, 0) = @IdMedico OR ISNULL(o.IdUsuarioFinalizo, 0) = @IdMedico)
+                    ORDER BY o.FechaCreacion DESC;
+                    """,
+                    new { UsuarioEmpresa = _session.IdUser, Desde = desde.Date, Hasta = hasta.Date, IdLocalidad = idLocalidad ?? 0, IdMedico = idMedico ?? 0 })).ToList();
+
+                var eventosPelPorOrden = new Dictionary<int, List<(int IdOrden, string TipoEvento, string EstadoAnterior, string EstadoNuevo, DateTime FechaEvento)>>();
+                if (pelRows.Count > 0 && await _db.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID('dbo.vt_peluqueria_evento', 'U') IS NOT NULL THEN 1 ELSE 0 END") == 1)
+                {
+                    var idsPel = pelRows.Select(x => x.IdOrden).ToArray();
+                    var evsPel = await _db.QueryAsync<(int IdOrden, string TipoEvento, string EstadoAnterior, string EstadoNuevo, DateTime FechaEvento)>(
+                        """
+                        SELECT IdOrden,
+                               ISNULL(TipoEvento, '') AS TipoEvento,
+                               ISNULL(EstadoAnterior, '') AS EstadoAnterior,
+                               ISNULL(EstadoNuevo, '') AS EstadoNuevo,
+                               FechaEvento
+                        FROM dbo.vt_peluqueria_evento WITH (NOLOCK)
+                        WHERE IdOrden IN @Ids
+                        ORDER BY IdOrden, FechaEvento ASC, IdEvento ASC;
+                        """,
+                        new { Ids = idsPel });
+                    foreach (var ev in evsPel)
+                    {
+                        if (!eventosPelPorOrden.TryGetValue(ev.IdOrden, out var listEv))
+                        {
+                            listEv = [];
+                            eventosPelPorOrden[ev.IdOrden] = listEv;
+                        }
+                        listEv.Add(ev);
+                    }
+                }
+
+                pelItems = pelRows.Select(r =>
+                {
+                    var estadoNorm = PeluqueriaService.NormalizarEstadoOrden(r.Estado);
+                    bool enCursoPel = estadoNorm is "EN_ESPERA" or "PREPARANDO" or "EN_SERVICIO";
+                    TimeSpan espera = TimeSpan.Zero;
+                    TimeSpan preparacion = TimeSpan.Zero;
+                    TimeSpan enServicio = TimeSpan.Zero;
+
+                    void AcumularEtapa(string est, TimeSpan delta)
+                    {
+                        if (delta <= TimeSpan.Zero) return;
+                        switch (PeluqueriaService.NormalizarEstadoOrden(est))
+                        {
+                            case "EN_ESPERA": espera += delta; break;
+                            case "PREPARANDO": preparacion += delta; break;
+                            case "EN_SERVICIO": enServicio += delta; break;
+                        }
+                    }
+
+                    var transiciones = eventosPelPorOrden.TryGetValue(r.IdOrden, out var listaEvs)
+                        ? listaEvs.Where(e => e.TipoEvento is "CAMBIO_ESTADO" or "DEVUELTA_ESPERA").ToList()
+                        : [];
+
+                    if (transiciones.Count > 0)
+                    {
+                        var estadoActual = "EN_ESPERA";
+                        var marcaActual = r.FechaCreacion;
+                        foreach (var ev in transiciones)
+                        {
+                            var delta = ev.FechaEvento > marcaActual ? ev.FechaEvento - marcaActual : TimeSpan.Zero;
+                            AcumularEtapa(estadoActual, delta);
+                            estadoActual = PeluqueriaService.NormalizarEstadoOrden(ev.EstadoNuevo);
+                            if (ev.FechaEvento > marcaActual) marcaActual = ev.FechaEvento;
+                        }
+                        if (enCursoPel && ahora > marcaActual)
+                            AcumularEtapa(estadoActual, ahora - marcaActual);
+                    }
+                    else
+                    {
+                        var finTrabajo = r.FechaListoRetiro ?? r.FechaEntrega;
+                        var iniServ = r.FechaEnServicio ?? r.FechaInicioBano ?? r.FechaInicioCorte;
+                        var iniTrabajo = r.FechaInicio ?? r.FechaPreparando ?? iniServ;
+                        if (iniTrabajo.HasValue && iniTrabajo.Value > r.FechaCreacion)
+                            espera = iniTrabajo.Value - r.FechaCreacion;
+                        else if (enCursoPel && estadoNorm == "EN_ESPERA" && ahora > r.FechaCreacion)
+                            espera = ahora - r.FechaCreacion;
+
+                        if (r.FechaPreparando.HasValue)
+                        {
+                            var fPrep = iniServ ?? finTrabajo ?? (enCursoPel && estadoNorm == "PREPARANDO" ? ahora : (DateTime?)null);
+                            if (fPrep.HasValue && fPrep.Value > r.FechaPreparando.Value)
+                                preparacion = fPrep.Value - r.FechaPreparando.Value;
+                        }
+                        if (iniServ.HasValue)
+                        {
+                            var fServ = finTrabajo ?? (enCursoPel && estadoNorm == "EN_SERVICIO" ? ahora : (DateTime?)null);
+                            if (fServ.HasValue && fServ.Value > iniServ.Value)
+                                enServicio = fServ.Value - iniServ.Value;
+                        }
+                    }
+
+                    var totalAtencion = preparacion + enServicio;
+                    if (totalAtencion == TimeSpan.Zero && !enCursoPel)
+                    {
+                        var finTrabajoFb = r.FechaListoRetiro ?? r.FechaEntrega;
+                        var iniTrabajoFb = r.FechaInicio ?? r.FechaPreparando ?? r.FechaEnServicio ?? r.FechaInicioBano ?? r.FechaInicioCorte;
+                        if (iniTrabajoFb.HasValue && finTrabajoFb.HasValue && finTrabajoFb.Value > iniTrabajoFb.Value)
+                            totalAtencion = finTrabajoFb.Value - iniTrabajoFb.Value;
+                    }
+
+                    var idAtendio = r.IdUsuarioInicio > 0 ? r.IdUsuarioInicio : r.IdUsuarioFinalizo;
+                    var nomAtendio = idAtendio > 0 ? NombreUsuario(idAtendio) : string.Empty;
+
+                    return new PeluqueriaTiempoOrdenDto
+                    {
+                        IdOrden = r.IdOrden,
+                        FolioEmpresa = r.FolioEmpresa,
+                        Mascota = r.Mascota,
+                        Propietario = r.Propietario,
+                        Localidad = r.Localidad,
+                        IdResponsable = r.IdResp,
+                        Responsable = string.IsNullOrWhiteSpace(r.Responsable) ? "Sin asignar" : r.Responsable,
+                        IdUsuarioAtendio = idAtendio,
+                        UsuarioAtendio = nomAtendio,
+                        Estado = r.Estado,
+                        EnCurso = enCursoPel,
+                        FechaCreacion = r.FechaCreacion,
+                        TiempoEspera = espera,
+                        TiempoPreparacion = preparacion,
+                        TiempoEnServicio = enServicio,
+                        TiempoTotal = totalAtencion,
+                        TiempoTotalConEspera = espera + preparacion + enServicio,
+                        VecesDevuelta = r.VecesDevuelta,
+                        Total = r.Total,
+                        Facturado = r.Facturado
+                    };
+                }).ToList();
+            }
+        }
+        catch { }
+
+        // 7. Construir resumen extenso por profesional (médicos, auxiliares, peluqueros y admins con actividad)
         var todosEventosLista = eventosPorOrden.Values.SelectMany(x => x).ToList();
         var idsActivos = new HashSet<int>();
         foreach (var o in rows)
@@ -1281,6 +1495,11 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
             if (c.IdUsuarioInicio > 0) idsActivos.Add(c.IdUsuarioInicio);
             if (c.IdUsuarioFin > 0) idsActivos.Add(c.IdUsuarioFin);
         }
+        foreach (var pel in pelItems)
+        {
+            if (pel.IdResponsable > 0) idsActivos.Add(pel.IdResponsable);
+            if (pel.IdUsuarioAtendio > 0) idsActivos.Add(pel.IdUsuarioAtendio);
+        }
         foreach (var ev in todosEventosLista)
         {
             if (ev.IdUsuario > 0) idsActivos.Add(ev.IdUsuario);
@@ -1303,7 +1522,7 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
             var anamEjecutadasSinAtipicas = anamEjecutadas.Where(a => !a.EsAtipica).ToList();
 
             var cirPrincipal = detalleCirugias.Where(c => c.IdCirujanoPrincipal == idUser).ToList();
-            var cirTiempos = cirPrincipal.Where(c => c.Duracion > TimeSpan.Zero).Select(c => c.Duracion).ToList();
+            var cirTiempos = cirPrincipal.Where(c => !c.SoloProgramada && c.Duracion > TimeSpan.Zero).Select(c => c.Duracion).ToList();
             var cirAnest = detalleCirugias.Count(c => c.IdAnestesiologo == idUser);
             var cirInterv = cirPrincipal.Count(c => c.IntervenidaPorTercero);
 
@@ -1314,9 +1533,32 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
             }).ToList();
             var procsTiempos = procsAtendidos.Where(p => p.Duracion > TimeSpan.Zero).Select(p => p.Duracion).ToList();
 
-            var triajes = rows.Where(r => !r.EsProcedimiento && r.InicioTriaje.HasValue && r.FinTriaje.HasValue && r.FinTriaje.Value >= r.InicioTriaje.Value &&
-                (r.IdUsuarioCerroTriaje == idUser || (r.IdUsuarioCerroTriaje == 0 && r.IdUsuarioAbrioTriaje == idUser))).ToList();
-            var triajeTiempos = triajes.Select(t => t.FinTriaje!.Value - t.InicioTriaje!.Value).ToList();
+            var triajesOrdenes = rows.Where(r =>
+            {
+                if (r.EsProcedimiento) return false;
+                var finTri = CompensarFechaRelativa(r.InicioTriaje, r.FinTriaje);
+                bool usuarioMatch = r.IdUsuarioCerroTriaje == idUser || (r.IdUsuarioCerroTriaje == 0 && r.IdUsuarioAbrioTriaje == idUser);
+                return usuarioMatch && finTri.HasValue;
+            }).ToList();
+            var triajeTiempos = triajesOrdenes
+                .Select(t =>
+                {
+                    var finTri = CompensarFechaRelativa(t.InicioTriaje, t.FinTriaje);
+                    return t.InicioTriaje.HasValue && finTri.HasValue && finTri.Value >= t.InicioTriaje.Value
+                        ? finTri.Value - t.InicioTriaje.Value
+                        : TimeSpan.Zero;
+                })
+                .Where(d => d > TimeSpan.Zero)
+                .ToList();
+            var triajesEnCurso = rows.Count(r =>
+            {
+                if (r.EsProcedimiento || !r.InicioTriaje.HasValue) return false;
+                var finTri = CompensarFechaRelativa(r.InicioTriaje, r.FinTriaje);
+                return !finTri.HasValue && !string.Equals(r.EstadoOrden, "T", StringComparison.OrdinalIgnoreCase) && r.IdUsuarioAbrioTriaje == idUser;
+            });
+
+            var pelUser = pelItems.Where(p => p.IdResponsable == idUser || p.IdUsuarioAtendio == idUser).ToList();
+            var pelTiempos = pelUser.Where(p => p.TiempoTotal > TimeSpan.Zero).Select(p => p.TiempoTotal).ToList();
 
             var citasCreadas = citasPorUsuario.TryGetValue(idUser, out var cc) ? cc : 0;
             var ordenesCreadas = rows.Count(r => r.IdUsuarioCreoOrden == idUser);
@@ -1324,8 +1566,8 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
             var vecesAbrio = Math.Max(aperturasBit, anamEjecutadas.Count);
             var vecesDevolvio = devolucionesGlobales.Count(d => d.IdUsuario == idUser);
 
-            // Omitir usuarios sin ninguna actividad clínica ni administrativa
-            if (anamAsignadas.Count == 0 && anamEjecutadas.Count == 0 && cirPrincipal.Count == 0 && cirAnest == 0 && procsAtendidos.Count == 0 && triajes.Count == 0 && citasCreadas == 0 && ordenesCreadas == 0 && vecesDevolvio == 0)
+            // Omitir usuarios sin ninguna actividad clínica, de peluquería ni administrativa
+            if (anamAsignadas.Count == 0 && anamEjecutadas.Count == 0 && cirPrincipal.Count == 0 && cirAnest == 0 && procsAtendidos.Count == 0 && triajesOrdenes.Count == 0 && triajesEnCurso == 0 && pelUser.Count == 0 && citasCreadas == 0 && ordenesCreadas == 0 && vecesDevolvio == 0)
                 continue;
 
             var tiemposPropios = anamPropias.Select(a => a.DuracionReal).Where(d => d > TimeSpan.Zero).ToList();
@@ -1371,15 +1613,18 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
                 TiempoTotalQuirofano = TimeSpan.FromTicks(cirTiempos.Sum(t => t.Ticks)),
                 ProcedimientosAtendidos = procsAtendidos.Count,
                 PromedioProcedimiento = Promedio(procsTiempos),
-                TriajesRealizados = triajes.Count,
+                TriajesRealizados = triajesOrdenes.Count,
+                TriajesEnCurso = triajesEnCurso,
                 PromedioTriaje = Promedio(triajeTiempos),
+                PeluqueriasAtendidas = pelUser.Count,
+                PromedioPeluqueria = Promedio(pelTiempos),
                 CitasCreadas = citasCreadas,
                 OrdenesCreadas = ordenesCreadas
             });
         }
 
         rendimientoMedicos = rendimientoMedicos
-            .OrderByDescending(x => x.AnamnesisEjecutadas + x.CirugiasComoPrincipal + x.ProcedimientosAtendidos + x.VecesDevolvioAEspera)
+            .OrderByDescending(x => x.AnamnesisEjecutadas + x.CirugiasComoPrincipal + x.ProcedimientosAtendidos + x.TriajesRealizados + x.PeluqueriasAtendidas + x.VecesDevolvioAEspera)
             .ThenBy(x => x.Profesional)
             .ToList();
 
@@ -1398,85 +1643,47 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
         resultado.TotalDevolucionesAEspera = devolucionesGlobales.Count;
         resultado.RendimientoMedicos = rendimientoMedicos;
 
-        var todasPropias = detalleAnamnesis.Where(a => a.TipoAutoria == "Propia" && !a.EsAtipica && a.DuracionReal > TimeSpan.Zero).Select(a => a.DuracionReal).ToList();
-        resultado.PromedioGlobalAnamnesisPropia = Promedio(todasPropias);
-        resultado.MedianaGlobalAnamnesisPropia = Mediana(todasPropias);
+        var todasPropiasConAtip = detalleAnamnesis.Where(a => a.TipoAutoria == "Propia" && a.DuracionReal > TimeSpan.Zero).Select(a => a.DuracionReal).ToList();
+        var todasPropiasSinAtip = detalleAnamnesis.Where(a => a.TipoAutoria == "Propia" && !a.EsAtipica && a.DuracionReal > TimeSpan.Zero).Select(a => a.DuracionReal).ToList();
+        var todasAtendidasConAtip = detalleAnamnesis.Where(a => a.DuracionReal > TimeSpan.Zero).Select(a => a.DuracionReal).ToList();
+        var todasAtendidasSinAtip = detalleAnamnesis.Where(a => !a.EsAtipica && a.DuracionReal > TimeSpan.Zero).Select(a => a.DuracionReal).ToList();
+
+        resultado.TotalAnamnesisAtendidas = detalleAnamnesis.Count;
+        resultado.TotalAnamnesisPropias = detalleAnamnesis.Count(a => a.TipoAutoria == "Propia");
+        resultado.TotalAnamnesisPorTerceros = detalleAnamnesis.Count(a => a.TipoAutoria is "AbiertaPorTercero" or "CerradaPorTercero" or "AtendidaPorTercero");
+        resultado.PromedioGlobalAnamnesis = Promedio(todasAtendidasSinAtip);
+        resultado.MedianaGlobalAnamnesis = Mediana(todasAtendidasSinAtip);
+        resultado.PromedioGlobalAnamnesisConAtipicas = Promedio(todasAtendidasConAtip);
+        resultado.MedianaGlobalAnamnesisConAtipicas = Mediana(todasAtendidasConAtip);
+        resultado.PromedioGlobalAnamnesisPropia = Promedio(todasPropiasSinAtip);
+        resultado.PromedioGlobalAnamnesisPropiaConAtipicas = Promedio(todasPropiasConAtip);
+        resultado.MedianaGlobalAnamnesisPropia = Mediana(todasPropiasSinAtip);
+
         resultado.TotalCirugiasIndividuales = detalleCirugias.Count;
-        resultado.PromedioGlobalCirugia = Promedio(detalleCirugias.Where(c => c.Duracion > TimeSpan.Zero).Select(c => c.Duracion));
+        resultado.TotalCirugiasRealizadas = detalleCirugias.Count(c => !c.SoloProgramada);
+        resultado.TotalCirugiasProgramadas = detalleCirugias.Count(c => c.SoloProgramada);
+        resultado.PromedioGlobalCirugia = Promedio(detalleCirugias.Where(c => !c.SoloProgramada && c.Duracion > TimeSpan.Zero).Select(c => c.Duracion));
         resultado.TotalProcedimientos = detalleProcedimientos.Count;
         resultado.TotalIntervencionesTerceros = intervenciones.Count;
 
-        // 8b. Tiempos y rendimiento de Peluquería (si existe la tabla)
-        try
-        {
-            if (await _db.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID('dbo.vt_peluqueria_orden', 'U') IS NOT NULL THEN 1 ELSE 0 END") == 1)
+        // 8b. Resumen de Peluquería
+        resultado.OrdenesPeluqueria = pelItems;
+        resultado.PromedioEsperaPeluqueria = Promedio(pelItems.Select(x => x.TiempoEspera).Where(t => t > TimeSpan.Zero));
+        resultado.PromedioPreparacionPeluqueria = Promedio(pelItems.Select(x => x.TiempoPreparacion).Where(t => t > TimeSpan.Zero));
+        resultado.PromedioServicioPeluqueria = Promedio(pelItems.Select(x => x.TiempoEnServicio).Where(t => t > TimeSpan.Zero));
+        resultado.PromedioTotalPeluqueria = Promedio(pelItems.Select(x => x.TiempoTotal).Where(t => t > TimeSpan.Zero));
+        resultado.RendimientoPeluqueria = pelItems
+            .GroupBy(x => string.IsNullOrWhiteSpace(x.Responsable) ? "Sin asignar" : x.Responsable)
+            .Select(g => new PeluqueriaRendimientoProfesionalDto
             {
-                var pelRows = (await _db.QueryAsync<(int IdOrden, long FolioEmpresa, string Mascota, string Propietario, string Localidad, int IdResp, string Responsable, string Estado, DateTime FechaCreacion, DateTime? FechaInicio, DateTime? FechaPreparando, DateTime? FechaEnServicio, DateTime? FechaInicioBano, DateTime? FechaInicioCorte, DateTime? FechaListoRetiro, DateTime? FechaEntrega, decimal Total, bool Facturado, int VecesDevuelta)>(
-                    $"""
-                    SELECT
-                        o.IdOrden, o.FolioEmpresa,
-                        RTRIM(ISNULL(o.MascotaNombre, '')) AS Mascota,
-                        RTRIM(ISNULL(o.ClienteNombre, '')) AS Propietario,
-                        RTRIM(ISNULL(l.loc_descripcion, '')) AS Localidad,
-                        ISNULL(o.IdResponsableAsignado, 0) AS IdResp,
-                        RTRIM(ISNULL(u.user_nombre, 'Sin asignar')) AS Responsable,
-                        o.Estado, o.FechaCreacion, o.FechaInicio,
-                        o.FechaPreparando, o.FechaEnServicio, o.FechaInicioBano, o.FechaInicioCorte,
-                        o.FechaListoRetiro, o.FechaEntrega, o.Total, o.Facturado,
-                        (SELECT COUNT(*) FROM dbo.vt_peluqueria_evento ev WITH (NOLOCK) WHERE ev.IdOrden = o.IdOrden AND ev.TipoEvento = 'DEVUELTA_ESPERA') AS VecesDevuelta
-                    FROM dbo.vt_peluqueria_orden o WITH (NOLOCK)
-                    LEFT JOIN dbo.vt_localidades l WITH (NOLOCK) ON CAST(l.loc_id AS int) = o.IdLocalidad
-                    LEFT JOIN dbo.vt_usuarios u WITH (NOLOCK) ON u.user_numero = o.IdResponsableAsignado
-                    WHERE o.IdEmpresa IN ({AlcanceEmpresaClinica.Empresa})
-                      AND o.FechaCreacion >= @Desde AND o.FechaCreacion < DATEADD(day, 1, @Hasta)
-                      AND (@IdLocalidad = 0 OR o.IdLocalidad = @IdLocalidad)
-                      AND (@IdMedico = 0 OR ISNULL(o.IdResponsableAsignado, 0) = @IdMedico OR ISNULL(o.IdUsuarioInicio, 0) = @IdMedico)
-                    ORDER BY o.FechaCreacion DESC;
-                    """,
-                    new { UsuarioEmpresa = _session.IdUser, Desde = desde.Date, Hasta = hasta.Date, IdLocalidad = idLocalidad ?? 0, IdMedico = idMedico ?? 0 })).ToList();
-
-                var pelItems = pelRows.Select(r =>
-                {
-                    var finTrabajo = r.FechaListoRetiro ?? r.FechaEntrega;
-                    var iniServ = r.FechaEnServicio ?? r.FechaInicioBano ?? r.FechaInicioCorte;
-                    var iniTrabajo = r.FechaInicio ?? r.FechaPreparando ?? iniServ;
-                    var espera = iniTrabajo.HasValue && iniTrabajo > r.FechaCreacion ? iniTrabajo.Value - r.FechaCreacion : TimeSpan.Zero;
-                    var preparacion = r.FechaPreparando.HasValue && (iniServ ?? finTrabajo) is DateTime fPrep && fPrep > r.FechaPreparando
-                        ? fPrep - r.FechaPreparando.Value : TimeSpan.Zero;
-                    var enServicio = iniServ.HasValue && finTrabajo is DateTime fServ && fServ > iniServ
-                        ? fServ - iniServ.Value : TimeSpan.Zero;
-                    var total = iniTrabajo.HasValue && finTrabajo.HasValue && finTrabajo > iniTrabajo
-                        ? finTrabajo.Value - iniTrabajo.Value : TimeSpan.Zero;
-                    return new PeluqueriaTiempoOrdenDto
-                    {
-                        IdOrden = r.IdOrden, FolioEmpresa = r.FolioEmpresa, Mascota = r.Mascota,
-                        Propietario = r.Propietario, Localidad = r.Localidad, Responsable = r.Responsable,
-                        Estado = r.Estado, FechaCreacion = r.FechaCreacion,
-                        TiempoEspera = espera, TiempoPreparacion = preparacion, TiempoEnServicio = enServicio, TiempoTotal = total,
-                        VecesDevuelta = r.VecesDevuelta, Total = r.Total, Facturado = r.Facturado
-                    };
-                }).ToList();
-
-                resultado.OrdenesPeluqueria = pelItems;
-                resultado.PromedioEsperaPeluqueria = Promedio(pelItems.Select(x => x.TiempoEspera).Where(t => t > TimeSpan.Zero));
-                resultado.PromedioPreparacionPeluqueria = Promedio(pelItems.Select(x => x.TiempoPreparacion).Where(t => t > TimeSpan.Zero));
-                resultado.PromedioServicioPeluqueria = Promedio(pelItems.Select(x => x.TiempoEnServicio).Where(t => t > TimeSpan.Zero));
-                resultado.PromedioTotalPeluqueria = Promedio(pelItems.Select(x => x.TiempoTotal).Where(t => t > TimeSpan.Zero));
-                resultado.RendimientoPeluqueria = pelItems
-                    .GroupBy(x => string.IsNullOrWhiteSpace(x.Responsable) ? "Sin asignar" : x.Responsable)
-                    .Select(g => new PeluqueriaRendimientoProfesionalDto
-                    {
-                        Profesional = g.Key,
-                        Ordenes = g.Count(),
-                        Finalizadas = g.Count(x => x.Estado is "LISTO_RETIRO" or "ENTREGADO"),
-                        PromedioTotal = Promedio(g.Select(x => x.TiempoTotal).Where(t => t > TimeSpan.Zero)),
-                        VecesDevuelta = g.Sum(x => x.VecesDevuelta),
-                        MontoTotal = g.Sum(x => x.Total)
-                    })
-                    .OrderByDescending(x => x.Ordenes).ToList();
-            }
-        }
-        catch { }
+                Profesional = g.Key,
+                Ordenes = g.Count(),
+                Finalizadas = g.Count(x => x.Estado is "LISTO_RETIRO" or "ENTREGADO"),
+                PromedioTotal = Promedio(g.Select(x => x.TiempoTotal).Where(t => t > TimeSpan.Zero)),
+                VecesDevuelta = g.Sum(x => x.VecesDevuelta),
+                MontoTotal = g.Sum(x => x.Total)
+            })
+            .OrderByDescending(x => x.Ordenes).ToList();
 
         var todasEtapas = ordenes.SelectMany(o => o.Etapas).Where(e => e.Duracion > TimeSpan.Zero).ToList();
         var totalAcumuladoTicks = todasEtapas.Sum(e => e.Duracion.Ticks);
@@ -1580,22 +1787,25 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
         return resultado;
     }
 
+    private static DateTime? CompensarFechaRelativa(DateTime? referencia, DateTime? candidato)
+    {
+        if (!candidato.HasValue) return null;
+        if (referencia.HasValue)
+        {
+            var diffMin = (candidato.Value - referencia.Value).TotalMinutes;
+            if (diffMin >= -190 && diffMin <= -1)
+                return candidato.Value.AddHours(3);
+        }
+        return candidato.Value;
+    }
+
     private static DateTime? ResolverFinConsultaConCompensacion(OrdenTiempoRaw r)
     {
         if (r.FinConsultaMarca.HasValue) return r.FinConsultaMarca.Value;
 
         // Fallback para órdenes históricas: detectar desfase de GETDATE() (UTC-8 vs UTC-5 = -180 min)
         var candidato = r.SoapFinFecha ?? r.MedFechaModifica ?? r.MedFecha ?? (r.EstadoOrden == "T" ? r.FechaFinOrden : null);
-        if (!candidato.HasValue) return null;
-
-        if (r.InicioConsulta.HasValue)
-        {
-            var diffMin = (candidato.Value - r.InicioConsulta.Value).TotalMinutes;
-            if (diffMin >= -190 && diffMin <= -1)
-                return candidato.Value.AddHours(3);
-        }
-
-        return candidato.Value;
+        return CompensarFechaRelativa(r.InicioConsulta, candidato);
     }
 
     private static DateTime? ParsearFechaHora(DateTime? fecha, string? hora)
@@ -1622,7 +1832,7 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
             : TimeSpan.FromTicks((list[mid - 1].Ticks + list[mid].Ticks) / 2);
     }
 
-    private static List<EtapaTiempoItemDto> ConstruirEtapas(OrdenTiempoRaw r, DateTime? finConsultaEfectivo, DateTime ahora)
+    private static List<EtapaTiempoItemDto> ConstruirEtapas(OrdenTiempoRaw r, DateTime? finTriajeEfectivo, DateTime? finConsultaEfectivo, DateTime ahora)
     {
         var lista = new List<EtapaTiempoItemDto>();
         var finalizada = string.Equals(r.EstadoOrden, "T", StringComparison.OrdinalIgnoreCase) || r.FechaFinOrden.HasValue;
@@ -1652,11 +1862,11 @@ public sealed class ReporteTiemposInternosService : IReporteTiemposInternosServi
 
         // 2. En triaje
         if (r.InicioTriaje.HasValue)
-            Agregar("En triaje", r.InicioTriaje, r.FinTriaje ?? r.InicioConsulta ?? finConsultaEfectivo, r.Enfermero);
+            Agregar("En triaje", r.InicioTriaje, finTriajeEfectivo ?? r.InicioConsulta ?? finConsultaEfectivo, r.Enfermero);
 
         // 3. En espera de consulta (fin triaje -> inicio consulta)
-        if (r.FinTriaje.HasValue)
-            Agregar("En espera de consulta", r.FinTriaje, r.InicioConsulta ?? finConsultaEfectivo);
+        if (finTriajeEfectivo.HasValue)
+            Agregar("En espera de consulta", finTriajeEfectivo, r.InicioConsulta ?? finConsultaEfectivo);
 
         // 4. En consulta (SOLO si existe apertura real en Anamnesis)
         if (r.InicioConsulta.HasValue)

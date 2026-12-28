@@ -842,11 +842,14 @@ public sealed partial class AsistenteIaService(
         } + " No se guardó nada. ¿Te ayudo con algo más?", true);
     }
 
-    [GeneratedRegex(@"^\W*(?:(?:hola|buenas|buenos d[ií]as|oye|y|dime|a ver|por favor|puedes decirme)\W+)*(?:(?:a|en)\s+)?(?:(?:qu[eé]|cu[aá]les|cu[aá]nt[oa]s|son|lista|l[ií]stame|mu[eé]strame|dame|ver|tod[oa]s|los|las|mis|lista de|la lista de|una lista de)\s+)*(?:m[oó]dulos|pantallas)(?:\s+(?:tengo|hay|tiene|en|existen|puedo|ver|usar|abrir|el|este|sistema|del|de|mi|rol|usuario|acceso|disponibles?|permitid[oa]s|para|a|los|las|que|me|aparecen|salen|ahora|veterinaria))*\W*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^\W*(?:(?:hola|buenas|buenos d[ií]as|oye|y|dime|a ver|por favor|puedes decirme)\W+)*(?:(?:a|en)\s+)?(?:(?:qu[eé]|cu[aá]les|cu[aá]nt[oa]s|son|lista|l[ií]stame|mu[eé]strame|dame|ver|tod[oa]s|los|las|mis|lista de|la lista de|una lista de)\s+)*(?:m[oó]dulos|pantallas|permisos|accesos)(?:\s+(?:tengo|hay|tiene|en|existen|puedo|ver|usar|abrir|el|este|sistema|del|de|mi|rol|usuario|acceso|disponibles?|permitid[oa]s|para|a|los|las|que|me|aparecen|salen|ahora|veterinaria))*\W*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RegexPideModulos();
 
     [GeneratedRegex(@"^\W*(?:(?:hola|buenas|buenos d[ií]as|oye|y|dime|a ver)\W+)*(?:qu[eé] (?:m[aá]s |cosas |otras cosas )?(?:puedes|sabes) hacer(?: por m[ií])?|qu[eé] haces|en qu[eé] (?:me )?(?:puedes ayudar(?:me)?|ayudas|sirves)|para qu[eé] sirves|c[oó]mo (?:funcionas|me (?:puedes ayudar|ayudas))|ayuda)\W*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RegexPideCapacidades();
+
+    [GeneratedRegex(@"\b(?:olvid\w+|no (?:me |se |la )*(?:recuerd\w+|acuerd\w+|sabe|se)|recuper\w+|perdi\w*)\b.*\b(?:contrasena|clave|password)\b", RegexOptions.CultureInvariant)]
+    private static partial Regex RegexOlvidoContrasena();
 
     /// <summary>
     /// "¿Qué puedes hacer?" y "¿qué módulos tengo?" salen de los permisos del usuario: la IA tardaba más, añadía cosas y
@@ -860,15 +863,18 @@ public sealed partial class AsistenteIaService(
             var areas = knowledgeCatalog.ObtenerModulosPermitidos(permisos).GroupBy(m => m.Categoria).ToList();
             static string Nombres(IEnumerable<ModuloSistemaIaItem> modulos, int total) =>
                 string.Join(", ", modulos.Take(total <= porArea + 1 ? total : porArea).Select(m => m.Nombre)) + (total > porArea + 1 ? $" y {total - porArea} más" : string.Empty);
-            return areas.Count == 0 ? "Tu rol todavía no tiene módulos asignados: debe asignarlos el administrador."
-                : $"Tienes {areas.Sum(a => a.Count())} pantallas, por área:\n\n{string.Join('\n', areas.Select(a => $"- **{a.Key}**: {Nombres(a, a.Count())}."))}\n\nEscribe un área para ver todas sus pantallas o pregúntame para qué sirve alguna.";
+            return areas.Count == 0 ? "Tu usuario todavía no tiene módulos asignados: debe asignarlos el administrador."
+                : $"Tu usuario tiene acceso a {areas.Sum(a => a.Count())} pantallas, por área:\n\n{string.Join('\n', areas.Select(a => $"- **{a.Key}**: {Nombres(a, a.Count())}."))}\n\nEscribe un área para ver todas sus pantallas o pregúntame para qué sirve alguna.";
         }
+        if (RegexOlvidoContrasena().IsMatch(AsistenteIaKnowledgeCatalog.Normalizar(pregunta)))
+            return "No puedo ver ni cambiar contraseñas. Quien la olvidó puede recuperarla en la pantalla de inicio de sesión, con **¿Olvidaste tu contraseña?**, y después entrar con su propia cuenta. Aunque haya dado su autorización, los cambios que son de administrador se hacen desde su cuenta.";
         if (!RegexPideCapacidades().IsMatch(pregunta)) return null;
         // Sin nombres de mascotas en el ejemplo: lo que se escribe aquí la IA lo toma después como dicho en la conversación.
         var ejemplos = new List<string>();
         if (knowledgeCatalog.PermiteRuta(permisos, "admision/citas")) ejemplos.Add("«Quiero agendar una cita»");
-        ejemplos.Add("«¿Qué órdenes están activas?»");
-        ejemplos.Add("«¿Cuánto stock hay de amoxicilina?»");
+        if (toolsService.PuedeVerOrdenes(permisos)) ejemplos.Add("«¿Qué órdenes están activas?»");
+        if (toolsService.PuedeVerCatalogo(permisos)) ejemplos.Add("«¿Cuánto stock hay de amoxicilina?»");
+        ejemplos.Add("«¿Qué módulos tengo?»");
         return $"Puedo ayudarte con esto:\n\n{string.Join('\n', Capacidades(permisos).Select(c => $"- {c}"))}\n\nPor ejemplo, escribe {string.Join(" o ", ejemplos.Take(2))}.";
     }
 
@@ -1687,8 +1693,8 @@ public sealed partial class AsistenteIaService(
         sb.AppendLine("- Sobre los datos del sistema, informa exactamente lo que devuelven las herramientas, aunque no sea lo que el usuario espera (ej. stock 0, paciente no encontrado, sin permiso).");
         sb.AppendLine();
         sb.AppendLine("## Reglas obligatorias");
-        sb.AppendLine("1. Aislamiento multiempresa: todas las herramientas consultan automáticamente solo la empresa del usuario y las sucursales que su rol permite. Nunca inventes datos ni pidas IDs internos de empresa.");
-        sb.AppendLine("2. Permisos estrictos: SOLO puedes recomendar, explicar o mencionar rutas incluidas en la lista de módulos permitidos de abajo. Si el usuario pregunta por una función a la que su rol no tiene acceso (no aparece en la lista), indícale amablemente que su rol actual no cuenta con permiso para ese módulo y que debe solicitarlo al administrador, sin entregar rutas bloqueadas.");
+        sb.AppendLine("1. Aislamiento multiempresa: todas las herramientas consultan automáticamente solo la empresa del usuario y las sucursales que tiene permitidas. Nunca inventes datos ni pidas IDs internos de empresa.");
+        sb.AppendLine("2. Permisos estrictos: SOLO puedes recomendar, explicar o mencionar rutas incluidas en la lista de módulos permitidos de abajo. Si el usuario pregunta por una función a la que no tiene acceso (no aparece en la lista), indícale amablemente que su usuario no cuenta con permiso para ese módulo y que debe solicitarlo al administrador, sin entregar rutas bloqueadas.");
         sb.AppendLine("3. Cuando pregunten '¿dónde hago X?', '¿cómo configuro X?' o por rutas del sistema, llama a `buscar_modulo_sistema` para obtener la explicación y ruta exacta.");
         sb.AppendLine("4. Cuando pregunten por pacientes, tutores, stock, precios de catálogo, precios de consulta, citas u órdenes, usa las herramientas correspondientes antes de responder. Si el mensaje trae varias peticiones, llama a todas las herramientas que hagan falta en la misma respuesta.");
         sb.AppendLine("5. Acciones con confirmación obligatoria: agendar citas (`proponer_agendar_cita`), reagendarlas o corregirlas (`proponer_modificar_cita`), cancelarlas (`proponer_cancelar_cita`), programar cirugías (`proponer_programar_cirugia`), crear productos o servicios (`proponer_crear_producto`, `proponer_crear_servicio`), modificarlos (`proponer_editar_producto`), desactivarlos (`proponer_desactivar_producto`) y volver a activarlos (`proponer_activar_producto`).");
@@ -1753,17 +1759,18 @@ public sealed partial class AsistenteIaService(
         bool expediente = Ve("consulta/historial", "consulta/fichamedica");
         var lista = new List<string>();
         if (expediente) lista.Add("**Pacientes**: buscarlos, resumir su expediente y responder sobre alergias, vacunas, recetas, exámenes y atenciones anteriores.");
-        else lista.Add("**Pacientes**: buscarlos por su nombre o el de su tutor.");
+        else if (toolsService.PuedeBuscarPacientes(permisos)) lista.Add("**Pacientes**: buscarlos por su nombre o el de su tutor.");
         if (Ve("admision/citas")) lista.Add("**Citas**: ver la agenda y los horarios libres; preparar citas nuevas, reagendarlas, corregirlas o cancelarlas.");
         if (Ve("programacion/clinica")) lista.Add("**Cirugías**: programarlas paso a paso (paciente, cirugía, fecha, cirujano, horario, equipo y sala).");
-        lista.Add("**Órdenes**: cuáles están activas, buscar una por número o fecha y ver qué se recetó en ella.");
+        if (toolsService.PuedeVerOrdenes(permisos)) lista.Add("**Órdenes**: cuáles están activas, buscar una por número o fecha y ver qué se recetó en ella.");
         if (expediente || Ve("hospitalizacion/epicrisis")) lista.Add("**Alta**: redactar el borrador de indicaciones para el tutor o de la epicrisis.");
-        lista.Add("**Catálogo**: precios, IVA y stock de productos y servicios.");
+        if (toolsService.PuedeVerCatalogo(permisos)) lista.Add("**Catálogo**: precios, IVA y stock de productos y servicios.");
         if (session.TipoUser == 1 && Ve("administracion/productos", "administracion/servicios"))
-            lista.Add("**Productos y servicios**: crearlos, cambiar su precio o sus datos y desactivarlos.");
+            lista.Add("**Productos y servicios**: crearlos, cambiar su precio o sus datos, desactivarlos y volver a activarlos.");
         lista.Add("**Consultas clínicas**: tratamientos, fármacos y dosis de referencia por especie.");
         lista.Add("**El sistema**: en qué pantalla se hace cada cosa.");
-        lista.Add("Todo lo que se guarda pasa antes por una tarjeta para revisarlo y confirmarlo.");
+        if (Ve("admision/citas", "programacion/clinica") || (session.TipoUser == 1 && Ve("administracion/productos", "administracion/servicios")))
+            lista.Add("Todo lo que se guarda pasa antes por una tarjeta para revisarlo y confirmarlo.");
         return lista;
     }
 

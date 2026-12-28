@@ -635,7 +635,7 @@ public sealed partial class AsistenteIaToolsService(
     private async Task<ResultadoEjecucionToolIa> ProponerCrearProductoAsync(JsonElement args, PermisosNavegacion permisos)
     {
         if (!PuedeModificarCatalogo(permisos, "administracion/productos"))
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para crear productos.");
+            return RespuestaSinPermiso("Tu usuario no tiene permiso para crear productos.");
 
         var descripcion = LeerTexto(args, "descripcion");
         if (string.IsNullOrWhiteSpace(descripcion))
@@ -799,7 +799,7 @@ public sealed partial class AsistenteIaToolsService(
             {
                 Exito = false,
                 Estado = "ERROR",
-                Mensaje = "Tu rol ya no tiene permiso para crear productos en /administracion/productos."
+                Mensaje = "Tu usuario ya no tiene permiso para crear productos en /administracion/productos."
             };
         }
 
@@ -861,7 +861,7 @@ public sealed partial class AsistenteIaToolsService(
     private async Task<ResultadoEjecucionToolIa> ProponerCrearServicioAsync(JsonElement args, PermisosNavegacion permisos)
     {
         if (!PuedeModificarCatalogo(permisos, "administracion/servicios"))
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para crear servicios.");
+            return RespuestaSinPermiso("Tu usuario no tiene permiso para crear servicios.");
 
         var descripcion = LeerTexto(args, "descripcion");
         if (string.IsNullOrWhiteSpace(descripcion))
@@ -950,7 +950,7 @@ public sealed partial class AsistenteIaToolsService(
             {
                 Exito = false,
                 Estado = "ERROR",
-                Mensaje = "Tu rol ya no tiene permiso para crear servicios en /administracion/servicios."
+                Mensaje = "Tu usuario ya no tiene permiso para crear servicios en /administracion/servicios."
             };
         }
 
@@ -1060,7 +1060,7 @@ public sealed partial class AsistenteIaToolsService(
         };
         if (destino is not { } d) return null;
         var modulo = knowledgeCatalog.ObtenerPorRutaPermitida(d.Ruta, permisos);
-        var texto = d.Explicacion + (modulo is null ? " Tu rol no tiene acceso a esa pantalla: debe hacerlo alguien con permiso." : string.Empty);
+        var texto = d.Explicacion + (modulo is null ? " Tu usuario no tiene acceso a esa pantalla: debe hacerlo alguien con permiso." : string.Empty);
         return new ResultadoEjecucionToolIa(JsonSerializer.Serialize(new
         {
             estado = "NO_ES_CITA",
@@ -1400,7 +1400,7 @@ public sealed partial class AsistenteIaToolsService(
     private async Task<ResultadoEjecucionToolIa> EjecutarDisponibilidadCitasAsync(JsonElement args, PermisosNavegacion permisos)
     {
         if (!knowledgeCatalog.PermiteRuta(permisos, "admision/citas"))
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para consultar la agenda de citas.");
+            return RespuestaSinPermiso("Tu usuario no tiene permiso para consultar la agenda de citas.");
         if (session.Localidad <= 0)
             return RespuestaError("No hay una sucursal activa seleccionada en la sesión.");
         if (DerivarSiNoEsConsulta(args, permisos) is { } derivacion) return derivacion;
@@ -1500,7 +1500,7 @@ public sealed partial class AsistenteIaToolsService(
     {
         if (PideCirugia(args)) return await SeguirComoCirugiaAsync(args, permisos);
         if (!knowledgeCatalog.PermiteRuta(permisos, "admision/citas"))
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para agendar citas.");
+            return RespuestaSinPermiso("Tu usuario no tiene permiso para agendar citas.");
         if (session.Localidad <= 0)
             return RespuestaError("No hay una sucursal activa seleccionada en la sesión.");
         if (DerivarSiNoEsConsulta(args, permisos) is { } derivacion) return derivacion;
@@ -1733,7 +1733,7 @@ public sealed partial class AsistenteIaToolsService(
             {
                 Exito = false,
                 Estado = "ERROR",
-                Mensaje = "Tu rol ya no tiene permiso para agendar citas en /admision/citas."
+                Mensaje = "Tu usuario ya no tiene permiso para agendar citas en /admision/citas."
             };
         }
 
@@ -1968,7 +1968,7 @@ public sealed partial class AsistenteIaToolsService(
 
         var ruta = actual.EsServicio ? "administracion/servicios" : "administracion/productos";
         if (!PuedeModificarCatalogo(permisos, ruta))
-            return RespuestaSinPermiso($"Tu rol actual no tiene permiso para desactivar productos o servicios.");
+            return RespuestaSinPermiso($"Tu usuario no tiene permiso para desactivar productos o servicios.");
         if (EFactCatalogService.EsTipoConsultaPredeterminado(actual.Descripcion, actual.Subgrupo))
             return RespuestaError("Los tipos de consulta predeterminados del sistema no se pueden desactivar.");
 
@@ -2030,7 +2030,7 @@ public sealed partial class AsistenteIaToolsService(
 
         var ruta = actual.EsServicio ? "administracion/servicios" : "administracion/productos";
         if (!PuedeModificarCatalogo(permisos, ruta))
-            return Error($"Tu rol ya no tiene permiso para desactivar productos o servicios.");
+            return Error($"Tu usuario ya no tiene permiso para desactivar productos o servicios.");
         if (actual.Estado == "I")
             return Error($"'{actual.Descripcion}' ya estaba inactivo.");
         // El usuario aprobó el nombre que vio en la tarjeta; si cambió, debe volver a revisarlo.
@@ -2081,7 +2081,7 @@ public sealed partial class AsistenteIaToolsService(
 
         var actual = hallados[0];
         var ruta = actual.EsServicio ? "administracion/servicios" : "administracion/productos";
-        if (!PuedeModificarCatalogo(permisos, ruta)) return RespuestaSinPermiso("Tu rol actual no tiene permiso para activar productos o servicios.");
+        if (!PuedeModificarCatalogo(permisos, ruta)) return RespuestaSinPermiso("Tu usuario no tiene permiso para activar productos o servicios.");
         if (await BuscarDuplicadoAsync(actual.Descripcion, actual.Codigo, actual.EsServicio, actual.Id) is not null)
             return RespuestaAviso($"No se puede activar **{actual.Descripcion.Trim()}**: ya hay otro activo con el mismo nombre o código.", EnlaceA(ruta, permisos));
 
@@ -2120,7 +2120,7 @@ public sealed partial class AsistenteIaToolsService(
         var actual = (await LeerProductosAsync(deNuevo: true)).FirstOrDefault(p => p.Id == payload.Id);
         if (actual is null) return Error("El registro ya no existe en el catálogo de la empresa activa.");
         var ruta = actual.EsServicio ? "administracion/servicios" : "administracion/productos";
-        if (!PuedeModificarCatalogo(permisos, ruta)) return Error("Tu rol ya no tiene permiso para activar productos o servicios.");
+        if (!PuedeModificarCatalogo(permisos, ruta)) return Error("Tu usuario ya no tiene permiso para activar productos o servicios.");
         if (actual.Estado != "I") return Error($"'{actual.Descripcion}' ya estaba activo.");
         if (NormalizarNombreProducto(actual.Descripcion) != NormalizarNombreProducto(payload.Descripcion))
             return Error($"El registro cambió de nombre a '{actual.Descripcion}' después de generar la tarjeta. Vuelve a pedir la activación.");
@@ -2150,7 +2150,7 @@ public sealed partial class AsistenteIaToolsService(
 
         var ruta = actual.EsServicio ? "administracion/servicios" : "administracion/productos";
         if (!PuedeModificarCatalogo(permisos, ruta))
-            return RespuestaSinPermiso($"Tu rol actual no tiene permiso para modificar productos o servicios.");
+            return RespuestaSinPermiso($"Tu usuario no tiene permiso para modificar productos o servicios.");
         string[] editables = ["descripcion", "codigo", "categoria", "subcategoria", "precio", "ivaPorcentaje", "unidad", "factorConversion", "controlaInventario"];
         if (!editables.Any(campo => args.TryGetProperty(campo, out _)))
             return RespuestaFaltanDatos([$"¿Qué quieres cambiar y por cuál valor? El nombre, el precio, el IVA{(actual.EsServicio ? " o la categoría" : ", la categoría o la presentación")}."],
@@ -2300,7 +2300,7 @@ public sealed partial class AsistenteIaToolsService(
 
         var ruta = dto.EsServicio ? "administracion/servicios" : "administracion/productos";
         if (!PuedeModificarCatalogo(permisos, ruta))
-            return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = $"Tu rol ya no tiene permiso para modificar productos o servicios." };
+            return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = $"Tu usuario ya no tiene permiso para modificar productos o servicios." };
 
         if (cambios.Descripcion is not null)
         {
@@ -2550,7 +2550,7 @@ public sealed partial class AsistenteIaToolsService(
             var payloadVacio = JsonSerializer.Serialize(new
             {
                 encontrado = false,
-                mensaje = "No se encontró un módulo coincidente al que tu rol actual tenga acceso. Indica al usuario que puede solicitar el permiso al administrador si necesita esa pantalla.",
+                mensaje = "No se encontró un módulo coincidente al que este usuario tenga acceso. Indica al usuario que puede solicitar el permiso al administrador si necesita esa pantalla.",
                 modulos = Array.Empty<object>()
             }, JsonOptions);
 
@@ -2580,12 +2580,10 @@ public sealed partial class AsistenteIaToolsService(
 
     private async Task<ResultadoEjecucionToolIa> EjecutarBuscarPacienteOTutorAsync(JsonElement args, PermisosNavegacion permisos)
     {
-        bool permitido = TieneAlgunPermiso(permisos,
-            "admision/clientes-pacientes", "admision/ordenes", "admision/citas",
-            "consulta/fichamedica", "consulta/historial", "consulta/imprimir-fichas", "kardex/ordenes");
+        bool permitido = PuedeBuscarPacientes(permisos);
 
         if (!permitido)
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para consultar pacientes o tutores.");
+            return RespuestaSinPermiso("Tu usuario no tiene permiso para consultar pacientes o tutores.");
 
         var texto = LeerTexto(args, "texto");
         if (string.IsNullOrWhiteSpace(texto))
@@ -2684,7 +2682,7 @@ public sealed partial class AsistenteIaToolsService(
     {
         bool puedeEpicrisis = knowledgeCatalog.PermiteRuta(permisos, "hospitalizacion/epicrisis");
         if (!puedeEpicrisis && !TieneAlgunPermiso(permisos, "consulta/historial", "consulta/fichamedica"))
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para preparar indicaciones de alta ni epicrisis.");
+            return RespuestaSinPermiso("Tu usuario no tiene permiso para preparar indicaciones de alta ni epicrisis.");
         if (LeerInt(args, "numeroOrden") is not (> 0 and var numeroOrden))
             return RespuestaError("Indica el número de la orden. Si no lo conoces, búscalo con buscar_ordenes.");
 
@@ -2716,7 +2714,7 @@ public sealed partial class AsistenteIaToolsService(
     {
         bool puedeHistorial = knowledgeCatalog.PermiteRuta(permisos, "consulta/historial");
         if (!puedeHistorial && !knowledgeCatalog.PermiteRuta(permisos, "consulta/fichamedica"))
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para consultar el historial clínico de los pacientes.");
+            return RespuestaSinPermiso("Tu usuario no tiene permiso para consultar el historial clínico de los pacientes.");
 
         int nhcl = 0;
         int? idOrden = null;
@@ -2766,13 +2764,10 @@ public sealed partial class AsistenteIaToolsService(
         PermisosNavegacion permisos,
         CancellationToken cancellationToken)
     {
-        bool permitido = TieneAlgunPermiso(permisos,
-            "administracion/productos", "administracion/servicios", "administracion/catalogos-operativos",
-            "contabilidad/inventarios", "farmacia", "facturacion/nueva", "facturacion/proformas",
-            "consulta/recetario", "consulta/fichamedica", "admision/ordenes");
+        bool permitido = PuedeVerCatalogo(permisos);
 
         if (!permitido)
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para consultar el catálogo de productos, servicios o inventario.");
+            return RespuestaSinPermiso("Tu usuario no tiene permiso para consultar el catálogo de productos, servicios o inventario.");
 
         var texto = LeerTexto(args, "texto");
         var tipoRaw = LeerTexto(args, "tipo").Trim().ToUpperInvariant();
@@ -3005,7 +3000,7 @@ public sealed partial class AsistenteIaToolsService(
     private async Task<ResultadoEjecucionToolIa> EjecutarConsultarCitasAsync(JsonElement args, PermisosNavegacion permisos)
     {
         if (!TieneAlgunPermiso(permisos, "admision/citas", "programacion/clinica"))
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para consultar la agenda de citas.");
+            return RespuestaSinPermiso("Tu usuario no tiene permiso para consultar la agenda de citas.");
 
         var hoyClinica = DateTime.UtcNow.AddHours(-5).Date;
         if (!LeerFecha(LeerTexto(args, "fechaInicio"), out var fechaInicio) || !LeerFecha(LeerTexto(args, "fechaFin"), out var fechaFin))
@@ -3088,12 +3083,10 @@ public sealed partial class AsistenteIaToolsService(
         int idEmpresa,
         PermisosNavegacion permisos)
     {
-        bool permitido = TieneAlgunPermiso(permisos,
-            "admision/ordenes", "kardex/ordenes", "admision/triaje",
-            "consulta/fichamedica", "hospitalizacion/ficha", "facturacion/proformas");
+        bool permitido = PuedeVerOrdenes(permisos);
 
         if (!permitido)
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para consultar órdenes de atención.");
+            return RespuestaSinPermiso("Tu usuario no tiene permiso para consultar órdenes de atención.");
 
         var filtro = LeerTexto(args, "filtro").TrimStart('#');
         var sucursales = await ObtenerSucursalesPermitidasAsync();
@@ -3176,9 +3169,8 @@ public sealed partial class AsistenteIaToolsService(
 
     private async Task<ResultadoEjecucionToolIa> EjecutarBuscarOrdenesAsync(JsonElement args, PermisosNavegacion permisos)
     {
-        if (!TieneAlgunPermiso(permisos, "admision/ordenes", "kardex/ordenes", "admision/triaje",
-                "consulta/fichamedica", "hospitalizacion/ficha", "facturacion/proformas"))
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para consultar órdenes de atención.");
+        if (!PuedeVerOrdenes(permisos))
+            return RespuestaSinPermiso("Tu usuario no tiene permiso para consultar órdenes de atención.");
 
         if (!LeerFecha(LeerTexto(args, "fechaInicio"), out var desde) || !LeerFecha(LeerTexto(args, "fechaFin"), out var hasta))
             return RespuestaError("Las fechas deben tener el formato YYYY-MM-DD.");
@@ -3323,6 +3315,20 @@ public sealed partial class AsistenteIaToolsService(
     private bool TieneAlgunPermiso(PermisosNavegacion permisos, params string[] rutas) =>
         rutas.Any(r => knowledgeCatalog.PermiteRuta(permisos, r));
 
+    // Las usan también las respuestas a "¿qué puedes hacer?", para no ofrecer lo que luego se niega.
+    internal bool PuedeBuscarPacientes(PermisosNavegacion permisos) => TieneAlgunPermiso(permisos,
+        "admision/clientes-pacientes", "admision/ordenes", "admision/citas",
+        "consulta/fichamedica", "consulta/historial", "consulta/imprimir-fichas", "kardex/ordenes");
+
+    internal bool PuedeVerOrdenes(PermisosNavegacion permisos) => TieneAlgunPermiso(permisos,
+        "admision/ordenes", "kardex/ordenes", "admision/triaje",
+        "consulta/fichamedica", "hospitalizacion/ficha", "facturacion/proformas");
+
+    internal bool PuedeVerCatalogo(PermisosNavegacion permisos) => TieneAlgunPermiso(permisos,
+        "administracion/productos", "administracion/servicios", "administracion/catalogos-operativos",
+        "contabilidad/inventarios", "farmacia", "facturacion/nueva", "facturacion/proformas",
+        "consulta/recetario", "consulta/fichamedica", "admision/ordenes");
+
     private ResultadoEjecucionToolIa RespuestaError(string mensaje) =>
         new(JsonSerializer.Serialize(new { error = true, mensaje }, JsonOptions), []);
 
@@ -3334,7 +3340,7 @@ public sealed partial class AsistenteIaToolsService(
         new(JsonSerializer.Serialize(new { error = true, mensaje }, JsonOptions), enlaces ?? [], null, mensaje, EsAviso: true);
 
     private ResultadoEjecucionToolIa RespuestaSinPermiso(string mensaje) =>
-        new(JsonSerializer.Serialize(new { permitido = false, mensaje }, JsonOptions), [], null, $"{mensaje} Si lo necesitas, pídele el acceso al administrador.", EsAviso: true);
+        new(JsonSerializer.Serialize(new { permitido = false, mensaje }, JsonOptions), [], null, mensaje + (mensaje.StartsWith("Solo un administrador", StringComparison.Ordinal) ? " Si lo necesitas, pídeselo a uno." : " Si lo necesitas, pídele el acceso al administrador."), EsAviso: true);
 
     private static string LeerTexto(JsonElement root, string propiedad) =>
         root.ValueKind == JsonValueKind.Object &&
@@ -3619,7 +3625,7 @@ public sealed partial class AsistenteIaToolsService(
     private async Task<ResultadoEjecucionToolIa> ProponerProgramarCirugiaAsync(JsonElement args, PermisosNavegacion permisos)
     {
         if (!knowledgeCatalog.PermiteRuta(permisos, "programacion/clinica"))
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para programar cirugías (Programación clínica).");
+            return RespuestaSinPermiso("Tu usuario no tiene permiso para programar cirugías (Programación clínica).");
         int loc = session.Localidad;
         if (loc <= 0) return RespuestaError("No hay una sucursal activa seleccionada en la sesión.");
         var ahora = DateTime.UtcNow.AddHours(-5);
@@ -3887,7 +3893,7 @@ public sealed partial class AsistenteIaToolsService(
     private async Task<ResultadoAccionIaDto> ConfirmarProgramarCirugiaAsync(string payloadJson, PermisosNavegacion permisos)
     {
         if (!knowledgeCatalog.PermiteRuta(permisos, "programacion/clinica"))
-            return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = "Tu rol ya no tiene permiso para programar cirugías." };
+            return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = "Tu usuario ya no tiene permiso para programar cirugías." };
         var p = JsonSerializer.Deserialize<PropuestaCirugiaPayload>(payloadJson, JsonOptions);
         if (p is null || p.Nhcl <= 0 || ParsearFecha(p.Fecha) is not { } fecha)
             return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = "Datos de la cirugía inválidos." };
