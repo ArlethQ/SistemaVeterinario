@@ -337,7 +337,9 @@ public sealed class EFactCatalogService(
             })
             .ToListAsync();
 
-        if (categorias.Count <= 1 && empresa != 1000001 && !await db.Productotipos.AnyAsync(x => x.Idempresa == empresa && x.Estado == false))
+        // Cirugías y Peluquería se crean arriba, así que contar categorías no dice si la empresa es nueva.
+        // Laboratorio solo llega con la copia y no se puede eliminar: si falta, aún no tiene las del sistema.
+        if (!categorias.Any(c => EsCategoriaLaboratorio(c.Descripcion)) && empresa != 1000001 && !await db.Productotipos.AnyAsync(x => x.Idempresa == empresa && x.Estado == false))
         {
             await ClonarCategoriasBaseAsync(db, (int)empresa, (int)usuario);
             categorias = await db.Productotipos.AsNoTracking()

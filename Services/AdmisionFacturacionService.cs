@@ -2425,7 +2425,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                                   OR (o.ordenAten_estado = 'T' AND o.ordenAten_fecha >= @Hoy))
                                   AND (ISNULL(o.ordenAten_esProcedimiento, 0) = 0
                                        OR o.ordenAten_usuarioTomadoProcedimiento IS NULL
-                                       OR o.ordenAten_usuarioTomadoProcedimiento = @Usuario)))
+                                       OR o.ordenAten_usuarioTomadoProcedimiento = @Usuario))
                         )))
                   AND {AlcanceOrden}
                 ORDER BY o.ordenAten_id DESC
