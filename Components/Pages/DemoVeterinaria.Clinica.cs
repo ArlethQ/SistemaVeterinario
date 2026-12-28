@@ -7,11 +7,11 @@ public partial class DemoVeterinaria
     private static readonly HashSet<string> ModulosClinicaDemo=["signos","monitoreo","evoluciones","transfusion","epicrisis","documentos","pausa","anestesia","protocolo","recuperacion"];
     private static readonly HashSet<string> ModulosQuirofanoDemo=["pausa","anestesia","protocolo","recuperacion"];
     private string TabClinicoDemo="";private DateTime FechaHojaDemo=DateTime.Today;
-    private string FiltroClinicoDemo="";private string SeleccionProductoFichaDemo="";
+    private string SeleccionProductoFichaDemo="";
     private bool VerSoloEvolucionOrdenDemo=true;
     private string TextoEvolucionDemo="";private DateTime FechaEvolucionDemo=DateTime.Now;
     private string DocumentoTituloDemo="",DocumentoTextoDemo="";
-    private string CondicionEgresoDemo="Estable";
+
     private int IdCirugiaClinicaDemo;
     private sealed class HojaClinicaDemo
     {

@@ -163,7 +163,7 @@ public sealed class EFactCatalogService(
             .FirstOrDefaultAsync();
         var subConsultas = catServicios is null ? null : await db.Productosubtipos.AsNoTracking()
             .Where(s => s.Estado != "I" && s.Idtipoproducto == catServicios.Idtipoproducto &&
-                (s.Descripcion == "Consultas" || s.Descripcion.StartsWith("CONSULTA")))
+                (s.Descripcion != null && (s.Descripcion == "Consultas" || s.Descripcion.StartsWith("CONSULTA"))))
             .Select(s => new { s.Idsubtipo, s.Descripcion })
             .FirstOrDefaultAsync();
 

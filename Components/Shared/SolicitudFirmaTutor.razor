@@ -1,0 +1,127 @@
+@inject MovilAccesoService Movil
+@inject FirmaAltaService Firma
+@inject IJSRuntime JS
+
+<div class="d-inline-flex flex-column align-items-start gap-1">
+    <button type="button" class="btn btn-sm btn-outline-primary" disabled="@ocupado" @onclick="AbrirAsync"><i class="bi bi-phone"></i> Enviar al tutor</button>
+</div>
+@if (mostrar)
+{
+    <div class="modal d-block bg-dark bg-opacity-50" role="dialog" aria-modal="true" aria-label="Solicitud de firma del tutor">
+        <div class="modal-dialog modal-dialog-scrollable"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">@(Tipo=="consentimiento" ? "Consentimiento o autorización para el tutor" : "Plan de alta para el tutor")</h5><button type="button" class="btn-close" disabled="@ocupado" @onclick="() => mostrar=false"></button></div>
+            <div class="modal-body">
+                @if (!string.IsNullOrEmpty(mensaje)) { <div class="alert @(consultaCorrecta ? "alert-info" : "alert-warning")" role="status">@mensaje</div> }
+                @if (estado is not null)
+                {
+                    <p class="mb-1"><strong>Firma del médico:</strong> @(estado.RequiereFirmaMedico ? "Validada al publicar" : "No requerida")</p>
+                    <p><strong>Estado del tutor:</strong> @Etiqueta(estado.EstadoFirmaTutor)</p>
+                    @if (!string.IsNullOrWhiteSpace(estado.ObservacionRevision)) { <p>@estado.ObservacionRevision</p> }
+                    @if (estado.Intento>0)
+                    {
+                        <button type="button" class="btn btn-outline-primary btn-sm mb-2" disabled="@ocupado" @onclick="DescargarAsync">Descargar archivos del último envío</button>
+                    }
+                    @if (estado.EstadoFirmaTutor=="en_revision")
+                    {
+                        <label class="form-label">Observación (obligatoria para rechazar)</label>
+                        <textarea class="form-control mb-2" maxlength="500" @bind="motivo"></textarea>
+                        <div class="d-flex gap-2 flex-wrap">
+                            <button type="button" class="btn btn-success btn-sm" disabled="@(ocupado || !descargado)" @onclick="() => RevisarAsync(true)">Aprobar firma manuscrita</button>
+                            <button type="button" class="btn btn-outline-danger btn-sm" disabled="@(ocupado || string.IsNullOrWhiteSpace(motivo))" @onclick="() => RevisarAsync(false)">Rechazar</button>
+                        </div>
+                        <small class="text-muted">Descarga y comprueba todas las páginas antes de aprobar.</small>
+                        <hr />
+                    }
+                }
+                @if (consultaCorrecta)
+                {
+                    <label class="form-label fw-semibold" for="@checkId">¿Quién debe firmar el documento?</label>
+                    <select id="@checkId" class="form-select" @bind="modalidad" disabled="@ocupado">
+                        <option value="medico">Solo médico (informativo)</option>
+                        <option value="ambos">Médico y tutor</option>
+                        @if (PrepararOriginal is not null || estado?.RequiereFirmaMedico == false)
+                        {
+                            <option value="tutor" disabled="@(PrepararOriginal is null)">Solo tutor</option>
+                        }
+                    </select>
+                    <p class="small text-muted mt-2">@(modalidad switch {
+                        "tutor" => "Se enviará el consentimiento original sin exigir la firma del médico. El tutor deberá firmar y enviar las páginas para revisión.",
+                        "ambos" => "Primero debe estar firmado por el médico. El tutor completará la firma y enviará el documento para revisión.",
+                        _ => "Se publicará el PDF firmado por el médico, sin solicitar la firma del tutor." })</p>
+                    @if (estado is not null) { <p class="small text-muted">Publicar con un PDF o configuración diferente crea una nueva versión y conserva el historial anterior.</p> }
+                }
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" disabled="@ocupado" @onclick="AbrirAsync">Actualizar estado</button><button type="button" class="btn btn-primary" disabled="@(ocupado || !consultaCorrecta || (modalidad=="tutor" && PrepararOriginal is null))" @onclick="PublicarAsync">Publicar en e-ForPets</button></div>
+        </div></div>
+    </div>
+}
+@code {
+    [Parameter] public int Orden { get; set; }
+    [Parameter] public int Nhcl { get; set; }
+    [Parameter] public int DocumentoId { get; set; }
+    [Parameter] public string Tipo { get; set; } = "alta";
+        [Parameter] public Func<Task<int>>? ResolverDocumento { get; set; }
+    [Parameter] public Func<int,Task<byte[]>>? PrepararOriginal { get; set; }
+    private int idResuelto;
+    private int Id => Tipo=="alta" ? Orden : ResolverDocumento is null ? DocumentoId : idResuelto;
+    private bool mostrar, ocupado, descargado, consultaCorrecta;
+    private string mensaje="", motivo="", modalidad="medico";
+    private readonly string checkId="firma-tutor-"+Guid.NewGuid().ToString("N");
+    private MovilAccesoService.SolicitudFirmaTutor? estado;
+    private static string Etiqueta(string e)=>e switch {"no_requerida"=>"Informativo","pendiente"=>"Pendiente","en_revision"=>"En revisión","firmado"=>"Aprobado","rechazado"=>"Rechazado",_=>e};
+    private async Task AbrirAsync()
+    {
+        mostrar=true; ocupado=true; mensaje=""; descargado=false; motivo=""; estado=null; consultaCorrecta=false; modalidad="medico";
+        try
+        {
+            if (ResolverDocumento is not null) idResuelto=await ResolverDocumento();
+            estado=await Movil.EstadoFirmaWebAsync(Orden,Nhcl,Tipo,Id);
+            modalidad=estado is null ? "medico" : !estado.RequiereFirmaMedico ? "tutor" : estado.RequiereFirmaTutor ? "ambos" : "medico";
+            consultaCorrecta=true;
+        }
+        catch(InvalidOperationException e){mensaje=e.Message;}
+        catch {mensaje="No se pudo consultar la solicitud.";}
+        finally {ocupado=false;}
+    }
+    private async Task PublicarAsync()
+    {
+        if(!consultaCorrecta || ocupado)return;
+        ocupado=true; mensaje="";
+        try
+        {
+            if (ResolverDocumento is not null && await ResolverDocumento()!=Id)
+                throw new InvalidOperationException("El consentimiento del editor cambió. Actualiza el estado antes de publicarlo.");
+            var documentoId=Id;
+            var requiere=modalidad is "tutor" or "ambos";
+            var requiereMedico=modalidad is "medico" or "ambos";
+            Func<Task<byte[]>>? preparar=PrepararOriginal is null ? null : () => PrepararOriginal(documentoId);
+            await Movil.PublicarFirmaTutorAsync(Firma,Orden,Nhcl,Tipo,documentoId,requiere,requiereMedico,preparar);
+            await AbrirAsync();
+            if(consultaCorrecta)mensaje="Documento publicado en e-ForPets.";
+        }
+        catch(InvalidOperationException e){mensaje=e.Message;}
+        catch {mensaje="No se pudo publicar el documento.";}
+        finally{ocupado=false;}
+    }
+    private async Task DescargarAsync()
+    {
+        if(estado is null)return;
+        ocupado=true; descargado=false;
+        try {
+            var archivos=await Movil.AdjuntosFirmaWebAsync(Orden,Nhcl,Tipo,Id,estado.VersionDocumento,estado.Intento);
+            foreach(var archivo in archivos) await JS.InvokeVoidAsync("descargarArchivoBase64",archivo.Nombre,archivo.ContentType,Convert.ToBase64String(archivo.Bytes));
+            descargado=archivos.Count>0;
+        }
+        catch {mensaje="No se pudo descargar el envío del tutor.";}
+        finally{ocupado=false;}
+    }
+    private async Task RevisarAsync(bool aprobar)
+    {
+        if(estado is null || (aprobar && !descargado))return;
+        ocupado=true;
+        try {var ok=await Movil.RevisarFirmaTutorAsync(Orden,Nhcl,Tipo,Id,estado.VersionDocumento,estado.Intento,aprobar,motivo);await AbrirAsync();mensaje=ok?"Revisión registrada.":"La solicitud cambió. Actualiza su estado.";}
+        catch(InvalidOperationException e){mensaje=e.Message;}
+        catch{mensaje="No se pudo registrar la revisión.";}
+        finally{ocupado=false;}
+    }
+}

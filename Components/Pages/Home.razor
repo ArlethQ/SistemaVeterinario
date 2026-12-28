@@ -101,7 +101,14 @@
         }
     </div>
 
-    @if (!EsDemo) { <BorradoresPendientes /> <RecordatoriosResumen /> <AlertasVencimientoPanel /> }
+    @if (!EsDemo)
+    {
+        <BorradoresPendientes />
+        <div class="dashboard-alerts">
+            <RecordatoriosResumen />
+            <AlertasVencimientoPanel />
+        </div>
+    }
     else if (Puede("gestion/recordatorios")) { <RecordatoriosResumen DemoDatos="@(DemoRecordatorios ?? new RecordatorioResumen())" /> }
     <div class="dashboard-middle">
         @if (Puede("kardex/ordenes"))

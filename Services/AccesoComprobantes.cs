@@ -115,12 +115,12 @@ internal static class AccesoComprobantes
             _ => from d in db.RetencionInfo.AsNoTracking()
                 join c in db.ComprasFacturas on d.IcCompra equals (int?)c.CodFactura into compras
                 from c in compras.DefaultIfEmpty()
-                join e in db.Emisores on c.CodEmisor equals (int?)e.Codigo into registrados
+                join e in db.Emisores on (c == null ? (int?)null : c.CodEmisor) equals (int?)e.Codigo into registrados
                 from e in registrados.DefaultIfEmpty()
-                where d.NumRetencion != null && d.NumRetencion.Trim().EndsWith(secuencial) &&
+                where (d.NumRetencion ?? string.Empty).Trim().EndsWith(secuencial) &&
                     (e != null && e.Ruc != null && e.Ruc.Trim() == ruc ||
-                     (e == null || e.Ruc == null || e.Ruc.Trim() == "") && d.Clave != null && d.Clave.Length == 49 && d.Clave.Substring(10, 13) == ruc)
-                select new Documento(d.IdEmpresa ?? c.IdEmpresa, d.Usuario ?? c.Usuario, d.Serie, d.NumRetencion, e == null ? null : e.Ruc, d.Clave)
+                     (e == null || e.Ruc == null || e.Ruc.Trim() == "") && (d.Clave ?? string.Empty).Length == 49 && (d.Clave ?? string.Empty).Substring(10, 13) == ruc)
+                select new Documento(d.IdEmpresa ?? (c == null ? null : c.IdEmpresa), d.Usuario ?? (c == null ? null : c.Usuario), d.Serie, d.NumRetencion, e == null ? null : e.Ruc, d.Clave)
         };
 
         var candidatos = await consulta.ToListAsync(ct);

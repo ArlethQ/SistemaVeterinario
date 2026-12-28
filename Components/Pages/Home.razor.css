@@ -9,7 +9,7 @@
     font-size: .84rem;
 }
 
-.dashboard-top, .dashboard-middle, .dashboard-bottom {
+.dashboard-top, .dashboard-middle, .dashboard-bottom, .dashboard-alerts {
     display: grid;
     gap: 12px;
 }
@@ -17,6 +17,11 @@
 .dashboard-top { grid-template-columns: minmax(0, 53fr) minmax(0, 47fr); }
 .dashboard-middle { grid-template-columns: minmax(0, 56fr) minmax(0, 44fr); }
 .dashboard-bottom { grid-template-columns: minmax(0, 63fr) minmax(0, 37fr); }
+/* Use the dashboard's actual available width, not the viewport/sidebar width. */
+.dashboard-alerts {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 500px), 1fr));
+    align-items: stretch;
+}
 
 :is(.dashboard-top, .dashboard-middle, .dashboard-bottom) > :only-child { grid-column: 1 / -1; }
 
@@ -228,7 +233,7 @@
 }
 
 @media (max-width: 850px) {
-    .dashboard-top, .dashboard-middle, .dashboard-bottom { grid-template-columns: minmax(0, 1fr); }
+    .dashboard-top, .dashboard-middle, .dashboard-bottom, .dashboard-alerts { grid-template-columns: minmax(0, 1fr); }
 }
 
 @container (width < 1450px) {
