@@ -1,0 +1,629 @@
+@using System.Globalization
+@using HosvetKardex.Web.Models
+@using HosvetKardex.Web.Services
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject GeocodificacionMapsService GeoService
+
+<style>
+    .cm-backdrop {
+        position: fixed; inset: 0; z-index: 1070;
+        background: rgba(10, 29, 57, .55); backdrop-filter: blur(2px);
+        overscroll-behavior: contain; touch-action: none;
+    }
+    .cm-modal {
+        position: fixed; z-index: 1075; top: 50%; left: 50%;
+        width: min(1140px, calc(100vw - 32px)); max-height: calc(100vh - 28px);
+        transform: translate(-50%, -50%);
+        display: flex; flex-direction: column; overflow: hidden;
+        background: #ffffff; border: 1px solid #cbd5e1; border-radius: 14px;
+        box-shadow: 0 24px 64px rgba(4, 24, 55, .32);
+        overscroll-behavior: contain;
+    }
+    .cm-modal.is-ver { width: min(980px, calc(100vw - 32px)); }
+    .cm-modal.is-empty { width: min(540px, calc(100vw - 24px)); }
+    .cm-header {
+        display: flex; align-items: center; justify-content: space-between; gap: .75rem;
+        padding: .75rem 1.1rem; color: #ffffff;
+        background: linear-gradient(110deg, #082868, #0878b8 75%);
+        flex-shrink: 0;
+    }
+    .cm-head-ico {
+        width: 36px; height: 36px; border-radius: 10px; flex-shrink: 0;
+        display: inline-flex; align-items: center; justify-content: center;
+        background: rgba(255, 255, 255, .18); border: 1px solid rgba(255, 255, 255, .28);
+        font-size: 1.05rem; color: #ffffff;
+    }
+    .cm-body {
+        padding: 1rem 1.15rem; overflow-y: auto; background: #f8fafc;
+        flex: 1; min-height: 0; overscroll-behavior: contain;
+    }
+    .cm-split {
+        display: grid;
+        grid-template-columns: minmax(340px, 430px) minmax(0, 1fr);
+        gap: 1rem;
+        align-items: stretch;
+        min-height: 490px;
+    }
+    .cm-left {
+        display: flex; flex-direction: column; gap: .7rem;
+        max-height: calc(100vh - 185px);
+        overflow-y: auto;
+        padding-right: .25rem;
+        min-width: 0;
+        overscroll-behavior: contain;
+    }
+    .cm-right {
+        display: flex; flex-direction: column; gap: .45rem;
+        min-width: 0; min-height: 460px;
+    }
+    .cm-map-box {
+        width: 100%; flex: 1; min-height: 430px; border-radius: 12px;
+        border: 1px solid #cbd5e1; background: #e2e8f0; overflow: hidden;
+    }
+    .cm-footer {
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem;
+        padding: .68rem 1.15rem; background: #ffffff; border-top: 1px solid #e2e8f0;
+        flex-shrink: 0;
+    }
+    .cm-results {
+        max-height: 185px; overflow-y: auto; overscroll-behavior: contain;
+        border: 1px solid #cbd5e1; border-radius: 10px; background: #ffffff;
+    }
+    .cm-result-item {
+        display: flex; align-items: flex-start; gap: .55rem; width: 100%;
+        padding: .48rem .7rem; border: 0; border-bottom: 1px solid #f1f5f9;
+        background: #ffffff; color: #1e293b; text-align: left; font-size: .78rem;
+        cursor: pointer; transition: background .12s ease;
+    }
+    .cm-result-item:last-child { border-bottom: 0; }
+    .cm-result-item:hover { background: #eff6ff; color: #083b66; }
+    .cm-info-card {
+        background: #ffffff; border: 1px solid #dbe4ee; border-radius: 11px;
+        padding: .75rem .9rem;
+    }
+    .cm-detail-row {
+        padding: .45rem 0; border-bottom: 1px solid #f1f5f9;
+    }
+    .cm-detail-row:last-child { border-bottom: 0; padding-bottom: 0; }
+    .cm-detail-row:first-child { padding-top: 0; }
+    .cm-detail-label {
+        font-size: .68rem; font-weight: 700; text-transform: uppercase;
+        letter-spacing: .04em; color: #64748b; margin-bottom: .15rem;
+    }
+    .cm-empty-box {
+        background: #ffffff; border: 1px dashed #cbd5e1; border-radius: 14px;
+        padding: 2rem 1.25rem; text-align: center;
+    }
+    .cm-empty-ico {
+        width: 58px; height: 58px; border-radius: 999px; margin: 0 auto .75rem;
+        display: inline-flex; align-items: center; justify-content: center;
+        background: #fef3c7; color: #b45309; font-size: 1.55rem;
+    }
+    .cm-btn {
+        display: inline-flex; align-items: center; justify-content: center; gap: .36rem;
+        border-radius: 8px; padding: .4rem .78rem; font-size: .79rem; font-weight: 600;
+        border: 1px solid #cbd5e1; background: #ffffff; color: #334155;
+        text-decoration: none; cursor: pointer; transition: .13s ease; white-space: nowrap;
+    }
+    .cm-btn:hover:not(:disabled) { border-color: #0875c9; color: #0875c9; background: #eff6ff; }
+    .cm-btn:disabled { opacity: .6; cursor: not-allowed; }
+    .cm-btn.is-primary { background: #0875c9; border-color: #0875c9; color: #ffffff; }
+    .cm-btn.is-primary:hover:not(:disabled) { background: #0661a8; border-color: #0661a8; color: #ffffff; }
+    .cm-btn.is-success { background: #059669; border-color: #059669; color: #ffffff; }
+    .cm-btn.is-success:hover:not(:disabled) { background: #047857; border-color: #047857; color: #ffffff; }
+    .cm-btn.is-ghost { background: #f1f5f9; border-color: #e2e8f0; color: #475569; }
+    .cm-btn.is-ghost:hover:not(:disabled) { background: #e2e8f0; color: #0f172a; }
+    .cm-coord-pill {
+        display: inline-flex; align-items: center; gap: .3rem;
+        background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46;
+        border-radius: 999px; padding: .18rem .58rem; font-size: .72rem; font-weight: 700;
+        font-variant-numeric: tabular-nums;
+    }
+    @@media (max-width: 900px) {
+        .cm-modal, .cm-modal.is-ver { width: calc(100vw - 20px); }
+        .cm-split { grid-template-columns: 1fr; min-height: auto; }
+        .cm-left { max-height: none; overflow-y: visible; padding-right: 0; }
+        .cm-right { min-height: 320px; }
+        .cm-map-box { min-height: 300px; }
+    }
+</style>
+
+<div class="cm-backdrop" @onclick="CerrarAsync"></div>
+<section class="cm-modal @(_modoActual == "Ver" ? "is-ver" : _modoActual == "SinUbicacion" ? "is-empty" : "")"
+         role="dialog" aria-modal="true" aria-label="Ubicación en mapa" @onclick:stopPropagation="true">
+    <header class="cm-header">
+        <div class="d-flex align-items-center gap-2 min-w-0">
+            <span class="cm-head-ico"><i class="bi bi-geo-alt-fill"></i></span>
+            <div class="min-w-0">
+                <h5 class="mb-0 fw-bold fs-6 text-truncate">
+                    @(_modoActual switch
+                    {
+                        "SinUbicacion" => "Ubicación del propietario",
+                        "Ver" => "Dirección en el mapa",
+                        _ => "Buscar dirección en Maps"
+                    })
+                </h5>
+                <div class="text-white-50 text-truncate" style="font-size:.73rem;">@NombreCliente</div>
+            </div>
+        </div>
+        <button type="button" class="btn-close btn-close-white flex-shrink-0" aria-label="Cerrar" @onclick="CerrarAsync"></button>
+    </header>
+
+    <div class="cm-body">
+        @if (_modoActual == "SinUbicacion")
+        {
+            <div class="cm-empty-box">
+                <div class="cm-empty-ico"><i class="bi bi-geo-alt"></i></div>
+                <h6 class="fw-bold text-dark mb-1">Aún no tiene una dirección exacta en el mapa</h6>
+                <p class="text-muted small mb-3">
+                    Este propietario no tiene fijado un punto GPS todavía.
+                    @if (!string.IsNullOrWhiteSpace(DireccionTextoInicial))
+                    {
+                        <span> Dirección registrada: <strong class="text-dark">@DireccionTextoInicial</strong>.</span>
+                    }
+                </p>
+                <div class="d-flex flex-wrap justify-content-center gap-2">
+                    <button type="button" class="cm-btn is-primary" @onclick="PasarASelectorAsync">
+                        <i class="bi bi-geo-alt-fill"></i>Poner dirección en el mapa
+                    </button>
+                </div>
+            </div>
+        }
+        else if (_modoActual == "Ver")
+        {
+            <div class="cm-split">
+                <div class="cm-left">
+                    <div class="cm-info-card">
+                        <div class="cm-detail-row">
+                            <div class="cm-detail-label">Dirección domiciliaria</div>
+                            <div class="fw-bold text-dark small">@(string.IsNullOrWhiteSpace(DireccionTextoInicial) ? "No registrada" : DireccionTextoInicial)</div>
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(_numeroCasa))
+                        {
+                            <div class="cm-detail-row">
+                                <div class="cm-detail-label">N.º de casa / Depto / Piso</div>
+                                <div class="fw-semibold text-dark small"><i class="bi bi-house-door me-1 text-primary"></i>@_numeroCasa</div>
+                            </div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(_referencia))
+                        {
+                            <div class="cm-detail-row">
+                                <div class="cm-detail-label">Referencia</div>
+                                <div class="text-dark small"><i class="bi bi-signpost-2 me-1 text-success"></i>@_referencia</div>
+                            </div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(_direccionMapa))
+                        {
+                            <div class="cm-detail-row">
+                                <div class="cm-detail-label">Ubicación detectada en el mapa</div>
+                                <div class="text-muted" style="font-size:.77rem;">@_direccionMapa</div>
+                            </div>
+                        }
+                        @if (_latSeleccionada.HasValue && _lngSeleccionada.HasValue)
+                        {
+                            <div class="cm-detail-row">
+                                <div class="cm-detail-label">Coordenadas GPS</div>
+                                <span class="cm-coord-pill">
+                                    <i class="bi bi-pin-map-fill"></i>
+                                    @FormatearCoords(_latSeleccionada.Value, _lngSeleccionada.Value)
+                                </span>
+                            </div>
+                        }
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(_aviso))
+                    {
+                        <div class="alert alert-warning py-2 px-3 small mb-0">@_aviso</div>
+                    }
+                </div>
+
+                <div class="cm-right">
+                    <div class="small text-muted d-flex flex-wrap justify-content-between align-items-center gap-1">
+                        <span><i class="bi bi-map me-1 text-primary"></i>Usa la rueda del mouse sobre el mapa para acercar o alejar.</span>
+                    </div>
+                    <div id="@_mapElementId" class="cm-map-box"></div>
+                </div>
+            </div>
+        }
+        else
+        {
+            <!-- MODO SELECTOR (2 COLUMNAS AMPLIAS) -->
+            <div class="cm-split">
+                <div class="cm-left">
+                    <div class="cm-info-card d-flex flex-column gap-2">
+                        <label class="form-label fw-bold small mb-0 text-dark">1. Buscar dirección o pegar enlace de Maps</label>
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text bg-white"><i class="bi bi-search text-muted"></i></span>
+                            <input type="text" class="form-control"
+                                   placeholder="Barrio, calle o enlace/coordenadas..."
+                                   @bind="_consulta" @bind:event="oninput" @onkeydown="OnBuscarKeyDownAsync" />
+                        </div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="cm-btn is-primary flex-grow-1" disabled="@_buscando" @onclick="BuscarAsync">
+                                @if (_buscando)
+                                {
+                                    <span class="spinner-border spinner-border-sm"></span><span>Buscando...</span>
+                                }
+                                else
+                                {
+                                    <i class="bi bi-search"></i><span>Buscar</span>
+                                }
+                            </button>
+                            <a class="cm-btn" href="@UrlBusquedaGoogleMaps" target="_blank" rel="noopener noreferrer" title="Abrir búsqueda en Google Maps">
+                                <i class="bi bi-box-arrow-up-right"></i>Google Maps
+                            </a>
+                        </div>
+
+                        @if (!string.IsNullOrWhiteSpace(_aviso))
+                        {
+                            <div class="alert alert-warning py-2 px-3 small mb-0">
+                                <i class="bi bi-info-circle me-1"></i>@_aviso
+                            </div>
+                        }
+
+                        @if (_resultados.Count > 0)
+                        {
+                            <div class="cm-results">
+                                @foreach (var r in _resultados)
+                                {
+                                    <button type="button" class="cm-result-item" @onclick="() => SeleccionarResultadoAsync(r)">
+                                        <i class="bi bi-geo-alt-fill text-danger mt-1 flex-shrink-0"></i>
+                                        <span class="min-w-0">
+                                            <strong class="d-block text-dark">@r.NombreCorto</strong>
+                                            <span class="text-muted d-block" style="font-size:.72rem;">@r.DireccionCompleta</span>
+                                        </span>
+                                    </button>
+                                }
+                            </div>
+                        }
+                    </div>
+
+                    <div class="cm-info-card d-flex flex-column gap-2">
+                        <div class="fw-bold small text-dark">2. Detalles exactos del domicilio</div>
+                        <div>
+                            <label class="form-label small fw-semibold mb-1 text-secondary">N.º de casa / Depto / Piso</label>
+                            <input type="text" class="form-control form-control-sm" maxlength="60"
+                                   placeholder="Ej: Casa #42, Depto 3B, Piso 2..."
+                                   @bind="_numeroCasa" />
+                        </div>
+                        <div>
+                            <label class="form-label small fw-semibold mb-1 text-secondary">Referencia</label>
+                            <textarea class="form-control form-control-sm" rows="2" maxlength="250"
+                                      placeholder="Ej: Frente a Sana Sana, portón negro, entre Av. República y Finlandia..."
+                                      @bind="_referencia"></textarea>
+                        </div>
+                    </div>
+
+                    <div class="cm-info-card">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                            <strong class="small text-dark">Dirección detectada en el pin</strong>
+                            @if (_consultandoReverse)
+                            {
+                                <span class="text-muted" style="font-size:.72rem;"><span class="spinner-border spinner-border-sm me-1"></span>Actualizando...</span>
+                            }
+                        </div>
+                        <div class="text-muted mb-2" style="font-size:.75rem;">
+                            @(string.IsNullOrWhiteSpace(_direccionMapa) ? "Selecciona un resultado o haz clic en el mapa." : _direccionMapa)
+                        </div>
+                        <label class="form-check mb-0 small">
+                            <input class="form-check-input" type="checkbox" @bind="_actualizarTextoDireccion" />
+                            <span class="form-check-label text-dark">Actualizar también <strong>Dirección Domiciliaria</strong></span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="cm-right">
+                    <div class="small text-muted d-flex flex-wrap justify-content-between align-items-center gap-1">
+                        <span><i class="bi bi-hand-index-thumb me-1 text-primary"></i>Haz clic en el mapa o arrastra el pin rojo para fijar el punto exacto.</span>
+                        @if (_latSeleccionada.HasValue && _lngSeleccionada.HasValue)
+                        {
+                            <span class="cm-coord-pill">
+                                <i class="bi bi-check-circle-fill"></i>
+                                @FormatearCoords(_latSeleccionada.Value, _lngSeleccionada.Value)
+                            </span>
+                        }
+                    </div>
+                    <div id="@_mapElementId" class="cm-map-box"></div>
+                </div>
+            </div>
+        }
+    </div>
+
+    <footer class="cm-footer">
+        <div class="d-flex flex-wrap gap-2">
+            @if (_modoActual == "Ver")
+            {
+                <a class="cm-btn is-primary" href="@UrlGoogleMapsActual" target="_blank" rel="noopener noreferrer">
+                    <i class="bi bi-box-arrow-up-right"></i>Abrir en Google Maps
+                </a>
+                <button type="button" class="cm-btn" @onclick="PasarASelectorAsync">
+                    <i class="bi bi-pencil"></i>Cambiar ubicación
+                </button>
+            }
+            else if (_modoActual == "Selector" && _latSeleccionada.HasValue && _lngSeleccionada.HasValue)
+            {
+                <a class="cm-btn is-ghost" href="@UrlGoogleMapsActual" target="_blank" rel="noopener noreferrer">
+                    <i class="bi bi-box-arrow-up-right"></i>Ver punto en Google Maps
+                </a>
+            }
+        </div>
+        <div class="d-flex gap-2">
+            <button type="button" class="cm-btn is-ghost" disabled="@_guardando" @onclick="CerrarAsync">Cerrar</button>
+            @if (_modoActual == "Selector")
+            {
+                <button type="button" class="cm-btn is-success" disabled="@(_guardando || !_latSeleccionada.HasValue || !_lngSeleccionada.HasValue)" @onclick="ConfirmarAsync">
+                    @if (_guardando)
+                    {
+                        <span class="spinner-border spinner-border-sm"></span><span>Guardando...</span>
+                    }
+                    else
+                    {
+                        <i class="bi bi-check2-circle"></i>
+                        <span>@(PermitirGuardarDirecto ? "Guardar ubicación" : "Usar esta ubicación")</span>
+                    }
+                </button>
+            }
+        </div>
+    </footer>
+</section>
+
+@code {
+    [Parameter] public string ModoInicial { get; set; } = "Selector"; // SinUbicacion | Ver | Selector
+    [Parameter] public string NombreCliente { get; set; } = string.Empty;
+    [Parameter] public string DireccionTextoInicial { get; set; } = string.Empty;
+    [Parameter] public decimal? LatitudInicial { get; set; }
+    [Parameter] public decimal? LongitudInicial { get; set; }
+    [Parameter] public string DireccionMapaInicial { get; set; } = string.Empty;
+    [Parameter] public string NumeroCasaInicial { get; set; } = string.Empty;
+    [Parameter] public string ReferenciaInicial { get; set; } = string.Empty;
+    [Parameter] public bool PermitirGuardarDirecto { get; set; }
+    [Parameter] public EventCallback<ClienteUbicacionSeleccionDto> OnConfirmarUbicacion { get; set; }
+    [Parameter] public EventCallback<ClienteUbicacionSeleccionDto> OnGuardarUbicacionDirecta { get; set; }
+    [Parameter] public EventCallback OnCerrar { get; set; }
+
+    private const decimal DefaultLat = -0.180653m; // Quito centro por defecto
+    private const decimal DefaultLng = -78.467838m;
+
+    private readonly string _mapElementId = $"efv-mapa-{Guid.NewGuid():N}";
+    private DotNetObjectReference<ClienteMapaModal>? _dotNetRef;
+
+    private string _modoActual = "Selector";
+    private string _consulta = string.Empty;
+    private decimal? _latSeleccionada;
+    private decimal? _lngSeleccionada;
+    private string _direccionMapa = string.Empty;
+    private string _numeroCasa = string.Empty;
+    private string _referencia = string.Empty;
+    private List<ResultadoBusquedaMapaDto> _resultados = [];
+    private string? _aviso;
+    private bool _buscando;
+    private bool _consultandoReverse;
+    private bool _guardando;
+    private bool _actualizarTextoDireccion;
+    private bool _necesitaInitMapa;
+    private bool _buscarAutoAlAbrir;
+    private bool _scrollBloqueado;
+    private string _ultimoModoMapaInit = string.Empty;
+
+    private string UrlBusquedaGoogleMaps
+    {
+        get
+        {
+            var q = !string.IsNullOrWhiteSpace(_consulta) ? _consulta : DireccionTextoInicial;
+            return string.IsNullOrWhiteSpace(q)
+                ? "https://www.google.com/maps"
+                : $"https://www.google.com/maps/search/?api=1&query={Uri.EscapeDataString(q.Trim())}";
+        }
+    }
+
+    private string UrlGoogleMapsActual => _latSeleccionada.HasValue && _lngSeleccionada.HasValue
+        ? $"https://www.google.com/maps/search/?api=1&query={_latSeleccionada.Value.ToString(CultureInfo.InvariantCulture)},{_lngSeleccionada.Value.ToString(CultureInfo.InvariantCulture)}"
+        : UrlBusquedaGoogleMaps;
+
+    protected override void OnInitialized()
+    {
+        _modoActual = string.IsNullOrWhiteSpace(ModoInicial) ? "Selector" : ModoInicial;
+        _consulta = DireccionTextoInicial ?? string.Empty;
+        _latSeleccionada = LatitudInicial;
+        _lngSeleccionada = LongitudInicial;
+        _direccionMapa = DireccionMapaInicial ?? string.Empty;
+        _numeroCasa = NumeroCasaInicial ?? string.Empty;
+        _referencia = ReferenciaInicial ?? string.Empty;
+        _actualizarTextoDireccion = string.IsNullOrWhiteSpace(DireccionTextoInicial);
+
+        if (_modoActual is "Ver" or "Selector")
+        {
+            _necesitaInitMapa = true;
+            if (_modoActual == "Selector" && !_latSeleccionada.HasValue && !string.IsNullOrWhiteSpace(_consulta))
+                _buscarAutoAlAbrir = true;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && !_scrollBloqueado)
+        {
+            _scrollBloqueado = true;
+            try
+            {
+                await JS.InvokeVoidAsync("eForVetsMapa.lockBodyScroll");
+            }
+            catch { }
+        }
+
+        if (_necesitaInitMapa && _modoActual is "Ver" or "Selector")
+        {
+            _necesitaInitMapa = false;
+            var lat = _latSeleccionada ?? DefaultLat;
+            var lng = _lngSeleccionada ?? DefaultLng;
+            var zoom = _latSeleccionada.HasValue ? 16 : 12;
+            var editable = _modoActual == "Selector";
+
+            _dotNetRef ??= DotNetObjectReference.Create(this);
+            _ultimoModoMapaInit = _modoActual;
+            try
+            {
+                await JS.InvokeAsync<bool>("eForVetsMapa.init", _mapElementId, (double)lat, (double)lng, zoom, editable, _dotNetRef);
+            }
+            catch
+            {
+                _aviso = "No se pudo cargar el mapa interactivo. Puedes usar el botón de Google Maps o pegar coordenadas.";
+                StateHasChanged();
+            }
+
+            if (_buscarAutoAlAbrir)
+            {
+                _buscarAutoAlAbrir = false;
+                await BuscarAsync();
+                StateHasChanged();
+            }
+        }
+    }
+
+    private async Task PasarASelectorAsync()
+    {
+        _aviso = null;
+        _modoActual = "Selector";
+        if (string.IsNullOrWhiteSpace(_consulta))
+            _consulta = DireccionTextoInicial ?? string.Empty;
+        _actualizarTextoDireccion = string.IsNullOrWhiteSpace(DireccionTextoInicial);
+        _necesitaInitMapa = true;
+        _buscarAutoAlAbrir = !_latSeleccionada.HasValue && !string.IsNullOrWhiteSpace(_consulta);
+        await Task.CompletedTask;
+    }
+
+    private async Task OnBuscarKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+            await BuscarAsync();
+    }
+
+    private async Task BuscarAsync()
+    {
+        if (_buscando) return;
+        _buscando = true;
+        _aviso = null;
+        _resultados = [];
+        try
+        {
+            var (res, aviso) = await GeoService.BuscarDireccionAsync(_consulta);
+            _resultados = res;
+            _aviso = aviso;
+
+            if (_resultados.Count == 1)
+            {
+                await SeleccionarResultadoAsync(_resultados[0]);
+            }
+        }
+        finally
+        {
+            _buscando = false;
+        }
+    }
+
+    private async Task SeleccionarResultadoAsync(ResultadoBusquedaMapaDto r)
+    {
+        _latSeleccionada = r.Latitud;
+        _lngSeleccionada = r.Longitud;
+        _direccionMapa = r.DireccionCompleta;
+        _aviso = null;
+        try
+        {
+            await JS.InvokeVoidAsync("eForVetsMapa.setMarker", _mapElementId, (double)r.Latitud, (double)r.Longitud, 17);
+        }
+        catch { }
+    }
+
+    [JSInvokable]
+    public async Task OnMapaPuntoSeleccionado(double lat, double lng)
+    {
+        _latSeleccionada = Math.Round((decimal)lat, 7);
+        _lngSeleccionada = Math.Round((decimal)lng, 7);
+        _consultandoReverse = true;
+        _aviso = null;
+        StateHasChanged();
+
+        try
+        {
+            var dir = await GeoService.ObtenerDireccionDesdeCoordenadasAsync(_latSeleccionada.Value, _lngSeleccionada.Value);
+            if (!string.IsNullOrWhiteSpace(dir))
+                _direccionMapa = dir;
+        }
+        finally
+        {
+            _consultandoReverse = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task ConfirmarAsync()
+    {
+        if (!_latSeleccionada.HasValue || !_lngSeleccionada.HasValue || _guardando)
+            return;
+
+        var casaLimpia = _numeroCasa?.Trim() ?? string.Empty;
+        var refLimpia = _referencia?.Trim() ?? string.Empty;
+        string? textoNuevo = null;
+        if (_actualizarTextoDireccion && !string.IsNullOrWhiteSpace(_direccionMapa))
+        {
+            var baseDir = _direccionMapa.Trim();
+            textoNuevo = !string.IsNullOrWhiteSpace(casaLimpia) && !baseDir.Contains(casaLimpia, StringComparison.OrdinalIgnoreCase)
+                ? $"{baseDir} · {casaLimpia}"
+                : baseDir;
+            if (textoNuevo.Length > 250) textoNuevo = textoNuevo[..250];
+        }
+
+        var payload = new ClienteUbicacionSeleccionDto(
+            _latSeleccionada.Value,
+            _lngSeleccionada.Value,
+            _direccionMapa?.Trim() ?? string.Empty,
+            casaLimpia,
+            refLimpia,
+            textoNuevo);
+
+        if (PermitirGuardarDirecto)
+        {
+            _guardando = true;
+            try
+            {
+                await OnGuardarUbicacionDirecta.InvokeAsync(payload);
+            }
+            finally
+            {
+                _guardando = false;
+            }
+        }
+        else
+        {
+            await OnConfirmarUbicacion.InvokeAsync(payload);
+        }
+    }
+
+    private Task CerrarAsync() => OnCerrar.InvokeAsync();
+
+    private static string FormatearCoords(decimal lat, decimal lng) =>
+        $"{lat.ToString("0.00000", CultureInfo.InvariantCulture)}, {lng.ToString("0.00000", CultureInfo.InvariantCulture)}";
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_scrollBloqueado)
+        {
+            _scrollBloqueado = false;
+            try
+            {
+                await JS.InvokeVoidAsync("eForVetsMapa.unlockBodyScroll");
+            }
+            catch { }
+        }
+        if (!string.IsNullOrEmpty(_ultimoModoMapaInit))
+        {
+            try
+            {
+                await JS.InvokeVoidAsync("eForVetsMapa.dispose", _mapElementId);
+            }
+            catch { }
+        }
+        _dotNetRef?.Dispose();
+    }
+}

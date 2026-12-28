@@ -328,6 +328,11 @@ builder.Services.AddScoped<AsistenteIaToolsService>();
 builder.Services.AddScoped<AsistenteIaService>();
 builder.Services.AddScoped<ConsumoIaService>();
 builder.Services.AddHttpClient<FirmaInfoApiService>(client => client.Timeout = TimeSpan.FromSeconds(20));
+builder.Services.AddHttpClient<GeocodificacionMapsService>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(10);
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("e-ForVets-SistemaVeterinario/1.0");
+});
 var directorioDatosConfigurado = builder.Configuration["FirmaClinica:DirectorioDatos"];
 var directorioFirmasClinicas = directorioDatosConfigurado;
 if (string.IsNullOrWhiteSpace(directorioFirmasClinicas))

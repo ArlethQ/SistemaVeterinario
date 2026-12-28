@@ -98,7 +98,26 @@
                     @if (!string.IsNullOrWhiteSpace(cli.PaEmail)) { <div class="text-muted"><i class="bi bi-envelope text-primary me-2"></i>@cli.PaEmail</div> }
                 </div>
                 <span class="count-pill">@TextoContador(pacientes)</span>
-                <div class="owner-address small">@cli.PaDireccion</div>
+                <div class="owner-address-cell small" @onclick:stopPropagation="true">
+                    @{
+                        var textoDirFila = string.IsNullOrWhiteSpace(cli.PaDireccion)
+                            ? "Sin dirección escrita"
+                            : (!string.IsNullOrWhiteSpace(cli.PaNumeroCasa) && !cli.PaDireccion.Contains(cli.PaNumeroCasa, StringComparison.OrdinalIgnoreCase)
+                                ? $"{cli.PaDireccion} · {cli.PaNumeroCasa}"
+                                : cli.PaDireccion);
+                        var titleDirFila = string.IsNullOrWhiteSpace(cli.PaReferencia)
+                            ? textoDirFila
+                            : $"{textoDirFila} (Ref: {cli.PaReferencia})";
+                    }
+                    <div class="owner-address" title="@titleDirFila">@textoDirFila</div>
+                    <button type="button"
+                            class="btn-dir-map @(cli.TieneUbicacionMaps ? "has-pin" : "no-pin")"
+                            title="@(cli.TieneUbicacionMaps ? "Ver ubicación exacta en el mapa" : "Sin punto en el mapa — haz clic para poner dirección")"
+                            @onclick="() => AbrirMapaDesdeLista(cli)">
+                        <i class="bi @(cli.TieneUbicacionMaps ? "bi-geo-alt-fill" : "bi-geo-alt")"></i>
+                        <span>Dirección</span>
+                    </button>
+                </div>
                 <div class="owner-actions" @onclick:stopPropagation="true">
                     <button class="btn btn-sm action-patients" @onclick="() => AlternarClienteAsync(cli)">@(expandido ? "Ocultar" : "Ver pacientes")</button>
                     <button class="btn btn-sm action-add" @onclick='() => AgregarMascotaDesdeFilaAsync(cli)'>Agregar mascota</button>
@@ -152,7 +171,15 @@
                             </div>
                             <div class="col-md-12">
                                 <small class="text-muted d-block">Dirección Domiciliaria</small>
-                                <span>@(string.IsNullOrWhiteSpace(cli.PaDireccion) ? "—" : cli.PaDireccion)</span>
+                                <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
+                                    <span>@(string.IsNullOrWhiteSpace(cli.PaDireccion) ? "—" : cli.PaDireccion)</span>
+                                    <button type="button"
+                                            class="btn-dir-map @(cli.TieneUbicacionMaps ? "has-pin" : "no-pin")"
+                                            @onclick="() => AbrirMapaDesdeLista(cli)">
+                                        <i class="bi @(cli.TieneUbicacionMaps ? "bi-geo-alt-fill" : "bi-geo-alt")"></i>
+                                        <span>@(cli.TieneUbicacionMaps ? "Ver en Maps" : "Poner ubicación")</span>
+                                    </button>
+                                </div>
                             </div>
                             @if (!string.IsNullOrWhiteSpace(cli.PaObservaciones))
                             {
@@ -213,6 +240,22 @@
     @if (_accesoMovilCliente is int idAccesoCliente)
     {
         <AccesoEForPetsModal @key="idAccesoCliente" PaCodigo="idAccesoCliente" OnCerrar="() => _accesoMovilCliente = null" />
+    }
+    @if (_mapaModalAbierto)
+    {
+        <ClienteMapaModal @key="_mapaModalKey"
+                          ModoInicial="@_mapaModoInicial"
+                          NombreCliente="@_mapaNombreCliente"
+                          DireccionTextoInicial="@_mapaDireccionTexto"
+                          LatitudInicial="@_mapaLatInicial"
+                          LongitudInicial="@_mapaLngInicial"
+                          DireccionMapaInicial="@_mapaDireccionMapa"
+                          NumeroCasaInicial="@_mapaNumeroCasa"
+                          ReferenciaInicial="@_mapaReferencia"
+                          PermitirGuardarDirecto="@_mapaGuardarDirecto"
+                          OnConfirmarUbicacion="ConfirmarUbicacionFormulario"
+                          OnGuardarUbicacionDirecta="GuardarUbicacionDirectaAsync"
+                          OnCerrar="CerrarMapaModal" />
     }
     <button type="button" hidden data-vet-tutorial-preview data-vet-tutorial-open="paciente" @onclick="AbrirPacienteTutorialAsync"></button>
     @if (_editandoClienteId.HasValue)
@@ -568,7 +611,18 @@
                                                         </div>
                                                         <div class="info-item">
                                                             <span class="info-label">Dirección</span>
-                                                            <span class="info-val">@(string.IsNullOrWhiteSpace(tutor?.PaDireccion) ? "No registrada" : tutor.PaDireccion)</span>
+                                                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                                                <span class="info-val">@(string.IsNullOrWhiteSpace(tutor?.PaDireccion) ? "No registrada" : tutor.PaDireccion)</span>
+                                                                @if (tutor is not null)
+                                                                {
+                                                                    <button type="button"
+                                                                            class="btn-dir-map @(tutor.TieneUbicacionMaps ? "has-pin" : "no-pin")"
+                                                                            @onclick="() => AbrirMapaDesdeLista(tutor)">
+                                                                        <i class="bi @(tutor.TieneUbicacionMaps ? "bi-geo-alt-fill" : "bi-geo-alt")"></i>
+                                                                        <span>@(tutor.TieneUbicacionMaps ? "Ver en Maps" : "Poner ubicación")</span>
+                                                                    </button>
+                                                                }
+                                                            </div>
                                                         </div>
                                                     </div>
                                                 </div>
@@ -1050,6 +1104,12 @@
             PaEmail = cli.PaEmail,
             PaEmailFactura = cli.PaEmailFactura,
             PaDireccion = cli.PaDireccion,
+            PaLatitud = cli.PaLatitud,
+            PaLongitud = cli.PaLongitud,
+            PaDireccionMapa = cli.PaDireccionMapa,
+            PaNumeroCasa = cli.PaNumeroCasa,
+            PaReferencia = cli.PaReferencia,
+            LimpiarUbicacionMaps = false,
             PaObservaciones = cli.PaObservaciones,
             PaTipoCli = cli.PaTipoCli,
             PaDocumento = NormalizarTipoDocumento(cli.PaDocumento, cli.PaCedula),
@@ -2250,8 +2310,58 @@
                                 <div class="col-12 form-section-title mt-3">Dirección</div>
                                 <div class="col-md-12">
                                     <label class="form-label small fw-bold">Dirección Domiciliaria *</label>
-                                    <InputText class="form-control form-control-sm" @bind-Value="_clienteEditando.PaDireccion" />
+                                    <div class="input-group input-group-sm">
+                                        <InputText class="form-control form-control-sm"
+                                                   placeholder="Ej: Jardín del Valle, calle principal y número..."
+                                                   @bind-Value="_clienteEditando.PaDireccion" />
+                                        <button type="button" class="btn-maps-inline" title="Buscar esta dirección en el mapa" @onclick="AbrirMapaDesdeFormulario">
+                                            <i class="bi bi-geo-alt-fill"></i>
+                                            <span>Maps</span>
+                                        </button>
+                                    </div>
                                     <ValidationMessage For="() => _clienteEditando.PaDireccion" />
+                                    @if (_clienteEditando.TieneUbicacionMaps)
+                                    {
+                                        <div class="maps-pin-summary mt-2">
+                                            <div class="d-flex flex-column gap-1 min-w-0">
+                                                <span class="d-flex align-items-center gap-1 flex-wrap">
+                                                    <i class="bi bi-check-circle-fill text-success"></i>
+                                                    <span>Ubicación exacta fijada en Maps (<strong>@_clienteEditando.PaLatitud!.Value.ToString("0.00000", System.Globalization.CultureInfo.InvariantCulture), @_clienteEditando.PaLongitud!.Value.ToString("0.00000", System.Globalization.CultureInfo.InvariantCulture)</strong>)</span>
+                                                </span>
+                                                @if (!string.IsNullOrWhiteSpace(_clienteEditando.PaNumeroCasa) || !string.IsNullOrWhiteSpace(_clienteEditando.PaReferencia))
+                                                {
+                                                    <span class="text-dark" style="font-size:.72rem;">
+                                                        @if (!string.IsNullOrWhiteSpace(_clienteEditando.PaNumeroCasa))
+                                                        {
+                                                            <span><strong>Casa/Depto:</strong> @_clienteEditando.PaNumeroCasa</span>
+                                                        }
+                                                        @if (!string.IsNullOrWhiteSpace(_clienteEditando.PaNumeroCasa) && !string.IsNullOrWhiteSpace(_clienteEditando.PaReferencia))
+                                                        {
+                                                            <span class="mx-1">·</span>
+                                                        }
+                                                        @if (!string.IsNullOrWhiteSpace(_clienteEditando.PaReferencia))
+                                                        {
+                                                            <span><strong>Ref:</strong> @_clienteEditando.PaReferencia</span>
+                                                        }
+                                                    </span>
+                                                }
+                                            </div>
+                                            <span class="d-flex align-items-center gap-2">
+                                                <a href="@_clienteEditando.UrlGoogleMaps" target="_blank" rel="noopener noreferrer" class="text-primary fw-semibold text-decoration-none">
+                                                    <i class="bi bi-box-arrow-up-right me-1"></i>Abrir en Google Maps
+                                                </a>
+                                                <button type="button" class="btn btn-link btn-sm p-0 text-danger text-decoration-none" @onclick="QuitarUbicacionMapsFormulario">
+                                                    Quitar punto
+                                                </button>
+                                            </span>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <div class="text-muted mt-1" style="font-size: .74rem;">
+                                            <i class="bi bi-info-circle me-1"></i>Escribe la dirección y pulsa <strong>Maps</strong> para ubicar el punto exacto.
+                                        </div>
+                                    }
                                 </div>
 
                                 <div class="col-md-12">
@@ -2453,6 +2563,150 @@ else
                             </div>
                         </SaveForm>
     </text>;
+
+    private bool _mapaModalAbierto;
+    private int _mapaModalKey;
+    private string _mapaModoInicial = "Selector";
+    private int _mapaClienteId;
+    private string _mapaNombreCliente = string.Empty;
+    private string _mapaDireccionTexto = string.Empty;
+    private decimal? _mapaLatInicial;
+    private decimal? _mapaLngInicial;
+    private string _mapaDireccionMapa = string.Empty;
+    private string _mapaNumeroCasa = string.Empty;
+    private string _mapaReferencia = string.Empty;
+    private bool _mapaGuardarDirecto;
+
+    private void AbrirMapaDesdeFormulario()
+    {
+        _mapaModalKey++;
+        _mapaModoInicial = "Selector";
+        _mapaClienteId = _clienteEditando.PaCodigo;
+        _mapaNombreCliente = string.IsNullOrWhiteSpace(_clienteEditando.NombreCompleto) ? "Nuevo propietario" : _clienteEditando.NombreCompleto;
+        _mapaDireccionTexto = _clienteEditando.PaDireccion ?? string.Empty;
+        _mapaLatInicial = _clienteEditando.PaLatitud;
+        _mapaLngInicial = _clienteEditando.PaLongitud;
+        _mapaDireccionMapa = _clienteEditando.PaDireccionMapa ?? string.Empty;
+        _mapaNumeroCasa = _clienteEditando.PaNumeroCasa ?? string.Empty;
+        _mapaReferencia = _clienteEditando.PaReferencia ?? string.Empty;
+        _mapaGuardarDirecto = false;
+        _mapaModalAbierto = true;
+    }
+
+    private void AbrirMapaDesdeLista(ClienteDto cli)
+    {
+        _mapaModalKey++;
+        _mapaClienteId = cli.PaCodigo;
+        _mapaNombreCliente = cli.NombreCompleto;
+        _mapaDireccionTexto = cli.PaDireccion ?? string.Empty;
+        _mapaLatInicial = cli.PaLatitud;
+        _mapaLngInicial = cli.PaLongitud;
+        _mapaDireccionMapa = cli.PaDireccionMapa ?? string.Empty;
+        _mapaNumeroCasa = cli.PaNumeroCasa ?? string.Empty;
+        _mapaReferencia = cli.PaReferencia ?? string.Empty;
+        _mapaModoInicial = cli.TieneUbicacionMaps ? "Ver" : "SinUbicacion";
+        _mapaGuardarDirecto = true;
+        _mapaModalAbierto = true;
+    }
+
+    private void CerrarMapaModal() => _mapaModalAbierto = false;
+
+    private async Task ConfirmarUbicacionFormulario(ClienteUbicacionSeleccionDto res)
+    {
+        _clienteEditando.PaLatitud = res.Latitud;
+        _clienteEditando.PaLongitud = res.Longitud;
+        _clienteEditando.PaDireccionMapa = res.DireccionMapa;
+        _clienteEditando.PaNumeroCasa = res.NumeroCasa;
+        _clienteEditando.PaReferencia = res.Referencia;
+        _clienteEditando.LimpiarUbicacionMaps = false;
+        if (!string.IsNullOrWhiteSpace(res.NuevoTextoDireccion))
+        {
+            _clienteEditando.PaDireccion = res.NuevoTextoDireccion.Length > 250
+                ? res.NuevoTextoDireccion[..250]
+                : res.NuevoTextoDireccion;
+        }
+
+        // Si el propietario ya existe, guardamos el punto de inmediato para que no se pierda al cerrar el modal
+        if (_clienteEditando.PaCodigo > 0)
+        {
+            try
+            {
+                int idUser = SessionState.UsuarioActual?.IdUsuario ?? 1;
+                bool ok = await AdmisionService.GuardarUbicacionClienteAsync(
+                    _clienteEditando.PaCodigo, res.Latitud, res.Longitud, res.DireccionMapa, res.NuevoTextoDireccion, idUser, res.NumeroCasa, res.Referencia);
+                if (ok)
+                {
+                    var target = _clientes.FirstOrDefault(c => c.PaCodigo == _clienteEditando.PaCodigo);
+                    if (target is not null)
+                    {
+                        target.PaLatitud = res.Latitud;
+                        target.PaLongitud = res.Longitud;
+                        target.PaDireccionMapa = res.DireccionMapa;
+                        target.PaNumeroCasa = res.NumeroCasa;
+                        target.PaReferencia = res.Referencia;
+                        if (!string.IsNullOrWhiteSpace(res.NuevoTextoDireccion))
+                        {
+                            target.PaDireccion = res.NuevoTextoDireccion.Length > 250
+                                ? res.NuevoTextoDireccion[..250]
+                                : res.NuevoTextoDireccion;
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        _mapaModalAbierto = false;
+    }
+
+    private async Task GuardarUbicacionDirectaAsync(ClienteUbicacionSeleccionDto res)
+    {
+        try
+        {
+            int idUser = SessionState.UsuarioActual?.IdUsuario ?? 1;
+            bool ok = await AdmisionService.GuardarUbicacionClienteAsync(
+                _mapaClienteId, res.Latitud, res.Longitud, res.DireccionMapa, res.NuevoTextoDireccion, idUser, res.NumeroCasa, res.Referencia);
+            if (!ok)
+            {
+                _esError = true;
+                _mensajeAlerta = "No se pudo guardar la ubicación del propietario.";
+                return;
+            }
+            var target = _clientes.FirstOrDefault(c => c.PaCodigo == _mapaClienteId);
+            if (target is not null)
+            {
+                target.PaLatitud = res.Latitud;
+                target.PaLongitud = res.Longitud;
+                target.PaDireccionMapa = res.DireccionMapa;
+                target.PaNumeroCasa = res.NumeroCasa;
+                target.PaReferencia = res.Referencia;
+                if (!string.IsNullOrWhiteSpace(res.NuevoTextoDireccion))
+                {
+                    target.PaDireccion = res.NuevoTextoDireccion.Length > 250
+                        ? res.NuevoTextoDireccion[..250]
+                        : res.NuevoTextoDireccion;
+                }
+            }
+            _mapaModalAbierto = false;
+            _esError = false;
+            _mensajeAlerta = "Ubicación exacta en el mapa guardada correctamente.";
+        }
+        catch (Exception ex)
+        {
+            _esError = true;
+            _mensajeAlerta = Simetric.Services.AlertMessage.ForException(ex, "Error al guardar la ubicación en el mapa.");
+        }
+    }
+
+    private void QuitarUbicacionMapsFormulario()
+    {
+        _clienteEditando.PaLatitud = null;
+        _clienteEditando.PaLongitud = null;
+        _clienteEditando.PaDireccionMapa = string.Empty;
+        _clienteEditando.PaNumeroCasa = string.Empty;
+        _clienteEditando.PaReferencia = string.Empty;
+        _clienteEditando.LimpiarUbicacionMaps = true;
+    }
 
     private static string ObtenerColorHexTriaje(string color) => color switch
     {

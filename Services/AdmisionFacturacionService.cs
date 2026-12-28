@@ -9,6 +9,7 @@ public interface IAdmisionFacturacionService
     Task<List<ClienteDto>> BuscarClientesAsync(string filtro);
     Task<ClienteDto?> ObtenerClientePorIdAsync(int idCliente);
     Task<int> GuardarClienteAsync(ClienteDto cliente, int idUsuario);
+    Task<bool> GuardarUbicacionClienteAsync(int idCliente, decimal? latitud, decimal? longitud, string? direccionMapa, string? nuevaDireccionTexto, int idUsuario, string? numeroCasa = null, string? referencia = null);
     Task<int> BuscarDuplicadoClienteAsync(string campo, string valor, int codigoExcluir);
     Task<List<PacienteMascotaDto>> ObtenerMascotasPorClienteAsync(int idCliente);
     Task<List<PacienteMascotaDto>> BuscarMascotasAsync(string filtro, string origen = "", bool soloNombreNhcl = false);
@@ -194,8 +195,41 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 AND l.idEmpresa IS NOT NULL AND (u.idEmpresa IS NULL OR l.idEmpresa <> u.idEmpresa)))))
         """;
 
+    private static volatile bool _tablaUbicacionVerificada;
+
+    private async Task EnsureTablaUbicacionClientesAsync()
+    {
+        if (_tablaUbicacionVerificada) return;
+        await _db.ExecuteAsync("""
+            IF OBJECT_ID(N'dbo.vt_clientes_ubicacion', N'U') IS NULL
+            BEGIN
+                CREATE TABLE dbo.vt_clientes_ubicacion (
+                    IdCliente           INT            NOT NULL CONSTRAINT PK_vt_clientes_ubicacion PRIMARY KEY,
+                    IdEmpresa           INT            NULL,
+                    Latitud             DECIMAL(10, 7) NOT NULL,
+                    Longitud            DECIMAL(10, 7) NOT NULL,
+                    DireccionMapa       NVARCHAR(300)  NULL,
+                    NumeroCasa          NVARCHAR(60)   NULL,
+                    Referencia          NVARCHAR(250)  NULL,
+                    FechaActualizacion  DATETIME2      NOT NULL CONSTRAINT DF_vt_cli_ubi_Fecha DEFAULT (DATEADD(hour, -5, SYSUTCDATETIME())),
+                    IdUsuarioActualiza  INT            NULL
+                );
+                CREATE INDEX IX_vt_clientes_ubicacion_Empresa ON dbo.vt_clientes_ubicacion (IdEmpresa, IdCliente);
+            END
+            ELSE
+            BEGIN
+                IF COL_LENGTH(N'dbo.vt_clientes_ubicacion', N'NumeroCasa') IS NULL
+                    ALTER TABLE dbo.vt_clientes_ubicacion ADD NumeroCasa NVARCHAR(60) NULL;
+                IF COL_LENGTH(N'dbo.vt_clientes_ubicacion', N'Referencia') IS NULL
+                    ALTER TABLE dbo.vt_clientes_ubicacion ADD Referencia NVARCHAR(250) NULL;
+            END
+            """);
+        _tablaUbicacionVerificada = true;
+    }
+
     public async Task<List<ClienteDto>> BuscarClientesAsync(string filtro)
     {
+        await EnsureTablaUbicacionClientesAsync();
         var columns = await ObtenerColumnasTablaAsync("vt_clientes");
         string[] expectedOptionalColumns =
         [
@@ -219,6 +253,11 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 RTRIM(ISNULL(pa_email, '')) AS PaEmail,
                 {Optional("pa_emailfactura", "RTRIM(ISNULL(pa_emailfactura, ''))", "CAST('' AS VARCHAR(150))")} AS PaEmailFactura,
                 RTRIM(ISNULL(pa_direccion, '')) AS PaDireccion,
+                ub.Latitud AS PaLatitud,
+                ub.Longitud AS PaLongitud,
+                ISNULL(ub.DireccionMapa, '') AS PaDireccionMapa,
+                ISNULL(ub.NumeroCasa, '') AS PaNumeroCasa,
+                ISNULL(ub.Referencia, '') AS PaReferencia,
                 RTRIM(ISNULL(pa_observaciones, '')) AS PaObservaciones,
                 ISNULL(pa_fechaingreso, GETDATE()) AS PaFechaIngreso,
                 RTRIM(ISNULL(pa_estado, 'A')) AS PaEstado,
@@ -239,6 +278,11 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 {Optional("pa_formapago", "RTRIM(ISNULL(pa_formapago, ''))", "CAST('' AS VARCHAR(50))")} AS PaFormaPago,
                 {Optional("pa_estadocivil", "CONVERT(VARCHAR(10), ISNULL(pa_estadocivil, 1))", "CAST('1' AS VARCHAR(10))")} AS PaEstadoCivil
             FROM vt_clientes
+            OUTER APPLY (
+                SELECT TOP 1 u.Latitud, u.Longitud, u.DireccionMapa, u.NumeroCasa, u.Referencia
+                FROM dbo.vt_clientes_ubicacion u WITH (NOLOCK)
+                WHERE u.IdCliente = vt_clientes.pa_codigo
+            ) ub
             WHERE pa_estado = 'A' AND {AlcancePadron}
               AND (@Filtro = ''
                 OR (RTRIM(ISNULL(pa_apellidos, '')) + ' ' + RTRIM(ISNULL(pa_nombres, ''))) COLLATE Latin1_General_CI_AI LIKE '%' + @Filtro + '%'
@@ -396,7 +440,12 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     PaEstadoCivil = int.TryParse(cliente.PaEstadoCivil, out int estadoCivil) ? estadoCivil : 1,
                     PaEmailFactura = cliente.PaEmailFactura?.Trim() ?? string.Empty
                 });
-                if (nuevoId > 0) return nuevoId;
+                if (nuevoId > 0)
+                {
+                    if (cliente.TieneUbicacionMaps)
+                        await UpsertUbicacionInternaAsync(nuevoId, cliente.PaLatitud, cliente.PaLongitud, cliente.PaDireccionMapa, cliente.PaNumeroCasa, cliente.PaReferencia, idUsuario);
+                    return nuevoId;
+                }
             }
             else
             {
@@ -436,7 +485,14 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     PaEstadoCivil = int.TryParse(cliente.PaEstadoCivil, out int estadoCivil) ? estadoCivil : 1,
                     PaEstado = string.Equals(cliente.PaEstado, "I", StringComparison.OrdinalIgnoreCase) ? "I" : "A"
                 });
-                if (rows > 0) return cliente.PaCodigo;
+                if (rows > 0)
+                {
+                    if (cliente.TieneUbicacionMaps)
+                        await UpsertUbicacionInternaAsync(cliente.PaCodigo, cliente.PaLatitud, cliente.PaLongitud, cliente.PaDireccionMapa, cliente.PaNumeroCasa, cliente.PaReferencia, idUsuario);
+                    else if (cliente.LimpiarUbicacionMaps)
+                        await UpsertUbicacionInternaAsync(cliente.PaCodigo, null, null, null, null, null, idUsuario);
+                    return cliente.PaCodigo;
+                }
             }
         }
         catch (DocumentoDuplicadoException)
@@ -450,6 +506,77 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         }
 
         throw new InvalidOperationException("SQL Server no confirmó el guardado del propietario.");
+    }
+
+    private async Task UpsertUbicacionInternaAsync(int idCliente, decimal? latitud, decimal? longitud, string? direccionMapa, string? numeroCasa, string? referencia, int idUsuario)
+    {
+        await EnsureTablaUbicacionClientesAsync();
+        if (!latitud.HasValue || !longitud.HasValue)
+        {
+            await _db.ExecuteAsync("DELETE FROM dbo.vt_clientes_ubicacion WHERE IdCliente = @IdCliente;", new { IdCliente = idCliente });
+            return;
+        }
+
+        var dir = string.IsNullOrWhiteSpace(direccionMapa) ? null : direccionMapa.Trim();
+        if (dir is { Length: > 300 }) dir = dir[..300];
+        var casa = string.IsNullOrWhiteSpace(numeroCasa) ? null : numeroCasa.Trim();
+        if (casa is { Length: > 60 }) casa = casa[..60];
+        var refTxt = string.IsNullOrWhiteSpace(referencia) ? null : referencia.Trim();
+        if (refTxt is { Length: > 250 }) refTxt = refTxt[..250];
+
+        await _db.ExecuteAsync("""
+            DECLARE @IdEmp INT = (SELECT idEmpresa FROM dbo.vt_clientes WHERE pa_codigo = @IdCliente);
+            IF EXISTS (SELECT 1 FROM dbo.vt_clientes_ubicacion WHERE IdCliente = @IdCliente)
+                UPDATE dbo.vt_clientes_ubicacion
+                SET IdEmpresa = @IdEmp,
+                    Latitud = @Lat,
+                    Longitud = @Lng,
+                    DireccionMapa = @DirMapa,
+                    NumeroCasa = @NumeroCasa,
+                    Referencia = @Referencia,
+                    FechaActualizacion = DATEADD(hour, -5, SYSUTCDATETIME()),
+                    IdUsuarioActualiza = @IdUsuario
+                WHERE IdCliente = @IdCliente;
+            ELSE
+                INSERT INTO dbo.vt_clientes_ubicacion (IdCliente, IdEmpresa, Latitud, Longitud, DireccionMapa, NumeroCasa, Referencia, IdUsuarioActualiza)
+                VALUES (@IdCliente, @IdEmp, @Lat, @Lng, @DirMapa, @NumeroCasa, @Referencia, @IdUsuario);
+            """,
+            new
+            {
+                IdCliente = idCliente,
+                Lat = Math.Round(latitud.Value, 7),
+                Lng = Math.Round(longitud.Value, 7),
+                DirMapa = dir,
+                NumeroCasa = casa,
+                Referencia = refTxt,
+                IdUsuario = idUsuario > 0 ? idUsuario : (int?)null
+            });
+    }
+
+    public async Task<bool> GuardarUbicacionClienteAsync(
+        int idCliente, decimal? latitud, decimal? longitud, string? direccionMapa, string? nuevaDireccionTexto, int idUsuario,
+        string? numeroCasa = null, string? referencia = null)
+    {
+        if (idCliente <= 0) return false;
+        await EnsureTablaUbicacionClientesAsync();
+
+        var autorizado = await _db.ExecuteScalarAsync<int>(
+            $"SELECT CASE WHEN EXISTS (SELECT 1 FROM dbo.vt_clientes WHERE pa_codigo = @IdCliente AND {AlcancePadron}) THEN 1 ELSE 0 END;",
+            new { IdCliente = idCliente, UsuarioPadron, LocalidadPadron = _session.Localidad });
+        if (autorizado != 1) return false;
+
+        await UpsertUbicacionInternaAsync(idCliente, latitud, longitud, direccionMapa, numeroCasa, referencia, idUsuario);
+
+        if (!string.IsNullOrWhiteSpace(nuevaDireccionTexto))
+        {
+            var texto = nuevaDireccionTexto.Trim();
+            if (texto.Length > 250) texto = texto[..250];
+            await _db.ExecuteAsync(
+                $"UPDATE dbo.vt_clientes SET pa_direccion = @Dir, pa_fechaMod = GETDATE(), pa_usuarioModifico = @IdUsuario WHERE pa_codigo = @IdCliente AND {AlcancePadron};",
+                new { IdCliente = idCliente, Dir = texto, IdUsuario = UsuarioPadron.ToString(), UsuarioPadron, LocalidadPadron = _session.Localidad });
+        }
+
+        return true;
     }
 
     private bool _tipoSangrePreparado;

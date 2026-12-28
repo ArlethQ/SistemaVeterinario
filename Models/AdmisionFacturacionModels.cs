@@ -7,6 +7,14 @@ namespace HosvetKardex.Web.Models;
 // Reemplaza: vt_personales.aspx.vb (3,427 líneas)
 // =========================================================================
 
+public sealed record ClienteUbicacionSeleccionDto(
+    decimal Latitud,
+    decimal Longitud,
+    string DireccionMapa,
+    string NumeroCasa,
+    string Referencia,
+    string? NuevoTextoDireccion);
+
 public class ClienteDto : IValidatableObject
 {
     public int PaCodigo { get; set; }
@@ -31,6 +39,17 @@ public class ClienteDto : IValidatableObject
 
     [Required(ErrorMessage = "La dirección domiciliaria es obligatoria.")]
     public string PaDireccion { get; set; } = string.Empty;
+
+    public decimal? PaLatitud { get; set; }
+    public decimal? PaLongitud { get; set; }
+    public string PaDireccionMapa { get; set; } = string.Empty;
+    public string PaNumeroCasa { get; set; } = string.Empty;
+    public string PaReferencia { get; set; } = string.Empty;
+    public bool LimpiarUbicacionMaps { get; set; }
+    public bool TieneUbicacionMaps => PaLatitud.HasValue && PaLongitud.HasValue;
+    public string UrlGoogleMaps => TieneUbicacionMaps
+        ? $"https://www.google.com/maps/search/?api=1&query={PaLatitud!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)},{PaLongitud!.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)}"
+        : string.Empty;
 
     public string PaObservaciones { get; set; } = string.Empty;
     public DateTime PaFechaIngreso { get; set; } = DateTime.Now;
