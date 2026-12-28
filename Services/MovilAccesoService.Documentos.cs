@@ -108,7 +108,7 @@ public sealed partial class MovilAccesoService
         return (pdfBytes, $"Receta_Orden_{idOrden}.pdf");
     }
 
-    public async Task<object> AutorizacionesMovilAsync(AlcanceMovil a, int nhcl)
+    public async Task<object> AutorizacionesMovilAsync(AlcanceMovil a, int nhcl, bool firmaElectronica = false)
     {
         var tutor = await db.QueryFirstOrDefaultAsync<(string Nombre, string Cedula, string Correo)?>(
             """
@@ -212,8 +212,10 @@ public sealed partial class MovilAccesoService
             doc["firmadoMedico"] = solicitud.RequiereFirmaMedico;
             doc["requiereFirmaTutor"] = solicitud.RequiereFirmaTutor;
             doc["estadoFirmaTutor"] = solicitud.EstadoFirmaTutor;
-            doc["metodosFirmaPermitidos"] = solicitud.RequiereFirmaTutor ? new[] { "escaneado" } : Array.Empty<string>();
-            doc["puedeFirmarElectronicamente"] = false;
+            doc["metodosFirmaPermitidos"] = solicitud.RequiereFirmaTutor ? (firmaElectronica ? new[] { "escaneado", "electronica" } : new[] { "escaneado" }) : Array.Empty<string>();
+            doc["puedeFirmarElectronicamente"] = firmaElectronica && solicitud.RequiereFirmaTutor && solicitud.EstadoFirmaTutor is ("pendiente" or "rechazado");
+            doc["firmaConCertificadoVersion"] = firmaElectronica ? 1 : 0;
+            doc["metodoFirmaTutor"] = solicitud.MetodoFirmaTutor;
             doc["observacionRevision"] = solicitud.ObservacionRevision;
             doc["firmado"] = solicitud.RequiereFirmaMedico || solicitud.EstadoFirmaTutor=="firmado";
             doc["estadoTexto"] = solicitud.EstadoFirmaTutor switch { "pendiente" => "Pendiente de firma del tutor", "en_revision" => "En revisión", "rechazado" => "Rechazado", "firmado" => "Firmas completas", _ => "Informativo" };
