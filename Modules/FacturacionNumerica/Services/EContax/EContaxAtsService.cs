@@ -99,6 +99,10 @@ public sealed class AtsResultadoDto
     public string NumEstabRuc { get; set; } = "001";
     public decimal TotalVentasReportadas { get; set; }
     public decimal TotalVentasFisicas { get; set; }
+    public bool EsSemestral { get; set; }
+    public bool IncluyeVentasElectronicas { get; set; }
+    public bool EstablecimientosVerificados { get; set; }
+    public List<string> ErroresExportacion { get; set; } = [];
     public decimal TotalCompras { get; set; }
     public decimal TotalIvaCompras { get; set; }
     public decimal TotalIvaVentas { get; set; }
@@ -129,7 +133,7 @@ public sealed class EContaxAtsService
         int userId,
         int anio,
         int mes,
-        bool incluirVentasElectronicas = true,
+        bool incluirVentasElectronicas = false,
         bool esSemestral = false,
         int semestre = 1)
     {
@@ -158,14 +162,31 @@ public sealed class EContaxAtsService
         }
 
         // 1. Emisor informante
-        var emisor = await db.Emisores.AsNoTracking()
-            .Where(e => e.IdEmpresa == actor.IdEmpresa && e.Estado == true)
+        // Un ATS corresponde a un único contribuyente. Nunca buscar emisores de otra empresa
+        // ni reutilizar un RUC coincidente de otro tenant.
+        var emisores = await db.Emisores.AsNoTracking()
+            .Where(e => e.IdEmpresa == actor.IdEmpresa && e.Estado && !e.EsEmisorSistema)
             .OrderBy(e => e.Codigo)
-            .FirstOrDefaultAsync()
-            ?? await db.Emisores.AsNoTracking()
-                .Where(e => e.IdUsuario == userId && e.Estado == true)
-                .OrderBy(e => e.Codigo)
-                .FirstOrDefaultAsync();
+            .Select(e => new { e.Codigo, e.Ruc, e.RazonSocial, e.CodEstablecimiento })
+            .ToListAsync();
+        var emisor = emisores.FirstOrDefault();
+        var rucsActivos = emisores.Select(e => SoloDigitos(e.Ruc)).Distinct().ToList();
+        if (rucsActivos.Count != 1 || emisor is null || SoloDigitos(emisor.Ruc).Length != 13)
+            throw new InvalidOperationException("Configura un único RUC informante activo de esta empresa antes de generar el ATS.");
+
+        // Una localidad clínica no equivale a un establecimiento de RUC. Se usan
+        // los códigos fiscales del emisor y las series de emisión de cajas activas,
+        // sin contar un punto de emisión o una sucursal interna como otro establecimiento.
+        var cajasActivas = await db.Caja.AsNoTracking()
+            .Where(c => c.IdEmpresa == actor.IdEmpresa && c.Estado == true && c.EsCajaSistema != true)
+            .Select(c => new { c.SerieFactura, c.SerieNotasCred, c.SerieDebitos, c.SerieGuia, c.SerieCompras })
+            .ToListAsync();
+        var codigosFiscales = emisores.Select(e => NormalizarCodigoEstablecimiento(e.CodEstablecimiento))
+            .Concat(cajasActivas.SelectMany(c => new[] { c.SerieFactura, c.SerieNotasCred, c.SerieDebitos, c.SerieGuia, c.SerieCompras })
+                               .Select(ExtraerEstablecimientoFiscal))
+            .OfType<string>()
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
 
         var resultado = new AtsResultadoDto
         {
@@ -173,14 +194,16 @@ public sealed class EContaxAtsService
             RazonSocial = LimpiarTextoSri(emisor?.RazonSocial ?? "RAZON SOCIAL NO CONFIGURADA"),
             Anio = anio,
             Mes = mesXml,
-            PeriodoEtiqueta = etiqueta
+            PeriodoEtiqueta = etiqueta,
+            EsSemestral = esSemestral,
+            IncluyeVentasElectronicas = incluirVentasElectronicas
         };
 
         if (resultado.RucInformante.Length != 13)
             resultado.Alertas.Add("El RUC del Emisor no tiene 13 dígitos válidos. Verifica la configuración del Emisor.");
 
         var clientesMap = await db.Clientes.AsNoTracking()
-            .Where(c => c.Idempresa == actor.IdEmpresa || c.Usuario == userId)
+            .Where(c => c.Idempresa == actor.IdEmpresa || (c.Idempresa == null && c.Usuario == userId))
             .ToDictionaryAsync(c => c.Codcliente);
 
         // 2. COMPRAS (Facturas de compra + Liquidaciones de compra activas)
@@ -353,7 +376,7 @@ public sealed class EContaxAtsService
             .ToListAsync();
 
         var ventasAgrupadas = new Dictionary<string, AtsVentaDetalleDto>(StringComparer.OrdinalIgnoreCase);
-        var estabsDict = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+        var estabsDict = codigosFiscales.ToDictionary(c => c, _ => 0m, StringComparer.Ordinal);
 
         void AgregarVenta(int? codCli, string tipoComp, string? serie, decimal bNoObj, decimal b0, decimal bGrav, decimal iva, string? formaPago)
         {
@@ -388,9 +411,19 @@ public sealed class EContaxAtsService
             var fp = NormalizarFormaPagoSri(formaPago);
             if (!agg.FormasPago.Contains(fp)) agg.FormasPago.Add(fp);
 
-            var (estab, _) = ExtraerSerie(serie);
+            var estab = ExtraerEstablecimientoFiscal(serie);
+            if (estab is null || !estabsDict.ContainsKey(estab))
+            {
+                var error = estab is null
+                    ? "Hay ventas con serie fiscal inválida o faltante."
+                    : $"Hay ventas del establecimiento {estab}, que no figura en la configuración fiscal activa de esta empresa.";
+                if (!resultado.ErroresExportacion.Contains(error))
+                    resultado.ErroresExportacion.Add(error);
+                return;
+            }
             var signo = tipoComp == "04" ? -1m : 1m;
-            estabsDict[estab] = estabsDict.GetValueOrDefault(estab) + signo * Math.Round(bNoObj + b0 + bGrav, 2);
+            // Usar los mismos tres importes redondeados que se agregan al detalle de ventas.
+            estabsDict[estab] += signo * (Math.Round(bNoObj, 2) + Math.Round(b0, 2) + Math.Round(bGrav, 2));
         }
 
         if (incluirVentasElectronicas)
@@ -427,14 +460,10 @@ public sealed class EContaxAtsService
 
         resultado.Ventas = ventasAgrupadas.Values.OrderBy(v => v.TipoComprobante).ThenBy(v => v.IdCliente).ToList();
         if (estabsDict.Count == 0)
-        {
-            var estDefault = SoloDigitos(emisor?.CodEstablecimiento).PadLeft(3, '0');
-            if (estDefault == "000" || estDefault.Length > 3) estDefault = "001";
-            estabsDict[estDefault] = 0m;
-        }
+            resultado.ErroresExportacion.Add("No hay establecimientos fiscales activos configurados para este RUC.");
         resultado.Establecimientos = estabsDict
             .OrderBy(x => x.Key)
-            .Select(x => new AtsEstablecimientoDto { CodEstab = x.Key, VentasEstab = Math.Max(0m, Math.Round(x.Value, 2)), IvaComp = 0m })
+            .Select(x => new AtsEstablecimientoDto { CodEstab = x.Key, VentasEstab = Math.Round(x.Value, 2), IvaComp = 0m })
             .ToList();
         resultado.NumEstabRuc = resultado.Establecimientos.Count.ToString("000", Inv);
 
@@ -472,7 +501,12 @@ public sealed class EContaxAtsService
             x.ValRetBien10 + x.ValRetServ20 + x.ValorRetBienes30 + x.ValRetServ50 + x.ValorRetServicios70 + x.ValRetServ100), 2);
         resultado.TotalVentasReportadas = Math.Round(resultado.Ventas.Sum(v => (v.TipoComprobante == "04" ? -1m : 1m) * (v.BaseNoGraIva + v.BaseImponible + v.BaseImpGrav)), 2);
         resultado.TotalIvaVentas = Math.Round(resultado.Ventas.Sum(v => (v.TipoComprobante == "04" ? -1m : 1m) * v.MontoIva), 2);
-        resultado.TotalVentasFisicas = 0m; // Todas las emitidas en el sistema son electrónicas
+        resultado.TotalVentasFisicas = 0m; // El módulo no importa ventas físicas.
+        if (!incluirVentasElectronicas)
+            resultado.Alertas.Add("No se reportan las ventas electrónicas en este anexo. Confirma con contabilidad si cumplen la excepción de la ficha técnica del SRI y si existen ventas físicas que deban incorporarse.");
+        resultado.Alertas.Add("Los establecimientos se deducen de la configuración fiscal local. Contrasta esta lista con el RUC activo del SRI; el sistema no consulta su catastro.");
+        if (resultado.TotalVentasReportadas != resultado.Establecimientos.Sum(e => e.VentasEstab))
+            resultado.ErroresExportacion.Add("El total de ventas reportado no concuerda con los establecimientos configurados.");
 
         return resultado;
     }
@@ -482,14 +516,16 @@ public sealed class EContaxAtsService
         static string F(decimal v) => Math.Round(v, 2).ToString("0.00", Inv);
         static string D(DateTime d) => d.ToString("dd/MM/yyyy", Inv);
 
+        ValidarExportacionVentas(ats);
         var root = new XElement("iva",
             new XElement("TipoIDInformante", "R"),
-            new XElement("IdInformante", ats.RucInformante.PadRight(13, '0')[..13]),
+            new XElement("IdInformante", ats.RucInformante),
             new XElement("razonSocial", LimpiarTextoSri(ats.RazonSocial)),
             new XElement("Anio", ats.Anio.ToString("0000", Inv)),
             new XElement("Mes", ats.Mes.ToString("00", Inv)),
+            ats.EsSemestral ? new XElement("regimenMicroempresa", "SI") : null,
             new XElement("numEstabRuc", ats.NumEstabRuc),
-            new XElement("totalVentas", F(ats.TotalVentasFisicas)),
+            new XElement("totalVentas", F(ats.TotalVentasReportadas)),
             new XElement("codigoOperativo", "IVA")
         );
 
@@ -652,6 +688,45 @@ public sealed class EContaxAtsService
             entryStream.Write(bytes, 0, bytes.Length);
         }
         return ms.ToArray();
+    }
+
+    private static void ValidarExportacionVentas(AtsResultadoDto ats)
+    {
+        if (ats.ErroresExportacion.Count > 0)
+            throw new InvalidOperationException(string.Join(" ", ats.ErroresExportacion));
+        if (!Regex.IsMatch(ats.RucInformante, @"^[0-9]{10}001$"))
+            throw new InvalidOperationException("El RUC informante no es válido para el formato ATS.");
+        if (!ats.EstablecimientosVerificados)
+            throw new InvalidOperationException("Confirma los establecimientos fiscales activos del RUC y el alcance del anexo antes de exportar.");
+        if (ats.EsSemestral && ats.Mes is not (6 or 12))
+            throw new InvalidOperationException("El período semestral debe corresponder a junio o diciembre.");
+        if (ats.Establecimientos.Count is < 1 or > 999 ||
+            ats.NumEstabRuc != ats.Establecimientos.Count.ToString("000", Inv) ||
+            ats.Establecimientos.Any(e => NormalizarCodigoEstablecimiento(e.CodEstab) != e.CodEstab) ||
+            ats.Establecimientos.Select(e => e.CodEstab).Distinct(StringComparer.Ordinal).Count() != ats.Establecimientos.Count)
+            throw new InvalidOperationException("La cantidad o los códigos de establecimientos fiscales no son válidos.");
+        var totalDetalle = Math.Round(ats.Ventas.Sum(v => (v.TipoComprobante == "04" ? -1m : 1m) *
+            (v.BaseNoGraIva + v.BaseImponible + v.BaseImpGrav)), 2);
+        if (ats.TotalVentasReportadas != totalDetalle ||
+            ats.TotalVentasReportadas != ats.Establecimientos.Sum(e => e.VentasEstab))
+            throw new InvalidOperationException("El total de ventas, el detalle y los establecimientos no cuadran.");
+    }
+
+    private static string? NormalizarCodigoEstablecimiento(string? codigo)
+    {
+        codigo = codigo?.Trim();
+        return codigo is not null && Regex.IsMatch(codigo, @"^[0-9]{1,3}$") &&
+               int.TryParse(codigo, out var valor) && valor is >= 1 and <= 999
+            ? valor.ToString("000", Inv)
+            : null;
+    }
+
+    private static string? ExtraerEstablecimientoFiscal(string? serie)
+    {
+        serie = serie?.Trim();
+        if (serie is null || !Regex.IsMatch(serie, @"^[0-9]{3}-?[0-9]{3}$"))
+            return null;
+        return NormalizarCodigoEstablecimiento(serie[..3]);
     }
 
     private sealed class Utf8StringWriter : StringWriter
