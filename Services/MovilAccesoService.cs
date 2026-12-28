@@ -1511,38 +1511,50 @@ public sealed partial class MovilAccesoService(
         return _fotoProtector.Protect(json, TimeSpan.FromHours(12));
     }
 
+    private static readonly byte[] RecursoMovilHmacKey = RandomNumberGenerator.GetBytes(32);
+
     public string CrearTokenRecursoMovil(string tipo, int idVinculo, int idEmpresa, int idRecurso)
     {
-        string json = JsonSerializer.Serialize(new TokenRecursoMovilPayload(tipo, idVinculo, idEmpresa, idRecurso));
-        return _fotoProtector.Protect(json, TimeSpan.FromHours(12));
+        // Ventana determinista de 6 horas para no invalidar la caché ni provocar parpadeos de imágenes entre sondeos.
+        long bucket = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 21600;
+        string firma = CalcularFirmaRecursoMovil(tipo, idVinculo, idEmpresa, idRecurso, bucket);
+        return $"{bucket}.{idEmpresa}.{firma}";
     }
 
     public bool ValidarTokenRecursoMovil(string? tokenFoto, string tipo, int idVinculo, int idRecurso, out int idEmpresa)
     {
         idEmpresa = 0;
         if (string.IsNullOrWhiteSpace(tokenFoto)) return false;
-        try
-        {
-            string json = _fotoProtector.Unprotect(tokenFoto);
-            var payload = JsonSerializer.Deserialize<TokenRecursoMovilPayload>(json);
-            if (payload is null
-                || !string.Equals(payload.Tipo, tipo, StringComparison.Ordinal)
-                || payload.IdVinculo != idVinculo
-                || payload.IdRecurso != idRecurso
-                || payload.IdEmpresa <= 0)
-            {
-                return false;
-            }
-            idEmpresa = payload.IdEmpresa;
-            return true;
-        }
-        catch
+        var partes = tokenFoto.Trim().Split('.', 3);
+        if (partes.Length != 3
+            || !long.TryParse(partes[0], out long bucket)
+            || !int.TryParse(partes[1], out int emp)
+            || emp <= 0)
         {
             return false;
         }
+
+        long actual = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 21600;
+        if (bucket < actual - 1 || bucket > actual + 1)
+            return false;
+
+        string esperada = CalcularFirmaRecursoMovil(tipo, idVinculo, emp, idRecurso, bucket);
+        if (!CryptographicOperations.FixedTimeEquals(
+                Encoding.ASCII.GetBytes(esperada),
+                Encoding.ASCII.GetBytes(partes[2])))
+        {
+            return false;
+        }
+
+        idEmpresa = emp;
+        return true;
     }
 
-    private sealed record TokenRecursoMovilPayload(string Tipo, int IdVinculo, int IdEmpresa, int IdRecurso);
+    private static string CalcularFirmaRecursoMovil(string tipo, int idVinculo, int idEmpresa, int idRecurso, long bucket)
+    {
+        var payload = Encoding.UTF8.GetBytes($"{tipo}:{idVinculo}:{idEmpresa}:{idRecurso}:{bucket}");
+        return Convert.ToHexString(HMACSHA256.HashData(RecursoMovilHmacKey, payload));
+    }
 
     /// <summary>Si la mascota pertenece a un hospital aceptado por la propia cuenta. Null si la sesión no es válida.</summary>
     public async Task<bool?> PuedeVerMascotaAsync(string token, int idVinculo, int idMascota)
