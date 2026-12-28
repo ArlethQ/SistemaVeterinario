@@ -114,6 +114,25 @@ public sealed class FirmaAltaService(
         return pdf;
     }
 
+    // Solo una copia firmada por el flujo clínico, nunca un escaneo ni un sello legado del tutor.
+    public async Task<byte[]> ObtenerPdfMedicoParaTutorAsync(int orden, int nhcl, TipoDocumentoFirma tipo, int documentoId)
+    {
+        var (empresa, usuario) = await IdentidadAsync();
+        await ExigirDocumentoAsync(orden, nhcl, tipo, documentoId, empresa, usuario);
+        var ruta = RutaDocumento(empresa, orden, tipo, documentoId);
+        var archivo = Directory.Exists(ruta) ? Directory.EnumerateFiles(ruta, "*.pdf")
+            .Where(f => System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(f), @"^\d{19}-\d+-[a-fA-F0-9]{32}\.pdf$"))
+            .OrderDescending(StringComparer.Ordinal).FirstOrDefault() : null;
+        if (archivo is null) throw new InvalidOperationException("Firma el documento con tu certificado clínico antes de enviarlo al tutor.");
+        var pdf = await File.ReadAllBytesAsync(archivo);
+        if (pdf.Length is 0 or > MaxPdf) throw new InvalidOperationException("El documento supera el tamaño permitido.");
+        var validacion = await ValidarPdfAsync(pdf);
+        if (!validacion.Valido || validacion.CantidadFirmas < 1 || !validacion.DocumentoCompletoCubierto)
+            throw new InvalidOperationException("No se pudo validar la firma digital del médico.");
+        if (await IdentidadAsync() != (empresa, usuario)) throw new InvalidOperationException("La sesión cambió.");
+        return pdf;
+    }
+
     public async Task<byte[]> FirmarAsync(int orden, int nhcl, AltaParaFirma vista, int pagina, double x, double y, double ancho, string huellaCertificado, TipoDocumentoFirma tipo = TipoDocumentoFirma.Alta, int documentoId = 0)
     {
         var (empresa, usuario) = await IdentidadAsync();
@@ -367,6 +386,7 @@ public sealed class FirmaAltaService(
         if (respuesta.IsSuccessStatusCode)
             return respuesta;
         var estado = (int)respuesta.StatusCode;
+        logger.LogWarning("API.Firma rechazó la operación {Operacion} con estado HTTP {Estado}.", operacion, estado);
         respuesta.Dispose();
         throw new InvalidOperationException(estado switch
         {

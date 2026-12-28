@@ -5,7 +5,7 @@ namespace HosvetKardex.Web.Components.Pages;
 
 public partial class DemoVeterinaria
 {
-    private Registro? EditorUsuarioOriginalDemo, UsuarioClaveDemo, EditorRolDemo, RegistroAuditoriaDemo;
+    private Registro? EditorUsuarioOriginalDemo, UsuarioClaveDemo, EditorRolDemo;
     private string ClaveUsuarioDemo="",FiltroModuloRolDemo="";
     private readonly Dictionary<string,HashSet<string>> PermisosRolesDemo=new(StringComparer.OrdinalIgnoreCase);
     private HashSet<string> PermisosRolBorradorDemo=new(StringComparer.OrdinalIgnoreCase), ExclusionesRolBorradorDemo=new(StringComparer.OrdinalIgnoreCase);

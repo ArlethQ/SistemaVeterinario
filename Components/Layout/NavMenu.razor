@@ -803,7 +803,7 @@
                 var secOcultos = lista.Where(m => string.IsNullOrWhiteSpace(m.Url) && ocultos.Contains(m.Descripcion?.Trim() ?? "")).Select(m => m.SecNuevoMenu).ToHashSet();
                 lista = lista.Where(m =>
                     !secOcultos.Contains(m.SecNuevoMenu) &&
-                    !secOcultos.Contains(m.PadreNuevoMenu) &&
+                    (m.PadreNuevoMenu == null || !secOcultos.Contains(m.PadreNuevoMenu)) &&
                     !(m.Url?.StartsWith("contabilidad/libros/", StringComparison.OrdinalIgnoreCase) == true) &&
                     !(m.Url?.StartsWith("contabilidad/activos-fijos/", StringComparison.OrdinalIgnoreCase) == true)).ToList();
             }

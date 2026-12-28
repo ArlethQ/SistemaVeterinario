@@ -32,7 +32,7 @@ public static class TarifasServicio
         var otros = habituales.Where(p => !catalogo.Contains(p.Codigo)).Select(p => p.Codigo);
         return db.Productos.Where(p => otros.Contains(p.Codigo) || (catalogo.Contains(p.Codigo) &&
             ((p.ValorUnitario != null && (p.Idempresa == empresa ||
-                (p.Idempresa == null && titulares.Contains(p.Idusuario.Value)))) ||
+                (p.Idempresa == null && p.Idusuario.HasValue && titulares.Contains(p.Idusuario.Value)))) ||
              (generales.Contains(p.Codigo) && tarifas.Contains(p.Codigo)))));
     }
 

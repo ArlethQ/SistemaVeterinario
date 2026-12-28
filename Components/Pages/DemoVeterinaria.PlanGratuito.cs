@@ -33,7 +33,7 @@ public partial class DemoVeterinaria
         var destino=DemoCatalogoVistas.IdRutaMenu(clave);
         return destino is not null && VistaPermitidaDemo(destino);
     }
-    private bool PersonalizarAccesosDemo;
+
     private readonly HashSet<string> AccesosOcultosDemo = [];
     private static readonly (string Id, string Nombre, string Icono)[] AccesosDashboardDemo =
     [

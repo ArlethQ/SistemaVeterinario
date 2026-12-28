@@ -324,7 +324,7 @@ public sealed class ExamenesExternosService(IDbContextFactory<AppDbContext> dbFa
             Examen = d.Descripproducto ?? p.Nombre,
             Cantidad = d.Cantproducto,
             Vendido = d.Valortproducto,
-            Costo = d.Costo > 0 ? d.Costo.Value : p.CostoServicio,
+            Costo = (d.Costo ?? 0m) > 0 ? (d.Costo ?? 0m) : p.CostoServicio,
             // Lo cobrado por otras compras activas; las anuladas liberan sus exámenes.
             Usado = db.ComprasExamenesLineas
                 .Where(v => v.CodLinea == d.Codlinea && v.CodCompra != codCompra &&

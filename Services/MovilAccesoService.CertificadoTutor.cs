@@ -1,0 +1,175 @@
+using System.Formats.Asn1;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using Dapper;
+using Microsoft.AspNetCore.DataProtection;
+
+namespace HosvetKardex.Web.Services;
+
+public sealed partial class MovilAccesoService
+{
+    public sealed record ArchivoCertificadoTutor(string NombreArchivo,string Base64);
+    public sealed record CredencialCertificadoTutor(string Origen,ArchivoCertificadoTutor? Archivo,string Clave,bool Guardar,Guid? ReemplazarCertificadoId);
+    public sealed class ErrorCertificadoTutor(string codigo,string mensaje) : Exception(mensaje) { public string Codigo {get;}=codigo; }
+    private sealed class CertificadoTutorGuardado
+    {
+        public Guid Id {get;set;}
+        public byte[] Publico {get;set;}=[];
+        public string Identificacion {get;set;}="";
+    }
+    public Task<int?> CuentaFirmaTutorAsync(string token) => ObtenerCuentaAutorizadaAsync(token);
+    private static readonly SemaphoreSlim CertTutorSchemaLock=new(1,1);
+    private static bool certTutorSchema;
+    private async Task AsegurarCertificadoTutorAsync()
+    {
+        if(certTutorSchema)return;
+        await CertTutorSchemaLock.WaitAsync();
+        try {
+            if(certTutorSchema)return;
+            await db.ExecuteAsync("""
+                SET XACT_ABORT ON; BEGIN TRAN;
+                DECLARE @lock int;
+                EXEC @lock=sys.sp_getapplock @Resource='Vet.CertificadoTutor.v2',@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=10000;
+                IF @lock<0 THROW 50001,'No se pudo preparar certificados.',1;
+                IF OBJECT_ID('dbo.vt_movil_certificado_tutor','U') IS NULL
+                BEGIN
+                    CREATE TABLE dbo.vt_movil_certificado_tutor(IdAcceso int NOT NULL PRIMARY KEY,Id uniqueidentifier NOT NULL UNIQUE,
+                        Contenedor varbinary(max) NOT NULL,Publico varbinary(max) NOT NULL,Identificacion nvarchar(20) NOT NULL,FechaUtc datetime2 NOT NULL DEFAULT SYSUTCDATETIME());
+                    CREATE TABLE dbo.vt_movil_certificado_evento(Id bigint IDENTITY PRIMARY KEY,IdAcceso int NOT NULL,IdCertificado uniqueidentifier NULL,
+                        Accion varchar(20) NOT NULL,FechaUtc datetime2 NOT NULL DEFAULT SYSUTCDATETIME());
+                    CREATE INDEX IX_movil_cert_evento ON dbo.vt_movil_certificado_evento(IdAcceso,FechaUtc);
+                END;
+                COMMIT;
+                """);
+            certTutorSchema=true;
+        } finally {CertTutorSchemaLock.Release();}
+    }
+    private async Task<string> IdentificacionTutorAsync(int cuenta)
+    {
+        var ids=(await db.QueryAsync<string>($"""
+            SELECT DISTINCT LTRIM(RTRIM(ISNULL(c.pa_cedula,''))) {TutorMovilSql}
+            WHERE v.IdAcceso=@cuenta AND v.Estado='A'
+            """,new{cuenta})).ToList();
+        if(ids.Count!=1 || ids[0].Length!=10 || !ids[0].All(char.IsAsciiDigit) || !db.ValidarCedulaRuc(ids[0]))
+            throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_TITULAR_DISTINTO","No se pudo confirmar una identificación única para esta cuenta. Solicita a la clínica verificar tus datos.");
+        return ids[0];
+    }
+    private static string? IdentificacionCertificado(X509Certificate2 cert)
+    {
+        // serialNumber del sujeto X.500, no el número de serie del certificado.
+        var reader=new AsnReader(cert.SubjectName.RawData,AsnEncodingRules.DER);
+        var sec=reader.ReadSequence();
+        var ids=new List<string>();
+        while(sec.HasData)
+        {
+            var set=sec.ReadSetOf();
+            while(set.HasData)
+            {
+                var attr=set.ReadSequence();
+                if(attr.ReadObjectIdentifier()!="2.5.4.5")continue;
+                var tag=attr.PeekTag();
+                if(tag.TagClass==TagClass.Universal && tag.TagValue is (int)UniversalTagNumber.PrintableString or (int)UniversalTagNumber.UTF8String or (int)UniversalTagNumber.IA5String)
+                    ids.Add(attr.ReadCharacterString((UniversalTagNumber)tag.TagValue).Trim());
+            }
+        }
+        return ids.Count==1 && ids[0].Length==10 && ids[0].All(char.IsAsciiDigit) ? ids[0] : null;
+    }
+    private static string EstadoX509(X509Certificate2 cert,X509Certificate2Collection? extra=null)
+    {
+        var ahora=DateTime.UtcNow;
+        if(ahora>cert.NotAfter.ToUniversalTime())return "vencido";
+        if(ahora<cert.NotBefore.ToUniversalTime())return "no_vigente";
+        using var chain=new X509Chain();
+        chain.ChainPolicy.RevocationMode=X509RevocationMode.Online;
+        chain.ChainPolicy.RevocationFlag=X509RevocationFlag.ExcludeRoot;
+        chain.ChainPolicy.UrlRetrievalTimeout=TimeSpan.FromSeconds(10);
+        if(extra is not null)chain.ChainPolicy.ExtraStore.AddRange(extra);
+        if(chain.Build(cert))return "vigente";
+        return chain.ChainStatus.Any(x=>(x.Status & (X509ChainStatusFlags.Revoked | X509ChainStatusFlags.NotTimeValid))!=0) ? "no_vigente":"no_verificado";
+    }
+    public async Task<object> EstadoCertificadoTutorAsync(int cuenta,bool seguro)
+    {
+        if(!seguro)return new{version=1,gestionHabilitada=false,firmaHabilitada=false,certificado=(object?)null};
+        await AsegurarCertificadoTutorAsync();
+        var registro=await db.QueryFirstOrDefaultAsync<CertificadoTutorGuardado>("SELECT Id,Publico,Identificacion FROM dbo.vt_movil_certificado_tutor WHERE IdAcceso=@cuenta",new{cuenta});
+        object? metadata=null;
+        if(registro is not null)
+        {
+            using var cert=X509CertificateLoader.LoadCertificate(registro.Publico);
+            metadata=new{id=registro.Id,titular=cert.GetNameInfo(X509NameType.SimpleName,false),identificacionEnmascarada=registro.Identificacion[..2]+"•••••••"+registro.Identificacion[^1],validoHasta=cert.NotAfter.ToUniversalTime(),estado=EstadoX509(cert)};
+        }
+        return new{version=1,gestionHabilitada=true,firmaHabilitada=false,certificado=metadata};
+    }
+    public async Task GuardarCertificadoTutorAsync(int cuenta,CredencialCertificadoTutor req,AlmacenCertificadosClinicos almacen)
+    {
+        await AsegurarCertificadoTutorAsync();
+        // El límite se reserva en SQL antes de importar el PKCS#12, incluso si falla la clave.
+        var permitido=await db.ExecuteScalarAsync<int>("""
+            SET XACT_ABORT ON; BEGIN TRAN;
+            DECLARE @lock int,@resource nvarchar(100)=CONCAT('Vet.CertTutor.',@cuenta);
+            EXEC @lock=sys.sp_getapplock @Resource=@resource,@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=5000;
+            IF @lock<0 THROW 50001,'No se pudo reservar intento.',1;
+            DECLARE @ok int=0;
+            IF (SELECT COUNT(*) FROM dbo.vt_movil_certificado_evento WHERE IdAcceso=@cuenta AND Accion='intento' AND FechaUtc>DATEADD(minute,-15,SYSUTCDATETIME()))<5
+            BEGIN INSERT dbo.vt_movil_certificado_evento(IdAcceso,Accion) VALUES(@cuenta,'intento'); SET @ok=1; END;
+            COMMIT; SELECT @ok;
+            """,new{cuenta});
+        if(permitido!=1)throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_LIMITE","Demasiados intentos. Espera 15 minutos.");
+        const int max=2*1024*1024;
+        if(req.Origen!="nuevo" || !req.Guardar || req.Archivo is null || string.IsNullOrEmpty(req.Clave) || req.Clave.Length>1024 ||
+            string.IsNullOrWhiteSpace(req.Archivo.Base64) || req.Archivo.Base64.Length>max*4/3+4 ||
+            Path.GetExtension(req.Archivo.NombreArchivo??"").ToLowerInvariant() is not (".p12" or ".pfx"))
+            throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_INVALIDO","Selecciona un certificado .p12 o .pfx de hasta 2 MB y confirma que deseas guardarlo.");
+        byte[] bytes;
+        try{bytes=Convert.FromBase64String(req.Archivo.Base64);}catch(FormatException){throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_INVALIDO","El archivo no es válido.");}
+        try
+        {
+            if(bytes.Length is 0 or >max)throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_INVALIDO","El archivo excede el límite permitido.");
+            var identificacion=await IdentificacionTutorAsync(cuenta);
+            if(X509Certificate2.GetCertContentType(bytes)!=X509ContentType.Pkcs12)throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_INVALIDO","El archivo no es PKCS#12.");
+            X509Certificate2Collection coleccion;
+            try{coleccion=X509CertificateLoader.LoadPkcs12Collection(bytes,req.Clave,X509KeyStorageFlags.EphemeralKeySet);}
+            catch(CryptographicException){throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_CLAVE_INVALIDA","No se pudo abrir el certificado con la contraseña indicada.");}
+            try
+            {
+                var titulares=coleccion.Cast<X509Certificate2>().Where(c=>c.HasPrivateKey).ToList();
+                if(titulares.Count!=1)throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_INVALIDO","El archivo debe contener un único certificado personal y su clave privada.");
+                var cert=titulares[0];
+                if(cert.Extensions.OfType<X509BasicConstraintsExtension>().Any(e=>e.CertificateAuthority) ||
+                    cert.Extensions.OfType<X509KeyUsageExtension>().Any(e=>(e.KeyUsages & (X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.NonRepudiation))==0))
+                    throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_INVALIDO","El certificado no está destinado a la firma personal de documentos.");
+                if(IdentificacionCertificado(cert)!=identificacion)throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_TITULAR_DISTINTO","El certificado no coincide con la identificación del tutor.");
+                if(EstadoX509(cert,coleccion)!="vigente")throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_NO_VIGENTE","No se pudo confirmar la vigencia y confianza del certificado.");
+                var id=Guid.NewGuid();
+                var protegido=almacen.Proteccion.CreateProtector("Movil.Tutor.PKCS12.v2",cuenta.ToString(),id.ToString("N")).Protect(bytes);
+                var publico=cert.Export(X509ContentType.Cert);
+                await using var con=await db.OpenConnectionAsync();await using var tx=await con.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+                var anterior=await con.QueryFirstOrDefaultAsync<Guid?>("SELECT Id FROM dbo.vt_movil_certificado_tutor WITH(UPDLOCK,HOLDLOCK) WHERE IdAcceso=@cuenta",new{cuenta},tx);
+                if(anterior!=req.ReemplazarCertificadoId)throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_CAMBIO","El certificado guardado cambió. Actualiza la información.");
+                await con.ExecuteAsync("""
+                    DELETE dbo.vt_movil_certificado_tutor WHERE IdAcceso=@cuenta;
+                    INSERT dbo.vt_movil_certificado_tutor(IdAcceso,Id,Contenedor,Publico,Identificacion) VALUES(@cuenta,@id,@protegido,@publico,@identificacion);
+                    INSERT dbo.vt_movil_certificado_evento(IdAcceso,IdCertificado,Accion) VALUES(@cuenta,@id,'guardar');
+                    """,new{cuenta,id,protegido,publico,identificacion},tx);
+                await tx.CommitAsync();
+            } finally {foreach(var c in coleccion)c.Dispose();}
+        } catch(CryptographicException){throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_INVALIDO","No se pudo validar o proteger el certificado.");}
+        finally{CryptographicOperations.ZeroMemory(bytes);}
+    }
+    public async Task<bool> EliminarCertificadoTutorAsync(int cuenta,Guid id,string token,bool confirmar)
+    {
+        if(!confirmar || id==Guid.Empty)return false;
+        // Los tokens móviles tienen duración de siete días: requiere un login reciente para eliminar la clave.
+        try{_tokenProtector.Unprotect(token,out var vence);if(vence-DateTimeOffset.UtcNow<TimeSpan.FromDays(7)-TimeSpan.FromMinutes(15))
+            throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_REAUTENTICAR","Vuelve a iniciar sesión para eliminar el certificado.");}
+        catch(CryptographicException){return false;}
+        await AsegurarCertificadoTutorAsync();
+        return await db.ExecuteScalarAsync<int>("""
+            SET XACT_ABORT ON; BEGIN TRAN;
+            DELETE dbo.vt_movil_certificado_tutor WHERE IdAcceso=@cuenta AND Id=@id;
+            DECLARE @n int=@@ROWCOUNT;
+            IF @n=1 INSERT dbo.vt_movil_certificado_evento(IdAcceso,IdCertificado,Accion) VALUES(@cuenta,@id,'eliminar');
+            COMMIT; SELECT @n;
+            """,new{cuenta,id})==1;
+    }
+}

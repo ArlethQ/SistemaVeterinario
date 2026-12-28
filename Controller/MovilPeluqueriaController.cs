@@ -1,3 +1,4 @@
+using System.Text.Json;
 using HosvetKardex.Web.Models;
 using HosvetKardex.Web.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -43,14 +44,20 @@ public sealed class MovilPeluqueriaController(
             {
                 exito = true,
                 mensaje = "OK",
-                servicios = servicios.Select(s => new
+                servicios = servicios.Select(s =>
                 {
-                    codigoProducto = s.CodigoProducto,
-                    codigoPrincipal = s.CodigoPrincipal,
-                    nombre = s.Nombre,
-                    subcategoria = s.Subcategoria,
-                    precioUnitario = s.PrecioUnitario,
-                    tarifaIva = s.TarifaIva
+                    var valorIva = Math.Round(s.PrecioUnitario * s.TarifaIva / 100m, 2, MidpointRounding.AwayFromZero);
+                    return new
+                    {
+                        codigoProducto = s.CodigoProducto,
+                        codigoPrincipal = s.CodigoPrincipal,
+                        nombre = s.Nombre,
+                        subcategoria = s.Subcategoria,
+                        precioUnitario = s.PrecioUnitario,
+                        tarifaIva = s.TarifaIva,
+                        valorIva,
+                        precioConIva = Math.Round(s.PrecioUnitario + valorIva, 2, MidpointRounding.AwayFromZero)
+                    };
                 })
             });
         });
@@ -107,6 +114,28 @@ public sealed class MovilPeluqueriaController(
                     responsable = ord.ResponsableNombre,
                     sucursal = ord.NombreSucursal,
                     notas = ord.NotasPeluquero ?? "",
+                    subtotal = ord.Subtotal,
+                    totalIva = ord.TotalIva,
+                    total = ord.Total,
+                    facturado = ord.Facturado,
+                    numeroFactura = ord.NumeroFactura,
+                    items = ord.Items.Select(i => new
+                    {
+                        idDetalle = i.IdDetalle,
+                        tipoLinea = i.TipoLinea,
+                        subtipo = i.SubtipoAplicacion,
+                        nombre = i.NombreItem,
+                        subcategoria = i.Subcategoria,
+                        unidadMedida = i.UnidadMedida,
+                        porPaquete = i.PorPaquete,
+                        factorConversion = i.FactorConversion,
+                        cantidad = i.Cantidad,
+                        precioUnitario = i.PrecioUnitario,
+                        tarifaIva = i.TarifaIva,
+                        subtotal = i.Subtotal,
+                        valorIva = i.ValorIva,
+                        total = i.Total
+                    }).ToList(),
                     etapas = claves.Select((clave, i) => new
                     {
                         clave,
@@ -115,51 +144,103 @@ public sealed class MovilPeluqueriaController(
                         estado = i < idx ? "completado" : i == idx ? "en_proceso" : "pendiente",
                         fechaHoraTexto = fechas[i]?.ToString("dd/MM/yyyy HH:mm") ?? ""
                     }).ToList(),
-                    fotos = ord.Fotos.Select(f => new
+                    fotos = ord.Fotos.Select(f =>
                     {
-                        idFoto = f.IdFoto,
-                        etapa = f.Etapa,
-                        descripcion = f.Descripcion,
-                        fechaSubida = f.FechaSubida.ToString("dd/MM/yyyy HH:mm"),
-                        url = $"/api/movil/clinicas/{idVinculo}/mascotas/{nhcl}/peluqueria/ordenes/{ord.IdOrden}/fotos/{f.IdFoto}"
+                        var tFoto = movilAcceso.CrearTokenRecursoMovil("peluqueria", idVinculo, a.IdEmpresa, f.IdFoto);
+                        return new
+                        {
+                            idFoto = f.IdFoto,
+                            etapa = f.Etapa,
+                            descripcion = f.Descripcion,
+                            fechaSubida = f.FechaSubida.ToString("dd/MM/yyyy HH:mm"),
+                            url = $"/api/movil/clinicas/{idVinculo}/mascotas/{nhcl}/peluqueria/ordenes/{ord.IdOrden}/fotos/{f.IdFoto}?v={f.IdFoto}&t={Uri.EscapeDataString(tFoto)}"
+                        };
                     }).ToList()
                 }
             });
         });
 
     [HttpGet("mascotas/{nhcl:int}/peluqueria/ordenes/{idOrden:int}/fotos/{idFoto:int}")]
-    public Task<IActionResult> FotoOrden(int idVinculo, int nhcl, int idOrden, int idFoto) =>
-        EjecutarAsync(idVinculo, nhcl, async a =>
+    public async Task<IActionResult> FotoOrden(int idVinculo, int nhcl, int idOrden, int idFoto, [FromQuery] string? t = null)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        int idEmpresa;
+        if (!string.IsNullOrWhiteSpace(t))
         {
-            var nombre = await peluqueriaService.ObtenerNombreFotoMovilAsync(a.IdEmpresa, nhcl, idOrden, idFoto);
-            var info = peluqueriaService.ResolverRutaFotoFisica(a.IdEmpresa, idOrden, nombre);
-            if (info is null) return NotFound();
-            return PhysicalFile(info.Value.Ruta, info.Value.ContentType);
-        });
+            if (!movilAcceso.ValidarTokenRecursoMovil(t, "peluqueria", idVinculo, idFoto, out idEmpresa))
+                return Unauthorized();
+            if (!await peluqueriaService.TieneModuloPeluqueriaActivoEmpresaAsync(idEmpresa))
+                return StatusCode(StatusCodes.Status403Forbidden);
+        }
+        else
+        {
+            var (sesion, alcance) = await movilAcceso.AutorizarConsultaAsync(Token, idVinculo, nhcl);
+            if (!sesion) return Unauthorized();
+            if (alcance is null) return NotFound();
+            if (!await peluqueriaService.TieneModuloPeluqueriaActivoEmpresaAsync(alcance.IdEmpresa))
+                return StatusCode(StatusCodes.Status403Forbidden);
+            idEmpresa = alcance.IdEmpresa;
+        }
+
+        var nombre = await peluqueriaService.ObtenerNombreFotoMovilAsync(idEmpresa, nhcl, idOrden, idFoto);
+        var info = peluqueriaService.ResolverRutaFotoFisica(idEmpresa, idOrden, nombre);
+        if (info is null) return NotFound();
+        return PhysicalFile(info.Value.Ruta, info.Value.ContentType);
+    }
 
     [HttpGet("mascotas/{nhcl:int}/peluqueria/citas")]
     public Task<IActionResult> Citas(int idVinculo, int nhcl) =>
         EjecutarAsync(idVinculo, nhcl, async a =>
         {
             var citas = await peluqueriaService.ObtenerCitasMovilAsync(a.IdEmpresa, a.PaCodigo, nhcl);
+            var catalogo = citas.Any(c => !string.IsNullOrWhiteSpace(c.ServiciosIdsJson))
+                ? (await peluqueriaService.ObtenerServiciosPeluqueriaEmpresaAsync(a.IdEmpresa)).ToDictionary(s => s.CodigoProducto, s => s)
+                : new Dictionary<int, PeluqueriaServicioDto>();
+
             return Ok(new
             {
                 exito = true,
                 mensaje = "OK",
-                citas = citas.Select(c => new
+                citas = citas.Select(c =>
                 {
-                    idCita = c.IdCita,
-                    folio = c.FolioTexto,
-                    sucursal = c.NombreSucursal,
-                    responsable = c.ResponsableNombre,
-                    fecha = c.FechaCita.ToString("yyyy-MM-dd"),
-                    horaInicio = c.HoraInicio,
-                    horaFin = c.HoraFin,
-                    duracionMinutos = c.DuracionMinutos,
-                    servicios = c.ServiciosResumen,
-                    estado = c.Estado,
-                    estadoTexto = PeluqueriaService.EtiquetaEstadoCita(c.Estado),
-                    observaciones = c.Observaciones
+                    decimal subEst = 0m, ivaEst = 0m;
+                    if (!string.IsNullOrWhiteSpace(c.ServiciosIdsJson) && catalogo.Count > 0)
+                    {
+                        try
+                        {
+                            var ids = JsonSerializer.Deserialize<List<int>>(c.ServiciosIdsJson) ?? [];
+                            foreach (var idServ in ids)
+                            {
+                                if (catalogo.TryGetValue(idServ, out var sv))
+                                {
+                                    var lineSub = Math.Round(sv.PrecioUnitario, 2, MidpointRounding.AwayFromZero);
+                                    var lineIva = Math.Round(lineSub * sv.TarifaIva / 100m, 2, MidpointRounding.AwayFromZero);
+                                    subEst += lineSub;
+                                    ivaEst += lineIva;
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+
+                    return new
+                    {
+                        idCita = c.IdCita,
+                        folio = c.FolioTexto,
+                        sucursal = c.NombreSucursal,
+                        responsable = c.ResponsableNombre,
+                        fecha = c.FechaCita.ToString("yyyy-MM-dd"),
+                        horaInicio = c.HoraInicio,
+                        horaFin = c.HoraFin,
+                        duracionMinutos = c.DuracionMinutos,
+                        servicios = c.ServiciosResumen,
+                        estado = c.Estado,
+                        estadoTexto = PeluqueriaService.EtiquetaEstadoCita(c.Estado),
+                        observaciones = c.Observaciones,
+                        subtotalEstimado = subEst,
+                        ivaEstimado = ivaEst,
+                        totalEstimado = Math.Round(subEst + ivaEst, 2, MidpointRounding.AwayFromZero)
+                    };
                 })
             });
         });

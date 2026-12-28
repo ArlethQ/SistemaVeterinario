@@ -18,8 +18,6 @@ public sealed partial class MovilAccesoService(
     SessionStateService session,
     IAuthService auth,
     IReportExportService reportExport,
-    IConfiguration configuration,
-    IHttpClientFactory httpClientFactory,
     DirectorioFirmaClinica directorioFirmaClinica)
 {
     private const string AlfabetoClaveTemporal = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -1512,6 +1510,39 @@ public sealed partial class MovilAccesoService(
         string json = JsonSerializer.Serialize(new TokenFotoPayload(idVinculo, nhcl));
         return _fotoProtector.Protect(json, TimeSpan.FromHours(12));
     }
+
+    public string CrearTokenRecursoMovil(string tipo, int idVinculo, int idEmpresa, int idRecurso)
+    {
+        string json = JsonSerializer.Serialize(new TokenRecursoMovilPayload(tipo, idVinculo, idEmpresa, idRecurso));
+        return _fotoProtector.Protect(json, TimeSpan.FromHours(12));
+    }
+
+    public bool ValidarTokenRecursoMovil(string? tokenFoto, string tipo, int idVinculo, int idRecurso, out int idEmpresa)
+    {
+        idEmpresa = 0;
+        if (string.IsNullOrWhiteSpace(tokenFoto)) return false;
+        try
+        {
+            string json = _fotoProtector.Unprotect(tokenFoto);
+            var payload = JsonSerializer.Deserialize<TokenRecursoMovilPayload>(json);
+            if (payload is null
+                || !string.Equals(payload.Tipo, tipo, StringComparison.Ordinal)
+                || payload.IdVinculo != idVinculo
+                || payload.IdRecurso != idRecurso
+                || payload.IdEmpresa <= 0)
+            {
+                return false;
+            }
+            idEmpresa = payload.IdEmpresa;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private sealed record TokenRecursoMovilPayload(string Tipo, int IdVinculo, int IdEmpresa, int IdRecurso);
 
     /// <summary>Si la mascota pertenece a un hospital aceptado por la propia cuenta. Null si la sesión no es válida.</summary>
     public async Task<bool?> PuedeVerMascotaAsync(string token, int idVinculo, int idMascota)

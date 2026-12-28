@@ -153,6 +153,8 @@
                                     Tipo="TipoDocumentoFirma.ConsentimientoEditor" Titulo="Firma del consentimiento o autorización"
                                     RegistrarDocumento="PrepararConsentimientoEditorAsync"
                                     PrepararPdf="@(() => Task.FromResult(_pdfConsentimientoEditor))" />
+                                <SolicitudFirmaTutor @key="(IdOrden, Nhcl, -1)" Orden="IdOrden" Nhcl="Nhcl"
+                                    Tipo="consentimiento" ResolverDocumento="ResolverConsentimientoParaTutorAsync" PrepararOriginal="PrepararOriginalTutorEditorAsync" />
                             }
                         </div>
                     </div>
@@ -418,6 +420,7 @@
                         {
                             <FirmaDocumentoClinico @key="IdOrden" Orden="IdOrden" Nhcl="pacienteFirma.Nhcl"
                                 PrepararPdf="@(() => ReportService.GenerarAltaMedicaPdfAsync(pacienteFirma, AltaForm))" />
+
                         }
                         <button class="btn btn-sm btn-danger app-doc-action app-doc-pdf" @onclick="ExportarAltaPdfAsync">
                             <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>Descargar Plan de Alta PDF
@@ -682,10 +685,13 @@
                                                 @if (a.Orden > 0 && a.AutorizacionId > 0)
                                                 {
                                                     var adjuntoPdf = a.ArchivoUrl?.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) == true;
+                                                    Func<int,Task<byte[]>>? prepararOriginal = string.IsNullOrWhiteSpace(a.ArchivoUrl) && !string.IsNullOrWhiteSpace(a.DetalleHtml)
+                                                        ? _ => GenerarConsentimientoPdfAsync(a.Documento, a.DetalleHtml) : null;
                                                     <FirmaDocumentoClinico @key="a.AutorizacionId" Orden="a.Orden" Nhcl="a.Nhcl"
                                                         Tipo="@(adjuntoPdf ? TipoDocumentoFirma.Consentimiento : TipoDocumentoFirma.ConsentimientoEditor)"
                                                         DocumentoId="a.AutorizacionId" Titulo="Firma del consentimiento"
                                                         PrepararPdf="@(() => adjuntoPdf ? LeerConsentimientoPdfAsync(a) : GenerarConsentimientoPdfAsync(a.Documento, a.DetalleHtml))" />
+                                                    <SolicitudFirmaTutor @key="(a.Orden, a.Nhcl, a.AutorizacionId)" Orden="a.Orden" Nhcl="a.Nhcl" Tipo="consentimiento" DocumentoId="a.AutorizacionId" PrepararOriginal="prepararOriginal" />
                                                 }
                                                 <button class="btn btn-xs btn-outline-dark py-1 px-2 app-doc-action app-doc-print" @onclick="() => ImprimirDocumentoAsync(a)" title="Imprimir o guardar directamente en PDF">
                                                     <i class="bi bi-printer" aria-hidden="true"></i>Imprimir / PDF
@@ -1008,10 +1014,14 @@
             throw new InvalidOperationException("La orden o la sesión cambiaron al preparar el documento.");
         await FirmaClinica.ValidarOrdenParaFirmaAsync(orden, nhcl);
 
-        var existente = AutorizacionesEmitidas.FirstOrDefault(a => a.Orden == orden && a.Nhcl == nhcl &&
-            a.Documento == titulo && a.Tipo == tipo && a.DetalleHtml == html && string.IsNullOrEmpty(a.ArchivoUrl));
+        var existente = CoincidenciasConsentimientoEditor(orden, nhcl, titulo, tipo, html)
+            .OrderByDescending(a => a.AutorizacionId == NuevaAutorizacion.AutorizacionId)
+            .FirstOrDefault();
         if (existente is not null)
+        {
+            NuevaAutorizacion.AutorizacionId = existente.AutorizacionId;
             return existente.AutorizacionId;
+        }
 
         var documento = new AutorizacionClinicaDto
         {
@@ -1021,7 +1031,44 @@
         if (!await ConsultaService.GuardarAutorizacionAsync(documento))
             throw new InvalidOperationException("No se pudo registrar el documento en el historial.");
         AutorizacionesEmitidas = await ConsultaService.ObtenerAutorizacionesPacienteAsync(nhcl);
+        if (IdOrden != orden || Nhcl != nhcl || Session.IdUser != usuario)
+            throw new InvalidOperationException("La orden o la sesión cambiaron al registrar el documento.");
+        NuevaAutorizacion.AutorizacionId = documento.AutorizacionId;
         return documento.AutorizacionId;
+    }
+
+    private IEnumerable<AutorizacionClinicaDto> CoincidenciasConsentimientoEditor(int orden, int nhcl, string titulo, string tipo, string html) =>
+        AutorizacionesEmitidas.Where(a => a.AutorizacionId > 0 && a.Orden == orden && a.Nhcl == nhcl &&
+            a.Documento == titulo && a.Tipo == tipo && a.DetalleHtml == html && string.IsNullOrEmpty(a.ArchivoUrl));
+
+    private async Task<int> ResolverConsentimientoParaTutorAsync()
+    {
+        var orden = IdOrden;
+        var nhcl = Nhcl;
+        var usuario = Session.IdUser;
+        var titulo = NuevaAutorizacion.Documento.Trim();
+        var tipo = NuevaAutorizacion.Tipo;
+        var seleccionado = NuevaAutorizacion.AutorizacionId;
+        var html = await JS.InvokeAsync<string>("hosvetEditor.getContent", "editorDocVisual");
+        if (orden <= 0 || nhcl <= 0 || usuario <= 0 || IdOrden != orden || Nhcl != nhcl || Session.IdUser != usuario)
+            throw new InvalidOperationException("Selecciona una orden autorizada para enviar el documento.");
+        var coincidencias = CoincidenciasConsentimientoEditor(orden, nhcl, titulo, tipo, html).ToList();
+        var elegido = coincidencias.FirstOrDefault(a => a.AutorizacionId == seleccionado);
+        if (elegido is not null) return elegido.AutorizacionId;
+        if (coincidencias.Count == 1) return coincidencias[0].AutorizacionId;
+        if (coincidencias.Count > 1)
+            throw new InvalidOperationException("Hay varias copias de este consentimiento. Abre la versión que deseas enviar desde el historial.");
+        throw new InvalidOperationException("Guarda el consentimiento actual antes de enviarlo al tutor. Si modificaste el contenido, registra una nueva versión.");
+    }
+
+    private async Task<byte[]> PrepararOriginalTutorEditorAsync(int id)
+    {
+        if (await ResolverConsentimientoParaTutorAsync() != id)
+            throw new InvalidOperationException("El consentimiento del editor cambió.");
+        var documento = AutorizacionesEmitidas.SingleOrDefault(a => a.AutorizacionId == id && a.Orden == IdOrden && a.Nhcl == Nhcl);
+        if (documento is null || !string.IsNullOrEmpty(documento.ArchivoUrl) || string.IsNullOrWhiteSpace(documento.DetalleHtml))
+            throw new InvalidOperationException("No hay un original editable guardado para este consentimiento.");
+        return await GenerarConsentimientoPdfAsync(documento.Documento, documento.DetalleHtml);
     }
 
     private async Task<byte[]> GenerarConsentimientoPdfAsync(string titulo, string html)

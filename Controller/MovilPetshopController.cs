@@ -103,21 +103,40 @@ public sealed class MovilPetshopController(
                 descripcion = p.DescripcionPetshop,
                 fotoUrl = string.IsNullOrWhiteSpace(p.FotoNombre)
                     ? null
-                    : $"/api/movil/clinicas/{idVinculo}/petshop/productos/{p.CodigoProducto}/foto?idLocalidad={idLocalidad}"
+                    : $"/api/movil/clinicas/{idVinculo}/petshop/productos/{p.CodigoProducto}/foto?idLocalidad={idLocalidad}&v={Uri.EscapeDataString(p.FotoNombre)}&t={Uri.EscapeDataString(movilAcceso.CrearTokenRecursoMovil("petshop", idVinculo, a.IdEmpresa, p.CodigoProducto))}"
             })
         });
     });
 
     [HttpGet("productos/{codigo:int}/foto")]
-    public Task<IActionResult> FotoProducto(int idVinculo, int codigo, [FromQuery] int idLocalidad) =>
-        EjecutarAsync(idVinculo, async a =>
+    public async Task<IActionResult> FotoProducto(int idVinculo, int codigo, [FromQuery] int idLocalidad, [FromQuery] string? t = null)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        if (idLocalidad <= 0) return NotFound();
+
+        int idEmpresa;
+        if (!string.IsNullOrWhiteSpace(t))
         {
-            if (idLocalidad <= 0) return NotFound();
-            var nombre = await petshopService.ObtenerFotoNombreProductoMovilAsync(a.IdEmpresa, idLocalidad, codigo);
-            var archivo = petshopService.ResolverRutaFotoFisica(a.IdEmpresa, nombre);
-            if (archivo is null) return NotFound();
-            return PhysicalFile(archivo.Value.Ruta, archivo.Value.ContentType);
-        });
+            if (!movilAcceso.ValidarTokenRecursoMovil(t, "petshop", idVinculo, codigo, out idEmpresa))
+                return Unauthorized();
+            if (!await petshopService.TieneModuloPetshopActivoEmpresaAsync(idEmpresa))
+                return StatusCode(StatusCodes.Status403Forbidden);
+        }
+        else
+        {
+            var (sesion, alcance) = await movilAcceso.AutorizarConsultaAsync(Token, idVinculo, null);
+            if (!sesion) return Unauthorized();
+            if (alcance is null) return NotFound();
+            if (!await petshopService.TieneModuloPetshopActivoEmpresaAsync(alcance.IdEmpresa))
+                return StatusCode(StatusCodes.Status403Forbidden);
+            idEmpresa = alcance.IdEmpresa;
+        }
+
+        var nombre = await petshopService.ObtenerFotoNombreProductoMovilAsync(idEmpresa, idLocalidad, codigo);
+        var archivo = petshopService.ResolverRutaFotoFisica(idEmpresa, nombre);
+        if (archivo is null) return NotFound();
+        return PhysicalFile(archivo.Value.Ruta, archivo.Value.ContentType);
+    }
 
     [HttpGet("pedidos")]
     public Task<IActionResult> MisPedidos(int idVinculo) => EjecutarAsync(idVinculo, async a =>

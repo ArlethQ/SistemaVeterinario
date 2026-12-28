@@ -137,35 +137,41 @@ public sealed class MovilConsultasController(MovilAccesoService servicio) : Cont
         return File(archivo.Value.Bytes, archivo.Value.ContentType, archivo.Value.NombreArchivo);
     });
 
-    public sealed record FirmarAutorizacionRequest(int Pagina, double XNorm, double YNorm);
-    public sealed record SubirEscaneadoRequest(string NombreArchivo, string Base64);
-
+    // Los clientes antiguos no pueden registrar firmas sin solicitud y consentimiento explícitos.
     [HttpPost("mascotas/{nhcl:int}/autorizaciones/{tipo}/{id:int}/firmar")]
-    public Task<IActionResult> FirmarAutorizacion(int idVinculo, int nhcl, string tipo, int id, [FromBody] FirmarAutorizacionRequest req) =>
-        Ejecutar(idVinculo, nhcl, async a =>
-        {
-            var (ok, mensaje, _) = await servicio.FirmarAutorizacionElectronicaMovilAsync(a, nhcl, tipo, id, req.Pagina, req.XNorm, req.YNorm);
-            return ok ? Ok(new { exito = true, mensaje }) : BadRequest(new { exito = false, mensaje });
-        });
-
     [HttpPost("mascotas/{nhcl:int}/autorizaciones/{tipo}/{id:int}/subir-escaneado")]
-    public Task<IActionResult> SubirEscaneado(int idVinculo, int nhcl, string tipo, int id, [FromBody] SubirEscaneadoRequest req) =>
-        Ejecutar(idVinculo, nhcl, async a =>
-        {
-            byte[] bytes;
-            try
-            {
-                string limpio = req.Base64.Contains(',') ? req.Base64[(req.Base64.IndexOf(',') + 1)..] : req.Base64;
-                bytes = Convert.FromBase64String(limpio);
-            }
-            catch
-            {
-                return BadRequest(new { exito = false, mensaje = "El archivo enviado no es válido." });
-            }
+    public Task<IActionResult> FirmaLegada(int idVinculo, int nhcl, string tipo, int id) => Ejecutar(idVinculo, nhcl, a =>
+        Task.FromResult<IActionResult>(StatusCode(410, new { exito=false, mensaje="Actualiza e-ForPets para responder a una solicitud de firma." })));
 
-            var (ok, mensaje) = await servicio.SubirAutorizacionEscaneadaMovilAsync(a, nhcl, tipo, id, req.NombreArchivo, bytes);
-            return ok ? Ok(new { exito = true, mensaje }) : BadRequest(new { exito = false, mensaje });
-        });
+    [HttpGet("mascotas/{nhcl:int}/autorizaciones/{tipo}/{id:int}/v2/pdf")]
+    public Task<IActionResult> PdfVersion(int idVinculo,int nhcl,string tipo,int id,Guid versionDocumento) => Ejecutar(idVinculo,nhcl,async a =>
+    {
+        var pdf=await servicio.PdfFirmaTutorAsync(a,nhcl,tipo,id,versionDocumento);
+        return pdf is null ? NotFound(new { exito=false,mensaje="La versión del documento no está disponible." }) : File(pdf,"application/pdf",$"Documento_{id}.pdf");
+    });
+
+    // La vista previa no se regenera: hasta disponer de un renderizador exacto, el móvil abre el PDF original.
+    [HttpGet("mascotas/{nhcl:int}/autorizaciones/{tipo}/{id:int}/v2/preview")]
+    public Task<IActionResult> PreviewVersion(int idVinculo,int nhcl,string tipo,int id,Guid versionDocumento) => Ejecutar(idVinculo,nhcl,async a =>
+    {
+        var pdf=await servicio.PdfFirmaTutorAsync(a,nhcl,tipo,id,versionDocumento);
+        return pdf is null ? NotFound(new{exito=false,mensaje="La versión no está disponible."}) : StatusCode(501,new{exito=false,mensaje="Abre el PDF original para visualizar el documento."});
+    });
+
+    [HttpPost("mascotas/{nhcl:int}/autorizaciones/{tipo}/{id:int}/v2/firmar-con-certificado")]
+    public Task<IActionResult> FirmaCertificadoVersion(int idVinculo,int nhcl,string tipo,int id) => Ejecutar(idVinculo,nhcl,a =>
+        Task.FromResult<IActionResult>(StatusCode(501,new{exito=false,mensaje="La firma digital del tutor aún no está habilitada. Utiliza el método indicado por la clínica."})));
+
+    public sealed record EscaneoV2(Guid VersionDocumento,bool Aceptado,List<MovilAccesoService.ArchivoEscaneoTutor>? Archivos);
+    [HttpPost("mascotas/{nhcl:int}/autorizaciones/{tipo}/{id:int}/v2/subir-escaneado")]
+    [RequestSizeLimit(22 * 1024 * 1024)]
+    public Task<IActionResult> EscaneoVersion(int idVinculo,int nhcl,string tipo,int id,[FromBody] EscaneoV2 req) => Ejecutar(idVinculo,nhcl,async a =>
+    {
+        HttpContext.Items[ErrorApiMovil.Operacion]="MOVIL_FIRMA_ESCANEO";
+        return await servicio.EnviarEscaneoFirmaTutorAsync(a,nhcl,tipo,id,req.VersionDocumento,req.Archivos,req.Aceptado)
+            ? Ok(new { exito=true,mensaje="Documento enviado para revisión de la clínica.",estadoFirmaTutor="en_revision" })
+            : BadRequest(new { exito=false,mensaje="La solicitud cambió o los archivos no corresponden al documento completo. Actualiza e intenta de nuevo.",codigo="MOVIL_DOCUMENTO_VERSION" });
+    });
 
     [HttpGet("mascotas/{nhcl:int}/carnet-movil")]
     public Task<IActionResult> CarnetMovil(int idVinculo, int nhcl) =>

@@ -58,7 +58,7 @@ public partial class DemoVeterinaria : IDisposable
 
     private record PacienteDemo { public int Id; public string Nombre = ""; public string Especie = "Canino"; public string Tutor = ""; public string Raza = ""; public string Sexo = "Hembra"; public string Documento = ""; public string Email = ""; public string Telefono = ""; public string Direccion = ""; public string Esterilizado = "No"; public DateTime Nacimiento = DateTime.Today.AddYears(-3); public string Microchip = ""; public bool InvitarMovil; public DateTime? FechaFallecido; public string MotivoFallecido=""; }
     private record CitaDemo { public int Id; public int PacienteId; public DateTime Fecha = DateTime.Today; public DateTime Hora = DateTime.Today.AddHours(11); public string Motivo = ""; public string Medico = "Dra. Demo"; public string Estado = "Agendada"; public string TipoConsulta = "Consulta general"; public string Modalidad = "Presencial"; public string Especialidad = "Medicina general"; }
-    private class OrdenDemo { public int Id; public int PacienteId; public string Motivo = ""; public string Medico = "Dra. Demo"; public string Estado = "Triaje"; public string Prioridad = "Estándar"; public DateTime Fecha = DateTime.Now; public DateTime? InicioTriaje; public DateTime? FinTriaje; public DateTime? InicioConsulta; public DateTime? FinConsulta; public decimal Peso; public decimal Temperatura; public int Frecuencia; public int Respiratoria; public string Temperamento = "Tranquilo"; public string Evaluacion = ""; public string Diagnostico = ""; public string Indicaciones = ""; public string Antecedentes = ""; public string TipoConsulta = "Consulta general"; public string Modalidad = "Presencial"; public string Especialidad = "Medicina general"; public bool TriajeMedico = true; public bool Procedimiento; public bool ControlRevision; public int CitaOrigenId; public decimal Tllc; public int Deshidratacion; public int Icc = 5; public string Pulso = ""; public string ObservacionTriaje = ""; public string Esterilizado = "No"; public string Mucosas = ""; public string Auscultacion = ""; public string Palpacion = ""; public string Hallazgos = ""; public string ReflejoTusigeno = ""; public string Linfonodos = ""; public string Tiroides = ""; public string Piel = ""; public string CavidadOral = ""; public string Pronostico = "Bueno"; public string EstadoParte = "PENDIENTE"; public string PlanTerapeutico = ""; public string Recomendaciones = ""; public string CodigoDiagnostico = ""; public string Subjetivo = ""; public string Objetivo = ""; public string Analisis = ""; public string Plan = ""; public string DiagnosticoTipo = "Presuntivo"; public DateTime? ProximoControl; public bool RequiereHospitalizacion; public bool RequiereCirugia; public string Alimentacion = ""; public string Convivencia = ""; public List<DetalleClinico> Detalles = []; public List<(string Codigo,string Tipo,string Observacion)> DiagnosticosRegistrados=[]; public List<(string Alimentacion,string Convivencia,string Descripcion)> AntecedentesRegistrados=[]; }
+    private class OrdenDemo { public int Id; public int PacienteId; public string Motivo = ""; public string Medico = "Dra. Demo"; public string Estado = "Triaje"; public string Prioridad = "Estándar"; public DateTime Fecha = DateTime.Now; public DateTime? InicioTriaje; public DateTime? FinTriaje; public DateTime? InicioConsulta; public DateTime? FinConsulta; public decimal Peso; public decimal Temperatura; public int Frecuencia; public int Respiratoria; public string Temperamento = "Tranquilo"; public string Evaluacion = ""; public string Diagnostico = ""; public string Indicaciones = ""; public string Antecedentes = ""; public string TipoConsulta = "Consulta general"; public string Modalidad = "Presencial"; public string Especialidad = "Medicina general"; public bool TriajeMedico = true; public bool Procedimiento; public bool ControlRevision; public int CitaOrigenId; public decimal Tllc; public int Deshidratacion; public int Icc = 5; public string Pulso = ""; public string ObservacionTriaje = ""; public string Esterilizado = "No"; public string Mucosas = ""; public string Auscultacion = ""; public string Palpacion = ""; public string Hallazgos = ""; public string ReflejoTusigeno = ""; public string Linfonodos = ""; public string Tiroides = ""; public string Piel = ""; public string CavidadOral = ""; public string Pronostico = "Bueno"; public string EstadoParte = "PENDIENTE"; public string PlanTerapeutico = ""; public string Recomendaciones = ""; public string CodigoDiagnostico = ""; public string Subjetivo = ""; public string Objetivo = ""; public string Analisis = ""; public string Plan = ""; public string DiagnosticoTipo = "Presuntivo"; public DateTime? ProximoControl; public bool RequiereHospitalizacion = false; public bool RequiereCirugia = false; public string Alimentacion = ""; public string Convivencia = ""; public List<DetalleClinico> Detalles = []; public List<(string Codigo,string Tipo,string Observacion)> DiagnosticosRegistrados=[]; public List<(string Alimentacion,string Convivencia,string Descripcion)> AntecedentesRegistrados=[]; }
     private record Registro { public int Id; public int PacienteId; public string Detalle = ""; public string Responsable = ""; public DateTime Fecha = DateTime.Today; public string Estado = ""; public decimal Valor; public decimal Cobrado; public int OrigenId; public decimal Cantidad = 1; public string Notas = ""; public int OrdenId; public string Categoria = "Control"; public string Prioridad = "Normal"; public bool AvisoTutor; public decimal Temperatura; public int Fc; public int Fr; public decimal Medicion; public string LoginUsuario="",EmailUsuario="",CelularUsuario="",CedulaUsuario="",EspecialidadUsuario="",TipoMedicoUsuario="P"; public bool LeidoDemo; public DateTime? ProximaDemo; public bool Verificado1; public bool Verificado2; public bool Verificado3; }
     private record DetalleClinico(string Tipo, string Nombre, int Cantidad, string Notas) { public int RegistroId; public int ProductoId; public bool Confirmado; }
     private class Producto { public int Id; public string Nombre = ""; public string Categoria = ""; public decimal Stock; public decimal Precio; public string Codigo="",Subcategoria="",Presentacion="Unidad",Estado="Activo"; }
@@ -79,7 +79,7 @@ public partial class DemoVeterinaria : IDisposable
     private List<OrdenDemo> Ordenes => Datos.Ordenes;
     private List<Producto> Productos => Datos.Productos;
     private string Vista = "inicio", Mensaje = "", Error = "", Filtro = "", BuscarMenu = "", EstadoFiltro = "";
-    private bool MenuCerrado, ConfirmarReinicio;
+    private bool ConfirmarReinicio;
     private HashSet<string> GruposAbiertos = ["Admisión","Consulta e historia"];
     private string? Modal, DesplazarA, TutorAbierto;
     private OrdenDemo? Seleccionada;
@@ -92,7 +92,6 @@ public partial class DemoVeterinaria : IDisposable
     private static readonly string[] TiposConsulta = ["Consulta general","Control","Vacunación","Urgencia","Procedimiento"];
     private IEnumerable<string> Especialidades=>Registros("catalogos").Where(r=>r.Responsable=="Especialidad"&&r.Estado=="Activo").Select(r=>r.Detalle);
     private static readonly string[] Pestanas = ["1. Examen físico, constantes y temperamento","2. Evaluación clínica y plan","3. Diagnósticos y prescripción","4. Antecedentes y carnet vacunas"];
-    private string FiltroRecordatorio="", FiltroCategoria="";
     private bool CoincideRecordatorio(Registro r,string filtro) => filtro switch {"Hoy"=>r.Estado!="Completado"&&r.Fecha.Date==DateTime.Today,"Próximos"=>r.Estado!="Completado"&&r.Fecha.Date>DateTime.Today,"Vencidos"=>r.Estado!="Completado"&&r.Fecha.Date<DateTime.Today,"Completados"=>r.Estado=="Completado",_=>true};
     private int PacienteExpediente=1, PacienteFactura=1;
     private int ProductoFactura=1, CantidadFactura=1;
@@ -308,10 +307,10 @@ public partial class DemoVeterinaria : IDisposable
     private void Reiniciar(bool navegar=true)
     {
         Sucursales = new() { ["Matriz Demo"]=CrearSucursal(false) };
-        Sucursal="Matriz Demo"; ConfirmarReinicio=false; TutorAbierto=null; FiltroCategoria=FiltroRecordatorio="";
+        Sucursal="Matriz Demo"; ConfirmarReinicio=false; TutorAbierto=null;
         LineasFactura.Clear(); UsuarioPruebaDemo=null;PermisosRolesDemo.Clear();EditorRolDemo=null;EditorUsuarioOriginalDemo=null;PermisosPorUsuarioDemo.Clear();BorradorPermisosDemo.Clear();ExclusionesUsuarioDemo.Clear();BorradorExclusionesUsuarioDemo.Clear();ExclusionesRolesDemo.Clear();UsuarioPermisosId=1; AccesosOcultosDemo.Clear();
         GruposAbiertos=["Admisión","Consulta e historia"]; SubgruposFacturaDemo.Clear(); SubgruposFacturaDemo.Add("Facturas");
-        PersonalizarAccesosDemo=false; LimpiarFiltrosFacturasDemo(); VistaAgendaDemo="semana"; EspecialidadAgendaDemo=MedicoAgenda=""; TodasFechas=false; FechaAgenda=DateTime.Today; CambiarVista("inicio",navegar);
+        LimpiarFiltrosFacturasDemo(); VistaAgendaDemo="semana"; EspecialidadAgendaDemo=MedicoAgenda=""; TodasFechas=false; FechaAgenda=DateTime.Today; CambiarVista("inicio",navegar);
     }
     private static SucursalDemo CrearSucursal(bool segunda)
     {
@@ -375,7 +374,7 @@ public partial class DemoVeterinaria : IDisposable
     private void CambiarVista(string vista,bool navegar=true)
     {
         if(!PuedeAccederDemo(vista))return;
-        Vista=vista; CatalogoTipoDemo="";GrupoCatalogoDemo="";EditorCatalogoOriginalDemo=null;EditorProductoOriginalDemo=null;EditorClinicoDemo=null; UsuarioClaveDemo=null;ClaveUsuarioDemo=""; EditorUsuarioOriginalDemo=null; EditorRolDemo=null; RegistroAuditoriaDemo=null; TabClinicoDemo=""; FiltroClinicoDemo=""; FechaHojaDemo=DateTime.Today; IdCirugiaClinicaDemo=0; NhclApuntesDemo=0; VerPrefacturaAnamnesisDemo=false; BuscarDiagnosticoDemo=""; ReiniciarFlujosDemo(); ReiniciarFormularioExtra(); Modal=null; ResumenPaciente=null; Seleccionada=null; Filtro=EstadoFiltro=BuscarMenu=Mensaje=Error=""; Tab=0;
+        Vista=vista; CatalogoTipoDemo="";GrupoCatalogoDemo="";EditorCatalogoOriginalDemo=null;EditorProductoOriginalDemo=null;EditorClinicoDemo=null; UsuarioClaveDemo=null;ClaveUsuarioDemo=""; EditorUsuarioOriginalDemo=null; EditorRolDemo=null; TabClinicoDemo=""; FechaHojaDemo=DateTime.Today; IdCirugiaClinicaDemo=0; NhclApuntesDemo=0; VerPrefacturaAnamnesisDemo=false; BuscarDiagnosticoDemo=""; ReiniciarFlujosDemo(); ReiniciarFormularioExtra(); Modal=null; ResumenPaciente=null; Seleccionada=null; Filtro=EstadoFiltro=BuscarMenu=Mensaje=Error=""; Tab=0;
         var grupo=Actual.Grupo; if(grupo!="") GruposAbiertos.Add(grupo); if(grupo=="Facturación") SubgruposFacturaDemo.Add(SubgrupoFactura(vista));
         DesplazarA="demo-vista"; if(navegar)NavegarDemo(vista);
         SincronizarLayoutDemo();
@@ -438,7 +437,7 @@ public partial class DemoVeterinaria : IDisposable
     private readonly HashSet<string> SubgruposFacturaDemo = ["Facturas"];
     private void AlternarSubgrupoFacturaDemo(string grupo) { if(!SubgruposFacturaDemo.Remove(grupo)) SubgruposFacturaDemo.Add(grupo); }
     private void AlternarGrupo(string grupo) { if(!GruposAbiertos.Remove(grupo)) GruposAbiertos.Add(grupo); }
-    private void AbrirMenu(string vista) { CambiarVista(vista); MenuCerrado=false; }
+    private void AbrirMenu(string vista) { CambiarVista(vista); }
     private void Aviso(string mensaje) { Mensaje=mensaje; Error=""; }
     private void Registrar(string texto)
     {
@@ -568,7 +567,7 @@ public partial class DemoVeterinaria : IDisposable
                         else
                         {
                             // Close secondary forms as they may belong to a recently removed view.
-                            Modal=null;ResumenPaciente=null;VerPrefacturaAnamnesisDemo=false;EditorUsuarioOriginalDemo=null;UsuarioClaveDemo=null;ClaveUsuarioDemo="";EditorRolDemo=null;RegistroAuditoriaDemo=null;EditorProductoOriginalDemo=null;EditorCatalogoOriginalDemo=null;EditorClinicoDemo=null;
+                            Modal=null;ResumenPaciente=null;VerPrefacturaAnamnesisDemo=false;EditorUsuarioOriginalDemo=null;UsuarioClaveDemo=null;ClaveUsuarioDemo="";EditorRolDemo=null;EditorProductoOriginalDemo=null;EditorCatalogoOriginalDemo=null;EditorClinicoDemo=null;
                             ReiniciarFlujosDemo();
                             Aviso("Se actualizaron los permisos de tu cuenta demo.");
                         }
