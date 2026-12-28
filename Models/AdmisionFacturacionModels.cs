@@ -290,7 +290,22 @@ public class CitaMedicaDto
     [Required(ErrorMessage = "Seleccione la hora de la cita.")]
     public string CiHora { get; set; } = "08:00";
 
-    public string CiEstadoCita { get; set; } = "N"; // N=Normal/Agendada, C=Confirmada, A=Atendida, X=Cancelada
+    public string CiEstadoCita { get; set; } = "N"; // N=Normal/Agendada, C=Confirmada, E=En proceso, A=Atendida, X=Cancelada
+    public int? IdOrdenVinculada { get; set; }
+    public long OrdenFolioEmpresa { get; set; }
+    public string OrdenEstado { get; set; } = string.Empty;
+    public string OrdenEtapa { get; set; } = string.Empty;
+    public bool OrdenFacturada { get; set; }
+    public bool OrdenEnProceso => IdOrdenVinculada is > 0 && !OrdenFacturada && !string.Equals(OrdenEstado, "I", StringComparison.OrdinalIgnoreCase);
+    public string EtiquetaProcesoOrden => IdOrdenVinculada is not > 0
+        ? string.Empty
+        : OrdenFacturada
+            ? "Facturada"
+            : string.Equals(OrdenEstado, "T", StringComparison.OrdinalIgnoreCase)
+                ? "Por facturar"
+                : !string.IsNullOrWhiteSpace(OrdenEtapa)
+                    ? OrdenEtapa.Trim()
+                    : "En espera";
     public string CiTelefono { get; set; } = string.Empty;
     public string CiEmail { get; set; } = string.Empty;
     public string CiObservacion { get; set; } = string.Empty;

@@ -205,11 +205,11 @@
                         <p>
                             @if (_edit.Id == 1)
                             {
-                                <span>Todos los módulos habilitados (@_menus.Count de @_menus.Count).</span>
+                                <span>Todos los módulos habilitados (@MenusVisibles.Count de @MenusVisibles.Count).</span>
                             }
                             else
                             {
-                                <span>Selecciona las opciones disponibles para este rol (@(_menus.Count(m => _seleccionRol.Contains(m.Id))) de @_menus.Count).</span>
+                                <span>Selecciona las opciones disponibles para este rol (@(MenusVisibles.Count(m => _seleccionRol.Contains(m.Id))) de @MenusVisibles.Count).</span>
                             }
                         </p>
                     </div>
@@ -224,12 +224,12 @@
                                 class="link-button"
                                 disabled="@(_edit.Id == 1 || _guardando || _cargando || _cargandoSeleccion)"
                                 @onclick="AlternarTodos">
-                            @(_menus.All(m => _seleccionRol.Contains(m.Id)) ? "Desmarcar todos" : "Seleccionar todos")
+                            @(MenusVisibles.All(m => _seleccionRol.Contains(m.Id)) ? "Desmarcar todos" : "Seleccionar todos")
                         </button>
                     </div>
                 </div>
 
-                <PermisosPorModulo Menus="_menus" Seleccion="_seleccionRol" SeleccionDirecta="_seleccionRolDirecta" Filtro="@_filtroModulo"
+                <PermisosPorModulo Menus="MenusVisibles" Seleccion="_seleccionRol" SeleccionDirecta="_seleccionRolDirecta" Filtro="@_filtroModulo"
                                    AccesoTotal="@(_edit.Id == 1)" Deshabilitado="@(_edit.Id == 1 || _guardando || _cargando || _cargandoSeleccion || _confirmandoDependencias)"
                                    Cambiar="@(p => CambiarPermisoRol(p.Id, p.Marcado))"
                                    CambiarGrupo="@(p => CambiarGrupoPermisosRol(p.Ids, p.Marcado))" />
@@ -249,6 +249,7 @@
 }
 
 @code {
+    [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
     private bool _autorizado, _cargando = true, _guardando, _eliminando, _confirmandoEliminar, _error, _cargandoSeleccion, _confirmandoDependencias;
     private string _mensaje = "", _filtroRol = "", _filtroModulo = "";
     private List<RolUsuarioModel> _roles = [];
@@ -257,6 +258,18 @@
     private HashSet<int> _seleccionRolDirecta = [];
     private RolUsuarioModel _edit = new();
 
+    private List<MenuItemModel> MenusVisibles => _menus.Where(EsMenuVisiblePorPlan).ToList();
+
+    private bool EsMenuVisiblePorPlan(MenuItemModel m)
+    {
+        var ruta = PermisosNavegacion.Normalizar(m.Url ?? "");
+        if (ruta == "petshop" || ruta.StartsWith("petshop/", StringComparison.OrdinalIgnoreCase))
+            return Permisos.Permite("petshop/pedidos");
+        if (ruta == "peluqueria" || ruta.StartsWith("peluqueria/", StringComparison.OrdinalIgnoreCase))
+            return Permisos.Permite("peluqueria/ordenes");
+        return true;
+    }
+
     private IEnumerable<RolUsuarioModel> RolesFiltrados =>
         _roles
             .Where(r => string.IsNullOrWhiteSpace(_filtroRol) || r.Descripcion.Contains(_filtroRol, StringComparison.OrdinalIgnoreCase))
@@ -264,7 +277,7 @@
             .ThenBy(r => r.Id);
 
     private IReadOnlyList<PermisosNavegacion.DependenciaVista> DependenciasActivas =>
-        PermisosNavegacion.ObtenerDependenciasSeleccionadas(_menus, _seleccionRolDirecta);
+        PermisosNavegacion.ObtenerDependenciasSeleccionadas(MenusVisibles, _seleccionRolDirecta);
 
     protected override async Task OnInitializedAsync()
     {
@@ -354,7 +367,7 @@
 
     private async Task<bool> ConfirmarDependenciasAsync(IEnumerable<int> principales)
     {
-        var dependencias = PermisosNavegacion.ObtenerDependenciasSeleccionadas(_menus, principales);
+        var dependencias = PermisosNavegacion.ObtenerDependenciasSeleccionadas(MenusVisibles, principales);
         if (dependencias.Count == 0) return true;
 
         _confirmandoDependencias = true;
@@ -390,14 +403,14 @@
         }
     }
 
-    private void RecalcularSeleccionRol() => _seleccionRol = PermisosNavegacion.ExpandirSeleccion(_seleccionRolDirecta, _menus);
+    private void RecalcularSeleccionRol() => _seleccionRol = PermisosNavegacion.ExpandirSeleccion(_seleccionRolDirecta, MenusVisibles);
 
     private void AlternarTodos()
     {
-        if (_menus.All(m => _seleccionRol.Contains(m.Id)))
+        if (MenusVisibles.All(m => _seleccionRol.Contains(m.Id)))
             _seleccionRolDirecta.Clear();
         else
-            _seleccionRolDirecta = _menus.Select(m => m.Id).ToHashSet();
+            _seleccionRolDirecta = MenusVisibles.Select(m => m.Id).ToHashSet();
         RecalcularSeleccionRol();
     }
 

@@ -916,8 +916,8 @@
     {
         <div class="row g-2 mb-3">
             <div class="col-6 col-md-3"><div class="card border-0 shadow-sm p-2 text-center"><div class="text-muted rti-sub">Espera promedio</div><div class="fw-bold fs-6 text-warning-emphasis">@FormatearDuracion(_datos.PromedioEsperaPeluqueria)</div></div></div>
-            <div class="col-6 col-md-3"><div class="card border-0 shadow-sm p-2 text-center"><div class="text-muted rti-sub">Baño promedio</div><div class="fw-bold fs-6 text-primary">@FormatearDuracion(_datos.PromedioBanoPeluqueria)</div></div></div>
-            <div class="col-6 col-md-3"><div class="card border-0 shadow-sm p-2 text-center"><div class="text-muted rti-sub">Corte/arreglo promedio</div><div class="fw-bold fs-6 text-info-emphasis">@FormatearDuracion(_datos.PromedioCortePeluqueria)</div></div></div>
+            <div class="col-6 col-md-3"><div class="card border-0 shadow-sm p-2 text-center"><div class="text-muted rti-sub">Preparación promedio</div><div class="fw-bold fs-6 text-primary">@FormatearDuracion(_datos.PromedioPreparacionPeluqueria)</div></div></div>
+            <div class="col-6 col-md-3"><div class="card border-0 shadow-sm p-2 text-center"><div class="text-muted rti-sub">En servicio promedio</div><div class="fw-bold fs-6 text-info-emphasis">@FormatearDuracion(_datos.PromedioServicioPeluqueria)</div></div></div>
             <div class="col-6 col-md-3"><div class="card border-0 shadow-sm p-2 text-center"><div class="text-muted rti-sub">Atención total promedio</div><div class="fw-bold fs-6 text-success">@FormatearDuracion(_datos.PromedioTotalPeluqueria)</div></div></div>
         </div>
 
@@ -954,7 +954,7 @@
             <div class="card-header bg-white py-2 px-3 fw-bold small">Órdenes de Peluquería (@_datos.OrdenesPeluqueria.Count)</div>
             <div class="rti-table-wrap">
                 <table class="table table-hover align-middle rti-table">
-                    <thead class="table-light"><tr><th class="ps-2">Folio</th><th>Mascota / Tutor</th><th>Responsable</th><th class="text-center">Espera</th><th class="text-center">Baño</th><th class="text-center">Corte</th><th class="text-center">Total</th><th class="text-center">Estado</th><th class="text-end pe-2">Valor</th></tr></thead>
+                    <thead class="table-light"><tr><th class="ps-2">Folio</th><th>Mascota / Tutor</th><th>Responsable</th><th class="text-center">Espera</th><th class="text-center">Preparación</th><th class="text-center">En servicio</th><th class="text-center">Total</th><th class="text-center">Estado</th><th class="text-end pe-2">Valor</th></tr></thead>
                     <tbody>
                         @foreach (var op in _datos.OrdenesPeluqueria)
                         {
@@ -963,8 +963,8 @@
                                 <td><div class="fw-semibold">@op.Mascota</div><div class="rti-sub text-muted">@op.Propietario · @op.Localidad</div></td>
                                 <td>@op.Responsable</td>
                                 <td class="text-center">@FormatearDuracion(op.TiempoEspera)</td>
-                                <td class="text-center">@FormatearDuracion(op.TiempoBano)</td>
-                                <td class="text-center">@FormatearDuracion(op.TiempoCorte)</td>
+                                <td class="text-center">@FormatearDuracion(op.TiempoPreparacion)</td>
+                                <td class="text-center">@FormatearDuracion(op.TiempoEnServicio)</td>
                                 <td class="text-center fw-bold text-primary">@FormatearDuracion(op.TiempoTotal)</td>
                                 <td class="text-center"><span class="badge rti-badge-sm bg-light text-dark border">@PeluqueriaService.EtiquetaEstadoOrden(op.Estado)</span></td>
                                 <td class="text-end pe-2 fw-bold">$@op.Total.ToString("0.00")</td>

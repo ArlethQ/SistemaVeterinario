@@ -592,6 +592,11 @@ public sealed partial class AsistenteIaToolsService(
                     : "Ocurrió un error al guardar la acción confirmada."
             };
         }
+        finally
+        {
+            // La comprobación previa deja memorizados los datos de antes de guardar: el producto recién creado "no existía".
+            OlvidarLecturas();
+        }
     }
 
     // =========================================================================
@@ -732,8 +737,16 @@ public sealed partial class AsistenteIaToolsService(
             + (parecidos.Length > 0 ? $"\n\nYa existen parecidos, por si es uno de ellos: {parecidos}." : string.Empty));
     }
 
+    internal const string PreguntaCategoria = "¿En qué categoría va?", PreguntaPrecio = "¿Cuál es el precio", HayMasCategorias = "Son 10 de ";
+    private const int MaxCategorias = 10;
+
+    /// <summary>Todas las categorías, o solo las que no cupieron en la primera lista.</summary>
+    internal async Task<string> ListarCategoriasAsync(bool esServicio, bool soloLasQueFaltan, bool faltaPrecio) =>
+        (soloLasQueFaltan ? "Estas son las demás. También puedes elegir una de las anteriores.\n\n" : "Estas son todas las categorías.\n\n")
+        + string.Join("\n\n", await PreguntasCatalogoAsync(true, faltaPrecio, esServicio, soloLasQueFaltan ? MaxCategorias : 0, int.MaxValue));
+
     /// <summary>Categoría y precio que faltan para crear un producto o servicio, con las categorías reales de la empresa.</summary>
-    private async Task<List<string>> PreguntasCatalogoAsync(bool faltaCategoria, bool faltaPrecio, bool esServicio)
+    private async Task<List<string>> PreguntasCatalogoAsync(bool faltaCategoria, bool faltaPrecio, bool esServicio, int saltar = 0, int maximo = MaxCategorias)
     {
         var preguntas = new List<string>();
         if (faltaCategoria)
@@ -743,13 +756,13 @@ public sealed partial class AsistenteIaToolsService(
             await Task.WhenAll(tareaCategorias, tareaSubcategorias);
             var subcategorias = (await tareaSubcategorias).ToLookup(s => s.IdGrupo, s => s.Descripcion.Trim());
             var categorias = (await tareaCategorias).Where(c => (c.Tipo == "S") == esServicio && c.Estado != "I").ToList();
-            preguntas.Add(ConOpciones("¿En qué categoría va?", categorias.Take(10).Select(c =>
+            preguntas.Add(ConOpciones(PreguntaCategoria, categorias.Skip(saltar).Take(maximo).Select(c =>
             {
                 var propias = subcategorias[c.Id].Where(s => !MismoTexto(s, c.Descripcion.Trim())).Distinct().ToList();
                 return $"**{c.Descripcion.Trim()}**{(propias.Count == 0 ? string.Empty : $": {string.Join(", ", propias.Take(6))}{(propias.Count > 6 ? "…" : string.Empty)}")}";
-            }), categorias.Count > 10 ? $"Son 10 de {categorias.Count} categorías." : null));
+            }), categorias.Count > maximo ? $"{HayMasCategorias}{categorias.Count} categorías. Para ver las demás, escribe «qué otras hay»." : null));
         }
-        if (faltaPrecio) preguntas.Add($"¿Cuál es el precio{(esServicio ? string.Empty : " de venta")}, sin IVA?");
+        if (faltaPrecio) preguntas.Add($"{PreguntaPrecio}{(esServicio ? string.Empty : " de venta")}, sin IVA?");
         return preguntas;
     }
 
@@ -1826,9 +1839,10 @@ public sealed partial class AsistenteIaToolsService(
 
     /// <summary>Registro del catálogo que se quiere cambiar. Si no es uno solo, devuelve la pregunta con los registros reales.</summary>
     private async Task<(CatalogoOperativoDto? Registro, ResultadoEjecucionToolIa? Respuesta)> BuscarRegistroCatalogoAsync(
-        JsonElement args, string accion, PermisosNavegacion permisos)
+        JsonElement args, string accion, PermisosNavegacion permisos, bool releido = false)
     {
         const int maxOpciones = 8;
+        bool deMemoria = !releido && productosLeidos is not null;
         var activos = (await LeerProductosAsync()).Where(p => p.Estado != "I").ToList();
         static string Opcion(CatalogoOperativoDto p) =>
             $"**{p.Descripcion.Trim()}** ({(p.EsServicio ? "servicio" : "producto")}, ${p.Precio ?? 0m:F2}{(p.FactorConversion != 1m ? $", {p.FactorConversion:0.####} {p.UnidadMedida}" : string.Empty)})";
@@ -1853,6 +1867,12 @@ public sealed partial class AsistenteIaToolsService(
         var hallados = exactos.Count > 0 ? exactos : activos.Where(p => NormalizarNombreProducto(p.Descripcion).Contains(norm, StringComparison.Ordinal)).ToList();
         if (hallados.Count == 0 && palabras.Count > 0)
             hallados = activos.Where(p => PalabrasNombre(p.Descripcion) is var propias && palabras.All(w => propias.Any(x => x.StartsWith(w, StringComparison.Ordinal)))).ToList();
+        // Puede que se acabe de crear en otra pantalla: antes de decir que no existe, se vuelve a leer el catálogo.
+        if (hallados.Count == 0 && deMemoria)
+        {
+            productosLeidos = null;
+            return await BuscarRegistroCatalogoAsync(args, accion, permisos, releido: true);
+        }
         if (exactos.Count == 0 && await ExplicarTarifaFijaAsync(palabras, hallados.Count == 0, permisos) is { } tarifaFija) return (null, tarifaFija);
         if (hallados.Count == 1) return (hallados[0], null);
         if (hallados.Count > 1) return Preguntar($"Hay {hallados.Count} que coinciden con «{buscar}». ¿Cuál quieres {accion}?", hallados);

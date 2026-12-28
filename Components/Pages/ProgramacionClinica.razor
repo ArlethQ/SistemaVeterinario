@@ -146,6 +146,7 @@ else
 }else{<AvisoClinico Icono="bi-calendar2-x" Titulo="Bloqueos y excepciones" Mensaje="Consulta los bloqueos y excepciones asignados por tu administrador." />}
 <div class="card table-responsive"><table class="table mb-0"><thead><tr><th>Fecha</th><th>Profesional</th><th>Motivo</th><th>Horario</th>@if(PuedeAdministrarTurnos){<th>Acciones</th>}</tr></thead><tbody>@foreach(var x in _excepciones.Where(x=>x.Estado=="A" && (PuedeAdministrarTurnos || x.IdMedico==Session.IdUser))){<tr><td>@x.Fecha.ToString("yyyy-MM-dd")</td><td>@x.Medico</td><td>@x.Motivo</td><td>@x.Desde - @x.Hasta</td>@if(PuedeAdministrarTurnos){<td><button class="btn btn-sm btn-outline-danger" @onclick="()=>DesactivarExcepcion(x.Id)">Desactivar</button></td>}</tr>}</tbody></table></div>
 }else if(ModoModal && FiltrarPorMedicoEnModal){
+<ListaCirugiasProgramadas Cirugias="_cirugias" Localidades="_localidades" OnCancelar="CancelarCirugia" />
 <div class="card border-0 shadow-sm rounded-3 mb-4">
     <div class="card-header bg-white border-bottom py-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
         <div class="fw-bold text-dark">
@@ -395,83 +396,6 @@ else
         </div>
     </div>
 </div>
-var cirugiasVisiblesModal = _cirugias.Where(x =>
-    x.Estado == "A" &&
-    (IdOrden > 0
-        ? PerteneceAOrdenModal(x)
-        : (_cirugia.IdMedico > 0 && x.Fecha.Date >= DateTime.Today && x.IncluyeMedico(_cirugia.IdMedico))))
-    .OrderBy(x => x.Fecha)
-    .ThenBy(x => x.HoraInicio)
-    .ToList();
-<div class="card border-0 shadow-sm rounded-3">
-    <div class="card-header bg-white border-bottom py-3 px-4 d-flex justify-content-between align-items-center">
-        <div class="fw-bold text-primary">
-            <i class="bi bi-calendar-check me-2"></i>@(IdOrden > 0 ? "Cirugías programadas de esta orden" : "Cirugías pendientes del médico seleccionado")
-        </div>
-        @if (IdOrden > 0 || _cirugia.IdMedico > 0)
-        {
-            <span class="badge rounded-pill text-bg-primary px-3 py-2">@cirugiasVisiblesModal.Count programada(s)</span>
-        }
-    </div>
-    <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
-            <thead class="table-light">
-                <tr>
-                    <th class="ps-4">Fecha</th>
-                    <th>Cirujano / Equipo</th>
-                    <th>Anestesiólogo</th>
-                    <th>Paciente</th>
-                    <th>Procedimiento</th>
-                    <th>Horario</th>
-                    <th class="text-end pe-4">Acción</th>
-                </tr>
-            </thead>
-            <tbody>
-                @if (IdOrden <= 0 && _cirugia.IdMedico <= 0)
-                {
-                    <tr><td colspan="7" class="text-center text-muted py-4"><i class="bi bi-person-check me-2"></i>Seleccione un médico para ver sus cirugías pendientes.</td></tr>
-                }
-                else if (cirugiasVisiblesModal.Count == 0)
-                {
-                    <tr><td colspan="7" class="text-center text-muted py-4"><i class="bi bi-calendar-x me-2"></i>@(IdOrden > 0 ? "Esta orden no tiene cirugías programadas." : "Este médico no tiene cirugías pendientes.")</td></tr>
-                }
-                else
-                {
-                    @foreach(var x in cirugiasVisiblesModal)
-                    {
-                        <tr>
-                            <td class="ps-4 fw-semibold">@x.Fecha.ToString("yyyy-MM-dd")</td>
-                            <td>
-                                <div>@x.Medico</div>
-                                @if (!string.IsNullOrWhiteSpace(x.CirujanosAdicionalesNombres))
-                                {
-                                    <small class="text-primary d-block">+ @x.CirujanosAdicionalesNombres</small>
-                                }
-                                @if (!string.IsNullOrWhiteSpace(x.Ayudante))
-                                {
-                                    <small class="text-secondary d-block"><strong>Ayudante:</strong> @x.Ayudante</small>
-                                }
-                                @if (!string.IsNullOrWhiteSpace(x.Circulante))
-                                {
-                                    <small class="text-muted d-block">Circulante: @x.Circulante</small>
-                                }
-                                @if (!string.IsNullOrWhiteSpace(x.Intermitentes))
-                                {
-                                    <small class="text-muted d-block">Intermitentes: @x.Intermitentes</small>
-                                }
-                            </td>
-                            <td>@(string.IsNullOrWhiteSpace(x.Anestesiologo) ? "-" : x.Anestesiologo)</td>
-                            <td class="fw-semibold">@x.Paciente</td>
-                            <td>@x.Procedimiento</td>
-                            <td><span class="badge text-bg-light border text-dark">@x.HoraInicio - @x.HoraFin</span><small class="d-block text-muted">@x.Sala</small></td>
-                            <td class="text-end pe-4">@if (x.Realizada) { <span class="badge bg-success-subtle text-success border border-success-subtle" title="Esta cirugía ya cuenta con registro en quirófano y no puede cancelarse"><i class="bi bi-check-circle-fill me-1"></i>Realizada</span> } else { <button class="btn btn-sm btn-outline-danger" @onclick="()=>CancelarCirugia(x.Id)">Cancelar</button> }</td>
-                        </tr>
-                    }
-                }
-            </tbody>
-        </table>
-    </div>
-</div>
 }else{
 <div class="card mb-3"><div class="card-body row g-2">
 <div class="col-md-3">
@@ -564,6 +488,12 @@ var cirugiasVisiblesModal = _cirugias.Where(x =>
     }
 }
 </div></div>
+if(!ModoModal)
+{
+<ListaCirugiasProgramadas Cirugias="_cirugias" Localidades="_localidades" OnCancelar="CancelarCirugia" />
+}
+else
+{
 var cirugiasVisibles = _cirugias.Where(x =>
     x.Estado == "A" &&
     (ModoModal && FiltrarPorMedicoEnModal
@@ -590,9 +520,10 @@ else if (ModoModal && FiltrarPorMedicoEnModal && cirugiasVisibles.Count == 0)
 }
 else
 {
-    @foreach(var x in cirugiasVisibles){<tr><td>@x.Fecha.ToString("yyyy-MM-dd")</td><td><div>@x.Medico</div>@if(!string.IsNullOrWhiteSpace(x.CirujanosAdicionalesNombres)){<small class="text-primary d-block">+ @x.CirujanosAdicionalesNombres</small>}@if(!string.IsNullOrWhiteSpace(x.Ayudante)){<small class="text-secondary d-block"><strong>Ayudante:</strong> @x.Ayudante</small>}@if(!string.IsNullOrWhiteSpace(x.Circulante)){<small class="text-muted d-block">Circulante: @x.Circulante</small>}@if(!string.IsNullOrWhiteSpace(x.Intermitentes)){<small class="text-muted d-block">Intermitentes: @x.Intermitentes</small>}</td><td>@(string.IsNullOrWhiteSpace(x.Anestesiologo) ? "-" : x.Anestesiologo)</td><td>@x.Paciente</td><td>@x.Procedimiento</td><td>@x.HoraInicio - @x.HoraFin<small class="d-block text-muted">@x.Sala</small></td><td>@if (x.Realizada) { <span class="badge bg-success-subtle text-success border border-success-subtle" title="Esta cirugía ya cuenta con registro en quirófano y no puede cancelarse"><i class="bi bi-check-circle-fill me-1"></i>Realizada</span> } else { <button class="btn btn-sm btn-outline-danger" @onclick="()=>CancelarCirugia(x.Id)">Cancelar</button> }</td></tr>}
+    @foreach(var x in cirugiasVisibles){<tr><td>@x.Fecha.ToString("yyyy-MM-dd")</td><td><div>@x.Medico</div>@if(!string.IsNullOrWhiteSpace(x.CirujanosAdicionalesNombres)){<small class="text-primary d-block">+ @x.CirujanosAdicionalesNombres</small>}@if(!string.IsNullOrWhiteSpace(x.Ayudante)){<small class="text-secondary d-block"><strong>Ayudante:</strong> @x.Ayudante</small>}@if(!string.IsNullOrWhiteSpace(x.Circulante)){<small class="text-muted d-block">Circulante: @x.Circulante</small>}@if(!string.IsNullOrWhiteSpace(x.Intermitentes)){<small class="text-muted d-block">Intermitentes: @x.Intermitentes</small>}</td><td>@(string.IsNullOrWhiteSpace(x.Anestesiologo) ? "-" : x.Anestesiologo)</td><td>@x.Paciente</td><td>@x.Procedimiento</td><td>@x.HoraInicio - @x.HoraFin<small class="d-block text-muted">@x.Sala</small></td><td>@if (x.Realizada) { <span class="badge bg-success-subtle text-success border border-success-subtle" title="Cirugía completada y facturada"><i class="bi bi-check-circle-fill me-1"></i>Realizada</span> } else if (x.EnProceso) { <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle" title="Esta cirugía ya está en proceso y no puede cancelarse"><i class="bi bi-hourglass-split me-1"></i>@(string.IsNullOrWhiteSpace(x.EtapaProceso) ? "En proceso" : x.EtapaProceso)</span> } else { <button class="btn btn-sm btn-outline-danger" @onclick="()=>CancelarCirugia(x.Id)">Cancelar</button> }</td></tr>}
 }
 </tbody></table></div>
+}
 }</div>}
 @code {
     private RenderFragment SelectorSala => @<div class="col-md-3">
@@ -1033,7 +964,7 @@ void RecalcularHorasFinDisponibles()
         }
     }
     if(_horasFinDisponibles.Count>0)_cirugia.HoraFin=_horasFinDisponibles[0].Hora;
-}async Task Cargar(){try{if(_tab=="horarios"){_horariosCargados=false;_horarios=await Service.ObtenerHorariosAsync();_horariosCargados=true;}else if(_tab=="excepciones")_excepciones=await Service.ObtenerExcepcionesAsync(DateTime.Today,DateTime.Today.AddMonths(6));else{_salasQuirofano=await Service.ObtenerSalasQuirofanoAsync();_cirugias=await Service.ObtenerCirugiasAsync(ModoModal?DateTime.Today.AddMonths(-6):DateTime.Today.AddDays(-30),DateTime.Today.AddMonths(6));if(MostrarSelectorPacienteEnModal)_ordenesCirugiaPendientes=await ConsultaService.ObtenerOrdenesCirugiaPendientesAsync();}}catch(Exception ex){Mensaje(false,ex.Message);}}
+}async Task Cargar(){try{if(_tab=="horarios"){_horariosCargados=false;_horarios=await Service.ObtenerHorariosAsync();_horariosCargados=true;}else if(_tab=="excepciones")_excepciones=await Service.ObtenerExcepcionesAsync(DateTime.Today,DateTime.Today.AddMonths(6));else{_salasQuirofano=await Service.ObtenerSalasQuirofanoAsync();_cirugias=await Service.ObtenerCirugiasAsync(DateTime.Today.AddMonths(-6),DateTime.Today.AddMonths(6));if(MostrarSelectorPacienteEnModal)_ordenesCirugiaPendientes=await ConsultaService.ObtenerOrdenesCirugiaPendientesAsync();}}catch(Exception ex){Mensaje(false,ex.Message);}}
 void CambiarLocalidad(ChangeEventArgs e){_horario.IdLocalidad=int.TryParse(e.Value?.ToString(),out var id)?id:0;if(!EsProfesionalEnfermero(_horario.IdMedico)){_consultorioId=0;_horario.Piso=_horario.Consultorio="";}}void SeleccionarConsultorio(ChangeEventArgs e){_consultorioId=int.TryParse(e.Value?.ToString(),out var id)?id:0;var c=_consultorios.FirstOrDefault(x=>x.Id==_consultorioId);_horario.Piso=c?.Piso??"";_horario.Consultorio=c?.Nombre??"";}
 private BorradorRegistro<HorarioMedicoDto>? _borradorHorario;
 private BorradorRegistro<ExcepcionHorarioDto>? _borradorExcepcion;

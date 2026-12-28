@@ -1,3 +1,4 @@
+@using System.Globalization
 @using HosvetKardex.Web.Models
 
 <div class="permission-groups">
@@ -75,11 +76,14 @@
         }
     }
     private void AlternarGrupo((int Orden, string Nombre) grupo) { if(!_cerrados.Add(grupo)) _cerrados.Remove(grupo); }
+    private static bool ContieneSinTildes(string texto, string filtro) =>
+        CultureInfo.InvariantCulture.CompareInfo.IndexOf(texto, filtro, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
+
     private IEnumerable<IGrouping<(int Orden, string Nombre), MenuItemModel>> Grupos =>
         Menus.Where(m => string.IsNullOrWhiteSpace(Filtro)
-            || m.Descripcion.Contains(Filtro, StringComparison.OrdinalIgnoreCase)
-            || (m.Url?.Contains(Filtro, StringComparison.OrdinalIgnoreCase) ?? false)
-            || Grupo(m).Nombre.Contains(Filtro, StringComparison.OrdinalIgnoreCase))
+            || ContieneSinTildes(m.Descripcion, Filtro)
+            || ContieneSinTildes(m.Url ?? "", Filtro)
+            || ContieneSinTildes(Grupo(m).Nombre, Filtro))
             .GroupBy(Grupo).OrderBy(g => g.Key.Orden);
 
     private (int Orden, string Nombre) Grupo(MenuItemModel m)
@@ -98,10 +102,10 @@
             "admision/triaje" => (3, "Auxiliares"),
             "consulta/evoluciones" => (5, "Hospitalización 24h"),
             "seguimiento/clinico" or "gestion/recordatorios" => (4, "Seguimiento y recordatorios"),
-            "contabilidad/saldo-documentos" or "contabilidad/compra-documentos" => (12, "Facturación"),
-            "contabilidad/proveedores" or "contabilidad/historial-compras" => (14, "Compras y proveedores"),
-            "contabilidad/productos" or "contabilidad/configuracion/categorias" or "administracion/productos" => (13, "Inventario y productos"),
-            "contabilidad/administracion/retenciones" => (14, "Compras y proveedores"),
+            "contabilidad/saldo-documentos" or "contabilidad/compra-documentos" => (14, "Facturación"),
+            "contabilidad/proveedores" or "contabilidad/historial-compras" => (16, "Compras y proveedores"),
+            "contabilidad/productos" or "contabilidad/configuracion/categorias" or "administracion/productos" => (15, "Inventario y productos"),
+            "contabilidad/administracion/retenciones" => (16, "Compras y proveedores"),
             _ => raiz switch
             {
                 "admision" => (2, "Admisión y agenda"),
@@ -111,17 +115,19 @@
                 "diagnostico" => (8, "Laboratorio e imagen"),
                 "farmacia" => (9, "Farmacia y despacho"),
                 "programacion" when ruta == "programacion/clinica" => (10, "Programación clínica"),
-                "programacion" => (17, "Organización y espacios"),
-                "reportes" => (11, "Reportes clínicos"),
-                "facturacion" or "facturas" => (12, "Facturación"),
-                "compras" => (14, "Compras y proveedores"),
-                "contabilidad" when ruta.StartsWith("contabilidad/inventarios") => (13, "Inventario y productos"),
-                "contabilidad" when ruta.StartsWith("contabilidad/compras") => (14, "Compras y proveedores"),
-                "contabilidad" when ruta.StartsWith("contabilidad/facturacion") => (12, "Facturación"),
-                "contabilidad" when ruta.StartsWith("contabilidad/administracion") || ruta.StartsWith("contabilidad/configuracion") => (16, "Configuración contable"),
-                "contabilidad" => (15, "Contabilidad"),
-                "administracion" => (18, "Configuración clínica y administración"),
-                _ => (19, "Otras vistas")
+                "petshop" => (11, "Petshop"),
+                "peluqueria" => (12, "Peluquería"),
+                "programacion" => (19, "Organización y espacios"),
+                "reportes" => (13, "Reportes clínicos"),
+                "facturacion" or "facturas" => (14, "Facturación"),
+                "compras" => (16, "Compras y proveedores"),
+                "contabilidad" when ruta.StartsWith("contabilidad/inventarios") => (15, "Inventario y productos"),
+                "contabilidad" when ruta.StartsWith("contabilidad/compras") => (16, "Compras y proveedores"),
+                "contabilidad" when ruta.StartsWith("contabilidad/facturacion") => (14, "Facturación"),
+                "contabilidad" when ruta.StartsWith("contabilidad/administracion") || ruta.StartsWith("contabilidad/configuracion") => (18, "Configuración contable"),
+                "contabilidad" => (17, "Contabilidad"),
+                "administracion" => (20, "Configuración clínica y administración"),
+                _ => (21, "Otras vistas")
             }
         };
     }

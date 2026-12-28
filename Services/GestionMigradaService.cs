@@ -679,22 +679,42 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
         await AsegurarColumnasAnestesiologoCirugiaAsync();
         await AsegurarSalasQuirofanoAsync();
         return (await db.QueryAsync<CirugiaProgramadaDto>(@"
-        SELECT sec Id,id_orden IdOrden,id_sala IdSala,ISNULL(s.codigo,'') Sala,codmed IdMedico,RTRIM(ISNULL(nommedico,'')) Medico,
-        codanestesiologo IdAnestesiologo,RTRIM(ISNULL(nomanestesiologo,'')) Anestesiologo,
-        RTRIM(ISNULL(cirujanos_adicionales_ids,'')) CirujanosAdicionalesIds,
-        RTRIM(ISNULL(cirujanos_adicionales_nombres,'')) CirujanosAdicionalesNombres,
-        ISNULL(codayudante,0) IdAyudante,RTRIM(ISNULL(nomayudante,'')) Ayudante,
-        codcirculante IdCirculante,RTRIM(ISNULL(nomcirculante,'')) Circulante,
-        RTRIM(ISNULL(intermitentes,'')) Intermitentes,
-        nhcl Nhcl,RTRIM(ISNULL(nompaciente,'')) Paciente,
-        codprocedimiento IdProcedimiento,RTRIM(ISNULL(nomprocedimiento,'')) Procedimiento,fechacirugia Fecha,RTRIM(horainicio) HoraInicio,
-        RTRIM(horafinalizacion) HoraFin,localidad IdLocalidad,estado Estado,
-        CAST(CASE WHEN (" + CirugiaRealizadaCondicionSql + @") THEN 1 ELSE 0 END AS bit) Realizada
-        FROM qvt_calendario_cirugias c LEFT JOIN dbo.qvt_salas_quirofano s ON s.id=c.id_sala
-        WHERE fechacirugia>=@Desde AND fechacirugia<DATEADD(day,1,@Hasta)
+        SELECT c.sec Id,c.id_orden IdOrden,c.id_sala IdSala,ISNULL(s.codigo,'') Sala,c.codmed IdMedico,RTRIM(ISNULL(c.nommedico,'')) Medico,
+        c.codanestesiologo IdAnestesiologo,RTRIM(ISNULL(c.nomanestesiologo,'')) Anestesiologo,
+        RTRIM(ISNULL(c.cirujanos_adicionales_ids,'')) CirujanosAdicionalesIds,
+        RTRIM(ISNULL(c.cirujanos_adicionales_nombres,'')) CirujanosAdicionalesNombres,
+        ISNULL(c.codayudante,0) IdAyudante,RTRIM(ISNULL(c.nomayudante,'')) Ayudante,
+        c.codcirculante IdCirculante,RTRIM(ISNULL(c.nomcirculante,'')) Circulante,
+        RTRIM(ISNULL(c.intermitentes,'')) Intermitentes,
+        c.nhcl Nhcl,RTRIM(ISNULL(c.nompaciente,'')) Paciente,
+        c.codprocedimiento IdProcedimiento,RTRIM(ISNULL(c.nomprocedimiento,'')) Procedimiento,c.fechacirugia Fecha,RTRIM(c.horainicio) HoraInicio,
+        RTRIM(c.horafinalizacion) HoraFin,c.localidad IdLocalidad,c.estado Estado,
+        CAST(CASE WHEN UPPER(ISNULL(o.ordenaten_factura, 'N')) = 'S' THEN 1 ELSE 0 END AS bit) OrdenFacturada,
+        CAST(CASE WHEN (" + CirugiaRealizadaCondicionSql + @") AND UPPER(ISNULL(o.ordenaten_factura, 'N')) = 'S' THEN 1 ELSE 0 END AS bit) Realizada,
+        CAST(CASE WHEN c.estado = 'A' AND (" + CirugiaRealizadaCondicionSql + @") AND UPPER(ISNULL(o.ordenaten_factura, 'N')) <> 'S' THEN 1 ELSE 0 END AS bit) EnProceso,
+        CASE
+            WHEN c.estado <> 'A' THEN 'Cancelada'
+            WHEN (" + CirugiaRealizadaCondicionSql + @") AND UPPER(ISNULL(o.ordenaten_factura, 'N')) = 'S' THEN 'Realizada'
+            WHEN (EXISTS (SELECT 1 FROM dbo.qvt_post_operatorio po WITH (NOLOCK) WHERE po.id_cirugia = c.sec)
+                  OR ISNULL(o.ordenAten_etapa, '') LIKE '%Recupera%') THEN 'En recuperación'
+            WHEN EXISTS (SELECT 1 FROM dbo.qvt_Protocolo p WITH (NOLOCK) WHERE p.id_cirugia = c.sec OR (ISNULL(p.id_cirugia, 0) = 0 AND c.id_orden IS NOT NULL AND p.idOrden = c.id_orden))
+                THEN 'Por facturar'
+            WHEN (EXISTS (SELECT 1 FROM dbo.qvt_RegistroAnestesia a WITH (NOLOCK) WHERE a.id_cirugia = c.sec OR (ISNULL(a.id_cirugia, 0) = 0 AND c.id_orden IS NOT NULL AND a.idOrden = c.id_orden))
+                  OR EXISTS (SELECT 1 FROM dbo.qvt_monitorizacion_anestesia ma WITH (NOLOCK) WHERE ma.id_cirugia = c.sec))
+                THEN 'En quirófano'
+            WHEN (EXISTS (SELECT 1 FROM dbo.qvt_verificacion v WITH (NOLOCK) WHERE v.id_cirugia = c.sec OR (ISNULL(v.id_cirugia, 0) = 0 AND c.id_orden IS NOT NULL AND v.fichamedr = c.id_orden))
+                  OR EXISTS (SELECT 1 FROM dbo.qvt_ingresocirugia ic WITH (NOLOCK) WHERE ic.id_cirugia = c.sec)
+                  OR EXISTS (SELECT 1 FROM dbo.qvt_preanestesia pa WITH (NOLOCK) WHERE pa.id_cirugia = c.sec))
+                THEN 'En pre-cirugía'
+            ELSE 'Programada'
+        END EtapaProceso
+        FROM qvt_calendario_cirugias c
+        LEFT JOIN dbo.qvt_salas_quirofano s ON s.id=c.id_sala
+        LEFT JOIN dbo.vt_ordenAtencion o WITH (NOLOCK) ON o.ordenAten_id = c.id_orden
+        WHERE c.fechacirugia>=@Desde AND c.fechacirugia<DATEADD(day,1,@Hasta)
           AND c.localidad IN (" + AlcanceEmpresaClinica.Localidades + @")
           AND (@Sucursal IS NULL OR c.localidad=@Sucursal)
-        ORDER BY fechacirugia,horainicio", new { Desde = desde.Date, Hasta = hasta.Date,
+        ORDER BY c.fechacirugia,c.horainicio", new { Desde = desde.Date, Hasta = hasta.Date,
             UsuarioEmpresa = session.IsAuthenticated ? session.IdUser : 0,
             Sucursal = limitarASucursal && !session.EsAdministrador ? (int?)session.Localidad : null })).ToList();
     }
@@ -764,18 +784,25 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
             .Distinct()
             .ToList();
 
-        var todosMedicos = new List<int> { x.IdMedico };
-        if (idAnest.HasValue) todosMedicos.Add(idAnest.Value);
-        todosMedicos.AddRange(idsAdicionales);
+        var tieneTablaPel = await connection.ExecuteScalarAsync<int>(
+            "SELECT CASE WHEN OBJECT_ID('dbo.vt_peluqueria_cita', 'U') IS NOT NULL THEN 1 ELSE 0 END",
+            transaction: transaction) == 1;
 
-        foreach (var idMedCheck in todosMedicos)
+        var idEmpresaCir = await connection.ExecuteScalarAsync<int>(
+            "SELECT ISNULL(idEmpresa, 0) FROM dbo.vt_localidades WHERE loc_id = @IdLocalidad",
+            new { x.IdLocalidad }, transaction);
+
+        foreach (var idMedCheck in equipo)
         {
-            var pCheck = new { x.Id, IdMedico = idMedCheck, x.IdLocalidad, x.IdSala, x.Fecha, x.HoraInicio, x.HoraFin };
+            var pCheck = new { x.Id, IdMedico = idMedCheck, x.IdLocalidad, x.IdSala, x.Fecha, x.HoraInicio, x.HoraFin, IdEmpresa = idEmpresaCir };
             var conflicto = await connection.QueryFirstOrDefaultAsync<int>(@"
                 SELECT COUNT(1) FROM qvt_calendario_cirugias
                 WHERE estado='A' AND sec<>@Id AND CAST(fechacirugia AS date)=CAST(@Fecha AS date)
                   AND (
-                      codmed=@IdMedico OR ISNULL(codanestesiologo,0)=@IdMedico
+                      codmed=@IdMedico
+                      OR ISNULL(codanestesiologo,0)=@IdMedico
+                      OR ISNULL(codayudante,0)=@IdMedico
+                      OR ISNULL(codcirculante,0)=@IdMedico
                       OR (',' + ISNULL(cirujanos_adicionales_ids,'') + ',' LIKE '%,' + CAST(@IdMedico AS VARCHAR(20)) + ',%')
                       OR (localidad=@IdLocalidad AND (id_sala=@IdSala OR id_sala IS NULL OR @IdSala IS NULL))
                   )
@@ -791,15 +818,60 @@ public sealed class GestionMigradaService(ISqlDataService db, IEFactCatalogServi
                   AND TRY_CONVERT(time,CASE WHEN cal_hasta='24:00' THEN '23:59:59' ELSE cal_hasta END)>TRY_CONVERT(time,@HoraInicio)", pCheck, transaction);
             var citaConflicto = await connection.QueryFirstOrDefaultAsync<int>(@"
                 SELECT COUNT(1) FROM vt_citas
-                WHERE ISNULL(ci_estado,'A')<>'I' AND ISNULL(ci_estadocita,'')<>'X'
+                WHERE ISNULL(ci_estado,'A')<>'I' AND ISNULL(ci_estadocita,'') NOT IN ('X','CANCELADA')
+                  AND UPPER(ISNULL(ci_estadocita,'')) NOT LIKE 'CANCEL%'
                   AND ci_usuario=@IdMedico
                   AND ci_localidad=@IdLocalidad
                   AND CAST(ci_fecha AS date)=CAST(@Fecha AS date)
                   AND TRY_CONVERT(time,ci_hora) IS NOT NULL
                   AND DATEADD(minute,30,TRY_CONVERT(time,ci_hora))>TRY_CONVERT(time,@HoraInicio)
                   AND TRY_CONVERT(time,ci_hora)<TRY_CONVERT(time,@HoraFin)", pCheck, transaction);
-            if (conflicto > 0 || bloqueo > 0 || citaConflicto > 0) return false;
+            var pelConflicto = tieneTablaPel
+                ? await connection.QueryFirstOrDefaultAsync<int>(@"
+                    SELECT COUNT(1)
+                    FROM dbo.vt_peluqueria_cita pc WITH (NOLOCK)
+                    LEFT JOIN dbo.vt_peluqueria_orden o WITH (NOLOCK) ON o.IdOrden = pc.IdOrdenGenerada
+                    WHERE pc.IdEmpresa = @IdEmpresa
+                      AND pc.IdResponsable = @IdMedico
+                      AND pc.FechaCita = CAST(@Fecha AS date)
+                      AND pc.Estado <> 'CANCELADA'
+                      AND (pc.Estado <> 'COMPLETADA' OR (o.IdOrden IS NOT NULL AND o.Facturado = 0 AND o.Estado <> 'CANCELADO'))
+                      AND TRY_CONVERT(time, pc.HoraInicio) < TRY_CONVERT(time, @HoraFin)
+                      AND TRY_CONVERT(time, pc.HoraFin) > TRY_CONVERT(time, @HoraInicio)", pCheck, transaction)
+                : 0;
+            if (conflicto > 0 || bloqueo > 0 || citaConflicto > 0 || pelConflicto > 0) return false;
         }
+
+        // Validar que el mismo paciente no tenga cirugía, cita médica ni peluquería activa/sin facturar en la misma franja horaria.
+        var pPac = new { x.Id, x.Nhcl, x.Fecha, x.HoraInicio, x.HoraFin, IdEmpresa = idEmpresaCir };
+        var pacCirConflicto = await connection.QueryFirstOrDefaultAsync<int>(@"
+            SELECT COUNT(1) FROM qvt_calendario_cirugias
+            WHERE estado='A' AND sec<>@Id AND nhcl=@Nhcl AND CAST(fechacirugia AS date)=CAST(@Fecha AS date)
+              AND CAST(horainicio AS time)<CAST(@HoraFin AS time)
+              AND CAST(horafinalizacion AS time)>CAST(@HoraInicio AS time)", pPac, transaction);
+        var pacCitaConflicto = await connection.QueryFirstOrDefaultAsync<int>(@"
+            SELECT COUNT(1) FROM vt_citas
+            WHERE ISNULL(ci_estado,'A')<>'I' AND ISNULL(ci_estadocita,'') NOT IN ('X','CANCELADA')
+              AND UPPER(ISNULL(ci_estadocita,'')) NOT LIKE 'CANCEL%'
+              AND ci_nhcl=@Nhcl
+              AND CAST(ci_fecha AS date)=CAST(@Fecha AS date)
+              AND TRY_CONVERT(time,ci_hora) IS NOT NULL
+              AND DATEADD(minute,30,TRY_CONVERT(time,ci_hora))>TRY_CONVERT(time,@HoraInicio)
+              AND TRY_CONVERT(time,ci_hora)<TRY_CONVERT(time,@HoraFin)", pPac, transaction);
+        var pacPelConflicto = tieneTablaPel
+            ? await connection.QueryFirstOrDefaultAsync<int>(@"
+                SELECT COUNT(1)
+                FROM dbo.vt_peluqueria_cita pc WITH (NOLOCK)
+                LEFT JOIN dbo.vt_peluqueria_orden o WITH (NOLOCK) ON o.IdOrden = pc.IdOrdenGenerada
+                WHERE pc.IdEmpresa = @IdEmpresa
+                  AND pc.Nhcl = @Nhcl
+                  AND pc.FechaCita = CAST(@Fecha AS date)
+                  AND pc.Estado <> 'CANCELADA'
+                  AND (pc.Estado <> 'COMPLETADA' OR (o.IdOrden IS NOT NULL AND o.Facturado = 0 AND o.Estado <> 'CANCELADO'))
+                  AND TRY_CONVERT(time, pc.HoraInicio) < TRY_CONVERT(time, @HoraFin)
+                  AND TRY_CONVERT(time, pc.HoraFin) > TRY_CONVERT(time, @HoraInicio)", pPac, transaction)
+            : 0;
+        if (pacCirConflicto > 0 || pacCitaConflicto > 0 || pacPelConflicto > 0) return false;
 
         string? nomAnest = null;
         if (idAnest.HasValue)

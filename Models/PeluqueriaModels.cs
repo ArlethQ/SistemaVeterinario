@@ -29,6 +29,12 @@ public sealed class PeluqueriaProductoPreventivoDto
     public decimal PrecioUnidadBase => FactorConversion > 1m
         ? Math.Round(PrecioUnitario / FactorConversion, 4, MidpointRounding.AwayFromZero)
         : PrecioUnitario;
+    public decimal PaquetesDisponiblesExactos => FactorConversion > 1m
+        ? Math.Round(StockDisponible / FactorConversion, 4, MidpointRounding.AwayFromZero)
+        : StockDisponible;
+    public decimal PaquetesDisponiblesEnteros => FactorConversion > 1m
+        ? Math.Floor(StockDisponible / FactorConversion)
+        : Math.Floor(StockDisponible);
 }
 
 public sealed class PeluqueriaPersonalDto
@@ -86,6 +92,12 @@ public sealed class PeluqueriaCitaDto
     public string? Observaciones { get; set; }
     public string? MotivoCancelacion { get; set; }
     public int? IdOrdenGenerada { get; set; }
+    public long? OrdenFolioEmpresa { get; set; }
+    public string? OrdenEstado { get; set; }
+    public bool OrdenFacturada { get; set; }
+    public string OrdenFolioTexto => OrdenFolioEmpresa is > 0
+        ? $"PEL-{OrdenFolioEmpresa:0000}"
+        : (IdOrdenGenerada is > 0 ? $"#{IdOrdenGenerada}" : "");
     public DateTime FechaCreacion { get; set; }
 }
 
@@ -124,6 +136,7 @@ public sealed class PeluqueriaOrdenDetalleDto
     public decimal ValorIva { get; set; }
     public decimal Total { get; set; }
     public bool ManejaInventario { get; set; }
+    public decimal CantidadReservada { get; set; }
     public bool YaDescargadoInventario { get; set; }
     public int? IdVacuna { get; set; }
     public string? Observacion { get; set; }
@@ -180,7 +193,7 @@ public sealed class PeluqueriaOrdenResumenDto
     public int? IdUsuarioInicio { get; set; }
     public string UsuarioInicioNombre { get; set; } = string.Empty;
     public int? IdUsuarioFinalizo { get; set; }
-    public string Estado { get; set; } = "EN_ESPERA"; // EN_ESPERA | EN_BANO | EN_CORTE | LISTO_RETIRO | ENTREGADO | CANCELADO
+    public string Estado { get; set; } = "EN_ESPERA"; // EN_ESPERA | PREPARANDO | EN_SERVICIO | LISTO_RETIRO | ENTREGADO | CANCELADO
     public string? Temperamento { get; set; }
     public decimal? Peso { get; set; }
     public decimal? Temperatura { get; set; }
@@ -192,6 +205,8 @@ public sealed class PeluqueriaOrdenResumenDto
     public DateTime? FechaInicio { get; set; }
     public DateTime? FechaInicioBano { get; set; }
     public DateTime? FechaInicioCorte { get; set; }
+    public DateTime? FechaPreparando { get; set; }
+    public DateTime? FechaEnServicio { get; set; }
     public DateTime? FechaListoRetiro { get; set; }
     public DateTime? FechaEntrega { get; set; }
     public DateTime FechaActualizacion { get; set; }

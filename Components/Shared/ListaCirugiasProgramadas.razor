@@ -1,0 +1,184 @@
+@using System.Globalization
+@inject SessionStateService Session
+@{
+    var deSucursal = Cirugias.Where(c => _sucursal == 0 || c.IdLocalidad == _sucursal).ToList();
+    var visibles = Ordenar(deSucursal.Where(c => EnVista(c, _vista)).Where(CoincideBusqueda)).ToList();
+}
+<section class="card border-0 shadow-sm rounded-3 mb-4" aria-label="Cirugías programadas">
+    <div class="card-header bg-white border-bottom py-3 px-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div class="fw-bold text-primary"><i class="bi bi-calendar-check me-2" aria-hidden="true"></i>Cirugías programadas</div>
+            <span class="text-muted small">Mostrando @Math.Min(visibles.Count, _maximo) de @visibles.Count</span>
+        </div>
+        <div class="d-flex flex-wrap gap-2 mb-3">
+            @foreach (var (clave, titulo) in Vistas)
+            {
+                <button type="button" class="btn btn-sm @(_vista == clave ? "btn-primary" : "btn-outline-primary")"
+                        aria-pressed="@(_vista == clave)" @onclick="() => CambiarVista(clave)">
+                    @titulo (@deSucursal.Count(c => EnVista(c, clave)))
+                </button>
+            }
+        </div>
+        <div class="row g-2">
+            <div class="@(Localidades.Count > 1 ? "col-md-8" : "col-12")">
+                <input class="form-control" autocomplete="off" aria-label="Buscar cirugía"
+                       placeholder="Buscar por paciente, cirujano, procedimiento o sala..."
+                       @bind="_texto" @bind:event="oninput" />
+            </div>
+            @if (Localidades.Count > 1)
+            {
+                <div class="col-md-4">
+                    <select class="form-select" aria-label="Sucursal" @bind="_sucursal">
+                        <option value="0">Todas las sucursales</option>
+                        @foreach (var x in Localidades)
+                        {
+                            <option value="@x.Id">@x.Descripcion</option>
+                        }
+                    </select>
+                </div>
+            }
+        </div>
+    </div>
+    <div class="overflow-auto" style="max-height: 26rem;">
+        @if (visibles.Count == 0)
+        {
+            <p class="text-center text-muted py-4 mb-0">
+                <i class="bi bi-calendar-x me-2" aria-hidden="true"></i>@(_texto.Trim().Length > 0 ? "Ninguna cirugía coincide con la búsqueda." : "No hay cirugías en esta lista.")
+            </p>
+        }
+        @foreach (var dia in visibles.Take(_maximo).GroupBy(c => c.Fecha.Date))
+        {
+            <div class="px-4 py-2 bg-light border-bottom fw-semibold small text-secondary">@TextoDia(dia.Key)</div>
+            @foreach (var x in dia)
+            {
+                <article class="px-4 py-3 border-bottom d-flex flex-wrap align-items-center gap-3" @key="x.Id">
+                    <div class="text-center flex-shrink-0" style="width: 6.5rem;">
+                        <strong class="d-block text-primary">@x.HoraInicio</strong>
+                        <small class="text-muted">a @x.HoraFin</small>
+                    </div>
+                    <div class="flex-grow-1" style="flex-basis: 15rem;">
+                        <strong class="d-block">@x.Paciente</strong>
+                        <span class="d-block">@x.Procedimiento</span>
+                        <small class="text-muted">
+                            NHCL #<FolioEmpresa Entidad="NHCL" Id="@x.Nhcl" />
+                            @if (x.IdOrden > 0) { <text> · Orden #<FolioEmpresa Entidad="ORDEN" Id="@x.IdOrden" /></text> }
+                        </small>
+                    </div>
+                    <div class="flex-grow-1 small" style="flex-basis: 13rem;">
+                        <div><strong>Cirujano:</strong> @x.Medico@(string.IsNullOrWhiteSpace(x.CirujanosAdicionalesNombres) ? "" : $", {x.CirujanosAdicionalesNombres}")</div>
+                        @if (!string.IsNullOrWhiteSpace(x.Ayudante)) { <div><strong>Ayudante:</strong> @x.Ayudante</div> }
+                        @if (!string.IsNullOrWhiteSpace(x.Anestesiologo)) { <div><strong>Anestesiólogo:</strong> @x.Anestesiologo</div> }
+                        @if (!string.IsNullOrWhiteSpace(x.Circulante)) { <div><strong>Circulante:</strong> @x.Circulante</div> }
+                        @if (!string.IsNullOrWhiteSpace(x.Intermitentes)) { <div><strong>Intermitentes:</strong> @x.Intermitentes</div> }
+                        <div class="text-muted">@(string.IsNullOrWhiteSpace(x.Sala) ? "Sin sala asignada" : $"Sala: {x.Sala}")@(NombreSucursal(x) is { Length: > 0 } sede ? $" · {sede}" : "")</div>
+                    </div>
+                    <div class="text-end ms-auto">
+                        <span class="badge border @ClaseEstado(x)">@TextoEstado(x)</span>
+                        @if (Activa(x) && !x.Realizada && !x.EnProceso)
+                        {
+                            <div class="mt-2">
+                                @if (_porCancelar == x.Id)
+                                {
+                                    <small class="d-block mb-1">¿Cancelar esta cirugía y su orden?</small>
+                                    <button type="button" class="btn btn-sm btn-danger" disabled="@_cancelando" @onclick="() => CancelarAsync(x.Id)">Sí, cancelar</button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_cancelando" @onclick="() => _porCancelar = 0">No</button>
+                                }
+                                else
+                                {
+                                    <button type="button" class="btn btn-sm btn-outline-danger" disabled="@_cancelando" @onclick="() => _porCancelar = x.Id">Cancelar</button>
+                                }
+                            </div>
+                        }
+                    </div>
+                </article>
+            }
+        }
+        @if (visibles.Count > _maximo)
+        {
+            <div class="p-3 text-center">
+                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => _maximo += Filas">Mostrar más (quedan @(visibles.Count - _maximo))</button>
+            </div>
+        }
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<CirugiaProgramadaDto> Cirugias { get; set; } = [];
+    [Parameter] public IReadOnlyList<SelectorClinicoDto> Localidades { get; set; } = [];
+    [Parameter] public EventCallback<int> OnCancelar { get; set; }
+
+    private const int Filas = 30;
+    private static readonly CultureInfo Cultura = CultureInfo.GetCultureInfo("es-EC");
+    private static readonly (string Clave, string Titulo)[] Vistas =
+        [("proximas", "Próximas"), ("hoy", "Hoy"), ("enproceso", "En proceso"), ("sinrealizar", "Sin realizar"), ("realizadas", "Realizadas"), ("canceladas", "Canceladas"), ("todas", "Todas")];
+
+    private string _vista = "proximas", _texto = "";
+    private int _sucursal, _porCancelar, _maximo = Filas;
+    private bool _cancelando;
+    private static DateTime Hoy => DateTime.UtcNow.AddHours(-5).Date;
+
+    protected override void OnInitialized() => _sucursal = Session.Localidad;
+
+    private static bool Activa(CirugiaProgramadaDto c) => c.Estado == "A";
+
+    private static bool EnVista(CirugiaProgramadaDto c, string vista) => vista switch
+    {
+        "proximas" => Activa(c) && (c.Fecha.Date >= Hoy || c.EnProceso),
+        "hoy" => Activa(c) && c.Fecha.Date == Hoy,
+        "enproceso" => Activa(c) && c.EnProceso,
+        "sinrealizar" => Activa(c) && !c.EnProceso && !c.Realizada && c.Fecha.Date < Hoy,
+        "realizadas" => Activa(c) && c.Realizada,
+        "canceladas" => !Activa(c),
+        _ => true
+    };
+
+    // Las próximas van de la más cercana a la más lejana; el resto, de la más reciente a la más antigua.
+    private IEnumerable<CirugiaProgramadaDto> Ordenar(IEnumerable<CirugiaProgramadaDto> lista) => _vista is "proximas" or "hoy"
+        ? lista.OrderBy(c => c.Fecha.Date).ThenBy(c => c.HoraInicio)
+        : lista.OrderByDescending(c => c.Fecha.Date).ThenBy(c => c.HoraInicio);
+
+    private bool CoincideBusqueda(CirugiaProgramadaDto c)
+    {
+        var texto = _texto.Trim();
+        return texto.Length == 0 || new[] { c.Paciente, c.Medico, c.CirujanosAdicionalesNombres, c.Procedimiento, c.Sala }
+            .Any(v => Cultura.CompareInfo.IndexOf(v, texto, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0);
+    }
+
+    private void CambiarVista(string vista)
+    {
+        _vista = vista;
+        _porCancelar = 0;
+        _maximo = Filas;
+    }
+
+    private async Task CancelarAsync(int id)
+    {
+        if (_cancelando) return;
+        _cancelando = true;
+        try { await OnCancelar.InvokeAsync(id); }
+        finally { _cancelando = false; _porCancelar = 0; }
+    }
+
+    private string NombreSucursal(CirugiaProgramadaDto c) =>
+        _sucursal == 0 ? Localidades.FirstOrDefault(l => l.Id == c.IdLocalidad)?.Descripcion ?? "" : "";
+
+    private static string TextoDia(DateTime fecha)
+    {
+        var texto = fecha.ToString("dddd d 'de' MMMM 'de' yyyy", Cultura);
+        return fecha == Hoy ? $"Hoy, {texto}" : fecha == Hoy.AddDays(1) ? $"Mañana, {texto}" : char.ToUpper(texto[0], Cultura) + texto[1..];
+    }
+
+    private static string TextoEstado(CirugiaProgramadaDto c) =>
+        !Activa(c) ? "Cancelada"
+        : c.Realizada ? "Realizada"
+        : c.EnProceso ? (string.IsNullOrWhiteSpace(c.EtapaProceso) ? "En proceso" : c.EtapaProceso)
+        : c.Fecha.Date < Hoy ? "Sin realizar"
+        : "Programada";
+
+    private static string ClaseEstado(CirugiaProgramadaDto c) =>
+        !Activa(c) ? "bg-danger-subtle text-danger border-danger-subtle"
+        : c.Realizada ? "bg-success-subtle text-success border-success-subtle"
+        : c.EnProceso ? "bg-info-subtle text-info-emphasis border-info-subtle"
+        : c.Fecha.Date < Hoy ? "bg-warning-subtle text-warning-emphasis border-warning-subtle"
+        : "bg-primary-subtle text-primary border-primary-subtle";
+}

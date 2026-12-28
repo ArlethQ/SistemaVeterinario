@@ -276,6 +276,11 @@ public sealed partial class AsistenteIaService(
         bool otroIdioma = EscribeEnOtroIdioma(preguntaLimpia);
         var (contenidoFinal, abandona) = ResponderSinIa(tramite, preguntaLimpia, ultimaRespuesta?.Contenido);
         contenidoFinal ??= ResponderSobreElAsistente(preguntaLimpia, permisos);
+        // "¿Qué otras categorías hay?" al crear un producto: la IA elegía una en vez de enseñarlas.
+        if (contenidoFinal is null && PideCategorias(tramite, preguntaLimpia, ultimaRespuesta?.Contenido))
+            contenidoFinal = await toolsService.ListarCategoriasAsync(tramite!.Herramienta == "proponer_crear_servicio",
+                soloLasQueFaltan: ultimaRespuesta?.Contenido?.Contains(AsistenteIaToolsService.HayMasCategorias, StringComparison.Ordinal) == true,
+                faltaPrecio: ultimaRespuesta?.Contenido?.Contains(AsistenteIaToolsService.PreguntaPrecio, StringComparison.Ordinal) == true);
         // "Mejor cancélala" mientras se cambiaba una cita: es esa cita, no otra.
         bool cancelaEsaCita = tramite?.Herramienta == "proponer_modificar_cita" && !tramite.Interrumpido
             && RegexCancela().IsMatch(preguntaLimpia) && !RegexNoCancela().IsMatch(preguntaLimpia);
@@ -930,6 +935,8 @@ public sealed partial class AsistenteIaService(
             bool cambiaTipo = new[] { "atencion", "especialidad" }.Any(clave => Texto(nuevos[clave]) is { Length: > 0 } tipo && tipo != Texto(previos[clave]));
             if (cambiaTipo) descartar.UnionWith(["atencion", "especialidad", "tipoAnterior"]);
             if (nuevos.ContainsKey("paciente") || nuevos.ContainsKey("buscar")) descartar.UnionWith(["numeroCita", "idProducto"]);
+            // La subcategoría era de la categoría anterior.
+            if (Texto(nuevos["categoria"]) is { Length: > 0 } categoria && categoria != Texto(previos["categoria"])) descartar.Add("subcategoria");
             // El médico se elige sabiendo lo que atiende; el tipo que se pidió antes puede no ser el suyo.
             if (nuevos.ContainsKey("medico") && !cambiaTipo && (previos.ContainsKey("atencion") || previos.ContainsKey("especialidad"))) nuevos["tipoAnterior"] = true;
             foreach (var (clave, valor) in previos)
@@ -1030,7 +1037,8 @@ public sealed partial class AsistenteIaService(
                 cambio = true;
             }
             // Un "sí" no elige entre varias opciones: la IA tomaba la que le parecía.
-            if (RegexAcepta().IsMatch(pregunta) || RegexSenala().IsMatch(pregunta))
+            // "¿Qué otros hay?" tampoco: pide verlas.
+            if (RegexAcepta().IsMatch(pregunta) || RegexSenala().IsMatch(pregunta) || PideOpciones(pregunta))
                 foreach (var clave in datos.Select(d => d.Key).ToList())
                     if (datos[clave]?.ToString() is { Length: > 0 } valor && !YaEnviado(tramite, herramienta, clave, valor)
                         && listas.Any(l => l.Opciones.Count > 1 && l.Opciones.Any(o => EsLaOpcion(o, valor)))) cambio |= datos.Remove(clave);
@@ -1078,6 +1086,28 @@ public sealed partial class AsistenteIaService(
     // "La tercera", "la 2", "opción 4", "la última". "El 2" y "a primera hora" son del día y la hora.
     [GeneratedRegex(@"\b(?:(?<uno>primer[oa]?)|(?<dos>segund[oa])|(?<tres>tercer[oa]?)|(?<cuatro>cuart[oa])|(?<cinco>quint[oa])|(?<seis>sext[oa])|(?<siete>s[eé]ptim[oa])|(?<ocho>octav[oa])|(?<ultimo>[uú]ltim[oa]))\b(?!\s+(?:hora|d[ií]a|turno|cita|consulta|vez|semana|de (?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|sep|octubre|noviembre|diciembre)))|(?:^\W*|\b(?:la|opci[oó]n|n[uú]mero)\s+)(?<n>\d{1,2})\W*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RegexPosicion();
+
+    // Solo palabras de preguntar, para no confundir "¿qué tal farmacia?" con pedir la lista. Se compara sin tildes; "ay" es "hay".
+    private const string PalabrasDeOpciones = @"(?:(?:son|las?|los?|el|de|que|me|se|en|tipos?|otr[oa]s?|mas|demas|resto|todas|todos|h?ay|existen?|tienes?|tengo|faltan?|puedo|puede|poner|usar|elegir|escoger|disponibles?|categorias?|subcategorias?|opciones|medic[oa]s|doctor[ae]?s|cirujan[oa]s|ayudantes|salas|horas|horarios|cirugias|ahi|aqui|por favor|porfa|pls|\d{1,2})\W*)+$";
+
+    [GeneratedRegex(@"^\W*(?:y\W+)?(?:q|k|que|cual|cuales|cuant[oa]s)\s+" + PalabrasDeOpciones, RegexOptions.CultureInvariant)]
+    private static partial Regex RegexPreguntaOpciones();
+
+    [GeneratedRegex(@"^\W*(?=.*\b(?:otras|mas|demas|resto|todas|faltan)\b)(?:y\W+)?(?:(?:dime|dame|ver|muestrame|muestra|ensename|lista|listame|quiero ver|quiero saber)\W+)?" + PalabrasDeOpciones, RegexOptions.CultureInvariant)]
+    private static partial Regex RegexPideVerMas();
+
+    /// <summary>"¿Qué otras hay?", "muéstrame las demás": quiere ver las opciones, no elegir una.</summary>
+    private static bool PideOpciones(string pregunta)
+    {
+        var texto = AsistenteIaKnowledgeCatalog.Normalizar(pregunta);
+        return RegexPreguntaOpciones().IsMatch(texto) || RegexPideVerMas().IsMatch(texto);
+    }
+
+    /// <summary>Mientras crea un producto o servicio, pide ver las categorías: porque se las acaban de preguntar o porque las nombra.</summary>
+    private static bool PideCategorias(TramiteEnCurso? tramite, string pregunta, string? ultimaRespuesta) =>
+        tramite is { Interrumpido: false, Herramienta: "proponer_crear_producto" or "proponer_crear_servicio" } && PideOpciones(pregunta)
+        && (ultimaRespuesta?.Contains(AsistenteIaToolsService.PreguntaCategoria, StringComparison.Ordinal) == true
+            || AsistenteIaKnowledgeCatalog.Normalizar(pregunta).Contains("categoria", StringComparison.Ordinal));
 
     /// <summary>Opción de una lista que el usuario señala por su lugar, desde 1. Cero es la última; null, que no señala ninguna.</summary>
     private static int? PosicionElegida(string pregunta)

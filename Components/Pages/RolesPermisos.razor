@@ -137,12 +137,12 @@
                                        @bind:event="oninput"
                                        placeholder="Buscar vista o módulo..." />
                                 <button type="button" class="link-button" disabled="@(_tipoUser == 1 || _guardando || _cargandoSeleccion)" @onclick="AlternarTodos">
-                                    @(_menus.All(m => _seleccion.Contains(m.Id)) ? "Desmarcar todos" : "Seleccionar todos")
+                                    @(MenusVisibles.All(m => _seleccion.Contains(m.Id)) ? "Desmarcar todos" : "Seleccionar todos")
                                 </button>
                             </div>
                         </div>
 
-                        <PermisosPorModulo Menus="_menus" Seleccion="_seleccion" SeleccionDirecta="_seleccionDirecta" Filtro="@_filtroModulo"
+                        <PermisosPorModulo Menus="MenusVisibles" Seleccion="_seleccion" SeleccionDirecta="_seleccionDirecta" Filtro="@_filtroModulo"
                                            AccesoTotal="@(_tipoUser == 1)" Deshabilitado="@(_tipoUser == 1 || _guardando || _cargandoSeleccion || _confirmandoDependencias)"
                                            Cambiar="@(p => CambiarPermiso(p.Id, p.Marcado))"
                                            CambiarGrupo="@(p => CambiarGrupoPermisos(p.Ids, p.Marcado))" />
@@ -164,6 +164,7 @@
 }
 
 @code {
+    [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
     [SupplyParameterFromQuery(Name = "usuario")] public int? UsuarioQuery { get; set; }
     private bool _autorizado, _cargando = true, _guardando, _esError, _usarPermisosRol, _cargandoSeleccion, _confirmandoDependencias;
     private string _filtro = "", _filtroModulo = "", _mensaje = "";
@@ -176,13 +177,25 @@
     private HashSet<int> _seleccionDirecta = [];
     private HashSet<int> _permisosRol = [];
 
+    private List<MenuItemModel> MenusVisibles => _menus.Where(EsMenuVisiblePorPlan).ToList();
+
+    private bool EsMenuVisiblePorPlan(MenuItemModel m)
+    {
+        var ruta = PermisosNavegacion.Normalizar(m.Url ?? "");
+        if (ruta == "petshop" || ruta.StartsWith("petshop/", StringComparison.OrdinalIgnoreCase))
+            return Permisos.Permite("petshop/pedidos");
+        if (ruta == "peluqueria" || ruta.StartsWith("peluqueria/", StringComparison.OrdinalIgnoreCase))
+            return Permisos.Permite("peluqueria/ordenes");
+        return true;
+    }
+
     private IEnumerable<UsuarioModel> UsuariosFiltrados =>
         _usuarios.Where(u => string.IsNullOrWhiteSpace(_filtro) ||
                              u.UserNombre.Contains(_filtro, StringComparison.OrdinalIgnoreCase) ||
                              u.UserLogin.Contains(_filtro, StringComparison.OrdinalIgnoreCase));
 
     private IReadOnlyList<PermisosNavegacion.DependenciaVista> DependenciasActivas =>
-        PermisosNavegacion.ObtenerDependenciasSeleccionadas(_menus, _seleccionDirecta);
+        PermisosNavegacion.ObtenerDependenciasSeleccionadas(MenusVisibles, _seleccionDirecta);
 
     private bool EsAdminIntocable => _usuarioActual is not null && _usuarioActual.UserLogin.Equals("admin", StringComparison.OrdinalIgnoreCase);
 
@@ -287,7 +300,7 @@
 
     private async Task<bool> ConfirmarDependenciasAsync(IEnumerable<int> principales)
     {
-        var dependencias = PermisosNavegacion.ObtenerDependenciasSeleccionadas(_menus, principales);
+        var dependencias = PermisosNavegacion.ObtenerDependenciasSeleccionadas(MenusVisibles, principales);
         if (dependencias.Count == 0) return true;
 
         _confirmandoDependencias = true;
@@ -323,15 +336,15 @@
         }
     }
 
-    private void RecalcularSeleccion() => _seleccion = PermisosNavegacion.ExpandirSeleccion(_seleccionDirecta, _menus);
+    private void RecalcularSeleccion() => _seleccion = PermisosNavegacion.ExpandirSeleccion(_seleccionDirecta, MenusVisibles);
 
     private void AlternarTodos()
     {
         _usarPermisosRol = false;
-        if (_menus.All(m => _seleccion.Contains(m.Id)))
+        if (MenusVisibles.All(m => _seleccion.Contains(m.Id)))
             _seleccionDirecta.Clear();
         else
-            _seleccionDirecta = _menus.Select(m => m.Id).ToHashSet();
+            _seleccionDirecta = MenusVisibles.Select(m => m.Id).ToHashSet();
         RecalcularSeleccion();
     }
 

@@ -200,15 +200,15 @@ public sealed partial class MovilAccesoService
                     """
                     SELECT TOP (1) IdOrden, Estado, MascotaNombre
                     FROM dbo.vt_peluqueria_orden WITH (NOLOCK)
-                    WHERE IdEmpresa=@IdEmpresa AND Nhcl=@Nhcl AND Estado IN ('EN_BANO','EN_CORTE','LISTO_RETIRO')
+                    WHERE IdEmpresa=@IdEmpresa AND Nhcl=@Nhcl AND Estado IN ('PREPARANDO','EN_SERVICIO','EN_BANO','EN_CORTE','LISTO_RETIRO')
                     ORDER BY FechaActualizacion DESC, IdOrden DESC;
                     """, new { a.IdEmpresa, Nhcl = nhcl });
                 if (pel is { } pAct)
                 {
-                    var (clavePel, tituloPel, msgPel) = pAct.Estado switch
+                    var (clavePel, tituloPel, msgPel) = PeluqueriaService.NormalizarEstadoOrden(pAct.Estado) switch
                     {
-                        "EN_BANO" => ("PELUQUERIA_EN_BANO", "Peluquería: En baño", $"{pAct.Mascota} ya está en baño."),
-                        "EN_CORTE" => ("PELUQUERIA_EN_CORTE", "Peluquería: En corte y arreglo", $"{pAct.Mascota} está en corte y arreglo."),
+                        "PREPARANDO" => ("PELUQUERIA_PREPARANDO", "Peluquería: Preparando para servicio", $"{pAct.Mascota} está siendo preparado para su servicio."),
+                        "EN_SERVICIO" => ("PELUQUERIA_EN_SERVICIO", "Peluquería: En servicio", $"{pAct.Mascota} está siendo atendido en peluquería."),
                         _ => ("PELUQUERIA_LISTO_RETIRO", "Peluquería: ¡Listo para retirar!", $"{pAct.Mascota} está listo para ser retirado.")
                     };
                     await db.ExecuteAsync($"""

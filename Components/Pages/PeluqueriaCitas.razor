@@ -12,8 +12,72 @@
     .pel-table { width: 100%; font-size: .81rem; margin-bottom: 0; }
     .pel-table thead th { font-size: .73rem; padding: .5rem .45rem; }
     .pel-table tbody td { padding: .48rem .45rem; vertical-align: middle; }
-    .pel-slot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: .45rem; }
-    .pel-slot { font-size: .76rem; padding: .38rem .4rem; border-radius: 8px; text-align: center; }
+    .pel-slot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(126px, 1fr)); gap: .5rem; max-height: 210px; overflow-y: auto; padding: .6rem; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; }
+    .pel-slot-btn {
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .14rem;
+        width: 100%; min-height: 54px; padding: .42rem .45rem; border-radius: 9px;
+        text-align: center; overflow: hidden; box-sizing: border-box;
+        font-family: inherit; transition: .14s ease; cursor: pointer;
+    }
+    .pel-slot-btn:disabled { cursor: not-allowed; }
+    .pel-slot-time { font-size: .84rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; white-space: nowrap; }
+    .pel-slot-meta { font-size: .65rem; font-weight: 600; line-height: 1.15; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pel-slot-btn.is-free { background: #ffffff; border: 1.5px solid #10b981; color: #065f46; }
+    .pel-slot-btn.is-free .pel-slot-meta { color: #047857; }
+    .pel-slot-btn.is-free:hover { background: #ecfdf5; border-color: #059669; }
+    .pel-slot-btn.is-selected { background: #0875c9; border: 1.5px solid #0875c9; color: #ffffff; box-shadow: 0 0 0 3px rgba(8,117,201,.22); }
+    .pel-slot-btn.is-selected .pel-slot-meta { color: rgba(255,255,255,.92); }
+    .pel-slot-btn.is-busy { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; }
+    .pel-slot-btn.is-busy .pel-slot-meta { color: #b91c1c; }
+    .pel-slot-btn.is-past { background: #f1f5f9; border: 1px solid #e2e8f0; color: #64748b; }
+    .pel-slot-btn.is-past .pel-slot-meta { color: #94a3b8; }
+    .pel-step-card { background: #ffffff; border: 1px solid #dbe4ee; border-radius: 12px; padding: .85rem 1rem; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+    .pel-step-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .65rem; }
+    .pel-step-title { display: inline-flex; align-items: center; gap: .5rem; font-size: .86rem; font-weight: 700; color: #0f172a; }
+    .pel-step-num {
+        width: 24px; height: 24px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
+        font-size: .74rem; font-weight: 800; background: #0875c9; color: #ffffff; flex-shrink: 0;
+    }
+    .pel-step-num.is-done { background: #059669; }
+    .pel-step-badge {
+        display: inline-flex; align-items: center; gap: .3rem;
+        background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46;
+        border-radius: 999px; padding: .18rem .6rem; font-size: .72rem; font-weight: 700;
+    }
+    .pel-pac-list { max-height: 155px; overflow-y: auto; border: 1px solid #dbe4ee; border-radius: 10px; background: #fff; }
+    .pel-pac-item {
+        display: flex; align-items: center; justify-content: space-between; gap: .75rem;
+        width: 100%; padding: .48rem .75rem; border: 0; border-bottom: 1px solid #f1f5f9;
+        border-left: 3px solid transparent; background: #fff; color: #1e293b; text-align: left;
+        font-size: .79rem; cursor: pointer; transition: .1s ease;
+    }
+    .pel-pac-item:last-child { border-bottom: 0; }
+    .pel-pac-item:hover { background: #f8fafc; }
+    .pel-pac-item.selected { background: #eff6ff; border-left-color: #0875c9; color: #083b66; }
+    .pel-legend { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; font-size: .7rem; color: #475569; }
+    .pel-legend-item { display: inline-flex; align-items: center; gap: .3rem; }
+    .pel-dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+    .pel-dot.free { background: #ffffff; border: 1.5px solid #10b981; }
+    .pel-dot.sel { background: #0875c9; }
+    .pel-dot.busy { background: #fef2f2; border: 1px solid #fca5a5; }
+    .pel-dot.past { background: #e2e8f0; border: 1px solid #cbd5e1; }
+    .pel-modal-footer-summary { font-size: .76rem; color: #334155; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+    .pel-serv-pills { display: flex; flex-wrap: wrap; gap: .35rem; }
+    .pel-serv-pill { font-size: .72rem; padding: .2rem .55rem; border-radius: 999px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-weight: 600; transition: .12s ease; }
+    .pel-serv-pill:hover { border-color: #0875c9; color: #0875c9; }
+    .pel-serv-pill.active { background: #0875c9; border-color: #0875c9; color: #fff; }
+    .pel-serv-chip { display: inline-flex; align-items: center; gap: .35rem; background: #eff6ff; border: 1px solid #bfdbfe; color: #0f4c81; border-radius: 999px; padding: .18rem .5rem; font-size: .72rem; font-weight: 600; }
+    .pel-serv-chip button { border: 0; background: transparent; color: #0f4c81; padding: 0; line-height: 1; font-size: .85rem; opacity: .75; }
+    .pel-serv-chip button:hover { opacity: 1; color: #dc2626; }
+    .pel-serv-list { max-height: 225px; overflow-y: auto; border: 1px solid #dbe4ee; border-radius: 10px; background: #fff; }
+    .pel-serv-group-head { position: sticky; top: 0; z-index: 1; background: #f1f5f9; border-bottom: 1px solid #e2e8f0; color: #334155; font-size: .69rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: .28rem .65rem; }
+    .pel-serv-row { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding: .42rem .65rem; font-size: .79rem; border-bottom: 1px solid #f1f5f9; cursor: pointer; margin: 0; transition: background .1s ease; }
+    .pel-serv-row:last-child { border-bottom: 0; }
+    .pel-serv-row:hover { background: #f8fafc; }
+    .pel-serv-row.selected { background: #eff6ff; color: #083b66; }
+    .pel-serv-row input[type="checkbox"] { width: 15px; height: 15px; flex-shrink: 0; cursor: pointer; }
+    .pel-serv-price { font-weight: 700; color: #0f172a; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .pel-serv-row.selected .pel-serv-price { color: #0875c9; }
 </style>
 
 <div class="container-fluid py-3 consulta-clinica pel-page">
@@ -145,7 +209,24 @@
                                         <div class="small">@(string.IsNullOrWhiteSpace(c.ServiciosResumen) ? "Por definir al ingreso" : c.ServiciosResumen)</div>
                                         @if (!string.IsNullOrWhiteSpace(c.Observaciones)) { <div class="text-muted" style="font-size:.72rem;">@c.Observaciones</div> }
                                     </td>
-                                    <td class="text-center"><span class="badge @ClaseEstadoCita(c.Estado)">@PeluqueriaService.EtiquetaEstadoCita(c.Estado)</span></td>
+                                    <td class="text-center">
+                                        <span class="badge @ClaseEstadoCita(c.Estado)">@PeluqueriaService.EtiquetaEstadoCita(c.Estado)</span>
+                                        @if (c.IdOrdenGenerada is > 0)
+                                        {
+                                            if (c.OrdenFacturada)
+                                            {
+                                                <div class="mt-1"><span class="badge bg-success-subtle text-success border" style="font-size:.66rem;">@c.OrdenFolioTexto · Facturada</span></div>
+                                            }
+                                            else if (string.Equals(c.OrdenEstado, "ENTREGADO", StringComparison.OrdinalIgnoreCase))
+                                            {
+                                                <div class="mt-1"><span class="badge bg-warning-subtle text-warning-emphasis border" style="font-size:.66rem;">@c.OrdenFolioTexto · Por facturar</span></div>
+                                            }
+                                            else if (!string.IsNullOrWhiteSpace(c.OrdenEstado))
+                                            {
+                                                <div class="mt-1"><span class="badge bg-info-subtle text-info-emphasis border" style="font-size:.66rem;">@c.OrdenFolioTexto · @PeluqueriaService.EtiquetaEstadoOrden(c.OrdenEstado)</span></div>
+                                            }
+                                        }
+                                    </td>
                                     <td class="text-end pe-2 text-nowrap">
                                         @if (c.Estado == "PROGRAMADA")
                                         {
@@ -175,129 +256,307 @@
 
 @if (_mostrarModal)
 {
+    var pacSelModal = PacienteSeleccionadoModal;
+    var slotSelModal = SlotSeleccionadoModal;
+    var elegidos = ServiciosElegidosDetalle;
+    var filtradosServ = ServiciosFiltradosModal.ToList();
+    var gruposServ = filtradosServ.GroupBy(s => string.IsNullOrWhiteSpace(s.Subcategoria) ? "General" : s.Subcategoria).OrderBy(g => g.Key).ToList();
+    var cantLibres = _slots.Count(s => s.Disponible);
+    var cantOcupados = _slots.Count(s => !s.Disponible && !string.Equals(s.Motivo, "Hora pasada", StringComparison.OrdinalIgnoreCase));
+
     <div class="modal-backdrop fade show" style="z-index:1055;" @onclick="() => _mostrarModal = false"></div>
     <div class="modal fade show d-block" tabindex="-1" style="z-index:1060;">
-        <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable" @onclick:stopPropagation="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable" @onclick:stopPropagation="true">
             <div class="modal-content border-0 shadow-lg" style="border-radius:14px;">
                 <div class="modal-header text-white py-2 px-3" style="background: linear-gradient(110deg, #082868, #0878b8 75%); border-radius:14px 14px 0 0;">
                     <h5 class="modal-title fs-6 fw-bold mb-0"><i class="bi bi-calendar-plus me-2"></i>Nueva cita de peluquería</h5>
                     <button type="button" class="btn-close btn-close-white" @onclick="() => _mostrarModal = false"></button>
                 </div>
-                <div class="modal-body p-3 small">
+                <div class="modal-body p-3 d-flex flex-column gap-3" style="background:#f8fafc;">
                     @if (!string.IsNullOrWhiteSpace(_errorModal))
                     {
-                        <div class="alert alert-danger py-1 px-2 small mb-2">@_errorModal</div>
+                        <div class="alert alert-danger py-2 px-3 small mb-0">@_errorModal</div>
                     }
-                    <div class="row g-3">
-                        <div class="col-md-5">
-                            <label class="form-label fw-bold mb-1">1. Mascota / Cliente</label>
-                            <div class="input-group input-group-sm">
-                                <input type="text" class="form-control" placeholder="Buscar mascota, tutor o cédula..." @bind="_buscarPac" />
-                                <button type="button" class="btn btn-outline-primary" @onclick="BuscarPacientesModalAsync">Buscar</button>
+
+                    <!-- PASO 1: MASCOTA Y CLIENTE -->
+                    <section class="pel-step-card">
+                        <div class="pel-step-head">
+                            <div class="pel-step-title">
+                                <span class="pel-step-num @(pacSelModal is not null ? "is-done" : "")">
+                                    @if (pacSelModal is not null) { <i class="bi bi-check-lg"></i> } else { <span>1</span> }
+                                </span>
+                                <span>Mascota y cliente</span>
                             </div>
-                            <div class="list-group mt-1 border" style="max-height:145px; overflow-y:auto;">
-                                @foreach (var pac in _pacientesModal)
-                                {
-                                    <button type="button" class="list-group-item list-group-item-action py-1 px-2 small @(_nueva.Nhcl == pac.Nhcl ? "active" : "")"
-                                            @onclick="() => SeleccionarPacienteAsync(pac)">
-                                        <strong>@pac.MascotaNombre</strong> <span class="opacity-75">· @pac.ClienteNombre (@pac.ClienteIdentificacion)</span>
-                                    </button>
-                                }
-                            </div>
-                        </div>
-                        <div class="col-md-7">
-                            <div class="row g-2">
-                                <div class="col-md-6">
-                                    <label class="form-label fw-bold mb-1">2. Responsable (Peluquero / Médico)</label>
-                                    <select class="form-select form-select-sm" value="@_nueva.IdResponsable" @onchange="CambiarResponsableModalAsync">
-                                        <option value="0">-- Selecciona --</option>
-                                        @foreach (var p in _personal) { <option value="@p.IdUsuario">@p.Nombre (@p.Rol)</option> }
-                                    </select>
-                                    @if (_personal.Count == 0)
-                                    {
-                                        <small class="text-danger">No hay personal habilitado. Crea un usuario Peluquero o marca "También atiende en Peluquería" en Usuarios.</small>
-                                    }
-                                </div>
-                                <div class="col-6 col-md-3">
-                                    <label class="form-label fw-bold mb-1">Fecha</label>
-                                    <input type="date" class="form-control form-control-sm" value="@_nueva.FechaCita.ToString("yyyy-MM-dd")" @onchange="CambiarFechaModalAsync" />
-                                </div>
-                                <div class="col-6 col-md-3">
-                                    <label class="form-label fw-bold mb-1">Duración</label>
-                                    <select class="form-select form-select-sm" value="@_nueva.DuracionMinutos" @onchange="CambiarDuracionModalAsync">
-                                        <option value="30">30 min</option>
-                                        <option value="45">45 min</option>
-                                        <option value="60">60 min</option>
-                                        <option value="90">90 min</option>
-                                        <option value="120">120 min</option>
-                                    </select>
-                                </div>
-                            </div>
-                            <label class="form-label fw-bold mt-2 mb-1">3. Horarios disponibles <small class="text-muted fw-normal">(valida citas médicas, cirugías y misma mascota)</small></label>
-                            @if (_cargandoSlots)
+                            @if (pacSelModal is not null)
                             {
-                                <div class="text-muted small py-2"><div class="spinner-border spinner-border-sm me-1"></div>Consultando agenda...</div>
-                            }
-                            else if (_slots.Count == 0)
-                            {
-                                <div class="text-muted small py-2">Selecciona un responsable y una fecha válida para ver horarios.</div>
+                                <span class="pel-step-badge">
+                                    <i class="bi bi-check-circle-fill"></i>
+                                    @pacSelModal.MascotaNombre · @pacSelModal.ClienteNombre
+                                </span>
                             }
                             else
                             {
-                                <div class="pel-slot-grid border rounded p-2 bg-light" style="max-height:145px; overflow-y:auto;">
-                                    @foreach (var s in _slots)
-                                    {
-                                        var sel = _nueva.HoraInicio == s.HoraInicio;
-                                        <button type="button" disabled="@(!s.Disponible)" title="@s.Motivo"
-                                                class="btn pel-slot @(sel ? "btn-primary fw-bold" : s.Disponible ? "btn-outline-success bg-white" : "btn-outline-secondary opacity-50")"
-                                                @onclick="() => _nueva.HoraInicio = s.HoraInicio">
-                                            <div>@s.HoraInicio</div>
-                                            @if (!s.Disponible) { <div style="font-size:.63rem; line-height:1.1;">@s.Motivo</div> }
-                                        </button>
-                                    }
+                                <span class="text-muted" style="font-size:.73rem;">Obligatorio</span>
+                            }
+                        </div>
+                        <div class="input-group input-group-sm mb-2">
+                            <input type="text" class="form-control" placeholder="Buscar por mascota, tutor o cédula..."
+                                   @bind="_buscarPac" @bind:event="oninput" @onkeyup="OnBuscarPacienteKeyAsync" />
+                            <button type="button" class="btn btn-outline-primary" @onclick="BuscarPacientesModalAsync">
+                                <i class="bi bi-search me-1"></i>Buscar
+                            </button>
+                        </div>
+                        <div class="pel-pac-list">
+                            @if (_pacientesModal.Count == 0)
+                            {
+                                <div class="p-3 text-center text-muted small">No se encontraron mascotas con ese filtro.</div>
+                            }
+                            else
+                            {
+                                @foreach (var pac in _pacientesModal)
+                                {
+                                    var activoPac = _nueva.Nhcl == pac.Nhcl;
+                                    <button type="button" class="pel-pac-item @(activoPac ? "selected" : "")"
+                                            @onclick="() => SeleccionarPacienteAsync(pac)">
+                                        <span class="text-truncate">
+                                            <strong>@pac.MascotaNombre</strong>
+                                            <span class="text-muted"> · @pac.ClienteNombre (@pac.ClienteIdentificacion)</span>
+                                        </span>
+                                        @if (activoPac)
+                                        {
+                                            <i class="bi bi-check-circle-fill text-primary flex-shrink-0"></i>
+                                        }
+                                    </button>
+                                }
+                            }
+                        </div>
+                    </section>
+
+                    <!-- PASO 2: RESPONSABLE, FECHA Y HORARIO -->
+                    <section class="pel-step-card">
+                        <div class="pel-step-head">
+                            <div class="pel-step-title">
+                                <span class="pel-step-num @(slotSelModal is not null ? "is-done" : "")">
+                                    @if (slotSelModal is not null) { <i class="bi bi-check-lg"></i> } else { <span>2</span> }
+                                </span>
+                                <span>Responsable, fecha y horario</span>
+                            </div>
+                            @if (slotSelModal is not null)
+                            {
+                                <span class="pel-step-badge">
+                                    <i class="bi bi-clock-fill"></i>
+                                    @_nueva.FechaCita.ToString("dd/MM/yyyy") · @slotSelModal.HoraInicio–@slotSelModal.HoraFin
+                                </span>
+                            }
+                            else
+                            {
+                                <span class="text-muted" style="font-size:.73rem;">Obligatorio</span>
+                            }
+                        </div>
+
+                        <div class="row g-2 mb-3">
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold small mb-1">Responsable (Peluquero / Médico)</label>
+                                <select class="form-select form-select-sm" value="@_nueva.IdResponsable" @onchange="CambiarResponsableModalAsync">
+                                    <option value="0">-- Selecciona --</option>
+                                    @foreach (var p in _personal) { <option value="@p.IdUsuario">@p.Nombre (@p.Rol)</option> }
+                                </select>
+                                @if (_personal.Count == 0)
+                                {
+                                    <small class="text-danger d-block mt-1">No hay personal habilitado. Crea un usuario Peluquero o marca "También atiende en Peluquería" en Usuarios.</small>
+                                }
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <label class="form-label fw-semibold small mb-1">Fecha</label>
+                                <input type="date" class="form-control form-control-sm" value="@_nueva.FechaCita.ToString("yyyy-MM-dd")" @onchange="CambiarFechaModalAsync" />
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <label class="form-label fw-semibold small mb-1">Duración</label>
+                                <select class="form-select form-select-sm" value="@_nueva.DuracionMinutos" @onchange="CambiarDuracionModalAsync">
+                                    <option value="30">30 min</option>
+                                    <option value="45">45 min</option>
+                                    <option value="60">60 min</option>
+                                    <option value="90">90 min</option>
+                                    <option value="120">120 min</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                            <div class="small fw-semibold text-dark">
+                                Horarios del día
+                                @if (_slots.Count > 0 && !_cargandoSlots)
+                                {
+                                    <span class="text-muted fw-normal">(@cantLibres disponibles · @cantOcupados ocupados)</span>
+                                }
+                            </div>
+                            <div class="pel-legend">
+                                <span class="pel-legend-item"><span class="pel-dot free"></span>Disponible</span>
+                                <span class="pel-legend-item"><span class="pel-dot sel"></span>Elegido</span>
+                                <span class="pel-legend-item"><span class="pel-dot busy"></span>Ocupado</span>
+                                <span class="pel-legend-item"><span class="pel-dot past"></span>Pasada</span>
+                            </div>
+                        </div>
+
+                        @if (_cargandoSlots)
+                        {
+                            <div class="text-muted small py-3 text-center bg-light border rounded-3">
+                                <div class="spinner-border spinner-border-sm me-2 text-primary"></div>Consultando agenda (citas médicas, cirugías y peluquería)...
+                            </div>
+                        }
+                        else if (_slots.Count == 0)
+                        {
+                            <div class="text-muted small py-3 text-center bg-light border rounded-3">
+                                Selecciona un responsable y una fecha válida para ver los horarios disponibles.
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="pel-slot-grid">
+                                @foreach (var s in _slots)
+                                {
+                                    var sel = _nueva.HoraInicio == s.HoraInicio;
+                                    var esPasada = !s.Disponible && string.Equals(s.Motivo, "Hora pasada", StringComparison.OrdinalIgnoreCase);
+                                    var claseSlot = sel ? "is-selected" : s.Disponible ? "is-free" : esPasada ? "is-past" : "is-busy";
+                                    var subTexto = sel ? $"{s.HoraInicio}–{s.HoraFin}" : s.Disponible ? "Disponible" : s.Motivo;
+                                    <button type="button" disabled="@(!s.Disponible)" title="@(s.Disponible ? $"Disponible: {s.HoraInicio} a {s.HoraFin}" : s.Motivo)"
+                                            class="pel-slot-btn @claseSlot"
+                                            @onclick="() => _nueva.HoraInicio = s.HoraInicio">
+                                        <span class="pel-slot-time">@s.HoraInicio</span>
+                                        <span class="pel-slot-meta">@subTexto</span>
+                                    </button>
+                                }
+                            </div>
+                        }
+                    </section>
+
+                    <!-- PASO 3: SERVICIOS PREVISTOS (OPCIONAL) -->
+                    <section class="pel-step-card">
+                        <div class="pel-step-head">
+                            <div class="pel-step-title">
+                                <span class="pel-step-num @(elegidos.Count > 0 ? "is-done" : "")">
+                                    @if (elegidos.Count > 0) { <i class="bi bi-check-lg"></i> } else { <span>3</span> }
+                                </span>
+                                <span>Servicios previstos</span>
+                                <span class="text-muted fw-normal" style="font-size:.74rem;">(opcional)</span>
+                            </div>
+                            @if (elegidos.Count > 0)
+                            {
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="badge bg-primary-subtle text-primary border" style="font-size:.72rem;">
+                                        @elegidos.Count seleccionado(s) · Est. $@elegidos.Sum(x => x.PrecioUnitario).ToString("0.00")
+                                    </span>
+                                    <button type="button" class="btn btn-link btn-sm p-0 text-danger text-decoration-none" style="font-size:.74rem;"
+                                            @onclick="() => _serviciosSeleccionados.Clear()">Limpiar</button>
                                 </div>
                             }
                         </div>
 
-                        <div class="col-md-8">
-                            <label class="form-label fw-bold mb-1">4. Servicios previstos (opcional)</label>
-                            @if (_servicios.Count == 0)
-                            {
-                                <div class="alert alert-warning py-1 px-2 small mb-0">
-                                    Aún no hay precios cargados en la categoría <strong>Peluquería</strong>. Agrégalos en <a href="/administracion/servicios?categoria=peluqueria">Servicios y precios</a>.
+                        @if (_servicios.Count == 0)
+                        {
+                            <div class="alert alert-warning py-2 px-3 small mb-0">
+                                Aún no hay precios cargados en la categoría <strong>Peluquería</strong>. Agrégalos en <a href="/administracion/servicios?categoria=peluqueria">Servicios de la veterinaria</a>.
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="d-flex flex-column gap-2">
+                                <input type="search" class="form-control form-control-sm"
+                                       placeholder="Buscar servicio (ej. baño, corte, uñas, paquete)..."
+                                       @bind="_filtroServModal" @bind:event="oninput" />
+
+                                <div class="pel-serv-pills">
+                                    <button type="button" class="pel-serv-pill @(string.IsNullOrEmpty(_subcatServModal) ? "active" : "")"
+                                            @onclick='() => _subcatServModal = ""'>Todas (@_servicios.Count)</button>
+                                    @foreach (var sub in SubcategoriasServiciosModal)
+                                    {
+                                        var activaSub = string.Equals(_subcatServModal, sub, StringComparison.OrdinalIgnoreCase);
+                                        <button type="button" class="pel-serv-pill @(activaSub ? "active" : "")"
+                                                @onclick="() => _subcatServModal = sub">@sub</button>
+                                    }
                                 </div>
-                            }
-                            else
-                            {
-                                <div class="border rounded p-2 bg-white" style="max-height:140px; overflow-y:auto;">
-                                    <div class="row g-1">
-                                        @foreach (var serv in _servicios)
+
+                                @if (elegidos.Count > 0)
+                                {
+                                    <div class="d-flex flex-wrap gap-1">
+                                        @foreach (var sel in elegidos)
                                         {
-                                            var marcado = _serviciosSeleccionados.Contains(serv.CodigoProducto);
-                                            <div class="col-md-6">
-                                                <label class="d-flex align-items-center gap-2 border rounded px-2 py-1 mb-0 @(marcado ? "border-primary bg-primary-subtle" : "")" style="cursor:pointer;">
-                                                    <input type="checkbox" checked="@marcado" @onchange="e => ToggleServicio(serv.CodigoProducto, e)" />
-                                                    <span class="flex-grow-1">@serv.Nombre <small class="text-muted">(@serv.Subcategoria)</small></span>
-                                                    <strong class="text-nowrap">$@serv.PrecioUnitario.ToString("0.00")</strong>
-                                                </label>
-                                            </div>
+                                            <span class="pel-serv-chip">
+                                                <span>@sel.Nombre · $@sel.PrecioUnitario.ToString("0.00")</span>
+                                                <button type="button" title="Quitar" @onclick="() => _serviciosSeleccionados.Remove(sel.CodigoProducto)">×</button>
+                                            </span>
                                         }
                                     </div>
+                                }
+
+                                <div class="pel-serv-list">
+                                    @if (gruposServ.Count == 0)
+                                    {
+                                        <div class="p-3 text-center text-muted small">No se encontraron servicios con ese filtro.</div>
+                                    }
+                                    else
+                                    {
+                                        @foreach (var g in gruposServ)
+                                        {
+                                            <div class="pel-serv-group-head">@g.Key (@g.Count())</div>
+                                            @foreach (var serv in g)
+                                            {
+                                                var marcado = _serviciosSeleccionados.Contains(serv.CodigoProducto);
+                                                <label class="pel-serv-row @(marcado ? "selected" : "")">
+                                                    <span class="d-flex align-items-center gap-2 flex-grow-1 min-w-0">
+                                                        <input type="checkbox" checked="@marcado" @onchange="e => ToggleServicio(serv.CodigoProducto, e)" />
+                                                        <span class="@(marcado ? "fw-semibold" : "")">@serv.Nombre</span>
+                                                    </span>
+                                                    <span class="pel-serv-price">$@serv.PrecioUnitario.ToString("0.00")</span>
+                                                </label>
+                                            }
+                                        }
+                                    }
                                 </div>
-                            }
+                            </div>
+                        }
+                    </section>
+
+                    <!-- PASO 4: OBSERVACIONES -->
+                    <section class="pel-step-card">
+                        <div class="pel-step-head mb-2">
+                            <div class="pel-step-title">
+                                <span class="pel-step-num" style="background:#64748b;">4</span>
+                                <span>Observaciones</span>
+                                <span class="text-muted fw-normal" style="font-size:.74rem;">(opcional)</span>
+                            </div>
                         </div>
-                        <div class="col-md-4">
-                            <label class="form-label fw-bold mb-1">Observaciones</label>
-                            <textarea class="form-control form-control-sm" rows="4" maxlength="500"
-                                      placeholder="Tipo de corte, nudos, alergias, cuidados especiales..." @bind="_nueva.Observaciones"></textarea>
-                        </div>
-                    </div>
+                        <textarea class="form-control form-control-sm" rows="2" maxlength="500"
+                                  placeholder="Tipo de corte, nudos, alergias, cuidados especiales..." @bind="_nueva.Observaciones"></textarea>
+                    </section>
                 </div>
-                <div class="modal-footer py-2 px-3 bg-light">
-                    <button type="button" class="btn btn-sm btn-secondary" @onclick="() => _mostrarModal = false">Cancelar</button>
-                    <button type="button" class="btn btn-sm btn-primary" disabled="@(_guardando || _nueva.Nhcl <= 0 || _nueva.IdResponsable <= 0 || string.IsNullOrWhiteSpace(_nueva.HoraInicio))" @onclick="GuardarCitaAsync">
-                        <i class="bi bi-check-lg me-1"></i>@(_guardando ? "Agendando..." : "Guardar cita")
-                    </button>
+                <div class="modal-footer py-2 px-3 bg-white border-top d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="pel-modal-footer-summary">
+                        @if (pacSelModal is null)
+                        {
+                            <span class="text-muted"><i class="bi bi-info-circle me-1"></i>Paso 1 pendiente: selecciona una mascota.</span>
+                        }
+                        else if (slotSelModal is null)
+                        {
+                            <span class="text-muted"><i class="bi bi-info-circle me-1"></i>Paso 2 pendiente: elige un horario disponible.</span>
+                        }
+                        else
+                        {
+                            <i class="bi bi-check-circle-fill text-success"></i>
+                            <strong>@pacSelModal.MascotaNombre</strong>
+                            <span>· @_nueva.FechaCita.ToString("dd/MM/yyyy") @slotSelModal.HoraInicio–@slotSelModal.HoraFin</span>
+                            @if (elegidos.Count > 0)
+                            {
+                                <span class="text-primary fw-bold">· Est. $@elegidos.Sum(x => x.PrecioUnitario).ToString("0.00")</span>
+                            }
+                        }
+                    </div>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-sm btn-secondary" @onclick="() => _mostrarModal = false">Cancelar</button>
+                        <button type="button" class="btn btn-sm btn-primary" disabled="@(_guardando || _nueva.Nhcl <= 0 || _nueva.IdResponsable <= 0 || string.IsNullOrWhiteSpace(_nueva.HoraInicio))" @onclick="GuardarCitaAsync">
+                            <i class="bi bi-check-lg me-1"></i>@(_guardando ? "Agendando..." : "Guardar cita")
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -319,9 +578,37 @@
 
     private PeluqueriaCrearCitaRequest _nueva = new();
     private string _buscarPac = "";
+    private string _filtroServModal = "";
+    private string _subcatServModal = "";
     private List<PeluqueriaPacienteBusquedaDto> _pacientesModal = [];
     private List<PeluqueriaSlotDto> _slots = [];
     private HashSet<int> _serviciosSeleccionados = [];
+
+    private IEnumerable<string> SubcategoriasServiciosModal =>
+        _servicios.Select(s => string.IsNullOrWhiteSpace(s.Subcategoria) ? "General" : s.Subcategoria)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(x => x);
+
+    private IEnumerable<PeluqueriaServicioDto> ServiciosFiltradosModal =>
+        _servicios.Where(s =>
+            (string.IsNullOrEmpty(_subcatServModal) || string.Equals(s.Subcategoria, _subcatServModal, StringComparison.OrdinalIgnoreCase)) &&
+            (string.IsNullOrWhiteSpace(_filtroServModal) ||
+             s.Nombre.Contains(_filtroServModal.Trim(), StringComparison.OrdinalIgnoreCase) ||
+             s.Subcategoria.Contains(_filtroServModal.Trim(), StringComparison.OrdinalIgnoreCase)));
+
+    private List<PeluqueriaServicioDto> ServiciosElegidosDetalle =>
+        _servicios.Where(s => _serviciosSeleccionados.Contains(s.CodigoProducto)).ToList();
+
+    private PeluqueriaPacienteBusquedaDto? PacienteSeleccionadoModal =>
+        _nueva.Nhcl > 0 ? _pacientesModal.FirstOrDefault(p => p.Nhcl == _nueva.Nhcl) : null;
+
+    private PeluqueriaSlotDto? SlotSeleccionadoModal =>
+        !string.IsNullOrWhiteSpace(_nueva.HoraInicio) ? _slots.FirstOrDefault(s => s.HoraInicio == _nueva.HoraInicio) : null;
+
+    private async Task OnBuscarPacienteKeyAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await BuscarPacientesModalAsync();
+    }
 
     private bool TieneAcceso => Permisos.Permite("peluqueria/citas") || Permisos.Permite("peluqueria");
 
@@ -362,6 +649,8 @@
     {
         _errorModal = null;
         _serviciosSeleccionados.Clear();
+        _filtroServModal = "";
+        _subcatServModal = "";
         _nueva = new PeluqueriaCrearCitaRequest
         {
             IdLocalidad = _idLocalidad, FechaCita = DateTime.Today, DuracionMinutos = 60,

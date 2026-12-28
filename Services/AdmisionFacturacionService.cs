@@ -1539,6 +1539,13 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                     @TipoConsulta, @Modalidad, @IdCitaOrigen, (SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id = @IdLocalidad)
                 );
                 DECLARE @NuevaOrden INT = CAST(SCOPE_IDENTITY() AS INT);
+                IF @IdCitaOrigen IS NOT NULL AND @IdCitaOrigen > 0
+                BEGIN
+                    UPDATE dbo.vt_citas
+                    SET ci_estadocita = 'E'
+                    WHERE ci_id = @IdCitaOrigen
+                      AND ISNULL(ci_estadocita, 'N') NOT IN ('X', 'CANCELADA');
+                END
                 INSERT INTO dbo.vt_vitacora (vit_detalle, vit_idUser, vit_idFechaMod, ip, hostname, idEmpresa, idLocalidad)
                 SELECT marca.Detalle, @IdUsuario, DATEADD(hour, -5, SYSUTCDATETIME()), @IpOrigen, 'BlazorClient', o.idEmpresa, o.ordenAten_idlocalidad
                 FROM dbo.vt_ordenAtencion o
@@ -2766,15 +2773,35 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         {
             var tieneColAnest = await _db.ExecuteScalarAsync<int>("SELECT CASE WHEN COL_LENGTH('dbo.qvt_calendario_cirugias', 'codanestesiologo') IS NOT NULL THEN 1 ELSE 0 END");
             var tieneColAdic = await _db.ExecuteScalarAsync<int>("SELECT CASE WHEN COL_LENGTH('dbo.qvt_calendario_cirugias', 'cirujanos_adicionales_ids') IS NOT NULL THEN 1 ELSE 0 END");
-            var filtroAnest = tieneColAnest == 1 ? " OR ISNULL(codanestesiologo, 0) = @IdMedico" : "";
-            var filtroAdic = tieneColAdic == 1 ? " OR (',' + ISNULL(cirujanos_adicionales_ids, '') + ',' LIKE '%,' + CAST(@IdMedico AS VARCHAR(20)) + ',%')" : "";
+            var tieneColAyud = await _db.ExecuteScalarAsync<int>("SELECT CASE WHEN COL_LENGTH('dbo.qvt_calendario_cirugias', 'codayudante') IS NOT NULL THEN 1 ELSE 0 END");
+            var tieneColCirc = await _db.ExecuteScalarAsync<int>("SELECT CASE WHEN COL_LENGTH('dbo.qvt_calendario_cirugias', 'codcirculante') IS NOT NULL THEN 1 ELSE 0 END");
+            var filtroAnest = tieneColAnest == 1 ? " OR ISNULL(q.codanestesiologo, 0) = @IdMedico" : "";
+            var filtroAdic = tieneColAdic == 1 ? " OR (',' + ISNULL(q.cirujanos_adicionales_ids, '') + ',' LIKE '%,' + CAST(@IdMedico AS VARCHAR(20)) + ',%')" : "";
+            var filtroAyud = tieneColAyud == 1 ? " OR ISNULL(q.codayudante, 0) = @IdMedico" : "";
+            var filtroCirc = tieneColCirc == 1 ? " OR ISNULL(q.codcirculante, 0) = @IdMedico" : "";
             cirugias = (await _db.QueryAsync<(DateTime Fecha, string Inicio, string Fin, int Id, string Paciente, string Detalle)>($@"
-                SELECT CAST(fechacirugia AS date), RTRIM(horainicio), RTRIM(horafinalizacion),
-                       CAST(sec AS int), RTRIM(ISNULL(nompaciente, '')), RTRIM(ISNULL(nomprocedimiento, ''))
-                FROM qvt_calendario_cirugias
-                WHERE ISNULL(estado, 'A') = 'A'
-                  AND (codmed = @IdMedico{filtroAnest}{filtroAdic})
-                  AND fechacirugia >= @Desde AND fechacirugia < DATEADD(day, 1, @Hasta)", parametros)).ToList();
+                SELECT CAST(q.fechacirugia AS date), RTRIM(q.horainicio), RTRIM(q.horafinalizacion),
+                       CAST(q.sec AS int), RTRIM(ISNULL(q.nompaciente, '')),
+                       RTRIM(CONCAT(
+                           ISNULL(q.nomprocedimiento, ''),
+                           CASE
+                               WHEN EXISTS (SELECT 1 FROM dbo.qvt_post_operatorio po WITH (NOLOCK) WHERE po.id_cirugia = q.sec)
+                                    AND UPPER(ISNULL(o.ordenaten_factura, 'N')) <> 'S' THEN ' · En recuperación'
+                               WHEN EXISTS (SELECT 1 FROM dbo.qvt_Protocolo pr WITH (NOLOCK) WHERE pr.id_cirugia = q.sec)
+                                    AND UPPER(ISNULL(o.ordenaten_factura, 'N')) <> 'S' THEN ' · Por facturar'
+                               WHEN (EXISTS (SELECT 1 FROM dbo.qvt_RegistroAnestesia ra WITH (NOLOCK) WHERE ra.id_cirugia = q.sec)
+                                     OR EXISTS (SELECT 1 FROM dbo.qvt_monitorizacion_anestesia ma WITH (NOLOCK) WHERE ma.id_cirugia = q.sec))
+                                    AND UPPER(ISNULL(o.ordenaten_factura, 'N')) <> 'S' THEN ' · En quirófano'
+                               WHEN (EXISTS (SELECT 1 FROM dbo.qvt_verificacion v WITH (NOLOCK) WHERE v.id_cirugia = q.sec)
+                                     OR EXISTS (SELECT 1 FROM dbo.qvt_ingresocirugia ic WITH (NOLOCK) WHERE ic.id_cirugia = q.sec))
+                                    AND UPPER(ISNULL(o.ordenaten_factura, 'N')) <> 'S' THEN ' · En pre-cirugía'
+                               ELSE ''
+                           END))
+                FROM qvt_calendario_cirugias q WITH (NOLOCK)
+                LEFT JOIN dbo.vt_ordenAtencion o WITH (NOLOCK) ON o.ordenAten_id = q.id_orden
+                WHERE ISNULL(q.estado, 'A') = 'A'
+                  AND (q.codmed = @IdMedico{filtroAnest}{filtroAdic}{filtroAyud}{filtroCirc})
+                  AND q.fechacirugia >= @Desde AND q.fechacirugia < DATEADD(day, 1, @Hasta)", parametros)).ToList();
         }
         var cirugiasPorDia = cirugias.ToLookup(c => c.Fecha);
 
@@ -2783,11 +2810,30 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         if (tieneTablaPel == 1)
         {
             peluquerias = (await _db.QueryAsync<(DateTime Fecha, string Inicio, string Fin, int Id, string Paciente, string Detalle)>(@"
-                SELECT FechaCita, HoraInicio, HoraFin, IdCita, RTRIM(ISNULL(MascotaNombre, '')), RTRIM(ISNULL(ServiciosResumen, ''))
-                FROM dbo.vt_peluqueria_cita WITH (NOLOCK)
-                WHERE IdResponsable = @IdMedico
-                  AND Estado NOT IN ('CANCELADA', 'COMPLETADA')
-                  AND FechaCita >= @Desde AND FechaCita <= @Hasta", parametros)).ToList();
+                SELECT pc.FechaCita, pc.HoraInicio, pc.HoraFin, pc.IdCita, RTRIM(ISNULL(pc.MascotaNombre, '')),
+                       RTRIM(CONCAT(
+                           ISNULL(pc.ServiciosResumen, ''),
+                           CASE
+                               WHEN o.IdOrden IS NOT NULL AND o.Facturado = 0 AND o.Estado <> 'CANCELADO' THEN
+                                   CASE o.Estado
+                                       WHEN 'EN_ESPERA' THEN ' · En espera'
+                                       WHEN 'PREPARANDO' THEN ' · Preparando'
+                                       WHEN 'EN_SERVICIO' THEN ' · En servicio'
+                                       WHEN 'EN_BANO' THEN ' · En servicio'
+                                       WHEN 'EN_CORTE' THEN ' · En servicio'
+                                       WHEN 'LISTO_RETIRO' THEN ' · Listo p/ retiro'
+                                       WHEN 'ENTREGADO' THEN ' · Por facturar'
+                                       ELSE ' · En atención'
+                                   END
+                               WHEN pc.Estado = 'EN_ATENCION' THEN ' · En atención'
+                               ELSE ''
+                           END))
+                FROM dbo.vt_peluqueria_cita pc WITH (NOLOCK)
+                LEFT JOIN dbo.vt_peluqueria_orden o WITH (NOLOCK) ON o.IdOrden = pc.IdOrdenGenerada
+                WHERE pc.IdResponsable = @IdMedico
+                  AND pc.Estado <> 'CANCELADA'
+                  AND (pc.Estado <> 'COMPLETADA' OR (o.IdOrden IS NOT NULL AND o.Facturado = 0 AND o.Estado <> 'CANCELADO'))
+                  AND pc.FechaCita >= @Desde AND pc.FechaCita <= @Hasta", parametros)).ToList();
         }
         var peluqueriasPorDia = peluquerias.ToLookup(c => c.Fecha);
 
@@ -2810,12 +2856,13 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 var intervalo = TimeSpan.FromMinutes(bloque.Intervalo is >= 5 and <= 240 ? bloque.Intervalo : 30);
                 for (; hora < limite; hora += intervalo)
                 {
+                    var horaFinSlot = hora.Add(intervalo);
                     string textoHora = $"{hora.Hours:D2}:{hora.Minutes:D2}";
                     var cita = citas[fecha].FirstOrDefault(c => TimeSpan.TryParse(c.CiHora, out var horaCita) &&
-                        horaCita.Hours == hora.Hours && horaCita.Minutes == hora.Minutes);
-                    bool bloqueado = bloqueosPorDia[fecha].Any(b => EstaEnRango(hora, b.Desde, b.Hasta));
-                    var cirugia = cirugiasPorDia[fecha].FirstOrDefault(c => EstaEnRango(hora, c.Inicio, c.Fin));
-                    var peluqueria = peluqueriasPorDia[fecha].FirstOrDefault(c => EstaEnRango(hora, c.Inicio, c.Fin));
+                        horaCita >= hora && horaCita < horaFinSlot);
+                    bool bloqueado = bloqueosPorDia[fecha].Any(b => RangosSeCruzan(hora, horaFinSlot, b.Desde, b.Hasta));
+                    var cirugia = cirugiasPorDia[fecha].FirstOrDefault(c => RangosSeCruzan(hora, horaFinSlot, c.Inicio, c.Fin));
+                    var peluqueria = peluqueriasPorDia[fecha].FirstOrDefault(c => RangosSeCruzan(hora, horaFinSlot, c.Inicio, c.Fin));
                     bool enCirugia = cirugia.Id > 0;
                     bool enPeluqueria = peluqueria.Id > 0;
                     slots.TryAdd(textoHora, new SlotHorarioMedicoDto
@@ -2847,6 +2894,15 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         if (!TimeSpan.TryParse(desde, out var inicio)) return false;
         if (hasta == "24:00") return hora >= inicio;
         return TimeSpan.TryParse(hasta, out var fin) && hora >= inicio && hora < fin;
+    }
+
+    private static bool RangosSeCruzan(TimeSpan inicioA, TimeSpan finA, string desdeB, string hastaB)
+    {
+        if (!TimeSpan.TryParse(desdeB, out var inicioB)) return false;
+        TimeSpan finB;
+        if (hastaB == "24:00") finB = TimeSpan.FromDays(1);
+        else if (!TimeSpan.TryParse(hastaB, out finB)) return false;
+        return inicioA < finB && finA > inicioB;
     }
 
     private async Task<HashSet<string>> AsegurarColumnaEspecialidadCitasAsync()
@@ -2896,10 +2952,17 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 c.ci_fecha AS CiFecha,
                 ISNULL(c.ci_hora, '08:00') AS CiHora,
                 CASE WHEN ISNULL(c.ci_estado,'A')='I' THEN 'X'
+                     WHEN UPPER(ISNULL(c.ci_estadocita,'')) LIKE 'CANCEL%' OR UPPER(ISNULL(c.ci_estadocita,'')) = 'X' THEN 'X'
+                     WHEN ord.ordenAten_id IS NOT NULL AND UPPER(ISNULL(ord.ordenaten_factura,'N')) = 'S' THEN 'A'
+                     WHEN ord.ordenAten_id IS NOT NULL OR UPPER(ISNULL(c.ci_estadocita,'')) = 'E' THEN 'E'
                      WHEN UPPER(ISNULL(c.ci_estadocita,'')) LIKE 'CONFIRM%' THEN 'C'
                      WHEN UPPER(ISNULL(c.ci_estadocita,'')) LIKE 'ATEND%' THEN 'A'
-                     WHEN UPPER(ISNULL(c.ci_estadocita,'')) LIKE 'CANCEL%' THEN 'X'
                      ELSE ISNULL(c.ci_estadocita, 'N') END AS CiEstadoCita,
+                ord.ordenAten_id AS IdOrdenVinculada,
+                ISNULL(ord.ordenAten_folioEmpresa, 0) AS OrdenFolioEmpresa,
+                RTRIM(ISNULL(ord.ordenAten_estado, '')) AS OrdenEstado,
+                RTRIM(ISNULL(ord.ordenAten_etapa, '')) AS OrdenEtapa,
+                CAST(CASE WHEN UPPER(ISNULL(ord.ordenaten_factura,'N')) = 'S' THEN 1 ELSE 0 END AS bit) AS OrdenFacturada,
                 ISNULL(c.ci_telefono, '') AS CiTelefono,
                 ISNULL(c.ci_email, '') AS CiEmail,
                 ISNULL(c.ci_observacion, '') AS CiObservacion,
@@ -2915,6 +2978,14 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 ISNULL(NULLIF(LTRIM(RTRIM(c.ci_modalidad)), ''), 'PRESENCIAL') AS CiModalidad,
                 ISNULL(c.ci_tipo, 'M') AS CiTipo
             FROM vt_citas c
+            OUTER APPLY (
+                SELECT TOP (1) o.ordenAten_id, o.ordenAten_folioEmpresa, o.ordenAten_estado,
+                       o.ordenAten_etapa, o.ordenaten_factura
+                FROM dbo.vt_ordenAtencion o WITH (NOLOCK)
+                WHERE o.ordenAten_idCita = c.ci_id
+                  AND ISNULL(o.ordenAten_estado, 'A') <> 'I'
+                ORDER BY o.ordenAten_id DESC
+            ) ord
             LEFT JOIN vt_pacientes p ON p.mas_nhcl=c.ci_nhcl
             LEFT JOIN vt_usuarios u ON c.ci_usuario = u.user_numero
             LEFT JOIN vt_especialidades e ON {colEspExpr} = e.es_id
@@ -3125,7 +3196,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             BEGIN TRANSACTION;
             UPDATE vt_citas SET ci_fecha=@Fecha,ci_hora=@Hora,ci_usuario=@IdMedico,
             ci_localidad=@IdLocalidad,idEmpresa=(SELECT idEmpresa FROM dbo.vt_localidades WHERE loc_id=@IdLocalidad),
-            ci_estado='A'{extra} WHERE ci_id=@IdCita AND ISNULL(ci_estado,'A')='A'{PermisoEditarCita};
+            ci_estado='A'{extra} WHERE ci_id=@IdCita AND ISNULL(ci_estado,'A')='A'
+              AND ISNULL(ci_estadocita,'N') NOT IN ('A','E','X'){PermisoEditarCita};
             DECLARE @Filas int=@@ROWCOUNT;
             IF @Filas>0
             BEGIN
@@ -4823,6 +4895,17 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 IdOrden = idOrden,
                 NumeroFactura = (numeroFactura ?? string.Empty).Trim()
             });
+            if (rows > 0 && cols.Contains("ordenAten_idCita"))
+            {
+                await _db.ExecuteAsync("""
+                    UPDATE c
+                    SET c.ci_estadocita = 'A'
+                    FROM dbo.vt_citas c
+                    INNER JOIN dbo.vt_ordenAtencion o ON o.ordenAten_idCita = c.ci_id
+                    WHERE o.ordenAten_id = @IdOrden
+                      AND ISNULL(c.ci_estadocita, 'N') NOT IN ('X', 'CANCELADA');
+                    """, new { IdOrden = idOrden });
+            }
             return rows > 0;
         }
         catch (Exception ex)

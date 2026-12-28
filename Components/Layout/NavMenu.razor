@@ -248,10 +248,6 @@
                 {
                     <NavLink class="menu-link" href="peluqueria/ordenes"><MenuIcon Name="bi-scissors" /><span>Órdenes de peluquería</span></NavLink>
                 }
-                @if (TienePermiso("administracion/servicios"))
-                {
-                    <NavLink class="menu-link" href="administracion/servicios?categoria=peluqueria"><MenuIcon Name="bi-tag" /><span>Servicios y precios</span></NavLink>
-                }
             }
 
             @if (TieneAlguno(RutasAdministracion))
@@ -846,10 +842,18 @@
         return false;
     }
 
+    private bool TieneAccesoItemPersonalizado(MenuItemModel menu)
+    {
+        if (string.IsNullOrWhiteSpace(menu.Url)) return false;
+        if (menu.Url.Contains("categoria=peluqueria", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return TienePermiso(menu.Url);
+    }
+
     private bool TieneAccesoEnSubarbol(MenuItemModel menu)
     {
         if (string.Equals(menu.Url, "seccion", StringComparison.OrdinalIgnoreCase)) return true;
-        if (!string.IsNullOrWhiteSpace(menu.Url) && TienePermiso(menu.Url)) return true;
+        if (TieneAccesoItemPersonalizado(menu)) return true;
         return HijosPersonalizados(menu).Any(TieneAccesoEnSubarbol);
     }
 
@@ -870,7 +874,7 @@
                     <span>@item.Descripcion</span><span class="menu-chevron" aria-hidden="true"></span>
                 </summary>
                 <div class="submenu">
-                    @if (!string.IsNullOrWhiteSpace(item.Url) && TienePermiso(item.Url))
+                    @if (TieneAccesoItemPersonalizado(item))
                     {
                         <NavLink href="@item.Url" Match="@ObtenerMatchMenu(item.Url)">@item.Descripcion</NavLink>
                     }
@@ -881,7 +885,7 @@
                 </div>
             </details>
         }
-        else if (!string.IsNullOrWhiteSpace(item.Url) && TienePermiso(item.Url))
+        else if (TieneAccesoItemPersonalizado(item))
         {
             if (nivel == 0)
             {

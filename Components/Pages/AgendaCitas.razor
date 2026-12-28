@@ -15,9 +15,9 @@
 <div class="container-fluid py-3 agenda-page">
     <!-- Encabezado -->
     <div class="agenda-hero mb-3 p-3 bg-white">
-        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <div class="agenda-hero-superior">
             <div class="d-flex align-items-center gap-3">
-                <div class="agenda-hero-icon flex-shrink-0">▦</div>
+                <div class="agenda-hero-icon flex-shrink-0"><i class="bi bi-calendar2-week" aria-hidden="true"></i></div>
                 <div>
                     <h4 class="mb-0 fw-bold">
                         <i class="bi bi-calendar2-week-fill me-2"></i>Agenda Médica
@@ -27,32 +27,32 @@
                     </small>
                 </div>
             </div>
-            <div class="d-flex flex-wrap gap-2 align-items-center agenda-toolbar">
+            <div class="agenda-acciones">
                 @if (_puedeVerAgendaCompleta && Permisos.Permite("programacion/clinica"))
                 {
-                    <a class="btn btn-outline-primary btn-sm text-nowrap" href="@($"/programacion/clinica?medico={_medicoAgenda}")">Registrar turnos</a>
+                    <a class="btn btn-outline-primary btn-sm text-nowrap" href="@($"/programacion/clinica?medico={_medicoAgenda}")"><i class="bi bi-calendar-plus" aria-hidden="true"></i>Registrar turnos</a>
                 }
                 <button type="button" data-vet-tutorial-open="cirugia" class="btn btn-primary btn-sm text-nowrap" @onclick="AbrirModalAgendamientoCirugia">
-                    <i class="bi bi-scissors me-1"></i>Agendamiento cirugía
+                    <i class="bi bi-bandaid" aria-hidden="true"></i>Agendamiento cirugía
                 </button>
                 @if (Permisos.Permite("peluqueria/citas") || Permisos.Permite("peluqueria"))
                 {
-                    <a href="/peluqueria/citas" class="btn btn-outline-info btn-sm text-nowrap">
-                        <i class="bi bi-scissors me-1"></i>Agenda Peluquería
+                    <a href="/peluqueria/citas" class="btn btn-outline-primary btn-sm text-nowrap">
+                        <i class="bi bi-scissors" aria-hidden="true"></i>Agenda Peluquería
+                    </a>
+                }
+                @if (Permisos.Permite("admision/ordenes"))
+                {
+                    <a href="/admision/ordenes" class="btn btn-outline-primary btn-sm text-nowrap">
+                        <i class="bi bi-clipboard2-pulse" aria-hidden="true"></i>Recepción / Órdenes
                     </a>
                 }
                 <button class="btn btn-outline-danger btn-sm app-doc-action app-doc-pdf text-nowrap" @onclick="ExportarPdfAgendaAsync">
                     <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>Exportar Agenda PDF
                 </button>
-                @if (Permisos.Permite("admision/ordenes"))
-                {
-                    <a href="/admision/ordenes" class="btn btn-success btn-sm text-nowrap">
-                        <i class="bi bi-clipboard2-pulse me-1"></i>Recepción / Órdenes
-                    </a>
-                }
             </div>
         </div>
-        <div class="row g-2 mt-3 pt-3 border-top align-items-end">
+        <div class="row g-3 mt-0 border-top align-items-end">
             <div class="col-12 col-md-4">
                 <label for="agenda-sucursal" class="form-label small fw-semibold text-muted mb-1">Sucursal</label>
                 <select id="agenda-sucursal" class="form-select form-select-sm"
@@ -122,10 +122,10 @@
     }
 
     <div class="row g-3 mb-3 agenda-kpis">
-        <div class="col-6 col-xl-3"><div class="agenda-kpi blue"><span aria-hidden="true"><i class="bi bi-calendar3"></i></span><div><strong>@_citasProximas.Count</strong><small>Citas programadas</small><em>En total, desde hoy</em></div></div></div>
+        <div class="col-6 col-xl-3"><div class="agenda-kpi blue"><span aria-hidden="true"><i class="bi bi-calendar3"></i></span><div><strong>@_citasProximas.Count</strong><small>Citas programadas</small><em>Activas, desde hoy</em></div></div></div>
         <div class="col-6 col-xl-3"><div class="agenda-kpi green"><span aria-hidden="true"><i class="bi bi-check-circle"></i></span><div><strong>@CitasConfirmadas</strong><small>Confirmadas</small><em>@Porcentaje(CitasConfirmadas)% del total</em></div></div></div>
         <div class="col-6 col-xl-3"><div class="agenda-kpi amber"><span aria-hidden="true"><i class="bi bi-clock"></i></span><div><strong>@CitasPendientes</strong><small>Por confirmar</small><em>@Porcentaje(CitasPendientes)% del total</em></div></div></div>
-        <div class="col-6 col-xl-3"><div class="agenda-kpi red"><span aria-hidden="true"><i class="bi bi-x-circle"></i></span><div><strong>@CitasCanceladas</strong><small>Canceladas</small><em>@Porcentaje(CitasCanceladas)% del total</em></div></div></div>
+        <div class="col-6 col-xl-3"><div class="agenda-kpi red"><span aria-hidden="true"><i class="bi bi-x-circle"></i></span><div><strong>@CitasCanceladas</strong><small>Canceladas</small><em>Desde hoy, no suman al total</em></div></div></div>
     </div>
 
     <nav class="agenda-tabs mb-3">
@@ -294,7 +294,7 @@
                                                     {
                                                         <small>@cita.CiObservacion</small>
                                                     }
-                                                    <small>@TextoEstadoCita(cita.CiEstadoCita)</small>
+                                                    <small>@TextoEstadoCita(cita.CiEstadoCita)@(cita.IdOrdenVinculada is > 0 && !string.IsNullOrWhiteSpace(cita.EtiquetaProcesoOrden) ? $" · {cita.EtiquetaProcesoOrden}" : "")</small>
                                                 </button>
                                             }
                                             @if (dia.Ocupados.TryGetValue(hora, out var ocupado))
@@ -347,10 +347,11 @@
         var citasVista = CitasDeLaVista();
         var citasFiltradas = FiltrarProgramadas(citasVista);
         <section class="scheduled-table-card">
-            <header><div><small>@(_programadasVista switch { "todas" => "ÚLTIMOS 12 MESES Y PRÓXIMAS", "sincerrar" => "DÍAS ANTERIORES, ÚLTIMOS 12 MESES", _ => "DESDE HOY EN ADELANTE" })</small><h5>@(_programadasVista switch { "todas" => "Todas las citas", "sincerrar" => "Citas sin cerrar", _ => "Citas programadas" })</h5></div><div><span>Mostrando @citasFiltradas.Count de @citasVista.Count</span></div></header>
+            <header><div><small>@(_programadasVista switch { "todas" => "ÚLTIMOS 12 MESES Y PRÓXIMAS", "sincerrar" => "DÍAS ANTERIORES, ÚLTIMOS 12 MESES", "canceladas" => "ÚLTIMOS 12 MESES Y PRÓXIMAS", _ => "DESDE HOY EN ADELANTE" })</small><h5>@(_programadasVista switch { "todas" => "Todas las citas", "sincerrar" => "Citas sin cerrar", "canceladas" => "Citas canceladas", _ => "Citas programadas" })</h5></div><div><span>Mostrando @citasFiltradas.Count de @citasVista.Count</span></div></header>
             <div class="px-3 pt-3 d-flex flex-wrap gap-2">
                 <button type="button" class="btn btn-sm @(_programadasVista == "proximas" ? "btn-primary" : "btn-outline-primary")" aria-pressed="@(_programadasVista == "proximas")" @onclick='() => CambiarVistaProgramadas("proximas")'>Próximas (@_citasProximas.Count)</button>
                 <button type="button" class="btn btn-sm @(_programadasVista == "sincerrar" ? "btn-primary" : "btn-outline-primary")" aria-pressed="@(_programadasVista == "sincerrar")" title="Ya pasó su fecha y no se marcaron como atendidas ni canceladas" @onclick='() => CambiarVistaProgramadas("sincerrar")'>Sin cerrar (@_citasTodas.Count(EstaSinCerrar))</button>
+                <button type="button" class="btn btn-sm @(_programadasVista == "canceladas" ? "btn-primary" : "btn-outline-primary")" aria-pressed="@(_programadasVista == "canceladas")" @onclick='() => CambiarVistaProgramadas("canceladas")'>Canceladas (@_citasTodas.Count(c => c.CiEstadoCita == "X"))</button>
                 <button type="button" class="btn btn-sm @(_programadasVista == "todas" ? "btn-primary" : "btn-outline-primary")" aria-pressed="@(_programadasVista == "todas")" @onclick='() => CambiarVistaProgramadas("todas")'>Ver todas (@_citasTodas.Count)</button>
             </div>
             @if (_programadasVista == "sincerrar")
@@ -371,19 +372,26 @@
                     </select>
                 </div>
                 }
+                @if (_programadasVista != "canceladas")
+                {
                 <div class="col-md-3">
                     <label for="programadas-estado">Estado</label>
                     <select id="programadas-estado" class="form-select" @bind="_programadasEstado">
                         <option value="">Todos (@citasVista.Count)</option>
                         <option value="N">Por confirmar (@citasVista.Count(c => EstadoParaFiltro(c) == "N"))</option>
                         <option value="C">Confirmadas (@citasVista.Count(c => EstadoParaFiltro(c) == "C"))</option>
+                        <option value="E">En proceso (@citasVista.Count(c => EstadoParaFiltro(c) == "E"))</option>
                         @if (_programadasVista != "sincerrar")
                         {
                             <option value="A">Atendidas (@citasVista.Count(c => EstadoParaFiltro(c) == "A"))</option>
+                        }
+                        @if (_programadasVista == "todas")
+                        {
                             <option value="X">Canceladas (@citasVista.Count(c => EstadoParaFiltro(c) == "X"))</option>
                         }
                     </select>
                 </div>
+                }
                 <div class="col-md-6">
                     <label for="programadas-texto">Paciente / propietario / NHCL</label>
                     <input id="programadas-texto" class="form-control" autocomplete="off" placeholder="Escriba para filtrar..." @bind="_programadasTexto" @bind:event="oninput" />
@@ -402,19 +410,28 @@
                                 <td><strong>@cita.CiNombre</strong><small>@cita.CiTelefono</small></td>
                                 <td><strong>@cita.NombreMedico</strong><small>@cita.Especialidad</small></td>
                                 <td>@NombreSucursal(cita.CiLocalidad)</td>
-                                <td><strong>@TextoTipoConsultaCita(cita)</strong><small>@cita.CiObservacion</small></td>
-                                <td><span class="table-status @ClaseEstadoCita(cita.CiEstadoCita)">@TextoEstadoCita(cita.CiEstadoCita)</span>@if (EstaSinCerrar(cita)){<small class="d-block text-danger">Sin cerrar</small>}</td>
+                                <td><strong>@TextoTipoConsultaCita(cita)</strong><small>@cita.CiObservacion</small>@if (cita.CiEstadoCita == "X" && !string.IsNullOrWhiteSpace(cita.CiMotivoCancelacion)){<small class="d-block text-danger">Motivo de cancelación: @cita.CiMotivoCancelacion</small>}</td>
+                                <td>
+                                    <span class="table-status @ClaseEstadoCita(cita.CiEstadoCita)">@TextoEstadoCita(cita.CiEstadoCita)</span>
+                                    @if (cita.IdOrdenVinculada is > 0)
+                                    {
+                                        <small class="d-block @(cita.OrdenFacturada ? "text-success" : "text-primary") fw-semibold">
+                                            Orden #@(cita.OrdenFolioEmpresa > 0 ? cita.OrdenFolioEmpresa : cita.IdOrdenVinculada) · @cita.EtiquetaProcesoOrden
+                                        </small>
+                                    }
+                                    @if (EstaSinCerrar(cita) && cita.CiEstadoCita != "E"){<small class="d-block text-danger">Sin cerrar</small>}
+                                </td>
                                 <td class="text-end">
                                     <button class="btn btn-info btn-sm" @onclick="() => VerDetalleCita(cita)">Ver</button>
-                                    @if (PuedeEditar(cita) && Permisos.Permite("admision/ordenes"))
+                                    @if (PuedeEditar(cita) && Permisos.Permite("admision/ordenes") && cita.IdOrdenVinculada is not > 0 && cita.CiEstadoCita is not ("E" or "A" or "X"))
                                     {
                                         <button class="btn btn-primary btn-sm" title="Mandar a Recepción de Órdenes" @onclick="() => EnviarARecepcionOrdenes(cita)"><i class="bi bi-clipboard2-pulse"></i> Orden</button>
                                     }
-                                    @if (PuedeEditar(cita) && citaPasada && cita.CiEstadoCita == "A")
+                                    @if (PuedeEditar(cita) && citaPasada && cita.CiEstadoCita == "A" && cita.IdOrdenVinculada is not > 0)
                                     {
                                         <button class="btn btn-outline-warning btn-sm" title="Se cerró por error: vuelve a quedar sin cerrar" @onclick='() => CambiarEstadoCitaAsync(cita.CiId, "N")'>Reabrir</button>
                                     }
-                                    else if (PuedeEditar(cita) && cita.CiEstadoCita != "X")
+                                    else if (PuedeEditar(cita) && cita.CiEstadoCita is not ("X" or "E") && cita.IdOrdenVinculada is not > 0)
                                     {
                                         <button class="btn btn-outline-primary btn-sm" @onclick="() => AbrirReagendar(cita)">Reagendar</button>
                                         @if (citaPasada)
@@ -436,7 +453,7 @@
                         }
                         @if (citasFiltradas.Count == 0)
                         {
-                            <tr><td colspan="8" class="text-center text-muted py-5">@(citasVista.Count > 0 ? "Ninguna cita coincide con los filtros." : _programadasVista switch { "todas" => "No hay citas registradas.", "sincerrar" => "No quedó ninguna cita sin cerrar.", _ => "No hay citas programadas desde hoy en adelante." })</td></tr>
+                            <tr><td colspan="8" class="text-center text-muted py-5">@(citasVista.Count > 0 ? "Ninguna cita coincide con los filtros." : _programadasVista switch { "todas" => "No hay citas registradas.", "sincerrar" => "No quedó ninguna cita sin cerrar.", "canceladas" => "No hay citas canceladas.", _ => "No hay citas programadas desde hoy en adelante." })</td></tr>
                         }
                     </tbody>
                 </table>
@@ -592,13 +609,20 @@
                 <div><small>Correo electrónico</small><strong>@(string.IsNullOrWhiteSpace(_citaDetalle.CiEmail) ? "No registrado" : _citaDetalle.CiEmail)</strong></div>
                 <div class="detail-observation"><small>Modalidad</small><strong>@(_citaDetalle.CiModalidad == "ONLINE" ? "En línea (Online)" : _citaDetalle.CiModalidad == "DOMICILIO" ? "A domicilio" : "Consultorio físico")</strong></div>
                 <div class="detail-observation"><small>Motivo / Observaciones</small><strong>@(string.IsNullOrWhiteSpace(_citaDetalle.CiObservacion) ? "Sin observaciones" : _citaDetalle.CiObservacion)</strong></div>
+                @if (_citaDetalle.IdOrdenVinculada is > 0)
+                {
+                    <div class="detail-observation">
+                        <small>Orden vinculada</small>
+                        <strong>Orden #@(_citaDetalle.OrdenFolioEmpresa > 0 ? _citaDetalle.OrdenFolioEmpresa : _citaDetalle.IdOrdenVinculada) · @_citaDetalle.EtiquetaProcesoOrden</strong>
+                    </div>
+                }
             </div>
             <footer>
                 <div class="d-flex gap-2">
                     <button type="button" class="btn btn-secondary" @onclick="CerrarDetalleCita">Cerrar</button>
                 </div>
                 <div class="d-flex gap-2 align-items-center flex-wrap">
-                    @if (PuedeEditar(_citaDetalle) && _citaDetalle.CiEstadoCita != "X")
+                    @if (PuedeEditar(_citaDetalle) && _citaDetalle.CiEstadoCita is not ("X" or "E") && _citaDetalle.IdOrdenVinculada is not > 0)
                     {
                         <button type="button" class="btn btn-outline-danger" @onclick="() => AbrirCancelarDesdeDetalle(_citaDetalle)">
                             <i class="bi bi-x-circle me-1"></i>Cancelar cita
@@ -607,13 +631,13 @@
                             <i class="bi bi-calendar2-range me-1"></i>Reagendar
                         </button>
                     }
-                    @if (PuedeEditar(_citaDetalle) && _citaDetalle.CiEstadoCita != "C" && _citaDetalle.CiEstadoCita != "X")
+                    @if (PuedeEditar(_citaDetalle) && _citaDetalle.CiEstadoCita is not ("C" or "X" or "E" or "A") && _citaDetalle.IdOrdenVinculada is not > 0)
                     {
                         <button type="button" class="btn btn-success fw-semibold" @onclick="() => ConfirmarCitaDetalleAsync(_citaDetalle.CiId)">
                             <i class="bi bi-check2-circle me-1"></i>Confirmar cita
                         </button>
                     }
-                    else if (PuedeEditar(_citaDetalle) && _citaDetalle.CiEstadoCita == "C")
+                    else if (PuedeEditar(_citaDetalle) && _citaDetalle.CiEstadoCita == "C" && _citaDetalle.IdOrdenVinculada is not > 0)
                     {
                         <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2 fw-semibold">
                             <i class="bi bi-check-circle-fill me-1"></i>Confirmada
@@ -622,7 +646,7 @@
                             <i class="bi bi-arrow-counterclockwise me-1"></i>Por confirmar
                         </button>
                     }
-                    @if (PuedeEditar(_citaDetalle) && Permisos.Permite("admision/ordenes"))
+                    @if (PuedeEditar(_citaDetalle) && Permisos.Permite("admision/ordenes") && _citaDetalle.IdOrdenVinculada is not > 0 && _citaDetalle.CiEstadoCita is not ("E" or "A" or "X"))
                     {
                         <button type="button" class="btn btn-primary fw-bold" @onclick="() => EnviarARecepcionOrdenes(_citaDetalle)" title="Crear Orden de Atención en Recepción con los datos de esta cita">
                             <i class="bi bi-clipboard2-pulse-fill me-1"></i>Recepción / Crear Orden
@@ -1079,6 +1103,7 @@
     private List<CitaMedicaDto> CitasDeLaVista() => _programadasVista switch
     {
         "todas" => _citasTodas.OrderByDescending(c => c.CiFecha.Date).ThenByDescending(c => c.CiHora).ToList(),
+        "canceladas" => _citasTodas.Where(c => c.CiEstadoCita == "X").OrderByDescending(c => c.CiFecha.Date).ThenByDescending(c => c.CiHora).ToList(),
         "sincerrar" => _citasTodas.Where(EstaSinCerrar).OrderByDescending(c => c.CiFecha.Date).ThenByDescending(c => c.CiHora).ToList(),
         _ => _citasProximas
     };
@@ -1096,7 +1121,7 @@
             .ToList();
     }
 
-    private static string EstadoParaFiltro(CitaMedicaDto cita) => cita.CiEstadoCita is "C" or "X" or "A" ? cita.CiEstadoCita : "N";
+    private static string EstadoParaFiltro(CitaMedicaDto cita) => cita.CiEstadoCita is "C" or "E" or "X" or "A" ? cita.CiEstadoCita : "N";
 
     private CitaMedicaDto _nuevaCita = new();
     private int _idMedicoFiltro;
@@ -1121,7 +1146,7 @@
     private IEnumerable<CitaMedicaDto> HistorialFiltrado => _historial.Where(c => _historialMedico == 0 || c.CiUsuario == _historialMedico).Where(c => string.IsNullOrWhiteSpace(_historialTexto) || c.CiNombre.Contains(_historialTexto, StringComparison.OrdinalIgnoreCase) || c.CiNombreMas.Contains(_historialTexto, StringComparison.OrdinalIgnoreCase) || c.CiNhclFolio.ToString().Contains(_historialTexto));
     private bool PuedeEditar(CitaMedicaDto cita) => _puedeVerAgendaCompleta || cita.CiUsuario == SessionState.IdUser;
     private int CitasConfirmadas => _citasProximas.Count(c => c.CiEstadoCita == "C");
-    private int CitasCanceladas => _citasProximas.Count(c => c.CiEstadoCita == "X");
+    private int CitasCanceladas => _citasTodas.Count(c => c.CiFecha.Date >= AhoraClinica.Date && c.CiEstadoCita == "X");
     private int CitasPendientes => _citasProximas.Count(c => c.CiEstadoCita is not ("C" or "X" or "A"));
 
     private int Porcentaje(int cantidad) => _citasProximas.Count == 0 ? 0 : (int)Math.Round(cantidad * 100d / _citasProximas.Count);
@@ -1130,8 +1155,8 @@
         var partes = (texto ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries);
         return string.Concat(partes.Take(2).Select(p => p[0])).ToUpperInvariant();
     }
-    private static string ClaseEstadoCita(string estado) => estado switch { "C" => "confirmed", "X" => "cancelled", "A" => "waiting", _ => "pending" };
-    private static string TextoEstadoCita(string estado) => estado switch { "C" => "Confirmada", "X" => "Cancelada", "A" => "Atendida", _ => "Por confirmar" };
+    private static string ClaseEstadoCita(string estado) => estado switch { "C" => "confirmed", "E" => "in-progress", "X" => "cancelled", "A" => "waiting", _ => "pending" };
+    private static string TextoEstadoCita(string estado) => estado switch { "C" => "Confirmada", "E" => "En proceso", "X" => "Cancelada", "A" => "Atendida", _ => "Por confirmar" };
     private static string TextoTipoConsulta(int tipo) => tipo switch { 2 => "Especialidad", 3 => "Cirugía programada", 4 => "Control / Revisión", 5 => "Imagen / Ecografía", _ => "Consulta general" };
 
     private static string TextoTipoConsultaCita(CitaMedicaDto cita)
@@ -1707,7 +1732,7 @@
 
             _citasMes = citasMes.ToLookup(cita => cita.CiFecha.Date);
             _citasTodas = await todas;
-            _citasProximas = _citasTodas.Where(cita => cita.CiFecha.Date >= AhoraClinica.Date).ToList();
+            _citasProximas = _citasTodas.Where(cita => cita.CiFecha.Date >= AhoraClinica.Date && cita.CiEstadoCita != "X").ToList();
             ActualizarCitasDelDia();
         }
         catch (Exception)

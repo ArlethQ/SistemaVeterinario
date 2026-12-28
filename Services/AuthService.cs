@@ -1596,6 +1596,7 @@ public class AuthService : IAuthService
             var menus = (System.Text.Json.JsonSerializer.Deserialize<List<MenuItemModel>>(json) ?? []).Where(MenuVisibleEnNavegacion).ToList();
             AsegurarReportesInternosEnSeguridad(menus);
             AsegurarServiciosEnConfiguracionClinica(menus);
+            AsegurarPetshopYPeluqueriaEnMenus(menus);
             AsegurarJerarquiaAdministracionYContabilidad(menus);
             UbicarArqueoEnFacturas(menus);
             return NormalizarIdsMenu(menus)
@@ -1627,6 +1628,7 @@ public class AuthService : IAuthService
                 : (System.Text.Json.JsonSerializer.Deserialize<List<MenuItemModel>>(json) ?? ConstruirItemsPlantillaClasica());
             AsegurarReportesInternosEnSeguridad(menus);
             AsegurarServiciosEnConfiguracionClinica(menus);
+            AsegurarPetshopYPeluqueriaEnMenus(menus);
             AsegurarJerarquiaAdministracionYContabilidad(menus);
             UbicarArqueoEnFacturas(menus);
             return NormalizarIdsMenu(menus.Where(MenuVisibleEnNavegacion).ToList());
@@ -1666,6 +1668,91 @@ public class AuthService : IAuthService
             menus.Insert(idxProd + 1, nuevo);
         else
             menus.Add(nuevo);
+    }
+
+    private static void AsegurarPetshopYPeluqueriaEnMenus(List<MenuItemModel> menus)
+    {
+        static string NormUrl(string? u) => (u ?? string.Empty).Trim().Trim('~', '/').ToLowerInvariant();
+        static string NormDesc(string? d) => (d ?? string.Empty).Trim().ToUpperInvariant();
+        bool ExisteUrlExacta(string url) => menus.Any(m => string.Equals(NormUrl(m.Url), url.ToLowerInvariant(), StringComparison.Ordinal));
+        bool ExisteSeccion(string nombre) => menus.Any(m =>
+            string.Equals(m.Url, "seccion", StringComparison.OrdinalIgnoreCase) &&
+            (NormDesc(m.Descripcion) == nombre || NormDesc(m.Descripcion) == nombre.Replace("Í", "I")));
+
+        var nextSec = Math.Max(9500, menus.Select(m => int.TryParse(m.SecNuevoMenu, out var n) ? n : 0).DefaultIfEmpty(0).Max()) + 1;
+        var nextId = Math.Max(9500, menus.Select(m => m.Id).DefaultIfEmpty(0).Max()) + 1;
+
+        MenuItemModel CrearItem(string descripcion, string url, string padreSec, int orden)
+        {
+            var sec = (nextSec++).ToString();
+            return new MenuItemModel
+            {
+                Id = nextId++,
+                SecNuevoMenu = sec,
+                Descripcion = descripcion,
+                Url = url,
+                PadreNuevoMenu = padreSec,
+                Habilitado = true,
+                OrdenMenu = orden
+            };
+        }
+
+        // Eliminar el acceso directo duplicado a Servicios y precios de peluquería si existía en plantillas guardadas.
+        menus.RemoveAll(m => (m.Url ?? string.Empty).Contains("categoria=peluqueria", StringComparison.OrdinalIgnoreCase));
+
+        var faltantes = new List<(string Descripcion, string Url)>();
+        if (!ExisteSeccion("PETSHOP")) faltantes.Add(("PETSHOP", "seccion"));
+        if (!ExisteUrlExacta("petshop/pedidos")) faltantes.Add(("Pedidos Petshop", "petshop/pedidos"));
+        if (!ExisteUrlExacta("petshop/catalogo")) faltantes.Add(("Catálogo de productos", "petshop/catalogo"));
+        if (!ExisteUrlExacta("petshop/configuracion")) faltantes.Add(("Configuración de tienda", "petshop/configuracion"));
+
+        if (!ExisteSeccion("PELUQUERÍA")) faltantes.Add(("PELUQUERÍA", "seccion"));
+        if (!ExisteUrlExacta("peluqueria/citas")) faltantes.Add(("Agenda de peluquería", "peluqueria/citas"));
+        if (!ExisteUrlExacta("peluqueria/ordenes")) faltantes.Add(("Órdenes de peluquería", "peluqueria/ordenes"));
+
+        if (faltantes.Count == 0)
+            return;
+
+        // Ordenar raíces actuales para ubicar la inserción justo antes de la sección ADMINISTRACIÓN.
+        var raices = menus
+            .Where(m => string.IsNullOrWhiteSpace(m.PadreNuevoMenu) || m.PadreNuevoMenu == "0")
+            .OrderBy(m => m.OrdenMenu > 0 ? m.OrdenMenu : int.TryParse(m.SecNuevoMenu, out var s) ? s : int.MaxValue)
+            .ToList();
+
+        var secAdmin = raices.FirstOrDefault(m =>
+            string.Equals(m.Url, "seccion", StringComparison.OrdinalIgnoreCase) &&
+            (NormDesc(m.Descripcion) == "ADMINISTRACIÓN" || NormDesc(m.Descripcion) == "ADMINISTRACION"));
+
+        var ordenInsercion = secAdmin is not null
+            ? (secAdmin.OrdenMenu > 0 ? secAdmin.OrdenMenu : (raices.IndexOf(secAdmin) + 1))
+            : (raices.Select(m => m.OrdenMenu).DefaultIfEmpty(0).Max() + 1);
+
+        if (secAdmin is not null)
+        {
+            var desplazo = faltantes.Count;
+            foreach (var raiz in raices.Where(r => (r.OrdenMenu > 0 ? r.OrdenMenu : (raices.IndexOf(r) + 1)) >= ordenInsercion))
+            {
+                if (raiz.OrdenMenu <= 0)
+                    raiz.OrdenMenu = raices.IndexOf(raiz) + 1;
+                raiz.OrdenMenu += desplazo;
+            }
+        }
+
+        var cursor = ordenInsercion;
+        var idxInsert = secAdmin is not null ? menus.IndexOf(secAdmin) : menus.Count;
+        foreach (var (desc, url) in faltantes)
+        {
+            var nuevo = CrearItem(desc, url, "0", cursor++);
+            if (idxInsert >= 0 && idxInsert <= menus.Count)
+            {
+                menus.Insert(idxInsert, nuevo);
+                idxInsert++;
+            }
+            else
+            {
+                menus.Add(nuevo);
+            }
+        }
     }
 
     private static void AsegurarReportesInternosEnSeguridad(List<MenuItemModel> menus)
@@ -1949,7 +2036,12 @@ public class AuthService : IAuthService
             new { Empresa = empresaId });
         if (predet is not null)
         {
-            if (string.IsNullOrWhiteSpace(predet.ItemsJson) || !predet.ItemsJson.Contains("\"Url\":\"seccion\"", StringComparison.OrdinalIgnoreCase))
+            if (!predet.EsActiva && (
+                string.IsNullOrWhiteSpace(predet.ItemsJson)
+                || !predet.ItemsJson.Contains("\"Url\":\"seccion\"", StringComparison.OrdinalIgnoreCase)
+                || !predet.ItemsJson.Contains("petshop/pedidos", StringComparison.OrdinalIgnoreCase)
+                || !predet.ItemsJson.Contains("peluqueria/ordenes", StringComparison.OrdinalIgnoreCase)
+                || predet.ItemsJson.Contains("categoria=peluqueria", StringComparison.OrdinalIgnoreCase)))
             {
                 await _sql.ExecuteAsync(
                     "UPDATE dbo.vt_menu_plantillas SET items_json = @ItemsJson, fecha_actualizacion = SYSUTCDATETIME() WHERE id = @Id",

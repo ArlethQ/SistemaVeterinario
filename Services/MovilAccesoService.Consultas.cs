@@ -208,11 +208,13 @@ public sealed partial class MovilAccesoService
         {
             string filtroAnest=colsCir.Contains("codanestesiologo")?" OR q.codanestesiologo=@IdMedico":"";
             string filtroAdic=colsCir.Contains("cirujanos_adicionales_ids")?" OR ','+ISNULL(q.cirujanos_adicionales_ids,'')+',' LIKE '%,'+CAST(@IdMedico AS varchar(20))+',%'":"";
+            string filtroAyud=colsCir.Contains("codayudante")?" OR ISNULL(q.codayudante,0)=@IdMedico":"";
+            string filtroCirc=colsCir.Contains("codcirculante")?" OR ISNULL(q.codcirculante,0)=@IdMedico":"";
             bloqueos.AddRange(await db.QueryAsync<BloqueMovil>($"""
                 SELECT RTRIM(q.horainicio) AS Desde,RTRIM(q.horafinalizacion) AS Hasta FROM dbo.qvt_calendario_cirugias q
                 JOIN dbo.vt_localidades l ON l.loc_id=q.localidad AND l.idEmpresa=@IdEmpresa
                 WHERE CAST(q.fechacirugia AS date)=@Fecha AND ISNULL(q.estado,'A')='A'
-                  AND (q.codmed=@IdMedico{filtroAnest}{filtroAdic})
+                  AND (q.codmed=@IdMedico{filtroAnest}{filtroAdic}{filtroAyud}{filtroCirc})
                 """,args));
         }
         var colsPel=await ColumnasMovilAsync("vt_peluqueria_cita");
@@ -221,8 +223,10 @@ public sealed partial class MovilAccesoService
             bloqueos.AddRange(await db.QueryAsync<BloqueMovil>("""
                 SELECT RTRIM(pc.HoraInicio) AS Desde,RTRIM(pc.HoraFin) AS Hasta
                 FROM dbo.vt_peluqueria_cita pc WITH (NOLOCK)
+                LEFT JOIN dbo.vt_peluqueria_orden o WITH (NOLOCK) ON o.IdOrden=pc.IdOrdenGenerada
                 WHERE pc.IdEmpresa=@IdEmpresa AND pc.IdResponsable=@IdMedico
-                  AND pc.FechaCita=@Fecha AND pc.Estado NOT IN ('CANCELADA','COMPLETADA')
+                  AND pc.FechaCita=@Fecha AND pc.Estado<>'CANCELADA'
+                  AND (pc.Estado<>'COMPLETADA' OR (o.IdOrden IS NOT NULL AND o.Facturado=0 AND o.Estado<>'CANCELADO'))
                 """,args));
         }
         var slots=new SortedSet<string>(StringComparer.Ordinal);

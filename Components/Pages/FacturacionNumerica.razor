@@ -3925,6 +3925,19 @@
         if (EsDetalleFacturaVacio(d))
             return null;
 
+        if (origenesDetalleOrden.TryGetValue(d, out var orgPel) &&
+            string.Equals(orgPel.Origen, "PELUQUERIA", StringComparison.OrdinalIgnoreCase))
+        {
+            var itemPel = ordenPeluqueriaFactura?.Items.FirstOrDefault(x => x.IdDetalle == orgPel.SecOrigen);
+            if (itemPel is not null && itemPel.ManejaInventario)
+            {
+                var uni = string.IsNullOrWhiteSpace(itemPel.UnidadMedida) ? "UNIDAD" : itemPel.UnidadMedida.Trim().ToUpperInvariant();
+                if (itemPel.PorPaquete && itemPel.FactorConversion > 1m)
+                    return $"Paq. (×{itemPel.FactorConversion:G29} {uni} = {(d.Cantidad * itemPel.FactorConversion):0.##} {uni})";
+                return uni;
+            }
+        }
+
         if (origenesDetalleOrden.TryGetValue(d, out var orgPet) &&
             string.Equals(orgPet.Origen, "PETSHOP", StringComparison.OrdinalIgnoreCase))
         {

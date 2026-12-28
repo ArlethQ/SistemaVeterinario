@@ -63,6 +63,9 @@ public sealed class CirugiaProgramadaDto
     public int IdLocalidad { get; set; }
     public string Estado { get; set; } = "A";
     public bool Realizada { get; set; }
+    public bool EnProceso { get; set; }
+    public bool OrdenFacturada { get; set; }
+    public string EtapaProceso { get; set; } = "";
 
     public bool IncluyeMedico(int idMedico)
     {

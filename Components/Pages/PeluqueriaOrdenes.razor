@@ -16,7 +16,50 @@
     .pelo-orden-card:hover { background: #f8fafc; }
     .pelo-orden-card.activa { border-left-color: #0875c9; background: #eff6ff; }
     .pelo-foto { width: 100%; height: 150px; object-fit: cover; border-radius: 10px; border: 1px solid #cbd5e1; background: #f8fafc; }
-    .pelo-step { font-size: .74rem; padding: .28rem .55rem; }
+    .pelo-stepper { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+    .pelo-stage-sep { color: #94a3b8; font-weight: 700; font-size: .85rem; user-select: none; }
+    .pelo-stage-btn {
+        display: inline-flex; align-items: center; gap: .38rem;
+        border-radius: 999px; padding: .34rem .72rem; font-size: .76rem; font-weight: 600;
+        line-height: 1.2; transition: .15s ease; cursor: pointer;
+        border: 1.5px solid #cbd5e1; background: #ffffff; color: #334155;
+    }
+    .pelo-stage-btn:hover:not(:disabled) { border-color: #0b5ed7; background: #f1f5f9; color: #0b5ed7; }
+    .pelo-stage-btn.is-done {
+        background: #ecfdf5 !important; color: #065f46 !important; border-color: #34d399 !important;
+    }
+    .pelo-stage-btn.is-current {
+        background: #0b5ed7 !important; color: #ffffff !important; border-color: #0b5ed7 !important;
+        box-shadow: 0 0 0 3px rgba(11, 94, 215, .22); font-weight: 700;
+    }
+    .pelo-stage-btn.is-current.is-ready {
+        background: #059669 !important; border-color: #059669 !important;
+        box-shadow: 0 0 0 3px rgba(5, 150, 105, .24);
+    }
+    .pelo-stage-btn.is-static { cursor: default; }
+    .pelo-stage-pill-now {
+        font-size: .60rem; letter-spacing: .04em; text-transform: uppercase;
+        padding: .1rem .36rem; border-radius: 999px;
+        background: rgba(255, 255, 255, .24); color: #ffffff; font-weight: 700;
+    }
+    .pelo-stage-deliver {
+        display: inline-flex; align-items: center; gap: .38rem;
+        border-radius: 8px; padding: .36rem .78rem; font-size: .76rem; font-weight: 700;
+        border: 1.5px solid #0f172a; background: #0f172a; color: #ffffff; cursor: pointer;
+        transition: .15s ease;
+    }
+    .pelo-stage-deliver:hover:not(:disabled) { background: #1e293b; border-color: #1e293b; }
+    .pelo-stage-deliver.is-current {
+        background: #059669; border-color: #059669; box-shadow: 0 0 0 3px rgba(5, 150, 105, .24);
+    }
+    .pelo-stage-reset {
+        display: inline-flex; align-items: center; gap: .32rem;
+        border-radius: 8px; padding: .34rem .7rem; font-size: .75rem; font-weight: 600;
+        border: 1.5px solid #f59e0b; background: #ffffff; color: #b45309; cursor: pointer;
+        transition: .15s ease;
+    }
+    .pelo-stage-reset:hover:not(:disabled) { background: #fef3c7; color: #92400e; }
+    .pelo-sub-info { font-size: .73rem; }
 </style>
 
 <div class="container-fluid py-3 consulta-clinica pelo-page">
@@ -32,7 +75,7 @@
     else
     {
         <EncabezadoVeterinario Titulo="Órdenes de Peluquería" Icono="bi-scissors"
-            Descripcion="Atiende mascotas en sala, controla tiempos por etapa, aplica pipetas/preventivos, sube fotos, revisa pre-facturación y envía a caja.">
+            Descripcion="Atiende mascotas en sala, controla tiempos por etapa, aplica antiparasitarios/preventivos, sube fotos, revisa pre-facturación y envía a caja.">
             <Acciones>
                 <div class="d-flex flex-wrap align-items-center gap-2">
                     <select class="form-select form-select-sm" style="min-width: 170px;" value="@_idLocalidad" @onchange="CambiarSucursalAsync" disabled="@_cargando">
@@ -63,10 +106,10 @@
         }
 
         <div class="row g-2 mb-3">
-            <div class="col-6 col-md"><div class="card app-kpi amber h-100"><div class="card-body py-2 px-3"><div class="text-uppercase text-muted fw-bold" style="font-size:.66rem;">En espera</div><h4 class="mb-0 fw-bold text-warning-emphasis">@_ordenes.Count(o => o.Estado == "EN_ESPERA")</h4></div></div></div>
-            <div class="col-6 col-md"><div class="card app-kpi blue h-100"><div class="card-body py-2 px-3"><div class="text-uppercase text-muted fw-bold" style="font-size:.66rem;">En baño</div><h4 class="mb-0 fw-bold text-primary">@_ordenes.Count(o => o.Estado == "EN_BANO")</h4></div></div></div>
-            <div class="col-6 col-md"><div class="card app-kpi teal h-100"><div class="card-body py-2 px-3"><div class="text-uppercase text-muted fw-bold" style="font-size:.66rem;">En corte/arreglo</div><h4 class="mb-0 fw-bold text-info-emphasis">@_ordenes.Count(o => o.Estado == "EN_CORTE")</h4></div></div></div>
-            <div class="col-6 col-md"><div class="card app-kpi green h-100"><div class="card-body py-2 px-3"><div class="text-uppercase text-muted fw-bold" style="font-size:.66rem;">Listos p/ retiro</div><h4 class="mb-0 fw-bold text-success">@_ordenes.Count(o => o.Estado == "LISTO_RETIRO")</h4></div></div></div>
+            <div class="col-6 col-md"><div class="card app-kpi amber h-100"><div class="card-body py-2 px-3"><div class="text-uppercase text-muted fw-bold" style="font-size:.66rem;">En espera</div><h4 class="mb-0 fw-bold text-warning-emphasis">@_ordenes.Count(o => PeluqueriaService.NormalizarEstadoOrden(o.Estado) == "EN_ESPERA")</h4></div></div></div>
+            <div class="col-6 col-md"><div class="card app-kpi blue h-100"><div class="card-body py-2 px-3"><div class="text-uppercase text-muted fw-bold" style="font-size:.66rem;">Preparando</div><h4 class="mb-0 fw-bold text-primary">@_ordenes.Count(o => PeluqueriaService.NormalizarEstadoOrden(o.Estado) == "PREPARANDO")</h4></div></div></div>
+            <div class="col-6 col-md"><div class="card app-kpi teal h-100"><div class="card-body py-2 px-3"><div class="text-uppercase text-muted fw-bold" style="font-size:.66rem;">En servicio</div><h4 class="mb-0 fw-bold text-info-emphasis">@_ordenes.Count(o => PeluqueriaService.NormalizarEstadoOrden(o.Estado) == "EN_SERVICIO")</h4></div></div></div>
+            <div class="col-6 col-md"><div class="card app-kpi green h-100"><div class="card-body py-2 px-3"><div class="text-uppercase text-muted fw-bold" style="font-size:.66rem;">Listos p/ retiro</div><h4 class="mb-0 fw-bold text-success">@_ordenes.Count(o => PeluqueriaService.NormalizarEstadoOrden(o.Estado) == "LISTO_RETIRO")</h4></div></div></div>
             <div class="col-6 col-md"><div class="card app-kpi blue h-100"><div class="card-body py-2 px-3"><div class="text-uppercase text-muted fw-bold" style="font-size:.66rem;">Por facturar</div><h4 class="mb-0 fw-bold text-dark">@_ordenes.Count(o => !o.Facturado && o.Estado is "LISTO_RETIRO" or "ENTREGADO")</h4></div></div></div>
         </div>
 
@@ -80,8 +123,8 @@
                             <select class="form-select form-select-sm" style="max-width:130px;" @bind="_filtroEstado" @bind:after="CargarOrdenesAsync">
                                 <option value="TODAS">Todas</option>
                                 <option value="EN_ESPERA">En espera</option>
-                                <option value="EN_BANO">En baño</option>
-                                <option value="EN_CORTE">En corte</option>
+                                <option value="PREPARANDO">Preparando</option>
+                                <option value="EN_SERVICIO">En servicio</option>
                                 <option value="LISTO_RETIRO">Listas</option>
                                 <option value="ENTREGADO">Entregadas</option>
                             </select>
@@ -162,21 +205,52 @@
                             <!-- BARRA DE ETAPAS -->
                             @if (!oa.Facturado && oa.Estado != "CANCELADO")
                             {
-                                <div class="d-flex flex-wrap gap-1 mt-2 pt-2 border-top">
-                                    <button type="button" class="btn pelo-step @(oa.Estado == "EN_BANO" ? "btn-primary fw-bold" : "btn-outline-primary")"
-                                            @onclick='() => CambiarEstadoOrdenAsync("EN_BANO")'>1. En baño</button>
-                                    <button type="button" class="btn pelo-step @(oa.Estado == "EN_CORTE" ? "btn-info text-white fw-bold" : "btn-outline-info")"
-                                            @onclick='() => CambiarEstadoOrdenAsync("EN_CORTE")'>2. En corte y arreglo</button>
-                                    <button type="button" class="btn pelo-step @(oa.Estado == "LISTO_RETIRO" ? "btn-success fw-bold" : "btn-outline-success")"
-                                            @onclick='() => CambiarEstadoOrdenAsync("LISTO_RETIRO")'>3. Listo para retirar</button>
-                                    <button type="button" class="btn pelo-step btn-dark"
-                                            @onclick="EntregarYEnviarAFacturacionAsync">
-                                        <i class="bi bi-box-arrow-right me-1"></i>Entregar y enviar a facturación
+                                var estNorm = PeluqueriaService.NormalizarEstadoOrden(oa.Estado);
+                                var idxEtapa = PeluqueriaService.IndiceEtapaFlujo(estNorm);
+                                string ClaseEtapa(int paso, bool listo = false)
+                                    => idxEtapa == paso
+                                        ? (listo ? "pelo-stage-btn is-current is-ready" : "pelo-stage-btn is-current")
+                                        : idxEtapa > paso ? "pelo-stage-btn is-done" : "pelo-stage-btn";
+
+                                <div class="pelo-stepper mt-2 pt-2 border-top">
+                                    <span class="@ClaseEtapa(0) pelo-stage-btn is-static">
+                                        @if (idxEtapa > 0) { <i class="bi bi-check-circle-fill"></i> }
+                                        else { <i class="bi bi-hourglass-split"></i> }
+                                        En espera
+                                        @if (idxEtapa == 0) { <span class="pelo-stage-pill-now">Actual</span> }
+                                    </span>
+                                    <span class="pelo-stage-sep">›</span>
+                                    <button type="button" class="@ClaseEtapa(1)" @onclick='() => CambiarEstadoOrdenAsync("PREPARANDO")'>
+                                        @if (idxEtapa > 1) { <i class="bi bi-check-circle-fill"></i> }
+                                        else { <span>1.</span> }
+                                        Preparando para servicio
+                                        @if (idxEtapa == 1) { <span class="pelo-stage-pill-now">Actual</span> }
                                     </button>
-                                    @if (oa.Estado != "EN_ESPERA")
+                                    <span class="pelo-stage-sep">›</span>
+                                    <button type="button" class="@ClaseEtapa(2)" @onclick='() => CambiarEstadoOrdenAsync("EN_SERVICIO")'>
+                                        @if (idxEtapa > 2) { <i class="bi bi-check-circle-fill"></i> }
+                                        else { <span>2.</span> }
+                                        En servicio
+                                        @if (idxEtapa == 2) { <span class="pelo-stage-pill-now">Actual</span> }
+                                    </button>
+                                    <span class="pelo-stage-sep">›</span>
+                                    <button type="button" class="@ClaseEtapa(3, listo: true)" @onclick='() => CambiarEstadoOrdenAsync("LISTO_RETIRO")'>
+                                        @if (idxEtapa > 3) { <i class="bi bi-check-circle-fill"></i> }
+                                        else { <span>3.</span> }
+                                        Listo para retirar
+                                        @if (idxEtapa == 3) { <span class="pelo-stage-pill-now">Actual</span> }
+                                    </button>
+                                    <span class="pelo-stage-sep">›</span>
+                                    <button type="button" class="pelo-stage-deliver @(estNorm == "ENTREGADO" ? "is-current" : "")"
+                                            @onclick="EntregarYEnviarAFacturacionAsync">
+                                        <i class="bi @(estNorm == "ENTREGADO" ? "bi-check-circle-fill" : "bi-box-arrow-right")"></i>
+                                        @(estNorm == "ENTREGADO" ? "Entregado (en facturación)" : "Entregar y enviar a facturación")
+                                    </button>
+                                    @if (estNorm != "EN_ESPERA")
                                     {
-                                        <button type="button" class="btn pelo-step btn-outline-warning ms-auto"
-                                                @onclick="DevolverAEsperaAsync">Devolver a espera</button>
+                                        <button type="button" class="pelo-stage-reset ms-auto" @onclick="DevolverAEsperaAsync">
+                                            <i class="bi bi-arrow-counterclockwise"></i>Devolver a espera
+                                        </button>
                                     }
                                 </div>
                             }
@@ -187,7 +261,7 @@
                     <div class="d-flex flex-wrap gap-2 mb-2">
                         <button type="button" class="btn btn-sm @(_tabOrden == "triaje" ? "btn-primary fw-bold" : "btn-outline-secondary bg-white")" @onclick='() => _tabOrden = "triaje"'><i class="bi bi-heart-pulse me-1"></i>Mini triaje y notas</button>
                         <button type="button" class="btn btn-sm @(_tabOrden == "servicios" ? "btn-primary fw-bold" : "btn-outline-secondary bg-white")" @onclick='() => _tabOrden = "servicios"'><i class="bi bi-scissors me-1"></i>Servicios y extras (@oa.Items.Count(i => i.TipoLinea == "SERVICIO"))</button>
-                        <button type="button" class="btn btn-sm @(_tabOrden == "preventivo" ? "btn-primary fw-bold" : "btn-outline-secondary bg-white")" @onclick='() => CargarTabPreventivoAsync()'><i class="bi bi-shield-plus me-1"></i>Pipetas, desparasitación y vacunas (@oa.Items.Count(i => i.TipoLinea != "SERVICIO"))</button>
+                        <button type="button" class="btn btn-sm @(_tabOrden == "preventivo" ? "btn-primary fw-bold" : "btn-outline-secondary bg-white")" @onclick='() => CargarTabPreventivoAsync()'><i class="bi bi-shield-plus me-1"></i>Antiparasitario externo, desparasitación y vacunas (@oa.Items.Count(i => i.TipoLinea != "SERVICIO"))</button>
                         <button type="button" class="btn btn-sm @(_tabOrden == "fotos" ? "btn-primary fw-bold" : "btn-outline-secondary bg-white")" @onclick='() => _tabOrden = "fotos"'><i class="bi bi-camera me-1"></i>Fotos (@oa.Fotos.Count)</button>
                     </div>
 
@@ -286,73 +360,197 @@
                             {
                                 @if (!oa.Facturado)
                                 {
+                                    var prodPrevSel = ProductoPreventivoSeleccionado;
+                                    var esPaqPrev = prodPrevSel is { TienePresentacionPaquete: true } && _aplReq.PorPaquete;
+                                    var cantBasePrev = prodPrevSel is null ? 0m : (esPaqPrev ? Math.Round(_aplReq.Cantidad * prodPrevSel.FactorConversion, 4, MidpointRounding.AwayFromZero) : _aplReq.Cantidad);
+                                    var excedeStockPrev = prodPrevSel is { ManejaInventario: true } && cantBasePrev > prodPrevSel.StockDisponible;
+                                    var precioPrev = prodPrevSel is null ? 0m : (esPaqPrev ? prodPrevSel.PrecioUnitario : prodPrevSel.PrecioUnidadBase);
+                                    var subPrev = Math.Round(_aplReq.Cantidad * precioPrev, 2, MidpointRounding.AwayFromZero);
+
                                     <div class="border rounded p-2 bg-light mb-3">
-                                        <div class="fw-bold text-primary mb-2"><i class="bi bi-shield-plus me-1"></i>Aplicar antiparasitario externo / pipeta, desparasitación o vacuna (se guarda en historial y descarga stock)</div>
+                                        <div class="fw-bold text-primary mb-2"><i class="bi bi-shield-plus me-1"></i>Aplicar antiparasitario externo, desparasitación o vacuna (se guarda en historial y reserva stock hasta finalizar la orden)</div>
                                         <div class="row g-2 align-items-end">
                                             <div class="col-md-3">
                                                 <label class="form-label fw-bold mb-1">Tipo</label>
                                                 <select class="form-select form-select-sm" value="@_aplReq.Subtipo" @onchange="CambiarSubtipoAplicacionAsync">
-                                                    <option value="Antiparasitario externo">Antiparasitario externo / Pipeta</option>
+                                                    <option value="Antiparasitario externo">Antiparasitario externo</option>
                                                     <option value="Desparasitación">Desparasitación interna</option>
                                                     <option value="Vacunación">Vacunación</option>
                                                 </select>
                                             </div>
-                                            <div class="col-md-4">
+                                            <div class="col-md-5">
                                                 <label class="form-label fw-bold mb-1">Producto</label>
-                                                <select class="form-select form-select-sm" @bind="_aplReq.CodigoProducto">
+                                                <select class="form-select form-select-sm" value="@_aplReq.CodigoProducto" @onchange="OnCambiarProductoPreventivo">
                                                     <option value="0">-- Selecciona --</option>
                                                     @foreach (var p in _productosPreventivos)
                                                     {
-                                                        <option value="@p.CodigoProducto">@p.Nombre — @(p.ManejaInventario ? $"{p.StockDisponible:0.##} {p.UnidadMedida}" : "Sin inv.") ($@p.PrecioUnitario.ToString("0.00"))</option>
+                                                        var sinStock = p.ManejaInventario && p.StockDisponible <= 0m;
+                                                        <option value="@p.CodigoProducto" disabled="@sinStock">
+                                                            @if (sinStock)
+                                                            {
+                                                                @($"{p.Nombre} — SIN STOCK (0 {p.UnidadMedida})")
+                                                            }
+                                                            else if (p.TienePresentacionPaquete)
+                                                            {
+                                                                @($"{p.Nombre} (${p.PrecioUnitario:0.00}/paq · ${p.PrecioUnidadBase:0.00##}/{p.UnidadMedida}) — {(p.ManejaInventario ? $"{p.StockDisponible:0.##} {p.UnidadMedida} ({p.PaquetesDisponiblesEnteros:0} paq.)" : "Sin inv.")}")
+                                                            }
+                                                            else
+                                                            {
+                                                                @($"{p.Nombre} — {(p.ManejaInventario ? $"{p.StockDisponible:0.##} {p.UnidadMedida}" : "Sin inv.")} (${p.PrecioUnitario:0.00})")
+                                                            }
+                                                        </option>
                                                     }
                                                 </select>
                                             </div>
+                                            <div class="col-md-4">
+                                                <label class="form-label fw-bold mb-1">Presentación</label>
+                                                @if (prodPrevSel is { TienePresentacionPaquete: true })
+                                                {
+                                                    <select class="form-select form-select-sm" value="@(_aplReq.PorPaquete ? "PAQ" : "UNI")" @onchange="OnCambiarModoPreventivo">
+                                                        <option value="PAQ" disabled="@(prodPrevSel.ManejaInventario && prodPrevSel.PaquetesDisponiblesEnteros < 1m)">
+                                                            Paquete (×@prodPrevSel.FactorConversion.ToString("G29") @prodPrevSel.UnidadMedida · $@prodPrevSel.PrecioUnitario.ToString("0.00"))
+                                                        </option>
+                                                        <option value="UNI">
+                                                            Por @prodPrevSel.UnidadMedida ($@prodPrevSel.PrecioUnidadBase.ToString("0.00##"))
+                                                        </option>
+                                                    </select>
+                                                }
+                                                else
+                                                {
+                                                    <input type="text" class="form-control form-control-sm bg-white" disabled
+                                                           value="@($"Por {prodPrevSel?.UnidadMedida ?? "UNIDAD"}")" />
+                                                }
+                                            </div>
                                             <div class="col-6 col-md-2">
                                                 <label class="form-label fw-bold mb-1">Cant.</label>
-                                                <input type="number" min="0.01" step="0.01" class="form-control form-control-sm" @bind="_aplReq.Cantidad" />
+                                                <input type="number" min="@(esPaqPrev ? "1" : "0.01")" step="@(esPaqPrev ? "1" : "0.01")"
+                                                       class="form-control form-control-sm" @bind="_aplReq.Cantidad" @bind:event="oninput" />
                                             </div>
                                             <div class="col-6 col-md-3">
                                                 <label class="form-label fw-bold mb-1">Próxima fecha</label>
                                                 <input type="date" class="form-control form-control-sm" @bind="_aplReq.FechaProxima" />
                                             </div>
                                             <div class="col-md-4">
-                                                <label class="form-check small mb-0 mt-1">
-                                                    <input class="form-check-input" type="checkbox" @bind="_aplReq.PorPaquete" />
-                                                    <span class="form-check-label">Descontar por paquete (si aplica)</span>
-                                                </label>
-                                            </div>
-                                            <div class="col-md-5">
-                                                <input type="text" class="form-control form-control-sm" placeholder="Observación (lote, dosis, notas)..." @bind="_aplReq.Observacion" />
+                                                <label class="form-label fw-bold mb-1">Observación</label>
+                                                <input type="text" class="form-control form-control-sm" placeholder="Lote, dosis, notas..." @bind="_aplReq.Observacion" />
                                             </div>
                                             <div class="col-md-3">
-                                                <button type="button" class="btn btn-sm btn-primary w-100" disabled="@(_guardando || _aplReq.CodigoProducto <= 0)" @onclick="AplicarPreventivoAsync">
-                                                    <i class="bi bi-check2-circle me-1"></i>Aplicar y descargar
+                                                <button type="button" class="btn btn-sm btn-primary w-100"
+                                                        disabled="@(_guardando || _aplReq.CodigoProducto <= 0 || _aplReq.Cantidad <= 0m || excedeStockPrev)"
+                                                        @onclick="AplicarPreventivoAsync">
+                                                    <i class="bi bi-check2-circle me-1"></i>Aplicar y reservar
                                                 </button>
                                             </div>
                                         </div>
+                                        @if (prodPrevSel is not null && _aplReq.Cantidad > 0m)
+                                        {
+                                            <div class="d-flex flex-wrap justify-content-between align-items-center mt-2 pt-1 border-top pelo-sub-info">
+                                                <span class="@(excedeStockPrev ? "text-danger fw-bold" : "text-muted")">
+                                                    @if (prodPrevSel.ManejaInventario)
+                                                    {
+                                                        @($"Reservará {cantBasePrev:0.##} {prodPrevSel.UnidadMedida} de {prodPrevSel.StockDisponible:0.##} {prodPrevSel.UnidadMedida} disponibles{(excedeStockPrev ? " — stock insuficiente" : "")}")
+                                                    }
+                                                    else
+                                                    {
+                                                        @($"Equivale a {cantBasePrev:0.##} {prodPrevSel.UnidadMedida} (sin inventariar)")
+                                                    }
+                                                </span>
+                                                <span class="fw-bold text-primary">
+                                                    Subtotal estimado: $@subPrev.ToString("0.00") (@(_aplReq.Cantidad.ToString("0.##")) @(esPaqPrev ? "paq." : prodPrevSel.UnidadMedida) × $@precioPrev.ToString("0.00##"))
+                                                </span>
+                                            </div>
+                                        }
                                     </div>
 
+                                    var insSel = InsumoSeleccionado;
+                                    var esPaqIns = insSel is { TienePresentacionPaquete: true } && _insReq.PorPaquete;
+                                    var cantBaseIns = insSel is null ? 0m : (esPaqIns ? Math.Round(_insReq.Cantidad * insSel.FactorConversion, 4, MidpointRounding.AwayFromZero) : _insReq.Cantidad);
+                                    var excedeStockIns = insSel is { ManejaInventario: true } && cantBaseIns > insSel.StockDisponible;
+                                    var precioIns = insSel is null ? 0m : (esPaqIns ? insSel.PrecioUnitario : insSel.PrecioUnidadBase);
+                                    var subIns = Math.Round(_insReq.Cantidad * precioIns, 2, MidpointRounding.AwayFromZero);
+
                                     <div class="border rounded p-2 bg-light mb-3">
-                                        <div class="fw-bold text-secondary mb-2"><i class="bi bi-box-seam me-1"></i>Otros insumos físicos usados (descarga inmediata)</div>
+                                        <div class="fw-bold text-secondary mb-2"><i class="bi bi-box-seam me-1"></i>Otros insumos físicos usados (reserva stock y descarga al finalizar la orden)</div>
                                         <div class="row g-2 align-items-end">
-                                            <div class="col-md-5">
-                                                <select class="form-select form-select-sm" @bind="_insReq.CodigoProducto">
+                                            <div class="col-md-4">
+                                                <label class="form-label fw-bold mb-1">Insumo</label>
+                                                <select class="form-select form-select-sm" value="@_insReq.CodigoProducto" @onchange="OnCambiarInsumo">
                                                     <option value="0">-- Selecciona insumo --</option>
                                                     @foreach (var p in _insumosDisponibles)
                                                     {
-                                                        <option value="@p.CodigoProducto">@p.Nombre — @(p.ManejaInventario ? $"{p.StockDisponible:0.##} {p.UnidadMedida}" : "Sin inv.") ($@p.PrecioUnitario.ToString("0.00"))</option>
+                                                        var sinStockIns = p.ManejaInventario && p.StockDisponible <= 0m;
+                                                        <option value="@p.CodigoProducto" disabled="@sinStockIns">
+                                                            @if (sinStockIns)
+                                                            {
+                                                                @($"{p.Nombre} — SIN STOCK (0 {p.UnidadMedida})")
+                                                            }
+                                                            else if (p.TienePresentacionPaquete)
+                                                            {
+                                                                @($"{p.Nombre} (${p.PrecioUnitario:0.00}/paq · ${p.PrecioUnidadBase:0.00##}/{p.UnidadMedida}) — {(p.ManejaInventario ? $"{p.StockDisponible:0.##} {p.UnidadMedida} ({p.PaquetesDisponiblesEnteros:0} paq.)" : "Sin inv.")}")
+                                                            }
+                                                            else
+                                                            {
+                                                                @($"{p.Nombre} — {(p.ManejaInventario ? $"{p.StockDisponible:0.##} {p.UnidadMedida}" : "Sin inv.")} (${p.PrecioUnitario:0.00})")
+                                                            }
+                                                        </option>
                                                     }
                                                 </select>
                                             </div>
-                                            <div class="col-md-2"><input type="number" min="0.01" step="0.01" class="form-control form-control-sm" @bind="_insReq.Cantidad" /></div>
-                                            <div class="col-md-2"><label class="form-check small mb-0"><input class="form-check-input" type="checkbox" @bind="_insReq.PorPaquete" /> <span class="form-check-label">Paq.</span></label></div>
-                                            <div class="col-md-3"><button type="button" class="btn btn-sm btn-outline-primary w-100" disabled="@(_guardando || _insReq.CodigoProducto <= 0)" @onclick="AgregarInsumoAsync">+ Agregar insumo</button></div>
+                                            <div class="col-md-3">
+                                                <label class="form-label fw-bold mb-1">Presentación</label>
+                                                @if (insSel is { TienePresentacionPaquete: true })
+                                                {
+                                                    <select class="form-select form-select-sm" value="@(_insReq.PorPaquete ? "PAQ" : "UNI")" @onchange="OnCambiarModoInsumo">
+                                                        <option value="PAQ" disabled="@(insSel.ManejaInventario && insSel.PaquetesDisponiblesEnteros < 1m)">
+                                                            Paquete (×@insSel.FactorConversion.ToString("G29") @insSel.UnidadMedida · $@insSel.PrecioUnitario.ToString("0.00"))
+                                                        </option>
+                                                        <option value="UNI">
+                                                            Por @insSel.UnidadMedida ($@insSel.PrecioUnidadBase.ToString("0.00##"))
+                                                        </option>
+                                                    </select>
+                                                }
+                                                else
+                                                {
+                                                    <input type="text" class="form-control form-control-sm bg-white" disabled
+                                                           value="@($"Por {insSel?.UnidadMedida ?? "UNIDAD"}")" />
+                                                }
+                                            </div>
+                                            <div class="col-6 col-md-2">
+                                                <label class="form-label fw-bold mb-1">Cantidad</label>
+                                                <input type="number" min="@(esPaqIns ? "1" : "0.01")" step="@(esPaqIns ? "1" : "0.01")"
+                                                       class="form-control form-control-sm" @bind="_insReq.Cantidad" @bind:event="oninput" />
+                                            </div>
+                                            <div class="col-6 col-md-3">
+                                                <button type="button" class="btn btn-sm btn-outline-primary w-100"
+                                                        disabled="@(_guardando || _insReq.CodigoProducto <= 0 || _insReq.Cantidad <= 0m || excedeStockIns)"
+                                                        @onclick="AgregarInsumoAsync">
+                                                    <i class="bi bi-plus-lg me-1"></i>Agregar insumo
+                                                </button>
+                                            </div>
                                         </div>
+                                        @if (insSel is not null && _insReq.Cantidad > 0m)
+                                        {
+                                            <div class="d-flex flex-wrap justify-content-between align-items-center mt-2 pt-1 border-top pelo-sub-info">
+                                                <span class="@(excedeStockIns ? "text-danger fw-bold" : "text-muted")">
+                                                    @if (insSel.ManejaInventario)
+                                                    {
+                                                        @($"Reservará {cantBaseIns:0.##} {insSel.UnidadMedida} de {insSel.StockDisponible:0.##} {insSel.UnidadMedida} disponibles{(excedeStockIns ? " — stock insuficiente" : "")}")
+                                                    }
+                                                    else
+                                                    {
+                                                        @($"Equivale a {cantBaseIns:0.##} {insSel.UnidadMedida} (sin inventariar)")
+                                                    }
+                                                </span>
+                                                <span class="fw-bold text-primary">
+                                                    Subtotal estimado: $@subIns.ToString("0.00") (@(_insReq.Cantidad.ToString("0.##")) @(esPaqIns ? "paq." : insSel.UnidadMedida) × $@precioIns.ToString("0.00##"))
+                                                </span>
+                                            </div>
+                                        }
                                     </div>
                                 }
                                 <div class="table-responsive border rounded">
                                     <table class="table table-sm table-hover align-middle mb-0">
-                                        <thead class="table-light"><tr><th class="ps-2">Ítem</th><th>Tipo</th><th class="text-center">Cant.</th><th class="text-end">Total</th><th class="text-center pe-2">Inventario</th></tr></thead>
+                                        <thead class="table-light"><tr><th class="ps-2">Ítem</th><th>Tipo</th><th class="text-center">Cant.</th><th class="text-end">Total</th><th class="text-center">Inventario</th><th class="pe-2"></th></tr></thead>
                                         <tbody>
                                             @foreach (var it in oa.Items.Where(i => i.TipoLinea != "SERVICIO"))
                                             {
@@ -361,9 +559,19 @@
                                                     <td>@(it.TipoLinea == "APLICACION" ? it.SubtipoAplicacion : "Insumo")</td>
                                                     <td class="text-center">@it.Cantidad.ToString("0.##") @(it.PorPaquete && it.FactorConversion > 1m ? $"paq. ({it.CantidadBase:0.##} {it.UnidadMedida})" : it.UnidadMedida)</td>
                                                     <td class="text-end fw-bold">$@it.Total.ToString("0.00")</td>
-                                                    <td class="text-center pe-2">
+                                                    <td class="text-center">
                                                         @if (it.YaDescargadoInventario) { <span class="badge bg-success-subtle text-success border">Descargado</span> }
+                                                        else if (it.ManejaInventario && it.CantidadReservada > 0m) { <span class="badge bg-warning-subtle text-warning-emphasis border">Reservado (@it.CantidadReservada.ToString("0.##") @it.UnidadMedida)</span> }
                                                         else { <span class="badge bg-light text-secondary border">Sin inv.</span> }
+                                                    </td>
+                                                    <td class="text-end pe-2">
+                                                        @if (!oa.Facturado && !it.YaDescargadoInventario)
+                                                        {
+                                                            <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" title="Quitar y liberar reserva"
+                                                                    @onclick="() => QuitarDetalleAsync(it.IdDetalle)">
+                                                                <i class="bi bi-trash"></i>
+                                                            </button>
+                                                        }
                                                     </td>
                                                 </tr>
                                             }
@@ -444,7 +652,7 @@
                                 {
                                     <tr>
                                         <td class="ps-2"><strong>@it.NombreItem</strong></td>
-                                        <td><span class="badge bg-light text-dark border">@(it.TipoLinea == "SERVICIO" ? "Servicio" : it.YaDescargadoInventario ? "Descargado" : "Insumo")</span></td>
+                                        <td><span class="badge bg-light text-dark border">@(it.TipoLinea == "SERVICIO" ? "Servicio" : it.YaDescargadoInventario ? "Descargado" : it.ManejaInventario && it.CantidadReservada > 0m ? "Reservado" : "Sin inv.")</span></td>
                                         <td class="text-center">@it.Cantidad.ToString("0.##")</td>
                                         <td class="text-end">$@it.PrecioUnitario.ToString("0.00##")</td>
                                         <td class="text-end">$@it.ValorIva.ToString("0.00")</td>
@@ -614,12 +822,23 @@
         _insReq = new PeluqueriaInsumoRequest { IdOrden = ord.IdOrden, Cantidad = 1m, PorPaquete = true };
     }
 
+    private PeluqueriaProductoPreventivoDto? ProductoPreventivoSeleccionado =>
+        _aplReq.CodigoProducto > 0 ? _productosPreventivos.FirstOrDefault(p => p.CodigoProducto == _aplReq.CodigoProducto) : null;
+
+    private PeluqueriaProductoPreventivoDto? InsumoSeleccionado =>
+        _insReq.CodigoProducto > 0 ? _insumosDisponibles.FirstOrDefault(p => p.CodigoProducto == _insReq.CodigoProducto) : null;
+
     private async Task CambiarEstadoOrdenAsync(string nuevoEstado)
     {
         if (_ordenActiva is null) return;
         var res = await PeluqueriaSvc.CambiarEstadoOrdenAsync(_ordenActiva.IdOrden, nuevoEstado);
         _esError = !res.Exito; _mensaje = res.Mensaje;
-        if (res.Exito) { await CargarOrdenesAsync(); await SeleccionarOrdenAsync(_ordenActiva.IdOrden); }
+        if (res.Exito)
+        {
+            if (_tabOrden == "preventivo") await RefrescarCatalogosPreventivoAsync();
+            await CargarOrdenesAsync();
+            await SeleccionarOrdenAsync(_ordenActiva.IdOrden);
+        }
     }
 
     private async Task EntregarYEnviarAFacturacionAsync()
@@ -627,7 +846,12 @@
         if (_ordenActiva is null) return;
         var res = await PeluqueriaSvc.CambiarEstadoOrdenAsync(_ordenActiva.IdOrden, "ENTREGADO", "Entrega al tutor y pase a facturación");
         _esError = !res.Exito; _mensaje = res.Exito ? "Orden marcada como entregada y enviada a Facturación (pestaña Orden Peluquería)." : res.Mensaje;
-        if (res.Exito) { await CargarOrdenesAsync(); await SeleccionarOrdenAsync(_ordenActiva.IdOrden); }
+        if (res.Exito)
+        {
+            if (_tabOrden == "preventivo") await RefrescarCatalogosPreventivoAsync();
+            await CargarOrdenesAsync();
+            await SeleccionarOrdenAsync(_ordenActiva.IdOrden);
+        }
     }
 
     private async Task DevolverAEsperaAsync()
@@ -635,7 +859,12 @@
         if (_ordenActiva is null) return;
         var res = await PeluqueriaSvc.DevolverOrdenAEsperaAsync(_ordenActiva.IdOrden);
         _esError = !res.Exito; _mensaje = res.Mensaje;
-        if (res.Exito) { await CargarOrdenesAsync(); await SeleccionarOrdenAsync(_ordenActiva.IdOrden); }
+        if (res.Exito)
+        {
+            if (_tabOrden == "preventivo") await RefrescarCatalogosPreventivoAsync();
+            await CargarOrdenesAsync();
+            await SeleccionarOrdenAsync(_ordenActiva.IdOrden);
+        }
     }
 
     private async Task GuardarTriajeAsync()
@@ -667,18 +896,58 @@
         finally { _guardando = false; }
     }
 
+    private async Task RefrescarCatalogosPreventivoAsync()
+    {
+        _productosPreventivos = await PeluqueriaSvc.ObtenerProductosPreventivosAsync(_idLocalidad, _aplReq.Subtipo);
+        _insumosDisponibles = await PeluqueriaSvc.ObtenerInsumosConStockAsync(_idLocalidad);
+    }
+
     private async Task CargarTabPreventivoAsync()
     {
         _tabOrden = "preventivo";
-        _productosPreventivos = await PeluqueriaSvc.ObtenerProductosPreventivosAsync(_idLocalidad, _aplReq.Subtipo);
-        _insumosDisponibles = await PeluqueriaSvc.ObtenerInsumosConStockAsync(_idLocalidad);
+        await RefrescarCatalogosPreventivoAsync();
     }
 
     private async Task CambiarSubtipoAplicacionAsync(ChangeEventArgs e)
     {
         _aplReq.Subtipo = e.Value?.ToString() ?? "Antiparasitario externo";
         _aplReq.CodigoProducto = 0;
+        _aplReq.PorPaquete = true;
         _productosPreventivos = await PeluqueriaSvc.ObtenerProductosPreventivosAsync(_idLocalidad, _aplReq.Subtipo);
+    }
+
+    private void OnCambiarProductoPreventivo(ChangeEventArgs e)
+    {
+        _aplReq.CodigoProducto = int.TryParse(e.Value?.ToString(), out var cod) ? cod : 0;
+        var prod = ProductoPreventivoSeleccionado;
+        _aplReq.PorPaquete = prod is not null && prod.TienePresentacionPaquete && (!prod.ManejaInventario || prod.PaquetesDisponiblesEnteros >= 1m);
+        if (!_aplReq.PorPaquete && prod is { ManejaInventario: true } && prod.StockDisponible > 0m && prod.StockDisponible < 1m)
+            _aplReq.Cantidad = prod.StockDisponible;
+        else if (_aplReq.Cantidad < 1m && _aplReq.PorPaquete)
+            _aplReq.Cantidad = 1m;
+    }
+
+    private void OnCambiarModoPreventivo(ChangeEventArgs e)
+    {
+        _aplReq.PorPaquete = string.Equals(e.Value?.ToString(), "PAQ", StringComparison.OrdinalIgnoreCase);
+        if (_aplReq.PorPaquete && _aplReq.Cantidad < 1m) _aplReq.Cantidad = 1m;
+    }
+
+    private void OnCambiarInsumo(ChangeEventArgs e)
+    {
+        _insReq.CodigoProducto = int.TryParse(e.Value?.ToString(), out var cod) ? cod : 0;
+        var prod = InsumoSeleccionado;
+        _insReq.PorPaquete = prod is not null && prod.TienePresentacionPaquete && (!prod.ManejaInventario || prod.PaquetesDisponiblesEnteros >= 1m);
+        if (!_insReq.PorPaquete && prod is { ManejaInventario: true } && prod.StockDisponible > 0m && prod.StockDisponible < 1m)
+            _insReq.Cantidad = prod.StockDisponible;
+        else if (_insReq.Cantidad < 1m && _insReq.PorPaquete)
+            _insReq.Cantidad = 1m;
+    }
+
+    private void OnCambiarModoInsumo(ChangeEventArgs e)
+    {
+        _insReq.PorPaquete = string.Equals(e.Value?.ToString(), "PAQ", StringComparison.OrdinalIgnoreCase);
+        if (_insReq.PorPaquete && _insReq.Cantidad < 1m) _insReq.Cantidad = 1m;
     }
 
     private async Task AplicarPreventivoAsync()
@@ -692,8 +961,8 @@
             _esError = !res.Exito; _mensaje = res.Mensaje;
             if (res.Exito)
             {
-                _aplReq.CodigoProducto = 0; _aplReq.Cantidad = 1m; _aplReq.Observacion = "";
-                _productosPreventivos = await PeluqueriaSvc.ObtenerProductosPreventivosAsync(_idLocalidad, _aplReq.Subtipo);
+                _aplReq.CodigoProducto = 0; _aplReq.Cantidad = 1m; _aplReq.Observacion = ""; _aplReq.PorPaquete = true;
+                await RefrescarCatalogosPreventivoAsync();
                 await CargarOrdenesAsync(); await SeleccionarOrdenAsync(_ordenActiva.IdOrden);
             }
         }
@@ -711,8 +980,8 @@
             _esError = !res.Exito; _mensaje = res.Mensaje;
             if (res.Exito)
             {
-                _insReq.CodigoProducto = 0; _insReq.Cantidad = 1m;
-                _insumosDisponibles = await PeluqueriaSvc.ObtenerInsumosConStockAsync(_idLocalidad);
+                _insReq.CodigoProducto = 0; _insReq.Cantidad = 1m; _insReq.PorPaquete = true;
+                await RefrescarCatalogosPreventivoAsync();
                 await CargarOrdenesAsync(); await SeleccionarOrdenAsync(_ordenActiva.IdOrden);
             }
         }
@@ -724,7 +993,12 @@
         if (_ordenActiva is null) return;
         var res = await PeluqueriaSvc.QuitarDetalleOrdenAsync(_ordenActiva.IdOrden, idDetalle);
         _esError = !res.Exito; _mensaje = res.Mensaje;
-        if (res.Exito) { await CargarOrdenesAsync(); await SeleccionarOrdenAsync(_ordenActiva.IdOrden); }
+        if (res.Exito)
+        {
+            if (_tabOrden == "preventivo") await RefrescarCatalogosPreventivoAsync();
+            await CargarOrdenesAsync();
+            await SeleccionarOrdenAsync(_ordenActiva.IdOrden);
+        }
     }
 
     private async Task SubirFotoAsync(InputFileChangeEventArgs e)
@@ -781,11 +1055,11 @@
 
     private void IrAFacturar(int idOrden) => Nav.NavigateTo($"/facturacion/nueva?peluqueriaOrdenId={idOrden}");
 
-    private static string ClaseBadgeEstado(string est) => est switch
+    private static string ClaseBadgeEstado(string est) => PeluqueriaService.NormalizarEstadoOrden(est) switch
     {
         "EN_ESPERA" => "bg-warning text-dark",
-        "EN_BANO" => "bg-primary-subtle text-primary border",
-        "EN_CORTE" => "bg-info-subtle text-info-emphasis border",
+        "PREPARANDO" => "bg-primary-subtle text-primary border",
+        "EN_SERVICIO" => "bg-info-subtle text-info-emphasis border",
         "LISTO_RETIRO" => "bg-success-subtle text-success border",
         "ENTREGADO" => "bg-dark text-white",
         "CANCELADO" => "bg-danger-subtle text-danger border",

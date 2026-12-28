@@ -219,6 +219,7 @@
 }
 
 @code {
+    [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
     private List<MenuItemModel> _menus = [];
     private List<MenuPlantillaModel> _plantillas = [];
     private int _plantillaSeleccionadaId;
@@ -247,11 +248,24 @@
         ("diagnostic", "Diagnóstico"),
         ("kardex", "Documento"),
         ("billing", "Contabilidad"),
-        ("security", "Seguridad")
+        ("security", "Seguridad"),
+        ("bi-bag-heart", "Petshop"),
+        ("bi-scissors", "Peluquería")
     ];
 
+    private bool EsVisiblePorPlan(MenuItemModel m)
+    {
+        var url = (m.Url ?? string.Empty).Trim().Trim('~', '/').ToLowerInvariant();
+        var desc = (m.Descripcion ?? string.Empty).Trim().ToUpperInvariant();
+        if (url.StartsWith("petshop") || (url == "seccion" && desc == "PETSHOP"))
+            return Permisos.Permite("petshop/pedidos");
+        if (url.StartsWith("peluqueria") || (url == "seccion" && (desc == "PELUQUERÍA" || desc == "PELUQUERIA")))
+            return Permisos.Permite("peluqueria/ordenes");
+        return true;
+    }
+
     private List<MenuItemModel> MenusDelLateral => _menus
-        .Where(m => m.Habilitado || _menus.Any(hijo => hijo.Habilitado && hijo.PadreNuevoMenu == m.SecNuevoMenu))
+        .Where(m => EsVisiblePorPlan(m) && (m.Habilitado || _menus.Any(hijo => hijo.Habilitado && EsVisiblePorPlan(hijo) && hijo.PadreNuevoMenu == m.SecNuevoMenu)))
         .ToList();
 
     private IEnumerable<MenuItemModel> MenusRaiz => MenusDelLateral

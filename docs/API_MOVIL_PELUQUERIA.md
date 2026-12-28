@@ -14,7 +14,7 @@ Si la clínica no tiene el complemento **Peluquería** activo (plan *Hospital* o
 
 ## 3. Estado en vivo (igual que Cirugía)
 - `GET /api/movil/clinicas/{idVinculo}/mascotas/{nhcl}/peluqueria-activa`
-- Devuelve `estadoClave`, `estadoEtiqueta`, `responsable`, `servicios`, `etapas` (`EN_ESPERA`, `EN_BANO`, `EN_CORTE`, `LISTO_RETIRO`) con `estado: "completado" | "en_proceso" | "pendiente"` y `fotos` subidas por la clínica.
+- Devuelve `estadoClave`, `estadoEtiqueta`, `responsable`, `servicios`, `etapas` (`EN_ESPERA`, `PREPARANDO`, `EN_SERVICIO`, `LISTO_RETIRO`) con `estado: "completado" | "en_proceso" | "pendiente"` y `fotos` subidas por la clínica.
 
 ## 4. Foto de una orden
 - `GET /api/movil/clinicas/{idVinculo}/mascotas/{nhcl}/peluqueria/ordenes/{idOrden}/fotos/{idFoto}`
@@ -24,4 +24,4 @@ Si la clínica no tiene el complemento **Peluquería** activo (plan *Hospital* o
 - `POST /api/movil/clinicas/{idVinculo}/mascotas/{nhcl}/peluqueria/citas`
 - `POST /api/movil/clinicas/{idVinculo}/mascotas/{nhcl}/peluqueria/citas/{idCita}/cancelar`
 
-Las notificaciones automáticas de cambio de etapa (`PELUQUERIA_EN_BANO`, `PELUQUERIA_EN_CORTE`, `PELUQUERIA_LISTO_RETIRO`) se emiten desde `GET /api/movil/clinicas/{idVinculo}/notificaciones`.
+Las notificaciones automáticas de cambio de etapa (`PELUQUERIA_PREPARANDO`, `PELUQUERIA_EN_SERVICIO`, `PELUQUERIA_LISTO_RETIRO`) se emiten desde `GET /api/movil/clinicas/{idVinculo}/notificaciones`.

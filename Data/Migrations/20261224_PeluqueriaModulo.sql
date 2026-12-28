@@ -81,6 +81,8 @@ BEGIN
         FechaInicio DATETIME2 NULL,
         FechaInicioBano DATETIME2 NULL,
         FechaInicioCorte DATETIME2 NULL,
+        FechaPreparando DATETIME2 NULL,
+        FechaEnServicio DATETIME2 NULL,
         FechaListoRetiro DATETIME2 NULL,
         FechaEntrega DATETIME2 NULL,
         FechaActualizacion DATETIME2 NOT NULL CONSTRAINT DF_vt_pel_ord_FecAct DEFAULT (DATEADD(hour, -5, SYSUTCDATETIME())),
@@ -121,6 +123,7 @@ BEGIN
         ValorIva DECIMAL(18,2) NOT NULL CONSTRAINT DF_vt_pel_det_Iva DEFAULT (0),
         Total DECIMAL(18,2) NOT NULL CONSTRAINT DF_vt_pel_det_Tot DEFAULT (0),
         ManejaInventario BIT NOT NULL CONSTRAINT DF_vt_pel_det_ManInv DEFAULT (0),
+        CantidadReservada DECIMAL(18,4) NOT NULL CONSTRAINT DF_vt_pel_det_CantRes DEFAULT (0),
         YaDescargadoInventario BIT NOT NULL CONSTRAINT DF_vt_pel_det_Desc DEFAULT (0),
         IdVacuna INT NULL,
         Observacion NVARCHAR(300) NULL,
@@ -181,4 +184,24 @@ BEGIN
     INSERT INTO dbo.vt_tipos_usuarios (tipuser_numero, tipuser_descripcion, tipuser_estado, tip_enfermeria, idEmpresa, tipuser_es_superadmin)
     VALUES (15, 'Peluquero', 'A', 'N', NULL, 0);
     SET IDENTITY_INSERT dbo.vt_tipos_usuarios OFF;
+END;
+
+-- Columnas idempotentes para etapas simplificadas (PREPARANDO / EN_SERVICIO) y reserva de inventario
+IF OBJECT_ID(N'dbo.vt_peluqueria_orden', N'U') IS NOT NULL
+   AND COL_LENGTH(N'dbo.vt_peluqueria_orden', N'FechaPreparando') IS NULL
+BEGIN
+    ALTER TABLE dbo.vt_peluqueria_orden ADD FechaPreparando DATETIME2 NULL;
+END;
+
+IF OBJECT_ID(N'dbo.vt_peluqueria_orden', N'U') IS NOT NULL
+   AND COL_LENGTH(N'dbo.vt_peluqueria_orden', N'FechaEnServicio') IS NULL
+BEGIN
+    ALTER TABLE dbo.vt_peluqueria_orden ADD FechaEnServicio DATETIME2 NULL;
+END;
+
+IF OBJECT_ID(N'dbo.vt_peluqueria_orden_det', N'U') IS NOT NULL
+   AND COL_LENGTH(N'dbo.vt_peluqueria_orden_det', N'CantidadReservada') IS NULL
+BEGIN
+    ALTER TABLE dbo.vt_peluqueria_orden_det
+        ADD CantidadReservada DECIMAL(18,4) NOT NULL CONSTRAINT DF_vt_pel_det_CantRes DEFAULT (0);
 END;

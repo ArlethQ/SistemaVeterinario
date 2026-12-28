@@ -86,10 +86,11 @@ public sealed class MovilPeluqueriaController(
             if (ord is null)
                 return Ok(new { exito = true, mensaje = "OK", peluqueria = (object?)null });
 
-            string[] claves = ["EN_ESPERA", "EN_BANO", "EN_CORTE", "LISTO_RETIRO"];
-            string[] titulos = ["En espera", "En baño", "En corte y arreglo", "Listo para retirar"];
-            DateTime?[] fechas = [ord.FechaCreacion, ord.FechaInicioBano, ord.FechaInicioCorte, ord.FechaListoRetiro];
-            int idx = Math.Clamp(Array.IndexOf(claves, ord.Estado), 0, claves.Length - 1);
+            string[] claves = ["EN_ESPERA", "PREPARANDO", "EN_SERVICIO", "LISTO_RETIRO"];
+            string[] titulos = ["En espera", "Preparando para servicio", "En servicio", "Listo para retirar"];
+            DateTime?[] fechas = [ord.FechaCreacion, ord.FechaPreparando, ord.FechaEnServicio ?? ord.FechaInicioBano ?? ord.FechaInicioCorte, ord.FechaListoRetiro];
+            var estadoNorm = PeluqueriaService.NormalizarEstadoOrden(ord.Estado);
+            int idx = Math.Clamp(Array.IndexOf(claves, estadoNorm), 0, claves.Length - 1);
 
             return Ok(new
             {
