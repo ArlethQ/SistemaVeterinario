@@ -184,7 +184,7 @@
                                         {
                                             <span class="spinner-border spinner-border-sm me-1" role="status"></span>
                                         }
-                                        @(esCancelarCita ? "Sí, cancelar la cita" : esDesactivacion ? "Sí, desactivar" : "Confirmar y guardar")
+                                        @(esCancelarCita ? "Sí, cancelar la cita" : esDesactivacion ? "Sí, desactivar" : accion.ToolName == "proponer_activar_producto" ? "Sí, activar" : "Confirmar y guardar")
                                     </button>
                                     <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(_enviando || procesandoEsta)" @onclick="() => CancelarAccionAsync(accion)">
                                         @(esCancelarCita ? "No, mantenerla" : "Cancelar")

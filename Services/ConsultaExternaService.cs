@@ -316,6 +316,87 @@ public class ConsultaExternaService : IConsultaExternaService
                     else
                         dto.ColorTriaje = "imagenes/temperamento/blanco.png";
                 }
+
+                // Precargar el último peso conocido (comparando Peluquería, ficha médica y vt_pacientes.tue_peso)
+                if (dto.Peso <= 0)
+                {
+                    var tieneTablaPel = await _db.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID('dbo.vt_peluqueria_orden', 'U') IS NOT NULL THEN 1 ELSE 0 END") == 1;
+                    var pesoSql = tieneTablaPel
+                        ? $"""
+                            DECLARE @PesoPel DECIMAL(10,2) = NULL, @FecPel DATETIME2 = NULL, @TempPel DECIMAL(5,2) = NULL, @TempePel VARCHAR(30) = NULL;
+                            DECLARE @PesoMed DECIMAL(10,2) = NULL, @FecMed DATETIME2 = NULL;
+                            DECLARE @PesoPac DECIMAL(10,2) = NULL;
+
+                            SELECT TOP (1) @PesoPel = CASE WHEN ISNULL(po.Peso, 0) > 0 THEN po.Peso ELSE NULL END,
+                                           @FecPel = po.FechaActualizacion,
+                                           @TempPel = CASE WHEN CAST(po.FechaActualizacion AS date) = @Hoy AND ISNULL(po.Temperatura, 0) > 0 THEN po.Temperatura ELSE NULL END,
+                                           @TempePel = CASE WHEN CAST(po.FechaActualizacion AS date) = @Hoy THEN NULLIF(RTRIM(po.Temperamento), '') ELSE NULL END
+                            FROM dbo.vt_peluqueria_orden po WITH (NOLOCK)
+                            WHERE po.Nhcl = @Nhcl AND po.IdEmpresa IN ({AlcanceEmpresaClinica.Empresa})
+                              AND po.Estado <> 'CANCELADO' AND (ISNULL(po.Peso, 0) > 0 OR CAST(po.FechaActualizacion AS date) = @Hoy)
+                            ORDER BY po.FechaActualizacion DESC, po.IdOrden DESC;
+
+                            SELECT TOP (1) @PesoMed = TRY_CONVERT(decimal(10,2), f.peso), @FecMed = f.med_fecha
+                            FROM dbo.vt_fichamedica f WITH (NOLOCK)
+                            WHERE f.med_nhcl = @Nhcl AND f.med_orden IN ({AlcanceEmpresaClinica.Ordenes})
+                              AND TRY_CONVERT(decimal(10,2), f.peso) > 0
+                            ORDER BY f.med_fecha DESC, f.sec DESC;
+
+                            SELECT TOP (1) @PesoPac = CASE WHEN TRY_CONVERT(decimal(10,2), tue_peso) > 0 THEN TRY_CONVERT(decimal(10,2), tue_peso) ELSE NULL END
+                            FROM dbo.vt_pacientes WITH (NOLOCK)
+                            WHERE mas_nhcl = @Nhcl;
+
+                            SELECT
+                                CASE
+                                    WHEN @PesoPel IS NOT NULL AND (@PesoMed IS NULL OR @FecPel >= @FecMed) THEN @PesoPel
+                                    WHEN @PesoMed IS NOT NULL THEN @PesoMed
+                                    ELSE ISNULL(@PesoPac, 0)
+                                END AS Peso,
+                                @TempPel AS TemperaturaHoy,
+                                @TempePel AS TemperamentoHoy;
+                            """
+                        : $"""
+                            DECLARE @PesoMed DECIMAL(10,2) = NULL;
+                            DECLARE @PesoPac DECIMAL(10,2) = NULL;
+                            SELECT TOP (1) @PesoMed = TRY_CONVERT(decimal(10,2), f.peso)
+                            FROM dbo.vt_fichamedica f WITH (NOLOCK)
+                            WHERE f.med_nhcl = @Nhcl AND f.med_orden IN ({AlcanceEmpresaClinica.Ordenes})
+                              AND TRY_CONVERT(decimal(10,2), f.peso) > 0
+                            ORDER BY f.med_fecha DESC, f.sec DESC;
+                            SELECT TOP (1) @PesoPac = CASE WHEN TRY_CONVERT(decimal(10,2), tue_peso) > 0 THEN TRY_CONVERT(decimal(10,2), tue_peso) ELSE NULL END
+                            FROM dbo.vt_pacientes WITH (NOLOCK)
+                            WHERE mas_nhcl = @Nhcl;
+                            SELECT COALESCE(@PesoMed, @PesoPac, 0) AS Peso, CAST(NULL AS decimal(5,2)) AS TemperaturaHoy, CAST(NULL AS varchar(30)) AS TemperamentoHoy;
+                            """;
+
+                    var refPeso = await _db.QueryFirstOrDefaultAsync<(decimal Peso, decimal? TemperaturaHoy, string? TemperamentoHoy)?>(
+                        pesoSql, new { Nhcl = nhcl, Hoy = DateTime.UtcNow.AddHours(-5).Date, UsuarioEmpresa = _session.IdUser });
+                    if (refPeso is { } rp)
+                    {
+                        if (rp.Peso > 0) dto.Peso = rp.Peso;
+                        if (previaMismoDia == null && rp.TemperaturaHoy is > 0)
+                            dto.Temperatura = rp.TemperaturaHoy.Value;
+                        if (previaMismoDia == null && !string.IsNullOrWhiteSpace(rp.TemperamentoHoy) &&
+                            (string.IsNullOrWhiteSpace(dto.Temperamento) || dto.Temperamento == "TRANQUILO"))
+                        {
+                            var tUp = rp.TemperamentoHoy.ToUpperInvariant();
+                            dto.Temperamento = tUp switch
+                            {
+                                var t when t.Contains("AGRESIV") => "AGRESIVO",
+                                var t when t.Contains("DEFENSIV") => "A LA DEFENSIVA",
+                                var t when t.Contains("TIMID") || t.Contains("TÍMID") => "NERVIOSO",
+                                _ => "TRANQUILO"
+                            };
+                            dto.ColorTriaje = dto.Temperamento switch
+                            {
+                                "AGRESIVO" => "imagenes/temperamento/rojo.png",
+                                "A LA DEFENSIVA" => "imagenes/temperamento/amarillo.png",
+                                "NERVIOSO" => "imagenes/temperamento/verde.png",
+                                _ => "imagenes/temperamento/blanco.png"
+                            };
+                        }
+                    }
+                }
             }
 
             dto.IndicacionesGeneralesReceta = await ObtenerIndicacionesGeneralesAsync(idOrden);
@@ -465,22 +546,44 @@ public class ConsultaExternaService : IConsultaExternaService
 
     public async Task<List<TriajeHistorialDto>> ObtenerHistorialTriajeAsync(int nhcl)
     {
+        var tieneTablaPel = await _db.ExecuteScalarAsync<int>(
+            "SELECT CASE WHEN OBJECT_ID('dbo.vt_peluqueria_orden', 'U') IS NOT NULL THEN 1 ELSE 0 END") == 1;
+
+        var unionPel = tieneTablaPel
+            ? $"""
+              UNION ALL
+              SELECT 0 AS Orden, po.FechaActualizacion AS Fecha,
+                  CONCAT(ISNULL(NULLIF(RTRIM(up.user_nombre), ''), 'Peluquería'), ' (Peluquería)') AS RegistradoPor,
+                  po.Peso AS Peso, po.Temperatura AS Temperatura, CAST(NULL AS int) AS FrecuenciaCardiaca,
+                  CAST(0 AS bit) AS PuedeEditar
+              FROM dbo.vt_peluqueria_orden po WITH (NOLOCK)
+              LEFT JOIN dbo.vt_usuarios up WITH (NOLOCK) ON up.user_numero = COALESCE(po.IdUsuarioInicio, po.IdResponsableAsignado, po.IdUsuarioCreo)
+              WHERE po.Nhcl = @Nhcl
+                AND po.IdEmpresa IN ({AlcanceEmpresaClinica.Empresa})
+                AND po.Estado <> 'CANCELADO'
+                AND (ISNULL(po.Peso, 0) > 0 OR ISNULL(po.Temperatura, 0) > 0)
+              """
+            : string.Empty;
+
         return (await _db.QueryAsync<TriajeHistorialDto>($"""
-            SELECT f.med_orden AS Orden, COALESCE(marca.Fecha, f.med_fecha) AS Fecha,
-                RTRIM(ISNULL(u.user_nombre, '')) AS RegistradoPor,
-                f.peso AS Peso, f.temperatura AS Temperatura, f.frecuenciacardiaca AS FrecuenciaCardiaca,
-                CASE WHEN NULLIF(LTRIM(RTRIM(CONVERT(nvarchar(max), f.med_anamnesis))), '') IS NULL
-                    AND (@EsAdmin = 1 OR ISNULL(o.ordenAten_estado, 'A') <> 'T')
-                    THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END AS PuedeEditar
-            FROM vt_fichamedica f
-            LEFT JOIN vt_ordenAtencion o ON o.ordenAten_id = f.med_orden AND o.ordenAten_nhcl = f.med_nhcl
-            {MarcaRegistroTriaje}
-            LEFT JOIN vt_usuarios u ON u.user_numero = COALESCE(marca.Usuario, f.med_iduser)
-            WHERE f.med_nhcl = @Nhcl AND f.med_orden > 0 AND {FiltroRegistroTriaje}
-                AND f.med_orden IN ({AlcanceEmpresaClinica.Ordenes})
-                AND f.sec = (SELECT MAX(actual.sec) FROM vt_fichamedica actual
-                    WHERE actual.med_nhcl = f.med_nhcl AND actual.med_orden = f.med_orden)
-            ORDER BY Fecha DESC, Orden DESC
+            SELECT * FROM (
+                SELECT f.med_orden AS Orden, COALESCE(marca.Fecha, f.med_fecha) AS Fecha,
+                    RTRIM(ISNULL(u.user_nombre, '')) AS RegistradoPor,
+                    f.peso AS Peso, f.temperatura AS Temperatura, f.frecuenciacardiaca AS FrecuenciaCardiaca,
+                    CASE WHEN NULLIF(LTRIM(RTRIM(CONVERT(nvarchar(max), f.med_anamnesis))), '') IS NULL
+                        AND (@EsAdmin = 1 OR ISNULL(o.ordenAten_estado, 'A') <> 'T')
+                        THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END AS PuedeEditar
+                FROM vt_fichamedica f
+                LEFT JOIN vt_ordenAtencion o ON o.ordenAten_id = f.med_orden AND o.ordenAten_nhcl = f.med_nhcl
+                {MarcaRegistroTriaje}
+                LEFT JOIN vt_usuarios u ON u.user_numero = COALESCE(marca.Usuario, f.med_iduser)
+                WHERE f.med_nhcl = @Nhcl AND f.med_orden > 0 AND {FiltroRegistroTriaje}
+                    AND f.med_orden IN ({AlcanceEmpresaClinica.Ordenes})
+                    AND f.sec = (SELECT MAX(actual.sec) FROM vt_fichamedica actual
+                        WHERE actual.med_nhcl = f.med_nhcl AND actual.med_orden = f.med_orden)
+                {unionPel}
+            ) historial
+            ORDER BY historial.Fecha DESC, historial.Orden DESC
             """, new { Nhcl = nhcl, EsAdmin = _session.TipoUser == 1, UsuarioEmpresa = _session.IdUser })).ToList();
     }
 

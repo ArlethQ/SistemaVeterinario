@@ -4,6 +4,7 @@
 @inject IPeluqueriaService PeluqueriaSvc
 @inject SessionStateService Session
 @inject NavigationManager Nav
+@implements IDisposable
 
 <PageTitle>e-ForVets — Agenda de Peluquería</PageTitle>
 
@@ -12,10 +13,10 @@
     .pel-table { width: 100%; font-size: .81rem; margin-bottom: 0; }
     .pel-table thead th { font-size: .73rem; padding: .5rem .45rem; }
     .pel-table tbody td { padding: .48rem .45rem; vertical-align: middle; }
-    .pel-slot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(126px, 1fr)); gap: .5rem; max-height: 210px; overflow-y: auto; padding: .6rem; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; }
+    .pel-slot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: .45rem; padding: .6rem; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; }
     .pel-slot-btn {
-        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .14rem;
-        width: 100%; min-height: 54px; padding: .42rem .45rem; border-radius: 9px;
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .12rem;
+        width: 100%; min-height: 48px; padding: .36rem .4rem; border-radius: 9px;
         text-align: center; overflow: hidden; box-sizing: border-box;
         font-family: inherit; transition: .14s ease; cursor: pointer;
     }
@@ -44,16 +45,66 @@
         background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46;
         border-radius: 999px; padding: .18rem .6rem; font-size: .72rem; font-weight: 700;
     }
-    .pel-pac-list { max-height: 155px; overflow-y: auto; border: 1px solid #dbe4ee; border-radius: 10px; background: #fff; }
+    .pel-pac-list { max-height: 195px; overflow-y: auto; border: 1px solid #dbe4ee; border-radius: 10px; background: #fff; }
     .pel-pac-item {
-        display: flex; align-items: center; justify-content: space-between; gap: .75rem;
-        width: 100%; padding: .48rem .75rem; border: 0; border-bottom: 1px solid #f1f5f9;
+        display: flex; align-items: center; justify-content: space-between; gap: .65rem;
+        width: 100%; padding: .5rem .72rem; border: 0; border-bottom: 1px solid #f1f5f9;
         border-left: 3px solid transparent; background: #fff; color: #1e293b; text-align: left;
         font-size: .79rem; cursor: pointer; transition: .1s ease;
     }
     .pel-pac-item:last-child { border-bottom: 0; }
     .pel-pac-item:hover { background: #f8fafc; }
     .pel-pac-item.selected { background: #eff6ff; border-left-color: #0875c9; color: #083b66; }
+    .pel-modal-head-ico {
+        width: 36px; height: 36px; border-radius: 10px;
+        background: rgba(255, 255, 255, .18); border: 1px solid rgba(255, 255, 255, .28);
+        display: inline-flex; align-items: center; justify-content: center;
+        font-size: 1.05rem; color: #ffffff; flex-shrink: 0;
+    }
+    .pel-search-wrap { position: relative; }
+    .pel-search-wrap .pel-search-ico {
+        position: absolute; left: .7rem; top: 50%; transform: translateY(-50%);
+        color: #64748b; font-size: .85rem; pointer-events: none;
+    }
+    .pel-search-wrap input {
+        padding-left: 2.1rem; padding-right: 2rem;
+        border-radius: 10px; border: 1px solid #cbd5e1; background: #f8fafc;
+        transition: border-color .14s ease, box-shadow .14s ease, background .14s ease;
+    }
+    .pel-search-wrap input:focus {
+        background: #ffffff; border-color: #0875c9;
+        box-shadow: 0 0 0 3px rgba(8, 117, 201, .14);
+    }
+    .pel-search-clear {
+        position: absolute; right: .45rem; top: 50%; transform: translateY(-50%);
+        width: 22px; height: 22px; border: 0; border-radius: 999px;
+        background: #e2e8f0; color: #475569; padding: 0;
+        display: inline-flex; align-items: center; justify-content: center;
+        font-size: .88rem; line-height: 1; cursor: pointer; transition: .12s ease;
+    }
+    .pel-search-clear:hover { background: #cbd5e1; color: #0f172a; }
+    .pel-pac-avatar {
+        width: 34px; height: 34px; border-radius: 999px; flex-shrink: 0;
+        display: inline-flex; align-items: center; justify-content: center;
+        font-size: .73rem; font-weight: 800; letter-spacing: .02em;
+        background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd;
+    }
+    .pel-pac-item.selected .pel-pac-avatar {
+        background: #0875c9; color: #ffffff; border-color: #0875c9;
+    }
+    .pel-pac-pill {
+        display: inline-flex; align-items: center; font-size: .66rem; font-weight: 600;
+        padding: .1rem .45rem; border-radius: 999px;
+        background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; white-space: nowrap;
+    }
+    .pel-pac-item.selected .pel-pac-pill {
+        background: #dbeafe; color: #1e40af; border-color: #bfdbfe;
+    }
+    .pel-pac-check {
+        display: inline-flex; align-items: center; gap: .25rem; flex-shrink: 0;
+        background: #0875c9; color: #ffffff; border-radius: 999px;
+        padding: .16rem .5rem; font-size: .68rem; font-weight: 700;
+    }
     .pel-legend { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; font-size: .7rem; color: #475569; }
     .pel-legend-item { display: inline-flex; align-items: center; gap: .3rem; }
     .pel-dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
@@ -268,9 +319,15 @@
     <div class="modal fade show d-block" tabindex="-1" style="z-index:1060;">
         <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable" @onclick:stopPropagation="true">
             <div class="modal-content border-0 shadow-lg" style="border-radius:14px;">
-                <div class="modal-header text-white py-2 px-3" style="background: linear-gradient(110deg, #082868, #0878b8 75%); border-radius:14px 14px 0 0;">
-                    <h5 class="modal-title fs-6 fw-bold mb-0"><i class="bi bi-calendar-plus me-2"></i>Nueva cita de peluquería</h5>
-                    <button type="button" class="btn-close btn-close-white" @onclick="() => _mostrarModal = false"></button>
+                <div class="modal-header text-white py-2 px-3 align-items-center" style="background: linear-gradient(110deg, #082868, #0878b8 75%); border-radius:14px 14px 0 0;">
+                    <div class="d-flex align-items-center gap-2 min-w-0">
+                        <span class="pel-modal-head-ico"><i class="bi bi-calendar-plus"></i></span>
+                        <div class="min-w-0">
+                            <h5 class="modal-title fs-6 fw-bold mb-0">Nueva cita de peluquería</h5>
+                            <div class="text-white-50 text-truncate" style="font-size:.73rem;">Reserva un turno validando citas médicas, cirugías y misma mascota.</div>
+                        </div>
+                    </div>
+                    <button type="button" class="btn-close btn-close-white flex-shrink-0" @onclick="() => _mostrarModal = false"></button>
                 </div>
                 <div class="modal-body p-3 d-flex flex-column gap-3" style="background:#f8fafc;">
                     @if (!string.IsNullOrWhiteSpace(_errorModal))
@@ -299,32 +356,54 @@
                                 <span class="text-muted" style="font-size:.73rem;">Obligatorio</span>
                             }
                         </div>
-                        <div class="input-group input-group-sm mb-2">
-                            <input type="text" class="form-control" placeholder="Buscar por mascota, tutor o cédula..."
-                                   @bind="_buscarPac" @bind:event="oninput" @onkeyup="OnBuscarPacienteKeyAsync" />
-                            <button type="button" class="btn btn-outline-primary" @onclick="BuscarPacientesModalAsync">
-                                <i class="bi bi-search me-1"></i>Buscar
-                            </button>
+                        <div class="pel-search-wrap mb-2">
+                            <i class="bi bi-search pel-search-ico"></i>
+                            <input type="text" class="form-control form-control-sm"
+                                   placeholder="Escribe nombre de mascota, tutor o cédula..."
+                                   value="@_buscarPac" @oninput="OnBuscarPacienteEnVivoAsync" />
+                            @if (!string.IsNullOrEmpty(_buscarPac))
+                            {
+                                <button type="button" class="pel-search-clear" title="Limpiar búsqueda" @onclick="LimpiarBuscarPacModalAsync">×</button>
+                            }
                         </div>
                         <div class="pel-pac-list">
                             @if (_pacientesModal.Count == 0)
                             {
-                                <div class="p-3 text-center text-muted small">No se encontraron mascotas con ese filtro.</div>
+                                <div class="p-3 text-center text-muted small">
+                                    <i class="bi bi-search d-block fs-5 mb-1 opacity-50"></i>
+                                    No se encontraron mascotas con ese filtro.
+                                </div>
                             }
                             else
                             {
                                 @foreach (var pac in _pacientesModal)
                                 {
                                     var activoPac = _nueva.Nhcl == pac.Nhcl;
+                                    var detalleRaza = string.Join(" · ", new[] { pac.Especie, pac.Raza }.Where(x => !string.IsNullOrWhiteSpace(x)));
                                     <button type="button" class="pel-pac-item @(activoPac ? "selected" : "")"
                                             @onclick="() => SeleccionarPacienteAsync(pac)">
-                                        <span class="text-truncate">
-                                            <strong>@pac.MascotaNombre</strong>
-                                            <span class="text-muted"> · @pac.ClienteNombre (@pac.ClienteIdentificacion)</span>
+                                        <span class="d-flex align-items-center gap-2 min-w-0 flex-grow-1">
+                                            <span class="pel-pac-avatar">@ObtenerIniciales(pac.MascotaNombre)</span>
+                                            <span class="d-flex flex-column min-w-0">
+                                                <span class="d-flex flex-wrap align-items-center gap-1">
+                                                    <strong class="text-truncate">@pac.MascotaNombre</strong>
+                                                    @if (!string.IsNullOrWhiteSpace(detalleRaza))
+                                                    {
+                                                        <span class="pel-pac-pill">@detalleRaza</span>
+                                                    }
+                                                </span>
+                                                <span class="text-muted text-truncate" style="font-size:.72rem;">
+                                                    <i class="bi bi-person me-1"></i>@pac.ClienteNombre
+                                                    @if (!string.IsNullOrWhiteSpace(pac.ClienteIdentificacion))
+                                                    {
+                                                        <span> · @pac.ClienteIdentificacion</span>
+                                                    }
+                                                </span>
+                                            </span>
                                         </span>
                                         @if (activoPac)
                                         {
-                                            <i class="bi bi-check-circle-fill text-primary flex-shrink-0"></i>
+                                            <span class="pel-pac-check"><i class="bi bi-check-lg"></i>Elegida</span>
                                         }
                                     </button>
                                 }
@@ -581,6 +660,8 @@
     private string _filtroServModal = "";
     private string _subcatServModal = "";
     private List<PeluqueriaPacienteBusquedaDto> _pacientesModal = [];
+    private PeluqueriaPacienteBusquedaDto? _pacienteSeleccionadoCache;
+    private CancellationTokenSource? _ctsBuscarPac;
     private List<PeluqueriaSlotDto> _slots = [];
     private HashSet<int> _serviciosSeleccionados = [];
 
@@ -600,14 +681,51 @@
         _servicios.Where(s => _serviciosSeleccionados.Contains(s.CodigoProducto)).ToList();
 
     private PeluqueriaPacienteBusquedaDto? PacienteSeleccionadoModal =>
-        _nueva.Nhcl > 0 ? _pacientesModal.FirstOrDefault(p => p.Nhcl == _nueva.Nhcl) : null;
+        _nueva.Nhcl > 0
+            ? (_pacienteSeleccionadoCache?.Nhcl == _nueva.Nhcl ? _pacienteSeleccionadoCache : _pacientesModal.FirstOrDefault(p => p.Nhcl == _nueva.Nhcl))
+            : null;
 
     private PeluqueriaSlotDto? SlotSeleccionadoModal =>
         !string.IsNullOrWhiteSpace(_nueva.HoraInicio) ? _slots.FirstOrDefault(s => s.HoraInicio == _nueva.HoraInicio) : null;
 
-    private async Task OnBuscarPacienteKeyAsync(KeyboardEventArgs e)
+    private async Task LimpiarBuscarPacModalAsync()
     {
-        if (e.Key == "Enter") await BuscarPacientesModalAsync();
+        _buscarPac = "";
+        _ctsBuscarPac?.Cancel();
+        _ctsBuscarPac?.Dispose();
+        _ctsBuscarPac = null;
+        _pacientesModal = await PeluqueriaSvc.BuscarPacientesAsync("");
+    }
+
+    private static string ObtenerIniciales(string? nombre)
+    {
+        if (string.IsNullOrWhiteSpace(nombre)) return "M";
+        var partes = nombre.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (partes.Length == 1) return partes[0][..Math.Min(2, partes[0].Length)].ToUpperInvariant();
+        return $"{char.ToUpperInvariant(partes[0][0])}{char.ToUpperInvariant(partes[1][0])}";
+    }
+
+    private async Task OnBuscarPacienteEnVivoAsync(ChangeEventArgs e)
+    {
+        _buscarPac = e.Value?.ToString() ?? "";
+        _ctsBuscarPac?.Cancel();
+        _ctsBuscarPac?.Dispose();
+        var cts = new CancellationTokenSource();
+        _ctsBuscarPac = cts;
+        try
+        {
+            await Task.Delay(180, cts.Token);
+            var res = await PeluqueriaSvc.BuscarPacientesAsync(_buscarPac);
+            if (!cts.Token.IsCancellationRequested)
+                _pacientesModal = res;
+        }
+        catch (TaskCanceledException) { }
+    }
+
+    public void Dispose()
+    {
+        _ctsBuscarPac?.Cancel();
+        _ctsBuscarPac?.Dispose();
     }
 
     private bool TieneAcceso => Permisos.Permite("peluqueria/citas") || Permisos.Permite("peluqueria");
@@ -648,6 +766,8 @@
     private async Task AbrirModalNuevaCitaAsync()
     {
         _errorModal = null;
+        _buscarPac = "";
+        _pacienteSeleccionadoCache = null;
         _serviciosSeleccionados.Clear();
         _filtroServModal = "";
         _subcatServModal = "";
@@ -661,11 +781,10 @@
         await CargarSlotsAsync();
     }
 
-    private async Task BuscarPacientesModalAsync() => _pacientesModal = await PeluqueriaSvc.BuscarPacientesAsync(_buscarPac);
-
     private async Task SeleccionarPacienteAsync(PeluqueriaPacienteBusquedaDto pac)
     {
         _nueva.Nhcl = pac.Nhcl;
+        _pacienteSeleccionadoCache = pac;
         await CargarSlotsAsync();
     }
 

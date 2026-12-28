@@ -71,6 +71,57 @@
         overflow-x: auto;
     }
 
+    .rti-kpi-click {
+        cursor: pointer;
+        transition: transform .14s ease, box-shadow .14s ease;
+    }
+
+    .rti-kpi-click:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 .45rem 1rem rgba(15, 23, 42, .1) !important;
+    }
+
+    .rti-tabs-shell {
+        background: #fff;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        padding: .35rem;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+    }
+
+    .rti-tab-btn {
+        border: 0 !important;
+        border-radius: 8px;
+        font-size: .8rem;
+        padding: .38rem .75rem;
+        transition: background-color .14s ease, color .14s ease, box-shadow .14s ease;
+    }
+
+    .rti-tab-btn.active {
+        box-shadow: 0 2px 6px rgba(13, 110, 253, .22);
+    }
+
+    .rti-progress-stack {
+        display: flex;
+        height: 7px;
+        border-radius: 999px;
+        overflow: hidden;
+        background: #e9ecef;
+        min-width: 96px;
+    }
+
+    .rti-seg-espera { background: #f59e0b; }
+    .rti-seg-prep { background: #0d6efd; }
+    .rti-seg-serv { background: #06b6d4; }
+
+    .rti-legend-dot {
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        margin-right: 4px;
+    }
+
     @@media (max-width: 991.98px) {
         .rti-table-wrap {
             overflow-x: auto;
@@ -85,8 +136,9 @@
             <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => AplicarRangoRapidoAsync(0)" disabled="@_cargando">Hoy</button>
             <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => AplicarRangoRapidoAsync(6)" disabled="@_cargando">Últimos 7 días</button>
             <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="AplicarMesActualAsync" disabled="@_cargando">Mes actual</button>
-            <button type="button" class="btn btn-sm btn-success" @onclick="ExportarCsvAsync" disabled="@(_cargando || OrdenesFiltradas.Count == 0)">
-                <i class="bi bi-file-earmark-excel me-1"></i>Exportar CSV
+            <button type="button" class="btn btn-sm btn-success" @onclick="ExportarCsvAsync"
+                    disabled="@(_cargando || (_tab == "peluqueria" ? PeluqueriaOrdenesFiltradas.Count == 0 : OrdenesFiltradas.Count == 0))">
+                <i class="bi bi-file-earmark-excel me-1"></i>@(_tab == "peluqueria" ? "CSV Peluquería" : "Exportar CSV")
             </button>
             @if (_tab == "profesionales")
             {
@@ -155,44 +207,54 @@
     }
 
     <!-- TARJETAS KPI -->
-    <div class="row g-3 mb-3">
-        <div class="col-6 col-lg-3">
-            <div class="card app-kpi blue h-100">
+    <div class="row row-cols-2 row-cols-md-3 row-cols-xl-5 g-2 mb-3">
+        <div class="col">
+            <div class="card app-kpi blue h-100 rti-kpi-click" role="button" tabindex="0" @onclick='() => IrAPestana("ordenes")' title="Ver detalle por orden">
                 <i class="bi bi-clipboard2-pulse app-kpi-icon" aria-hidden="true"></i>
                 <div class="card-body py-2 px-3">
-                    <div class="text-uppercase text-muted fw-bold" style="font-size: .7rem;">Órdenes analizadas</div>
+                    <div class="text-uppercase text-muted fw-bold" style="font-size: .68rem;">Órdenes analizadas</div>
                     <h3 class="mb-0 fw-bold text-primary mt-1">@_datos.TotalOrdenes</h3>
-                    <small class="text-muted">@_datos.OrdenesFinalizadas finalizadas · @_datos.OrdenesEnCurso en curso · @_datos.TotalProcedimientos proc.</small>
+                    <small class="text-muted">@_datos.OrdenesFinalizadas fin. · @_datos.OrdenesEnCurso curso · @_datos.TotalProcedimientos proc.</small>
                 </div>
             </div>
         </div>
-        <div class="col-6 col-lg-3">
-            <div class="card app-kpi teal h-100">
+        <div class="col">
+            <div class="card app-kpi teal h-100 rti-kpi-click" role="button" tabindex="0" @onclick='() => IrAPestana("profesionales", "anamnesis")' title="Ver tiempos de anamnesis">
                 <i class="bi bi-person-check app-kpi-icon" aria-hidden="true"></i>
                 <div class="card-body py-2 px-3">
-                    <div class="text-uppercase text-muted fw-bold" style="font-size: .7rem;">Prom. Anamnesis propia</div>
+                    <div class="text-uppercase text-muted fw-bold" style="font-size: .68rem;">Prom. Anamnesis propia</div>
                     <h3 class="mb-0 fw-bold text-info-emphasis mt-1">@FormatearDuracion(_datos.PromedioGlobalAnamnesisPropia)</h3>
-                    <small class="text-muted">Mediana: <strong>@FormatearDuracion(_datos.MedianaGlobalAnamnesisPropia)</strong> (desde apertura)</small>
+                    <small class="text-muted">Mediana: <strong>@FormatearDuracion(_datos.MedianaGlobalAnamnesisPropia)</strong></small>
                 </div>
             </div>
         </div>
-        <div class="col-6 col-lg-3">
-            <div class="card app-kpi amber h-100">
+        <div class="col">
+            <div class="card app-kpi amber h-100 rti-kpi-click" role="button" tabindex="0" @onclick='() => IrAPestana("profesionales", "cirugias")' title="Ver cirugías individuales">
                 <i class="bi bi-heart-pulse app-kpi-icon" aria-hidden="true"></i>
                 <div class="card-body py-2 px-3">
-                    <div class="text-uppercase text-muted fw-bold" style="font-size: .7rem;">Cirugías individuales</div>
+                    <div class="text-uppercase text-muted fw-bold" style="font-size: .68rem;">Cirugías individuales</div>
                     <h3 class="mb-0 fw-bold text-warning-emphasis mt-1">@_datos.TotalCirugiasIndividuales</h3>
-                    <small class="text-muted">Promedio real: <strong>@FormatearDuracion(_datos.PromedioGlobalCirugia)</strong></small>
+                    <small class="text-muted">Prom.: <strong>@FormatearDuracion(_datos.PromedioGlobalCirugia)</strong></small>
                 </div>
             </div>
         </div>
-        <div class="col-6 col-lg-3">
-            <div class="card app-kpi green h-100">
+        <div class="col">
+            <div class="card app-kpi green h-100 rti-kpi-click" role="button" tabindex="0" @onclick='() => IrAPestana("profesionales", "intervenciones")' title="Ver intervenciones y auditoría">
                 <i class="bi bi-shield-exclamation app-kpi-icon" aria-hidden="true"></i>
                 <div class="card-body py-2 px-3">
-                    <div class="text-uppercase text-muted fw-bold" style="font-size: .7rem;">Auditoría (3ros / Espera)</div>
+                    <div class="text-uppercase text-muted fw-bold" style="font-size: .68rem;">Auditoría (3ros / Esp.)</div>
                     <h3 class="mb-0 fw-bold @(_datos.TotalIntervencionesTerceros > 0 ? "text-warning-emphasis" : "text-success") mt-1">@_datos.TotalIntervencionesTerceros</h3>
-                    <small class="text-muted">@_datos.TotalDevolucionesAEspera devolución(es) a espera registradas</small>
+                    <small class="text-muted">@_datos.TotalDevolucionesAEspera dev. a espera</small>
+                </div>
+            </div>
+        </div>
+        <div class="col col-12 col-md-4 col-xl">
+            <div class="card app-kpi blue h-100 rti-kpi-click" style="border-left-color: #06b6d4;" role="button" tabindex="0" @onclick='() => IrAPestana("peluqueria")' title="Ver tiempos de peluquería">
+                <i class="bi bi-scissors app-kpi-icon" aria-hidden="true"></i>
+                <div class="card-body py-2 px-3">
+                    <div class="text-uppercase text-muted fw-bold" style="font-size: .68rem;">Peluquería</div>
+                    <h3 class="mb-0 fw-bold mt-1" style="color: #0e7490;">@_datos.OrdenesPeluqueria.Count</h3>
+                    <small class="text-muted">Prom. total: <strong>@FormatearDuracion(_datos.PromedioTotalPeluqueria)</strong></small>
                 </div>
             </div>
         </div>
@@ -200,33 +262,50 @@
 
     <!-- PESTAÑAS PRINCIPALES -->
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-        <div class="d-flex flex-wrap gap-2">
-            <button type="button" class="btn btn-sm @(_tab == "etapas" ? "btn-primary fw-bold" : "btn-outline-secondary bg-white")"
-                    @onclick='() => _tab = "etapas"'>
-                <i class="bi bi-bar-chart-steps me-1"></i>Tiempos por sección (@_datos.ResumenEtapas.Count)
+        <div class="d-flex flex-wrap gap-1 rti-tabs-shell">
+            <button type="button" class="btn btn-sm rti-tab-btn @(_tab == "etapas" ? "btn-primary fw-bold active" : "btn-light text-secondary")"
+                    @onclick='() => IrAPestana("etapas")'>
+                <i class="bi bi-bar-chart-steps me-1"></i>Tiempos por sección <span class="badge @(_tab == "etapas" ? "bg-white text-primary" : "bg-secondary-subtle text-dark") ms-1">@_datos.ResumenEtapas.Count</span>
             </button>
-            <button type="button" class="btn btn-sm @(_tab == "profesionales" ? "btn-primary fw-bold" : "btn-outline-secondary bg-white")"
-                    @onclick='() => _tab = "profesionales"'>
-                <i class="bi bi-people me-1"></i>Rendimiento médico y auditoría (@_datos.RendimientoMedicos.Count)
+            <button type="button" class="btn btn-sm rti-tab-btn @(_tab == "profesionales" ? "btn-primary fw-bold active" : "btn-light text-secondary")"
+                    @onclick='() => IrAPestana("profesionales")'>
+                <i class="bi bi-people me-1"></i>Rendimiento médico <span class="badge @(_tab == "profesionales" ? "bg-white text-primary" : "bg-secondary-subtle text-dark") ms-1">@_datos.RendimientoMedicos.Count</span>
             </button>
-            <button type="button" class="btn btn-sm @(_tab == "ordenes" ? "btn-primary fw-bold" : "btn-outline-secondary bg-white")"
-                    @onclick='() => _tab = "ordenes"'>
-                <i class="bi bi-list-ul me-1"></i>Detalle por orden (@OrdenesFiltradas.Count)
+            <button type="button" class="btn btn-sm rti-tab-btn @(_tab == "ordenes" ? "btn-primary fw-bold active" : "btn-light text-secondary")"
+                    @onclick='() => IrAPestana("ordenes")'>
+                <i class="bi bi-list-ul me-1"></i>Detalle por orden <span class="badge @(_tab == "ordenes" ? "bg-white text-primary" : "bg-secondary-subtle text-dark") ms-1">@OrdenesFiltradas.Count</span>
             </button>
-            <button type="button" class="btn btn-sm @(_tab == "peluqueria" ? "btn-primary fw-bold" : "btn-outline-secondary bg-white")"
-                    @onclick='() => _tab = "peluqueria"'>
-                <i class="bi bi-scissors me-1"></i>Peluquería (@_datos.OrdenesPeluqueria.Count)
+            <button type="button" class="btn btn-sm rti-tab-btn @(_tab == "peluqueria" ? "btn-primary fw-bold active" : "btn-light text-secondary")"
+                    @onclick='() => IrAPestana("peluqueria")'>
+                <i class="bi bi-scissors me-1"></i>Peluquería <span class="badge @(_tab == "peluqueria" ? "bg-white text-primary" : "bg-secondary-subtle text-dark") ms-1">@PeluqueriaOrdenesFiltradas.Count</span>
             </button>
         </div>
 
         @if (_tab == "ordenes")
         {
             <div class="d-flex gap-2 align-items-center">
-                <select class="form-select form-select-sm" style="width: auto;" @bind="_filtroEstado">
+                <select class="form-select form-select-sm" style="width: auto;" value="@_filtroEstado" @onchange="CambiarFiltroEstadoOrdenes">
                     <option value="TODAS">Todas las órdenes</option>
                     <option value="CURSO">Solo en curso</option>
                     <option value="FINALIZADA">Solo finalizadas</option>
                     <option value="INTERVENIDA">Solo intervenidas por 3ros/Admins</option>
+                </select>
+            </div>
+        }
+        else if (_tab == "peluqueria")
+        {
+            <div class="d-flex flex-wrap gap-2 align-items-center">
+                <select class="form-select form-select-sm" style="width: auto;" value="@_filtroEstadoPeluqueria" @onchange="CambiarFiltroEstadoPeluqueria">
+                    <option value="TODAS">Todas</option>
+                    <option value="CURSO">En curso</option>
+                    <option value="FINALIZADA">Listo / Entregado</option>
+                    <option value="FACTURADAS">Facturadas</option>
+                    <option value="PENDIENTE_FACTURA">Sin facturar</option>
+                </select>
+                <select class="form-select form-select-sm" style="width: auto;" value="@_ordenPeluqueria" @onchange="CambiarOrdenPeluqueria">
+                    <option value="RECIENTES">Más recientes</option>
+                    <option value="DEMORA">Mayor demora</option>
+                    <option value="VALOR">Mayor valor</option>
                 </select>
             </div>
         }
@@ -844,7 +923,7 @@
                         }
                         else
                         {
-                            @foreach (var o in OrdenesFiltradas)
+                            @foreach (var o in OrdenesPaginadas)
                             {
                                 <tr style="cursor: pointer;" @onclick="() => AbrirDetalleOrden(o)">
                                     <td class="ps-2">
@@ -910,37 +989,68 @@
                     </tbody>
                 </table>
             </div>
+            @if (TotalPaginasOrdenes > 1)
+            {
+                <div class="card-footer bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 px-3">
+                    <button type="button" class="btn btn-sm btn-outline-secondary"
+                            disabled="@(_paginaOrdenes <= 1)"
+                            @onclick="() => _paginaOrdenes = Math.Max(1, _paginaOrdenes - 1)">
+                        <i class="bi bi-chevron-left me-1"></i>Anterior
+                    </button>
+                    <small class="text-muted fw-semibold">Página @_paginaOrdenes de @TotalPaginasOrdenes (@OrdenesFiltradas.Count órdenes)</small>
+                    <button type="button" class="btn btn-sm btn-outline-secondary"
+                            disabled="@(_paginaOrdenes >= TotalPaginasOrdenes)"
+                            @onclick="() => _paginaOrdenes = Math.Min(TotalPaginasOrdenes, _paginaOrdenes + 1)">
+                        Siguiente<i class="bi bi-chevron-right ms-1"></i>
+                    </button>
+                </div>
+            }
         </div>
     }
     @if (!_cargando && _tab == "peluqueria")
     {
+        var totalPeluqMonto = PeluqueriaOrdenesFiltradas.Sum(x => x.Total);
+        var facturadasPeluq = PeluqueriaOrdenesFiltradas.Count(x => x.Facturado);
         <div class="row g-2 mb-3">
-            <div class="col-6 col-md-3"><div class="card border-0 shadow-sm p-2 text-center"><div class="text-muted rti-sub">Espera promedio</div><div class="fw-bold fs-6 text-warning-emphasis">@FormatearDuracion(_datos.PromedioEsperaPeluqueria)</div></div></div>
-            <div class="col-6 col-md-3"><div class="card border-0 shadow-sm p-2 text-center"><div class="text-muted rti-sub">Preparación promedio</div><div class="fw-bold fs-6 text-primary">@FormatearDuracion(_datos.PromedioPreparacionPeluqueria)</div></div></div>
-            <div class="col-6 col-md-3"><div class="card border-0 shadow-sm p-2 text-center"><div class="text-muted rti-sub">En servicio promedio</div><div class="fw-bold fs-6 text-info-emphasis">@FormatearDuracion(_datos.PromedioServicioPeluqueria)</div></div></div>
-            <div class="col-6 col-md-3"><div class="card border-0 shadow-sm p-2 text-center"><div class="text-muted rti-sub">Atención total promedio</div><div class="fw-bold fs-6 text-success">@FormatearDuracion(_datos.PromedioTotalPeluqueria)</div></div></div>
+            <div class="col-6 col-lg-2"><div class="card border-0 shadow-sm p-2 text-center h-100"><div class="text-muted rti-sub"><span class="rti-legend-dot rti-seg-espera"></span>Espera prom.</div><div class="fw-bold fs-6 text-warning-emphasis">@FormatearDuracion(_datos.PromedioEsperaPeluqueria)</div></div></div>
+            <div class="col-6 col-lg-2"><div class="card border-0 shadow-sm p-2 text-center h-100"><div class="text-muted rti-sub"><span class="rti-legend-dot rti-seg-prep"></span>Preparación prom.</div><div class="fw-bold fs-6 text-primary">@FormatearDuracion(_datos.PromedioPreparacionPeluqueria)</div></div></div>
+            <div class="col-6 col-lg-2"><div class="card border-0 shadow-sm p-2 text-center h-100"><div class="text-muted rti-sub"><span class="rti-legend-dot rti-seg-serv"></span>En servicio prom.</div><div class="fw-bold fs-6 text-info-emphasis">@FormatearDuracion(_datos.PromedioServicioPeluqueria)</div></div></div>
+            <div class="col-6 col-lg-2"><div class="card border-0 shadow-sm p-2 text-center h-100"><div class="text-muted rti-sub">Total prom.</div><div class="fw-bold fs-6 text-success">@FormatearDuracion(_datos.PromedioTotalPeluqueria)</div></div></div>
+            <div class="col-6 col-lg-2"><div class="card border-0 shadow-sm p-2 text-center h-100"><div class="text-muted rti-sub">Facturadas</div><div class="fw-bold fs-6 text-dark">@facturadasPeluq / @PeluqueriaOrdenesFiltradas.Count</div></div></div>
+            <div class="col-6 col-lg-2"><div class="card border-0 shadow-sm p-2 text-center h-100 bg-dark text-white"><div class="rti-sub text-warning">Monto filtrado</div><div class="fw-bold fs-6">$@totalPeluqMonto.ToString("0.00")</div></div></div>
         </div>
 
         <div class="card shadow-sm border-0 rti-card mb-3">
-            <div class="card-header bg-white py-2 px-3 fw-bold small">Rendimiento por peluquero / responsable (@_datos.RendimientoPeluqueria.Count)</div>
+            <div class="card-header bg-white py-2 px-3 fw-bold small d-flex justify-content-between align-items-center">
+                <span><i class="bi bi-award me-1 text-primary"></i>Rendimiento por peluquero / responsable (@PeluqueriaRendimientoFiltrado.Count)</span>
+            </div>
             <div class="rti-table-wrap">
                 <table class="table table-hover align-middle rti-table">
                     <thead class="table-light"><tr><th class="ps-2">Profesional</th><th class="text-center">Órdenes</th><th class="text-center">Finalizadas</th><th class="text-center">Prom. total</th><th class="text-center">Dev. espera</th><th class="text-end pe-2">Monto</th></tr></thead>
                     <tbody>
-                        @if (_datos.RendimientoPeluqueria.Count == 0)
+                        @if (PeluqueriaRendimientoFiltrado.Count == 0)
                         {
-                            <tr><td colspan="6" class="text-center py-3 text-muted">Sin registros de peluquería en este rango.</td></tr>
+                            <tr><td colspan="6" class="text-center py-3 text-muted">Sin registros de peluquería que coincidan con el filtro.</td></tr>
                         }
                         else
                         {
-                            @foreach (var rp in _datos.RendimientoPeluqueria)
+                            @foreach (var rp in PeluqueriaRendimientoFiltrado)
                             {
                                 <tr>
                                     <td class="ps-2 fw-semibold">@rp.Profesional</td>
                                     <td class="text-center">@rp.Ordenes</td>
                                     <td class="text-center">@rp.Finalizadas</td>
                                     <td class="text-center fw-bold text-primary">@FormatearDuracion(rp.PromedioTotal)</td>
-                                    <td class="text-center">@rp.VecesDevuelta</td>
+                                    <td class="text-center">
+                                        @if (rp.VecesDevuelta > 0)
+                                        {
+                                            <span class="badge rti-badge-sm bg-danger-subtle text-danger border border-danger-subtle">@rp.VecesDevuelta</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">0</span>
+                                        }
+                                    </td>
                                     <td class="text-end pe-2 fw-bold">$@rp.MontoTotal.ToString("0.00")</td>
                                 </tr>
                             }
@@ -951,28 +1061,103 @@
         </div>
 
         <div class="card shadow-sm border-0 rti-card">
-            <div class="card-header bg-white py-2 px-3 fw-bold small">Órdenes de Peluquería (@_datos.OrdenesPeluqueria.Count)</div>
+            <div class="card-header bg-white py-2 px-3 fw-bold small d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <span><i class="bi bi-scissors me-1 text-info-emphasis"></i>Órdenes de Peluquería (@PeluqueriaOrdenesFiltradas.Count)</span>
+                <div class="d-flex flex-wrap gap-2 rti-sub text-muted fw-normal">
+                    <span><span class="rti-legend-dot rti-seg-espera"></span>Espera</span>
+                    <span><span class="rti-legend-dot rti-seg-prep"></span>Preparación</span>
+                    <span><span class="rti-legend-dot rti-seg-serv"></span>En servicio</span>
+                </div>
+            </div>
             <div class="rti-table-wrap">
                 <table class="table table-hover align-middle rti-table">
-                    <thead class="table-light"><tr><th class="ps-2">Folio</th><th>Mascota / Tutor</th><th>Responsable</th><th class="text-center">Espera</th><th class="text-center">Preparación</th><th class="text-center">En servicio</th><th class="text-center">Total</th><th class="text-center">Estado</th><th class="text-end pe-2">Valor</th></tr></thead>
+                    <thead class="table-light">
+                        <tr>
+                            <th class="ps-2">Folio</th>
+                            <th>Mascota / Tutor</th>
+                            <th>Responsable</th>
+                            <th class="text-center">Espera</th>
+                            <th class="text-center">Prep.</th>
+                            <th class="text-center">Servicio</th>
+                            <th class="text-center">Distribución</th>
+                            <th class="text-center">Total</th>
+                            <th class="text-center">Estado / Pago</th>
+                            <th class="text-end pe-2">Valor</th>
+                        </tr>
+                    </thead>
                     <tbody>
-                        @foreach (var op in _datos.OrdenesPeluqueria)
+                        @if (PeluqueriaOrdenesFiltradas.Count == 0)
                         {
-                            <tr>
-                                <td class="ps-2 fw-bold text-primary">@op.FolioTexto<div class="rti-sub text-muted">@op.FechaCreacion.ToString("dd/MM HH:mm")</div></td>
-                                <td><div class="fw-semibold">@op.Mascota</div><div class="rti-sub text-muted">@op.Propietario · @op.Localidad</div></td>
-                                <td>@op.Responsable</td>
-                                <td class="text-center">@FormatearDuracion(op.TiempoEspera)</td>
-                                <td class="text-center">@FormatearDuracion(op.TiempoPreparacion)</td>
-                                <td class="text-center">@FormatearDuracion(op.TiempoEnServicio)</td>
-                                <td class="text-center fw-bold text-primary">@FormatearDuracion(op.TiempoTotal)</td>
-                                <td class="text-center"><span class="badge rti-badge-sm bg-light text-dark border">@PeluqueriaService.EtiquetaEstadoOrden(op.Estado)</span></td>
-                                <td class="text-end pe-2 fw-bold">$@op.Total.ToString("0.00")</td>
-                            </tr>
+                            <tr><td colspan="10" class="text-center py-4 text-muted">No hay órdenes de peluquería que coincidan con el filtro.</td></tr>
+                        }
+                        else
+                        {
+                            @foreach (var op in PeluqueriaOrdenesPaginadas)
+                            {
+                                var sumaSeg = Math.Max(1.0, op.TiempoEspera.TotalSeconds + op.TiempoPreparacion.TotalSeconds + op.TiempoEnServicio.TotalSeconds);
+                                var pctEsp = op.TiempoEspera.TotalSeconds * 100.0 / sumaSeg;
+                                var pctPrep = op.TiempoPreparacion.TotalSeconds * 100.0 / sumaSeg;
+                                var pctServ = op.TiempoEnServicio.TotalSeconds * 100.0 / sumaSeg;
+                                <tr>
+                                    <td class="ps-2 fw-bold text-primary">
+                                        @op.FolioTexto
+                                        <div class="rti-sub text-muted fw-normal">@op.FechaCreacion.ToString("dd/MM HH:mm")</div>
+                                    </td>
+                                    <td>
+                                        <div class="fw-semibold">@op.Mascota</div>
+                                        <div class="rti-sub text-muted">@op.Propietario · @op.Localidad</div>
+                                    </td>
+                                    <td>
+                                        <div>@op.Responsable</div>
+                                        @if (op.VecesDevuelta > 0)
+                                        {
+                                            <span class="badge rti-badge-sm bg-danger-subtle text-danger border border-danger-subtle">@op.VecesDevuelta dev.</span>
+                                        }
+                                    </td>
+                                    <td class="text-center">@FormatearDuracion(op.TiempoEspera)</td>
+                                    <td class="text-center">@FormatearDuracion(op.TiempoPreparacion)</td>
+                                    <td class="text-center">@FormatearDuracion(op.TiempoEnServicio)</td>
+                                    <td class="text-center">
+                                        <div class="rti-progress-stack mx-auto" title="@($"Espera: {FormatearDuracion(op.TiempoEspera)} · Prep.: {FormatearDuracion(op.TiempoPreparacion)} · Servicio: {FormatearDuracion(op.TiempoEnServicio)}")">
+                                            <div class="rti-seg-espera" style="width:@pctEsp.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)%"></div>
+                                            <div class="rti-seg-prep" style="width:@pctPrep.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)%"></div>
+                                            <div class="rti-seg-serv" style="width:@pctServ.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)%"></div>
+                                        </div>
+                                    </td>
+                                    <td class="text-center fw-bold text-primary">@FormatearDuracion(op.TiempoTotal)</td>
+                                    <td class="text-center">
+                                        <span class="badge rti-badge-sm @(op.Estado is "LISTO_RETIRO" or "ENTREGADO" ? "bg-success-subtle text-success-emphasis border border-success-subtle" : "bg-light text-dark border")">
+                                            @PeluqueriaService.EtiquetaEstadoOrden(op.Estado)
+                                        </span>
+                                        <div class="mt-1">
+                                            <span class="badge rti-badge-sm @(op.Facturado ? "bg-primary-subtle text-primary border" : "bg-warning-subtle text-warning-emphasis border")">
+                                                @(op.Facturado ? "Facturada" : "Sin facturar")
+                                            </span>
+                                        </div>
+                                    </td>
+                                    <td class="text-end pe-2 fw-bold">$@op.Total.ToString("0.00")</td>
+                                </tr>
+                            }
                         }
                     </tbody>
                 </table>
             </div>
+            @if (TotalPaginasPeluqueria > 1)
+            {
+                <div class="card-footer bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 px-3">
+                    <button type="button" class="btn btn-sm btn-outline-secondary"
+                            disabled="@(_paginaPeluqueria <= 1)"
+                            @onclick="() => _paginaPeluqueria = Math.Max(1, _paginaPeluqueria - 1)">
+                        <i class="bi bi-chevron-left me-1"></i>Anterior
+                    </button>
+                    <small class="text-muted fw-semibold">Página @_paginaPeluqueria de @TotalPaginasPeluqueria (@PeluqueriaOrdenesFiltradas.Count órdenes)</small>
+                    <button type="button" class="btn btn-sm btn-outline-secondary"
+                            disabled="@(_paginaPeluqueria >= TotalPaginasPeluqueria)"
+                            @onclick="() => _paginaPeluqueria = Math.Min(TotalPaginasPeluqueria, _paginaPeluqueria + 1)">
+                        Siguiente<i class="bi bi-chevron-right ms-1"></i>
+                    </button>
+                </div>
+            }
         </div>
     }
 </div>
@@ -1446,6 +1631,12 @@
     private int _idMedico;
     private string _filtroTexto = string.Empty;
     private string _filtroEstado = "TODAS";
+    private string _filtroEstadoPeluqueria = "TODAS";
+    private string _ordenPeluqueria = "RECIENTES";
+    private int _paginaOrdenes = 1;
+    private const int OrdenesPorPagina = 15;
+    private int _paginaPeluqueria = 1;
+    private const int PeluqueriaPorPagina = 10;
     private string _tab = "profesionales";
     private string _subTabRend = "resumen";
     private string _tabModalProf = "ejec";
@@ -1546,6 +1737,70 @@
             .ToList();
     }
 
+    private void IrAPestana(string tab, string? subTab = null)
+    {
+        _tab = tab;
+        if (!string.IsNullOrWhiteSpace(subTab))
+            _subTabRend = subTab;
+    }
+
+    private void CambiarFiltroEstadoOrdenes(ChangeEventArgs e)
+    {
+        _filtroEstado = e.Value?.ToString() ?? "TODAS";
+        _paginaOrdenes = 1;
+    }
+
+    private void CambiarFiltroEstadoPeluqueria(ChangeEventArgs e)
+    {
+        _filtroEstadoPeluqueria = e.Value?.ToString() ?? "TODAS";
+        _paginaPeluqueria = 1;
+    }
+
+    private void CambiarOrdenPeluqueria(ChangeEventArgs e)
+    {
+        _ordenPeluqueria = e.Value?.ToString() ?? "RECIENTES";
+        _paginaPeluqueria = 1;
+    }
+
+    private List<PeluqueriaRendimientoProfesionalDto> PeluqueriaRendimientoFiltrado => _datos.RendimientoPeluqueria
+        .Where(p => CoincideTexto(p.Profesional))
+        .ToList();
+
+    private List<PeluqueriaTiempoOrdenDto> PeluqueriaOrdenesFiltradas
+    {
+        get
+        {
+            var query = _datos.OrdenesPeluqueria.Where(op =>
+                (_filtroEstadoPeluqueria == "TODAS" ||
+                 (_filtroEstadoPeluqueria == "CURSO" && op.Estado is not ("LISTO_RETIRO" or "ENTREGADO")) ||
+                 (_filtroEstadoPeluqueria == "FINALIZADA" && op.Estado is "LISTO_RETIRO" or "ENTREGADO") ||
+                 (_filtroEstadoPeluqueria == "FACTURADAS" && op.Facturado) ||
+                 (_filtroEstadoPeluqueria == "PENDIENTE_FACTURA" && !op.Facturado)) &&
+                CoincideTexto(op.FolioTexto, op.Mascota, op.Propietario, op.Responsable, op.Localidad, PeluqueriaService.EtiquetaEstadoOrden(op.Estado)));
+
+            return (_ordenPeluqueria switch
+            {
+                "DEMORA" => query.OrderByDescending(x => x.TiempoTotal),
+                "VALOR" => query.OrderByDescending(x => x.Total),
+                _ => query.OrderByDescending(x => x.FechaCreacion)
+            }).ToList();
+        }
+    }
+
+    private int TotalPaginasPeluqueria => PeluqueriaOrdenesFiltradas.Count == 0
+        ? 1
+        : (int)Math.Ceiling(PeluqueriaOrdenesFiltradas.Count / (double)PeluqueriaPorPagina);
+
+    private IEnumerable<PeluqueriaTiempoOrdenDto> PeluqueriaOrdenesPaginadas =>
+        PeluqueriaOrdenesFiltradas.Skip((Math.Clamp(_paginaPeluqueria, 1, TotalPaginasPeluqueria) - 1) * PeluqueriaPorPagina).Take(PeluqueriaPorPagina);
+
+    private int TotalPaginasOrdenes => OrdenesFiltradas.Count == 0
+        ? 1
+        : (int)Math.Ceiling(OrdenesFiltradas.Count / (double)OrdenesPorPagina);
+
+    private IEnumerable<OrdenTiempoInternoDto> OrdenesPaginadas =>
+        OrdenesFiltradas.Skip((Math.Clamp(_paginaOrdenes, 1, TotalPaginasOrdenes) - 1) * OrdenesPorPagina).Take(OrdenesPorPagina);
+
     private List<OrdenTiempoInternoDto> OrdenesFiltradas => _datos.Ordenes
         .Where(o =>
             (_filtroEstado == "TODAS" ||
@@ -1598,6 +1853,8 @@
     {
         _cargando = true;
         _error = null;
+        _paginaOrdenes = 1;
+        _paginaPeluqueria = 1;
         try
         {
             _datos = DemoObtener is not null ? DemoObtener(_desde, _hasta, _idLocalidad, _idMedico) : await ReporteService.ObtenerReporteAsync(_desde, _hasta, _idLocalidad, _idMedico);
@@ -1679,34 +1936,62 @@
     private async Task ExportarCsvAsync()
     {
         var sb = new StringBuilder();
-        sb.AppendLine("Orden;FechaCreacion;Sucursal;Paciente;Tutor;CreoCita;CreoOrden;MedicoAsignado;AbrioAnamnesis;RolAbrio;GuardoAnamnesis;RolGuardo;AutoriaConsulta;VecesAbiertaConsulta;VecesDevueltaAEspera;TomoProcedimiento;SeccionActual;TiempoTotal");
-        foreach (var o in OrdenesFiltradas)
+        string nombreArchivo;
+        if (_tab == "peluqueria")
         {
-            sb.AppendLine(string.Join(";",
-                o.IdOrden,
-                o.FechaCreacion?.ToString("yyyy-MM-dd HH:mm") ?? "",
-                LimpiarCsv(o.Localidad),
-                LimpiarCsv(o.Paciente),
-                LimpiarCsv(o.Propietario),
-                LimpiarCsv(o.UsuarioCreoCita),
-                LimpiarCsv(o.UsuarioCreoOrden),
-                LimpiarCsv(o.Medico),
-                LimpiarCsv(o.UsuarioAbrioConsulta),
-                LimpiarCsv(o.RolUsuarioAbrioConsulta),
-                LimpiarCsv(o.UsuarioCerroConsulta),
-                LimpiarCsv(o.RolUsuarioCerroConsulta),
-                LimpiarCsv(o.TipoAutoriaConsulta),
-                o.VecesAbiertaConsulta,
-                o.VecesDevueltaAEspera,
-                LimpiarCsv(o.UsuarioTomoProcedimiento),
-                LimpiarCsv(o.SeccionActual),
-                FormatearDuracion(o.TiempoTotal)));
+            sb.AppendLine("Folio;FechaCreacion;Sucursal;Mascota;Tutor;Responsable;Estado;Espera;Preparacion;EnServicio;TiempoTotal;DevolucionesEspera;Facturado;Monto");
+            foreach (var op in PeluqueriaOrdenesFiltradas)
+            {
+                sb.AppendLine(string.Join(";",
+                    LimpiarCsv(op.FolioTexto),
+                    op.FechaCreacion.ToString("yyyy-MM-dd HH:mm"),
+                    LimpiarCsv(op.Localidad),
+                    LimpiarCsv(op.Mascota),
+                    LimpiarCsv(op.Propietario),
+                    LimpiarCsv(op.Responsable),
+                    LimpiarCsv(PeluqueriaService.EtiquetaEstadoOrden(op.Estado)),
+                    FormatearDuracion(op.TiempoEspera),
+                    FormatearDuracion(op.TiempoPreparacion),
+                    FormatearDuracion(op.TiempoEnServicio),
+                    FormatearDuracion(op.TiempoTotal),
+                    op.VecesDevuelta,
+                    op.Facturado ? "SI" : "NO",
+                    op.Total.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)));
+            }
+            nombreArchivo = $"reporte_peluqueria_tiempos_{_desde:yyyyMMdd}_{_hasta:yyyyMMdd}.csv";
+        }
+        else
+        {
+            sb.AppendLine("Orden;FechaCreacion;Sucursal;Paciente;Tutor;CreoCita;CreoOrden;MedicoAsignado;AbrioAnamnesis;RolAbrio;GuardoAnamnesis;RolGuardo;AutoriaConsulta;VecesAbiertaConsulta;VecesDevueltaAEspera;TomoProcedimiento;SeccionActual;TiempoTotal");
+            foreach (var o in OrdenesFiltradas)
+            {
+                sb.AppendLine(string.Join(";",
+                    o.IdOrden,
+                    o.FechaCreacion?.ToString("yyyy-MM-dd HH:mm") ?? "",
+                    LimpiarCsv(o.Localidad),
+                    LimpiarCsv(o.Paciente),
+                    LimpiarCsv(o.Propietario),
+                    LimpiarCsv(o.UsuarioCreoCita),
+                    LimpiarCsv(o.UsuarioCreoOrden),
+                    LimpiarCsv(o.Medico),
+                    LimpiarCsv(o.UsuarioAbrioConsulta),
+                    LimpiarCsv(o.RolUsuarioAbrioConsulta),
+                    LimpiarCsv(o.UsuarioCerroConsulta),
+                    LimpiarCsv(o.RolUsuarioCerroConsulta),
+                    LimpiarCsv(o.TipoAutoriaConsulta),
+                    o.VecesAbiertaConsulta,
+                    o.VecesDevueltaAEspera,
+                    LimpiarCsv(o.UsuarioTomoProcedimiento),
+                    LimpiarCsv(o.SeccionActual),
+                    FormatearDuracion(o.TiempoTotal)));
+            }
+            nombreArchivo = $"reporte_tiempos_auditoria_{_desde:yyyyMMdd}_{_hasta:yyyyMMdd}.csv";
         }
 
         var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
         var base64 = Convert.ToBase64String(bytes);
         await JS.InvokeVoidAsync("eval",
-            $"{{const a=document.createElement('a');a.href='data:text/csv;base64,{base64}';a.download='reporte_tiempos_auditoria_{_desde:yyyyMMdd}_{_hasta:yyyyMMdd}.csv';a.click();}}");
+            $"{{const a=document.createElement('a');a.href='data:text/csv;base64,{base64}';a.download='{nombreArchivo}';a.click();}}");
     }
 
     private static string EtiquetaAutoria(string tipo) => tipo switch

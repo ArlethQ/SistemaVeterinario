@@ -1,0 +1,240 @@
+@page "/administracion/consumo-ia"
+@using System.Globalization
+@using HosvetKardex.Web.Services.AsistenteIa
+@inject ConsumoIaService Consumo
+@inject ILogger<ConsumoIa> Logger
+
+<PageTitle>Consumo de IA | e-ForVets</PageTitle>
+
+<div class="container-fluid py-3 consulta-clinica">
+    <EncabezadoVeterinario Titulo="Consumo de IA" Icono="bi-cpu"
+        Descripcion="Cuánto usa cada empresa el asistente y cuánto saldo queda en OpenAI." />
+
+    @if (_mensaje is not null)
+    {
+        <div class="alert @(_error ? "alert-danger" : "alert-success")" role="status">@_mensaje</div>
+    }
+    @if (_cargando)
+    {
+        <p role="status">Cargando consumo…</p>
+    }
+    else if (_saldo is not null)
+    {
+        @if (!_saldo.TablaLista)
+        {
+            <div class="alert alert-warning" role="status">El saldo todavía no se puede registrar: falta ejecutar <strong>scripts/sql/011-consumo-ia.sql</strong> en la base. El uso por empresa sí funciona.</div>
+        }
+        else if (_saldo.Saldo is { } queda && queda < ConsumoIaService.SaldoBajo)
+        {
+            <div class="alert alert-danger" role="alert"><strong>Saldo bajo.</strong> @(queda <= 0 ? "Según el cálculo ya no queda saldo" : $"Quedan unos {Dolares(queda)}"): revisa el saldo real en OpenAI y recarga para que el asistente no se detenga.</div>
+        }
+
+        <div class="row g-3 mb-4">
+            <div class="col-sm-6 col-xl-3"><div class="card h-100"><div class="card-body">
+                <span class="text-muted small">Saldo estimado</span>
+                <div class="fs-3 fw-bold" id="consumo-saldo">@(_saldo.Saldo is { } s ? Dolares(s) : "Sin registrar")</div>
+                <small class="text-muted">@(_saldo.Desde is { } d ? $"Gastado desde el {d:dd/MM/yyyy HH:mm}: {Dolares(_saldo.GastadoDesde)}" : "Registra el saldo que muestra OpenAI")</small>
+            </div></div></div>
+            <div class="col-sm-6 col-xl-3"><div class="card h-100"><div class="card-body">
+                <span class="text-muted small">Alcanza para</span>
+                <div class="fs-3 fw-bold">@(_saldo.DiasRestantes is { } dias ? dias == 0 ? "Menos de 1 día" : $"{dias} {(dias == 1 ? "día" : "días")}" : "—")</div>
+                <small class="text-muted">Al ritmo reciente: @Dolares(_saldo.GastoDiario) por día</small>
+            </div></div></div>
+            <div class="col-sm-6 col-xl-3"><div class="card h-100"><div class="card-body">
+                <span class="text-muted small">Gasto de @NombreMes(_mes)</span>
+                <div class="fs-3 fw-bold">@Dolares(TotalMes)</div>
+                <small class="text-muted">@Miles(_empresas.Sum(e => e.TokensEntrada + e.TokensSalida)) tokens</small>
+            </div></div></div>
+            <div class="col-sm-6 col-xl-3"><div class="card h-100"><div class="card-body">
+                <span class="text-muted small">Preguntas de @NombreMes(_mes)</span>
+                <div class="fs-3 fw-bold">@Miles(_empresas.Sum(e => e.Preguntas))</div>
+                <small class="text-muted">@(_empresas.Count == 1 ? "1 empresa" : $"{_empresas.Count} empresas") con uso</small>
+            </div></div></div>
+        </div>
+
+        <div class="row g-4">
+            <section class="col-xl-8" aria-labelledby="consumo-empresas">
+                <div class="card h-100">
+                    <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+                        <h2 class="h6 mb-0" id="consumo-empresas">Uso por empresa</h2>
+                        <select class="form-select form-select-sm w-auto" aria-label="Mes" value="@_mes.ToString("yyyy-MM", CultureInfo.InvariantCulture)" @onchange="CambiarMesAsync">
+                            @foreach (var mes in _meses)
+                            {
+                                <option value="@mes.ToString("yyyy-MM", CultureInfo.InvariantCulture)">@NombreMes(mes) @mes.Year</option>
+                            }
+                        </select>
+                    </div>
+                    @if (_empresas.Count == 0)
+                    {
+                        <p class="card-body mb-0">Ninguna empresa usó el asistente en @NombreMes(_mes).</p>
+                    }
+                    else
+                    {
+                        <div class="table-responsive">
+                            <table class="table align-middle mb-0">
+                                <thead><tr><th scope="col">Empresa</th><th scope="col" class="text-end">Preguntas</th><th scope="col" class="text-end">Tokens</th><th scope="col" class="text-end">Costo aprox.</th><th scope="col">Parte del gasto</th><th scope="col">Último uso</th></tr></thead>
+                                <tbody>
+                                    @foreach (var e in _empresas)
+                                    {
+                                        var parte = TotalMes > 0 ? (int)Math.Round(e.Costo * 100 / TotalMes) : 0;
+                                        <tr @key="e.IdEmpresa">
+                                            <td>
+                                                <strong>@e.Nombre</strong>
+                                                <button type="button" class="btn btn-link btn-sm p-0 d-block" aria-expanded="@(_abierta == e.IdEmpresa ? "true" : "false")" @onclick="() => _abierta = _abierta == e.IdEmpresa ? 0 : e.IdEmpresa">
+                                                    @(_abierta == e.IdEmpresa ? "Ocultar usuarios" : e.Usuarios.Count == 1 ? "Ver 1 usuario" : $"Ver {e.Usuarios.Count} usuarios")
+                                                </button>
+                                            </td>
+                                            <td class="text-end">@Miles(e.Preguntas)</td>
+                                            <td class="text-end">@Miles(e.TokensEntrada + e.TokensSalida)</td>
+                                            <td class="text-end">@Dolares(e.Costo)</td>
+                                            <td>
+                                                <div class="d-flex align-items-center gap-2">
+                                                    <div class="progress flex-grow-1" style="height:8px;min-width:60px" aria-hidden="true"><div class="progress-bar" style="width:@parte%"></div></div>
+                                                    <small>@(parte == 0 && e.Costo > 0 ? "<1" : parte)%</small>
+                                                </div>
+                                            </td>
+                                            <td><small>@e.UltimoUso?.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture)</small></td>
+                                        </tr>
+                                        @if (_abierta == e.IdEmpresa)
+                                        {
+                                            @foreach (var u in e.Usuarios)
+                                            {
+                                                <tr class="table-light"><td class="ps-4 small">@u.Nombre</td><td class="text-end small">@Miles(u.Preguntas)</td><td class="text-end small">@Miles(u.Tokens)</td><td class="text-end small">@Dolares(u.Costo)</td><td colspan="2"></td></tr>
+                                            }
+                                        }
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                    <div class="card-footer small text-muted">El costo es aproximado y suele ser algo mayor que el real, porque OpenAI descuenta el texto repetido.</div>
+                </div>
+            </section>
+
+            <section class="col-xl-4" aria-labelledby="consumo-registrar">
+                <div class="card">
+                    <div class="card-header"><h2 class="h6 mb-0" id="consumo-registrar">Registrar saldo o recarga</h2></div>
+                    <div class="card-body">
+                        <fieldset disabled="@(_guardando || !_saldo.TablaLista)">
+                            <label class="form-label" for="consumo-tipo">Qué registras</label>
+                            <select class="form-select mb-1" id="consumo-tipo" @bind="_tipo">
+                                <option value="SALDO">Saldo que muestra OpenAI ahora</option>
+                                <option value="RECARGA">Recarga que acabo de hacer</option>
+                            </select>
+                            <div class="form-text mb-3">@(_tipo == "SALDO" ? "Reemplaza el cálculo anterior y corrige cualquier diferencia." : "Se suma al saldo estimado.")</div>
+                            <label class="form-label" for="consumo-monto">Valor en dólares</label>
+                            <input class="form-control mb-3" id="consumo-monto" type="number" min="0" step="0.01" @bind="_monto" />
+                            <label class="form-label" for="consumo-nota">Nota (opcional)</label>
+                            <input class="form-control mb-3" id="consumo-nota" maxlength="200" @bind="_nota" />
+                            <button type="button" class="btn btn-primary" @onclick="RegistrarAsync">Registrar</button>
+                        </fieldset>
+                        <p class="small text-muted mt-3 mb-0">OpenAI no permite leer el saldo desde el programa. <a href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noopener">Ver el saldo real en OpenAI</a></p>
+                    </div>
+                    @if (_saldo.Movimientos.Count > 0)
+                    {
+                        <ul class="list-group list-group-flush" aria-label="Registros de saldo">
+                            @foreach (var m in _saldo.Movimientos.Take(_todos ? int.MaxValue : 5))
+                            {
+                                <li class="list-group-item small" @key="m.IdMovimiento">
+                                    <div class="d-flex justify-content-between gap-2">
+                                        <span class="@(m.Anulado ? "text-decoration-line-through text-muted" : "")"><strong>@(m.Tipo == "SALDO" ? "Saldo real" : "Recarga"): @Dolares(m.MontoUsd)</strong></span>
+                                        @if (m.Anulado)
+                                        {
+                                            <span class="text-muted">Anulado</span>
+                                        }
+                                        else if (_porAnular == m.IdMovimiento)
+                                        {
+                                            <span>¿Anular?
+                                                <button type="button" class="btn btn-link btn-sm p-0 text-danger" disabled="@_guardando" @onclick="() => AnularAsync(m.IdMovimiento)">Sí</button>
+                                                <button type="button" class="btn btn-link btn-sm p-0 ms-1" @onclick="() => _porAnular = 0">No</button></span>
+                                        }
+                                        else
+                                        {
+                                            <button type="button" class="btn btn-link btn-sm p-0" @onclick="() => _porAnular = m.IdMovimiento">Anular</button>
+                                        }
+                                    </div>
+                                    <span class="text-muted">@m.Fecha.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture) · @m.NombreUsuario@(string.IsNullOrWhiteSpace(m.Nota) ? "" : $" · {m.Nota}")</span>
+                                </li>
+                            }
+                            @if (_saldo.Movimientos.Count > 5)
+                            {
+                                <li class="list-group-item"><button type="button" class="btn btn-link btn-sm p-0" @onclick="() => _todos = !_todos">@(_todos ? "Ver menos" : $"Ver los {_saldo.Movimientos.Count} registros")</button></li>
+                            }
+                        </ul>
+                    }
+                </div>
+            </section>
+        </div>
+    }
+</div>
+
+@code {
+    private static readonly CultureInfo Espanol = CultureInfo.GetCultureInfo("es-EC");
+    private List<ConsumoIaEmpresaDto> _empresas = [];
+    private List<DateTime> _meses = [];
+    private SaldoIaDto? _saldo;
+    private DateTime _mes;
+    private string _tipo = "SALDO";
+    private decimal? _monto;
+    private string? _nota, _mensaje;
+    private int _abierta, _porAnular;
+    private bool _cargando = true, _guardando, _error, _todos;
+
+    private decimal TotalMes => _empresas.Sum(e => e.Costo);
+
+    private static string Dolares(decimal valor) => valor is > 0 and < 0.01m ? "menos de $0.01"
+        : (valor < 0 ? "-$" : "$") + Math.Abs(valor).ToString("N2", CultureInfo.InvariantCulture);
+    private static string Miles(long valor) => valor.ToString("N0", CultureInfo.InvariantCulture);
+    private static string NombreMes(DateTime mes) => Espanol.DateTimeFormat.GetMonthName(mes.Month);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await IntentarAsync(async () =>
+        {
+            _meses = await Consumo.ObtenerMesesAsync();
+            _mes = _meses[0];
+            _empresas = await Consumo.ObtenerPorEmpresaAsync(_mes);
+            _saldo = await Consumo.ObtenerSaldoAsync();
+        }, "No se pudo cargar el consumo de IA.");
+        _cargando = false;
+    }
+
+    private Task CambiarMesAsync(ChangeEventArgs e) => IntentarAsync(async () =>
+    {
+        var elegido = _meses.Find(m => m.ToString("yyyy-MM", CultureInfo.InvariantCulture) == e.Value?.ToString());
+        if (elegido == default) return;
+        _empresas = await Consumo.ObtenerPorEmpresaAsync(elegido);
+        (_mes, _abierta) = (elegido, 0);
+    }, "No se pudo cargar ese mes.");
+
+    private Task RegistrarAsync() => GuardarAsync(() => Consumo.RegistrarAsync(_tipo, _monto, _nota),
+        _tipo == "SALDO" ? "Saldo registrado." : "Recarga registrada.", () => (_monto, _nota) = (null, null));
+
+    private Task AnularAsync(int id) => GuardarAsync(() => Consumo.AnularAsync(id), "Registro anulado.", () => _porAnular = 0);
+
+    private async Task GuardarAsync(Func<Task<string?>> accion, string listo, Action alTerminar)
+    {
+        if (_guardando) return;
+        _guardando = true;
+        await IntentarAsync(async () =>
+        {
+            var motivo = await accion();
+            (_error, _mensaje) = (motivo is not null, motivo ?? listo);
+            if (motivo is not null) return;
+            alTerminar();
+            _saldo = await Consumo.ObtenerSaldoAsync();
+        }, "No se pudo completar. Revisa la lista de registros antes de volver a intentar.");
+        _guardando = false;
+    }
+
+    private async Task IntentarAsync(Func<Task> accion, string siFalla)
+    {
+        _mensaje = null;
+        try { await accion(); }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Consumo de IA: {Motivo}", siFalla);
+            (_error, _mensaje) = (true, siFalla);
+        }
+    }
+}

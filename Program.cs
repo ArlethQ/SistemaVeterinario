@@ -326,6 +326,7 @@ builder.Services.AddScoped<AsistenteIaKnowledgeCatalog>();
 builder.Services.AddScoped<AsistenteIaExpedienteService>();
 builder.Services.AddScoped<AsistenteIaToolsService>();
 builder.Services.AddScoped<AsistenteIaService>();
+builder.Services.AddScoped<ConsumoIaService>();
 builder.Services.AddHttpClient<FirmaInfoApiService>(client => client.Timeout = TimeSpan.FromSeconds(20));
 var directorioDatosConfigurado = builder.Configuration["FirmaClinica:DirectorioDatos"];
 var directorioFirmasClinicas = directorioDatosConfigurado;

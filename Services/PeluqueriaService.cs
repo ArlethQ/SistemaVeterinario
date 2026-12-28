@@ -937,6 +937,69 @@ public sealed class PeluqueriaService : IPeluqueriaService
             new { sede.IdEmpresa, Nhcl = nhcl });
         if (pac is null) return Err("No se encontró la mascota seleccionada.");
 
+        // Precargar últimos valores clínicos / de peluquería conocidos del paciente (peso, temperamento, alergias)
+        var previas = await _db.QueryFirstOrDefaultAsync<(decimal? Peso, string? Temperamento, string? Alergias)?>(
+            """
+            DECLARE @Peso DECIMAL(10,2) = NULL, @FecPeso DATETIME2 = NULL;
+            DECLARE @PesoMed DECIMAL(10,2) = NULL, @FecMed DATETIME2 = NULL;
+            DECLARE @PesoPac DECIMAL(10,2) = NULL;
+            DECLARE @Temp VARCHAR(30) = NULL, @TempMed VARCHAR(40) = NULL, @ColorTriaje VARCHAR(30) = NULL;
+            DECLARE @Alerg NVARCHAR(400) = NULL;
+
+            SELECT TOP (1) @Peso = Peso, @FecPeso = FechaActualizacion
+            FROM dbo.vt_peluqueria_orden WITH (NOLOCK)
+            WHERE IdEmpresa = @IdEmpresa AND Nhcl = @Nhcl AND Estado <> 'CANCELADO' AND ISNULL(Peso, 0) > 0
+            ORDER BY FechaActualizacion DESC, IdOrden DESC;
+
+            SELECT TOP (1) @PesoMed = TRY_CONVERT(decimal(10,2), f.peso), @FecMed = f.med_fecha
+            FROM dbo.vt_fichamedica f WITH (NOLOCK)
+            LEFT JOIN dbo.vt_ordenAtencion o WITH (NOLOCK) ON o.ordenAten_id = f.med_orden
+            WHERE f.med_nhcl = @Nhcl AND ISNULL(o.idEmpresa, @IdEmpresa) = @IdEmpresa AND TRY_CONVERT(decimal(10,2), f.peso) > 0
+            ORDER BY f.med_fecha DESC, f.sec DESC;
+
+            SELECT TOP (1) @PesoPac = CASE WHEN TRY_CONVERT(decimal(10,2), tue_peso) > 0 THEN TRY_CONVERT(decimal(10,2), tue_peso) ELSE NULL END,
+                           @ColorTriaje = LOWER(RTRIM(ISNULL(mas_colortriaje, '')))
+            FROM dbo.vt_pacientes WITH (NOLOCK)
+            WHERE mas_nhcl = @Nhcl;
+
+            IF @Peso IS NULL AND @PesoMed IS NOT NULL SET @Peso = @PesoMed;
+            ELSE IF @Peso IS NOT NULL AND @PesoMed IS NOT NULL AND @FecMed > @FecPeso SET @Peso = @PesoMed;
+            IF @Peso IS NULL SET @Peso = @PesoPac;
+
+            SELECT TOP (1) @Temp = NULLIF(RTRIM(Temperamento), '')
+            FROM dbo.vt_peluqueria_orden WITH (NOLOCK)
+            WHERE IdEmpresa = @IdEmpresa AND Nhcl = @Nhcl AND Estado <> 'CANCELADO' AND NULLIF(RTRIM(ISNULL(Temperamento, '')), '') IS NOT NULL
+            ORDER BY FechaActualizacion DESC, IdOrden DESC;
+
+            IF @Temp IS NULL
+            BEGIN
+                SELECT TOP (1) @TempMed = UPPER(RTRIM(ISNULL(f.temperamento, '')))
+                FROM dbo.vt_fichamedica f WITH (NOLOCK)
+                LEFT JOIN dbo.vt_ordenAtencion o WITH (NOLOCK) ON o.ordenAten_id = f.med_orden
+                WHERE f.med_nhcl = @Nhcl AND ISNULL(o.idEmpresa, @IdEmpresa) = @IdEmpresa AND NULLIF(RTRIM(ISNULL(f.temperamento, '')), '') IS NOT NULL
+                ORDER BY f.med_fecha DESC, f.sec DESC;
+
+                SET @Temp = CASE
+                    WHEN @TempMed LIKE '%AGRESIV%' THEN 'AGRESIVO'
+                    WHEN @TempMed LIKE '%DEFENSIV%' THEN 'DEFENSIVO'
+                    WHEN @TempMed LIKE '%NERVIOS%' OR @TempMed LIKE '%TIMID%' OR @TempMed LIKE '%TÍMID%' THEN 'TIMIDO'
+                    WHEN @TempMed LIKE '%TRANQUIL%' OR @TempMed LIKE '%SOCIABL%' THEN 'SOCIABLE'
+                    WHEN @ColorTriaje = 'red' THEN 'AGRESIVO'
+                    WHEN @ColorTriaje = 'yellow' THEN 'DEFENSIVO'
+                    WHEN @ColorTriaje = 'green' THEN 'SOCIABLE'
+                    ELSE NULL
+                END;
+            END
+
+            SELECT TOP (1) @Alerg = NULLIF(RTRIM(AlergiasAdvertencias), '')
+            FROM dbo.vt_peluqueria_orden WITH (NOLOCK)
+            WHERE IdEmpresa = @IdEmpresa AND Nhcl = @Nhcl AND Estado <> 'CANCELADO' AND NULLIF(RTRIM(ISNULL(AlergiasAdvertencias, '')), '') IS NOT NULL
+            ORDER BY FechaActualizacion DESC, IdOrden DESC;
+
+            SELECT @Peso AS Peso, @Temp AS Temperamento, @Alerg AS Alergias;
+            """,
+            new { sede.IdEmpresa, Nhcl = nhcl });
+
         var res = await _db.QueryFirstOrDefaultAsync<(int IdOrden, long Folio)>(
             """
             SET XACT_ABORT ON;
@@ -946,12 +1009,14 @@ public sealed class PeluqueriaService : IPeluqueriaService
                 FolioEmpresa, IdEmpresa, IdLocalidad, IdSucursalInventario, IdCita,
                 IdCliente, ClienteNombre, ClienteIdentificacion, ClienteTelefono, ClienteCorreo,
                 Nhcl, MascotaNombre, MascotaEspecie, MascotaRaza, IdResponsableAsignado,
-                IdUsuarioCreo, Estado, ObservacionesIngreso, FechaCreacion, FechaActualizacion
+                IdUsuarioCreo, Estado, Temperamento, Peso, AlergiasAdvertencias,
+                ObservacionesIngreso, FechaCreacion, FechaActualizacion
             ) VALUES (
                 @Folio, @IdEmpresa, @IdLocalidad, @IdSucursal, @IdCita,
                 @IdCliente, @ClienteNombre, @ClienteIdentificacion, @ClienteTelefono, @ClienteCorreo,
                 @Nhcl, @MascotaNombre, @Especie, @Raza, @IdResponsable,
-                @IdUsuarioCreo, 'EN_ESPERA', @Observaciones, DATEADD(hour, -5, SYSUTCDATETIME()), DATEADD(hour, -5, SYSUTCDATETIME())
+                @IdUsuarioCreo, 'EN_ESPERA', @Temperamento, @Peso, @Alergias,
+                @Observaciones, DATEADD(hour, -5, SYSUTCDATETIME()), DATEADD(hour, -5, SYSUTCDATETIME())
             );
             DECLARE @Id INT = CAST(SCOPE_IDENTITY() AS INT);
             COMMIT TRANSACTION;
@@ -964,6 +1029,9 @@ public sealed class PeluqueriaService : IPeluqueriaService
                 pac.Nhcl, pac.MascotaNombre, pac.Especie, pac.Raza,
                 IdResponsable = idResponsable is > 0 ? idResponsable : (int?)null,
                 IdUsuarioCreo = _session.IdUser,
+                Temperamento = LimpiarNullable(previas?.Temperamento, 30),
+                Peso = previas?.Peso,
+                Alergias = LimpiarNullable(previas?.Alergias, 400),
                 Observaciones = LimpiarNullable(observaciones, 500)
             });
 
@@ -1204,6 +1272,7 @@ public sealed class PeluqueriaService : IPeluqueriaService
         var ord = await ObtenerOrdenPorIdAsync(req.IdOrden);
         if (ord is null) return (false, "Orden no encontrada.");
 
+        var temperamento = LimpiarNullable(req.Temperamento, 30);
         await _db.ExecuteAsync(
             """
             UPDATE dbo.vt_peluqueria_orden
@@ -1220,14 +1289,51 @@ public sealed class PeluqueriaService : IPeluqueriaService
             new
             {
                 req.IdOrden, ord.IdEmpresa,
-                Temperamento = LimpiarNullable(req.Temperamento, 30),
+                Temperamento = temperamento,
                 req.Peso, req.Temperatura,
                 EstadoPelaje = LimpiarNullable(req.EstadoPelaje, 120),
                 AlergiasAdvertencias = LimpiarNullable(req.AlergiasAdvertencias, 400),
                 ObservacionesIngreso = LimpiarNullable(req.ObservacionesIngreso, 500),
                 NotasPeluquero = LimpiarNullable(req.NotasPeluquero, 1000)
             });
-        return (true, "Mini triaje y notas guardados.");
+
+        // Sincronizar peso y semáforo de temperamento hacia la ficha general del paciente (vt_pacientes)
+        var actualizarPeso = req.Peso is > 0m;
+        string? colorTriaje = null;
+        if (!string.IsNullOrWhiteSpace(temperamento))
+        {
+            colorTriaje = temperamento.ToUpperInvariant() switch
+            {
+                var t when t.Contains("AGRESIV") => "red",
+                var t when t.Contains("DEFENSIV") => "yellow",
+                _ => "green"
+            };
+        }
+
+        if (ord.Nhcl > 0 && (actualizarPeso || colorTriaje is not null))
+        {
+            await _db.ExecuteAsync(
+                """
+                UPDATE dbo.vt_pacientes
+                SET tue_peso = CASE WHEN @ActualizarPeso = 1 THEN @Peso ELSE tue_peso END,
+                    mas_colortriaje = CASE WHEN @ColorTriaje IS NOT NULL THEN @ColorTriaje ELSE mas_colortriaje END,
+                    mas_ultimamodi = DATEADD(hour, -5, SYSUTCDATETIME()),
+                    mas_usuariomodi = @IdUsuario
+                WHERE mas_nhcl = @Nhcl
+                  AND (idEmpresa = @IdEmpresa OR idEmpresa IS NULL);
+                """,
+                new
+                {
+                    ActualizarPeso = actualizarPeso ? 1 : 0,
+                    Peso = req.Peso,
+                    ColorTriaje = colorTriaje,
+                    IdUsuario = _session.IdUser,
+                    ord.Nhcl,
+                    ord.IdEmpresa
+                });
+        }
+
+        return (true, "Mini triaje y notas guardados y sincronizados con la ficha del paciente.");
     }
 
     public async Task<(bool Exito, string Mensaje)> AgregarServicioOrdenAsync(int idOrden, int codigoProducto, decimal cantidad = 1m)
