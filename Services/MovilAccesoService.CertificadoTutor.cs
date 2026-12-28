@@ -9,12 +9,13 @@ namespace HosvetKardex.Web.Services;
 public sealed partial class MovilAccesoService
 {
     public sealed record ArchivoCertificadoTutor(string NombreArchivo,string Base64);
-    public sealed record CredencialCertificadoTutor(string Origen,ArchivoCertificadoTutor? Archivo,string Clave,bool Guardar,Guid? ReemplazarCertificadoId);
+    public sealed record CredencialCertificadoTutor(string Origen,ArchivoCertificadoTutor? Archivo,string Clave,bool Guardar,Guid? ReemplazarCertificadoId,Guid? CertificadoId=null);
     public sealed class ErrorCertificadoTutor(string codigo,string mensaje) : Exception(mensaje) { public string Codigo {get;}=codigo; }
     private sealed class CertificadoTutorGuardado
     {
         public Guid Id {get;set;}
         public byte[] Publico {get;set;}=[];
+        public byte[] Contenedor {get;set;}=[];
         public string Identificacion {get;set;}="";
     }
     public Task<int?> CuentaFirmaTutorAsync(string token) => ObtenerCuentaAutorizadaAsync(token);
@@ -87,7 +88,7 @@ public sealed partial class MovilAccesoService
         if(chain.Build(cert))return "vigente";
         return chain.ChainStatus.Any(x=>(x.Status & (X509ChainStatusFlags.Revoked | X509ChainStatusFlags.NotTimeValid))!=0) ? "no_vigente":"no_verificado";
     }
-    public async Task<object> EstadoCertificadoTutorAsync(int cuenta,bool seguro)
+    public async Task<object> EstadoCertificadoTutorAsync(int cuenta,bool seguro,bool firmaHabilitada=false)
     {
         if(!seguro)return new{version=1,gestionHabilitada=false,firmaHabilitada=false,certificado=(object?)null};
         await AsegurarCertificadoTutorAsync();
@@ -98,11 +99,10 @@ public sealed partial class MovilAccesoService
             using var cert=X509CertificateLoader.LoadCertificate(registro.Publico);
             metadata=new{id=registro.Id,titular=cert.GetNameInfo(X509NameType.SimpleName,false),identificacionEnmascarada=registro.Identificacion[..2]+"•••••••"+registro.Identificacion[^1],validoHasta=cert.NotAfter.ToUniversalTime(),estado=EstadoX509(cert)};
         }
-        return new{version=1,gestionHabilitada=true,firmaHabilitada=false,certificado=metadata};
+        return new{version=1,gestionHabilitada=true,firmaHabilitada,certificado=metadata};
     }
-    public async Task GuardarCertificadoTutorAsync(int cuenta,CredencialCertificadoTutor req,AlmacenCertificadosClinicos almacen)
+    private async Task ReservarIntentoCertificadoTutorAsync(int cuenta)
     {
-        await AsegurarCertificadoTutorAsync();
         // El límite se reserva en SQL antes de importar el PKCS#12, incluso si falla la clave.
         var permitido=await db.ExecuteScalarAsync<int>("""
             SET XACT_ABORT ON; BEGIN TRAN;
@@ -115,6 +115,11 @@ public sealed partial class MovilAccesoService
             COMMIT; SELECT @ok;
             """,new{cuenta});
         if(permitido!=1)throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_LIMITE","Demasiados intentos. Espera 15 minutos.");
+    }
+    public async Task GuardarCertificadoTutorAsync(int cuenta,CredencialCertificadoTutor req,AlmacenCertificadosClinicos almacen)
+    {
+        await AsegurarCertificadoTutorAsync();
+        await ReservarIntentoCertificadoTutorAsync(cuenta);
         const int max=2*1024*1024;
         if(req.Origen!="nuevo" || !req.Guardar || req.Archivo is null || string.IsNullOrEmpty(req.Clave) || req.Clave.Length>1024 ||
             string.IsNullOrWhiteSpace(req.Archivo.Base64) || req.Archivo.Base64.Length>max*4/3+4 ||

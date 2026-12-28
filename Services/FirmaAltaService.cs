@@ -10,7 +10,7 @@ namespace HosvetKardex.Web.Services;
 public sealed class FirmaAltaService(
     SessionStateService session, ISqlDataService db, CertificadosClinicosService certificados,
     DirectorioFirmaClinica directorio,
-    IConfiguration configuration, HttpClient http, ILogger<FirmaAltaService> logger)
+    IConfiguration configuration, HttpClient http, ILogger<FirmaAltaService> logger, IHttpClientFactory? httpFactory=null)
 {
     public const int MaxCertificado = 1024 * 1024;
     private const int MaxPdf = 10 * 1024 * 1024;
@@ -208,11 +208,114 @@ public sealed class FirmaAltaService(
         }
     }
 
-    private async Task<ValidacionFirma> ValidarPdfAsync(byte[] pdf)
+    private static bool UriFirmaValida(Uri uri) =>
+        string.IsNullOrEmpty(uri.UserInfo) && string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment);
+
+    private static (string? Url,string? Clave,bool Loopback) ConfiguracionTutor(IConfiguration cfg)
+    {
+        // A dedicated HTTPS endpoint has priority. Otherwise reuse the exact medical key and service.
+        if (!string.IsNullOrWhiteSpace(cfg["FirmaTutorApi:Url"]) || !string.IsNullOrWhiteSpace(cfg["FirmaTutorApi:ApiKey"]))
+            return (cfg["FirmaTutorApi:Url"],cfg["FirmaTutorApi:ApiKey"],false);
+        bool clinica=!string.IsNullOrWhiteSpace(cfg["FirmaClinicaApi:Url"]) || !string.IsNullOrWhiteSpace(cfg["FirmaClinicaApi:ApiKey"]);
+        string? url=clinica?cfg["FirmaClinicaApi:Url"]:cfg["FirmaStampApi:BaseUrl"];
+        string? clave=clinica?cfg["FirmaClinicaApi:ApiKey"]:cfg["FirmaStampApi:ApiKey"];
+        // Explicit same-server configuration only. Never transmit the PKCS#12 or password
+        // to the public HTTP URL, DNS aliases, redirects, or a system proxy.
+        if (cfg.GetValue<bool>("FirmaTutorApi:UsarFirmaWebEnLoopback")
+            && Uri.TryCreate(url?.Trim(),UriKind.Absolute,out var web) && UriFirmaValida(web)
+            && web.Scheme==Uri.UriSchemeHttp && web.Port>0
+            && string.Equals(web.Host,cfg["FirmaTutorApi:HostWebEsperado"],StringComparison.OrdinalIgnoreCase))
+        {
+            var local=new UriBuilder(web){Host="127.0.0.1",Port=web.Port};
+            return (local.Uri.AbsoluteUri,clave,true);
+        }
+        return (url,clave,false);
+    }
+
+    public static bool FirmaTutorDisponible(IConfiguration cfg)
+    {
+        var (url,clave,loopback)=ConfiguracionTutor(cfg);
+        return Uri.TryCreate(url?.Trim(),UriKind.Absolute,out var uri) && UriFirmaValida(uri)
+            && (uri.Scheme==Uri.UriSchemeHttps || loopback && uri.Scheme==Uri.UriSchemeHttp && uri.Host=="127.0.0.1")
+            && !string.IsNullOrWhiteSpace(clave);
+    }
+
+    private async Task ComprobarLoopbackTutorAsync()
+    {
+        var (url,_,loopback)=ConfiguracionTutor(configuration);
+        if(!loopback)return;
+        if(httpFactory is null || !Uri.TryCreate(url,UriKind.Absolute,out var uri) || uri.Host!="127.0.0.1")
+            throw new InvalidOperationException("La conexión interna de API Firma no está configurada.");
+        using var cliente=httpFactory.CreateClient("FirmaTutorLoopback");
+        using var cancel=new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var r=await cliente.GetAsync(new Uri(new Uri(uri.AbsoluteUri.TrimEnd('/')+"/"),"api/salud"),cancel.Token);
+        if(!r.IsSuccessStatusCode || r.Content.Headers.ContentType?.MediaType!="application/json")
+            throw new InvalidOperationException("API Firma no respondió a la comprobación interna.");
+        using var salud=await System.Text.Json.JsonDocument.ParseAsync(await r.Content.ReadAsStreamAsync(cancel.Token),cancellationToken:cancel.Token);
+        if(!salud.RootElement.TryGetProperty("estado",out var estado) || estado.GetString()!="disponible"
+            || !salud.RootElement.TryGetProperty("utc",out _))
+            throw new InvalidOperationException("El servicio interno no confirmó que API Firma esté disponible.");
+    }
+
+    public async Task<byte[]> FirmarPdfTutorSeguroAsync(byte[] original, byte[] archivo, string clave, X509Certificate2 cert,
+        bool requiereMedico, int pagina, double xNorm, double yNorm)
+    {
+        if (!FirmaTutorDisponible(configuration))
+            throw new InvalidOperationException("La API de firma del tutor requiere HTTPS o conexión interna autorizada.");
+        await ComprobarLoopbackTutorAsync();
+        if (original.Length is 0 or > MaxPdf || !double.IsFinite(xNorm) || !double.IsFinite(yNorm)
+            || xNorm is < 0 or > 0.70 || yNorm is < 0 or > 0.85)
+            throw new InvalidOperationException("Revisa la posición de tu firma.");
+        double x,y,ancho;
+        int paginas;
+        using (var pdf=UglyToad.PdfPig.PdfDocument.Open(original))
+        {
+            paginas=pdf.NumberOfPages;
+            if(pagina<1 || pagina>paginas)throw new InvalidOperationException("La página no está disponible.");
+            var p=pdf.GetPage(pagina);
+            double w=p.Width*25.4/72,h=p.Height*25.4/72;
+            x=w*xNorm; y=h*yNorm; ancho=Math.Min(160,w*0.28);
+            if(ancho<50.3 || x+ancho>w || y+ancho*0.39>h)throw new InvalidOperationException("Selecciona un espacio suficiente para el sello.");
+        }
+        var anterior=await ValidarPdfAsync(original,true);
+        if (anterior.CantidadFirmas<0 || requiereMedico && anterior.CantidadFirmas<1
+            || anterior.CantidadFirmas>0 && (!anterior.Valido || !anterior.DocumentoCompletoCubierto || anterior.Firmas?.Count!=anterior.CantidadFirmas))
+            throw new InvalidOperationException("No se pudieron validar las firmas originales.");
+        using var formulario=new MultipartFormDataContent();
+        AgregarPdf(formulario,original);
+        formulario.Add(new ByteArrayContent(archivo),"certificado","certificado.p12");
+        formulario.Add(new StringContent(clave),"clave");
+        formulario.Add(new StringContent(pagina.ToString(CultureInfo.InvariantCulture)),"pagina");
+        formulario.Add(new StringContent(x.ToString(CultureInfo.InvariantCulture)),"xMm");
+        formulario.Add(new StringContent(y.ToString(CultureInfo.InvariantCulture)),"yMm");
+        formulario.Add(new StringContent(ancho.ToString(CultureInfo.InvariantCulture)),"anchoMm");
+        formulario.Add(new StringContent("Consentimiento del tutor"),"razon");
+        using var respuesta=await EnviarAsync("estampar",formulario,true);
+        if(respuesta.Content.Headers.ContentType?.MediaType!="application/pdf")
+            throw new InvalidOperationException("No se recibió el PDF firmado.");
+        var firmado=await respuesta.Content.ReadAsByteArrayAsync();
+        // Never accept a rewritten original. The new signature must be an incremental revision.
+        if(firmado.Length<=original.Length || firmado.Length>MaxPdf || !firmado.AsSpan(0,original.Length).SequenceEqual(original))
+            throw new InvalidOperationException("La firma no conservó el documento original.");
+        using (var pdf=UglyToad.PdfPig.PdfDocument.Open(firmado))
+            if(pdf.NumberOfPages!=paginas)throw new InvalidOperationException("Cambió el número de páginas.");
+        var resultado=await ValidarPdfAsync(firmado,true);
+        if(!resultado.Valido || !resultado.DocumentoCompletoCubierto || resultado.CantidadFirmas!=anterior.CantidadFirmas+1
+            || resultado.Firmas?.Count!=resultado.CantidadFirmas
+            || !string.Equals(resultado.Firmas.Last().HuellaDigital,cert.Thumbprint,StringComparison.OrdinalIgnoreCase)
+            || !resultado.Firmas.Last().CubreDocumentoCompleto)
+            throw new InvalidOperationException("No se confirmó una firma final válida del tutor.");
+        for(int i=0;i<anterior.CantidadFirmas;i++)
+            if(!string.Equals(anterior.Firmas![i].HuellaDigital,resultado.Firmas[i].HuellaDigital,StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Cambió una firma anterior.");
+        return firmado;
+    }
+
+    private async Task<ValidacionFirma> ValidarPdfAsync(byte[] pdf, bool tutorSeguro = false)
     {
         using var formulario = new MultipartFormDataContent();
         AgregarPdf(formulario, pdf);
-        using var respuesta = await EnviarAsync("validar-firma", formulario);
+        using var respuesta = await EnviarAsync("validar-firma", formulario, tutorSeguro);
         return await respuesta.Content.ReadFromJsonAsync<ValidacionFirma>()
             ?? throw new InvalidOperationException("API Firma no devolvió el resultado de la validación.");
     }
@@ -359,7 +462,7 @@ public sealed class FirmaAltaService(
         formulario.Add(archivo, "pdf", "documento.pdf");
     }
 
-    private async Task<HttpResponseMessage> EnviarAsync(string operacion, MultipartFormDataContent formulario)
+    private async Task<HttpResponseMessage> EnviarAsync(string operacion, MultipartFormDataContent formulario, bool tutorSeguro = false)
     {
         var urlClinica = configuration["FirmaClinicaApi:Url"];
         var claveClinica = configuration["FirmaClinicaApi:ApiKey"];
@@ -369,9 +472,22 @@ public sealed class FirmaAltaService(
         var nombreUrl = usarConfigClinica ? "FirmaClinicaApi:Url" : "FirmaStampApi:BaseUrl";
         var nombreClave = usarConfigClinica ? "FirmaClinicaApi:ApiKey" : "FirmaStampApi:ApiKey";
 
-        var permitirHttp = usarConfigClinica && configuration.GetValue<bool>("FirmaClinicaApi:PermitirHttp");
+        bool loopbackTutor=false;
+        if (tutorSeguro)
+        {
+            if(!FirmaTutorDisponible(configuration))
+                throw new InvalidOperationException("La conexión de firma del tutor no es segura.");
+            var cfg = ConfiguracionTutor(configuration);
+            loopbackTutor=cfg.Loopback;
+            url = cfg.Url;
+            claveApi = cfg.Clave;
+            nombreUrl = "FirmaTutorApi:Url";
+            nombreClave = "FirmaTutorApi:ApiKey";
+        }
+        var permitirHttp = loopbackTutor || !tutorSeguro && usarConfigClinica && configuration.GetValue<bool>("FirmaClinicaApi:PermitirHttp");
         if (!Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var baseUri) ||
             (baseUri.Scheme != Uri.UriSchemeHttps && !(permitirHttp && baseUri.Scheme == Uri.UriSchemeHttp)) ||
+            (loopbackTutor && baseUri.Host!="127.0.0.1") ||
             !string.IsNullOrEmpty(baseUri.UserInfo) ||
             !string.IsNullOrEmpty(baseUri.Query) || !string.IsNullOrEmpty(baseUri.Fragment))
             throw new InvalidOperationException($"Configura {nombreUrl} con la URL base autorizada de API.Firma publicada.");
@@ -382,7 +498,9 @@ public sealed class FirmaAltaService(
         using var solicitud = new HttpRequestMessage(HttpMethod.Post, new Uri(baseNormalizada, "api/documentos/" + operacion));
         solicitud.Headers.Add("X-API-Key", claveApi.Trim());
         solicitud.Content = formulario;
-        var respuesta = await http.SendAsync(solicitud);
+        if(loopbackTutor && httpFactory is null)throw new InvalidOperationException("Falta el cliente HTTP interno.");
+        using var clienteInterno=loopbackTutor?httpFactory!.CreateClient("FirmaTutorLoopback"):null;
+        var respuesta = await (clienteInterno??http).SendAsync(solicitud);
         if (respuesta.IsSuccessStatusCode)
             return respuesta;
         var estado = (int)respuesta.StatusCode;

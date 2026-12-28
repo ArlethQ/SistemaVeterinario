@@ -15,11 +15,11 @@
                 @if (estado is not null)
                 {
                     <p class="mb-1"><strong>Firma del médico:</strong> @(estado.RequiereFirmaMedico ? "Validada al publicar" : "No requerida")</p>
-                    <p><strong>Estado del tutor:</strong> @Etiqueta(estado.EstadoFirmaTutor)</p>
+                    <p><strong>Estado del tutor:</strong> @(estado.EstadoFirmaTutor=="firmado" && estado.MetodoFirmaTutor=="electronica" ? "Firma electrónica validada" : Etiqueta(estado.EstadoFirmaTutor))</p>
                     @if (!string.IsNullOrWhiteSpace(estado.ObservacionRevision)) { <p>@estado.ObservacionRevision</p> }
                     @if (estado.Intento>0)
                     {
-                        <button type="button" class="btn btn-outline-primary btn-sm mb-2" disabled="@ocupado" @onclick="DescargarAsync">Descargar archivos del último envío</button>
+                        <button type="button" class="btn btn-outline-primary btn-sm mb-2" disabled="@ocupado" @onclick="DescargarAsync">@(estado.MetodoFirmaTutor=="electronica" ? "Descargar PDF firmado por el tutor" : "Descargar archivos del último envío")</button>
                     }
                     @if (estado.EstadoFirmaTutor=="en_revision")
                     {
@@ -45,8 +45,8 @@
                         }
                     </select>
                     <p class="small text-muted mt-2">@(modalidad switch {
-                        "tutor" => "Se enviará el consentimiento original sin exigir la firma del médico. El tutor deberá firmar y enviar las páginas para revisión.",
-                        "ambos" => "Primero debe estar firmado por el médico. El tutor completará la firma y enviará el documento para revisión.",
+                        "tutor" => "Se enviará el consentimiento original sin exigir la firma del médico. El tutor podrá firmar electrónicamente si el servicio seguro está disponible, o enviar las páginas firmadas para revisión.",
+                        "ambos" => "Primero debe estar firmado por el médico. El tutor podrá completar la firma electrónica o devolver el documento firmado a mano para revisión.",
                         _ => "Se publicará el PDF firmado por el médico, sin solicitar la firma del tutor." })</p>
                     @if (estado is not null) { <p class="small text-muted">Publicar con un PDF o configuración diferente crea una nueva versión y conserva el historial anterior.</p> }
                 }

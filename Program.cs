@@ -430,6 +430,11 @@ builder.Services.AddHttpClient<FirmaAltaService>(client =>
     client.Timeout = TimeSpan.FromSeconds(90);
     client.MaxResponseContentBufferSize = 10 * 1024 * 1024;
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddHttpClient("FirmaTutorLoopback",client =>
+{
+    client.Timeout=TimeSpan.FromSeconds(90);
+    client.MaxResponseContentBufferSize=10*1024*1024;
+}).ConfigurePrimaryHttpMessageHandler(()=>new HttpClientHandler{AllowAutoRedirect=false,UseProxy=false});
 builder.Services.AddHttpClient<SriXmlProcessorService>(client => client.Timeout = TimeSpan.FromSeconds(90));
 
 var app = builder.Build();

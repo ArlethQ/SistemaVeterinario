@@ -23,6 +23,7 @@ public sealed partial class MovilAccesoService
         public int Intento { get; set; }
         public int Paginas { get; set; }
         public string HashOriginal { get; set; } = "";
+        public string? MetodoFirmaTutor { get; set; }
     }
     public sealed class AdjuntoFirmaTutor
     {
@@ -30,6 +31,7 @@ public sealed partial class MovilAccesoService
         public string Nombre { get; set; } = "";
         public string ContentType { get; set; } = "";
         public byte[] Bytes { get; set; } = [];
+        public string HashArchivo { get; set; } = "";
     }
     private async Task AsegurarFirmaTutorAsync()
     {
@@ -66,6 +68,8 @@ public sealed partial class MovilAccesoService
                 END;
                 IF COL_LENGTH('dbo.vt_movil_firma_solicitud','RequiereFirmaMedico') IS NULL
                     ALTER TABLE dbo.vt_movil_firma_solicitud ADD RequiereFirmaMedico bit NOT NULL CONSTRAINT DF_movil_firma_medico DEFAULT (1) WITH VALUES;
+                IF COL_LENGTH('dbo.vt_movil_firma_solicitud','MetodoFirmaTutor') IS NULL
+                    ALTER TABLE dbo.vt_movil_firma_solicitud ADD MetodoFirmaTutor varchar(20) NULL;
                 COMMIT;
                 """);
             firmaTutorSchema = true;
@@ -73,7 +77,7 @@ public sealed partial class MovilAccesoService
         finally { FirmaTutorSchemaLock.Release(); }
     }
 
-    private const string CamposSolicitud = "VersionDocumento,IdOrden,IdDocumento,Tipo,RequiereFirmaTutor,RequiereFirmaMedico,EstadoFirmaTutor,ObservacionRevision,Intento,Paginas,HashOriginal";
+    private const string CamposSolicitud = "VersionDocumento,IdOrden,IdDocumento,Tipo,RequiereFirmaTutor,RequiereFirmaMedico,EstadoFirmaTutor,ObservacionRevision,Intento,Paginas,HashOriginal,MetodoFirmaTutor";
     private const string AlcanceSolicitud = """
         IdEmpresa=@IdEmpresa AND Nhcl=@Nhcl AND IdVinculo=@IdVinculo AND IdAcceso=@IdAcceso AND PaCodigo=@PaCodigo AND Vigente=1
         AND EXISTS(SELECT 1 FROM dbo.vt_ordenAtencion o JOIN dbo.vt_localidades l ON l.loc_id=o.ordenAten_idlocalidad
@@ -91,9 +95,20 @@ public sealed partial class MovilAccesoService
         if (!TipoFirmaValido(tipo) || version == Guid.Empty) return null;
         return (await SolicitudesMovilAsync(a,nhcl)).SingleOrDefault(s => s.Tipo==tipo && s.IdDocumento==id && s.VersionDocumento==version);
     }
-    public async Task<byte[]?> PdfFirmaTutorAsync(AlcanceMovil a,int nhcl,string tipo,int id,Guid version)
+    public async Task<byte[]?> PdfFirmaTutorAsync(AlcanceMovil a,int nhcl,string tipo,int id,Guid version, bool soloOriginal=false)
     {
         if (await SolicitudMovilAsync(a,nhcl,tipo,id,version) is not { } solicitud) return null;
+        if (!soloOriginal && solicitud.EstadoFirmaTutor=="firmado" && solicitud.MetodoFirmaTutor=="electronica")
+        {
+            var final=await db.QueryFirstOrDefaultAsync<AdjuntoFirmaTutor>($"""
+                SELECT d.Bytes,d.HashArchivo FROM dbo.vt_movil_firma_adjunto d
+                WHERE d.VersionDocumento=@version AND d.Intento=@Intento AND d.Numero=1
+                AND EXISTS(SELECT 1 FROM dbo.vt_movil_firma_solicitud WHERE VersionDocumento=d.VersionDocumento
+                AND EstadoFirmaTutor='firmado' AND MetodoFirmaTutor='electronica' AND Intento=d.Intento
+                AND {AlcanceSolicitud} AND {VinculoVigenteSql})
+                """,new{version,solicitud.Intento,a.IdEmpresa,a.IdVinculo,a.IdAcceso,a.PaCodigo,Nhcl=nhcl});
+            return final is not null && Convert.ToHexString(SHA256.HashData(final.Bytes))==final.HashArchivo ? final.Bytes : null;
+        }
         var pdf = await db.QueryFirstOrDefaultAsync<byte[]>($"SELECT Original FROM dbo.vt_movil_firma_solicitud WHERE VersionDocumento=@version AND {AlcanceSolicitud} AND {VinculoVigenteSql}",
             new { version,a.IdEmpresa,a.IdVinculo,a.IdAcceso,a.PaCodigo,Nhcl=nhcl });
         return pdf is not null && Convert.ToHexString(SHA256.HashData(pdf))==solicitud.HashOriginal ? pdf : null;
@@ -148,7 +163,7 @@ public sealed partial class MovilAccesoService
         await using var con=await db.OpenConnectionAsync();
         await using var tx=await con.BeginTransactionAsync();
         int intento=await con.ExecuteScalarAsync<int>($"""
-            UPDATE dbo.vt_movil_firma_solicitud SET Intento=Intento+1,EstadoFirmaTutor='en_revision',ObservacionRevision=''
+            UPDATE dbo.vt_movil_firma_solicitud SET Intento=Intento+1,EstadoFirmaTutor='en_revision',MetodoFirmaTutor='escaneado',ObservacionRevision=''
             OUTPUT INSERTED.Intento WHERE VersionDocumento=@version AND {AlcanceSolicitud} AND {VinculoVigenteSql}
             AND RequiereFirmaTutor=1 AND EstadoFirmaTutor IN ('pendiente','rechazado') AND Intento=@Intento
             """,new {version,a.IdEmpresa,a.IdVinculo,a.IdAcceso,a.PaCodigo,Nhcl=nhcl,solicitud.Intento},tx);

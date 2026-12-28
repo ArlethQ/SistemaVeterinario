@@ -7,7 +7,7 @@ namespace HosvetKardex.Web.Controller;
 [ApiController]
 [AllowAnonymous]
 [Route("api/movil/clinicas/{idVinculo:int}")]
-public sealed class MovilConsultasController(MovilAccesoService servicio) : ControllerBase
+public sealed class MovilConsultasController(MovilAccesoService servicio, FirmaAltaService firma, AlmacenCertificadosClinicos almacen, IConfiguration configuration) : ControllerBase
 {
     private string Token => Request.Headers.Authorization.ToString() is string h &&
         h.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? h["Bearer ".Length..].Trim() : "";
@@ -117,7 +117,7 @@ public sealed class MovilConsultasController(MovilAccesoService servicio) : Cont
     [HttpGet("mascotas/{nhcl:int}/autorizaciones")]
     public Task<IActionResult> Autorizaciones(int idVinculo, int nhcl) => Ejecutar(idVinculo, nhcl, async a =>
     {
-        var datos = await servicio.AutorizacionesMovilAsync(a, nhcl);
+        var datos = await servicio.AutorizacionesMovilAsync(a, nhcl, Request.IsHttps && FirmaAltaService.FirmaTutorDisponible(configuration));
         return Ok(new { exito = true, mensaje = "OK", datos });
     });
 
@@ -159,8 +159,20 @@ public sealed class MovilConsultasController(MovilAccesoService servicio) : Cont
     });
 
     [HttpPost("mascotas/{nhcl:int}/autorizaciones/{tipo}/{id:int}/v2/firmar-con-certificado")]
-    public Task<IActionResult> FirmaCertificadoVersion(int idVinculo,int nhcl,string tipo,int id) => Ejecutar(idVinculo,nhcl,a =>
-        Task.FromResult<IActionResult>(StatusCode(501,new{exito=false,mensaje="La firma digital del tutor aún no está habilitada. Utiliza el método indicado por la clínica."})));
+    [RequestSizeLimit(3 * 1024 * 1024)]
+    public Task<IActionResult> FirmaCertificadoVersion(int idVinculo,int nhcl,string tipo,int id,[FromBody] MovilAccesoService.FirmaElectronicaTutorRequest req) => Ejecutar(idVinculo,nhcl,async a =>
+    {
+        HttpContext.Items[ErrorApiMovil.Operacion]="MOVIL_FIRMA_CERTIFICADO";
+        if(!Request.IsHttps || !FirmaAltaService.FirmaTutorDisponible(configuration))
+            return StatusCode(503,new{exito=false,codigo="MOVIL_FIRMA_NO_DISPONIBLE",mensaje="La firma electrónica necesita HTTPS o una conexión interna autorizada con API Firma."});
+        try
+        {
+            await servicio.FirmarElectronicaTutorAsync(a,nhcl,tipo,id,req,firma,almacen);
+            return Ok(new{exito=true,mensaje="Firma electrónica validada y registrada.",estadoFirmaTutor="firmado"});
+        }
+        catch(MovilAccesoService.ErrorCertificadoTutor e)
+        { return BadRequest(new{exito=false,codigo=e.Codigo,mensaje=e.Message}); }
+    });
 
     public sealed record EscaneoV2(Guid VersionDocumento,bool Aceptado,List<MovilAccesoService.ArchivoEscaneoTutor>? Archivos);
     [HttpPost("mascotas/{nhcl:int}/autorizaciones/{tipo}/{id:int}/v2/subir-escaneado")]
