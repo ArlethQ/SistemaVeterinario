@@ -42,7 +42,7 @@ public sealed partial class MovilAccesoService
 
     public async Task<(byte[] Pdf, string NombreArchivo)?> ObtenerRecetaPdfAsync(AlcanceMovil a, int nhcl, int idOrden)
     {
-        if (idOrden <= 0) return null;
+        if (idOrden <= 0 || !await OrdenDocumentoMovilValidaAsync(a, nhcl, idOrden)) return null;
 
         var firmada = BuscarUltimoPdfFirmado(a.IdEmpresa, "Recetas", idOrden);
         if (firmada is not null && File.Exists(firmada))
@@ -134,10 +134,10 @@ public sealed partial class MovilAccesoService
                 ISNULL(CAST(a.autorizacion_archivo_nombre AS NVARCHAR(260)), '') AS ArchivoNombre,
                 RTRIM(ISNULL(u.user_nombre, 'Médico')) AS Medico
             FROM dbo.vt_autorizaciones a
-            LEFT JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id = a.autorizacion_orden
-            LEFT JOIN dbo.vt_usuarios u ON u.user_numero = a.autorizacion_iduser
+            LEFT JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id = a.autorizacion_orden AND o.ordenAten_nhcl = a.autorizacion_nhcl
+            LEFT JOIN dbo.vt_usuarios u ON u.user_numero = a.autorizacion_iduser AND u.idEmpresa = @IdEmpresa
             WHERE a.autorizacion_nhcl = @Nhcl
-              AND (a.autorizacion_orden IS NULL OR a.autorizacion_orden = 0 OR o.idEmpresa = @IdEmpresa OR o.idEmpresa IS NULL)
+              AND (o.idEmpresa = @IdEmpresa OR (o.idEmpresa IS NULL AND EXISTS(SELECT 1 FROM dbo.vt_localidades l WHERE l.loc_id=o.ordenAten_idlocalidad AND l.idEmpresa=@IdEmpresa)))
             ORDER BY a.autorizacion_fecha DESC, a.autorizacion_id DESC;
             """,
             new { Nhcl = nhcl, a.IdEmpresa })).ToList();
@@ -146,7 +146,7 @@ public sealed partial class MovilAccesoService
 
         foreach (var c in consentimientos)
         {
-            string? firmaDigital = BuscarUltimoPdfFirmado(a.IdEmpresa, "Consentimientos", c.IdOrden, c.Id);
+            string? firmaDigital = BuscarUltimoPdfMedicoConsentimiento(a.IdEmpresa, c.IdOrden, c.Id) ?? BuscarUltimoPdfFirmado(a.IdEmpresa, "Consentimientos", c.IdOrden, c.Id);
             bool tieneArchivo = !string.IsNullOrWhiteSpace(c.ArchivoUrl);
             bool firmado = firmaDigital is not null || tieneArchivo;
 
@@ -173,15 +173,15 @@ public sealed partial class MovilAccesoService
                 ISNULL(CONVERT(varchar(10), fa.fecha_ing, 23), '') AS Fecha,
                 RTRIM(ISNULL(u.user_nombre, 'Médico')) AS Medico
             FROM dbo.qvt_formulario_alta fa
-            INNER JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id = fa.idOrden
-            LEFT JOIN dbo.vt_usuarios u ON u.user_numero = o.ordenAten_idMedico
+            INNER JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id = fa.idOrden AND o.ordenAten_nhcl = fa.nhcl
+            LEFT JOIN dbo.vt_usuarios u ON u.user_numero = o.ordenAten_idMedico AND u.idEmpresa=@IdEmpresa
             WHERE fa.nhcl = @Nhcl
-              AND o.idEmpresa = @IdEmpresa
+              AND (o.idEmpresa = @IdEmpresa OR (o.idEmpresa IS NULL AND EXISTS(SELECT 1 FROM dbo.vt_localidades l WHERE l.loc_id=o.ordenAten_idlocalidad AND l.idEmpresa=@IdEmpresa)))
             ORDER BY fa.fecha_ing DESC, fa.id DESC;
             """,
             new { Nhcl = nhcl, a.IdEmpresa })).ToList();
 
-        foreach (var al in altas)
+        foreach (var al in altas.GroupBy(x => x.IdOrden).Select(g => g.First()))
         {
             string? firmaDigital = BuscarUltimoPdfFirmado(a.IdEmpresa, "Altas", al.IdOrden);
             bool firmado = firmaDigital is not null;
@@ -200,7 +200,24 @@ public sealed partial class MovilAccesoService
             });
         }
 
-        bool tieneFirmaApi = !string.IsNullOrWhiteSpace(configuration["FirmaStampApi:BaseUrl"] ?? configuration["FirmaClinicaApi:Url"]);
+        var solicitudes = await SolicitudesMovilAsync(a, nhcl);
+        foreach (var solicitud in solicitudes)
+        {
+            var doc = documentos.FirstOrDefault(d => Equals(d["tipo"], solicitud.Tipo) && Convert.ToInt32(d["id"]) == solicitud.IdDocumento);
+            if (doc is null) continue;
+            doc["flujoFirmaVersion"] = 2;
+            doc["versionDocumento"] = solicitud.VersionDocumento.ToString();
+            doc["requiereFirmaMedico"] = solicitud.RequiereFirmaMedico;
+            // A physician signature is verified at publication when that mode requires it.
+            doc["firmadoMedico"] = solicitud.RequiereFirmaMedico;
+            doc["requiereFirmaTutor"] = solicitud.RequiereFirmaTutor;
+            doc["estadoFirmaTutor"] = solicitud.EstadoFirmaTutor;
+            doc["metodosFirmaPermitidos"] = solicitud.RequiereFirmaTutor ? new[] { "escaneado" } : Array.Empty<string>();
+            doc["puedeFirmarElectronicamente"] = false;
+            doc["observacionRevision"] = solicitud.ObservacionRevision;
+            doc["firmado"] = solicitud.RequiereFirmaMedico || solicitud.EstadoFirmaTutor=="firmado";
+            doc["estadoTexto"] = solicitud.EstadoFirmaTutor switch { "pendiente" => "Pendiente de firma del tutor", "en_revision" => "En revisión", "rechazado" => "Rechazado", "firmado" => "Firmas completas", _ => "Informativo" };
+        }
 
         return new
         {
@@ -210,7 +227,7 @@ public sealed partial class MovilAccesoService
                 nombre = tutor?.Nombre ?? string.Empty,
                 cedula = tutor?.Cedula ?? string.Empty,
                 correo = tutor?.Correo ?? string.Empty,
-                tieneFirmaElectronica = tieneFirmaApi && !string.IsNullOrWhiteSpace(tutor?.Cedula)
+                tieneFirmaElectronica = false
             }
         };
     }
@@ -218,7 +235,9 @@ public sealed partial class MovilAccesoService
     public async Task<(byte[] Bytes, string ContentType, string NombreArchivo)?> ObtenerAutorizacionArchivoAsync(
         AlcanceMovil a, int nhcl, string tipo, int id)
     {
-        bool esAlta = string.Equals(tipo, "alta", StringComparison.OrdinalIgnoreCase);
+        if (!TipoFirmaValido(tipo)) return null;
+        bool esAlta = tipo == "alta";
+        if (esAlta && !await OrdenDocumentoMovilValidaAsync(a, nhcl, id)) return null;
 
         if (esAlta)
         {
@@ -233,7 +252,7 @@ public sealed partial class MovilAccesoService
         var row = await ObtenerAutorizacionRowAsync(a, nhcl, id);
         if (row is null) return null;
 
-        string? firmaCons = BuscarUltimoPdfFirmado(a.IdEmpresa, "Consentimientos", row.IdOrden, row.Id);
+        string? firmaCons = BuscarUltimoPdfMedicoConsentimiento(a.IdEmpresa, row.IdOrden, row.Id) ?? BuscarUltimoPdfFirmado(a.IdEmpresa, "Consentimientos", row.IdOrden, row.Id);
         if (firmaCons is not null && File.Exists(firmaCons))
             return (await File.ReadAllBytesAsync(firmaCons), "application/pdf", $"Consentimiento_{row.Id}_firmado.pdf");
 
@@ -260,7 +279,9 @@ public sealed partial class MovilAccesoService
 
     public async Task<object?> ObtenerAutorizacionPreviewAsync(AlcanceMovil a, int nhcl, string tipo, int id)
     {
-        bool esAlta = string.Equals(tipo, "alta", StringComparison.OrdinalIgnoreCase);
+        if (!TipoFirmaValido(tipo)) return null;
+        bool esAlta = tipo == "alta";
+        if (esAlta && !await OrdenDocumentoMovilValidaAsync(a, nhcl, id)) return null;
         if (esAlta)
         {
             var pdfAlta = await GenerarAltaPdfMovilAsync(a, nhcl, id);
@@ -282,7 +303,7 @@ public sealed partial class MovilAccesoService
         var row = await ObtenerAutorizacionRowAsync(a, nhcl, id);
         if (row is null) return null;
 
-        string? firmaCons = BuscarUltimoPdfFirmado(a.IdEmpresa, "Consentimientos", row.IdOrden, row.Id);
+        string? firmaCons = BuscarUltimoPdfMedicoConsentimiento(a.IdEmpresa, row.IdOrden, row.Id) ?? BuscarUltimoPdfFirmado(a.IdEmpresa, "Consentimientos", row.IdOrden, row.Id);
         if (firmaCons is not null || !string.IsNullOrWhiteSpace(row.ArchivoUrl))
         {
             var archivo = await ObtenerAutorizacionArchivoAsync(a, nhcl, tipo, id);
@@ -293,7 +314,7 @@ public sealed partial class MovilAccesoService
             }
         }
 
-        var doc = await CrearDocumentoConsentimientoAsync(a, nhcl, row, sello: null);
+        var doc = await CrearDocumentoConsentimientoAsync(a, nhcl, row);
         var imgs = RenderizarPaginasPngBase64(doc);
         return new
         {
@@ -302,153 +323,6 @@ public sealed partial class MovilAccesoService
             firmado = firmaCons is not null || !string.IsNullOrWhiteSpace(row.ArchivoUrl),
             esImagen = false
         };
-    }
-
-    public async Task<(bool Ok, string Mensaje, byte[]? Pdf)> FirmarAutorizacionElectronicaMovilAsync(
-        AlcanceMovil a,
-        int nhcl,
-        string tipo,
-        int id,
-        int pagina,
-        double xNorm,
-        double yNorm)
-    {
-        if (pagina <= 0) pagina = 1;
-        xNorm = Math.Clamp(xNorm, 0.05, 0.72);
-        yNorm = Math.Clamp(yNorm, 0.05, 0.85);
-
-        var tutor = await db.QueryFirstOrDefaultAsync<(string Nombre, string Cedula, string Correo)?>(
-            """
-            SELECT
-                LTRIM(RTRIM(CONCAT(RTRIM(ISNULL(c.pa_nombres, '')), ' ', RTRIM(ISNULL(c.pa_apellidos, ''))))) AS Nombre,
-                RTRIM(ISNULL(c.pa_cedula, '')) AS Cedula,
-                RTRIM(ISNULL(c.pa_email, '')) AS Correo
-            FROM dbo.vt_clientes c
-            WHERE c.pa_codigo = @PaCodigo AND c.idEmpresa = @IdEmpresa;
-            """,
-            new { a.PaCodigo, a.IdEmpresa });
-
-        string tutorNombre = string.IsNullOrWhiteSpace(tutor?.Nombre) ? "Tutor autorizado" : tutor.Value.Nombre;
-        string tutorCedula = string.IsNullOrWhiteSpace(tutor?.Cedula) ? "S/N" : tutor.Value.Cedula;
-        string codigoVerif = Guid.NewGuid().ToString("N")[..10].ToUpperInvariant();
-        var sello = new SelloFirmaTutor(tutorNombre, tutorCedula, DateTime.UtcNow.AddHours(-5), pagina, xNorm, yNorm, codigoVerif);
-
-        bool esAlta = string.Equals(tipo, "alta", StringComparison.OrdinalIgnoreCase);
-        byte[] pdfFirmado;
-        string nombreArchivo;
-        int idOrden;
-
-        if (esAlta)
-        {
-            idOrden = id;
-            var docAlta = await CrearDocumentoPreviewAltaAsync(a, nhcl, idOrden, sello);
-            if (docAlta is null) return (false, "No se encontró el plan de alta.", null);
-            pdfFirmado = docAlta.GeneratePdf();
-            pdfFirmado = await IntentarEstamparFirmaApiAsync(pdfFirmado, pagina, xNorm * 210, yNorm * 297, "Plan de Alta") ?? pdfFirmado;
-
-            nombreArchivo = $"PlanAlta_Orden_{idOrden}_firmado.pdf";
-            string ruta = Path.Combine(directorioFirmaClinica.Ruta, a.IdEmpresa.ToString(), "Altas", idOrden.ToString());
-            Directory.CreateDirectory(ruta);
-            await File.WriteAllBytesAsync(Path.Combine(ruta, $"{DateTime.UtcNow.Ticks:D19}-tutor-{Guid.NewGuid():N}.pdf"), pdfFirmado);
-        }
-        else
-        {
-            var row = await ObtenerAutorizacionRowAsync(a, nhcl, id);
-            if (row is null) return (false, "No se encontró la autorización.", null);
-            idOrden = row.IdOrden;
-
-            var docCons = await CrearDocumentoConsentimientoAsync(a, nhcl, row, sello);
-            pdfFirmado = docCons.GeneratePdf();
-            pdfFirmado = await IntentarEstamparFirmaApiAsync(pdfFirmado, pagina, xNorm * 210, yNorm * 297, row.Titulo) ?? pdfFirmado;
-
-            nombreArchivo = $"Firmado_{row.Id}_{SanitizarNombre(row.Titulo)}.pdf";
-            string rutaFirma = Path.Combine(directorioFirmaClinica.Ruta, a.IdEmpresa.ToString(), "Consentimientos", idOrden.ToString(), row.Id.ToString());
-            Directory.CreateDirectory(rutaFirma);
-            await File.WriteAllBytesAsync(Path.Combine(rutaFirma, $"{DateTime.UtcNow.Ticks:D19}-tutor-{Guid.NewGuid():N}.pdf"), pdfFirmado);
-
-            string dirWeb = AlmacenClinicoPrivado.DirectorioAutorizaciones(env, nhcl);
-            Directory.CreateDirectory(dirWeb);
-            string nombreDisco = $"{Guid.NewGuid():N}_{nombreArchivo}";
-            await File.WriteAllBytesAsync(Path.Combine(dirWeb, nombreDisco), pdfFirmado);
-            string urlRelativa = $"/archivosPacientes/{nhcl}/autorizaciones/{nombreDisco}";
-
-            await db.ExecuteAsync(
-                """
-                UPDATE dbo.vt_autorizaciones
-                SET autorizacion_archivo_url = @Url,
-                    autorizacion_archivo_nombre = @Nombre
-                WHERE autorizacion_id = @Id AND autorizacion_nhcl = @Nhcl;
-                """,
-                new { Url = urlRelativa, Nombre = nombreArchivo, Id = row.Id, Nhcl = nhcl });
-        }
-
-        if (!string.IsNullOrWhiteSpace(tutor?.Correo))
-        {
-            try
-            {
-                await emailService.EnviarAsync(
-                    tutor.Value.Correo,
-                    $"Documento firmado · {nombreArchivo}",
-                    $"<p>Hola <strong>{WebUtility.HtmlEncode(tutorNombre)}</strong>,</p><p>Adjuntamos la copia del documento firmado electrónicamente desde e-ForPets (Código de verificación: <strong>{codigoVerif}</strong>).</p>",
-                    CancellationToken.None,
-                    (nombreArchivo, pdfFirmado));
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "No se pudo enviar copia del documento firmado al correo {Correo}", tutor.Value.Correo);
-            }
-        }
-
-        return (true, "Documento firmado y enviado correctamente.", pdfFirmado);
-    }
-
-    public async Task<(bool Ok, string Mensaje)> SubirAutorizacionEscaneadaMovilAsync(
-        AlcanceMovil a,
-        int nhcl,
-        string tipo,
-        int id,
-        string nombreArchivo,
-        byte[] bytes)
-    {
-        if (bytes.Length is 0 or > 15 * 1024 * 1024)
-            return (false, "El archivo debe pesar menos de 15 MB.");
-
-        string ext = Path.GetExtension(nombreArchivo).ToLowerInvariant();
-        if (ext is not (".pdf" or ".jpg" or ".jpeg" or ".png"))
-            return (false, "Solo se permiten archivos PDF, JPG o PNG.");
-
-        bool esAlta = string.Equals(tipo, "alta", StringComparison.OrdinalIgnoreCase);
-        if (esAlta)
-        {
-            if (ext != ".pdf")
-                return (false, "Para el Plan de Alta sube el documento escaneado en formato PDF.");
-
-            string ruta = Path.Combine(directorioFirmaClinica.Ruta, a.IdEmpresa.ToString(), "Altas", id.ToString());
-            Directory.CreateDirectory(ruta);
-            await File.WriteAllBytesAsync(Path.Combine(ruta, $"{DateTime.UtcNow.Ticks:D19}-escaneado-{Guid.NewGuid():N}.pdf"), bytes);
-            return (true, "Documento escaneado guardado correctamente.");
-        }
-
-        var row = await ObtenerAutorizacionRowAsync(a, nhcl, id);
-        if (row is null) return (false, "No se encontró el consentimiento.");
-
-        string dirWeb = AlmacenClinicoPrivado.DirectorioAutorizaciones(env, nhcl);
-        Directory.CreateDirectory(dirWeb);
-        string limpio = SanitizarNombre(Path.GetFileNameWithoutExtension(nombreArchivo));
-        string nombreDisco = $"{Guid.NewGuid():N}_Firmado_{row.Id}_{limpio}{ext}";
-        await File.WriteAllBytesAsync(Path.Combine(dirWeb, nombreDisco), bytes);
-        string urlRelativa = $"/archivosPacientes/{nhcl}/autorizaciones/{nombreDisco}";
-
-        await db.ExecuteAsync(
-            """
-            UPDATE dbo.vt_autorizaciones
-            SET autorizacion_archivo_url = @Url,
-                autorizacion_archivo_nombre = @Nombre
-            WHERE autorizacion_id = @Id AND autorizacion_nhcl = @Nhcl;
-            """,
-            new { Url = urlRelativa, Nombre = nombreArchivo, Id = row.Id, Nhcl = nhcl });
-
-        return (true, "Documento firmado subido y registrado en el sistema.");
     }
 
     private async Task<PacienteHeaderDto?> ObtenerPacienteHeaderMovilAsync(AlcanceMovil a, int nhcl, int idOrden)
@@ -494,11 +368,11 @@ public sealed partial class MovilAccesoService
                 ISNULL(CAST(a.autorizacion_archivo_nombre AS NVARCHAR(260)), '') AS ArchivoNombre,
                 RTRIM(ISNULL(u.user_nombre, 'Médico')) AS Medico
             FROM dbo.vt_autorizaciones a
-            LEFT JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id = a.autorizacion_orden
-            LEFT JOIN dbo.vt_usuarios u ON u.user_numero = a.autorizacion_iduser
+            LEFT JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id = a.autorizacion_orden AND o.ordenAten_nhcl = a.autorizacion_nhcl
+            LEFT JOIN dbo.vt_usuarios u ON u.user_numero = a.autorizacion_iduser AND u.idEmpresa = @IdEmpresa
             WHERE a.autorizacion_id = @Id
               AND a.autorizacion_nhcl = @Nhcl
-              AND (a.autorizacion_orden IS NULL OR a.autorizacion_orden = 0 OR o.idEmpresa = @IdEmpresa OR o.idEmpresa IS NULL);
+              AND (o.idEmpresa = @IdEmpresa OR (o.idEmpresa IS NULL AND EXISTS(SELECT 1 FROM dbo.vt_localidades l WHERE l.loc_id=o.ordenAten_idlocalidad AND l.idEmpresa=@IdEmpresa)));
             """,
             new { Id = id, Nhcl = nhcl, a.IdEmpresa });
     }
@@ -531,7 +405,7 @@ public sealed partial class MovilAccesoService
         return await reportExport.GenerarAltaMedicaPdfAsync(pac, alta);
     }
 
-    private async Task<IDocument?> CrearDocumentoPreviewAltaAsync(AlcanceMovil a, int nhcl, int idOrden, SelloFirmaTutor? sello = null)
+    private async Task<IDocument?> CrearDocumentoPreviewAltaAsync(AlcanceMovil a, int nhcl, int idOrden)
     {
         var pac = await ObtenerPacienteHeaderMovilAsync(a, nhcl, idOrden);
         if (pac is null) return null;
@@ -567,11 +441,10 @@ public sealed partial class MovilAccesoService
             $"Plan de Alta Médica · Orden #{idOrden}",
             pac,
             DateTime.UtcNow.AddHours(-5).ToString("dd/MM/yyyy"),
-            cuerpo,
-            sello);
+            cuerpo);
     }
 
-    private async Task<IDocument> CrearDocumentoConsentimientoAsync(AlcanceMovil a, int nhcl, AutorizacionRow row, SelloFirmaTutor? sello)
+    private async Task<IDocument> CrearDocumentoConsentimientoAsync(AlcanceMovil a, int nhcl, AutorizacionRow row)
     {
         var pac = await ObtenerPacienteHeaderMovilAsync(a, nhcl, row.IdOrden);
         string texto = LimpiarHtml(row.DetalleHtml);
@@ -579,12 +452,12 @@ public sealed partial class MovilAccesoService
         {
             texto = $"Yo, {pac?.ClienteNombre ?? "el responsable"} (C.I. {pac?.ClienteCedula ?? "S/N"}), autorizo al equipo veterinario a realizar el procedimiento '{row.Titulo}' para mi mascota {pac?.PacienteNombre ?? ""}.";
         }
-        return ConstruirDocumentoQuestPdf(row.Titulo, pac, row.Fecha, texto, sello);
+        return ConstruirDocumentoQuestPdf(row.Titulo, pac, row.Fecha, texto);
     }
 
     private async Task<byte[]> GenerarConsentimientoPdfMovilAsync(AlcanceMovil a, int nhcl, AutorizacionRow row)
     {
-        var doc = await CrearDocumentoConsentimientoAsync(a, nhcl, row, null);
+        var doc = await CrearDocumentoConsentimientoAsync(a, nhcl, row);
         return doc.GeneratePdf();
     }
 
@@ -592,8 +465,7 @@ public sealed partial class MovilAccesoService
         string titulo,
         PacienteHeaderDto? pac,
         string fecha,
-        string contenido,
-        SelloFirmaTutor? sello)
+        string contenido)
     {
         return Document.Create(container =>
         {
@@ -634,41 +506,12 @@ public sealed partial class MovilAccesoService
                         col.Item().PaddingBottom(8).Text(parrafo.Trim()).LineHeight(1.4f);
                     }
 
-                    if (sello is null)
+                    col.Item().PaddingTop(32).Column(sig =>
                     {
-                        col.Item().PaddingTop(32).Column(sig =>
-                        {
-                            sig.Item().Width(220).LineHorizontal(1).LineColor("#64748B");
-                            sig.Item().PaddingTop(4).Text("Firma del tutor responsable").FontSize(9.5f).FontColor("#64748B");
-                        });
-                    }
+                        sig.Item().Width(220).LineHorizontal(1).LineColor("#64748B");
+                        sig.Item().PaddingTop(4).Text("Firma del tutor responsable").FontSize(9.5f).FontColor("#64748B");
+                    });
                 });
-
-                if (sello is not null)
-                {
-                    float xPt = Math.Clamp((float)(sello.XNorm * 595.28) - 28f, 0f, 539f - 230f);
-                    float yPt = Math.Clamp((float)(sello.YNorm * 841.89) - 28f, 0f, 786f - 82f);
-                    int paginaObjetivo = Math.Max(1, sello.Pagina);
-
-                    page.Foreground()
-                        .ShowIf(ctx => ctx.PageNumber == paginaObjetivo)
-                        .PaddingLeft(xPt)
-                        .PaddingTop(yPt)
-                        .AlignLeft()
-                        .AlignTop()
-                        .Width(230)
-                        .Border(1.5f)
-                        .BorderColor("#0A2D6B")
-                        .Background("#FFFFFF")
-                        .Padding(7)
-                        .Column(box =>
-                        {
-                            box.Item().Text("FIRMADO ELECTRÓNICAMENTE POR EL TUTOR").Bold().FontSize(8).FontColor("#0A2D6B");
-                            box.Item().Text($"Nombre: {sello.Nombre}").Bold().FontSize(9);
-                            box.Item().Text($"C.I.: {sello.Cedula} · {sello.Fecha:dd/MM/yyyy HH:mm}").FontSize(8.5f);
-                            box.Item().Text($"Código e-ForPets: {sello.Codigo}").FontSize(8).FontColor("#288A67");
-                        });
-                }
 
                 page.Footer().AlignCenter().Text(x =>
                 {
@@ -691,46 +534,13 @@ public sealed partial class MovilAccesoService
         return imgs.Select(b => $"data:image/png;base64,{Convert.ToBase64String(b)}").ToList();
     }
 
-    private async Task<byte[]?> IntentarEstamparFirmaApiAsync(byte[] pdf, int pagina, double xMm, double yMm, string razon)
+    private async Task<bool> OrdenDocumentoMovilValidaAsync(AlcanceMovil a, int nhcl, int idOrden) =>
+        await db.ExecuteScalarAsync<int>($"SELECT COUNT(*) FROM dbo.vt_ordenAtencion o WHERE o.ordenAten_id=@idOrden AND {OrdenMovilSql}", new { a.IdEmpresa, Nhcl=nhcl, idOrden }) == 1;
+
+    private string? BuscarUltimoPdfMedicoConsentimiento(int empresa,int orden,int id)
     {
-        try
-        {
-            var baseUrl = (configuration["FirmaStampApi:BaseUrl"] ?? configuration["FirmaClinicaApi:Url"])?.Trim();
-            var apiKey = (configuration["FirmaStampApi:ApiKey"] ?? configuration["FirmaClinicaApi:ApiKey"])?.Trim();
-            if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(apiKey))
-                return null;
-
-            string rutaCerts = Path.Combine(directorioFirmaClinica.Ruta, "Claves");
-            if (!Directory.Exists(rutaCerts)) return null;
-            var certPath = Directory.EnumerateFiles(rutaCerts, "*.p12").FirstOrDefault();
-            if (certPath is null) return null;
-
-            var client = httpClientFactory.CreateClient();
-            client.Timeout = TimeSpan.FromSeconds(15);
-            using var form = new MultipartFormDataContent();
-            var pdfContent = new ByteArrayContent(pdf);
-            pdfContent.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
-            form.Add(pdfContent, "pdf", "documento.pdf");
-            form.Add(new ByteArrayContent(await File.ReadAllBytesAsync(certPath)), "certificado", "certificado.p12");
-            form.Add(new StringContent(pagina.ToString(CultureInfo.InvariantCulture)), "pagina");
-            form.Add(new StringContent(xMm.ToString(CultureInfo.InvariantCulture)), "xMm");
-            form.Add(new StringContent(yMm.ToString(CultureInfo.InvariantCulture)), "yMm");
-            form.Add(new StringContent("65"), "anchoMm");
-            form.Add(new StringContent(razon), "razon");
-
-            using var req = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(baseUrl.TrimEnd('/') + "/"), "api/documentos/estampar"));
-            req.Headers.TryAddWithoutValidation("X-Api-Key", apiKey);
-            req.Content = form;
-
-            using var resp = await client.SendAsync(req);
-            if (resp.IsSuccessStatusCode && resp.Content.Headers.ContentType?.MediaType == "application/pdf")
-                return await resp.Content.ReadAsByteArrayAsync();
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "FirmaStampApi no disponible para certificado de tutor; usando sello electrónico verificado.");
-        }
-        return null;
+        var ruta=Path.Combine(directorioFirmaClinica.Ruta,empresa.ToString(),"Documentos",orden.ToString(),"Consentimiento",id.ToString());
+        return Directory.Exists(ruta) ? Directory.EnumerateFiles(ruta,"*.pdf").OrderDescending(StringComparer.Ordinal).FirstOrDefault() : null;
     }
 
     private string? BuscarUltimoPdfFirmado(int idEmpresa, string carpeta, int idOrden, int documentoId = 0)
@@ -779,7 +589,6 @@ public sealed partial class MovilAccesoService
         public string Medico { get; set; } = string.Empty;
     }
 
-    private sealed record SelloFirmaTutor(string Nombre, string Cedula, DateTime Fecha, int Pagina, double XNorm, double YNorm, string Codigo);
 
     public async Task<object?> CarnetDigitalMovilAsync(AlcanceMovil a, int nhcl)
     {

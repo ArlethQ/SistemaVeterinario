@@ -10,11 +10,11 @@ public sealed class ErrorApiMovil(RequestDelegate next, ILogger<ErrorApiMovil> l
     internal static readonly object Operacion = new();
     internal static bool EsMovil(HttpContext c) => c.Request.Path.StartsWithSegments("/api/movil");
 
-    internal static object Cuerpo(HttpContext c, int estado, string? mensaje = null)
+    internal static object Cuerpo(HttpContext c, int estado, string? mensaje = null, string? codigoFuncional = null)
     {
-        string codigo = estado == 500
+        string codigo = codigoFuncional ?? (estado == 500
             ? c.Items[Operacion] as string ?? "MOVIL_ERROR_INTERNO"
-            : $"MOVIL_HTTP_{estado}";
+            : $"MOVIL_HTTP_{estado}");
         mensaje ??= estado switch
         {
             400 => "Revisa los datos enviados.",
@@ -49,7 +49,9 @@ public sealed class ErrorApiMovil(RequestDelegate next, ILogger<ErrorApiMovil> l
         catch (Exception ex) when (!c.Response.HasStarted && !c.RequestAborted.IsCancellationRequested)
         {
             int estado = ex is BadHttpRequestException bad ? bad.StatusCode : 500;
-            if (estado >= 500)
+            if (estado >= 500 && Equals(c.Items[Operacion], "MOVIL_CERTIFICADO_TUTOR"))
+                logger.LogError("Error de certificado móvil {Tipo} ({TraceId})",ex.GetType().Name,c.TraceIdentifier);
+            else if (estado >= 500)
                 logger.LogError(ex, "Error API móvil {Operacion} ({TraceId}) en {Endpoint}",
                     c.Items[Operacion] ?? "MOVIL_ERROR_INTERNO", c.TraceIdentifier, c.GetEndpoint()?.DisplayName);
             c.Response.Clear();
@@ -76,14 +78,18 @@ public sealed class ErrorApiMovilFilter : IAlwaysRunResultFilter
         // agrega el JSON a las respuestas vacías al final.
         if (result is ChallengeResult or ForbidResult) return;
         string? mensaje = null;
+        string? codigoFuncional = null;
         if (status < 500 && value is not null && value is not ProblemDetails)
         {
             var payload = JsonSerializer.SerializeToElement(value);
             if (payload.ValueKind == JsonValueKind.Object &&
                 payload.TryGetProperty("mensaje", out var m) && m.ValueKind == JsonValueKind.String)
                 mensaje = m.GetString();
+            if (payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("codigo",out var codigo) && codigo.ValueKind==JsonValueKind.String &&
+                codigo.GetString() is string valor && (valor.StartsWith("MOVIL_CERTIFICADO_",StringComparison.Ordinal) || valor=="MOVIL_DOCUMENTO_VERSION") && valor.Length<=80)
+                codigoFuncional=valor;
         }
-        context.Result = new JsonResult(ErrorApiMovil.Cuerpo(context.HttpContext, status.Value, mensaje)) { StatusCode = status };
+        context.Result = new JsonResult(ErrorApiMovil.Cuerpo(context.HttpContext, status.Value, mensaje, codigoFuncional)) { StatusCode = status };
     }
 
     public void OnResultExecuted(ResultExecutedContext context) { }

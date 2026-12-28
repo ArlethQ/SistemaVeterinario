@@ -18,7 +18,8 @@ public sealed record ResultadoEjecucionToolIa(
     AccionPendienteIaDto? AccionPendiente = null,
     string? TextoDirecto = null,
     (string Herramienta, string Argumentos)? Tramite = null,
-    bool EsAviso = false);
+    bool EsAviso = false,
+    string? TextoSiSoloPreguntaPorEl = null);
 
 public sealed partial class AsistenteIaToolsService(
     IEFactCatalogService catalogoService,
@@ -33,6 +34,8 @@ public sealed partial class AsistenteIaToolsService(
     IHospitalizacionService hospitalizacionService,
     FoliosEmpresaService folios,
     IGestionMigradaService gestionService,
+    IPeluqueriaService peluqueriaService,
+    IPetshopService petshopService,
     ILogger<AsistenteIaToolsService> logger)
 {
     // Sin escapar las tildes: con \u00f3 el modelo gasta más tokens y lee peor. Nunca se escribe en HTML.
@@ -56,6 +59,8 @@ public sealed partial class AsistenteIaToolsService(
 
     private static readonly IReadOnlyList<OpenAiToolDefinition> ToolDefinitions =
     [
+        ToolPeluqueria,
+        ToolPetshop,
         // ======================= FASE 1 — SOLO LECTURA =======================
         new OpenAiToolDefinition
         {
@@ -388,6 +393,26 @@ public sealed partial class AsistenteIaToolsService(
         },
         new OpenAiToolDefinition
         {
+            Name = "proponer_activar_producto",
+            Description = "Prepara una tarjeta de confirmación para volver a ACTIVAR un producto o servicio que está desactivado. Úsala cuando pidan activar, reactivar o habilitar un registro, o cuando digan 'actívalo' después de saber que está desactivado. No crees otro. NO cambia nada hasta que el usuario pulse 'Sí, activar'.",
+            ParametersSchema = OpenAiClientService.ParseSchema("""
+                {
+                  "type": "object",
+                  "properties": {
+                    "idProducto": {
+                      "type": "integer",
+                      "description": "Código del producto/servicio, SOLO si aparece en la conversación. No lo inventes: basta el nombre en `buscar`."
+                    },
+                    "buscar": {
+                      "type": "string",
+                      "description": "Nombre o código del registro a activar, tal como lo dijo el usuario o como aparece en la conversación."
+                    }
+                  }
+                }
+                """)
+        },
+        new OpenAiToolDefinition
+        {
             Name = "consultar_disponibilidad_citas",
             Description = "Muestra los turnos LIBRES de los médicos en la sucursal activa. Úsala SOLO cuando pregunten qué horarios, turnos o médicos hay ('qué médicos hay', 'qué horas hay el lunes'), también en medio de una cita. No sirve para pedir ni completar una cita: para eso está proponer_agendar_cita. No necesita la especialidad: sin ella muestra a todos los médicos. Las citas ya agendadas se consultan con consultar_citas_agenda.",
             ParametersSchema = OpenAiClientService.ParseSchema("""
@@ -400,7 +425,7 @@ public sealed partial class AsistenteIaToolsService(
                     "especialidad": { "type": "string", "description": "Especialidad, solo si el usuario la menciona (ej. 'cardiología')." },
                     "atencion": {
                       "type": "string",
-                      "enum": ["medicina_general", "procedimiento", "imagen", "laboratorio"],
+                      "enum": ["medicina_general", "procedimiento", "imagen", "laboratorio", "peluqueria"],
                       "description": "SOLO si el usuario lo dijo. 'procedimiento': vacuna, desparasitación, curación, etc."
                     },
                     "desdeHora": { "type": "string", "description": "HH:mm. Para 'en la tarde' usa 12:00." },
@@ -461,7 +486,7 @@ public sealed partial class AsistenteIaToolsService(
                     },
                     "atencion": {
                       "type": "string",
-                      "enum": ["medicina_general", "especialidad", "cirugia", "procedimiento", "imagen", "laboratorio"],
+                      "enum": ["medicina_general", "especialidad", "cirugia", "procedimiento", "imagen", "laboratorio", "peluqueria"],
                       "description": "Qué necesita el paciente, SOLO si el usuario lo dijo; si no, omítelo y la herramienta te indicará qué preguntar. Un control o revisión NO va aquí: es el motivo. 'procedimiento': vacuna, desparasitación, curación, etc."
                     },
                     "modalidad": {
@@ -520,6 +545,8 @@ public sealed partial class AsistenteIaToolsService(
                 "consultar_catalogo_productos_servicios" => await EjecutarConsultarCatalogoAsync(root, idEmpresa, permisos, cancellationToken),
                 "consultar_citas_agenda" => await EjecutarConsultarCitasAsync(root, permisos),
                 "consultar_ordenes_activas" => await EjecutarConsultarOrdenesAsync(root, idEmpresa, permisos),
+                "consultar_peluqueria" => await EjecutarConsultarPeluqueriaAsync(root, idEmpresa, permisos),
+                "consultar_petshop" => await EjecutarConsultarPetshopAsync(root, permisos),
                 "buscar_ordenes" => await EjecutarBuscarOrdenesAsync(root, permisos),
                 "resumir_historial_paciente" => RecordarExpediente(argumentsJson, await EjecutarResumirHistorialAsync(root, permisos)),
                 "preparar_borrador_alta" => await EjecutarBorradorAltaAsync(root, permisos),
@@ -527,6 +554,7 @@ public sealed partial class AsistenteIaToolsService(
                 "proponer_crear_servicio" => await ProponerCrearServicioAsync(root, permisos),
                 "proponer_editar_producto" => await ProponerEditarProductoAsync(root, permisos),
                 "proponer_desactivar_producto" => await ProponerDesactivarProductoAsync(root, idEmpresa, permisos),
+                "proponer_activar_producto" => await ProponerActivarProductoAsync(root, permisos),
                 "consultar_disponibilidad_citas" => await EjecutarDisponibilidadCitasAsync(root, permisos),
                 "proponer_agendar_cita" => await ProponerAgendarCitaAsync(root, idEmpresa, permisos),
                 "proponer_modificar_cita" => await ProponerModificarCitaAsync(root, permisos),
@@ -573,6 +601,7 @@ public sealed partial class AsistenteIaToolsService(
                 "proponer_crear_servicio" => await ConfirmarCrearServicioAsync(payloadJson, permisos),
                 "proponer_editar_producto" => await ConfirmarEditarProductoAsync(payloadJson, permisos),
                 "proponer_desactivar_producto" => await ConfirmarDesactivarProductoAsync(payloadJson, permisos),
+                "proponer_activar_producto" => await ConfirmarActivarProductoAsync(payloadJson, permisos),
                 "proponer_agendar_cita" => await ConfirmarAgendarCitaAsync(payloadJson, idEmpresa, permisos),
                 "proponer_modificar_cita" => await ConfirmarModificarCitaAsync(payloadJson, permisos),
                 "proponer_cancelar_cita" => await ConfirmarCancelarCitaAsync(payloadJson, permisos),
@@ -612,7 +641,7 @@ public sealed partial class AsistenteIaToolsService(
     private async Task<ResultadoEjecucionToolIa> ProponerCrearProductoAsync(JsonElement args, PermisosNavegacion permisos)
     {
         if (!PuedeModificarCatalogo(permisos, "administracion/productos"))
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para crear productos.");
+            return RespuestaSinPermiso("Tu usuario no tiene permiso para crear productos.");
 
         var descripcion = LeerTexto(args, "descripcion");
         if (string.IsNullOrWhiteSpace(descripcion))
@@ -624,6 +653,8 @@ public sealed partial class AsistenteIaToolsService(
         var duplicadoProducto = await BuscarDuplicadoAsync(descripcion, codigo, esServicio: false);
         if (duplicadoProducto is not null)
             return RespuestaError(duplicadoProducto);
+        if (await BuscarDesactivadoAsync(descripcion, codigo) is { } productoDesactivado)
+            return AvisoDesactivado(productoDesactivado, permisos, alCrear: true);
         var parecidos = await BuscarParecidosAsync(descripcion);
 
         var catTexto = LeerTexto(args, "categoria");
@@ -774,7 +805,7 @@ public sealed partial class AsistenteIaToolsService(
             {
                 Exito = false,
                 Estado = "ERROR",
-                Mensaje = "Tu rol ya no tiene permiso para crear productos en /administracion/productos."
+                Mensaje = "Tu usuario ya no tiene permiso para crear productos en /administracion/productos."
             };
         }
 
@@ -787,6 +818,8 @@ public sealed partial class AsistenteIaToolsService(
         var duplicado = await BuscarDuplicadoAsync(payload.Descripcion, payload.Codigo, esServicio: false);
         if (duplicado is not null)
             return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = duplicado };
+        if (await BuscarDesactivadoAsync(payload.Descripcion, payload.Codigo) is { } desactivado)
+            return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = TextoDesactivado(desactivado, NoDuplicar).Replace("**", string.Empty) };
 
         var dto = new CatalogoOperativoDto
         {
@@ -834,7 +867,7 @@ public sealed partial class AsistenteIaToolsService(
     private async Task<ResultadoEjecucionToolIa> ProponerCrearServicioAsync(JsonElement args, PermisosNavegacion permisos)
     {
         if (!PuedeModificarCatalogo(permisos, "administracion/servicios"))
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para crear servicios.");
+            return RespuestaSinPermiso("Tu usuario no tiene permiso para crear servicios.");
 
         var descripcion = LeerTexto(args, "descripcion");
         if (string.IsNullOrWhiteSpace(descripcion))
@@ -846,6 +879,8 @@ public sealed partial class AsistenteIaToolsService(
         var duplicadoServicio = await BuscarDuplicadoAsync(descripcion, codigo, esServicio: true);
         if (duplicadoServicio is not null)
             return RespuestaError(duplicadoServicio);
+        if (await BuscarDesactivadoAsync(descripcion, codigo) is { } servicioDesactivado)
+            return AvisoDesactivado(servicioDesactivado, permisos, alCrear: true);
 
         var catTexto = LeerTexto(args, "categoria");
         var subTexto = LeerTexto(args, "subcategoria");
@@ -921,7 +956,7 @@ public sealed partial class AsistenteIaToolsService(
             {
                 Exito = false,
                 Estado = "ERROR",
-                Mensaje = "Tu rol ya no tiene permiso para crear servicios en /administracion/servicios."
+                Mensaje = "Tu usuario ya no tiene permiso para crear servicios en /administracion/servicios."
             };
         }
 
@@ -934,6 +969,8 @@ public sealed partial class AsistenteIaToolsService(
         var duplicado = await BuscarDuplicadoAsync(payload.Descripcion, payload.Codigo, esServicio: true);
         if (duplicado is not null)
             return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = duplicado };
+        if (await BuscarDesactivadoAsync(payload.Descripcion, payload.Codigo) is { } desactivado)
+            return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = TextoDesactivado(desactivado, NoDuplicar).Replace("**", string.Empty) };
 
         var dto = new CatalogoOperativoDto
         {
@@ -1017,8 +1054,12 @@ public sealed partial class AsistenteIaToolsService(
     private ResultadoEjecucionToolIa? DerivarSiNoEsConsulta(JsonElement args, PermisosNavegacion permisos)
     {
         var atencion = LeerTexto(args, "atencion").ToLowerInvariant();
+        // La IA suele mandar "baño" o "peluquería" como motivo de una consulta médica.
+        if (EsDePeluqueria(LeerTexto(args, "motivo")) || EsDePeluqueria(LeerTexto(args, "especialidad"))) atencion = "peluqueria";
         (string Ruta, string Explicacion)? destino = atencion switch
         {
+            "peluqueria" => ("peluqueria/citas",
+                "La peluquería tiene su propia agenda, separada de las citas médicas. Se agenda en **Agenda de peluquería** con **Nueva cita**: mascota, responsable, día, hora y servicios."),
             "procedimiento" => ("admision/ordenes",
                 "Un procedimiento (vacuna, desparasitación, curación…) no se agenda como cita: se registra en **Recepción de órdenes** cuando llega el paciente, marcando la opción de procedimiento. Puede hacerlo un médico o un auxiliar."),
             "imagen" => ("diagnostico/imagenologia",
@@ -1029,10 +1070,11 @@ public sealed partial class AsistenteIaToolsService(
         };
         if (destino is not { } d) return null;
         var modulo = knowledgeCatalog.ObtenerPorRutaPermitida(d.Ruta, permisos);
-        var texto = d.Explicacion + (modulo is null ? " Tu rol no tiene acceso a esa pantalla: debe hacerlo alguien con permiso." : string.Empty);
+        var texto = d.Explicacion + (modulo is null ? " Tu usuario no tiene acceso a esa pantalla: debe hacerlo alguien con permiso."
+            : atencion == "peluqueria" ? " Si quieres, te digo las horas libres o los precios." : string.Empty);
         return new ResultadoEjecucionToolIa(JsonSerializer.Serialize(new
         {
-            estado = "NO_ES_CITA",
+            estado = atencion == "peluqueria" ? EsOtraAgenda : "NO_ES_CITA",
             mensaje = texto + " Explícalo brevemente al usuario. No prepares una cita en su lugar ni digas que ya se programó."
         }, JsonOptions), modulo is null ? [] : [AsistenteIaKnowledgeCatalog.CrearEnlace(modulo)], null, texto);
     }
@@ -1369,7 +1411,7 @@ public sealed partial class AsistenteIaToolsService(
     private async Task<ResultadoEjecucionToolIa> EjecutarDisponibilidadCitasAsync(JsonElement args, PermisosNavegacion permisos)
     {
         if (!knowledgeCatalog.PermiteRuta(permisos, "admision/citas"))
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para consultar la agenda de citas.");
+            return RespuestaSinPermiso("Tu usuario no tiene permiso para consultar la agenda de citas.");
         if (session.Localidad <= 0)
             return RespuestaError("No hay una sucursal activa seleccionada en la sesión.");
         if (DerivarSiNoEsConsulta(args, permisos) is { } derivacion) return derivacion;
@@ -1469,7 +1511,7 @@ public sealed partial class AsistenteIaToolsService(
     {
         if (PideCirugia(args)) return await SeguirComoCirugiaAsync(args, permisos);
         if (!knowledgeCatalog.PermiteRuta(permisos, "admision/citas"))
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para agendar citas.");
+            return RespuestaSinPermiso("Tu usuario no tiene permiso para agendar citas.");
         if (session.Localidad <= 0)
             return RespuestaError("No hay una sucursal activa seleccionada en la sesión.");
         if (DerivarSiNoEsConsulta(args, permisos) is { } derivacion) return derivacion;
@@ -1702,7 +1744,7 @@ public sealed partial class AsistenteIaToolsService(
             {
                 Exito = false,
                 Estado = "ERROR",
-                Mensaje = "Tu rol ya no tiene permiso para agendar citas en /admision/citas."
+                Mensaje = "Tu usuario ya no tiene permiso para agendar citas en /admision/citas."
             };
         }
 
@@ -1794,6 +1836,46 @@ public sealed partial class AsistenteIaToolsService(
             : $"Ya existe otro registro con ese nombre o código: '{dup.Descripcion}' (código interno {dup.Id}).";
     }
 
+    /// <summary>Registro desactivado con ese mismo nombre o código: crear otro lo dejaría duplicado.</summary>
+    private async Task<CatalogoOperativoDto?> BuscarDesactivadoAsync(string descripcion, string? codigo)
+    {
+        var nombre = NormalizarNombreProducto(descripcion);
+        var cod = (codigo ?? string.Empty).Trim();
+        return (await LeerProductosAsync()).FirstOrDefault(p => p.Estado == "I" &&
+            ((nombre.Length > 0 && NormalizarNombreProducto(p.Descripcion) == nombre) ||
+             (cod.Length > 0 && string.Equals(p.Codigo.Trim(), cod, StringComparison.OrdinalIgnoreCase))));
+    }
+
+    private const string NoDuplicar = "No creo otro para no duplicarlo.";
+
+    internal const string OfertaActivar = "¿Quieres que lo active?";
+
+    /// <param name="ofrecer">Falso si el aviso no debe terminar ofreciendo activarlo.</param>
+    private string TextoDesactivado(CatalogoOperativoDto p, string? aclaracion = null, bool ofrecer = true) =>
+        $"**{p.Descripcion.Trim()}** ya está registrado (código {p.Id}, ${p.Precio ?? 0m:F2} sin IVA), pero está **desactivado**."
+        + (aclaracion is null ? string.Empty : $" {aclaracion}")
+        + (!ofrecer ? string.Empty : session.TipoUser == 1 ? $" {OfertaActivar}" : " Para volver a usarlo, pídele a un administrador que lo active.");
+
+    private ResultadoEjecucionToolIa AvisoDesactivado(CatalogoOperativoDto p, PermisosNavegacion permisos, bool alCrear = false, bool ofrecer = true) =>
+        RespuestaAviso(TextoDesactivado(p, alCrear ? NoDuplicar : null, ofrecer), EnlaceA(p.EsServicio ? "administracion/servicios" : "administracion/productos", permisos));
+
+    /// <summary>
+    /// Cuánto se parece un nombre a lo buscado, de 0 a 1, aunque falten letras. La primera palabra con significado cuenta doble
+    /// porque nombra el producto: «gasa estéril prueba» se parece a «venda de gasa» y no a «prueba de Coombs».
+    /// </summary>
+    internal static double ParecidoProducto(string? buscado, string? nombre)
+    {
+        var pedidas = PalabrasUtiles(buscado);
+        var propias = PalabrasNombre(nombre);
+        if (pedidas.Count == 0 || propias.Count == 0) return 0;
+        int principal = Math.Max(0, pedidas.FindIndex(p => p.Length >= 3 && !char.IsDigit(p[0]) && !PalabrasGenericas.Contains(p)));
+        double suma = 0;
+        for (int i = 0; i < pedidas.Count; i++) suma += (i == principal ? 2 : 1) * propias.Max(p => p.Length < 4 && p != pedidas[i] ? 0 : Parecido(pedidas[i], p)); // «gasa» no es «gas».
+        return suma / (pedidas.Count + 1);
+    }
+
+    private const double ProductoParecido = 0.4, MismoProducto = 0.7;
+
     /// <summary>
     /// Productos activos que comparten la primera palabra del nombre ("Amoxicilina" → "AMOXICILINA 250MG").
     /// Solo informa: no impide crear, porque otra concentración o presentación sí es un producto distinto.
@@ -1804,10 +1886,11 @@ public sealed partial class AsistenteIaToolsService(
         if (primera.Length < 4) return string.Empty;
         var productos = await LeerProductosAsync();
         var lista = productos
-            .Where(p => p.Estado != "I" && !p.EsServicio && NormalizarNombreProducto(p.Descripcion).Split(' ')[0] == primera)
-            .OrderBy(p => p.Descripcion).ToList();
+            .Where(p => !p.EsServicio && (p.Estado != "I" ? NormalizarNombreProducto(p.Descripcion).Split(' ')[0] == primera || ParecidoProducto(descripcion, p.Descripcion) >= MismoProducto
+                : ParecidoProducto(descripcion, p.Descripcion) >= MismoProducto))
+            .OrderByDescending(p => ParecidoProducto(descripcion, p.Descripcion)).ThenBy(p => p.Descripcion).ToList();
         if (lista.Count == 0) return string.Empty;
-        var texto = string.Join("; ", lista.Take(5).Select(p => $"{p.Descripcion.Trim()} (${p.Precio:F2})"));
+        var texto = string.Join("; ", lista.Take(5).Select(p => $"{p.Descripcion.Trim()} (${p.Precio:F2}{(p.Estado == "I" ? ", desactivado" : string.Empty)})"));
         return lista.Count > 5 ? $"{texto} y {lista.Count - 5} más" : texto;
     }
 
@@ -1877,17 +1960,12 @@ public sealed partial class AsistenteIaToolsService(
         if (hallados.Count == 1) return (hallados[0], null);
         if (hallados.Count > 1) return Preguntar($"Hay {hallados.Count} que coinciden con «{buscar}». ¿Cuál quieres {accion}?", hallados);
 
-        // Al menos una palabra de verdad en común: con más tolerancia, «consulta general» ofrecía un catéter «central».
-        static int Puntos(string pedida, string propia) => pedida.Length < 4 || propia.Length < 4 ? 0
-            : pedida == propia ? 3
-            : propia.StartsWith(pedida, StringComparison.Ordinal) || pedida.StartsWith(propia, StringComparison.Ordinal) ? 2
-            : pedida.Length >= 5 && Parecido(pedida, propia) >= 0.63 ? 1 : 0;
-        var puntuados = activos
-            .Select(p => (Producto: p, Puntos: palabras.Sum(w => PalabrasNombre(p.Descripcion).Select(x => Puntos(w, x)).DefaultIfEmpty(0).Max())))
-            .Where(x => x.Puntos > 0).ToList();
-        int mejor = puntuados.Count == 0 ? 0 : puntuados.Max(x => x.Puntos);
-        var parecidos = puntuados.Where(x => x.Puntos * 2 > mejor)
-            .OrderByDescending(x => x.Puntos).ThenBy(x => x.Producto.Descripcion.Length).Select(x => x.Producto).ToList();
+        var desactivado = (await LeerProductosAsync()).Where(p => p.Estado == "I").Select(p => (Producto: p, Parecido: ParecidoProducto(buscar, p.Descripcion)))
+            .Where(x => x.Parecido >= MismoProducto).OrderByDescending(x => x.Parecido).Select(x => x.Producto).FirstOrDefault();
+        if (desactivado is not null && !activos.Any(p => ParecidoProducto(buscar, p.Descripcion) >= MismoProducto)) return (null, AvisoDesactivado(desactivado, permisos, ofrecer: accion != "desactivar"));
+
+        var parecidos = activos.Select(p => (Producto: p, Puntos: ParecidoProducto(buscar, p.Descripcion))).Where(x => x.Puntos >= ProductoParecido)
+            .OrderByDescending(x => Math.Round(x.Puntos, 1)).ThenBy(x => x.Producto.Descripcion.Length).Select(x => x.Producto).ToList();
         return parecidos.Count > 0
             ? Preguntar($"No hay ningún producto ni servicio llamado «{buscar}». ¿Es alguno de estos?", parecidos)
             : (null, RespuestaFaltanDatos([$"No hay ningún producto ni servicio llamado «{buscar}», ni con un nombre parecido. ¿Cómo se llama?"]));
@@ -1901,7 +1979,7 @@ public sealed partial class AsistenteIaToolsService(
 
         var ruta = actual.EsServicio ? "administracion/servicios" : "administracion/productos";
         if (!PuedeModificarCatalogo(permisos, ruta))
-            return RespuestaSinPermiso($"Tu rol actual no tiene permiso para desactivar productos o servicios.");
+            return RespuestaSinPermiso($"Tu usuario no tiene permiso para desactivar productos o servicios.");
         if (EFactCatalogService.EsTipoConsultaPredeterminado(actual.Descripcion, actual.Subgrupo))
             return RespuestaError("Los tipos de consulta predeterminados del sistema no se pueden desactivar.");
 
@@ -1963,7 +2041,7 @@ public sealed partial class AsistenteIaToolsService(
 
         var ruta = actual.EsServicio ? "administracion/servicios" : "administracion/productos";
         if (!PuedeModificarCatalogo(permisos, ruta))
-            return Error($"Tu rol ya no tiene permiso para desactivar productos o servicios.");
+            return Error($"Tu usuario ya no tiene permiso para desactivar productos o servicios.");
         if (actual.Estado == "I")
             return Error($"'{actual.Descripcion}' ya estaba inactivo.");
         // El usuario aprobó el nombre que vio en la tarjeta; si cambió, debe volver a revisarlo.
@@ -1984,6 +2062,97 @@ public sealed partial class AsistenteIaToolsService(
         };
     }
 
+    private async Task<ResultadoEjecucionToolIa> ProponerActivarProductoAsync(JsonElement args, PermisosNavegacion permisos)
+    {
+        const int maxOpciones = 8;
+        if (session.TipoUser != 1) return RespuestaSinPermiso("Solo un administrador puede activar productos o servicios.");
+        var buscar = LeerTexto(args, "buscar");
+        var norm = NormalizarNombreProducto(buscar);
+        int id = LeerInt(args, "idProducto") ?? 0;
+        if (norm.Length == 0 && id <= 0) return RespuestaFaltanDatos(["¿Qué producto o servicio quieres activar? Escribe su nombre o su código."]);
+
+        // Siempre recién leído: pudo desactivarse hace un momento en otra pantalla.
+        var todos = await LeerProductosAsync(deNuevo: true);
+        bool EsElPedido(CatalogoOperativoDto p) => (norm.Length > 0 && (NormalizarNombreProducto(p.Descripcion) == norm
+            || string.Equals(p.Codigo.Trim(), buscar.Trim(), StringComparison.OrdinalIgnoreCase) || p.Id.ToString(CultureInfo.InvariantCulture) == buscar.Trim()));
+        var inactivos = todos.Where(p => p.Estado == "I").ToList();
+        // Si el código no corresponde al nombre pedido, manda el nombre.
+        var hallados = inactivos.Where(p => p.Id == id && (norm.Length == 0 || EsElPedido(p) || ParecidoProducto(buscar, p.Descripcion) >= ProductoParecido)).ToList();
+        if (hallados.Count == 0) hallados = inactivos.Where(EsElPedido).ToList();
+        if (hallados.Count == 0 && (todos.Find(p => p.Estado != "I" && EsElPedido(p)) ?? (norm.Length == 0 ? todos.Find(p => p.Id == id) : null)) is { } activo)
+            return RespuestaAviso($"**{activo.Descripcion.Trim()}** ya está activo: no hace falta hacer nada.");
+        if (hallados.Count == 0 && norm.Length > 0)
+            hallados = inactivos.Select(p => (Item: p, Puntos: NormalizarNombreProducto(p.Descripcion).Contains(norm, StringComparison.Ordinal) ? 1 : ParecidoProducto(buscar, p.Descripcion)))
+                .Where(x => x.Puntos >= ProductoParecido).OrderByDescending(x => Math.Round(x.Puntos, 1)).ThenBy(x => x.Item.Descripcion.Length).Select(x => x.Item).ToList();
+        if (hallados.Count == 0)
+            return RespuestaFaltanDatos([$"No hay ningún producto ni servicio desactivado{(norm.Length > 0 ? $" llamado «{buscar}»" : " con ese código")}. ¿Cómo se llama?"]);
+        if (hallados.Count > 1)
+            return RespuestaFaltanDatos([ConOpciones("¿Cuál quieres activar? Estos están desactivados:", hallados.Take(maxOpciones).Select(p => $"**{p.Descripcion.Trim()}** (código {p.Id}, ${p.Precio ?? 0m:F2})"),
+                hallados.Count > maxOpciones ? $"Son {maxOpciones} de {hallados.Count}: escribe otra palabra del nombre." : null)]);
+
+        var actual = hallados[0];
+        var ruta = actual.EsServicio ? "administracion/servicios" : "administracion/productos";
+        if (!PuedeModificarCatalogo(permisos, ruta)) return RespuestaSinPermiso("Tu usuario no tiene permiso para activar productos o servicios.");
+        if (await BuscarDuplicadoAsync(actual.Descripcion, actual.Codigo, actual.EsServicio, actual.Id) is not null)
+            return RespuestaAviso($"No se puede activar **{actual.Descripcion.Trim()}**: ya hay otro activo con el mismo nombre o código.", EnlaceA(ruta, permisos));
+
+        var accion = new AccionPendienteIaDto
+        {
+            ToolName = "proponer_activar_producto",
+            Clave = $"producto:{actual.Id}",
+            Titulo = actual.EsServicio ? "Confirmar activación del servicio" : "Confirmar activación del producto",
+            Resumen = "Volverá a estar disponible en todas las sucursales de la empresa, con los datos que ya tenía.",
+            Campos =
+            [
+                new() { Etiqueta = actual.EsServicio ? "Servicio" : "Producto", Valor = actual.Descripcion },
+                new() { Etiqueta = "Código interno", Valor = actual.Id.ToString(CultureInfo.InvariantCulture) },
+                new() { Etiqueta = "Categoría", Valor = string.IsNullOrWhiteSpace(actual.Grupo) ? "Sin categoría" : string.IsNullOrWhiteSpace(actual.Subgrupo) ? actual.Grupo.Trim() : $"{actual.Grupo.Trim()} / {actual.Subgrupo.Trim()}" },
+                new() { Etiqueta = "Precio unitario", Valor = $"${actual.Precio ?? 0m:F2} (sin IVA)" }
+            ],
+            PayloadJson = JsonSerializer.Serialize(new DesactivacionProductoPayload { Id = actual.Id, Descripcion = actual.Descripcion }, JsonOptions),
+            Estado = "PENDIENTE"
+        };
+        var jsonModelo = JsonSerializer.Serialize(new
+        {
+            estado = "PENDIENTE_CONFIRMACION",
+            mensaje = "Se generó la tarjeta. Pide al usuario que la revise y pulse 'Sí, activar' o 'Cancelar'. NO afirmes que ya se activó.",
+            registro = actual.Descripcion
+        }, JsonOptions);
+        return new ResultadoEjecucionToolIa(jsonModelo, [], accion,
+            $"Voy a activar **{actual.Descripcion.Trim()}**, con su precio de ${actual.Precio ?? 0m:F2} sin IVA. Todavía no hice nada: si es correcto, pulsa **Sí, activar**. Si quieres otro precio, actívalo y después dime cuál.");
+    }
+
+    private async Task<ResultadoAccionIaDto> ConfirmarActivarProductoAsync(string payloadJson, PermisosNavegacion permisos)
+    {
+        static ResultadoAccionIaDto Error(string mensaje) => new() { Exito = false, Estado = "ERROR", Mensaje = mensaje };
+
+        var payload = JsonSerializer.Deserialize<DesactivacionProductoPayload>(payloadJson, JsonOptions);
+        if (payload is null || payload.Id <= 0) return Error("Datos de la activación inválidos.");
+        var actual = (await LeerProductosAsync(deNuevo: true)).FirstOrDefault(p => p.Id == payload.Id);
+        if (actual is null) return Error("El registro ya no existe en el catálogo de la empresa activa.");
+        var ruta = actual.EsServicio ? "administracion/servicios" : "administracion/productos";
+        if (!PuedeModificarCatalogo(permisos, ruta)) return Error("Tu usuario ya no tiene permiso para activar productos o servicios.");
+        if (actual.Estado != "I") return Error($"'{actual.Descripcion}' ya estaba activo.");
+        if (NormalizarNombreProducto(actual.Descripcion) != NormalizarNombreProducto(payload.Descripcion))
+            return Error($"El registro cambió de nombre a '{actual.Descripcion}' después de generar la tarjeta. Vuelve a pedir la activación.");
+        if (await BuscarDuplicadoAsync(actual.Descripcion, actual.Codigo, actual.EsServicio, actual.Id) is not null)
+            return Error($"No se activó '{actual.Descripcion}': ya hay otro activo con el mismo nombre o código.");
+
+        actual.Estado = "A";
+        if (!await catalogoService.GuardarProductoAsync(actual))
+            return Error("No se pudo activar el registro. Puede ser un servicio compartido o pertenecer a otra cuenta.");
+
+        await sql.RegistrarBitacoraAsync($"Asistente IA: Registro activado '{actual.Descripcion}' (ID {actual.Id})", session.IdUser);
+        var mod = knowledgeCatalog.ObtenerPorRutaPermitida(ruta, permisos);
+        return new ResultadoAccionIaDto
+        {
+            Exito = true,
+            Estado = "CONFIRMADA",
+            Mensaje = $"'{actual.Descripcion}' (código interno {actual.Id}) está activo otra vez, a ${actual.Precio ?? 0m:F2} sin IVA.",
+            Enlace = mod is not null ? AsistenteIaKnowledgeCatalog.CrearEnlace(mod) : null
+        };
+    }
+
     private async Task<ResultadoEjecucionToolIa> ProponerEditarProductoAsync(JsonElement args, PermisosNavegacion permisos)
     {
         if (session.TipoUser != 1) return RespuestaSinPermiso("Solo un administrador puede modificar productos o servicios.");
@@ -1992,7 +2161,7 @@ public sealed partial class AsistenteIaToolsService(
 
         var ruta = actual.EsServicio ? "administracion/servicios" : "administracion/productos";
         if (!PuedeModificarCatalogo(permisos, ruta))
-            return RespuestaSinPermiso($"Tu rol actual no tiene permiso para modificar productos o servicios.");
+            return RespuestaSinPermiso($"Tu usuario no tiene permiso para modificar productos o servicios.");
         string[] editables = ["descripcion", "codigo", "categoria", "subcategoria", "precio", "ivaPorcentaje", "unidad", "factorConversion", "controlaInventario"];
         if (!editables.Any(campo => args.TryGetProperty(campo, out _)))
             return RespuestaFaltanDatos([$"¿Qué quieres cambiar y por cuál valor? El nombre, el precio, el IVA{(actual.EsServicio ? " o la categoría" : ", la categoría o la presentación")}."],
@@ -2142,7 +2311,7 @@ public sealed partial class AsistenteIaToolsService(
 
         var ruta = dto.EsServicio ? "administracion/servicios" : "administracion/productos";
         if (!PuedeModificarCatalogo(permisos, ruta))
-            return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = $"Tu rol ya no tiene permiso para modificar productos o servicios." };
+            return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = $"Tu usuario ya no tiene permiso para modificar productos o servicios." };
 
         if (cambios.Descripcion is not null)
         {
@@ -2392,7 +2561,7 @@ public sealed partial class AsistenteIaToolsService(
             var payloadVacio = JsonSerializer.Serialize(new
             {
                 encontrado = false,
-                mensaje = "No se encontró un módulo coincidente al que tu rol actual tenga acceso. Indica al usuario que puede solicitar el permiso al administrador si necesita esa pantalla.",
+                mensaje = "No se encontró un módulo coincidente al que este usuario tenga acceso. Indica al usuario que puede solicitar el permiso al administrador si necesita esa pantalla.",
                 modulos = Array.Empty<object>()
             }, JsonOptions);
 
@@ -2422,12 +2591,10 @@ public sealed partial class AsistenteIaToolsService(
 
     private async Task<ResultadoEjecucionToolIa> EjecutarBuscarPacienteOTutorAsync(JsonElement args, PermisosNavegacion permisos)
     {
-        bool permitido = TieneAlgunPermiso(permisos,
-            "admision/clientes-pacientes", "admision/ordenes", "admision/citas",
-            "consulta/fichamedica", "consulta/historial", "consulta/imprimir-fichas", "kardex/ordenes");
+        bool permitido = PuedeBuscarPacientes(permisos);
 
         if (!permitido)
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para consultar pacientes o tutores.");
+            return RespuestaSinPermiso("Tu usuario no tiene permiso para consultar pacientes o tutores.");
 
         var texto = LeerTexto(args, "texto");
         if (string.IsNullOrWhiteSpace(texto))
@@ -2526,7 +2693,7 @@ public sealed partial class AsistenteIaToolsService(
     {
         bool puedeEpicrisis = knowledgeCatalog.PermiteRuta(permisos, "hospitalizacion/epicrisis");
         if (!puedeEpicrisis && !TieneAlgunPermiso(permisos, "consulta/historial", "consulta/fichamedica"))
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para preparar indicaciones de alta ni epicrisis.");
+            return RespuestaSinPermiso("Tu usuario no tiene permiso para preparar indicaciones de alta ni epicrisis.");
         if (LeerInt(args, "numeroOrden") is not (> 0 and var numeroOrden))
             return RespuestaError("Indica el número de la orden. Si no lo conoces, búscalo con buscar_ordenes.");
 
@@ -2558,7 +2725,7 @@ public sealed partial class AsistenteIaToolsService(
     {
         bool puedeHistorial = knowledgeCatalog.PermiteRuta(permisos, "consulta/historial");
         if (!puedeHistorial && !knowledgeCatalog.PermiteRuta(permisos, "consulta/fichamedica"))
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para consultar el historial clínico de los pacientes.");
+            return RespuestaSinPermiso("Tu usuario no tiene permiso para consultar el historial clínico de los pacientes.");
 
         int nhcl = 0;
         int? idOrden = null;
@@ -2608,13 +2775,10 @@ public sealed partial class AsistenteIaToolsService(
         PermisosNavegacion permisos,
         CancellationToken cancellationToken)
     {
-        bool permitido = TieneAlgunPermiso(permisos,
-            "administracion/productos", "administracion/servicios", "administracion/catalogos-operativos",
-            "contabilidad/inventarios", "farmacia", "facturacion/nueva", "facturacion/proformas",
-            "consulta/recetario", "consulta/fichamedica", "admision/ordenes");
+        bool permitido = PuedeVerCatalogo(permisos);
 
         if (!permitido)
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para consultar el catálogo de productos, servicios o inventario.");
+            return RespuestaSinPermiso("Tu usuario no tiene permiso para consultar el catálogo de productos, servicios o inventario.");
 
         var texto = LeerTexto(args, "texto");
         var tipoRaw = LeerTexto(args, "tipo").Trim().ToUpperInvariant();
@@ -2668,6 +2832,8 @@ public sealed partial class AsistenteIaToolsService(
         List<ServicioCompartidoDto> consultas = await tareaConsultas;
         List<string> sinCoincidencias = [];
         bool soloParecidos = false;
+        int totalParecidos = 0;
+        List<CatalogoOperativoDto> desactivados = [];
         int totalCoincidencias;
         if (alternativas.Count == 0)
         {
@@ -2688,10 +2854,30 @@ public sealed partial class AsistenteIaToolsService(
             {
                 // No hay "amoxicilina con ácido clavulánico", pero sí amoxicilina sola.
                 var raices = alternativas.Select(a => RaizPrincipal(a.Palabras)).Where(r => r.Length > 0).ToList();
-                mostrados = Ordenar(delTipo.Where(p => TokenizarFiltro(p.Descripcion).Any(w => raices.Any(r => w.StartsWith(r, StringComparison.Ordinal)))), string.Empty).Take(5).ToList();
+                // Primero los más parecidos, por si lo escribió mal: "gasa esteril preua".
+                var parecidos = Ordenar(delTipo, string.Empty).Select(p => (Item: p, Puntos: alternativas.Max(a => ParecidoProducto(a.Texto, p.Descripcion))))
+                    .Where(x => x.Puntos >= ProductoParecido).OrderByDescending(x => Math.Round(x.Puntos, 1)).Select(x => x.Item).ToList();
+                parecidos = parecidos.Concat(Ordenar(delTipo.Where(p => TokenizarFiltro(p.Descripcion).Any(w => raices.Any(r => w.StartsWith(r, StringComparison.Ordinal)))), string.Empty))
+                    .DistinctBy(p => p.Id).ToList();
+                totalParecidos = parecidos.Count;
+                mostrados = parecidos.Take(5).ToList();
                 soloParecidos = mostrados.Count > 0;
                 if (soloParecidos) sinCoincidencias = alternativas.Select(a => a.Texto).ToList();
             }
+            // Uno desactivado parecía no existir, y se ofrecía crearlo de nuevo.
+            var inactivos = (await tareaProductos).Where(p => p.Estado == "I" && (tipoFiltro == "TODOS" || (tipoFiltro == "S") == p.EsServicio)).ToList();
+            foreach (var (nombre, items) in porAlternativa)
+            {
+                var exacto = NormalizarNombreProducto(nombre);
+                if (items.Any(p => NormalizarNombreProducto(p.Descripcion) == exacto)) continue;
+                bool hayActivo = items.Count > 0 || delTipo.Any(p => ParecidoProducto(nombre, p.Descripcion) >= MismoProducto);
+                int antes = desactivados.Count;
+                desactivados.AddRange(inactivos.Select(p => (Item: p, Puntos: ParecidoProducto(nombre, p.Descripcion)))
+                    .Where(x => NormalizarNombreProducto(x.Item.Descripcion) == exacto || string.Equals(x.Item.Codigo.Trim(), nombre, StringComparison.OrdinalIgnoreCase) || (!hayActivo && x.Puntos >= MismoProducto))
+                    .OrderByDescending(x => x.Puntos).Take(3).Select(x => x.Item));
+                if (desactivados.Count > antes) sinCoincidencias.Remove(nombre); // Sí está registrado.
+            }
+            desactivados = desactivados.DistinctBy(p => p.Id).ToList();
         }
 
         var resultados = new List<object>();
@@ -2754,6 +2940,24 @@ public sealed partial class AsistenteIaToolsService(
             AgregarSiPermitido("contabilidad/inventarios");
         }
 
+        // Si solo pregunta por ese producto, la respuesta va tal cual, sin pasar por la IA.
+        string? textoDirecto = null;
+        if (alternativas.Count == 1 && totalCoincidencias == 0 && consultas.Count == 0 && (desactivados.Count > 0 || mostrados.Count > 0))
+        {
+            string Opcion(CatalogoOperativoDto p)
+            {
+                var (precio, tasa) = (p.Precio ?? 0m, TasaIva(p.CodigoImpuesto, p.PorcentajeImpuesto, sinDato: 0m));
+                var existencia = !p.EsServicio && p.Inventario ? $", stock {stock.GetValueOrDefault(p.Id).Sucursal:0.##} {p.UnidadMedida}".TrimEnd() : string.Empty;
+                return $"**{p.Descripcion.Trim()}**: ${precio:F2}{(tasa > 0 ? $" más IVA (${ConIva(precio, tasa):F2})" : string.Empty)}{existencia}";
+            }
+            var partes = desactivados.Select(p => TextoDesactivado(p, ofrecer: desactivados.Count == 1)).ToList();
+            if (mostrados.Count > 0)
+                partes.Add(ConOpciones(desactivados.Count > 0 ? "Activos hay estos parecidos:" : $"No hay ninguno llamado «{alternativas[0].Texto}». ¿Es alguno de estos?", mostrados.Select(Opcion),
+                    totalParecidos > mostrados.Count ? $"Son {mostrados.Count} de {totalParecidos} parecidos: escribe otra palabra del nombre para afinar." : null));
+            if (desactivados.Count > 1 && session.TipoUser == 1) partes.Add("Si quieres activar alguno, dime cuál.");
+            textoDirecto = string.Join("\n\n", partes);
+        }
+
         int total = totalCoincidencias + consultas.Count;
         var payload = JsonSerializer.Serialize(new
         {
@@ -2772,12 +2976,15 @@ public sealed partial class AsistenteIaToolsService(
             // A "¿tenemos amoxicilina con clavulánico?" contestó solo que no, habiendo amoxicilina sola.
             avisoFaltantes = sinCoincidencias.Count > 0 && resultados.Count > 0
                 ? "Lo de noEstanEnElCatalogo no está registrado con ese nombre: dilo así, no como agotado. "
-                    + (soloParecidos ? "Los items solo comparten la palabra principal: ofrécelos como parecidos, con su stock, aclarando que no son lo mismo."
+                    + (soloParecidos ? "Los items solo tienen un nombre parecido: pregunta si es alguno de ellos, con su precio y stock, sin decir que son lo mismo."
                         : "Menciona también lo que sí hay en items, con su stock.") : null,
+            desactivados = desactivados.Count > 0 ? desactivados.Select(p => new { codigo = p.Id, descripcion = p.Descripcion, precioSinIva = p.Precio ?? 0m }) : null,
+            avisoDesactivados = desactivados.Count > 0
+                ? "Los de desactivados SÍ están registrados, pero no están activos. Dilo así: no digas que no existen ni ofrezcas crearlos. Pregunta si quiere activarlos: un administrador lo hace con `proponer_activar_producto`. Los de items son otros productos." : null,
             items = resultados
         }, JsonExpediente);
 
-        return new ResultadoEjecucionToolIa(payload, enlaces);
+        return new ResultadoEjecucionToolIa(payload, enlaces, TextoSiSoloPreguntaPorEl: textoDirecto);
     }
 
     /// <summary>Stock disponible (sin lo reservado) en la sucursal activa y en toda la empresa, solo de lo que tiene existencias.</summary>
@@ -2804,7 +3011,7 @@ public sealed partial class AsistenteIaToolsService(
     private async Task<ResultadoEjecucionToolIa> EjecutarConsultarCitasAsync(JsonElement args, PermisosNavegacion permisos)
     {
         if (!TieneAlgunPermiso(permisos, "admision/citas", "programacion/clinica"))
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para consultar la agenda de citas.");
+            return RespuestaSinPermiso("Tu usuario no tiene permiso para consultar la agenda de citas.");
 
         var hoyClinica = DateTime.UtcNow.AddHours(-5).Date;
         if (!LeerFecha(LeerTexto(args, "fechaInicio"), out var fechaInicio) || !LeerFecha(LeerTexto(args, "fechaFin"), out var fechaFin))
@@ -2887,12 +3094,10 @@ public sealed partial class AsistenteIaToolsService(
         int idEmpresa,
         PermisosNavegacion permisos)
     {
-        bool permitido = TieneAlgunPermiso(permisos,
-            "admision/ordenes", "kardex/ordenes", "admision/triaje",
-            "consulta/fichamedica", "hospitalizacion/ficha", "facturacion/proformas");
+        bool permitido = PuedeVerOrdenes(permisos);
 
         if (!permitido)
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para consultar órdenes de atención.");
+            return RespuestaSinPermiso("Tu usuario no tiene permiso para consultar órdenes de atención.");
 
         var filtro = LeerTexto(args, "filtro").TrimStart('#');
         var sucursales = await ObtenerSucursalesPermitidasAsync();
@@ -2975,9 +3180,8 @@ public sealed partial class AsistenteIaToolsService(
 
     private async Task<ResultadoEjecucionToolIa> EjecutarBuscarOrdenesAsync(JsonElement args, PermisosNavegacion permisos)
     {
-        if (!TieneAlgunPermiso(permisos, "admision/ordenes", "kardex/ordenes", "admision/triaje",
-                "consulta/fichamedica", "hospitalizacion/ficha", "facturacion/proformas"))
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para consultar órdenes de atención.");
+        if (!PuedeVerOrdenes(permisos))
+            return RespuestaSinPermiso("Tu usuario no tiene permiso para consultar órdenes de atención.");
 
         if (!LeerFecha(LeerTexto(args, "fechaInicio"), out var desde) || !LeerFecha(LeerTexto(args, "fechaFin"), out var hasta))
             return RespuestaError("Las fechas deben tener el formato YYYY-MM-DD.");
@@ -3122,6 +3326,20 @@ public sealed partial class AsistenteIaToolsService(
     private bool TieneAlgunPermiso(PermisosNavegacion permisos, params string[] rutas) =>
         rutas.Any(r => knowledgeCatalog.PermiteRuta(permisos, r));
 
+    // Las usan también las respuestas a "¿qué puedes hacer?", para no ofrecer lo que luego se niega.
+    internal bool PuedeBuscarPacientes(PermisosNavegacion permisos) => TieneAlgunPermiso(permisos,
+        "admision/clientes-pacientes", "admision/ordenes", "admision/citas",
+        "consulta/fichamedica", "consulta/historial", "consulta/imprimir-fichas", "kardex/ordenes");
+
+    internal bool PuedeVerOrdenes(PermisosNavegacion permisos) => TieneAlgunPermiso(permisos,
+        "admision/ordenes", "kardex/ordenes", "admision/triaje",
+        "consulta/fichamedica", "hospitalizacion/ficha", "facturacion/proformas");
+
+    internal bool PuedeVerCatalogo(PermisosNavegacion permisos) => TieneAlgunPermiso(permisos,
+        "administracion/productos", "administracion/servicios", "administracion/catalogos-operativos",
+        "contabilidad/inventarios", "farmacia", "facturacion/nueva", "facturacion/proformas",
+        "consulta/recetario", "consulta/fichamedica", "admision/ordenes");
+
     private ResultadoEjecucionToolIa RespuestaError(string mensaje) =>
         new(JsonSerializer.Serialize(new { error = true, mensaje }, JsonOptions), []);
 
@@ -3133,7 +3351,7 @@ public sealed partial class AsistenteIaToolsService(
         new(JsonSerializer.Serialize(new { error = true, mensaje }, JsonOptions), enlaces ?? [], null, mensaje, EsAviso: true);
 
     private ResultadoEjecucionToolIa RespuestaSinPermiso(string mensaje) =>
-        new(JsonSerializer.Serialize(new { permitido = false, mensaje }, JsonOptions), [], null, $"{mensaje} Si lo necesitas, pídele el acceso al administrador.", EsAviso: true);
+        new(JsonSerializer.Serialize(new { permitido = false, mensaje }, JsonOptions), [], null, mensaje + (mensaje.StartsWith("Solo un administrador", StringComparison.Ordinal) ? " Si lo necesitas, pídeselo a uno." : " Si lo necesitas, pídele el acceso al administrador."), EsAviso: true);
 
     private static string LeerTexto(JsonElement root, string propiedad) =>
         root.ValueKind == JsonValueKind.Object &&
@@ -3418,7 +3636,7 @@ public sealed partial class AsistenteIaToolsService(
     private async Task<ResultadoEjecucionToolIa> ProponerProgramarCirugiaAsync(JsonElement args, PermisosNavegacion permisos)
     {
         if (!knowledgeCatalog.PermiteRuta(permisos, "programacion/clinica"))
-            return RespuestaSinPermiso("Tu rol actual no tiene permiso para programar cirugías (Programación clínica).");
+            return RespuestaSinPermiso("Tu usuario no tiene permiso para programar cirugías (Programación clínica).");
         int loc = session.Localidad;
         if (loc <= 0) return RespuestaError("No hay una sucursal activa seleccionada en la sesión.");
         var ahora = DateTime.UtcNow.AddHours(-5);
@@ -3686,7 +3904,7 @@ public sealed partial class AsistenteIaToolsService(
     private async Task<ResultadoAccionIaDto> ConfirmarProgramarCirugiaAsync(string payloadJson, PermisosNavegacion permisos)
     {
         if (!knowledgeCatalog.PermiteRuta(permisos, "programacion/clinica"))
-            return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = "Tu rol ya no tiene permiso para programar cirugías." };
+            return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = "Tu usuario ya no tiene permiso para programar cirugías." };
         var p = JsonSerializer.Deserialize<PropuestaCirugiaPayload>(payloadJson, JsonOptions);
         if (p is null || p.Nhcl <= 0 || ParsearFecha(p.Fecha) is not { } fecha)
             return new ResultadoAccionIaDto { Exito = false, Estado = "ERROR", Mensaje = "Datos de la cirugía inválidos." };

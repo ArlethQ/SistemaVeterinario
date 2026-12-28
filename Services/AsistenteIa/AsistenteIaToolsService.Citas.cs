@@ -127,7 +127,7 @@ public sealed partial class AsistenteIaToolsService
 
     private ResultadoEjecucionToolIa? ValidarAccesoCitas(PermisosNavegacion permisos) =>
         !knowledgeCatalog.PermiteRuta(permisos, "admision/citas")
-            ? RespuestaSinPermiso("Tu rol actual no tiene permiso para modificar citas.")
+            ? RespuestaSinPermiso("Tu usuario no tiene permiso para modificar citas.")
             : session.Localidad <= 0
                 ? RespuestaError("No hay una sucursal activa seleccionada en la sesión.")
                 : null;
@@ -313,7 +313,7 @@ public sealed partial class AsistenteIaToolsService
     private async Task<(CitaMedicaDto? Cita, CambioCitaPayload? Payload, string? Error)> RevalidarCitaAsync(string payloadJson, PermisosNavegacion permisos)
     {
         if (!knowledgeCatalog.PermiteRuta(permisos, "admision/citas"))
-            return (null, null, "Tu rol ya no tiene permiso para modificar citas en /admision/citas.");
+            return (null, null, "Tu usuario ya no tiene permiso para modificar citas en /admision/citas.");
         var payload = JsonSerializer.Deserialize<CambioCitaPayload>(payloadJson, JsonOptions);
         if (payload is null || payload.Original.IdCita <= 0)
             return (null, null, "Los datos de la cita no son válidos.");

@@ -78,12 +78,12 @@ public partial class DemoVeterinaria
     private ComprobantePrueba DocumentoNuevo=new();
     private ComprobantePrueba? DocumentoAbierto;
     private CompraPrueba CompraNueva=new();
-    private CompraPrueba? CompraAbierta;
+
     private int FacturaSustento, CompraSustento, StockProducto, PagoCompra, CantRecarga=10;
     private decimal StockCantidad, StockCosto, ValorPago, AnticipoValor;
     private string PagoMetodo="Efectivo", PagoReferencia="", ProveedorFiltro="", PuntoEst="001", PuntoCodigo="002", PuntoNombre="", CuentaCodigo="", CuentaNombre="", CuentaGrupo="Activo", CuentaFiltro="", AnticipoTercero="", AnticipoTipo="Proveedor";
     private DateTime FechaDesdeExtra=DateTime.Today.AddDays(-30), FechaHastaExtra=DateTime.Today;
-    private bool FormularioPunto, FormularioCuenta;
+    private bool FormularioPunto;
     private sealed record CategoriaBien(string Nombre,string Tipo,int Meses,int CuentaActivo=0,int CuentaAcumulada=0,int CuentaGasto=0);
     private sealed class BienDemo
     {
@@ -94,7 +94,7 @@ public partial class DemoVeterinaria
     private sealed record LoteBien(string Tipo,DateTime Periodo,int Cantidad,decimal Valor);
     private sealed class EmpleadoPrueba
     {
-        public int Id;public string Documento="",Nombre="",Apellido="",Cargo="",Departamento="",Contrato="Indefinido";public DateTime Ingreso=DateTime.Today;public decimal Sueldo;
+        public int Id;public string Documento="",Nombre="",Apellido="",Cargo="",Departamento="",Contrato="Indefinido";public DateTime Ingreso=DateTime.Today;public decimal Sueldo = 0m;
     }
     private sealed record AnticipoNomina(int Empleado,DateTime Fecha,decimal Monto,int Cuotas,string Motivo);
     private sealed record RolNomina(DateTime Periodo,int Empleado,decimal Sueldo,decimal Anticipo,decimal Neto);
@@ -110,9 +110,9 @@ public partial class DemoVeterinaria
     private IEnumerable<BienDemo> BienesVista=>Extra.Bienes.Where(b=>b.Tipo==TipoBien);
     private void ReiniciarFormularioExtra()
     {
-        DocumentoNuevo=new();DocumentoAbierto=null;CompraNueva=new();CompraAbierta=null;FacturaSustento=CompraSustento=StockProducto=PagoCompra=0;
+        DocumentoNuevo=new();DocumentoAbierto=null;CompraNueva=new();FacturaSustento=CompraSustento=StockProducto=PagoCompra=0;
         StockCantidad=StockCosto=ValorPago=AnticipoValor=0;PagoReferencia=ProveedorFiltro=CuentaFiltro=AnticipoTercero="";
-        FormularioPunto=FormularioCuenta=false;FechaDesdeExtra=DateTime.Today.AddDays(-30);FechaHastaExtra=DateTime.Today;
+        FormularioPunto=false;FechaDesdeExtra=DateTime.Today.AddDays(-30);FechaHastaExtra=DateTime.Today;
         BienNuevo=new();EmpleadoNuevo=new();BienSeleccionado=EmpleadoSeleccionado=0;CambioBien=MontoNomina=0;NombreCategoriaBien=MovimientoMotivo=NuevaUbicacion=NuevoResponsable=MotivoNomina="";ConfirmarBaja=false;PeriodoExtra=DateTime.Today;
     }
     private void SeleccionarFacturaSustento()
@@ -185,7 +185,7 @@ public partial class DemoVeterinaria
     private void GuardarCuentaExtra()
     {
         if(string.IsNullOrWhiteSpace(CuentaCodigo)||string.IsNullOrWhiteSpace(CuentaNombre)||Extra.Cuentas.Any(c=>c.Codigo==CuentaCodigo)){Error="El código y nombre son obligatorios; el código no puede repetirse.";return;}
-        Extra.Cuentas.Add(new(CuentaCodigo,CuentaNombre,CuentaGrupo));FormularioCuenta=false;CuentaCodigo=CuentaNombre="";Aviso("Cuenta creada en el plan de demostración.");
+        Extra.Cuentas.Add(new(CuentaCodigo,CuentaNombre,CuentaGrupo));CuentaCodigo=CuentaNombre="";Aviso("Cuenta creada en el plan de demostración.");
     }
     private IEnumerable<AsientoPrueba> LibroExtra=>Extra.Libro.Where(a=>a.Fecha.Date>=FechaDesdeExtra.Date&&a.Fecha.Date<=FechaHastaExtra.Date&&Coincide(a.Concepto+" "+a.Debe+" "+a.Haber,Filtro));
     private decimal Debitos(string cuenta)=>LibroExtra.Where(a=>a.Debe==cuenta).Sum(a=>a.Valor);

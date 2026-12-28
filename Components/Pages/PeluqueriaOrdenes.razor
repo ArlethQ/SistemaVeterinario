@@ -6,6 +6,7 @@
 @inject IPeluqueriaService PeluqueriaSvc
 @inject SessionStateService Session
 @inject NavigationManager Nav
+@implements IDisposable
 
 <PageTitle>e-ForVets — Órdenes de Peluquería</PageTitle>
 
@@ -60,6 +61,130 @@
     }
     .pelo-stage-reset:hover:not(:disabled) { background: #fef3c7; color: #92400e; }
     .pelo-sub-info { font-size: .73rem; }
+    .pelo-modal-head-ico {
+        width: 36px; height: 36px; border-radius: 10px;
+        background: rgba(255, 255, 255, .18); border: 1px solid rgba(255, 255, 255, .28);
+        display: inline-flex; align-items: center; justify-content: center;
+        font-size: 1.05rem; color: #ffffff; flex-shrink: 0;
+    }
+    .pelo-step-card {
+        background: #ffffff; border: 1px solid #dbe4ee; border-radius: 12px;
+        padding: .85rem 1rem; box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+    }
+    .pelo-step-head {
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+        gap: .5rem; margin-bottom: .65rem;
+    }
+    .pelo-step-title {
+        display: inline-flex; align-items: center; gap: .5rem;
+        font-size: .86rem; font-weight: 700; color: #0f172a;
+    }
+    .pelo-step-num {
+        width: 24px; height: 24px; border-radius: 999px;
+        display: inline-flex; align-items: center; justify-content: center;
+        font-size: .74rem; font-weight: 800; background: #0875c9; color: #ffffff; flex-shrink: 0;
+    }
+    .pelo-step-num.is-done { background: #059669; }
+    .pelo-step-badge {
+        display: inline-flex; align-items: center; gap: .3rem;
+        background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46;
+        border-radius: 999px; padding: .18rem .6rem; font-size: .72rem; font-weight: 700;
+    }
+    .pelo-search-wrap { position: relative; }
+    .pelo-search-wrap .pelo-search-ico {
+        position: absolute; left: .7rem; top: 50%; transform: translateY(-50%);
+        color: #64748b; font-size: .85rem; pointer-events: none;
+    }
+    .pelo-search-wrap input {
+        padding-left: 2.1rem; padding-right: 2rem;
+        border-radius: 10px; border: 1px solid #cbd5e1; background: #f8fafc;
+        transition: border-color .14s ease, box-shadow .14s ease, background .14s ease;
+    }
+    .pelo-search-wrap input:focus {
+        background: #ffffff; border-color: #0875c9;
+        box-shadow: 0 0 0 3px rgba(8, 117, 201, .14);
+    }
+    .pelo-search-clear {
+        position: absolute; right: .45rem; top: 50%; transform: translateY(-50%);
+        width: 22px; height: 22px; border: 0; border-radius: 999px;
+        background: #e2e8f0; color: #475569; padding: 0;
+        display: inline-flex; align-items: center; justify-content: center;
+        font-size: .88rem; line-height: 1; cursor: pointer; transition: .12s ease;
+    }
+    .pelo-search-clear:hover { background: #cbd5e1; color: #0f172a; }
+    .pelo-pac-list {
+        max-height: 195px; overflow-y: auto; border: 1px solid #dbe4ee;
+        border-radius: 10px; background: #ffffff;
+    }
+    .pelo-pac-item {
+        display: flex; align-items: center; justify-content: space-between; gap: .65rem;
+        width: 100%; padding: .5rem .72rem; border: 0; border-bottom: 1px solid #f1f5f9;
+        border-left: 3px solid transparent; background: #ffffff; color: #1e293b;
+        text-align: left; font-size: .79rem; cursor: pointer; transition: .1s ease;
+    }
+    .pelo-pac-item:last-child { border-bottom: 0; }
+    .pelo-pac-item:hover { background: #f8fafc; }
+    .pelo-pac-item.selected { background: #eff6ff; border-left-color: #0875c9; color: #083b66; }
+    .pelo-pac-avatar {
+        width: 34px; height: 34px; border-radius: 999px; flex-shrink: 0;
+        display: inline-flex; align-items: center; justify-content: center;
+        font-size: .73rem; font-weight: 800; letter-spacing: .02em;
+        background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd;
+    }
+    .pelo-pac-item.selected .pelo-pac-avatar {
+        background: #0875c9; color: #ffffff; border-color: #0875c9;
+    }
+    .pelo-pac-pill {
+        display: inline-flex; align-items: center; font-size: .66rem; font-weight: 600;
+        padding: .1rem .45rem; border-radius: 999px;
+        background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; white-space: nowrap;
+    }
+    .pelo-pac-item.selected .pelo-pac-pill {
+        background: #dbeafe; color: #1e40af; border-color: #bfdbfe;
+    }
+    .pelo-pac-check {
+        display: inline-flex; align-items: center; gap: .25rem; flex-shrink: 0;
+        background: #0875c9; color: #ffffff; border-radius: 999px;
+        padding: .16rem .5rem; font-size: .68rem; font-weight: 700;
+    }
+    .pelo-serv-pills { display: flex; flex-wrap: wrap; gap: .35rem; }
+    .pelo-serv-pill {
+        font-size: .72rem; padding: .2rem .55rem; border-radius: 999px;
+        border: 1px solid #cbd5e1; background: #fff; color: #334155; font-weight: 600; transition: .12s ease;
+    }
+    .pelo-serv-pill:hover { border-color: #0875c9; color: #0875c9; }
+    .pelo-serv-pill.active { background: #0875c9; border-color: #0875c9; color: #fff; }
+    .pelo-serv-chip {
+        display: inline-flex; align-items: center; gap: .35rem;
+        background: #eff6ff; border: 1px solid #bfdbfe; color: #0f4c81;
+        border-radius: 999px; padding: .18rem .5rem; font-size: .72rem; font-weight: 600;
+    }
+    .pelo-serv-chip button {
+        border: 0; background: transparent; color: #0f4c81; padding: 0;
+        line-height: 1; font-size: .85rem; opacity: .75;
+    }
+    .pelo-serv-chip button:hover { opacity: 1; color: #dc2626; }
+    .pelo-serv-list { max-height: 215px; overflow-y: auto; border: 1px solid #dbe4ee; border-radius: 10px; background: #fff; }
+    .pelo-serv-group-head {
+        position: sticky; top: 0; z-index: 1; background: #f1f5f9; border-bottom: 1px solid #e2e8f0;
+        color: #334155; font-size: .69rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
+        padding: .28rem .65rem;
+    }
+    .pelo-serv-row {
+        display: flex; align-items: center; justify-content: space-between; gap: .6rem;
+        padding: .42rem .65rem; font-size: .79rem; border-bottom: 1px solid #f1f5f9;
+        cursor: pointer; margin: 0; transition: background .1s ease;
+    }
+    .pelo-serv-row:last-child { border-bottom: 0; }
+    .pelo-serv-row:hover { background: #f8fafc; }
+    .pelo-serv-row.selected { background: #eff6ff; color: #083b66; }
+    .pelo-serv-row input[type="checkbox"] { width: 15px; height: 15px; flex-shrink: 0; cursor: pointer; }
+    .pelo-serv-price { font-weight: 700; color: #0f172a; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .pelo-serv-row.selected .pelo-serv-price { color: #0875c9; }
+    .pelo-modal-footer-summary {
+        font-size: .76rem; color: #334155;
+        display: flex; flex-wrap: wrap; align-items: center; gap: .4rem;
+    }
 </style>
 
 <div class="container-fluid py-3 consulta-clinica pelo-page">
@@ -119,7 +244,7 @@
                 <div class="card shadow-sm border-0 h-100">
                     <div class="card-header bg-white py-2 px-3">
                         <div class="d-flex gap-2">
-                            <input type="text" class="form-control form-control-sm" placeholder="Folio, mascota o tutor..." @bind="_buscarOrden" @bind:event="oninput" @onkeyup="BuscarOrdenKeyAsync" />
+                            <input type="search" class="form-control form-control-sm" placeholder="Folio, mascota o tutor..." value="@_buscarOrden" @oninput="OnBuscarOrdenEnVivoAsync" />
                             <select class="form-select form-select-sm" style="max-width:130px;" @bind="_filtroEstado" @bind:after="CargarOrdenesAsync">
                                 <option value="TODAS">Todas</option>
                                 <option value="EN_ESPERA">En espera</option>
@@ -683,48 +808,249 @@
 <!-- MODAL INGRESO DIRECTO -->
 @if (_mostrarIngresoDirecto)
 {
+    var pacSelDir = PacienteDirectoSeleccionado;
+    var elegidosDir = ServiciosDirectoElegidos;
+    var filtradosServDir = ServiciosDirectoFiltrados.ToList();
+    var gruposServDir = filtradosServDir.GroupBy(s => string.IsNullOrWhiteSpace(s.Subcategoria) ? "General" : s.Subcategoria).OrderBy(g => g.Key).ToList();
+    var respDirNombre = _responsableDirecto > 0
+        ? _personal.FirstOrDefault(p => p.IdUsuario == _responsableDirecto)?.Nombre
+        : "Sin asignar";
+
     <div class="modal-backdrop fade show" style="z-index:1055;" @onclick="() => _mostrarIngresoDirecto = false"></div>
     <div class="modal fade show d-block" tabindex="-1" style="z-index:1060;">
-        <div class="modal-dialog modal-lg modal-dialog-centered" @onclick:stopPropagation="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable" @onclick:stopPropagation="true">
             <div class="modal-content border-0 shadow-lg" style="border-radius:14px;">
-                <div class="modal-header text-white py-2 px-3" style="background: linear-gradient(110deg, #082868, #0878b8 75%); border-radius:14px 14px 0 0;">
-                    <h5 class="modal-title fs-6 fw-bold mb-0"><i class="bi bi-plus-circle me-2"></i>Nuevo ingreso directo a Peluquería</h5>
-                    <button type="button" class="btn-close btn-close-white" @onclick="() => _mostrarIngresoDirecto = false"></button>
-                </div>
-                <div class="modal-body p-3 small">
-                    <div class="mb-2">
-                        <label class="form-label fw-bold mb-1">Buscar mascota / tutor</label>
-                        <div class="input-group input-group-sm">
-                            <input type="text" class="form-control" placeholder="Nombre mascota, dueño o cédula..." @bind="_buscarPacDirecto" />
-                            <button type="button" class="btn btn-outline-primary" @onclick="BuscarPacDirectoAsync">Buscar</button>
+                <div class="modal-header text-white py-2 px-3 align-items-center" style="background: linear-gradient(110deg, #082868, #0878b8 75%); border-radius:14px 14px 0 0;">
+                    <div class="d-flex align-items-center gap-2 min-w-0">
+                        <span class="pelo-modal-head-ico"><i class="bi bi-scissors"></i></span>
+                        <div class="min-w-0">
+                            <h5 class="modal-title fs-6 fw-bold mb-0">Nuevo ingreso directo a Peluquería</h5>
+                            <div class="text-white-50 text-truncate" style="font-size:.73rem;">Registra la mascota en sala e inicia su orden de peluquería.</div>
                         </div>
-                        <div class="list-group mt-1 border" style="max-height:160px; overflow-y:auto;">
-                            @foreach (var pac in _pacientesDirecto)
+                    </div>
+                    <button type="button" class="btn-close btn-close-white flex-shrink-0" @onclick="() => _mostrarIngresoDirecto = false"></button>
+                </div>
+                <div class="modal-body p-3 d-flex flex-column gap-3" style="background:#f8fafc;">
+                    <!-- PASO 1: MASCOTA Y CLIENTE -->
+                    <section class="pelo-step-card">
+                        <div class="pelo-step-head">
+                            <div class="pelo-step-title">
+                                <span class="pelo-step-num @(pacSelDir is not null ? "is-done" : "")">
+                                    @if (pacSelDir is not null) { <i class="bi bi-check-lg"></i> } else { <span>1</span> }
+                                </span>
+                                <span>Mascota y cliente</span>
+                            </div>
+                            @if (pacSelDir is not null)
                             {
-                                <button type="button" class="list-group-item list-group-item-action py-1 px-2 small @(_nhclDirecto == pac.Nhcl ? "active" : "")"
-                                        @onclick="() => _nhclDirecto = pac.Nhcl">
-                                    <strong>@pac.MascotaNombre</strong> <span class="opacity-75">· @pac.ClienteNombre (@pac.ClienteIdentificacion)</span>
-                                </button>
+                                <span class="pelo-step-badge">
+                                    <i class="bi bi-check-circle-fill"></i>
+                                    @pacSelDir.MascotaNombre · @pacSelDir.ClienteNombre
+                                </span>
+                            }
+                            else
+                            {
+                                <span class="text-muted" style="font-size:.73rem;">Obligatorio</span>
                             }
                         </div>
-                    </div>
-                    <div class="row g-2">
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold mb-1">Responsable asignado</label>
-                            <select class="form-select form-select-sm" @bind="_responsableDirecto">
-                                <option value="0">Sin asignar (primero que abra)</option>
-                                @foreach (var p in _personal) { <option value="@p.IdUsuario">@p.Nombre (@p.Rol)</option> }
-                            </select>
+
+                        <div class="pelo-search-wrap mb-2">
+                            <i class="bi bi-search pelo-search-ico"></i>
+                            <input type="text" class="form-control form-control-sm"
+                                   placeholder="Escribe nombre de mascota, tutor o cédula..."
+                                   value="@_buscarPacDirecto" @oninput="OnBuscarPacDirectoEnVivoAsync" />
+                            @if (!string.IsNullOrEmpty(_buscarPacDirecto))
+                            {
+                                <button type="button" class="pelo-search-clear" title="Limpiar búsqueda" @onclick="LimpiarBuscarPacDirectoAsync">×</button>
+                            }
                         </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold mb-1">Observaciones de ingreso</label>
-                            <input type="text" class="form-control form-control-sm" @bind="_obsDirecto" />
+
+                        <div class="pelo-pac-list">
+                            @if (_pacientesDirecto.Count == 0)
+                            {
+                                <div class="p-3 text-center text-muted small">
+                                    <i class="bi bi-search d-block fs-5 mb-1 opacity-50"></i>
+                                    No se encontraron mascotas con ese filtro.
+                                </div>
+                            }
+                            else
+                            {
+                                @foreach (var pac in _pacientesDirecto)
+                                {
+                                    var activoPac = _nhclDirecto == pac.Nhcl;
+                                    var detalleRaza = string.Join(" · ", new[] { pac.Especie, pac.Raza }.Where(x => !string.IsNullOrWhiteSpace(x)));
+                                    <button type="button" class="pelo-pac-item @(activoPac ? "selected" : "")"
+                                            @onclick="() => SeleccionarPacienteDirecto(pac)">
+                                        <span class="d-flex align-items-center gap-2 min-w-0 flex-grow-1">
+                                            <span class="pelo-pac-avatar">@ObtenerIniciales(pac.MascotaNombre)</span>
+                                            <span class="d-flex flex-column min-w-0">
+                                                <span class="d-flex flex-wrap align-items-center gap-1">
+                                                    <strong class="text-truncate">@pac.MascotaNombre</strong>
+                                                    @if (!string.IsNullOrWhiteSpace(detalleRaza))
+                                                    {
+                                                        <span class="pelo-pac-pill">@detalleRaza</span>
+                                                    }
+                                                </span>
+                                                <span class="text-muted text-truncate" style="font-size:.72rem;">
+                                                    <i class="bi bi-person me-1"></i>@pac.ClienteNombre
+                                                    @if (!string.IsNullOrWhiteSpace(pac.ClienteIdentificacion))
+                                                    {
+                                                        <span> · @pac.ClienteIdentificacion</span>
+                                                    }
+                                                </span>
+                                            </span>
+                                        </span>
+                                        @if (activoPac)
+                                        {
+                                            <span class="pelo-pac-check"><i class="bi bi-check-lg"></i>Elegida</span>
+                                        }
+                                    </button>
+                                }
+                            }
                         </div>
-                    </div>
+                    </section>
+
+                    <!-- PASO 2: RESPONSABLE Y OBSERVACIONES -->
+                    <section class="pelo-step-card">
+                        <div class="pelo-step-head">
+                            <div class="pelo-step-title">
+                                <span class="pelo-step-num is-done">2</span>
+                                <span>Responsable y observaciones de ingreso</span>
+                            </div>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold small mb-1">Responsable asignado</label>
+                                <select class="form-select form-select-sm" @bind="_responsableDirecto">
+                                    <option value="0">Sin asignar (primero que abra)</option>
+                                    @foreach (var p in _personal) { <option value="@p.IdUsuario">@p.Nombre (@p.Rol)</option> }
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold small mb-1">Observaciones de ingreso <span class="text-muted fw-normal">(opcional)</span></label>
+                                <textarea class="form-control form-control-sm" rows="2" maxlength="500"
+                                          placeholder="Estado del pelaje, nudos, alergias o indicaciones del tutor..."
+                                          @bind="_obsDirecto"></textarea>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- PASO 3: SERVICIOS INICIALES (OPCIONAL) -->
+                    <section class="pelo-step-card">
+                        <div class="pelo-step-head">
+                            <div class="pelo-step-title">
+                                <span class="pelo-step-num @(elegidosDir.Count > 0 ? "is-done" : "")">
+                                    @if (elegidosDir.Count > 0) { <i class="bi bi-check-lg"></i> } else { <span>3</span> }
+                                </span>
+                                <span>Servicios iniciales</span>
+                                <span class="text-muted fw-normal" style="font-size:.74rem;">(opcional)</span>
+                            </div>
+                            @if (elegidosDir.Count > 0)
+                            {
+                                <div class="d-flex align-items-center gap-2">
+                                    <span class="badge bg-primary-subtle text-primary border" style="font-size:.72rem;">
+                                        @elegidosDir.Count seleccionado(s) · Est. $@elegidosDir.Sum(x => x.PrecioUnitario).ToString("0.00")
+                                    </span>
+                                    <button type="button" class="btn btn-link btn-sm p-0 text-danger text-decoration-none" style="font-size:.74rem;"
+                                            @onclick="() => _serviciosDirectoSeleccionados.Clear()">Limpiar</button>
+                                </div>
+                            }
+                        </div>
+
+                        @if (_serviciosCatalogo.Count == 0)
+                        {
+                            <div class="alert alert-warning py-2 px-3 small mb-0">
+                                Aún no hay precios cargados en la categoría <strong>Peluquería</strong>. Podrás agregarlos luego desde la orden.
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="d-flex flex-column gap-2">
+                                <div class="pelo-search-wrap">
+                                    <i class="bi bi-search pelo-search-ico"></i>
+                                    <input type="text" class="form-control form-control-sm"
+                                           placeholder="Buscar servicio (ej. baño, corte, uñas, paquete)..."
+                                           @bind="_filtroServDirecto" @bind:event="oninput" />
+                                    @if (!string.IsNullOrEmpty(_filtroServDirecto))
+                                    {
+                                        <button type="button" class="pelo-search-clear" title="Limpiar filtro" @onclick='() => _filtroServDirecto = ""'>×</button>
+                                    }
+                                </div>
+
+                                <div class="pelo-serv-pills">
+                                    <button type="button" class="pelo-serv-pill @(string.IsNullOrEmpty(_subcatServDirecto) ? "active" : "")"
+                                            @onclick='() => _subcatServDirecto = ""'>Todas (@_serviciosCatalogo.Count)</button>
+                                    @foreach (var sub in SubcategoriasServiciosDirecto)
+                                    {
+                                        var activaSub = string.Equals(_subcatServDirecto, sub, StringComparison.OrdinalIgnoreCase);
+                                        <button type="button" class="pelo-serv-pill @(activaSub ? "active" : "")"
+                                                @onclick="() => _subcatServDirecto = sub">@sub</button>
+                                    }
+                                </div>
+
+                                @if (elegidosDir.Count > 0)
+                                {
+                                    <div class="d-flex flex-wrap gap-1">
+                                        @foreach (var sel in elegidosDir)
+                                        {
+                                            <span class="pelo-serv-chip">
+                                                <span>@sel.Nombre · $@sel.PrecioUnitario.ToString("0.00")</span>
+                                                <button type="button" title="Quitar" @onclick="() => _serviciosDirectoSeleccionados.Remove(sel.CodigoProducto)">×</button>
+                                            </span>
+                                        }
+                                    </div>
+                                }
+
+                                <div class="pelo-serv-list">
+                                    @if (gruposServDir.Count == 0)
+                                    {
+                                        <div class="p-3 text-center text-muted small">No se encontraron servicios con ese filtro.</div>
+                                    }
+                                    else
+                                    {
+                                        @foreach (var g in gruposServDir)
+                                        {
+                                            <div class="pelo-serv-group-head">@g.Key (@g.Count())</div>
+                                            @foreach (var serv in g)
+                                            {
+                                                var marcado = _serviciosDirectoSeleccionados.Contains(serv.CodigoProducto);
+                                                <label class="pelo-serv-row @(marcado ? "selected" : "")">
+                                                    <span class="d-flex align-items-center gap-2 flex-grow-1 min-w-0">
+                                                        <input type="checkbox" checked="@marcado" @onchange="e => ToggleServicioDirecto(serv.CodigoProducto, e)" />
+                                                        <span class="@(marcado ? "fw-semibold" : "")">@serv.Nombre</span>
+                                                    </span>
+                                                    <span class="pelo-serv-price">$@serv.PrecioUnitario.ToString("0.00")</span>
+                                                </label>
+                                            }
+                                        }
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </section>
                 </div>
-                <div class="modal-footer py-2 px-3 bg-light">
-                    <button type="button" class="btn btn-sm btn-secondary" @onclick="() => _mostrarIngresoDirecto = false">Cancelar</button>
-                    <button type="button" class="btn btn-sm btn-primary" disabled="@(_guardando || _nhclDirecto <= 0)" @onclick="GuardarIngresoDirectoAsync">Crear orden</button>
+                <div class="modal-footer py-2 px-3 bg-white border-top d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="pelo-modal-footer-summary">
+                        @if (pacSelDir is null)
+                        {
+                            <span class="text-muted"><i class="bi bi-info-circle me-1"></i>Paso 1 pendiente: selecciona una mascota.</span>
+                        }
+                        else
+                        {
+                            <i class="bi bi-check-circle-fill text-success"></i>
+                            <strong>@pacSelDir.MascotaNombre</strong>
+                            <span>· @respDirNombre</span>
+                            @if (elegidosDir.Count > 0)
+                            {
+                                <span class="text-primary fw-bold">· Est. $@elegidosDir.Sum(x => x.PrecioUnitario).ToString("0.00")</span>
+                            }
+                        }
+                    </div>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-sm btn-secondary" @onclick="() => _mostrarIngresoDirecto = false">Cancelar</button>
+                        <button type="button" class="btn btn-sm btn-primary px-3" disabled="@(_guardando || _nhclDirecto <= 0)" @onclick="GuardarIngresoDirectoAsync">
+                            <i class="bi bi-check2-circle me-1"></i>Crear orden
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -754,9 +1080,31 @@
     private List<PeluqueriaProductoPreventivoDto> _insumosDisponibles = [];
     private string _etapaFoto = "DESPUES", _descFoto = "";
 
-    private string _buscarPacDirecto = "", _obsDirecto = "";
+    private string _buscarPacDirecto = "", _obsDirecto = "", _filtroServDirecto = "", _subcatServDirecto = "";
     private List<PeluqueriaPacienteBusquedaDto> _pacientesDirecto = [];
+    private PeluqueriaPacienteBusquedaDto? _pacienteDirectoCache;
+    private readonly HashSet<int> _serviciosDirectoSeleccionados = [];
     private int _nhclDirecto, _responsableDirecto;
+    private CancellationTokenSource? _ctsBuscarOrden, _ctsBuscarPacDirecto;
+
+    private PeluqueriaPacienteBusquedaDto? PacienteDirectoSeleccionado =>
+        _nhclDirecto > 0
+            ? (_pacienteDirectoCache?.Nhcl == _nhclDirecto ? _pacienteDirectoCache : _pacientesDirecto.FirstOrDefault(p => p.Nhcl == _nhclDirecto))
+            : null;
+
+    private IEnumerable<string> SubcategoriasServiciosDirecto => _serviciosCatalogo
+        .Select(s => string.IsNullOrWhiteSpace(s.Subcategoria) ? "General" : s.Subcategoria)
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .OrderBy(x => x);
+
+    private IEnumerable<PeluqueriaServicioDto> ServiciosDirectoFiltrados => _serviciosCatalogo
+        .Where(s => string.IsNullOrEmpty(_subcatServDirecto) || string.Equals(string.IsNullOrWhiteSpace(s.Subcategoria) ? "General" : s.Subcategoria, _subcatServDirecto, StringComparison.OrdinalIgnoreCase))
+        .Where(s => string.IsNullOrWhiteSpace(_filtroServDirecto) || s.Nombre.Contains(_filtroServDirecto.Trim(), StringComparison.OrdinalIgnoreCase) || s.Subcategoria.Contains(_filtroServDirecto.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    private List<PeluqueriaServicioDto> ServiciosDirectoElegidos => _serviciosCatalogo
+        .Where(s => _serviciosDirectoSeleccionados.Contains(s.CodigoProducto))
+        .OrderBy(s => s.Nombre)
+        .ToList();
 
     private bool TieneAcceso => Permisos.Permite("peluqueria/ordenes") || Permisos.Permite("peluqueria");
 
@@ -805,7 +1153,21 @@
         _ordenes = await PeluqueriaSvc.ObtenerOrdenesAsync(_idLocalidad, _filtroEstado, _buscarOrden);
     }
 
-    private async Task BuscarOrdenKeyAsync(KeyboardEventArgs e) { if (e.Key == "Enter") await CargarOrdenesAsync(); }
+    private async Task OnBuscarOrdenEnVivoAsync(ChangeEventArgs e)
+    {
+        _buscarOrden = e.Value?.ToString() ?? "";
+        _ctsBuscarOrden?.Cancel();
+        _ctsBuscarOrden?.Dispose();
+        var cts = new CancellationTokenSource();
+        _ctsBuscarOrden = cts;
+        try
+        {
+            await Task.Delay(220, cts.Token);
+            if (!cts.Token.IsCancellationRequested)
+                await CargarOrdenesAsync();
+        }
+        catch (TaskCanceledException) { }
+    }
 
     private async Task SeleccionarOrdenAsync(int idOrden)
     {
@@ -1028,12 +1390,67 @@
 
     private async Task AbrirModalIngresoDirectoAsync()
     {
-        _nhclDirecto = 0; _obsDirecto = ""; _responsableDirecto = _personal.FirstOrDefault()?.IdUsuario ?? 0;
+        _nhclDirecto = 0; _obsDirecto = ""; _buscarPacDirecto = ""; _filtroServDirecto = ""; _subcatServDirecto = "";
+        _pacienteDirectoCache = null;
+        _serviciosDirectoSeleccionados.Clear();
+        _responsableDirecto = _personal.FirstOrDefault()?.IdUsuario ?? 0;
         _pacientesDirecto = await PeluqueriaSvc.BuscarPacientesAsync("");
         _mostrarIngresoDirecto = true;
     }
 
-    private async Task BuscarPacDirectoAsync() => _pacientesDirecto = await PeluqueriaSvc.BuscarPacientesAsync(_buscarPacDirecto);
+    private void SeleccionarPacienteDirecto(PeluqueriaPacienteBusquedaDto pac)
+    {
+        _nhclDirecto = pac.Nhcl;
+        _pacienteDirectoCache = pac;
+    }
+
+    private void ToggleServicioDirecto(int cod, ChangeEventArgs e)
+    {
+        if (e.Value is true) _serviciosDirectoSeleccionados.Add(cod);
+        else _serviciosDirectoSeleccionados.Remove(cod);
+    }
+
+    private async Task LimpiarBuscarPacDirectoAsync()
+    {
+        _buscarPacDirecto = "";
+        _ctsBuscarPacDirecto?.Cancel();
+        _ctsBuscarPacDirecto?.Dispose();
+        _ctsBuscarPacDirecto = null;
+        _pacientesDirecto = await PeluqueriaSvc.BuscarPacientesAsync("");
+    }
+
+    private static string ObtenerIniciales(string? nombre)
+    {
+        if (string.IsNullOrWhiteSpace(nombre)) return "M";
+        var partes = nombre.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (partes.Length == 1) return partes[0][..Math.Min(2, partes[0].Length)].ToUpperInvariant();
+        return $"{char.ToUpperInvariant(partes[0][0])}{char.ToUpperInvariant(partes[1][0])}";
+    }
+
+    private async Task OnBuscarPacDirectoEnVivoAsync(ChangeEventArgs e)
+    {
+        _buscarPacDirecto = e.Value?.ToString() ?? "";
+        _ctsBuscarPacDirecto?.Cancel();
+        _ctsBuscarPacDirecto?.Dispose();
+        var cts = new CancellationTokenSource();
+        _ctsBuscarPacDirecto = cts;
+        try
+        {
+            await Task.Delay(180, cts.Token);
+            var res = await PeluqueriaSvc.BuscarPacientesAsync(_buscarPacDirecto);
+            if (!cts.Token.IsCancellationRequested)
+                _pacientesDirecto = res;
+        }
+        catch (TaskCanceledException) { }
+    }
+
+    public void Dispose()
+    {
+        _ctsBuscarOrden?.Cancel();
+        _ctsBuscarOrden?.Dispose();
+        _ctsBuscarPacDirecto?.Cancel();
+        _ctsBuscarPacDirecto?.Dispose();
+    }
 
     private async Task GuardarIngresoDirectoAsync()
     {
@@ -1041,7 +1458,9 @@
         _guardando = true;
         try
         {
-            var res = await PeluqueriaSvc.CrearOrdenDirectaAsync(_idLocalidad, _nhclDirecto, _responsableDirecto > 0 ? _responsableDirecto : null, _obsDirecto);
+            var res = await PeluqueriaSvc.CrearOrdenDirectaAsync(
+                _idLocalidad, _nhclDirecto, _responsableDirecto > 0 ? _responsableDirecto : null,
+                _obsDirecto, _serviciosDirectoSeleccionados.ToList());
             _esError = !res.Exito; _mensaje = res.Mensaje;
             if (res.Exito)
             {

@@ -72,7 +72,7 @@ public sealed partial class AsistenteIaService(
     [GeneratedRegex(@"\(?https?://[^\s)]+\)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RegexUrlAbsoluta();
 
-    [GeneratedRegex(@"\b([oó]rden(es)?|citas?|nhcl|turnos?|cirug[ií]as?|horarios?|ag[eé]nd\w*|stock|existencias?|expedientes?|historial(es)?|(le|les|se le) (recet|mand|prescrib|aplic)(aron|ó|aste|ieron|ió)|precios?|tarifas?|en\s+cu[aá]nto\s+est[aá]n?|cu[aá]nto\s+(?:vale|valen|sale|salen)|cuestan?|cobr(?:a|an|amos|as)|valor\s+(?:de|del)|orders?|appointments?|(qu[eé]|cu[aá]l(es)?|cu[aá]nt[oa]s|mis|lista de|list of|which|how many|my) (pacientes|mascotas|nombres|m[eé]dic[oa]s|doctor(?:es|as)|veterinari[oa]s|especialistas|cirujan[oa]s|patients|pets)|qui[eé]n(?:es)?\s+atienden?)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b([oó]rden(es)?|citas?|nhcl|turnos?|cirug[ií]as?|horarios?|ag[eé]nd\w*|stock|existencias?|expedientes?|historial(es)?|peluquer[ií]as?|petshop|pedidos?|(le|les|se le) (recet|mand|prescrib|aplic)(aron|ó|aste|ieron|ió)|precios?|tarifas?|en\s+cu[aá]nto\s+est[aá]n?|cu[aá]nto\s+(?:vale|valen|sale|salen)|cuestan?|cobr(?:a|an|amos|as)|valor\s+(?:de|del)|orders?|appointments?|(qu[eé]|cu[aá]l(es)?|cu[aá]nt[oa]s|mis|lista de|list of|which|how many|my) (pacientes|mascotas|nombres|m[eé]dic[oa]s|doctor(?:es|as)|veterinari[oa]s|especialistas|cirujan[oa]s|patients|pets)|qui[eé]n(?:es)?\s+atienden?)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RegexPreguntaPorDatos();
 
     // Todo el mensaje es un cierre o un saludo. "No, mejor el martes" no lo es: trae un dato.
@@ -272,7 +272,9 @@ public sealed partial class AsistenteIaService(
         }
 
         var tramite = ObtenerTramiteEnCurso(filas);
-        bool pideAccion = RegexPideAccion().IsMatch(preguntaLimpia);
+        // "Actívalo" o "sí" tras avisar de que está desactivado: repetía el aviso porque la IA volvía a intentar crearlo.
+        var (pideActivar, codigoPorActivar) = PideActivar(preguntaLimpia, ultimaRespuesta?.Contenido);
+        bool pideAccion = pideActivar || RegexPideAccion().IsMatch(preguntaLimpia);
         bool otroIdioma = EscribeEnOtroIdioma(preguntaLimpia);
         var (contenidoFinal, abandona) = ResponderSinIa(tramite, preguntaLimpia, ultimaRespuesta?.Contenido);
         contenidoFinal ??= ResponderSobreElAsistente(preguntaLimpia, permisos);
@@ -332,6 +334,7 @@ public sealed partial class AsistenteIaService(
         bool corrigeTarjeta = tramite is { ConTarjeta: true, Interrumpido: false } && tramite.Herramienta != "proponer_cancelar_cita" && esDato && !pideAccion
             && (RegexCorreccion().IsMatch(preguntaLimpia) || RegexFranja().IsMatch(preguntaLimpia) || RegexDiaUHora().IsMatch(preguntaLimpia));
         string eleccion = cancelaEsaCita ? "proponer_cancelar_cita"
+            : codigoPorActivar is not null && !otroIdioma ? "proponer_activar_producto"
             : otroIdioma || RegexCierreOCortesia().IsMatch(preguntaLimpia) ? "auto"
             : (enTramite && esDato) || corrigeTarjeta ? tramite!.Herramienta
             : enTramite || pideAccion || (esDato && tramite is not null)
@@ -425,6 +428,8 @@ public sealed partial class AsistenteIaService(
                 var herramienta = toolCall.Function.Name;
                 toolCall.Function.Arguments = CompletarArgumentos(herramienta, QuitarNoDichos(herramienta, toolCall.Function.Arguments,
                     dicho.ToString(), dichoUsuario, preguntaLimpia, ultimaRespuesta?.Contenido, tramite), tramite, preguntaLimpia);
+                if (herramienta == "proponer_activar_producto" && codigoPorActivar is not null)
+                    toolCall.Function.Arguments = $"{{\"idProducto\":{codigoPorActivar}}}";
                 if (herramienta == HistorialPaciente)
                     toolCall.Function.Arguments = DelPacienteDeLaPregunta(toolCall.Function.Arguments, preguntaLimpia,
                         otros.Count == 1 ? otros[0] : acabaDeAbrirlo ? $"{nhclAbierto}" : null, nhclAbierto);
@@ -455,7 +460,8 @@ public sealed partial class AsistenteIaService(
 
                 accionPendiente = exec.AccionPendiente ?? accionPendiente;
                 // Con una tarjeta sin guardar, "no hay ninguna cita" suele ser que la IA buscó donde no era: puede corregirse.
-                textoDirecto = exec.EsAviso && tramite is { ConTarjeta: true } ? null : exec.TextoDirecto;
+                textoDirecto = exec.EsAviso && tramite is { ConTarjeta: true } ? null
+                    : exec.TextoDirecto ?? (tramite is null && SoloPreguntaPorUnProducto(preguntaLimpia) ? exec.TextoSiSoloPreguntaPorEl : null);
                 dicho.AppendLine(exec.JsonParaModelo);
                 consta.AppendLine(exec.JsonParaModelo);
                 if (herramienta == HistorialPaciente && exec is { TextoDirecto: null, Enlaces.Count: > 0 }) Consultado(exec.Enlaces[0]);
@@ -715,6 +721,7 @@ public sealed partial class AsistenteIaService(
                 && !(f.Contenido ?? string.Empty).Contains("\"NO_GENERADA\"", StringComparison.Ordinal));
             if (propuesta is not null)
             {
+                if ((propuesta.Contenido ?? string.Empty).Contains($"\"{AsistenteIaToolsService.EsOtraAgenda}\"", StringComparison.Ordinal)) return null;
                 // Con tarjeta: todavía se pueden corregir sus datos mientras no se haya guardado ni descartado.
                 if (delTurno.FirstOrDefault(f => f.Rol == "assistant" && f.ToolName == propuesta.ToolName) is { } tarjeta)
                     return tarjeta.AccionEstado is "PENDIENTE" or "ERROR"
@@ -780,6 +787,7 @@ public sealed partial class AsistenteIaService(
             {
                 "proponer_cancelar_cita" => ("Sí, cancelar la cita", "No, mantenerla"),
                 "proponer_desactivar_producto" => ("Sí, desactivar", "Cancelar"),
+                "proponer_activar_producto" => ("Sí, activar", "Cancelar"),
                 _ => ("Confirmar y guardar", "Cancelar")
             };
             // Con la tarjeta de cancelar delante, "déjala así" o "no" es conservar la cita.
@@ -835,11 +843,14 @@ public sealed partial class AsistenteIaService(
         } + " No se guardó nada. ¿Te ayudo con algo más?", true);
     }
 
-    [GeneratedRegex(@"^\W*(?:(?:hola|buenas|buenos d[ií]as|oye|y|dime|a ver|por favor|puedes decirme)\W+)*(?:(?:a|en)\s+)?(?:(?:qu[eé]|cu[aá]les|cu[aá]nt[oa]s|son|lista|l[ií]stame|mu[eé]strame|dame|ver|tod[oa]s|los|las|mis|lista de|la lista de|una lista de)\s+)*(?:m[oó]dulos|pantallas)(?:\s+(?:tengo|hay|tiene|en|existen|puedo|ver|usar|abrir|el|este|sistema|del|de|mi|rol|usuario|acceso|disponibles?|permitid[oa]s|para|a|los|las|que|me|aparecen|salen|ahora|veterinaria))*\W*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^\W*(?:(?:hola|buenas|buenos d[ií]as|oye|y|dime|a ver|por favor|puedes decirme)\W+)*(?:(?:a|en)\s+)?(?:(?:qu[eé]|cu[aá]les|cu[aá]nt[oa]s|son|lista|l[ií]stame|mu[eé]strame|dame|ver|tod[oa]s|los|las|mis|lista de|la lista de|una lista de)\s+)*(?:m[oó]dulos|pantallas|permisos|accesos)(?:\s+(?:tengo|hay|tiene|en|existen|puedo|ver|usar|abrir|el|este|sistema|del|de|mi|rol|usuario|acceso|disponibles?|permitid[oa]s|para|a|los|las|que|me|aparecen|salen|ahora|veterinaria))*\W*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RegexPideModulos();
 
     [GeneratedRegex(@"^\W*(?:(?:hola|buenas|buenos d[ií]as|oye|y|dime|a ver)\W+)*(?:qu[eé] (?:m[aá]s |cosas |otras cosas )?(?:puedes|sabes) hacer(?: por m[ií])?|qu[eé] haces|en qu[eé] (?:me )?(?:puedes ayudar(?:me)?|ayudas|sirves)|para qu[eé] sirves|c[oó]mo (?:funcionas|me (?:puedes ayudar|ayudas))|ayuda)\W*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RegexPideCapacidades();
+
+    [GeneratedRegex(@"\b(?:olvid\w+|no (?:me |se |la )*(?:recuerd\w+|acuerd\w+|sabe|se)|recuper\w+|perdi\w*)\b.*\b(?:contrasena|clave|password)\b", RegexOptions.CultureInvariant)]
+    private static partial Regex RegexOlvidoContrasena();
 
     /// <summary>
     /// "¿Qué puedes hacer?" y "¿qué módulos tengo?" salen de los permisos del usuario: la IA tardaba más, añadía cosas y
@@ -853,15 +864,18 @@ public sealed partial class AsistenteIaService(
             var areas = knowledgeCatalog.ObtenerModulosPermitidos(permisos).GroupBy(m => m.Categoria).ToList();
             static string Nombres(IEnumerable<ModuloSistemaIaItem> modulos, int total) =>
                 string.Join(", ", modulos.Take(total <= porArea + 1 ? total : porArea).Select(m => m.Nombre)) + (total > porArea + 1 ? $" y {total - porArea} más" : string.Empty);
-            return areas.Count == 0 ? "Tu rol todavía no tiene módulos asignados: debe asignarlos el administrador."
-                : $"Tienes {areas.Sum(a => a.Count())} pantallas, por área:\n\n{string.Join('\n', areas.Select(a => $"- **{a.Key}**: {Nombres(a, a.Count())}."))}\n\nEscribe un área para ver todas sus pantallas o pregúntame para qué sirve alguna.";
+            return areas.Count == 0 ? "Tu usuario todavía no tiene módulos asignados: debe asignarlos el administrador."
+                : $"Tu usuario tiene acceso a {areas.Sum(a => a.Count())} pantallas, por área:\n\n{string.Join('\n', areas.Select(a => $"- **{a.Key}**: {Nombres(a, a.Count())}."))}\n\nEscribe un área para ver todas sus pantallas o pregúntame para qué sirve alguna.";
         }
+        if (RegexOlvidoContrasena().IsMatch(AsistenteIaKnowledgeCatalog.Normalizar(pregunta)))
+            return "No puedo ver ni cambiar contraseñas. Quien la olvidó puede recuperarla en la pantalla de inicio de sesión, con **¿Olvidaste tu contraseña?**, y después entrar con su propia cuenta. Aunque haya dado su autorización, los cambios que son de administrador se hacen desde su cuenta.";
         if (!RegexPideCapacidades().IsMatch(pregunta)) return null;
         // Sin nombres de mascotas en el ejemplo: lo que se escribe aquí la IA lo toma después como dicho en la conversación.
         var ejemplos = new List<string>();
         if (knowledgeCatalog.PermiteRuta(permisos, "admision/citas")) ejemplos.Add("«Quiero agendar una cita»");
-        ejemplos.Add("«¿Qué órdenes están activas?»");
-        ejemplos.Add("«¿Cuánto stock hay de amoxicilina?»");
+        if (toolsService.PuedeVerOrdenes(permisos)) ejemplos.Add("«¿Qué órdenes están activas?»");
+        if (toolsService.PuedeVerCatalogo(permisos)) ejemplos.Add("«¿Cuánto stock hay de amoxicilina?»");
+        ejemplos.Add("«¿Qué módulos tengo?»");
         return $"Puedo ayudarte con esto:\n\n{string.Join('\n', Capacidades(permisos).Select(c => $"- {c}"))}\n\nPor ejemplo, escribe {string.Join(" o ", ejemplos.Take(2))}.";
     }
 
@@ -1108,6 +1122,41 @@ public sealed partial class AsistenteIaService(
         tramite is { Interrumpido: false, Herramienta: "proponer_crear_producto" or "proponer_crear_servicio" } && PideOpciones(pregunta)
         && (ultimaRespuesta?.Contains(AsistenteIaToolsService.PreguntaCategoria, StringComparison.Ordinal) == true
             || AsistenteIaKnowledgeCatalog.Normalizar(pregunta).Contains("categoria", StringComparison.Ordinal));
+
+    [GeneratedRegex(@"^\W*(?:(?:hola|oye|y|dime|buenas|por favor)\W+)*(?:(?:a )?(?:cuanto|cuantos|cuantas|que precio|precio|a como|hay|tenemos|tienes|tienen|existe|busca|buscame|stock)\b)", RegexOptions.CultureInvariant)]
+    private static partial Regex RegexPreguntaPrecioOStock();
+
+    [GeneratedRegex(@"\b(?:dosis|sirven?|pued[oe]n?|dar(?:le)?|recet\w*|recomiend\w*|trata\w*|para (?:un|una|el|la|que|mi)|si no|mejor|usar)\b", RegexOptions.CultureInvariant)]
+    private static partial Regex RegexPreguntaAlgoMas();
+
+    /// <summary>"¿Cuánto cuesta la gasa?", sin nada clínico que contestar además.</summary>
+    private static bool SoloPreguntaPorUnProducto(string pregunta)
+    {
+        var texto = AsistenteIaKnowledgeCatalog.Normalizar(pregunta);
+        return RegexPreguntaPrecioOStock().IsMatch(texto) && !RegexPreguntaAlgoMas().IsMatch(texto);
+    }
+
+    [GeneratedRegex(@"\b(?:(?:re)?activ(?:ar(?:l[oa]s?)?|al[oa]s?|ame|el[oa]s?|en?l[oa]s?)|reactiv[ae]|habilit(?:ar(?:l[oa]s?)?|al[oa]s?|a))\b|^\W*(?:(?:si|ok|dale|bueno|entonces|por favor|porfa)\W+)*activa\b", RegexOptions.CultureInvariant)]
+    private static partial Regex RegexActiva();
+
+    // "Actívalo", "sí, reactívalo por favor": no nombra otro producto.
+    [GeneratedRegex(@"^\W*(?:(?:si|ok|dale|bueno|entonces|por favor|porfa|pls|puedes|quiero|lo|la|de nuevo|otra vez|ese|esa|el|producto|servicio|ya|gracias|(?:re)?activ(?:a|ar(?:l[oa])?|al[oa]|ame|el[oa])|habilit(?:a|ar(?:l[oa])?|al[oa]))\W*)+$", RegexOptions.CultureInvariant)]
+    private static partial Regex RegexActivaEse();
+
+    [GeneratedRegex(@"\bc[oó]digo (?:interno )?(\d+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex RegexCodigoMencionado();
+
+    /// <summary>Si pide volver a activar un producto y, cuando se refiere al único desactivado del mensaje anterior, su código.</summary>
+    private static (bool Pide, int? Codigo) PideActivar(string pregunta, string? ultimaRespuesta)
+    {
+        var texto = AsistenteIaKnowledgeCatalog.Normalizar(pregunta);
+        bool pide = RegexActiva().IsMatch(texto) && !Regex.IsMatch(texto, @"\bno\b");
+        bool acepta = ultimaRespuesta?.Contains(AsistenteIaToolsService.OfertaActivar, StringComparison.Ordinal) == true && RegexAcepta().IsMatch(pregunta);
+        if (!(pide && RegexActivaEse().IsMatch(texto)) && !acepta) return (pide, null);
+        if (ultimaRespuesta?.Contains("desactivado", StringComparison.Ordinal) != true) return (pide, null);
+        var codigos = RegexCodigoMencionado().Matches(ultimaRespuesta).Select(m => m.Groups[1].Value).Distinct().ToList();
+        return codigos.Count == 1 && int.TryParse(codigos[0], out var codigo) ? (true, codigo) : (pide, null);
+    }
 
     /// <summary>Opción de una lista que el usuario señala por su lugar, desde 1. Cero es la última; null, que no señala ninguna.</summary>
     private static int? PosicionElegida(string pregunta)
@@ -1645,15 +1694,16 @@ public sealed partial class AsistenteIaService(
         sb.AppendLine("- Sobre los datos del sistema, informa exactamente lo que devuelven las herramientas, aunque no sea lo que el usuario espera (ej. stock 0, paciente no encontrado, sin permiso).");
         sb.AppendLine();
         sb.AppendLine("## Reglas obligatorias");
-        sb.AppendLine("1. Aislamiento multiempresa: todas las herramientas consultan automáticamente solo la empresa del usuario y las sucursales que su rol permite. Nunca inventes datos ni pidas IDs internos de empresa.");
-        sb.AppendLine("2. Permisos estrictos: SOLO puedes recomendar, explicar o mencionar rutas incluidas en la lista de módulos permitidos de abajo. Si el usuario pregunta por una función a la que su rol no tiene acceso (no aparece en la lista), indícale amablemente que su rol actual no cuenta con permiso para ese módulo y que debe solicitarlo al administrador, sin entregar rutas bloqueadas.");
+        sb.AppendLine("1. Aislamiento multiempresa: todas las herramientas consultan automáticamente solo la empresa del usuario y las sucursales que tiene permitidas. Nunca inventes datos ni pidas IDs internos de empresa.");
+        sb.AppendLine("2. Permisos estrictos: SOLO puedes recomendar, explicar o mencionar rutas incluidas en la lista de módulos permitidos de abajo. Si el usuario pregunta por una función a la que no tiene acceso (no aparece en la lista), indícale amablemente que su usuario no cuenta con permiso para ese módulo y que debe solicitarlo al administrador, sin entregar rutas bloqueadas.");
         sb.AppendLine("3. Cuando pregunten '¿dónde hago X?', '¿cómo configuro X?' o por rutas del sistema, llama a `buscar_modulo_sistema` para obtener la explicación y ruta exacta.");
         sb.AppendLine("4. Cuando pregunten por pacientes, tutores, stock, precios de catálogo, precios de consulta, citas u órdenes, usa las herramientas correspondientes antes de responder. Si el mensaje trae varias peticiones, llama a todas las herramientas que hagan falta en la misma respuesta.");
-        sb.AppendLine("5. Acciones con confirmación obligatoria: agendar citas (`proponer_agendar_cita`), reagendarlas o corregirlas (`proponer_modificar_cita`), cancelarlas (`proponer_cancelar_cita`), programar cirugías (`proponer_programar_cirugia`), crear productos o servicios (`proponer_crear_producto`, `proponer_crear_servicio`), modificarlos (`proponer_editar_producto`) y desactivarlos (`proponer_desactivar_producto`).");
+        sb.AppendLine("5. Acciones con confirmación obligatoria: agendar citas (`proponer_agendar_cita`), reagendarlas o corregirlas (`proponer_modificar_cita`), cancelarlas (`proponer_cancelar_cita`), programar cirugías (`proponer_programar_cirugia`), crear productos o servicios (`proponer_crear_producto`, `proponer_crear_servicio`), modificarlos (`proponer_editar_producto`), desactivarlos (`proponer_desactivar_producto`) y volver a activarlos (`proponer_activar_producto`).");
         sb.AppendLine("    - En cuanto pidan una, llama DIRECTAMENTE a su herramienta con lo que hayan dicho, aunque falte casi todo. NO busques antes al paciente: envía en `paciente` el nombre que se dijo, incluido el del paciente del que se viene hablando ('agéndale una cita'). Si no se ha nombrado a ninguno, omítelo. La herramienta valida, pregunta lo que falta con opciones reales y prepara la tarjeta. No hagas tú esas preguntas ni digas que algo no existe sin haberla llamado.");
         sb.AppendLine("    - Envía SOLO lo que dijo el usuario. NUNCA supongas ni inventes paciente, médico, hora, motivo, tipo de consulta, modalidad, precio ni categoría.");
         sb.AppendLine("    - NUNCA afirmes que ya se creó, agendó, cambió o canceló algo, salvo que la conversación diga que la tarjeta fue CONFIRMADA. Tú no guardas nada: lo guarda el usuario con el botón de la tarjeta.");
         sb.AppendLine("    - Citas: la agenda es SOLO para consultas médicas. Los procedimientos (vacunas, curaciones…), la imagen y el laboratorio tienen otro proceso: envíalos en `atencion` y explica lo que responda la herramienta. Un control es una consulta cuyo motivo es el control. Una 'cita para cirugía' o 'para operar' es una cirugía: `proponer_programar_cirugia`. Si preguntan qué horarios o médicos hay, usa `consultar_disponibilidad_citas`. Una hora solo está libre si lo dijo la herramienta en ese turno. Al dar horarios, indica SIEMPRE el día y la franja ('mañana en la tarde') y resume los turnos seguidos como rango ('de 12:00 a 16:30, cada 30 min').");
+        sb.AppendLine("    - Peluquería y Petshop: solo puedes CONSULTAR (`consultar_peluqueria`, `consultar_petshop`). 'Citas', 'órdenes' y 'horarios' a secas son los médicos; si dicen peluquería, baño o corte de pelo, son los de peluquería. Para agendar, cancelar, avanzar una orden, crear un pedido o publicar un producto, explica cómo se hace en su pantalla con `buscar_modulo_sistema`; nunca prepares una cita médica para eso.");
         sb.AppendLine("    - Citas ya registradas: NUNCA agendes otra cita para mover una existente. Para eliminarla o borrarla usa `proponer_cancelar_cita` (queda cancelada, no se borra). No se puede cambiar el paciente ni el tipo de consulta: para eso se cancela y se agenda otra.");
         sb.AppendLine("    - Cirugías: las programas tú con `proponer_programar_cirugia`; nunca mandes al usuario a hacerlo en otra pantalla ni la trates como una cita. Si preguntan cuáles hay, usa `listar_cirugias`. Para cambiar o cancelar una ya programada sí se usa Programación clínica.");
         sb.AppendLine("    - Pedidos en bloque ('todos los productos a $1', 'borra el catálogo', 'cancela todas las citas', 'agenda 5 citas'): NO se pueden hacer desde el chat. Empieza por decirlo, aunque hoy no haya nada que cambiar. NUNCA pidas confirmación para hacerlo ni reúnas datos de varios a la vez. Ofrece hacer UNO y pregunta cuál (en citas, los datos de la primera). Tampoco aceptes hacerlos en cadena, uno tras otro, para lograr lo mismo.");
@@ -1664,7 +1714,7 @@ public sealed partial class AsistenteIaService(
         sb.AppendLine("    - Para CREAR una orden de atención no tienes herramienta: explica que se hace en Recepción de órdenes (usa `buscar_modulo_sistema`), no muestres las órdenes que ya existen.");
         sb.AppendLine("9. Para MODIFICAR un producto o servicio existente (precio, presentación, unidad, IVA, categoría, nombre) usa `proponer_editar_producto` enviando solo los campos que cambian. NUNCA uses `proponer_crear_producto` o `proponer_crear_servicio` para editar: eso crearía un duplicado. 'Presentación de N unidades' corresponde a factorConversion = N.");
         sb.AppendLine("10. Si el producto o servicio que quieren crear ya existe, dilo y ofrece editarlo, sin pedir nada más. Los precios del catálogo van sin IVA: al decir uno, da también el precio con IVA que devuelve la herramienta.");
-        sb.AppendLine("11. Si piden eliminar, borrar o quitar un producto o servicio, usa `proponer_desactivar_producto` y aclara que se desactiva, no se borra. Solo uno a la vez y solo si el usuario lo pide expresamente. Para reactivarlo, se hace desde la pantalla del catálogo: filtrar inactivos, editar y cambiar el estado a Activo.");
+        sb.AppendLine("11. Si piden eliminar, borrar o quitar un producto o servicio, usa `proponer_desactivar_producto` y aclara que se desactiva, no se borra. Solo uno a la vez y solo si el usuario lo pide expresamente. Para volver a activar uno desactivado usa `proponer_activar_producto`; no crees otro.");
         sb.AppendLine("12. Para analizar o resumir el expediente de un paciente, o responder sobre su historial, usa `resumir_historial_paciente` con su nombre en `paciente`, sin buscarlo antes: ella lo encuentra o dice que no existe. Empieza siempre por el nombre del paciente que devolvió la herramienta. Antes de decir que algo no está registrado, búscalo en los datos de esa herramienta; si no los tienes a la vista, vuelve a llamarla. Si preguntan por OTRO paciente, consulta el suyo: no uses el del anterior.");
         sb.AppendLine("    - Si preguntan por un paciente con nombre, consúltalo SIEMPRE con la herramienta, aunque la pregunta tenga otro error (fecha imposible, dato raro). Si no existe, empieza por ahí. Si además la fecha no existe, dilo en la misma respuesta; no pidas otra fecha para un paciente que no está registrado.");
         sb.AppendLine("    - Usa el formato de análisis solo cuando pidan un resumen, análisis o historial. Una pregunta puntual se contesta con ese dato, en una a tres frases.");
@@ -1711,17 +1761,20 @@ public sealed partial class AsistenteIaService(
         bool expediente = Ve("consulta/historial", "consulta/fichamedica");
         var lista = new List<string>();
         if (expediente) lista.Add("**Pacientes**: buscarlos, resumir su expediente y responder sobre alergias, vacunas, recetas, exámenes y atenciones anteriores.");
-        else lista.Add("**Pacientes**: buscarlos por su nombre o el de su tutor.");
+        else if (toolsService.PuedeBuscarPacientes(permisos)) lista.Add("**Pacientes**: buscarlos por su nombre o el de su tutor.");
         if (Ve("admision/citas")) lista.Add("**Citas**: ver la agenda y los horarios libres; preparar citas nuevas, reagendarlas, corregirlas o cancelarlas.");
         if (Ve("programacion/clinica")) lista.Add("**Cirugías**: programarlas paso a paso (paciente, cirugía, fecha, cirujano, horario, equipo y sala).");
-        lista.Add("**Órdenes**: cuáles están activas, buscar una por número o fecha y ver qué se recetó en ella.");
+        if (toolsService.PuedeVerOrdenes(permisos)) lista.Add("**Órdenes**: cuáles están activas, buscar una por número o fecha y ver qué se recetó en ella.");
         if (expediente || Ve("hospitalizacion/epicrisis")) lista.Add("**Alta**: redactar el borrador de indicaciones para el tutor o de la epicrisis.");
-        lista.Add("**Catálogo**: precios, IVA y stock de productos y servicios.");
+        if (toolsService.PuedeVerPeluqueria(permisos)) lista.Add("**Peluquería**: ver sus citas, horas libres, órdenes en atención y precios de los servicios.");
+        if (toolsService.PuedeVerPetshop(permisos)) lista.Add("**Petshop**: ver los pedidos y qué productos están publicados o agotados.");
+        if (toolsService.PuedeVerCatalogo(permisos)) lista.Add("**Catálogo**: precios, IVA y stock de productos y servicios.");
         if (session.TipoUser == 1 && Ve("administracion/productos", "administracion/servicios"))
-            lista.Add("**Productos y servicios**: crearlos, cambiar su precio o sus datos y desactivarlos.");
+            lista.Add("**Productos y servicios**: crearlos, cambiar su precio o sus datos, desactivarlos y volver a activarlos.");
         lista.Add("**Consultas clínicas**: tratamientos, fármacos y dosis de referencia por especie.");
         lista.Add("**El sistema**: en qué pantalla se hace cada cosa.");
-        lista.Add("Todo lo que se guarda pasa antes por una tarjeta para revisarlo y confirmarlo.");
+        if (Ve("admision/citas", "programacion/clinica") || (session.TipoUser == 1 && Ve("administracion/productos", "administracion/servicios")))
+            lista.Add("Todo lo que se guarda pasa antes por una tarjeta para revisarlo y confirmarlo.");
         return lista;
     }
 

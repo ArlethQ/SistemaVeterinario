@@ -742,6 +742,7 @@
         ("Cuentas demo", "/administracion/demos", "bi-person-check"),
         ("Empresas", "/administracion/empresas", "bi-buildings"),
         ("Suscripciones", "/administracion/suscripciones", "bi-credit-card"),
+        ("Consumo de IA", "/administracion/consumo-ia", "bi-cpu"),
         ("Superadministradores", "/administracion/superadministradores", "bi-people"),
         ("Usuarios e-ForPets", "/administracion/usuarios-eforpets", "bi-phone"),
         ("Portal de hospitales", "/seleccionar-contexto", "bi-geo-alt")
@@ -802,7 +803,7 @@
                 var secOcultos = lista.Where(m => string.IsNullOrWhiteSpace(m.Url) && ocultos.Contains(m.Descripcion?.Trim() ?? "")).Select(m => m.SecNuevoMenu).ToHashSet();
                 lista = lista.Where(m =>
                     !secOcultos.Contains(m.SecNuevoMenu) &&
-                    !secOcultos.Contains(m.PadreNuevoMenu) &&
+                    (m.PadreNuevoMenu == null || !secOcultos.Contains(m.PadreNuevoMenu)) &&
                     !(m.Url?.StartsWith("contabilidad/libros/", StringComparison.OrdinalIgnoreCase) == true) &&
                     !(m.Url?.StartsWith("contabilidad/activos-fijos/", StringComparison.OrdinalIgnoreCase) == true)).ToList();
             }

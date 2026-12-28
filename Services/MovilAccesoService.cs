@@ -18,8 +18,6 @@ public sealed partial class MovilAccesoService(
     SessionStateService session,
     IAuthService auth,
     IReportExportService reportExport,
-    IConfiguration configuration,
-    IHttpClientFactory httpClientFactory,
     DirectorioFirmaClinica directorioFirmaClinica)
 {
     private const string AlfabetoClaveTemporal = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";

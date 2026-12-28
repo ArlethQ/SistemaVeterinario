@@ -146,6 +146,11 @@ END
 5. `consultar_ordenes_activas(filtro)`
    - Lista órdenes recientes o en curso de la empresa actual con su etapa actual.
 
+#### Peluquería y Petshop (2026-12-28, solo lectura)
+- `consultar_peluqueria`: citas, horas libres, órdenes y precios de los servicios.
+- `consultar_petshop`: pedidos y productos publicados o agotados.
+- Usan `IPeluqueriaService` e `IPetshopService`, igual que sus pantallas, y exigen el permiso de cada una. Pedir una cita médica para baño o corte de pelo lleva a la Agenda de peluquería.
+
 ### Fase 2 — Acciones Guiadas con Confirmación Obligatoria
 > Todas requieren que el usuario haga clic en **Confirmar** en la tarjeta del chat.
 
@@ -198,7 +203,7 @@ END
 ### Fase 3 — Contexto Clínico y Control Comercial (1–2 días)
 - [x] **Paso 3.1:** Botón contextual *"Analizar expediente abierto"* con resumen de historial del paciente (`resumir_historial_paciente`, `AsistenteIaExpedienteService`; solo lectura, exige `consulta/historial` o `consulta/fichamedica`). Implementado y compilado; pendiente de probar en la app.
 - [ ] **Paso 3.2:** Borrador asistido de recomendaciones de alta / epicrisis (`preparar_borrador_alta`; solo lectura, con botón para copiar y sin insertar ni guardar en la epicrisis). Implementado y compilado; pendiente de probar en la app.
-- [ ] **Paso 3.3:** Dashboard de consumo de tokens por empresa y activación por plan de suscripción.
+- [ ] **Paso 3.3:** Consumo por empresa y saldo estimado: hecho en `/administracion/consumo-ia` (requiere `scripts/sql/011-consumo-ia.sql`). Falta la activación por plan de suscripción.
 - [ ] **Paso 3.4 (en espera del PDF):** Tabla de dosis aprobadas por una veterinaria, con fuente y página. El asistente solo daría dosis de esa tabla; si el fármaco no está, no responde con cifras.
 
 ### Reglas de conversación (revisión del 2026-12-24)

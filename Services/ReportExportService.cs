@@ -4337,10 +4337,15 @@ public class ReportExportService : IReportExportService
             {
                 col.Spacing(8);
 
+                var usarGlobalTerceros = datos.PromedioGlobalAnamnesisPropia == TimeSpan.Zero && datos.TotalAnamnesisAtendidas > 0;
+                var promResumen = usarGlobalTerceros ? datos.PromedioGlobalAnamnesis : datos.PromedioGlobalAnamnesisPropia;
+                var medResumen = usarGlobalTerceros ? datos.MedianaGlobalAnamnesis : datos.MedianaGlobalAnamnesisPropia;
+                var etqResumen = usarGlobalTerceros ? "Prom. Anamnesis (por 3ros): " : "Prom. Anamnesis propia: ";
+
                 col.Item().Background("#F8FAFC").Border(0.75f).BorderColor("#CBD5E1").Padding(7).Row(row =>
                 {
-                    row.RelativeItem().Text(t => { t.Span("Prom. Anamnesis propia: ").Bold(); t.Span(FormatearDuracionPdf(datos.PromedioGlobalAnamnesisPropia)); });
-                    row.RelativeItem().Text(t => { t.Span("Mediana: ").Bold(); t.Span(FormatearDuracionPdf(datos.MedianaGlobalAnamnesisPropia)); });
+                    row.RelativeItem().Text(t => { t.Span(etqResumen).Bold(); t.Span(FormatearDuracionPdf(promResumen)); });
+                    row.RelativeItem().Text(t => { t.Span("Mediana: ").Bold(); t.Span(FormatearDuracionPdf(medResumen)); });
                     row.RelativeItem().Text(t => { t.Span("Cirugías individuales: ").Bold(); t.Span(datos.TotalCirugiasIndividuales.ToString()); });
                     row.RelativeItem().Text(t => { t.Span("Interv. 3ros/admins: ").Bold(); t.Span(datos.TotalIntervencionesTerceros.ToString()); });
                     row.RelativeItem().Text(t => { t.Span("Dev. a espera: ").Bold(); t.Span(datos.TotalDevolucionesAEspera.ToString()); });
