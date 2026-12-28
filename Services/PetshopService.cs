@@ -597,7 +597,7 @@ public sealed class PetshopService : IPetshopService
             "SELECT FotoNombre FROM dbo.vt_petshop_producto WHERE IdEmpresa = @IdEmpresa AND IdLocalidad = @IdLocalidad AND CodigoProducto = @CodigoProducto;",
             new { sede.IdEmpresa, sede.IdLocalidad, CodigoProducto = codigoProducto });
 
-        var dir = Path.Combine(_env.WebRootPath, "PetshopFotos", sede.IdEmpresa.ToString());
+        var dir = Path.Combine(ObtenerWebRoot(), "PetshopFotos", sede.IdEmpresa.ToString());
         Directory.CreateDirectory(dir);
         var nuevoNombre = $"{codigoProducto}_{Guid.NewGuid():N}"[..Math.Min(40, $"{codigoProducto}_{Guid.NewGuid():N}".Length)] + ext;
         var rutaCompleta = Path.Combine(dir, nuevoNombre);
@@ -652,13 +652,18 @@ public sealed class PetshopService : IPetshopService
         return (true, "Foto eliminada.");
     }
 
+    private string ObtenerWebRoot() =>
+        !string.IsNullOrWhiteSpace(_env.WebRootPath)
+            ? _env.WebRootPath
+            : Path.Combine(_env.ContentRootPath, "wwwroot");
+
     public (string Ruta, string ContentType)? ResolverRutaFotoFisica(int idEmpresa, string? fotoNombre)
     {
         if (idEmpresa <= 0 || string.IsNullOrWhiteSpace(fotoNombre)) return null;
         var limpio = Path.GetFileName(fotoNombre.Trim());
         if (string.IsNullOrWhiteSpace(limpio)) return null;
 
-        var ruta = Path.Combine(_env.WebRootPath, "PetshopFotos", idEmpresa.ToString(), limpio);
+        var ruta = Path.Combine(ObtenerWebRoot(), "PetshopFotos", idEmpresa.ToString(), limpio);
         if (!File.Exists(ruta)) return null;
 
         var tipo = Path.GetExtension(limpio).ToLowerInvariant() switch

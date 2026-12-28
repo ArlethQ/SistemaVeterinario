@@ -1967,13 +1967,30 @@ public sealed class PeluqueriaService : IPeluqueriaService
 
     private static decimal NormalizarTarifaIva(string? codigoImpuesto, string? porcentajeRaw)
     {
-        var cod = (codigoImpuesto ?? "").Trim();
-        var raw = (porcentajeRaw ?? "").Trim();
-        if (raw == "0" || cod == "" || cod == "0") return 0m;
-        return raw switch
+        if (!string.Equals((codigoImpuesto ?? string.Empty).Trim(), "2", StringComparison.OrdinalIgnoreCase))
+            return 0m;
+        if (string.IsNullOrWhiteSpace(porcentajeRaw)) return 0m;
+        var limpio = new string(porcentajeRaw.Where(c => char.IsDigit(c) || c == '.' || c == ',').ToArray()).Replace(',', '.');
+        if (!decimal.TryParse(limpio, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var val))
+            return 0m;
+        if (val > 0m && val <= 1m) val *= 100m;
+
+        var codigo = (int)Math.Round(val, 0, MidpointRounding.AwayFromZero);
+        return codigo switch
         {
-            "2" => 12m, "3" => 14m, "4" => 15m, "5" => 5m, "8" => 8m, "10" => 13m,
-            _ => decimal.TryParse(raw, out var d) ? d : 0m
+            0 => 0m,
+            2 => 12m,
+            3 => 14m,
+            4 => 15m,
+            5 => 5m,
+            6 => 0m,
+            7 => 0m,
+            8 => 8m,
+            10 => 13m,
+            13 => 10m,
+            14 => 3m,
+            15 => 15m,
+            _ => Math.Max(0m, decimal.Round(val, 0, MidpointRounding.AwayFromZero))
         };
     }
 
