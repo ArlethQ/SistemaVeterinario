@@ -71,6 +71,30 @@ public sealed class AsistenteIaKnowledgeCatalog(
             "Revisa pendientes por prioridad o crea nuevos recordatorios asignados a un responsable.",
             ["recordatorio", "alerta", "vacuna", "aviso", "notificacion", "pendiente"]),
 
+        // Peluquería
+        new("peluqueria/citas", "Agenda de peluquería", "Peluquería", "/peluqueria/citas", "bi-calendar2-week",
+            "Agenda de baño, corte y demás servicios de peluquería, separada de las citas médicas. Incluye las que el cliente pide desde la app e-ForPets.",
+            "Presiona Nueva cita, busca la mascota y elige responsable, día, hora y servicios. Cuando llegue la mascota, usa Recibir y pasar a orden. Desde la lista también se confirma o se cancela.",
+            ["peluqueria", "peluquero", "grooming", "bano", "banar", "corte de pelo", "cita de peluqueria", "agenda de peluqueria", "unas"]),
+        new("peluqueria/ordenes", "Órdenes de peluquería", "Peluquería", "/peluqueria/ordenes", "bi-scissors",
+            "Atención de la mascota en peluquería: etapas, mini triaje y notas, servicios y extras, antiparasitarios, insumos y fotos.",
+            "Llega desde la agenda o con Nuevo ingreso directo si vino sin cita. Avanza las etapas: En espera, Preparando para servicio, En servicio, Listo para retirar y Entregado. Al entregar, la orden pasa a facturación.",
+            ["peluqueria", "orden de peluqueria", "ingreso directo", "mini triaje", "fotos", "entregar mascota", "listo para retirar", "grooming"]),
+
+        // Petshop
+        new("petshop/pedidos", "Pedidos Petshop", "Petshop", "/petshop/pedidos", "bi-bag-check",
+            "Pedidos de la tienda, hechos por los clientes en la app e-ForPets o registrados en el sistema. Reservan el stock hasta que se facturan o se cancelan.",
+            "Busca el pedido por número o cliente y avánzalo: en preparación, listo para retirar o en camino, y luego Enviar a Facturación. Si se cancela, el stock reservado se devuelve. Para registrar uno, usa Nuevo pedido.",
+            ["petshop", "pedido", "pedidos", "tienda", "domicilio", "envio", "retiro", "entrega", "nuevo pedido"]),
+        new("petshop/catalogo", "Catálogo de productos (Petshop)", "Petshop", "/petshop/catalogo", "bi-box-seam",
+            "Elige qué productos del inventario ven los clientes en la app e-ForPets, con su foto, descripción y tipo de entrega.",
+            "Busca el producto y actívalo para publicarlo. En Editar cambias la foto, la descripción y la entrega. También puedes marcarlo como agotado a mano. El precio y el stock se cambian en Productos.",
+            ["petshop", "publicar", "publicado", "tienda", "foto del producto", "agotado", "catalogo petshop", "app"]),
+        new("petshop/configuracion", "Configuración de tienda (Petshop)", "Petshop", "/petshop/configuracion", "bi-shop",
+            "Activa la tienda en cada sucursal y define entrega, costo de envío y formas de pago.",
+            "Elige la sucursal, marca Petshop habilitado, la modalidad de entrega, el costo de envío y los métodos de pago, y presiona Guardar configuración.",
+            ["petshop", "tienda", "configurar tienda", "costo de envio", "metodos de pago", "transferencia", "deuna", "domicilio"]),
+
         // Consulta e Historia
         new("consulta/fichamedica", "Anamnesis / Historia clínica", "Atención clínica", "/consulta/fichamedica", "bi-journal-medical",
             "Registra la consulta veterinaria SOAP (motivo, anamnesis, examen físico, diagnósticos CIE/veterinarios, plan y exámenes).",

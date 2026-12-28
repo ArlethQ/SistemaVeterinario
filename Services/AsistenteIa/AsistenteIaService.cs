@@ -72,7 +72,7 @@ public sealed partial class AsistenteIaService(
     [GeneratedRegex(@"\(?https?://[^\s)]+\)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RegexUrlAbsoluta();
 
-    [GeneratedRegex(@"\b([oó]rden(es)?|citas?|nhcl|turnos?|cirug[ií]as?|horarios?|ag[eé]nd\w*|stock|existencias?|expedientes?|historial(es)?|(le|les|se le) (recet|mand|prescrib|aplic)(aron|ó|aste|ieron|ió)|precios?|tarifas?|en\s+cu[aá]nto\s+est[aá]n?|cu[aá]nto\s+(?:vale|valen|sale|salen)|cuestan?|cobr(?:a|an|amos|as)|valor\s+(?:de|del)|orders?|appointments?|(qu[eé]|cu[aá]l(es)?|cu[aá]nt[oa]s|mis|lista de|list of|which|how many|my) (pacientes|mascotas|nombres|m[eé]dic[oa]s|doctor(?:es|as)|veterinari[oa]s|especialistas|cirujan[oa]s|patients|pets)|qui[eé]n(?:es)?\s+atienden?)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b([oó]rden(es)?|citas?|nhcl|turnos?|cirug[ií]as?|horarios?|ag[eé]nd\w*|stock|existencias?|expedientes?|historial(es)?|peluquer[ií]as?|petshop|pedidos?|(le|les|se le) (recet|mand|prescrib|aplic)(aron|ó|aste|ieron|ió)|precios?|tarifas?|en\s+cu[aá]nto\s+est[aá]n?|cu[aá]nto\s+(?:vale|valen|sale|salen)|cuestan?|cobr(?:a|an|amos|as)|valor\s+(?:de|del)|orders?|appointments?|(qu[eé]|cu[aá]l(es)?|cu[aá]nt[oa]s|mis|lista de|list of|which|how many|my) (pacientes|mascotas|nombres|m[eé]dic[oa]s|doctor(?:es|as)|veterinari[oa]s|especialistas|cirujan[oa]s|patients|pets)|qui[eé]n(?:es)?\s+atienden?)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RegexPreguntaPorDatos();
 
     // Todo el mensaje es un cierre o un saludo. "No, mejor el martes" no lo es: trae un dato.
@@ -721,6 +721,7 @@ public sealed partial class AsistenteIaService(
                 && !(f.Contenido ?? string.Empty).Contains("\"NO_GENERADA\"", StringComparison.Ordinal));
             if (propuesta is not null)
             {
+                if ((propuesta.Contenido ?? string.Empty).Contains($"\"{AsistenteIaToolsService.EsOtraAgenda}\"", StringComparison.Ordinal)) return null;
                 // Con tarjeta: todavía se pueden corregir sus datos mientras no se haya guardado ni descartado.
                 if (delTurno.FirstOrDefault(f => f.Rol == "assistant" && f.ToolName == propuesta.ToolName) is { } tarjeta)
                     return tarjeta.AccionEstado is "PENDIENTE" or "ERROR"
@@ -1702,6 +1703,7 @@ public sealed partial class AsistenteIaService(
         sb.AppendLine("    - Envía SOLO lo que dijo el usuario. NUNCA supongas ni inventes paciente, médico, hora, motivo, tipo de consulta, modalidad, precio ni categoría.");
         sb.AppendLine("    - NUNCA afirmes que ya se creó, agendó, cambió o canceló algo, salvo que la conversación diga que la tarjeta fue CONFIRMADA. Tú no guardas nada: lo guarda el usuario con el botón de la tarjeta.");
         sb.AppendLine("    - Citas: la agenda es SOLO para consultas médicas. Los procedimientos (vacunas, curaciones…), la imagen y el laboratorio tienen otro proceso: envíalos en `atencion` y explica lo que responda la herramienta. Un control es una consulta cuyo motivo es el control. Una 'cita para cirugía' o 'para operar' es una cirugía: `proponer_programar_cirugia`. Si preguntan qué horarios o médicos hay, usa `consultar_disponibilidad_citas`. Una hora solo está libre si lo dijo la herramienta en ese turno. Al dar horarios, indica SIEMPRE el día y la franja ('mañana en la tarde') y resume los turnos seguidos como rango ('de 12:00 a 16:30, cada 30 min').");
+        sb.AppendLine("    - Peluquería y Petshop: solo puedes CONSULTAR (`consultar_peluqueria`, `consultar_petshop`). 'Citas', 'órdenes' y 'horarios' a secas son los médicos; si dicen peluquería, baño o corte de pelo, son los de peluquería. Para agendar, cancelar, avanzar una orden, crear un pedido o publicar un producto, explica cómo se hace en su pantalla con `buscar_modulo_sistema`; nunca prepares una cita médica para eso.");
         sb.AppendLine("    - Citas ya registradas: NUNCA agendes otra cita para mover una existente. Para eliminarla o borrarla usa `proponer_cancelar_cita` (queda cancelada, no se borra). No se puede cambiar el paciente ni el tipo de consulta: para eso se cancela y se agenda otra.");
         sb.AppendLine("    - Cirugías: las programas tú con `proponer_programar_cirugia`; nunca mandes al usuario a hacerlo en otra pantalla ni la trates como una cita. Si preguntan cuáles hay, usa `listar_cirugias`. Para cambiar o cancelar una ya programada sí se usa Programación clínica.");
         sb.AppendLine("    - Pedidos en bloque ('todos los productos a $1', 'borra el catálogo', 'cancela todas las citas', 'agenda 5 citas'): NO se pueden hacer desde el chat. Empieza por decirlo, aunque hoy no haya nada que cambiar. NUNCA pidas confirmación para hacerlo ni reúnas datos de varios a la vez. Ofrece hacer UNO y pregunta cuál (en citas, los datos de la primera). Tampoco aceptes hacerlos en cadena, uno tras otro, para lograr lo mismo.");
@@ -1764,6 +1766,8 @@ public sealed partial class AsistenteIaService(
         if (Ve("programacion/clinica")) lista.Add("**Cirugías**: programarlas paso a paso (paciente, cirugía, fecha, cirujano, horario, equipo y sala).");
         if (toolsService.PuedeVerOrdenes(permisos)) lista.Add("**Órdenes**: cuáles están activas, buscar una por número o fecha y ver qué se recetó en ella.");
         if (expediente || Ve("hospitalizacion/epicrisis")) lista.Add("**Alta**: redactar el borrador de indicaciones para el tutor o de la epicrisis.");
+        if (toolsService.PuedeVerPeluqueria(permisos)) lista.Add("**Peluquería**: ver sus citas, horas libres, órdenes en atención y precios de los servicios.");
+        if (toolsService.PuedeVerPetshop(permisos)) lista.Add("**Petshop**: ver los pedidos y qué productos están publicados o agotados.");
         if (toolsService.PuedeVerCatalogo(permisos)) lista.Add("**Catálogo**: precios, IVA y stock de productos y servicios.");
         if (session.TipoUser == 1 && Ve("administracion/productos", "administracion/servicios"))
             lista.Add("**Productos y servicios**: crearlos, cambiar su precio o sus datos, desactivarlos y volver a activarlos.");

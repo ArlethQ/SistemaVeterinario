@@ -146,6 +146,11 @@ END
 5. `consultar_ordenes_activas(filtro)`
    - Lista órdenes recientes o en curso de la empresa actual con su etapa actual.
 
+#### Peluquería y Petshop (2026-12-28, solo lectura)
+- `consultar_peluqueria`: citas, horas libres, órdenes y precios de los servicios.
+- `consultar_petshop`: pedidos y productos publicados o agotados.
+- Usan `IPeluqueriaService` e `IPetshopService`, igual que sus pantallas, y exigen el permiso de cada una. Pedir una cita médica para baño o corte de pelo lleva a la Agenda de peluquería.
+
 ### Fase 2 — Acciones Guiadas con Confirmación Obligatoria
 > Todas requieren que el usuario haga clic en **Confirmar** en la tarjeta del chat.
 

@@ -34,6 +34,8 @@ public sealed partial class AsistenteIaToolsService(
     IHospitalizacionService hospitalizacionService,
     FoliosEmpresaService folios,
     IGestionMigradaService gestionService,
+    IPeluqueriaService peluqueriaService,
+    IPetshopService petshopService,
     ILogger<AsistenteIaToolsService> logger)
 {
     // Sin escapar las tildes: con \u00f3 el modelo gasta más tokens y lee peor. Nunca se escribe en HTML.
@@ -57,6 +59,8 @@ public sealed partial class AsistenteIaToolsService(
 
     private static readonly IReadOnlyList<OpenAiToolDefinition> ToolDefinitions =
     [
+        ToolPeluqueria,
+        ToolPetshop,
         // ======================= FASE 1 — SOLO LECTURA =======================
         new OpenAiToolDefinition
         {
@@ -421,7 +425,7 @@ public sealed partial class AsistenteIaToolsService(
                     "especialidad": { "type": "string", "description": "Especialidad, solo si el usuario la menciona (ej. 'cardiología')." },
                     "atencion": {
                       "type": "string",
-                      "enum": ["medicina_general", "procedimiento", "imagen", "laboratorio"],
+                      "enum": ["medicina_general", "procedimiento", "imagen", "laboratorio", "peluqueria"],
                       "description": "SOLO si el usuario lo dijo. 'procedimiento': vacuna, desparasitación, curación, etc."
                     },
                     "desdeHora": { "type": "string", "description": "HH:mm. Para 'en la tarde' usa 12:00." },
@@ -482,7 +486,7 @@ public sealed partial class AsistenteIaToolsService(
                     },
                     "atencion": {
                       "type": "string",
-                      "enum": ["medicina_general", "especialidad", "cirugia", "procedimiento", "imagen", "laboratorio"],
+                      "enum": ["medicina_general", "especialidad", "cirugia", "procedimiento", "imagen", "laboratorio", "peluqueria"],
                       "description": "Qué necesita el paciente, SOLO si el usuario lo dijo; si no, omítelo y la herramienta te indicará qué preguntar. Un control o revisión NO va aquí: es el motivo. 'procedimiento': vacuna, desparasitación, curación, etc."
                     },
                     "modalidad": {
@@ -541,6 +545,8 @@ public sealed partial class AsistenteIaToolsService(
                 "consultar_catalogo_productos_servicios" => await EjecutarConsultarCatalogoAsync(root, idEmpresa, permisos, cancellationToken),
                 "consultar_citas_agenda" => await EjecutarConsultarCitasAsync(root, permisos),
                 "consultar_ordenes_activas" => await EjecutarConsultarOrdenesAsync(root, idEmpresa, permisos),
+                "consultar_peluqueria" => await EjecutarConsultarPeluqueriaAsync(root, idEmpresa, permisos),
+                "consultar_petshop" => await EjecutarConsultarPetshopAsync(root, permisos),
                 "buscar_ordenes" => await EjecutarBuscarOrdenesAsync(root, permisos),
                 "resumir_historial_paciente" => RecordarExpediente(argumentsJson, await EjecutarResumirHistorialAsync(root, permisos)),
                 "preparar_borrador_alta" => await EjecutarBorradorAltaAsync(root, permisos),
@@ -1048,8 +1054,12 @@ public sealed partial class AsistenteIaToolsService(
     private ResultadoEjecucionToolIa? DerivarSiNoEsConsulta(JsonElement args, PermisosNavegacion permisos)
     {
         var atencion = LeerTexto(args, "atencion").ToLowerInvariant();
+        // La IA suele mandar "baño" o "peluquería" como motivo de una consulta médica.
+        if (EsDePeluqueria(LeerTexto(args, "motivo")) || EsDePeluqueria(LeerTexto(args, "especialidad"))) atencion = "peluqueria";
         (string Ruta, string Explicacion)? destino = atencion switch
         {
+            "peluqueria" => ("peluqueria/citas",
+                "La peluquería tiene su propia agenda, separada de las citas médicas. Se agenda en **Agenda de peluquería** con **Nueva cita**: mascota, responsable, día, hora y servicios."),
             "procedimiento" => ("admision/ordenes",
                 "Un procedimiento (vacuna, desparasitación, curación…) no se agenda como cita: se registra en **Recepción de órdenes** cuando llega el paciente, marcando la opción de procedimiento. Puede hacerlo un médico o un auxiliar."),
             "imagen" => ("diagnostico/imagenologia",
@@ -1060,10 +1070,11 @@ public sealed partial class AsistenteIaToolsService(
         };
         if (destino is not { } d) return null;
         var modulo = knowledgeCatalog.ObtenerPorRutaPermitida(d.Ruta, permisos);
-        var texto = d.Explicacion + (modulo is null ? " Tu usuario no tiene acceso a esa pantalla: debe hacerlo alguien con permiso." : string.Empty);
+        var texto = d.Explicacion + (modulo is null ? " Tu usuario no tiene acceso a esa pantalla: debe hacerlo alguien con permiso."
+            : atencion == "peluqueria" ? " Si quieres, te digo las horas libres o los precios." : string.Empty);
         return new ResultadoEjecucionToolIa(JsonSerializer.Serialize(new
         {
-            estado = "NO_ES_CITA",
+            estado = atencion == "peluqueria" ? EsOtraAgenda : "NO_ES_CITA",
             mensaje = texto + " Explícalo brevemente al usuario. No prepares una cita en su lugar ni digas que ya se programó."
         }, JsonOptions), modulo is null ? [] : [AsistenteIaKnowledgeCatalog.CrearEnlace(modulo)], null, texto);
     }
