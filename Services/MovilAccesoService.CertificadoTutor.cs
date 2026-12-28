@@ -75,6 +75,41 @@ public sealed partial class MovilAccesoService
         }
         return ids.Count==1 && ids[0].Length==10 && ids[0].All(char.IsAsciiDigit) ? ids[0] : null;
     }
+    // Mismo criterio de compatibilidad del firmador web. No se usa PersistKeySet:
+    // se dispone toda la colección al finalizar la operación.
+    private static X509Certificate2Collection AbrirColeccionCertificadoTutor(byte[] bytes,string clave,ILogger log)
+    {
+        try
+        {
+            try
+            {
+                return X509CertificateLoader.LoadPkcs12Collection(bytes,clave,X509KeyStorageFlags.EphemeralKeySet);
+            }
+            catch(CryptographicException ex) when(ex is not Pkcs12LoadLimitExceededException && OperatingSystem.IsWindows() &&
+                unchecked((uint)ex.HResult) is 0x80070002 or 0x80090005 or 0x80090016 or 0x80090017 or 0x80090014 or 0x80090029)
+            {
+                log.LogInformation("Importación efímera de certificado móvil no disponible (HRESULT {HResult:X8}); se aplica compatibilidad de firma web.",unchecked((uint)ex.HResult));
+                return X509CertificateLoader.LoadPkcs12Collection(bytes,clave,X509KeyStorageFlags.MachineKeySet);
+            }
+        }
+        catch(Pkcs12LoadLimitExceededException)
+        {
+            log.LogWarning("El contenedor PKCS12 móvil excede los límites de seguridad de importación.");
+            throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_LIMITE_IMPORTACION","El certificado supera los límites seguros de importación. Solicita al proveedor el archivo original.");
+        }
+        catch(CryptographicException ex)
+        {
+            uint hr=unchecked((uint)ex.HResult);
+            log.LogWarning("No se pudo importar el contenedor PKCS12 móvil (HRESULT {HResult:X8}).",hr);
+            throw hr switch
+            {
+                0x80070056 => new ErrorCertificadoTutor("MOVIL_CERTIFICADO_CLAVE_INVALIDA","La contraseña no coincide con la del certificado seleccionado."),
+                0x80070005 or 0x80090010 => new ErrorCertificadoTutor("MOVIL_CERTIFICADO_PERMISOS_SERVIDOR","El servidor no tiene permisos para abrir la clave privada del certificado."),
+                _ => new ErrorCertificadoTutor("MOVIL_CERTIFICADO_IMPORTACION","No se pudo abrir el certificado. Verifica el archivo original .p12 o .pfx y su contraseña.")
+            };
+        }
+    }
+
     private static string EstadoX509(X509Certificate2 cert,X509Certificate2Collection? extra=null)
     {
         var ahora=DateTime.UtcNow;
@@ -132,9 +167,7 @@ public sealed partial class MovilAccesoService
             if(bytes.Length is 0 or >max)throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_INVALIDO","El archivo excede el límite permitido.");
             var identificacion=await IdentificacionTutorAsync(cuenta);
             if(X509Certificate2.GetCertContentType(bytes)!=X509ContentType.Pkcs12)throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_INVALIDO","El archivo no es PKCS#12.");
-            X509Certificate2Collection coleccion;
-            try{coleccion=X509CertificateLoader.LoadPkcs12Collection(bytes,req.Clave,X509KeyStorageFlags.EphemeralKeySet);}
-            catch(CryptographicException){throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_CLAVE_INVALIDA","No se pudo abrir el certificado con la contraseña indicada.");}
+            var coleccion=AbrirColeccionCertificadoTutor(bytes,req.Clave,logger);
             try
             {
                 var titulares=coleccion.Cast<X509Certificate2>().Where(c=>c.HasPrivateKey).ToList();
