@@ -11,6 +11,7 @@ namespace HosvetKardex.Web.Controller;
 [Route("api/movil/clinicas/{idVinculo:int}/comprobantes")]
 public sealed class MovilComprobantesController(
     MovilAccesoService servicio,
+    IAdmisionFacturacionService admisionService,
     FacturacionService facturacionService,
     NotaCreditoService notaCreditoService) : ControllerBase
 {
@@ -73,5 +74,39 @@ public sealed class MovilComprobantesController(
                 return NotFound(new { exito = false, mensaje = "No se pudo generar el PDF de la nota de crédito." });
 
             return PhysicalFile(ruta, "application/pdf", $"NotaCredito_{info.Value.Numero}.pdf");
+        });
+
+    [HttpGet("consumos")]
+    public Task<IActionResult> ListarConsumos(int idVinculo, [FromQuery] int? nhcl = null) =>
+        EjecutarAsync(idVinculo, async a =>
+        {
+            HttpContext.Items[ErrorApiMovil.Operacion] = "MOVIL_CONSUMOS";
+            var ordenes = await admisionService.ObtenerOrdenesProformaMovilAsync(a.IdEmpresa, a.PaCodigo, nhcl);
+            var consumos = await servicio.EnriquecerResumenConsumosMovilAsync(a, ordenes, admisionService);
+            return Ok(new { exito = true, mensaje = "OK", consumos });
+        });
+
+    [HttpGet("consumos/{idOrden:int}")]
+    public Task<IActionResult> DetalleConsumo(int idVinculo, int idOrden) =>
+        EjecutarAsync(idVinculo, async a =>
+        {
+            var proforma = await admisionService.ObtenerDetalleProformaMovilAsync(a.IdEmpresa, a.PaCodigo, idOrden);
+            if (proforma is null)
+                return NotFound(new { exito = false, mensaje = "Orden de consumo no encontrada." });
+
+            var detalle = await servicio.ConstruirDetalleConsumoMovilAsync(a, proforma);
+            return Ok(new { exito = true, mensaje = "OK", consumo = detalle });
+        });
+
+    [HttpGet("consumos/{idOrden:int}/pdf")]
+    public Task<IActionResult> ConsumoPdf(int idVinculo, int idOrden) =>
+        EjecutarAsync(idVinculo, async a =>
+        {
+            var proforma = await admisionService.ObtenerDetalleProformaMovilAsync(a.IdEmpresa, a.PaCodigo, idOrden);
+            if (proforma is null)
+                return NotFound(new { exito = false, mensaje = "Orden de consumo no encontrada." });
+
+            var (pdf, nombre) = await servicio.GenerarProformaMovilPdfAsync(a, proforma);
+            return File(pdf, "application/pdf", nombre);
         });
 }

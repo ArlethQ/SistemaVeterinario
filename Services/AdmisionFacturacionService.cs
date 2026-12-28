@@ -65,6 +65,8 @@ public interface IAdmisionFacturacionService
     // 4. Facturación consolidada / proformas
     Task<List<OrdenProformaResumenDto>> BuscarOrdenesParaProformaAsync(DateTime desde, DateTime hasta, string filtro = "");
     Task<OrdenProformaResumenDto?> ObtenerDetalleProformaOrdenAsync(int idOrden);
+    Task<List<OrdenProformaResumenDto>> ObtenerOrdenesProformaMovilAsync(int idEmpresa, int idCliente, int? nhcl = null);
+    Task<OrdenProformaResumenDto?> ObtenerDetalleProformaMovilAsync(int idEmpresa, int idCliente, int idOrden);
     Task<List<OrdenProformaResumenDto>> BuscarOrdenesParaFacturaAsync(string filtro, int? idOrden = null, string? periodo = null);
     Task<List<ItemOrdenParaFacturaDto>> ObtenerItemsParaFacturaOrdenAsync(int idOrden, int idLocalidad);
     Task<string?> ValidarCierreParaFacturarAsync(OrdenProformaResumenDto orden);
@@ -3673,13 +3675,119 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
 
     public async Task<OrdenProformaResumenDto?> ObtenerDetalleProformaOrdenAsync(int idOrden)
     {
-        // La base es remota: cada consulta cuesta un viaje. Las que no dependen entre sí se lanzan a la vez.
-        var ordenTask = ConsultarOrdenesCerradasAsync("", soloProcesos: false, idOrden: idOrden);
-        var itemsOrdenTask = ObtenerItemsParaFacturaOrdenAsync(idOrden, 0); // 0 = usa la sucursal de la orden
-        var estadiasTask = CalcularEstadiasAsync();
-        var orden = (await ordenTask).SingleOrDefault();
+        var orden = (await ConsultarOrdenesCerradasAsync("", soloProcesos: false, idOrden: idOrden)).SingleOrDefault();
         if (orden is null)
             return null;
+        return await ObtenerDetalleProformaInternoAsync(orden, idEmpresaForzada: null);
+    }
+
+    public async Task<List<OrdenProformaResumenDto>> ObtenerOrdenesProformaMovilAsync(int idEmpresa, int idCliente, int? nhcl = null)
+    {
+        if (idEmpresa <= 0 || idCliente <= 0)
+            return [];
+
+        await Task.WhenAll(new[] { "vt_ordenAtencion", "hvt_ingresoHospitalizacion", "qvt_calendario_cirugias" }
+            .Select(ObtenerColumnasTablaAsync));
+        var cols = await ObtenerColumnasTablaAsync("vt_ordenAtencion");
+        var colsIng = await ObtenerColumnasTablaAsync("hvt_ingresoHospitalizacion");
+        var colsCir = await ObtenerColumnasTablaAsync("qvt_calendario_cirugias");
+        string ingApplySql = colsIng.Contains("reqHospitalizacionOverride") && colsIng.Contains("reqCirugiaOverride")
+            ? @"OUTER APPLY (
+                    SELECT TOP (1) h.reqHospitalizacionOverride AS ReqHospOverride, h.reqCirugiaOverride AS ReqCirOverride
+                    FROM dbo.hvt_ingresoHospitalizacion h WITH (NOLOCK)
+                    WHERE h.idOrden = o.ordenAten_id AND h.estado = 'A'
+                ) ing"
+            : "OUTER APPLY (SELECT CAST(NULL AS bit) AS ReqHospOverride, CAST(NULL AS bit) AS ReqCirOverride) ing";
+        string cirOrdCondSql = colsCir.Contains("id_orden")
+            ? "OR EXISTS (SELECT 1 FROM dbo.qvt_calendario_cirugias q WITH (NOLOCK) WHERE q.id_orden = o.ordenAten_id AND q.estado = 'A')"
+            : string.Empty;
+        string colFactura = cols.Contains("ordenaten_factura") && cols.Contains("ordenaten_numfacbc")
+            ? "CASE WHEN o.ordenaten_numfacBC LIKE 'PROF-%' THEN 'N' ELSE RTRIM(ISNULL(o.ordenaten_factura, 'N')) END"
+            : cols.Contains("ordenaten_factura") ? "RTRIM(ISNULL(o.ordenaten_factura, 'N'))" : "'N'";
+        string colNumFac = cols.Contains("ordenaten_numfacBC") ? "RTRIM(ISNULL(o.ordenaten_numfacBC, ''))" : "''";
+
+        string sql = $"""
+            SELECT TOP (40)
+                o.ordenAten_id AS IdOrden,
+                ISNULL(o.ordenAten_tipoConsulta, 0) AS TipoConsulta,
+                CAST(COALESCE(ing.ReqHospOverride, CAST(ISNULL(f.med_requiereHospitalizacion, 0) AS bit), 0) AS bit) AS RequiereHospitalizacion,
+                CAST(COALESCE(
+                    ing.ReqCirOverride,
+                    CASE WHEN f.med_pregunta IS NOT NULL
+                         THEN CAST(CASE WHEN f.med_pregunta = 'S' THEN 1 ELSE 0 END AS bit)
+                         ELSE NULL END,
+                    CASE WHEN f.med_pregunta IS NULL
+                              AND (ISNULL(o.ordenAten_tipoConsulta, 0) = 3
+                                   OR ISNULL(o.ordenAten_Despacho, 0) = 4
+                                   OR RTRIM(ISNULL(o.ordenAten_etapa, '')) = 'Quirófano'
+                                   {cirOrdCondSql})
+                         THEN 1 ELSE 0 END
+                ) AS bit) AS RequiereCirugia,
+                o.ordenAten_nhcl AS Nhcl,
+                o.ordenAten_idcliente AS IdCliente,
+                RTRIM(ISNULL(c.pa_apellidos, '')) + ' ' + RTRIM(ISNULL(c.pa_nombres, '')) AS ClienteNombre,
+                RTRIM(ISNULL(c.pa_cedula, '')) AS ClienteCedula,
+                RTRIM(ISNULL(c.pa_email, '')) AS ClienteEmail,
+                RTRIM(ISNULL(c.pa_movil, ISNULL(c.pa_telefono, ''))) AS ClienteTelefono,
+                RTRIM(ISNULL(c.pa_direccion, '')) AS ClienteDireccion,
+                RTRIM(ISNULL(p.mas_nombre, '')) AS MascotaNombre,
+                RTRIM(ISNULL(e.especie_descripcion, '')) AS Especie,
+                ISNULL(o.ordenAten_idMedico, 0) AS IdMedico,
+                ISNULL(o.ordenAten_idlocalidad, 0) AS IdLocalidad,
+                ISNULL(u.user_esp_numero, 0) AS IdEspecialidadMedico,
+                RTRIM(ISNULL(u.user_nombre, '')) AS MedicoTratante,
+                COALESCE(
+                    TRY_CAST(CONCAT(CONVERT(varchar(10), o.ordenAten_fecha, 23), ' ', NULLIF(LTRIM(RTRIM(CONVERT(varchar(20), o.ordenAten_hora))), '')) AS datetime),
+                    o.ordenAten_fecha,
+                    GETDATE()
+                ) AS FechaOrden,
+                RTRIM(ISNULL(o.ordenAten_etapa, '')) AS EtapaActual,
+                {colFactura} AS FacturadoBc,
+                {colNumFac} AS NumeroFacturaBc,
+                CAST(CASE WHEN {AltaClinica.PendienteDeAlta} THEN 1 ELSE 0 END AS bit) AS PendienteAlta
+            FROM dbo.vt_ordenAtencion o WITH (NOLOCK)
+            LEFT JOIN dbo.vt_pacientes p WITH (NOLOCK) ON p.mas_nhcl = o.ordenAten_nhcl
+            LEFT JOIN dbo.vt_clientes c WITH (NOLOCK) ON c.pa_codigo = o.ordenAten_idcliente
+            LEFT JOIN dbo.vt_especie e WITH (NOLOCK) ON e.especie_id = p.mas_especie
+            LEFT JOIN dbo.vt_usuarios u WITH (NOLOCK) ON u.user_numero = o.ordenAten_idMedico
+            OUTER APPLY (
+                SELECT TOP (1) f.med_requiereHospitalizacion, f.med_pregunta
+                FROM dbo.vt_fichamedica f WITH (NOLOCK)
+                WHERE f.med_orden = o.ordenAten_id AND f.med_nhcl = o.ordenAten_nhcl
+                ORDER BY f.sec DESC
+            ) f
+            {ingApplySql}
+            WHERE ISNULL(o.ordenAten_estado, 'A') IN ('A', 'E', 'T')
+              AND o.ordenAten_idcliente = @IdCliente
+              AND (o.idEmpresa = @IdEmpresa
+                   OR EXISTS (SELECT 1 FROM dbo.vt_localidades l WITH (NOLOCK) WHERE l.loc_id = o.ordenAten_idlocalidad AND l.idEmpresa = @IdEmpresa))
+              AND (@Nhcl IS NULL OR o.ordenAten_nhcl = @Nhcl)
+              AND ({colFactura}) <> 'S'
+            ORDER BY ISNULL(o.ordenAten_fechaProcesado, o.ordenAten_fecha) DESC, o.ordenAten_id DESC;
+            """;
+
+        return (await _db.QueryAsync<OrdenProformaResumenDto>(sql, new { IdEmpresa = idEmpresa, IdCliente = idCliente, Nhcl = nhcl })).ToList();
+    }
+
+    public async Task<OrdenProformaResumenDto?> ObtenerDetalleProformaMovilAsync(int idEmpresa, int idCliente, int idOrden)
+    {
+        if (idEmpresa <= 0 || idCliente <= 0 || idOrden <= 0)
+            return null;
+
+        var ordenes = await ObtenerOrdenesProformaMovilAsync(idEmpresa, idCliente);
+        var orden = ordenes.FirstOrDefault(x => x.IdOrden == idOrden);
+        if (orden is null)
+            return null;
+
+        return await ObtenerDetalleProformaInternoAsync(orden, idEmpresaForzada: idEmpresa);
+    }
+
+    private async Task<OrdenProformaResumenDto> ObtenerDetalleProformaInternoAsync(OrdenProformaResumenDto orden, int? idEmpresaForzada)
+    {
+        int idOrden = orden.IdOrden;
+        // La base es remota: cada consulta cuesta un viaje. Las que no dependen entre sí se lanzan a la vez.
+        var itemsOrdenTask = ObtenerItemsParaFacturaOrdenInternoAsync(idOrden, 0, idEmpresaForzada); // 0 = usa la sucursal de la orden
+        var estadiasTask = CalcularEstadiasAsync();
 
         const string sqlConsumos = """
             SELECT id AS IdRegistro, ordenId AS IdOrden, 'HOSPITALIZACION' AS OrigenModulo,
@@ -4364,12 +4472,17 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         }
     }
 
-    public async Task<List<ItemOrdenParaFacturaDto>> ObtenerItemsParaFacturaOrdenAsync(int idOrden, int idLocalidad)
+    public Task<List<ItemOrdenParaFacturaDto>> ObtenerItemsParaFacturaOrdenAsync(int idOrden, int idLocalidad) =>
+        ObtenerItemsParaFacturaOrdenInternoAsync(idOrden, idLocalidad, idEmpresaForzada: null);
+
+    private async Task<List<ItemOrdenParaFacturaDto>> ObtenerItemsParaFacturaOrdenInternoAsync(int idOrden, int idLocalidad, int? idEmpresaForzada)
     {
-        if (idOrden <= 0 || !_session.IsAuthenticated)
+        if (idOrden <= 0 || (!idEmpresaForzada.HasValue && !_session.IsAuthenticated))
             return [];
 
-        int idEmpresaOrden = await _db.ExecuteScalarAsync<int>(AlcanceEmpresaClinica.Empresa, new { UsuarioEmpresa = _session.IdUser });
+        int idEmpresaOrden = idEmpresaForzada is > 0
+            ? idEmpresaForzada.Value
+            : await _db.ExecuteScalarAsync<int>(AlcanceEmpresaClinica.Empresa, new { UsuarioEmpresa = _session.IdUser });
         if (idEmpresaOrden <= 0)
             return [];
 
@@ -4405,7 +4518,9 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         var cargosTask = ObtenerCargosClinicosOrdenAsync(idOrden, idEmpresaOrden, idUsuarioCatalogo);
         var estadiaTask = CalcularEstadiaHospitalizacionAsync(_db, idOrden, idEmpresaOrden);
         var recuperacionTask = CalcularRecuperacionAsync(_db, idOrden, idEmpresaOrden);
-        var folioTask = _folios.MostrarAsync("ORDEN", idOrden);
+        var folioTask = idEmpresaForzada.HasValue
+            ? Task.FromResult(idOrden.ToString())
+            : _folios.MostrarAsync("ORDEN", idOrden);
         var modalidadTask = _db.ExecuteScalarAsync<string?>(
             "SELECT TOP (1) NULLIF(LTRIM(RTRIM(ordenAten_modalidad)), '') FROM dbo.vt_ordenAtencion WITH (NOLOCK) WHERE ordenAten_id = @IdOrden;",
             new { IdOrden = idOrden });
