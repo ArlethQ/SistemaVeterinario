@@ -42,22 +42,6 @@
         <SweetFeedback Text="@_mensajeNotificacion" Icon='@(_notificacionError ? "error" : "success")' OnDismiss="() => _mensajeNotificacion = string.Empty" />
     }
 
-    @if (_estadoIntegracion != null)
-    {
-        <div class="alert @(_estadoIntegracion.ListaParaConfigurarFacturas ? "alert-success" : "alert-warning") py-2 small" role="status">
-            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
-                <span>
-                    <i class="bi @(_estadoIntegracion.ListaParaConfigurarFacturas ? "bi-database-check" : "bi-database-exclamation") me-1"></i>
-                    @_estadoIntegracion.Mensaje
-                </span>
-                <span>
-                    Usuarios: @_estadoIntegracion.UsuariosFacturacion/@_estadoIntegracion.UsuariosVeterinarios ·
-                    Propietarios sincronizados: @_estadoIntegracion.ClientesSincronizados
-                </span>
-            </div>
-        </div>
-    }
-
     @if (_cargandoInicial)
     {
         <div class="d-flex align-items-center gap-2 text-primary py-3 px-2">
@@ -90,10 +74,10 @@
                         <div class="list-group" style="max-height: 480px; overflow-y: auto;">
                             @foreach (var op in _ordenesProforma)
                             {
-                                bool activa = _proformaActual?.IdOrden == op.IdOrden;
+                                bool activa = (_idOrdenSeleccionada ?? _proformaActual?.IdOrden) == op.IdOrden;
                                 <button type="button"
                                         class="list-group-item list-group-item-action @(activa ? "active" : "")"
-                                        disabled="@(_buscandoProformas || _cargandoProforma || _guardandoCargo)" @onclick="() => SeleccionarOrdenProforma(op.IdOrden)">
+                                        disabled="@(_buscandoProformas || _guardandoCargo)" @onclick="() => SeleccionarOrdenProforma(op.IdOrden)">
                                     <div class="d-flex justify-content-between align-items-center">
                                         <strong>Orden #<FolioEmpresa Entidad="ORDEN" Id="@(op.IdOrden)" /> — @op.MascotaNombre</strong>
                                         <span class="badge @(op.FacturadoBc == "S" ? "bg-success" : "bg-warning text-dark")">
@@ -115,7 +99,16 @@
 
             <!-- Columna Derecha: Detalle Consolidado Multi-Módulo -->
             <div class="col-lg-8">
-                @if (_proformaActual != null)
+                @if (_cargandoProforma)
+                {
+                    <div class="card shadow-sm border-0">
+                        <div class="card-body py-5 text-center text-muted">
+                            <div class="spinner-border text-primary mb-2" role="status"></div>
+                            <div class="fw-semibold">Cargando consumos de la orden...</div>
+                        </div>
+                    </div>
+                }
+                else if (_proformaActual != null)
                 {
                     <!-- Resumen KPIs por Área -->
                     var consumoConsultaOtros = _proformaActual.Items
@@ -274,6 +267,15 @@
                         </div>
                     </div>
                 }
+                else
+                {
+                    <div class="card shadow-sm border-0">
+                        <div class="card-body py-5 text-center text-muted">
+                            <i class="bi bi-receipt-cutoff fs-2 d-block mb-2 opacity-50"></i>
+                            <div>Selecciona una orden de la lista para ver sus consumos.</div>
+                        </div>
+                    </div>
+                }
             </div>
         </div>
     }
@@ -370,6 +372,8 @@
     private bool _cargandoInicial = true;
     private bool _cargandoProforma;
     private bool _buscandoProformas;
+    private long _solicitudProformaSeq;
+    private int? _idOrdenSeleccionada;
     private string _mensajeNotificacion = string.Empty;
     private bool _notificacionError;
     private bool _sincronizandoCliente;
@@ -493,14 +497,20 @@
 
     private async Task SeleccionarOrdenProforma(int idOrden)
     {
-        if (_cargandoProforma || _guardandoCargo) return;
+        if (_guardandoCargo) return;
 
+        var seq = ++_solicitudProformaSeq;
+        _idOrdenSeleccionada = idOrden;
         _cargandoProforma = true;
         _mensajeNotificacion = string.Empty;
         _proformaActual = null;
+        await InvokeAsync(StateHasChanged);
         try
         {
-            _proformaActual = await AdmisionService.ObtenerDetalleProformaOrdenAsync(idOrden);
+            var detalle = await AdmisionService.ObtenerDetalleProformaOrdenAsync(idOrden);
+            if (seq != _solicitudProformaSeq) return;
+
+            _proformaActual = detalle;
             if (_proformaActual is null)
             {
                 _notificacionError = true;
@@ -509,12 +519,14 @@
         }
         catch (Exception ex)
         {
+            if (seq != _solicitudProformaSeq) return;
             _notificacionError = true;
             _mensajeNotificacion = Simetric.Services.AlertMessage.ForException(ex, "No se pudieron cargar los consumos.");
         }
         finally
         {
-            _cargandoProforma = false;
+            if (seq == _solicitudProformaSeq)
+                _cargandoProforma = false;
         }
     }
 

@@ -93,7 +93,7 @@ public sealed class EContaxInventarioService
             .GroupBy(m => (m.CodigoProducto, m.IdSucursal))
             .ToDictionary(g => g.Key, g => ExtraerTextoBodega(g.First().Observacion));
         var nombresSucursal = sucursales.ToDictionary(x => x.IdSucursal, x => x.Nombre);
-        var fechaHoy = DateTime.UtcNow.Date;
+        var fechaHoy = Simetric.Services.RelojEcuador.Hoy;
         var fechaLimite7Dias = fechaHoy.AddDays(7);
         var fechaLimiteVencimiento = fechaHoy.AddDays(30);
         var lotesReporte = await context.EContaxInventarioLotes.AsNoTracking()
@@ -498,7 +498,8 @@ public sealed class EContaxInventarioService
         int idSucursal,
         IReadOnlyCollection<Detallefactura> detalles,
         string? referencia,
-        IReadOnlySet<Detallefactura>? detallesPorUnidadBase = null)
+        IReadOnlySet<Detallefactura>? detallesPorUnidadBase = null,
+        List<EContaxInventarioMovimiento>? movimientosRegistrados = null)
     {
         var codigos = detalles.Where(x => x.Codproducto > 0 && x.Cantproducto > 0)
             .Select(x => x.Codproducto).Distinct().ToList();
@@ -508,9 +509,6 @@ public sealed class EContaxInventarioService
         var productos = await context.Productos
             .Where(x => codigos.Contains(x.Codigo) && x.Estado == true)
             .ToDictionaryAsync(x => x.Codigo);
-        var existenciasSucursal = await context.EContaxInventarioExistencias
-            .Where(x => x.IdSucursal == idSucursal && codigos.Contains(x.CodigoProducto))
-            .ToListAsync();
         var metodo = await ObtenerMetodoAsync(context, idEmpresa);
         var movimientosConLotes = new List<(EContaxInventarioMovimiento Movimiento, List<LoteSalida> Lotes)>();
         foreach (var grupo in detalles.Where(x => x.Codproducto > 0 && x.Cantproducto > 0).GroupBy(x => x.Codproducto).OrderBy(x => x.Key))
@@ -521,8 +519,8 @@ public sealed class EContaxInventarioService
                 producto.Inventario == false)
                 continue;
 
-            var existencia = existenciasSucursal.FirstOrDefault(x => x.CodigoProducto == grupo.Key)
-                ?? await ObtenerExistenciaAsync(context, producto.Idempresa ?? idEmpresa, idSucursal, grupo.Key);
+            var empresaProducto = producto.Idempresa is > 0 ? producto.Idempresa.Value : idEmpresa;
+            var existencia = await ObtenerExistenciaAsync(context, empresaProducto, idSucursal, grupo.Key);
             var factor = ObtenerFactorConversion(producto.FactorConversionInventario);
             var cantidadBase = grupo.Sum(x => detallesPorUnidadBase?.Contains(x) == true ? x.Cantproducto : x.Cantproducto * factor);
             var lotesSalida = new List<LoteSalida>();
@@ -536,6 +534,7 @@ public sealed class EContaxInventarioService
                 existencia, userId, metodo, "SALIDA", cantidadBase, "Venta de producto", "FACTURA", costo, referencia);
             context.EContaxInventarioMovimientos.Add(movimiento);
             movimientosConLotes.Add((movimiento, lotesSalida));
+            movimientosRegistrados?.Add(movimiento);
         }
         await context.SaveChangesAsync();
         foreach (var asignacion in movimientosConLotes)
@@ -580,7 +579,7 @@ public sealed class EContaxInventarioService
     {
         if (items.Any(x => x.CodigoProducto <= 0 || x.Cantidad < 0 || x.CostoUnitarioSinImpuestos < 0))
             throw new InvalidOperationException("La recepción contiene productos, cantidades o costos no válidos.");
-        if (items.Any(x => x.Cantidad > 0 && x.FechaVencimiento is { } fecha && fecha.Date <= DateTime.UtcNow.Date))
+        if (items.Any(x => x.Cantidad > 0 && x.FechaVencimiento is { } fecha && fecha.Date <= Simetric.Services.RelojEcuador.Hoy))
             throw new InvalidOperationException("No se puede ingresar inventario con lotes vencidos o que vencen hoy.");
 
         var metodo = await ObtenerMetodoAsync(context, idEmpresa);
@@ -759,10 +758,11 @@ public sealed class EContaxInventarioService
 
             if (restante > 0)
             {
-                var costoComercial = originales.Where(x => x.Codproducto == grupo.Key).Sum(x => x.Costo ?? 0m);
-                var cantidadOriginal = originales.Where(x => x.Codproducto == grupo.Key).Sum(x => x.Cantproducto);
-                if (cantidadOriginal > 0)
-                    costoComercial /= cantidadOriginal;
+                var detallesProd = originales.Where(x => x.Codproducto == grupo.Key && x.Cantproducto > 0).ToList();
+                var cantidadOriginal = detallesProd.Sum(x => x.Cantproducto);
+                var costoComercial = cantidadOriginal > 0
+                    ? detallesProd.Sum(x => (x.Costo ?? 0m) * x.Cantproducto) / cantidadOriginal
+                    : 0m;
                 if (costoComercial <= 0)
                     costoComercial = existencia.CostoPromedio * factor;
 
@@ -1173,7 +1173,7 @@ public sealed class EContaxInventarioService
 
             var cantidad = grupo.Sum(x => x.Cantidad);
             var existencia = await ObtenerExistenciaAsync(context, actor.IdEmpresa, sucursal.IdSucursal, grupo.Key);
-            var fechaHoy = DateTime.UtcNow.Date;
+            var fechaHoy = Simetric.Services.RelojEcuador.Hoy;
             var lotesVigentes = await context.EContaxInventarioLotes
                 .Where(x => x.IdEmpresa == actor.IdEmpresa && x.IdSucursal == sucursal.IdSucursal &&
                             x.CodigoProducto == grupo.Key && x.CantidadDisponible > 0 &&
@@ -1531,7 +1531,7 @@ public sealed class EContaxInventarioService
         List<LoteSalida>? lotesSalida = null,
         bool soloVencidos = false)
     {
-        var fechaHoy = DateTime.UtcNow.Date;
+        var fechaHoy = Simetric.Services.RelojEcuador.Hoy;
 
         var lotesQuery = context.EContaxInventarioLotes
             .FromSqlInterpolated($@"

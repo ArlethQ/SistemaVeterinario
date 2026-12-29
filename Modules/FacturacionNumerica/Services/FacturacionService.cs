@@ -1469,7 +1469,7 @@ namespace Simetric.Services
                                 factura.Estadopago = "PENDIENTE";
                         }
                         factura.Coddocumento = (factura.Coddocumento <= 0) ? 1 : factura.Coddocumento;
-                        factura.Fechaentrega ??= DateTime.Now;
+                        factura.Fechaentrega ??= Simetric.Services.RelojEcuador.Ahora;
                         factura.Estado = true;
                         factura.Idusuario = idUsuario;
 
@@ -1618,16 +1618,16 @@ namespace Simetric.Services
                         var idEmpresaAuditoria = factura.Idempresa is > 0 ? factura.Idempresa : emisor.IdEmpresa;
                         var empresaSalida = idEmpresaAuditoria is > 0 ? idEmpresaAuditoria.Value : 0;
                         var detallesConSalida = detalles.Where(d => detallesSinSalidaInventario?.Contains(d) != true).ToList();
+                        var movimientosSalidaVenta = new List<Simetric.Models.EContax.EContaxInventarioMovimiento>();
                         if (sucursalSalida > 0 && detallesConSalida.Count > 0)
                         {
-                            if (empresaSalida <= 0)
+                            if (empresaSalida <= 0 && factura.Idempresa is > 0)
                             {
-                                var codsSalida = detallesConSalida.Where(d => d.Codproducto > 0).Select(d => d.Codproducto).Distinct().ToList();
-                                empresaSalida = await context.EContaxInventarioExistencias
-                                    .AsNoTracking()
-                                    .Where(e => e.IdSucursal == sucursalSalida && codsSalida.Contains(e.CodigoProducto))
-                                    .Select(e => e.IdEmpresa)
-                                    .FirstOrDefaultAsync();
+                                empresaSalida = factura.Idempresa.Value;
+                            }
+                            if (empresaSalida <= 0 && emisor.IdEmpresa is > 0)
+                            {
+                                empresaSalida = emisor.IdEmpresa.Value;
                             }
 
                             if (empresaSalida > 0)
@@ -1640,8 +1640,9 @@ namespace Simetric.Services
                                     empresaSalida,
                                     sucursalSalida,
                                     detallesConSalida,
-                                    factura.Codfactura.ToString(CultureInfo.InvariantCulture),
-                                    detallesPorUnidadBase);
+                                    factura.Codfactura > 0 ? factura.Codfactura.ToString(CultureInfo.InvariantCulture) : "PENDIENTE",
+                                    detallesPorUnidadBase,
+                                    movimientosSalidaVenta);
                             }
                         }
 
@@ -1731,6 +1732,14 @@ namespace Simetric.Services
                             estadoEmision.PlanIlimitadoActivo || _emisionControlService.SaldoPorEmpresa,
                             factura,
                             detalles);
+
+                        if (movimientosSalidaVenta.Count > 0 && factura.Codfactura > 0)
+                        {
+                            var refFacturaFinal = factura.Codfactura.ToString(CultureInfo.InvariantCulture);
+                            foreach (var mov in movimientosSalidaVenta)
+                                mov.Referencia = refFacturaFinal;
+                            await context.SaveChangesAsync();
+                        }
 
                         foreach (var d in detalles)
                         {
@@ -2747,7 +2756,7 @@ IF @resultado < 0
             AddFacturaProcedureParameter(command, "@Codclientes", SqlDbType.Int, factura.Codclientes);
             AddFacturaProcedureParameter(command, "@Codemisor", SqlDbType.Int, factura.Codemisor);
             AddFacturaProcedureParameter(command, "@Coddocumento", SqlDbType.Int, factura.Coddocumento);
-            AddFacturaProcedureParameter(command, "@Fechaentrega", SqlDbType.DateTime, factura.Fechaentrega ?? DateTime.Now);
+            AddFacturaProcedureParameter(command, "@Fechaentrega", SqlDbType.DateTime, factura.Fechaentrega ?? Simetric.Services.RelojEcuador.Ahora);
             AddFacturaProcedureParameter(command, "@Numfactura", SqlDbType.NVarChar, factura.Numfactura, 50);
             AddFacturaProcedureParameter(command, "@Serie", SqlDbType.NVarChar, factura.Serie, 20);
             AddFacturaProcedureParameter(command, "@Guiaremision", SqlDbType.NVarChar, factura.Guiaremision, 50);
@@ -3623,7 +3632,7 @@ IF @resultado < 0
 
             if (string.IsNullOrWhiteSpace(claveRecuperada) && !string.IsNullOrWhiteSpace(ruc))
             {
-                var fechaEmision = facturaView.Factura.Fechaentrega ?? facturaView.Factura.Fchautorizacion ?? DateTime.Now;
+                var fechaEmision = facturaView.Factura.Fechaentrega ?? facturaView.Factura.Fchautorizacion ?? Simetric.Services.RelojEcuador.Ahora;
                 var ambiente = facturaView.Factura.Ambiente?.ToString() ?? facturaView.Emisor?.TipoAmbiente?.ToString() ?? "2";
                 var serieLimpia = (facturaView.Factura.Serie ?? "001001").Replace("-", "");
                 var secuencial = (facturaView.Factura.Numfactura ?? "1").PadLeft(9, '0');
@@ -4100,7 +4109,7 @@ IF @resultado < 0
             string ambiente = ResolverAmbienteSriFactura(factura);
             string serieLimpia = factura.Serie?.Replace("-", "") ?? "001001";
             string secuencial = factura.Numfactura?.PadLeft(9, '0') ?? "000000001";
-            var fechaEmision = (factura.Fechaentrega ?? factura.Fchautorizacion ?? DateTime.Now).Date;
+            var fechaEmision = (factura.Fechaentrega ?? factura.Fchautorizacion ?? Simetric.Services.RelojEcuador.Ahora).Date;
             var receptor = clienteReceptor ?? factura.CodclientesNavigation;
             var identificacionComprador = (receptor?.Numeroidentificacion ?? string.Empty).Trim();
             var tipoIdentificacionComprador = ResolverTipoIdentificacionCompradorXml(

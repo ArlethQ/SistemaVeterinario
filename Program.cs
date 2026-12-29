@@ -181,11 +181,23 @@ builder.Services.AddSingleton<NumericaBackOfficeService>();
 var numericaConnection = builder.Configuration.GetConnectionString("VeterinariaConnection") ?? string.Empty;
 if (numericaConnection.StartsWith("ConnectionString=", StringComparison.OrdinalIgnoreCase))
     numericaConnection = numericaConnection["ConnectionString=".Length..];
+if (!string.IsNullOrWhiteSpace(numericaConnection))
+{
+    var csbNumerica = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(numericaConnection)
+    {
+        ConnectRetryCount = 3,
+        ConnectRetryInterval = 2
+    };
+    numericaConnection = csbNumerica.ConnectionString;
+}
 builder.Configuration["ConnectionStrings:DefaultConnection"] = numericaConnection;
 builder.Configuration["Documentos:SaldoPorEmpresa"] = "true";
 
 builder.Services.AddDbContextFactory<AppDbContext>(options =>
-    options.UseSqlServer(numericaConnection, sql => sql.EnableRetryOnFailure(2)).AddInterceptors(new DemoBloqueoEf()));
+    options.UseSqlServer(numericaConnection, sql => sql.EnableRetryOnFailure(
+        maxRetryCount: 3,
+        maxRetryDelay: TimeSpan.FromSeconds(3),
+        errorNumbersToAdd: [-1, 19, 64, 233, 10053, 10054])).AddInterceptors(new DemoBloqueoEf()));
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<InternalApiToken>();
 builder.Services.AddScoped(sp => new HttpClient(new InternalApiHeaderHandler(
@@ -325,6 +337,7 @@ builder.Services.AddHttpClient<OpenAiClientService>(client =>
 });
 builder.Services.AddScoped<AsistenteIaKnowledgeCatalog>();
 builder.Services.AddScoped<AsistenteIaExpedienteService>();
+builder.Services.AddScoped<DosisMedicamentosService>();
 builder.Services.AddScoped<AsistenteIaToolsService>();
 builder.Services.AddScoped<AsistenteIaService>();
 builder.Services.AddScoped<ConsumoIaService>();

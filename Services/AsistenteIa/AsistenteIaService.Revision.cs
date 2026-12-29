@@ -130,7 +130,7 @@ public sealed partial class AsistenteIaService
     [GeneratedRegex(@"\b(?:alternativas?|en su lugar|en cambio|considerar?|optar por|preferible)\b[^.\n]{0,80}?\b(?<aine>meloxicam|carprofeno|ketoprofeno|firocoxib|robenacoxib|deracoxib|cimicoxib|mavacoxib|flunixin\w*|[aá]cido tolfen[aá]mico|aspirina)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RegexAlternativaAine();
 
-    [GeneratedRegex(@"\b(?:meloxicam|carprofeno|ketoprofeno|firocoxib|robenacoxib|deracoxib|cimicoxib|mavacoxib|flunixin\w*|[aá]cido tolfen[aá]mico|aspirina)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b(?:meloxicam|carprofeno|ketoprofeno|firocoxib|robenacoxib|deracoxib|cimicoxib|mavacoxib|flunixin\w*|[aá]cido tolfen[aá]mico|[aá]cido acetilsalic[ií]lico|aspirina)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RegexAine();
 
     /// <summary>Antiinflamatorio que propone en lugar del que acaba de negar: "no le des ketoprofeno, considera meloxicam".</summary>

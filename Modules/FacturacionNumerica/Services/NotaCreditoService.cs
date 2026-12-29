@@ -911,7 +911,7 @@ public class NotaCreditoService
             IdDocModificado = factura.Codfactura,
             NumDocModificado = factura.Numfactura,
             CodDocModificado = factura.Coddocumento?.ToString(),
-            FechaEmiDocModificado = factura.Fchautorizacion ?? factura.Fechaentrega ?? DateTime.Now,
+            FechaEmiDocModificado = factura.Fchautorizacion ?? factura.Fechaentrega ?? Simetric.Services.RelojEcuador.Ahora,
             Subtotal = subtotal,
             Descuentos = descuentos,
             Iva = iva,
@@ -1036,7 +1036,7 @@ public class NotaCreditoService
             ),
 
             new XElement("infoNotaCredito",
-                new XElement("fechaEmision", DateTime.Now.ToString("dd/MM/yyyy")),
+                new XElement("fechaEmision", Simetric.Services.RelojEcuador.Ahora.ToString("dd/MM/yyyy")),
                 new XElement("dirEstablecimiento", emisor?.DireccionMatriz ?? ""),
                 new XElement("tipoIdentificacionComprador", cliente?.Tipoidentificacion ?? "04"),
                 new XElement("razonSocialComprador",
@@ -1047,7 +1047,7 @@ public class NotaCreditoService
                 new XElement("obligadoContabilidad", string.IsNullOrWhiteSpace(cliente?.Oblgconta) ? "NO" : cliente.Oblgconta),
                 new XElement("codDocModificado", "01"),
                 new XElement("numDocModificado", FormatearDocumentoModificadoXml(nc.Serie, nc.NumDocModificado)),
-                new XElement("fechaEmisionDocSustento", nc.FechaEmiDocModificado?.ToString("dd/MM/yyyy") ?? DateTime.Now.ToString("dd/MM/yyyy")),
+                new XElement("fechaEmisionDocSustento", nc.FechaEmiDocModificado?.ToString("dd/MM/yyyy") ?? Simetric.Services.RelojEcuador.Ahora.ToString("dd/MM/yyyy")),
                 new XElement("totalSinImpuestos", (nc.Subtotal ?? 0m).ToString("F2", cultura)),
                 new XElement("valorModificacion", (nc.ValorTotal ?? 0m).ToString("F2", cultura)),
                 new XElement("moneda", "DOLAR"),
@@ -1958,7 +1958,7 @@ public class NotaCreditoService
             return fechaSri;
         }
 
-        return DateTime.Now;
+        return Simetric.Services.RelojEcuador.Ahora;
     }
 
     private static string FormatearDocModificado(string? serie, string? numDoc)

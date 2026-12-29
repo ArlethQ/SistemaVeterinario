@@ -74,6 +74,11 @@ public class QuirofanoService : IQuirofanoService
     private readonly ILogger<QuirofanoService> _logger;
 
     private readonly SessionStateService _session;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _columnasCirugiaVerificadas = new(StringComparer.OrdinalIgnoreCase);
+    private static volatile bool _schemaQuirofanoVerificado;
+    private static readonly SemaphoreSlim _schemaQuirofanoLock = new(1, 1);
+    private static volatile bool _tablaMonitorizacionVerificada;
+    private static readonly SemaphoreSlim _tablaMonitorizacionLock = new(1, 1);
 
     public QuirofanoService(
         ISqlDataService db,
@@ -93,11 +98,42 @@ public class QuirofanoService : IQuirofanoService
 
     private async Task AsegurarColumnaCirugiaAsync(string tabla)
     {
+        if (_columnasCirugiaVerificadas.ContainsKey(tabla)) return;
         var ddl = $@"
             IF OBJECT_ID('dbo.{tabla}', 'U') IS NOT NULL
                AND COL_LENGTH('dbo.{tabla}', 'id_cirugia') IS NULL
                 ALTER TABLE dbo.{tabla} ADD id_cirugia INT NOT NULL CONSTRAINT DF_{tabla}_id_cirugia DEFAULT (0);";
         await _db.ExecuteAsync(ddl);
+        _columnasCirugiaVerificadas.TryAdd(tabla, true);
+    }
+
+    private async Task EnsureQuirofanoSchemaAsync()
+    {
+        if (_schemaQuirofanoVerificado) return;
+        await _schemaQuirofanoLock.WaitAsync();
+        try
+        {
+            if (_schemaQuirofanoVerificado) return;
+            await _db.ExecuteAsync(@"
+                IF COL_LENGTH('dbo.qvt_calendario_cirugias', 'codanestesiologo') IS NULL
+                    ALTER TABLE dbo.qvt_calendario_cirugias ADD codanestesiologo INT NULL;
+                IF COL_LENGTH('dbo.qvt_calendario_cirugias', 'nomanestesiologo') IS NULL
+                    ALTER TABLE dbo.qvt_calendario_cirugias ADD nomanestesiologo NVARCHAR(150) NULL;
+                IF COL_LENGTH('dbo.qvt_calendario_cirugias', 'id_orden') IS NULL
+                    ALTER TABLE dbo.qvt_calendario_cirugias ADD id_orden INT NULL;");
+
+            await AsegurarTablaMonitorizacionAnestesiaAsync();
+            await AsegurarColumnaCirugiaAsync("qvt_verificacion");
+            await AsegurarColumnaCirugiaAsync("qvt_Protocolo");
+            await AsegurarColumnaCirugiaAsync("qvt_preanestesia");
+            await AsegurarColumnaCirugiaAsync("qvt_RegistroAnestesia");
+            await AsegurarColumnaCirugiaAsync("qvt_post_operatorio");
+            _schemaQuirofanoVerificado = true;
+        }
+        finally
+        {
+            _schemaQuirofanoLock.Release();
+        }
     }
 
     public async Task<List<CirugiaOperacionResumenDto>> ObtenerResumenCirugiasOrdenAsync(int idOrden, int nhcl)
@@ -113,20 +149,7 @@ public class QuirofanoService : IQuirofanoService
             var tieneTabla = await _db.ExecuteScalarAsync<int>("SELECT CASE WHEN OBJECT_ID('dbo.qvt_calendario_cirugias', 'U') IS NOT NULL THEN 1 ELSE 0 END");
             if (tieneTabla == 0) return lista;
 
-            await _db.ExecuteAsync(@"
-                IF COL_LENGTH('dbo.qvt_calendario_cirugias', 'codanestesiologo') IS NULL
-                    ALTER TABLE dbo.qvt_calendario_cirugias ADD codanestesiologo INT NULL;
-                IF COL_LENGTH('dbo.qvt_calendario_cirugias', 'nomanestesiologo') IS NULL
-                    ALTER TABLE dbo.qvt_calendario_cirugias ADD nomanestesiologo NVARCHAR(150) NULL;
-                IF COL_LENGTH('dbo.qvt_calendario_cirugias', 'id_orden') IS NULL
-                    ALTER TABLE dbo.qvt_calendario_cirugias ADD id_orden INT NULL;");
-
-            await AsegurarTablaMonitorizacionAnestesiaAsync();
-            await AsegurarColumnaCirugiaAsync("qvt_verificacion");
-            await AsegurarColumnaCirugiaAsync("qvt_Protocolo");
-            await AsegurarColumnaCirugiaAsync("qvt_preanestesia");
-            await AsegurarColumnaCirugiaAsync("qvt_RegistroAnestesia");
-            await AsegurarColumnaCirugiaAsync("qvt_post_operatorio");
+            await EnsureQuirofanoSchemaAsync();
 
             var tieneSalas = await _db.ExecuteScalarAsync<int>(
                 "SELECT CASE WHEN OBJECT_ID('dbo.qvt_salas_quirofano', 'U') IS NOT NULL AND COL_LENGTH('dbo.qvt_calendario_cirugias', 'id_sala') IS NOT NULL THEN 1 ELSE 0 END");
@@ -650,7 +673,8 @@ public class QuirofanoService : IQuirofanoService
             DECLARE @StockActual DECIMAL(18,4) = 0;
             DECLARE @StockReservado DECIMAL(18,4) = 0;
 
-            SELECT TOP 1
+            DECLARE @StockVencido DECIMAL(18,4) = 0;
+            SELECT TOP 1 @StockVencido = " + LotesVencidos.DeExistencia + @",
                 @ExisteRow = 1,
                 @StockActual = CAST(ISNULL(e.stock_actual, 0) AS DECIMAL(18,4)),
                 @StockReservado = CAST(ISNULL(e.stock_reservado, 0) AS DECIMAL(18,4))
@@ -658,7 +682,7 @@ public class QuirofanoService : IQuirofanoService
             WHERE e.codigo_producto = @CodigoProducto AND e.id_empresa = @EmpresaOrden AND e.id_sucursal = @SucursalInventario
             ORDER BY e.stock_actual DESC;
 
-            DECLARE @Libre DECIMAL(18,4) = CASE WHEN @StockActual - @StockReservado > 0 THEN @StockActual - @StockReservado ELSE 0 END;
+            DECLARE @Libre DECIMAL(18,4) = CASE WHEN @StockActual - @StockReservado - @StockVencido > 0 THEN @StockActual - @StockReservado - @StockVencido ELSE 0 END;
 
             IF @ExisteRow IS NULL OR @Libre < @Cantidad
             BEGIN
@@ -2407,7 +2431,12 @@ public class QuirofanoService : IQuirofanoService
 
     private async Task AsegurarTablaMonitorizacionAnestesiaAsync()
     {
-        const string ddl = @"
+        if (_tablaMonitorizacionVerificada) return;
+        await _tablaMonitorizacionLock.WaitAsync();
+        try
+        {
+            if (_tablaMonitorizacionVerificada) return;
+            const string ddl = @"
             IF OBJECT_ID('dbo.qvt_monitorizacion_anestesia', 'U') IS NULL
             BEGIN
                 CREATE TABLE dbo.qvt_monitorizacion_anestesia (
@@ -2434,7 +2463,13 @@ public class QuirofanoService : IQuirofanoService
                 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_qvt_monitorizacion_anestesia_orden_cirugia' AND object_id = OBJECT_ID('dbo.qvt_monitorizacion_anestesia'))
                     CREATE UNIQUE INDEX IX_qvt_monitorizacion_anestesia_orden_cirugia ON dbo.qvt_monitorizacion_anestesia (id_orden, id_cirugia);
             END";
-        await _db.ExecuteAsync(ddl);
+            await _db.ExecuteAsync(ddl);
+            _tablaMonitorizacionVerificada = true;
+        }
+        finally
+        {
+            _tablaMonitorizacionLock.Release();
+        }
     }
 
     public async Task<MonitorizacionAnestesiaDto> ObtenerMonitorizacionAnestesiaAsync(int idOrden, int nhcl, int idCirugia = 0)

@@ -47,7 +47,7 @@ public sealed class PetshopService : IPetshopService
     private static readonly HashSet<string> MetodosPago = new(StringComparer.OrdinalIgnoreCase) { "EFECTIVO", "TARJETA", "TRANSFERENCIA", "DEUNA" };
     private static readonly HashSet<string> EstadosAvance = new(StringComparer.OrdinalIgnoreCase) { "RESERVADO", "EN_PREPARACION", "LISTO_RETIRO", "EN_CAMINO" };
 
-    private static bool _schemaListo;
+    private static volatile bool _schemaListo;
     private static readonly SemaphoreSlim SchemaLock = new(1, 1);
 
     private readonly ISqlDataService _db;
@@ -943,11 +943,12 @@ public sealed class PetshopService : IPetshopService
                     if (ln.Prod.ManejaInventario)
                     {
                         var okStock = await _db.ExecuteScalarAsync<int>(
-                            """
+                            $"""
                             SET XACT_ABORT ON;
                             BEGIN TRANSACTION;
                             DECLARE @StkAct DECIMAL(18,4) = NULL, @StkRes DECIMAL(18,4) = 0, @Costo DECIMAL(18,4) = 0;
-                            SELECT TOP 1
+                            DECLARE @StockVencido DECIMAL(18,4) = 0;
+                            SELECT TOP 1 @StockVencido = {LotesVencidos.DeExistencia},
                                 @StkAct = e.stock_actual,
                                 @StkRes = ISNULL(e.stock_reservado, 0),
                                 @Costo = ISNULL(e.costo_promedio, 0)
@@ -956,7 +957,7 @@ public sealed class PetshopService : IPetshopService
                               AND e.id_empresa = @IdEmpresa
                               AND e.id_sucursal = @IdSucursal;
 
-                            IF @StkAct IS NULL OR (@StkAct - @StkRes) < @Cantidad
+                            IF @StkAct IS NULL OR (@StkAct - @StkRes - @StockVencido) < @Cantidad
                             BEGIN
                                 ROLLBACK TRANSACTION;
                                 SELECT 0;
@@ -1077,7 +1078,7 @@ public sealed class PetshopService : IPetshopService
         var texto = (buscar ?? string.Empty).Trim().TrimStart('#');
 
         const string sql = """
-            SELECT
+            SELECT TOP (300)
                 p.*,
                 RTRIM(ISNULL(l.loc_descripcion, '')) AS NombreSucursal,
                 (SELECT COUNT(*) FROM dbo.vt_petshop_pedido_det d WITH (NOLOCK) WHERE d.IdPedido = p.IdPedido) AS CantidadItems
@@ -1091,7 +1092,8 @@ public sealed class PetshopService : IPetshopService
                    OR CAST(p.FolioEmpresa AS VARCHAR(20)) = @Buscar
                    OR p.ClienteNombre LIKE CONCAT('%', @Buscar, '%')
                    OR ISNULL(p.ClienteIdentificacion, '') LIKE CONCAT('%', @Buscar, '%'))
-            ORDER BY p.FechaCreacion DESC, p.IdPedido DESC;
+            ORDER BY CASE WHEN p.Estado NOT IN ('FACTURADO', 'CANCELADO') THEN 0 ELSE 1 END,
+                     p.FechaCreacion DESC, p.IdPedido DESC;
             """;
 
         var pedidos = (await _db.QueryAsync<PetshopPedidoResumenDto>(sql, new
@@ -1349,9 +1351,8 @@ public sealed class PetshopService : IPetshopService
         var refFactura = string.IsNullOrWhiteSpace(numeroFactura) ? pedido.FolioTexto : numeroFactura.Trim();
         if (refFactura.Length > 100) refFactura = refFactura[..100];
 
-        try
-        {
-            foreach (var det in pedido.Items.Where(x => x.EstadoLinea == "RESERVADO"))
+        var itemsJson = System.Text.Json.JsonSerializer.Serialize(
+            pedido.Items.Where(x => x.EstadoLinea == "RESERVADO").Select(det =>
             {
                 decimal cantFact = porDetalle.TryGetValue(det.IdDetalle, out var cf) ? cf : 0m;
                 decimal cantBaseFact = det.PorPaquete && det.FactorConversion > 1m
@@ -1361,33 +1362,88 @@ public sealed class PetshopService : IPetshopService
                 var obsPres = det.PorPaquete && det.FactorConversion > 1m
                     ? $" ({cantFact:0.##} paq. = {cantBaseFact:0.##} {unidadDet})"
                     : string.Empty;
-                await _db.ExecuteAsync(
-                    """
-                    SET XACT_ABORT ON;
-                    BEGIN TRANSACTION;
+                return new { det.IdDetalle, CantFact = cantBaseFact, ObsPres = obsPres };
+            }));
 
-                    DECLARE @ManInv BIT = @ManejaInventario;
+        try
+        {
+            var res = await _db.QueryFirstOrDefaultAsync<(int Ok, string? Mensaje)>(
+                $"""
+                SET XACT_ABORT ON;
+                BEGIN TRANSACTION;
+
+                DECLARE @EstadoActual VARCHAR(30) = NULL, @IdSucursal INT = 0, @FolioEmp BIGINT = 0;
+                SELECT TOP 1
+                    @EstadoActual = RTRIM(ISNULL(Estado, '')),
+                    @IdSucursal = IdSucursalInventario,
+                    @FolioEmp = FolioEmpresa
+                FROM dbo.vt_petshop_pedido WITH (UPDLOCK, HOLDLOCK)
+                WHERE IdPedido = @IdPedido AND IdEmpresa = @IdEmpresa;
+
+                IF @EstadoActual IS NULL
+                BEGIN
+                    ROLLBACK TRANSACTION;
+                    SELECT 0 AS Ok, CAST(N'Pedido Petshop no encontrado.' AS NVARCHAR(400)) AS Mensaje;
+                    RETURN;
+                END
+
+                IF @EstadoActual IN ('FACTURADO', 'CANCELADO')
+                BEGIN
+                    ROLLBACK TRANSACTION;
+                    SELECT 0 AS Ok, CAST(CONCAT(N'El pedido ya se encuentra en estado ', @EstadoActual, N'.') AS NVARCHAR(400)) AS Mensaje;
+                    RETURN;
+                END
+
+                DECLARE @FolioTexto VARCHAR(30) = CONCAT('PET-', RIGHT('0000' + CAST(@FolioEmp AS VARCHAR(20)), CASE WHEN @FolioEmp < 10000 THEN 4 ELSE LEN(CAST(@FolioEmp AS VARCHAR(20))) END));
+                DECLARE @HoyEc DATE = CAST(DATEADD(hour, -5, SYSUTCDATETIME()) AS DATE);
+
+                DECLARE @IdDet INT, @CodProd INT, @ManInv BIT, @CantRes DECIMAL(18,4), @CantFact DECIMAL(18,4), @ObsPres NVARCHAR(200), @NomProd NVARCHAR(300);
+                DECLARE curPet CURSOR LOCAL FAST_FORWARD FOR
+                    SELECT d.IdDetalle, d.CodigoProducto, d.ManejaInventario, ISNULL(d.CantidadReservada, 0),
+                           ISNULL(j.CantFact, 0), ISNULL(j.ObsPres, N''), ISNULL(d.NombreProducto, N'')
+                    FROM dbo.vt_petshop_pedido_det d WITH (UPDLOCK, HOLDLOCK)
+                    LEFT JOIN OPENJSON(@ItemsJson) WITH (
+                        IdDetalle INT '$.IdDetalle',
+                        CantFact DECIMAL(18,4) '$.CantFact',
+                        ObsPres NVARCHAR(200) '$.ObsPres'
+                    ) j ON j.IdDetalle = d.IdDetalle
+                    WHERE d.IdPedido = @IdPedido AND d.EstadoLinea = 'RESERVADO'
+                    ORDER BY d.CodigoProducto, d.IdDetalle;
+
+                OPEN curPet;
+                FETCH NEXT FROM curPet INTO @IdDet, @CodProd, @ManInv, @CantRes, @CantFact, @ObsPres, @NomProd;
+                WHILE @@FETCH_STATUS = 0
+                BEGIN
                     IF @ManInv = 1
                     BEGIN
                         DECLARE @StkAct DECIMAL(18,4) = NULL, @StkRes DECIMAL(18,4) = 0, @Costo DECIMAL(18,4) = 0;
-                        SELECT TOP 1 @StkAct = e.stock_actual, @StkRes = ISNULL(e.stock_reservado, 0), @Costo = ISNULL(e.costo_promedio, 0)
+                        DECLARE @StockVencido DECIMAL(18,4) = 0;
+                        SELECT TOP 1 @StockVencido = {LotesVencidos.DeExistencia}, @StkAct = e.stock_actual, @StkRes = ISNULL(e.stock_reservado, 0), @Costo = ISNULL(e.costo_promedio, 0)
                         FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
-                        WHERE e.codigo_producto = @CodigoProducto AND e.id_empresa = @IdEmpresa AND e.id_sucursal = @IdSucursal;
+                        WHERE e.codigo_producto = @CodProd AND e.id_empresa = @IdEmpresa AND e.id_sucursal = @IdSucursal;
+
+                        IF @CantFact > 0 AND (@StkAct IS NULL OR (@StkAct - @StockVencido) < @CantFact)
+                        BEGIN
+                            CLOSE curPet;
+                            DEALLOCATE curPet;
+                            ROLLBACK TRANSACTION;
+                            SELECT -2 AS Ok, CAST(CONCAT(N'Stock insuficiente para liquidar ', @NomProd, N' (disponible sin lotes vencidos: ', CAST(CASE WHEN ISNULL(@StkAct, 0) > @StockVencido THEN @StkAct - @StockVencido ELSE 0 END AS NVARCHAR(30)), N', requerido: ', CAST(@CantFact AS NVARCHAR(30)), N').') AS NVARCHAR(400)) AS Mensaje;
+                            RETURN;
+                        END
 
                         IF @StkAct IS NOT NULL
                         BEGIN
-                            DECLARE @ResPost DECIMAL(18,4) = CASE WHEN @StkRes <= @CantidadReservada THEN 0 ELSE @StkRes - @CantidadReservada END;
-                            DECLARE @NuevoStk DECIMAL(18,4) = CASE WHEN @CantFact > 0 THEN (CASE WHEN @StkAct >= @CantFact THEN @StkAct - @CantFact ELSE 0 END) ELSE @StkAct END;
+                            DECLARE @ResPost DECIMAL(18,4) = CASE WHEN @StkRes <= @CantRes THEN 0 ELSE @StkRes - @CantRes END;
+                            DECLARE @NuevoStk DECIMAL(18,4) = CASE WHEN @CantFact > 0 THEN @StkAct - @CantFact ELSE @StkAct END;
 
                             UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
                             SET stock_reservado = @ResPost,
                                 stock_actual = @NuevoStk,
                                 fecha_actualizacion = SYSUTCDATETIME()
-                            WHERE codigo_producto = @CodigoProducto AND id_empresa = @IdEmpresa AND id_sucursal = @IdSucursal;
+                            WHERE codigo_producto = @CodProd AND id_empresa = @IdEmpresa AND id_sucursal = @IdSucursal;
 
                             IF @CantFact > 0
                             BEGIN
-                                -- Descontar lotes disponibles FIFO si existen
                                 DECLARE @RestanteLote DECIMAL(18,4) = @CantFact;
                                 DECLARE @IdLote BIGINT, @DispLote DECIMAL(18,4), @TomarLote DECIMAL(18,4);
                                 WHILE @RestanteLote > 0
@@ -1395,10 +1451,11 @@ public sealed class PetshopService : IPetshopService
                                     SET @IdLote = NULL;
                                     SELECT TOP 1 @IdLote = l.id_lote, @DispLote = l.cantidad_disponible
                                     FROM dbo.ECONTAX_INVENTARIO_LOTE l WITH (UPDLOCK, HOLDLOCK)
-                                    WHERE l.codigo_producto = @CodigoProducto
+                                    WHERE l.codigo_producto = @CodProd
                                       AND l.id_empresa = @IdEmpresa
                                       AND l.id_sucursal = @IdSucursal
                                       AND l.cantidad_disponible > 0
+                                      AND (l.fecha_vencimiento IS NULL OR l.fecha_vencimiento >= @HoyEc)
                                     ORDER BY ISNULL(l.fecha_vencimiento, '9999-12-31'), l.fecha_ingreso, l.id_lote;
 
                                     IF @IdLote IS NULL BREAK;
@@ -1412,21 +1469,21 @@ public sealed class PetshopService : IPetshopService
                                     cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
                                     metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
                                 ) VALUES (
-                                    @CodigoProducto, @IdEmpresa, @IdSucursal, 'SALIDA',
+                                    @CodProd, @IdEmpresa, @IdSucursal, 'SALIDA',
                                     @CantFact, @Costo, ROUND(@CantFact * @Costo, 4), @NuevoStk, ROUND(@NuevoStk * @Costo, 4),
                                     'PROMEDIO', 'PETSHOP_FACTURA', @Referencia, @IdUsuario, SYSUTCDATETIME(),
                                     LEFT('Venta Petshop ' + @FolioTexto + @ObsPres + ' · Factura ' + @Referencia + ' · ' + @Responsable, 480)
                                 );
                             END
-                            ELSE IF @CantidadReservada > 0
+                            ELSE IF @CantRes > 0
                             BEGIN
                                 INSERT INTO dbo.ECONTAX_INVENTARIO_MOVIMIENTO (
                                     codigo_producto, id_empresa, id_sucursal, tipo_movimiento,
                                     cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
                                     metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
                                 ) VALUES (
-                                    @CodigoProducto, @IdEmpresa, @IdSucursal, 'RESERVA_LIBERADA',
-                                    @CantidadReservada, @Costo, ROUND(@CantidadReservada * @Costo, 4), @StkAct, ROUND(@StkAct * @Costo, 4),
+                                    @CodProd, @IdEmpresa, @IdSucursal, 'RESERVA_LIBERADA',
+                                    @CantRes, @Costo, ROUND(@CantRes * @Costo, 4), @StkAct, ROUND(@StkAct * @Costo, 4),
                                     'PROMEDIO', 'PETSHOP_FACTURA', @Referencia, @IdUsuario, SYSUTCDATETIME(),
                                     LEFT('Ítem omitido al facturar ' + @FolioTexto + ' · reserva liberada', 480)
                                 );
@@ -1437,49 +1494,41 @@ public sealed class PetshopService : IPetshopService
                     UPDATE dbo.vt_petshop_pedido_det
                     SET EstadoLinea = CASE WHEN @CantFact > 0 THEN 'FACTURADO' ELSE 'LIBERADO' END,
                         CantidadReservada = 0
-                    WHERE IdDetalle = @IdDetalle;
+                    WHERE IdDetalle = @IdDet;
 
-                    COMMIT TRANSACTION;
-                    """,
-                    new
-                    {
-                        det.IdDetalle,
-                        det.CodigoProducto,
-                        det.ManejaInventario,
-                        det.CantidadReservada,
-                        CantFact = cantBaseFact,
-                        ObsPres = obsPres,
-                        IdEmpresa = idEmpresa,
-                        IdSucursal = pedido.IdSucursalInventario,
-                        Referencia = refFactura,
-                        pedido.FolioTexto,
-                        IdUsuario = idUsuario,
-                        Responsable = nombreUsuario ?? "Sistema"
-                    });
-            }
+                    FETCH NEXT FROM curPet INTO @IdDet, @CodProd, @ManInv, @CantRes, @CantFact, @ObsPres, @NomProd;
+                END
+                CLOSE curPet;
+                DEALLOCATE curPet;
 
-            await _db.ExecuteAsync(
-                """
                 UPDATE dbo.vt_petshop_pedido
                 SET Estado = 'FACTURADO',
                     CodFactura = @CodFactura,
-                    NumeroFactura = LEFT(@NumeroFactura, 50),
+                    NumeroFactura = LEFT(@Referencia, 50),
                     FechaFacturado = DATEADD(hour, -5, SYSUTCDATETIME()),
                     IdUsuarioFacturo = @IdUsuario,
                     FechaActualizacion = DATEADD(hour, -5, SYSUTCDATETIME())
                 WHERE IdPedido = @IdPedido AND IdEmpresa = @IdEmpresa;
+
+                COMMIT TRANSACTION;
+                SELECT 1 AS Ok, CAST(CONCAT(N'Pedido ', @FolioTexto, N' facturado y stock descargado.') AS NVARCHAR(400)) AS Mensaje;
                 """,
                 new
                 {
                     IdPedido = idPedido,
                     IdEmpresa = idEmpresa,
                     CodFactura = codFactura > 0 ? codFactura : (int?)null,
-                    NumeroFactura = refFactura,
-                    IdUsuario = idUsuario
+                    Referencia = refFactura,
+                    IdUsuario = idUsuario,
+                    Responsable = nombreUsuario ?? "Sistema",
+                    ItemsJson = itemsJson
                 });
 
+            if (res.Ok <= 0)
+                return (false, res.Mensaje ?? "No se pudo liquidar el pedido Petshop.");
+
             _notificacionHub?.NotificarCambio(null);
-            return (true, $"Pedido {pedido.FolioTexto} facturado y stock descargado.");
+            return (true, res.Mensaje ?? $"Pedido {pedido.FolioTexto} facturado y stock descargado.");
         }
         catch (Exception ex)
         {
@@ -1583,9 +1632,13 @@ public sealed class PetshopService : IPetshopService
     {
         if (pedidos.Count == 0) return;
         var ids = pedidos.Select(p => p.IdPedido).Distinct().ToList();
-        var detalles = await _db.QueryAsync<PetshopPedidoDetalleDto>(
-            "SELECT * FROM dbo.vt_petshop_pedido_det WITH (NOLOCK) WHERE IdPedido IN @Ids ORDER BY IdDetalle;",
-            new { Ids = ids });
+        var detalles = new List<PetshopPedidoDetalleDto>();
+        foreach (var chunk in ids.Chunk(500))
+        {
+            detalles.AddRange(await _db.QueryAsync<PetshopPedidoDetalleDto>(
+                "SELECT * FROM dbo.vt_petshop_pedido_det WITH (NOLOCK) WHERE IdPedido IN @Ids ORDER BY IdDetalle;",
+                new { Ids = chunk.ToArray() }));
+        }
         var porPedido = detalles.GroupBy(d => d.IdPedido).ToDictionary(g => g.Key, g => g.ToList());
         foreach (var p in pedidos)
             p.Items = porPedido.TryGetValue(p.IdPedido, out var list) ? list : [];

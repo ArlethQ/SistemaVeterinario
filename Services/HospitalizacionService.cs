@@ -75,6 +75,8 @@ public partial class HospitalizacionService : IHospitalizacionService
 
     private static readonly ConcurrentDictionary<string, FormularioSignosEnfermeriaDto> _cacheSignosMemoria = new();
     private static readonly ConcurrentDictionary<(int? Empresa, int Orden), SortedSet<int>> _hojasPorOrden = new();
+    private static volatile bool _ingresoSchemaVerificado;
+    private static readonly SemaphoreSlim _ingresoSchemaLock = new(1, 1);
 
     private readonly SessionStateService _session;
 
@@ -1225,10 +1227,12 @@ public partial class HospitalizacionService : IHospitalizacionService
                 SET XACT_ABORT ON;
                 BEGIN TRANSACTION;
 
-                DECLARE @EmpresaOrden INT = NULL, @SucursalInventario INT = @Localidad;
+                DECLARE @EmpresaOrden INT = NULL, @SucursalInventario INT = @Localidad, @LocalidadOrden INT = @Localidad;
                 SELECT TOP 1
                     @EmpresaOrden = NULLIF(ISNULL(NULLIF(o.idEmpresa, 0), l.idEmpresa), 0),
-                    @SucursalInventario = ISNULL(NULLIF((SELECT TOP 1 s.idSucursal FROM dbo.SUCURSAL s WHERE s.idEmpresa = ISNULL(NULLIF(o.idEmpresa, 0), l.idEmpresa) AND s.estado = 1 AND s.loc_id = o.ordenAten_idlocalidad), 0), @Localidad)
+                    @SucursalInventario = ISNULL(NULLIF(l.idSucursal, 0), @SucursalInventario),
+                    -- La fila guarda la sucursal de la orden, que es donde queda apartado el stock.
+                    @LocalidadOrden = ISNULL(NULLIF(o.ordenAten_idlocalidad, 0), @LocalidadOrden)
                 FROM dbo.vt_ordenAtencion o
                 LEFT JOIN dbo.vt_localidades l ON l.loc_id = o.ordenAten_idlocalidad
                 WHERE o.ordenAten_id = @OrdenId AND o.ordenAten_nhcl = @Nhcl;
@@ -1258,7 +1262,8 @@ public partial class HospitalizacionService : IHospitalizacionService
                 END
 
                 DECLARE @IdEmpresa INT = NULL, @StockActual DECIMAL(18,4) = 0, @StockReservado DECIMAL(18,4) = 0, @CostoPromedio DECIMAL(18,4) = 0;
-                SELECT TOP 1
+                DECLARE @StockVencido DECIMAL(18,4) = 0;
+                SELECT TOP 1 @StockVencido = " + LotesVencidos.DeExistencia + @",
                     @IdEmpresa = e.id_empresa,
                     @StockActual = e.stock_actual,
                     @StockReservado = ISNULL(e.stock_reservado, 0),
@@ -1267,7 +1272,7 @@ public partial class HospitalizacionService : IHospitalizacionService
                 WHERE e.codigo_producto = @CodProdInt AND e.id_empresa = @EmpresaOrden AND e.id_sucursal = @SucursalInventario
                 ORDER BY e.stock_actual DESC;
 
-                IF @IdEmpresa IS NULL OR (@StockActual - @StockReservado) < @Cantidad
+                IF @IdEmpresa IS NULL OR (@StockActual - @StockReservado - @StockVencido) < @Cantidad
                 BEGIN
                     ROLLBACK TRANSACTION;
                     SELECT -4;
@@ -1286,7 +1291,7 @@ public partial class HospitalizacionService : IHospitalizacionService
                     med_iva, med_iddinamics, med_medida, med_bodega, observaciones
                 ) VALUES (
                     @OrdenId, @Nhcl, @Hora, @Fecha, @CodigoProducto, @Precio, 0,
-                    @Indicaciones, @Cantidad, @Usuario, @Localidad, @Producto,
+                    @Indicaciones, @Cantidad, @Usuario, @LocalidadOrden, @Producto,
                     @Via, 'K', @Iniciales, @Funcion, @Funcionario, 'A', 'PENDIENTE', 'Monitoreo',
                     @Iva, @IdBC, @Medida, @Bodega, 'Apartado en reserva para hospitalización'
                 );
@@ -1365,7 +1370,7 @@ public partial class HospitalizacionService : IHospitalizacionService
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;
 
-            IF EXISTS (SELECT 1 FROM dbo.vt_salidaClinicaLote WHERE Origen = 'MON' AND IdRegistro = @IdRegistro)
+            IF EXISTS (SELECT 1 FROM dbo.vt_salidaClinicaLote WHERE Origen = 'MON' AND IdRegistro = @Id)
             BEGIN
                 ROLLBACK TRANSACTION;
                 SELECT 0;
@@ -1385,7 +1390,7 @@ public partial class HospitalizacionService : IHospitalizacionService
                 @CantAnterior = ISNULL(cantprod, 0),
                 @CodProdInt = TRY_CAST(med_iddinamics AS INT),
                 @CodProdStr = codigoprod,
-                @Localidad = ISNULL(localidad, 1),
+                @Localidad = ISNULL(localidad, 0),
                 @Bodega = ISNULL(med_bodega, ''),
                 @EstadoFarmacia = ISNULL(grupo, 'PENDIENTE')
             FROM hvt_cabMonitoreoMedBC WITH (UPDLOCK, HOLDLOCK)
@@ -1398,28 +1403,48 @@ public partial class HospitalizacionService : IHospitalizacionService
                 RETURN;
             END
 
+            DECLARE @IdEmpresa INT = NULL, @SucursalInv INT = NULL;
+            SELECT TOP 1
+                @IdEmpresa = COALESCE(l.idEmpresa, o.idEmpresa),
+                @SucursalInv = ISNULL(NULLIF(l.idSucursal, 0), l.loc_id)
+            FROM dbo.vt_ordenAtencion o WITH (NOLOCK)
+            INNER JOIN dbo.vt_localidades l WITH (NOLOCK)
+                ON l.loc_id = ISNULL(NULLIF(o.ordenAten_idlocalidad, 0), @Localidad)
+            WHERE o.ordenAten_id = @IdOrden;
+
+            IF @IdEmpresa IS NULL OR @SucursalInv IS NULL
+            BEGIN
+                ROLLBACK TRANSACTION;
+                SELECT 0;
+                RETURN;
+            END
+
             IF @CodProdInt IS NULL OR @CodProdInt <= 0
             BEGIN
                 SELECT TOP 1 @CodProdInt = p.CODIGO
                 FROM dbo.PRODUCTO p
-                WHERE p.CODIGO_PRINCIPAL = @CodProdStr OR CAST(p.CODIGO AS VARCHAR(50)) = @CodProdStr;
+                WHERE (p.CODIGO_PRINCIPAL = @CodProdStr OR CAST(p.CODIGO AS VARCHAR(50)) = @CodProdStr)
+                  AND p.IDEMPRESA = @IdEmpresa;
             END
 
             DECLARE @Delta DECIMAL(18,4) = @Cantidad - @CantAnterior;
             IF @Delta <> 0 AND @CodProdInt > 0
             BEGIN
-                DECLARE @IdEmpresa INT, @StockActual DECIMAL(18,4), @StockReservado DECIMAL(18,4), @CostoPromedio DECIMAL(18,4);
-                SELECT TOP 1
-                    @IdEmpresa = e.id_empresa,
+                DECLARE @ExisteInv BIT = 0, @StockActual DECIMAL(18,4), @StockReservado DECIMAL(18,4), @CostoPromedio DECIMAL(18,4);
+                DECLARE @StockVencido DECIMAL(18,4) = 0;
+                SELECT TOP 1 @StockVencido = " + LotesVencidos.DeExistencia + @",
+                    @ExisteInv = 1,
                     @StockActual = e.stock_actual,
                     @StockReservado = ISNULL(e.stock_reservado, 0),
                     @CostoPromedio = ISNULL(e.costo_promedio, 0)
                 FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
-                WHERE e.codigo_producto = @CodProdInt AND e.id_sucursal = @Localidad;
+                WHERE e.codigo_producto = @CodProdInt
+                  AND e.id_empresa = @IdEmpresa
+                  AND e.id_sucursal = @SucursalInv;
 
-                IF @IdEmpresa IS NOT NULL
+                IF @ExisteInv = 1
                 BEGIN
-                    IF @Delta > 0 AND (@StockActual - @StockReservado) < @Delta
+                    IF @Delta > 0 AND (@StockActual - @StockReservado - @StockVencido) < @Delta
                     BEGIN
                         ROLLBACK TRANSACTION;
                         SELECT 0;
@@ -1432,16 +1457,16 @@ public partial class HospitalizacionService : IHospitalizacionService
                         UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
                         SET stock_actual = @NuevoStock,
                             fecha_actualizacion = SYSUTCDATETIME()
-                        WHERE codigo_producto = @CodProdInt AND id_sucursal = @Localidad AND id_empresa = @IdEmpresa;
+                        WHERE codigo_producto = @CodProdInt AND id_sucursal = @SucursalInv AND id_empresa = @IdEmpresa;
 
                         INSERT INTO dbo.ECONTAX_INVENTARIO_MOVIMIENTO (
                             codigo_producto, id_empresa, id_sucursal, tipo_movimiento,
                             cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
                             metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
                         ) VALUES (
-                            @CodProdInt, @IdEmpresa, @Localidad, CASE WHEN @Delta > 0 THEN 'SALIDA' ELSE 'ENTRADA' END,
+                            @CodProdInt, @IdEmpresa, @SucursalInv, CASE WHEN @Delta > 0 THEN 'SALIDA' ELSE 'ENTRADA' END,
                             ABS(@Delta), @CostoPromedio, ROUND(ABS(@Delta) * @CostoPromedio, 4), @NuevoStock, ROUND(@NuevoStock * @CostoPromedio, 4),
-                            'PROMEDIO', 'MONITOREO', 'ORDEN:' + CAST(@IdOrden AS VARCHAR(20)), 1, SYSUTCDATETIME(),
+                            'PROMEDIO', 'MONITOREO', 'ORDEN:' + CAST(@IdOrden AS VARCHAR(20)), @IdUsuario, SYSUTCDATETIME(),
                             'Ajuste Monitoreo 24h Orden #' + CAST(@IdOrden AS VARCHAR(20)) +
                             CASE WHEN @Bodega <> '' THEN ' · Bodega: ' + @Bodega ELSE '' END
                         );
@@ -1452,16 +1477,16 @@ public partial class HospitalizacionService : IHospitalizacionService
                         UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
                         SET stock_reservado = @NuevoReservado,
                             fecha_actualizacion = SYSUTCDATETIME()
-                        WHERE codigo_producto = @CodProdInt AND id_sucursal = @Localidad AND id_empresa = @IdEmpresa;
+                        WHERE codigo_producto = @CodProdInt AND id_sucursal = @SucursalInv AND id_empresa = @IdEmpresa;
 
                         INSERT INTO dbo.ECONTAX_INVENTARIO_MOVIMIENTO (
                             codigo_producto, id_empresa, id_sucursal, tipo_movimiento,
                             cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
                             metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
                         ) VALUES (
-                            @CodProdInt, @IdEmpresa, @Localidad, CASE WHEN @Delta > 0 THEN 'RESERVA' ELSE 'RESERVA_LIBERADA' END,
+                            @CodProdInt, @IdEmpresa, @SucursalInv, CASE WHEN @Delta > 0 THEN 'RESERVA' ELSE 'RESERVA_LIBERADA' END,
                             ABS(@Delta), @CostoPromedio, ROUND(ABS(@Delta) * @CostoPromedio, 4), @StockActual, ROUND(@StockActual * @CostoPromedio, 4),
-                            'PROMEDIO', 'FARMACIA_COLA', 'ORDEN:' + CAST(@IdOrden AS VARCHAR(20)), 1, SYSUTCDATETIME(),
+                            'PROMEDIO', 'FARMACIA_COLA', 'ORDEN:' + CAST(@IdOrden AS VARCHAR(20)), @IdUsuario, SYSUTCDATETIME(),
                             'Ajuste de reserva en cola de Farmacia · Monitoreo 24h Orden #' + CAST(@IdOrden AS VARCHAR(20)) +
                             CASE WHEN @Bodega <> '' THEN ' · Bodega: ' + @Bodega ELSE '' END
                         );
@@ -1485,7 +1510,8 @@ public partial class HospitalizacionService : IHospitalizacionService
                 Nhcl = nhcl,
                 Cantidad = cantidad,
                 Indicaciones = indicaciones.Trim().ToUpperInvariant(),
-                Via = via.Trim()
+                Via = via.Trim(),
+                IdUsuario = _session.IdUser > 0 ? _session.IdUser : 1
             }) > 0;
 
         if (ok) _inventarioService.InvalidarCacheCatalogo();
@@ -1510,7 +1536,7 @@ public partial class HospitalizacionService : IHospitalizacionService
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;
 
-            IF EXISTS (SELECT 1 FROM dbo.vt_salidaClinicaLote WHERE Origen = 'MON' AND IdRegistro = @IdRegistro)
+            IF EXISTS (SELECT 1 FROM dbo.vt_salidaClinicaLote WHERE Origen = 'MON' AND IdRegistro = @Id)
             BEGIN
                 ROLLBACK TRANSACTION;
                 SELECT 0;
@@ -1530,7 +1556,7 @@ public partial class HospitalizacionService : IHospitalizacionService
                 @CantAnterior = ISNULL(cantprod, 0),
                 @CodProdInt = TRY_CAST(med_iddinamics AS INT),
                 @CodProdStr = codigoprod,
-                @Localidad = ISNULL(localidad, 1),
+                @Localidad = ISNULL(localidad, 0),
                 @Bodega = ISNULL(med_bodega, ''),
                 @EstadoFarmacia = ISNULL(grupo, 'PENDIENTE')
             FROM hvt_cabMonitoreoMedBC WITH (UPDLOCK, HOLDLOCK)
@@ -1543,25 +1569,44 @@ public partial class HospitalizacionService : IHospitalizacionService
                 RETURN;
             END
 
+            DECLARE @IdEmpresa INT = NULL, @SucursalInv INT = NULL;
+            SELECT TOP 1
+                @IdEmpresa = COALESCE(l.idEmpresa, o.idEmpresa),
+                @SucursalInv = ISNULL(NULLIF(l.idSucursal, 0), l.loc_id)
+            FROM dbo.vt_ordenAtencion o WITH (NOLOCK)
+            INNER JOIN dbo.vt_localidades l WITH (NOLOCK)
+                ON l.loc_id = ISNULL(NULLIF(o.ordenAten_idlocalidad, 0), @Localidad)
+            WHERE o.ordenAten_id = @IdOrden;
+
+            IF @IdEmpresa IS NULL OR @SucursalInv IS NULL
+            BEGIN
+                ROLLBACK TRANSACTION;
+                SELECT 0;
+                RETURN;
+            END
+
             IF @CodProdInt IS NULL OR @CodProdInt <= 0
             BEGIN
                 SELECT TOP 1 @CodProdInt = p.CODIGO
                 FROM dbo.PRODUCTO p
-                WHERE p.CODIGO_PRINCIPAL = @CodProdStr OR CAST(p.CODIGO AS VARCHAR(50)) = @CodProdStr;
+                WHERE (p.CODIGO_PRINCIPAL = @CodProdStr OR CAST(p.CODIGO AS VARCHAR(50)) = @CodProdStr)
+                  AND p.IDEMPRESA = @IdEmpresa;
             END
 
             IF @CantAnterior > 0 AND @CodProdInt > 0
             BEGIN
-                DECLARE @IdEmpresa INT, @StockActual DECIMAL(18,4), @StockReservado DECIMAL(18,4), @CostoPromedio DECIMAL(18,4);
+                DECLARE @ExisteInv BIT = 0, @StockActual DECIMAL(18,4), @StockReservado DECIMAL(18,4), @CostoPromedio DECIMAL(18,4);
                 SELECT TOP 1
-                    @IdEmpresa = e.id_empresa,
+                    @ExisteInv = 1,
                     @StockActual = e.stock_actual,
                     @StockReservado = ISNULL(e.stock_reservado, 0),
                     @CostoPromedio = ISNULL(e.costo_promedio, 0)
                 FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
-                WHERE e.codigo_producto = @CodProdInt AND e.id_sucursal = @Localidad;
+                WHERE e.codigo_producto = @CodProdInt
+                  AND e.id_empresa = @IdEmpresa
+                  AND e.id_sucursal = @SucursalInv;
 
-                IF @IdEmpresa IS NOT NULL
+                IF @ExisteInv = 1
                 BEGIN
                     IF @EstadoFarmacia = 'ENTREGADO'
                     BEGIN
@@ -1569,12 +1614,12 @@ public partial class HospitalizacionService : IHospitalizacionService
                         UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
                         SET stock_actual = @NuevoStock,
                             fecha_actualizacion = SYSUTCDATETIME()
-                        WHERE codigo_producto = @CodProdInt AND id_sucursal = @Localidad AND id_empresa = @IdEmpresa;
+                        WHERE codigo_producto = @CodProdInt AND id_sucursal = @SucursalInv AND id_empresa = @IdEmpresa;
 
                         DECLARE @IdLoteReintegro BIGINT;
                         SELECT TOP 1 @IdLoteReintegro = l.id_lote
                         FROM dbo.ECONTAX_INVENTARIO_LOTE l WITH (UPDLOCK, HOLDLOCK)
-                        WHERE l.codigo_producto = @CodProdInt AND l.id_sucursal = @Localidad AND l.id_empresa = @IdEmpresa
+                        WHERE l.codigo_producto = @CodProdInt AND l.id_sucursal = @SucursalInv AND l.id_empresa = @IdEmpresa
                         ORDER BY l.id_lote DESC;
 
                         IF @IdLoteReintegro IS NOT NULL
@@ -1589,9 +1634,9 @@ public partial class HospitalizacionService : IHospitalizacionService
                             cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
                             metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
                         ) VALUES (
-                            @CodProdInt, @IdEmpresa, @Localidad, 'ENTRADA',
+                            @CodProdInt, @IdEmpresa, @SucursalInv, 'ENTRADA',
                             @CantAnterior, @CostoPromedio, ROUND(@CantAnterior * @CostoPromedio, 4), @NuevoStock, ROUND(@NuevoStock * @CostoPromedio, 4),
-                            'PROMEDIO', 'MONITOREO', 'ORDEN:' + CAST(@IdOrden AS VARCHAR(20)), 1, SYSUTCDATETIME(),
+                            'PROMEDIO', 'MONITOREO', 'ORDEN:' + CAST(@IdOrden AS VARCHAR(20)), @IdUsuario, SYSUTCDATETIME(),
                             'Reintegro por retiro en Monitoreo 24h Orden #' + CAST(@IdOrden AS VARCHAR(20)) +
                             CASE WHEN @Bodega <> '' THEN ' · Bodega: ' + @Bodega ELSE '' END
                         );
@@ -1602,16 +1647,16 @@ public partial class HospitalizacionService : IHospitalizacionService
                         UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
                         SET stock_reservado = @NuevoReservado,
                             fecha_actualizacion = SYSUTCDATETIME()
-                        WHERE codigo_producto = @CodProdInt AND id_sucursal = @Localidad AND id_empresa = @IdEmpresa;
+                        WHERE codigo_producto = @CodProdInt AND id_sucursal = @SucursalInv AND id_empresa = @IdEmpresa;
 
                         INSERT INTO dbo.ECONTAX_INVENTARIO_MOVIMIENTO (
                             codigo_producto, id_empresa, id_sucursal, tipo_movimiento,
                             cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
                             metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
                         ) VALUES (
-                            @CodProdInt, @IdEmpresa, @Localidad, 'RESERVA_LIBERADA',
+                            @CodProdInt, @IdEmpresa, @SucursalInv, 'RESERVA_LIBERADA',
                             @CantAnterior, @CostoPromedio, ROUND(@CantAnterior * @CostoPromedio, 4), @StockActual, ROUND(@StockActual * @CostoPromedio, 4),
-                            'PROMEDIO', 'FARMACIA_COLA', 'ORDEN:' + CAST(@IdOrden AS VARCHAR(20)), 1, SYSUTCDATETIME(),
+                            'PROMEDIO', 'FARMACIA_COLA', 'ORDEN:' + CAST(@IdOrden AS VARCHAR(20)), @IdUsuario, SYSUTCDATETIME(),
                             'Liberación de reserva en cola de Farmacia por retiro en Monitoreo 24h Orden #' + CAST(@IdOrden AS VARCHAR(20)) +
                             CASE WHEN @Bodega <> '' THEN ' · Bodega: ' + @Bodega ELSE '' END
                         );
@@ -1627,7 +1672,13 @@ public partial class HospitalizacionService : IHospitalizacionService
 
         var ok = await _db.ExecuteScalarAsync<int>(
             sql,
-            new { Id = idRegistro, IdOrden = idOrden, Nhcl = nhcl }) > 0;
+            new
+            {
+                Id = idRegistro,
+                IdOrden = idOrden,
+                Nhcl = nhcl,
+                IdUsuario = _session.IdUser > 0 ? _session.IdUser : 1
+            }) > 0;
 
         if (ok) _inventarioService.InvalidarCacheCatalogo();
         return ok;
@@ -1708,7 +1759,12 @@ public partial class HospitalizacionService : IHospitalizacionService
 
     private async Task AsegurarTablaIngresoHospitalizacionAsync()
     {
-        await _db.ExecuteAsync(@"
+        if (_ingresoSchemaVerificado) return;
+        await _ingresoSchemaLock.WaitAsync();
+        try
+        {
+            if (_ingresoSchemaVerificado) return;
+            await _db.ExecuteAsync(@"
             IF OBJECT_ID('dbo.hvt_ingresoHospitalizacion', 'U') IS NULL
             CREATE TABLE dbo.hvt_ingresoHospitalizacion (
                 id INT IDENTITY(1,1) PRIMARY KEY,
@@ -1732,6 +1788,12 @@ public partial class HospitalizacionService : IHospitalizacionService
                 ALTER TABLE dbo.hvt_ingresoHospitalizacion ADD reqCirugiaOverride BIT NULL;
             IF OBJECT_ID('dbo.qvt_calendario_cirugias', 'U') IS NOT NULL AND COL_LENGTH('dbo.qvt_calendario_cirugias', 'id_orden') IS NULL
                 ALTER TABLE dbo.qvt_calendario_cirugias ADD id_orden INT NULL;");
+            _ingresoSchemaVerificado = true;
+        }
+        finally
+        {
+            _ingresoSchemaLock.Release();
+        }
     }
 
     private async Task SincronizarOrdenesCirugiasProgramadasSinOrdenAsync()

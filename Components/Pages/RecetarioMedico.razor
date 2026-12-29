@@ -93,51 +93,48 @@
                 </div>
                 <div class="card-body">
                     <div class="row g-2 mb-3">
-                        <div class="col-6">
-                            <label class="form-label small fw-semibold">Desde</label>
+                        <div class="col-12 col-sm-6">
+                            <label class="form-label small fw-semibold mb-1">Desde</label>
                             <input type="date" class="form-control form-control-sm" @bind="FechaDesde" @bind:after="BuscarRecetasEmitidasAsync" />
                         </div>
-                        <div class="col-6">
-                            <label class="form-label small fw-semibold">Hasta</label>
+                        <div class="col-12 col-sm-6">
+                            <label class="form-label small fw-semibold mb-1">Hasta</label>
                             <input type="date" class="form-control form-control-sm" @bind="FechaHasta" @bind:after="BuscarRecetasEmitidasAsync" />
                         </div>
                     </div>
 
-                    <div class="table-responsive" style="max-height: 500px; overflow-y: auto;">
-                        <table class="table table-sm table-hover align-middle small mb-0">
-                            <thead class="table-light">
-                                <tr>
-                                    <th>Orden</th>
-                                    <th>Fecha</th>
-                                    <th>Paciente / Cliente</th>
-                                    <th></th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @if (!ListadoRecetas.Any())
-                                {
-                                    <tr><td colspan="4" class="text-center text-muted py-3">Sin resultados en el rango seleccionado.</td></tr>
-                                }
-                                @foreach (var r in ListadoRecetas)
-                                {
-                                    <tr class="@(r.IdOrdenOFicha == IdOrden ? "table-primary" : "")">
-                                        <td class="fw-bold">#@r.IdOrdenOFicha</td>
-                                        <td>@r.FechaIngreso</td>
-                                        <td>
-                                            <strong>@r.Paciente</strong> <span class="text-muted">(NHCL #<FolioEmpresa Entidad="NHCL" Id="@(r.Nhcl)" />)</span>
-                                            <div class="text-muted" style="font-size: 0.72rem;">@r.Cliente</div>
-                                        </td>
-                                        <td class="text-end">
-                                            <button class="btn btn-xs @(r.IdOrdenOFicha == IdOrden ? "btn-secondary" : "btn-primary") py-0 px-2"
-                                                    disabled="@(r.IdOrdenOFicha == IdOrden)"
-                                                    @onclick="() => SeleccionarRecetaListadoAsync(r)">
-                                                @(r.IdOrdenOFicha == IdOrden ? "Viendo" : "Ver")
-                                            </button>
-                                        </td>
-                                    </tr>
-                                }
-                            </tbody>
-                        </table>
+                    <div class="d-flex flex-column gap-2" style="max-height: 500px; overflow-y: auto;">
+                        @if (!ListadoRecetas.Any())
+                        {
+                            <div class="text-center text-muted small py-3 border rounded-3 bg-light">Sin resultados en el rango seleccionado.</div>
+                        }
+                        @foreach (var r in ListadoRecetas)
+                        {
+                            var esActual = r.IdOrdenOFicha == IdOrden;
+                            <div class="border rounded-3 p-2 @(esActual ? "bg-primary-subtle border-primary" : "bg-white")">
+                                <div class="d-flex justify-content-between align-items-start gap-2">
+                                    <div class="min-w-0 flex-grow-1">
+                                        <div class="d-flex flex-wrap align-items-center gap-1 mb-1">
+                                            <span class="badge @(esActual ? "bg-primary" : "bg-light text-dark border") font-monospace">#<FolioEmpresa Entidad="ORDEN" Id="@(r.IdOrdenOFicha)" /></span>
+                                            <small class="text-muted">@r.FechaIngreso</small>
+                                        </div>
+                                        <div class="fw-semibold small text-break">
+                                            @r.Paciente <span class="text-muted fw-normal">(NHCL #<FolioEmpresa Entidad="NHCL" Id="@(r.Nhcl)" />)</span>
+                                        </div>
+                                        @if (!string.IsNullOrWhiteSpace(r.Cliente))
+                                        {
+                                            <div class="text-muted text-break" style="font-size: 0.72rem;">@r.Cliente</div>
+                                        }
+                                    </div>
+                                    <button type="button"
+                                            class="btn btn-sm @(esActual ? "btn-secondary" : "btn-primary") py-0 px-2 flex-shrink-0"
+                                            disabled="@esActual"
+                                            @onclick="() => SeleccionarRecetaListadoAsync(r)">
+                                        @(esActual ? "Viendo" : "Ver")
+                                    </button>
+                                </div>
+                            </div>
+                        }
                     </div>
                 </div>
             </div>
@@ -149,7 +146,15 @@
             <div class="card shadow-sm border-0 mb-3">
                 <div class="card-header bg-white fw-bold text-primary d-flex justify-content-between align-items-center">
                     <span>
-                        <i class="bi bi-capsule-pill me-1"></i>Prescripción Activa — Orden #<FolioEmpresa Entidad="ORDEN" Id="@(IdOrden)" />
+                        <i class="bi bi-capsule-pill me-1"></i>
+                        @if (IdOrden > 0)
+                        {
+                            <text>Prescripción Activa — Orden #<FolioEmpresa Entidad="ORDEN" Id="@(IdOrden)" /></text>
+                        }
+                        else
+                        {
+                            <text>Prescripción</text>
+                        }
                     </span>
                     <div class="d-flex align-items-center gap-2">
                         <span class="badge bg-success">@ItemsReceta.Count medicamento(s)</span>
@@ -159,6 +164,10 @@
                     </div>
                 </div>
                 <div class="card-body">
+                    @if (IdOrden <= 0 && !CargandoInicial)
+                    {
+                        <div class="alert alert-info" role="status">Selecciona un paciente u orden para ver o crear su receta.</div>
+                    }
                     @if (EsRecetaHistorica)
                     {
                         <div class="alert alert-warning" role="alert">@Simetric.Services.AlertMessage.ForDisplay(AvisoRecetaHistorica)</div>
@@ -239,6 +248,7 @@
                         </section>
                     }
 
+                    <fieldset disabled="@(IdOrden <= 0)">
                     <!-- Formulario para agregar ítem a la receta -->
                     <div class="row g-2 mb-3 p-2 bg-light rounded border">
                         <div class="col-md-4" data-vet-tutorial-field="receta-medicamento">
@@ -373,6 +383,7 @@
                             </div>
                         </div>
                     </div>
+                    </fieldset>
                 </div>
             </div>
         </div>
@@ -530,19 +541,9 @@
         {
             OrdenesActivas = await KardexService.ObtenerOrdenesActivasAsync();
 
-            if (IdOrden <= 0 && Session.OrdenActiva.HasValue && Session.OrdenActiva.Value > 0)
-            {
-                IdOrden = Session.OrdenActiva.Value;
-                Nhcl = Session.NhclActivo ?? 0;
-            }
-            else if (IdOrden <= 0)
-            {
-                if (OrdenesActivas.Count > 0)
-                {
-                    IdOrden = OrdenesActivas[0].IdOrdenAtencion;
-                    Nhcl = OrdenesActivas[0].Nhcl;
-                }
-            }
+            // Desde el menú se abre sin paciente: recetar exige elegir la orden, no heredar la última usada.
+            if (IdOrden <= 0)
+                LimpiarSeleccion();
         }
 
         try
@@ -566,6 +567,23 @@
         CargandoInicial = false;
     }
 
+    private void LimpiarSeleccion()
+    {
+        _versionCargaReceta++;
+        _ordenRecetaCargada = 0;
+        IdOrden = 0;
+        Nhcl = 0;
+        IdOrdenInput = 0;
+        NhclInput = 0;
+        Paciente = null;
+        ItemsReceta = [];
+        DiagnosticosOrden = [];
+        IndicacionesGenerales = string.Empty;
+        _advertencias = [];
+        _errorAdvertencias = null;
+        ReiniciarNuevoMedicamento();
+    }
+
     private async Task CargarPorInputAsync()
     {
         if (IdOrdenInput > 0)
@@ -579,7 +597,11 @@
     private async Task SeleccionarOrdenActivaAsync(ChangeEventArgs e)
     {
         if (!int.TryParse(e.Value?.ToString(), out var idOrden) || idOrden <= 0)
+        {
+            LimpiarSeleccion();
+            await BuscarRecetasEmitidasAsync();
             return;
+        }
 
         var orden = OrdenesActivas.FirstOrDefault(x => x.IdOrdenAtencion == idOrden);
         if (orden == null)

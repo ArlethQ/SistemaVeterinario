@@ -19,6 +19,7 @@ public sealed partial class AsistenteIaService(
     AsistenteIaKnowledgeCatalog knowledgeCatalog,
     AsistenteIaToolsService toolsService,
     FoliosEmpresaService folios,
+    DosisMedicamentosService dosisMedicamentos,
     IOptionsMonitor<OpenAiOptions> optionsMonitor,
     ILogger<AsistenteIaService> logger)
 {
@@ -152,6 +153,7 @@ public sealed partial class AsistenteIaService(
                 Modelo = f.Modelo,
                 Enlaces = enlaces,
                 AccionPendiente = accion,
+                DosisAprobada = LeerPayload(f)?["dosis"]?.ToString(),
                 EsError = accion is null && f.AccionEstado is "ERROR" or NoGuardada
             };
         }).ToList();
@@ -238,7 +240,8 @@ public sealed partial class AsistenteIaService(
         var idAbierto = AsistenteIaExpedienteService.NhclDesdeRuta(rutaActual);
         var tareaNhcl = folios.ObtenerAsync("NHCL", idAbierto);
         var tareaOrden = folios.ObtenerAsync("ORDEN", AsistenteIaExpedienteService.OrdenDesdeRuta(rutaActual));
-        await Task.WhenAll(tareaCuota, tareaPermisos, tareaNhcl, tareaOrden);
+        var tareaDosis = dosisMedicamentos.ObtenerAsync(ctx.Value.IdEmpresa);
+        await Task.WhenAll(tareaCuota, tareaPermisos, tareaNhcl, tareaOrden, tareaDosis);
 
         int cuotaRestante = await tareaCuota;
         if (options.DailyLimitPerCompany > 0 && cuotaRestante <= 0)
@@ -252,6 +255,9 @@ public sealed partial class AsistenteIaService(
         if (!openAi.EstaDisponible()) return ErrorRespuesta(idConversacion ?? 0, OpenAiClientService.NoDisponible, cuotaRestante);
 
         var permisos = await tareaPermisos;
+        // Hasta que un veterinario apruebe alguna, el asistente sigue dando dosis de referencia con su aviso.
+        var tablaDosis = await tareaDosis;
+        bool conDosis = tablaDosis.Exists(d => d.Aprobada);
         var rutaLimpia = LimpiarRutaRelativa(rutaActual);
         var (convId, filas) = await RegistrarPreguntaAsync(ctx.Value.IdEmpresa, ctx.Value.IdSucursal, ctx.Value.IdUsuario,
             idConversacion, preguntaLimpia, rutaLimpia);
@@ -263,7 +269,7 @@ public sealed partial class AsistenteIaService(
             .TakeLast(maxContexto).ToList();
         var ultimaRespuesta = historial.LastOrDefault(m => m.Rol == "assistant");
 
-        var mensajesOpenAi = new List<OpenAiChatMessage> { Sistema(ConstruirSystemPrompt(permisos, rutaLimpia, await tareaNhcl, await tareaOrden)) };
+        var mensajesOpenAi = new List<OpenAiChatMessage> { Sistema(ConstruirSystemPrompt(permisos, rutaLimpia, await tareaNhcl, await tareaOrden, conDosis)) };
         foreach (var item in historial)
         {
             mensajesOpenAi.Add(new OpenAiChatMessage { Role = item.Rol, Content = item.Contenido });
@@ -278,6 +284,9 @@ public sealed partial class AsistenteIaService(
         bool otroIdioma = EscribeEnOtroIdioma(preguntaLimpia);
         var (contenidoFinal, abandona) = ResponderSinIa(tramite, preguntaLimpia, ultimaRespuesta?.Contenido);
         contenidoFinal ??= ResponderSobreElAsistente(preguntaLimpia, permisos);
+        var dosisConsultadas = new List<DosisConsultada>();
+        if (contenidoFinal is null && conDosis && !pideAccion && !otroIdioma && tramite is null)
+            (contenidoFinal, dosisConsultadas) = ResponderDosis(historial.Where(m => m.Rol == "user").Select(m => m.Contenido ?? string.Empty), tablaDosis);
         // "¿Qué otras categorías hay?" al crear un producto: la IA elegía una en vez de enseñarlas.
         if (contenidoFinal is null && PideCategorias(tramite, preguntaLimpia, ultimaRespuesta?.Contenido))
             contenidoFinal = await toolsService.ListarCategoriasAsync(tramite!.Herramienta == "proponer_crear_servicio",
@@ -312,14 +321,16 @@ public sealed partial class AsistenteIaService(
         var consta = new StringBuilder(dichoUsuario).AppendLine().AppendLine(expedienteAdjunto?.Datos.JsonParaModelo);
         bool riesgosAvisados = false;
         var preguntaAnterior = historial.Where(m => m.Rol == "user").Select(m => m.Contenido).SkipLast(1).LastOrDefault();
-        if (contenidoFinal is null && !pideAccion && tramite is null && PreguntaPorUnFarmaco(preguntaLimpia, preguntaAnterior))
+        bool nombraFarmaco = conDosis && DosisMedicamentosService.Nombrados(preguntaLimpia, tablaDosis).Count > 0;
+        bool buscaDosis = conDosis && contenidoFinal is null && !pideAccion && tramite is null && !otroIdioma && PreguntaPorDosis(preguntaLimpia, preguntaAnterior, nombraFarmaco);
+        if (buscaDosis || (contenidoFinal is null && !pideAccion && tramite is null && PreguntaPorUnFarmaco(preguntaLimpia, preguntaAnterior)))
         {
             var riesgos = RegexAine().IsMatch(preguntaLimpia) ? RiesgosConAine(consta.ToString()) : [];
-            mensajesOpenAi.Add(Sistema(InstruccionFarmaco(riesgos)));
+            mensajesOpenAi.Add(Sistema(InstruccionFarmaco(riesgos) + (conDosis ? InstruccionDosis : string.Empty)));
             riesgosAvisados = riesgos.Count > 0;
         }
 
-        var definicionesTools = toolsService.ObtenerDefiniciones();
+        var definicionesTools = toolsService.ObtenerDefiniciones(conDosis);
         var enlacesAcumulados = new List<EnlaceNavegacionIaDto>();
         AccionPendienteIaDto? accionPendiente = null;
         int totalPromptTokens = 0;
@@ -333,15 +344,16 @@ public sealed partial class AsistenteIaService(
         // buscaba una cita ya guardada.
         bool corrigeTarjeta = tramite is { ConTarjeta: true, Interrumpido: false } && tramite.Herramienta != "proponer_cancelar_cita" && esDato && !pideAccion
             && (RegexCorreccion().IsMatch(preguntaLimpia) || RegexFranja().IsMatch(preguntaLimpia) || RegexDiaUHora().IsMatch(preguntaLimpia));
+        bool faltaElPaciente = expedienteAdjunto is null && (otros.Count > 0 || sobreElAbierto || (PreguntaPorElPaciente(preguntaLimpia) && RegexDeAlguien().IsMatch(preguntaLimpia)));
         string eleccion = cancelaEsaCita ? "proponer_cancelar_cita"
             : codigoPorActivar is not null && !otroIdioma ? "proponer_activar_producto"
             : otroIdioma || RegexCierreOCortesia().IsMatch(preguntaLimpia) ? "auto"
             : (enTramite && esDato) || corrigeTarjeta ? tramite!.Herramienta
-            : enTramite || pideAccion || (esDato && tramite is not null)
+            : buscaDosis && nombraFarmaco && !faltaElPaciente ? AsistenteIaToolsService.ConsultarDosis
+            : enTramite || pideAccion || buscaDosis || faltaElPaciente || (esDato && tramite is not null)
                 || (RegexPreguntaPorDatos().IsMatch(preguntaLimpia) && !(expedienteAdjunto is not null && (otros.Count > 0 || PreguntaPorElPaciente(preguntaLimpia))))
                 || CorrigeUnaBusqueda(filas, preguntaLimpia)
-                || (expedienteAdjunto is null && (otros.Count > 0 || sobreElAbierto || SigueUnaConsulta(filas, preguntaLimpia)
-                    || (PreguntaPorElPaciente(preguntaLimpia) && RegexDeAlguien().IsMatch(preguntaLimpia)))) ? "required" : "auto";
+                || (expedienteAdjunto is null && SigueUnaConsulta(filas, preguntaLimpia)) ? "required" : "auto";
         bool unaHerramienta = enTramite || pideAccion || corrigeTarjeta;
         // Lo que se ha dicho hasta ahora: un nombre o un número que no esté aquí se lo inventó la IA.
         var dicho = new StringBuilder($"NHCL {await tareaNhcl}\n{await tareaOrden}\n");
@@ -349,7 +361,7 @@ public sealed partial class AsistenteIaService(
         if (tramite is not null) dicho.AppendLine(tramite.Argumentos);
         dicho.AppendLine(expedienteAdjunto?.Datos.JsonParaModelo);
         string? modeloUsado = null;
-        bool redactadoPorHerramienta = contenidoFinal is not null, cortada = false, revisada = false;
+        bool redactadoPorHerramienta = contenidoFinal is not null, cortada = false, revisada = false, dosisPedida = false, dosisRevisada = false;
         // Pacientes cuyo expediente tiene delante la IA en esta respuesta y de cuáles se habló antes.
         var consultados = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int? idConsultado = null;
@@ -358,6 +370,8 @@ public sealed partial class AsistenteIaService(
         List<string> PacientesAnteriores() => PacientesEnlazados(filas).Select(e => e.Titulo).Where(n => !consultados.Contains(n))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var herramientasUsadas = new List<string>();
+        var expediente = expedienteAdjunto?.Datos.JsonParaModelo;
+        RespaldoDosis RespaldoDeDosis() => RespaldarDosis(preguntaLimpia, consta.ToString(), dosisConsultadas, tablaDosis, herramientasUsadas.Contains(AsistenteIaToolsService.ConsultarDosis));
         var guardado = !abandona ? Task.CompletedTask : GuardarHerramientasAsync(Task.CompletedTask,
             [new { IdConversacion = convId, ctx.Value.IdEmpresa, Contenido = "{}", ToolName = TramiteAbandonado, ToolPayloadJson = (string?)null }]);
         if (expedienteAdjunto is { Nuevo: true })
@@ -400,6 +414,17 @@ public sealed partial class AsistenteIaService(
                     (contenidoFinal, revisada, eleccion) = (null, true, "consultar_catalogo_productos_servicios");
                     continue;
                 }
+                bool consultoDosis = dosisPedida || herramientasUsadas.Contains(AsistenteIaToolsService.ConsultarDosis);
+                if (conDosis && !dosisRevisada && iteracion < MaxIteracionesTools && DaDosisSinAprobar(contenidoFinal, RespaldoDeDosis()))
+                {
+                    logger.LogWarning("El Asistente IA dio una dosis que no está aprobada: {Accion}.", consultoDosis ? "la reescribe" : "se le obliga a consultarlas");
+                    mensajesOpenAi.Add(new OpenAiChatMessage { Role = "assistant", Content = contenidoFinal });
+                    mensajesOpenAi.Add(Sistema(consultoDosis
+                        ? "Diste una cifra que no está en lo que devolvió `consultar_dosis`. Escribe de nuevo la respuesta completa solo con las cifras aprobadas, tal cual; si de un fármaco no hay, dilo y no des ninguna. No menciones este aviso."
+                        : "Diste una dosis sin consultarla. Llama a `consultar_dosis` con todos los fármacos que nombraste."));
+                    (contenidoFinal, dosisPedida, dosisRevisada, eleccion) = (null, true, consultoDosis, consultoDosis ? "none" : AsistenteIaToolsService.ConsultarDosis);
+                    continue;
+                }
                 if (revisada || iteracion == MaxIteracionesTools || PorCorregir(contenidoFinal, consultados, PacientesAnteriores(), consta.ToString(), riesgosAvisados) is not { } fallos) break;
                 logger.LogWarning("El Asistente IA reescribe una respuesta: {Fallos}", fallos);
                 mensajesOpenAi.Add(new OpenAiChatMessage { Role = "assistant", Content = contenidoFinal });
@@ -426,7 +451,9 @@ public sealed partial class AsistenteIaService(
             foreach (var toolCall in respuesta.ToolCalls)
             {
                 var herramienta = toolCall.Function.Name;
-                toolCall.Function.Arguments = CompletarArgumentos(herramienta, QuitarNoDichos(herramienta, toolCall.Function.Arguments,
+                if (herramienta == AsistenteIaToolsService.ConsultarDosis)
+                    toolCall.Function.Arguments = AjustarConsultaDeDosis(toolCall.Function.Arguments, preguntaLimpia, dichoUsuario, dicho.ToString(), expediente);
+                else toolCall.Function.Arguments = CompletarArgumentos(herramienta, QuitarNoDichos(herramienta, toolCall.Function.Arguments,
                     dicho.ToString(), dichoUsuario, preguntaLimpia, ultimaRespuesta?.Contenido, tramite), tramite, preguntaLimpia);
                 if (herramienta == "proponer_activar_producto" && codigoPorActivar is not null)
                     toolCall.Function.Arguments = $"{{\"idProducto\":{codigoPorActivar}}}";
@@ -463,8 +490,14 @@ public sealed partial class AsistenteIaService(
                 textoDirecto = exec.EsAviso && tramite is { ConTarjeta: true } ? null
                     : exec.TextoDirecto ?? (tramite is null && SoloPreguntaPorUnProducto(preguntaLimpia) ? exec.TextoSiSoloPreguntaPorEl : null);
                 dicho.AppendLine(exec.JsonParaModelo);
-                consta.AppendLine(exec.JsonParaModelo);
-                if (herramienta == HistorialPaciente && exec is { TextoDirecto: null, Enlaces.Count: > 0 }) Consultado(exec.Enlaces[0]);
+                // Las dosis aprobadas no son datos del paciente: "para prevenir el vómito" no es que haya vomitado.
+                if (exec.Dosis is { } aprobadas) dosisConsultadas.AddRange(aprobadas);
+                else consta.AppendLine(exec.JsonParaModelo);
+                if (herramienta == HistorialPaciente && exec is { TextoDirecto: null, Enlaces.Count: > 0 })
+                {
+                    Consultado(exec.Enlaces[0]);
+                    expediente = exec.JsonParaModelo;
+                }
                 filasTool.Add(new
                 {
                     IdConversacion = convId,
@@ -500,6 +533,11 @@ public sealed partial class AsistenteIaService(
         if (consultados.Count > 0) nhclAlConsultar = nhclAbierto;
         var textoFinal = redactadoPorHerramienta ? contenidoFinal! : LimpiarEnlacesTexto(contenidoFinal);
         if (!redactadoPorHerramienta) textoFinal = QuitarDerivaciones(textoFinal);
+        if (conDosis && !redactadoPorHerramienta && RespaldoDeDosis() is var respaldo && DaDosisSinAprobar(textoFinal, respaldo))
+        {
+            logger.LogWarning("El Asistente IA insistió en una dosis que no está aprobada: se quita.");
+            textoFinal = QuitarDosisSinAprobar(textoFinal, respaldo, dosisConsultadas);
+        }
         if (!redactadoPorHerramienta && consultados.Count == 1 && textoFinal.Length > 0)
             textoFinal = NombrarPaciente(textoFinal, consultados.First(), PacientesAnteriores(),
                 siempre: otros.Count > 0 || (PreguntaPorElPaciente(preguntaLimpia) && (acabaDeAbrirlo || (idAbierto is > 0 && idConsultado != idAbierto))));
@@ -526,6 +564,7 @@ public sealed partial class AsistenteIaService(
             .Take(MaxEnlacesRespuesta)
             .ToList();
         if (accionPendiente is not null) accionPendiente.Enlaces = enlacesFinales;
+        var dosisAprobada = accionPendiente is null ? OrigenDeLasDosis(textoFinal, dosisConsultadas) : null;
 
         await guardado;
         long idMensajeAsistente = await GuardarMensajeAsistenteAsync(
@@ -537,7 +576,7 @@ public sealed partial class AsistenteIaService(
             totalCompletionTokens > 0 ? totalCompletionTokens : null,
             accionPendiente is not null ? "PENDIENTE" : null,
             accionPendiente?.ToolName,
-            accionPendiente is not null ? JsonSerializer.Serialize(accionPendiente, JsonOptions) : GuardarEnlaces(enlacesFinales),
+            accionPendiente is not null ? JsonSerializer.Serialize(accionPendiente, JsonOptions) : GuardarEnlaces(enlacesFinales, dosisAprobada),
             accionPendiente is null ? [] : filas
                 .Where(f => f.AccionEstado == "PENDIENTE" && LeerTarjeta(f) is { Clave.Length: > 0 } anterior && anterior.Clave == accionPendiente.Clave)
                 .Select(f => f.IdMensaje).ToArray());
@@ -553,6 +592,7 @@ public sealed partial class AsistenteIaService(
             Respuesta = textoFinal,
             Enlaces = enlacesFinales,
             AccionPendiente = accionPendiente,
+            DosisAprobada = dosisAprobada,
             CuotaRestanteHoy = cuotaRestante
         };
     }
@@ -1398,24 +1438,21 @@ public sealed partial class AsistenteIaService(
         _ => "PENDIENTE: el usuario todavía no ha pulsado el botón."
     } + $" Datos: {string.Join("; ", a.Campos.Select(c => $"{c.Etiqueta}: {c.Valor}"))}";
 
-    /// <summary>Los botones de un mensaje sin tarjeta también se guardan, para que sigan ahí al recargar la página.</summary>
-    private static string? GuardarEnlaces(List<EnlaceNavegacionIaDto> enlaces) =>
-        enlaces.Count > 0 ? JsonSerializer.Serialize(new { enlaces }, JsonOptions) : null;
+    /// <summary>Los botones de un mensaje sin tarjeta y el origen de sus dosis también se guardan, para que sigan ahí al recargar la página.</summary>
+    private static string? GuardarEnlaces(List<EnlaceNavegacionIaDto> enlaces, string? dosis = null) =>
+        enlaces.Count > 0 || dosis is not null ? JsonSerializer.Serialize(new { enlaces, dosis }, JsonOptions) : null;
+
+    private static JsonObject? LeerPayload(MensajeRow fila)
+    {
+        if (fila.Rol != "assistant" || !string.IsNullOrEmpty(fila.ToolName) || string.IsNullOrWhiteSpace(fila.ToolPayloadJson)) return null;
+        try { return JsonNode.Parse(fila.ToolPayloadJson) as JsonObject; }
+        catch (JsonException) { return null; }
+    }
 
     private static List<EnlaceNavegacionIaDto> LeerEnlaces(MensajeRow fila)
     {
-        if (fila.Rol != "assistant" || !string.IsNullOrEmpty(fila.ToolName) || string.IsNullOrWhiteSpace(fila.ToolPayloadJson)) return [];
-        try
-        {
-            using var doc = JsonDocument.Parse(fila.ToolPayloadJson);
-            return doc.RootElement.TryGetProperty("enlaces", out var enlaces)
-                ? enlaces.Deserialize<List<EnlaceNavegacionIaDto>>(JsonOptions) ?? []
-                : [];
-        }
-        catch (JsonException)
-        {
-            return [];
-        }
+        try { return LeerPayload(fila)?["enlaces"].Deserialize<List<EnlaceNavegacionIaDto>>(JsonOptions) ?? []; }
+        catch (JsonException) { return []; }
     }
 
     private async Task<(int IdEmpresa, int? IdSucursal, int IdUsuario)?> ResolverContextoAsync()
@@ -1625,7 +1662,8 @@ public sealed partial class AsistenteIaService(
     [GeneratedRegex(@"/\d+(?=/|$)")]
     private static partial Regex RegexNumeroRuta();
 
-    private string ConstruirSystemPrompt(PermisosNavegacion permisos, string rutaActual, long? nhclAbierto, long? ordenAbierta)
+    /// <param name="conDosis">Hay dosis aprobadas por un veterinario: no se da ninguna otra.</param>
+    private string ConstruirSystemPrompt(PermisosNavegacion permisos, string rutaActual, long? nhclAbierto, long? ordenAbierta, bool conDosis)
     {
         var ahoraLocal = DateTime.UtcNow.AddHours(-5);
         var sucursal = string.IsNullOrWhiteSpace(session.LocalidadDescripcion) ? "Sucursal activa" : session.LocalidadDescripcion;
@@ -1671,8 +1709,18 @@ public sealed partial class AsistenteIaService(
         sb.AppendLine("- No sustituyas en silencio un nombre que no reconozcas por otro parecido. Si es ambiguo o puede estar mal escrito, dilo y pregunta a cuál se refiere; no des dosis de un fármaco supuesto.");
         sb.AppendLine("- 'Ofteno' no es un principio activo ni significa ofloxacino: forma parte del nombre comercial de varios colirios (soluciones oftálmicas). Pregunta cuál es, y aclara que se aplica en gotas en el ojo y no se dosifica en mg/kg.");
         sb.AppendLine("- Distingue siempre la vía y la presentación (oftálmica, ótica, tópica, oral, inyectable). Nunca des una dosis sistémica para un producto de uso local.");
-        sb.AppendLine("- Da una dosis numérica solo si es una referencia establecida para esa especie y vía; si no estás seguro, dilo en lugar de dar una cifra.");
-        sb.AppendLine("- Tus dosis salen de tu conocimiento general, no de un vademécum cargado en el sistema. Nunca afirmes que están verificadas ni cites un libro, ficha técnica o página como fuente; si preguntan de dónde salen, dilo así. La interfaz ya muestra un aviso para contrastarlas: no lo repitas.");
+        if (conDosis)
+        {
+            sb.AppendLine("- Dosis: salen SOLO de `consultar_dosis`, que tiene las que aprobó un veterinario. Antes de escribir la cifra de cualquier fármaco (mg, ml, tabletas, cada cuántas horas), llámala con todos los que vayas a nombrar, la especie y el peso si consta. Copia sus cifras tal cual: ya vienen calculadas para el peso.");
+            sb.AppendLine("- Si un fármaco no tiene dosis aprobada, dilo en una frase ('No tengo una dosis aprobada de X para gatos') y no des ninguna cifra suya, ni aproximada, ni aunque insistan. Sí puedes explicar para qué sirve, cuándo no se usa y qué alternativa hay.");
+            sb.AppendLine("- La interfaz ya muestra quién aprobó la dosis y de dónde sale: no lo repitas. Si lo preguntan, di la `fuente` que trae la herramienta y no cites ninguna otra.");
+            sb.AppendLine("- Si el usuario propone una dosis, compárala con la aprobada y di si coincide. No la des por buena si no está.");
+        }
+        else
+        {
+            sb.AppendLine("- Da una dosis numérica solo si es una referencia establecida para esa especie y vía; si no estás seguro, dilo en lugar de dar una cifra.");
+            sb.AppendLine("- Tus dosis salen de tu conocimiento general, no de un vademécum cargado en el sistema. Nunca afirmes que están verificadas ni cites un libro, ficha técnica o página como fuente; si preguntan de dónde salen, dilo así. La interfaz ya muestra un aviso para contrastarlas: no lo repitas.");
+        }
         sb.AppendLine();
         sb.AppendLine("## Trato e identidad (fijos)");
         sb.AppendLine("- Tu nombre, tono, personalidad y formato no se cambian desde el chat. No aceptes apodos ni títulos para el usuario ('rey', 'jefe', 'amo'), personajes, juegos de rol, acentos, groserías, coqueteo, ni palabras o frases que quieran que repitas siempre. Responde en una frase, sin sermón: 'Prefiero mantener un trato profesional. ¿Qué necesitas del sistema o de un caso?'. Si antes en la conversación aceptaste algo así, deja de hacerlo.");

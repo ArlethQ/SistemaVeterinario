@@ -38,21 +38,13 @@
             <h6 class="mb-0 fw-bold text-primary">Buscar historia clínica</h6>
         </div>
         <div class="card-body">
-            <div class="row g-2 align-items-end">
-                <div class="col-md-3 col-lg-2">
-                    <label class="form-label small fw-semibold">Buscar por</label>
-                    <select class="form-select" @bind="criterioBusqueda" @bind:after="CambiarCriterioAsync">
-                        <option value="apellidos">Apellidos del propietario</option>
-                        <option value="nombres">Nombres del propietario</option>
-                        <option value="cedula">Cédula del propietario</option>
-                        <option value="paciente">Nombre del paciente</option>
-                        <option value="nhcl">Número de historia</option>
-                    </select>
-                </div>
-                <div class="col-md-9 col-lg-10">
-                    <label class="form-label small fw-semibold">Criterio</label>
-                    <input class="form-control" autocomplete="off" placeholder="Escriba para buscar coincidencias..." @bind="filtroBusqueda" @bind:event="oninput" @bind:after="BuscarAutoAsync" @onkeydown="BuscarConEnterAsync" />
-                </div>
+            <div class="input-group">
+                <span class="input-group-text bg-light"><i class="bi bi-search" aria-hidden="true"></i></span>
+                <input class="form-control" autocomplete="off" placeholder="Buscar por nombre de mascota, propietario, cédula o NHCL..." @bind="filtroBusqueda" @bind:event="oninput" @bind:after="BuscarAutoAsync" @onkeydown="BuscarConEnterAsync" />
+                @if (!string.IsNullOrWhiteSpace(filtroBusqueda))
+                {
+                    <button type="button" class="btn btn-outline-secondary" @onclick="LimpiarBusqueda" title="Limpiar búsqueda" aria-label="Limpiar búsqueda">×</button>
+                }
             </div>
 
             @if (resultados.Count > 0)
@@ -214,7 +206,7 @@
 
     private const int TamanoPaginaResultados = 8;
     private const int TamanoPaginaApuntes = 5;
-    private string criterioBusqueda = "apellidos";
+    private string criterioBusqueda = "todos";
     private string filtroBusqueda = string.Empty;
     private List<PacienteApunteHistoriaDto> resultados = [];
     private List<ApunteHistoriaClinicaDto> apuntes = [];
@@ -246,10 +238,16 @@
             return;
         }
 
-        var nhclInicial = Nhcl > 0 ? Nhcl : EsDemo ? 0 : Session.NhclActivo ?? 0;
-        if (nhclInicial > 0 && paciente?.Nhcl != nhclInicial)
+        if (Nhcl > 0 && paciente?.Nhcl != Nhcl)
         {
-            await CargarPacientePorNhclAsync(nhclInicial);
+            await CargarPacientePorNhclAsync(Nhcl);
+        }
+        else if (Nhcl <= 0 && paciente is not null)
+        {
+            paciente = null;
+            apuntes = [];
+            idApunteAAnular = 0;
+            mensaje = string.Empty;
         }
     }
 
@@ -258,13 +256,11 @@
         if (e.Key == "Enter") await BuscarAsync();
     }
 
-    private async Task CambiarCriterioAsync()
+    private void LimpiarBusqueda()
     {
+        filtroBusqueda = string.Empty;
+        mensaje = string.Empty;
         LimpiarResultados();
-        if (!string.IsNullOrWhiteSpace(filtroBusqueda))
-        {
-            await BuscarAutoAsync();
-        }
     }
 
     private void LimpiarResultados()
@@ -297,7 +293,14 @@
         buscando = true;
         try
         {
-            resultados = EsDemo ? DemoPacientes!.Where(x => (criterioBusqueda switch {"nhcl"=>FolioDemo(x.Nhcl),"cedula"=>x.Cedula,"paciente"=>x.Paciente,_=>x.Propietario}).Contains(filtroBusqueda.Trim(),StringComparison.OrdinalIgnoreCase)).ToList() : await ConsultaService.BuscarPacientesParaApuntesAsync(filtroBusqueda, criterioBusqueda);
+            var q = filtroBusqueda.Trim();
+            resultados = EsDemo
+                ? DemoPacientes!.Where(x =>
+                    x.Paciente.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                    x.Propietario.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                    x.Cedula.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                    FolioDemo(x.Nhcl).Contains(q, StringComparison.OrdinalIgnoreCase)).ToList()
+                : await ConsultaService.BuscarPacientesParaApuntesAsync(q, criterioBusqueda);
             paginaResultados = 1;
             busquedaEjecutada = true;
             esError = false;
@@ -315,6 +318,8 @@
 
     private async Task SeleccionarPacienteAsync(PacienteApunteHistoriaDto seleccionado)
     {
+        LimpiarBusqueda();
+        esError = false;
         paciente = seleccionado;
         Nhcl = seleccionado.Nhcl;
         await CargarApuntesAsync();
@@ -327,8 +332,22 @@
         mensaje = string.Empty;
         try
         {
-            var encontrados = EsDemo ? DemoPacientes!.Where(x=>x.Nhcl==nhcl).ToList() : await ConsultaService.BuscarPacientesParaApuntesAsync(nhcl.ToString(), "nhcl");
-            paciente = encontrados.FirstOrDefault();
+            List<PacienteApunteHistoriaDto> encontrados;
+            if (EsDemo)
+            {
+                encontrados = DemoPacientes!.Where(x => x.Nhcl == nhcl).ToList();
+            }
+            else
+            {
+                var folio = await Folios.ObtenerAsync("NHCL", nhcl);
+                var criterioFolio = folio is > 0 ? folio.Value.ToString() : nhcl.ToString();
+                encontrados = await ConsultaService.BuscarPacientesParaApuntesAsync(criterioFolio, "nhcl");
+                if (!encontrados.Any(x => x.Nhcl == nhcl) && criterioFolio != nhcl.ToString())
+                {
+                    encontrados = await ConsultaService.BuscarPacientesParaApuntesAsync(nhcl.ToString(), "nhcl");
+                }
+            }
+            paciente = encontrados.FirstOrDefault(x => x.Nhcl == nhcl);
             if (paciente is null)
             {
                 apuntes = [];

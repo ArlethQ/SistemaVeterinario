@@ -9,9 +9,20 @@
 <section class="card shadow-sm border-0 mb-3" aria-label="Cola de órdenes">
     <div class="card-header bg-white d-flex flex-wrap gap-2 justify-content-between align-items-center">
         <h5 class="mb-0">@(UnificarConTriaje ? "Cola de órdenes" : Triaje ? "Cola de triaje" : "Cola de consulta") <span class="badge text-bg-secondary">@_ordenes.Count</span></h5>
-        @if(!EsDemo){<button type="button" class="btn btn-sm btn-outline-primary" @onclick="CambiarSonidoAsync" aria-pressed="@(_sonidoActivo ? "true" : "false")">
-            @(_sonidoActivo ? "Silenciar emergencias" : "Activar sonido de emergencias")
-        </button>}
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            @if (!EsDemo)
+            {
+                <select class="form-select form-select-sm" style="width: auto;" aria-label="Rango de fechas" value="@_rangoCola" @onchange="CambiarRangoColaAsync">
+                    <option value="HOY">Hoy</option>
+                    <option value="7D">Últimos 7 días</option>
+                    <option value="30D">Últimos 30 días</option>
+                    <option value="TODAS">Todas</option>
+                </select>
+                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="CambiarSonidoAsync" aria-pressed="@(_sonidoActivo ? "true" : "false")">
+                    @(_sonidoActivo ? "Silenciar emergencias" : "Activar sonido de emergencias")
+                </button>
+            }
+        </div>
     </div>
     @if (_error is not null)
     {
@@ -134,6 +145,19 @@
                 }
             </table>
         </div>
+        @if (TotalPaginasCola > 1)
+        {
+            var inicioCola = ((_paginaCola - 1) * TamanoPaginaCola) + 1;
+            var finCola = Math.Min(_paginaCola * TamanoPaginaCola, _ordenes.Count);
+            <div class="card-footer bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 small">
+                <span class="text-muted">Mostrando @inicioCola–@finCola de @_ordenes.Count</span>
+                <div class="d-flex align-items-center gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(_paginaCola <= 1)" @onclick="() => _paginaCola--">Anterior</button>
+                    <span>Página @_paginaCola de @TotalPaginasCola</span>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@(_paginaCola >= TotalPaginasCola)" @onclick="() => _paginaCola++">Siguiente</button>
+                </div>
+            </div>
+        }
     }
 </section>
 
@@ -199,9 +223,35 @@
     [Parameter] public EventCallback OnColaModificada { get; set; }
     [Parameter] public EventCallback OnReabrirOrdenActual { get; set; }
 
+    private const int TamanoPaginaCola = 8;
     private readonly CancellationTokenSource _cancelacion = new();
     private readonly HashSet<(int Id, DateTime Asignacion)> _vistas = [];
     private List<OrdenAtencionResumenDto> _ordenes = [];
+    private string _rangoCola = "7D";
+    private int _paginaCola = 1;
+    private int DiasAtrasCola => _rangoCola switch
+    {
+        "HOY" => 0,
+        "30D" => 30,
+        "TODAS" => -1,
+        _ => 7
+    };
+    private int TotalPaginasCola => Math.Max(1, (int)Math.Ceiling(_ordenes.Count / (double)TamanoPaginaCola));
+    private List<OrdenAtencionResumenDto> OrdenesPaginaCola
+    {
+        get
+        {
+            var pagina = Math.Clamp(_paginaCola, 1, TotalPaginasCola);
+            return _ordenes
+                .OrderBy(o => UnificarConTriaje ? (EsTriaje(o) ? 1 : 0) : 0)
+                .ThenBy(Prioridad)
+                .ThenBy(FechaCola)
+                .ThenBy(o => o.IdOrden)
+                .Skip((pagina - 1) * TamanoPaginaCola)
+                .Take(TamanoPaginaCola)
+                .ToList();
+        }
+    }
     private bool EsTriaje(OrdenAtencionResumenDto orden) =>
         Triaje || (UnificarConTriaje && orden.FinTriaje is null && orden.InicioConsulta is null);
 
@@ -210,14 +260,23 @@
 
     private IEnumerable<(string? Titulo, List<OrdenAtencionResumenDto> Ordenes)> SeccionesCola()
     {
+        var visibles = OrdenesPaginaCola;
         if (!UnificarConTriaje)
         {
-            yield return (null, _ordenes);
+            yield return (null, visibles);
             yield break;
         }
 
-        yield return ("Consultas", _ordenes.Where(o => !EsTriaje(o)).ToList());
-        yield return ("Triajes", _ordenes.Where(EsTriaje).ToList());
+        yield return ("Consultas", visibles.Where(o => !EsTriaje(o)).ToList());
+        yield return ("Triajes", visibles.Where(EsTriaje).ToList());
+    }
+
+    private async Task CambiarRangoColaAsync(ChangeEventArgs e)
+    {
+        var valor = e.Value?.ToString();
+        _rangoCola = valor is "HOY" or "7D" or "30D" or "TODAS" ? valor : "7D";
+        _paginaCola = 1;
+        if (!EsDemo) await ActualizarAsync(_cancelacion.Token, permitirSonido: false);
     }
     private DateTime _dia;
     private bool _cargada;
@@ -519,7 +578,7 @@
         try
         {
             var dia = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(-5)).Date;
-            var ordenes = await AdmisionService.ObtenerColaClinicaAsync(Triaje);
+            var ordenes = await AdmisionService.ObtenerColaClinicaAsync(Triaje, diasAtras: DiasAtrasCola);
             token.ThrowIfCancellationRequested();
             if (dia != _dia)
             {
@@ -531,6 +590,7 @@
                 hayNuevasEmergencias |= _vistas.Add((orden.IdOrden, orden.FechaAsignacion));
 
             _ordenes = ordenes;
+            if (_paginaCola > TotalPaginasCola) _paginaCola = TotalPaginasCola;
             hayNuevasEmergencias &= _cargada;
             _cargada = true;
             _error = null;

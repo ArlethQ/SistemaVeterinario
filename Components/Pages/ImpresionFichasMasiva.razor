@@ -251,7 +251,7 @@
                             <tr>
                                 <td colspan="8" class="text-center py-4 text-muted">
                                     <i class="bi bi-inbox fs-3 d-block mb-1"></i>
-                                    <span>No se encontraron atenciones registradas para el animal consultado.</span>
+                                    <span>@(_paciente is null ? "Selecciona una mascota para ver sus fichas médicas." : "No se encontraron atenciones registradas para el animal consultado.")</span>
                                 </td>
                             </tr>
                         }
@@ -375,6 +375,7 @@
 
     private int _ordenFiltro;
     private int? _nhclInput;
+    private int _nhclParamAnterior;
     private DateTime? _filtroFechaEspecifica;
 
     // Filtros sobre la tabla de órdenes de la mascota
@@ -471,27 +472,21 @@
             catch { }
         }
 
-        int nhclACargar = NhclParam > 0 ? NhclParam : (Session.NhclActivo ?? 0);
-
-        if (nhclACargar <= 0 && Session.OrdenActiva.HasValue && Session.OrdenActiva.Value > 0)
+        // Desde el menú se abre sin mascota: solo se carga la que llega en la dirección o la que se elija.
+        _nhclParamAnterior = NhclParam;
+        if (NhclParam > 0)
         {
-            var ordActiva = _listaMascotas.FirstOrDefault(x => x.MasNhcl == Session.NhclActivo);
-            if (ordActiva != null) nhclACargar = ordActiva.MasNhcl;
-        }
-        else if (nhclACargar <= 0 && _listaMascotas.Count > 0)
-        {
-            nhclACargar = _listaMascotas[0].MasNhcl;
-        }
-
-        if (nhclACargar > 0)
-        {
-            _nhclInput = nhclACargar;
+            _nhclInput = NhclParam;
             await ConsultarAtencionesAsync();
         }
     }
 
     protected override async Task OnParametersSetAsync()
     {
+        if (!EsDemo && NhclParam <= 0 && _nhclParamAnterior > 0)
+            LimpiarSeleccion();
+        _nhclParamAnterior = NhclParam;
+
         if (NhclParam > 0 && NhclParam != _nhclInput)
         {
             _nhclInput = NhclParam;
@@ -510,6 +505,23 @@
             _filtroFechaEspecifica = null;
             await ConsultarAtencionesAsync();
         }
+        else
+        {
+            LimpiarSeleccion();
+        }
+    }
+
+    private void LimpiarSeleccion()
+    {
+        _nhclInput = 0;
+        _paciente = null;
+        _atenciones = [];
+        _ordenFiltro = 0;
+        _filtroFechaEspecifica = null;
+        _filtroTextoAtenciones = string.Empty;
+        _filtroFechaDesde = null;
+        _filtroFechaHasta = null;
+        _mensaje = string.Empty;
     }
 
     private void OnOrdenFiltroDropdownChanged(ChangeEventArgs e)

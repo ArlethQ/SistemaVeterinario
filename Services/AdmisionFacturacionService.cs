@@ -42,7 +42,7 @@ public interface IAdmisionFacturacionService
     Task<List<CatalogoOperativoDto>> ObtenerCatalogoProcedimientosTriajeAsync(int idOrden, int nhcl, int? idProducto = null);
     Task<bool> AgregarProcedimientoTriajeAsync(int idOrden, int nhcl, int idProducto, int cantidad, string observaciones, bool desdeHistorial, bool desdeSoap);
     Task<List<SelectorClinicoDto>> BuscarMascotasConOrdenesVisiblesAsync(string filtro);
-    Task<List<OrdenAtencionResumenDto>> ObtenerColaClinicaAsync(bool triaje, int? idOrden = null);
+    Task<List<OrdenAtencionResumenDto>> ObtenerColaClinicaAsync(bool triaje, int? idOrden = null, int diasAtras = 7);
     Task<bool> PasarOrdenAEsperaAsync(int idOrden, string origen = "cola");
     Task<bool> CambiarEstadoOrdenAsync(int idOrden, string nuevoEstado, string nuevaEtapa);
     Task<bool> CambiarAsignacionOrdenAsync(int idOrden, int idMedico, int idEspecialidad, int idUsuario);
@@ -132,8 +132,11 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         AND (@Rol <> 2 OR o.ordenAten_idMedico = @UsuarioSesion OR ISNULL(o.ordenAten_esProcedimiento, 0) = 1)))";
     internal const string ResponsableTriaje = """
         (u.user_tipouser_numero = 1
-         OR (u.user_tipouser_numero = 2 AND (o.ordenAten_idMedico = u.user_numero OR ISNULL(o.ordenAten_esProcedimiento, 0) = 1))
+         OR (u.user_tipouser_numero = 2 AND (
+                (ISNULL(o.ordenAten_esProcedimiento, 0) = 0 AND ISNULL(o.ordenAten_triajeMedico, 0) = 1 AND o.ordenAten_idMedico = u.user_numero)
+                OR ISNULL(o.ordenAten_esProcedimiento, 0) = 1))
          OR ((u.user_tipouser_numero = 11 OR UPPER(t.tipuser_descripcion) LIKE '%AUXILIAR%' OR UPPER(t.tipuser_descripcion) LIKE '%ENFERMER%')
+            AND (ISNULL(o.ordenAten_esProcedimiento, 0) = 1 OR ISNULL(o.ordenAten_triajeMedico, 0) = 0)
             AND (ISNULL(o.ordenAten_idEnfermero, 0) = 0 OR o.ordenAten_idEnfermero = u.user_numero)))
         """;
     private const string PermisoEditarCita = @" AND EXISTS (
@@ -2397,7 +2400,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         }) > 0;
     }
 
-    public async Task<List<OrdenAtencionResumenDto>> ObtenerColaClinicaAsync(bool triaje, int? idOrden = null)
+    public async Task<List<OrdenAtencionResumenDto>> ObtenerColaClinicaAsync(bool triaje, int? idOrden = null, int diasAtras = 7)
     {
         if (!_session.IsAuthenticated) return [];
 
@@ -2412,7 +2415,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 FROM vt_ordenAtencion o
                 WHERE ((@IdOrden IS NOT NULL AND o.ordenAten_id = @IdOrden)
                     OR (@IdOrden IS NULL
-                        AND o.ordenAten_fecha >= DATEADD(day, -7, @Hoy)
+                        AND (@DiasAtras < 0 OR o.ordenAten_fecha >= DATEADD(day, -@DiasAtras, @Hoy))
                         AND o.ordenAten_fecha < DATEADD(day, 1, @Hoy)
                         AND ((@LocalidadSesion <= 0 AND NOT (@Rol = 1 AND @Triaje = 1))
                              OR o.ordenAten_idlocalidad = @LocalidadSesion)
@@ -2504,6 +2507,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                             SELECT 1 FROM vt_vitacora v
                             WHERE v.vit_idFechaMod >= @Hoy
                               AND v.vit_detalle = CONCAT('Ficha Médica SOAP guardada Orden #', o.ordenAten_id, ' NHCL #', o.ordenAten_nhcl))))
+                        AND (@IdOrden IS NOT NULL OR @Rol = 2 OR ISNULL(o.ordenAten_esProcedimiento, 0) = 1 OR ISNULL(o.ordenAten_triajeMedico, 0) = 0)
                         AND ((@Rol = 1 AND @IdOrden IS NULL AND o.ordenAten_idlocalidad = @LocalidadSesion)
                             OR EXISTS (SELECT 1 FROM vt_usuarios u
                                 JOIN vt_tipos_usuarios t ON t.tipuser_numero = u.user_tipouser_numero
@@ -2517,6 +2521,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             Hoy = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(-5)).Date,
             Triaje = triaje,
             IdOrden = idOrden,
+            DiasAtras = diasAtras,
             Rol = _session.TipoUser,
             VeTodasSucursales = EsRolSinRestriccionSucursal(_session.TipoUser) ? 1 : 0,
             LocalidadSesion = _session.Localidad,
@@ -3786,7 +3791,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
     {
         int idOrden = orden.IdOrden;
         // La base es remota: cada consulta cuesta un viaje. Las que no dependen entre sí se lanzan a la vez.
-        var itemsOrdenTask = ObtenerItemsParaFacturaOrdenInternoAsync(idOrden, 0, idEmpresaForzada); // 0 = usa la sucursal de la orden
+        var itemsOrdenTask = ObtenerItemsParaFacturaOrdenInternoAsync(idOrden, 0, idEmpresaForzada, incluirEstadias: false); // 0 = usa la sucursal de la orden
         var estadiasTask = CalcularEstadiasAsync();
 
         const string sqlConsumos = """
@@ -4087,8 +4092,8 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                             OR v.vit_detalle LIKE CONCAT('{AltaClinica.BitacoraDefuncion}', o.ordenAten_id, ' (%')),
                         (SELECT MIN(v.vit_idFechaMod) FROM dbo.vt_vitacora v WITH (NOLOCK) WHERE v.vit_detalle = CONCAT('{HospitalizacionService.BitacoraCierreFicha}', o.ordenAten_id)),
                         DATEADD(minute, reloj.Ajuste, (SELECT MAX(fa.fecha_ing) FROM dbo.qvt_formulario_alta fa WITH (NOLOCK) WHERE fa.idOrden = o.ordenAten_id)),
-                        DATEADD(minute, reloj.Ajuste, o.ordenAten_fechaProcesado)) END AS FechaFin,
-                DATEADD(minute, reloj.Ajuste, GETDATE()) AS Ahora
+                        o.ordenAten_fechaProcesado) END AS FechaFin,
+                DATEADD(hour, -5, SYSUTCDATETIME()) AS Ahora
             FROM dbo.vt_ordenAtencion o WITH (NOLOCK)
             CROSS JOIN (SELECT -300 - DATEPART(TZOFFSET, SYSDATETIMEOFFSET()) AS Ajuste) reloj
             OUTER APPLY (
@@ -4153,10 +4158,9 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         var rec = await db.QueryFirstOrDefaultAsync<(DateTime? Inicio, DateTime Fin)>(
             """
             SELECT TOP (1)
-                DATEADD(minute, reloj.Ajuste, o.ordenAten_fechaInicioRecuperacion) AS Inicio,
-                DATEADD(minute, reloj.Ajuste, ISNULL(o.ordenAten_fechaFinRecuperacion, GETDATE())) AS Fin
+                o.ordenAten_fechaInicioRecuperacion AS Inicio,
+                ISNULL(o.ordenAten_fechaFinRecuperacion, DATEADD(hour, -5, SYSUTCDATETIME())) AS Fin
             FROM dbo.vt_ordenAtencion o WITH (NOLOCK)
-            CROSS JOIN (SELECT -300 - DATEPART(TZOFFSET, SYSDATETIMEOFFSET()) AS Ajuste) reloj
             WHERE o.ordenAten_id = @IdOrden;
             """,
             new { IdOrden = idOrden });
@@ -4475,7 +4479,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
     public Task<List<ItemOrdenParaFacturaDto>> ObtenerItemsParaFacturaOrdenAsync(int idOrden, int idLocalidad) =>
         ObtenerItemsParaFacturaOrdenInternoAsync(idOrden, idLocalidad, idEmpresaForzada: null);
 
-    private async Task<List<ItemOrdenParaFacturaDto>> ObtenerItemsParaFacturaOrdenInternoAsync(int idOrden, int idLocalidad, int? idEmpresaForzada)
+    private async Task<List<ItemOrdenParaFacturaDto>> ObtenerItemsParaFacturaOrdenInternoAsync(int idOrden, int idLocalidad, int? idEmpresaForzada, bool incluirEstadias = true)
     {
         if (idOrden <= 0 || (!idEmpresaForzada.HasValue && !_session.IsAuthenticated))
             return [];
@@ -4516,8 +4520,12 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         int idUsuarioCatalogo = 1_000_000 + (idLocalidad > 0 ? idLocalidad : header.IdLocalidad);
         // La base es remota: lo que no depende entre sí se consulta a la vez.
         var cargosTask = ObtenerCargosClinicosOrdenAsync(idOrden, idEmpresaOrden, idUsuarioCatalogo);
-        var estadiaTask = CalcularEstadiaHospitalizacionAsync(_db, idOrden, idEmpresaOrden);
-        var recuperacionTask = CalcularRecuperacionAsync(_db, idOrden, idEmpresaOrden);
+        var estadiaTask = incluirEstadias
+            ? CalcularEstadiaHospitalizacionAsync(_db, idOrden, idEmpresaOrden)
+            : Task.FromResult((Aplica: false, DiasProporcionales: 0m, HorasTotales: 0m, PrecioDia: 0m, FechaInicio: default(DateTime), FechaFin: default(DateTime), EtiquetaDuracion: string.Empty));
+        var recuperacionTask = incluirEstadias
+            ? CalcularRecuperacionAsync(_db, idOrden, idEmpresaOrden)
+            : Task.FromResult((Aplica: false, HorasCobrables: 0m, PrecioHora: 0m, FechaInicio: default(DateTime), FechaFin: default(DateTime), EtiquetaDuracion: string.Empty));
         var folioTask = idEmpresaForzada.HasValue
             ? Task.FromResult(idOrden.ToString())
             : _folios.MostrarAsync("ORDEN", idOrden);
@@ -5131,7 +5139,10 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             if (updates.Count == 0)
                 return false;
 
-            var sql = $"UPDATE vt_ordenAtencion SET {string.Join(", ", updates)} WHERE ordenAten_id = @IdOrden;";
+            var whereNoFacturada = cols.Contains("ordenaten_factura")
+                ? " AND ISNULL(ordenaten_factura, 'N') <> 'S'"
+                : string.Empty;
+            var sql = $"UPDATE vt_ordenAtencion SET {string.Join(", ", updates)} WHERE ordenAten_id = @IdOrden{whereNoFacturada};";
             var rows = await _db.ExecuteAsync(sql, new
             {
                 IdOrden = idOrden,

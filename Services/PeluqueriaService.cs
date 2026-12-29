@@ -52,7 +52,7 @@ public sealed class PeluqueriaService : IPeluqueriaService
     private static readonly HashSet<string> EstadosCitaValidos = new(StringComparer.OrdinalIgnoreCase)
         { "PROGRAMADA", "CONFIRMADA", "EN_ATENCION", "COMPLETADA", "CANCELADA" };
 
-    private static bool _schemaListo;
+    private static volatile bool _schemaListo;
     private static readonly SemaphoreSlim SchemaLock = new(1, 1);
 
     private readonly ISqlDataService _db;
@@ -1064,7 +1064,7 @@ public sealed class PeluqueriaService : IPeluqueriaService
         var txt = (buscar ?? "").Trim().TrimStart('#');
 
         const string sql = """
-            SELECT
+            SELECT TOP (300)
                 o.*,
                 RTRIM(ISNULL(l.loc_descripcion, '')) AS NombreSucursal,
                 RTRIM(ISNULL(ua.user_nombre, 'Sin asignar')) AS ResponsableNombre,
@@ -1086,7 +1086,8 @@ public sealed class PeluqueriaService : IPeluqueriaService
                    OR o.MascotaNombre LIKE CONCAT('%', @Buscar, '%')
                    OR o.ClienteNombre LIKE CONCAT('%', @Buscar, '%')
                    OR ISNULL(o.ClienteIdentificacion, '') LIKE CONCAT('%', @Buscar, '%'))
-            ORDER BY CASE WHEN o.Estado IN ('EN_ESPERA','PREPARANDO','EN_SERVICIO','EN_BANO','EN_CORTE','LISTO_RETIRO') THEN 0 ELSE 1 END, o.FechaCreacion DESC;
+            ORDER BY CASE WHEN o.Estado IN ('EN_ESPERA','PREPARANDO','EN_SERVICIO','EN_BANO','EN_CORTE','LISTO_RETIRO')
+                               OR (o.Facturado = 0 AND o.Estado NOT IN ('CANCELADO','CANCELADA')) THEN 0 ELSE 1 END, o.FechaCreacion DESC;
             """;
         var lista = (await _db.QueryAsync<PeluqueriaOrdenResumenDto>(sql, new { IdEmpresa = idEmp, IdLocalidad = idLocalidad ?? 0, Estado = est, Buscar = txt })).ToList();
         await HidratarOrdenesAsync(lista, incluirEventos: false);
@@ -1203,14 +1204,23 @@ public sealed class PeluqueriaService : IPeluqueriaService
                 FechaActualizacion = DATEADD(hour, -5, SYSUTCDATETIME())
             WHERE IdOrden = @IdOrden AND IdEmpresa = @IdEmpresa;
             """;
-        await _db.ExecuteAsync(sql, new { IdOrden = idOrden, ord.IdEmpresa, Estado = est, IdUsuario = _session.IdUser });
-
         var descargadas = 0;
         var liberadas = 0;
         if (est is "LISTO_RETIRO" or "ENTREGADO")
-            descargadas = await DescargarReservasOrdenAsync(idOrden, ord.IdEmpresa, ord.IdSucursalInventario, ord.FolioTexto, _session.IdUser);
+        {
+            try
+            {
+                descargadas = await DescargarReservasOrdenAsync(idOrden, ord.IdEmpresa, ord.IdSucursalInventario, ord.FolioTexto, _session.IdUser);
+            }
+            catch (InvalidOperationException exStk)
+            {
+                return (false, exStk.Message);
+            }
+        }
         else if (est == "CANCELADO")
             liberadas = await LiberarReservasOrdenAsync(idOrden, ord.IdEmpresa, ord.IdSucursalInventario, ord.FolioTexto, _session.IdUser);
+
+        await _db.ExecuteAsync(sql, new { IdOrden = idOrden, ord.IdEmpresa, Estado = est, IdUsuario = _session.IdUser });
 
         if (ord.IdCita is > 0)
         {
@@ -1414,18 +1424,19 @@ public sealed class PeluqueriaService : IPeluqueriaService
         if (obsVac.Length > 500) obsVac = obsVac[..500];
 
         var idVacuna = await _db.QueryFirstOrDefaultAsync<int>(
-            """
+            $"""
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;
 
             IF @ManejaInv = 1
             BEGIN
                 DECLARE @StkAct DECIMAL(18,4) = NULL, @StkRes DECIMAL(18,4) = 0, @Costo DECIMAL(18,4) = 0;
-                SELECT TOP 1 @StkAct = e.stock_actual, @StkRes = ISNULL(e.stock_reservado, 0), @Costo = ISNULL(e.costo_promedio, 0)
+                DECLARE @StockVencido DECIMAL(18,4) = 0;
+                SELECT TOP 1 @StockVencido = {LotesVencidos.DeExistencia}, @StkAct = e.stock_actual, @StkRes = ISNULL(e.stock_reservado, 0), @Costo = ISNULL(e.costo_promedio, 0)
                 FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
                 WHERE e.codigo_producto = @CodigoProducto AND e.id_empresa = @IdEmpresa AND e.id_sucursal = @IdSucursal;
 
-                IF @StkAct IS NULL OR (@StkAct - @StkRes) < @CantBase
+                IF @StkAct IS NULL OR (@StkAct - @StkRes - @StockVencido) < @CantBase
                 BEGIN
                     ROLLBACK TRANSACTION;
                     SELECT -1;
@@ -1532,17 +1543,18 @@ public sealed class PeluqueriaService : IPeluqueriaService
         var obsPresentacion = porPaq ? $"{req.Cantidad:0.##} paq. = {cantBase:0.##} {prod.UnidadMedida}" : $"{cantBase:0.##} {prod.UnidadMedida}";
 
         var ok = await _db.ExecuteScalarAsync<int>(
-            """
+            $"""
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;
             IF @ManejaInv = 1
             BEGIN
                 DECLARE @StkAct DECIMAL(18,4) = NULL, @StkRes DECIMAL(18,4) = 0, @Costo DECIMAL(18,4) = 0;
-                SELECT TOP 1 @StkAct = e.stock_actual, @StkRes = ISNULL(e.stock_reservado, 0), @Costo = ISNULL(e.costo_promedio, 0)
+                DECLARE @StockVencido DECIMAL(18,4) = 0;
+                SELECT TOP 1 @StockVencido = {LotesVencidos.DeExistencia}, @StkAct = e.stock_actual, @StkRes = ISNULL(e.stock_reservado, 0), @Costo = ISNULL(e.costo_promedio, 0)
                 FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
                 WHERE e.codigo_producto = @CodigoProducto AND e.id_empresa = @IdEmpresa AND e.id_sucursal = @IdSucursal;
 
-                IF @StkAct IS NULL OR (@StkAct - @StkRes) < @CantBase
+                IF @StkAct IS NULL OR (@StkAct - @StkRes - @StockVencido) < @CantBase
                 BEGIN
                     ROLLBACK TRANSACTION;
                     SELECT 0;
@@ -1680,125 +1692,150 @@ public sealed class PeluqueriaService : IPeluqueriaService
 
     private async Task<int> DescargarReservasOrdenAsync(int idOrden, int idEmpresa, int idSucursal, string folioTexto, int idUsuario)
     {
-        var idsPendientes = (await _db.QueryAsync<int>(
-            """
-            SELECT IdDetalle
-            FROM dbo.vt_peluqueria_orden_det WITH (NOLOCK)
-            WHERE IdOrden = @IdOrden
-              AND ManejaInventario = 1
-              AND YaDescargadoInventario = 0
-              AND ISNULL(CantidadReservada, 0) > 0
-            ORDER BY IdDetalle;
-            """,
-            new { IdOrden = idOrden })).ToList();
+        var res = await _db.QueryFirstOrDefaultAsync<(int Ok, int Descargadas, string? Mensaje)>(
+            $"""
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
 
-        var descargadas = 0;
-        foreach (var idDet in idsPendientes)
-        {
-            var res = await _db.ExecuteScalarAsync<int>(
-                """
-                SET XACT_ABORT ON;
-                BEGIN TRANSACTION;
+            DECLARE @IdOrdLock INT = NULL;
+            SELECT TOP 1 @IdOrdLock = IdOrden
+            FROM dbo.vt_peluqueria_orden WITH (UPDLOCK, HOLDLOCK)
+            WHERE IdOrden = @IdOrden AND IdEmpresa = @IdEmpresa;
 
-                DECLARE @CodProd INT = 0, @CantBase DECIMAL(18,4) = 0, @CantRes DECIMAL(18,4) = 0,
-                        @YaDesc BIT = 1, @ManInv BIT = 0, @TipoLinea VARCHAR(20) = '', @Nom NVARCHAR(500) = '';
-                SELECT TOP 1
-                    @CodProd = CodigoProducto,
-                    @CantBase = CantidadBase,
-                    @CantRes = ISNULL(CantidadReservada, 0),
-                    @YaDesc = YaDescargadoInventario,
-                    @ManInv = ManejaInventario,
-                    @TipoLinea = TipoLinea,
-                    @Nom = NombreItem
+            IF @IdOrdLock IS NULL
+            BEGIN
+                ROLLBACK TRANSACTION;
+                SELECT 0 AS Ok, 0 AS Descargadas, CAST(N'Orden de peluquería no encontrada.' AS NVARCHAR(400)) AS Mensaje;
+                RETURN;
+            END
+
+            DECLARE @HoyEc DATE = CAST(DATEADD(hour, -5, SYSUTCDATETIME()) AS DATE);
+            DECLARE @Descargadas INT = 0;
+            DECLARE @IdDet INT, @CodProd INT, @CantBase DECIMAL(18,4), @CantRes DECIMAL(18,4),
+                    @TipoLinea VARCHAR(20), @Nom NVARCHAR(500);
+
+            DECLARE curPelDesc CURSOR LOCAL FAST_FORWARD FOR
+                SELECT IdDetalle, CodigoProducto, CantidadBase, ISNULL(CantidadReservada, 0), TipoLinea, NombreItem
                 FROM dbo.vt_peluqueria_orden_det WITH (UPDLOCK, HOLDLOCK)
-                WHERE IdDetalle = @IdDetalle AND IdOrden = @IdOrden;
+                WHERE IdOrden = @IdOrden
+                  AND ManejaInventario = 1
+                  AND YaDescargadoInventario = 0
+                  AND ISNULL(CantidadReservada, 0) > 0
+                ORDER BY CodigoProducto, IdDetalle;
 
-                IF @CodProd = 0 OR @YaDesc = 1 OR @ManInv = 0 OR @CantRes <= 0
-                BEGIN
-                    ROLLBACK TRANSACTION;
-                    SELECT 0;
-                    RETURN;
-                END
-
+            OPEN curPelDesc;
+            FETCH NEXT FROM curPelDesc INTO @IdDet, @CodProd, @CantBase, @CantRes, @TipoLinea, @Nom;
+            WHILE @@FETCH_STATUS = 0
+            BEGIN
                 DECLARE @StkAct DECIMAL(18,4) = NULL, @StkRes DECIMAL(18,4) = 0, @Costo DECIMAL(18,4) = 0;
-                SELECT TOP 1 @StkAct = e.stock_actual, @StkRes = ISNULL(e.stock_reservado, 0), @Costo = ISNULL(e.costo_promedio, 0)
+                DECLARE @StockVencido DECIMAL(18,4) = 0;
+                SELECT TOP 1 @StockVencido = {LotesVencidos.DeExistencia}, @StkAct = e.stock_actual, @StkRes = ISNULL(e.stock_reservado, 0), @Costo = ISNULL(e.costo_promedio, 0)
                 FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
                 WHERE e.codigo_producto = @CodProd AND e.id_empresa = @IdEmpresa AND e.id_sucursal = @IdSucursal;
 
-                IF @StkAct IS NOT NULL
+                IF @StkAct IS NULL OR (@StkAct - @StockVencido) < @CantBase
                 BEGIN
-                    DECLARE @ResPost DECIMAL(18,4) = CASE WHEN @StkRes <= @CantRes THEN 0 ELSE @StkRes - @CantRes END;
-                    DECLARE @NuevoStk DECIMAL(18,4) = CASE WHEN @StkAct >= @CantBase THEN @StkAct - @CantBase ELSE 0 END;
-
-                    UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
-                    SET stock_reservado = @ResPost,
-                        stock_actual = @NuevoStk,
-                        fecha_actualizacion = SYSUTCDATETIME()
-                    WHERE codigo_producto = @CodProd AND id_empresa = @IdEmpresa AND id_sucursal = @IdSucursal;
-
-                    -- Descontar lotes FIFO si existen
-                    DECLARE @Rest DECIMAL(18,4) = @CantBase, @IdLote BIGINT, @DispLote DECIMAL(18,4), @Tomar DECIMAL(18,4);
-                    WHILE @Rest > 0
-                    BEGIN
-                        SET @IdLote = NULL;
-                        SELECT TOP 1 @IdLote = l.id_lote, @DispLote = l.cantidad_disponible
-                        FROM dbo.ECONTAX_INVENTARIO_LOTE l WITH (UPDLOCK, HOLDLOCK)
-                        WHERE l.codigo_producto = @CodProd AND l.id_empresa = @IdEmpresa AND l.id_sucursal = @IdSucursal AND l.cantidad_disponible > 0
-                        ORDER BY ISNULL(l.fecha_vencimiento, '9999-12-31'), l.fecha_ingreso, l.id_lote;
-                        IF @IdLote IS NULL BREAK;
-                        SET @Tomar = CASE WHEN @DispLote <= @Rest THEN @DispLote ELSE @Rest END;
-                        UPDATE dbo.ECONTAX_INVENTARIO_LOTE SET cantidad_disponible = cantidad_disponible - @Tomar WHERE id_lote = @IdLote;
-                        SET @Rest = @Rest - @Tomar;
-                    END
-
-                    DECLARE @RefTipo VARCHAR(40) = CASE WHEN @TipoLinea = 'APLICACION' THEN 'PELUQUERIA_APLICACION' ELSE 'PELUQUERIA_INSUMO' END;
-                    INSERT INTO dbo.ECONTAX_INVENTARIO_MOVIMIENTO (
-                        codigo_producto, id_empresa, id_sucursal, tipo_movimiento,
-                        cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
-                        metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
-                    ) VALUES (
-                        @CodProd, @IdEmpresa, @IdSucursal, 'SALIDA_CLINICA',
-                        @CantBase, @Costo, ROUND(@CantBase * @Costo, 4), @NuevoStk, ROUND(@NuevoStk * @Costo, 4),
-                        'PROMEDIO', @RefTipo, @FolioTexto, @IdUsuario, SYSUTCDATETIME(),
-                        LEFT('Descarga al finalizar peluquería ' + @FolioTexto + ' · ' + @Nom, 480)
-                    );
+                    CLOSE curPelDesc;
+                    DEALLOCATE curPelDesc;
+                    ROLLBACK TRANSACTION;
+                    SELECT -2 AS Ok, 0 AS Descargadas, CAST(CONCAT(N'Stock insuficiente para descargar ', @Nom, N' (disponible sin lotes vencidos: ', CAST(CASE WHEN ISNULL(@StkAct, 0) > @StockVencido THEN @StkAct - @StockVencido ELSE 0 END AS NVARCHAR(30)), N', requerido: ', CAST(@CantBase AS NVARCHAR(30)), N').') AS NVARCHAR(400)) AS Mensaje;
+                    RETURN;
                 END
+
+                DECLARE @ResPost DECIMAL(18,4) = CASE WHEN @StkRes <= @CantRes THEN 0 ELSE @StkRes - @CantRes END;
+                DECLARE @NuevoStk DECIMAL(18,4) = @StkAct - @CantBase;
+
+                UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
+                SET stock_reservado = @ResPost,
+                    stock_actual = @NuevoStk,
+                    fecha_actualizacion = SYSUTCDATETIME()
+                WHERE codigo_producto = @CodProd AND id_empresa = @IdEmpresa AND id_sucursal = @IdSucursal;
+
+                DECLARE @Rest DECIMAL(18,4) = @CantBase, @IdLote BIGINT, @DispLote DECIMAL(18,4), @Tomar DECIMAL(18,4);
+                WHILE @Rest > 0
+                BEGIN
+                    SET @IdLote = NULL;
+                    SELECT TOP 1 @IdLote = l.id_lote, @DispLote = l.cantidad_disponible
+                    FROM dbo.ECONTAX_INVENTARIO_LOTE l WITH (UPDLOCK, HOLDLOCK)
+                    WHERE l.codigo_producto = @CodProd
+                      AND l.id_empresa = @IdEmpresa
+                      AND l.id_sucursal = @IdSucursal
+                      AND l.cantidad_disponible > 0
+                      AND (l.fecha_vencimiento IS NULL OR l.fecha_vencimiento >= @HoyEc)
+                    ORDER BY ISNULL(l.fecha_vencimiento, '9999-12-31'), l.fecha_ingreso, l.id_lote;
+                    IF @IdLote IS NULL BREAK;
+                    SET @Tomar = CASE WHEN @DispLote <= @Rest THEN @DispLote ELSE @Rest END;
+                    UPDATE dbo.ECONTAX_INVENTARIO_LOTE SET cantidad_disponible = cantidad_disponible - @Tomar WHERE id_lote = @IdLote;
+                    SET @Rest = @Rest - @Tomar;
+                END
+
+                DECLARE @RefTipo VARCHAR(40) = CASE WHEN @TipoLinea = 'APLICACION' THEN 'PELUQUERIA_APLICACION' ELSE 'PELUQUERIA_INSUMO' END;
+                INSERT INTO dbo.ECONTAX_INVENTARIO_MOVIMIENTO (
+                    codigo_producto, id_empresa, id_sucursal, tipo_movimiento,
+                    cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
+                    metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
+                ) VALUES (
+                    @CodProd, @IdEmpresa, @IdSucursal, 'SALIDA_CLINICA',
+                    @CantBase, @Costo, ROUND(@CantBase * @Costo, 4), @NuevoStk, ROUND(@NuevoStk * @Costo, 4),
+                    'PROMEDIO', @RefTipo, @FolioTexto, @IdUsuario, SYSUTCDATETIME(),
+                    LEFT('Descarga al finalizar peluquería ' + @FolioTexto + ' · ' + @Nom, 480)
+                );
 
                 UPDATE dbo.vt_peluqueria_orden_det
                 SET YaDescargadoInventario = 1,
                     CantidadReservada = 0
-                WHERE IdDetalle = @IdDetalle;
+                WHERE IdDetalle = @IdDet;
 
-                COMMIT TRANSACTION;
-                SELECT 1;
-                """,
-                new { IdDetalle = idDet, IdOrden = idOrden, IdEmpresa = idEmpresa, IdSucursal = idSucursal, FolioTexto = folioTexto, IdUsuario = idUsuario });
-            if (res > 0) descargadas++;
-        }
-        return descargadas;
+                SET @Descargadas = @Descargadas + 1;
+                FETCH NEXT FROM curPelDesc INTO @IdDet, @CodProd, @CantBase, @CantRes, @TipoLinea, @Nom;
+            END
+            CLOSE curPelDesc;
+            DEALLOCATE curPelDesc;
+
+            COMMIT TRANSACTION;
+            SELECT 1 AS Ok, @Descargadas AS Descargadas, CAST(NULL AS NVARCHAR(400)) AS Mensaje;
+            """,
+            new { IdOrden = idOrden, IdEmpresa = idEmpresa, IdSucursal = idSucursal, FolioTexto = folioTexto, IdUsuario = idUsuario });
+
+        if (res.Ok == -2)
+            throw new InvalidOperationException(res.Mensaje ?? "Stock insuficiente para descargar insumos de peluquería.");
+
+        return res.Descargadas;
     }
 
     private async Task<int> LiberarReservasOrdenAsync(int idOrden, int idEmpresa, int idSucursal, string folioTexto, int idUsuario)
     {
-        var lineas = (await _db.QueryAsync<(int IdDetalle, int CodigoProducto, decimal CantidadReservada, bool ManejaInventario, int? IdVacuna, string NombreItem)>(
+        return await _db.ExecuteScalarAsync<int>(
             """
-            SELECT IdDetalle, CodigoProducto, ISNULL(CantidadReservada, 0) AS CantidadReservada,
-                   ManejaInventario, IdVacuna, NombreItem
-            FROM dbo.vt_peluqueria_orden_det WITH (NOLOCK)
-            WHERE IdOrden = @IdOrden
-              AND YaDescargadoInventario = 0
-              AND ((ManejaInventario = 1 AND ISNULL(CantidadReservada, 0) > 0) OR (IdVacuna IS NOT NULL AND IdVacuna > 0));
-            """,
-            new { IdOrden = idOrden })).ToList();
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
 
-        var liberadas = 0;
-        foreach (var ln in lineas)
-        {
-            await _db.ExecuteAsync(
-                """
-                SET XACT_ABORT ON;
-                BEGIN TRANSACTION;
+            DECLARE @IdOrdLock INT = NULL;
+            SELECT TOP 1 @IdOrdLock = IdOrden
+            FROM dbo.vt_peluqueria_orden WITH (UPDLOCK, HOLDLOCK)
+            WHERE IdOrden = @IdOrden AND IdEmpresa = @IdEmpresa;
 
+            IF @IdOrdLock IS NULL
+            BEGIN
+                ROLLBACK TRANSACTION;
+                SELECT 0;
+                RETURN;
+            END
+
+            DECLARE @Liberadas INT = 0;
+            DECLARE @IdDet INT, @CodProd INT, @CantRes DECIMAL(18,4), @ManInv BIT, @IdVac INT, @Nom NVARCHAR(500);
+            DECLARE curPelLib CURSOR LOCAL FAST_FORWARD FOR
+                SELECT IdDetalle, CodigoProducto, ISNULL(CantidadReservada, 0), ManejaInventario, IdVacuna, NombreItem
+                FROM dbo.vt_peluqueria_orden_det WITH (UPDLOCK, HOLDLOCK)
+                WHERE IdOrden = @IdOrden
+                  AND YaDescargadoInventario = 0
+                  AND ((ManejaInventario = 1 AND ISNULL(CantidadReservada, 0) > 0) OR (IdVacuna IS NOT NULL AND IdVacuna > 0))
+                ORDER BY CodigoProducto, IdDetalle;
+
+            OPEN curPelLib;
+            FETCH NEXT FROM curPelLib INTO @IdDet, @CodProd, @CantRes, @ManInv, @IdVac, @Nom;
+            WHILE @@FETCH_STATUS = 0
+            BEGIN
                 IF @ManInv = 1 AND @CantRes > 0
                 BEGIN
                     DECLARE @StkAct DECIMAL(18,4) = NULL, @StkRes DECIMAL(18,4) = 0, @Costo DECIMAL(18,4) = 0;
@@ -1824,6 +1861,7 @@ public sealed class PeluqueriaService : IPeluqueriaService
                             LEFT('Orden cancelada peluquería ' + @FolioTexto + ' · reserva liberada · ' + @Nom, 480)
                         );
                     END
+                    SET @Liberadas = @Liberadas + 1;
                 END
 
                 IF @IdVac IS NOT NULL AND @IdVac > 0
@@ -1835,19 +1873,17 @@ public sealed class PeluqueriaService : IPeluqueriaService
 
                 UPDATE dbo.vt_peluqueria_orden_det
                 SET CantidadReservada = 0
-                WHERE IdDetalle = @IdDetalle;
+                WHERE IdDetalle = @IdDet;
 
-                COMMIT TRANSACTION;
-                """,
-                new
-                {
-                    ln.IdDetalle, CodProd = ln.CodigoProducto, CantRes = ln.CantidadReservada,
-                    ManInv = ln.ManejaInventario, IdVac = ln.IdVacuna, Nom = ln.NombreItem,
-                    IdEmpresa = idEmpresa, IdSucursal = idSucursal, FolioTexto = folioTexto, IdUsuario = idUsuario
-                });
-            if (ln.ManejaInventario && ln.CantidadReservada > 0m) liberadas++;
-        }
-        return liberadas;
+                FETCH NEXT FROM curPelLib INTO @IdDet, @CodProd, @CantRes, @ManInv, @IdVac, @Nom;
+            END
+            CLOSE curPelLib;
+            DEALLOCATE curPelLib;
+
+            COMMIT TRANSACTION;
+            SELECT @Liberadas;
+            """,
+            new { IdOrden = idOrden, IdEmpresa = idEmpresa, IdSucursal = idSucursal, FolioTexto = folioTexto, IdUsuario = idUsuario });
     }
 
     public async Task<(bool Exito, string Mensaje, PeluqueriaFotoDto? Foto)> GuardarFotoOrdenAsync(
@@ -1933,13 +1969,15 @@ public sealed class PeluqueriaService : IPeluqueriaService
         if (!_session.IsAuthenticated || _session.EmpresaId is not int idEmp || idOrden <= 0)
             return (false, "Sesión u orden inválida.");
         await EnsureSchemaAsync();
-        var meta = await _db.QueryFirstOrDefaultAsync<(int IdSucursalInventario, long FolioEmpresa)?>(
-            "SELECT TOP (1) IdSucursalInventario, FolioEmpresa FROM dbo.vt_peluqueria_orden WITH (NOLOCK) WHERE IdOrden = @IdOrden AND IdEmpresa = @IdEmpresa;",
+        var meta = await _db.QueryFirstOrDefaultAsync<(int IdSucursalInventario, long FolioEmpresa, bool Facturado, string Estado)?>(
+            "SELECT TOP (1) IdSucursalInventario, FolioEmpresa, CAST(ISNULL(Facturado, 0) AS bit) AS Facturado, RTRIM(ISNULL(Estado, '')) AS Estado FROM dbo.vt_peluqueria_orden WITH (NOLOCK) WHERE IdOrden = @IdOrden AND IdEmpresa = @IdEmpresa;",
             new { IdOrden = idOrden, IdEmpresa = idEmp });
-        if (meta is { } m)
-            await DescargarReservasOrdenAsync(idOrden, idEmp, m.IdSucursalInventario, $"PEL-{m.FolioEmpresa:0000}", idUsuario);
+        if (meta is null)
+            return (false, "Orden de peluquería no encontrada.");
+        if (meta.Value.Facturado || meta.Value.Estado is "CANCELADO" or "CANCELADA")
+            return (false, "La orden de peluquería ya fue facturada o cancelada.");
 
-        await _db.ExecuteAsync(
+        var filas = await _db.ExecuteAsync(
             """
             UPDATE dbo.vt_peluqueria_orden
             SET Facturado = 1,
@@ -1950,14 +1988,41 @@ public sealed class PeluqueriaService : IPeluqueriaService
                 Estado = CASE WHEN Estado IN ('EN_ESPERA','PREPARANDO','EN_SERVICIO','EN_BANO','EN_CORTE','LISTO_RETIRO') THEN 'ENTREGADO' ELSE Estado END,
                 FechaEntrega = CASE WHEN FechaEntrega IS NULL THEN DATEADD(hour, -5, SYSUTCDATETIME()) ELSE FechaEntrega END,
                 FechaActualizacion = DATEADD(hour, -5, SYSUTCDATETIME())
-            WHERE IdOrden = @IdOrden AND IdEmpresa = @IdEmpresa;
+            WHERE IdOrden = @IdOrden AND IdEmpresa = @IdEmpresa AND ISNULL(Facturado, 0) = 0 AND Estado NOT IN ('CANCELADO', 'CANCELADA');
+            """,
+            new { IdOrden = idOrden, IdEmpresa = idEmp, CodFactura = codFactura > 0 ? codFactura : (int?)null, NumeroFactura = numeroFactura ?? "" });
 
+        if (filas <= 0)
+            return (false, "La orden de peluquería ya fue facturada o cancelada por otro usuario.");
+
+        try
+        {
+            await DescargarReservasOrdenAsync(idOrden, idEmp, meta.Value.IdSucursalInventario, $"PEL-{meta.Value.FolioEmpresa:0000}", idUsuario);
+        }
+        catch (Exception exDesc)
+        {
+            _logger?.LogWarning(exDesc, "Orden Peluquería #{IdOrden} marcada facturada, pero falló la descarga de reservas.", idOrden);
+            await _db.ExecuteAsync(
+                """
+                UPDATE dbo.vt_peluqueria_cita
+                SET Estado = 'COMPLETADA',
+                    FechaActualizacion = DATEADD(hour, -5, SYSUTCDATETIME())
+                WHERE IdOrdenGenerada = @IdOrden AND IdEmpresa = @IdEmpresa AND Estado <> 'CANCELADA';
+                """,
+                new { IdOrden = idOrden, IdEmpresa = idEmp });
+            await RegistrarEventoAsync(idOrden, idEmp, "FACTURADA", null, "ENTREGADO", $"Facturada: {numeroFactura} ({nombreUsuario}) · Pendiente revisar inventario: {exDesc.Message}");
+            _notificacionHub?.NotificarCambio(null);
+            return (false, $"Orden marcada como facturada, pero revise la descarga de inventario: {exDesc.Message}");
+        }
+
+        await _db.ExecuteAsync(
+            """
             UPDATE dbo.vt_peluqueria_cita
             SET Estado = 'COMPLETADA',
                 FechaActualizacion = DATEADD(hour, -5, SYSUTCDATETIME())
             WHERE IdOrdenGenerada = @IdOrden AND IdEmpresa = @IdEmpresa AND Estado <> 'CANCELADA';
             """,
-            new { IdOrden = idOrden, IdEmpresa = idEmp, CodFactura = codFactura > 0 ? codFactura : (int?)null, NumeroFactura = numeroFactura ?? "" });
+            new { IdOrden = idOrden, IdEmpresa = idEmp });
         await RegistrarEventoAsync(idOrden, idEmp, "FACTURADA", null, "ENTREGADO", $"Facturada: {numeroFactura} ({nombreUsuario})");
         _notificacionHub?.NotificarCambio(null);
         return (true, "Orden de peluquería marcada como facturada.");
@@ -1986,12 +2051,25 @@ public sealed class PeluqueriaService : IPeluqueriaService
     {
         if (ordenes.Count == 0) return;
         var ids = ordenes.Select(o => o.IdOrden).Distinct().ToList();
-        var dets = (await _db.QueryAsync<PeluqueriaOrdenDetalleDto>(
-            "SELECT * FROM dbo.vt_peluqueria_orden_det WITH (NOLOCK) WHERE IdOrden IN @Ids ORDER BY IdDetalle;", new { Ids = ids }))
-            .GroupBy(x => x.IdOrden).ToDictionary(g => g.Key, g => g.ToList());
-        var fotos = (await _db.QueryAsync<PeluqueriaFotoDto>(
-            "SELECT IdFoto, IdOrden, Etapa, NombreArchivo, Descripcion, FechaSubida FROM dbo.vt_peluqueria_foto WITH (NOLOCK) WHERE IdOrden IN @Ids ORDER BY FechaSubida DESC;", new { Ids = ids }))
-            .ToList();
+        var detsList = new List<PeluqueriaOrdenDetalleDto>();
+        var fotos = new List<PeluqueriaFotoDto>();
+        var evsList = incluirEventos ? new List<PeluqueriaEventoDto>() : null;
+
+        foreach (var chunk in ids.Chunk(500))
+        {
+            var chunkIds = chunk.ToArray();
+            detsList.AddRange(await _db.QueryAsync<PeluqueriaOrdenDetalleDto>(
+                "SELECT * FROM dbo.vt_peluqueria_orden_det WITH (NOLOCK) WHERE IdOrden IN @Ids ORDER BY IdDetalle;", new { Ids = chunkIds }));
+            fotos.AddRange(await _db.QueryAsync<PeluqueriaFotoDto>(
+                "SELECT IdFoto, IdOrden, Etapa, NombreArchivo, Descripcion, FechaSubida FROM dbo.vt_peluqueria_foto WITH (NOLOCK) WHERE IdOrden IN @Ids ORDER BY FechaSubida DESC;", new { Ids = chunkIds }));
+            if (evsList is not null)
+            {
+                evsList.AddRange(await _db.QueryAsync<PeluqueriaEventoDto>(
+                    "SELECT * FROM dbo.vt_peluqueria_evento WITH (NOLOCK) WHERE IdOrden IN @Ids ORDER BY FechaEvento DESC, IdEvento DESC;", new { Ids = chunkIds }));
+            }
+        }
+
+        var dets = detsList.GroupBy(x => x.IdOrden).ToDictionary(g => g.Key, g => g.ToList());
         foreach (var o in ordenes)
         {
             o.Items = dets.TryGetValue(o.IdOrden, out var ld) ? ld : [];
@@ -2001,11 +2079,9 @@ public sealed class PeluqueriaService : IPeluqueriaService
                 return f;
             }).ToList();
         }
-        if (incluirEventos)
+        if (evsList is not null)
         {
-            var evs = (await _db.QueryAsync<PeluqueriaEventoDto>(
-                "SELECT * FROM dbo.vt_peluqueria_evento WITH (NOLOCK) WHERE IdOrden IN @Ids ORDER BY FechaEvento DESC, IdEvento DESC;", new { Ids = ids }))
-                .GroupBy(x => x.IdOrden).ToDictionary(g => g.Key, g => g.ToList());
+            var evs = evsList.GroupBy(x => x.IdOrden).ToDictionary(g => g.Key, g => g.ToList());
             foreach (var o in ordenes)
                 o.Eventos = evs.TryGetValue(o.IdOrden, out var le) ? le : [];
         }

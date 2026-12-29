@@ -344,7 +344,7 @@ public class LaboratorioImagenService : ILaboratorioImagenService
 
         // Replica BajaOrden() de vt_despacholab.aspx.vb
         await _db.ExecuteAsync(
-            "UPDATE vt_ordenAtencion SET ordenaten_etapa = 'Procesado', ordenAten_fechaProcesado = GETDATE() WHERE ordenaten_id = @IdOrden",
+            "UPDATE vt_ordenAtencion SET ordenaten_etapa = 'Procesado', ordenAten_fechaProcesado = DATEADD(hour, -5, SYSUTCDATETIME()) WHERE ordenaten_id = @IdOrden",
             new { IdOrden = idOrden });
 
         await _db.RegistrarBitacoraAsync($"Graba Orden Laboratorio #{idOrden} ({items.Count} pruebas)", idUsuario);
@@ -442,7 +442,7 @@ public class LaboratorioImagenService : ILaboratorioImagenService
         }
 
         await _db.ExecuteAsync(
-            "UPDATE vt_ordenAtencion SET ordenaten_etapa = 'Procesado', ordenAten_fechaProcesado = GETDATE() WHERE ordenaten_id = @IdOrden",
+            "UPDATE vt_ordenAtencion SET ordenaten_etapa = 'Procesado', ordenAten_fechaProcesado = DATEADD(hour, -5, SYSUTCDATETIME()) WHERE ordenaten_id = @IdOrden",
             new { IdOrden = idOrden });
 
         await _db.RegistrarBitacoraAsync($"Graba Orden Imagenología #{idOrden} ({items.Count} estudios)", idUsuario);
@@ -807,8 +807,19 @@ public class LaboratorioImagenService : ILaboratorioImagenService
                 if (dto.SecOrden > 0)
                 {
                     await _db.ExecuteAsync(
-                        "UPDATE vt_labOrdenes SET labO_estado = 'REALIZADO' WHERE sec = @SecOrden AND (@IdOrden <= 0 OR labO_id_orden = @IdOrden)",
-                        new { dto.SecOrden, dto.IdOrden });
+                        """
+                        UPDATE vt_labOrdenes
+                        SET labO_estado = 'REALIZADO'
+                        WHERE sec = @SecOrden
+                          AND labO_nhcl = @Nhcl
+                          AND (@IdOrden <= 0 OR labO_id_orden = @IdOrden)
+                          AND (@IdEmpresa <= 0 OR EXISTS (
+                              SELECT 1 FROM dbo.vt_ordenAtencion o WITH (NOLOCK)
+                              WHERE o.ordenAten_id = labO_id_orden
+                                AND (o.idEmpresa = @IdEmpresa OR EXISTS (SELECT 1 FROM dbo.vt_localidades l WITH (NOLOCK) WHERE l.loc_id = o.ordenAten_idlocalidad AND l.idEmpresa = @IdEmpresa))
+                          ))
+                        """,
+                        new { dto.SecOrden, dto.Nhcl, dto.IdOrden, IdEmpresa = _session.EmpresaId ?? 0 });
                 }
             }
             else
@@ -839,8 +850,19 @@ public class LaboratorioImagenService : ILaboratorioImagenService
                 if (dto.SecOrden > 0 && (dto.TipoInforme == "Imagen" || dto.TipoInforme == "Ecografia"))
                 {
                     await _db.ExecuteAsync(
-                        "UPDATE vt_rxOrdenes SET rxO_estado = 'REALIZADO' WHERE sec = @SecOrden AND (@IdOrden <= 0 OR rxO_id_orden = @IdOrden)",
-                        new { dto.SecOrden, dto.IdOrden });
+                        """
+                        UPDATE vt_rxOrdenes
+                        SET rxO_estado = 'REALIZADO'
+                        WHERE sec = @SecOrden
+                          AND rxO_nhcl = @Nhcl
+                          AND (@IdOrden <= 0 OR rxO_id_orden = @IdOrden)
+                          AND (@IdEmpresa <= 0 OR EXISTS (
+                              SELECT 1 FROM dbo.vt_ordenAtencion o WITH (NOLOCK)
+                              WHERE o.ordenAten_id = rxO_id_orden
+                                AND (o.idEmpresa = @IdEmpresa OR EXISTS (SELECT 1 FROM dbo.vt_localidades l WITH (NOLOCK) WHERE l.loc_id = o.ordenAten_idlocalidad AND l.idEmpresa = @IdEmpresa))
+                          ))
+                        """,
+                        new { dto.SecOrden, dto.Nhcl, dto.IdOrden, IdEmpresa = _session.EmpresaId ?? 0 });
                 }
             }
 

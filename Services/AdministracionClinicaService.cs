@@ -1362,7 +1362,7 @@ public sealed class AdministracionClinicaService : IAdministracionClinicaService
     public async Task<bool> MarcarDespachoProcesadoAsync(int idOrden) =>
         await _db.ExecuteAsync($"""
             UPDATE dbo.vt_ordenAtencion
-            SET ordenAten_etapa = 'Procesado', ordenAten_fechaProcesado = GETDATE()
+            SET ordenAten_etapa = 'Procesado', ordenAten_fechaProcesado = DATEADD(hour, -5, SYSUTCDATETIME())
             WHERE ordenAten_id = @IdOrden AND ordenAten_id IN ({AlcanceEmpresaClinica.Ordenes})
             """, new { IdOrden = idOrden, UsuarioEmpresa = _session.IdUser }) > 0;
 

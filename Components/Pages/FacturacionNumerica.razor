@@ -2455,6 +2455,7 @@
     [SupplyParameterFromQuery(Name = "petshopPedidoId")] public int? PetshopPedidoIdFactura { get; set; }
     [SupplyParameterFromQuery(Name = "peluqueriaOrdenId")] public int? PeluqueriaOrdenIdFactura { get; set; }
     private string modoOrigenOrdenFactura = "CLINICA";
+    private string? _requestIdEmisionActual;
     private string textoBusquedaPeluqueriaFactura = "";
     private string? mensajePeluqueriaFactura;
     private List<PeluqueriaOrdenResumenDto> ordenesPeluqueriaFactura = [];
@@ -3478,9 +3479,12 @@
 
     private async Task SeleccionarOrdenFacturaAsync(OrdenProformaResumenDto orden)
     {
-        QuitarOrdenFactura();
+        LimpiarTodosLosOrigenesFactura();
+        LimpiarPropietarioFactura();
         if (orden.PendienteAlta)
         {
+            AsegurarFilaVaciaDetalle();
+            CalcularTotalesFactura();
             mensajeOrdenFactura = await MensajeSinAltaAsync(orden);
             return;
         }
@@ -3562,6 +3566,16 @@
 
     private async Task CambiarModoOrigenFactura(string modo)
     {
+        if (!string.Equals(modoOrigenOrdenFactura, modo, StringComparison.Ordinal) &&
+            (ordenFactura is not null || pedidoPetshopFactura is not null || ordenPeluqueriaFactura is not null))
+        {
+            LimpiarTodosLosOrigenesFactura();
+            LimpiarPropietarioFactura();
+            LimpiarClienteFacturaParaNuevaBusqueda();
+            AsegurarFilaVaciaDetalle();
+            CalcularTotalesFactura();
+        }
+
         modoOrigenOrdenFactura = modo;
         if (modo == "PETSHOP")
         {
@@ -3610,10 +3624,8 @@
         cargandoOrdenPeluqueria = true;
         try
         {
-            ordenFactura = null;
-            pedidoPetshopFactura = null;
-            recetaOrdenFactura = null;
-            RemoverItemsOrigenOrden();
+            LimpiarTodosLosOrigenesFactura();
+            LimpiarClienteFacturaParaNuevaBusqueda();
             detallesDto.RemoveAll(EsDetalleFacturaVacio);
 
             ordenPeluqueriaFactura = ord;
@@ -3685,7 +3697,9 @@
         ordenPeluqueriaFactura = null;
         textoBusquedaPeluqueriaFactura = "";
         mensajePeluqueriaFactura = null;
+        _requestIdEmisionActual = null;
         RemoverItemsOrigenOrden();
+        LimpiarClienteFacturaParaNuevaBusqueda();
         AsegurarFilaVaciaDetalle();
         CalcularTotalesFactura();
     }
@@ -3723,9 +3737,8 @@
         cargandoPedidoPetshop = true;
         try
         {
-            ordenFactura = null;
-            recetaOrdenFactura = null;
-            RemoverItemsOrigenOrden();
+            LimpiarTodosLosOrigenesFactura();
+            LimpiarClienteFacturaParaNuevaBusqueda();
             detallesDto.RemoveAll(EsDetalleFacturaVacio);
 
             pedidoPetshopFactura = ped;
@@ -3829,17 +3842,7 @@
         finally { cargandoPedidoPetshop = false; }
     }
 
-    private void QuitarPedidoPetshopFactura()
-    {
-        pedidoPetshopFactura = null;
-        textoBusquedaPetshopFactura = "";
-        mensajePetshopFactura = null;
-        RemoverItemsOrigenOrden();
-        AsegurarFilaVaciaDetalle();
-        CalcularTotalesFactura();
-    }
-
-    private void QuitarOrdenFactura()
+    private void LimpiarTodosLosOrigenesFactura(bool recargarColaClinica = false)
     {
         revisionBusquedaOrdenFactura++;
         ordenesFactura = [];
@@ -3847,13 +3850,45 @@
         recetaOrdenModificadaEnPanel = false;
         mensajeRecetaOrdenFactura = null;
         cacheFiscalFarmaciaOrden.Clear();
-        RemoverItemsOrigenOrden();
-        LimpiarPropietarioFactura();
         ordenFactura = null;
         _mostrarModalCitaOrden = false;
         _citaAgendadaOrden = null;
         mensajeOrdenFactura = null;
         textoBusquedaOrdenFactura = "";
+
+        pedidoPetshopFactura = null;
+        pedidosPetshopFactura = [];
+        textoBusquedaPetshopFactura = "";
+        mensajePetshopFactura = null;
+
+        ordenPeluqueriaFactura = null;
+        ordenesPeluqueriaFactura = [];
+        textoBusquedaPeluqueriaFactura = "";
+        mensajePeluqueriaFactura = null;
+
+        _requestIdEmisionActual = null;
+        RemoverItemsOrigenOrden();
+
+        if (recargarColaClinica && PuedeBuscarOrdenesFactura)
+            _ = CargarOrdenesPendientesColaFacturaAsync();
+    }
+
+    private void QuitarPedidoPetshopFactura()
+    {
+        pedidoPetshopFactura = null;
+        textoBusquedaPetshopFactura = "";
+        mensajePetshopFactura = null;
+        _requestIdEmisionActual = null;
+        RemoverItemsOrigenOrden();
+        LimpiarClienteFacturaParaNuevaBusqueda();
+        AsegurarFilaVaciaDetalle();
+        CalcularTotalesFactura();
+    }
+
+    private void QuitarOrdenFactura()
+    {
+        LimpiarTodosLosOrigenesFactura(recargarColaClinica: false);
+        LimpiarPropietarioFactura();
         AsegurarFilaVaciaDetalle();
         CalcularTotalesFactura();
         if (PuedeBuscarOrdenesFactura)
@@ -7195,6 +7230,7 @@
         var serieActual = serieConfirmadaRaw ?? factura.Serie;
 
         InicializarModelos();
+        LimpiarTodosLosOrigenesFactura();
 
         cliente.Usuario = currentUserId;
         cliente.Estado = true;
@@ -7919,6 +7955,18 @@
                     return;
                 }
             }
+            if (ordenPeluqueriaFactura is { } ordPelSel)
+            {
+                var ordPelVigente = await PeluqueriaSvc.ObtenerOrdenPorIdAsync(ordPelSel.IdOrden);
+                if (ordPelVigente is null || ordPelVigente.Facturado || ordPelVigente.Estado is "CANCELADO" or "CANCELADA")
+                {
+                    mostrarPantallaCargaEmision = false;
+                    await InvokeAsync(StateHasChanged);
+                    await AlertService.CloseAsync();
+                    await AlertService.ShowErrorAsync("La orden de Peluquería seleccionada ya fue facturada o cancelada.");
+                    return;
+                }
+            }
             if (ordenFactura is { } ordenClinica)
             {
                 var pendiente = await AdmisionFacturacion.ValidarCierreParaFacturarAsync(ordenClinica);
@@ -7970,12 +8018,15 @@
                 ventaPorPaqueteDetalleManual.TryGetValue(d, out var porPaquete) &&
                 !porPaquete;
 
+            _requestIdEmisionActual ??= Guid.NewGuid().ToString("N");
+
             var exito = await FacturacionService.GuardarFacturaCompletaAsync(
                 currentUserId,
                 factura,
                 cliente,
                 detallesParaGuardar,
                 correosFactura,
+                requestId: _requestIdEmisionActual,
                 idOrdenVeterinaria: ordenFactura?.IdOrden,
                 detallesSinSalidaInventario: detallesParaGuardar.Where((_, index) => SinSalidaDirectaEnFactura(detallesFacturables[index])).ToHashSet(),
                 detallesPorUnidadBase: detallesParaGuardar.Where((_, index) => EsDetalleManualEnUnidadBase(detallesFacturables[index])).ToHashSet());
@@ -7990,6 +8041,7 @@
                 return;
             }
 
+            _requestIdEmisionActual = null;
             facturaGuardada = true;
             ultimaFacturaCobroId = factura.Codfactura;
             ultimaFacturaCobroClienteId = factura.Codclientes ?? cliente.Codcliente;
@@ -8042,7 +8094,12 @@
                         advertenciaLiquidacion = $"No se descargó inventario de Farmacia: {msgLiq}";
                     }
 
-                    await AdmisionFacturacion.MarcarOrdenFacturadaAsync(ordenFacturada.IdOrden, numeroFacturaVisual);
+                    var okMarcarOrden = await AdmisionFacturacion.MarcarOrdenFacturadaAsync(ordenFacturada.IdOrden, numeroFacturaVisual);
+                    if (!okMarcarOrden)
+                    {
+                        LoggerOrdenFactura.LogWarning("No se pudo marcar como facturada la orden #{IdOrden} (puede haber sido facturada previamente).", ordenFacturada.IdOrden);
+                        advertenciaLiquidacion ??= "La orden ya figuraba como facturada o no se pudo actualizar su estado.";
+                    }
                 }
                 catch (Exception exLiq)
                 {
@@ -8050,7 +8107,7 @@
                     advertenciaLiquidacion = $"Hubo un error al descargar inventario de Farmacia: {exLiq.Message}";
                 }
             }
-            if (pedidoPetshopFactura is { } pedFacturado)
+            else if (pedidoPetshopFactura is { } pedFacturado)
             {
                 try
                 {
@@ -8079,22 +8136,29 @@
                     advertenciaLiquidacion = $"Error al descargar inventario del pedido Petshop: {exPet.Message}";
                 }
             }
-            if (ordenPeluqueriaFactura is { } ordPelFacturada)
+            else if (ordenPeluqueriaFactura is { } ordPelFacturada)
             {
                 try
                 {
                     var numeroFacturaVisualPel = $"{serieVisual}-{factura.Numfactura}";
                     var usuarioLiqPel = Session.IdUser > 0 ? Session.IdUser : 1;
-                    await PeluqueriaSvc.MarcarOrdenFacturadaAsync(
+                    var (exitoPel, msgPel) = await PeluqueriaSvc.MarcarOrdenFacturadaAsync(
                         ordPelFacturada.IdOrden,
                         factura.Codfactura,
                         numeroFacturaVisualPel,
                         usuarioLiqPel,
                         Session.NombreUsuario);
+
+                    if (!exitoPel)
+                    {
+                        LoggerOrdenFactura.LogWarning("No se pudo marcar facturada orden de Peluquería #{IdOrden}: {Mensaje}", ordPelFacturada.IdOrden, msgPel);
+                        advertenciaLiquidacion = $"No se pudo cerrar la orden de Peluquería: {msgPel}";
+                    }
                 }
                 catch (Exception exPel)
                 {
                     LoggerOrdenFactura.LogWarning(exPel, "Error marcando facturada orden de Peluquería #{IdOrden}.", ordPelFacturada.IdOrden);
+                    advertenciaLiquidacion = $"Error al cerrar la orden de Peluquería: {exPel.Message}";
                 }
             }
             var mensajeResultado = "";
@@ -8327,7 +8391,23 @@
 
     private async Task CargarEstadoEmisionAsync()
     {
-        emisionEstado = await EmisionControlService.ObtenerEstadoAsync(currentUserId);
+        try
+        {
+            emisionEstado = await EmisionControlService.ObtenerEstadoAsync(currentUserId);
+        }
+        catch (Microsoft.Data.SqlClient.SqlException ex)
+        {
+            LoggerOrdenFactura.LogWarning(ex, "Corte transitorio al consultar estado de emisión; reintentando una vez.");
+            try
+            {
+                await Task.Delay(250);
+                emisionEstado = await EmisionControlService.ObtenerEstadoAsync(currentUserId);
+            }
+            catch (Microsoft.Data.SqlClient.SqlException ex2)
+            {
+                LoggerOrdenFactura.LogWarning(ex2, "No se pudo consultar estado de emisión tras reintento.");
+            }
+        }
     }
 
     private async Task RefrescarEstadoEmisionDespuesDeGuardadoAsync()

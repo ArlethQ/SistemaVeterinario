@@ -94,7 +94,14 @@
             @foreach (var msg in _mensajes)
             {
                 <div class="ia-msg @msg.Rol @(msg.EsError ? "error" : "")">
-                    @if (msg.Rol == "assistant" && !msg.EsError && AsistenteIaService.ContieneDosis(msg.Contenido))
+                    @if (!string.IsNullOrWhiteSpace(msg.DosisAprobada))
+                    {
+                        <div class="ia-aviso-dosis aprobada" role="note">
+                            <i class="bi bi-patch-check-fill" aria-hidden="true"></i>
+                            <span><strong>Dosis aprobada</strong> @msg.DosisAprobada</span>
+                        </div>
+                    }
+                    else if (msg.Rol == "assistant" && !msg.EsError && AsistenteIaService.ContieneDosis(msg.Contenido))
                     {
                         <div class="ia-aviso-dosis" role="note">
                             <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
@@ -489,6 +496,7 @@
                 Contenido = respuesta.Exito ? respuesta.Respuesta : (respuesta.MensajeError ?? "No se pudo completar la consulta."),
                 Enlaces = respuesta.Enlaces,
                 AccionPendiente = respuesta.AccionPendiente,
+                DosisAprobada = respuesta.DosisAprobada,
                 EsError = !respuesta.Exito,
                 FechaCreacion = DateTime.UtcNow
             };

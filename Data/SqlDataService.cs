@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Data;
 using System.Security.Cryptography;
 using System.Text;
@@ -37,7 +38,9 @@ public class SqlDataService : ISqlDataService
 
         var builder = new SqlConnectionStringBuilder(rawConn)
         {
-            ConnectTimeout = 15
+            ConnectTimeout = 15,
+            ConnectRetryCount = 3,
+            ConnectRetryInterval = 2
         };
         _connectionString = builder.ConnectionString;
         _logger = logger;
@@ -323,20 +326,44 @@ public class SqlDataService : ISqlDataService
         }
     }
 
-    private async Task<T> ExecuteWithDeadlockRetryAsync<T>(Func<Task<T>> operation)
+    private static bool EsErrorTransporteTransitorio(SqlException ex) =>
+        ex.Number is -1 or 19 or 64 or 233 or 10053 or 10054
+        || ex.Message.Contains("Physical connection is not usable", StringComparison.OrdinalIgnoreCase);
+
+    // Si la conexión se corta no se sabe si el servidor alcanzó a confirmar, así que solo se repiten las lecturas.
+    // Llenar tablas temporales o variables de tabla (#x, @x) no cuenta como escritura.
+    private static readonly Regex SqlEscribe = new(
+        @"\b(UPDATE|DELETE|MERGE|EXEC|EXECUTE|TRUNCATE|ALTER|CREATE|DROP)\b|\bINSERT\s+(?!INTO\b)[^@#\s]|\bINTO\s+[^@#\s]",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    private async Task<T> ExecuteWithDeadlockRetryAsync<T>(Func<Task<T>> operation, string? sqlLectura = null)
     {
-        const int maxRetries = 3;
+        const int maxRetriesDeadlock = 3;
+        const int maxRetriesTransporte = 2;
+        int transportAttempts = 0;
         for (int attempt = 0; ; attempt++)
         {
             try
             {
                 return await operation();
             }
-            catch (SqlException ex) when (ex.Number == 1205 && attempt < maxRetries)
+            catch (SqlException ex) when (ex.Number == 1205 && attempt < maxRetriesDeadlock)
             {
                 int delayMs = (attempt + 1) * 75 + Random.Shared.Next(15, 60);
-                _logger.LogWarning(ex, "Deadlock SQL (1205) detectado; reintentando operación ({Attempt}/{MaxRetries}) en {DelayMs} ms.", attempt + 1, maxRetries, delayMs);
+                _logger.LogWarning(ex, "Deadlock SQL (1205) detectado; reintentando operación ({Attempt}/{MaxRetries}) en {DelayMs} ms.", attempt + 1, maxRetriesDeadlock, delayMs);
                 await Task.Delay(delayMs);
+            }
+            catch (SqlException ex) when (sqlLectura is not null && transportAttempts < maxRetriesTransporte && EsErrorTransporteTransitorio(ex) && !SqlEscribe.IsMatch(sqlLectura))
+            {
+                transportAttempts++;
+                _logger.LogWarning(ex, "Error transitorio de transporte SQL ({Number}); limpiando pool y reintentando lectura ({Attempt}/{MaxRetries}).", ex.Number, transportAttempts, maxRetriesTransporte);
+                try
+                {
+                    using var tempConn = new SqlConnection(_connectionString);
+                    SqlConnection.ClearPool(tempConn);
+                }
+                catch { }
+                await Task.Delay(150);
             }
         }
     }
@@ -347,7 +374,7 @@ public class SqlDataService : ISqlDataService
         {
             await using var connection = await OpenConnectionAsync();
             return await connection.QueryAsync<T>(sql, parameters, commandTimeout: 30);
-        });
+        }, sqlLectura: sql);
     }
 
     public async Task<T?> QueryFirstOrDefaultAsync<T>(string sql, object? parameters = null)
@@ -356,7 +383,7 @@ public class SqlDataService : ISqlDataService
         {
             await using var connection = await OpenConnectionAsync();
             return await connection.QueryFirstOrDefaultAsync<T>(sql, parameters, commandTimeout: 30);
-        });
+        }, sqlLectura: sql);
     }
 
     public async Task<T?> ExecuteScalarAsync<T>(string sql, object? parameters = null)
@@ -426,12 +453,13 @@ public class SqlDataService : ISqlDataService
             await using var cmd = new SqlCommand(sql, connection) { CommandTimeout = 15 };
             if (parameters is { Length: > 0 })
             {
-                cmd.Parameters.AddRange(parameters);
+                // Copias: un parámetro no puede pertenecer a dos comandos y aquí puede haber reintento.
+                cmd.Parameters.AddRange(parameters.Select(p => (SqlParameter)((ICloneable)p).Clone()).ToArray());
             }
             await using var reader = await cmd.ExecuteReaderAsync();
             dt.Load(reader);
             return dt;
-        });
+        }, sqlLectura: sql);
     }
 
     public async Task<int> RegistrarBitacoraAsync(string detalle, int idUser, string ip = "127.0.0.1", string hostname = "BlazorClient", int? idLocalidad = null)

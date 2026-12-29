@@ -204,7 +204,7 @@ END
 - [x] **Paso 3.1:** Botón contextual *"Analizar expediente abierto"* con resumen de historial del paciente (`resumir_historial_paciente`, `AsistenteIaExpedienteService`; solo lectura, exige `consulta/historial` o `consulta/fichamedica`). Implementado y compilado; pendiente de probar en la app.
 - [ ] **Paso 3.2:** Borrador asistido de recomendaciones de alta / epicrisis (`preparar_borrador_alta`; solo lectura, con botón para copiar y sin insertar ni guardar en la epicrisis). Implementado y compilado; pendiente de probar en la app.
 - [ ] **Paso 3.3:** Consumo por empresa y saldo estimado: hecho en `/administracion/consumo-ia` (requiere `scripts/sql/011-consumo-ia.sql`). Falta la activación por plan de suscripción.
-- [ ] **Paso 3.4 (en espera del PDF):** Tabla de dosis aprobadas por una veterinaria, con fuente y página. El asistente solo daría dosis de esa tabla; si el fármaco no está, no responde con cifras.
+- [ ] **Paso 3.4 (falta la aprobación del veterinario):** Tabla de dosis con su fuente (`scripts/sql/012-dosis-medicamentos.sql`: 583 dosis de 143 medicamentos para perros y gatos, de fichas oficiales y del libro de Plumb). Todas entran PENDIENTES. Falta ejecutar el script, que el veterinario revise el Excel y cargar sus respuestas por `Codigo`.
 
 ### Reglas de conversación (revisión del 2026-12-24)
 - **Errores de OpenAI:** nada técnico llega al chat. Clave, créditos o dirección mal configurados muestran `OpenAiClientService.NoDisponible` y la causa va al registro del servidor. Al reabrir la ventana ese aviso ya no aparece.
@@ -214,7 +214,8 @@ END
 - **Precios:** siempre salen de una consulta. Si la IA escribe uno que no está en los datos ni en la conversación, no se muestra y se la obliga a buscarlo.
 - **Revisión de la respuesta** (`AsistenteIaService.Revision.cs`): antes de mostrarla se comprueba que nombre al paciente correcto, que no le atribuya signos que no constan y que no niegue un fármaco sin motivo. Si algo falla, la IA la reescribe una vez.
 - **Fármacos:** si lo registrado contraindica un antiinflamatorio (vómito, gastritis, daño renal, corticoides…), el servidor se lo señala a la IA para que mire la fecha y decida.
-- **Dosis:** las cifras las da el modelo y pueden estar mal: meloxicam en perros sale a veces a la mitad (0.1 y luego 0.05 mg/kg; la ficha indica 0.2 y luego 0.1). Se corrige con el paso 3.4.
+- **Dosis, mientras no haya ninguna aprobada:** las cifras las da el modelo y pueden estar mal: meloxicam en perros sale a veces a la mitad (0.1 y luego 0.05 mg/kg; la ficha indica 0.2 y luego 0.1). Llevan el aviso «Dosis no verificada».
+- **Dosis, desde que haya una aprobada:** solo se dan las de la tabla, y de un medicamento sin aprobar no se da ninguna cifra; por eso conviene aprobar de una vez todo el grupo de prioridad 1. Las preguntas sencillas las contesta el código sin llamar a la IA. En las demás, la IA tiene que usar `consultar_dosis` y se comprueba cada cifra antes de mostrarla (`AsistenteIaService.Dosis.cs`); si insiste en otra, se quita. El aviso verde dice quién la aprobó y de dónde sale. Un cambio en la tabla tarda hasta 5 minutos en verse.
 
 ---
 

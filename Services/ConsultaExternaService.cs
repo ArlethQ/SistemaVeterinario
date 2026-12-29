@@ -1155,15 +1155,13 @@ public class ConsultaExternaService : IConsultaExternaService
                     CAST(ISNULL(inv.StockLibre, 0) AS DECIMAL(18,4)) AS StockLibre,
                     CAST(CASE WHEN ISNULL(p.FACTOR_CONVERSION_INVENTARIO, 1) > 0 THEN ISNULL(p.FACTOR_CONVERSION_INVENTARIO, 1) ELSE 1 END AS DECIMAL(18,4)) AS Factor,
                     ISNULL(NULLIF(LTRIM(RTRIM(p.UNIDAD_MEDIDA)), ''), 'UNIDAD') AS Unidad
-                FROM VeterinariaFacturacion.dbo.PRODUCTO p WITH (NOLOCK)
+                FROM dbo.PRODUCTO p WITH (NOLOCK)
                 OUTER APPLY (
-                    SELECT SUM(CASE WHEN ISNULL(e.stock_actual, 0) - ISNULL(e.stock_reservado, 0) > 0
-                                    THEN ISNULL(e.stock_actual, 0) - ISNULL(e.stock_reservado, 0)
-                                    ELSE 0 END) AS StockLibre
-                    FROM VeterinariaFacturacion.dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (NOLOCK)
+                    SELECT TOP 1 ISNULL(e.stock_actual, 0) - ISNULL(e.stock_reservado, 0) - {LotesVencidos.DeExistencia} AS StockLibre
+                    FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (NOLOCK)
                     WHERE e.codigo_producto = p.CODIGO
                       AND e.id_empresa = p.IDEMPRESA
-                      AND e.id_sucursal = ISNULL(NULLIF((SELECT TOP 1 s.idSucursal FROM dbo.SUCURSAL s WHERE s.idEmpresa = p.IDEMPRESA AND s.estado = 1 AND s.loc_id = @IdLocalidad), 0), @IdLocalidad)
+                      AND e.id_sucursal = ISNULL(NULLIF((SELECT TOP 1 l.idSucursal FROM dbo.vt_localidades l WHERE l.loc_id = @IdLocalidad), 0), @IdLocalidad)
                 ) inv
                 WHERE p.CODIGO = @IdProducto
                   AND p.IDEMPRESA IN ({AlcanceEmpresaClinica.Empresa});",
@@ -1175,7 +1173,7 @@ public class ConsultaExternaService : IConsultaExternaService
                 if (prodStock.StockLibre < requerido)
                 {
                     throw new InvalidOperationException(
-                        $"No hay stock disponible de '{prodStock.Nombre}' en esta sucursal (disponible: {prodStock.StockLibre:0.##} {prodStock.Unidad}).");
+                        $"No hay stock vigente de '{prodStock.Nombre}' en esta sucursal (disponible sin contar lotes vencidos: {Math.Max(prodStock.StockLibre, 0m):0.##} {prodStock.Unidad}).");
                 }
             }
         }
@@ -1223,7 +1221,8 @@ public class ConsultaExternaService : IConsultaExternaService
                     DECLARE @CostoProm DECIMAL(18,4) = 0;
                     DECLARE @ExisteInv BIT = 0;
 
-                    SELECT TOP 1
+                    DECLARE @StockVencido DECIMAL(18,4) = 0;
+                    SELECT TOP 1 @StockVencido = {LotesVencidos.DeExistencia},
                         @ExisteInv = 1,
                         @StockActual = CAST(ISNULL(e.stock_actual, 0) AS DECIMAL(18,4)),
                         @StockReservado = CAST(ISNULL(e.stock_reservado, 0) AS DECIMAL(18,4)),
@@ -1233,7 +1232,7 @@ public class ConsultaExternaService : IConsultaExternaService
                       AND e.id_empresa = @IdEmpresa
                       AND e.id_sucursal = @SucursalInv;
 
-                    IF @ExisteInv = 0 OR (@StockActual - @StockReservado) < @Requerido
+                    IF @ExisteInv = 0 OR (@StockActual - @StockReservado - @StockVencido) < @Requerido
                     BEGIN
                         ROLLBACK TRANSACTION;
                         SELECT -1;
@@ -1247,6 +1246,35 @@ public class ConsultaExternaService : IConsultaExternaService
                     WHERE codigo_producto = @IdProducto
                       AND id_empresa = @IdEmpresa
                       AND id_sucursal = @SucursalInv;
+
+                    DECLARE @VacLotes TABLE (IdLote BIGINT NOT NULL, Cantidad DECIMAL(18,4) NOT NULL);
+                    DECLARE @RestanteLote DECIMAL(18,4) = @Requerido;
+                    DECLARE @IdLote BIGINT, @DispLote DECIMAL(18,4), @TomarLote DECIMAL(18,4);
+                    DECLARE @HoyEc DATE = CAST(DATEADD(hour, -5, SYSUTCDATETIME()) AS DATE);
+                    WHILE @RestanteLote > 0
+                    BEGIN
+                        SET @IdLote = NULL;
+                        SELECT TOP 1 @IdLote = l.id_lote, @DispLote = l.cantidad_disponible
+                        FROM dbo.ECONTAX_INVENTARIO_LOTE l WITH (UPDLOCK, HOLDLOCK)
+                        WHERE l.codigo_producto = @IdProducto
+                          AND l.id_empresa = @IdEmpresa
+                          AND l.id_sucursal = @SucursalInv
+                          AND l.cantidad_disponible > 0
+                          AND (l.fecha_vencimiento IS NULL OR l.fecha_vencimiento >= @HoyEc)
+                        ORDER BY ISNULL(l.fecha_vencimiento, '9999-12-31'), l.fecha_ingreso, l.id_lote;
+
+                        IF @IdLote IS NULL BREAK;
+                        SET @TomarLote = CASE WHEN @DispLote <= @RestanteLote THEN @DispLote ELSE @RestanteLote END;
+                        UPDATE dbo.ECONTAX_INVENTARIO_LOTE
+                        SET cantidad_disponible = cantidad_disponible - @TomarLote
+                        WHERE id_lote = @IdLote;
+
+                        INSERT INTO @VacLotes (IdLote, Cantidad) VALUES (@IdLote, @TomarLote);
+                        SET @RestanteLote = @RestanteLote - @TomarLote;
+                    END
+
+                    IF @RestanteLote > 0
+                        INSERT INTO @VacLotes (IdLote, Cantidad) VALUES (0, @RestanteLote);
 
                     INSERT INTO dbo.ECONTAX_INVENTARIO_MOVIMIENTO (
                         codigo_producto, id_empresa, id_sucursal, tipo_movimiento,
@@ -1262,13 +1290,23 @@ public class ConsultaExternaService : IConsultaExternaService
                     );
                 END
 
+                DECLARE @IdEmpresaVac INT = COALESCE(@IdEmpresa, NULLIF(@IdEmpresaSesion, 0));
                 INSERT INTO vt_vacunas (
                     vacuna_nhcl, vacuna_fecha, vacuna_revacunacion, vacuna_iduser,
-                    vacuna_cliente, vacuna_estado, vacuna_observacion, vacuna_orden, vacuna_tipo, vacuna_idprod
+                    vacuna_cliente, vacuna_estado, vacuna_observacion, vacuna_orden, vacuna_tipo, vacuna_idprod, idEmpresa
                 ) VALUES (
                     @Nhcl, @Fecha, @FechaRevacunacion, @IdUser,
-                    @IdCliente, 'A', @ObservacionVacuna, @Orden, @Tipo, @IdProducto
+                    @IdCliente, 'A', @ObservacionVacuna, @Orden, @Tipo, @IdProducto, @IdEmpresaVac
                 );
+
+                DECLARE @VacunaId INT = CAST(SCOPE_IDENTITY() AS INT);
+                IF @ControlaInv = 1 AND @IdEmpresa IS NOT NULL AND EXISTS (SELECT 1 FROM @VacLotes)
+                BEGIN
+                    INSERT INTO dbo.vt_salidaClinicaLote
+                        (Origen, IdRegistro, IdLote, IdOrden, IdLocalidad, IdEmpresa, CodigoProducto, Cantidad)
+                    SELECT 'VAC', @VacunaId, IdLote, @Orden, @IdLocalidad, @IdEmpresa, @IdProducto, Cantidad
+                    FROM @VacLotes;
+                END
 
                 COMMIT TRANSACTION;
                 SELECT 1;";
@@ -1285,22 +1323,23 @@ public class ConsultaExternaService : IConsultaExternaService
                 Tipo = tipo,
                 IdProducto = idProdInt,
                 IdLocalidad = sedeDescarga,
-                UsuarioEmpresa = _session.IdUser
+                UsuarioEmpresa = _session.IdUser,
+                IdEmpresaSesion = _session.EmpresaId ?? 0
             });
             if (res == -1)
-                throw new InvalidOperationException("No hay stock disponible para aplicar este producto en esta sucursal.");
+                throw new InvalidOperationException("No hay stock vigente para aplicar este producto en esta sucursal.");
             return true;
         }
 
         const string sql = @"
             INSERT INTO vt_vacunas (
                 vacuna_nhcl, vacuna_fecha, vacuna_revacunacion, vacuna_iduser,
-                vacuna_cliente, vacuna_estado, vacuna_observacion, vacuna_orden, vacuna_tipo
-                , vacuna_idprod
+                vacuna_cliente, vacuna_estado, vacuna_observacion, vacuna_orden, vacuna_tipo,
+                vacuna_idprod, idEmpresa
             ) VALUES (
                 @Nhcl, @Fecha, @FechaRevacunacion, @IdUser,
-                @IdCliente, 'A', @ObservacionVacuna, @Orden, @Tipo
-                , @IdProducto
+                @IdCliente, 'A', @ObservacionVacuna, @Orden, @Tipo,
+                @IdProducto, NULLIF(@IdEmpresa, 0)
             )";
 
         await _db.ExecuteAsync(sql, new
@@ -1312,18 +1351,160 @@ public class ConsultaExternaService : IConsultaExternaService
             IdCliente = idCliente,
             ObservacionVacuna = observacion,
             dto.Orden,
-            Tipo = tipo
-            , dto.IdProducto
+            Tipo = tipo,
+            dto.IdProducto,
+            IdEmpresa = _session.EmpresaId ?? 0
         });
         return true;
     }
 
     public async Task<bool> EliminarVacunaAsync(int vacunaId, int idUsuario)
-        => _session.IsAuthenticated && _session.IdUser == idUsuario && await _db.ExecuteAsync($"""
-            UPDATE vt_vacunas SET vacuna_estado = 'I', vacuna_elimina = @UsuarioEmpresa
-            WHERE vacuna_id = @Id AND vacuna_nhcl IN ({AlcanceEmpresaClinica.Pacientes})
-              AND (ISNULL(vacuna_orden, 0) = 0 OR vacuna_orden IN ({AlcanceEmpresaClinica.Ordenes}))
-            """, new { Id = vacunaId, UsuarioEmpresa = _session.IdUser }) > 0;
+    {
+        if (!_session.IsAuthenticated || _session.IdUser != idUsuario || vacunaId <= 0)
+            return false;
+
+        var sql = $@"
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+
+            DECLARE @IdProd INT = 0, @IdOrden INT = 0, @Nhcl INT = 0, @IdEmp INT = NULL, @Estado CHAR(1) = NULL;
+            SELECT TOP 1
+                @IdProd = ISNULL(v.vacuna_idprod, 0),
+                @IdOrden = ISNULL(v.vacuna_orden, 0),
+                @Nhcl = ISNULL(v.vacuna_nhcl, 0),
+                @IdEmp = v.idEmpresa,
+                @Estado = ISNULL(v.vacuna_estado, 'A')
+            FROM dbo.vt_vacunas v WITH (UPDLOCK, HOLDLOCK)
+            WHERE v.vacuna_id = @Id
+              AND v.vacuna_nhcl IN ({AlcanceEmpresaClinica.Pacientes})
+              AND (ISNULL(v.vacuna_orden, 0) = 0 OR v.vacuna_orden IN ({AlcanceEmpresaClinica.Ordenes}));
+
+            IF @Estado IS NULL OR @Estado <> 'A'
+            BEGIN
+                ROLLBACK TRANSACTION;
+                SELECT 0;
+                RETURN;
+            END
+
+            UPDATE dbo.vt_vacunas
+            SET vacuna_estado = 'I', vacuna_elimina = @UsuarioEmpresa
+            WHERE vacuna_id = @Id;
+
+            IF @IdProd > 0
+            BEGIN
+                -- Solo se devuelve lo que esta vacuna descontó, y a la sucursal de donde salió.
+                DECLARE @EmpReintegro INT = NULL, @SucReintegro INT = NULL, @CantReintegro DECIMAL(18,4) = NULL, @ConRastro BIT = 0;
+                SELECT TOP 1
+                    @ConRastro = 1,
+                    @EmpReintegro = s.IdEmpresa,
+                    @SucReintegro = ISNULL(NULLIF(l.idSucursal, 0), s.IdLocalidad)
+                FROM dbo.vt_salidaClinicaLote s WITH (UPDLOCK, HOLDLOCK)
+                LEFT JOIN dbo.vt_localidades l WITH (NOLOCK) ON l.loc_id = s.IdLocalidad
+                WHERE s.Origen = 'VAC' AND s.IdRegistro = @Id;
+
+                IF @ConRastro = 1
+                    SELECT @CantReintegro = SUM(s.Cantidad - s.Devuelto - s.Merma)
+                    FROM dbo.vt_salidaClinicaLote s
+                    WHERE s.Origen = 'VAC' AND s.IdRegistro = @Id AND s.IdEmpresa = @EmpReintegro;
+                ELSE
+                BEGIN
+                    -- Vacunas anteriores al registro por lotes: debe existir su salida en el Kardex, todavía sin devolver
+                    -- y que no corresponda a otra vacuna de la misma orden o paciente.
+                    DECLARE @RefVacuna VARCHAR(30) = CASE WHEN @IdOrden > 0 THEN 'ORDEN:' + CAST(@IdOrden AS VARCHAR(20)) ELSE 'NHCL:' + CAST(@Nhcl AS VARCHAR(20)) END;
+                    DECLARE @Requerido DECIMAL(18,4) = 1;
+                    SELECT TOP 1 @Requerido = CAST(CASE WHEN ISNULL(p.FACTOR_CONVERSION_INVENTARIO, 1) > 1 THEN p.FACTOR_CONVERSION_INVENTARIO ELSE 1 END AS DECIMAL(18,4))
+                    FROM dbo.PRODUCTO p WITH (NOLOCK)
+                    WHERE p.CODIGO = @IdProd;
+
+                    SELECT TOP 1
+                        @EmpReintegro = kardex.id_empresa,
+                        @SucReintegro = kardex.id_sucursal,
+                        @CantReintegro = CASE WHEN kardex.Pendiente < @Requerido THEN kardex.Pendiente ELSE @Requerido END
+                    FROM (
+                        SELECT m.id_empresa, m.id_sucursal,
+                               SUM(CASE WHEN m.referencia_tipo = 'VACUNACION' THEN m.cantidad ELSE -m.cantidad END)
+                               - ISNULL((SELECT SUM(s.Cantidad - s.Devuelto - s.Merma)
+                                         FROM dbo.vt_salidaClinicaLote s
+                                         INNER JOIN dbo.vt_vacunas otra ON otra.vacuna_id = s.IdRegistro
+                                         LEFT JOIN dbo.vt_localidades l ON l.loc_id = s.IdLocalidad
+                                         WHERE s.Origen = 'VAC' AND s.CodigoProducto = @IdProd AND s.IdEmpresa = m.id_empresa
+                                           AND ISNULL(NULLIF(l.idSucursal, 0), s.IdLocalidad) = m.id_sucursal
+                                           AND ISNULL(otra.vacuna_orden, 0) = @IdOrden AND otra.vacuna_nhcl = @Nhcl), 0) AS Pendiente
+                        FROM dbo.ECONTAX_INVENTARIO_MOVIMIENTO m
+                        WHERE m.codigo_producto = @IdProd AND m.referencia = @RefVacuna
+                          AND m.id_empresa IN ({AlcanceEmpresaClinica.Empresa})
+                          AND ((m.referencia_tipo = 'VACUNACION' AND m.tipo_movimiento = 'SALIDA_CLINICA')
+                               OR (m.referencia_tipo = 'VACUNACION_REVERSO' AND m.tipo_movimiento = 'ENTRADA'))
+                        GROUP BY m.id_empresa, m.id_sucursal
+                    ) kardex
+                    WHERE kardex.Pendiente > 0
+                    ORDER BY kardex.Pendiente DESC;
+                END
+
+                IF @CantReintegro > 0 AND @EmpReintegro IS NOT NULL AND @SucReintegro IS NOT NULL
+                BEGIN
+                    DECLARE @StkAct DECIMAL(18,4) = NULL, @CostoProm DECIMAL(18,4) = 0;
+                    SELECT TOP 1 @StkAct = e.stock_actual, @CostoProm = ISNULL(e.costo_promedio, 0)
+                    FROM dbo.ECONTAX_INVENTARIO_EXISTENCIA e WITH (UPDLOCK, HOLDLOCK)
+                    WHERE e.codigo_producto = @IdProd AND e.id_empresa = @EmpReintegro AND e.id_sucursal = @SucReintegro;
+
+                    IF @StkAct IS NOT NULL
+                    BEGIN
+                        DECLARE @NuevoStk DECIMAL(18,4) = @StkAct + @CantReintegro;
+                        UPDATE dbo.ECONTAX_INVENTARIO_EXISTENCIA
+                        SET stock_actual = @NuevoStk, fecha_actualizacion = SYSUTCDATETIME()
+                        WHERE codigo_producto = @IdProd AND id_empresa = @EmpReintegro AND id_sucursal = @SucReintegro;
+
+                        IF @ConRastro = 1
+                        BEGIN
+                            UPDATE l
+                            SET l.cantidad_disponible = l.cantidad_disponible + (s.Cantidad - s.Devuelto - s.Merma)
+                            FROM dbo.ECONTAX_INVENTARIO_LOTE l
+                            INNER JOIN dbo.vt_salidaClinicaLote s ON s.IdLote = l.id_lote
+                            WHERE s.Origen = 'VAC' AND s.IdRegistro = @Id AND s.IdEmpresa = @EmpReintegro
+                              AND l.id_empresa = @EmpReintegro AND l.id_sucursal = @SucReintegro
+                              AND s.IdLote > 0 AND (s.Cantidad - s.Devuelto - s.Merma) > 0;
+
+                            DELETE FROM dbo.vt_salidaClinicaLote
+                            WHERE Origen = 'VAC' AND IdRegistro = @Id AND IdEmpresa = @EmpReintegro;
+                        END
+                        ELSE
+                        BEGIN
+                            DECLARE @IdLoteReciente BIGINT = NULL;
+                            SELECT TOP 1 @IdLoteReciente = l.id_lote
+                            FROM dbo.ECONTAX_INVENTARIO_LOTE l WITH (UPDLOCK, HOLDLOCK)
+                            WHERE l.codigo_producto = @IdProd AND l.id_empresa = @EmpReintegro AND l.id_sucursal = @SucReintegro
+                            ORDER BY l.id_lote DESC;
+                            IF @IdLoteReciente IS NOT NULL
+                                UPDATE dbo.ECONTAX_INVENTARIO_LOTE SET cantidad_disponible = cantidad_disponible + @CantReintegro WHERE id_lote = @IdLoteReciente;
+                        END
+
+                        INSERT INTO dbo.ECONTAX_INVENTARIO_MOVIMIENTO (
+                            codigo_producto, id_empresa, id_sucursal, tipo_movimiento,
+                            cantidad, costo_unitario, costo_total, saldo_cantidad, saldo_costo,
+                            metodo_valoracion, referencia_tipo, referencia, id_usuario, fecha_movimiento, observacion
+                        ) VALUES (
+                            @IdProd, @EmpReintegro, @SucReintegro, 'ENTRADA',
+                            @CantReintegro, @CostoProm, ROUND(@CantReintegro * @CostoProm, 4), @NuevoStk, ROUND(@NuevoStk * @CostoProm, 4),
+                            'PROMEDIO', 'VACUNACION_REVERSO',
+                            CASE WHEN @IdOrden > 0 THEN 'ORDEN:' + CAST(@IdOrden AS VARCHAR(20)) ELSE 'NHCL:' + CAST(@Nhcl AS VARCHAR(20)) END,
+                            @UsuarioEmpresa, SYSUTCDATETIME(),
+                            'Reintegro por anulación de vacuna #' + CAST(@Id AS VARCHAR(20))
+                        );
+                    END
+                END
+            END
+
+            COMMIT TRANSACTION;
+            SELECT 1;";
+
+        return await _db.ExecuteScalarAsync<int>(sql, new
+        {
+            Id = vacunaId,
+            UsuarioEmpresa = _session.IdUser,
+            IdLocalidadSesion = _session.Localidad
+        }) > 0;
+    }
 
     // ========================================================================
     // 4. EVOLUCIONES MÃ‰DICAS Y Ã“RDENES ASOCIADAS (vt_EvolucionMedico)
@@ -1941,7 +2122,8 @@ public class ConsultaExternaService : IConsultaExternaService
                         DECLARE @StockReservado DECIMAL(18,4) = 0;
                         DECLARE @CostoPromedio DECIMAL(18,4) = 0;
 
-                        SELECT TOP 1
+                        DECLARE @StockVencido DECIMAL(18,4) = 0;
+                        SELECT TOP 1 @StockVencido = " + LotesVencidos.DeExistencia + @",
                             @IdEmpresa = e.id_empresa,
                             @StockActual = e.stock_actual,
                             @StockReservado = ISNULL(e.stock_reservado, 0),
@@ -1951,7 +2133,7 @@ public class ConsultaExternaService : IConsultaExternaService
                           AND e.id_sucursal = @SucursalInventario AND e.id_empresa = @EmpresaOrden
                         ORDER BY e.stock_actual DESC;
 
-                        DECLARE @Disponible DECIMAL(18,4) = CASE WHEN @StockActual - @StockReservado > 0 THEN @StockActual - @StockReservado ELSE 0 END;
+                        DECLARE @Disponible DECIMAL(18,4) = CASE WHEN @StockActual - @StockReservado - @StockVencido > 0 THEN @StockActual - @StockReservado - @StockVencido ELSE 0 END;
                         IF @IdEmpresa IS NULL OR @Disponible < @Cantidad
                         BEGIN
                             ROLLBACK TRANSACTION;
@@ -2106,7 +2288,8 @@ public class ConsultaExternaService : IConsultaExternaService
                     DECLARE @StockReservado DECIMAL(18,4) = 0;
                     DECLARE @CostoPromedio DECIMAL(18,4) = 0;
 
-                    SELECT TOP 1
+                    DECLARE @StockVencido DECIMAL(18,4) = 0;
+                    SELECT TOP 1 @StockVencido = " + LotesVencidos.DeExistencia + @",
                         @IdEmpresa = e.id_empresa,
                         @StockActual = e.stock_actual,
                         @StockReservado = ISNULL(e.stock_reservado, 0),
@@ -2116,7 +2299,7 @@ public class ConsultaExternaService : IConsultaExternaService
                       AND e.id_sucursal = @SucursalInventario AND e.id_empresa = @EmpresaOrden
                     ORDER BY e.stock_actual DESC;
 
-                    DECLARE @Disponible DECIMAL(18,4) = CASE WHEN @StockActual - @StockReservado > 0 THEN @StockActual - @StockReservado ELSE 0 END;
+                    DECLARE @Disponible DECIMAL(18,4) = CASE WHEN @StockActual - @StockReservado - @StockVencido > 0 THEN @StockActual - @StockReservado - @StockVencido ELSE 0 END;
                     SET @ReservadoLinea = CASE WHEN @Disponible >= @Cantidad THEN @Cantidad ELSE @Disponible END;
 
                     IF @IdEmpresa IS NOT NULL AND @ReservadoLinea > 0
@@ -2300,7 +2483,8 @@ public class ConsultaExternaService : IConsultaExternaService
                 DECLARE @StockReservado DECIMAL(18,4) = 0;
                 DECLARE @CostoPromedio DECIMAL(18,4) = 0;
 
-                SELECT TOP 1
+                DECLARE @StockVencido DECIMAL(18,4) = 0;
+                SELECT TOP 1 @StockVencido = " + LotesVencidos.DeExistencia + @",
                     @IdEmpresa = e.id_empresa,
                     @StockActual = e.stock_actual,
                     @StockReservado = ISNULL(e.stock_reservado, 0),
@@ -2310,7 +2494,7 @@ public class ConsultaExternaService : IConsultaExternaService
                   AND e.id_sucursal = @SucursalInventario AND e.id_empresa = @EmpresaOrden
                 ORDER BY e.stock_actual DESC;
 
-                DECLARE @Disponible DECIMAL(18,4) = CASE WHEN @StockActual - @StockReservado > 0 THEN @StockActual - @StockReservado ELSE 0 END;
+                DECLARE @Disponible DECIMAL(18,4) = CASE WHEN @StockActual - @StockReservado - @StockVencido > 0 THEN @StockActual - @StockReservado - @StockVencido ELSE 0 END;
                 IF @IdEmpresa IS NULL OR @Disponible < @Cantidad
                 BEGIN
                     ROLLBACK TRANSACTION;
@@ -2553,6 +2737,7 @@ public class ConsultaExternaService : IConsultaExternaService
                                   AND l.id_sucursal = @SucSalida
                                   AND l.id_empresa = @IdEmpresa
                                   AND l.cantidad_disponible > 0
+                                  AND (l.fecha_vencimiento IS NULL OR l.fecha_vencimiento >= CAST(DATEADD(hour, -5, SYSUTCDATETIME()) AS DATE))
                                 ORDER BY ISNULL(l.fecha_vencimiento, '9999-12-31'), l.fecha_ingreso, l.id_lote;
 
                                 IF @IdLote IS NULL BREAK;
@@ -2642,7 +2827,7 @@ public class ConsultaExternaService : IConsultaExternaService
                 f.med_orden AS IdOrdenOFicha,
                 ISNULL(f.med_nhcl, 0) AS Nhcl,
                 CONVERT(VARCHAR(10), f.med_fecha, 120) AS FechaIngreso,
-                RTRIM(ISNULL(o.ordenAten_nombre, '')) AS Paciente,
+                RTRIM(COALESCE(p.mas_nombre, o.ordenAten_nombre, '')) AS Paciente,
                 RTRIM(ISNULL(c.pa_apellidos, '')) + ' ' + RTRIM(ISNULL(c.pa_nombres, '')) AS Cliente,
                 RTRIM(ISNULL(u.user_nombre, '')) AS Medico,
                 RTRIM(ISNULL(e.es_descripcion, '')) AS Especialidad,
@@ -2652,6 +2837,7 @@ public class ConsultaExternaService : IConsultaExternaService
             FROM vt_ordenAtencion o
             INNER JOIN vt_fichamedica f ON o.ordenAten_id = f.med_orden
             INNER JOIN vt_medicinas m ON o.ordenAten_id = m.med_id_orden
+            LEFT JOIN vt_pacientes p ON p.mas_nhcl = f.med_nhcl
             LEFT JOIN vt_especialidades e ON o.ordenAten_esp_numero = e.es_id
             LEFT JOIN vt_usuarios u ON o.ordenAten_idMedico = u.user_numero
             LEFT JOIN vt_clientes c ON o.ordenAten_idcliente = c.pa_codigo
@@ -2939,8 +3125,8 @@ public class ConsultaExternaService : IConsultaExternaService
                 ordenAten_estado, ordenAten_fechaProcesado,
                 ordenaten_factura, ordenAten_IdUsuario, idEmpresa
             )
-            SELECT @Nhcl, sede.loc_id, CAST(GETDATE() AS DATE), CONVERT(VARCHAR(5), GETDATE(), 108),
-                'T', GETDATE(), 'N', @UsuarioEmpresa, sede.idEmpresa
+            SELECT @Nhcl, sede.loc_id, CAST(DATEADD(hour, -5, SYSUTCDATETIME()) AS DATE), CONVERT(VARCHAR(5), DATEADD(hour, -5, SYSUTCDATETIME()), 108),
+                'T', DATEADD(hour, -5, SYSUTCDATETIME()), 'N', @UsuarioEmpresa, sede.idEmpresa
             FROM dbo.vt_localidades sede
             WHERE sede.loc_id = @Localidad AND sede.loc_id IN ({AlcanceEmpresaClinica.Localidades});
             IF @@ROWCOUNT = 0
@@ -3497,7 +3683,7 @@ public class ConsultaExternaService : IConsultaExternaService
                 UPDATE dbo.vt_ordenAtencion
                 SET cierrehospi = 'S',
                     ordenAten_estado = CASE WHEN ISNULL(ordenAten_estado, 'A') IN ('A', 'E') THEN 'T' ELSE ordenAten_estado END,
-                    ordenAten_fechaProcesado = COALESCE(ordenAten_fechaProcesado, GETDATE()),
+                    ordenAten_fechaProcesado = COALESCE(ordenAten_fechaProcesado, DATEADD(hour, -5, SYSUTCDATETIME())),
                     ordenAten_etapa = @EtapaAlta
                 WHERE ordenAten_id = @IdOrden",
                 new { dto.IdOrden, EtapaAlta = etapaAlta });
@@ -3568,7 +3754,16 @@ public class ConsultaExternaService : IConsultaExternaService
             WHERE ISNULL(p.mas_estado, 'A') = 'A'
               AND c.idEmpresa IN (" + AlcanceEmpresaClinica.Empresa + @")
               AND (
-                   (@Criterio = 'nombres' AND c.pa_nombres LIKE '%' + @Filtro + '%')
+                   (@Criterio = 'todos' AND (
+                        c.pa_nombres LIKE '%' + @Filtro + '%'
+                     OR c.pa_apellidos LIKE '%' + @Filtro + '%'
+                     OR LTRIM(RTRIM(ISNULL(c.pa_nombres, '') + ' ' + ISNULL(c.pa_apellidos, ''))) LIKE '%' + @Filtro + '%'
+                     OR LTRIM(RTRIM(ISNULL(c.pa_apellidos, '') + ' ' + ISNULL(c.pa_nombres, ''))) LIKE '%' + @Filtro + '%'
+                     OR c.pa_cedula LIKE '%' + @Filtro + '%'
+                     OR p.mas_nombre LIKE '%' + @Filtro + '%'
+                     OR CAST(p.mas_folioEmpresa AS VARCHAR(20)) LIKE '%' + @Filtro + '%'
+                   ))
+                OR (@Criterio = 'nombres' AND c.pa_nombres LIKE '%' + @Filtro + '%')
                 OR (@Criterio = 'apellidos' AND c.pa_apellidos LIKE '%' + @Filtro + '%')
                 OR (@Criterio = 'cedula' AND c.pa_cedula LIKE '%' + @Filtro + '%')
                 OR (@Criterio = 'paciente' AND p.mas_nombre LIKE '%' + @Filtro + '%')

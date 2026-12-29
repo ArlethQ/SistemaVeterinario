@@ -19,7 +19,8 @@ public sealed record ResultadoEjecucionToolIa(
     string? TextoDirecto = null,
     (string Herramienta, string Argumentos)? Tramite = null,
     bool EsAviso = false,
-    string? TextoSiSoloPreguntaPorEl = null);
+    string? TextoSiSoloPreguntaPorEl = null,
+    List<DosisConsultada>? Dosis = null);
 
 public sealed partial class AsistenteIaToolsService(
     IEFactCatalogService catalogoService,
@@ -36,6 +37,7 @@ public sealed partial class AsistenteIaToolsService(
     IGestionMigradaService gestionService,
     IPeluqueriaService peluqueriaService,
     IPetshopService petshopService,
+    DosisMedicamentosService dosisMedicamentos,
     ILogger<AsistenteIaToolsService> logger)
 {
     // Sin escapar las tildes: con \u00f3 el modelo gasta más tokens y lee peor. Nunca se escribe en HTML.
@@ -61,6 +63,7 @@ public sealed partial class AsistenteIaToolsService(
     [
         ToolPeluqueria,
         ToolPetshop,
+        ToolDosis,
         // ======================= FASE 1 — SOLO LECTURA =======================
         new OpenAiToolDefinition
         {
@@ -512,7 +515,10 @@ public sealed partial class AsistenteIaToolsService(
     /// <summary>Salida para cuando se obliga a la IA a usar una herramienta y el mensaje no la necesitaba.</summary>
     public const string SinHerramienta = "ninguna_herramienta";
 
-    public IReadOnlyList<OpenAiToolDefinition> ObtenerDefiniciones() => ToolDefinitions;
+    private static readonly IReadOnlyList<OpenAiToolDefinition> ToolDefinitionsSinDosis = ToolDefinitions.Where(t => t.Name != ConsultarDosis).ToList();
+
+    /// <param name="conDosis">Hay dosis aprobadas que consultar.</param>
+    public IReadOnlyList<OpenAiToolDefinition> ObtenerDefiniciones(bool conDosis) => conDosis ? ToolDefinitions : ToolDefinitionsSinDosis;
 
     public async Task<ResultadoEjecucionToolIa> EjecutarToolAsync(
         string toolName,
@@ -547,6 +553,7 @@ public sealed partial class AsistenteIaToolsService(
                 "consultar_ordenes_activas" => await EjecutarConsultarOrdenesAsync(root, idEmpresa, permisos),
                 "consultar_peluqueria" => await EjecutarConsultarPeluqueriaAsync(root, idEmpresa, permisos),
                 "consultar_petshop" => await EjecutarConsultarPetshopAsync(root, permisos),
+                ConsultarDosis => await EjecutarConsultarDosisAsync(root, idEmpresa),
                 "buscar_ordenes" => await EjecutarBuscarOrdenesAsync(root, permisos),
                 "resumir_historial_paciente" => RecordarExpediente(argumentsJson, await EjecutarResumirHistorialAsync(root, permisos)),
                 "preparar_borrador_alta" => await EjecutarBorradorAltaAsync(root, permisos),

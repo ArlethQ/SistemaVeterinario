@@ -246,6 +246,13 @@
     line-height: 1.4;
 }
 
+.ia-aviso-dosis.aprobada {
+    border-color: #9bd3b0;
+    border-left-color: #1f8a4c;
+    background: #eefaf2;
+    color: #14532d;
+}
+
 .ia-msg.user .ia-bubble {
     background: linear-gradient(135deg, #073b68 0%, #076fa7 100%);
     color: #fff;
