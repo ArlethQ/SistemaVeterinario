@@ -154,7 +154,7 @@
                                     RegistrarDocumento="PrepararConsentimientoEditorAsync"
                                     PrepararPdf="@(() => Task.FromResult(_pdfConsentimientoEditor))" />
                                 <SolicitudFirmaTutor @key="(IdOrden, Nhcl, -1)" Orden="IdOrden" Nhcl="Nhcl"
-                                    Tipo="consentimiento" ResolverDocumento="ResolverConsentimientoParaTutorAsync" PrepararOriginal="PrepararOriginalTutorEditorAsync" />
+                                    Tipo="consentimiento" ResolverDocumento="ResolverConsentimientoParaTutorAsync" PrepararOriginal="PrepararOriginalTutorEditorAsync" OnCambioEntrega="ActualizarEntregasTutor" />
                             }
                         </div>
                     </div>
@@ -575,6 +575,7 @@
                 <span class="badge bg-primary-subtle text-primary border fw-normal">
                     Expediente Legal del Paciente | C.I.: @(Paciente?.ClienteCedula ?? "-")
                 </span>
+                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="ActualizarEntregasTutor"><i class="bi bi-arrow-clockwise"></i> Actualizar entregas</button>
             </div>
             <div class="card-body p-0">
                 <div class="table-responsive">
@@ -586,7 +587,7 @@
                                 <th>Documento / Consentimiento</th>
                                 <th style="width: 170px;">Médico Emisor</th>
                                 <th style="width: 120px;">Orden / Tipo</th>
-                                <th style="min-width: 310px;">Documento Firmado por Propietario (Físico/Escaneo)</th>
+                                <th style="min-width: 310px;">Documento firmado por el tutor</th>
                                 <th style="width: 210px;" class="text-end pe-3">Acciones</th>
                             </tr>
                         </thead>
@@ -604,7 +605,7 @@
                             {
                                 @foreach (var a in AutorizacionesEmitidas)
                                 {
-                                    <tr>
+                                    <tr id="@($"entrega-tutor-{a.AutorizacionId}")" class="@(DocumentoNotificado == a.AutorizacionId ? "table-warning" : null)">
                                         <td class="fw-bold text-secondary ps-3">#<FolioEmpresa Entidad="AUTORIZACION" Id="@(a.AutorizacionId)" /></td>
                                         <td>
                                             <i class="bi bi-calendar-event me-1 text-muted"></i>@a.Fecha.ToString("yyyy-MM-dd HH:mm")
@@ -623,6 +624,11 @@
                                             </span>
                                         </td>
                                         <td>
+                                            @if (_verHistorial && a.Orden > 0 && a.AutorizacionId > 0)
+                                            {
+                                                <SolicitudFirmaTutor @key="(a.Orden, a.Nhcl, a.AutorizacionId)" Orden="a.Orden" Nhcl="a.Nhcl"
+                                                    Tipo="consentimiento" DocumentoId="a.AutorizacionId" ResumenHistorial="true" RevisionResumen="_revisionEntregas" />
+                                            }
                                             @if (!string.IsNullOrEmpty(a.ArchivoUrl))
                                             {
                                                 var comAuth = ArchivoComentarioHelper.ObtenerComentarioPorUrl(AlmacenClinicoPrivado.RaizDeArchivo(Environment, a.ArchivoUrl), a.ArchivoUrl);
@@ -672,7 +678,7 @@
                                             else
                                             {
                                                 <label class="btn btn-xs btn-outline-secondary py-1 px-2 mb-0 d-inline-flex align-items-center fw-semibold text-dark shadow-sm" style="cursor: pointer;" title="Subir foto, escaneo PDF o Word con la firma del cliente">
-                                                    <i class="bi bi-cloud-arrow-up-fill text-primary me-1"></i>Subir Firmado (PDF, Foto, DOCX)
+                                                    <i class="bi bi-cloud-arrow-up-fill text-primary me-1"></i>Adjuntar firmado manualmente
                                                     <InputFile OnChange="@(e => SubirArchivoFirmadoAsync(e, a))" accept="image/*,application/pdf,.doc,.docx" style="display: none;" />
                                                 </label>
                                             }
@@ -691,7 +697,7 @@
                                                         Tipo="@(adjuntoPdf ? TipoDocumentoFirma.Consentimiento : TipoDocumentoFirma.ConsentimientoEditor)"
                                                         DocumentoId="a.AutorizacionId" Titulo="Firma del consentimiento"
                                                         PrepararPdf="@(() => adjuntoPdf ? LeerConsentimientoPdfAsync(a) : GenerarConsentimientoPdfAsync(a.Documento, a.DetalleHtml))" />
-                                                    <SolicitudFirmaTutor @key="(a.Orden, a.Nhcl, a.AutorizacionId)" Orden="a.Orden" Nhcl="a.Nhcl" Tipo="consentimiento" DocumentoId="a.AutorizacionId" PrepararOriginal="prepararOriginal" />
+                                                    <SolicitudFirmaTutor @key="(a.Orden, a.Nhcl, a.AutorizacionId)" Orden="a.Orden" Nhcl="a.Nhcl" Tipo="consentimiento" DocumentoId="a.AutorizacionId" PrepararOriginal="prepararOriginal" OnCambioEntrega="ActualizarEntregasTutor" />
                                                 }
                                                 <button class="btn btn-xs btn-outline-dark py-1 px-2 app-doc-action app-doc-print" @onclick="() => ImprimirDocumentoAsync(a)" title="Imprimir o guardar directamente en PDF">
                                                     <i class="bi bi-printer" aria-hidden="true"></i>Imprimir / PDF
@@ -733,7 +739,11 @@
     [Parameter] public bool ModoModal { get; set; }
     [Parameter] public EventCallback<string> OnAltaCompletada { get; set; }
 
+    [SupplyParameterFromQuery(Name = "historial")] public bool AbrirHistorial { get; set; }
+    [SupplyParameterFromQuery(Name = "documento")] public int? DocumentoNotificado { get; set; }
     private bool _verHistorial;
+    private int _revisionEntregas;
+    private void ActualizarEntregasTutor() => _revisionEntregas++;
     private bool _procesandoAlta;
 
     private string FechaFallecimientoInput =>
@@ -812,6 +822,11 @@
             IdOrdenInput = IdOrden;
             NhclInput = Nhcl;
             await CargarDatosAsync();
+        }
+        if (AbrirHistorial)
+        {
+            _verHistorial = true;
+            ActualizarEntregasTutor();
         }
         CargandoInicial = false;
     }

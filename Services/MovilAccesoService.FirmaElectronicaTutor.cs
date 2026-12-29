@@ -113,6 +113,7 @@ public sealed partial class MovilAccesoService
                         """,new{cuenta,nuevo,protegido,publico,identificacion},tx);
                 }
                 await tx.CommitAsync();
+                if (solicitud.IdPublicador>0) notificacionHub.NotificarCambio(solicitud.IdPublicador);
             }finally{foreach(var c in coleccion)c.Dispose();}
         }catch(CryptographicException){throw CertInvalido();}
         finally{CryptographicOperations.ZeroMemory(bytes);}

@@ -15,6 +15,7 @@ public sealed partial class MovilAccesoService
         public Guid VersionDocumento { get; set; }
         public int IdOrden { get; set; }
         public int IdDocumento { get; set; }
+        public int IdPublicador { get; set; }
         public string Tipo { get; set; } = "";
         public bool RequiereFirmaTutor { get; set; }
         public bool RequiereFirmaMedico { get; set; } = true;
@@ -77,7 +78,7 @@ public sealed partial class MovilAccesoService
         finally { FirmaTutorSchemaLock.Release(); }
     }
 
-    private const string CamposSolicitud = "VersionDocumento,IdOrden,IdDocumento,Tipo,RequiereFirmaTutor,RequiereFirmaMedico,EstadoFirmaTutor,ObservacionRevision,Intento,Paginas,HashOriginal,MetodoFirmaTutor";
+    private const string CamposSolicitud = "VersionDocumento,IdOrden,IdDocumento,Tipo,RequiereFirmaTutor,RequiereFirmaMedico,EstadoFirmaTutor,ObservacionRevision,Intento,Paginas,HashOriginal,MetodoFirmaTutor,IdPublicador";
     private const string AlcanceSolicitud = """
         IdEmpresa=@IdEmpresa AND Nhcl=@Nhcl AND IdVinculo=@IdVinculo AND IdAcceso=@IdAcceso AND PaCodigo=@PaCodigo AND Vigente=1
         AND EXISTS(SELECT 1 FROM dbo.vt_ordenAtencion o JOIN dbo.vt_localidades l ON l.loc_id=o.ordenAten_idlocalidad
@@ -175,6 +176,7 @@ public sealed partial class MovilAccesoService
                 """,new{version,intento,f.Numero,f.Nombre,f.ContentType,f.Bytes,hash=Convert.ToHexString(SHA256.HashData(f.Bytes))},tx);
         await con.ExecuteAsync("INSERT dbo.vt_movil_firma_evento(VersionDocumento,Intento,Estado,IdAcceso) VALUES(@version,@intento,'en_revision',@IdAcceso)",new{version,intento,a.IdAcceso},tx);
         await tx.CommitAsync();
+        if (solicitud.IdPublicador>0) notificacionHub.NotificarCambio(solicitud.IdPublicador);
         return true;
     }
 }

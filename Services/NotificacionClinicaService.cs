@@ -81,6 +81,7 @@ public sealed class NotificacionClinicaEstadoDto
 public interface INotificacionClinicaService
 {
     Task<NotificacionClinicaEstadoDto> ObtenerNotificacionesActivasAsync();
+    Task MarcarAvisosFirmaLeidosAsync(IEnumerable<string> claves);
 }
 
 public sealed class NotificacionClinicaService : INotificacionClinicaService
@@ -172,6 +173,7 @@ public sealed class NotificacionClinicaService : INotificacionClinicaService
 
             if (!estado.Habilitado)
             {
+                await AgregarAvisosFirmaTutorAsync(estado);
                 await AgregarRecordatoriosAsync(estado);
                 return estado;
             }
@@ -397,8 +399,123 @@ public sealed class NotificacionClinicaService : INotificacionClinicaService
         {
             _logger.LogWarning(ex, "No se pudieron consultar las notificaciones clínicas.");
         }
+        await AgregarAvisosFirmaTutorAsync(estado);
         await AgregarRecordatoriosAsync(estado);
         return estado;
+    }
+
+    // Usar el evento persistido del envío, no el estado en memoria del hub.
+    // Coincide con el alcance de consulta/descarga del documento en FirmaTutorWeb.
+    private static readonly string FuenteAvisoFirmaTutor = $"""
+        FROM dbo.vt_movil_firma_solicitud s
+        JOIN dbo.vt_localidades l ON l.loc_id=s.IdLocalidad AND l.idEmpresa=s.IdEmpresa AND ISNULL(l.loc_estado,'A')='A'
+        JOIN dbo.vt_usuarios u ON u.user_numero=s.IdPublicador AND u.user_numero=@Usuario AND u.user_estado='A'
+        JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id=s.IdOrden AND o.ordenAten_nhcl=s.Nhcl AND o.ordenAten_idlocalidad=l.loc_id
+            AND (o.idEmpresa=l.idEmpresa OR o.idEmpresa IS NULL)
+        JOIN dbo.vt_pacientes p ON p.mas_nhcl=s.Nhcl AND p.mas_idcliente=s.PaCodigo
+            AND (p.idEmpresa=l.idEmpresa OR (p.idEmpresa IS NULL AND l.idEmpresa=1000001))
+        JOIN dbo.vt_clientes c ON c.pa_codigo=s.PaCodigo AND c.idEmpresa=s.IdEmpresa AND ISNULL(c.pa_estado,'A')='A'
+        JOIN dbo.vt_clientes_movil_vinculo v ON v.IdVinculo=s.IdVinculo AND v.IdAcceso=s.IdAcceso
+            AND v.IdEmpresa=s.IdEmpresa AND v.PaCodigo=s.PaCodigo AND v.Estado='A'
+        JOIN dbo.vt_clientes_acceso_movil m ON m.IdAcceso=v.IdAcceso AND m.Activo=1 AND m.DebeCambiarClave=0
+            AND LOWER(RTRIM(m.Correo))=LOWER(LTRIM(RTRIM(c.pa_email)))
+        CROSS APPLY (SELECT TOP (1) e.FechaUtc FROM dbo.vt_movil_firma_evento e
+            WHERE e.VersionDocumento=s.VersionDocumento AND e.Intento=s.Intento AND e.IdAcceso=s.IdAcceso
+            AND ((s.MetodoFirmaTutor='electronica' AND e.Estado='firmado') OR (s.MetodoFirmaTutor='escaneado' AND e.Estado='en_revision'))
+            ORDER BY e.Id DESC) entrega
+        WHERE s.IdEmpresa=@Empresa AND s.IdLocalidad=@Localidad AND s.IdPublicador=@Usuario
+            AND s.Vigente=1 AND s.RequiereFirmaTutor=1 AND s.Intento>0
+            AND (u.user_tipouser_numero IN (1,2) OR UPPER(RTRIM(ISNULL(u.user_tipomedico,''))) IN ('P','L','E'))
+            AND {AuthService.AlcanceLocalidadUsuario}
+            AND ((s.MetodoFirmaTutor='electronica' AND s.EstadoFirmaTutor='firmado')
+                OR (s.MetodoFirmaTutor='escaneado' AND s.EstadoFirmaTutor IN ('en_revision','firmado')))
+            AND ((s.Tipo='alta' AND s.IdDocumento=s.IdOrden AND EXISTS(SELECT 1 FROM dbo.qvt_formulario_alta a WHERE a.idOrden=s.IdOrden AND a.nhcl=s.Nhcl))
+                OR (s.Tipo='consentimiento' AND EXISTS(SELECT 1 FROM dbo.vt_autorizaciones a WHERE a.autorizacion_id=s.IdDocumento AND a.autorizacion_nhcl=s.Nhcl AND a.autorizacion_orden=s.IdOrden)))
+            AND EXISTS(SELECT 1 FROM dbo.vt_movil_firma_adjunto d WHERE d.VersionDocumento=s.VersionDocumento AND d.Intento=s.Intento)
+        """;
+
+    private const string LecturaAvisoFirma = """
+        EXISTS(SELECT 1 FROM dbo.vt_movil_firma_evento leido WHERE leido.VersionDocumento=s.VersionDocumento
+            AND leido.Intento=s.Intento AND leido.Estado='aviso_leido' AND leido.IdUsuario=@Usuario)
+        """;
+
+    private sealed class AvisoFirmaTutorRow
+    {
+        public Guid VersionDocumento { get; set; }
+        public int Intento { get; set; }
+        public int IdOrden { get; set; }
+        public int IdDocumento { get; set; }
+        public int Nhcl { get; set; }
+        public string Tipo { get; set; } = "";
+        public string Metodo { get; set; } = "";
+        public string Estado { get; set; } = "";
+        public string Paciente { get; set; } = "";
+        public DateTime FechaUtc { get; set; }
+        public bool Leida { get; set; }
+    }
+
+    private (int Usuario, int Empresa, int Localidad)? AlcanceAvisoFirma() =>
+        _session.IsAuthenticated && _session.AccesoDemo is null && _session.IdUser>0 && _session.EmpresaId is >0 && _session.Localidad>0
+            ? (_session.IdUser, _session.EmpresaId.Value, _session.Localidad) : null;
+
+    private async Task<bool> ExisteEsquemaAvisosFirmaAsync() => await _db.ExecuteScalarAsync<int>("""
+        SELECT CASE WHEN OBJECT_ID('dbo.vt_movil_firma_solicitud','U') IS NOT NULL
+            AND COL_LENGTH('dbo.vt_movil_firma_solicitud','MetodoFirmaTutor') IS NOT NULL
+            AND OBJECT_ID('dbo.vt_movil_firma_evento','U') IS NOT NULL
+            AND OBJECT_ID('dbo.vt_movil_firma_adjunto','U') IS NOT NULL THEN 1 ELSE 0 END;
+        """)==1;
+
+    private async Task AgregarAvisosFirmaTutorAsync(NotificacionClinicaEstadoDto estado)
+    {
+        if (AlcanceAvisoFirma() is not { } a) return;
+        try
+        {
+            if (!await ExisteEsquemaAvisosFirmaAsync()) return;
+            var avisos=await _db.QueryAsync<AvisoFirmaTutorRow>($"""
+                SELECT TOP (50) s.VersionDocumento,s.Intento,s.IdOrden,s.IdDocumento,s.Nhcl,s.Tipo,
+                    s.MetodoFirmaTutor Metodo,s.EstadoFirmaTutor Estado,ISNULL(p.mas_nombre,'') Paciente,entrega.FechaUtc,
+                    CAST(CASE WHEN {LecturaAvisoFirma} THEN 1 ELSE 0 END AS bit) Leida
+                {FuenteAvisoFirmaTutor}
+                ORDER BY Leida,entrega.FechaUtc DESC,s.VersionDocumento;
+                """,new {a.Usuario,a.Empresa,a.Localidad});
+            if (AlcanceAvisoFirma()!=a) return;
+            estado.Habilitado=true;
+            estado.Items.AddRange(avisos.Select(x=>new NotificacionClinicaItemDto
+            {
+                Clave=$"FIRMA-TUTOR:{x.VersionDocumento:N}:{x.Intento}",Tipo="FIRMA_TUTOR",
+                IdReferencia=x.IdDocumento,Nhcl=x.Nhcl,Paciente=x.Paciente.Trim(),
+                Titulo=x.Metodo=="electronica" ? "Documento firmado electrónicamente" : x.Estado=="firmado" ? "Documento del tutor aprobado" : "Documento del tutor por revisar",
+                Detalle=x.Tipo=="alta" ? "Plan de alta" : "Consentimiento o autorización",
+                FechaEvento=x.FechaUtc.AddHours(-5),HoraTexto=x.FechaUtc.AddHours(-5).ToString("dd/MM HH:mm"),
+                RutaDestino=x.Tipo=="alta" ? $"/consulta/autorizaciones/{x.IdOrden}/{x.Nhcl}" : $"/consulta/autorizaciones/{x.IdOrden}/{x.Nhcl}?historial=true&documento={x.IdDocumento}#entrega-tutor-{x.IdDocumento}",
+                TextoAccion=x.Metodo=="escaneado" && x.Estado=="en_revision" ? "Revisar archivos" : "Ver documento",Leida=x.Leida
+            }));
+        }
+        catch(Exception ex){_logger.LogWarning(ex,"No se pudieron consultar los avisos de firma del tutor.");}
+    }
+
+    public async Task MarcarAvisosFirmaLeidosAsync(IEnumerable<string> claves)
+    {
+        if (AlcanceAvisoFirma() is not { } a || !await ExisteEsquemaAvisosFirmaAsync()) return;
+        foreach(var clave in claves.Distinct(StringComparer.Ordinal).Take(100))
+        {
+            var partes=clave.Split(':');
+            if(partes.Length!=3 || partes[0]!="FIRMA-TUTOR" || !Guid.TryParseExact(partes[1],"N",out var version) || version==Guid.Empty || !int.TryParse(partes[2],out var intento) || intento<=0) continue;
+            if(AlcanceAvisoFirma()!=a) return;
+            // Registrar una lectura por usuario/versión/intento sin borrar el evento de entrega.
+            await _db.ExecuteAsync($"""
+                SET XACT_ABORT ON; BEGIN TRAN;
+                DECLARE @lock int;
+                DECLARE @recurso nvarchar(255)=CONCAT('Vet.AvisoFirmaTutor.',@Usuario,'.',CONVERT(varchar(36),@version),'.',@intento);
+                EXEC @lock=sys.sp_getapplock @Resource=@recurso,@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=5000;
+                IF @lock<0 THROW 50001,'No se pudo registrar la lectura.',1;
+                INSERT dbo.vt_movil_firma_evento(VersionDocumento,Intento,Estado,IdUsuario)
+                SELECT s.VersionDocumento,s.Intento,'aviso_leido',@Usuario
+                {FuenteAvisoFirmaTutor}
+                AND s.VersionDocumento=@version AND s.Intento=@intento AND NOT ({LecturaAvisoFirma});
+                COMMIT;
+                """,new {a.Usuario,a.Empresa,a.Localidad,version,intento});
+        }
     }
 
     private async Task AgregarRecordatoriosAsync(NotificacionClinicaEstadoDto estado)

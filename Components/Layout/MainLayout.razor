@@ -203,7 +203,7 @@
                                                     class="notif-item @(item.Leida ? "is-read" : "is-unread") @(item.EsEmergencia ? "is-emergency" : "")"
                                                     @onclick="() => AbrirNotificacionAsync(item)">
                                                 <span class="notif-item-icon @(item.EsEmergencia ? "emergency" : (item.Tipo == "RECORDATORIO" ? "recordatorio" : item.Tipo == "CITA" ? "cita" : "orden"))">
-                                                    <i class="bi @(item.EsEmergencia ? "bi-exclamation-triangle-fill" : (item.Tipo == "RECORDATORIO" ? "bi-bell-fill" : item.Tipo == "CITA" ? "bi-calendar2-check-fill" : "bi-clipboard2-pulse-fill"))"></i>
+                                                    <i class="bi @(item.EsEmergencia ? "bi-exclamation-triangle-fill" : (item.Tipo == "RECORDATORIO" ? "bi-bell-fill" : item.Tipo == "CITA" ? "bi-calendar2-check-fill" : item.Tipo == "FIRMA_TUTOR" ? "bi-file-earmark-check-fill" : "bi-clipboard2-pulse-fill"))"></i>
                                                 </span>
                                                 <span class="notif-item-copy">
                                                     <span class="notif-item-top">
@@ -300,7 +300,7 @@
 {
     <div class="notif-toast @(_toastActivo.EsEmergencia ? "is-emergency" : "")" role="alert">
         <div class="notif-toast-icon">
-            <i class="bi @(_toastActivo.EsEmergencia ? "bi-exclamation-triangle-fill" : (_toastActivo.Tipo == "CITA" ? "bi-calendar2-check-fill" : "bi-bell-fill"))"></i>
+            <i class="bi @(_toastActivo.EsEmergencia ? "bi-exclamation-triangle-fill" : (_toastActivo.Tipo == "CITA" ? "bi-calendar2-check-fill" : _toastActivo.Tipo == "FIRMA_TUTOR" ? "bi-file-earmark-check-fill" : "bi-bell-fill"))"></i>
         </div>
         <div class="notif-toast-body" @onclick="() => AbrirNotificacionAsync(_toastActivo)">
             <strong>@_toastActivo.Titulo</strong>
@@ -501,7 +501,7 @@
         {
             var nuevoEstado = await NotificacionService.ObtenerNotificacionesActivasAsync();
             foreach (var item in nuevoEstado.Items)
-                if (item.Tipo != "RECORDATORIO") item.Leida = _clavesLeidas.Contains(item.Clave);
+                if (item.Tipo is not ("RECORDATORIO" or "FIRMA_TUTOR")) item.Leida = _clavesLeidas.Contains(item.Clave);
 
             if (esCargaInicial || !_notificacionesInicializadas)
             {
@@ -581,10 +581,12 @@
     {
         try { await Recordatorios.MarcarLeidosAsync(_notificaciones.Items.Where(i=>i.Tipo=="RECORDATORIO"&&!i.Leida).Select(i=>i.Clave)); }
         catch { }
+        try { await NotificacionService.MarcarAvisosFirmaLeidosAsync(_notificaciones.Items.Where(i=>i.Tipo=="FIRMA_TUTOR"&&!i.Leida).Select(i=>i.Clave)); }
+        catch { }
         foreach (var item in _notificaciones.Items)
         {
             item.Leida = true;
-            _clavesLeidas.Add(item.Clave);
+            if(item.Tipo!="FIRMA_TUTOR") _clavesLeidas.Add(item.Clave);
         }
         await GuardarLeidasAsync();
         StateHasChanged();
@@ -593,8 +595,9 @@
     private async Task AbrirNotificacionAsync(NotificacionClinicaItemDto item)
     {
         if (item.Tipo=="RECORDATORIO") { try { await Recordatorios.MarcarLeidosAsync([item.Clave]); } catch { } }
+        if (item.Tipo=="FIRMA_TUTOR") { try { await NotificacionService.MarcarAvisosFirmaLeidosAsync([item.Clave]); } catch { } }
         item.Leida = true;
-        _clavesLeidas.Add(item.Clave);
+        if(item.Tipo!="FIRMA_TUTOR") _clavesLeidas.Add(item.Clave);
         _panelNotificacionesAbierto = false;
         if (_toastActivo?.Clave == item.Clave) _toastActivo = null;
         await GuardarLeidasAsync();
@@ -651,7 +654,7 @@
                 {
                     _clavesLeidas = leidas.ToHashSet(StringComparer.Ordinal);
                     foreach (var item in _notificaciones.Items)
-                        if (item.Tipo != "RECORDATORIO") item.Leida = _clavesLeidas.Contains(item.Clave);
+                        if (item.Tipo is not ("RECORDATORIO" or "FIRMA_TUTOR")) item.Leida = _clavesLeidas.Contains(item.Clave);
                     StateHasChanged();
                 }
             }
