@@ -154,7 +154,7 @@
                                 <span class="fw-bold">Estado de Cuenta Consolidado — Orden #<FolioEmpresa Entidad="ORDEN" Id="@(_proformaActual.IdOrden)" /> (@_proformaActual.MascotaNombre)</span>
                                 <span class="ms-2 badge bg-secondary">@_proformaActual.NumeroFacturaBc</span>
                             </div>
-                            <div class="d-flex gap-2">
+                            <div class="d-flex flex-wrap gap-2">
                                 <button class="btn btn-outline-danger btn-sm app-doc-action app-doc-pdf" @onclick="ExportarProformaPdfAsync">
                                     <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>PDF Proforma
                                 </button>
@@ -163,7 +163,7 @@
                                 </button>
                                 <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(_cargandoProforma || _guardandoCargo)"
                                         @onclick="() => SeleccionarOrdenProforma(_proformaActual.IdOrden)">
-                                    Actualizar consumos
+                                    <i class="bi bi-arrow-clockwise me-1"></i>Actualizar consumos
                                 </button>
                                 @if (_proformaActual.PendienteAlta)
                                 {
@@ -171,18 +171,10 @@
                                 }
                                 else if (Permisos.Permite("facturacion/nueva"))
                                 {
-                                    <a class="btn btn-outline-primary btn-sm" href="@($"/facturacion/nueva?ordenId={_proformaActual.IdOrden}")">
-                                        Abrir factura electrónica
+                                    <a class="btn btn-primary btn-sm fw-semibold" href="@($"/facturacion/nueva?ordenId={_proformaActual.IdOrden}")">
+                                        <i class="bi bi-receipt me-1"></i>Abrir factura electrónica
                                     </a>
                                 }
-                                <button class="btn btn-outline-primary btn-sm"
-                                        disabled="@(_sincronizandoCliente || _estadoIntegracion?.EsquemaDisponible != true)"
-                                        @onclick="PrepararPropietarioAsync">
-                                    <i class="bi bi-person-check-fill me-1"></i>Preparar propietario
-                                </button>
-                                <SaveButton class="btn btn-primary btn-sm fw-bold" Disabled="@_guardandoCargo" OnClick="EmitirProformaAsync">
-                                    <i class="bi bi-check-circle-fill me-1"></i>Emitir proforma
-                                </SaveButton>
                             </div>
                         </div>
 
@@ -280,9 +272,6 @@
                                 </table>
                             </div>
                         </div>
-                    </div>
-                    <div class="card border-0 shadow-sm mt-3">
-                        <PrefacturacionHospitalariaPanel @key="_proformaActual.IdOrden" IdOrden="@_proformaActual.IdOrden" />
                     </div>
                 }
             </div>

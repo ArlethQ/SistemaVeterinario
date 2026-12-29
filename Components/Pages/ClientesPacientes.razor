@@ -1301,7 +1301,10 @@
                 ? resultado.DireccionEstablecimiento
                 : resultado.DireccionMatriz;
             if (!string.IsNullOrWhiteSpace(direccion))
+            {
                 cliente.PaDireccion = direccion.Trim();
+                NotificarDireccionCambiada();
+            }
 
             _errorIdentificacion = false;
             _mensajeIdentificacion = tipoDocumento == "RUC"
@@ -2146,7 +2149,8 @@
     // Formularios desplegables (inline). Mantienen exactamente las validaciones y bindings existentes.
     private RenderFragment FormularioCliente => @<text>
 <BorradorRegistro T="ClienteDto" @ref="_borradorCliente" Modelo="_clienteEditando" ModeloChanged="RestaurarClienteBorrador" Clave="@($"tutor/{_clienteEditando.PaCodigo}")" />
-<SaveForm @key="_clienteEditando" Model="_clienteEditando" OnValidSubmit="GuardarClienteAsync">
+<SaveForm @key="_clienteEditando" Model="_clienteEditando" OnValidSubmit="GuardarClienteAsync" Context="clienteEditCtx">
+                            @{ _clienteEditContext = clienteEditCtx; }
                             <DataAnnotationsValidator />
                             @if (!string.IsNullOrEmpty(_mensajeAlerta) && _esError)
                             {
@@ -2313,7 +2317,8 @@
                                     <div class="input-group input-group-sm">
                                         <InputText class="form-control form-control-sm"
                                                    placeholder="Ej: Jardín del Valle, calle principal y número..."
-                                                   @bind-Value="_clienteEditando.PaDireccion" />
+                                                   @bind-Value="_clienteEditando.PaDireccion"
+                                                   @oninput="OnDireccionInput" />
                                         <button type="button" class="btn-maps-inline" title="Buscar esta dirección en el mapa" @onclick="AbrirMapaDesdeFormulario">
                                             <i class="bi bi-geo-alt-fill"></i>
                                             <span>Maps</span>
@@ -2576,6 +2581,21 @@ else
     private string _mapaNumeroCasa = string.Empty;
     private string _mapaReferencia = string.Empty;
     private bool _mapaGuardarDirecto;
+    private EditContext? _clienteEditContext;
+
+    private void NotificarDireccionCambiada()
+    {
+        if (_clienteEditContext is not null && ReferenceEquals(_clienteEditContext.Model, _clienteEditando))
+        {
+            _clienteEditContext.NotifyFieldChanged(FieldIdentifier.Create(() => _clienteEditando.PaDireccion));
+        }
+    }
+
+    private void OnDireccionInput(ChangeEventArgs e)
+    {
+        _clienteEditando.PaDireccion = e.Value?.ToString() ?? string.Empty;
+        NotificarDireccionCambiada();
+    }
 
     private void AbrirMapaDesdeFormulario()
     {
@@ -2624,6 +2644,7 @@ else
             _clienteEditando.PaDireccion = res.NuevoTextoDireccion.Length > 250
                 ? res.NuevoTextoDireccion[..250]
                 : res.NuevoTextoDireccion;
+            NotificarDireccionCambiada();
         }
 
         // Si el propietario ya existe, guardamos el punto de inmediato para que no se pierda al cerrar el modal
