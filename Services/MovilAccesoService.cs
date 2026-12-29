@@ -18,7 +18,8 @@ public sealed partial class MovilAccesoService(
     SessionStateService session,
     IAuthService auth,
     IReportExportService reportExport,
-    DirectorioFirmaClinica directorioFirmaClinica)
+    DirectorioFirmaClinica directorioFirmaClinica,
+    IServiceScopeFactory scopeFactory)
 {
     private const string AlfabetoClaveTemporal = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static readonly PasswordHasher<string> Hasher = new();

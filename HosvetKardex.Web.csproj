@@ -23,6 +23,9 @@
   </ItemGroup>
 
   <ItemGroup>
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="Modules\FacturacionNumerica\Simetric.csproj"
                       AdditionalProperties="CompressionEnabled=false" />
     <Content Update="App_Data\FirmasClinicas\**\*"

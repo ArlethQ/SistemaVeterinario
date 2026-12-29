@@ -257,6 +257,46 @@ public sealed class FirmaAltaService(
             throw new InvalidOperationException("El servicio interno no confirmó que API Firma esté disponible.");
     }
 
+    public sealed record ValidacionCertificadoPublico(bool Valido, string? Codigo, DateTimeOffset? ValidoHasta);
+
+    public async Task<ValidacionCertificadoPublico> ValidarCertificadoTutorApiAsync(
+        X509Certificate2 cert, X509Certificate2Collection? cadena = null)
+    {
+        if (!FirmaTutorDisponible(configuration))
+            throw new InvalidOperationException("API Firma no dispone de una conexión segura.");
+        await ComprobarLoopbackTutorAsync();
+        using var formulario = new MultipartFormDataContent();
+        void AgregarPublico(X509Certificate2 publico, string campo)
+        {
+            var der = publico.Export(X509ContentType.Cert);
+            if (der.Length is 0 or > 32 * 1024)
+                throw new InvalidOperationException("Certificado público fuera de los límites.");
+            var contenido = new ByteArrayContent(der);
+            contenido.Headers.ContentType = new MediaTypeHeaderValue("application/pkix-cert");
+            formulario.Add(contenido, campo, "certificado.cer");
+        }
+        AgregarPublico(cert, "certificado");
+        if (cadena is not null)
+        {
+            var intermedios = cadena.Cast<X509Certificate2>()
+                .Where(c => !string.Equals(c.Thumbprint, cert.Thumbprint, StringComparison.OrdinalIgnoreCase)
+                    && c.Extensions.OfType<X509BasicConstraintsExtension>().Any(e => e.CertificateAuthority))
+                .DistinctBy(c => c.Thumbprint).ToArray();
+            if (intermedios.Length > 8)
+                throw new InvalidOperationException("Cadena de certificados fuera de los límites.");
+            foreach (var intermedio in intermedios) AgregarPublico(intermedio, "cadena");
+        }
+        using var respuesta = await EnviarAsync("validar-certificado", formulario, true);
+        if (respuesta.Content.Headers.ContentType?.MediaType != "application/json")
+            throw new InvalidOperationException("Respuesta no válida de API Firma.");
+        var resultado = await respuesta.Content.ReadFromJsonAsync<ValidacionCertificadoPublico>();
+        if (resultado is null || string.IsNullOrWhiteSpace(resultado.Codigo) || resultado.ValidoHasta is null
+            || Math.Abs((resultado.ValidoHasta.Value.UtcDateTime - cert.NotAfter.ToUniversalTime()).TotalSeconds) > 1
+            || resultado.Valido != (resultado.Codigo == "CERTIFICADO_VALIDO"))
+            throw new InvalidOperationException("Respuesta incompleta de API Firma.");
+        return resultado;
+    }
+
     public async Task<byte[]> FirmarPdfTutorSeguroAsync(byte[] original, byte[] archivo, string clave, X509Certificate2 cert,
         bool requiereMedico, int pagina, double xNorm, double yNorm)
     {
