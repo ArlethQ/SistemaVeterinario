@@ -12,12 +12,34 @@ public sealed partial class MovilAccesoService
     private static ErrorCertificadoTutor CertCambio() => new("MOVIL_CERTIFICADO_CAMBIO","El certificado guardado cambió. Actualiza antes de continuar.");
     private static ErrorCertificadoTutor CertInvalido() => new("MOVIL_CERTIFICADO_INVALIDO","Selecciona un certificado personal .p12 o .pfx de hasta 1 MB y escribe su contraseña.");
 
-    public async Task FirmarElectronicaTutorAsync(AlcanceMovil a,int nhcl,string tipo,int id,FirmaElectronicaTutorRequest req,FirmaAltaService firma,AlmacenCertificadosClinicos almacen)
+    public async Task FirmarElectronicaTutorAsync(AlcanceMovil a,int nhcl,string tipo,int id,FirmaElectronicaTutorRequest req,FirmaAltaService firma,AlmacenCertificadosClinicos almacen,string? traceId=null)
+    {
+        string etapa="SOLICITUD";
+        try { await FirmarElectronicaTutorCoreAsync(a,nhcl,tipo,id,req,firma,almacen,e=>etapa=e); }
+        catch(ErrorCertificadoTutor e)
+        {
+            logger.LogWarning("Firma tutor rechazada. Etapa {Etapa}; código {Codigo}; solicitud {TraceId}",etapa,e.Codigo,traceId);
+            throw;
+        }
+        catch(OperationCanceledException){throw;}
+        catch(Exception ex) when(ex is not OutOfMemoryException)
+        {
+            var sql=ex as Microsoft.Data.SqlClient.SqlException;
+            // No registrar ex.Message, datos del tutor, el PDF, el PFX ni su clave.
+            logger.LogError("Error interno firma tutor. Etapa {Etapa}; tipo {Tipo}; HRESULT {HResult}; SQL {SqlNumero}; solicitud {TraceId}; pila {Pila}",
+                etapa,ex.GetType().FullName,ex.HResult,sql?.Number,traceId,ex.StackTrace);
+            throw new ErrorCertificadoTutor("MOVIL_FIRMA_INTERNA_"+etapa,"No se pudo completar la firma electrónica. Consulta el identificador de diagnóstico.");
+        }
+    }
+
+    private async Task FirmarElectronicaTutorCoreAsync(AlcanceMovil a,int nhcl,string tipo,int id,FirmaElectronicaTutorRequest req,FirmaAltaService firma,AlmacenCertificadosClinicos almacen,Action<string> marcar)
     {
         var solicitud=await SolicitudMovilAsync(a,nhcl,tipo,id,req.VersionDocumento);
         if(!req.Aceptado || solicitud is null || !solicitud.RequiereFirmaTutor || solicitud.EstadoFirmaTutor is not ("pendiente" or "rechazado"))
             throw DocumentoCambio();
+        marcar("PDF_ORIGINAL");
         var original=await PdfFirmaTutorAsync(a,nhcl,tipo,id,req.VersionDocumento,true) ?? throw DocumentoCambio();
+        marcar("CREDENCIAL");
         var cred=req.Credencial;
         if(cred is null || string.IsNullOrEmpty(cred.Clave) || cred.Clave.Length>1024 || cred.Origen is not ("nuevo" or "guardado"))throw CertInvalido();
         int cuenta=a.IdAcceso;
@@ -48,11 +70,16 @@ public sealed partial class MovilAccesoService
             var coleccion=AbrirColeccionCertificadoTutor(bytes,cred.Clave,logger);
             try
             {
-                var cert=await ValidarCertificadoPersonalTutorAsync(firma,coleccion,identificacion);
+                var cert=ValidarCertificadoPersonalTutor(coleccion,identificacion);
                 byte[] firmado;
-                try { firmado=await firma.FirmarPdfTutorSeguroAsync(original,bytes,cred.Clave,cert,solicitud.RequiereFirmaMedico,req.Pagina,req.XNorm,req.YNorm); }
-                catch(Exception ex) when(ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
+                try { firmado=await firma.FirmarPdfTutorSeguroAsync(original,bytes,cred.Clave,cert,solicitud.RequiereFirmaMedico,req.Pagina,req.XNorm,req.YNorm,marcar); }
+                catch(FirmaAltaService.ErrorFirmaTutor ex)
+                { throw new ErrorCertificadoTutor(ex.Codigo,ex.Message); }
+                catch(Exception ex) when(ex is HttpRequestException or TaskCanceledException)
+                { throw new ErrorCertificadoTutor("MOVIL_FIRMA_API_CONEXION","No se pudo conectar con API Firma. El documento no se guardó."); }
+                catch(Exception ex) when(ex is InvalidOperationException or System.Text.Json.JsonException)
                 { throw new ErrorCertificadoTutor("MOVIL_FIRMA_VALIDACION","No se pudo completar o validar la firma electrónica. No se guardó el documento."); }
+                marcar("REGISTRO");
                 if(await IdentificacionTutorAsync(cuenta)!=identificacion)throw CertCambio();
                 var version=req.VersionDocumento;
                 await using var con=await db.OpenConnectionAsync();

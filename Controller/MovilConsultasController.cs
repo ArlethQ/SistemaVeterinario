@@ -167,11 +167,11 @@ public sealed class MovilConsultasController(MovilAccesoService servicio, FirmaA
             return StatusCode(503,new{exito=false,codigo="MOVIL_FIRMA_NO_DISPONIBLE",mensaje="La firma electrónica necesita HTTPS o una conexión interna autorizada con API Firma."});
         try
         {
-            await servicio.FirmarElectronicaTutorAsync(a,nhcl,tipo,id,req,firma,almacen);
+            await servicio.FirmarElectronicaTutorAsync(a,nhcl,tipo,id,req,firma,almacen,HttpContext.TraceIdentifier);
             return Ok(new{exito=true,mensaje="Firma electrónica validada y registrada.",estadoFirmaTutor="firmado"});
         }
         catch(MovilAccesoService.ErrorCertificadoTutor e)
-        { return BadRequest(new{exito=false,codigo=e.Codigo,mensaje=e.Message}); }
+        { return StatusCode(e.Codigo.StartsWith("MOVIL_FIRMA_INTERNA_",StringComparison.Ordinal)?500:e.Codigo.StartsWith("MOVIL_FIRMA_API_",StringComparison.Ordinal)?503:400,new{exito=false,codigo=e.Codigo,mensaje=e.Message}); }
     });
 
     public sealed record EscaneoV2(Guid VersionDocumento,bool Aceptado,List<MovilAccesoService.ArchivoEscaneoTutor>? Archivos);

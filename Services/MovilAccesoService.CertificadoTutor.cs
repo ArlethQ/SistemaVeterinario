@@ -131,35 +131,16 @@ public sealed partial class MovilAccesoService
         }
     }
 
-    private sealed record ResultadoConfianzaTutor(string Estado,string Codigo,string Mensaje);
-
-    private static ResultadoConfianzaTutor ClasificarCertificadoApi(string? codigo) => codigo switch
+    // Same credential checks as the existing E-FACT upload flow, in memory.
+    // This is date validity, NOT confirmation of trust or revocation.
+    // API Firma performs trust and revocation checks on the actual signed PDF.
+    private static string EstadoVigenciaTutor(X509Certificate2 cert)
     {
-        "CERTIFICADO_VALIDO" => new("vigente","",""),
-        "CERTIFICADO_VENCIDO" => new("vencido","MOVIL_CERTIFICADO_VENCIDO","El certificado ha vencido."),
-        "CERTIFICADO_AUN_NO_VIGENTE" => new("no_vigente","MOVIL_CERTIFICADO_AUN_NO_VIGENTE","La fecha de inicio de vigencia del certificado todavía no ha llegado."),
-        "CERTIFICADO_REVOCADO" => new("no_vigente","MOVIL_CERTIFICADO_REVOCADO","La autoridad certificadora revocó el certificado o su cadena."),
-        "CADENA_NO_CONFIABLE" => new("no_verificado","MOVIL_CERTIFICADO_CADENA_NO_CONFIABLE","API Firma no pudo verificar la cadena de confianza de la autoridad emisora."),
-        "REVOCACION_NO_COMPROBADA" => new("no_verificado","MOVIL_CERTIFICADO_REVOCACION_NO_COMPROBADA","API Firma no pudo consultar el estado de revocación. Intenta más tarde o contacta con soporte."),
-        "CERTIFICADO_INVALIDO" => new("no_verificado","MOVIL_CERTIFICADO_INVALIDO","El certificado no está destinado a la firma personal de documentos."),
-        _ => new("no_verificado","MOVIL_CERTIFICADO_API_NO_DISPONIBLE","No se pudo completar la validación en API Firma. Intenta más tarde o contacta con soporte.")
-    };
-
-    private async Task<ResultadoConfianzaTutor> ComprobarConfianzaTutorAsync(
-        FirmaAltaService firma,X509Certificate2 cert,X509Certificate2Collection? extra=null)
-    {
-        try
-        {
-            var resultado=await firma.ValidarCertificadoTutorApiAsync(cert,extra);
-            return ClasificarCertificadoApi(resultado.Valido?"CERTIFICADO_VALIDO":resultado.Codigo);
-        }
-        catch(Exception ex) when(ex is HttpRequestException or InvalidOperationException or TaskCanceledException or System.Text.Json.JsonException or CryptographicException or NotSupportedException)
-        {
-            logger.LogWarning("No se pudo consultar API Firma para certificado móvil: {TipoError}",ex.GetType().Name);
-            return ClasificarCertificadoApi(null);
-        }
+        var ahora=DateTime.UtcNow;
+        return ahora<cert.NotBefore.ToUniversalTime()?"no_vigente":
+            ahora>cert.NotAfter.ToUniversalTime()?"vencido":"vigente";
     }
-    public async Task<object> EstadoCertificadoTutorAsync(int cuenta,bool seguro,FirmaAltaService firma,bool firmaHabilitada=false,Guid? certificadoRecienValidado=null)
+    public async Task<object> EstadoCertificadoTutorAsync(int cuenta,bool seguro,bool firmaHabilitada=false)
     {
         if(!seguro)return new{version=1,gestionHabilitada=false,firmaHabilitada=false,certificado=(object?)null};
         await AsegurarCertificadoTutorAsync();
@@ -168,7 +149,7 @@ public sealed partial class MovilAccesoService
         if(registro is not null)
         {
             using var cert=X509CertificateLoader.LoadCertificate(registro.Publico);
-            metadata=new{id=registro.Id,titular=cert.GetNameInfo(X509NameType.SimpleName,false),identificacionEnmascarada=registro.Identificacion[..2]+"•••••••"+registro.Identificacion[^1],validoHasta=cert.NotAfter.ToUniversalTime(),estado=registro.Id==certificadoRecienValidado?"vigente":(await ComprobarConfianzaTutorAsync(firma,cert)).Estado};
+            metadata=new{id=registro.Id,titular=cert.GetNameInfo(X509NameType.SimpleName,false),identificacionEnmascarada=registro.Identificacion[..2]+"•••••••"+registro.Identificacion[^1],validoHasta=cert.NotAfter.ToUniversalTime(),estado=EstadoVigenciaTutor(cert)};
         }
         return new{version=1,gestionHabilitada=true,firmaHabilitada,certificado=metadata};
     }
@@ -187,7 +168,7 @@ public sealed partial class MovilAccesoService
             """,new{cuenta});
         if(permitido!=1)throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_LIMITE","Demasiados intentos. Espera 15 minutos.");
     }
-    private async Task<X509Certificate2> ValidarCertificadoPersonalTutorAsync(FirmaAltaService firma,X509Certificate2Collection coleccion,string identificacion)
+    private static X509Certificate2 ValidarCertificadoPersonalTutor(X509Certificate2Collection coleccion,string identificacion)
     {
         var titulares=coleccion.Cast<X509Certificate2>().Where(c=>c.HasPrivateKey).ToList();
         if(titulares.Count!=1)throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_INVALIDO","El archivo debe contener un único certificado personal y su clave privada.");
@@ -196,16 +177,15 @@ public sealed partial class MovilAccesoService
             cert.Extensions.OfType<X509KeyUsageExtension>().Any(e=>(e.KeyUsages & (X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.NonRepudiation))==0))
             throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_INVALIDO","El certificado no está destinado a la firma personal de documentos.");
         ValidarIdentificacionCertificadoTutor(cert,identificacion);
-        var confianza=await ComprobarConfianzaTutorAsync(firma,cert,coleccion);
-        if(confianza.Estado!="vigente")
-        {
-            logger.LogWarning("Certificado móvil no verificable por API Firma: {Codigo}",confianza.Codigo);
-            throw new ErrorCertificadoTutor(confianza.Codigo,confianza.Mensaje);
-        }
+        var estado=EstadoVigenciaTutor(cert);
+        if(estado=="vencido")
+            throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_VENCIDO","El certificado ha vencido.");
+        if(estado=="no_vigente")
+            throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_AUN_NO_VIGENTE","La fecha de inicio de vigencia del certificado todavía no ha llegado.");
         return cert;
     }
     public sealed record ValidacionCertificadoTutorRequest(CredencialCertificadoTutor? Credencial,bool ParaFirmar);
-    public async Task<object> ValidarCertificadoTutorAsync(int cuenta,ValidacionCertificadoTutorRequest req,AlmacenCertificadosClinicos almacen,FirmaAltaService firma)
+    public async Task<object> ValidarCertificadoTutorAsync(int cuenta,ValidacionCertificadoTutorRequest req,AlmacenCertificadosClinicos almacen)
     {
         var cred=req.Credencial;
         int max=(req.ParaFirmar?1:2)*1024*1024;
@@ -236,7 +216,7 @@ public sealed partial class MovilAccesoService
             var coleccion=AbrirColeccionCertificadoTutor(bytes,cred.Clave,logger);
             try
             {
-                var cert=await ValidarCertificadoPersonalTutorAsync(firma,coleccion,identificacion);
+                var cert=ValidarCertificadoPersonalTutor(coleccion,identificacion);
                 // Solo se verifica la credencial. No firmar, guardar ni devolver clave o identificación.
                 return new{estado="vigente",validoHasta=cert.NotAfter.ToUniversalTime()};
             }
@@ -245,7 +225,7 @@ public sealed partial class MovilAccesoService
         catch(CryptographicException){throw CertInvalido();}
         finally{CryptographicOperations.ZeroMemory(bytes);}
     }
-    public async Task<Guid> GuardarCertificadoTutorAsync(int cuenta,CredencialCertificadoTutor req,AlmacenCertificadosClinicos almacen,FirmaAltaService firma)
+    public async Task GuardarCertificadoTutorAsync(int cuenta,CredencialCertificadoTutor req,AlmacenCertificadosClinicos almacen)
     {
         await AsegurarCertificadoTutorAsync();
         await ReservarIntentoCertificadoTutorAsync(cuenta);
@@ -264,7 +244,7 @@ public sealed partial class MovilAccesoService
             var coleccion=AbrirColeccionCertificadoTutor(bytes,req.Clave,logger);
             try
             {
-                var cert=await ValidarCertificadoPersonalTutorAsync(firma,coleccion,identificacion);
+                var cert=ValidarCertificadoPersonalTutor(coleccion,identificacion);
                 var id=Guid.NewGuid();
                 var protegido=almacen.Proteccion.CreateProtector("Movil.Tutor.PKCS12.v2",cuenta.ToString(),id.ToString("N")).Protect(bytes);
                 var publico=cert.Export(X509ContentType.Cert);
@@ -277,7 +257,6 @@ public sealed partial class MovilAccesoService
                     INSERT dbo.vt_movil_certificado_evento(IdAcceso,IdCertificado,Accion) VALUES(@cuenta,@id,'guardar');
                     """,new{cuenta,id,protegido,publico,identificacion},tx);
                 await tx.CommitAsync();
-                return id;
             } finally {foreach(var c in coleccion)c.Dispose();}
         } catch(CryptographicException){throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_INVALIDO","No se pudo validar o proteger el certificado.");}
         finally{CryptographicOperations.ZeroMemory(bytes);}

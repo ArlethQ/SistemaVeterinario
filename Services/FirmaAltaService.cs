@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.NetworkInformation;
 using System.Globalization;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -211,6 +213,22 @@ public sealed class FirmaAltaService(
     private static bool UriFirmaValida(Uri uri) =>
         string.IsNullOrEmpty(uri.UserInfo) && string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment);
 
+    // Some IIS bindings listen on an address assigned to this same machine, not
+    // specifically on 127.0.0.1. Never route credentials via a public/remote host.
+    private static bool EsHostFirmaInterno(string host)
+    {
+        if(host=="127.0.0.1") return true;
+        if(!IPAddress.TryParse(host,out var ip) || IPAddress.IsLoopback(ip))return false;
+        try
+        {
+            return NetworkInterface.GetAllNetworkInterfaces()
+                .Where(i=>i.OperationalStatus==OperationalStatus.Up)
+                .SelectMany(i=>i.GetIPProperties().UnicastAddresses)
+                .Any(a=>a.Address.Equals(ip));
+        }
+        catch(NetworkInformationException){return false;}
+    }
+
     private static (string? Url,string? Clave,bool Loopback) ConfiguracionTutor(IConfiguration cfg)
     {
         // A dedicated HTTPS endpoint has priority. Otherwise reuse the exact medical key and service.
@@ -219,14 +237,14 @@ public sealed class FirmaAltaService(
         bool clinica=!string.IsNullOrWhiteSpace(cfg["FirmaClinicaApi:Url"]) || !string.IsNullOrWhiteSpace(cfg["FirmaClinicaApi:ApiKey"]);
         string? url=clinica?cfg["FirmaClinicaApi:Url"]:cfg["FirmaStampApi:BaseUrl"];
         string? clave=clinica?cfg["FirmaClinicaApi:ApiKey"]:cfg["FirmaStampApi:ApiKey"];
-        // Explicit same-server configuration only. Never transmit the PKCS#12 or password
-        // to the public HTTP URL, DNS aliases, redirects, or a system proxy.
+        // Explicit same-server configuration only. Use an IP already assigned to this
+        // machine, or loopback. No remote HTTP, DNS aliases, redirects or system proxy.
         if (cfg.GetValue<bool>("FirmaTutorApi:UsarFirmaWebEnLoopback")
             && Uri.TryCreate(url?.Trim(),UriKind.Absolute,out var web) && UriFirmaValida(web)
             && web.Scheme==Uri.UriSchemeHttp && web.Port>0
             && string.Equals(web.Host,cfg["FirmaTutorApi:HostWebEsperado"],StringComparison.OrdinalIgnoreCase))
         {
-            var local=new UriBuilder(web){Host="127.0.0.1",Port=web.Port};
+            var local=new UriBuilder(web){Host=EsHostFirmaInterno(web.Host)?web.Host:"127.0.0.1",Port=web.Port};
             return (local.Uri.AbsoluteUri,clave,true);
         }
         return (url,clave,false);
@@ -236,7 +254,7 @@ public sealed class FirmaAltaService(
     {
         var (url,clave,loopback)=ConfiguracionTutor(cfg);
         return Uri.TryCreate(url?.Trim(),UriKind.Absolute,out var uri) && UriFirmaValida(uri)
-            && (uri.Scheme==Uri.UriSchemeHttps || loopback && uri.Scheme==Uri.UriSchemeHttp && uri.Host=="127.0.0.1")
+            && (uri.Scheme==Uri.UriSchemeHttps || loopback && uri.Scheme==Uri.UriSchemeHttp && EsHostFirmaInterno(uri.Host))
             && !string.IsNullOrWhiteSpace(clave);
     }
 
@@ -244,7 +262,7 @@ public sealed class FirmaAltaService(
     {
         var (url,_,loopback)=ConfiguracionTutor(configuration);
         if(!loopback)return;
-        if(httpFactory is null || !Uri.TryCreate(url,UriKind.Absolute,out var uri) || uri.Host!="127.0.0.1")
+        if(httpFactory is null || !Uri.TryCreate(url,UriKind.Absolute,out var uri) || !EsHostFirmaInterno(uri.Host))
             throw new InvalidOperationException("La conexión interna de API Firma no está configurada.");
         using var cliente=httpFactory.CreateClient("FirmaTutorLoopback");
         using var cancel=new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -257,52 +275,46 @@ public sealed class FirmaAltaService(
             throw new InvalidOperationException("El servicio interno no confirmó que API Firma esté disponible.");
     }
 
-    public sealed record ValidacionCertificadoPublico(bool Valido, string? Codigo, DateTimeOffset? ValidoHasta);
-
-    public async Task<ValidacionCertificadoPublico> ValidarCertificadoTutorApiAsync(
-        X509Certificate2 cert, X509Certificate2Collection? cadena = null)
+    public sealed class ErrorFirmaTutor(string codigo,string mensaje) : Exception(mensaje)
     {
-        if (!FirmaTutorDisponible(configuration))
-            throw new InvalidOperationException("API Firma no dispone de una conexión segura.");
-        await ComprobarLoopbackTutorAsync();
-        using var formulario = new MultipartFormDataContent();
-        void AgregarPublico(X509Certificate2 publico, string campo)
+        public string Codigo {get;}=codigo;
+    }
+
+    // Use only the existing /estampar and /validar-firma contract of API Firma.
+    // For tutors, explicitly require the existing trust/revocation fields even when
+    // another consumer accepts incomplete verification. This does not change e-Rubrica.
+    private static void ExigirConfianzaPdfTutor(ValidacionFirma resultado)
+    {
+        if(resultado.Firmas is null || resultado.Firmas.Count!=resultado.CantidadFirmas)
+            throw new ErrorFirmaTutor("MOVIL_FIRMA_API_RESPUESTA","API Firma no devolvió el detalle completo de las firmas.");
+        foreach(var f in resultado.Firmas)
         {
-            var der = publico.Export(X509ContentType.Cert);
-            if (der.Length is 0 or > 32 * 1024)
-                throw new InvalidOperationException("Certificado público fuera de los límites.");
-            var contenido = new ByteArrayContent(der);
-            contenido.Headers.ContentType = new MediaTypeHeaderValue("application/pkix-cert");
-            formulario.Add(contenido, campo, "certificado.cer");
+            if(string.Equals(f.EstadoRevocacion,"Revocado",StringComparison.OrdinalIgnoreCase))
+                throw new ErrorFirmaTutor("MOVIL_CERTIFICADO_REVOCADO","API Firma reportó un certificado revocado. No se guardó el PDF.");
+            if(f.CertificadoVigente!=true)
+                throw new ErrorFirmaTutor("MOVIL_CERTIFICADO_NO_VIGENTE","API Firma no confirmó la vigencia de una firma del PDF.");
+            if(f.CadenaConfiable!=true)
+                throw new ErrorFirmaTutor("MOVIL_CERTIFICADO_CADENA_NO_CONFIABLE","API Firma no pudo confirmar la cadena de confianza. No se guardó el PDF.");
+            if(f.RevocacionValida!=true)
+                throw new ErrorFirmaTutor("MOVIL_CERTIFICADO_REVOCACION_NO_COMPROBADA","API Firma no pudo comprobar la revocación. No se guardó el PDF.");
+            if(f.IntegridadValida!=true || f.Valida!=true)
+                throw new ErrorFirmaTutor("MOVIL_FIRMA_VALIDACION","API Firma no confirmó la integridad de todas las firmas. No se guardó el PDF.");
         }
-        AgregarPublico(cert, "certificado");
-        if (cadena is not null)
-        {
-            var intermedios = cadena.Cast<X509Certificate2>()
-                .Where(c => !string.Equals(c.Thumbprint, cert.Thumbprint, StringComparison.OrdinalIgnoreCase)
-                    && c.Extensions.OfType<X509BasicConstraintsExtension>().Any(e => e.CertificateAuthority))
-                .DistinctBy(c => c.Thumbprint).ToArray();
-            if (intermedios.Length > 8)
-                throw new InvalidOperationException("Cadena de certificados fuera de los límites.");
-            foreach (var intermedio in intermedios) AgregarPublico(intermedio, "cadena");
-        }
-        using var respuesta = await EnviarAsync("validar-certificado", formulario, true);
-        if (respuesta.Content.Headers.ContentType?.MediaType != "application/json")
-            throw new InvalidOperationException("Respuesta no válida de API Firma.");
-        var resultado = await respuesta.Content.ReadFromJsonAsync<ValidacionCertificadoPublico>();
-        if (resultado is null || string.IsNullOrWhiteSpace(resultado.Codigo) || resultado.ValidoHasta is null
-            || Math.Abs((resultado.ValidoHasta.Value.UtcDateTime - cert.NotAfter.ToUniversalTime()).TotalSeconds) > 1
-            || resultado.Valido != (resultado.Codigo == "CERTIFICADO_VALIDO"))
-            throw new InvalidOperationException("Respuesta incompleta de API Firma.");
-        return resultado;
     }
 
     public async Task<byte[]> FirmarPdfTutorSeguroAsync(byte[] original, byte[] archivo, string clave, X509Certificate2 cert,
-        bool requiereMedico, int pagina, double xNorm, double yNorm)
+        bool requiereMedico, int pagina, double xNorm, double yNorm, Action<string>? marcar=null)
     {
+        marcar?.Invoke("API_CONEXION");
         if (!FirmaTutorDisponible(configuration))
-            throw new InvalidOperationException("La API de firma del tutor requiere HTTPS o conexión interna autorizada.");
-        await ComprobarLoopbackTutorAsync();
+            throw new ErrorFirmaTutor("MOVIL_FIRMA_API_CONFIGURACION","El servidor no tiene configurada una conexión segura con API Firma.");
+        try { await ComprobarLoopbackTutorAsync(); }
+        catch(Exception ex) when(ex is InvalidOperationException or HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            logger.LogWarning("No se pudo comprobar la conexión interna de API Firma para tutor. Tipo: {Tipo}",ex.GetType().Name);
+            throw new ErrorFirmaTutor("MOVIL_FIRMA_API_CONEXION_INTERNA","El servidor no pudo conectar internamente con API Firma. Contacta con soporte.");
+        }
+        marcar?.Invoke("PDF_POSICION");
         if (original.Length is 0 or > MaxPdf || !double.IsFinite(xNorm) || !double.IsFinite(yNorm)
             || xNorm is < 0 or > 0.70 || yNorm is < 0 or > 0.85)
             throw new InvalidOperationException("Revisa la posición de tu firma.");
@@ -317,7 +329,9 @@ public sealed class FirmaAltaService(
             x=w*xNorm; y=h*yNorm; ancho=Math.Min(160,w*0.28);
             if(ancho<50.3 || x+ancho>w || y+ancho*0.39>h)throw new InvalidOperationException("Selecciona un espacio suficiente para el sello.");
         }
+        marcar?.Invoke("API_VALIDAR_ORIGINAL");
         var anterior=await ValidarPdfAsync(original,true);
+        if(anterior.CantidadFirmas>0)ExigirConfianzaPdfTutor(anterior);
         if (anterior.CantidadFirmas<0 || requiereMedico && anterior.CantidadFirmas<1
             || anterior.CantidadFirmas>0 && (!anterior.Valido || !anterior.DocumentoCompletoCubierto || anterior.Firmas?.Count!=anterior.CantidadFirmas))
             throw new InvalidOperationException("No se pudieron validar las firmas originales.");
@@ -330,9 +344,11 @@ public sealed class FirmaAltaService(
         formulario.Add(new StringContent(y.ToString(CultureInfo.InvariantCulture)),"yMm");
         formulario.Add(new StringContent(ancho.ToString(CultureInfo.InvariantCulture)),"anchoMm");
         formulario.Add(new StringContent("Consentimiento del tutor"),"razon");
+        marcar?.Invoke("API_ESTAMPAR");
         using var respuesta=await EnviarAsync("estampar",formulario,true);
         if(respuesta.Content.Headers.ContentType?.MediaType!="application/pdf")
             throw new InvalidOperationException("No se recibió el PDF firmado.");
+        marcar?.Invoke("PDF_VALIDAR_FINAL");
         var firmado=await respuesta.Content.ReadAsByteArrayAsync();
         // Never accept a rewritten original. The new signature must be an incremental revision.
         if(firmado.Length<=original.Length || firmado.Length>MaxPdf || !firmado.AsSpan(0,original.Length).SequenceEqual(original))
@@ -340,6 +356,7 @@ public sealed class FirmaAltaService(
         using (var pdf=UglyToad.PdfPig.PdfDocument.Open(firmado))
             if(pdf.NumberOfPages!=paginas)throw new InvalidOperationException("Cambió el número de páginas.");
         var resultado=await ValidarPdfAsync(firmado,true);
+        ExigirConfianzaPdfTutor(resultado);
         if(!resultado.Valido || !resultado.DocumentoCompletoCubierto || resultado.CantidadFirmas!=anterior.CantidadFirmas+1
             || resultado.Firmas?.Count!=resultado.CantidadFirmas
             || !string.Equals(resultado.Firmas.Last().HuellaDigital,cert.Thumbprint,StringComparison.OrdinalIgnoreCase)
@@ -527,7 +544,7 @@ public sealed class FirmaAltaService(
         var permitirHttp = loopbackTutor || !tutorSeguro && usarConfigClinica && configuration.GetValue<bool>("FirmaClinicaApi:PermitirHttp");
         if (!Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var baseUri) ||
             (baseUri.Scheme != Uri.UriSchemeHttps && !(permitirHttp && baseUri.Scheme == Uri.UriSchemeHttp)) ||
-            (loopbackTutor && baseUri.Host!="127.0.0.1") ||
+            (loopbackTutor && !EsHostFirmaInterno(baseUri.Host)) ||
             !string.IsNullOrEmpty(baseUri.UserInfo) ||
             !string.IsNullOrEmpty(baseUri.Query) || !string.IsNullOrEmpty(baseUri.Fragment))
             throw new InvalidOperationException($"Configura {nombreUrl} con la URL base autorizada de API.Firma publicada.");
@@ -546,6 +563,15 @@ public sealed class FirmaAltaService(
         var estado = (int)respuesta.StatusCode;
         logger.LogWarning("API.Firma rechazó la operación {Operacion} con estado HTTP {Estado}.", operacion, estado);
         respuesta.Dispose();
+        if(tutorSeguro)
+            throw estado switch
+            {
+                401 or 403 => new ErrorFirmaTutor("MOVIL_FIRMA_API_AUTORIZACION","API Firma rechazó la autorización del servidor. Contacta con soporte."),
+                404 => new ErrorFirmaTutor("MOVIL_FIRMA_API_RUTA","API Firma no encontró la operación de firma. Contacta con soporte."),
+                429 => new ErrorFirmaTutor("MOVIL_FIRMA_API_LIMITE","API Firma está ocupada. Intenta más tarde."),
+                >=500 or >=300 and <400 => new ErrorFirmaTutor("MOVIL_FIRMA_API_CONEXION","API Firma no está disponible. Intenta más tarde."),
+                _ => new ErrorFirmaTutor("MOVIL_FIRMA_VALIDACION","API Firma rechazó el PDF o la credencial. No se guardó el documento.")
+            };
         throw new InvalidOperationException(estado switch
         {
             401 => "API.Firma rechazó la clave configurada para el servicio publicado.",
@@ -584,7 +610,7 @@ public sealed class FirmaAltaService(
     private sealed record ValidacionFirma(bool Valido, int CantidadFirmas, bool DocumentoCompletoCubierto,
         IReadOnlyList<ErrorValidacionFirma>? Errores, IReadOnlyList<DetalleValidacionFirma>? Firmas);
     private sealed record ErrorValidacionFirma(string? Codigo, int? NumeroFirma);
-    private sealed record DetalleValidacionFirma(string? HuellaDigital, bool CubreDocumentoCompleto);
+    private sealed record DetalleValidacionFirma(string? HuellaDigital, bool CubreDocumentoCompleto, bool? Valida, bool? IntegridadValida, bool? CertificadoVigente, bool? CadenaConfiable, bool? RevocacionValida, string? EstadoRevocacion);
 }
 
 public sealed record DirectorioFirmaClinica(string Ruta);
