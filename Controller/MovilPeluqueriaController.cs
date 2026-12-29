@@ -167,7 +167,8 @@ public sealed class MovilPeluqueriaController(
         int idEmpresa;
         if (!string.IsNullOrWhiteSpace(t))
         {
-            if (!movilAcceso.ValidarTokenRecursoMovil(t, "peluqueria", idVinculo, idFoto, out idEmpresa))
+            if (!movilAcceso.ValidarTokenRecursoMovil(t, "peluqueria", idVinculo, idFoto, out idEmpresa)
+                || !await movilAcceso.VinculoRecursoMovilVigenteAsync(idVinculo,idEmpresa,nhcl))
                 return Unauthorized();
             if (!await peluqueriaService.TieneModuloPeluqueriaActivoEmpresaAsync(idEmpresa))
                 return StatusCode(StatusCodes.Status403Forbidden);

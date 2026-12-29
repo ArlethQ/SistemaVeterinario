@@ -6,7 +6,6 @@ using HosvetKardex.Web.Models;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
-using QRCoder;
 
 namespace HosvetKardex.Web.Services;
 
@@ -17,16 +16,18 @@ public sealed partial class MovilAccesoService
         var filas = await FilasMovilAsync($"""
             SELECT
                 o.ordenAten_id AS idOrden,
+                CONVERT(varchar(20),CASE WHEN l.loc_id IS NOT NULL AND o.ordenAten_folioEmpresa>0 THEN o.ordenAten_folioEmpresa END) AS folioOrden,RTRIM(ISNULL(l.loc_descripcion,'')) AS sucursalOrden,
                 ISNULL(CONVERT(varchar(10), MAX(m.med_fecha), 23), ISNULL(CONVERT(varchar(10), o.ordenAten_fecha, 23), '')) AS fecha,
                 RTRIM(ISNULL(u.user_nombre, 'Médico')) AS medico,
                 COUNT(*) AS cantidadMedicamentos
             FROM dbo.vt_medicinas m
             INNER JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id = m.med_id_orden AND o.ordenAten_nhcl = m.med_nhcl
+            LEFT JOIN dbo.vt_localidades l ON l.loc_id=o.ordenAten_idlocalidad AND l.idEmpresa=@IdEmpresa
             LEFT JOIN dbo.vt_usuarios u ON u.user_numero = o.ordenAten_idMedico AND u.idEmpresa = @IdEmpresa
             WHERE {OrdenMovilSql}
               AND ISNULL(NULLIF(RTRIM(CAST(m.med_tipo AS NVARCHAR(20))), ''), 'M') IN ('M', 'I')
               AND UPPER(ISNULL(CAST(m.med_estado AS NVARCHAR(20)), '')) NOT IN ('I', 'ANULADO', 'CANCELADO')
-            GROUP BY o.ordenAten_id, o.ordenAten_fecha, u.user_nombre
+            GROUP BY o.ordenAten_id, o.ordenAten_fecha, u.user_nombre,o.ordenAten_folioEmpresa,l.loc_descripcion,l.loc_id
             ORDER BY MAX(m.med_fecha) DESC, o.ordenAten_id DESC
             """, ParametrosMovil(a, nhcl));
 
@@ -104,7 +105,22 @@ public sealed partial class MovilAccesoService
             """,
             new { IdOrden = idOrden }) ?? string.Empty;
 
-        var pdfBytes = await reportExport.GenerarRecetaMedicaPdfAsync(paciente, items, diagnosticos, indicacionesGen);
+        // Una API móvil no dispone de la sesión Blazor que resuelve los folios web.
+        // Obtenerlos explícitamente desde el mismo vínculo autorizado, sin alterar PDFs firmados.
+        var referencia = await db.QueryFirstOrDefaultAsync<ReferenciaRecetaMovil>($"""
+            SELECT e.idEmpresa AS IdEmpresa,RTRIM(ISNULL(e.nombre,'')) AS Empresa,e.LogoDocumentos AS Logo,
+                RTRIM(ISNULL(l.loc_descripcion,'')) AS Sucursal,
+                CONVERT(varchar(20),CASE WHEN l.loc_id IS NOT NULL AND o.ordenAten_folioEmpresa>0 THEN o.ordenAten_folioEmpresa END) AS FolioOrden,
+                CONVERT(varchar(20),CASE WHEN p.mas_folioEmpresa>0 THEN p.mas_folioEmpresa END) AS FolioNhcl
+            {TutorMovilSql}
+            JOIN dbo.vt_pacientes p ON {MascotaMovilSql}
+            JOIN dbo.vt_ordenAtencion o ON o.ordenAten_nhcl=p.mas_nhcl AND o.ordenAten_id=@IdOrden
+            LEFT JOIN dbo.vt_localidades l ON l.loc_id=o.ordenAten_idlocalidad AND l.idEmpresa=@IdEmpresa
+            WHERE v.IdVinculo=@IdVinculo AND v.IdAcceso=@IdAcceso AND v.IdEmpresa=@IdEmpresa AND v.PaCodigo=@PaCodigo AND v.Estado='A'
+              AND {OrdenMovilSql}
+            """, new { a.IdVinculo, a.IdAcceso, a.IdEmpresa, a.PaCodigo, Nhcl=nhcl, IdOrden=idOrden });
+        if (referencia is null) return null;
+        var pdfBytes = await reportExport.GenerarRecetaMedicaPdfAsync(paciente, items, diagnosticos, indicacionesGen, referenciaMovil: referencia);
         return (pdfBytes, $"Receta_Orden_{idOrden}.pdf");
     }
 
@@ -126,6 +142,8 @@ public sealed partial class MovilAccesoService
             SELECT
                 CAST(a.autorizacion_id AS INT) AS Id,
                 ISNULL(CAST(a.autorizacion_orden AS INT), 0) AS IdOrden,
+                CONVERT(varchar(20),CASE WHEN a.folioIdEmpresa=@IdEmpresa AND a.folioEmpresa>0 THEN a.folioEmpresa END) AS Folio,
+                CONVERT(varchar(20),CASE WHEN lf.loc_id IS NOT NULL AND o.ordenAten_folioEmpresa>0 THEN o.ordenAten_folioEmpresa END) AS FolioOrden,RTRIM(ISNULL(lf.loc_descripcion,'')) AS SucursalOrden,
                 RTRIM(ISNULL(a.autorizacion_documento, 'Consentimiento informado')) AS Titulo,
                 RTRIM(ISNULL(a.autorizacion_tipo, 'CONSENTIMIENTO')) AS Subtipo,
                 ISNULL(CONVERT(varchar(10), a.autorizacion_fecha, 23), '') AS Fecha,
@@ -135,6 +153,7 @@ public sealed partial class MovilAccesoService
                 RTRIM(ISNULL(u.user_nombre, 'Médico')) AS Medico
             FROM dbo.vt_autorizaciones a
             LEFT JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id = a.autorizacion_orden AND o.ordenAten_nhcl = a.autorizacion_nhcl
+            LEFT JOIN dbo.vt_localidades lf ON lf.loc_id=o.ordenAten_idlocalidad AND lf.idEmpresa=@IdEmpresa
             LEFT JOIN dbo.vt_usuarios u ON u.user_numero = a.autorizacion_iduser AND u.idEmpresa = @IdEmpresa
             WHERE a.autorizacion_nhcl = @Nhcl
               AND (o.idEmpresa = @IdEmpresa OR (o.idEmpresa IS NULL AND EXISTS(SELECT 1 FROM dbo.vt_localidades l WHERE l.loc_id=o.ordenAten_idlocalidad AND l.idEmpresa=@IdEmpresa)))
@@ -154,6 +173,9 @@ public sealed partial class MovilAccesoService
             {
                 ["id"] = c.Id,
                 ["idOrden"] = c.IdOrden,
+                ["folio"] = c.Folio,
+                ["folioOrden"] = c.FolioOrden,
+                ["sucursalOrden"] = c.SucursalOrden,
                 ["tipo"] = "consentimiento",
                 ["titulo"] = c.Titulo,
                 ["subtitulo"] = c.Medico,
@@ -165,15 +187,17 @@ public sealed partial class MovilAccesoService
             });
         }
 
-        var altas = (await db.QueryAsync<(int Id, int IdOrden, string Fecha, string Medico)>(
+        var altas = (await db.QueryAsync<(int Id, int IdOrden, string Fecha, string Medico, string? FolioOrden, string SucursalOrden)>(
             """
             SELECT
                 CAST(fa.id AS INT) AS Id,
                 CAST(fa.idOrden AS INT) AS IdOrden,
                 ISNULL(CONVERT(varchar(10), fa.fecha_ing, 23), '') AS Fecha,
-                RTRIM(ISNULL(u.user_nombre, 'Médico')) AS Medico
+                RTRIM(ISNULL(u.user_nombre, 'Médico')) AS Medico,
+                CONVERT(varchar(20),CASE WHEN lf.loc_id IS NOT NULL AND o.ordenAten_folioEmpresa>0 THEN o.ordenAten_folioEmpresa END) AS FolioOrden,RTRIM(ISNULL(lf.loc_descripcion,'')) AS SucursalOrden
             FROM dbo.qvt_formulario_alta fa
             INNER JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id = fa.idOrden AND o.ordenAten_nhcl = fa.nhcl
+            LEFT JOIN dbo.vt_localidades lf ON lf.loc_id=o.ordenAten_idlocalidad AND lf.idEmpresa=@IdEmpresa
             LEFT JOIN dbo.vt_usuarios u ON u.user_numero = o.ordenAten_idMedico AND u.idEmpresa=@IdEmpresa
             WHERE fa.nhcl = @Nhcl
               AND (o.idEmpresa = @IdEmpresa OR (o.idEmpresa IS NULL AND EXISTS(SELECT 1 FROM dbo.vt_localidades l WHERE l.loc_id=o.ordenAten_idlocalidad AND l.idEmpresa=@IdEmpresa)))
@@ -189,8 +213,10 @@ public sealed partial class MovilAccesoService
             {
                 ["id"] = al.IdOrden,
                 ["idOrden"] = al.IdOrden,
+                ["folioOrden"] = al.FolioOrden,
+                ["sucursalOrden"] = al.SucursalOrden,
                 ["tipo"] = "alta",
-                ["titulo"] = $"Plan de Alta · Orden #{al.IdOrden}",
+                ["titulo"] = "Plan de Alta",
                 ["subtitulo"] = al.Medico,
                 ["fecha"] = al.Fecha,
                 ["firmado"] = firmado,
@@ -207,6 +233,7 @@ public sealed partial class MovilAccesoService
             if (doc is null) continue;
             doc["flujoFirmaVersion"] = 2;
             doc["versionDocumento"] = solicitud.VersionDocumento.ToString();
+            doc["intentoFirmaTutor"] = solicitud.Intento;
             doc["requiereFirmaMedico"] = solicitud.RequiereFirmaMedico;
             // A physician signature is verified at publication when that mode requires it.
             doc["firmadoMedico"] = solicitud.RequiereFirmaMedico;
@@ -582,6 +609,9 @@ public sealed partial class MovilAccesoService
     {
         public int Id { get; set; }
         public int IdOrden { get; set; }
+        public string? Folio { get; set; }
+        public string? FolioOrden { get; set; }
+        public string SucursalOrden { get; set; } = "";
         public string Titulo { get; set; } = string.Empty;
         public string Subtipo { get; set; } = string.Empty;
         public string Fecha { get; set; } = string.Empty;
@@ -592,117 +622,6 @@ public sealed partial class MovilAccesoService
     }
 
 
-    public async Task<object?> CarnetDigitalMovilAsync(AlcanceMovil a, int nhcl)
-    {
-        var fila = await db.QueryFirstOrDefaultAsync<dynamic>(
-            """
-            SELECT TOP (1)
-                p.mas_nhcl AS Nhcl,
-                ISNULL(p.mas_folioEmpresa, p.mas_nhcl) AS Folio,
-                RTRIM(ISNULL(p.mas_nombre, '')) AS Nombre,
-                RTRIM(ISNULL(e.especie_descripcion, '')) AS Especie,
-                RTRIM(ISNULL(r.des_raza, '')) AS Raza,
-                CASE RTRIM(ISNULL(p.mas_sexo, '')) WHEN 'H' THEN 'Hembra' WHEN 'M' THEN 'Macho' ELSE 'Indeterminado' END AS Sexo,
-                RTRIM(ISNULL(k.color, '')) AS Color,
-                RTRIM(ISNULL(p.mas_microchip, '')) AS Microchip,
-                ISNULL(CONVERT(varchar(10), p.mas_fechanace, 23), '') AS FechaNacimiento,
-                CAST(CASE WHEN RTRIM(ISNULL(p.mas_castrado, 'N')) = 'S' THEN 1 ELSE 0 END AS bit) AS Castrado,
-                RTRIM(ISNULL(p.mas_tipo_sangre, '')) AS TipoSangre,
-                CASE RTRIM(ISNULL(p.mas_colortriaje, 'green'))
-                    WHEN 'red' THEN 'Agresivo'
-                    WHEN 'yellow' THEN 'Defensivo'
-                    WHEN 'nervous' THEN 'Tímido'
-                    ELSE 'Sociable'
-                END AS Temperamento,
-                LTRIM(RTRIM(CONCAT(RTRIM(ISNULL(c.pa_nombres, '')), ' ', RTRIM(ISNULL(c.pa_apellidos, ''))))) AS TutorNombre,
-                RTRIM(ISNULL(c.pa_cedula, '')) AS TutorCedula,
-                RTRIM(ISNULL(c.pa_movil, '')) AS TutorTelefono,
-                RTRIM(ISNULL(c.pa_email, '')) AS TutorCorreo,
-                RTRIM(ISNULL(emp.nombre, 'Clínica veterinaria')) AS HospitalNombre,
-                RTRIM(ISNULL(emp.ruc, '')) AS HospitalRuc
-            FROM dbo.vt_pacientes p
-            INNER JOIN dbo.vt_clientes c ON c.pa_codigo = p.mas_idcliente AND c.idEmpresa = @IdEmpresa
-            LEFT JOIN dbo.vt_especie e ON e.especie_id = p.mas_especie
-            LEFT JOIN dbo.vt_razas r ON r.id_raza = p.mas_raza
-            LEFT JOIN dbo.vt_color k ON k.id = p.mas_color
-            LEFT JOIN dbo.EMPRESA emp ON emp.idEmpresa = @IdEmpresa
-            WHERE p.mas_nhcl = @Nhcl
-              AND p.mas_idcliente = @PaCodigo
-              AND (p.idEmpresa = @IdEmpresa OR (p.idEmpresa IS NULL AND @IdEmpresa = 1000001))
-              AND p.mas_estado = 'A'
-              AND ISNULL(p.fallecido, 0) = 0;
-            """,
-            new { Nhcl = nhcl, a.PaCodigo, a.IdEmpresa });
-
-        if (fila is null) return null;
-
-        var vacunas = await FilasMovilAsync($"""
-            SELECT ISNULL(CONVERT(varchar(10), v.vacuna_fecha, 23), '') AS fecha
-            {VacunasConsultaSql}
-            WHERE {OrdenMovilSql} AND ISNULL(v.vacuna_estado, 'A') = 'A' AND NOT {TipoDesparasitacion}
-            ORDER BY v.vacuna_fecha DESC, v.vacuna_id DESC
-            """, ParametrosMovil(a, nhcl));
-        var desparasitaciones = await DesparasitacionesAsync(a, nhcl);
-        var recordatorios = await RecordatoriosMovilAsync(a, nhcl);
-
-        string ultimaVacuna = vacunas.FirstOrDefault()?["fecha"]?.ToString() ?? string.Empty;
-        string ultimaDesparasitacion = desparasitaciones.FirstOrDefault()?["fecha"]?.ToString() ?? string.Empty;
-
-        string estadoVacunas = vacunas.Count == 0
-            ? "Sin vacunas registradas"
-            : (recordatorios.Count > 0 ? $"Al día · Próx: {recordatorios.First()["fecha"]}" : $"Al día ({ultimaVacuna})");
-
-        string estadoDesparasitacion = desparasitaciones.Count == 0
-            ? "Sin registros"
-            : $"Registrada ({ultimaDesparasitacion})";
-
-        long folio = Convert.ToInt64(fila.Folio ?? nhcl);
-        string nombre = (string)(fila.Nombre ?? string.Empty);
-        string especie = (string)(fila.Especie ?? string.Empty);
-        string raza = (string)(fila.Raza ?? string.Empty);
-        string microchip = (string)(fila.Microchip ?? string.Empty);
-        string hospital = (string)(fila.HospitalNombre ?? string.Empty);
-        string tutorNombre = (string)(fila.TutorNombre ?? string.Empty);
-        string tutorTel = (string)(fila.TutorTelefono ?? string.Empty);
-
-        string textoQr =
-            $"e-ForPets Carné Digital\n" +
-            $"Mascota: {nombre} ({especie} - {raza})\n" +
-            $"NHCL/Folio: #{folio}\n" +
-            $"Microchip: {(string.IsNullOrWhiteSpace(microchip) ? "Sin registro" : microchip)}\n" +
-            $"Clínica: {hospital}\n" +
-            $"Tutor: {tutorNombre} · Tel: {tutorTel}";
-
-        using var qrGen = new QRCodeGenerator();
-        using var qrData = qrGen.CreateQrCode(textoQr, QRCodeGenerator.ECCLevel.M);
-        using var qrCode = new PngByteQRCode(qrData);
-        string qrBase64 = "data:image/png;base64," + Convert.ToBase64String(qrCode.GetGraphic(6));
-
-        return new
-        {
-            nhcl,
-            folio,
-            nombre,
-            especie,
-            raza,
-            sexo = (string)(fila.Sexo ?? string.Empty),
-            color = (string)(fila.Color ?? string.Empty),
-            microchip,
-            fechaNacimiento = (string)(fila.FechaNacimiento ?? string.Empty),
-            castrado = Convert.ToBoolean(fila.Castrado ?? false),
-            tipoSangre = (string)(fila.TipoSangre ?? string.Empty),
-            temperamento = (string)(fila.Temperamento ?? string.Empty),
-            estadoVacunas,
-            estadoDesparasitacion,
-            totalVacunas = vacunas.Count,
-            totalDesparasitaciones = desparasitaciones.Count,
-            tutorNombre,
-            tutorCedula = (string)(fila.TutorCedula ?? string.Empty),
-            tutorTelefono = tutorTel,
-            tutorCorreo = (string)(fila.TutorCorreo ?? string.Empty),
-            hospitalNombre = hospital,
-            hospitalRuc = (string)(fila.HospitalRuc ?? string.Empty),
-            qrBase64
-        };
-    }
+    // Compatibilidad con clientes que utilizan /carnet-movil: misma fuente y estados que /carnet.
+    public Task<CarnetDigitalMovilDto?> CarnetDigitalMovilAsync(AlcanceMovil a, int nhcl) => CarnetDigitalAsync(a, nhcl);
 }

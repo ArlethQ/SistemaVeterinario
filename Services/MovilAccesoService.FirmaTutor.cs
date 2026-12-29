@@ -96,22 +96,93 @@ public sealed partial class MovilAccesoService
         if (!TipoFirmaValido(tipo) || version == Guid.Empty) return null;
         return (await SolicitudesMovilAsync(a,nhcl)).SingleOrDefault(s => s.Tipo==tipo && s.IdDocumento==id && s.VersionDocumento==version);
     }
+    // El original y la devolución tienen identidades distintas. Se consulta siempre el intento vigente.
+    private const int MaxEntregaTutorBytes = 15 * 1024 * 1024;
+    private const string AlcanceEntregaTutor = """
+        VersionDocumento=@version AND Tipo=@tipo AND IdDocumento=@id AND Intento=@intento
+        AND RequiereFirmaTutor=1 AND ((MetodoFirmaTutor='electronica' AND EstadoFirmaTutor='firmado')
+          OR (MetodoFirmaTutor='escaneado' AND EstadoFirmaTutor IN ('en_revision','firmado','rechazado')))
+        AND EXISTS(SELECT 1 FROM dbo.vt_clientes_movil_vinculo vinculo WHERE vinculo.IdVinculo=@IdVinculo
+          AND vinculo.IdAcceso=@IdAcceso AND vinculo.IdEmpresa=@IdEmpresa AND vinculo.PaCodigo=@PaCodigo AND vinculo.Estado='A')
+        """;
+
+    public sealed class ArchivoEntregaTutor
+    {
+        public int Numero { get; set; }
+        public string NombreArchivo { get; set; } = "";
+        public string ContentType { get; set; } = "";
+        public long Tamano { get; set; }
+        public string HashArchivo { get; set; } = "";
+        public string MetodoFirmaTutor { get; set; } = "";
+        public string EstadoFirmaTutor { get; set; } = "";
+    }
+    public sealed record EntregaFirmaTutor(Guid VersionDocumento,int Intento,string MetodoFirmaTutor,string EstadoFirmaTutor,IReadOnlyList<ArchivoEntregaTutor> Archivos);
+    private sealed class ArchivoEntregaBytesTutor
+    {
+        public int Numero { get; set; }
+        public string ContentType { get; set; } = "";
+        public string HashArchivo { get; set; } = "";
+        public byte[] Bytes { get; set; } = [];
+    }
+
+    private static bool MimeEntregaTutorValido(string contentType) => contentType is "application/pdf" or "image/png" or "image/jpeg";
+    private static string NombreEntregaTutorSeguro(int numero,string contentType) => $"Documento_firmado_{numero}{(contentType=="application/pdf"?".pdf":contentType=="image/png"?".png":".jpg")}";
+    private static bool HashEntregaTutorValido(string hash) => hash.Length==64 && hash.All(Uri.IsHexDigit);
+    public async Task<EntregaFirmaTutor?> EntregaFirmaTutorAsync(AlcanceMovil a,int nhcl,string tipo,int id,Guid version,int intento)
+    {
+        if(!TipoFirmaValido(tipo) || id<=0 || version==Guid.Empty || intento<=0) return null;
+        await AsegurarFirmaTutorAsync();
+        var archivos=(await db.QueryAsync<ArchivoEntregaTutor>($"""
+            SELECT d.Numero,d.ContentType,d.HashArchivo,DATALENGTH(d.Bytes) Tamano,solicitud.MetodoFirmaTutor,solicitud.EstadoFirmaTutor
+            FROM dbo.vt_movil_firma_adjunto d
+            CROSS APPLY(SELECT MetodoFirmaTutor,EstadoFirmaTutor FROM dbo.vt_movil_firma_solicitud
+                WHERE VersionDocumento=d.VersionDocumento AND Intento=d.Intento AND {AlcanceEntregaTutor} AND {AlcanceSolicitud} AND {VinculoVigenteSql}) solicitud
+            WHERE d.VersionDocumento=@version AND d.Intento=@intento
+            ORDER BY d.Numero;
+            """,new {version,intento,tipo,id,a.IdEmpresa,a.IdVinculo,a.IdAcceso,a.PaCodigo,Nhcl=nhcl})).ToList();
+        if(archivos.Count is <1 or >20 || archivos.Select((x,i)=>x.Numero==i+1).Any(x=>!x)
+            || archivos.Any(x=>!MimeEntregaTutorValido(x.ContentType) || x.Tamano is <=0 or >MaxEntregaTutorBytes || !HashEntregaTutorValido(x.HashArchivo))
+            || archivos.Sum(x=>x.Tamano)>MaxEntregaTutorBytes || (archivos.Any(x=>x.ContentType=="application/pdf") && archivos.Count!=1)) return null;
+        var primero=archivos[0];
+        if(primero.MetodoFirmaTutor=="electronica" && (archivos.Count!=1 || primero.ContentType!="application/pdf")) return null;
+        foreach(var archivo in archivos) archivo.NombreArchivo=NombreEntregaTutorSeguro(archivo.Numero,archivo.ContentType);
+        return new(version,intento,primero.MetodoFirmaTutor,primero.EstadoFirmaTutor,archivos);
+    }
+
+    public async Task<(byte[] Bytes,string ContentType,string NombreArchivo,string HashArchivo)?> ArchivoEntregaFirmaTutorAsync(AlcanceMovil a,int nhcl,string tipo,int id,Guid version,int intento,int numero)
+    {
+        if(!TipoFirmaValido(tipo) || id<=0 || version==Guid.Empty || intento<=0 || numero is <1 or >20) return null;
+        await AsegurarFirmaTutorAsync();
+        var archivo=await db.QueryFirstOrDefaultAsync<ArchivoEntregaBytesTutor>($"""
+            SELECT d.Numero,d.ContentType,d.HashArchivo,d.Bytes
+            FROM dbo.vt_movil_firma_adjunto d
+            WHERE d.VersionDocumento=@version AND d.Intento=@intento AND d.Numero=@numero
+              AND DATALENGTH(d.Bytes) BETWEEN 1 AND {MaxEntregaTutorBytes}
+              AND EXISTS(SELECT 1 FROM dbo.vt_movil_firma_solicitud WHERE VersionDocumento=d.VersionDocumento AND Intento=d.Intento
+                AND {AlcanceEntregaTutor} AND {AlcanceSolicitud} AND {VinculoVigenteSql});
+            """,new{version,intento,numero,tipo,id,a.IdEmpresa,a.IdVinculo,a.IdAcceso,a.PaCodigo,Nhcl=nhcl});
+        if(archivo is null || !MimeEntregaTutorValido(archivo.ContentType) || !HashEntregaTutorValido(archivo.HashArchivo)
+            || !string.Equals(Convert.ToHexString(SHA256.HashData(archivo.Bytes)),archivo.HashArchivo,StringComparison.OrdinalIgnoreCase)) return null;
+        return (archivo.Bytes,archivo.ContentType,NombreEntregaTutorSeguro(archivo.Numero,archivo.ContentType),archivo.HashArchivo.ToUpperInvariant());
+    }
+
     public async Task<byte[]?> PdfFirmaTutorAsync(AlcanceMovil a,int nhcl,string tipo,int id,Guid version, bool soloOriginal=false)
     {
         if (await SolicitudMovilAsync(a,nhcl,tipo,id,version) is not { } solicitud) return null;
-        if (!soloOriginal && solicitud.EstadoFirmaTutor=="firmado" && solicitud.MetodoFirmaTutor=="electronica")
+        // Compatibilidad con clientes antiguos: cuando hay devolución, solo servir su PDF real.
+        // Si se enviaron fotos, la ruta PDF no debe devolver el original como si ya estuviera firmado.
+        if (!soloOriginal && solicitud.RequiereFirmaTutor && solicitud.EstadoFirmaTutor is ("en_revision" or "firmado"))
         {
-            var final=await db.QueryFirstOrDefaultAsync<AdjuntoFirmaTutor>($"""
-                SELECT d.Bytes,d.HashArchivo FROM dbo.vt_movil_firma_adjunto d
-                WHERE d.VersionDocumento=@version AND d.Intento=@Intento AND d.Numero=1
-                AND EXISTS(SELECT 1 FROM dbo.vt_movil_firma_solicitud WHERE VersionDocumento=d.VersionDocumento
-                AND EstadoFirmaTutor='firmado' AND MetodoFirmaTutor='electronica' AND Intento=d.Intento
-                AND {AlcanceSolicitud} AND {VinculoVigenteSql})
-                """,new{version,solicitud.Intento,a.IdEmpresa,a.IdVinculo,a.IdAcceso,a.PaCodigo,Nhcl=nhcl});
-            return final is not null && Convert.ToHexString(SHA256.HashData(final.Bytes))==final.HashArchivo ? final.Bytes : null;
+            var entrega=await EntregaFirmaTutorAsync(a,nhcl,tipo,id,version,solicitud.Intento);
+            if(entrega is null || entrega.Archivos.Count!=1 || entrega.Archivos[0].ContentType!="application/pdf") return null;
+            var archivo=await ArchivoEntregaFirmaTutorAsync(a,nhcl,tipo,id,version,solicitud.Intento,1);
+            return archivo is not null && archivo.Value.ContentType=="application/pdf" ? archivo.Value.Bytes : null;
         }
-        var pdf = await db.QueryFirstOrDefaultAsync<byte[]>($"SELECT Original FROM dbo.vt_movil_firma_solicitud WHERE VersionDocumento=@version AND {AlcanceSolicitud} AND {VinculoVigenteSql}",
-            new { version,a.IdEmpresa,a.IdVinculo,a.IdAcceso,a.PaCodigo,Nhcl=nhcl });
+        var pdf = await db.QueryFirstOrDefaultAsync<byte[]>($"""
+            SELECT Original FROM dbo.vt_movil_firma_solicitud WHERE VersionDocumento=@version AND Tipo=@tipo AND IdDocumento=@id
+                AND (@soloOriginal=1 OR RequiereFirmaTutor=0 OR EstadoFirmaTutor NOT IN ('en_revision','firmado'))
+                AND {AlcanceSolicitud} AND {VinculoVigenteSql}
+            """,new { version,tipo,id,soloOriginal,a.IdEmpresa,a.IdVinculo,a.IdAcceso,a.PaCodigo,Nhcl=nhcl });
         return pdf is not null && Convert.ToHexString(SHA256.HashData(pdf))==solicitud.HashOriginal ? pdf : null;
     }
     private static int ContarPaginasPdf(byte[] bytes)

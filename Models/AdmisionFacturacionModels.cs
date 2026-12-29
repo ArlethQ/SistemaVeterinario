@@ -379,6 +379,8 @@ public class ItemFacturableProformaDto
 public class OrdenProformaResumenDto
 {
     public int IdOrden { get; set; }
+    public string? FolioOrden { get; set; }
+    public string SucursalOrden { get; set; } = "";
     public int TipoConsulta { get; set; }
     public bool EsControlGratuito => TipoConsulta == 4;
     public bool RequiereHospitalizacion { get; set; }

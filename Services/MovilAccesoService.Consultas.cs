@@ -54,10 +54,27 @@ public sealed partial class MovilAccesoService
     private const string VacunasConsultaSql = """
         FROM dbo.vt_vacunas v
         LEFT JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id=v.vacuna_orden AND o.ordenAten_nhcl=v.vacuna_nhcl
-        LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO p ON p.CODIGO=v.vacuna_idprod AND p.IDEMPRESA=@IdEmpresa
+        LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTO p ON p.CODIGO=v.vacuna_idprod AND (p.IDEMPRESA=@IdEmpresa OR p.IDEMPRESA IS NULL)
+        LEFT JOIN VeterinariaFacturacion.dbo.PRODUCTOSUBTIPO sub ON sub.IDSUBTIPO=p.IDSUBTIPO
         LEFT JOIN dbo.vt_usuarios u ON u.user_numero=v.vacuna_iduser AND u.idEmpresa=@IdEmpresa
         """;
-    private const string TipoDesparasitacion = "(UPPER(ISNULL(v.vacuna_tipo,'')) LIKE '%DESPARASIT%' OR UPPER(ISNULL(v.vacuna_tipo,'')) LIKE '%ANTIPARASIT%' OR UPPER(ISNULL(v.vacuna_tipo,'')) LIKE '%EXTERN%')";
+    // Tipo histórico HDEV identifica el origen, no el procedimiento; usar también el subtipo de catálogo autorizado.
+    private const string TipoDesparasitacion = """
+        (UPPER(ISNULL(v.vacuna_tipo,'')) LIKE '%DESPARASIT%' OR UPPER(ISNULL(v.vacuna_tipo,'')) LIKE '%ANTIPARASIT%' OR UPPER(ISNULL(v.vacuna_tipo,'')) LIKE '%EXTERN%'
+         OR (UPPER(LTRIM(RTRIM(ISNULL(v.vacuna_tipo,'')))) IN ('HDEV','TUERI','') AND
+             (UPPER(ISNULL(sub.DESCRIPCION COLLATE DATABASE_DEFAULT,'')) LIKE '%DESPARASIT%' OR UPPER(ISNULL(sub.DESCRIPCION COLLATE DATABASE_DEFAULT,'')) LIKE '%ANTIPARASIT%')))
+        """;
+    private static readonly string TipoVacunacion = $"""
+        (NOT {TipoDesparasitacion} AND
+          (UPPER(LTRIM(RTRIM(ISNULL(v.vacuna_tipo,'')))) LIKE 'VACUN%'
+           OR (UPPER(LTRIM(RTRIM(ISNULL(v.vacuna_tipo,'')))) IN ('HDEV','TUERI','') AND UPPER(LTRIM(RTRIM(ISNULL(sub.DESCRIPCION COLLATE DATABASE_DEFAULT,'')))) LIKE 'VACUN%')))
+        """;
+    private static readonly string AlcanceAplicacionPreventivaSql = $"""
+        v.vacuna_nhcl=@Nhcl AND (v.idEmpresa=@IdEmpresa OR v.idEmpresa IS NULL)
+        AND ((o.ordenAten_id IS NOT NULL AND ({OrdenMovilSql})) OR (ISNULL(v.vacuna_orden,0)=0 AND v.idEmpresa=@IdEmpresa))
+        AND ISNULL(v.vacuna_estado,'A')='A'
+        AND v.vacuna_fecha<DATEADD(day,1,CONVERT(date,DATEADD(hour,-5,SYSUTCDATETIME())))
+        """;
 
     public Task<List<Dictionary<string, object?>>> DesparasitacionesAsync(AlcanceMovil a, int nhcl) => FilasMovilAsync($"""
         SELECT v.vacuna_id AS id, COALESCE(NULLIF(RTRIM(p.NOMBRE COLLATE DATABASE_DEFAULT),''),RTRIM(ISNULL(v.vacuna_tipo,'Desparasitación'))) AS nombre,
@@ -65,9 +82,7 @@ public sealed partial class MovilAccesoService
           ISNULL(CONVERT(varchar(10),v.vacuna_revacunacion,23),'') AS proximaFecha,
           RTRIM(ISNULL(u.user_nombre,'')) AS medico, RTRIM(ISNULL(CONVERT(nvarchar(max),v.vacuna_observacion),N'')) AS observacion
         {VacunasConsultaSql}
-        WHERE v.vacuna_nhcl=@Nhcl AND (o.ordenAten_id IS NULL OR ({OrdenMovilSql}))
-          AND (o.ordenAten_id IS NOT NULL OR (ISNULL(v.vacuna_orden,0)=0 AND v.idEmpresa=@IdEmpresa))
-          AND ISNULL(v.vacuna_estado,'A')='A' AND {TipoDesparasitacion}
+        WHERE {AlcanceAplicacionPreventivaSql} AND {TipoDesparasitacion}
         ORDER BY v.vacuna_fecha DESC,v.vacuna_id DESC
         """, ParametrosMovil(a,nhcl));
 
@@ -85,7 +100,8 @@ public sealed partial class MovilAccesoService
         """, ParametrosMovil(a,nhcl));
 
     public Task<List<Dictionary<string, object?>>> HistorialAsync(AlcanceMovil a, int nhcl) => FilasMovilAsync($"""
-        SELECT o.ordenAten_id AS id,o.ordenAten_id AS idOrden,ISNULL(CONVERT(varchar(10),o.ordenAten_fecha,23),'') AS fecha,
+        SELECT o.ordenAten_id AS id,o.ordenAten_id AS idOrden,CONVERT(varchar(20),CASE WHEN l.loc_id IS NOT NULL AND o.ordenAten_folioEmpresa>0 THEN o.ordenAten_folioEmpresa END) AS folioOrden,
+          RTRIM(ISNULL(l.loc_descripcion,'')) AS sucursalOrden,ISNULL(CONVERT(varchar(10),o.ordenAten_fecha,23),'') AS fecha,
           RTRIM(ISNULL(u.user_nombre,'')) AS medico,RTRIM(ISNULL(e.es_descripcion,'')) AS especialidad,
           ISNULL(CONVERT(nvarchar(max),f.med_motivo),'') AS motivo,
           ISNULL(STUFF((SELECT ', '+RTRIM(dg.cie_diagnostico) FROM dbo.vt_diagnosticos d
@@ -93,6 +109,7 @@ public sealed partial class MovilAccesoService
              WHERE d.dig_id_orden=o.ordenAten_id AND d.dig_nhcl=@Nhcl FOR XML PATH(''),TYPE).value('.','nvarchar(max)'),1,2,''),'') AS diagnosticos,
           ISNULL(CONVERT(varchar(30),f.peso),'') AS peso,ISNULL(CONVERT(varchar(30),f.temperatura),'') AS temperatura
         FROM dbo.vt_ordenAtencion o
+        LEFT JOIN dbo.vt_localidades l ON l.loc_id=o.ordenAten_idlocalidad AND l.idEmpresa=@IdEmpresa
         LEFT JOIN dbo.vt_usuarios u ON u.user_numero=o.ordenAten_idMedico AND u.idEmpresa=@IdEmpresa
         LEFT JOIN dbo.vt_especialidades e ON e.es_id=o.ordenAten_esp_numero
         CROSS APPLY(SELECT TOP 1 med_motivo,peso,temperatura FROM dbo.vt_fichamedica f
@@ -108,7 +125,7 @@ public sealed partial class MovilAccesoService
         """;
 
     public Task<List<Dictionary<string, object?>>> CitasMovilAsync(AlcanceMovil a,int nhcl) => FilasMovilAsync($"""
-        SELECT c.ci_id AS id,CONVERT(varchar(10),c.ci_fecha,23) AS fecha,LEFT(RTRIM(ISNULL(CAST(c.ci_hora AS NVARCHAR(50)),'')),5) AS hora,
+        SELECT c.ci_id AS id,CONVERT(varchar(20),CASE WHEN c.ci_folioEmpresa>0 THEN c.ci_folioEmpresa END) AS folio,CONVERT(varchar(10),c.ci_fecha,23) AS fecha,LEFT(RTRIM(ISNULL(CAST(c.ci_hora AS NVARCHAR(50)),'')),5) AS hora,
           estado.valor AS estado,CASE estado.valor WHEN 'X' THEN 'Cancelada' WHEN 'C' THEN 'Confirmada' WHEN 'A' THEN 'Atendida' ELSE 'Pendiente' END AS estadoTexto,
           CASE TRY_CONVERT(int,c.ci_tipoConsulta) WHEN 3 THEN 'Cirugía' WHEN 4 THEN 'Control' ELSE 'Consulta' END AS tipo,
           RTRIM(ISNULL(CONVERT(nvarchar(max),c.ci_observacion),N'')) AS observacion,RTRIM(ISNULL(u.user_nombre,'')) AS medico,
@@ -123,21 +140,21 @@ public sealed partial class MovilAccesoService
         """,ParametrosMovil(a,nhcl));
 
     public Task<List<Dictionary<string, object?>>> RecordatoriosMovilAsync(AlcanceMovil a,int nhcl) => FilasMovilAsync($"""
-        SELECT v.vacuna_id AS id,CONVERT(varchar(10),v.vacuna_revacunacion,23) AS fecha,
-          COALESCE(NULLIF(RTRIM(p.NOMBRE COLLATE DATABASE_DEFAULT),''),RTRIM(ISNULL(v.vacuna_tipo,'Vacunación'))) AS titulo,
-          RTRIM(ISNULL(v.vacuna_tipo,'Vacunación')) AS tipo,RTRIM(ISNULL(u.user_nombre,'')) AS medico,
-          RTRIM(ISNULL(CONVERT(nvarchar(max),v.vacuna_observacion),N'')) AS observacion
-        {VacunasConsultaSql}
-        WHERE v.vacuna_nhcl=@Nhcl AND (o.ordenAten_id IS NULL OR ({OrdenMovilSql}))
-          AND (o.ordenAten_id IS NOT NULL OR (ISNULL(v.vacuna_orden,0)=0 AND v.idEmpresa=@IdEmpresa))
-          AND ISNULL(v.vacuna_estado,'A')='A' AND v.vacuna_revacunacion>=CAST(DATEADD(hour,-5,SYSUTCDATETIME()) AS date)
-          AND NOT EXISTS(SELECT 1 FROM dbo.vt_vacunas x WHERE x.vacuna_nhcl=v.vacuna_nhcl AND x.vacuna_idprod=v.vacuna_idprod
-            AND ISNULL(x.vacuna_estado,'A')='A' AND x.vacuna_fecha>v.vacuna_fecha
-            AND EXISTS(SELECT 1 FROM dbo.vt_ordenAtencion ox WHERE ox.ordenAten_id=x.vacuna_orden
-              AND ox.ordenAten_nhcl=x.vacuna_nhcl AND ISNULL(ox.ordenAten_estado,'A')<>'I'
-              AND (ox.idEmpresa=@IdEmpresa OR (ox.idEmpresa IS NULL AND EXISTS(
-                SELECT 1 FROM dbo.vt_localidades lx WHERE lx.loc_id=ox.ordenAten_idlocalidad AND lx.idEmpresa=@IdEmpresa)))))
-        ORDER BY v.vacuna_revacunacion
+        WITH preventivas AS (
+          SELECT v.vacuna_id AS id,CAST(v.vacuna_revacunacion AS date) AS proxima,CAST(v.vacuna_fecha AS date) AS aplicada,
+            COALESCE(NULLIF(RTRIM(p.NOMBRE COLLATE DATABASE_DEFAULT),''),CASE WHEN {TipoDesparasitacion} THEN N'Desparasitación' ELSE N'Vacunación' END) AS titulo,
+            CASE WHEN {TipoDesparasitacion} THEN N'Desparasitación' ELSE N'Vacunación' END AS tipo,
+            RTRIM(ISNULL(u.user_nombre,'')) AS medico,RTRIM(ISNULL(CONVERT(nvarchar(max),v.vacuna_observacion),N'')) AS observacion,
+            ROW_NUMBER() OVER(PARTITION BY CASE WHEN {TipoDesparasitacion} THEN 'D' ELSE 'V' END,
+              CASE WHEN ISNULL(v.vacuna_idprod,0)>0 THEN v.vacuna_idprod ELSE -v.vacuna_id END
+              ORDER BY v.vacuna_fecha DESC,v.vacuna_id DESC) AS rn
+          {VacunasConsultaSql}
+          WHERE {AlcanceAplicacionPreventivaSql} AND ({TipoVacunacion} OR {TipoDesparasitacion})
+        )
+        SELECT id,CONVERT(varchar(10),proxima,23) AS fecha,titulo,tipo,medico,observacion
+        FROM preventivas WHERE rn=1 AND proxima>=CAST(DATEADD(hour,-5,SYSUTCDATETIME()) AS date)
+          AND proxima>aplicada
+        ORDER BY proxima,id
         """,ParametrosMovil(a,nhcl));
 
     public Task<List<Dictionary<string, object?>>> LocalidadesMovilAsync(AlcanceMovil a) => FilasMovilAsync("""

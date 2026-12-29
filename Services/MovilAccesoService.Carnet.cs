@@ -7,7 +7,7 @@ public sealed partial class MovilAccesoService
     public sealed class CarnetDigitalMovilDto
     {
         public int Nhcl { get; set; }
-        public int Folio { get; set; }
+        public long Folio { get; set; }
         public string Nombre { get; set; } = "";
         public string Especie { get; set; } = "";
         public string Raza { get; set; } = "";
@@ -37,22 +37,13 @@ public sealed partial class MovilAccesoService
         var carnet = await db.QueryFirstOrDefaultAsync<CarnetDigitalMovilDto>($"""
             WITH aplicaciones AS (
                 SELECT v.vacuna_id, v.vacuna_idprod, v.vacuna_fecha,
-                       CONVERT(date,v.vacuna_revacunacion) AS proxima,
-                       CASE WHEN UPPER(LTRIM(RTRIM(ISNULL(v.vacuna_tipo,'')))) LIKE '%DESPARASIT%'
-                              OR UPPER(ISNULL(v.vacuna_tipo,'')) LIKE '%ANTIPARASIT%'
-                              OR UPPER(ISNULL(v.vacuna_tipo,'')) LIKE '%EXTERN%' THEN 'D'
-                            WHEN UPPER(LTRIM(RTRIM(ISNULL(v.vacuna_tipo,'')))) LIKE 'VACUN%'
-                              OR LTRIM(RTRIM(ISNULL(v.vacuna_tipo,'')))='' THEN 'V'
+                       CASE WHEN CONVERT(date,v.vacuna_revacunacion)>CONVERT(date,v.vacuna_fecha)
+                           THEN CONVERT(date,v.vacuna_revacunacion) END AS proxima,
+                       CASE WHEN {TipoDesparasitacion} THEN 'D'
+                            WHEN {TipoVacunacion} THEN 'V'
                             ELSE 'O' END AS categoria
-                FROM dbo.vt_vacunas v
-                LEFT JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id=v.vacuna_orden
-                    AND o.ordenAten_nhcl=v.vacuna_nhcl
-                WHERE v.vacuna_nhcl=@Nhcl
-                  AND (o.ordenAten_id IS NOT NULL OR (ISNULL(v.vacuna_orden,0)=0 AND v.idEmpresa=@IdEmpresa))
-                  AND (o.ordenAten_id IS NULL OR ({OrdenMovilSql}))
-                  AND (v.idEmpresa=@IdEmpresa OR v.idEmpresa IS NULL)
-                  AND ISNULL(v.vacuna_estado,'A')='A'
-                  AND v.vacuna_fecha < DATEADD(day,1,CONVERT(date,DATEADD(hour,-5,SYSUTCDATETIME())))
+                {VacunasConsultaSql}
+                WHERE {AlcanceAplicacionPreventivaSql}
             ), vigentes AS (
                 SELECT *, ROW_NUMBER() OVER(PARTITION BY categoria,
                     CASE WHEN ISNULL(vacuna_idprod,0)>0 THEN vacuna_idprod ELSE -vacuna_id END
@@ -65,7 +56,7 @@ public sealed partial class MovilAccesoService
                     MAX(CASE WHEN rn=1 AND proxima IS NULL THEN 1 ELSE 0 END) AS sinFecha
                 FROM vigentes GROUP BY categoria
             )
-            SELECT p.mas_nhcl AS Nhcl, ISNULL(NULLIF(p.mas_folioEmpresa,0),p.mas_nhcl) AS Folio,
+            SELECT p.mas_nhcl AS Nhcl, ISNULL(CASE WHEN p.mas_folioEmpresa>0 THEN p.mas_folioEmpresa END,0) AS Folio,
                    RTRIM(ISNULL(p.mas_nombre,'')) AS Nombre,
                    RTRIM(ISNULL(es.especie_descripcion,'')) AS Especie,
                    RTRIM(ISNULL(r.des_raza,'')) AS Raza,
@@ -104,7 +95,7 @@ public sealed partial class MovilAccesoService
         // El QR solo identifica el carnet en la clínica: no incluye cédula, contacto,
         // datos clínicos, tokens de sesión ni enlaces públicos de acceso.
         var referencia = $"EFORPETS-CARNET|CLINICA:{carnet.HospitalNombre}|RUC:{carnet.HospitalRuc}|FOLIO:{carnet.Folio.ToString(CultureInfo.InvariantCulture)}";
-        carnet.QrBase64 = "data:image/png;base64," + Convert.ToBase64String(reportExport.GenerarCodigoQrPng(referencia));
+        if (carnet.Folio > 0) carnet.QrBase64 = "data:image/png;base64," + Convert.ToBase64String(reportExport.GenerarCodigoQrPng(referencia));
         return carnet;
     }
 }

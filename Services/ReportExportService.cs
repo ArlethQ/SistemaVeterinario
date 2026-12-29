@@ -36,7 +36,7 @@ public interface IReportExportService
     Task<byte[]> GenerarProtocoloQuirurgicoPdfAsync(PacienteHeaderDto paciente, ProtocoloQuirurgicoCompletoDto prot);
     Task<byte[]> GenerarRecuperacionPdfAsync(PacienteHeaderDto paciente, List<RecuperacionSignoVitalDto> signos, PostOperatorioChecklistDto post, List<LiquidoRecuperacionDto> ing, List<LiquidoRecuperacionDto> egr, List<ObservacionRecuperacionDto> obs);
     Task<byte[]> GenerarFichaMedicaPdfAsync(PacienteHeaderDto paciente, FichaMedicaCompletaDto ficha, List<DiagnosticoCie10Dto> diagnosticos, List<RecetaMedicamentoItemDto> receta, FichaMedicaPdfExtras? extras = null);
-    Task<byte[]> GenerarRecetaMedicaPdfAsync(PacienteHeaderDto paciente, List<RecetaMedicamentoItemDto> items, List<DiagnosticoCie10Dto> diagnosticos, string indicacionesGenerales, string? identificador = null, DateTime? fechaEmision = null);
+    Task<byte[]> GenerarRecetaMedicaPdfAsync(PacienteHeaderDto paciente, List<RecetaMedicamentoItemDto> items, List<DiagnosticoCie10Dto> diagnosticos, string indicacionesGenerales, string? identificador = null, DateTime? fechaEmision = null, ReferenciaRecetaMovil? referenciaMovil = null);
     Task<byte[]> GenerarEvolucionesPdfAsync(PacienteHeaderDto paciente, List<EvolucionMedicaDto> evoluciones);
     Task<byte[]> GenerarAltaMedicaPdfAsync(PacienteHeaderDto paciente, FormularioAltaMedicaDto alta);
     Task<byte[]> GenerarOrdenLaboratorioPdfAsync(PacienteHeaderDto paciente, List<OrdenLaboratorioItemDto> ordenes, List<DiagnosticoCie10Dto> diagnosticos);
@@ -2853,12 +2853,20 @@ public class ReportExportService : IReportExportService
         List<DiagnosticoCie10Dto> diagnosticos,
         string indicacionesGenerales,
         string? identificador = null,
-        DateTime? fechaEmision = null)
+        DateTime? fechaEmision = null,
+        ReferenciaRecetaMovil? referenciaMovil = null)
     {
         var entidadReferencia = identificador?.StartsWith("RECETA EXTERNA", StringComparison.OrdinalIgnoreCase) == true ? "RECETA" : "ORDEN";
-        var Numero = await ResolverFoliosAsync(new (string, int?)[] { (entidadReferencia, (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl) });
+        Func<string, int?, string> Numero = referenciaMovil is null
+            ? await ResolverFoliosAsync(new (string, int?)[] { (entidadReferencia, (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl) })
+            : (entidad, id) => entidad == "ORDEN" && id == paciente.OrdenAtencionId ? referenciaMovil.FolioOrden ?? "-" : entidad == "NHCL" && id == paciente.Nhcl ? referenciaMovil.FolioNhcl ?? "-" : "-";
         if (entidadReferencia == "RECETA") identificador = $"RECETA EXTERNA #{Numero("RECETA", paciente.OrdenAtencionId)}";
-        var identidad = await _identidad.ObtenerAsync();
+        var identidad = referenciaMovil is null ? await _identidad.ObtenerAsync() : new IdentidadDocumento
+        {
+            IdEmpresa = referenciaMovil.IdEmpresa,
+            Nombre = string.IsNullOrWhiteSpace(referenciaMovil.Sucursal) ? referenciaMovil.Empresa : $"{referenciaMovil.Empresa} · {referenciaMovil.Sucursal}",
+            Logo = referenciaMovil.Logo
+        };
         return GenerarDocumentoClinicoOrdenPdf(identidad, Numero,
             paciente,
             "RECETA MÉDICA VETERINARIA",

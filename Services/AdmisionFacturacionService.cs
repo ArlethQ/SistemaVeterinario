@@ -3714,6 +3714,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
         string sql = $"""
             SELECT TOP (40)
                 o.ordenAten_id AS IdOrden,
+                CONVERT(varchar(20),CASE WHEN o.ordenAten_folioEmpresa>0 THEN o.ordenAten_folioEmpresa END) AS FolioOrden,RTRIM(ISNULL(lm.loc_descripcion,'')) AS SucursalOrden,
                 ISNULL(o.ordenAten_tipoConsulta, 0) AS TipoConsulta,
                 CAST(COALESCE(ing.ReqHospOverride, CAST(ISNULL(f.med_requiereHospitalizacion, 0) AS bit), 0) AS bit) AS RequiereHospitalizacion,
                 CAST(COALESCE(
@@ -3751,8 +3752,11 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
                 {colNumFac} AS NumeroFacturaBc,
                 CAST(CASE WHEN {AltaClinica.PendienteDeAlta} THEN 1 ELSE 0 END AS bit) AS PendienteAlta
             FROM dbo.vt_ordenAtencion o WITH (NOLOCK)
-            LEFT JOIN dbo.vt_pacientes p WITH (NOLOCK) ON p.mas_nhcl = o.ordenAten_nhcl
-            LEFT JOIN dbo.vt_clientes c WITH (NOLOCK) ON c.pa_codigo = o.ordenAten_idcliente
+            JOIN dbo.vt_localidades lm ON lm.loc_id=o.ordenAten_idlocalidad AND lm.idEmpresa=@IdEmpresa
+            JOIN dbo.vt_pacientes p ON p.mas_nhcl=o.ordenAten_nhcl AND p.mas_idcliente=@IdCliente
+                AND (p.idEmpresa=@IdEmpresa OR (p.idEmpresa IS NULL AND @IdEmpresa=1000001))
+                AND p.mas_estado='A' AND ISNULL(p.fallecido,0)=0
+            JOIN dbo.vt_clientes c ON c.pa_codigo=o.ordenAten_idcliente AND c.idEmpresa=@IdEmpresa AND ISNULL(c.pa_estado,'A')='A'
             LEFT JOIN dbo.vt_especie e WITH (NOLOCK) ON e.especie_id = p.mas_especie
             LEFT JOIN dbo.vt_usuarios u WITH (NOLOCK) ON u.user_numero = o.ordenAten_idMedico
             OUTER APPLY (
@@ -3764,8 +3768,7 @@ public class AdmisionFacturacionService : IAdmisionFacturacionService
             {ingApplySql}
             WHERE ISNULL(o.ordenAten_estado, 'A') IN ('A', 'E', 'T')
               AND o.ordenAten_idcliente = @IdCliente
-              AND (o.idEmpresa = @IdEmpresa
-                   OR EXISTS (SELECT 1 FROM dbo.vt_localidades l WITH (NOLOCK) WHERE l.loc_id = o.ordenAten_idlocalidad AND l.idEmpresa = @IdEmpresa))
+              AND (o.idEmpresa=@IdEmpresa OR o.idEmpresa IS NULL)
               AND (@Nhcl IS NULL OR o.ordenAten_nhcl = @Nhcl)
               AND ({colFactura}) <> 'S'
             ORDER BY ISNULL(o.ordenAten_fechaProcesado, o.ordenAten_fecha) DESC, o.ordenAten_id DESC;

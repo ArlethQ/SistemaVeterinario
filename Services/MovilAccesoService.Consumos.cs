@@ -47,6 +47,8 @@ public sealed partial class MovilAccesoService
             resultado.Add(new Dictionary<string, object?>
             {
                 ["idOrden"] = ord.IdOrden,
+                ["folioOrden"] = ord.FolioOrden,
+                ["sucursalOrden"] = ord.SucursalOrden,
                 ["nhcl"] = ord.Nhcl,
                 ["mascotaNombre"] = ord.MascotaNombre,
                 ["especie"] = ord.Especie,
@@ -112,6 +114,8 @@ public sealed partial class MovilAccesoService
         return new Dictionary<string, object?>
         {
             ["idOrden"] = proforma.IdOrden,
+            ["folioOrden"] = proforma.FolioOrden,
+            ["sucursalOrden"] = proforma.SucursalOrden,
             ["nhcl"] = proforma.Nhcl,
             ["mascotaNombre"] = proforma.MascotaNombre,
             ["especie"] = proforma.Especie,
@@ -165,7 +169,8 @@ public sealed partial class MovilAccesoService
                         });
                         row.ConstantItem(150).AlignRight().Column(c =>
                         {
-                            c.Item().Text($"Orden #{proforma.IdOrden}").Bold().FontSize(11);
+                            c.Item().Text(string.IsNullOrWhiteSpace(proforma.FolioOrden) ? "Orden sin folio" : $"Orden #{proforma.FolioOrden}").Bold().FontSize(11);
+                            c.Item().Text(proforma.SucursalOrden).FontSize(8.5f);
                             c.Item().Text($"Fecha: {proforma.FechaOrden:dd/MM/yyyy}").FontSize(8.5f).FontColor("#64748B");
                         });
                     });

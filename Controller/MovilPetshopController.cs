@@ -117,7 +117,8 @@ public sealed class MovilPetshopController(
         int idEmpresa;
         if (!string.IsNullOrWhiteSpace(t))
         {
-            if (!movilAcceso.ValidarTokenRecursoMovil(t, "petshop", idVinculo, codigo, out idEmpresa))
+            if (!movilAcceso.ValidarTokenRecursoMovil(t, "petshop", idVinculo, codigo, out idEmpresa)
+                || !await movilAcceso.VinculoRecursoMovilVigenteAsync(idVinculo,idEmpresa))
                 return Unauthorized();
             if (!await petshopService.TieneModuloPetshopActivoEmpresaAsync(idEmpresa))
                 return StatusCode(StatusCodes.Status403Forbidden);

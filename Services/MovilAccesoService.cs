@@ -371,7 +371,7 @@ public sealed partial class MovilAccesoService(
             FROM dbo.vt_clientes_movil_vinculo v
             JOIN dbo.vt_clientes c ON c.pa_codigo = v.PaCodigo AND c.idEmpresa=v.IdEmpresa AND ISNULL(c.pa_estado, 'A') = 'A'
             JOIN dbo.vt_clientes_acceso_movil a ON a.IdAcceso=v.IdAcceso AND a.Activo=1 AND LOWER(RTRIM(a.Correo))=LOWER(LTRIM(RTRIM(c.pa_email)))
-            LEFT JOIN dbo.EMPRESA e ON e.idEmpresa = v.IdEmpresa
+            JOIN dbo.EMPRESA e ON e.idEmpresa = v.IdEmpresa AND e.estado=1
             WHERE v.IdAcceso = @IdAcceso AND v.Estado IN ('A', 'P')
             ORDER BY v.Estado DESC, e.nombre, v.IdVinculo;
             """,
@@ -383,10 +383,10 @@ public sealed partial class MovilAccesoService(
         if (await ObtenerCuentaAutorizadaAsync(token) is not int idAcceso) return null;
 
         return await db.ExecuteAsync(
-            """
-            UPDATE dbo.vt_clientes_movil_vinculo
-            SET Estado = @Estado, FechaRespuesta = GETDATE()
-            WHERE IdVinculo = @IdVinculo AND IdAcceso = @IdAcceso AND Estado = 'P';
+            $"""
+            UPDATE v SET Estado = @Estado, FechaRespuesta = GETDATE()
+            {TutorMovilSql}
+            WHERE v.IdVinculo = @IdVinculo AND v.IdAcceso = @IdAcceso AND v.Estado = 'P';
             """,
             new { Estado = aceptar ? "A" : "R", IdVinculo = idVinculo, IdAcceso = idAcceso }) == 1;
     }
@@ -403,7 +403,8 @@ public sealed partial class MovilAccesoService(
                    RTRIM(ISNULL(c.pa_email, '')) AS Correo, RTRIM(ISNULL(c.pa_direccion, '')) AS Direccion
             FROM dbo.vt_clientes_movil_vinculo v
             JOIN dbo.vt_clientes c ON c.pa_codigo = v.PaCodigo AND c.idEmpresa=v.IdEmpresa AND ISNULL(c.pa_estado, 'A') = 'A'
-            JOIN dbo.vt_clientes_acceso_movil a ON a.IdAcceso=v.IdAcceso AND a.Activo=1 AND LOWER(RTRIM(a.Correo))=LOWER(LTRIM(RTRIM(c.pa_email)))
+            JOIN dbo.vt_clientes_acceso_movil a ON a.IdAcceso=v.IdAcceso AND a.Activo=1 AND a.DebeCambiarClave=0 AND LOWER(RTRIM(a.Correo))=LOWER(LTRIM(RTRIM(c.pa_email)))
+            JOIN dbo.EMPRESA emp ON emp.idEmpresa=v.IdEmpresa AND emp.estado=1
             WHERE v.IdVinculo = @IdVinculo AND v.IdAcceso = @IdAcceso AND v.Estado = 'A';
             """,
             new { IdVinculo = idVinculo, IdAcceso = idAcceso });
@@ -416,7 +417,7 @@ public sealed partial class MovilAccesoService(
                    CASE RTRIM(ISNULL(p.mas_sexo, '')) WHEN 'H' THEN 'Hembra' WHEN 'M' THEN 'Macho' ELSE 'Indeterminado' END AS Sexo,
                    RTRIM(ISNULL(k.color, '')) AS Color, RTRIM(ISNULL(p.mas_microchip, '')) AS Microchip,
                    ISNULL(CONVERT(varchar(10), p.mas_fechanace, 23), '') AS FechaNacimiento,
-                   ISNULL(p.mas_folioEmpresa, p.mas_nhcl) AS Folio,
+                   ISNULL(CASE WHEN p.mas_folioEmpresa>0 THEN p.mas_folioEmpresa END,0) AS Folio,
                    CASE RTRIM(ISNULL(p.mas_origen, 'M')) WHEN 'T' THEN 'Fauna silvestre' ELSE 'Mascota doméstica' END AS Origen,
                    CAST(CASE WHEN RTRIM(ISNULL(p.mas_castrado, 'N')) = 'S' THEN 1 ELSE 0 END AS bit) AS Castrado,
                    RTRIM(ISNULL(p.mas_tipo_sangre, '')) AS TipoSangre,
@@ -425,8 +426,9 @@ public sealed partial class MovilAccesoService(
                    RTRIM(ISNULL(CAST(p.mas_observacion AS NVARCHAR(MAX)), '')) AS Observaciones,
                    CAST('' AS NVARCHAR(300)) AS FotoPath
             FROM dbo.vt_clientes_movil_vinculo v
-            JOIN dbo.vt_clientes c ON c.pa_codigo=v.PaCodigo AND c.idEmpresa=v.IdEmpresa AND c.pa_estado='A'
-            JOIN dbo.vt_clientes_acceso_movil a ON a.IdAcceso=v.IdAcceso AND a.Activo=1 AND LOWER(RTRIM(a.Correo))=LOWER(LTRIM(RTRIM(c.pa_email)))
+            JOIN dbo.vt_clientes c ON c.pa_codigo=v.PaCodigo AND c.idEmpresa=v.IdEmpresa AND ISNULL(c.pa_estado,'A')='A'
+            JOIN dbo.vt_clientes_acceso_movil a ON a.IdAcceso=v.IdAcceso AND a.Activo=1 AND a.DebeCambiarClave=0 AND LOWER(RTRIM(a.Correo))=LOWER(LTRIM(RTRIM(c.pa_email)))
+            JOIN dbo.EMPRESA emp ON emp.idEmpresa=v.IdEmpresa AND emp.estado=1
             JOIN dbo.vt_pacientes p ON p.mas_idcliente = v.PaCodigo AND (p.idEmpresa = v.IdEmpresa OR (p.idEmpresa IS NULL AND v.IdEmpresa = 1000001))
             LEFT JOIN dbo.vt_especie e ON e.especie_id = p.mas_especie
             LEFT JOIN dbo.vt_razas r ON r.id_raza = p.mas_raza
@@ -471,7 +473,7 @@ public sealed partial class MovilAccesoService(
                 RTRIM(ISNULL(u.user_nombre, '')) AS Medico,
                 RTRIM(ISNULL(CAST(v.vacuna_observacion AS NVARCHAR(MAX)), '')) AS Observacion
             {VacunasConsultaSql}
-            WHERE {OrdenMovilSql} AND ISNULL(v.vacuna_estado, 'A')='A' AND NOT {TipoDesparasitacion}
+            WHERE {AlcanceAplicacionPreventivaSql} AND {TipoVacunacion}
             ORDER BY v.vacuna_fecha DESC, v.vacuna_id DESC;
             """, ParametrosMovil(alcance, nhcl))).ToList();
         return (true, vacunas);
@@ -1463,6 +1465,7 @@ public sealed partial class MovilAccesoService(
                 SELECT COUNT(*) FROM dbo.vt_clientes_movil_vinculo v
                 JOIN dbo.vt_clientes c ON c.pa_codigo=v.PaCodigo AND c.idEmpresa=v.IdEmpresa AND c.pa_estado='A'
                 JOIN dbo.vt_clientes_acceso_movil a ON a.IdAcceso=v.IdAcceso AND a.Activo=1 AND a.DebeCambiarClave=0 AND LOWER(RTRIM(a.Correo))=LOWER(LTRIM(RTRIM(c.pa_email)))
+                JOIN dbo.EMPRESA e ON e.idEmpresa=v.IdEmpresa AND e.estado=1
                 JOIN dbo.vt_pacientes p ON p.mas_idcliente=v.PaCodigo AND (p.idEmpresa=v.IdEmpresa OR (p.idEmpresa IS NULL AND v.IdEmpresa=1000001))
                 WHERE v.IdVinculo=@Vinculo AND v.Estado='A' AND p.mas_nhcl=@Nhcl AND p.mas_estado='A' AND ISNULL(p.fallecido,0)=0;
                 """, new { Vinculo = idVinculo, Nhcl = nhcl }) == 0) return null;
@@ -1560,19 +1563,18 @@ public sealed partial class MovilAccesoService(
     /// <summary>Si la mascota pertenece a un hospital aceptado por la propia cuenta. Null si la sesión no es válida.</summary>
     public async Task<bool?> PuedeVerMascotaAsync(string token, int idVinculo, int idMascota)
     {
-        if (await ObtenerCuentaAutorizadaAsync(token) is not int idAcceso) return null;
-        return await db.ExecuteScalarAsync<int>(
-            """
-            SELECT COUNT(*)
-            FROM dbo.vt_clientes_movil_vinculo v
-            JOIN dbo.vt_clientes c ON c.pa_codigo = v.PaCodigo AND c.idEmpresa=v.IdEmpresa AND ISNULL(c.pa_estado, 'A') = 'A'
-            JOIN dbo.vt_clientes_acceso_movil a ON a.IdAcceso=v.IdAcceso AND a.Activo=1 AND LOWER(RTRIM(a.Correo))=LOWER(LTRIM(RTRIM(c.pa_email)))
-            JOIN dbo.vt_pacientes p ON p.mas_idcliente = v.PaCodigo AND (p.idEmpresa = v.IdEmpresa OR (p.idEmpresa IS NULL AND v.IdEmpresa = 1000001))
-            WHERE v.IdVinculo = @IdVinculo AND v.IdAcceso = @IdAcceso AND v.Estado = 'A'
-              AND p.mas_nhcl = @IdMascota AND p.mas_estado = 'A' AND ISNULL(p.fallecido, 0) = 0;
-            """,
-            new { IdVinculo = idVinculo, IdAcceso = idAcceso, IdMascota = idMascota }) > 0;
+        var (sesion, alcance) = await AutorizarConsultaAsync(token,idVinculo,idMascota);
+        return sesion ? alcance is not null : null;
     }
+
+    // Una URL firmada sigue necesitando un vínculo activo; la caducidad del enlace
+    // no debe ser el único límite del permiso cuando se revoca el acceso al tutor.
+    public async Task<bool> VinculoRecursoMovilVigenteAsync(int idVinculo,int idEmpresa,int? nhcl=null) =>
+        await db.ExecuteScalarAsync<int>($"""
+            SELECT COUNT(*) {TutorMovilSql}
+            WHERE v.IdVinculo=@IdVinculo AND v.IdEmpresa=@IdEmpresa AND v.Estado='A'
+              AND (@Nhcl IS NULL OR EXISTS(SELECT 1 FROM dbo.vt_pacientes p WHERE p.mas_nhcl=@Nhcl AND {MascotaMovilSql}))
+            """,new{IdVinculo=idVinculo,IdEmpresa=idEmpresa,Nhcl=nhcl})>0;
 
     // Mientras siga vigente la clave temporal, la sesión solo sirve para cambiarla.
     private async Task<int?> ObtenerCuentaAutorizadaAsync(string token)

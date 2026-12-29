@@ -144,10 +144,31 @@ public sealed class MovilConsultasController(MovilAccesoService servicio, FirmaA
         Task.FromResult<IActionResult>(StatusCode(410, new { exito=false, mensaje="Actualiza e-ForPets para responder a una solicitud de firma." })));
 
     [HttpGet("mascotas/{nhcl:int}/autorizaciones/{tipo}/{id:int}/v2/pdf")]
-    public Task<IActionResult> PdfVersion(int idVinculo,int nhcl,string tipo,int id,Guid versionDocumento) => Ejecutar(idVinculo,nhcl,async a =>
+    public Task<IActionResult> PdfVersion(int idVinculo,int nhcl,string tipo,int id,Guid versionDocumento,bool original=false) => Ejecutar(idVinculo,nhcl,async a =>
     {
-        var pdf=await servicio.PdfFirmaTutorAsync(a,nhcl,tipo,id,versionDocumento);
-        return pdf is null ? NotFound(new { exito=false,mensaje="La versión del documento no está disponible." }) : File(pdf,"application/pdf",$"Documento_{id}.pdf");
+        HttpContext.Items[ErrorApiMovil.Operacion]="MOVIL_DOCUMENTO_PDF_VERSION";
+        var pdf=await servicio.PdfFirmaTutorAsync(a,nhcl,tipo,id,versionDocumento,original);
+        return pdf is null ? NotFound(new { exito=false,mensaje="El documento no está disponible como PDF. Consulta los archivos enviados o el original." }) : File(pdf,"application/pdf",$"Documento_{id}{(original?"_original":"")}.pdf");
+    });
+
+    [HttpGet("mascotas/{nhcl:int}/autorizaciones/{tipo}/{id:int}/v2/entrega")]
+    public Task<IActionResult> EntregaVersion(int idVinculo,int nhcl,string tipo,int id,Guid versionDocumento,int intento) => Ejecutar(idVinculo,nhcl,async a =>
+    {
+        HttpContext.Items[ErrorApiMovil.Operacion]="MOVIL_DOCUMENTO_ENTREGA";
+        var entrega=await servicio.EntregaFirmaTutorAsync(a,nhcl,tipo,id,versionDocumento,intento);
+        if(entrega is null) return NotFound(new{exito=false,mensaje="La entrega solicitada ya no está disponible. Actualiza tus documentos."});
+        return Ok(new {exito=true,mensaje="OK",entrega});
+    });
+
+    [HttpGet("mascotas/{nhcl:int}/autorizaciones/{tipo}/{id:int}/v2/entrega/{numero:int}")]
+    public Task<IActionResult> ArchivoEntregaVersion(int idVinculo,int nhcl,string tipo,int id,int numero,Guid versionDocumento,int intento) => Ejecutar(idVinculo,nhcl,async a =>
+    {
+        HttpContext.Items[ErrorApiMovil.Operacion]="MOVIL_DOCUMENTO_ENTREGA_ARCHIVO";
+        var archivo=await servicio.ArchivoEntregaFirmaTutorAsync(a,nhcl,tipo,id,versionDocumento,intento,numero);
+        if(archivo is null) return NotFound(new{exito=false,mensaje="El archivo solicitado no está disponible. Actualiza tus documentos."});
+        Response.Headers["X-Content-SHA256"]=archivo.Value.HashArchivo;
+        Response.Headers["X-Content-Type-Options"]="nosniff";
+        return File(archivo.Value.Bytes,archivo.Value.ContentType,archivo.Value.NombreArchivo);
     });
 
     // La vista previa no se regenera: hasta disponer de un renderizador exacto, el móvil abre el PDF original.
