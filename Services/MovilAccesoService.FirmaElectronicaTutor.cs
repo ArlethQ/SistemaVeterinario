@@ -48,13 +48,7 @@ public sealed partial class MovilAccesoService
             var coleccion=AbrirColeccionCertificadoTutor(bytes,cred.Clave,logger);
             try
             {
-                var titulares=coleccion.Cast<X509Certificate2>().Where(c=>c.HasPrivateKey).ToList();
-                if(titulares.Count!=1)throw CertInvalido();
-                var cert=titulares[0];
-                if(cert.Extensions.OfType<X509BasicConstraintsExtension>().Any(e=>e.CertificateAuthority) ||
-                    cert.Extensions.OfType<X509KeyUsageExtension>().Any(e=>(e.KeyUsages & (X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.NonRepudiation))==0))throw CertInvalido();
-                if(IdentificacionCertificado(cert)!=identificacion)throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_TITULAR_DISTINTO","El certificado no pertenece al titular de esta cuenta.");
-                if(EstadoX509(cert,coleccion)!="vigente")throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_NO_VIGENTE","No se pudo confirmar la vigencia y confianza del certificado.");
+                var cert=await ValidarCertificadoPersonalTutorAsync(firma,coleccion,identificacion);
                 byte[] firmado;
                 try { firmado=await firma.FirmarPdfTutorSeguroAsync(original,bytes,cred.Clave,cert,solicitud.RequiereFirmaMedico,req.Pagina,req.XNorm,req.YNorm); }
                 catch(Exception ex) when(ex is InvalidOperationException or HttpRequestException or TaskCanceledException)
