@@ -1,0 +1,412 @@
+@page "/contabilidad/libros/ats"
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Text
+@using Simetric.Services
+@using Simetric.Services.EContax
+@attribute [Authorize]
+@inject EContaxAtsService AtsService
+@inject AuthenticationStateProvider AuthStateProvider
+@inject NavigationManager Navigation
+@inject SweetAlertService AlertService
+@inject IJSRuntime JS
+
+<PageTitle>Anexo Transaccional (ATS) | e-ForVets</PageTitle>
+
+<div class="container-fluid py-3 contabilidad-shell">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div>
+            <h4 class="mb-1 fw-bold"><i class="bi bi-file-earmark-code me-2 text-primary"></i>Anexo Transaccional Simplificado (ATS — SRI)</h4>
+            <p class="text-muted mb-0">Genera el archivo XML / ZIP para revisar con el programa ATS del SRI y Excel de control con Compras, Retenciones AIR/IVA, Ventas y Anulados.</p>
+        </div>
+        @if (ats is not null)
+        {
+            <div class="d-flex flex-wrap gap-2 no-print">
+                <button class="btn btn-primary btn-sm" disabled="@(!PuedeExportar)" @onclick="DescargarZipAsync">
+                    <i class="bi bi-file-earmark-zip me-1"></i>Descargar ZIP SRI (AT@($"{ats.Mes:00}{ats.Anio}"))
+                </button>
+                <button class="btn btn-outline-primary btn-sm" disabled="@(!PuedeExportar)" @onclick="DescargarXmlAsync">
+                    <i class="bi bi-filetype-xml me-1"></i>Descargar XML
+                </button>
+                <button class="btn btn-outline-success btn-sm" @onclick="ExportarExcelAsync">
+                    <i class="bi bi-file-earmark-spreadsheet me-1"></i>Excel de Control
+                </button>
+            </div>
+        }
+    </div>
+
+    <div class="card border-0 shadow-sm mb-3 no-print">
+        <div class="card-body">
+            <div class="row g-3 align-items-end">
+                <div class="col-md-2">
+                    <label class="form-label fw-semibold">Periodicidad</label>
+                    <select class="form-select form-select-sm" @bind="esSemestral">
+                        <option value="false">Mensual</option>
+                        <option value="true">Semestral (solo si aplica RIMPE)</option>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label fw-semibold">Año</label>
+                    <input type="number" class="form-control form-control-sm" min="2020" max="2099" @bind="anio" />
+                </div>
+                @if (!esSemestral)
+                {
+                    <div class="col-md-2">
+                        <label class="form-label fw-semibold">Mes</label>
+                        <select class="form-select form-select-sm" @bind="mes">
+                            @for (int m = 1; m <= 12; m++)
+                            {
+                                var mVal = m;
+                                <option value="@mVal">@mVal.ToString("00") - @NombreMes(mVal)</option>
+                            }
+                        </select>
+                    </div>
+                }
+                else
+                {
+                    <div class="col-md-2">
+                        <label class="form-label fw-semibold">Semestre</label>
+                        <select class="form-select form-select-sm" @bind="semestre">
+                            <option value="1">1er Semestre (Ene–Jun)</option>
+                            <option value="2">2do Semestre (Jul–Dic)</option>
+                        </select>
+                    </div>
+                }
+                <div class="col-md-4">
+                    <div class="form-check form-switch mb-1">
+                        <input class="form-check-input" type="checkbox" id="chkIncVtasElec" @bind="incluirVentasElectronicas" />
+                        <label class="form-check-label small fw-semibold" for="chkIncVtasElec">
+                            Incluir ventas electrónicas en bloque &lt;ventas&gt;
+                        </label>
+                    </div>
+                    <small class="text-muted d-block">Márcalo solo cuando corresponda reportarlas según la ficha técnica del SRI. Si están exceptuadas, se omiten del detalle y del total.</small>
+                </div>
+                <div class="col-md-2 d-grid">
+                    <button class="btn btn-primary btn-sm" disabled="@cargando" @onclick="GenerarAsync">
+                        <i class="bi bi-gear-fill me-1"></i>@(cargando ? "Generando..." : "Generar ATS")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (ats is not null)
+    {
+        <div class="card border-0 shadow-sm mb-3">
+            <div class="card-body py-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div>
+                    <strong>Informante:</strong> @ats.RazonSocial · <strong>RUC:</strong> <code>@ats.RucInformante</code> ·
+                    <strong>Período:</strong> <span class="badge bg-primary">@ats.PeriodoEtiqueta</span> ·
+                    <strong>Establecimientos:</strong> @ats.NumEstabRuc
+                </div>
+                @if (ats.Alertas.Count == 0)
+                {
+                    <span class="badge bg-success"><i class="bi bi-check-circle me-1"></i>Sin alertas internas</span>
+                }
+                else
+                {
+                    <span class="badge bg-warning text-dark"><i class="bi bi-exclamation-triangle me-1"></i>@ats.Alertas.Count alerta(s) por revisar</span>
+                }
+            </div>
+        </div>
+
+        <div class="row g-3 mb-3">
+            <div class="col-md-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><small class="text-muted">Compras (@ats.Compras.Count)</small><h4 class="fw-bold mb-0">$@ats.TotalCompras.ToString("N2")</h4><small class="text-muted">IVA: $@ats.TotalIvaCompras.ToString("N2")</small></div></div></div>
+            <div class="col-md-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><small class="text-muted">Retenciones Fuente (AIR)</small><h4 class="fw-bold text-primary mb-0">$@ats.TotalRetencionesFuente.ToString("N2")</h4><small class="text-muted">Ret. IVA: $@ats.TotalRetencionesIva.ToString("N2")</small></div></div></div>
+            <div class="col-md-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><small class="text-muted">Ventas (@ats.Ventas.Sum(v => v.NumeroComprobantes) doc.)</small><h4 class="fw-bold text-success mb-0">$@ats.TotalVentasReportadas.ToString("N2")</h4><small class="text-muted">IVA: $@ats.TotalIvaVentas.ToString("N2")</small></div></div></div>
+            <div class="col-md-3"><div class="card border-0 shadow-sm h-100"><div class="card-body"><small class="text-muted">Comprobantes Anulados</small><h4 class="fw-bold text-danger mb-0">@ats.Anulados.Count</h4><small class="text-muted">Período @ats.PeriodoEtiqueta</small></div></div></div>
+        </div>
+
+        <div class="card border-0 shadow-sm mb-3">
+            <div class="card-body">
+                <h6 class="fw-semibold">Ventas por establecimiento fiscal (bases sin IVA)</h6>
+                <div class="small text-muted mb-2">Período: @ats.PeriodoEtiqueta · Electrónicas: @(ats.IncluyeVentasElectronicas ? "Incluidas" : "Excluidas")</div>
+                <div class="table-responsive">
+                    <table class="table table-sm mb-2">
+                        <thead><tr><th>Código fiscal</th><th class="text-end">Ventas netas</th></tr></thead>
+                        <tbody>
+                            @foreach (var establecimiento in ats.Establecimientos)
+                            {
+                                <tr><td>@establecimiento.CodEstab</td><td class="text-end">$@establecimiento.VentasEstab.ToString("N2")</td></tr>
+                            }
+                        </tbody>
+                        <tfoot><tr><th>Total establecimientos</th><th class="text-end">$@ats.Establecimientos.Sum(e => e.VentasEstab).ToString("N2")</th></tr>
+                        <tr><th>Total ventas XML</th><th class="text-end">$@ats.TotalVentasReportadas.ToString("N2")</th></tr></tfoot>
+                    </table>
+                </div>
+                @if (ats.ErroresExportacion.Count > 0)
+                {
+                    <div class="alert alert-danger mb-2">
+                        <strong>Corrige antes de exportar XML o ZIP:</strong>
+                        <ul class="mb-0">@foreach (var error in ats.ErroresExportacion) { <li>@error</li> }</ul>
+                    </div>
+                }
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="chkEstabsAts" @bind="ats.EstablecimientosVerificados" />
+                    <label class="form-check-label small" for="chkEstabsAts">
+                        Confirmo que estos códigos coinciden con todos los establecimientos activos del RUC y que revisé el alcance de ventas y la periodicidad con contabilidad.
+                    </label>
+                </div>
+                <small class="text-muted">Esta revisión no sustituye la validación con el programa ATS del SRI.</small>
+            </div>
+        </div>
+
+        @if (ats.Alertas.Count > 0)
+        {
+            <div class="alert alert-warning shadow-sm mb-3">
+                <strong><i class="bi bi-exclamation-triangle-fill me-1"></i>Validaciones SRI recomendadas antes de subir:</strong>
+                <ul class="mb-0 mt-1 small">
+                    @foreach (var al in ats.Alertas.Take(15))
+                    {
+                        <li>@al</li>
+                    }
+                </ul>
+            </div>
+        }
+
+        <ul class="nav nav-tabs mb-3">
+            <li class="nav-item"><button class="nav-link @(tab == "compras" ? "active" : "")" @onclick='() => tab = "compras"'>Compras y Retenciones (@ats.Compras.Count)</button></li>
+            <li class="nav-item"><button class="nav-link @(tab == "ventas" ? "active" : "")" @onclick='() => tab = "ventas"'>Ventas (@ats.Ventas.Count)</button></li>
+            <li class="nav-item"><button class="nav-link @(tab == "anulados" ? "active" : "")" @onclick='() => tab = "anulados"'>Anulados (@ats.Anulados.Count)</button></li>
+        </ul>
+
+        @if (tab == "compras")
+        {
+            <div class="card border-0 shadow-sm">
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Sustento</th>
+                                <th>Proveedor / ID</th>
+                                <th>Comprobante</th>
+                                <th>Emisión</th>
+                                <th class="text-end">Base 0%</th>
+                                <th class="text-end">Base Grav.</th>
+                                <th class="text-end">IVA</th>
+                                <th class="text-end">Ret. Fuente</th>
+                                <th class="text-end">Ret. IVA</th>
+                                <th class="text-end">Total</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var c in ats.Compras)
+                            {
+                                <tr>
+                                    <td style="width:125px;">
+                                        <select class="form-select form-select-sm" @bind="c.CodSustento">
+                                            <option value="01">01 Créd. Trib.</option>
+                                            <option value="02">02 Costo/Gasto</option>
+                                            <option value="03">03 Activo Fijo</option>
+                                            <option value="06">06 Inv. Créd.</option>
+                                            <option value="07">07 Inv. Costo</option>
+                                        </select>
+                                    </td>
+                                    <td>
+                                        <div class="fw-semibold small">@c.NombreProveedor</div>
+                                        <small class="text-muted"><code>@c.IdProv</code> (@c.TpIdProv)</small>
+                                    </td>
+                                    <td><code>@c.Establecimiento-@c.PuntoEmision-@c.Secuencial</code><br /><small class="text-muted">Doc @c.TipoComprobante</small></td>
+                                    <td>@c.FechaEmision.ToString("dd/MM/yyyy")</td>
+                                    <td class="text-end">$@c.BaseImponible.ToString("N2")</td>
+                                    <td class="text-end">$@c.BaseImpGrav.ToString("N2")</td>
+                                    <td class="text-end">$@c.MontoIva.ToString("N2")</td>
+                                    <td class="text-end">$@c.RetencionesFuente.Sum(r => r.ValRetAir).ToString("N2")</td>
+                                    <td class="text-end">$@((c.ValRetBien10 + c.ValRetServ20 + c.ValorRetBienes30 + c.ValRetServ50 + c.ValorRetServicios70 + c.ValRetServ100).ToString("N2"))</td>
+                                    <td class="text-end fw-bold">$@c.TotalCompra.ToString("N2")</td>
+                                </tr>
+                            }
+                            @if (ats.Compras.Count == 0)
+                            {
+                                <tr><td colspan="10" class="text-center text-muted py-4">No existen compras registradas en este período.</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+        else if (tab == "ventas")
+        {
+            <div class="card border-0 shadow-sm">
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Cliente / ID</th>
+                                <th>Tipo Doc.</th>
+                                <th class="text-center">Cant. Doc.</th>
+                                <th class="text-end">Base 0%</th>
+                                <th class="text-end">Base Grav.</th>
+                                <th class="text-end">IVA</th>
+                                <th class="text-end">Total</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var v in ats.Ventas)
+                            {
+                                <tr>
+                                    <td>
+                                        <div class="fw-semibold small">@v.NombreCliente</div>
+                                        <small class="text-muted"><code>@v.IdCliente</code> (@v.TpIdCliente)</small>
+                                    </td>
+                                    <td><span class="badge bg-light text-dark border">@v.TipoComprobante</span></td>
+                                    <td class="text-center">@v.NumeroComprobantes</td>
+                                    <td class="text-end">$@v.BaseImponible.ToString("N2")</td>
+                                    <td class="text-end">$@v.BaseImpGrav.ToString("N2")</td>
+                                    <td class="text-end">$@v.MontoIva.ToString("N2")</td>
+                                    <td class="text-end fw-bold">$@v.TotalVenta.ToString("N2")</td>
+                                </tr>
+                            }
+                            @if (ats.Ventas.Count == 0)
+                            {
+                                <tr><td colspan="7" class="text-center text-muted py-4">No existen ventas reportadas en este período.</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="card border-0 shadow-sm">
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr><th>Tipo Doc.</th><th>Estab.</th><th>Pto. Emi.</th><th>Sec. Inicio</th><th>Sec. Fin</th><th>Autorización</th><th>Fecha</th></tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var a in ats.Anulados)
+                            {
+                                <tr>
+                                    <td><code>@a.TipoComprobante</code></td>
+                                    <td>@a.Establecimiento</td>
+                                    <td>@a.PuntoEmision</td>
+                                    <td><code>@a.SecuencialInicio</code></td>
+                                    <td><code>@a.SecuencialFin</code></td>
+                                    <td><small class="font-monospace">@a.Autorizacion</small></td>
+                                    <td>@a.Fecha.ToString("dd/MM/yyyy")</td>
+                                </tr>
+                            }
+                            @if (ats.Anulados.Count == 0)
+                            {
+                                <tr><td colspan="7" class="text-center text-muted py-4">No existen comprobantes anulados en este período.</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    private int currentUserId;
+    private int anio = DateTime.Today.Year;
+    private int mes = DateTime.Today.Month;
+    private bool esSemestral;
+    private int semestre = DateTime.Today.Month <= 6 ? 1 : 2;
+    private bool incluirVentasElectronicas;
+    private bool cargando;
+    private string tab = "compras";
+    private AtsResultadoDto? ats;
+    private bool PuedeExportar => ats is not null && !cargando && ats.EstablecimientosVerificados && ats.ErroresExportacion.Count == 0
+        && ats.Anio == anio && ats.Mes == (esSemestral ? (semestre == 2 ? 12 : 6) : mes)
+        && ats.EsSemestral == esSemestral && ats.IncluyeVentasElectronicas == incluirVentasElectronicas;
+
+    private static string NombreMes(int m) => m switch
+    {
+        1 => "Enero", 2 => "Febrero", 3 => "Marzo", 4 => "Abril", 5 => "Mayo", 6 => "Junio",
+        7 => "Julio", 8 => "Agosto", 9 => "Septiembre", 10 => "Octubre", 11 => "Noviembre", _ => "Diciembre"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        var auth = await AuthStateProvider.GetAuthenticationStateAsync();
+        currentUserId = int.TryParse(auth.User.FindFirst("IdUsuario")?.Value, out var id) ? id : 0;
+        if (currentUserId <= 0) { Navigation.NavigateTo("/login", true); return; }
+        await GenerarAsync();
+    }
+
+    private async Task GenerarAsync()
+    {
+        cargando = true;
+        ats = null;
+        try
+        {
+            ats = await AtsService.GenerarResumenAsync(currentUserId, anio, mes, incluirVentasElectronicas, esSemestral, semestre);
+        }
+        catch (Exception ex)
+        {
+            await AlertService.ShowErrorAsync(ex.Message, "Error al generar ATS");
+        }
+        finally
+        {
+            cargando = false;
+        }
+    }
+
+    private async Task DescargarXmlAsync()
+    {
+        if (ats is null || !PuedeExportar) return;
+        try
+        {
+            var xml = AtsService.ConstruirXmlAts(ats);
+            var bytes = new UTF8Encoding(false).GetBytes(xml);
+            await JS.InvokeVoidAsync("hosvetDownloadFile", $"AT{ats.Mes:00}{ats.Anio:0000}.xml", "application/xml", Convert.ToBase64String(bytes));
+        }
+        catch (InvalidOperationException ex)
+        {
+            await AlertService.ShowErrorAsync(ex.Message, "Revisión del ATS");
+        }
+    }
+
+    private async Task DescargarZipAsync()
+    {
+        if (ats is null || !PuedeExportar) return;
+        try
+        {
+            var zip = AtsService.ConstruirZipAts(ats, out var nombreZip);
+            await JS.InvokeVoidAsync("hosvetDownloadFile", nombreZip, "application/zip", Convert.ToBase64String(zip));
+        }
+        catch (InvalidOperationException ex)
+        {
+            await AlertService.ShowErrorAsync(ex.Message, "Revisión del ATS");
+        }
+    }
+
+    private async Task ExportarExcelAsync()
+    {
+        if (ats is null) return;
+        var sheets = new Dictionary<string, object>
+        {
+            ["Resumen"] = new[] { new { ats.RucInformante, ats.PeriodoEtiqueta, ats.IncluyeVentasElectronicas,
+                ats.NumEstabRuc, TotalVentasXml = ats.TotalVentasReportadas, TotalEstablecimientos = ats.Establecimientos.Sum(e => e.VentasEstab),
+                RequiereRevision = !ats.EstablecimientosVerificados || ats.ErroresExportacion.Count > 0 } },
+            ["Establecimientos"] = ats.Establecimientos.Select(e => new { e.CodEstab, e.VentasEstab, e.IvaComp }).ToList(),
+            ["Compras"] = ats.Compras.Select(c => new
+            {
+                c.CodSustento, c.TpIdProv, c.IdProv, c.NombreProveedor, c.TipoComprobante,
+                Comprobante = $"{c.Establecimiento}-{c.PuntoEmision}-{c.Secuencial}",
+                FechaEmision = c.FechaEmision.ToString("yyyy-MM-dd"),
+                c.Autorizacion, c.BaseImponible, c.BaseImpGrav, c.MontoIva,
+                RetFuente = c.RetencionesFuente.Sum(r => r.ValRetAir),
+                RetIva = c.ValRetBien10 + c.ValRetServ20 + c.ValorRetBienes30 + c.ValRetServ50 + c.ValorRetServicios70 + c.ValRetServ100,
+                c.TotalCompra
+            }).ToList(),
+            ["Ventas"] = ats.Ventas.Select(v => new
+            {
+                v.TpIdCliente, v.IdCliente, v.NombreCliente, v.TipoComprobante,
+                v.NumeroComprobantes, v.BaseNoGraIva, v.BaseImponible, v.BaseImpGrav, v.MontoIva, v.TotalVenta,
+                BaseNetaReportada = (v.TipoComprobante == "04" ? -1m : 1m) * (v.BaseNoGraIva + v.BaseImponible + v.BaseImpGrav)
+            }).ToList(),
+            ["Anulados"] = ats.Anulados.Select(a => new
+            {
+                a.TipoComprobante, a.Establecimiento, a.PuntoEmision, a.SecuencialInicio, a.SecuencialFin, a.Autorizacion,
+                Fecha = a.Fecha.ToString("yyyy-MM-dd")
+            }).ToList()
+        };
+        using var ms = new MemoryStream();
+        await MiniExcelLibs.MiniExcel.SaveAsAsync(ms, sheets);
+        await JS.InvokeVoidAsync("hosvetDownloadFile", $"ATS_Control_{ats.Anio:0000}{ats.Mes:00}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Convert.ToBase64String(ms.ToArray()));
+    }
+}

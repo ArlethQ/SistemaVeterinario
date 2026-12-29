@@ -66,6 +66,7 @@ public static class EContaxRoutes
     public const string ContabilidadBalanceGeneral = "/contabilidad/libros/balance-general";
     public const string ContabilidadEstadoResultados = "/contabilidad/libros/estado-resultados";
     public const string ContabilidadFlujoEfectivo = "/contabilidad/libros/flujo-efectivo";
+    public const string ContabilidadAts = "/contabilidad/libros/ats";
     public const string NominaEmpleados = "/contabilidad/nomina/empleados";
     public const string NominaRubrosAnticipos = "/contabilidad/nomina/rubros-anticipos";
     public const string NominaRoles = "/contabilidad/nomina/roles";

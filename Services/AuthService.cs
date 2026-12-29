@@ -767,6 +767,7 @@ public class AuthService : IAuthService
                 (1065, 'Balance general', 10, 'contabilidad/libros/balance-general'),
                 (1066, 'Estado de resultados', 10, 'contabilidad/libros/estado-resultados'),
                 (1067, 'Flujo de efectivo', 10, 'contabilidad/libros/flujo-efectivo'),
+                (1085, 'Anexo Transaccional (ATS)', 10, 'contabilidad/libros/ats'),
                 (1068, 'Bancos y conciliación', 10, 'contabilidad/bancos'),
                 (1069, 'Anticipos', 10, 'contabilidad/anticipos'),
                 (1070, 'Registro de activos', 10, 'contabilidad/activos-fijos/registro'),
@@ -2208,6 +2209,7 @@ public class AuthService : IAuthService
         AddItem("Balance general", "contabilidad/libros/balance-general", contLibros);
         AddItem("Estado de resultados", "contabilidad/libros/estado-resultados", contLibros);
         AddItem("Flujo de efectivo", "contabilidad/libros/flujo-efectivo", contLibros);
+        AddItem("Anexo Transaccional (ATS)", "contabilidad/libros/ats", contLibros);
 
         var contBancos = AddItem("Bancos y anticipos", "", "0");
         AddItem("Bancos y conciliación", "contabilidad/bancos", contBancos);

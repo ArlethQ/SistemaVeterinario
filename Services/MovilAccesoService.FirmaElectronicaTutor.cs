@@ -45,9 +45,7 @@ public sealed partial class MovilAccesoService
         try
         {
             if(bytes.Length is 0 or >max || X509Certificate2.GetCertContentType(bytes)!=X509ContentType.Pkcs12)throw CertInvalido();
-            X509Certificate2Collection coleccion;
-            try{coleccion=X509CertificateLoader.LoadPkcs12Collection(bytes,cred.Clave,X509KeyStorageFlags.EphemeralKeySet);}
-            catch(CryptographicException){throw new ErrorCertificadoTutor("MOVIL_CERTIFICADO_CLAVE_INVALIDA","No se pudo abrir el certificado con esa contraseña.");}
+            var coleccion=AbrirColeccionCertificadoTutor(bytes,cred.Clave,logger);
             try
             {
                 var titulares=coleccion.Cast<X509Certificate2>().Where(c=>c.HasPrivateKey).ToList();
