@@ -1,3 +1,5 @@
+using Simetric.Services;
+
 namespace HosvetKardex.Web.Services;
 
 public sealed partial class MovilAccesoService
@@ -141,8 +143,11 @@ public sealed partial class MovilAccesoService
                 f.IdOrden AS idOrden,f.FolioOrden AS folioOrden,f.Origen AS origen,f.LocalidadAtencion AS idLocalidadAtencion,
                 f.SucursalAtencion AS sucursalAtencion,f.LocalidadEmision AS idLocalidadEmision,f.SucursalEmisionId AS idSucursalEmision,
                 f.SucursalEmision AS sucursalEmision,
-                CAST(CASE WHEN f.AUTORIZADO=1 AND f.AMBIENTE=2 AND LEN(RTRIM(ISNULL(f.CODCLAVE,'')))=49
-                    AND NULLIF(RTRIM(ISNULL(f.NUMAUTORIZACION,'')),'') IS NOT NULL THEN 1 ELSE 0 END AS bit) AS pdfDisponible
+                CAST(1 AS bit) AS pdfDisponible,CAST(CASE WHEN (f.AUTORIZADO=1 OR UPPER(LTRIM(RTRIM(ISNULL(f.ESTADOENVIOSRI,''))))='AUTORIZADO')
+                    AND (NULLIF(LTRIM(RTRIM(ISNULL(f.ESTADOENVIOSRI,''))),'') IS NULL OR UPPER(LTRIM(RTRIM(f.ESTADOENVIOSRI)))='AUTORIZADO')
+                    AND f.AMBIENTE IN (1,2) AND LEN(RTRIM(ISNULL(f.CODCLAVE,'')))=49
+                    AND NULLIF(RTRIM(ISNULL(f.NUMAUTORIZACION,'')),'') IS NOT NULL AND f.FCHAUTORIZACION IS NOT NULL THEN 1 ELSE 0 END AS bit) AS pdfAutorizado,
+                f.RucEmisor AS __ruc,f.SERIE AS __serie,f.NUMFACTURA AS __secuencial,f.NUMAUTORIZACION AS __autorizacion
             FROM FacturasTutor f ORDER BY f.CODFACTURA DESC;
             """,args);
         var notas=await FilasMovilAsync(fuente+$"""
@@ -157,35 +162,75 @@ public sealed partial class MovilAccesoService
                 f.Nhcl AS nhcl,f.Mascota AS mascota,f.IdOrden AS idOrden,f.FolioOrden AS folioOrden,f.Origen AS origen,f.LocalidadAtencion AS idLocalidadAtencion,
                 f.SucursalAtencion AS sucursalAtencion,sede.loc_id AS idLocalidadEmision,sede.idSucursal AS idSucursalEmision,
                 RTRIM(ISNULL(sede.loc_descripcion,'')) AS sucursalEmision,
-                CAST(CASE WHEN {NotaAutorizadaSql}=1 AND nc.ambiente=2 AND LEN(RTRIM(ISNULL(nc.codClave,'')))=49
-                    AND NULLIF(RTRIM(ISNULL(nc.[numAutorización],'')),'') IS NOT NULL THEN 1 ELSE 0 END AS bit) AS pdfDisponible
+                CAST(1 AS bit) AS pdfDisponible,CAST(CASE WHEN {NotaAutorizadaSql}=1 AND nc.ambiente IN (1,2) AND LEN(RTRIM(ISNULL(nc.codClave,'')))=49
+                    AND NULLIF(RTRIM(ISNULL(nc.[numAutorización],'')),'') IS NOT NULL AND nc.fchAutorizacion IS NOT NULL THEN 1 ELSE 0 END AS bit) AS pdfAutorizado,
+                emi.RUC AS __ruc,nc.serie AS __serie,nc.numNotaCredito AS __secuencial,nc.[numAutorización] AS __autorizacion
             {FuenteNotaCreditoTutorSql}
             ORDER BY nc.sec DESC;
             """,args);
+        await MarcarXmlMovilAsync(facturas,false);
+        await MarcarXmlMovilAsync(notas,true);
         return (facturas,notas);
     }
 
-    public async Task<(int Id,int IdUsuario,string Numero,bool PdfDisponible)?> ObtenerFacturaAutorizadaMovilAsync(AlcanceMovil a,int codFactura,int? nhcl,bool alcanceCliente=false)
+    private async Task MarcarXmlMovilAsync(List<Dictionary<string,object?>> filas,bool nota)
+    {
+        foreach(var f in filas)
+        {
+            bool autorizado=Convert.ToBoolean(f["pdfAutorizado"]);
+            f["xmlDisponible"]=autorizado && await XmlComprobanteAutorizado.LeerAsync(env,nota,Convert.ToInt32(f["id"]),
+                Convert.ToString(f["__ruc"]),Convert.ToString(f["__serie"]),Convert.ToString(f["__secuencial"]),
+                Convert.ToString(f["claveAcceso"]),Convert.ToString(f["__autorizacion"]),Convert.ToInt32(f["ambiente"])) is not null;
+            foreach(var k in new[]{"__ruc","__serie","__secuencial","__autorizacion"}) f.Remove(k);
+        }
+    }
+
+    public sealed class ComprobanteMovilAcceso
+    {
+        public int Id { get; set; }
+        public int IdUsuario { get; set; }
+        public string Numero { get; set; }="";
+        public bool PdfAutorizado { get; set; }
+        public bool Activa { get; set; }
+        public int Ambiente { get; set; }
+        public string? Ruc { get; set; }
+        public string? Serie { get; set; }
+        public string? Secuencial { get; set; }
+        public string? Clave { get; set; }
+        public string? Autorizacion { get; set; }
+    }
+
+    public Task<byte[]?> LeerXmlComprobanteMovilAsync(ComprobanteMovilAcceso info,bool nota) =>
+        info.PdfAutorizado ? XmlComprobanteAutorizado.LeerAsync(env,nota,info.Id,info.Ruc,info.Serie,info.Secuencial,info.Clave,info.Autorizacion,info.Ambiente)
+            : Task.FromResult<byte[]?>(null);
+
+    public async Task<ComprobanteMovilAcceso?> ObtenerFacturaAutorizadaMovilAsync(AlcanceMovil a,int codFactura,int? nhcl,bool alcanceCliente=false)
     {
         if(codFactura<=0)return null;
         var fuente=await FuenteComprobantesMascotaAsync();
-        return await db.QueryFirstOrDefaultAsync<(int Id,int IdUsuario,string Numero,bool PdfDisponible)?>(fuente+"""
+        return await db.QueryFirstOrDefaultAsync<ComprobanteMovilAcceso>(fuente+"""
             SELECT f.CODFACTURA Id,ISNULL(f.IDUSUARIO,0) IdUsuario,f.NumeroNormalizado Numero,
-                CAST(CASE WHEN f.AUTORIZADO=1 AND f.AMBIENTE=2 AND LEN(RTRIM(ISNULL(f.CODCLAVE,'')))=49
-                    AND NULLIF(RTRIM(ISNULL(f.NUMAUTORIZACION,'')),'') IS NOT NULL THEN 1 ELSE 0 END AS bit) PdfDisponible
+                CAST(CASE WHEN (f.AUTORIZADO=1 OR UPPER(LTRIM(RTRIM(ISNULL(f.ESTADOENVIOSRI,''))))='AUTORIZADO')
+                    AND (NULLIF(LTRIM(RTRIM(ISNULL(f.ESTADOENVIOSRI,''))),'') IS NULL OR UPPER(LTRIM(RTRIM(f.ESTADOENVIOSRI)))='AUTORIZADO')
+                    AND f.AMBIENTE IN (1,2) AND LEN(RTRIM(ISNULL(f.CODCLAVE,'')))=49
+                    AND NULLIF(RTRIM(ISNULL(f.NUMAUTORIZACION,'')),'') IS NOT NULL AND f.FCHAUTORIZACION IS NOT NULL THEN 1 ELSE 0 END AS bit) PdfAutorizado,
+                CAST(ISNULL(f.ESTADO,1) AS bit) Activa,CAST(ISNULL(f.AMBIENTE,0) AS int) Ambiente,
+                f.RucEmisor Ruc,f.SERIE Serie,f.NUMFACTURA Secuencial,f.CODCLAVE Clave,f.NUMAUTORIZACION Autorizacion
             FROM FacturasTutor f WHERE f.CODFACTURA=@CodFactura;
             """,new{a.IdEmpresa,a.IdVinculo,a.IdAcceso,a.PaCodigo,Nhcl=alcanceCliente?null:nhcl,AlcanceCliente=alcanceCliente,CodFactura=codFactura});
     }
 
-    public async Task<(int Id,int IdUsuario,string Numero,bool PdfDisponible)?> ObtenerNotaCreditoAutorizadaMovilAsync(AlcanceMovil a,int sec,int? nhcl,bool alcanceCliente=false)
+    public async Task<ComprobanteMovilAcceso?> ObtenerNotaCreditoAutorizadaMovilAsync(AlcanceMovil a,int sec,int? nhcl,bool alcanceCliente=false)
     {
         if(sec<=0)return null;
         var fuente=await FuenteComprobantesMascotaAsync();
-        return await db.QueryFirstOrDefaultAsync<(int Id,int IdUsuario,string Numero,bool PdfDisponible)?>(fuente+$"""
+        return await db.QueryFirstOrDefaultAsync<ComprobanteMovilAcceso>(fuente+$"""
             SELECT nc.sec Id,ISNULL(nc.usuario,0) IdUsuario,
                 CONCAT(RTRIM(ISNULL(nc.serie,'')),'-',RIGHT('000000000'+RTRIM(ISNULL(CONVERT(varchar(20),nc.numNotaCredito),'')),9)) Numero,
-                CAST(CASE WHEN {NotaAutorizadaSql}=1 AND nc.ambiente=2 AND LEN(RTRIM(ISNULL(nc.codClave,'')))=49
-                    AND NULLIF(RTRIM(ISNULL(nc.[numAutorización],'')),'') IS NOT NULL THEN 1 ELSE 0 END AS bit) PdfDisponible
+                CAST(CASE WHEN {NotaAutorizadaSql}=1 AND nc.ambiente IN (1,2) AND LEN(RTRIM(ISNULL(nc.codClave,'')))=49
+                    AND NULLIF(RTRIM(ISNULL(nc.[numAutorización],'')),'') IS NOT NULL AND nc.fchAutorizacion IS NOT NULL THEN 1 ELSE 0 END AS bit) PdfAutorizado,
+                CAST(ISNULL(nc.estado,1) AS bit) Activa,CAST(ISNULL(nc.ambiente,0) AS int) Ambiente,
+                emi.RUC Ruc,nc.serie Serie,CONVERT(varchar(20),nc.numNotaCredito) Secuencial,nc.codClave Clave,nc.[numAutorización] Autorizacion
             {FuenteNotaCreditoTutorSql} AND nc.sec=@Sec;
             """,new{a.IdEmpresa,a.IdVinculo,a.IdAcceso,a.PaCodigo,Nhcl=alcanceCliente?null:nhcl,AlcanceCliente=alcanceCliente,Sec=sec});
     }

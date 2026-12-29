@@ -18,7 +18,7 @@ namespace Simetric.Services;
 public interface INotaCreditoPdfService
 {
     Task<string> GenerarPdfNotaCreditoAsync(NotaCreditoDetalleViewDto notaCreditoView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4);
-    byte[] GenerarPdfNotaCreditoTemporal(NotaCreditoDetalleViewDto notaCreditoView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4);
+    byte[] GenerarPdfNotaCreditoTemporal(NotaCreditoDetalleViewDto notaCreditoView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4, string? avisoMovil = null);
 }
 
 public sealed class NotaCreditoPdfService : INotaCreditoPdfService
@@ -83,7 +83,7 @@ public sealed class NotaCreditoPdfService : INotaCreditoPdfService
         return Task.FromResult(rutaPdf);
     }
 
-    public byte[] GenerarPdfNotaCreditoTemporal(NotaCreditoDetalleViewDto notaCreditoView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
+    public byte[] GenerarPdfNotaCreditoTemporal(NotaCreditoDetalleViewDto notaCreditoView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4, string? avisoMovil = null)
     {
         if (notaCreditoView?.NotaCredito == null)
             throw new InvalidOperationException("No se encontró la información necesaria para generar el PDF temporal de la nota de crédito.");
@@ -107,8 +107,16 @@ public sealed class NotaCreditoPdfService : INotaCreditoPdfService
                     page.PageColor(Colors.White);
                     page.DefaultTextStyle(EstiloBasePdf);
 
-                    page.Header().Element(header => IdentidadComprobante.ComponerEncabezado(header, identidad, notaCreditoView.Emisor?.RazonSocial,
-                        documento => ComponerEncabezado(documento, notaCreditoView, logoSistema)));
+                    if(string.IsNullOrWhiteSpace(avisoMovil))
+                        page.Header().Element(header => IdentidadComprobante.ComponerEncabezado(header, identidad, notaCreditoView.Emisor?.RazonSocial,
+                            documento => ComponerEncabezado(documento, notaCreditoView, logoSistema)));
+                    else
+                        page.Header().Column(col =>
+                        {
+                            col.Item().Background("#FFF0D9").Padding(6).AlignCenter().Text(avisoMovil).Bold().FontColor("#8B2200").FontSize(10);
+                            col.Item().Element(header => IdentidadComprobante.ComponerEncabezado(header, identidad, notaCreditoView.Emisor?.RazonSocial,
+                                documento => ComponerEncabezado(documento, notaCreditoView, logoSistema, true)));
+                        });
                     page.Content().Element(content => ComponerContenido(content, notaCreditoView));
                     page.Footer().Element(ComponerPie);
                 }
@@ -177,7 +185,7 @@ public sealed class NotaCreditoPdfService : INotaCreditoPdfService
             .FontSize(FuenteBasePdf)
             .LineHeight(1.1f);
 
-    private static void ComponerEncabezado(IContainer container, NotaCreditoDetalleViewDto view, byte[]? logoSistema)
+    private static void ComponerEncabezado(IContainer container, NotaCreditoDetalleViewDto view, byte[]? logoSistema, bool consultaMovil=false)
     {
         var nota = view.NotaCredito;
         var emisor = view.Emisor;
@@ -185,7 +193,7 @@ public sealed class NotaCreditoPdfService : INotaCreditoPdfService
         var numeroDocumento = view.NumeroCompleto;
         var numeroAutorizacion = string.IsNullOrWhiteSpace(nota.NumAutorizacion) ? "-" : nota.NumAutorizacion;
         var claveAcceso = ObtenerTextoOGuion(nota.CodClave);
-        var ambiente = ObtenerAmbienteVisual(emisor?.TipoAmbiente);
+        var ambiente = consultaMovil && emisor?.TipoAmbiente is not ("1" or "2") ? "No confirmado" : ObtenerAmbienteVisual(emisor?.TipoAmbiente);
         var tipoEmision = ObtenerTipoEmisionVisualFromEmisor(emisor?.TipoEmision);
         var estadoDocumento = estaAutorizada ? "Autorizada" : "Emitida";
 
@@ -281,7 +289,7 @@ public sealed class NotaCreditoPdfService : INotaCreditoPdfService
                     column.Item().PaddingTop(2).Element(item => ComponerCajaDatoEncabezado(item, "Clave de acceso", ObtenerTextoOGuion(claveAcceso)));
                     column.Item().PaddingTop(2).Element(item => ComponerCajaDatoEncabezado(item, "Número de autorización", ObtenerTextoOGuion(numeroAutorizacion)));
 
-                    if (nota.FchAutorizacion.HasValue)
+                    if ((!consultaMovil || estaAutorizada) && nota.FchAutorizacion.HasValue)
                         column.Item().PaddingTop(2).Text($"Fecha y hora de autorización: {nota.FchAutorizacion.Value:dd/MM/yyyy HH:mm}")
                             .FontSize(8);
 

@@ -14,7 +14,7 @@ public interface IFacturaPdfService
 {
     Task<string> GenerarPdfFacturaAsync(FacturaViewDto facturaView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4);
     byte[] GenerarPdfProforma(FacturaViewDto facturaView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4);
-    byte[] GenerarPdfFacturaTemporal(FacturaViewDto facturaView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4);
+    byte[] GenerarPdfFacturaTemporal(FacturaViewDto facturaView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4, string? avisoMovil = null);
 }
 
 public sealed class FacturaPdfService : IFacturaPdfService
@@ -61,15 +61,15 @@ public sealed class FacturaPdfService : IFacturaPdfService
         return CrearDocumentoFactura(facturaView, formato, true).GeneratePdf();
     }
 
-    public byte[] GenerarPdfFacturaTemporal(FacturaViewDto facturaView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4)
+    public byte[] GenerarPdfFacturaTemporal(FacturaViewDto facturaView, FormatoImpresionDocumento formato = FormatoImpresionDocumento.A4, string? avisoMovil = null)
     {
         if (facturaView?.Factura == null)
             throw new InvalidOperationException("No se encontro la informacion necesaria para generar el PDF de la factura.");
 
-        return CrearDocumentoFactura(facturaView, formato).GeneratePdf();
+        return CrearDocumentoFactura(facturaView, formato, avisoMovil:avisoMovil).GeneratePdf();
     }
 
-    private IDocument CrearDocumentoFactura(FacturaViewDto facturaView, FormatoImpresionDocumento formato, bool esProforma = false)
+    private IDocument CrearDocumentoFactura(FacturaViewDto facturaView, FormatoImpresionDocumento formato, bool esProforma = false, string? avisoMovil = null)
     {
         var identidad = _identidadComprobantes?.Obtener(facturaView.Factura.Idempresa ?? facturaView.Emisor?.IdEmpresa);
         var logoSistema = identidad?.Logo ?? CargarLogoDocumento(facturaView.Emisor);
@@ -91,8 +91,16 @@ public sealed class FacturaPdfService : IFacturaPdfService
                     page.PageColor(Colors.White);
                     page.DefaultTextStyle(EstiloBasePdf);
 
-                    page.Header().Element(header => IdentidadComprobante.ComponerEncabezado(header, identidad, facturaView.Emisor?.RazonSocial,
-                        documento => ComponerEncabezado(documento, facturaView, logoSistema, esProforma)));
+                    if(string.IsNullOrWhiteSpace(avisoMovil))
+                        page.Header().Element(header => IdentidadComprobante.ComponerEncabezado(header, identidad, facturaView.Emisor?.RazonSocial,
+                            documento => ComponerEncabezado(documento, facturaView, logoSistema, esProforma)));
+                    else
+                        page.Header().Column(col =>
+                        {
+                            col.Item().Background("#FFF0D9").Padding(6).AlignCenter().Text(avisoMovil).Bold().FontColor("#8B2200").FontSize(10);
+                            col.Item().Element(header => IdentidadComprobante.ComponerEncabezado(header, identidad, facturaView.Emisor?.RazonSocial,
+                                documento => ComponerEncabezado(documento, facturaView, logoSistema, esProforma, true)));
+                        });
                     page.Content().Element(content => ComponerContenido(content, facturaView, lineas, esProforma));
                     page.Footer().Element(footer => ComponerPie(footer));
                 }
@@ -201,7 +209,7 @@ public sealed class FacturaPdfService : IFacturaPdfService
             .FontSize(FuenteBasePdf)
             .LineHeight(1.1f);
 
-    private static void ComponerEncabezado(IContainer container, FacturaViewDto facturaView, byte[]? logoSistema, bool esProforma = false)
+    private static void ComponerEncabezado(IContainer container, FacturaViewDto facturaView, byte[]? logoSistema, bool esProforma = false, bool consultaMovil = false)
     {
         var factura = facturaView.Factura;
         var emisor = facturaView.Emisor;
@@ -212,7 +220,7 @@ public sealed class FacturaPdfService : IFacturaPdfService
             estaAutorizada,
             factura.Numautorizacion);
         var claveAcceso = ObtenerTextoOGuion(factura.Codclave);
-        var ambiente = ObtenerAmbienteVisual(factura.Ambiente, emisor?.TipoAmbiente);
+        var ambiente = consultaMovil && factura.Ambiente is not (1 or 2) ? "No confirmado" : ObtenerAmbienteVisual(factura.Ambiente, emisor?.TipoAmbiente);
         var tipoEmision = ObtenerTipoEmisionVisualFromEmisor(emisor?.TipoEmision);
         var estadoDocumento = esProforma ? "Cotización vigente" : estaAutorizada ? "Autorizada" : "Emitida";
 
@@ -324,7 +332,7 @@ public sealed class FacturaPdfService : IFacturaPdfService
                         column.Item().PaddingTop(2).Element(item => ComponerCajaDatoEncabezado(item, "Clave de acceso", ObtenerTextoOGuion(claveAcceso)));
                         column.Item().PaddingTop(2).Element(item => ComponerCajaDatoEncabezado(item, "Número de autorización", ObtenerTextoOGuion(numeroAutorizacion)));
 
-                        if (factura.Fchautorizacion.HasValue)
+                        if ((!consultaMovil || estaAutorizada) && factura.Fchautorizacion.HasValue)
                             column.Item().PaddingTop(2).Text($"Fecha y hora de autorización: {factura.Fchautorizacion.Value:dd/MM/yyyy HH:mm}")
                                 .FontSize(8);
 

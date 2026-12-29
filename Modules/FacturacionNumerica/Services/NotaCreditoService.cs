@@ -2208,6 +2208,20 @@ public class NotaCreditoService
                 "ok",
                 DocumentoAutorizacionHelper.EstadoAutorizado);
 
+            // Conserva exclusivamente la autorización original devuelta por el SRI.
+            // Es una copia privada por ID, separada del XML previo de emisión.
+            if(string.Equals(respuestaSri.estado,DocumentoAutorizacionHelper.EstadoAutorizado,StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrWhiteSpace(respuestaSri.xml))
+            {
+                try
+                {
+                    var emitida=await context.NotaCreditos.AsNoTracking().FirstOrDefaultAsync(x=>x.Sec==sec);
+                    if(emitida is not null) await XmlComprobanteAutorizado.ConservarNotaAsync(_env,sec,emitida.CodClave,emitida.NumAutorizacion,respuestaSri.xml);
+                }
+                catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or System.Xml.XmlException or InvalidOperationException or System.Data.Common.DbException)
+                { /* La copia adicional no altera el resultado fiscal ni impide el envío de correo. */ }
+            }
+
             FacturaCorreoEnvioResultadoDto? resultadoCorreo = null;
             if (intentarEnviarCorreo)
                 resultadoCorreo = await IntentarEnviarNotaCreditoPorCorreoAsync(sec, rutaXml);
