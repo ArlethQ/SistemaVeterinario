@@ -888,10 +888,12 @@
                     return;
                 }
             }
-            else if (IdOrden <= 0 && Session.OrdenActiva.HasValue)
+            else if (IdOrden <= 0 && Nhcl <= 0)
             {
-                IdOrden = Session.OrdenActiva.Value;
-                Nhcl = Session.NhclActivo ?? 0;
+                // Desde el menú se abre sin paciente: solo se carga la orden que llega en la dirección o la que se elija.
+                IdOrdenInput = NhclInput = 0;
+                Paciente = null;
+                _gasometria = [];
             }
 
             var tBandeja = CargarBandejaAsync();
@@ -954,6 +956,11 @@
                     NhclInput = Nhcl;
                 }
                 Session.SeleccionarOrden(IdOrden, Nhcl, Paciente?.PacienteNombre);
+            }
+            else if (!NhclExpediente.HasValue)
+            {
+                // Mascota sin orden: que no queden los datos del paciente anterior.
+                Paciente = null;
             }
 
             if (Nhcl > 0)

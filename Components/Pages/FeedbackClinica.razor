@@ -1,0 +1,348 @@
+@page "/feedback"
+@inject IFeedbackService FeedbackService
+@inject SessionStateService Session
+
+<PageTitle>Feedback | e-ForVets</PageTitle>
+
+<div class="container-fluid py-3 consulta-clinica">
+    <EncabezadoVeterinario Titulo="Feedback"
+        Icono="bi-chat-square-text"
+        Descripcion="Comparte observaciones, sugerencias o ideas de mejora directamente con el equipo de e-ForVets." />
+
+    @if (_contexto is not null)
+    {
+        <div class="alert alert-light border d-flex flex-wrap align-items-center gap-3 py-2 px-3 mb-3 small">
+            <span class="fw-semibold text-primary">
+                <i class="bi bi-hospital me-1" aria-hidden="true"></i>@_contexto.NombreEmpresa
+            </span>
+            <span class="text-muted">·</span>
+            <span>
+                <i class="bi bi-geo-alt me-1 text-secondary" aria-hidden="true"></i>@_contexto.NombreSucursal
+            </span>
+            <span class="text-muted">·</span>
+            <span>
+                <i class="bi bi-person me-1 text-secondary" aria-hidden="true"></i>@_contexto.UsuarioNombre
+                <span class="text-muted">(@_contexto.UsuarioRol)</span>
+            </span>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_mensaje))
+    {
+        <div class="alert @(_error ? "alert-danger" : "alert-success") alert-dismissible fade show" role="status">
+            <i class="bi @(_error ? "bi-exclamation-triangle" : "bi-check-circle") me-1" aria-hidden="true"></i>@_mensaje
+            <button type="button" class="btn-close" aria-label="Cerrar" @onclick="() => _mensaje = string.Empty"></button>
+        </div>
+    }
+
+    <div class="row g-4">
+        <section class="col-lg-6" aria-labelledby="form-feedback-titulo">
+            <div class="card shadow-sm h-100">
+                <div class="card-header bg-white py-3">
+                    <h2 class="h6 mb-0 fw-semibold" id="form-feedback-titulo">
+                        <i class="bi bi-send me-1 text-primary" aria-hidden="true"></i>Enviar nuevo comentario
+                    </h2>
+                </div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-sm-6">
+                            <label class="form-label small fw-semibold" for="fb-categoria">Categoría</label>
+                            <select id="fb-categoria" class="form-select" @bind="_form.Categoria" disabled="@_enviando">
+                                <option value="SUGERENCIA">Sugerencia</option>
+                                <option value="OBSERVACION">Observación</option>
+                                <option value="MEJORA">Mejora</option>
+                                <option value="PREGUNTA">Pregunta</option>
+                                <option value="OTRO">Otro</option>
+                            </select>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label small fw-semibold" for="fb-prioridad">Prioridad</label>
+                            <select id="fb-prioridad" class="form-select" @bind="_form.Prioridad" disabled="@_enviando">
+                                <option value="BAJA">Baja</option>
+                                <option value="NORMAL">Normal</option>
+                                <option value="ALTA">Alta</option>
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small fw-semibold" for="fb-modulo">Módulo o pantalla relacionada (opcional)</label>
+                            <select id="fb-modulo" class="form-select" @bind="_moduloSeleccionado" disabled="@_enviando">
+                                <option value="">General / Todo el sistema</option>
+                                @foreach (var mod in ModulosDisponibles)
+                                {
+                                    <option value="@mod">@mod</option>
+                                }
+                                <option value="__OTRO__">Otro (especificar)</option>
+                            </select>
+                            @if (_moduloSeleccionado == "__OTRO__")
+                            {
+                                <input class="form-control mt-2"
+                                       maxlength="120"
+                                       placeholder="Indica qué pantalla o módulo..."
+                                       @bind="_moduloPersonalizado"
+                                       disabled="@_enviando" />
+                            }
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small fw-semibold" for="fb-asunto">Asunto <span class="text-danger">*</span></label>
+                            <input id="fb-asunto"
+                                   class="form-control"
+                                   maxlength="160"
+                                   placeholder="Resumen breve de tu observación o sugerencia"
+                                   @bind="_form.Asunto"
+                                   disabled="@_enviando" />
+                        </div>
+                        <div class="col-12">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <label class="form-label small fw-semibold mb-1" for="fb-mensaje">Mensaje <span class="text-danger">*</span></label>
+                                <small class="text-muted">@((_form.Mensaje ?? string.Empty).Length) / 3000</small>
+                            </div>
+                            <textarea id="fb-mensaje"
+                                      class="form-control"
+                                      rows="6"
+                                      maxlength="3000"
+                                      placeholder="Cuéntanos tus observaciones, sugerencias o qué te gustaría que mejoremos..."
+                                      @bind="_form.Mensaje"
+                                      @bind:event="oninput"
+                                      disabled="@_enviando"></textarea>
+                        </div>
+                    </div>
+                </div>
+                <div class="card-footer bg-white d-flex justify-content-end gap-2 py-3">
+                    <button type="button" class="btn btn-outline-secondary" disabled="@_enviando" @onclick="LimpiarFormulario">
+                        Limpiar
+                    </button>
+                    <button type="button" class="btn btn-primary px-4" disabled="@_enviando" @onclick="EnviarAsync">
+                        @if (_enviando)
+                        {
+                            <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                            <span>Enviando...</span>
+                        }
+                        else
+                        {
+                            <i class="bi bi-send me-1" aria-hidden="true"></i>
+                            <span>Enviar feedback</span>
+                        }
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <section class="col-lg-6" aria-labelledby="mis-envios-titulo">
+            <div class="card shadow-sm h-100">
+                <div class="card-header bg-white py-3 d-flex align-items-center justify-content-between">
+                    <h2 class="h6 mb-0 fw-semibold" id="mis-envios-titulo">
+                        <i class="bi bi-clock-history me-1 text-primary" aria-hidden="true"></i>Mis envíos recientes
+                    </h2>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_cargandoHistorial" @onclick="CargarHistorialAsync">
+                        <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Actualizar
+                    </button>
+                </div>
+                <div class="card-body">
+                    @if (_cargandoHistorial)
+                    {
+                        <div class="text-center text-muted py-5">
+                            <span class="spinner-border spinner-border-sm text-primary me-2" role="status"></span>
+                            Cargando tus envíos...
+                        </div>
+                    }
+                    else if (_misEnvios.Count == 0)
+                    {
+                        <div class="text-center text-muted py-5">
+                            <i class="bi bi-chat-square-text fs-2 d-block mb-2 opacity-50" aria-hidden="true"></i>
+                            <p class="mb-0">Aún no has enviado comentarios.</p>
+                            <small>Cuando envíes uno, podrás ver su estado aquí.</small>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="d-flex flex-column gap-2" style="max-height: 540px; overflow-y: auto;">
+                            @foreach (var item in _misEnvios)
+                            {
+                                var expandido = _expandidos.Contains(item.IdFeedback);
+                                <article class="border rounded-3 p-3 bg-white" @key="item.IdFeedback">
+                                    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-1">
+                                        <div class="d-flex flex-wrap align-items-center gap-1">
+                                            <span class="badge @ClaseCategoria(item.Categoria)">@EtiquetaCategoria(item.Categoria)</span>
+                                            <span class="badge @ClasePrioridad(item.Prioridad)">@EtiquetaPrioridad(item.Prioridad)</span>
+                                            <span class="badge @ClaseEstado(item.Estado)">@EtiquetaEstado(item.Estado)</span>
+                                        </div>
+                                        <small class="text-muted">@item.FechaCreacion.ToString("dd/MM/yyyy HH:mm")</small>
+                                    </div>
+                                    <h3 class="h6 mb-1 fw-semibold">@item.Asunto</h3>
+                                    @if (!string.IsNullOrWhiteSpace(item.ModuloRelacionado))
+                                    {
+                                        <div class="small text-muted mb-1">
+                                            <i class="bi bi-layers me-1" aria-hidden="true"></i>@item.ModuloRelacionado
+                                        </div>
+                                    }
+                                    <p class="small text-body-secondary mb-2" style="white-space: pre-wrap;">
+                                        @(expandido || item.Mensaje.Length <= 180 ? item.Mensaje : item.Mensaje[..180] + "…")
+                                    </p>
+                                    @if (item.Mensaje.Length > 180)
+                                    {
+                                        <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" @onclick="() => AlternarExpandido(item.IdFeedback)">
+                                            @(expandido ? "Ver menos" : "Ver completo")
+                                        </button>
+                                    }
+                                </article>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        </section>
+    </div>
+</div>
+
+@code {
+    private static readonly string[] ModulosDisponibles =
+    [
+        "Dashboard",
+        "Clientes, tutores y mascotas",
+        "Recepción de órdenes",
+        "Agenda de citas",
+        "Triaje de ingreso",
+        "Anamnesis / Historia clínica",
+        "Recetario médico",
+        "Hospitalización 24h",
+        "Quirófano y anestesia",
+        "Laboratorio e imagen",
+        "Farmacia y despacho",
+        "Petshop",
+        "Peluquería",
+        "Pre-facturación",
+        "Facturación electrónica",
+        "Compras e inventarios",
+        "Contabilidad",
+        "Reportes",
+        "Usuarios, roles y permisos",
+        "App móvil"
+    ];
+
+    private FeedbackContextoUsuarioDto? _contexto;
+    private FeedbackCrearRequest _form = new();
+    private List<FeedbackItemDto> _misEnvios = [];
+    private readonly HashSet<int> _expandidos = [];
+    private string _moduloSeleccionado = string.Empty;
+    private string _moduloPersonalizado = string.Empty;
+    private string _mensaje = string.Empty;
+    private bool _error;
+    private bool _enviando;
+    private bool _cargandoHistorial = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Session.IsAuthenticated) return;
+        _contexto = await FeedbackService.ObtenerContextoUsuarioAsync();
+        await CargarHistorialAsync();
+    }
+
+    private async Task CargarHistorialAsync()
+    {
+        _cargandoHistorial = true;
+        try
+        {
+            _misEnvios = await FeedbackService.ObtenerMisFeedbacksAsync();
+        }
+        finally
+        {
+            _cargandoHistorial = false;
+        }
+    }
+
+    private async Task EnviarAsync()
+    {
+        if (_enviando) return;
+        _mensaje = string.Empty;
+        _error = false;
+
+        _form.ModuloRelacionado = _moduloSeleccionado == "__OTRO__"
+            ? _moduloPersonalizado
+            : _moduloSeleccionado;
+
+        _enviando = true;
+        try
+        {
+            var res = await FeedbackService.EnviarFeedbackAsync(_form);
+            _error = !res.Exito;
+            _mensaje = res.Mensaje;
+            if (res.Exito)
+            {
+                LimpiarFormulario(limpiarMensaje: false);
+                await CargarHistorialAsync();
+            }
+        }
+        finally
+        {
+            _enviando = false;
+        }
+    }
+
+    private void LimpiarFormulario() => LimpiarFormulario(limpiarMensaje: true);
+
+    private void LimpiarFormulario(bool limpiarMensaje)
+    {
+        _form = new FeedbackCrearRequest();
+        _moduloSeleccionado = string.Empty;
+        _moduloPersonalizado = string.Empty;
+        if (limpiarMensaje)
+        {
+            _mensaje = string.Empty;
+            _error = false;
+        }
+    }
+
+    private void AlternarExpandido(int id)
+    {
+        if (!_expandidos.Add(id)) _expandidos.Remove(id);
+    }
+
+    private static string EtiquetaCategoria(string c) => c.ToUpperInvariant() switch
+    {
+        "SUGERENCIA" => "Sugerencia",
+        "OBSERVACION" => "Observación",
+        "MEJORA" => "Mejora",
+        "PREGUNTA" => "Pregunta",
+        "OTRO" => "Otro",
+        _ => c
+    };
+
+    private static string ClaseCategoria(string c) => c.ToUpperInvariant() switch
+    {
+        "OBSERVACION" => "bg-warning-subtle text-warning-emphasis",
+        "MEJORA" => "bg-info-subtle text-info-emphasis",
+        "PREGUNTA" => "bg-secondary-subtle text-secondary-emphasis",
+        "SUGERENCIA" => "bg-primary-subtle text-primary-emphasis",
+        _ => "bg-light text-dark border"
+    };
+
+    private static string EtiquetaPrioridad(string p) => p.ToUpperInvariant() switch
+    {
+        "ALTA" => "Prioridad alta",
+        "BAJA" => "Prioridad baja",
+        _ => "Normal"
+    };
+
+    private static string ClasePrioridad(string p) => p.ToUpperInvariant() switch
+    {
+        "ALTA" => "bg-danger text-white",
+        "BAJA" => "bg-light text-muted border",
+        _ => "bg-warning-subtle text-warning-emphasis"
+    };
+
+    private static string EtiquetaEstado(string e) => e.ToUpperInvariant() switch
+    {
+        "EN_REVISION" => "En revisión",
+        "RESUELTO" => "Resuelto",
+        "DESCARTADO" => "Descartado",
+        _ => "Nuevo"
+    };
+
+    private static string ClaseEstado(string e) => e.ToUpperInvariant() switch
+    {
+        "EN_REVISION" => "bg-info text-dark",
+        "RESUELTO" => "bg-success text-white",
+        "DESCARTADO" => "bg-secondary text-white",
+        _ => "bg-primary text-white"
+    };
+}

@@ -64,8 +64,8 @@ public sealed class MensajeChatIaDto
     public string? Modelo { get; set; }
     public List<EnlaceNavegacionIaDto> Enlaces { get; set; } = [];
     public AccionPendienteIaDto? AccionPendiente { get; set; }
-    /// <summary>Quién aprobó las dosis del mensaje y de dónde salen. Null si no da ninguna de las aprobadas.</summary>
-    public string? DosisAprobada { get; set; }
+    /// <summary>El aviso de las dosis del mensaje. Null si no da ninguna de las registradas.</summary>
+    public string? DosisRegistrada { get; set; }
     public bool EsError { get; set; }
 }
 
@@ -86,8 +86,8 @@ public sealed class RespuestaAsistenteIaDto
     public string Respuesta { get; set; } = string.Empty;
     public List<EnlaceNavegacionIaDto> Enlaces { get; set; } = [];
     public AccionPendienteIaDto? AccionPendiente { get; set; }
-    /// <inheritdoc cref="MensajeChatIaDto.DosisAprobada"/>
-    public string? DosisAprobada { get; set; }
+    /// <inheritdoc cref="MensajeChatIaDto.DosisRegistrada"/>
+    public string? DosisRegistrada { get; set; }
     public string? MensajeError { get; set; }
     public int CuotaRestanteHoy { get; set; }
 }

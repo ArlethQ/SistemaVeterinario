@@ -1,0 +1,1276 @@
+@page "/administracion/soporte"
+@using System.Text.RegularExpressions
+@using Microsoft.AspNetCore.Components.Forms
+@inject ISoporteService SoporteService
+@inject SoporteHub SoporteHub
+@inject SessionStateService Session
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Soporte Técnico | Superadministración</PageTitle>
+
+<style>
+    .sa-sup-page {
+        padding: 0.45rem 0.65rem 0.5rem;
+    }
+    .sa-sup-topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        flex-wrap: wrap;
+        padding: 0.45rem 0.75rem;
+        margin-bottom: 0.45rem;
+        background: #ffffff;
+        border: 1px solid #dbe4ee;
+        border-radius: 10px;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    }
+    .sa-sup-topbar-icon {
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+        background: #0d5c9f;
+        color: #ffffff;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.95rem;
+        flex: 0 0 auto;
+    }
+    .sa-sup-topbar h1 {
+        font-size: 0.98rem;
+        font-weight: 700;
+        color: #0f2f4f;
+        margin: 0;
+        line-height: 1.15;
+    }
+    .sa-sup-topbar small {
+        font-size: 0.72rem;
+        color: #64748b;
+        display: block;
+        line-height: 1.15;
+    }
+    .sa-sup-topbar .btn {
+        font-size: 0.75rem;
+        padding: 0.28rem 0.65rem;
+    }
+    .sa-sup-shell {
+        display: flex;
+        height: calc(100vh - 130px);
+        min-height: 520px;
+        background: #ffffff;
+        border: 1px solid #dbe4ee;
+        border-radius: 12px;
+        overflow: hidden;
+        box-shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
+        font-size: 0.8rem;
+    }
+    .sa-sup-list-pane {
+        width: 325px;
+        min-width: 280px;
+        max-width: 345px;
+        border-right: 1px solid #dbe4ee;
+        display: flex;
+        flex-direction: column;
+        background: #ffffff;
+        flex: 0 0 auto;
+    }
+    .sa-sup-list-top {
+        padding: 0.6rem 0.65rem;
+        border-bottom: 1px solid #e2e8f0;
+        background: #f8fafc;
+        display: flex;
+        flex-direction: column;
+        gap: 0.4rem;
+    }
+    .sa-sup-list-top .form-control,
+    .sa-sup-list-top .form-select,
+    .sa-sup-list-top .input-group-text {
+        font-size: 0.75rem;
+        padding-top: 0.24rem;
+        padding-bottom: 0.24rem;
+    }
+    .sa-sup-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem;
+    }
+    .sa-sup-pill {
+        border: 1px solid #cbd5e1;
+        background: #ffffff;
+        color: #334155;
+        font-size: 0.69rem;
+        font-weight: 600;
+        padding: 0.16rem 0.5rem;
+        border-radius: 999px;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        cursor: pointer;
+        transition: all 0.12s ease;
+    }
+    .sa-sup-pill .badge {
+        font-size: 0.62rem;
+        padding: 0.15em 0.45em;
+    }
+    .sa-sup-pill:hover {
+        background: #f1f5f9;
+    }
+    .sa-sup-pill.active {
+        background: #0d5c9f;
+        border-color: #0d5c9f;
+        color: #ffffff;
+    }
+    .sa-sup-pill.active.is-danger {
+        background: #dc2626;
+        border-color: #dc2626;
+    }
+    .sa-sup-pill.active.is-warning {
+        background: #d97706;
+        border-color: #d97706;
+    }
+    .sa-sup-list-scroll {
+        flex: 1 1 auto;
+        overflow-y: auto;
+    }
+    .sa-sup-item {
+        width: 100%;
+        border: 0;
+        border-bottom: 1px solid #edf2f7;
+        border-left: 3px solid transparent;
+        background: #ffffff;
+        padding: 0.55rem 0.7rem;
+        text-align: left;
+        display: flex;
+        align-items: flex-start;
+        gap: 0.55rem;
+        transition: background 0.12s ease;
+        cursor: pointer;
+        line-height: 1.25;
+    }
+    .sa-sup-item:hover {
+        background: #f8fafc;
+    }
+    .sa-sup-item.is-selected {
+        background: #eff6ff;
+        border-left-color: #0d6efd;
+    }
+    .sa-sup-item.is-unread:not(.is-closed) {
+        background: #f0f9ff;
+    }
+    .sa-sup-item.is-unread.is-selected {
+        background: #e0f2fe;
+    }
+    .sa-sup-item.is-closed {
+        background: #f1f5f9;
+        color: #64748b;
+        opacity: 0.74;
+    }
+    .sa-sup-item.is-closed:hover {
+        background: #e2e8f0;
+        opacity: 0.88;
+    }
+    .sa-sup-item.is-closed.is-selected {
+        background: #e2e8f0;
+        border-left-color: #64748b;
+        opacity: 0.95;
+    }
+    .sa-sup-item-avatar {
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.72rem;
+        font-weight: 700;
+        flex: 0 0 auto;
+        color: #ffffff;
+        background: #0d5c9f;
+        margin-top: 2px;
+    }
+    .sa-sup-item-avatar.is-urgent {
+        background: #dc2626;
+    }
+    .sa-sup-item-avatar.is-closed {
+        background: #94a3b8;
+    }
+    .sa-sup-item-title {
+        font-size: 0.78rem;
+    }
+    .sa-sup-item-sub {
+        font-size: 0.72rem;
+    }
+    .sa-sup-item .badge {
+        font-size: 0.61rem;
+        padding: 0.2em 0.48em;
+    }
+    .sa-sup-chat-pane {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        background: #eef3f8;
+    }
+    .sa-sup-empty {
+        flex: 1 1 auto;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 1.5rem;
+        color: #475569;
+    }
+    .sa-sup-empty-card {
+        background: #ffffff;
+        border: 1px solid #dbe4ee;
+        border-radius: 14px;
+        padding: 1.5rem 1.75rem;
+        max-width: 420px;
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+    }
+    .sa-chat-info-header {
+        flex: 0 0 auto;
+        background: #ffffff;
+        border-bottom: 1px solid #dbe4ee;
+        padding: 0.55rem 0.85rem;
+    }
+    .sa-chat-info-header h2 {
+        font-size: 0.9rem;
+        line-height: 1.2;
+    }
+    .sa-chat-info-header .badge {
+        font-size: 0.64rem;
+        padding: 0.24em 0.52em;
+    }
+    .sa-chat-info-header .form-select,
+    .sa-chat-info-header .btn {
+        font-size: 0.74rem;
+        padding: 0.22rem 0.55rem;
+    }
+    .sa-chat-meta-grid {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 0.4rem 0.65rem;
+        margin-top: 0.4rem;
+        font-size: 0.74rem;
+        line-height: 1.25;
+    }
+    .sa-chat-canvas {
+        flex: 1 1 auto;
+        overflow-y: auto;
+        padding: 0.75rem 1rem;
+        background-color: #eef3f8;
+        background-image: radial-gradient(rgba(15, 23, 42, 0.045) 1px, transparent 1px);
+        background-size: 16px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+    }
+    .sa-chat-day {
+        align-self: center;
+        background: rgba(255, 255, 255, 0.92);
+        color: #64748b;
+        font-size: 0.66rem;
+        font-weight: 600;
+        padding: 0.14rem 0.65rem;
+        border-radius: 999px;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+        margin: 0.15rem 0;
+    }
+    .sa-chat-row {
+        display: flex;
+        align-items: flex-end;
+        gap: 0.4rem;
+    }
+    .sa-chat-row.is-mine {
+        justify-content: flex-end;
+    }
+    .sa-chat-avatar {
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.64rem;
+        font-weight: 700;
+        flex: 0 0 auto;
+        background: #0d5c9f;
+        color: #fff;
+    }
+    .sa-chat-avatar.is-sa {
+        background: #0f766e;
+    }
+    .sa-chat-bubble {
+        max-width: 78%;
+        padding: 0.48rem 0.75rem;
+        border-radius: 14px 14px 14px 4px;
+        background: #ffffff;
+        color: #1e293b;
+        font-size: 0.82rem;
+        line-height: 1.35;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+        border: 1px solid rgba(15, 23, 42, 0.06);
+    }
+    .sa-chat-bubble .btn {
+        font-size: 0.72rem;
+    }
+    .sa-chat-row.is-mine .sa-chat-bubble {
+        border-radius: 14px 14px 4px 14px;
+        background: linear-gradient(135deg, #0f766e 0%, #0d6e66 100%);
+        color: #ffffff;
+        border: 0;
+    }
+    .sa-chat-row.is-note .sa-chat-bubble {
+        border-radius: 12px;
+        background: #fef3c7;
+        color: #451a03;
+        border: 1px dashed #d97706;
+    }
+    .sa-chat-meta {
+        font-size: 0.67rem;
+        font-weight: 600;
+        margin-bottom: 0.14rem;
+        opacity: 0.85;
+    }
+    .sa-chat-time {
+        font-size: 0.63rem;
+        text-align: right;
+        margin-top: 0.18rem;
+        opacity: 0.72;
+    }
+    .sa-chat-composer {
+        flex: 0 0 auto;
+        background: #ffffff;
+        border-top: 1px solid #dbe4ee;
+        padding: 0.5rem 0.85rem;
+    }
+    .sa-chat-composer .btn-group .btn {
+        font-size: 0.72rem;
+        padding: 0.2rem 0.6rem;
+    }
+    .sa-chat-composer textarea {
+        font-size: 0.82rem;
+        min-height: 36px;
+        padding: 0.4rem 0.7rem;
+    }
+    .sa-chat-clip {
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid #cbd5e1;
+        background: #f8fafc;
+        color: #475569;
+        cursor: pointer;
+        flex: 0 0 auto;
+        margin: 0;
+    }
+    .sa-chat-clip:hover {
+        background: #e2e8f0;
+        color: #0f172a;
+    }
+    .sa-chat-send {
+        height: 34px;
+        padding: 0 0.85rem;
+        border-radius: 999px;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3rem;
+        font-size: 0.76rem;
+        flex: 0 0 auto;
+    }
+    @@media (max-width: 991.98px) {
+        .sa-sup-shell {
+            flex-direction: column;
+            height: auto;
+        }
+        .sa-sup-list-pane {
+            width: 100%;
+            max-width: none;
+            max-height: 320px;
+            border-right: 0;
+            border-bottom: 1px solid #dbe4ee;
+        }
+        .sa-sup-chat-pane {
+            min-height: 480px;
+        }
+    }
+</style>
+
+<div class="container-fluid sa-sup-page consulta-clinica">
+    <header class="sa-sup-topbar">
+        <div class="d-flex align-items-center gap-2 min-width-0">
+            <span class="sa-sup-topbar-icon" aria-hidden="true"><i class="bi bi-headset"></i></span>
+            <div class="min-width-0">
+                <h1>Soporte técnico de clínicas</h1>
+                <small class="text-truncate">Atención en vivo estilo chat · filtra por abiertos, nuevos o cerrados</small>
+            </div>
+        </div>
+        <div class="d-flex align-items-center gap-2 flex-shrink-0">
+            <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="AbrirConfigAsync">
+                <i class="bi bi-gear me-1" aria-hidden="true"></i>Configurar canales
+            </button>
+            <button type="button" class="btn btn-outline-primary btn-sm" disabled="@_cargando" @onclick="RecargarTodoAsync">
+                <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Actualizar
+            </button>
+        </div>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(_mensaje))
+    {
+        <div class="alert @(_error ? "alert-danger" : "alert-success") alert-dismissible fade show py-2 small" role="status">
+            <i class="bi @(_error ? "bi-exclamation-triangle" : "bi-check-circle") me-1" aria-hidden="true"></i>@_mensaje
+            <button type="button" class="btn-close" aria-label="Cerrar" @onclick="() => _mensaje = string.Empty"></button>
+        </div>
+    }
+
+    <div class="sa-sup-shell">
+        @* Panel izquierdo: lista de tickets *@
+        <aside class="sa-sup-list-pane" aria-label="Lista de tickets de soporte">
+            <div class="sa-sup-list-top">
+                <div class="input-group input-group-sm">
+                    <span class="input-group-text bg-white border-end-0 text-muted"><i class="bi bi-search" aria-hidden="true"></i></span>
+                    <input type="search"
+                           class="form-control border-start-0"
+                           placeholder="Buscar ticket, hospital, admin..."
+                           value="@_filtroBusqueda"
+                           @oninput="CambiarBusquedaEnVivo" />
+                </div>
+
+                <div class="sa-sup-pills">
+                    <button type="button" class="sa-sup-pill @(_modoFiltro == "ACTIVOS" ? "active" : "")"
+                            @onclick='() => AplicarModoFiltroAsync("ACTIVOS")'>
+                        <span>Abiertos</span>
+                        <span class="badge rounded-pill @(_modoFiltro == "ACTIVOS" ? "bg-white text-primary" : "bg-primary-subtle text-primary-emphasis")">@_bandeja.Abiertos</span>
+                    </button>
+                    <button type="button" class="sa-sup-pill @(_modoFiltro == "NUEVOS" ? "active" : "")"
+                            @onclick='() => AplicarModoFiltroAsync("NUEVOS")'>
+                        <span>Nuevos</span>
+                    </button>
+                    <button type="button" class="sa-sup-pill is-warning @(_modoFiltro == "SIN_LEER" ? "active" : "")"
+                            @onclick='() => AplicarModoFiltroAsync("SIN_LEER")'>
+                        <span>Sin leer</span>
+                        @if (_bandeja.SinLeer > 0)
+                        {
+                            <span class="badge rounded-pill bg-danger text-white">@_bandeja.SinLeer</span>
+                        }
+                    </button>
+                    <button type="button" class="sa-sup-pill is-danger @(_modoFiltro == "URGENTES" ? "active" : "")"
+                            @onclick='() => AplicarModoFiltroAsync("URGENTES")'>
+                        <span>Urgentes</span>
+                        @if (_bandeja.Urgentes > 0)
+                        {
+                            <span class="badge rounded-pill @(_modoFiltro == "URGENTES" ? "bg-white text-danger" : "bg-danger-subtle text-danger-emphasis")">@_bandeja.Urgentes</span>
+                        }
+                    </button>
+                    <button type="button" class="sa-sup-pill @(_modoFiltro == "CERRADOS" ? "active" : "")"
+                            @onclick='() => AplicarModoFiltroAsync("CERRADOS")'>
+                        <span>Cerrados</span>
+                        <span class="badge rounded-pill @(_modoFiltro == "CERRADOS" ? "bg-white text-secondary" : "bg-secondary-subtle text-secondary-emphasis")">@_bandeja.Resueltos</span>
+                    </button>
+                    <button type="button" class="sa-sup-pill @(_modoFiltro == "TODOS" ? "active" : "")"
+                            @onclick='() => AplicarModoFiltroAsync("TODOS")'>
+                        <span>Todos</span>
+                    </button>
+                </div>
+
+                @if (_empresas.Count > 0)
+                {
+                    <select class="form-select form-select-sm" value="@_filtroEmpresaId" @onchange="CambiarEmpresaAsync" aria-label="Filtrar por hospital">
+                        <option value="0">Todos los hospitales</option>
+                        @foreach (var emp in _empresas)
+                        {
+                            <option value="@emp.IdEmpresa">@emp.Nombre</option>
+                        }
+                    </select>
+                }
+            </div>
+
+            <div class="sa-sup-list-scroll">
+                @if (_cargando && _bandeja.Items.Count == 0)
+                {
+                    <div class="text-center text-muted py-5 small">
+                        <span class="spinner-border spinner-border-sm text-primary me-2" role="status"></span>
+                        Cargando tickets...
+                    </div>
+                }
+                else if (_bandeja.Items.Count == 0)
+                {
+                    <div class="text-center text-muted py-5 px-3 small">
+                        <i class="bi bi-inbox fs-2 d-block mb-2 opacity-50" aria-hidden="true"></i>
+                        <div>No hay tickets en esta vista.</div>
+                        @if (_modoFiltro != "TODOS" || _filtroEmpresaId > 0 || !string.IsNullOrWhiteSpace(_filtroBusqueda))
+                        {
+                            <button type="button" class="btn btn-link btn-sm mt-1" @onclick="LimpiarFiltrosAsync">Ver todos los tickets</button>
+                        }
+                    </div>
+                }
+                else
+                {
+                    @foreach (var t in _bandeja.Items)
+                    {
+                        var cerrado = EsCerradoOResuelto(t.Estado);
+                        var seleccionado = _detalle?.Ticket.IdTicket == t.IdTicket;
+                        <button type="button"
+                                class="sa-sup-item @(seleccionado ? "is-selected" : "") @(t.SinLeerSuperadmin ? "is-unread" : "") @(cerrado ? "is-closed" : "")"
+                                @key="t.IdTicket"
+                                @onclick="() => SeleccionarTicketAsync(t.IdTicket)">
+                            <span class="sa-sup-item-avatar @(cerrado ? "is-closed" : (t.Prioridad == "URGENTE" ? "is-urgent" : ""))">
+                                @InicialesAutor(t.NombreEmpresa)
+                            </span>
+                            <div class="flex-grow-1 min-width-0">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="fw-semibold text-truncate sa-sup-item-title @(cerrado ? "text-secondary" : "text-dark")">@t.NombreEmpresa</span>
+                                    <small class="text-muted flex-shrink-0" style="font-size: 0.65rem;">@FormatearFechaCorta(t.FechaUltimoMensaje)</small>
+                                </div>
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="sa-sup-item-sub fw-semibold text-truncate @(cerrado ? "text-muted" : "text-primary")">@t.Codigo · @t.Asunto</span>
+                                    @if (t.SinLeerSuperadmin && !cerrado)
+                                    {
+                                        <span class="badge rounded-pill bg-danger flex-shrink-0" style="font-size: 0.6rem;">Nuevo</span>
+                                    }
+                                </div>
+                                <div class="sa-sup-item-sub text-muted text-truncate">
+                                    @t.UsuarioNombre · @t.NombreSucursal
+                                </div>
+                                <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
+                                    <span class="badge @(cerrado ? "bg-secondary text-white" : ClaseEstado(t.Estado))">@EtiquetaEstado(t.Estado)</span>
+                                    @if (!cerrado)
+                                    {
+                                        <span class="badge @ClasePrioridad(t.Prioridad)">@EtiquetaPrioridad(t.Prioridad)</span>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(t.NombreSuperadminAsignado))
+                                    {
+                                        <span class="text-muted text-truncate" style="font-size: 0.64rem;">· @t.NombreSuperadminAsignado</span>
+                                    }
+                                </div>
+                            </div>
+                        </button>
+                    }
+                }
+            </div>
+        </aside>
+
+        @* Panel derecho: información completa del ticket + chat en vivo *@
+        <section class="sa-sup-chat-pane" aria-label="Chat del ticket seleccionado">
+            @if (_cargandoDetalle)
+            {
+                <div class="sa-sup-empty">
+                    <span class="spinner-border text-primary mb-2" role="status"></span>
+                    <div class="small text-muted">Cargando conversación...</div>
+                </div>
+            }
+            else if (_detalle is null)
+            {
+                <div class="sa-sup-empty">
+                    <div class="sa-sup-empty-card">
+                        <div class="mb-3">
+                            <span class="d-inline-flex align-items-center justify-content-center rounded-circle bg-primary-subtle text-primary" style="width: 64px; height: 64px; font-size: 1.8rem;">
+                                <i class="bi bi-headset" aria-hidden="true"></i>
+                            </span>
+                        </div>
+                        <h2 class="h5 fw-bold text-dark mb-2">Centro de soporte en vivo</h2>
+                        <p class="small text-muted mb-3">
+                            Selecciona un ticket de la izquierda para ver toda la información del hospital y conversar en tiempo real con el administrador.
+                        </p>
+                        <div class="d-flex justify-content-center flex-wrap gap-2 small">
+                            <span class="badge bg-primary-subtle text-primary-emphasis py-2 px-3">@_bandeja.Abiertos abiertos</span>
+                            <span class="badge bg-danger-subtle text-danger-emphasis py-2 px-3">@_bandeja.Urgentes urgentes</span>
+                            <span class="badge bg-warning-subtle text-warning-emphasis py-2 px-3">@_bandeja.SinLeer sin leer</span>
+                            <span class="badge bg-secondary-subtle text-secondary-emphasis py-2 px-3">@_bandeja.Resueltos cerrados</span>
+                        </div>
+                    </div>
+                </div>
+            }
+            else
+            {
+                var tkt = _detalle.Ticket;
+                var cerrado = EsCerradoOResuelto(tkt.Estado);
+                var waAdmin = LimpiarTelefono(tkt.UsuarioTelefono);
+                DateTime? fechaAnterior = null;
+
+                @* Cabecera con información completa del ticket arriba del chat *@
+                <header class="sa-chat-info-header">
+                    <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
+                        <div class="min-width-0">
+                            <div class="d-flex flex-wrap align-items-center gap-1 mb-1">
+                                <span class="badge @(cerrado ? "bg-secondary" : "bg-dark")">@tkt.Codigo</span>
+                                <span class="badge @(cerrado ? "bg-secondary text-white" : ClaseEstado(tkt.Estado))">@EtiquetaEstado(tkt.Estado)</span>
+                                <span class="badge @ClasePrioridad(tkt.Prioridad)">@EtiquetaPrioridad(tkt.Prioridad)</span>
+                                <span class="badge bg-light text-dark border">@EtiquetaCategoria(tkt.Categoria)</span>
+                                @if (!string.IsNullOrWhiteSpace(tkt.ModuloRelacionado))
+                                {
+                                    <span class="badge bg-light text-primary border"><i class="bi bi-layers me-1" aria-hidden="true"></i>@tkt.ModuloRelacionado</span>
+                                }
+                                @if (!cerrado)
+                                {
+                                    <span class="badge bg-success-subtle text-success-emphasis">
+                                        <i class="bi bi-circle-fill me-1" style="font-size: 0.45rem;" aria-hidden="true"></i>En vivo
+                                    </span>
+                                }
+                            </div>
+                            <h2 class="h6 mb-0 fw-bold text-dark">@tkt.Asunto</h2>
+                            <small class="text-muted">
+                                Abierto el @tkt.FechaCreacion.ToString("dd/MM/yyyy HH:mm")
+                                @if (tkt.FechaCierre.HasValue)
+                                {
+                                    <span> · Cerrado/Resuelto el @tkt.FechaCierre.Value.ToString("dd/MM/yyyy HH:mm")</span>
+                                }
+                            </small>
+                        </div>
+
+                        <div class="d-flex flex-wrap align-items-center gap-1 flex-shrink-0">
+                            <select class="form-select form-select-sm" style="width: 138px;" @bind="_editEstado" aria-label="Estado del ticket">
+                                <option value="ABIERTO">Abierto</option>
+                                <option value="EN_ATENCION">En atención</option>
+                                <option value="ESPERANDO_CLIENTE">Esperando cliente</option>
+                                <option value="RESUELTO">Resuelto</option>
+                                <option value="CERRADO">Cerrado</option>
+                            </select>
+                            <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_guardando" @onclick="() => GuardarEstadoRapidoAsync(false)">Guardar</button>
+                            <button type="button" class="btn btn-sm btn-outline-dark" disabled="@_guardando" @onclick="() => GuardarEstadoRapidoAsync(true)" title="Asignarme este ticket">Asignarme</button>
+                        </div>
+                    </div>
+
+                    <div class="sa-chat-meta-grid small">
+                        <div class="row g-2 align-items-center">
+                            <div class="col-md-4">
+                                <div class="text-muted" style="font-size: 0.72rem;">Hospital / Sucursal</div>
+                                <div class="fw-semibold text-truncate">@tkt.NombreEmpresa</div>
+                                <div class="text-muted text-truncate">
+                                    <i class="bi bi-geo-alt me-1" aria-hidden="true"></i>@tkt.NombreSucursal
+                                    @if (!string.IsNullOrWhiteSpace(tkt.PlanEmpresa))
+                                    {
+                                        <span class="badge bg-primary-subtle text-primary-emphasis text-uppercase ms-1">@tkt.PlanEmpresa</span>
+                                    }
+                                </div>
+                            </div>
+                            <div class="col-md-5">
+                                <div class="text-muted" style="font-size: 0.72rem;">Administrador solicitante</div>
+                                <div class="fw-semibold text-truncate">
+                                    @tkt.UsuarioNombre <span class="text-muted fw-normal">(@($"@{tkt.UsuarioLogin}"))</span>
+                                </div>
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    @if (!string.IsNullOrWhiteSpace(tkt.UsuarioCorreo))
+                                    {
+                                        <span class="text-muted text-break">@tkt.UsuarioCorreo</span>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(waAdmin))
+                                    {
+                                        <a class="badge bg-success text-white text-decoration-none py-1 px-2"
+                                           href="@($"https://api.whatsapp.com/send/?phone={waAdmin}&text={Uri.EscapeDataString($"Hola {tkt.UsuarioNombre}, te escribimos de soporte e-ForVets sobre tu ticket {tkt.Codigo}.")}")"
+                                           target="_blank" rel="noopener noreferrer">
+                                            <i class="bi bi-whatsapp me-1" aria-hidden="true"></i>@tkt.UsuarioTelefono
+                                        </a>
+                                    }
+                                </div>
+                            </div>
+                            <div class="col-md-3">
+                                <div class="text-muted" style="font-size: 0.72rem;">Atendido por</div>
+                                <div class="fw-semibold text-truncate">
+                                    @(string.IsNullOrWhiteSpace(tkt.NombreSuperadminAsignado) ? "Sin asignar" : tkt.NombreSuperadminAsignado)
+                                </div>
+                                <div class="text-muted" style="font-size: 0.72rem;">@tkt.TotalMensajes mensaje(s)</div>
+                            </div>
+                        </div>
+                    </div>
+                </header>
+
+                @* Zona de chat *@
+                <div class="sa-chat-canvas">
+                    @if (!string.IsNullOrWhiteSpace(_errorDetalle))
+                    {
+                        <div class="alert alert-danger py-2 small mb-1">@_errorDetalle</div>
+                    }
+
+                    @foreach (var msg in _detalle.Mensajes)
+                    {
+                        var dia = msg.FechaCreacion.Date;
+                        if (fechaAnterior != dia)
+                        {
+                            fechaAnterior = dia;
+                            <span class="sa-chat-day">@EtiquetaDia(dia)</span>
+                        }
+                        var esNota = msg.EsNotaInterna;
+                        var esSa = msg.EsSuperadmin;
+                        <div class="sa-chat-row @(esNota ? "is-mine is-note" : (esSa ? "is-mine" : ""))" @key="msg.IdMensaje">
+                            @if (!esSa)
+                            {
+                                <span class="sa-chat-avatar" title="@msg.AutorNombre">@InicialesAutor(msg.AutorNombre)</span>
+                            }
+                            <div class="sa-chat-bubble">
+                                <div class="sa-chat-meta">
+                                    @if (esNota)
+                                    {
+                                        <i class="bi bi-lock-fill me-1" aria-hidden="true"></i>
+                                        <span>Nota interna · @msg.AutorNombre</span>
+                                    }
+                                    else if (esSa)
+                                    {
+                                        <span>Soporte · @msg.AutorNombre</span>
+                                    }
+                                    else
+                                    {
+                                        <span>@msg.AutorNombre · @tkt.NombreEmpresa</span>
+                                    }
+                                </div>
+                                <div style="white-space: pre-wrap;">@msg.Mensaje</div>
+                                @if (msg.Adjuntos.Count > 0)
+                                {
+                                    <div class="d-flex flex-wrap gap-1 mt-2">
+                                        @foreach (var adj in msg.Adjuntos)
+                                        {
+                                            <button type="button"
+                                                    class="btn btn-sm py-0 px-2 @(!esNota && esSa ? "btn-light" : "btn-outline-primary")"
+                                                    @onclick="() => VerODescargarAdjuntoAsync(adj)">
+                                                <i class="bi @(adj.EsImagen ? "bi-image" : "bi-file-earmark-pdf") me-1" aria-hidden="true"></i>
+                                                @adj.NombreArchivo (@FormatearTamano(adj.TamanoBytes))
+                                            </button>
+                                        }
+                                    </div>
+                                }
+                                <div class="sa-chat-time">@msg.FechaCreacion.ToString("HH:mm")</div>
+                            </div>
+                            @if (esSa)
+                            {
+                                <span class="sa-chat-avatar is-sa" title="@msg.AutorNombre">SP</span>
+                            }
+                        </div>
+                    }
+                </div>
+
+                @* Compositor anclado abajo *@
+                <footer class="sa-chat-composer">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                        <div class="btn-group btn-group-sm" role="group">
+                            <button type="button" class="btn @(!_esNotaInterna ? "btn-primary" : "btn-outline-primary")" @onclick="() => _esNotaInterna = false">
+                                <i class="bi bi-chat-dots me-1" aria-hidden="true"></i>Chat con el administrador
+                            </button>
+                            <button type="button" class="btn @(_esNotaInterna ? "btn-warning" : "btn-outline-warning text-dark")" @onclick="() => _esNotaInterna = true">
+                                <i class="bi bi-lock me-1" aria-hidden="true"></i>Nota interna (privada)
+                            </button>
+                        </div>
+                        <small class="text-muted">Enter para enviar · Shift+Enter nueva línea</small>
+                    </div>
+
+                    @if (_adjuntosRespuesta.Count > 0)
+                    {
+                        <div class="d-flex flex-wrap gap-2 mb-2">
+                            @foreach (var adj in _adjuntosRespuesta)
+                            {
+                                <span class="badge bg-light text-dark border d-inline-flex align-items-center gap-1 py-1 px-2">
+                                    <i class="bi bi-paperclip" aria-hidden="true"></i>@adj.NombreArchivo (@FormatearTamano(adj.Contenido.Length))
+                                    <button type="button" class="btn-close ms-1" style="font-size: 0.58rem;" aria-label="Quitar"
+                                            @onclick="() => _adjuntosRespuesta.Remove(adj)"></button>
+                                </span>
+                            }
+                        </div>
+                    }
+
+                    <div class="d-flex align-items-end gap-2">
+                        <label class="sa-chat-clip" title="Adjuntar imagen o PDF (máx. 3 archivos, 5 MB)">
+                            <i class="bi bi-paperclip fs-5" aria-hidden="true"></i>
+                            <InputFile class="d-none"
+                                       multiple
+                                       accept=".png,.jpg,.jpeg,.webp,.pdf"
+                                       disabled="@(_guardando || _adjuntosRespuesta.Count >= 3)"
+                                       OnChange="CargarAdjuntosAsync" />
+                        </label>
+                        <textarea class="form-control form-control-sm @(_esNotaInterna ? "bg-warning-subtle" : "")"
+                                  rows="1"
+                                  maxlength="4000"
+                                  style="border-radius: 12px; resize: none;"
+                                  placeholder="@(_esNotaInterna ? "Nota visible solo para superadministradores..." : "Escribe un mensaje para el administrador...")"
+                                  @bind="_textoRespuesta"
+                                  @bind:event="oninput"
+                                  @onkeydown="ManejarTeclaChatAsync"
+                                  disabled="@_guardando"></textarea>
+                        <button type="button"
+                                class="btn btn-sm sa-chat-send @(_esNotaInterna ? "btn-warning" : "btn-primary")"
+                                disabled="@(_guardando || string.IsNullOrWhiteSpace(_textoRespuesta))"
+                                @onclick="EnviarRespuestaAsync">
+                            @if (_guardando)
+                            {
+                                <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                            }
+                            else
+                            {
+                                <i class="bi bi-send-fill" aria-hidden="true"></i>
+                                <span>@(_esNotaInterna ? "Guardar" : "Enviar")</span>
+                            }
+                        </button>
+                    </div>
+                </footer>
+            }
+        </section>
+    </div>
+</div>
+
+@* Modal: Configuración de canales *@
+@if (_mostrarConfig)
+{
+    <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" style="background: rgba(15, 23, 42, 0.52);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content shadow-lg border-0">
+                <div class="modal-header">
+                    <h2 class="modal-title h5 mb-0">Configurar canales de soporte</h2>
+                    <button type="button" class="btn-close" aria-label="Cerrar" disabled="@_guardandoConfig" @onclick="() => _mostrarConfig = false"></button>
+                </div>
+                <div class="modal-body">
+                    @if (!string.IsNullOrWhiteSpace(_errorConfig))
+                    {
+                        <div class="alert alert-danger py-2 small">@_errorConfig</div>
+                    }
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold" for="cfg-wa">Número de WhatsApp (con código de país, sin +)</label>
+                        <input id="cfg-wa" class="form-control" maxlength="25" @bind="_editConfig.WhatsappNumero" placeholder="593958617913" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold" for="cfg-mail">Correo electrónico de soporte</label>
+                        <input id="cfg-mail" type="email" class="form-control" maxlength="200" @bind="_editConfig.CorreoSoporte" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold" for="cfg-hor">Horario de atención</label>
+                        <input id="cfg-hor" class="form-control" maxlength="160" @bind="_editConfig.HorarioAtencion" />
+                    </div>
+                    <div class="form-check">
+                        <input id="cfg-notif" type="checkbox" class="form-check-input" @bind="_editConfig.NotificarPorCorreo" />
+                        <label class="form-check-label small" for="cfg-notif">Enviar notificaciones por correo SMTP (nuevos tickets y respuestas)</label>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" disabled="@_guardandoConfig" @onclick="() => _mostrarConfig = false">Cancelar</button>
+                    <button type="button" class="btn btn-primary" disabled="@_guardandoConfig" @onclick="GuardarConfigAsync">Guardar cambios</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@* Modal: Vista previa de imagen adjunta *@
+@if (_previewImagenDataUrl is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" style="background: rgba(0, 0, 0, 0.78); z-index: 1080;" @onclick="() => _previewImagenDataUrl = null">
+        <div class="modal-dialog modal-xl modal-dialog-centered" @onclick:stopPropagation>
+            <div class="modal-content bg-dark border-0">
+                <div class="modal-header border-0 text-white py-2">
+                    <span class="small">@_previewImagenNombre</span>
+                    <div class="d-flex gap-2">
+                        @if (_previewAdjuntoActual is not null)
+                        {
+                            <button type="button" class="btn btn-sm btn-light" @onclick="() => DescargarArchivoActualAsync(_previewAdjuntoActual)">
+                                <i class="bi bi-download me-1" aria-hidden="true"></i>Descargar
+                            </button>
+                        }
+                        <button type="button" class="btn-close btn-close-white" aria-label="Cerrar" @onclick="() => _previewImagenDataUrl = null"></button>
+                    </div>
+                </div>
+                <div class="modal-body text-center p-2">
+                    <img src="@_previewImagenDataUrl" alt="@_previewImagenNombre" class="img-fluid rounded" style="max-height: 78vh;" />
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private SoporteBandejaSuperadminDto _bandeja = new();
+    private List<SoporteEmpresaFiltroDto> _empresas = [];
+    private int _filtroEmpresaId;
+    private string _modoFiltro = "ACTIVOS";
+    private string _filtroBusqueda = string.Empty;
+    private bool _cargando = true;
+    private bool _cargandoDetalle;
+    private bool _guardando;
+    private bool _error;
+    private string _mensaje = string.Empty;
+
+    private SoporteTicketDetalleDto? _detalle;
+    private string _editEstado = "ABIERTO";
+    private string _textoRespuesta = string.Empty;
+    private bool _esNotaInterna;
+    private string _errorDetalle = string.Empty;
+    private List<SoporteAdjuntoUploadDto> _adjuntosRespuesta = [];
+
+    private bool _mostrarConfig;
+    private bool _guardandoConfig;
+    private string _errorConfig = string.Empty;
+    private SoporteConfigDto _editConfig = new();
+
+    private string? _previewImagenDataUrl;
+    private string _previewImagenNombre = string.Empty;
+    private SoporteAdjuntoArchivoDto? _previewAdjuntoActual;
+
+    private int _seqCarga;
+    private CancellationTokenSource? _debounceCts;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Session.EsSuperadministrador) return;
+        SoporteHub.OnCambio += ManejarCambioHub;
+        await RecargarTodoAsync();
+    }
+
+    private void ManejarCambioHub(int? idEmpresa)
+    {
+        _ = InvokeAsync(async () =>
+        {
+            await CargarBandejaAsync();
+            if (_detalle is not null)
+            {
+                var actualizado = await SoporteService.ObtenerDetalleTicketSuperadminAsync(_detalle.Ticket.IdTicket);
+                if (actualizado is not null)
+                {
+                    _detalle = actualizado;
+                    _editEstado = actualizado.Ticket.Estado;
+                }
+            }
+            StateHasChanged();
+        });
+    }
+
+    private async Task RecargarTodoAsync()
+    {
+        _empresas = await SoporteService.ObtenerEmpresasFiltroSuperadminAsync();
+        await CargarBandejaAsync();
+    }
+
+    private SoporteFiltroSuperadminDto ConstruirFiltro() => _modoFiltro switch
+    {
+        "ACTIVOS" => new() { IdEmpresa = _filtroEmpresaId > 0 ? _filtroEmpresaId : null, Estado = "ACTIVOS", Busqueda = _filtroBusqueda },
+        "NUEVOS" => new() { IdEmpresa = _filtroEmpresaId > 0 ? _filtroEmpresaId : null, Estado = "ABIERTO", Busqueda = _filtroBusqueda },
+        "SIN_LEER" => new() { IdEmpresa = _filtroEmpresaId > 0 ? _filtroEmpresaId : null, SoloSinLeer = true, Busqueda = _filtroBusqueda },
+        "URGENTES" => new() { IdEmpresa = _filtroEmpresaId > 0 ? _filtroEmpresaId : null, Estado = "ACTIVOS", Prioridad = "URGENTE", Busqueda = _filtroBusqueda },
+        "CERRADOS" => new() { IdEmpresa = _filtroEmpresaId > 0 ? _filtroEmpresaId : null, Estado = "CERRADOS", Busqueda = _filtroBusqueda },
+        _ => new() { IdEmpresa = _filtroEmpresaId > 0 ? _filtroEmpresaId : null, Busqueda = _filtroBusqueda }
+    };
+
+    private async Task CargarBandejaAsync()
+    {
+        var seq = ++_seqCarga;
+        _cargando = true;
+        try
+        {
+            var res = await SoporteService.ObtenerBandejaSuperadminAsync(ConstruirFiltro());
+            if (seq != _seqCarga) return;
+            _bandeja = res;
+        }
+        finally
+        {
+            if (seq == _seqCarga) _cargando = false;
+        }
+    }
+
+    private Task AplicarModoFiltroAsync(string modo)
+    {
+        _modoFiltro = modo;
+        return CargarBandejaAsync();
+    }
+
+    private Task CambiarEmpresaAsync(ChangeEventArgs e)
+    {
+        _filtroEmpresaId = int.TryParse(e.Value?.ToString(), out var id) ? id : 0;
+        return CargarBandejaAsync();
+    }
+
+    private void CambiarBusquedaEnVivo(ChangeEventArgs e)
+    {
+        _filtroBusqueda = e.Value?.ToString() ?? string.Empty;
+        _debounceCts?.Cancel();
+        _debounceCts?.Dispose();
+        _debounceCts = new CancellationTokenSource();
+        var token = _debounceCts.Token;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(250, token);
+                await InvokeAsync(CargarBandejaAsync);
+            }
+            catch (OperationCanceledException) { }
+        }, token);
+    }
+
+    private async Task LimpiarFiltrosAsync()
+    {
+        _debounceCts?.Cancel();
+        _filtroEmpresaId = 0;
+        _modoFiltro = "TODOS";
+        _filtroBusqueda = string.Empty;
+        await CargarBandejaAsync();
+    }
+
+    private async Task SeleccionarTicketAsync(int idTicket)
+    {
+        _errorDetalle = string.Empty;
+        _textoRespuesta = string.Empty;
+        _esNotaInterna = false;
+        _adjuntosRespuesta = [];
+        _cargandoDetalle = true;
+        try
+        {
+            var det = await SoporteService.ObtenerDetalleTicketSuperadminAsync(idTicket);
+            if (det is null)
+            {
+                _error = true;
+                _mensaje = "No se pudo abrir el ticket seleccionado.";
+                return;
+            }
+            _detalle = det;
+            _editEstado = det.Ticket.Estado;
+        }
+        finally
+        {
+            _cargandoDetalle = false;
+        }
+        await CargarBandejaAsync();
+    }
+
+    private async Task GuardarEstadoRapidoAsync(bool asignarme)
+    {
+        if (_detalle is null || _guardando) return;
+        _guardando = true;
+        _errorDetalle = string.Empty;
+        try
+        {
+            var res = await SoporteService.ActualizarTicketSuperadminAsync(_detalle.Ticket.IdTicket, _editEstado, asignarme);
+            if (!res.Exito)
+            {
+                _errorDetalle = res.Mensaje;
+                return;
+            }
+            _detalle = await SoporteService.ObtenerDetalleTicketSuperadminAsync(_detalle.Ticket.IdTicket);
+            if (_detalle is not null) _editEstado = _detalle.Ticket.Estado;
+            await CargarBandejaAsync();
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+
+    private async Task CargarAdjuntosAsync(InputFileChangeEventArgs e)
+    {
+        _errorDetalle = string.Empty;
+        var restantes = HosvetKardex.Web.Services.SoporteService.MaxAdjuntosPorMensaje - _adjuntosRespuesta.Count;
+        if (restantes <= 0)
+        {
+            _errorDetalle = $"Máximo {HosvetKardex.Web.Services.SoporteService.MaxAdjuntosPorMensaje} archivos por mensaje.";
+            return;
+        }
+        foreach (var file in e.GetMultipleFiles(restantes))
+        {
+            if (file.Size > HosvetKardex.Web.Services.SoporteService.MaxTamanoAdjuntoBytes)
+            {
+                _errorDetalle = $"El archivo '{file.Name}' supera los 5 MB permitidos.";
+                continue;
+            }
+            var ext = Path.GetExtension(file.Name).ToLowerInvariant();
+            if (ext is not (".png" or ".jpg" or ".jpeg" or ".webp" or ".pdf"))
+            {
+                _errorDetalle = $"Formato no permitido en '{file.Name}'. Usa PNG, JPG, WEBP o PDF.";
+                continue;
+            }
+            try
+            {
+                using var ms = new MemoryStream();
+                await file.OpenReadStream(HosvetKardex.Web.Services.SoporteService.MaxTamanoAdjuntoBytes).CopyToAsync(ms);
+                _adjuntosRespuesta.Add(new SoporteAdjuntoUploadDto { NombreArchivo = file.Name, Contenido = ms.ToArray() });
+            }
+            catch
+            {
+                _errorDetalle = $"No se pudo leer el archivo '{file.Name}'.";
+            }
+        }
+    }
+
+    private async Task EnviarRespuestaAsync()
+    {
+        if (_detalle is null || _guardando) return;
+        _guardando = true;
+        _errorDetalle = string.Empty;
+        try
+        {
+            var res = await SoporteService.ResponderSuperadminAsync(
+                _detalle.Ticket.IdTicket,
+                _textoRespuesta,
+                _esNotaInterna,
+                _editEstado,
+                _adjuntosRespuesta);
+
+            if (!res.Exito)
+            {
+                _errorDetalle = res.Mensaje;
+                return;
+            }
+            _textoRespuesta = string.Empty;
+            _adjuntosRespuesta = [];
+            _detalle = await SoporteService.ObtenerDetalleTicketSuperadminAsync(_detalle.Ticket.IdTicket);
+            if (_detalle is not null) _editEstado = _detalle.Ticket.Estado;
+            await CargarBandejaAsync();
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+
+    private async Task ManejarTeclaChatAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !e.ShiftKey && !_guardando && !string.IsNullOrWhiteSpace(_textoRespuesta))
+        {
+            await EnviarRespuestaAsync();
+        }
+    }
+
+    private async Task VerODescargarAdjuntoAsync(SoporteAdjuntoMetaDto meta)
+    {
+        var archivo = await SoporteService.DescargarAdjuntoSuperadminAsync(meta.IdAdjunto);
+        if (archivo is null)
+        {
+            _errorDetalle = "No se pudo descargar el adjunto.";
+            return;
+        }
+        if (meta.EsImagen)
+        {
+            _previewAdjuntoActual = archivo;
+            _previewImagenNombre = archivo.NombreArchivo;
+            _previewImagenDataUrl = $"data:{archivo.MimeType};base64,{Convert.ToBase64String(archivo.Contenido)}";
+        }
+        else
+        {
+            await DescargarArchivoActualAsync(archivo);
+        }
+    }
+
+    private async Task DescargarArchivoActualAsync(SoporteAdjuntoArchivoDto archivo)
+    {
+        await JS.InvokeVoidAsync("hosvetDownloadFile", archivo.NombreArchivo, archivo.MimeType, Convert.ToBase64String(archivo.Contenido));
+    }
+
+    private async Task AbrirConfigAsync()
+    {
+        _errorConfig = string.Empty;
+        _editConfig = await SoporteService.ObtenerConfiguracionAsync();
+        _mostrarConfig = true;
+    }
+
+    private async Task GuardarConfigAsync()
+    {
+        if (_guardandoConfig) return;
+        _guardandoConfig = true;
+        _errorConfig = string.Empty;
+        try
+        {
+            var res = await SoporteService.GuardarConfiguracionAsync(_editConfig);
+            if (!res.Exito)
+            {
+                _errorConfig = res.Mensaje;
+                return;
+            }
+            _mostrarConfig = false;
+            _error = false;
+            _mensaje = res.Mensaje;
+        }
+        finally
+        {
+            _guardandoConfig = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        SoporteHub.OnCambio -= ManejarCambioHub;
+        _debounceCts?.Cancel();
+        _debounceCts?.Dispose();
+    }
+
+    private static bool EsCerradoOResuelto(string estado) =>
+        estado.Equals("RESUELTO", StringComparison.OrdinalIgnoreCase) ||
+        estado.Equals("CERRADO", StringComparison.OrdinalIgnoreCase);
+
+    private static string LimpiarTelefono(string? tel)
+    {
+        if (string.IsNullOrWhiteSpace(tel)) return string.Empty;
+        var d = Regex.Replace(tel, @"[^\d]", "");
+        if (d.Length == 10 && d.StartsWith("09")) return "593" + d[1..];
+        return d.Length >= 8 ? d : string.Empty;
+    }
+
+    private static string FormatearFechaCorta(DateTime fecha)
+    {
+        var hoy = DateTime.UtcNow.AddHours(-5).Date;
+        if (fecha.Date == hoy) return fecha.ToString("HH:mm");
+        if (fecha.Date == hoy.AddDays(-1)) return "Ayer";
+        return fecha.ToString("dd/MM/yy");
+    }
+
+    private static string EtiquetaDia(DateTime fecha)
+    {
+        var hoy = DateTime.UtcNow.AddHours(-5).Date;
+        if (fecha.Date == hoy) return "Hoy";
+        if (fecha.Date == hoy.AddDays(-1)) return "Ayer";
+        return fecha.ToString("dd/MM/yyyy");
+    }
+
+    private static string InicialesAutor(string? nombre)
+    {
+        var partes = (nombre ?? string.Empty).Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (partes.Length == 0) return "AD";
+        if (partes.Length == 1) return partes[0][..Math.Min(2, partes[0].Length)].ToUpperInvariant();
+        return $"{char.ToUpperInvariant(partes[0][0])}{char.ToUpperInvariant(partes[1][0])}";
+    }
+
+    private static string FormatearTamano(int bytes) =>
+        bytes >= 1024 * 1024 ? $"{bytes / (1024.0 * 1024.0):0.0} MB" : $"{Math.Max(1, bytes / 1024)} KB";
+
+    private static string EtiquetaCategoria(string c) => c.ToUpperInvariant() switch
+    {
+        "FACTURACION_SRI" => "Facturación / SRI",
+        "INVENTARIO_CAJA" => "Inventario / Caja",
+        "CONFIGURACION" => "Configuración",
+        "SUSCRIPCION" => "Suscripción",
+        "CONSULTA" => "Consulta",
+        "ERROR" => "Error",
+        _ => "Otro"
+    };
+
+    private static string EtiquetaPrioridad(string p) => p.ToUpperInvariant() switch
+    {
+        "URGENTE" => "Urgente",
+        "ALTA" => "Alta",
+        _ => "Normal"
+    };
+
+    private static string ClasePrioridad(string p) => p.ToUpperInvariant() switch
+    {
+        "URGENTE" => "bg-danger text-white",
+        "ALTA" => "bg-warning text-dark",
+        _ => "bg-light text-muted border"
+    };
+
+    private static string EtiquetaEstado(string e) => e.ToUpperInvariant() switch
+    {
+        "EN_ATENCION" => "En atención",
+        "ESPERANDO_CLIENTE" => "Esperando cliente",
+        "RESUELTO" => "Resuelto",
+        "CERRADO" => "Cerrado",
+        _ => "Abierto"
+    };
+
+    private static string ClaseEstado(string e) => e.ToUpperInvariant() switch
+    {
+        "EN_ATENCION" => "bg-info text-dark",
+        "ESPERANDO_CLIENTE" => "bg-warning text-dark",
+        "RESUELTO" => "bg-success text-white",
+        "CERRADO" => "bg-secondary text-white",
+        _ => "bg-primary text-white"
+    };
+}

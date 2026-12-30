@@ -5,18 +5,18 @@ using System.Text.RegularExpressions;
 namespace HosvetKardex.Web.Services.AsistenteIa;
 
 /// <summary>
-/// Con dosis aprobadas por un veterinario, el asistente no da ninguna otra. Las preguntas sencillas las contesta el código, sin gastar
+/// Con dosis en la tabla, el asistente no da ninguna otra. Las preguntas sencillas las contesta el código, sin gastar
 /// en IA, y en las demás se comprueba cada cifra antes de mostrar la respuesta.
 /// </summary>
 public sealed partial class AsistenteIaService
 {
     private const int MaxDosisDirectas = 5;
-    private const string SinDosisAprobada = "No tengo una dosis aprobada para eso.";
-    private const string DosisQuitada = "Quité una dosis que no está entre las aprobadas por el veterinario.";
+    private const string SinDosisRegistrada = "No tengo una dosis registrada para eso.";
+    private const string DosisQuitada = "Quité una dosis que no está en la tabla de dosis.";
     private const string CuidadoConAine = "No se usa con vómito, deshidratación, úlcera, enfermedad renal o hepática, en gestación, ni junto con otro antiinflamatorio o un corticoide.";
 
     private const string InstruccionDosis =
-        " Las cifras salen solo de `consultar_dosis`. Si el fármaco no tiene dosis aprobada, dilo y no des ninguna, pero sí contesta si se puede usar y por qué.";
+        " Las cifras salen solo de `consultar_dosis`. Si el fármaco no tiene dosis registrada, dilo y no des ninguna, pero sí contesta si se puede usar y por qué.";
 
     /// <param name="Uso">"Alergia", si dijo para qué: solo se dan las de ese uso.</param>
     private sealed record PedidoDosis(string Farmaco, string Especie, decimal? Peso, PresentacionFarmaco? Presentacion, List<string> Uso);
@@ -49,13 +49,13 @@ public sealed partial class AsistenteIaService
 
         var farmaco = nombrados.Count == 1 ? nombrados[0].Farmaco : anterior!.Farmaco;
         especie ??= anterior!.Especie;
-        if (uso.Count > 0 && DosisMedicamentosService.ParaEseUso(uso, dosis.Where(d => d.Aprobada && d.Farmaco == farmaco && d.Especie == especie)).Count == 0) return null;
+        if (uso.Count > 0 && DosisMedicamentosService.ParaEseUso(uso, dosis.Where(d => d.Farmaco == farmaco && d.Especie == especie)).Count == 0) return null;
         // El peso y el producto de antes ya no valen si ahora es otro animal u otro medicamento.
         return new PedidoDosis(farmaco, especie, pesos.Count == 1 ? pesos[0] : especie == anterior?.Especie ? anterior.Peso : null,
             presentacion ?? (farmaco == anterior?.Farmaco ? anterior.Presentacion : null), uso.Count > 0 ? uso : anterior?.Uso ?? []);
     }
 
-    /// <summary>La respuesta a una pregunta de dosis sin nada más que valorar, con las cifras tal como se aprobaron.</summary>
+    /// <summary>La respuesta a una pregunta de dosis sin nada más que valorar, con las cifras tal como están en la tabla.</summary>
     private static (string? Texto, List<DosisConsultada> Dosis) ResponderDosis(IEnumerable<string> preguntas, List<DosisMedicamento> dosis)
     {
         PedidoDosis? pedido = null;
@@ -78,7 +78,7 @@ public sealed partial class AsistenteIaService
         return (string.Join('\n', lineas), consultadas);
     }
 
-    /// <summary>Pregunta cuánto se da de algo, con su nombre o sin él: antes de contestar hay que mirar las aprobadas.</summary>
+    /// <summary>Pregunta cuánto se da de algo, con su nombre o sin él: antes de contestar hay que mirar las registradas.</summary>
     private static bool PreguntaPorDosis(string pregunta, string? anterior, bool nombraFarmaco) =>
         PreguntaPorUnFarmaco(pregunta, anterior)
         || (nombraFarmaco && !SoloPreguntaPorUnProducto(pregunta) && !RegexPreguntaPorDatos().IsMatch(pregunta)
@@ -217,10 +217,10 @@ public sealed partial class AsistenteIaService
         return Array.TrueForAll(cifra.Extremos, n => suyas.Exists(c => c.Extremos.Any(n.Es)));
     }
 
-    /// <summary>Lo que dice una dosis aprobada o su nota: cantidades, cada cuánto, cuánto dura y por dónde (vacío si no se sabe).</summary>
+    /// <summary>Lo que dice una dosis registrada o su nota: cantidades, cada cuánto, cuánto dura y por dónde (vacío si no se sabe).</summary>
     /// <param name="Nota">Cifras de la nota: "repetir a los 14 días" también es cada cuánto se da.</param>
     /// <param name="Nombra">Medicamentos con los que va: "junto con medetomidina 40 µg/kg".</param>
-    private sealed record FilaAprobada(string Farmaco, string Especie, List<CifraDosis> Cifras, List<CifraDosis> Nota, HashSet<string> Vias, HashSet<string> Nombra)
+    private sealed record FilaRegistrada(string Farmaco, string Especie, List<CifraDosis> Cifras, List<CifraDosis> Nota, HashSet<string> Vias, HashSet<string> Nombra)
     {
         private readonly bool _unaVezAlDia = Cifras.Exists(c => c.Unidad == Intervalo && c.Extremos.Any(n => n.Valor == 24m));
 
@@ -229,16 +229,16 @@ public sealed partial class AsistenteIaService
 
     /// <summary>Con qué se compara lo que escribe la IA.</summary>
     /// <param name="Constan">Cifras que dijo el usuario o están en los datos del paciente.</param>
-    /// <param name="Aprobadas">Las que devolvió `consultar_dosis` en esta respuesta.</param>
+    /// <param name="Registradas">Las que devolvió `consultar_dosis` en esta respuesta.</param>
     /// <param name="Tabla">Todos los medicamentos, para saber de cuál habla cada frase.</param>
     /// <param name="PreguntaPorFluidos">"¿Cuánto suero le pongo?": los ml de la respuesta son de eso.</param>
-    private sealed record RespaldoDosis(List<CifraDosis> Constan, List<FilaAprobada> Aprobadas, List<DosisMedicamento> Tabla, bool SeConsulto, bool PreguntaPorFluidos);
+    private sealed record RespaldoDosis(List<CifraDosis> Constan, List<FilaRegistrada> Registradas, List<DosisMedicamento> Tabla, bool SeConsulto, bool PreguntaPorFluidos);
 
     private static RespaldoDosis RespaldarDosis(string pregunta, string consta, List<DosisConsultada> consultadas, List<DosisMedicamento> tabla, bool seConsulto)
     {
         return new(Cifras(consta).Select(c => c with { Ritmo = null }).ToList(), consultadas.SelectMany(Filas).ToList(), tabla, seConsulto, RegexNoEsMedicamento().IsMatch(pregunta));
 
-        IEnumerable<FilaAprobada> Filas(DosisConsultada c)
+        IEnumerable<FilaRegistrada> Filas(DosisConsultada c)
         {
             var (pauta, nota) = ($"{c.Dosis.Indicacion}. {c.Pauta}", Cifras(c.Dosis.Nota));
             var nombra = DosisMedicamentosService.Nombrados($"{pauta} {c.Dosis.Nota}", tabla).Select(n => n.Farmaco).ToHashSet();
@@ -266,8 +266,8 @@ public sealed partial class AsistenteIaService
     [GeneratedRegex(@"\|.*\(\s*(?:mg|mcg|µg|μg|ug|ui|ml|meq)\b[^)\d]*\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RegexCabeceraConUnidad();
 
-    /// <summary>Cada línea en frases y si alguna da una dosis que no es la aprobada.</summary>
-    private static List<(string Linea, List<(string Texto, bool SinAprobar)> Frases)> RevisarDosis(string texto, RespaldoDosis respaldo)
+    /// <summary>Cada línea en frases y si alguna da una dosis que no es la registrada.</summary>
+    private static List<(string Linea, List<(string Texto, bool SinRegistrar)> Frases)> RevisarDosis(string texto, RespaldoDosis respaldo)
     {
         var lineas = new List<(string, List<(string, bool)>)>();
         // "Meloxicam:", "- Dosis: 0,1 mg/kg" y "- Frecuencia: cada 24 h" hablan de lo mismo aunque vayan en líneas distintas.
@@ -282,7 +282,7 @@ public sealed partial class AsistenteIaService
                 var nombrados = DosisMedicamentosService.Nombrados(frase, respaldo.Tabla).Select(n => n.Farmaco).ToList();
                 var cifras = Cifras(frase);
                 // "- Dosis: 5 mg/kg, junto con medetomidina" sigue hablando de la ketamina de la línea de arriba.
-                bool acompanan = nombrados.TrueForAll(n => farmacos.Contains(n) || respaldo.Aprobadas.Exists(f => farmacos.Contains(f.Farmaco) && f.Nombra.Contains(n)));
+                bool acompanan = nombrados.TrueForAll(n => farmacos.Contains(n) || respaldo.Registradas.Exists(f => farmacos.Contains(f.Farmaco) && f.Nombra.Contains(n)));
                 if (nombrados.Count > 0) (farmacos, cantidades) = acompanan ? (farmacos.Union(nombrados).ToList(), cantidades) : (nombrados, []);
                 if (cifras.Exists(c => c.EsCantidad)) cantidades = cifras.Where(c => c.EsCantidad).ToList();
                 // "Mantenimiento: 60 ml/kg/día. Son 600 ml": lo segundo también es suero, si no se habla de ningún medicamento.
@@ -301,21 +301,21 @@ public sealed partial class AsistenteIaService
     {
         if (cifras.Count == 0 && !RegexVia().IsMatch(frase) || RegexUmbralToxico().IsMatch(frase)) return false;
         var especie = DosisMedicamentosService.LeerEspecie(frase);
-        var filas = respaldo.Aprobadas.Where(f => (farmacos.Count == 0 || farmacos.Contains(f.Farmaco)) && (especie is null || f.Especie == especie)).ToList();
+        var filas = respaldo.Registradas.Where(f => (farmacos.Count == 0 || farmacos.Contains(f.Farmaco)) && (especie is null || f.Especie == especie)).ToList();
 
         bool conCantidad = cifras.Exists(c => c.EsCantidad), conPauta = RegexPautaAdministracion().IsMatch(frase);
         bool esSeguimiento = !conCantidad && RegexSeguimiento().IsMatch(frase);
         bool EsParteDeUnaDosis(CifraDosis c) => (c.Unidad, c.EnGramos, c.PorKilo) switch
         {
             (Intervalo, _, _) => (conCantidad ? respaldo.SeConsulto || nombraFarmaco : farmacos.Count > 0) && !noEsMedicamento && !esSeguimiento,
-            // Solo si contradice la aprobada: muchas no dicen cuánto dura.
+            // Solo si contradice la registrada: muchas no dicen cuánto dura.
             (Duracion, _, _) => farmacos.Count > 0 && !esSeguimiento && filas.Exists(f => f.Cifras.Exists(x => x.Unidad is Duracion or Plazo)),
             (Plazo, _, _) => false,
             ("ml" or "gota" or "tableta", _, _) or (_, true, false) => (respaldo.SeConsulto || nombraFarmaco || conPauta) && !noEsMedicamento,
             (_, true, true) => !noEsMedicamento,
             _ => c.PorKilo || conPauta || respaldo.SeConsulto
         };
-        // La cantidad de un uso con el intervalo o la vía de otro tampoco vale: tienen que estar en la misma dosis aprobada.
+        // La cantidad de un uso con el intervalo o la vía de otro tampoco vale: tienen que estar en la misma dosis registrada.
         var conEsaCantidad = filas.Where(f => cantidades.Exists(f.Tiene)).ToList();
         if (conEsaCantidad.Count == 0) conEsaCantidad = filas;
 
@@ -328,23 +328,23 @@ public sealed partial class AsistenteIaService
     [GeneratedRegex(@"^\W*v[ií]as?\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RegexEsLaVia();
 
-    /// <summary>La respuesta da una dosis que no sale de las aprobadas, ni la dijo el usuario, ni está en los datos del paciente.</summary>
-    private static bool DaDosisSinAprobar(string texto, RespaldoDosis respaldo) =>
+    /// <summary>La respuesta da una dosis que no sale de las registradas, ni la dijo el usuario, ni está en los datos del paciente.</summary>
+    private static bool DaDosisSinRegistrar(string texto, RespaldoDosis respaldo) =>
         !texto.Contains("BORRADOR", StringComparison.Ordinal) // Copia lo registrado; tiene sus propias reglas.
-        && RevisarDosis(texto, respaldo).Exists(l => l.Frases.Exists(f => f.SinAprobar));
+        && RevisarDosis(texto, respaldo).Exists(l => l.Frases.Exists(f => f.SinRegistrar));
 
     [GeneratedRegex(@"^\s*(?:[-*•]|\d+[.)])\s", RegexOptions.CultureInvariant)]
     private static partial Regex RegexVineta();
 
-    /// <summary>Último recurso, si la IA insiste: se quita lo que lleva esa cifra y se ponen las aprobadas.</summary>
-    private static string QuitarDosisSinAprobar(string texto, RespaldoDosis respaldo, List<DosisConsultada> consultadas)
+    /// <summary>Último recurso, si la IA insiste: se quita lo que lleva esa cifra y se ponen las registradas.</summary>
+    private static string QuitarDosisSinRegistrar(string texto, RespaldoDosis respaldo, List<DosisConsultada> consultadas)
     {
         var quedan = new List<string>();
         bool enTabla = false;
         foreach (var (linea, frases) in RevisarDosis(texto, respaldo))
         {
             enTabla = linea.Contains('|') && (enTabla || RegexCabeceraConUnidad().IsMatch(linea));
-            var limpias = frases.Where(f => !f.SinAprobar).Select(f => f.Texto).ToList();
+            var limpias = frases.Where(f => !f.SinRegistrar).Select(f => f.Texto).ToList();
             if (enTabla) continue;
             if (limpias.Count == frases.Count) quedan.Add(linea);
             // En una viñeta, lo que sigue a la dosis habla de ese mismo medicamento y suelto no se entiende.
@@ -354,35 +354,56 @@ public sealed partial class AsistenteIaService
         for (int i = quedan.Count - 1; i >= 0; i--)
             if (quedan[i].TrimEnd(' ', '*').EndsWith(':') && !(quedan.Skip(i + 1).FirstOrDefault(l => l.Trim().Length > 0) is { } sigue && RegexVineta().IsMatch(sigue))) quedan.RemoveAt(i);
         var limpio = RegexSaltosMultiples().Replace(string.Join('\n', quedan), "\n\n").Trim();
-        var aprobadas = string.Join('\n', consultadas.Take(MaxDosisDirectas)
+        var registradas = string.Join('\n', consultadas.Take(MaxDosisDirectas)
             .Select(c => $"- **{c.Dosis.Farmaco}**, {DosisMedicamentosService.NombreEspecie(c.Dosis.Especie)}, {char.ToLowerInvariant(c.Dosis.Indicacion[0])}{c.Dosis.Indicacion[1..]}: {c.Texto}"));
-        return (limpio.Length > 0, aprobadas.Length > 0) switch
+        return (limpio.Length > 0, registradas.Length > 0) switch
         {
-            (true, true) => $"{limpio}\n\nDosis aprobadas:\n{aprobadas}",
-            (false, true) => $"Dosis aprobadas:\n{aprobadas}",
+            (true, true) => $"{limpio}\n\nDosis registradas:\n{registradas}",
+            (false, true) => $"Dosis registradas:\n{registradas}",
             (true, false) => $"{limpio}\n\n{DosisQuitada}",
-            _ => SinDosisAprobada
+            _ => SinDosisRegistrada
         };
     }
 
-    /// <summary>Quién aprobó las dosis que da la respuesta y de dónde salen. Null si no da ninguna de las aprobadas.</summary>
-    private static string? OrigenDeLasDosis(string texto, List<DosisConsultada> consultadas)
+    /// <summary>El aviso que acompaña a las dosis de la respuesta y, aparte, de dónde salen. Null si no da ninguna de las registradas.</summary>
+    private static (string? Aviso, string? Fuentes) OrigenDeLasDosis(string texto, List<DosisConsultada> consultadas)
     {
         static List<CifraDosis> Cantidades(string t) => Cifras(t).Where(c => c.EsCantidad).Select(c => c with { Ritmo = null }).ToList();
         var cifras = Cantidades(texto);
-        if (cifras.Count == 0 || consultadas.Count == 0) return null;
+        if (cifras.Count == 0 || consultadas.Count == 0) return (null, null);
         var farmacos = consultadas.Select(c => c.Dosis.Farmaco).Distinct().ToList();
         var nombrados = farmacos.Count == 1 ? farmacos : DosisMedicamentosService.Nombrados(texto, consultadas.Select(c => c.Dosis)).Select(n => n.Farmaco).ToList();
         var usadas = consultadas.Where(c => nombrados.Contains(c.Dosis.Farmaco) && cifras.Exists(x => Consta(x, Cantidades(c.Texto)))).ToList();
-        if (usadas.Count == 0) return null;
+        if (usadas.Count == 0) return (null, null);
         // 0,2 mg/kg es la dosis de varias fichas: se citan las de la vía que dice la respuesta.
         var vias = Vias(texto);
         if (usadas.Where(c => Vias(c.Dosis.Via).Overlaps(vias)).ToList() is { Count: > 0 } deEsaVia) usadas = deEsaVia;
 
-        // "Junto con butorfanol 0,4 mg/kg" también va en lo que aprobó.
-        var aprobadas = usadas.SelectMany(c => Cantidades($"{c.Dosis.Indicacion}. {c.Texto}")).ToList();
-        var fuentes = usadas.GroupBy(c => c.Dosis.Farmaco).Select(g => $"{g.Key}: {string.Join(", ", g.Select(c => c.Dosis.Fuente).Distinct())}");
-        return $"por {string.Join(" y ", usadas.Select(c => c.Dosis.RevisadoPor).Distinct())}. {string.Join("; ", fuentes)}."
-            + (cifras.Exists(c => !Consta(c, aprobadas)) ? " Las demás cantidades no están verificadas." : string.Empty);
+        // "Junto con butorfanol 0,4 mg/kg" también está en la tabla.
+        var registradas = usadas.SelectMany(c => Cantidades($"{c.Dosis.Indicacion}. {c.Texto}")).ToList();
+        var avisos = new List<string> { "Igual confírmala antes de administrarla." };
+        // Los peligros se dicen siempre; en qué difieren las fuentes, solo si es importante.
+        avisos.AddRange(usadas.Select(c => c.Dosis.Aviso).Where(a => a.Length > 0 && (a.StartsWith("IMPORTANTE", StringComparison.Ordinal) || a.StartsWith("PELIGRO", StringComparison.Ordinal)
+            || !RegexComparaFuentes().IsMatch(a))).Distinct());
+        if (cifras.Exists(c => !Consta(c, registradas))) avisos.Add("Las demás cantidades no están verificadas.");
+
+        var fuentes = string.Join("; ", usadas.GroupBy(c => c.Dosis.Farmaco)
+            .Select(g => $"{g.Key}: {string.Join(", ", g.Select(c => c.Dosis.FuenteGeneral).Distinct())}")) + ".";
+        if (usadas.Exists(c => c.Dosis.Fuente.Contains("Plumb", StringComparison.Ordinal))) fuentes += " El libro es de 2010 y algunas dosis han cambiado desde entonces.";
+        return (string.Join(' ', avisos), fuentes);
+    }
+
+    [GeneratedRegex(@"\b(?:libro|fichas?)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex RegexComparaFuentes();
+
+    [GeneratedRegex(@"\bde donde\b.*\b(?:sal|sac|vien|vino|obt|tom|es|son)\w*|\b(?:fuentes?|referencias?|bibliografia)\b|\b(?:que|cual)\s+(?:libro|manual|vademecum)\b", RegexOptions.CultureInvariant)]
+    private static partial Regex RegexPideFuente();
+
+    /// <summary>"¿De dónde salió esa dosis?": la fuente solo se dice si la preguntan. Null si pregunta otra cosa o por otro medicamento.</summary>
+    private static string? ResponderFuente(string pregunta, string? fuentes, List<DosisMedicamento> dosis)
+    {
+        if (string.IsNullOrEmpty(fuentes) || !RegexPideFuente().IsMatch(AsistenteIaKnowledgeCatalog.Normalizar(pregunta))) return null;
+        return DosisMedicamentosService.Nombrados(pregunta, dosis).TrueForAll(n => fuentes.Contains($"{n.Farmaco}: ", StringComparison.Ordinal))
+            ? $"La referencia de esa dosis es:\n\n{fuentes}" : null;
     }
 }

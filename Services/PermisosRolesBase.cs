@@ -3,7 +3,7 @@ namespace HosvetKardex.Web.Services;
 /// <summary>Permisos de arranque por perfil predeterminado.</summary>
 internal static class PermisosRolesBase
 {
-    private static readonly string[] General = ["dashboard", "gestion/recordatorios"];
+    private static readonly string[] General = ["dashboard", "gestion/recordatorios", "feedback"];
     private static readonly string[] Gestion = ["admision/clientes-pacientes", "admision/ordenes", "admision/citas"];
     private static readonly string[] Hospital = ["kardex/ordenes", "kardex/enfermeria", "kardex/signos",
         "hospitalizacion/ficha", "hospitalizacion/fichas-complementarias", "hospitalizacion/epicrisis", "hospitalizacion/calculadora-infusiones"];
@@ -34,6 +34,7 @@ internal static class PermisosRolesBase
                     THEN 1 ELSE 0 END
             WHEN r.tipuser_numero = 14 OR {Nombre} LIKE '%CONTADOR%'
                 THEN CASE WHEN ({Ruta} = 'dashboard'
+                    OR {Ruta} = 'feedback'
                     OR {Ruta} LIKE 'facturacion%'
                     OR {Ruta} = 'facturas'
                     OR {Ruta} LIKE 'compras%'

@@ -1,0 +1,511 @@
+@page "/administracion/feedback"
+@inject IFeedbackService FeedbackService
+@inject SessionStateService Session
+@implements IDisposable
+
+<PageTitle>Bandeja de Feedback | e-ForVets</PageTitle>
+
+<div class="container-fluid py-3 consulta-clinica">
+    <EncabezadoVeterinario Titulo="Feedback de clínicas"
+        Icono="bi-chat-square-text"
+        Descripcion="Observaciones, sugerencias y comentarios enviados por los usuarios de todos los hospitales y sucursales.">
+        <Acciones>
+            <button type="button" class="btn btn-outline-primary btn-sm" disabled="@_cargando" @onclick="RecargarTodoAsync">
+                <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Actualizar
+            </button>
+        </Acciones>
+    </EncabezadoVeterinario>
+
+    @if (!string.IsNullOrWhiteSpace(_mensaje))
+    {
+        <div class="alert @(_error ? "alert-danger" : "alert-success") alert-dismissible fade show" role="status">
+            <i class="bi @(_error ? "bi-exclamation-triangle" : "bi-check-circle") me-1" aria-hidden="true"></i>@_mensaje
+            <button type="button" class="btn-close" aria-label="Cerrar" @onclick="() => _mensaje = string.Empty"></button>
+        </div>
+    }
+
+    <div class="row g-3 mb-3">
+        <div class="col-6 col-md-3">
+            <button type="button" class="card shadow-sm w-100 text-start border-0 p-3 @(_filtroEstado == "" ? "border-start border-4 border-primary" : "")"
+                    @onclick='() => FiltrarPorKpiAsync("")'>
+                <small class="text-muted text-uppercase fw-semibold">Total</small>
+                <div class="fs-3 fw-bold text-dark">@_bandeja.Total</div>
+            </button>
+        </div>
+        <div class="col-6 col-md-3">
+            <button type="button" class="card shadow-sm w-100 text-start border-0 p-3 @(_filtroEstado == "NUEVO" ? "border-start border-4 border-primary" : "")"
+                    @onclick='() => FiltrarPorKpiAsync("NUEVO")'>
+                <small class="text-primary text-uppercase fw-semibold">Nuevos</small>
+                <div class="fs-3 fw-bold text-primary">@_bandeja.Nuevos</div>
+            </button>
+        </div>
+        <div class="col-6 col-md-3">
+            <button type="button" class="card shadow-sm w-100 text-start border-0 p-3 @(_filtroEstado == "EN_REVISION" ? "border-start border-4 border-info" : "")"
+                    @onclick='() => FiltrarPorKpiAsync("EN_REVISION")'>
+                <small class="text-info-emphasis text-uppercase fw-semibold">En revisión</small>
+                <div class="fs-3 fw-bold text-info-emphasis">@_bandeja.EnRevision</div>
+            </button>
+        </div>
+        <div class="col-6 col-md-3">
+            <button type="button" class="card shadow-sm w-100 text-start border-0 p-3 @(_filtroEstado == "RESUELTO" ? "border-start border-4 border-success" : "")"
+                    @onclick='() => FiltrarPorKpiAsync("RESUELTO")'>
+                <small class="text-success text-uppercase fw-semibold">Resueltos</small>
+                <div class="fs-3 fw-bold text-success">@_bandeja.Resueltos</div>
+            </button>
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-3">
+        <div class="card-body py-3">
+            <div class="row g-2 align-items-end">
+                <div class="col-md-3 col-sm-6">
+                    <label class="form-label small fw-semibold mb-1" for="sa-fb-empresa">Hospital</label>
+                    <select id="sa-fb-empresa" class="form-select form-select-sm" value="@_filtroEmpresaId" @onchange="CambiarEmpresaAsync">
+                        <option value="0">Todos los hospitales</option>
+                        @foreach (var emp in _empresas)
+                        {
+                            <option value="@emp.IdEmpresa">@emp.Nombre</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-2 col-sm-6">
+                    <label class="form-label small fw-semibold mb-1" for="sa-fb-estado">Estado</label>
+                    <select id="sa-fb-estado" class="form-select form-select-sm" value="@_filtroEstado" @onchange="CambiarEstadoFiltroAsync">
+                        <option value="">Todos</option>
+                        <option value="NUEVO">Nuevo</option>
+                        <option value="EN_REVISION">En revisión</option>
+                        <option value="RESUELTO">Resuelto</option>
+                        <option value="DESCARTADO">Descartado</option>
+                    </select>
+                </div>
+                <div class="col-md-2 col-sm-6">
+                    <label class="form-label small fw-semibold mb-1" for="sa-fb-cat">Categoría</label>
+                    <select id="sa-fb-cat" class="form-select form-select-sm" value="@_filtroCategoria" @onchange="CambiarCategoriaFiltroAsync">
+                        <option value="">Todas</option>
+                        <option value="SUGERENCIA">Sugerencia</option>
+                        <option value="OBSERVACION">Observación</option>
+                        <option value="MEJORA">Mejora</option>
+                        <option value="PREGUNTA">Pregunta</option>
+                        <option value="OTRO">Otro</option>
+                    </select>
+                </div>
+                <div class="col-md-4 col-sm-6">
+                    <label class="form-label small fw-semibold mb-1" for="sa-fb-busq">Buscar</label>
+                    <input id="sa-fb-busq"
+                           type="search"
+                           class="form-control form-control-sm"
+                           placeholder="Asunto, mensaje, usuario, hospital o sucursal..."
+                           value="@_filtroBusqueda"
+                           @oninput="CambiarBusquedaEnVivo" />
+                </div>
+                <div class="col-md-1 col-12 d-grid">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="LimpiarFiltrosAsync" title="Limpiar filtros">
+                        Limpiar
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm">
+        <div class="card-body p-0">
+            @if (_cargando)
+            {
+                <div class="text-center text-muted py-5">
+                    <span class="spinner-border spinner-border-sm text-primary me-2" role="status"></span>
+                    Cargando comentarios...
+                </div>
+            }
+            else if (_bandeja.Items.Count == 0)
+            {
+                <div class="text-center text-muted py-5">
+                    <i class="bi bi-inbox fs-2 d-block mb-2 opacity-50" aria-hidden="true"></i>
+                    <p class="mb-0">No se encontró feedback con los filtros seleccionados.</p>
+                </div>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0 small">
+                        <thead class="table-light">
+                            <tr>
+                                <th scope="col" style="width: 118px;">Fecha</th>
+                                <th scope="col" style="width: 185px;">Hospital / Sucursal</th>
+                                <th scope="col" style="width: 165px;">Usuario</th>
+                                <th scope="col" style="width: 120px;">Tipo</th>
+                                <th scope="col">Asunto y mensaje</th>
+                                <th scope="col" style="width: 105px;">Estado</th>
+                                <th scope="col" style="width: 105px;" class="text-end">Acción</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in _bandeja.Items)
+                            {
+                                <tr @key="item.IdFeedback">
+                                    <td class="text-nowrap">
+                                        <div class="fw-semibold">@item.FechaCreacion.ToString("dd/MM/yyyy")</div>
+                                        <div class="text-muted">@item.FechaCreacion.ToString("HH:mm")</div>
+                                    </td>
+                                    <td class="text-wrap">
+                                        <div class="fw-semibold">@item.NombreEmpresa</div>
+                                        <div class="text-muted">
+                                            <i class="bi bi-geo-alt me-1" aria-hidden="true"></i>@item.NombreSucursal
+                                        </div>
+                                    </td>
+                                    <td class="text-wrap">
+                                        <div class="fw-semibold">@item.UsuarioNombre</div>
+                                        <div class="text-muted">@($"@{item.UsuarioLogin}") · @item.UsuarioRol</div>
+                                        @if (!string.IsNullOrWhiteSpace(item.UsuarioCorreo))
+                                        {
+                                            <div class="text-muted text-break">@item.UsuarioCorreo</div>
+                                        }
+                                    </td>
+                                    <td>
+                                        <div class="d-flex flex-column align-items-start gap-1">
+                                            <span class="badge @ClaseCategoria(item.Categoria)">@EtiquetaCategoria(item.Categoria)</span>
+                                            <span class="badge @ClasePrioridad(item.Prioridad)">@EtiquetaPrioridad(item.Prioridad)</span>
+                                        </div>
+                                    </td>
+                                    <td class="text-wrap" style="max-width: 340px;">
+                                        <div class="fw-semibold">@item.Asunto</div>
+                                        @if (!string.IsNullOrWhiteSpace(item.ModuloRelacionado))
+                                        {
+                                            <div class="text-primary small"><i class="bi bi-layers me-1" aria-hidden="true"></i>@item.ModuloRelacionado</div>
+                                        }
+                                        <div class="text-muted">
+                                            @(item.Mensaje.Length <= 110 ? item.Mensaje : item.Mensaje[..110] + "…")
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <span class="badge @ClaseEstado(item.Estado)">@EtiquetaEstado(item.Estado)</span>
+                                    </td>
+                                    <td class="text-end text-nowrap">
+                                        <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => AbrirDetalle(item)">
+                                            Ver detalle
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@if (_seleccionado is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" style="background: rgba(15, 23, 42, 0.52);">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content shadow-lg border-0">
+                <div class="modal-header">
+                    <div>
+                        <h2 class="modal-title h5 mb-0">Feedback #@_seleccionado.IdFeedback</h2>
+                        <small class="text-muted">Enviado el @_seleccionado.FechaCreacion.ToString("dd/MM/yyyy HH:mm") (hora Ecuador)</small>
+                    </div>
+                    <button type="button" class="btn-close" aria-label="Cerrar" disabled="@_guardandoDetalle" @onclick="CerrarDetalle"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-2 mb-3 small">
+                        <div class="col-md-6">
+                            <div class="border rounded p-2 bg-light h-100">
+                                <div class="text-muted">Hospital y sucursal</div>
+                                <div class="fw-semibold">@_seleccionado.NombreEmpresa</div>
+                                <div><i class="bi bi-geo-alt me-1 text-secondary" aria-hidden="true"></i>@_seleccionado.NombreSucursal</div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="border rounded p-2 bg-light h-100">
+                                <div class="text-muted">Usuario</div>
+                                <div class="fw-semibold">@_seleccionado.UsuarioNombre <span class="text-muted fw-normal">(@($"@{_seleccionado.UsuarioLogin}"))</span></div>
+                                <div>@_seleccionado.UsuarioRol</div>
+                                @if (!string.IsNullOrWhiteSpace(_seleccionado.UsuarioCorreo))
+                                {
+                                    <div class="text-muted text-break">@_seleccionado.UsuarioCorreo</div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                        <span class="badge @ClaseCategoria(_seleccionado.Categoria)">@EtiquetaCategoria(_seleccionado.Categoria)</span>
+                        <span class="badge @ClasePrioridad(_seleccionado.Prioridad)">@EtiquetaPrioridad(_seleccionado.Prioridad)</span>
+                        <span class="badge @ClaseEstado(_seleccionado.Estado)">@EtiquetaEstado(_seleccionado.Estado)</span>
+                        @if (!string.IsNullOrWhiteSpace(_seleccionado.ModuloRelacionado))
+                        {
+                            <span class="badge bg-light text-dark border">
+                                <i class="bi bi-layers me-1" aria-hidden="true"></i>@_seleccionado.ModuloRelacionado
+                            </span>
+                        }
+                    </div>
+
+                    <h3 class="h6 fw-semibold mt-3">@_seleccionado.Asunto</h3>
+                    <div class="border rounded p-3 bg-white mb-4" style="white-space: pre-wrap;">@_seleccionado.Mensaje</div>
+
+                    <hr />
+                    <h4 class="h6 fw-semibold mb-3">Seguimiento de superadministración</h4>
+
+                    @if (!string.IsNullOrWhiteSpace(_errorDetalle))
+                    {
+                        <div class="alert alert-danger py-2 small">@_errorDetalle</div>
+                    }
+
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-semibold" for="sa-det-estado">Estado</label>
+                            <select id="sa-det-estado" class="form-select" @bind="_editEstado" disabled="@_guardandoDetalle">
+                                <option value="NUEVO">Nuevo</option>
+                                <option value="EN_REVISION">En revisión</option>
+                                <option value="RESUELTO">Resuelto</option>
+                                <option value="DESCARTADO">Descartado</option>
+                            </select>
+                        </div>
+                        <div class="col-md-8">
+                            <div class="d-flex justify-content-between">
+                                <label class="form-label small fw-semibold" for="sa-det-nota">Nota interna (solo visible para superadministradores)</label>
+                                <small class="text-muted">@((_editNota ?? string.Empty).Length) / 1000</small>
+                            </div>
+                            <textarea id="sa-det-nota"
+                                      class="form-control"
+                                      rows="3"
+                                      maxlength="1000"
+                                      placeholder="Registra notas de seguimiento, ticket o solución aplicada..."
+                                      @bind="_editNota"
+                                      @bind:event="oninput"
+                                      disabled="@_guardandoDetalle"></textarea>
+                        </div>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(_seleccionado.NombreSuperadminAtendio) || _seleccionado.FechaActualizacion.HasValue)
+                    {
+                        <div class="small text-muted mt-3">
+                            Última actualización:
+                            @(_seleccionado.FechaActualizacion?.ToString("dd/MM/yyyy HH:mm") ?? "—")
+                            @if (!string.IsNullOrWhiteSpace(_seleccionado.NombreSuperadminAtendio))
+                            {
+                                <span> por <strong>@_seleccionado.NombreSuperadminAtendio</strong></span>
+                            }
+                            @if (_seleccionado.FechaAtencion.HasValue)
+                            {
+                                <span> · Atendido el @_seleccionado.FechaAtencion.Value.ToString("dd/MM/yyyy HH:mm")</span>
+                            }
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" disabled="@_guardandoDetalle" @onclick="CerrarDetalle">Cerrar</button>
+                    <button type="button" class="btn btn-primary" disabled="@_guardandoDetalle" @onclick="GuardarDetalleAsync">
+                        @if (_guardandoDetalle)
+                        {
+                            <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                            <span>Guardando...</span>
+                        }
+                        else
+                        {
+                            <span>Guardar cambios</span>
+                        }
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private FeedbackBandejaSuperadminDto _bandeja = new();
+    private List<FeedbackEmpresaFiltroDto> _empresas = [];
+    private int _filtroEmpresaId;
+    private string _filtroEstado = string.Empty;
+    private string _filtroCategoria = string.Empty;
+    private string _filtroBusqueda = string.Empty;
+    private bool _cargando = true;
+    private bool _guardandoDetalle;
+    private bool _error;
+    private string _mensaje = string.Empty;
+    private string _errorDetalle = string.Empty;
+    private FeedbackItemDto? _seleccionado;
+    private string _editEstado = "NUEVO";
+    private string _editNota = string.Empty;
+    private int _seqCarga;
+    private CancellationTokenSource? _debounceCts;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Session.EsSuperadministrador) return;
+        await RecargarTodoAsync();
+    }
+
+    private async Task RecargarTodoAsync()
+    {
+        _empresas = await FeedbackService.ObtenerEmpresasFiltroSuperadminAsync();
+        await CargarBandejaAsync();
+    }
+
+    private async Task CargarBandejaAsync()
+    {
+        var seq = ++_seqCarga;
+        _cargando = true;
+        try
+        {
+            var res = await FeedbackService.ObtenerBandejaSuperadminAsync(new FeedbackFiltroSuperadminDto
+            {
+                IdEmpresa = _filtroEmpresaId > 0 ? _filtroEmpresaId : null,
+                Estado = string.IsNullOrWhiteSpace(_filtroEstado) ? null : _filtroEstado,
+                Categoria = string.IsNullOrWhiteSpace(_filtroCategoria) ? null : _filtroCategoria,
+                Busqueda = string.IsNullOrWhiteSpace(_filtroBusqueda) ? null : _filtroBusqueda
+            });
+            if (seq != _seqCarga) return;
+            _bandeja = res;
+        }
+        finally
+        {
+            if (seq == _seqCarga) _cargando = false;
+        }
+    }
+
+    private Task CambiarEmpresaAsync(ChangeEventArgs e)
+    {
+        _filtroEmpresaId = int.TryParse(e.Value?.ToString(), out var id) ? id : 0;
+        return CargarBandejaAsync();
+    }
+
+    private Task CambiarEstadoFiltroAsync(ChangeEventArgs e)
+    {
+        _filtroEstado = e.Value?.ToString() ?? string.Empty;
+        return CargarBandejaAsync();
+    }
+
+    private Task CambiarCategoriaFiltroAsync(ChangeEventArgs e)
+    {
+        _filtroCategoria = e.Value?.ToString() ?? string.Empty;
+        return CargarBandejaAsync();
+    }
+
+    private Task FiltrarPorKpiAsync(string estado)
+    {
+        _filtroEstado = estado;
+        return CargarBandejaAsync();
+    }
+
+    private void CambiarBusquedaEnVivo(ChangeEventArgs e)
+    {
+        _filtroBusqueda = e.Value?.ToString() ?? string.Empty;
+        _debounceCts?.Cancel();
+        _debounceCts?.Dispose();
+        _debounceCts = new CancellationTokenSource();
+        var token = _debounceCts.Token;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(250, token);
+                await InvokeAsync(CargarBandejaAsync);
+            }
+            catch (OperationCanceledException) { }
+        }, token);
+    }
+
+    private async Task LimpiarFiltrosAsync()
+    {
+        _debounceCts?.Cancel();
+        _filtroEmpresaId = 0;
+        _filtroEstado = string.Empty;
+        _filtroCategoria = string.Empty;
+        _filtroBusqueda = string.Empty;
+        await CargarBandejaAsync();
+    }
+
+    private void AbrirDetalle(FeedbackItemDto item)
+    {
+        _seleccionado = item;
+        _editEstado = item.Estado;
+        _editNota = item.NotaSuperadmin ?? string.Empty;
+        _errorDetalle = string.Empty;
+    }
+
+    private void CerrarDetalle()
+    {
+        _seleccionado = null;
+        _errorDetalle = string.Empty;
+    }
+
+    private async Task GuardarDetalleAsync()
+    {
+        if (_seleccionado is null || _guardandoDetalle) return;
+        _guardandoDetalle = true;
+        _errorDetalle = string.Empty;
+        try
+        {
+            var res = await FeedbackService.ActualizarEstadoSuperadminAsync(_seleccionado.IdFeedback, _editEstado, _editNota);
+            if (!res.Exito)
+            {
+                _errorDetalle = res.Mensaje;
+                return;
+            }
+            _mensaje = res.Mensaje;
+            _error = false;
+            CerrarDetalle();
+            await CargarBandejaAsync();
+        }
+        finally
+        {
+            _guardandoDetalle = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        _debounceCts?.Cancel();
+        _debounceCts?.Dispose();
+    }
+
+    private static string EtiquetaCategoria(string c) => c.ToUpperInvariant() switch
+    {
+        "SUGERENCIA" => "Sugerencia",
+        "OBSERVACION" => "Observación",
+        "MEJORA" => "Mejora",
+        "PREGUNTA" => "Pregunta",
+        "OTRO" => "Otro",
+        _ => c
+    };
+
+    private static string ClaseCategoria(string c) => c.ToUpperInvariant() switch
+    {
+        "OBSERVACION" => "bg-warning-subtle text-warning-emphasis",
+        "MEJORA" => "bg-info-subtle text-info-emphasis",
+        "PREGUNTA" => "bg-secondary-subtle text-secondary-emphasis",
+        "SUGERENCIA" => "bg-primary-subtle text-primary-emphasis",
+        _ => "bg-light text-dark border"
+    };
+
+    private static string EtiquetaPrioridad(string p) => p.ToUpperInvariant() switch
+    {
+        "ALTA" => "Alta",
+        "BAJA" => "Baja",
+        _ => "Normal"
+    };
+
+    private static string ClasePrioridad(string p) => p.ToUpperInvariant() switch
+    {
+        "ALTA" => "bg-danger text-white",
+        "BAJA" => "bg-light text-muted border",
+        _ => "bg-warning-subtle text-warning-emphasis"
+    };
+
+    private static string EtiquetaEstado(string e) => e.ToUpperInvariant() switch
+    {
+        "EN_REVISION" => "En revisión",
+        "RESUELTO" => "Resuelto",
+        "DESCARTADO" => "Descartado",
+        _ => "Nuevo"
+    };
+
+    private static string ClaseEstado(string e) => e.ToUpperInvariant() switch
+    {
+        "EN_REVISION" => "bg-info text-dark",
+        "RESUELTO" => "bg-success text-white",
+        "DESCARTADO" => "bg-secondary text-white",
+        _ => "bg-primary text-white"
+    };
+}

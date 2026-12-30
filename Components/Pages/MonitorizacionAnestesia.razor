@@ -2400,22 +2400,13 @@ else
     protected override async Task OnParametersSetAsync()
     {
         _cargandoInicial = true;
+        // Desde el menú se abre sin paciente: solo se carga la orden que llega en la dirección o la que se elija.
+        if (IdOrden <= 0) LimpiarSeleccion();
         await Task.Yield();
 
-        var cargarOrdenesPrimero = !ModoModal && IdOrden <= 0 && Session.OrdenActiva is not > 0;
+        var cargarOrdenesPrimero = !ModoModal && IdOrden <= 0;
         if (cargarOrdenesPrimero)
             _ordenesActivas = await KardexService.ObtenerOrdenesHospitalizacionCirugiaAsync(modalidad: "CIRUGIA");
-
-        if (IdOrden <= 0 && Session.OrdenActiva is > 0)
-        {
-            IdOrden = Session.OrdenActiva.Value;
-            Nhcl = Session.NhclActivo ?? 0;
-        }
-        else if (!ModoModal && IdOrden <= 0 && _ordenesActivas.Count > 0)
-        {
-            IdOrden = _ordenesActivas[0].IdOrdenAtencion;
-            Nhcl = _ordenesActivas[0].Nhcl;
-        }
 
         if (IdOrden > 0)
         {
@@ -2445,6 +2436,22 @@ else
             _inicializarEditorDoc = false;
             try { await JS.InvokeVoidAsync("hosvetEditor.setContent", "editorDocMonAnest", _htmlDocEditando); } catch { }
         }
+    }
+
+    private void LimpiarSeleccion()
+    {
+        DetenerCronometroOperacion();
+        _ordenInput = _nhclInput = 0;
+        _paciente = null;
+        _cirugiasOrden = [];
+        _idCirugiaActiva = 0;
+        _dto = new();
+        _protDto = new();
+        _salaProgramadaTexto = string.Empty;
+        _reservasActivasQuirofano.Clear();
+        _soloLectura = false;
+        _borradorRecuperado = _borradorPendienteRestaurar = false;
+        _mensajeAlerta = string.Empty;
     }
 
     private async Task OnOrdenSelectChangedAsync(ChangeEventArgs e)

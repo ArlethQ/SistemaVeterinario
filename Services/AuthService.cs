@@ -652,7 +652,7 @@ public class AuthService : IAuthService
                          (6, 'Consulta e historia'), (8, 'Laboratorio e imagen'),
                          (9, 'Facturación'), (10, 'Contabilidad'),
                          (11, 'Configuración clínica'), (12, 'Seguridad'), (13, 'Enfermería'),
-                         (14, 'Organización'), (16, 'Petshop'), (17, 'Peluquería')) grupos(Sec, Descripcion)
+                         (14, 'Organización'), (16, 'Petshop'), (17, 'Peluquería'), (18, 'Feedback')) grupos(Sec, Descripcion)
             WHERE NOT EXISTS (SELECT 1 FROM vt_menuDinamico m
                               WHERE m.secNuevoMenu = grupos.Sec AND ISNULL(LTRIM(RTRIM(m.url)), '') = '');
 
@@ -804,7 +804,9 @@ public class AuthService : IAuthService
                 (1602, 'Catálogo de productos', 16, 'petshop/catalogo'),
                 (1603, 'Configuración de tienda', 16, 'petshop/configuracion'),
                 (1701, 'Agenda de peluquería', 17, 'peluqueria/citas'),
-                (1702, 'Órdenes de peluquería', 17, 'peluqueria/ordenes');
+                (1702, 'Órdenes de peluquería', 17, 'peluqueria/ordenes'),
+                (1801, 'Feedback', 18, 'feedback'),
+                (1802, 'Soporte técnico', 18, 'soporte');
 
             -- Migrar permiso heredado de Hoja de anestesia a Monitorización de operación y deshabilitar Pre-anestesia
             UPDATE vt_menuDinamico
@@ -847,7 +849,82 @@ public class AuthService : IAuthService
                 SELECT 1 FROM vt_menuDinamico ex
                 WHERE LOWER(REPLACE(REPLACE(LTRIM(RTRIM(ISNULL(ex.url, ''))), '~/', ''), '/', '')) = LOWER(REPLACE(src.Url, '/', ''))
             )
-            ORDER BY src.Sec;";
+            ORDER BY src.Sec;
+
+            IF OBJECT_ID(N'dbo.vt_feedback_seed_log', N'U') IS NULL
+            BEGIN
+                CREATE TABLE dbo.vt_feedback_seed_log (
+                    Clave VARCHAR(80) NOT NULL CONSTRAINT PK_vt_feedback_seed_log PRIMARY KEY,
+                    FechaEjecucion DATETIME2 NOT NULL CONSTRAINT DF_vt_feedback_seed_log_Fecha DEFAULT (DATEADD(hour, -5, SYSUTCDATETIME()))
+                );
+            END;
+
+            IF NOT EXISTS (SELECT 1 FROM dbo.vt_feedback_seed_log WHERE Clave = 'BACKFILL_FEEDBACK_PERMISOS_V1')
+            BEGIN
+                BEGIN TRY
+                    BEGIN TRANSACTION;
+                    DECLARE @lockFb INT;
+                    EXEC @lockFb = sys.sp_getapplock @Resource = 'Vet.FeedbackSeedPermisosV1',
+                        @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;
+                    IF @lockFb >= 0 AND NOT EXISTS (SELECT 1 FROM dbo.vt_feedback_seed_log WHERE Clave = 'BACKFILL_FEEDBACK_PERMISOS_V1')
+                    BEGIN
+                        DECLARE @IdMenuFeedback INT = (
+                            SELECT TOP 1 id FROM dbo.vt_menuDinamico
+                            WHERE LOWER(REPLACE(REPLACE(LTRIM(RTRIM(ISNULL(url, ''))), '~/', ''), '/', '')) = 'feedback'
+                              AND ISNULL(habilitado, 0) = 1
+                            ORDER BY id
+                        );
+
+                        IF @IdMenuFeedback IS NOT NULL
+                        BEGIN
+                            IF OBJECT_ID(N'dbo.vt_roles_accesos', N'U') IS NOT NULL
+                            BEGIN
+                                INSERT INTO dbo.vt_roles_accesos (ra_idrol, ra_modulo, idEmpresa)
+                                SELECT x.ra_idrol, @IdMenuFeedback, x.idEmpresa
+                                FROM (
+                                    SELECT DISTINCT ra.ra_idrol, ra.idEmpresa
+                                    FROM dbo.vt_roles_accesos ra
+                                    WHERE ra.ra_idrol > 1 AND ra.ra_modulo > 0
+                                ) x
+                                WHERE NOT EXISTS (
+                                    SELECT 1 FROM dbo.vt_roles_accesos ex
+                                    WHERE ex.ra_idrol = x.ra_idrol
+                                      AND ex.ra_modulo = @IdMenuFeedback
+                                      AND ((ex.idEmpresa IS NULL AND x.idEmpresa IS NULL) OR ex.idEmpresa = x.idEmpresa)
+                                );
+                            END;
+
+                            IF OBJECT_ID(N'dbo.vt_accesos', N'U') IS NOT NULL
+                            BEGIN
+                                INSERT INTO dbo.vt_accesos (ac_idusuario, ac_modulo, idEmpresa)
+                                SELECT u.user_numero, CAST(@IdMenuFeedback AS VARCHAR(50)), u.idEmpresa
+                                FROM dbo.vt_usuarios u
+                                LEFT JOIN dbo.vt_tipos_usuarios r ON r.tipuser_numero = u.user_tipouser_numero
+                                WHERE u.user_estado = 'A'
+                                  AND ISNULL(u.user_tipouser_numero, 0) > 1
+                                  AND ISNULL(r.tipuser_es_superadmin, 0) = 0
+                                  AND EXISTS (
+                                      SELECT 1 FROM dbo.vt_accesos a
+                                      WHERE a.ac_idusuario = u.user_numero
+                                        AND TRY_CAST(a.ac_modulo AS INT) > 0
+                                  )
+                                  AND NOT EXISTS (
+                                      SELECT 1 FROM dbo.vt_accesos ex
+                                      WHERE ex.ac_idusuario = u.user_numero
+                                        AND TRY_CAST(ex.ac_modulo AS INT) = @IdMenuFeedback
+                                  );
+                            END;
+
+                            INSERT INTO dbo.vt_feedback_seed_log (Clave) VALUES ('BACKFILL_FEEDBACK_PERMISOS_V1');
+                        END;
+                    END;
+                    COMMIT TRANSACTION;
+                END TRY
+                BEGIN CATCH
+                    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+                    THROW;
+                END CATCH
+            END;";
 
         try
         {
@@ -1600,6 +1677,7 @@ public class AuthService : IAuthService
             AsegurarPetshopYPeluqueriaEnMenus(menus);
             AsegurarJerarquiaAdministracionYContabilidad(menus);
             UbicarArqueoEnFacturas(menus);
+            AsegurarFeedbackEnMenus(menus);
             return NormalizarIdsMenu(menus)
                 .Where(m => m.Habilitado || menus.Any(hijo => hijo.Habilitado && hijo.PadreNuevoMenu == m.SecNuevoMenu && hijo.Id != m.Id))
                 .OrderBy(m => m.OrdenMenu > 0 ? m.OrdenMenu : int.TryParse(m.SecNuevoMenu, out var s) ? s : int.MaxValue)
@@ -1632,6 +1710,7 @@ public class AuthService : IAuthService
             AsegurarPetshopYPeluqueriaEnMenus(menus);
             AsegurarJerarquiaAdministracionYContabilidad(menus);
             UbicarArqueoEnFacturas(menus);
+            AsegurarFeedbackEnMenus(menus);
             return NormalizarIdsMenu(menus.Where(MenuVisibleEnNavegacion).ToList());
         }
         catch { return []; }
@@ -1753,6 +1832,90 @@ public class AuthService : IAuthService
             {
                 menus.Add(nuevo);
             }
+        }
+    }
+
+    private static void AsegurarFeedbackEnMenus(List<MenuItemModel> menus)
+    {
+        bool tieneFeedback = menus.Any(m => string.Equals(PermisosNavegacion.Normalizar(m.Url ?? string.Empty), "feedback", StringComparison.OrdinalIgnoreCase));
+        bool tieneSoporte = menus.Any(m => string.Equals(PermisosNavegacion.Normalizar(m.Url ?? string.Empty), "soporte", StringComparison.OrdinalIgnoreCase));
+        if (tieneFeedback && tieneSoporte)
+            return;
+
+        var nextSec = Math.Max(9800, menus.Select(m => int.TryParse(m.SecNuevoMenu, out var n) ? n : 0).DefaultIfEmpty(0).Max()) + 1;
+        var nextId = Math.Max(9800, menus.Select(m => m.Id).DefaultIfEmpty(0).Max()) + 1;
+        var maxOrden = menus
+            .Where(m => string.IsNullOrWhiteSpace(m.PadreNuevoMenu) || m.PadreNuevoMenu == "0")
+            .Select(m => m.OrdenMenu)
+            .DefaultIfEmpty(0)
+            .Max();
+
+        var seccion = menus.FirstOrDefault(m =>
+            string.Equals(m.Url, "seccion", StringComparison.OrdinalIgnoreCase) &&
+            (string.Equals((m.Descripcion ?? string.Empty).Trim(), "SOPORTE Y FEEDBACK", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals((m.Descripcion ?? string.Empty).Trim(), "FEEDBACK", StringComparison.OrdinalIgnoreCase)));
+
+        if (seccion is null)
+        {
+            var secSeccion = (nextSec++).ToString();
+            seccion = new MenuItemModel
+            {
+                Id = nextId++,
+                SecNuevoMenu = secSeccion,
+                Descripcion = "SOPORTE Y FEEDBACK",
+                Url = "seccion",
+                PadreNuevoMenu = "0",
+                Habilitado = true,
+                OrdenMenu = ++maxOrden
+            };
+            menus.Add(seccion);
+        }
+        else if (!tieneSoporte && string.Equals((seccion.Descripcion ?? string.Empty).Trim(), "FEEDBACK", StringComparison.OrdinalIgnoreCase))
+        {
+            seccion.Descripcion = "SOPORTE Y FEEDBACK";
+        }
+
+        if (!tieneSoporte)
+        {
+            var secSoporte = (nextSec++).ToString();
+            var itemSoporte = new MenuItemModel
+            {
+                Id = nextId++,
+                SecNuevoMenu = secSoporte,
+                Descripcion = "Soporte técnico",
+                Url = "soporte",
+                PadreNuevoMenu = "0",
+                Habilitado = true,
+                OrdenMenu = ++maxOrden
+            };
+            var idxFeedback = menus.FindIndex(m => string.Equals(PermisosNavegacion.Normalizar(m.Url ?? string.Empty), "feedback", StringComparison.OrdinalIgnoreCase));
+            if (idxFeedback >= 0)
+            {
+                var fb = menus[idxFeedback];
+                itemSoporte.PadreNuevoMenu = fb.PadreNuevoMenu;
+                itemSoporte.OrdenMenu = fb.OrdenMenu > 0 ? fb.OrdenMenu : maxOrden;
+                if (fb.OrdenMenu > 0) fb.OrdenMenu += 1;
+                menus.Insert(idxFeedback, itemSoporte);
+            }
+            else
+            {
+                menus.Add(itemSoporte);
+            }
+        }
+
+        if (!tieneFeedback)
+        {
+            var secItem = (nextSec++).ToString();
+            menus.Add(new MenuItemModel
+            {
+                Id = nextId++,
+                SecNuevoMenu = secItem,
+                Descripcion = "Feedback",
+                Url = "feedback",
+                PadreNuevoMenu = "0",
+                Habilitado = true,
+                OrdenMenu = ++maxOrden
+            });
         }
     }
 
@@ -2042,6 +2205,8 @@ public class AuthService : IAuthService
                 || !predet.ItemsJson.Contains("\"Url\":\"seccion\"", StringComparison.OrdinalIgnoreCase)
                 || !predet.ItemsJson.Contains("petshop/pedidos", StringComparison.OrdinalIgnoreCase)
                 || !predet.ItemsJson.Contains("peluqueria/ordenes", StringComparison.OrdinalIgnoreCase)
+                || !predet.ItemsJson.Contains("\"Url\":\"feedback\"", StringComparison.OrdinalIgnoreCase)
+                || !predet.ItemsJson.Contains("\"Url\":\"soporte\"", StringComparison.OrdinalIgnoreCase)
                 || predet.ItemsJson.Contains("categoria=peluqueria", StringComparison.OrdinalIgnoreCase)))
             {
                 await _sql.ExecuteAsync(
@@ -2257,6 +2422,11 @@ public class AuthService : IAuthService
         AddItem("Configuración contable", "contabilidad/configuracion/general", sisSeg);
         AddItem("Bitácora de auditoría", "administracion/bitacora", sisSeg);
         AddItem("Reportes internos", "reportes/tiempos-internos", sisSeg);
+
+        // Soporte y Feedback (al fondo del menú)
+        AddItem("SOPORTE Y FEEDBACK", "seccion", "0");
+        AddItem("Soporte técnico", "soporte", "0");
+        AddItem("Feedback", "feedback", "0");
 
         return items;
     }

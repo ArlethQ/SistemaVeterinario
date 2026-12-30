@@ -23,8 +23,13 @@ public sealed class DosisMedicamento
     public string Nota { get; set; } = string.Empty;
     public decimal? PesoDesde { get; set; }
     public decimal? PesoHasta { get; set; }
+    /// <summary>Completa, con página o registro: "Libro Plumb 2010, pág. 66".</summary>
     public string Fuente { get; set; } = string.Empty;
-    public bool Aprobada { get; set; }
+    /// <summary>La que se dice si la preguntan: "Libro Plumb 2010", "Ficha oficial".</summary>
+    public string FuenteGeneral => Fuente.Split([':', ','])[0];
+    /// <summary>Un cuidado o en qué difiere de otra fuente. Se muestra con la dosis.</summary>
+    public string Aviso { get; set; } = string.Empty;
+    /// <summary>Quién la revisó, o vacío si nadie la ha revisado una por una.</summary>
     public string RevisadoPor { get; set; } = string.Empty;
 
     private static readonly HashSet<string> Nexos = ["de", "del", "y", "o", "al", "la", "el", "con"];
@@ -46,7 +51,7 @@ public sealed record DosisConsultada(DosisMedicamento Dosis, string Pauta)
 public sealed record PresentacionFarmaco(decimal Cantidad, string Unidad, bool EsLiquida);
 
 /// <summary>
-/// Dosis aprobadas por un veterinario. Las cuentas para el peso las hace el código: la IA llegó a dar la mitad de la dosis de
+/// Dosis tomadas de Plumb 2010, de Botana y de fichas oficiales; siempre se muestran con su fuente y su aviso. Las cuentas para el peso las hace el código: la IA llegó a dar la mitad de la dosis de
 /// meloxicam con total seguridad.
 /// </summary>
 public sealed partial class DosisMedicamentosService(ISqlDataService sql)
@@ -54,7 +59,7 @@ public sealed partial class DosisMedicamentosService(ISqlDataService sql)
     private static readonly TimeSpan Vigencia = TimeSpan.FromMinutes(5);
     private static volatile Tuple<DateTime, List<DosisMedicamento>>? _leidas;
 
-    /// <summary>Las aprobadas y las pendientes, primero las de fichas oficiales. Vacía si no se ha ejecutado el script 012.</summary>
+    /// <summary>Todas menos las rechazadas, primero las de fichas oficiales. Vacía si no se ha ejecutado el script 012.</summary>
     public async Task<List<DosisMedicamento>> ObtenerAsync(int idEmpresa)
     {
         var leidas = _leidas;
@@ -64,7 +69,7 @@ public sealed partial class DosisMedicamentosService(ISqlDataService sql)
                 IF OBJECT_ID('dbo.vt_dosis_medicamento', 'U') IS NOT NULL
                     SELECT Codigo, idEmpresa AS IdEmpresa, Farmaco, ISNULL(Sinonimos, '') AS Sinonimos, Especie, Indicacion, DosisMin, DosisMax, Unidad,
                            ISNULL(Via, '') AS Via, ISNULL(Frecuencia, '') AS Frecuencia, ISNULL(Nota, '') AS Nota, PesoDesde, PesoHasta, Fuente,
-                           CAST(CASE WHEN Estado = 'APROBADA' THEN 1 ELSE 0 END AS BIT) AS Aprobada, ISNULL(RevisadoPor, '') AS RevisadoPor
+                           ISNULL(ObservacionRevision, '') AS Aviso, CASE WHEN Estado = 'APROBADA' THEN ISNULL(RevisadoPor, '') ELSE '' END AS RevisadoPor
                     FROM dbo.vt_dosis_medicamento
                     WHERE Estado <> 'RECHAZADA'
                     ORDER BY CASE FuenteTipo WHEN 'O' THEN 0 ELSE 1 END, IdDosis;
@@ -260,21 +265,21 @@ public sealed partial class DosisMedicamentosService(ISqlDataService sql)
         return conTope && texto is not null ? $"{texto}, que es el máximo" : texto;
     }
 
-    /// <summary>Las aprobadas de un medicamento para ese animal o, si no hay, por qué.</summary>
+    /// <summary>Las registradas de un medicamento para ese animal o, si no hay, por qué.</summary>
     /// <param name="especie">CAN, FEL o null si no se sabe.</param>
     public static (List<DosisMedicamento> Dosis, string? Aviso) Buscar(string farmaco, string? especie, decimal? peso, List<DosisMedicamento> dosis)
     {
-        var aprobadas = dosis.Where(d => d.Aprobada && d.Farmaco == farmaco).ToList();
-        var suyas = especie is null ? aprobadas : aprobadas.Where(d => d.Especie == especie).ToList();
+        var registradas = dosis.Where(d => d.Farmaco == farmaco).ToList();
+        var suyas = especie is null ? registradas : registradas.Where(d => d.Especie == especie).ToList();
         if (suyas.Count == 0)
         {
             var para = especie is null ? string.Empty : $" para {NombreEspecie(especie, plural: true)}";
-            return ([], $"No hay una dosis aprobada de {farmaco}{para}."
-                + (aprobadas.Count > 0 ? $" La que hay es para {NombreEspecie(aprobadas[0].Especie, plural: true)} y no vale{para}." : string.Empty));
+            return ([], $"No hay una dosis registrada de {farmaco}{para}."
+                + (registradas.Count > 0 ? $" La que hay es para {NombreEspecie(registradas[0].Especie, plural: true)} y no vale{para}." : string.Empty));
         }
         var paraElPeso = ParaEsePeso(suyas, peso);
         return paraElPeso.Count > 0 ? (paraElPeso, null)
-            : ([], $"Con {EscribirNumero(peso!.Value)} kg no hay una dosis aprobada de {farmaco}: la que hay es para animales {string.Join("; ", suyas.Select(Pesos).Distinct())}.");
+            : ([], $"Con {EscribirNumero(peso!.Value)} kg no hay una dosis registrada de {farmaco}: la que hay es para animales {string.Join("; ", suyas.Select(Pesos).Distinct())}.");
     }
 
     [GeneratedRegex(@"\b(?:sin|no)\s+\p{L}+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]

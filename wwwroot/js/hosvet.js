@@ -480,6 +480,10 @@ document.addEventListener('paste', function (e) {
 window.hosvetEditor = {
     activeImg: null,
     companyLogoToken: "[LOGOEMPRESA]",
+    companyLogoUrl: null,
+    setCompanyLogoUrl: function (url) {
+        this.companyLogoUrl = url || null;
+    },
     getContent: function(elementId, asTemplate = false) {
         const el = document.getElementById(elementId);
         if (!el) return "";
@@ -491,6 +495,14 @@ window.hosvetEditor = {
                 : document.createTextNode(asTemplate ? token : field.textContent));
         }
         return copy.innerHTML;
+    },
+    copyRaw: function(fromId, toId) {
+        const from = document.getElementById(fromId);
+        const to = document.getElementById(toId);
+        if (!from || !to) return false;
+        to.innerHTML = from.innerHTML;
+        window.hosvetEditor.initImageResizer(toId);
+        return true;
     },
     setContent: function(elementId, html) {
         const el = document.getElementById(elementId);
@@ -551,12 +563,32 @@ window.hosvetEditor = {
         const node = document.createElement("span");
         node.dataset.hosvetToken = token;
         node.contentEditable = "false";
+        if (token === this.companyLogoToken) {
+            if (this.companyLogoUrl) {
+                node.style.display = "inline-block";
+                node.style.verticalAlign = "middle";
+                const img = document.createElement("img");
+                img.src = this.companyLogoUrl;
+                img.alt = "Logo de la empresa";
+                img.style.maxWidth = "120px";
+                img.style.maxHeight = "54px";
+                img.style.width = "auto";
+                img.style.height = "auto";
+                img.style.verticalAlign = "middle";
+                node.appendChild(img);
+            } else {
+                node.textContent = value || "Logo de la empresa";
+                node.className = "badge bg-primary-subtle text-primary border";
+            }
+            return node;
+        }
         node.textContent = value || "—";
-        if (token === this.companyLogoToken)
-            node.className = "badge bg-primary-subtle text-primary border";
         return node;
     },
-    insertCompanyLogo: function (elementId) {
+    insertCompanyLogo: function (elementId, logoUrl) {
+        if (logoUrl !== undefined) {
+            this.setCompanyLogoUrl(logoUrl);
+        }
         this.insertToken(elementId, this.companyLogoToken, "Logo de la empresa");
     },
     insertToken: function(elementId, token, value) {

@@ -564,7 +564,12 @@
 
     protected override async Task OnParametersSetAsync()
     {
+        // Al elegir una orden la dirección cambia a la que ya se cargó.
+        if (IdOrden > 0 && IdOrden == _ordenCargada) return;
+
         CargandoInicial = true;
+        // Desde el menú se abre sin paciente: solo se carga la orden que llega en la dirección o la que se elija.
+        if (IdOrden <= 0) LimpiarSeleccion();
         await Task.Yield();
 
         if (!GruposLaboratorio.Any())
@@ -574,20 +579,6 @@
 
         PerfilesLaboratorio = await LabService.ObtenerPerfilesLaboratorioAsync();
         OrdenesActivas = await KardexService.ObtenerOrdenesActivasAsync();
-
-        if (IdOrden <= 0 && Session.OrdenActiva.HasValue && Session.OrdenActiva.Value > 0)
-        {
-            IdOrden = Session.OrdenActiva.Value;
-            Nhcl = Session.NhclActivo ?? 0;
-        }
-        else if (IdOrden <= 0)
-        {
-            if (OrdenesActivas.Count > 0)
-            {
-                IdOrden = OrdenesActivas[0].IdOrdenAtencion;
-                Nhcl = OrdenesActivas[0].Nhcl;
-            }
-        }
 
         var tCat = CargarCatalogoAsync();
         if (IdOrden > 0)
@@ -604,6 +595,26 @@
         CargandoInicial = false;
     }
 
+    private int _ordenCargada;
+
+    private void LimpiarSeleccion()
+    {
+        _ordenCargada = 0;
+        Nhcl = IdOrdenInput = NhclInput = 0;
+        Paciente = null;
+        OrdenesActuales = [];
+        DiagnosticosOrden = [];
+        CatalogoPruebas.ForEach(x => x.Seleccionado = false);
+        MensajeAlerta = null;
+    }
+
+    // La orden elegida queda en la dirección: se conserva al recargar y al cambiar de pestaña.
+    private void FijarOrdenEnDireccion()
+    {
+        if (!ModoModal)
+            Nav.NavigateTo($"/diagnostico/laboratorio/{IdOrden}/{Nhcl}", replace: true);
+    }
+
     private async Task CargarPorInputAsync()
     {
         if (IdOrdenInput > 0)
@@ -611,6 +622,7 @@
             IdOrden = IdOrdenInput;
             Nhcl = NhclInput;
             await CargarDatosOrdenAsync();
+            FijarOrdenEnDireccion();
         }
     }
 
@@ -635,6 +647,7 @@
             await CargarDatosOrdenAsync();
             EsError = false;
             MensajeAlerta = $"Paciente {orden.Paciente} cargado correctamente.";
+            FijarOrdenEnDireccion();
         }
         finally
         {
@@ -677,6 +690,7 @@
 
         OrdenesActuales = await tOrd;
         DiagnosticosOrden = await tDiag;
+        _ordenCargada = IdOrden;
     }
 
     private async Task AgregarPruebasSeleccionadasAsync()

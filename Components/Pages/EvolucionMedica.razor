@@ -20,7 +20,7 @@
                 <p>Seguimiento clínico y solicitud de exámenes complementarios.</p>
             </div>
         </div>
-        <button type="button" class="app-doc-action app-doc-print" @onclick="ExportarPdfAsync">
+        <button type="button" class="app-doc-action app-doc-print" @onclick="ExportarPdfAsync" disabled="@(Paciente is null)">
             <i class="bi bi-printer" aria-hidden="true"></i> Imprimir Evoluciones PDF
         </button>
     </header>
@@ -92,6 +92,11 @@
         </section>
     }
 
+    @if (!CargandoInicial && SinOrden)
+    {
+        <div class="alert alert-info mt-2" role="status">Selecciona una orden para ver y registrar sus evoluciones.</div>
+    }
+
     @if (Paciente is not null && _soloLectura)
     {
         <div class="alert alert-warning py-2 px-3 small fw-semibold d-flex align-items-center gap-2 mt-2">
@@ -121,7 +126,7 @@
                 </div>
                 <div class="card-body">
                     @if (IdOrden > 0 && Nhcl > 0 && !_soloLectura) { <BorradorRegistro T="EvolucionMedicaDto" @ref="_borradorEvolucion" @bind-Modelo="EvolucionForm" Clave="@($"evolucion/{IdOrden}/{Nhcl}/{EvolucionForm.IdEvolucion}")" /> }
-                <fieldset disabled="@_soloLectura" class="m-0 p-0 border-0">
+                <fieldset disabled="@(_soloLectura || SinOrden)" class="m-0 p-0 border-0">
                     <div class="row g-2 mb-2">
                         <div class="col-6">
                             <label class="form-label small fw-semibold">Fecha de Evolución</label>
@@ -137,7 +142,7 @@
                                       placeholder="Describa el estado clínico actual del paciente, respuesta al tratamiento, constantes relevantes y ajustes terapéuticos..."></textarea>
                         </div>
                     </div>
-                    <SaveButton class="btn btn-sm btn-primary w-100" OnClick="GuardarEvolucionAsync" Disabled="@_soloLectura">
+                    <SaveButton class="btn btn-sm btn-primary w-100" OnClick="GuardarEvolucionAsync" Disabled="@(_soloLectura || SinOrden)">
                         <i class="bi bi-floppy-fill me-1"></i>@(EvolucionForm.IdEvolucion > 0 ? "Actualizar Evolución" : "Registrar Nota de Evolución")
                     </SaveButton>
                     </fieldset>
@@ -165,7 +170,7 @@
                     {
                         <div class="text-center text-muted py-5">
                             <i class="bi bi-journal-x fs-1 d-block mb-2"></i>
-                            No existen evoluciones médicas registradas para este filtro.
+                            @(SinOrden ? "Aún no has elegido una orden." : "No existen evoluciones médicas registradas para este filtro.")
                         </div>
                     }
                     @foreach (var ev in Evoluciones)
@@ -259,6 +264,7 @@
 
     private string _tabActiva = "evolucion";
     private bool _soloLectura;
+    private bool SinOrden => IdOrden <= 0 || Nhcl <= 0;
     private OrdenesClinicasSoapPanel? _ordenesPanel;
 
     private int IdOrdenInput { get; set; }
@@ -315,6 +321,8 @@
     protected override async Task OnParametersSetAsync()
     {
         CargandoInicial = true;
+        // Desde el menú se abre sin paciente: solo se carga la orden que llega en la dirección o la que se elija.
+        if (IdOrden <= 0 && Nhcl <= 0) LimpiarSeleccion();
         await Task.Yield();
 
         if (_ordenesActivas.Count == 0)
@@ -328,19 +336,6 @@
             if (ordenPaciente != null)
             {
                 IdOrden = ordenPaciente.IdOrdenAtencion;
-            }
-        }
-        else if (IdOrden <= 0 && Session.OrdenActiva.HasValue && Session.OrdenActiva.Value > 0)
-        {
-            IdOrden = Session.OrdenActiva.Value;
-            Nhcl = Session.NhclActivo ?? 0;
-        }
-        else if (IdOrden <= 0)
-        {
-            if (_ordenesActivas.Count > 0)
-            {
-                IdOrden = _ordenesActivas[0].IdOrdenAtencion;
-                Nhcl = _ordenesActivas[0].Nhcl;
             }
         }
 
@@ -364,6 +359,17 @@
             }
         }
         CargandoInicial = false;
+    }
+
+    private void LimpiarSeleccion()
+    {
+        IdOrdenInput = NhclInput = 0;
+        Paciente = null;
+        _soloLectura = false;
+        Evoluciones = [];
+        _idEvolucionSeleccionada = 0;
+        MensajeAlerta = null;
+        LimpiarFormulario();
     }
 
     private async Task CargarPorInputAsync()
@@ -505,7 +511,7 @@
 
     private async Task GuardarEvolucionAsync()
     {
-        if (_borradorEvolucion?.PendientePorResolver == true) return;
+        if (SinOrden || _borradorEvolucion?.PendientePorResolver == true) return;
 
         if (string.IsNullOrWhiteSpace(EvolucionForm.Descripcion)) return;
         if (string.IsNullOrWhiteSpace(EvolucionForm.Hora))

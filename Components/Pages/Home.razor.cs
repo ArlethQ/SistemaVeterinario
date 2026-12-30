@@ -223,10 +223,8 @@ public partial class Home : IDisposable
     private string _firmaResumen = "No configurada";
     private string? _firmaError;
     private DateTime? _firmaExpiracion;
-    private int _ordenDefault;
-    private int _nhclDefault;
-    private int _ordenManual;
-    private int _nhclManual;
+    private int? _ordenManual;
+    private int? _nhclManual;
     private string _mensajeAccesoRapido = string.Empty;
     private List<OrdenActivaResumenDto> _pacientesRecientes = [];
 
@@ -263,14 +261,6 @@ public partial class Home : IDisposable
 
 
             _totalHospitalizados = ordenes.Count(o => o.Etapa.Contains("Hosp", StringComparison.OrdinalIgnoreCase));
-
-            if (_pacientesRecientes.Count > 0)
-            {
-                _ordenDefault = _pacientesRecientes[0].OrdenAtencionId;
-                _nhclDefault = _pacientesRecientes[0].Nhcl;
-                _ordenManual = _ordenDefault;
-                _nhclManual = _nhclDefault;
-            }
         }
         catch (Exception ex)
         {
@@ -349,12 +339,12 @@ public partial class Home : IDisposable
 
     private void IrModuloManual(string modulo)
     {
-        var ord = _ordenManual > 0 ? _ordenManual : _ordenDefault;
-        var nhcl = _nhclManual > 0 ? _nhclManual : _nhclDefault;
+        var ord = _ordenManual ?? 0;
+        var nhcl = _nhclManual ?? 0;
 
         if (ord <= 0 || nhcl <= 0)
         {
-            _mensajeAccesoRapido = "Seleccione una orden real e ingrese su NHCL antes de abrir el módulo.";
+            _mensajeAccesoRapido = "Escribe el número de orden y el NHCL de la mascota antes de abrir el módulo.";
             return;
         }
 

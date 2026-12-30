@@ -376,7 +376,9 @@
         ("Peluquería — Órdenes en sala", "/peluqueria/ordenes"),
         ("Peluquería — Servicios y precios", "/administracion/servicios?categoria=peluqueria"),
         ("Proveedores", "/contabilidad/proveedores"),
-        ("Mis compras", "/contabilidad/mis-compras")
+        ("Mis compras", "/contabilidad/mis-compras"),
+        ("Soporte técnico", "/soporte"),
+        ("Feedback", "/feedback")
     ];
     private bool EnDemo => AislamientoDemo.Activo;
     private IEnumerable<(string Nombre, string Ruta)> DestinosEncontrados => (EnDemo

@@ -517,7 +517,7 @@ public sealed partial class AsistenteIaToolsService(
 
     private static readonly IReadOnlyList<OpenAiToolDefinition> ToolDefinitionsSinDosis = ToolDefinitions.Where(t => t.Name != ConsultarDosis).ToList();
 
-    /// <param name="conDosis">Hay dosis aprobadas que consultar.</param>
+    /// <param name="conDosis">Hay tabla de dosis que consultar.</param>
     public IReadOnlyList<OpenAiToolDefinition> ObtenerDefiniciones(bool conDosis) => conDosis ? ToolDefinitions : ToolDefinitionsSinDosis;
 
     public async Task<ResultadoEjecucionToolIa> EjecutarToolAsync(

@@ -7,7 +7,7 @@ public sealed class PermisosNavegacion(int rol, IEnumerable<MenuItemModel> menus
     public IReadOnlyList<MenuItemModel> Menus { get; } = menus.ToList();
     private readonly HashSet<string> _rutas = ExpandirRutas(menus.Select(m => Normalizar(m.Url ?? ""))
         .Concat(rol == 2 ? ["admision/citas"] : [])
-        .Concat(esEnfermeria ? ["admision/triaje"] : []));
+        .Concat(esEnfermeria ? ["admision/triaje"] : []), rol);
 
     private static readonly IReadOnlyDictionary<string, string[]> DependenciasPorVista = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
     {
@@ -43,19 +43,25 @@ public sealed class PermisosNavegacion(int rol, IEnumerable<MenuItemModel> menus
         ["peluqueria"] = ["peluqueria/citas", "peluqueria/ordenes"]
     };
 
+    /// <summary>Lo que cada vista incluye solo para el rol Médico (2). Recepción también usa la bandeja, pero no hace epicrisis.</summary>
+    private static readonly IReadOnlyDictionary<string, string[]> DependenciasMedico = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["kardex/ordenes"] = ["hospitalizacion/epicrisis"]
+    };
+
     public sealed record DependenciaVista(string VistaPrincipal, IReadOnlyList<string> VistasIncluidas);
 
-    public static HashSet<int> ExpandirSeleccion(IEnumerable<int> seleccion, IEnumerable<MenuItemModel> menus)
+    public static HashSet<int> ExpandirSeleccion(IEnumerable<int> seleccion, IEnumerable<MenuItemModel> menus, int rol)
     {
         var lista = menus.ToList();
         var ids = seleccion.ToHashSet();
-        var rutas = ExpandirRutas(lista.Where(m => ids.Contains(m.Id)).Select(m => Normalizar(m.Url ?? "")));
+        var rutas = ExpandirRutas(lista.Where(m => ids.Contains(m.Id)).Select(m => Normalizar(m.Url ?? "")), rol);
         return lista.Where(m => ids.Contains(m.Id) || rutas.Contains(Normalizar(m.Url ?? "")))
             .Select(m => m.Id).ToHashSet();
     }
 
     public static IReadOnlyList<DependenciaVista> ObtenerDependenciasSeleccionadas(
-        IEnumerable<MenuItemModel> menus, IEnumerable<int> seleccion)
+        IEnumerable<MenuItemModel> menus, IEnumerable<int> seleccion, int rol)
     {
         var lista = menus.ToList();
         var ids = seleccion.ToHashSet();
@@ -63,7 +69,7 @@ public sealed class PermisosNavegacion(int rol, IEnumerable<MenuItemModel> menus
         var resultado = new List<DependenciaVista>();
         foreach (var principal in lista.Where(m => ids.Contains(m.Id)))
         {
-            var rutas = ExpandirRutas([Normalizar(principal.Url ?? "")]);
+            var rutas = ExpandirRutas([Normalizar(principal.Url ?? "")], rol);
             rutas.Remove(Normalizar(principal.Url ?? ""));
             var incluidas = rutas.Where(r => !rutasSeleccionadas.Contains(r))
                 .Select(r => lista.FirstOrDefault(m => Normalizar(m.Url ?? "") == r)?.Descripcion ?? NombreVista(r))
@@ -87,16 +93,19 @@ public sealed class PermisosNavegacion(int rol, IEnumerable<MenuItemModel> menus
         "petshop/configuracion" => "Configuración de tienda",
         "peluqueria/citas" => "Agenda de peluquería",
         "peluqueria/ordenes" => "Órdenes de peluquería",
+        "feedback" => "Feedback",
+        "soporte" => "Soporte técnico",
         _ => ruta
     };
 
-    private static HashSet<string> ExpandirRutas(IEnumerable<string> rutasIniciales)
+    private static HashSet<string> ExpandirRutas(IEnumerable<string> rutasIniciales, int rol)
     {
         var rutas = new HashSet<string>(rutasIniciales.Where(r => !string.IsNullOrWhiteSpace(r)), StringComparer.OrdinalIgnoreCase);
         var pendientes = new Queue<string>(rutas);
         while (pendientes.TryDequeue(out var ruta))
         {
-            if (!DependenciasPorVista.TryGetValue(ruta, out var dependencias)) continue;
+            var dependencias = DependenciasPorVista.GetValueOrDefault(ruta, [])
+                .Concat(rol == 2 ? DependenciasMedico.GetValueOrDefault(ruta, []) : []);
             foreach (var dependencia in dependencias.Select(Normalizar))
                 if (rutas.Add(dependencia)) pendientes.Enqueue(dependencia);
         }
@@ -127,7 +136,7 @@ public sealed class PermisosNavegacion(int rol, IEnumerable<MenuItemModel> menus
     }
 
     public static bool EsVistaAsignable(string ruta) => Normalizar(ruta) is not
-        ("seleccionar-contexto" or "superadministracion" or "administracion/superadministradores" or "administracion/usuarios-eforpets" or "administracion/consumo-ia" or "administracion/empresas" or "administracion/usuarios" or "administracion/roles" or
+        ("seleccionar-contexto" or "superadministracion" or "administracion/superadministradores" or "administracion/usuarios-eforpets" or "administracion/consumo-ia" or "administracion/feedback" or "administracion/soporte" or "soporte" or "administracion/empresas" or "administracion/usuarios" or "administracion/roles" or
          "administracion/roles-permisos" or "administracion/bitacora" or "administracion/catalogos-operativos" or "facturacion/productos");
 
     public static string Normalizar(string ruta)

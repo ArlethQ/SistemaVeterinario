@@ -291,10 +291,10 @@
             else
             {
                 ReiniciarFormulario();
-                var nhclInicial = Nhcl > 0 ? Nhcl : Session.NhclActivo ?? 0;
-                if (nhclInicial > 0)
+                // Desde el menú se abre sin paciente: no se hereda el último usado.
+                if (Nhcl > 0)
                 {
-                    var encontrados = await ConsultaService.BuscarPacientesParaApuntesAsync(nhclInicial.ToString(), "nhcl");
+                    var encontrados = await ConsultaService.BuscarPacientesParaApuntesAsync(Nhcl.ToString(), "nhcl");
                     var encontrado = encontrados.FirstOrDefault();
                     if (encontrado is not null) SeleccionarPaciente(encontrado);
                 }

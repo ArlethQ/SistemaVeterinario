@@ -707,21 +707,14 @@ else
     protected override async Task OnParametersSetAsync()
     {
         cargandoInicial = true;
+        // Desde el menú se abre sin paciente: solo se carga la orden que llega en la dirección o la que se elija.
+        if (IdOrden <= 0) LimpiarSeleccion();
         await Task.Yield();
 
         var cargarOrdenesPrimero = !ModoModal && IdOrden <= 0;
         if (cargarOrdenesPrimero)
         {
             ordenesActivas = await KardexService.ObtenerOrdenesHospitalizacionCirugiaAsync(modalidad: "CIRUGIA");
-            var ordenInicial = Session.OrdenActiva.HasValue
-                ? ordenesActivas.FirstOrDefault(x => x.IdOrdenAtencion == Session.OrdenActiva.Value)
-                : ordenesActivas.FirstOrDefault();
-
-            if (ordenInicial != null)
-            {
-                IdOrden = ordenInicial.IdOrdenAtencion;
-                Nhcl = ordenInicial.Nhcl;
-            }
         }
 
         if (IdOrden > 0)
@@ -751,6 +744,27 @@ else
         {
             await CargarPorInputAsync();
         }
+    }
+
+    private void LimpiarSeleccion()
+    {
+        ordenInput = nhclInput = 0;
+        paciente = null;
+        _cirugiasOrden = [];
+        _idCirugiaActiva = 0;
+        soloLectura = false;
+        mensajeAlerta = string.Empty;
+        signosRecuperacion = [];
+        postChecklist = new();
+        liquidosIngresados = [];
+        liquidosEliminados = [];
+        observacionesRecuperacion = [];
+        _inicioRecuperacion = _finRecuperacion = null;
+        _etapaOrdenActual = string.Empty;
+        _ingresoActual = new();
+        _jaulaActualId = null;
+        _jaulaActualTexto = string.Empty;
+        LimpiarSigno();
     }
 
     private async Task OnOrdenSelectChangedAsync(ChangeEventArgs e)
@@ -792,13 +806,6 @@ else
                 IdOrden = match.IdOrdenAtencion;
                 ordenInput = IdOrden;
             }
-        }
-        else if (ordenesActivas.Count > 0)
-        {
-            IdOrden = ordenesActivas[0].IdOrdenAtencion;
-            Nhcl = ordenesActivas[0].Nhcl;
-            ordenInput = IdOrden;
-            nhclInput = Nhcl;
         }
 
         if (IdOrden <= 0 && Nhcl <= 0) return;

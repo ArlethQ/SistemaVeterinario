@@ -1,0 +1,154 @@
+.epb {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: .45rem;
+    font-size: .84rem;
+    color: #1e293b;
+    min-width: 0;
+}
+
+.epb > button {
+    align-self: flex-start;
+}
+
+.epb-parte {
+    border-left: 3px solid #dbeafe;
+    padding-left: .75rem;
+}
+
+.epb-titulo {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: .15rem .6rem;
+}
+
+.epb-nombre {
+    font-weight: 700;
+    font-size: .9rem;
+    color: #0f172a;
+}
+
+.epb-parte > .epb-titulo > .epb-nombre {
+    font-size: .84rem;
+    color: #1e3a5f;
+}
+
+.epb-detalle {
+    color: #64748b;
+    font-size: .78rem;
+}
+
+.epb-estado {
+    margin-left: auto;
+    border-radius: 999px;
+    padding: .1rem .6rem;
+    font-size: .72rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.epb-ok { background: #dcfce7; color: #166534; }
+.epb-alerta { background: #fef3c7; color: #92400e; }
+.epb-grave { background: #fee2e2; color: #991b1b; }
+.epb-neutro { background: #e2e8f0; color: #334155; }
+
+.epb-texto {
+    margin: 0;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.epb-datos,
+.epb-mosaico {
+    display: grid;
+    margin: 0;
+}
+
+.epb-datos {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+    gap: .45rem 1rem;
+}
+
+.epb-mosaico {
+    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+    gap: .45rem;
+}
+
+.epb-mosaico > div {
+    background: #f8fafc;
+    border: 1px solid #dbe5f1;
+    border-radius: 8px;
+    padding: .35rem .6rem;
+}
+
+.epb-datos > .epb-largo {
+    grid-column: 1 / -1;
+}
+
+dt {
+    font-size: .72rem;
+    font-weight: 600;
+    color: #64748b;
+}
+
+dd {
+    margin: 0;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.epb-mosaico dd {
+    font-weight: 700;
+    color: #1d4ed8;
+}
+
+.epb-marco {
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+}
+
+.epb-tabla {
+    font-size: .79rem;
+}
+
+.epb-tabla th {
+    background: #eef4fb;
+    color: #1e3a5f;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.epb-tabla td {
+    white-space: pre-line;
+    min-width: 74px;
+}
+
+.epb-tabla tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.epb-matriz {
+    font-size: .72rem;
+    text-align: center;
+}
+
+.epb-matriz td {
+    min-width: 34px;
+}
+
+/* El parámetro queda a la vista al recorrer las 24 horas. */
+.epb-matriz th:first-child,
+.epb-matriz td:first-child {
+    position: sticky;
+    left: 0;
+    min-width: 150px;
+    text-align: left;
+    background: #f1f5f9;
+}
+
+.epb-aclaracion {
+    font-size: .76rem;
+    color: #64748b;
+}

@@ -1,0 +1,96 @@
+@* Muestra una parte de la epicrisis (una cirugía, los signos vitales, la receta...) y las que lleva dentro. *@
+
+@if (Bloque.Anexo)
+{
+    <div class="epb">
+        <button type="button" class="btn btn-sm btn-outline-primary" aria-expanded="@(_abierto ? "true" : "false")" @onclick="Alternar">
+            <i class="bi @(_abierto ? "bi-chevron-up" : "bi-chevron-down") me-1" aria-hidden="true"></i>@(_abierto ? "Ocultar" : "Ver") @(char.ToLower(Bloque.Titulo[0]) + Bloque.Titulo[1..])
+        </button>
+        @if (_abierto)
+        {
+            @Contenido
+        }
+    </div>
+}
+else
+{
+    <div class="epb @(Parte ? "epb-parte" : "")">
+        @if (Bloque.Titulo.Length > 0)
+        {
+            <div class="epb-titulo">
+                <span class="epb-nombre">@Bloque.Titulo</span>
+                @if (Bloque.Detalle.Length > 0)
+                {
+                    <span class="epb-detalle">@Bloque.Detalle</span>
+                }
+                @if (Bloque.Estado.Length > 0)
+                {
+                    <span class="epb-estado epb-@Bloque.Tono">@Bloque.Estado</span>
+                }
+            </div>
+        }
+        @Contenido
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public EpicrisisBloqueDto Bloque { get; set; } = default!;
+    /// <summary>Va dentro de otro bloque.</summary>
+    [Parameter] public bool Parte { get; set; }
+
+    private EpicrisisBloqueDto? _mostrado;
+    private bool _abierto, _cambio = true;
+
+    // Lo registrado no cambia mientras el médico escribe sus notas: así no se vuelve a dibujar todo en cada una.
+    protected override void OnParametersSet()
+    {
+        _cambio = !ReferenceEquals(_mostrado, Bloque);
+        _mostrado = Bloque;
+    }
+
+    protected override bool ShouldRender() => _cambio;
+
+    private void Alternar()
+    {
+        _abierto = !_abierto;
+        _cambio = true;
+    }
+
+    private RenderFragment Contenido => @<text>
+        @if (Bloque.Texto.Length > 0)
+        {
+            <p class="epb-texto">@Bloque.Texto</p>
+        }
+        @if (Bloque.Valores.Count > 0)
+        {
+            <dl class="@(Bloque.Mosaico ? "epb-mosaico" : "epb-datos")">
+                @foreach (var valor in Bloque.Valores)
+                {
+                    <div class="@(valor.Largo ? "epb-largo" : "")"><dt>@valor.Etiqueta</dt><dd>@valor.Texto</dd></div>
+                }
+            </dl>
+        }
+        @if (Bloque.Filas.Count > 0)
+        {
+            <div class="table-responsive epb-marco">
+                <table class="table table-sm mb-0 epb-tabla @(Bloque.EsMatriz ? "epb-matriz" : "")">
+                    <thead><tr>@foreach (var columna in Bloque.Columnas) { <th scope="col">@columna.Titulo</th> }</tr></thead>
+                    <tbody>
+                        @foreach (var fila in Bloque.Filas)
+                        {
+                            <tr>@foreach (var celda in fila) { <td>@celda</td> }</tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        @if (Bloque.Aclaracion.Length > 0)
+        {
+            <div class="epb-aclaracion">@Bloque.Aclaracion</div>
+        }
+        @foreach (var parte in Bloque.Partes)
+        {
+            <EpicrisisBloqueVista Bloque="parte" Parte="true" />
+        }
+    </text>;
+}

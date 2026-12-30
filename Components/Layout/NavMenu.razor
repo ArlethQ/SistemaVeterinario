@@ -5,6 +5,8 @@
 @inject DemoLayoutState DemoLayout
 @inject NavigationManager Navigation
 @inject Simetric.Services.EContax.EContaxConfigContribuyenteService ConfigContribuyente
+@inject ISoporteService SoporteService
+@inject SoporteHub SoporteHub
 @implements IDisposable
 
 <div class="nav-shell">
@@ -20,6 +22,10 @@
                     <NavLink class="menu-link" href="@destino.Ruta" Match="NavLinkMatch.All" title="@destino.Nombre">
                         <span class="menu-icon" aria-hidden="true"><i class="bi @destino.Icono"></i></span>
                         <span>@destino.Nombre</span>
+                        @if (destino.Ruta == "/administracion/soporte" && _soporteNoLeidos > 0)
+                        {
+                            <span class="badge rounded-pill bg-danger ms-auto">@(_soporteNoLeidos > 99 ? "99+" : _soporteNoLeidos.ToString())</span>
+                        }
                     </NavLink>
                 }
             }
@@ -731,6 +737,25 @@
                     </details>
                 }
             }
+            @if (!AislamientoDemo.Activo && ((Session.TipoUser == 1 && TienePermiso("soporte")) || TienePermiso("feedback")))
+            {
+                <span class="menu-section-label">@(Session.TipoUser == 1 && TienePermiso("soporte") ? "Soporte y Feedback" : "Feedback")</span>
+                @if (Session.TipoUser == 1 && TienePermiso("soporte"))
+                {
+                    <NavLink class="menu-link" href="@UrlMenu("soporte")">
+                        <MenuIcon Name="bi-headset" />
+                        <span>Soporte técnico</span>
+                        @if (_soporteNoLeidos > 0)
+                        {
+                            <span class="badge rounded-pill bg-danger ms-auto">@(_soporteNoLeidos > 99 ? "99+" : _soporteNoLeidos.ToString())</span>
+                        }
+                    </NavLink>
+                }
+                @if (TienePermiso("feedback"))
+                {
+                    <NavLink class="menu-link" href="@UrlMenu("feedback")"><MenuIcon Name="bi-chat-square-text" /><span>Feedback</span></NavLink>
+                }
+            }
             }
             }
         </nav>
@@ -749,11 +774,14 @@
         ("Consumo de IA", "/administracion/consumo-ia", "bi-cpu"),
         ("Superadministradores", "/administracion/superadministradores", "bi-people"),
         ("Usuarios e-ForPets", "/administracion/usuarios-eforpets", "bi-phone"),
+        ("Soporte técnico", "/administracion/soporte", "bi-headset"),
+        ("Feedback", "/administracion/feedback", "bi-chat-square-text"),
         ("Portal de hospitales", "/seleccionar-contexto", "bi-geo-alt")
     ];
 
     private List<MenuItemModel> _menusPersonalizados = [];
     private bool _moduloContableActivo = true;
+    private int _soporteNoLeidos;
 
     protected override void OnInitialized()
     {
@@ -764,6 +792,7 @@
         }
         Session.OnMenusActualizados += RecargarMenusPersonalizadosAsync;
         ConfigContribuyente.OnConfigChanged += OnConfigContribuyenteChanged;
+        SoporteHub.OnCambio += ManejarCambioSoporte;
     }
 
     private void ManejarCambioDemo() => _ = InvokeAsync(StateHasChanged);
@@ -780,6 +809,34 @@
     protected override async Task OnParametersSetAsync()
     {
         await CargarMenusPersonalizadosAsync();
+        await CargarSoporteNoLeidosAsync();
+    }
+
+    private void ManejarCambioSoporte(int? idEmpresa)
+    {
+        if (AislamientoDemo.Activo) return;
+        if (!EsSuperadministracion && idEmpresa.HasValue && Session.EmpresaId.HasValue && idEmpresa.Value != Session.EmpresaId.Value)
+            return;
+        _ = InvokeAsync(async () =>
+        {
+            await CargarSoporteNoLeidosAsync();
+            StateHasChanged();
+        });
+    }
+
+    private async Task CargarSoporteNoLeidosAsync()
+    {
+        if (AislamientoDemo.Activo || !Session.IsAuthenticated)
+        {
+            _soporteNoLeidos = 0;
+            return;
+        }
+        if (EsSuperadministracion && Session.EsSuperadministrador)
+            _soporteNoLeidos = await SoporteService.ContarNoLeidosSuperadminAsync();
+        else if (!EsSuperadministracion && Session.TipoUser == 1)
+            _soporteNoLeidos = await SoporteService.ContarNoLeidosClinicaAsync();
+        else
+            _soporteNoLeidos = 0;
     }
 
     private async Task RecargarMenusPersonalizadosAsync()
@@ -824,6 +881,7 @@
         DemoLayout.OnStateChanged -= ManejarCambioDemo;
         Session.OnMenusActualizados -= RecargarMenusPersonalizadosAsync;
         ConfigContribuyente.OnConfigChanged -= OnConfigContribuyenteChanged;
+        SoporteHub.OnCambio -= ManejarCambioSoporte;
     }
 
     private bool TienePadreVisible(MenuItemModel menu) =>
@@ -892,13 +950,27 @@
         }
         else if (TieneAccesoItemPersonalizado(item))
         {
+            var esSoporte = string.Equals(PermisosNavegacion.Normalizar(item.Url ?? ""), "soporte", StringComparison.OrdinalIgnoreCase);
             if (nivel == 0)
             {
-                <NavLink class="menu-link" href="@item.Url" Match="@ObtenerMatchMenu(item.Url)"><MenuIcon Name="@ObtenerIconoMenu(item)" /><span>@item.Descripcion</span></NavLink>
+                <NavLink class="menu-link" href="@item.Url" Match="@ObtenerMatchMenu(item.Url)">
+                    <MenuIcon Name="@ObtenerIconoMenu(item)" />
+                    <span>@item.Descripcion</span>
+                    @if (esSoporte && _soporteNoLeidos > 0)
+                    {
+                        <span class="badge rounded-pill bg-danger ms-auto">@(_soporteNoLeidos > 99 ? "99+" : _soporteNoLeidos.ToString())</span>
+                    }
+                </NavLink>
             }
             else
             {
-                <NavLink href="@item.Url" Match="@ObtenerMatchMenu(item.Url)">@item.Descripcion</NavLink>
+                <NavLink href="@item.Url" Match="@ObtenerMatchMenu(item.Url)">
+                    @item.Descripcion
+                    @if (esSoporte && _soporteNoLeidos > 0)
+                    {
+                        <span class="badge rounded-pill bg-danger ms-2">@(_soporteNoLeidos > 99 ? "99+" : _soporteNoLeidos.ToString())</span>
+                    }
+                </NavLink>
             }
         }
     };
@@ -934,6 +1006,8 @@
         if (url == "peluqueria/citas") return "bi-calendar2-week";
         if (url == "peluqueria/ordenes") return "bi-scissors";
         if (url.StartsWith("peluqueria") || desc.Contains("peluquer")) return "bi-scissors";
+        if (url == "soporte" || desc.Contains("soporte")) return "bi-headset";
+        if (url == "feedback" || desc.Contains("feedback")) return "bi-chat-square-text";
         if (url.StartsWith("suscripciones") || url.StartsWith("contabilidad") || url.StartsWith("facturacion") || url.StartsWith("compras") || url == "facturas" || desc.Contains("facturaci") || desc.Contains("contabilidad")) return "billing";
         if (url.StartsWith("admision/triaje") || desc.Contains("auxiliar")) return "kardex";
         if (url.StartsWith("admision") || desc.Contains("admisi")) return "admission";

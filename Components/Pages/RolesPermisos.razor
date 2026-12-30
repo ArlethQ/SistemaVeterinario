@@ -195,7 +195,7 @@
                              u.UserLogin.Contains(_filtro, StringComparison.OrdinalIgnoreCase));
 
     private IReadOnlyList<PermisosNavegacion.DependenciaVista> DependenciasActivas =>
-        PermisosNavegacion.ObtenerDependenciasSeleccionadas(MenusVisibles, _seleccionDirecta);
+        PermisosNavegacion.ObtenerDependenciasSeleccionadas(MenusVisibles, _seleccionDirecta, _tipoUser);
 
     private bool EsAdminIntocable => _usuarioActual is not null && _usuarioActual.UserLogin.Equals("admin", StringComparison.OrdinalIgnoreCase);
 
@@ -300,7 +300,7 @@
 
     private async Task<bool> ConfirmarDependenciasAsync(IEnumerable<int> principales)
     {
-        var dependencias = PermisosNavegacion.ObtenerDependenciasSeleccionadas(MenusVisibles, principales);
+        var dependencias = PermisosNavegacion.ObtenerDependenciasSeleccionadas(MenusVisibles, principales, _tipoUser);
         if (dependencias.Count == 0) return true;
 
         _confirmandoDependencias = true;
@@ -336,7 +336,7 @@
         }
     }
 
-    private void RecalcularSeleccion() => _seleccion = PermisosNavegacion.ExpandirSeleccion(_seleccionDirecta, MenusVisibles);
+    private void RecalcularSeleccion() => _seleccion = PermisosNavegacion.ExpandirSeleccion(_seleccionDirecta, MenusVisibles, _tipoUser);
 
     private void AlternarTodos()
     {

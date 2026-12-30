@@ -884,7 +884,7 @@
         {
             _ordenes = await KardexService.ObtenerOrdenesHospitalizacionCirugiaAsync(modalidad: "HOSPITALIZACION");
             if (IdOrden > 0)
-                await CargarAsync();
+                await AbrirPorDireccionAsync();
             _productos = (await Catalogo.ObtenerProductosTransfusionAsync())
                 .Concat(new[] { "Sangre entera", "Plasma", "Albúmina" }).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
@@ -893,6 +893,28 @@
             Error(ex);
         }
     }
+    private bool _abiertaPorDireccion;
+
+    private Task AbrirPorDireccionAsync()
+    {
+        _abiertaPorDireccion = true;
+        return CargarAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (IdOrden > 0)
+        {
+            if (_paciente?.OrdenAtencionId != IdOrden) await AbrirPorDireccionAsync();
+        }
+        else if (_abiertaPorDireccion)
+        {
+            // Se vino de una orden concreta y se volvió a entrar desde el menú: empieza sin paciente.
+            _abiertaPorDireccion = false;
+            await CargarAsync();
+        }
+    }
+
     private bool _mostrarSugerencias;
     private bool _soloLectura;
     private async Task BuscarAutoAsync(){ await BuscarAsync(); _mostrarSugerencias = !string.IsNullOrWhiteSpace(_filtro) && _ordenes.Count > 0; }

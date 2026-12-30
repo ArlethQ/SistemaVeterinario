@@ -1,17 +1,22 @@
+/* El botón flotante del asistente ocupa la esquina inferior: se deja libre para no tapar la última nota. */
+.ep {
+    display: flex;
+    flex-direction: column;
+    gap: .9rem;
+    padding-bottom: 72px;
+}
+
 .ep-cabecera {
     background: linear-gradient(135deg, #eff6ff 0%, #ffffff 70%);
     border: 1px solid #dbeafe;
     border-radius: 14px;
-    padding: 1.1rem 1.25rem;
-    box-shadow: 0 1px 3px rgba(15, 23, 42, .06);
+    padding: 1rem 1.25rem;
 }
 
 .ep-titulo {
     color: #1d4ed8;
     font-weight: 700;
-    font-size: .8rem;
-    letter-spacing: .04em;
-    text-transform: uppercase;
+    font-size: .85rem;
 }
 
 .ep-paciente {
@@ -23,7 +28,6 @@
 }
 
 .ep-chip {
-    display: inline-block;
     background: #fff;
     border: 1px solid #cbd5e1;
     border-radius: 999px;
@@ -42,59 +46,140 @@
     background: #fff;
     border: 1px solid #e2e8f0;
     border-radius: 10px;
-    padding: .5rem .75rem;
+    padding: .45rem .75rem;
 }
 
 .ep-indicadores span {
     display: block;
-    font-size: .7rem;
+    font-size: .72rem;
     color: #64748b;
-    text-transform: uppercase;
-    letter-spacing: .03em;
 }
 
 .ep-indicadores strong {
-    font-size: .95rem;
+    font-size: .92rem;
     color: #0f172a;
 }
 
-.ep-aviso {
+.ep-barra {
+    position: sticky;
+    top: var(--ep-tope, 0px);
+    z-index: 4;
+    background: #fff;
+    border: 1px solid #dbe5f1;
+    border-radius: 12px;
+    box-shadow: 0 6px 16px -8px rgba(15, 23, 42, .25);
+    padding: .55rem .75rem;
+}
+
+.ep-acciones {
     display: flex;
-    gap: .6rem;
-    align-items: flex-start;
-    background: #f8fafc;
-    border: 1px dashed #94a3b8;
-    border-radius: 10px;
-    padding: .6rem .85rem;
-    font-size: .82rem;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+}
+
+.ep-estado {
+    margin-right: auto;
+    font-size: .8rem;
+    color: #64748b;
+}
+
+.ep-pendiente {
+    color: #92400e;
+    font-weight: 600;
+}
+
+.ep-anexos {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    font-size: .8rem;
     color: #334155;
 }
 
-.ep-aviso > i {
+.ep-anexos input {
+    margin: 0;
+}
+
+.ep-indice {
+    display: flex;
+    gap: .3rem;
+    margin-top: .5rem;
+    overflow-x: auto;
+}
+
+.ep-indice button {
+    border: 0;
+    border-radius: 999px;
+    background: #eef4fb;
+    color: #1e3a5f;
+    font-size: .76rem;
+    padding: .2rem .65rem;
+    white-space: nowrap;
+}
+
+.ep-indice button:hover,
+.ep-indice button:focus-visible {
+    background: #1d4ed8;
+    color: #fff;
+}
+
+.ep-indice .ep-vacio {
+    background: transparent;
     color: #64748b;
-    margin-top: .1rem;
+}
+
+.ep-mensaje {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+    margin: .5rem 0 0;
+    padding: .3rem .6rem;
+}
+
+.ep-mensaje button {
+    flex-shrink: 0;
+    font-size: .6rem;
+}
+
+.ep-aviso {
+    margin: 0;
+    font-size: .8rem;
+    color: #64748b;
 }
 
 .ep-seccion {
+    position: relative;
     background: #fff;
     border: 1px solid #e2e8f0;
     border-radius: 12px;
     padding: .9rem 1rem;
-    box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
     display: flex;
     flex-direction: column;
+    gap: .9rem;
+    min-width: 0;
 }
 
-.ep-seccion textarea {
-    resize: vertical;
+/* Destino del índice: queda más arriba que el apartado para que la barra fija no lo tape. */
+.ep-ancla {
+    position: absolute;
+    top: -96px;
+    outline: 0;
+}
+
+/* Con un aviso la barra es más alta. */
+.ep:has(.ep-mensaje) .ep-ancla {
+    top: -150px;
 }
 
 .ep-seccion-titulo {
-    font-weight: 700;
-    color: #0f172a;
-    font-size: .95rem;
     display: flex;
     align-items: center;
+    margin: 0;
+    font-weight: 700;
+    color: #0f172a;
+    font-size: 1rem;
 }
 
 .ep-numero {
@@ -106,56 +191,17 @@
     border-radius: 50%;
     background: #dbeafe;
     color: #1d4ed8;
-    font-size: .75rem;
+    font-size: .78rem;
     margin-right: .5rem;
 }
 
-.ep-registrado {
-    background: #f1f5f9;
-    border: 1px solid #e2e8f0;
-    border-left: 3px solid #94a3b8;
-    border-radius: 8px;
-    padding: .55rem .75rem;
-    font-size: .82rem;
-    max-height: 260px;
-    overflow-y: auto;
-    user-select: text;
+.ep-nota {
+    border-top: 1px dashed #cbd5e1;
+    padding-top: .7rem;
 }
 
-.ep-registrado-etiqueta {
-    font-size: .68rem;
-    text-transform: uppercase;
-    letter-spacing: .04em;
-    color: #64748b;
-    font-weight: 600;
-    margin-bottom: .35rem;
-}
-
-.ep-lista {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-}
-
-.ep-lista li {
-    padding: .3rem 0;
-    border-bottom: 1px solid #e2e8f0;
-    color: #1e293b;
-}
-
-.ep-lista li:last-child {
-    border-bottom: 0;
-}
-
-.ep-fuente {
-    display: block;
-    font-size: .7rem;
-    font-weight: 600;
-    color: #475569;
-}
-
-.ep-texto {
-    white-space: pre-line;
+.ep-nota textarea {
+    resize: vertical;
 }
 
 .ep-condicion-ok {
@@ -173,18 +219,9 @@
     background-color: #fef2f2;
 }
 
-.ep-acciones {
-    position: sticky;
-    bottom: 0;
-    z-index: 5;
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
-    gap: .75rem;
-    background: rgba(255, 255, 255, .96);
-    border: 1px solid #e2e8f0;
-    border-radius: 12px;
-    padding: .65rem 1rem;
-    box-shadow: 0 -2px 10px rgba(15, 23, 42, .06);
+/* En el celular la barra ocuparía un cuarto de la pantalla: quedan los botones y el índice. */
+@media (max-width: 800px) {
+    .ep-estado:not(.ep-pendiente) {
+        display: none;
+    }
 }

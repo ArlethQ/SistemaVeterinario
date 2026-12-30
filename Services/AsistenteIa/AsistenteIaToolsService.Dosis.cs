@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace HosvetKardex.Web.Services.AsistenteIa;
 
-// Dosis de medicamentos: solo las que aprobó un veterinario, ya calculadas para el peso.
+// Dosis de medicamentos: solo las de la tabla, ya calculadas para el peso.
 public sealed partial class AsistenteIaToolsService
 {
     internal const string ConsultarDosis = "consultar_dosis";
@@ -11,7 +11,7 @@ public sealed partial class AsistenteIaToolsService
     private static OpenAiToolDefinition ToolDosis => new()
     {
         Name = ConsultarDosis,
-        Description = "Dosis de medicamentos para perros y gatos aprobadas por un veterinario, ya calculadas para el peso. Es la ÚNICA fuente permitida: llámala SIEMPRE antes de escribir una dosis, aunque creas saberla o ya se haya dicho en la conversación.",
+        Description = "Dosis de medicamentos para perros y gatos, de Plumb 2010 y fichas oficiales, ya calculadas para el peso. Es la ÚNICA fuente permitida: llámala SIEMPRE antes de escribir una dosis, aunque creas saberla o ya se haya dicho en la conversación.",
         ParametersSchema = OpenAiClientService.ParseSchema("""
             {
               "type": "object",
@@ -38,7 +38,7 @@ public sealed partial class AsistenteIaToolsService
         if (especie == "otra")
             return new ResultadoEjecucionToolIa(JsonSerializer.Serialize(new
             {
-                sinDosisAprobada = "Solo hay dosis aprobadas para perros y gatos.",
+                sinDosisRegistrada = "Solo hay dosis registradas para perros y gatos.",
                 instruccion = "Dilo en una frase y no des ninguna cifra."
             }, JsonOptions), []);
         var codigoEspecie = especie switch { "perro" => "CAN", "gato" => "FEL", _ => null };
@@ -53,8 +53,8 @@ public sealed partial class AsistenteIaToolsService
             var nombrados = DosisMedicamentosService.Nombrados(pedido, dosis).Select(n => n.Farmaco).ToList();
             if (nombrados.Count == 0)
             {
-                var parecidos = DosisMedicamentosService.Parecidos(pedido, dosis.Where(d => d.Aprobada));
-                avisos.Add($"No hay una dosis aprobada de {pedido}." + (parecidos.Count > 0 ? $" Sí de {string.Join(", ", parecidos)}: no es lo mismo, pregunta si es ese." : string.Empty));
+                var parecidos = DosisMedicamentosService.Parecidos(pedido, dosis);
+                avisos.Add($"No hay una dosis registrada de {pedido}." + (parecidos.Count > 0 ? $" Sí de {string.Join(", ", parecidos)}: no es lo mismo, pregunta si es ese." : string.Empty));
             }
             foreach (var farmaco in nombrados)
             {
@@ -70,7 +70,7 @@ public sealed partial class AsistenteIaToolsService
             instruccion.Add("Copia estas cifras tal cual, sin redondearlas ni calcular otras, cada una con su unidad, su vía y su frecuencia. No añadas una duración que no esté. Da solo las que sirven para el caso y di para qué es cada una.");
         if (consultadas.Count > 0 && codigoEspecie is null) instruccion.Add("No se sabe la especie: pregúntala.");
         if (peso is null && consultadas.Exists(c => c.Dosis.Unidad.Contains("/kg", StringComparison.Ordinal))) instruccion.Add("Falta el peso: da la dosis por kg y pídelo en una frase.");
-        if (avisos.Count > 0) instruccion.Add("De lo que está en `sinDosisAprobada`, dilo y no des ninguna cifra, ni aproximada.");
+        if (avisos.Count > 0) instruccion.Add("De lo que está en `sinDosisRegistrada`, dilo y no des ninguna cifra, ni aproximada.");
         return new ResultadoEjecucionToolIa(JsonSerializer.Serialize(new
         {
             dosis = consultadas.Select(c => new
@@ -79,9 +79,9 @@ public sealed partial class AsistenteIaToolsService
                 especie = DosisMedicamentosService.NombreEspecie(c.Dosis.Especie),
                 paraQue = c.Dosis.Indicacion,
                 dosis = c.Texto,
-                fuente = c.Dosis.Fuente
+                fuente = c.Dosis.FuenteGeneral
             }),
-            sinDosisAprobada = avisos.Count > 0 ? avisos : null,
+            sinDosisRegistrada = avisos.Count > 0 ? avisos : null,
             instruccion = string.Join(' ', instruccion)
         }, JsonExpediente), [], Dosis: consultadas);
     }

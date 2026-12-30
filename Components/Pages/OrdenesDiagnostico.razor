@@ -22,7 +22,7 @@
             }
             else
             {
-                <NavLink class="nav-link" href="diagnostico/laboratorio">
+                <NavLink class="nav-link" href="@($"diagnostico/laboratorio{SufijoOrden}")">
                     <i class="bi bi-eyedropper me-1" aria-hidden="true"></i>Laboratorio
                 </NavLink>
             }
@@ -38,7 +38,7 @@
             }
             else
             {
-                <NavLink class="nav-link" href="diagnostico/imagenologia">
+                <NavLink class="nav-link" href="@($"diagnostico/imagenologia{SufijoOrden}")">
                     <i class="bi bi-lungs me-1" aria-hidden="true"></i>Rayos X / Ecografía
                 </NavLink>
             }
@@ -63,6 +63,8 @@
     [Parameter] public bool ModoModal { get; set; }
 
     private bool _imagenologiaModal;
+    // Al pasar de una pestaña a la otra se sigue con la misma orden.
+    private string SufijoOrden => IdOrden > 0 ? $"/{IdOrden}/{Nhcl}" : string.Empty;
     private bool EsImagenologia => ModoModal
         ? Permisos.Permite("diagnostico/imagenologia") &&
           (_imagenologiaModal || !Permisos.Permite("diagnostico/laboratorio"))

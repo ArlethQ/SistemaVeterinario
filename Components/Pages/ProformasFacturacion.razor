@@ -478,11 +478,18 @@
             }
             _ordenesProforma = _ordenesProforma.OrderByDescending(x => x.IdOrden).ToList();
 
-            var idActivo = idSolicitado ?? _ordenesProforma.FirstOrDefault()?.IdOrden;
+            // No se elige ninguna por su cuenta: solo la pedida en la dirección o la que ya estaba abierta.
+            var idActivo = idSolicitado
+                ?? (_ordenesProforma.Any(x => x.IdOrden == _idOrdenSeleccionada) ? _idOrdenSeleccionada : null);
             if (idActivo.HasValue)
+            {
                 await SeleccionarOrdenProforma(idActivo.Value);
+            }
             else
+            {
+                _idOrdenSeleccionada = null;
                 _proformaActual = null;
+            }
         }
         catch (Exception ex)
         {

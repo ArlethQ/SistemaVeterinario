@@ -4,7 +4,7 @@ public static class AccesoPlanVeterinaria
 {
     private static readonly HashSet<string> Basicas = new(StringComparer.OrdinalIgnoreCase)
     {
-        "dashboard","mi-perfil","suscripciones","admision/clientes-pacientes","admision/ordenes","admision/citas",
+        "dashboard","mi-perfil","suscripciones","feedback","soporte","admision/clientes-pacientes","admision/ordenes","admision/citas",
         "gestion/recordatorios","consulta/fichamedica","consulta/historial","consulta/historial/apuntes",
         "consulta/recetario","consulta/recetario/sin-orden","consulta/imprimir-fichas","reportes/imprimir-fichas",
         "administracion/catalogos","administracion/diagnosticos","administracion/productos","administracion/servicios","facturacion/productos",
@@ -28,7 +28,7 @@ public static class AccesoPlanVeterinaria
     private static readonly HashSet<string> Clinica = new(StringComparer.OrdinalIgnoreCase)
     {
         "kardex/ordenes","kardex/signos","kardex/enfermeria","consulta/evoluciones","consulta/autorizaciones",
-        "hospitalizacion/ficha","hospitalizacion/calculadora-infusiones","quirofano/pausa-seguridad",
+        "hospitalizacion/ficha","hospitalizacion/epicrisis","hospitalizacion/calculadora-infusiones","quirofano/pausa-seguridad",
         "quirofano/monitorizacion-anestesia","quirofano/protocolo","quirofano/recuperacion","programacion/jaulas",
         "administracion/catalogos-operativos"
     };

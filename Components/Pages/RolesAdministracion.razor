@@ -277,7 +277,7 @@
             .ThenBy(r => r.Id);
 
     private IReadOnlyList<PermisosNavegacion.DependenciaVista> DependenciasActivas =>
-        PermisosNavegacion.ObtenerDependenciasSeleccionadas(MenusVisibles, _seleccionRolDirecta);
+        PermisosNavegacion.ObtenerDependenciasSeleccionadas(MenusVisibles, _seleccionRolDirecta, _edit.Id);
 
     protected override async Task OnInitializedAsync()
     {
@@ -320,6 +320,12 @@
         _edit = new RolUsuarioModel();
         _seleccionRolDirecta.Clear();
         _seleccionRol.Clear();
+        var menuFeedback = MenusVisibles.FirstOrDefault(m => PermisosNavegacion.Normalizar(m.Url ?? "") == "feedback");
+        if (menuFeedback is not null)
+        {
+            _seleccionRolDirecta.Add(menuFeedback.Id);
+            RecalcularSeleccionRol();
+        }
         _confirmandoEliminar = false;
         _mensaje = "";
         return Task.CompletedTask;
@@ -367,7 +373,7 @@
 
     private async Task<bool> ConfirmarDependenciasAsync(IEnumerable<int> principales)
     {
-        var dependencias = PermisosNavegacion.ObtenerDependenciasSeleccionadas(MenusVisibles, principales);
+        var dependencias = PermisosNavegacion.ObtenerDependenciasSeleccionadas(MenusVisibles, principales, _edit.Id);
         if (dependencias.Count == 0) return true;
 
         _confirmandoDependencias = true;
@@ -403,7 +409,7 @@
         }
     }
 
-    private void RecalcularSeleccionRol() => _seleccionRol = PermisosNavegacion.ExpandirSeleccion(_seleccionRolDirecta, MenusVisibles);
+    private void RecalcularSeleccionRol() => _seleccionRol = PermisosNavegacion.ExpandirSeleccion(_seleccionRolDirecta, MenusVisibles, _edit.Id);
 
     private void AlternarTodos()
     {

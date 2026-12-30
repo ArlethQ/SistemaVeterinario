@@ -1,0 +1,1894 @@
+@page "/soporte"
+@using Microsoft.AspNetCore.Components.Forms
+@inject ISoporteService SoporteService
+@inject SoporteHub SoporteHub
+@inject SessionStateService Session
+@inject DemoAislamiento AislamientoDemo
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@implements IDisposable
+
+<PageTitle>Soporte técnico | e-ForVets</PageTitle>
+
+<style>
+    .cli-sup-page {
+        padding: 0.45rem 0.65rem 0.55rem;
+    }
+    .cli-sup-topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        flex-wrap: wrap;
+        padding: 0.48rem 0.8rem;
+        margin-bottom: 0.48rem;
+        background: #ffffff;
+        border: 1px solid #dbe4ee;
+        border-radius: 10px;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    }
+    .cli-sup-topbar-icon {
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+        background: #0d5c9f;
+        color: #ffffff;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.95rem;
+        flex: 0 0 auto;
+    }
+    .cli-sup-topbar h1 {
+        font-size: 0.98rem;
+        font-weight: 700;
+        color: #0f2f4f;
+        margin: 0;
+        line-height: 1.15;
+    }
+    .cli-sup-topbar-ctx {
+        font-size: 0.72rem;
+        color: #64748b;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.35rem;
+        line-height: 1.15;
+    }
+    .cli-sup-tabs {
+        display: inline-flex;
+        background: #f1f5f9;
+        border: 1px solid #dbe4ee;
+        border-radius: 8px;
+        padding: 2px;
+        gap: 2px;
+    }
+    .cli-sup-tab {
+        border: 0;
+        background: transparent;
+        color: #475569;
+        font-size: 0.75rem;
+        font-weight: 600;
+        padding: 0.25rem 0.68rem;
+        border-radius: 6px;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3rem;
+        cursor: pointer;
+        transition: all 0.12s ease;
+    }
+    .cli-sup-tab:hover {
+        color: #0f2f4f;
+    }
+    .cli-sup-tab.active {
+        background: #ffffff;
+        color: #0d5c9f;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+    }
+    .cli-sup-topbar .btn-primary {
+        font-size: 0.75rem;
+        padding: 0.3rem 0.75rem;
+        font-weight: 600;
+    }
+
+    /* Franja horizontal de canales de soporte */
+    .cli-sup-channels {
+        display: grid;
+        grid-template-columns: minmax(250px, 1.35fr) minmax(240px, 1.15fr) minmax(210px, 0.9fr);
+        gap: 0.55rem;
+        margin-bottom: 0.52rem;
+    }
+    .cli-sup-wa-card {
+        width: 100%;
+        border: 0;
+        border-radius: 10px;
+        padding: 0.55rem 0.85rem;
+        background: linear-gradient(135deg, #16a34a 0%, #128c7e 100%);
+        color: #ffffff;
+        display: flex;
+        align-items: center;
+        gap: 0.65rem;
+        text-align: left;
+        line-height: 1.2;
+        box-shadow: 0 3px 10px rgba(22, 163, 74, 0.18);
+        cursor: pointer;
+        transition: filter 0.12s ease, transform 0.12s ease;
+    }
+    .cli-sup-wa-card:hover,
+    .cli-sup-wa-card:focus {
+        filter: brightness(0.96);
+        color: #ffffff;
+        transform: translateY(-1px);
+    }
+    .cli-sup-wa-card .wa-ico {
+        width: 34px;
+        height: 34px;
+        border-radius: 9px;
+        background: rgba(255, 255, 255, 0.18);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.15rem;
+        flex: 0 0 auto;
+    }
+    .cli-sup-ch-card {
+        background: #ffffff;
+        border: 1px solid #dbe4ee;
+        border-radius: 10px;
+        padding: 0.5rem 0.8rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.6rem;
+        min-width: 0;
+    }
+    .cli-sup-ch-label {
+        font-size: 0.68rem;
+        color: #64748b;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        gap: 0.3rem;
+        margin-bottom: 1px;
+    }
+    .cli-sup-ch-val {
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: #0f2f4f;
+    }
+
+    /* Vista split-pane estilo WhatsApp Web */
+    .cli-sup-shell {
+        display: flex;
+        height: calc(100vh - 205px);
+        min-height: 490px;
+        background: #ffffff;
+        border: 1px solid #dbe4ee;
+        border-radius: 12px;
+        overflow: hidden;
+        box-shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
+        font-size: 0.8rem;
+    }
+    .cli-sup-list-pane {
+        width: 325px;
+        min-width: 280px;
+        max-width: 345px;
+        border-right: 1px solid #dbe4ee;
+        display: flex;
+        flex-direction: column;
+        background: #ffffff;
+        flex: 0 0 auto;
+    }
+    .cli-sup-list-top {
+        padding: 0.58rem 0.65rem;
+        border-bottom: 1px solid #e2e8f0;
+        background: #f8fafc;
+        display: flex;
+        flex-direction: column;
+        gap: 0.4rem;
+    }
+    .cli-sup-list-top .form-control,
+    .cli-sup-list-top .input-group-text,
+    .cli-sup-list-top .btn {
+        font-size: 0.75rem;
+        padding-top: 0.24rem;
+        padding-bottom: 0.24rem;
+    }
+    .cli-sup-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem;
+    }
+    .cli-sup-pill {
+        border: 1px solid #cbd5e1;
+        background: #ffffff;
+        color: #334155;
+        font-size: 0.69rem;
+        font-weight: 600;
+        padding: 0.16rem 0.52rem;
+        border-radius: 999px;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        cursor: pointer;
+        transition: all 0.12s ease;
+    }
+    .cli-sup-pill:hover {
+        background: #f1f5f9;
+    }
+    .cli-sup-pill.active {
+        background: #0d5c9f;
+        border-color: #0d5c9f;
+        color: #ffffff;
+    }
+    .cli-sup-list-scroll {
+        flex: 1 1 auto;
+        overflow-y: auto;
+    }
+    .cli-sup-item {
+        width: 100%;
+        border: 0;
+        border-bottom: 1px solid #edf2f7;
+        border-left: 3px solid transparent;
+        background: #ffffff;
+        padding: 0.55rem 0.7rem;
+        text-align: left;
+        display: flex;
+        align-items: flex-start;
+        gap: 0.55rem;
+        cursor: pointer;
+        line-height: 1.25;
+        transition: background 0.12s ease;
+    }
+    .cli-sup-item:hover {
+        background: #f8fafc;
+    }
+    .cli-sup-item.is-selected {
+        background: #eff6ff;
+        border-left-color: #0d6efd;
+    }
+    .cli-sup-item.is-unread:not(.is-closed) {
+        background: #f0f9ff;
+    }
+    .cli-sup-item.is-closed {
+        background: #f1f5f9;
+        color: #64748b;
+        opacity: 0.74;
+    }
+    .cli-sup-item.is-closed:hover {
+        background: #e2e8f0;
+        opacity: 0.88;
+    }
+    .cli-sup-item.is-closed.is-selected {
+        background: #e2e8f0;
+        border-left-color: #64748b;
+        opacity: 0.95;
+    }
+    .cli-sup-avatar {
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.7rem;
+        font-weight: 700;
+        flex: 0 0 auto;
+        color: #ffffff;
+        background: #0d5c9f;
+        margin-top: 2px;
+    }
+    .cli-sup-avatar.is-urgent {
+        background: #dc2626;
+    }
+    .cli-sup-avatar.is-closed {
+        background: #94a3b8;
+    }
+    .cli-sup-item .badge {
+        font-size: 0.61rem;
+        padding: 0.2em 0.48em;
+    }
+
+    /* Panel derecho de chat */
+    .cli-sup-chat-pane {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        background: #eef3f8;
+    }
+    .cli-sup-empty {
+        flex: 1 1 auto;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 1.5rem;
+        color: #475569;
+    }
+    .cli-sup-empty-card {
+        background: #ffffff;
+        border: 1px solid #dbe4ee;
+        border-radius: 14px;
+        padding: 1.6rem 1.8rem;
+        max-width: 440px;
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+    }
+    .cli-chat-header {
+        flex: 0 0 auto;
+        background: #ffffff;
+        border-bottom: 1px solid #dbe4ee;
+        padding: 0.55rem 0.9rem;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+    }
+    .cli-chat-header h2 {
+        font-size: 0.9rem;
+        line-height: 1.2;
+        margin: 0;
+    }
+    .cli-chat-header .badge {
+        font-size: 0.63rem;
+        padding: 0.22em 0.5em;
+    }
+    .cli-chat-canvas {
+        flex: 1 1 auto;
+        overflow-y: auto;
+        padding: 0.75rem 1rem;
+        background-color: #eef3f8;
+        background-image: radial-gradient(rgba(15, 23, 42, 0.045) 1px, transparent 1px);
+        background-size: 16px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+    }
+    .cli-chat-day {
+        align-self: center;
+        background: rgba(255, 255, 255, 0.92);
+        color: #64748b;
+        font-size: 0.66rem;
+        font-weight: 600;
+        padding: 0.14rem 0.65rem;
+        border-radius: 999px;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+        margin: 0.15rem 0;
+    }
+    .cli-chat-row {
+        display: flex;
+        align-items: flex-end;
+        gap: 0.4rem;
+    }
+    .cli-chat-row.is-mine {
+        justify-content: flex-end;
+    }
+    .cli-chat-avatar {
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.64rem;
+        font-weight: 700;
+        flex: 0 0 auto;
+        background: #0d5c9f;
+        color: #fff;
+    }
+    .cli-chat-avatar.is-support {
+        background: #0f766e;
+    }
+    .cli-chat-bubble {
+        max-width: 78%;
+        padding: 0.48rem 0.75rem;
+        border-radius: 14px 14px 14px 4px;
+        background: #ffffff;
+        color: #1e293b;
+        font-size: 0.82rem;
+        line-height: 1.35;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+        border: 1px solid rgba(15, 23, 42, 0.06);
+    }
+    .cli-chat-bubble .btn {
+        font-size: 0.72rem;
+    }
+    .cli-chat-row.is-mine .cli-chat-bubble {
+        border-radius: 14px 14px 4px 14px;
+        background: linear-gradient(135deg, #0d6efd 0%, #0b5ed7 100%);
+        color: #ffffff;
+        border: 0;
+    }
+    .cli-chat-meta {
+        font-size: 0.67rem;
+        font-weight: 600;
+        margin-bottom: 0.14rem;
+        opacity: 0.85;
+    }
+    .cli-chat-time {
+        font-size: 0.63rem;
+        text-align: right;
+        margin-top: 0.18rem;
+        opacity: 0.72;
+    }
+    .cli-chat-composer {
+        flex: 0 0 auto;
+        background: #ffffff;
+        border-top: 1px solid #dbe4ee;
+        padding: 0.5rem 0.85rem;
+    }
+    .cli-chat-composer textarea {
+        font-size: 0.82rem;
+        min-height: 36px;
+        padding: 0.4rem 0.7rem;
+    }
+    .cli-chat-clip {
+        width: 34px;
+        height: 34px;
+        border-radius: 50%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid #cbd5e1;
+        background: #f8fafc;
+        color: #475569;
+        cursor: pointer;
+        flex: 0 0 auto;
+        margin: 0;
+    }
+    .cli-chat-clip:hover {
+        background: #e2e8f0;
+        color: #0f172a;
+    }
+    .cli-chat-send {
+        height: 34px;
+        padding: 0 0.85rem;
+        border-radius: 999px;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3rem;
+        font-size: 0.76rem;
+        flex: 0 0 auto;
+    }
+
+    /* FAQ compacta */
+    .cli-faq-card {
+        background: #ffffff;
+        border: 1px solid #dbe4ee;
+        border-radius: 12px;
+        box-shadow: 0 6px 20px rgba(15, 23, 42, 0.05);
+        font-size: 0.82rem;
+    }
+    .cli-faq-btn {
+        font-size: 0.82rem;
+        padding: 0.65rem 0.9rem;
+    }
+
+    /* Modal teléfono de WhatsApp (derecha con blur) */
+    .soporte-wa-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(15, 23, 42, 0.22);
+        backdrop-filter: blur(5px);
+        -webkit-backdrop-filter: blur(5px);
+        z-index: 1090;
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        padding: 1.5rem 2.25rem;
+    }
+    .soporte-wa-phone {
+        width: min(410px, calc(100vw - 2rem));
+        height: min(720px, calc(100vh - 3rem));
+        background: #efeae2;
+        border-radius: 22px;
+        box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        border: 0;
+        position: relative;
+    }
+    .soporte-wa-phone-header {
+        background: linear-gradient(135deg, #128c7e 0%, #0f766e 100%);
+        color: #fff;
+        padding: 0.85rem 1rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        flex: 0 0 auto;
+    }
+    .soporte-wa-phone-avatar {
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.18);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.2rem;
+        flex: 0 0 auto;
+    }
+    .soporte-wa-phone-body {
+        flex: 1 1 auto;
+        overflow-y: auto;
+        padding: 0.85rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        background-color: #efeae2;
+        background-image: radial-gradient(rgba(15, 23, 42, 0.04) 1px, transparent 1px);
+        background-size: 16px 16px;
+    }
+    .soporte-wa-day-pill {
+        align-self: center;
+        background: rgba(255, 255, 255, 0.88);
+        color: #475569;
+        font-size: 0.7rem;
+        font-weight: 600;
+        padding: 0.16rem 0.7rem;
+        border-radius: 999px;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+    }
+    .soporte-wa-option-card {
+        background: #fff;
+        border-radius: 12px;
+        padding: 0.7rem;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+        display: flex;
+        flex-direction: column;
+        gap: 0.4rem;
+    }
+    .soporte-wa-quick-btn {
+        border: 1px solid #bbf7d0;
+        background: #f0fdf4;
+        color: #166534;
+        border-radius: 9px;
+        padding: 0.45rem 0.7rem;
+        font-size: 0.78rem;
+        font-weight: 600;
+        text-align: left;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.45rem;
+        cursor: pointer;
+        transition: background 0.12s ease;
+    }
+    .soporte-wa-quick-btn:hover {
+        background: #dcfce7;
+    }
+    .soporte-wa-area-btn {
+        border: 0;
+        border-radius: 9px;
+        padding: 0.55rem 0.8rem;
+        background: #0d5c9f;
+        color: #fff;
+        font-weight: 600;
+        font-size: 0.82rem;
+        text-align: left;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        transition: filter 0.12s ease;
+    }
+    .soporte-wa-area-btn:hover {
+        filter: brightness(1.08);
+    }
+    .soporte-wa-area-btn.is-secondary {
+        background: #bae6fd;
+        color: #0c4a6e;
+    }
+    .soporte-wa-send-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.45rem;
+        width: 100%;
+        padding: 0.55rem 1rem;
+        border: 0;
+        border-radius: 0.55rem;
+        background: #16a34a;
+        color: #fff;
+        font-size: 0.85rem;
+        font-weight: 600;
+        text-decoration: none;
+    }
+    .soporte-wa-send-btn:hover,
+    .soporte-wa-send-btn:focus {
+        background: #15803d;
+        color: #fff;
+    }
+    .soporte-wa-phone-footer {
+        background: #f8fafc;
+        border-top: 1px solid #e2e8f0;
+        padding: 0.55rem 1rem;
+        display: flex;
+        justify-content: flex-end;
+        flex: 0 0 auto;
+    }
+
+    @@media (max-width: 991.98px) {
+        .cli-sup-channels {
+            grid-template-columns: 1fr;
+        }
+        .cli-sup-shell {
+            flex-direction: column;
+            height: auto;
+        }
+        .cli-sup-list-pane {
+            width: 100%;
+            max-width: none;
+            max-height: 300px;
+            border-right: 0;
+            border-bottom: 1px solid #dbe4ee;
+        }
+        .cli-sup-chat-pane {
+            min-height: 460px;
+        }
+    }
+    @@media (max-width: 640px) {
+        .soporte-wa-backdrop {
+            justify-content: center;
+            padding: 0.75rem;
+        }
+    }
+</style>
+
+@if (_autorizado)
+{
+    var noLeidosMios = _tickets.Count(t => t.EsCreadorActual && t.SinLeerCliente);
+    <div class="container-fluid cli-sup-page consulta-clinica">
+        @* Cabecera compacta *@
+        <header class="cli-sup-topbar">
+            <div class="d-flex align-items-center gap-2 min-width-0">
+                <span class="cli-sup-topbar-icon" aria-hidden="true"><i class="bi bi-headset"></i></span>
+                <div class="min-width-0">
+                    <h1>Soporte técnico</h1>
+                    @if (_contexto is not null)
+                    {
+                        <div class="cli-sup-topbar-ctx">
+                            <span class="fw-semibold text-primary">@_contexto.NombreEmpresa</span>
+                            <span>·</span>
+                            <span>@_contexto.NombreSucursal</span>
+                            @if (!string.IsNullOrWhiteSpace(_contexto.PlanEmpresa))
+                            {
+                                <span class="badge bg-primary-subtle text-primary-emphasis text-uppercase" style="font-size: 0.6rem;">Plan @_contexto.PlanEmpresa</span>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <div class="d-flex flex-wrap align-items-center gap-2 flex-shrink-0">
+                <div class="cli-sup-tabs" role="tablist">
+                    <button type="button" class="cli-sup-tab @(_tab == "TICKETS" ? "active" : "")" @onclick='() => _tab = "TICKETS"'>
+                        <i class="bi bi-chat-left-text" aria-hidden="true"></i>
+                        <span>Tickets</span>
+                        <span class="badge rounded-pill bg-primary-subtle text-primary-emphasis" style="font-size: 0.6rem;">@_tickets.Count</span>
+                        @if (noLeidosMios > 0)
+                        {
+                            <span class="badge rounded-pill bg-danger text-white" style="font-size: 0.6rem;">@noLeidosMios</span>
+                        }
+                    </button>
+                    <button type="button" class="cli-sup-tab @(_tab == "FAQ" ? "active" : "")" @onclick='() => _tab = "FAQ"'>
+                        <i class="bi bi-question-circle" aria-hidden="true"></i>
+                        <span>Preguntas frecuentes</span>
+                    </button>
+                </div>
+
+                <button type="button" class="btn btn-primary btn-sm" @onclick="() => AbrirNuevoTicket()">
+                    <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Nuevo ticket
+                </button>
+            </div>
+        </header>
+
+        @* Franja horizontal de canales de soporte *@
+        <section class="cli-sup-channels" aria-label="Canales de soporte">
+            <button type="button" class="cli-sup-wa-card" @onclick="() => AbrirWhatsappGuiado(null, null, null)">
+                <span class="wa-ico" aria-hidden="true"><i class="bi bi-whatsapp"></i></span>
+                <div class="flex-grow-1 min-width-0">
+                    <div class="fw-semibold" style="font-size: 0.84rem;">WhatsApp Soporte</div>
+                    <div style="font-size: 0.7rem; opacity: 0.9;">Conversación guiada y mensajes rápidos</div>
+                </div>
+                <i class="bi bi-arrow-right flex-shrink-0" aria-hidden="true"></i>
+            </button>
+
+            <div class="cli-sup-ch-card">
+                <div class="min-width-0">
+                    <div class="cli-sup-ch-label"><i class="bi bi-envelope text-primary" aria-hidden="true"></i>Correo de soporte</div>
+                    <div class="cli-sup-ch-val text-break">@_config.CorreoSoporte</div>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-primary py-1 px-2 flex-shrink-0" style="font-size: 0.72rem;" @onclick="CopiarCorreoAsync">
+                    <i class="bi @(_correoCopiado ? "bi-check2" : "bi-clipboard") me-1" aria-hidden="true"></i>@(_correoCopiado ? "Copiado" : "Copiar")
+                </button>
+            </div>
+
+            <div class="cli-sup-ch-card">
+                <div class="min-width-0">
+                    <div class="cli-sup-ch-label">
+                        <i class="bi bi-circle-fill text-success" style="font-size: 0.45rem;" aria-hidden="true"></i>Horario de atención
+                    </div>
+                    <div class="cli-sup-ch-val text-truncate">@_config.HorarioAtencion</div>
+                </div>
+                <span class="badge bg-light text-muted border flex-shrink-0" style="font-size: 0.66rem;">+@_config.WhatsappNumero</span>
+            </div>
+        </section>
+
+        @if (!string.IsNullOrWhiteSpace(_mensaje))
+        {
+            <div class="alert @(_error ? "alert-danger" : "alert-success") alert-dismissible fade show py-2 small mb-2" role="status">
+                <i class="bi @(_error ? "bi-exclamation-triangle" : "bi-check-circle") me-1" aria-hidden="true"></i>@_mensaje
+                <button type="button" class="btn-close" aria-label="Cerrar" @onclick="() => _mensaje = string.Empty"></button>
+            </div>
+        }
+
+        @if (_tab == "TICKETS")
+        {
+            @* Vista split-pane estilo WhatsApp Web *@
+            <div class="cli-sup-shell">
+                <aside class="cli-sup-list-pane" aria-label="Tickets de tu hospital">
+                    <div class="cli-sup-list-top">
+                        <div class="d-flex gap-1">
+                            <div class="input-group input-group-sm flex-grow-1">
+                                <span class="input-group-text bg-white border-end-0 text-muted"><i class="bi bi-search" aria-hidden="true"></i></span>
+                                <input type="search"
+                                       class="form-control border-start-0"
+                                       placeholder="Buscar folio o asunto..."
+                                       @bind="_busquedaTickets"
+                                       @bind:event="oninput" />
+                            </div>
+                            <button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0" disabled="@_cargando" @onclick="CargarTicketsAsync" title="Actualizar">
+                                <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                        <div class="cli-sup-pills">
+                            @foreach (var op in FiltrosRapidos)
+                            {
+                                <button type="button"
+                                        class="cli-sup-pill @(_filtroLista == op.Clave ? "active" : "")"
+                                        @onclick="() => _filtroLista = op.Clave">
+                                    @op.Etiqueta
+                                </button>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="cli-sup-list-scroll">
+                        @if (_cargando && _tickets.Count == 0)
+                        {
+                            <div class="text-center text-muted py-5 small">
+                                <span class="spinner-border spinner-border-sm text-primary me-2" role="status"></span>
+                                Cargando tickets...
+                            </div>
+                        }
+                        else if (!TicketsFiltrados.Any())
+                        {
+                            <div class="text-center text-muted py-5 px-3 small">
+                                <i class="bi bi-inbox fs-3 d-block mb-2 opacity-50" aria-hidden="true"></i>
+                                <p class="mb-2">No hay tickets en esta vista.</p>
+                                <button type="button" class="btn btn-sm btn-primary" style="font-size: 0.74rem;" @onclick="() => AbrirNuevoTicket()">
+                                    <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Nuevo ticket
+                                </button>
+                            </div>
+                        }
+                        else
+                        {
+                            @foreach (var t in TicketsFiltrados)
+                            {
+                                var cerrado = EsCerradoOResuelto(t.Estado);
+                                var seleccionado = _detalle?.Ticket.IdTicket == t.IdTicket;
+                                <button type="button"
+                                        class="cli-sup-item @(seleccionado ? "is-selected" : "") @(t.SinLeerCliente && !cerrado ? "is-unread" : "") @(cerrado ? "is-closed" : "")"
+                                        @key="t.IdTicket"
+                                        @onclick="() => SeleccionarTicketAsync(t.IdTicket)">
+                                    <span class="cli-sup-avatar @(cerrado ? "is-closed" : (t.Prioridad == "URGENTE" ? "is-urgent" : ""))">
+                                        @(t.EsCreadorActual ? "TÚ" : InicialesAutor(t.UsuarioNombre))
+                                    </span>
+                                    <div class="flex-grow-1 min-width-0">
+                                        <div class="d-flex align-items-center justify-content-between gap-2">
+                                            <span class="fw-semibold text-truncate @(cerrado ? "text-muted" : "text-primary")" style="font-size: 0.75rem;">@t.Codigo</span>
+                                            <small class="text-muted flex-shrink-0" style="font-size: 0.65rem;">@FormatearFechaCorta(t.FechaUltimoMensaje)</small>
+                                        </div>
+                                        <div class="fw-semibold text-truncate @(cerrado ? "text-secondary" : "text-dark")" style="font-size: 0.79rem;">@t.Asunto</div>
+                                        @if (!string.IsNullOrWhiteSpace(t.UltimoMensajeResumen))
+                                        {
+                                            <div class="text-muted text-truncate" style="font-size: 0.72rem;">@t.UltimoMensajeResumen</div>
+                                        }
+                                        <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
+                                            <span class="badge @(cerrado ? "bg-secondary text-white" : ClaseEstado(t.Estado))">@EtiquetaEstado(t.Estado)</span>
+                                            @if (t.SinLeerCliente && !cerrado)
+                                            {
+                                                <span class="badge bg-danger text-white">Nueva respuesta</span>
+                                            }
+                                            @if (!t.EsCreadorActual)
+                                            {
+                                                <span class="badge bg-secondary-subtle text-secondary-emphasis"><i class="bi bi-eye me-1" aria-hidden="true"></i>@t.UsuarioNombre</span>
+                                            }
+                                        </div>
+                                    </div>
+                                </button>
+                            }
+                        }
+                    </div>
+                </aside>
+
+                <section class="cli-sup-chat-pane" aria-label="Conversación del ticket">
+                    @if (_cargandoDetalle)
+                    {
+                        <div class="cli-sup-empty">
+                            <span class="spinner-border spinner-border-sm text-primary mb-2" role="status"></span>
+                            <div class="small text-muted">Cargando conversación...</div>
+                        </div>
+                    }
+                    else if (_detalle is null)
+                    {
+                        <div class="cli-sup-empty">
+                            <div class="cli-sup-empty-card">
+                                <span class="d-inline-flex align-items-center justify-content-center rounded-circle bg-primary-subtle text-primary mb-2" style="width: 54px; height: 54px; font-size: 1.5rem;">
+                                    <i class="bi bi-chat-dots" aria-hidden="true"></i>
+                                </span>
+                                <h2 class="h6 fw-bold text-dark mb-1">Soporte en vivo para tu hospital</h2>
+                                <p class="small text-muted mb-3">
+                                    Selecciona un ticket de la izquierda para continuar el chat con nuestro equipo o abre uno nuevo si encontraste un error o problema.
+                                </p>
+                                <div class="d-flex flex-wrap justify-content-center gap-2 mb-3">
+                                    <button type="button" class="btn btn-sm btn-primary" @onclick="() => AbrirNuevoTicket()">
+                                        <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Nuevo ticket
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-outline-success" @onclick="() => AbrirWhatsappGuiado(null, null, null)">
+                                        <i class="bi bi-whatsapp me-1" aria-hidden="true"></i>Abrir WhatsApp
+                                    </button>
+                                </div>
+                                <div class="small text-muted border-top pt-2" style="font-size: 0.72rem;">
+                                    <i class="bi bi-shield-lock me-1" aria-hidden="true"></i>
+                                    Todos los administradores de tu hospital ven los tickets para evitar duplicados, pero solo quien creó el ticket puede responder.
+                                </div>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        var tkt = _detalle.Ticket;
+                        var cerrado = EsCerradoOResuelto(tkt.Estado);
+                        DateTime? fechaAnterior = null;
+
+                        <header class="cli-chat-header">
+                            <div class="min-width-0">
+                                <div class="d-flex flex-wrap align-items-center gap-1 mb-1">
+                                    <span class="badge @(cerrado ? "bg-secondary" : "bg-dark")">@tkt.Codigo</span>
+                                    <span class="badge @(cerrado ? "bg-secondary text-white" : ClaseEstado(tkt.Estado))">@EtiquetaEstado(tkt.Estado)</span>
+                                    <span class="badge @ClasePrioridad(tkt.Prioridad)">@EtiquetaPrioridad(tkt.Prioridad)</span>
+                                    <span class="badge bg-light text-dark border">@EtiquetaCategoria(tkt.Categoria)</span>
+                                    @if (!string.IsNullOrWhiteSpace(tkt.ModuloRelacionado))
+                                    {
+                                        <span class="badge bg-light text-primary border">@tkt.ModuloRelacionado</span>
+                                    }
+                                    @if (!cerrado)
+                                    {
+                                        <span class="badge bg-success-subtle text-success-emphasis">
+                                            <i class="bi bi-circle-fill me-1" style="font-size: 0.42rem;" aria-hidden="true"></i>En vivo
+                                        </span>
+                                    }
+                                </div>
+                                <h2 class="fw-bold text-dark text-truncate">@tkt.Asunto</h2>
+                                <small class="text-muted" style="font-size: 0.71rem;">
+                                    Abierto por <strong>@tkt.UsuarioNombre</strong> el @tkt.FechaCreacion.ToString("dd/MM/yyyy HH:mm")
+                                    @if (!string.IsNullOrWhiteSpace(tkt.NombreSuperadminAsignado))
+                                    {
+                                        <span> · Atiende: @tkt.NombreSuperadminAsignado</span>
+                                    }
+                                </small>
+                            </div>
+
+                            @if (tkt.EsCreadorActual)
+                            {
+                                <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                                    @if (tkt.Estado is "RESUELTO" or "CERRADO")
+                                    {
+                                        <button type="button" class="btn btn-sm btn-outline-primary py-1 px-2" style="font-size: 0.74rem;" disabled="@_enviandoRespuesta" @onclick='() => CambiarEstadoAsync("REABRIR")'>
+                                            Reabrir
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <button type="button" class="btn btn-sm btn-outline-success py-1 px-2" style="font-size: 0.74rem;" disabled="@_enviandoRespuesta" @onclick='() => CambiarEstadoAsync("RESOLVER")'>
+                                            <i class="bi bi-check2-circle me-1" aria-hidden="true"></i>Marcar resuelto
+                                        </button>
+                                    }
+                                </div>
+                            }
+                        </header>
+
+                        <div class="cli-chat-canvas">
+                            @if (!string.IsNullOrWhiteSpace(_errorDetalle))
+                            {
+                                <div class="alert alert-danger py-2 small mb-1">@_errorDetalle</div>
+                            }
+
+                            @foreach (var msg in _detalle.Mensajes)
+                            {
+                                var dia = msg.FechaCreacion.Date;
+                                if (fechaAnterior != dia)
+                                {
+                                    fechaAnterior = dia;
+                                    <span class="cli-chat-day">@EtiquetaDia(dia)</span>
+                                }
+                                var esMio = !msg.EsSuperadmin;
+                                <div class="cli-chat-row @(esMio ? "is-mine" : "")" @key="msg.IdMensaje">
+                                    @if (!esMio)
+                                    {
+                                        <span class="cli-chat-avatar is-support" title="Soporte e-ForVets">SP</span>
+                                    }
+                                    <div class="cli-chat-bubble">
+                                        <div class="cli-chat-meta">@(msg.EsSuperadmin ? $"Soporte e-ForVets · {msg.AutorNombre}" : msg.AutorNombre)</div>
+                                        <div style="white-space: pre-wrap;">@msg.Mensaje</div>
+                                        @if (msg.Adjuntos.Count > 0)
+                                        {
+                                            <div class="d-flex flex-wrap gap-1 mt-2">
+                                                @foreach (var adj in msg.Adjuntos)
+                                                {
+                                                    <button type="button"
+                                                            class="btn btn-sm py-0 px-2 @(esMio ? "btn-light" : "btn-outline-primary")"
+                                                            @onclick="() => VerODescargarAdjuntoAsync(adj)">
+                                                        <i class="bi @(adj.EsImagen ? "bi-image" : "bi-file-earmark-pdf") me-1" aria-hidden="true"></i>
+                                                        @adj.NombreArchivo (@FormatearTamano(adj.TamanoBytes))
+                                                    </button>
+                                                }
+                                            </div>
+                                        }
+                                        <div class="cli-chat-time">@msg.FechaCreacion.ToString("HH:mm")</div>
+                                    </div>
+                                    @if (esMio)
+                                    {
+                                        <span class="cli-chat-avatar" title="@msg.AutorNombre">@InicialesAutor(msg.AutorNombre)</span>
+                                    }
+                                </div>
+                            }
+                        </div>
+
+                        <footer class="cli-chat-composer">
+                            @if (!tkt.EsCreadorActual)
+                            {
+                                <div class="alert alert-info py-2 px-3 small mb-0">
+                                    <i class="bi bi-eye me-1" aria-hidden="true"></i>
+                                    Abierto por <strong>@tkt.UsuarioNombre</strong>. Puedes ver el avance en vivo para evitar duplicados, pero solo quien lo creó puede responder.
+                                </div>
+                            }
+                            else if (tkt.Estado == "CERRADO")
+                            {
+                                <div class="alert alert-secondary d-flex flex-wrap align-items-center justify-content-between gap-2 py-2 px-3 small mb-0">
+                                    <span><i class="bi bi-lock me-1" aria-hidden="true"></i>Este ticket está cerrado.</span>
+                                    <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" disabled="@_enviandoRespuesta" @onclick='() => CambiarEstadoAsync("REABRIR")'>
+                                        Reabrir chat
+                                    </button>
+                                </div>
+                            }
+                            else
+                            {
+                                @if (_adjuntosRespuesta.Count > 0)
+                                {
+                                    <div class="d-flex flex-wrap gap-2 mb-2">
+                                        @foreach (var adj in _adjuntosRespuesta)
+                                        {
+                                            <span class="badge bg-light text-dark border d-inline-flex align-items-center gap-1 py-1 px-2">
+                                                <i class="bi bi-paperclip" aria-hidden="true"></i>@adj.NombreArchivo (@FormatearTamano(adj.Contenido.Length))
+                                                <button type="button" class="btn-close ms-1" style="font-size: 0.58rem;" aria-label="Quitar"
+                                                        @onclick="() => _adjuntosRespuesta.Remove(adj)"></button>
+                                            </span>
+                                        }
+                                    </div>
+                                }
+                                <div class="d-flex align-items-end gap-2">
+                                    <label class="cli-chat-clip" title="Adjuntar imagen o PDF (máx. 3 archivos, 5 MB)">
+                                        <i class="bi bi-paperclip fs-5" aria-hidden="true"></i>
+                                        <InputFile class="d-none"
+                                                   multiple
+                                                   accept=".png,.jpg,.jpeg,.webp,.pdf"
+                                                   disabled="@(_enviandoRespuesta || _adjuntosRespuesta.Count >= 3)"
+                                                   OnChange="CargarAdjuntosRespuestaAsync" />
+                                    </label>
+                                    <textarea class="form-control form-control-sm"
+                                              rows="1"
+                                              maxlength="4000"
+                                              style="border-radius: 12px; resize: none;"
+                                              placeholder="Escribe un mensaje... (Enter para enviar, Shift+Enter nueva línea)"
+                                              @bind="_textoRespuesta"
+                                              @bind:event="oninput"
+                                              @onkeydown="ManejarTeclaChatAsync"
+                                              disabled="@_enviandoRespuesta"></textarea>
+                                    <button type="button"
+                                            class="btn btn-primary btn-sm cli-chat-send"
+                                            disabled="@(_enviandoRespuesta || string.IsNullOrWhiteSpace(_textoRespuesta))"
+                                            @onclick="EnviarRespuestaAsync">
+                                        @if (_enviandoRespuesta)
+                                        {
+                                            <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                                        }
+                                        else
+                                        {
+                                            <i class="bi bi-send-fill" aria-hidden="true"></i>
+                                            <span>Enviar</span>
+                                        }
+                                    </button>
+                                </div>
+                            }
+                        </footer>
+                    }
+                </section>
+            </div>
+        }
+        else
+        {
+            @* Pestaña: Preguntas frecuentes a ancho completo *@
+            <div class="cli-faq-card">
+                <div class="p-3 border-bottom bg-light-subtle">
+                    <div class="row g-2 align-items-center">
+                        <div class="col-md-5">
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text bg-white border-end-0 text-muted"><i class="bi bi-search" aria-hidden="true"></i></span>
+                                <input type="search"
+                                       class="form-control border-start-0"
+                                       placeholder="Buscar respuesta rápida (ej. factura SRI, firma, rol)..."
+                                       @bind="_busquedaFaq"
+                                       @bind:event="oninput" />
+                            </div>
+                        </div>
+                        <div class="col-md-7 d-flex flex-wrap gap-1 justify-content-md-end">
+                            @foreach (var cat in CategoriasFaq)
+                            {
+                                <button type="button"
+                                        class="cli-sup-pill @(_catFaq == cat ? "active" : "")"
+                                        @onclick="() => _catFaq = cat">
+                                    @cat
+                                </button>
+                            }
+                        </div>
+                    </div>
+                </div>
+                <div class="p-3">
+                    @if (!FaqsFiltradas.Any())
+                    {
+                        <div class="text-center text-muted py-4 small">
+                            No se encontraron respuestas con ese criterio. Puedes abrir un ticket o escribirnos por WhatsApp.
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="d-flex flex-column gap-2">
+                            @foreach (var faq in FaqsFiltradas)
+                            {
+                                var abierta = _faqsAbiertas.Contains(faq.Pregunta);
+                                <div class="border rounded-3 overflow-hidden" @key="faq.Pregunta">
+                                    <button type="button"
+                                            class="btn w-100 text-start d-flex justify-content-between align-items-center bg-white cli-faq-btn"
+                                            @onclick="() => AlternarFaq(faq.Pregunta)">
+                                        <span>
+                                            <span class="badge bg-light text-primary border me-2" style="font-size: 0.68rem;">@faq.Categoria</span>
+                                            <span class="fw-semibold">@faq.Pregunta</span>
+                                        </span>
+                                        <i class="bi @(abierta ? "bi-dash-lg" : "bi-plus-lg") text-primary ms-2" aria-hidden="true"></i>
+                                    </button>
+                                    @if (abierta)
+                                    {
+                                        <div class="px-3 pb-3 pt-2 small text-body-secondary bg-light-subtle border-top">
+                                            @faq.Respuesta
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+
+    @* Modal: Nuevo ticket de soporte *@
+    @if (_mostrarNuevo)
+    {
+        <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" style="background: rgba(15, 23, 42, 0.52);">
+            <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable" style="max-width: 960px;">
+                <div class="modal-content shadow-lg border-0">
+                    <div class="modal-header">
+                        <h2 class="modal-title h5 mb-0">
+                            <i class="bi bi-plus-circle me-1 text-primary" aria-hidden="true"></i>Nuevo ticket de soporte
+                        </h2>
+                        <button type="button" class="btn-close" aria-label="Cerrar" disabled="@_enviandoTicket" @onclick="CerrarNuevoTicket"></button>
+                    </div>
+                    <div class="modal-body">
+                        @if (!string.IsNullOrWhiteSpace(_errorModalNuevo))
+                        {
+                            <div class="alert alert-danger py-2 small">@_errorModalNuevo</div>
+                        }
+                        <div class="row g-3">
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold" for="sup-cat">Categoría</label>
+                                <select id="sup-cat" class="form-select" @bind="_nuevo.Categoria" disabled="@_enviandoTicket">
+                                    <option value="ERROR">Error del sistema</option>
+                                    <option value="FACTURACION_SRI">Facturación / SRI</option>
+                                    <option value="INVENTARIO_CAJA">Inventario / Caja</option>
+                                    <option value="CONFIGURACION">Configuración</option>
+                                    <option value="SUSCRIPCION">Suscripción / Pagos</option>
+                                    <option value="OTRO">Otro</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold" for="sup-prio">Prioridad</label>
+                                <select id="sup-prio" class="form-select" @bind="_nuevo.Prioridad" disabled="@_enviandoTicket">
+                                    <option value="NORMAL">Normal (problema o detalle menor)</option>
+                                    <option value="ALTA">Alta (afecta el trabajo diario)</option>
+                                    <option value="URGENTE">Urgente (impide trabajar)</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold" for="sup-mod">Módulo (opcional)</label>
+                                <select id="sup-mod" class="form-select" @bind="_nuevo.ModuloRelacionado" disabled="@_enviandoTicket">
+                                    <option value="">General</option>
+                                    @foreach (var mod in ModulosDisponibles)
+                                    {
+                                        <option value="@mod">@mod</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label small fw-semibold" for="sup-asunto">Asunto <span class="text-danger">*</span></label>
+                                <input id="sup-asunto" class="form-control" maxlength="180" placeholder="Resumen claro del error o problema encontrado" @bind="_nuevo.Asunto" disabled="@_enviandoTicket" />
+                            </div>
+                            <div class="col-12">
+                                <div class="d-flex justify-content-between">
+                                    <label class="form-label small fw-semibold mb-1" for="sup-msg">Descripción detallada <span class="text-danger">*</span></label>
+                                    <small class="text-muted">@((_nuevo.Mensaje ?? string.Empty).Length) / 4000</small>
+                                </div>
+                                <textarea id="sup-msg" class="form-control" rows="5" maxlength="4000"
+                                          placeholder="Indica qué estabas haciendo, qué mensaje de error salió y en qué orden o factura ocurrió..."
+                                          @bind="_nuevo.Mensaje" @bind:event="oninput" disabled="@_enviandoTicket"></textarea>
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label small fw-semibold">Adjuntar capturas o PDF (opcional, máx. 3 archivos de 5 MB)</label>
+                                <InputFile class="form-control form-control-sm"
+                                           multiple
+                                           accept=".png,.jpg,.jpeg,.webp,.pdf"
+                                           disabled="@(_enviandoTicket || _adjuntosNuevo.Count >= 3)"
+                                           OnChange="CargarAdjuntosNuevoAsync" />
+                                @if (_adjuntosNuevo.Count > 0)
+                                {
+                                    <div class="d-flex flex-wrap gap-2 mt-2">
+                                        @foreach (var adj in _adjuntosNuevo)
+                                        {
+                                            <span class="badge bg-light text-dark border d-inline-flex align-items-center gap-1 py-2 px-2">
+                                                <i class="bi bi-paperclip" aria-hidden="true"></i>@adj.NombreArchivo (@FormatearTamano(adj.Contenido.Length))
+                                                <button type="button" class="btn-close ms-1" style="font-size: 0.6rem;" aria-label="Quitar"
+                                                        @onclick="() => _adjuntosNuevo.Remove(adj)"></button>
+                                            </span>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary" disabled="@_enviandoTicket" @onclick="CerrarNuevoTicket">Cancelar</button>
+                        <button type="button" class="btn btn-primary px-4" disabled="@_enviandoTicket" @onclick="CrearTicketAsync">
+                            @if (_enviandoTicket)
+                            {
+                                <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                                <span>Enviando...</span>
+                            }
+                            else
+                            {
+                                <i class="bi bi-send me-1" aria-hidden="true"></i>
+                                <span>Crear ticket</span>
+                            }
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* Modal alineado a la derecha con blur: WhatsApp guiado + mensajes rápidos *@
+    @if (_mostrarWhatsapp)
+    {
+        <div class="soporte-wa-backdrop" @onclick="() => _mostrarWhatsapp = false">
+            <aside class="soporte-wa-phone" role="dialog" aria-modal="true" aria-label="WhatsApp Soporte e-ForVets" @onclick:stopPropagation>
+                <header class="soporte-wa-phone-header">
+                    <div class="d-flex align-items-center gap-2 min-width-0">
+                        <span class="soporte-wa-phone-avatar" aria-hidden="true"><i class="bi bi-whatsapp"></i></span>
+                        <div class="text-truncate">
+                            <h2 class="h6 mb-0 fw-semibold text-truncate">WhatsApp | Soporte e-ForVets</h2>
+                            <small class="opacity-75 d-block">Conversación guiada</small>
+                        </div>
+                    </div>
+                    <button type="button" class="btn-close btn-close-white flex-shrink-0" aria-label="Cerrar" @onclick="() => _mostrarWhatsapp = false"></button>
+                </header>
+
+                <div class="soporte-wa-phone-body">
+                    <span class="soporte-wa-day-pill">Hoy</span>
+
+                    <div class="align-self-stretch rounded-3 px-3 py-2 small text-center shadow-sm" style="background: #fef3c7; color: #5b4613;">
+                        <div class="fw-semibold mb-1"><i class="bi bi-lock-fill me-1" aria-hidden="true"></i>Chat preparado para WhatsApp</div>
+                        <div>Se enviará a WhatsApp (+@_config.WhatsappNumero) con el saludo de tu clínica y el mensaje que elijas aquí.</div>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(_contexto?.UsuarioNombre))
+                    {
+                        <span class="align-self-start badge bg-white text-dark border shadow-sm fw-normal py-1 px-2">
+                            <i class="bi bi-person-badge me-1 text-secondary" aria-hidden="true"></i>@_contexto.UsuarioNombre
+                        </span>
+                    }
+
+                    @if (string.IsNullOrWhiteSpace(_waArea))
+                    {
+                        <div class="align-self-start bg-white rounded-3 p-2 px-3 shadow-sm small" style="max-width: 90%;">
+                            Elige un <strong>mensaje rápido</strong> o selecciona el área paso a paso:
+                        </div>
+
+                        <div class="soporte-wa-option-card">
+                            <div class="small fw-semibold text-success px-1"><i class="bi bi-lightning-charge me-1" aria-hidden="true"></i>Mensajes rápidos</div>
+                            @foreach (var acceso in AccesosRapidosWa)
+                            {
+                                <button type="button" class="soporte-wa-quick-btn" @onclick="() => SeleccionarAccesoRapidoWa(acceso)">
+                                    <span>@acceso.Etiqueta</span>
+                                    <i class="bi bi-whatsapp flex-shrink-0" aria-hidden="true"></i>
+                                </button>
+                            }
+                        </div>
+
+                        <div class="soporte-wa-option-card">
+                            <div class="small fw-semibold text-muted px-1">O elige un área paso a paso</div>
+                            @{ var idxArea = 0; }
+                            @foreach (var area in AreasWhatsapp.Keys)
+                            {
+                                <button type="button"
+                                        class="soporte-wa-area-btn @(idxArea % 2 == 1 ? "is-secondary" : "")"
+                                        @onclick="() => SeleccionarAreaWa(area)">
+                                    <i class="bi @IconoAreaWa(area)" aria-hidden="true"></i>
+                                    <span>@area</span>
+                                </button>
+                                idxArea++;
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="align-self-end rounded-3 p-2 px-3 shadow-sm small" style="background: #d9fdd3; max-width: 85%;">
+                            Mi tema principal es <strong>@_waArea</strong>.
+                        </div>
+
+                        @if (string.IsNullOrWhiteSpace(_waTema))
+                        {
+                            <div class="align-self-start bg-white rounded-3 p-2 px-3 shadow-sm small" style="max-width: 88%;">
+                                Ahora selecciona el módulo o tema específico:
+                            </div>
+                            <div class="soporte-wa-option-card">
+                                <div class="small fw-semibold text-muted px-1">Selecciona el detalle de tu caso</div>
+                                @foreach (var tema in AreasWhatsapp[_waArea])
+                                {
+                                    <button type="button" class="btn btn-sm btn-light border text-start py-2 px-3" @onclick="() => _waTema = tema">
+                                        @tema
+                                    </button>
+                                }
+                                <button type="button" class="btn btn-link btn-sm text-secondary align-self-start p-0 mt-1 text-decoration-none" @onclick='() => _waArea = string.Empty'>
+                                    ← Volver al inicio
+                                </button>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="align-self-end rounded-3 p-2 px-3 shadow-sm small" style="background: #d9fdd3; max-width: 85%;">
+                                Tema: <strong>@_waTema</strong>
+                            </div>
+                            <div class="align-self-start bg-white rounded-3 p-2 px-3 shadow-sm small" style="max-width: 88%;">
+                                Listo. Escribe tu mensaje (o elige un texto corto) y pulsa <strong>Enviar a WhatsApp</strong>.
+                            </div>
+                            <div class="soporte-wa-option-card mt-1">
+                                <div class="d-flex flex-wrap gap-1">
+                                    @foreach (var chip in ChipsMensajeCortoWa)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size: 0.74rem;" @onclick="() => _waDetalle = chip">
+                                            @chip
+                                        </button>
+                                    }
+                                </div>
+                                <textarea class="form-control form-control-sm" rows="3" maxlength="800"
+                                          placeholder="Escribe tu mensaje aquí..."
+                                          @bind="_waDetalle" @bind:event="oninput"></textarea>
+                                <div class="d-flex flex-wrap gap-2">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" @onclick='() => { _waArea = string.Empty; _waTema = string.Empty; }'>
+                                        ← Inicio
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" @onclick='() => _waTema = string.Empty'>
+                                        ↺ Cambiar tema
+                                    </button>
+                                </div>
+                                <a class="soporte-wa-send-btn"
+                                   href="@ConstruirUrlWhatsapp()"
+                                   target="_blank"
+                                   rel="noopener noreferrer">
+                                    <i class="bi bi-whatsapp" aria-hidden="true"></i><span>Enviar a WhatsApp</span>
+                                </a>
+                                <button type="button" class="btn btn-sm btn-outline-primary" @onclick="PasarWhatsappATicket">
+                                    También abrir como ticket aquí
+                                </button>
+                            </div>
+                        }
+                    }
+                </div>
+
+                <footer class="soporte-wa-phone-footer">
+                    <button type="button" class="btn btn-sm btn-link text-secondary text-decoration-none p-0 fw-semibold" @onclick="() => _mostrarWhatsapp = false">
+                        Cerrar
+                    </button>
+                </footer>
+            </aside>
+        </div>
+    }
+
+    @* Modal: Vista previa de imagen adjunta *@
+    @if (_previewImagenDataUrl is not null)
+    {
+        <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" style="background: rgba(0, 0, 0, 0.78); z-index: 1095;" @onclick="() => _previewImagenDataUrl = null">
+            <div class="modal-dialog modal-xl modal-dialog-centered" @onclick:stopPropagation>
+                <div class="modal-content bg-dark border-0">
+                    <div class="modal-header border-0 text-white py-2">
+                        <span class="small">@_previewImagenNombre</span>
+                        <div class="d-flex gap-2">
+                            @if (_previewAdjuntoActual is not null)
+                            {
+                                <button type="button" class="btn btn-sm btn-light" @onclick="() => DescargarArchivoActualAsync(_previewAdjuntoActual)">
+                                    <i class="bi bi-download me-1" aria-hidden="true"></i>Descargar
+                                </button>
+                            }
+                            <button type="button" class="btn-close btn-close-white" aria-label="Cerrar" @onclick="() => _previewImagenDataUrl = null"></button>
+                        </div>
+                    </div>
+                    <div class="modal-body text-center p-2">
+                        <img src="@_previewImagenDataUrl" alt="@_previewImagenNombre" class="img-fluid rounded" style="max-height: 78vh;" />
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private static readonly (string Clave, string Etiqueta)[] FiltrosRapidos =
+    [
+        ("ABIERTOS", "Abiertos"),
+        ("MIOS", "Míos"),
+        ("RESUELTOS", "Cerrados"),
+        ("TODOS", "Todos")
+    ];
+
+    private static readonly string[] ModulosDisponibles =
+    [
+        "Dashboard",
+        "Admisión y agenda de citas",
+        "Triaje / Auxiliares",
+        "Consulta / Anamnesis",
+        "Hospitalización 24h",
+        "Quirófano y anestesia",
+        "Laboratorio e imagen",
+        "Farmacia y despacho",
+        "Petshop",
+        "Peluquería",
+        "Pre-facturación",
+        "Facturación electrónica / SRI",
+        "Compras e inventarios",
+        "Contabilidad / Arqueo",
+        "Usuarios, roles y permisos",
+        "Suscripción / Pagos",
+        "App móvil"
+    ];
+
+    private sealed record AccesoRapidoWa(string Etiqueta, string Area, string Tema, string Texto);
+
+    private static readonly Dictionary<string, string[]> AreasWhatsapp = new()
+    {
+        ["Soporte técnico"] = ["Error en pantalla", "Atención clínica / Hospitalización", "Inventario / Farmacia", "Petshop / Peluquería", "Usuarios o sucursales"],
+        ["Facturación / SRI"] = ["Facturas", "Notas de crédito / débito", "Firma electrónica", "Cajas y secuencias", "Guías / Retenciones"],
+        ["Suscripción y pagos"] = ["Planes y upgrades", "Comprobante de transferencia", "Recarga de documentos", "Acceso / renovación"],
+        ["Capacitación / Consulta"] = ["Configuración inicial", "Uso de un módulo", "Agendar acompañamiento"]
+    };
+
+    private static readonly AccesoRapidoWa[] AccesosRapidosWa =
+    [
+        new("No puedo emitir factura al SRI", "Facturación / SRI", "Facturas", "No puedo emitir una factura electrónica al SRI."),
+        new("Me sale un error en pantalla", "Soporte técnico", "Error en pantalla", "Me aparece un error al usar el sistema."),
+        new("Consulta sobre suscripción o pagos", "Suscripción y pagos", "Planes y upgrades", "Tengo una consulta sobre mi plan o pago."),
+        new("Ayuda con usuarios o sucursales", "Soporte técnico", "Usuarios o sucursales", "Necesito ayuda configurando usuarios o sucursales.")
+    ];
+
+    private static readonly string[] ChipsMensajeCortoWa =
+    [
+        "Necesito revisión urgente",
+        "Adjunto captura por aquí",
+        "Por favor ayúdenme a verificar",
+        "¿Podemos revisarlo por llamada?"
+    ];
+
+    private sealed record FaqItem(string Categoria, string Pregunta, string Respuesta);
+
+    private static readonly string[] CategoriasFaq = ["Todos", "Facturación / SRI", "Clínica y Órdenes", "Inventario y Caja", "Usuarios", "Petshop / Peluquería"];
+
+    private static readonly FaqItem[] Faqs =
+    [
+        new("Facturación / SRI", "¿Por qué el SRI rechazó mi comprobante?", "Verifica que tu firma electrónica (.p12) esté vigente en Facturación → Configuración → Firma, que el emisor tenga RUC/dirección válidos y que la cédula/RUC del cliente sea correcta."),
+        new("Facturación / SRI", "¿Cómo configuro la caja y el secuencial de facturación?", "Ingresa a Facturación → Configuración → Cajas y secuencias. Ahí puedes revisar el establecimiento, punto de emisión y el próximo secuencial."),
+        new("Facturación / SRI", "¿Cómo emito una nota de crédito?", "Ve a Facturación → Emisión de otros Documentos → Nota de Crédito, busca la factura autorizada, indica el motivo y verifica los valores antes de enviar."),
+        new("Clínica y Órdenes", "¿Cómo cambio un paciente de hospitalización a cirugía o recuperación?", "Desde Hospitalización 24h o Quirófano, actualiza la etapa del paciente. El sistema controla automáticamente la asignación de jaula y los tiempos para pre-facturación."),
+        new("Clínica y Órdenes", "¿Cómo funciona el cobro de hospitalización por horas/días?", "En Servicios de la veterinaria puedes fijar tu valor diario de hospitalización y de recuperación. En pre-facturación el sistema calcula el proporcional según el tiempo real."),
+        new("Inventario y Caja", "¿Por qué no me deja vender un producto sin stock?", "Por seguridad de inventario, los productos inventariables con stock 0 o lotes vencidos no se descargan. Registra una compra o ajusta el stock en Inventarios."),
+        new("Inventario y Caja", "¿Dónde reviso el cierre o arqueo de caja?", "En Administración → Facturación → Facturas → Arqueo de caja puedes consultar los movimientos por forma de pago del día."),
+        new("Usuarios", "¿Cómo quito o doy permisos a un rol o usuario?", "En Seguridad → Roles puedes definir permisos por rol, y en Asignar permisos puedes personalizar un usuario específico. Recuerda que Soporte técnico es exclusivo de administradores."),
+        new("Petshop / Peluquería", "¿Cómo activo productos en el catálogo de Petshop?", "Ve a Petshop → Catálogo de productos, activa los ítems que desees mostrar y define foto, descripción y disponibilidad. Si tienen stock 0 se marcarán automáticamente como agotados.")
+    ];
+
+    private bool _autorizado;
+    private bool _cargando = true;
+    private bool _cargandoDetalle;
+    private bool _error;
+    private bool _correoCopiado;
+    private string _mensaje = string.Empty;
+    private string _tab = "TICKETS";
+    private string _filtroLista = "ABIERTOS";
+    private string _busquedaTickets = string.Empty;
+    private string _busquedaFaq = string.Empty;
+    private string _catFaq = "Todos";
+    private readonly HashSet<string> _faqsAbiertas = [];
+
+    private SoporteConfigDto _config = new();
+    private SoporteContextoAdminDto? _contexto;
+    private List<SoporteTicketResumenDto> _tickets = [];
+
+    private bool _mostrarNuevo;
+    private bool _enviandoTicket;
+    private string _errorModalNuevo = string.Empty;
+    private SoporteCrearTicketRequest _nuevo = new();
+    private List<SoporteAdjuntoUploadDto> _adjuntosNuevo = [];
+
+    private SoporteTicketDetalleDto? _detalle;
+    private string _textoRespuesta = string.Empty;
+    private string _errorDetalle = string.Empty;
+    private bool _enviandoRespuesta;
+    private List<SoporteAdjuntoUploadDto> _adjuntosRespuesta = [];
+
+    private bool _mostrarWhatsapp;
+    private string _waArea = string.Empty;
+    private string _waTema = string.Empty;
+    private string _waDetalle = string.Empty;
+
+    private string? _previewImagenDataUrl;
+    private string _previewImagenNombre = string.Empty;
+    private SoporteAdjuntoArchivoDto? _previewAdjuntoActual;
+
+    private IEnumerable<SoporteTicketResumenDto> TicketsFiltrados => _tickets.Where(t =>
+    {
+        if (_filtroLista == "MIOS" && !t.EsCreadorActual) return false;
+        if (_filtroLista == "ABIERTOS" && EsCerradoOResuelto(t.Estado)) return false;
+        if (_filtroLista == "RESUELTOS" && !EsCerradoOResuelto(t.Estado)) return false;
+        if (!string.IsNullOrWhiteSpace(_busquedaTickets))
+        {
+            var q = _busquedaTickets.Trim();
+            return t.Codigo.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || t.Asunto.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || (t.UltimoMensajeResumen?.Contains(q, StringComparison.OrdinalIgnoreCase) == true)
+                || t.UsuarioNombre.Contains(q, StringComparison.OrdinalIgnoreCase);
+        }
+        return true;
+    });
+
+    private IEnumerable<FaqItem> FaqsFiltradas => Faqs.Where(f =>
+    {
+        if (_catFaq != "Todos" && f.Categoria != _catFaq) return false;
+        if (!string.IsNullOrWhiteSpace(_busquedaFaq))
+        {
+            var q = _busquedaFaq.Trim();
+            return f.Pregunta.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || f.Respuesta.Contains(q, StringComparison.OrdinalIgnoreCase)
+                || f.Categoria.Contains(q, StringComparison.OrdinalIgnoreCase);
+        }
+        return true;
+    });
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AislamientoDemo.Activo || !Session.IsAuthenticated || Session.TipoUser != 1)
+        {
+            Nav.NavigateTo("/dashboard", replace: true);
+            return;
+        }
+        _autorizado = true;
+        SoporteHub.OnCambio += ManejarCambioHub;
+        _config = await SoporteService.ObtenerConfiguracionAsync();
+        _contexto = await SoporteService.ObtenerContextoAdminAsync();
+        await CargarTicketsAsync();
+    }
+
+    private void ManejarCambioHub(int? idEmpresa)
+    {
+        if (idEmpresa.HasValue && _contexto is not null && idEmpresa.Value != _contexto.IdEmpresa)
+            return;
+        _ = InvokeAsync(async () =>
+        {
+            await CargarTicketsAsync();
+            if (_detalle is not null)
+            {
+                var actualizado = await SoporteService.ObtenerDetalleTicketClinicaAsync(_detalle.Ticket.IdTicket);
+                if (actualizado is not null) _detalle = actualizado;
+            }
+            StateHasChanged();
+        });
+    }
+
+    private async Task CargarTicketsAsync()
+    {
+        _cargando = true;
+        try
+        {
+            _tickets = await SoporteService.ObtenerTicketsHospitalAsync();
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private void AbrirNuevoTicket(string? asunto = null, string? modulo = null, string? mensaje = null, string? categoria = null)
+    {
+        _nuevo = new SoporteCrearTicketRequest
+        {
+            Categoria = categoria ?? "ERROR",
+            Prioridad = "NORMAL",
+            ModuloRelacionado = modulo ?? string.Empty,
+            Asunto = asunto ?? string.Empty,
+            Mensaje = mensaje ?? string.Empty
+        };
+        _adjuntosNuevo = [];
+        _errorModalNuevo = string.Empty;
+        _mostrarNuevo = true;
+    }
+
+    private void CerrarNuevoTicket()
+    {
+        _mostrarNuevo = false;
+        _errorModalNuevo = string.Empty;
+    }
+
+    private async Task CargarAdjuntosNuevoAsync(InputFileChangeEventArgs e)
+    {
+        _errorModalNuevo = string.Empty;
+        await AgregarAdjuntosDesdeInputAsync(e, _adjuntosNuevo, msg => _errorModalNuevo = msg);
+    }
+
+    private async Task CargarAdjuntosRespuestaAsync(InputFileChangeEventArgs e)
+    {
+        _errorDetalle = string.Empty;
+        await AgregarAdjuntosDesdeInputAsync(e, _adjuntosRespuesta, msg => _errorDetalle = msg);
+    }
+
+    private static async Task AgregarAdjuntosDesdeInputAsync(InputFileChangeEventArgs e, List<SoporteAdjuntoUploadDto> destino, Action<string> onError)
+    {
+        var restantes = HosvetKardex.Web.Services.SoporteService.MaxAdjuntosPorMensaje - destino.Count;
+        if (restantes <= 0)
+        {
+            onError($"Máximo {HosvetKardex.Web.Services.SoporteService.MaxAdjuntosPorMensaje} archivos por mensaje.");
+            return;
+        }
+        foreach (var file in e.GetMultipleFiles(restantes))
+        {
+            if (file.Size > HosvetKardex.Web.Services.SoporteService.MaxTamanoAdjuntoBytes)
+            {
+                onError($"El archivo '{file.Name}' supera los 5 MB permitidos.");
+                continue;
+            }
+            var ext = Path.GetExtension(file.Name).ToLowerInvariant();
+            if (ext is not (".png" or ".jpg" or ".jpeg" or ".webp" or ".pdf"))
+            {
+                onError($"Formato no permitido en '{file.Name}'. Usa PNG, JPG, WEBP o PDF.");
+                continue;
+            }
+            try
+            {
+                using var ms = new MemoryStream();
+                await file.OpenReadStream(HosvetKardex.Web.Services.SoporteService.MaxTamanoAdjuntoBytes).CopyToAsync(ms);
+                destino.Add(new SoporteAdjuntoUploadDto { NombreArchivo = file.Name, Contenido = ms.ToArray() });
+            }
+            catch
+            {
+                onError($"No se pudo leer el archivo '{file.Name}'.");
+            }
+        }
+    }
+
+    private async Task CrearTicketAsync()
+    {
+        if (_enviandoTicket) return;
+        _enviandoTicket = true;
+        _errorModalNuevo = string.Empty;
+        try
+        {
+            _nuevo.Adjuntos = _adjuntosNuevo;
+            var res = await SoporteService.CrearTicketAsync(_nuevo);
+            if (!res.Exito)
+            {
+                _errorModalNuevo = res.Mensaje;
+                return;
+            }
+            _mostrarNuevo = false;
+            _mensaje = res.Mensaje;
+            _error = false;
+            _tab = "TICKETS";
+            _filtroLista = "ABIERTOS";
+            await CargarTicketsAsync();
+            if (res.IdTicket is > 0)
+                await SeleccionarTicketAsync(res.IdTicket.Value);
+        }
+        finally
+        {
+            _enviandoTicket = false;
+        }
+    }
+
+    private async Task SeleccionarTicketAsync(int idTicket)
+    {
+        _errorDetalle = string.Empty;
+        _textoRespuesta = string.Empty;
+        _adjuntosRespuesta = [];
+        _cargandoDetalle = true;
+        try
+        {
+            var det = await SoporteService.ObtenerDetalleTicketClinicaAsync(idTicket);
+            if (det is null)
+            {
+                _error = true;
+                _mensaje = "No se pudo abrir el ticket seleccionado.";
+                return;
+            }
+            _detalle = det;
+        }
+        finally
+        {
+            _cargandoDetalle = false;
+        }
+        await CargarTicketsAsync();
+    }
+
+    private async Task EnviarRespuestaAsync()
+    {
+        if (_detalle is null || _enviandoRespuesta) return;
+        _enviandoRespuesta = true;
+        _errorDetalle = string.Empty;
+        try
+        {
+            var res = await SoporteService.AgregarMensajeClinicaAsync(_detalle.Ticket.IdTicket, _textoRespuesta, _adjuntosRespuesta);
+            if (!res.Exito)
+            {
+                _errorDetalle = res.Mensaje;
+                return;
+            }
+            _textoRespuesta = string.Empty;
+            _adjuntosRespuesta = [];
+            _detalle = await SoporteService.ObtenerDetalleTicketClinicaAsync(_detalle.Ticket.IdTicket);
+            await CargarTicketsAsync();
+        }
+        finally
+        {
+            _enviandoRespuesta = false;
+        }
+    }
+
+    private async Task CambiarEstadoAsync(string accion)
+    {
+        if (_detalle is null || _enviandoRespuesta) return;
+        _enviandoRespuesta = true;
+        _errorDetalle = string.Empty;
+        try
+        {
+            var res = await SoporteService.CambiarEstadoPorCreadorAsync(_detalle.Ticket.IdTicket, accion);
+            if (!res.Exito)
+            {
+                _errorDetalle = res.Mensaje;
+                return;
+            }
+            _detalle = await SoporteService.ObtenerDetalleTicketClinicaAsync(_detalle.Ticket.IdTicket);
+            await CargarTicketsAsync();
+        }
+        finally
+        {
+            _enviandoRespuesta = false;
+        }
+    }
+
+    private async Task VerODescargarAdjuntoAsync(SoporteAdjuntoMetaDto meta)
+    {
+        var archivo = await SoporteService.DescargarAdjuntoClinicaAsync(meta.IdAdjunto);
+        if (archivo is null)
+        {
+            _errorDetalle = "No se pudo descargar el archivo adjunto.";
+            return;
+        }
+        if (meta.EsImagen)
+        {
+            _previewAdjuntoActual = archivo;
+            _previewImagenNombre = archivo.NombreArchivo;
+            _previewImagenDataUrl = $"data:{archivo.MimeType};base64,{Convert.ToBase64String(archivo.Contenido)}";
+        }
+        else
+        {
+            await DescargarArchivoActualAsync(archivo);
+        }
+    }
+
+    private async Task DescargarArchivoActualAsync(SoporteAdjuntoArchivoDto archivo)
+    {
+        await JS.InvokeVoidAsync("hosvetDownloadFile", archivo.NombreArchivo, archivo.MimeType, Convert.ToBase64String(archivo.Contenido));
+    }
+
+    private void AbrirWhatsappGuiado(string? area, string? tema, string? detalle)
+    {
+        _waArea = area ?? string.Empty;
+        _waTema = tema ?? string.Empty;
+        _waDetalle = detalle ?? string.Empty;
+        _mostrarWhatsapp = true;
+    }
+
+    private void SeleccionarAccesoRapidoWa(AccesoRapidoWa acceso)
+    {
+        _waArea = acceso.Area;
+        _waTema = acceso.Tema;
+        _waDetalle = acceso.Texto;
+    }
+
+    private void SeleccionarAreaWa(string area)
+    {
+        _waArea = area;
+        _waTema = string.Empty;
+    }
+
+    private static string IconoAreaWa(string area) => area switch
+    {
+        "Soporte técnico" => "bi-tools",
+        "Facturación / SRI" => "bi-receipt",
+        "Suscripción y pagos" => "bi-credit-card",
+        "Capacitación / Consulta" => "bi-mortarboard",
+        _ => "bi-chat-dots"
+    };
+
+    private string ConstruirUrlWhatsapp()
+    {
+        var clinica = !string.IsNullOrWhiteSpace(_contexto?.NombreEmpresa) ? _contexto.NombreEmpresa.Trim() : "e-ForVets";
+        var sucursal = _contexto?.NombreSucursal?.Trim();
+        var usuario = !string.IsNullOrWhiteSpace(_contexto?.UsuarioNombre)
+            ? _contexto.UsuarioNombre.Trim()
+            : (!string.IsNullOrWhiteSpace(Session.NombreUsuario) ? Session.NombreUsuario.Trim() : Session.LoginUser);
+        var origen = string.IsNullOrWhiteSpace(sucursal) ? clinica : $"{clinica} ({sucursal})";
+        var mensaje = string.IsNullOrWhiteSpace(_waDetalle) ? _waTema : _waDetalle.Trim();
+        var texto = $"Hola, escribo desde {origen}, soy {usuario}.\n\n{mensaje}";
+        return $"https://api.whatsapp.com/send/?phone={Uri.EscapeDataString(_config.WhatsappNumero)}&text={Uri.EscapeDataString(texto)}";
+    }
+
+    private void PasarWhatsappATicket()
+    {
+        var area = _waArea;
+        var tema = _waTema;
+        var detalle = string.IsNullOrWhiteSpace(_waDetalle) ? $"Problema con {tema}." : _waDetalle.Trim();
+        var cat = area switch
+        {
+            "Facturación / SRI" => "FACTURACION_SRI",
+            "Suscripción y pagos" => "SUSCRIPCION",
+            _ => "ERROR"
+        };
+        _mostrarWhatsapp = false;
+        AbrirNuevoTicket(asunto: $"{area}: {tema}", modulo: tema, mensaje: detalle, categoria: cat);
+    }
+
+    private async Task CopiarCorreoAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", _config.CorreoSoporte);
+            _correoCopiado = true;
+            StateHasChanged();
+            await Task.Delay(1800);
+            _correoCopiado = false;
+        }
+        catch { }
+    }
+
+    private void AlternarFaq(string pregunta)
+    {
+        if (!_faqsAbiertas.Add(pregunta)) _faqsAbiertas.Remove(pregunta);
+    }
+
+    private async Task ManejarTeclaChatAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !e.ShiftKey && !_enviandoRespuesta && !string.IsNullOrWhiteSpace(_textoRespuesta))
+        {
+            await EnviarRespuestaAsync();
+        }
+    }
+
+    public void Dispose()
+    {
+        SoporteHub.OnCambio -= ManejarCambioHub;
+    }
+
+    private static bool EsCerradoOResuelto(string estado) =>
+        estado.Equals("RESUELTO", StringComparison.OrdinalIgnoreCase) ||
+        estado.Equals("CERRADO", StringComparison.OrdinalIgnoreCase);
+
+    private static string FormatearFechaCorta(DateTime fecha)
+    {
+        var hoy = DateTime.UtcNow.AddHours(-5).Date;
+        if (fecha.Date == hoy) return fecha.ToString("HH:mm");
+        if (fecha.Date == hoy.AddDays(-1)) return "Ayer";
+        return fecha.ToString("dd/MM/yy");
+    }
+
+    private static string EtiquetaDia(DateTime fecha)
+    {
+        var hoy = DateTime.UtcNow.AddHours(-5).Date;
+        if (fecha.Date == hoy) return "Hoy";
+        if (fecha.Date == hoy.AddDays(-1)) return "Ayer";
+        return fecha.ToString("dd/MM/yyyy");
+    }
+
+    private static string InicialesAutor(string? nombre)
+    {
+        var partes = (nombre ?? string.Empty).Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (partes.Length == 0) return "AD";
+        if (partes.Length == 1) return partes[0][..Math.Min(2, partes[0].Length)].ToUpperInvariant();
+        return $"{char.ToUpperInvariant(partes[0][0])}{char.ToUpperInvariant(partes[1][0])}";
+    }
+
+    private static string FormatearTamano(int bytes) =>
+        bytes >= 1024 * 1024 ? $"{bytes / (1024.0 * 1024.0):0.0} MB" : $"{Math.Max(1, bytes / 1024)} KB";
+
+    private static string EtiquetaCategoria(string c) => c.ToUpperInvariant() switch
+    {
+        "FACTURACION_SRI" => "Facturación / SRI",
+        "INVENTARIO_CAJA" => "Inventario / Caja",
+        "CONFIGURACION" => "Configuración",
+        "SUSCRIPCION" => "Suscripción",
+        "CONSULTA" => "Consulta",
+        "ERROR" => "Error",
+        _ => "Otro"
+    };
+
+    private static string EtiquetaPrioridad(string p) => p.ToUpperInvariant() switch
+    {
+        "URGENTE" => "Urgente",
+        "ALTA" => "Alta",
+        _ => "Normal"
+    };
+
+    private static string ClasePrioridad(string p) => p.ToUpperInvariant() switch
+    {
+        "URGENTE" => "bg-danger text-white",
+        "ALTA" => "bg-warning text-dark",
+        _ => "bg-light text-muted border"
+    };
+
+    private static string EtiquetaEstado(string e) => e.ToUpperInvariant() switch
+    {
+        "EN_ATENCION" => "En atención",
+        "ESPERANDO_CLIENTE" => "Esperando tu respuesta",
+        "RESUELTO" => "Resuelto",
+        "CERRADO" => "Cerrado",
+        _ => "Abierto"
+    };
+
+    private static string ClaseEstado(string e) => e.ToUpperInvariant() switch
+    {
+        "EN_ATENCION" => "bg-info text-dark",
+        "ESPERANDO_CLIENTE" => "bg-warning text-dark",
+        "RESUELTO" => "bg-success text-white",
+        "CERRADO" => "bg-secondary text-white",
+        _ => "bg-primary text-white"
+    };
+}

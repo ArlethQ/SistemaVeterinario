@@ -164,6 +164,9 @@ builder.Services.AddScoped<ILaboratorioImagenService, LaboratorioImagenService>(
 builder.Services.AddScoped<IAdmisionFacturacionService, AdmisionFacturacionService>();
 builder.Services.AddScoped<IPetshopService, PetshopService>();
 builder.Services.AddScoped<IPeluqueriaService, PeluqueriaService>();
+builder.Services.AddScoped<IFeedbackService, FeedbackService>();
+builder.Services.AddSingleton<SoporteHub>();
+builder.Services.AddScoped<ISoporteService, SoporteService>();
 builder.Services.AddScoped<MovilAccesoService>();
 builder.Services.AddScoped<IFacturacionIntegradaService, FacturacionIntegradaService>();
 builder.Services.AddScoped<FacturacionPageAccessService>();

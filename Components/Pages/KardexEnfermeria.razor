@@ -51,7 +51,7 @@
     <section class="kardex-patient kardex-panel" aria-label="Datos de la orden y del paciente">
         <div><i class="bi bi-clipboard" aria-hidden="true"></i><div>
             <span>Orden / Historia (NHCL)</span>
-            <BuscadorOrdenClinica @bind-Orden="Orden" @bind-Nhcl="Nhcl" OnBuscar="CargarDatosPacienteYKardexAsync" />
+            <BuscadorOrdenClinica @bind-Orden="Orden" @bind-Nhcl="Nhcl" OnBuscar="BuscarOrdenAsync" />
         </div></div>
         <div><i class="bi bi-person" aria-hidden="true"></i><div>
             <span>Propietario (Cliente)</span><strong>@_paciente.ClienteNombre</strong>
@@ -546,14 +546,11 @@ else
                     Nhcl = qNhcl;
             }
 
-            if (Orden <= 0)
+            // Al elegir una orden la dirección cambia a la que ya se cargó.
+            if (Orden > 0 && Orden == _paciente.OrdenAtencionId)
             {
-                var activas = await KardexService.ObtenerOrdenesActivasAsync();
-                if (activas.Count > 0)
-                {
-                    Orden = activas[0].OrdenAtencionId;
-                    Nhcl = activas[0].Nhcl;
-                }
+                _cargandoInicial = false;
+                return;
             }
         }
 
@@ -568,8 +565,28 @@ else
             _funciones = await tFunciones;
         }
 
-        await CargarDatosPacienteYKardexAsync();
+        // Desde el menú se abre sin paciente: solo se carga la orden que llega en la dirección o la que se elija.
+        if (Orden > 0 || Nhcl > 0)
+        {
+            await CargarDatosPacienteYKardexAsync();
+        }
+        else
+        {
+            _paciente = new();
+            _registros = [];
+            _sabana = [];
+            _reservasOrden = [];
+            _alertaMensaje = null;
+        }
         _cargandoInicial = false;
+    }
+
+    private async Task BuscarOrdenAsync()
+    {
+        await CargarDatosPacienteYKardexAsync();
+        // La orden elegida queda en la dirección: se conserva al recargar y desde el menú se vuelve a empezar sin paciente.
+        if (!ModoModal && Orden > 0 && _paciente.OrdenAtencionId == Orden)
+            Nav.NavigateTo($"/kardex/enfermeria/{Orden}/{Nhcl}", replace: true);
     }
 
     private async Task CargarDatosPacienteYKardexAsync()
@@ -581,7 +598,7 @@ else
 
         if (Orden <= 0 && Nhcl <= 0)
         {
-            MostrarAlerta("No hay órdenes disponibles para enfermería.", false);
+            MostrarAlerta("Selecciona una orden o un paciente.", false);
             return;
         }
 
