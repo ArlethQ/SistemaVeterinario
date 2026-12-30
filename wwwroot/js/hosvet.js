@@ -1637,8 +1637,15 @@ window.hosvetIaScroll = (el, forzado) => {
         colocar(botonActual, posicion.x * max.x, posicion.y * max.y);
     }
     window.addEventListener("resize", restaurar);
-    window.hosvetIaMover = (el) => {
-        if (!el || el === botonActual) return;
+    window.hosvetIaPasear = (el, x) => {
+        if (!el || el !== botonActual || !el.isConnected || el.classList.contains("ia-arrastrando")) return;
+        posicion = colocar(el, x, el.getBoundingClientRect().top);
+    };
+    window.hosvetIaAjustar = (el) => {
+        if (el === botonActual && el.isConnected) restaurar();
+    };
+    window.hosvetIaMover = (el, handle = el) => {
+        if (!el || !handle || el === botonActual) return;
         botonActual = el;
         posicion = null;
         try {
@@ -1647,15 +1654,15 @@ window.hosvetIaScroll = (el, forzado) => {
         } catch { }
         restaurar();
         let gesto = null, bloquearClick = false;
-        el.addEventListener("pointerdown", e => {
+        handle.addEventListener("pointerdown", e => {
             if (!e.isPrimary || e.button !== 0) return;
             bloquearClick = false;
             const rect = el.getBoundingClientRect();
             gesto = { id: e.pointerId, x: e.clientX, y: e.clientY,
                       left: rect.left, top: rect.top, movido: false };
-            el.setPointerCapture(e.pointerId);
+            handle.setPointerCapture(e.pointerId);
         });
-        el.addEventListener("pointermove", e => {
+        handle.addEventListener("pointermove", e => {
             if (!gesto || gesto.id !== e.pointerId) return;
             const dx = e.clientX - gesto.x, dy = e.clientY - gesto.y;
             if (!gesto.movido && Math.hypot(dx, dy) < 7) return;
@@ -1672,10 +1679,10 @@ window.hosvetIaScroll = (el, forzado) => {
                 try { localStorage.setItem(clave, JSON.stringify(posicion)); } catch { }
             }
         }
-        el.addEventListener("pointerup", terminar);
-        el.addEventListener("pointercancel", terminar);
-        el.addEventListener("lostpointercapture", terminar);
-        el.addEventListener("click", e => {
+        handle.addEventListener("pointerup", terminar);
+        handle.addEventListener("pointercancel", terminar);
+        handle.addEventListener("lostpointercapture", terminar);
+        handle.addEventListener("click", e => {
             if (!bloquearClick || e.detail === 0) return;
             bloquearClick = false;
             e.preventDefault();

@@ -8,25 +8,100 @@
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @inject ILogger<AsistenteIaWidget> Logger
+@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment WebHost
 
-<button type="button"
-        class="ia-fab" @ref="_botonFlotante"
-        @onclick="AbrirDrawerAsync"
-        aria-label="Abrir Asistente IA"
-        title="Asistente IA de e-ForVets (arrastra para mover o pulsa para abrir)">
-    <i class="bi bi-stars" aria-hidden="true"></i>
-    <span>Asistente IA</span>
-</button>
+<div class="ia-fab numi-size-@_tamanoNumi @(_mostrarNumi ? "" : "numi-compact")" @ref="_botonFlotante"
+     data-numi-walk="@(_paseosNumi ? "true" : "false")"
+     data-numi-state="@EstadoNumiFlotante"
+     data-numi-preferred="@(_numiExpresion != "auto" && !NumiOcupado ? "true" : "false")"
+     data-numi-chat-open="@(_abierto ? "true" : "false")"
+     data-numi-config-open="@(_numiConfiguracionAbierta ? "true" : "false")">
+    <button type="button" class="numi-launcher" @ref="_numiHandle"
+            aria-expanded="@(_abierto ? "true" : "false")" @onclick="AbrirDrawerAsync"
+            aria-label="Abrir Numi, asistente IA" title="Numi (arrastra para mover o pulsa para abrir)">
+        <span class="numi-stage" aria-hidden="true">
+            <i class="bi bi-robot numi-fallback"></i>
+            <canvas @ref="_numiFlotante" class="numi-canvas"></canvas>
+        </span>
+        <span class="numi-name">Numi <span class="numi-status-dot"></span></span>
+    </button>
+    <button type="button" class="numi-config-trigger" @ref="_numiGear" @onclick="AbrirConfiguracionNumi"
+            aria-label="Configuración de Numi" title="Configuración de Numi"
+            aria-expanded="@(_numiConfiguracionAbierta ? "true" : "false")">
+        <i class="bi bi-gear-fill" aria-hidden="true"></i>
+    </button>
+</div>
+
+@if (_numiConfiguracionAbierta)
+{
+    <div class="numi-config-backdrop" @onclick="CerrarConfiguracionNumi"></div>
+    <section class="numi-config-dialog" role="dialog" aria-modal="true" aria-label="Configuración de Numi" @onkeydown="ManejarTeclaConfiguracionNumi">
+        <header class="numi-config-header">
+            <div>
+                <strong>Configuración de Numi</strong>
+                <small>Personaliza tu mascota</small>
+            </div>
+            <button type="button" class="numi-config-close" @ref="_numiConfigClose" aria-label="Cerrar configuración" @onclick="CerrarConfiguracionNumi">
+                <i class="bi bi-x-lg" aria-hidden="true"></i>
+            </button>
+        </header>
+        <div class="numi-config-content">
+            <div class="numi-config-preview">
+                <span class="numi-stage numi-preview-stage numi-preview-@_tamanoNumi" data-numi-preview="true" data-numi-state="@ExpresionVistaPrevia" aria-hidden="true">
+                    <i class="bi bi-robot numi-fallback"></i>
+                    <canvas @ref="_numiPreviewCanvas" class="numi-canvas"></canvas>
+                </span>
+            </div>
+            <div class="numi-config-fields">
+                <label class="numi-config-switch">
+                    <input type="checkbox" checked="@_mostrarNumi" @onchange="AlternarMascotaAsync" />
+                    <span>Mostrar mascota</span>
+                </label>
+                <label class="numi-config-switch">
+                    <input type="checkbox" checked="@_paseosNumi" disabled="@(!_mostrarNumi)" @onchange="AlternarPaseosAsync" />
+                    <span>Permitir paseos</span>
+                </label>
+                <label class="numi-config-label" for="@_numiSizeId">Tamaño</label>
+                <select id="@_numiSizeId" class="numi-select" @bind:get="_tamanoNumi" @bind:set="CambiarTamanoNumiAsync">
+                    <option value="small">Pequeño</option>
+                    <option value="normal">Mediano</option>
+                    <option value="large">Grande</option>
+                </select>
+                <label class="numi-config-label" for="@_numiExpressionId">Expresión habitual</label>
+                <select id="@_numiExpressionId" class="numi-select" @bind:get="_numiExpresion" @bind:set="CambiarExpresionNumiAsync">
+                    <option value="auto">Automática</option>
+                    <option value="idle">En reposo</option>
+                    <option value="wave">Saludar</option>
+                    <option value="walk">Caminar</option>
+                    <option value="thinking">Pensar</option>
+                    <option value="replying">Responder</option>
+                    <option value="sleep">Dormir</option>
+                    <option value="success">Celebrar</option>
+                    <option value="wink">Guiñar un ojo</option>
+                    <option value="surprise">Sorprenderse</option>
+                    <option value="curious">Curiosidad</option>
+                </select>
+            </div>
+            <p class="numi-config-hint">Tus preferencias se guardan automáticamente en este navegador.</p>
+        </div>
+        <footer class="numi-config-footer">
+            <button type="button" class="btn btn-primary btn-sm" @onclick="CerrarConfiguracionNumi">Listo</button>
+        </footer>
+    </section>
+}
 
 @if (_abierto)
 {
     <div class="ia-backdrop" @onclick="CerrarDrawer"></div>
-    <aside class="ia-drawer" role="dialog" aria-label="Asistente IA e-ForVets">
+    <aside class="ia-drawer" role="dialog" aria-label="Numi, asistente IA e-ForVets">
         <header class="ia-header">
             <div class="ia-header-title">
-                <span class="ia-header-avatar" aria-hidden="true"><i class="bi bi-stars"></i></span>
+                <span class="ia-header-avatar numi-avatar" data-numi-state="@EstadoNumi" aria-hidden="true">
+                    <i class="bi bi-robot numi-fallback"></i>
+                    <canvas @ref="_numiChat" class="numi-canvas"></canvas>
+                </span>
                 <div class="ia-header-copy">
-                    <strong>Asistente IA e-ForVets</strong>
+                    <strong>Numi · Asistente IA</strong>
                     <small>@(string.IsNullOrWhiteSpace(Session.LocalidadDescripcion) ? "Sucursal activa" : Session.LocalidadDescripcion)</small>
                 </div>
             </div>
@@ -61,7 +136,7 @@
             {
                 <div class="ia-welcome">
                     <span class="ia-welcome-badge"><i class="bi bi-shield-check"></i> Confirmación obligatoria · Empresa activa</span>
-                    <h6>Hola, @PrimerNombreUsuario</h6>
+                    <h6>Hola, @PrimerNombreUsuario. Soy Numi.</h6>
                     @if (_habilitado)
                     {
                         <p>
@@ -267,6 +342,34 @@
     [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
 
     private ElementReference _botonFlotante;
+    private ElementReference _numiHandle;
+    private ElementReference _numiGear;
+    private ElementReference _numiConfigClose;
+    private bool _numiDevolverFoco;
+    private ElementReference _numiFlotante;
+    private ElementReference _numiChat;
+    private bool _numiConfirmada;
+    private bool _numiChatMounted;
+    private bool _mostrarNumi = true;
+    private bool _paseosNumi;
+    private bool _numiTieneThree;
+    private bool _numiAjustar;
+    private string _tamanoNumi = "normal";
+    private string _numiExpresion = "auto";
+    private bool _numiConfiguracionAbierta;
+    private bool _numiPreviewMounted;
+    private ElementReference _numiPreviewCanvas;
+    private readonly string _numiSizeId = $"numi-size-{Guid.NewGuid():N}";
+    private readonly string _numiExpressionId = $"numi-expression-{Guid.NewGuid():N}";
+    private string EstadoNumi => _escribiendo is not null ? "replying"
+        : _enviando || _cargandoHistorial || _procesandoAccionId > 0 ? "thinking"
+        : _numiConfirmada ? "success"
+        : "idle";
+    private static readonly HashSet<string> ExpresionesNumi = ["auto", "idle", "wave", "walk", "thinking", "replying", "sleep", "success", "wink", "surprise", "curious"];
+    private string ExpresionVistaPrevia => _numiExpresion == "auto" ? "idle" : _numiExpresion;
+    private bool NumiOcupado => _enviando || _cargandoHistorial || _procesandoAccionId > 0 || _escribiendo is not null;
+    private string EstadoNumiFlotante => NumiOcupado
+        ? EstadoNumi : ExpresionVistaPrevia;
     private bool _abierto;
     private bool _cargandoHistorial;
     private bool _enviando;
@@ -367,6 +470,8 @@
     protected override void OnInitialized()
     {
         Session.OnChange += ManejarCambioContexto;
+        _numiTieneThree = File.Exists(Path.Combine(WebHost.WebRootPath, "lib", "numi", "three", "build", "three.module.js"))
+            && File.Exists(Path.Combine(WebHost.WebRootPath, "lib", "numi", "three", "examples", "jsm", "loaders", "GLTFLoader.js"));
     }
 
     private void ManejarCambioContexto()
@@ -376,6 +481,7 @@
         {
             _idConversacion = 0;
             _mensajes = [];
+            _numiConfirmada = false;
             if (_abierto)
             {
                 _ = InvokeAsync(async () =>
@@ -389,6 +495,7 @@
 
     private async Task AbrirDrawerAsync()
     {
+        _numiConfirmada = false;
         _abierto = true;
         var actual = (Session.EmpresaId, Session.Localidad, Session.IdUser);
         // Con un aviso de error a la vista (o sin poder escribir) se vuelve a cargar: al reabrir, ese aviso ya no corresponde.
@@ -400,7 +507,60 @@
         }
     }
 
-    private void CerrarDrawer() => _abierto = false;
+    private async Task AlternarMascotaAsync()
+    {
+        _mostrarNumi = !_mostrarNumi;
+        _numiAjustar = true;
+        await GuardarPreferenciasNumiAsync();
+    }
+
+    private async Task AlternarPaseosAsync()
+    {
+        _paseosNumi = !_paseosNumi;
+        await GuardarPreferenciasNumiAsync();
+    }
+
+    private async Task CambiarTamanoNumiAsync(string? valor)
+    {
+        _tamanoNumi = valor is "small" or "large" ? valor : "normal";
+        _numiAjustar = true;
+        await GuardarPreferenciasNumiAsync();
+    }
+
+    private void AbrirConfiguracionNumi() => _numiConfiguracionAbierta = true;
+
+    private void CerrarConfiguracionNumi()
+    {
+        _numiDevolverFoco = true;
+        _numiConfiguracionAbierta = false;
+        _numiPreviewMounted = false;
+    }
+
+    private void ManejarTeclaConfiguracionNumi(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") CerrarConfiguracionNumi();
+    }
+
+    private async Task CambiarExpresionNumiAsync(string? valor)
+    {
+        _numiExpresion = valor is not null && ExpresionesNumi.Contains(valor) ? valor : "auto";
+        await GuardarPreferenciasNumiAsync();
+    }
+
+    private async Task GuardarPreferenciasNumiAsync()
+    {
+        try { await JS.InvokeVoidAsync("hosvetNumi.savePreferences", _mostrarNumi, _paseosNumi, _tamanoNumi, _numiExpresion); }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { }
+    }
+
+    private void CerrarDrawer()
+    {
+        _abierto = false;
+        _numiChatMounted = false;
+        _numiConfiguracionAbierta = false;
+        _numiPreviewMounted = false;
+    }
 
     private async Task CargarConversacionAsync()
     {
@@ -465,6 +625,7 @@
         if (_enviando || !_habilitado || string.IsNullOrWhiteSpace(pregunta))
             return;
 
+        _numiConfirmada = false;
         _entrada = string.Empty;
         _enviando = true;
         _mensajes.Add(new MensajeChatIaDto
@@ -575,10 +736,56 @@
     {
         if (firstRender)
         {
-            try { await JS.InvokeVoidAsync("hosvetIaMover", _botonFlotante); }
+            try { await JS.InvokeVoidAsync("hosvetIaMover", _botonFlotante, _numiHandle); }
             catch (JSDisconnectedException) { }
             catch (JSException) { }
         }
+        try
+        {
+            if (firstRender)
+            {
+                var preferencias = await JS.InvokeAsync<System.Text.Json.JsonElement>("hosvetNumi.preferences");
+                _mostrarNumi = preferencias.GetProperty("visible").GetBoolean();
+                _paseosNumi = preferencias.GetProperty("walk").GetBoolean();
+                if (preferencias.TryGetProperty("size", out var tamano))
+                {
+                    var valor = tamano.GetString();
+                    _tamanoNumi = valor is "small" or "large" ? valor : "normal";
+                }
+                if (preferencias.TryGetProperty("expression", out var expresion))
+                {
+                    var valor = expresion.GetString();
+                    _numiExpresion = valor is not null && ExpresionesNumi.Contains(valor) ? valor : "auto";
+                }
+                _numiAjustar = true;
+                await JS.InvokeVoidAsync("hosvetNumi.mount", _numiFlotante, _numiTieneThree);
+                StateHasChanged();
+            }
+            else if (_numiAjustar)
+            {
+                _numiAjustar = false;
+                await JS.InvokeVoidAsync("hosvetIaAjustar", _botonFlotante);
+            }
+            if (_abierto && !_numiChatMounted)
+            {
+                await JS.InvokeVoidAsync("hosvetNumi.mount", _numiChat, _numiTieneThree);
+                _numiChatMounted = true;
+            }
+            if (_numiConfiguracionAbierta && !_numiPreviewMounted)
+            {
+                await JS.InvokeVoidAsync("hosvetNumi.mount", _numiPreviewCanvas, _numiTieneThree);
+                _numiPreviewMounted = true;
+                await _numiConfigClose.FocusAsync();
+            }
+            if (_numiDevolverFoco && !_numiConfiguracionAbierta)
+            {
+                _numiDevolverFoco = false;
+                await _numiGear.FocusAsync();
+            }
+        }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { }
+        catch (InvalidOperationException) { }
         if (!_scrollPendiente || !_abierto) return;
         var forzado = _scrollForzado;
         _scrollPendiente = false;
@@ -597,7 +804,7 @@
         if (string.IsNullOrWhiteSpace(ruta) || !TienePermisoEnlace(ruta))
             return;
 
-        _abierto = false;
+        CerrarDrawer();
         Nav.NavigateTo(ruta.StartsWith('/') ? ruta : "/" + ruta);
     }
 
@@ -608,6 +815,7 @@
         try
         {
             var res = await Asistente.ConfirmarAccionAsync(accion.IdMensaje);
+            _numiConfirmada = res.Exito && string.Equals(res.Estado, "CONFIRMADA", StringComparison.OrdinalIgnoreCase);
             accion.Estado = string.IsNullOrWhiteSpace(res.Estado) ? "ERROR" : res.Estado;
             _mensajes.Add(new MensajeChatIaDto
             {
@@ -636,6 +844,7 @@
         _procesandoAccionId = accion.IdMensaje;
         try
         {
+            _numiConfirmada = false;
             var res = await Asistente.CancelarAccionAsync(accion.IdMensaje);
             accion.Estado = string.IsNullOrWhiteSpace(res.Estado) ? "ERROR" : res.Estado;
             _mensajes.Add(new MensajeChatIaDto
