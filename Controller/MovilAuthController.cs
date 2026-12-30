@@ -16,6 +16,9 @@ public sealed class MovilAuthController(MovilAccesoService movilAcceso) : Contro
     public sealed record RevocarPinRequest(string CredencialId, string? SecretoDispositivo);
     public sealed record SolicitarRecuperacionRequest(string Correo);
     public sealed record ConfirmarRecuperacionRequest(string Correo, string Codigo, string NuevaClave);
+    public sealed record ConfigurarBiometriaRequest(string? DispositivoNombre);
+    public sealed record LoginBiometriaRequest(string CredencialId, string SecretoDispositivo);
+    public sealed record RevocarBiometriaRequest(string CredencialId, string? SecretoDispositivo);
 
     private string ExtraerBearerToken()
     {
@@ -155,6 +158,67 @@ public sealed class MovilAuthController(MovilAccesoService movilAcceso) : Contro
 
         if (!exito)
             return StatusCode(statusHttp, new { exito = false, mensaje });
+
+        return Ok(new { exito = true, mensaje });
+    }
+
+    [HttpPost("biometria/configurar")]
+    public async Task<IActionResult> ConfigurarBiometria([FromBody] ConfigurarBiometriaRequest? request)
+    {
+        string token = ExtraerBearerToken();
+        if (string.IsNullOrWhiteSpace(token))
+            return Unauthorized(new { exito = false, mensaje = "Falta el token de sesión móvil." });
+
+        var resultado = await movilAcceso.ConfigurarBiometriaMovilAsync(token, request?.DispositivoNombre);
+        if (!resultado.Exito)
+            return StatusCode(resultado.StatusHttp, new { exito = false, mensaje = resultado.Mensaje });
+
+        return Ok(new
+        {
+            exito = true,
+            mensaje = resultado.Mensaje,
+            credencialId = resultado.CredencialId,
+            secretoDispositivo = resultado.SecretoDispositivo
+        });
+    }
+
+    [HttpPost("biometria/login")]
+    public async Task<IActionResult> LoginBiometria([FromBody] LoginBiometriaRequest request)
+    {
+        var resultado = await movilAcceso.LoginBiometriaMovilAsync(
+            request.CredencialId,
+            request.SecretoDispositivo);
+
+        if (!resultado.Exito)
+        {
+            return StatusCode(resultado.StatusHttp, new
+            {
+                exito = false,
+                mensaje = resultado.Mensaje,
+                requiereCambioClave = resultado.RequiereCambioClave
+            });
+        }
+
+        return Ok(new
+        {
+            exito = true,
+            mensaje = resultado.Mensaje,
+            token = resultado.Token,
+            requiereCambioClave = false
+        });
+    }
+
+    [HttpPost("biometria/revocar")]
+    public async Task<IActionResult> RevocarBiometria([FromBody] RevocarBiometriaRequest request)
+    {
+        string token = ExtraerBearerToken();
+        var (exito, mensaje) = await movilAcceso.RevocarBiometriaMovilAsync(
+            request.CredencialId,
+            request.SecretoDispositivo,
+            string.IsNullOrWhiteSpace(token) ? null : token);
+
+        if (!exito)
+            return Unauthorized(new { exito = false, mensaje });
 
         return Ok(new { exito = true, mensaje });
     }

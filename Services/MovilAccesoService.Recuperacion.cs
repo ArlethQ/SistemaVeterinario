@@ -245,6 +245,12 @@ public sealed partial class MovilAccesoService
                 FechaRevocacion = GETDATE()
             WHERE IdAcceso = @IdAcceso AND Revocada = 0;
 
+            IF OBJECT_ID('dbo.vt_clientes_movil_biometria', 'U') IS NOT NULL
+                UPDATE dbo.vt_clientes_movil_biometria
+                SET Revocada = 1,
+                    FechaRevocacion = GETDATE()
+                WHERE IdAcceso = @IdAcceso AND Revocada = 0;
+
             COMMIT TRANSACTION;
             """,
             new { solicitud.IdAcceso, NuevoHash = nuevoHash });
