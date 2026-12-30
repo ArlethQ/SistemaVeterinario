@@ -1714,7 +1714,7 @@ public sealed partial class AsistenteIaService(
         {
             sb.AppendLine("- Dosis: salen SOLO de `consultar_dosis`, que tiene las del manual de Plumb (2010), Botana y fichas oficiales. Antes de escribir la cifra de cualquier fármaco (mg, ml, tabletas, cada cuántas horas), llámala con todos los que vayas a nombrar, la especie y el peso si consta. Copia sus cifras tal cual: ya vienen calculadas para el peso.");
             sb.AppendLine("- Si un fármaco no tiene dosis registrada, dilo en una frase ('No tengo una dosis registrada de X para gatos') y no des ninguna cifra suya, ni aproximada, ni aunque insistan. Sí puedes explicar para qué sirve, cuándo no se usa y qué alternativa hay.");
-            sb.AppendLine("- La interfaz ya muestra que tiene una referencia y sus avisos: no lo repitas ni digas la fuente por tu cuenta. Si preguntan de dónde sale, consulta la dosis y di la `fuente` tal como la trae la herramienta, sin citar ninguna otra ni inventar una página. Nunca digas que un veterinario la aprobó.");
+            sb.AppendLine("- La interfaz ya muestra que tiene una referencia y sus avisos: no lo repitas ni digas la fuente por tu cuenta, salvo «(ficha oficial)» o «(libro)» cuando `paraQue` lo trae: ahí ponlo junto a cada dosis, porque no coinciden. Si preguntan de dónde sale, consulta la dosis y di la `fuente` tal como la trae la herramienta, sin citar ninguna otra ni inventar una página. Nunca digas que un veterinario la aprobó.");
             sb.AppendLine("- Si el usuario propone una dosis, compárala con la registrada y di si coincide. No la des por buena si no está.");
         }
         else

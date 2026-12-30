@@ -41,12 +41,12 @@
                 <small class="text-muted">Al ritmo reciente: @Dolares(_saldo.GastoDiario) por día</small>
             </div></div></div>
             <div class="col-sm-6 col-xl-3"><div class="card h-100"><div class="card-body">
-                <span class="text-muted small">Gasto de @NombreMes(_mes)</span>
-                <div class="fs-3 fw-bold">@Dolares(TotalMes)</div>
+                <span class="text-muted small">Gasto @DelPeriodo</span>
+                <div class="fs-3 fw-bold">@Dolares(TotalPeriodo)</div>
                 <small class="text-muted">@Miles(_empresas.Sum(e => e.TokensEntrada + e.TokensSalida)) tokens</small>
             </div></div></div>
             <div class="col-sm-6 col-xl-3"><div class="card h-100"><div class="card-body">
-                <span class="text-muted small">Preguntas de @NombreMes(_mes)</span>
+                <span class="text-muted small">Preguntas @DelPeriodo</span>
                 <div class="fs-3 fw-bold">@Miles(_empresas.Sum(e => e.Preguntas))</div>
                 <small class="text-muted">@(_empresas.Count == 1 ? "1 empresa" : $"{_empresas.Count} empresas") con uso</small>
             </div></div></div>
@@ -57,16 +57,25 @@
                 <div class="card h-100">
                     <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
                         <h2 class="h6 mb-0" id="consumo-empresas">Uso por empresa</h2>
-                        <select class="form-select form-select-sm w-auto" aria-label="Mes" value="@_mes.ToString("yyyy-MM", CultureInfo.InvariantCulture)" @onchange="CambiarMesAsync">
-                            @foreach (var mes in _meses)
-                            {
-                                <option value="@mes.ToString("yyyy-MM", CultureInfo.InvariantCulture)">@NombreMes(mes) @mes.Year</option>
-                            }
-                        </select>
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <div class="btn-group btn-group-sm" role="group" aria-label="Ver por">
+                                @foreach (var (periodo, nombre) in Periodos)
+                                {
+                                    <button type="button" class="btn @(_periodo == periodo ? "btn-primary" : "btn-light")" aria-pressed="@(_periodo == periodo ? "true" : "false")" @onclick="() => CambiarAsync(periodo, _fecha)">@nombre</button>
+                                }
+                            </div>
+                            <input class="form-control form-control-sm w-auto" type="date" aria-label="Ir a una fecha" title="Ir a una fecha"
+                                   min="@Iso(_primerDia)" max="@Iso(ConsumoIaService.Hoy)" value="@Iso(_fecha)" @onchange="IrAFechaAsync" />
+                        </div>
+                    </div>
+                    <div class="d-flex align-items-center justify-content-between gap-2 px-3 py-2 border-bottom">
+                        <button type="button" class="btn btn-outline-primary btn-sm" aria-label="Período anterior" title="Anterior" disabled="@(_desde <= _primerDia)" @onclick="() => CambiarAsync(_periodo, _desde.AddDays(-1))"><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
+                        <strong class="text-center" id="consumo-periodo" aria-live="polite">@NombrePeriodo</strong>
+                        <button type="button" class="btn btn-outline-primary btn-sm" aria-label="Período siguiente" title="Siguiente" disabled="@(_hasta > ConsumoIaService.Hoy)" @onclick="() => CambiarAsync(_periodo, _hasta)"><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
                     </div>
                     @if (_empresas.Count == 0)
                     {
-                        <p class="card-body mb-0">Ninguna empresa usó el asistente en @NombreMes(_mes).</p>
+                        <p class="card-body mb-0">Ninguna empresa usó el asistente en este período.</p>
                     }
                     else
                     {
@@ -76,7 +85,7 @@
                                 <tbody>
                                     @foreach (var e in _empresas)
                                     {
-                                        var parte = TotalMes > 0 ? (int)Math.Round(e.Costo * 100 / TotalMes) : 0;
+                                        var parte = TotalPeriodo > 0 ? (int)Math.Round(e.Costo * 100 / TotalPeriodo) : 0;
                                         <tr @key="e.IdEmpresa">
                                             <td>
                                                 <strong>@e.Nombre</strong>
@@ -171,41 +180,71 @@
 @code {
     private static readonly CultureInfo Espanol = CultureInfo.GetCultureInfo("es-EC");
     private List<ConsumoIaEmpresaDto> _empresas = [];
-    private List<DateTime> _meses = [];
+    private static readonly (PeriodoConsumoIa Periodo, string Nombre)[] Periodos =
+        [(PeriodoConsumoIa.Dia, "Día"), (PeriodoConsumoIa.Semana, "Semana"), (PeriodoConsumoIa.Mes, "Mes"), (PeriodoConsumoIa.Anio, "Año")];
     private SaldoIaDto? _saldo;
-    private DateTime _mes;
+    private PeriodoConsumoIa _periodo = PeriodoConsumoIa.Mes;
+    private DateTime _fecha, _desde, _hasta, _primerDia;
+    private int _pedido;
     private string _tipo = "SALDO";
     private decimal? _monto;
     private string? _nota, _mensaje;
     private int _abierta, _porAnular;
     private bool _cargando = true, _guardando, _error, _todos;
 
-    private decimal TotalMes => _empresas.Sum(e => e.Costo);
+    private decimal TotalPeriodo => _empresas.Sum(e => e.Costo);
 
     private static string Dolares(decimal valor) => valor is > 0 and < 0.01m ? "menos de $0.01"
         : (valor < 0 ? "-$" : "$") + Math.Abs(valor).ToString("N2", CultureInfo.InvariantCulture);
     private static string Miles(long valor) => valor.ToString("N0", CultureInfo.InvariantCulture);
-    private static string NombreMes(DateTime mes) => Espanol.DateTimeFormat.GetMonthName(mes.Month);
+    private static string Iso(DateTime fecha) => fecha.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    private static string FechaLarga(DateTime fecha) => fecha.ToString("d 'de' MMMM 'de' yyyy", Espanol);
+
+    private string NombrePeriodo => _periodo switch
+    {
+        PeriodoConsumoIa.Dia => (_desde == ConsumoIaService.Hoy ? "Hoy, " : string.Empty) + FechaLarga(_desde),
+        PeriodoConsumoIa.Semana => $"Del {FechaLarga(_desde)} al {FechaLarga(_hasta.AddDays(-1))}",
+        PeriodoConsumoIa.Anio => $"Año {_desde.Year}",
+        _ => $"{Espanol.DateTimeFormat.GetMonthName(_desde.Month)} de {_desde.Year}"
+    };
+
+    private string DelPeriodo => _periodo switch
+    {
+        PeriodoConsumoIa.Dia => _desde == ConsumoIaService.Hoy ? "de hoy" : $"del {_desde.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}",
+        PeriodoConsumoIa.Semana => _hasta > ConsumoIaService.Hoy ? "de esta semana" : "de la semana",
+        PeriodoConsumoIa.Anio => $"de {_desde.Year}",
+        _ => $"de {Espanol.DateTimeFormat.GetMonthName(_desde.Month)}"
+    };
 
     protected override async Task OnInitializedAsync()
     {
         await IntentarAsync(async () =>
         {
-            _meses = await Consumo.ObtenerMesesAsync();
-            _mes = _meses[0];
-            _empresas = await Consumo.ObtenerPorEmpresaAsync(_mes);
+            _primerDia = await Consumo.ObtenerPrimerDiaAsync();
+            _fecha = ConsumoIaService.Hoy;
+            (_desde, _hasta) = ConsumoIaService.Rango(_periodo, _fecha);
+            _empresas = await Consumo.ObtenerPorEmpresaAsync(_desde, _hasta);
             _saldo = await Consumo.ObtenerSaldoAsync();
         }, "No se pudo cargar el consumo de IA.");
         _cargando = false;
     }
 
-    private Task CambiarMesAsync(ChangeEventArgs e) => IntentarAsync(async () =>
+    private Task IrAFechaAsync(ChangeEventArgs e) =>
+        DateTime.TryParseExact(e.Value?.ToString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var fecha)
+            ? CambiarAsync(_periodo, fecha) : Task.CompletedTask;
+
+    private Task CambiarAsync(PeriodoConsumoIa periodo, DateTime fecha) => IntentarAsync(async () =>
     {
-        var elegido = _meses.Find(m => m.ToString("yyyy-MM", CultureInfo.InvariantCulture) == e.Value?.ToString());
-        if (elegido == default) return;
-        _empresas = await Consumo.ObtenerPorEmpresaAsync(elegido);
-        (_mes, _abierta) = (elegido, 0);
-    }, "No se pudo cargar ese mes.");
+        // Ni antes del primer uso ni después de hoy: ahí no hay nada que ver.
+        if (fecha > ConsumoIaService.Hoy) fecha = ConsumoIaService.Hoy;
+        if (fecha < _primerDia) fecha = _primerDia;
+        int pedido = ++_pedido;
+        var (desde, hasta) = ConsumoIaService.Rango(periodo, fecha);
+        var empresas = await Consumo.ObtenerPorEmpresaAsync(desde, hasta);
+        // Si mientras tanto se eligió otro período, manda el último.
+        if (pedido != _pedido) return;
+        (_periodo, _fecha, _desde, _hasta, _empresas, _abierta) = (periodo, fecha, desde, hasta, empresas, 0);
+    }, "No se pudo cargar ese período.");
 
     private Task RegistrarAsync() => GuardarAsync(() => Consumo.RegistrarAsync(_tipo, _monto, _nota),
         _tipo == "SALDO" ? "Saldo registrado." : "Recarga registrada.", () => (_monto, _nota) = (null, null));

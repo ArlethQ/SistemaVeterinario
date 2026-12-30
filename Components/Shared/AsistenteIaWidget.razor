@@ -98,7 +98,7 @@
                     {
                         <div class="ia-aviso-dosis" role="note">
                             <i class="bi bi-journal-medical" aria-hidden="true"></i>
-                            <span><strong>Dosis con referencia.</strong> @msg.DosisRegistrada</span>
+                            <span><strong>Dosis referencial.</strong> @msg.DosisRegistrada</span>
                         </div>
                     }
                     else if (msg.Rol == "assistant" && !msg.EsError && AsistenteIaService.ContieneDosis(msg.Contenido))

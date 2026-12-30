@@ -60,7 +60,7 @@ public sealed partial class AsistenteIaToolsService
             {
                 var (suyas, aviso) = DosisMedicamentosService.Buscar(farmaco, codigoEspecie, peso, dosis);
                 if (aviso is not null) avisos.Add(aviso);
-                consultadas.AddRange(suyas.Select(d => new DosisConsultada(d, DosisMedicamentosService.Describir(d, peso, presentacion).Replace("*", string.Empty))));
+                consultadas.AddRange(DosisMedicamentosService.Escribir(suyas, peso, presentacion).Select(c => c with { Pauta = c.Pauta.Replace("*", string.Empty) }));
             }
         }
         consultadas = consultadas.DistinctBy(c => c.Dosis.Codigo).ToList();
@@ -77,7 +77,7 @@ public sealed partial class AsistenteIaToolsService
             {
                 medicamento = c.Dosis.Farmaco,
                 especie = DosisMedicamentosService.NombreEspecie(c.Dosis.Especie),
-                paraQue = c.Dosis.Indicacion,
+                paraQue = c.ParaQue,
                 dosis = c.Texto,
                 fuente = c.Dosis.FuenteGeneral
             }),

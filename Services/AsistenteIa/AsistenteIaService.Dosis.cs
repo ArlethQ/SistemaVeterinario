@@ -65,13 +65,12 @@ public sealed partial class AsistenteIaService
         var (suyas, aviso) = DosisMedicamentosService.Buscar(pedido.Farmaco, pedido.Especie, pedido.Peso, dosis);
         if (aviso is not null) return (aviso, []);
         if (DosisMedicamentosService.ParaEseUso(pedido.Uso, suyas) is { Count: > 0 } deEseUso) suyas = deEseUso;
-        var consultadas = suyas.Take(MaxDosisDirectas)
-            .Select(d => new DosisConsultada(d, DosisMedicamentosService.Describir(d, pedido.Peso, pedido.Presentacion))).ToList();
+        var consultadas = DosisMedicamentosService.Escribir(suyas.Take(MaxDosisDirectas), pedido.Peso, pedido.Presentacion);
         var lineas = new List<string>
         {
             $"**{pedido.Farmaco}** para {DosisMedicamentosService.NombreEspecie(pedido.Especie)}{(pedido.Peso is { } kilos ? $" de {DosisMedicamentosService.EscribirNumero(kilos)} kg" : string.Empty)}:"
         };
-        lineas.AddRange(consultadas.Select(c => $"- **{c.Dosis.Indicacion}**: {c.Texto}"));
+        lineas.AddRange(consultadas.Select(c => $"- **{c.Dosis.Indicacion}**{(c.FuentesDistintas ? $" ({c.Dosis.TipoFuente})" : string.Empty)}: {c.Texto}"));
         if (suyas.Count > consultadas.Count) lineas.Add($"\nHay {suyas.Count - consultadas.Count} más, según para qué sea. Dime para qué la necesitas.");
         else if (pedido.Peso is null && suyas.Exists(d => d.Unidad.Contains("/kg", StringComparison.Ordinal))) lineas.Add("\nDime el peso y te digo la cantidad.");
         if (RegexAine().IsMatch(pedido.Farmaco)) lineas.Add($"\n{CuidadoConAine}");
@@ -355,7 +354,7 @@ public sealed partial class AsistenteIaService
             if (quedan[i].TrimEnd(' ', '*').EndsWith(':') && !(quedan.Skip(i + 1).FirstOrDefault(l => l.Trim().Length > 0) is { } sigue && RegexVineta().IsMatch(sigue))) quedan.RemoveAt(i);
         var limpio = RegexSaltosMultiples().Replace(string.Join('\n', quedan), "\n\n").Trim();
         var registradas = string.Join('\n', consultadas.Take(MaxDosisDirectas)
-            .Select(c => $"- **{c.Dosis.Farmaco}**, {DosisMedicamentosService.NombreEspecie(c.Dosis.Especie)}, {char.ToLowerInvariant(c.Dosis.Indicacion[0])}{c.Dosis.Indicacion[1..]}: {c.Texto}"));
+            .Select(c => $"- **{c.Dosis.Farmaco}**, {DosisMedicamentosService.NombreEspecie(c.Dosis.Especie)}, {char.ToLowerInvariant(c.ParaQue[0])}{c.ParaQue[1..]}: {c.Texto}"));
         return (limpio.Length > 0, registradas.Length > 0) switch
         {
             (true, true) => $"{limpio}\n\nDosis registradas:\n{registradas}",
@@ -381,9 +380,12 @@ public sealed partial class AsistenteIaService
 
         // "Junto con butorfanol 0,4 mg/kg" también está en la tabla.
         var registradas = usadas.SelectMany(c => Cantidades($"{c.Dosis.Indicacion}. {c.Texto}")).ToList();
-        var avisos = new List<string> { "Igual confírmala antes de administrarla." };
+        var avisos = new List<string> { "Revísala igual antes de administrarla." };
+        // Con las dos a la vista, cada una ya dice de cuál es.
+        bool lasDos = usadas.Where(c => c.FuentesDistintas).Select(c => c.Dosis.TipoFuente).Distinct().Count() > 1;
+        if (lasDos) avisos.Add("La ficha oficial y el libro no dicen lo mismo: fíjate cuál vas a usar.");
         // Los peligros se dicen siempre; en qué difieren las fuentes, solo si es importante.
-        avisos.AddRange(usadas.Select(c => c.Dosis.Aviso).Where(a => a.Length > 0 && (a.StartsWith("IMPORTANTE", StringComparison.Ordinal) || a.StartsWith("PELIGRO", StringComparison.Ordinal)
+        avisos.AddRange(usadas.Select(c => c.Dosis.Aviso).Where(a => a.Length > 0 && ((a.StartsWith("IMPORTANTE", StringComparison.Ordinal) && !lasDos) || a.StartsWith("PELIGRO", StringComparison.Ordinal)
             || !RegexComparaFuentes().IsMatch(a))).Distinct());
         if (cifras.Exists(c => !Consta(c, registradas))) avisos.Add("Las demás cantidades no están verificadas.");
 

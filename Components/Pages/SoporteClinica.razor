@@ -611,6 +611,188 @@
         flex: 0 0 auto;
     }
 
+    /* Modal: Nuevo ticket de soporte */
+    .nt-modal-content {
+        border: 0;
+        border-radius: 14px;
+        overflow: hidden;
+        box-shadow: 0 24px 60px rgba(15, 23, 42, 0.25);
+    }
+    .nt-modal-header {
+        background: linear-gradient(135deg, #0b4f8c 0%, #0d6efd 100%);
+        color: #ffffff;
+        border-bottom: 0;
+        padding: 1rem 1.35rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.9rem;
+    }
+    .nt-modal-icon {
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.18);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.15rem;
+        flex: 0 0 auto;
+    }
+    .nt-modal-subtitle {
+        font-size: 0.78rem;
+        opacity: 0.88;
+        margin: 0.1rem 0 0;
+    }
+    .nt-modal-body {
+        padding: 1.25rem 1.35rem;
+        background: #ffffff;
+    }
+    .nt-label {
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: #1e293b;
+        margin-bottom: 0.35rem;
+    }
+    .nt-prio-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.65rem;
+    }
+    .nt-prio-card {
+        width: 100%;
+        text-align: left;
+        background: #f8fafc;
+        border: 1.5px solid #e2e8f0;
+        border-radius: 10px;
+        padding: 0.65rem 0.8rem;
+        display: flex;
+        align-items: flex-start;
+        gap: 0.55rem;
+        cursor: pointer;
+        transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease, transform 0.12s ease;
+    }
+    .nt-prio-card:hover:not(:disabled) {
+        background: #f1f5f9;
+        border-color: #cbd5e1;
+        transform: translateY(-1px);
+    }
+    .nt-prio-card:disabled {
+        opacity: 0.65;
+        cursor: not-allowed;
+    }
+    .nt-prio-dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        margin-top: 0.28rem;
+        flex: 0 0 auto;
+        background: #94a3b8;
+    }
+    .nt-prio-card.is-normal .nt-prio-dot { background: #0d6efd; }
+    .nt-prio-card.is-alta .nt-prio-dot { background: #d97706; }
+    .nt-prio-card.is-urgente .nt-prio-dot { background: #dc2626; }
+    .nt-prio-card.active.is-normal {
+        background: #eff6ff;
+        border-color: #0d6efd;
+        box-shadow: 0 0 0 3px rgba(13, 110, 253, 0.14);
+    }
+    .nt-prio-card.active.is-alta {
+        background: #fffbeb;
+        border-color: #d97706;
+        box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.16);
+    }
+    .nt-prio-card.active.is-urgente {
+        background: #fef2f2;
+        border-color: #dc2626;
+        box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.14);
+    }
+    .nt-prio-title {
+        font-size: 0.84rem;
+        font-weight: 700;
+        color: #0f172a;
+        line-height: 1.2;
+    }
+    .nt-prio-card.active.is-normal .nt-prio-title { color: #0b4f8c; }
+    .nt-prio-card.active.is-alta .nt-prio-title { color: #92400e; }
+    .nt-prio-card.active.is-urgente .nt-prio-title { color: #991b1b; }
+    .nt-prio-desc {
+        font-size: 0.72rem;
+        color: #64748b;
+        line-height: 1.25;
+        margin-top: 0.15rem;
+    }
+    .nt-dropzone {
+        width: 100%;
+        border: 1.5px dashed #93c5fd;
+        background: #f8fbff;
+        border-radius: 10px;
+        padding: 0.9rem 1rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.8rem;
+        text-align: left;
+        cursor: pointer;
+        margin: 0;
+        transition: border-color 0.14s ease, background 0.14s ease;
+    }
+    .nt-dropzone:hover:not(.is-disabled) {
+        background: #eff6ff;
+        border-color: #0d6efd;
+    }
+    .nt-dropzone.is-disabled {
+        border-color: #cbd5e1;
+        background: #f1f5f9;
+        cursor: not-allowed;
+        opacity: 0.75;
+    }
+    .nt-dropzone-ico {
+        width: 38px;
+        height: 38px;
+        border-radius: 10px;
+        background: #dbeafe;
+        color: #0d5c9f;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.25rem;
+        flex: 0 0 auto;
+    }
+    .nt-dropzone.is-disabled .nt-dropzone-ico {
+        background: #e2e8f0;
+        color: #64748b;
+    }
+    .nt-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        background: #f1f5f9;
+        border: 1px solid #cbd5e1;
+        border-radius: 999px;
+        padding: 0.28rem 0.65rem;
+        font-size: 0.74rem;
+        color: #1e293b;
+        font-weight: 500;
+    }
+    .nt-modal-footer {
+        background: #f8fafc;
+        border-top: 1px solid #e2e8f0;
+        padding: 0.85rem 1.35rem;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+    }
+    .nt-footer-ctx {
+        font-size: 0.75rem;
+        color: #64748b;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+    }
+
     @@media (max-width: 991.98px) {
         .cli-sup-channels {
             grid-template-columns: 1fr;
@@ -634,6 +816,9 @@
         .soporte-wa-backdrop {
             justify-content: center;
             padding: 0.75rem;
+        }
+        .nt-prio-grid {
+            grid-template-columns: 1fr;
         }
     }
 </style>
@@ -1090,23 +1275,32 @@
     @* Modal: Nuevo ticket de soporte *@
     @if (_mostrarNuevo)
     {
-        <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" style="background: rgba(15, 23, 42, 0.52);">
-            <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable" style="max-width: 960px;">
-                <div class="modal-content shadow-lg border-0">
-                    <div class="modal-header">
-                        <h2 class="modal-title h5 mb-0">
-                            <i class="bi bi-plus-circle me-1 text-primary" aria-hidden="true"></i>Nuevo ticket de soporte
-                        </h2>
-                        <button type="button" class="btn-close" aria-label="Cerrar" disabled="@_enviandoTicket" @onclick="CerrarNuevoTicket"></button>
+        <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" style="background: rgba(15, 23, 42, 0.52); backdrop-filter: blur(2px);">
+            <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable" style="max-width: 820px;">
+                <div class="modal-content nt-modal-content">
+                    <div class="nt-modal-header">
+                        <div class="d-flex align-items-center gap-3 min-width-0">
+                            <span class="nt-modal-icon" aria-hidden="true">
+                                <i class="bi bi-headset"></i>
+                            </span>
+                            <div class="min-width-0">
+                                <h2 class="modal-title h5 fw-bold mb-0">Nuevo ticket de soporte</h2>
+                                <p class="nt-modal-subtitle">Cuéntanos qué ocurrió para ayudarte lo antes posible.</p>
+                            </div>
+                        </div>
+                        <button type="button" class="btn-close btn-close-white flex-shrink-0" aria-label="Cerrar" disabled="@_enviandoTicket" @onclick="CerrarNuevoTicket"></button>
                     </div>
-                    <div class="modal-body">
+                    <div class="modal-body nt-modal-body">
                         @if (!string.IsNullOrWhiteSpace(_errorModalNuevo))
                         {
-                            <div class="alert alert-danger py-2 small">@_errorModalNuevo</div>
+                            <div class="alert alert-danger py-2 px-3 small d-flex align-items-center gap-2 mb-3">
+                                <i class="bi bi-exclamation-triangle-fill flex-shrink-0" aria-hidden="true"></i>
+                                <span>@_errorModalNuevo</span>
+                            </div>
                         }
                         <div class="row g-3">
-                            <div class="col-md-4">
-                                <label class="form-label small fw-semibold" for="sup-cat">Categoría</label>
+                            <div class="col-md-6">
+                                <label class="form-label nt-label" for="sup-cat">Categoría</label>
                                 <select id="sup-cat" class="form-select" @bind="_nuevo.Categoria" disabled="@_enviandoTicket">
                                     <option value="ERROR">Error del sistema</option>
                                     <option value="FACTURACION_SRI">Facturación / SRI</option>
@@ -1116,16 +1310,8 @@
                                     <option value="OTRO">Otro</option>
                                 </select>
                             </div>
-                            <div class="col-md-4">
-                                <label class="form-label small fw-semibold" for="sup-prio">Prioridad</label>
-                                <select id="sup-prio" class="form-select" @bind="_nuevo.Prioridad" disabled="@_enviandoTicket">
-                                    <option value="NORMAL">Normal (problema o detalle menor)</option>
-                                    <option value="ALTA">Alta (afecta el trabajo diario)</option>
-                                    <option value="URGENTE">Urgente (impide trabajar)</option>
-                                </select>
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label small fw-semibold" for="sup-mod">Módulo (opcional)</label>
+                            <div class="col-md-6">
+                                <label class="form-label nt-label" for="sup-mod">Módulo <span class="fw-normal text-muted">(opcional)</span></label>
                                 <select id="sup-mod" class="form-select" @bind="_nuevo.ModuloRelacionado" disabled="@_enviandoTicket">
                                     <option value="">General</option>
                                     @foreach (var mod in ModulosDisponibles)
@@ -1134,34 +1320,96 @@
                                     }
                                 </select>
                             </div>
+
                             <div class="col-12">
-                                <label class="form-label small fw-semibold" for="sup-asunto">Asunto <span class="text-danger">*</span></label>
+                                <span class="form-label nt-label d-block">Prioridad</span>
+                                <div class="nt-prio-grid" role="radiogroup" aria-label="Prioridad del ticket">
+                                    <button type="button"
+                                            class="nt-prio-card is-normal @(_nuevo.Prioridad == "NORMAL" ? "active" : "")"
+                                            role="radio"
+                                            aria-checked="@(_nuevo.Prioridad == "NORMAL")"
+                                            disabled="@_enviandoTicket"
+                                            @onclick='() => _nuevo.Prioridad = "NORMAL"'>
+                                        <span class="nt-prio-dot" aria-hidden="true"></span>
+                                        <span class="min-width-0">
+                                            <span class="nt-prio-title d-block">Normal</span>
+                                            <span class="nt-prio-desc d-block">Problema o detalle menor</span>
+                                        </span>
+                                    </button>
+                                    <button type="button"
+                                            class="nt-prio-card is-alta @(_nuevo.Prioridad == "ALTA" ? "active" : "")"
+                                            role="radio"
+                                            aria-checked="@(_nuevo.Prioridad == "ALTA")"
+                                            disabled="@_enviandoTicket"
+                                            @onclick='() => _nuevo.Prioridad = "ALTA"'>
+                                        <span class="nt-prio-dot" aria-hidden="true"></span>
+                                        <span class="min-width-0">
+                                            <span class="nt-prio-title d-block">Alta</span>
+                                            <span class="nt-prio-desc d-block">Afecta el trabajo diario</span>
+                                        </span>
+                                    </button>
+                                    <button type="button"
+                                            class="nt-prio-card is-urgente @(_nuevo.Prioridad == "URGENTE" ? "active" : "")"
+                                            role="radio"
+                                            aria-checked="@(_nuevo.Prioridad == "URGENTE")"
+                                            disabled="@_enviandoTicket"
+                                            @onclick='() => _nuevo.Prioridad = "URGENTE"'>
+                                        <span class="nt-prio-dot" aria-hidden="true"></span>
+                                        <span class="min-width-0">
+                                            <span class="nt-prio-title d-block">Urgente</span>
+                                            <span class="nt-prio-desc d-block">Impide trabajar</span>
+                                        </span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label nt-label" for="sup-asunto">Asunto <span class="text-danger">*</span></label>
                                 <input id="sup-asunto" class="form-control" maxlength="180" placeholder="Resumen claro del error o problema encontrado" @bind="_nuevo.Asunto" disabled="@_enviandoTicket" />
                             </div>
                             <div class="col-12">
-                                <div class="d-flex justify-content-between">
-                                    <label class="form-label small fw-semibold mb-1" for="sup-msg">Descripción detallada <span class="text-danger">*</span></label>
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <label class="form-label nt-label mb-0" for="sup-msg">Descripción detallada <span class="text-danger">*</span></label>
                                     <small class="text-muted">@((_nuevo.Mensaje ?? string.Empty).Length) / 4000</small>
                                 </div>
-                                <textarea id="sup-msg" class="form-control" rows="5" maxlength="4000"
+                                <textarea id="sup-msg" class="form-control" rows="4" maxlength="4000"
                                           placeholder="Indica qué estabas haciendo, qué mensaje de error salió y en qué orden o factura ocurrió..."
                                           @bind="_nuevo.Mensaje" @bind:event="oninput" disabled="@_enviandoTicket"></textarea>
                             </div>
                             <div class="col-12">
-                                <label class="form-label small fw-semibold">Adjuntar capturas o PDF (opcional, máx. 3 archivos de 5 MB)</label>
-                                <InputFile class="form-control form-control-sm"
-                                           multiple
-                                           accept=".png,.jpg,.jpeg,.webp,.pdf"
-                                           disabled="@(_enviandoTicket || _adjuntosNuevo.Count >= 3)"
-                                           OnChange="CargarAdjuntosNuevoAsync" />
+                                <span class="form-label nt-label d-block">Adjuntar capturas o PDF <span class="fw-normal text-muted">(opcional)</span></span>
+                                @{ var limiteAlcanzado = _enviandoTicket || _adjuntosNuevo.Count >= HosvetKardex.Web.Services.SoporteService.MaxAdjuntosPorMensaje; }
+                                <label class="nt-dropzone @(limiteAlcanzado ? "is-disabled" : "")">
+                                    <InputFile class="d-none"
+                                               multiple
+                                               accept=".png,.jpg,.jpeg,.webp,.pdf"
+                                               disabled="@limiteAlcanzado"
+                                               OnChange="CargarAdjuntosNuevoAsync" />
+                                    <span class="nt-dropzone-ico" aria-hidden="true">
+                                        <i class="bi bi-cloud-arrow-up"></i>
+                                    </span>
+                                    <span class="flex-grow-1 min-width-0">
+                                        <span class="d-block fw-semibold small text-dark">
+                                            @(limiteAlcanzado && _adjuntosNuevo.Count >= HosvetKardex.Web.Services.SoporteService.MaxAdjuntosPorMensaje
+                                                ? "Límite de 3 archivos alcanzado"
+                                                : "Haz clic para seleccionar imágenes o PDF")
+                                        </span>
+                                        <span class="d-block text-muted" style="font-size: 0.72rem;">
+                                            PNG, JPG, WEBP o PDF · Máximo 3 archivos de 5 MB cada uno (@_adjuntosNuevo.Count/3)
+                                        </span>
+                                    </span>
+                                </label>
                                 @if (_adjuntosNuevo.Count > 0)
                                 {
                                     <div class="d-flex flex-wrap gap-2 mt-2">
                                         @foreach (var adj in _adjuntosNuevo)
                                         {
-                                            <span class="badge bg-light text-dark border d-inline-flex align-items-center gap-1 py-2 px-2">
-                                                <i class="bi bi-paperclip" aria-hidden="true"></i>@adj.NombreArchivo (@FormatearTamano(adj.Contenido.Length))
-                                                <button type="button" class="btn-close ms-1" style="font-size: 0.6rem;" aria-label="Quitar"
+                                            <span class="nt-chip">
+                                                <i class="bi bi-paperclip text-primary" aria-hidden="true"></i>
+                                                <span>@adj.NombreArchivo</span>
+                                                <span class="text-muted">(@FormatearTamano(adj.Contenido.Length))</span>
+                                                <button type="button" class="btn-close ms-1" style="font-size: 0.56rem;" aria-label="Quitar"
+                                                        disabled="@_enviandoTicket"
                                                         @onclick="() => _adjuntosNuevo.Remove(adj)"></button>
                                             </span>
                                         }
@@ -1170,20 +1418,29 @@
                             </div>
                         </div>
                     </div>
-                    <div class="modal-footer">
-                        <button type="button" class="btn btn-outline-secondary" disabled="@_enviandoTicket" @onclick="CerrarNuevoTicket">Cancelar</button>
-                        <button type="button" class="btn btn-primary px-4" disabled="@_enviandoTicket" @onclick="CrearTicketAsync">
-                            @if (_enviandoTicket)
+                    <div class="nt-modal-footer">
+                        <div class="nt-footer-ctx">
+                            @if (_contexto is not null)
                             {
-                                <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
-                                <span>Enviando...</span>
+                                <i class="bi bi-building text-primary" aria-hidden="true"></i>
+                                <span>@_contexto.NombreEmpresa · @_contexto.NombreSucursal</span>
                             }
-                            else
-                            {
-                                <i class="bi bi-send me-1" aria-hidden="true"></i>
-                                <span>Crear ticket</span>
-                            }
-                        </button>
+                        </div>
+                        <div class="d-flex align-items-center gap-2">
+                            <button type="button" class="btn btn-outline-secondary" disabled="@_enviandoTicket" @onclick="CerrarNuevoTicket">Cancelar</button>
+                            <button type="button" class="btn btn-primary px-4" disabled="@_enviandoTicket" @onclick="CrearTicketAsync">
+                                @if (_enviandoTicket)
+                                {
+                                    <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                                    <span>Enviando...</span>
+                                }
+                                else
+                                {
+                                    <i class="bi bi-send-fill me-1" aria-hidden="true"></i>
+                                    <span>Crear ticket</span>
+                                }
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -1406,9 +1663,9 @@
     private static readonly string[] ChipsMensajeCortoWa =
     [
         "Necesito revisión urgente",
-        "Adjunto captura por aquí",
         "Por favor ayúdenme a verificar",
-        "¿Podemos revisarlo por llamada?"
+        "¿Podemos revisarlo por llamada?",
+        "Me apareció un error y necesito ayuda"
     ];
 
     private sealed record FaqItem(string Categoria, string Pregunta, string Respuesta);

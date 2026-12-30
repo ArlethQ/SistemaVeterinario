@@ -1,5 +1,7 @@
 namespace HosvetKardex.Web.Models;
 
+public enum PeriodoConsumoIa { Dia, Semana, Mes, Anio }
+
 public sealed class ConsumoIaUsuarioDto
 {
     public string Nombre { get; set; } = string.Empty;

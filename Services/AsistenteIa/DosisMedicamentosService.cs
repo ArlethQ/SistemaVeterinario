@@ -32,6 +32,11 @@ public sealed class DosisMedicamento
     /// <summary>Quién la revisó, o vacío si nadie la ha revisado una por una.</summary>
     public string RevisadoPor { get; set; } = string.Empty;
 
+    /// <summary>"libro" o "ficha oficial".</summary>
+    public string TipoFuente => Fuente.StartsWith("Ficha", StringComparison.Ordinal) ? "ficha oficial" : "libro";
+
+    internal DosisMedicamento Copiar() => (DosisMedicamento)MemberwiseClone();
+
     private static readonly HashSet<string> Nexos = ["de", "del", "y", "o", "al", "la", "el", "con"];
     private List<List<string>>? _nombres;
 
@@ -44,6 +49,11 @@ public sealed class DosisMedicamento
 /// <param name="Pauta">La dosis ya escrita, con lo que toca para ese animal, la vía y cada cuánto.</param>
 public sealed record DosisConsultada(DosisMedicamento Dosis, string Pauta)
 {
+    /// <summary>Lo que hay delante no coincide en todas las fuentes: se dice de cuál es esta.</summary>
+    public bool FuentesDistintas { get; init; }
+
+    public string ParaQue => FuentesDistintas ? $"{Dosis.Indicacion} ({Dosis.TipoFuente})" : Dosis.Indicacion;
+
     public string Texto => Dosis.Nota.Length == 0 ? Pauta : $"{Pauta} {char.ToUpper(Dosis.Nota[0], CultureInfo.InvariantCulture)}{Dosis.Nota[1..].TrimEnd('.')}.";
 }
 
@@ -306,6 +316,43 @@ public sealed partial class DosisMedicamentosService(ISqlDataService sql)
         ( > 0m, null) => $"de {EscribirNumero(d.PesoDesde!.Value)} kg o más",
         _ => string.Empty
     };
+
+    [GeneratedRegex(@"\b(?:ficha oficial|el libro|esta ficha)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex RegexComparaConOtra();
+
+    [GeneratedRegex(@"(?<a>\d+(?:[.,]\d+)?)(?:(?<y>\s+a\s+)(?<b>\d+(?:[.,]\d+)?))?\s*(?<u>mg|µg)\b", RegexOptions.CultureInvariant)]
+    private static partial Regex RegexMasa();
+
+    /// <summary>
+    /// Las dosis ya escritas. Si la ficha oficial y el libro no coinciden, cada una dice de cuál es y las dos van en la unidad
+    /// de la oficial: con una en µg y otra en mg no se notaba que una era el doble.
+    /// </summary>
+    public static List<DosisConsultada> Escribir(IEnumerable<DosisMedicamento> dosis, decimal? peso, PresentacionFarmaco? presentacion)
+    {
+        var todas = dosis.ToList();
+        var resultado = new List<DosisConsultada>();
+        foreach (var d in todas)
+        {
+            var grupo = todas.Where(x => x.Farmaco == d.Farmaco && x.Especie == d.Especie).ToList();
+            bool distintas = grupo.Select(x => x.TipoFuente).Distinct().Count() > 1 && grupo.Exists(x => RegexComparaConOtra().IsMatch(x.Aviso));
+            var unidades = grupo.Where(x => x.TipoFuente == "ficha oficial").Select(x => x.Unidad.Split('/')[0]).Distinct().ToList();
+            var escrita = distintas && unidades.Count == 1 ? EnUnidad(d, unidades[0]) : d;
+            resultado.Add(new DosisConsultada(escrita, Describir(escrita, peso, presentacion)) { FuentesDistintas = distintas });
+        }
+        return resultado;
+    }
+
+    private static DosisMedicamento EnUnidad(DosisMedicamento d, string unidad)
+    {
+        var suya = d.Unidad.Split('/')[0];
+        if (suya == unidad || suya is not ("mg" or "µg") || unidad is not ("mg" or "µg")) return d;
+        decimal factor = Miligramos(suya) / Miligramos(unidad);
+        var copia = d.Copiar();
+        (copia.DosisMin, copia.DosisMax, copia.Unidad) = (d.DosisMin * factor, d.DosisMax * factor, unidad + d.Unidad[suya.Length..]);
+        copia.Nota = RegexMasa().Replace(d.Nota, m => m.Groups["u"].Value != suya ? m.Value
+            : EscribirNumero(LeerNumero(m.Groups["a"].Value) * factor) + (m.Groups["b"].Success ? m.Groups["y"].Value + EscribirNumero(LeerNumero(m.Groups["b"].Value) * factor) : string.Empty) + " " + unidad);
+        return copia;
+    }
 
     /// <summary>"0,1 mg/kg = **1 mg (0,67 ml)**, oral, cada 24 h."</summary>
     public static string Describir(DosisMedicamento d, decimal? peso, PresentacionFarmaco? presentacion)

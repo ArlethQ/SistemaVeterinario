@@ -34,6 +34,24 @@ public sealed class ConsumoIaService(ISqlDataService sql, SessionStateService se
 
     private static DateTime AhoraEcuador => DateTime.UtcNow.AddHours(-5);
 
+    public static DateTime Hoy => AhoraEcuador.Date;
+
+    /// <summary>El día, la semana (de lunes a domingo), el mes o el año en que cae esa fecha. El final no se incluye.</summary>
+    public static (DateTime Desde, DateTime Hasta) Rango(PeriodoConsumoIa periodo, DateTime fecha)
+    {
+        var dia = fecha.Date;
+        var lunes = dia.AddDays(-(((int)dia.DayOfWeek + 6) % 7));
+        var mes = new DateTime(dia.Year, dia.Month, 1);
+        var anio = new DateTime(dia.Year, 1, 1);
+        return periodo switch
+        {
+            PeriodoConsumoIa.Dia => (dia, dia.AddDays(1)),
+            PeriodoConsumoIa.Semana => (lunes, lunes.AddDays(7)),
+            PeriodoConsumoIa.Anio => (anio, anio.AddYears(1)),
+            _ => (mes, mes.AddMonths(1))
+        };
+    }
+
     private void ExigirSuperadministrador()
     {
         if (!session.EsSuperadministrador) throw new UnauthorizedAccessException("Solo un superadministrador puede ver el consumo de IA.");
@@ -60,11 +78,10 @@ public sealed class ConsumoIaService(ISqlDataService sql, SessionStateService se
         public DateTime Primero { get; set; }
     }
 
-    /// <summary>Uso de cada empresa en un mes (hora de Ecuador), de la que más gasta a la que menos.</summary>
-    public async Task<List<ConsumoIaEmpresaDto>> ObtenerPorEmpresaAsync(DateTime mes)
+    /// <summary>Uso de cada empresa entre dos fechas (hora de Ecuador, sin incluir la última), de la que más gasta a la que menos.</summary>
+    public async Task<List<ConsumoIaEmpresaDto>> ObtenerPorEmpresaAsync(DateTime desde, DateTime hasta)
     {
         ExigirSuperadministrador();
-        var inicio = new DateTime(mes.Year, mes.Month, 1);
         var filas = await sql.QueryAsync<FilaConsumo>("""
             SELECT m.IdEmpresa, MAX(e.nombre) AS Empresa, c.IdUsuario, MAX(RTRIM(u.user_nombre)) AS Usuario, m.Modelo,
                    SUM(CASE WHEN m.Rol = 'user' THEN 1 ELSE 0 END) AS Preguntas,
@@ -77,7 +94,7 @@ public sealed class ConsumoIaService(ISqlDataService sql, SessionStateService se
             LEFT JOIN dbo.vt_usuarios u ON u.user_numero = c.IdUsuario
             WHERE m.FechaCreacion >= @Desde AND m.FechaCreacion < @Hasta
             GROUP BY m.IdEmpresa, c.IdUsuario, m.Modelo;
-            """, new { Desde = inicio.AddHours(5), Hasta = inicio.AddMonths(1).AddHours(5) });
+            """, new { Desde = desde.AddHours(5), Hasta = hasta.AddHours(5) });
 
         return filas.GroupBy(f => f.IdEmpresa).Select(g => new ConsumoIaEmpresaDto
         {
@@ -171,13 +188,11 @@ public sealed class ConsumoIaService(ISqlDataService sql, SessionStateService se
         return null;
     }
 
-    /// <summary>Meses con uso, del actual hacia atrás (máximo 12).</summary>
-    public async Task<List<DateTime>> ObtenerMesesAsync()
+    /// <summary>El primer día en que se usó el asistente, u hoy si nadie lo ha usado.</summary>
+    public async Task<DateTime> ObtenerPrimerDiaAsync()
     {
         ExigirSuperadministrador();
         var primero = await sql.ExecuteScalarAsync<DateTime?>("SELECT MIN(FechaCreacion) FROM dbo.vt_ia_mensajes;");
-        var actual = new DateTime(AhoraEcuador.Year, AhoraEcuador.Month, 1);
-        var desde = primero?.AddHours(-5) ?? actual;
-        return Enumerable.Range(0, 12).Select(i => actual.AddMonths(-i)).TakeWhile(m => m == actual || m.AddMonths(1) > desde).ToList();
+        return primero?.AddHours(-5).Date ?? Hoy;
     }
 }
