@@ -185,8 +185,8 @@
                 part([s*.88,.87,0],[.11,.30,.27],blue,{...head,gloss:.55});
                 part([s*.91,.87,0],[.075,.23,.22],[.05,.40,.73],head);
             }
-            part([0,.90,.41],[.72,.56,.21],navy,{...head,box:true});
-            part([0,.90,.49],[.675,.51,.16],black,{...head,box:true,gloss:.45});
+            part([0,.90,.41],[.635,.49,.21],navy,{...head,box:true});
+            part([0,.90,.49],[.59,.445,.16],black,{...head,box:true,gloss:.45});
             const blink=!still && t%5.7>5.48;
             const ring=(x,y,z,w,h)=>Array.from({length:30},(_,i)=>{const a=2*Math.PI*i/29;return[x+w*Math.cos(a),y+h*Math.sin(a),z];});
             for(const s of [-1,1]){

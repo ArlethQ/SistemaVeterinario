@@ -95,8 +95,8 @@ for(const side of [-1,1]){
     part('Auricular azul',head,[side*.88,.09,0],[.11,.30,.27],blue);
     part('Auricular exterior',head,[side*.91,.09,0],[.075,.23,.22],blue);
 }
-part('Marco pantalla',head,[0,.12,.41],[.72,.56,.21],navy,true);
-part('Visor',head,[0,.12,.49],[.675,.51,.16],screen,true);
+part('Marco pantalla',head,[0,.12,.41],[.635,.49,.21],navy,true);
+part('Visor',head,[0,.12,.49],[.59,.445,.16],screen,true);
 const arc=(x,y,z,w,h,sign)=>Array.from({length:17},(_,i)=>{const a=Math.PI*i/16;return[x+w*Math.cos(a),y+sign*h*Math.sin(a),z];});
 const eyes=node('Ojos',head,{translation:[0,.245,.655]});
 const eyeParts=[];
