@@ -264,10 +264,102 @@
         }
         requestAnimationFrame(tick);
     }
+    const greetingHosts = new WeakSet(), greetedUsers = new Set();
+    function petGreeting(host) {
+        if (!host || greetingHosts.has(host) || !host.classList.contains('ia-fab')) return;
+        const bubble = host.querySelector('[data-numi-bubble]'), message = bubble?.querySelector('[data-numi-bubble-text]');
+        if (!bubble || !message) return;
+        greetingHosts.add(host);
+        const started = performance.now();
+        let lastActivity = started, lastMessage = -Infinity, expires = 0, idleSent = false, dragging = false;
+        let hideTimer = 0, showFrame = 0;
+        const blocked = () => !host.isConnected || document.hidden || host.classList.contains('numi-compact') ||
+            host.dataset.numiChatOpen === 'true' || host.dataset.numiConfigOpen === 'true' ||
+            !!document.querySelector('.modal.show,.swal2-container,.ia-backdrop,.numi-config-dialog');
+        function place() {
+            if (bubble.hidden) return;
+            const rect = host.getBoundingClientRect(), w = bubble.offsetWidth, h = bubble.offsetHeight;
+            const viewportWidth = window.innerWidth, viewportHeight = window.innerHeight;
+            if (!w || !h) return;
+            const left = Math.max(8, Math.min(viewportWidth - w - 8, rect.left + (rect.width - w) / 2));
+            const above = rect.top >= h + 16 || viewportHeight - rect.bottom < h + 16;
+            const top = Math.max(8, Math.min(viewportHeight - h - 8, above ? rect.top - h - 10 : rect.bottom + 10));
+            bubble.style.left = (left - rect.left) + 'px';
+            bubble.style.top = (top - rect.top) + 'px';
+            bubble.style.setProperty('--numi-tail-x', Math.max(12, Math.min(w - 12, rect.left + rect.width / 2 - left)) + 'px');
+            bubble.dataset.position = above ? 'above' : 'below';
+        }
+        function hide(immediate = false) {
+            expires = 0;
+            if (showFrame) cancelAnimationFrame(showFrame);
+            showFrame = 0;
+            bubble.classList.remove('is-visible');
+            if (hideTimer) clearTimeout(hideTimer);
+            if (immediate) { bubble.hidden = true; message.textContent = ''; }
+            else hideTimer = setTimeout(() => { bubble.hidden = true; message.textContent = ''; hideTimer = 0; }, 220);
+        }
+        function say(text, duration = 5000, force = false) {
+            if (blocked()) return false;
+            const now = performance.now();
+            if (!force && (expires || now - lastMessage < 20000)) return false;
+            if (hideTimer) clearTimeout(hideTimer);
+            if (showFrame) cancelAnimationFrame(showFrame);
+            hideTimer = showFrame = 0;
+            bubble.hidden = false;
+            message.textContent = text;
+            expires = now + duration; lastMessage = now;
+            place();
+            showFrame = requestAnimationFrame(() => { showFrame = 0; if (!blocked() && expires) bubble.classList.add('is-visible'); });
+            return true;
+        }
+        const activity = () => { lastActivity = performance.now(); idleSent = false; };
+        const hover = () => {
+            if (!host.classList.contains('ia-arrastrando') && performance.now() - started > 1000)
+                say('¿Necesitas ayuda?', 4000);
+        };
+        const onMove = () => {
+            const moving = host.classList.contains('ia-arrastrando');
+            if (moving && !dragging && !blocked() && performance.now() - lastMessage > 12000)
+                say('¡Allá vamos!', 3000, true);
+            dragging = moving;
+            if (moving) place();
+        };
+        document.addEventListener('pointermove', activity, { passive: true });
+        document.addEventListener('pointerdown', activity, true);
+        document.addEventListener('keydown', activity, true);
+        host.addEventListener('pointerenter', hover);
+        host.addEventListener('pointermove', onMove);
+        window.addEventListener('resize', place);
+        const timer = setInterval(() => {
+            if (!host.isConnected) {
+                clearInterval(timer); hide(true);
+                document.removeEventListener('pointermove', activity);
+                document.removeEventListener('pointerdown', activity, true);
+                document.removeEventListener('keydown', activity, true);
+                host.removeEventListener('pointerenter', hover); host.removeEventListener('pointermove', onMove);
+                window.removeEventListener('resize', place);
+                return;
+            }
+            if (blocked()) { if (expires || !bubble.hidden) hide(true); return; }
+            const now = performance.now(), user = host.dataset.numiUser || 'current';
+            if (!greetedUsers.has(user) && now - started > 750) {
+                greetedUsers.add(user);
+                const name = (host.dataset.numiGreeting || '').trim();
+                say(name && name !== 'doctor(a)' ? '¡Hola, ' + name + '! Soy Numi.' : '¡Hola! Soy Numi. ¿En qué puedo ayudarte?', 5000, true);
+            }
+            if (expires && now >= expires) hide();
+            else if (expires) place();
+            if (!host.classList.contains('ia-arrastrando')) dragging = false;
+            if (!idleSent && now - lastActivity >= 90000 && !expires && now - lastMessage > 60000) {
+                idleSent = say('Aquí estoy si me necesitas.', 4500);
+            }
+        }, 250);
+    }
     async function mount(canvas, useThree=false){
         if(!canvas||scenes.has(canvas))return;
         scenes.set(canvas,true);
         petWalk(canvas.closest('[data-numi-state]'));
+        petGreeting(canvas.closest('[data-numi-state]'));
         try {
             if(useThree){
                 try{

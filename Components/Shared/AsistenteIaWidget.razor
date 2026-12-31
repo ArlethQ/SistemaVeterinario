@@ -11,6 +11,8 @@
 @inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment WebHost
 
 <div class="ia-fab numi-size-@_tamanoNumi @(_mostrarNumi ? "" : "numi-compact")" @ref="_botonFlotante"
+     data-numi-greeting="@PrimerNombreUsuario"
+     data-numi-user="@Session.IdUser"
      data-numi-walk="@(_paseosNumi ? "true" : "false")"
      data-numi-state="@EstadoNumiFlotante"
      data-numi-preferred="@(_numiExpresion != "auto" && !NumiOcupado ? "true" : "false")"
@@ -30,6 +32,7 @@
             aria-expanded="@(_numiConfiguracionAbierta ? "true" : "false")">
         <i class="bi bi-gear-fill" aria-hidden="true"></i>
     </button>
+    <div class="numi-greeting" data-numi-bubble role="status" aria-live="polite" hidden><span data-numi-bubble-text></span></div>
 </div>
 
 @if (_numiConfiguracionAbierta)

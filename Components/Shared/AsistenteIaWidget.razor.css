@@ -8,7 +8,7 @@
     align-items: center;
     gap: 3px;
     width: 120px;
-    height: 180px;
+    height: 153px;
     padding: 0;
     border: 0;
     background: transparent;
@@ -83,6 +83,53 @@
 
 .ia-fab:hover .numi-name { background: #075681; border-color: #168ebf; }
 .ia-fab:focus-visible { border-radius: 18px; }
+/* The name remains only in compact launcher mode; the floating pet speaks briefly. */
+.ia-fab:not(.numi-compact) .numi-name { display: none; }
+.numi-greeting {
+    position: absolute;
+    width: max-content;
+    max-width: min(204px, calc(100vw - 24px));
+    z-index: 2;
+    padding: 9px 13px;
+    border: 1px solid #7fabc9;
+    border-radius: 15px;
+    background: #f4faff;
+    box-shadow: 0 5px 18px rgba(7, 59, 104, .23);
+    color: #123f61;
+    text-align: left;
+    font-size: .79rem;
+    font-weight: 650;
+    line-height: 1.45;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .2s ease;
+}
+.numi-greeting[hidden], .ia-fab.numi-compact .numi-greeting,
+.ia-fab[data-numi-config-open="true"] .numi-greeting { display: none; }
+.numi-greeting.is-visible { opacity: 1; }
+.numi-greeting::after {
+    content: "";
+    position: absolute;
+    left: var(--numi-tail-x, 50%);
+    width: 10px;
+    height: 10px;
+    background: #f4faff;
+    border-right: 1px solid #7fabc9;
+    border-bottom: 1px solid #7fabc9;
+    bottom: -6px;
+    transform: translateX(-50%) rotate(45deg);
+}
+.numi-greeting[data-position="below"]::after {
+    bottom: auto;
+    top: -6px;
+    transform: translateX(-50%) rotate(225deg);
+}
+@media (prefers-reduced-motion: reduce) {
+    .numi-greeting { transition: none; }
+}
+
 
 .ia-header-avatar.numi-avatar {
     position: relative;
@@ -574,7 +621,7 @@
         right: 14px;
         bottom: 14px;
         width: 88px;
-        height: 139px;
+        height: 113px;
     }
 
     .ia-drawer {
@@ -649,9 +696,9 @@
 .numi-pref-btn:focus-visible { outline:2px solid #159acf; outline-offset:2px; }
 
 /* Discrete sizes adjust the real drag bounds, not only the visual scale. */
-.ia-fab.numi-size-small:not(.numi-compact) { width: 86px; height: 138px; }
+.ia-fab.numi-size-small:not(.numi-compact) { width: 86px; height: 110px; }
 .ia-fab.numi-size-small .numi-stage { width: 86px; height: 110px; }
-.ia-fab.numi-size-large:not(.numi-compact) { width: 174px; height: 250px; }
+.ia-fab.numi-size-large:not(.numi-compact) { width: 174px; height: 222px; }
 .ia-fab.numi-size-large .numi-stage { width: 174px; height: 222px; }
 .numi-settings-row { display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin-top:7px; }
 .numi-settings-row label,.numi-preview-controls label { font-size:.72rem; font-weight:600; color:#244b6e; }
@@ -662,9 +709,9 @@
 .numi-preview-controls { min-width:0; display:flex; flex-direction:column; align-items:flex-start; gap:5px; }
 .numi-preview-controls small { color:#54718a; font-size:.67rem; }
 @media (max-width:600px) {
-    .ia-fab.numi-size-small:not(.numi-compact) { width:68px; height:114px; }
+    .ia-fab.numi-size-small:not(.numi-compact) { width:68px; height:87px; }
     .ia-fab.numi-size-small .numi-stage { width:68px; height:87px; }
-    .ia-fab.numi-size-large:not(.numi-compact) { width:116px; height:179px; }
+    .ia-fab.numi-size-large:not(.numi-compact) { width:116px; height:148px; }
     .ia-fab.numi-size-large .numi-stage { width:116px; height:148px; }
     .numi-preview-stage { width:64px; height:82px; }
 }
