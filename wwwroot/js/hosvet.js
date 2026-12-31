@@ -1654,12 +1654,37 @@ window.hosvetIaScroll = (el, forzado) => {
         } catch { }
         restaurar();
         let gesto = null, bloquearClick = false;
+        const reducirMovimiento = window.matchMedia('(prefers-reduced-motion: reduce)');
+        let cuadro = 0, inclinacion = 0, objetivo = 0, ultimoMovimiento = 0, ultimoCuadro = 0;
+        const limitar = (v, max) => Math.max(-max, Math.min(max, v));
+        function animarArrastre(ahora) {
+            cuadro = 0;
+            if (!gesto?.movido || !el.isConnected || reducirMovimiento.matches) {
+                limpiarInercia();
+                return;
+            }
+            const dt = Math.min(50, Math.max(1, ahora - ultimoCuadro));
+            ultimoCuadro = ahora;
+            // While held still, the character settles instead of looping a swing.
+            if (ahora - ultimoMovimiento > 55) objetivo *= Math.exp(-dt / 65);
+            inclinacion += (objetivo - inclinacion) * (1 - Math.exp(-dt / 65));
+            if (Math.abs(inclinacion) < .05 && Math.abs(objetivo) < .05) inclinacion = objetivo = 0;
+            el.style.setProperty('--numi-drag-tilt', inclinacion.toFixed(2) + 'deg');
+            el.dataset.numiDragSway = (inclinacion / 11).toFixed(3);
+            cuadro = requestAnimationFrame(animarArrastre);
+        }
+        function limpiarInercia() {
+            if (cuadro) cancelAnimationFrame(cuadro);
+            cuadro = inclinacion = objetivo = 0;
+            el.style.removeProperty('--numi-drag-tilt');
+            delete el.dataset.numiDragSway;
+        }
         handle.addEventListener("pointerdown", e => {
             if (!e.isPrimary || e.button !== 0) return;
             bloquearClick = false;
             const rect = el.getBoundingClientRect();
             gesto = { id: e.pointerId, x: e.clientX, y: e.clientY,
-                      left: rect.left, top: rect.top, movido: false };
+                      left: rect.left, top: rect.top, movido: false, ultimoX: rect.left, tiempo: performance.now() };
             handle.setPointerCapture(e.pointerId);
         });
         handle.addEventListener("pointermove", e => {
@@ -1669,12 +1694,21 @@ window.hosvetIaScroll = (el, forzado) => {
             gesto.movido = true;
             el.classList.add("ia-arrastrando");
             posicion = colocar(el, gesto.left + dx, gesto.top + dy);
+            if (!reducirMovimiento.matches && !el.classList.contains('numi-compact')) {
+                const ahora = performance.now(), x = el.getBoundingClientRect().left;
+                const dt = Math.max(16, ahora - gesto.tiempo);
+                objetivo = limitar((x - gesto.ultimoX) / dt * 10, 11);
+                // The displayed body trails the direction of the movement.
+                gesto.ultimoX = x; gesto.tiempo = ultimoMovimiento = ahora;
+                if (!cuadro) { ultimoCuadro = ahora; cuadro = requestAnimationFrame(animarArrastre); }
+            }
         });
         function terminar(e) {
             if (!gesto || gesto.id !== e.pointerId) return;
             bloquearClick = gesto.movido;
             gesto = null;
             el.classList.remove("ia-arrastrando");
+            limpiarInercia();
             if (bloquearClick && posicion) {
                 try { localStorage.setItem(clave, JSON.stringify(posicion)); } catch { }
             }

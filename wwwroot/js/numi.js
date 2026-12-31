@@ -128,18 +128,18 @@
             }
             requestAnimationFrame(render);
             if (!active || document.hidden || host.dataset.numiChatOpen === 'true' || now-last < 40) return;
-            const state=host.dataset.numiState || 'idle', preview=host.dataset.numiPreview==='true', preferred=host.dataset.numiPreferred==='true', moving=host.closest('.ia-arrastrando') || host.dataset.numiWalking === 'true' || state==='walk';
+            const preview=host.dataset.numiPreview==='true', dragging=!preview&&!!host.closest('.ia-arrastrando'), state=dragging&&!reduced.matches?'surprise':host.dataset.numiState || 'idle', preferred=host.dataset.numiPreferred==='true', moving=!dragging&&(host.dataset.numiWalking === 'true' || state==='walk');
             const still=reduced.matches&&!preview;
             if (previousState !== state) { previousState=state; stateAt=now; pointerAt=now; }
             if (still && last !== -Infinity && canvas.dataset.pose === state && canvas.width === Math.round(canvas.getBoundingClientRect().width*Math.min(devicePixelRatio||1,2))) return;
             last=now; canvas.dataset.pose=state;
             const t=still ? 0 : now/1000;
-            const sleeping=!still && (state==='sleep' || (state==='idle' && !preferred && now-pointerAt>45000 && !moving));
+            const sleeping=!still && !dragging && (state==='sleep' || (state==='idle' && !preferred && now-pointerAt>45000 && !moving));
             const talking=state==='replying', thinking=state==='thinking', happy=state==='success' && (preview || preferred || now-stateAt<2800);
-            const wave=!still && ((!preferred && host.matches(':hover')) || happy || state==='wave') && !moving;
+            const wave=!still && !dragging && ((!preferred && host.matches(':hover')) || happy || state==='wave') && !moving;
             gaze += (cursor-gaze)*.1;
-            yaw = still ? -.09 : moving ? Number(host.dataset.numiDirection || 1)*.55 : -.12+gaze*.18+Math.sin(t*.8)*.07;
-            lift = still ? 0 : (happy ? Math.abs(Math.sin(t*7))*.075 : Math.sin(t*2)*.018);
+            yaw = still ? -.09 : dragging ? -.05 : moving ? Number(host.dataset.numiDirection || 1)*.55 : -.12+gaze*.18+Math.sin(t*.8)*.07;
+            lift = still || dragging ? 0 : (happy ? Math.abs(Math.sin(t*7))*.075 : Math.sin(t*2)*.018);
             const rect=canvas.getBoundingClientRect(), dpr=Math.min(devicePixelRatio||1,2);
             const w=Math.max(1,Math.round(rect.width*dpr)), h=Math.max(1,Math.round(rect.height*dpr));
             if (canvas.width!==w || canvas.height!==h) { canvas.width=w; canvas.height=h; }
@@ -149,11 +149,13 @@
             gl.uniform1f(u.halfHeight,seasonal?2.22:1.88);
             gl.uniform1f(u.centerY,seasonal ? .23 : 0);
             currentMesh=null;
+            const sway=dragging&&!still?Math.max(-1,Math.min(1,Number(host.dataset.numiDragSway)||0)):0;
             // Boots, leg joints, waist, ceramic torso and glowing chest badge.
             for(const s of [-1,1]){
-                part([s*.31,-1.49+(moving ? Math.sin(t*12)*s*.09 : 0),.13],[.28,.16,.35],navy,{box:true});
-                part([s*.31,-1.39+(moving ? Math.sin(t*12)*s*.09 : 0),.15],[.28,.22,.33],white,{box:true});
-                part([s*.30,-1.11+(moving ? Math.sin(t*12)*s*.055 : 0),0],[.17,.23,.19],white);
+                const legPose=dragging&&!still?{roll:s*.11-sway*.28,pivot:[s*.25,-.91,0]}:{};
+                part([s*.31,-1.49+(moving ? Math.sin(t*12)*s*.09 : 0),.13],[.28,.16,.35],navy,{...legPose,box:true});
+                part([s*.31,-1.39+(moving ? Math.sin(t*12)*s*.09 : 0),.15],[.28,.22,.33],white,{...legPose,box:true});
+                part([s*.30,-1.11+(moving ? Math.sin(t*12)*s*.055 : 0),0],[.17,.23,.19],white,legPose);
                 part([s*.25,-.91,0],[.15,.15,.15],blue);
             }
             part([0,-.78,0],[.48,.25,.33],blue,{box:true});
@@ -165,7 +167,7 @@
             // Shoulder and forearm groups rotate around the shoulder.
             for (const s of [-1,1]){
                 const pivot=[s*.61,-.18,0];
-                const roll=s*(moving ? .4+Math.sin(t*12)*.17 : (s===1&&wave ? 1.95+Math.sin(t*7)*.28 : .13+Math.sin(t*1.7)*.045));
+                const roll=dragging&&!still ? s*.19-sway*.20 : s*(moving ? .4+Math.sin(t*12)*.17 : (s===1&&wave ? 1.95+Math.sin(t*7)*.28 : .13+Math.sin(t*1.7)*.045));
                 const o={roll,pivot};
                 part(pivot,[.19,.19,.2],blue);
                 part([s*.70,-.39,0],[.17,.27,.19],white,o);

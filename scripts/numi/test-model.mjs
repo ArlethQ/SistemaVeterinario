@@ -20,5 +20,5 @@ for(const clip of doc.animations)for(const channel of clip.channels){
     assert.ok(doc.nodes[channel.target.node]);const sampler=clip.samplers[channel.sampler];
     assert.equal(doc.accessors[sampler.input].count,doc.accessors[sampler.output].count);
 }
-assert.deepEqual(doc.animations.map(a=>a.name),['idle','wave','walk','thinking','replying','sleep','success','wink','surprise','curious']);
-console.log('Modelo GLB válido estructuralmente: '+doc.nodes.length+' nodos; 10 animaciones.');
+assert.deepEqual(doc.animations.map(a=>a.name),['idle','wave','walk','thinking','replying','sleep','success','wink','surprise','curious','hang']);
+console.log('Modelo GLB válido estructuralmente: '+doc.nodes.length+' nodos; '+doc.animations.length+' animaciones.');

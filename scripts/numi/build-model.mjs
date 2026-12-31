@@ -141,6 +141,19 @@ clip('success',[trans(body,[0,.28,.56,.84,1.2],[[0,0,0],[0,.13,0],[0,0,0],[0,.1,
 clip('wink',[scale(eyeParts[0],[0,.25,.65,.95,1.3],[[1,1,1],[1,.07,1],[1,.07,1],[1,1,1],[1,1,1]]),rot(head,[0,.45,1.3],[0,-.09,0])]);
 clip('surprise',[scale(eyes,[0,.17,1.25,1.5],[[1,1,1],[.001,.001,.001],[.001,.001,.001],[1,1,1]]),scale(mouth,[0,.17,1.25,1.5],[[1,1,1],[.001,.001,.001],[.001,.001,.001],[1,1,1]]),scale(surprised,[0,.17,1.25,1.5],[[.001,.001,.001],[1,1,1],[1,1,1],[.001,.001,.001]]),rot(head,[0,.2,1.5],[0,-.13,0],'x'),trans(body,[0,.2,.5,1.5],[[0,0,0],[0,.09,0],[0,0,0],[0,0,0]])]);
 clip('curious',[rot(head,[0,.6,1.4,2],[0,.19,-.13,0]),scale(eyeParts[0],[0,.6,1.4,2],[[1,1,1],[.8,.55,1],[1.12,1.25,1],[1,1,1]]),scale(eyeParts[1],[0,.6,1.4,2],[[1,1,1],[1.12,1.25,1],[.8,.55,1],[1,1,1]])]);
+// Internal drag pose: a single held pose (the live drag controller adds inertia).
+const hangingTimes=[0,1];
+clip('hang',[
+    rot(head,hangingTimes,[0,0]),
+    rot(arms[0],hangingTimes,[-.19,-.19]),
+    rot(arms[1],hangingTimes,[.19,.19]),
+    rot(legs[0],hangingTimes,[-.11,-.11]),
+    rot(legs[1],hangingTimes,[.11,.11]),
+    scale(eyes,hangingTimes,[[.001,.001,.001],[.001,.001,.001]]),
+    scale(mouth,hangingTimes,[[.001,.001,.001],[.001,.001,.001]]),
+    scale(surprised,hangingTimes,[[1,1,1],[1,1,1]]),
+    trans(body,hangingTimes,[[0,0,0],[0,0,0]])
+]);
 const json={asset:{version:'2.0',generator:'Numérica | Numi procedural model'},scene:0,scenes:[{nodes:[root]}],nodes,meshes,materials,animations,buffers:[{byteLength:byteOffset}],bufferViews:views,accessors};
 const raw=Buffer.from(JSON.stringify(json)),jsonChunk=Buffer.alloc((raw.length+3)&~3,0x20);raw.copy(jsonChunk);
 const bin=Buffer.concat(chunks),header=Buffer.alloc(12),jh=Buffer.alloc(8),bh=Buffer.alloc(8);
