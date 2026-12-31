@@ -176,6 +176,9 @@ public sealed class SuscripcionesService(ISqlDataService db, PagoService pagos,
         if (!PagoEnLineaHabilitado)
             return (null, "Las suscripciones se pagan por transferencia bancaria.");
 
+        if (await db.ExecuteScalarAsync<int>(PagomediosControl.DisponibleSql) != 1)
+            return (null, "Falta configurar la tabla de control de Pagomedios. Contacta a administración.");
+
         var compra = await ObtenerAsync(id);
         if (compra is null || compra.Total <= 0 || compra.Estado != "Pendiente")
             return (null, "La solicitud ya no está pendiente de pago en línea.");
@@ -206,6 +209,11 @@ public sealed class SuscripcionesService(ISqlDataService db, PagoService pagos,
 
     private async Task<(string? Url, string? Error)> GenerarEnlacePagomediosInternoAsync(CompraSuscripcion compra, Uri origen, DateTime reserva)
     {
+        await db.ExecuteAsync(PagomediosControl.ExigirSql + "\n" + PagomediosControl.PrepararSql, new
+        {
+            CompraId = compra.Id, Tipo = "Suscripcion", IdEmpresa = (int?)null, Modo = pagos.ModoControl,
+            Monto = compra.Total, Descripcion = compra.Descripcion, ValorPersonalizado = compra.CustomValue
+        });
         logger.LogInformation("Solicitando enlace Deuna a PagoMedios para la suscripción {Id}.", compra.Id);
         var resultado = await pagos.CrearSolicitudRecargaAsync(new PagomediosRequest
         {
@@ -311,17 +319,26 @@ public sealed class SuscripcionesService(ISqlDataService db, PagoService pagos,
         if (compra.PagadaUtc is null)
         {
             var pago = await pagos.ConfirmarRecargaAsync(compra.Descripcion, compra.CustomValue, compra.Total);
-            if (pago is null) return false;
+            if (pago?.Uuid is not Guid uuid) return false;
             await db.ExecuteAsync("""
                 SET XACT_ABORT ON;
                 BEGIN TRANSACTION;
                 UPDATE dbo.VT_SUSCRIPCION_COMPRA SET Estado='Pagada', PagadaUtc=SYSUTCDATETIME(),
                     Referencia=@Referencia, Autorizacion=@Autorizacion
                 WHERE Id=@id AND Estado='Pendiente' AND PagadaUtc IS NULL;
-                IF @@ROWCOUNT > 0 AND NOT EXISTS (SELECT 1 FROM dbo.VT_SUSCRIPCION_CORREO WITH(UPDLOCK,HOLDLOCK) WHERE IdCompra=@id AND Tipo=2)
-                    INSERT dbo.VT_SUSCRIPCION_CORREO(IdCompra,Tipo) VALUES(@id,2);
+                DECLARE @Cambio int=@@ROWCOUNT;
+                IF @Cambio>0
+                BEGIN
+                """ + "\n" + PagomediosControl.ExigirSql + "\n" + PagomediosControl.AplicarSql + "\n" + """
+                    IF @ControlAplicado=0 THROW 51065, 'El pago ya fue aplicado; revisar la compra.', 1;
+                    IF NOT EXISTS (SELECT 1 FROM dbo.VT_SUSCRIPCION_CORREO WITH(UPDLOCK,HOLDLOCK) WHERE IdCompra=@id AND Tipo=2)
+                        INSERT dbo.VT_SUSCRIPCION_CORREO(IdCompra,Tipo) VALUES(@id,2);
+                END;
                 COMMIT;
-                """, new { id, Referencia = Cortar(pago.Reference ?? "",150), Autorizacion = Cortar(pago.AuthorizationCode ?? "",150) });
+                """, new { id, CompraId = id, Tipo = "Suscripcion", IdEmpresa = (int?)null, Modo = pagos.ModoControl,
+                    Monto = compra.Total, Descripcion = compra.Descripcion, ValorPersonalizado = compra.CustomValue,
+                    Uuid = uuid, Referencia = Cortar(pago.Reference ?? pago.AuthorizationCode ?? "",150),
+                    Autorizacion = Cortar(pago.AuthorizationCode ?? "",150) });
             compra = await ObtenerAsync(id);
         }
         if (compra?.PagadaUtc is null) return false;

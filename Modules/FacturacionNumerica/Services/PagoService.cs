@@ -41,6 +41,10 @@ namespace Simetric.Services
 
         public string? ConfiguredToken => ResolveBearerToken();
 
+        public string ModoControl => _configuration["Pagomedios:LiveMode"] is "0" or "1"
+            ? _configuration["Pagomedios:LiveMode"]!
+            : throw new InvalidOperationException("Configura Pagomedios:LiveMode antes de cobrar.");
+
         public async Task<string?> GenerarLinkPago(PagomediosRequest request)
         {
             var result = await SendJsonAsync(
@@ -270,13 +274,18 @@ namespace Simetric.Services
                 };
                 if (estado != "1" || esperado is not ("0" or "1") || real is null || real.Value != (esperado == "1"))
                     return null;
+                if (!Guid.TryParse(FindDirectJsonValue(pago, "uuid"), out var uuid))
+                {
+                    _logger.LogWarning("Pagomedios no devolvio un UUID valido para la compra verificada.");
+                    return null;
+                }
                 var referencia = FindDirectJsonValue(pago, "reference", "transactionReference", "transaction_reference");
                 var autorizacion = FindDirectJsonValue(pago, "authorizationCode", "authorization_code", "authorization");
                 if (string.IsNullOrWhiteSpace(referencia) && string.IsNullOrWhiteSpace(autorizacion))
                     return null;
                 return new PagomediosPaymentStatusResult
                 {
-                    Found = true, Approved = true, Status = estado, Reference = referencia, AuthorizationCode = autorizacion
+                    Found = true, Approved = true, Status = estado, Reference = referencia, AuthorizationCode = autorizacion, Uuid = uuid
                 };
             }
             catch (JsonException ex)
@@ -757,6 +766,7 @@ namespace Simetric.Services
 
     public sealed class PagomediosPaymentStatusResult
     {
+        public Guid? Uuid { get; init; }
         public bool Found { get; init; }
         public bool Approved { get; init; }
         public string? Status { get; init; }
