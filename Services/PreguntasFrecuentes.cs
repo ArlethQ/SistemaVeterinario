@@ -126,6 +126,9 @@ public static partial class PreguntasFrecuentes
         new(Tienda, "Publiqué un producto y no aparece en la app, ¿por qué?", "Revisa en Petshop → Configuración de tienda que esa sucursal tenga marcado Petshop habilitado. Cada sucursal tiene su propia configuración y sus propios productos publicados.", "petshop/configuracion",
             Variantes: ["¿Por qué un producto publicado no aparece en la app?"]),
         new(Tienda, "¿Qué pasa con el stock si cancelo un pedido de Petshop?", "El pedido reserva el stock. Si lo cancelas, vuelve al inventario disponible en ese momento. Si lo facturas, se descuenta al emitir la factura.", "petshop/pedidos"),
+        new(Tienda, "¿Cómo agendo una cita de peluquería?", "En Peluquería → Agenda de peluquería presiona Nueva cita: busca la mascota, elige el responsable, el día y una hora libre, marca los servicios y guarda.", "peluqueria/citas",
+            EnElChat: "También puedo prepararla aquí: dime de qué mascota es.",
+            Variantes: ["¿Cómo creo una cita de peluquería?", "¿Cómo agendo un baño?", "¿Dónde agendo un corte de pelo?"]),
         new(Tienda, "¿Cómo cobro un servicio de peluquería?", "En Peluquería → Órdenes de peluquería, cuando el servicio esté listo, presiona Entregar y enviar a facturación. Luego, en Nueva Factura, elige Orden Peluquería.", "peluqueria/ordenes",
             Variantes: ["¿Cómo facturo un servicio de peluquería?", "¿Cómo cobro un baño?"]),
 

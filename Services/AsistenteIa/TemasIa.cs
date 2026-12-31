@@ -42,7 +42,7 @@ public static partial class TemasIa
         (TemaIa.Catalogo, "catalogo", [Catalogo]),
         (TemaIa.CambiarCatalogo, "cambiar_catalogo", ["proponer_crear_producto", "proponer_crear_servicio", "proponer_editar_producto",
             "proponer_desactivar_producto", "proponer_activar_producto", Catalogo]),
-        (TemaIa.Tienda, "peluqueria_petshop", ["consultar_peluqueria", "consultar_petshop"]),
+        (TemaIa.Tienda, "peluqueria_petshop", ["consultar_peluqueria", AsistenteIaToolsService.AgendarPeluqueria, "consultar_petshop", Paciente]),
         (TemaIa.Alta, "alta", ["preparar_borrador_alta", BuscarOrdenes, Historial]),
         (TemaIa.Clinica, "clinica", [AsistenteIaToolsService.ConsultarDosis, Historial, Catalogo])
     ];
@@ -124,7 +124,7 @@ public static partial class TemasIa
     [GeneratedRegex(@"\b(?:hoy|manana|ayer|lunes|martes|miercoles|jueves|viernes|sabado|domingo|semana|tarde|mediodia|a las? \d{1,2}|\d{1,2}:\d{2})\b", RegexOptions.CultureInvariant)]
     private static partial Regex RegexFecha();
 
-    [GeneratedRegex(@"\b(?:peluquer\w*|grooming|groomer|spa|banos?|banar\w*|banaron|cort(?:e|ar\w*|es) (?:de |el |las )?(?:pelo|unas)|petshop|pet shop|tienda|pedidos?|publicad\w*|publicar|pel-?\s?\d+|pc-?\s?\d+|pet-?\s?\d+)\b", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b(?:peluquer\w*|grooming|groomer|spa|banos?|banar\w*|banaron|cort(?:e|ar\w*|es) (?:de |el |las )?(?:pelo|unas)|masajes?|paquetes? completos?|deslanad\w*|desenred\w*|cepillado(?! dental)|perfume|petshop|pet shop|tienda|pedidos?|publicad\w*|publicar|pel-?\s?\d+|pc-?\s?\d+|pet-?\s?\d+)\b", RegexOptions.CultureInvariant)]
     private static partial Regex RegexTienda();
 
     [GeneratedRegex(@"(?<!\b(?:dosis|fiebre|presion|temperatura|glucosa|muy|mas|tan) )\baltas?\b|\b(?:epicrisis|egreso|indicaciones|para la casa|en (?:la )?casa|borrador|que le digo al duen\w*)\b", RegexOptions.CultureInvariant)]

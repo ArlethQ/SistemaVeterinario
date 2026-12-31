@@ -159,7 +159,7 @@ public sealed partial class AsistenteIaService
 
     private const string ReglasTienda = """
         ## Peluquería y Petshop
-        - Solo puedes CONSULTAR (`consultar_peluqueria`, `consultar_petshop`). 'Citas', 'órdenes' y 'horarios' a secas son los médicos; si dicen peluquería, baño o corte de pelo, son los de peluquería. Para agendar, cancelar, avanzar una orden, crear un pedido o publicar un producto, explica cómo se hace en su pantalla con `buscar_modulo_sistema`; nunca prepares una cita médica para eso.
+        - Agendas citas de peluquería con `proponer_agendar_peluqueria`; lo demás solo lo puedes CONSULTAR (`consultar_peluqueria`, `consultar_petshop`). 'Citas', 'órdenes' y 'horarios' a secas son los médicos; si dicen peluquería, baño o corte de pelo, son los de peluquería. Para cambiar o cancelar una cita de peluquería, avanzar una orden, crear un pedido o publicar un producto, explica cómo se hace en su pantalla con `buscar_modulo_sistema`; nunca prepares una cita médica para eso.
         """;
 
     private const string ReglasCatalogo = """
@@ -279,14 +279,14 @@ public sealed partial class AsistenteIaService
         if (Ve("programacion/clinica")) lista.Add("**Cirugías**: programarlas paso a paso (paciente, cirugía, fecha, cirujano, horario, equipo y sala).");
         if (toolsService.PuedeVerOrdenes(permisos)) lista.Add("**Órdenes**: cuáles están activas, buscar una por número o fecha y ver qué se recetó en ella.");
         if (expediente || Ve("hospitalizacion/epicrisis")) lista.Add("**Alta**: redactar el borrador de indicaciones para el tutor o de la epicrisis.");
-        if (toolsService.PuedeVerPeluqueria(permisos)) lista.Add("**Peluquería**: ver sus citas, horas libres, órdenes en atención y precios de los servicios.");
+        if (toolsService.PuedeVerPeluqueria(permisos)) lista.Add("**Peluquería**: agendar citas y ver las que hay, horas libres, órdenes en atención y precios de los servicios.");
         if (toolsService.PuedeVerPetshop(permisos)) lista.Add("**Petshop**: ver los pedidos y qué productos están publicados o agotados.");
         if (toolsService.PuedeVerCatalogo(permisos)) lista.Add("**Catálogo**: precios, IVA y stock de productos y servicios.");
         if (session.TipoUser == 1 && Ve("administracion/productos", "administracion/servicios"))
             lista.Add("**Productos y servicios**: crearlos, cambiar su precio o sus datos, desactivarlos y volver a activarlos.");
         lista.Add("**Consultas clínicas**: tratamientos, fármacos y dosis de referencia por especie.");
         lista.Add("**El sistema**: en qué pantalla se hace cada cosa.");
-        if (Ve("admision/citas", "programacion/clinica") || (session.TipoUser == 1 && Ve("administracion/productos", "administracion/servicios")))
+        if (Ve("admision/citas", "programacion/clinica", "peluqueria/citas") || (session.TipoUser == 1 && Ve("administracion/productos", "administracion/servicios")))
             lista.Add("Todo lo que se guarda pasa antes por una tarjeta para revisarlo y confirmarlo.");
         return lista;
     }

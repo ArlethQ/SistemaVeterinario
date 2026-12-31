@@ -2080,36 +2080,39 @@ public class ReportExportService : IReportExportService
 
         page.Header().Column(header =>
         {
-            AgregarIdentidad(header, identidad);
-            // Barra superior institucional con acento lateral
-            header.Item().BorderLeft(3.5f).BorderColor(azulPrimario).PaddingLeft(8).Row(row =>
+            header.Item().Row(topRow =>
             {
-                row.RelativeItem().Column(c =>
+                topRow.RelativeItem().PaddingRight(10).Column(izq =>
                 {
-                    c.Item().Text("HISTORIA CLÍNICA VETERINARIA ELECTRÓNICA · TRAZABILIDAD CLÍNICA Y SANITARIA (ECUADOR)")
-                        .FontSize(7.2f).FontColor(Colors.Grey.Darken1);
-
-                    c.Item().PaddingTop(3).Row(badgeRow =>
+                    AgregarIdentidad(izq, identidad);
+                    // Barra superior institucional con acento lateral
+                    izq.Item().BorderLeft(3.5f).BorderColor(azulPrimario).PaddingLeft(8).Column(c =>
                     {
-                        badgeRow.AutoItem().Background(azulPrimario).PaddingHorizontal(6).PaddingVertical(2)
-                            .Text(etiquetaDocumento ?? "HISTORIA CLÍNICA VETERINARIA — ANAMNESIS")
-                            .Bold().FontSize(7.5f).FontColor(Colors.White);
+                        c.Item().Text("HISTORIA CLÍNICA VETERINARIA ELECTRÓNICA · TRAZABILIDAD CLÍNICA Y SANITARIA (ECUADOR)")
+                            .FontSize(7.2f).FontColor(Colors.Grey.Darken1);
 
-                        var modalidad = string.IsNullOrWhiteSpace(ficha.MedTipoConsulta) ? "CONSULTA EXTERNA" : ficha.MedTipoConsulta.Trim().ToUpper();
-                        badgeRow.AutoItem().PaddingLeft(5).Background(azulSuave).Border(0.5f).BorderColor(azulBorde).PaddingHorizontal(6).PaddingVertical(2)
-                            .Text($"MODALIDAD: {modalidad}")
-                            .Bold().FontSize(7.2f).FontColor(azulPrimario);
-
-                        if (!string.IsNullOrWhiteSpace(extras?.Sucursal))
+                        c.Item().PaddingTop(3).Row(badgeRow =>
                         {
-                            badgeRow.AutoItem().PaddingLeft(5).Background(grisFondo).Border(0.5f).BorderColor(grisBorde).PaddingHorizontal(6).PaddingVertical(2)
-                                .Text($"SUCURSAL: {extras.Sucursal.Trim().ToUpper()}")
-                                .Bold().FontSize(7.2f).FontColor(Colors.Grey.Darken3);
-                        }
+                            badgeRow.AutoItem().Background(azulPrimario).PaddingHorizontal(6).PaddingVertical(2)
+                                .Text(etiquetaDocumento ?? "HISTORIA CLÍNICA VETERINARIA — ANAMNESIS")
+                                .Bold().FontSize(7.5f).FontColor(Colors.White);
+
+                            var modalidad = string.IsNullOrWhiteSpace(ficha.MedTipoConsulta) ? "CONSULTA EXTERNA" : ficha.MedTipoConsulta.Trim().ToUpper();
+                            badgeRow.AutoItem().PaddingLeft(5).Background(azulSuave).Border(0.5f).BorderColor(azulBorde).PaddingHorizontal(6).PaddingVertical(2)
+                                .Text($"MODALIDAD: {modalidad}")
+                                .Bold().FontSize(7.2f).FontColor(azulPrimario);
+
+                            if (!string.IsNullOrWhiteSpace(extras?.Sucursal))
+                            {
+                                badgeRow.AutoItem().PaddingLeft(5).Background(grisFondo).Border(0.5f).BorderColor(grisBorde).PaddingHorizontal(6).PaddingVertical(2)
+                                    .Text($"SUCURSAL: {extras.Sucursal.Trim().ToUpper()}")
+                                    .Bold().FontSize(7.2f).FontColor(Colors.Grey.Darken3);
+                            }
+                        });
                     });
                 });
 
-                row.ConstantItem(52).AlignRight().Column(colQr =>
+                topRow.ConstantItem(54).AlignMiddle().AlignRight().Column(colQr =>
                 {
                     colQr.Item().Border(0.5f).BorderColor(grisBorde).Padding(2).Image(qrBytes);
                     colQr.Item().AlignCenter().Text($"ORDEN #{Numero("ORDEN", ficha.MedOrden)}").Bold().FontSize(6.4f).FontColor(Colors.Grey.Darken2);

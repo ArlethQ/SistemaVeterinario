@@ -62,6 +62,7 @@ public sealed partial class AsistenteIaToolsService(
     private static readonly IReadOnlyList<OpenAiToolDefinition> ToolDefinitions =
     [
         ToolPeluqueria,
+        ToolAgendarPeluqueria,
         ToolPetshop,
         ToolDosis,
         // ======================= FASE 1 — SOLO LECTURA =======================
@@ -591,6 +592,7 @@ public sealed partial class AsistenteIaToolsService(
                 "proponer_activar_producto" => await ProponerActivarProductoAsync(root, permisos),
                 "consultar_disponibilidad_citas" => await EjecutarDisponibilidadCitasAsync(root, permisos),
                 "proponer_agendar_cita" => await ProponerAgendarCitaAsync(root, idEmpresa, permisos),
+                AgendarPeluqueria => await ProponerAgendarPeluqueriaAsync(root, idEmpresa, permisos),
                 "proponer_modificar_cita" => await ProponerModificarCitaAsync(root, permisos),
                 "proponer_cancelar_cita" => await ProponerCancelarCitaAsync(root, permisos),
                 "proponer_programar_cirugia" => await ProponerProgramarCirugiaAsync(root, permisos),
@@ -637,6 +639,7 @@ public sealed partial class AsistenteIaToolsService(
                 "proponer_desactivar_producto" => await ConfirmarDesactivarProductoAsync(payloadJson, permisos),
                 "proponer_activar_producto" => await ConfirmarActivarProductoAsync(payloadJson, permisos),
                 "proponer_agendar_cita" => await ConfirmarAgendarCitaAsync(payloadJson, idEmpresa, permisos),
+                AgendarPeluqueria => await ConfirmarAgendarPeluqueriaAsync(payloadJson, idEmpresa, permisos),
                 "proponer_modificar_cita" => await ConfirmarModificarCitaAsync(payloadJson, permisos),
                 "proponer_cancelar_cita" => await ConfirmarCancelarCitaAsync(payloadJson, permisos),
                 "proponer_programar_cirugia" => await ConfirmarProgramarCirugiaAsync(payloadJson, permisos),
@@ -1088,12 +1091,11 @@ public sealed partial class AsistenteIaToolsService(
     private ResultadoEjecucionToolIa? DerivarSiNoEsConsulta(JsonElement args, PermisosNavegacion permisos)
     {
         var atencion = LeerTexto(args, "atencion").ToLowerInvariant();
-        // La IA suele mandar "baño" o "peluquería" como motivo de una consulta médica.
-        if (EsDePeluqueria(LeerTexto(args, "motivo")) || EsDePeluqueria(LeerTexto(args, "especialidad"))) atencion = "peluqueria";
+        if (PidePeluqueria(args)) atencion = "peluqueria";
         (string Ruta, string Explicacion)? destino = atencion switch
         {
             "peluqueria" => ("peluqueria/citas",
-                "La peluquería tiene su propia agenda, separada de las citas médicas. Se agenda en **Agenda de peluquería** con **Nueva cita**: mascota, responsable, día, hora y servicios."),
+                "La peluquería tiene su propia agenda, separada de las citas médicas."),
             "procedimiento" => ("admision/ordenes",
                 "Un procedimiento (vacuna, desparasitación, curación…) no se agenda como cita: se registra en **Recepción de órdenes** cuando llega el paciente, marcando la opción de procedimiento. Puede hacerlo un médico o un auxiliar."),
             "imagen" => ("diagnostico/imagenologia",
@@ -1105,7 +1107,7 @@ public sealed partial class AsistenteIaToolsService(
         if (destino is not { } d) return null;
         var modulo = knowledgeCatalog.ObtenerPorRutaPermitida(d.Ruta, permisos);
         var texto = d.Explicacion + (modulo is null ? " Tu usuario no tiene acceso a esa pantalla: debe hacerlo alguien con permiso."
-            : atencion == "peluqueria" ? " Si quieres, te digo las horas libres o los precios." : string.Empty);
+            : atencion == "peluqueria" ? " Puedo prepararte la cita: dime la mascota, el servicio, el día y la hora." : string.Empty);
         return new ResultadoEjecucionToolIa(JsonSerializer.Serialize(new
         {
             estado = atencion == "peluqueria" ? EsOtraAgenda : "NO_ES_CITA",
@@ -1544,6 +1546,7 @@ public sealed partial class AsistenteIaToolsService(
     private async Task<ResultadoEjecucionToolIa> ProponerAgendarCitaAsync(JsonElement args, int idEmpresa, PermisosNavegacion permisos)
     {
         if (PideCirugia(args)) return await SeguirComoCirugiaAsync(args, permisos);
+        if (PidePeluqueria(args) && TieneAlgunPermiso(permisos, "peluqueria/citas")) return await SeguirComoPeluqueriaAsync(args, idEmpresa, permisos);
         if (!knowledgeCatalog.PermiteRuta(permisos, "admision/citas"))
             return RespuestaSinPermiso("Tu usuario no tiene permiso para agendar citas.");
         if (session.Localidad <= 0)

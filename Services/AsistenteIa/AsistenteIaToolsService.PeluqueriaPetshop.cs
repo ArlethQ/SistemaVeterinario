@@ -5,7 +5,7 @@ using HosvetKardex.Web.Models;
 
 namespace HosvetKardex.Web.Services.AsistenteIa;
 
-// Peluquería y Petshop: solo lectura, con las mismas consultas que usan sus pantallas para que las cantidades coincidan.
+// Consultas de Peluquería y Petshop, con las mismas consultas que usan sus pantallas para que las cantidades coincidan.
 public sealed partial class AsistenteIaToolsService
 {
     private const int MaxFilasTienda = 8;
@@ -16,7 +16,7 @@ public sealed partial class AsistenteIaToolsService
     private static OpenAiToolDefinition ToolPeluqueria => new()
     {
         Name = "consultar_peluqueria",
-        Description = "Consulta la PELUQUERÍA de mascotas (baño, corte de pelo, uñas, spa): sus citas, horarios libres, órdenes y servicios con precio. Es una agenda distinta de la médica: úsala siempre que digan peluquería, baño, corte de pelo o un número PC-0000 o PEL-0000. No crea ni cambia nada.",
+        Description = "Consulta la PELUQUERÍA de mascotas (baño, corte de pelo, uñas, spa): sus citas, horarios libres, órdenes y servicios con precio. Es una agenda distinta de la médica: úsala siempre que digan peluquería, baño, corte de pelo o un número PC-0000 o PEL-0000. Solo consulta: para agendar está `proponer_agendar_peluqueria`.",
         ParametersSchema = OpenAiClientService.ParseSchema("""
             {
               "type": "object",
@@ -54,10 +54,14 @@ public sealed partial class AsistenteIaToolsService
     internal bool PuedeVerPeluqueria(PermisosNavegacion permisos) => TieneAlgunPermiso(permisos, "peluqueria/citas", "peluqueria/ordenes");
     internal bool PuedeVerPetshop(PermisosNavegacion permisos) => TieneAlgunPermiso(permisos, "petshop/pedidos", "petshop/catalogo");
 
-    [GeneratedRegex(@"^(?:(?:una?|la|el|para|cita|turno|de|en|hacerle)\s+)*(?:peluquer\w*|grooming|bano|banar\w*|corte de (?:pelo|unas)|cortar\w* (?:el pelo|las unas))\b")]
+    [GeneratedRegex(@"^(?:(?:una?|la|el|para|cita|turno|de|en|hacerle)\s+)*(?:peluquer\w*|grooming|bano|banar\w*|corte de (?:pelo|unas)|cortar\w* (?:el pelo|las unas)|masaje|paquete completo|deslanad\w*|desenred\w*|cepillado(?! dental)|perfume)\b")]
     private static partial Regex RegexPidePeluqueria();
 
     private static bool EsDePeluqueria(string texto) => RegexPidePeluqueria().IsMatch(AsistenteIaKnowledgeCatalog.Normalizar(texto));
+
+    /// <summary>La IA suele mandar "baño" o "peluquería" como motivo de una consulta médica.</summary>
+    private static bool PidePeluqueria(JsonElement args) => LeerTexto(args, "atencion").Equals("peluqueria", StringComparison.OrdinalIgnoreCase)
+        || EsDePeluqueria(LeerTexto(args, "motivo")) || EsDePeluqueria(LeerTexto(args, "especialidad"));
 
     private static decimal ConIva(decimal precio, decimal tarifa) => Math.Round(precio * (1 + tarifa / 100m), 2, MidpointRounding.AwayFromZero);
 
@@ -172,7 +176,7 @@ public sealed partial class AsistenteIaToolsService
             agenda = "Peluquería",
             sucursal,
             dia = FechaLarga(fecha),
-            nota = "Calculado para un turno de 60 minutos. Resume las horas seguidas como rango. La cita se guarda en la Agenda de peluquería (botón de abajo): tú no puedes agendarla.",
+            nota = "Calculado para un turno de 60 minutos. Resume las horas seguidas como rango. Si quiere una, ofrécele prepararla: `proponer_agendar_peluqueria`.",
             libres
         }, JsonExpediente), enlaces);
     }

@@ -424,6 +424,7 @@ public sealed partial class AsistenteIaService(
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var herramientasUsadas = new List<string>();
         (decimal Kilos, DateTime? Fecha)? pesoUsado = null;
+        string? alergiasDelAlta = null;
         // El fármaco, la especie y el peso los pone el código.
         string ConsultaDeDosis(string argumentos)
         {
@@ -625,6 +626,7 @@ public sealed partial class AsistenteIaService(
                 // Las dosis registradas no son datos del paciente: "para prevenir el vómito" no es que haya vomitado.
                 if (exec.Dosis is { } registradas) dosisConsultadas.AddRange(registradas);
                 else consta.AppendLine(exec.JsonParaModelo);
+                if (herramienta == "preparar_borrador_alta") alergiasDelAlta = LeerDato(LeerDato(exec.JsonParaModelo, "registrado") ?? "{}", "alergiasYObservacionesDelPaciente");
                 if (herramienta == HistorialPaciente && exec is { TextoDirecto: null, Enlaces.Count: > 0 })
                 {
                     Consultado(exec.Enlaces[0]);
@@ -665,7 +667,7 @@ public sealed partial class AsistenteIaService(
 
         if (consultados.Count > 0) nhclAlConsultar = nhclAbierto;
         var textoFinal = redactadoPorHerramienta ? contenidoFinal! : LimpiarEnlacesTexto(contenidoFinal);
-        if (!redactadoPorHerramienta) textoFinal = CompletarBorrador(QuitarRelleno(QuitarDerivaciones(textoFinal)));
+        if (!redactadoPorHerramienta) textoFinal = AvisarAlergiaEnBorrador(CompletarBorrador(QuitarRelleno(QuitarDerivaciones(textoFinal))), alergiasDelAlta);
         // El botón ya lleva ahí. Si preguntó dónde o cómo se hace, no se quita: es la respuesta.
         if (!redactadoPorHerramienta && !herramientasUsadas.Contains(BuscarModulo) && !TemasIa.PideComoSeHace(preguntaLimpia) && RegexVerMasEnPantalla().Replace(textoFinal, string.Empty).TrimEnd() is { Length: > 0 } sinVerMas) textoFinal = sinVerMas;
         if (conDosis && !redactadoPorHerramienta && RespaldoDeDosis() is var respaldo && DaDosisSinRegistrar(textoFinal, respaldo))
@@ -889,7 +891,7 @@ public sealed partial class AsistenteIaService(
 
     /// <summary>Consultas que se hacen en medio de un trámite sin que este termine.</summary>
     private static readonly HashSet<string> ConsultasDeApoyo =
-        ["buscar_paciente_o_tutor", "listar_cirugias", "consultar_disponibilidad_citas", "consultar_citas_agenda", "buscar_modulo_sistema"];
+        ["buscar_paciente_o_tutor", "listar_cirugias", "consultar_disponibilidad_citas", "consultar_citas_agenda", "consultar_peluqueria", "buscar_modulo_sistema"];
 
     private static TramiteEnCurso? ObtenerTramiteEnCurso(List<MensajeRow> filas)
     {
@@ -1026,6 +1028,7 @@ public sealed partial class AsistenteIaService(
         return (t.Herramienta switch
         {
             "proponer_agendar_cita" => $"De acuerdo, no agendo la cita.{(cancela ? " Si lo que quieres es cancelar una que ya existe, dime de qué mascota es." : string.Empty)}",
+            AsistenteIaToolsService.AgendarPeluqueria => "De acuerdo, no agendo la cita de peluquería.",
             "proponer_programar_cirugia" => "De acuerdo, no programo la cirugía.",
             "proponer_modificar_cita" or "proponer_cancelar_cita" => "De acuerdo, la cita se queda como está.",
             _ => "De acuerdo, lo dejo así."
@@ -1115,7 +1118,7 @@ public sealed partial class AsistenteIaService(
             return $"Antes quedó un trámite sin terminar. {datos} Si el último mensaje lo retoma o da uno de los datos que faltaban, llama a `{t.Herramienta}`. Si habla de otra cosa, atiende eso y no menciones el trámite.";
         return $"ESTÁS EN MEDIO DE UN TRÁMITE y el último mensaje suele contestar a tu pregunta. {datos} " +
             $"1) Si el mensaje trae CUALQUIER dato (un nombre, un tipo de consulta, un día, una hora, un motivo, 'presencial', 'sí', 'el primero'), llama a `{t.Herramienta}`, aunque el dato te parezca raro: ella lo valida. No uses otra herramienta para eso. Si contesta a varias preguntas en una frase, reparte cada dato en su parámetro. " +
-            $"2) Solo si PREGUNTA qué opciones hay: `listar_cirugias` (cirugías), `buscar_paciente_o_tutor` (pacientes), {(t.Herramienta == "proponer_programar_cirugia" ? "`proponer_programar_cirugia` otra vez (quién opera, horas, salas)" : "`consultar_disponibilidad_citas` (médicos y horas)")}. " +
+            $"2) Solo si PREGUNTA qué opciones hay: `listar_cirugias` (cirugías), `buscar_paciente_o_tutor` (pacientes), {(t.Herramienta == "proponer_programar_cirugia" ? "`proponer_programar_cirugia` otra vez (quién opera, horas, salas)" : t.Herramienta == AsistenteIaToolsService.AgendarPeluqueria ? "`consultar_peluqueria` (servicios y horas)" : "`consultar_disponibilidad_citas` (médicos y horas)")}. " +
             $"3) Si cambió de tema o ya no lo quiere, atiende eso (`{AsistenteIaToolsService.SinHerramienta}` si no necesitas datos del sistema).";
     }
 
@@ -1207,7 +1210,7 @@ public sealed partial class AsistenteIaService(
         }
     }
 
-    private static readonly string[] DatosConNombre = ["paciente", "medico", "nuevoMedico", "cirujano", "ayudante", "anestesiologo", "circulante", "categoria", "subcategoria"];
+    private static readonly string[] DatosConNombre = ["paciente", "medico", "nuevoMedico", "responsable", "cirujano", "ayudante", "anestesiologo", "circulante", "categoria", "subcategoria"];
     private static readonly string[] DatosConNumero = ["numeroCita", "numeroOrden", "idProducto"];
 
     private static readonly string[] DatosConHora = ["hora", "nuevaHora", "horaInicio"];
@@ -1280,7 +1283,7 @@ public sealed partial class AsistenteIaService(
             // La franja se conserva para ofrecer solo esos turnos.
             var claveHora = herramienta switch
             {
-                "proponer_agendar_cita" => "hora",
+                "proponer_agendar_cita" or AsistenteIaToolsService.AgendarPeluqueria => "hora",
                 "proponer_modificar_cita" => "nuevaHora",
                 "proponer_programar_cirugia" => "horaInicio",
                 _ => null
@@ -1311,6 +1314,12 @@ public sealed partial class AsistenteIaService(
             {
                 cambio |= RevisarCirugia(datos, dichoUsuario, pregunta, listas, tramite);
                 cambio |= RevisarHoraFin(datos, dichoUsuario, pregunta, ultimaRespuesta, tramite);
+            }
+            if (herramienta == AsistenteIaToolsService.AgendarPeluqueria)
+            {
+                cambio |= RevisarServicios(datos, dichoUsuario, pregunta, listas, tramite);
+                if (datos.ContainsKey("duracionMinutos") && !RegexDuracion().IsMatch(dichoUsuario)) cambio |= datos.Remove("duracionMinutos");
+                if (datos["observaciones"]?.ToString() is { Length: > 0 } nota && !AsistenteIaToolsService.PalabrasUtiles(nota).Any(palabras.Contains)) cambio |= datos.Remove("observaciones");
             }
             // "Cancelación solicitada por el usuario" no es un motivo.
             if (datos["motivo"]?.ToString() is { Length: > 0 } motivo && AsistenteIaToolsService.PalabrasUtiles(motivo) is var delMotivo
@@ -1529,6 +1538,92 @@ public sealed partial class AsistenteIaService(
         if (dichas.Count > 0) datos[clave] = string.Join(' ', dichas);
         else if (palabras.Count > 0) datos[sugerida] = valor;
         return true;
+    }
+
+    [GeneratedRegex(@"\b(?:qu[ií]ta\w*|saca(?:le|l[oa])?|sin|elim[ií]na\w*|ya no)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex RegexQuitaServicio();
+
+    /// <summary>
+    /// Los servicios de peluquería salen de lo que escribió el usuario: con "baño" a secas la IA elegía un tamaño. "El mediano" contesta
+    /// solo a lo que se preguntó y no borra lo demás que ya se había pedido.
+    /// </summary>
+    private static bool RevisarServicios(JsonObject datos, string dichoUsuario, string pregunta, List<(string Pregunta, List<string> Opciones)> listas, TramiteEnCurso? tramite)
+    {
+        const string herramienta = AsistenteIaToolsService.AgendarPeluqueria, clave = "servicios", pendiente = "servicioPendiente";
+        static List<string> Palabras(string texto) => AsistenteIaToolsService.PalabrasServicio(AsistenteIaToolsService.SinParentesis(texto));
+        static bool Incluye(string texto, string otro) => AsistenteIaToolsService.ContieneTodas(Palabras(texto), Palabras(otro));
+        bool cambio = datos.Remove(pendiente); // La pone la herramienta; de la IA no se acepta.
+        var valor = datos[clave]?.ToString() ?? string.Empty;
+        string previo = ValorPrevio(tramite, herramienta, clave), dudoso = ValorPrevio(tramite, herramienta, pendiente);
+        // "Ahora un baño para Bruno" no hereda los servicios de Luna.
+        var (pacienteNuevo, pacientePrevio) = (datos["paciente"]?.ToString() ?? string.Empty, ValorPrevio(tramite, herramienta, "paciente"));
+        bool otroPaciente = pacienteNuevo.Length > 0 && pacientePrevio.Length > 0 && tramite is { FaltaElegir: false }
+            && !AsistenteIaToolsService.PalabrasNombre(pacienteNuevo).Intersect(AsistenteIaToolsService.PalabrasNombre(pacientePrevio)).Any() && !RegexCorreccion().IsMatch(pregunta);
+        if (otroPaciente || AsistenteIaToolsService.EsNinguno(previo)) (previo, dudoso) = (string.Empty, string.Empty);
+        var resultado = AsistenteIaToolsService.PartirServicios(previo);
+        var ahora = Palabras(pregunta);
+        bool Dice(List<string> donde, string palabra) => donde.Exists(d => AsistenteIaToolsService.MismaPalabra(d, palabra));
+        bool Guardar(List<string> servicios)
+        {
+            datos[clave] = servicios.Count > 0 ? string.Join(", ", servicios) : "ninguno";
+            return true;
+        }
+
+        if (resultado.Count > 0 && RegexQuitaServicio().IsMatch(pregunta) && resultado.RemoveAll(s => Palabras(s).Exists(p => Dice(ahora, p))) > 0) return Guardar(resultado);
+
+        var lista = listas.FirstOrDefault(l => AsistenteIaKnowledgeCatalog.Normalizar(l.Pregunta).Contains("servicio", StringComparison.Ordinal)).Opciones;
+        if (lista is not null && !otroPaciente)
+        {
+            static string Nombre(string opcion) => opcion.Split(": ")[0].Trim();
+            string? elegida = null;
+            if (PosicionElegida(pregunta) is { } n)
+            {
+                if (listas.Count(l => l.Opciones.Count > 1) == 1 && n <= lista.Count) elegida = Nombre(lista[n == 0 ? ^1 : n - 1]);
+            }
+            else if (lista.Count == 1 && (RegexAcepta().IsMatch(pregunta) || RegexSenala().IsMatch(pregunta))) elegida = Nombre(lista[0]);
+            else if (dudoso.Length > 0)
+            {
+                var puntos = lista.ConvertAll(o => (Opcion: Nombre(o), Puntos: ahora.Count(p => Dice(Palabras(Nombre(o)), p))));
+                int mejor = puntos.Max(p => p.Puntos);
+                if (mejor > 0 && puntos.FindAll(p => p.Puntos == mejor) is [var unica]) elegida = unica.Opcion;
+            }
+            if (elegida is not null)
+            {
+                int donde = dudoso.Length == 0 ? -1 : resultado.FindIndex(s => s == dudoso);
+                if (donde >= 0) resultado[donde] = elegida;
+                else resultado.Add(elegida);
+                // "El mediano y también corte de uñas".
+                resultado.AddRange(AsistenteIaToolsService.PartirServicios(valor).Where(s => Palabras(s) is { Count: > 0 } suyas
+                    && suyas.TrueForAll(p => Dice(ahora, p)) && !resultado.Exists(r => Incluye(r, s))).ToList());
+                return Guardar(resultado);
+            }
+        }
+
+        if (valor.Length == 0) return cambio;
+        if (AsistenteIaToolsService.EsNinguno(valor)) return RegexNiega().IsMatch(pregunta) ? cambio : datos.Remove(clave);
+
+        var dichas = Palabras(dichoUsuario);
+        var nuevos = new List<string>();
+        foreach (var parte in AsistenteIaToolsService.PartirServicios(valor).SelectMany(p => Palabras(p).TrueForAll(x => Dice(dichas, x)) ? [p] : p.Split(" y ", StringSplitOptions.TrimEntries)))
+        {
+            var suyas = Palabras(parte);
+            var propias = suyas.FindAll(p => Dice(dichas, p));
+            if (propias.Count == 0 || (resultado.Count > 0 && !propias.Exists(p => Dice(ahora, p)))) continue;
+            nuevos.Add(propias.Count == suyas.Count ? parte
+                : string.Join(' ', AsistenteIaToolsService.SinParentesis(parte).Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => Palabras(w).Exists(propias.Contains))).ToLowerInvariant());
+        }
+        bool corrige = RegexCorreccion().IsMatch(pregunta), sustituye = false;
+        var previos = resultado.ToList();
+        foreach (var nuevo in nuevos)
+        {
+            int igual = resultado.FindIndex(s => Incluye(nuevo, s));
+            // "Mejor el baño grande": cambia el baño, no las uñas.
+            if (igual < 0 && corrige) igual = resultado.FindIndex(s => previos.Contains(s) && Palabras(s)[0] == Palabras(nuevo)[0]);
+            if (igual >= 0) (resultado[igual], sustituye) = (nuevo, true);
+            else if (corrige || !resultado.Exists(s => Incluye(s, nuevo))) resultado.Add(nuevo);
+        }
+        if (corrige && !sustituye && nuevos.Count > 0) resultado = nuevos;
+        return resultado.Count > 0 ? Guardar(resultado) : datos.Remove(clave);
     }
 
     /// <summary>"No, Sandra Ipiales" después de una búsqueda: hay que volver a buscar, no contestar de memoria.</summary>

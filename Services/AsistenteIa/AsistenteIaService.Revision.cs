@@ -95,6 +95,34 @@ public sealed partial class AsistenteIaService
         return $"{texto[..desde]}{string.Join('\n', lineas)}{texto[hasta..]}";
     }
 
+    private const string Alimentos = "pollo|carnes?|res|cerdo|cordero|pescado|atun|salmon|huevos?|leche|lacteos|trigo|gluten|maiz|soya|soja|arroz";
+
+    [GeneratedRegex($@"\balergi\w*\s*:?\s+(?:\w+\s+)?(?:(?:al?|del?)\s+)?(?:(?:el|la|los|las)\s+)?(?<que>{Alimentos})\b(?:\s*(?:,|\by\b|\be\b)\s*(?:al?\s+)?(?:(?:el|la|los|las)\s+)?(?<que>{Alimentos})\b)*", RegexOptions.CultureInvariant)]
+    private static partial Regex RegexAlergiaAlimento();
+
+    /// <summary>La hoja para el dueño salió con la alimentación en blanco y la paciente es alérgica al pollo.</summary>
+    /// <param name="alergias">Las alergias y observaciones de la ficha del paciente.</param>
+    private static string AvisarAlergiaEnBorrador(string texto, string? alergias)
+    {
+        const string inicio = "**BORRADOR**", fin = "**FIN DEL BORRADOR**";
+        int desde = texto.IndexOf(inicio, StringComparison.Ordinal), hasta = texto.IndexOf(fin, StringComparison.Ordinal);
+        if (desde < 0 || hasta < desde) return texto;
+        var alimentos = RegexCortes().Split(alergias ?? string.Empty).Select(AsistenteIaKnowledgeCatalog.Normalizar).Where(f => Dice(f, RegexAlergiaAlimento()) == Mencion.Consta)
+            .SelectMany(f => RegexAlergiaAlimento().Matches(f)).SelectMany(m => m.Groups["que"].Captures).Select(c => c.Value).Distinct().ToList();
+        if (alimentos.Count == 0) return texto;
+        var lineas = texto[desde..hasta].Split('\n').ToList();
+        bool EsTitulo(string linea) => RegexSeccionBorrador().IsMatch(linea);
+        int i = lineas.FindIndex(l => RegexSeccionBorrador().Match(l) is { Success: true } s && AsistenteIaKnowledgeCatalog.Normalizar(s.Groups["titulo"].Value).StartsWith("alimentacion", StringComparison.Ordinal));
+        if (i < 0) return texto;
+        int siguiente = lineas.FindIndex(i + 1, EsTitulo);
+        var dice = AsistenteIaKnowledgeCatalog.Normalizar(string.Join('\n', lineas[i..(siguiente < 0 ? lineas.Count : siguiente)]));
+        alimentos.RemoveAll(a => Regex.IsMatch(dice, $@"\b{a}\b"));
+        if (alimentos.Count == 0) return texto;
+        int corte = RegexSeccionBorrador().Match(lineas[i]).Groups["texto"].Index;
+        lineas[i] = $"{lineas[i][..corte].TrimEnd()} No darle {string.Join(" ni ", alimentos)}: tiene alergia registrada. {lineas[i][corte..]}".TrimEnd();
+        return $"{texto[..desde]}{string.Join('\n', lineas)}{texto[hasta..]}";
+    }
+
     private const int MaxRespuestaBreve = 700, MaxLineasBreve = 9;
     private const string Abreviar = "La respuesta es demasiado larga. Escríbela de nuevo: solo lo que preguntó, en 1 a 3 frases o hasta cinco viñetas de una línea, con las mismas cifras y nombres. No menciones este aviso.";
 

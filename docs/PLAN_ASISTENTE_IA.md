@@ -233,7 +233,15 @@ En la primera prueba con la IA real dio la dosis de meloxicam sin decir que la p
 - **Marcas:** Rimadyl cuenta como carprofeno (`DosisMedicamentosService.ConGenericos`). Una marca nueva se agrega en los sinónimos de la tabla de dosis y, si es un antiinflamatorio, también en `AinesVeterinarios`.
 - **Peso:** no se calcula con uno imposible (un gato de 50 kg). La respuesta dice con qué peso se calculó y de qué día es.
 - **Resumen y alta:** el resumen agrega los diagnósticos que la IA omita, y en el borrador de alta lo que falta queda como `[Completar: …]`.
-- **Pendiente:** repetir la prueba con la IA real; estos cambios solo se probaron con una simulada y leyendo expedientes reales.
+- **Alergia a un alimento:** si falta en la alimentación del borrador de alta, la agrega el código (`AvisarAlergiaEnBorrador`).
+- **Prueba con la IA real:** repetida el 2026-12-31 con LUNA; avisó de la gastritis con meloxicam y con Rimadyl.
+
+### Citas de peluquería desde el chat (2026-12-31)
+- **Herramienta:** `proponer_agendar_peluqueria` (`AsistenteIaToolsService.CitasPeluqueria.cs`). Pide mascota, servicios, día y hora con opciones reales, prepara la tarjeta y guarda con `PeluqueriaService.CrearCitaAsync`, el mismo método de la pantalla.
+- **Servicios:** el código decide cuáles son (`ResolverServicios` y `RevisarServicios`). «Baño» a secas pregunta el tamaño; «el mediano» contesta solo a eso; «agrégale uñas» y «quítale el corte» cambian la lista.
+- **Duración:** 60 minutos, como en la pantalla, salvo que digan otra. **Responsable:** si hay varios libres, se pregunta.
+- **No hace:** cambiar ni cancelar una cita de peluquería; se indica la pantalla.
+- **Pendiente:** probarlo con la IA real.
 
 ---
 
