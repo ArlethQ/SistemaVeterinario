@@ -44,8 +44,25 @@ public sealed class MovilAuthController(MovilAccesoService movilAcceso) : Contro
             mensaje = resultado.Mensaje,
             token = resultado.Token,
             requiereCambioClave = resultado.RequiereCambioClave,
-            cliente = resultado.Cliente
+            cliente = resultado.Cliente,
+            tipoUsuario = resultado.TipoUsuario,
+            veterinario = resultado.Veterinario,
+            sucursales = resultado.Sucursales
         });
+    }
+
+    [HttpGet("veterinario/sucursales")]
+    public async Task<IActionResult> SucursalesVeterinario()
+    {
+        string token = ExtraerBearerToken();
+        if (string.IsNullOrWhiteSpace(token))
+            return Unauthorized(new { exito = false, mensaje = "Falta el token de sesión móvil." });
+
+        var sucursales = await movilAcceso.ObtenerSucursalesVeterinarioAsync(token);
+        if (sucursales is null)
+            return Unauthorized(new { exito = false, mensaje = "Tu sesión ha expirado. Inicia sesión nuevamente." });
+
+        return Ok(new { exito = true, mensaje = string.Empty, sucursales });
     }
 
     [HttpPost("cambiar-clave")]

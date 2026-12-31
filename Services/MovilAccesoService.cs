@@ -254,6 +254,10 @@ public sealed partial class MovilAccesoService(
         if (string.IsNullOrWhiteSpace(correoNormalizado) || string.IsNullOrWhiteSpace(password))
             return new ResultadoLoginMovil(false, "Ingresa tu correo electrónico y contraseña.", null, false, null);
 
+        var resultadoVet = await IntentarLoginVeterinarioAsync(correoNormalizado, password);
+        if (resultadoVet is not null)
+            return resultadoVet;
+
         var cuenta = await db.QueryFirstOrDefaultAsync<CuentaMovilConCliente>(
             """
             SELECT TOP 1
@@ -306,7 +310,123 @@ public sealed partial class MovilAccesoService(
             cuenta.DebeCambiarClave ? "Debes cambiar tu clave temporal para continuar." : "Inicio de sesión exitoso.",
             token,
             cuenta.DebeCambiarClave,
-            perfil);
+            perfil,
+            TipoUsuario: "cliente");
+    }
+
+    private async Task<ResultadoLoginMovil?> IntentarLoginVeterinarioAsync(string correoNormalizado, string password)
+    {
+        bool tieneLoginSolo = await db.ExecuteScalarAsync<int>(
+            "SELECT CASE WHEN COL_LENGTH(N'dbo.vt_usuarios', N'user_login_solo') IS NOT NULL THEN 1 ELSE 0 END") == 1;
+
+        string filtroLoginSolo = tieneLoginSolo ? "AND ISNULL(u.user_login_solo, 0) = 0" : string.Empty;
+        string sql = $"""
+            SELECT
+                u.user_numero AS IdUsuario,
+                RTRIM(ISNULL(u.user_login, '')) AS Login,
+                RTRIM(ISNULL(u.user_nombre, '')) AS Nombre,
+                RTRIM(ISNULL(u.user_iniciales, '')) AS Iniciales,
+                RTRIM(ISNULL(u.user_email, '')) AS Correo,
+                ISNULL(u.user_tipouser_numero, 0) AS TipoUsuarioNumero,
+                RTRIM(ISNULL(r.tipuser_descripcion, 'Veterinario')) AS RolNombre,
+                ISNULL(u.user_esp_numero, 0) AS IdEspecialidad,
+                RTRIM(ISNULL(e.es_descripcion, '')) AS Especialidad,
+                RTRIM(ISNULL(u.user_clave, '')) AS ClaveLegacy,
+                NULLIF(RTRIM(u.user_clave_segura), '') AS ClaveSegura
+            FROM dbo.vt_usuarios u
+            LEFT JOIN dbo.vt_tipos_usuarios r ON r.tipuser_numero = u.user_tipouser_numero
+            LEFT JOIN dbo.vt_especialidades e ON e.es_id = u.user_esp_numero
+            WHERE u.user_estado = 'A'
+              AND u.user_tipouser_numero = 2
+              AND (
+                  LOWER(LTRIM(RTRIM(ISNULL(u.user_login, '')))) = @Correo
+                  OR (LOWER(LTRIM(RTRIM(ISNULL(u.user_email, '')))) = @Correo {filtroLoginSolo})
+              )
+              ORDER BY CASE WHEN LOWER(LTRIM(RTRIM(ISNULL(u.user_login, '')))) = @Correo THEN 0 ELSE 1 END, u.user_numero;
+            """;
+
+        string claveSha1 = db.HashPasswordSha1(password);
+        var candidatos = await db.QueryAsync<CuentaVeterinarioRegistro>(sql, new { Correo = correoNormalizado });
+        var vet = candidatos.FirstOrDefault(c =>
+            !string.IsNullOrEmpty(c.ClaveSegura)
+                ? SuperadministracionService.VerificarClave(c.Login, c.ClaveSegura, password)
+                : !string.IsNullOrEmpty(c.ClaveLegacy) && string.Equals(c.ClaveLegacy, claveSha1, StringComparison.OrdinalIgnoreCase));
+
+        if (vet is null)
+            return null;
+
+        var sucursales = await ConsultarSucursalesVeterinarioAsync(vet.IdUsuario);
+        if (sucursales.Count == 0)
+        {
+            return new ResultadoLoginMovil(
+                false,
+                "Tu cuenta veterinaria no tiene sucursales activas asignadas.",
+                null,
+                false,
+                null);
+        }
+
+        string iniciales = string.IsNullOrWhiteSpace(vet.Iniciales) ? "VT" : vet.Iniciales;
+        string correoSalida = string.IsNullOrWhiteSpace(vet.Correo) ? correoNormalizado : vet.Correo.Trim().ToLowerInvariant();
+        string token = CrearTokenVeterinario(vet.IdUsuario, vet.TipoUsuarioNumero, correoSalida);
+        var dto = new VeterinarioMovilDto(
+            vet.IdUsuario,
+            string.IsNullOrWhiteSpace(vet.Nombre) ? vet.Login : vet.Nombre,
+            iniciales,
+            correoSalida,
+            vet.Login,
+            vet.TipoUsuarioNumero,
+            string.IsNullOrWhiteSpace(vet.RolNombre) ? "Veterinario" : vet.RolNombre,
+            vet.IdEspecialidad,
+            vet.Especialidad);
+
+        try
+        {
+            await db.RegistrarBitacoraAsync(
+                $"Ingresa desde app móvil (veterinario): {dto.Nombre}",
+                vet.IdUsuario,
+                idLocalidad: sucursales[0].IdLocalidad);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "No se pudo registrar en bitácora el acceso móvil del veterinario {IdUsuario}.", vet.IdUsuario);
+        }
+
+        return new ResultadoLoginMovil(
+            true,
+            "Inicio de sesión exitoso.",
+            token,
+            false,
+            null,
+            TipoUsuario: "veterinario",
+            Veterinario: dto,
+            Sucursales: sucursales);
+    }
+
+    private async Task<List<SucursalVeterinarioMovilDto>> ConsultarSucursalesVeterinarioAsync(int idUsuario)
+    {
+        const string sql = """
+            SELECT
+                CAST(l.loc_id AS INT) AS IdLocalidad,
+                CAST(ISNULL(l.idEmpresa, 0) AS INT) AS IdEmpresa,
+                RTRIM(ISNULL(l.loc_descripcion, '')) AS NombreLocalidad,
+                RTRIM(ISNULL(emp.nombre, 'Clínica veterinaria')) AS NombreEmpresa
+            FROM dbo.vt_localidades l
+            INNER JOIN dbo.vt_usuarios u ON u.user_numero = @IdUsuario
+            LEFT JOIN dbo.EMPRESA emp ON emp.idEmpresa = l.idEmpresa
+            WHERE u.user_estado = 'A'
+              AND u.user_tipouser_numero = 2
+              AND ISNULL(l.loc_estado, 'A') = 'A'
+              AND 
+            """ + AuthService.AlcanceLocalidadUsuario + " ORDER BY l.loc_id;";
+
+        return (await db.QueryAsync<SucursalVeterinarioMovilDto>(sql, new { IdUsuario = idUsuario })).ToList();
+    }
+
+    public async Task<List<SucursalVeterinarioMovilDto>?> ObtenerSucursalesVeterinarioAsync(string token)
+    {
+        if (await ObtenerVeterinarioAutorizadoAsync(token) is not int idUsuario) return null;
+        return await ConsultarSucursalesVeterinarioAsync(idUsuario);
     }
 
     public async Task<(bool Exito, string Mensaje)> CambiarClaveMovilAsync(
@@ -317,7 +437,7 @@ public sealed partial class MovilAccesoService(
         await EnsureSchemaAsync();
 
         var payload = ValidarToken(token);
-        if (payload is null)
+        if (payload is null || !string.Equals(payload.TipoUsuario ?? "cliente", "cliente", StringComparison.OrdinalIgnoreCase) || payload.IdAcceso <= 0)
             return (false, "Tu sesión ha expirado. Inicia sesión nuevamente.");
 
         if (string.IsNullOrWhiteSpace(claveActual) || string.IsNullOrWhiteSpace(nuevaClave))
@@ -1580,14 +1700,35 @@ public sealed partial class MovilAccesoService(
     private async Task<int?> ObtenerCuentaAutorizadaAsync(string token)
     {
         if (ValidarToken(token) is not { } payload) return null;
+        if (!string.Equals(payload.TipoUsuario ?? "cliente", "cliente", StringComparison.OrdinalIgnoreCase) || payload.IdAcceso <= 0)
+            return null;
         int id = await db.ExecuteScalarAsync<int>(
             "SELECT IdAcceso FROM dbo.vt_clientes_acceso_movil WHERE IdAcceso = @IdAcceso AND Activo = 1 AND DebeCambiarClave = 0;",
             new { payload.IdAcceso });
         return id > 0 ? id : null;
     }
+
+    private async Task<int?> ObtenerVeterinarioAutorizadoAsync(string token)
+    {
+        if (ValidarToken(token) is not { } payload) return null;
+        if (!string.Equals(payload.TipoUsuario, "veterinario", StringComparison.OrdinalIgnoreCase) || payload.IdUsuario <= 0)
+            return null;
+        int id = await db.ExecuteScalarAsync<int>(
+            "SELECT user_numero FROM dbo.vt_usuarios WHERE user_numero = @IdUsuario AND user_estado = 'A' AND user_tipouser_numero = 2;",
+            new { payload.IdUsuario });
+        return id > 0 ? id : null;
+    }
+
     private string CrearToken(int idAcceso, int paCodigo, string correo)
     {
-        var payload = new TokenMovilPayload(idAcceso, paCodigo, correo);
+        var payload = new TokenMovilPayload(idAcceso, paCodigo, correo, TipoUsuario: "cliente");
+        string json = JsonSerializer.Serialize(payload);
+        return _tokenProtector.Protect(json, TimeSpan.FromDays(7));
+    }
+
+    private string CrearTokenVeterinario(int idUsuario, int tipoUserNumero, string correo)
+    {
+        var payload = new TokenMovilPayload(0, 0, correo, TipoUsuario: "veterinario", IdUsuario: idUsuario, TipoUserNumero: tipoUserNumero);
         string json = JsonSerializer.Serialize(payload);
         return _tokenProtector.Protect(json, TimeSpan.FromDays(7));
     }
@@ -1734,8 +1875,29 @@ public sealed partial class MovilAccesoService(
             """;
     }
 
-    private sealed record TokenMovilPayload(int IdAcceso, int PaCodigo, string Correo);
+    private sealed record TokenMovilPayload(
+        int IdAcceso,
+        int PaCodigo,
+        string Correo,
+        string? TipoUsuario = null,
+        int IdUsuario = 0,
+        int TipoUserNumero = 0);
     private sealed record TokenFotoPayload(int IdVinculo, int Nhcl);
+
+    private sealed class CuentaVeterinarioRegistro
+    {
+        public int IdUsuario { get; set; }
+        public string Login { get; set; } = string.Empty;
+        public string Nombre { get; set; } = string.Empty;
+        public string Iniciales { get; set; } = string.Empty;
+        public string Correo { get; set; } = string.Empty;
+        public int TipoUsuarioNumero { get; set; }
+        public string RolNombre { get; set; } = string.Empty;
+        public int IdEspecialidad { get; set; }
+        public string Especialidad { get; set; } = string.Empty;
+        public string ClaveLegacy { get; set; } = string.Empty;
+        public string? ClaveSegura { get; set; }
+    }
 
     private sealed class VinculoClinicaRegistro
     {
@@ -1807,7 +1969,30 @@ public sealed record MascotaMovilDto(int Id, string Nombre, string Especie, stri
     long Folio, string Origen, bool Castrado, string TipoSangre, string Temperamento, string Observaciones, string FotoPath);
 public sealed record FichaMovilDto(PropietarioMovilDto Propietario, List<MascotaMovilDto> Mascotas);
 public sealed record ClienteMovilDto(int PaCodigo, string Nombre, string Correo, string Cedula, string Movil);
-public sealed record ResultadoLoginMovil(bool Exito, string Mensaje, string? Token, bool RequiereCambioClave, ClienteMovilDto? Cliente);
+public sealed record VeterinarioMovilDto(
+    int IdUsuario,
+    string Nombre,
+    string Iniciales,
+    string Correo,
+    string Login,
+    int TipoUsuarioNumero,
+    string RolNombre,
+    int IdEspecialidad,
+    string Especialidad);
+public sealed record SucursalVeterinarioMovilDto(
+    int IdLocalidad,
+    int IdEmpresa,
+    string NombreLocalidad,
+    string NombreEmpresa);
+public sealed record ResultadoLoginMovil(
+    bool Exito,
+    string Mensaje,
+    string? Token,
+    bool RequiereCambioClave,
+    ClienteMovilDto? Cliente,
+    string TipoUsuario = "cliente",
+    VeterinarioMovilDto? Veterinario = null,
+    List<SucursalVeterinarioMovilDto>? Sucursales = null);
 public sealed record VacunaMovilDto(int Id, string Nombre, string Tipo, string Fecha, string FechaRevacunacion, string Medico, string Observacion);
 public sealed record DesparasitacionMovilDto(int Id, string Nombre, string Tipo, string Fecha, string ProximaFecha, string Medico, string Observacion);
 public sealed record MedicamentoMovilDto(int Id, string Nombre, decimal Cantidad, string Indicaciones, string Observaciones, string Fecha, string Medico);
