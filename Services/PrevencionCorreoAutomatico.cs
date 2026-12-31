@@ -37,7 +37,8 @@ internal static class PrevencionCorreoAutomatico
                     WHEN UPPER(ISNULL(v.vacuna_tipo,'')) LIKE 'ANTIPARASIT%' THEN N'Antiparasitario externo'
                     ELSE N'Vacunación' END Categoria,
                RTRIM(ISNULL(t.pa_email,'')) Correo,LTRIM(RTRIM(ISNULL(t.pa_nombres,'')+' '+ISNULL(t.pa_apellidos,''))) Tutor,
-               RTRIM(p.mas_nombre) Paciente,RTRIM(e.nombre) Empresa,RTRIM(l.loc_descripcion) Sucursal
+               RTRIM(p.mas_nombre) Paciente,RTRIM(e.nombre) Empresa,RTRIM(l.loc_descripcion) Sucursal,
+               e.LogoDocumentos Logo
         FROM dbo.vt_vacunas v
         JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id=v.vacuna_orden AND o.ordenAten_nhcl=v.vacuna_nhcl
         JOIN dbo.vt_localidades l ON l.loc_id=o.ordenAten_idlocalidad AND (o.idEmpresa=l.idEmpresa OR o.idEmpresa IS NULL) AND ISNULL(l.loc_estado,'A')='A'
@@ -61,7 +62,7 @@ internal static class PrevencionCorreoAutomatico
         SELECT l.idEmpresa,l.loc_id,l.idSucursal,'Control',f.sec,p.mas_nhcl,t.pa_codigo,
                CONVERT(date,TRY_CONVERT(datetime,f.contmtiempo)),N'Control clínico',
                RTRIM(ISNULL(t.pa_email,'')),LTRIM(RTRIM(ISNULL(t.pa_nombres,'')+' '+ISNULL(t.pa_apellidos,''))),
-               RTRIM(p.mas_nombre),RTRIM(e.nombre),RTRIM(l.loc_descripcion)
+               RTRIM(p.mas_nombre),RTRIM(e.nombre),RTRIM(l.loc_descripcion),e.LogoDocumentos
         FROM dbo.vt_fichamedica f
         JOIN dbo.vt_ordenAtencion o ON o.ordenAten_id=f.med_orden AND o.ordenAten_nhcl=f.med_nhcl
         JOIN dbo.vt_localidades l ON l.loc_id=o.ordenAten_idlocalidad AND (o.idEmpresa=l.idEmpresa OR o.idEmpresa IS NULL) AND ISNULL(l.loc_estado,'A')='A'
@@ -97,6 +98,7 @@ internal static class PrevencionCorreoAutomatico
         public string Paciente { get; set; } = "";
         public string Empresa { get; set; } = "";
         public string Sucursal { get; set; } = "";
+        public byte[]? Logo { get; set; }
     }
 
     internal static async Task ProcesarAsync(ISqlDataService db, IEmailService correo, ILogger logger, CancellationToken ct)
@@ -140,7 +142,7 @@ internal static class PrevencionCorreoAutomatico
             {
                 var d=await db.QueryFirstOrDefaultAsync<Destino>($"""
                     ;WITH candidatos AS ({CandidatosSql})
-                    SELECT TOP 1 c.Correo,c.Tutor,c.Paciente,c.Empresa,c.Sucursal
+                    SELECT TOP 1 c.Correo,c.Tutor,c.Paciente,c.Empresa,c.Sucursal,c.Logo
                     FROM dbo.vt_prevencion_correo q JOIN candidatos c
                       ON c.idEmpresa=q.idEmpresa AND c.idLocalidad=q.idLocalidad AND c.idSucursal=q.idSucursal
                       AND c.Origen=q.Origen AND c.IdOrigen=q.IdOrigen AND c.FechaControl=q.FechaControl
@@ -151,24 +153,32 @@ internal static class PrevencionCorreoAutomatico
                 else if(!MailAddress.TryCreate(d.Correo,out var direccion)) estado="Sin destinatario";
                 else
                 {
-                    var empresa=WebUtility.HtmlEncode(d.Empresa);
-                    var sucursal=WebUtility.HtmlEncode(d.Sucursal);
-                    var tutor=WebUtility.HtmlEncode(d.Tutor);
-                    var paciente=WebUtility.HtmlEncode(d.Paciente);
-                    var categoria=WebUtility.HtmlEncode(p.Categoria);
-                    var fecha=p.FechaControl.ToString("dddd, dd 'de' MMMM 'de' yyyy",CultureInfo.GetCultureInfo("es-EC"));
-                    var html=$"""
-                        <div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#18354f">
-                          <div style="background:#07568c;color:white;padding:22px;border-radius:12px 12px 0 0"><strong>{empresa}</strong><h2 style="margin:10px 0 0">Recordatorio de cuidado preventivo</h2></div>
-                          <div style="border:1px solid #dce8ef;padding:24px;border-radius:0 0 12px 12px">
-                            <p>Hola {tutor},</p><p>Te recordamos el próximo control registrado para <strong>{paciente}</strong>.</p>
-                            <p><strong>Motivo:</strong> {categoria}<br><strong>Fecha prevista:</strong> {fecha}<br><strong>Sucursal:</strong> {sucursal}</p>
-                            <p>Comunícate con tu veterinaria para confirmar o agendar una cita. Este aviso no es una cita confirmada ni una indicación de tratamiento.</p>
-                            <p>Gracias por confiar en nosotros.</p>
-                          </div>
-                        </div>
+                    var tutor = WebUtility.HtmlEncode(d.Tutor);
+                    var paciente = WebUtility.HtmlEncode(d.Paciente);
+                    var fecha = p.FechaControl.ToString("dddd, dd 'de' MMMM 'de' yyyy", CultureInfo.GetCultureInfo("es-EC"));
+                    var detalles = PlantillaCorreoEmpresarial.TarjetaDetalles(
+                        ("Mascota", d.Paciente),
+                        ("Motivo", p.Categoria),
+                        ("Fecha prevista", fecha),
+                        ("Sucursal", d.Sucursal));
+                    var cuerpoHtml = $"""
+                        <p style="margin:0 0 12px;">Hola <strong>{tutor}</strong>,</p>
+                        <p style="margin:0 0 4px;">Te recordamos el próximo control preventivo registrado para <strong>{paciente}</strong>.</p>
+                        {detalles}
+                        <p style="margin:0 0 10px;">Comunícate con tu veterinaria para confirmar o agendar una cita.</p>
+                        <p style="margin:0;">Gracias por confiar en nosotros.</p>
                         """;
-                    await correo.EnviarAsync(direccion.Address,"Recordatorio de cuidado de tu mascota",html,ct);
+                    var html = PlantillaCorreoEmpresarial.Construir(
+                        d.Empresa,
+                        string.IsNullOrWhiteSpace(d.Sucursal) ? "Cuidado preventivo" : $"Sucursal {d.Sucursal}",
+                        "CUIDADO PREVENTIVO",
+                        "Recordatorio de cuidado preventivo",
+                        cuerpoHtml,
+                        "Este aviso no es una cita confirmada ni una indicación de tratamiento.",
+                        tieneLogo: d.Logo is { Length: > 0 },
+                        colorBadgeFondo: "#dcfce7",
+                        colorBadgeTexto: "#15803d");
+                    await correo.EnviarAsync(direccion.Address, "Recordatorio de cuidado de tu mascota", html, ct, logoInline: d.Logo);
                     estado="Enviado";
                 }
             }

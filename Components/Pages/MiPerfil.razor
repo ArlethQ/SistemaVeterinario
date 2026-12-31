@@ -39,7 +39,7 @@
             <i class="bi bi-lock" aria-hidden="true"></i> Seguridad
         </button>
         <button type="button" data-vet-tutorial-view="perfil-documentos" aria-pressed="@(_seccion == Seccion.Documentos ? "true" : "false")" aria-controls="perfil-documentos" @onclick="AbrirDocumentosAsync">
-            <i class="bi bi-image" aria-hidden="true"></i> Documentos
+            <i class="bi bi-image" aria-hidden="true"></i> Logo empresarial
         </button>
     </nav>
 
@@ -210,8 +210,8 @@
         <header class="panel-heading">
             <span class="panel-icon"><i class="bi bi-image" aria-hidden="true"></i></span>
             <div>
-                <h2 id="titulo-documentos">Identidad de tus documentos</h2>
-                <p>El nombre y el logo de tu veterinaria se usan en los documentos de todas sus sucursales.</p>
+                <h2 id="titulo-documentos">Logo empresarial</h2>
+                <p>El nombre y el logo de tu veterinaria se usan en los documentos y correos automáticos de todas sus sucursales.</p>
             </div>
         </header>
         @if (_cargandoIdentidad)
@@ -236,7 +236,23 @@
                         <small>PNG, WebP o JPG · Hasta 2 MB</small>
                         <InputFile accept=".png,.webp,.jpg,.jpeg" aria-label="Elegir logo de la empresa" OnChange="SeleccionarLogo" @key="_selectorLogo" />
                     </label>
-                    <div class="editor-actions">
+                    @if (_previewLogoUrl is not null && _archivoLogo is not null)
+                    {
+                        <div class="d-flex flex-wrap align-items-center gap-3 p-3 mt-3 rounded-3 border bg-light">
+                            <div class="bg-white border rounded-2 p-2 d-flex align-items-center justify-content-center" style="min-width: 88px; min-height: 72px;">
+                                <img src="@_previewLogoUrl" alt="Vista previa del logo seleccionado" style="max-height: 80px; max-width: 220px; width: auto; height: auto; object-fit: contain; display: block;" />
+                            </div>
+                            <div class="min-w-0 flex-grow-1">
+                                <div class="small text-primary fw-semibold">Vista previa (sin guardar todavía)</div>
+                                <div class="fw-semibold text-truncate">@_archivoLogo.Name</div>
+                                <small class="text-muted">@((_archivoLogo.Size / 1024d).ToString("0.#", CultureInfo.InvariantCulture)) KB</small>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="LimpiarSeleccionLogo">
+                                <i class="bi bi-x-lg me-1" aria-hidden="true"></i>Quitar selección
+                            </button>
+                        </div>
+                    }
+                    <div class="editor-actions" style="padding-right: 95px;">
                         @if (identidad.Logo is not null)
                         {
                             <button type="button" class="profile-button button-danger" @onclick="ConfirmarQuitarLogoAsync">
@@ -262,6 +278,8 @@
 
     private IdentidadDocumento? _identidadDocumentos;
     private IBrowserFile? _archivoLogo;
+    private byte[]? _bytesLogoSeleccionado;
+    private string? _previewLogoUrl;
     private int _selectorLogo;
     private bool _guardandoLogo, _quitandoLogo, _cargandoIdentidad;
     private bool LogoOcupado => _guardandoLogo || _quitandoLogo;
@@ -318,9 +336,16 @@
         if (_cargandoIdentidad || LogoOcupado)
             return;
 
-        _archivoLogo = null;
-        _selectorLogo++;
+        LimpiarSeleccionLogo();
         await CargarIdentidadAsync();
+    }
+
+    private void LimpiarSeleccionLogo()
+    {
+        _archivoLogo = null;
+        _bytesLogoSeleccionado = null;
+        _previewLogoUrl = null;
+        _selectorLogo++;
     }
 
     private async Task CargarIdentidadAsync()
@@ -341,16 +366,32 @@
         }
     }
 
-    private void SeleccionarLogo(InputFileChangeEventArgs args)
+    private async Task SeleccionarLogo(InputFileChangeEventArgs args)
     {
         _mensaje = null;
-        if (args.File.Size is 0 or > IdentidadDocumentosService.MaxLogo)
+        var archivo = args.File;
+        if (archivo.Size is 0 or > IdentidadDocumentosService.MaxLogo)
         {
-            _archivoLogo = null;
+            LimpiarSeleccionLogo();
             MostrarError("Selecciona una imagen PNG, WebP o JPG de hasta 2 MB.");
             return;
         }
-        _archivoLogo = args.File;
+        try
+        {
+            using var entrada = archivo.OpenReadStream(IdentidadDocumentosService.MaxLogo);
+            var bytes = new byte[(int)archivo.Size];
+            await entrada.ReadExactlyAsync(bytes);
+            var mime = string.IsNullOrWhiteSpace(archivo.ContentType) ? "image/png" : archivo.ContentType;
+            _archivoLogo = archivo;
+            _bytesLogoSeleccionado = bytes;
+            _previewLogoUrl = $"data:{mime};base64,{Convert.ToBase64String(bytes)}";
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException)
+        {
+            Logger.LogWarning(ex, "No se pudo previsualizar el logo seleccionado.");
+            LimpiarSeleccionLogo();
+            MostrarError("No se pudo leer la imagen seleccionada. Intenta con otro archivo.");
+        }
     }
 
     private async Task GuardarLogoAsync()
@@ -361,13 +402,21 @@
         _guardandoLogo = true;
         try
         {
-            using var entrada = archivo.OpenReadStream(IdentidadDocumentosService.MaxLogo);
-            var bytes = new byte[(int)archivo.Size];
-            await entrada.ReadExactlyAsync(bytes);
+            byte[] bytes;
+            if (_bytesLogoSeleccionado is { Length: > 0 } cached)
+            {
+                bytes = cached;
+            }
+            else
+            {
+                using var entrada = archivo.OpenReadStream(IdentidadDocumentosService.MaxLogo);
+                bytes = new byte[(int)archivo.Size];
+                await entrada.ReadExactlyAsync(bytes);
+            }
             await IdentidadDocumentos.GuardarLogoAsync(identidad.IdEmpresa, bytes);
             await CargarIdentidadAsync();
             _error = false;
-            _mensaje = "Logo guardado para los documentos de tu empresa.";
+            _mensaje = "Logo guardado para los documentos y correos de tu empresa.";
         }
         catch (InvalidDataException ex)
         {
@@ -380,8 +429,7 @@
         }
         finally
         {
-            _archivoLogo = null;
-            _selectorLogo++;
+            LimpiarSeleccionLogo();
             _guardandoLogo = false;
         }
     }
@@ -402,8 +450,7 @@
 
             await IdentidadDocumentos.QuitarLogoAsync(identidad.IdEmpresa);
             _identidadDocumentos = new() { IdEmpresa = identidad.IdEmpresa, Nombre = identidad.Nombre };
-            _archivoLogo = null;
-            _selectorLogo++;
+            LimpiarSeleccionLogo();
             _error = false;
             _mensaje = "Logo retirado de los documentos de tu empresa.";
         }

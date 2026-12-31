@@ -99,6 +99,7 @@ internal static class CitaCorreoAutomatico
         public string Paciente { get; set; } = "";
         public string Empresa { get; set; } = "";
         public string Sucursal { get; set; } = "";
+        public byte[]? Logo { get; set; }
     }
 
     private static string CitaVigenteSql => $"""
@@ -141,7 +142,8 @@ internal static class CitaCorreoAutomatico
                 var d=await db.QueryFirstOrDefaultAsync<Destino>($"""
                     SELECT RTRIM(ISNULL(t.pa_email,'')) Correo,
                            LTRIM(RTRIM(ISNULL(t.pa_nombres,'')+' '+ISNULL(t.pa_apellidos,''))) Tutor,
-                           RTRIM(p.mas_nombre) Paciente,RTRIM(e.nombre) Empresa,RTRIM(l.loc_descripcion) Sucursal
+                           RTRIM(p.mas_nombre) Paciente,RTRIM(e.nombre) Empresa,RTRIM(l.loc_descripcion) Sucursal,
+                           e.LogoDocumentos Logo
                     FROM dbo.vt_cita_correo q JOIN dbo.vt_citas c ON {CitaParaEnviarSql}
                     JOIN dbo.EMPRESA e ON e.idEmpresa=q.idEmpresa AND e.estado=1
                     JOIN dbo.vt_localidades l ON l.loc_id=q.idLocalidad AND l.idEmpresa=q.idEmpresa AND l.idSucursal=q.idSucursal AND ISNULL(l.loc_estado,'A')='A'
@@ -155,27 +157,38 @@ internal static class CitaCorreoAutomatico
                 else if (!MailAddress.TryCreate(d.Correo,out var direccion)) estado="Sin destinatario";
                 else
                 {
-                    string tutor=WebUtility.HtmlEncode(d.Tutor), mascota=WebUtility.HtmlEncode(d.Paciente),
-                        empresa=WebUtility.HtmlEncode(d.Empresa), sede=WebUtility.HtmlEncode(d.Sucursal);
-                    string fecha=p.FechaCita.ToString("dddd, dd 'de' MMMM 'de' yyyy",CultureInfo.GetCultureInfo("es-EC"));
-                    string hora=p.FechaCita.ToString("HH:mm");
-                    var (asunto,titulo,texto,cierre)=p.Tipo switch
+                    string tutor = WebUtility.HtmlEncode(d.Tutor), mascota = WebUtility.HtmlEncode(d.Paciente);
+                    string fecha = p.FechaCita.ToString("dddd, dd 'de' MMMM 'de' yyyy", CultureInfo.GetCultureInfo("es-EC"));
+                    string hora = p.FechaCita.ToString("HH:mm");
+                    var (asunto, badge, badgeFondo, badgeTexto, titulo, texto, cierre) = p.Tipo switch
                     {
-                        "Cancelacion" => ("Cita veterinaria cancelada","Tu cita ha sido cancelada","Te informamos que se canceló la cita","Si deseas agendar otra cita, comunícate con tu veterinaria."),
-                        "Confirmacion" => ("Cita veterinaria agendada","Tu cita ha sido agendada","Hemos registrado una cita","Si necesitas cambiar la cita, comunícate con tu veterinaria."),
-                        _ => ("Recordatorio de tu cita veterinaria","Te recordamos tu próxima cita","Te esperamos en la cita programada","Si necesitas cambiar la cita, comunícate con tu veterinaria.")
+                        "Cancelacion" => ("Cita veterinaria cancelada", "CITA CANCELADA", "#fee2e2", "#b91c1c", "Tu cita ha sido cancelada", "Te informamos que se canceló la cita", "Si deseas agendar una nueva fecha, comunícate con tu veterinaria."),
+                        "Confirmacion" => ("Cita veterinaria agendada", "CITA AGENDADA", "#dcfce7", "#15803d", "Tu cita ha sido agendada", "Hemos registrado una cita", "Si necesitas cambiar el horario, comunícate con tu veterinaria."),
+                        _ => ("Recordatorio de tu cita veterinaria", "RECORDATORIO DE CITA", "#e0f2fe", "#0369a1", "Te recordamos tu próxima cita", "Te esperamos en la cita programada", "Si necesitas cambiar el horario, comunícate con tu veterinaria.")
                     };
-                    var html=$"""
-                        <div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#18354f">
-                          <div style="background:#07568c;color:#fff;padding:22px;border-radius:12px 12px 0 0"><strong>{empresa}</strong><h2 style="margin:10px 0 0">{titulo}</h2></div>
-                          <div style="border:1px solid #dce8ef;padding:24px;border-radius:0 0 12px 12px">
-                            <p>Hola {tutor},</p><p>{texto} para <strong>{mascota}</strong>.</p>
-                            <p><strong>Fecha:</strong> {fecha}<br><strong>Hora:</strong> {hora} (Ecuador)<br><strong>Sucursal:</strong> {sede}</p>
-                            <p>{cierre}</p><p>Gracias por confiar en nosotros.</p>
-                          </div>
-                        </div>
+                    var detalles = PlantillaCorreoEmpresarial.TarjetaDetalles(
+                        ("Mascota", d.Paciente),
+                        ("Fecha", fecha),
+                        ("Hora", $"{hora} (Ecuador)"),
+                        ("Sucursal", d.Sucursal));
+                    var cuerpoHtml = $"""
+                        <p style="margin:0 0 12px;">Hola <strong>{tutor}</strong>,</p>
+                        <p style="margin:0 0 4px;">{texto} para <strong>{mascota}</strong>.</p>
+                        {detalles}
+                        <p style="margin:0 0 10px;">{cierre}</p>
+                        <p style="margin:0;">Gracias por confiar en nosotros.</p>
                         """;
-                    await correo.EnviarAsync(direccion.Address,asunto,html,ct);
+                    var html = PlantillaCorreoEmpresarial.Construir(
+                        d.Empresa,
+                        string.IsNullOrWhiteSpace(d.Sucursal) ? "Atención veterinaria" : $"Sucursal {d.Sucursal}",
+                        badge,
+                        titulo,
+                        cuerpoHtml,
+                        "Este es un mensaje automático de tu veterinaria. Por favor no respondas a este correo si no es necesario.",
+                        tieneLogo: d.Logo is { Length: > 0 },
+                        colorBadgeFondo: badgeFondo,
+                        colorBadgeTexto: badgeTexto);
+                    await correo.EnviarAsync(direccion.Address, asunto, html, ct, logoInline: d.Logo);
                     estado="Enviado";
                 }
             }

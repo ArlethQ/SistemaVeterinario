@@ -10,6 +10,7 @@
 @inject NavigationManager Navigation
 @inject SweetAlertService AlertService
 @inject IJSRuntime JS
+@inject HosvetKardex.Web.Services.IdentidadDocumentosService IdentidadDocumentos
 
 <PageTitle>Roles de Pago | e-ForVets</PageTitle>
 
@@ -411,6 +412,6 @@
 
     private async Task ImprimirComprobanteAsync()
     {
-        await JS.InvokeVoidAsync("window.print");
+        await IdentidadDocumentos.ImprimirPaginaAsync(JS);
     }
 }

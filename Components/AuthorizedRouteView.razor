@@ -6,6 +6,8 @@
 @inject DemoAislamiento AislamientoDemo
 @inject IAuthService AuthService
 @inject SuscripcionesService Suscripciones
+@inject ILicenciaEmpresaService Licencias
+@inject LicenciaEmpresaHub LicenciaHub
 @inject NavigationManager Navigation
 @inject ILogger<AuthorizedRouteView> Logger
 @inject IJSRuntime JS
@@ -31,14 +33,18 @@ else
 {
     <CascadingValue Value="_permisos">
         <LayoutView Layout="@(Session.EsSuperadministrador && Session.Localidad == 0 ? typeof(Layout.SuperadministracionLayout) : typeof(Layout.MainLayout))">
-            <AvisoClinico Tipo="restringido" Icono="@(_errorPermisos ? "bi-exclamation-triangle" : "bi-shield-lock")"
-                          Etiqueta="Control de acceso" Centrado="true"
-                          Titulo="@(_errorPermisos ? "No se pudo verificar el acceso" : "Acceso restringido")"
-                          Mensaje="@(_errorPermisos ? "No se pudieron verificar tus permisos. Intenta nuevamente." : "No tienes permiso para acceder a este módulo. Si necesitas utilizarlo, solicita el acceso al administrador de tu empresa.")">
+            <AvisoClinico Tipo="restringido" Icono="@(_errorPermisos ? "bi-exclamation-triangle" : _bloqueoPorLicencia ? "bi-credit-card-2-front" : "bi-shield-lock")"
+                          Etiqueta="@(_bloqueoPorLicencia ? "Licencia y plan" : "Control de acceso")" Centrado="true"
+                          Titulo="@(_errorPermisos ? "No se pudo verificar el acceso" : _tituloBloqueo)"
+                          Mensaje="@(_errorPermisos ? "No se pudieron verificar tus permisos. Intenta nuevamente." : _mensajeBloqueo)">
                 <Acciones>
                     @if (_errorPermisos)
                     {
                         <button class="btn btn-primary" type="button" @onclick="VerificarRutaAsync"><i class="bi bi-arrow-clockwise me-1"></i> Reintentar</button>
+                    }
+                    else if (_bloqueoPorLicencia && !Session.EsSuperadministrador)
+                    {
+                        <a class="btn btn-primary" href="/suscripciones"><i class="bi bi-credit-card me-1"></i> Ver mi plan</a>
                     }
                     <a class="btn btn-outline-secondary" href="@(Session.EsSuperadministrador && Session.Localidad == 0 ? "/superadministracion" : "/dashboard")">
                         <i class="bi bi-arrow-left me-1"></i> Ir al inicio
@@ -60,8 +66,26 @@ else
     private bool _autenticado;
     private string? _rutaTutorial;
     private bool _errorPermisos;
+    private bool _bloqueoPorLicencia;
+    private string _tituloBloqueo = "Acceso restringido";
+    private string _mensajeBloqueo = "No tienes permiso para acceder a este módulo. Si necesitas utilizarlo, solicita el acceso al administrador de tu empresa.";
     private PermisosNavegacion _permisos = new(0, []);
     private DotNetObjectReference<AuthorizedRouteView>? _referenciaSesion;
+
+    protected override void OnInitialized()
+    {
+        LicenciaHub.OnCambio += ManejarCambioLicencia;
+    }
+
+    private void ManejarCambioLicencia(int idEmpresa)
+    {
+        if (Session.EmpresaId is not int empActual || empActual != idEmpresa) return;
+        _ = InvokeAsync(async () =>
+        {
+            await VerificarRutaAsync();
+            StateHasChanged();
+        });
+    }
 
     protected override Task OnParametersSetAsync() =>
         _navegadorDisponible || EsPaginaPublica(RouteData.PageType) ? VerificarRutaAsync() : Task.CompletedTask;
@@ -148,13 +172,40 @@ else
 
         var permisos = new PermisosNavegacion(0, []);
         var errorPermisos = false;
+        var bloqueoPorLicencia = false;
+        var tituloBloqueo = "Acceso restringido";
+        var mensajeBloqueo = "No tienes permiso para acceder a este módulo. Si necesitas utilizarlo, solicita el acceso al administrador de tu empresa.";
         if (!esPublica && autenticado)
         {
             try
             {
                 permisos = await AuthService.ObtenerPermisosNavegacionAsync(ruta);
-                if (!EsPaginaDeSuperadministracion(destino.PageType) && await Suscripciones.ActualAsync(Session) is { } suscripcion)
-                    permisos = permisos.ConSuscripcion(suscripcion);
+                if (!EsPaginaDeSuperadministracion(destino.PageType) && Session.EmpresaId is int empId && empId > 0)
+                {
+                    var licencia = await Licencias.ObtenerEfectivaAsync(empId);
+                    permisos = permisos.ConLicencia(licencia);
+                    if (!permisos.PermitePorLicencia(ruta))
+                    {
+                        bloqueoPorLicencia = true;
+                        if (licencia.EstaSuspendida)
+                        {
+                            tituloBloqueo = "Acceso suspendido";
+                            mensajeBloqueo = string.IsNullOrWhiteSpace(licencia.MotivoBloqueo)
+                                ? "El acceso de tu empresa se encuentra suspendido temporalmente. Comunícate con soporte para regularizarlo."
+                                : licencia.MotivoBloqueo;
+                        }
+                        else if (licencia.EstaVencida)
+                        {
+                            tituloBloqueo = "Suscripción vencida";
+                            mensajeBloqueo = "La suscripción de tu empresa está vencida o pendiente de activación. Renueva tu plan o contacta a soporte para recuperar el acceso a este módulo.";
+                        }
+                        else
+                        {
+                            tituloBloqueo = "Módulo no habilitado en tu plan";
+                            mensajeBloqueo = "Este módulo no está activo en la suscripción actual de tu empresa. Revisa tu plan o solicita su activación a soporte.";
+                        }
+                    }
+                }
             }
             catch (Exception ex)
             {
@@ -168,6 +219,9 @@ else
         _autenticado = autenticado;
         _permisos = permisos;
         _errorPermisos = errorPermisos;
+        _bloqueoPorLicencia = bloqueoPorLicencia;
+        _tituloBloqueo = tituloBloqueo;
+        _mensajeBloqueo = mensajeBloqueo;
         _rutaVisible = esPublica || (permisos.Permite(ruta) && CumpleRolesDePagina(destino.PageType))
             ? destino
             : null;
@@ -183,7 +237,11 @@ else
         Navigation.NavigateTo("/login", replace: true);
     }
 
-    public void Dispose() => _referenciaSesion?.Dispose();
+    public void Dispose()
+    {
+        LicenciaHub.OnCambio -= ManejarCambioLicencia;
+        _referenciaSesion?.Dispose();
+    }
 
     // La sesión del navegador se restaura en el circuito interactivo.
     private bool CumpleRolesDePagina(Type pageType)

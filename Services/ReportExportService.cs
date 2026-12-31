@@ -166,11 +166,14 @@ public class ReportExportService : IReportExportService
         columna.Item().PaddingBottom(5).Row(fila =>
         {
             if (mostrarLogo && identidad.Logo is { } logo)
-                fila.ConstantItem(64).PaddingRight(8).Height(30).Image(logo).FitArea();
+                fila.ConstantItem(74).PaddingRight(10).Height(36).Image(logo).FitArea();
 
-            fila.RelativeItem().AlignMiddle().Text(identidad.Nombre).Bold().FontSize(11).FontColor(Colors.Blue.Darken3);
+            fila.RelativeItem().AlignMiddle().Text(identidad.Nombre).Bold().FontSize(12).FontColor(Colors.Blue.Darken3);
         });
     }
+
+    private static string MarcaPie(IdentidadDocumento identidad) =>
+        string.IsNullOrWhiteSpace(identidad.Nombre) ? "Sistema Veterinario" : identidad.Nombre.Trim();
 
     public byte[] GenerarCodigoQrPng(string texto)
     {
@@ -271,7 +274,7 @@ public class ReportExportService : IReportExportService
                     }
                 }
             });
-            page.Footer().AlignCenter().Text($"Generado por e-ForVets · {DateTime.Now:dd/MM/yyyy HH:mm}");
+            page.Footer().AlignCenter().Text($"Generado por {MarcaPie(identidad)} · {DateTime.Now:dd/MM/yyyy HH:mm}");
         })).GeneratePdf();
     }
 
@@ -368,7 +371,7 @@ public class ReportExportService : IReportExportService
                     }
                 }
             });
-            page.Footer().AlignCenter().Text($"Generado por e-ForVets · {DateTime.Now:dd/MM/yyyy HH:mm}");
+            page.Footer().AlignCenter().Text($"Generado por {MarcaPie(identidad)} · {DateTime.Now:dd/MM/yyyy HH:mm}");
         })).GeneratePdf();
     }
 
@@ -441,7 +444,7 @@ public class ReportExportService : IReportExportService
                     }) table.Cell().BorderBottom(.5f).BorderColor(Colors.Grey.Lighten2).Padding(3).Text(valor ?? string.Empty);
                 }
             });
-            page.Footer().AlignCenter().Text($"Generado por e-ForVets · {DateTime.Now:dd/MM/yyyy HH:mm}");
+            page.Footer().AlignCenter().Text($"Generado por {MarcaPie(identidad)} · {DateTime.Now:dd/MM/yyyy HH:mm}");
         })).GeneratePdf();
     }
 
@@ -493,7 +496,7 @@ public class ReportExportService : IReportExportService
                     }) table.Cell().BorderBottom(.5f).BorderColor(Colors.Grey.Lighten2).Padding(3).Text(valor ?? string.Empty);
                 }
             });
-            page.Footer().AlignCenter().Text($"Generado por e-ForVets · {DateTime.Now:dd/MM/yyyy HH:mm}");
+            page.Footer().AlignCenter().Text($"Generado por {MarcaPie(identidad)} · {DateTime.Now:dd/MM/yyyy HH:mm}");
         })).GeneratePdf();
     }
 
@@ -542,7 +545,7 @@ public class ReportExportService : IReportExportService
                         table.Cell().BorderBottom(.5f).BorderColor(Colors.Grey.Lighten2).Padding(4).Text(valor ?? string.Empty);
                 }
             });
-            page.Footer().AlignCenter().Text($"Generado por e-ForVets · {DateTime.Now:dd/MM/yyyy HH:mm}");
+            page.Footer().AlignCenter().Text($"Generado por {MarcaPie(identidad)} · {DateTime.Now:dd/MM/yyyy HH:mm}");
         })).GeneratePdf();
     }
 
@@ -712,7 +715,7 @@ public class ReportExportService : IReportExportService
 
                 page.Footer().AlignCenter().Text(x =>
                 {
-                    x.Span("e-ForVets Kardex — Página ");
+                    x.Span($"{MarcaPie(identidad)} Kardex — Página ");
                     x.CurrentPageNumber();
                     x.Span(" de ");
                     x.TotalPages();
@@ -1012,7 +1015,7 @@ public class ReportExportService : IReportExportService
 
                 page.Footer().AlignCenter().Text(x =>
                 {
-                    x.Span("e-ForVets Signos Vitales — Página ");
+                    x.Span($"{MarcaPie(identidad)} Signos Vitales — Página ");
                     x.CurrentPageNumber();
                     x.Span(" de ");
                     x.TotalPages();
@@ -1025,11 +1028,12 @@ public class ReportExportService : IReportExportService
 
     public async Task<byte[]> GenerarSignosVitalesExcel(PacienteHeaderDto paciente, FormularioSignosEnfermeriaDto form)
     {
+        var identidad = await _identidad.ObtenerAsync();
         var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl) });
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add($"Signos Hoja {form.NumFormulario}");
 
-        ws.Cell(1, 1).Value = $"e-ForVets - SIGNOS VITALES, BALANCE HÍDRICO Y MEDICIONES (HOJA #{form.NumFormulario})";
+        ws.Cell(1, 1).Value = $"{MarcaPie(identidad)} - SIGNOS VITALES, BALANCE HÍDRICO Y MEDICIONES (HOJA #{form.NumFormulario})";
         ws.Range(1, 1, 1, 19).Merge().Style.Font.SetBold(true).Fill.SetBackgroundColor(XLColor.FromHtml("#1E3A8A")).Font.SetFontColor(XLColor.White);
         ws.Cell(2, 1).Value = $"Orden: {Numero("ORDEN", paciente.OrdenAtencionId)} | NHCL: {Numero("NHCL", paciente.Nhcl)} | Paciente: {paciente.PacienteNombre} | Cliente: {paciente.ClienteNombre}";
         ws.Range(2, 1, 2, 19).Merge().Style.Font.SetBold(true).Fill.SetBackgroundColor(XLColor.FromHtml("#DBEAFE"));
@@ -1311,7 +1315,7 @@ public class ReportExportService : IReportExportService
 
                 page.Footer().AlignCenter().Text(x =>
                 {
-                    x.Span("e-ForVets Ficha de Hospitalización — Página ");
+                    x.Span($"{MarcaPie(identidad)} Ficha de Hospitalización — Página ");
                     x.CurrentPageNumber();
                     x.Span(" de ");
                     x.TotalPages();
@@ -1328,13 +1332,14 @@ public class ReportExportService : IReportExportService
         List<ViaAdministracionDto> vias,
         List<RitmoHorarioDto> ritmos)
     {
+        var identidad = await _identidad.ObtenerAsync();
         var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl), ("ORDEN", (int?)sheet.IdOrden), ("NHCL", (int?)sheet.Nhcl) });
         var horas = Matriz24HorasBaseDto.HorasOrden;
         int ultimaColumna = 5 + horas.Length;
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add($"Ficha Hoja {sheet.Hoja}");
 
-        ws.Cell(1, 1).Value = $"e-ForVets - FICHA DE HOSPITALIZACIÓN (Hoja #{sheet.Hoja} - Fecha: {sheet.Fecha:yyyy-MM-dd})";
+        ws.Cell(1, 1).Value = $"{MarcaPie(identidad)} - FICHA DE HOSPITALIZACIÓN (Hoja #{sheet.Hoja} - Fecha: {sheet.Fecha:yyyy-MM-dd})";
         ws.Range(1, 1, 1, ultimaColumna).Merge().Style.Font.SetBold(true).Fill.SetBackgroundColor(XLColor.FromHtml("#1E3A8A")).Font.SetFontColor(XLColor.White);
         ws.Cell(2, 1).Value = $"Orden: {Numero("ORDEN", sheet.IdOrden)} | NHCL: {Numero("NHCL", sheet.Nhcl)} | Paciente: {paciente.PacienteNombre} | Peso: {sheet.Peso ?? 0:N2} kg | Médico: {sheet.MedicoResponsable}";
         ws.Range(2, 1, 2, ultimaColumna).Merge().Style.Font.SetBold(true).Fill.SetBackgroundColor(XLColor.FromHtml("#DBEAFE"));
@@ -1511,7 +1516,7 @@ public class ReportExportService : IReportExportService
 
                 page.Footer().AlignCenter().Text(x =>
                 {
-                    x.Span("e-ForVets Monitoreo Hospitalario 24h — Página ");
+                    x.Span($"{MarcaPie(identidad)} Monitoreo Hospitalario 24h — Página ");
                     x.CurrentPageNumber();
                     x.Span(" de ");
                     x.TotalPages();
@@ -1524,11 +1529,12 @@ public class ReportExportService : IReportExportService
 
     public async Task<byte[]> GenerarMonitoreoHospitalarioExcel(PacienteHeaderDto paciente, MonitoreoHospitalarioSheetDto sheet)
     {
+        var identidad = await _identidad.ObtenerAsync();
         var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl), ("ORDEN", (int?)sheet.IdOrden), ("NHCL", (int?)sheet.Nhcl) });
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add($"Monitoreo Hoja {sheet.Hoja}");
 
-        ws.Cell(1, 1).Value = $"e-ForVets - MONITOREO PACIENTE HOSPITALIZADO 24H (Hoja #{sheet.Hoja} - Fecha: {sheet.Fecha:yyyy-MM-dd})";
+        ws.Cell(1, 1).Value = $"{MarcaPie(identidad)} - MONITOREO PACIENTE HOSPITALIZADO 24H (Hoja #{sheet.Hoja} - Fecha: {sheet.Fecha:yyyy-MM-dd})";
         ws.Range(1, 1, 1, 26).Merge().Style.Font.SetBold(true).Fill.SetBackgroundColor(XLColor.FromHtml("#1E3A8A")).Font.SetFontColor(XLColor.White);
         ws.Cell(2, 1).Value = $"Orden: {Numero("ORDEN", sheet.IdOrden)} | NHCL: {Numero("NHCL", sheet.Nhcl)} | Paciente: {paciente.PacienteNombre} | Médico: {sheet.MedicoResponsable}";
         ws.Range(2, 1, 2, 26).Merge().Style.Font.SetBold(true).Fill.SetBackgroundColor(XLColor.FromHtml("#DBEAFE"));
@@ -1650,7 +1656,7 @@ public class ReportExportService : IReportExportService
                     col.Item().PaddingTop(14).Text($"Anestesiólogo / Responsable: {pre.Firma}").Bold();
                 });
 
-                page.Footer().AlignCenter().Text("e-ForVets — Evaluación Pre-Anestésica");
+                page.Footer().AlignCenter().Text($"{MarcaPie(identidad)} — Evaluación Pre-Anestésica");
             });
         }).GeneratePdf();
     }
@@ -1737,18 +1743,19 @@ public class ReportExportService : IReportExportService
                     col.Item().PaddingTop(4).Text($"Observaciones / Incidentes Intraoperatorios: {hoja.Comentarios} | Anestesiólogo: {hoja.Firma}");
                 });
 
-                page.Footer().AlignCenter().Text("e-ForVets — Hoja de Anestesia Intraoperatoria");
+                page.Footer().AlignCenter().Text($"{MarcaPie(identidad)} — Hoja de Anestesia Intraoperatoria");
             });
         }).GeneratePdf();
     }
 
     public async Task<byte[]> GenerarHojaAnestesiaExcel(PacienteHeaderDto paciente, HojaAnestesiaCompletaDto hoja)
     {
+        var identidad = await _identidad.ObtenerAsync();
         var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)paciente.OrdenAtencionId), ("NHCL", (int?)paciente.Nhcl), ("ORDEN", (int?)hoja.IdOrden), ("NHCL", (int?)hoja.Nhcl), ("ANESTESIA", (int?)hoja.IdRegistro) });
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("Hoja Anestesia");
 
-        ws.Cell(1, 1).Value = $"e-ForVets - HOJA DE ANESTESIA INTRAOPERATORIA (Orden #{Numero("ORDEN", hoja.IdOrden)} - {hoja.Fecha:yyyy-MM-dd})";
+        ws.Cell(1, 1).Value = $"{MarcaPie(identidad)} - HOJA DE ANESTESIA INTRAOPERATORIA (Orden #{Numero("ORDEN", hoja.IdOrden)} - {hoja.Fecha:yyyy-MM-dd})";
         ws.Range(1, 1, 1, 17).Merge().Style.Font.SetBold(true).Fill.SetBackgroundColor(XLColor.FromHtml("#1E3A8A")).Font.SetFontColor(XLColor.White);
         ws.Cell(2, 1).Value = $"Paciente: {paciente.PacienteNombre} | ASA: {hoja.Asa} | Inicio: {hoja.HoraInicio} | Fin: {hoja.HoraFin} | Balance: {hoja.BalanceTotal:N0} ml";
         ws.Range(2, 1, 2, 17).Merge().Style.Font.SetBold(true).Fill.SetBackgroundColor(XLColor.FromHtml("#DBEAFE"));
@@ -1893,7 +1900,7 @@ public class ReportExportService : IReportExportService
                     });
                 });
 
-                page.Footer().AlignCenter().Text("e-ForVets — Protocolo Operatorio");
+                page.Footer().AlignCenter().Text($"{MarcaPie(identidad)} — Protocolo Operatorio");
             });
         }).GeneratePdf();
     }
@@ -1997,7 +2004,7 @@ public class ReportExportService : IReportExportService
                     }
                 });
 
-                page.Footer().AlignCenter().Text("e-ForVets — Sala de Recuperación Post-Anestésica");
+                page.Footer().AlignCenter().Text($"{MarcaPie(identidad)} — Sala de Recuperación Post-Anestésica");
             });
         }).GeneratePdf();
     }
@@ -2627,7 +2634,7 @@ public class ReportExportService : IReportExportService
                 {
                     c.Item().Text("VALIDEZ CLÍNICA, SANITARIA Y LEGAL:").Bold().FontSize(6.8f).FontColor(azulPrimario);
                     c.Item().Text("Expediente clínico electrónico emitido en cumplimiento de las normas de control sanitario veterinario en Ecuador (AGROCALIDAD) y trazabilidad médica. Documento válido para auditorías sanitarias, coberturas de seguros y peritajes.").FontSize(6.5f).FontColor(Colors.Grey.Darken1);
-                    c.Item().PaddingTop(2).Text($"VERIFICACIÓN: ORDEN #{Numero("ORDEN", ficha.MedOrden)} | NHCL #{Numero("NHCL", ficha.MedNhcl)} | e-ForVets").Bold().FontSize(6.2f).FontColor(Colors.Grey.Darken2);
+                    c.Item().PaddingTop(2).Text($"VERIFICACIÓN: ORDEN #{Numero("ORDEN", ficha.MedOrden)} | NHCL #{Numero("NHCL", ficha.MedNhcl)} | {MarcaPie(identidad)}").Bold().FontSize(6.2f).FontColor(Colors.Grey.Darken2);
                 });
 
                 r.ConstantItem(25);
@@ -2647,7 +2654,7 @@ public class ReportExportService : IReportExportService
 
         page.Footer().BorderTop(0.5f).BorderColor(grisBorde).PaddingTop(3).Row(r =>
         {
-            r.RelativeItem().Text($"e-ForVets · Historia Clínica Veterinaria | Orden #{Numero("ORDEN", ficha.MedOrden)} | NHCL #{Numero("NHCL", paciente.Nhcl)} | Emitido: {DateTime.Now:dd/MM/yyyy HH:mm}")
+            r.RelativeItem().Text($"{MarcaPie(identidad)} · Historia Clínica Veterinaria | Orden #{Numero("ORDEN", ficha.MedOrden)} | NHCL #{Numero("NHCL", paciente.Nhcl)} | Emitido: {DateTime.Now:dd/MM/yyyy HH:mm}")
                 .FontSize(6.8f).FontColor(Colors.Grey.Darken1);
             r.AutoItem().AlignRight().Text(t =>
             {
@@ -2833,7 +2840,7 @@ public class ReportExportService : IReportExportService
 
                 page.Footer().Row(f =>
                 {
-                    f.RelativeItem().Text($"e-ForVets · {tituloDocumento} · Paciente #{Numero("NHCL", paciente.Nhcl)}").FontSize(7.5f).FontColor(Colors.Grey.Darken1);
+                    f.RelativeItem().Text($"{MarcaPie(identidad)} · {tituloDocumento} · Paciente #{Numero("NHCL", paciente.Nhcl)}").FontSize(7.5f).FontColor(Colors.Grey.Darken1);
                     f.AutoItem().Text(t =>
                     {
                         t.DefaultTextStyle(s => s.FontSize(7.5f).FontColor(Colors.Grey.Darken1));
@@ -2984,7 +2991,7 @@ public class ReportExportService : IReportExportService
                     }
                 });
 
-                page.Footer().AlignCenter().Text("e-ForVets — Registro de Evoluciones Médicas");
+                page.Footer().AlignCenter().Text($"{MarcaPie(identidad)} — Registro de Evoluciones Médicas");
             });
         }).GeneratePdf();
     }
@@ -3041,7 +3048,7 @@ public class ReportExportService : IReportExportService
                     AddBlock("5. ESQUEMA DE MEDICACIÓN EN CASA", alta.Medicacion);
                 });
 
-                page.Footer().AlignCenter().Text($"Médico responsable del alta: {paciente.MedicoResponsable} — e-ForVets");
+                page.Footer().AlignCenter().Text($"Médico responsable del alta: {paciente.MedicoResponsable} — {MarcaPie(identidad)}");
             });
         }).GeneratePdf();
     }
@@ -3328,7 +3335,7 @@ public class ReportExportService : IReportExportService
                     });
                 });
 
-                page.Footer().AlignCenter().Text($"Validado por: {informe.NombreUsuario} — e-ForVets");
+                page.Footer().AlignCenter().Text($"Validado por: {informe.NombreUsuario} — {MarcaPie(identidad)}");
             });
         }).GeneratePdf();
     }
@@ -3338,11 +3345,12 @@ public class ReportExportService : IReportExportService
     // ========================================================================
     public async Task<byte[]> GenerarBandejaLaboratorioExcel(List<BandejaTrabajoDiagnosticoDto> bandeja, DateTime desde, DateTime hasta, int? idOrden = null)
     {
+        var identidad = await _identidad.ObtenerAsync();
         var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", idOrden) }.Concat(bandeja.SelectMany(x => new (string, int?)[] { ("ORDEN", (int?)x.IdOrden), ("NHCL", (int?)x.Nhcl), (x.AreaOrigen == "LAB" ? "LABORATORIO" : "IMAGENOLOGIA", (int?)x.Secuencial) })));
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add("Bandeja Diagnóstica");
 
-        ws.Cell(1, 1).Value = idOrden is int orden ? $"e-ForVets - BANDEJA DIAGNÓSTICA (Orden #{Numero("ORDEN", orden)})" : $"e-ForVets - BANDEJA CENTRAL DE LABORATORIO E IMAGENOLOGÍA ({desde:yyyy-MM-dd} al {hasta:yyyy-MM-dd})";
+        ws.Cell(1, 1).Value = idOrden is int orden ? $"{MarcaPie(identidad)} - BANDEJA DIAGNÓSTICA (Orden #{Numero("ORDEN", orden)})" : $"{MarcaPie(identidad)} - BANDEJA CENTRAL DE LABORATORIO E IMAGENOLOGÍA ({desde:yyyy-MM-dd} al {hasta:yyyy-MM-dd})";
         ws.Range(1, 1, 1, 10).Merge().Style.Font.SetBold(true).Fill.SetBackgroundColor(XLColor.FromHtml("#1E3A8A")).Font.SetFontColor(XLColor.White);
 
         string[] headers = ["Sec", "Área", "Fecha", "Orden", "NHCL", "Paciente", "Propietario", "Examen / Estudio", "Prioridad", "Estado", "Médico Solicitante", "Observaciones"];
@@ -3471,19 +3479,20 @@ public class ReportExportService : IReportExportService
                     });
                 });
 
-                page.Footer().AlignCenter().Text($"e-ForVets — Documento de pre-facturación ({proforma.NumeroFacturaBc})");
+                page.Footer().AlignCenter().Text($"{MarcaPie(identidad)} — Documento de pre-facturación ({proforma.NumeroFacturaBc})");
             });
         }).GeneratePdf();
     }
 
     public async Task<byte[]> GenerarProformaConsolidadaExcel(OrdenProformaResumenDto proforma)
     {
+        var identidad = await _identidad.ObtenerAsync();
         var CodigoVisible = await _folios.CodigosProductosAsync(proforma.Items.Select(x => x.CodigoItemBc));
         var Numero = await ResolverFoliosAsync(new (string, int?)[] { ("ORDEN", (int?)proforma.IdOrden), ("NHCL", (int?)proforma.Nhcl) });
         using var wb = new XLWorkbook();
         var ws = wb.Worksheets.Add($"Proforma_{Numero("ORDEN", proforma.IdOrden)}");
 
-        ws.Cell(1, 1).Value = $"e-ForVets - PROFORMA CONSOLIDADA ({proforma.NumeroFacturaBc})";
+        ws.Cell(1, 1).Value = $"{MarcaPie(identidad)} - PROFORMA CONSOLIDADA ({proforma.NumeroFacturaBc})";
         ws.Range(1, 1, 1, 6).Merge().Style.Font.SetBold(true).Fill.SetBackgroundColor(XLColor.FromHtml("#1E3A8A")).Font.SetFontColor(XLColor.White);
 
         ws.Cell(2, 1).Value = $"Orden: #{Numero("ORDEN", proforma.IdOrden)} | NHCL: #{Numero("NHCL", proforma.Nhcl)} | Paciente: {proforma.MascotaNombre} | Cliente: {proforma.ClienteNombre} ({proforma.ClienteCedula})";
@@ -3579,7 +3588,7 @@ public class ReportExportService : IReportExportService
                     }
                 });
 
-                page.Footer().AlignCenter().Text("e-ForVets — Agenda médica institucional");
+                page.Footer().AlignCenter().Text($"{MarcaPie(identidad)} — Agenda médica institucional");
             });
         }).GeneratePdf();
     }
@@ -3627,7 +3636,7 @@ public class ReportExportService : IReportExportService
             });
             page.Footer().AlignCenter().Text(text =>
             {
-                text.Span("e-ForVets · Generado ");
+                text.Span($"{MarcaPie(identidad)} · Generado ");
                 text.Span(DateTime.Now.ToString("dd/MM/yyyy HH:mm"));
             });
         })).GeneratePdf();
@@ -3791,7 +3800,7 @@ public class ReportExportService : IReportExportService
 
                 page.Footer().Row(r =>
                 {
-                    r.RelativeItem().Text("Sistema de Gestión e-ForVets • Reporte Oficial de Gasometría").FontSize(7.5f).FontColor(Colors.Grey.Darken1);
+                    r.RelativeItem().Text($"{MarcaPie(identidad)} • Reporte Oficial de Gasometría").FontSize(7.5f).FontColor(Colors.Grey.Darken1);
                     r.RelativeItem().AlignRight().Text(t =>
                     {
                         t.Span("Página ");
@@ -3964,7 +3973,7 @@ public class ReportExportService : IReportExportService
 
                 page.Footer().Row(r =>
                 {
-                    r.RelativeItem().Text($"e-ForVets — Expediente Clínico Consolidado | NHCL: {Numero("NHCL", paciente.Nhcl)}").FontSize(7f).FontColor(Colors.Grey.Darken1);
+                    r.RelativeItem().Text($"{MarcaPie(identidad)} — Expediente Clínico Consolidado | NHCL: {Numero("NHCL", paciente.Nhcl)}").FontSize(7f).FontColor(Colors.Grey.Darken1);
                     r.RelativeItem().AlignRight().Text(t =>
                     {
                         t.DefaultTextStyle(s => s.FontSize(7f).FontColor(Colors.Grey.Darken1));
@@ -3999,11 +4008,11 @@ public class ReportExportService : IReportExportService
         return $"{d.Seconds}s";
     }
 
-    private static void ComponerFooterTiempos(PageDescriptor page)
+    private static void ComponerFooterTiempos(PageDescriptor page, IdentidadDocumento identidad)
     {
         page.Footer().Row(row =>
         {
-            row.RelativeItem().Text($"Generado por e-ForVets · {DateTime.Now:dd/MM/yyyy HH:mm}")
+            row.RelativeItem().Text($"Generado por {MarcaPie(identidad)} · {DateTime.Now:dd/MM/yyyy HH:mm}")
                 .FontSize(7.5f).FontColor(Colors.Grey.Darken1);
             row.RelativeItem().AlignRight().Text(t =>
             {
@@ -4145,7 +4154,7 @@ public class ReportExportService : IReportExportService
                 }
             });
 
-            ComponerFooterTiempos(page);
+            ComponerFooterTiempos(page, identidad);
         })).GeneratePdf();
     }
 
@@ -4234,7 +4243,7 @@ public class ReportExportService : IReportExportService
                 }
             });
 
-            ComponerFooterTiempos(page);
+            ComponerFooterTiempos(page, identidad);
         })).GeneratePdf();
     }
 
@@ -4314,7 +4323,7 @@ public class ReportExportService : IReportExportService
                 });
             });
 
-            ComponerFooterTiempos(page);
+            ComponerFooterTiempos(page, identidad);
         })).GeneratePdf();
     }
 
@@ -4490,7 +4499,7 @@ public class ReportExportService : IReportExportService
                 }
             });
 
-            ComponerFooterTiempos(page);
+            ComponerFooterTiempos(page, identidad);
         })).GeneratePdf();
     }
 
@@ -4620,7 +4629,7 @@ public class ReportExportService : IReportExportService
                 }
             });
 
-            ComponerFooterTiempos(page);
+            ComponerFooterTiempos(page, identidad);
         })).GeneratePdf();
     }
 
@@ -4745,7 +4754,7 @@ public class ReportExportService : IReportExportService
                 });
             });
 
-            ComponerFooterTiempos(page);
+            ComponerFooterTiempos(page, identidad);
         })).GeneratePdf();
     }
 

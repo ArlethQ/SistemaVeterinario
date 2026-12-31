@@ -56,7 +56,7 @@ internal sealed class EpicrisisPdf(EpicrisisResumenCompletoDto data, IdentidadDo
         page.DefaultTextStyle(x => x.FontFamily("Lato").FontSize(7.6f).FontColor(Tinta));
         page.Footer().PaddingTop(5).BorderTop(.5f).BorderColor(GrisBorde).PaddingTop(3).DefaultTextStyle(x => x.FontSize(6.6f).FontColor(Apagado)).Row(r =>
         {
-            r.RelativeItem().Text($"e-ForVets · {data.Titulo} · Emitido el {data.LeidoEl.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture)}");
+            r.RelativeItem().Text($"{(string.IsNullOrWhiteSpace(identidad.Nombre) ? "Epicrisis" : identidad.Nombre.Trim())} · {data.Titulo} · Emitido el {data.LeidoEl.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture)}");
             r.ConstantItem(90).AlignRight().Text(t => { t.Span("Página "); t.CurrentPageNumber(); t.Span(" de "); t.TotalPages(); });
         });
     }

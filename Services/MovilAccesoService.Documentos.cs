@@ -466,11 +466,14 @@ public sealed partial class MovilAccesoService
             string.IsNullOrWhiteSpace(alta.Value.Proxima) ? "" : $"Próxima cita:\n{alta.Value.Proxima}"
         }.Where(s => !string.IsNullOrWhiteSpace(s)));
 
+        var (nombreEmpresa, logoEmpresa) = await ObtenerIdentidadEmpresaMovilAsync(a.IdEmpresa);
         return ConstruirDocumentoQuestPdf(
             $"Plan de Alta Médica · Orden #{idOrden}",
             pac,
             DateTime.UtcNow.AddHours(-5).ToString("dd/MM/yyyy"),
-            cuerpo);
+            cuerpo,
+            nombreEmpresa,
+            logoEmpresa);
     }
 
     private async Task<IDocument> CrearDocumentoConsentimientoAsync(AlcanceMovil a, int nhcl, AutorizacionRow row)
@@ -481,7 +484,24 @@ public sealed partial class MovilAccesoService
         {
             texto = $"Yo, {pac?.ClienteNombre ?? "el responsable"} (C.I. {pac?.ClienteCedula ?? "S/N"}), autorizo al equipo veterinario a realizar el procedimiento '{row.Titulo}' para mi mascota {pac?.PacienteNombre ?? ""}.";
         }
-        return ConstruirDocumentoQuestPdf(row.Titulo, pac, row.Fecha, texto);
+        var (nombreEmpresa, logoEmpresa) = await ObtenerIdentidadEmpresaMovilAsync(a.IdEmpresa);
+        return ConstruirDocumentoQuestPdf(row.Titulo, pac, row.Fecha, texto, nombreEmpresa, logoEmpresa);
+    }
+
+    private async Task<(string Nombre, byte[]? Logo)> ObtenerIdentidadEmpresaMovilAsync(int idEmpresa)
+    {
+        var row = await db.QueryFirstOrDefaultAsync<(string Nombre, byte[]? Logo)>(
+            """
+            SELECT TOP (1)
+                COALESCE(NULLIF(LTRIM(RTRIM(nombre)), ''), NULLIF(LTRIM(RTRIM(NOMBREEMPRESA)), ''), 'Clínica Veterinaria') AS Nombre,
+                LogoDocumentos AS Logo
+            FROM dbo.EMPRESA WITH (NOLOCK)
+            WHERE idEmpresa = @IdEmpresa;
+            """,
+            new { IdEmpresa = idEmpresa });
+        string nombre = string.IsNullOrWhiteSpace(row.Nombre) ? "Clínica Veterinaria" : row.Nombre.Trim();
+        byte[]? logo = row.Logo is { Length: > 0 } ? row.Logo : null;
+        return (nombre, logo);
     }
 
     private async Task<byte[]> GenerarConsentimientoPdfMovilAsync(AlcanceMovil a, int nhcl, AutorizacionRow row)
@@ -494,7 +514,9 @@ public sealed partial class MovilAccesoService
         string titulo,
         PacienteHeaderDto? pac,
         string fecha,
-        string contenido)
+        string contenido,
+        string nombreEmpresa,
+        byte[]? logoEmpresa)
     {
         return Document.Create(container =>
         {
@@ -508,9 +530,11 @@ public sealed partial class MovilAccesoService
                 {
                     col.Item().Row(row =>
                     {
-                        row.RelativeItem().Column(c =>
+                        if (logoEmpresa is not null)
+                            row.ConstantItem(68).PaddingRight(10).Height(40).Image(logoEmpresa).FitArea();
+                        row.RelativeItem().AlignMiddle().Column(c =>
                         {
-                            c.Item().Text("HOSPITAL VETERINARIO · e-ForVets").Bold().FontSize(12).FontColor("#0A2D6B");
+                            c.Item().Text(nombreEmpresa.ToUpperInvariant()).Bold().FontSize(12).FontColor("#0A2D6B");
                             c.Item().Text(titulo).Bold().FontSize(15).FontColor("#FF3B87");
                         });
                         row.ConstantItem(110).AlignRight().Text(fecha).FontSize(10).FontColor("#64748B");
@@ -544,7 +568,7 @@ public sealed partial class MovilAccesoService
 
                 page.Footer().AlignCenter().Text(x =>
                 {
-                    x.Span("Documento generado por e-ForVets / e-ForPets · Página ").FontSize(8.5f).FontColor("#94A3B8");
+                    x.Span($"Documento generado por {nombreEmpresa} · Página ").FontSize(8.5f).FontColor("#94A3B8");
                     x.CurrentPageNumber().FontSize(8.5f).FontColor("#94A3B8");
                     x.Span(" de ").FontSize(8.5f).FontColor("#94A3B8");
                     x.TotalPages().FontSize(8.5f).FontColor("#94A3B8");

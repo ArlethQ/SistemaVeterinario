@@ -192,7 +192,7 @@
                             disabled="@_cargando">
                         <i class="bi bi-hospital me-1" aria-hidden="true"></i>Hospitalización y recuperación
                     </button>
-                    @if (GrupoLaboratorio is { } grupoLab)
+                    @if (GrupoLaboratorio is { } grupoLab && Permisos.PermitePorLicencia("diagnostico/laboratorio"))
                     {
                         <button type="button" class="btn btn-sm @(FiltraGrupo(grupoLab) ? "btn-primary" : "btn-outline-primary")"
                                 aria-pressed="@(FiltraGrupo(grupoLab) ? "true" : "false")"
@@ -200,7 +200,7 @@
                             <i class="bi bi-eyedropper me-1" aria-hidden="true"></i>Laboratorio
                         </button>
                     }
-                    @if (GrupoImagen is { } grupoImg)
+                    @if (GrupoImagen is { } grupoImg && Permisos.PermitePorLicencia("diagnostico/imagenologia"))
                     {
                         <button type="button" class="btn btn-sm @(FiltraGrupo(grupoImg) ? "btn-primary" : "btn-outline-primary")"
                                 aria-pressed="@(FiltraGrupo(grupoImg) ? "true" : "false")"
@@ -208,7 +208,7 @@
                             <i class="bi bi-file-medical me-1" aria-hidden="true"></i>Imagenología
                         </button>
                     }
-                    @if (GrupoPeluqueria is { } grupoPel && (Permisos.Permite("peluqueria") || Permisos.Permite("peluqueria/ordenes") || Permisos.Permite("peluqueria/citas")))
+                    @if (GrupoPeluqueria is { } grupoPel && Permisos.PermitePorLicencia("peluqueria/ordenes") && (Permisos.Permite("peluqueria") || Permisos.Permite("peluqueria/ordenes") || Permisos.Permite("peluqueria/citas")))
                     {
                         <button type="button" class="btn btn-sm @(FiltraGrupo(grupoPel) ? "btn-primary" : "btn-outline-primary")"
                                 aria-pressed="@(FiltraGrupo(grupoPel) ? "true" : "false")"
@@ -885,14 +885,17 @@
         return true;
     }
 
+    private IEnumerable<CatalogoOperativoDto> GruposPermitidos =>
+        _grupos.Where(g => Permisos.PermitePorLicencia("peluqueria/ordenes") || !EFactCatalogService.EsCategoriaPeluqueria(g.Descripcion));
+
     private IEnumerable<CatalogoOperativoDto> GruposParaFiltro =>
         _tipo == "productos" && !string.IsNullOrWhiteSpace(_filtroTipo)
-            ? _grupos.Where(g =>
+            ? GruposPermitidos.Where(g =>
                 EsCategoriaMixta(g) ||
                 (_filtroTipo == "S"
                     ? (g.Tipo == "S" || _items.Any(p => p.IdGrupo == g.Id && p.EsServicio))
                     : (g.Tipo == "B" || string.IsNullOrEmpty(g.Tipo) || _items.Any(p => p.IdGrupo == g.Id && !p.EsServicio))))
-            : _grupos;
+            : GruposPermitidos;
 
     private IEnumerable<CatalogoOperativoDto> SubgruposParaFiltro
     {
@@ -917,10 +920,10 @@
 
     private IEnumerable<CatalogoOperativoDto> CategoriasDisponibles =>
         _tipo == "productos"
-            ? _grupos.Where(g =>
+            ? GruposPermitidos.Where(g =>
                 EsCategoriaMixta(g) ||
                 (_edit.Tipo == "S" ? g.Tipo == "S" : (g.Tipo == "B" || string.IsNullOrEmpty(g.Tipo))))
-            : _grupos;
+            : GruposPermitidos;
     private IEnumerable<CatalogoOperativoDto> SubcategoriasDisponibles =>
         _subgrupos
             .Where(x => x.IdGrupo == _edit.IdGrupo)
@@ -1304,10 +1307,10 @@
 
         CatalogoOperativoDto? match = catQuery.ToLowerInvariant() switch
         {
-            "peluqueria" or "peluquería" => GrupoPeluqueria,
-            "laboratorio" => GrupoLaboratorio,
-            "imagenologia" or "imagenología" or "imagen" => GrupoImagen,
-            _ => _grupos.FirstOrDefault(g => g.Descripcion.Equals(catQuery, StringComparison.OrdinalIgnoreCase))
+            "peluqueria" or "peluquería" => Permisos.PermitePorLicencia("peluqueria/ordenes") ? GrupoPeluqueria : null,
+            "laboratorio" => Permisos.PermitePorLicencia("diagnostico/laboratorio") ? GrupoLaboratorio : null,
+            "imagenologia" or "imagenología" or "imagen" => Permisos.PermitePorLicencia("diagnostico/imagenologia") ? GrupoImagen : null,
+            _ => GruposPermitidos.FirstOrDefault(g => g.Descripcion.Equals(catQuery, StringComparison.OrdinalIgnoreCase))
         };
         if (match is not null)
         {

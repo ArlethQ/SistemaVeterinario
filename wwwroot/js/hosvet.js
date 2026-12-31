@@ -87,17 +87,166 @@ window.hosvetDownloadFile = (fileName, contentType, base64Data) => {
 
 window.descargarArchivoBase64 = window.hosvetDownloadFile;
 
-window.hosvetPrintPage = async (identidad) => {
+function extraerNombreIdentidad(identidadHtml) {
+    if (!identidadHtml) return "";
+    const temp = document.createElement("div");
+    temp.innerHTML = identidadHtml;
+    const strong = temp.querySelector("strong");
+    return (strong?.textContent || "").trim();
+}
+
+function normalizarTituloImpresion(tituloBase, nombreEmpresa) {
+    const empresa = (nombreEmpresa || "").trim();
+    let titulo = (tituloBase || "").trim();
+    if (/\|\s*e-ForVets\b/i.test(titulo)) {
+        titulo = titulo.replace(/\s*\|\s*e-ForVets\b/gi, empresa ? ` | ${empresa}` : "");
+    } else if (/e-ForVets/i.test(titulo)) {
+        titulo = titulo.replace(/e-ForVets/gi, empresa);
+    }
+    titulo = titulo.replace(/\s+[-|·]\s*$/, "").trim();
+    if (!titulo) return empresa || "Documento";
+    if (empresa && !titulo.toLowerCase().includes(empresa.toLowerCase())) {
+        return `${titulo} | ${empresa}`;
+    }
+    return titulo;
+}
+
+window.hosvetPrintPage = async (identidad, nombreEmpresa = "") => {
     const cabecera = document.createElement("div");
     cabecera.className = "d-none d-print-block";
     cabecera.innerHTML = identidad;
     document.body.prepend(cabecera);
+    const tituloOriginal = document.title;
+    const nombre = (nombreEmpresa || "").trim() || extraerNombreIdentidad(identidad);
     try {
+        document.title = normalizarTituloImpresion(tituloOriginal, nombre);
         await Promise.all([...cabecera.querySelectorAll("img")].map(img => img.decode().catch(() => {})));
         window.print();
     } finally {
+        document.title = tituloOriginal;
         cabecera.remove();
     }
+};
+
+window.hosvetPrintSection = async (elementId, titulo = "", identidad = "", nombreEmpresa = "") => {
+    const originalElement = document.getElementById(elementId);
+    if (!originalElement) {
+        await window.hosvetPrintPage(identidad, nombreEmpresa);
+        return;
+    }
+
+    const cloned = originalElement.cloneNode(true);
+    cloned.querySelectorAll(".no-print, .d-print-none").forEach(el => el.remove());
+    cloned.querySelectorAll(".d-print-block.d-none").forEach(el => el.classList.remove("d-none"));
+
+    const printFrame = document.createElement("iframe");
+    printFrame.setAttribute("aria-hidden", "true");
+    printFrame.style.position = "fixed";
+    printFrame.style.width = "0";
+    printFrame.style.height = "0";
+    printFrame.style.border = "0";
+    printFrame.style.visibility = "hidden";
+    document.body.appendChild(printFrame);
+
+    const printWindow = printFrame.contentWindow;
+    if (!printWindow) {
+        printFrame.remove();
+        await window.hosvetPrintPage(identidad, nombreEmpresa);
+        return;
+    }
+
+    const nombre = (nombreEmpresa || "").trim() || extraerNombreIdentidad(identidad);
+    const tituloPagina = normalizarTituloImpresion(titulo || document.title, nombre)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;");
+
+    const printStyles = `
+        @page {
+            size: A4 portrait;
+            margin: 12mm;
+        }
+        * {
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+            color-adjust: exact !important;
+            box-sizing: border-box !important;
+        }
+        html, body {
+            margin: 0 !important;
+            padding: 0 !important;
+            background: #ffffff !important;
+            color: #0f172a !important;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif !important;
+            font-size: 11px !important;
+            line-height: 1.35 !important;
+        }
+        .card {
+            border: 0 !important;
+            box-shadow: none !important;
+            background: #ffffff !important;
+        }
+        .card-body {
+            padding: 0 !important;
+        }
+        .app-kpi {
+            border: 1px solid #cbd5e1 !important;
+            border-radius: 8px !important;
+            padding: 8px 10px !important;
+            background: #f8fafc !important;
+            break-inside: avoid;
+        }
+        .app-kpi-icon {
+            display: none !important;
+        }
+        svg {
+            max-width: 100% !important;
+            height: auto !important;
+        }
+        table {
+            width: 100% !important;
+            border-collapse: collapse !important;
+        }
+        .no-print, .d-print-none {
+            display: none !important;
+        }
+    `;
+
+    const htmlDoc = [
+        "<!DOCTYPE html>",
+        "<html>",
+        "<head>",
+        "<meta charset='utf-8'>",
+        `<title>${tituloPagina}</title>`,
+        '<link rel="stylesheet" href="/lib/bootstrap/dist/css/bootstrap.min.css">',
+        "<style>",
+        printStyles,
+        "</style>",
+        "</head>",
+        "<body>",
+        identidad,
+        cloned.outerHTML,
+        "</body>",
+        "</html>"
+    ].join("");
+
+    printWindow.document.open();
+    printWindow.document.write(htmlDoc);
+    printWindow.document.close();
+
+    window.setTimeout(async () => {
+        try {
+            const imgs = [...printWindow.document.querySelectorAll("img")];
+            await Promise.all(imgs.map(img => img.decode().catch(() => {})));
+            const removePrintFrame = () => printFrame.remove();
+            printWindow.addEventListener("afterprint", removePrintFrame, { once: true });
+            printWindow.focus();
+            printWindow.print();
+            window.setTimeout(removePrintFrame, 60000);
+        } catch (e) {
+            console.error("Error al imprimir sección:", e);
+            printFrame.remove();
+        }
+    }, 300);
 };
 
 window.hosvetPrintElement = (elementId, orientation = 'portrait', identidad = '') => {
@@ -381,7 +530,7 @@ window.hosvetPrintElement = (elementId, orientation = 'portrait', identidad = ''
         "<html>",
         "<head>",
         "<meta charset='utf-8'>",
-        "<title>Impresión Kardex A4 - e-ForVets</title>",
+        `<title>${normalizarTituloImpresion(document.title, extraerNombreIdentidad(identidad)).replaceAll("&", "&amp;").replaceAll("<", "&lt;")}</title>`,
         '<link rel="stylesheet" href="/lib/bootstrap/dist/css/bootstrap.min.css">',
         "<style>",
         printStyles,

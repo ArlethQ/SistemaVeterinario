@@ -7,6 +7,7 @@
 @inject Simetric.Services.EContax.EContaxConfigContribuyenteService ConfigContribuyente
 @inject ISoporteService SoporteService
 @inject SoporteHub SoporteHub
+@inject LicenciaEmpresaHub LicenciaHub
 @implements IDisposable
 
 <div class="nav-shell">
@@ -793,6 +794,18 @@
         Session.OnMenusActualizados += RecargarMenusPersonalizadosAsync;
         ConfigContribuyente.OnConfigChanged += OnConfigContribuyenteChanged;
         SoporteHub.OnCambio += ManejarCambioSoporte;
+        LicenciaHub.OnCambio += ManejarCambioLicencia;
+    }
+
+    private void ManejarCambioLicencia(int idEmpresa)
+    {
+        if (AislamientoDemo.Activo || EsSuperadministracion) return;
+        if (Session.EmpresaId is not int empActual || empActual != idEmpresa) return;
+        _ = InvokeAsync(async () =>
+        {
+            await CargarMenusPersonalizadosAsync();
+            StateHasChanged();
+        });
     }
 
     private void ManejarCambioDemo() => _ = InvokeAsync(StateHasChanged);
@@ -882,6 +895,7 @@
         Session.OnMenusActualizados -= RecargarMenusPersonalizadosAsync;
         ConfigContribuyente.OnConfigChanged -= OnConfigContribuyenteChanged;
         SoporteHub.OnCambio -= ManejarCambioSoporte;
+        LicenciaHub.OnCambio -= ManejarCambioLicencia;
     }
 
     private bool TienePadreVisible(MenuItemModel menu) =>

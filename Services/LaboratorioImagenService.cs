@@ -722,7 +722,7 @@ public class LaboratorioImagenService : ILaboratorioImagenService
 
         if (string.IsNullOrWhiteSpace(html))
         {
-            html = @"<h4>INFORME DE RESULTADOS DIAGNÓSTICOS — e-ForVets</h4>
+            html = @"<h4>INFORME DE RESULTADOS DIAGNÓSTICOS</h4>
 <p><strong>Paciente:</strong> [NOMBREMASCOTA] (NHCL #[NHCL]) | <strong>Especie/Raza:</strong> [ESPECIE] / [RAZA] | <strong>Sexo:</strong> [SEXO]</p>
 <p><strong>Propietario:</strong> [NOMBRECLIENTE] | <strong>Fecha:</strong> [FECHADIA] | <strong>Especialista:</strong> [USUARIO]</p>
 <hr/>
@@ -759,7 +759,12 @@ public class LaboratorioImagenService : ILaboratorioImagenService
             string especie = pac != null ? (string)(pac.Especie ?? "") : "";
             string direccion = pac != null ? (string)(pac.Direccion ?? "") : "";
 
-            return html
+            var nombreEmpresa = await _db.ExecuteScalarAsync<string?>(
+                $"SELECT TOP (1) COALESCE(NULLIF(LTRIM(RTRIM(e.nombre)), ''), '') FROM dbo.EMPRESA e WITH (NOLOCK) WHERE e.idEmpresa IN ({AlcanceEmpresaClinica.Empresa});",
+                new { UsuarioEmpresa = _session.IdUser });
+            var htmlProcesado = IdentidadDocumento.ReemplazarMarcaSistema(html, nombreEmpresa);
+
+            return htmlProcesado
                 .Replace("[FECHADIA]", DateTime.Today.ToString("yyyy-MM-dd"))
                 .Replace("[FECHALETRAS]", DateTime.Now.ToString("D"))
                 .Replace("[NOMBRECLIENTE]", cliente)
@@ -775,7 +780,7 @@ public class LaboratorioImagenService : ILaboratorioImagenService
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Error al procesar plantilla de informe");
-            return html;
+            return IdentidadDocumento.ReemplazarMarcaSistema(html, null);
         }
     }
 

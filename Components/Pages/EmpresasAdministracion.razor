@@ -1,11 +1,14 @@
 @page "/administracion/empresas"
 @using HosvetKardex.Web.Components.Layout
+@using HosvetKardex.Web.Components.Shared
+@using HosvetKardex.Web.Models
 @using Simetric.DTOs.EContax
 @using Simetric.Services.EContax
 @inject SessionStateService Session
 @inject IAuthService AuthService
 @inject NavigationManager Nav
 @inject EContaxOrganizacionService OrganizacionService
+@inject ILicenciaEmpresaService LicenciaService
 @inject ISqlDataService SqlData
 @inject ILogger<EmpresasAdministracion> Logger
 
@@ -33,17 +36,59 @@
             <div class="card table-responsive">
                 <table class="table table-hover align-middle mb-0">
                     <thead>
-                        <tr><th scope="col">Empresa</th><th scope="col">RUC</th><th scope="col">Estado</th><th scope="col" class="text-end">Acciones</th></tr>
+                        <tr><th scope="col">Empresa</th><th scope="col">RUC</th><th scope="col">Plan y módulos</th><th scope="col">Estado</th><th scope="col" class="text-end">Acciones</th></tr>
                     </thead>
                     <tbody>
                         @foreach (var empresa in _empresas)
                         {
+                            _licencias.TryGetValue(empresa.IdEmpresa, out var lic);
                             <tr @key="empresa.IdEmpresa">
                                 <td><strong>@empresa.Nombre</strong><small class="d-block text-muted">ID @empresa.IdEmpresa</small></td>
                                 <td>@(empresa.Ruc ?? "Sin registrar")</td>
+                                <td>
+                                    @if (lic is not null)
+                                    {
+                                        var badgePlan = lic.EstaSuspendida ? "text-bg-danger"
+                                            : lic.EstaVencida ? "text-bg-warning"
+                                            : lic.ModoLicencia == "HEREDADO" ? "bg-secondary-subtle text-secondary-emphasis"
+                                            : "bg-primary-subtle text-primary-emphasis";
+                                        <div class="d-flex flex-wrap align-items-center gap-1">
+                                            <span class="badge @badgePlan">@lic.NombrePlan</span>
+                                            @if (lic.EstaSuspendida)
+                                            {
+                                                <span class="badge text-bg-danger">Suspendida</span>
+                                            }
+                                            else if (lic.EstaVencida)
+                                            {
+                                                <span class="badge text-bg-warning">Vencida</span>
+                                            }
+                                            @if (lic.TieneOverridesManuales)
+                                            {
+                                                <span class="badge bg-info-subtle text-info-emphasis">Ajuste manual</span>
+                                            }
+                                        </div>
+                                        <div class="d-flex flex-wrap gap-1 mt-1" style="font-size: 0.68rem;">
+                                            <span class="badge @(lic.PermiteEBravus ? "bg-success-subtle text-success-emphasis" : "bg-light text-muted border")">e-Bravus</span>
+                                            <span class="badge @(lic.PermitePetshop ? "bg-success-subtle text-success-emphasis" : "bg-light text-muted border")">Petshop</span>
+                                            <span class="badge @(lic.PermitePeluqueria ? "bg-success-subtle text-success-emphasis" : "bg-light text-muted border")">Peluquería</span>
+                                            @if (lic.VigenciaHasta.HasValue)
+                                            {
+                                                <small class="text-muted ms-1">Vence: @lic.VigenciaHasta.Value.ToString("dd/MM/yyyy")</small>
+                                            }
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-secondary-subtle text-secondary-emphasis">Heredado</span>
+                                    }
+                                </td>
                                 <td><span class="badge @(empresa.Estado ? "text-bg-success" : "text-bg-secondary")">@(empresa.Estado ? "Activa" : "Inactiva")</span></td>
                                 <td>
                                     <div class="d-flex flex-wrap justify-content-end gap-2">
+                                        <button type="button" class="btn btn-sm btn-outline-dark text-nowrap"
+                                                @onclick="() => _empresaLicencia = empresa">
+                                            <i class="bi bi-sliders2-vertical me-1" aria-hidden="true"></i>Plan y módulos
+                                        </button>
                                         @if (empresa.Estado)
                                         {
                                             <button type="button" class="btn btn-sm btn-outline-primary text-nowrap"
@@ -180,6 +225,13 @@
             </div>
         </div>
     }
+    @if (_empresaLicencia is { } empLic)
+    {
+        <LicenciaEmpresaModal IdEmpresa="@empLic.IdEmpresa"
+                              NombreEmpresa="@empLic.Nombre"
+                              OnClose="() => _empresaLicencia = null"
+                              OnGuardado="Cargar" />
+    }
 }
 
 @code {
@@ -189,9 +241,11 @@
     private int _empresaEditada;
     private EContaxEmpresaDto? _empresaCambioEstado;
     private EContaxEmpresaDto? _empresaAdministrador;
+    private EContaxEmpresaDto? _empresaLicencia;
     private string _adminNombre = "", _adminLogin = "", _adminCorreo = "", _adminClave = "";
     private EContaxEmpresaCreateDto _modelo = new();
     private List<EContaxEmpresaDto> _empresas = [];
+    private Dictionary<int, LicenciaEmpresaResumenDto> _licencias = [];
 
     protected override async Task OnInitializedAsync()
     {
@@ -205,7 +259,11 @@
         _cargando = true;
         try
         {
-            _empresas = await OrganizacionService.GetEmpresasAsync(true);
+            var tEmpresas = OrganizacionService.GetEmpresasAsync(true);
+            var tLicencias = LicenciaService.ListarResumenesAdminAsync();
+            await Task.WhenAll(tEmpresas, tLicencias);
+            _empresas = tEmpresas.Result;
+            _licencias = tLicencias.Result;
         }
         catch (Exception ex)
         {

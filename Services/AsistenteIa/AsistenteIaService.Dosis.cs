@@ -13,7 +13,7 @@ public sealed partial class AsistenteIaService
     private const int MaxDosisDirectas = 5;
     private const string SinDosisRegistrada = "No tengo una dosis registrada para eso.";
     private const string DosisQuitada = "Quité una dosis que no está en la tabla de dosis.";
-    private const string CuidadoConAine = "No se usa con vómito, deshidratación, úlcera, enfermedad renal o hepática, en gestación, ni junto con otro antiinflamatorio o un corticoide.";
+    private const string CuidadoConAine = "No se usa con vómito, deshidratación, úlcera, enfermedad renal, hepática o cardíaca, en gestación, ni junto con otro antiinflamatorio o un corticoide.";
 
     private const string InstruccionDosis =
         " Las cifras salen solo de `consultar_dosis`. Si el fármaco no tiene dosis registrada, dilo y no des ninguna, pero sí contesta si se puede usar y por qué.";
@@ -50,6 +50,7 @@ public sealed partial class AsistenteIaService
         var farmaco = nombrados.Count == 1 ? nombrados[0].Farmaco : anterior!.Farmaco;
         especie ??= anterior!.Especie;
         if (uso.Count > 0 && DosisMedicamentosService.ParaEseUso(uso, dosis.Where(d => d.Farmaco == farmaco && d.Especie == especie)).Count == 0) return null;
+        if (pesos.Exists(p => !DosisMedicamentosService.EsPesoPosible(p, especie))) return null;
         // El peso y el producto de antes ya no valen si ahora es otro animal u otro medicamento.
         return new PedidoDosis(farmaco, especie, pesos.Count == 1 ? pesos[0] : especie == anterior?.Especie ? anterior.Peso : null,
             presentacion ?? (farmaco == anterior?.Farmaco ? anterior.Presentacion : null), uso.Count > 0 ? uso : anterior?.Uso ?? []);
@@ -73,13 +74,17 @@ public sealed partial class AsistenteIaService
         lineas.AddRange(consultadas.Select(c => $"- **{c.Dosis.Indicacion}**{(c.FuentesDistintas ? $" ({c.Dosis.TipoFuente})" : string.Empty)}: {c.Texto}"));
         if (suyas.Count > consultadas.Count) lineas.Add($"\nHay {suyas.Count - consultadas.Count} más, según para qué sea. Dime para qué la necesitas.");
         else if (pedido.Peso is null && suyas.Exists(d => d.Unidad.Contains("/kg", StringComparison.Ordinal))) lineas.Add("\nDime el peso y te digo la cantidad.");
-        if (RegexAine().IsMatch(pedido.Farmaco)) lineas.Add($"\n{CuidadoConAine}");
+        if (EsAntiinflamatorio(pedido.Farmaco)) lineas.Add($"\n{CuidadoConAine}");
         return (string.Join('\n', lineas), consultadas);
     }
 
+    // "¿Por qué no?" después de negarlo: basta con explicarlo.
+    [GeneratedRegex(@"^\W*(?:(?:y|pero|entonces)\W+)?(?:por\s*qu[eé]|a\s+qu[eé]\s+se\s+debe)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex RegexPideElMotivo();
+
     /// <summary>Pregunta cuánto se da de algo, con su nombre o sin él: antes de contestar hay que mirar las registradas.</summary>
     private static bool PreguntaPorDosis(string pregunta, string? anterior, bool nombraFarmaco) =>
-        PreguntaPorUnFarmaco(pregunta, anterior)
+        (PreguntaPorUnFarmaco(pregunta, anterior) && !RegexPideElMotivo().IsMatch(pregunta))
         || (nombraFarmaco && !SoloPreguntaPorUnProducto(pregunta) && !RegexPreguntaPorDatos().IsMatch(pregunta)
             && (DosisMedicamentosService.LeerPesos(pregunta).Count > 0 || AsistenteIaToolsService.PalabrasNombre(pregunta).Exists(PidenDosis.Contains)));
 
@@ -88,7 +93,8 @@ public sealed partial class AsistenteIaService
     /// </summary>
     /// <param name="dicho">Toda la conversación, con los datos consultados.</param>
     /// <param name="expediente">Datos del paciente que tiene delante, si hay uno.</param>
-    private static string AjustarConsultaDeDosis(string argumentos, string pregunta, string dichoUsuario, string dicho, string? expediente)
+    /// <param name="peso">El de ese paciente, si se sabe.</param>
+    private static string AjustarConsultaDeDosis(string argumentos, string pregunta, string dichoUsuario, string dicho, string? expediente, decimal? peso)
     {
         JsonObject? datos;
         try { datos = LeerObjeto(argumentos); }
@@ -98,21 +104,39 @@ public sealed partial class AsistenteIaService
         var numeros = new Lazy<HashSet<decimal>>(() => RegexNumeroSuelto().Matches(dicho).Select(m => DosisMedicamentosService.LeerDecimales(m.Value))
             .Concat(DosisMedicamentosService.LeerPesos(dichoUsuario)).ToHashSet());
 
-        var delPaciente = DosisMedicamentosService.LeerEspecie(EspecieDelExpediente(expediente));
+        var registrada = EspecieDelExpediente(expediente);
+        var delPaciente = DosisMedicamentosService.LeerEspecie(registrada);
         var preguntada = DosisMedicamentosService.LeerEspecie(pregunta);
         if ((preguntada ?? delPaciente) is { } especie) datos["especie"] = DosisMedicamentosService.NombreEspecie(especie);
+        else if (!string.IsNullOrWhiteSpace(registrada)) datos["especie"] = "otra"; // Un conejo: las dosis son de perros y gatos.
         else if (DosisMedicamentosService.LeerEspecie(datos["especie"]?.ToString()) is { } enviada && !DosisMedicamentosService.NombraEspecie(dicho, enviada)) datos.Remove("especie");
 
         var pesos = DosisMedicamentosService.LeerPesos(pregunta);
         bool otroAnimal = preguntada is not null && delPaciente is not null && preguntada != delPaciente;
         if (pesos.Count == 1) datos["peso"] = pesos[0];
-        else if (datos["peso"]?.ToString() is { } peso && (otroAnimal || !decimal.TryParse(peso, System.Globalization.NumberStyles.Number,
+        else if (pesos.Count == 0 && !otroAnimal && peso is not null) datos["peso"] = peso;
+        else if (datos["peso"]?.ToString() is { } enviado && (otroAnimal || !decimal.TryParse(enviado, System.Globalization.NumberStyles.Number,
             System.Globalization.CultureInfo.InvariantCulture, out var kilos) || !numeros.Value.Contains(kilos))) datos.Remove("peso");
 
         if (DosisMedicamentosService.LeerPresentacion(pregunta) is not null) datos["presentacion"] = pregunta;
         else if (datos["presentacion"]?.ToString() is { } producto
             && !RegexNumeroSuelto().Matches(producto).All(m => numeros.Value.Contains(DosisMedicamentosService.LeerDecimales(m.Value)))) datos.Remove("presentacion");
         return datos.ToJsonString(JsonLegible);
+    }
+
+    /// <summary>Los fármacos de la pregunta los pone el código: la IA podía pedir la amoxicilina sola si se preguntó por la combinada.</summary>
+    private static string PedirNombrados(string argumentos, List<string> nombrados)
+    {
+        try
+        {
+            if (LeerObjeto(argumentos) is not { } datos) return argumentos;
+            var propios = nombrados.ConvertAll(DosisMedicamento.EnPalabras);
+            var otros = (datos["farmacos"] as JsonArray ?? []).Select(f => f?.ToString() ?? string.Empty)
+                .Where(f => DosisMedicamento.EnPalabras(f) is { Count: > 0 } palabras && !propios.Exists(p => palabras.TrueForAll(p.Contains)));
+            datos["farmacos"] = new JsonArray([.. nombrados.Concat(otros).Select(f => JsonValue.Create(f))]);
+            return datos.ToJsonString(JsonLegible);
+        }
+        catch (JsonException) { return argumentos; }
     }
 
     [GeneratedRegex(@"\d+(?:[.,]\d+)?")]

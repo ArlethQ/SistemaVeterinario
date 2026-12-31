@@ -185,22 +185,22 @@
                         @(modoOrigenOrdenFactura == "PETSHOP" ? "Pedido Petshop" : modoOrigenOrdenFactura == "PELUQUERIA" ? "Orden Peluquería" : "Orden veterinaria")
                     </h3>
                     @if (!isDemoMode && !EsContextoBackOffice && (
-                        (PermisosFactura?.Permite("petshop") ?? true) || PetshopPedidoIdFactura is > 0 ||
-                        (PermisosFactura?.Permite("peluqueria") ?? true) || (PermisosFactura?.Permite("peluqueria/ordenes") ?? true) || PeluqueriaOrdenIdFactura is > 0))
+                        (PermisosFactura?.Permite("petshop") ?? false) || PetshopPedidoIdFactura is > 0 ||
+                        (PermisosFactura?.Permite("peluqueria") ?? false) || (PermisosFactura?.Permite("peluqueria/ordenes") ?? false) || PeluqueriaOrdenIdFactura is > 0))
                     {
                         <div class="btn-group btn-group-sm" role="group" aria-label="Tipo de origen a facturar">
                             <button type="button" class="btn @(modoOrigenOrdenFactura == "CLINICA" ? "btn-primary" : "btn-outline-primary")"
                                     @onclick='() => CambiarModoOrigenFactura("CLINICA")'>
                                 <i class="bi bi-clipboard2-pulse me-1"></i>Orden veterinaria
                             </button>
-                            @if ((PermisosFactura?.Permite("petshop") ?? true) || PetshopPedidoIdFactura is > 0)
+                            @if ((PermisosFactura?.Permite("petshop") ?? false) || PetshopPedidoIdFactura is > 0)
                             {
                                 <button type="button" class="btn @(modoOrigenOrdenFactura == "PETSHOP" ? "btn-primary" : "btn-outline-primary")"
                                         @onclick='() => CambiarModoOrigenFactura("PETSHOP")'>
                                     <i class="bi bi-bag-heart me-1"></i>Pedido Petshop
                                 </button>
                             }
-                            @if ((PermisosFactura?.Permite("peluqueria") ?? true) || (PermisosFactura?.Permite("peluqueria/ordenes") ?? true) || PeluqueriaOrdenIdFactura is > 0)
+                            @if ((PermisosFactura?.Permite("peluqueria") ?? false) || (PermisosFactura?.Permite("peluqueria/ordenes") ?? false) || PeluqueriaOrdenIdFactura is > 0)
                             {
                                 <button type="button" class="btn @(modoOrigenOrdenFactura == "PELUQUERIA" ? "btn-primary" : "btn-outline-primary")"
                                         @onclick='() => CambiarModoOrigenFactura("PELUQUERIA")'>

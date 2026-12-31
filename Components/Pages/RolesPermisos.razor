@@ -80,7 +80,7 @@
                                 Rol
                                 <select value="@_tipoUser" @onchange="CambiarRolUsuarioAsync" disabled="@(EsAdminIntocable || _guardando || _cargandoSeleccion)" class="@(EsAdminIntocable ? "bg-light text-muted" : "")">
                                     <option value="0">Seleccione un rol</option>
-                                    @foreach (var rol in _roles)
+                                    @foreach (var rol in RolesVisibles)
                                     {
                                         <option value="@rol.Id">@rol.Descripcion</option>
                                     }
@@ -179,15 +179,13 @@
 
     private List<MenuItemModel> MenusVisibles => _menus.Where(EsMenuVisiblePorPlan).ToList();
 
-    private bool EsMenuVisiblePorPlan(MenuItemModel m)
-    {
-        var ruta = PermisosNavegacion.Normalizar(m.Url ?? "");
-        if (ruta == "petshop" || ruta.StartsWith("petshop/", StringComparison.OrdinalIgnoreCase))
-            return Permisos.Permite("petshop/pedidos");
-        if (ruta == "peluqueria" || ruta.StartsWith("peluqueria/", StringComparison.OrdinalIgnoreCase))
-            return Permisos.Permite("peluqueria/ordenes");
-        return true;
-    }
+    private bool EsMenuVisiblePorPlan(MenuItemModel m) =>
+        Permisos.PermitePorLicencia(m.Url ?? "");
+
+    private IEnumerable<RolUsuarioModel> RolesVisibles =>
+        _roles.Where(r => r.Id == _tipoUser || (
+            (!r.EsContador || Permisos.PermitePorLicencia("contabilidad/libros/plan-cuentas")) &&
+            (!r.EsPeluquero || Permisos.PermitePorLicencia("peluqueria/ordenes"))));
 
     private IEnumerable<UsuarioModel> UsuariosFiltrados =>
         _usuarios.Where(u => string.IsNullOrWhiteSpace(_filtro) ||

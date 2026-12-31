@@ -51,7 +51,8 @@ public sealed class CompraSuscripcion
 }
 
 public sealed class SuscripcionesService(ISqlDataService db, PagoService pagos,
-    NumericaBackOfficeService backOffice, ILogger<SuscripcionesService> logger)
+    NumericaBackOfficeService backOffice, ILicenciaEmpresaService licencias,
+    ILogger<SuscripcionesService> logger)
 {
     internal static bool PagoEnLineaHabilitado { get; } = true;
 
@@ -325,7 +326,62 @@ public sealed class SuscripcionesService(ISqlDataService db, PagoService pagos,
         }
         if (compra?.PagadaUtc is null) return false;
         await RegistrarBackOfficeAsync(compra, ct);
+        if (compra.IdEmpresa is int idEmpConf && idEmpConf > 0)
+            licencias.InvalidarCache(idEmpConf);
         return true;
+    }
+
+    public async Task<(bool Exito, string Mensaje)> ConfirmarPagoManualAsync(Guid id, SessionStateService sesion, string? referencia = null)
+    {
+        if (!await sesion.PuedeAdministrarEmpresasAsync())
+            throw new UnauthorizedAccessException();
+
+        await AsegurarAsync();
+        var compra = await ObtenerAsync(id);
+        if (compra is null)
+            return (false, "No se encontró la solicitud de suscripción.");
+        if (compra.Total <= 0)
+            return (false, "Esta solicitud es gratuita y no requiere confirmación de pago.");
+        if (compra.PagadaUtc is not null || compra.Estado is "Pagada" or "Activa")
+            return (false, "El pago de esta suscripción ya fue confirmado anteriormente.");
+        if (compra.Estado is not ("Pendiente" or "Transferencia"))
+            return (false, $"No se puede confirmar pago cuando la solicitud está en estado '{compra.Estado}'.");
+
+        var refLimpia = string.IsNullOrWhiteSpace(referencia)
+            ? compra.Referencia
+            : Cortar(referencia.Trim(), 150);
+
+        var filas = await db.ExecuteScalarAsync<int>("""
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+            UPDATE dbo.VT_SUSCRIPCION_COMPRA
+            SET Estado = 'Pagada',
+                PagadaUtc = SYSUTCDATETIME(),
+                Autorizacion = CASE WHEN Estado = 'Transferencia' THEN 'TRANSFERENCIA' ELSE 'MANUAL' END,
+                Referencia = COALESCE(NULLIF(@Referencia, ''), Referencia)
+            WHERE Id = @Id AND Estado IN ('Pendiente', 'Transferencia') AND PagadaUtc IS NULL;
+            DECLARE @ok int = @@ROWCOUNT;
+            IF @ok > 0 AND NOT EXISTS (
+                SELECT 1 FROM dbo.VT_SUSCRIPCION_CORREO WITH (UPDLOCK, HOLDLOCK) WHERE IdCompra = @Id AND Tipo = 2
+            )
+                INSERT dbo.VT_SUSCRIPCION_CORREO(IdCompra, Tipo) VALUES(@Id, 2);
+            COMMIT;
+            SELECT @ok;
+            """, new { Id = id, Referencia = refLimpia });
+
+        compra = await ObtenerAsync(id);
+        if (compra?.PagadaUtc is null)
+            return (false, "No se pudo confirmar el pago porque la solicitud cambió de estado.");
+
+        if (filas > 0)
+        {
+            await RegistrarBackOfficeAsync(compra, default);
+        }
+
+        if (compra.IdEmpresa is int idEmp && idEmp > 0)
+            licencias.InvalidarCache(idEmp);
+
+        return (true, "Pago confirmado. Ya puedes activar la veterinaria con los módulos incluidos en su plan.");
     }
 
     private async Task<bool> RegistrarBackOfficeAsync(CompraSuscripcion compra, CancellationToken ct)
@@ -486,7 +542,7 @@ public sealed class SuscripcionesService(ISqlDataService db, PagoService pagos,
             return existente;
         }
         if (compra.Estado is not ("Pagada" or "Solicitada")) throw new InvalidOperationException("La solicitud no está lista para activar.");
-        return await organizacion.CrearEmpresaAsync(new EContaxEmpresaCreateDto { Nombre=compra.Empresa, Ruc=compra.Ruc },
+        var empresaCreada = await organizacion.CrearEmpresaAsync(new EContaxEmpresaCreateDto { Nombre=compra.Empresa, Ruc=compra.Ruc },
             async (context, empresa) =>
             {
         var plan = CatalogoSuscripciones.Obtener(compra.Plan);
@@ -526,6 +582,8 @@ public sealed class SuscripcionesService(ISqlDataService db, PagoService pagos,
                 new SqlParameter("@hashTemporal", System.Data.SqlDbType.NVarChar, 512) { Value = (object?)hashTemporal ?? DBNull.Value },
                 new SqlParameter("@usuarioAlta", System.Data.SqlDbType.NVarChar, 200) { Value = (object?)usuarioAlta ?? DBNull.Value });
             });
+        licencias.InvalidarCache(empresaCreada);
+        return empresaCreada;
     }
 
     public async Task<(bool Exito, string Mensaje)> ReabrirSolicitudGratuitaAsync(Guid id, SessionStateService sesion)

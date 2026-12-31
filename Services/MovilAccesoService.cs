@@ -153,10 +153,10 @@ public sealed partial class MovilAccesoService(
             string clinica = string.IsNullOrWhiteSpace(registro.Clinica) ? "Tu clínica veterinaria" : registro.Clinica.Trim();
             if (registro.CuentaNueva)
                 await emailService.EnviarAsync(correoNormalizado, "Tus credenciales de acceso a e-ForPets",
-                    ConstruirCorreoCredenciales(nombreMostrar, clinica, correoNormalizado, claveTemporal), cancellationToken);
+                    ConstruirCorreoCredenciales(nombreMostrar, clinica, correoNormalizado, claveTemporal, registro.Logo is { Length: > 0 }), cancellationToken, logoInline: registro.Logo);
             else
                 await emailService.EnviarAsync(correoNormalizado, $"{clinica} te invita a conectarte en e-ForPets",
-                    ConstruirCorreoInvitacion(nombreMostrar, clinica), cancellationToken);
+                    ConstruirCorreoInvitacion(nombreMostrar, clinica, registro.Logo is { Length: > 0 }), cancellationToken, logoInline: registro.Logo);
 
             return new ResultadoInvitacionMovil(true, $"Invitación enviada a {correoNormalizado}.");
         }
@@ -243,7 +243,8 @@ public sealed partial class MovilAccesoService(
         COMMIT TRANSACTION;
 
         SELECT @IdVinculo AS IdVinculo, @IdAcceso AS IdAcceso, @CuentaNueva AS CuentaNueva,
-               (SELECT nombre FROM dbo.EMPRESA WHERE idEmpresa = @IdEmpresa) AS Clinica;
+               (SELECT nombre FROM dbo.EMPRESA WHERE idEmpresa = @IdEmpresa) AS Clinica,
+               (SELECT LogoDocumentos FROM dbo.EMPRESA WHERE idEmpresa = @IdEmpresa) AS Logo;
         """;
 
     public async Task<ResultadoLoginMovil> LoginMovilAsync(string correo, string password)
@@ -1627,7 +1628,7 @@ public sealed partial class MovilAccesoService(
         return new string(chars);
     }
 
-    private static string ConstruirCorreoCredenciales(string nombre, string clinica, string correo, string claveTemporal)
+    private static string ConstruirCorreoCredenciales(string nombre, string clinica, string correo, string claveTemporal, bool tieneLogo)
     {
         string nombreSeguro = System.Net.WebUtility.HtmlEncode(nombre);
         string clinicaSegura = System.Net.WebUtility.HtmlEncode(clinica);
@@ -1635,56 +1636,59 @@ public sealed partial class MovilAccesoService(
         string claveSegura = System.Net.WebUtility.HtmlEncode(claveTemporal);
 
         string contenido = $"""
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;">Hola <strong>{nombreSeguro}</strong>,</p>
-            <p style="margin:0 0 18px;font-size:15px;line-height:1.6;">
+            <p style="margin:0 0 14px;">Hola <strong>{nombreSeguro}</strong>,</p>
+            <p style="margin:0 0 18px;">
                 <strong>{clinicaSegura}</strong> ha creado tu cuenta en la aplicación móvil <strong>e-ForPets</strong> para que puedas consultar vacunas, historial clínico, citas y novedades de tus mascotas.
             </p>
-            <div style="background:#f3f9fc;border:1px solid #cfe3f2;border-radius:10px;padding:18px 20px;margin:0 0 20px;">
-                <div style="font-size:12px;font-weight:bold;text-transform:uppercase;letter-spacing:0.6px;color:#0b4f8c;margin-bottom:12px;">
+            <div style="background:#f4f8fc;border:1px solid #dce8f2;border-radius:12px;padding:18px 20px;margin:0 0 20px;">
+                <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.7px;color:#0b4f8c;margin-bottom:12px;">
                     Tus credenciales de acceso
                 </div>
                 <table role="presentation" style="width:100%;border-collapse:collapse;">
                     <tr>
-                        <td style="padding:6px 0;font-size:14px;color:#52677d;width:140px;">Correo:</td>
-                        <td style="padding:6px 0;font-size:14px;font-weight:bold;color:#082868;">{correoSeguro}</td>
+                        <td style="padding:6px 0;font-size:13px;color:#52677d;width:130px;">Correo:</td>
+                        <td style="padding:6px 0;font-size:14px;font-weight:700;color:#082868;">{correoSeguro}</td>
                     </tr>
                     <tr>
-                        <td style="padding:10px 0 4px;font-size:14px;color:#52677d;vertical-align:middle;">Clave temporal:</td>
+                        <td style="padding:10px 0 4px;font-size:13px;color:#52677d;vertical-align:middle;">Clave temporal:</td>
                         <td style="padding:10px 0 4px;">
-                            <span style="display:inline-block;font-family:Consolas,Monaco,monospace;font-size:18px;font-weight:bold;letter-spacing:1.5px;background:#082868;color:#ffffff;padding:7px 14px;border-radius:8px;">
+                            <span style="display:inline-block;font-family:Consolas,Monaco,monospace;font-size:18px;font-weight:700;letter-spacing:1.5px;background:#082868;color:#ffffff;padding:7px 14px;border-radius:8px;">
                                 {claveSegura}
                             </span>
                         </td>
                     </tr>
                 </table>
             </div>
-            <div style="background:#fffbeb;border-left:4px solid #f59e0b;border-radius:6px;padding:12px 14px;margin:0 0 12px;font-size:13px;line-height:1.5;color:#78350f;">
+            <div style="background:#fffbeb;border-left:4px solid #f59e0b;border-radius:8px;padding:12px 14px;margin:0;font-size:13px;line-height:1.5;color:#78350f;">
                 <strong>Importante:</strong> Al iniciar sesión por primera vez en <strong>e-ForPets</strong>, el sistema te pedirá cambiar esta clave temporal por una contraseña personal.
             </div>
             """;
 
-        return ConstruirPlantillaCorreo(
+        return PlantillaCorreoEmpresarial.Construir(
+            nombreEmpresa: clinica,
+            subtitulo: "Portal móvil de mascotas · e-ForPets",
             badge: "ACCESO CREADO",
             titulo: "Bienvenido a e-ForPets",
             contenidoHtml: contenido,
-            notaPie: "Si no esperabas este correo o tienes problemas para ingresar, comunícate directamente con tu clínica veterinaria.");
+            notaPie: "Si no esperabas este correo o tienes problemas para ingresar, comunícate directamente con tu clínica veterinaria.",
+            tieneLogo: tieneLogo);
     }
 
-    private static string ConstruirCorreoInvitacion(string nombre, string clinica)
+    private static string ConstruirCorreoInvitacion(string nombre, string clinica, bool tieneLogo)
     {
         string nombreSeguro = System.Net.WebUtility.HtmlEncode(nombre);
         string clinicaSegura = System.Net.WebUtility.HtmlEncode(clinica);
 
         string contenido = $"""
-            <p style="margin:0 0 14px;font-size:15px;line-height:1.6;">Hola <strong>{nombreSeguro}</strong>,</p>
-            <p style="margin:0 0 18px;font-size:15px;line-height:1.6;">
+            <p style="margin:0 0 14px;">Hola <strong>{nombreSeguro}</strong>,</p>
+            <p style="margin:0 0 18px;">
                 <strong>{clinicaSegura}</strong> quiere conectarse contigo en la aplicación móvil <strong>e-ForPets</strong> para compartirte el historial, controles y recordatorios de tus mascotas.
             </p>
-            <div style="background:#f3f9fc;border:1px solid #cfe3f2;border-radius:10px;padding:18px 20px;margin:0 0 20px;">
-                <div style="font-size:12px;font-weight:bold;text-transform:uppercase;letter-spacing:0.6px;color:#0b4f8c;margin-bottom:10px;">
+            <div style="background:#f4f8fc;border:1px solid #dce8f2;border-radius:12px;padding:18px 20px;margin:0 0 12px;">
+                <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.7px;color:#0b4f8c;margin-bottom:10px;">
                     ¿Cómo aceptar la invitación?
                 </div>
-                <ol style="margin:0;padding-left:18px;font-size:14px;line-height:1.7;color:#253c53;">
+                <ol style="margin:0;padding-left:18px;font-size:14px;line-height:1.75;color:#253c53;">
                     <li>Abre la aplicación móvil <strong>e-ForPets</strong>.</li>
                     <li>Inicia sesión con tu correo y tu contraseña habitual (<strong>no ha cambiado</strong>).</li>
                     <li>Revisa la notificación pendiente y elige <strong>Aceptar</strong> o <strong>Rechazar</strong>.</li>
@@ -1692,46 +1696,14 @@ public sealed partial class MovilAccesoService(
             </div>
             """;
 
-        return ConstruirPlantillaCorreo(
+        return PlantillaCorreoEmpresarial.Construir(
+            nombreEmpresa: clinica,
+            subtitulo: "Portal móvil de mascotas · e-ForPets",
             badge: "VINCULACIÓN DE CLÍNICA",
             titulo: "Nueva invitación en e-ForPets",
             contenidoHtml: contenido,
-            notaPie: "Si no reconoces a esta clínica veterinaria, simplemente ignora este mensaje: no tendrá acceso a ningún dato de tu cuenta.");
-    }
-
-    private static string ConstruirPlantillaCorreo(string badge, string titulo, string contenidoHtml, string notaPie)
-    {
-        string badgeSeguro = System.Net.WebUtility.HtmlEncode(badge);
-        string tituloSeguro = System.Net.WebUtility.HtmlEncode(titulo);
-        string notaPieSegura = System.Net.WebUtility.HtmlEncode(notaPie);
-
-        return $"""
-            <!doctype html>
-            <html lang="es">
-            <body style="margin:0;padding:24px 12px;background:#f2f6fa;font-family:'Segoe UI',Arial,sans-serif;color:#253c53;">
-              <div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #dce8ef;border-radius:14px;overflow:hidden;box-shadow:0 4px 16px rgba(8,40,104,0.06);">
-                <div style="padding:24px 28px;background-color:#082868;background-image:linear-gradient(135deg,#082868 0%,#13509e 100%);color:#ffffff;">
-                  <div style="font-size:24px;font-weight:bold;letter-spacing:-0.3px;">e-ForPets</div>
-                  <div style="font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#bfdbfe;margin-top:4px;">
-                    Portal móvil de mascotas · e-ForVets
-                  </div>
-                </div>
-                <div style="padding:28px;">
-                  <span style="display:inline-block;background:#e0f2fe;color:#0369a1;font-size:11px;font-weight:bold;letter-spacing:0.7px;padding:4px 10px;border-radius:999px;margin-bottom:12px;">
-                    {badgeSeguro}
-                  </span>
-                  <h1 style="margin:0 0 18px;font-size:22px;line-height:1.3;color:#082868;">
-                    {tituloSeguro}
-                  </h1>
-                  {contenidoHtml}
-                </div>
-                <div style="padding:16px 28px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:12px;line-height:1.5;color:#64748b;">
-                  {notaPieSegura}
-                </div>
-              </div>
-            </body>
-            </html>
-            """;
+            notaPie: "Si no reconoces a esta clínica veterinaria, simplemente ignora este mensaje: no tendrá acceso a ningún dato de tu cuenta.",
+            tieneLogo: tieneLogo);
     }
 
     private sealed record TokenMovilPayload(int IdAcceso, int PaCodigo, string Correo);
@@ -1752,6 +1724,7 @@ public sealed partial class MovilAccesoService(
         public int IdAcceso { get; set; }
         public bool CuentaNueva { get; set; }
         public string? Clinica { get; set; }
+        public byte[]? Logo { get; set; }
     }
 
     private sealed class AccesoMovilRegistro

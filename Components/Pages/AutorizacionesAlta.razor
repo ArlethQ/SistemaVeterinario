@@ -1216,6 +1216,7 @@
 
             StateHasChanged();
             await Task.Delay(40);
+            await AsegurarIdentidadDocumentoAsync();
             await JS.InvokeVoidAsync("hosvetEditor.setContent", "editorDocVisual", NuevaAutorizacion.DetalleHtml);
         }
         catch (Exception ex)
@@ -1239,6 +1240,7 @@
         };
         StateHasChanged();
         await Task.Delay(40);
+        await AsegurarIdentidadDocumentoAsync();
         await JS.InvokeVoidAsync("hosvetEditor.setContent", "editorDocVisual", NuevaAutorizacion.DetalleHtml);
     }
 

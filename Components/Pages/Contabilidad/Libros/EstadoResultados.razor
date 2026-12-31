@@ -6,6 +6,7 @@
 @attribute [Authorize]
 @inject EContaxContabilidadService ContabilidadService
 @inject IJSRuntime JS
+@inject HosvetKardex.Web.Services.IdentidadDocumentosService IdentidadDocumentos
 @inject AuthenticationStateProvider AuthStateProvider
 @inject NavigationManager Navigation
 
@@ -234,7 +235,7 @@
             data = EsDemo ? DemoCargar!(desde,hasta) : await ContabilidadService.ObtenerEstadoResultadosAsync(currentUserId, desde, hasta);
     }
 
-    private async Task ImprimirAsync() => await JS.InvokeVoidAsync("window.print");
+    private async Task ImprimirAsync() => await IdentidadDocumentos.ImprimirPaginaAsync(JS);
 
     private async Task ExportarExcelMensualAsync()
     {

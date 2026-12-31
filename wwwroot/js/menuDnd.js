@@ -17,24 +17,49 @@ export function initMenuDnd(container, dotNetRef) {
         }
     }
 
+    function obtenerScrollContainer() {
+        if (container.scrollHeight > container.clientHeight + 2) return container;
+        const ancestro = container.closest(".menu-org-scroll");
+        if (ancestro && ancestro.scrollHeight > ancestro.clientHeight + 2) return ancestro;
+        return null;
+    }
+
     function pasoAutoScroll() {
         if (!scrollVel || !origenId) {
             scrollRaf = 0;
             return;
         }
-        window.scrollBy(0, scrollVel);
+        const scrollEl = obtenerScrollContainer();
+        if (scrollEl) {
+            scrollEl.scrollTop += scrollVel;
+        } else {
+            window.scrollBy(0, scrollVel);
+        }
         scrollRaf = requestAnimationFrame(pasoAutoScroll);
     }
 
     function actualizarAutoScroll(clientY) {
-        const margen = 95;
-        const alto = window.innerHeight || document.documentElement.clientHeight;
-        if (clientY < margen) {
-            scrollVel = -Math.max(6, Math.round(((margen - clientY) / margen) * 18));
-        } else if (clientY > alto - margen) {
-            scrollVel = Math.max(6, Math.round(((clientY - (alto - margen)) / margen) * 18));
+        const scrollEl = obtenerScrollContainer();
+        if (scrollEl) {
+            const rect = scrollEl.getBoundingClientRect();
+            const margen = 70;
+            if (clientY < rect.top + margen) {
+                scrollVel = -Math.max(6, Math.round(((rect.top + margen - clientY) / margen) * 18));
+            } else if (clientY > rect.bottom - margen) {
+                scrollVel = Math.max(6, Math.round(((clientY - (rect.bottom - margen)) / margen) * 18));
+            } else {
+                scrollVel = 0;
+            }
         } else {
-            scrollVel = 0;
+            const margen = 95;
+            const alto = window.innerHeight || document.documentElement.clientHeight;
+            if (clientY < margen) {
+                scrollVel = -Math.max(6, Math.round(((margen - clientY) / margen) * 18));
+            } else if (clientY > alto - margen) {
+                scrollVel = Math.max(6, Math.round(((clientY - (alto - margen)) / margen) * 18));
+            } else {
+                scrollVel = 0;
+            }
         }
         if (scrollVel !== 0 && !scrollRaf) {
             scrollRaf = requestAnimationFrame(pasoAutoScroll);
@@ -48,8 +73,62 @@ export function initMenuDnd(container, dotNetRef) {
         ultimoMarcado = null;
     }
 
+    function buscarDestinoPorY(clientY, esBloque) {
+        const selector = esBloque
+            ? '.menu-tree-node[data-raiz-id]:not([data-raiz-id="0"])'
+            : '[data-menu-id]';
+        const candidatos = container.querySelectorAll(selector);
+        let mejor = null;
+        let mejorDist = Infinity;
+        for (const el of candidatos) {
+            const id = parseInt((esBloque ? el.dataset.raizId : el.dataset.menuId) || "0", 10);
+            if (!id || id === origenId) continue;
+            const rect = el.getBoundingClientRect();
+            if (rect.height <= 0) continue;
+            const centro = rect.top + rect.height / 2;
+            const dist = Math.abs(clientY - centro);
+            if (dist < mejorDist) {
+                mejorDist = dist;
+                mejor = el;
+            }
+        }
+        return mejor;
+    }
+
+    function calcularInfo(target, clientY) {
+        if (!origenId) return null;
+
+        if (origenEsBloque) {
+            let bloque = target && target.closest ? target.closest('.menu-tree-node[data-raiz-id]:not([data-raiz-id="0"])') : null;
+            if (!bloque) bloque = buscarDestinoPorY(clientY, true);
+            if (!bloque) return null;
+            const destId = parseInt(bloque.dataset.raizId || "0", 10);
+            if (!destId || destId === origenId) return null;
+            const rect = bloque.getBoundingClientRect();
+            const modoBloque = clientY < rect.top + rect.height / 2 ? "arriba" : "abajo";
+            return { el: bloque, destId, modo: modoBloque, nombre: bloque.dataset.raizNombre || "", esBloque: true };
+        }
+
+        let row = target && target.closest ? target.closest("[data-menu-id]") : null;
+        if (!row) row = buscarDestinoPorY(clientY, false);
+        if (!row) return null;
+        const destId = parseInt(row.dataset.menuId || "0", 10);
+        if (!destId || destId === origenId) return null;
+
+        const esPadre = row.dataset.esPadre === "true";
+        const rect = row.getBoundingClientRect();
+        let modo;
+        if (esPadre && rect.height > 0) {
+            const rel = (clientY - rect.top) / rect.height;
+            modo = rel < 0.25 ? "arriba" : rel > 0.75 ? "abajo" : "dentro";
+        } else {
+            modo = clientY < rect.top + rect.height / 2 ? "arriba" : "abajo";
+        }
+        return { el: row, destId, modo, nombre: row.dataset.nombre || "", esBloque: false };
+    }
+
     function onDragStart(e) {
-        const row = e.target.closest("[data-menu-id]");
+        const row = e.target && e.target.closest ? e.target.closest("[data-menu-id]") : null;
         if (!row) return;
         origenId = parseInt(row.dataset.menuId || "0", 10);
         origenEsBloque = row.dataset.esBloque === "true";
@@ -63,62 +142,18 @@ export function initMenuDnd(container, dotNetRef) {
         }
     }
 
-    function resolverDestino(target) {
-        if (!origenId) return null;
-        if (origenEsBloque) {
-            const bloque = target.closest('.menu-tree-node[data-raiz-id]:not([data-raiz-id="0"])');
-            if (!bloque) return null;
-            const destId = parseInt(bloque.dataset.raizId || "0", 10);
-            if (!destId || destId === origenId) return null;
-            return { el: bloque, destId, modo: "abajo", nombre: bloque.dataset.raizNombre || "", esBloque: true };
-        }
-
-        const row = target.closest("[data-menu-id]");
-        if (!row) return null;
-        const destId = parseInt(row.dataset.menuId || "0", 10);
-        if (!destId || destId === origenId) return null;
-
-        const padreDest = row.dataset.padre || "0";
-        const esPadre = row.dataset.esPadre === "true";
-        let modo = "abajo";
-        if (padreDest !== origenPadre && esPadre) {
-            modo = "dentro";
-        } else {
-            const rect = row.getBoundingClientRect();
-            const mitad = rect.top + rect.height / 2;
-            modo = target && window.event && window.event.clientY < mitad ? "arriba" : "abajo";
-        }
-        return { el: row, destId, modo, nombre: row.dataset.nombre || "", esBloque: false };
-    }
-
     function onDragOver(e) {
         if (!origenId) return;
         e.preventDefault();
         if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
         actualizarAutoScroll(e.clientY);
 
-        let info;
-        if (origenEsBloque) {
-            const bloque = e.target.closest('.menu-tree-node[data-raiz-id]:not([data-raiz-id="0"])');
-            if (!bloque) { limpiarMarcas(); return; }
-            const destId = parseInt(bloque.dataset.raizId || "0", 10);
-            if (!destId || destId === origenId) { limpiarMarcas(); return; }
-            const rect = bloque.getBoundingClientRect();
-            const modoBloque = e.clientY < rect.top + rect.height / 2 ? "arriba" : "abajo";
-            info = { el: bloque, destId, modo: modoBloque, nombre: bloque.dataset.raizNombre || "", esBloque: true };
-        } else {
-            const row = e.target.closest("[data-menu-id]");
-            if (!row) { limpiarMarcas(); return; }
-            const destId = parseInt(row.dataset.menuId || "0", 10);
-            if (!destId || destId === origenId) { limpiarMarcas(); return; }
-            const padreDest = row.dataset.padre || "0";
-            const esPadre = row.dataset.esPadre === "true";
-            const rect = row.getBoundingClientRect();
-            const modo = (padreDest !== origenPadre && esPadre)
-                ? "dentro"
-                : (e.clientY < rect.top + rect.height / 2 ? "arriba" : "abajo");
-            info = { el: row, destId, modo, nombre: row.dataset.nombre || "", esBloque: false };
+        if (e.target && e.target.closest && e.target.closest(".dnd-block-banner")) {
+            return;
         }
+
+        const info = calcularInfo(e.target, e.clientY);
+        if (!info) return;
 
         if (ultimoMarcado && ultimoMarcado.el === info.el && ultimoMarcado.modo === info.modo) return;
         container.querySelectorAll(".dnd-drop-above, .dnd-drop-below, .dnd-drop-inside, .dnd-block-above, .dnd-block-below")
@@ -145,7 +180,7 @@ export function initMenuDnd(container, dotNetRef) {
         e.preventDefault();
         e.stopPropagation();
 
-        const marcado = ultimoMarcado || resolverDestino(e.target);
+        const marcado = ultimoMarcado || calcularInfo(e.target, e.clientY);
         const orig = origenId;
         origenId = 0;
         detenerAutoScroll();
@@ -166,11 +201,13 @@ export function initMenuDnd(container, dotNetRef) {
     container.addEventListener("dragover", onDragOver);
     container.addEventListener("drop", onDrop);
     container.addEventListener("dragend", onDragEnd);
+    document.addEventListener("dragend", onDragEnd);
 
     container._menuDndCleanup = () => {
         container.removeEventListener("dragstart", onDragStart);
         container.removeEventListener("dragover", onDragOver);
         container.removeEventListener("drop", onDrop);
         container.removeEventListener("dragend", onDragEnd);
+        document.removeEventListener("dragend", onDragEnd);
     };
 }

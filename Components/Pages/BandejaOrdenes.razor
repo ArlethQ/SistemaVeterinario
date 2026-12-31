@@ -509,7 +509,7 @@
                         <span class="fw-semibold text-primary me-1"><i class="bi bi-magic me-1"></i>Campos automáticos:</span>
                         <button type="button" class="btn btn-xs btn-outline-primary bg-white py-0 px-2"
                                 style="font-size:0.75rem" onmousedown="event.preventDefault()"
-                                @onclick='() => JS.InvokeVoidAsync("hosvetEditor.insertCompanyLogo", "editorConsentimientoHosp").AsTask()'>
+                                @onclick="InsertarLogoEmpresaModalAsync">
                             Usar logo de la empresa
                         </button>
                         @foreach (var campo in CamposAutomaticosPlantilla)
@@ -1978,8 +1978,16 @@
         {
             _inicializarEditorModal = false;
             await JS.InvokeVoidAsync("hosvetDialog.open", _dialogConsentimiento);
+            var identidadDoc = await IdentidadDocumentos.ObtenerAsync();
+            await JS.InvokeVoidAsync("hosvetEditor.setCompanyLogoUrl", identidadDoc.LogoUrl);
             await JS.InvokeVoidAsync("hosvetEditor.setContent", "editorConsentimientoHosp", _htmlConsentimiento);
         }
+    }
+
+    private async Task InsertarLogoEmpresaModalAsync()
+    {
+        var identidadDoc = await IdentidadDocumentos.ObtenerAsync();
+        await JS.InvokeVoidAsync("hosvetEditor.insertCompanyLogo", "editorConsentimientoHosp", identidadDoc.LogoUrl);
     }
 
     private async Task InsertarCampoConsentimientoAsync(string token)

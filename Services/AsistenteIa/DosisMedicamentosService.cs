@@ -119,6 +119,10 @@ public sealed partial class DosisMedicamentosService(ISqlDataService sql)
         return hallados.Where(h => !hallados.Any(o => h.Palabras.IsProperSubsetOf(o.Palabras))).ToList();
     }
 
+    /// <summary>"Rimadyl" → "Rimadyl Carprofeno": por la marca no se sabe de qué clase es.</summary>
+    public static string ConGenericos(string texto, IEnumerable<DosisMedicamento> dosis) =>
+        string.Join(' ', Nombrados(texto, dosis).Select(n => n.Farmaco).Prepend(texto));
+
     /// <summary>Los que tienen esa palabra en su nombre: "insulina" no dice cuál, y "metamizol" solo está combinado.</summary>
     public static List<string> Parecidos(string nombre, IEnumerable<DosisMedicamento> dosis)
     {
@@ -156,7 +160,8 @@ public sealed partial class DosisMedicamentosService(ISqlDataService sql)
             .Select(m => Math.Round(LeerDecimales(m.Groups["n"].Value) * (m.Groups["lb"].Success ? kilosPorLibra : 1m), 2)).Distinct().ToList();
     }
 
-    public static bool EsPesoPosible(decimal kilos) => kilos is > 0m and <= 120m;
+    /// <param name="especie">FEL: un gato no llega a 15 kg.</param>
+    public static bool EsPesoPosible(decimal kilos, string? especie = null) => kilos > 0m && kilos <= (especie == "FEL" ? 15m : 120m);
 
     [GeneratedRegex(@"(?<![\d.,/+])(?<n>\d+(?:[.,]\d+)?)\s*(?<u>mg|mcg|µg|μg|ug|g|ui)\s*(?:/|por)\s*(?<v>\d+(?:[.,]\d+)?)?\s*(?:ml|cc)\b|\bal\s+(?<pc>\d+(?:[.,]\d+)?)\s*%", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RegexLiquido();

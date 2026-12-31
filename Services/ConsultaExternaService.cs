@@ -3235,6 +3235,37 @@ public class ConsultaExternaService : IConsultaExternaService
         _plantillaHospVerificada = true;
     }
 
+    private static readonly System.Text.RegularExpressions.Regex RegexLogoSistemaPlantilla =
+        new(@"<img\b[^>]*\bsrc\s*=\s*[""']/?imagenes/(?:numerica_veterinaria_logo\.png|veterinaria\.jpg)[""'][^>]*/?>",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static readonly System.Text.RegularExpressions.Regex RegexMarcaSistemaPlantilla =
+        new(@"NUM[EÉ]RICA\s+SOFTWARE",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private async Task<string> ObtenerNombreEmpresaActivaAsync()
+    {
+        if (!_session.IsAuthenticated) return string.Empty;
+        var sql = $"SELECT TOP (1) COALESCE(NULLIF(LTRIM(RTRIM(e.nombre)), ''), '') FROM dbo.EMPRESA e WITH (NOLOCK) WHERE e.idEmpresa IN ({AlcanceEmpresaClinica.Empresa});";
+        var nombre = await _db.ExecuteScalarAsync<string?>(sql, new { UsuarioEmpresa = _session.IdUser });
+        return string.IsNullOrWhiteSpace(nombre) ? string.Empty : nombre.Trim();
+    }
+
+    private static string ReemplazarMarcaSistemaPorEmpresa(string html, string? nombreEmpresa)
+    {
+        if (string.IsNullOrEmpty(html)) return string.Empty;
+        var sinLogo = RegexLogoSistemaPlantilla.Replace(html, IdentidadDocumento.CampoLogo);
+        if (string.IsNullOrWhiteSpace(nombreEmpresa)) return sinLogo;
+        var nombreCodificado = System.Net.WebUtility.HtmlEncode(nombreEmpresa.Trim());
+        return RegexMarcaSistemaPlantilla.Replace(sinLogo, match =>
+            match.Value == match.Value.ToUpperInvariant()
+                ? nombreCodificado.ToUpperInvariant()
+                : nombreCodificado);
+    }
+
+    private static string ReemplazarLogoSistemaPorMetadato(string html) =>
+        string.IsNullOrEmpty(html) ? string.Empty : RegexLogoSistemaPlantilla.Replace(html, IdentidadDocumento.CampoLogo);
+
     public async Task<List<FormatoPlantillaDto>> ObtenerPlantillasFormatosAsync(string? tipo = null)
     {
         if (!_session.IsAuthenticated) return [];
@@ -3252,14 +3283,17 @@ public class ConsultaExternaService : IConsultaExternaService
 
         var lista = await _db.QueryAsync<FormatoPlantillaDto>(sql, new { Tipo = tipo, UsuarioEmpresa = _session.IdUser });
         var res = lista.ToList();
+        var nombreEmpresa = await ObtenerNombreEmpresaActivaAsync();
         foreach (var item in res)
         {
             if (!string.IsNullOrEmpty(item.FormArchivoHtml))
             {
-                item.FormArchivoHtml = CorregirCaracteresEspeciales(
-                    item.FormArchivoHtml
-                        .Replace("src=\"imagenes/", "src=\"/imagenes/")
-                        .Replace("src='imagenes/", "src='/imagenes/"));
+                item.FormArchivoHtml = ReemplazarMarcaSistemaPorEmpresa(
+                    CorregirCaracteresEspeciales(
+                        item.FormArchivoHtml
+                            .Replace("src=\"imagenes/", "src=\"/imagenes/")
+                            .Replace("src='imagenes/", "src='/imagenes/")),
+                    nombreEmpresa);
             }
         }
         return res;
@@ -3287,7 +3321,18 @@ public class ConsultaExternaService : IConsultaExternaService
               AND {AlcanceEmpresaClinica.PlantillaVisible}
             ORDER BY CASE WHEN f.form_idOrigen IS NOT NULL THEN 0
                           WHEN ISNULL(f.form_es_sistema, 0) = 1 THEN 1 ELSE 2 END, f.form_id ASC";
-        return await _db.QueryFirstOrDefaultAsync<FormatoPlantillaDto>(sql, new { Tipo = tipo, Nombre = nombreContiene, UsuarioEmpresa = _session.IdUser });
+        var item = await _db.QueryFirstOrDefaultAsync<FormatoPlantillaDto>(sql, new { Tipo = tipo, Nombre = nombreContiene, UsuarioEmpresa = _session.IdUser });
+        if (item is not null && !string.IsNullOrEmpty(item.FormArchivoHtml))
+        {
+            var nombreEmpresa = await ObtenerNombreEmpresaActivaAsync();
+            item.FormArchivoHtml = ReemplazarMarcaSistemaPorEmpresa(
+                CorregirCaracteresEspeciales(
+                    item.FormArchivoHtml
+                        .Replace("src=\"imagenes/", "src=\"/imagenes/")
+                        .Replace("src='imagenes/", "src='/imagenes/")),
+                nombreEmpresa);
+        }
+        return item;
     }
 
     public async Task<int> GuardarPlantillaFormatoAsync(int formId, string nombre, string html)
@@ -3392,15 +3437,18 @@ public class ConsultaExternaService : IConsultaExternaService
 
         if (string.IsNullOrWhiteSpace(plantilla))
         {
-            plantilla = @"<h4>CONSENTIMIENTO INFORMADO e-ForVets</h4>
+            plantilla = @"<h4>CONSENTIMIENTO INFORMADO</h4>
 <p>Yo, <strong>[NOMBRECLIENTE]</strong>, con cÃ©dula de identidad NÂ° <strong>[CEDULA]</strong>, en calidad de propietario/responsable del paciente <strong>[MASCOTA]</strong> (NHCL #[NHCL]), autorizo al equipo mÃ©dico del centro veterinario la realizaciÃ³n de los procedimientos diagnÃ³sticos, anestÃ©sicos, quirÃºrgicos o terapÃ©uticos explicados.</p>
 <p>Fecha: [FECHAPIE] | TelÃ©fono: [TELEFONOPIE]</p>";
         }
 
         var campos = await ObtenerCamposDocumentoAsync(nhcl);
-        var contenido = CorregirCaracteresEspeciales(plantilla)
-            .Replace("src=\"imagenes/", "src=\"/imagenes/")
-            .Replace("src='imagenes/", "src='/imagenes/");
+        var nombreEmpresa = await ObtenerNombreEmpresaActivaAsync();
+        var contenido = ReemplazarMarcaSistemaPorEmpresa(
+            CorregirCaracteresEspeciales(plantilla)
+                .Replace("src=\"imagenes/", "src=\"/imagenes/")
+                .Replace("src='imagenes/", "src='/imagenes/"),
+            nombreEmpresa);
         return System.Text.RegularExpressions.Regex.Replace(contenido, @"\[[A-Z]+\]", match =>
         {
             if (!campos.TryGetValue(match.Value, out var valor)) return match.Value;

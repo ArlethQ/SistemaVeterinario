@@ -260,18 +260,19 @@
 
     private List<MenuItemModel> MenusVisibles => _menus.Where(EsMenuVisiblePorPlan).ToList();
 
-    private bool EsMenuVisiblePorPlan(MenuItemModel m)
+    private bool EsMenuVisiblePorPlan(MenuItemModel m) =>
+        Permisos.PermitePorLicencia(m.Url ?? "");
+
+    private bool EsRolVisiblePorPlan(RolUsuarioModel r)
     {
-        var ruta = PermisosNavegacion.Normalizar(m.Url ?? "");
-        if (ruta == "petshop" || ruta.StartsWith("petshop/", StringComparison.OrdinalIgnoreCase))
-            return Permisos.Permite("petshop/pedidos");
-        if (ruta == "peluqueria" || ruta.StartsWith("peluqueria/", StringComparison.OrdinalIgnoreCase))
-            return Permisos.Permite("peluqueria/ordenes");
+        if (r.EsContador && !Permisos.PermitePorLicencia("contabilidad/libros/plan-cuentas")) return false;
+        if (r.EsPeluquero && !Permisos.PermitePorLicencia("peluqueria/ordenes")) return false;
         return true;
     }
 
     private IEnumerable<RolUsuarioModel> RolesFiltrados =>
         _roles
+            .Where(EsRolVisiblePorPlan)
             .Where(r => string.IsNullOrWhiteSpace(_filtroRol) || r.Descripcion.Contains(_filtroRol, StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(r => r.EsPredeterminado)
             .ThenBy(r => r.Id);

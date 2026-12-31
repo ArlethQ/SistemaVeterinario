@@ -10,6 +10,7 @@
 @inject NavigationManager Navigation
 @inject SweetAlertService AlertService
 @inject IJSRuntime JS
+@inject HosvetKardex.Web.Services.IdentidadDocumentosService IdentidadDocumentos
 
 <PageTitle>Asientos Contables | e-ForVets</PageTitle>
 
@@ -272,7 +273,7 @@
             ? asientos
             : asientos.Where(a => a.Detalles.Any(d => string.Equals(d.CodigoCuenta, filtroCuentaCodigo, StringComparison.OrdinalIgnoreCase)));
 
-    private async Task ImprimirAsync() => await JS.InvokeVoidAsync("window.print");
+    private async Task ImprimirAsync() => await IdentidadDocumentos.ImprimirPaginaAsync(JS);
     private int? detalleExpandidoId;
 
     private bool mostrandoEditor;

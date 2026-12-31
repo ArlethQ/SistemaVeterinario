@@ -56,6 +56,16 @@ public class MenuPlantillaModel
     public DateTime FechaActualizacion { get; set; }
 }
 
+public class MenuIconoEmpresaModel
+{
+    public int Id { get; set; }
+    public int IdEmpresa { get; set; }
+    public string Etiqueta { get; set; } = string.Empty;
+    public string Tipo { get; set; } = "bi"; // "bi" o "img"
+    public string Valor { get; set; } = string.Empty; // "bi-..." o "data:image/png;base64,..."
+    public DateTime FechaCreacion { get; set; }
+}
+
 public class RolUsuarioModel
 {
     public int Id { get; set; }

@@ -139,9 +139,17 @@ public sealed partial class MovilAccesoService
     {
         var detalle = await ConstruirDetalleConsumoMovilAsync(a, proforma);
         var items = (List<Dictionary<string, object?>>)detalle["items"]!;
-        string nombreClinica = await db.ExecuteScalarAsync<string?>(
-            "SELECT TOP (1) RTRIM(ISNULL(NOMBREEMPRESA, 'Clínica Veterinaria')) FROM dbo.EMPRESA WITH (NOLOCK) WHERE idEmpresa = @IdEmpresa;",
-            new { a.IdEmpresa }) ?? "e-ForVets";
+        var empresaInfo = await db.QueryFirstOrDefaultAsync<(string Nombre, byte[]? Logo)>(
+            """
+            SELECT TOP (1)
+                COALESCE(NULLIF(LTRIM(RTRIM(nombre)), ''), NULLIF(LTRIM(RTRIM(NOMBREEMPRESA)), ''), 'Clínica Veterinaria') AS Nombre,
+                LogoDocumentos AS Logo
+            FROM dbo.EMPRESA WITH (NOLOCK)
+            WHERE idEmpresa = @IdEmpresa;
+            """,
+            new { a.IdEmpresa });
+        string nombreClinica = string.IsNullOrWhiteSpace(empresaInfo.Nombre) ? "Clínica Veterinaria" : empresaInfo.Nombre.Trim();
+        byte[]? logoClinica = empresaInfo.Logo is { Length: > 0 } ? empresaInfo.Logo : null;
 
         decimal subCons = Convert.ToDecimal(detalle["totalConsultaServiciosFarmacia"]);
         decimal subHosp = Convert.ToDecimal(detalle["totalHospitalizacion"]);
@@ -162,7 +170,9 @@ public sealed partial class MovilAccesoService
                 {
                     col.Item().Row(row =>
                     {
-                        row.RelativeItem().Column(c =>
+                        if (logoClinica is not null)
+                            row.ConstantItem(64).PaddingRight(10).Height(38).Image(logoClinica).FitArea();
+                        row.RelativeItem().AlignMiddle().Column(c =>
                         {
                             c.Item().Text(nombreClinica).Bold().FontSize(13).FontColor("#0A2540");
                             c.Item().Text("RESUMEN DE CONSUMOS (PROFORMA)").Bold().FontSize(11).FontColor("#EF6C00");
@@ -279,7 +289,7 @@ public sealed partial class MovilAccesoService
                         .Italic().FontSize(8.5f).FontColor("#64748B");
                 });
 
-                page.Footer().AlignCenter().Text("Generado desde e-ForVets / e-ForPets").FontSize(8).FontColor("#94A3B8");
+                page.Footer().AlignCenter().Text($"Generado por {nombreClinica}").FontSize(8).FontColor("#94A3B8");
             });
         });
 

@@ -55,6 +55,7 @@ public sealed class PetshopService : IPetshopService
     private readonly IAuthService _auth;
     private readonly IWebHostEnvironment _env;
     private readonly ILogger<PetshopService> _logger;
+    private readonly ILicenciaEmpresaService _licencias;
     private readonly NotificacionClinicaHub? _notificacionHub;
 
     public PetshopService(
@@ -63,6 +64,7 @@ public sealed class PetshopService : IPetshopService
         IAuthService auth,
         IWebHostEnvironment env,
         ILogger<PetshopService> logger,
+        ILicenciaEmpresaService licencias,
         NotificacionClinicaHub? notificacionHub = null)
     {
         _db = db;
@@ -70,6 +72,7 @@ public sealed class PetshopService : IPetshopService
         _auth = auth;
         _env = env;
         _logger = logger;
+        _licencias = licencias;
         _notificacionHub = notificacionHub;
     }
 
@@ -255,23 +258,7 @@ public sealed class PetshopService : IPetshopService
     public async Task<bool> TieneModuloPetshopActivoEmpresaAsync(int idEmpresa)
     {
         if (idEmpresa <= 0) return false;
-        var row = await _db.QueryFirstOrDefaultAsync<(string Plan, bool Petshop, DateTime? VigenciaHasta)?>(
-            """
-            SELECT TOP (1) RTRIM(ISNULL([Plan], '')) AS [Plan],
-                   ISNULL(Petshop, 0) AS Petshop,
-                   VigenciaHasta
-            FROM dbo.VT_SUSCRIPCION_COMPRA WITH (NOLOCK)
-            WHERE IdEmpresa = @IdEmpresa AND Estado = 'Activa'
-            ORDER BY Fecha DESC;
-            """,
-            new { IdEmpresa = idEmpresa });
-
-        // Empresas anteriores sin fila de suscripción conservan acceso completo.
-        if (row is null) return true;
-        if (row.Value.VigenciaHasta.HasValue && row.Value.VigenciaHasta.Value <= DateTime.UtcNow)
-            return false;
-
-        return string.Equals(row.Value.Plan, "hospital", StringComparison.OrdinalIgnoreCase) || row.Value.Petshop;
+        return (await _licencias.ObtenerEfectivaAsync(idEmpresa)).PermitePetshop;
     }
 
     public async Task<List<CatalogoItemGenericoDto>> ObtenerSucursalesWebAsync()

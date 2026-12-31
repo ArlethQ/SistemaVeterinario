@@ -314,7 +314,7 @@
     </div>
 }
 
-@if (!EnDemo && !EsSuperadministracion && Session.IsAuthenticated && Session.EmpresaId is > 0)
+@if (!EnDemo && !EsSuperadministracion && Session.IsAuthenticated && Session.EmpresaId is > 0 && (Permisos.Licencia?.PermiteAsistenteIa ?? true))
 {
     <AsistenteIaWidget RutaActual="@Nav.Uri" />
 }
@@ -386,7 +386,11 @@
         : EsSuperadministracion
             ? NavMenu.DestinosSuperadministracion.Select(d => (d.Nombre, d.Ruta))
             : Destinos)
-        .Where(d => (EnDemo ? DemoLayout.PermiteRuta?.Invoke(d.Ruta) == true : Permisos.Permite(d.Ruta.TrimStart('/'))) && d.Nombre.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase));
+        .Where(d => (EnDemo
+            ? DemoLayout.PermiteRuta?.Invoke(d.Ruta) == true
+            : (Permisos.Permite(d.Ruta.TrimStart('/')) &&
+               (!d.Ruta.Contains("categoria=peluqueria", StringComparison.OrdinalIgnoreCase) || Permisos.Permite("peluqueria/ordenes"))))
+            && d.Nombre.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase));
     private Task CambiarSucursalDemoAsync(ChangeEventArgs e) =>
         e.Value is string s && DemoLayout.OnCambiarSucursal is { } handler ? handler(s) : Task.CompletedTask;
     private void VolverAdministradorDemo() => DemoLayout.OnVolverAdmin?.Invoke();

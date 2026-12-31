@@ -107,17 +107,31 @@
             }.Where(valor => valor.Length > 0));
             var datos = string.Join(" · ", new[] { Referencia, Fecha?.ToString("dd/MM/yyyy") }
                 .Where(valor => !string.IsNullOrWhiteSpace(valor)));
-            var saludo = string.IsNullOrWhiteSpace(Tutor) ? "Hola" : $"Hola, {Tutor.Trim()}";
-            var firma = emisor.Length == 0 ? "Equipo veterinario" : emisor;
+            var nombreEmpresa = string.IsNullOrWhiteSpace(identidad.Nombre) ? (Empresa ?? "Tu clínica veterinaria") : identidad.Nombre;
+            var saludo = string.IsNullOrWhiteSpace(Tutor) ? "Hola," : $"Hola <strong>{Codificar(Tutor.Trim())}</strong>,";
             var contacto = string.IsNullOrWhiteSpace(Telefono) ? "" : $" al {Codificar(Telefono.Trim())}";
-            var contenido = $"<p>{Codificar(saludo)}:</p>"
-                + $"<p>Adjuntamos la receta veterinaria de <strong>{Codificar(Paciente)}</strong> en PDF.</p>"
-                + $"<p>{Codificar(datos)}</p>"
-                + "<p>En el documento encontrarás los medicamentos prescritos y las indicaciones del médico veterinario.</p>"
-                + $"<p>Si tienes dudas sobre la receta, comunícate con tu clínica veterinaria{contacto}.</p>"
-                + $"<p>Saludos,<br><strong>{Codificar(firma)}</strong></p>";
+            var detalles = PlantillaCorreoEmpresarial.TarjetaDetalles(
+                ("Mascota", Paciente?.Trim() ?? ""),
+                ("Referencia", Referencia?.Trim() ?? ""),
+                ("Fecha", Fecha?.ToString("dd/MM/yyyy") ?? ""),
+                ("Sucursal", Sucursal?.Trim() ?? ""));
+            var cuerpoHtml = $"<p style=\"margin:0 0 12px;\">{saludo}</p>"
+                + $"<p style=\"margin:0 0 4px;\">Adjuntamos la receta veterinaria de <strong>{Codificar(Paciente)}</strong> en formato PDF.</p>"
+                + detalles
+                + "<p style=\"margin:0 0 10px;\">En el documento adjunto encontrarás los medicamentos prescritos y las indicaciones del médico veterinario.</p>"
+                + $"<p style=\"margin:0;\">Si tienes dudas sobre la receta, comunícate con tu clínica veterinaria{contacto}.</p>";
+            var contenido = PlantillaCorreoEmpresarial.Construir(
+                nombreEmpresa: nombreEmpresa,
+                subtitulo: string.IsNullOrWhiteSpace(Sucursal) ? "Receta veterinaria" : $"Sucursal {Sucursal.Trim()}",
+                badge: "RECETA VETERINARIA",
+                titulo: string.IsNullOrWhiteSpace(Paciente) ? "Tu receta médica en PDF" : $"Receta de {Paciente.Trim()}",
+                contenidoHtml: cuerpoHtml,
+                notaPie: "Conserva el archivo PDF adjunto para seguimiento del tratamiento.",
+                tieneLogo: identidad.Logo is { Length: > 0 },
+                colorBadgeFondo: "#dcfce7",
+                colorBadgeTexto: "#15803d");
             var pdfFirmado = await Firma.ObtenerUltimoPdfFirmadoAsync(Orden, Nhcl, Tipo, DocumentoId);
-            await Correo.EnviarAsync(Destinatario!.Trim(), asunto, contenido, pdf: (NombreArchivo, pdfFirmado));
+            await Correo.EnviarAsync(Destinatario!.Trim(), asunto, contenido, pdf: (NombreArchivo, pdfFirmado), logoInline: identidad.Logo);
             _enviado = true;
             _mensaje = "Receta enviada por correo.";
             return true;

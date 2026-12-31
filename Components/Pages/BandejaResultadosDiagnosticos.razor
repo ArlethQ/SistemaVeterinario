@@ -713,7 +713,7 @@
                 <div class="results-editor-fields" role="group" aria-label="Campos automáticos">
                     <span><i class="bi bi-magic me-1" aria-hidden="true"></i>Campos automáticos</span>
                     <button type="button" class="results-action" onmousedown="event.preventDefault()"
-                            @onclick='() => JS.InvokeVoidAsync("hosvetEditor.insertCompanyLogo", _editorInformeId).AsTask()'>
+                            @onclick="InsertarLogoEmpresaInformeAsync">
                         Usar logo de la empresa
                     </button>
                     @foreach (var (token, etiqueta, valor) in CamposAutomaticos(resultado))
@@ -832,7 +832,15 @@
         if (!_cargarContenidoEditor || _resultadoSeleccionado == null) return;
 
         _cargarContenidoEditor = false;
+        var identidadDoc = await IdentidadDocumentos.ObtenerAsync();
+        await JS.InvokeVoidAsync("hosvetEditor.setCompanyLogoUrl", identidadDoc.LogoUrl);
         await JS.InvokeVoidAsync("hosvetEditor.setContent", _editorInformeId, NuevoInforme.ContenidoHtml);
+    }
+
+    private async Task InsertarLogoEmpresaInformeAsync()
+    {
+        var identidadDoc = await IdentidadDocumentos.ObtenerAsync();
+        await JS.InvokeVoidAsync("hosvetEditor.insertCompanyLogo", _editorInformeId, identidadDoc.LogoUrl);
     }
 
     private bool CargandoInicial { get; set; } = true;
