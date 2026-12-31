@@ -24,15 +24,17 @@ namespace Simetric.Services
         private readonly HttpClient _httpClient;
         private readonly IConfiguration _configuration;
         private readonly ILogger<PagoService> _logger;
+        private readonly PagomediosTokenProvider _tokens;
 
         public PagoService(
             HttpClient httpClient,
             IConfiguration configuration,
-            ILogger<PagoService> logger)
+            ILogger<PagoService> logger, PagomediosTokenProvider tokens)
         {
             _httpClient = httpClient;
             _configuration = configuration;
             _logger = logger;
+            _tokens = tokens;
         }
 
         public string BaseUrl => (_configuration["Pagomedios:BaseUrl"] ?? DefaultBaseUrl).TrimEnd('/');
@@ -211,16 +213,14 @@ namespace Simetric.Services
         public async Task<PagomediosApiResult> CrearSolicitudRecargaAsync(PagomediosRequest solicitud)
         {
             const string ruta = "/payment-requests";
-            var (token, origenToken) = ResolverTokenRecargas();
-            if (token is null)
-                return new PagomediosApiResult { ErrorMessage = "Las recargas en línea requieren la URL HTTPS y el token de Pagomedios." };
-
+            if (!EsOAuthRecargasConfigurado())
+                return new PagomediosApiResult { ErrorMessage = "Configure OAuth, LiveMode y la URL HTTPS de Pagomedios en el servidor." };
             var json = NormalizeHasCardsForPaymentRequest(ruta, JsonSerializer.Serialize(solicitud, JsonOptions));
-            var resultado = await SendRawAsync(HttpMethod.Post.Method, ruta, json, bearerTokenOverride: token);
+            var resultado = await SendRawAsync(HttpMethod.Post.Method, ruta, json, useOAuth: true);
             if (resultado.StatusCode is 401 or 403)
             {
                 _logger.LogWarning("PagoMedios rechazó la autorización de la solicitud de pago (HTTP {Estado}). Origen de la credencial: {Origen}.",
-                    resultado.StatusCode, origenToken);
+                    resultado.StatusCode, "OAuth");
                 resultado.ErrorMessage = "PagoMedios no autorizó el pago con Deuna. Puedes elegir transferencia bancaria o contactar a soporte.";
             }
             return resultado;
@@ -229,46 +229,51 @@ namespace Simetric.Services
         public async Task<PagomediosPaymentStatusResult?> ConfirmarRecargaAsync(
             string descripcion, string valorPersonalizado, decimal monto)
         {
-            var (token, _) = ResolverTokenRecargas();
-            if (token is null || string.IsNullOrWhiteSpace(descripcion) || string.IsNullOrWhiteSpace(valorPersonalizado) || monto <= 0)
+            if (!EsOAuthRecargasConfigurado() || string.IsNullOrWhiteSpace(descripcion) || string.IsNullOrWhiteSpace(valorPersonalizado) || monto <= 0)
                 return null;
 
             var result = await SendRawAsync(HttpMethod.Get.Method, "/payment-requests", null,
-                new Dictionary<string, string?> { ["integration"] = "true", ["description"] = descripcion }, token);
+                new Dictionary<string, string?> { ["integration"] = "true", ["description"] = descripcion }, useOAuth: true);
             if (!result.IsSuccess || string.IsNullOrWhiteSpace(result.ResponseBody))
                 return null;
 
             try
             {
                 using var document = JsonDocument.Parse(result.ResponseBody);
-                var coincidencias = EnumerateJsonObjects(document.RootElement).Where(item =>
-                {
-                    var etiqueta = FindDirectJsonValue(item, "description");
-                    var personalizado = FindDirectJsonValue(item, "customValue", "custom_value", "customvalue");
-                    return string.Equals(etiqueta, descripcion, StringComparison.Ordinal) &&
-                           (personalizado is null || string.Equals(personalizado, valorPersonalizado, StringComparison.Ordinal));
-                }).Take(2).ToList();
-                if (coincidencias.Count != 1)
+                var root = document.RootElement;
+                if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("data", out var data) ||
+                    data.ValueKind != JsonValueKind.Array)
                     return null;
 
-                var pago = coincidencias[0];
+                // La descripcion y el valor personalizado identifican esta compra, no la del navegador.
+                var matches = data.EnumerateArray().Where(item =>
+                    string.Equals(FindDirectJsonValue(item, "description"), descripcion, StringComparison.Ordinal) &&
+                    string.Equals(FindDirectJsonValue(item, "customValue", "custom_value"), valorPersonalizado, StringComparison.Ordinal))
+                    .Take(2).ToList();
+                if (matches.Count != 1) return null;
+                var pago = matches[0];
                 var valor = FindDirectJsonValue(pago, "amount");
                 if (!decimal.TryParse(valor, System.Globalization.NumberStyles.AllowDecimalPoint,
-                        System.Globalization.CultureInfo.InvariantCulture, out var montoProveedor) || montoProveedor != monto)
+                        System.Globalization.CultureInfo.InvariantCulture, out var importe) || importe != monto)
                     return null;
-
                 var moneda = FindDirectJsonValue(pago, "currency", "currency_code", "currencyCode");
                 if (moneda is not null && !string.Equals(moneda, "USD", StringComparison.OrdinalIgnoreCase))
                     return null;
-
-                var estado = FindDirectJsonValue(pago, "paymentStatus", "payment_status", "transactionStatus", "transaction_status")
-                    ?? FindDirectJsonValue(pago, "status", "state");
+                var estado = FindDirectJsonValue(pago, "status");
+                var modo = FindDirectJsonValue(pago, "liveMode", "live_mode");
+                var esperado = _configuration["Pagomedios:LiveMode"];
+                bool? real = modo?.Trim().ToLowerInvariant() switch
+                {
+                    "1" or "true" => true,
+                    "0" or "false" => false,
+                    _ => null
+                };
+                if (estado != "1" || esperado is not ("0" or "1") || real is null || real.Value != (esperado == "1"))
+                    return null;
                 var referencia = FindDirectJsonValue(pago, "reference", "transactionReference", "transaction_reference");
                 var autorizacion = FindDirectJsonValue(pago, "authorizationCode", "authorization_code", "authorization");
-                if (estado?.Trim().ToLowerInvariant() is not ("approved" or "paid" or "aprobado" or "pagado") ||
-                    (string.IsNullOrWhiteSpace(referencia) && string.IsNullOrWhiteSpace(autorizacion)))
+                if (string.IsNullOrWhiteSpace(referencia) && string.IsNullOrWhiteSpace(autorizacion))
                     return null;
-
                 return new PagomediosPaymentStatusResult
                 {
                     Found = true, Approved = true, Status = estado, Reference = referencia, AuthorizationCode = autorizacion
@@ -367,7 +372,8 @@ namespace Simetric.Services
             string path,
             string? jsonBody,
             IReadOnlyDictionary<string, string?>? query = null,
-            string? bearerTokenOverride = null)
+            string? bearerTokenOverride = null,
+            bool useOAuth = false)
         {
             var result = new PagomediosApiResult
             {
@@ -376,8 +382,8 @@ namespace Simetric.Services
                 SentAt = DateTimeOffset.Now
             };
 
-            var token = ResolveBearerToken(bearerTokenOverride);
-            if (string.IsNullOrWhiteSpace(token))
+            var token = useOAuth ? null : ResolveBearerToken(bearerTokenOverride);
+            if (!useOAuth && string.IsNullOrWhiteSpace(token))
             {
                 result.ErrorMessage = "Configura Pagomedios:BearerToken, Pagomedios:Token, la variable PAGOMEDIOS_BEARER_TOKEN o pega un token temporal.";
                 return result;
@@ -391,6 +397,15 @@ namespace Simetric.Services
             try
             {
                 var uri = BuildUri(path, query);
+                if (useOAuth)
+                {
+                    if (!EsOAuthRecargasConfigurado())
+                    {
+                        result.ErrorMessage = "Configure OAuth, LiveMode y la URL HTTPS de Pagomedios en el servidor.";
+                        return result;
+                    }
+                    token = await _tokens.GetAccessTokenAsync();
+                }
                 result.RequestUrl = uri.ToString();
 
                 using var request = new HttpRequestMessage(new HttpMethod(result.Method), uri);
@@ -406,6 +421,9 @@ namespace Simetric.Services
                 var stopwatch = Stopwatch.StartNew();
                 using var response = await _httpClient.SendAsync(request);
                 stopwatch.Stop();
+                // No repetir un POST de pago: una respuesta incierta exige conciliacion.
+                if (useOAuth && response.StatusCode == System.Net.HttpStatusCode.Unauthorized && token is not null)
+                    await _tokens.InvalidateAsync(token);
 
                 var responseBody = await response.Content.ReadAsStringAsync();
 
@@ -449,26 +467,9 @@ namespace Simetric.Services
             return new Uri(url, UriKind.Absolute);
         }
 
-        private (string? Token, string? Origen) ResolverTokenRecargas()
-        {
-            if (!Uri.TryCreate(BaseUrl, UriKind.Absolute, out var baseUri) || baseUri.Scheme != Uri.UriSchemeHttps)
-                return (null, null);
-
-            (string Nombre, string? Valor)[] opciones =
-            [
-                ("Pagomedios__BearerToken", Environment.GetEnvironmentVariable("Pagomedios__BearerToken")),
-                ("PAGOMEDIOS_BEARER_TOKEN", Environment.GetEnvironmentVariable("PAGOMEDIOS_BEARER_TOKEN")),
-                ("Pagomedios__Token", Environment.GetEnvironmentVariable("Pagomedios__Token")),
-                ("Pagomedios:BearerToken", _configuration["Pagomedios:BearerToken"]),
-                ("Pagomedios:Token", _configuration["Pagomedios:Token"])
-            ];
-            var (origen, valor) = opciones.FirstOrDefault(opcion => !string.IsNullOrWhiteSpace(opcion.Valor));
-            if (valor is null)
-                return (null, null);
-
-            var token = ResolveBearerToken(valor, allowDevelopmentFallback: false);
-            return string.IsNullOrWhiteSpace(token) ? (null, origen) : (token, origen);
-        }
+        private bool EsOAuthRecargasConfigurado() =>
+            _tokens.IsConfigured && _configuration["Pagomedios:LiveMode"] is "0" or "1" && Uri.TryCreate(BaseUrl, UriKind.Absolute, out var uri) &&
+            uri.Scheme == Uri.UriSchemeHttps && string.IsNullOrEmpty(uri.UserInfo);
 
         private string? ResolveBearerToken(string? bearerTokenOverride = null, bool allowDevelopmentFallback = true)
         {

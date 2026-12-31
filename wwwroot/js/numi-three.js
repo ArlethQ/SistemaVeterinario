@@ -19,6 +19,8 @@ export async function mountThree(canvas) {
     if(hat)hat.visible=new Date().getMonth()===11;
     const surpriseFace=model.getObjectByName('Cara_sorpresa') || model.getObjectByName('Cara sorpresa');
     if(surpriseFace)surpriseFace.visible=false;
+    const limb = name => model.getObjectByName(name.replace(' ', '_')) || model.getObjectByName(name);
+    const hangingLimbs = [[limb('Brazo Izquierdo'), .20], [limb('Brazo Derecho'), .20], [limb('Pierna Izquierdo'), .28], [limb('Pierna Derecho'), .28]];
     const camera=new THREE.OrthographicCamera(-1.5,1.5,2,-2,.1,20);
     const mixer=new THREE.AnimationMixer(model), clips=new Map(gltf.animations.map(clip=>[clip.name,clip]));
     const media=matchMedia('(prefers-reduced-motion: reduce)');
@@ -51,10 +53,11 @@ export async function mountThree(canvas) {
         requestAnimationFrame(render);
         if(!active||document.hidden||host.dataset.numiChatOpen==='true'||now-last<40)return;
         const dt=Math.min((now-last)/1000,.08);last=now;
-        const semantic=host.dataset.numiState||'idle',walking=host.dataset.numiWalking==='true';
+        const semantic=host.dataset.numiState||'idle',dragging=!preview&&host.classList.contains('ia-arrastrando'),walking=!dragging&&host.dataset.numiWalking==='true';
         if(seenSemantic!==semantic){seenSemantic=semantic;successPlayed=false;pointerAt=now;}
         let wanted=semantic;
         if(preview)wanted=semantic;
+        else if(dragging)wanted='hang';
         else if(walking)wanted='walk';
         else if(host.dataset.numiPreferred==='true')wanted=semantic;
         else if(semantic==='success'){
@@ -67,17 +70,24 @@ export async function mountThree(canvas) {
         }
         if(media.matches&&!preview)wanted='idle';
         choose(wanted,now);
-        if(surpriseFace)surpriseFace.visible=wanted==='surprise';
+        if(surpriseFace)surpriseFace.visible=wanted==='surprise'||(wanted==='hang'&&clips.has('hang'));
         if(!media.matches||preview)mixer.update(dt);else mixer.update(0);
         gaze+=(target-gaze)*.08;
-        model.rotation.y=media.matches?-.1:(walking?Number(host.dataset.numiDirection||1)*.55:-.15+gaze*.22);
+        model.rotation.y=media.matches?-.1:(dragging?-.05:walking?Number(host.dataset.numiDirection||1)*.55:-.15+gaze*.22);
         const w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;
         const half=hat?.visible?2.22:1.88;
         camera.left=-half*w/h;camera.right=half*w/h;camera.top=half;camera.bottom=-half;
         const middle=hat?.visible ? .23 : 0;
         camera.position.set(0,middle,7);camera.lookAt(0,middle,0);camera.updateProjectionMatrix();
         if(w!==oldW||h!==oldH){oldW=w;oldH=h;renderer.setSize(w,h,false);}
-        renderer.render(scene,camera);canvas.classList.add('numi-rendered');
+        // Apply inertia for this rendered frame only, without accumulating on the mixer's pose.
+        const pose=[];
+        if(wanted==='hang'&&clips.has('hang')&&!media.matches){
+            const sway=Math.max(-1,Math.min(1,Number(host.dataset.numiDragSway)||0));
+            for(const [joint,amount] of hangingLimbs)if(joint){pose.push([joint,joint.rotation.z]);joint.rotation.z-=sway*amount;}
+        }
+        try { renderer.render(scene,camera);canvas.classList.add('numi-rendered'); }
+        finally { for(const [joint,z] of pose)joint.rotation.z=z; }
     }
     requestAnimationFrame(render);
     return true;

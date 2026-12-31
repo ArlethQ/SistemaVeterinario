@@ -237,6 +237,12 @@ builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<TipoClienteService>();
 builder.Services.AddScoped<ClienteService>();
 // Pagomedios consume una API externa también desde controladores y workers sin circuito Blazor.
+builder.Services.AddHttpClient(PagomediosTokenProvider.ClientName, client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(30);
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("e-ForVets/1.0");
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddSingleton<PagomediosTokenProvider>();
 builder.Services.AddHttpClient<PagoService>(client => client.Timeout = TimeSpan.FromSeconds(60));
 builder.Services.AddScoped<RecargasDocumentosService>();
 builder.Services.AddScoped<SuscripcionesService>();
