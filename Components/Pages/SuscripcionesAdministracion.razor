@@ -1,4 +1,5 @@
 @page "/administracion/suscripciones"
+@using HosvetKardex.Web.Components.Shared
 @using Simetric.Services.EContax
 @inject SuscripcionesService Servicio
 @inject SessionStateService Session
@@ -42,6 +43,9 @@
                                     <small class="d-block text-muted mb-1">Ref: @c.Referencia</small>
                                 }
                                 <div class="d-flex flex-wrap gap-1">
+                                    <button class="btn btn-sm btn-primary" disabled="@_ocupado" @onclick="() => AbrirConfirmarPago(c)">
+                                        <i class="bi bi-check2-circle me-1" aria-hidden="true"></i>Confirmar pago
+                                    </button>
                                     @if (c.Estado == "Pendiente" && !string.IsNullOrWhiteSpace(c.PaymentUrl))
                                     {
                                         <button class="btn btn-sm btn-outline-primary" disabled="@_ocupado" @onclick="()=>VerificarAsync(c.Id)">Verificar DeUna</button>
@@ -54,13 +58,24 @@
                             }
                             else if(c.IdEmpresa is not null && !c.TieneAdministrador)
                             {
-                                <button class="btn btn-sm btn-primary" disabled="@_ocupado" @onclick="()=>Seleccionar(c)">Completar administrador</button>
-                                @if (c.Plan=="gratuito" && c.Estado=="Activa")
-                                {
-                                    <button class="btn btn-sm btn-outline-secondary" disabled="@_ocupado" @onclick="()=>ReabrirAsync(c.Id)">Regresar a solicitada</button>
-                                }
+                                <div class="d-flex flex-wrap gap-1">
+                                    <button class="btn btn-sm btn-primary" disabled="@_ocupado" @onclick="()=>Seleccionar(c)">Completar administrador</button>
+                                    <button class="btn btn-sm btn-outline-dark" disabled="@_ocupado" @onclick="() => AbrirLicencia(c)">Plan y módulos</button>
+                                    @if (c.Plan=="gratuito" && c.Estado=="Activa")
+                                    {
+                                        <button class="btn btn-sm btn-outline-secondary" disabled="@_ocupado" @onclick="()=>ReabrirAsync(c.Id)">Regresar a solicitada</button>
+                                    }
+                                </div>
                             }
-                            else if(c.IdEmpresa is not null) { <a href="/administracion/empresas" class="btn btn-sm btn-outline-primary">Administrar usuarios</a> }
+                            else if(c.IdEmpresa is not null)
+                            {
+                                <div class="d-flex flex-wrap gap-1">
+                                    <button class="btn btn-sm btn-outline-dark" disabled="@_ocupado" @onclick="() => AbrirLicencia(c)">
+                                        <i class="bi bi-sliders2-vertical me-1" aria-hidden="true"></i>Plan y módulos
+                                    </button>
+                                    <a href="/administracion/empresas" class="btn btn-sm btn-outline-primary">Empresas</a>
+                                </div>
+                            }
                             else if(c.Estado=="Provisionando") { <span class="text-warning">Revisar alta antes de reintentar</span> }
                         </td>
                     </tr>
@@ -91,11 +106,99 @@
             <div class="d-flex gap-2"><button class="btn btn-primary" disabled="@_ocupado" @onclick="ActivarAsync">Confirmar alta</button><button class="btn btn-outline-secondary" disabled="@_ocupado" @onclick="()=>_seleccion=null">Cancelar</button></div>
         </div>
     }
+    @if (_pagoPorConfirmar is { } pc)
+    {
+        <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" style="background: rgba(15, 23, 42, 0.54);" @onclick="() => { if (!_ocupado) _pagoPorConfirmar = null; }">
+            <div class="modal-dialog modal-lg modal-dialog-centered" @onclick:stopPropagation>
+                <div class="modal-content border-0 shadow-lg">
+                    <div class="modal-header bg-primary text-white">
+                        <div>
+                            <h2 class="h5 mb-0 fw-bold">Confirmar pago recibido</h2>
+                            <small class="opacity-75">@pc.Empresa · Plan @CatalogoSuscripciones.Obtener(pc.Plan).Nombre · $@pc.Total.ToString("0.00")</small>
+                        </div>
+                        <button type="button" class="btn-close btn-close-white" aria-label="Cerrar" disabled="@_ocupado" @onclick="() => _pagoPorConfirmar = null"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="row g-3 small mb-3">
+                            <div class="col-md-6">
+                                <div class="p-2 px-3 rounded border bg-light h-100">
+                                    <div class="fw-semibold text-primary mb-1">Detalle del plan</div>
+                                    <div>Plan: <strong>@CatalogoSuscripciones.Obtener(pc.Plan).Nombre</strong></div>
+                                    <div>Complementos:
+                                        @(pc.Petshop || pc.Peluqueria || pc.Contax || pc.Extras > 0
+                                            ? string.Join(", ", new[] {
+                                                pc.Extras > 0 ? $"+{pc.Extras} usuarios" : null,
+                                                pc.Contax ? "e-Bravus" : null,
+                                                pc.Petshop ? "Petshop" : null,
+                                                pc.Peluqueria ? "Peluquería" : null
+                                            }.Where(x => x is not null))
+                                            : "Ninguno")
+                                    </div>
+                                    <div>Total a verificar: <strong>$@pc.Total.ToString("0.00")</strong></div>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="p-2 px-3 rounded border bg-light h-100">
+                                    <div class="fw-semibold text-primary mb-1">Datos de transferencia</div>
+                                    <div>Banco: <strong>@(pc.TransferenciaBanco ?? "No indicado")</strong></div>
+                                    <div>Cuenta: <strong>@(pc.TransferenciaCuenta ?? "No indicada")</strong></div>
+                                    <div>Titular: <strong>@(pc.TransferenciaTitular ?? "No indicado")</strong></div>
+                                    <div>Ref. actual: <strong>@(pc.Referencia ?? "—")</strong></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        @if (!string.IsNullOrWhiteSpace(pc.ComprobanteBase64))
+                        {
+                            var mime = (pc.ComprobanteNombre ?? "").EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : "image/jpeg";
+                            <div class="mb-3 text-center border rounded p-2 bg-light-subtle">
+                                <small class="d-block text-muted mb-1">Comprobante adjunto: @pc.ComprobanteNombre</small>
+                                <img src="@($"data:{mime};base64,{pc.ComprobanteBase64}")" alt="Comprobante de transferencia" class="img-fluid rounded" style="max-height: 280px;" />
+                            </div>
+                        }
+
+                        <label class="form-label small fw-semibold" for="ref-pago-manual">Número de comprobante / referencia (opcional)</label>
+                        <input id="ref-pago-manual" class="form-control" maxlength="150" placeholder="Ej. Transf. #123456 Banco Pichincha" @bind="_referenciaManual" disabled="@_ocupado" />
+                        <p class="small text-muted mt-2 mb-0">
+                            Al confirmar, la solicitud pasará a estado <strong>Pagada</strong> y podrás activar la veterinaria con los módulos correspondientes a su plan.
+                        </p>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-secondary" disabled="@_ocupado" @onclick="() => _pagoPorConfirmar = null">Cancelar</button>
+                        <button type="button" class="btn btn-primary px-4" disabled="@_ocupado" @onclick="ConfirmarPagoManualAsync">
+                            @if (_ocupado)
+                            {
+                                <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                                <span>Confirmando...</span>
+                            }
+                            else
+                            {
+                                <i class="bi bi-check2-circle me-1" aria-hidden="true"></i>
+                                <span>Confirmar pago recibido</span>
+                            }
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (_licenciaEmpresaId is int empLicId)
+    {
+        <LicenciaEmpresaModal IdEmpresa="@empLicId"
+                              NombreEmpresa="@_licenciaEmpresaNombre"
+                              OnClose="() => _licenciaEmpresaId = null"
+                              OnGuardado="CargarAsync" />
+    }
 </div>
 
 @code {
     private IReadOnlyList<CompraSuscripcion> _compras=[];
     private CompraSuscripcion? _seleccion;
+    private CompraSuscripcion? _pagoPorConfirmar;
+    private string _referenciaManual = "";
+    private int? _licenciaEmpresaId;
+    private string _licenciaEmpresaNombre = "";
     private bool _autorizado,_ocupado,_error;
     private string? _mensaje;
     private string _claveTemporal = "";
@@ -164,5 +267,38 @@
         catch(Exception ex) { Fallo(ex); }
         finally { _ocupado=false; }
     }
+    private void AbrirConfirmarPago(CompraSuscripcion c)
+    {
+        _pagoPorConfirmar = c;
+        _referenciaManual = c.Referencia ?? "";
+    }
+
+    private void AbrirLicencia(CompraSuscripcion c)
+    {
+        if (c.IdEmpresa is not int empId) return;
+        _licenciaEmpresaId = empId;
+        _licenciaEmpresaNombre = c.Empresa;
+    }
+
+    private async Task ConfirmarPagoManualAsync()
+    {
+        if (_ocupado || _pagoPorConfirmar is null || !await Session.PuedeAdministrarEmpresasAsync()) return;
+        _ocupado = true;
+        try
+        {
+            var res = await Servicio.ConfirmarPagoManualAsync(_pagoPorConfirmar.Id, Session, _referenciaManual);
+            _error = !res.Exito;
+            _mensaje = res.Mensaje;
+            if (res.Exito)
+            {
+                _pagoPorConfirmar = null;
+                _referenciaManual = "";
+                await CargarAsync();
+            }
+        }
+        catch (Exception ex) { Fallo(ex); }
+        finally { _ocupado = false; }
+    }
+
     private void Fallo(Exception ex){Logger.LogError(ex,"Operación de suscripción no completada.");_error=true;_mensaje="No se pudo completar la operación. Revisa la solicitud antes de volver a intentarlo.";}
 }

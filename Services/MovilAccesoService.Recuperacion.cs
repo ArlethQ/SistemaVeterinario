@@ -131,7 +131,18 @@ public sealed partial class MovilAccesoService
 
         string correoDestino = cuenta.Correo;
         int idAccesoLog = cuenta.IdAcceso;
-        string htmlCorreo = ConstruirCorreoRecuperacion(codigo);
+        var clinicaInfo = await db.QueryFirstOrDefaultAsync<ClinicaCorreoRecuperacion>(
+            """
+            SELECT TOP 1 RTRIM(e.nombre) AS Clinica, e.LogoDocumentos AS Logo
+            FROM dbo.vt_clientes_movil_vinculo v
+            JOIN dbo.EMPRESA e ON e.idEmpresa = v.IdEmpresa AND e.estado = 1
+            WHERE v.IdAcceso = @IdAcceso AND v.Estado = 'A'
+            ORDER BY v.IdVinculo DESC;
+            """,
+            new { cuenta.IdAcceso });
+        byte[]? logoClinica = clinicaInfo?.Logo;
+        string nombreClinica = string.IsNullOrWhiteSpace(clinicaInfo?.Clinica) ? "e-ForVets" : clinicaInfo!.Clinica;
+        string htmlCorreo = ConstruirCorreoRecuperacion(codigo, nombreClinica, logoClinica is { Length: > 0 });
 
         // Dispatch SMTP send in the background using a fresh DI scope so the
         // HTTP response returns immediately and avoids timing differences
@@ -144,9 +155,10 @@ public sealed partial class MovilAccesoService
                 var scopedEmail = scope.ServiceProvider.GetRequiredService<IEmailService>();
                 await scopedEmail.EnviarAsync(
                     correoDestino,
-                    "Código para recuperar tu contraseña - e-ForVets",
+                    $"Código para recuperar tu contraseña - {nombreClinica}",
                     htmlCorreo,
-                    CancellationToken.None);
+                    CancellationToken.None,
+                    logoInline: logoClinica);
             }
             catch (Exception ex)
             {
@@ -258,22 +270,36 @@ public sealed partial class MovilAccesoService
         return (true, "Tu contraseña quedó actualizada. Ya puedes iniciar sesión.", 200);
     }
 
-    private static string ConstruirCorreoRecuperacion(string codigo)
+    private static string ConstruirCorreoRecuperacion(string codigo, string clinica, bool tieneLogo)
     {
-        return $"""
-            <div style="font-family:Segoe UI,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#FFF9F4;border-radius:16px;border:1px solid #DDE5EF;">
-              <h2 style="color:#142D4E;margin:0 0 12px 0;">Recupera tu contraseña en e-ForVets</h2>
-              <p style="color:#475569;font-size:14px;line-height:22px;margin:0 0 18px 0;">
-                Usa este código de verificación para crear una nueva contraseña. Es válido por {RecuperacionMinutosVigencia} minutos y solo puede usarse una vez.
-              </p>
-              <div style="background:#FFFFFF;border:1px solid #CAD9EC;border-radius:12px;padding:16px;text-align:center;margin:0 0 18px 0;">
-                <span style="font-size:32px;font-weight:800;letter-spacing:8px;color:#EF6C00;">{codigo}</span>
+        var cuerpoHtml = $"""
+            <p style="margin:0 0 16px;">
+              Usa este código de verificación para crear una nueva contraseña. Es válido por <strong>{RecuperacionMinutosVigencia} minutos</strong> y solo puede usarse una vez.
+            </p>
+            <div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:12px;padding:20px;text-align:center;margin:18px 0;">
+              <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:#c2410c;margin-bottom:8px;">
+                Tu código de verificación
               </div>
-              <p style="color:#657287;font-size:12px;line-height:18px;margin:0;">
-                Si no solicitaste este cambio, puedes ignorar este correo. Tu cuenta seguirá protegida.
-              </p>
+              <span style="font-family:Consolas,Monaco,monospace;font-size:32px;font-weight:800;letter-spacing:8px;color:#ea580c;">{codigo}</span>
             </div>
             """;
+
+        return PlantillaCorreoEmpresarial.Construir(
+            nombreEmpresa: clinica,
+            subtitulo: "Seguridad de tu cuenta",
+            badge: "RECUPERACIÓN DE CONTRASEÑA",
+            titulo: "Recupera tu contraseña",
+            contenidoHtml: cuerpoHtml,
+            notaPie: "Si no solicitaste este cambio, puedes ignorar este correo. Tu cuenta seguirá protegida.",
+            tieneLogo: tieneLogo,
+            colorBadgeFondo: "#ffedd5",
+            colorBadgeTexto: "#c2410c");
+    }
+
+    private sealed class ClinicaCorreoRecuperacion
+    {
+        public string Clinica { get; set; } = string.Empty;
+        public byte[]? Logo { get; set; }
     }
 
     private sealed class CuentaRecuperacionDto

@@ -11,6 +11,7 @@
 @using Simetric.DTOs
 @using Simetric.Models
 @using Simetric.Models.EContax
+@using HosvetKardex.Web.Services
 @using EmisorModel = Simetric.Models.Emisor
 @using Simetric.Services
 @inject PagoService PagoService
@@ -1337,6 +1338,11 @@
             {
                 if (RecargasDocumentosService.ObtenerPlanVigente(items, DateTime.Now) is not null)
                     throw new InvalidOperationException(MensajeRecargaBloqueadaPlanIlimitado);
+
+                if (!esTransferencia)
+                    await PagomediosControl.PrepararAsync(context, new PagomediosControlDatos(
+                        Guid.ParseExact(compra.Id, "N"), "Recarga", empresa, PagoService.ModoControl,
+                        compra.MontoTotal, compra.DescripcionPagomedios!, compra.CustomValue!));
 
                 items.Insert(0, compra);
                 RecargasDocumentosService.GuardarHistorial(cuenta, items);

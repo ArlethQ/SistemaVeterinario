@@ -9,7 +9,7 @@ public sealed class RecordatorioCorreoWorker(IServiceScopeFactory scopes, ILogge
 {
     private DateTime _proximaPrevencionUtc = DateTime.MinValue;
     private sealed class Pendiente { public int Id { get; set; } public int Empresa { get; set; } public int Localidad { get; set; } public int Sucursal { get; set; } public int Nhcl { get; set; } public DateTime Fecha { get; set; } public string Categoria { get; set; } = ""; }
-    private sealed class Destino { public string Correo { get; set; } = ""; public string Paciente { get; set; } = ""; public string Empresa { get; set; } = ""; }
+    private sealed class Destino { public string Correo { get; set; } = ""; public string Paciente { get; set; } = ""; public string Tutor { get; set; } = ""; public string Empresa { get; set; } = ""; public string Sucursal { get; set; } = ""; public byte[]? Logo { get; set; } }
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer=new PeriodicTimer(TimeSpan.FromMinutes(1));
@@ -64,7 +64,9 @@ public sealed class RecordatorioCorreoWorker(IServiceScopeFactory scopes, ILogge
             try
             {
                 var d=await db.QueryFirstOrDefaultAsync<Destino>("""
-                    SELECT TOP 1 RTRIM(c.pa_email) Correo,RTRIM(p.mas_nombre) Paciente,RTRIM(e.nombre) Empresa
+                    SELECT TOP 1 RTRIM(c.pa_email) Correo,RTRIM(p.mas_nombre) Paciente,
+                           LTRIM(RTRIM(ISNULL(c.pa_nombres,'')+' '+ISNULL(c.pa_apellidos,''))) Tutor,
+                           RTRIM(e.nombre) Empresa,RTRIM(l.loc_descripcion) Sucursal,e.LogoDocumentos Logo
                     FROM dbo.vt_recordatorio r
                     JOIN dbo.EMPRESA e ON e.idEmpresa=r.idEmpresa AND e.estado=1
                     JOIN dbo.vt_localidades l ON l.loc_id=r.idLocalidad AND l.idEmpresa=r.idEmpresa AND l.idSucursal=r.idSucursal AND ISNULL(l.loc_estado,'A')='A'
@@ -78,20 +80,30 @@ public sealed class RecordatorioCorreoWorker(IServiceScopeFactory scopes, ILogge
                     """,p);
                 if(d is not null && MailAddress.TryCreate(d.Correo,out var address))
                 {
-                    var categoria=WebUtility.HtmlEncode(p.Categoria);
-                    var empresa=WebUtility.HtmlEncode(d.Empresa);
-                    var paciente=WebUtility.HtmlEncode(d.Paciente);
-                    var html=$"""
-                        <div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#18354f">
-                          <div style="background:#07568c;color:#fff;padding:22px;border-radius:12px 12px 0 0"><strong>{empresa}</strong><h2 style="margin:10px 0 0">Recordatorio de tu veterinaria</h2></div>
-                          <div style="border:1px solid #dce8ef;padding:24px;border-radius:0 0 12px 12px">
-                            <p>Hola,</p><p>Te recordamos un compromiso relacionado con <strong>{paciente}</strong>.</p>
-                            <p style="background:#f0f6fc;border:1px solid #dce8ef;padding:14px;border-radius:8px"><strong>Motivo:</strong> {categoria}<br><strong>Fecha:</strong> {p.Fecha:dd/MM/yyyy}<br><strong>Hora:</strong> {p.Fecha:HH:mm} (Ecuador)</p>
-                            <p>Comunícate con tu veterinaria para confirmar los detalles.</p><p>Gracias por confiar en nosotros.</p>
-                          </div>
-                        </div>
+                    var saludo = string.IsNullOrWhiteSpace(d.Tutor) ? "Hola," : $"Hola <strong>{WebUtility.HtmlEncode(d.Tutor)}</strong>,";
+                    var paciente = WebUtility.HtmlEncode(d.Paciente);
+                    var detalles = PlantillaCorreoEmpresarial.TarjetaDetalles(
+                        ("Mascota", d.Paciente),
+                        ("Motivo", p.Categoria),
+                        ("Fecha", p.Fecha.ToString("dd/MM/yyyy")),
+                        ("Hora", $"{p.Fecha:HH:mm} (Ecuador)"),
+                        ("Sucursal", d.Sucursal));
+                    var cuerpoHtml = $"""
+                        <p style="margin:0 0 12px;">{saludo}</p>
+                        <p style="margin:0 0 4px;">Te recordamos un compromiso relacionado con <strong>{paciente}</strong>.</p>
+                        {detalles}
+                        <p style="margin:0 0 10px;">Comunícate con tu veterinaria para confirmar los detalles.</p>
+                        <p style="margin:0;">Gracias por confiar en nosotros.</p>
                         """;
-                    await scope.ServiceProvider.GetRequiredService<IEmailService>().EnviarAsync(address.Address,"Recordatorio de tu veterinaria",html,ct);
+                    var html = PlantillaCorreoEmpresarial.Construir(
+                        d.Empresa,
+                        string.IsNullOrWhiteSpace(d.Sucursal) ? "Atención veterinaria" : $"Sucursal {d.Sucursal}",
+                        "RECORDATORIO",
+                        "Recordatorio de tu veterinaria",
+                        cuerpoHtml,
+                        "Este es un mensaje automático de tu veterinaria.",
+                        tieneLogo: d.Logo is { Length: > 0 });
+                    await scope.ServiceProvider.GetRequiredService<IEmailService>().EnviarAsync(address.Address, "Recordatorio de tu veterinaria", html, ct, logoInline: d.Logo);
                     estado="Enviado";
                 }
                 else estado="Sin destinatario";

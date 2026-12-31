@@ -1,9 +1,11 @@
+using System.Text.RegularExpressions;
 using Dapper;
 using HosvetKardex.Web.Data;
 using HosvetKardex.Web.Models;
 using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage;
 using Microsoft.Data.SqlClient;
 using Microsoft.JSInterop;
+using SkiaSharp;
 
 namespace HosvetKardex.Web.Services;
 
@@ -466,6 +468,9 @@ public interface IAuthService
     Task<(bool Exito, string Mensaje)> ActivarPlantillaMenuAsync(int plantillaId, int adminId, int? localidadId = null);
     Task<(bool Exito, string Mensaje)> DesactivarPlantillaMenuAsync(int adminId, int? localidadId = null);
     Task<(bool Exito, string Mensaje)> EliminarPlantillaMenuAsync(int plantillaId, int adminId, int? localidadId = null);
+    Task<List<MenuIconoEmpresaModel>> ObtenerIconosMenuEmpresaAsync(int? localidadId = null, int? idUser = null);
+    Task<(bool Exito, string Mensaje, MenuIconoEmpresaModel? Icono)> GuardarIconoMenuEmpresaAsync(string etiqueta, string tipo, string? claseBi, byte[]? archivoImagen, int adminId, int? localidadId = null);
+    Task<(bool Exito, string Mensaje)> EliminarIconoMenuEmpresaAsync(int iconoId, int adminId, int? localidadId = null);
     Task<List<UsuarioAdministracionModel>> ObtenerUsuariosAdministracionAsync();
     Task<(string? Correo, string? Rol)> ObtenerDatosMiPerfilAsync();
     Task<List<CatalogoItemGenericoDto>> ObtenerEspecialidadesUsuarioAsync();
@@ -606,6 +611,27 @@ public class AuthService : IAuthService
 
     private static bool _modulosSincronizados;
     private static bool _estructuraMenuAsegurada;
+    private static volatile bool _tablaIconosMenuAsegurada;
+
+    private async Task AsegurarTablaIconosMenuEmpresaAsync()
+    {
+        if (_tablaIconosMenuAsegurada) return;
+        const string sql = @"
+            IF OBJECT_ID('dbo.vt_menu_iconos_empresa', 'U') IS NULL
+            BEGIN
+                CREATE TABLE dbo.vt_menu_iconos_empresa (
+                    id INT IDENTITY(1,1) PRIMARY KEY,
+                    idEmpresa INT NOT NULL,
+                    etiqueta NVARCHAR(60) NOT NULL,
+                    tipo VARCHAR(16) NOT NULL,
+                    valor NVARCHAR(MAX) NOT NULL,
+                    fecha_creacion DATETIME2 NOT NULL CONSTRAINT DF_vt_menu_iconos_emp_crea DEFAULT (SYSUTCDATETIME())
+                );
+                CREATE INDEX IX_vt_menu_iconos_empresa_emp ON dbo.vt_menu_iconos_empresa (idEmpresa);
+            END;";
+        await _sql.ExecuteAsync(sql);
+        _tablaIconosMenuAsegurada = true;
+    }
 
     private async Task AsegurarEstructuraMenuAsync()
     {
@@ -2445,6 +2471,16 @@ public class AuthService : IAuthService
 
         await AsegurarEstructuraMenuAsync();
         var empresa = await ResolverEmpresaMenuAsync(localidadId, adminId);
+
+        if (idExistente is > 0)
+        {
+            var esPredet = await _sql.ExecuteScalarAsync<int>(
+                "SELECT COUNT(1) FROM dbo.vt_menu_plantillas WHERE id = @Id AND idEmpresa = @Empresa AND es_predeterminada = 1",
+                new { Id = idExistente.Value, Empresa = empresa });
+            if (esPredet > 0)
+                return (false, "La plantilla predeterminada del sistema no se puede modificar. Crea o usa una plantilla personalizada.", null);
+        }
+
         var json = System.Text.Json.JsonSerializer.Serialize(items.Select(m => new MenuItemModel
         {
             Id = m.Id,
@@ -2534,6 +2570,172 @@ public class AuthService : IAuthService
         if (rows <= 0) return (false, "No se encontró la plantilla.");
         await _sql.RegistrarBitacoraAsync($"Elimina plantilla de menú #{plantillaId}", adminId);
         return (true, "Plantilla eliminada correctamente.");
+    }
+
+    public async Task<List<MenuIconoEmpresaModel>> ObtenerIconosMenuEmpresaAsync(int? localidadId = null, int? idUser = null)
+    {
+        try
+        {
+            await AsegurarTablaIconosMenuEmpresaAsync();
+            var empresa = await ResolverEmpresaMenuAsync(localidadId, idUser);
+            const string sql = @"
+                SELECT id AS Id,
+                       idEmpresa AS IdEmpresa,
+                       etiqueta AS Etiqueta,
+                       tipo AS Tipo,
+                       valor AS Valor,
+                       fecha_creacion AS FechaCreacion
+                FROM dbo.vt_menu_iconos_empresa
+                WHERE idEmpresa = @Empresa
+                ORDER BY id DESC;";
+            return (await _sql.QueryAsync<MenuIconoEmpresaModel>(sql, new { Empresa = empresa })).ToList();
+        }
+        catch { return []; }
+    }
+
+    public async Task<(bool Exito, string Mensaje, MenuIconoEmpresaModel? Icono)> GuardarIconoMenuEmpresaAsync(
+        string etiqueta,
+        string tipo,
+        string? claseBi,
+        byte[]? archivoImagen,
+        int adminId,
+        int? localidadId = null)
+    {
+        if (!await EsAdministradorValidoAsync(adminId)) return (false, "No autorizado.", null);
+        etiqueta = (etiqueta ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(etiqueta)) return (false, "Ingresa un nombre corto para el ícono.", null);
+        if (etiqueta.Length > 60) etiqueta = etiqueta[..60];
+
+        tipo = (tipo ?? "bi").Trim().ToLowerInvariant();
+        string valor;
+
+        if (tipo == "bi")
+        {
+            var clase = (claseBi ?? string.Empty).Trim().ToLowerInvariant();
+            if (!Regex.IsMatch(clase, "^bi-[a-z0-9-]+$"))
+                return (false, "Selecciona un ícono válido del catálogo.", null);
+            valor = clase;
+        }
+        else if (tipo == "img")
+        {
+            if (archivoImagen is null || archivoImagen.Length == 0)
+                return (false, "Selecciona una imagen PNG, JPG o WebP.", null);
+            if (archivoImagen.Length > 512 * 1024)
+                return (false, "La imagen no puede superar los 512 KB.", null);
+
+            try
+            {
+                valor = OptimizarIconoMenuEmpresa(archivoImagen);
+            }
+            catch (InvalidDataException ex)
+            {
+                return (false, ex.Message, null);
+            }
+        }
+        else
+        {
+            return (false, "Tipo de ícono no soportado.", null);
+        }
+
+        await AsegurarTablaIconosMenuEmpresaAsync();
+        var empresa = await ResolverEmpresaMenuAsync(localidadId, adminId);
+
+        if (tipo == "bi")
+        {
+            var existe = await _sql.ExecuteScalarAsync<int>(
+                "SELECT COUNT(1) FROM dbo.vt_menu_iconos_empresa WHERE idEmpresa = @Empresa AND tipo = 'bi' AND valor = @Valor",
+                new { Empresa = empresa, Valor = valor });
+            if (existe > 0)
+                return (false, "Ese ícono ya está agregado para tu empresa.", null);
+        }
+
+        var nuevoId = await _sql.ExecuteScalarAsync<int>(@"
+            INSERT INTO dbo.vt_menu_iconos_empresa (idEmpresa, etiqueta, tipo, valor)
+            VALUES (@Empresa, @Etiqueta, @Tipo, @Valor);
+            SELECT CAST(SCOPE_IDENTITY() AS INT);",
+            new { Empresa = empresa, Etiqueta = etiqueta, Tipo = tipo, Valor = valor });
+
+        var creado = new MenuIconoEmpresaModel
+        {
+            Id = nuevoId,
+            IdEmpresa = empresa,
+            Etiqueta = etiqueta,
+            Tipo = tipo,
+            Valor = valor,
+            FechaCreacion = DateTime.UtcNow
+        };
+
+        await _sql.RegistrarBitacoraAsync($"Agrega ícono personalizado de menú ({empresa}): {etiqueta} ({tipo})", adminId);
+        return (true, "Ícono agregado solo para tu empresa.", creado);
+    }
+
+    public async Task<(bool Exito, string Mensaje)> EliminarIconoMenuEmpresaAsync(int iconoId, int adminId, int? localidadId = null)
+    {
+        if (!await EsAdministradorValidoAsync(adminId)) return (false, "No autorizado.");
+        await AsegurarTablaIconosMenuEmpresaAsync();
+        await AsegurarEstructuraMenuAsync();
+        var empresa = await ResolverEmpresaMenuAsync(localidadId, adminId);
+
+        var icono = await _sql.QueryFirstOrDefaultAsync<MenuIconoEmpresaModel>(
+            "SELECT id AS Id, etiqueta AS Etiqueta, valor AS Valor FROM dbo.vt_menu_iconos_empresa WHERE id = @Id AND idEmpresa = @Empresa",
+            new { Id = iconoId, Empresa = empresa });
+        if (icono is null) return (false, "No se encontró el ícono en esta empresa.");
+
+        var plantillas = await _sql.QueryAsync<MenuPlantillaModel>(
+            "SELECT nombre AS Nombre, items_json AS ItemsJson FROM dbo.vt_menu_plantillas WHERE idEmpresa = @Empresa",
+            new { Empresa = empresa });
+        var jsonOpts = new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+        foreach (var plantilla in plantillas)
+        {
+            if (string.IsNullOrWhiteSpace(plantilla.ItemsJson)) continue;
+            List<MenuItemModel>? items;
+            try
+            {
+                items = System.Text.Json.JsonSerializer.Deserialize<List<MenuItemModel>>(plantilla.ItemsJson, jsonOpts);
+            }
+            catch
+            {
+                continue;
+            }
+            var usado = items?.FirstOrDefault(m => string.Equals(m.Icono, icono.Valor, StringComparison.OrdinalIgnoreCase));
+            if (usado is not null)
+                return (false, $"No puedes eliminar el ícono \"{icono.Etiqueta}\" porque está en uso en \"{usado.Descripcion}\" (plantilla \"{plantilla.Nombre}\"). Cámbialo primero en ese menú antes de eliminarlo.");
+        }
+
+        var rows = await _sql.ExecuteAsync(
+            "DELETE FROM dbo.vt_menu_iconos_empresa WHERE id = @Id AND idEmpresa = @Empresa",
+            new { Id = iconoId, Empresa = empresa });
+        if (rows <= 0) return (false, "No se encontró el ícono en esta empresa.");
+        await _sql.RegistrarBitacoraAsync($"Elimina ícono personalizado de menú #{iconoId} ({empresa})", adminId);
+        return (true, "Ícono eliminado de tu empresa.");
+    }
+
+    private static string OptimizarIconoMenuEmpresa(byte[] archivo)
+    {
+        const string error = "Selecciona una imagen PNG, WebP o JPG válida de hasta 512 KB y 2048 px por lado.";
+        using var datos = SKData.CreateCopy(archivo);
+        using var codec = SKCodec.Create(datos);
+        if (codec is null || codec.EncodedFormat is not (SKEncodedImageFormat.Png or SKEncodedImageFormat.Webp or SKEncodedImageFormat.Jpeg) ||
+            codec.Info.Width is < 1 or > 2048 || codec.Info.Height is < 1 or > 2048)
+            throw new InvalidDataException(error);
+
+        using var original = new SKBitmap(codec.Info.Width, codec.Info.Height, SKColorType.Rgba8888, SKAlphaType.Premul);
+        if (codec.GetPixels(original.Info, original.GetPixels()) != SKCodecResult.Success)
+            throw new InvalidDataException(error);
+
+        var escala = Math.Min(1d, 64d / Math.Max(original.Width, original.Height));
+        var ancho = Math.Max(1, (int)Math.Round(original.Width * escala));
+        var alto = Math.Max(1, (int)Math.Round(original.Height * escala));
+        using var reducido = new SKBitmap(ancho, alto, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using var canvas = new SKCanvas(reducido);
+        canvas.Clear(SKColors.Transparent);
+        using var pintura = new SKPaint { BlendMode = SKBlendMode.Src };
+        canvas.DrawBitmap(original, new SKRect(0, 0, ancho, alto), pintura);
+        canvas.Flush();
+
+        using var png = reducido.Encode(SKEncodedImageFormat.Png, 100);
+        var bytes = png?.ToArray() ?? throw new InvalidDataException(error);
+        return "data:image/png;base64," + Convert.ToBase64String(bytes);
     }
 
     public async Task<(bool Exito, string Mensaje)> EliminarMenuAsync(int menuId, int adminId)

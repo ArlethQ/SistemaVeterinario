@@ -32,7 +32,7 @@
         {
             <div class="message @(_error ? "error" : "success")" style="margin: 0 0 1.25rem;" role="alert">@Simetric.Services.AlertMessage.ForDisplay(_mensaje)</div>
         }
-        <h3 class="editor-section-title">Cuenta y contacto</h3><div class="form-grid"><label>Nombre completo<input @bind="_edit.Nombre" /></label><label>Usuario de acceso<input autocomplete="off" @bind="_edit.Login" /></label><label>Correo electrónico<input type="email" @bind="_edit.Email" /></label><label>Celular<input @bind="_edit.Celular" /></label><label>Teléfono convencional<input @bind="_edit.Convencional" /></label><label>Cédula / identificación<input @bind="_edit.Cedula" /></label><label>Iniciales<input maxlength="4" @bind="_edit.Iniciales" /></label><label>Rol<select data-vet-tutorial-field="rol" @bind="_edit.RolId" disabled="@EsAdminEditando" class="@(EsAdminEditando ? "bg-light text-muted" : "")"><option value="0">Seleccione</option>@foreach(var r in _roles.Where(r => r.Id != 1 || _edit.Id > 0)){<option value="@r.Id">@r.Descripcion</option>}</select>@if(EsAdminEditando){<small class="text-primary fw-semibold mt-1">El rol de admin está protegido.</small>}</label>@if(_edit.Id==0){<label class="wide">Contraseña temporal<input type="password" minlength="8" autocomplete="new-password" @bind="_claveTemporal" /><small>Mínimo 8 caracteres.</small></label>}</div>
+        <h3 class="editor-section-title">Cuenta y contacto</h3><div class="form-grid"><label>Nombre completo<input @bind="_edit.Nombre" /></label><label>Usuario de acceso<input autocomplete="off" @bind="_edit.Login" /></label><label>Correo electrónico<input type="email" @bind="_edit.Email" /></label><label>Celular<input @bind="_edit.Celular" /></label><label>Teléfono convencional<input @bind="_edit.Convencional" /></label><label>Cédula / identificación<input @bind="_edit.Cedula" /></label><label>Iniciales<input maxlength="4" @bind="_edit.Iniciales" /></label><label>Rol<select data-vet-tutorial-field="rol" @bind="_edit.RolId" disabled="@EsAdminEditando" class="@(EsAdminEditando ? "bg-light text-muted" : "")"><option value="0">Seleccione</option>@foreach(var r in RolesDisponibles){<option value="@r.Id">@r.Descripcion</option>}</select>@if(EsAdminEditando){<small class="text-primary fw-semibold mt-1">El rol de admin está protegido.</small>}</label>@if(_edit.Id==0){<label class="wide">Contraseña temporal<input type="password" minlength="8" autocomplete="new-password" @bind="_claveTemporal" /><small>Mínimo 8 caracteres.</small></label>}</div>
         <h3 class="editor-section-title">@(EsMedico ? "Perfil médico y laboral" : (EsPeluquero ? "Perfil de peluquería y laboral" : "Perfil laboral"))</h3>
         <div class="form-grid">
             @if (_moduloPeluqueriaActivo && !EsPeluquero)
@@ -153,7 +153,13 @@
 </style>
 
 @code {
+    [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
     private bool _autorizado, _cargando = true, _guardando, _error, _mostrarEditor, _sinEspecialidad, _moduloPeluqueriaActivo, _atiendePeluqueria;
+    private IEnumerable<RolUsuarioModel> RolesDisponibles => _roles.Where(r =>
+        (r.Id != 1 || _edit.Id > 0) &&
+        (r.Id == _edit.RolId || (
+            (!r.EsContador || Permisos.PermitePorLicencia("contabilidad/libros/plan-cuentas")) &&
+            (!r.EsPeluquero || Permisos.PermitePorLicencia("peluqueria/ordenes")))));
     private string _filtro = "", _estadoFiltro = "", _mensaje = "", _claveTemporal = "", _nuevaClave = "", _confirmarClave = "";
     private int _nuevaEspecialidadSeleccionada;
     private HashSet<int> _idsPersonalPeluqueria = [];

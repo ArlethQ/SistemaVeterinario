@@ -9,6 +9,7 @@
 @inject NavigationManager Navigation
 @inject SweetAlertService AlertService
 @inject IJSRuntime JS
+@inject HosvetKardex.Web.Services.IdentidadDocumentosService IdentidadDocumentos
 
 <PageTitle>Asientos Pendientes | e-ForVets</PageTitle>
 
@@ -203,7 +204,7 @@
                 (d.IdentificacionTercero ?? "").Contains(filtroTexto, StringComparison.OrdinalIgnoreCase) ||
                 (d.TipoEtiqueta ?? "").Contains(filtroTexto, StringComparison.OrdinalIgnoreCase));
 
-    private async Task ImprimirAsync() => await JS.InvokeVoidAsync("window.print");
+    private async Task ImprimirAsync() => await IdentidadDocumentos.ImprimirPaginaAsync(JS);
 
     private bool TodosSeleccionados => pendientes.Count > 0 && seleccionados.Count == pendientes.Count;
 

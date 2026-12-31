@@ -128,18 +128,18 @@
             }
             requestAnimationFrame(render);
             if (!active || document.hidden || host.dataset.numiChatOpen === 'true' || now-last < 40) return;
-            const state=host.dataset.numiState || 'idle', preview=host.dataset.numiPreview==='true', preferred=host.dataset.numiPreferred==='true', moving=host.closest('.ia-arrastrando') || host.dataset.numiWalking === 'true' || state==='walk';
+            const preview=host.dataset.numiPreview==='true', dragging=!preview&&!!host.closest('.ia-arrastrando'), state=dragging&&!reduced.matches?'surprise':host.dataset.numiState || 'idle', preferred=host.dataset.numiPreferred==='true', moving=!dragging&&(host.dataset.numiWalking === 'true' || state==='walk');
             const still=reduced.matches&&!preview;
             if (previousState !== state) { previousState=state; stateAt=now; pointerAt=now; }
             if (still && last !== -Infinity && canvas.dataset.pose === state && canvas.width === Math.round(canvas.getBoundingClientRect().width*Math.min(devicePixelRatio||1,2))) return;
             last=now; canvas.dataset.pose=state;
             const t=still ? 0 : now/1000;
-            const sleeping=!still && (state==='sleep' || (state==='idle' && !preferred && now-pointerAt>45000 && !moving));
+            const sleeping=!still && !dragging && (state==='sleep' || (state==='idle' && !preferred && now-pointerAt>45000 && !moving));
             const talking=state==='replying', thinking=state==='thinking', happy=state==='success' && (preview || preferred || now-stateAt<2800);
-            const wave=!still && ((!preferred && host.matches(':hover')) || happy || state==='wave') && !moving;
+            const wave=!still && !dragging && ((!preferred && host.matches(':hover')) || happy || state==='wave') && !moving;
             gaze += (cursor-gaze)*.1;
-            yaw = still ? -.09 : moving ? Number(host.dataset.numiDirection || 1)*.55 : -.12+gaze*.18+Math.sin(t*.8)*.07;
-            lift = still ? 0 : (happy ? Math.abs(Math.sin(t*7))*.075 : Math.sin(t*2)*.018);
+            yaw = still ? -.09 : dragging ? -.05 : moving ? Number(host.dataset.numiDirection || 1)*.55 : -.12+gaze*.18+Math.sin(t*.8)*.07;
+            lift = still || dragging ? 0 : (happy ? Math.abs(Math.sin(t*7))*.075 : Math.sin(t*2)*.018);
             const rect=canvas.getBoundingClientRect(), dpr=Math.min(devicePixelRatio||1,2);
             const w=Math.max(1,Math.round(rect.width*dpr)), h=Math.max(1,Math.round(rect.height*dpr));
             if (canvas.width!==w || canvas.height!==h) { canvas.width=w; canvas.height=h; }
@@ -149,11 +149,13 @@
             gl.uniform1f(u.halfHeight,seasonal?2.22:1.88);
             gl.uniform1f(u.centerY,seasonal ? .23 : 0);
             currentMesh=null;
+            const sway=dragging&&!still?Math.max(-1,Math.min(1,Number(host.dataset.numiDragSway)||0)):0;
             // Boots, leg joints, waist, ceramic torso and glowing chest badge.
             for(const s of [-1,1]){
-                part([s*.31,-1.49+(moving ? Math.sin(t*12)*s*.09 : 0),.13],[.28,.16,.35],navy,{box:true});
-                part([s*.31,-1.39+(moving ? Math.sin(t*12)*s*.09 : 0),.15],[.28,.22,.33],white,{box:true});
-                part([s*.30,-1.11+(moving ? Math.sin(t*12)*s*.055 : 0),0],[.17,.23,.19],white);
+                const legPose=dragging&&!still?{roll:s*.11-sway*.28,pivot:[s*.25,-.91,0]}:{};
+                part([s*.31,-1.49+(moving ? Math.sin(t*12)*s*.09 : 0),.13],[.28,.16,.35],navy,{...legPose,box:true});
+                part([s*.31,-1.39+(moving ? Math.sin(t*12)*s*.09 : 0),.15],[.28,.22,.33],white,{...legPose,box:true});
+                part([s*.30,-1.11+(moving ? Math.sin(t*12)*s*.055 : 0),0],[.17,.23,.19],white,legPose);
                 part([s*.25,-.91,0],[.15,.15,.15],blue);
             }
             part([0,-.78,0],[.48,.25,.33],blue,{box:true});
@@ -165,7 +167,7 @@
             // Shoulder and forearm groups rotate around the shoulder.
             for (const s of [-1,1]){
                 const pivot=[s*.61,-.18,0];
-                const roll=s*(moving ? .4+Math.sin(t*12)*.17 : (s===1&&wave ? 1.95+Math.sin(t*7)*.28 : .13+Math.sin(t*1.7)*.045));
+                const roll=dragging&&!still ? s*.19-sway*.20 : s*(moving ? .4+Math.sin(t*12)*.17 : (s===1&&wave ? 1.95+Math.sin(t*7)*.28 : .13+Math.sin(t*1.7)*.045));
                 const o={roll,pivot};
                 part(pivot,[.19,.19,.2],blue);
                 part([s*.70,-.39,0],[.17,.27,.19],white,o);
@@ -183,8 +185,8 @@
                 part([s*.88,.87,0],[.11,.30,.27],blue,{...head,gloss:.55});
                 part([s*.91,.87,0],[.075,.23,.22],[.05,.40,.73],head);
             }
-            part([0,.90,.41],[.72,.56,.21],navy,{...head,box:true});
-            part([0,.90,.49],[.675,.51,.16],black,{...head,box:true,gloss:.45});
+            part([0,.90,.41],[.635,.49,.21],navy,{...head,box:true});
+            part([0,.90,.49],[.59,.445,.16],black,{...head,box:true,gloss:.45});
             const blink=!still && t%5.7>5.48;
             const ring=(x,y,z,w,h)=>Array.from({length:30},(_,i)=>{const a=2*Math.PI*i/29;return[x+w*Math.cos(a),y+h*Math.sin(a),z];});
             for(const s of [-1,1]){
@@ -262,10 +264,102 @@
         }
         requestAnimationFrame(tick);
     }
+    const greetingHosts = new WeakSet(), greetedUsers = new Set();
+    function petGreeting(host) {
+        if (!host || greetingHosts.has(host) || !host.classList.contains('ia-fab')) return;
+        const bubble = host.querySelector('[data-numi-bubble]'), message = bubble?.querySelector('[data-numi-bubble-text]');
+        if (!bubble || !message) return;
+        greetingHosts.add(host);
+        const started = performance.now();
+        let lastActivity = started, lastMessage = -Infinity, expires = 0, idleSent = false, dragging = false;
+        let hideTimer = 0, showFrame = 0;
+        const blocked = () => !host.isConnected || document.hidden || host.classList.contains('numi-compact') ||
+            host.dataset.numiChatOpen === 'true' || host.dataset.numiConfigOpen === 'true' ||
+            !!document.querySelector('.modal.show,.swal2-container,.ia-backdrop,.numi-config-dialog');
+        function place() {
+            if (bubble.hidden) return;
+            const rect = host.getBoundingClientRect(), w = bubble.offsetWidth, h = bubble.offsetHeight;
+            const viewportWidth = window.innerWidth, viewportHeight = window.innerHeight;
+            if (!w || !h) return;
+            const left = Math.max(8, Math.min(viewportWidth - w - 8, rect.left + (rect.width - w) / 2));
+            const above = rect.top >= h + 16 || viewportHeight - rect.bottom < h + 16;
+            const top = Math.max(8, Math.min(viewportHeight - h - 8, above ? rect.top - h - 10 : rect.bottom + 10));
+            bubble.style.left = (left - rect.left) + 'px';
+            bubble.style.top = (top - rect.top) + 'px';
+            bubble.style.setProperty('--numi-tail-x', Math.max(12, Math.min(w - 12, rect.left + rect.width / 2 - left)) + 'px');
+            bubble.dataset.position = above ? 'above' : 'below';
+        }
+        function hide(immediate = false) {
+            expires = 0;
+            if (showFrame) cancelAnimationFrame(showFrame);
+            showFrame = 0;
+            bubble.classList.remove('is-visible');
+            if (hideTimer) clearTimeout(hideTimer);
+            if (immediate) { bubble.hidden = true; message.textContent = ''; }
+            else hideTimer = setTimeout(() => { bubble.hidden = true; message.textContent = ''; hideTimer = 0; }, 220);
+        }
+        function say(text, duration = 5000, force = false) {
+            if (blocked()) return false;
+            const now = performance.now();
+            if (!force && (expires || now - lastMessage < 20000)) return false;
+            if (hideTimer) clearTimeout(hideTimer);
+            if (showFrame) cancelAnimationFrame(showFrame);
+            hideTimer = showFrame = 0;
+            bubble.hidden = false;
+            message.textContent = text;
+            expires = now + duration; lastMessage = now;
+            place();
+            showFrame = requestAnimationFrame(() => { showFrame = 0; if (!blocked() && expires) bubble.classList.add('is-visible'); });
+            return true;
+        }
+        const activity = () => { lastActivity = performance.now(); idleSent = false; };
+        const hover = () => {
+            if (!host.classList.contains('ia-arrastrando') && performance.now() - started > 1000)
+                say('¿Necesitas ayuda?', 4000);
+        };
+        const onMove = () => {
+            const moving = host.classList.contains('ia-arrastrando');
+            if (moving && !dragging && !blocked() && performance.now() - lastMessage > 12000)
+                say('¡Allá vamos!', 3000, true);
+            dragging = moving;
+            if (moving) place();
+        };
+        document.addEventListener('pointermove', activity, { passive: true });
+        document.addEventListener('pointerdown', activity, true);
+        document.addEventListener('keydown', activity, true);
+        host.addEventListener('pointerenter', hover);
+        host.addEventListener('pointermove', onMove);
+        window.addEventListener('resize', place);
+        const timer = setInterval(() => {
+            if (!host.isConnected) {
+                clearInterval(timer); hide(true);
+                document.removeEventListener('pointermove', activity);
+                document.removeEventListener('pointerdown', activity, true);
+                document.removeEventListener('keydown', activity, true);
+                host.removeEventListener('pointerenter', hover); host.removeEventListener('pointermove', onMove);
+                window.removeEventListener('resize', place);
+                return;
+            }
+            if (blocked()) { if (expires || !bubble.hidden) hide(true); return; }
+            const now = performance.now(), user = host.dataset.numiUser || 'current';
+            if (!greetedUsers.has(user) && now - started > 750) {
+                greetedUsers.add(user);
+                const name = (host.dataset.numiGreeting || '').trim();
+                say(name && name !== 'doctor(a)' ? '¡Hola, ' + name + '! Soy Numi.' : '¡Hola! Soy Numi. ¿En qué puedo ayudarte?', 5000, true);
+            }
+            if (expires && now >= expires) hide();
+            else if (expires) place();
+            if (!host.classList.contains('ia-arrastrando')) dragging = false;
+            if (!idleSent && now - lastActivity >= 90000 && !expires && now - lastMessage > 60000) {
+                idleSent = say('Aquí estoy si me necesitas.', 4500);
+            }
+        }, 250);
+    }
     async function mount(canvas, useThree=false){
         if(!canvas||scenes.has(canvas))return;
         scenes.set(canvas,true);
         petWalk(canvas.closest('[data-numi-state]'));
+        petGreeting(canvas.closest('[data-numi-state]'));
         try {
             if(useThree){
                 try{

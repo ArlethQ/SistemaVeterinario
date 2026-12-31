@@ -42,7 +42,8 @@ public sealed partial class AsistenteIaToolsService
                 instruccion = "Dilo en una frase y no des ninguna cifra."
             }, JsonOptions), []);
         var codigoEspecie = especie switch { "perro" => "CAN", "gato" => "FEL", _ => null };
-        decimal? peso = LeerDecimal(args, "peso") is { } kilos && DosisMedicamentosService.EsPesoPosible(kilos) ? kilos : null;
+        var enviado = LeerDecimal(args, "peso");
+        decimal? peso = enviado is { } kilos && DosisMedicamentosService.EsPesoPosible(kilos, codigoEspecie) ? kilos : null;
         var presentacion = DosisMedicamentosService.LeerPresentacion(LeerTexto(args, "presentacion"));
 
         var dosis = await dosisMedicamentos.ObtenerAsync(idEmpresa);
@@ -69,7 +70,7 @@ public sealed partial class AsistenteIaToolsService
         if (consultadas.Count > 0)
             instruccion.Add("Copia estas cifras tal cual, sin redondearlas ni calcular otras, cada una con su unidad, su vía y su frecuencia. No añadas una duración que no esté. Da solo las que sirven para el caso y di para qué es cada una.");
         if (consultadas.Count > 0 && codigoEspecie is null) instruccion.Add("No se sabe la especie: pregúntala.");
-        if (peso is null && consultadas.Exists(c => c.Dosis.Unidad.Contains("/kg", StringComparison.Ordinal))) instruccion.Add("Falta el peso: da la dosis por kg y pídelo en una frase.");
+        if (peso is null && consultadas.Exists(c => c.Dosis.Unidad.Contains("/kg", StringComparison.Ordinal))) instruccion.Add($"{(enviado is null ? "Falta el peso" : $"{DosisMedicamentosService.EscribirNumero(enviado.Value)} kg no puede ser su peso: dilo")}. Da la dosis por kg y pídelo en una frase.");
         if (avisos.Count > 0) instruccion.Add("De lo que está en `sinDosisRegistrada`, dilo y no des ninguna cifra, ni aproximada.");
         return new ResultadoEjecucionToolIa(JsonSerializer.Serialize(new
         {

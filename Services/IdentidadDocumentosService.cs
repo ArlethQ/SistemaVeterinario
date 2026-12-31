@@ -9,6 +9,26 @@ public sealed class IdentidadDocumento
 {
     public const string CampoLogo = "<!--hosvet-logo-empresa-->";
 
+    private static readonly System.Text.RegularExpressions.Regex RegexLogoSistema =
+        new(@"<img\b[^>]*\bsrc\s*=\s*[""']/?imagenes/(?:numerica_veterinaria_logo\.png|veterinaria\.jpg)[""'][^>]*/?>",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static readonly System.Text.RegularExpressions.Regex RegexMarcaSistema =
+        new(@"NUM[EÉ]RICA\s+SOFTWARE",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    public static string ReemplazarMarcaSistema(string html, string? nombreEmpresa)
+    {
+        if (string.IsNullOrEmpty(html)) return string.Empty;
+        var sinLogo = RegexLogoSistema.Replace(html, CampoLogo);
+        if (string.IsNullOrWhiteSpace(nombreEmpresa)) return sinLogo;
+        var nombreCodificado = WebUtility.HtmlEncode(nombreEmpresa.Trim());
+        return RegexMarcaSistema.Replace(sinLogo, match =>
+            match.Value == match.Value.ToUpperInvariant()
+                ? nombreCodificado.ToUpperInvariant()
+                : nombreCodificado);
+    }
+
     public int IdEmpresa { get; init; }
     public string Nombre { get; init; } = "";
     public byte[]? Logo { get; init; }
@@ -72,7 +92,13 @@ public sealed class IdentidadDocumentosService(ISqlDataService db, SessionStateS
     public async Task ImprimirPaginaAsync(IJSRuntime js)
     {
         var identidad = await ObtenerAsync();
-        await js.InvokeVoidAsync("hosvetPrintPage", identidad.AnteponerA(""));
+        await js.InvokeVoidAsync("hosvetPrintPage", identidad.AnteponerA(""), identidad.Nombre);
+    }
+
+    public async Task ImprimirSeccionAsync(IJSRuntime js, string elementId, string titulo)
+    {
+        var identidad = await ObtenerAsync();
+        await js.InvokeVoidAsync("hosvetPrintSection", elementId, titulo, identidad.AnteponerA(""), identidad.Nombre);
     }
 
     public async Task ImprimirEditorAsync(IJSRuntime js, string idTitulo, string idEditor)

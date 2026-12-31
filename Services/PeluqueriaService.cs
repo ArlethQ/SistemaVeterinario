@@ -60,6 +60,7 @@ public sealed class PeluqueriaService : IPeluqueriaService
     private readonly IAuthService _auth;
     private readonly IWebHostEnvironment _env;
     private readonly ILogger<PeluqueriaService> _logger;
+    private readonly ILicenciaEmpresaService _licencias;
     private readonly NotificacionClinicaHub? _notificacionHub;
 
     public PeluqueriaService(
@@ -68,6 +69,7 @@ public sealed class PeluqueriaService : IPeluqueriaService
         IAuthService auth,
         IWebHostEnvironment env,
         ILogger<PeluqueriaService> logger,
+        ILicenciaEmpresaService licencias,
         NotificacionClinicaHub? notificacionHub = null)
     {
         _db = db;
@@ -75,6 +77,7 @@ public sealed class PeluqueriaService : IPeluqueriaService
         _auth = auth;
         _env = env;
         _logger = logger;
+        _licencias = licencias;
         _notificacionHub = notificacionHub;
     }
 
@@ -278,22 +281,7 @@ public sealed class PeluqueriaService : IPeluqueriaService
     {
         if (idEmpresa <= 0) return false;
         await EnsureSchemaAsync();
-        var row = await _db.QueryFirstOrDefaultAsync<(string Plan, bool Peluqueria, DateTime? VigenciaHasta)?>(
-            """
-            SELECT TOP (1) RTRIM(ISNULL([Plan], '')) AS [Plan],
-                   ISNULL(Peluqueria, 0) AS Peluqueria,
-                   VigenciaHasta
-            FROM dbo.VT_SUSCRIPCION_COMPRA WITH (NOLOCK)
-            WHERE IdEmpresa = @IdEmpresa AND Estado = 'Activa'
-            ORDER BY Fecha DESC;
-            """,
-            new { IdEmpresa = idEmpresa });
-
-        if (row is null) return true;
-        if (row.Value.VigenciaHasta.HasValue && row.Value.VigenciaHasta.Value <= DateTime.UtcNow)
-            return false;
-
-        return string.Equals(row.Value.Plan, "hospital", StringComparison.OrdinalIgnoreCase) || row.Value.Peluqueria;
+        return (await _licencias.ObtenerEfectivaAsync(idEmpresa)).PermitePeluqueria;
     }
 
     public async Task<List<CatalogoItemGenericoDto>> ObtenerSucursalesWebAsync()

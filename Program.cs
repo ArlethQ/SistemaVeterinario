@@ -167,6 +167,8 @@ builder.Services.AddScoped<IPeluqueriaService, PeluqueriaService>();
 builder.Services.AddScoped<IFeedbackService, FeedbackService>();
 builder.Services.AddSingleton<SoporteHub>();
 builder.Services.AddScoped<ISoporteService, SoporteService>();
+builder.Services.AddSingleton<LicenciaEmpresaHub>();
+builder.Services.AddScoped<ILicenciaEmpresaService, LicenciaEmpresaService>();
 builder.Services.AddScoped<MovilAccesoService>();
 builder.Services.AddScoped<IFacturacionIntegradaService, FacturacionIntegradaService>();
 builder.Services.AddScoped<FacturacionPageAccessService>();
@@ -235,6 +237,12 @@ builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<TipoClienteService>();
 builder.Services.AddScoped<ClienteService>();
 // Pagomedios consume una API externa también desde controladores y workers sin circuito Blazor.
+builder.Services.AddHttpClient(PagomediosTokenProvider.ClientName, client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(30);
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("e-ForVets/1.0");
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddSingleton<PagomediosTokenProvider>();
 builder.Services.AddHttpClient<PagoService>(client => client.Timeout = TimeSpan.FromSeconds(60));
 builder.Services.AddScoped<RecargasDocumentosService>();
 builder.Services.AddScoped<SuscripcionesService>();
@@ -512,6 +520,16 @@ using (var scopeInit = app.Services.CreateScope())
     catch (Exception ex)
     {
         app.Logger.LogError(ex, "No se pudo preparar el esquema del módulo Peluquería.");
+    }
+
+    try
+    {
+        var licenciaService = scopeInit.ServiceProvider.GetRequiredService<ILicenciaEmpresaService>();
+        await licenciaService.EnsureSchemaAsync();
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogError(ex, "No se pudo preparar el esquema del control de licencias por empresa.");
     }
 
     try

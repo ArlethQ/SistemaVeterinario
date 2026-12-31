@@ -89,7 +89,7 @@ BEGIN
         IdMensaje          BIGINT IDENTITY(1,1) PRIMARY KEY,
         IdConversacion     BIGINT NOT NULL FOREIGN KEY REFERENCES dbo.vt_ia_conversaciones(IdConversacion),
         IdEmpresa          INT NOT NULL,
-        Rol                VARCHAR(20) NOT NULL, -- 'user' | 'assistant' | 'tool'
+        Rol                VARCHAR(20) NOT NULL, -- 'user' | 'assistant' | 'tool' | 'consumo'
         Contenido          NVARCHAR(MAX) NULL,
         ToolName           NVARCHAR(100) NULL,
         ToolPayloadJson    NVARCHAR(MAX) NULL,
@@ -213,9 +213,35 @@ END
 - **Expediente:** el código decide de qué paciente es la pregunta: el que se nombra, el que se acaba de abrir en pantalla o el que se venía hablando. Su expediente se adjunta sin esperar a que la IA lo pida, y la misma lectura sirve 75 segundos.
 - **Precios:** siempre salen de una consulta. Si la IA escribe uno que no está en los datos ni en la conversación, no se muestra y se la obliga a buscarlo.
 - **Revisión de la respuesta** (`AsistenteIaService.Revision.cs`): antes de mostrarla se comprueba que nombre al paciente correcto, que no le atribuya signos que no constan y que no niegue un fármaco sin motivo. Si algo falla, la IA la reescribe una vez.
-- **Fármacos:** si lo registrado contraindica un antiinflamatorio (vómito, gastritis, daño renal, corticoides…), el servidor se lo señala a la IA para que mire la fecha y decida.
+- **Fármacos:** lo que contraindica un antiinflamatorio lo busca el código en el expediente, con su fecha. Ver «Fármacos y expediente», más abajo.
 - **Dosis, mientras no haya ninguna aprobada:** las cifras las da el modelo y pueden estar mal: meloxicam en perros sale a veces a la mitad (0.1 y luego 0.05 mg/kg; la ficha indica 0.2 y luego 0.1). Llevan el aviso «Dosis no verificada».
 - **Dosis, desde que haya una aprobada:** solo se dan las de la tabla, y de un medicamento sin aprobar no se da ninguna cifra; por eso conviene aprobar de una vez todo el grupo de prioridad 1. Las preguntas sencillas las contesta el código sin llamar a la IA. En las demás, la IA tiene que usar `consultar_dosis` y se comprueba cada cifra antes de mostrarla (`AsistenteIaService.Dosis.cs`); si insiste en otra, se quita. El aviso verde dice quién la aprobó y de dónde sale. Un cambio en la tabla tarda hasta 5 minutos en verse.
+
+### Respuestas cortas, menos instrucciones y dos modelos (2026-12-31)
+- **Temas** (`TemasIa.cs`): el código decide de qué trata la pregunta y envía solo las instrucciones (`AsistenteIaService.Instrucciones.cs`) y las herramientas de ese tema. Si falta una, la IA la pide con `abrir_area`. Cada petición pasó de unos 16.500 a unos 5.700 tokens. Una herramienta nueva hay que ponerla también en `Reparto`; si no, la IA no la recibe.
+- **Modelos:** `DefaultModel` (gpt-4o-mini) para lo general y las acciones; `ComplexModel` (gpt-4o) para expedientes, altas y preguntas clínicas. En una misma pregunta el pequeño puede buscar y el grande redactar: lo que gastó el otro queda en una fila aparte con `Rol = 'consumo'`, que el chat no lee y la pantalla Consumo de IA suma.
+- **Expediente:** ya no acompaña a las preguntas de otra cosa («¿cuántas órdenes hay activas?» después de ver a un paciente).
+- **Largo:** de una a tres frases o hasta cinco viñetas. El código quita introducciones y despedidas, y si una respuesta que no es clínica pasa de 700 caracteres o de 9 líneas, la IA la acorta una vez.
+- **Preguntas frecuentes** (`Services/PreguntasFrecuentes.cs`, las mismas de Soporte): si es la misma pregunta, contesta el código con esa respuesta; si se parece, se la entrega `buscar_modulo_sistema`. Al cambiar una pantalla hay que revisar su pregunta.
+- **Sin llamar a la IA:** saludos, «gracias», «ok», despedidas y preguntas frecuentes.
+
+### Fármacos y expediente (2026-12-31)
+En la primera prueba con la IA real dio la dosis de meloxicam sin decir que la paciente tenía una gastritis de hacía 20 días. Desde entonces no depende de la IA:
+- **Qué se lee** (`AsistenteIaService.Hallazgos.cs`): diagnósticos, notas, alergias, advertencias, antecedentes y recetas del paciente. «No vomita» o «gastritis resuelta» no cuentan como enfermedad.
+- **Tabla `Vigilados`:** por cada enfermedad, cuántos días impide un antiinflamatorio y cuántos solo se menciona. Sale de la ficha del meloxicam y se contrastó con el catálogo de diagnósticos; **falta que la revise la veterinaria**.
+- **Si la IA lo calla**, se le pide que lo reescriba; si insiste, el código antepone «**Ojo:** en su expediente consta…». Si propone otro antiinflamatorio como alternativa, se quita esa frase.
+- **Marcas:** Rimadyl cuenta como carprofeno (`DosisMedicamentosService.ConGenericos`). Una marca nueva se agrega en los sinónimos de la tabla de dosis y, si es un antiinflamatorio, también en `AinesVeterinarios`.
+- **Peso:** no se calcula con uno imposible (un gato de 50 kg). La respuesta dice con qué peso se calculó y de qué día es.
+- **Resumen y alta:** el resumen agrega los diagnósticos que la IA omita, y en el borrador de alta lo que falta queda como `[Completar: …]`.
+- **Alergia a un alimento:** si falta en la alimentación del borrador de alta, la agrega el código (`AvisarAlergiaEnBorrador`).
+- **Prueba con la IA real:** repetida el 2026-12-31 con LUNA; avisó de la gastritis con meloxicam y con Rimadyl.
+
+### Citas de peluquería desde el chat (2026-12-31)
+- **Herramienta:** `proponer_agendar_peluqueria` (`AsistenteIaToolsService.CitasPeluqueria.cs`). Pide mascota, servicios, día y hora con opciones reales, prepara la tarjeta y guarda con `PeluqueriaService.CrearCitaAsync`, el mismo método de la pantalla.
+- **Servicios:** el código decide cuáles son (`ResolverServicios` y `RevisarServicios`). «Baño» a secas pregunta el tamaño; «el mediano» contesta solo a eso; «agrégale uñas» y «quítale el corte» cambian la lista.
+- **Duración:** 60 minutos, como en la pantalla, salvo que digan otra. **Responsable:** si hay varios libres, se pregunta.
+- **No hace:** cambiar ni cancelar una cita de peluquería; se indica la pantalla.
+- **Pendiente:** probarlo con la IA real.
 
 ---
 

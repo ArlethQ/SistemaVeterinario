@@ -62,6 +62,7 @@ public sealed partial class AsistenteIaToolsService(
     private static readonly IReadOnlyList<OpenAiToolDefinition> ToolDefinitions =
     [
         ToolPeluqueria,
+        ToolAgendarPeluqueria,
         ToolPetshop,
         ToolDosis,
         // ======================= FASE 1 — SOLO LECTURA =======================
@@ -506,6 +507,24 @@ public sealed partial class AsistenteIaToolsService(
         .. DefinicionesCirugias,
         new OpenAiToolDefinition
         {
+            Name = TemasIa.AbrirArea,
+            Description = "Te da las herramientas de otra área cuando las que tienes no sirven para lo que piden. No consulta nada: después usa la que corresponda.",
+            ParametersSchema = OpenAiClientService.ParseSchema($$"""
+                {
+                  "type": "object",
+                  "properties": {
+                    "area": {
+                      "type": "string",
+                      "enum": [{{string.Join(", ", TemasIa.Areas.Select(a => $"\"{a}\""))}}],
+                      "description": "clinica: dosis registradas. pacientes: buscarlos y ver su historial. ordenes: órdenes de atención. citas: agenda, horarios libres, agendar y cambiar citas. cirugias: verlas y programarlas. catalogo: precios y stock. cambiar_catalogo: crear, editar, desactivar o activar productos y servicios. alta: indicaciones para la casa o epicrisis."
+                    }
+                  },
+                  "required": ["area"]
+                }
+                """)
+        },
+        new OpenAiToolDefinition
+        {
             Name = SinHerramienta,
             Description = "No consulta nada. Úsala SOLO si estás obligado a llamar a una herramienta y el último mensaje no necesita datos del sistema ni continúa un trámite: un saludo, una pregunta clínica, un mensaje en otro idioma que no sea español ni inglés, o un cambio de tema. Nunca para evitar buscar un dato.",
             ParametersSchema = OpenAiClientService.ParseSchema("""{ "type": "object", "properties": {} }""")
@@ -515,10 +534,19 @@ public sealed partial class AsistenteIaToolsService(
     /// <summary>Salida para cuando se obliga a la IA a usar una herramienta y el mensaje no la necesitaba.</summary>
     public const string SinHerramienta = "ninguna_herramienta";
 
-    private static readonly IReadOnlyList<OpenAiToolDefinition> ToolDefinitionsSinDosis = ToolDefinitions.Where(t => t.Name != ConsultarDosis).ToList();
-
+    /// <summary>Solo las del tema, siempre en el mismo orden. Todas juntas eran unos 6.800 tokens en cada mensaje.</summary>
     /// <param name="conDosis">Hay tabla de dosis que consultar.</param>
-    public IReadOnlyList<OpenAiToolDefinition> ObtenerDefiniciones(bool conDosis) => conDosis ? ToolDefinitions : ToolDefinitionsSinDosis;
+    /// <param name="cortesia">Solo saluda, agradece o se despide.</param>
+    /// <param name="masAreas">Todavía puede pedir las de otra área.</param>
+    /// <param name="eleccion">La que se le obliga a usar: OpenAI falla si no está en la lista.</param>
+    public static List<OpenAiToolDefinition> ObtenerDefiniciones(TemaIa temas, bool conDosis, bool cortesia, bool masAreas, string eleccion)
+    {
+        var nombres = TemasIa.Herramientas(temas, cortesia);
+        nombres.Add(eleccion);
+        if (!conDosis) nombres.Remove(ConsultarDosis);
+        if (!masAreas) nombres.Remove(TemasIa.AbrirArea);
+        return ToolDefinitions.Where(t => nombres.Contains(t.Name)).ToList();
+    }
 
     public async Task<ResultadoEjecucionToolIa> EjecutarToolAsync(
         string toolName,
@@ -564,6 +592,7 @@ public sealed partial class AsistenteIaToolsService(
                 "proponer_activar_producto" => await ProponerActivarProductoAsync(root, permisos),
                 "consultar_disponibilidad_citas" => await EjecutarDisponibilidadCitasAsync(root, permisos),
                 "proponer_agendar_cita" => await ProponerAgendarCitaAsync(root, idEmpresa, permisos),
+                AgendarPeluqueria => await ProponerAgendarPeluqueriaAsync(root, idEmpresa, permisos),
                 "proponer_modificar_cita" => await ProponerModificarCitaAsync(root, permisos),
                 "proponer_cancelar_cita" => await ProponerCancelarCitaAsync(root, permisos),
                 "proponer_programar_cirugia" => await ProponerProgramarCirugiaAsync(root, permisos),
@@ -610,6 +639,7 @@ public sealed partial class AsistenteIaToolsService(
                 "proponer_desactivar_producto" => await ConfirmarDesactivarProductoAsync(payloadJson, permisos),
                 "proponer_activar_producto" => await ConfirmarActivarProductoAsync(payloadJson, permisos),
                 "proponer_agendar_cita" => await ConfirmarAgendarCitaAsync(payloadJson, idEmpresa, permisos),
+                AgendarPeluqueria => await ConfirmarAgendarPeluqueriaAsync(payloadJson, idEmpresa, permisos),
                 "proponer_modificar_cita" => await ConfirmarModificarCitaAsync(payloadJson, permisos),
                 "proponer_cancelar_cita" => await ConfirmarCancelarCitaAsync(payloadJson, permisos),
                 "proponer_programar_cirugia" => await ConfirmarProgramarCirugiaAsync(payloadJson, permisos),
@@ -1061,12 +1091,11 @@ public sealed partial class AsistenteIaToolsService(
     private ResultadoEjecucionToolIa? DerivarSiNoEsConsulta(JsonElement args, PermisosNavegacion permisos)
     {
         var atencion = LeerTexto(args, "atencion").ToLowerInvariant();
-        // La IA suele mandar "baño" o "peluquería" como motivo de una consulta médica.
-        if (EsDePeluqueria(LeerTexto(args, "motivo")) || EsDePeluqueria(LeerTexto(args, "especialidad"))) atencion = "peluqueria";
+        if (PidePeluqueria(args)) atencion = "peluqueria";
         (string Ruta, string Explicacion)? destino = atencion switch
         {
             "peluqueria" => ("peluqueria/citas",
-                "La peluquería tiene su propia agenda, separada de las citas médicas. Se agenda en **Agenda de peluquería** con **Nueva cita**: mascota, responsable, día, hora y servicios."),
+                "La peluquería tiene su propia agenda, separada de las citas médicas."),
             "procedimiento" => ("admision/ordenes",
                 "Un procedimiento (vacuna, desparasitación, curación…) no se agenda como cita: se registra en **Recepción de órdenes** cuando llega el paciente, marcando la opción de procedimiento. Puede hacerlo un médico o un auxiliar."),
             "imagen" => ("diagnostico/imagenologia",
@@ -1078,7 +1107,7 @@ public sealed partial class AsistenteIaToolsService(
         if (destino is not { } d) return null;
         var modulo = knowledgeCatalog.ObtenerPorRutaPermitida(d.Ruta, permisos);
         var texto = d.Explicacion + (modulo is null ? " Tu usuario no tiene acceso a esa pantalla: debe hacerlo alguien con permiso."
-            : atencion == "peluqueria" ? " Si quieres, te digo las horas libres o los precios." : string.Empty);
+            : atencion == "peluqueria" ? " Puedo prepararte la cita: dime la mascota, el servicio, el día y la hora." : string.Empty);
         return new ResultadoEjecucionToolIa(JsonSerializer.Serialize(new
         {
             estado = atencion == "peluqueria" ? EsOtraAgenda : "NO_ES_CITA",
@@ -1517,6 +1546,7 @@ public sealed partial class AsistenteIaToolsService(
     private async Task<ResultadoEjecucionToolIa> ProponerAgendarCitaAsync(JsonElement args, int idEmpresa, PermisosNavegacion permisos)
     {
         if (PideCirugia(args)) return await SeguirComoCirugiaAsync(args, permisos);
+        if (PidePeluqueria(args) && TieneAlgunPermiso(permisos, "peluqueria/citas")) return await SeguirComoPeluqueriaAsync(args, idEmpresa, permisos);
         if (!knowledgeCatalog.PermiteRuta(permisos, "admision/citas"))
             return RespuestaSinPermiso("Tu usuario no tiene permiso para agendar citas.");
         if (session.Localidad <= 0)
@@ -2560,40 +2590,30 @@ public sealed partial class AsistenteIaToolsService(
 
     private Task<ResultadoEjecucionToolIa> EjecutarBuscarModuloAsync(JsonElement args, PermisosNavegacion permisos)
     {
-        var consulta = LeerTexto(args, "consulta");
-        var modulos = knowledgeCatalog.BuscarModulosPermitidos(consulta, permisos, maxResultados: 5);
-
-        if (modulos.Count == 0)
-        {
-            var payloadVacio = JsonSerializer.Serialize(new
-            {
-                encontrado = false,
-                mensaje = "No se encontró un módulo coincidente al que este usuario tenga acceso. Indica al usuario que puede solicitar el permiso al administrador si necesita esa pantalla.",
-                modulos = Array.Empty<object>()
-            }, JsonOptions);
-
-            return Task.FromResult(new ResultadoEjecucionToolIa(payloadVacio, []));
-        }
-
-        var enlaces = modulos
-            .Take(3)
-            .Select(m => AsistenteIaKnowledgeCatalog.CrearEnlace(m))
-            .ToList();
+        const int maxPantallas = 4, maxConFrecuentes = 2, maxBotones = 3;
+        var (consulta, pregunta) = (LeerTexto(args, "consulta"), LeerTexto(args, "pregunta"));
+        // Lo que escribió el usuario encuentra mejor la pregunta; lo que envía la IA son dos o tres palabras.
+        var frecuentes = PreguntasFrecuentes.Parecidas($"{pregunta} {consulta}");
+        var (modulos, sinAcceso) = knowledgeCatalog.BuscarModulos(consulta, pregunta, permisos, frecuentes.Count > 0 ? maxConFrecuentes : maxPantallas);
+        var suyas = frecuentes.Select(p => knowledgeCatalog.ObtenerPorRutaPermitida(p.Ruta, permisos)).OfType<ModuloSistemaIaItem>();
 
         var payload = JsonSerializer.Serialize(new
         {
-            encontrado = true,
-            modulos = modulos.Select(m => new
+            encontrado = modulos.Count > 0 || frecuentes.Count > 0,
+            mensaje = sinAcceso is not null && frecuentes.Count == 0 ? $"Eso se hace en la pantalla {sinAcceso.Nombre}, que este usuario no tiene. Dilo así y que la pida al administrador."
+                : modulos.Count == 0 && frecuentes.Count == 0 ? "No hay ninguna pantalla para eso. Di que no tienes esa información; no inventes dónde está." : null,
+            preguntasFrecuentes = frecuentes.Count == 0 ? null : frecuentes.Select(p => new
             {
-                m.Nombre,
-                m.Categoria,
-                m.Ruta,
-                m.Descripcion,
-                m.ComoUsarlo
-            })
-        }, JsonOptions);
+                p.Pregunta,
+                p.Respuesta,
+                TambienEnElChat = p.EnElChat,
+                Acceso = p.Ruta is not null && !knowledgeCatalog.PermiteRuta(permisos, p.Ruta) ? "Este usuario no tiene esa pantalla: dile que la pida al administrador." : null
+            }),
+            pantallas = modulos.Count == 0 ? null : modulos.Select(m => new { m.Nombre, m.Categoria, m.Ruta, m.Descripcion, m.ComoUsarlo })
+        }, JsonExpediente);
 
-        return Task.FromResult(new ResultadoEjecucionToolIa(payload, enlaces));
+        return Task.FromResult(new ResultadoEjecucionToolIa(payload,
+            suyas.Concat(modulos).DistinctBy(m => m.Ruta).Take(maxBotones).Select(m => AsistenteIaKnowledgeCatalog.CrearEnlace(m)).ToList()));
     }
 
     private async Task<ResultadoEjecucionToolIa> EjecutarBuscarPacienteOTutorAsync(JsonElement args, PermisosNavegacion permisos)
@@ -2805,7 +2825,6 @@ public sealed partial class AsistenteIaToolsService(
             string.IsNullOrWhiteSpace(porcentaje) ? sinDato
             : codigoImpuesto?.Trim() is not (null or "" or "2") ? 0m
             : tarifas.GetValueOrDefault(porcentaje.Trim()) ?? ValorTarifa(porcentaje) ?? 0m;
-        static decimal ConIva(decimal precio, decimal tasa) => Math.Round(precio * (1m + tasa / 100m), 2, MidpointRounding.AwayFromZero);
 
         // Con un nombre concreto se muestran también los que están en 0: "no hay resultados" parecía que no existían.
         var delTipo = (await tareaProductos)
@@ -2896,9 +2915,7 @@ public sealed partial class AsistenteIaToolsService(
                 codigo = c.CodigoPrincipal,
                 descripcion = c.Nombre,
                 tipo = "Servicio (Consulta)",
-                precioSinIva = precio,
-                iva = $"{tasa:0.##}%",
-                precioConIva = ConIva(precio, tasa),
+                precio = PrecioEscrito(precio, tasa),
                 categoria = c.Grupo ?? "Servicios",
                 subcategoria = c.Subgrupo ?? "Consultas"
             });
@@ -2913,9 +2930,7 @@ public sealed partial class AsistenteIaToolsService(
                 codigo = string.IsNullOrWhiteSpace(p.Codigo) ? p.Id.ToString(CultureInfo.InvariantCulture) : p.Codigo,
                 descripcion = p.Descripcion,
                 tipo = p.EsServicio ? "Servicio" : "Producto / Bien",
-                precioSinIva = precio,
-                iva = $"{tasa:0.##}%",
-                precioConIva = ConIva(precio, tasa),
+                precio = PrecioEscrito(precio, tasa),
                 categoria = p.Grupo,
                 subcategoria = p.Subgrupo,
                 stockSucursalActual = llevaStock ? $"{existencia.Sucursal:0.##} {p.UnidadMedida}".Trim() : p.EsServicio ? null : "No controla inventario",
@@ -2955,7 +2970,7 @@ public sealed partial class AsistenteIaToolsService(
             {
                 var (precio, tasa) = (p.Precio ?? 0m, TasaIva(p.CodigoImpuesto, p.PorcentajeImpuesto, sinDato: 0m));
                 var existencia = !p.EsServicio && p.Inventario ? $", stock {stock.GetValueOrDefault(p.Id).Sucursal:0.##} {p.UnidadMedida}".TrimEnd() : string.Empty;
-                return $"**{p.Descripcion.Trim()}**: ${precio:F2}{(tasa > 0 ? $" más IVA (${ConIva(precio, tasa):F2})" : string.Empty)}{existencia}";
+                return $"**{p.Descripcion.Trim()}**: {PrecioEscrito(precio, tasa, breve: true)}{existencia}";
             }
             var partes = desactivados.Select(p => TextoDesactivado(p, ofrecer: desactivados.Count == 1)).ToList();
             if (mostrados.Count > 0)
@@ -2969,7 +2984,7 @@ public sealed partial class AsistenteIaToolsService(
         var payload = JsonSerializer.Serialize(new
         {
             sucursalActiva = session.LocalidadDescripcion,
-            nota = "precioConIva ya incluye el IVA indicado en iva. El stock es el disponible en la sucursal activa.",
+            nota = "El precio ya viene escrito con su IVA: cópialo tal cual. El stock es el disponible en la sucursal activa.",
             totalResultados = total,
             mostrados = resultados.Count,
             aviso = total > resultados.Count
@@ -2985,7 +3000,7 @@ public sealed partial class AsistenteIaToolsService(
                 ? "Lo de noEstanEnElCatalogo no está registrado con ese nombre: dilo así, no como agotado. "
                     + (soloParecidos ? "Los items solo tienen un nombre parecido: pregunta si es alguno de ellos, con su precio y stock, sin decir que son lo mismo."
                         : "Menciona también lo que sí hay en items, con su stock.") : null,
-            desactivados = desactivados.Count > 0 ? desactivados.Select(p => new { codigo = p.Id, descripcion = p.Descripcion, precioSinIva = p.Precio ?? 0m }) : null,
+            desactivados = desactivados.Count > 0 ? desactivados.Select(p => new { codigo = p.Id, descripcion = p.Descripcion, precio = PrecioEscrito(p.Precio ?? 0m, TasaIva(p.CodigoImpuesto, p.PorcentajeImpuesto, sinDato: 0m)) }) : null,
             avisoDesactivados = desactivados.Count > 0
                 ? "Los de desactivados SÍ están registrados, pero no están activos. Dilo así: no digas que no existen ni ofrezcas crearlos. Pregunta si quiere activarlos: un administrador lo hace con `proponer_activar_producto`. Los de items son otros productos." : null,
             items = resultados
@@ -3156,12 +3171,14 @@ public sealed partial class AsistenteIaToolsService(
 
         var enlaces = EnlacesOrdenes(permisos);
         const int maxMostradas = 8;
+        int total = activas.Select(a => a.Orden.IdOrden).Distinct().Count();
         var payload = JsonSerializer.Serialize(new
         {
             sucursal = alcance.Nombre,
             alcance = soloPropias ? "El rol médico ve sus órdenes, los procedimientos y la cola de hospitalización y cirugía." : null,
-            totalOrdenesActivas = activas.Select(a => a.Orden.IdOrden).Distinct().Count(),
+            totalOrdenesActivas = total,
             cantidadPorEstado = porEstado.ToDictionary(e => e.Titulo, e => e.Ordenes.Count),
+            notaCantidades = activas.Count > total ? "Una orden puede estar en dos estados a la vez: por eso la suma pasa del total. Si das las cantidades, dilo." : null,
             filtro = filtro.Length > 0 ? filtro : null,
             coincidenConElFiltro = filtro.Length > 0 ? coincidentes.Count : (int?)null,
             nota = filtro.Length > 0 && coincidentes.Count == 0
@@ -3182,7 +3199,10 @@ public sealed partial class AsistenteIaToolsService(
             })
         }, JsonExpediente);
 
-        return new ResultadoEjecucionToolIa(payload, enlaces);
+        string donde = alcance.Id is null ? "todas las sucursales" : alcance.Nombre;
+        return new ResultadoEjecucionToolIa(payload, enlaces, TextoSiSoloPreguntaPorEl: filtro.Length > 0 ? null
+            : total switch { 0 => $"No hay órdenes activas en {donde}.", 1 => $"Hay una orden activa en {donde}.", _ => $"Hay {total} órdenes activas en {donde}." }
+                + (soloPropias ? " Cuento las tuyas, los procedimientos y la cola de hospitalización y cirugía." : string.Empty));
     }
 
     private async Task<ResultadoEjecucionToolIa> EjecutarBuscarOrdenesAsync(JsonElement args, PermisosNavegacion permisos)
@@ -3276,9 +3296,10 @@ public sealed partial class AsistenteIaToolsService(
         return new ResultadoEjecucionToolIa(payload, EnlacesOrdenes(permisos));
     }
 
+    /// <summary>Un solo botón: con los dos no se sabía cuál abrir.</summary>
     private List<EnlaceNavegacionIaDto> EnlacesOrdenes(PermisosNavegacion permisos) => new[] { "admision/ordenes", "kardex/ordenes" }
         .Select(ruta => knowledgeCatalog.ObtenerPorRutaPermitida(ruta, permisos))
-        .OfType<ModuloSistemaIaItem>().Select(m => AsistenteIaKnowledgeCatalog.CrearEnlace(m)).ToList();
+        .OfType<ModuloSistemaIaItem>().Take(1).Select(m => AsistenteIaKnowledgeCatalog.CrearEnlace(m)).ToList();
 
     // Títulos de las pestañas de Recepción de órdenes. "Finalizado" no cuenta como activa.
     private static readonly (string Clave, string Titulo)[] EtapasActivas =

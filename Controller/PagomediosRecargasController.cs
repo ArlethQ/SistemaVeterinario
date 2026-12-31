@@ -97,7 +97,13 @@ public sealed class PagomediosRecargasController(
 
             if (!actual.SaldoAplicado)
             {
-                if (confirmacion is null || (!actual.EsIlimitado && actual.Documentos <= 0)) return null;
+                if (confirmacion?.Uuid is not Guid uuid || (!actual.EsIlimitado && actual.Documentos <= 0)) return null;
+
+                var aplicado = await PagomediosControl.AplicarAsync(contexto, new PagomediosControlDatos(
+                    identificador, "Recarga", actual.IdEmpresa, pagos.ModoControl, actual.MontoTotal,
+                    actual.DescripcionPagomedios!, actual.CustomValue!), uuid,
+                    confirmacion.Reference ?? confirmacion.AuthorizationCode, cancellationToken);
+                if (!aplicado) throw new InvalidOperationException("El control ya registra el pago; revisa la compra antes de acreditar.");
 
                 actual.Reference = confirmacion.Reference;
                 actual.AuthorizationCode = confirmacion.AuthorizationCode;

@@ -87,10 +87,15 @@ public sealed partial class MovilAccesoService
         if (anterior is null) return new(false, "El estado cambió o el correo se envió recientemente. Actualiza la ficha.");
         try
         {
+            var logo = await db.QueryFirstOrDefaultAsync<byte[]?>(
+                "SELECT LogoDocumentos FROM dbo.EMPRESA WHERE idEmpresa = @IdEmpresa",
+                new { ficha.IdEmpresa });
             if (ficha.CredencialesPendientes)
-                await emailService.EnviarAsync(ficha.Correo, "Tus credenciales de acceso a e-ForPets", ConstruirCorreoCredenciales(ficha.Nombre, ficha.Empresa, ficha.Correo, nuevaClave), default);
+                await emailService.EnviarAsync(ficha.Correo, "Tus credenciales de acceso a e-ForPets",
+                    ConstruirCorreoCredenciales(ficha.Nombre, ficha.Empresa, ficha.Correo, nuevaClave, logo is { Length: > 0 }), default, logoInline: logo);
             else
-                await emailService.EnviarAsync(ficha.Correo, $"{ficha.Empresa} te invita a conectarte en e-ForPets", ConstruirCorreoInvitacion(ficha.Nombre, ficha.Empresa), default);
+                await emailService.EnviarAsync(ficha.Correo, $"{ficha.Empresa} te invita a conectarte en e-ForPets",
+                    ConstruirCorreoInvitacion(ficha.Nombre, ficha.Empresa, logo is { Length: > 0 }), default, logoInline: logo);
             return new(true, $"Correo enviado a {ficha.Correo}.");
         }
         catch (Exception ex)

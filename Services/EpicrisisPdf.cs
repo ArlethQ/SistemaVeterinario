@@ -56,7 +56,7 @@ internal sealed class EpicrisisPdf(EpicrisisResumenCompletoDto data, IdentidadDo
         page.DefaultTextStyle(x => x.FontFamily("Lato").FontSize(7.6f).FontColor(Tinta));
         page.Footer().PaddingTop(5).BorderTop(.5f).BorderColor(GrisBorde).PaddingTop(3).DefaultTextStyle(x => x.FontSize(6.6f).FontColor(Apagado)).Row(r =>
         {
-            r.RelativeItem().Text($"e-ForVets · {data.Titulo} · Emitido el {data.LeidoEl.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture)}");
+            r.RelativeItem().Text($"{(string.IsNullOrWhiteSpace(identidad.Nombre) ? "Epicrisis" : identidad.Nombre.Trim())} · {data.Titulo} · Emitido el {data.LeidoEl.ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture)}");
             r.ConstantItem(90).AlignRight().Text(t => { t.Span("Página "); t.CurrentPageNumber(); t.Span(" de "); t.TotalPages(); });
         });
     }
@@ -66,15 +66,18 @@ internal sealed class EpicrisisPdf(EpicrisisResumenCompletoDto data, IdentidadDo
     // ====================================================================
     private void Encabezado(IContainer contenedor) => contenedor.Column(h =>
     {
-        ReportExportService.AgregarIdentidad(h, identidad);
-        h.Item().BorderLeft(3.5f).BorderColor(Azul).PaddingLeft(8).Row(r =>
+        h.Item().Row(topRow =>
         {
-            r.RelativeItem().AlignMiddle().Column(c =>
+            topRow.RelativeItem().PaddingRight(10).Column(izq =>
             {
-                c.Item().Text(data.Titulo.ToUpperInvariant()).Bold().FontSize(13).FontColor(Azul);
-                c.Item().PaddingTop(1).Text(Unir(Prefijo("Sucursal ", data.Sucursal), $"Orden #{folioOrden}", $"NHCL #{folioNhcl}")).FontSize(8).FontColor(Apagado);
+                ReportExportService.AgregarIdentidad(izq, identidad);
+                izq.Item().BorderLeft(3.5f).BorderColor(Azul).PaddingLeft(8).Column(c =>
+                {
+                    c.Item().Text(data.Titulo.ToUpperInvariant()).Bold().FontSize(13).FontColor(Azul);
+                    c.Item().PaddingTop(1).Text(Unir(Prefijo("Sucursal ", data.Sucursal), $"Orden #{folioOrden}", $"NHCL #{folioNhcl}")).FontSize(8).FontColor(Apagado);
+                });
             });
-            r.ConstantItem(46).Border(.5f).BorderColor(GrisBorde).Padding(2).Image(qr);
+            topRow.ConstantItem(48).AlignMiddle().Border(.5f).BorderColor(GrisBorde).Padding(2).Image(qr);
         });
         h.Item().PaddingTop(6).Background(AzulSuave).Border(.6f).BorderColor(AzulBorde).Padding(6).Row(r =>
         {

@@ -7,6 +7,7 @@
 @attribute [Authorize]
 @inject EContaxContabilidadService ContabilidadService
 @inject IJSRuntime JS
+@inject HosvetKardex.Web.Services.IdentidadDocumentosService IdentidadDocumentos
 @inject AuthenticationStateProvider AuthStateProvider
 @inject NavigationManager Navigation
 
@@ -186,7 +187,7 @@
         }
     }
 
-    private async Task ImprimirAsync() => await JS.InvokeVoidAsync("window.print");
+    private async Task ImprimirAsync() => await IdentidadDocumentos.ImprimirPaginaAsync(JS);
 
     private async Task ExportarExcelAsync()
     {

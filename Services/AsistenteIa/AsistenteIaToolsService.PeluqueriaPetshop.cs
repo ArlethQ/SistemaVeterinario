@@ -5,7 +5,7 @@ using HosvetKardex.Web.Models;
 
 namespace HosvetKardex.Web.Services.AsistenteIa;
 
-// Peluquería y Petshop: solo lectura, con las mismas consultas que usan sus pantallas para que las cantidades coincidan.
+// Consultas de Peluquería y Petshop, con las mismas consultas que usan sus pantallas para que las cantidades coincidan.
 public sealed partial class AsistenteIaToolsService
 {
     private const int MaxFilasTienda = 8;
@@ -16,7 +16,7 @@ public sealed partial class AsistenteIaToolsService
     private static OpenAiToolDefinition ToolPeluqueria => new()
     {
         Name = "consultar_peluqueria",
-        Description = "Consulta la PELUQUERÍA de mascotas (baño, corte de pelo, uñas, spa): sus citas, horarios libres, órdenes y servicios con precio. Es una agenda distinta de la médica: úsala siempre que digan peluquería, baño, corte de pelo o un número PC-0000 o PEL-0000. No crea ni cambia nada.",
+        Description = "Consulta la PELUQUERÍA de mascotas (baño, corte de pelo, uñas, spa): sus citas, horarios libres, órdenes y servicios con precio. Es una agenda distinta de la médica: úsala siempre que digan peluquería, baño, corte de pelo o un número PC-0000 o PEL-0000. Solo consulta: para agendar está `proponer_agendar_peluqueria`.",
         ParametersSchema = OpenAiClientService.ParseSchema("""
             {
               "type": "object",
@@ -54,12 +54,24 @@ public sealed partial class AsistenteIaToolsService
     internal bool PuedeVerPeluqueria(PermisosNavegacion permisos) => TieneAlgunPermiso(permisos, "peluqueria/citas", "peluqueria/ordenes");
     internal bool PuedeVerPetshop(PermisosNavegacion permisos) => TieneAlgunPermiso(permisos, "petshop/pedidos", "petshop/catalogo");
 
-    [GeneratedRegex(@"^(?:(?:una?|la|el|para|cita|turno|de|en|hacerle)\s+)*(?:peluquer\w*|grooming|bano|banar\w*|corte de (?:pelo|unas)|cortar\w* (?:el pelo|las unas))\b")]
+    [GeneratedRegex(@"^(?:(?:una?|la|el|para|cita|turno|de|en|hacerle)\s+)*(?:peluquer\w*|grooming|bano|banar\w*|corte de (?:pelo|unas)|cortar\w* (?:el pelo|las unas)|masaje|paquete completo|deslanad\w*|desenred\w*|cepillado(?! dental)|perfume)\b")]
     private static partial Regex RegexPidePeluqueria();
 
     private static bool EsDePeluqueria(string texto) => RegexPidePeluqueria().IsMatch(AsistenteIaKnowledgeCatalog.Normalizar(texto));
 
+    /// <summary>La IA suele mandar "baño" o "peluquería" como motivo de una consulta médica.</summary>
+    private static bool PidePeluqueria(JsonElement args) => LeerTexto(args, "atencion").Equals("peluqueria", StringComparison.OrdinalIgnoreCase)
+        || EsDePeluqueria(LeerTexto(args, "motivo")) || EsDePeluqueria(LeerTexto(args, "especialidad"));
+
     private static decimal ConIva(decimal precio, decimal tarifa) => Math.Round(precio * (1 + tarifa / 100m), 2, MidpointRounding.AwayFromZero);
+
+    /// <summary>"$4.60 con IVA ($4.00 + 15 %)". Con los tres datos por separado, la IA daba solo uno y decía "sin IVA" de lo que no lo paga.</summary>
+    /// <param name="breve">En una lista no hace falta repetir en cada línea que no paga IVA.</param>
+    internal static string PrecioEscrito(decimal precio, decimal tarifa, bool breve = false)
+    {
+        static string Dolares(decimal n) => $"${n.ToString("F2", CultureInfo.InvariantCulture)}";
+        return tarifa > 0m ? $"{Dolares(ConIva(precio, tarifa))} con IVA ({Dolares(precio)} + {tarifa.ToString("0.##", CultureInfo.InvariantCulture)} %)" : $"{Dolares(precio)}{(breve ? string.Empty : ", no paga IVA")}";
+    }
 
     private static string? NotaRecorte(int total) => total > MaxFilasTienda
         ? $"Son {MaxFilasTienda} de {total}: muestra máximo 5, di el total y que el resto se ve en la pantalla del botón." : null;
@@ -164,7 +176,7 @@ public sealed partial class AsistenteIaToolsService
             agenda = "Peluquería",
             sucursal,
             dia = FechaLarga(fecha),
-            nota = "Calculado para un turno de 60 minutos. Resume las horas seguidas como rango. La cita se guarda en la Agenda de peluquería (botón de abajo): tú no puedes agendarla.",
+            nota = "Calculado para un turno de 60 minutos. Resume las horas seguidas como rango. Si quiere una, ofrécele prepararla: `proponer_agendar_peluqueria`.",
             libres
         }, JsonExpediente), enlaces);
     }
@@ -219,15 +231,13 @@ public sealed partial class AsistenteIaToolsService
         {
             area = "Servicios de peluquería",
             total = encontrados.Count,
-            nota = "El precio del catálogo va sin IVA: di siempre también el precio con IVA, que es lo que paga el cliente."
+            nota = "El precio ya viene escrito con su IVA: cópialo tal cual."
                 + (sinCoincidencia ? " Ninguno se llama como lo escribió: dilo y ofrece los más parecidos." : "")
                 + (encontrados.Count > 5 ? " Muestra los más útiles y di cuántos hay." : ""),
             servicios = encontrados.Take(maximo).Select(s => new
             {
                 servicio = s.Nombre,
-                precioSinIva = Math.Round(s.PrecioUnitario, 2),
-                iva = $"{s.TarifaIva:0.##}%",
-                precioConIva = ConIva(s.PrecioUnitario, s.TarifaIva)
+                precio = PrecioEscrito(s.PrecioUnitario, s.TarifaIva)
             })
         }, JsonExpediente), enlaces);
     }
@@ -294,13 +304,12 @@ public sealed partial class AsistenteIaToolsService
             area = "Catálogo de Petshop (lo que ve el cliente en la app)",
             sucursal = sucursal.Nombre,
             total = lista.Count,
-            nota = "Los precios van sin IVA: di también el precio con IVA. Un producto sin publicar no lo ve el cliente. " + NotaRecorte(lista.Count),
+            nota = "El precio ya viene escrito con su IVA: cópialo tal cual. Un producto sin publicar no lo ve el cliente. " + NotaRecorte(lista.Count),
             productos = lista.Take(MaxFilasTienda).Select(p => new
             {
                 producto = p.Nombre,
                 publicado = p.Publicado,
-                precioSinIva = Math.Round(p.PrecioUnitario, 2),
-                precioConIva = ConIva(p.PrecioUnitario, p.TarifaIva),
+                precio = PrecioEscrito(p.PrecioUnitario, p.TarifaIva),
                 stockDisponible = p.ManejaInventario ? Math.Round(p.StockDisponible, 2) : (decimal?)null,
                 disponibilidad = p.AgotadoManual ? "Marcado como agotado a mano" : p.SinStockAutomatico ? "Agotado: sin stock" : "Disponible",
                 entrega = PetshopService.EtiquetaModalidad(p.ModalidadEfectiva)

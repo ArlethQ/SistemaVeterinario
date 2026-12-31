@@ -61,7 +61,7 @@
 .user-copy{display:block;min-width:80px;max-width:140px}.user-copy strong{font-size:.76rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.user-copy small{font-size:.66rem;margin-top:2px}
 .account-chevron{width:16px;height:16px;color:#183963;margin-left:6px}
 .account-panel{position:absolute;right:0;top:calc(100% + 15px);width:210px;padding:16px;border:1px solid #dce8f6;border-radius:12px;background:#fff;box-shadow:0 10px 30px #10386a26}
-.account-panel .logout-button{display:block;width:100%;margin:0}
+.account-panel .logout-button{display:block;width:100%;margin:0;text-align:center}
 .account-panel .tutorial-account-button{display:flex;align-items:center;justify-content:center;gap:.45rem}
 .account-panel .tutorial-account-button:hover,.account-panel .tutorial-account-button[aria-pressed="true"]{color:#075797;background:#eef7ff;border-color:#b6d8f1}
 @media(min-width:1500px){.header-search{max-width:460px}.workspace-header{gap:28px}}

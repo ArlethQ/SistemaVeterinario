@@ -33,7 +33,7 @@ public sealed class EstadoCuentaPdfService : IEstadoCuentaPdfService
 
         using var stream = new MemoryStream();
         var identidad = _identidadComprobantes?.Obtener(detalle.IdEmpresa);
-        var logoSistema = identidad?.Logo ?? CargarLogoSistema();
+        var logoSistema = identidad?.Logo;
 
         Document.Create(container =>
         {
@@ -57,20 +57,6 @@ public sealed class EstadoCuentaPdfService : IEstadoCuentaPdfService
             ContentType = "application/pdf",
             Content = stream.ToArray()
         });
-    }
-
-    private string ObtenerWebRootPath()
-    {
-        if (!string.IsNullOrWhiteSpace(_environment.WebRootPath))
-            return _environment.WebRootPath;
-
-        return Path.Combine(Directory.GetCurrentDirectory(), "wwwroot");
-    }
-
-    private byte[]? CargarLogoSistema()
-    {
-        var rutaLogo = Path.Combine(ObtenerWebRootPath(), "images", "logo.png");
-        return File.Exists(rutaLogo) ? File.ReadAllBytes(rutaLogo) : null;
     }
 
     private static void ComposeHeader(IContainer container, EstadoCuentaDetalleVM detalle, byte[]? logoSistema)

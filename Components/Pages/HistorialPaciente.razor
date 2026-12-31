@@ -410,16 +410,24 @@
     else if (_tab == "crecimiento")
     {
         <!-- PESTAÑA: CURVA DE CRECIMIENTO VISUAL E INTERACTIVA (MIGRACIÓN curvaCrecimiento.aspx) -->
-        <div class="card border-0 shadow-sm mb-3">
+        <div id="area-impresion-curva" class="card border-0 shadow-sm mb-3">
             <div class="card-body pb-2">
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                     <div>
                         <h5 class="fw-bold mb-0 text-dark">@TituloMetricaActual</h5>
                         <small class="text-muted">Evolución longitudinal registrada en atenciones y fichas médicas.</small>
+                        @if (_pacienteInfo is not null)
+                        {
+                            <div class="d-none d-print-block small text-muted mt-1 mb-2 pb-2 border-bottom">
+                                <strong>Paciente:</strong> @_pacienteInfo.Nombre (NHCL #@Nhcl)
+                                · <strong>Especie / Raza:</strong> @_pacienteInfo.Especie / @_pacienteInfo.Raza
+                                · <strong>Propietario:</strong> @_pacienteInfo.Cliente
+                            </div>
+                        }
                     </div>
 
                     <!-- SELECTOR DE CONSTANTE (PESO, FC, FR) -->
-                    <div class="d-flex flex-wrap align-items-center gap-2">
+                    <div class="d-flex flex-wrap align-items-center gap-2 no-print">
                         <div class="btn-group btn-group-sm" role="group">
                             <button type="button" class="btn @(_metricaActiva == "peso" ? "btn-primary" : "btn-outline-primary")" @onclick='() => CambiarMetrica("peso")'>
                                 ⚖️ Peso (kg) — Crecimiento
@@ -1172,7 +1180,7 @@
 
     private async Task ImprimirGraficoAsync()
     {
-        await IdentidadDocumentos.ImprimirPaginaAsync(JS);
+        await IdentidadDocumentos.ImprimirSeccionAsync(JS, "area-impresion-curva", TituloMetricaActual);
     }
 
     private string DirectorioRelativo => $"archivosPacientes/{Nhcl}/ingreso";

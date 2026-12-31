@@ -243,13 +243,18 @@ public sealed class FacturaPdfService : IFacturaPdfService
                 }
                 else
                 {
+                    string nombreEmisor = !string.IsNullOrWhiteSpace(emisor?.NomComercial)
+                        ? emisor.NomComercial.Trim()
+                        : !string.IsNullOrWhiteSpace(emisor?.RazonSocial)
+                            ? emisor.RazonSocial.Trim()
+                            : "Comprobante";
                     column.Item()
                         .AlignCenter()
                         .PaddingBottom(4)
-                        .Text("NUMERICA E-FACT")
+                        .Text(nombreEmisor.ToUpperInvariant())
                         .FontFamily("Arial")
                         .Bold()
-                        .FontSize(16f)
+                        .FontSize(13f)
                         .FontColor(Colors.Blue.Darken3);
                 }
 

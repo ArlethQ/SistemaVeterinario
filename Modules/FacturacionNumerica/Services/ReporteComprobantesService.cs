@@ -1071,7 +1071,7 @@ public sealed class ReporteComprobantesPdfService : IReporteComprobantesPdfServi
         }
 
         var identidad = _identidadComprobantes?.Obtener(request.IdEmpresa);
-        var logo = identidad?.Logo ?? CargarLogoSistema(ObtenerWebRootPath());
+        var logo = identidad?.Logo;
 
         var totalBase = request.Items.Sum(x => x.BaseImponible);
         var totalIva = request.Items.Sum(x => x.Iva);
@@ -1459,12 +1459,6 @@ public sealed class ReporteComprobantesPdfService : IReporteComprobantesPdfServi
         }
 
         return Path.Combine(Directory.GetCurrentDirectory(), "wwwroot");
-    }
-
-    private static byte[]? CargarLogoSistema(string webRoot)
-    {
-        var rutaLogo = Path.Combine(webRoot, "images", "logo.png");
-        return File.Exists(rutaLogo) ? File.ReadAllBytes(rutaLogo) : null;
     }
 
     private static string ResolverValorFiltro(string? valor)

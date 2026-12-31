@@ -1,0 +1,530 @@
+@namespace HosvetKardex.Web.Components.Shared
+@using HosvetKardex.Web.Models
+@inject ILicenciaEmpresaService LicenciaService
+@inject ILogger<LicenciaEmpresaModal> Logger
+
+<style>
+    .lic-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(15, 23, 42, 0.56);
+        backdrop-filter: blur(2px);
+        z-index: 1085;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 1rem;
+    }
+    .lic-modal {
+        width: min(920px, calc(100vw - 1.5rem));
+        max-height: calc(100vh - 2rem);
+        background: #ffffff;
+        border-radius: 14px;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+    }
+    .lic-header {
+        background: linear-gradient(135deg, #0b4f8c 0%, #0d6efd 100%);
+        color: #ffffff;
+        padding: 1rem 1.35rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        flex: 0 0 auto;
+    }
+    .lic-header-icon {
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.18);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.15rem;
+        flex: 0 0 auto;
+    }
+    .lic-body {
+        padding: 1.15rem 1.35rem;
+        overflow-y: auto;
+        flex: 1 1 auto;
+    }
+    .lic-footer {
+        background: #f8fafc;
+        border-top: 1px solid #e2e8f0;
+        padding: 0.85rem 1.35rem;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        flex: 0 0 auto;
+    }
+    .lic-modes {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.65rem;
+    }
+    .lic-mode-card {
+        border: 1.5px solid #e2e8f0;
+        background: #f8fafc;
+        border-radius: 10px;
+        padding: 0.65rem 0.8rem;
+        text-align: left;
+        cursor: pointer;
+        transition: all 0.14s ease;
+    }
+    .lic-mode-card:hover {
+        border-color: #93c5fd;
+        background: #f1f5f9;
+    }
+    .lic-mode-card.active {
+        border-color: #0d6efd;
+        background: #eff6ff;
+        box-shadow: 0 0 0 3px rgba(13, 110, 253, 0.14);
+    }
+    .lic-mod-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.6rem;
+        padding: 0.58rem 0.75rem;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        background: #ffffff;
+    }
+    .lic-mod-row + .lic-mod-row {
+        margin-top: 0.45rem;
+    }
+    .lic-seg {
+        display: inline-flex;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        overflow: hidden;
+        background: #f8fafc;
+    }
+    .lic-seg-btn {
+        border: 0;
+        background: transparent;
+        color: #475569;
+        font-size: 0.74rem;
+        font-weight: 600;
+        padding: 0.28rem 0.65rem;
+        cursor: pointer;
+        transition: all 0.12s ease;
+    }
+    .lic-seg-btn + .lic-seg-btn {
+        border-left: 1px solid #cbd5e1;
+    }
+    .lic-seg-btn.active-inherit {
+        background: #0d6efd;
+        color: #ffffff;
+    }
+    .lic-seg-btn.active-on {
+        background: #16a34a;
+        color: #ffffff;
+    }
+    .lic-seg-btn.active-off {
+        background: #dc2626;
+        color: #ffffff;
+    }
+    .lic-pill-on {
+        background: #dcfce7;
+        color: #166534;
+        border: 1px solid #bbf7d0;
+        font-size: 0.66rem;
+        font-weight: 700;
+        padding: 0.15rem 0.5rem;
+        border-radius: 999px;
+    }
+    .lic-pill-off {
+        background: #fee2e2;
+        color: #991b1b;
+        border: 1px solid #fecaca;
+        font-size: 0.66rem;
+        font-weight: 700;
+        padding: 0.15rem 0.5rem;
+        border-radius: 999px;
+    }
+    .lic-tabs {
+        display: inline-flex;
+        background: #f1f5f9;
+        border: 1px solid #dbe4ee;
+        border-radius: 8px;
+        padding: 2px;
+        gap: 2px;
+    }
+    .lic-tab {
+        border: 0;
+        background: transparent;
+        color: #475569;
+        font-size: 0.78rem;
+        font-weight: 600;
+        padding: 0.3rem 0.75rem;
+        border-radius: 6px;
+        cursor: pointer;
+    }
+    .lic-tab.active {
+        background: #ffffff;
+        color: #0b4f8c;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    }
+    @@media (max-width: 680px) {
+        .lic-modes {
+            grid-template-columns: 1fr;
+        }
+    }
+</style>
+
+<div class="lic-backdrop" @onclick="CerrarAsync">
+    <section class="lic-modal" role="dialog" aria-modal="true" aria-labelledby="lic-modal-title" @onclick:stopPropagation>
+        <header class="lic-header">
+            <div class="d-flex align-items-center gap-3 min-width-0">
+                <span class="lic-header-icon" aria-hidden="true"><i class="bi bi-sliders2-vertical"></i></span>
+                <div class="min-width-0">
+                    <h2 id="lic-modal-title" class="h5 fw-bold mb-0 text-truncate">Plan y módulos · @NombreEmpresa</h2>
+                    <small class="opacity-75 d-block">Control automático por suscripción y ajustes manuales en vivo.</small>
+                </div>
+            </div>
+            <button type="button" class="btn-close btn-close-white flex-shrink-0" aria-label="Cerrar" disabled="@_guardando" @onclick="CerrarAsync"></button>
+        </header>
+
+        <div class="lic-body">
+            @if (_cargando)
+            {
+                <div class="text-center py-5 text-muted">
+                    <span class="spinner-border spinner-border-sm text-primary me-2" role="status"></span>
+                    Cargando configuración de licencia...
+                </div>
+            }
+            else if (_data is not null)
+            {
+                @if (!string.IsNullOrWhiteSpace(_mensaje))
+                {
+                    <div class="alert @(_error ? "alert-danger" : "alert-success") py-2 px-3 small mb-3" role="status">@_mensaje</div>
+                }
+
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                    <div class="lic-tabs" role="tablist">
+                        <button type="button" class="lic-tab @(_tab == "CONFIG" ? "active" : "")" @onclick='() => _tab = "CONFIG"'>
+                            <i class="bi bi-toggles me-1" aria-hidden="true"></i>Configuración
+                        </button>
+                        <button type="button" class="lic-tab @(_tab == "HISTORIAL" ? "active" : "")" @onclick='() => _tab = "HISTORIAL"'>
+                            <i class="bi bi-clock-history me-1" aria-hidden="true"></i>Historial (@_data.Historial.Count)
+                        </button>
+                    </div>
+                    <div class="small text-muted">
+                        ID Empresa: <strong>@IdEmpresa</strong>
+                    </div>
+                </div>
+
+                @if (_tab == "CONFIG")
+                {
+                    @* Resumen de suscripción comercial *@
+                    <div class="rounded-3 border bg-light p-2 px-3 mb-3 small">
+                        @if (_data.SuscripcionComercial is { } s)
+                        {
+                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                                <div>
+                                    <i class="bi bi-receipt text-primary me-1" aria-hidden="true"></i>
+                                    <strong>Suscripción comercial:</strong>
+                                    Plan <strong>@LicenciaEmpresaService.NombrePlan(s.Plan)</strong> ·
+                                    Estado: <strong>@s.Estado</strong> ·
+                                    Total: <strong>$@s.Total.ToString("0.00")</strong>
+                                </div>
+                                <div class="d-flex flex-wrap gap-1">
+                                    @if (s.Contax) { <span class="badge bg-primary-subtle text-primary-emphasis">+ e-Bravus</span> }
+                                    @if (s.Petshop) { <span class="badge bg-primary-subtle text-primary-emphasis">+ Petshop</span> }
+                                    @if (s.Peluqueria) { <span class="badge bg-primary-subtle text-primary-emphasis">+ Peluquería</span> }
+                                    @if (s.VigenciaHasta.HasValue)
+                                    {
+                                        <span class="badge bg-white text-dark border">Vence: @s.VigenciaHasta.Value.ToString("dd/MM/yyyy")</span>
+                                    }
+                                </div>
+                            </div>
+                        }
+                        else
+                        {
+                            <i class="bi bi-info-circle text-primary me-1" aria-hidden="true"></i>
+                            <span>Esta empresa fue creada antes del portal comercial (no tiene registro en <code>VT_SUSCRIPCION_COMPRA</code>). Puedes dejarla en <strong>Acceso heredado</strong> o asignarle un plan manual.</span>
+                        }
+                    </div>
+
+                    @* Modo de licenciamiento *@
+                    <label class="form-label small fw-bold mb-2">1. Modo de licenciamiento</label>
+                    <div class="lic-modes mb-3">
+                        <button type="button" class="lic-mode-card @(_config.ModoLicencia == "HEREDADO" ? "active" : "")"
+                                @onclick='() => _config.ModoLicencia = "HEREDADO"'>
+                            <strong class="d-block small text-dark"><i class="bi bi-infinity text-primary me-1" aria-hidden="true"></i>Acceso heredado</strong>
+                            <small class="text-muted">Sin restricciones de plan (solo aplica bloqueos manuales).</small>
+                        </button>
+                        <button type="button" class="lic-mode-card @(_config.ModoLicencia == "SUSCRIPCION" ? "active" : "")"
+                                @onclick='() => _config.ModoLicencia = "SUSCRIPCION"'>
+                            <strong class="d-block small text-dark"><i class="bi bi-credit-card text-primary me-1" aria-hidden="true"></i>Según suscripción</strong>
+                            <small class="text-muted">Automático según el plan y complementos pagados.</small>
+                        </button>
+                        <button type="button" class="lic-mode-card @(_config.ModoLicencia == "MANUAL" ? "active" : "")"
+                                @onclick='() => { _config.ModoLicencia = "MANUAL"; _config.PlanManual ??= "gratuito"; }'>
+                            <strong class="d-block small text-dark"><i class="bi bi-pencil-square text-primary me-1" aria-hidden="true"></i>Control manual</strong>
+                            <small class="text-muted">Tú defines el plan base y la fecha de vigencia.</small>
+                        </button>
+                    </div>
+
+                    @if (_config.ModoLicencia == "MANUAL")
+                    {
+                        <div class="row g-3 rounded-3 border p-3 mb-3 bg-white">
+                            <div class="col-md-5">
+                                <label class="form-label small fw-semibold mb-1" for="lic-plan-manual">Plan base manual</label>
+                                <select id="lic-plan-manual" class="form-select form-select-sm" @bind="_config.PlanManual">
+                                    <option value="gratuito">Gratuito (básico + e-Fact)</option>
+                                    <option value="consultorio">Consultorio (triaje, lab/imagen, reportes)</option>
+                                    <option value="clinica">Clínica (hospitalización 24h, quirófano)</option>
+                                    <option value="hospital">Hospital (incluye e-Bravus, Petshop, Peluquería)</option>
+                                    <option value="completo">Completo (todo incluido)</option>
+                                </select>
+                            </div>
+                            <div class="col-md-7">
+                                <label class="form-label small fw-semibold mb-1" for="lic-vig-manual">Vigencia hasta (opcional)</label>
+                                <div class="d-flex flex-wrap gap-2 align-items-center">
+                                    <input id="lic-vig-manual" type="date" class="form-control form-control-sm" style="max-width: 175px;"
+                                           value="@(_config.VigenciaManualHasta?.ToString("yyyy-MM-dd") ?? "")"
+                                           @onchange="OnFechaVigenciaChange" />
+                                    <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" @onclick="() => ExtenderVigenciaMeses(1)">+1 mes</button>
+                                    <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" @onclick="() => ExtenderVigenciaMeses(3)">+3 meses</button>
+                                    <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" @onclick="() => ExtenderVigenciaMeses(12)">+1 año</button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" @onclick="() => _config.VigenciaManualHasta = null">Sin venc.</button>
+                                </div>
+                            </div>
+                        </div>
+                    }
+
+                    @* Matriz de 3 estados por módulo *@
+                    var vistaPrevia = LicenciaEmpresaService.CalcularEfectiva(IdEmpresa, _config, _data.SuscripcionComercial);
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                        <label class="form-label small fw-bold mb-0">2. Permisos por módulo (ajuste manual)</label>
+                        <small class="text-muted"><strong>Plan</strong> hereda · <strong>Permitir</strong> fuerza ON · <strong>Bloquear</strong> fuerza OFF</small>
+                    </div>
+                    <div class="mb-3">
+                        @RenderFilaModulo("e-Bravus (Inventario, Farmacia, Caja, Compras, Contabilidad, Nómina)",
+                            _config.OverrideEBravus, v => _config.OverrideEBravus = v, vistaPrevia.PermiteEBravus)
+                        @RenderFilaModulo("Petshop (Pedidos, Catálogo, Tienda y App móvil)",
+                            _config.OverridePetshop, v => _config.OverridePetshop = v, vistaPrevia.PermitePetshop)
+                        @RenderFilaModulo("Peluquería (Agenda, Órdenes, Servicios y App móvil)",
+                            _config.OverridePeluqueria, v => _config.OverridePeluqueria = v, vistaPrevia.PermitePeluqueria)
+                        @RenderFilaModulo("Consultorio (Triaje, Laboratorio e Imagen, Reportes)",
+                            _config.OverrideConsultorio, v => _config.OverrideConsultorio = v, vistaPrevia.PermiteConsultorio)
+                        @RenderFilaModulo("Clínica 24h (Hospitalización, Quirófano, Jaulas)",
+                            _config.OverrideClinica, v => _config.OverrideClinica = v, vistaPrevia.PermiteClinica)
+                        @RenderFilaModulo("Hospital (Transfusiones sanguíneas)",
+                            _config.OverrideHospital, v => _config.OverrideHospital = v, vistaPrevia.PermiteHospital)
+                        @RenderFilaModulo("Asistente IA (Botón flotante y consultas)",
+                            _config.OverrideAsistenteIa, v => _config.OverrideAsistenteIa = v, vistaPrevia.PermiteAsistenteIa)
+                    </div>
+
+                    @* Suspensión y notas *@
+                    <div class="rounded-3 border border-danger-subtle bg-danger-subtle bg-opacity-25 p-3 mb-3">
+                        <div class="form-check form-switch mb-0">
+                            <input id="lic-susp" class="form-check-input" type="checkbox" @bind="_config.Suspendida" />
+                            <label class="form-check-label small fw-bold text-danger-emphasis" for="lic-susp">
+                                Suspender acceso de esta empresa
+                            </label>
+                        </div>
+                        <small class="text-muted d-block">Bloquea todos los módulos operativos; solo deja visible Inicio, Mi plan, Soporte y Perfil.</small>
+                        @if (_config.Suspendida)
+                        {
+                            <input class="form-control form-control-sm mt-2" maxlength="300"
+                                   placeholder="Motivo de la suspensión (visible para la clínica)..."
+                                   @bind="_config.MotivoSuspension" />
+                        }
+                    </div>
+
+                    <div class="row g-2">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold mb-1" for="lic-motivo">Motivo del cambio (auditoría)</label>
+                            <input id="lic-motivo" class="form-control form-control-sm" maxlength="300"
+                                   placeholder="Ej. Pago por transferencia verificado, cortesía 1 mes..."
+                                   @bind="_motivoCambio" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold mb-1" for="lic-notas">Notas internas (solo superadmin)</label>
+                            <input id="lic-notas" class="form-control form-control-sm" maxlength="500"
+                                   placeholder="Observaciones internas de la cuenta..."
+                                   @bind="_config.NotasInternas" />
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    @if (_data.Historial.Count == 0)
+                    {
+                        <div class="text-center text-muted py-4 small">Todavía no se han registrado cambios manuales para esta empresa.</div>
+                    }
+                    else
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle small mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Fecha</th>
+                                        <th>Superadmin</th>
+                                        <th>Motivo</th>
+                                        <th>Nuevo estado</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var h in _data.Historial)
+                                    {
+                                        <tr @key="h.IdHistorial">
+                                            <td class="text-nowrap">@h.Fecha.ToString("dd/MM/yyyy HH:mm")</td>
+                                            <td>@h.UsuarioSuperadmin</td>
+                                            <td>@(string.IsNullOrWhiteSpace(h.Motivo) ? "—" : h.Motivo)</td>
+                                            <td class="text-muted">@h.DetalleNuevo</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                }
+            }
+        </div>
+
+        <footer class="lic-footer">
+            <small class="text-muted">
+                <i class="bi bi-lightning-charge text-primary me-1" aria-hidden="true"></i>
+                Al guardar, los cambios se aplican al instante sin reiniciar el sistema.
+            </small>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm px-3" disabled="@_guardando" @onclick="CerrarAsync">Cerrar</button>
+                @if (_tab == "CONFIG" && _data is not null)
+                {
+                    <button type="button" class="btn btn-primary btn-sm px-4" disabled="@_guardando" @onclick="GuardarAsync">
+                        @if (_guardando)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                            <span>Guardando...</span>
+                        }
+                        else
+                        {
+                            <i class="bi bi-check2-circle me-1" aria-hidden="true"></i>
+                            <span>Guardar licencia</span>
+                        }
+                    </button>
+                }
+            </div>
+        </footer>
+    </section>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public int IdEmpresa { get; set; }
+    [Parameter] public string NombreEmpresa { get; set; } = string.Empty;
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnGuardado { get; set; }
+
+    private bool _cargando = true;
+    private bool _guardando;
+    private bool _error;
+    private string _mensaje = string.Empty;
+    private string _tab = "CONFIG";
+    private string _motivoCambio = string.Empty;
+    private LicenciaConfiguracionAdminDto? _data;
+    private LicenciaEmpresaConfigDto _config = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _data = await LicenciaService.ObtenerConfiguracionAdminAsync(IdEmpresa);
+            _config = _data.Config.Clonar();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Error cargando licencia de empresa {IdEmpresa}", IdEmpresa);
+            _error = true;
+            _mensaje = "No se pudo cargar la configuración de licencia.";
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private RenderFragment RenderFilaModulo(string etiqueta, byte? valor, Action<byte?> setter, bool resultadoEfectivo) => __builder =>
+    {
+        <div class="lic-mod-row">
+            <div class="d-flex align-items-center gap-2 min-width-0">
+                <span class="@(resultadoEfectivo ? "lic-pill-on" : "lic-pill-off")">@(resultadoEfectivo ? "ACTIVO" : "BLOQUEADO")</span>
+                <span class="small fw-semibold text-dark">@etiqueta</span>
+            </div>
+            <div class="lic-seg flex-shrink-0" role="group">
+                <button type="button" class="lic-seg-btn @(valor is null ? "active-inherit" : "")" @onclick="() => setter(null)">Plan</button>
+                <button type="button" class="lic-seg-btn @(valor == 1 ? "active-on" : "")" @onclick="() => setter(1)">Permitir</button>
+                <button type="button" class="lic-seg-btn @(valor == 0 ? "active-off" : "")" @onclick="() => setter(0)">Bloquear</button>
+            </div>
+        </div>
+    };
+
+    private void OnFechaVigenciaChange(ChangeEventArgs e)
+    {
+        if (DateTime.TryParse(e.Value?.ToString(), out var d))
+            _config.VigenciaManualHasta = DateTime.SpecifyKind(d.Date.AddHours(23).AddMinutes(59), DateTimeKind.Utc);
+        else
+            _config.VigenciaManualHasta = null;
+    }
+
+    private void ExtenderVigenciaMeses(int meses)
+    {
+        var baseFecha = _config.VigenciaManualHasta.HasValue && _config.VigenciaManualHasta.Value > DateTime.UtcNow
+            ? _config.VigenciaManualHasta.Value
+            : DateTime.UtcNow;
+        _config.VigenciaManualHasta = baseFecha.AddMonths(meses);
+    }
+
+    private async Task GuardarAsync()
+    {
+        if (_guardando) return;
+        _guardando = true;
+        _mensaje = string.Empty;
+        try
+        {
+            var res = await LicenciaService.GuardarConfiguracionAsync(new LicenciaGuardarRequest
+            {
+                IdEmpresa = IdEmpresa,
+                ModoLicencia = _config.ModoLicencia,
+                PlanManual = _config.PlanManual,
+                VigenciaManualHasta = _config.VigenciaManualHasta,
+                Suspendida = _config.Suspendida,
+                MotivoSuspension = _config.MotivoSuspension,
+                OverrideEBravus = _config.OverrideEBravus,
+                OverridePetshop = _config.OverridePetshop,
+                OverridePeluqueria = _config.OverridePeluqueria,
+                OverrideConsultorio = _config.OverrideConsultorio,
+                OverrideClinica = _config.OverrideClinica,
+                OverrideHospital = _config.OverrideHospital,
+                OverrideAsistenteIa = _config.OverrideAsistenteIa,
+                CuotaIaMensualManual = _config.CuotaIaMensualManual,
+                NotasInternas = _config.NotasInternas,
+                MotivoCambio = _motivoCambio
+            });
+            _error = !res.Exito;
+            _mensaje = res.Mensaje;
+            if (res.Exito)
+            {
+                _motivoCambio = string.Empty;
+                _data = await LicenciaService.ObtenerConfiguracionAdminAsync(IdEmpresa);
+                _config = _data.Config.Clonar();
+                await OnGuardado.InvokeAsync();
+            }
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+
+    private Task CerrarAsync() => _guardando ? Task.CompletedTask : OnClose.InvokeAsync();
+}

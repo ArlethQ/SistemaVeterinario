@@ -16,19 +16,9 @@ public sealed record ModuloSistemaIaItem(
 
 public sealed class AsistenteIaKnowledgeCatalog(
     IAuthService authService,
-    SuscripcionesService suscripciones,
+    ILicenciaEmpresaService licencias,
     SessionStateService session)
 {
-    private static readonly HashSet<string> StopWords = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "a", "al", "algo", "ante", "bajo", "como", "con", "cual", "cuando", "de", "del", "desde",
-        "donde", "el", "ella", "en", "entre", "es", "esa", "ese", "eso", "esta", "este", "esto",
-        "fue", "hace", "hacer", "hacia", "hasta", "hay", "la", "las", "le", "les", "lo", "los",
-        "mas", "me", "mi", "mis", "mucho", "muy", "nos", "o", "para", "pero", "por", "porque",
-        "puedo", "que", "quien", "se", "ser", "si", "sin", "sobre", "su", "sus", "te", "tengo",
-        "tiene", "tu", "un", "una", "uno", "unos", "ver", "y", "ya", "sistema", "eforvets", "modulo"
-    };
-
     private static readonly IReadOnlyList<ModuloSistemaIaItem> Catalogo =
     [
         // General
@@ -41,15 +31,23 @@ public sealed class AsistenteIaKnowledgeCatalog(
             "Ve a General > Planes y suscripciones para revisar o actualizar el plan de la empresa.",
             ["plan", "suscripcion", "licencia", "pago", "renovar"]),
         new("mi-perfil", "Mi perfil", "General", "/mi-perfil", "bi-person-circle",
-            "Actualiza tus datos personales, contraseña, firma electrónica personal o preferencias de cuenta.",
+            "Muestra tus datos y permite cargar el certificado con el que firmas documentos clínicos y el logo de los documentos. La contraseña no se cambia aquí: la cambia un administrador en Usuarios.",
             "Haz clic en tu nombre arriba a la derecha > Mi perfil.",
-            ["perfil", "clave", "contrasena", "usuario", "cuenta", "firma"]),
+            ["perfil", "cuenta", "firma", "certificado", "logo"]),
+        new("soporte", "Soporte técnico", "General", "/soporte", "bi-headset",
+            "Tickets para pedir ayuda al equipo de e-ForVets y preguntas frecuentes del sistema.",
+            "Presiona Nuevo ticket, describe el problema y adjunta una captura.",
+            ["soporte", "ticket", "ayuda", "problema", "error", "preguntas frecuentes"]),
+        new("feedback", "Feedback", "General", "/feedback", "bi-chat-square-text",
+            "Envía sugerencias u opiniones sobre el sistema al equipo de e-ForVets.",
+            "Escribe tu comentario, elige la pantalla si trata de una y presiona Enviar feedback.",
+            ["feedback", "sugerencia", "opinion", "comentario", "mejora"]),
 
         // Admisión y Gestión
         new("admision/clientes-pacientes", "Clientes, tutores y mascotas", "Admisión y Gestión", "/admision/clientes-pacientes", "bi-people",
             "Registra y busca tutores (propietarios) y sus mascotas o fauna silvestre (NHCL, especie, raza, microchip, tipo de sangre).",
-            "Busca por apellido, cédula o nombre de mascota, o crea un nuevo tutor y sus mascotas.",
-            ["cliente", "propietario", "tutor", "paciente", "mascota", "nhcl", "ficha", "especie", "raza", "microchip", "sangre"]),
+            "Busca por apellido, cédula o nombre de mascota, o crea un nuevo tutor y sus mascotas. Resumen / Historia abre el carnet preventivo, la curva de crecimiento, los apuntes y los archivos de la mascota.",
+            ["cliente", "propietario", "tutor", "paciente", "mascota", "nhcl", "ficha", "especie", "raza", "microchip", "sangre", "carnet", "crecimiento"]),
         new("admision/ordenes", "Recepción de órdenes", "Admisión y Gestión", "/admision/ordenes", "bi-clipboard2-plus",
             "Crea y gestiona órdenes de atención médica, procedimientos, consultas generales, especialidades y asignación de médico.",
             "Selecciona al paciente, define especialidad/médico o procedimiento y genera el turno de atención.",
@@ -97,9 +95,9 @@ public sealed class AsistenteIaKnowledgeCatalog(
 
         // Consulta e Historia
         new("consulta/fichamedica", "Anamnesis / Historia clínica", "Atención clínica", "/consulta/fichamedica", "bi-journal-medical",
-            "Registra la consulta veterinaria SOAP (motivo, anamnesis, examen físico, diagnósticos CIE/veterinarios, plan y exámenes).",
+            "Registra la consulta veterinaria SOAP (motivo, anamnesis, examen físico, diagnósticos CIE/veterinarios, plan y exámenes) y las vacunas aplicadas.",
             "Abre una orden en espera o selecciona un paciente para completar la ficha médica.",
-            ["anamnesis", "historia", "clinica", "ficha", "medica", "soap", "consulta", "diagnostico", "examen"]),
+            ["anamnesis", "vacuna", "historia", "clinica", "ficha", "medica", "soap", "consulta", "diagnostico", "examen", "carnet"]),
         new("consulta/historial/apuntes", "Apuntes a historias", "Atención clínica", "/consulta/historial/apuntes", "bi-pencil-square",
             "Agrega notas aclaratorias o apuntes complementarios a historias clínicas existentes.",
             "Busca el paciente por NHCL o nombre y registra un nuevo apunte con trazabilidad.",
@@ -201,7 +199,7 @@ public sealed class AsistenteIaKnowledgeCatalog(
         new("facturas", "Mis Facturas", "Facturación", "/facturas", "bi-file-text",
             "Consulta facturas emitidas, estado de autorización SRI, descarga PDF/XML y reenvío por correo.",
             "Filtra por fecha, cliente o número para descargar RIDE, XML o reenviar al tutor.",
-            ["facturas", "comprobantes", "ride", "xml", "sri", "autorizacion", "reenviar"]),
+            ["facturas", "ver facturas", "ventas", "vendido", "vendi", "comprobantes", "ride", "xml", "sri", "autorizacion", "reenviar"]),
         new("facturacion/nota-credito", "Nota de Crédito", "Facturación", "/facturacion/nota-credito", "bi-file-earmark-minus",
             "Emite notas de crédito electrónicas asociadas a una factura previa.",
             "Selecciona la factura de referencia, indica el motivo y los ítems a acreditar.",
@@ -254,6 +252,10 @@ public sealed class AsistenteIaKnowledgeCatalog(
             "Administra establecimientos, puntos de emisión y secuencias numéricas de facturas, notas y retenciones.",
             "Configura el código de establecimiento (001), punto de emisión y secuencial inicial.",
             ["caja", "secuencia", "secuencial", "punto", "emision", "establecimiento", "serie"]),
+        new("contabilidad/arqueo-caja", "Arqueo de caja", "Facturación", "/contabilidad/arqueo-caja", "bi-cash-stack",
+            "Abre la caja con el saldo inicial, muestra los cobros y pagos del turno por forma de pago y la cierra comparando el efectivo contado.",
+            "Ve a Facturación > Facturas > Arqueo de caja.",
+            ["caja", "arqueo", "abrir caja", "cerrar caja", "cierre de caja", "turno", "efectivo", "cobros"]),
         new("contabilidad/compra-documentos", "Recargar documentos", "Facturación", "/contabilidad/compra-documentos", "bi-cart-plus",
             "Adquiere o recarga paquetes de documentos electrónicos para emisión SRI.",
             "Consulta el saldo actual y, si necesitas más documentos, selecciona un paquete y registra la recarga.",
@@ -271,7 +273,7 @@ public sealed class AsistenteIaKnowledgeCatalog(
         new("contabilidad/compras/nueva-factura", "Registrar compra", "Compras y Abonos", "/contabilidad/compras/nueva-factura", "bi-bag-plus",
             "Registra facturas de compra a proveedores ingresando mercadería a inventario y cuentas por pagar.",
             "Ingresa los datos del comprobante del proveedor, productos, lotes y costos.",
-            ["registrar", "compra", "factura", "proveedor", "ingreso", "mercaderia"]),
+            ["registrar", "compra", "gasto", "factura", "proveedor", "ingreso", "mercaderia"]),
         new("contabilidad/compras/recepciones", "Recepción de compra", "Compras y Abonos", "/contabilidad/compras/recepciones", "bi-box-arrow-in-down",
             "Recibe mercadería vinculada a una orden de compra.",
             "Confirma cantidades recibidas, lotes y fecha de caducidad.",
@@ -366,6 +368,10 @@ public sealed class AsistenteIaKnowledgeCatalog(
             "Reporte de ingresos, costos, gastos y utilidad o pérdida del período.",
             "Selecciona el período a analizar y exporta el estado.",
             ["estado", "resultados", "perdidas", "ganancias", "utilidad"]),
+        new("contabilidad/libros/ats", "Anexo Transaccional (ATS)", "Contabilidad", "/contabilidad/libros/ats", "bi-file-earmark-code",
+            "Genera el Anexo Transaccional Simplificado (ATS) para el SRI.",
+            "Elige el período, presiona Generar ATS y descárgalo en ZIP o XML.",
+            ["ats", "anexo", "transaccional"]),
         new("contabilidad/libros/flujo-efectivo", "Flujo de efectivo", "Contabilidad", "/contabilidad/libros/flujo-efectivo", "bi-currency-exchange",
             "Analiza las entradas y salidas de efectivo del negocio.",
             "Genera el flujo de efectivo por período.",
@@ -415,7 +421,7 @@ public sealed class AsistenteIaKnowledgeCatalog(
         new("administracion/localidades", "Localidades y especialidades", "Configuración clínica", "/administracion/localidades", "bi-geo-alt",
             "Configura sucursales/localidades de la veterinaria y las especialidades habilitadas en cada sede.",
             "Administra datos de sede y relaciona especialidades disponibles.",
-            ["localidad", "sucursal", "sede", "especialidades"]),
+            ["localidad", "sucursal", "crear sucursal", "nueva sucursal", "sede", "especialidades"]),
         new("administracion/menus", "Organización de menús", "Configuración clínica", "/administracion/menus", "bi-menu-button-wide",
             "Personaliza la estructura del menú lateral y plantillas de navegación.",
             "Organiza grupos, íconos y orden del menú de la empresa.",
@@ -468,8 +474,8 @@ public sealed class AsistenteIaKnowledgeCatalog(
             return new(0, []);
 
         var permisos = await authService.ObtenerPermisosNavegacionAsync(null);
-        if (await suscripciones.ActualAsync(session) is { } suscripcion)
-            permisos = permisos.ConSuscripcion(suscripcion);
+        if (session.EmpresaId is int empId && empId > 0)
+            permisos = permisos.ConLicencia(await licencias.ObtenerEfectivaAsync(empId));
 
         return permisos;
     }
@@ -508,71 +514,41 @@ public sealed class AsistenteIaKnowledgeCatalog(
         return (PermiteRuta(permisos, match.Clave) || PermiteRuta(permisos, match.Ruta)) ? match : null;
     }
 
-    public IReadOnlyList<ModuloSistemaIaItem> BuscarModulosPermitidos(string? consulta, PermisosNavegacion permisos, int maxResultados = 5)
+    /// <summary>Raíces de las palabras de cada pantalla. Antes se buscaban trozos de texto y "ventas del día" encontraba "Diagnósticos".</summary>
+    /// <param name="Claves">En orden: las primeras la definen mejor.</param>
+    private sealed record Buscable(ModuloSistemaIaItem Modulo, List<string> Claves, HashSet<string> Nombre, HashSet<string> Texto)
     {
-        var permitidos = ObtenerModulosPermitidos(permisos);
-        if (permitidos.Count == 0) return [];
+        public bool Tiene(string raiz) => Claves.Contains(raiz) || Nombre.Contains(raiz) || Texto.Contains(raiz);
 
-        var textoNorm = Normalizar(consulta);
-        if (string.IsNullOrWhiteSpace(textoNorm))
-            return permitidos.Take(maxResultados).ToList();
-
-        var tokens = Tokenizar(textoNorm);
-        var puntuados = new List<(ModuloSistemaIaItem Item, int Score)>();
-
-        foreach (var item in permitidos)
+        public double Puntos(string raiz)
         {
-            var nombreNorm = Normalizar(item.Nombre);
-            var descNorm = Normalizar(item.Descripcion);
-            var usoNorm = Normalizar(item.ComoUsarlo);
-            var rutaNorm = Normalizar(item.Ruta);
-            var keywordsNorm = item.PalabrasClave.Select(Normalizar).ToArray();
-
-            int score = 0;
-
-            if (nombreNorm.Contains(textoNorm, StringComparison.Ordinal)) score += 60;
-            if (keywordsNorm.Any(k => k == textoNorm)) score += 55;
-            if (descNorm.Contains(textoNorm, StringComparison.Ordinal)) score += 35;
-
-            foreach (var token in tokens)
-            {
-                if (keywordsNorm.Any(k => k == token)) score += 30;
-                else if (keywordsNorm.Any(k => k.Contains(token, StringComparison.Ordinal))) score += 18;
-
-                if (nombreNorm.Contains(token, StringComparison.Ordinal)) score += 24;
-                if (descNorm.Contains(token, StringComparison.Ordinal)) score += 12;
-                if (usoNorm.Contains(token, StringComparison.Ordinal)) score += 10;
-                if (rutaNorm.Contains(token, StringComparison.Ordinal)) score += 8;
-            }
-
-            if (score > 0)
-                puntuados.Add((item, score));
+            const double clave = 30, porLugar = 1.5, nombre = 24, nombreEntero = 16, texto = 12;
+            int lugar = Claves.IndexOf(raiz);
+            return (lugar < 0 ? 0 : Math.Max(clave / 2, clave - porLugar * lugar)) + (Nombre.Contains(raiz) ? nombre + nombreEntero / Nombre.Count : 0) + (Texto.Contains(raiz) ? texto : 0);
         }
-
-        return puntuados
-            .OrderByDescending(x => x.Score)
-            .ThenBy(x => x.Item.Nombre)
-            .Take(maxResultados)
-            .Select(x => x.Item)
-            .ToList();
     }
 
-    public string ConstruirResumenPromptPermitidos(PermisosNavegacion permisos)
-    {
-        var permitidos = ObtenerModulosPermitidos(permisos);
-        if (permitidos.Count == 0)
-            return "El usuario actual no tiene módulos clínicos/administrativos asignados.";
+    private static readonly Buscable[] Buscables = [.. Catalogo.Select(m => new Buscable(m, m.PalabrasClave.SelectMany(PreguntasFrecuentes.Raices).Distinct().ToList(),
+        PreguntasFrecuentes.Raices(m.Nombre), PreguntasFrecuentes.Raices($"{m.Descripcion} {m.ComoUsarlo}")))];
 
-        var sb = new StringBuilder();
-        foreach (var grupo in permitidos.GroupBy(m => m.Categoria))
-        {
-            sb.AppendLine($"[{grupo.Key}]");
-            foreach (var mod in grupo)
-            {
-                sb.AppendLine($"- {mod.Nombre} ({mod.Ruta}): {mod.Descripcion}");
-            }
-        }
-        return sb.ToString();
+    /// <summary>Pantallas en las que se hace lo que pide, de más a menos parecidas.</summary>
+    /// <param name="consulta">Lo que busca la IA.</param>
+    /// <param name="pregunta">Lo que escribió el usuario: cuenta la mitad.</param>
+    /// <returns>Las que tiene el usuario y, si ninguna de ellas es la mejor, la que le falta.</returns>
+    public (List<ModuloSistemaIaItem> Permitidas, ModuloSistemaIaItem? SinAcceso) BuscarModulos(string? consulta, string? pregunta, PermisosNavegacion permisos, int maxResultados)
+    {
+        const double deLaPregunta = 0.5, verboGeneral = 0.6, rareza = 2, minimo = 0.4, casiLaMejor = 0.7;
+        var suyas = PreguntasFrecuentes.Raices(consulta);
+        // "Logo" está en una pantalla y "factura" en doce: la palabra rara dice más de lo que busca.
+        var buscadas = suyas.Union(PreguntasFrecuentes.Raices(pregunta)).Select(r => (Raiz: r, General: PreguntasFrecuentes.EsVerboGeneral(r), En: Buscables.Count(b => b.Tiene(r))))
+            .Where(b => b.En > 0).Select(b => (b.Raiz, b.General, Peso: Math.Pow(Math.Log(1 + (double)Buscables.Length / b.En), rareza) * (suyas.Contains(b.Raiz) ? 1 : deLaPregunta) * (b.General ? verboGeneral : 1))).ToList();
+        var puntuadas = Buscables.Where(m => buscadas.Exists(b => !b.General && m.Tiene(b.Raiz)))
+            .Select(m => (m.Modulo, Puntos: buscadas.Sum(b => b.Peso * m.Puntos(b.Raiz)))).OrderByDescending(m => m.Puntos).ThenBy(m => m.Modulo.Nombre, StringComparer.Ordinal).ToList();
+        if (puntuadas.Count == 0) return ([], null);
+
+        double mejor = puntuadas[0].Puntos;
+        var permitidas = puntuadas.Where(m => m.Puntos >= mejor * minimo && (PermiteRuta(permisos, m.Modulo.Clave) || PermiteRuta(permisos, m.Modulo.Ruta))).Take(maxResultados).ToList();
+        return (permitidas.ConvertAll(m => m.Modulo), permitidas.Count == 0 || permitidas[0].Puntos < mejor * casiLaMejor ? puntuadas[0].Modulo : null);
     }
 
     public static EnlaceNavegacionIaDto CrearEnlace(ModuloSistemaIaItem modulo, string? rutaPersonalizada = null, string? tituloPersonalizado = null) => new()
@@ -595,24 +571,5 @@ public sealed class AsistenteIaKnowledgeCatalog(
                 sb.Append(ch);
         }
         return sb.ToString().Normalize(NormalizationForm.FormC);
-    }
-
-    private static List<string> Tokenizar(string textoNorm)
-    {
-        var partes = textoNorm.Split(
-            [' ', ',', '.', ';', ':', '?', '¿', '!', '¡', '/', '-', '_', '(', ')', '"', '\''],
-            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
-        var resultado = new List<string>();
-        foreach (var p in partes)
-        {
-            if (p.Length < 2 || StopWords.Contains(p)) continue;
-            resultado.Add(p);
-            if (p.EndsWith("es", StringComparison.Ordinal) && p.Length > 4)
-                resultado.Add(p[..^2]);
-            else if (p.EndsWith('s') && p.Length > 3)
-                resultado.Add(p[..^1]);
-        }
-        return resultado.Distinct(StringComparer.Ordinal).ToList();
     }
 }

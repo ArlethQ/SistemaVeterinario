@@ -1,5 +1,9 @@
 <span class="menu-icon" aria-hidden="true">
-    @if (Name.StartsWith("bi-", StringComparison.Ordinal))
+    @if (Name.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase))
+    {
+        <img src="@Name" alt="" style="width:18px;height:18px;object-fit:contain;border-radius:3px;display:block;" />
+    }
+    else if (Name.StartsWith("bi-", StringComparison.Ordinal))
     {
         <i class="bi @Name"></i>
     }

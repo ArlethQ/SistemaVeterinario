@@ -2149,7 +2149,7 @@ else
                         <span class="fw-semibold text-primary me-1"><i class="bi bi-magic me-1"></i>Campos automáticos:</span>
                         <button type="button" class="btn btn-xs btn-outline-primary bg-white py-0 px-2"
                                 style="font-size:0.75rem" onmousedown="event.preventDefault()"
-                                @onclick='() => JS.InvokeVoidAsync("hosvetEditor.insertCompanyLogo", "editorDocMonAnest").AsTask()'>
+                                @onclick="InsertarLogoEmpresaMonAnestAsync">
                             Usar logo de la empresa
                         </button>
                         @foreach (var campo in CamposAutomaticosDoc)
@@ -2434,8 +2434,20 @@ else
         if (_inicializarEditorDoc && _mostrarModalEditorDoc)
         {
             _inicializarEditorDoc = false;
-            try { await JS.InvokeVoidAsync("hosvetEditor.setContent", "editorDocMonAnest", _htmlDocEditando); } catch { }
+            try
+            {
+                var identidadDoc = await IdentidadDocumentos.ObtenerAsync();
+                await JS.InvokeVoidAsync("hosvetEditor.setCompanyLogoUrl", identidadDoc.LogoUrl);
+                await JS.InvokeVoidAsync("hosvetEditor.setContent", "editorDocMonAnest", _htmlDocEditando);
+            }
+            catch { }
         }
+    }
+
+    private async Task InsertarLogoEmpresaMonAnestAsync()
+    {
+        var identidadDoc = await IdentidadDocumentos.ObtenerAsync();
+        await JS.InvokeVoidAsync("hosvetEditor.insertCompanyLogo", "editorDocMonAnest", identidadDoc.LogoUrl);
     }
 
     private void LimpiarSeleccion()

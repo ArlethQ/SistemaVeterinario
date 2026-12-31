@@ -1,5 +1,6 @@
 @page "/administracion/menus"
 @using Microsoft.JSInterop
+@using Microsoft.AspNetCore.Components.Forms
 @using HosvetKardex.Web.Components.Layout
 @inject SessionStateService Session
 @inject IAuthService AuthService
@@ -9,219 +10,659 @@
 <PageTitle>Organización de menús | e-ForVets</PageTitle>
 
 <style>
+    .menu-org-page {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+    }
+
+    .menu-org-workspace {
+        display: grid;
+        grid-template-columns: minmax(340px, 44%) 1fr;
+        gap: 0.85rem;
+        height: calc(100vh - 240px);
+        min-height: 420px;
+    }
+
+    .menu-org-workspace.solo-lista {
+        grid-template-columns: 1fr;
+    }
+
+    .menu-org-pane {
+        background: #ffffff;
+        border: 1px solid #dbe4ef;
+        border-radius: 14px;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        overflow: hidden;
+    }
+
+    .menu-org-pane-header {
+        padding: 0.75rem 0.9rem;
+        border-bottom: 1px solid #e5edf5;
+        background: #f8fafc;
+        flex-shrink: 0;
+    }
+
+    .menu-org-scroll {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 0.65rem;
+    }
+
+    .menu-org-scroll::-webkit-scrollbar {
+        width: 8px;
+    }
+
+    .menu-org-scroll::-webkit-scrollbar-track {
+        background: #f1f5f9;
+        border-radius: 8px;
+    }
+
+    .menu-org-scroll::-webkit-scrollbar-thumb {
+        background: #cbd5e1;
+        border-radius: 8px;
+    }
+
+    .menu-org-scroll::-webkit-scrollbar-thumb:hover {
+        background: #94a3b8;
+    }
+
+    .menu-org-row {
+        border: 1px solid #e5edf5;
+        border-radius: 9px;
+        padding: 0.42rem 0.65rem;
+        margin-bottom: 0.32rem;
+        background: #ffffff;
+        transition: background 0.12s ease, border-color 0.12s ease;
+    }
+
+    .menu-org-row:hover {
+        background: #f8fafc;
+        border-color: #cbd5e1;
+    }
+
+    .menu-org-row.is-selected {
+        background: #eff6ff;
+        border-color: #2563eb;
+        box-shadow: inset 3px 0 0 #2563eb;
+    }
+
+    .menu-org-row.is-section {
+        background: #f1f5f9;
+        border-color: #cbd5e1;
+    }
+
+    .menu-org-row.is-hidden {
+        opacity: 0.62;
+    }
+
+    .menu-org-toggle {
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border-radius: 6px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid transparent;
+        background: transparent;
+        color: #475569;
+        flex-shrink: 0;
+    }
+
+    .menu-org-toggle:hover {
+        background: #e2e8f0;
+        color: #0f172a;
+    }
+
+    .menu-icon-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(122px, 1fr));
+        gap: 0.5rem;
+    }
+
+    .menu-icon-chip {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 0.45rem;
+        padding: 0.48rem 0.65rem;
+        border: 1px solid #dbe4ef;
+        border-radius: 8px;
+        background: #ffffff;
+        color: #1e293b;
+        font-size: 0.8rem;
+        cursor: pointer;
+        text-align: left;
+        transition: border-color 0.12s ease, background 0.12s ease;
+        min-width: 0;
+    }
+
+    .menu-icon-chip:hover {
+        border-color: #60a5fa;
+        background: #f8fafc;
+    }
+
+    .menu-icon-chip.active {
+        background: #0d6efd;
+        border-color: #0d6efd;
+        color: #ffffff;
+        font-weight: 600;
+    }
+
+    .menu-icon-chip span.text-truncate {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .menu-icon-chip .menu-icon-del {
+        position: absolute;
+        top: -6px;
+        right: -6px;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        border: 1px solid #fecaca;
+        background: #fee2e2;
+        color: #b91c1c;
+        font-size: 0.65rem;
+        line-height: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+    }
+
+    .menu-icon-chip .menu-icon-del:hover {
+        background: #dc2626;
+        color: #ffffff;
+        border-color: #dc2626;
+    }
+
+    .menu-catalog-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+        gap: 0.45rem;
+        max-height: 260px;
+        overflow-y: auto;
+        padding: 0.35rem;
+    }
+
+    .menu-icon-modal-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(15, 23, 42, 0.5);
+        z-index: 1080;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 1rem;
+    }
+
+    .menu-icon-modal {
+        background: #ffffff;
+        border-radius: 14px;
+        box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+        width: 94vw;
+        max-width: 560px;
+        max-height: 90vh;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+    }
+
     .dnd-dragging { opacity: .45; }
     .dnd-drop-above { border-top: 3px solid #2563eb !important; background: #eff6ff !important; }
     .dnd-drop-below { border-bottom: 3px solid #2563eb !important; background: #eff6ff !important; }
     .dnd-drop-inside { border: 2px dashed #2563eb !important; background: #eff6ff !important; }
     .dnd-block-above { border-top: 4px solid #2563eb !important; }
     .dnd-block-below { border-bottom: 4px solid #2563eb !important; }
+
+    @@media (max-width: 991.98px) {
+        .menu-org-workspace {
+            grid-template-columns: 1fr;
+            height: auto;
+            min-height: 0;
+        }
+        .menu-org-scroll {
+            max-height: 460px;
+        }
+    }
 </style>
 
 @if (Session.IsAuthenticated)
 {
-    <div class="container-fluid py-3">
-        <h1>Organización de menús</h1>
-        <p>@(Session.EsAdministrador ? "Organiza los accesos del menú lateral y cambia los nombres que ven los usuarios de esta empresa." : "Consulta la organización del menú lateral.")</p>
+    <div class="container-fluid py-2 menu-org-page">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <div class="d-flex flex-wrap align-items-baseline gap-2">
+                <h1 class="h4 mb-0 fw-bold">Organización de menús</h1>
+                <small class="text-muted">
+                    @(Session.EsAdministrador
+                        ? "Ordena el menú lateral y personaliza nombres e íconos de tu empresa."
+                        : "Consulta la organización actual del menú lateral.")
+                </small>
+            </div>
+            @if (Session.EsAdministrador)
+            {
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    @if (_plantillas.FirstOrDefault(p => p.EsActiva && !p.EsPredeterminada) is { } activa)
+                    {
+                        <span class="badge rounded-pill bg-primary-subtle text-primary border border-primary-subtle px-3 py-2">
+                            <i class="bi bi-check2-circle me-1"></i>Activa: @activa.Nombre
+                        </span>
+                    }
+                    else
+                    {
+                        <span class="badge rounded-pill bg-light text-dark border px-3 py-2">
+                            <i class="bi bi-shield-lock text-primary me-1"></i>Predeterminada (protegida)
+                        </span>
+                    }
+                </div>
+            }
+        </div>
+
         @if (!string.IsNullOrWhiteSpace(_mensaje))
         {
-            <SweetFeedback Text="@_mensaje" Icon='@(_error ? "error" : "success")' />
+            <SweetFeedback Text="@_mensaje" Icon='@(_error ? "error" : "success")' OnDismiss="() => _mensaje = string.Empty" />
         }
+
         @if (Session.EsAdministrador)
         {
-            <div class="card mb-3">
-                <div class="card-body d-flex flex-wrap align-items-end justify-content-between gap-3">
-                    <div>
-                        <h2 class="h6 mb-1">Plantillas de menú</h2>
-                        <small class="text-muted">
-                            @if (_plantillas.FirstOrDefault(p => p.EsActiva) is { } activa)
-                            {
-                                <span>Plantilla activa: <strong class="text-primary">@activa.Nombre</strong></span>
-                            }
-                            else
-                            {
-                                <span>Plantilla activa: <strong class="text-primary">Diseño clásico del sistema (Predeterminada)</strong></span>
-                            }
-                        </small>
-                    </div>
+            <div class="card border-0 shadow-sm">
+                <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
                     <div class="d-flex flex-wrap align-items-center gap-2">
-                        <select class="form-select" style="min-width: 260px; width: auto;" @bind="_plantillaSeleccionadaId" aria-label="Plantilla guardada">
+                        <span class="small fw-semibold text-secondary"><i class="bi bi-layout-sidebar-inset me-1"></i>Plantilla:</span>
+                        <select class="form-select form-select-sm" style="min-width: 240px; width: auto;" @bind="_plantillaSeleccionadaId" aria-label="Plantilla guardada">
                             <option value="0">Selecciona una plantilla guardada</option>
                             @foreach (var p in _plantillas)
                             {
-                                <option value="@p.Id">@p.Nombre@(p.EsPredeterminada ? " (Predeterminada)" : "")@(p.EsActiva ? " (Activa)" : "")</option>
+                                <option value="@p.Id">@p.Nombre@(p.EsPredeterminada ? " (Predeterminada · protegida)" : "")@(p.EsActiva && !p.EsPredeterminada ? " (Activa)" : "")</option>
                             }
                         </select>
-                        <button type="button" class="btn btn-primary" disabled="@(_guardando || _plantillaSeleccionadaId <= 0)" @onclick="AplicarPlantillaAsync">Aplicar</button>
-                        <button type="button" class="btn btn-outline-primary" disabled="@_guardando" @onclick="AbrirGuardarPlantilla">+ Crear nueva plantilla</button>
-                        @if (_plantillaSeleccionadaId > 0)
+                        <button type="button" class="btn btn-sm btn-primary" disabled="@(_guardando || _plantillaSeleccionadaId <= 0)" @onclick="AplicarPlantillaAsync">Aplicar</button>
+                        <button type="button" class="btn btn-sm btn-outline-primary" disabled="@_guardando" @onclick="AbrirGuardarPlantilla">+ Nueva plantilla</button>
+                        @if (_plantillas.FirstOrDefault(p => p.Id == _plantillaSeleccionadaId) is { EsPredeterminada: false })
                         {
-                            <button type="button" class="btn btn-outline-secondary" disabled="@_guardando" @onclick="ActualizarPlantillaSeleccionadaAsync">Actualizar</button>
-                            @if (_plantillas.FirstOrDefault(p => p.Id == _plantillaSeleccionadaId) is { EsPredeterminada: false })
-                            {
-                                <button type="button" class="btn btn-outline-danger" disabled="@_guardando" @onclick="EliminarPlantillaAsync">Eliminar</button>
-                            }
+                            <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_guardando" @onclick="ActualizarPlantillaSeleccionadaAsync">Actualizar</button>
+                            <button type="button" class="btn btn-sm btn-outline-danger" disabled="@_guardando" @onclick="EliminarPlantillaAsync">Eliminar</button>
                         }
-                        <button type="button" class="btn btn-outline-dark" disabled="@_guardando" @onclick="RestaurarPredeterminadoAsync">Restaurar predeterminado</button>
                     </div>
+                    <button type="button" class="btn btn-sm btn-outline-dark" disabled="@_guardando" @onclick="RestaurarPredeterminadoAsync" title="Vuelve al diseño clásico original sin borrar tus plantillas guardadas">
+                        <i class="bi bi-arrow-counterclockwise me-1"></i>Restaurar predeterminado
+                    </button>
                 </div>
                 @if (_guardandoPlantilla)
                 {
-                    <div class="card-footer bg-light">
+                    <div class="card-footer bg-light py-2 px-3">
                         <div class="row g-2 align-items-end">
                             <div class="col-md-4">
                                 <label class="form-label small mb-1" for="plantilla-nombre">Nombre de la nueva plantilla</label>
-                                <input id="plantilla-nombre" class="form-control" @bind="_nombrePlantilla" placeholder="Ej. Clínica estándar" maxlength="120" />
+                                <input id="plantilla-nombre" class="form-control form-control-sm" @bind="_nombrePlantilla" placeholder="Ej. Clínica estándar" maxlength="120" />
                             </div>
                             <div class="col-md-5">
                                 <label class="form-label small mb-1" for="plantilla-desc">Descripción (opcional)</label>
-                                <input id="plantilla-desc" class="form-control" @bind="_descripcionPlantilla" placeholder="Descripción breve" maxlength="250" />
+                                <input id="plantilla-desc" class="form-control form-control-sm" @bind="_descripcionPlantilla" placeholder="Descripción breve" maxlength="250" />
                             </div>
                             <div class="col-md-3 d-flex gap-2">
-                                <SaveButton Type="button" class="btn btn-primary" Disabled="@_guardando" OnClick="GuardarNuevaPlantillaAsync">Guardar plantilla</SaveButton>
-                                <button type="button" class="btn btn-light" disabled="@_guardando" @onclick="() => _guardandoPlantilla = false">Cancelar</button>
+                                <SaveButton Type="button" class="btn btn-sm btn-primary" Disabled="@_guardando" OnClick="GuardarNuevaPlantillaAsync">Guardar</SaveButton>
+                                <button type="button" class="btn btn-sm btn-light border" disabled="@_guardando" @onclick="() => _guardandoPlantilla = false">Cancelar</button>
                             </div>
                         </div>
                     </div>
                 }
             </div>
         }
-        <div class="row g-3">
-            <div class="col-lg-5">
-                @if (Session.EsAdministrador)
-                {
-                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-                    <button type="button" class="btn btn-primary" @onclick="MostrarNuevoPadre">+ Crear ítem</button>
-                    <small class="text-muted">Arrastra y suelta cualquier ítem o bloque padre para moverlo.</small>
+
+        <div class="menu-org-workspace @(Session.EsAdministrador ? "" : "solo-lista")">
+            <!-- Panel Izquierdo: Árbol compacto con scroll interno -->
+            <section class="menu-org-pane" aria-label="Lista de menús">
+                <div class="menu-org-pane-header">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                        <span class="fw-semibold small text-dark">
+                            <i class="bi bi-list-nested text-primary me-1"></i>Estructura (@MenusRaiz.Count() bloques)
+                        </span>
+                        <div class="d-flex align-items-center gap-1">
+                            <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2" style="font-size: 0.72rem;" @onclick="ExpandirTodo">Expandir</button>
+                            <button type="button" class="btn btn-xs btn-outline-secondary py-0 px-2" style="font-size: 0.72rem;" @onclick="ColapsarTodo">Colapsar</button>
+                            @if (Session.EsAdministrador)
+                            {
+                                <button type="button" class="btn btn-xs btn-primary py-0 px-2 fw-semibold" style="font-size: 0.75rem;" @onclick="MostrarNuevoPadre">+ Crear ítem</button>
+                            }
+                        </div>
+                    </div>
+                    <div class="input-group input-group-sm">
+                        <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+                        <input type="text" class="form-control" placeholder="Buscar menú o submenú..." @bind="_filtroMenu" @bind:event="oninput" />
+                        @if (!string.IsNullOrWhiteSpace(_filtroMenu))
+                        {
+                            <button type="button" class="btn btn-outline-secondary" @onclick="() => _filtroMenu = string.Empty" title="Limpiar">×</button>
+                        }
+                    </div>
                 </div>
-                }
-                @if (_cargando && _menus.Count == 0)
+
+                <div class="menu-org-scroll" @ref="_listaMenusRef">
+                    @if (_cargando && _menus.Count == 0)
+                    {
+                        <div class="p-4 text-center text-muted small">
+                            <span class="spinner-border spinner-border-sm text-primary mb-2 d-block mx-auto" role="status"></span>
+                            Cargando organización de menús...
+                        </div>
+                    }
+                    else
+                    {
+                        var raicesVisibles = MenusRaizFiltrados.ToList();
+                        @if (raicesVisibles.Count == 0)
+                        {
+                            <div class="text-center text-muted small py-4">No se encontraron menús que coincidan con “@_filtroMenu”.</div>
+                        }
+                        else
+                        {
+                            <div>
+                                @foreach (var menu in raicesVisibles)
+                                {
+                                    @DibujarMenu(menu)
+                                }
+                            </div>
+                        }
+                    }
+                </div>
+            </section>
+
+            @if (Session.EsAdministrador)
+            {
+            <!-- Panel Derecho: Editor / Crear / Gestión de íconos -->
+            <section class="menu-org-pane" aria-label="Detalle y configuración">
+                @if (_creandoPadre)
                 {
-                    <div class="card p-4 text-center text-muted">
-                        <span class="spinner-border spinner-border-sm text-primary mb-2 mx-auto" role="status"></span>
-                        <span>Cargando organización de menús...</span>
+                    <div class="menu-org-pane-header d-flex align-items-center justify-content-between gap-2">
+                        <span class="fw-semibold text-dark"><i class="bi bi-plus-circle text-primary me-1"></i>Crear nuevo ítem</span>
+                        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" @onclick="() => _creandoPadre = false">Cancelar</button>
+                    </div>
+                    <div class="menu-org-scroll p-4">
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-5">
+                                <label class="form-label small fw-semibold mb-1" for="nuevo-item-tipo">Tipo</label>
+                                <select id="nuevo-item-tipo" class="form-select" @bind="_tipoNuevoItem">
+                                    <option value="padre">Menú padre (agrupa submenús)</option>
+                                    <option value="seccion">Título de sección (ej. GENERAL)</option>
+                                </select>
+                            </div>
+                            <div class="col-md-7">
+                                <label class="form-label small fw-semibold mb-1" for="nuevo-padre-nombre">@(_tipoNuevoItem == "seccion" ? "Texto de la sección" : "Nombre del menú padre")</label>
+                                <input id="nuevo-padre-nombre" class="form-control" @bind="_nombreNuevoPadre" placeholder="@(_tipoNuevoItem == "seccion" ? "Ej. ATENCIÓN CLÍNICA" : "Ej. Gestión")" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold mb-1" for="nuevo-item-pos">Ubicación inicial</label>
+                                <select id="nuevo-item-pos" class="form-select" @bind="_ubicacionNuevoItem">
+                                    <option value="0">Al inicio (arriba del todo)</option>
+                                    <option value="-1">Al final (abajo del todo)</option>
+                                    @foreach (var raiz in MenusRaiz)
+                                    {
+                                        <option value="@raiz.Id">Debajo de: @raiz.Descripcion</option>
+                                    }
+                                </select>
+                            </div>
+                            @if (_tipoNuevoItem != "seccion")
+                            {
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-semibold mb-1" for="nuevo-padre-hijo">Primer submenú</label>
+                                    <select id="nuevo-padre-hijo" class="form-select" @bind="_hijoNuevoPadre">
+                                        <option value="0">Selecciona un menú</option>
+                                        @foreach (var menu in _menus.Where(m => m.Habilitado && !string.IsNullOrWhiteSpace(m.Url) && !string.Equals(m.Url, "seccion", StringComparison.OrdinalIgnoreCase)).OrderBy(m => m.Descripcion))
+                                        {
+                                            <option value="@menu.Id">@menu.Descripcion</option>
+                                        }
+                                    </select>
+                                </div>
+                            }
+                        </div>
+
+                        @if (_tipoNuevoItem != "seccion")
+                        {
+                            @DibujarSelectorIconos(_iconoNuevoPadre, clave => _iconoNuevoPadre = clave)
+                        }
+
+                        <div class="d-flex gap-2 mt-3 pt-2 border-top">
+                            <SaveButton Type="button" class="btn btn-primary" Disabled="@_guardando" OnClick="CrearPadreAsync">
+                                @(_tipoNuevoItem == "seccion" ? "Crear título de sección" : "Crear menú y asignar submenú")
+                            </SaveButton>
+                            <button type="button" class="btn btn-outline-secondary" @onclick="() => _creandoPadre = false">Cancelar</button>
+                        </div>
+                    </div>
+                }
+                else if (_edit is not null)
+                {
+                    var esSeccionEdit = string.Equals(_edit.Url, "seccion", StringComparison.OrdinalIgnoreCase);
+                    var muestraIcono = !esSeccionEdit && (string.IsNullOrWhiteSpace(_edit.Url) || string.IsNullOrWhiteSpace(_edit.PadreNuevoMenu) || _edit.PadreNuevoMenu == "0");
+                    <div class="menu-org-pane-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+                        <div class="d-flex align-items-center gap-2 min-w-0">
+                            @if (muestraIcono)
+                            {
+                                <span class="d-inline-flex align-items-center justify-content-center rounded bg-primary-subtle text-primary" style="width: 30px; height: 30px;">
+                                    <MenuIcon Name="@IconoVistaPrevia(_edit)" />
+                                </span>
+                            }
+                            <div class="min-w-0">
+                                <div class="fw-semibold text-truncate">@_edit.Descripcion</div>
+                                <small class="text-muted">@(esSeccionEdit ? "Título de sección" : string.IsNullOrWhiteSpace(_edit.Url) ? "Menú padre" : _edit.Url)</small>
+                            </div>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" @onclick="CerrarEdicion" aria-label="Cerrar edición">
+                            <i class="bi bi-x-lg"></i>
+                        </button>
+                    </div>
+                    <div class="menu-org-scroll p-4">
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-7">
+                                <label class="form-label small fw-semibold mb-1" for="menu-nombre">Nombre visible</label>
+                                <input id="menu-nombre" class="form-control" @bind="_edit.Descripcion" />
+                            </div>
+                            <div class="col-md-5">
+                                <label class="form-label small fw-semibold mb-1" for="menu-padre">Menú padre</label>
+                                <select id="menu-padre" class="form-select" @bind="_edit.PadreNuevoMenu">
+                                    <option value="0">Sin padre</option>
+                                    @foreach (var padre in _menus.Where(m => m.Id != _edit.Id && m.Habilitado && m.PadreNuevoMenu != _edit.SecNuevoMenu))
+                                    {
+                                        <option value="@padre.SecNuevoMenu">@padre.Descripcion</option>
+                                    }
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="form-check mb-3">
+                            <input id="menu-habilitado" class="form-check-input" type="checkbox" @bind="_edit.Habilitado" />
+                            <label class="form-check-label small fw-semibold" for="menu-habilitado">Visible en el menú lateral</label>
+                        </div>
+
+                        @if (muestraIcono)
+                        {
+                            @DibujarSelectorIconos(_edit.Icono, clave => _edit.Icono = clave)
+                        }
+
+                        @if (!_plantillas.Any(p => p.EsActiva && !p.EsPredeterminada))
+                        {
+                            <div class="alert alert-info py-2 px-3 small mt-3 mb-2">
+                                <i class="bi bi-shield-check me-1"></i>Estás en el diseño <strong>predeterminado</strong>. Al guardar, se creará automáticamente una plantilla personalizada para que el original quede intacto.
+                            </div>
+                        }
+
+                        <div class="d-flex flex-wrap align-items-center gap-2 mt-3 pt-2 border-top">
+                            <SaveButton Type="button" class="btn btn-primary" Disabled="@_guardando" OnClick="GuardarAsync">
+                                <i class="bi bi-floppy me-1"></i>Guardar organización
+                            </SaveButton>
+                            @if (_edit.Id > 0 && (string.IsNullOrWhiteSpace(_edit.Url) || esSeccionEdit))
+                            {
+                                <button type="button" class="btn btn-outline-danger" disabled="@_guardando" @onclick="EliminarAsync">
+                                    @(esSeccionEdit ? "Eliminar título" : "Eliminar menú padre")
+                                </button>
+                            }
+                        </div>
                     </div>
                 }
                 else
                 {
-                    <div class="list-group" @ref="_listaMenusRef">
-                        @foreach (var menu in MenusRaiz)
+                    <div class="menu-org-pane-header">
+                        <span class="fw-semibold text-dark"><i class="bi bi-sliders text-primary me-1"></i>Configuración del ítem</span>
+                    </div>
+                    <div class="menu-org-scroll p-4">
+                        <div class="mb-2">
+                            <h2 class="h6 fw-semibold text-dark mb-1">
+                                <i class="bi bi-hand-index text-primary me-2"></i>Selecciona un menú de la izquierda
+                            </h2>
+                            <p class="small text-muted mb-0">
+                                Haz clic en cualquier ítem para editar su nombre, ubicación, visibilidad o ícono. Arrastra desde <strong>⋮⋮</strong> o usa <strong>↑ ↓</strong> para reordenarlo.
+                            </p>
+                        </div>
+
+                        <hr class="my-4" />
+
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                            <div>
+                                <div class="fw-semibold text-dark">
+                                    <i class="bi bi-palette text-primary me-2"></i>Íconos de mi empresa (@_iconosEmpresa.Count)
+                                </div>
+                                <small class="text-muted">Solo visibles y disponibles para tu empresa.</small>
+                            </div>
+                            <button type="button" class="btn btn-primary" @onclick="AbrirPanelAgregarIcono">
+                                <i class="bi bi-plus-lg me-1"></i>Agregar ícono
+                            </button>
+                        </div>
+
+                        @if (_iconosEmpresa.Count == 0)
                         {
-                            @DibujarMenu(menu)
+                            <p class="small text-muted fst-italic mb-0">
+                                Aún no has agregado íconos propios. Puedes elegir del catálogo ampliado o subir una imagen PNG, JPG o WebP.
+                            </p>
+                        }
+                        else
+                        {
+                            <div class="menu-icon-grid">
+                                @foreach (var ic in _iconosEmpresa)
+                                {
+                                    var usadoPor = BuscarMenuUsandoIcono(ic.Valor);
+                                    <div class="menu-icon-chip" title="@ic.Etiqueta">
+                                        <MenuIcon Name="@ic.Valor" />
+                                        <span class="text-truncate">@ic.Etiqueta</span>
+                                        <button type="button" class="menu-icon-del"
+                                                title="@(usadoPor is not null ? $"En uso en: {usadoPor.Descripcion}" : "Eliminar de mi empresa")"
+                                                disabled="@_guardandoIcono"
+                                                @onclick="() => EliminarIconoEmpresaAsync(ic)">×</button>
+                                    </div>
+                                }
+                            </div>
                         }
                     </div>
                 }
-            </div>
-            @if (Session.EsAdministrador)
-            {
-            <div class="col-lg-7">
-                <div class="sticky-lg-top" style="top: 1rem; z-index: 10;">
-                @if (_creandoPadre)
-                {
-                    <div class="card"><div class="card-body">
-                        <h2 class="h5">Crear ítem de menú</h2>
-                        <label class="form-label" for="nuevo-item-tipo">Tipo</label>
-                        <select id="nuevo-item-tipo" class="form-select mb-3" @bind="_tipoNuevoItem">
-                            <option value="padre">Menú padre (agrupa submenús)</option>
-                            <option value="seccion">Título de sección (ej. GENERAL, GESTIÓN)</option>
-                        </select>
-                        <label class="form-label" for="nuevo-padre-nombre">@(_tipoNuevoItem == "seccion" ? "Texto del título de sección" : "Nombre del menú padre")</label>
-                        <input id="nuevo-padre-nombre" class="form-control mb-3" @bind="_nombreNuevoPadre" placeholder="@(_tipoNuevoItem == "seccion" ? "Ej. ATENCIÓN CLÍNICA" : "Ej. Gestión")" />
-                        <label class="form-label" for="nuevo-item-pos">Ubicación inicial</label>
-                        <select id="nuevo-item-pos" class="form-select mb-3" @bind="_ubicacionNuevoItem">
-                            <option value="0">Al inicio (arriba del todo)</option>
-                            <option value="-1">Al final (abajo del todo)</option>
-                            @foreach (var raiz in MenusRaiz)
-                            {
-                                <option value="@raiz.Id">Debajo de: @raiz.Descripcion</option>
-                            }
-                        </select>
-                        @if (_tipoNuevoItem != "seccion")
-                        {
-                            <label class="form-label" for="nuevo-padre-hijo">Menú que será submenú</label>
-                            <select id="nuevo-padre-hijo" class="form-select mb-3" @bind="_hijoNuevoPadre">
-                                <option value="0">Selecciona un menú</option>
-                                @foreach (var menu in _menus.Where(m => m.Habilitado && !string.IsNullOrWhiteSpace(m.Url) && !string.Equals(m.Url, "seccion", StringComparison.OrdinalIgnoreCase)).OrderBy(m => m.Descripcion))
-                                {
-                                    <option value="@menu.Id">@menu.Descripcion</option>
-                                }
-                            </select>
-                            <label class="form-label">Ícono del menú padre</label>
-                            <div class="d-flex flex-wrap gap-2 mb-3">
-                                @foreach (var ic in IconosDisponibles)
-                                {
-                                    var activo = string.Equals(_iconoNuevoPadre ?? "", ic.Clave, StringComparison.OrdinalIgnoreCase);
-                                    <button type="button"
-                                            class="btn btn-sm @(activo ? "btn-primary" : "btn-outline-secondary") d-inline-flex align-items-center gap-1"
-                                            @onclick="() => _iconoNuevoPadre = ic.Clave">
-                                        @if (!string.IsNullOrEmpty(ic.Clave))
-                                        {
-                                            <MenuIcon Name="@ic.Clave" />
-                                        }
-                                        <span>@ic.Etiqueta</span>
-                                    </button>
-                                }
-                            </div>
-                        }
-                        <SaveButton Type="button" class="btn btn-primary" Disabled="@_guardando" OnClick="CrearPadreAsync">@(_tipoNuevoItem == "seccion" ? "Crear título de sección" : "Crear menú y asignar submenú")</SaveButton>
-                    </div></div>
-                }
-                else if (_edit is not null)
-                {
-                    <div class="card"><div class="card-body">
-                        <h2 class="h5">Editar menú</h2>
-                        <label class="form-label" for="menu-nombre">Nombre visible</label>
-                        <input id="menu-nombre" class="form-control mb-3" @bind="_edit.Descripcion" />
-                        <label class="form-label" for="menu-padre">Menú padre</label>
-                        <select id="menu-padre" class="form-select mb-3" @bind="_edit.PadreNuevoMenu">
-                            <option value="0">Sin padre</option>
-                            @foreach (var padre in _menus.Where(m => m.Id != _edit.Id && m.Habilitado && m.PadreNuevoMenu != _edit.SecNuevoMenu))
-                            {
-                                <option value="@padre.SecNuevoMenu">@padre.Descripcion</option>
-                            }
-                        </select>
-                        <label class="form-label" for="menu-orden">Orden</label>
-                        <input id="menu-orden" class="form-control mb-3" type="number" @bind="_edit.SecNuevoMenu" disabled="@(_edit.Id > 0 && _menus.Any(m => m.PadreNuevoMenu == _edit.SecNuevoMenu))" />
-                        <div class="form-check mb-3">
-                            <input id="menu-habilitado" class="form-check-input" type="checkbox" @bind="_edit.Habilitado" />
-                            <label class="form-check-label" for="menu-habilitado">Visible en el menú lateral</label>
-                        </div>
-                        @if (!string.Equals(_edit.Url, "seccion", StringComparison.OrdinalIgnoreCase) && (string.IsNullOrWhiteSpace(_edit.Url) || string.IsNullOrWhiteSpace(_edit.PadreNuevoMenu) || _edit.PadreNuevoMenu == "0"))
-                        {
-                            <label class="form-label">Ícono en el menú lateral</label>
-                            <div class="d-flex flex-wrap gap-2 mb-3">
-                                @foreach (var ic in IconosDisponibles)
-                                {
-                                    var activo = string.Equals(_edit.Icono ?? "", ic.Clave, StringComparison.OrdinalIgnoreCase);
-                                    <button type="button"
-                                            class="btn btn-sm @(activo ? "btn-primary" : "btn-outline-secondary") d-inline-flex align-items-center gap-1"
-                                            @onclick="() => _edit.Icono = ic.Clave">
-                                        @if (!string.IsNullOrEmpty(ic.Clave))
-                                        {
-                                            <MenuIcon Name="@ic.Clave" />
-                                        }
-                                        <span>@ic.Etiqueta</span>
-                                    </button>
-                                }
-                            </div>
-                        }
-                        <SaveButton Type="button" class="btn btn-primary" Disabled="@_guardando" OnClick="GuardarAsync">Guardar organización</SaveButton>
-                        @if (_edit.Id > 0 && (string.IsNullOrWhiteSpace(_edit.Url) || string.Equals(_edit.Url, "seccion", StringComparison.OrdinalIgnoreCase)))
-                        {
-                            <button type="button" class="btn btn-outline-danger ms-2" disabled="@_guardando" @onclick="EliminarAsync">@(string.Equals(_edit.Url, "seccion", StringComparison.OrdinalIgnoreCase) ? "Eliminar título" : "Eliminar menú padre")</button>
-                        }
-                    </div></div>
-                }
-                </div>
-            </div>
+            </section>
             }
         </div>
     </div>
+
+    @if (_mostrandoAgregarIcono)
+    {
+        var qCat = _filtroCatalogoIcono.Trim();
+        var catalogoFiltrado = string.IsNullOrWhiteSpace(qCat)
+            ? CatalogoIconosExtra
+            : CatalogoIconosExtra.Where(i => i.Etiqueta.Contains(qCat, StringComparison.OrdinalIgnoreCase) || i.Clave.Contains(qCat, StringComparison.OrdinalIgnoreCase)).ToArray();
+
+        <div class="menu-icon-modal-backdrop" @onclick="CerrarPanelAgregarIcono">
+            <div class="menu-icon-modal" role="dialog" aria-modal="true" aria-label="Agregar ícono para mi empresa" @onclick:stopPropagation="true">
+                <div class="d-flex align-items-center justify-content-between px-4 py-3 border-bottom bg-light">
+                    <div>
+                        <h2 class="h6 mb-0 fw-bold text-dark">
+                            <i class="bi bi-stars text-primary me-1"></i>Agregar ícono para mi empresa
+                        </h2>
+                        <small class="text-muted">Solo estará disponible en los menús de tu empresa.</small>
+                    </div>
+                    <button type="button" class="btn-close" aria-label="Cerrar" @onclick="CerrarPanelAgregarIcono"></button>
+                </div>
+
+                <div class="p-4" style="overflow-y: auto;">
+                    <div class="btn-group mb-4 w-100" role="group">
+                        <button type="button" class="btn @(_tabNuevoIcono == "catalogo" ? "btn-primary" : "btn-outline-primary")" @onclick='() => _tabNuevoIcono = "catalogo"'>
+                            <i class="bi bi-grid me-1"></i>Catálogo ampliado
+                        </button>
+                        <button type="button" class="btn @(_tabNuevoIcono == "imagen" ? "btn-primary" : "btn-outline-primary")" @onclick='() => _tabNuevoIcono = "imagen"'>
+                            <i class="bi bi-upload me-1"></i>Subir imagen
+                        </button>
+                    </div>
+
+                    @if (_tabNuevoIcono == "catalogo")
+                    {
+                        <div class="row g-3 mb-3">
+                            <div class="col-sm-6">
+                                <label class="form-label small fw-semibold mb-1">Buscar en catálogo</label>
+                                <input type="text" class="form-control" placeholder="Ej. cápsula, caja..." @bind="_filtroCatalogoIcono" @bind:event="oninput" />
+                            </div>
+                            <div class="col-sm-6">
+                                <label class="form-label small fw-semibold mb-1">Nombre para mostrar</label>
+                                <input type="text" class="form-control" placeholder="Ej. Farmacia" @bind="_etiquetaNuevoIcono" maxlength="60" />
+                            </div>
+                        </div>
+                        <div class="menu-catalog-grid border rounded-3 bg-light bg-opacity-50">
+                            @foreach (var cat in catalogoFiltrado)
+                            {
+                                var sel = _claseNuevoIcono == cat.Clave;
+                                <button type="button" class="menu-icon-chip @(sel ? "active" : "")"
+                                        @onclick="() => SeleccionarCatalogoIcono(cat)">
+                                    <i class="bi @cat.Clave"></i>
+                                    <span class="text-truncate">@cat.Etiqueta</span>
+                                </button>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold mb-1">Nombre del ícono</label>
+                            <input type="text" class="form-control" placeholder="Ej. Mi clínica" @bind="_etiquetaNuevoIcono" maxlength="60" />
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold mb-1">Archivo de imagen (PNG, JPG o WebP · máx. 512 KB)</label>
+                            <InputFile class="form-control" OnChange="CargarArchivoIconoAsync" accept="image/png,image/jpeg,image/webp" />
+                        </div>
+                        @if (!string.IsNullOrEmpty(_previewImagenNuevoIcono))
+                        {
+                            <div class="d-flex align-items-center gap-3 small p-3 border rounded-3 bg-light">
+                                <img src="@_previewImagenNuevoIcono" alt="Vista previa" style="width: 36px; height: 36px; object-fit: contain;" />
+                                <div class="min-w-0">
+                                    <div class="fw-semibold text-truncate">@_nombreArchivoIcono</div>
+                                    <span class="text-muted">Se ajustará automáticamente a 64×64 px</span>
+                                </div>
+                            </div>
+                        }
+                    }
+                </div>
+
+                <div class="d-flex justify-content-end gap-2 px-4 py-3 border-top bg-light">
+                    <button type="button" class="btn btn-outline-secondary" @onclick="CerrarPanelAgregarIcono">Cancelar</button>
+                    @if (_tabNuevoIcono == "catalogo")
+                    {
+                        <button type="button" class="btn btn-primary px-4" disabled="@(_guardandoIcono || string.IsNullOrWhiteSpace(_claseNuevoIcono))" @onclick="GuardarNuevoIconoAsync">
+                            @(_guardandoIcono ? "Guardando..." : "Guardar ícono")
+                        </button>
+                    }
+                    else
+                    {
+                        <button type="button" class="btn btn-primary px-4" disabled="@(_guardandoIcono || _bytesImagenNuevoIcono is null)" @onclick="GuardarNuevoIconoAsync">
+                            @(_guardandoIcono ? "Guardando..." : "Subir y guardar")
+                        </button>
+                    }
+                </div>
+            </div>
+        </div>
+    }
 }
 
 @code {
     [CascadingParameter] private PermisosNavegacion Permisos { get; set; } = new(0, []);
     private List<MenuItemModel> _menus = [];
     private List<MenuPlantillaModel> _plantillas = [];
+    private List<MenuIconoEmpresaModel> _iconosEmpresa = [];
     private int _plantillaSeleccionadaId;
     private bool _guardandoPlantilla;
     private string _nombrePlantilla = string.Empty;
@@ -236,6 +677,20 @@
     private string? _iconoNuevoPadre = string.Empty;
     private int _hijoNuevoPadre;
     private int _ubicacionNuevoItem;
+    private string _filtroMenu = string.Empty;
+    private string _filtroIcono = string.Empty;
+    private readonly HashSet<string> _expandidos = [];
+
+    // Agregar ícono propio de la empresa
+    private bool _mostrandoAgregarIcono;
+    private string _tabNuevoIcono = "catalogo"; // "catalogo" | "imagen"
+    private string _etiquetaNuevoIcono = string.Empty;
+    private string _claseNuevoIcono = string.Empty;
+    private string _filtroCatalogoIcono = string.Empty;
+    private byte[]? _bytesImagenNuevoIcono;
+    private string _previewImagenNuevoIcono = string.Empty;
+    private string _nombreArchivoIcono = string.Empty;
+    private bool _guardandoIcono;
 
     private static readonly (string Clave, string Etiqueta)[] IconosDisponibles =
     [
@@ -253,20 +708,210 @@
         ("bi-scissors", "Peluquería")
     ];
 
-    private bool EsVisiblePorPlan(MenuItemModel m)
+    private static readonly (string Clave, string Etiqueta)[] CatalogoIconosExtra =
+    [
+        ("bi-heart-pulse", "Pulso"),
+        ("bi-capsule", "Cápsula"),
+        ("bi-bandaid", "Curita"),
+        ("bi-thermometer-half", "Termómetro"),
+        ("bi-clipboard2-pulse", "Ficha clínica"),
+        ("bi-prescription2", "Receta"),
+        ("bi-activity", "Actividad"),
+        ("bi-eyedropper", "Gotero"),
+        ("bi-virus", "Laboratorio"),
+        ("bi-droplet-half", "Fluidoterapia"),
+        ("bi-calendar-check", "Agenda"),
+        ("bi-calendar2-week", "Calendario"),
+        ("bi-clock-history", "Historial"),
+        ("bi-bell", "Alertas"),
+        ("bi-chat-dots", "Mensajes"),
+        ("bi-headset", "Soporte"),
+        ("bi-people", "Equipo"),
+        ("bi-person-badge", "Especialista"),
+        ("bi-building", "Sucursal"),
+        ("bi-house-heart", "Albergue"),
+        ("bi-shop", "Tienda"),
+        ("bi-cart3", "Carrito"),
+        ("bi-box-seam", "Inventario"),
+        ("bi-tags", "Precios"),
+        ("bi-cash-stack", "Caja"),
+        ("bi-credit-card", "Pagos"),
+        ("bi-wallet2", "Cartera"),
+        ("bi-receipt", "Factura"),
+        ("bi-graph-up-arrow", "Indicadores"),
+        ("bi-bar-chart-line", "Reportes"),
+        ("bi-pie-chart", "Estadísticas"),
+        ("bi-journal-text", "Notas"),
+        ("bi-folder2-open", "Expedientes"),
+        ("bi-file-earmark-medical", "Informe"),
+        ("bi-printer", "Impresión"),
+        ("bi-truck", "Entregas"),
+        ("bi-gear", "Ajustes"),
+        ("bi-sliders", "Preferencias"),
+        ("bi-key", "Accesos"),
+        ("bi-star", "Favoritos"),
+        ("bi-award", "Calidad"),
+        ("bi-bookmark-heart", "Seguimiento"),
+        ("bi-lightning-charge", "Rápido"),
+        ("bi-globe", "Web")
+    ];
+
+    private RenderFragment DibujarSelectorIconos(string? valorActual, Action<string> seleccionar) => __builder =>
     {
-        var url = (m.Url ?? string.Empty).Trim().Trim('~', '/').ToLowerInvariant();
-        var desc = (m.Descripcion ?? string.Empty).Trim().ToUpperInvariant();
-        if (url.StartsWith("petshop") || (url == "seccion" && desc == "PETSHOP"))
-            return Permisos.Permite("petshop/pedidos");
-        if (url.StartsWith("peluqueria") || (url == "seccion" && (desc == "PELUQUERÍA" || desc == "PELUQUERIA")))
-            return Permisos.Permite("peluqueria/ordenes");
-        return true;
+        var q = _filtroIcono.Trim();
+        var baseFiltrados = string.IsNullOrWhiteSpace(q)
+            ? IconosDisponibles
+            : IconosDisponibles.Where(i => i.Etiqueta.Contains(q, StringComparison.OrdinalIgnoreCase) || i.Clave.Contains(q, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var empresaFiltrados = string.IsNullOrWhiteSpace(q)
+            ? _iconosEmpresa
+            : _iconosEmpresa.Where(i => i.Etiqueta.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+
+        <div class="pt-3 mt-2 border-top">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                <label class="form-label fw-semibold mb-0">
+                    <i class="bi bi-palette text-primary me-1"></i>Ícono en el menú lateral
+                </label>
+                <div class="d-flex align-items-center gap-2">
+                    <input type="text" class="form-control form-control-sm" style="width: 170px;" placeholder="Filtrar ícono..." @bind="_filtroIcono" @bind:event="oninput" />
+                    <button type="button" class="btn btn-sm btn-outline-primary" @onclick="AbrirPanelAgregarIcono">
+                        + Agregar ícono
+                    </button>
+                </div>
+            </div>
+
+            <div class="small text-muted fw-semibold mb-2">Base del sistema</div>
+            <div class="menu-icon-grid mb-3">
+                @foreach (var ic in baseFiltrados)
+                {
+                    var activo = string.Equals(valorActual ?? "", ic.Clave, StringComparison.OrdinalIgnoreCase);
+                    <button type="button"
+                            class="menu-icon-chip @(activo ? "active" : "")"
+                            @onclick="() => seleccionar(ic.Clave)">
+                        @if (!string.IsNullOrEmpty(ic.Clave))
+                        {
+                            <MenuIcon Name="@ic.Clave" />
+                        }
+                        <span class="text-truncate">@ic.Etiqueta</span>
+                    </button>
+                }
+            </div>
+
+            <div class="d-flex align-items-center justify-content-between mb-2">
+                <span class="small text-muted fw-semibold">
+                    Íconos de mi empresa (@empresaFiltrados.Count)
+                    <span class="badge bg-info-subtle text-info-emphasis border fw-normal ms-1">Solo tu empresa</span>
+                </span>
+            </div>
+            @if (empresaFiltrados.Count == 0)
+            {
+                <p class="small text-muted fst-italic mb-0">
+                    Aún no has agregado íconos propios. Pulsa <strong>+ Agregar ícono</strong> para añadir del catálogo o subir una imagen.
+                </p>
+            }
+            else
+            {
+                <div class="menu-icon-grid">
+                    @foreach (var ic in empresaFiltrados)
+                    {
+                        var activo = string.Equals(valorActual ?? "", ic.Valor, StringComparison.OrdinalIgnoreCase);
+                        var usadoPor = BuscarMenuUsandoIcono(ic.Valor);
+                        <div class="menu-icon-chip @(activo ? "active" : "")" role="button" tabindex="0" @onclick="() => seleccionar(ic.Valor)">
+                            <MenuIcon Name="@ic.Valor" />
+                            <span class="text-truncate" title="@ic.Etiqueta">@ic.Etiqueta</span>
+                            <button type="button" class="menu-icon-del"
+                                    title="@(usadoPor is not null ? $"En uso en: {usadoPor.Descripcion}" : "Eliminar de mi empresa")"
+                                    @onclick:stopPropagation="true"
+                                    disabled="@_guardandoIcono"
+                                    @onclick="() => EliminarIconoEmpresaAsync(ic)">×</button>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    };
+
+    private static string IconoVistaPrevia(MenuItemModel menu)
+    {
+        if (!string.IsNullOrWhiteSpace(menu.Icono)) return menu.Icono;
+        var url = (menu.Url ?? string.Empty).ToLowerInvariant();
+        var desc = (menu.Descripcion ?? string.Empty).ToLowerInvariant();
+        if (url.StartsWith("dashboard") || desc.Contains("dashboard")) return "dashboard";
+        if (url.StartsWith("petshop") || desc.Contains("petshop")) return "bi-bag-heart";
+        if (url.StartsWith("peluqueria") || desc.Contains("peluquer")) return "bi-scissors";
+        if (desc.Contains("admisi")) return "admission";
+        if (desc.Contains("hospital")) return "hospital";
+        if (desc.Contains("quir") || desc.Contains("cirug")) return "surgery";
+        if (desc.Contains("consulta")) return "consultation";
+        if (desc.Contains("lab") || desc.Contains("diagn")) return "diagnostic";
+        if (desc.Contains("factur") || desc.Contains("contab")) return "billing";
+        if (desc.Contains("segur")) return "security";
+        return "kardex";
     }
 
-    private List<MenuItemModel> MenusDelLateral => _menus
-        .Where(m => EsVisiblePorPlan(m) && (m.Habilitado || _menus.Any(hijo => hijo.Habilitado && EsVisiblePorPlan(hijo) && hijo.PadreNuevoMenu == m.SecNuevoMenu)))
-        .ToList();
+    private bool EsItemRealPermitidoPorPlan(MenuItemModel m)
+    {
+        if (string.IsNullOrWhiteSpace(m.Url) || string.Equals(m.Url, "seccion", StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (m.Url.Contains("categoria=peluqueria", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return Permisos.PermitePorLicencia(m.Url);
+    }
+
+    private bool TieneDescendientePermitidoPorPlan(MenuItemModel m, HashSet<int>? visitados = null)
+    {
+        visitados ??= [];
+        if (!visitados.Add(m.Id)) return false;
+        if (EsItemRealPermitidoPorPlan(m)) return true;
+        if (!string.IsNullOrWhiteSpace(m.Url) && !string.Equals(m.Url, "seccion", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return _menus.Any(h => h.Id != m.Id && h.PadreNuevoMenu == m.SecNuevoMenu && TieneDescendientePermitidoPorPlan(h, visitados));
+    }
+
+    private List<MenuItemModel> MenusDelLateral
+    {
+        get
+        {
+            var baseLista = _menus
+                .Where(m =>
+                {
+                    if (string.Equals(m.Url, "seccion", StringComparison.OrdinalIgnoreCase))
+                        return true;
+                    if (!TieneDescendientePermitidoPorPlan(m))
+                        return false;
+                    return m.Habilitado || _menus.Any(hijo => hijo.Habilitado && hijo.PadreNuevoMenu == m.SecNuevoMenu && TieneDescendientePermitidoPorPlan(hijo));
+                })
+                .ToList();
+
+            var raices = baseLista
+                .Where(m => !baseLista.Any(p => p.SecNuevoMenu == m.PadreNuevoMenu && p.Id != m.Id))
+                .OrderBy(OrdenMenu)
+                .ToList();
+
+            var seccionesOcultas = new HashSet<int>();
+            for (var i = 0; i < raices.Count; i++)
+            {
+                if (!string.Equals(raices[i].Url, "seccion", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var tieneContenido = false;
+                for (var j = i + 1; j < raices.Count; j++)
+                {
+                    if (string.Equals(raices[j].Url, "seccion", StringComparison.OrdinalIgnoreCase))
+                        break;
+                    if (TieneDescendientePermitidoPorPlan(raices[j]))
+                    {
+                        tieneContenido = true;
+                        break;
+                    }
+                }
+                if (!tieneContenido)
+                    seccionesOcultas.Add(raices[i].Id);
+            }
+
+            return seccionesOcultas.Count == 0
+                ? baseLista
+                : baseLista.Where(m => !seccionesOcultas.Contains(m.Id)).ToList();
+        }
+    }
 
     private IEnumerable<MenuItemModel> MenusRaiz => MenusDelLateral
         .Where(m => !MenusDelLateral.Any(padre => padre.SecNuevoMenu == m.PadreNuevoMenu && padre.Id != m.Id))
@@ -275,6 +920,22 @@
     private IEnumerable<MenuItemModel> Hijos(MenuItemModel padre) => MenusDelLateral
         .Where(m => m.PadreNuevoMenu == padre.SecNuevoMenu && m.Id != padre.Id)
         .OrderBy(OrdenMenu);
+
+    private bool CoincideFiltro(MenuItemModel menu, string q)
+    {
+        if (menu.Descripcion.Contains(q, StringComparison.OrdinalIgnoreCase)) return true;
+        if (!string.IsNullOrWhiteSpace(menu.Url) && menu.Url.Contains(q, StringComparison.OrdinalIgnoreCase)) return true;
+        return Hijos(menu).Any(h => CoincideFiltro(h, q));
+    }
+
+    private IEnumerable<MenuItemModel> MenusRaizFiltrados
+    {
+        get
+        {
+            var q = _filtroMenu.Trim();
+            return string.IsNullOrWhiteSpace(q) ? MenusRaiz : MenusRaiz.Where(m => CoincideFiltro(m, q));
+        }
+    }
 
     private static int OrdenMenu(MenuItemModel menu) => menu.OrdenMenu > 0 ? menu.OrdenMenu : int.TryParse(menu.SecNuevoMenu, out var orden) ? orden : int.MaxValue;
 
@@ -285,18 +946,46 @@
     private bool _datosCargados;
     private bool _dndInicializado;
 
+    private void ToggleExpandir(string sec)
+    {
+        if (!_expandidos.Add(sec)) _expandidos.Remove(sec);
+    }
+
+    private void ExpandirTodo()
+    {
+        _expandidos.Clear();
+        foreach (var m in MenusDelLateral.Where(x => Hijos(x).Any()))
+            _expandidos.Add(m.SecNuevoMenu);
+    }
+
+    private void ColapsarTodo() => _expandidos.Clear();
+
+    private void CerrarEdicion()
+    {
+        _edit = null;
+        _creandoPadre = false;
+    }
+
     private RenderFragment DibujarMenu(MenuItemModel menu, int nivel = 0) => __builder =>
     {
         var esSeccion = string.Equals(menu.Url, "seccion", StringComparison.OrdinalIgnoreCase);
         var esRaiz = nivel == 0 && (string.IsNullOrWhiteSpace(menu.Url) || esSeccion);
         var padreActual = string.IsNullOrWhiteSpace(menu.PadreNuevoMenu) ? "0" : menu.PadreNuevoMenu;
+        var hijosTodos = Hijos(menu).ToList();
+        var tieneHijos = hijosTodos.Count > 0;
+        var q = _filtroMenu.Trim();
+        var filtrando = !string.IsNullOrWhiteSpace(q);
+        var expandido = filtrando || _expandidos.Contains(menu.SecNuevoMenu);
+        var hijosVisibles = filtrando ? hijosTodos.Where(h => CoincideFiltro(h, q)).ToList() : hijosTodos;
+        var seleccionado = menu.Id == _edit?.Id;
+
         <div class="menu-tree-node"
+             style="margin-left:@(nivel > 0 ? $"{nivel * 1.1}rem" : "0")"
              data-raiz-id="@(nivel == 0 ? menu.Id : 0)"
              data-raiz-nombre="@(nivel == 0 ? menu.Descripcion : "")">
             <div role="button"
                  tabindex="0"
-                 class="list-group-item list-group-item-action @(menu.Id == _edit?.Id ? "active" : esSeccion ? "bg-light" : "")"
-                 style="padding-left:@($"{1 + nivel * 1.25}rem")"
+                 class="menu-org-row @(seleccionado ? "is-selected" : esSeccion ? "is-section" : "") @(!menu.Habilitado ? "is-hidden" : "")"
                  draggable="@(Session.EsAdministrador ? "true" : "false")"
                  data-menu-id="@menu.Id"
                  data-nombre="@menu.Descripcion"
@@ -305,28 +994,69 @@
                  data-es-bloque="@(esRaiz ? "true" : "false")"
                  @onclick="() => Editar(menu)">
                 <div class="d-flex align-items-center justify-content-between gap-2">
-                    <div class="d-flex align-items-start gap-2">
+                    <div class="d-flex align-items-center gap-1 min-w-0 flex-grow-1">
                         @if (Session.EsAdministrador)
                         {
-                            <span class="opacity-50 user-select-none" style="cursor: grab; font-weight: 700;" title="Arrastra para mover">⋮⋮</span>
+                            <span class="opacity-50 user-select-none px-1" style="cursor: grab; font-weight: 700;" title="Arrastra para mover">⋮⋮</span>
                         }
-                        <div>
-                            <strong class="@(esSeccion && menu.Id != _edit?.Id ? "text-primary text-uppercase small" : "")">@(nivel > 0 ? "↳ " : "")@menu.Descripcion</strong>
-                            <small class="d-block">@(esSeccion ? "Título de sección" : string.IsNullOrWhiteSpace(menu.Url) ? "Menú padre (mueve todo el bloque)" : menu.Url)@(!menu.Habilitado ? " · Oculto" : "")</small>
+                        @if (tieneHijos)
+                        {
+                            <button type="button"
+                                    class="menu-org-toggle"
+                                    aria-label="@(expandido ? "Colapsar grupo" : "Expandir grupo")"
+                                    @onclick:stopPropagation="true"
+                                    @onclick="() => ToggleExpandir(menu.SecNuevoMenu)">
+                                <i class="bi @(expandido ? "bi-chevron-down" : "bi-chevron-right")" style="font-size: 0.72rem;"></i>
+                            </button>
+                        }
+                        else if (!esSeccion)
+                        {
+                            <span style="width: 24px;" class="flex-shrink-0 d-inline-flex justify-content-center text-muted">
+                                @if (nivel == 0)
+                                {
+                                    <MenuIcon Name="@IconoVistaPrevia(menu)" />
+                                }
+                                else
+                                {
+                                    <i class="bi bi-dot"></i>
+                                }
+                            </span>
+                        }
+                        @if (tieneHijos && !esSeccion)
+                        {
+                            <span class="flex-shrink-0 text-primary me-1 d-inline-flex align-items-center">
+                                <MenuIcon Name="@IconoVistaPrevia(menu)" />
+                            </span>
+                        }
+                        <div class="min-w-0 flex-grow-1">
+                            <div class="d-flex align-items-center gap-1">
+                                <strong class="text-truncate @(esSeccion ? "text-primary text-uppercase small" : "small")">@menu.Descripcion</strong>
+                                @if (tieneHijos)
+                                {
+                                    <span class="badge rounded-pill bg-secondary-subtle text-secondary-emphasis fw-normal" style="font-size: 0.68rem;">@hijosTodos.Count</span>
+                                }
+                                @if (!menu.Habilitado)
+                                {
+                                    <span class="badge bg-warning-subtle text-dark border" style="font-size: 0.65rem;">Oculto</span>
+                                }
+                            </div>
                         </div>
                     </div>
                     @if (Session.EsAdministrador)
                     {
                         <div class="btn-group btn-group-sm flex-shrink-0" @onclick:stopPropagation="true">
-                            <button type="button" class="btn btn-outline-secondary py-0 px-1" disabled="@_guardando" title="Subir una posición" @onclick="() => MoverPasoAsync(menu, -1)">↑</button>
-                            <button type="button" class="btn btn-outline-secondary py-0 px-1" disabled="@_guardando" title="Bajar una posición" @onclick="() => MoverPasoAsync(menu, 1)">↓</button>
+                            <button type="button" class="btn btn-outline-secondary py-0 px-1" style="font-size: 0.72rem;" disabled="@_guardando" title="Subir" @onclick="() => MoverPasoAsync(menu, -1)">↑</button>
+                            <button type="button" class="btn btn-outline-secondary py-0 px-1" style="font-size: 0.72rem;" disabled="@_guardando" title="Bajar" @onclick="() => MoverPasoAsync(menu, 1)">↓</button>
                         </div>
                     }
                 </div>
             </div>
-            @foreach (var hijo in Hijos(menu))
+            @if (tieneHijos && expandido)
             {
-                @DibujarMenu(hijo, nivel + 1)
+                foreach (var hijo in hijosVisibles)
+                {
+                    @DibujarMenu(hijo, nivel + 1)
+                }
             }
         </div>
     };
@@ -366,7 +1096,7 @@
 
         if (Session.IsAuthenticated && Session.EsAdministrador && !_cargando && !_dndInicializado && _menus.Count > 0)
         {
-            _dndModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/menuDnd.js?v=2");
+            _dndModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/menuDnd.js?v=4");
             _dotNetRef ??= DotNetObjectReference.Create(this);
             await _dndModule.InvokeVoidAsync("initMenuDnd", _listaMenusRef, _dotNetRef);
             _dndInicializado = true;
@@ -381,8 +1111,9 @@
             _ultimaLocalidad = Session.Localidad;
             _menus = await AuthService.ObtenerMenusEmpresaAsync(Session.Localidad, Session.IdUser);
             _plantillas = await AuthService.ObtenerPlantillasMenuAsync(Session.Localidad, Session.IdUser);
+            _iconosEmpresa = await AuthService.ObtenerIconosMenuEmpresaAsync(Session.Localidad, Session.IdUser);
             if (_plantillaSeleccionadaId <= 0 || !_plantillas.Any(p => p.Id == _plantillaSeleccionadaId))
-                _plantillaSeleccionadaId = _plantillas.FirstOrDefault(p => p.EsActiva)?.Id
+                _plantillaSeleccionadaId = _plantillas.FirstOrDefault(p => p.EsActiva && !p.EsPredeterminada)?.Id
                                            ?? _plantillas.FirstOrDefault(p => p.EsPredeterminada)?.Id
                                            ?? 0;
             _datosCargados = true;
@@ -427,6 +1158,7 @@
     [JSInvokable]
     public Task EjecutarSoltarAsync(int origenId, int destinoId, string modo) => InvokeAsync(async () =>
     {
+        if (_guardando) return;
         var origen = _menus.FirstOrDefault(m => m.Id == origenId);
         var destino = _menus.FirstOrDefault(m => m.Id == destinoId);
         if (origen is null || destino is null || origen.Id == destino.Id) return;
@@ -460,6 +1192,7 @@
 
                 var padreOrigen = string.IsNullOrWhiteSpace(origen.PadreNuevoMenu) ? "0" : origen.PadreNuevoMenu;
                 var padreDestino = string.IsNullOrWhiteSpace(destino.PadreNuevoMenu) ? "0" : destino.PadreNuevoMenu;
+                var esDestinoRaiz = modo != "dentro" && !MenusDelLateral.Any(p => p.SecNuevoMenu == destino.PadreNuevoMenu && p.Id != destino.Id);
 
                 if (modo == "dentro" && string.IsNullOrWhiteSpace(destino.Url))
                 {
@@ -469,6 +1202,21 @@
                         .OrderBy(OrdenMenu)
                         .ToList();
                     AsignarOrdenSecuencial(grupoDestino);
+                    _expandidos.Add(destino.SecNuevoMenu);
+                }
+                else if (esDestinoRaiz)
+                {
+                    origen.PadreNuevoMenu = "0";
+                    var raices = MenusRaiz.ToList();
+                    var idxOrig = raices.FindIndex(m => m.Id == origen.Id);
+                    var idxDestOriginal = raices.FindIndex(m => m.Id == destino.Id);
+                    if (idxOrig >= 0) raices.RemoveAt(idxOrig);
+                    var idxDest = raices.FindIndex(m => m.Id == destino.Id);
+                    var insertIdx = idxDest < 0 ? raices.Count : (modo == "abajo" ? idxDest + 1 : idxDest);
+                    if (padreOrigen == "0" && insertIdx == idxOrig && idxDest >= 0 && idxOrig != idxDestOriginal)
+                        insertIdx = idxOrig < idxDestOriginal ? idxDest + 1 : idxDest;
+                    raices.Insert(Math.Clamp(insertIdx, 0, raices.Count), origen);
+                    AsignarOrdenSecuencial(raices);
                 }
                 else
                 {
@@ -520,6 +1268,8 @@
     private void Editar(MenuItemModel menu)
     {
         _creandoPadre = false;
+        _mostrandoAgregarIcono = false;
+        _filtroIcono = string.Empty;
         _edit = new MenuItemModel { Id = menu.Id, SecNuevoMenu = menu.SecNuevoMenu, PadreNuevoMenu = menu.PadreNuevoMenu, Descripcion = menu.Descripcion, Url = menu.Url, Icono = menu.Icono, Habilitado = menu.Habilitado, OrdenMenu = menu.OrdenMenu };
         _mensaje = string.Empty;
     }
@@ -528,11 +1278,116 @@
     {
         _edit = null;
         _creandoPadre = true;
+        _mostrandoAgregarIcono = false;
+        _filtroIcono = string.Empty;
         _nombreNuevoPadre = string.Empty;
         _iconoNuevoPadre = string.Empty;
         _hijoNuevoPadre = 0;
         _ubicacionNuevoItem = 0;
         _mensaje = string.Empty;
+    }
+
+    private void AbrirPanelAgregarIcono()
+    {
+        _mostrandoAgregarIcono = true;
+        _tabNuevoIcono = "catalogo";
+        _etiquetaNuevoIcono = string.Empty;
+        _claseNuevoIcono = string.Empty;
+        _filtroCatalogoIcono = string.Empty;
+        _bytesImagenNuevoIcono = null;
+        _previewImagenNuevoIcono = string.Empty;
+        _nombreArchivoIcono = string.Empty;
+    }
+
+    private void CerrarPanelAgregarIcono() => _mostrandoAgregarIcono = false;
+
+    private void SeleccionarCatalogoIcono((string Clave, string Etiqueta) cat)
+    {
+        _claseNuevoIcono = cat.Clave;
+        if (string.IsNullOrWhiteSpace(_etiquetaNuevoIcono))
+            _etiquetaNuevoIcono = cat.Etiqueta;
+    }
+
+    private async Task CargarArchivoIconoAsync(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file is null) return;
+        if (file.Size > 512 * 1024)
+        {
+            _error = true;
+            _mensaje = "La imagen no puede superar los 512 KB.";
+            return;
+        }
+        using var ms = new MemoryStream();
+        await file.OpenReadStream(512 * 1024).CopyToAsync(ms);
+        _bytesImagenNuevoIcono = ms.ToArray();
+        _nombreArchivoIcono = file.Name;
+        var mime = string.IsNullOrWhiteSpace(file.ContentType) ? "image/png" : file.ContentType;
+        _previewImagenNuevoIcono = $"data:{mime};base64,{Convert.ToBase64String(_bytesImagenNuevoIcono)}";
+        if (string.IsNullOrWhiteSpace(_etiquetaNuevoIcono))
+            _etiquetaNuevoIcono = Path.GetFileNameWithoutExtension(file.Name);
+    }
+
+    private async Task GuardarNuevoIconoAsync()
+    {
+        if (_guardandoIcono) return;
+        _guardandoIcono = true;
+        try
+        {
+            var res = await AuthService.GuardarIconoMenuEmpresaAsync(
+                _etiquetaNuevoIcono,
+                _tabNuevoIcono == "imagen" ? "img" : "bi",
+                _claseNuevoIcono,
+                _bytesImagenNuevoIcono,
+                Session.IdUser,
+                Session.Localidad);
+
+            _error = !res.Exito;
+            _mensaje = res.Mensaje;
+            if (res.Exito && res.Icono is not null)
+            {
+                _iconosEmpresa.Insert(0, res.Icono);
+                if (_edit is not null) _edit.Icono = res.Icono.Valor;
+                else if (_creandoPadre) _iconoNuevoPadre = res.Icono.Valor;
+                _mostrandoAgregarIcono = false;
+            }
+        }
+        finally { _guardandoIcono = false; }
+    }
+
+    private MenuItemModel? BuscarMenuUsandoIcono(string valor)
+    {
+        if (string.IsNullOrWhiteSpace(valor)) return null;
+        if (_edit is not null && string.Equals(_edit.Icono, valor, StringComparison.OrdinalIgnoreCase))
+            return _edit;
+        if (_creandoPadre && string.Equals(_iconoNuevoPadre, valor, StringComparison.OrdinalIgnoreCase))
+            return new MenuItemModel { Descripcion = string.IsNullOrWhiteSpace(_nombreNuevoPadre) ? "nuevo menú" : _nombreNuevoPadre.Trim() };
+        return _menus.FirstOrDefault(m => string.Equals(m.Icono, valor, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private async Task EliminarIconoEmpresaAsync(MenuIconoEmpresaModel ic)
+    {
+        if (_guardandoIcono) return;
+        var usadoEn = BuscarMenuUsandoIcono(ic.Valor);
+        if (usadoEn is not null)
+        {
+            _error = true;
+            _mensaje = $"No puedes eliminar el ícono \"{ic.Etiqueta}\" porque está en uso en \"{usadoEn.Descripcion}\". Cámbialo primero en ese menú.";
+            return;
+        }
+
+        _guardandoIcono = true;
+        try
+        {
+            var res = await AuthService.EliminarIconoMenuEmpresaAsync(ic.Id, Session.IdUser, Session.Localidad);
+            _error = !res.Exito;
+            _mensaje = res.Mensaje;
+            if (res.Exito)
+            {
+                _iconosEmpresa.RemoveAll(x => x.Id == ic.Id);
+            }
+        }
+        finally { _guardandoIcono = false; }
     }
 
     private async Task MoverPasoAsync(MenuItemModel menu, int direccion)
@@ -629,12 +1484,13 @@
                 }
                 hijo.PadreNuevoMenu = seccion;
                 hijo.OrdenMenu = 1;
+                _expandidos.Add(seccion);
             }
 
-            await SincronizarPlantillaActivaTrasEdicionAsync();
-            _creandoPadre = false;
             _error = false;
             _mensaje = esSeccion ? "Título de sección creado correctamente." : "Menú padre creado y submenú asignado correctamente.";
+            await SincronizarPlantillaActivaTrasEdicionAsync();
+            _creandoPadre = false;
             await Session.NotificarMenusActualizadosAsync();
         }
         catch (Exception ex)
@@ -662,12 +1518,10 @@
             actual.PadreNuevoMenu = string.IsNullOrWhiteSpace(_edit.PadreNuevoMenu) ? "0" : _edit.PadreNuevoMenu;
             actual.Habilitado = _edit.Habilitado;
             actual.Icono = string.IsNullOrWhiteSpace(_edit.Icono) ? null : _edit.Icono;
-            if (int.TryParse(_edit.SecNuevoMenu, out var ord) && ord > 0 && _edit.SecNuevoMenu != actual.SecNuevoMenu)
-                actual.OrdenMenu = ord;
 
-            await SincronizarPlantillaActivaTrasEdicionAsync();
             _error = false;
             _mensaje = "Menú actualizado correctamente.";
+            await SincronizarPlantillaActivaTrasEdicionAsync();
             await Session.NotificarMenusActualizadosAsync();
         }
         catch (Exception ex)
@@ -695,9 +1549,9 @@
 
             _menus.Remove(actual);
             _edit = null;
-            await SincronizarPlantillaActivaTrasEdicionAsync();
             _error = false;
             _mensaje = "Ítem eliminado correctamente.";
+            await SincronizarPlantillaActivaTrasEdicionAsync();
             await Session.NotificarMenusActualizadosAsync();
         }
         catch (Exception ex)
@@ -708,17 +1562,55 @@
         finally { _guardando = false; }
     }
 
+    private string GenerarNombrePlantillaPersonalizada()
+    {
+        var existentes = new HashSet<string>(_plantillas.Select(p => p.Nombre.Trim()), StringComparer.OrdinalIgnoreCase);
+        var n = 1;
+        while (existentes.Contains($"Personalizado {n}")) n++;
+        return $"Personalizado {n}";
+    }
+
     private async Task SincronizarPlantillaActivaTrasEdicionAsync()
     {
-        var objetivo = _plantillas.FirstOrDefault(p => p.EsActiva)
-                       ?? _plantillas.FirstOrDefault(p => p.EsPredeterminada);
-        var nombre = objetivo?.Nombre ?? "Diseño clásico del sistema";
-        var idExistente = objetivo?.Id;
-        var res = await AuthService.GuardarPlantillaMenuAsync(nombre, objetivo?.Descripcion, _menus, idExistente, true, Session.IdUser, Session.Localidad);
-        if (res.Exito)
+        var activa = _plantillas.FirstOrDefault(p => p.EsActiva && !p.EsPredeterminada);
+        if (activa is not null)
         {
-            if (res.Id.HasValue) _plantillaSeleccionadaId = res.Id.Value;
+            var res = await AuthService.GuardarPlantillaMenuAsync(
+                activa.Nombre, activa.Descripcion, _menus, activa.Id, true, Session.IdUser, Session.Localidad);
+            if (res.Exito)
+            {
+                if (res.Id.HasValue) _plantillaSeleccionadaId = res.Id.Value;
+                await RecargarTodoAsync();
+            }
+            else
+            {
+                _error = true;
+                _mensaje = res.Mensaje;
+            }
+            return;
+        }
+
+        // Estaba en Predeterminado: crear automáticamente una copia personalizada y dejar el Predeterminado intacto
+        var nombreNuevo = GenerarNombrePlantillaPersonalizada();
+        var resNueva = await AuthService.GuardarPlantillaMenuAsync(
+            nombreNuevo,
+            "Copia creada automáticamente a partir del diseño predeterminado.",
+            _menus,
+            null,
+            true,
+            Session.IdUser,
+            Session.Localidad);
+        if (resNueva.Exito)
+        {
+            if (resNueva.Id.HasValue) _plantillaSeleccionadaId = resNueva.Id.Value;
             await RecargarTodoAsync();
+            _error = false;
+            _mensaje = $"Se creó automáticamente la plantilla \"{nombreNuevo}\" con tus cambios. El menú predeterminado permanece intacto.";
+        }
+        else
+        {
+            _error = true;
+            _mensaje = resNueva.Mensaje;
         }
     }
 
@@ -752,7 +1644,7 @@
     private async Task ActualizarPlantillaSeleccionadaAsync()
     {
         var plantilla = _plantillas.FirstOrDefault(p => p.Id == _plantillaSeleccionadaId);
-        if (plantilla is null) return;
+        if (plantilla is null || plantilla.EsPredeterminada) return;
         _guardando = true;
         try
         {
