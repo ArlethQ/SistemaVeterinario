@@ -1668,22 +1668,7 @@
         "Me apareció un error y necesito ayuda"
     ];
 
-    private sealed record FaqItem(string Categoria, string Pregunta, string Respuesta);
-
-    private static readonly string[] CategoriasFaq = ["Todos", "Facturación / SRI", "Clínica y Órdenes", "Inventario y Caja", "Usuarios", "Petshop / Peluquería"];
-
-    private static readonly FaqItem[] Faqs =
-    [
-        new("Facturación / SRI", "¿Por qué el SRI rechazó mi comprobante?", "Verifica que tu firma electrónica (.p12) esté vigente en Facturación → Configuración → Firma, que el emisor tenga RUC/dirección válidos y que la cédula/RUC del cliente sea correcta."),
-        new("Facturación / SRI", "¿Cómo configuro la caja y el secuencial de facturación?", "Ingresa a Facturación → Configuración → Cajas y secuencias. Ahí puedes revisar el establecimiento, punto de emisión y el próximo secuencial."),
-        new("Facturación / SRI", "¿Cómo emito una nota de crédito?", "Ve a Facturación → Emisión de otros Documentos → Nota de Crédito, busca la factura autorizada, indica el motivo y verifica los valores antes de enviar."),
-        new("Clínica y Órdenes", "¿Cómo cambio un paciente de hospitalización a cirugía o recuperación?", "Desde Hospitalización 24h o Quirófano, actualiza la etapa del paciente. El sistema controla automáticamente la asignación de jaula y los tiempos para pre-facturación."),
-        new("Clínica y Órdenes", "¿Cómo funciona el cobro de hospitalización por horas/días?", "En Servicios de la veterinaria puedes fijar tu valor diario de hospitalización y de recuperación. En pre-facturación el sistema calcula el proporcional según el tiempo real."),
-        new("Inventario y Caja", "¿Por qué no me deja vender un producto sin stock?", "Por seguridad de inventario, los productos inventariables con stock 0 o lotes vencidos no se descargan. Registra una compra o ajusta el stock en Inventarios."),
-        new("Inventario y Caja", "¿Dónde reviso el cierre o arqueo de caja?", "En Administración → Facturación → Facturas → Arqueo de caja puedes consultar los movimientos por forma de pago del día."),
-        new("Usuarios", "¿Cómo quito o doy permisos a un rol o usuario?", "En Seguridad → Roles puedes definir permisos por rol, y en Asignar permisos puedes personalizar un usuario específico. Recuerda que Soporte técnico es exclusivo de administradores."),
-        new("Petshop / Peluquería", "¿Cómo activo productos en el catálogo de Petshop?", "Ve a Petshop → Catálogo de productos, activa los ítems que desees mostrar y define foto, descripción y disponibilidad. Si tienen stock 0 se marcarán automáticamente como agotados.")
-    ];
+    private static readonly string[] CategoriasFaq = ["Todos", .. PreguntasFrecuentes.Categorias];
 
     private bool _autorizado;
     private bool _cargando = true;
@@ -1739,18 +1724,7 @@
         return true;
     });
 
-    private IEnumerable<FaqItem> FaqsFiltradas => Faqs.Where(f =>
-    {
-        if (_catFaq != "Todos" && f.Categoria != _catFaq) return false;
-        if (!string.IsNullOrWhiteSpace(_busquedaFaq))
-        {
-            var q = _busquedaFaq.Trim();
-            return f.Pregunta.Contains(q, StringComparison.OrdinalIgnoreCase)
-                || f.Respuesta.Contains(q, StringComparison.OrdinalIgnoreCase)
-                || f.Categoria.Contains(q, StringComparison.OrdinalIgnoreCase);
-        }
-        return true;
-    });
+    private IEnumerable<PreguntaFrecuente> FaqsFiltradas => PreguntasFrecuentes.Buscar(_busquedaFaq, _catFaq == "Todos" ? null : _catFaq);
 
     protected override async Task OnInitializedAsync()
     {
